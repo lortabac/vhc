@@ -11,9 +11,8 @@ the code inside that subset, so the checker can do its job. The runtime is
 excluded from checking (or opt-in), and may break the checker rules where it
 has to.
 
-The checker isn't written yet, and the spec leaves some points open. They are
-listed in `docs/spec.md` §14, question 2. Rules that depend on them are
-marked "(open)".
+The checker isn't written yet. Its rules for pairs, `opt`, `void`,
+narrowing, `guard` and `match` are in `docs/spec.md` §2.3 (D127).
 
 ## Simplicity over cleverness
 
@@ -50,14 +49,15 @@ code has to be typeable:
   don't: write `(null? xs)`, `(pair? xs)`, `(> n 0)`. The only exception is
   `opt` (below).
 - **Both arms of an `if` have the same type**, and there's always an `else`
-  arm. `(if c x)` returns a useless "void" value when `c` is false. For a
-  side effect on one branch use `when` or `unless` (open).
+  arm. `(if c x)` returns a useless "void" value when `c` is false, and the
+  checker rejects it. For a side effect on one branch use `when` or `unless`:
+  their value is `void`, so don't use it.
 - **`cond` and `case` end with `else`.** Without it they also fall through
-  to void, silently.
+  to void, and the checker rejects them.
 - **No `any`** unless the value really is untyped. `any` has to be declared,
   and each declaration is a hole in the checking.
-- **Quasiquote is for generated code.** `quote` and quasiquote build a
-  `datum`, an opaque s-expression. Use them in codegen. Don't build compiler
+- **Quasiquote is for generated code.** A quoted list and a quasiquote build
+  a `datum`, an opaque s-expression (`'foo` is just a symbol). Use them in codegen. Don't build compiler
   data with them, and don't take a `datum` apart with `car`/`cdr` to recover
   information: keep it in a typed value until the last step.
 
@@ -115,7 +115,15 @@ parameters that stays private to its library:
 
 Prefer records over pairs and lists for product types. Field names document
 the code. Pairs are fine for structural things: an association list, a local
-zip.
+zip. To the checker a pair is not a list: build it with `pair` and read it
+with `fst` and `snd`, from `(vhc std)`. `cons`, `car` and `cdr` are for lists
+only.
+
+```scheme
+(define env (list (pair 'x 1) (pair 'y 2)))  ; list(pair(symbol, number))
+(let ([p (assq 'x env)])
+  (if p (snd p) 0))
+```
 
 Since accessors carry the type name (`job-id`), keep type and constructor
 names short. No extra prefix on field names.
@@ -132,22 +140,45 @@ Take a sum type apart with `match`, not with a chain of predicates:
   [else …])
 ```
 
-Exhaustiveness is checked on `match` only. For the same reason, avoid a
-catch-all clause when listing the constructors is feasible: when someone adds
-a constructor, the checker should point at every `match` that needs a new
-case. (The syntax of `match` comes with the checker.)
+```scheme
+;; Yes.
+(match e
+  [(core:var v) …]
+  [(core:app (core:var f) arg) …]  ; patterns nest
+  [(core:app _ arg) …]             ; _ skips a field
+  [(core:unit) …])                 ; no fields: still in parens
+```
+
+Fields are matched by position, not by label. A bare name is always a
+variable, never a constructor: that's why `(core:unit)` needs its parens.
+
+Exhaustiveness is checked on `match` only. The checker also rejects a clause
+that can never match. A catch-all is `[else …]`, as the last clause. Avoid it
+when listing the constructors is feasible: when someone adds a constructor,
+the checker should point at every `match` that needs a new case.
 
 Plain accessors are fine on a type with one constructor.
 
 ## `#f` as "nothing"
 
 A value that may be missing is an `opt`: the value or `#f`. This is what
-`memq`, `assq` and friends return. Which other primitives give an `opt`
-(`hashtable-ref` with a `#f` default, `find`), and how your own function
-returns one, is not specified yet (open).
+`memq`, `assq`, `find`, `string->number` and friends return. For a table,
+use `(hashtable-lookup h k)` from `(vhc std)`, not `hashtable-ref` with a
+`#f` default.
 
-The checker narrows the type only when you test a **variable**, with `if`,
-`cond` or `and`. Bind first, then test:
+Your own function returns one with `some` and `none` (also from `(vhc std)`).
+A bare `#f` is a boolean, so it doesn't work there:
+
+```scheme
+(define (find-binding name bs)
+  (cond
+    [(null? bs) none]
+    [(eq? (binding-name (car bs)) name) (some (car bs))]
+    [else (find-binding name (cdr bs))]))
+```
+
+The checker narrows the type only when you test a **variable**. Testing
+anything else is fine, but narrows nothing. Bind first, then test:
 
 ```scheme
 (let ([ty (env-lookup env name)])
@@ -156,12 +187,13 @@ The checker narrows the type only when you test a **variable**, with `if`,
       (unbound-error name)))
 ```
 
-`(or x default)` works too. Don't use `cond`'s `=>` clause, and don't count
-on narrowing through `(not x)`, `when` or `unless`: the spec doesn't cover
-them.
+Narrowing works through `if`, `when`, `unless`, `cond`, `and` and `not`.
+In a `cond`, a clause knows the earlier tests failed, so
+`(cond [(not ty) …] [else (instantiate ty)])` works. `(or x default)` works
+too, and so does `cond`'s `=>`. A variable that is `set!` is never narrowed.
 
-Don't use `opt` when the value itself can be `#f` (an optional boolean): you
-can't tell "missing" from "false". Use a sum type.
+Don't put a value that can be `#f` in an `opt` (an optional boolean): you can't
+tell "missing" from "false". The checker doesn't catch it. Use a sum type.
 
 ## Errors as data
 
@@ -179,8 +211,8 @@ as a symbol:
 ```
 
 Don't use `guard` for control flow. Catch conditions only at the edges (the
-driver, a worker's main loop). The checker has no rule for `guard` yet
-(open).
+driver, a worker's main loop). `raise` only conditions (`error` and `assert`
+make them): the checker rejects raising anything else.
 
 ## State and mutation
 
@@ -200,7 +232,7 @@ hash table filled by one pass, an accumulator in a loop. Rules:
   argument).
 - **Arguments are not evaluated left to right.** Chez picks the order, for
   the arguments of a call and for the bindings of a `let`. So
-  `(cons (next-token! p) (next-token! p))` may read the tokens backwards.
+  `(list (next-token! p) (next-token! p))` may read the tokens backwards.
   When order matters, bind with `let*`, one effect per binding.
 - **Hash tables have no order.** `hashtable-keys` and friends return the
   entries in an order that can change from run to run. Never let it reach
