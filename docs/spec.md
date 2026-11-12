@@ -47,7 +47,8 @@
 > typed splices at quiescence, D120;
 > RTS option assignments, D121;
 > smaller points, D122; results in WHNF, D123;
-> static pointers, D124; stack limit, D125; consistency pass, D126).
+> static pointers, D124; stack limit, D125; consistency pass, D126;
+> Scheme-checker gaps, open question 2).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -350,6 +351,9 @@ library's ordinary inference:
 | `apply`, `format`, `printf` | Their extra arguments are `any` |
 | Errors | `raise` and `error` have any result type; conditions are one opaque type, `condition`, with primitive predicates and accessors |
 | Parameters | `make-parameter` gives a `parameter(τ)`; calling one with no arguments gives a `τ`; `parameterize` has its own typing rule |
+
+Some points of the subset are not specified yet: see open question 2
+(§14).
 
 **Scope:** the whole compiler (driver, parser, renamer, desugarer,
 backend). The runtime is excluded or opt-in: from Scheme's point of view
@@ -2788,6 +2792,31 @@ milestones' "decided in Mx" items remain.
    dead code elimination (`-whole-program`, §9.3), `vfasl` for
    standalone releases and for the boot packages, lazy loading of
    modules.
+2. **Gaps in the Scheme-checker's subset** (§2.3), found while writing
+   the Scheme style guide (`STYLE.md`). To be settled in M0 at the
+   latest:
+    - **Pairs.** There is `list(τ)`, but no type for a pair that is not
+      a list. Association lists, and what `assq` returns, cannot be
+      typed: without overloading, `cdr` cannot be both the tail of a
+      list and the second component of a pair. Candidates: a
+      `pair(α, β)` type with its own accessors, or association lists
+      as an opaque type behind `assq` and dedicated functions.
+    - **Building an `opt(τ)`.** §2.3 says how an `opt(τ)` is consumed
+      (refinement by a test), not how one is built: how a `τ` or `#f`
+      becomes an `opt(τ)`, in particular in `(if c x #f)`, when both
+      arms of an `if` have the same type. Also the list of primitives
+      that return one, besides `assq` and `memq` (`hashtable-ref` with
+      a `#f` default, `find`, `memp`, `assp`, …).
+    - **One-armed forms.** The types of `when`, `unless`, and of an
+      `if` or a `cond` without `else` (whose value is void).
+    - **Refinement.** Specified for a variable tested by `if`, `cond`
+      and `and`. Not specified: `(not x)`, `when`, `unless`, `cond`'s
+      `=>` clause, and whether an expression that is not a variable
+      can be refined.
+    - **`guard`.** No typing rule; conditions have one opaque type,
+      but the handler clauses and the result type are not described.
+    - **`match`.** Its syntax, and whether it has a catch-all clause
+      (which weakens the exhaustiveness check).
 
 
 ## 15. Decision log
