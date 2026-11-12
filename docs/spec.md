@@ -1,0 +1,3031 @@
+# VHC — Vesontio Haskell Compiler: Specification (DRAFT)
+
+> **DRAFT — not yet approved.** First draft 2026-11-07, revised
+> 2026-11-08 (runtime, targets, hypotheses, roadmap, YCHR scope, name),
+> 2026-11-09 (GHC pin, platforms, zero-width arguments, `Integer`;
+> roadmap: trunk + Chez path, GHC path parked; state tokens in the IR;
+> YCHR for the typechecker only; Scheme-checker; M0 and the YCHR
+> milestone; parallel builds in worker processes; optimization facts in
+> Core, simplifier phases), 2026-11-10 (`-O2`, whole-program compilation, benchmark
+> suite, C sources, no Scheme interop, package management, Template
+> Haskell, REPL and live reloading; consistency pass; review decisions
+> D51–D74), 2026-11-11 (review corrections, D75; linker requirement
+> and link cache, D76; `-threaded` as a link-time choice and moved
+> after live reloading, milestones renumbered, D77; modules linked
+> through top-level variables, D78; `-whole-program` separated from
+> `-O2`, D79; ground terms at the typechecker boundary, D80; ground mode of
+> YCHR's generator, D81; recompilation avoidance split by interface
+> half, D82; preparation step P, trunk tooling, group B in M5, D83; RTS options
+> classified, D84; specialization required at `-O1`, H9, S12, D85; single-file
+> development executables, D86; per-thread `errno`, C-hosted programs
+> a non-goal, D87; contents of a Core module, Lint levels, D88; strict fields,
+> unarisation, join points, blackhole waiters, Scheme-checker
+> extensions, D89; consistency pass, D90; second review: join points
+> demoted by the plugin, D91; `ghc-prim` is a shell, D92;
+> timer interrupts instead of engines, D93; `-eventlog` and `-g`
+> accepted, D94; specialization scope, D95;
+> individual optimization flags, D96;
+> thunk entry without a window, D97;
+> rule fingerprints per head function, D98;
+> fixed costs: H10, reachable modules, two-level `vhc`, D99;
+> start-up budget in R, D100; zero-width parameters dropped by codegen,
+> D101; `:reload` and nongenerative record types, D102;
+> unreachable blocked threads and finalizers, D103;
+> stream fusion: H11, S13, D104;
+> boot-package export, D105; wording, D106), 2026-11-12 (third
+> review: deadlock waits for signals, D107; finalizers before threads,
+> D108; atomicity in the runtime, D109;
+> generated files of the boot packages, D110;
+> `:reload` kills threads, D111;
+> `deepseq` in the global database, D112;
+> per-module optimization flags, D113;
+> imported `SPECIALISE` as a request, D114;
+> `errno` virtualized, Chez 10.4.0 or later, D115;
+> M2 and M3 contents, D116;
+> measurement protocol, D117; modules consulted for rules, D118;
+> Chez's collector is parallel, D119;
+> typed splices at quiescence, D120;
+> RTS option assignments, D121;
+> smaller points, D122; results in WHNF, D123;
+> static pointers, D124; stack limit, D125; consistency pass, D126).
+> Decisions, open questions and spikes are subject to change.
+
+This document records the design decisions taken so far, the open
+questions, and the spikes that must run before some decisions can be
+confirmed. It is the reference for the implementation; when the
+implementation and this document disagree, one of them must be fixed.
+
+Name: **VHC**, the Vesontio Haskell Compiler (Vesontio is the Latin
+name of Besançon).
+
+## 1. Goals
+
+1. **Compilation much faster than GHC, relative to the runtime cost.**
+   The target is a trade-off, not two absolute numbers (§1.1).
+2. **Bounded runtime slowdown:** at most **5× slower than `ghc -O1`**.
+3. **Compatibility with GHC.** The language as accepted by GHC and
+   GHC's own `ghc-prim` / `ghc-internal` / `base`, so that Hackage
+   packages compile from source, Template Haskell included (M9).
+4. **The VHC installation is the only user requirement**, from the
+   first product (M8, §4). It ships its own Chez Scheme, of an exactly
+   pinned version (§8.8, D64), to run the compiler and development
+   executables. **Standalone executables** (§9.1) need nothing but
+   system libraries. Two exceptions. Building an executable needs a
+   **system linker** (D76): the boot packages have native code, so
+   every executable links a shared library (§5.5). Building a package
+   with C or C++ sources or `capi` imports needs a C (or C++) compiler
+   (D45, D61), and in practice most projects depend on one
+   (`bytestring`, `text`, `unix`). The shipped `base` needs no C
+   compiler. GHC remains a *developer* dependency (YCHR is written
+   in Haskell; the Core exporter plugin uses GHC; the shipped
+   `cabal-install` is built with GHC until M12, D77). It stops being
+   one when YCHR is compiled by VHC, a trivial step once M9 and M10
+   are done (D73), and `cabal-install` is too (M12); the exporter
+   plugin then remains only as a testing tool.
+5. **Modularity.** The frontend (source → Core) and the backend
+   (Core → Scheme) are usable independently. Core and the lower IR are
+   documented, serializable contracts.
+6. **Incremental compilation** at module granularity.
+7. **Interactivity**, one of Chez's strengths: a REPL that runs the same
+   native code as compiled programs, and live reloading of a running
+   program in a development mode (M9 and M11, D49).
+
+### 1.1 Performance target
+
+Measured on a benchmark suite, our default mode (`-O1`) against
+`ghc -O1`:
+
+- **S** = GHC's compile time / our compile time (compile speedup);
+- **R** = our run time / GHC's run time (runtime slowdown; R < 1 means
+  we are faster). Both run times exclude start-up, up to a fixed budget
+  (protocol below, D100, D117).
+
+**Target: S ≥ 2 · max(R, 1), and R ≤ 5.** Compile-time improvement
+must be at least twice the runtime degradation; if our runtime is
+faster than GHC's, compilation must still be at least 2× faster.
+Examples: R = 0.8 → S ≥ 2; R = 1.5 → S ≥ 3; R = 3 → S ≥ 6; R = 5 →
+S ≥ 10.
+
+If the feasibility checkpoint (§4, F) shows the target is unreachable,
+the target is relaxed rather than the approach changed (D32).
+
+For R ≥ 1 the target is equivalent to a figure of merit **M = S / R ≥
+2**, used as the design rule for optimizations: an optimization is
+worth adding only if it improves M, i.e. if it gains more at runtime
+than it costs at compile time.
+
+**Measurement protocol** (proposal, to be refined with the benchmark
+suite):
+
+| Item | Rule |
+|---|---|
+| Our mode | `-O1` (default; per-module, incremental) against `ghc -O1` |
+| Compile time | Wall-clock time of a full build from clean **to a runnable executable**: GHC's link step included; for us, executable assembly (§9.1) included: concatenation and the link of the executable's shared library, **with VHC's link cache cold** (D117). `base` and the project's Hackage dependencies are prebuilt for both compilers and not counted, as in step 0 (§2.2) |
+| Parallelism | `-j1` for both, for the target; `-jN` times reported too |
+| Run time | For both compilers, whole-process wall-clock time **minus start-up, up to a budget of 0.5 s** (D100, D117): whatever exceeds 0.5 s counts. Start-up is the runtime's initialization time as the runtime itself reports it with `+RTS -s` (the `INIT` line; `init_elapsed_ns` in `GHC.Stats`), so both sides are read through the same interface and the benchmark executables are linked with `-rtsopts`. GHC's figure covers `hs_init` (about a millisecond). Ours is counted from process start to the entry of Haskell `main` and so includes loading the code. R thus measures the generated code and the runtime, and start-up cannot grow freely. Start-up is reported per program |
+| Start-up of the compiler | Not excluded: it is inside the compile time above, as GHC's own start-up and link step are |
+| Runtime system | Both compilers' non-threaded runtime, unless a benchmark needs `-threaded`; then both use it (from M12) |
+| Incremental rebuilds | Tracked separately (rebuild after editing one module), no target |
+| Aggregation | **S: geometric mean over group B only** (D117). A one-module program's build is mostly fixed cost for both compilers, and group A has many more programs than group B has projects, so it would decide S; group A's S is reported as the measure of fixed costs (H10). **R: geometric mean of the two groups' geometric means**, so that neither outweighs the other by its size. R ≤ 5 also holds per program; per-program numbers tracked individually; group C never counts |
+| Suite | §2.4 |
+
+### 1.2 Optimization modes
+
+| Mode | Content | Target |
+|---|---|---|
+| `-O0` | No optimizations: no simplifier-lite, demand analysis, worker/wrapper, cheap eagerness, or interface unfoldings; Chez's `cp0` may be skipped. Only mandatory lowering, the data representation and the thunk protocol remain | None |
+| `-O1` (**default**) | Simplifier-lite, demand analysis, worker/wrapper, cheap eagerness, unfoldings in interfaces (§7) | §1.1 |
+| `-O0 -flive` | `-O0` plus live reloading (M11): calls between top-level bindings are unknown calls (`apply`), so a reload may replace any of them | None |
+| `-O2` | "I accept slow compilation": `-O1` with more simplifier iterations per phase (§7.2). Per module, nothing else (D79) | **None**: the targets do not apply |
+| `-whole-program` (with `-O1` or `-O2`) | A VHC-specific flag (§9.3; M14): modules also emit their IR and Core, and an executable's modules that have them are optimized and compiled as one unit | **None** |
+
+`-O0` serves fast edit-compile loops and is the reference for
+measuring what each optimization contributes to M.
+
+**Individual optimization flags** (D96). GHC's `-f` optimization flags
+appear in `ghc-options` and `OPTIONS_GHC` pragmas all over Hackage, so
+**none of them is ever an error**. They are classified by the rule of
+§8.9:
+
+| Class | Examples | Behaviour |
+|---|---|---|
+| Changes semantics or data representation | `-funbox-strict-fields`, `-funbox-small-strict-fields`, `-fignore-asserts`, `-fenable-rewrite-rules`, `-fomit-interface-pragmas`, `-fignore-interface-pragmas`, `-fexpose-all-unfoldings`, `-fpedantic-bottoms` | Honoured, with GHC's meaning and default (§6, §8.1) |
+| Switches a pass we have | `-f[no-]specialise`, `-fspecialise-aggressively`, `-f[no-]cross-module-specialise`, `-f[no-]strictness`, `-f[no-]worker-wrapper` | Honoured. `-fspecialise-aggressively` enables the wider specialization scope (§7.2, D95) |
+| Only tunes GHC's optimizer | `-fspec-constr`, `-fliberate-case`, `-ffull-laziness`, `-fcse`, `-fstatic-argument-transformation`, `-flate-dmd-anal`, numeric thresholds (`-funfolding-use-threshold=…`, `-fmax-simplifier-iterations=…`, `-fsimpl-tick-factor=…`), `-fllvm`, `-fasm` | Accepted and ignored, silently |
+
+`-fno-cse`, `-fno-full-laziness` and `-fno-state-hack` are in the third
+class and are **satisfied trivially**: we have none of these passes.
+Programs depend on the first two (the `NOINLINE` + `unsafePerformIO`
+global-variable idiom), so this is a constraint on any pass added
+later: it must obey the corresponding flag. The assignment of each
+flag is checked against the pinned user's guide in M8; the rule decides
+new cases. Every flag of this table, and the `-O` level itself, can be
+set **per module** by an `OPTIONS_GHC` pragma, as in GHC (D113).
+
+### Non-goals (for now)
+
+- Bootstrapping (the compiler is not written in Haskell). Compiling
+  YCHR, which is written in Haskell, with VHC is trivial once M9 and
+  M10 are done, and needs no milestone (D73).
+- Byte-for-byte compatible GHC error messages (error *codes* are
+  compatible; see §10.8).
+- SIMD primops, compact regions, heap-inspection primops (`unpackClosure#`
+  etc.), stack cloning (`cloneMyStack#` etc.): they raise a runtime error.
+- Per-declaration (query-based) recompilation. Per-declaration
+  fingerprints are used to decide *whether* a module is recompiled
+  (§9.2), but the unit of recompilation stays the module.
+- The `ghc` package (the GHC API, D63): packages that depend on it
+  (GHC plugins, tools built on the real `ghc` package) do not build.
+- Profiling (`-prof`, cost centres, `+RTS -p`/`-h`), HPC (`-fhpc`), the
+  eventlog (`traceEvent`/`traceMarker` are no-ops), `-debug`, `-ticky`,
+  DWARF (D65). The flags `-eventlog` and `-g` are still accepted, with
+  no effect (M8, D94). HPC is feasible later (our
+  desugarer can insert ticks); Chez's profiler (`compile-profile`) over
+  the generated code may become a developer tool.
+- Haddock and HLS, both built on the GHC API (D65): `cabal haddock -w
+  ghc` works for those who have GHC, since documentation does not depend
+  on the compiler's output. The IDE path is HIE files (M13).
+- Programs whose `main` is not Haskell (D87): Cabal `foreign-library`
+  stanzas and `-no-hs-main` are rejected with a clear message, since
+  nothing would start Chez and load the Haskell code. `foreign export`
+  in a program whose `main` is Haskell is supported (§8.7). Feasible
+  later as a shared-library variant of the standalone packaging (§9.1),
+  with `hs_init` starting Chez.
+- Interoperability with Scheme code (no `foreign import scheme`, D46):
+  the Scheme ecosystem is small, so little would be gained. The only
+  foreign interface is GHC's (`ccall`, `capi`, and `prim` for RTS
+  functions, §8.7).
+
+
+## 2. Principles
+
+- **Pay as you go.** A language feature costs compile time only in the
+  programs that use it. A feature is dropped only if it cannot be made
+  pay-as-you-go, and every drop is recorded in the decision log (§15).
+- **Trade-off rule.** Every optimization is judged by its effect on the
+  figure of merit M = S / R (§1.1): it is worth adding only if it gains
+  more at runtime than it costs at compile time.
+- **Delegate to Chez.** Low-level optimization (register allocation,
+  local inlining, constant folding, known calls) is Chez's job. We only
+  do what Chez cannot do: optimizations that need Haskell types or
+  Haskell semantics (dictionaries, laziness, strictness, `RULES`).
+- **Measure before deciding.** Every performance-sensitive decision
+  marked *provisional* is validated by a spike (§13). Every phase has a
+  time budget derived from step 0 (§2.2).
+- **Learn from prior art.** For each phase, study what GHC (and other
+  Haskell compilers) do and their known problems before designing ours.
+- **Compile-time regression tests from the start**, including GHC's
+  known pathological cases (large records, `deriving`, large modules,
+  deep type-level computation): a clean sheet will meet them again.
+- **YCHR for the typechecker only** (D35). YCHR is used for the Haskell **typechecker**, where constraint solving is the natural model (wanted/given constraints, instance resolution, type families, evidence), and for the developer tool Scheme-checker (§2.3); checkpoint F (§4) may still move the typechecker to plain Scheme if H5 fails. **Everything else in the compiler is plain Scheme**, for performance: driver, parser, renamer, desugarer, Core passes, the whole backend, the runtime. Scheme and YCHR share one data representation (§3), so the typechecker's boundary needs no change of representation; what crosses it is ground (§10.3, D80).
+- **Every compiler library passes the Scheme-checker** (§2.3), a static type checker for the subset of Scheme the project is written in. The runtime is the exception: it is excluded or opt-in (§2.3).
+- **Interfaces are the only channel between modules** in per-module compilation (every mode without `-whole-program`). Compiling a module never loads another module's compiled code: modules are linked through top-level variables (§9.1, D78). The exceptions are explicit: `-whole-program` builds of an executable (§9.3), and Template Haskell and the REPL, which load dependencies' compiled objects to run them (M9).
+
+### 2.1 Hypotheses: why we expect to be faster
+
+The performance target (§1.1) rests on explicit hypotheses. Each one
+has a way to be measured and a fallback if it turns out false.
+
+| Id | Hypothesis | Measured by | Fallback |
+|---|---|---|---|
+| H1 | At `-O1`, GHC spends most of its time in the Core passes and code generation, not in the frontend (step 0: 69–96% on three code bases) | Step 0 on the benchmark suite | — (defines the phase budgets) |
+| H2 | A simplifier-lite with a fixed number of passes does far less work than GHC's simplifier | Our optimizer's time vs GHC's simplifier time on the suite | Lower the per-pass budget |
+| H3 | Chez compiles our generated Scheme much faster than GHC goes from Core to assembly | Spike S6 | Skip `cp0`; reduce generated code size |
+| H4 | Our frontend runs at GHC's speed on application code, and faster on type-level code | Spike S1; servant-server as a frontend benchmark | A typechecker in plain Scheme (decided at F); otherwise the target is relaxed (D32) |
+| H5 | YCHR's runtime overhead (functions and constraint store) is small enough for the typechecker, the main phase written in YCHR. Not true today for functions (`sum` ≈ 25–30 ns per call level vs a few ns in Scheme) | The same functions in YCHR and in Scheme, with a target ratio; the Scheme-checker on the compiler's own code (§2.3), an early real HM workload; S1 | Optimize YCHR, or Scheme for the typechecker's hot parts |
+| H6 | **Coupling:** we keep R ≤ 5 on `Generic`/aeson code without paying GHC's simplifier cost | Spike S7 | A targeted `Generic` optimization (eliminating `from`/`to` on known types) |
+| H7 | Assembling an executable (concatenating Chez objects, plus linking the native code of the closure into one shared library, §5.5) costs much less than GHC's link step | Executable builds, shared-library link included, vs GHC's link time | — |
+| H8 | (Not about performance) CHR gives a smaller, clearer typechecker | Size and readability vs GHC's solver | — |
+| H9 | **Overloaded code:** specialization with GHC's scope (§7.2), optimized only by the simplifier-lite, keeps R ≤ 5 on mtl-style and lens-style code at a compile-time cost that keeps M ≥ 2. Open: whether it is enough without arity analysis and eta-expansion (a specialized `StateT` loop may still allocate a closure per bind), and whether creating copies before phase 2 catches enough calls | Spike S12; group B categories 4 and 7 | Add eta-expansion to the simplifier-lite; create copies on demand in the simplifier; tune the size limits; otherwise the target is relaxed for these categories (D32) |
+| H10 | **Fixed costs:** loading code is cheap enough not to decide the result on small programs. Loading costs about 0.4 s per 7.4 MB of object code (§14), and is paid by every run of an executable (its closure, `base` included) and by every start of the compiler | At M3, when `base`'s objects first exist: object size of a hello-world closure restricted to reachable modules (§9.1) and its start-up time; the compiler's own start-up time; S8 counts Cabal's calls to `vhc` per package. Criterion for executables: start-up within the 0.5 s budget of §1.1 on every program of the suite (D100). **Criterion for the compiler** (D117): building a one-module hello world from clean is at least 2× faster than with `ghc -O1`; measured at M3 as a lower bound (the compiler has no frontend yet), estimated at F with S1's frontend, checked at M8 | `vfasl` for the boot packages; lazy loading of modules; a persistent compile server for Cabal's repeated calls |
+| H11 | **Stream fusion:** on `vector`-style code, `RULES` and inlining in the simplifier-lite keep R ≤ 5 against `ghc -O1` with M ≥ 2. Rules remove the intermediate structure, but the loop still allocates and inspects a `Step` value per element unless the consumer's `case` is pushed into the producer (case-of-case), which the simplifier-lite does not do. GHC's SpecConstr, which finishes the job, is `-O2` only, so the bar is what `ghc -O1` reaches | Spike S13; group B category 8 | Add case-of-case to the simplifier-lite (the duplicated continuation becomes a local function, which lowering turns into a join point, §7.3); otherwise the target is relaxed for this category (D32) |
+
+### 2.2 Step 0: GHC phase profile
+
+In the preparation step (P, §4), GHC is profiled phase by phase (`-ddump-timings`) on the
+benchmark suite, and every phase of our compiler gets a time budget
+derived from it. First data points (GHC 9.14.1, `-O1`, `-j1`,
+dependencies prebuilt, one way only although cabal also builds a
+dynamic version):
+
+| Phase | telegram-bot-api (10k lines, servant-client, `Generic` + aeson) | servant-server (3.6k lines, type-level implementation) | YCHR (39k lines, monomorphic) |
+|---|---|---|---|
+| Parse | 0.1% | 1% | 1% |
+| Rename + typecheck | 3% | 25% | 5% |
+| Desugar | 0.4% | 2% | 1% |
+| Simplifier | 83% | 32% | 56% |
+| Other Core passes | 7% | 13% | 8% |
+| Code generation | 6% | 24% | 29% |
+| Other (phases not listed above) | 0.5% | 3% | — |
+| **Total** | **31.5 s** | **3.8 s** | **32.5 s** |
+
+Percentages are rounded. The frontend bounds below were computed from
+the raw `-ddump-timings` data, not from this table (the raw data is no
+longer available; step 0 is re-run on the suite in the preparation
+step, §2.4).
+
+Consequences:
+
+- The simplifier is the main cost, and also where R is most at risk:
+  `Generic` code is extremely slow without heavy inlining (H6).
+- The frontend's share depends on the kind of code. On application
+  code a frontend slower than GHC's still fits the budget; on type-level
+  code it must be faster than GHC's (H4).
+- With GHC's frontend (the parked GHC path, Appendix A), S would be
+  bounded by GHC's frontend time: about 26× on telegram-bot-api, 14× on YCHR, but **3.2× on
+  servant-server**, which would require R ≤ 1.6.
+
+The benchmark suite is defined in §2.4.
+
+### 2.3 Scheme-checker
+
+A large project written in Scheme needs static checking. The
+**Scheme-checker** (D36) is a Hindley–Milner type checker for the subset
+of Scheme the compiler is written in. It invents nothing new: functions,
+algebraic types and parametric polymorphism, plus graduality in YCHR's
+style, and exhaustiveness checking for algebraic types. It is written in
+YCHR, with a Scheme driver; it is not a generic, reusable checker, but a
+tool for this project.
+
+Differences from YCHR's type system:
+
+1. **No overloading.** All number types are one opaque type, `number`;
+   `eq?` has type `α α → bool` (comparing values of different types is
+   almost always a bug).
+2. **ML-style inference by default.** `any` exists, with YCHR's
+   semantics (it never binds a type variable and never propagates; it is
+   only checked against), but it must be declared explicitly.
+
+**Declarations.** No new Scheme syntax. Project functions have **no
+signatures**: their types are inferred, library by library in
+dependency order, and each library's inferred types are kept like an
+interface. The Scheme-checker itself declares only:
+
+- the signatures of Chez primitives;
+- the algebraic types, read from the **schema** that `ychr
+  scheme-types --schema` writes from the same `chr_type` definitions
+  their Scheme libraries are generated from (D16, D70, D74), so there
+  is one source of truth;
+- the signatures that contain `any`.
+
+**Which types are `chr_type`s** (D71). Every type shared between
+compiler components (the AST, Core, the lower IR, interfaces,
+diagnostics: anything in a contract), every sum type and every
+parametric type is a `chr_type`, used as a schema only (Core and the IR
+never enter CHR, D25), with its Scheme library generated by YCHR
+(D70; the Scheme phases use its ground variant, D81). This also makes Core and the IR documented contracts (goal 5).
+Mutable fields are fields of type `box(τ)`.
+
+**Private records.** A monomorphic record private to its library may
+be a plain `define-record-type`. It introduces a nominal type with no
+parameters and one type variable per field, solved during the
+library's ordinary inference:
+
+- constructor, accessors, mutators and predicate get the obvious types
+  over the field variables (`make-job : α_id α_state α_deps → job`,
+  `job-id : job → α_id`, `job? : α → bool`);
+- field variables live in the library's environment, so they are
+  never generalized (as ML's weak type variables); at the end of the
+  library every field must have a concrete type, otherwise it is an
+  error asking for a declaration (no defaulting to `any`);
+- the library's interface exports the record with its fields fixed;
+- conflicts are reported per field, with the first use that fixed its
+  type ("field `state` of `job` used as `symbol` at `driver.ss:12` and
+  as `string` at `driver.ss:40`");
+- not available: type parameters, sums (`match` and its exhaustiveness
+  check), and the `parent` clause (no subtyping); such types are
+  `chr_type`s.
+
+**The checked subset:**
+
+| Feature | Rule |
+|---|---|
+| Pattern matching | One project `match` macro on constructors, with its own typing rule. Exhaustiveness is checked on `match` only; predicate chains (`(cond [(foo? x) …])`) do not count towards it |
+| `#f` as "nothing" (`assq`, `memq`, `(or x default)`) | Built-in type `opt(τ)`: a `τ` value or `#f`. Testing a variable with `if`/`cond`/`and` gives it type `τ` where the test succeeded, as YCHR's guard evidence. Otherwise `if` requires a `bool` |
+| S-expressions (generated code, quasiquote) | Opaque type `datum`: `quote` and quasiquote produce a `datum`, `,x` requires one; symbols, numbers and strings convert to `datum` |
+| Macros | The source subset is checked, not Chez's expanded code. Each project macro (`match`, a few others) has a typing rule in the Scheme-checker |
+| Mutation | `set!`, `box(α)`, `vector(α)`, `hashtable(κ, ν)`, with ML's value restriction |
+| Multiple values | `values` / `let-values` with tuple-like return types |
+| Variable argument counts | Overloading **by argument count only**, never by type (D89). A primitive may have a homogeneous rest type (`+ : number* → number`) or one signature per argument count (`map` with one or two lists). Project functions get the same through `case-lambda` (one inferred type per clause) and rest parameters (a `list(τ)`) |
+| `apply`, `format`, `printf` | Their extra arguments are `any` |
+| Errors | `raise` and `error` have any result type; conditions are one opaque type, `condition`, with primitive predicates and accessors |
+| Parameters | `make-parameter` gives a `parameter(τ)`; calling one with no arguments gives a `τ`; `parameterize` has its own typing rule |
+
+**Scope:** the whole compiler (driver, parser, renamer, desugarer,
+backend). The runtime is excluded or opt-in: from Scheme's point of view
+lifted Haskell values are untyped (a thunk or anything else), so it
+would be `any` almost everywhere.
+
+**When it runs:** a `make` target and a required CI check, never part
+of the build.
+
+### 2.4 Benchmark suite
+
+Three groups, reported separately (D44). Specific projects of group B
+are chosen in the preparation step (P, §4); only the categories are fixed.
+
+| Group | Content | Measures |
+|---|---|---|
+| **A. Small programs** | Selected nofib `spectral` and `real` programs, each running 1–10 s under GHC | R; S reported only, as the measure of fixed costs (§1.1) |
+| **B. Real projects**, each with a run workload | One or more projects per category: (1) `Generic` + aeson application code (e.g. telegram-bot-api); (2) a type-level web server (servant-server application); (3) a large monomorphic code base (e.g. YCHR's library); (4) lens-heavy code; (5) a project made of many small modules; (6) aeson encode/decode on `Generic`-derived instances (S7); (7) effect-polymorphic code: an mtl-style application written against `Monad m` / `MonadState s m` constraints (S12); (8) stream-fusion code: a `vector`-heavy numeric program (S13) | S and R |
+| **C. Compile-time regressions** | GHC's known pathological cases (large records, `deriving`, large modules, deep type-level computation), from GHC's testsuite where possible | Compile time only, no target; regressions tracked (§2) |
+
+Rules:
+
+- Versions are pinned (cabal freeze file and `index-state`); the suite
+  lives in the repository (`bench/`).
+- Output is deterministic and identical to GHC's, checked on every run.
+- The target (§1.1) uses S over group B and R over groups A and B
+  (the mean of the two groups' means, D117), with R ≤ 5 per program;
+  group C never counts.
+- Step 0 (§2.2) is re-run on the whole suite in the preparation step
+  (P, §4) to set the phase budgets.
+- Group B projects must **run on one capability**: `-threaded` comes
+  after F (M12, D77). A warp-based server qualifies.
+- Until M7, Template Haskell is no obstacle: the trunk runs Core
+  exported by GHC after splices are expanded, so TH-using projects are
+  measured for R as soon as the trunk runs them (M3 on). Compiling them with our own frontend
+  (S, from M7) needs M9.
+
+## 3. Architecture
+
+```
+                      ┌──────────────── frontend ────────────────┐
+ .hs ──▶ Parser ──▶ Rename ──▶ Typecheck ──▶ Desugar ──▶ Core
+        (Scheme)   (Scheme)   (YCHR)         (Scheme)     │
+                                                          │   ◀── GHC exporter plugin:
+                                                          │       desugared Core from GHC
+                      ┌──────────────── backend (Scheme) ┴───────────────┐
+                      Core ──▶ Simplifier-lite ──▶ Lowering ──▶ IR
+                           ──▶ Strictness / W/W / cheap eagerness ──▶ IR
+                           ──▶ Codegen ──▶ Scheme code (s-expression) ──▶ Chez object
+                      └──────────────────────────────────────────────────┘
+                                                           + runtime (Scheme)
+```
+
+Components:
+
+| Component | Language | Contract in | Contract out |
+|---|---|---|---|
+| Driver (module graph, sessions, caching, CLI) | Scheme | sources, interfaces | interfaces, objects |
+| Parser | Scheme | `.hs` text | AST |
+| Renamer, dependency analysis | Scheme | AST | renamed AST, binding groups |
+| Typechecker | YCHR (plain Scheme if F decides so) | renamed binding groups | elaborated AST + evidence, frontend interface |
+| Desugarer | Scheme | elaborated AST + evidence | Core |
+| GHC exporter plugin (developer tool) | Haskell (GHC plugin) | GHC's desugared Core and interfaces | Core; frontend interfaces of `base` (M7) |
+| Backend phases | Scheme | Core | Chez object, backend interface |
+| Runtime | Scheme | — | primops, RTS services, scheduler |
+
+**One data representation.** Scheme and YCHR share the same data: YCHR atoms are Scheme symbols, strings are Scheme strings, numbers are Scheme numbers, CHR lists are Scheme pairs (§12, requirement 1, implemented), other compound terms are flat records, and values of `chr_type`s are built and read from Scheme through a generated library of constructors, predicates and accessors (§12, requirement 2, implemented). The AST is therefore built by the Scheme parser and renamer, read by the typechecker, and read again by the Scheme desugarer, with no change of representation. **Every `chr_type` value that crosses into Scheme is ground** (D80): the parser and renamer build ground terms, and the typechecker resolves its logical variables before returning its output (§10.3, §10.5), so Scheme code never sees a variable and the Scheme-checker types fields by their schema types. The Scheme phases therefore use the **ground variant** of the generated libraries, whose accessors and predicates do not dereference (§12, requirement 9, D81). The backend, being Scheme, builds the generated code as s-expressions directly and hands it to Chez's `compile`, without printing or re-reading it.
+
+## 4. Milestones
+
+There is one path to the product: the Scheme-checker (**M0**) and the
+preparation step (**P**, in parallel), the
+backend and runtime (the trunk, **M1–M6**), then our own frontend and the
+Chez-only product (**M7–M11**), `-threaded` (**M12**), tooling (**M13**),
+and whole-program compilation (**M14**), after an end-to-end `-O1` (D73, D77).
+The feasibility checkpoint **F** between them is a decision point, not
+a milestone.
+A GHC-as-frontend product was considered and **parked** (D32,
+Appendix A): building both is not reasonable, and the motivations below
+are only served by the Chez path.
+
+```
+M0        Scheme-checker (§2.3)
+P         Preparation, in parallel with M0: benchmark suite, step 0, Chez pin
+M1 … M6   Trunk: backend and runtime, driven by Core exported from GHC
+            ║ in parallel from the start: frontend spike (§13, S1)
+F         Feasibility checkpoint (go/no-go on the target, YCHR vs Scheme typechecker)
+M7        Own frontend: parse → rename → typecheck → desugar → Core
+M8        First Chez-only product: driver, packages, cabal; base built from GHC Core
+M9        In-process evaluation: REPL and Template Haskell
+M10       base compiled by our frontend
+M11       Live reloading (-O0 -flive)
+M12       -threaded: N capabilities; cabal-install compiled by VHC
+M13       Tooling: HIE files
+M14       Whole-program compilation (-whole-program, §9.3)
+```
+
+### M0 — Scheme-checker
+
+The Scheme-checker (§2.3), written before the compiler code it checks.
+Done when it checks its own Scheme driver and a representative sample of
+compiler-style code (`match` on AST types, quasiquoted `datum`, `opt(τ)`,
+mutation). It is a required CI check from M1 on. It also gives early
+data on YCHR's performance on an HM workload (H5).
+
+### P — Preparation
+
+Not a milestone (D83): it needs only GHC, so it runs in parallel with
+M0 and must be finished before M1.
+
+- select group A's programs and group B's projects (§2.4; group B must
+  run on one capability), pin their versions, and build the suite in
+  `bench/`;
+- run step 0 (§2.2) on the suite and derive every phase's time budget;
+- pin the Chez version (§8.8) and redo this document's Chez
+  measurements on it, with a profile of the threaded-compile
+  measurement of §10.7 to find why it scales poorly (D119).
+
+Done when the suite builds and runs under GHC with its outputs
+recorded (they are the reference for every later run), and the phase
+budgets and the Chez version are written in this document.
+
+### Trunk (M1–M6)
+
+| | Content | Done when |
+|---|---|---|
+| M1 | Core format (§6), GHC exporter plugin, boot-package export (below, D105), Core reader and printer, Core Lint level 1 | Every module of `ghc-internal` and `base` (and the `ghc-prim` shell, D92) is exported, read, **printed back to identical text**, and passes Lint level 1 |
+| M2 | Lower IR, codegen, minimal runtime (thunks, application, data), and the **primops the primitive modules use** (arithmetic, comparison, `Addr#` access, `seq`-like magic ids; D116); per-module compilation with a minimal backend interface (arity, data representation, tag tables) | `NoImplicitPrelude` test programs over the **primitive modules** of `ghc-internal` run (§5.1, D92) |
+| M3 | Primops, RTS functions in Scheme, `base` overlay, sequential IO; the single-threaded subset `base`'s IO needs: `MVar` without blocking (`Handle`s are behind `MVar`s), synchronous exceptions and the mask state (`catch#`, `mask`); **what `runMainIO` and `Handle`s touch before and after `main`** (D116): the main thread's `ThreadId` (`myThreadId`), `Weak#` creation with finalizers recorded but not yet run by the collector (`mkWeakThreadId`, `addMVarFinalizer` on `Handle`s), `stg_sig_install` recording its handler without delivering signals, and the exit sequence that calls `flushStdHandles`; static forms and the static pointer table (§7.3, D124); the **trunk tooling** (below) | `base` (three packages) is built by the trunk tooling; simple programs run |
+| M4 | Green-thread scheduler, blocking `MVar`, asynchronous exceptions, STM, `waitRead#`/`waitWrite#`/`delay#` with timers and `poll`, signals (§8.7), delimited continuations (`prompt#`, `control0#`, §8.6), detection of unreachable blocked threads and deadlock (`BlockedIndefinitelyOnMVar`/`OnSTM`), `Weak#` finalizers (§8.6, D103, D107, D108), the stack limit (`-K`, §8.5, D125) | Concurrency tests and the delimited-continuation tests from GHC's testsuite pass |
+| M5 | Strictness analysis, cheap eagerness, simplifier-lite with specialization (§7.2), `RULES`, selector thunks, Core Lint level 2 (§6); the backend interface gains unfoldings, rules, strictness signatures and inline pragmas | Group A of the benchmark suite (§2.4) within the runtime target; **every group B project builds, runs and gives GHC's output on the trunk**, with its R measured and reported (no requirement on its value: that is F's judgment) |
+| M6 | Recompilation avoidance for the **backend half** (§9.2, D82): per-declaration fingerprints of the backend interface, recording what the backend used, the trunk driver's rebuild decisions, with the hash of a module's exported Core as its own input | Editing a function's body without changing its arity, signatures or exported unfolding does not re-run the backend for dependents; changing one of them re-runs exactly the modules that used it; an edit that adds or removes a specialization re-runs only the dependents that call the specialized function (D98) |
+
+The trunk is driven by the GHC exporter plugin, a developer and testing
+tool, never a user requirement. The plugin exports **desugared Core**:
+it registers its pass first in GHC's Core pipeline, so that the backend
+sees what our own frontend will produce, not Core already optimized by
+GHC. **Optimized Core is never exported**, not even for comparisons
+(D41): supporting it would mean a second input path (Core-level
+worker/wrapper, `LitRubbish`, CBV marks, join points everywhere) used
+by nothing else. The few join points that GHC's desugarer itself
+creates are demoted to ordinary bindings by the plugin (§7.3, D91).
+
+**Export flags** (D69). GHC's desugared Core depends on its
+optimization level (GHC 9.14.1): `-fenable-rewrite-rules` (on at `-O1`)
+desugars list comprehensions and explicit lists into `build`/`foldr`
+form, `-fignore-interface-pragmas` (on at `-O0`) forces Wadler-style list
+comprehensions, `-fspecialise` (on at `-O1`) keeps `SPECIALISE` pragmas
+for imported functions, and `-fignore-asserts` (on at `-O1`) replaces
+`assert` by the identity and defines
+`__GLASGOW_HASKELL_ASSERTS_IGNORED__` for CPP. The plugin therefore runs
+GHC at the level of the VHC mode under test (`ghc -O0`, `-O1` or
+`-O2`; GHC's own pipeline still runs after the export, at developer
+cost only).
+
+**The level is per module** (D113), as in GHC: an `OPTIONS_GHC` pragma
+changes it for one module, and `ghc-internal` relies on this (the
+generated `GHC.Internal.PrimopWrappers` is `-O0
+-fno-do-eta-reduction`, `GHC.Internal.StaticPtr.Internal` sets
+`-fomit-interface-pragmas`, two modules set `-O2`). So:
+
+- the exported Core's header records the module's **effective flags**:
+  its optimization level after its pragmas, and the individual flags
+  that §1.2 honours (D96);
+- **the backend compiles each module at the level of its header**: a
+  module with `OPTIONS_GHC -O0` in an `-O1` build gets no
+  simplifier-lite and uses no interface unfoldings, as in GHC. In the
+  product, the driver computes the same per-module flags from the
+  pragmas;
+- there is no mismatch to reject: the level is never given twice.
+
+The shipped `base` is exported and built at `-O2` (D41), except the
+modules whose pragmas say otherwise.
+
+**Boot-package export** (D105), a developer tool, part of M1. The boot
+packages are not ordinary Cabal projects: `ghc-internal` needs
+configure-generated headers and generated modules, it must be compiled
+as the wired-in unit `ghc-internal`, and the plugin itself depends on
+the *installed* `ghc-internal`, so an ordinary `-fplugin` would clash
+with the unit being compiled. The step therefore:
+
+1. takes the sources from the **official GHC 9.14.1 source release**,
+   which contains the files that GHC's `./boot` generates and the Git
+   tree lacks (`HsBaseConfig.h.in`, …), and produces the two things
+   the release does not contain (D110):
+   - `GHC.Internal.PrimopWrappers`, an autogenerated module: the step
+     builds GHC's `genprimopcode` and runs it
+     (`--make-haskell-wrappers`) on the preprocessed `primops.txt.pp`;
+   - the outputs of `ghc-internal`'s own `configure` (the package is
+     `build-type: Configure`), which are per platform, so this runs
+     once per supported platform (§5.4);
+2. compiles each package with the installed GHC 9.14.1 under its
+   wired-in unit id (`-hide-all-packages -this-unit-id ghc-internal`,
+   …), in dependency order (`ghc-internal`, the `ghc-prim` shell,
+   `base`; in M8 the rest of the global package database, D63);
+3. loads the exporter plugin with **`-fplugin-library`**, which takes a
+   shared library directly and needs no unit resolution;
+4. keeps the exported Core, and of GHC's own outputs only the
+   interfaces the next package needs.
+
+THC does the same for 9.14.1 and is the prior art
+(`src/compiler/interface/Main.hs`, `src/driver/THC/Driver/GhcProxy.hs`).
+Rejected: building GHC with Hadrian and the plugin in its settings (a
+full GHC build per export, and Hadrian compiles the libraries with the
+stage-1 compiler, which is not set up to load plugins).
+
+**Trunk tooling** (D83), a developer tool introduced in M3, where
+`base` first needs it, and extended to Hackage closures for group B in
+M5. The boot packages come from the boot-package export above; for
+a Cabal project the tooling:
+
+1. runs the Cabal build with GHC and the exporter plugin enabled for
+   every package, so each module's desugared Core is written next to
+   GHC's own outputs;
+2. compiles each package's exported Core with our backend, in
+   dependency order, with the recompilation avoidance of M6 once it
+   exists;
+3. builds the per-package C libraries (§5.5);
+4. assembles an executable (§9.1).
+
+It is replaced by the product driver in M8. M5 is the heaviest trunk
+milestone for this reason: running group B is where most compatibility
+problems of the backend and the runtime surface (primop coverage,
+cbits, FFI), and spikes S7, S12 and S13 and checkpoint F all need it.
+
+From M2 on, developers get a **Scheme-level REPL** for free: a program
+exported through the plugin is loaded into Chez's REPL and its
+functions are called directly, which is useful for debugging the
+trunk.
+
+The **backend interface** (§9.2) is defined as a container-independent
+`fasl` blob; where it is stored is decided by the driver (M8). Its
+content grows with the passes that produce it (D51): from M2, what
+codegen needs to compile against an imported module (arity of top-level
+functions, constructor representations and record types, tag tables);
+from M5, what the optimizer needs (unfoldings, rules, strictness and
+worker/wrapper signatures, inline pragmas and activations). M6 adds only the
+fingerprints and the recompilation decisions, for this half; the
+frontend half joins with our frontend (M7, M8; §9.2).
+
+### F — Feasibility checkpoint
+
+After M6, with the result of spike S1:
+
+- **R** is measured on the benchmark suite with the trunk (Core exported
+  by the plugin, run by our backend): groups A and B both run since M5;
+- **S** is estimated as GHC's `-O1` compile time divided by (our
+  frontend time, extrapolated from S1, plus our measured backend time);
+- the checkpoint decides whether the typechecker is written in **YCHR**
+  or, if H5 fails, in **plain Scheme**;
+- if the target (§1.1) is unreachable even with a Scheme typechecker,
+  **the target is relaxed** and VHC continues as a research project
+  (D32). The GHC path is not revived.
+
+S1 starts with the trunk and must be scoped to give a credible
+frontend-speed estimate by F, including some type-level features (H4),
+not only Haskell 98.
+
+**Motivations for the Chez path:**
+
+1. **New developers' experience:** installing VHC (which ships its own Chez) is enough to start
+   with Haskell, given a system linker (goal 4).
+2. **Independence from GHC versions:** no dependency on the GHC API
+   (which changes with every release) and no GHC installation for
+   users. We still compile GHC's `base` and implement the primops of a
+   pinned GHC version (D4): independence is from GHC's *tools*, not from
+   its language and library versions, which we follow deliberately.
+3. **YCHR as a research subject:** a Haskell typechecker written in CHR.
+4. **Type-level code:** the target is reachable there only with a
+   frontend faster than GHC's (§2.2).
+
+### M7 — Frontend
+
+Grows by language level (Haskell 98 → type classes → GADTs, type
+families, … → the extensions used on Hackage). Each step is tested end
+to end: frontend → Core → backend → run → compare output with GHC.
+Syntactic comparison with GHC's Core is not a test criterion
+(elaboration differs in many small ways); Core Lint on our output
+(level 3, which adds coercions, §6) and behavioural comparison are.
+
+Compatibility (goal 3) is the main cost of this path: every package
+must typecheck with our frontend, including the long tail of GHC
+extensions.
+
+Until M10, user code is typechecked against a `base` compiled from GHC
+Core, so the frontend needs `base`'s **frontend interfaces** (types,
+classes, instances, type families, fixities) in our own format. The
+exporter plugin is extended to produce them from GHC's `ModIface`.
+
+### M8 — First Chez-only product
+
+- User-facing driver and package management (D47), below.
+- Our own interface files (frontend and backend halves, §9.2).
+- `ghc-internal`/`base` shipped as artifacts compiled from **desugared**
+  Core exported by GHC (D41); the generated Scheme is a build artifact.
+  Since `base` is precompiled, its compile time is not paid by users
+  and is not part of S (§1.1), so it is built with `-O2` (§9.3), and from M14 also with `-whole-program`; no
+  `base`-specific setting. GHC remains a
+  *developer* dependency only (goal 4).
+- **Global package database** (D63): only the packages Cabal refuses to
+  rebuild (`nonReinstallablePackages` in cabal-install 3.16) and their
+  dependencies are shipped, compiled by us like `base`: `ghc-prim`,
+  `ghc-internal`, `ghc-bignum`, `base`, `integer-gmp` (a compatibility
+  package in 9.14), `template-haskell` with `ghc-boot-th`, `pretty` and
+  **`deepseq`** (`pretty` depends on it, D112),
+  plus the `rts` entry (§5.5). The list is the dependency closure of
+  the non-reinstallable packages, computed from the pinned `.cabal`
+  files when the distribution is built, not maintained by hand. Every
+  other GHC boot library
+  (`containers`, `bytestring`, `text`, …) comes from Hackage and is
+  built by Cabal in the store. `ghc` (the GHC API) is not provided
+  (§1, non-goals).
+- **`cabal-install` is shipped prebuilt**, so that users need only the
+  VHC installation to build packages (plus a linker, D76, and a C
+  compiler for packages with C sources, D45). Until M12 the shipped
+  binary is **built with GHC** on our side (D77): it is a native
+  executable, so users still need no GHC. cabal-install is a
+  `-threaded` program: with one capability, each blocking `waitpid` on
+  a child compiler would stop every thread and `cabal build -j` would
+  build packages one at a time. From M12 it is compiled by VHC.
+  `hsc2hs`, which runs its children one after the other, is compiled
+  by VHC from M8 (D61) and shipped with `libvhcrts` and the headers of
+  the `rts` package entry (§5.5).
+
+**Package management and Cabal** (D47). Cabal's constraints are the same
+whichever compiler it calls, so most of the parked analysis
+(Appendix A.1) applies:
+
+1. **`vhc` presents a GHC 9.14.1-compatible command line**, used as
+   `cabal -w vhc --with-hc-pkg vhc-pkg`. It answers `--info`,
+   `--numeric-version`, `--supported-languages`, … itself, and
+   **rejects any flag or mode it does not recognize** (GHC's
+   optimization flags are all recognized, and honoured or ignored by
+   the rule of §1.2, D96). There is no real
+   GHC to delegate to: `Setup.hs` (custom build types) is compiled and
+   run by `vhc`; C sources go to the C compiler (D45). The exact flag
+   coverage is decided in M8. **`vhc` starts in two levels** (D99): a
+   small dispatcher parses the arguments, answers the information
+   modes from a table generated when VHC is built, and hands C files
+   to the C compiler; only a mode that compiles Haskell `load`s the
+   compiler (one object) and calls its entry point. Cabal calls `vhc`
+   many times per package without compiling anything, and each call
+   would otherwise pay the compiler's load time (H10). The information
+   answers therefore depend on no compiler library. Known cases, by the rule of §8.9
+   applied to compiler flags (D94): `-prof`, `-fhpc`, `-debug` and
+   `-ticky` are **rejected** (non-goals, D65), because they change
+   what the program does or produces (a `.prof` or `.tix` file, another
+   runtime), and `--info` reports no profiling way; `-eventlog` is
+   **accepted with GHC's deprecation warning** (a no-op in GHC 9.14.1
+   too: the eventlog is in every runtime); `-g` and `-g0`…`-g3` are
+   **accepted and ignored silently** (Cabal passes `-g` itself when
+   `debug-info` is set, and only the DWARF is missing); `-threaded` is a link-time flag
+   (§8.6), accepted before M12 with a warning and linking the
+   single-capability runtime; `-fwrite-ide-info` (and
+   `-hiedir`) is accepted and ignored with a warning until M13 (D66),
+   since projects often set it in `cabal.project` for weeder or stan.
+2. **`vhc-pkg`** implements the subset of `ghc-pkg`'s command line that
+   Cabal uses, with its own package database. The database and the
+   driver's module lookup support **`reexported-modules`**: `ghc-prim`
+   consists of nothing else (§5.1, D92).
+3. **Static way only**, through the `--info` answers (not dynamic, no
+   `-dynamic-too`).
+4. **Artifacts inside the files Cabal installs** (Cabal installs only
+   `.hi` files and library archives): our interface files carry the
+   **`.hi` extension** in our own format (no GHC reads them); Chez
+   objects are **wrapped in genuine ELF / Mach-O objects** by our own
+   minimal writer, so Cabal's real `ar`, `strip` and `ld -r` handle
+   them (blobs carry a header with kind, module, unit and length, so
+   they can be separated after `ld -r`; kinds are the Chez object and,
+   for modules compiled with `-whole-program` (from M14), the lower IR
+   and the Core, §9.3).
+5. **Executables** by concatenating Chez objects (§9.1). When Cabal
+   asks `vhc` to link an executable, `vhc` reads the archives of the
+   transitive closure, extracts the VHC blobs and concatenates the Chez
+   objects of the reachable modules (§9.1, D99) into **one executable
+   file** (D86), and links the
+   archive members' native code (cbits, `capi` stubs) into one shared
+   library, kept in VHC's cache under the hash of its inputs (§5.5,
+   D60, D76). Cabal sees exactly the one file it expects, so `cabal
+   run`, `cabal test` and both install methods work. The executable
+   does not depend on the Cabal store at run time; it depends on the
+   VHC installation and on VHC's cache.
+6. **Coexistence with GHC.** `vhc` reports its own `Project Unit Id`
+   (`ghc-9.14.1-vhc`), which is required: Cabal names the store
+   `<compiler-id>-<ABI tag>` and puts the ABI tag in every package
+   hash, so the store, its package database and the unit ids are
+   separate from GHC's. The local build directory is *not* separated by
+   Cabal (`dist-newstyle/build/<platform>/<compiler-id>/…` has no ABI
+   tag, and both compilers claim `ghc-9.14.1`), so `vhc` builds use
+   their own build directory (`--builddir=dist-vhc`), set automatically
+   by the `vhc build` / `vhc run` wrapper and documented for direct
+   `cabal -w vhc` use.
+7. **Robustness:** a declared supported range of cabal-install versions
+   (3.16 to the latest) with a CI matrix of fixture projects; spike S8
+   (§13) before M8.
+
+### M9 — In-process evaluation: REPL and Template Haskell
+
+The REPL and Template Haskell share one mechanism, on which live
+reloading (M11) builds:
+compiled modules are loaded into the compiler's process, and new code
+is compiled through our pipeline and `compile`d on the fly.
+
+#### REPL (D49)
+
+| | GHCi | VHC |
+|---|---|---|
+| Code run at the prompt | A separate bytecode interpreter, mixed with object code | **The same native code as compiled programs**: loaded modules use their compiled objects, prompt inputs go through `compile`. No second code path |
+| Line editing | Haskeline | Chez's built-in expression editor (`expeditor`) |
+| Ctrl-C | RTS signal handling | The evaluation runs in a preemptible green thread (§8.6); Ctrl-C delivers `UserInterrupt` as an ordinary async exception (§8.2) |
+| `:sprint` | Heap inspection | Thunks are records (§8.2): the printer shows evaluated structure without forcing |
+
+- **Features**, as GHCi's: expressions are evaluated and an `IO`
+  result is run; bindings and declarations at the prompt (`let`,
+  `x <- …`, `data`, `instance`, functions), each input typechecked as a
+  small module importing the previous ones (as GHCi's numbered
+  interactive modules); `:type`, `:kind`, `:info`, `:browse`, `:load`,
+  `:reload`, `:set`, `:sprint`. GHCi's debugger (breakpoints, stepping)
+  is out of scope.
+- **`:reload`** reuses the incremental machinery (§9.2; M6 and M7): only changed
+  modules are recompiled, plus dependents whose interface changed; they
+  are compiled at `-O0` in memory unless an up-to-date object exists.
+  Then **every home module downstream of a changed one is
+  re-initialized** (D102), recompiled or not: its object is loaded
+  again, so it starts with fresh CAFs and fresh static data. Otherwise
+  a module that was not recompiled would keep CAFs evaluated with the
+  old code of its dependencies. Unaffected modules keep their state,
+  and bindings made at the prompt are discarded, as in GHCi. Values
+  that survive elsewhere (an `IORef` in a package; running threads do
+  not survive, below)
+  stay valid as long as their data types are unchanged, because
+  constructor record types are nongenerative (§9.1).
+- **`:reload` runs no old code afterwards** (D111). A plain `:reload`
+  may change anything (types, arities, worker conventions), and old
+  code reaches the reloaded modules through their reassigned variables
+  (below), with unchecked calls compiled against the old interfaces.
+  So before reloading, the REPL **kills every Haskell thread except
+  its own**: with an ordinary async exception, so that cleanup
+  handlers run, still in the old code; it waits a bounded time, drops
+  the threads that did not finish, and reports how many it stopped.
+  A background server started at the prompt is thus stopped and its
+  port freed (in GHCi it keeps running the old code, and keeps the
+  port). Keeping a program running across an edit is what live
+  reloading is for (`-flive`, M11), with its type-safety check; the
+  two are deliberately distinct. What the REPL cannot find is a home
+  module's closure kept by state outside the home package (a callback
+  in a library's `IORef`, a signal handler, a finalizer, a `FunPtr`
+  wrapper): calling it after a reload that changed an interface is
+  undefined (§11). To turn most such calls into errors, modules the
+  REPL compiles in memory use Chez's checked level (`optimize-level
+  2`, §9.1).
+- **`cabal repl`** calls `ghc --interactive` with the component's
+  flags, so `vhc` supports `--interactive` (an addition to D47).
+- **Code replacement** is a reassignment (D78): a module's bindings
+  are top-level variables (§9.1), so loading a new version of a module
+  assigns them again, every other module sees the new values on its
+  next reference, and the old code is collected once nothing
+  references it. No generation-numbered names are needed. Spike S9
+  confirms this and measures it.
+
+#### Template Haskell
+
+Splices run **in-process** (D48), with the same loading mechanism as
+the REPL. The compiler is Scheme and user code
+is compiled to Scheme, so both live in the same Chez process; GHC needs
+`iserv` (a separate interpreter process with a message protocol) partly
+because its compiler and the user's program are both Haskell.
+
+1. **Splices run inside the compile worker** (§10.7). For a module with
+   splices, the worker loads the compiled objects of the splice's
+   dependencies, compiles the splice expression through our own
+   pipeline (`-O0` is enough), runs it and gets back a value. Compiled
+   modules must therefore be loadable into the compiler process; this
+   architectural requirement applies from M2 on.
+2. **No serialization.** A splice returns a value of
+   `template-haskell`'s AST types (`Exp`, `Dec`, …) in our runtime
+   representation (§8.1); the compiler converts it directly into our
+   AST (Scheme records) by walking the runtime values.
+3. **`Quasi`** (reification, `newName`, `report`, `addTopDecls`, …) is
+   a VHC-provided Haskell instance whose methods are `foreign import
+   prim` imports mapped to Scheme procedures in the compiler (§8.7;
+   `ccall` cannot pass lifted values such as `Dec` or `Info`), resolved
+   by name like the RTS functions `base` calls (§5.3). The methods
+   that need the typechecker (`reify`, `reifyInstances`, …) are
+   ordinary calls on its session, which is always **quiescent** while
+   a splice runs (§10.3, D120): `reify` tells a lookup constraint and
+   reads its answer, `reifyInstances` tells a query.
+4. **Namespaces need nothing special.** Compiled Haskell code defines
+   top-level variables whose names include the unit id and the module
+   (§9.1, §10.4), which no Scheme code uses; the compiler's own code is
+   in Chez libraries under `(vhc …)`. Two versions of one
+   package in a build are two units.
+5. **Ordering:** a module's splice dependencies are compiled first:
+   Cabal guarantees it across packages, the driver's module graph
+   within a package. `template-haskell` is shipped in the global
+   package database (Cabal does not rebuild it, D63).
+6. **Failures:** a splice that crashes takes down only its worker; the
+   driver reports a compile error for that module and starts a new
+   worker. No timeout by default, so a splice that loops hangs the
+   build (as with GHC).
+7. **Declaration groups** (D67): top-level declaration splices split a
+   module into groups, typechecked one after the other in the module's
+   CHR session; the phase driver (§10.3) describes the loop. GHC's
+   **stage restriction** (a splice uses only imported top-level names)
+   means a splice's code depends only on compiled modules: the splice
+   expression is typechecked in the current environment, desugared,
+   compiled at `-O0` and run, with nothing of the current module
+   compiled first.
+8. **Conversions in the other direction** (D67):
+   - **`reify`** (and `reifyInstances`, `reifyFixity`, …): a Scheme
+     converter from the typechecker's types and declarations to
+     `template-haskell`'s `Info`/`Dec`/`Type` values in our runtime
+     representation, built with `template-haskell`'s constructor record
+     types (top-level variables of its loaded modules, §9.1) and the
+     representation facts of its backend interface (D51);
+   - **quotes** (`[| … |]`, `[d| … |]`, …): the desugarer turns them into
+     Core calling `template-haskell`'s construction functions, as GHC's
+     `GHC.HsToCore.Quote`;
+   - **typed TH:** `Code Q a` is a newtype over `Q (TExp a)`; typed
+     quotes are typechecked against their type, typed splices are found by
+     the typechecker and run by the driver when the session is
+     quiescent (§10.3, D120), and their results come back through the
+     same conversion as untyped splices.
+
+   `DeriveLift` is part of M7's deriving work, not M9.
+
+The `template-haskell` version is the one bundled with GHC 9.14.1
+(2.24.0.0), shipped from M8 (D63). Decided in M9: the conversion of
+every AST constructor, and the rarer `Quasi` methods
+(`addForeignFile`, …).
+
+### M10 — `base` compiled by our frontend
+
+Our frontend compiles `ghc-internal`/`base`; shipped artifacts no longer
+come from GHC (differential check against the GHC-produced version).
+
+### M11 — Live reloading
+
+Its own milestone (D50): it builds on the REPL (M9) but is not needed
+by it or by Template Haskell, and has its own risks (safe points,
+type-safe reload rules) and spike (S9). Design (D49):
+
+A development mode, `-O0 -flive`, in which a running program picks up
+new definitions without restarting, Lisp/Erlang style.
+
+- **Indirection.** Normally a call to a known top-level function is a
+  direct call (§8.5) and cross-module unfoldings are inlined. Every
+  top-level binding is already a top-level variable assigned by its
+  module (§9.1, D78), in every mode, so live mode adds no linkage of
+  its own: it only changes the calling sequence, and uses no unfoldings
+  across modules (already true at `-O0`). A call through the
+  indirection is an **unknown call** (`apply`, §8.5), never a direct
+  one (D54): a reload may change a binding's arity without changing its
+  type (`f x = g (h x)` vs `f = g . h`, a function vs a CAF), and
+  `apply` forces thunks and checks the arity mask. Local functions and
+  join points are unaffected.
+- **Which modules are live.** In live mode the REPL compiles the home
+  package's modules with `-flive`; only those can be reloaded live.
+  Dependencies from packages are ordinary objects. Reloading a module
+  that was not compiled with `-flive` reports that a restart is needed.
+- **Driving it.** The program runs in the REPL's process: the REPL can
+  start `main` in a background green thread, and `:reload` patches the
+  running program. In live mode `:reload` kills no thread; outside it,
+  it kills them all (M9, D111). Watching source files to reload automatically is a
+  later convenience.
+- **What a reload may change.** A reload is applied live only if it is
+  type-safe for running code: every changed binding keeps its type,
+  data types and classes are unchanged (a representation change would
+  corrupt live data), new bindings may be added, and removed bindings
+  must be unreferenced. Otherwise the REPL reports that a restart is
+  needed and changes nothing. A reloaded module **keeps the constructor
+  record types** of its (unchanged) data types: fresh record types
+  would make values created before the reload fail every `case` in the
+  new code (§8.1). They are kept because they are nongenerative
+  (§9.1, D102): loading the module again yields the same record types;
+  S9 confirms it.
+- **Semantics.** Code already running finishes in the version it
+  started with; the next call through an indirection uses the new one.
+  Closures and evaluated thunks created before the reload keep the old
+  code or values. CAFs and dictionaries of changed bindings are reset
+  to fresh thunks.
+- **Atomicity.** A reload is applied at a safe point: the scheduler
+  pauses every green thread (timer expiry, §8.6), the module's
+  bindings are all reassigned, and the threads resume. Under
+  `-threaded` (M12, which extends this), every capability stops first.
+- **Cost:** measured by S9 (unknown calls through the indirection at
+  `-O0`, vs direct calls); there is no target at `-O0`.
+
+### M12 — `-threaded`
+
+After live reloading (D77), so that the end-to-end experience (M7–M11)
+comes first; nothing before it needs more than one capability.
+
+| Content | Done when |
+|---|---|
+| N capabilities on N OS threads (§8.6): the threaded runtime library, selected at link time; bound threads and callbacks from foreign OS threads (§8.7); atomic primops on raw memory (Chez upstream contribution, or the C helper fallback in `libvhcrts`, D58); live reloading with every capability stopped (M11); `cabal-install` compiled by VHC | Concurrency tests pass with N > 1; the shipped `cabal-install` is VHC-built |
+
+Until M12, `-threaded` is accepted with a warning and links the
+single-capability runtime: programs stay correct, on one core, but
+`rtsSupportsBoundThreads` is false, so `forkOS`, bound threads and
+`registerDelay` fail (GUI and OpenGL bindings, a few STM-timer
+libraries), and blocking foreign calls block every thread (§8.7). This
+is why M12 comes before tooling (M13). The Chez upstream contribution
+for atomic primitives (D58) has a long lead time and starts early,
+independently of this milestone.
+
+### M13 — Tooling: HIE files
+
+Its only item (D66): `-fwrite-ide-info` writes real **HIE files** from
+our frontend, in GHC 9.14.1's binary format (string table, names,
+flattened types, node annotations), from the elaborated AST's spans,
+names and types. Node annotations use GHC's AST constructor names
+(`HsVar`, `HsApp`, …), mapped from our AST: names, references and types
+are exact, some annotations approximate. Pay-as-you-go: the cost appears
+only with the flag. Done when weeder, stan, hiedb and **static-ls** (an
+IDE server working only from HIE files, without the GHC API: the IDE
+path for VHC users, since HLS needs the GHC API) work on fixture
+projects. Until M13, the flag is accepted and ignored with a warning
+(M8).
+
+### M14 — Whole-program compilation
+
+Moved to the end (D73) so that an end-to-end `-O1` exists first; the
+targets (§1.1) concern `-O1` only. Content (§9.3, D79): the
+`-whole-program` flag, its artifacts (IR and Core blobs, D55, D72),
+the single compilation unit generated from the IR, and our own
+whole-program pass (specialization on Core, the other candidates on
+the IR). The first step is to measure Chez on one very large form
+(expansion time, memory), with the synthetic program of §9.1.
+
+`-O2` does not depend on M14: it is `-O1` with more simplifier
+iterations per phase (§7.2), a parameter of the simplifier-lite
+available from M5. The shipped `base` is built that way from M8, so
+that it is not disadvantaged against GHC's `base`, which is built at
+`-O2`; from M14 it is also built with `-whole-program`.
+
+**YCHR compiled by VHC** needs no milestone (D73): YCHR's library
+already builds with MicroHs as well as GHC, so it is portable Haskell,
+and only its `embed` components use Template Haskell. Once M9 and M10
+are done, compiling it with VHC removes GHC as a developer dependency,
+together with the VHC-built `cabal-install` of M12 (goal 4).
+
+## 5. Libraries and compatibility
+
+### 5.1 Strategy
+
+We compile **GHC's own `ghc-prim`, `ghc-internal` and `base`** and
+implement **GHC's primops and the RTS functions `base` calls** in
+Scheme. We do not write our own `base`.
+
+**Where the code is** (D92). In 9.14.1 almost all of it is in
+`ghc-internal`. `ghc-prim` is an empty shell: one dummy module, a
+dependency on `ghc-internal`, and `reexported-modules`
+(`GHC.Internal.Types as GHC.Types`, …); it has no C sources. `base` is
+mostly modules that re-export `ghc-internal`'s. So "the three packages" means `ghc-internal`
+plus two thin packages, and building them needs
+`reexported-modules` in the package database (M8). The former
+`ghc-prim` modules are the **primitive modules** of `ghc-internal`:
+`GHC.Internal.Types`, `Classes`, `CString`, `Magic`, `Magic.Dict`,
+`Tuple`, `Debug`, `Prim.Ext`, `Prim.Panic`, `Prim.Exception` and
+`Prim.PtrEq`, over the virtual `GHC.Internal.Prim`. They import only
+each other, so they are a closed subset that compiles and runs without
+the rest of `ghc-internal`: M2's test bed. Two things they need are
+stated in M2 (D116): the primops they use, and no C: `Debug` calls
+into `cbits/debug.c`, and C libraries arrive with M3's trunk tooling,
+so `Debug` is compiled in M2 but not exercised.
+
+Rationale: the core of the ecosystem (`bytestring`, `text`,
+`primitive`, `vector`, `containers`, `hashable`,
+`unordered-containers`, …) uses `GHC.Exts` and primops directly. A
+`base` of our own, even with an identical API, would force us to
+rewrite and maintain those packages (cf. Eta's patch repository).
+Primops are a small, fixed interface, and almost all of them map
+directly onto Chez (§8.3).
+
+### 5.2 GHC version
+
+**GHC 9.14.1**, pinned exactly (D27); `ghc-internal` and the primop set
+follow it. 9.14 is a long-term-support series, step 0 was measured on
+9.14.1, and THC pins the same release. The pin is exact, not per series,
+because the Core exporter plugin uses the GHC API.
+Upgrades, including patch releases, are deliberate.
+
+### 5.3 Overlay
+
+A set of modules of `ghc-internal`/`base` is replaced by our own
+versions:
+
+- Not the IO manager, in principle: `base` chooses its IO path through
+  the RTS function `rtsSupportsBoundThreads`, which we implement (§8.7,
+  D59). An IO-manager overlay is the fallback if `base`'s own manager
+  proves impractical under `-threaded`.
+- RTS functions called through FFI (`ccall` and `foreign import prim`,
+  §8.7), implemented in Scheme.
+- Hot paths written for GHC's optimizer, where profiling shows it pays
+  (e.g. number formatting/parsing, string encoding).
+
+The overlay is kept as small as possible: every overlaid module must be
+re-checked at each GHC upgrade.
+
+**`Integer` / `Natural` are not overlaid initially** (D30). `base` runs
+the original *native* bignum backend on `ByteArray#` (in 9.14 it lives
+in `ghc-internal`, `GHC.Internal.Bignum.*`; as THC does),
+so `IS`/`IP`/`IN` and `NS`/`NB` remain ordinary constructors that user
+code can match on. Replacing it with Chez bignums is a later
+optimization, decided by measurement; it would need a defined lowering
+of `case` on these constructors (range test on the Chez integer,
+`BigNat#` ↔ `ByteArray#` conversion).
+
+### 5.4 Platform constants
+
+`base` uses platform constants and struct layouts computed by
+`hsc2hs`/autoconf when GHC is built (`O_NONBLOCK`, `sizeof(struct
+stat)`, …). We generate these tables on the developer side (where a C
+compiler is available) and ship one per supported platform.
+
+**Platforms** (D28): 64-bit only, as `base` assumes
+`WORD_SIZE_IN_BITS == 64` (§8.3). The trunk targets **x86_64-linux**;
+**aarch64-linux** and **aarch64-darwin** follow. Windows is out of scope
+for now: `base` takes different code paths there (WinIO), so the overlay
+would differ.
+
+### 5.5 C code
+
+- libc and other system shared libraries are called through Chez's
+  `foreign-procedure`: no C compiler needed.
+- **Packages with C sources (`cbits`) need a C compiler** to build
+  (D45). There are no Scheme replacements for packages' C code: a
+  curated set of replaced packages would be one more thing to keep in
+  sync, after the primops and the frontend features.
+- Mechanism (D60). Cabal compiles C files one by one (`vhc -c foo.c`)
+  and archives the objects itself, so there is no per-package build step
+  in which `vhc` could produce a shared library. `vhc` compiles every C
+  file with **`-fPIC`**, and C code reaches Chez as shared libraries
+  loaded with `load-shared-object`; `foreign import ccall` maps to
+  `foreign-procedure` (§8.7):
+  - **executables:** **one shared library per executable**. At link
+    time `vhc` passes every member of the closure's archives to the
+    linker (VHC sections are non-allocated, so the linker ignores them;
+    a member may hold both a VHC section and real code, e.g. a `capi`
+    stub, below) and links them into one
+    `.so` / `.dylib`: one symbol
+    namespace, as GHC's static linking; `extra-libraries` become
+    dependencies of that library, needed at run time as with a GHC
+    executable. **Every executable has one** (D76): the boot packages'
+    native code (`ghc-internal`, `libvhcrts`) is in every
+    closure, so there is one mechanism and a linker is always needed
+    (goal 4). The link is **cached by the hash of its inputs** (the
+    native members' contents, the link flags and `extra-libraries`) in
+    VHC's cache directory, and the executable **refers to the cached
+    library by its path** (D86): nothing is copied at build time. VHC
+    never removes cache entries on its own; if the library is missing
+    (the cache was cleared), the program stops at start-up with a
+    message saying to rebuild. C objects rarely change during
+    development, so a rebuild after a Haskell edit costs only the
+    concatenation, and executables and test suites with the same
+    native closure share one link;
+  - **in-process loading** (TH, REPL, M9): **one shared library per
+    package, built lazily** on first load from the package's installed
+    archive, cached by the archive's hash, and loaded in dependency
+    order so that symbols resolve across packages (`RTLD_GLOBAL` or
+    explicit linking between them, checked by S8). This needs a linker
+    at that moment, as any executable build (D76). The installation
+    ships this cache **pre-seeded with the boot packages' libraries**,
+    so TH and the REPL never link them, with no second mechanism;
+  - **the trunk** (M1–M6, developer builds through GHC): the same
+    per-package libraries, built by the trunk tooling (§4).
+- **Beyond `c-sources`** (D61):
+  - **`capi` imports** need a C compiler, as with GHC: `vhc` generates a
+    C stub for each module with `capi` imports (value imports and
+    macros can only be compiled against the header), compiles it and
+    merges it into the module's wrapped `M.o` with `ld -r`. Only such
+    modules need a C compiler; `base`'s stubs are prebuilt;
+  - **`cxx-sources`** are treated like C sources: they need a C++
+    compiler, and the C++ runtime becomes a dependency of the
+    executable's shared library. `text` compiles `simdutf` by default,
+    so in practice (`aeson`, …) users need a C++ compiler too;
+  - **`hsc2hs`** (run by Cabal from `PATH`, needed by `unix`, `network`,
+    `directory`, …) is shipped, compiled by VHC (M8);
+  - **headers:** the global package database's `rts` entry provides an
+    include directory with `HsFFI.h`, `MachDeps.h`, `ghcautoconf.h`,
+    `ghcplatform.h` and `ghcversion.h`. **`Rts.h` is not provided**: it
+    exposes GHC's heap and closure internals; cbits that include it
+    fail at C compile time with a clear message (a minimal subset may
+    be added if real packages need it, §11);
+  - **the C API** (the `hs_*` functions of `HsFFI.h`: `hs_free_stable_ptr`,
+    `hs_free_fun_ptr`, `hs_perform_gc`, `hs_init`/`hs_exit`, …) is a small
+    shipped C library, **`libvhcrts`**, forwarding to the Scheme runtime
+    through `foreign-callable` entry points registered at start-up.
+    `hs_init` and `hs_exit` only count their calls: the runtime is
+    always already running, because `main` is Haskell (D87; a C `main`
+    is a non-goal, §1). The
+    C helper for atomic primops (D58's fallback) lives in it too; it is
+    built per platform (D45).
+- **Shipped boot packages include their native parts.** `ghc-internal`
+  has C sources (`primFloat.c`, `inputReady.c`, `PrelIOUtils.c`, `md5.c`,
+  `strerror.c`, …): they are compiled on our side, per supported
+  platform, like the platform constants (§5.4). Its Cmm files
+  (`HeapPrim.cmm`, `Stack.cmm`, `StackCloningDecoding.cmm`) cannot be
+  built by a C compiler; they implement heap inspection and stack
+  cloning (non-goals, §1, §11), and whatever `base` needs from them is
+  provided by the runtime as RTS functions (§5.3). `gmp_wrappers.c` is
+  not needed (native bignum backend, D30).
+
+
+## 6. Core
+
+- **GHC-compatible System FC**, pinned to the chosen GHC version, as far
+  as practical. Not a hard requirement: deviations are allowed when
+  they simplify the implementation, and must be documented.
+- Two purposes: **interop** (the GHC exporter plugin, which lets the
+  backend be built before the frontend and gives the frontend a
+  reference) and **fidelity** (a typed IR that can be linted).
+- Core is defined as YCHR `chr_type`s, used as a schema only, from which YCHR generates the Scheme library of constructors, predicates and accessors (values are YCHR's flat compounds, nongenerative, so they serialize with `fasl`; D70, D71, D74), read through its ground variant (D81); the lower IR likewise. Core never enters CHR: the typechecker produces an elaborated AST, and the Scheme desugarer produces Core.
+- Serialized format: s-expressions (plugin output), read by Chez. Our own artifacts use `fasl`.
+- **A Core module contains** (D88), besides its bindings and rules:
+  - a **header**: module, unit, the module's effective flags (D69,
+    D113), imported modules,
+    and the list of exported names;
+  - the module's **type declarations**: data types and newtypes with
+    their constructors and the per-field strictness and unpacking
+    decisions, classes as their dictionary types, type family axioms.
+    The backend derives the data representation (§8.1) from them;
+  - **no implicit bindings**: constructor wrappers, class method
+    selectors and record selectors are ordinary bindings of the module
+    (GHC leaves the first two implicit; the plugin materializes them,
+    and our desugarer generates them). Only constructor workers are
+    primitive (the IR's `con`);
+  - **foreign declarations as data**: a foreign import is a call node
+    carrying its convention, safety, target and header; foreign exports
+    are a list in the module. The backend generates its own C stubs
+    from these (D61, D62), never from GHC's stub text;
+  - **a representation on every binder**, computed by whoever produces
+    the Core (the plugin from GHC's types, our typechecker for our
+    desugarer), so the backend never computes a kind; for imported
+    names it uses the backend interface (§9.2);
+  - an optional **externals section**, written only when Lint is
+    requested (pay as you go): the type of each external function the
+    module refers to, and the declaration facts of each external type
+    it uses (kind, constructors, axioms of newtypes and type families).
+    It makes a module self-contained for checking: on the trunk there
+    are no frontend interfaces to look types up in, and the backend
+    interface is untyped.
+- **Core Lint** is a Scheme pass, enabled by a flag, which also makes
+  the producer write the externals section. It grows in levels (D88),
+  so that no milestone waits for a full checker of System FC:
+  1. (M1) scoping, saturation of constructors and primops, consistency
+     of representations;
+  2. (M5) types of applications and of case alternatives, to validate
+     the simplifier-lite and the specializer;
+  3. (M7) coercions, to validate our own desugarer's output.
+- GHC-specific content the backend must handle: wired-in names, magic
+  ids (`seq`, `lazy`, `oneShot`, `noinline`, `unsafeEqualityProof`,
+  `tagToEnum#`, …), data constructor workers (wrappers are ordinary
+  bindings, above), GHC's built-in rules.
+- **Optimization facts in the format** (D40), with GHC's own encoding,
+  as GHC 9.14.1's desugarer produces them:
+  - per binding: the inline pragma (`InlineSpec`, activation,
+    `CONLIKE`), `NOINLINE`/`OPAQUE`, the stable unfolding if any (from
+    `INLINE`/`INLINABLE`, with its guidance: arity, unsaturated calls
+    allowed), the `DFunUnfolding` of dictionary functions, and the
+    rules attached to the binder;
+  - rules from both places: binders' IdInfo (rules whose head is a
+    local binder, `addExportFlagsAndRules`) and `mg_rules` (rules for
+    imported functions); each with name, activation, binders, head and
+    arguments, right-hand side and orphan flag;
+  - `SPECIALISE` on a function **of the module** has no representation
+    of its own: the desugarer turns it into a specialised binding plus
+    a rule (`dsSpec`);
+  - `SPECIALISE` on an **imported** function is a **request** (D114):
+    the function, the type and dictionary arguments, the activation,
+    and the name of the copy. The backend's specializer builds the
+    copy from our own interface unfolding and exports its rule, as for
+    automatic specialization (§7.2). GHC instead builds the binding
+    in its desugarer from the unfolding in *its* interface file
+    (`dsImpSpecs`), which is Core already optimized by GHC and may
+    name GHC-generated bindings (`$w…`, `lvl…`) that do not exist on
+    our side; **that binding is never exported** (D41). The plugin
+    takes the pragma from the typechecker's output (`tcg_imp_specs`)
+    and desugars its call itself, since after GHC's desugarer the
+    arguments are substituted away. Fallback, if this proves
+    impractical: the plugin drops imported `SPECIALISE` pragmas, as
+    `ghc -O0` does, and automatic specialization covers the calls, at
+    the cost of one copy per module that needs it instead of a shared
+    one. Our desugarer (M7) emits the request directly.
+
+  This is our Core format, not a GHC dump: our desugarer (M7) produces
+  the same facts, so the backend does not depend on which frontend
+  produced the Core. This includes GHC's mode-dependent choices (D69):
+  at `-O0`, Wadler-style list comprehensions, plain list literals,
+  imported `SPECIALISE` pragmas dropped and `assert` kept; at `-O1`/`-O2`,
+  `build` forms, imported `SPECIALISE` kept, `assert` ignored and the CPP
+  macro defined. The corresponding flags (`-fenable-rewrite-rules`,
+  `-fignore-asserts`, …) are accepted with GHC's meanings and defaults. The exporter exports only the module being
+  compiled; unfoldings of imported functions come from our backend
+  interfaces (§9.2).
+- **GHC's built-in rules are not exported** (they live in GHC's
+  compiler): we implement the subset that matters. Arithmetic constant
+  folding is left to Chez's `cp0`; the string-literal rules
+  (`unpackFoldrCString#`, …) are needed for `base`'s `String` code. The
+  exact list is derived in M5 from what `base` and the benchmark suite
+  need.
+
+
+## 7. Backend
+
+### 7.1 Pipeline
+
+```
+Core ──(simplifier-lite)──▶ Core
+     ──(lowering: type erasure, ANF, representations)──▶ IR
+     ──(demand analysis, worker/wrapper, cheap eagerness, thunk analysis)──▶ IR
+     ──(codegen)──▶ Scheme code ──▶ Chez object
+```
+
+Optimizations that need types or Core-level information (dictionaries,
+`RULES`, unfoldings from interfaces) run on Core. Analyses about
+evaluation and allocation run on the IR.
+
+### 7.2 Simplifier-lite
+
+**Phases** (D40). GHC's phase protocol is kept: rules and
+`INLINE`/`NOINLINE` pragmas carry activations (`[1]`, `[~1]`, …), and
+`base` relies on them to sequence rules that are inverses of each other
+(e.g. `"map"` `[~1]` rewrites `map` into `build`/`foldr` form for
+fusion; `"mapList"` `[1]` rewrites leftovers back into `map`; both active
+at once would loop). The simplifier-lite runs **phases 2, 1, 0** with
+GHC's activation semantics, except that GHC's initial "gentle" phase is
+merged into phase 2 (D56). Three phases are the minimum that respects
+`base`'s activations, and GHC's default.
+
+**The merged phase** counts as phase 2, a documented deviation:
+
+- `[2]` activations are active in it (GHC delays them until after the
+  initial phase);
+- activations limited to the initial phase (`[~2]`) never fire; they
+  are optimization hints, and the compiler warns when it ignores one
+  (`base` has none);
+- at each call site, **rules are tried before inlining**. This gives
+  `base`'s `NOINLINE [2]` pragmas (`gcd`, `lcm`, `(++)`, `fromRat`, …,
+  GHC's Note "Allow time for type-specialisation rules to fire") their
+  purpose within one traversal: rules at a call site fire before the
+  function is inlined.
+
+M5 checks that `base`'s rules fire as expected on group A and on S7.
+Fallback, if they do not: a real initial phase before phase 2 (four
+traversals minimum, exact GHC semantics).
+
+**Iterations.** At least **one traversal per phase**, with a budget.
+The number of iterations per phase is a tuning knob: it is increased
+only as long as the result stays within the target (§1.1, measured by
+the figure of merit M). GHC, by comparison, iterates each simplifier
+run to a fixed point (up to 4 iterations) and runs the simplifier again
+after specialisation, float-out, demand analysis and worker/wrapper and
+CSE: dozens of full traversals at `-O1`. One traversal still completes
+rule chains such as `sum (map f xs)` → `"map"` → `"fold/build"`, since
+a rule's result is simplified immediately; what it misses is
+information exposed later in the same traversal (H2; on `Generic` code,
+S7).
+
+Required:
+
+- case-of-known-constructor, beta reduction, let floating where trivial;
+- method selection on known dictionaries;
+- inlining of small functions, data constructor wrappers and `INLINE`
+  functions, using unfoldings from interfaces (worker/wrapper splits are
+  made and used on the IR, not here: §7.4);
+- `RULES` (needed for `foldr`/`build` fusion and for `vector`/`text`
+  stream fusion; for the latter rules alone may not be enough: H11,
+  S13);
+- `SPECIALISE` pragmas, which arrive as a specialised binding plus a
+  rule, or as a request when the function is imported (§6, D114);
+- **automatic specialization** of overloaded functions, with GHC's
+  scope (below).
+
+**Specialization** (D85). `ghc -O1`, which R is measured against,
+specializes overloaded functions; inlining small functions does not
+replace this for the recursive or large ones, which is what monadic
+loops are. Same scope as GHC's specializer:
+
+- when an overloaded function is called with **known dictionaries** and
+  its definition is available (the same module, or an imported function
+  with an `INLINE` or `INLINABLE` pragma, as GHC's `canSpecImport`,
+  D95), a **copy** is made with the dictionaries substituted, and
+  the call is redirected to it; calls inside the copy are specialized
+  in turn;
+- copies are shared within the module, and each comes with a **rule**
+  from the original call to the copy, **exported in the backend
+  interface** (§9.2), so dependent modules reuse a copy instead of
+  making their own, when they consult its module (§9.2, D118). A copy's name is **deterministic**: derived from
+  the original function and a hash of the type and dictionary
+  arguments, never from a counter, so an unrelated edit does not
+  rename copies and change fingerprints (D98);
+- the copies are ordinary bindings: they go through the simplifier-lite
+  phases with the rest of the module, where method selection and
+  inlining use the now-known dictionaries.
+
+An imported function without a pragma is not specialized, even if its
+unfolding is in the interface (D95): if it is small and not recursive
+it is inlined, which exposes the dictionaries as well; otherwise GHC
+does not specialize it either, so R does not depend on it. The wider
+scope (any unfolding) is enabled by GHC's own flag,
+`-fspecialise-aggressively` (§1.2, D96), not by `-O2`, and is one of
+S12's variants.
+
+The difference from GHC is not in the specializer but in what follows
+it: GHC's pipeline passes over the copies a dozen times or more, ours
+three times (one traversal per phase). Their cost is that of any extra
+code (H2); so is the limit on how well they are optimized. Two points
+are open and decided by spike S12 (H9):
+
+- **Where copies are created.** A pass before phase 2, as GHC's
+  (simpler; desugared Core already shows dictionary arguments at
+  monomorphic call sites), or on demand when the simplifier meets a
+  call with known dictionaries (catches calls that only appear after
+  inlining).
+- **Whether specialization is enough.** A loop in `StateT s IO`
+  written against `Monad m` becomes `StateT`'s own code once
+  specialized, but it is a tight loop only if its state-passing lambdas
+  are merged, which GHC does by arity analysis and eta-expansion (and
+  then unboxes the state by worker/wrapper). The list above has
+  neither; without them the loop may still allocate a closure per
+  bind.
+
+Rationale: without dictionary elimination and specialization,
+type-class-heavy code (`mtl` stacks, `Generic`-derived instances) can
+be 10–100× slower, and `base` itself is written assuming GHC's
+optimizer.
+
+### 7.3 Lower IR
+
+Untyped, ANF, with explicit thunks and forcing.
+
+```
+atom  ::= x | literal
+rhs   ::= fun (x₁ … xₙ) e            -- function, manifest arity n ≥ 1 (zero-width params count, see below)
+        | thunk e                    -- suspended computation
+        | con C (atom …)             -- constructor application (never a thunk)
+        | pap f (atom …)             -- known partial application
+e     ::= atom
+        | call f (atom …)            -- known function, saturated
+        | apply x (atom …)           -- unknown function (eval/apply)
+        | prim op (atom …)           -- primop / foreign call, always saturated, with GHC's attributes
+        | let x = rhs in e           -- allocation
+        | letrec (x = rhs)… in e
+        | eval x = e in e            -- strict binding: evaluate to WHNF, then bind
+        | case atom of alts          -- scrutinee already in WHNF
+        | join j (x …) = e in e  |  jump j (atom …)
+        | values (atom …)            -- unboxed tuple return
+        | let-values (x …) = e in e
+```
+
+Every variable carries its **representation**, derived from GHC's
+`RuntimeRep` (lifted, unlifted, `Int`, `Word`, `Int8`…`Int64`,
+`Word8`…`Word64`, `Double`, `Float`, `Addr`, zero-width). Lifted
+variables carry a **known-evaluated** flag (after a `case`/`eval`, or
+proven by strictness); a known-evaluated variable is never forced.
+
+**Results are in WHNF** (D123). The body of a `fun` and of a `thunk`
+always yields a value in weak head normal form, as in GHC. A lifted
+variable in tail position that is not known-evaluated is therefore
+forced there (a tail call to `force-thunk`, §8.2). Consequences: the
+variable bound by `eval x = call …` or by a `let-values` from a call
+is known-evaluated, so a caller never tests a result; and the value
+stored in an evaluated thunk is never itself a thunk.
+
+**Zero-width parameters and arity** (D29). Logical arity is Core's value
+arity, after flattening unboxed tuples (below): zero-width parameters
+(`State#`, `Proxy#`, coercions) count. A
+zero-width parameter is kept as a **dummy argument** (a constant fixnum)
+unless every call of the function is a known saturated call (D53):
+
+- W/W workers (§7.4), called only by their wrapper and by rewritten call
+  sites;
+- local functions used only in call position (they do not escape) and
+  join points;
+- with `-whole-program`, top-level functions whose callers are all
+  known to the whole-program pass (§9.3).
+
+There, zero-width parameters are dropped, but **at least one parameter
+is always kept**, so that a function never becomes a 0-ary procedure.
+**The drop is a decision of codegen, not an IR transformation**
+(D101): in the IR every function keeps all its zero-width parameters
+and every call all its zero-width arguments, and IR passes only mark
+the functions whose calls are all known and saturated. Codegen then
+omits the parameters and the matching arguments. A call to a worker
+therefore still consumes and produces its state token in the IR
+(below), like any other effectful operation.
+Exported top-level functions (wrappers included) always keep their
+dummies. Without the dummy, `\r s -> body` (e.g. `ReaderT r IO`) would become a 1-ary
+procedure, and the partial application `f r` would run the effects
+instead of returning an action. In particular, `IO a` is a 1-ary
+procedure taking the dummy state argument, not a 0-ary one.
+
+**State tokens and effects** (D33). `State#` variables are **kept in
+the IR** as zero-width variables and erased only by codegen. Every
+effectful operation consumes and produces a state token, so the order of
+effects is a data dependency that no IR pass can break: a pass cannot
+reorder two effects, nor drop an effect whose output state is used.
+For what a state token does not cover, every `prim` node carries
+**GHC's own primop attributes**: `effect` (`NoEffect`, `CanFail`,
+`ThrowsException` or `ReadWriteEffect`; Note [Classifying primop
+effects]) and `out_of_line`, taken from the pinned `primops.txt.pp`,
+not from our own classification. Foreign calls always count as
+`ReadWriteEffect`, `unsafe` imports included (as GHC).
+
+**Unboxed tuples and sums** (D89). Lowering flattens them, as GHC
+does before code generation: a variable or parameter of unboxed-tuple
+type becomes one variable or parameter per component, and the empty
+tuple is zero-width (so D53 applies to it). **Arity is counted after
+flattening.** Definitions and call sites flatten by type, so both sides
+always agree, unknown calls included. An unboxed sum is a tag plus as
+many slots as its widest alternative; slots need no per-type layout,
+since every value is a Scheme object.
+
+**Join points** (D89, D91). Core has no join construct. GHC's
+desugared Core does contain join points: the desugarer ends with the
+simple optimiser (`simpleOptPgm`), which turns tail-called
+non-recursive lets into join points (`joinPointBinding_maybe`),
+including nullary ones. The exporter plugin **demotes** them to
+ordinary `let` bindings, which is always valid Core; our own desugarer
+produces ordinary bindings in the first place. Lowering recognizes
+join points again, in two cases:
+
+- a local function whose every use is a saturated call in tail
+  position becomes a `join` with parameters;
+- a local non-function binding whose every use is a return in tail
+  position becomes a **nullary `join`**, and each use a `jump`: the
+  right-hand side then runs at most once, in tail position, so no
+  thunk is allocated (a function's result is in WHNF, so returning the
+  variable would have forced it anyway).
+
+The desugarer's shared failure branches in pattern matching are the
+main source. If the simplifier-lite duplicates a continuation (case-of-case,
+should it be added: H11, S13), it binds it as a local function and lowering does
+the rest.
+
+**Static forms** (`StaticPointers`, D124). The desugarer turns
+`static e` into a call to `makeStatic`, possibly deep inside a
+function; GHC then floats every such call to the top level with a
+float-out pass that runs even at `-O0`, gives each a key, and
+registers them when the module is loaded (Note "Grand plan for static
+forms"). We have no float-out pass, so the backend has a **mandatory
+step**, at every level: it floats each `makeStatic` call to a
+top-level binding (the typechecker guarantees that its free variables
+can be floated), replaces it by a `StaticPtr` value with a key derived
+from the unit, the module and the binding, and records the module's
+static entries. Loading the module inserts them into the runtime's
+**static pointer table**, which `base` reads through RTS functions
+(`hs_spt_lookup`, `hs_spt_keys`; §5.3). Such a module is a root when
+an executable is assembled (§9.1): a program looks pointers up by
+key, so nothing may reference the module.
+
+**Saturated primops.** Desugared Core contains unsaturated primops
+(e.g. `maskAsyncExceptions# act`), which GHC's CorePrep would saturate.
+Lowering eta-expands every primop occurrence to a saturated `prim` call,
+so `prim` is always saturated in the IR.
+
+**Recursive data in `letrec`.** Constructors are never thunks, so
+`xs = 1 : xs` is a `letrec` whose `con` right-hand side refers to the
+group. Codegen allocates the constructor with a placeholder in the
+recursive field and **back-patches** it once the group is allocated
+(fields are mutable, §8.1; `set-cdr!` for pairs). Thunks in a `letrec`
+are back-patched the same way (their slots are mutable). Functions need
+nothing special (Chez's `letrec` of `lambda`s). Nullary constructors and
+transparent boxes are never recursive.
+
+The IR is serializable (s-expressions or `fasl`) so it can be inspected
+and tested on its own.
+
+### 7.4 Strictness and thunk avoidance
+
+In order of importance:
+
+1. Constructor applications, lambdas, partial applications and literals
+   are never thunks (structural in the IR).
+2. **Cheap eagerness**: an expression that is cheap and total with
+   evaluated operands (arithmetic that cannot fail, field selection,
+   constructor application) is computed immediately instead of
+   suspended. Local, nearly free at compile time. A primop qualifies
+   only if its effect is `NoEffect` and it is not `out_of_line` (D33;
+   GHC's `primOpOkForSpeculation`): e.g. `quotInt#` has no state token
+   but is `CanFail` (division by zero), so it is never evaluated
+   speculatively.
+3. **Demand analysis**: first-order, per-argument strictness plus simple
+   product demands (enough for worker/wrapper on tuples and records),
+   fixpoint per SCC of bindings, signatures exported in interfaces.
+   Strict `let` becomes `eval`; strict arguments are passed by value.
+4. **Worker/wrapper on the IR** (D52). A function whose demand
+   signature allows it is compiled to two procedures: the **worker**,
+   which takes strict arguments evaluated and product arguments as their
+   fields, and the **wrapper**, under the original name, which keeps the
+   logical arity (so `apply`, PAPs and function values are unaffected),
+   evaluates and unpacks its arguments and calls the worker. The
+   function's **W/W signature** (which arguments are passed evaluated,
+   which are passed as fields) is exported in the backend interface
+   (§9.2). In every module, a known saturated call to a split function is
+   rewritten on the IR into evaluating and unpacking the arguments and
+   calling the worker directly; when an argument is a known `con`, its
+   fields are selected directly. This replaces GHC's inlining of wrapper
+   unfoldings: no Core wrapper exists and no extra simplifier traversal
+   runs. Core unfoldings inlined from other modules still call the
+   original name; the importing module's IR pass redirects them.
+
+Unboxing matters less than in GHC: fixnums are immediate. Candidate
+optimizations, to be measured (§1.1, M): passing `Double` arguments
+unboxed (flonums are boxed by Chez across calls), and **CPR**
+(returning a product as multiple values, with the wrapper rebuilding
+it).
+
+
+## 8. Runtime
+
+### 8.1 Data representation
+
+**Lifted values** are either a WHNF value or a thunk. Forcing:
+
+```scheme
+(let ([v x]) (if (thunk? v) (force-thunk v) v))
+```
+
+`thunk?` checks the common parent record type `thunk` (§8.2), inlined by
+Chez.
+
+| Case | Representation |
+|---|---|
+| Nullary constructor | Its **tag as a fixnum** (`False` = 0, `True` = 1, `Nothing` = 0) |
+| Constructor with fields | Chez record, one record type per constructor, **no tag field**; unchecked accessors |
+| **Transparent box**: single-constructor type with a single *unlifted* field (`I#`, `W#`, `C#`, `D#`, `F#`, …) | **The field itself**: a lifted `Int` is the integer itself, or a thunk |
+| Lists | `(:)` is a **Scheme pair**, `[]` is `'()` |
+
+Transparent boxes are safe because the field can never be a thunk and
+the type has a single constructor: a `case` on it is a binding.
+
+`case` dispatches on the record type of the scrutinee (after a
+`fixnum?` test when the type mixes nullary and non-nullary
+constructors). A per-data-type table maps record types to tags for
+`dataToTag#`. Enumeration types compile to a `case` on the fixnum.
+`tagToEnum#` is trivial.
+
+Lists as pairs: a cons cell takes 16 bytes (GHC: 24), so a `String`
+takes 16 bytes per character, and a Haskell list of evaluated elements
+is a Scheme list. Generalizing the rule ("the single two-field
+constructor of a data type is a pair") is possible and decided case by
+case.
+
+Constructor fields are **mutable** in the Chez record definition, so
+that an evaluated thunk found in a field can be replaced by its value
+(write-back, §8.2). Haskell semantics are unaffected: the field's value
+does not change, only its representation.
+
+**Strict and unpacked fields** (D89). A strict field always holds an
+evaluated value: the constructor wrapper evaluates it, and reading it
+gives a known-evaluated variable (§7.3), with no forcing and no
+write-back. Unpacking follows **GHC's decisions exactly**, which arrive
+in the Core's type declarations (§6, D88): the `UNPACK` pragma, and
+small strict fields at `-O1`; our frontend applies the same rule. For a
+field of a transparent-box type (`Int`, `Char`, `Double`, `Word`)
+unpacking changes nothing in memory, since the value is already the
+field; for a field of a multi-field single-constructor type it stores
+the components in the enclosing record and saves one object.
+
+### 8.2 Thunks
+
+**Layout.** Free variables are stored inside the thunk; no closure is
+allocated. There is one record type per number of free variables
+(`thunk1`, `thunk2`, …), all with a common parent type `thunk`:
+
+```
+thunk-k ::= [ header | code | slot₁ … slotₖ ]      (k ≥ 1; a thunk with no free variables has one slot)
+```
+
+`code` is a static top-level procedure that receives the thunk itself
+and its first free variable, and reads the other free variables from
+the slots (see *Entry*). The `thunk?` test is a
+check on the parent type; measured on Chez 10.3, it costs 1.4 ns
+against 1.2 ns for a sealed type, so the shared parent is free in
+practice.
+
+**States**, encoded in `code`:
+
+- **Unevaluated:** `code` is the static procedure; the slots hold the
+  free variables.
+- **Evaluating:** `code` is the owning thread's **blackhole**. Forced
+  again by the owner → `NonTermination` (`<<loop>>`). Forced by another
+  thread → that thread blocks on the thunk: it replaces `code` by a
+  **blackhole with waiters**, an object holding the owner and a queue
+  of blocked threads, allocated only then (D89). The update already
+  inspects `code` to detect the *resumed* state, so waking the waiters
+  uses the same test and adds nothing to the normal path.
+- **Frozen:** `code` holds a continuation captured when an async
+  exception interrupted the evaluation (see below).
+- **Resumed:** a thread forced a frozen thunk and restarted its
+  computation; `code` holds the forcing thread's continuation, to which
+  the value is passed at update (see below). For every other thread a
+  resumed thunk is a thunk under evaluation by the resuming thread:
+  forcing it blocks, with waiters, exactly as on a blackhole (D122).
+- **Evaluated:** `code` is `#f`; `slot₁` holds the value; the other
+  slots are cleared.
+
+**Entry** (D97). A thunk is entered through the runtime's
+`force-thunk`, in two steps:
+
+1. **Claim and link**, in `force-thunk`: it replaces `code` by the
+   blackhole, reads the first free variable `fv₁` from `slot₁`, writes
+   the update-list link into `slot₁` and makes the thunk the new head
+   of the list. Then it calls `(code t fv₁)`.
+2. **Copy and clear**, in the code procedure: it takes `fv₁` as a
+   parameter, copies the other free variables from slots 2…k into
+   locals and **clears those slots**.
+
+Clearing is what GHC achieves with blackholing: a thunk under
+evaluation does not keep its free variables alive. Without it,
+`let s = sum xs in …`, with `xs` a long lazily produced list, would
+retain the whole list while `sum` traverses it (O(n) memory instead of
+O(1)). Cost: one write per free variable.
+
+During evaluation, `slot₁` links the thunk to the previous thunk under
+evaluation by the same thread (the per-thread "update list"). The list
+lives in the thunks themselves; no allocation.
+
+**Invariant: no interrupt poll between claim and link** (D97, D109).
+A thunk must be on its thread's update list from the moment it is
+blackholed. Otherwise an async exception delivered in between (§8.6)
+would not freeze it, and it would stay blackholed by a thread that has
+left it. Passing `fv₁` as an argument is what allows this: `slot₁` can
+become the link before the code procedure has run. An exception
+delivered at the code procedure's entry freezes the thunk with a
+continuation that holds `fv₁` and finds slots 2…k intact, so
+resumption works.
+
+The invariant does not follow from "step 1 makes no call". Chez
+places its interrupt checks by flow analysis (`cpnanopass.ss`): a call
+requests a check, which is hoisted as far up as possible. It reaches
+the procedure's entry when every path makes a call; when only one arm
+of a conditional makes a call, it is placed **at the start of that
+arm**; loop heads get one too. So
+`(if (cas! …) (begin link (code t fv₁)) v)` would be checked after the
+claim and before the link. The claim-and-link sequence is therefore
+written so that every conditional arm after the claim makes a call
+(the check is then hoisted above the claim), and this is enforced by a
+test, not by reading the code (below). The sequence lives in
+`(vhc runtime prims)` (§8.8).
+
+**Atomicity in the runtime** (D109). Every runtime operation can be
+preempted at an interrupt check, and the timer handler may switch
+threads or deliver an async exception there (§8.6). Two tiers:
+
+1. **Hot paths: no check inside, by construction and by test.** Thunk
+   entry (claim to link) and thunk update (pop to the last write,
+   below). A debug build of the runtime sets a flag inside each
+   window; a stress test sets the timer to fire at every check
+   (`set-timer 1`) and its handler fails if it ever sees the flag.
+   The test is part of the runtime's suite for both runtime
+   libraries (§8.6).
+2. **Everything else: `with-interrupts-disabled`.** Scheduler queues,
+   `MVar` and STM operations, timers, the handler stack and the
+   metacontinuation are not on the 3.6–7.2 ns path, so a
+   disable/enable pair does not matter there.
+
+Fallback, if the hot-path shape cannot be kept (in particular around
+the CAS under `-threaded`): `with-interrupts-disabled` there too, with
+its cost measured by S10.
+
+**Ownership of the update list** (D38). The list belongs to the
+**Haskell thread**: its head is a field of the thread record. The
+capability caches the current head in one mutable location, read and
+written by thunk entry and update, both in the runtime (§8.6, D77); on a context switch the scheduler
+saves it into the outgoing thread and loads the incoming thread's head.
+With one capability the location is a top-level Chez variable; under
+`-threaded` (M12) each capability has its own, and the cheapest way to
+reach it from the runtime's entry and update code is decided in M12
+(Chez thread parameters cost more than a global). A blackhole names its owning Haskell thread, not
+the capability, so "forced again by the owner" stays correct across
+context switches.
+
+**Update.** When evaluation returns a value `v`: the thread's update
+list is popped, `slot₁ := v`, `code := #f`. If `code` was in the
+*resumed* state (below), `v` is passed to the continuation of the
+thread that resumed it instead of being returned normally.
+From the pop to the last write there is **no interrupt check**
+(D109): a thunk that is off the update list and still blackholed
+would never be frozen, as in the entry window. The sequence makes no
+call; the tests for waiters and for the *resumed* state, whose slow
+paths do call, come after the writes, when the thunk is already
+evaluated.
+
+**Exceptions.**
+
+- `catch#` records the current update-list head and the current
+  metacontinuation depth (§8.6) in its handler frame. The thunks "down
+  to the handler" are those between the head and that recorded
+  position; once the exception is handled, the list resumes from the
+  recorded position, and metacontinuation frames above the recorded
+  depth are dropped.
+- *Synchronous* (`raise#`, `error`, a failed match): every thunk on the
+  update list down to the handler is updated to re-raise the exception
+  (as GHC).
+- *Asynchronous* (`throwTo`, `killThread`, `timeout`): **resumption**,
+  as GHC. At delivery, a single `call/cc` captures the thread's
+  continuation `K`, together with the thread's metacontinuation frames
+  (§8.6; a plain `call/cc` reaches only the innermost prompt), and every
+  thunk on the update list down to the handler is **frozen** with `K`.
+  The next thread that forces a frozen thunk `t` sets `t` to the
+  *resumed* state with its own continuation, and invokes `K`. The
+  computation continues where it stopped; when `t` is updated, the
+  value goes to the new forcer. Thunks nested inside `t` finish
+  normally on the way. Several frozen thunks share `K`, so `K` must be
+  a multi-shot continuation; this cost is paid only at delivery.
+
+  - **Re-freeze on update** (D57). When a *resumed* thunk `t` is
+    updated and thunks outside it are still frozen with the same `K`,
+    the runtime first captures the current continuation (`call/cc`),
+    which is exactly "continue the next outer thunk with `t`'s value",
+    re-freezes those thunks with it, and then passes the value to the
+    forcer. A frozen computation is therefore never replayed: without
+    this, forcing an outer frozen thunk after an inner one was resumed
+    would run the rest of the inner one again (duplicated work, and
+    duplicated effects under `unsafePerformIO`, breaking
+    `noDuplicate#`). GHC gets the same result by freezing each thunk
+    with its own stack segment (`AP_STACK`); per-thunk segments would
+    need a prompt at every thunk entry, too costly on the normal path.
+    The cost is one `call/cc` per resumed update that still has frozen
+    outer thunks.
+  - **Context of the resumed computation.** When thread B resumes `t`,
+    the runtime state is spliced as for a `control0#` resumption (§8.6):
+    the frozen thunks inside `t` are pushed on B's update list, with
+    `t`'s link pointing to B's head; the handler frames pushed inside
+    `t` (those whose recorded update-list position lies inside `t`) are
+    spliced onto B's handler stack, and those outside `t` (A's) are
+    dropped, so an exception escaping `t` reaches B's handlers; inside
+    `t` the mask state at A's interruption point applies, and B's own
+    mask state is restored when `t` is updated (as GHC, whose mask
+    frames inside the `AP_STACK` are replayed).
+
+  Cost on the normal path: maintaining the update list and checking
+  the state at update. Measured on Chez 10.3 with a microbenchmark that
+  does nothing but evaluate trivial thunks: 3.6 → 7.2 ns per
+  evaluation (an upper bound). A prototype confirmed that an
+  interrupted computation resumes instead of restarting; spike S10
+  extends it to the cases above.
+
+- Under `-threaded` (M12), the claim is a CAS on `code` (a plain write
+  with one capability); the update list is still per Haskell thread,
+  cached per capability. The claim is made by the runtime's
+  `force-thunk`, not by generated code (D77), and the order is: CAS,
+  then read `slot₁` and link (before the CAS another thread may own
+  the slot). The claim must be atomic because entry clears the slots:
+  a second thread entering the same thunk would find them empty. The
+  invariant above still holds: a thread takes a `throwTo` only at its
+  own poll points. The update needs **memory ordering** (D122): a
+  reader tests `code` and then reads `slot₁`, so the writer stores
+  `slot₁`, then a release fence (`memory-order-release`), then
+  `code`, and the reader pairs it with an acquire; x86_64 gives this
+  for free, aarch64 (two of the three target platforms) does not.
+
+**Indirections.** An evaluated thunk still referenced from a data
+structure keeps its allocated size (32 bytes or more: its slots are
+cleared, not freed), where GHC's GC removes the indirection. Chez's
+GC cannot do this, so the generated code does it:
+
+- **Write-back:** when a `case` reads a constructor field and finds an
+  evaluated thunk, it stores the value in the field (fields are
+  mutable, §8.1). The write happens once per field.
+- No path compression is needed: a thunk's value is always in WHNF
+  (§7.3, D123), so an evaluated thunk never points at another thunk.
+- Strictness analysis and cheap eagerness (§7.4) reduce the number of
+  thunks in the first place.
+
+The exact write-back policy (which `case` sites, cost of the write
+barrier) is decided by spike S5.
+
+**Selector thunks** (`case p of (a, _) -> a`), the source of the
+`let (a, b) = …` space leak that GHC's GC fixes: they get their own
+record kind and are registered in a weak list. A
+`collect-request-handler` runs after each collection and, for each
+selector thunk whose source is evaluated, drops its reference to the
+source: if the selected field is in WHNF the selector thunk **becomes
+an evaluated thunk holding it**; if the field is still a thunk, the
+selector thunk becomes an ordinary unevaluated thunk whose code forces
+that field (an evaluated thunk never holds a thunk, D123). Chez
+cannot replace the references to an object, so the thunk itself
+remains until write-back removes it (above).
+The sweep costs time proportional to the live unevaluated selector
+thunks; whether it runs after every collection or only after
+collections of older generations is decided with S5.
+
+**CAFs** (top-level thunks) are retained forever (GHC collects them).
+Known divergence.
+
+### 8.3 Primitive types
+
+| GHC | Chez |
+|---|---|
+| `Int#`, `Int64#` | Exact integer in [-2⁶³, 2⁶³): inlined generic arithmetic with a fixnum fast path, wrap on the slow path |
+| `Word#`, `Word64#` | Exact integer in [0, 2⁶⁴), same scheme |
+| `Int8#`…`Int32#`, `Word8#`…`Word32#` | Fixnums, `fx` operations plus mask / sign extension |
+| `Char#` | **Fixnum code point** (Haskell allows surrogates, Chez chars do not); converted at the boundary with Scheme strings |
+| `Double#` | Flonum |
+| `Float#` | Flonum rounded with `flsingle` after each operation |
+| `Addr#` | **Raw machine address** (integer), accessed with `foreign-ref` / `foreign-set!` |
+| `ByteArray#`, `MutableByteArray#` | Bytevector; **pinned** arrays are immobile bytevectors (`make-immobile-bytevector`); `byteArrayContents#` via `object->reference-address` |
+| `Array#`, `SmallArray#` and mutable variants | Vectors |
+| `MutVar#` | Box (`atomicModifyMutVar2#` via `box-cas!`) |
+| `MVar#`, `TVar#`, `ThreadId#` | Scheduler records |
+| `PromptTag#` | A fresh record compared with `eq?` (§8.6) |
+| `Weak#` | **Ephemeron** (GHC's key/value semantics for keys with identity: `MutVar#`, `MVar#`, arrays, records; see the note below, D122) plus guardians for finalizers, run after a collection (§8.6, D103) |
+| `StablePtr#`, `StableName#` | Index into a table; `eq?`-keyed weak hash table |
+| `State#` and other zero-width types | **Erased**; a parameter of such a type is a dummy argument, except in functions whose calls are all known and saturated (§7.3, D29, D53) |
+| Unboxed tuples | Multiple values (`values` / `let-values`) |
+| Unboxed sums | Tag + as many slots as the widest alternative, as multiple values (§7.3) |
+
+Notes:
+
+- **Exact 64-bit `Int`/`Word`** is forced by compiling GHC's `base`,
+  which assumes `WORD_SIZE_IN_BITS == 64` (Chez fixnums are 61 bits).
+  Values in [2⁶⁰, 2⁶³) are bignums: correct but slow; only hashing and
+  bit-twiddling code meets them. Cost to be measured (§13, S3).
+- **`Addr#` as a raw address** matches GHC's semantics: an `Addr#` does
+  not keep its bytevector alive; `touch#`/`keepAlive#` are required, a
+  contract `base` already respects.
+- **String literals** (`"foo"#`) are immobile bytevectors kept alive by
+  their module. `unpackCString# "…"#` has a fast path that does not go
+  through raw memory.
+- `reallyUnsafePtrEquality#` is `eq?`; `unsafeCoerce#` is the identity.
+- **`Weak#` keys without identity** (D122). GHC documents weak
+  pointers as reliable only on keys with identity (which is why
+  `mkWeakIORef` uses the `MutVar#`). Here two more cases differ: a key
+  that is a thunk when the weak pointer is made is a different object
+  from its value, so once references to it are replaced by the value
+  (write-back, §8.2) the key dies and the finalizer may run early; a
+  key represented as a fixnum (`Int`, `Char`, a nullary constructor,
+  §8.1) never dies, so its finalizer never runs before exit. Listed
+  in §11.
+
+### 8.4 `IO`
+
+`IO a = State# RealWorld -> (# State# RealWorld, a #)`. The `State#`
+parameter is kept as a dummy argument (§7.3, D29) and the result tuple's
+`State#` component is erased, so an `IO a` action is `(lambda (s) a)`,
+a procedure of arity 1 whose argument is ignored. Running `main` is
+calling it with the dummy argument. Effect order is guaranteed by the
+state tokens, which stay in the IR until codegen (§7.3, D33).
+
+### 8.5 Functions and calling convention
+
+- A function of manifest arity *n* is a Chez `lambda` with *n*
+  parameters. It returns a value in WHNF (§7.3, D123). Zero-width parameters are dummy arguments, except in
+  functions whose calls are all known and saturated (§7.3, D29, D53).
+- **Known saturated call**: direct Chez call; to a binding of another
+  module, a call through its top-level variable, without an arity check
+  (§9.1). Except between top-level bindings in `-O0 -flive`, which are
+  unknown calls (`apply`, M11).
+- **Unknown call** (`apply`): **eval/apply** with the arity mask of the
+  procedure. Exact match → direct call. Too few arguments → build a PAP.
+  Too many → call with the first *k*, then apply the result to the rest.
+- **A PAP is a Chez closure** with exactly the remaining arity. Every
+  function value is a plain Chez procedure with an exact arity mask: no
+  wrapper.
+- **Join points** are local `lambda`s called only in tail position;
+  Chez compiles them to labels. A nullary join point (§7.3, D91) is a
+  local `lambda` with no parameters: the rule that a function always
+  keeps one parameter (§7.3) concerns Haskell functions, which can be
+  partially applied, not join points.
+- **Stack**: Chez stacks grow in segments; deep recursion does not
+  overflow. The stack limit (`-K`, §8.9) is a policy of our runtime
+  (D125): at every timer expiry the scheduler, which captures the
+  running thread's continuation anyway (§8.6), sums the lengths of
+  that continuation's stack segments (`$continuation-link`,
+  `$continuation-stack-length`, in `(vhc runtime prims)`, §8.8); if
+  the total exceeds the limit, the thread receives `StackOverflow` as
+  an async exception, as GHC. The check is periodic: a thread may
+  exceed the limit by what it pushes during one time slice, which is
+  enough to stop runaway recursion. The default limit is GHC's, 80%
+  of physical memory.
+
+Measured on Chez 10.3, `optimize-level 3`, 10⁸ calls:
+
+| Variant | Time |
+|---|---|
+| Direct call | 0.25 s |
+| Check via `procedure-arity-mask` | 0.54 s |
+| Check via internal `$code-arity-mask` | 0.47 s |
+| Wrapper record with an `arity` field | 0.82 s |
+
+### 8.6 Exceptions and concurrency
+
+- **Exceptions**: a per-thread handler stack in the runtime state;
+  escapes via `call/1cc`. Not R6RS `guard`: Haskell's semantics (mask
+  state, `catch#` restoring the mask, async exceptions) are implemented
+  by the runtime.
+- **Delimited continuations** (`prompt#`, `control0#`, `newPromptTag#`;
+  D57) are implemented in the runtime with a **metacontinuation**, the
+  design of Racket CS (`rumble/control.ss`):
+  - the metacontinuation is a list of prompt frames, each with its tag,
+    held in the Haskell thread record and saved and restored by the
+    scheduler on a context switch, like the update-list head (§8.2);
+  - `prompt#` runs its body in an empty Chez continuation
+    (`call-in-continuation`, `$null-continuation`) and pushes a frame
+    holding the outer continuation, the tag, the update-list head and
+    the handler-stack position;
+  - `control0#` captures with `call/cc`, which reaches only up to the
+    innermost prompt, pops frames up to the one with the matching tag
+    and keeps them with the captured continuation; applying it pushes
+    them back;
+  - **as GHC, capture fails** if the continuation would include a thunk
+    under evaluation (the update-list head differs from the one
+    recorded by the prompt) or part of an STM transaction (Note [When
+    capturing the continuation fails] in `rts/Continuation.c`);
+  - the mask state is saved at capture and restored on resumption, and
+    the handler frames inside the captured region are spliced onto the
+    resuming context's handler stack, with the same mechanism as the
+    resumption of frozen thunks (§8.2).
+
+  Cost is paid only by programs that use the primops, at `prompt#` and
+  `control0#`. Generated code and the runtime never use `dynamic-wind`,
+  so Chez's winders need no special handling (the interoperability
+  problem of Chez issue #746 concerns code that uses the host's
+  `call/cc` and `dynamic-wind`, which Haskell code cannot, D46). The
+  internal primitives are confined to `(vhc runtime prims)` (§8.8).
+  A Chez-native implementation (issue #746, SRFI 248) would replace
+  this if it ever lands; SRFI 248 has no prompt tags, so tags would
+  still be built on top.
+- **Green threads (one capability, M4)**: preemption is built directly
+  on Chez's **timer interrupt**, not on Chez engines (D93). The
+  scheduler arms the timer (`set-timer`) when it resumes a thread; the
+  `timer-interrupt-handler` captures the thread's continuation with
+  `call/1cc` and returns to the scheduler, which is exactly what
+  blocking does, so there is one switching mechanism. Timer expiry is
+  the preemption point and the safe point where pending async
+  exceptions are delivered (if unmasked); delivery freezes the thunks
+  the thread is evaluating (§8.2). As GHC, a pending exception is also
+  delivered when the thread unmasks, and when a masked (but not
+  uninterruptible) thread blocks in an interruptible operation.
+  Blocking (`MVar`, blackholes, IO) captures the thread's continuation
+  with `call/1cc` and returns to the scheduler.
+  Chez's engines cannot be used: they do not nest (`make-engine`
+  raises "cannot nest engines"), and a callback needs a nested
+  scheduler loop (§8.7). With the timer nothing nests: a nested loop
+  is one more loop arming the same timer, which Chez keeps per OS
+  thread (as M12 needs). The timer is armed even while only one thread
+  exists: signals do not need it, but the stack limit is checked at
+  its expiry (§8.5, D125). If S4 shows that an armed timer costs too
+  much in programs that never fork, the fallback is to arm it only
+  when a second thread exists, and the stack check then needs another
+  trigger, decided with S4 (D126).
+- **Unreachable blocked threads and finalizers** (D103), which GHC's
+  collector handles and Chez's does not:
+  - *reachability:* the scheduler holds strongly only the threads that
+    are runnable or waiting on a timer or on IO. A thread blocked on
+    an `MVar`, a `TVar` or a blackhole is referenced only by that
+    object's queue and by the `ThreadId`s the program holds;
+  - *detection:* every thread is registered with a **guardian**. After
+    a collection, the `collect-request-handler` (which also sweeps
+    selector thunks, §8.2) takes the unreachable threads from the
+    guardian and makes each runnable with the exception of its block
+    reason: `BlockedIndefinitelyOnMVar`, `BlockedIndefinitelyOnSTM`,
+    or `NonTermination` for a blackhole. As GHC, a held `ThreadId`
+    keeps a thread reachable (hence `mkWeakThreadId`);
+  - *the main thread is no exception:* it is registered like every
+    other thread and the scheduler does not hold it strongly while it
+    is blocked. `base` itself reaches it only through a weak
+    `ThreadId` (`runMainIO`), so `mkWeakThreadId` must be truly weak.
+    A deadlocked `main` whose `MVar` nothing else can reach is thus
+    found unreachable and gets `BlockedIndefinitelyOnMVar`, as GHC;
+  - *deadlock* (D107), as GHC's `scheduleDetectDeadlock`: when no
+    thread is runnable and no timer or IO is pending, the scheduler
+    runs a full collection and the detection step, which may make
+    threads runnable (finalizers, resurrected threads). If nothing
+    became runnable, it **waits for a signal** and then runs its
+    handler: the remaining threads are blocked but reachable, for
+    instance a `main` waiting on an `MVar` that a signal handler
+    fills. No exception is thrown to a reachable thread. The default
+    SIGINT handler is always installed, so there is always something
+    to wait for; with `--install-signal-handlers=no` and no handler
+    installed by the program, the runtime exits with an error message
+    (GHC's scheduler keeps looping with nothing to run);
+  - *finalizers:* the same handler takes dead `Weak#` keys from their
+    guardian (§8.3). Haskell finalizers run in one new Haskell thread
+    per batch, C finalizers (`addCFinalizerToWeak#`) are called
+    directly; at exit only C finalizers are guaranteed to run, as GHC;
+  - *finalizers before threads* (D108). GHC's collector first keeps
+    the finalizers of dead weak pointers alive and only then looks
+    for unreachable threads (`rts/sm/MarkWeak.c`), so a thread that a
+    pending finalizer can wake is alive: `main` in `takeMVar done`
+    with a finalizer doing `putMVar done ()` completes. Two guardians
+    do not give this order: each reports what is unreachable from the
+    roots, including a thread reachable only from a dead weak
+    pointer's finalizer. So when one collection reports **both**
+    unreachable blocked threads and dead weak pointers with Haskell
+    finalizers, the handler schedules the finalizers (which are then
+    strongly held), registers the threads again, and runs **one more
+    collection** of the generation they are in; the threads it
+    reports again are resurrected. In every other case the threads
+    are resurrected at once. C finalizers do not count: they cannot
+    wake a Haskell thread.
+
+  Cost: one guardian registration per `forkIO`, and one extra
+  collection in the rare case above (an unreachable blocked thread
+  is an abnormal event, not a steady state).
+- **STM**: global lock plus transaction log (correct with one
+  capability).
+- **`-threaded` (M12)**: one scheduler per OS thread (capability),
+  CAS-based blackholing, `atomicModifyMutVar2#` with CAS, fine-grained
+  STM, safe FFI calls releasing the capability. Chez 10.3 is a threaded
+  build, with `fork-thread`, `box-cas!`, `vector-cas!`.
+- **`-threaded` is a link-time choice, as in GHC** (D77): generated
+  code is identical in both modes and only the runtime library
+  differs, so libraries are compiled once (static way only, M8) and
+  `vhc -threaded` selects the threaded runtime when it assembles an
+  executable. Everything that depends on the mode is behind a runtime
+  procedure:
+  - thunk entry and update (`force-thunk`, §8.2), and the capability's
+    update-list location;
+  - the primops whose implementation differs (atomic primops on raw
+    memory below, `atomicModifyMutVar2#`): codegen always emits a call
+    to the runtime's procedure, never a mode-specific inline sequence;
+  - `safe` foreign calls: always compiled as `__collect_safe` calls
+    between two runtime hooks, which release and reacquire the
+    capability under `-threaded` and do nothing with one capability.
+    The cost of `__collect_safe` with one capability is measured by
+    S11;
+  - the `errno` transfer around every foreign call (§8.7, D115): the
+    cached value lives in a per-capability location, like the
+    update-list head.
+
+  Rejected: building every library in two ways (doubles the backend
+  time), and one always-threaded code path (a CAS per thunk entry in
+  every single-threaded program).
+- **Atomic primops on raw memory** (`casIntArray#`, `fetchAddIntArray#`,
+  `atomicReadIntArray#`, `casIntAddr#`, … on `MutableByteArray#` and
+  `Addr#`; D58). With one capability they are trivially atomic: they run
+  without a preemption point (in `with-interrupts-disabled` if the
+  implementation makes calls, D109). Under `-threaded`, Chez has CAS only on
+  boxes, pairs, vectors and records, and on memory only
+  `ftype-locked-incr!`/`decr!` and fences. The plan is to **contribute
+  inline bytevector and foreign-memory CAS and fetch-and-op primitives
+  to Chez upstream**. Fallback, until such a Chez is released or if the
+  contribution is not accepted: a small C helper library in the runtime
+  (`__atomic_*` builtins) called through `foreign-procedure`, built and
+  shipped per platform like `ghc-internal`'s native parts (D45); a
+  `u8*` argument passes an unpinned bytevector safely, since the
+  collector cannot run during a call that is not `__collect_safe`. Both
+  are atomic with respect to C code using the same memory. The variant
+  is selected like the other internal primitives (§8.8). `base` itself
+  uses these primops only in its `-threaded` IO manager
+  (`GHC.Internal.Event.Unique`, §8.7), so M12 needs them.
+
+### 8.7 IO manager and FFI
+
+**No IO-manager overlay** (D59). `GHC.Internal.Conc.IO` selects its IO
+path with the RTS function `rtsSupportsBoundThreads`:
+
+- **One capability (M4):** it returns false, so `base` uses the primops
+  `waitRead#`, `waitWrite#` and `delay#` (GHC's non-threaded model),
+  implemented by our scheduler:
+  - **timers:** a queue of sleeping threads ordered by wake-up time on
+    the monotonic clock; `delay#` inserts the calling thread.
+    `registerDelay` requires `-threaded`, as in GHC;
+  - **polling:** file descriptors are non-blocking; at each scheduler
+    round where some thread is blocked on IO, the scheduler calls libc
+    `poll` through `foreign-procedure`, with timeout 0 if other threads
+    can run, otherwise until the next timer is due (indefinitely if
+    there is none), as GHC's `awaitEvent`.
+- **`-threaded` (M12):** it returns true, so `base` runs its own
+  epoll/kqueue manager (`GHC.Internal.Event.*`) unmodified, through
+  ordinary FFI calls. It needs safe FFI calls releasing the capability,
+  the atomic primops (D58) and the RTS functions it calls. Fallback: an
+  overlaid IO manager (§5.3).
+
+**Signals.** Chez's `register-signal-handler` records a signal; the
+scheduler acts on it at the next safe point (a signal arriving during
+`poll` interrupts it with `EINTR`). Defaults as GHC's RTS: SIGPIPE is
+ignored; SIGINT delivers `UserInterrupt` to the main thread as an
+async exception, and a second SIGINT before the first is handled
+terminates the process. `stg_sig_install` (used by `unix`'s
+`installHandler`) is an RTS function in Scheme; handlers run in a new
+green thread through `base`'s own machinery (`GHC.Internal.Conc.Signal`),
+as GHC.
+
+**FFI.**
+
+- With one capability, blocking FFI calls block every thread (as GHC's
+  non-threaded RTS).
+- Imports and exports (D62):
+
+  | Case | Mapping |
+  |---|---|
+  | `foreign import ccall "sym"` | `foreign-procedure`; a `safe` import is a `__collect_safe` call between two runtime hooks (§8.6, D77) |
+  | `foreign import ccall "&sym"` | `foreign-entry` gives the address |
+  | `foreign import ccall "dynamic"` | `foreign-procedure` with the `FunPtr`'s address as its entry expression, evaluated per call |
+  | `foreign import ccall "wrapper"` | A `foreign-callable` per closure, locked (`lock-object`); its entry point is the `FunPtr`; `freeHaskellFunPtr` unlocks it |
+  | `foreign import capi` | A per-module C stub (§5.5, D61) |
+  | `foreign import prim "stg_…"` | An RTS function in Scheme, resolved by name, taking and returning Haskell values directly (lifted values and unboxed tuples included). `ghc-internal` has about 30 such imports; those behind non-goals (stack cloning, heap inspection) raise a runtime error, and an unknown name is a compile-time error. Also used by VHC's own `Quasi` instance (M9) |
+  | `foreign export ccall foo` | A per-module C stub defines `foo`, calling through a function-pointer slot that module initialization fills with a `foreign-callable`; merged into `M.o` as `capi` stubs (§5.5) |
+
+- **Callbacks (C → Haskell)** follow GHC's non-threaded model: a
+  callback runs its IO action as a new green thread inside a **nested
+  scheduler loop** that returns only when that thread finishes; other
+  threads keep running meanwhile. A thread whose callback finishes while
+  nested loops above it are active waits, so returns through C frames
+  are LIFO and the C stack is never corrupted. Blocking inside a
+  callback works, as with GHC. Spike S11 checks timer expiry and
+  `call/1cc` captures across C frames. Rejected: atomic callbacks
+  (Racket CS's default), which deadlock when a callback blocks on
+  another thread.
+- **Callbacks from other OS threads:** with one capability, only from
+  the OS thread running the runtime (as GHC's non-threaded RTS;
+  anything else is an error). Under `-threaded` (M12), from any OS
+  thread, through `__collect_safe` callables (which activate the
+  thread with Chez); they run as **bound threads**.
+- **Bound threads** (M12): `forkOS`, `runInBoundThread` and callbacks
+  from foreign OS threads run a Haskell thread on its own OS thread, as
+  GHC; `isCurrentThreadBound` answers accordingly. With one capability,
+  `rtsSupportsBoundThreads` is false and `forkOS` fails, as GHC's
+  non-threaded RTS.
+- **`errno` is per Haskell thread**, as GHC (D87, D115). Haskell code
+  calls a C function and reads `errno` in a separate step. In between
+  the scheduler may run another thread, and Chez itself may change the
+  real `errno` at any allocation: on x86_64 Linux its allocator tries
+  `mmap` with `MAP_32BIT` first and falls back when that fails, which
+  leaves `ENOMEM` behind although the allocation succeeded. So the
+  real `errno` is only a transport:
+  - a thread's `errno` is a field of its thread record, cached per
+    capability in one location, like the update-list head (§8.2);
+  - **around every foreign call**, `safe` or `unsafe`: the cached
+    value is written to the real `errno` just before the call (code
+    such as `unix`'s `readDirStream` resets `errno`, calls, and then
+    tests it), and the call uses Chez's **`__errno`** convention,
+    which returns the value of `errno` "immediately after the foreign
+    procedure returns", as a second result that is stored back;
+  - `getErrno`, `setErrno` and `resetErrno` (`base`'s
+    `__hscore_get_errno` and `__hscore_set_errno`) are RTS functions
+    on the cached value;
+  - the scheduler never touches the real `errno`: a context switch
+    only swaps the cached value, and collections and `poll` need
+    nothing;
+  - access needs no C code: the C library exposes the address of
+    `errno` (`__errno_location` on Linux, `__error` on macOS), fetched
+    once per OS thread and written with `foreign-set!`.
+
+  Cost: one store and one extra result per foreign call, measured by
+  S11. `__errno` exists from Chez 10.4.0, which is therefore the
+  minimum version for the pin (§8.8).
+
+### 8.8 Chez internals
+
+The runtime may use undocumented Chez primitives (`$record-cas!`,
+`$code-arity-mask`, …). They are confined to one library, e.g.
+`(vhc runtime prims)`, with two variants: internal primitives, and
+portable fallbacks (`procedure-arity-mask`, `vector-cas!`, …). The
+variant is selected automatically when the runtime is built, with an
+option to force the portable one when building VHC from source against
+another Chez version (which rebuilds every artifact). The primitives
+of the stack-limit check (§8.5, D125) have no portable equivalent:
+the portable variant does not enforce `-K` (D126).
+
+**Chez version** (D64). Shipped artifacts (`base`'s Chez objects, `fasl`
+interfaces, `libvhcrts`) load only on the Chez version and machine type
+they were built with, so **each VHC release pins one Chez version
+exactly**, threaded build, as D27 does for GHC; upgrades are deliberate
+(e.g. when the D58 contribution is released upstream). The version is
+chosen in the preparation step (P, §4), **10.4.0 or later** (the `__errno`
+convention, §8.7, D115), and the measurements in this document (Chez
+10.3) are redone on it. `vhc` checks `(scheme-version)` and
+`(machine-type)` at start-up.
+
+Package managers rarely carry a given version (measured 2026-11-10 on
+Repology: Ubuntu 24.04 LTS 9.5.8, Debian 13 10.0.0, Fedora 44 10.3.0,
+Homebrew 10.4.1 latest only), and upstream releases only source
+tarballs outside Windows. Therefore **the VHC distribution ships its
+pinned Chez**, prebuilt per platform (the `scheme` binary, boot files,
+`libkernel.a`, and a curses-free kernel for standalone executables,
+§9.1). Fallback for platforms without a prebuilt Chez: the installer
+builds the pinned version from the upstream tarball into a private
+prefix (179 s on 24 cores for 10.3.0; needs a C compiler and ncurses).
+A system Chez of exactly the pinned version may be used instead.
+
+### 8.9 RTS options and statistics
+
+As GHC (D65), `+RTS … -RTS`, the `GHCRTS` environment variable and
+`-with-rtsopts` are parsed and removed from `getArgs`; `-rtsopts` has
+GHC's default (`some`). GHC 9.14.1's documented options are classified
+by one rule (D84): **an option that only tunes GHC's own runtime is
+accepted and ignored; an option that asks for something we do not
+provide is an error.** A program whose `.cabal` file sets
+`-with-rtsopts=-N -T -A64m -qg -I0` (and links with `-threaded`) must
+start.
+
+| Class | Options | Behaviour |
+|---|---|---|
+| Supported | `-N`, `-K`, `-M`, `-A`, `-s`, `-S`, `-T`, `--install-signal-handlers`, `--info`, `-?` | Take effect (below) |
+| Tuning of GHC's collector and scheduler | `-H`, `-n`, `-c`, `-G`, `-F`, `-Fd`, `-O`, `-AL`, `-I`, `-Iw`, `-qg`, `-qb`, `-qn`, `-qa`, `-qm`, `-C`, `-V`, `-ki`, `-kc`, `-kb`, `-xn`, `--nonmoving-gc`, `--copying-gc`, `--numa`, `--io-manager`, `-w`, `-Mgrace`, `--disable-delayed-os-memory-return`, `-Z`, `-B`, `-i` (the heap-profile sampling interval, which alone does nothing) | Accepted and ignored, **silently**: a warning at every start would be noise the user cannot act on |
+| Eventlog | `-l`, `-ol`, `--eventlog-flush-interval` | Accepted and ignored: GHC accepts them in every runtime, and our trace functions are no-ops (§1, non-goals) |
+| Needs a feature we do not have | Profiling (`-p`, `-hc` and the other `-h` letters of the profiled runtime, `-xc`, `-L`, `-R`), debugging (`-D…`, `-r`, `-v`), HPC tix files | Error, with GHC's message for a runtime without the feature ("requires -prof", "requires -debug") |
+| Heap profile of the ordinary runtime | `-hT`, `-hi`, `-h` | Error, with our own message (heap profiling is not supported): GHC provides these without `-prof`, so "requires -prof" would be wrong |
+| Unknown | Anything else | Error, as GHC |
+
+The supported options:
+
+| Option | Maps to |
+|---|---|
+| `-N` | Capabilities (M12), **in a program linked with `-threaded`**; in a program linked without it, an error ("requires -threaded"), as GHC's non-threaded runtime. The executable records how it was linked. Before M12, a program linked with `-threaded` accepts `-N` and runs on one capability (`getNumCapabilities` is 1), with no message at run time: the link step already warned about `-threaded` (§8.6) |
+| `-K` | The stack limit, checked at preemption (§8.5, D125) |
+| `-M` | Maximum heap, checked after each collection; exceeding it raises `HeapOverflow` |
+| `-A` | `collect-trip-bytes` |
+| `-s`, `-S` | GC statistics from Chez's `sstats`; the `INIT` time (and `init_elapsed_ns` in `GHC.Stats`) is our start-up, from process start to the entry of `main`, which the benchmark protocol reads (§1.1, D117) |
+| `-T` | Enables `GHC.Stats` |
+| `--install-signal-handlers` | Whether the runtime installs its default handlers (§8.7) |
+| `--info`, `-?` | Our runtime's description, in GHC's format; the usage text |
+
+The assignment of each option is checked against the pinned user's
+guide when this section is implemented (M3); the rule decides new
+cases. `GHC.Stats` (`getRTSStats`) is filled from Chez's statistics
+where a field has a counterpart, zero otherwise; `performGC` calls
+`collect`.
+
+### 8.10 Memory footprint
+
+Chez layout on 64-bit: a record is one header word plus its fields,
+rounded up to 16 bytes; a closure is a code pointer plus its free
+variables, rounded up to 16 bytes; a pair is 16 bytes, with no header.
+Measured on Chez 10.3; GHC figures from its documented object layouts.
+
+| Object (bytes) | GHC | This design |
+|---|---|---|
+| Thunk, 1 free variable | 24 | 32 |
+| Thunk, 2 free variables | 32 | 32 |
+| Thunk, 3 free variables | 40 | 48 |
+| Evaluated thunk, still referenced | 0 (removed by the GC) | Its allocated size (32 or more), or 0 after write-back |
+| `Int` | 16 (small values shared) | 0 (fixnum) |
+| `Char` | 16 (ASCII shared) | 0 (fixnum) |
+| `Double` | 16 | 16 |
+| `Just x` | 16 | 16 |
+| `x : xs` | 24 | 16 (pair) |
+| `(a, b, c)` | 32 | 32 |
+| Nullary constructor | 0 | 0 |
+
+Example: a list built lazily by `map f xs` and then fully evaluated
+costs, per element, 24 bytes in GHC; here 80 bytes without write-back
+(pair + two evaluated thunks), 16 bytes with write-back of both fields.
+Removing indirections (§8.2) is therefore the main lever on memory
+use, together with thunk avoidance (§7.4).
+
+Not different from GHC: generational copying collection, function
+closures and partial applications of similar size, stack frames that
+keep only live variables.
+
+
+## 9. Code generation and compilation model
+
+### 9.1 Code generation
+
+- **One Haskell module → one Chez object, linked through top-level
+  variables** (D78). A module is compiled as a plain top-level Chez
+  program, not as a Chez library: each of its top-level bindings is a
+  Chez top-level variable whose name is mangled from the unit id, the
+  module and the name (`|base:GHC.Internal.Base.map|`; the unit id
+  keeps two versions of a package apart, M9), and a reference to
+  another module's binding is a reference to its variable. Data
+  constructor record types are top-level variables of their defining
+  module too, and they are **nongenerative** (D102): the uid is made
+  of the unit id, the module, the constructor and a hash of its
+  representation, so loading a module again gives the same record
+  type when the data type is unchanged and a new one when its
+  representation changed (`:reload` and live reloading, M9, M11); field accesses are emitted inline from the
+  representation facts of the backend interface (§9.2). Consequences:
+  - **compiling a module needs only the interfaces of its imports**,
+    never their compiled objects (Chez must load an imported library to
+    compile a `library` form), so interfaces stay the only channel
+    (§2) and workers load nothing extra; inlined unfoldings may refer
+    to any module without an import list (the object records the
+    modules it actually refers to, for the load order);
+  - **module cycles need nothing** at this level (`ghc-internal` has 24
+    `hs-boot` files; Chez libraries cannot import each other
+    cyclically): functions and thunks resolve their references when
+    they run. Objects are loaded in dependency order, `hs-boot` edges
+    ignored; only static data (`con`, `pap`) that refers to a module
+    loaded later in its cycle is allocated with a placeholder and
+    patched when that module is loaded (as §7.3's `letrec`);
+  - **replacing a module is a reassignment** of its variables, which is
+    what the REPL's `:reload` and live reloading need (M9, M11);
+  - a call to another module goes through the variable's value cell and
+    is not a known call for Chez, and Chez cannot inline across modules
+    on its own. Our simplifier already inlines across modules through
+    interface unfoldings; the cost is measured by S2.
+
+  Rejected: one Chez library per module with each cycle merged into
+  one library (workers must load imported objects; a cycle becomes one
+  large compilation unit, against per-module recompilation; library
+  bindings are immutable, against reloading).
+- Generated code is compiled at `optimize-level 3` (unchecked): the
+  typed source guarantees safety. A debug mode uses level 2, so that a
+  backend bug is an error instead of a crash; the modules the REPL
+  compiles in memory use it too (M9, D111).
+- Compile-time settings: `generate-inspector-information #f`,
+  `generate-procedure-source-information #f`; a larger
+  `collect-trip-bytes` for the compiler process (64 MB saved 13% on a
+  sequential compile benchmark, §10.7; value tuned on the benchmark
+  suite); at `-O0`, possibly skipping `cp0` (§1.2; measured by S6).
+- Executables, in two packagings (D64), independent of the
+  optimization level (a `-O1` hotfix release is as legitimate as an
+  `-O2` release):
+  - **only reachable modules** (D99), in both packagings: every
+    object records the modules it refers to, so executable assembly
+    starts from the roots and follows these references, as a static
+    linker pulls only the archive members it needs. The roots are the
+    main module, the names the runtime refers to (`runMainIO`, the
+    exceptions it raises, …), the modules with `foreign export`
+    declarations and the modules with **static forms**, whose loading
+    fills the static pointer table (§7.3, D124). A module has no other
+    load-time effect, so an unreferenced one can be left out. This bounds start-up time (H10)
+    without `-whole-program`; the native code is not affected (every
+    archive member still goes to the linker, §5.5);
+  - **development** (default): the Chez objects of the reachable
+    modules concatenated into **one executable file** (D86): a `#!`
+    line naming the VHC installation's Chez (`#!…/scheme --script`),
+    followed by the objects. There is no separate launcher. Checked on
+    Chez 10.3.0: three concatenated objects after the header run
+    directly, with arguments and exit code passed through. The `#!`
+    line must fit the system's limit (255 characters on Linux 5.1 and later, 127 before; `vhc` uses the
+    limit of the running system); `vhc`
+    checks it when it writes the file and reports an error asking for
+    a shorter installation path (a shell header cannot be used
+    instead: Chez skips only the first line). The file is tied to the
+    machine, as it needs the installation; the standalone packaging is
+    for anything that must be moved. The native code of the closure (always at
+    least the boot packages') is linked into one shared library per
+    executable, loaded with `load-shared-object` from VHC's cache, where
+    it is stored under the hash of its inputs, so the link is normally
+    paid once per set of C objects, not per build (§5.5, D60, D76);
+  - **standalone** (for releases; flag name decided with M8's flag
+    coverage): **one native executable** needing only system
+    libraries. The program objects become a boot file
+    (`make-boot-file`); it and Chez's `petite.boot` are embedded in the
+    executable (`ld -r -b binary` on Linux; on macOS, which has no
+    such option, `-sectcreate` or a generated `.incbin` stub) and registered by a small prebuilt C
+    `main` (`Sregister_boot_file_bytes`, `Sbuild_heap`), statically
+    linked with the pinned Chez's curses-free `libkernel.a`,
+    `libvhcrts` and the closure's C objects (so `foreign-entry` resolves
+    cbits symbols in the executable itself, which is linked with
+    `-rdynamic` or equivalent). It needs a C linker at build time,
+    as every executable build does (D76).
+
+  Measured on Chez 10.3.0 (24 cores) on a synthetic program of 200
+  libraries × 300 functions (7.4 MB of object code): concatenation
+  0.007 s; standalone 0.104 s (boot file 0.050 s, embedding 0.010 s,
+  static link 0.044 s), linear in code size. The S measurement (§1.1)
+  uses the development packaging.
+
+### 9.2 Incremental compilation
+
+- Unit of compilation: the module.
+- Interface file per module, in two halves with separate fingerprints:
+  - **frontend half**: exported types, value signatures, classes,
+    instances, type families and their instances, data families,
+    pattern synonyms, roles, `COMPLETE` pragmas, fixities, and the
+    lists of modules with orphan instances and family instances (for
+    instance visibility, §10.4);
+  - **backend half**: arity, data representation (constructor
+    representations and record types, tag tables), strictness and
+    worker/wrapper signatures (§7.4), unfoldings (small or
+    `INLINE`/`INLINABLE` functions, `DFunUnfolding`s), inline pragmas and
+    activations, `RULES` (including those produced by `SPECIALISE` and
+    by automatic specialization, §7.2), and
+    the list of modules of the transitive closure with **user-written
+    orphan rules** (rules whose head is an imported function, §6): as
+    GHC, their rules are visible whenever the module is imported,
+    since nothing else would lead the simplifier-lite to them. The
+    list is in the backend half because rules exist from M5, before
+    any frontend half.
+    **Rule sections are indexed by head function** (D98), with one
+    fingerprint per (module, head): the simplifier-lite looks for rules
+    only when it meets an occurrence of `f`, and then reads the entries
+    for `f`, never whole sections.
+    **Which modules are consulted for a head `f`** (D118):
+    1. `f`'s own module;
+    2. the modules of the orphan-rule list above, which are few;
+    3. for the rules of **automatic specialization**, only the modules
+       that the compiled module's own Core refers to. A copy of an
+       imported function comes with a rule whose head is imported, so
+       it is formally an orphan rule; as in GHC (Note "Orphans and
+       auto-generated rules"), such rules do **not** make their module
+       an orphan-rule module, or nearly every module would be one and
+       every compile would open the whole closure. GHC uses them "only
+       if M.hi has been read for some other reason", which depends on
+       loading order; our set is fixed instead: the defining modules
+       of the external names in the module's desugared Core, computed
+       once before the simplifier-lite runs.
+
+    The price is some duplication, as in GHC: a module that calls a
+    function at a type some module it never mentions has already
+    specialized makes its own copy. When two consulted modules export
+    a copy of the same function at the same arguments, the one whose
+    module comes first by (unit id, module name) is used, never the
+    first one loaded.
+- **Other inputs of a module's fingerprint**, as GHC: the flags that
+  affect its output (optimization level, language extensions, `-D`
+  and include paths), the files it `#include`s through CPP, files
+  registered with `addDependentFile`, and the VHC and Chez versions.
+  A module with Template Haskell splices also records the fingerprints
+  of the **compiled objects** its splices loaded, not only interface
+  fingerprints: a splice runs the code of imported functions, whose
+  bodies are not part of any interface fingerprint.
+- **Per-declaration fingerprints**; unfoldings hashed separately, so
+  editing a large function's body does not cascade. Each module records
+  the fingerprints it *used*; a dependent is recompiled only if one of
+  them changed. Both interface loaders are lazy and record what they
+  hand out, one per half (D82):
+  - **backend half** (M6): the arity and data representation of each
+    external name the Core refers to, each unfolding inlined, each
+    strictness and worker/wrapper signature used, and, **for each
+    function the simplifier-lite met, the combined fingerprint of the
+    rules for that head** (D98), over the modules consulted for it
+    (above, D118). Every occurrence counts, not only calls: a rule
+    with no arguments matches a bare occurrence. "No rules" is recorded
+    too: a rule that is added must trigger recompilation although
+    nothing used it before. A module is therefore recompiled only when
+    the rules of a function it mentions changed, not when a dependency
+    gained or lost a specialization of something else;
+  - **frontend half** (M7): the declarations the renamer and the
+    typechecker loaded (§10.4).
+
+  On the trunk there is no frontend half and GHC decides which modules
+  it recompiles, and so exports again: a module's own input is the **hash of its exported
+  Core**, and the trunk driver re-runs the backend only if that hash or
+  a recorded backend fingerprint changed. The product driver (M8)
+  combines both halves with the other inputs above.
+- Serialization: Chez `fasl` of Scheme data (nongenerative record types).
+
+### 9.3 Release builds: `-O2` and `-whole-program`
+
+Two independent choices (D79), neither with a target (§1.1):
+
+- **`-O2`** means "I accept slow compilation" (D42): `-O1` with **more
+  simplifier iterations per phase** (§7.2, D40). It is per module and
+  nothing else, as in GHC, so a package that sets `-O2` in its `.cabal`
+  file (many on Hackage do) only compiles more slowly.
+- **`-whole-program`** is a VHC-specific flag, used with `-O1` or `-O2`
+  (it is rejected with `-O0`). When compiling a module, it also emits
+  the artifacts below. When building an executable, it compiles the
+  modules of the closure that have them **as one unit**. A library has
+  no whole program: for a library the flag only emits the artifacts.
+
+`-O1` and `-O2` see other modules only through interfaces: facts flow
+*forward* (from a dependency to its users), and only small or
+`INLINE`/`INLINABLE` functions have unfoldings. Whole-program
+compilation adds facts that flow *backward* (who calls a function, at
+which types) and *closed-world* facts (no other instance, no other
+caller). Two levels:
+
+1. **One compilation unit** (D78). Codegen emits the modules' IR as a
+   single Chez form in which every module's bindings are local
+   definitions of one body, so Chez sees them all at once: dead-code
+   elimination, `cp0` inlining and constant propagation across
+   modules, known calls everywhere. This is what Chez's
+   `compile-whole-program` does for libraries; it is nearly free for
+   us and comes with M14. Module cycles need nothing (one recursive
+   scope). Costs: Chez expands the form again, and the form is very
+   large; both are measured at the start of M14. Fallback: at this
+   point only, wrap modules into Chez libraries (each cycle merged
+   into one) and use `generate-wpo-files` + `compile-whole-program`.
+2. **Our own whole-program pass**, on Core for specialization and on
+   the lower IR for the other candidates (D72), run before the unit is
+   generated, with candidates added only if each measurably improves R
+   (M14):
+
+   | Candidate | Why it needs the whole program |
+   |---|---|
+   | **On Core:** specialization of overloaded functions at every dictionary they are used with (expected first): clones are simplified by the simplifier-lite (method selection, inlining, case-of-known-constructor, `RULES` at the concrete type), then only the clones and their rewritten callers are lowered. Polymorphic functions that are not overloaded gain little (uniform representation) | Per-module compilation can only specialize a function of the module or an imported one with an `INLINE`/`INLINABLE` pragma (§7.2, D95) |
+   | Changing calling conventions: dropping unused arguments, passing strict arguments evaluated, `Double` unboxed | Safe only when every caller is known |
+   | Closed-world dictionary resolution: a class with one instance in the program gets direct calls | Per-module compilation: another module could add an instance |
+   | Data representation chosen from actual uses (e.g. §8.1's "single two-field constructor is a pair", unboxed fields), on the IR: constructors identify their type through the data-representation facts (D51), IR variables carry their representations. A type whose values reach an `unsafeCoerce#` keeps its default representation | Per-module compilation: the defining module fixes the representation |
+   | Dropping unreachable CAFs | Partly mitigates §11's "CAFs never collected" |
+   | Unknown calls turned into known ones (simple control-flow analysis) | Needs every function that can reach an `apply` site |
+
+**Artifacts** (D55, D79). Besides the Chez object, a module compiled
+with `-whole-program` emits its serialized lower IR and its Core after
+the simplifier-lite (for specialization, D72). **Only such modules emit
+them**, so ordinary `-O1` and `-O2` builds pay nothing. The unit covers
+the reachable modules of the executable (§9.1, D99) that have the
+artifacts; the other
+modules are loaded as separately compiled objects and reached through
+their top-level variables. A binding of the unit that such a module
+references is also assigned to its top-level variable: it cannot be
+dropped, but calls inside the unit are still known. With Cabal,
+dependencies take part when they are built with the flag (`package *`
+with `ghc-options: -whole-program` in `cabal.project`); compiler
+options are part of Cabal's package hash, so builds with and without
+the flag are separate store entries. Inside Cabal's archives, the IR
+and Core are extra blob kinds in the same ELF / Mach-O wrapper as the
+Chez object (M8 defines the wrapper and the blob kinds field; these
+kinds come with M14).
+
+Development builds stay incremental. The shipped `base` is built with
+`-O2` from M8, and from M14 with `-O2 -whole-program`, so it ships its
+IR and Core and takes part in users' whole-program builds. Nothing is
+specific to it.
+
+
+## 10. Frontend
+
+### 10.1 Principles
+
+1. Plain Scheme by default: the parser, renamer, dependency analysis and desugarer are Scheme, with Scheme hash tables keyed by `Name` for environments.
+2. **The typechecker is a CHR program** (unless checkpoint F moves it to plain Scheme, §4), run in **one CHR session per module**. Its store is the typechecker's database: types of names, classes, instances, type families, given and wanted constraints, with indexed lookups.
+3. In the typechecker, one constraint per **declaration** or binding group, not per AST node. Bodies (expressions, types, patterns) are terms inside the constraint.
+
+### 10.2 Parser (Scheme)
+
+- Hand-written lexer; the layout algorithm as a token filter with a
+  context stack. The `parse-error(t)` rule is implemented by the parser
+  asking the filter to close the current implicit block.
+- Recursive-descent parser.
+- Operator expressions are parsed as flat sequences; **fixity
+  resolution happens in the renamer** (fixities may be imported).
+- **The AST schema is defined once, as YCHR `chr_type`s**, because the typechecker pattern-matches on it. **YCHR is the only generator** (D70): `ychr scheme-types` emits, from the `chr_type`s, a standalone Scheme library of constructors, predicates and accessors over YCHR's flat compound terms (§12, requirement 2); the typechecker's compiled code works on the same terms, and the parser, renamer and desugarer import the library's ground variant (§12, requirement 9, D81; no encoding phase, no second generator). Lists are Scheme pairs (§12, requirement 1). Generated names can clash with `(rnrs)` or `(ychr)` exports (`error?`, `null?`, `pair?`, `var?`, …) and with each other across libraries, so the compiler's libraries import generated libraries with `(prefix …)`.
+- Source spans on every node: file id + start/end offsets. Line/column
+  computed only when printing diagnostics.
+- CPP: a CPP implementation in Scheme is required (ubiquitous on
+  Hackage, used by `base`).
+- Other preprocessing, as GHC: literate Haskell (`.lhs`, an unlit step
+  in Scheme), and custom preprocessors (`-F -pgmF`, e.g.
+  `hspec-discover`), run as external programs before parsing.
+
+### 10.3 Boundary and phase driver
+
+The Scheme driver, per module:
+
+1. parses the module (Scheme);
+2. renames it and computes the binding groups (SCCs) (Scheme);
+3. opens a CHR session and tells the typechecker one constraint per declaration or binding group, then `typecheck(M)`; the session returns the elaborated AST, the evidence bindings, the diagnostics and the frontend interface, all **ground** (D80, §10.5);
+4. desugars to Core (Scheme) and hands Core to the backend.
+
+```
+parse ⟹ rename ⟹ SCCs ⟹ [CHR session: typecheck per binding group] ⟹ desugar ⟹ Core ⟹ backend
+```
+
+**With Template Haskell** (M9, D67), steps 2–3 become a loop over
+**declaration groups**. The parsed module (splices are AST nodes) is
+split at its top-level declaration splices into groups G₁ … Gₙ; later
+groups see earlier ones, never the reverse. The CHR session is opened
+once (D14 unchanged: the store grows group by group), and for each
+group the driver:
+
+1. renames it; untyped expression, type and pattern splices inside it
+   run during renaming, as GHC;
+2. typechecks it in the session. A typed splice (`$$e`) is **not run
+   from inside a rule** (D120): the typechecker records it as pending
+   and goes on solving what it can. When the session is quiescent,
+   the driver takes the pending splices, runs each one and tells its
+   converted result back, which resumes the checking of that
+   expression; generalization of the enclosing binding waits until no
+   splice is pending in it. The loop ends when nothing is pending;
+3. runs the next declaration splice, whose converted result becomes
+   part of the next group.
+
+All groups are then desugared together into one Core module. Running a
+splice is described in M9 (items 1, 7).
+
+**The session is never re-entered** (D120). A splice may call back
+into the typechecker (`reify`, `reifyInstances`, `addTopDecls`), and
+the typechecker's environment is the CHR store. Untyped splices run in
+the renamer, between the session's steps; typed splices run at
+quiescence, as above. So every such call finds a session in which no
+rule is firing, and YCHR needs no support for a host call that tells
+constraints to the session that called it (§12).
+
+### 10.4 Names and lazy loading
+
+- **External names**: `(Unit, Module, namespace, OccName)`, interned as one symbol (`eq?`-hashable). The unit id keeps two versions of a package apart (M9); the namespace keeps a type `T` and a data constructor `T` of the same module apart. **Local names**: a unique integer from a per-module counter.
+- **Lazy loading of interfaces.** The renamer (Scheme) looks names up in hash tables; a miss calls the interface loader, which finds the declaration in the deserialized interface (cached across modules) and adds it. Each module records the declarations it actually used (for recompilation avoidance, §9.2).
+- In the typechecker, facts are keyed by `Name` (`type_of(Name, Sig)`, `instance(Class, Head, DFun)`, …), and a lookup that misses uses the refined-semantics "else" idiom, whose second rule calls the same loader as a host call:
+
+```prolog
+type_of(N, T) \ lookup(N, R) <=> R = T.               % the fact is kept
+lookup(N, R)                 <=> R is load_decl(N), …   % miss → load from interface
+```
+
+- **Instances come with their module's interface** (D68), as GHC. A non-orphan instance is defined in the module of its class or of a type in its head; solving `C T` already loads the interfaces of `C` and `T` by name, so each module's instances are added to the store, filed under their class, when its interface is loaded. Nothing is searched.
+- **Orphan instances** are the only ones that can be anywhere: each interface lists the orphan modules of its transitive closure (§9.2), and their instance sections (not their whole interfaces) are loaded when the module's session starts. **Type family instances** follow the same rule with the family-instance module list; consistency of open type family instances across imported modules is checked as GHC (`checkFamInstConsistency`), only for pairs of modules not already checked together.
+
+### 10.5 Type checker
+
+To be detailed after spike S1. Structure:
+
+- `wanted(Ev, Pred, Level)` and `given(Ev, Pred, Level)` constraints;
+  each carries its evidence variable, bound to a dictionary or coercion
+  term when solved. The desugarer reads evidence directly.
+- Instance resolution: one generic rule matching a `wanted` against the
+  `instance` facts by **one-way matching**.
+- Type families: `fam_app(F, Args, Result)` constraints, reduced by
+  rules using the axioms in the store.
+- Generalization at the end of each binding group, from the unsolved
+  `wanted`s at the inner level.
+- **Resolution per binding group** (D80; GHC's zonking). After
+  generalization, the typechecker substitutes the solved meta variables
+  in the group's output (elaborated bindings, types, evidence), so
+  that everything it returns is ground. A meta variable still unsolved
+  at that point is defaulted or reported there, in one place; the
+  desugarer never sees one. This holds for both representations below:
+  with (a) it replaces bound logical variables by their values, with
+  (b) it applies the `solution` facts; only its cost differs, and S1
+  measures it. A debug mode checks that the session's output is
+  ground. Rejected: a `deep-deref` of the whole module at the end of
+  the session (one more copy of everything, and unsolved variables
+  left to the desugarer).
+- **Meta type variables** — provisional, decided by S1:
+  - (a) YCHR logical variables, with an occurs-check wrapper and
+    `tv_level(V, L)` side constraints; risk: binding wakes and walks
+    every observing constraint;
+  - (b) ground types with explicit meta variables, `meta(Id)` in types
+    and `solution(Id, Ty)` in the store.
+
+### 10.6 Desugaring
+
+- Elaborated AST + evidence → Core, in Scheme.
+- Pattern-match compilation with exhaustiveness checking (*Lower Your Guards*) is a separate sub-phase, with a compile-time budget.
+
+### 10.7 Parallel builds
+
+Independent modules compile in parallel in a **pool of persistent worker processes** (D39): `-jN` starts N Chez processes; the driver hands out modules in dependency order, and each worker compiles one module at a time, frontend and backend. Workers are long-lived, so their start-up is paid once and each keeps its own cache of loaded interfaces. Inside a process the compiler is single-threaded, so YCHR sessions never run concurrently in one process.
+
+Measured on Chez 10.3 (24 cores, `optimize-level 3`; 4 units of work, each 40 `compile` calls on a generated 300-function module):
+
+| Setup | Time | Speedup |
+|---|---|---|
+| Sequential | 11.9 s | 1× |
+| 4 threads, default GC settings | 7.2 s | 1.65× |
+| Sequential, `collect-trip-bytes` 64 MB | 10.3 s | 1× |
+| 4 threads, `collect-trip-bytes` 64 MB | 5.1 s | 2.0× |
+| 4 processes | 3.4 s | ≈ 3.5× (one process on a quarter of the work: 3.1 s) |
+
+`compile` gave correct results in all threads, but threads scale poorly. **The cause is not established** (D119): Chez's collector has been parallel since 10.0 (it stops the threads and collects with several of them, as GHC's default collector does), so "the collector stops every thread" does not explain 1.65×; candidates are contention inside `compile`, symbol interning and allocation. The decision for worker processes rests on the measurement, not on the cause. Threads are reconsidered only if a profile finds a cause that can be removed.
+
+### 10.8 Diagnostics
+
+Every phase reports diagnostics with spans; the typechecker's are constraints collected at the end of its session. They carry **GHC's error codes** where a corresponding error exists. Message texts are our own; no compatibility with GHC's wording.
+
+## 11. Known divergences from GHC
+
+| Divergence | Observable effect | Mitigation |
+|---|---|---|
+| Evaluated thunks are not removed by the GC | The thunk's full size (32 bytes or more, §8.10) per field still pointing at an evaluated thunk | Write-back at `case`, thunk avoidance (§8.2) |
+| CAFs never collected | Memory retained by large top-level structures | Unreachable CAFs dropped by `-whole-program` (candidate, §9.3) |
+| No selector-thunk evaluation by the GC | Mitigated (§8.2), but only at collection time | Selector-thunk sweep |
+| Unsupported primops (SIMD, compact regions, heap inspection, stack cloning) | Runtime error | — |
+| Blocking FFI calls block all threads (before M12) | As GHC's non-threaded RTS | M12 |
+| No program with a C `main`, no `foreign-library` (§1, non-goals) | Such components are rejected at build time | A shared-library variant of the standalone packaging, later |
+| No `Rts.h` for C code | Packages whose cbits use GHC's RTS internals do not build | A minimal subset if real packages need it (§5.5) |
+| RTS options that tune GHC's runtime are ignored; `GHC.Stats` partly filled (§8.9) | Tuning options have no effect; options needing profiling or debugging are errors, as in a GHC runtime built without them; the heap profiles of GHC's ordinary runtime (`-hT`, `-hi`, `-h`) are errors too (D121); fields without a Chez counterpart are zero | — |
+| Scalability under `-threaded` is unmeasured (§8.6, D119) | Unknown. Chez's collector is stop-the-world and parallel, like GHC's default one, so no divergence follows from the design; but the only measurement of several Chez threads, on the compiler itself (§10.7), scaled poorly for a reason not yet identified | A profile of that measurement in step P; scaling of generated code measured in M12 |
+| Deadlock with `--install-signal-handlers=no` and no handler installed (§8.6, D107) | The runtime exits with an error message; GHC's scheduler keeps looping | — |
+| The stack limit is checked at timer expiry (§8.5, D125) | A thread may exceed `-K` by what it pushes in one time slice before `StackOverflow` is raised | — |
+| `:reload` kills the threads started from the prompt (M9, D111) | GHCi lets them run on, in the old code; here they are stopped before the reload | Live reloading (`-flive`, M11) keeps a program running |
+| Home closures kept by library state across a `:reload` that changed an interface (M9, D111) | Calling one is undefined behaviour; GHCi keeps the old code alive and consistent | In-memory REPL code is compiled at Chez's checked level, so most such calls are errors |
+| `Weak#` on keys without identity (§8.3, D122) | A finalizer on a thunk key may run early; one on a fixnum-represented key (`Int`, `Char`, nullary constructor) never runs before exit. GHC documents such keys as unreliable too | Use a key with identity, as `mkWeakIORef` does |
+| `unsafeCoerce#` between types of different representations (§8.1: fixnum tags, transparent boxes, pairs) | Code relying on GHC's heap layout behaves differently (it is undefined behaviour in GHC too) | — |
+
+
+## 12. Requirements on YCHR
+
+1. **CHR lists compiled to Scheme pairs** (`[H|T]` → a pair, `[]` → `'()`). **Implemented** (YCHR commit `4aef7a90`, "Scheme native lists", #105, 2026-11-10); together with requirement 2 it gives one data representation shared by Scheme and YCHR (§3). A list cell drops from 64 bytes (term record + argument vector, measured on Chez 10.3) to 16. Acceptance criteria, as implemented:
+    - a `deep-deref` (resolve) runtime function for terms passed from CHR to Scheme: lists built by CHR can contain variable cells, bound or unbound (an open tail `[H|T]`), and Scheme code walking them with `car`/`cdr` must not see them;
+    - only the canonical spellings `prelude__.`/2 and `prelude__[]` map to pairs and `'()`; the bare `.`/2 and `[]` that the reader builds stay a compound and a symbol, as they are distinct values on the Haskell side too, so `'()` is never confused with the atom `[]`;
+    - behaviour visible from CHR is unchanged: `functor/3`, `=..`, `atom/1`, the pretty-printer, `read_term_from_string`, `write_term_to_string` and `tell/N` still see a list as a `'.'/2` compound;
+    - every runtime function that walks terms handles pairs: `unify`, `equal?/chr`, `unifiable?`, `ground-key`, observer propagation, `deep-eval`, and matching in generated code;
+    - the Haskell interpreter remains the reference; golden tests pass on both backends.
+2. **Flat compound terms and generated Scheme libraries for `chr_type`s** (D70, D74). **Implemented** (YCHR commit `93cd032a`, "Flat compounds", #106), from the design in [`ychr-flat-compounds.md`](ychr-flat-compounds.md); YCHR's own documentation is now the reference (`docs/reference/scheme-types.md`, `dev-docs/INVARIANTS.md`, `dev-docs/SCHEME_BACKEND_GAPS.md` "Flat compounds"). In short:
+    - every compound term of arity 1–8 is one flat record of a sealed per-arity type (`compound1` … `compound8`, functor and arguments as fields); larger arities are a `compound*` holding the functor and a vector. There is **no common parent type** (on Guile a parent check walks the ancestry, about ten times a sealed check), so `compound?` tests the nine sealed types. On Chez a term of arity 1–2 is 32 bytes (was 48–64), of arity 3–4 48 bytes (was 64–80). The term API (`term-functor`, `make-term`, …) is unchanged, plus allocation-free `term-arity` / `term-arg` and `term-map`; the backend emits `make-compoundN` / `match-termN` when the arity is known;
+    - `ychr scheme-types` emits, from a module's `chr_type`s, a **standalone Scheme library** (default name `(ychr types MODULE)`, importing only `(rnrs)` and `(ychr var)`) of constructors (`make-C`), predicates (`C?`, and `T-type?` for a whole type), dereferencing accessors (`C-L`, `C-i`) and functional updates (`C-with-L`), with a `--checked` mode, plus an optional versioned **schema** of the types (non-built-in types qualified, e.g. `pairs:pair`); the Scheme-checker reads the schema (D71). Name collisions are errors (`YCHR-50006`); the prelude is refused, since its `bool` and `list` are native Scheme values;
+    - it is a **generic, reusable YCHR feature**: naming of the library, the procedures and the uids follows YCHR's own documented rules, with no VHC-specific conventions; VHC only invokes it.
+    - Rejected: one record type per constructor (terms no `chr_type` declares would still need a generic compound, so two representations in the runtime).
+3. A one-way matching (subsumption) primitive, for instance resolution.
+4. Unification for types: an occurs-check variant; cost profile of the observer machinery on large terms (observer lists currently use `append`, and binding to a compound term walks it).
+5. ~~Thread safety of sessions~~ Not required: parallel builds use worker processes (§10.7, D39). Sessions without global state (e.g. the trail) remain nice to have.
+6. `fasl` serialization of terms: nongenerative, versioned record types for compounds and variables (`ychr:compound2:1`, …, `ychr:var:1`). **Implemented** with requirement 2: a ground term written with `fasl-write` reads back in another process. Only ground terms (after `deep-deref`) are meaningful outside their session.
+7. Performance: indexes on lookups by `Name`; cost profile of large stores; behaviour of the refined-semantics "else" idiom under load.
+8. Whatever the spikes reveal.
+9. **Ground mode for generated `chr_type` libraries** (D81). **Implemented** (YCHR commit `4824bb2e`, "scheme-types --ground: libraries without deref", #107; a later commit, "Functor types", #108, has not been examined here); specified in [`ychr-ground-types.md`](ychr-ground-types.md). `ychr scheme-types --ground` emits a library with the same exported names whose predicates and accessors do not dereference, for clients that guarantee ground terms; with `--checked` it raises on any variable, which is the debug check of D80; a runtime `ground?` predicate checks whole structures at the boundary. All of VHC's Scheme phases use it (every value they see is ground, D80); only the typechecker's compiled CHR code handles variables. Measured on Chez 10.3.0 on a 2.45-million-node expression tree, against one native sealed record type per constructor: the dereferencing library is 6.0× slower on a traversal and 4.9× on a rewrite; the ground library 1.25× and 1.12×; both use 26% more memory for that tree (the functor word). **For VHC the contract is the generated interface** (constructors, predicates, accessors, updates), which does not change: YCHR is free to improve the representation behind it, and the specification records one idea (the functor in the record type, which would match native records in size and in constructor tests). Core, the IR and interfaces therefore stay `chr_type`s (D71), with no native-record variant on the VHC side.
+
+## 13. Spikes and risks
+
+| Id | Question | When | Decides |
+|---|---|---|---|
+| S1 | **Frontend spike**: Hindley–Milner + type classes with evidence, in YCHR, on a Haskell 98 subset, fed by a minimal Scheme parser and renamer. Lines/second per phase on synthetic modules of a few thousand lines; cost of per-group resolution under both meta-variable representations (D80); list of missing YCHR features | From the start of the trunk; result due at F. Scope grows to some type-level features (H4) | Checkpoint F: feasibility of the target, YCHR vs Scheme typechecker; meta-variable representation (§10.5) |
+| S2 | Cost of eval/apply and forcing in realistic code; cost of `case` dispatch by record type on data types with many non-nullary constructors (no tag field, §8.1); cost of a cross-module call through a top-level variable, and of losing Chez's cross-library inlining (D78) | M2 | Calling convention details; `case` dispatch technique; linkage |
+| S3 | Cost of exact 64-bit arithmetic vs plain `fx` arithmetic on a nofib-like loop (fast path), and on code that lives on the slow path: 64-bit hash mixing (`hashable`), a splitmix generator, SWAR loops as in `text`/`bytestring` | M2 | Int representation tuning |
+| S4 | Cost of an armed timer (§8.6, D93) on programs that never fork; fallback: do not arm it until a second thread exists, with another trigger for the stack-limit check of D125, which runs at timer expiry (D126). Cost of summing a continuation's stack segments at each expiry, and whether a one-shot continuation's chain may be walked (D125). Also: that a `collect` issued from inside the `collect-request-handler` behaves normally and reports threads registered again with their guardian (D108) | M4 | Scheduler design |
+| S5 | Overwriting constructor fields reached through evaluated thunks (write barrier vs indirection cost); cost and frequency of the selector-thunk sweep (§8.2) | M5 | Indirection policy |
+| S6 | Chez compile time on generated code, with and without `cp0` | M2 | Development-mode settings; H3 |
+| S7 | aeson encode/decode on `Generic`-derived instances: R, and our optimizer's time, with and without a targeted `Generic` optimization | M5 | H6; need for a targeted `Generic` optimization |
+| S8 | **Cabal integration**: prototype `vhc` command line and `vhc-pkg`, plus the minimal ELF / Mach-O object writer, on cabal-install 3.16. Builds a package with dependencies in the store, a package with cbits, with `library-stripping` on (the default) and `library-for-ghci` on. Checks that the VHC section survives `strip --strip-unneeded`, `ld -r` and macOS `ar -s`, that only the static way is built, and that building the same project alternately with GHC and `vhc` never reuses the other's artifacts (store and build directory); that C objects are compiled with `-fPIC` and linked into the executable's shared library; and that a TH splice can call a dependency's cbits through the lazily built per-package shared library (symbol resolution across packages); and that a development executable (one file with a `#!` header, referring to the shared library in VHC's cache, D86) works with `cabal run`, `cabal test` and `cabal install` (symlink and copy methods), on Linux and macOS (`#!` line limits); with `executable-stripping` on, where Cabal runs `strip` on the executable and aborts if it fails, so the `#!` file must survive it or the option be handled; counts Cabal's calls to `vhc` per package, compiling or not (H10, D99) | Before M8 | D47, D60 |
+| S9 | **Code replacement in Chez** for `:reload` and live reloading: confirm that reassigning a module's top-level variables replaces it for every other module and that the old code is collected (D78); that nongenerative constructor record types (D102) are kept across a reload when the data type is unchanged and replaced when its representation changed. Cost of unknown calls through mutable top-level variables at `-O0` vs direct calls; time to apply a reload at a safe point | Before M9 (code replacement); before M11 (indirection cost, reload time) | D49, D50 |
+| S10 | **Resumption and delimited control**: extend the resumption prototype (§8.2) with nested frozen thunks forced by two different threads (re-freeze on update: no replayed work), a `catch#` inside the frozen region (exception reaches the forcer's handlers), mask state across resumption, a `prompt#` inside a thunk under evaluation (freezing captures the metacontinuation), and `control0#` failing across a thunk; a third thread forcing a thunk in the *resumed* state, and inner frozen thunks after an outer one is resumed (they belong to the resuming thread, so nobody else can invoke the same continuation, D122); cost of `prompt#`/`control0#`; the stress test of D109 (timer firing at every interrupt check) on thunk entry and update, and the cost of `with-interrupts-disabled` there as the fallback | M4 | D57 |
+| S11 | **Callbacks and green threads**: a nested scheduler loop inside a `foreign-callable`, preempting with the timer interrupt (D93; Chez engines do not nest); behaviour of `call/1cc` captures and timer expiry across a C frame; LIFO return of nested callbacks with several green threads blocking and resuming inside callbacks; cost of compiling every `safe` call as `__collect_safe` with one capability (D77); cost per foreign call of virtualizing `errno` (a store before the call, the `__errno` convention after it, D115) | M4 | D62, D77, D87, D115 |
+| S12 | **Specialization**: R and optimizer time on an mtl-style program and a lens-heavy one (group B categories 7 and 4), without specialization, with copies created before phase 2, and with copies created on demand; with and without arity analysis and eta-expansion; with different size limits for copied functions; with the wider scope of `-fspecialise-aggressively` (imported functions with any unfolding, D95) | M5 | H9; where copies are created; need for eta-expansion |
+| S13 | **Stream fusion**: R and optimizer time on a `vector`-heavy numeric program (group B category 8), with and without case-of-case in the simplifier-lite; allocation per loop iteration against `ghc -O1` | M5 | H11; whether the simplifier-lite gets case-of-case |
+
+**Main risks:**
+
+- **H6 (coupling)**, for every milestone: keeping R ≤ 5 on
+  `Generic`/aeson code may require exactly the optimization work that
+  makes GHC slow. S7 must answer this during M5.
+- **H9 (overloaded code)**, for M5: specialization is required, but
+  the simplifier-lite may not optimize the copies enough (no
+  eta-expansion). S12 must answer this during M5.
+- **H10 (fixed costs)**, for M3: the time to load a program's code,
+  and the compiler's own, is paid at every run and may dominate small
+  programs. The M3 measurement must answer this before group A is
+  judged in M5.
+- **H11 (stream fusion)**, for M5: without case-of-case, fused
+  `vector` loops may keep a `Step` allocation per element. S13 must
+  answer this during M5.
+- **H4/H5 (frontend speed)**, for M7: with R up to 5, S may need to
+  reach 10, and on type-level code GHC's frontend alone can exceed that
+  budget. S1 must answer this by checkpoint F; if it fails, the target
+  is relaxed (D32).
+- **Compatibility**, for M7: typechecking the long tail of GHC
+  extensions used on Hackage.
+
+## 14. Open questions
+
+New questions are added here as they come up; the spikes (§13) and the
+milestones' "decided in Mx" items remain.
+
+1. **Start-up time of large executables.** Loading code costs start-up
+   time: measured on Chez 10.3.0, the 7.4 MB synthetic program of §9.1
+   starts in about 0.4 s in both packagings (a trivial program: 0.02–0.04
+   s). Converting its boot file to `vfasl` halves it (0.23 s) but takes
+   12.7 s and grows the file from 7.4 MB to 63 MB. It matters for
+   command-line tools, and for R on group A's 1–10 s programs once it
+   exceeds the 0.5 s budget (§1.1, D100). Decided
+   (D99): executables contain only reachable modules (§9.1), and H10
+   is measured at M3. Still open, depending on that measurement: finer
+   dead code elimination (`-whole-program`, §9.3), `vfasl` for
+   standalone releases and for the boot packages, lazy loading of
+   modules.
+
+
+## 15. Decision log
+
+| # | Decision |
+|---|---|
+| D1 | (Amended by D64.) Compiler written in Scheme R6RS (Chez); no bootstrapping; Chez is the only user requirement (qualified by D45: C compiler for packages with C sources) |
+| D2 | Frontend and most of the backend in YCHR, compiled to Scheme; CHR used where it pays off (superseded by D25 and D35) |
+| D3 | (Detailed by D88.) Core: GHC-compatible System FC as far as practical; GHC Core exporter plugin; erased lower IR as the backend contract |
+| D4 | GHC's own `ghc-prim`/`ghc-internal`/`base` compiled from source, primops and RTS functions implemented in Scheme, overlay of replaced modules, GHC version pinned |
+| D5 | Exact 64-bit `Int#`/`Word#` |
+| D6 | `Char#` is a fixnum code point |
+| D7 | (Amended by D85: automatic specialization is required.) Optimizations: simplifier-lite (known constructors, known dictionaries, inlining, `RULES`, `SPECIALISE`), demand analysis, worker/wrapper, cheap eagerness |
+| D8 | (Extended by D89: strict and unpacked fields.) Data representation: nullary constructors as fixnum tags, records without tag field for constructors with fields (mutable fields for write-back), transparent boxes, `(:)` as Scheme pairs and `[]` as `'()` |
+| D9 | (Refined by D57, D97, D122, D123.) Thunks: free variables stored in the thunk (one record type per count, common parent), cleared at entry; blackholing with owner; update list threaded through the thunks; async exceptions → resumption (as GHC), capture only at delivery; write-back of evaluated thunks at `case` (revised 2026-11-08; replaces "re-evaluation by default") |
+| D10 | (Clarified by D123: results in WHNF.) Functions are plain Chez procedures; eval/apply with arity masks; PAPs are closures |
+| D11 | (Amended by D93: timer interrupts, not engines; extended by D103.) Concurrency fully in scope; M:N model, one capability first (engines + one-shot continuations), `-threaded` later (M12, D77) |
+| D12 | Undocumented Chez primitives allowed, confined to one library with portable fallbacks |
+| D13 | (Amended by D78, D79.) Per-module compilation with two-half interfaces and per-declaration fingerprints; whole-program release mode via `compile-whole-program` (detailed by D42, D43) |
+| D14 | One typechecker CHR session per module; interfaces are the only channel between modules |
+| D15 | (Amended by D68.) In the typechecker, one constraint per declaration; bodies are terms; lazy loading of imported declarations (Scheme loader, also called from CHR), instances loaded by class |
+| D16 | (Amended by D70.) AST schema defined as YCHR `chr_type`s, Scheme constructors generated from it |
+| D17 | Diagnostics carry GHC error codes; messages are our own |
+| D18 | (Old numbering.) Milestones M1 (backend, from GHC Core) → M2 (frontend) → M3 (self-sufficiency) → M4 (TH) → M5 (`-threaded`), with the frontend spike S1 in parallel with M1 (amended by D23; superseded by D32) |
+| D19 | Template Haskell on the roadmap; compiled modules must be loadable into the compiler process (detailed by D48) |
+| D20 | YCHR compiles CHR lists to Scheme pairs, giving one term representation from the parser to Chez (implemented in YCHR on 2026-11-10, #105) |
+| D21 | (Run time defined by D100; aggregation by D117.) Performance target relative to GHC `-O1`: S ≥ 2 · max(R, 1) and R ≤ 5 (replaces "10× faster to compile, ≤ 4× slower to run") |
+| D22 | (Amended by D42, D79.) Modes `-O0` (no optimizations, no target), `-O1` (default, the target applies), `-O2` (whole-program release mode) |
+| D23 | (Old numbering.) M1 is a product ("GHC frontend + Chez backend", with a GHC API driver, M1g); decision gate G1 after M1 and S1; M2–M4 optional, motivated by new developers' experience, independence from GHC versions, type-level code and YCHR research; M5 independent of G1 (superseded by D32) |
+| D24 | (H9 added by D85, H10 by D99, H11 by D104.) The performance target rests on explicit hypotheses H1–H8, each with a measurement and a fallback; step 0 (GHC phase profile on the suite) defines per-phase time budgets |
+| D25 | (Amended by D35.) YCHR only where CHR makes sense: the typechecker, plus phases where the indexed constraint store brings measured value; plain Scheme everywhere else (parser, renamer by default, desugarer, Core passes, backend). Shared data representation: `chr_type` values compiled to Scheme records, lists to pairs. Core is Scheme records and never enters CHR |
+| D26 | Name: VHC, the Vesontio Haskell Compiler (rejected: yhc, which was the York Haskell Compiler; VHS, which clashes with the `vhs` tool; BHC, which is the Basel Haskell Compiler) |
+| D27 | GHC 9.14.1, pinned exactly (patch upgrades are deliberate too) |
+| D28 | Platforms: 64-bit only; x86_64-linux first, then aarch64-linux and aarch64-darwin; Windows out of scope for now |
+| D29 | (Amended by D53; extended by D89: arity after flattening unboxed tuples.) Logical arity counts zero-width parameters; a zero-width parameter is dropped only where this preserves arity, otherwise it becomes a dummy argument (`IO a` is a 1-ary procedure); lowering saturates every primop |
+| D30 | No initial `Integer`/`Natural` overlay: the native bignum backend on `ByteArray#`; Chez bignums later, only if measured to pay off |
+| D31 | (Old numbering.) GHC-path product interface: `vhc-ghc`, a GHC-compatible shim used via `cabal -w`, delegating non-Haskell work to the real GHC and failing on anything unrecognized; static way only; `.hi` written from typechecker output; backend half of the interface in a `.hi` extensible field; Chez objects wrapped in genuine ELF / Mach-O objects (own writer) inside Cabal's archives; executables built by concatenating Chez objects; supported cabal-install range tested in CI; validated by spike S8 (parked by D32, Appendix A) |
+| D32 | (Numbering before D77: its M7 is now M12, its M8–M11 are M7–M10.) Roadmap (replaces D18, D23): trunk M1–M7 (backend and runtime, driven by the GHC exporter plugin; old M1a–M1f and M5), feasibility checkpoint F after M6 with S1, then M8 (own frontend), M9 (first Chez-only product, `base` from GHC Core), M10 (TH), M11 (`base` by our frontend). The choice is exclusive: the GHC-as-frontend product (old M1g, D31) is parked (Appendix A) and not revived even if F fails; a failed F relaxes the target and VHC continues as a research project. F also decides YCHR vs plain Scheme for the typechecker. Motivations: new developers' experience, independence from GHC's tools, YCHR research |
+| D33 | (Corrected by D75.) `State#` variables kept in the IR as zero-width variables, erased only by codegen, so effect order is a data dependency; `prim` nodes carry GHC's primop attributes (`effect`, `out_of_line`) from the pinned `primops.txt.pp`; cheap eagerness only for primops whose effect is `NoEffect` and that are not `out_of_line`; foreign calls always `ReadWriteEffect` |
+| D34 | (Numbering before D77.) (Extended by D37, D50, D66 and D73.) Milestones are numbered M1–M11 (replacing the T/C names of D32's first draft): M1–M6 trunk, M7 `-threaded`, F checkpoint, M8 frontend, M9 first product, M10 TH, M11 `base` by our frontend |
+| D35 | YCHR is used for the Haskell typechecker only (and for the Scheme-checker, a developer tool); every other compiler phase is plain Scheme, for performance (amends D25: no other phase moves to YCHR by measurement) |
+| D36 | (Amended by D71, D74: algebraic types are read from the generated schema; extended by D89.) Scheme-checker: HM type checker for the compiler's Scheme subset, written in YCHR with a Scheme driver; functions, algebraic types, parametric polymorphism, YCHR-style graduality with explicit `any`, exhaustiveness on a project `match` macro; no overloading (one opaque `number`, `eq? : α α → bool`); project functions inferred, no signatures; the checker declares only primitives, algebraic types (AST types read from the `chr_type`s) and `any` signatures; `opt(τ)` for `#f`-as-nothing with refinement by tests; opaque `datum` for s-expressions; source subset checked, typing rules for project macros; mutation with the value restriction; the runtime excluded or opt-in; a required CI check from M1 |
+| D37 | (Numbering before D77.) (Amended by D73.) Roadmap additions: M0 = the Scheme-checker, a milestone of its own before M1; optional M12 (renumbered M13 by D50) = YCHR compiled by VHC, removing GHC as a developer dependency |
+| D38 | (Refined by D57; extended by D109.) The update list belongs to the Haskell thread (head in the thread record, saved and restored on context switch), cached by the capability in one location (a top-level variable with one capability, one per capability under M12); `catch#` records the head, delimiting the thunks updated to re-raise (synchronous) or frozen (asynchronous); blackholes name the owning Haskell thread |
+| D39 | (Explanation corrected by D119.) Parallel builds use a pool of persistent worker processes (`-jN`), one module at a time per worker; the compiler is single-threaded within a process; YCHR session thread safety no longer required; larger `collect-trip-bytes` in compiler settings. Measured 2026-11-09 on Chez 10.3: 4 threads 1.65× (2.0× with 64 MB trip bytes), 4 processes ≈ 3.5× |
+| D40 | (Amended by D56, D114.) Core format carries GHC's optimization facts in GHC's encoding (inline pragmas and activations, `NOINLINE`/`OPAQUE`, stable unfoldings with guidance, `DFunUnfolding`s, rules from IdInfo and `mg_rules`; `SPECIALISE` as binding plus rule); our desugarer produces the same; built-in rules reimplemented as needed (list derived in M5); simplifier-lite runs GHC's phases 2, 1, 0 with GHC's activation semantics, at least one traversal per phase, more iterations only while the target holds (replaces "a single pass or a small fixed number") |
+| D41 | (Amended by D91: desugared Core has join points, demoted by the plugin; by D114: imported `SPECIALISE`.) Only desugared Core is ever exported; optimized Core is not supported, not even for comparisons. The shipped `base` (M8–M9) comes from desugared Core, built with `-O2` (D42) since users do not pay for its compile time |
+| D42 | (Amended by D79: whole-program compilation is `-whole-program`, not `-O2`.) `-O2` means "I accept slow compilation": `-O1` with more simplifier iterations per phase (per module, so libraries too), plus the whole-program pass for executables; the targets do not apply to it. The shipped `base` is built with `-O2`, with no `base`-specific setting (amends D22) |
+| D43 | (Amended by D72, D73, D78, D79.) Whole-program compilation only in `-O2`: Chez's `compile-whole-program` (with M8) plus candidate closed-world passes on the lower IR (cross-module specialization first, calling-convention changes, closed-world dictionaries, use-based representations, unreachable CAFs, known calls), each added only if it measurably improves R, after M8; `-O1` cross-module optimization only through interfaces |
+| D44 | (Amended by D83, D85: a seventh category; by D104: an eighth; by D117: S over group B only.) Benchmark suite in three groups: A small programs (nofib `spectral`/`real`), B real projects with run workloads in six categories (`Generic` + aeson application, type-level web server, large monomorphic code base, lens-heavy, many small modules, aeson `Generic` encode/decode), C compile-time regressions (no target); specific B projects chosen later; pinned versions, output checked against GHC, target over A and B; step 0 re-run on the suite before M1 |
+| D45 | (Amended by D60.) Packages with C sources need a C compiler to build; no Scheme replacements of packages' C code (too much maintenance). One mechanism from M1 on: per-package shared library loaded with `load-shared-object`. Executables ship their dependencies' shared libraries and need only Chez to run; shipped boot packages include their native parts, compiled on our side per platform; `ghc-internal`'s Cmm is covered by runtime RTS functions. Goal 4 reworded accordingly |
+| D46 | No Scheme interoperability for user code (no `foreign import scheme`): the Scheme ecosystem is small; the only foreign interface is GHC's |
+| D47 | Package management (M8): `vhc` with a GHC 9.14.1-compatible command line via `cabal -w vhc --with-hc-pkg vhc-pkg`, rejecting anything unrecognized; `vhc-pkg` as the subset of `ghc-pkg` Cabal uses; static way only; our interface files with the `.hi` extension; Chez objects wrapped in genuine ELF / Mach-O objects; executables by concatenation; own `Project Unit Id` (`ghc-9.14.1-vhc`) for a separate store and unit ids, and own build directory (`dist-vhc`) since Cabal's local build directory ignores the ABI tag; supported cabal-install range with CI; spike S8 reinstated before M8 |
+| D48 | (Corrected by D75: `Quasi` methods are `foreign import prim` imports; amended by D120: the session is quiescent when they run.) Template Haskell (M9) runs in-process in the compile worker: splice dependencies' compiled objects are loaded, the splice is compiled by our pipeline and run; its `template-haskell` AST value is converted directly to our AST (no serialization); `Quasi` is a VHC instance whose methods are `ccall` imports mapped to compiler procedures; unit ids in library names keep namespaces apart; a crashing or looping splice only takes down its worker |
+| D49 | (Amended by D54, D78, D102, D111.) Interactivity (goal 7; REPL in M9, renamed "in-process evaluation"; live reloading in M11 by D50): a REPL running the same native code as compiled programs (no bytecode interpreter), with GHCi's features minus the debugger, `expeditor` line editing, Ctrl-C as an async exception, `:sprint`, `:reload` via the incremental machinery, `--interactive` for `cabal repl`; live reloading in `-O0 -flive`: top-level bindings behind mutable variables, reload applied only if type-safe (changed bindings keep their types, data types and classes unchanged), at a safe point with all green threads paused, old code finishing in its version; code replacement decided by spike S9; a Scheme-level developer REPL from M2 |
+| D50 | (Numbering before D77.) (Amended by D73.) Live reloading is its own milestone, M12, after M10 (it builds on the REPL but is needed by neither the REPL nor TH); YCHR compiled by VHC moves to the end as M13, optional and low priority |
+| D51 | (Amended by D82.) The backend interface grows with the trunk: per-module compilation and a minimal backend interface (arity, data representation, tag tables) from M2; unfoldings, rules, strictness signatures and inline pragmas from M5; M6 is recompilation avoidance only (fingerprints, used-fingerprint tracking, rebuild decisions). Rejected: whole-program test builds before M6 (would measure R with optimizations `-O1` does not do), M6 before M5 (delays S7) |
+| D52 | Worker/wrapper stays on the IR: a split function is a worker plus a wrapper under the original name with the logical arity; its W/W signature is exported in the backend interface; known saturated calls, in any module, are rewritten on the IR to call the worker (fields of a known `con` selected directly). The simplifier-lite inlines only data constructor wrappers, small and `INLINE` functions. CPR and unboxed `Double` arguments are candidates to be measured. Rejected: demand analysis and W/W on Core as GHC (needs another simplifier traversal; analysis on typed Core) |
+| D53 | (Amended by D79: read `-whole-program` for `-O2`; clarified by D101.) Zero-width parameters are dummy arguments, except in functions whose calls are all known and saturated: W/W workers, non-escaping local functions and join points, and at `-O2` top-level functions with all callers known; there they are dropped, keeping at least one parameter. Exported top-level functions always keep their dummies (amends D29, whose "where this preserves arity" never applies) |
+| D54 | In `-O0 -flive`, calls through a top-level binding's indirection are unknown calls (`apply`), so a reload may change a binding's arity (function vs CAF) as long as its type is unchanged; only home-package modules compiled with `-flive` can be reloaded live, anything else requires a restart (amends D49). Rejected: arity in the reload check (eta-reduction would force restarts) |
+| D55 | (Amended by D72, D78, D79: no `.wpo`; the artifacts come with `-whole-program`.) `-O2` artifacts: only modules compiled at `-O2` emit a `.wpo` file and their serialized lower IR; the whole-program pass covers the `-O2` part of the closure, `-O1` modules are linked as separately compiled libraries; with Cabal, dependencies built at `-O2` (separate store entries); `.wpo` and IR are extra blob kinds in the ELF / Mach-O wrapper; the shipped `base` includes them. Rejected: always emitting them at `-O1` (cost on S), storing Core and re-lowering at link time |
+| D56 | GHC's initial phase is merged into phase 2, which counts as phase 2: `[2]` activations are active in it, initial-phase-only activations (`[~2]`) never fire (with a warning), and rules are tried before inlining at each call site (so `NOINLINE [2]` still lets rules fire first). Checked in M5 on group A and S7; fallback: a real initial phase (four traversals minimum). Rejected: counting the merged phase as both initial and phase 2 (inverse rules split at phase 2 would loop) |
+| D57 | (Clarified by D122: the resumed state for other threads.) Delimited continuations (`prompt#`, `control0#`, M4) in the runtime with a per-Haskell-thread metacontinuation (Racket CS's design: prompts run in an empty Chez continuation, `control0#` captures with `call/cc` and pops frames up to the tag); capture fails across a thunk under evaluation or an STM transaction, as GHC. Async resumption keeps one shared `K` per delivery, which also captures the metacontinuation, with **re-freeze on update** (a resumed thunk's update re-freezes outer thunks frozen with the same `K` with the continuation at that point, so frozen work is never replayed). Resumed computations and resumed `control0#` continuations share one context-splicing rule (update list, handler frames inside the region, mask state); handler frames record update-list position and metacontinuation depth. Validated by spike S10 (refines D9, D38). Rejected: waiting for a Chez-native primitive (issue #746, open with no response; SRFI 248 has no tags), naive `call/cc` composition, per-thunk prompts (normal-path cost) |
+| D58 | Atomic primops on `MutableByteArray#`/`Addr#`: trivially atomic with one capability; under `-threaded` (M12), inline bytevector and foreign-memory CAS and fetch-and-op primitives contributed to Chez upstream; fallback until released or if not accepted: a runtime C helper library (`__atomic_*`) via `foreign-procedure`, shipped per platform (D45). Rejected: a striped lock table (not atomic with respect to C code, false contention) |
+| D59 | No IO-manager overlay: `rtsSupportsBoundThreads` selects `base`'s path; with one capability the scheduler implements `waitRead#`/`waitWrite#`/`delay#` (timer queue on the monotonic clock, `poll` with timeout 0 when threads are runnable, otherwise until the next timer); under `-threaded`, `base`'s own epoll/kqueue manager runs unmodified (overlay as fallback). Signals via `register-signal-handler`, acted on at safe points; GHC's defaults (SIGPIPE ignored, SIGINT → `UserInterrupt` to the main thread, second SIGINT terminates); `stg_sig_install` in Scheme, handlers via `base`'s `GHC.Internal.Conc.Signal` (amends D4's overlay list) |
+| D60 | (Amended by D61, D76, D86.) C objects under Cabal: `vhc` compiles C with `-fPIC`; executables get one shared library linked from the real C objects of the closure's archives (members without a VHC section), shipped next to the program file; in-process loading (TH, REPL) uses one shared library per package, built lazily from the installed archive and cached by its hash; the trunk uses per-package libraries. Replaces D45's "per-package shared library" for the product, which Cabal's build flow cannot produce (amended by D61: every archive member goes to the linker) |
+| D61 | C requirements beyond `c-sources`: `capi` stubs generated per module, compiled and merged into the wrapped `M.o` with `ld -r` (so archive members may hold a VHC section and code; at link, all members go to the linker and VHC blobs are extracted separately); `cxx-sources` treated as C sources (C++ compiler, C++ runtime linked; `text`'s default `simdutf`); `hsc2hs` shipped, compiled by VHC; the `rts` package entry provides `HsFFI.h`, `MachDeps.h`, `ghcautoconf.h`, `ghcplatform.h`, `ghcversion.h`, but no `Rts.h`; the `hs_*` C API in a shipped C library `libvhcrts`, forwarding to Scheme via `foreign-callable`, which also holds D58's atomics fallback (extends D45) |
+| D62 | (Extended by D87.) FFI: `&sym` via `foreign-entry`; `"dynamic"` via `foreign-procedure` on the address; `"wrapper"` via a locked `foreign-callable` per closure, unlocked by `freeHaskellFunPtr`; `foreign export` via a per-module C stub calling through a slot filled with a `foreign-callable`. Callbacks follow GHC's non-threaded model (new green thread in a nested scheduler loop, LIFO returns, blocking allowed), checked by spike S11; with one capability callbacks only from the runtime's OS thread; under `-threaded`, from any OS thread via `__collect_safe` callables, as bound threads; bound threads (`forkOS`, `runInBoundThread`) in M12. Rejected: atomic callbacks (deadlock when blocking) |
+| D63 | (List completed by D112: `deepseq`.) The global package database ships only what Cabal does not rebuild (cabal-install's `nonReinstallablePackages`) and its dependencies: `ghc-prim`, `ghc-internal`, `ghc-bignum`, `base`, `integer-gmp`, `template-haskell`, `ghc-boot-th`, `pretty`, plus the `rts` entry; other GHC boot libraries come from Hackage; `ghc` (GHC API) is not provided (non-goal); `template-haskell` is shipped, not built by users (corrects M9) |
+| D64 | (Amended by D76: executables need a system linker; by D86: the development packaging is one file; constrained by D115: Chez 10.4.0 or later.) Chez is pinned exactly per VHC release (threaded build, checked at start-up); the VHC distribution ships it prebuilt per platform, with building the pinned version from the upstream tarball as the installer's fallback. Executables come in two packagings independent of `-O`: development (concatenated objects run by the installation's Chez) and standalone (one native executable: program boot file and `petite.boot` embedded, small prebuilt C `main`, statically linked with a curses-free `libkernel.a`, `libvhcrts` and the cbits). Measured: standalone step 0.104 s for 7.4 MB of code. Goal 4 becomes "the VHC installation is the only user requirement; standalone executables need only system libraries" (amends D1) |
+| D65 | (Amended by D84, D94; `-K` mechanism by D125.) RTS options as GHC: `+RTS … -RTS`, `GHCRTS`, `-with-rtsopts` parsed and removed from `getArgs`, `-rtsopts` default `some`; supported `-N`, `-K`, `-M` (→ `HeapOverflow`), `-A` (→ `collect-trip-bytes`), `-s`/`-S`; others are errors; `GHC.Stats` from Chez statistics, `performGC` → `collect`. Non-goals for now: profiling (`-prof`, no profiling way in `--info`), HPC, eventlog (trace functions are no-ops), `-debug`, `-ticky`, DWARF, Haddock and HLS (GHC API; `cabal haddock -w ghc`) |
+| D66 | (Numbering before D77.) (Amended by D73.) HIE files: `-fwrite-ide-info` accepted and ignored with a warning from M9; real HIE files in GHC 9.14.1's format, from our frontend, as the only item of a new milestone M13 (tooling), after live reloading; validated with weeder, stan, hiedb and static-ls (the IDE path without the GHC API). YCHR compiled by VHC is renumbered M14 |
+| D67 | (Amended by D120: typed splices run at quiescence.) Template Haskell in the frontend: modules split at top-level declaration splices into groups, renamed and typechecked one after the other in the module's single CHR session; untyped splices run in the renamer, typed splices in the typechecker (host call); GHC's stage restriction lets splices be compiled at `-O0` from imported code only. Conversions in M9: `reify` family (our types → runtime TH values, via `template-haskell`'s backend interface), quotes desugared into calls to `template-haskell`'s construction functions (as `GHC.HsToCore.Quote`), typed TH; `DeriveLift` in M7 (extends D48) |
+| D68 | Instances are loaded with their module's interface, not by class: non-orphan instances arrive with the interfaces that solving a constraint loads anyway (class or head type); orphan modules of the transitive closure (listed in each interface) have their instance sections loaded at session start; family instances likewise, with GHC's consistency check limited to module pairs not already checked (amends D15) |
+| D69 | (Amended by D113: the level is per module, `ghc -O2` for `-O2`, no mismatch check.) The exporter plugin runs GHC at the optimization level of the VHC mode under test (`ghc -O1` for `-O1`/`-O2`, `ghc -O0` for `-O0`), since GHC's desugared Core depends on it (`-fenable-rewrite-rules`, `-fignore-interface-pragmas`, `-fspecialise`, `-fignore-asserts`); the level is recorded in the Core header and a mismatch is rejected; the shipped `base` is exported with `-O1` flags; our desugarer reproduces the same mode-dependent choices and accepts the corresponding flags |
+| D70 | (Amended by D74.) YCHR is the only generator of the AST's Scheme representation: its compiler emits a standalone Scheme library (record definitions with nongenerative uids, constructors, predicates, accessors) imported by the compiled CHR code and by the Scheme phases; it is a generic, reusable YCHR feature with YCHR's own documented naming rules, no VHC-specific conventions (amends D16; rejected: a VHC tool generating the records, with YCHR adopting them by a uid convention) |
+| D71 | (Amended by D81.) Scheme-checker typing of records: every type shared between compiler components (AST, Core, lower IR, interfaces, diagnostics), every sum and every parametric type is a `chr_type` used as a schema, with its Scheme library generated by YCHR (D70); mutable fields as `box(τ)`. Monomorphic records private to a library may be plain `define-record-type`s, typed nominally with one non-generalized type variable per field, solved during the library's inference and fixed in its interface (no type parameters, sums or `parent`). Rejected: a `define-datatype` macro with annotations (a second schema language) |
+| D72 | (Amended by D79: read `-whole-program` for `-O2`.) Whole-program specialization (`-O2`) runs on Core, as GHC: `-O2` modules also store their Core after the simplifier-lite; clones for the dictionaries actually used are simplified by the simplifier-lite (rules included), and only clones and rewritten callers are lowered. The other whole-program candidates stay on the IR; use-based data representation excludes types whose values reach `unsafeCoerce#` (amends D43, D55). Rejected: cloning on known dictionaries on the IR (no simplifier or rules after the clone) |
+| D73 | (Numbering before D77: its M10 and M11 are now M9 and M10.) Roadmap: whole-program `-O2` (Chez's `compile-whole-program`, our own pass, the `-O2` artifacts) moves to a new last milestone, M14, after an end-to-end `-O1`; until then `-O2` is `-O1` with more simplifier iterations per phase, and the shipped `base` is built that way from M9. The milestone "YCHR compiled by VHC" (D37, D50) is removed: it is trivial once M10 and M11 are done (amends D37, D43, D50) |
+| D74 | (Amended by D81.) YCHR term representation for Scheme: flat compound terms (one sealed nongenerative record type per arity up to K = 8, functor first; a vector variant above K; as implemented, no common parent type), unchanged term API plus `term-arity`/`term-arg`; the D70 generator (`ychr scheme-types`) emits constructors, predicates (`C?`, `T-type?`), dereferencing accessors and functional updates over them, plus a versioned schema file read by the Scheme-checker; designed in `docs/ychr-flat-compounds.md`, implemented in YCHR #106 (2026-11), whose documentation is now the reference. Rejected: keeping the generic compound (two objects per term) and one record type per constructor (two compound representations) (amends D70) |
+| D75 | Review corrections (2026-11-11). Primop attributes are 9.14.1's `effect` (`NoEffect`/`CanFail`/`ThrowsException`/`ReadWriteEffect`) and `out_of_line`; cheap eagerness follows `primOpOkForSpeculation` (corrects D33). `foreign import prim` is supported as RTS functions in Scheme taking Haskell values, and is what the `Quasi` instance uses (corrects D48). External names are `(Unit, Module, namespace, OccName)`; Chez library names include the unit id (superseded by D78: mangled top-level variable names include it). The backend interface lists the closure's orphan-rule modules. Module fingerprints include flags, CPP includes, `addDependentFile` files and the VHC and Chez versions; modules with splices record the object fingerprints their splices loaded. Live reloading keeps constructor record types. The lazy-loading rule is a simpagation. `.lhs` and `-F -pgmF` are supported. Async exceptions are also delivered at unmask and in interruptible operations. Executable assembly time (§1.1, H7) includes the shared-library link. S2, S3 and S8 are extended (`case` dispatch, 64-bit slow path, multi-file executables under Cabal) |
+| D76 | (Amended by D86: the library is referred to in the cache, not copied.) Building an executable always needs a system linker: the boot packages' native code is in every closure, so every executable links one shared library, with one mechanism for all closures (goal 4 gains this exception; the shipped `base` still needs no C compiler). For fast development builds the link is cached by the hash of its inputs (native members, link flags, `extra-libraries`) and the cached library is hard-linked or copied next to the program file, so rebuilds after Haskell edits pay only the concatenation; the in-process cache of per-package libraries is shipped pre-seeded for the boot packages (amends D60, D64). Rejected: a prebuilt boot shared library loaded separately (a second mechanism that saves one link of about 50 ms, once, and only for pure-`base` programs) |
+| D77 | (Thunk entry refined by D97.) `-threaded` is a link-time choice, as in GHC: generated code is identical in both modes and only the runtime library differs (thunk claim in `force-thunk`, mode-dependent primops as runtime calls, `safe` foreign calls as `__collect_safe` between runtime hooks); libraries are compiled once. Until the milestone, `-threaded` is accepted with a warning and links the single-capability runtime. R is measured with both compilers' non-threaded runtime unless a benchmark needs `-threaded`. The `-threaded` milestone moves after live reloading and before HIE files, to reach an end-to-end experience sooner, and before tooling because some libraries do not work without it. **Milestones are renumbered** in the whole document: old M8–M12 (frontend, first product, REPL and TH, `base` by our frontend, live reloading) become M7–M11, old M7 (`-threaded`) becomes M12; M0–M6, M13 and M14 keep their numbers; earlier log entries that define numberings are marked. The shipped `cabal-install`, a `-threaded` program whose blocking `waitpid` calls would serialize package builds on one capability, is built with GHC until M12 and by VHC from then on (users still need no GHC); `hsc2hs` is VHC-built from M8. Rejected: two ways for every library; one always-threaded code path; running `safe` foreign calls on helper OS threads with one capability (unneeded once cabal-install is GHC-built); keeping the old milestone numbers out of order |
+| D78 | (Extended by D102: nongenerative record types.) Modules are linked through top-level variables, not Chez libraries: a module compiles to a plain top-level Chez program whose bindings (and constructor record types) are top-level variables with names mangled from unit id, module and name. Compiling a module needs only its imports' interfaces; `hs-boot` cycles need nothing (dependency load order, static data patched within a cycle); replacing a module for `:reload` and live reloading is a reassignment (S9 reduced to confirming it); cross-module calls go through the variable (cost measured by S2). Whole-program compilation generates one Chez form from the stored IR instead of using `.wpo` files and `compile-whole-program`, which remain the fallback with modules wrapped into libraries at that point only (amends D13, D43, D55). Rejected: one library per module with cycles merged |
+| D79 | `-O2` is per module only: `-O1` with more simplifier iterations, as GHC's `-O2` is per module, so packages that hardcode `-O2` do not trigger anything else. Whole-program compilation is enabled by a VHC-specific flag, `-whole-program`, used with `-O1` or `-O2`: at compile time the module also emits its IR and Core; at link time the modules of the closure that have them are compiled as one unit, after our own whole-program pass. No target applies to either. The shipped `base` is built with `-O2` from M8 and `-O2 -whole-program` from M14 (amends D22, D42, D43, D53, D55, D72) |
+| D80 | Ground terms at the typechecker boundary: every `chr_type` value that crosses into Scheme is ground. The typechecker resolves its meta variables per binding group, after generalization (zonking), defaulting or reporting unsolved ones there, under either meta-variable representation (cost measured by S1); a debug mode checks the output. "No conversion" (§2, §3) means no change of representation. The Scheme-checker therefore types fields by their schema types. Rejected: a `deep-deref` of the whole module at the end of the session |
+| D81 | The Scheme phases read `chr_type` values through a ground variant of YCHR's generated libraries (`ychr scheme-types --ground`: no `deref` in predicates and accessors, same names; `--checked` raises on variables; a runtime `ground?`), a generic YCHR feature specified in `docs/ychr-ground-types.md` (requirement 9 of §12). Justified by D80 and by a measurement on Chez 10.3.0: against native records, the dereferencing library costs 6.0× on a traversal and 4.9× on a rewrite, the ground library 1.25× and 1.12×, with 26% more memory. VHC depends only on the generated interface; improving the representation behind it is YCHR's business (a follow-up idea is recorded in the same document), so Core and the IR stay `chr_type`s. Rejected: a native-record generator mode for types that never enter CHR (a second representation, for a gap YCHR can close on its own) (amends D71, D74) |
+| D82 | (Amended by D98: rule fingerprints per head function.) Recompilation avoidance is split by interface half. M6 covers the backend half only, on the trunk: the backend's lazy interface loader records the arities, representations, unfoldings and signatures it handed out, plus one rule-set fingerprint per module; a module's own input is the hash of its exported Core; the trunk driver re-runs the backend only when one of these changed. The frontend half's usage tracking comes with the renamer (M7) and the product driver combines both halves with flags, CPP includes and the other inputs (M8). M6's criterion is restated accordingly (amends D51) |
+| D83 | (Extended by D105: boot-package export; M2 and M3 contents amended by D116.) Work that F depends on gets an owner. A preparation step P, not a milestone, in parallel with M0 and finished before M1: selection of group A and group B, pinned versions, `bench/`, step 0 on the suite and the phase budgets, the Chez pin. The trunk tooling (Cabal build with GHC and the plugin for every package, backend per package, per-package C libraries, executable assembly) is introduced in M3 and extended in M5. M5 is done when group A is within the runtime target and every group B project builds, runs and gives GHC's output on the trunk, with R reported. Group B projects must run on one capability. Rejected: a separate milestone for group B between M5 and M6 (another renumbering) |
+| D84 | (Four assignments corrected by D121.) RTS options are classified by one rule: options that only tune GHC's own runtime (collector and scheduler tuning, eventlog) are accepted and ignored silently; options that need a feature we do not have (profiling, debugging, HPC) are errors with GHC's kind of message; unknown options are errors. Supported options gain `-T`, `--install-signal-handlers`, `--info` and `-?`. Before M12, `-N` is accepted and runs on one capability without a run-time message. The per-option assignment is checked against the pinned user's guide in M3 (amends D65, whose "any other option is an error" broke common `-with-rtsopts` settings) |
+| D85 | (Scope corrected by D95; copies named deterministically by D98.) Automatic specialization is required at `-O1` (M5), with GHC's scope: overloaded functions called with known dictionaries whose definition is available (same module, or an imported `INLINABLE` or small unfolding) get a copy with the dictionaries substituted, shared within the module and exported as a rule so that dependents reuse it. The copies are optimized by the simplifier-lite's three traversals like any other code. New hypothesis H9 (this is enough for R ≤ 5 on mtl-style and lens-style code with M ≥ 2), new spike S12 in M5 (copies before phase 2 vs on demand; need for arity analysis and eta-expansion; size limits), and a seventh group B category, effect-polymorphic code (amends D7, D44). Rejected: leaving it optional pending the spike (without it this code cannot meet the target, and M5's plan would be understated) |
+| D86 | (Amended by D99: only reachable modules; `#!` limit corrected by D122.) A development executable is one file: a `#!` line naming the installation's Chez, followed by the concatenated objects; no separate launcher (checked on Chez 10.3.0 with `--script` and `--program`). Its shared library stays in VHC's cache under the hash of its inputs and is referred to by path, so nothing is copied at build time; VHC never removes cache entries, and a missing library is a start-up error asking for a rebuild. `vhc` rejects an installation path that makes the `#!` line exceed the system limit (255 characters on Linux); a shell header on the same file does not work. Cabal therefore sees the single file it expects (amends D60, D64, D76). Rejected: embedding the library in the program file and extracting it on first run (bytes copied at every build and read past at every start) |
+| D87 | (Its `errno` mechanism is replaced by D115.) Two FFI gaps closed. `errno` is per Haskell thread, as GHC: it is the OS thread's real `errno` while the thread runs, saved and restored by the scheduler at context switches, around collections and around its own `poll`; read and written directly through the C library's `errno` address, with no C code and no cost per foreign call; S11 checks Chez's signal handler and the `__collect_safe` return path. Programs whose `main` is not Haskell are a non-goal for now: `foreign-library` stanzas and `-no-hs-main` are rejected; `hs_init`/`hs_exit` only count calls; `foreign export` works in Haskell-`main` programs; a shared-library variant of the standalone packaging can add it later (extends D62). Rejected: saving `errno` after every foreign call (a cost on each call); a third packaging in M8 |
+| D88 | (Header amended by D113: effective flags per module.) Contents of a Core module: header (module, unit, export level, imports, exported names); the module's type declarations (constructors with strictness and unpacking decisions, classes as dictionary types, family axioms); no implicit bindings (wrappers and selectors are ordinary bindings, only constructor workers are primitive); foreign imports as call nodes and foreign exports as a list, with C stubs generated by the backend; a representation on every binder; an optional externals section (types and declaration facts of what the module refers to), written only for Lint, which makes a module self-contained for checking. Core Lint grows in three levels (M1 scoping, saturation, representations; M5 types; M7 coercions). M1 is done when every module of `ghc-prim`, `ghc-internal` and `base` is exported, read, printed back identically and passes level 1 (details D3) |
+| D89 | (Point (c) amended by D91.) Five points specified. (a) Strict fields hold evaluated values and read as known-evaluated; unpacking follows GHC's decisions, carried by the Core type declarations. (b) Lowering flattens unboxed tuples and sums; arity is counted after flattening; a sum is a tag plus the slots of its widest alternative. (c) Join points are recognized by lowering (local functions used only in saturated tail calls); Core has no join construct. (d) A thread blocking on a thunk installs a blackhole with waiters in `code`, allocated only on contention and handled by the update's existing state test. (e) The Scheme-checker allows overloading by argument count only (rest types, per-count signatures, `case-lambda`), types the extra arguments of `apply`/`format`/`printf` as `any`, gives `raise`/`error` any result type with one opaque `condition` type, and has a `parameter(τ)` type (extends D8, D29, D36) |
+| D90 | (Its thunk-entry correction is replaced by D97.) Consistency pass after D75–D89 (2026-11-11). One correction of substance: with the thunk claim in `force-thunk` (D77), the update-list link is written into `slot₁` by the code procedure after it has copied the free variables, not by `force-thunk` before (§8.2). GHC stops being a developer dependency when both YCHR (after M10) and `cabal-install` (M12) are compiled by VHC (goal 4). An object records the modules it actually refers to, for the load order (§9.1). The rest are wording alignments with D77–D89 (`-O0 -flive`, `foreign import prim`, the ground variant, the preparation step, "per-module compilation") and missing amendment notes in the log |
+| D91 | Join points in desugared Core. GHC's desugarer ends with the simple optimiser, which turns tail-called non-recursive lets into join points, nullary ones included (`GHC.Core.SimpleOpt`, `joinPointBinding_maybe`), so "desugared Core has none" was wrong. The exporter plugin demotes every join binder to an ordinary `let` (always valid Core); Core still has no join construct and our desugarer produces ordinary bindings. Lowering's recognition gains a second case: a local non-function binding whose every use is a return in tail position becomes a nullary `join`, so demoted nullary join points do not become thunks (amends D41, D89). Rejected: a join flag on Core binders (the simplifier-lite would have to preserve or zap the join invariants on every transformation, for information lowering recomputes) |
+| D92 | `ghc-prim` in 9.14.1 is an empty shell (a dummy module and `reexported-modules` over `ghc-internal`, no C sources); the code is in `ghc-internal`. M2's criterion becomes test programs over the primitive modules of `ghc-internal` (the former `ghc-prim` modules, a closed subset: they import only each other). The boot packages' native code is `ghc-internal`'s and `libvhcrts`. `vhc-pkg` and the driver support `reexported-modules` from M8; the trunk needs nothing, since GHC resolves re-exports and exported Core names the defining module. `IOutils.c` is Windows-only and leaves §5.5's list |
+| D93 | (Its fallback is qualified by D126: the stack check runs at timer expiry.) Green threads are preempted with Chez's timer interrupt, not with Chez engines: the scheduler arms `set-timer`, and the `timer-interrupt-handler` captures the thread with `call/1cc` and returns to the scheduler, the same mechanism as blocking. Chez engines do not nest (`s/engine.ss`: "cannot nest engines", one active flag per OS thread), and callbacks need a nested scheduler loop (D62); with the timer, a nested loop arms the same per-OS-thread timer. S4 measures the cost of an armed timer in programs that never fork (fallback: arm it only when a second thread exists); S11 no longer asks whether engines nest (amends D11). Rejected: Chez engines with atomic callbacks (D62); leaving the question to S11, whose answer is known |
+| D94 | D84's rule applies to compiler and link flags too: a flag whose absence changes nothing the build depends on is accepted, a flag that asks for a feature we do not have is rejected. `-eventlog` is accepted with GHC's deprecation warning (a deprecated no-op in 9.14.1); `-g`, `-g0`…`-g3` are accepted and ignored silently (Cabal passes `-g` for `debug-info`); `-prof`, `-fhpc`, `-debug` and `-ticky` stay rejected, since ignoring them would silently drop the output the user asked for (amends D65, whose list rejected `-eventlog`) |
+| D95 | Specialization has exactly GHC's scope: an imported function is specialized only if it has an `INLINE` or `INLINABLE` pragma (`canSpecImport`), not whenever its unfolding is in the interface, which D85 allowed while claiming GHC's scope. Small non-recursive functions are inlined anyway; the others GHC does not specialize either. The wider scope (GHC's `-fspecialise-aggressively`) is a variant measured by S12 (amends D85) |
+| D96 | (Extended by D113: the flags are per module.) GHC's individual `-f` optimization flags are never errors and are classified by D84's rule: flags that change semantics or data representation are honoured with GHC's meaning and default (`-funbox-strict-fields`, `-fignore-asserts`, `-fexpose-all-unfoldings`, …); flags that switch a pass we have are honoured (`-f[no-]specialise`, `-fspecialise-aggressively`, `-f[no-]strictness`, `-f[no-]worker-wrapper`, …); flags that only tune GHC's optimizer (passes we do not have, numeric thresholds, code generators) are accepted and ignored silently. `-fno-cse`, `-fno-full-laziness` and `-fno-state-hack` are satisfied trivially, which constrains any pass added later. The wider specialization scope of D95 is enabled by `-fspecialise-aggressively`, not by `-O2` (GHC's `-O2` does not enable it, D79; it may be folded into `-O2` if S12 shows it pays). Per-flag assignment checked in M8. Rejected: only the `-O` levels (some flags change semantics or layout); honouring every flag (most tune passes we do not have) |
+| D97 | (Its placement rule is corrected by D109.) Thunk entry has no window between claim and link. `force-thunk` blackholes the thunk, reads the first free variable from `slot₁`, writes the update-list link into `slot₁` and updates the head, in one straight-line sequence without an interrupt poll, then calls the code procedure with the thunk and that free variable; the code procedure copies and clears only slots 2…k. With D90's order (link written by the code procedure after the copy) the timer could fire between claim and link, and an async exception delivered there left the thunk blackholed and unfrozen. Under `-threaded`: CAS, then read and link (replaces D90's correction; refines D9, D77). Rejected: disabling interrupts from claim to link (a disable/enable pair on every thunk entry) |
+| D98 | (Corrected by D118: which modules are consulted.) Rules are indexed and fingerprinted per head function. D82's single rule-set fingerprint per module, with D85's copies exported as rules, re-ran the backend of every dependent whenever a body edit added or removed a specialization. Now each backend interface indexes its rules by head, with one fingerprint per (module, head); the loader records, for each function the simplifier-lite met in call position, the combined fingerprint of the rules for that head (own module plus orphan-rule modules, "none" included), and a dependent is recompiled only if the rules of a function it calls changed. Rules of imported heads are orphan rules, so specialization makes most modules orphan-rule modules: the index also keeps their cost proportional to the heads actually called. Specialization copies have deterministic names (original function plus a hash of the type and dictionary arguments). M6's criterion gains the specialization case (amends D82, D85). Rejected: one fingerprint per module (close to GHC's orphan hash, but it defeats M6 once specialization is on by default) |
+| D99 | (Roots extended by D124: modules with static forms; H10's compiler criterion added by D117.) Fixed costs of loading code get a hypothesis and two design decisions. H10: loading code (about 0.4 s per 7.4 MB) does not decide the result on small programs; measured at M3 on a hello-world closure and on the compiler's own start-up, with S8 counting Cabal's calls. Executables, in both packagings, contain only the modules reachable from the roots (main module, names the runtime refers to, modules with `foreign export`) through the references each object records. `vhc` starts in two levels: a small dispatcher answers the information modes from a generated table and hands C files to the C compiler, and loads the compiler only to compile Haskell. Fallbacks: `vfasl` for the boot packages, lazy loading of modules, a persistent compile server (amends D86; narrows open question 1). Rejected: loading the compiler by phase (a compile needs every phase, and workers are persistent) |
+| D100 | (Made symmetric by D117.) Start-up and R. Our run time in R is the whole-process wall-clock time minus start-up (process start to the entry of Haskell `main`, recorded by the runtime), up to a fixed budget of 0.5 s; start-up above the budget counts in R. GHC's run time is whole-process time. Start-up is reported per program, and H10's criterion for executables is that it stays within the budget on the whole suite. The compiler's start-up is not excluded from S: it is part of the build time, as GHC's start-up and link step are (refines D21, D99). Rejected: whole-process time for R (on group A's shortest programs a fixed cost would blur R as a measure of code quality); leaving it undefined until M3 (M5's criterion uses R) |
+| D101 | Dropping zero-width parameters (D53) is done by codegen: the IR keeps every zero-width parameter and argument, and IR passes only mark the functions whose calls are all known and saturated. Otherwise a call to a worker or to a local function would lose its state token in the IR, against D33's guarantee that effect order is a data dependency no IR pass can break (clarifies D33, D53) |
+| D102 | (Extended by D111: threads are killed.) `:reload` and record types. After recompiling what the incremental machinery requires, `:reload` re-initializes every home module downstream of a changed one by loading its object again (fresh CAFs and static data), recompiled or not; unaffected modules keep their state and prompt bindings are discarded, as GHCi. Before, only reloaded modules got fresh CAFs, so a dependent that was not recompiled kept values computed by old code. Constructor record types are nongenerative, with a uid made of unit id, module, constructor and a hash of the representation: loading a module again gives the same record type for an unchanged data type and a new one otherwise. This protects values that survive a reload and is how live reloading keeps record types (D75), which S9 now only confirms (amends D49) |
+| D103 | (Deadlock rule corrected by D107; order of finalizers and threads by D108.) Unreachable blocked threads, deadlock and finalizers (M4). The scheduler holds strongly only runnable threads and those waiting on timers or IO; threads blocked on an `MVar`, a `TVar` or a blackhole are held by that object's queue and by `ThreadId`s. Every thread is registered with a guardian; after a collection the `collect-request-handler` resumes each unreachable blocked thread with `BlockedIndefinitelyOnMVar`, `BlockedIndefinitelyOnSTM` or `NonTermination`. When nothing is runnable and no timer or IO is pending, the scheduler runs a full collection and the same step, then throws to the main thread if it is still blocked (corrected by D107). Dead `Weak#` keys come from a guardian in the same handler: Haskell finalizers in one new thread per batch, C finalizers called directly, only C finalizers guaranteed at exit. All as GHC (extends D11). Rejected: a documented divergence (deadlocked programs would hang, and GHC's concurrency tests exercise these exceptions) |
+| D104 | Stream fusion is treated like `Generic` code (H6) and overloaded code (H9), the two other families written for GHC's optimizer. New hypothesis H11 (rules and inlining keep R ≤ 5 on `vector`-style code against `ghc -O1`, where SpecConstr does not run, with M ≥ 2), new spike S13 in M5 (with and without case-of-case), and an eighth group B category, a `vector`-heavy numeric program. Fallback: case-of-case in the simplifier-lite, with duplicated continuations bound as local functions that lowering turns into join points; otherwise the target is relaxed for the category (amends D44). Rejected: leaving such code outside the suite (F would judge feasibility without one of the three families); a category with no hypothesis or spike |
+| D105 | (Step 1 completed by D110.) Boot-package export, a developer tool of M1: the installed GHC 9.14.1 compiles the boot packages from the official 9.14.1 source release (which has the generated files), each under its wired-in unit id and in dependency order, with the exporter plugin loaded through `-fplugin-library` (the plugin depends on the installed `ghc-internal`, so an ordinary `-fplugin` would clash with the unit being compiled); only the exported Core and the interfaces needed by the next package are kept. M3's trunk tooling uses it for the boot packages and the Cabal route for everything else; M8 extends it to the rest of the global package database. Prior art: THC (extends D83). Rejected: a Hadrian build of GHC with the plugin in its settings |
+| D106 | (Its §11 row is replaced by D119; its selector-thunk wording amended by D123.) Wording corrections from the second review. The selector-thunk sweep turns a selector thunk into an evaluated thunk holding the selected field (Chez cannot replace references to an object); its cost and frequency are measured with S5. On the trunk GHC decides which modules it recompiles and exports again (§9.2). §11's row on stop-the-world collection refers to §8.6. Consistency pass after D91–D105: M1's criterion names the `ghc-prim` shell, §8.5 covers nullary join points, the risks list gains H10, S8 counts Cabal's calls to `vhc`, M5's paragraph names S12 and S13, and amendment notes are added to D9, D11, D77, D78, D85 and D86 |
+| D107 | Third review (2026-11-12), deadlock. D103's rule "a main thread that is still blocked receives the exception of its block reason" was not GHC's (`rts/Schedule.c`, `scheduleDetectDeadlock`). The main thread follows the same reachability rule as every thread (not held strongly by the scheduler while blocked; `mkWeakThreadId` truly weak), so an unreachable deadlocked `main` still gets `BlockedIndefinitelyOnMVar`. When the full collection and the detection step make nothing runnable, the scheduler waits for a signal and runs its handler; no exception is thrown to a reachable thread (a `main` blocked on an `MVar` that a signal handler fills must keep waiting). With `--install-signal-handlers=no` and no handler installed, the runtime exits with an error message, a divergence from GHC, whose scheduler keeps looping (corrects D103) |
+| D108 | Finalizers before threads. GHC keeps the finalizers of dead weak pointers alive before it looks for unreachable threads, so a thread that a pending finalizer can wake is not resurrected; D103's two guardians drained together would report it. When one collection reports both unreachable blocked threads and dead weak pointers with Haskell finalizers, the handler schedules the finalizers, registers the threads again and runs one more collection of their generation, resurrecting only the threads reported again; otherwise threads are resurrected at once. C finalizers do not count. S4 checks that a `collect` inside the handler works (corrects D103). Rejected: an ordered guardian for threads (cycles among objects of ordered guardians never become inaccessible, so two threads deadlocked on each other would never be detected); postponing the threads to a later collection (every `Handle` has a Haskell finalizer, so a leaked thread in a program doing file IO could be postponed for ever); a documented divergence |
+| D109 | Atomicity in the runtime. D97 assumed Chez checks for interrupts only at the entry of nonleaf procedures; in fact a call requests a check that is hoisted as far up as possible, to the procedure's entry when every path calls, otherwise to the start of the conditional arm that calls, and to loop heads (`s/cpnanopass.ss`). Two tiers. Hot paths (thunk entry from claim to link, thunk update from the pop to the last write) contain no check by construction (every arm after the claim makes a call; no call between pop and writes; waiter and resumed tests after the writes) and by a stress test: a debug runtime flags each window, the timer fires at every check (`set-timer 1`), and the handler fails if it sees the flag. Every other runtime operation on shared state (scheduler queues, `MVar`, STM, timers, handler stack, metacontinuation) runs in `with-interrupts-disabled`. Fallback for the hot paths: `with-interrupts-disabled`, cost measured by S10 (corrects D97; extends D38) |
+| D110 | The GHC source release does not contain every generated file the boot-package export needs (D105 said it did): it has the outputs of `./boot`, but not `GHC.Internal.PrimopWrappers` (produced by building and running `genprimopcode --make-haskell-wrappers` on the preprocessed `primops.txt.pp`) nor the per-platform outputs of `ghc-internal`'s `configure`. The export step produces both, as THC does (`src/driver/THC/Driver/Wired.hs`) (corrects D105) |
+| D111 | `:reload` runs no old code afterwards. Old code (a thread forked from the prompt, a retained closure) was compiled against the old interfaces and reaches reloaded modules through their reassigned variables with unchecked calls, so a plain `:reload`, which may change types, arities and worker conventions, was not memory-safe (D102 covered only data values). Before reloading, the REPL kills every Haskell thread except its own with an async exception (cleanup handlers run in the old code), waits a bounded time, drops the rest and reports the count. Home closures kept by state outside the home package cannot be found: a §11 row, mitigated by compiling in-memory REPL code at Chez's checked level. `:reload` and live reloading (`-flive`, M11: nothing killed, type-safety check) are deliberately distinct (extends D102, D49). Rejected: keeping threads when only bodies changed (memory-safe, but a surviving thread would run old code inside its module and new code elsewhere, neither GHCi's behaviour nor a live reload); applying M11's check to every `:reload` (no type change without restarting the REPL) |
+| D112 | The global package database also ships `deepseq`: `pretty` depends on it, so without it the closure of `template-haskell` (`ghc-boot-th`, `pretty`) is dangling and no plan that uses Template Haskell can be solved. The shipped set is computed as the dependency closure of cabal-install's non-reinstallable packages from the pinned `.cabal` files, not kept as a hand-written list (corrects D63) |
+| D113 | Optimization flags are per module, as in GHC. D69 treated the export level as one per build and made the backend reject a mismatch, but `OPTIONS_GHC` pragmas change it per module and `ghc-internal` uses them (`GHC.Internal.PrimopWrappers` is generated with `-O0 -fno-do-eta-reduction`; other modules set `-fomit-interface-pragmas` or `-O2`). The Core header records the module's effective flags (level after pragmas, and the individual flags D96 honours); the backend compiles each module at its header's level, and the product driver computes the same from the pragmas; the mismatch check is dropped. The plugin runs GHC at exactly the VHC level, `ghc -O2` included, so the header's level is always the level to compile at (amends D69, D88, D96) |
+| D114 | `SPECIALISE` on an imported function is a request in the Core format (function, type and dictionary arguments, activation, name of the copy), from which the backend's specializer builds the copy out of our own interface unfolding and exports the rule. GHC's desugarer builds that binding from the unfolding in GHC's interface (`dsImpSpecs`), i.e. from Core optimized by GHC, possibly naming GHC-generated bindings: it is never exported, which D41 requires and D40's "binding plus rule" overlooked. The plugin obtains the request from `tcg_imp_specs`, desugaring the pragma's call itself; fallback: it drops imported `SPECIALISE` pragmas and automatic specialization (D95) covers the calls, one copy per module. Our desugarer emits the request directly (amends D40, D41). Rejected: always dropping them (loses the one real use, a library pre-building a copy for its users); exporting GHC's binding when it names nothing GHC-generated (optimized Core in the input) |
+| D115 | `errno` is virtualized. D87 kept a thread's `errno` in the OS thread's real `errno` between a foreign call and `getErrno`, saved only at context switches, collections and `poll`; but Chez's allocator may change the real `errno` at any allocation (`c/segment.c`: `mmap` with `MAP_32BIT`, then a fallback, leaving `ENOMEM`), so an `EAGAIN` could be read back as `ENOMEM`, and a stale value could precede a call that only tests `errno` afterwards. Now a thread's `errno` is a field of its record, cached per capability; before every foreign call the cached value is written to the real `errno`, and the call uses Chez's `__errno` convention, whose second result is stored back; `getErrno`/`setErrno`/`resetErrno` work on the cached value; the scheduler never touches the real `errno`. Cost per call measured by S11. The pinned Chez must be 10.4.0 or later (replaces D87's mechanism; constrains D64). Rejected: more save points (no list covers "any allocation"); reading `errno` with `foreign-ref` after the call (boxing the result may allocate first) |
+| D116 | Two milestone criteria depended on later pieces. M2 (test programs over the primitive modules) needs the primops those modules use, while primops were M3: M2 now includes that subset, and `GHC.Internal.Debug`, which calls C, is compiled but not exercised before M3. M3 ("simple programs run") needs what `runMainIO` and `Handle`s touch around `main`, which was M4: the main thread's `ThreadId`, `Weak#` creation (finalizers recorded, run by the collector only from M4), `stg_sig_install` recording a handler (signal delivery stays M4), and the exit sequence calling `flushStdHandles`; M3 now lists them (amends D83's milestone contents) |
+| D117 | Measurement protocol completed. S is the geometric mean over group B only: a one-module build is mostly fixed cost for both compilers and group A's many programs would decide the result; group A's S is reported as the measure of fixed costs. R is the geometric mean of the two groups' geometric means. "From clean" means VHC's link cache is cold, and Hackage dependencies are prebuilt for both compilers and not counted. Start-up is subtracted from both compilers' run times, up to 0.5 s each, read through the same interface: the runtime's own `INIT` time (`+RTS -s`, `init_elapsed_ns`), which for GHC is `hs_init` and for us runs from process start to the entry of `main`; benchmark executables are linked with `-rtsopts`. H10 gains a criterion for the compiler: a one-module hello world builds from clean at least 2× faster than with `ghc -O1`, measured at M3 (a lower bound, no frontend yet), estimated at F, checked at M8 (amends D21, D44, D99, D100). Rejected: one mean over all programs of A and B; an absolute budget for the compiler's fixed cost (the target is relative everywhere else) |
+| D118 | Which modules are consulted for the rules of a head. D98 said that automatic specialization makes most modules orphan-rule modules, all consulted for every head, so every compile would open the rule index of nearly its whole closure. As in GHC (Note "Orphans and auto-generated rules"), auto-generated rules do not make their module an orphan-rule module: the list holds only modules with user-written orphan rules. For a head `f` the simplifier-lite consults `f`'s module, the orphan-rule modules, and, for specialization rules, only the modules the compiled module's own desugared Core refers to, a set computed once before simplification (GHC's "if M.hi has been read for some other reason" depends on loading order). Consequence: a copy may be duplicated in a module that never mentions the module that has it. Among duplicate copies the one from the first module by (unit id, module name) is used. Rule usage is recorded for every occurrence of a head, since a rule with no arguments matches a bare occurrence (corrects D98) |
+| D119 | Chez's collector is parallel since 10.0 (stop-the-world, collecting with several threads, like GHC's default collector), so the explanation "Chez's collector stops every thread" for the poor scaling of threaded compilation (§10.7: 1.65× on 4 threads) is unfounded, and so is §11's divergence "parallel programs scale worse than with GHC's parallel GC". The measurement and D39's choice of worker processes stand; the cause is unknown and is profiled in step P. §11 now says that scalability under `-threaded` is unmeasured, to be measured in M12 (corrects D39's explanation and D106's wording of that row) |
+| D120 | The typechecker's CHR session is never re-entered. D67 ran typed splices "as a host call out of the CHR session" and made `reify` "a direct call into the typechecker's environment", so a splice's `reify`, `reifyInstances` or `addTopDecls` would have called into the session while one of its rules was firing, which §12 does not require of YCHR. Now a typed splice is recorded as pending; when the session is quiescent the driver runs the pending splices and tells their results back, and generalization of the enclosing binding waits for them. Untyped splices already run in the renamer between the session's steps. The `Quasi` methods are then ordinary tells on a quiescent session (amends D48, D67). Rejected: a YCHR requirement for re-entrant sessions (a new guarantee of the runtime, on both its backends, with failures that would show as wrong typings) |
+| D121 | RTS option assignments checked against `rts/RtsFlags.c` of 9.14.1. `-v` is available only in GHC's debug runtime: an error ("requires -debug"), not an ignored eventlog option. `-Z` and `-B` are accepted by every GHC runtime and only tune or decorate: ignored silently, not errors. `-hT`, `-hi` and bare `-h` are heap profiles of GHC's ordinary runtime: still errors, but with our own message, since "requires -prof" is false for them; `-i` alone is ignored. `-N` is an error in a program linked without `-threaded`, as in GHC, and accepted in one linked with it (on one capability before M12); the executable records how it was linked (corrects D84) |
+| D122 | Smaller points of the third review. §12 requirement 9 (ground mode) is implemented in YCHR (#107). A thunk in the *resumed* state is, for other threads, under evaluation by the resuming thread: forcing it blocks with waiters; S10 covers it and the ownership of inner frozen thunks. Under `-threaded` the thunk update stores `slot₁`, then a release fence, then `code`, with an acquire on the reader's side, needed on aarch64. `Weak#` is exact only for keys with identity: a thunk key may be finalized early after write-back, a fixnum-represented key never dies (§11). The `#!` limit is 255 on Linux 5.1 and later and 127 before. S8 also covers Cabal's `executable-stripping` on the `#!` file (clarifies D9, D57, D86) |
+| D123 | Return convention: the body of every function and of every thunk yields a value in WHNF, as in GHC; a lifted variable in tail position that is not known-evaluated is forced there. Results of calls are known-evaluated, and an evaluated thunk never holds a thunk, so §8.2's path compression is removed (it presupposed the opposite, while §7.3 already relied on WHNF results). The selector-thunk sweep follows: it makes an evaluated thunk only when the selected field is in WHNF, and otherwise an unevaluated thunk that forces the field (clarifies D9, D10; amends D106). Rejected: letting functions return thunks (a test after most calls, for no gain) |
+| D124 | `StaticPointers` is supported. The backend has a mandatory step, at every level, that floats each `makeStatic` call to a top-level binding, replaces it by a `StaticPtr` with a key derived from unit, module and binding, and records the module's static entries (GHC does this with a float-out pass that always runs, and a load-time stub); loading the module fills the runtime's static pointer table, read by `base` through `hs_spt_lookup` and `hs_spt_keys`; a module with static forms is a root of executable assembly, since pointers are looked up by key and D99's "a module has no load-time effect" did not hold for it. Scheduled in M3; the typechecker's closedness check comes with M7 (amends D99). Rejected: a non-goal (a GHC language feature under goal 3, for three small pieces) |
+| D125 | The stack limit has a mechanism. `-K` was listed as supported with none. At every timer expiry the scheduler sums the lengths of the stack segments of the running thread's continuation (`$continuation-link`, `$continuation-stack-length`, undocumented primitives confined to `(vhc runtime prims)`), and raises `StackOverflow` in the thread as an async exception when the total exceeds the limit. The check is periodic, so a thread may overshoot by one time slice; the default is GHC's 80% of physical memory. S4 measures the cost and checks that the chain of a one-shot continuation may be walked (clarifies D65). Rejected: no limit, `StackOverflow` never raised (programs and tests that catch it would differ) |
+| D126 | Consistency pass after D107–D125 (2026-11-12). One point of substance: the stack limit (D125) is checked at timer expiry, so the timer is armed even in a program with one thread; D93's fallback (arm it only when a second thread exists) now requires another trigger for the stack check, decided with S4. The stack limit is scheduled in M4, and the portable variant of `(vhc runtime prims)` does not enforce it (its primitives have no portable equivalent). The `errno` transfer around foreign calls (D115) joins the list of what is behind a runtime procedure under D77, since its cache is per capability. §11 gains two rows (deadlock without signal handlers, D107; the periodic stack check, D125) and its RTS-options row mentions the heap-profile options (D121). The rest are wording alignments (`:reload` and surviving threads, D111; `with-interrupts-disabled` for the atomic primops, D109; the REPL's checked level in §9.1; rule reuse and recording, D118; the scope of per-module specialization in §9.3, D95; start-up in open question 1, D100) and missing amendment notes in the log (qualifies D93) |
+
+
+## Appendix A. Parked: the GHC path
+
+GHC as frontend (it stops after desugaring) and our backend, packaged as
+a product that requires a GHC installation. Parked by D32: building it
+alongside the Chez path is not reasonable, and it serves neither the
+installation experience nor the YCHR research. It would have given
+Hackage compatibility, GHC's diagnostics and tooling for free; its
+compile speedup would have been bounded by GHC's frontend time (§2.2).
+
+The analysis below was verified against the GHC 9.14.1 and Cabal 3.16.1
+sources (2026-11-09) and is kept so that it does not have to be redone.
+
+### A.1 User interface and artifacts (D31)
+
+**Entry point.** `vhc-ghc`, a GHC-compatible shim, used as
+`cabal -w vhc-ghc --with-hc-pkg <real ghc-pkg>`. Cabal must call our
+program, not GHC with a plugin: GHC must not run its simplifier or code
+generator (THC's model, a wrapper around a normal cabal build, does not
+fit). A `vhc build` / `vhc run` wrapper that sets these flags is an
+optional convenience.
+
+| Cabal asks for | `vhc-ghc` does |
+|---|---|
+| `--info`, `--numeric-version`, `--supported-languages`, … | Forwards to the real GHC 9.14.1, with overrides below |
+| Compiling Haskell modules (`--make` or one-shot) | The GHC API driver: GHC's frontend, then our backend |
+| C sources, `Setup.hs`, preprocessors | Delegates to the real GHC |
+| Linking an executable | Concatenation (below) |
+| Any flag or mode it does not recognize | **Fails loudly**; never guesses |
+
+`--info` overrides: GHC is reported as not dynamic and without
+`-dynamic-too`, so Cabal builds only the static way (no `.dyn_hi`, no
+`ghc -shared`). This interacts with Template Haskell (A.2).
+
+**Per module, the driver** typechecks, writes the `.hi` directly from the
+typechecker's output (GHC's `-fno-code -fwrite-interface` path,
+`mkIfaceTc`), desugars, and runs our backend. The `.hi` needs no
+unfoldings: downstream modules only go through GHC's frontend, which
+never inlines. GHC's recompilation check only sees the frontend half, so
+the driver also checks our backend-half fingerprints itself, and recompiles a
+dependent when they changed even if GHC considers it up to date.
+
+**Artifacts live inside the files Cabal already installs.** Cabal
+installs only the `.hi` files and the library archives
+(`Distribution.Simple.GHC.installLib`), so anything written next to them
+would be lost for dependencies in the store.
+
+- **Backend half of the interface** (§9.2): an **extensible field** of
+  the `.hi` (`GHC.Iface.Ext.Fields`), ignored by GHC. It must stay small:
+  GHC reads the whole `.hi` and copies every extensible field when it
+  loads an interface, so the field costs GHC frontend time for each
+  importing module.
+- **Chez objects**: each `<odir>/M.o` is a **genuine native relocatable
+  object** (ELF on Linux, Mach-O on macOS) with no symbols and one
+  non-allocated section holding the Chez object. Each blob carries a
+  header (module, unit, length), so blobs can still be separated after
+  `ld -r` merges same-named sections. Cabal then builds
+  `libHS<unit>.a` with the real `ar`, and `strip` and `ld -r` work
+  unmodified. The objects are produced by our own minimal ELF / Mach-O
+  writer, not by running `cc` for each module (process start-up would
+  cost too much on projects with many small modules).
+
+The only Cabal behaviour relied on is that it archives `<odir>/<M>.o`
+and installs the archive and the `.hi` files. Tool redirection through
+`--info` (`ar`, `ld`, `strip` command) is not needed.
+
+**Executables.** When Cabal links an executable, `vhc-ghc` reads the
+archives of the transitive closure and separates the members carrying
+the VHC section from real C objects (cbits). It concatenates the Chez
+objects into one program file (Chez accepts concatenated object files)
+plus a launcher, and links the C objects into a shared library loaded
+with `load-shared-object`. The executable does not depend on the cabal
+store at run time.
+
+**Robustness against Cabal upgrades:**
+
+1. Only the static way is built (above).
+2. `vhc-ghc` rejects anything it does not recognize.
+3. A declared supported range of cabal-install versions (3.16 to the
+   latest), with a CI matrix that builds fixture projects with each.
+4. Spike S8 (below) before building the driver.
+
+Spike S8:
+
+| Id | Question | Decides |
+|---|---|---|
+| S8 (GHC-path version; reinstated, adapted, in §13) | **Cabal integration**: prototype `vhc-ghc` plus the minimal ELF / Mach-O object writer on cabal-install 3.16. Builds a package with dependencies in the store, a package with cbits, with `library-stripping` on (the default) and `library-for-ghci` on. Checks that the VHC section survives `strip --strip-unneeded`, `ld -r` and macOS `ar -s`, and that only the static way is built | D31 |
+
+### A.2 Template Haskell
+
+GHC runs splices with its own interpreter. In 9.14.1, bytecode can be
+generated from interfaces only for **home-package** modules
+(`-fprefer-byte-code`, `-fbyte-code-and-object-code`,
+`-fwrite-if-simplified-core`); external packages need GHC native code
+(`.gbc` files and bytecode libraries exist only after the 9.14 fork).
+The installed GHC is dynamic, so its internal interpreter needs the
+dynamic way, against the static-only choice of A.1.
+
+Building GHC native code for every library would destroy S. The
+candidate was a **Chez Scheme `iserv`** (`-fexternal-interpreter -pgmi
+vhc-iserv`) implementing GHC's `GHCi.Message` protocol: `LoadObj` /
+`LoadArchive` load our wrapped objects, `LookupClosure` /
+`LookupSymbol` map names to our values through a handle table,
+`CreateBCOs` passes the splice expression as GHC bytecode (interpreted
+in Scheme; THC shows a GHC bytecode interpreter outside GHC is
+feasible), and `RunTH` runs the splice with reification callbacks to
+GHC. The server side (`GHCi.Server`, `GHCi.Run`, `GHCi.TH`) is ordinary
+Haskell in the `ghci` package, compiled by VHC itself.
