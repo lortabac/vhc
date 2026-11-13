@@ -20,11 +20,11 @@
     (and (not (= 0 status)) (contains? err text))))
 
 (check! "a warning fails the script"
-  (failed-with? "tests/unit/data/chr-warn" "YCHR-20101"))
+        (failed-with? "tests/unit/data/chr-warn" "YCHR-20101"))
 (check! "a duplicate module name fails the script"
-  (failed-with? "tests/unit/data/chr-dup" "two modules named scheme"))
+        (failed-with? "tests/unit/data/chr-dup" "two modules named scheme"))
 (check! "a wrong module name fails the script"
-  (failed-with? "tests/unit/data/chr-name" "expected ':- module(wrong"))
+        (failed-with? "tests/unit/data/chr-name" "expected ':- module(wrong"))
 
 ;; Deleting a module that another one uses must not leave the group
 ;; looking up to date.
@@ -35,4 +35,4 @@
 (system "rm build/test-gen/src/base.chr")
 (let-values ([(status err) (gen "build/test-gen/src")])
   (check! "deleting a used module fails the script"
-    (not (= 0 status))))
+          (not (= 0 status))))

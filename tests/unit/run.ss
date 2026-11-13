@@ -14,9 +14,9 @@
   (check! "run.ss shows the failed check" (contains? (cadr r) "bad: FAIL"))
   (check! "run.ss shows the crash" (contains? (cadr r) "crash.ss: ERROR"))
   (check! "run.ss counts exit as a crash"
-    (contains? (cadr r) "exit.ss: ERROR"))
+          (contains? (cadr r) "exit.ss: ERROR"))
   (check! "run.ss summary"
-    (contains? (cadr r) "passed 1, failed 1, crashed 2")))
+          (contains? (cadr r) "passed 1, failed 1, crashed 2")))
 
 (let ([r (run-cmd (string-append
                    (scheme-command) " --program tests/run.ss"
@@ -29,4 +29,5 @@
                    " tests/unit/data/mismatch.sls"))])
   (check! "build.ss fails on a name/path mismatch" (not (= 0 (car r))))
   (check! "build.ss says why"
-    (contains? (cadr r) "does not match its path, expected (tests unit data mismatch)")))
+          (contains? (cadr r) (string-append "does not match its path, expected"
+                                             " (tests unit data mismatch)"))))

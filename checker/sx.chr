@@ -1,0 +1,205 @@
+% The checker's AST: one library of the checked subset (spec §2.3).
+% The driver builds it from the source; the typechecker reads it.
+% Every expression, pattern, datum and binder name sits in at(N), with
+% its position. Every field is labelled.
+%
+% Note [Constructor prefixes]
+% Constructors of the big sum types have a prefix: e_ expressions,
+% q_ quoted data, qq_ quasiquote templates, p_ match patterns,
+% i_ import sets, top_ top-level forms, c_ cond clauses. Why:
+% - plain names clash with the YCHR prelude: var, not, call, string,
+%   float, atom and write can't be used as constructors in rules, and
+%   type can't be declared at all;
+% - quote(...) in a CHR body is YCHR's quote form, not a constructor;
+% - t_ is left free for ty.chr (types).
+% In Scheme the names come out as sx:make-e_if, sx:e_if-test. The mix
+% of _ and - can't be helped: YCHR names have no -.
+% Some labels are shared by several constructors (name, value, else,
+% ...), so CHR code writes ctor::label, not a bare label.
+%
+% No opt here: the typechecker inspects these fields, so a missing
+% thing is a constructor (no_rest, no_else). Forms the AST can't hold
+% (one-armed if, cond or case without else, a [x] cond clause) are
+% syntax errors in the driver.
+:- module(sx, [
+    type(loc/0), type(at/1), type(library/0), type(import_set/0),
+    type(renaming/0), type(top/0), type(bind/0), type(record_def/0),
+    type(rec_field/0), type(mutator/0), type(body/0), type(formals/0),
+    type(rest/0), type(expr/0), type(lambda_clause/0),
+    type(values_bind/0), type(param_bind/0), type(cond_clause/0),
+    type(case_clause/0), type(else_clause/0), type(match_clause/0),
+    type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0)
+]).
+:- use_module(scheme).
+
+% A source position. line and col are 1-based, col counts chars.
+% A file-level problem with no position uses line 0, col 0.
+:- chr_type loc ---> loc(file :: string, line :: int, col :: int).
+
+% A node with its position.
+:- chr_type at(N) ---> at(loc :: loc, node :: N).
+
+% A whole library: (library NAME (export ...) (import ...) BODY...).
+% file is the path it was read from. A top-level begin is flattened
+% by the driver (or rejected), so body has no begin in it.
+:- chr_type library ---> library(file :: string,
+                                 name :: at(list(symbol)),
+                                 exports :: list(at(symbol)),
+                                 imports :: list(at(import_set)),
+                                 body :: list(at(top))).
+
+% An import set. for is dropped by the driver.
+:- chr_type import_set ---> i_library(name :: list(symbol))
+                          ; i_only(set :: at(import_set),
+                                   names :: list(at(symbol)))
+                          ; i_except(set :: at(import_set),
+                                     names :: list(at(symbol)))
+                          ; i_prefix(set :: at(import_set),
+                                     prefix :: symbol)
+                          ; i_rename(set :: at(import_set),
+                                     renames :: list(at(renaming))).
+
+% One (from to) pair of a rename.
+:- chr_type renaming ---> renaming(from :: symbol, to :: symbol).
+
+% A top-level form of a library body.
+:- chr_type top ---> top_define(bind :: bind)
+                   ; top_record(record :: record_def)
+                   ; top_expr(value :: expr).
+
+% A name bound to a value: define, and the bindings of let, let*,
+% letrec and named let. (define (f x) ...) has a lambda as value.
+:- chr_type bind ---> bind(name :: at(symbol), value :: at(expr)).
+
+% define-record-type, with the names the driver computed from it.
+:- chr_type record_def ---> record_def(name :: at(symbol),
+                                       ctor :: symbol,
+                                       pred :: symbol,
+                                       fields :: list(at(rec_field))).
+
+% A record field with its accessor and maybe a mutator.
+:- chr_type rec_field ---> rec_field(name :: symbol,
+                                     accessor :: symbol,
+                                     mutator :: mutator).
+
+% Whether a record field can be set.
+:- chr_type mutator ---> immutable ; mutable(name :: symbol).
+
+% A body: internal defines first, then expressions. Used for every
+% sequence of expressions.
+:- chr_type body ---> body(defs :: list(at(bind)),
+                           exprs :: list(at(expr))).
+
+% The parameters of a lambda or a case-lambda clause.
+:- chr_type formals ---> formals(fixed :: list(at(symbol)), rest :: rest).
+
+% The rest parameter, if any.
+:- chr_type rest ---> no_rest ; rest(name :: at(symbol)).
+
+% An expression. A literal is an e_quote, typed like its quote. Any
+% other form headed by a bound name is an e_call. Every else has its
+% own position, for "else is never reached" errors. no_else is at the
+% position of the whole form.
+:- chr_type expr ---> e_var(name :: symbol)
+                    ; e_quote(data :: at(quoted))
+                    ; e_quasiquote(template :: at(qq))
+                    ; e_call(fn :: at(expr), args :: list(at(expr)))
+                    ; e_lambda(formals :: formals, body :: body)
+                    ; e_case_lambda(clauses :: list(at(lambda_clause)))
+                    ; e_let(binds :: list(at(bind)), body :: body)
+                    ; e_let_star(binds :: list(at(bind)), body :: body)
+                    ; e_letrec(binds :: list(at(bind)), body :: body)
+                    ; e_named_let(name :: at(symbol),
+                                  binds :: list(at(bind)),
+                                  body :: body)
+                    ; e_let_values(binds :: list(at(values_bind)),
+                                   body :: body)
+                    ; e_let_star_values(binds :: list(at(values_bind)),
+                                        body :: body)
+                    ; e_begin(exprs :: list(at(expr)))
+                    ; e_if(test :: at(expr), then :: at(expr),
+                           else :: at(expr))
+                    ; e_cond(clauses :: list(at(cond_clause)),
+                             else :: at(body))
+                    ; e_case(key :: at(expr),
+                             clauses :: list(at(case_clause)),
+                             else :: at(body))
+                    ; e_when(test :: at(expr), body :: body)
+                    ; e_unless(test :: at(expr), body :: body)
+                    ; e_and(args :: list(at(expr)))
+                    ; e_or(args :: list(at(expr)))
+                    ; e_set(name :: at(symbol), value :: at(expr))
+                    ; e_assert(test :: at(expr))
+                    ; e_guard(var :: at(symbol),
+                              clauses :: list(at(cond_clause)),
+                              else :: at(else_clause),
+                              body :: body)
+                    ; e_parameterize(binds :: list(at(param_bind)),
+                                     body :: body)
+                    ; e_match(subject :: at(expr),
+                              clauses :: list(at(match_clause)),
+                              else :: at(else_clause)).
+
+% One clause of a case-lambda.
+:- chr_type lambda_clause ---> lambda_clause(formals :: formals,
+                                             body :: body).
+
+% One binding of let-values or let*-values.
+:- chr_type values_bind ---> values_bind(formals :: formals,
+                                         value :: at(expr)).
+
+% One binding of parameterize.
+:- chr_type param_bind ---> param_bind(param :: at(expr),
+                                       value :: at(expr)).
+
+% A clause of cond or guard, not else: [test body...] or
+% [test => receiver].
+:- chr_type cond_clause ---> c_test(test :: at(expr), body :: body)
+                           ; c_arrow(test :: at(expr),
+                                     receiver :: at(expr)).
+
+% A clause of case, not else: [(key...) body...].
+:- chr_type case_clause ---> case_clause(keys :: list(at(quoted)),
+                                         body :: body).
+
+% The else clause of guard and match, which may have none.
+:- chr_type else_clause ---> no_else ; else_clause(body :: body).
+
+% A clause of match, not else.
+:- chr_type match_clause ---> match_clause(pattern :: at(pat),
+                                           body :: body).
+
+% A match pattern. p_con is a constructor with one pattern per field.
+% p_nil is (), p_cons is (cons p q), p_pair is (pair p q).
+:- chr_type pat ---> p_con(con :: symbol, args :: list(at(pat)))
+                   ; p_nil
+                   ; p_cons(head :: at(pat), tail :: at(pat))
+                   ; p_pair(fst :: at(pat), snd :: at(pat))
+                   ; p_var(name :: symbol)
+                   ; p_wild.
+
+% Quoted data, by shape. q_list is a proper list, '() included;
+% q_pair is any other pair. The driver builds one form only: a q_pair
+% never has a q_list as cdr, so '(a . (1 2)) is a q_list.
+:- chr_type quoted ---> q_symbol(value :: symbol)
+                      ; q_number(value :: number)
+                      ; q_string(value :: string)
+                      ; q_char(value :: char)
+                      ; q_bool(value :: bool)
+                      ; q_list(items :: list(at(quoted)))
+                      ; q_pair(car :: at(quoted), cdr :: at(quoted))
+                      ; q_vector(items :: list(at(quoted))).
+
+% A quasiquote template. The driver builds one form only:
+% - a subtree with no unquote in it is a qq_datum, never a qq_list;
+% - qq_list items run to the end of the list. The tail is
+%   qq_datum('()) for a proper list, qq_datum(atom) for an improper
+%   one, or qq_unquote for ,x after a dot. Never another qq_list.
+:- chr_type qq ---> qq_datum(value :: datum)
+                  ; qq_unquote(expr :: at(expr))
+                  ; qq_list(items :: list(at(qq_item)), tail :: at(qq)).
+
+% An item of a quasiquoted list. ,@x can only be an item: never a
+% tail, never the whole template.
+:- chr_type qq_item ---> qq_elem(template :: at(qq))
+                       ; qq_splice(expr :: at(expr)).
