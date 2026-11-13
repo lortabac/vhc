@@ -33,7 +33,10 @@ Scheme makes cleverness cheap. Stay away from it:
   the runtime, and to the pieces whose job is to evaluate code (REPL,
   Template Haskell).
 - **No `apply` on data.** `(apply f args)` is for forwarding a list to a
-  function with a rest parameter. The checker accepts nothing else.
+  function with a rest parameter. The checker accepts nothing else. A rest
+  parameter is a list, so its elements have one type: a wrapper around
+  `format` or `error` can't take mixed arguments. Format the message at the
+  caller.
 
 ## Write for the checker
 
@@ -64,7 +67,8 @@ code has to be typeable:
   (`do`, `define-syntax`, `delay`, …) and a name it has no type for.
 - **Quote is data, quasiquote is generated code.** A quote is typed like
   the data it builds: `'foo` is a symbol, `'(+ - *)` a list of symbols,
-  `'((a . 1) (b . 2))` a list of pairs. Mixed elements are rejected. A
+  `'((a . 1) (b . 2))` a list of pairs. Mixed elements are rejected, and
+  `'((a 1 2))` is one of them: build an alist of lists with `pair`. A
   quasiquote always builds a `datum`, an opaque s-expression, even with no
   unquote in it. Use it in codegen only. Don't build compiler data with it,
   and don't try to take a `datum` apart to recover information: keep it in
