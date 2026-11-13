@@ -335,9 +335,11 @@ interface. The Scheme-checker itself declares only:
   is one source of truth.
 
 A name the checker has no type for is an error. Some primitives are
-left out on purpose: `set-car!` and `set-cdr!` (a quoted list is
-generalized, below), and `make-vector` and `make-list` without a fill
-value (their contents would have the wrong type).
+left out on purpose: every primitive that mutates a pair (`set-car!`,
+`set-cdr!`, `append!`, `merge!`, `reverse!`, `sort!` on a list, …),
+because a quoted list is generalized (below), and `make-vector` and
+`make-list` without a fill value, because their contents would have
+the wrong type.
 
 **Which types are `chr_type`s** (D71). Every type shared between
 compiler components (the AST, Core, the lower IR, interfaces,
@@ -353,33 +355,38 @@ Scheme's own types are declared once, as `opaque_type`s of one YCHR
 module, `scheme`: `symbol`, `char`, `opt(X)`, `pair(A, B)`, `box(X)`,
 `vector(X)`, `hashtable(K, V)`, `datum`, … The checker takes each of
 them, by its qualified name, as its built-in type of the same name. So
-there is no mapping to keep, and a field of type `opt(bool)` is
-rejected like any other `opt(bool)`. The rest:
+there is no mapping to keep for these, and a field of type `opt(bool)`
+is rejected like any other `opt(bool)`. The other types:
 
 - `int` and `float` are `number`, and `string` is `string`; the
   prelude's `bool` and `list` are native Scheme values, so they are the
   checker's `bool` and `list`;
-- an `any` field is the checker's `any`, a `fun(…)` field is a function
-  type, and a `type_name` field is an error;
+- an `any` field is the checker's `any`, and a `type_name` field is an
+  error;
+- a `fun(…)` field is a function type. It holds a Scheme procedure, not
+  a YCHR closure, so it is only for types that never enter CHR;
 - any other `opaque_type` is an opaque type for the checker too;
 - `pair` from YCHR's `library(pairs)` is an algebraic type like the
-  others (a term, not a cons). The cons is `scheme:pair`;
-- accessors: `C-field` and `C-with-field` have a type only when `C` is
-  the only constructor of its type. The generated accessors do not
-  check the constructor, so on a type with several constructors they
-  would read a wrong field: such a type is taken apart with `match`.
-  `C?` and `T-type?` have a type on every type.
+  others (a term, not a cons). The cons is `scheme:pair`.
+
+The schema must list every constructor of each type: a module that
+feeds the checker exports whole types.
 
 An opaque value cannot be built or matched in CHR source. That is fine
 for Core and the IR, which never enter CHR. AST fields that the
 typechecker inspects use algebraic types (a `maybe`-style type, not
 `opt`).
 
+**Accessors** (D128). `C? : T → bool` and `T-type? : α → bool` exist
+for every type. `C-field` and `C-with-field` have a type only when `C`
+is the only constructor of its type: the generated accessors do not
+check the constructor, so on a type with several they would read a
+wrong field. Such a type is taken apart with `match`.
+
 **Private records.** A monomorphic record that is not shared between
-components may be a plain `define-record-type`, defined in one library.
-It introduces a nominal type with no
-parameters and one type variable per field, solved during the
-library's ordinary inference:
+components may be a plain `define-record-type`. It introduces a nominal
+type with no parameters and one type variable per field, solved during
+its library's ordinary inference:
 
 - constructor, accessors, mutators and predicate get the obvious types
   over the field variables (`make-job : α_id α_state α_deps → job`,
@@ -409,7 +416,7 @@ group, a name is generalized if:
 
 - it is a `define` whose value is a `lambda`, a `case-lambda`, a
   literal or a quote with no vector in it (a vector can be mutated; a
-  pair cannot, `set-car!` and `set-cdr!` have no signature), and
+  pair cannot, no primitive that mutates one has a signature), and
 - it is never `set!`.
 
 Any other top-level variable (a parameter, a table, the result of a
@@ -450,17 +457,20 @@ cannot stand in an arm next to a `values`: call `error` there.
 else is a call. Any other form (`do`, `define-syntax`, `delay`, …) is
 an error: it is never typed as a call. Names are resolved through the
 library's imports, as R6RS does (`prefix`, `only`, `except`, `rename`).
-A binding (a parameter, a `let` or `define` name, a pattern variable)
-with the name of a form, of a project macro or of a constructor in
-scope is an error: `(define (f when) (when 1 2))` must not be read as
-the form.
+The checker reads some names as syntax, so a binding (a parameter, a
+`let` or `define` name, a pattern variable) may not reuse them: it is
+an error. They are the forms, their keywords (`else`, `=>`, `_`,
+`unquote`, `unquote-splicing`), the project macros, the constructors in
+scope, and the primitives with a rule of their own (`not`, `values`,
+`apply`, `error`, `format`, `printf`, `raise`).
+`(define (f when) (when 1 2))` must not be read as the form.
 
 | Feature | Rule |
 |---|---|
 | Pattern matching | One project `match` macro on constructors, lists and pairs, with its own typing rule (below). Exhaustiveness is checked on `match` only; predicate chains (`(cond [(foo? x) …])`) do not count towards it |
 | Pairs | Built-in type `pair(α, β)`, built and read with `pair`, `fst`, `snd` from `(vhc std)`. `cons`, `car`, `cdr` and friends are on lists only. An association list is a `list(pair(κ, ν))` |
 | `#f` as "nothing" (`assq`, `memq`, `(or x default)`) | Built-in type `opt(τ)`: a `τ` value or `#f`. Built with `some` and `none`, consumed by a test that refines (below). The literal `#f` is always a `bool` |
-| Tests | Two notions. A **test** has type `bool` or `opt(τ)` (constraint `test`, below). A **test position** is a place where a value is only tested, never returned: the test of `if`, `cond`, `when`, `unless`; the argument of `not` and of `assert`; every argument of `and` but the last; every argument of an `and` or `or` that is itself in a test position. The tests are: every expression in a test position, and the last argument of every `and` (when the `and` fails, its value is `#f`). Nothing else is a test; the arguments of an `or` outside a test position have their own constraint (`or-arg`, below) |
+| Tests | A test has type `bool` or `opt(τ)`; where a value is only tested is a test position (below) |
 | One-armed forms | Opaque type `void`, the result of `when`, `unless`, `set!`, `assert`, `(void)` and of side-effecting primitives (`vector-set!`, `hashtable-set!`, `display`, `for-each`, …). `if` without an else arm is rejected; so are `cond` and `case` without `else`, and a `cond` clause with no body (`[x]`). In a body, every expression but the last may have any type |
 | `case` | The scrutinee and every key have one type: `symbol`, `number` or `char` |
 | Literals and quote | `quote` builds typed data, quasiquote builds a `datum`, an opaque type for s-expressions (below) |
@@ -488,17 +498,19 @@ it builds:
 
 Every quasiquote is a `datum`, with or without unquotes: `` `(a 1) ``.
 `,x` takes a `datum`, `symbol`, `number`, `string`, `char` or `bool`
-(constraint `unquote`, below), and `,@x` a list of one of them, also
-after a dot. To turn a symbol into a `datum`, write `` `,x ``. A nested
-quasiquote and a quasiquoted vector are errors.
+(constraint `unquote`, below), and `,@x` a list of one of them. `,x`
+may also come after a dot. `,@x` after a dot is an error (Chez does not
+evaluate it): write `` `(a ,@xs) ``. To turn a symbol into a `datum`,
+write `` `,x ``. A nested quasiquote and a quasiquoted vector are
+errors.
 
 `unquote` defaults to `datum`, so a helper like
 ``(define (gen-ref v) `(unbox ,v))`` takes a `datum`: a caller with a
 symbol passes `` `,name ``.
 
-A `datum` is made for generated code, but the checker's driver and the
-interface reader must also read s-expressions. `(vhc std)` has checked
-readers for that: `datum-symbol : datum → opt(symbol)`, the same for
+A `datum` is made for generated code, but some code must read
+s-expressions: the checker's driver reads sources and the schema.
+`(vhc std)` has checked readers for that: `datum-symbol : datum → opt(symbol)`, the same for
 `number`, `string` and `char`,
 `datum-pair : datum → opt(pair(datum, datum))`, and predicates for
 `()`, `#t` and `#f`.
@@ -559,6 +571,19 @@ function that tests its argument and uses it at no particular type gets
 `bool`. `(define (opt->list x) (if x (list x) '()))` is a
 `bool → list(bool)`, and the error shows up at the caller. Helpers that
 are generic in an `opt` belong in `(vhc std)`.
+
+**Tests** (D127, D128). Two notions:
+
+- a **test** has type `bool` or `opt(τ)` (constraint `test`);
+- a **test position** is a place where a value is only tested, never
+  returned: the test of `if`, `cond`, `when`, `unless`; the argument of
+  `not` and of `assert`; every argument of `and` but the last; every
+  argument of an `and` or `or` that is itself in a test position.
+
+The tests are every expression in a test position, and the last
+argument of every `and` (when the `and` fails, its value is `#f`).
+Nothing else is a test. The arguments of an `or` outside a test
+position have their own constraint, `or-arg`.
 
 **`opt(τ)`** (D127). Built and consumed as follows:
 
@@ -3265,7 +3290,7 @@ milestones' "decided in Mx" items remain.
 | D125 | The stack limit has a mechanism. `-K` was listed as supported with none. At every timer expiry the scheduler sums the lengths of the stack segments of the running thread's continuation (`$continuation-link`, `$continuation-stack-length`, undocumented primitives confined to `(vhc runtime prims)`), and raises `StackOverflow` in the thread as an async exception when the total exceeds the limit. The check is periodic, so a thread may overshoot by one time slice; the default is GHC's 80% of physical memory. S4 measures the cost and checks that the chain of a one-shot continuation may be walked (clarifies D65). Rejected: no limit, `StackOverflow` never raised (programs and tests that catch it would differ) |
 | D126 | Consistency pass after D107–D125 (2026-11-12). One point of substance: the stack limit (D125) is checked at timer expiry, so the timer is armed even in a program with one thread; D93's fallback (arm it only when a second thread exists) now requires another trigger for the stack check, decided with S4. The stack limit is scheduled in M4, and the portable variant of `(vhc runtime prims)` does not enforce it (its primitives have no portable equivalent). The `errno` transfer around foreign calls (D115) joins the list of what is behind a runtime procedure under D77, since its cache is per capability. §11 gains two rows (deadlock without signal handlers, D107; the periodic stack check, D125) and its RTS-options row mentions the heap-profile options (D121). The rest are wording alignments (`:reload` and surviving threads, D111; `with-interrupts-disabled` for the atomic primops, D109; the REPL's checked level in §9.1; rule reuse and recording, D118; the scope of per-module specialization in §9.3, D95; start-up in open question 1, D100) and missing amendment notes in the log (qualifies D93) |
 | D127 | (Amended by D128: deferred constraints restated, `or` retyped, typed quotes, list and pair patterns, `opt(bool)` rejected where it is visible.) Scheme-checker gaps of open question 2 settled. (a) Pairs: a built-in `pair(α, β)` with `pair`, `fst`, `snd`; `cons`, `car`, `cdr` are on lists only; association lists are `list(pair(κ, ν))`. (b) `opt(τ)` is built with `some` (identity) and `none` (`#f`); the literal `#f` is always `bool`; `opt(bool)` and the like are not rejected (a style rule only); the primitives that return an `opt` are listed, plus `hashtable-lookup`. (c) Opaque `void` for `when`, `unless`, `set!` and side-effecting primitives; one-armed `if`, and `cond`/`case` without `else`, are rejected. (d) Tests are `bool` or `opt(τ)`, through a deferred constraint `test(α)` that defaults to `bool`; refinement on variables only, through `not`, `and`, `or`, `if`, `when`, `unless`, `cond` (earlier clauses failed) and `=>`; never on a `set!` variable. (e) `guard`: the handler variable is a `condition` (`raise` takes conditions only; Haskell exceptions are caught through the runtime, never with `guard`), clauses typed as `cond`'s, one result type. (f) `match`: nested positional patterns over `chr_type` constructors, nullary constructors in parens, `_`, an optional checked `else`; ML-style exhaustiveness and redundancy errors. (g) `'sym : symbol`, `'() : list(α)`; only compound quotes and quasiquote are `datum`; `,x` also takes atoms. `case` keys and scrutinee have one type. The trusted names live in `(vhc std)` (extends D36, D89). Rejected: an opaque association-list type (no local zips), `#f` as both `bool` and `none` (a deferred, overloaded literal), `match` without a catch-all (boilerplate on large AST types), flat patterns only, rejecting `opt(bool)` (needs a qualified type carried by type schemes, as `(define (f x d) (or (some x) d))` has type `α α → α`) |
-| D128 | Review of the Scheme-checker (§2.3) for soundness, simplicity and idiomatic Scheme. (a) No graduality: types are unified, `any` is an ordinary opaque type whose only way in and out is `unsafe-cast : α → β` in `(vhc std)`; no project function has a declared signature. With YCHR's rule ("`any` never binds a variable") and inferred signatures, a variable that met `any` stayed unbound and was generalized, so the hole spread to every caller without a trace. (b) The guarantee and what it rests on are stated (primitive signatures, macro rules, schema, values from CHR, `unsafe-cast`). (c) Generalization: per group of mutually recursive top-level definitions; only a `define` of a `lambda`, `case-lambda`, literal or quote without a vector, that is never `set!` (ML's value restriction does not cover assignable variables); local bindings are never generalized; other top-level variables are solved by the end of the library. (d) `values(…)` is a result, not a type: only a result variable is solved to it, inside its top-level group. (e) The subset is closed: an unlisted form is an error, never a call; private records only at top level, with `fields` and `sealed`. (f) Deferred constraints are lists of alternatives, dropped when they cannot unify, applied when one is left, defaulted to the first at the end of the top-level group (at the end of the library when they mention an environment variable, and their variables are then not generalized; `value-of` has no default). `test(α, β)` gains the refined type, so a non-`bool` use picks `opt`; an `or` in a test position only tests its arguments; elsewhere it has the type of its last argument, with one `or-arg` constraint per earlier argument (the recursive `(or (search l) (search r))` no longer hits an occurs check). (g) Rest types and per-count signatures belong to names; as a value a name takes one signature (`value-of`); a `case-lambda` or rest `lambda` is always bound to a name. `apply` forwards to a rest type; `format`, `printf` and `error` take extra arguments of any types, so a project wrapper around them takes extra arguments of one type. (h) `quote` builds typed data (`list`, `pair`, `vector`, one element type), quasiquote always builds a `datum`. (i) `(assert t)` refines the rest of its body. (j) `match` also takes `()`, `(cons p q)` and `(pair p q)`. (k) An `opt` of `bool`, `opt`, `datum` or `any` is refused: a side condition posted wherever an `opt(τ)` arises, which also drops deferred alternatives; a lint, not a soundness rule, and not kept in generalized types (so not seen inside a polymorphic function). (l) Schema types: Scheme's types are `opaque_type`s of one YCHR module, `scheme`, taken by name as the checker's built-in types; `int` and `float` are `number`; a `type_name` field is an error. (m) `C-field` and `C-with-field` have a type only on a type with one constructor (the generated accessors are unchecked). (n) A binding with the name of a form, a project macro or a constructor in scope is an error, pattern variables included. (o) `(vhc std)` gains `some?` and checked readers of `datum` (the checker's driver reads s-expressions). (p) `set-car!`, `set-cdr!`, and `make-vector` and `make-list` without a fill value have no signature; a parameter is never called with an argument; `raise` and `error` return a result variable; a nested quasiquote and a quasiquoted vector are errors. Amends D36, D71, D89, D127. Rejected: requiring `void` for every expression of a body but the last (too far from Scheme habit) |
+| D128 | Review of the Scheme-checker (§2.3) for soundness, simplicity and idiomatic Scheme. (a) No graduality: types are unified, `any` is an ordinary opaque type whose only way in and out is `unsafe-cast : α → β` in `(vhc std)`; no project function has a declared signature. With YCHR's rule ("`any` never binds a variable") and inferred signatures, a variable that met `any` stayed unbound and was generalized, so the hole spread to every caller without a trace. (b) The guarantee and what it rests on are stated (primitive signatures, macro rules, schema, values from CHR, `unsafe-cast`). (c) Generalization: per group of mutually recursive top-level definitions; only a `define` of a `lambda`, `case-lambda`, literal or quote without a vector, that is never `set!` (ML's value restriction does not cover assignable variables); local bindings are never generalized; other top-level variables are solved by the end of the library. (d) `values(…)` is a result, not a type: only a result variable is solved to it, inside its top-level group. (e) The subset is closed: an unlisted form is an error, never a call; private records only at top level, with `fields` and `sealed`; "private" means not shared between components, and the record may be exported. (f) Deferred constraints are lists of alternatives, dropped when they cannot unify, applied when one is left, defaulted to the first at the end of the top-level group (at the end of the library when they mention an environment variable, and their variables are then not generalized; `value-of` has no default). `test(α, β)` gains the refined type, so a non-`bool` use picks `opt`; an `or` in a test position only tests its arguments; elsewhere it has the type of its last argument, with one `or-arg` constraint per earlier argument (the recursive `(or (search l) (search r))` no longer hits an occurs check). (g) Rest types and per-count signatures belong to names; as a value a name takes one signature (`value-of`); a `case-lambda` or rest `lambda` is always bound to a name. `apply` forwards to a rest type; `format`, `printf` and `error` take extra arguments of any types, so a project wrapper around them takes extra arguments of one type. (h) `quote` builds typed data (`list`, `pair`, `vector`, one element type), quasiquote always builds a `datum`. (i) `(assert t)` refines the rest of its body. (j) `match` also takes `()`, `(cons p q)` and `(pair p q)`. (k) An `opt` of `bool`, `opt`, `datum` or `any` is refused: a side condition posted wherever an `opt(τ)` arises, which also drops deferred alternatives; a lint, not a soundness rule, and not kept in generalized types (so not seen inside a polymorphic function). (l) Schema types: Scheme's types are `opaque_type`s of one YCHR module, `scheme`, taken by name as the checker's built-in types; `int` and `float` are `number`; a `type_name` field is an error; a `fun(…)` field holds a Scheme procedure, so only in types that never enter CHR; the schema lists every constructor. (m) `C-field` and `C-with-field` have a type only on a type with one constructor (the generated accessors are unchecked). (n) A binding with a name the checker reads as syntax (a form or its keywords, a project macro, a constructor in scope, a primitive with a rule of its own) is an error, pattern variables included. (o) `(vhc std)` gains `some?` and checked readers of `datum` (the checker's driver reads s-expressions). (p) The primitives that mutate a pair, and `make-vector` and `make-list` without a fill value, have no signature; a parameter is never called with an argument; `raise` and `error` return a result variable; a nested quasiquote and a quasiquoted vector are errors. Amends D36, D71, D89, D127. Rejected: requiring `void` for every expression of a body but the last (too far from Scheme habit) |
 
 
 

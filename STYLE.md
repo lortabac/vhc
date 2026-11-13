@@ -315,7 +315,8 @@ hash table filled by one pass, an accumulator in a loop. Rules:
 - **Don't shadow primitives.** Scheme lets you call an argument `list`,
   `string`, `length` or `vector`, and then the function is gone in that
   scope. Use `xs`, `names`, `str`, `len`, `vec`. The checker rejects a
-  variable named like a form (`when`, `match`) or a constructor.
+  variable named like a form (`when`, `match`, `else`), a constructor, or a
+  primitive it has a special rule for (`not`, `error`, `apply`, …).
 
 ## Functions and control flow
 
