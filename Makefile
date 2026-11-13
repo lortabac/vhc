@@ -19,12 +19,13 @@ CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 
 # GNU make has no **, so use find.
 SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) \
-       tests/harness.sls tests/unit-util.sls
+       $(wildcard tests/*.sls)
 
 # .chr files. chr/ is shared: every group sees it. A group is checker/ or
 # any dir named chr under tests/. The file name is the module name, and
 # module names must be unique (tools/gen-types.sh checks). Generated
-# libraries are (ychr ground-types NAME), under build/gen.
+# libraries are (ychr ground-types NAME), under build/gen. Every .chr
+# file gets one, so checker.chr (no chr_types) gives an empty one.
 CHR_GROUPS := checker $(sort $(shell find tests -type d -name chr 2>/dev/null))
 CHR := $(wildcard chr/*.chr) $(foreach g,$(CHR_GROUPS),$(wildcard $(g)/*.chr))
 GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
@@ -48,7 +49,7 @@ build: tools
 	  sh tools/check-tools.sh --stamp); \
 	old=$$(cat build/.toolchain 2>/dev/null); \
 	if [ "$$new" != "$$old" ]; then \
-	  echo "toolchain changed: cleaning build/"; \
+	  if [ -n "$$old" ]; then echo "toolchain changed: cleaning build/"; fi; \
 	  $(MAKE) --no-print-directory clean; \
 	  mkdir -p build; echo "$$new" > build/.toolchain; \
 	fi
@@ -61,14 +62,16 @@ build: tools
 	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \
 	  $(GEN_PROGS)
 
+# TESTS: test files to run instead of all of tests/unit, e.g.
+# make test TESTS=tests/unit/std.ss
 test: build
 	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' YCHR_DIR='$(YCHR_DIR)' \
 	  YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
-# Not bin/vhc-check on purpose: when that prints ok, this would look green.
-# Since S01.T05 bin/vhc-check prints ok, but it checks nothing.
+# Not bin/vhc-check on purpose: it prints ok but checks nothing yet, so
+# this would look green.
 check:
 	@echo "checker not built yet" >&2; exit 1
 

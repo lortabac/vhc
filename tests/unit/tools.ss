@@ -4,10 +4,9 @@
 ;; Runs check-tools.sh with the given env assignments. Returns the exit
 ;; status and what it printed on stderr.
 (define (run-tools env)
-  (let ([status (system (string-append
-                         env " sh tools/check-tools.sh >/dev/null"
-                         " 2>build/tools-err.txt"))])
-    (values status (slurp "build/tools-err.txt"))))
+  (let-values ([(status out err)
+                (run-capture (string-append env " sh tools/check-tools.sh"))])
+    (values status err)))
 
 (define (failed-with? env text)
   (let-values ([(status err) (run-tools env)])

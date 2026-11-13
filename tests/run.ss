@@ -1,4 +1,4 @@
-;;; Test driver. Runs every tests/unit/*.ss, then lists the fixtures.
+;;; Test driver. Runs every tests/unit/*.ss, then counts the fixtures.
 ;;; Arguments: files to run instead of all of tests/unit.
 ;;; Exit status is 1 if any check failed or any file crashed.
 (import (chezscheme) (tests harness))
@@ -46,7 +46,7 @@
                0
                (if (null? args) (files-in "tests/unit" ".ss") args))))
 
-(printf "fixtures: ~a found, not run (checker not built yet)\n" (fixture-count))
+(printf "fixtures: ~a found\n" (fixture-count))
 (printf "passed ~a, failed ~a, crashed ~a\n"
         (test-run-passed run) (test-run-failed run) crashes)
 (exit (if (and (= (test-run-failed run) 0) (= crashes 0)) 0 1))

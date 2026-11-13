@@ -5,10 +5,10 @@
 ;; dir and group as the only group. Returns the exit status and what it
 ;; printed on stderr.
 (define (gen group)
-  (let ([status (system (string-append
-                         "sh tools/gen-types.sh build/test-gen/out chr "
-                         group " >/dev/null 2>build/test-gen/err.txt"))])
-    (values status (slurp "build/test-gen/err.txt"))))
+  (let-values ([(status out err)
+                (run-capture (string-append "sh tools/gen-types.sh build/test-gen/out chr "
+                                            group))])
+    (values status err)))
 
 ;; Starts with an empty build/test-gen.
 (define (fresh!)
@@ -47,62 +47,72 @@
 (define program-stamp "build/test-gen/out/.stamp-prog-chr_prog")
 
 ;; Runs gen-types.sh with chr_prog as the program and one --import for
-;; each of specs. Returns the exit status.
+;; each of specs. Returns the exit status and what it printed on stdout.
 (define (gen-program specs)
-  (system (string-append
-           "sh tools/gen-types.sh --program " program-dir
-           (apply string-append
-                  (map (lambda (spec) (string-append " --import '" spec "'")) specs))
-           " build/test-gen/out chr " program-dir
-           " >build/test-gen/out.txt 2>build/test-gen/err.txt")))
+  (let-values ([(status out err)
+                (run-capture
+                 (string-append
+                  "sh tools/gen-types.sh --program " program-dir
+                  (apply string-append
+                         (map (lambda (spec) (string-append " --import '" spec "'"))
+                              specs))
+                  " build/test-gen/out chr " program-dir))])
+    (values status out)))
 
-;; What the last gen-program printed on stdout.
-(define (last-out) (slurp "build/test-gen/out.txt"))
+;; The exit status of gen-program.
+(define (gen-program-status specs)
+  (let-values ([(status out) (gen-program specs)])
+    status))
 
 (fresh!)
 (system (string-append "mkdir -p " program-dir
                        " && cp tests/unit/data/chr_prog/chr_prog.chr " program-dir))
-(check-equal! "--program generates" 0 (gen-program '("(x y)")))
+(check-equal! "--program generates" 0 (gen-program-status '("(x y)")))
 (check! "the program has the import" (contains? (slurp program-file) "(x y)"))
 
 (let ([before (file-modification-time program-file)])
-  (check-equal! "second run: status 0" 0 (gen-program '("(x y)")))
-  (check-equal! "second run: prints nothing" "" (last-out))
+  (let-values ([(status out) (gen-program '("(x y)"))])
+    (check-equal! "second run: status 0" 0 status)
+    (check-equal! "second run: prints nothing" "" out))
   (check! "second run: file not touched"
           (time=? before (file-modification-time program-file))))
 
-(check-equal! "a new import: status 0" 0 (gen-program '("(x z)")))
+(check-equal! "a new import: status 0" 0 (gen-program-status '("(x z)")))
 (check! "a new import regenerates" (contains? (slurp program-file) "(x z)"))
 (check! "a new import: the old one is gone"
         (not (contains? (slurp program-file) "(x y)")))
 
-(check-equal! "two imports: status 0" 0 (gen-program '("(x y)" "(only (a b) c)")))
+(check-equal! "two imports: status 0"
+              0 (gen-program-status '("(x y)" "(only (a b) c)")))
 (check! "two imports: both in the program"
         (contains? (slurp program-file) "(x y) (only (a b) c))"))
 
-(system (string-append "touch " program-dir "/chr_prog.chr"))
-(check-equal! "a changed input: status 0" 0 (gen-program '("(x y)" "(only (a b) c)")))
-(check! "a changed input regenerates the program"
-        (contains? (last-out) "gen-types: program chr_prog"))
+;; A touched input regenerates, but the same text doesn't rewrite the
+;; file, so Chez doesn't recompile its users.
+(let ([before (file-modification-time program-file)])
+  (system (string-append "touch " program-dir "/chr_prog.chr"))
+  (let-values ([(status out) (gen-program '("(x y)" "(only (a b) c)"))])
+    (check-equal! "a touched input: status 0" 0 status)
+    (check! "a touched input regenerates the program"
+            (contains? out "gen-types: program chr_prog")))
+  (check! "a touched input: same text, file not touched"
+          (time=? before (file-modification-time program-file))))
 
-(let ([status (system (string-append
-                       "sh tools/gen-types.sh --program tests/unit/data/chr-use"
-                       " build/test-gen/out chr " program-dir
-                       " >/dev/null 2>build/test-gen/err.txt"))])
-  (check! "--program must be a group"
-          (and (not (= 0 status))
-               (contains? (slurp "build/test-gen/err.txt") "not one of the groups"))))
+;; Runs gen-types.sh with chr-use as the program and group as the only
+;; group. Returns whether it failed with msg on stderr.
+(define (program-refused? group msg)
+  (let-values ([(status out err)
+                (run-capture (string-append
+                              "sh tools/gen-types.sh --program tests/unit/data/chr-use"
+                              " build/test-gen/out chr " group))])
+    (and (not (= 0 status)) (contains? err msg))))
 
-(let ([status (system (string-append
-                       "sh tools/gen-types.sh --program tests/unit/data/chr-use"
-                       " build/test-gen/out chr tests/unit/data/chr-use"
-                       " >/dev/null 2>build/test-gen/err.txt"))])
-  (check! "a program name with - is refused"
-          (and (not (= 0 status))
-               (contains? (slurp "build/test-gen/err.txt") "the dir name must be"))))
+(check! "--program must be a group"
+        (program-refused? program-dir "not one of the groups"))
+(check! "a program name with - is refused"
+        (program-refused? "tests/unit/data/chr-use" "the dir name must be"))
 
 ;; Without --program the program and its stamp are removed.
-(system (string-append "sh tools/gen-types.sh build/test-gen/out chr "
-                       program-dir " >/dev/null 2>&1"))
+(run-capture (string-append "sh tools/gen-types.sh build/test-gen/out chr " program-dir))
 (check! "no --program: the program is removed" (not (file-exists? program-file)))
 (check! "no --program: its stamp is removed" (not (file-exists? program-stamp)))

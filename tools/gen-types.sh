@@ -20,7 +20,9 @@
 # Each group has a stamp in OUT. It holds the list of input files. A
 # group is regenerated only when that list changed, a source, ychr or
 # this script is newer than the stamp, or an output is missing.
-# Rewriting a library would make Chez recompile all its users.
+# ychr writes into a temp dir, and a file in OUT is replaced only when
+# its text changed. Rewriting a library would make Chez recompile all
+# its users.
 # The program has its own stamp, which also holds the import specs:
 # changing an import regenerates the program only.
 set -u
@@ -86,7 +88,8 @@ fi
 libdir=$out/ychr/ground-types
 progdir=$out/ychr/generated
 tmp=$out/.gen-err.txt
-trap 'rm -f "$tmp"' EXIT
+new=$out/.gen-new
+trap 'rm -rf "$tmp" "$new"' EXIT
 mkdir -p "$libdir"
 
 # The .chr files of a dir, one per line. Nothing if there are none.
@@ -135,6 +138,19 @@ run_ychr() {
   return 1
 }
 
+# Moves the files under $new to the same paths under OUT, but only
+# the ones whose text changed. Then empties $new.
+install_new() {
+  for f in $(CDPATH= cd -- "$new" && find . -type f); do
+    f=${f#./}
+    if ! cmp -s "$new/$f" "$out/$f"; then
+      mkdir -p "$(dirname "$out/$f")" || return 1
+      mv -f "$new/$f" "$out/$f" || return 1
+    fi
+  done
+  rm -rf "$new"
+}
+
 # Does the group need regenerating? $1 = stamp, $2 = the input list,
 # the rest = files to compare with the stamp (inputs and outputs).
 stale() {
@@ -180,13 +196,15 @@ $libdir/$b.schema.scm"
   echo "gen-types: $dir"
   # shellcheck disable=SC2086
   run_ychr check --Werror $inputs || return 1
+  rm -rf "$new"
   for f in $own; do
     b=${f##*/}
     b=${b%.chr}
     # shellcheck disable=SC2086
     run_ychr scheme-types --ground --schema --all --no-check \
-      -m "$b" -d "$out" $inputs || return 1
+      -m "$b" -d "$new" $inputs || return 1
   done
+  install_new || return 1
   echo "$inputs" >"$st"
 }
 
@@ -208,7 +226,7 @@ gen_program() {
   # arguments at the same time: a spec has spaces, so split on
   # newlines only.
   list=$inputs
-  set -- compile -t scheme --no-check -n "$name" -d "$out"
+  set -- compile -t scheme --no-check -n "$name" -d "$new"
   IFS=$nl
   for spec in $imports; do
     list="$list$nl--import $spec"
@@ -220,8 +238,10 @@ gen_program() {
     return 0
   fi
   echo "gen-types: program $name"
+  rm -rf "$new"
   # shellcheck disable=SC2086
   run_ychr "$@" $inputs || return 1
+  install_new || return 1
   echo "$list" >"$st"
 }
 

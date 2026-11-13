@@ -1,10 +1,11 @@
 ;;; tests/run.ss and tools/build.ss, run as separate processes.
 (import (chezscheme) (tests harness) (tests unit-util))
 
-;; Runs a command with output in build/out.txt. Returns (list status text).
+;; Runs a command. Returns (list status output), with stdout and stderr
+;; in one string.
 (define (run-cmd cmd)
-  (let ([status (system (string-append cmd " >build/out.txt 2>&1"))])
-    (list status (slurp "build/out.txt"))))
+  (let-values ([(status out err) (run-capture cmd)])
+    (list status (string-append out err))))
 
 (let ([r (run-cmd (string-append
                    (scheme-command) " --program tests/run.ss"
