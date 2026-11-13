@@ -1,0 +1,39 @@
+% The checker's entry point. checker/session.sls opens a session and
+% tells check_library once per library.
+%
+% For now it only counts the top-level defines, logs the count through
+% a host call, and returns it. This proves the path Scheme -> CHR ->
+% host function -> Scheme. The real checker replaces it.
+:- module(checker, [check_library/3]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(check_diag).
+
+% check_library(Library, Diags, Iface): Library is a ground sx library.
+% Diags and Iface are unbound on entry; the rule binds them.
+% Iface is an int placeholder (the define count) until S04.T04 adds a
+% real interface type. Then this signature changes.
+:- chr_constraint check_library(library, list(diag), int).
+
+% How many top-level defines a body has.
+:- function count_defines(list(at(top))) -> int.
+count_defines([]) -> 0.
+count_defines([at(_, top_define(_)) | T]) -> 1 + count_defines(T).
+count_defines([_ | T]) -> count_defines(T).
+
+% Logs Label and N, returns N. A typed wrapper over the host call,
+% see checker/hosts.sls.
+:- function logged(string, int) -> int.
+logged(Label, N) -> host:vhc_log(Label, N).
+
+% A warning for a library with no defines. Test-only: it shows that a
+% diag built here can be read back in Scheme. Removed in S04.
+:- function hello_diags(string, int) -> list(diag).
+hello_diags(File, 0) ->
+    [diag(warning, loc(File, 0, 0), bad_library, "no definitions", [])].
+hello_diags(_, _) -> [].
+
+check_library(library(File, _, _, _, Body), Diags, Iface) <=>
+    N is count_defines(Body),
+    Iface is logged("definitions", N),
+    Diags is hello_diags(File, N).

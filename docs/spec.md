@@ -397,7 +397,8 @@ YCHR's Scheme backend):
   the renamer interned, behind a function
   (`:- function arrow_name() -> symbol.`), and is compared with `==`
   in a guard. No literal symbols in the typechecker's source. The
-  host call needs §12, requirement 10;
+  host function comes in with `ychr compile --import` (§12,
+  requirement 10);
 - the store can index a constraint argument that is a symbol, a
   number, a string, a boolean or a ground term, whatever its declared
   type, so lookups by name are indexed (once 16 constraints of the
@@ -3109,7 +3110,7 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
 7. Performance: indexes on lookups by `Name` (symbols and numbers are indexed, §2.3; their cost is not measured); cost profile of large stores; behaviour of the refined-semantics "else" idiom under load.
 8. Whatever the spikes reveal.
 9. **Ground mode for generated `chr_type` libraries** (D81). **Implemented** (YCHR commit `4824bb2e`, "scheme-types --ground: libraries without deref", #107; a later commit, "Functor types", #108, has not been examined here); documented in YCHR's `docs/reference/scheme-types.md`. `ychr scheme-types --ground` emits a library with the same exported names whose predicates and accessors do not dereference, for clients that guarantee ground terms; with `--checked` it raises on any variable, which is the debug check of D80; a runtime `ground?` predicate checks whole structures at the boundary. All of VHC's Scheme phases use it (every value they see is ground, D80); only the typechecker's compiled CHR code handles variables. Measured on Chez 10.3.0 on a 2.45-million-node expression tree, against one native sealed record type per constructor: the dereferencing library is 6.0× slower on a traversal and 4.9× on a rewrite; the ground library 1.25× and 1.12×; both use 26% more memory for that tree (the functor word). **For VHC the contract is the generated interface** (constructors, predicates, accessors, updates), which does not change: YCHR is free to improve the representation behind it (one idea: the functor in the record type, which would match native records in size and in constructor tests). Core, the IR and interfaces therefore stay `chr_type`s (D71), with no native-record variant on the VHC side.
-10. **Imports for host calls in the Scheme backend** (D128). **Not implemented.** A `host:` call to a name YCHR does not know compiles to a call of that Scheme name, but the generated library imports only `(rnrs)` and `(ychr runtime)`, and `ychr compile` has no option to add an import: loading the library fails with an unbound identifier (checked on Chez). Needed: a list of Scheme libraries for the generated library to import. With the import added by hand, a host function that returns or takes a Scheme symbol works. The typechecker depends on it for wired-in names (§2.3) and the lazy loader (§10.4).
+10. **Imports for host calls in the Scheme backend** (D128). **Implemented** (YCHR commit `8d8e9977`: `ychr compile -t scheme --import SPEC`, repeatable; each spec is added to the generated library's imports). Checked on Chez by M0/S01.T05: the Makefile passes `(only (checker hosts) vhc_log)` to `ychr compile` through `tools/gen-types.sh --import`. Why it's needed: a `host:` call to a name YCHR does not know compiles to a call of that Scheme name, so the generated library must import it, or loading fails with an unbound identifier. The typechecker depends on it for wired-in names (§2.3) and the lazy loader (§10.4).
 
 ## 13. Spikes and risks
 

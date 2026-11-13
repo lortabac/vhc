@@ -3,10 +3,12 @@
   (export slurp contains? scheme-command)
   (import (chezscheme))
 
-  ;; The whole text of a file.
+  ;; The whole text of a file. "" for an empty file.
   (define (slurp path)
     (call-with-input-file path
-      (lambda (p) (get-string-all p))))
+      (lambda (p)
+        (let ([s (get-string-all p)])
+          (if (eof-object? s) "" s)))))
 
   ;; Does str have sub in it?
   (define (contains? str sub)

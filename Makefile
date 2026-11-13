@@ -12,7 +12,8 @@ GEN_TIMEOUT ?= 120
 #   .::build/obj            our sources, objects in build/obj
 #   build/gen               generated sources and their objects
 #   $(YCHR_DIR)/scheme::build/ychr-rt   YCHR runtime, objects in build/ychr-rt
-# Paths must not have spaces, colons or quotes.
+# Paths must not have spaces, colons or quotes. bin/vhc-check uses the
+# same three roots.
 LIBDIRS := .::build/obj:build/gen:$(YCHR_DIR)/scheme::build/ychr-rt
 CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 
@@ -27,6 +28,11 @@ SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) 
 CHR_GROUPS := checker $(sort $(shell find tests -type d -name chr 2>/dev/null))
 CHR := $(wildcard chr/*.chr) $(foreach g,$(CHR_GROUPS),$(wildcard $(g)/*.chr))
 GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
+
+# This group is also compiled to a CHR program, (ychr generated
+# $(CHR_PROG)). Its host functions come from (checker hosts).
+CHR_PROG := checker
+GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
 .PHONY: all build tools test check ci clean
 
@@ -48,9 +54,12 @@ build: tools
 	fi
 	@mkdir -p build/obj build/gen build/ychr-rt
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
-	  sh tools/gen-types.sh build/gen chr $(CHR_GROUPS)
+	  sh tools/gen-types.sh --program $(CHR_PROG) \
+	  --import '(only (checker hosts) vhc_log)' \
+	  build/gen chr $(CHR_GROUPS)
 	$(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
-	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS)
+	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \
+	  $(GEN_PROGS)
 
 test: build
 	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' YCHR_DIR='$(YCHR_DIR)' \
@@ -59,6 +68,7 @@ test: build
 	  --program tests/run.ss $(TESTS)
 
 # Not bin/vhc-check on purpose: when that prints ok, this would look green.
+# Since S01.T05 bin/vhc-check prints ok, but it checks nothing.
 check:
 	@echo "checker not built yet" >&2; exit 1
 

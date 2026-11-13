@@ -1,0 +1,4 @@
+% A program with one host call, for the --program tests.
+:- module(chr_prog, [p/1]).
+:- chr_constraint p/1.
+p(X) <=> host:vhc_test(X).
