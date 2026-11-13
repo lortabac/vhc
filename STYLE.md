@@ -12,7 +12,7 @@ excluded from checking (or opt-in), and may break the checker rules where it
 has to.
 
 The checker isn't written yet. Its rules for pairs, `opt`, `void`,
-narrowing, `guard` and `match` are in `docs/spec.md` §2.3 (D127).
+narrowing, `guard` and `match` are in `docs/spec.md` §2.3 (D127, D128).
 
 ## Simplicity over cleverness
 
@@ -32,8 +32,8 @@ Scheme makes cleverness cheap. Stay away from it:
 - **No `call/cc`, `dynamic-wind` or `eval`** in compiler code. They belong to
   the runtime, and to the pieces whose job is to evaluate code (REPL,
   Template Haskell).
-- **No `apply` on data.** `(apply f args)` is for forwarding a rest argument.
-  Its extra arguments are `any` for the checker.
+- **No `apply` on data.** `(apply f args)` is for forwarding a list to a
+  function with a rest parameter. The checker accepts nothing else.
 
 ## Write for the checker
 
@@ -54,15 +54,24 @@ code has to be typeable:
   their value is `void`, so don't use it.
 - **`cond` and `case` end with `else`.** Without it they also fall through
   to void, and the checker rejects them.
-- **No `any`** unless the value really is untyped. `any` has to be declared,
-  and each declaration is a hole in the checking.
-- **Quasiquote is for generated code.** A quoted list and a quasiquote build
-  a `datum`, an opaque s-expression (`'foo` is just a symbol). Use them in codegen. Don't build compiler
-  data with them, and don't take a `datum` apart with `car`/`cdr` to recover
-  information: keep it in a typed value until the last step.
+- **No `any`** unless the value really is untyped. `any` is an opaque type:
+  the only way in and out is `unsafe-cast` from `(vhc std)`, and each call
+  is a hole in the checking.
+- **Only top-level functions are polymorphic.** A local helper (`let`,
+  internal `define`, named `let`) has one type. If you need it at two
+  types, move it to the top level.
+- **Only the listed forms.** The checker rejects a form it doesn't know
+  (`do`, `define-syntax`, `delay`, …) and a name it has no type for.
+- **Quote is data, quasiquote is generated code.** A quote is typed like
+  the data it builds: `'foo` is a symbol, `'(+ - *)` a list of symbols,
+  `'((a . 1) (b . 2))` a list of pairs. Mixed elements are rejected. A
+  quasiquote always builds a `datum`, an opaque s-expression, even with no
+  unquote in it. Use it in codegen only. Don't build compiler data with it,
+  and don't try to take a `datum` apart to recover information: keep it in
+  a typed value until the last step.
 
 If the checker rejects code that looks right, fix the code or the checker.
-Don't hide the code behind `any`.
+Don't hide the code behind `unsafe-cast`.
 
 ## Make invalid states unrepresentable
 
@@ -106,12 +115,13 @@ parameters that stays private to its library:
 ```
 
 - Use the short form above, so the names are the standard ones: `make-job`,
-  `job?`, `job-id`, `job-state-set!`.
+  `job?`, `job-id`, `job-state-set!`. The checker only accepts the clauses
+  `fields` and `sealed`.
 - No `parent`: the checker has no subtyping. `(sealed #t)` then costs
   nothing and makes `job?` cheaper.
 - Fields are immutable by default. Mark `mutable` only the ones that need it.
 - Define records at the top level of a library. Inside a function, each call
-  would create a new type.
+  would create a new type, and the checker rejects it.
 
 Prefer records over pairs and lists for product types. Field names document
 the code. Pairs are fine for structural things: an association list, a local
@@ -121,6 +131,7 @@ only.
 
 ```scheme
 (define env (list (pair 'x 1) (pair 'y 2)))  ; list(pair(symbol, number))
+(define env2 '((x . 1) (y . 2)))             ; the same type
 (let ([p (assq 'x env)])
   (if p (snd p) 0))
 ```
@@ -159,6 +170,18 @@ the checker should point at every `match` that needs a new case.
 
 Plain accessors are fine on a type with one constructor.
 
+`match` also takes lists and pairs apart, and checks that no case is
+missing:
+
+```scheme
+(match bindings
+  [() …]
+  [(cons (pair name ty) rest) …])
+```
+
+There is no `(list a b)` pattern: nest `cons`. `null?` with `car` and `cdr`
+is still fine for a simple loop.
+
 ## `#f` as "nothing"
 
 A value that may be missing is an `opt`: the value or `#f`. This is what
@@ -190,10 +213,19 @@ anything else is fine, but narrows nothing. Bind first, then test:
 Narrowing works through `if`, `when`, `unless`, `cond`, `and` and `not`.
 In a `cond`, a clause knows the earlier tests failed, so
 `(cond [(not ty) …] [else (instantiate ty)])` works. `(or x default)` works
-too, and so does `cond`'s `=>`. A variable that is `set!` is never narrowed.
+too, and so does `cond`'s `=>`. `(assert ty)` narrows `ty` for the rest of
+the body. A variable that is `set!` is never narrowed.
+
+A function that only tests its argument takes a boolean:
+`(define (opt->list x) (if x (list x) '()))` is inferred as taking a `bool`,
+and the error shows up at the caller. Helpers that work on any `opt` go in
+`(vhc std)`.
 
 Don't put a value that can be `#f` in an `opt` (an optional boolean): you can't
-tell "missing" from "false". The checker doesn't catch it. Use a sum type.
+tell "missing" from "false". The checker rejects an `opt` of a `bool`, an
+`opt`, a `datum` or an `any` when it sees one, but it can't see inside a
+polymorphic function. Use a sum type. For a table used as a set, test with
+`hashtable-contains?`.
 
 ## Errors as data
 
@@ -290,7 +322,8 @@ hash table filled by one pass, an accumulator in a loop. Rules:
   real variadic functions.
 - Multiple values (`values`, `let-values`) are fine for a helper that
   returns two or three things to a nearby caller. When the group travels
-  further, make it a record.
+  further, make it a record. Multiple values can't be stored or passed
+  through a generic function: the checker rejects it.
 
 **Equality.** Pick the narrowest test that is right:
 
