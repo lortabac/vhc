@@ -1,0 +1,4 @@
+#!/usr/bin/env -S scheme --script
+;;; The checker is not built yet.
+(display "checker not built yet\n" (current-error-port))
+(exit 1)
