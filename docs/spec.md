@@ -52,7 +52,8 @@
 > gaps settled: pairs, building `opt`, `void`, refinement, `guard`,
 > `match`, D127), 2026-11-13 (Scheme-checker review: no graduality,
 > generalization, deferred constraints, typed quotes, schema types,
-> YCHR requirement 10, D128), 2026-11-13 (`(vhc std)` for M0, D129).
+> YCHR requirement 10, D128), 2026-11-13 (`(vhc std)` for M0, D129;
+> YCHR requirements 4 and 10 implemented).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -3104,7 +3105,9 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
     - it is a **generic, reusable YCHR feature**: naming of the library, the procedures and the uids follows YCHR's own documented rules, with no VHC-specific conventions; VHC only invokes it.
     - Rejected: one record type per constructor (terms no `chr_type` declares would still need a generic compound, so two representations in the runtime).
 3. A one-way matching (subsumption) primitive, for instance resolution.
-4. Unification for types: an occurs-check variant; cost profile of the observer machinery on large terms (observer lists currently use `append`, and binding to a compound term walks it).
+4. Unification for types.
+    - **Occurs check: implemented** (YCHR commit `db8b9b39`, "unifiable_with_occurs_check/2", #111). `unifiable_with_occurs_check(X, Y)` is a test: it binds nothing, wakes no constraint and never raises. The checker uses it as a guard, with a plain `X = Y` first in the body: when the test holds, `=` can't fail and can't build a cycle; when it fails, both sides stay as they were and the checker reports one error. The same commit fixes Scheme `unify` on equal floats.
+    - **Open:** the cost profile of the observer machinery on large terms (observer lists use `append`, and binding to a compound term walks it). Measured with H5 (§2.1) before deciding.
 5. ~~Thread safety of sessions~~ Not required: parallel builds use worker processes (§10.7, D39). Sessions without global state (e.g. the trail) remain nice to have.
 6. `fasl` serialization of terms: nongenerative, versioned record types for compounds and variables (`ychr:compound2:1`, …, `ychr:var:1`). **Implemented** with requirement 2: a ground term written with `fasl-write` reads back in another process. Only ground terms (after `deep-deref`) are meaningful outside their session.
 7. Performance: indexes on lookups by `Name` (symbols and numbers are indexed, §2.3; their cost is not measured); cost profile of large stores; behaviour of the refined-semantics "else" idiom under load.
