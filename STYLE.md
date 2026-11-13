@@ -71,8 +71,10 @@ code has to be typeable:
   `'((a 1 2))` is one of them: build an alist of lists with `pair`. A
   quasiquote always builds a `datum`, an opaque s-expression, even with no
   unquote in it. Use it in codegen only. Don't build compiler data with it,
-  and don't try to take a `datum` apart to recover information: keep it in
-  a typed value until the last step.
+  and don't take a `datum` apart to recover information: keep it in a typed
+  value until the last step. A codegen helper takes a `datum`: pass a symbol
+  as `` `,name ``. The `datum-…` readers of `(vhc std)` are for code that
+  reads s-expressions from a file (sources, schemas).
 
 If the checker rejects code that looks right, fix the code or the checker.
 Don't hide the code behind `unsafe-cast`.
@@ -106,11 +108,12 @@ There are two ways to define a type (spec §2.3, D71).
 Required for every sum type, every type with parameters, and every type
 shared between components (AST, Core, IR, interfaces, diagnostics). The
 generated names are fixed: `make-C`, `C?`, `C-field`, `C-with-field`, and
-`T-type?` for the whole type. Label the fields: without labels the accessors
+`T-type?` for the whole type. A constructor with no arguments is the plain
+value `C`, with no `make-C`. Label the fields: without labels the accessors
 are `C-1`, `C-2`, …
 
 **`define-record-type`**, for a record with one constructor and no type
-parameters that stays private to its library:
+parameters that is not shared between components:
 
 ```scheme
 (define-record-type job
@@ -172,7 +175,12 @@ that can never match. A catch-all is `[else …]`, as the last clause. Avoid it
 when listing the constructors is feasible: when someone adds a constructor,
 the checker should point at every `match` that needs a new case.
 
-Plain accessors are fine on a type with one constructor.
+Plain accessors are for a type with one constructor. On a type with several,
+the checker has no type for them: they don't check the constructor, and
+would read a wrong field.
+
+A bare constructor name in a pattern is rejected, so a forgotten pair of
+parens can't turn into a variable that matches everything.
 
 `match` also takes lists and pairs apart, and checks that no case is
 missing:
@@ -214,11 +222,20 @@ anything else is fine, but narrows nothing. Bind first, then test:
       (unbound-error name)))
 ```
 
-Narrowing works through `if`, `when`, `unless`, `cond`, `and` and `not`.
+Narrowing works through `if`, `when`, `unless`, `cond`, `and`, `or` and `not`.
 In a `cond`, a clause knows the earlier tests failed, so
 `(cond [(not ty) …] [else (instantiate ty)])` works. `(or x default)` works
 too, and so does `cond`'s `=>`. `(assert ty)` narrows `ty` for the rest of
 the body. A variable that is `set!` is never narrowed.
+
+A few things to know:
+
+- `(unless b (error …))` doesn't narrow `b` for what follows. Write
+  `(let ([b (or (assq k env) (error …))]) (snd b))`, or `(assert b)`.
+- `(and p (snd p))` is rejected when `snd p` is not a boolean or an `opt`:
+  the result may be `#f`. Write `(and p (some (snd p)))`.
+- A predicate must return a boolean: `(filter (lambda (x) (memq x live)) xs)`
+  is rejected. Use `some?` from `(vhc std)`: `(some? (memq x live))`.
 
 A function that only tests its argument takes a boolean:
 `(define (opt->list x) (if x (list x) '()))` is inferred as taking a `bool`,
@@ -265,7 +282,7 @@ hash table filled by one pass, an accumulator in a loop. Rules:
   session, a pass) and passed down. The counter for fresh names lives there
   too. For context that many functions read, a parameter is fine
   (`make-parameter`, set with `parameterize`, never by calling it with an
-  argument).
+  argument: the checker rejects it).
 - **Arguments are not evaluated left to right.** Chez picks the order, for
   the arguments of a call and for the bindings of a `let`. So
   `(list (next-token! p) (next-token! p))` may read the tokens backwards.
@@ -297,7 +314,8 @@ hash table filled by one pass, an accumulator in a loop. Rules:
   real names.
 - **Don't shadow primitives.** Scheme lets you call an argument `list`,
   `string`, `length` or `vector`, and then the function is gone in that
-  scope. Use `xs`, `names`, `str`, `len`, `vec`.
+  scope. Use `xs`, `names`, `str`, `len`, `vec`. The checker rejects a
+  variable named like a form (`when`, `match`) or a constructor.
 
 ## Functions and control flow
 
