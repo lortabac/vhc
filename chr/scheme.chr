@@ -1,0 +1,45 @@
+% Scheme types that CHR code can name but not build or take apart.
+% All are opaque: the values live on the Scheme side. This module is a
+% schema only. Its generated library is empty.
+:- module(scheme, [
+    type(symbol/0), type(char/0), type(number/0), type(opt/1),
+    type(pair/2), type(box/1), type(vector/1), type(hashtable/2),
+    type(datum/0), type(void/0), type(condition/0), type(parameter/1),
+    type(textual_port/0), type(binary_port/0), type(annotation/0),
+    type(source_object/0), type(sfd/0)
+]).
+
+% A Scheme symbol.
+:- opaque_type symbol.
+% A Scheme character.
+:- opaque_type char.
+% Any Scheme number: fixnum, bignum, flonum, ratnum, ...
+:- opaque_type number.
+% A value or #f. In Scheme, #f means "none".
+:- opaque_type opt(X).
+% A Scheme pair (cons cell) with a car of type A and a cdr of type B.
+:- opaque_type pair(A, B).
+% A Scheme box.
+:- opaque_type box(X).
+% A Scheme vector.
+:- opaque_type vector(X).
+% A Scheme hashtable with keys K and values V.
+:- opaque_type hashtable(K, V).
+% An s-expression: the output of the reader, or generated code.
+:- opaque_type datum.
+% The value of expressions that return nothing useful.
+:- opaque_type void.
+% A Scheme condition object.
+:- opaque_type condition.
+% A Scheme parameter (make-parameter) holding X.
+:- opaque_type parameter(X).
+% A textual port.
+:- opaque_type textual_port.
+% A binary port.
+:- opaque_type binary_port.
+% A Chez annotation: a datum with its source position.
+:- opaque_type annotation.
+% A Chez source object: file and character positions.
+:- opaque_type source_object.
+% A Chez source-file-descriptor.
+:- opaque_type sfd.

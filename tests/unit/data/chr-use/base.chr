@@ -1,0 +1,3 @@
+% A module that another module uses.
+:- module(base, [type(thing/0)]).
+:- opaque_type thing.

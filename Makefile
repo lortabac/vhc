@@ -4,6 +4,7 @@ YCHR_DIR ?= /home/lorenzo/Development/ychr
 TIMEOUT ?= timeout -k 10
 BUILD_TIMEOUT ?= 600
 TEST_TIMEOUT ?= 600
+GEN_TIMEOUT ?= 120
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -18,6 +19,14 @@ CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 # GNU make has no **, so use find.
 SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) \
        tests/harness.sls tests/unit-util.sls
+
+# .chr files. chr/ is shared: every group sees it. A group is checker/ or
+# any dir named chr under tests/. The file name is the module name, and
+# module names must be unique (tools/gen-types.sh checks). Generated
+# libraries are (ychr ground-types NAME), under build/gen.
+CHR_GROUPS := checker $(sort $(shell find tests -type d -name chr 2>/dev/null))
+CHR := $(wildcard chr/*.chr) $(foreach g,$(CHR_GROUPS),$(wildcard $(g)/*.chr))
+GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 
 .PHONY: all build tools test check ci clean
 
@@ -38,11 +47,14 @@ build: tools
 	  mkdir -p build; echo "$$new" > build/.toolchain; \
 	fi
 	@mkdir -p build/obj build/gen build/ychr-rt
+	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+	  sh tools/gen-types.sh build/gen chr $(CHR_GROUPS)
 	$(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
-	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)'
+	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS)
 
 test: build
 	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' YCHR_DIR='$(YCHR_DIR)' \
+	  YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
