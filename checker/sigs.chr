@@ -1,0 +1,39 @@
+% The types of imported names, as facts of the session. Scheme builds
+% them ((checker sigs) for the signature tables, (checker schema) for
+% schemas) and tells them with tell_sigs.
+%
+% Note [Signature facts]
+% Scheme tells the facts once per library, before check_library:
+% - sig(O, N, Sigs) for a name N with origin O (as in ref_global(O, N)):
+%   N is the name in its library, before prefix and rename. Sigs has
+%   one type per argument count; most names have one.
+% - con_sig(M, C, T) for constructor C of the schema of module M (as in
+%   p_con), so a pattern finds its field types with one lookup.
+% Both are ground: t_gen markers, no unbound variables. So the store
+% indexes them, and they get no observers (no variable to wake on).
+% They are passive: rules look them up and never fire on them.
+% tell_sigs takes the facts as a list, so Scheme makes one call per
+% library and not one per name (YCHR typechecker/walk.chr does the
+% same with tell_decls).
+:- module(sigs, [type(sig_fact/0), sig/3, con_sig/3, tell_sigs/1]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(ty).
+
+% One fact, as data. sf_value is a sig, sf_con a con_sig. sf_con's
+% scheme is Fields → Type, as a t_fun with no rest (() → Type when
+% there are no fields).
+:- chr_type sig_fact ---> sf_value(origin :: origin, name :: symbol,
+                                   sigs :: list(ty))
+                        ; sf_con(module :: symbol, con :: symbol,
+                                 scheme :: ty).
+
+% sig(Origin, Name, Sigs) and con_sig(Module, Con, Scheme): see Note
+% [Signature facts]. tell_sigs(Facts) tells each fact of the list.
+:- chr_constraint sig(origin, symbol, list(ty)),
+                  con_sig(symbol, symbol, ty),
+                  tell_sigs(list(sig_fact)).
+
+tell_sigs([]) <=> true.
+tell_sigs([sf_value(O, N, S) | Fs]) <=> sig(O, N, S), tell_sigs(Fs).
+tell_sigs([sf_con(M, C, T) | Fs]) <=> con_sig(M, C, T), tell_sigs(Fs).

@@ -6,11 +6,12 @@
 % host function -> Scheme. The real checker replaces it.
 :- module(checker, [
     check_library/3, ty_text_of/2, res_text_of/2, instantiate_to/2,
-    generalize_to/3
+    generalize_to/3, sig_of/3, con_sig_of/3
 ]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
+:- use_module(sigs).
 :- use_module(ty).
 :- use_module(ty_print).
 :- use_module(unify).
@@ -53,3 +54,13 @@ ty_text_of(T, S) <=> S is ty_text(T).
 res_text_of(R, S) <=> S is res_text(R).
 instantiate_to(Scheme, T) <=> T is instantiate(Scheme).
 generalize_to(T, Vs, Scheme) <=> Scheme is generalize(T, Vs).
+
+% Test only: read back the sig and con_sig facts, for
+% tests/unit/sigs.ss. Each binds its last argument: the sigs (or [T]
+% for a con_sig), or [] when there is no fact.
+:- chr_constraint sig_of(origin, symbol, list(ty)),
+                  con_sig_of(symbol, symbol, list(ty)).
+sig(O, N, S) \ sig_of(O, N, R) <=> R = S.
+sig_of(_, _, R) <=> R = [].
+con_sig(M, C, T) \ con_sig_of(M, C, R) <=> R = [T].
+con_sig_of(_, _, R) <=> R = [].

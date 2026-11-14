@@ -1,7 +1,7 @@
 ;;; Small helpers that many checker libraries use. No checker imports
 ;;; here, so anyone can import it.
 (library (checker util)
-  (export syn-symbol syn-items symbol-join error-diag append-lists)
+  (export syn-symbol syn-items symbol-join error-diag append-lists map-in-order)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -30,4 +30,9 @@
 
   ;; The lists of xss, one after the other.
   (define (append-lists xss)
-    (fold-right append '() xss)))
+    (fold-right append '() xss))
+
+  ;; Like map with one list, but calls f from left to right. For an f
+  ;; that reads files or raises: the first error is the first in order.
+  (define (map-in-order f xs)
+    (reverse (fold-left (lambda (acc x) (cons (f x) acc)) '() xs))))

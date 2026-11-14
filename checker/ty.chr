@@ -39,14 +39,12 @@
 :- use_module(scheme).
 
 % A type. The built-in types of spec 2.3 have their own constructors,
-% so rules can match them in heads. t_con is a type of a schema
-% (module and type name, with its arguments). t_opaque is any other
-% named opaque type (sfd, annotation, session, ...): two are the same
-% type only if module and name are equal (spec 2.3, "by its qualified
-% name"), but it prints bare. The opaque types of chr/scheme.chr have
-% module scheme, whatever file names them. A name declared opaque in a
-% signature table has the table's library as its module, as one
-% symbol.
+% so rules can match them in heads. t_con is a schema type (module,
+% name, args), opaque or not. t_opaque is an opaque type of
+% chr/scheme.chr (module scheme) or of a signature table (module: the
+% table's library as one symbol). Two t_opaque are equal only if module
+% and name are (spec 2.3); it prints bare. See Note [Schema types] in
+% (checker schema).
 % t_rec is a private record of a library, by name (nominal). t_gen is
 % a generalized variable, see Note [Type variables].
 :- chr_type ty ---> t_number

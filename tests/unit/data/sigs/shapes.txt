@@ -1,0 +1,69 @@
+red : shapes:color
+red? : shapes:color → bool
+con red : () → shapes:color
+green : shapes:color
+green? : shapes:color → bool
+con green : () → shapes:color
+blue : shapes:color
+blue? : shapes:color → bool
+con blue : () → shapes:color
+color-type? : α → bool
+make-point : number number → shapes:point
+point? : shapes:point → bool
+point-x : shapes:point → number
+point-y : shapes:point → number
+point-with-x : shapes:point number → shapes:point
+point-with-y : shapes:point number → shapes:point
+con point : number number → shapes:point
+point-type? : α → bool
+dot : shapes:shape
+dot? : shapes:shape → bool
+con dot : () → shapes:shape
+make-circle : shapes:point number → shapes:shape
+circle? : shapes:shape → bool
+con circle : shapes:point number → shapes:shape
+make-square : shapes:point number → shapes:shape
+square? : shapes:shape → bool
+con square : shapes:point number → shapes:shape
+make-rect : shapes:point number number → shapes:shape
+rect? : shapes:shape → bool
+con rect : shapes:point number number → shapes:shape
+make-group : shapes:color list(shapes:shape) → shapes:shape
+group? : shapes:shape → bool
+con group : shapes:color list(shapes:shape) → shapes:shape
+shape-type? : α → bool
+leaf : shapes:tree(α)
+leaf? : shapes:tree(α) → bool
+con leaf : () → shapes:tree(α)
+make-node : shapes:tree(α) α shapes:tree(α) → shapes:tree(α)
+node? : shapes:tree(α) → bool
+con node : shapes:tree(α) α shapes:tree(α) → shapes:tree(α)
+tree-type? : α → bool
+make-wide : number number number number number number number number number → shapes:wide
+wide? : shapes:wide → bool
+wide-a : shapes:wide → number
+wide-b : shapes:wide → number
+wide-c : shapes:wide → number
+wide-d : shapes:wide → number
+wide-e : shapes:wide → number
+wide-f : shapes:wide → number
+wide-g : shapes:wide → number
+wide-h : shapes:wide → number
+wide-i : shapes:wide → number
+wide-with-a : shapes:wide number → shapes:wide
+wide-with-b : shapes:wide number → shapes:wide
+wide-with-c : shapes:wide number → shapes:wide
+wide-with-d : shapes:wide number → shapes:wide
+wide-with-e : shapes:wide number → shapes:wide
+wide-with-f : shapes:wide number → shapes:wide
+wide-with-g : shapes:wide number → shapes:wide
+wide-with-h : shapes:wide number → shapes:wide
+wide-with-i : shapes:wide number → shapes:wide
+con wide : number number number number number number number number number → shapes:wide
+wide-type? : α → bool
+make-pt : number number → shapes:pos
+pt? : shapes:pos → bool
+pt-1 : shapes:pos → number
+pt-2 : shapes:pos → number
+con pt : number number → shapes:pos
+pos-type? : α → bool

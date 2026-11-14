@@ -1,0 +1,134 @@
+make-num : number → sample_core:lit
+num? : sample_core:lit → bool
+con num : number → sample_core:lit
+make-str : string → sample_core:lit
+str? : sample_core:lit → bool
+con str : string → sample_core:lit
+make-ch : char → sample_core:lit
+ch? : sample_core:lit → bool
+con ch : char → sample_core:lit
+make-truth : bool → sample_core:lit
+truth? : sample_core:lit → bool
+con truth : bool → sample_core:lit
+make-sym : symbol → sample_core:lit
+sym? : sample_core:lit → bool
+con sym : symbol → sample_core:lit
+lit-type? : α → bool
+add : sample_core:op
+add? : sample_core:op → bool
+con add : () → sample_core:op
+sub : sample_core:op
+sub? : sample_core:op → bool
+con sub : () → sample_core:op
+mul : sample_core:op
+mul? : sample_core:op → bool
+con mul : () → sample_core:op
+less : sample_core:op
+less? : sample_core:op → bool
+con less : () → sample_core:op
+num_eq : sample_core:op
+num_eq? : sample_core:op → bool
+con num_eq : () → sample_core:op
+op-type? : α → bool
+make-lit : sample_core:lit → sample_core:expr
+lit? : sample_core:expr → bool
+con lit : sample_core:lit → sample_core:expr
+make-ref : symbol box(number) → sample_core:expr
+ref? : sample_core:expr → bool
+con ref : symbol box(number) → sample_core:expr
+make-prim : sample_core:op list(sample_core:expr) → sample_core:expr
+prim? : sample_core:expr → bool
+con prim : sample_core:op list(sample_core:expr) → sample_core:expr
+make-app : sample_core:expr list(sample_core:expr) → sample_core:expr
+app? : sample_core:expr → bool
+con app : sample_core:expr list(sample_core:expr) → sample_core:expr
+make-lam : opt(symbol) list(symbol) sample_core:expr → sample_core:expr
+lam? : sample_core:expr → bool
+con lam : opt(symbol) list(symbol) sample_core:expr → sample_core:expr
+make-branch : sample_core:expr sample_core:expr sample_core:expr → sample_core:expr
+branch? : sample_core:expr → bool
+con branch : sample_core:expr sample_core:expr sample_core:expr → sample_core:expr
+make-local : list(sample_core:binding) sample_core:expr → sample_core:expr
+local? : sample_core:expr → bool
+con local : list(sample_core:binding) sample_core:expr → sample_core:expr
+make-seq : list(sample_core:expr) → sample_core:expr
+seq? : sample_core:expr → bool
+con seq : list(sample_core:expr) → sample_core:expr
+hole : sample_core:expr
+hole? : sample_core:expr → bool
+con hole : () → sample_core:expr
+expr-type? : α → bool
+make-binding : symbol sample_core:expr → sample_core:binding
+binding? : sample_core:binding → bool
+binding-name : sample_core:binding → symbol
+binding-value : sample_core:binding → sample_core:expr
+binding-with-name : sample_core:binding symbol → sample_core:binding
+binding-with-value : sample_core:binding sample_core:expr → sample_core:binding
+con binding : symbol sample_core:expr → sample_core:binding
+binding-type? : α → bool
+make-def : symbol sample_core:expr number → sample_core:def
+def? : sample_core:def → bool
+def-name : sample_core:def → symbol
+def-value : sample_core:def → sample_core:expr
+def-form : sample_core:def → number
+def-with-name : sample_core:def symbol → sample_core:def
+def-with-value : sample_core:def sample_core:expr → sample_core:def
+def-with-form : sample_core:def number → sample_core:def
+con def : symbol sample_core:expr number → sample_core:def
+def-type? : α → bool
+empty : sample_core:slot(α)
+empty? : sample_core:slot(α) → bool
+con empty : () → sample_core:slot(α)
+make-full : α → sample_core:slot(α)
+full? : sample_core:slot(α) → bool
+con full : α → sample_core:slot(α)
+slot-type? : α → bool
+make-program : list(sample_core:def) sample_core:slot(sample_core:expr) number → sample_core:program
+program? : sample_core:program → bool
+program-defs : sample_core:program → list(sample_core:def)
+program-main : sample_core:program → sample_core:slot(sample_core:expr)
+program-forms : sample_core:program → number
+program-with-defs : sample_core:program list(sample_core:def) → sample_core:program
+program-with-main : sample_core:program sample_core:slot(sample_core:expr) → sample_core:program
+program-with-forms : sample_core:program number → sample_core:program
+con program : list(sample_core:def) sample_core:slot(sample_core:expr) number → sample_core:program
+program-type? : α → bool
+ty_num : sample_core:ty
+ty_num? : sample_core:ty → bool
+con ty_num : () → sample_core:ty
+ty_str : sample_core:ty
+ty_str? : sample_core:ty → bool
+con ty_str : () → sample_core:ty
+ty_char : sample_core:ty
+ty_char? : sample_core:ty → bool
+con ty_char : () → sample_core:ty
+ty_bool : sample_core:ty
+ty_bool? : sample_core:ty → bool
+con ty_bool : () → sample_core:ty
+ty_sym : sample_core:ty
+ty_sym? : sample_core:ty → bool
+con ty_sym : () → sample_core:ty
+make-ty_fun : number → sample_core:ty
+ty_fun? : sample_core:ty → bool
+con ty_fun : number → sample_core:ty
+ty_unknown : sample_core:ty
+ty_unknown? : sample_core:ty → bool
+con ty_unknown : () → sample_core:ty
+ty-type? : α → bool
+error : sample_core:severity
+error? : sample_core:severity → bool
+con error : () → sample_core:severity
+warning : sample_core:severity
+warning? : sample_core:severity → bool
+con warning : () → sample_core:severity
+severity-type? : α → bool
+make-diag : sample_core:severity number string → sample_core:diag
+diag? : sample_core:diag → bool
+diag-severity : sample_core:diag → sample_core:severity
+diag-form : sample_core:diag → number
+diag-message : sample_core:diag → string
+diag-with-severity : sample_core:diag sample_core:severity → sample_core:diag
+diag-with-form : sample_core:diag number → sample_core:diag
+diag-with-message : sample_core:diag string → sample_core:diag
+con diag : sample_core:severity number string → sample_core:diag
+diag-type? : α → bool
