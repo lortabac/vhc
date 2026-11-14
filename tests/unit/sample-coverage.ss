@@ -262,6 +262,95 @@
        (pair? (cadr f))
        (exists (lambda (x) (and (pair? x) (eq? (car x) 'define))) (cddr f))))
 
+;;; Helpers for match, tests and bodies
+
+;; The patterns of match form f, but not else.
+(define (match-patterns f)
+  (map car (filter (lambda (c) (and (pair? c) (not (eq? (car c) 'else))))
+                   (elements (cddr f)))))
+
+(define (all-patterns)
+  (apply append (map match-patterns (filter (head? 'match) all-forms))))
+
+;; p, or a list inside it, passes test.
+(define (pattern-has? test p)
+  (or (test p)
+      (and (pair? p) (exists (lambda (q) (pattern-has? test q)) (elements p)))))
+
+(define (some-pattern? test)
+  (exists (lambda (p) (pattern-has? test p)) (all-patterns)))
+
+;; A constructor pattern with a constructor pattern as an argument.
+(define (nested-pattern? p)
+  (and (pair? p) (symbol? (car p)) (exists pair? (elements (cdr p)))))
+
+;; (C): a constructor with no fields.
+(define (nullary-pattern? p)
+  (and (pair? p) (symbol? (car p)) (null? (cdr p))))
+
+;; A (core:app (core:lit _) _) clause, then a (core:app f args) clause,
+;; in a match with no else.
+(define (lit-then-app? f)
+  (let ([ps (match-patterns f)])
+    (define (lit-app? p)
+      (and (list? p) (= (length p) 3) (eq? (car p) 'core:app)
+           (list? (cadr p)) (= (length (cadr p)) 2) (eq? (car (cadr p)) 'core:lit)))
+    (define (any-app? p)
+      (and (list? p) (= (length p) 3) (eq? (car p) 'core:app)
+           (symbol? (cadr p)) (symbol? (caddr p))))
+    (and (= (length ps) (length (cddr f)))
+         (let ([tail (memp lit-app? ps)])
+           (and tail (exists any-app? (cdr tail)) #t)))))
+
+;; The tests of form f: of if, when, unless, assert and cond clauses.
+;; The parts of and, or and not are tests too.
+(define (test-positions f)
+  (define (with-parts t)
+    (if (and (pair? t) (memq (car t) '(and or not)))
+        (cons t (apply append (map with-parts (cdr t))))
+        (list t)))
+  (let ([tests (cond
+                 [(and (memq (car f) '(if when unless assert)) (pair? (cdr f)))
+                  (list (cadr f))]
+                 [(eq? (car f) 'cond)
+                  (map car (filter (lambda (c) (and (pair? c) (not (eq? (car c) 'else))))
+                                   (cdr f)))]
+                 [else '()])])
+    (apply append (map with-parts tests))))
+
+;; A body with (assert x), not last, and x in a later form.
+(define (assert-then-use? f)
+  (let loop ([xs (elements f)])
+    (cond
+      [(or (null? xs) (null? (cdr xs))) #f]
+      [(and (pair? (car xs)) (eq? (caar xs) 'assert) (pair? (cdar xs))
+            (symbol? (cadar xs)))
+       (or (exists (lambda (g) (mentions? g (cadar xs))) (cdr xs))
+           (loop (cdr xs)))]
+      [else (loop (cdr xs))])))
+
+;; (define (f . rest) ... (apply g ... rest) ...).
+(define (rest-define? f)
+  (and (eq? (car f) 'define) (pair? (cdr f)) (pair? (cadr f))
+       (symbol? (cdr (cadr f)))
+       (let ([rest (cdr (cadr f))])
+         (exists (lambda (g)
+                   (and (eq? (car g) 'apply) (eq? (car (last-pair g)) rest)))
+                 (apply append (map forms-in (cddr f)))))))
+
+;; A case-lambda with two clauses, of n and n+1 params.
+(define (optional-case-lambda? f)
+  (let ([ns (map (lambda (c) (length (car c))) (cdr f))])
+    (and (= (length ns) 2) (= (cadr ns) (+ (car ns) 1)))))
+
+;; (define-record-type name (fields ... (mutable x) ...) (sealed #t)).
+(define (mutable-sealed-record? f)
+  (and (= (length f) 4)
+       (let ([clause (caddr f)])
+         (and (pair? clause) (eq? (car clause) 'fields)
+              (exists (lambda (x) (and (pair? x) (eq? (car x) 'mutable))) (cdr clause))))
+       (equal? (cadddr f) '(sealed #t))))
+
 ;;; Rows: each is (name . test). A test that crashes is a FAIL.
 
 ;; Some form passes the test.
@@ -299,13 +388,95 @@
             (head-with? 'let (lambda (f) (and (pair? (cdr f)) (symbol? (cadr f))))))))
    (cons "let*" (lambda () (some-form? (head? 'let*))))
    (cons "internal define"
-         (lambda () (some-form? (head-with? 'define internal-define?))))))
+         (lambda () (some-form? (head-with? 'define internal-define?))))
+   ;; T03
+   (cons "define-record-type with mutable and sealed"
+         (lambda () (some-form? (head-with? 'define-record-type mutable-sealed-record?))))
+   (cons "match with a nested pattern" (lambda () (some-pattern? nested-pattern?)))
+   (cons "_ in a pattern" (lambda () (some-pattern? (lambda (p) (eq? p '_)))))
+   (cons "match with else"
+         (lambda ()
+           (some-form? (head-with? 'match
+                                   (lambda (f)
+                                     (< (length (match-patterns f))
+                                        (length (cddr f))))))))
+   (cons "nullary pattern (C)" (lambda () (some-pattern? nullary-pattern?)))
+   (cons "() pattern" (lambda () (exists null? (all-patterns))))
+   (cons "(cons p q) pattern"
+         (lambda () (some-pattern? (lambda (p) (and (pair? p) (eq? (car p) 'cons))))))
+   (cons "(cons (pair k v) rest) pattern"
+         (lambda ()
+           (some-pattern? (lambda (p)
+                            (and (pair? p) (eq? (car p) 'cons) (pair? (cdr p))
+                                 (pair? (cadr p)) (eq? (car (cadr p)) 'pair))))))
+   (cons "lit app clause, then a generic app clause, no else"
+         (lambda () (some-form? (head-with? 'match lit-then-app?))))
+   (cons "set!" (lambda () (some-form? (head? 'set!))))
+   (cons "assert refines the rest of a body" (lambda () (some-form? assert-then-use?)))
+   (cons "(assert (core:expr-type? ...))"
+         (lambda ()
+           (some-form? (head-with? 'assert
+                                   (lambda (f)
+                                     (and (pair? (cadr f))
+                                          (eq? (car (cadr f)) 'core:expr-type?)))))))
+   (cons "when on a variable"
+         (lambda () (some-form? (head-with? 'when (lambda (f) (symbol? (cadr f)))))))
+   (cons "unless" (lambda () (some-form? (head? 'unless))))
+   (cons "(or x default)"
+         (lambda ()
+           (some-form? (head-with? 'or (lambda (f) (and (= (length f) 3)
+                                                         (symbol? (cadr f))))))))
+   (cons "(or (f a) (f b))"
+         (lambda ()
+           (some-form? (head-with? 'or
+                                   (lambda (f)
+                                     (and (= (length f) 3)
+                                          (pair? (cadr f)) (pair? (caddr f))
+                                          (eq? (car (cadr f)) (car (caddr f)))))))))
+   (cons "or in a test position"
+         (lambda ()
+           (some-form? (lambda (f)
+                         (exists (lambda (t) (and (pair? t) (eq? (car t) 'or)))
+                                 (test-positions f))))))
+   (cons "(or (not x) (p x))"
+         (lambda ()
+           (some-form? (head-with? 'or
+                                   (lambda (f)
+                                     (and (= (length f) 3)
+                                          (pair? (cadr f)) (eq? (car (cadr f)) 'not)
+                                          (symbol? (cadr (cadr f)))
+                                          (mentions? (caddr f) (cadr (cadr f)))))))))
+   (cons "(some? (memq ...))"
+         (lambda ()
+           (some-form? (head-with? 'some?
+                                   (lambda (f)
+                                     (and (pair? (cadr f))
+                                          (eq? (car (cadr f)) 'memq)))))))
+   (cons "case-lambda with an optional argument"
+         (lambda () (some-form? (head-with? 'case-lambda optional-case-lambda?))))
+   (cons "rest parameter and apply to it" (lambda () (some-form? rest-define?)))
+   (cons "(apply string-append ...)"
+         (lambda ()
+           (some-form? (head-with? 'apply (lambda (f) (eq? (cadr f) 'string-append))))))
+   (cons "case on numbers"
+         (lambda () (some-form? (head-with? 'case (case-keys? number?)))))
+   (cons "(void)" (lambda () (some-form? (lambda (f) (equal? f '(void))))))
+   (cons "error with two irritants"
+         (lambda () (some-form? (head-with? 'error (lambda (f) (>= (length f) 5))))))
+   (cons "format with two arguments"
+         (lambda () (some-form? (head-with? 'format (lambda (f) (>= (length f) 4))))))
+   (cons "hashtable keys sorted"
+         (lambda ()
+           (some-form? (head-with? 'sort (lambda (f) (mentions? f 'hashtable-keys))))))))
 
 ;; A row per name that some form must use, as a value or a call.
 (define used-names
   '(datum-symbol datum-number datum-string datum-char datum-pair datum-vector
     datum-null? datum-true? datum-false?
-    assq snd eq? char=? string=?))
+    assq snd eq? char=? string=?
+    ;; T03
+    make-eq-hashtable hashtable-set! hashtable-lookup hashtable-copy hashtable-keys
+    sort set-box! unbox for-each core:binding-with-value = core:hole core:ty_unknown))
 
 (define name-features
   (map (lambda (name)
@@ -381,6 +552,32 @@
            (and (alist-datum? '((a . 1) (b . 2)))
                 (not (alist-datum? '((a 1))))
                 (not (alist-datum? '(a b))))))
+   (cons "pattern-has? looks inside"
+         (lambda ()
+           (and (pattern-has? (lambda (p) (eq? p '_)) '(core:app (core:lit _) args))
+                (not (pattern-has? (lambda (p) (eq? p '_)) '(core:app f args))))))
+   (cons "lit-then-app? wants both clauses and no else"
+         (lambda ()
+           (let ([lit '[(core:app (core:lit l) a) 1]] [app '[(core:app f a) 2]])
+             (and (lit-then-app? (list 'match 'e lit app))
+                  (not (lit-then-app? (list 'match 'e lit)))
+                  (not (lit-then-app? (list 'match 'e app lit)))
+                  (not (lit-then-app? (list 'match 'e lit app '[else 3])))))))
+   (cons "test-positions goes into and, or, not"
+         (lambda ()
+           (and (member '(or a b) (test-positions '(unless (and x (or a b)) 1)))
+                (member 'c (test-positions '(cond [(not c) 1] [else 2])))
+                (null? (test-positions '(list (or a b)))))))
+   (cons "assert-then-use? wants a later use"
+         (lambda ()
+           (and (assert-then-use? '(let () (assert b) (f b)))
+                (not (assert-then-use? '(let () (f b) (assert b))))
+                (not (assert-then-use? '(let () (assert b) (f c)))))))
+   (cons "rest-define? wants apply of the rest"
+         (lambda ()
+           (and (rest-define? '(define (f . xs) (apply g xs)))
+                (not (rest-define? '(define (f . xs) (apply g ys))))
+                (not (rest-define? '(define (f x) (apply g x)))))))
    (cons "not-then-else? wants x in the else"
          (lambda ()
            (and (not-then-else? '(cond [(not x) 1] [else x]))

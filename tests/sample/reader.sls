@@ -16,8 +16,8 @@
   and calls it as soon as it finds a problem. So the readers have an
   effect, and their names end in !. The diagnostics come in source
   order only if the parts of a form are read in order, so callers must
-  sequence reader calls: with let*, or fold-left, which goes left to
-  right. Never with map, or as two arguments of one call: Chez
+  sequence reader calls: with let*, fold-left or map-in-order, which go
+  left to right. Never with map, or as two arguments of one call: Chez
   evaluates the arguments of a call and the bindings of a let in any
   order, and map calls its function in any order too.
   |#
@@ -129,7 +129,7 @@
                         '() ds)))
 
   (define (read-exprs! ds report!)
-    (reverse (fold-left (lambda (acc d) (cons (read-expr! d report!) acc)) '() ds)))
+    (map-in-order (lambda (d) (read-expr! d report!)) ds))
 
   (define (read-expr! d report!)
     (cond
@@ -273,7 +273,7 @@
     (let ([prog
            (let loop ([forms (numbered 1 data)] [defs '()] [main core:empty])
              (cond
-               [(null? forms) (core:make-program (reverse defs) main)]
+               [(null? forms) (core:make-program (reverse defs) main (length data))]
                [else
                 (let* ([form (fst (car forms))]
                        [d (snd (car forms))]

@@ -124,6 +124,12 @@
 
 ;;; Defines and the program
 
+(check-equal! "forms counts every top-level form" '(3 0)
+              (map (lambda (text)
+                     (let-values ([(prog diags) (read-text text)])
+                       (core:program-forms prog)))
+                   '("(define 5 1) 1.5 x" "")))
+
 (check-equal! "define" '(((x 1 1)) none-main ()) (run "(define x 1)"))
 (check-equal! "function define" '(((f (lambda f (a) a) 1)) none-main ())
               (run "(define (f a) a)"))

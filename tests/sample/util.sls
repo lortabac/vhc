@@ -6,7 +6,7 @@
     ;; Slots
     slot-or
     ;; Lists
-    count-if intersperse numbered)
+    count-if intersperse numbered map-in-order)
   (import (chezscheme)
           (vhc match)
           (vhc std)
@@ -27,6 +27,11 @@
     (cond
       [(or (null? xs) (null? (cdr xs))) xs]
       [else (cons (car xs) (cons sep (intersperse sep (cdr xs))))]))
+
+  ;; map, but f is called on the elements in order, so f can report.
+  ;; Chez's map calls f in any order.
+  (define (map-in-order f xs)
+    (reverse (fold-left (lambda (acc x) (cons (f x) acc)) '() xs)))
 
   ;; Each element of xs paired with its number, counting from start:
   ;; (numbered 1 '(a b)) is ((1 . a) (2 . b)).

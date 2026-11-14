@@ -19,9 +19,12 @@
 % + and * take any number of arguments, - at least one, < and = two.
 % Defines see each other, as in a Scheme body. define, lambda, if,
 % let, begin, quote and the OPs are not names: binding one, or using
-% one as a value (a bare +), is a reader error. Two top-level defines
-% of one name, or one name twice in a let, are errors: the renamer
-% reports them.
+% one as a value (a bare +), is a reader error. let is not recursive:
+% its values see the outer scope. The renamer reports: a name with no
+% binder, two top-level defines of one name (the last one wins), one
+% name twice in a let or in a lambda's params, a wrong number of args
+% to an OP or to a known function, and calling a literal. It warns
+% about a param or let name that is never used.
 % A bound name starts with a letter, then has letters, digits and
 % - _ ? ! * / < > =. No dot: the renamer names binders x.1, x.2, ...
 % The reader reports a bad bound name and keeps it. It also reports: a
@@ -62,8 +65,10 @@
 % ref: uses counts the references to the name's binder. The renamer
 % gives every reference to one binder the same box. The reader puts a
 % fresh (box 0) in each.
-% lam: name is the f of (define (f p ...) e), none for a lambda.
-% hole: a form the reader couldn't read. A diagnostic says why.
+% lam: name is the f of (define (f p ...) e), none for a lambda. The
+% renamer keeps the source name.
+% hole: a form the reader couldn't read, or a name the renamer couldn't
+% find. A diagnostic says why.
 :- chr_type expr ---> lit(value :: lit)
                     ; ref(name :: symbol, uses :: box(int))
                     ; prim(op :: op, args :: list(expr))
@@ -85,8 +90,10 @@
 % #f, or a field the code takes apart with match.
 :- chr_type slot(A) ---> empty ; full(value :: A).
 
-% A whole program. main is the last expression, if any.
-:- chr_type program ---> program(defs :: list(def), main :: slot(expr)).
+% A whole program. forms is the number of top-level forms; main, if
+% any, is the last one.
+:- chr_type program ---> program(defs :: list(def), main :: slot(expr),
+                                 forms :: int).
 
 % What the renamer knows of a value without running it: enough to
 % reject calling a literal and to check the argument count of a

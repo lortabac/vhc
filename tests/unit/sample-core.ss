@@ -140,8 +140,9 @@
 (check-equal! "def fields" '(main 3)
               (list (core:def-name main-def) (core:def-form main-def)))
 
-(define program1 (core:make-program (list main-def) (core:make-full x-ref)))
+(define program1 (core:make-program (list main-def) (core:make-full x-ref) 3))
 
+(check-equal! "program-forms" 3 (core:program-forms program1))
 (check-equal! "program-defs" '(main) (map core:def-name (core:program-defs program1)))
 (check-equal! "program-main" '(ref x 0)
               (match (core:program-main program1)
@@ -167,7 +168,7 @@
                    (list (core:make-full 5) core:empty)))
 (check! "slot-type?" (and (core:slot-type? core:empty)
                           (core:slot-type? (core:make-full one))))
-(check! "empty?" (core:empty? (core:program-main (core:make-program '() core:empty))))
+(check! "empty?" (core:empty? (core:program-main (core:make-program '() core:empty 0))))
 
 ;;; ty and severity
 
@@ -221,3 +222,10 @@
 (check-equal! "numbered symbols" '((1 . a) (2 . b)) (numbered 1 '(a b)))
 (check-equal! "numbered strings" '((0 . "p") (1 . "q")) (numbered 0 '("p" "q")))
 (check-equal! "numbered none" '() (numbered 1 '()))
+
+(check-equal! "map-in-order" '(2 3 4) (map-in-order (lambda (n) (+ n 1)) '(1 2 3)))
+(check-equal! "map-in-order calls f in order" '(c b a)
+              (let ([seen '()])
+                (map-in-order (lambda (x) (set! seen (cons x seen)) x) '(a b c))
+                seen))
+(check-equal! "map-in-order none" '() (map-in-order symbol->string '()))
