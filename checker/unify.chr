@@ -89,6 +89,13 @@ unify_res_count @ unify_res(many(Ts1), many(Ts2), L) <=>
 unify_res_var @ unify_res(R1, R2, _) <=>
     unifiable_with_occurs_check(R1, R2) |
     R1 = R2.
+% A variable left here failed the occurs check: the other side holds it
+% (a function that returns itself). Make it one(T) and try again, so
+% the error is an infinite type.
+unify_res_occurs_l @ unify_res(R1, R2, L) <=> var(R1) |
+    R1 = one(T), unify_res(one(T), R2, L).
+unify_res_occurs_r @ unify_res(R1, R2, L) <=> var(R2) |
+    R2 = one(T), unify_res(R1, one(T), L).
 unify_res_bad @ unify_res(R1, R2, L) <=>
     report(values_mismatch_diag(L, R1, R2)).
 
@@ -147,10 +154,12 @@ arg_count_diag(L, N, M) ->
 values_count_diag(L, N, M) ->
     error_diag(L, values_count, count_msg("values", N, M)).
 
-% One value against values(...), either way. unify_res_var took the
-% variables.
+% One value against values(...), either way. unify_res_var and
+% unify_res_occurs_l/r took the variables.
 values_mismatch_diag(_, R, _) when var(R) ->
     panic("unify: values_mismatch_diag on a result variable").
+values_mismatch_diag(L, one(_), many([])) ->
+    error_diag(L, values_count, "no value where one value is expected").
 values_mismatch_diag(L, one(_), _) ->
     error_diag(L, values_count, "multiple values where one value is expected").
 values_mismatch_diag(L, many(Ts), _) ->

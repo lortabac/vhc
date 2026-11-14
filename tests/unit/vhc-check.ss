@@ -224,6 +224,16 @@
                 out)
   (check-equal! "--dump-interface: no stderr" "" err))
 
+;; Multiple values in the interface.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/values.sls")])
+  (check-equal! "--dump-interface, values: status 0" 0 status)
+  (check-equal! "--dump-interface, values: golden"
+                (string-append "library (tests checker pass values)\n"
+                               (slurp "tests/unit/data/iface/values.txt"))
+                out)
+  (check-equal! "--dump-interface, values: no stderr" "" err))
+
 ;; Records: the values, then every record.
 (let-values ([(status out err)
               (vhc-check "--dump-interface tests/checker/pass/records.sls")])

@@ -34,25 +34,31 @@
 %
 % Note [Expected results]
 % infer(E, R): R is the result the context expects of E (GHC's Note
-% [ExpType]). A value position passes one(T). A position where any
-% result is fine (a body expression but the last, a top-level
-% expression, the children of a hole) passes a fresh _.
+% [ExpType]). A value position (a call arg, a let value, a define, a
+% test) passes one(T). A position where any result is fine (a body
+% expression but the last, a top-level expression, the children of a
+% hole) passes a fresh _.
 % - A rule only unifies R (unify_res(R, ..., L)), never puts it in a
-%   type. Every t_fun built here has t_no_rest and a new_res() result.
-%   So generalize never meets an unbound res or rest_ty.
-% - new_res() makes the result of a new function type: a lambda body,
-%   a named let loop, a call through an unknown callee. It is one(_)
-%   for now.
+%   type. Every t_fun built here has t_no_rest, and a result made by
+%   new_res or a one(...). So generalize never meets an unbound rest_ty,
+%   nor an unbound res: Note [Results] in ty.chr.
+% - new_res(R) makes the result of a new function type: a lambda body,
+%   a named let loop, a call through an unknown callee, the f of a
+%   cond [e => f]. R stays open to the group end, so (values ...) can
+%   bind it.
+% - A body passes R to its last expression, so (values ...) there is
+%   the body's result.
 % - unify(Expected, Actual, Loc): the context's type first.
 % - Left to right: a call infers its callee, then the args against the
 %   parameter types, then unifies its result with R. So in
 %   (string-length (car xs)) with xs : list(number) the error is at
 %   (car xs). A lambda unifies its own type with R before its body, so
 %   the parameter types of the context flow in.
-% - The arms of if, cond and case get the form's R, so they have one
-%   result, even where the value is not used. case checks its keys
-%   before the scrutinee, so a wrong scrutinee gives one error, not one
-%   per key.
+% - The arms of if, cond, case, guard and match get the form's R, so
+%   they have one result, even where the value is not used. The first
+%   arm fixes it: in (if c (values 1 2) 1) the error is at the 1. case
+%   checks its keys before the scrutinee, so a wrong scrutinee gives one
+%   error, not one per key.
 % - After an argument count error the call still has the function's
 %   result, and the args that have a parameter are checked against it
 %   (the others get _). So a define whose value is such a call is still
@@ -74,12 +80,12 @@
 %   used as a value; a call of a name with several signatures; rest
 %   lambda and case-lambda (formals get fresh types). A define of a
 %   rest lambda or a case-lambda is generalized to a bare α.
-% - special names (values, apply, error, raise, format, printf, not):
-%   as callee or as value, no type.
-% - multiple values: let-values and let*-values (formals fresh, value
-%   free).
-% - guard: the variable is fresh and the body free. Its clauses are
-%   typed as cond's, with one result of their own.
+% - special names (apply, error, raise, format, printf, not): as
+%   callee, the args are free and the result is left alone (any result
+%   fits, two values too). values used as a value, as in (map values
+%   xs).
+% - guard: the variable is fresh. The clauses, the else and the body
+%   share the form's result.
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
 % A hole as the whole value of a define that is not generalized (define
@@ -111,13 +117,18 @@
 % practice, so this is rare.
 %
 % Note [Group end]
-% group_end runs after the last top of a group, in three steps:
-% 1. end_mono: each define that is not generalized adds the variables
+% group_end runs after the last top of a group, in four steps:
+% 1. close_results: each open_res whose result is still unbound makes
+%    it one(_) (Note [Results] in ty.chr). First, so the next steps see
+%    one(α) and generalize never meets an open result. Later groups see
+%    one(α) too. So a thunk stored in a mono top can't return values
+%    either.
+% 2. end_mono: each define that is not generalized adds the variables
 %    of its type to env (grow_env). Its top stays. A define is
 %    generalized when its value is a lambda, a case-lambda or a quote
 %    with no vector in it (a literal is a quote), and no set! in the
 %    library targets it (spec 2.3).
-% 2. end_poly: first env is refreshed (refresh_env): a variable of
+% 3. end_poly: first env is refreshed (refresh_env): a variable of
 %    env may have been bound since, to a type with new variables. Then
 %    each other define is generalized over the variables of its type
 %    that are not in env. Its top becomes sig(O, N, [Scheme]), and
@@ -125,7 +136,7 @@
 %    names of the group are in env before this step, so a variable
 %    shared with one of them stays free (GHC's Note [Promote
 %    monomorphic tyvars]).
-% 3. drop_locals: no ref can reach the group's locals any more, but
+% 4. drop_locals: no ref can reach the group's locals any more, but
 %    they hold variables shared with the group's types, which later
 %    groups bind. Each binding would wake every dead local.
 % env is one fact: the free variables reachable from the mono tops.
@@ -137,8 +148,7 @@
 % A mono top has one type in the whole library, fixed by its uses in
 % group order (dependency order, then source order). Of two uses at two
 % types, the error is at the later one in that order.
-% Not there yet, by feature:
-% - result variables: closed at group end, before end_poly;
+% Not there yet:
 % - deferred constraints: defaulted at group end, after refresh_env
 %   (the test "does it mention an env variable" needs the fresh list).
 %   One that does adds its types to env (grow_env) and waits for the
@@ -209,7 +219,8 @@
 % Importers see the record names as plain sigs (Note [Library end]).
 % t_rec is compared by lib and name, and printed by name (ty_print.chr),
 % so they need nothing else.
-:- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2]).
+:- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
+                  open_res/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -314,12 +325,19 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
 % end_mono(Self, Tops, Assigned), end_poly(Self, Tops, Assigned),
 % end_poly_one(Self, N), drop_locals: the steps of group_end, see Note
 % [Group end]. Assigned: the set! targets of the library.
+% new_res(R): R is the result of a new function type, open to the
+% group end. open_res(R): the fact that keeps it, one per result.
+% close_results: each open result becomes one(_). See Note [Results]
+% in ty.chr.
 % grow_env(T): add the free variables of T to env. refresh_env: make
 % env the free variables of its list again.
 % library_end(Self, Body), end_records(Self, Body), end_fields(Self,
 % R, Fields), end_rec_names(Self), end_tops(Self): see Note [Library
 % end]. Body: the library's tops, in source order.
-:- chr_constraint end_mono(origin, list(at(top)), list(symbol)),
+:- chr_constraint new_res(res),
+                  open_res(res),
+                  close_results,
+                  end_mono(origin, list(at(top)), list(symbol)),
                   end_poly(origin, list(at(top)), list(symbol)),
                   end_poly_one(origin, symbol),
                   drop_locals,
@@ -332,13 +350,21 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
                   end_tops(origin).
 
 end_group @ group_end(Self, group(Tops, Assigned)) <=>
+    close_results,
     end_mono(Self, Tops, Assigned),
     refresh_env,
     end_poly(Self, Tops, Assigned),
     drop_locals.
 
-% Group end: mono tops join env, then the rest is generalized. See
-% Note [Group end].
+% A new result is kept until its group end.
+new_res @ new_res(R) <=> open_res(R).
+
+% Group end: results close, mono tops join env, then the rest is
+% generalized. See Note [Group end].
+close_open @ close_results \ open_res(R) <=> var(R) | R = one(_).
+close_bound @ close_results \ open_res(_) <=> true.
+closed @ close_results <=> true.
+
 mono_nil @ end_mono(_, [], _) <=> true.
 mono_def @ top(Self, N, _, [T]) \
            end_mono(Self, [at(_, top_define(bind(at(_, N), at(_, V)))) | Ts], As) <=>
@@ -459,7 +485,7 @@ global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) 
     instance(S, T), unify_res(R, one(T), L).
 % Holes: the use gets no type, and no diag. See Note [Holes].
 global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
-global_special @ special(O, N) \ lookup_global(O, N, _, _, _) <=> true.
+global_special @ special(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
 global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_none @ lookup_global(O, N, Src, L, _) <=>
     no_type_seen(O, N), report(no_type_diag(L, Src)).
@@ -506,11 +532,18 @@ call_mut @ rec_name(O, N, rr_mut(Rec, F)) \
     infer(at(VL, E), RV),
     field_check(O, Rec, F, V, VL),
     unify_res(R, one(t_void), L).
+% (values e) is e. Any other count gives values(...) of the args. See
+% Note [Results] in ty.chr.
+call_values_one @ special(O, N, sk_values) \ call_global(O, N, _, _, [A], _, R) <=>
+    infer(A, R).
+call_values @ special(O, N, sk_values) \ call_global(O, N, _, _, Args, L, R) <=>
+    Ts is fresh_tys(Args), infer_args(Args, Ts), unify_res(R, many(Ts), L).
 call_sig @ sig(O, N, [S]) \ call_global(O, N, _, FL, Args, L, R) <=>
     instance(S, T), apply_fun(T, Args, FL, L, R).
 % Holes: see Note [Holes].
 call_sigs @ sig(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
-call_special @ special(O, N) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
+call_special @ special(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=>
+    infer_free(Args).
 % Own names, record names with a wrong count, holes and unknown names:
 % the callee as a value.
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
@@ -541,7 +574,7 @@ param_args @ apply_fun(t_parameter(T), Args, _, L, R) <=>
     infer_free(Args), unify_res(R, one(T), L).
 % A variable, or not a function: make it one, or report at the callee.
 fun_make @ apply_fun(F, Args, FL, L, R) <=>
-    Ts is fresh_tys(Args), Res is new_res(),
+    Ts is fresh_tys(Args), new_res(Res),
     unify(t_fun(Ts, t_no_rest, Res), F, FL),
     infer_args(Args, Ts), unify_res(R, Res, L).
 
@@ -660,6 +693,7 @@ qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
 % infer_binds(Binds): the locals of a let, then their values.
 % bind_binds(Binds, Types), infer_values(Binds, Types): the two halves.
 % infer_body(Body, R), infer_seq(Exprs, R): the last expression gets R.
+% infer_values_binds(VBs): the binds of a let-values, in order.
 :- chr_constraint bind_names(list(at(symbol)), list(ty)),
                   bind_fresh(list(at(symbol))),
                   bind_rest(rest),
@@ -667,10 +701,11 @@ qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
                   bind_binds(list(at(bind)), list(ty)),
                   infer_values(list(at(bind)), list(ty)),
                   infer_body(body, res),
-                  infer_seq(list(at(expr)), res).
+                  infer_seq(list(at(expr)), res),
+                  infer_values_binds(list(at(values_bind))).
 
 lambda @ infer(at(L, e_lambda(formals(Fixed, no_rest), Body)), R) <=>
-    Ts is fresh_tys(Fixed), Res is new_res(),
+    Ts is fresh_tys(Fixed), new_res(Res),
     unify_res(R, one(t_fun(Ts, t_no_rest, Res)), L),
     bind_names(Fixed, Ts),
     infer_body(Body, Res).
@@ -705,7 +740,7 @@ iv_cons @ infer_values([at(_, bind(_, V)) | Bs], [T | Ts]) <=>
 iv_bad @ infer_values(_, _) <=> panic("infer: infer_values lengths differ").
 
 named_let @ infer(at(L, e_named_let(at(NL, _), Bs, Body)), R) <=>
-    Ts is fresh_tys(Bs), Res is new_res(),
+    Ts is fresh_tys(Bs), new_res(Res),
     F = t_fun(Ts, t_no_rest, Res),
     local(NL, [F]),
     infer_values(Bs, Ts),
@@ -718,6 +753,36 @@ seq_last @ infer_seq([E], R) <=> infer(E, R).
 seq_more @ infer_seq([E | Es], R) <=> infer(E, _), infer_seq(Es, R).
 seq_none @ infer_seq([], _) <=> panic("infer: an empty body").
 begin @ infer(at(_, e_begin(Es)), R) <=> infer_seq(Es, R).
+
+% let-values and let*-values are the same here, as let and let* are.
+% Each value first, then its formals: a value never sees its own
+% formals. One formal takes one value: many([T]) never happens, since
+% (values e) is e. Other counts take many(...). A rest formal is an
+% error: many(...) has a fixed length.
+let_values @ infer(at(_, e_let_values(VBs, B)), R) <=>
+    infer_values_binds(VBs), infer_body(B, R).
+let_star_values @ infer(at(_, e_let_star_values(VBs, B)), R) <=>
+    infer_values_binds(VBs), infer_body(B, R).
+
+vb_nil @ infer_values_binds([]) <=> true.
+% vb_one: T is new, so it must first appear in an =, not nested in an
+% argument of a constraint.
+vb_one @ infer_values_binds([at(_, values_bind(formals([X], no_rest), V)) | Bs]) <=>
+    RV = one(T),
+    infer(V, RV),
+    bind_names([X], [T]),
+    infer_values_binds(Bs).
+vb_many @ infer_values_binds([at(_, values_bind(formals(Xs, no_rest), V)) | Bs]) <=>
+    Ts is fresh_tys(Xs),
+    infer(V, many(Ts)),
+    bind_names(Xs, Ts),
+    infer_values_binds(Bs).
+vb_rest @ infer_values_binds([at(L, values_bind(formals(Xs, rest(X)), V)) | Bs]) <=>
+    report(values_rest_diag(L)),
+    infer(V, _),
+    bind_fresh(Xs),
+    bind_fresh([X]),
+    infer_values_binds(Bs).
 
 %%% Conditionals and tests
 
@@ -763,7 +828,7 @@ cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], R) <=>
 % every opt must look here too (Note [Opt side conditions] in
 % unify.chr).
 cc_arrow @ infer_cond_clauses([at(_, c_arrow(T, at(FL, F))) | Cs], R) <=>
-    OT = t_opt(A), Res is new_res(), FT = t_fun([A], t_no_rest, Res),
+    OT = t_opt(A), new_res(Res), FT = t_fun([A], t_no_rest, Res),
     infer(T, one(OT)),
     unify_res(R, Res, FL),
     infer(at(FL, F), one(FT)),
@@ -834,7 +899,6 @@ pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
 % variable.
 % The others walk the parts of a form.
 :- chr_constraint infer_clauses(list(at(lambda_clause))),
-                  infer_values_binds(list(at(values_bind))),
                   infer_match_clauses(list(at(match_clause)), res),
                   bind_pattern(at(pat)),
                   bind_patterns(list(at(pat))).
@@ -842,23 +906,15 @@ pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
 h_lambda_rest @ infer(at(_, e_lambda(formals(Fixed, rest(X)), Body)), _) <=>
     bind_fresh(Fixed), bind_fresh([X]), infer_body(Body, _).
 h_case_lambda @ infer(at(_, e_case_lambda(Cs)), _) <=> infer_clauses(Cs).
-h_let_values @ infer(at(_, e_let_values(VBs, B)), _) <=>
-    infer_values_binds(VBs), infer_body(B, _).
-h_let_star_values @ infer(at(_, e_let_star_values(VBs, B)), _) <=>
-    infer_values_binds(VBs), infer_body(B, _).
-h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), _) <=>
-    bind_fresh([V]), GR is new_res(),
-    infer_cond_clauses(Cs, GR), infer_else(Else, GR), infer_body(B, _).
+h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), R) <=>
+    bind_fresh([V]),
+    infer_cond_clauses(Cs, R), infer_else(Else, R), infer_body(B, R).
 h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
     infer(S, _), infer_match_clauses(Cs, R), infer_else(Else, R).
 
 lc_nil @ infer_clauses([]) <=> true.
 lc_cons @ infer_clauses([at(_, lambda_clause(formals(Fixed, Rest), B)) | Cs]) <=>
     bind_fresh(Fixed), bind_rest(Rest), infer_body(B, _), infer_clauses(Cs).
-
-vb_nil @ infer_values_binds([]) <=> true.
-vb_cons @ infer_values_binds([at(_, values_bind(formals(Fixed, Rest), V)) | Bs]) <=>
-    infer(V, _), bind_fresh(Fixed), bind_rest(Rest), infer_values_binds(Bs).
 
 mc_nil @ infer_match_clauses([], _) <=> true.
 mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], R) <=>
@@ -880,7 +936,6 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
 
 :- function
     (fresh_tys(list(A)) -> list(ty)),
-    (new_res() -> res),
     (has_rest(ty) -> bool),
     (generalizable(expr, symbol, list(symbol)) -> bool),
     (value_ok(expr) -> bool),
@@ -903,14 +958,12 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (loc_text(loc) -> string),
     (no_type_diag(loc, symbol) -> diag),
     (case_key_diag(loc) -> diag),
-    (min_count_diag(loc, int, int) -> diag).
+    (min_count_diag(loc, int, int) -> diag),
+    (values_rest_diag(loc) -> diag).
 
 % A fresh type per item.
 fresh_tys([]) -> [].
 fresh_tys([_ | Xs]) -> [_ | fresh_tys(Xs)].
-
-% The result of a new function type. See Note [Expected results].
-new_res() -> one(_).
 
 % Does the scheme take a rest?
 has_rest(t_fun(_, t_rest(_), _)) -> true.
@@ -1024,3 +1077,7 @@ min_count_diag(L, N, M) ->
          cat(["wrong number of arguments: expected at least ", int_text(N),
               ", got ", int_text(M)]),
          []).
+
+% A rest formal in a let-values.
+values_rest_diag(L) ->
+    diag(error, L, values_rest, "rest formals in let-values are not supported", []).

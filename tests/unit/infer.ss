@@ -11,7 +11,7 @@
         (only (ychr runtime) make-var deep-deref ground?)
         (only (ychr generated checker) checker sigs:tell_sigs/1
               checker:check_library/4 checker:top_text_of/3
-              checker:any_local/1))
+              checker:any_local/1 checker:any_open_res/1))
 
 ;;; Helpers
 
@@ -40,7 +40,8 @@
 
 ;; Checks the library with facts. Returns the "name : type" lines of
 ;; names, the diags as strings, whether a local fact is left, and the
-;; iface, as one list: (lines diags left? iface).
+;; iface, as one list: (lines diags left? iface). Raises when an open
+;; result is left: every result closes at its group end.
 (define (run-with facts imports body names)
   (let-values ([(lib diags) (ast-of (lib-text imports body))])
     (unless (and lib (null? diags))
@@ -53,8 +54,11 @@
       (checker:check_library/4 s lib (library-groups lib) diags-var iface-var)
       (let ([ds (deep-deref diags-var)]
             [iface (deep-deref iface-var)]
-            [left (make-var s)])
+            [left (make-var s)]
+            [open-left (make-var s)])
         (checker:any_local/1 s left)
+        (checker:any_open_res/1 s open-left)
+        (when (deep-deref open-left) (error 'run-with "open result left" body))
         (unless (ground? ds) (error 'run-with "diags not ground" ds))
         (unless (ground? iface) (error 'run-with "iface not ground" iface))
         (list (map (lambda (n)
@@ -387,8 +391,12 @@ pair(number, number) → β was expected")
 (check-equal! "guard: clauses share a result"
               '("2:36: this expression has type string, but number was expected")
               (diags-of "(define (f) (guard (e [#t 1] [else \"a\"]) 2))"))
-(check-equal! "guard: the body is still free" '()
+(check-equal! "guard: the body shares the result"
+              '("2:31: this expression has type string, but number was expected"
+                "2:54: this expression has type symbol, but number was expected")
               (diags-of "(define (f) (guard (e [#t 1]) \"a\") (guard (e [#t 1]) 'b))"))
+(check-equal! "guard: one result" '("f : () → number")
+              (types-of "(define (f) (guard (e [#t 1] [else 2]) 3))" '(f)))
 
 ;;; set!, assert and parameters
 
@@ -457,13 +465,185 @@ pair(number, number) → β was expected")
               '("2:42: this expression has type number, but parameter(α) was expected")
               (diags-of "(define n 0) (define (f) (parameterize ([n 1]) 2))"))
 
+;;; Multiple values
+
+(check-equal! "values: a helper and its let-values"
+              '("two : () → values(number, string)" "f : () → number")
+              (types-of "(define (two) (values 1 \"a\"))
+                         (define (f)
+                           (let-values ([(n s) (two)]) (+ n (string-length s))))"
+                        '(two f)))
+(check-equal! "values: (values e) is e"
+              '("one-of : α → α" "f : () → values(number, number)")
+              (types-of "(define (one-of x) (values x))
+                         (define (f) (values (values 1 2)))"
+                        '(one-of f)))
+(check-equal! "values: none" '("none : () → values()")
+              (types-of "(define (none) (values))" '(none)))
+(check-equal! "values: recursive through let-values"
+              '("split : list(number) → values(list(number), list(number))")
+              (types-of "(define (split xs)
+                           (cond
+                             [(null? xs) (values '() '())]
+                             [else
+                              (let-values ([(neg pos) (split (cdr xs))])
+                                (if (< (car xs) 0)
+                                    (values (cons (car xs) neg) pos)
+                                    (values neg (cons (car xs) pos))))]))"
+                        '(split)))
+(check-equal! "values: let*-values with 2, 1 and 0 formals" '("f : list(α) → number")
+              (types-of "(define (f xs)
+                           (let*-values ([(a b) (values 1 2)]
+                                         [(n) (length xs)]
+                                         [() (values)])
+                             (+ a b n)))"
+                        '(f)))
+(check-equal! "values: named let" '("f : number → values(number, number)")
+              (types-of "(define (f n)
+                           (let loop ([i n] [acc 0])
+                             (if (= i 0) (values i acc) (loop (- i 1) (+ acc i)))))"
+                        '(f)))
+(check-equal! "values: not the last of a body, and a top-level expression"
+              '("f : () → number")
+              (types-of "(define (f) (values 1 2) 3) (values 1 2)" '(f)))
+(check-equal! "values: an error arm" '("f : bool → values(number, number)"
+                                       "g : symbol → values(number, string)"
+                                       "h : number → values(string, bool)")
+              (types-of "(define (f c) (if c (values 1 2) (error 'f \"x\")))
+                         (define (g k)
+                           (case k [(a) (values 1 \"a\")] [else (error 'g \"x\" k)]))
+                         (define (h n)
+                           (cond [(= n 0) (error 'h \"x\")] [else (values \"a\" #t)]))"
+                        '(f g h)))
+(check-equal! "values: an error as a let value" '()
+              (diags-of "(define (f) (let ([x (error 'f \"x\")]) (+ x 1)))"))
+(check-equal! "values: a define of values"
+              '("2:11: multiple values where one value is expected"
+                "2:9: the type of x, α, is not solved by the end of the library")
+              (diags-of "(define x (values 1 2))"))
+(check-equal! "values: bound by let"
+              '("2:22: multiple values where one value is expected")
+              (diags-of "(define (f) (let ([x (values 1 2)]) x))"))
+(check-equal! "values: one value for two formals"
+              '("2:33: one value where 2 values are expected")
+              (diags-of "(define (f) (let-values ([(a b) 1]) a))"))
+(check-equal! "values: two values for one formal"
+              '("2:31: multiple values where one value is expected")
+              (diags-of "(define (f) (let-values ([(x) (values 1 2)]) x))"))
+(check-equal! "values: wrong count"
+              '("3:60: wrong number of values: expected 3, got 2")
+              (diags-of "(define (two) (values 1 2))
+                         (define (f) (let-values ([(a b c) (two)]) a))"))
+(check-equal! "values: an arm of one value"
+              '("2:34: one value where 2 values are expected")
+              (diags-of "(define (f c) (if c (values 1 2) 1))"))
+;; call-thunk is generalized at the end of its group, with one(β): a
+;; later thunk can't return two values.
+(check-equal! "values: a thunk in a later group"
+              '("3:61: multiple values where one value is expected")
+              (diags-of "(define (call-thunk f) (f))
+                         (define (g) (call-thunk (lambda () (values 1 2))))"))
+;; In one group the result is shared until the group end.
+(check-equal! "values: a thunk in the same group"
+              '("call-thunk : (() → values(number, number)) → values(number, number)"
+                "g : () → values(number, number)")
+              (types-of "(define (call-thunk f) (if #t (f) (g)))
+                         (define (g) (call-thunk (lambda () (values 1 2))))"
+                        '(call-thunk g)))
+(check-equal! "values: a thunk of one value in a later group" '("g : () → number")
+              (types-of "(define (call-thunk f) (f))
+                         (define (g) (call-thunk (lambda () 1)))"
+                        '(g)))
+
+;; Value positions take one value.
+(check-equal! "values: a call arg"
+              '("2:16: multiple values where one value is expected")
+              (diags-of "(define (f) (+ (values 1 2) 1))"))
+(check-equal! "values: a set! value"
+              '("2:34: multiple values where one value is expected")
+              (diags-of "(define (f) (let ([n 0]) (set! n (values 1 2)) n))"))
+(check-equal! "values: a record constructor arg and a mutator value"
+              '("3:49: multiple values where one value is expected"
+                "4:55: multiple values where one value is expected"
+                "2:34: field v of cell has no type")
+              (diags-of "(define-record-type cell (fields (mutable v)))
+                         (define (f) (make-cell (values 1 2)))
+                         (define (g c) (cell-v-set! c (values 1 2)))"))
+(check-equal! "values: a parameterize value"
+              '("3:56: multiple values where one value is expected")
+              (diags-of "(define p (make-parameter 0))
+                         (define (f) (parameterize ([p (values 1 2)]) (p)))"))
+(check-equal! "values: tests"
+              '("2:17: multiple values where one value is expected"
+                "2:43: multiple values where one value is expected")
+              (diags-of "(define (f) (if (values #t #f) 1 2) (when (values #t #f) 1))"))
+(check-equal! "values: a case scrutinee"
+              '("2:19: multiple values where one value is expected")
+              (diags-of "(define (f) (case (values 1 2) [(1) 'a] [else 'b]))"))
+(check-equal! "values: a callee"
+              '("2:14: multiple values where one value is expected")
+              (diags-of "(define (f) ((values car 1) '(1)))"))
+(check-equal! "values: no value as an arg"
+              '("2:21: no value where one value is expected")
+              (diags-of "(define (f) (vector (values)))"))
+(check-equal! "values: one value for no formals"
+              '("2:38: one value where 0 values are expected")
+              (diags-of "(define (f) (let-values ([() (values 1)]) 1))"))
+;; Results reachable only through env (a mono top, a record field, a
+;; top-level expression) are closed too: no panic, one(α) later.
+(check-equal! "values: a thunk in a table"
+              '("6:48: one value where 2 values are expected")
+              (diags-of "(define t (make-eq-hashtable))
+                         (define (reg!)
+                           (hashtable-set! t 'k (lambda () (error 'x \"y\"))))
+                         (define (use)
+                           (let-values ([(a b) ((hashtable-ref t 'k (lambda () 1)))])
+                             a))"))
+(check-equal! "values: a thunk in a record field"
+              (list "5:48: one value where 2 values are expected"
+                    (string-append "2:34: the type of field v of cell, () → α, "
+                                   "is not solved by the end of the library"))
+              (diags-of "(define-record-type cell (fields v))
+                         (define b (make-cell (lambda () (error 'x \"y\"))))
+                         (define (use)
+                           (let-values ([(a c) ((cell-v b))]) a))"))
+(check-equal! "values: a thunk stored by a top-level expression"
+              '("5:48: one value where 2 values are expected")
+              (diags-of "(define t (make-eq-hashtable))
+                         (hashtable-set! t 'k (lambda () (error 'x \"y\")))
+                         (define (use)
+                           (let-values ([(a b) ((hashtable-ref t 'k (lambda () 1)))])
+                             a))"))
+(check-equal! "values: a lambda returned by a lambda" '("mk : () → (() → α)")
+              (types-of "(define (mk) (lambda () (error 'x \"y\")))" '(mk)))
+(check-equal! "values: guard" '("f : () → values(number, number)")
+              (types-of "(define (f) (guard (e [#t (values 1 2)]) (values 3 4)))" '(f)))
+(check-equal! "values: guard, one value against two"
+              '("2:31: multiple values where one value is expected")
+              (diags-of "(define (f) (guard (e [#t 1]) (values 3 4)))"))
+(check-equal! "values: a => receiver"
+              '("f : list(pair(symbol, α)) → values(number, number)")
+              (types-of "(define (f al)
+                           (cond
+                             [(assq 'k al) => (lambda (p) (values 1 2))]
+                             [else (values 3 4)]))"
+                        '(f)))
+;; A result that holds its own type: an infinite type.
+(check-equal! "values: a function that returns itself"
+              '("2:13: infinite type: α = () → α"
+                "3:51: infinite type: α = () → α"
+                "4:49: infinite type: α = () → α"
+                "5:46: infinite type: α = bool → α")
+              (diags-of "(define (f) f)
+                         (define (g) (let loop () loop))
+                         (define (k) (lambda () (k)))
+                         (define (m x) (if x m (lambda (y) 1)))"))
+
 ;;; Holes
 
 (check-equal! "holes: no diag" '()
               (diags-of "(define (f x xs)
-                           (guard (e [#t (condition-message e)]) (string-length \"a\"))
-                           (let-values ([(q r) (div-and-mod 7 2)]) (+ q r))
-                           (let*-values ([(q r) (div-and-mod 7 2)] [(u) (values q)]) u))
+                           (guard (e [#t (condition-message e)]) \"a\"))
                          (define (g x . r) (car r) (string-length x))
                          (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 (check-equal! "match: arms share the result, vars at depth" '("f : α → number")
@@ -634,8 +814,6 @@ pair(number, number) → β was expected")
                  (when E E) (unless E E) (and E E) (or E E)
                  (set! n E) (assert E)
                  (guard (e [E E] [else E]) E)
-                 (let-values ([(q . r) (begin E (div-and-mod 7 2))]) E)
-                 (let-values ([r (begin E (div-and-mod 7 2))]) E)
                  (let*-values ([(q r) (begin E (div-and-mod 7 2))]) E)
                  (parameterize ([E E]) E)
                  `(a ,E ,@E)
@@ -647,12 +825,24 @@ pair(number, number) → β was expected")
        [text (fill-e body e)]
        [ds (cadr (run-with real-facts "(chezscheme) (vhc match)" text '()))]
        [msg "this expression has type number, but string was expected"])
-  (check-equal! "an error in each child of every form is reported" 47 (length ds))
+  (check-equal! "an error in each child of every form is reported" 43 (length ds))
   (check! "all are the mismatch"
           (for-all (lambda (d) (string=? msg (substring d (- (string-length d)
                                                              (string-length msg))
                                                         (string-length d))))
                    ds)))
+;; A rest formal: the binding is an error, its children are still
+;; inferred.
+(check-equal! "rest formals in let-values: children still inferred"
+              '("2:26: rest formals in let-values are not supported"
+                "2:57: this expression has type number, but string was expected"
+                "3:46: this expression has type number, but string was expected"
+                "4:42: rest formals in let-values are not supported"
+                "4:60: this expression has type number, but string was expected")
+              (diags-of
+               "(define (f) (let-values ([(q . r) (begin (string-length 1) (values 1 2))])
+                              (string-length 1))
+                            (let-values ([r (string-length 1)]) (car r)))"))
 
 ;;; Schemas
 

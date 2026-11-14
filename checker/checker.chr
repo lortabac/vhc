@@ -3,7 +3,8 @@
 % library. The inference is in infer.chr.
 :- module(checker, [
     check_library/4, ty_text_of/2, res_text_of/2, instantiate_to/2,
-    generalize_to/3, sig_of/3, con_sig_of/3, top_text_of/3, any_local/1
+    generalize_to/3, sig_of/3, con_sig_of/3, top_text_of/3, any_local/1,
+    any_open_res/1
 ]).
 :- use_module(scheme).
 :- use_module(sx).
@@ -50,10 +51,13 @@ con_sig_of(_, _, R) <=> R = [].
 % Test only, for tests/unit/infer.ss, after check_library. Each binds
 % its last argument. top_text_of: the type of a top-level name (its sig
 % after the library end), or "" when there is none. any_local: is a
-% local fact left?
-:- chr_constraint top_text_of(origin, symbol, string), any_local(bool).
+% local fact left? any_open_res: is an open_res fact left?
+:- chr_constraint top_text_of(origin, symbol, string), any_local(bool),
+                  any_open_res(bool).
 top(O, N, _, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
 sig(O, N, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
 top_text_of(_, _, S) <=> S = "".
 local(_, _) \ any_local(B) <=> B = true.
 any_local(B) <=> B = false.
+open_res(_) \ any_open_res(B) <=> B = true.
+any_open_res(B) <=> B = false.

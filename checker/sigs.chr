@@ -11,10 +11,12 @@
 %   a sig for an own name, after its group is generalized.
 % - con_sig(M, C, T) for constructor C of the schema of module M (as in
 %   p_con), so a pattern finds its field types with one lookup.
-% - special(O, N) for a name the checker types with a rule of its own
-%   (Note [Signature tables] in (checker sigs)): no type, but not an
+% - special(O, N, K) for a name the checker types with a rule of its
+%   own (Note [Signature tables] in (checker sigs)): no type, but not an
 %   unknown name either. It's a fact, not a missing sig, because the
-%   "no type for NAME" diag is reported at the use site, in CHR.
+%   "no type for NAME" diag is reported at the use site, in CHR. K says
+%   which name it is: CHR code can't write the symbol values, so rules
+%   match on K.
 % A record type name of a project library gets no fact, so a use of it
 % is "no type for NAME". The names its record makes are plain sigs.
 % All that Scheme tells are ground (t_gen markers, no unbound
@@ -25,11 +27,15 @@
 % library and not one per name (YCHR typechecker/walk.chr does the
 % same with tell_decls).
 :- module(sigs, [
-    type(sig_fact/0), sig/3, con_sig/3, special/2, tell_sigs/1
+    type(sig_fact/0), type(special_kind/0), sig/3, con_sig/3, special/3, tell_sigs/1
 ]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(ty).
+
+% Which special name it is. (checker sigs) maps each name to one.
+:- chr_type special_kind ---> sk_not ; sk_values ; sk_apply ; sk_error
+                            ; sk_raise ; sk_format ; sk_printf.
 
 % One fact, as data. sf_value is a sig, sf_con a con_sig, sf_special
 % a special. sf_con's scheme is Fields → Type, as a t_fun with no rest
@@ -38,17 +44,18 @@
                                    sigs :: list(ty))
                         ; sf_con(module :: symbol, con :: symbol,
                                  scheme :: ty)
-                        ; sf_special(origin :: origin, name :: symbol).
+                        ; sf_special(origin :: origin, name :: symbol,
+                                     kind :: special_kind).
 
 % sig(Origin, Name, Sigs), con_sig(Module, Con, Scheme),
-% special(Origin, Name): see Note [Signature facts]. tell_sigs(Facts)
+% special(Origin, Name, Kind): see Note [Signature facts]. tell_sigs(Facts)
 % tells each fact of the list.
 :- chr_constraint sig(origin, symbol, list(ty)),
                   con_sig(symbol, symbol, ty),
-                  special(origin, symbol),
+                  special(origin, symbol, special_kind),
                   tell_sigs(list(sig_fact)).
 
 tell_sigs([]) <=> true.
 tell_sigs([sf_value(O, N, S) | Fs]) <=> sig(O, N, S), tell_sigs(Fs).
 tell_sigs([sf_con(M, C, T) | Fs]) <=> con_sig(M, C, T), tell_sigs(Fs).
-tell_sigs([sf_special(O, N) | Fs]) <=> special(O, N), tell_sigs(Fs).
+tell_sigs([sf_special(O, N, K) | Fs]) <=> special(O, N, K), tell_sigs(Fs).

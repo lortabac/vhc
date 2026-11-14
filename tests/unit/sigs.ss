@@ -226,7 +226,8 @@
 (check-bad! "opaque with no names" "opaque with no names" "(opaque)")
 (check-bad! "special with no names" "special with no names" "(special)")
 (check-bad! "special twice" "format twice" "(special format format)")
-(check-bad! "special and entry" "f twice" "(special f)" "(f () -> void)")
+(check-bad! "special and entry" "format twice" "(special format)" "(format () -> void)")
+(check-bad! "unknown special" "unknown special name f" "(special f)")
 (check-bad! "special not a symbol" "a special name must be a symbol" "(special (f))")
 (check-bad! "overlapping counts" "two signatures take the same number"
             "(f (number) -> a (number *) -> a)")
@@ -409,6 +410,11 @@
 (check! "special facts: origin"
         (for-all (lambda (f) (sx:o_primitive? (sg:sf_special-origin f)))
                  (sig-table-special-facts (real-table '(chezscheme)))))
+(check-equal! "special facts: kinds"
+              (list sg:sk_not sg:sk_values sg:sk_apply sg:sk_error sg:sk_format
+                    sg:sk_printf sg:sk_raise)
+              (map sg:sf_special-kind
+                   (sig-table-special-facts (real-table '(chezscheme)))))
 (check-equal! "special facts: none for std" '()
               (sig-table-special-facts (real-table '(vhc std))))
 

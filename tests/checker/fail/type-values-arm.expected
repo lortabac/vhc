@@ -1,0 +1,1 @@
+tests/checker/fail/type-values-arm.sls:7:24: error: one value where 2 values are expected

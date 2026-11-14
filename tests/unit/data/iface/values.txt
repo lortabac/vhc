@@ -1,0 +1,10 @@
+split-nums : list(number) → values(list(number), list(number))
+sum : list(number) → number
+fold-args : symbol list(number) → values(number, number)
+use : list(number) → number
+two : () → values(number, string)
+one-of : α → α
+count-down : number → values(number, number)
+call-thunk : (() → α) → α
+thunk-user : () → number
+nothing : α → values()

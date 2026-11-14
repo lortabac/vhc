@@ -23,7 +23,7 @@
           (checker util)
           (checker session)
           (only (checker scc) library-groups)
-          (only (checker sigs) origin-sigs origin-special?)
+          (only (checker sigs) origin-sigs origin-special? special-fact)
           (only (checker schema) read-schema schema->sigs)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types sigs) sg:)
@@ -262,7 +262,7 @@
            [sigs (origin-sigs tables o name)])
       (cond
         [sigs (list (sg:make-sf_value o name sigs))]
-        [(origin-special? tables o name) (list (sg:make-sf_special o name))]
+        [(origin-special? tables o name) (list (special-fact o name))]
         [else '()])))
 
   ;; The facts of b, from the project library lib-name: a sig from its

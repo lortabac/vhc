@@ -7,7 +7,8 @@
     ;; Tables
     sigs-for-library origin-sigs origin-special? library-module
     sig-table-library sig-table-origin sig-table-names sig-table-ref
-    sig-table-specials sig-table-facts sig-table-special-facts)
+    sig-table-specials sig-table-facts sig-table-special-facts
+    special-kinds special-fact)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -53,7 +54,8 @@
 
   A special name (format, apply, values, ...) has no type here: the
   checker types its calls with a rule of its own. It gets no sig fact,
-  but it counts as a name with a type.
+  but it counts as a name with a type. It must be in special-kinds:
+  its special fact says which one it is.
 
   fun, values, opaque, special, *, -> and : are words of the format.
   They, the built-in names, the one-letter names and names with a colon
@@ -265,6 +267,8 @@
   ;; The name of s, in a special item. Adds it to seen.
   (define (special-name! seen cx s)
     (let ([name (or (syn-symbol s) (bad cx s "a special name must be a symbol"))])
+      (unless (assq name special-kinds)
+        (bad cx s (format "unknown special name ~a" name)))
       (add-name! seen cx s name)
       name))
 
@@ -489,8 +493,26 @@
 
   ;; A special fact for each special name of t, in file order.
   (define (sig-table-special-facts t)
-    (map (lambda (name) (sg:make-sf_special (sig-table-origin t) name))
+    (map (lambda (name) (special-fact (sig-table-origin t) name))
          (sig-table-specials t)))
+
+  ;; The kind of each special name. The CHR rules match on the kind:
+  ;; they can't write a symbol (Note [Signature facts] in sigs.chr).
+  (define special-kinds
+    (list (pair 'not sg:sk_not)
+          (pair 'values sg:sk_values)
+          (pair 'apply sg:sk_apply)
+          (pair 'error sg:sk_error)
+          (pair 'raise sg:sk_raise)
+          (pair 'format sg:sk_format)
+          (pair 'printf sg:sk_printf)))
+
+  ;; The special fact of name with origin. name is in special-kinds:
+  ;; the tables only hold such names.
+  (define (special-fact origin name)
+    (let ([k (assq name special-kinds)])
+      (assert k)
+      (sg:make-sf_special origin name (snd k))))
 
   ;; The table of the names with origin, or none. Schema names have no
   ;; table: see schema->sigs in (checker schema).

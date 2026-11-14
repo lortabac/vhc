@@ -336,6 +336,19 @@
   (check-equal! "unify_res var/var then one: both bound" (list num num)
                 (map (lambda (r) (ty:one-type (deep-deref r))) (list r1 r2))))
 
+;; A result that holds itself: an infinite type, not a values diag.
+(let* ([s (checker)] [r (make-var s)])
+  (unify-res! s r (one (ty:make-t_fun '() ty:t_no_rest r)))
+  (check-equal! "unify_res occurs: message"
+                "infinite type: α = () → α"
+                (let ([d (one-diag! s)]) (and d (msg d)))))
+
+(let* ([s (checker)] [a (make-var s)])
+  (unify-res! s (one a) (many '()))
+  (check-equal! "unify_res one/values(): message"
+                "no value where one value is expected"
+                (let ([d (one-diag! s)]) (and d (msg d)))))
+
 (let* ([s (checker)] [a (make-var s)])
   (unify! s (ty:make-t_con 'shapes 'tree (list a num))
           (ty:make-t_con 'shapes 'tree (list str str)))

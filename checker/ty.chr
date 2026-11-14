@@ -29,9 +29,14 @@
 % res is the result of a function (t_fun's res), of a body and of a
 % case arm (D128 d). An unbound res is a result variable.
 % (values e1 ... en) binds it to many([...]); a use as a value binds
-% one(T). A ty can never hold a values: the type of ty forbids it. At
-% the end of a group an unbound res becomes one(_), so before that any
-% code may write one(T).
+% one(T). A ty can never hold a values: the type of ty forbids it.
+% Every res that can sit in a type is a one(...) or is made by new_res
+% (infer.chr), which keeps it in an open_res fact. At the end of its group, before
+% generalization, an unbound one becomes one(_) (Note [Group end] in
+% infer.chr). So a scheme never holds an open res: (define (call-thunk
+% f) (f)) is (() → α) → α for the later groups.
+% A constraint that waits must wait on a ty, never on a res: a res may
+% still close to one(_).
 :- module(ty, [
     type(ty/0), type(rest_ty/0), type(res/0), type(iface/0),
     type(iface_sig/0), type(iface_rec/0), type(iface_field/0)

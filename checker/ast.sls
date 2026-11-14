@@ -12,6 +12,7 @@
           (checker scope)
           (checker keywords)
           (checker util)
+          (only (checker sigs) special-kinds)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types syn) syn:)
           (prefix (ychr ground-types scope) scope:)
@@ -279,7 +280,7 @@
 
   ;; The primitives the checker has its own rule for.
   (define special-names
-    '(not values apply error format printf raise))
+    (map fst special-kinds))
 
   ;; What name refers to in env, or none. See Note [Forms by binding].
   (define (resolve ctx env name)
