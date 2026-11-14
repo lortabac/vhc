@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-rest-lambda.sls:8:10: error: a case-lambda (or a lambda with a rest parameter) must be the value of a define, let, let* or letrec binding
+tests/checker/fail/syntax-rest-lambda.sls:11:19: error: a case-lambda (or a lambda with a rest parameter) must be the value of a define, let, let* or letrec binding
+tests/checker/fail/syntax-rest-lambda.sls:15:23: error: a case-lambda (or a lambda with a rest parameter) must be the value of a define, let, let* or letrec binding
+tests/checker/fail/syntax-rest-lambda.sls:19:5: error: a case-lambda (or a lambda with a rest parameter) must be the value of a define, let, let* or letrec binding

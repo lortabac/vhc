@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-cond.sls:7:5: error: cond needs an else clause
+tests/checker/fail/syntax-cond.sls:12:7: error: a cond clause needs a body: [TEST EXPR ...]
+tests/checker/fail/syntax-cond.sls:17:7: error: => takes one expression: [TEST => EXPR]
+tests/checker/fail/syntax-cond.sls:22:7: error: else must be the last clause

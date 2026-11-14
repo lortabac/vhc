@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-not-library.sls:2:1: error: expected (library NAME (export NAME ...) (import IMPORT ...) BODY ...)

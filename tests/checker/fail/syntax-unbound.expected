@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-unbound.sls:8:9: error: frob is not bound
+tests/checker/fail/syntax-unbound.sls:11:10: error: if is syntax, not a value
+tests/checker/fail/syntax-unbound.sls:14:6: error: misplaced else
+tests/checker/fail/syntax-unbound.sls:17:11: error: car is imported: it can't be set!

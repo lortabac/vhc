@@ -266,7 +266,7 @@
                                        "(define (k) (fluid-let ([a 1]) a))")))
 
 (check-equal! "syntax as a value, misplaced aux keywords"
-              '("2:15: bad_form: misplaced else"
+              '("2:16: bad_form: misplaced else"
                 "3:21: bad_form: if is syntax, not a value"
                 "4:13: bad_form: misplaced unquote"
                 "5:13: bad_form: => is syntax, not a value"
@@ -831,7 +831,7 @@
                "2:70: bad_record: sealed comes twice"
                "3:23: bad_record: only the fields and sealed clauses are supported"
                "3:34: bad_record: expected (sealed BOOLEAN)"
-               "3:55: duplicate_definition: a is bound twice"
+               "3:66: duplicate_definition: a is bound twice"
                (string-append "4:31: " field-usage)
                (string-append "4:45: " field-usage)
                "6:21: bad_record: expected NAME or (NAME CONSTRUCTOR PREDICATE)"

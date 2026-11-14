@@ -684,7 +684,7 @@
            [(syn:n_value _) (parse-call! ctx env loc head args)]
            [(syn:n_unbound) (parse-call! ctx env loc head args)]
            [(syn:n_keyword) (unknown! ctx loc name)]
-           [(syn:n_aux) (bad-form! ctx loc (format "misplaced ~s" name))]
+           [(syn:n_aux) (bad-form! ctx (syn:syn-loc head) (format "misplaced ~s" name))]
            [(syn:n_form f) (parse-form! ctx env loc f args)])])))
 
   (define (parse-call! ctx env loc head args)
@@ -1365,44 +1365,42 @@
       [(syn:s_char _) (bad)]
       [(syn:s_bool _) (bad)]))
 
-  ;; The symbol of prefix, name and suffix.
-  (define (affix prefix name suffix)
-    (string->symbol (string-append prefix (symbol->string name) suffix)))
+  ;; before, name and after, joined into a symbol.
+  (define (affix before name after)
+    (string->symbol (string-append before (symbol->string name) after)))
 
   ;; The fields of the record name, from its clauses: fields and
-  ;; sealed, once each. A repeated field is left out.
+  ;; sealed, once each. A repeated field is reported at its name and
+  ;; left out.
   (define (record-clauses! ctx name clauses)
-    (let loop ([cs clauses] [fields '()] [fields? #f] [sealed? #f])
+    (let loop ([cs clauses] [found '()] [fields? #f] [sealed? #f])
       (match cs
-        [() (check-duplicates! ctx field-name-at fields)]
+        [() (map snd (check-duplicates! ctx fst found))]
         [(cons c more)
          (let ([loc (syn:syn-loc c)]
                [args (items-after-head c)])
            (cond
              [(clause-is? ctx '() c 'fields)
               (when fields? (record-error! ctx loc "fields comes twice"))
-              (loop more (append fields (parse-fields! ctx name args)) #t sealed?)]
+              (loop more (append found (parse-fields! ctx name args)) #t sealed?)]
              [(clause-is? ctx '() c 'sealed)
               (cond
                 [sealed? (record-error! ctx loc "sealed comes twice")]
                 [(not (sealed-arg? args))
                  (record-error! ctx loc "expected (sealed BOOLEAN)")]
                 [else (void)])
-              (loop more fields fields? #t)]
+              (loop more found fields? #t)]
              [else
               (record-error! ctx loc "only the fields and sealed clauses are supported")
-              (loop more fields fields? sealed?)]))])))
+              (loop more found fields? sealed?)]))])))
 
   (define (sealed-arg? args)
     (match args
       [(cons b ()) (syn:s_bool? (syn:syn-form b))]
       [else #f]))
 
-  ;; The name of the record field f, at its loc.
-  (define (field-name-at f)
-    (at (sx:at-loc f) (sx:rec_field-name (sx:at-node f))))
-
-  ;; The good fields of the field specs.
+  ;; The good fields of the field specs. Each is a pair: its name at the
+  ;; loc of the name, and the field at the loc of the spec.
   (define (parse-fields! ctx name specs)
     (reverse (fold-left (lambda (acc s)
                           (let ([f (parse-field! ctx name s)])
@@ -1411,11 +1409,14 @@
 
   ;; A field spec of the record name.
   (define (parse-field! ctx name s)
-    (let ([loc (syn:syn-loc s)])
+    (let* ([loc (syn:syn-loc s)]
+           [name-loc (match (items-after-head s)
+                       [(cons x _) (syn:syn-loc x)]
+                       [() loc])])
       (define (field x accessor mutator)
-        (some (at loc (sx:make-rec_field x accessor mutator))))
-      (define (default x suffix)
-        (affix (string-append (symbol->string name) "-") x suffix))
+        (some (pair (at name-loc x) (at loc (sx:make-rec_field x accessor mutator)))))
+      (define (default x after)
+        (affix (string-append (symbol->string name) "-") x after))
       (define (bad) (bad-record! ctx loc field-usage))
       (match (syn:syn-form s)
         [(syn:s_symbol x) (field x (default x "") sx:immutable)]

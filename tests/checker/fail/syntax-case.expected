@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-case.sls:7:5: error: case needs an else clause
+tests/checker/fail/syntax-case.sls:12:8: error: case keys must be in a list: [(KEY ...) EXPR ...]

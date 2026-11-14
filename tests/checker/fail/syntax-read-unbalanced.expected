@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-read-unbalanced.sls:2:1: error: unexpected end-of-file reading list

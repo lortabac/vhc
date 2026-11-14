@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-unknown-form.sls:6:3: error: define-syntax is not in the checked subset
+tests/checker/fail/syntax-unknown-form.sls:11:5: error: do is not in the checked subset
+tests/checker/fail/syntax-unknown-form.sls:14:5: error: delay is not in the checked subset
+tests/checker/fail/syntax-unknown-form.sls:17:5: error: letrec* is not in the checked subset

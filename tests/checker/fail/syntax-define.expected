@@ -1,0 +1,7 @@
+tests/checker/fail/syntax-define.sls:7:12: error: car is imported, so it can't be defined here
+tests/checker/fail/syntax-define.sls:11:12: error: f is defined twice
+tests/checker/fail/syntax-define.sls:15:5: error: a definition must come before the expressions of a body
+tests/checker/fail/syntax-define.sls:18:3: error: a body needs at least one expression
+tests/checker/fail/syntax-define.sls:21:3: error: expected (define NAME EXPR)
+tests/checker/fail/syntax-define.sls:24:10: error: a definition is not allowed here
+tests/checker/fail/syntax-define.sls:28:7: error: a definition is not allowed here
