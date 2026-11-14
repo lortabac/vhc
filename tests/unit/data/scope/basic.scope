@@ -1,0 +1,102 @@
+value car primitive car
+value cdr primitive cdr
+value char>=? primitive r6rs:char>=?
+value f library (tests unit data scope dep) f
+value fst std fst
+value g library (tests unit data scope dep) g
+value ground? library (ychr runtime) ground?
+value match match match
+value pair std pair
+value s:blue schema shapes blue
+value s:blue? schema shapes blue?
+value s:circle-center schema shapes circle-center
+value s:circle-r schema shapes circle-r
+value s:circle-with-center schema shapes circle-with-center
+value s:circle-with-r schema shapes circle-with-r
+value s:circle? schema shapes circle?
+value s:color-type? schema shapes color-type?
+value s:dot schema shapes dot
+value s:dot? schema shapes dot?
+value s:green schema shapes green
+value s:green? schema shapes green?
+value s:group-color schema shapes group-color
+value s:group-items schema shapes group-items
+value s:group-with-color schema shapes group-with-color
+value s:group-with-items schema shapes group-with-items
+value s:group? schema shapes group?
+value s:leaf schema shapes leaf
+value s:leaf? schema shapes leaf?
+value s:make-circle schema shapes make-circle
+value s:make-group schema shapes make-group
+value s:make-node schema shapes make-node
+value s:make-point schema shapes make-point
+value s:make-pt schema shapes make-pt
+value s:make-rect schema shapes make-rect
+value s:make-square schema shapes make-square
+value s:make-wide schema shapes make-wide
+value s:node-left schema shapes node-left
+value s:node-right schema shapes node-right
+value s:node-value schema shapes node-value
+value s:node-with-left schema shapes node-with-left
+value s:node-with-right schema shapes node-with-right
+value s:node-with-value schema shapes node-with-value
+value s:node? schema shapes node?
+value s:point-type? schema shapes point-type?
+value s:point-with-x schema shapes point-with-x
+value s:point-with-y schema shapes point-with-y
+value s:point-x schema shapes point-x
+value s:point-y schema shapes point-y
+value s:point? schema shapes point?
+value s:pos-type? schema shapes pos-type?
+value s:pt-1 schema shapes pt-1
+value s:pt-2 schema shapes pt-2
+value s:pt? schema shapes pt?
+value s:rect-corner schema shapes rect-corner
+value s:rect-h schema shapes rect-h
+value s:rect-w schema shapes rect-w
+value s:rect-with-corner schema shapes rect-with-corner
+value s:rect-with-h schema shapes rect-with-h
+value s:rect-with-w schema shapes rect-with-w
+value s:rect? schema shapes rect?
+value s:red schema shapes red
+value s:red? schema shapes red?
+value s:shape-type? schema shapes shape-type?
+value s:square-corner schema shapes square-corner
+value s:square-side schema shapes square-side
+value s:square-with-corner schema shapes square-with-corner
+value s:square-with-side schema shapes square-with-side
+value s:square? schema shapes square?
+value s:tree-type? schema shapes tree-type?
+value s:wide-a schema shapes wide-a
+value s:wide-b schema shapes wide-b
+value s:wide-c schema shapes wide-c
+value s:wide-d schema shapes wide-d
+value s:wide-e schema shapes wide-e
+value s:wide-f schema shapes wide-f
+value s:wide-g schema shapes wide-g
+value s:wide-h schema shapes wide-h
+value s:wide-i schema shapes wide-i
+value s:wide-type? schema shapes wide-type?
+value s:wide-with-a schema shapes wide-with-a
+value s:wide-with-b schema shapes wide-with-b
+value s:wide-with-c schema shapes wide-with-c
+value s:wide-with-d schema shapes wide-with-d
+value s:wide-with-e schema shapes wide-with-e
+value s:wide-with-f schema shapes wide-with-f
+value s:wide-with-g schema shapes wide-with-g
+value s:wide-with-h schema shapes wide-with-h
+value s:wide-with-i schema shapes wide-with-i
+value s:wide? schema shapes wide?
+con s:blue shapes blue
+con s:circle shapes circle
+con s:dot shapes dot
+con s:green shapes green
+con s:group shapes group
+con s:leaf shapes leaf
+con s:node shapes node
+con s:point shapes point
+con s:pt shapes pt
+con s:rect shapes rect
+con s:red shapes red
+con s:square shapes square
+con s:wide shapes wide

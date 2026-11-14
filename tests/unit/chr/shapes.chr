@@ -1,7 +1,8 @@
-% Test types for tests/unit/match.ss. Only the generated library is
-% used: the module has no rules.
+% Test types for tests/unit/match.ss and tests/unit/scope.ss. Only the
+% generated library is used: the module has no rules.
 :- module(shapes, [
-    type(color/0), type(point/0), type(shape/0), type(tree/1), type(wide/0)
+    type(color/0), type(point/0), type(shape/0), type(tree/1), type(wide/0),
+    type(pos/0)
 ]).
 
 % An enumeration: all constructors are nullary.
@@ -25,3 +26,6 @@
 % More than 8 fields, so the term is a compound*.
 :- chr_type wide ---> wide(a :: int, b :: int, c :: int, d :: int, e :: int,
                            f :: int, g :: int, h :: int, i :: int).
+
+% Fields with no labels: the accessors are pt-1 and pt-2.
+:- chr_type pos ---> pt(int, int).

@@ -1,0 +1,27 @@
+% The schema of a generated library: the file that `ychr scheme-types`
+% writes next to it. (checker schema) reads it. Field types are plain
+% data for now.
+:- module(check_schema, [
+    type(schema/0), type(schema_type/0), type(schema_ctor/0),
+    type(schema_field/0)
+]).
+:- use_module(scheme).
+
+% The schema of (ychr ground-types module).
+:- chr_type schema ---> schema(module :: symbol, types :: list(schema_type)).
+
+% A type of the module. An opaque type has no constructors and gets no
+% generated names.
+:- chr_type schema_type ---> st_opaque(name :: symbol, params :: list(symbol))
+                           ; st_algebraic(name :: symbol,
+                                          params :: list(symbol),
+                                          ctors :: list(schema_ctor)).
+
+% A constructor, with its fields in order.
+:- chr_type schema_ctor ---> schema_ctor(name :: symbol,
+                                         fields :: list(schema_field)).
+
+% A field. type is the YCHR type as written in the schema. The fields
+% of a constructor are all labelled or all unlabelled.
+:- chr_type schema_field ---> labelled(label :: symbol, type :: datum)
+                            ; unlabelled(type :: datum).

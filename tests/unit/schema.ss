@@ -1,5 +1,5 @@
-;;; The schemas of scheme, sx, check_diag and scope, as the checker
-;;; will read them.
+;;; The schemas of scheme, sx, check_diag, scope and check_schema, as the
+;;; checker will read them.
 (import (chezscheme) (tests harness))
 
 (define (schema-path m)
@@ -132,3 +132,19 @@
 (check-equal! "binding origin field" '(field origin sx:origin)
               (car (ctor-fields (ctor scope-s 'binding))))
 (check-equal! "scope fields are labelled" '() (map cadr (unlabelled scope-s)))
+
+;;; check_schema
+
+(define check-schema-s (read-schema 'check_schema))
+
+(check-header! 'check_schema check-schema-s)
+(check-equal! "check_schema types and constructors"
+              '((schema schema)
+                (schema_type st_opaque st_algebraic)
+                (schema_ctor schema_ctor)
+                (schema_field labelled unlabelled))
+              (type-ctor-names check-schema-s))
+(check-equal! "labelled fields" '((field label scheme:symbol) (field type scheme:datum))
+              (ctor-fields (ctor check-schema-s 'labelled)))
+(check-equal! "check_schema fields are labelled" '()
+              (map cadr (unlabelled check-schema-s)))

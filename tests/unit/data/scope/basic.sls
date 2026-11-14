@@ -1,0 +1,10 @@
+;;; Golden scope: one import of each library kind.
+(library (tests unit data scope basic)
+  (export)
+  (import (only (chezscheme) car cdr)
+          (only (rnrs) char>=? car)
+          (only (vhc std) pair fst)
+          (only (vhc match) match)
+          (prefix (ychr ground-types shapes) s:)
+          (only (ychr runtime) ground?)
+          (tests unit data scope dep)))
