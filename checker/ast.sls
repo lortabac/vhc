@@ -1,7 +1,11 @@
 ;;; From syn to sx: the body of a checked library, with every name
 ;;; resolved.
 (library (checker ast)
-  (export header->library)
+  (export
+    ;; From syn to sx
+    header->library
+    ;; Helpers on sx, shared with (checker scc)
+    own-origin? record-names)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -96,12 +100,13 @@
 
   ;; What the parsers share. self: the library name. sc: its scope.
   ;; tops: own top-level value name to its loc. types: record name to
-  ;; its loc. records: define-record-type syn to its record. clashes:
-  ;; names defined here that are also imported (an error). keywords: the
-  ;; Chez keywords, as a set. unbound: names already reported as
-  ;; unbound. diags: the diags so far, last first.
+  ;; its loc. records: define-record-type syn to its record. made: the
+  ;; value names records make, as a set. clashes: names defined here
+  ;; that are also imported (an error). keywords: the Chez keywords, as
+  ;; a set. unbound: names already reported as unbound. diags: the
+  ;; diags so far, last first.
   (define-record-type ctx
-    (fields self sc tops types records clashes keywords unbound (mutable diags))
+    (fields self sc tops types records made clashes keywords unbound (mutable diags))
     (sealed #t))
 
   ;; A binding of a let form. For let, let*, letrec and named let,
@@ -122,7 +127,7 @@
   (define (header->library h sc)
     (let ([ctx (make-ctx (sx:at-node (scope:header-name h)) sc (make-eq-hashtable)
                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
-                         (keyword-table) (make-eq-hashtable) '())]
+                         (make-eq-hashtable) (keyword-table) (make-eq-hashtable) '())]
           [forms (scope:header-body h)])
       (collect-tops! ctx forms)
       (let ([body (parse-each! (lambda (s) (parse-top! ctx s)) forms)])
@@ -911,25 +916,39 @@
   (define (set-target! ctx env loc name)
     (match (name-kind ctx env name)
       [(syn:n_value r)
-       (if (settable? ctx r)
-           (some r)
-           (bad-form! ctx loc (format "~s is imported: it can't be set!" name)))]
+       (cond
+         [(not (settable? ctx r))
+          (bad-form! ctx loc (format "~s is imported: it can't be set!" name))]
+         [(record-made? ctx r)
+          (bad-form! ctx loc (format "~s is made by define-record-type: it can't be set!"
+                                     name))]
+         [else (some r)])]
       [(syn:n_unbound) (unbound! ctx loc name)]
       [(syn:n_keyword) (unknown! ctx loc name)]
       [(syn:n_form _) (bad-form! ctx loc (not-a-variable-message name))]
       [(syn:n_aux) (bad-form! ctx loc (not-a-variable-message name))]))
 
+  ;; Is r, a settable ref, a name that a define-record-type makes? A
+  ;; settable global is an own name.
+  (define (record-made? ctx r)
+    (match r
+      [(sx:ref_local _) #f]
+      [(sx:ref_global _ name) (hashtable-contains? (ctx-made ctx) name)]))
+
   (define (settable? ctx r)
     (match r
       [(sx:ref_local _) #t]
-      [(sx:ref_global origin _)
-       (match origin
-         ;; equal? is fine on a library name: a short list of symbols.
-         [(sx:o_library name) (equal? name (ctx-self ctx))]
-         [(sx:o_primitive) #f]
-         [(sx:o_std) #f]
-         [(sx:o_match) #f]
-         [(sx:o_schema _) #f])]))
+      [(sx:ref_global origin _) (own-origin? (ctx-self ctx) origin)]))
+
+  ;; Is origin the library self?
+  (define (own-origin? self origin)
+    (match origin
+      ;; equal? is fine on a library name: a short list of symbols.
+      [(sx:o_library name) (equal? name self)]
+      [(sx:o_primitive) #f]
+      [(sx:o_std) #f]
+      [(sx:o_match) #f]
+      [(sx:o_schema _) #f]))
 
   ;;; Lambdas
 
@@ -1313,7 +1332,15 @@
       (when r
         (hashtable-set! (ctx-records ctx) s r)
         (add-top! ctx (ctx-types ctx) (sx:record_def-name r))
-        (for-each (lambda (a) (add-top! ctx (ctx-tops ctx) a)) (record-values r)))))
+        (for-each (lambda (a) (add-top! ctx (ctx-tops ctx) a)) (record-values r))
+        (for-each (lambda (name) (hashtable-set! (ctx-made ctx) name #t))
+                  (record-names r)))))
+
+  ;; The value names the record r makes, in source order: the
+  ;; constructor, the predicate, then each accessor and mutator. A
+  ;; record type name is not a value.
+  (define (record-names r)
+    (map sx:at-node (record-values r)))
 
   ;; The value names r defines. The constructor and the predicate are
   ;; at the loc of the record name, the others at their field.

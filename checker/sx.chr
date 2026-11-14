@@ -28,7 +28,8 @@
     type(rest/0), type(ref/0), type(expr/0), type(lambda_clause/0),
     type(values_bind/0), type(param_bind/0), type(cond_clause/0),
     type(case_clause/0), type(else_clause/0), type(match_clause/0),
-    type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0)
+    type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0),
+    type(group/0)
 ]).
 :- use_module(scheme).
 
@@ -239,3 +240,20 @@
 % tail, never the whole template.
 :- chr_type qq_item ---> qq_elem(template :: at(qq))
                        ; qq_splice(expr :: at(expr)).
+
+% A group of top-level forms that depend on each other (spec §2.3,
+% Generalization). They are inferred together. See Note [Groups].
+:- chr_type group ---> group(tops :: list(at(top)), assigned :: list(symbol)).
+
+% Note [Groups]
+% (checker scc) splits a library's body into groups, the SCCs of the
+% graph of own refs.
+% - tops are in source order. A list of groups is in dependency order:
+%   a group comes after every group it uses.
+% - Each top_record and each top_expr is a group of its own, at its
+%   place in that order.
+% - assigned: the names defined by tops that some set! in the library
+%   targets, in the order they are defined.
+% - The tops are the library's own at(top) terms, not copies.
+% The library term doesn't hold its groups: a list of groups is a
+% separate value, made from the library.

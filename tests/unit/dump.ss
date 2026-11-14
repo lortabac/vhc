@@ -49,13 +49,14 @@
 ;; Every sx constructor shows up in some golden: one with fields as a
 ;; list head, one with no fields as a bare symbol. The goldens are read
 ;; back, so a missing one can't hide in a string. o_match is never in
-;; the AST: (vhc match) exports only the match form.
+;; the AST: (vhc match) exports only the match form. A group is not
+;; part of a library.
 (let ([heads (make-eq-hashtable)]
       [atoms (make-eq-hashtable)])
   (for-each (lambda (text) (walk! (read (open-input-string text)) heads atoms)) dumps)
   (check-equal! "every constructor is in a golden" '()
                 (filter (lambda (c)
-                          (not (or (eq? (cs:schema_ctor-name c) 'o_match)
+                          (not (or (memq (cs:schema_ctor-name c) '(o_match group))
                                    (hashtable-contains?
                                     (if (null? (cs:schema_ctor-fields c)) atoms heads)
                                     (cs:schema_ctor-name c)))))

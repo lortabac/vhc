@@ -98,8 +98,12 @@
                 (quoted q_symbol q_number q_string q_char q_bool q_list q_pair
                         q_vector)
                 (qq qq_datum qq_unquote qq_list)
-                (qq_item qq_elem qq_splice))
+                (qq_item qq_elem qq_splice)
+                (group group))
               (type-ctor-names sx-s))
+(check-equal! "group fields"
+              '((field tops (list (sx:at sx:top))) (field assigned (list scheme:symbol)))
+              (ctor-fields (ctor sx-s 'group)))
 (check-equal! "e_var fields" '((field name scheme:symbol) (field ref sx:ref))
               (ctor-fields (ctor sx-s 'e_var)))
 (check-equal! "at fields" '((field loc sx:loc) (field node N))

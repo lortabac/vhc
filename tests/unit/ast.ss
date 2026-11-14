@@ -7,32 +7,16 @@
         (checker scope)
         (checker keywords)
         (checker ast)
+        (only (tests front-end) ast-of)
         (prefix (ychr ground-types sx) sx:)
         (prefix (ychr ground-types check_diag) diag:))
 
 ;;; Helpers
 
-(define roots (map car (library-directories)))
-
-(define (new-env) (new-library-env roots "build/gen" '()))
-
 ;; A library named (t). The body starts at line 2, col 1.
 (define (lib-text exports imports body)
   (string-append "(library (t) (export " exports ") (import " imports ")\n" body ")"))
 
-;; The library (or #f) and the diags of text. Reading, the header and
-;; the imports must have no diags.
-(define (ast-of text)
-  (let-values ([(s diags) (read-library "t.sls" text)])
-    (unless (and s (null? diags))
-      (error 'ast-of "does not read" text))
-    (let-values ([(h diags) (parse-header "t.sls" s)])
-      (unless (and h (null? diags))
-        (error 'ast-of "bad header" text))
-      (let-values ([(sc diags) (library-scope! (new-env) h)])
-        (unless (null? diags)
-          (error 'ast-of "bad imports" text))
-        (header->library h sc)))))
 
 ;; The name of a generated constructor or code, without its module:
 ;; sx__e_var is e_var.
@@ -946,6 +930,30 @@
               (rnrs-diags (string-append "(define-record-type p)\n"
                                          "(define (f) (set! p 1))\n"
                                          "(define (g) (p 1))")))
+
+(check-equal! "set! of a name a record makes"
+              (map (lambda (n)
+                     (format "3:~a: bad_form: ~a is made by define-record-type: ~a"
+                             (car n) (cdr n) "it can't be set!"))
+                   '((19 . make-p) (35 . p?) (47 . p-a) (60 . p-a-set!)))
+              (rnrs-diags (string-append "(define-record-type p (fields (mutable a)))\n"
+                                         "(define (f) (set! make-p 1) (set! p? 1)"
+                                         " (set! p-a 1) (set! p-a-set! 1))\n"
+                                         "(define (g make-p) (set! make-p 1))")))
+
+(check-equal! "set! of a record name: before the record, at the top level, custom names"
+              (map (lambda (n)
+                     (format "~a: bad_form: ~a is made by define-record-type: ~a"
+                             (car n) (cdr n) "it can't be set!"))
+                   '(("2:19" . mk) ("3:7" . q-b) ("6:19" . is-q?) ("6:34" . q-c)
+                     ("6:47" . put-c!)))
+              (rnrs-diags (string-append "(define (f) (set! mk 1))\n"
+                                         "(set! q-b 2)\n"
+                                         "(define-record-type (q mk is-q?)\n"
+                                         "  (fields (immutable a q-b)"
+                                         " (mutable c q-c put-c!)))\n"
+                                         "(define (g) (set! is-q? 1) (set! q-c 1)"
+                                         " (set! put-c! 1))")))
 
 (check-equal! "an accessor that is also the mutator"
               '("2:31: duplicate_definition: q-a is defined twice")
