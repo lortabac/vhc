@@ -22,6 +22,15 @@
 % one as a value (a bare +), is a reader error. Two top-level defines
 % of one name, or one name twice in a let, are errors: the renamer
 % reports them.
+% A bound name starts with a letter, then has letters, digits and
+% - _ ? ! * / < > =. No dot: the renamer names binders x.1, x.2, ...
+% The reader reports a bad bound name and keeps it. It also reports: a
+% binder that isn't a symbol, a number that isn't an exact integer, an
+% empty begin, a form with the wrong number of parts, a bad let
+% binding, quoting anything but a symbol, a define that isn't at the
+% top level, an improper list, the empty list (), a vector, and an
+% expression that isn't the last form. When the shape of a form is
+% bad, only the shape is reported: its parts are not read.
 %
 % Note [Mini constructor names]
 % No constructor is named after a Scheme form (if, let, lambda,

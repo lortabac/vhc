@@ -210,6 +210,58 @@
   (let ([name (if (pair? t) (car t) t)])
     (and (symbol? name) (starts-with? (symbol->string name) "sample_core:"))))
 
+;; A case with at least one clause with keys, and all keys pass test.
+;; The else clause has none.
+(define (case-keys? test)
+  (lambda (f)
+    (let ([keyed (filter (lambda (c) (and (pair? c) (not (eq? (car c) 'else))))
+                         (cddr f))])
+      (and (pair? keyed)
+           (for-all (lambda (c) (and (list? (car c)) (for-all test (car c)))) keyed)))))
+
+;; A list of improper pairs: ((a . 1) (b . 2)).
+(define (alist-datum? x)
+  (and (pair? x)
+       (list? x)
+       (for-all (lambda (e) (and (pair? e) (not (list? e)))) x)))
+
+;; (define x (list (pair ...) ...)).
+(define (pair-alist-define? f)
+  (and (pair? f) (eq? (car f) 'define) (pair? (cdr f)) (symbol? (cadr f))
+       (pair? (cddr f))
+       (let ([value (caddr f)])
+         (and (pair? value) (eq? (car value) 'list) (pair? (cdr value))
+              (for-all (lambda (x) (and (pair? x) (eq? (car x) 'pair))) (cdr value))))))
+
+;; A cond clause [e => f].
+(define (arrow-clause? c)
+  (and (list? c) (= (length c) 3) (eq? (cadr c) '=>)))
+
+;; (cond [(not x) ...] ... [else ... x ...]).
+(define (not-then-else? f)
+  (let ([clauses (cdr f)])
+    (and (pair? clauses)
+         (pair? (car clauses))
+         (pair? (car (last-pair clauses)))
+         (let ([test (car (car clauses))])
+           (and (list? test) (= (length test) 2) (eq? (car test) 'not)
+                (symbol? (cadr test))
+                (let ([last-clause (car (last-pair clauses))])
+                  (and (eq? (car last-clause) 'else)
+                       (mentions? (cdr last-clause) (cadr test)))))))))
+
+;; (and x ... x ...): the first argument is a variable that a later one uses.
+(define (refining-and? f)
+  (and (pair? (cdr f))
+       (symbol? (cadr f))
+       (exists (lambda (a) (mentions? a (cadr f))) (cddr f))))
+
+;; (define (f ...) ... (define ...) ...).
+(define (internal-define? f)
+  (and (pair? (cdr f))
+       (pair? (cadr f))
+       (exists (lambda (x) (and (pair? x) (eq? (car x) 'define))) (cddr f))))
+
 ;;; Rows: each is (name . test). A test that crashes is a FAIL.
 
 ;; Some form passes the test.
@@ -219,7 +271,47 @@
    (cons "generated lib imported with prefix"
          (lambda ()
            (some-form? (lambda (f)
-                         (equal? f '(prefix (ychr ground-types sample_core) core:))))))))
+                         (equal? f '(prefix (ychr ground-types sample_core) core:))))))
+   ;; T02
+   (cons "case on symbols"
+         (lambda () (some-form? (head-with? 'case (case-keys? symbol?)))))
+   (cons "case on chars"
+         (lambda () (some-form? (head-with? 'case (case-keys? char?)))))
+   (cons "'sym" (lambda () (some-form? (quoted? symbol?))))
+   (cons "'()" (lambda () (some-form? (quoted? null?))))
+   (cons "quoted alist" (lambda () (some-form? (quoted? alist-datum?))))
+   (cons "top-level alist built with pair"
+         (lambda ()
+           (exists (lambda (lib) (exists pair-alist-define? (library-body lib)))
+                   libraries)))
+   (cons "cond with =>"
+         (lambda ()
+           (some-form? (head-with? 'cond (lambda (f) (exists arrow-clause? (cdr f)))))))
+   (cons "(cond [(not x) ...] [else ... x])"
+         (lambda () (some-form? (head-with? 'cond not-then-else?))))
+   (cons "if on a variable"
+         (lambda ()
+           (some-form? (head-with? 'if (lambda (f) (symbol? (cadr f)))))))
+   (cons "and that refines" (lambda () (some-form? (head-with? 'and refining-and?))))
+   (cons "named let"
+         (lambda ()
+           (some-form?
+            (head-with? 'let (lambda (f) (and (pair? (cdr f)) (symbol? (cadr f))))))))
+   (cons "let*" (lambda () (some-form? (head? 'let*))))
+   (cons "internal define"
+         (lambda () (some-form? (head-with? 'define internal-define?))))))
+
+;; A row per name that some form must use, as a value or a call.
+(define used-names
+  '(datum-symbol datum-number datum-string datum-char datum-pair datum-vector
+    datum-null? datum-true? datum-false?
+    assq snd eq? char=? string=?))
+
+(define name-features
+  (map (lambda (name)
+         (cons (format "~a used" name)
+               (lambda () (some-form? (symbol-used? name)))))
+       used-names))
 
 ;; No form passes the test.
 (define rules
@@ -277,7 +369,22 @@
            (and (exists effect-call? (load-time-forms '(define t (make-eq-hashtable))))
                 (not (exists effect-call?
                              (load-time-forms '(define f (lambda () (box 0))))))
-                (null? (load-time-forms '(define (f) (display 1)))))))))
+                (null? (load-time-forms '(define (f) (display 1)))))))
+   (cons "case-keys? looks at every clause"
+         (lambda ()
+           (and ((case-keys? char?) '(case c [(#\a) 1] [else 2]))
+                (not ((case-keys? char?) '(case c [(#\a) 1] [(b) 2] [else 3])))
+                (not ((case-keys? char?) '(case c [else 1])))
+                (not ((case-keys? char?) '(case c))))))
+   (cons "alist-datum? wants improper pairs"
+         (lambda ()
+           (and (alist-datum? '((a . 1) (b . 2)))
+                (not (alist-datum? '((a 1))))
+                (not (alist-datum? '(a b))))))
+   (cons "not-then-else? wants x in the else"
+         (lambda ()
+           (and (not-then-else? '(cond [(not x) 1] [else x]))
+                (not (not-then-else? '(cond [(not x) 1] [else y]))))))))
 
 (define schema-features
   (list
@@ -321,6 +428,7 @@
 (check! "corpus is not empty" (and (pair? sample-files) (pair? all-forms)))
 (run-rows! "self" self-tests)
 (run-rows! "feature" features)
+(run-rows! "feature" name-features)
 (run-rows! "rule" rules)
 (run-rows! "schema" schema-features)
 (run-rows! "text" text-rules)
