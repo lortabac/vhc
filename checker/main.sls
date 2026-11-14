@@ -157,8 +157,13 @@
     (let ([name (define-name x)])
       (if name
           (at path (sx:make-top_define
-                    (sx:make-bind (at path name) (at path (sx:make-e_var name)))))
-          (at path (sx:make-top_expr (sx:make-e_var 'form))))))
+                    (sx:make-bind (at path name)
+                                  (at path (sx:make-e_var name (placeholder-ref name))))))
+          (at path (sx:make-top_expr (sx:make-e_var 'form (placeholder-ref 'form)))))))
+
+  ;; A ref to name as a primitive. A placeholder: nothing is resolved
+  ;; here.
+  (define (placeholder-ref name) (sx:make-ref_global sx:o_primitive name))
 
   ;; The name a define binds: (define f ...) or (define (f ...) ...).
   (define (define-name d)

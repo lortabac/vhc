@@ -12,7 +12,8 @@
 % Merging also takes these heads into a list: (a . 'b) is
 % s_list([a, quote, b]) and (a . ,x) is s_list([a, unquote, x]). So
 % unquote can be an item that is not the head.
-:- module(syn, [type(syn/0), type(form/0), type(step/0)]).
+% name_kind, at the end, is private to (checker ast).
+:- module(syn, [type(syn/0), type(form/0), type(step/0), type(name_kind/0)]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -37,3 +38,13 @@
 :- chr_type step ---> r_datum(ann :: annotation, next :: int)
                     ; r_end
                     ; r_error(diag :: diag).
+
+% What a name stands for where it is used, private to checker/ast.sls.
+% n_form is a form of the checked subset, by its (chezscheme) name:
+% the case of (rnrs) is case. n_aux is else, =>, _, unquote, ...: only
+% part of a form. n_keyword is any other Chez keyword (do, delay, ...).
+:- chr_type name_kind ---> n_form(name :: symbol)
+                         ; n_aux
+                         ; n_keyword
+                         ; n_value(ref :: ref)
+                         ; n_unbound.

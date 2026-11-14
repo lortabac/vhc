@@ -9,13 +9,16 @@
 
 (define (at node) (sx:make-at (sx:make-loc "t.sls" 1 1) node))
 
+;; A ref to a name of the library (t).
+(define (own name) (sx:make-ref_global (sx:make-o_library '(t)) name))
+
 ;; A top-level (define name x).
 (define (def name)
   (at (sx:make-top_define
-       (sx:make-bind (at name) (at (sx:make-e_var 'x))))))
+       (sx:make-bind (at name) (at (sx:make-e_var 'x (own 'x)))))))
 
 ;; A top-level expression.
-(define (expr name) (at (sx:make-top_expr (sx:make-e_var name))))
+(define (expr name) (at (sx:make-top_expr (sx:make-e_var name (own name)))))
 
 (define (library-with body)
   (sx:make-library "t.sls" (at '(t)) '() '() body))
@@ -61,4 +64,4 @@
                 (list (length diags-1) iface-1 (length diags-2) iface-2)))
 
 (check-error! "not a library raises"
-              (lambda () (check-library (sx:make-e_var 'x))))
+              (lambda () (check-library (sx:make-e_var 'x (own 'x)))))

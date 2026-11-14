@@ -57,7 +57,7 @@
 > of the project, D130), 2026-11-14 (generated libraries imported
 > with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
 > and `path->sfd`, D129 amended; libraries in the checked subset,
-> D132).
+> D132; the closed subset in detail, D133).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -512,10 +512,29 @@ have the same syntax as `X`. Importing both `(chezscheme)` and
 The checker reads some names as syntax, so a binding (a parameter, a
 `let` or `define` name, a pattern variable) may not reuse them: it is
 an error. They are the forms, their keywords (`else`, `=>`, `_`,
-`unquote`, `unquote-splicing`), the project macros, the constructors in
+`unquote`, `unquote-splicing`, and `fields`, `mutable`, `immutable`,
+`sealed` of `define-record-type`), the project macros, the constructors in
 scope, and the primitives with a rule of their own (`not`, `values`,
 `apply`, `error`, `format`, `printf`, `raise`).
 `(define (f when) (when 1 2))` must not be read as the form.
+
+**Details of the subset** (D133). Forms and names are told apart by
+binding, as in Chez: with `(rename (rnrs) (if iff))`, `iff` is the
+`if` form and `if` is unbound. The names a binding may not reuse are
+only those above: other keywords (`module`, `datum`, `prefix`) are
+fine names. Also:
+
+- the driver reports unbound names, since it resolves every name;
+- `letrec*` is not in the subset (use internal `define`s);
+- a keyword that a trusted library exports (`compound3` of
+  `(ychr runtime)`) is not in the subset either, like the Chez ones;
+- a vector literal must be quoted: `'#(1 2)`, not `#(1 2)` (as in
+  R6RS);
+- `case` keys are a list: `[(a) …]`, not `[a …]` (as in R6RS);
+- rejected: a `begin` with a definition in it (at the top level or in
+  a body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with
+  no clauses, `set!` of an imported name, and a record name used as a
+  value.
 
 | Feature | Rule |
 |---|---|
@@ -577,7 +596,8 @@ rest type (`+ : number* → number`) or one signature per argument count
 
 - Rest types and per-count signatures belong to **names**, not to
   values. A `case-lambda`, or a `lambda` with a rest parameter, must be
-  the value of a `define` or of a `let` binding.
+  the value of a `define`, or of a `let`, `let*` or `letrec` binding
+  (not of a named `let` or `let-values` binding, D133).
 - In a call, the argument count picks the signature.
 - Used as a value (`(fold-left + 0 xs)`, `(sort < xs)`,
   `(for-each display xs)`), the name takes the one signature that fits
@@ -3362,6 +3382,7 @@ milestones' "decided in Mx" items remain.
 | D130 | YCHR modules of the project. The file name is the module name, and module names are unique over the whole repo, since the schema keys types as `M:T`. The generated libraries use YCHR's ground default name, `(ychr ground-types M)` (§12, requirements 2 and 9), in `build/gen`. The checker's CHR program is `(ychr generated checker)`, built with `--import (only (checker hosts) vhc_log)` (§12, requirement 10). Rejected: project library names through `--library` (module → library → schema stays a plain function of the module name) |
 | D131 | A generated library is imported whole, as `(prefix (ychr ground-types M) p:)`: no `only`, `except` or `rename` on it, and the checker rejects them. `match` (§2.3) finds the predicate `C?` next to the constructor `C`, so with `rename`, or `only` without `C?`, it is unbound or silently bound to another name (Chez's `vector?`). Narrows §2.3, which allowed every R6RS import form |
 | D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
+| D133 | Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value. Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
 
 
 

@@ -25,7 +25,7 @@
     type(loc/0), type(at/1), type(library/0), type(import_set/0),
     type(renaming/0), type(origin/0), type(top/0), type(bind/0), type(record_def/0),
     type(rec_field/0), type(mutator/0), type(body/0), type(formals/0),
-    type(rest/0), type(expr/0), type(lambda_clause/0),
+    type(rest/0), type(ref/0), type(expr/0), type(lambda_clause/0),
     type(values_bind/0), type(param_bind/0), type(cond_clause/0),
     type(case_clause/0), type(else_clause/0), type(match_clause/0),
     type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0)
@@ -40,8 +40,9 @@
 :- chr_type at(N) ---> at(loc :: loc, node :: N).
 
 % A whole library: (library NAME (export ...) (import ...) BODY...).
-% file is the path it was read from. A top-level begin is flattened
-% by the driver (or rejected), so body has no begin in it.
+% file is the path it was read from. A top-level begin with a
+% definition in it is rejected by the driver. One with none is a
+% top_expr of an e_begin.
 :- chr_type library ---> library(file :: string,
                                  name :: at(list(symbol)),
                                  exports :: list(at(symbol)),
@@ -107,11 +108,31 @@
 % The rest parameter, if any.
 :- chr_type rest ---> no_rest ; rest(name :: at(symbol)).
 
+% What a variable name refers to. See Note [Refs].
+:- chr_type ref ---> ref_local(binder :: loc)
+                   ; ref_global(origin :: origin, name :: symbol).
+
+% Note [Refs]
+% e_var and e_set keep the source name (for messages) and a ref, what
+% the driver resolved the name to:
+% - ref_local(L): a local binder. L is the loc of the binder's name: a
+%   parameter, a let, let*, letrec, named let or internal define name,
+%   a let-values or let*-values formal, the guard variable or a pattern
+%   variable. Two binders can't start at the same place, so L is a
+%   unique id.
+% - ref_global(o_library(Self), N): a top-level name of this library
+%   (a define, or a name made by define-record-type).
+% - ref_global(O, N): an imported name, with its origin and its name in
+%   its library (before prefix and rename). The = of (rnrs) is
+%   ref_global(o_primitive, 'r6rs:=').
+% So later stages need no scope and no shadowing logic: forms and
+% names are told apart by binding, not by spelling.
+
 % An expression. A literal is an e_quote, typed like its quote. Any
 % other form headed by a bound name is an e_call. Every else has its
 % own position, for "else is never reached" errors. no_else is at the
 % position of the whole form.
-:- chr_type expr ---> e_var(name :: symbol)
+:- chr_type expr ---> e_var(name :: symbol, ref :: ref)
                     ; e_quote(data :: at(quoted))
                     ; e_quasiquote(template :: at(qq))
                     ; e_call(fn :: at(expr), args :: list(at(expr)))
@@ -139,7 +160,8 @@
                     ; e_unless(test :: at(expr), body :: body)
                     ; e_and(args :: list(at(expr)))
                     ; e_or(args :: list(at(expr)))
-                    ; e_set(name :: at(symbol), value :: at(expr))
+                    ; e_set(name :: at(symbol), ref :: ref,
+                            value :: at(expr))
                     ; e_assert(test :: at(expr))
                     ; e_guard(var :: at(symbol),
                               clauses :: list(at(cond_clause)),
@@ -181,8 +203,11 @@
                                            body :: body).
 
 % A match pattern. p_con is a constructor with one pattern per field.
+% name is its source name. module and con name the constructor in its
+% schema, so two spellings of one constructor give the same pair.
 % p_nil is (), p_cons is (cons p q), p_pair is (pair p q).
-:- chr_type pat ---> p_con(con :: symbol, args :: list(at(pat)))
+:- chr_type pat ---> p_con(name :: symbol, module :: symbol, con :: symbol,
+                           args :: list(at(pat)))
                    ; p_nil
                    ; p_cons(head :: at(pat), tail :: at(pat))
                    ; p_pair(fst :: at(pat), snd :: at(pat))

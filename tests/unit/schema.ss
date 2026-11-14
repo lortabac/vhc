@@ -82,6 +82,7 @@
                 (body body)
                 (formals formals)
                 (rest no_rest rest)
+                (ref ref_local ref_global)
                 (expr e_var e_quote e_quasiquote e_call e_lambda e_case_lambda
                       e_let e_let_star e_letrec e_named_let e_let_values
                       e_let_star_values e_begin e_if e_cond e_case e_when e_unless
@@ -99,11 +100,20 @@
                 (qq qq_datum qq_unquote qq_list)
                 (qq_item qq_elem qq_splice))
               (type-ctor-names sx-s))
-(check-equal! "e_var field" '((field name scheme:symbol))
+(check-equal! "e_var fields" '((field name scheme:symbol) (field ref sx:ref))
               (ctor-fields (ctor sx-s 'e_var)))
 (check-equal! "at fields" '((field loc sx:loc) (field node N))
               (ctor-fields (ctor sx-s 'at)))
 (check-equal! "sx fields are labelled" '() (map cadr (unlabelled sx-s)))
+(check-equal! "ref fields"
+              '(((field binder sx:loc))
+                ((field origin sx:origin) (field name scheme:symbol)))
+              (list (ctor-fields (ctor sx-s 'ref_local))
+                    (ctor-fields (ctor sx-s 'ref_global))))
+(check-equal! "p_con fields"
+              '((field name scheme:symbol) (field module scheme:symbol)
+                (field con scheme:symbol) (field args (list (sx:at sx:pat))))
+              (ctor-fields (ctor sx-s 'p_con)))
 (check-equal! "o_library field" '((field name (list scheme:symbol)))
               (ctor-fields (ctor sx-s 'o_library)))
 
