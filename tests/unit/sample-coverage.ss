@@ -57,10 +57,13 @@
      (apply append (map (lambda (y) (walk y stop?)) (vector->list x)))]
     [else '()]))
 
-;; The parts of form f that are code.
+;; The parts of form f that are code. The header of (define (f . params)
+;; ...) is not: it doesn't use f.
 (define (code-parts f)
   (cond
     [(eq? (car f) 'quote) '()]
+    [(and (eq? (car f) 'define) (pair? (cdr f)) (pair? (cadr f)) (symbol? (caadr f)))
+     (elements (cddr f))]
     [(and (memq (car f) '(match case)) (pair? (cdr f)))
      (cons (cadr f) (apply append (map clause-body (elements (cddr f)))))]
     [else (elements f)]))
@@ -351,6 +354,87 @@
               (exists (lambda (x) (and (pair? x) (eq? (car x) 'mutable))) (cdr clause))))
        (equal? (cadddr f) '(sealed #t))))
 
+;;; Helpers for quasiquote, match on a type, values
+
+;; The template of quasiquote form f.
+(define (template f) (cadr f))
+
+;; x has a vector in it, at any depth.
+(define (has-vector? x)
+  (cond
+    [(pair? x) (or (has-vector? (car x)) (has-vector? (cdr x)))]
+    [else (vector? x)]))
+
+;; A list with sym somewhere after its head: (a unquote b) is `(a . ,b).
+(define (sym-after-head? sym)
+  (lambda (f) (and (memq sym (elements (cdr f))) #t)))
+
+;; A match form with a clause [(ctor v) `,(wrap v)]: v goes in as a
+;; datum. wrap puts the unquote in a bigger template, or is the identity.
+(define (unquote-clause? ctor wrap)
+  (lambda (f)
+    (exists (lambda (c)
+              (and (list? c) (= (length c) 2)
+                   (list? (car c)) (= (length (car c)) 2)
+                   (eq? (caar c) ctor) (symbol? (cadar c))
+                   (equal? (cadr c) (list 'quasiquote (wrap (list 'unquote (cadar c)))))))
+            (cddr f))))
+
+(define (ctors-of type)
+  (let ([t (find (lambda (t) (eq? (cadr t) type)) schema-types)])
+    (map (lambda (k) (string->symbol (string-append "core:" (symbol->string (cadr k)))))
+         (cdddr t))))
+
+;; A match with no else whose patterns are ctors of type, each one at
+;; least once.
+(define (exhaustive-match-on? type)
+  (lambda (f)
+    (let ([ps (match-patterns f)] [ctors (ctors-of type)])
+      (and (= (length ps) (length (cddr f)))
+           (for-all (lambda (p) (and (pair? p) (memq (car p) ctors) #t)) ps)
+           (for-all (lambda (k) (exists (lambda (p) (eq? (car p) k)) ps)) ctors)))))
+
+;; The bodies of the clauses of match form f.
+(define (clause-bodies f) (apply append (map clause-body (elements (cddr f)))))
+
+(define (body-head? sym)
+  (lambda (body) (and (pair? body) (eq? (car body) sym))))
+
+;; The names of the top-level (define (f ...) ...) that have values in
+;; them.
+(define values-helpers
+  (map caadr
+       (filter (lambda (f)
+                 (and (pair? f) (eq? (car f) 'define) (pair? (cdr f)) (pair? (cadr f))
+                      (exists (head? 'values) (apply append (map forms-in (cddr f))))))
+               (apply append (map library-body libraries)))))
+
+;; (let-values ([(a b) (f ...)]) ...) with f in names.
+(define (let-values-of? names)
+  (lambda (f)
+    (and (pair? (cdr f)) (list? (cadr f))
+         (exists (lambda (b)
+                   (and (list? b) (= (length b) 2) (pair? (cadr b))
+                        (memq (car (cadr b)) names) #t))
+                 (cadr f)))))
+
+;; (define (f p ...) `(... ,p ...)): a top-level helper that takes a datum.
+(define (datum-helper? f)
+  (and (pair? f) (eq? (car f) 'define) (pair? (cdr f)) (pair? (cadr f))
+       (list? (cddr f)) (= (length (cddr f)) 1)
+       (let ([body (caddr f)] [params (cdr (cadr f))])
+         (and (pair? body) (eq? (car body) 'quasiquote) (list? params)
+              (pair? params)
+              (for-all (lambda (p) (mentions? body p)) params)))))
+
+;; (define x '#(...)), and (vector-ref x ...) somewhere.
+(define (quoted-vector-define? f)
+  (and (pair? f) (eq? (car f) 'define) (pair? (cdr f)) (symbol? (cadr f))
+       (pair? (cddr f))
+       (let ([value (caddr f)] [name (cadr f)])
+         (and (pair? value) (eq? (car value) 'quote) (vector? (cadr value))
+              (some-form? (head-with? 'vector-ref (lambda (g) (eq? (cadr g) name))))))))
+
 ;;; Rows: each is (name . test). A test that crashes is a FAIL.
 
 ;; Some form passes the test.
@@ -467,7 +551,65 @@
          (lambda () (some-form? (head-with? 'format (lambda (f) (>= (length f) 4))))))
    (cons "hashtable keys sorted"
          (lambda ()
-           (some-form? (head-with? 'sort (lambda (f) (mentions? f 'hashtable-keys))))))))
+           (some-form? (head-with? 'sort (lambda (f) (mentions? f 'hashtable-keys))))))
+   ;; T04
+   (cons "quasiquote with no unquote"
+         (lambda ()
+           (some-form? (head-with? 'quasiquote
+                                   (lambda (f)
+                                     (let ([t (template f)])
+                                       (not (or (mentions? t 'unquote)
+                                                (mentions? t 'unquote-splicing)))))))))
+   (cons ",x of a number, string, char, bool"
+         (lambda ()
+           (for-all (lambda (ctor)
+                      (some-form?
+                       (head-with? 'match (unquote-clause? ctor (lambda (x) x)))))
+                    '(core:num core:str core:ch core:truth))))
+   (cons ",x of a symbol, in a quote"
+         (lambda ()
+           (some-form? (head-with? 'match
+                                   (unquote-clause? 'core:sym
+                                                    (lambda (x) (list 'quote x)))))))
+   (cons "`,name"
+         (lambda ()
+           (some-form? (head-with? 'quasiquote
+                                   (lambda (f)
+                                     (let ([t (template f)])
+                                       (and (pair? t) (eq? (car t) 'unquote)
+                                            (symbol? (cadr t)))))))))
+   (cons ",@xs" (lambda () (some-form? (head? 'unquote-splicing))))
+   (cons ",x after a dot" (lambda () (some-form? (sym-after-head? 'unquote))))
+   (cons "a top-level helper that takes a datum"
+         (lambda ()
+           (exists (lambda (lib) (exists datum-helper? (library-body lib))) libraries)))
+   (cons "top-level quoted vector read with vector-ref"
+         (lambda ()
+           (exists (lambda (lib) (exists quoted-vector-define? (library-body lib)))
+                   libraries)))
+   (cons "exhaustive match on op, no else"
+         (lambda () (some-form? (head-with? 'match (exhaustive-match-on? 'op)))))
+   (cons "exhaustive match on expr, no else"
+         (lambda () (some-form? (head-with? 'match (exhaustive-match-on? 'expr)))))
+   (cons "a values helper, taken apart by let-values"
+         (lambda ()
+           (some-form? (head-with? 'let-values (let-values-of? values-helpers)))))
+   (cons "error in a match arm next to a values arm"
+         (lambda ()
+           (some-form? (head-with? 'match
+                                   (lambda (f)
+                                     (let ([bodies (clause-bodies f)])
+                                       (and (exists (body-head? 'error) bodies)
+                                            (exists (body-head? 'values) bodies))))))))
+   (cons "(fold-left + 0 ...)"
+         (lambda ()
+           (some-form? (head-with? 'fold-left
+                                   (lambda (f)
+                                     (and (eq? (cadr f) '+) (eqv? (caddr f) 0)))))))
+   (cons "(sort < ...)"
+         (lambda () (some-form? (head-with? 'sort (lambda (f) (eq? (cadr f) '<))))))
+   (cons "map over two lists"
+         (lambda () (some-form? (head-with? 'map (lambda (f) (= (length f) 4))))))))
 
 ;; A row per name that some form must use, as a value or a call.
 (define used-names
@@ -476,7 +618,9 @@
     assq snd eq? char=? string=?
     ;; T03
     make-eq-hashtable hashtable-set! hashtable-lookup hashtable-copy hashtable-keys
-    sort set-box! unbox for-each core:binding-with-value = core:hole core:ty_unknown))
+    sort set-box! unbox for-each core:binding-with-value = core:hole core:ty_unknown
+    ;; T04
+    count-if vector-ref let-values))
 
 (define name-features
   (map (lambda (name)
@@ -502,6 +646,14 @@
            (no-form? (head-with? 'library
                                  (lambda (f)
                                    (not (for-all top-def? (library-body f))))))))
+   (cons "no ,@ after a dot" (lambda () (no-form? (sym-after-head? 'unquote-splicing))))
+   (cons "no vector in a quasiquote"
+         (lambda ()
+           (no-form? (head-with? 'quasiquote (lambda (f) (has-vector? (template f)))))))
+   (cons "no quasiquote in a quasiquote"
+         (lambda ()
+           (no-form? (head-with? 'quasiquote
+                                 (lambda (f) (mentions? (template f) 'quasiquote))))))
    (cons "one library form per file"
          (lambda ()
            (for-all (lambda (entry)
@@ -581,7 +733,32 @@
    (cons "not-then-else? wants x in the else"
          (lambda ()
            (and (not-then-else? '(cond [(not x) 1] [else x]))
-                (not (not-then-else? '(cond [(not x) 1] [else y]))))))))
+                (not (not-then-else? '(cond [(not x) 1] [else y]))))))
+   (cons "a define header is not a use"
+         (lambda ()
+           (and (not (exists (symbol-used? 'f) (forms-in '(define (f x) x))))
+                (exists (symbol-used? 'f) (forms-in '(define (g x) (f x)))))))
+   (cons "sym-after-head? finds ,x after a dot"
+         (lambda ()
+           (and (exists (sym-after-head? 'unquote) (forms-in '`(,h . ,a)))
+                (not (exists (sym-after-head? 'unquote) (forms-in '`(,h ,a))))
+                (exists (sym-after-head? 'unquote-splicing) (forms-in '`(a . ,@b)))
+                (not (exists (sym-after-head? 'unquote-splicing) (forms-in '`(a ,@b)))))))
+   (cons "a quasiquote in a quasiquote is found"
+         (lambda ()
+           (let ([nested? (lambda (f) (mentions? (template f) 'quasiquote))])
+             (and (nested? '`(a ,(f `b)))
+                  (not (nested? '`(a ,(f b))))))))
+   (cons "has-vector? looks inside"
+         (lambda () (and (has-vector? '(a (b #(1)))) (not (has-vector? '(a (b)))))))
+   (cons "exhaustive-match-on? wants every ctor and no else"
+         (lambda ()
+           (let ([ops '([(core:add) 0] [(core:sub) 1] [(core:mul) 2] [(core:less) 3])])
+             (and ((exhaustive-match-on? 'op)
+                   (cons* 'match 'o (append ops '([(core:num_eq) 4]))))
+                  (not ((exhaustive-match-on? 'op) (cons* 'match 'o ops)))
+                  (not ((exhaustive-match-on? 'op)
+                        (cons* 'match 'o (append ops '([else 4])))))))))))
 
 (define schema-features
   (list
