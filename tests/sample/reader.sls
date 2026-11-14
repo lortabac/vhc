@@ -111,8 +111,8 @@
   ;;; Readers
   ;; See Note [Reporting in order].
 
-  ;; A name to bind. A bad symbol is reported and kept, so the renamer
-  ;; still binds it. Anything else is reported and dropped.
+  ;; A name to bind. A bad symbol is reported and kept, for callers that
+  ;; rename anyway (not the driver). Anything else is reported and dropped.
   (define (read-binder! d report!)
     (let ([name (datum-symbol d)])
       (cond

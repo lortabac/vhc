@@ -538,7 +538,6 @@
 ;; Some form passes the test.
 (define features
   (list
-   ;; T01
    (cons "generated lib imported with prefix"
          (lambda ()
            (exists (lambda (lib)
@@ -546,7 +545,6 @@
                                   (library-imports lib))
                           #t))
                    libraries)))
-   ;; T02
    (cons "case on symbols"
          (lambda () (some-form? (head-with? 'case (case-keys? symbol?)))))
    (cons "case on chars"
@@ -574,7 +572,6 @@
    (cons "let*" (lambda () (some-form? (head? 'let*))))
    (cons "internal define"
          (lambda () (some-form? (head-with? 'define internal-define?))))
-   ;; T03
    (cons "define-record-type with mutable and sealed"
          (lambda () (some-form? (head-with? 'define-record-type mutable-sealed-record?))))
    (cons "match with a nested pattern" (lambda () (some-pattern? nested-pattern?)))
@@ -653,7 +650,6 @@
    (cons "hashtable keys sorted"
          (lambda ()
            (some-form? (head-with? 'sort (lambda (f) (mentions? f 'hashtable-keys))))))
-   ;; T04
    (cons "quasiquote with no unquote"
          (lambda ()
            (some-form? (head-with? 'quasiquote
@@ -711,7 +707,6 @@
          (lambda () (some-form? (head-with? 'sort (lambda (f) (eq? (cadr f) '<))))))
    (cons "map over two lists"
          (lambda () (some-form? (head-with? 'map (lambda (f) (= (length f) 4))))))
-   ;; T05
    (cons "letrec in a cond clause"
          (lambda () (some-form? (head-with? 'cond letrec-in-cond?))))
    (cons "guard with no else"
@@ -741,7 +736,6 @@
                                        (for-all (lambda (e) (string? (car e))) x)))))))
    (cons "count-if used in two files or more"
          (lambda () (>= (length (files-with (symbol-used? 'count-if))) 2)))
-   ;; T06
    (cons "map-in-order used in two files or more"
          (lambda () (>= (length (files-with (symbol-used? 'map-in-order))) 2)))
    (cons "define of a function"
@@ -778,17 +772,13 @@
   '(datum-symbol datum-number datum-string datum-char datum-pair datum-vector
     datum-null? datum-true? datum-false?
     assq snd eq? char=? string=?
-    ;; T03
     make-eq-hashtable hashtable-set! hashtable-lookup hashtable-copy hashtable-keys
     sort set-box! unbox for-each core:binding-with-value = core:hole core:ty_unknown
-    ;; T04
     count-if vector-ref let-values
-    ;; T05
-    open-string-input-port get-datum/eof eof-datum? message-condition? condition-message
+    open-string-input-port get-datum/eof eof-datum? message-condition? display-condition
     lexical-violation? string->number printf call-with-string-output-port
     read-file->string core:diag-with-severity core:error? core:warning?
     parameterize let*-values letrec
-    ;; T06
     some none some? pair fst))
 
 (define name-features
@@ -847,6 +837,11 @@
                                           '(printf display write newline put-string)))))))
    ;; Its type isn't fixed: a symbol or a string, and some conditions have none.
    (cons "no condition-who" (lambda () (no-form? (symbol-used? 'condition-who))))
+   ;; Its text is a format string, so a ~ in it can crash format.
+   (cons "no condition-message or condition-irritants"
+         (lambda ()
+           (for-all (lambda (name) (no-form? (symbol-used? name)))
+                    '(condition-message condition-irritants))))
    ;; Not used on purpose (see tests/sample/README.md).
    (cons "no unsafe-cast, even as a value"
          (lambda () (no-form? (symbol-used? 'unsafe-cast))))

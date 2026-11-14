@@ -17,9 +17,9 @@
   a name like list would mean Chez's list.
 
   The code is meant to run in (environment '(chezscheme)), not (rnrs),
-  because of void. A hole becomes a call of error: the code is still
-  well formed, and it fails only if that part runs. A program with no
-  main, and an empty begin, give (void).
+  because of void. A program with no main gives (void). A hole gives an
+  error call and an empty seq gives (void), but only for callers of
+  expr->datum: the driver never compiles a program with errors.
   |#
 
   ;;; Operators

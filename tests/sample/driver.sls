@@ -1,8 +1,13 @@
 ;;; The driver of the sample compiler: text in, code and diagnostics
 ;;; out. Also the command line of run.ss: options, files, exit status.
 (library (tests sample driver)
-  (export result? result-code result-diags compile-string run-phases print-result
-          current-werror? current-max-diags run-main)
+  (export
+    ;; Options
+    current-werror? current-max-diags
+    ;; Compiling
+    result? result-code result-diags compile-string run-phases
+    ;; Printing and the command line
+    print-result run-main)
   (import (chezscheme)
           (vhc match)
           (vhc std)
@@ -41,9 +46,10 @@
         (core:diag-with-severity d core:error)
         d))
 
-  ;; The top-level data in text. A read error raises.
+  ;; The top-level data in text. A read error raises. In #!r6rs mode a
+  ;; cycle (#0=...) is a read error, so no phase loops on it.
   (define (read-data text)
-    (let ([p (open-string-input-port text)])
+    (let ([p (open-string-input-port (string-append "#!r6rs " text))])
       (let loop ([acc '()])
         (let ([d (get-datum/eof p)])
           (if (eof-datum? d)
@@ -76,10 +82,10 @@
     (guard (c [(lexical-violation? c)
                (message->result
                 (string-append "can't read the text: " (condition->string c)))]
-              ;; ~? ignores extra irritants: (error 'f "bad" x) has no ~a.
+              ;; Not condition-message: a ~ in it would crash format.
               [(message-condition? c)
-               (message->result (format "internal error: ~?" (condition-message c)
-                                        (condition-irritants c)))])
+               (message->result
+                (string-append "internal error: " (condition->string c)))])
       (thunk)))
 
   ;; Compiles the text of a mini program.

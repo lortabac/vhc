@@ -103,18 +103,26 @@
 
 ;;; Internal errors
 
-(let ([r (run-phases (lambda () (error 'phase "boom ~a" 42)))])
+(let ([r (run-phases (lambda () (error 'phase "boom" 42)))])
   (check-equal! "internal error: no code" #f (code-of r))
   (check-equal! "internal error: one error at form 0" '((error) (0))
                 (list (severities r) (forms r)))
-  (check-equal! "internal error: message" '("internal error: boom 42") (messages r)))
+  (check-equal! "internal error: message"
+                '("internal error: Exception in phase: boom with irritant 42")
+                (messages r)))
 
-(check-equal! "internal error: irritants with no ~a"
-              '("internal error: boom")
-              (messages (run-phases (lambda () (error 'phase "boom" 42)))))
+;; condition-message would crash format on these two.
+(check-equal! "internal error: ~a with no irritants"
+              '("internal error: Exception in phase: bad ~a")
+              (messages (run-phases (lambda () (error 'phase "bad ~a")))))
+
+(check-equal! "internal error: a plain message condition"
+              '("internal error: Exception: plain")
+              (messages
+               (run-phases (lambda () (raise (make-message-condition "plain"))))))
 
 (check-equal! "internal error from Chez: readable"
-              '("internal error: () is not a pair")
+              '("internal error: Exception in car: () is not a pair")
               (messages (run-phases (lambda () (car (list-tail '(1) 1))))))
 
 (let ([r (run-phases (lambda () (assert (= 1 2))))])
@@ -130,6 +138,12 @@
   (check-equal! "bad text: no code" #f (code-of r))
   (check-equal! "bad text: form 0" '(0) (forms r))
   (check! "bad text: message" (contains? (car (messages r)) "can't read the text")))
+
+(let ([r (compile-string "#0=(f . #0#)")])
+  (check-equal! "cyclic text: one error at form 0" '((error) (0))
+                (list (severities r) (forms r)))
+  (check! "cyclic text: can't read"
+          (contains? (car (messages r)) "can't read the text")))
 
 (let ([r (compile-string "")])
   (check-equal! "empty text: code" '(let () (void)) (code-of r))
