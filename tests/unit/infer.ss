@@ -100,7 +100,7 @@
 
 ;;; Binders
 
-(check-equal! "let, let*, letrec" '("f : number → α")
+(check-equal! "let, let*, letrec" '("f : number → bool")
               (types-of "(define (f x)
                            (let ([y (+ x 1)])
                              (let* ([z y] [w z])
@@ -127,7 +127,7 @@
 (check-equal! "each call through a variable has its own result"
               '("h : (number → α) (number → β) → β")
               (types-of "(define (h g k) (g 1) (k 2))" '(h)))
-(check-equal! "mutual recursion" '("ev : number → α" "od : number → α")
+(check-equal! "mutual recursion" '("ev : number → bool" "od : number → bool")
               (types-of "(define (ev n) (if (= n 0) #t (od (- n 1))))
                          (define (od n) (if (= n 0) #f (ev (- n 1))))"
                         '(ev od)))
@@ -197,7 +197,11 @@ was expected")
               '("2:41: this expression has type number, but string was expected")
               (diags-of "(define (f) (string-length (let ([y 1]) y)))"))
 (check-equal! "no local is left after check_library" #f
-              (caddr (run "(define (f x) (let ([y x]) (lambda (z) (let loop ([i z]) i))))"
+              (caddr (run "(define p (make-parameter 0))
+                           (define (f x)
+                             (let ([y x])
+                               (set! y 1)
+                               (parameterize ([p y]) (lambda (z) (let loop ([i z]) i)))))"
                           '())))
 
 ;;; Names with no type
@@ -223,24 +227,171 @@ was expected")
                        [r (run-with facts "(chezscheme) (checker util)" body '(f))])
                   (list (cadr r) (car r)))))
 
+;;; Conditionals and tests
+
+(check-equal! "if" '("f : number → symbol")
+              (types-of "(define (f x) (if (= x 0) 'a 'b))" '(f)))
+(check-equal! "if: arms differ"
+              '("2:23: this expression has type string, but number was expected")
+              (diags-of "(define (f c) (if c 1 \"a\"))"))
+(check-equal! "if: a number as test"
+              '("2:17: this expression has type number, but bool was expected")
+              (diags-of "(define (f) (if 1 'a 'b))"))
+(check-equal! "if: arms agree in a body position"
+              '("2:23: this expression has type string, but number was expected")
+              (diags-of "(define (f c) (if c 1 \"a\") 2)"))
+(check-equal! "if: the context type goes into both arms"
+              '("2:36: this expression has type number, but string was expected")
+              (diags-of "(define (f c) (string-length (if c 1 \"a\")))"))
+(check-equal! "cond" '("f : number → symbol")
+              (types-of "(define (f n) (cond [(< n 0) 'neg] [(= n 0) 'zero] [else 'pos]))"
+                        '(f)))
+(check-equal! "cond: a clause differs"
+              '("2:39: this expression has type string, but number was expected")
+              (diags-of "(define (f n) (cond [(= n 0) 1] [else \"a\"]))"))
+(check-equal! "cond: a number as test"
+              '("2:22: this expression has type number, but bool was expected")
+              (diags-of "(define (f n) (cond [(+ n 1) 'a] [else 'b]))"))
+(check-equal! "cond =>: the test is an opt, the receiver gets its value"
+              '("f : opt(α) → number")
+              (types-of "(define (f x) (cond [x => (lambda (y) 1)] [else 2]))" '(f)))
+(check-equal! "cond =>: a test that is not an opt"
+              '("2:20: this expression has type number, but opt(α) was expected")
+              (diags-of "(define (f) (cond [1 => (lambda (y) y)] [else 2]))"))
+(check-equal! "cond =>: the receiver's result and else agree"
+              '("2:51: this expression has type number, but string was expected")
+              (diags-of "(define (f x) (cond [x => (lambda (y) \"a\")] [else 2]))"))
+(check-equal! "cond =>: a receiver of the wrong arg type"
+              '("4:71: this expression has type pair(α, string) → number, but \
+pair(number, number) → β was expected")
+              (cadr (run-with real-facts "(chezscheme) (vhc std)"
+                              "(define (t p) (string-length (snd p)))
+                               (define (f)
+                                 (cond [(assv 1 (list (pair 1 2))) => t] [else 2]))"
+                              '())))
+(check-equal! "cond =>: the context type goes into a lambda receiver"
+              '("3:67: this expression has type number, but string was expected")
+              (diags-of "(define (f x)
+                           (string-length (cond [x => (lambda (y) 1)] [else \"a\"])))"))
+(check-equal! "case: symbol keys" '("f : symbol → number")
+              (types-of "(define (f x) (case x [(a b) 1] [(c) 2] [else 3]))" '(f)))
+(check-equal! "case: number and char keys" '("f : number → symbol" "g : char → symbol")
+              (types-of "(define (f x) (case x [(1 2) 'a] [else 'b]))
+                         (define (g c) (case c [(#\\a) 'a] [else 'b]))"
+                        '(f g)))
+(check-equal! "case: mixed keys"
+              '("2:33: this expression has type number, but symbol was expected")
+              (diags-of "(define (f x) (case x [(a) 1] [(2) 2] [else 3]))"))
+(check-equal! "case: a list scrutinee gives one error"
+              '("3:46: this expression has type list(α), but symbol was expected")
+              (diags-of "(define (f xs)
+                           (length xs) (case xs [(a) 1] [(b c) 2] [else 3]))"))
+(check-equal! "case: a string key"
+              '("2:25: case keys must be symbols, numbers or chars")
+              (diags-of "(define (f s) (case s [(\"a\") 1] [else 2]))"))
+(check-equal! "case: a bad key next to good ones"
+              '("2:29: case keys must be symbols, numbers or chars"
+                "3:66: case keys must be symbols, numbers or chars"
+                "3:59: this expression has type list(α), but symbol was expected")
+              (diags-of "(define (f xs) (case xs [(a \"b\" c) 1] [else 2]))
+                         (define (g xs) (length xs) (case xs [(a \"b\") 1] [else 2]))"))
+(check-equal! "case: no keys, the scrutinee takes any type" '("f : α → number")
+              (types-of "(define (f x) (case x [else 1]))" '(f)))
+(check-equal! "case: clauses and else share the result"
+              '("2:37: this expression has type string, but number was expected")
+              (diags-of "(define (f x) (case x [(a) 1] [else \"b\"]))"))
+(check-equal! "when and unless" '("f : bool → void" "g : bool → void")
+              (types-of "(define (f c) (when c 1)) (define (g c) (unless c 1))" '(f g)))
+(check-equal! "when: used as a number"
+              '("2:20: this expression has type void, but number was expected")
+              (diags-of "(define (f c) (+ 1 (when c 2)))"))
+(check-equal! "and, or" '("f : bool bool → bool" "g : bool bool → bool")
+              (types-of "(define (f a b) (and a b)) (define (g a b) (or a b))" '(f g)))
+(check-equal! "(and), (or)" '("a : bool" "o : bool")
+              (types-of "(define a (and)) (define o (or))" '(a o)))
+(check-equal! "and: a number arg"
+              '("2:28: this expression has type number, but bool was expected")
+              (diags-of "(define (f n) (+ n 1) (and n #t))"))
+(check-equal! "guard: clauses share a result"
+              '("2:36: this expression has type string, but number was expected")
+              (diags-of "(define (f) (guard (e [#t 1] [else \"a\"]) 2))"))
+(check-equal! "guard: the body is still free" '()
+              (diags-of "(define (f) (guard (e [#t 1]) \"a\") (guard (e [#t 1]) 'b))"))
+
+;;; set!, assert and parameters
+
+(check-equal! "set! of a local" '("f : () → number")
+              (types-of "(define (f) (let ([n 0]) (set! n 2) n))" '(f)))
+(check-equal! "set! of a top-level name" '("n : number" "reset-n : () → void")
+              (types-of "(define n 0) (define (reset-n) (set! n 1))" '(n reset-n)))
+(check-equal! "set! of a local: mismatch at the value"
+              '("2:34: this expression has type string, but number was expected")
+              (diags-of "(define (f) (let ([n 0]) (set! n \"a\") n))"))
+(check-equal! "set! of a top-level name: mismatch at the value"
+              '("2:34: this expression has type symbol, but number was expected")
+              (diags-of "(define n 0) (define (f) (set! n 'a))"))
+(check-equal! "set! in an inner lambda" '("f : number → number")
+              (types-of "(define (f x)
+                           (let ([t 0])
+                             (let ([add (lambda (y) (set! t (+ t y)))]) (add x) t)))"
+                        '(f)))
+(check-equal! "set! two lambdas deep" '("f : number → number")
+              (types-of "(define (f x)
+                           (let ([t 0])
+                             (let ([add (lambda (y) ((lambda (z) (set! t (+ t z))) y))])
+                               (add x)
+                               t)))"
+                        '(f)))
+(check-equal! "set! two lambdas deep: mismatch at the value"
+              '("3:73: this expression has type string, but number was expected")
+              (diags-of "(define (f)
+                           (let ([t 0]) (lambda (y) (lambda (z) (set! t \"a\")))))"))
+(check-equal! "set! is void"
+              '("2:31: this expression has type void, but number was expected")
+              (diags-of "(define n 0) (define (f) (+ 1 (set! n 2)))"))
+(check-equal! "assert" '("f : number → number")
+              (types-of "(define (f x) (assert (= x 1)) x)" '(f)))
+(check-equal! "assert: a number"
+              '("2:21: this expression has type number, but bool was expected")
+              (diags-of "(define (f) (assert 1))"))
+(check-equal! "parameter call" '("cur : parameter(number)" "f : () → number")
+              (types-of "(define cur (make-parameter 0)) (define (f) (cur))" '(cur f)))
+(check-equal! "Chez parameters" '("p : textual_port" "c : list(string)")
+              (types-of "(define p (current-output-port)) (define c (command-line))"
+                        '(p c)))
+(check-equal! "parameter call with an arg"
+              '("3:38: wrong number of arguments: expected 0, got 1"
+                "3:70: this expression has type number, but string was expected")
+              (diags-of "(define p (make-parameter 0))
+                         (define (f) (p (error 'e \"m\" (string-length 1))))"))
+(check-equal! "make-parameter with a filter"
+              '("2:11: wrong number of arguments: expected 1, got 2")
+              (diags-of "(define p (make-parameter 0 (lambda (x) x)))"))
+(check-equal! "parameterize" '("f : () → string" "g : textual_port → void")
+              (types-of "(define cur (make-parameter 0))
+                         (define (f) (parameterize ([cur 1]) \"a\"))
+                         (define (g p)
+                           (parameterize ([current-output-port p]) (put-char p #\\a)))"
+                        '(f g)))
+(check-equal! "parameterize: value mismatch"
+              '("3:58: this expression has type string, but number was expected")
+              (diags-of "(define cur (make-parameter 0))
+                         (define (f) (parameterize ([cur \"a\"]) 1))"))
+(check-equal! "parameterize: several binds, a later one wrong"
+              '("3:62: this expression has type string, but number was expected")
+              (diags-of "(define a (make-parameter 0)) (define b (make-parameter 0))
+                         (define (f) (parameterize ([a 1] [b \"x\"]) (+ (a) (b))))"))
+(check-equal! "parameterize: not a parameter"
+              '("2:42: this expression has type number, but parameter(α) was expected")
+              (diags-of "(define n 0) (define (f) (parameterize ([n 1]) 2))"))
+
 ;;; Holes
 
 (check-equal! "holes: no diag" '()
-              (diags-of "(define n 0)
-                         (define (f x xs)
-                           (if (= x 0) 1 \"a\")
-                           (cond [(= x 0) 1] [(car xs) => (lambda (y) y)] [else \"b\"])
-                           (case x [(1 2) 'a] [else 3])
-                           (when (= x 0) 1)
-                           (unless (= x 0) 1)
-                           (and 1 \"a\")
-                           (or 1 2)
-                           (set! n \"s\")
-                           (assert (= x 1))
+              (diags-of "(define (f x xs)
                            (guard (e [#t (condition-message e)]) (string-length \"a\"))
                            (let-values ([(q r) (div-and-mod 7 2)]) (+ q r))
-                           (let*-values ([(q r) (div-and-mod 7 2)] [(u) (values q)]) u)
-                           (parameterize ([n 1]) n))
+                           (let*-values ([(q r) (div-and-mod 7 2)] [(u) (values q)]) u))
                          (define (g x . r) (car r) (string-length x))
                          (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 (check-equal! "match: arms share the result, vars at depth" '("f : α → number")
@@ -262,25 +413,27 @@ was expected")
               (types-of "(define-record-type job (fields id (mutable state)))
                          (define (f j) (job-state-set! j 1) (job-id j))"
                         '(f)))
-(check-equal! "parameter call is a hole" '("cur : parameter(number)" "f : () → α")
-              (types-of "(define cur (make-parameter 0)) (define (f) (cur))" '(cur f)))
 (check-equal! "several signatures: a hole" '("f : α → β")
               (types-of "(define (f x) (map car x))" '(f)))
 (check-equal! "rest prim as a value: a hole" '("f : α")
               (types-of "(define f +)" '(f)))
-(check-equal! "a hole fits any expected type" '()
-              (diags-of "(define (f) (string-length (if #t 1 2)))"))
 (check-equal! "top-level expression" '()
               (diags-of "(define x 1) (string-length \"a\")"))
+
+;;; Any child, any form
+
+(check-equal! "a fresh result fits any expected type" '()
+              (diags-of "(define (f) (string-length (error 'f \"m\")))"))
 
 ;; str with each E replaced by e.
 (define (fill-e str e)
   (apply string-append
          (map (lambda (c) (if (char=? c #\E) e (string c))) (string->list str))))
 
-;; Each child of a hole is inferred: E has an error, in every child
-;; position of every hole form.
-(let* ([e "(string-length 1)"]
+;; Each child of every form is inferred: E has an error, in every
+;; child position. E's result is fresh (it's an error call), so it
+;; fits any position.
+(let* ([e "(error 'e \"m\" (string-length 1))"]
        [body (string-append
               "(define n 0) (define cur (make-parameter 0))
                (define (f x xs)
@@ -296,15 +449,15 @@ was expected")
                  (parameterize ([E E]) E)
                  `(a ,E ,@E)
                  (match E [() E] [else E])
-                 (values E E) (map E E) (cur E))
+                 (values E E) (map E E))
                (define (g y . r) E)
                (define cl (case-lambda [(y) E] [(y . z) E]))
                E")]
        [text (fill-e body e)]
        [ds (cadr (run-with real-facts "(chezscheme) (vhc match)" text '()))]
        [msg "this expression has type number, but string was expected"])
-  (check-equal! "holes: an error in each child is reported" 48 (length ds))
-  (check! "holes: all are the mismatch"
+  (check-equal! "an error in each child of every form is reported" 47 (length ds))
+  (check! "all are the mismatch"
           (for-all (lambda (d) (string=? msg (substring d (- (string-length d)
                                                              (string-length msg))
                                                         (string-length d))))

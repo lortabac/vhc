@@ -1,0 +1,1 @@
+tests/checker/fail/type-set-local.sls:8:15: error: this expression has type string, but number was expected

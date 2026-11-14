@@ -1,0 +1,1 @@
+tests/checker/fail/type-case-keys.sls:9:9: error: this expression has type number, but symbol was expected

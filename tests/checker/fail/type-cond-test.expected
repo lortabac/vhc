@@ -1,0 +1,1 @@
+tests/checker/fail/type-cond-test.sls:8:8: error: this expression has type number, but bool was expected

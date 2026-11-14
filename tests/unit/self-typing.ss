@@ -15,6 +15,7 @@
 ;; A label for a diag message, to count by kind.
 (define (message-kind msg)
   (cond
+    [(after msg "but bool was expected") "type mismatch: bool expected"]
     [(after msg "this expression has type") "type mismatch"]
     [(after msg "wrong number of arguments") "wrong number of arguments"]
     [(after msg "no type for ") => (lambda (name) (string-append "no type for " name))]

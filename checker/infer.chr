@@ -40,6 +40,10 @@
 %   (string-length (car xs)) with xs : list(number) the error is at
 %   (car xs). A lambda unifies its own type with R before its body, so
 %   the parameter types of the context flow in.
+% - The arms of if, cond and case get the form's R, so they have one
+%   result, even where the value is not used. case checks its keys
+%   before the scrutinee, so a wrong scrutinee gives one error, not one
+%   per key.
 % - After an argument count error the call's result is left alone.
 % - "no type for NAME" once per (origin, name), at the first use.
 % - Every scheme goes through instance/2: Note [Opt side conditions]
@@ -52,9 +56,8 @@
 % will close it:
 % - generalization: a top-level name has one type in the whole
 %   library, not only in its group.
-% - conditionals, tests and parameters: if, cond, case, when, unless,
-%   and, or, set!, assert, parameterize. Tests (infer_test) are not
-%   bool yet. A call of a parameter(τ) value.
+% - case with no keys (only else, or [() ...]): the scrutinee takes any
+%   type.
 % - typed quote: a quote other than an atom or '(). Unquote and splice
 %   in a quasiquote.
 % - per-count calls: a name with a rest type or several signatures
@@ -64,13 +67,39 @@
 %   as callee or as value, no type.
 % - multiple values: let-values and let*-values (formals fresh, value
 %   free).
-% - guard: the variable is fresh, clauses and body free.
+% - guard: the variable is fresh and the body free. Its clauses are
+%   typed as cond's, with one result of their own.
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
 % - records: every name of define-record-type gets a fresh type at
 %   each use (rec_name).
 % - interfaces: a library's interface is empty, and a name from a
 %   project library (untyped_lib) gets a fresh type and no diag.
+% Tests are not here: they are stricter than the spec, not a hole (Note
+% [Tests]).
+%
+% Note [Tests]
+% A test is a place where a value is only tested: the test of if, of a
+% cond clause, of when and unless, the arg of assert, the args of and
+% and or. Each goes through infer_test, the one place that says what a
+% test is. For now a test is a bool, and `and` and `or` give a bool.
+% This is stricter than the spec (a test can be an opt(τ), and `and`
+% and `or` can give a value that is not a bool): (if (assq k al) ...)
+% is an error for now. Not a hole: it rejects good code, it never takes
+% bad code.
+% The arg of not is a test too, but not is still a special name (Note
+% [Holes]): its arg is free. Its rule must go through infer_test.
+% The test of [e => f] is not a test here: e is an opt(τ) and f gets
+% the τ.
+%
+% Note [Parameters]
+% A call of a parameter(τ) with no args gives a τ; with args it is an
+% arg count error. In (parameterize ([p v] ...) body ...) each p is a
+% parameter(τ) and its v a τ; the result is the body's.
+% Limit: a call of a variable whose type is not known yet makes it a
+% function (fun_make). So a parameter passed as an arg and then called
+% is an error. Parameters are called by their top-level name in
+% practice, so this is rare.
 %
 % Note [Group end]
 % group_end runs after the last top of a group. For now it drops the
@@ -230,8 +259,10 @@ rest_ok @ apply_fun(t_fun(Ps, t_rest(E), Res), Args, _, L, R) <=>
     infer_args(take(N, Args), Ps), infer_rest(drop(N, Args), E), unify_res(R, Res, L).
 rest_count @ apply_fun(t_fun(Ps, t_rest(_), _), Args, _, L, _) <=>
     report(min_count_diag(L, length(Ps), length(Args))), infer_free(Args).
-% A hole: see Note [Holes].
-param_call @ apply_fun(t_parameter(_), Args, _, _, _) <=> infer_free(Args).
+% See Note [Parameters].
+param_call @ apply_fun(t_parameter(T), [], _, L, R) <=> unify_res(R, one(T), L).
+param_args @ apply_fun(t_parameter(_), Args, _, L, _) <=>
+    report(arg_count_diag(L, 0, length(Args))), infer_free(Args).
 % A variable, or not a function: make it one, or report at the callee.
 fun_make @ apply_fun(F, Args, FL, L, R) <=>
     Ts is fresh_tys(Args), Res is new_res(),
@@ -345,72 +376,142 @@ seq_more @ infer_seq([E | Es], R) <=> infer(E, _), infer_seq(Es, R).
 seq_none @ infer_seq([], _) <=> panic("infer: an empty body").
 begin @ infer(at(_, e_begin(Es)), R) <=> infer_seq(Es, R).
 
+%%% Conditionals and tests
+
+% infer_test(E): a test. See Note [Tests].
+% infer_tests(Es): each of Es is a test.
+% infer_cond_clauses(Cs, R): the clauses of a cond or a guard, each
+% with the result R.
+% case_clause_keys(Cs, KT): every key of the clauses has the type KT.
+% case_keys(Ks, KT): each key has the type KT.
+% infer_case_clauses(Cs, R): the bodies of a case, each with R.
+% infer_else(Else, R): the else of a guard or a match, if any, with R.
+:- chr_constraint infer_test(at(expr)),
+                  infer_tests(list(at(expr))),
+                  infer_cond_clauses(list(at(cond_clause)), res),
+                  case_clause_keys(list(at(case_clause)), ty),
+                  case_keys(list(at(quoted)), ty),
+                  infer_case_clauses(list(at(case_clause)), res),
+                  infer_else(else_clause, res).
+
+test @ infer_test(E) <=> infer(E, one(t_bool)).
+tests_nil @ infer_tests([]) <=> true.
+tests_cons @ infer_tests([E | Es]) <=> infer_test(E), infer_tests(Es).
+
+if_form @ infer(at(_, e_if(T, A, B)), R) <=> infer_test(T), infer(A, R), infer(B, R).
+when_form @ infer(at(L, e_when(T, B)), R) <=>
+    infer_test(T), infer_body(B, _), unify_res(R, one(t_void), L).
+unless_form @ infer(at(L, e_unless(T, B)), R) <=>
+    infer_test(T), infer_body(B, _), unify_res(R, one(t_void), L).
+and_form @ infer(at(L, e_and(Es)), R) <=> infer_tests(Es), unify_res(R, one(t_bool), L).
+or_form @ infer(at(L, e_or(Es)), R) <=> infer_tests(Es), unify_res(R, one(t_bool), L).
+
+cond_form @ infer(at(_, e_cond(Cs, at(_, Else))), R) <=>
+    infer_cond_clauses(Cs, R), infer_body(Else, R).
+
+cc_nil @ infer_cond_clauses([], _) <=> true.
+cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], R) <=>
+    infer_test(T), infer_body(B, R), infer_cond_clauses(Cs, R).
+% [e => f]: e is an opt(τ), f takes the τ, its result is the clause's.
+% R goes into Res before f is inferred, so a lambda f gets the
+% context's type (Note [Expected results]). Res is fresh: that unify
+% can't fail.
+% The t_opt(A) here is made outside instance/2: a check that must see
+% every opt must look here too (Note [Opt side conditions] in
+% unify.chr).
+cc_arrow @ infer_cond_clauses([at(_, c_arrow(T, at(FL, F))) | Cs], R) <=>
+    OT = t_opt(A), Res is new_res(), FT = t_fun([A], t_no_rest, Res),
+    infer(T, one(OT)),
+    unify_res(R, Res, FL),
+    infer(at(FL, F), one(FT)),
+    infer_cond_clauses(Cs, R).
+
+% The keys first, then the scrutinee: see Note [Expected results].
+case_form @ infer(at(_, e_case(K, Cs, at(_, Else))), R) <=>
+    KR = one(KT),
+    case_clause_keys(Cs, KT),
+    infer(K, KR),
+    infer_case_clauses(Cs, R),
+    infer_body(Else, R).
+
+ck_nil @ case_clause_keys([], _) <=> true.
+ck_cons @ case_clause_keys([at(_, case_clause(Ks, _)) | Cs], KT) <=>
+    case_keys(Ks, KT), case_clause_keys(Cs, KT).
+
+key_nil @ case_keys([], _) <=> true.
+key_symbol @ case_keys([at(L, q_symbol(_)) | Ks], KT) <=>
+    unify(KT, t_symbol, L), case_keys(Ks, KT).
+key_number @ case_keys([at(L, q_number(_)) | Ks], KT) <=>
+    unify(KT, t_number, L), case_keys(Ks, KT).
+key_char @ case_keys([at(L, q_char(_)) | Ks], KT) <=>
+    unify(KT, t_char, L), case_keys(Ks, KT).
+% Any other key is an error, and is skipped.
+key_bad @ case_keys([at(L, _) | Ks], KT) <=>
+    report(case_key_diag(L)), case_keys(Ks, KT).
+
+kc_nil @ infer_case_clauses([], _) <=> true.
+kc_cons @ infer_case_clauses([at(_, case_clause(_, B)) | Cs], R) <=>
+    infer_body(B, R), infer_case_clauses(Cs, R).
+
+else_none @ infer_else(no_else, _) <=> true.
+else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
+
+%%% set!, assert and parameters
+
+% infer_param_binds(Bs): the binds of a parameterize. See Note
+% [Parameters].
+:- chr_constraint infer_param_binds(list(at(param_bind))).
+
+% The target is a local or an own top-level name: (checker ast)
+% rejects a set! of an import or of a record name, so no library with
+% one gets here. The value is checked against the target's type.
+set_form @ infer(at(L, e_set(at(NL, Src), Ref, V)), R) <=>
+    RV = one(_),
+    infer(at(NL, e_var(Src, Ref)), RV),
+    infer(V, RV),
+    unify_res(R, one(t_void), L).
+
+assert_form @ infer(at(L, e_assert(T)), R) <=>
+    infer_test(T), unify_res(R, one(t_void), L).
+
+param_form @ infer(at(_, e_parameterize(Bs, B)), R) <=>
+    infer_param_binds(Bs), infer_body(B, R).
+
+pb_nil @ infer_param_binds([]) <=> true.
+pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
+    PT = t_parameter(T),
+    infer(P, one(PT)),
+    infer(V, one(T)),
+    infer_param_binds(Bs).
+
 %%% Holes
 
 % One rule per form not typed yet. See Note [Holes].
-% infer_test(E): a test, any type for now.
 % bind_pattern(P), bind_patterns(Ps): a fresh local per pattern
 % variable.
 % The others walk the parts of a form.
-:- chr_constraint infer_test(at(expr)),
-                  infer_clauses(list(at(lambda_clause))),
-                  infer_cond_clauses(list(at(cond_clause))),
-                  infer_case_clauses(list(at(case_clause))),
-                  infer_else(else_clause),
-                  infer_param_binds(list(at(param_bind))),
+:- chr_constraint infer_clauses(list(at(lambda_clause))),
                   infer_values_binds(list(at(values_bind))),
                   infer_match_clauses(list(at(match_clause)), res),
-                  infer_match_else(else_clause, res),
                   bind_pattern(at(pat)),
                   bind_patterns(list(at(pat))).
-
-test @ infer_test(E) <=> infer(E, _).
 
 h_lambda_rest @ infer(at(_, e_lambda(formals(Fixed, rest(X)), Body)), _) <=>
     bind_fresh(Fixed), bind_fresh([X]), infer_body(Body, _).
 h_case_lambda @ infer(at(_, e_case_lambda(Cs)), _) <=> infer_clauses(Cs).
-h_if @ infer(at(_, e_if(T, A, B)), _) <=> infer_test(T), infer(A, _), infer(B, _).
-h_cond @ infer(at(_, e_cond(Cs, at(_, Else))), _) <=>
-    infer_cond_clauses(Cs), infer_body(Else, _).
-h_case @ infer(at(_, e_case(K, Cs, at(_, Else))), _) <=>
-    infer(K, _), infer_case_clauses(Cs), infer_body(Else, _).
-h_when @ infer(at(_, e_when(T, B)), _) <=> infer_test(T), infer_body(B, _).
-h_unless @ infer(at(_, e_unless(T, B)), _) <=> infer_test(T), infer_body(B, _).
-h_and @ infer(at(_, e_and(As)), _) <=> infer_free(As).
-h_or @ infer(at(_, e_or(As)), _) <=> infer_free(As).
-h_set @ infer(at(_, e_set(_, _, V)), _) <=> infer(V, _).
-h_assert @ infer(at(_, e_assert(T)), _) <=> infer_test(T).
-h_parameterize @ infer(at(_, e_parameterize(PBs, B)), _) <=>
-    infer_param_binds(PBs), infer_body(B, _).
 h_let_values @ infer(at(_, e_let_values(VBs, B)), _) <=>
     infer_values_binds(VBs), infer_body(B, _).
 h_let_star_values @ infer(at(_, e_let_star_values(VBs, B)), _) <=>
     infer_values_binds(VBs), infer_body(B, _).
 h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), _) <=>
-    bind_fresh([V]), infer_cond_clauses(Cs), infer_else(Else), infer_body(B, _).
+    bind_fresh([V]), GR is new_res(),
+    infer_cond_clauses(Cs, GR), infer_else(Else, GR), infer_body(B, _).
 h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
-    infer(S, _), infer_match_clauses(Cs, R), infer_match_else(Else, R).
+    infer(S, _), infer_match_clauses(Cs, R), infer_else(Else, R).
 
 lc_nil @ infer_clauses([]) <=> true.
 lc_cons @ infer_clauses([at(_, lambda_clause(formals(Fixed, Rest), B)) | Cs]) <=>
     bind_fresh(Fixed), bind_rest(Rest), infer_body(B, _), infer_clauses(Cs).
-
-cc_nil @ infer_cond_clauses([]) <=> true.
-cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs]) <=>
-    infer_test(T), infer_body(B, _), infer_cond_clauses(Cs).
-cc_arrow @ infer_cond_clauses([at(_, c_arrow(T, F)) | Cs]) <=>
-    infer_test(T), infer(F, _), infer_cond_clauses(Cs).
-
-kc_nil @ infer_case_clauses([]) <=> true.
-kc_cons @ infer_case_clauses([at(_, case_clause(_, B)) | Cs]) <=>
-    infer_body(B, _), infer_case_clauses(Cs).
-
-else_none @ infer_else(no_else) <=> true.
-else_body @ infer_else(else_clause(B)) <=> infer_body(B, _).
-
-pb_nil @ infer_param_binds([]) <=> true.
-pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
-    infer(P, _), infer(V, _), infer_param_binds(Bs).
 
 vb_nil @ infer_values_binds([]) <=> true.
 vb_cons @ infer_values_binds([at(_, values_bind(formals(Fixed, Rest), V)) | Bs]) <=>
@@ -419,8 +520,6 @@ vb_cons @ infer_values_binds([at(_, values_bind(formals(Fixed, Rest), V)) | Bs])
 mc_nil @ infer_match_clauses([], _) <=> true.
 mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], R) <=>
     bind_pattern(P), infer_body(B, R), infer_match_clauses(Cs, R).
-me_none @ infer_match_else(no_else, _) <=> true.
-me_body @ infer_match_else(else_clause(B), R) <=> infer_body(B, R).
 
 pat_var @ bind_pattern(at(L, p_var(_))) <=> Tys = [_], local(L, Tys).
 pat_con @ bind_pattern(at(_, p_con(_, _, _, Ps))) <=> bind_patterns(Ps).
@@ -441,6 +540,7 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (new_res() -> res),
     (has_rest(ty) -> bool),
     (no_type_diag(loc, symbol) -> diag),
+    (case_key_diag(loc) -> diag),
     (min_count_diag(loc, int, int) -> diag).
 
 % A fresh type per item.
@@ -457,6 +557,10 @@ has_rest(_) -> false.
 % A name in scope with no type.
 no_type_diag(L, Src) ->
     diag(error, L, no_type, cat(["no type for ", symbol_text(Src)]), []).
+
+% A case key that is not a symbol, a number or a char.
+case_key_diag(L) ->
+    diag(error, L, bad_case_key, "case keys must be symbols, numbers or chars", []).
 
 % A call of a rest function with too few args.
 min_count_diag(L, N, M) ->

@@ -1,0 +1,1 @@
+tests/checker/fail/type-chez-parameter.sls:7:20: error: this expression has type textual_port, but string was expected

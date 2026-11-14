@@ -28,6 +28,8 @@
 % that must see every use of a scheme (like the opt(τ) conditions of
 % spec 2.3) goes there. instantiate is a function and can't tell
 % constraints, so such a check goes at its call site.
+% The second place where an opt type is made: the [e => f] rule
+% (cc_arrow in infer.chr) builds an opt(τ) of its own.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
     fun instantiate/1, fun generalize/2, fun arg_count_diag/3
