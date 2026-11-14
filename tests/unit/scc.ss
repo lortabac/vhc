@@ -1,7 +1,8 @@
-;;; Tests for (checker scc): Tarjan on raw graphs, top-level groups
-;;; and their dump.
+;;; Tests for (checker graph) and (checker scc): Tarjan on raw graphs,
+;;; top-level groups and their dump.
 (import (chezscheme) (tests harness) (tests unit-util) (tests front-end)
         (vhc std)
+        (checker graph)
         (checker scc)
         (prefix (ychr ground-types sx) sx:))
 

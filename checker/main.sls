@@ -10,6 +10,7 @@
           (checker scope)
           (checker scc)
           (checker dump)
+          (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
           (prefix (ychr ground-types cli) cli:))
@@ -200,8 +201,4 @@
   ;; What Chez would print for the condition c.
   (define (condition->string c)
     (call-with-string-output-port
-     (lambda (p) (display-condition c p))))
-
-  ;; The lists of xss, one after the other.
-  (define (append-lists xss)
-    (fold-right append '() xss)))
+     (lambda (p) (display-condition c p)))))

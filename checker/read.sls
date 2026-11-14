@@ -5,6 +5,7 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types syn) syn:)
           (prefix (ychr ground-types check_diag) diag:))
@@ -145,10 +146,6 @@
   ;; The loc where annotation a starts.
   (define (ann-loc src a)
     (offset->loc src (reader->offset (ann-bfp a))))
-
-  ;; An error diag with no notes.
-  (define (error-diag loc code message)
-    (diag:make-diag diag:error loc code message '()))
 
   ;;; Checking the annotations
 

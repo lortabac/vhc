@@ -11,6 +11,7 @@
           (vhc match)
           (checker scope)
           (checker keywords)
+          (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types syn) syn:)
           (prefix (ychr ground-types scope) scope:)
@@ -229,22 +230,10 @@
 
   (define (at loc node) (sx:make-at loc node))
 
-  ;; The symbol of s, or none.
-  (define (syn-symbol s)
-    (match (syn:syn-form s)
-      [(syn:s_symbol name) (some name)]
-      [else none]))
-
   ;; s as an at(symbol) when it is a symbol, or none.
   (define (syn-name s)
     (let ([name (syn-symbol s)])
       (if name (some (at (syn:syn-loc s) name)) none)))
-
-  ;; The items of s when it is a proper list, or none.
-  (define (syn-items s)
-    (match (syn:syn-form s)
-      [(syn:s_list items) (some items)]
-      [else none]))
 
   ;; The items of s, or () when s is not a proper list.
   (define (items-or-nil s)
@@ -1069,7 +1058,7 @@
 
   ;; The names the bindings bs bind, in order.
   (define (group-names bs)
-    (fold-right (lambda (b acc) (append (formals-names (binding-formals b)) acc)) '() bs))
+    (append-lists (map (lambda (b) (formals-names (binding-formals b))) bs)))
 
   ;; let and let-values: the inits, parsed with parse, don't see the
   ;; names. The names are one group. bind-of builds a binding, ctor the
@@ -1576,7 +1565,7 @@
     (match (sx:at-node p)
       [(sx:p_var name) (list (at (sx:at-loc p) name))]
       [(sx:p_con _ _ _ args)
-       (fold-right (lambda (q acc) (append (pattern-vars q) acc)) '() args)]
+       (append-lists (map pattern-vars args))]
       [(sx:p_cons a b) (append (pattern-vars a) (pattern-vars b))]
       [(sx:p_pair a b) (append (pattern-vars a) (pattern-vars b))]
       [(sx:p_nil) '()]

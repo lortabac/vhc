@@ -5,6 +5,7 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types syn) syn:)
           (prefix (ychr ground-types scope) scope:)
@@ -57,10 +58,6 @@
 
   ;;; Diags
 
-  ;; An error diag with no notes.
-  (define (error-diag loc code message)
-    (diag:make-diag diag:error loc code message '()))
-
   (define (report! sink d)
     (sink-diags-set! sink (cons d (sink-diags sink))))
 
@@ -70,18 +67,6 @@
     none)
 
   ;;; syn helpers
-
-  ;; The symbol of s, or none.
-  (define (syn-symbol s)
-    (match (syn:syn-form s)
-      [(syn:s_symbol name) (some name)]
-      [else none]))
-
-  ;; The items of s when it is a proper list, or none.
-  (define (syn-items s)
-    (match (syn:syn-form s)
-      [(syn:s_list items) (some items)]
-      [else none]))
 
   ;; The head symbol of items, or none.
   (define (head-symbol items)
@@ -207,7 +192,7 @@
            [head (if items (head-symbol items) none)])
       (error-diag (syn:syn-loc x) diag:bad_export
                   (if (and head (eq? head 'rename))
-                      "rename in export is not supported in M0"
+                      "rename in export is not supported"
                       "an export must be a name"))))
 
   ;;; Imports
@@ -476,7 +461,7 @@
        (some (format "~s must be imported as (prefix ~s p:): match needs p:C? next to p:C"
                      name name))]
       [(ychr-name? name 'types)
-       (some (format "~s is not built in M0: use (ychr ground-types ~s)"
+       (some (format "~s is not built: use (ychr ground-types ~s)"
                      name (caddr name)))]
       [(or (ychr-name? name 'generated) (equal? name '(ychr runtime))) none]
       [(or (eq? (car name) 'ychr) (equal? name '(scheme)))

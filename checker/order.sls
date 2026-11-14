@@ -5,10 +5,11 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (checker util)
           (checker read)
           (checker header)
           (checker scope)
-          (checker scc)
+          (checker graph)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
           (prefix (ychr ground-types check_diag) diag:))
@@ -62,7 +63,7 @@
                     (when (cyclic-scc? succs scc)
                       (report! w (cycle-diag libs edges (find-cycle succs scc)))))
                   sccs)
-        (values (map (lambda (v) (vector-ref libs v)) (fold-right append '() sccs))
+        (values (map (lambda (v) (vector-ref libs v)) (append-lists sccs))
                 (reverse (work-diags w))))))
 
   ;;; Diags

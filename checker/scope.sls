@@ -11,6 +11,7 @@
           (checker read)
           (checker header)
           (checker schema)
+          (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
           (prefix (ychr ground-types check_diag) diag:))
@@ -326,10 +327,6 @@
 
   (define (name<? a b)
     (string<? (symbol->string a) (symbol->string b)))
-
-  ;; The symbol of sym's name followed by str.
-  (define (symbol-join sym str)
-    (string->symbol (string-append (symbol->string sym) str)))
 
   ;;; Resolution
 

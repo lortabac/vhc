@@ -270,7 +270,7 @@
 
 ;;; Bad exports
 
-(check-equal! "rename in export: message" "rename in export is not supported in M0"
+(check-equal! "rename in export: message" "rename in export is not supported"
               (check-one-diag! "rename in export"
                                "(library (t) (export x (rename (a b))) (import))"
                                'bad_export 1 24))
@@ -360,7 +360,7 @@
 ;; The set under for takes the loc of the for.
 (check-checked! "bare ground-types under for" "(for (ychr ground-types sx) run)" 31)
 (check-equal! "ychr types: message"
-              "(ychr types sx) is not built in M0: use (ychr ground-types sx)"
+              "(ychr types sx) is not built: use (ychr ground-types sx)"
               (check-checked! "ychr types" "(prefix (ychr types sx) sx:)" 39))
 (check-equal! "ychr var: message" "(ychr var) is not available to checked code"
               (check-checked! "ychr var" "(only (ychr var) term-arg)" 37))

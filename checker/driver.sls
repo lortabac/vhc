@@ -4,7 +4,7 @@
   (export
     ;; Pipeline
     front-end read-header
-    unit? unit-header unit-scope unit-lib unit-given?
+    unit-header unit-scope unit-lib unit-given?
     ;; Diags
     hide-unbound sort-diags diag->lines error-diag?
     ;; Files
@@ -68,6 +68,9 @@
 
   ;; The header of the file at path, or none, and the diags of reading
   ;; and parsing it. Raises when the file can't be read.
+  ;; read-header! in (checker order) and read-lib! in (checker scope)
+  ;; do the same, each with its own diags. They can't import the driver
+  ;; (a cycle), so each has its own copy.
   (define (read-header path)
     (let-values ([(s read-diags) (read-library path (read-file->string path))])
       (if s

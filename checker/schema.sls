@@ -9,6 +9,7 @@
           (vhc std)
           (vhc match)
           (checker read)
+          (checker util)
           (prefix (ychr ground-types syn) syn:)
           (prefix (ychr ground-types check_schema) cs:))
 
@@ -54,9 +55,7 @@
   ;; The names of the values that the library of sc exports, in schema
   ;; order. See Note [Generated names].
   (define (schema-value-names sc)
-    (fold-right (lambda (t acc) (append (type-names t) acc))
-                '()
-                (cs:schema-types sc)))
+    (append-lists (map type-names (cs:schema-types sc))))
 
   ;; The constructors of sc, in schema order.
   (define (schema-ctor-names sc)
@@ -75,7 +74,7 @@
     (match t
       [(cs:st_opaque _ _) '()]
       [(cs:st_algebraic name _ ctors)
-       (append (fold-right (lambda (c acc) (append (ctor-names c) acc)) '() ctors)
+       (append (append-lists (map ctor-names ctors))
                (list (symbol-join name "-type?")))]))
 
   ;; The names that constructor c gives.
@@ -115,27 +114,11 @@
                 (update-names name rest))]
          [(cs:unlabelled _) (update-names name rest)])]))
 
-  ;; The symbol of sym's name followed by str.
-  (define (symbol-join sym str)
-    (string->symbol (string-append (symbol->string sym) str)))
-
   ;;; Parsing
 
   ;; Raises: path is not a schema we can read. s is the bad part.
   (define (bad-schema path s)
     (error 'bad-schema "bad schema" path (syn:syn-datum s)))
-
-  ;; The symbol of s, or none.
-  (define (syn-symbol s)
-    (match (syn:syn-form s)
-      [(syn:s_symbol name) (some name)]
-      [else none]))
-
-  ;; The items of s when it is a proper list, or none.
-  (define (syn-items s)
-    (match (syn:syn-form s)
-      [(syn:s_list items) (some items)]
-      [else none]))
 
   ;; The items of s, a list headed by the symbol head, after the head.
   ;; Raises when s is something else.

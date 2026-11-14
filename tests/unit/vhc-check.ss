@@ -125,6 +125,40 @@
   (check-equal! "no .sls: status 0" 0 status)
   (check-equal! "no .sls: no output" "" (string-append out err)))
 
+;;; Two files
+
+;; a imports b and b imports a: one import_cycle, at a's import.
+(define (cycle-library self other)
+  (format (string-append "(library (build test-cli cyc ~a) (export)\n"
+                         "  (import (rnrs) (build test-cli cyc ~a)))\n")
+          self other))
+
+(let ([a (write-test-file! "cyc/a.sls" (cycle-library "a" "b"))]
+      [b (write-test-file! "cyc/b.sls" (cycle-library "b" "a"))])
+  (let-values ([(status out err) (vhc-check (string-append dir "/cyc"))])
+    (check-equal! "import cycle: status 1" 1 status)
+    (check-equal! "import cycle: no stdout" "" out)
+    (check-equal! "import cycle: the diag"
+                  (string-append a ":2:18: error: import cycle: (build test-cli cyc a)"
+                                 " imports (build test-cli cyc b), which imports"
+                                 " (build test-cli cyc a)\n"
+                                 b ":2:18: note: (build test-cli cyc b) imports"
+                                 " (build test-cli cyc a) here\n")
+                  err)))
+
+;; Two files hold (build test-cli dup a). The second is dropped.
+(let* ([text "(library (build test-cli dup a) (export) (import (rnrs)))\n"]
+       [a (write-test-file! "dup/a.sls" text)]
+       [b (write-test-file! "dup/b.sls" text)])
+  (let-values ([(status out err) (vhc-check (string-append a " " b))])
+    (check-equal! "duplicate library: status 1" 1 status)
+    (check-equal! "duplicate library: no stdout" "" out)
+    (check-equal! "duplicate library: the diag"
+                  (string-append b ":1:10: error: library (build test-cli dup a)"
+                                 " is defined twice\n"
+                                 a ":1:10: note: first defined here\n")
+                  err)))
+
 ;;; Dumps
 
 (let-values ([(status out err) (vhc-check "--dump-ast tests/unit/data/ast/imports.sls")])
