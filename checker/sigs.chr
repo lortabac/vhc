@@ -15,10 +15,8 @@
 %   (Note [Signature tables] in (checker sigs)): no type, but not an
 %   unknown name either. It's a fact, not a missing sig, because the
 %   "no type for NAME" diag is reported at the use site, in CHR.
-% - hole(O, N) for a name a record of a project library makes: the
-%   interface has no type for it yet. A use gets a fresh type and no
-%   diag (Note [Holes] in infer.chr). A record type name gets no fact,
-%   so a use of it is "no type for NAME".
+% A record type name of a project library gets no fact, so a use of it
+% is "no type for NAME". The names its record makes are plain sigs.
 % All that Scheme tells are ground (t_gen markers, no unbound
 % variables), so the store indexes them and they get no observers. An
 % own sig can hold env variables (Note [Group end] in infer.chr). Rules
@@ -27,33 +25,30 @@
 % library and not one per name (YCHR typechecker/walk.chr does the
 % same with tell_decls).
 :- module(sigs, [
-    type(sig_fact/0), sig/3, con_sig/3, special/2, hole/2, tell_sigs/1
+    type(sig_fact/0), sig/3, con_sig/3, special/2, tell_sigs/1
 ]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(ty).
 
 % One fact, as data. sf_value is a sig, sf_con a con_sig, sf_special
-% a special, sf_hole a hole. sf_con's scheme is Fields → Type, as a
-% t_fun with no rest (() → Type when there are no fields).
+% a special. sf_con's scheme is Fields → Type, as a t_fun with no rest
+% (() → Type when there are no fields).
 :- chr_type sig_fact ---> sf_value(origin :: origin, name :: symbol,
                                    sigs :: list(ty))
                         ; sf_con(module :: symbol, con :: symbol,
                                  scheme :: ty)
-                        ; sf_special(origin :: origin, name :: symbol)
-                        ; sf_hole(origin :: origin, name :: symbol).
+                        ; sf_special(origin :: origin, name :: symbol).
 
 % sig(Origin, Name, Sigs), con_sig(Module, Con, Scheme),
-% special(Origin, Name) and hole(Origin, Name): see Note [Signature
-% facts]. tell_sigs(Facts) tells each fact of the list.
+% special(Origin, Name): see Note [Signature facts]. tell_sigs(Facts)
+% tells each fact of the list.
 :- chr_constraint sig(origin, symbol, list(ty)),
                   con_sig(symbol, symbol, ty),
                   special(origin, symbol),
-                  hole(origin, symbol),
                   tell_sigs(list(sig_fact)).
 
 tell_sigs([]) <=> true.
 tell_sigs([sf_value(O, N, S) | Fs]) <=> sig(O, N, S), tell_sigs(Fs).
 tell_sigs([sf_con(M, C, T) | Fs]) <=> con_sig(M, C, T), tell_sigs(Fs).
 tell_sigs([sf_special(O, N) | Fs]) <=> special(O, N), tell_sigs(Fs).
-tell_sigs([sf_hole(O, N) | Fs]) <=> hole(O, N), tell_sigs(Fs).

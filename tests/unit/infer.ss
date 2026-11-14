@@ -6,8 +6,8 @@
         (checker scc)
         (only (tests front-end) ast-of)
         (prefix (ychr ground-types sx) sx:)
-        (prefix (ychr ground-types sigs) sg:)
         (prefix (ychr ground-types check_diag) diag:)
+        (prefix (ychr ground-types ty) ty:)
         (only (ychr runtime) make-var deep-deref ground?)
         (only (ychr generated checker) checker sigs:tell_sigs/1
               checker:check_library/4 checker:top_text_of/3
@@ -39,8 +39,8 @@
     (format "~a:~a: ~a" (sx:loc-line l) (sx:loc-col l) (diag:diag-message d))))
 
 ;; Checks the library with facts. Returns the "name : type" lines of
-;; names, the diags as strings, and whether a local fact is left, as
-;; one list: (lines diags left?).
+;; names, the diags as strings, whether a local fact is left, and the
+;; iface, as one list: (lines diags left? iface).
 (define (run-with facts imports body names)
   (let-values ([(lib diags) (ast-of (lib-text imports body))])
     (unless (and lib (null? diags))
@@ -52,16 +52,19 @@
       (sigs:tell_sigs/1 s facts)
       (checker:check_library/4 s lib (library-groups lib) diags-var iface-var)
       (let ([ds (deep-deref diags-var)]
+            [iface (deep-deref iface-var)]
             [left (make-var s)])
         (checker:any_local/1 s left)
         (unless (ground? ds) (error 'run-with "diags not ground" ds))
+        (unless (ground? iface) (error 'run-with "iface not ground" iface))
         (list (map (lambda (n)
                      (let ([out (make-var s)])
                        (checker:top_text_of/3 s self n out)
                        (format "~a : ~a" n (deep-deref out))))
                    names)
               (map diag->string ds)
-              (deep-deref left))))))
+              (deep-deref left)
+              iface)))))
 
 ;; run-with on (chezscheme) and the real facts.
 (define (run body names)
@@ -76,6 +79,15 @@
 ;; The diags of body.
 (define (diags-of body)
   (cadr (run body '())))
+
+;; The records of a run result's iface, as "name = text" strings.
+(define (iface-records r)
+  (map (lambda (rec) (format "~a = ~a" (ty:iface_rec-name rec) (ty:iface_rec-text rec)))
+       (ty:iface-records (cadddr r))))
+
+;; The iface records of body.
+(define (records-of body)
+  (iface-records (run body '())))
 
 ;;; Functions and literals
 
@@ -281,17 +293,11 @@ was expected")
               '("2:51: this expression has type string, but number was expected")
               (diags-of "(define (f) (let ([id (lambda (x) x)]) (id 1) (id \"a\")))"))
 
-;; A project library: a hole fact makes a name a hole.
-(let ([body "(define (f) (map-in-order car '()))"])
-  (check-equal! "project library: no type without a fact"
-                '("2:14: no type for map-in-order")
-                (cadr (run-with real-facts "(chezscheme) (checker util)" body '())))
-  (check-equal! "project library: a hole, no diag" '(() ("f : () → α"))
-                (let* ([facts (cons (sg:make-sf_hole (sx:make-o_library '(checker util))
-                                                     'map-in-order)
-                                    real-facts)]
-                       [r (run-with facts "(chezscheme) (checker util)" body '(f))])
-                  (list (cadr r) (car r)))))
+;; A project library: a name with no fact has no type.
+(check-equal! "project library: no type without a fact"
+              '("2:14: no type for map-in-order")
+              (cadr (run-with real-facts "(chezscheme) (checker util)"
+                              "(define (f) (map-in-order car '()))" '())))
 
 ;;; Conditionals and tests
 
@@ -472,13 +478,6 @@ pair(number, number) → β was expected")
 (check-equal! "specials: no diag" '()
               (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))
                          (define (v) values)"))
-(check-equal! "records: a predicate on two types" '()
-              (diags-of "(define-record-type job (fields id))
-                         (define (f) (job? 1) (job? \"a\"))"))
-(check-equal! "records: fresh names, no diag" '("f : α → β")
-              (types-of "(define-record-type job (fields id (mutable state)))
-                         (define (f j) (job-state-set! j 1) (job-id j))"
-                        '(f)))
 (check-equal! "several signatures: a hole" '("f : α → β")
               (types-of "(define (f x) (map car x))" '(f)))
 (check-equal! "rest prim as a value: a hole" '("f : () → α")
@@ -489,6 +488,128 @@ pair(number, number) → β was expected")
               (diags-of "(define f +)"))
 (check-equal! "top-level expression" '()
               (diags-of "(define x 1) (string-length \"a\")"))
+
+;;; Records
+
+(check-equal! "records: the types of the names"
+              '("make-job : number symbol → job" "job? : α → bool" "job-id : job → number"
+                "job-state : job → symbol" "job-state-set! : job symbol → void")
+              (types-of "(define-record-type job (fields id (mutable state)))
+                         (define (f) (make-job 1 'a))"
+                        '(make-job job? job-id job-state job-state-set!)))
+(check-equal! "records: names given in the form"
+              '("new-job : number symbol → job" "is-job? : α → bool"
+                "job-num : job → number" "set-job-num! : job number → void"
+                "job-st : job → symbol")
+              (types-of "(define-record-type (job new-job is-job?)
+                           (fields (mutable id job-num set-job-num!)
+                                   (immutable state job-st)))
+                         (define (f) (new-job 1 'a))"
+                        '(new-job is-job? job-num set-job-num! job-st)))
+(check-equal! "records: a predicate on two types" '()
+              (diags-of "(define-record-type job (fields id))
+                         (define (f) (job? 1) (job? \"a\") (make-job 1))"))
+(check-equal! "records: no fields" '("make-unit : () → unit")
+              (types-of "(define-record-type unit (fields)) (define (f) (make-unit))"
+                        '(make-unit)))
+(check-equal! "records: a field fixed in a later group" '("get : job → number")
+              (types-of "(define-record-type job (fields id))
+                         (define (get j) (job-id j))
+                         (define (f) (+ (get (make-job 1)) 1))"
+                        '(get)))
+;; get is not generalized over the field: two types are an error, and a
+;; plain mismatch (neither f nor g uses the field directly).
+(check-equal! "records: a field is not generalized"
+              '("5:55: this expression has type number, but string was expected")
+              (diags-of "(define-record-type job (fields id))
+                         (define (get j) (job-id j))
+                         (define (f j) (+ (get j) 1))
+                         (define (g j) (string-length (get j)))"))
+(check-equal! "records: conflict with the constructor"
+              '("4:53: field state of job used as symbol at t.sls:3:48 and as string at t.sls:4:53")
+              (diags-of "(define-record-type job (fields id state))
+                         (define j (make-job 1 'a))
+                         (define (f) (string-length (job-state j)))"))
+(check-equal! "records: conflict at a mutator"
+              '("4:56: field state of job used as symbol at t.sls:3:48 and as string at t.sls:4:56")
+              (diags-of "(define-record-type job (fields id (mutable state)))
+                         (define j (make-job 1 'a))
+                         (define (f) (job-state-set! j \"x\"))"))
+;; Link in get, fixed in mk, conflict in bad: the message cites mk.
+(check-equal! "records: the use that fixed the field is cited"
+              '("5:57: field id of job used as number at t.sls:4:49 and as string at t.sls:5:57")
+              (diags-of "(define-record-type job (fields id))
+                         (define (get j) (job-id j))
+                         (define (mk) (make-job 1))
+                         (define (bad j) (string-length (job-id j)))"))
+;; '() gives list(α), the accessor inside the cons makes it
+;; list(string): the accessor is cited, not the '().
+(check-equal! "records: the use that made the field more precise is cited"
+              '("7:45: field tags of bx used as list(string) at t.sls:6:55 and as list(number) at t.sls:7:45")
+              (diags-of "(define-record-type bx (fields f (mutable tags)))
+                         (define (mk x) (make-bx x '()))
+                         (define b1 (mk \"s\"))
+                         (define (tags-bad)
+                           (bx-tags-set! b1 (cons \"x\" (bx-tags b1)))
+                           (bx-tags-set! b1 (list 1)))"))
+;; The accessor in the let links the field, string-length fixes it
+;; through s: the let's accessor is cited.
+(check-equal! "records: a field fixed through a let"
+              '("4:43: field id of job used as string at t.sls:3:49 and as number at t.sls:4:43")
+              (diags-of "(define-record-type job (fields id))
+                         (define (f j) (let ([s (job-id j)]) (string-length s)))
+                         (define (g j) (+ (job-id j) 1))
+                         (define (h) (make-job \"a\"))"))
+(check-equal! "records: names as values"
+              '("ids : job → number" "m : number → job")
+              (types-of "(define-record-type job (fields id))
+                         (define (ap f x) (f x))
+                         (define (ids j) (ap job-id j))
+                         (define m make-job)
+                         (define j (m 1))"
+                        '(ids m)))
+(check-equal! "records: another record to an accessor"
+              '("5:43: this expression has type b, but a was expected")
+              (diags-of "(define-record-type a (fields x))
+                         (define-record-type b (fields y))
+                         (define v (make-b 1)) (define w (make-a 1))
+                         (define (f) (a-x v))"))
+(check-equal! "records: an accessor's result unused" '()
+              (diags-of "(define-record-type job (fields id))
+                         (define (f j) (job-id j) 1)
+                         (define (g) (make-job 1))"))
+(check-equal! "records: wrong counts"
+              '("3:40: wrong number of arguments: expected 1, got 2"
+                "3:55: wrong number of arguments: expected 1, got 2"
+                "3:68: wrong number of arguments: expected 1, got 0")
+              (diags-of "(define-record-type job (fields id))
+                         (define (f j) (make-job 1 2) (job-id j j) (job?))
+                         (define (g) (make-job 1))"))
+(let ([r (run "(define-record-type job (fields id tags x))
+               (define j (make-job 1 '() (job-x j)))"
+              '())])
+  (check-equal! "records: unsolved fields"
+                '("2:36: the type of field tags of job, list(α), is not solved by the end of the library"
+                  "2:41: field x of job has no type")
+                (cadr r))
+  (check-equal! "records: unsolved fields, the iface"
+                '("job = (id : number, tags : list(α), x : β)")
+                (iface-records r)))
+(check-equal! "records: a top whose type holds an unsolved field"
+              '("2:31: the type of field v of r, list(α), is not solved by the end of the library"
+                "3:34: the type of y, list(α), is not solved by the end of the library")
+              (diags-of "(define-record-type r (fields v w))
+                         (define y (r-v (make-r '() 1)))"))
+(check-equal! "records: every record in the iface, in source order"
+              '("b = (y : string, z : a)" "a = (x : number)" "c = ()")
+              (records-of "(define-record-type b (fields y z))
+                           (define-record-type a (fields x))
+                           (define-record-type c (fields))
+                           (define v (make-b \"s\" (make-a 1)))"))
+(check-equal! "records: no local left" #f
+              (caddr (run "(define-record-type job (fields id))
+                           (define (f) (let ([x 1]) (make-job x)))"
+                          '())))
 
 ;;; Any child, any form
 

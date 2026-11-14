@@ -12,15 +12,15 @@
 %   end]).
 % - sig(O, N, Sigs): an imported name, or an own name after its group
 %   is generalized. Each use instantiates it.
-% - rec_name(O, N): a name made by define-record-type. No type: each
-%   use gets a fresh one (Note [Holes]). Kept to the end.
+% - rec_name(O, N, Role), rec_def(O, Rec, Fields): the names a
+%   define-record-type makes, and its fields. See Note [Records].
 % - local(L, [T]): a local binder, by the loc of its name (the L of
 %   ref_local(L), see Note [Refs] in sx.chr). Dropped at the end of its
 %   group: see Note [Group end].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
-% Imported names have sig, special and hole facts (Note [Signature
-% facts] in sigs.chr).
+% Imported names have sig and special facts (Note [Signature facts] in
+% sigs.chr).
 % Types are lists, always [T] for now.
 % Inside a group a name has one type, unified at every use (no
 % polymorphic recursion).
@@ -28,9 +28,9 @@
 % a fact. The fact stays, the event goes. So when a variable in a fact
 % gets bound, the fact wakes, finds no event and stops: cheap. Never
 % make a rule wait only on a stored fact: CHR doesn't retry passive
-% occurrences. top, sig, env, local, rec_name and hole are only ever
-% partners of an event or of a step (end_mono, grow_env, ...), so a
-% wake-up of one finds nothing and stops.
+% occurrences. top, sig, env, local, rec_name, rec_def and field_first
+% are only ever partners of an event or of a step (end_mono, grow_env,
+% ...), so a wake-up of one finds nothing and stops.
 %
 % Note [Expected results]
 % infer(E, R): R is the result the context expects of E (GHC's Note
@@ -82,9 +82,6 @@
 %   typed as cond's, with one result of their own.
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
-% - records: every name of define-record-type gets a fresh type at
-%   each use (rec_name). The same for the record names of an imported
-%   project library (hole).
 % A hole as the whole value of a define that is not generalized (define
 % f +) leaves the name's type free: an unsolved_top at the library end.
 % Tests are not here: they are stricter than the spec, not a hole (Note
@@ -145,22 +142,74 @@
 % - deferred constraints: defaulted at group end, after refresh_env
 %   (the test "does it mention an env variable" needs the fresh list).
 %   One that does adds its types to env (grow_env) and waits for the
-%   library end, where it is defaulted before unsolved;
-% - record fields: their types join env (grow_env) at the group end of
-%   their record, and are checked at the library end, before unsolved.
+%   library end, where it is defaulted before the field check (Note
+%   [Library end]).
+% Record fields join env when the record is declared, not here (Note
+% [Records]). A record group has no define, so end_mono and end_poly
+% skip it.
 %
 % Note [Library end]
-% library_end runs after the last group. Every top left (the mono
-% names) becomes a sig, so the interface reads sig facts only. A top
-% whose type still has a free variable is an error at its name
-% (unsolved_top). The interface then closes the free variables of each
-% scheme (close_scheme): those of the unsolved name, and of every own
-% scheme that shares them. So the interface stays ground (D80) and
-% importers still type. They get a too general scheme, but this
-% library fails anyway. Leaving the names out would give a "no type for
-% NAME" in each importer, on top of the real error. With no
-% unsolved_top every scheme is ground already.
-:- module(infer, [infer_groups/2, library_end/1, make_iface/4, top/4, local/2]).
+% library_end runs after the last group, in three steps:
+% 1. end_records: a record field whose type is not ground is an error
+%    at the field (unsolved_field).
+% 2. end_rec_names: each rec_name becomes a sig.
+% 3. end_tops: every top left (the mono names) becomes a sig.
+% So the interface reads sig facts only. A top whose type still has a
+% free variable is an error at its name (unsolved_top). The interface
+% then closes the free variables of each scheme (close_scheme): those
+% of the unsolved name or field, and of every own scheme that shares
+% them. So the interface stays ground (D80) and importers still type.
+% They get a too general scheme, but this library fails anyway. Leaving
+% the names out would give a "no type for NAME" in each importer, on
+% top of the real error. Every free variable left in a scheme was
+% reported by an unsolved_top or an unsolved_field.
+% A mono top whose type holds an unsolved field also gets its
+% unsolved_top: two diags, not hidden.
+% The interface also has every record of the library, exported or not,
+% in source order (iface_rec), with its field types closed the same
+% way. A private record can be in the type of an exported name.
+%
+% Note [Records]
+% A define-record-type R of library Lib gives the type t_rec(Lib, R)
+% and one fresh type variable per field. Facts, told when the record
+% is declared:
+% - rec_def(O, R, Fields): the fields in order, each an rfield with its
+%   loc and its variable. Kept to the end (field check, interface).
+% - rec_name(O, N, Role): the constructor, each accessor and each
+%   mutator. Role holds the rfields it uses.
+% - sig(O, Pred, [α → bool]): the predicate, generalized.
+% The field variables go to env right away (grow_env), so they are
+% never generalized: a name whose type holds one stays mono, like a
+% name whose type holds a mono top's variable. No use is inside a
+% record's group, so joining at its group end would be the same.
+% A call with the right count of the constructor (each arg), of an
+% accessor (its result) or of a mutator (its value) checks the value
+% against the field with field_check(O, R, Field, V, Loc). The field's
+% first use is kept as field_first, for the message:
+% - a use that makes the field's type more precise (binds a variable of
+%   it, or makes two of them one) is the first, and replaces an older
+%   one. So the last of those is cited: in (make-job '()), then a use
+%   as list(string), the second use is cited, not the '();
+% - else the first use that links the field to a value of unknown type
+%   (only variables meet). If that value gets a type later, the link
+%   was the use that fixed the field.
+% A use at another type is a field_conflict at it: "field F of R used
+% as T at LOC and as U at LOC". Uses come in group order, as for mono
+% tops (Note [Group end]).
+% Not a field conflict: a value read from a field, then used elsewhere
+% at another type ((let ([s (job-state j)]) (string-length s))). Its
+% variable is the field's, so that later use is a plain mismatch. A
+% unify can't tell which variable made it fail.
+% A wrong count, or a name used as a value ((map job-id js)), is typed
+% as a plain value with the role's type: the count error is the usual
+% one. A value use counts as a link for each field it shows.
+% field_check is an event: the arg is inferred first, so V holds what
+% it gave. Its rules and field_after's only test what is there now,
+% and the last of each has no guard, so nothing waits on a binding.
+% Importers see the record names as plain sigs (Note [Library end]).
+% t_rec is compared by lib and name, and printed by name (ty_print.chr),
+% so they need nothing else.
+:- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -177,22 +226,35 @@
 % infer_group, declare_tops, infer_tops, infer_top, group_end: the
 % steps of one group.
 % declare_record, declare_fields, fresh_top: the top facts of a group.
-% top(O, N, L, Tys), rec_name(O, N), local(L, Tys), env(Vs): see Note
-% [Environment].
+% declare_fields(O, R, Specs, Fields): Fields is the rfield of each
+% spec.
+% top(O, N, L, Tys), rec_name(O, N, Role), rec_def(O, R, Fields),
+% local(L, Tys), env(Vs): see Note [Environment].
 :- chr_constraint infer_groups(origin, list(group)),
                   infer_each(origin, list(group)),
                   infer_group(origin, group),
                   declare_tops(origin, list(at(top))),
                   declare_record(origin, record_def),
-                  declare_fields(origin, list(at(rec_field))),
+                  declare_fields(origin, symbol, list(at(rec_field)), list(rfield)),
                   fresh_top(origin, at(symbol)),
                   infer_tops(origin, list(at(top))),
                   infer_top(origin, at(top)),
                   group_end(origin, group),
                   top(origin, symbol, loc, list(ty)),
-                  rec_name(origin, symbol),
+                  rec_name(origin, symbol, rec_role),
+                  rec_def(origin, symbol, list(rfield)),
                   local(loc, list(ty)),
                   env(list(any)).
+
+% One field of a record: its name, the loc of its spec, and its type (a
+% variable at first). See Note [Records].
+:- chr_type rfield ---> rfield(name :: symbol, loc :: loc, type :: ty).
+
+% What a name made by define-record-type is, with the record's name
+% and the fields it uses.
+:- chr_type rec_role ---> rr_ctor(rec :: symbol, fields :: list(rfield))
+                        ; rr_acc(rec :: symbol, field :: rfield)
+                        ; rr_mut(rec :: symbol, field :: rfield).
 
 groups @ infer_groups(Self, Gs) <=> env([]), infer_each(Self, Gs).
 each_nil @ infer_each(_, []) <=> true.
@@ -213,14 +275,28 @@ decl_expr @ declare_tops(Self, [at(_, top_expr(_)) | Ts]) <=> declare_tops(Self,
 
 fresh_top @ fresh_top(Self, at(L, N)) <=> Tys = [_], top(Self, N, L, Tys).
 
-% A hole: the names of a record have no type. See Note [Holes].
-record @ declare_record(Self, record_def(_, Ctor, Pred, Fields)) <=>
-    rec_name(Self, Ctor), rec_name(Self, Pred), declare_fields(Self, Fields).
-fields_nil @ declare_fields(_, []) <=> true.
-field_imm @ declare_fields(Self, [at(_, rec_field(_, Acc, immutable)) | Fs]) <=>
-    rec_name(Self, Acc), declare_fields(Self, Fs).
-field_mut @ declare_fields(Self, [at(_, rec_field(_, Acc, mutable(Mut))) | Fs]) <=>
-    rec_name(Self, Acc), rec_name(Self, Mut), declare_fields(Self, Fs).
+% See Note [Records].
+record @ declare_record(Self, record_def(at(_, Rec), Ctor, Pred, Specs)) <=>
+    declare_fields(Self, Rec, Specs, Fields),
+    rec_name(Self, Ctor, rr_ctor(Rec, Fields)),
+    rec_def(Self, Rec, Fields),
+    sig(Self, Pred, [t_fun([t_gen(0)], t_no_rest, one(t_bool))]).
+fields_nil @ declare_fields(_, _, [], Out) <=> Out = [].
+field_imm @ declare_fields(Self, Rec, [at(FL, rec_field(Fld, Acc, immutable)) | Ss],
+                           Out) <=>
+    F = rfield(Fld, FL, T),
+    grow_env(T),
+    rec_name(Self, Acc, rr_acc(Rec, F)),
+    declare_fields(Self, Rec, Ss, Fs),
+    Out = [F | Fs].
+field_mut @ declare_fields(Self, Rec, [at(FL, rec_field(Fld, Acc, mutable(Mut))) | Ss],
+                           Out) <=>
+    F = rfield(Fld, FL, T),
+    grow_env(T),
+    rec_name(Self, Acc, rr_acc(Rec, F)),
+    rec_name(Self, Mut, rr_mut(Rec, F)),
+    declare_fields(Self, Rec, Ss, Fs),
+    Out = [F | Fs].
 
 tops_nil @ infer_tops(_, []) <=> true.
 tops_cons @ infer_tops(Self, [T | Ts]) <=> infer_top(Self, T), infer_tops(Self, Ts).
@@ -240,14 +316,20 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
 % [Group end]. Assigned: the set! targets of the library.
 % grow_env(T): add the free variables of T to env. refresh_env: make
 % env the free variables of its list again.
-% library_end(Self): see Note [Library end].
+% library_end(Self, Body), end_records(Self, Body), end_fields(Self,
+% R, Fields), end_rec_names(Self), end_tops(Self): see Note [Library
+% end]. Body: the library's tops, in source order.
 :- chr_constraint end_mono(origin, list(at(top)), list(symbol)),
                   end_poly(origin, list(at(top)), list(symbol)),
                   end_poly_one(origin, symbol),
                   drop_locals,
                   grow_env(ty),
                   refresh_env,
-                  library_end(origin).
+                  library_end(origin, list(at(top))),
+                  end_records(origin, list(at(top))),
+                  end_fields(origin, symbol, list(rfield)),
+                  end_rec_names(origin),
+                  end_tops(origin).
 
 end_group @ group_end(Self, group(Tops, Assigned)) <=>
     end_mono(Self, Tops, Assigned),
@@ -282,25 +364,53 @@ refresh_lost @ refresh_env <=> panic("infer: refresh_env with no env fact").
 drop @ drop_locals \ local(_, _) <=> true.
 dropped @ drop_locals <=> true.
 
-% Library end: every top left becomes a sig. See Note [Library end].
-unsolved @ library_end(Self) \ top(Self, N, L, [T]) <=> not(ground(T)) |
+% Library end: fields are checked, then every rec_name and every top
+% left becomes a sig. See Note [Library end].
+end_lib @ library_end(Self, Body) <=>
+    end_records(Self, Body), end_rec_names(Self), end_tops(Self).
+
+er_nil @ end_records(_, []) <=> true.
+er_rec @ rec_def(Self, Rec, Fs) \
+         end_records(Self, [at(_, top_record(record_def(at(_, Rec), _, _, _))) | Ts]) <=>
+    end_fields(Self, Rec, Fs), end_records(Self, Ts).
+er_lost @ end_records(_, [at(_, top_record(_)) | _]) <=>
+    panic("infer: a record with no rec_def fact").
+er_skip @ end_records(Self, [_ | Ts]) <=> end_records(Self, Ts).
+
+ef_nil @ end_fields(_, _, []) <=> true.
+ef_ok @ end_fields(Self, Rec, [rfield(_, _, T) | Fs]) <=> ground(T) |
+    end_fields(Self, Rec, Fs).
+ef_bad @ end_fields(Self, Rec, [rfield(Fld, FL, T) | Fs]) <=>
+    report(unsolved_field_diag(FL, Fld, Rec, T)),
+    end_fields(Self, Rec, Fs).
+
+rec_name_sig @ end_rec_names(Self) \ rec_name(Self, N, Role) <=>
+    sig(Self, N, [role_type(Self, Role)]).
+rec_names_done @ end_rec_names(_) <=> true.
+
+unsolved @ end_tops(Self) \ top(Self, N, L, [T]) <=> not(ground(T)) |
     report(unsolved_top_diag(L, N, T)),
     sig(Self, N, [T]).
-solved @ library_end(Self) \ top(Self, N, _, Tys) <=> sig(Self, N, Tys).
-ended @ library_end(_) <=> true.
+solved @ end_tops(Self) \ top(Self, N, _, Tys) <=> sig(Self, N, Tys).
+ended @ end_tops(_) <=> true.
 
 %%% Interface
 
-% make_iface(Self, Name, Exports, Iface): Iface is the interface of the
-% library, after library_end. iface_sigs(Self, Exports, Sigs): the
-% iface_sig of each export that has a sig, in export order. A record
-% name has none: it is skipped.
-:- chr_constraint make_iface(origin, list(symbol), list(at(symbol)), iface),
-                  iface_sigs(origin, list(at(symbol)), list(iface_sig)).
+% make_iface(Self, Name, Exports, Body, Iface): Iface is the interface
+% of the library, after library_end. iface_sigs(Self, Exports, Sigs):
+% the iface_sig of each export that has a sig, in export order. A
+% record type name has none: it is skipped. iface_recs(Self, Body,
+% Recs): the iface_rec of each record of Body, in source order. See
+% Note [Library end].
+:- chr_constraint make_iface(origin, list(symbol), list(at(symbol)), list(at(top)),
+                             iface),
+                  iface_sigs(origin, list(at(symbol)), list(iface_sig)),
+                  iface_recs(origin, list(at(top)), list(iface_rec)).
 
-iface @ make_iface(Self, Name, Exports, Iface) <=>
+iface @ make_iface(Self, Name, Exports, Body, Iface) <=>
     iface_sigs(Self, Exports, Sigs),
-    Iface = iface(Name, Sigs, []).
+    iface_recs(Self, Body, Recs),
+    Iface = iface(Name, Sigs, Recs).
 
 isig_sig @ sig(Self, N, Ss) \ iface_sigs(Self, [at(_, N) | Es], Out) <=>
     Cs is maplist(fun(S) -> close_scheme(S) end, Ss),
@@ -309,6 +419,16 @@ isig_sig @ sig(Self, N, Ss) \ iface_sigs(Self, [at(_, N) | Es], Out) <=>
     Out = [iface_sig(N, Cs, Text) | Rest].
 isig_skip @ iface_sigs(Self, [_ | Es], Out) <=> iface_sigs(Self, Es, Out).
 isig_nil @ iface_sigs(_, [], Out) <=> Out = [].
+
+irec_rec @ rec_def(Self, Rec, Fs) \
+           iface_recs(Self, [at(_, top_record(record_def(at(_, Rec), _, _, _))) | Ts],
+                      Out) <=>
+    Fields is iface_fields(Fs, close_types(field_types(Fs))),
+    Text is fields_text(Fields),
+    iface_recs(Self, Ts, Rest),
+    Out = [iface_rec(Rec, Fields, Text) | Rest].
+irec_skip @ iface_recs(Self, [_ | Ts], Out) <=> iface_recs(Self, Ts, Out).
+irec_nil @ iface_recs(_, [], Out) <=> Out = [].
 
 %%% Variables
 
@@ -332,13 +452,14 @@ local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
 local_lost @ lookup_local(_, _, _) <=> panic("infer: a local ref with no local fact").
 
 global_top @ top(O, N, _, [T]) \ lookup_global(O, N, _, L, R) <=> unify_res(R, one(T), L).
+% A record name as a value: see Note [Records].
+global_record @ rec_name(O, N, Role) \ lookup_global(O, N, _, L, R) <=>
+    role_seen(O, Role, L), unify_res(R, one(role_type(O, Role)), L).
 global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) |
     instance(S, T), unify_res(R, one(T), L).
 % Holes: the use gets no type, and no diag. See Note [Holes].
-global_record @ rec_name(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
 global_special @ special(O, N) \ lookup_global(O, N, _, _, _) <=> true.
-global_hole @ hole(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_none @ lookup_global(O, N, Src, L, _) <=>
     no_type_seen(O, N), report(no_type_diag(L, Src)).
@@ -367,12 +488,31 @@ call_name @ infer(at(L, e_call(at(FL, e_var(Src, ref_global(O, N))), Args)), R) 
     call_global(O, N, Src, FL, Args, L, R).
 call_other @ infer(at(L, e_call(F, Args)), R) <=> call_value(F, Args, L, R).
 
+% Record names with the right count: see Note [Records]. They have no
+% sig until the library end, so the order with call_sig doesn't
+% matter. They go first to make that plain.
+call_ctor @ rec_name(O, N, rr_ctor(Rec, Fs)) \ call_global(O, N, _, _, Args, L, R) <=>
+    same_length(Fs, Args) |
+    ctor_args(O, Rec, Fs, Args), unify_res(R, one(rec_type(O, Rec)), L).
+call_acc @ rec_name(O, N, rr_acc(Rec, F)) \ call_global(O, N, _, _, [A], L, R) <=>
+    infer(A, one(rec_type(O, Rec))),
+    RV = one(V),
+    unify_res(R, RV, L),
+    field_check(O, Rec, F, V, L).
+call_mut @ rec_name(O, N, rr_mut(Rec, F)) \
+           call_global(O, N, _, _, [A, at(VL, E)], L, R) <=>
+    infer(A, one(rec_type(O, Rec))),
+    RV = one(V),
+    infer(at(VL, E), RV),
+    field_check(O, Rec, F, V, VL),
+    unify_res(R, one(t_void), L).
 call_sig @ sig(O, N, [S]) \ call_global(O, N, _, FL, Args, L, R) <=>
     instance(S, T), apply_fun(T, Args, FL, L, R).
 % Holes: see Note [Holes].
 call_sigs @ sig(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
 call_special @ special(O, N) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
-% Own names, holes and unknown names: the callee as a value.
+% Own names, record names with a wrong count, holes and unknown names:
+% the callee as a value.
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
     call_value(at(FL, e_var(Src, ref_global(O, N))), Args, L, R).
 
@@ -414,6 +554,71 @@ free_nil @ infer_free([]) <=> true.
 free_cons @ infer_free([A | As]) <=> infer(A, _), infer_free(As).
 some_cons @ infer_some([A | As], [P | Ps]) <=> infer(A, one(P)), infer_some(As, Ps).
 some_rest @ infer_some(As, _) <=> infer_free(As).
+
+%%% Records
+
+% See Note [Records].
+% ctor_args(O, R, Fields, Args): each arg against its field.
+% field_check(O, R, Field, V, Loc): a use at Loc gives V for Field.
+% role_seen(O, Role, Loc), fields_seen(O, R, Fields, Loc): a value use
+% at Loc links each field of the role.
+% field_seen(O, R, F, Loc): a use that links field F of R. It is the
+% first if there is none yet.
+% field_after(O, R, F, Vs, Loc): the use at Loc unified field F of R,
+% whose type had the variables Vs before. Was it made more precise?
+% field_fixed(O, R, F, Loc): the use that made the type of field F of R
+% more precise. It is the first now.
+% field_first(O, R, F, Loc): the first use of field F of R.
+:- chr_constraint ctor_args(origin, symbol, list(rfield), list(at(expr))),
+                  field_check(origin, symbol, rfield, ty, loc),
+                  role_seen(origin, rec_role, loc),
+                  fields_seen(origin, symbol, list(rfield), loc),
+                  field_seen(origin, symbol, symbol, loc),
+                  field_after(origin, symbol, symbol, list(any), loc),
+                  field_fixed(origin, symbol, symbol, loc),
+                  field_first(origin, symbol, symbol, loc).
+
+cargs_nil @ ctor_args(_, _, [], []) <=> true.
+cargs_cons @ ctor_args(O, Rec, [F | Fs], [at(AL, E) | As]) <=>
+    RV = one(V),
+    infer(at(AL, E), RV),
+    field_check(O, Rec, F, V, AL),
+    ctor_args(O, Rec, Fs, As).
+cargs_bad @ ctor_args(_, _, _, _) <=> panic("infer: ctor_args lengths differ").
+
+% The type T of the field against V, by what is known now: a use that
+% fits T, an infinite type, or a conflict with the first use. No rule
+% waits on a binding.
+fc_fits @ field_check(O, Rec, rfield(Fld, _, T), V, L) <=>
+    unifiable_with_occurs_check(T, V) |
+    Vs is term_variables(T),
+    T = V,
+    field_after(O, Rec, Fld, Vs, L).
+fc_cyclic @ field_check(_, _, rfield(_, _, T), V, L) <=> unifiable(T, V) |
+    unify(T, V, L).
+fc_conflict @ field_first(O, Rec, Fld, FL) \
+              field_check(O, Rec, rfield(Fld, _, T), V, L) <=>
+    report(field_diag(L, FL, Fld, Rec, T, V)).
+% No first use: can't happen (a field gets a type only through a use
+% that sets one). A plain mismatch, not a panic.
+fc_plain @ field_check(_, _, rfield(_, _, T), V, L) <=> unify(T, V, L).
+
+% The variables of T are still distinct variables: only a link.
+after_same @ field_after(O, Rec, Fld, Vs, L) <=> same_vars(Vs) |
+    field_seen(O, Rec, Fld, L).
+after_more @ field_after(O, Rec, Fld, _, L) <=> field_fixed(O, Rec, Fld, L).
+
+seen_ctor @ role_seen(O, rr_ctor(Rec, Fs), L) <=> fields_seen(O, Rec, Fs, L).
+seen_acc @ role_seen(O, rr_acc(Rec, rfield(Fld, _, _)), L) <=> field_seen(O, Rec, Fld, L).
+seen_mut @ role_seen(O, rr_mut(Rec, rfield(Fld, _, _)), L) <=> field_seen(O, Rec, Fld, L).
+fseen_nil @ fields_seen(_, _, [], _) <=> true.
+fseen_cons @ fields_seen(O, Rec, [rfield(Fld, _, _) | Fs], L) <=>
+    field_seen(O, Rec, Fld, L), fields_seen(O, Rec, Fs, L).
+
+seen_old @ field_first(O, Rec, Fld, _) \ field_seen(O, Rec, Fld, _) <=> true.
+seen_new @ field_seen(O, Rec, Fld, L) <=> field_first(O, Rec, Fld, L).
+fixed_old @ field_fixed(O, Rec, Fld, _) \ field_first(O, Rec, Fld, _) <=> true.
+fixed_new @ field_fixed(O, Rec, Fld, L) <=> field_first(O, Rec, Fld, L).
 
 %%% Literals and quasiquote
 
@@ -683,6 +888,19 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (no_vector_items(list(at(quoted))) -> bool),
     (sigs_text(list(ty)) -> string),
     (unsolved_top_diag(loc, symbol, ty) -> diag),
+    (rec_type(origin, symbol) -> ty),
+    (role_type(origin, rec_role) -> ty),
+    (same_vars(list(any)) -> bool),
+    (all_vars(list(any)) -> bool),
+    (field_types(list(rfield)) -> list(ty)),
+    (iface_fields(list(rfield), list(ty)) -> list(iface_field)),
+    (fields_text(list(iface_field)) -> string),
+    (ifield_types(list(iface_field)) -> list(ty)),
+    (field_texts(list(iface_field), list(string)) -> list(string)),
+    (field_diag(loc, loc, symbol, symbol, ty, ty) -> diag),
+    (field_msg(symbol, symbol, list(string), loc, loc) -> string),
+    (unsolved_field_diag(loc, symbol, symbol, ty) -> diag),
+    (loc_text(loc) -> string),
     (no_type_diag(loc, symbol) -> diag),
     (case_key_diag(loc) -> diag),
     (min_count_diag(loc, int, int) -> diag).
@@ -726,6 +944,71 @@ unsolved_top_diag(L, N, T) ->
          cat(["the type of ", symbol_text(N), ", ", ty_text(T),
               ", is not solved by the end of the library"]),
          []).
+
+% The type of record R of the library O.
+rec_type(o_library(Lib), Rec) -> t_rec(Lib, Rec).
+rec_type(_, _) -> panic("infer: a record not in a library").
+
+% The type of a name a record makes, over the field variables.
+role_type(O, rr_ctor(Rec, Fs)) ->
+    t_fun(field_types(Fs), t_no_rest, one(rec_type(O, Rec))).
+role_type(O, rr_acc(Rec, rfield(_, _, T))) ->
+    t_fun([rec_type(O, Rec)], t_no_rest, one(T)).
+role_type(O, rr_mut(Rec, rfield(_, _, T))) ->
+    t_fun([rec_type(O, Rec), T], t_no_rest, one(t_void)).
+
+% Are Vs unbound and all different?
+same_vars(Vs) when all_vars(Vs) -> length(term_variables(Vs)) == length(Vs).
+same_vars(_) -> false.
+
+all_vars([]) -> true.
+all_vars([V | Vs]) when var(V) -> all_vars(Vs).
+all_vars(_) -> false.
+
+field_types([]) -> [].
+field_types([rfield(_, _, T) | Fs]) -> [T | field_types(Fs)].
+
+% The iface_field of each field, with the types Ts.
+iface_fields([], []) -> [].
+iface_fields([rfield(N, _, _) | Fs], [T | Ts]) ->
+    [iface_field(N, T) | iface_fields(Fs, Ts)].
+iface_fields(_, _) -> panic("infer: iface_fields lengths differ").
+
+% "(id : number, state : symbol)". The type variables are named once
+% for all the fields.
+fields_text(Fs) ->
+    Texts is tys_text(ifield_types(Fs)),
+    cat(["(", join(", ", field_texts(Fs, Texts)), ")"]).
+
+ifield_types([]) -> [].
+ifield_types([iface_field(_, T) | Fs]) -> [T | ifield_types(Fs)].
+
+field_texts([], []) -> [].
+field_texts([iface_field(N, _) | Fs], [S | Ss]) ->
+    [cat([symbol_text(N), " : ", S]) | field_texts(Fs, Ss)].
+field_texts(_, _) -> panic("infer: field_texts lengths differ").
+
+% A use at L gives V for field F of R, whose type T was fixed at FL.
+field_diag(L, FL, F, R, T, V) ->
+    diag(error, L, field_conflict, field_msg(F, R, tys_text([T, V]), FL, L), []).
+
+field_msg(F, R, [T, V], FL, L) ->
+    cat(["field ", symbol_text(F), " of ", symbol_text(R), " used as ", T, " at ",
+         loc_text(FL), " and as ", V, " at ", loc_text(L)]).
+field_msg(_, _, _, _, _) -> panic("infer: field_msg wants two texts").
+
+% A field whose type is not solved at the library end.
+unsolved_field_diag(L, F, R, T) when var(T) ->
+    diag(error, L, unsolved_field,
+         cat(["field ", symbol_text(F), " of ", symbol_text(R), " has no type"]), []).
+unsolved_field_diag(L, F, R, T) ->
+    diag(error, L, unsolved_field,
+         cat(["the type of field ", symbol_text(F), " of ", symbol_text(R), ", ",
+              ty_text(T), ", is not solved by the end of the library"]),
+         []).
+
+% "path:line:col", as in a diag.
+loc_text(loc(File, Line, Col)) -> cat([File, ":", int_text(Line), ":", int_text(Col)]).
 
 % A name in scope with no type.
 no_type_diag(L, Src) ->

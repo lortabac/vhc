@@ -1,0 +1,3 @@
+tests/checker/fail/type-record-cross.sls:14:16: error: this expression has type string, but number was expected
+tests/checker/fail/type-record-cross.sls:15:16: error: this expression has type point, but point was expected
+tests/checker/fail/type-record-cross.sls:16:13: error: this expression has type session, but bound was expected

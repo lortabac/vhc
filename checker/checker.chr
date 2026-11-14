@@ -17,14 +17,14 @@
 % check_library(Library, Groups, Diags, Iface): Library is a ground sx
 % library and Groups its groups, in dependency order (Note [Groups] in
 % sx.chr). Diags and Iface are unbound on entry; the rule binds them.
-% The interface has the exported values, in export order (Note
-% [Library end] in infer.chr).
+% The interface has the exported values, in export order, and every
+% record (Note [Library end] in infer.chr).
 :- chr_constraint check_library(library, list(group), list(diag), iface).
 
-check_library(library(_, at(_, Name), Exports, _, _), Groups, Diags, Iface) <=>
+check_library(library(_, at(_, Name), Exports, _, Body), Groups, Diags, Iface) <=>
     infer_groups(o_library(Name), Groups),
-    library_end(o_library(Name)),
-    make_iface(o_library(Name), Name, Exports, Iface),
+    library_end(o_library(Name), Body),
+    make_iface(o_library(Name), Name, Exports, Body, Iface),
     collect(Diags).
 
 % Test only: entry points for tests/unit/ty.ss. Scheme can't call the

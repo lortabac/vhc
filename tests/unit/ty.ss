@@ -119,13 +119,14 @@
 (check-equal! "many-types" (list num str) (ty:many-types (many (list num str))))
 
 (let* ([sig (ty:make-iface_sig 'f (list (fun (list num) num)) "number → number")]
-       [rec (ty:make-iface_rec 'job (list (ty:make-iface_field 'id num)))]
+       [rec (ty:make-iface_rec 'job (list (ty:make-iface_field 'id num)) "(id : number)")]
        [iface (ty:make-iface '(a b) (list sig) (list rec))])
   (check-term! "iface" ty:iface? iface)
   (check-equal! "iface-lib" '(a b) (ty:iface-lib iface))
   (check-equal! "iface_sig-name" 'f (ty:iface_sig-name sig))
   (check-equal! "iface_sig-text" "number → number" (ty:iface_sig-text sig))
   (check-equal! "iface_rec-name" 'job (ty:iface_rec-name rec))
+  (check-equal! "iface_rec-text" "(id : number)" (ty:iface_rec-text rec))
   (check-equal! "iface_field-type" num
                 (ty:iface_field-type (car (ty:iface_rec-fields rec)))))
 

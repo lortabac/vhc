@@ -205,11 +205,16 @@
                          (cons (library-line u)
                                (if iface (iface->lines iface) (list "(not typed)")))))])))
 
-  ;; "name : scheme", per exported value, in export order.
+  ;; "name : scheme", per exported value, in export order. Then "record
+  ;; name = (field : type, ...)", per record, in source order.
   (define (iface->lines iface)
-    (map (lambda (s)
-           (format "~a : ~a" (ty:iface_sig-name s) (ty:iface_sig-text s)))
-         (ty:iface-sigs iface)))
+    (append
+     (map (lambda (s)
+            (format "~a : ~a" (ty:iface_sig-name s) (ty:iface_sig-text s)))
+          (ty:iface-sigs iface))
+     (map (lambda (r)
+            (format "record ~a = ~a" (ty:iface_rec-name r) (ty:iface_rec-text r)))
+          (ty:iface-records iface))))
 
   ;; "library (a b c)": the header of a scope, groups or interface dump.
   (define (library-line u)

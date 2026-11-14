@@ -224,6 +224,27 @@
                 out)
   (check-equal! "--dump-interface: no stderr" "" err))
 
+;; Records: the values, then every record.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/records.sls")])
+  (check-equal! "--dump-interface, records: status 0" 0 status)
+  (check-equal! "--dump-interface, records: golden"
+                (string-append "library (tests checker pass records)\n"
+                               (slurp "tests/unit/data/iface/records.txt"))
+                out)
+  (check-equal! "--dump-interface, records: no stderr" "" err))
+
+;; An unsolved field: still dumped, closed like a scheme.
+(let-values ([(status out err)
+              (vhc-check (string-append "--dump-interface "
+                                        "tests/checker/fail/type-record-field-free.sls"))])
+  (check-equal! "--dump-interface, unsolved field: status 1" 1 status)
+  (check! "--dump-interface, unsolved field: the records"
+          (contains? out (string-append "record job = (id : number, tags : list(α))\n"
+                                        "record tag = (name : α)\n")))
+  (check-equal! "--dump-interface, unsolved field: the diags"
+                (slurp "tests/checker/fail/type-record-field-free.expected") err))
+
 ;; A library with a syntax error is not typed.
 (let-values ([(status out err)
               (vhc-check "--dump-interface tests/checker/fail/syntax-if.sls")])

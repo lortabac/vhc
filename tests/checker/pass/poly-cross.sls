@@ -1,5 +1,5 @@
-;;; Uses the names of another library at two types. Record names are
-;;; holes for now: no diag.
+;;; Uses the names of another library at two types, and its record
+;;; names.
 (library (tests checker pass poly-cross)
   (export f)
   (import (chezscheme) (tests checker pass cross-lib))

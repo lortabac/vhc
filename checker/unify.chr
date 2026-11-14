@@ -32,7 +32,8 @@
 % (cc_arrow in infer.chr) builds an opt(τ) of its own.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
-    fun instantiate/1, fun generalize/2, fun close_scheme/1, fun vars_not_in/2,
+    fun instantiate/1, fun generalize/2, fun close_scheme/1, fun close_types/1,
+    fun vars_not_in/2,
     fun arg_count_diag/3
 ]).
 :- use_module(scheme).
@@ -172,6 +173,7 @@ error_diag(L, Code, Msg) -> diag(error, L, Code, Msg, []).
     (pick(int, list(ty)) -> ty),
     (generalize(ty, list(any)) -> ty),
     (close_scheme(ty) -> ty),
+    (close_types(list(ty)) -> list(ty)),
     (gen_from(ty, list(any), int) -> ty),
     (in_vars(any, list(any)) -> bool),
     (vars_not_in(list(any), list(any)) -> list(any)),
@@ -214,6 +216,13 @@ generalize(T, Vs) ->
 % A copy of the scheme S with its unbound variables made t_gen too,
 % numbered after the markers it has.
 close_scheme(S) -> gen_from(S, term_variables(S), gen_count(S)).
+
+% A copy of the types Ts with their unbound variables made t_gen(0),
+% t_gen(1), ..., one numbering for all. Ts must have no t_gen (record
+% fields never do).
+close_types(Ts) ->
+    Gs is term_variables(Ts),
+    maplist(fun(T) -> gen_from(T, Gs, 0) end, Ts).
 
 % A copy of T where the I-th of Gs becomes t_gen(First + I).
 gen_from(T, Gs, First) ->

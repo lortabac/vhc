@@ -161,10 +161,9 @@
   - o_schema M: all the facts of schema->sigs of M. Its messages (a
     type_name field) are scope diags, so such a unit is not typed;
   - a project o_library L: L's iface, from the run (L was typed before,
-    by the rule above). A name in it gets a sig fact with its schemes.
-    A name a record of L makes gets a hole fact: the iface has no type
-    for it yet (Note [Holes] in infer.chr). Else nothing: a record type
-    name is not a value, so a use gets "no type for NAME";
+    by the rule above). A name in it gets a sig fact with its schemes,
+    the names a record makes included. Else nothing: a record type name
+    is not a value, so a use gets "no type for NAME";
   - o_match: nothing, match is a form.
 
   Two source names for one binding give the same fact twice. Harmless.
@@ -176,59 +175,40 @@
   ;; The most type diags shown for one library.
   (define max-type-diags 50)
 
-  ;; What typing keeps of the typed libraries, by library name. equal?
-  ;; is fine on a library name: a short list of symbols. ifaces: the
-  ;; iface of each. holes: the names its records make.
-  (define-record-type typed
-    (fields ifaces holes)
-    (sealed #t))
-
   ;; The type diags of units, in check order, and the iface of each
   ;; typed library, by library name. tables: the signature tables.
   ;; schema-dir: where the schemas are. diags: the front end's diags, to
   ;; skip files with errors. See Note [Typing].
   (define (type-units tables schema-dir units diags)
     (let ([bad-files (error-files diags)]
-          [typed-libs (make-typed (make-hashtable equal-hash equal?)
-                                  (make-hashtable equal-hash equal?))]
+          [ifaces (make-hashtable equal-hash equal?)]
           [schemas (make-eq-hashtable)])
       (let loop ([units units] [acc '()])
         (match units
-          [() (values (append-lists (reverse acc)) (typed-ifaces typed-libs))]
+          [() (values (append-lists (reverse acc)) ifaces)]
           [(cons u rest)
            (loop rest
-                 (cons (type-unit! tables schema-dir schemas typed-libs bad-files u)
+                 (cons (type-unit! tables schema-dir schemas ifaces bad-files u)
                        acc))]))))
 
   ;; The type diags of u, or '() when it is not typed. Adds its iface
-  ;; and record names to typed-libs. schemas: the cache of schema
-  ;; facts, by module.
-  (define (type-unit! tables schema-dir schemas typed-libs bad-files u)
+  ;; to ifaces, the ifaces of the typed libraries by library name
+  ;; (equal? is fine on a library name: a short list of symbols).
+  ;; schemas: the cache of schema facts, by module.
+  (define (type-unit! tables schema-dir schemas ifaces bad-files u)
     (let ([lib (unit-lib u)]
           [h (unit-header u)])
       (cond
         [(not lib) '()]
         [(hashtable-contains? bad-files (scope:header-file h)) '()]
-        [(not (imports-typed? h typed-libs)) '()]
+        [(not (imports-typed? h ifaces)) '()]
         [else
          (let*-values ([(facts)
-                        (scope-facts tables schema-dir schemas typed-libs (unit-scope u))]
+                        (scope-facts tables schema-dir schemas ifaces (unit-scope u))]
                        [(type-diags iface)
                         (check-library lib (library-groups lib) facts)])
-           (let ([name (sx:at-node (scope:header-name h))])
-             (hashtable-set! (typed-ifaces typed-libs) name iface)
-             (hashtable-set! (typed-holes typed-libs) name (library-record-names lib)))
+           (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
            (cap-diags (sort-diags type-diags)))])))
-
-  ;; The names the records of lib make.
-  (define (library-record-names lib)
-    (append-lists
-     (map (lambda (a)
-            (match (sx:at-node a)
-              [(sx:top_record r) (record-names r)]
-              [(sx:top_define _) '()]
-              [(sx:top_expr _) '()]))
-          (sx:library-body lib))))
 
   ;; The files of the error diags, as a set.
   (define (error-files diags)
@@ -240,8 +220,8 @@
       t))
 
   ;; Was every project library that h imports typed?
-  (define (imports-typed? h typed-libs)
-    (for-all (lambda (e) (hashtable-contains? (typed-ifaces typed-libs) (fst e)))
+  (define (imports-typed? h ifaces)
+    (for-all (lambda (e) (hashtable-contains? ifaces (fst e)))
              (project-imports h)))
 
   ;; The bindings of the names in sc, in name order.
@@ -252,9 +232,9 @@
              b))
          (scope-names sc)))
 
-  ;; The sig facts of the names in sc. typed-libs: the typed
+  ;; The sig facts of the names in sc. ifaces: those of the typed
   ;; libraries. See Note [Typing].
-  (define (scope-facts tables schema-dir schemas typed-libs sc)
+  (define (scope-facts tables schema-dir schemas ifaces sc)
     (let ([mods (make-eq-hashtable)])
       (let loop ([bs (scope-bindings sc)] [facts '()])
         (match bs
@@ -263,7 +243,7 @@
            (match (scope:binding-origin b)
              [(sx:o_library lib-name)
               (if (project-name? lib-name)
-                  (loop rest (cons (project-facts typed-libs lib-name b) facts))
+                  (loop rest (cons (project-facts ifaces lib-name b) facts))
                   (loop rest (cons (table-facts tables b) facts)))]
              [(sx:o_schema m)
               (cond
@@ -286,19 +266,16 @@
         [else '()])))
 
   ;; The facts of b, from the project library lib-name: a sig from its
-  ;; iface, a hole for a record name, or the empty list.
-  (define (project-facts typed-libs lib-name b)
+  ;; iface, or the empty list.
+  (define (project-facts ifaces lib-name b)
     (let ([o (scope:binding-origin b)]
           [name (scope:binding-name b)]
-          [iface (hashtable-lookup (typed-ifaces typed-libs) lib-name)]
-          [holes (hashtable-lookup (typed-holes typed-libs) lib-name)])
+          [iface (hashtable-lookup ifaces lib-name)])
       (assert iface)
-      (assert holes)
       (let ([s (iface-sig-ref iface name)])
-        (cond
-          [s (list (sg:make-sf_value o name (ty:iface_sig-sigs s)))]
-          [(memq name holes) (list (sg:make-sf_hole o name))]
-          [else '()]))))
+        (if s
+            (list (sg:make-sf_value o name (ty:iface_sig-sigs s)))
+            '()))))
 
   ;; The iface_sig of name in iface, or none.
   (define (iface-sig-ref iface name)

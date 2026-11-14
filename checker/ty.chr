@@ -89,10 +89,12 @@
 :- chr_type iface_sig ---> iface_sig(name :: symbol, sigs :: list(ty),
                                      text :: string).
 
-% One exported record type, with its fields.
+% One record of the library, exported or not, with its fields. text is
+% the fields as printed, "(id : number, state : symbol)".
 :- chr_type iface_rec ---> iface_rec(name :: symbol,
-                                     fields :: list(iface_field)).
+                                     fields :: list(iface_field),
+                                     text :: string).
 
-% One field of an exported record. Not pair: pair is the Scheme cons of
+% One field of a record, with its type. Not pair: pair is the Scheme cons of
 % chr/scheme.chr, and CHR code can't build one.
 :- chr_type iface_field ---> iface_field(name :: symbol, type :: ty).

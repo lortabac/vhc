@@ -23,4 +23,7 @@
 
   (define-record-type point
     (fields x (mutable y))
-    (sealed #t)))
+    (sealed #t))
+
+  ;; Fixes the fields of point.
+  (define origin (make-point 0 0)))
