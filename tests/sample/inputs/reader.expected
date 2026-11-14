@@ -1,0 +1,9 @@
+file: tests/sample/inputs/reader.mini
+error in form 1: not an integer: 1.5
+error in form 2: empty begin
+error in form 3: a vector is not an expression: #(1 2)
+error in form 4: can't bind the keyword if
+error in form 4: keyword if used as a value
+error in form 5: only the last form can be an expression
+error in form 6: wrong number of parts in define: has 1, wants 2
+errors: 7, warnings: 0

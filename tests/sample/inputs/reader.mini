@@ -1,0 +1,9 @@
+;; Errors the reader finds. The renamer doesn't run: it would say that
+;; gone is unbound, since its define is dropped.
+(define half 1.5)
+(define (e) (begin))
+(define v #(1 2))
+(define (k if) if)
+(+ 1 2)
+(define (gone))
+(gone)

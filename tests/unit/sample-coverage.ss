@@ -58,10 +58,10 @@
     [else '()]))
 
 ;; The parts of form f that are code. The header of (define (f . params)
-;; ...) is not: it doesn't use f.
+;; ...) is not: it doesn't use f. Nor are export and import lists.
 (define (code-parts f)
   (cond
-    [(eq? (car f) 'quote) '()]
+    [(memq (car f) '(quote export import)) '()]
     [(and (eq? (car f) 'define) (pair? (cdr f)) (pair? (cadr f)) (symbol? (caadr f)))
      (elements (cddr f))]
     [(and (memq (car f) '(match case)) (pair? (cdr f)))
@@ -435,6 +435,52 @@
          (and (pair? value) (eq? (car value) 'quote) (vector? (cadr value))
               (some-form? (head-with? 'vector-ref (lambda (g) (eq? (cadr g) name))))))))
 
+;;; Helpers for the driver
+
+;; The forms of one corpus entry, (file . forms).
+(define (file-forms entry) (apply append (map forms-in (cdr entry))))
+
+;; The files with a form that passes test.
+(define (files-with test)
+  (map car (filter (lambda (entry) (exists test (file-forms entry))) corpus)))
+
+(define (driver-file? file) (ends-with? file "/driver.sls"))
+
+;; (cond ... [test ... (letrec ...) ...] ...).
+(define (letrec-in-cond? f)
+  (exists (lambda (c)
+            (and (pair? c)
+                 (exists (lambda (x) (and (pair? x) (eq? (car x) 'letrec)))
+                         (elements (cdr c)))))
+          (elements (cdr f))))
+
+;; (guard (c clause ...) body ...) with no else clause.
+(define (guard-without-else? f)
+  (and (pair? (cdr f)) (pair? (cadr f))
+       (not (exists (lambda (c) (and (pair? c) (eq? (car c) 'else)))
+                    (elements (cdadr f))))))
+
+;; The names of the top-level (define x (make-parameter ...)) in forms.
+(define (parameter-names forms)
+  (map cadr
+       (filter (lambda (f)
+                 (and (pair? f) (eq? (car f) 'define) (pair? (cdr f)) (symbol? (cadr f))
+                      (pair? (cddr f)) (pair? (caddr f))
+                      (eq? (car (caddr f)) 'make-parameter)))
+               forms)))
+
+;; A call (x) of one of names, with no arguments.
+(define (no-arg-call-of? names)
+  (lambda (f) (and (null? (cdr f)) (memq (car f) names) #t)))
+
+;; The (only ...) imports of all libraries.
+(define (only-imports)
+  (filter (lambda (spec) (and (pair? spec) (eq? (car spec) 'only)))
+          (apply append (map library-imports libraries))))
+
+(define (sample-library? lib)
+  (and (list? lib) (>= (length lib) 2) (eq? (car lib) 'tests) (eq? (cadr lib) 'sample)))
+
 ;;; Rows: each is (name . test). A test that crashes is a FAIL.
 
 ;; Some form passes the test.
@@ -443,8 +489,11 @@
    ;; T01
    (cons "generated lib imported with prefix"
          (lambda ()
-           (some-form? (lambda (f)
-                         (equal? f '(prefix (ychr ground-types sample_core) core:))))))
+           (exists (lambda (lib)
+                     (and (member '(prefix (ychr ground-types sample_core) core:)
+                                  (library-imports lib))
+                          #t))
+                   libraries)))
    ;; T02
    (cons "case on symbols"
          (lambda () (some-form? (head-with? 'case (case-keys? symbol?)))))
@@ -609,7 +658,37 @@
    (cons "(sort < ...)"
          (lambda () (some-form? (head-with? 'sort (lambda (f) (eq? (cadr f) '<))))))
    (cons "map over two lists"
-         (lambda () (some-form? (head-with? 'map (lambda (f) (= (length f) 4))))))))
+         (lambda () (some-form? (head-with? 'map (lambda (f) (= (length f) 4))))))
+   ;; T05
+   (cons "letrec in a cond clause"
+         (lambda () (some-form? (head-with? 'cond letrec-in-cond?))))
+   (cons "guard with no else"
+         (lambda () (some-form? (head-with? 'guard guard-without-else?))))
+   (cons "make-parameter with one argument"
+         (lambda ()
+           (some-form? (head-with? 'make-parameter (lambda (f) (= (length f) 2))))))
+   (cons "a parameter called with no arguments"
+         (lambda ()
+           (let ([names (parameter-names (apply append (map library-body libraries)))])
+             (and (pair? names) (some-form? (no-arg-call-of? names))))))
+   (cons "begin in an if arm"
+         (lambda ()
+           (some-form? (head-with? 'if
+                                   (lambda (f) (exists (body-head? 'begin) (cddr f)))))))
+   (cons "(for-each display ...)"
+         (lambda ()
+           (some-form? (head-with? 'for-each (lambda (f) (eq? (cadr f) 'display))))))
+   (cons "one only import, of a (tests sample ...) library"
+         (lambda ()
+           (let ([specs (only-imports)])
+             (and (= (length specs) 1) (sample-library? (cadr (car specs)))))))
+   (cons "quoted alist with string keys"
+         (lambda ()
+           (some-form? (quoted? (lambda (x)
+                                  (and (alist-datum? x)
+                                       (for-all (lambda (e) (string? (car e))) x)))))))
+   (cons "count-if used in two files or more"
+         (lambda () (>= (length (files-with (symbol-used? 'count-if))) 2)))))
 
 ;; A row per name that some form must use, as a value or a call.
 (define used-names
@@ -620,7 +699,12 @@
     make-eq-hashtable hashtable-set! hashtable-lookup hashtable-copy hashtable-keys
     sort set-box! unbox for-each core:binding-with-value = core:hole core:ty_unknown
     ;; T04
-    count-if vector-ref let-values))
+    count-if vector-ref let-values
+    ;; T05
+    open-string-input-port get-datum/eof eof-datum? message-condition? condition-message
+    lexical-violation? string->number printf call-with-string-output-port
+    read-file->string core:diag-with-severity core:error? core:warning?
+    parameterize let*-values letrec))
 
 (define name-features
   (map (lambda (name)
@@ -667,7 +751,17 @@
            (not (exists (lambda (lib)
                           (exists (lambda (f) (exists effect-call? (load-time-forms f)))
                                   (library-body lib)))
-                        libraries))))))
+                        libraries))))
+   (cons "guard only in driver.sls"
+         (lambda () (for-all driver-file? (files-with (head? 'guard)))))
+   (cons "printing only in driver.sls"
+         (lambda ()
+           (for-all driver-file?
+                    (files-with (lambda (f)
+                                  (exists (lambda (name) ((symbol-used? name) f))
+                                          '(printf display write newline put-string)))))))
+   ;; Its type isn't fixed: a symbol or a string, and some conditions have none.
+   (cons "no condition-who" (lambda () (no-form? (symbol-used? 'condition-who))))))
 
 ;; Tests of the walk itself, on small inline data.
 (define self-tests
@@ -734,6 +828,11 @@
          (lambda ()
            (and (not-then-else? '(cond [(not x) 1] [else x]))
                 (not (not-then-else? '(cond [(not x) 1] [else y]))))))
+   (cons "an export or import list is not a use"
+         (lambda ()
+           (not (exists (symbol-used? 'f)
+                        (forms-in '(library (a) (export f) (import (only (b) f))
+                                     (define x 1)))))))
    (cons "a define header is not a use"
          (lambda ()
            (and (not (exists (symbol-used? 'f) (forms-in '(define (f x) x))))
@@ -758,7 +857,23 @@
                    (cons* 'match 'o (append ops '([(core:num_eq) 4]))))
                   (not ((exhaustive-match-on? 'op) (cons* 'match 'o ops)))
                   (not ((exhaustive-match-on? 'op)
-                        (cons* 'match 'o (append ops '([else 4])))))))))))
+                        (cons* 'match 'o (append ops '([else 4])))))))))
+   (cons "letrec-in-cond? looks in clause bodies only"
+         (lambda ()
+           (and (letrec-in-cond? '(cond [a (letrec ([f g]) f)] [else 1]))
+                (not (letrec-in-cond? '(cond [a (let () (letrec ([f g]) f))] [else 1])))
+                (not (letrec-in-cond? '(cond [a 1] [else 2]))))))
+   (cons "a parameter call has no arguments"
+         (lambda ()
+           (let ([names (parameter-names '((define p (make-parameter 1)) (define q 2)))])
+             (and (equal? names '(p))
+                  ((no-arg-call-of? names) '(p))
+                  (not ((no-arg-call-of? names) '(p 1)))
+                  (not ((no-arg-call-of? names) '(q)))))))
+   (cons "guard-without-else? sees an else"
+         (lambda ()
+           (and (guard-without-else? '(guard (c [(p? c) 1]) 2))
+                (not (guard-without-else? '(guard (c [(p? c) 1] [else 3]) 2))))))))
 
 (define schema-features
   (list

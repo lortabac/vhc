@@ -1,0 +1,9 @@
+file: tests/sample/inputs/errors.mini
+error in form 2: duplicate parameter: x
+warning in form 2: x is never used
+error in form 3: < takes 2 arguments, got 1
+error in form 4: f takes 2 arguments, got 1
+error in form 5: can't call a literal: it is a number
+error in form 6: y is already defined in form 4
+error in form 6: unbound name missing
+errors: 6, warnings: 1

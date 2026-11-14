@@ -1,0 +1,10 @@
+;; Closures and let shadowing. const never uses its argument: a warning.
+(define (adder n) (lambda (x) (+ x n)))
+(define add5 (adder 5))
+(define (const k) (lambda (ignored) k))
+(define x 1)
+
+;; y sees the outer x, 1. The inner x is 15.
+(let ([x 10] [y x])
+  (let ([x (add5 x)])
+    (+ x y ((const 0) 99) 2 3)))
