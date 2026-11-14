@@ -1,5 +1,5 @@
 ;;; Tests for (checker ast) and (checker keywords): forms and names by
-;;; binding, refs, binders, bodies, the core forms, exports and diags.
+;;; binding, refs, binders, bodies, the forms, exports and diags.
 (import (chezscheme) (tests harness) (vhc std)
         (only (ychr runtime) term? term-functor term-arity term-arg)
         (checker read)
@@ -277,15 +277,6 @@
                                        "(define (h) ,x)\n"
                                        "(define (k) =>)\n"
                                        "(define (m) do)")))
-
-(check-equal! "not handled yet: quasiquote, match, define-record-type"
-              '("2:13: unknown_form: quasiquote is not handled yet"
-                "3:15: unknown_form: match is not handled yet"
-                "4:1: unknown_form: define-record-type is not handled yet")
-              (diags-of "(rnrs) (vhc match)"
-                        (string-append "(define (f) `1)\n"
-                                       "(define (g x) (match x [else 1]))\n"
-                                       "(define-record-type p (fields a))")))
 
 ;;; Unbound names
 
@@ -691,3 +682,271 @@
 (check-equal! "set! of a keyword"
               '("2:19: unknown_form: do is not in the checked subset")
               (diags-of "(chezscheme)" "(define (f) (set! do 1))"))
+
+;;; Quasiquote
+
+(check-equal! "a template with no unquote is a datum"
+              '((e_quasiquote (qq_datum (a 1))) (e_quasiquote (qq_datum ())))
+              (list (f-bare "(rnrs)" "(define (f) `(a 1))")
+                    (f-bare "(rnrs)" "(define (f) `())")))
+
+(let* ([e (sx:at-node (f-last "(rnrs)" "(define (f) `(a . b))"))]
+       [q (sx:at-node (sx:e_quasiquote-template e))])
+  (check-equal! "a dotted template with no unquote is a datum" '(a . b)
+                (sx:qq_datum-value q)))
+
+(check-equal! "unquote, splice, and a datum tail after a dot"
+              '(e_quasiquote
+                (qq_list ((qq_elem (qq_datum a))
+                          (qq_elem (qq_unquote (e_var x (ref_local (loc 2 12)))))
+                          (qq_splice (e_var xs (ref_local (loc 2 14)))))
+                         (qq_datum b)))
+              (f-bare "(rnrs)" "(define (f x xs) `(a ,x ,@xs . b))"))
+
+(check-equal! "a splice, then an unquote after the dot"
+              '(e_quasiquote (qq_list ((qq_splice (e_var x (ref_local (loc 2 12)))))
+                                      (qq_unquote (e_var y (ref_local (loc 2 14))))))
+              (f-bare "(rnrs)" "(define (f x y) `(,@x . ,y))"))
+
+(check-equal! "(a . ,x): the tail is an unquote, at the comma"
+              '(at 2 15
+                   (e_quasiquote
+                    (at 2 16
+                        (qq_list ((at 2 17 (qq_elem (at 2 17 (qq_datum a)))))
+                                 (at 2 21
+                                     (qq_unquote
+                                      (at 2 22 (e_var x (ref_local (loc 2 12))))))))))
+              (f-expr "(rnrs)" "(define (f x) `(a . ,x))"))
+
+(check-equal! "`,x is an unquote"
+              '(e_quasiquote (qq_unquote (e_var x (ref_local (loc 2 12)))))
+              (f-bare "(rnrs)" "(define (f x) `,x)"))
+
+(check-equal! "quote in a template is data, its unquote works"
+              '(e_quasiquote
+                (qq_list ((qq_elem (qq_datum quote))
+                          (qq_elem (qq_unquote (e_var s (ref_local (loc 2 12))))))
+                         (qq_datum ())))
+              (f-bare "(rnrs)" "(define (f s) `(quote ,s))"))
+
+(check-equal! "only the lists with an unquote are qq_list"
+              '(e_quasiquote
+                (qq_list ((qq_elem (qq_datum 1))
+                          (qq_elem (qq_list ((qq_elem (qq_datum 2))
+                                             (qq_elem (qq_unquote
+                                                       (e_var x (ref_local (loc 2 12))))))
+                                            (qq_datum ())))
+                          (qq_elem (qq_datum (3))))
+                         (qq_datum ())))
+              (f-bare "(rnrs)" "(define (f x) `(1 (2 ,x) (3)))"))
+
+(check-equal! "any expression in an unquote, a quasiquote in it"
+              '(e_quasiquote
+                (qq_list ((qq_elem (qq_unquote
+                                    (e_call (e_var g (ref_local (loc 2 12)))
+                                            ((e_var x (ref_local (loc 2 14)))))))
+                          (qq_elem (qq_unquote
+                                    (e_call (e_var car (ref_global o_primitive car))
+                                            ((e_quasiquote (qq_datum (b))))))))
+                         (qq_datum ())))
+              (f-bare "(rnrs)" "(define (f g x) `(,(g x) ,(car `(b))))"))
+
+(check-equal! "unquote by binding: an unbound unquote is data"
+              '(e_quasiquote
+                (qq_list ((qq_elem (qq_unquote (e_var x (ref_local (loc 2 14)))))
+                          (qq_elem (qq_datum (unquote x))))
+                         (qq_datum ())))
+              (f-bare "(prefix (rnrs) r:)"
+                      "(r:define (f x) (r:quasiquote ((r:unquote x) (unquote x))))"))
+
+(check-equal! "quasiquote errors"
+              '("2:19: bad_quasiquote: a nested quasiquote is not supported"
+                "3:14: bad_quasiquote: a vector in a quasiquote is not supported"
+                "4:17: bad_quasiquote: a vector in a quasiquote is not supported"
+                "5:21: bad_quasiquote: ,@ after a dot is not supported: write (a ,@xs)"
+                "6:16: bad_quasiquote: ,@ must be an item of a list"
+                "7:14: bad_quasiquote: expected (unquote EXPR)"
+                "8:13: bad_quasiquote: expected (quasiquote TEMPLATE)"
+                "9:17: bad_quasiquote: expected (unquote EXPR)"
+                "10:17: bad_quasiquote: expected (unquote-splicing EXPR)"
+                "11:20: bad_quasiquote: a nested quasiquote is not supported"
+                "12:18: unbound_name: y is not bound")
+              (rnrs-diags (string-append "(define (f x) `(a `b))\n"
+                                         "(define (g) `#(1))\n"
+                                         "(define (h) `(a #(1)))\n"
+                                         "(define (k x) `(a . ,@x))\n"
+                                         "(define (m x) `,@x)\n"
+                                         "(define (n) `(unquote 1 2))\n"
+                                         "(define (o) (quasiquote))\n"
+                                         "(define (r) `(a unquote))\n"
+                                         "(define (s) `(a (unquote-splicing)))\n"
+                                         "(define (u x) `(a (quasiquote 1)))\n"
+                                         "(define (v) `(a ,y))")))
+
+;;; define-record-type
+
+(define field-usage
+  (string-append "bad_record: expected NAME, (immutable NAME [ACCESSOR])"
+                 " or (mutable NAME [ACCESSOR MUTATOR])"))
+
+(let ([body (string-append "(define-record-type p (fields a (mutable b)))\n"
+                           "(define (f x) (list (make-p 1) (p? x) (p-b-set! x 3)))")])
+  (check-equal! "a record"
+                '(top_record
+                  (record_def p make-p p?
+                              ((rec_field a p-a immutable)
+                               (rec_field b p-b (mutable p-b-set!)))))
+                (car (bare-body "(rnrs)" body)))
+  (check-equal! "the names of a record are own top-level values"
+                '(e_call (e_var list (ref_global o_primitive list))
+                         ((e_call (e_var make-p (ref_global (o_library (t)) make-p))
+                                  ((e_quote (q_number 1))))
+                          (e_call (e_var p? (ref_global (o_library (t)) p?))
+                                  ((e_var x (ref_local (loc 3 12)))))
+                          (e_call (e_var p-b-set! (ref_global (o_library (t)) p-b-set!))
+                                  ((e_var x (ref_local (loc 3 12)))
+                                   (e_quote (q_number 3))))))
+                (f-bare "(rnrs)" body)))
+
+(check-equal! "(NAME CTOR PRED), field specs, sealed"
+              '((top_record
+                 (record_def point mk pt?
+                             ((rec_field x px immutable)
+                              (rec_field y py (mutable set-py!))
+                              (rec_field z point-z immutable)))))
+              (bare-body "(rnrs)"
+                         (string-append "(define-record-type (point mk pt?)\n"
+                                        "  (fields (immutable x px)"
+                                        " (mutable y py set-py!) (immutable z))\n"
+                                        "  (sealed #t))")))
+
+(let-values ([(lib diags) (ast-of (lib-text "p make-p p-a" "(rnrs)"
+                                             "(define-record-type p (fields a))"))])
+  (check-equal! "a record name and its names can be exported" '() diags))
+
+(check-equal! "record errors"
+              (list
+               "2:23: bad_record: only the fields and sealed clauses are supported"
+               "2:47: bad_record: fields comes twice"
+               "2:70: bad_record: sealed comes twice"
+               "3:23: bad_record: only the fields and sealed clauses are supported"
+               "3:34: bad_record: expected (sealed BOOLEAN)"
+               "3:55: duplicate_definition: a is bound twice"
+               (string-append "4:31: " field-usage)
+               (string-append "4:45: " field-usage)
+               "6:21: bad_record: expected NAME or (NAME CONSTRUCTOR PREDICATE)"
+               "7:1: bad_record: expected (define-record-type NAME CLAUSE ...)"
+               "8:9: duplicate_definition: p is defined twice"
+               "9:21: duplicate_definition: car is imported, so it can't be defined here"
+               ;; From the second pass: a bad field leaves the others bound.
+               "5:19: bad_form: r is a record name, not a value")
+              (rnrs-diags
+               (string-append
+                "(define-record-type p (protocol 1) (fields a) (fields b) (sealed #t)"
+                " (sealed #f))\n"
+                "(define-record-type q (parent p) (sealed 1)"
+                " (fields a (immutable a q-a2)))\n"
+                "(define-record-type r (fields (mutable a b) (foo c) d))\n"
+                "(define (g) (list r (r-d 1)))\n"
+                "(define-record-type (s t))\n"
+                "(define-record-type)\n"
+                "(define p 1)\n"
+                "(define-record-type car)")))
+
+;;; match
+
+(define shapes "(rnrs) (vhc std) (vhc match) (prefix (ychr ground-types shapes) sh:)")
+
+(check-equal! "constructor patterns: one identity through two prefixes"
+              '(e_match
+                (e_var x (ref_local (loc 2 12)))
+                ((match_clause (p_con sh:circle shapes circle (p_wild (p_var r)))
+                               (body () ((e_var r (ref_local (loc 2 38))))))
+                 (match_clause (p_con s2:circle shapes circle ((p_var c) p_wild))
+                               (body () ((e_var c (ref_local (loc 2 56))))))
+                 (match_clause (p_con sh:dot shapes dot ())
+                               (body () ((e_quote (q_number 0))))))
+                (else_clause (body ((bind y (e_quote (q_number 1))))
+                                   ((e_var y (ref_local (loc 2 91)))))))
+              (f-bare (string-append shapes " (prefix (ychr ground-types shapes) s2:)")
+                      (string-append "(define (f x) (match x [(sh:circle _ r) r]"
+                                     " [(s2:circle c _) c] [(sh:dot) 0]"
+                                     " [else (define y 1) y]))")))
+
+(check-equal! "(), cons and pair patterns, a define in a clause"
+              '(at 2 16
+                   (e_match
+                    (at 2 23 (e_var xs (ref_local (loc 2 12))))
+                    ((at 2 26 (match_clause
+                               (at 2 27 p_nil)
+                               (body () ((at 2 30 (e_quote (at 2 30 (q_number 0))))))))
+                     (at 2 33 (match_clause
+                               (at 2 34 (p_cons (at 2 40 (p_pair (at 2 46 (p_var k))
+                                                                 (at 2 48 (p_var v))))
+                                                (at 2 51 (p_var rest))))
+                               (body ((at 2 57 (bind (at 2 65 z)
+                                                     (at 2 67 (e_var k (ref_local
+                                                                        (loc 2 46)))))))
+                                     ((at 2 70 (e_var z (ref_local (loc 2 65)))))))))
+                    (at 2 16 no_else)))
+              (f-expr shapes
+                      (string-append "(define (f xs) (match xs [() 0]"
+                                     " [(cons (pair k v) rest) (define z k) z]))")))
+
+(check-equal! "pattern errors"
+              (list
+               "2:36: bad_form: else must be the last clause"
+               "2:25: bad_pattern: expected (C P ...) or else"
+               "2:31: bad_pattern: expected (C P ...) or else"
+               "3:26: bad_pattern: list is not a constructor"
+               "3:39: bad_pattern: foo is not a constructor"
+               "3:58: duplicate_definition: a is bound twice"
+               "3:65: bad_pattern: cons and pair take two patterns"
+               "4:15: bad_form: match needs at least one clause"
+               (string-append "5:36: syntax_name_bound: sh:point? can't be bound:"
+                              " match uses it as a test")
+               "5:59: syntax_name_bound: sh:dot can't be bound: it is a constructor"
+               "5:86: syntax_name_bound: else can't be bound: it is syntax"
+               "6:34: unbound_name: y is not bound"
+               "6:38: bad_pattern: expected a pattern: (C P ...)"
+               "6:47: bad_form: a body needs at least one expression"
+               "6:59: bad_pattern: expected a pattern: (C P ...), (), a name or _"
+               "7:25: bad_pattern: cons and pair take two patterns"
+               "7:42: bad_pattern: expected a pattern: (C P ...), (), a name or _"
+               "7:73: bad_pattern: expected a pattern: (C P ...), (), a name or _")
+              (diags-of shapes
+                        (string-append
+                         "(define (f x) (match x [y 1] [_ 2] [else 3] [(sh:dot) 4]))\n"
+                         "(define (g x) (match x [(list a) 1] [(foo a) 2] [(cons a a) 3]"
+                         " [(cons a) 4]))\n"
+                         "(define (h x) (match x))\n"
+                         "(define (k x) (match x [(sh:circle sh:point? r) 1]"
+                         " [(cons sh:dot b) 2] [(sh:circle _ else) 3]))\n"
+                         "(define (m x) (match x [(sh:dot) y] [(\"s\") 1] [(sh:dot)]"
+                         " [1 2]))\n"
+                         "(define (n x) (match x [(pair a b c) 1] [(sh:circle . a) 1]"
+                         " [(sh:circle 1 r) 1]))")))
+
+(check-equal! "cons, pair and _ by binding"
+              '("2:42: bad_pattern: cons is not a constructor")
+              (diags-of shapes
+                        "(define (f x) (let ([cons 1]) (match x [(cons a b) a])))"))
+
+(check-equal! "C? can't be bound anywhere"
+              (list (string-append "2:12: syntax_name_bound: sh:point? can't be bound:"
+                                   " match uses it as a test")
+                    (string-append "3:20: syntax_name_bound: sh:dot? can't be bound:"
+                                   " match uses it as a test"))
+              (diags-of shapes (string-append "(define (f sh:point? x) x)\n"
+                                              "(define (g) (let ([sh:dot? 1]) 1))")))
+
+(check-equal! "a record with no clauses; its name in set! and as a call head"
+              '("3:19: bad_form: p is a record name, not a value"
+                "4:14: bad_form: p is a record name, not a value")
+              (rnrs-diags (string-append "(define-record-type p)\n"
+                                         "(define (f) (set! p 1))\n"
+                                         "(define (g) (p 1))")))
+
+(check-equal! "an accessor that is also the mutator"
+              '("2:31: duplicate_definition: q-a is defined twice")
+              (rnrs-diags "(define-record-type q (fields (mutable a q-a q-a)))"))

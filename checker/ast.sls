@@ -1,5 +1,5 @@
 ;;; From syn to sx: the body of a checked library, with every name
-;;; resolved. Quasiquote, define-record-type and match are not done yet.
+;;; resolved.
 (library (checker ast)
   (export header->library)
   (import (chezscheme)
@@ -36,13 +36,16 @@
   #| Note [Names that can't be bound]
 
   Spec §2.3. A binder (a parameter, a let or define name, the guard
-  variable) can't be named like a form, an aux keyword, a constructor
-  in scope, or a primitive the checker has its own rule for
-  (special-names). This is by binding too, in the scope where the
-  binder is: under (prefix (rnrs) r:), if is a fine name.
+  variable, a pattern variable) can't be named like a form, an aux
+  keyword, a constructor in scope, or a primitive the checker has its
+  own rule for (special-names). This is by binding too, in the scope
+  where the binder is: under (prefix (rnrs) r:), if is a fine name.
 
   A bad binder gets syntax_name_bound, but it is still bound. So
   (define (f when) (when 1 2)) gives one diag, and the body is a call.
+
+  Nor can a binder be named C? for a constructor C in scope: a match
+  inside it would take it as the test of C (see (vhc match)).
 
   The list is narrow on purpose: other keywords (do, module, datum,
   prefix, ...) are fine as names.
@@ -72,13 +75,33 @@
   parts. The library's top level is the same.
   |#
 
+  #| Note [Records]
+
+  A define-record-type makes top-level names, so it is parsed in the
+  first pass. Its bad clauses and fields are reported and left out, so
+  its other names are still bound. The library is none anyway, as
+  there is a diag.
+  |#
+
+  #| Note [Quasiquote]
+
+  Each template has one sx form: a part with no unquote in it is a
+  qq_datum. The reader turns (a . ,x) into
+  (a unquote x), so an unquote after the head of a list is the tail.
+  unquote, unquote-splicing and quasiquote are found by binding. quote
+  is not special: `(quote ,s) is a list with an unquote in it. Errors
+  (spec §2.3): a nested quasiquote, any vector, ,@ after a dot or as
+  the whole template.
+  |#
+
   ;; What the parsers share. self: the library name. sc: its scope.
-  ;; tops: own top-level name to its loc. clashes: names defined here
-  ;; that are also imported (an error). keywords: the Chez keywords, as
-  ;; a set. unbound: names already reported as unbound. diags: the
-  ;; diags so far, last first.
+  ;; tops: own top-level value name to its loc. types: record name to
+  ;; its loc. records: define-record-type syn to its record. clashes:
+  ;; names defined here that are also imported (an error). keywords: the
+  ;; Chez keywords, as a set. unbound: names already reported as
+  ;; unbound. diags: the diags so far, last first.
   (define-record-type ctx
-    (fields self sc tops clashes keywords unbound (mutable diags))
+    (fields self sc tops types records clashes keywords unbound (mutable diags))
     (sealed #t))
 
   ;; A binding of a let form. For let, let*, letrec and named let,
@@ -98,7 +121,8 @@
   ;; order found. See Note [AST diags].
   (define (header->library h sc)
     (let ([ctx (make-ctx (sx:at-node (scope:header-name h)) sc (make-eq-hashtable)
-                         (make-eq-hashtable) (keyword-table) (make-eq-hashtable) '())]
+                         (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
+                         (keyword-table) (make-eq-hashtable) '())]
           [forms (scope:header-body h)])
       (collect-tops! ctx forms)
       (let ([body (parse-each! (lambda (s) (parse-top! ctx s)) forms)])
@@ -139,12 +163,17 @@
   (define (bad-form! ctx loc message)
     (bad! ctx loc diag:bad_form message))
 
-  ;; Reports name as unbound, once per name. Returns none.
+  ;; Reports name as unbound, once per name. A record name is not
+  ;; a value. Returns none.
   (define (unbound! ctx loc name)
-    (unless (hashtable-contains? (ctx-unbound ctx) name)
-      (hashtable-set! (ctx-unbound ctx) name #t)
-      (report-error! ctx loc diag:unbound_name (unbound-message ctx name)))
-    none)
+    (cond
+      [(hashtable-contains? (ctx-types ctx) name)
+       (bad-form! ctx loc (format "~s is a record name, not a value" name))]
+      [else
+       (unless (hashtable-contains? (ctx-unbound ctx) name)
+         (hashtable-set! (ctx-unbound ctx) name #t)
+         (report-error! ctx loc diag:unbound_name (unbound-message ctx name)))
+       none]))
 
   ;; Why name is unbound. A constructor is only for patterns: say so.
   (define (unbound-message ctx name)
@@ -304,18 +333,33 @@
     ;; equal? is fine on a library name: a short list of symbols.
     (and (equal? lib '(ychr runtime)) (some? (memq name runtime-keywords))))
 
+  ;; Is r the global name, whose origin passes the test origin??
+  (define (global-named? r origin? name)
+    (match r
+      [(sx:ref_global origin orig) (and (origin? origin) (eq? orig name))]
+      [(sx:ref_local _) #f]))
+
   ;; Is r the primitive with this (Chez) name?
   (define (primitive-named? r name)
-    (match r
-      [(sx:ref_global origin orig) (and (sx:o_primitive? origin) (eq? orig name))]
-      [(sx:ref_local _) #f]))
+    (global-named? r sx:o_primitive? name))
+
+  ;; Is s a name bound to the global name, whose origin passes the
+  ;; test origin??
+  (define (bound-to? ctx env s origin? name)
+    (let ([sym (syn-symbol s)])
+      (and sym
+           (let ([r (resolve ctx env sym)])
+             (and r (global-named? r origin? name))))))
 
   ;; Is s a name bound to the primitive kw (else, =>)?
   (define (keyword-is? ctx env s kw)
-    (let ([name (syn-symbol s)])
-      (and name
-           (let ([r (resolve ctx env name)])
-             (and r (primitive-named? r kw))))))
+    (bound-to? ctx env s sx:o_primitive? kw))
+
+  ;; Is s a list headed by a name bound to the primitive kw?
+  (define (clause-is? ctx env s kw)
+    (match (items-or-nil s)
+      [() #f]
+      [(cons head _) (keyword-is? ctx env head kw)]))
 
   ;; The form that heads the list s, or none.
   (define (head-form ctx env s)
@@ -358,6 +402,7 @@
     (let ([r (resolve ctx env name)])
       (cond
         [(some? (scope-con (ctx-sc ctx) name)) (some "it is a constructor")]
+        [(constructor-test? ctx name) (some "match uses it as a test")]
         [(not r) none]
         [else
          (match (ref-kind ctx r)
@@ -370,44 +415,64 @@
                 (some "the checker has a rule for it")
                 none)])])))
 
-  ;; Reports each of names (at(symbol)) that comes twice.
-  (define (check-duplicates! ctx names)
+  ;; Is name C? for a constructor C in scope?
+  (define (constructor-test? ctx name)
+    (let* ([s (symbol->string name)]
+           [n (- (string-length s) 1)])
+      (and (> n 0) (char=? (string-ref s n) #\?)
+           (some? (scope-con (ctx-sc ctx) (string->symbol (substring s 0 n)))))))
+
+  ;; Reports each of xs whose name (an at(symbol), from name-of) comes
+  ;; twice. Returns the xs that are not repeats.
+  (define (check-duplicates! ctx name-of xs)
     (let ([seen (make-eq-hashtable)])
-      (for-each
-       (lambda (a)
-         (let ([first-loc (hashtable-lookup seen (sx:at-node a))])
-           (if first-loc
+      (reverse
+       (fold-left
+        (lambda (acc x)
+          (let* ([a (name-of x)]
+                 [first-loc (hashtable-lookup seen (sx:at-node a))])
+            (cond
+              [first-loc
                (report-with-note! ctx (sx:at-loc a) diag:duplicate_definition
                                   (format "~s is bound twice" (sx:at-node a))
                                   first-loc "first bound here")
-               (hashtable-set! seen (sx:at-node a) (sx:at-loc a)))))
-       names)))
+               acc]
+              [else
+               (hashtable-set! seen (sx:at-node a) (sx:at-loc a))
+               (cons x acc)])))
+        '() xs))))
 
   ;; Adds the binders names (at(symbol)) to env. Reports bad and
   ;; repeated names.
   (define (bind-group! ctx env names)
     (for-each (lambda (a) (check-binder! ctx env a)) names)
-    (check-duplicates! ctx names)
+    (check-duplicates! ctx (lambda (a) a) names)
     (fold-left (lambda (acc a) (cons (pair (sx:at-node a) (sx:at-loc a)) acc))
                env names))
 
   ;;; The top level
 
-  ;; First pass: puts the names of the top-level defines into tops.
+  ;; First pass: puts the names of the top-level defines and records
+  ;; into tops and types. See Note [Records].
   (define (collect-tops! ctx forms)
     (for-each (lambda (s)
-                (when (form-is? ctx '() s 'define)
-                  (let ([a (define-target s)])
-                    (when a (add-top! ctx a)))))
+                (let ([f (head-form ctx '() s)])
+                  (cond
+                    [(and f (eq? f 'define))
+                     (let ([a (define-target s)])
+                       (when a (add-top! ctx (ctx-tops ctx) a)))]
+                    [(and f (eq? f 'define-record-type)) (collect-record! ctx s)]
+                    [else (void)])))
               forms))
 
-  ;; Adds a, a top-level define name. An imported name or a name
-  ;; defined twice is an error.
-  (define (add-top! ctx a)
+  ;; Adds a, a top-level name, to table (tops or types). An imported
+  ;; name or a name defined twice is an error.
+  (define (add-top! ctx table a)
     (let* ([name (sx:at-node a)]
            [loc (sx:at-loc a)]
            [b (scope-ref (ctx-sc ctx) name)]
-           [old (hashtable-lookup (ctx-tops ctx) name)])
+           [old (or (hashtable-lookup (ctx-tops ctx) name)
+                    (hashtable-lookup (ctx-types ctx) name))])
       (cond
         [b
          (hashtable-set! (ctx-clashes ctx) name #t)
@@ -419,7 +484,7 @@
                             (format "~s is defined twice" name) old "first defined here")]
         [else
          (check-binder! ctx '() a)
-         (hashtable-set! (ctx-tops ctx) name loc)])))
+         (hashtable-set! table name loc)])))
 
   ;; A top-level form, or none.
   (define (parse-top! ctx s)
@@ -429,7 +494,8 @@
          (let ([b (parse-define! ctx '() s)])
            (if b (some (at loc (sx:make-top_define (sx:at-node b)))) none))]
         [(form-is? ctx '() s 'define-record-type)
-         (bad! ctx loc diag:unknown_form "define-record-type is not handled yet")]
+         (let ([r (hashtable-lookup (ctx-records ctx) s)])
+           (if r (some (at loc (sx:make-top_record r))) none))]
         [else
          (let ([e (parse-expr! ctx '() s)])
            (if e (some (at loc (sx:make-top_expr (sx:at-node e)))) none))])))
@@ -440,6 +506,7 @@
      (lambda (a)
        (let ([name (sx:at-node a)])
          (unless (or (hashtable-contains? (ctx-tops ctx) name)
+                     (hashtable-contains? (ctx-types ctx) name)
                      (hashtable-contains? (ctx-clashes ctx) name))
            (report-error! ctx (sx:at-loc a) diag:bad_export
                           (if (some? (scope-ref (ctx-sc ctx) name))
@@ -648,8 +715,8 @@
       [(assert) (parse-assert! ctx env loc args)]
       [(guard) (parse-guard! ctx env loc args)]
       [(parameterize) (parse-parameterize! ctx env loc args)]
-      [(quasiquote match)
-       (bad! ctx loc diag:unknown_form (format "~s is not handled yet" f))]
+      [(quasiquote) (parse-quasiquote! ctx env loc args)]
+      [(match) (parse-match! ctx env loc args)]
       [else (error 'parse-form! "not a form of the subset" f)]))
 
   ;;; Quote
@@ -683,6 +750,104 @@
                     (syn->quoted tail)
                     (dotted->quoted (syn:syn-loc (car more)) more tail))])
          (at loc (sx:make-q_pair (syn->quoted x) d)))]))
+
+  ;;; Quasiquote
+
+  (define (bad-qq! ctx loc message)
+    (bad! ctx loc diag:bad_quasiquote message))
+
+  (define (parse-quasiquote! ctx env loc args)
+    (match args
+      [(cons s ())
+       (let ([t (qq! ctx env s)])
+         (if t (some (at loc (sx:make-e_quasiquote t))) none))]
+      [else (bad-qq! ctx loc "expected (quasiquote TEMPLATE)")]))
+
+  ;; The template s. See Note [Quasiquote].
+  (define (qq! ctx env s)
+    (match (syn:syn-form s)
+      [(syn:s_list items) (qq-list! ctx env s items)]
+      [(syn:s_dotted items tail) (qq-items! ctx env s items (some tail))]
+      [(syn:s_vector _)
+       (bad-qq! ctx (syn:syn-loc s) "a vector in a quasiquote is not supported")]
+      [(syn:s_symbol _) (qq-datum s)]
+      [(syn:s_number _) (qq-datum s)]
+      [(syn:s_string _) (qq-datum s)]
+      [(syn:s_char _) (qq-datum s)]
+      [(syn:s_bool _) (qq-datum s)]))
+
+  (define (qq-datum s)
+    (some (at (syn:syn-loc s) (sx:make-qq_datum (syn:syn-datum s)))))
+
+  ;; The list s as a template: ,x, or a list of items.
+  (define (qq-list! ctx env s items)
+    (let ([loc (syn:syn-loc s)])
+      (match items
+        [() (qq-datum s)]
+        [(cons head args)
+         (cond
+           [(keyword-is? ctx env head 'unquote)
+            (qq-expr! ctx env loc 'unquote args sx:make-qq_unquote)]
+           [(keyword-is? ctx env head 'unquote-splicing)
+            (bad-qq! ctx loc ",@ must be an item of a list")]
+           [else (qq-items! ctx env s items none)])])))
+
+  ;; (kw EXPR) at loc, where args come after kw (unquote or
+  ;; unquote-splicing), built with ctor.
+  (define (qq-expr! ctx env loc kw args ctor)
+    (match args
+      [(cons x ())
+       (let ([e (parse-expr! ctx env x)])
+         (if e (some (at loc (ctor e))) none))]
+      [else (bad-qq! ctx loc (format "expected (~s EXPR)" kw))]))
+
+  ;; The list template s from its items. tail: the syn after the dot,
+  ;; or none.
+  (define (qq-items! ctx env s items tail)
+    (let loop ([xs items] [acc '()] [ok? #t])
+      (match xs
+        [()
+         (let ([t (if tail
+                      (qq! ctx env tail)
+                      (some (at (syn:syn-loc s) (sx:make-qq_datum '()))))])
+           (if (and ok? t) (qq-close s (reverse acc) t) none))]
+        [(cons x more)
+         (let ([loc (syn:syn-loc x)])
+           (cond
+             [(keyword-is? ctx env x 'unquote)
+              (let ([t (if tail
+                           (bad-qq! ctx loc "expected (unquote EXPR)")
+                           (qq-expr! ctx env loc 'unquote more sx:make-qq_unquote))])
+                (if (and ok? t) (qq-close s (reverse acc) t) none))]
+             [(keyword-is? ctx env x 'unquote-splicing)
+              (bad-qq! ctx loc ",@ after a dot is not supported: write (a ,@xs)")]
+             [(keyword-is? ctx env x 'quasiquote)
+              (bad-qq! ctx loc "a nested quasiquote is not supported")]
+             [else
+              (let ([item (qq-item! ctx env x)])
+                (if item
+                    (loop more (cons item acc) ok?)
+                    (loop more acc #f)))]))])))
+
+  ;; An item of a list template: ,@x or a template.
+  (define (qq-item! ctx env x)
+    (let ([loc (syn:syn-loc x)])
+      (if (clause-is? ctx env x 'unquote-splicing)
+          (qq-expr! ctx env loc 'unquote-splicing (items-after-head x) sx:make-qq_splice)
+          (let ([t (qq! ctx env x)])
+            (if t (some (at loc (sx:make-qq_elem t))) none)))))
+
+  ;; The list template s with its items and tail. With no unquote in
+  ;; it, it is the datum of s.
+  (define (qq-close s items tail)
+    (if (and (sx:qq_datum? (sx:at-node tail)) (for-all datum-item? items))
+        (qq-datum s)
+        (some (at (syn:syn-loc s) (sx:make-qq_list items tail)))))
+
+  (define (datum-item? i)
+    (match (sx:at-node i)
+      [(sx:qq_elem t) (sx:qq_datum? (sx:at-node t))]
+      [(sx:qq_splice _) #f]))
 
   ;;; Simple forms
 
@@ -1006,12 +1171,6 @@
 
   ;;; cond, case and guard
 
-  ;; Is s a clause headed by else?
-  (define (else-clause? ctx env s)
-    (match (items-or-nil s)
-      [() #f]
-      [(cons head _) (keyword-is? ctx env head 'else)]))
-
   ;; The clauses before else, and the else clause or none. An else that
   ;; is not last is reported. The clauses after it are parsed with
   ;; parse-clause, for their diags, then dropped.
@@ -1021,12 +1180,12 @@
         [() (values (reverse acc) none)]
         [(cons x more)
          (cond
-           [(else-clause? ctx env x)
+           [(clause-is? ctx env x 'else)
             (unless (null? more)
               (report-error! ctx (syn:syn-loc x) diag:bad_form
                              "else must be the last clause")
               (parse-each! parse-clause
-                           (filter (lambda (c) (not (else-clause? ctx env c))) more)))
+                           (filter (lambda (c) (not (clause-is? ctx env c 'else))) more)))
             (values (reverse acc) (some x))]
            [else (loop more (cons x acc))])])))
 
@@ -1132,4 +1291,265 @@
     (let ([b (parse-else! ctx env s)])
       (if b
           (some (at (sx:at-loc b) (sx:make-else_clause (sx:at-node b))))
-          none))))
+          none)))
+
+  ;;; define-record-type
+
+  (define record-usage "expected (define-record-type NAME CLAUSE ...)")
+  (define record-name-usage "expected NAME or (NAME CONSTRUCTOR PREDICATE)")
+  (define field-usage
+    "expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])")
+
+  (define (record-error! ctx loc message)
+    (report-error! ctx loc diag:bad_record message))
+
+  (define (bad-record! ctx loc message)
+    (bad! ctx loc diag:bad_record message))
+
+  ;; First pass for the top-level define-record-type s: its names go
+  ;; into types and tops, its record into records.
+  (define (collect-record! ctx s)
+    (let ([r (parse-record! ctx s)])
+      (when r
+        (hashtable-set! (ctx-records ctx) s r)
+        (add-top! ctx (ctx-types ctx) (sx:record_def-name r))
+        (for-each (lambda (a) (add-top! ctx (ctx-tops ctx) a)) (record-values r)))))
+
+  ;; The value names r defines. The constructor and the predicate are
+  ;; at the loc of the record name, the others at their field.
+  (define (record-values r)
+    (let ([loc (sx:at-loc (sx:record_def-name r))])
+      (cons (at loc (sx:record_def-ctor r))
+            (cons (at loc (sx:record_def-pred r))
+                  (fold-right field-values '() (sx:record_def-fields r))))))
+
+  ;; The accessor and maybe the mutator of the field f, at its loc,
+  ;; before acc.
+  (define (field-values f acc)
+    (let ([loc (sx:at-loc f)]
+          [field (sx:at-node f)])
+      (cons (at loc (sx:rec_field-accessor field))
+            (match (sx:rec_field-mutator field)
+              [(sx:mutable m) (cons (at loc m) acc)]
+              [(sx:immutable) acc]))))
+
+  ;; The define-record-type s, or none when its name is bad. See Note
+  ;; [Records].
+  (define (parse-record! ctx s)
+    (match (items-after-head s)
+      [(cons spec clauses)
+       (let ([r (record-spec! ctx spec)])
+         (if r
+             (some (sx:record_def-with-fields
+                    r (record-clauses! ctx (sx:at-node (sx:record_def-name r)) clauses)))
+             none))]
+      [() (bad-record! ctx (syn:syn-loc s) record-usage)]))
+
+  ;; The record of the name spec s, with no fields yet.
+  (define (record-spec! ctx s)
+    (define (bad) (bad-record! ctx (syn:syn-loc s) record-name-usage))
+    (match (syn:syn-form s)
+      [(syn:s_symbol name)
+       (some (sx:make-record_def (at (syn:syn-loc s) name) (affix "make-" name "")
+                                 (affix "" name "?") '()))]
+      [(syn:s_list (cons name-s (cons ctor-s (cons pred-s ()))))
+       (let ([name (syn-name name-s)]
+             [ctor (syn-symbol ctor-s)]
+             [pred (syn-symbol pred-s)])
+         (if (and name ctor pred) (some (sx:make-record_def name ctor pred '())) (bad)))]
+      [(syn:s_list _) (bad)]
+      [(syn:s_dotted _ _) (bad)]
+      [(syn:s_vector _) (bad)]
+      [(syn:s_number _) (bad)]
+      [(syn:s_string _) (bad)]
+      [(syn:s_char _) (bad)]
+      [(syn:s_bool _) (bad)]))
+
+  ;; The symbol of prefix, name and suffix.
+  (define (affix prefix name suffix)
+    (string->symbol (string-append prefix (symbol->string name) suffix)))
+
+  ;; The fields of the record name, from its clauses: fields and
+  ;; sealed, once each. A repeated field is left out.
+  (define (record-clauses! ctx name clauses)
+    (let loop ([cs clauses] [fields '()] [fields? #f] [sealed? #f])
+      (match cs
+        [() (check-duplicates! ctx field-name-at fields)]
+        [(cons c more)
+         (let ([loc (syn:syn-loc c)]
+               [args (items-after-head c)])
+           (cond
+             [(clause-is? ctx '() c 'fields)
+              (when fields? (record-error! ctx loc "fields comes twice"))
+              (loop more (append fields (parse-fields! ctx name args)) #t sealed?)]
+             [(clause-is? ctx '() c 'sealed)
+              (cond
+                [sealed? (record-error! ctx loc "sealed comes twice")]
+                [(not (sealed-arg? args))
+                 (record-error! ctx loc "expected (sealed BOOLEAN)")]
+                [else (void)])
+              (loop more fields fields? #t)]
+             [else
+              (record-error! ctx loc "only the fields and sealed clauses are supported")
+              (loop more fields fields? sealed?)]))])))
+
+  (define (sealed-arg? args)
+    (match args
+      [(cons b ()) (syn:s_bool? (syn:syn-form b))]
+      [else #f]))
+
+  ;; The name of the record field f, at its loc.
+  (define (field-name-at f)
+    (at (sx:at-loc f) (sx:rec_field-name (sx:at-node f))))
+
+  ;; The good fields of the field specs.
+  (define (parse-fields! ctx name specs)
+    (reverse (fold-left (lambda (acc s)
+                          (let ([f (parse-field! ctx name s)])
+                            (if f (cons f acc) acc)))
+                        '() specs)))
+
+  ;; A field spec of the record name.
+  (define (parse-field! ctx name s)
+    (let ([loc (syn:syn-loc s)])
+      (define (field x accessor mutator)
+        (some (at loc (sx:make-rec_field x accessor mutator))))
+      (define (default x suffix)
+        (affix (string-append (symbol->string name) "-") x suffix))
+      (define (bad) (bad-record! ctx loc field-usage))
+      (match (syn:syn-form s)
+        [(syn:s_symbol x) (field x (default x "") sx:immutable)]
+        [(syn:s_list _)
+         (let ([xs (syn-symbols (items-after-head s))])
+           (cond
+             [(not xs) (bad)]
+             [(clause-is? ctx '() s 'immutable)
+              (match xs
+                [(cons x ()) (field x (default x "") sx:immutable)]
+                [(cons x (cons a ())) (field x a sx:immutable)]
+                [else (bad)])]
+             [(clause-is? ctx '() s 'mutable)
+              (match xs
+                [(cons x ())
+                 (field x (default x "") (sx:make-mutable (default x "-set!")))]
+                [(cons x (cons a (cons m ()))) (field x a (sx:make-mutable m))]
+                [else (bad)])]
+             [else (bad)]))]
+        [(syn:s_dotted _ _) (bad)]
+        [(syn:s_vector _) (bad)]
+        [(syn:s_number _) (bad)]
+        [(syn:s_string _) (bad)]
+        [(syn:s_char _) (bad)]
+        [(syn:s_bool _) (bad)])))
+
+  ;; The symbols of the syns xs, or none when one is not a symbol.
+  (define (syn-symbols xs)
+    (fold-right (lambda (s acc)
+                  (let ([name (syn-symbol s)])
+                    (and acc name (some (cons name acc)))))
+                (some '()) xs))
+
+  ;;; match
+
+  (define match-usage "expected (match EXPR [PATTERN BODY ...] ... [else BODY ...])")
+
+  (define (bad-pattern! ctx loc message)
+    (bad! ctx loc diag:bad_pattern message))
+
+  ;; The match form, or none. else is optional. Clause bodies may have
+  ;; defines.
+  (define (parse-match! ctx env loc args)
+    (match args
+      [(cons subject-s clauses)
+       (let ([parse-clause (lambda (c) (parse-match-clause! ctx env c))])
+         (let-values ([(cs-s else-s) (split-else! ctx env clauses parse-clause)])
+           (let* ([subject (parse-expr! ctx env subject-s)]
+                  [cs (parse-each! parse-clause cs-s)]
+                  [e (if else-s
+                         (parse-match-else! ctx env else-s)
+                         (some (at loc sx:no_else)))])
+             (cond
+               [(null? clauses) (bad-form! ctx loc "match needs at least one clause")]
+               [(and subject cs e) (some (at loc (sx:make-e_match subject cs e)))]
+               [else none]))))]
+      [() (bad-form! ctx loc match-usage)]))
+
+  ;; [PATTERN BODY ...]. A bad pattern skips the body.
+  (define (parse-match-clause! ctx env c)
+    (let ([loc (syn:syn-loc c)])
+      (match (items-or-nil c)
+        [(cons pat-s items)
+         (let ([p (if (some? (syn-symbol pat-s))
+                      (bad-pattern! ctx (syn:syn-loc pat-s) "expected (C P ...) or else")
+                      (pattern! ctx env pat-s))])
+           (if p
+               (let* ([inner (bind-group! ctx env (pattern-vars p))]
+                      [body (parse-body! ctx inner loc items)])
+                 (if body (some (at loc (sx:make-match_clause p body))) none))
+               none))]
+        [() (bad-form! ctx loc "expected [PATTERN BODY ...]")])))
+
+  (define (parse-match-else! ctx env s)
+    (let* ([loc (syn:syn-loc s)]
+           [body (parse-body! ctx env loc (items-after-head s))])
+      (if body (some (at loc (sx:make-else_clause body))) none)))
+
+  ;; The pattern s: _, a variable, (), (cons P Q), (pair P Q) or (C P ...).
+  (define (pattern! ctx env s)
+    (let ([loc (syn:syn-loc s)])
+      (define (bad)
+        (bad-pattern! ctx loc "expected a pattern: (C P ...), (), a name or _"))
+      (match (syn:syn-form s)
+        [(syn:s_symbol name)
+         (if (keyword-is? ctx env s '_)
+             (some (at loc sx:p_wild))
+             (some (at loc (sx:make-p_var name))))]
+        [(syn:s_list items) (list-pattern! ctx env loc items)]
+        [(syn:s_dotted _ _) (bad)]
+        [(syn:s_vector _) (bad)]
+        [(syn:s_number _) (bad)]
+        [(syn:s_string _) (bad)]
+        [(syn:s_char _) (bad)]
+        [(syn:s_bool _) (bad)])))
+
+  (define (list-pattern! ctx env loc items)
+    (match items
+      [() (some (at loc sx:p_nil))]
+      [(cons head args)
+       (let ([name (syn-symbol head)])
+         (if name
+             (let* ([ps (parse-each! (lambda (s) (pattern! ctx env s)) args)]
+                    [c (scope-con (ctx-sc ctx) name)])
+               (cond
+                 [c (if ps
+                        (some (at loc (sx:make-p_con name (scope:con-module c)
+                                                     (scope:con-name c) ps)))
+                        none)]
+                 [(keyword-is? ctx env head 'cons)
+                  (two-patterns! ctx loc ps sx:make-p_cons)]
+                 [(bound-to? ctx env head sx:o_std? 'pair)
+                  (two-patterns! ctx loc ps sx:make-p_pair)]
+                 [else
+                  (bad-pattern! ctx (syn:syn-loc head)
+                                (format "~s is not a constructor" name))]))
+             (bad-pattern! ctx loc "expected a pattern: (C P ...)")))]))
+
+  ;; (cons P Q) or (pair P Q), built with ctor. ps: the sub-patterns, or
+  ;; none when one is bad.
+  (define (two-patterns! ctx loc ps ctor)
+    (if ps
+        (match ps
+          [(cons p (cons q ())) (some (at loc (ctor p q)))]
+          [else (bad-pattern! ctx loc "cons and pair take two patterns")])
+        none))
+
+  ;; The variables of the pattern p, in order.
+  (define (pattern-vars p)
+    (match (sx:at-node p)
+      [(sx:p_var name) (list (at (sx:at-loc p) name))]
+      [(sx:p_con _ _ _ args)
+       (fold-right (lambda (q acc) (append (pattern-vars q) acc)) '() args)]
+      [(sx:p_cons a b) (append (pattern-vars a) (pattern-vars b))]
+      [(sx:p_pair a b) (append (pattern-vars a) (pattern-vars b))]
+      [(sx:p_nil) '()]
+      [(sx:p_wild) '()])))
