@@ -56,7 +56,8 @@
 > YCHR requirement 4 (occurs check) and 10 implemented; YCHR modules
 > of the project, D130), 2026-11-14 (generated libraries imported
 > with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
-> and `path->sfd`, D129 amended).
+> and `path->sfd`, D129 amended; libraries in the checked subset,
+> D132).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -492,6 +493,22 @@ an error: it is never typed as a call. Names are resolved through the
 library's imports, as R6RS does (`prefix`, `only`, `except`, `rename`).
 A generated library is imported whole, with `prefix` only (D131):
 `match` finds the predicate `C?` next to the constructor `C`.
+
+**Libraries in the checked subset** (D132). A library name and an
+import have no version, and an import has no `(library …)` wrapper.
+`for` is allowed at the top of an import only, and its levels are
+ignored. An export is a plain name defined in the library: no
+`rename`, no re-export of an imported name, no name exported twice.
+Of the `(ychr …)` libraries, checked code may import only
+`(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)`
+and `(ychr generated X)`. In Chez some `(rnrs …)` names are not the
+`(chezscheme)` binding of the same name but the one it exports as
+`r6rs:X` (`=`, `fx+`, `eval`, `case`, …). They are separate names with
+their own signatures, often with fewer argument counts than `X`:
+`(r6rs:fx+ 1 2 3)` fails. Forms among them (`case`, `syntax-rules`)
+have the same syntax as `X`. Importing both `(chezscheme)` and
+`(rnrs)` whole is a duplicate import, as in Chez.
+
 The checker reads some names as syntax, so a binding (a parameter, a
 `let` or `define` name, a pattern variable) may not reuse them: it is
 an error. They are the forms, their keywords (`else`, `=>`, `_`,
@@ -3344,6 +3361,7 @@ milestones' "decided in Mx" items remain.
 | D129 | `(vhc std)` for M0. The port-read wrappers: `get-char-opt`, `lookahead-char-opt : textual_port → opt(char)`; `get-line-opt : textual_port → opt(string)`; `get-u8-opt : binary_port → opt(number)`; `get-datum/eof : textual_port → datum` with `eof-datum? : datum → bool` (a `datum` can be `#f`, so not an `opt`: the EOF object comes back as a `datum`, and every `datum` reader gives `none` on it); `get-annotated-datum-opt : textual_port sfd number → values(opt(annotation), number)`, because Chez's `get-datum/annotations` takes a source-file descriptor and a character position and returns the next position; `read-file->string : string → string` (UTF-8, `""` for an empty file, a leading BOM dropped). Two more `datum` readers: `datum-annotation : datum → opt(annotation)`, since an annotated datum mixes annotations and bare data (`'x` reads as `quote` applied to an annotation, the `quote` bare); `datum-vector : datum → opt(vector(datum))`, for quoted vectors. `hashtable-lookup` gives `#f` on a miss, so a table read with it must not store values that can be `#f`. Extends D128 (o). Rejected: `get-annotated-datum-opt : textual_port → opt(annotation)` (it would need hidden state for the position), the next position read from the annotation's source object (Chez does not document it) (amended 2026-11-14: `lexical-error-position : condition → opt(number)`, the reader position of a syntax error, from Chez's undocumented `$src-condition`, so the checker's reader reports it as a `diag`; `path->sfd : string → sfd`, a source-file descriptor with checksum 0, so the checker's reader needs no file I/O and no `bytevector` type) |
 | D130 | YCHR modules of the project. The file name is the module name, and module names are unique over the whole repo, since the schema keys types as `M:T`. The generated libraries use YCHR's ground default name, `(ychr ground-types M)` (§12, requirements 2 and 9), in `build/gen`. The checker's CHR program is `(ychr generated checker)`, built with `--import (only (checker hosts) vhc_log)` (§12, requirement 10). Rejected: project library names through `--library` (module → library → schema stays a plain function of the module name) |
 | D131 | A generated library is imported whole, as `(prefix (ychr ground-types M) p:)`: no `only`, `except` or `rename` on it, and the checker rejects them. `match` (§2.3) finds the predicate `C?` next to the constructor `C`, so with `rename`, or `only` without `C?`, it is unbound or silently bound to another name (Chez's `vector?`). Narrows §2.3, which allowed every R6RS import form |
+| D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
 
 
 

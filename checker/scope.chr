@@ -1,0 +1,46 @@
+% Library headers and the names in scope. (checker header) builds
+% header terms.
+:- module(scope, [
+    type(header/0), type(binding/0), type(con/0), type(lib_kind/0)
+]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(syn).
+
+% The parts of (library NAME (export ...) (import ...) BODY...).
+% file is the path it was read from. Imports have no for: it is
+% dropped. body is not parsed yet.
+:- chr_type header ---> header(file :: string,
+                               name :: at(list(symbol)),
+                               exports :: list(at(symbol)),
+                               imports :: list(at(import_set)),
+                               body :: list(syn)).
+
+% A value name in scope. name is the name in its library, before
+% prefix and rename. import is the loc of the top-level import spec
+% that brought it in.
+:- chr_type binding ---> binding(origin :: origin,
+                                 name :: symbol,
+                                 import :: loc).
+
+% A constructor in scope: constructor name from the schema of module.
+% import is as in binding.
+:- chr_type con ---> con(module :: symbol,
+                         name :: symbol,
+                         import :: loc).
+
+% What kind of library a library name refers to. It says where the
+% exports come from:
+% - k_chez is (chezscheme), k_rnrs is (rnrs ...): Chez's own export
+%   lists;
+% - k_std is (vhc std), k_match is (vhc match): their source headers;
+% - k_ground is (ychr ground-types module): the schema;
+% - k_trusted is (ychr runtime) or (ychr generated X), k_project any
+%   other library: their source headers. Only k_project is checked.
+:- chr_type lib_kind ---> k_chez
+                        ; k_rnrs
+                        ; k_std
+                        ; k_match
+                        ; k_ground(module :: symbol)
+                        ; k_trusted
+                        ; k_project.

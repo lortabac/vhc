@@ -6,7 +6,7 @@
 % Note [Constructor prefixes]
 % Constructors of the big sum types have a prefix: e_ expressions,
 % q_ quoted data, qq_ quasiquote templates, p_ match patterns,
-% i_ import sets, top_ top-level forms, c_ cond clauses. Why:
+% i_ import sets, o_ origins, top_ top-level forms, c_ cond clauses. Why:
 % - plain names clash with the YCHR prelude: var, not, call, string,
 %   float, atom and write can't be used as constructors in rules, and
 %   type can't be declared at all;
@@ -23,7 +23,7 @@
 % syntax errors in the driver.
 :- module(sx, [
     type(loc/0), type(at/1), type(library/0), type(import_set/0),
-    type(renaming/0), type(top/0), type(bind/0), type(record_def/0),
+    type(renaming/0), type(origin/0), type(top/0), type(bind/0), type(record_def/0),
     type(rec_field/0), type(mutator/0), type(body/0), type(formals/0),
     type(rest/0), type(expr/0), type(lambda_clause/0),
     type(values_bind/0), type(param_bind/0), type(cond_clause/0),
@@ -61,6 +61,17 @@
 
 % One (from to) pair of a rename.
 :- chr_type renaming ---> renaming(from :: symbol, to :: symbol).
+
+% Where a global name comes from. o_primitive is a Chez built-in,
+% from (chezscheme) or (rnrs ...). o_std is (vhc std), o_match is
+% (vhc match). o_schema is (ychr ground-types X): its names come from
+% X's schema. o_library is any other library, read from source:
+% (ychr runtime), (ychr generated X) and the project's own.
+:- chr_type origin ---> o_primitive
+                      ; o_std
+                      ; o_match
+                      ; o_library(name :: list(symbol))
+                      ; o_schema(module :: symbol).
 
 % A top-level form of a library body.
 :- chr_type top ---> top_define(bind :: bind)

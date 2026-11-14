@@ -1,5 +1,5 @@
-;;; The schemas of scheme, sx and check_diag, as the checker will read
-;;; them.
+;;; The schemas of scheme, sx, check_diag and scope, as the checker
+;;; will read them.
 (import (chezscheme) (tests harness))
 
 (define (schema-path m)
@@ -49,9 +49,12 @@
 
 (define diag-s (read-schema 'check_diag))
 
+(define scope-s (read-schema 'scope))
+
 (check-header! 'scheme scheme-s)
 (check-header! 'sx sx-s)
 (check-header! 'check_diag diag-s)
+(check-header! 'scope scope-s)
 
 ;;; scheme
 
@@ -70,6 +73,7 @@
                 (library library)
                 (import_set i_library i_only i_except i_prefix i_rename)
                 (renaming renaming)
+                (origin o_primitive o_std o_match o_library o_schema)
                 (top top_define top_record top_expr)
                 (bind bind)
                 (record_def record_def)
@@ -100,6 +104,8 @@
 (check-equal! "at fields" '((field loc sx:loc) (field node N))
               (ctor-fields (ctor sx-s 'at)))
 (check-equal! "sx fields are labelled" '() (map cadr (unlabelled sx-s)))
+(check-equal! "o_library field" '((field name (list scheme:symbol)))
+              (ctor-fields (ctor sx-s 'o_library)))
 
 ;;; check_diag
 
@@ -107,3 +113,22 @@
 (check-equal! "diag loc field" '(field loc sx:loc)
               (find (lambda (f) (eq? (cadr f) 'loc)) (ctor-fields (ctor diag-s 'diag))))
 (check-equal! "check_diag fields are labelled" '() (map cadr (unlabelled diag-s)))
+
+;;; scope
+
+(check-equal! "scope types and constructors"
+              '((header header)
+                (binding binding)
+                (con con)
+                (lib_kind k_chez k_rnrs k_std k_match k_ground k_trusted k_project))
+              (type-ctor-names scope-s))
+(check-equal! "header fields"
+              '((field file string)
+                (field name (sx:at (list scheme:symbol)))
+                (field exports (list (sx:at scheme:symbol)))
+                (field imports (list (sx:at sx:import_set)))
+                (field body (list syn:syn)))
+              (ctor-fields (ctor scope-s 'header)))
+(check-equal! "binding origin field" '(field origin sx:origin)
+              (car (ctor-fields (ctor scope-s 'binding))))
+(check-equal! "scope fields are labelled" '() (map cadr (unlabelled scope-s)))
