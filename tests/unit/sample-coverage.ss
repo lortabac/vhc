@@ -130,6 +130,15 @@
 
 (define (some-form? test) (exists test all-forms))
 
+;; The forms that are not inside a quasiquote template: a (begin ...)
+;; in generated code is not a use of begin.
+(define code-forms
+  (apply append
+         (map (lambda (f) (walk f (lambda (g) (eq? (car g) 'quasiquote))))
+              top-forms)))
+
+(define (some-code-form? test) (exists test code-forms))
+
 (define (no-form? test) (not (exists test all-forms)))
 
 ;;; Rule helpers
@@ -481,6 +490,49 @@
 (define (sample-library? lib)
   (and (list? lib) (>= (length lib) 2) (eq? (car lib) 'tests) (eq? (cadr lib) 'sample)))
 
+;;; Helpers for forms, quotes, parameters, imports
+
+;; (define (f ...) ...)
+(define (function-define? f)
+  (and (pair? (cdr f)) (pair? (cadr f))))
+
+;; (define x ...)
+(define (variable-define? f)
+  (and (pair? (cdr f)) (symbol? (cadr f))))
+
+;; (let ([x e] ...) body), not a named let.
+(define (plain-let? f)
+  (and (pair? (cdr f)) (list? (cadr f))))
+
+;; A quoted list of two elements or more, none a pair: '(+ - *).
+(define (flat-list-datum? x)
+  (and (list? x)
+       (>= (length x) 2)
+       (for-all (lambda (e) (not (pair? e))) x)))
+
+;; (values a b ...) with two results or more.
+(define (multi-values? f)
+  (>= (length f) 3))
+
+;; A pattern with a variable as a field: (core:ref name _).
+(define (variable-pattern? p)
+  (and (pair? p)
+       (exists (lambda (a) (and (symbol? a) (not (eq? a '_)))) (cdr (elements p)))))
+
+;; A parameterize that sets one of names.
+(define (parameterize-of? names)
+  (lambda (f)
+    (and (pair? (cdr f)) (list? (cadr f))
+         (exists (lambda (b) (and (pair? b) (memq (car b) names) #t)) (cadr f)))))
+
+;; An import spec that is (except ...) or (rename ...), maybe inside a
+;; prefix or only. The library (tests sample rename) is not one.
+(define (bad-import-spec? spec)
+  (and (pair? spec)
+       (or (and (memq (car spec) '(except rename)) #t)
+           (and (memq (car spec) '(prefix only)) (pair? (cdr spec))
+                (bad-import-spec? (cadr spec))))))
+
 ;;; Rows: each is (name . test). A test that crashes is a FAIL.
 
 ;; Some form passes the test.
@@ -688,7 +740,38 @@
                                   (and (alist-datum? x)
                                        (for-all (lambda (e) (string? (car e))) x)))))))
    (cons "count-if used in two files or more"
-         (lambda () (>= (length (files-with (symbol-used? 'count-if))) 2)))))
+         (lambda () (>= (length (files-with (symbol-used? 'count-if))) 2)))
+   ;; T06
+   (cons "map-in-order used in two files or more"
+         (lambda () (>= (length (files-with (symbol-used? 'map-in-order))) 2)))
+   (cons "define of a function"
+         (lambda () (some-code-form? (head-with? 'define function-define?))))
+   (cons "define of a variable"
+         (lambda () (some-code-form? (head-with? 'define variable-define?))))
+   (cons "let (not named)" (lambda () (some-code-form? (head-with? 'let plain-let?))))
+   (cons "quoted flat list" (lambda () (some-form? (quoted? flat-list-datum?))))
+   (cons "values with two results"
+         (lambda () (some-form? (head-with? 'values multi-values?))))
+   (cons "variable in a pattern" (lambda () (some-pattern? variable-pattern?)))
+   (cons "parameterize of a parameter"
+         (lambda ()
+           (let ([names (parameter-names (apply append (map library-body libraries)))])
+             (and (pair? names)
+                  (some-form? (head-with? 'parameterize (parameterize-of? names)))))))))
+
+;; A row per form that some code must use, by its keyword.
+(define used-forms
+  '(lambda begin if cond case and or quote assert))
+
+(define form-features
+  (map (lambda (name)
+         (cons (format "form ~a used" name)
+               (lambda () (some-code-form? (head? name)))))
+       used-forms))
+
+;; quasiquote is a form too, and it is walked by the unquote rows.
+(define quasiquote-feature
+  (cons "form quasiquote used" (lambda () (some-form? (head? 'quasiquote)))))
 
 ;; A row per name that some form must use, as a value or a call.
 (define used-names
@@ -704,7 +787,9 @@
     open-string-input-port get-datum/eof eof-datum? message-condition? condition-message
     lexical-violation? string->number printf call-with-string-output-port
     read-file->string core:diag-with-severity core:error? core:warning?
-    parameterize let*-values letrec))
+    parameterize let*-values letrec
+    ;; T06
+    some none some? pair fst))
 
 (define name-features
   (map (lambda (name)
@@ -761,7 +846,24 @@
                                   (exists (lambda (name) ((symbol-used? name) f))
                                           '(printf display write newline put-string)))))))
    ;; Its type isn't fixed: a symbol or a string, and some conditions have none.
-   (cons "no condition-who" (lambda () (no-form? (symbol-used? 'condition-who))))))
+   (cons "no condition-who" (lambda () (no-form? (symbol-used? 'condition-who))))
+   ;; Not used on purpose (see tests/sample/README.md).
+   (cons "no unsafe-cast, even as a value"
+         (lambda () (no-form? (symbol-used? 'unsafe-cast))))
+   (cons "no raise" (lambda () (no-form? (symbol-used? 'raise))))
+   (cons "no slot-or" (lambda () (no-form? (symbol-used? 'slot-or))))
+   (cons "no datum-annotation"
+         (lambda () (no-form? (symbol-used? 'datum-annotation))))
+   (cons "no other port wrapper"
+         (lambda ()
+           (for-all (lambda (name) (no-form? (symbol-used? name)))
+                    '(get-char-opt lookahead-char-opt get-line-opt get-u8-opt
+                      get-annotated-datum-opt))))
+   (cons "no fasl-read" (lambda () (no-form? (symbol-used? 'fasl-read))))
+   (cons "no except or rename import"
+         (lambda ()
+           (not (exists (lambda (lib) (exists bad-import-spec? (library-imports lib)))
+                        libraries))))))
 
 ;; Tests of the walk itself, on small inline data.
 (define self-tests
@@ -870,6 +972,56 @@
                   ((no-arg-call-of? names) '(p))
                   (not ((no-arg-call-of? names) '(p 1)))
                   (not ((no-arg-call-of? names) '(q)))))))
+   (cons "function-define? and variable-define? tell the defines apart"
+         (lambda ()
+           (and (function-define? '(define (f x) x))
+                (not (function-define? '(define f 1)))
+                (variable-define? '(define f 1))
+                (not (variable-define? '(define (f x) x))))))
+   (cons "plain-let? is not a named let"
+         (lambda ()
+           (and (plain-let? '(let ([x 1]) x))
+                (not (plain-let? '(let loop ([x 1]) x))))))
+   (cons "flat-list-datum? wants two atoms or more"
+         (lambda ()
+           (and (flat-list-datum? '(+ - *))
+                (not (flat-list-datum? '(+)))
+                (not (flat-list-datum? '((a . 1) (b . 2))))
+                (not (flat-list-datum? '(a (b)))))))
+   (cons "multi-values? wants two results"
+         (lambda ()
+           (and (multi-values? '(values 1 2))
+                (not (multi-values? '(values 1))))))
+   (cons "variable-pattern? wants a variable field"
+         (lambda ()
+           (and (variable-pattern? '(core:ref name _))
+                (not (variable-pattern? '(core:lit _)))
+                (not (variable-pattern? '(core:hole))))))
+   (cons "parameterize-of? wants a known parameter"
+         (lambda ()
+           (and ((parameterize-of? '(p)) '(parameterize ([p 1]) 2))
+                (not ((parameterize-of? '(p)) '(parameterize ([q 1]) 2)))
+                (not ((parameterize-of? '()) '(parameterize () 2))))))
+   (cons "bad-import-spec? sees except and rename, not a library name"
+         (lambda ()
+           (and (bad-import-spec? '(except (a b) f))
+                (bad-import-spec? '(rename (a b) (f g)))
+                (bad-import-spec? '(prefix (rename (a b) (f g)) p:))
+                (not (bad-import-spec? '(tests sample rename)))
+                (not (bad-import-spec? '(only (a b) f))))))
+   (cons "code-form rows skip a quasiquote template"
+         (lambda ()
+           (let ([forms (apply append
+                               (map (lambda (f)
+                                      (walk f (lambda (g) (eq? (car g) 'quasiquote))))
+                                    '((define (f x) `(begin ,x))
+                                      (define (g) (if a b c)))))])
+             (and (exists (head? 'if) forms)
+                  (not (exists (head? 'begin) forms))))))
+   (cons "form rows find a head"
+         (lambda ()
+           (and (exists (head? 'lambda) (forms-in '(define f (lambda (x) x))))
+                (not (exists (head? 'lambda) (forms-in '(define f (quote lambda))))))))
    (cons "guard-without-else? sees an else"
          (lambda ()
            (and (guard-without-else? '(guard (c [(p? c) 1]) 2))
@@ -918,6 +1070,8 @@
 (run-rows! "self" self-tests)
 (run-rows! "feature" features)
 (run-rows! "feature" name-features)
+(run-rows! "feature" form-features)
+(run-rows! "feature" (list quasiquote-feature))
 (run-rows! "rule" rules)
 (run-rows! "schema" schema-features)
 (run-rows! "text" text-rules)

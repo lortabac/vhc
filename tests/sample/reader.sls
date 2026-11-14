@@ -271,22 +271,23 @@
       (lambda (message)
         (set-box! out (cons (core:make-diag core:error form message) (unbox out)))))
     (let ([prog
-           (let loop ([forms (numbered 1 data)] [defs '()] [main core:empty])
+           (let loop ([forms data] [form 1] [defs '()] [main core:empty])
              (cond
                [(null? forms) (core:make-program (reverse defs) main (length data))]
                [else
-                (let* ([form (fst (car forms))]
-                       [d (snd (car forms))]
+                (let* ([d (car forms)]
                        [report! (reporter form)])
                   (cond
                     [(define-form? d)
                      (let ([def (read-define! d form report!)])
-                       (loop (cdr forms) (if def (cons def defs) defs) main))]
+                       (loop (cdr forms) (+ form 1) (if def (cons def defs) defs)
+                             main))]
                     [(null? (cdr forms))
-                     (loop (cdr forms) defs (core:make-full (read-expr! d report!)))]
+                     (loop (cdr forms) (+ form 1) defs
+                           (core:make-full (read-expr! d report!)))]
                     [else
                      ;; Still read, for the problems inside it.
                      (report! "only the last form can be an expression")
                      (read-expr! d report!)
-                     (loop (cdr forms) defs main)]))]))])
+                     (loop (cdr forms) (+ form 1) defs main)]))]))])
       (values prog (reverse (unbox out))))))

@@ -45,7 +45,12 @@
 
   ;; "a, b, c"
   (define (names->string names)
-    (apply string-append (intersperse ", " (map symbol->string names))))
+    (match names
+      [() ""]
+      [(cons name rest)
+       (fold-left (lambda (acc x) (string-append acc ", " (symbol->string x)))
+                  (symbol->string name)
+                  rest)]))
 
   (define (arguments n)
     (case n

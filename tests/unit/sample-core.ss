@@ -201,27 +201,11 @@
 
 ;;; Util
 
-(check-equal! "slot-or number" '(1 9)
-              (list (slot-or (core:make-full 1) 9) (slot-or core:empty 9)))
-(check-equal! "slot-or expr" '((ref x 0) (hole))
-              (list (expr-parts (slot-or (core:make-full x-ref) core:hole))
-                    (expr-parts (slot-or core:empty core:hole))))
-
 (check-equal! "count-if numbers" 2 (count-if even? '(1 2 3 4)))
 (check-equal! "count-if diags" 1
               (count-if (lambda (g) (core:error? (core:diag-severity g)))
                         (list warn (core:make-diag core:error 1 "bad"))))
 (check-equal! "count-if empty" 0 (count-if even? '()))
-
-(check-equal! "intersperse strings" "a, b, c"
-              (apply string-append (intersperse ", " '("a" "b" "c"))))
-(check-equal! "intersperse symbols" '(x - y) (intersperse '- '(x y)))
-(check-equal! "intersperse one" '(x) (intersperse '- '(x)))
-(check-equal! "intersperse none" '() (intersperse '- '()))
-
-(check-equal! "numbered symbols" '((1 . a) (2 . b)) (numbered 1 '(a b)))
-(check-equal! "numbered strings" '((0 . "p") (1 . "q")) (numbered 0 '("p" "q")))
-(check-equal! "numbered none" '() (numbered 1 '()))
 
 (check-equal! "map-in-order" '(2 3 4) (map-in-order (lambda (n) (+ n 1)) '(1 2 3)))
 (check-equal! "map-in-order calls f in order" '(c b a)
