@@ -1,60 +1,207 @@
-;;; bin/vhc-check: the stub prints ok on a library, and refuses bad
-;;; usage, missing files and files that aren't libraries.
+;;; bin/vhc-check: usage, exit statuses, dirs, dumps, and the checker's
+;;; own code (the self-check, as make check runs it). The fixtures are
+;;; in fixtures.ss.
 (import (chezscheme) (tests harness) (tests unit-util))
 
-(system "rm -rf build/test-check && mkdir -p build/test-check")
+(define dir "build/test-cli")
+
+(system (string-append "rm -rf " dir " && mkdir -p " dir))
 
 ;; Runs bin/vhc-check with args. Returns the exit status, stdout and
 ;; stderr.
 (define (vhc-check args)
   (run-capture (string-append (scheme-bin) " --script bin/vhc-check " args)))
 
-;; The exit status of vhc-check.
-(define (vhc-check-status args)
-  (let-values ([(status out err) (vhc-check args)])
-    status))
-
-;; Writes text to build/test-check/NAME. Returns the path.
-(define (write-test-file name text)
-  (let ([path (string-append "build/test-check/" name)])
+;; Writes text to dir/name, making the dirs it needs. Returns the path.
+(define (write-test-file! name text)
+  (let ([path (string-append dir "/" name)])
+    (system (string-append "mkdir -p " (path-parent path)))
     (call-with-output-file path (lambda (p) (display text p)))
     path))
 
-(let-values ([(status out err) (vhc-check "tests/checker/pass/hello.sls")])
-  (check-equal! "hello.sls: status 0" 0 status)
-  (check-equal! "hello.sls: prints ok" "ok\n" out))
+;; The text of a library named after its path under dir, whose body
+;; is an if with no else. sub: the path under dir, without .sls.
+(define (if-library sub)
+  (format "(library (build test-cli ~a) (export) (import (rnrs))\n(if 1 2))\n"
+          (list->string (map (lambda (c) (if (char=? c #\/) #\space c))
+                             (string->list sub)))))
 
-(check-equal! "no arguments: status 2" 2 (vhc-check-status ""))
+;; The error of if-library at path.
+(define (if-error path)
+  (string-append path ":2:1: error: if needs an else arm\n"))
 
-(check-equal! "a missing file: status 2" 2 (vhc-check-status "build/test-check/none.sls"))
+;;; Usage
 
-(let-values ([(status out err) (vhc-check "tests/unit/data/not-library.sls")])
-  (check-equal! "not a library: status 1" 1 status)
-  (check-equal! "not a library: prints nothing" "" out))
+(define usage "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups]")
 
-;; A library with no defines gets a warning, and is still ok.
+(for-each
+ (lambda (args)
+   (let-values ([(status out err) (vhc-check args)])
+     (check-equal! (string-append "usage '" args "': status 2") 2 status)
+     (check! (string-append "usage '" args "': prints usage") (contains? err usage))
+     (check-equal! (string-append "usage '" args "': no stdout") "" out)))
+ (list ""
+       "--frob tests/checker/pass/hello.sls"
+       "--dump-ast --dump-groups tests/checker/pass/hello.sls"
+       "tests/checker/pass/hello.sls --schema-dir"
+       "--schema-dir build/gen --schema-dir build/gen tests/checker/pass/hello.sls"
+       "--dump-ast --schema-dir build/gen"
+       "-x tests/checker/pass/hello.sls"
+       "--schema-dir --dump-ast tests/checker/pass/hello.sls"))
+
+;; --schema-dir doesn't take an option as its dir.
 (let-values ([(status out err)
-              (vhc-check (write-test-file "no-defs.sls"
-                                          "(library (a) (export) (import (rnrs)) 1)"))])
-  (check-equal! "no definitions: status 0" 0 status)
-  (check-equal! "no definitions: prints ok" "ok\n" out)
-  (check! "no definitions: warns"
-          (contains? err "no-defs.sls:0:0: warning: no definitions")))
+              (vhc-check "--schema-dir --dump-ast tests/checker/pass/hello.sls")])
+  (check! "--schema-dir then an option: message"
+          (contains? err "vhc-check: --schema-dir needs a directory\n")))
 
-;; Writes text to build/test-check/NAME, runs vhc-check on it, and
-;; returns whether it exits 1 with msg on stderr.
-(define (refused? name text msg)
-  (let-values ([(status out err) (vhc-check (write-test-file name text))])
-    (and (= 1 status) (contains? err msg))))
+;;; Status 2
 
-(check! "an empty name is refused"
-        (refused? "empty-name.sls" "(library () (export) (import (rnrs)))"
-                  "not a (library NAME"))
-(check! "a version is refused"
-        (refused? "version.sls" "(library (a (1)) (export) (import (rnrs)))"
-                  "library versions are not supported"))
-(check! "a syntax error names the file"
-        (refused? "syntax.sls" "(library (a) (export) (import (rnrs))"
-                  "build/test-check/syntax.sls: syntax error"))
-(check! "an empty file is refused"
-        (refused? "empty.sls" "" "empty file"))
+;; - alone is a path, not an option.
+(let-values ([(status out err) (vhc-check "-")])
+  (check-equal! "- as a path: status 2" 2 status)
+  (check-equal! "- as a path: message" "vhc-check: -: no such file or directory\n" err))
+
+(let-values ([(status out err) (vhc-check (string-append dir "/none.sls"))])
+  (check-equal! "missing path: status 2" 2 status)
+  (check-equal! "missing path: message"
+                (string-append "vhc-check: " dir "/none.sls: no such file or directory\n")
+                err))
+
+(let-values ([(status out err)
+              (vhc-check "--schema-dir tests/checker/pass/hello.sls tests/checker/pass")])
+  (check-equal! "schema dir is a file: status 2" 2 status)
+  (check! "schema dir is a file: message" (contains? err "not a directory")))
+
+(let-values ([(status out err) (vhc-check "tests/unit/data/bad-utf8.txt")])
+  (check-equal! "bad UTF-8: status 2" 2 status)
+  (check-equal! "bad UTF-8: message"
+                "vhc-check: tests/unit/data/bad-utf8.txt: not valid UTF-8\n" err))
+
+;; A file with no read permission.
+(let ([path (write-test-file! "locked.sls" (if-library "locked"))])
+  (system (string-append "chmod 000 " path))
+  (let-values ([(status out err) (vhc-check path)])
+    (check-equal! "unreadable file: status 2" 2 status)
+    (check! "unreadable file: i/o error"
+            (and (contains? err "vhc-check: i/o error: ")
+                 (contains? err "permission denied"))))
+  (system (string-append "chmod 644 " path)))
+
+;; bad.sls is reached only by the chase from user.sls. Its diags and
+;; user.sls's are not printed.
+(system (string-append "cp tests/unit/data/bad-utf8.txt " dir "/bad.sls"))
+(let-values ([(status out err)
+              (vhc-check (write-test-file! "user.sls"
+                                          (string-append
+                                           "(library (build test-cli user) (export)\n"
+                                           "  (import (rnrs) (build test-cli bad))\n"
+                                           "(if 1 2))\n")))])
+  (check-equal! "chased bad UTF-8: status 2" 2 status)
+  (check-equal! "chased bad UTF-8: message"
+                (string-append "vhc-check: " dir "/bad.sls: not valid UTF-8\n") err))
+
+;;; Dirs
+
+;; Only the .sls files are read, at any depth, in sorted order. The
+;; others would give diags if read.
+(for-each (lambda (name) (write-test-file! name "(("))
+          (list "tree/run.ss" "tree/x.expected" "tree/inputs/y.mini" "tree/.hid/c.sls"))
+(let* ([a (write-test-file! "tree/a.sls" (if-library "tree/a"))]
+       [b (write-test-file! "tree/sub/b.sls" (if-library "tree/sub/b"))]
+       [z (write-test-file! "tree/z.sls" (if-library "tree/z"))])
+  (let-values ([(status out err) (vhc-check (string-append dir "/tree"))])
+    (check-equal! "dir: status 1" 1 status)
+    (check-equal! "dir: the .sls files, sorted"
+                  (string-append (if-error a) (if-error b) (if-error z)) err))
+  ;; The same file twice, spelled two ways, is read once.
+  (let-values ([(status out err)
+                (vhc-check (string-append "./" dir "//tree/a.sls " a))])
+    (check-equal! "one file, two spellings" (if-error a) err)))
+
+;; A dir with no .sls: nothing to do, status 0.
+(write-test-file! "nosls/x.txt" "((")
+(let-values ([(status out err) (vhc-check (string-append dir "/nosls"))])
+  (check-equal! "no .sls: status 0" 0 status)
+  (check-equal! "no .sls: no output" "" (string-append out err)))
+
+;;; Dumps
+
+(let-values ([(status out err) (vhc-check "--dump-ast tests/unit/data/ast/imports.sls")])
+  (check-equal! "--dump-ast: status 0" 0 status)
+  (check-equal! "--dump-ast: golden" (slurp "tests/unit/data/ast/imports.ast") out)
+  (check-equal! "--dump-ast: no stderr" "" err))
+
+(let-values ([(status out err)
+              (vhc-check "tests/unit/data/groups/basic.sls --dump-groups")])
+  (check-equal! "--dump-groups: status 0" 0 status)
+  (check-equal! "--dump-groups: golden"
+                (string-append "library (tests unit data groups basic)\n"
+                               (slurp "tests/unit/data/groups/basic.groups"))
+                out)
+  (check-equal! "--dump-groups: no stderr" "" err))
+
+;; basic.sls imports dep.sls: only the given library is dumped.
+(let-values ([(status out err)
+              (vhc-check "--dump-scope tests/unit/data/scope/basic.sls")])
+  (check-equal! "--dump-scope: status 0" 0 status)
+  (check-equal! "--dump-scope: golden"
+                (string-append "library (tests unit data scope basic)\n"
+                               (slurp "tests/unit/data/scope/basic.scope"))
+                out)
+  (check-equal! "--dump-scope: no stderr" "" err))
+
+(let-values ([(status out err) (vhc-check "--dump-ast checker/read.sls")])
+  (check-equal! "--dump-ast read.sls: status 0" 0 status)
+  (check! "--dump-ast read.sls: the AST"
+          (let ([start "(library \"checker/read.sls\"\n"])
+            (and (>= (string-length out) (string-length start))
+                 (string=? (substring out 0 (string-length start)) start))))
+  (check-equal! "--dump-ast read.sls: no stderr" "" err))
+
+;; A library with body errors has no AST: only its diags. Its scope
+;; is still dumped.
+(let ([path (write-test-file! "noast.sls" (if-library "noast"))])
+  (let-values ([(status out err) (vhc-check (string-append "--dump-ast " path))])
+    (check-equal! "no AST: status 1" 1 status)
+    (check-equal! "no AST: no dump" "" out)
+    (check-equal! "no AST: the diag" (if-error path) err))
+  (let-values ([(status out err) (vhc-check (string-append "--dump-scope " path))])
+    (check-equal! "scope of no AST: status 1" 1 status)
+    (check! "scope of no AST: dumped"
+            (contains? out "library (build test-cli noast)\nvalue "))
+    (check-equal! "scope of no AST: the diag" (if-error path) err)))
+
+;;; --schema-dir
+
+(system (string-append "mkdir -p " dir "/no-schemas"))
+(let-values ([(status out err)
+              (vhc-check (string-append "--schema-dir " dir
+                                        "/no-schemas checker/read.sls"))])
+  (check-equal! "empty schema dir: status 1" 1 status)
+  (check! "empty schema dir: missing library"
+          (contains? err "error: library (ychr ground-types sx) not found")))
+
+;;; The checked set
+
+(let-values ([(status out err) (vhc-check "checker tests/sample vhc")])
+  (check-equal! "checked set: status 0" 0 status)
+  (check-equal! "checked set: no output" "" (string-append out err)))
+
+;; From another dir: the launcher finds the root by its own path, so
+;; the paths start with ../.
+(define (add-dotdot text)
+  (list->string
+   (let loop ([cs (string->list text)] [start? #t])
+     (cond
+       [(null? cs) '()]
+       [start? (append (string->list "../") (loop cs #f))]
+       [else (cons (car cs) (loop (cdr cs) (char=? (car cs) #\newline)))]))))
+
+(let-values ([(status out err)
+              (run-capture (string-append "cd bin && " (scheme-bin)
+                                          " --script ./vhc-check"
+                                          " ../tests/checker/fail/syntax-if.sls"))])
+  (check-equal! "from bin/: status 1" 1 status)
+  (check-equal! "from bin/: the diags"
+                (add-dotdot (slurp "tests/checker/fail/syntax-if.expected")) err))
