@@ -1,0 +1,3 @@
+file: tests/sample/inputs/text.mini
+code: (let () (define (describe.1 n.2) (if (< n.2 0) "negative" (if (= n.2 0) #\0 (quote positive)))) (describe.1 -1))
+value: "negative"

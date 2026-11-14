@@ -1,0 +1,3 @@
+file: tests/sample/inputs/defs.mini
+code: (let () (define one.1 1) (define (two.2) (+ one.1 one.1)) (void))
+value: #<void>

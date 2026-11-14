@@ -1,0 +1,7 @@
+;; Errors the renamer finds. None of this runs.
+(define (f a b) (+ a b))
+(define (g x x) x)
+(define (h) (< 1))
+(define y (f 1))
+(define z (5 1))
+(define y (missing 2))

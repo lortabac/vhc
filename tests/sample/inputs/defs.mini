@@ -1,0 +1,3 @@
+;; Only defines: the value is void.
+(define one 1)
+(define (two) (+ one one))

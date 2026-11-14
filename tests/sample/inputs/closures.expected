@@ -1,0 +1,5 @@
+file: tests/sample/inputs/closures.mini
+code: (let () (define (adder.1 n.5) (lambda (x.6) (+ x.6 n.5))) (define add5.2 (adder.1 5)) (define (const.3 k.7) (lambda (ignored.8) k.7)) (define x.4 1) (let ((x.9 10) (y.10 x.4)) (let ((x.11 (add5.2 x.9))) (+ x.11 y.10 ((const.3 0) 99) 5))))
+warning in form 3: ignored is never used
+errors: 0, warnings: 1
+value: 21

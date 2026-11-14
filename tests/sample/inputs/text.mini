@@ -1,0 +1,7 @@
+;; Strings, chars and symbols.
+(define (describe n)
+  (if (< n 0)
+      "negative"
+      (if (= n 0) #\0 'positive)))
+
+(describe -1)
