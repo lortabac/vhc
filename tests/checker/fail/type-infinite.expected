@@ -1,0 +1,1 @@
+tests/checker/fail/type-infinite.sls:7:8: error: infinite type: α = α → β

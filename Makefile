@@ -71,10 +71,14 @@ test: build
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
+# --no-types until typing is the required check (spec D139).
+CHECK_FLAGS ?= --no-types
+
 # Runs the checker on the checked set (spec §2.3, The driver).
 # Calls $(SCHEME), not the shebang, so make SCHEME=... works.
 check: build
-	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check checker tests/sample vhc
+	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \
+	  checker tests/sample vhc
 
 ci: build test
 

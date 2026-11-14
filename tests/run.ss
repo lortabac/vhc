@@ -34,7 +34,8 @@
 
 (define (fixture-count)
   (+ (length (files-in "tests/checker/pass" ".sls"))
-     (length (files-in "tests/checker/fail" ".sls"))))
+     (length (files-in "tests/checker/fail" ".sls"))
+     (length (files-in "tests/checker/pending" ".sls"))))
 
 (define run (make-test-run 0 0))
 (define args (cdr (command-line)))

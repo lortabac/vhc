@@ -1,7 +1,8 @@
 ;;; Every form of the checked subset, once. It is type-correct (spec
 ;;; §2.3), so the typechecker keeps it as a pass fixture. Some forms go
 ;;; against STYLE.md defaults on purpose (a top-level expression and
-;;; set!, (sealed #f), an else in a match): they are here to be covered.
+;;; set!, (sealed #f)): they are here to be covered.
+;;; The forms the typechecker can't take yet are in ../pending/.
 (library (tests checker pass forms)
   (export
     ;; Records
@@ -9,13 +10,13 @@
     new-counter new-cell cell? cell-a cell-value cell-c cell-c-set! cell-d cell-d-set!
     fresh-cell
     ;; Literals and quote
-    a-string a-char a-bool? a-number a-symbol nothing symbols alist numbers
+    a-string a-char a-bool? a-number a-symbol nothing
     quoted-string quoted-char quoted-bool? quoted-number
     ;; Forms
-    gen-add lets loops report-range! conds lookup sets hit! values-forms guarded
-    message-length current-depth parameterized area sum-from count-all
+    gen-add lets loops report-range! hit! values-forms guarded
+    current-depth parameterized area sum-from count-all
     ;; match
-    unit-circle shape-size color-name list-sum pair-sum)
+    unit-circle list-sum pair-sum)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -58,9 +59,6 @@
   ;; Quotes, by shape.
   (define a-symbol 'sym)
   (define nothing '())
-  (define symbols '(a b c))
-  (define alist '((a . 1) (b . 2)))
-  (define numbers '#(1 2 3))
   (define quoted-string '"s")
   (define quoted-char '#\b)
   (define quoted-bool? '#f)
@@ -97,28 +95,6 @@
       (newline)
       (and (> n 0) (< n limit))))
 
-  ;; cond with => and else, or in a test, and case.
-  (define (conds key al c)
-    (cond
-      [(assq key al) => snd]
-      [(or (null? al) (char=? c #\x)) 0]
-      [else
-       (case c
-         [(#\a #\b) 1]
-         [else 2])]))
-
-  ;; or as a value.
-  (define (lookup key al)
-    (or (assq key al) (pair key 0)))
-
-  ;; set! of a local, a lambda as a value, and assert.
-  (define (sets al)
-    (let ([total 0])
-      (for-each (lambda (p) (set! total (+ total (snd p)))) al)
-      (let ([hit (assq 'a al)])
-        (assert hit)
-        (+ total (snd hit)))))
-
   ;; set! of a top-level name, and a top-level expression.
   (define hits 0)
 
@@ -140,12 +116,6 @@
               [else "other"])
       (if (> n 0) "ok" (error 'guarded "not positive" n))))
 
-  ;; guard with =>, and no else.
-  (define (message-length thunk)
-    (guard (e [(and (message-condition? e) (some (condition-message e)))
-               => string-length])
-      (thunk)))
-
   ;; parameterize.
   (define current-depth (make-parameter 0))
 
@@ -166,26 +136,12 @@
     (let ([count-args (lambda xs (length xs))])
       (count-args 1 2 3)))
 
-  ;;; match: constructors, (), cons, pair, _, variables and else (on
-  ;;; purpose, see the header).
+  ;;; match: (), cons, pair, _ and variables. Constructors and else are
+  ;;; in ../pending/match-constructors.sls.
 
   ;; A circle, built with the generated makers.
   (define (unit-circle)
     (sh:make-circle (sh:make-point 0 0) 1))
-
-  ;; Matches on constructors.
-  (define (shape-size s)
-    (match s
-      [(sh:dot) 0]
-      [(sh:circle (sh:point x _) r) (+ x r)]
-      [(sh:square _ side) side]
-      [(sh:rect _ w h) (* w h)]
-      [(sh:group _ items) (length items)]))
-
-  (define (color-name c)
-    (match c
-      [(sh:red) "red"]
-      [else "other"]))
 
   ;; Matches on lists and pairs.
   (define (list-sum xs)

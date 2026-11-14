@@ -10,22 +10,25 @@
           (checker scope)
           (checker scc)
           (checker dump)
+          (only (checker sigs) load-sig-tables)
           (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
           (prefix (ychr ground-types cli) cli:))
 
   ;; What the command line asks for. schema-dir is none when not given.
+  ;; types? is #f with --no-types.
   (define-record-type options
-    (fields mode schema-dir paths)
+    (fields mode types? schema-dir paths)
     (sealed #t))
 
   ;; Runs vhc-check. args: the command-line arguments. roots: the dirs
   ;; to find libraries in. schema-dir: the default for --schema-dir.
-  ;; Returns the exit status: 0 no errors, 1 errors, 2 bad usage, a
-  ;; missing path, a bad schema dir, a file that can't be read or isn't
-  ;; UTF-8, or an internal error.
-  (define (main args roots schema-dir)
+  ;; prims-dir: where the signature tables are. Returns the exit status:
+  ;; 0 no errors, 1 errors, 2 bad usage, a missing path, a bad schema
+  ;; dir, a file that can't be read or isn't UTF-8, a bad signature
+  ;; table, or an internal error.
+  (define (main args roots schema-dir prims-dir)
     (let ([opts (parse-args! args)])
       (cond
         [(not opts) 2]
@@ -36,38 +39,43 @@
              [(not (file-directory? dir))
               (say! (string-append dir ": not a directory"))
               2]
-             [else (run! (options-mode opts) (map normalize-path roots) dir
-                         (options-paths opts))]))])))
+             [else (run! opts (map normalize-path roots) dir prims-dir)]))])))
 
   ;;; Command line
 
   (define usage-line
-    "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups] [--schema-dir DIR] PATH...")
+    (string-append "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups] [--no-types]"
+                   " [--schema-dir DIR] PATH..."))
 
   ;; The options in args, or none (and a message) on bad usage. Options
   ;; may come anywhere.
   (define (parse-args! args)
-    (let loop ([args args] [mode none] [dir none] [paths '()])
+    (let loop ([args args] [mode none] [types? #t] [dir none] [paths '()])
       (match args
         [()
          (cond
            [(null? paths) (usage! "no PATH given")]
-           [else (some (make-options (or mode cli:check_only) dir (reverse paths)))])]
+           [else (some (make-options (or mode cli:check_only) types? dir
+                                     (reverse paths)))])]
         [(cons arg rest)
          (let ([dump (dump-mode arg)])
            (cond
              [dump
               (if mode
                   (usage! "only one dump option")
-                  (loop rest (some dump) dir paths))]
+                  (loop rest (some dump) types? dir paths))]
+             [(string=? arg "--no-types")
+              (if types?
+                  (loop rest mode #f dir paths)
+                  (usage! "--no-types given twice"))]
              [(string=? arg "--schema-dir")
               (cond
                 [dir (usage! "--schema-dir given twice")]
                 [(or (null? rest) (option-arg? (car rest)))
                  (usage! "--schema-dir needs a directory")]
-                [else (loop (cdr rest) mode (some (car rest)) paths)])]
+                [else (loop (cdr rest) mode types? (some (car rest)) paths)])]
              [(option-arg? arg) (usage! (string-append "unknown option " arg))]
-             [else (loop rest mode dir (cons arg paths))]))])))
+             [else (loop rest mode types? dir (cons arg paths))]))])))
 
   ;; The mode of a dump option, or none.
   (define (dump-mode arg)
@@ -105,7 +113,8 @@
 
   A file that can't be read or isn't UTF-8 is not a diag. Reading
   raises, run! catches it, prints one vhc-check: line and returns 2.
-  The diags found before it are not printed.
+  The diags found before it are not printed. A bad signature table is
+  the same: it is our file, so it's a tool error, not a diag.
 
   Why: the file may be one the chase found, read deep inside library
   order or scope. A diag from every read there is a lot of code for a
@@ -113,11 +122,12 @@
   has errors".
   |#
 
-  ;; Checks the files of paths and prints the diags (and the dumps of
-  ;; mode). Returns the exit status. Here is the one guard of the
-  ;; checker (the reader has its own for Chez's reader). See Note
-  ;; [Unreadable files are tool errors].
-  (define (run! mode roots schema-dir paths)
+  ;; Checks the files in opts' paths, types them unless --no-types,
+  ;; prints the diags (and the dump of the mode).
+  ;; Returns the exit status. Here is the one guard of the checker (the
+  ;; reader has its own for Chez's reader). See Note [Unreadable files
+  ;; are tool errors].
+  (define (run! opts roots schema-dir prims-dir)
     (guard (c [(i/o-decoding-error? c)
                (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
                2]
@@ -127,9 +137,18 @@
               [else
                (say! (string-append "internal error: " (condition->string c)))
                2])
-      (let*-values ([(files) (expand-paths paths)]
-                    [(units diags) (front-end roots schema-dir files)])
-        (display (dump-text mode (filter unit-given? units)))
+      (let*-values ([(tables) (if (options-types? opts)
+                                  (some (load-sig-tables prims-dir))
+                                  none)]
+                    [(files) (expand-paths (options-paths opts))]
+                    [(units front-diags) (front-end roots schema-dir files)]
+                    [(diags)
+                     (if tables
+                         (sort-diags
+                          (append front-diags
+                                  (type-units tables schema-dir units front-diags)))
+                         front-diags)])
+        (display (dump-text (options-mode opts) (filter unit-given? units)))
         (flush-output-port (current-output-port))
         (print-lines! (current-error-port) (diags->lines diags))
         (if (exists error-diag? diags) 1 0))))

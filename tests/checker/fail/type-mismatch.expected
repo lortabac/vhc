@@ -1,0 +1,1 @@
+tests/checker/fail/type-mismatch.sls:7:20: error: this expression has type number, but string was expected

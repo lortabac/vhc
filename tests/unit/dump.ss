@@ -15,7 +15,7 @@
         "")))
 
 ;; Each golden: a source and its .ast file. The ones in data/ast sit
-;; next to their .ast. forms.sls is a checker fixture.
+;; next to their .ast. The others are checker fixtures.
 (define goldens
   (append
    (map (lambda (f)
@@ -23,7 +23,11 @@
             (pair path (string-append (path-root path) ".ast"))))
         (filter (lambda (f) (string=? (path-extension f) "sls"))
                 (list-sort string<? (directory-list "tests/unit/data/ast"))))
-   (list (pair "tests/checker/pass/forms.sls" "tests/unit/data/ast/pass-forms.ast"))))
+   (list (pair "tests/checker/pass/forms.sls" "tests/unit/data/ast/pass-forms.ast")
+         (pair "tests/checker/pending/narrowing.sls"
+               "tests/unit/data/ast/pending-narrowing.ast")
+         (pair "tests/checker/pending/match-constructors.sls"
+               "tests/unit/data/ast/pending-match-constructors.ast"))))
 
 (check! "golden files" (>= (length goldens) 3))
 

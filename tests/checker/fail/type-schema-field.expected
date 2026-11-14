@@ -1,0 +1,1 @@
+tests/checker/fail/type-schema-field.sls:7:11: error: sig_shapes: field t of nt uses type_name: make-nt, nt-t and nt-with-t get no type

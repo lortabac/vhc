@@ -1,10 +1,13 @@
 ;;; The driver's pipeline: from source files to checked libraries and
-;;; their diags (spec §2.3, The driver). No printing here: main does it.
+;;; their diags, then typing (spec §2.3, The driver). No printing here:
+;;; main does it.
 (library (checker driver)
   (export
     ;; Pipeline
     front-end read-header
     unit-header unit-scope unit-lib unit-given?
+    ;; Typing
+    type-units
     ;; Diags
     hide-unbound sort-diags diag->lines error-diag?
     ;; Files
@@ -17,7 +20,13 @@
           (checker scope)
           (checker order)
           (checker ast)
+          (checker util)
+          (checker session)
+          (only (checker scc) library-groups)
+          (only (checker sigs) origin-sigs origin-special?)
+          (only (checker schema) read-schema schema->sigs)
           (prefix (ychr ground-types sx) sx:)
+          (prefix (ychr ground-types sigs) sg:)
           (prefix (ychr ground-types scope) scope:)
           (prefix (ychr ground-types check_diag) diag:))
 
@@ -40,7 +49,8 @@
      runs even after scope errors, so body errors still show;
   6. hide-unbound, then sort-diags.
 
-  Groups are not computed here. --dump-groups computes them.
+  Groups are not computed here: type-units and --dump-groups compute
+  them. Typing is a step of its own, see Note [Typing].
   |#
 
   ;; One library the driver checked. lib is its AST, or none when its
@@ -125,6 +135,161 @@
                                   (hashtable-contains? given-paths (scope:header-file h)))
                        units)
                  (append (reverse ast-diags) (reverse scope-diags) diags)))])))
+
+  ;;; Typing
+
+  #| Note [Typing]
+
+  type-units types the units in check order, one session each
+  (check-library in (checker session)).
+
+  A unit is typed when it has an AST, no error diag of the front end is
+  in its file, and every project library its header imports was typed
+  before it. So no member of an import cycle is: each one imports
+  another member, and that one comes later (no iface yet) or earlier
+  (not typed, by the same rule). A unit that is not typed gets no diag
+  for it.
+
+  The facts come from the unit's scope, not from its imports (an import
+  may have been rejected: then its file has an error anyway). For each
+  name in scope, by the origin of its binding:
+
+  - o_primitive, o_std, a trusted o_library: a sig fact from the
+    tables, or a special fact. Else nothing, and a use gets "no type
+    for NAME";
+  - o_schema M: all the facts of schema->sigs of M. Its messages (a
+    type_name field) are scope diags, so such a unit is not typed;
+  - a project o_library L: one untyped_lib fact. Interfaces are empty
+    for now (Note [Holes] in infer.chr), so its names get fresh types;
+  - o_match: nothing, match is a form.
+
+  Two source names for one binding give the same fact twice. Harmless.
+
+  At most max-type-diags diags per unit, the first by position. When
+  some are cut, a warning says how many.
+  |#
+
+  ;; The most type diags shown for one library.
+  (define max-type-diags 50)
+
+  ;; The type diags of units, in check order. tables: the signature
+  ;; tables. schema-dir: where the schemas are. diags: the front end's
+  ;; diags, to skip files with errors. See Note [Typing].
+  (define (type-units tables schema-dir units diags)
+    (let ([bad-files (error-files diags)]
+          ;; Library name to iface. equal? is fine on a library name: a
+          ;; short list of symbols.
+          [typed (make-hashtable equal-hash equal?)]
+          [schemas (make-eq-hashtable)])
+      (let loop ([units units] [acc '()])
+        (match units
+          [() (append-lists (reverse acc))]
+          [(cons u rest)
+           (loop rest
+                 (cons (type-unit! tables schema-dir schemas typed bad-files u) acc))]))))
+
+  ;; The type diags of u, or '() when it is not typed. Adds its iface
+  ;; to typed. schemas: the cache of schema facts, by module.
+  (define (type-unit! tables schema-dir schemas typed bad-files u)
+    (let ([lib (unit-lib u)]
+          [h (unit-header u)])
+      (cond
+        [(not lib) '()]
+        [(hashtable-contains? bad-files (scope:header-file h)) '()]
+        [(not (imports-typed? h typed)) '()]
+        [else
+         (let*-values ([(facts) (scope-facts tables schema-dir schemas (unit-scope u))]
+                       [(type-diags iface)
+                        (check-library lib (library-groups lib) facts)])
+           (hashtable-set! typed (sx:at-node (scope:header-name h)) iface)
+           (cap-diags (sort-diags type-diags)))])))
+
+  ;; The files of the error diags, as a set.
+  (define (error-files diags)
+    (let ([t (make-hashtable string-hash string=?)])
+      (for-each (lambda (d)
+                  (when (error-diag? d)
+                    (hashtable-set! t (diag-file d) #t)))
+                diags)
+      t))
+
+  ;; Was every project library that h imports typed?
+  (define (imports-typed? h typed)
+    (for-all (lambda (e) (hashtable-contains? typed (fst e)))
+             (project-imports h)))
+
+  ;; The bindings of the names in sc, in name order.
+  (define (scope-bindings sc)
+    (map (lambda (name)
+           (let ([b (scope-ref sc name)])
+             (assert b)
+             b))
+         (scope-names sc)))
+
+  ;; The sig facts of the names in sc. See Note [Typing].
+  (define (scope-facts tables schema-dir schemas sc)
+    (let ([libs (make-hashtable equal-hash equal?)] ; library names, as in typed
+          [mods (make-eq-hashtable)])
+      (let loop ([bs (scope-bindings sc)] [facts '()])
+        (match bs
+          [() (append-lists (reverse facts))]
+          [(cons b rest)
+           (match (scope:binding-origin b)
+             [(sx:o_library lib-name)
+              (cond
+                [(not (project-name? lib-name))
+                 (loop rest (cons (table-facts tables b) facts))]
+                [(hashtable-contains? libs lib-name) (loop rest facts)]
+                [else
+                 (hashtable-set! libs lib-name #t)
+                 (loop rest (cons (list (sg:make-sf_untyped_lib lib-name)) facts))])]
+             [(sx:o_schema m)
+              (cond
+                [(hashtable-contains? mods m) (loop rest facts)]
+                [else
+                 (hashtable-set! mods m #t)
+                 (loop rest (cons (schema-facts! schemas schema-dir m) facts))])]
+             [(sx:o_match) (loop rest facts)]
+             [(sx:o_primitive) (loop rest (cons (table-facts tables b) facts))]
+             [(sx:o_std) (loop rest (cons (table-facts tables b) facts))])]))))
+
+  ;; The fact of b from the tables: a sig, a special, or none.
+  (define (table-facts tables b)
+    (let* ([o (scope:binding-origin b)]
+           [name (scope:binding-name b)]
+           [sigs (origin-sigs tables o name)])
+      (cond
+        [sigs (list (sg:make-sf_value o name sigs))]
+        [(origin-special? tables o name) (list (sg:make-sf_special o name))]
+        [else '()])))
+
+  ;; The sig facts of the schema of module m, read once per run. A
+  ;; missing schema gives none: the scope has reported it.
+  (define (schema-facts! schemas schema-dir m)
+    (or (hashtable-lookup schemas m)
+        (let ([facts (let ([schema (read-schema schema-dir m)])
+                       (if schema
+                           (let-values ([(facts msgs) (schema->sigs schema)])
+                             facts)
+                           '()))])
+          (hashtable-set! schemas m facts)
+          facts)))
+
+  ;; ds (already sorted), cut after max-type-diags. A cut adds a
+  ;; warning at the first diag left out.
+  (define (cap-diags ds)
+    (let ([n (length ds)])
+      (cond
+        [(<= n max-type-diags) ds]
+        [else
+         (let ([first-out (list-ref ds max-type-diags)]
+               [left-out (- n max-type-diags)])
+           (append (list-head ds max-type-diags)
+                   (list (diag:make-diag diag:warning (diag:diag-loc first-out)
+                                         diag:too_many_errors
+                                         (format "~a more type error~a not shown"
+                                                 left-out (if (= left-out 1) "" "s"))
+                                         '()))))])))
 
   ;;; Diags
 

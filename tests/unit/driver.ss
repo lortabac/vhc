@@ -2,6 +2,8 @@
 ;;; sorting, hiding and printing, and the directory walk.
 (import (chezscheme) (tests harness) (vhc std)
         (checker driver)
+        (only (checker sigs) load-sig-tables)
+        (only (tests unit-util) contains?)
         (prefix (ychr ground-types sx) sx:)
         (prefix (ychr ground-types scope) scope:)
         (prefix (ychr ground-types check_diag) diag:))
@@ -356,6 +358,91 @@
 
 (check-equal! "bad UTF-8, chased: raises, names the file" bad-utf8
               (decoding-error-file (list utf8-user)))
+
+;;; type-units
+
+(define tables (load-sig-tables "checker/prims"))
+
+;; The front end's diags, then the type diags, as lines.
+(define (typed-lines paths)
+  (let-values ([(units diags) (run paths)])
+    (apply append
+           (map diag->lines
+                (append diags (type-units tables "build/gen" units diags))))))
+
+;; A library (build test-cli driver ty NAME) with imports, exports
+;; and body. Returns its path.
+(define (ty-lib! name imports exports body)
+  (write-file! (string-append "ty/" name ".sls")
+               (format (string-append "(library (build test-cli driver ty ~a)"
+                                      " (export ~a)\n  (import ~a)\n~a)\n")
+                       name exports imports body)))
+
+(define bad-call "(define (bad) (string-length 1))")
+
+;; Its type error, at line 3 of path.
+(define (bad-call-line path)
+  (string-append path ":3:30: error: this expression has type number,"
+                 " but string was expected"))
+
+(let ([ok (ty-lib! "ok" "(chezscheme)" "bad" bad-call)])
+  (check-equal! "type-units: a library is typed" (list (bad-call-line ok))
+                (typed-lines (list ok))))
+
+;; A scope error in the file: the type error is not reported.
+(let ([scope-bad (ty-lib! "scope-bad" "(chezscheme)" "bad nope"
+                          (string-append bad-call " (define (nope) (frob 1))"))])
+  (check-equal! "type-units: not typed after a scope error"
+                (list (string-append scope-bad ":3:50: error: frob is not bound"))
+                (typed-lines (list scope-bad))))
+
+;; An importer of a library that was not typed is not typed. Of a
+;; typed one it is, and the imported name has no type yet but no diag.
+(let* ([scope-bad (ty-lib! "scope-bad" "(chezscheme)" "bad nope"
+                           (string-append bad-call " (define (nope) (frob 1))"))]
+       [ok (ty-lib! "ok" "(chezscheme)" "bad" bad-call)]
+       [user-bad (ty-lib! "user-bad"
+                          "(chezscheme) (build test-cli driver ty scope-bad)" "bad2"
+                          (string-append "(define (bad2) (string-length (bad)))"
+                                         " (define (more) (string-length 2))"))]
+       [user-ok (ty-lib! "user-ok"
+                         "(chezscheme) (build test-cli driver ty ok)" "f"
+                         "(define (f) (+ (bad) (string-length 2)))")])
+  (check-equal! "type-units: an importer of an untyped library"
+                (list (string-append scope-bad ":3:50: error: frob is not bound"))
+                (typed-lines (list user-bad)))
+  (check-equal! "type-units: an importer of a typed library"
+                (list (bad-call-line ok)
+                      (string-append user-ok ":3:37: error: this expression has type"
+                                     " number, but string was expected"))
+                (typed-lines (list user-ok))))
+
+;; A name of a trusted library with no signature has no type: it is
+;; not a hole like a project library's names.
+(let ([rt (ty-lib! "trusted" "(chezscheme) (only (ychr runtime) chr-atom?)" "f"
+                   "(define (f) (chr-atom? 1))")])
+  (check-equal! "type-units: a trusted name with no signature"
+                (list (string-append rt ":3:14: error: no type for chr-atom?"))
+                (typed-lines (list rt))))
+
+;; A schema with a type_name field: one diag in each library that
+;; imports it, with or without the other.
+(let* ([import "(chezscheme) (prefix (ychr ground-types sig_shapes) ss:)"]
+       [a (ty-lib! "nt-a" import "" "(define (f) 1)")]
+       [b (ty-lib! "nt-b" import "" "(define (g) 2)")]
+       [diag (lambda (path)
+               (string-append path ":2:24: error: sig_shapes: field t of nt uses"
+                              " type_name: make-nt, nt-t and nt-with-t get no type"))])
+  (check-equal! "schema problem: one diag per library" (list (diag a) (diag b))
+                (typed-lines (list a b))))
+
+;; Import cycle members are not typed, even when they take no names
+;; from each other: only the cycle diag and its note.
+(let* ([a (ty-lib! "cyc-a" "(chezscheme) (build test-cli driver ty cyc-b)" "" bad-call)]
+       [b (ty-lib! "cyc-b" "(chezscheme) (build test-cli driver ty cyc-a)" "" bad-call)]
+       [lines (typed-lines (list a b))])
+  (check-equal! "type-units: no type diag in a cycle" 2 (length lines))
+  (check! "type-units: the cycle diag" (contains? (car lines) "error: import cycle")))
 
 ;;; sls-files-under
 

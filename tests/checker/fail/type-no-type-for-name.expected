@@ -1,0 +1,1 @@
+tests/checker/fail/type-no-type-for-name.sls:7:11: error: no type for list?

@@ -74,9 +74,10 @@
     (fields roots schema-dir chez headers found missing)
     (sealed #t))
 
-  ;; The exports of a library. ctors: its constructors (schema only).
+  ;; The exports of a library. ctors: its constructors, problems: the
+  ;; messages of schema->sigs (both for a schema only).
   (define-record-type lib
-    (fields items ctors)
+    (fields items ctors problems)
     (sealed #t))
 
   ;; A value an import set brings in. name is its name in the set,
@@ -169,7 +170,7 @@
        (found! env name
                (make-lib (map (lambda (x) (make-item x sx:o_primitive (original x)))
                               (list-sort name<? (library-exports name)))
-                         '()))]))
+                         '() '()))]))
 
   ;; The Chez name of the (rnrs ...) export x. See Note [r6rs names].
   (define (r6rs-name env x)
@@ -254,24 +255,27 @@
                      (let ([x (sx:at-node a)])
                        (make-item x origin x)))
                    (scope:header-exports h))
-              '()))
+              '() '()))
 
   ;; (ychr ground-types mod), from its schema.
   (define (schema-lib! env name mod)
     (let* ([dir (env-schema-dir env)]
            [sc (read-schema dir mod)])
       (if sc
-          (found! env name
-                  (make-lib (map (lambda (x) (make-item x (sx:make-o_schema mod) x))
-                                 (schema-value-names sc))
-                            (schema-ctor-names sc)))
+          (let-values ([(facts problems) (schema->sigs sc)])
+            (found! env name
+                    (make-lib (map (lambda (x) (make-item x (sx:make-o_schema mod) x))
+                                   (schema-value-names sc))
+                              (schema-ctor-names sc)
+                              problems)))
           (missing! env name (format "library ~s not found: no ~a" name
                                      (schema-path dir mod))))))
 
   ;;; Scopes
 
   ;; The scope of h, a checked library, and its diags: those of
-  ;; checked-imports, then missing libraries and names, and duplicates.
+  ;; checked-imports, then missing libraries and names, duplicates and
+  ;; schema problems.
   ;; Imports that checked-imports drops bring in nothing. Fills the
   ;; cache of env.
   (define (library-scope! env h)
@@ -343,7 +347,7 @@
           [loc (sx:at-loc spec)])
       (when items
         (for-each (lambda (i) (add-value! sink sc loc i)) items)
-        (add-ctors! env sc spec))))
+        (add-schema! env sink sc spec))))
 
   ;; The items of the import set a, in order. none when a library in it
   ;; is missing. Reports problems to sink. See Note [Duplicate imports].
@@ -463,9 +467,11 @@
          [else #f])]))
 
   ;; The constructors of a (prefix (ychr ground-types X) p) import, the
-  ;; only form checked-imports leaves for them. Called after the values
-  ;; came in, so the library is in the cache.
-  (define (add-ctors! env sc spec)
+  ;; only form checked-imports leaves for them. Also reports the
+  ;; problems of the schema at the import: a type_name field (Note
+  ;; [Schema types] in (checker schema)). Called after the values came
+  ;; in, so the library is in the cache.
+  (define (add-schema! env sink sc spec)
     (match (sx:at-node spec)
       [(sx:i_prefix inner p)
        (match (sx:at-node inner)
@@ -474,6 +480,10 @@
             [(scope:k_ground mod)
              (let ([lib (hashtable-lookup (env-found env) name)])
                (when lib
+                 (for-each (lambda (msg)
+                             (report-error! sink (sx:at-loc spec) diag:bad_field_type
+                                            msg))
+                           (lib-problems lib))
                  (for-each
                   (lambda (c)
                     (let ([source (symbol-join p (symbol->string c))])
