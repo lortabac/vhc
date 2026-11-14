@@ -15,8 +15,11 @@
 
 (define (line a) (sx:loc-line (sx:at-loc a)))
 
+;; A ref to a local bound at line 1.
+(define a-ref (sx:make-ref_local (loc 1)))
+
 ;; A variable reference, at line 1.
-(define (ev name) (at 1 (sx:make-e_var name)))
+(define (ev name) (at 1 (sx:make-e_var name a-ref)))
 
 ;; The name of an at(e_var).
 (define (var-name a) (sx:e_var-name (node a)))
@@ -48,8 +51,8 @@
   (check-equal! "loc-line" 4 (sx:loc-line l))
   (check-equal! "loc-col" 7 (sx:loc-col l)))
 
-(let* ([a (at 3 (sx:make-e_var 'x))]
-       [moved (sx:at-with-node a (sx:make-e_var 'y))])
+(let* ([a (at 3 (sx:make-e_var 'x a-ref))]
+       [moved (sx:at-with-node a (sx:make-e_var 'y a-ref))])
   (check-term! "at" sx:at? a)
   (check-equal! "at-node" 'x (var-name a))
   (check-equal! "at-with-node" 'y (var-name moved))
@@ -121,7 +124,7 @@
        [rd (sx:make-record_def (at 3 'r) 'make-r 'r? '())]
        [d (sx:make-top_define b)]
        [r (sx:make-top_record rd)]
-       [e (sx:make-top_expr (sx:make-e_var 'h))]
+       [e (sx:make-top_expr (sx:make-e_var 'h a-ref))]
        [lib (sx:make-library "t.sls" (at 1 '(t)) (list (at 1 'f))
                              (list (at 1 (sx:make-i_library '(chezscheme))))
                              (list (at 2 d) (at 3 r) (at 4 e)))])
@@ -218,13 +221,15 @@
 
 (let* ([v (at 1 (sx:make-p_var 'x))]
        [w (at 1 sx:p_wild)]
-       [con (sx:make-p_con 'ast:leaf (list v w))]
+       [con (sx:make-p_con 'ast:leaf 'ast 'leaf (list v w))]
        [pc (sx:make-p_cons (at 1 (sx:make-p_pair v w)) (at 1 sx:p_nil))])
   (check-term! "p_var" sx:p_var? (node v))
   (check-equal! "p_var-name" 'x (sx:p_var-name (node v)))
   (check-term! "p_wild" sx:p_wild? (node w))
   (check-term! "p_con" sx:p_con? con)
-  (check-equal! "p_con-con" 'ast:leaf (sx:p_con-con con))
+  (check-equal! "p_con-name" 'ast:leaf (sx:p_con-name con))
+  (check-equal! "p_con-module" 'ast (sx:p_con-module con))
+  (check-equal! "p_con-con" 'leaf (sx:p_con-con con))
   (check-equal! "p_con-args" 2 (length (sx:p_con-args con)))
   (check-term! "p_cons" sx:p_cons? pc)
   (check-term! "p_pair" sx:p_pair? (node (sx:p_cons-head pc)))
@@ -282,9 +287,19 @@
 
 (define vbinds (list (at 1 (sx:make-values_bind (no-rest 'a 'b) (ev 'v)))))
 
-(let ([e (sx:make-e_var 'x)])
+(let ([e (sx:make-e_var 'x a-ref)])
   (check-term! "e_var" sx:e_var? e)
-  (check-equal! "e_var-name" 'x (sx:e_var-name e)))
+  (check-equal! "e_var-name" 'x (sx:e_var-name e))
+  (check-equal! "e_var-ref" 1
+                (sx:loc-line (sx:ref_local-binder (sx:e_var-ref e)))))
+
+(let ([r (sx:make-ref_global (sx:make-o_library '(t)) 'f)])
+  (check-term! "ref_global" sx:ref_global? r)
+  (check-equal! "ref_global-origin" '(t)
+                (sx:o_library-name (sx:ref_global-origin r)))
+  (check-equal! "ref_global-name" 'f (sx:ref_global-name r))
+  (check! "ref-type?" (sx:ref-type? r))
+  (check-term! "ref_local" sx:ref_local? a-ref))
 
 (let ([e (sx:make-e_quote (at 1 (sx:make-q_number 1/2)))])
   (check-term! "e_quote" sx:e_quote? e)
@@ -388,9 +403,10 @@
   (check-term! "e_or" sx:e_or? e)
   (check-equal! "e_or-args" '() (sx:e_or-args e)))
 
-(let ([e (sx:make-e_set (at 1 'x) (ev 'y))])
+(let ([e (sx:make-e_set (at 1 'x) a-ref (ev 'y))])
   (check-term! "e_set" sx:e_set? e)
   (check-equal! "e_set-name" 'x (node (sx:e_set-name e)))
+  (check! "e_set-ref" (sx:ref_local? (sx:e_set-ref e)))
   (check-equal! "e_set-value" 'y (var-name (sx:e_set-value e))))
 
 (let ([e (sx:make-e_assert (ev 'x))])
@@ -425,9 +441,9 @@
                 (body-names (sx:else_clause-body (node (sx:e_match-else e)))))
   (check-equal! "e_match-else has a loc" 4 (line (sx:e_match-else e))))
 
-(check! "expr-type? on an expr" (sx:expr-type? (sx:make-e_var 'x)))
+(check! "expr-type? on an expr" (sx:expr-type? (sx:make-e_var 'x a-ref)))
 (check! "expr-type? on a loc" (not (sx:expr-type? (loc 1))))
-(check! "e_if? on another expr" (not (sx:e_if? (sx:make-e_var 'x))))
+(check! "e_if? on another expr" (not (sx:e_if? (sx:make-e_var 'x a-ref))))
 
 ;;; check_diag
 

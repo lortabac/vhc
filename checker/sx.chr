@@ -6,7 +6,7 @@
 % Note [Constructor prefixes]
 % Constructors of the big sum types have a prefix: e_ expressions,
 % q_ quoted data, qq_ quasiquote templates, p_ match patterns,
-% i_ import sets, top_ top-level forms, c_ cond clauses. Why:
+% i_ import sets, o_ origins, top_ top-level forms, c_ cond clauses. Why:
 % - plain names clash with the YCHR prelude: var, not, call, string,
 %   float, atom and write can't be used as constructors in rules, and
 %   type can't be declared at all;
@@ -23,12 +23,13 @@
 % syntax errors in the driver.
 :- module(sx, [
     type(loc/0), type(at/1), type(library/0), type(import_set/0),
-    type(renaming/0), type(top/0), type(bind/0), type(record_def/0),
+    type(renaming/0), type(origin/0), type(top/0), type(bind/0), type(record_def/0),
     type(rec_field/0), type(mutator/0), type(body/0), type(formals/0),
-    type(rest/0), type(expr/0), type(lambda_clause/0),
+    type(rest/0), type(ref/0), type(expr/0), type(lambda_clause/0),
     type(values_bind/0), type(param_bind/0), type(cond_clause/0),
     type(case_clause/0), type(else_clause/0), type(match_clause/0),
-    type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0)
+    type(pat/0), type(quoted/0), type(qq/0), type(qq_item/0),
+    type(group/0)
 ]).
 :- use_module(scheme).
 
@@ -40,8 +41,9 @@
 :- chr_type at(N) ---> at(loc :: loc, node :: N).
 
 % A whole library: (library NAME (export ...) (import ...) BODY...).
-% file is the path it was read from. A top-level begin is flattened
-% by the driver (or rejected), so body has no begin in it.
+% file is the path it was read from. A top-level begin with a
+% definition in it is rejected by the driver. One with none is a
+% top_expr of an e_begin.
 :- chr_type library ---> library(file :: string,
                                  name :: at(list(symbol)),
                                  exports :: list(at(symbol)),
@@ -61,6 +63,17 @@
 
 % One (from to) pair of a rename.
 :- chr_type renaming ---> renaming(from :: symbol, to :: symbol).
+
+% Where a global name comes from. o_primitive is a Chez built-in,
+% from (chezscheme) or (rnrs ...). o_std is (vhc std), o_match is
+% (vhc match). o_schema is (ychr ground-types X): its names come from
+% X's schema. o_library is any other library, read from source:
+% (ychr runtime), (ychr generated X) and the project's own.
+:- chr_type origin ---> o_primitive
+                      ; o_std
+                      ; o_match
+                      ; o_library(name :: list(symbol))
+                      ; o_schema(module :: symbol).
 
 % A top-level form of a library body.
 :- chr_type top ---> top_define(bind :: bind)
@@ -96,11 +109,31 @@
 % The rest parameter, if any.
 :- chr_type rest ---> no_rest ; rest(name :: at(symbol)).
 
+% What a variable name refers to. See Note [Refs].
+:- chr_type ref ---> ref_local(binder :: loc)
+                   ; ref_global(origin :: origin, name :: symbol).
+
+% Note [Refs]
+% e_var and e_set keep the source name (for messages) and a ref, what
+% the driver resolved the name to:
+% - ref_local(L): a local binder. L is the loc of the binder's name: a
+%   parameter, a let, let*, letrec, named let or internal define name,
+%   a let-values or let*-values formal, the guard variable or a pattern
+%   variable. Two binders can't start at the same place, so L is a
+%   unique id.
+% - ref_global(o_library(Self), N): a top-level name of this library
+%   (a define, or a name made by define-record-type).
+% - ref_global(O, N): an imported name, with its origin and its name in
+%   its library (before prefix and rename). The = of (rnrs) is
+%   ref_global(o_primitive, 'r6rs:=').
+% So later stages need no scope and no shadowing logic: forms and
+% names are told apart by binding, not by spelling.
+
 % An expression. A literal is an e_quote, typed like its quote. Any
 % other form headed by a bound name is an e_call. Every else has its
 % own position, for "else is never reached" errors. no_else is at the
 % position of the whole form.
-:- chr_type expr ---> e_var(name :: symbol)
+:- chr_type expr ---> e_var(name :: symbol, ref :: ref)
                     ; e_quote(data :: at(quoted))
                     ; e_quasiquote(template :: at(qq))
                     ; e_call(fn :: at(expr), args :: list(at(expr)))
@@ -128,7 +161,8 @@
                     ; e_unless(test :: at(expr), body :: body)
                     ; e_and(args :: list(at(expr)))
                     ; e_or(args :: list(at(expr)))
-                    ; e_set(name :: at(symbol), value :: at(expr))
+                    ; e_set(name :: at(symbol), ref :: ref,
+                            value :: at(expr))
                     ; e_assert(test :: at(expr))
                     ; e_guard(var :: at(symbol),
                               clauses :: list(at(cond_clause)),
@@ -170,8 +204,11 @@
                                            body :: body).
 
 % A match pattern. p_con is a constructor with one pattern per field.
+% name is its source name. module and con name the constructor in its
+% schema, so two spellings of one constructor give the same pair.
 % p_nil is (), p_cons is (cons p q), p_pair is (pair p q).
-:- chr_type pat ---> p_con(con :: symbol, args :: list(at(pat)))
+:- chr_type pat ---> p_con(name :: symbol, module :: symbol, con :: symbol,
+                           args :: list(at(pat)))
                    ; p_nil
                    ; p_cons(head :: at(pat), tail :: at(pat))
                    ; p_pair(fst :: at(pat), snd :: at(pat))
@@ -203,3 +240,20 @@
 % tail, never the whole template.
 :- chr_type qq_item ---> qq_elem(template :: at(qq))
                        ; qq_splice(expr :: at(expr)).
+
+% A group of top-level forms that depend on each other (spec §2.3,
+% Generalization). They are inferred together. See Note [Groups].
+:- chr_type group ---> group(tops :: list(at(top)), assigned :: list(symbol)).
+
+% Note [Groups]
+% (checker scc) splits a library's body into groups, the SCCs of the
+% graph of own refs.
+% - tops are in source order. A list of groups is in dependency order:
+%   a group comes after every group it uses.
+% - Each top_record and each top_expr is a group of its own, at its
+%   place in that order.
+% - assigned: the names defined by tops that some set! in the library
+%   targets, in the order they are defined.
+% - The tops are the library's own at(top) terms, not copies.
+% The library term doesn't hold its groups: a list of groups is a
+% separate value, made from the library.

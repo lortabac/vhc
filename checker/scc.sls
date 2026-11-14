@@ -1,0 +1,260 @@
+;;; Top-level groups: the SCCs of the own refs of a library's top-level
+;;; forms (spec §2.3, Generalization).
+(library (checker scc)
+  (export library-groups groups->lines)
+  (import (chezscheme)
+          (vhc std)
+          (vhc match)
+          (checker util)
+          (checker graph)
+          (checker ast)
+          (prefix (ychr ground-types sx) sx:))
+
+  ;;; Own refs
+
+  ;; What the walk of one top collects. self: the library name. deps:
+  ;; the own names it uses, as a set. assigned: the own names that a
+  ;; set! targets, as a set, shared by the whole library.
+  (define-record-type uses
+    (fields self deps assigned)
+    (sealed #t))
+
+  ;; Adds the own name of r, if any, to deps.
+  (define (ref-uses! u r)
+    (add-own! u r (uses-deps u)))
+
+  ;; As ref-uses!, and the name goes into assigned too.
+  (define (set-uses! u r)
+    (ref-uses! u r)
+    (add-own! u r (uses-assigned u)))
+
+  ;; Adds the own name of r, if any, to the set names.
+  (define (add-own! u r names)
+    (match r
+      [(sx:ref_local _) (void)]
+      [(sx:ref_global origin name)
+       (when (own-origin? (uses-self u) origin)
+         (hashtable-set! names name #t))]))
+
+  ;; The walks below go over every constructor that can hold an expr.
+  ;; Each takes an at, or the bare node where sx.chr has no at.
+
+  (define (top-uses! u a)
+    (match (sx:at-node a)
+      [(sx:top_define b) (bind-uses! u b)]
+      [(sx:top_record _) (void)]
+      [(sx:top_expr e) (expr-node-uses! u e)]))
+
+  (define (expr-uses! u a)
+    (expr-node-uses! u (sx:at-node a)))
+
+  ;; The expr e, with no at: a top_expr holds one.
+  (define (expr-node-uses! u e)
+    (match e
+      [(sx:e_var _ r) (ref-uses! u r)]
+      [(sx:e_quote _) (void)]
+      [(sx:e_quasiquote t) (qq-uses! u t)]
+      [(sx:e_call fn args)
+       (expr-uses! u fn)
+       (exprs-uses! u args)]
+      [(sx:e_lambda _ b) (body-uses! u b)]
+      [(sx:e_case_lambda cs)
+       (for-each (lambda (c) (lambda-clause-uses! u c)) cs)]
+      [(sx:e_let bs b) (binds-uses! u bs b)]
+      [(sx:e_let_star bs b) (binds-uses! u bs b)]
+      [(sx:e_letrec bs b) (binds-uses! u bs b)]
+      [(sx:e_named_let _ bs b) (binds-uses! u bs b)]
+      [(sx:e_let_values bs b) (values-binds-uses! u bs b)]
+      [(sx:e_let_star_values bs b) (values-binds-uses! u bs b)]
+      [(sx:e_begin es) (exprs-uses! u es)]
+      [(sx:e_if test then-e else-e)
+       (expr-uses! u test)
+       (expr-uses! u then-e)
+       (expr-uses! u else-e)]
+      [(sx:e_cond cs else-b)
+       (for-each (lambda (c) (cond-clause-uses! u c)) cs)
+       (body-uses! u (sx:at-node else-b))]
+      [(sx:e_case key cs else-b)
+       (expr-uses! u key)
+       (for-each (lambda (c) (case-clause-uses! u c)) cs)
+       (body-uses! u (sx:at-node else-b))]
+      [(sx:e_when test b)
+       (expr-uses! u test)
+       (body-uses! u b)]
+      [(sx:e_unless test b)
+       (expr-uses! u test)
+       (body-uses! u b)]
+      [(sx:e_and args) (exprs-uses! u args)]
+      [(sx:e_or args) (exprs-uses! u args)]
+      [(sx:e_set _ r value)
+       (set-uses! u r)
+       (expr-uses! u value)]
+      [(sx:e_assert test) (expr-uses! u test)]
+      [(sx:e_guard _ cs else-c b)
+       (for-each (lambda (c) (cond-clause-uses! u c)) cs)
+       (else-clause-uses! u else-c)
+       (body-uses! u b)]
+      [(sx:e_parameterize bs b)
+       (for-each (lambda (p) (param-bind-uses! u p)) bs)
+       (body-uses! u b)]
+      [(sx:e_match subject cs else-c)
+       (expr-uses! u subject)
+       (for-each (lambda (c) (match-clause-uses! u c)) cs)
+       (else-clause-uses! u else-c)]))
+
+  (define (exprs-uses! u es)
+    (for-each (lambda (e) (expr-uses! u e)) es))
+
+  ;; The bindings bs of a let form, then its body b.
+  (define (binds-uses! u bs b)
+    (for-each (lambda (x) (bind-uses! u (sx:at-node x))) bs)
+    (body-uses! u b))
+
+  (define (values-binds-uses! u bs b)
+    (for-each (lambda (x)
+                (match (sx:at-node x)
+                  [(sx:values_bind _ value) (expr-uses! u value)]))
+              bs)
+    (body-uses! u b))
+
+  (define (bind-uses! u b)
+    (match b
+      [(sx:bind _ value) (expr-uses! u value)]))
+
+  (define (body-uses! u b)
+    (match b
+      [(sx:body defs exprs)
+       (for-each (lambda (d) (bind-uses! u (sx:at-node d))) defs)
+       (exprs-uses! u exprs)]))
+
+  (define (lambda-clause-uses! u a)
+    (match (sx:at-node a)
+      [(sx:lambda_clause _ b) (body-uses! u b)]))
+
+  (define (param-bind-uses! u a)
+    (match (sx:at-node a)
+      [(sx:param_bind param value)
+       (expr-uses! u param)
+       (expr-uses! u value)]))
+
+  (define (cond-clause-uses! u a)
+    (match (sx:at-node a)
+      [(sx:c_test test b)
+       (expr-uses! u test)
+       (body-uses! u b)]
+      [(sx:c_arrow test receiver)
+       (expr-uses! u test)
+       (expr-uses! u receiver)]))
+
+  ;; Case keys are quoted: only the body counts.
+  (define (case-clause-uses! u a)
+    (match (sx:at-node a)
+      [(sx:case_clause _ b) (body-uses! u b)]))
+
+  (define (else-clause-uses! u a)
+    (match (sx:at-node a)
+      [(sx:no_else) (void)]
+      [(sx:else_clause b) (body-uses! u b)]))
+
+  ;; Patterns hold no refs: only the body counts.
+  (define (match-clause-uses! u a)
+    (match (sx:at-node a)
+      [(sx:match_clause _ b) (body-uses! u b)]))
+
+  (define (qq-uses! u a)
+    (match (sx:at-node a)
+      [(sx:qq_datum _) (void)]
+      [(sx:qq_unquote e) (expr-uses! u e)]
+      [(sx:qq_list items tail)
+       (for-each (lambda (i) (qq-item-uses! u i)) items)
+       (qq-uses! u tail)]))
+
+  (define (qq-item-uses! u a)
+    (match (sx:at-node a)
+      [(sx:qq_elem t) (qq-uses! u t)]
+      [(sx:qq_splice e) (expr-uses! u e)]))
+
+  ;;; Groups
+
+  ;; The groups of lib, in dependency order. See Note [Groups] in sx.chr.
+  (define (library-groups lib)
+    (let* ([self (sx:at-node (sx:library-name lib))]
+           [tops (list->vector (sx:library-body lib))]
+           [table (top-table tops)]
+           [assigned (make-eq-hashtable)]
+           [succs (top-succs! self tops table assigned)])
+      (map (lambda (scc) (scc->group tops assigned scc))
+           (strongly-connected (vector-length tops) succs))))
+
+  ;; Own value name to the index of the top that defines it.
+  (define (top-table tops)
+    (let ([table (make-eq-hashtable)])
+      (for-each-index (vector-length tops)
+                      (lambda (i)
+                        (for-each (lambda (name) (hashtable-set! table name i))
+                                  (top-names (vector-ref tops i)))))
+      table))
+
+  ;; The edges of each top: the tops it uses. Fills assigned.
+  (define (top-succs! self tops table assigned)
+    (let ([succs (make-vector (vector-length tops) '())])
+      (for-each-index (vector-length tops)
+                      (lambda (i)
+                        (let ([deps (top-deps! self (vector-ref tops i) table assigned)])
+                          (vector-set! succs i deps))))
+      succs))
+
+  ;; The tops that the top a uses, in any order (strongly-connected
+  ;; sorts them).
+  (define (top-deps! self a table assigned)
+    (let ([u (make-uses self (make-eq-hashtable) assigned)])
+      (top-uses! u a)
+      (map (lambda (name)
+             (or (hashtable-lookup table name)
+                 (error 'library-groups "an own ref to no top-level name" name)))
+           (vector->list (hashtable-keys (uses-deps u))))))
+
+  ;; The value names the top a defines, in source order.
+  (define (top-names a)
+    (match (sx:at-node a)
+      [(sx:top_define b) (list (sx:at-node (sx:bind-name b)))]
+      [(sx:top_record r) (record-names r)]
+      [(sx:top_expr _) '()]))
+
+  ;; The group of the tops at the indexes in scc. scc is sorted.
+  (define (scc->group tops assigned scc)
+    (let ([members (map (lambda (i) (vector-ref tops i)) scc)])
+      (sx:make-group members
+                     (filter (lambda (name) (hashtable-contains? assigned name))
+                             (append-lists (map top-names members))))))
+
+  ;;; Dump
+
+  ;; One line per group, for --dump-groups and the goldens:
+  ;; (group f g), (group (record point)), (group (expr LINE COL)), and
+  ;; (set! NAME ...) at the end when the group has assigned names.
+  (define (groups->lines groups)
+    (map group->line groups))
+
+  (define (group->line g)
+    (call-with-string-output-port
+     (lambda (port)
+       (display "(group" port)
+       (for-each (lambda (a) (display " " port) (display (top->string a) port))
+                 (sx:group-tops g))
+       (let ([names (sx:group-assigned g)])
+         (when (pair? names)
+           (display " (set!" port)
+           (for-each (lambda (name) (display (format " ~s" name) port)) names)
+           (display ")" port)))
+       (display ")" port))))
+
+  ;; A define is its name, a record (record NAME), an expression
+  ;; (expr LINE COL).
+  (define (top->string a)
+    (match (sx:at-node a)
+      [(sx:top_define b) (format "~s" (sx:at-node (sx:bind-name b)))]
+      [(sx:top_record r) (format "(record ~s)" (sx:at-node (sx:record_def-name r)))]
+      [(sx:top_expr _)
+       (let ([l (sx:at-loc a)])
+         (format "(expr ~s ~s)" (sx:loc-line l) (sx:loc-col l)))])))

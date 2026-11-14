@@ -1,0 +1,42 @@
+(library "tests/unit/data/ast/imports.sls"
+  (at 2 10 (tests unit data ast imports))
+  ((at 3 11 f))
+  ((at 4 11
+     (i_only
+       (at 4 17 (i_library (rnrs)))
+       ((at 4 24 define) (at 4 31 car) (at 4 35 display))))
+   (at 5 11 (i_except (at 5 19 (i_library (rnrs lists))) ((at 5 32 assq))))
+   (at 6 11 (i_prefix (at 6 19 (i_library (vhc std))) s:))
+   (at 7 11
+     (i_rename
+       (at 7 19 (i_only (at 7 25 (i_library (chezscheme))) ((at 7 38 cdr))))
+       ((at 7 43 (renaming cdr tail)))))
+   (at 8 11 (i_prefix (at 8 19 (i_library (ychr ground-types shapes))) sh:))
+   (at 9 11
+     (i_only (at 9 17 (i_library (checker keywords))) ((at 9 36 runtime-keywords)))))
+  ((at 11 3
+     (top_define
+       (bind
+         (at 11 12 f)
+         (at 11 3
+           (e_lambda
+             (formals ((at 11 14 x)) no_rest)
+             (body ()
+               ((at 12 5
+                  (e_call
+                    (at 12 6 (e_var s:pair (ref_global o_std pair)))
+                    ((at 12 13
+                       (e_call
+                         (at 12 14 (e_var car (ref_global o_primitive car)))
+                         ((at 12 18
+                            (e_call
+                              (at 12 19 (e_var tail (ref_global o_primitive cdr)))
+                              ((at 12 24 (e_var x (ref_local (loc 11 14))))))))))
+                     (at 12 28 (e_var sh:dot (ref_global (o_schema shapes) dot)))))))))))))
+   (at 14 3
+     (top_expr
+       (e_call
+         (at 14 4 (e_var display (ref_global o_primitive display)))
+         ((at 14 12
+            (e_var runtime-keywords
+              (ref_global (o_library (checker keywords)) runtime-keywords)))))))))

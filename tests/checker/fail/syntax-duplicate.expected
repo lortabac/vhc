@@ -1,0 +1,8 @@
+tests/checker/fail/syntax-duplicate.sls:6:16: error: x is bound twice
+tests/checker/fail/syntax-duplicate.sls:6:14: note: first bound here
+tests/checker/fail/syntax-duplicate.sls:9:18: error: a is bound twice
+tests/checker/fail/syntax-duplicate.sls:9:12: note: first bound here
+tests/checker/fail/syntax-duplicate.sls:12:41: error: a is bound twice
+tests/checker/fail/syntax-duplicate.sls:12:20: note: first bound here
+tests/checker/fail/syntax-duplicate.sls:16:13: error: a is bound twice
+tests/checker/fail/syntax-duplicate.sls:15:13: note: first bound here

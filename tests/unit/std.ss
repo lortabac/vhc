@@ -17,7 +17,7 @@
                   datum-vector datum-annotation datum-null? datum-true?
                   datum-false? get-char-opt lookahead-char-opt get-line-opt
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
-                  read-file->string))
+                  read-file->string lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -204,3 +204,27 @@
               (lambda () (read-file->string "tests/unit/data/no-such-file")))
 (check-error! "read-file->string bad UTF-8"
               (lambda () (read-file->string "tests/unit/data/bad-utf8.txt")))
+
+;;; Source positions
+
+;; The condition raised when reading text in #!r6rs mode.
+(define (read-error text)
+  (guard (e [else e])
+    (get-annotated-datum-opt (open-string-input-port (string-append "#!r6rs" text))
+                             sfd 0)
+    #f))
+
+;; These catch a change in Chez's $src-condition.
+(check-equal! "lexical-error-position at the start" 8
+              (lexical-error-position (read-error "  (a")))
+(check-equal! "lexical-error-position of #!eof" 7
+              (lexical-error-position (read-error " #!eof")))
+;; Chez gives the end of the token here.
+(check-equal! "lexical-error-position at the end" 12
+              (lexical-error-position (read-error "(1 . )")))
+(check-equal! "lexical-error-position on another condition" #f
+              (lexical-error-position (make-error)))
+
+(let ([s (path->sfd "a/b.sls")])
+  (check-equal! "path->sfd path" "a/b.sls" (source-file-descriptor-path s))
+  (check-equal! "path->sfd checksum" 0 (source-file-descriptor-checksum s)))

@@ -1,0 +1,50 @@
+% What the reader gives the driver: an s-expression with a position
+% on every node. checker/read.sls builds it from Chez's annotations, so
+% later stages never touch annotations or reader positions.
+%
+% Canonical form (the reader builds only this):
+% - () is s_list([]);
+% - an annotated cdr that holds a list is merged: (a . (b c)) is
+%   s_list([a, b, c]), (a . ()) is s_list([a]);
+% - so s_dotted has at least one item, and its tail is never a list.
+% 'x is s_list([quote, x]): the quote takes the loc of the ', as do
+% quasiquote, unquote, unquote-splicing and the syntax heads.
+% Merging also takes these heads into a list: (a . 'b) is
+% s_list([a, quote, b]) and (a . ,x) is s_list([a, unquote, x]). So
+% unquote can be an item that is not the head.
+% name_kind, at the end, is private to (checker ast).
+:- module(syn, [type(syn/0), type(form/0), type(step/0), type(name_kind/0)]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(check_diag).
+
+% A node. datum is the same s-expression with no positions (for quoted
+% data and quasiquote templates).
+:- chr_type syn ---> syn(loc :: loc, datum :: datum, form :: form).
+
+% The shape of a node. Bytevectors, boxes and other Chez data are read
+% errors: they never get here.
+:- chr_type form ---> s_symbol(name :: symbol)
+                    ; s_number(value :: number)
+                    ; s_string(value :: string)
+                    ; s_char(value :: char)
+                    ; s_bool(value :: bool)
+                    ; s_list(items :: list(syn))
+                    ; s_dotted(items :: list(syn), tail :: syn)
+                    ; s_vector(items :: list(syn)).
+
+% The result of one read, private to checker/read.sls. next is the
+% reader position after the datum.
+:- chr_type step ---> r_datum(ann :: annotation, next :: int)
+                    ; r_end
+                    ; r_error(diag :: diag).
+
+% What a name stands for where it is used, private to checker/ast.sls.
+% n_form is a form of the checked subset, by its (chezscheme) name:
+% the case of (rnrs) is case. n_aux is else, =>, _, unquote, ...: only
+% part of a form. n_keyword is any other Chez keyword (do, delay, ...).
+:- chr_type name_kind ---> n_form(name :: symbol)
+                         ; n_aux
+                         ; n_keyword
+                         ; n_value(ref :: ref)
+                         ; n_unbound.

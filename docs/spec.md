@@ -54,7 +54,11 @@
 > generalization, deferred constraints, typed quotes, schema types,
 > YCHR requirement 10, D128), 2026-11-13 (`(vhc std)` for M0, D129;
 > YCHR requirement 4 (occurs check) and 10 implemented; YCHR modules
-> of the project, D130).
+> of the project, D130), 2026-11-14 (generated libraries imported
+> with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
+> and `path->sfd`, D129 amended; libraries in the checked subset,
+> D132; the closed subset in detail, D133; top-level groups and library order, D134;
+> the driver, D135).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -442,13 +446,16 @@ its library's ordinary inference:
 
 **Generalization** (D128). A library's top-level definitions are
 sorted into groups of mutually recursive definitions, inferred in
-dependency order. Inside its group a name has one type. After the
-group, a name is generalized if:
+dependency order. A group is an SCC of the graph of the library's refs
+to its own top-level names (D134). A `define-record-type` and a
+top-level expression are groups of their own. Inside its group a name
+has one type. After the group, a name is generalized if:
 
 - it is a `define` whose value is a `lambda`, a `case-lambda`, a
   literal or a quote with no vector in it (a vector can be mutated; a
   pair cannot, no primitive that mutates one has a signature), and
-- it is never `set!`.
+- no `set!` in the library targets it, from any group. The names that
+  a `define-record-type` makes can't be `set!` at all (D134).
 
 Any other top-level variable (a parameter, a table, the result of a
 call) has one type for the whole library: its type variables live in
@@ -488,13 +495,128 @@ cannot stand in an arm next to a `values`: call `error` there.
 else is a call. Any other form (`do`, `define-syntax`, `delay`, …) is
 an error: it is never typed as a call. Names are resolved through the
 library's imports, as R6RS does (`prefix`, `only`, `except`, `rename`).
+A generated library is imported whole, with `prefix` only (D131):
+`match` finds the predicate `C?` next to the constructor `C`.
+
+**Libraries in the checked subset** (D132). A library name and an
+import have no version, and an import has no `(library …)` wrapper.
+`for` is allowed at the top of an import only, and its levels are
+ignored. An export is a plain name defined in the library: no
+`rename`, no re-export of an imported name, no name exported twice.
+Of the `(ychr …)` libraries, checked code may import only
+`(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)`
+and `(ychr generated X)`. In Chez some `(rnrs …)` names are not the
+`(chezscheme)` binding of the same name but the one it exports as
+`r6rs:X` (`=`, `fx+`, `eval`, `case`, …). They are separate names with
+their own signatures, often with fewer argument counts than `X`:
+`(r6rs:fx+ 1 2 3)` fails. Forms among them (`case`, `syntax-rules`)
+have the same syntax as `X`. Importing both `(chezscheme)` and
+`(rnrs)` whole is a duplicate import, as in Chez.
+
+**Library order** (D134). The driver checks project libraries only:
+`(vhc std)`, `(vhc match)`, the trusted `(ychr …)` libraries and the
+built-ins are never checked, and neither is a library named like one
+of them (`(rnrs mine)`, `(ychr foo)`, `(chezscheme)`). A library `(a b c)` must be in a file whose
+path is `a/b/c.sls` or ends in `/a/b/c.sls`, or it is an error (the
+library is still checked). Two libraries with the same name are an
+error, and the second is dropped. A project library that a checked one
+imports is checked too: the driver finds it under the library roots,
+even if it was not given. If it is not found, doesn't read, has a bad
+header or holds another name, the import reports it
+(`missing_library`). When it doesn't read or has a bad header, its own
+diags are shown too (D135). Libraries are
+checked in dependency order, an SCC order as for top-level groups. An
+import cycle is an error (`import_cycle`, R6RS forbids it). It is
+reported once per group of libraries that import each other (an SCC),
+at the import of its first library, with a note at each other import
+of a shortest cycle through it. The libraries of a cycle are still checked for syntax
+and scope, which need no order (D132).
+
+**The driver** (D135). `bin/vhc-check [--dump-ast|--dump-scope|--dump-groups]
+[--schema-dir DIR] PATH…` checks the given files. Options may come
+anywhere. An argument that starts with `-` and is longer than one char
+is an option, so a path `-x` is given as `./-x`:
+
+- a directory gives every `*.sls` under it, at any depth. Names that
+  start with a dot are skipped. A symlink to a file is taken, a symlink
+  to a directory is not followed. A file given by name is read
+  whatever its extension;
+- paths are normalized: no empty or `.` parts, so `./a/b.sls`,
+  `a//b.sls` and `a/b.sls` are one file, read once. Only the spelling
+  is normalized: an absolute and a relative path, `..` (with symlinks,
+  `a/../b` is not always `b`) and symlinks are not unified. A library
+  found under the roots gets a normalized path too, so root `.` gives
+  `a/b.sls`, not `./a/b.sls`;
+- the files are read in sorted order, then ordered and chased as in
+  Library order. Library order and the scopes get the same roots. The
+  scopes see the headers that library order keeps (the first of two
+  with one name) and the given headers of non-project libraries (std,
+  match). Of two given non-project files with one name, the first wins,
+  with no diag;
+- every library gets its scope and its AST, even after scope errors,
+  so body errors still show. But a library with a missing library or
+  any bad import (`missing_library`, `bad_import`) gets no
+  `unbound_name` diags. Some of those names may come from a dropped
+  import; for a bad import that drops nothing (a missing name under
+  `except`) they are hidden too, to keep the rule simple;
+- the diags of all files go to stderr, sorted by file, line and col.
+  Diags at the same place keep their order. Each is
+  `path:line:col: error: message` (or `warning`), followed by one
+  `path:line:col: note: message` line per note. On success nothing is
+  printed;
+- dumps go to stdout, for the given libraries only, in check order.
+  `--dump-ast` prints the AST as the goldens do. `--dump-scope` and
+  `--dump-groups` print a `library NAME` line, then one line per name
+  or group. A library with body errors has no AST, so it gives no AST
+  or groups dump: its diags say why. The tool's own messages (bad
+  usage, bad paths, bad UTF-8) are `vhc-check: …` lines on stderr. A
+  usage error adds a bare `usage: …` line after its message;
+- exit status: 0 with no errors (warnings are fine), 1 with errors, 2
+  for a usage error, a missing path, a bad schema dir, a file that
+  can't be read or isn't UTF-8, or an internal error. A dump doesn't
+  change it.
+
+The checked set is `checker/`, `tests/sample/` and `vhc/`: `make check`
+runs the driver on them. `vhc/std.sls` and `vhc/match.sls` are read but
+not checked (Library order).
+
 The checker reads some names as syntax, so a binding (a parameter, a
 `let` or `define` name, a pattern variable) may not reuse them: it is
 an error. They are the forms, their keywords (`else`, `=>`, `_`,
-`unquote`, `unquote-splicing`), the project macros, the constructors in
+`unquote`, `unquote-splicing`, and `fields`, `mutable`, `immutable`,
+`sealed` of `define-record-type`), the project macros, the constructors in
 scope, and the primitives with a rule of their own (`not`, `values`,
 `apply`, `error`, `format`, `printf`, `raise`).
 `(define (f when) (when 1 2))` must not be read as the form.
+
+**Details of the subset** (D133). Forms and names are told apart by
+binding, as in Chez: with `(rename (rnrs) (if iff))`, `iff` is the
+`if` form and `if` is unbound. The names a binding may not reuse are
+only those above: other keywords (`module`, `datum`, `prefix`) are
+fine names. Also:
+
+- the driver reports unbound names, since it resolves every name
+  (but see The driver, D135);
+- `letrec*` is not in the subset (use internal `define`s);
+- a keyword that a trusted library exports (`compound3` of
+  `(ychr runtime)`) is not in the subset either, like the Chez ones;
+- a vector literal must be quoted: `'#(1 2)`, not `#(1 2)` (as in
+  R6RS);
+- `case` keys are a list: `[(a) …]`, not `[a …]` (as in R6RS);
+- in a quasiquote, `unquote`, `unquote-splicing` and `quasiquote` are
+  found by binding. `quote` is plain data: `` `(quote ,s) `` unquotes
+  `s`. Any vector in a template is an error, even with no unquote in
+  it, and so is `,@x` as the whole template;
+- `define-record-type` takes `NAME` or `(NAME CTOR PRED)` (as in
+  R6RS), the R6RS field specs, and `fields` and `sealed` at most once
+  each. A field name used twice is an error (Chez takes it);
+- a binding (a pattern variable included) may not be named `C?` for a
+  constructor `C` in scope: a `match` inside it would take it as the
+  test of `C`;
+- rejected: a `begin` with a definition in it (at the top level or in
+  a body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with
+  no clauses, `set!` of an imported name or of a name a record makes
+  (D134), and a record name used as a value.
 
 | Feature | Rule |
 |---|---|
@@ -556,7 +678,8 @@ rest type (`+ : number* → number`) or one signature per argument count
 
 - Rest types and per-count signatures belong to **names**, not to
   values. A `case-lambda`, or a `lambda` with a rest parameter, must be
-  the value of a `define` or of a `let` binding.
+  the value of a `define`, or of a `let`, `let*` or `letrec` binding
+  (not of a named `let` or `let-values` binding, D133).
 - In a call, the argument count picks the signature.
 - Used as a value (`(fold-left + 0 xs)`, `(sort < xs)`,
   `(for-each display xs)`), the name takes the one signature that fits
@@ -730,8 +853,13 @@ Haskell, M9) catches them through a runtime function, never with
 declares and which it does not check itself: `pair`, `fst`, `snd`
 (aliases of `cons`, `car`, `cdr`), `some`, `none`,
 `some? : opt(α) → bool`, `hashtable-lookup`, the port-read wrappers,
-the `datum` readers, `unsafe-cast` (the identity). Chez inlines the small ones.
-The list is in D129.
+the `datum` readers, `unsafe-cast` (the identity),
+`lexical-error-position : condition → opt(number)` (where Chez's
+reader found a syntax error) and `path->sfd : string → sfd` (a
+source-file descriptor with checksum 0, for `get-annotated-datum-opt`).
+Chez inlines the small ones. The list is in D129. The checker reads
+each file in `#!r6rs` mode, like `compile-library`, so Chez-only
+notation (`#n=`, `#!eof`, `1+`) is a read error there too.
 
 **Scope:** the whole compiler (driver, parser, renamer, desugarer,
 backend). The runtime is excluded or opt-in: from Scheme's point of view
@@ -2948,7 +3076,7 @@ specific to it.
 - Recursive-descent parser.
 - Operator expressions are parsed as flat sequences; **fixity
   resolution happens in the renamer** (fixities may be imported).
-- **The AST schema is defined once, as YCHR `chr_type`s**, because the typechecker pattern-matches on it. **YCHR is the only generator** (D70): `ychr scheme-types` emits, from the `chr_type`s, a standalone Scheme library of constructors, predicates and accessors over YCHR's flat compound terms (§12, requirement 2); the typechecker's compiled code works on the same terms, and the parser, renamer and desugarer import the library's ground variant (§12, requirement 9, D81; no encoding phase, no second generator). Lists are Scheme pairs (§12, requirement 1). Generated names can clash with `(rnrs)` or `(ychr)` exports (`error?`, `null?`, `pair?`, `var?`, …) and with each other across libraries, so the compiler's libraries import generated libraries with `(prefix …)`.
+- **The AST schema is defined once, as YCHR `chr_type`s**, because the typechecker pattern-matches on it. **YCHR is the only generator** (D70): `ychr scheme-types` emits, from the `chr_type`s, a standalone Scheme library of constructors, predicates and accessors over YCHR's flat compound terms (§12, requirement 2); the typechecker's compiled code works on the same terms, and the parser, renamer and desugarer import the library's ground variant (§12, requirement 9, D81; no encoding phase, no second generator). Lists are Scheme pairs (§12, requirement 1). Generated names can clash with `(rnrs)` or `(ychr)` exports (`error?`, `null?`, `pair?`, `var?`, …) and with each other across libraries, so the compiler's libraries import generated libraries with `(prefix …)`, and only so (D131).
 - Source spans on every node: file id + start/end offsets. Line/column
   computed only when printing diagnostics.
 - CPP: a CPP implementation in Scheme is required (ubiquitous on
@@ -3331,9 +3459,14 @@ milestones' "decided in Mx" items remain.
 | D125 | The stack limit has a mechanism. `-K` was listed as supported with none. At every timer expiry the scheduler sums the lengths of the stack segments of the running thread's continuation (`$continuation-link`, `$continuation-stack-length`, undocumented primitives confined to `(vhc runtime prims)`), and raises `StackOverflow` in the thread as an async exception when the total exceeds the limit. The check is periodic, so a thread may overshoot by one time slice; the default is GHC's 80% of physical memory. S4 measures the cost and checks that the chain of a one-shot continuation may be walked (clarifies D65). Rejected: no limit, `StackOverflow` never raised (programs and tests that catch it would differ) |
 | D126 | Consistency pass after D107–D125 (2026-11-12). One point of substance: the stack limit (D125) is checked at timer expiry, so the timer is armed even in a program with one thread; D93's fallback (arm it only when a second thread exists) now requires another trigger for the stack check, decided with S4. The stack limit is scheduled in M4, and the portable variant of `(vhc runtime prims)` does not enforce it (its primitives have no portable equivalent). The `errno` transfer around foreign calls (D115) joins the list of what is behind a runtime procedure under D77, since its cache is per capability. §11 gains two rows (deadlock without signal handlers, D107; the periodic stack check, D125) and its RTS-options row mentions the heap-profile options (D121). The rest are wording alignments (`:reload` and surviving threads, D111; `with-interrupts-disabled` for the atomic primops, D109; the REPL's checked level in §9.1; rule reuse and recording, D118; the scope of per-module specialization in §9.3, D95; start-up in open question 1, D100) and missing amendment notes in the log (qualifies D93) |
 | D127 | (Amended by D128: deferred constraints restated, `or` retyped, typed quotes, list and pair patterns, `opt(bool)` rejected where it is visible.) Scheme-checker gaps of open question 2 settled. (a) Pairs: a built-in `pair(α, β)` with `pair`, `fst`, `snd`; `cons`, `car`, `cdr` are on lists only; association lists are `list(pair(κ, ν))`. (b) `opt(τ)` is built with `some` (identity) and `none` (`#f`); the literal `#f` is always `bool`; `opt(bool)` and the like are not rejected (a style rule only); the primitives that return an `opt` are listed, plus `hashtable-lookup`. (c) Opaque `void` for `when`, `unless`, `set!` and side-effecting primitives; one-armed `if`, and `cond`/`case` without `else`, are rejected. (d) Tests are `bool` or `opt(τ)`, through a deferred constraint `test(α)` that defaults to `bool`; refinement on variables only, through `not`, `and`, `or`, `if`, `when`, `unless`, `cond` (earlier clauses failed) and `=>`; never on a `set!` variable. (e) `guard`: the handler variable is a `condition` (`raise` takes conditions only; Haskell exceptions are caught through the runtime, never with `guard`), clauses typed as `cond`'s, one result type. (f) `match`: nested positional patterns over `chr_type` constructors, nullary constructors in parens, `_`, an optional checked `else`; ML-style exhaustiveness and redundancy errors. (g) `'sym : symbol`, `'() : list(α)`; only compound quotes and quasiquote are `datum`; `,x` also takes atoms. `case` keys and scrutinee have one type. The trusted names live in `(vhc std)` (extends D36, D89). Rejected: an opaque association-list type (no local zips), `#f` as both `bool` and `none` (a deferred, overloaded literal), `match` without a catch-all (boilerplate on large AST types), flat patterns only, rejecting `opt(bool)` (needs a qualified type carried by type schemes, as `(define (f x d) (or (some x) d))` has type `α α → α`) |
-| D128 | (Point (o) extended by D129: port-read wrappers, two more `datum` readers.) Review of the Scheme-checker (§2.3) for soundness, simplicity and idiomatic Scheme. (a) No graduality: types are unified, `any` is an ordinary opaque type whose only way in and out is `unsafe-cast : α → β` in `(vhc std)`; no project function has a declared signature. With YCHR's rule ("`any` never binds a variable") and inferred signatures, a variable that met `any` stayed unbound and was generalized, so the hole spread to every caller without a trace. (b) The guarantee and what it rests on are stated (primitive signatures, macro rules, schema, values from CHR, `unsafe-cast`). (c) Generalization: per group of mutually recursive top-level definitions; only a `define` of a `lambda`, `case-lambda`, literal or quote without a vector, that is never `set!` (ML's value restriction does not cover assignable variables); local bindings are never generalized; other top-level variables are solved by the end of the library. (d) `values(…)` is a result, not a type: only a result variable is solved to it, inside its top-level group. (e) The subset is closed: an unlisted form is an error, never a call; private records only at top level, with `fields` and `sealed`; "private" means not shared between components, and the record may be exported. (f) Deferred constraints are lists of alternatives, dropped when they cannot unify, applied when one is left, defaulted to the first at the end of the top-level group (at the end of the library when they mention an environment variable, and their variables are then not generalized; `value-of` has no default). `test(α, β)` gains the refined type, so a non-`bool` use picks `opt`; an `or` in a test position only tests its arguments; elsewhere it has the type of its last argument, with one `or-arg` constraint per earlier argument (the recursive `(or (search l) (search r))` no longer hits an occurs check). (g) Rest types and per-count signatures belong to names; as a value a name takes one signature (`value-of`); a `case-lambda` or rest `lambda` is always bound to a name. `apply` forwards to a rest type; `format`, `printf` and `error` take extra arguments of any types, so a project wrapper around them takes extra arguments of one type. (h) `quote` builds typed data (`list`, `pair`, `vector`, one element type), quasiquote always builds a `datum`. (i) `(assert t)` refines the rest of its body. (j) `match` also takes `()`, `(cons p q)` and `(pair p q)`. (k) An `opt` of `bool`, `opt`, `datum` or `any` is refused: a side condition posted wherever an `opt(τ)` arises, which also drops deferred alternatives; a lint, not a soundness rule, and not kept in generalized types (so not seen inside a polymorphic function). (l) Schema types: Scheme's types are `opaque_type`s of one YCHR module, `scheme`, taken by name as the checker's built-in types; `int` and `float` are `number`; a `type_name` field is an error; a `fun(…)` field holds a Scheme procedure, so only in types that never enter CHR; the schema lists every constructor; an opaque `symbol` joins and compares with `==` in CHR, and a wired-in name comes from a host call behind a function, never from a literal (§12, requirement 10, added: imports for host calls); the store indexes symbols, numbers, strings, booleans and ground terms only. (m) `C-field` and `C-with-field` have a type only on a type with one constructor (the generated accessors are unchecked). (n) A binding with a name the checker reads as syntax (a form or its keywords, a project macro, a constructor in scope, a primitive with a rule of its own) is an error, pattern variables included. (o) `(vhc std)` gains `some?` and checked readers of `datum` (the checker's driver reads s-expressions). (p) The primitives that mutate a pair, and `make-vector` and `make-list` without a fill value, have no signature; a parameter is never called with an argument; `raise` and `error` return a result variable; a nested quasiquote and a quasiquoted vector are errors. Amends D36, D71, D89, D127. Rejected: requiring `void` for every expression of a body but the last (too far from Scheme habit) |
-| D129 | `(vhc std)` for M0. The port-read wrappers: `get-char-opt`, `lookahead-char-opt : textual_port → opt(char)`; `get-line-opt : textual_port → opt(string)`; `get-u8-opt : binary_port → opt(number)`; `get-datum/eof : textual_port → datum` with `eof-datum? : datum → bool` (a `datum` can be `#f`, so not an `opt`: the EOF object comes back as a `datum`, and every `datum` reader gives `none` on it); `get-annotated-datum-opt : textual_port sfd number → values(opt(annotation), number)`, because Chez's `get-datum/annotations` takes a source-file descriptor and a character position and returns the next position; `read-file->string : string → string` (UTF-8, `""` for an empty file, a leading BOM dropped). Two more `datum` readers: `datum-annotation : datum → opt(annotation)`, since an annotated datum mixes annotations and bare data (`'x` reads as `quote` applied to an annotation, the `quote` bare); `datum-vector : datum → opt(vector(datum))`, for quoted vectors. `hashtable-lookup` gives `#f` on a miss, so a table read with it must not store values that can be `#f`. Extends D128 (o). Rejected: `get-annotated-datum-opt : textual_port → opt(annotation)` (it would need hidden state for the position), the next position read from the annotation's source object (Chez does not document it) |
+| D128 | (Point (o) extended by D129: port-read wrappers, two more `datum` readers. Point (c) extended by D134: groups, and a `set!` anywhere in the library.) Review of the Scheme-checker (§2.3) for soundness, simplicity and idiomatic Scheme. (a) No graduality: types are unified, `any` is an ordinary opaque type whose only way in and out is `unsafe-cast : α → β` in `(vhc std)`; no project function has a declared signature. With YCHR's rule ("`any` never binds a variable") and inferred signatures, a variable that met `any` stayed unbound and was generalized, so the hole spread to every caller without a trace. (b) The guarantee and what it rests on are stated (primitive signatures, macro rules, schema, values from CHR, `unsafe-cast`). (c) Generalization: per group of mutually recursive top-level definitions; only a `define` of a `lambda`, `case-lambda`, literal or quote without a vector, that is never `set!` (ML's value restriction does not cover assignable variables); local bindings are never generalized; other top-level variables are solved by the end of the library. (d) `values(…)` is a result, not a type: only a result variable is solved to it, inside its top-level group. (e) The subset is closed: an unlisted form is an error, never a call; private records only at top level, with `fields` and `sealed`; "private" means not shared between components, and the record may be exported. (f) Deferred constraints are lists of alternatives, dropped when they cannot unify, applied when one is left, defaulted to the first at the end of the top-level group (at the end of the library when they mention an environment variable, and their variables are then not generalized; `value-of` has no default). `test(α, β)` gains the refined type, so a non-`bool` use picks `opt`; an `or` in a test position only tests its arguments; elsewhere it has the type of its last argument, with one `or-arg` constraint per earlier argument (the recursive `(or (search l) (search r))` no longer hits an occurs check). (g) Rest types and per-count signatures belong to names; as a value a name takes one signature (`value-of`); a `case-lambda` or rest `lambda` is always bound to a name. `apply` forwards to a rest type; `format`, `printf` and `error` take extra arguments of any types, so a project wrapper around them takes extra arguments of one type. (h) `quote` builds typed data (`list`, `pair`, `vector`, one element type), quasiquote always builds a `datum`. (i) `(assert t)` refines the rest of its body. (j) `match` also takes `()`, `(cons p q)` and `(pair p q)`. (k) An `opt` of `bool`, `opt`, `datum` or `any` is refused: a side condition posted wherever an `opt(τ)` arises, which also drops deferred alternatives; a lint, not a soundness rule, and not kept in generalized types (so not seen inside a polymorphic function). (l) Schema types: Scheme's types are `opaque_type`s of one YCHR module, `scheme`, taken by name as the checker's built-in types; `int` and `float` are `number`; a `type_name` field is an error; a `fun(…)` field holds a Scheme procedure, so only in types that never enter CHR; the schema lists every constructor; an opaque `symbol` joins and compares with `==` in CHR, and a wired-in name comes from a host call behind a function, never from a literal (§12, requirement 10, added: imports for host calls); the store indexes symbols, numbers, strings, booleans and ground terms only. (m) `C-field` and `C-with-field` have a type only on a type with one constructor (the generated accessors are unchecked). (n) A binding with a name the checker reads as syntax (a form or its keywords, a project macro, a constructor in scope, a primitive with a rule of its own) is an error, pattern variables included. (o) `(vhc std)` gains `some?` and checked readers of `datum` (the checker's driver reads s-expressions). (p) The primitives that mutate a pair, and `make-vector` and `make-list` without a fill value, have no signature; a parameter is never called with an argument; `raise` and `error` return a result variable; a nested quasiquote and a quasiquoted vector are errors. Amends D36, D71, D89, D127. Rejected: requiring `void` for every expression of a body but the last (too far from Scheme habit) |
+| D129 | `(vhc std)` for M0. The port-read wrappers: `get-char-opt`, `lookahead-char-opt : textual_port → opt(char)`; `get-line-opt : textual_port → opt(string)`; `get-u8-opt : binary_port → opt(number)`; `get-datum/eof : textual_port → datum` with `eof-datum? : datum → bool` (a `datum` can be `#f`, so not an `opt`: the EOF object comes back as a `datum`, and every `datum` reader gives `none` on it); `get-annotated-datum-opt : textual_port sfd number → values(opt(annotation), number)`, because Chez's `get-datum/annotations` takes a source-file descriptor and a character position and returns the next position; `read-file->string : string → string` (UTF-8, `""` for an empty file, a leading BOM dropped). Two more `datum` readers: `datum-annotation : datum → opt(annotation)`, since an annotated datum mixes annotations and bare data (`'x` reads as `quote` applied to an annotation, the `quote` bare); `datum-vector : datum → opt(vector(datum))`, for quoted vectors. `hashtable-lookup` gives `#f` on a miss, so a table read with it must not store values that can be `#f`. Extends D128 (o). Rejected: `get-annotated-datum-opt : textual_port → opt(annotation)` (it would need hidden state for the position), the next position read from the annotation's source object (Chez does not document it) (amended 2026-11-14: `lexical-error-position : condition → opt(number)`, the reader position of a syntax error, from Chez's undocumented `$src-condition`, so the checker's reader reports it as a `diag`; `path->sfd : string → sfd`, a source-file descriptor with checksum 0, so the checker's reader needs no file I/O and no `bytevector` type) |
 | D130 | YCHR modules of the project. The file name is the module name, and module names are unique over the whole repo, since the schema keys types as `M:T`. The generated libraries use YCHR's ground default name, `(ychr ground-types M)` (§12, requirements 2 and 9), in `build/gen`. The checker's CHR program is `(ychr generated checker)`, built with `--import (only (checker hosts) vhc_log)` (§12, requirement 10). Rejected: project library names through `--library` (module → library → schema stays a plain function of the module name) |
+| D131 | A generated library is imported whole, as `(prefix (ychr ground-types M) p:)`: no `only`, `except` or `rename` on it, and the checker rejects them. `match` (§2.3) finds the predicate `C?` next to the constructor `C`, so with `rename`, or `only` without `C?`, it is unbound or silently bound to another name (Chez's `vector?`). Narrows §2.3, which allowed every R6RS import form |
+| D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
+| D133 | (Extended by D134: `set!` of a name a record makes is an error. Narrowed by D135: no unbound names in a library with a missing or bad import.) Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). In a quasiquote, `quote` is data (`` `(quote ,s) `` unquotes `s`). `define-record-type` takes `NAME` or `(NAME CTOR PRED)`. Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value, a record field named twice, a `fields` or `sealed` clause twice, any vector in a quasiquote template, `,@x` as the whole template, a binding (a pattern variable included) named `C?` for a constructor `C` in scope (a `match` inside it would take it as `C`'s test). Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
+| D134 | (Amended by D135: a chased library that doesn't read or has a bad header shows its own diags.) Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Library order (§2.3): only project libraries are checked; the name follows the path (suffix rule); a name defined twice is an error; an imported project library is found under the roots and checked too; libraries are sorted by imports with the same SCC code, and a cycle gives one `import_cycle` with notes, as GHC's `findCycle` (a shortest cycle through the first library). Rejected: a recursive flag per group (HM doesn't need one); an error for an imported project library that was not given (in M0 interfaces live only in memory, so `checker/ast.sls` alone could never be typed) |
+| D135 | The driver (§2.3). Many files per run: a directory means every `*.sls` under it, dot-names skipped, symlinks to directories not followed (no loops). Paths are normalized (empty and `.` parts dropped), the given ones and those found under the roots, so `./a/b.sls`, `a//b.sls` and `a/b.sls` are one file; absolute and relative paths, `..` and symlinks are not unified. Files are read in sorted order. Library order and the scopes get the same roots; the scopes see the headers library order keeps (the first of a name) plus the given non-project headers (the first of a name, no diag). A chased library that doesn't read or has a bad header shows its own diags. The AST step runs after scope errors, but a library with a `missing_library` or any `bad_import` diag gets no `unbound_name` diags (one simple rule, even for a bad import that drops nothing). Diags of all files are sorted by file, line, col (stable), printed GCC-style as `path:line:col: error\|warning: message`, each note on its own `path:line:col: note: message` line after its diag. Dumps go to stdout, for the given libraries only. Exit 0 (no errors), 1 (errors), 2 (usage, missing path, bad schema dir, unreadable or non-UTF-8 file, internal error); on a 2 from an unreadable file no diags are printed. Narrows D133 (unbound names); amends D134 (diags of a chased library). Rejected: no notes until S04 (the cycle and "first defined here" notes are the useful part); all unbound names after a bad import (noise: they may come from the dropped import); no AST step after scope errors (hides body errors); resolving `..` by hand (wrong with symlinks); following directory symlinks (loops give the same files under ever longer paths) |
 
 
 

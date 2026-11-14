@@ -1,0 +1,5 @@
+tests/checker/fail/syntax-quasiquote.sls:6:26: error: a nested quasiquote is not supported
+tests/checker/fail/syntax-quasiquote.sls:8:23: error: a vector in a quasiquote is not supported
+tests/checker/fail/syntax-quasiquote.sls:10:34: error: ,@ after a dot is not supported: write (a ,@xs)
+tests/checker/fail/syntax-quasiquote.sls:12:30: error: ,@ must be an item of a list
+tests/checker/fail/syntax-quasiquote.sls:14:32: error: expected (unquote EXPR)

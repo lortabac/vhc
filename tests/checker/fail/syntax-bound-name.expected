@@ -1,0 +1,10 @@
+tests/checker/fail/syntax-bound-name.sls:8:14: error: when can't be bound: it is syntax
+tests/checker/fail/syntax-bound-name.sls:11:14: error: not can't be bound: the checker has a rule for it
+tests/checker/fail/syntax-bound-name.sls:15:12: error: else can't be bound: it is syntax
+tests/checker/fail/syntax-bound-name.sls:20:18: error: sh:red can't be bound: it is a constructor
+tests/checker/fail/syntax-bound-name.sls:23:22: error: sh:dot? can't be bound: match uses it as a test
+tests/checker/fail/syntax-bound-name.sls:28:18: error: sh:red? can't be bound: match uses it as a test
+tests/checker/fail/syntax-bound-name.sls:31:17: error: _ can't be bound: it is syntax
+tests/checker/fail/syntax-bound-name.sls:33:18: error: => can't be bound: it is syntax
+tests/checker/fail/syntax-bound-name.sls:35:23: error: fields can't be bound: it is syntax
+tests/checker/fail/syntax-bound-name.sls:38:12: error: match can't be bound: it is syntax

@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-renamed.sls:7:5: error: if needs an else arm
+tests/checker/fail/syntax-renamed.sls:10:6: error: if is not bound

@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-quote.sls:7:25: error: expected (quote DATUM)
+tests/checker/fail/syntax-quote.sls:9:24: error: expected (quote DATUM)
+tests/checker/fail/syntax-quote.sls:11:17: error: quote a vector literal: '#(...)
+tests/checker/fail/syntax-quote.sls:13:17: error: () is not an expression: write '()

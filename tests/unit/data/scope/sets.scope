@@ -1,0 +1,10 @@
+value = primitive r6rs:=
+value d:f library (tests unit data scope dep) f
+value d:value library (tests unit data scope dep) g
+value l:find-pair primitive assq
+value l:memq primitive memq
+value r6rs:= primitive r6rs:=
+value remove primitive remove
+value remp primitive remp
+value remq primitive remq
+value remv primitive remv

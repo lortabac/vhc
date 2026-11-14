@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-missing-import.sls:5:18: error: library (tests checker fail nosuch) not found
+tests/checker/fail/syntax-missing-import.sls:8:5: error: if needs an else arm

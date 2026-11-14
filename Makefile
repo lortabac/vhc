@@ -5,6 +5,7 @@ TIMEOUT ?= timeout -k 10
 BUILD_TIMEOUT ?= 600
 TEST_TIMEOUT ?= 600
 GEN_TIMEOUT ?= 120
+CHECK_TIMEOUT ?= 300
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -70,10 +71,10 @@ test: build
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
-# Not bin/vhc-check on purpose: it prints ok but checks nothing yet, so
-# this would look green.
-check:
-	@echo "checker not built yet" >&2; exit 1
+# Runs the checker on the checked set (spec §2.3, The driver).
+# Calls $(SCHEME), not the shebang, so make SCHEME=... works.
+check: build
+	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check checker tests/sample vhc
 
 ci: build test
 

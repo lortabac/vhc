@@ -1,0 +1,110 @@
+(library "tests/unit/data/ast/quote.sls"
+  (at 2 10 (tests unit data ast quote))
+  ((at 3 11 q) (at 3 13 qq))
+  ((at 4 11 (i_library (rnrs))))
+  ((at 6 3
+     (top_define
+       (bind
+         (at 6 12 q)
+         (at 6 3
+           (e_lambda
+             (formals () no_rest)
+             (body ()
+               ((at 7 5
+                  (e_call
+                    (at 7 6 (e_var list (ref_global o_primitive list)))
+                    ((at 7 11 (e_quote (at 7 12 (q_symbol a))))
+                     (at 7 14 (e_quote (at 7 14 (q_number 1))))
+                     (at 7 16 (e_quote (at 7 16 (q_string "s"))))
+                     (at 7 20 (e_quote (at 7 20 (q_char #\c))))
+                     (at 7 24 (e_quote (at 7 24 (q_bool #t))))
+                     (at 7 27
+                       (e_quote
+                         (at 7 28
+                           (q_list ((at 7 29 (q_number 1)) (at 7 31 (q_number 2)))))))
+                     (at 7 34
+                       (e_quote
+                         (at 7 35 (q_pair (at 7 36 (q_symbol a)) (at 7 40 (q_symbol b))))))
+                     (at 7 43
+                       (e_quote
+                         (at 7 44
+                           (q_pair
+                             (at 7 45 (q_symbol a))
+                             (at 7 47
+                               (q_pair (at 7 47 (q_symbol b)) (at 7 51 (q_symbol c))))))))
+                     (at 7 54
+                       (e_quote
+                         (at 7 55
+                           (q_vector ((at 7 57 (q_number 1)) (at 7 59 (q_symbol x)))))))
+                     (at 7 62 (e_quote (at 7 63 (q_list ()))))))))))))))
+   (at 9 3
+     (top_define
+       (bind
+         (at 9 12 qq)
+         (at 9 3
+           (e_lambda
+             (formals ((at 9 15 x) (at 9 17 xs)) no_rest)
+             (body ()
+               ((at 10 5
+                  (e_call
+                    (at 10 6 (e_var list (ref_global o_primitive list)))
+                    ((at 10 11
+                       (e_quasiquote
+                         (at 10 12
+                           (qq_unquote (at 10 13 (e_var x (ref_local (loc 9 15))))))))
+                     (at 10 15 (e_quasiquote (at 10 16 (qq_datum (a b)))))
+                     (at 10 22
+                       (e_quasiquote
+                         (at 10 23
+                           (qq_list
+                             ((at 10 24 (qq_elem (at 10 24 (qq_datum a))))
+                              (at 10 26
+                                (qq_elem
+                                  (at 10 26
+                                    (qq_unquote
+                                      (at 10 27 (e_var x (ref_local (loc 9 15)))))))))
+                             (at 10 23 (qq_datum ()))))))
+                     (at 10 30
+                       (e_quasiquote
+                         (at 10 31
+                           (qq_list
+                             ((at 10 32 (qq_elem (at 10 32 (qq_datum a))))
+                              (at 10 34
+                                (qq_splice (at 10 36 (e_var xs (ref_local (loc 9 17))))))
+                              (at 10 39 (qq_elem (at 10 39 (qq_datum b)))))
+                             (at 10 31 (qq_datum ()))))))
+                     (at 10 42
+                       (e_quasiquote
+                         (at 10 43
+                           (qq_list
+                             ((at 10 44 (qq_elem (at 10 44 (qq_datum a)))))
+                             (at 10 48
+                               (qq_unquote (at 10 49 (e_var x (ref_local (loc 9 15))))))))))
+                     (at 10 52
+                       (e_quasiquote
+                         (at 10 53
+                           (qq_list
+                             ((at 10 54 (qq_elem (at 10 54 (qq_datum quote))))
+                              (at 10 60
+                                (qq_elem
+                                  (at 10 60
+                                    (qq_unquote
+                                      (at 10 61 (e_var x (ref_local (loc 9 15)))))))))
+                             (at 10 53 (qq_datum ()))))))
+                     (at 10 64
+                       (e_quasiquote
+                         (at 10 65
+                           (qq_list
+                             ((at 10 66 (qq_elem (at 10 66 (qq_datum a))))
+                              (at 10 68
+                                (qq_elem
+                                  (at 10 68
+                                    (qq_list
+                                      ((at 10 69 (qq_elem (at 10 69 (qq_datum b))))
+                                       (at 10 71
+                                         (qq_elem
+                                           (at 10 71
+                                             (qq_unquote
+                                               (at 10 72 (e_var x (ref_local (loc 9 15)))))))))
+                                      (at 10 68 (qq_datum ())))))))
+                             (at 10 77 (qq_datum c))))))))))))))))))

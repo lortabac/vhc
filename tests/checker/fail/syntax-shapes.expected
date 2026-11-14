@@ -1,0 +1,14 @@
+tests/checker/fail/syntax-shapes.sls:6:15: error: expected (lambda FORMALS BODY ...)
+tests/checker/fail/syntax-shapes.sls:8:24: error: a parameter must be a name
+tests/checker/fail/syntax-shapes.sls:10:21: error: expected (let ([NAME EXPR] ...) BODY ...)
+tests/checker/fail/syntax-shapes.sls:12:15: error: expected (let NAME ([NAME EXPR] ...) BODY ...)
+tests/checker/fail/syntax-shapes.sls:14:30: error: a parameter must be a name
+tests/checker/fail/syntax-shapes.sls:16:23: error: expected (guard (NAME CLAUSE ...) BODY ...)
+tests/checker/fail/syntax-shapes.sls:18:32: error: expected (parameterize ([PARAM EXPR] ...) BODY ...)
+tests/checker/fail/syntax-shapes.sls:20:17: error: expected (set! NAME EXPR)
+tests/checker/fail/syntax-shapes.sls:22:17: error: expected (assert EXPR)
+tests/checker/fail/syntax-shapes.sls:24:15: error: expected (when TEST EXPR ...)
+tests/checker/fail/syntax-shapes.sls:26:3: error: a curried define is not supported
+tests/checker/fail/syntax-shapes.sls:28:13: error: expected (case-lambda [FORMALS BODY ...] ...)
+tests/checker/fail/syntax-shapes.sls:30:15: error: expected (let* ([NAME EXPR] ...) BODY ...)
+tests/checker/fail/syntax-shapes.sls:32:17: error: expected (set! NAME EXPR)

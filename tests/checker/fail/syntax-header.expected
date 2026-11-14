@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-header.sls:2:44: error: library versions are not supported
+tests/checker/fail/syntax-header.sls:3:13: error: rename in export is not supported
+tests/checker/fail/syntax-header.sls:3:28: error: f is exported twice
+tests/checker/fail/syntax-header.sls:3:11: note: first exported here

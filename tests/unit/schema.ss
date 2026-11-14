@@ -1,5 +1,5 @@
-;;; The schemas of scheme, sx and check_diag, as the checker will read
-;;; them.
+;;; The schemas of scheme, sx, check_diag, scope and check_schema, as the
+;;; checker will read them.
 (import (chezscheme) (tests harness))
 
 (define (schema-path m)
@@ -49,9 +49,12 @@
 
 (define diag-s (read-schema 'check_diag))
 
+(define scope-s (read-schema 'scope))
+
 (check-header! 'scheme scheme-s)
 (check-header! 'sx sx-s)
 (check-header! 'check_diag diag-s)
+(check-header! 'scope scope-s)
 
 ;;; scheme
 
@@ -70,6 +73,7 @@
                 (library library)
                 (import_set i_library i_only i_except i_prefix i_rename)
                 (renaming renaming)
+                (origin o_primitive o_std o_match o_library o_schema)
                 (top top_define top_record top_expr)
                 (bind bind)
                 (record_def record_def)
@@ -78,6 +82,7 @@
                 (body body)
                 (formals formals)
                 (rest no_rest rest)
+                (ref ref_local ref_global)
                 (expr e_var e_quote e_quasiquote e_call e_lambda e_case_lambda
                       e_let e_let_star e_letrec e_named_let e_let_values
                       e_let_star_values e_begin e_if e_cond e_case e_when e_unless
@@ -93,13 +98,28 @@
                 (quoted q_symbol q_number q_string q_char q_bool q_list q_pair
                         q_vector)
                 (qq qq_datum qq_unquote qq_list)
-                (qq_item qq_elem qq_splice))
+                (qq_item qq_elem qq_splice)
+                (group group))
               (type-ctor-names sx-s))
-(check-equal! "e_var field" '((field name scheme:symbol))
+(check-equal! "group fields"
+              '((field tops (list (sx:at sx:top))) (field assigned (list scheme:symbol)))
+              (ctor-fields (ctor sx-s 'group)))
+(check-equal! "e_var fields" '((field name scheme:symbol) (field ref sx:ref))
               (ctor-fields (ctor sx-s 'e_var)))
 (check-equal! "at fields" '((field loc sx:loc) (field node N))
               (ctor-fields (ctor sx-s 'at)))
 (check-equal! "sx fields are labelled" '() (map cadr (unlabelled sx-s)))
+(check-equal! "ref fields"
+              '(((field binder sx:loc))
+                ((field origin sx:origin) (field name scheme:symbol)))
+              (list (ctor-fields (ctor sx-s 'ref_local))
+                    (ctor-fields (ctor sx-s 'ref_global))))
+(check-equal! "p_con fields"
+              '((field name scheme:symbol) (field module scheme:symbol)
+                (field con scheme:symbol) (field args (list (sx:at sx:pat))))
+              (ctor-fields (ctor sx-s 'p_con)))
+(check-equal! "o_library field" '((field name (list scheme:symbol)))
+              (ctor-fields (ctor sx-s 'o_library)))
 
 ;;; check_diag
 
@@ -107,3 +127,38 @@
 (check-equal! "diag loc field" '(field loc sx:loc)
               (find (lambda (f) (eq? (cadr f) 'loc)) (ctor-fields (ctor diag-s 'diag))))
 (check-equal! "check_diag fields are labelled" '() (map cadr (unlabelled diag-s)))
+
+;;; scope
+
+(check-equal! "scope types and constructors"
+              '((header header)
+                (binding binding)
+                (con con)
+                (lib_kind k_chez k_rnrs k_std k_match k_ground k_trusted k_project))
+              (type-ctor-names scope-s))
+(check-equal! "header fields"
+              '((field file string)
+                (field name (sx:at (list scheme:symbol)))
+                (field exports (list (sx:at scheme:symbol)))
+                (field imports (list (sx:at sx:import_set)))
+                (field body (list syn:syn)))
+              (ctor-fields (ctor scope-s 'header)))
+(check-equal! "binding origin field" '(field origin sx:origin)
+              (car (ctor-fields (ctor scope-s 'binding))))
+(check-equal! "scope fields are labelled" '() (map cadr (unlabelled scope-s)))
+
+;;; check_schema
+
+(define check-schema-s (read-schema 'check_schema))
+
+(check-header! 'check_schema check-schema-s)
+(check-equal! "check_schema types and constructors"
+              '((schema schema)
+                (schema_type st_opaque st_algebraic)
+                (schema_ctor schema_ctor)
+                (schema_field labelled unlabelled))
+              (type-ctor-names check-schema-s))
+(check-equal! "labelled fields" '((field label scheme:symbol) (field type scheme:datum))
+              (ctor-fields (ctor check-schema-s 'labelled)))
+(check-equal! "check_schema fields are labelled" '()
+              (map cadr (unlabelled check-schema-s)))

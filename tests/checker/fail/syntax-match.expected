@@ -1,0 +1,8 @@
+tests/checker/fail/syntax-match.sls:8:8: error: expected (C P ...) or else
+tests/checker/fail/syntax-match.sls:12:8: error: expected (C P ...) or else
+tests/checker/fail/syntax-match.sls:16:7: error: else must be the last clause
+tests/checker/fail/syntax-match.sls:21:9: error: list is not a constructor
+tests/checker/fail/syntax-match.sls:26:9: error: sh:triangle is not a constructor
+tests/checker/fail/syntax-match.sls:31:20: error: a is bound twice
+tests/checker/fail/syntax-match.sls:31:18: note: first bound here
+tests/checker/fail/syntax-match.sls:34:5: error: match needs at least one clause

@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-import.sls:5:18: error: library (rnrs nosuch) not found
+tests/checker/fail/syntax-import.sls:5:32: error: (ychr var) is not available to checked code
+tests/checker/fail/syntax-import.sls:5:43: error: cdr is imported twice, as two different things
+tests/checker/fail/syntax-import.sls:5:11: note: first imported here

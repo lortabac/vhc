@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-export.sls:3:13: error: missing is exported but not defined here
+tests/checker/fail/syntax-export.sls:3:21: error: car is imported: re-exports are not supported

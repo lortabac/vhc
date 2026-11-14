@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-read-trailing.sls:8:1: error: data after the library form

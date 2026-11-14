@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-read-label.sls:6:16: error: #<n>= mark syntax is not allowed in #!r6rs mode
