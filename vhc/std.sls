@@ -16,7 +16,9 @@
     datum-vector datum-annotation datum-null? datum-true? datum-false?
     ;; Ports
     get-char-opt lookahead-char-opt get-line-opt get-u8-opt
-    get-datum/eof eof-datum? get-annotated-datum-opt read-file->string)
+    get-datum/eof eof-datum? get-annotated-datum-opt read-file->string
+    ;; Source positions
+    lexical-error-position path->sfd)
   (import (chezscheme))
 
   #| Note [Values that can be #f]
@@ -126,7 +128,8 @@
 
   ;; get-datum/eof : textual_port → datum. The datum may be the EOF
   ;; object: test it with eof-datum? first. Not an opt, see Note [Values
-  ;; that can be #f]. Chez also reads the text #!eof as the end.
+  ;; that can be #f]. Chez also reads the text #!eof as the end, but
+  ;; in #!r6rs mode (how .sls files are read) it's a syntax error.
   (define (get-datum/eof port) (get-datum port))
 
   ;; eof-datum? : datum → bool. True on the EOF object.
@@ -137,8 +140,9 @@
   ;; Reads one datum with source info, as Chez's get-datum/annotations.
   ;; pos is the character position of the port in the file of sfd. The
   ;; second value is the position to pass to the next call. Positions
-  ;; count characters, not bytes. As for get-datum/eof, the text #!eof
-  ;; also ends the input. Raises on bad syntax.
+  ;; count characters, not bytes. Raises on bad syntax. As for
+  ;; get-datum/eof, #!eof ends the input, or is a syntax error in #!r6rs
+  ;; mode.
   (define (get-annotated-datum-opt port sfd pos)
     (let-values ([(x next) (get-datum/annotations port sfd pos)])
       (values (if (eof-object? x) none (some x)) next)))
@@ -156,4 +160,26 @@
       (guard (c [else (close-port p) (raise c)])
         (let ([s (get-string-all p)])
           (close-port p)
-          (if (eof-object? s) "" s))))))
+          (if (eof-object? s) "" s)))))
+
+  ;;; Source positions
+
+  ;; lexical-error-position : condition → opt(number). Where Chez's
+  ;; reader found a syntax error, as a reader position: the start of
+  ;; the bad token, or its end when Chez says so ("(1 . )" gives the
+  ;; end of the ")", just after it). none if c has no position.
+  ;; Uses $src-condition, a Chez internal: tests/unit/std.ss checks it.
+  (define (lexical-error-position c)
+    (let ([s (find ($primitive $src-condition?) (simple-conditions c))])
+      (if s
+          (let ([src (($primitive $src-condition-src) s)])
+            (cond
+              [(not (source-object? src)) none]
+              [(($primitive $src-condition-start) s) (some (source-object-bfp src))]
+              [else (some (source-object-efp src))]))
+          none)))
+
+  ;; path->sfd : string → sfd. A source-file descriptor for path, for
+  ;; get-annotated-datum-opt. Reads nothing: the checksum is 0, so
+  ;; locate-source can't use it.
+  (define (path->sfd path) (source-file-descriptor path 0)))

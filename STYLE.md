@@ -11,6 +11,11 @@ the code inside that subset, so the checker can do its job. The runtime is
 excluded from checking (or opt-in), and may break the checker rules where it
 has to.
 
+Test programs (`tests/**/*.ss`) are never checked. Only the formatting,
+naming and comment rules apply to them, not the ones that exist for the
+checker. The sample corpus (`tests/sample/`) is checked code: all rules
+apply.
+
 The checker isn't written yet. Its rules for pairs, `opt`, `void`,
 narrowing, `guard` and `match` are in `docs/spec.md` §2.3 (D127, D128).
 
@@ -393,7 +398,7 @@ there, and we don't need it: don't add `#!chezscheme` to get it.
     ;; Reporting
     lint-error->diagnostic)
   (import (chezscheme)
-          (prefix (vhc core types) core:)
+          (prefix (ychr ground-types core) core:)
           (vhc diagnostics))
 
   …)
@@ -402,9 +407,11 @@ there, and we don't need it: don't add `#!chezscheme` to get it.
 - The export list is the library's public contract. Keep it small and group
   it with comments. Everything else is private: no need for a naming trick.
 - Import `(chezscheme)` whole: we only target Chez.
-- Always import generated type libraries with `(prefix … x:)` (spec §10.2).
-  Their names clash with Chez (`make-error`, `error?`, `null?`) and with
-  each other, and Chez rejects a clashing import.
+- Always import generated type libraries whole, with `(prefix … x:)` (spec
+  §10.2, D131). Their names clash with Chez (`make-error`, `error?`,
+  `null?`) and with each other, and Chez rejects a clashing import. No
+  `only`, `except` or `rename` on them: `match` needs `x:C?` next to
+  `x:C`.
 - Import other project libraries open when their names already say where
   they come from, with a prefix when names are generic. Use `only` and
   `except` sparingly, `rename` almost never.
