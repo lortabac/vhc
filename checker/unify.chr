@@ -30,7 +30,7 @@
 % constraints, so such a check goes at its call site.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
-    fun instantiate/1, fun generalize/2
+    fun instantiate/1, fun generalize/2, fun arg_count_diag/3
 ]).
 :- use_module(scheme).
 :- use_module(sx).

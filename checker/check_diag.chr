@@ -33,7 +33,10 @@
                     ; type_mismatch
                     ; infinite_type
                     ; arg_count
-                    ; values_count.
+                    ; values_count
+                    ; no_type
+                    ; bad_field_type
+                    ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".
 :- chr_type note ---> note(loc :: loc, message :: string).

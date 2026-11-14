@@ -7,7 +7,7 @@
     ;; Tables
     sigs-for-library origin-sigs origin-special? library-module
     sig-table-library sig-table-origin sig-table-names sig-table-ref
-    sig-table-specials sig-table-facts)
+    sig-table-specials sig-table-facts sig-table-special-facts)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -486,6 +486,11 @@
   (define (sig-table-facts t)
     (map (lambda (e) (sg:make-sf_value (sig-table-origin t) (fst e) (snd e)))
          (sig-table-entries t)))
+
+  ;; A special fact for each special name of t, in file order.
+  (define (sig-table-special-facts t)
+    (map (lambda (name) (sg:make-sf_special (sig-table-origin t) name))
+         (sig-table-specials t)))
 
   ;; The table of the names with origin, or none. Schema names have no
   ;; table: see schema->sigs in (checker schema).

@@ -397,8 +397,20 @@
 (check-equal! "runtime: deep-deref" '("var → any")
               (real-text '(ychr runtime) 'deep-deref))
 (check-equal! "generated checker: check_library"
-              '("session sx:library var var → void")
-              (real-text '(ychr generated checker) 'checker:check_library/3))
+              '("session sx:library list(sx:group) var var → void")
+              (real-text '(ychr generated checker) 'checker:check_library/4))
+(check-equal! "generated checker: tell_sigs"
+              '("session list(sigs:sig_fact) → void")
+              (real-text '(ychr generated checker) 'sigs:tell_sigs/1))
+(check-equal! "special facts: chezscheme"
+              '(not values apply error format printf raise)
+              (map sg:sf_special-name
+                   (sig-table-special-facts (real-table '(chezscheme)))))
+(check! "special facts: origin"
+        (for-all (lambda (f) (sx:o_primitive? (sg:sf_special-origin f)))
+                 (sig-table-special-facts (real-table '(chezscheme)))))
+(check-equal! "special facts: none for std" '()
+              (sig-table-special-facts (real-table '(vhc std))))
 
 (define (origin-texts origin name)
   (let ([sigs (origin-sigs real origin name)])

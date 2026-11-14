@@ -1,0 +1,466 @@
+% Type inference for one library: walks its groups and infers the type
+% of every expression. checker.chr calls infer_groups from
+% check_library. Types are in ty.chr, unify and the diags in unify.chr.
+%
+% Note [Environment]
+% Two kinds of facts hold the types of names:
+% - top(O, N, [T]): a top-level define N of the library, O its
+%   o_library origin. Told for every name of a group before the group
+%   is inferred, so mutual recursion works. Kept to the end.
+% - rec_name(O, N): a name made by define-record-type. No type: each
+%   use gets a fresh one (Note [Holes]). Kept to the end.
+% - local(L, [T]): a local binder, by the loc of its name (the L of
+%   ref_local(L), see Note [Refs] in sx.chr). Dropped at the end of its
+%   group: see Note [Group end].
+% Imported names have sig, special and untyped_lib facts (Note
+% [Signature facts] in sigs.chr).
+% Types are lists, always [T] for now.
+% Inside a group a name has one type, unified at every use (no
+% polymorphic recursion).
+% A use is an event (lookup_local, lookup_global) with flat keys, not
+% a fact. The fact stays, the event goes. So when a variable in a fact
+% gets bound, the fact wakes, finds no event and stops: cheap. Never
+% make a rule wait only on a stored fact: CHR doesn't retry passive
+% occurrences.
+%
+% Note [Expected results]
+% infer(E, R): R is the result the context expects of E (GHC's Note
+% [ExpType]). A value position passes one(T). A position where any
+% result is fine (a body expression but the last, a top-level
+% expression, the children of a hole) passes a fresh _.
+% - A rule only unifies R (unify_res(R, ..., L)), never puts it in a
+%   type. Every t_fun built here has t_no_rest and a new_res() result.
+%   So generalize never meets an unbound res or rest_ty.
+% - new_res() makes the result of a new function type: a lambda body,
+%   a named let loop, a call through an unknown callee. It is one(_)
+%   for now.
+% - unify(Expected, Actual, Loc): the context's type first.
+% - Left to right: a call infers its callee, then the args against the
+%   parameter types, then unifies its result with R. So in
+%   (string-length (car xs)) with xs : list(number) the error is at
+%   (car xs). A lambda unifies its own type with R before its body, so
+%   the parameter types of the context flow in.
+% - After an argument count error the call's result is left alone.
+% - "no type for NAME" once per (origin, name), at the first use.
+% - Every scheme goes through instance/2: Note [Opt side conditions]
+%   in unify.chr.
+%
+% Note [Holes]
+% Forms and uses not typed yet. A hole infers its children with _ (so
+% errors inside still show and every binder gets a local fact) and
+% leaves its own result alone: any type fits it. By the feature that
+% will close it:
+% - generalization: a top-level name has one type in the whole
+%   library, not only in its group.
+% - conditionals, tests and parameters: if, cond, case, when, unless,
+%   and, or, set!, assert, parameterize. Tests (infer_test) are not
+%   bool yet. A call of a parameter(τ) value.
+% - typed quote: a quote other than an atom or '(). Unquote and splice
+%   in a quasiquote.
+% - per-count calls: a name with a rest type or several signatures
+%   used as a value; a call of a name with several signatures; rest
+%   lambda and case-lambda (formals get fresh types).
+% - special names (values, apply, error, raise, format, printf, not):
+%   as callee or as value, no type.
+% - multiple values: let-values and let*-values (formals fresh, value
+%   free).
+% - guard: the variable is fresh, clauses and body free.
+% - match: the subject is free, pattern variables are fresh. The arms
+%   share the result.
+% - records: every name of define-record-type gets a fresh type at
+%   each use (rec_name).
+% - interfaces: a library's interface is empty, and a name from a
+%   project library (untyped_lib) gets a fresh type and no diag.
+%
+% Note [Group end]
+% group_end runs after the last top of a group. For now it drops the
+% group's locals: no ref can reach them any more, but they hold
+% variables shared with the group's top types, which later groups bind.
+% Each binding would wake every dead local.
+:- module(infer, [infer_groups/2, top/3, local/2]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(check_diag).
+:- use_module(ty).
+:- use_module(ty_print).
+:- use_module(unify).
+:- use_module(sigs).
+:- use_module(library(lists)).
+
+%%% Groups
+
+% infer_groups(Self, Groups): infer the groups in order. Self is the
+% library's o_library origin.
+% infer_group, declare_tops, infer_tops, infer_top, group_end: the
+% steps of one group.
+% declare_record, declare_fields, fresh_top: the top facts of a group.
+% top(O, N, Tys), rec_name(O, N), local(L, Tys): see Note
+% [Environment].
+:- chr_constraint infer_groups(origin, list(group)),
+                  infer_group(origin, group),
+                  declare_tops(origin, list(at(top))),
+                  declare_record(origin, record_def),
+                  declare_fields(origin, list(at(rec_field))),
+                  fresh_top(origin, symbol),
+                  infer_tops(origin, list(at(top))),
+                  infer_top(origin, at(top)),
+                  group_end(group),
+                  top(origin, symbol, list(ty)),
+                  rec_name(origin, symbol),
+                  local(loc, list(ty)).
+
+groups_nil @ infer_groups(_, []) <=> true.
+groups_cons @ infer_groups(Self, [G | Gs]) <=>
+    infer_group(Self, G), infer_groups(Self, Gs).
+
+group @ infer_group(Self, group(Tops, Assigned)) <=>
+    declare_tops(Self, Tops),
+    infer_tops(Self, Tops),
+    group_end(group(Tops, Assigned)).
+
+decl_nil @ declare_tops(_, []) <=> true.
+decl_define @ declare_tops(Self, [at(_, top_define(bind(at(_, N), _))) | Ts]) <=>
+    fresh_top(Self, N), declare_tops(Self, Ts).
+decl_record @ declare_tops(Self, [at(_, top_record(Rd)) | Ts]) <=>
+    declare_record(Self, Rd), declare_tops(Self, Ts).
+decl_expr @ declare_tops(Self, [at(_, top_expr(_)) | Ts]) <=> declare_tops(Self, Ts).
+
+fresh_top @ fresh_top(Self, N) <=> Tys = [_], top(Self, N, Tys).
+
+% A hole: the names of a record have no type. See Note [Holes].
+record @ declare_record(Self, record_def(_, Ctor, Pred, Fields)) <=>
+    rec_name(Self, Ctor), rec_name(Self, Pred), declare_fields(Self, Fields).
+fields_nil @ declare_fields(_, []) <=> true.
+field_imm @ declare_fields(Self, [at(_, rec_field(_, Acc, immutable)) | Fs]) <=>
+    rec_name(Self, Acc), declare_fields(Self, Fs).
+field_mut @ declare_fields(Self, [at(_, rec_field(_, Acc, mutable(Mut))) | Fs]) <=>
+    rec_name(Self, Acc), rec_name(Self, Mut), declare_fields(Self, Fs).
+
+tops_nil @ infer_tops(_, []) <=> true.
+tops_cons @ infer_tops(Self, [T | Ts]) <=> infer_top(Self, T), infer_tops(Self, Ts).
+
+top_define @ top(Self, N, [T]) \
+             infer_top(Self, at(_, top_define(bind(at(_, N), V)))) <=>
+    infer(V, one(T)).
+top_lost @ infer_top(_, at(_, top_define(_))) <=>
+    panic("infer: a define with no top fact").
+top_record @ infer_top(_, at(_, top_record(_))) <=> true.
+top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
+
+% See Note [Group end].
+end_drop @ group_end(_) \ local(_, _) <=> true.
+end_done @ group_end(_) <=> true.
+
+%%% Variables
+
+% infer(E, R): infer E, whose context expects the result R. See Note
+% [Expected results].
+% lookup_local(Binder, Loc, R), lookup_global(O, N, Src, Loc, R): a use
+% at Loc, as an event. Src is the source name, for messages.
+% instance(Scheme, T): T is a fresh copy of Scheme.
+% no_type_seen(O, N): "no type for N" was reported.
+:- chr_constraint infer(at(expr), res),
+                  lookup_local(loc, loc, res),
+                  lookup_global(origin, symbol, symbol, loc, res),
+                  instance(ty, ty),
+                  no_type_seen(origin, symbol).
+
+var_local @ infer(at(L, e_var(_, ref_local(B))), R) <=> lookup_local(B, L, R).
+var_global @ infer(at(L, e_var(Src, ref_global(O, N))), R) <=>
+    lookup_global(O, N, Src, L, R).
+
+local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
+local_lost @ lookup_local(_, _, _) <=> panic("infer: a local ref with no local fact").
+
+global_top @ top(O, N, [T]) \ lookup_global(O, N, _, L, R) <=> unify_res(R, one(T), L).
+global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) |
+    instance(S, T), unify_res(R, one(T), L).
+% Holes: the use gets no type, and no diag. See Note [Holes].
+global_record @ rec_name(O, N) \ lookup_global(O, N, _, _, _) <=> true.
+global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
+global_special @ special(O, N) \ lookup_global(O, N, _, _, _) <=> true.
+global_untyped @ untyped_lib(Lib) \ lookup_global(o_library(Lib), _, _, _, _) <=> true.
+global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
+global_none @ lookup_global(O, N, Src, L, _) <=>
+    no_type_seen(O, N), report(no_type_diag(L, Src)).
+
+instance @ instance(S, T) <=> T is instantiate(S).
+
+%%% Calls
+
+% call_global(O, N, Src, FnLoc, Args, Loc, R): a call of a global name.
+% call_value(Fn, Args, Loc, R): a call of any other expression.
+% apply_fun(Fn, Args, FnLoc, Loc, R): a call of a function of type Fn.
+% infer_args(Args, Types): each arg against its type.
+% infer_rest(Args, T): each arg against T.
+% infer_free(Args): each arg against _.
+:- chr_constraint call_global(origin, symbol, symbol, loc, list(at(expr)), loc, res),
+                  call_value(at(expr), list(at(expr)), loc, res),
+                  apply_fun(ty, list(at(expr)), loc, loc, res),
+                  infer_args(list(at(expr)), list(ty)),
+                  infer_rest(list(at(expr)), ty),
+                  infer_free(list(at(expr))).
+
+call_name @ infer(at(L, e_call(at(FL, e_var(Src, ref_global(O, N))), Args)), R) <=>
+    call_global(O, N, Src, FL, Args, L, R).
+call_other @ infer(at(L, e_call(F, Args)), R) <=> call_value(F, Args, L, R).
+
+call_sig @ sig(O, N, [S]) \ call_global(O, N, _, FL, Args, L, R) <=>
+    instance(S, T), apply_fun(T, Args, FL, L, R).
+% Holes: see Note [Holes].
+call_sigs @ sig(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
+call_special @ special(O, N) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
+% Own names, untyped and unknown names: the callee as a value.
+call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
+    call_value(at(FL, e_var(Src, ref_global(O, N))), Args, L, R).
+
+call_value @ call_value(at(FL, E), Args, L, R) <=>
+    RF = one(TF),
+    infer(at(FL, E), RF),
+    apply_fun(TF, Args, FL, L, R).
+
+fun_ok @ apply_fun(t_fun(Ps, t_no_rest, Res), Args, _, L, R) <=>
+    same_length(Ps, Args) |
+    infer_args(Args, Ps), unify_res(R, Res, L).
+fun_count @ apply_fun(t_fun(Ps, t_no_rest, _), Args, _, L, _) <=>
+    report(arg_count_diag(L, length(Ps), length(Args))), infer_free(Args).
+rest_ok @ apply_fun(t_fun(Ps, t_rest(E), Res), Args, _, L, R) <=>
+    length(Args) >= length(Ps) |
+    N is length(Ps),
+    infer_args(take(N, Args), Ps), infer_rest(drop(N, Args), E), unify_res(R, Res, L).
+rest_count @ apply_fun(t_fun(Ps, t_rest(_), _), Args, _, L, _) <=>
+    report(min_count_diag(L, length(Ps), length(Args))), infer_free(Args).
+% A hole: see Note [Holes].
+param_call @ apply_fun(t_parameter(_), Args, _, _, _) <=> infer_free(Args).
+% A variable, or not a function: make it one, or report at the callee.
+fun_make @ apply_fun(F, Args, FL, L, R) <=>
+    Ts is fresh_tys(Args), Res is new_res(),
+    unify(t_fun(Ts, t_no_rest, Res), F, FL),
+    infer_args(Args, Ts), unify_res(R, Res, L).
+
+args_nil @ infer_args([], []) <=> true.
+args_cons @ infer_args([A | As], [P | Ps]) <=> infer(A, one(P)), infer_args(As, Ps).
+args_bad @ infer_args(_, _) <=> panic("infer: infer_args lengths differ").
+rest_nil @ infer_rest([], _) <=> true.
+rest_cons @ infer_rest([A | As], E) <=> infer(A, one(E)), infer_rest(As, E).
+free_nil @ infer_free([]) <=> true.
+free_cons @ infer_free([A | As]) <=> infer(A, _), infer_free(As).
+
+%%% Literals and quasiquote
+
+% infer_qq(Q), infer_qq_items(Items): the unquotes of a template.
+:- chr_constraint infer_qq(at(qq)), infer_qq_items(list(at(qq_item))).
+
+q_number @ infer(at(L, e_quote(at(_, q_number(_)))), R) <=>
+    unify_res(R, one(t_number), L).
+q_string @ infer(at(L, e_quote(at(_, q_string(_)))), R) <=>
+    unify_res(R, one(t_string), L).
+q_char @ infer(at(L, e_quote(at(_, q_char(_)))), R) <=>
+    unify_res(R, one(t_char), L).
+q_bool @ infer(at(L, e_quote(at(_, q_bool(_)))), R) <=>
+    unify_res(R, one(t_bool), L).
+q_symbol @ infer(at(L, e_quote(at(_, q_symbol(_)))), R) <=>
+    unify_res(R, one(t_symbol), L).
+q_nil @ infer(at(L, e_quote(at(_, q_list([])))), R) <=>
+    T = t_list(_), unify_res(R, one(T), L).
+% A hole: see Note [Holes].
+q_other @ infer(at(_, e_quote(_)), _) <=> true.
+
+qq @ infer(at(L, e_quasiquote(Q)), R) <=> unify_res(R, one(t_datum), L), infer_qq(Q).
+
+qq_datum @ infer_qq(at(_, qq_datum(_))) <=> true.
+% Unquote and splice are holes: see Note [Holes].
+qq_unquote @ infer_qq(at(_, qq_unquote(E))) <=> infer(E, _).
+qq_list @ infer_qq(at(_, qq_list(Items, Tail))) <=>
+    infer_qq_items(Items), infer_qq(Tail).
+qqi_nil @ infer_qq_items([]) <=> true.
+qqi_elem @ infer_qq_items([at(_, qq_elem(T)) | Is]) <=> infer_qq(T), infer_qq_items(Is).
+qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
+    infer(E, _), infer_qq_items(Is).
+
+%%% Lambda and binders
+
+% bind_names(Names, Types): a local per name, with its type.
+% bind_fresh(Names): a local per name, with a fresh type.
+% bind_rest(Rest): the same for a rest parameter, if any.
+% infer_binds(Binds): the locals of a let, then their values.
+% bind_binds(Binds, Types), infer_values(Binds, Types): the two halves.
+% infer_body(Body, R), infer_seq(Exprs, R): the last expression gets R.
+:- chr_constraint bind_names(list(at(symbol)), list(ty)),
+                  bind_fresh(list(at(symbol))),
+                  bind_rest(rest),
+                  infer_binds(list(at(bind))),
+                  bind_binds(list(at(bind)), list(ty)),
+                  infer_values(list(at(bind)), list(ty)),
+                  infer_body(body, res),
+                  infer_seq(list(at(expr)), res).
+
+lambda @ infer(at(L, e_lambda(formals(Fixed, no_rest), Body)), R) <=>
+    Ts is fresh_tys(Fixed), Res is new_res(),
+    unify_res(R, one(t_fun(Ts, t_no_rest, Res)), L),
+    bind_names(Fixed, Ts),
+    infer_body(Body, Res).
+
+names_nil @ bind_names([], []) <=> true.
+names_cons @ bind_names([at(BL, _) | Xs], [T | Ts]) <=>
+    local(BL, [T]), bind_names(Xs, Ts).
+names_bad @ bind_names(_, _) <=> panic("infer: bind_names lengths differ").
+fresh_nil @ bind_fresh([]) <=> true.
+fresh_cons @ bind_fresh([at(BL, _) | Xs]) <=>
+    Tys = [_], local(BL, Tys), bind_fresh(Xs).
+rest_none @ bind_rest(no_rest) <=> true.
+rest_name @ bind_rest(rest(X)) <=> bind_fresh([X]).
+
+% let, let* and letrec are the same here: refs point at binder locs,
+% so the order of the locals doesn't change what a name means. All
+% locals first, so a letrec lambda sees itself.
+let @ infer(at(_, e_let(Bs, Body)), R) <=> infer_binds(Bs), infer_body(Body, R).
+let_star @ infer(at(_, e_let_star(Bs, Body)), R) <=>
+    infer_binds(Bs), infer_body(Body, R).
+letrec @ infer(at(_, e_letrec(Bs, Body)), R) <=> infer_binds(Bs), infer_body(Body, R).
+
+binds @ infer_binds(Bs) <=>
+    Ts is fresh_tys(Bs), bind_binds(Bs, Ts), infer_values(Bs, Ts).
+bb_nil @ bind_binds([], []) <=> true.
+bb_cons @ bind_binds([at(_, bind(at(BL, _), _)) | Bs], [T | Ts]) <=>
+    local(BL, [T]), bind_binds(Bs, Ts).
+bb_bad @ bind_binds(_, _) <=> panic("infer: bind_binds lengths differ").
+iv_nil @ infer_values([], []) <=> true.
+iv_cons @ infer_values([at(_, bind(_, V)) | Bs], [T | Ts]) <=>
+    infer(V, one(T)), infer_values(Bs, Ts).
+iv_bad @ infer_values(_, _) <=> panic("infer: infer_values lengths differ").
+
+named_let @ infer(at(L, e_named_let(at(NL, _), Bs, Body)), R) <=>
+    Ts is fresh_tys(Bs), Res is new_res(),
+    F = t_fun(Ts, t_no_rest, Res),
+    local(NL, [F]),
+    infer_values(Bs, Ts),
+    bind_binds(Bs, Ts),
+    unify_res(R, Res, L),
+    infer_body(Body, Res).
+
+body @ infer_body(body(Defs, Exprs), R) <=> infer_binds(Defs), infer_seq(Exprs, R).
+seq_last @ infer_seq([E], R) <=> infer(E, R).
+seq_more @ infer_seq([E | Es], R) <=> infer(E, _), infer_seq(Es, R).
+seq_none @ infer_seq([], _) <=> panic("infer: an empty body").
+begin @ infer(at(_, e_begin(Es)), R) <=> infer_seq(Es, R).
+
+%%% Holes
+
+% One rule per form not typed yet. See Note [Holes].
+% infer_test(E): a test, any type for now.
+% bind_pattern(P), bind_patterns(Ps): a fresh local per pattern
+% variable.
+% The others walk the parts of a form.
+:- chr_constraint infer_test(at(expr)),
+                  infer_clauses(list(at(lambda_clause))),
+                  infer_cond_clauses(list(at(cond_clause))),
+                  infer_case_clauses(list(at(case_clause))),
+                  infer_else(else_clause),
+                  infer_param_binds(list(at(param_bind))),
+                  infer_values_binds(list(at(values_bind))),
+                  infer_match_clauses(list(at(match_clause)), res),
+                  infer_match_else(else_clause, res),
+                  bind_pattern(at(pat)),
+                  bind_patterns(list(at(pat))).
+
+test @ infer_test(E) <=> infer(E, _).
+
+h_lambda_rest @ infer(at(_, e_lambda(formals(Fixed, rest(X)), Body)), _) <=>
+    bind_fresh(Fixed), bind_fresh([X]), infer_body(Body, _).
+h_case_lambda @ infer(at(_, e_case_lambda(Cs)), _) <=> infer_clauses(Cs).
+h_if @ infer(at(_, e_if(T, A, B)), _) <=> infer_test(T), infer(A, _), infer(B, _).
+h_cond @ infer(at(_, e_cond(Cs, at(_, Else))), _) <=>
+    infer_cond_clauses(Cs), infer_body(Else, _).
+h_case @ infer(at(_, e_case(K, Cs, at(_, Else))), _) <=>
+    infer(K, _), infer_case_clauses(Cs), infer_body(Else, _).
+h_when @ infer(at(_, e_when(T, B)), _) <=> infer_test(T), infer_body(B, _).
+h_unless @ infer(at(_, e_unless(T, B)), _) <=> infer_test(T), infer_body(B, _).
+h_and @ infer(at(_, e_and(As)), _) <=> infer_free(As).
+h_or @ infer(at(_, e_or(As)), _) <=> infer_free(As).
+h_set @ infer(at(_, e_set(_, _, V)), _) <=> infer(V, _).
+h_assert @ infer(at(_, e_assert(T)), _) <=> infer_test(T).
+h_parameterize @ infer(at(_, e_parameterize(PBs, B)), _) <=>
+    infer_param_binds(PBs), infer_body(B, _).
+h_let_values @ infer(at(_, e_let_values(VBs, B)), _) <=>
+    infer_values_binds(VBs), infer_body(B, _).
+h_let_star_values @ infer(at(_, e_let_star_values(VBs, B)), _) <=>
+    infer_values_binds(VBs), infer_body(B, _).
+h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), _) <=>
+    bind_fresh([V]), infer_cond_clauses(Cs), infer_else(Else), infer_body(B, _).
+h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
+    infer(S, _), infer_match_clauses(Cs, R), infer_match_else(Else, R).
+
+lc_nil @ infer_clauses([]) <=> true.
+lc_cons @ infer_clauses([at(_, lambda_clause(formals(Fixed, Rest), B)) | Cs]) <=>
+    bind_fresh(Fixed), bind_rest(Rest), infer_body(B, _), infer_clauses(Cs).
+
+cc_nil @ infer_cond_clauses([]) <=> true.
+cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs]) <=>
+    infer_test(T), infer_body(B, _), infer_cond_clauses(Cs).
+cc_arrow @ infer_cond_clauses([at(_, c_arrow(T, F)) | Cs]) <=>
+    infer_test(T), infer(F, _), infer_cond_clauses(Cs).
+
+kc_nil @ infer_case_clauses([]) <=> true.
+kc_cons @ infer_case_clauses([at(_, case_clause(_, B)) | Cs]) <=>
+    infer_body(B, _), infer_case_clauses(Cs).
+
+else_none @ infer_else(no_else) <=> true.
+else_body @ infer_else(else_clause(B)) <=> infer_body(B, _).
+
+pb_nil @ infer_param_binds([]) <=> true.
+pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
+    infer(P, _), infer(V, _), infer_param_binds(Bs).
+
+vb_nil @ infer_values_binds([]) <=> true.
+vb_cons @ infer_values_binds([at(_, values_bind(formals(Fixed, Rest), V)) | Bs]) <=>
+    infer(V, _), bind_fresh(Fixed), bind_rest(Rest), infer_values_binds(Bs).
+
+mc_nil @ infer_match_clauses([], _) <=> true.
+mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], R) <=>
+    bind_pattern(P), infer_body(B, R), infer_match_clauses(Cs, R).
+me_none @ infer_match_else(no_else, _) <=> true.
+me_body @ infer_match_else(else_clause(B), R) <=> infer_body(B, R).
+
+pat_var @ bind_pattern(at(L, p_var(_))) <=> Tys = [_], local(L, Tys).
+pat_con @ bind_pattern(at(_, p_con(_, _, _, Ps))) <=> bind_patterns(Ps).
+pat_cons @ bind_pattern(at(_, p_cons(A, B))) <=> bind_pattern(A), bind_pattern(B).
+pat_pair @ bind_pattern(at(_, p_pair(A, B))) <=> bind_pattern(A), bind_pattern(B).
+pat_nil @ bind_pattern(at(_, p_nil)) <=> true.
+pat_wild @ bind_pattern(at(_, p_wild)) <=> true.
+pats_nil @ bind_patterns([]) <=> true.
+pats_cons @ bind_patterns([P | Ps]) <=> bind_pattern(P), bind_patterns(Ps).
+
+% Last of all the infer rules.
+lost @ infer(_, _) <=> panic("infer: no rule for this form").
+
+%%% Functions
+
+:- function
+    (fresh_tys(list(A)) -> list(ty)),
+    (new_res() -> res),
+    (has_rest(ty) -> bool),
+    (no_type_diag(loc, symbol) -> diag),
+    (min_count_diag(loc, int, int) -> diag).
+
+% A fresh type per item.
+fresh_tys([]) -> [].
+fresh_tys([_ | Xs]) -> [_ | fresh_tys(Xs)].
+
+% The result of a new function type. See Note [Expected results].
+new_res() -> one(_).
+
+% Does the scheme take a rest?
+has_rest(t_fun(_, t_rest(_), _)) -> true.
+has_rest(_) -> false.
+
+% A name in scope with no type.
+no_type_diag(L, Src) ->
+    diag(error, L, no_type, cat(["no type for ", symbol_text(Src)]), []).
+
+% A call of a rest function with too few args.
+min_count_diag(L, N, M) ->
+    diag(error, L, arg_count,
+         cat(["wrong number of arguments: expected at least ", int_text(N),
+              ", got ", int_text(M)]),
+         []).

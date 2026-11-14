@@ -12,7 +12,7 @@
 % the markers: t_fun([t_gen(0)], t_no_rest, one(E)) is α → β.
 :- module(ty_print, [
     fun ty_text/1, fun res_text/1, fun tys_text/1, fun int_text/1,
-    fun cat/1, fun gen_count/1, fun res_gen_count/1
+    fun cat/1, fun symbol_text/1, fun gen_count/1, fun res_gen_count/1
 ]).
 :- use_module(scheme).
 :- use_module(ty).
