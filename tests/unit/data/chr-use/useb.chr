@@ -1,0 +1,4 @@
+:- module(useb, []).
+:- use_module(base).
+:- chr_constraint p/1.
+p(_) <=> true.

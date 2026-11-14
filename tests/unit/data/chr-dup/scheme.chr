@@ -1,0 +1,3 @@
+% Same module name as chr/scheme.chr: gen-types.sh must refuse it.
+:- module(scheme, [type(thing/0)]).
+:- opaque_type thing.

@@ -1,0 +1,27 @@
+% Test types for tests/unit/match.ss. Only the generated library is
+% used: the module has no rules.
+:- module(shapes, [
+    type(color/0), type(point/0), type(shape/0), type(tree/1), type(wide/0)
+]).
+
+% An enumeration: all constructors are nullary.
+:- chr_type color ---> red ; green ; blue.
+
+% One constructor, two fields.
+:- chr_type point ---> point(x :: int, y :: int).
+
+% Nullary and n-ary constructors mixed. circle and square have the same
+% arity. group has a list field.
+:- chr_type shape ---> dot
+                     ; circle(center :: point, r :: int)
+                     ; square(corner :: point, side :: int)
+                     ; rect(corner :: point, w :: int, h :: int)
+                     ; group(color :: color, items :: list(shape)).
+
+% A parametric, recursive type.
+:- chr_type tree(A) ---> leaf
+                       ; node(left :: tree(A), value :: A, right :: tree(A)).
+
+% More than 8 fields, so the term is a compound*.
+:- chr_type wide ---> wide(a :: int, b :: int, c :: int, d :: int, e :: int,
+                           f :: int, g :: int, h :: int, i :: int).

@@ -1,0 +1,109 @@
+;;; The schemas of scheme, sx and check_diag, as the checker will read
+;;; them.
+(import (chezscheme) (tests harness))
+
+(define (schema-path m)
+  (format "build/gen/ychr/ground-types/~a.schema.scm" m))
+
+;; The schema of module m, as one datum.
+(define (read-schema m)
+  (call-with-input-file (schema-path m) read))
+
+;; The (type ...) entries of a schema.
+(define (types s)
+  (filter (lambda (x) (and (pair? x) (eq? (car x) 'type))) (cddr s)))
+
+(define (type-names s) (map cadr (types s)))
+
+;; (type NAME PARAMS CTOR...) -> the constructors.
+(define (type-ctors t) (cdddr t))
+
+;; All the constructors of a schema.
+(define (ctors s)
+  (fold-right (lambda (t acc) (append (type-ctors t) acc)) '() (types s)))
+
+;; (constructor NAME FUNCTOR FIELD...) with name c.
+(define (ctor s c)
+  (find (lambda (k) (eq? (cadr k) c)) (ctors s)))
+
+(define (ctor-fields k) (cdddr k))
+
+;; Each type with the names of its constructors: ((T C ...) ...).
+(define (type-ctor-names s)
+  (map (lambda (t) (cons (cadr t) (map cadr (type-ctors t)))) (types s)))
+
+(define (check-header! m s)
+  (check-equal! (format "~a header" m)
+                (list 'ychr-schema 1 (list 'module m)
+                      (list 'library (list 'ychr 'ground-types m)))
+                (list (car s) (cadr s) (caddr s) (cadddr s))))
+
+;; Constructors with an unlabelled field, (field #f TYPE).
+(define (unlabelled s)
+  (filter (lambda (k) (exists (lambda (f) (not (cadr f))) (ctor-fields k)))
+          (ctors s)))
+
+(define scheme-s (read-schema 'scheme))
+
+(define sx-s (read-schema 'sx))
+
+(define diag-s (read-schema 'check_diag))
+
+(check-header! 'scheme scheme-s)
+(check-header! 'sx sx-s)
+(check-header! 'check_diag diag-s)
+
+;;; scheme
+
+(check-equal! "scheme types"
+              '(symbol char number opt pair box vector hashtable datum void condition
+                parameter textual_port binary_port annotation source_object sfd)
+              (type-names scheme-s))
+(check! "scheme types are all opaque"
+        (for-all (lambda (t) (equal? (type-ctors t) '(opaque))) (types scheme-s)))
+
+;;; sx
+
+(check-equal! "sx types and constructors"
+              '((loc loc)
+                (at at)
+                (library library)
+                (import_set i_library i_only i_except i_prefix i_rename)
+                (renaming renaming)
+                (top top_define top_record top_expr)
+                (bind bind)
+                (record_def record_def)
+                (rec_field rec_field)
+                (mutator immutable mutable)
+                (body body)
+                (formals formals)
+                (rest no_rest rest)
+                (expr e_var e_quote e_quasiquote e_call e_lambda e_case_lambda
+                      e_let e_let_star e_letrec e_named_let e_let_values
+                      e_let_star_values e_begin e_if e_cond e_case e_when e_unless
+                      e_and e_or e_set e_assert e_guard e_parameterize e_match)
+                (lambda_clause lambda_clause)
+                (values_bind values_bind)
+                (param_bind param_bind)
+                (cond_clause c_test c_arrow)
+                (case_clause case_clause)
+                (else_clause no_else else_clause)
+                (match_clause match_clause)
+                (pat p_con p_nil p_cons p_pair p_var p_wild)
+                (quoted q_symbol q_number q_string q_char q_bool q_list q_pair
+                        q_vector)
+                (qq qq_datum qq_unquote qq_list)
+                (qq_item qq_elem qq_splice))
+              (type-ctor-names sx-s))
+(check-equal! "e_var field" '((field name scheme:symbol))
+              (ctor-fields (ctor sx-s 'e_var)))
+(check-equal! "at fields" '((field loc sx:loc) (field node N))
+              (ctor-fields (ctor sx-s 'at)))
+(check-equal! "sx fields are labelled" '() (map cadr (unlabelled sx-s)))
+
+;;; check_diag
+
+(check-equal! "check_diag types" '(severity code note diag) (type-names diag-s))
+(check-equal! "diag loc field" '(field loc sx:loc)
+              (find (lambda (f) (eq? (cadr f) 'loc)) (ctor-fields (ctor diag-s 'diag))))
+(check-equal! "check_diag fields are labelled" '() (map cadr (unlabelled diag-s)))

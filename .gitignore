@@ -1,2 +1,4 @@
 .worktrees
 CLAUDE.local.md
+build/
+*.so

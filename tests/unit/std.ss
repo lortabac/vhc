@@ -1,0 +1,206 @@
+;;; Tests for (vhc std): every export, and EOF for every port wrapper.
+(import (chezscheme) (tests harness) (vhc std))
+
+;;; Exports
+
+;; Symbols, sorted by name.
+(define (sort-symbols xs)
+  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
+             xs))
+
+;; The export list is a contract: the checker declares a type for each
+;; name.
+(check-equal! "exports"
+              (sort-symbols
+                '(pair fst snd some none some? hashtable-lookup unsafe-cast
+                  datum-symbol datum-number datum-string datum-char datum-pair
+                  datum-vector datum-annotation datum-null? datum-true?
+                  datum-false? get-char-opt lookahead-char-opt get-line-opt
+                  get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
+                  read-file->string))
+              (sort-symbols (environment-symbols (environment '(vhc std)))))
+
+;;; Pairs
+
+(let ([p (pair 1 2)])
+  (check-equal! "fst" 1 (fst p))
+  (check-equal! "snd" 2 (snd p))
+  (check-equal! "pair is cons" '(1 . 2) p))
+
+;;; Optional values
+
+(let ([x (list 1)])
+  (check! "some is the identity" (eq? x (some x)))
+  (check! "unsafe-cast is the identity" (eq? x (unsafe-cast x))))
+(check-equal! "none is #f" #f none)
+(check-equal! "some? hit" #t (some? (memq 'b '(a b c))))
+(check-equal! "some? miss" #f (some? (memq 'z '(a b c))))
+(check-equal! "some? on a non-list" #t (some? 0))
+
+(let ([h (make-eq-hashtable)])
+  (hashtable-set! h 'a 1)
+  (check-equal! "hashtable-lookup eq hit" 1 (hashtable-lookup h 'a))
+  (check-equal! "hashtable-lookup eq miss" #f (hashtable-lookup h 'b)))
+;; A stored #f can't be told from a miss. That's why it's not allowed.
+(let ([h (make-eq-hashtable)])
+  (hashtable-set! h 'a #f)
+  (check-equal! "hashtable-lookup stored #f reads as a miss" #f
+                (hashtable-lookup h 'a)))
+(let ([h (make-hashtable string-hash string=?)])
+  (hashtable-set! h "a" 'x)
+  (check-equal! "hashtable-lookup string hit" 'x
+                (hashtable-lookup h (string #\a)))
+  (check-equal! "hashtable-lookup string miss" #f (hashtable-lookup h "b")))
+
+;;; Reading data
+
+(define eof-object-value (eof-object))
+
+(define sfd (source-file-descriptor "t.ss" 0))
+
+(check-equal! "datum-symbol hit" 'a (datum-symbol 'a))
+(check-equal! "datum-symbol miss" #f (datum-symbol "a"))
+(check-equal! "datum-symbol eof" #f (datum-symbol eof-object-value))
+
+(check-equal! "datum-number hit" 42 (datum-number 42))
+(check-equal! "datum-number miss" #f (datum-number 'a))
+(check-equal! "datum-number eof" #f (datum-number eof-object-value))
+
+(check-equal! "datum-string hit" "s" (datum-string "s"))
+(check-equal! "datum-string miss" #f (datum-string 's))
+(check-equal! "datum-string eof" #f (datum-string eof-object-value))
+
+(check-equal! "datum-char hit" #\c (datum-char #\c))
+(check-equal! "datum-char miss" #f (datum-char "c"))
+(check-equal! "datum-char eof" #f (datum-char eof-object-value))
+
+(let ([p (datum-pair '(a . b))])
+  (check-equal! "datum-pair hit fst" 'a (fst p))
+  (check-equal! "datum-pair hit snd" 'b (snd p)))
+(check-equal! "datum-pair on ()" #f (datum-pair '()))
+(check-equal! "datum-pair eof" #f (datum-pair eof-object-value))
+
+(check-equal! "datum-vector hit" '#(1 a) (datum-vector '#(1 a)))
+(check-equal! "datum-vector on a list" #f (datum-vector '(1 a)))
+(check-equal! "datum-vector on a bytevector" #f (datum-vector #vu8(1)))
+(check-equal! "datum-vector eof" #f (datum-vector eof-object-value))
+
+(let* ([src (make-source-object sfd 0 1)]
+       [a (make-annotation 'x src 'x)])
+  (check! "datum-annotation hit" (eq? a (datum-annotation a))))
+(check-equal! "datum-annotation miss" #f (datum-annotation 'x))
+(check-equal! "datum-annotation eof" #f (datum-annotation eof-object-value))
+
+(check-equal! "datum-null? hit" #t (datum-null? '()))
+(check-equal! "datum-null? miss" #f (datum-null? '(a)))
+(check-equal! "datum-true? hit" #t (datum-true? #t))
+(check-equal! "datum-true? miss" #f (datum-true? 1))
+(check-equal! "datum-false? hit" #t (datum-false? #f))
+(check-equal! "datum-false? miss" #f (datum-false? '()))
+(check-equal! "datum-null? eof" #f (datum-null? eof-object-value))
+(check-equal! "datum-true? eof" #f (datum-true? eof-object-value))
+(check-equal! "datum-false? eof" #f (datum-false? eof-object-value))
+
+;;; Ports
+
+(let ([p (open-string-input-port "ab")])
+  (check-equal! "get-char-opt 1" #\a (get-char-opt p))
+  (check-equal! "get-char-opt 2" #\b (get-char-opt p))
+  (check-equal! "get-char-opt eof" #f (get-char-opt p)))
+
+(let ([p (open-string-input-port "a")])
+  (check-equal! "lookahead-char-opt" #\a (lookahead-char-opt p))
+  (check-equal! "lookahead-char-opt reads nothing" #\a (get-char-opt p))
+  (check-equal! "lookahead-char-opt eof" #f (lookahead-char-opt p)))
+
+(let ([p (open-string-input-port "a\nb")])
+  (check-equal! "get-line-opt 1" "a" (get-line-opt p))
+  (check-equal! "get-line-opt last line" "b" (get-line-opt p))
+  (check-equal! "get-line-opt eof" #f (get-line-opt p)))
+
+;; A last newline gives no empty last line.
+(let ([p (open-string-input-port "a\n")])
+  (check-equal! "get-line-opt with newline" "a" (get-line-opt p))
+  (check-equal! "get-line-opt with newline eof" #f (get-line-opt p)))
+
+(let ([p (open-bytevector-input-port #vu8(7))])
+  (check-equal! "get-u8-opt" 7 (get-u8-opt p))
+  (check-equal! "get-u8-opt eof" #f (get-u8-opt p)))
+
+;; "#f" reads as a datum that is #f, not as the end. That's why
+;; get-datum/eof can't give an opt.
+(let* ([p (open-string-input-port "x #f")]
+       [d1 (get-datum/eof p)]
+       [d2 (get-datum/eof p)]
+       [d3 (get-datum/eof p)])
+  (check-equal! "get-datum/eof" 'x d1)
+  (check! "get-datum/eof #f is datum-false?" (datum-false? d2))
+  (check-equal! "get-datum/eof #f is not eof" #f (eof-datum? d2))
+  (check! "get-datum/eof eof" (eof-datum? d3)))
+(check-equal! "eof-datum? on ()" #f (eof-datum? '()))
+
+;; The text #!eof ends the input too.
+(let* ([p (open-string-input-port "x #!eof y")]
+       [d1 (get-datum/eof p)]
+       [d2 (get-datum/eof p)])
+  (check-equal! "get-datum/eof before #!eof" 'x d1)
+  (check! "get-datum/eof at #!eof" (eof-datum? d2)))
+
+;; Reads every annotated datum of text. Returns a list of pairs: the
+;; stripped datum and the next position. The last one is #f and the
+;; position at the end.
+(define (read-all-annotated text)
+  (let ([p (open-string-input-port text)])
+    (let loop ([pos 0] [acc '()])
+      (let-values ([(a next) (get-annotated-datum-opt p sfd pos)])
+        (if a
+            (loop next (cons (pair (annotation-stripped a) next) acc))
+            (reverse (cons (pair #f next) acc)))))))
+
+(check-equal! "get-annotated-datum-opt"
+              '((foo . 3) ((a b) . 9) (#f . 9))
+              (read-all-annotated "foo (a b)"))
+(check-equal! "get-annotated-datum-opt empty" '((#f . 0))
+              (read-all-annotated ""))
+(check-error! "get-annotated-datum-opt bad syntax"
+              (lambda () (read-all-annotated "(a")))
+;; At the end, the position is past the spaces and comments.
+(check-equal! "get-annotated-datum-opt trailing comment"
+              '((x . 1) (#f . 6))
+              (read-all-annotated "x ; c\n"))
+(check-equal! "get-annotated-datum-opt #!eof"
+              '((x . 1) (#f . 7))
+              (read-all-annotated "x #!eof y"))
+
+;; 'x reads as (quote <annotation of x>): the quote is bare. That's why
+;; datum-annotation exists.
+(let-values ([(a next) (get-annotated-datum-opt
+                         (open-string-input-port "'x") sfd 0)])
+  (let ([e (annotation-expression a)])
+    (check-equal! "'x next" 2 next)
+    (check-equal! "'x head is bare" 'quote (car e))
+    (check-equal! "'x head is not an annotation" #f (datum-annotation (car e)))
+    (check! "'x argument is an annotation"
+            (annotation? (datum-annotation (cadr e))))))
+
+;; In an annotated vector, the elements are annotations.
+(let-values ([(a next) (get-annotated-datum-opt
+                         (open-string-input-port "#(1 a)") sfd 0)])
+  (let ([v (datum-vector (annotation-expression a))])
+    (check-equal! "annotated vector next" 6 next)
+    (check! "datum-vector on an annotated vector" (vector? v))
+    (check-equal! "annotated vector elements" '(1 a)
+                  (map annotation-stripped (vector->list v)))))
+
+(check-equal! "read-file->string" "λ one\ntwo"
+              (read-file->string "tests/unit/data/std-text.txt"))
+(check-equal! "read-file->string empty" ""
+              (read-file->string "tests/unit/data/empty.txt"))
+(check-equal! "read-file->string keeps CRLF" "a\r\nb"
+              (read-file->string "tests/unit/data/crlf.txt"))
+(check-equal! "read-file->string drops a BOM" "ab"
+              (read-file->string "tests/unit/data/bom.txt"))
+(check-error! "read-file->string missing"
+              (lambda () (read-file->string "tests/unit/data/no-such-file")))
+(check-error! "read-file->string bad UTF-8"
+              (lambda () (read-file->string "tests/unit/data/bad-utf8.txt")))

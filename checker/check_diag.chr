@@ -1,0 +1,37 @@
+% The checker's diagnostics: what the driver and the typechecker report.
+% Module names are global, so this is check_diag, not diag: the name is
+% left for the compiler's own diagnostics.
+:- module(check_diag, [
+    type(severity/0), type(code/0), type(note/0), type(diag/0)
+]).
+:- use_module(sx).
+
+% How bad it is.
+:- chr_type severity ---> error ; warning.
+
+% What kind of problem it is. Stages add codes as they need them.
+:- chr_type code ---> read_error
+                    ; bad_library
+                    ; bad_import
+                    ; bad_export
+                    ; duplicate_import
+                    ; unknown_form
+                    ; bad_form
+                    ; syntax_name_bound
+                    ; rest_not_bound
+                    ; bad_quote
+                    ; bad_quasiquote
+                    ; bad_record
+                    ; missing_library
+                    ; import_cycle.
+
+% A second place that helps explain a diag, like "first used here".
+:- chr_type note ---> note(loc :: loc, message :: string).
+
+% One diagnostic. message is the finished text. A problem with the
+% whole file has loc(File, 0, 0).
+:- chr_type diag ---> diag(severity :: severity,
+                           loc :: loc,
+                           code :: code,
+                           message :: string,
+                           details :: list(note)).

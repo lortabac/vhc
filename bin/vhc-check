@@ -1,0 +1,63 @@
+#!/usr/bin/env -S scheme --script
+;;; vhc-check FILE: checks one library. The work is in (checker main).
+;;;
+;;; This is only a launcher: it sets the library paths, then imports
+;;; and calls main. It can't be a library (the paths must be set before
+;;; the import), so the checker never looks at it and it breaks some
+;;; STYLE rules (parameters set by a call, cons for pairs, a bare #f
+;;; from find-line).
+;;;
+;;; It needs make build. It loads the objects from build/ and never
+;;; compiles: compile-imported-libraries is #f. A source newer than its
+;;; object is loaded in memory instead, and nothing is written. So after
+;;; an edit, run make build, or it may run old code.
+;;;
+;;; Exit status: 0 ok, 1 errors in FILE, 2 bad usage, a file that can't
+;;; be read, no build or an internal error. A broken build (a library
+;;; not found on import) is an uncaught Chez error: 255.
+(import (chezscheme))
+
+;; The repo root, from the script's own path. Symlinks to the script
+;; are not followed.
+(define root
+  (let ([dir (path-parent (car (command-line)))])
+    (string-append (if (string=? dir "") "." dir) "/..")))
+
+(define (die msg)
+  (display (string-append "vhc-check: " msg "\n") (current-error-port))
+  (exit 2))
+
+;; The text after prefix on the first line of path that starts with
+;; it, or #f.
+(define (find-line path prefix)
+  (call-with-input-file path
+    (lambda (p)
+      (let loop ()
+        (let ([line (get-line p)])
+          (cond
+            [(eof-object? line) #f]
+            [(and (>= (string-length line) (string-length prefix))
+                  (string=? (substring line 0 (string-length prefix)) prefix))
+             (substring line (string-length prefix) (string-length line))]
+            [else (loop)]))))))
+
+;; The YCHR runtime the objects were built against: make writes it to
+;; build/.toolchain.
+(define ychr-dir
+  (let ([stamp (string-append root "/build/.toolchain")])
+    (unless (file-exists? stamp)
+      (die "no build: run make build"))
+    (or (find-line stamp "ychr dir: ")
+        (die (string-append stamp ": no ychr dir line")))))
+
+;; The same roots as LIBDIRS in the Makefile.
+(library-directories
+ (list (cons root (string-append root "/build/obj"))
+       (cons (string-append root "/build/gen") (string-append root "/build/gen"))
+       (cons (string-append ychr-dir "/scheme") (string-append root "/build/ychr-rt"))))
+(library-extensions '((".sls" . ".so")))
+(compile-imported-libraries #f)
+
+(import (checker main))
+
+(exit (main (command-line-arguments)))

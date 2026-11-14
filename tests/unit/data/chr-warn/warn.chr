@@ -1,0 +1,4 @@
+% Gives a warning: foo is not a declared constructor (YCHR-20101).
+:- module(warn, []).
+:- chr_constraint p/1.
+p(foo) <=> true.
