@@ -22,6 +22,23 @@
 (check-equal! "two cycles, one uses the other" '((2 3) (0 1))
               (sccs 4 '((1) (0 2) (3) (2))))
 
+;;; cyclic-scc? and find-cycle
+
+(define (cyclic? succs scc) (cyclic-scc? (list->vector succs) scc))
+(define (cycle succs scc) (find-cycle (list->vector succs) scc))
+
+(check! "one vertex is not a cycle" (not (cyclic? '(()) '(0))))
+(check! "a self-loop is a cycle" (cyclic? '((0)) '(0)))
+(check! "two vertices are a cycle" (cyclic? '((1) (0)) '(0 1)))
+(check-equal! "find-cycle: a self-loop" '(0) (cycle '((0)) '(0)))
+(check-equal! "find-cycle: two" '(0 1) (cycle '((1) (0)) '(0 1)))
+(check-equal! "find-cycle: a shortest one through the first"
+              '(0 3) (cycle '((1 3) (2) (0) (0)) '(0 1 2 3)))
+(check-equal! "find-cycle: edges out of the SCC are skipped"
+              '(1 2) (cycle '(() (0 2) (1)) '(1 2)))
+(check-equal! "find-cycle: sorted edges, so the smallest first"
+              '(0 1 3) (cycle '((2 1) (3) (3) (0)) '(0 1 2 3)))
+
 ;;; Groups
 
 (define imports

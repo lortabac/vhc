@@ -3,7 +3,7 @@
 (library (checker scc)
   (export
     ;; Graphs
-    strongly-connected
+    strongly-connected cyclic-scc? find-cycle for-each-index
     ;; Groups
     library-groups groups->lines)
   (import (chezscheme)
@@ -22,6 +22,14 @@
     SCC].
   - The output is in dependency order: "later components depend on
     earlier ones".
+  - cyclic-scc? is the test behind AcyclicSCC and CyclicSCC: one
+    vertex with an edge to itself is a cycle.
+  - find-cycle is findCycle, simplified: a BFS, one level at a time,
+    from a root back to itself, so the cycle is a shortest one through
+    the root. GHC tries "plausible roots" (fewest deps) one by one. Here
+    the root is the first vertex of the SCC, which is always on a
+    cycle, and the BFS stays in the SCC. Edges are sorted, so the cycle
+    is deterministic too.
   Not ported: the Graph record, reachability, edge kinds, the Ord and
   Uniq variants. The SCCs come from Tarjan's algorithm, not from
   containers' scc. Tarjan pops an SCC after every SCC it reaches, so
@@ -114,6 +122,51 @@
         (if (= w v)
             (list-sort < (cons w members))
             (loop (cons w members))))))
+
+  ;; Is scc, an SCC of the graph succs, a cycle? It is when it has two
+  ;; vertices or more, or one with an edge to itself.
+  (define (cyclic-scc? succs scc)
+    (match scc
+      [() #f]
+      [(cons v rest) (or (pair? rest) (some? (memv v (vector-ref succs v))))]))
+
+  ;; A shortest cycle through the first vertex of scc, a cyclic SCC of
+  ;; the graph succs: (v0 v1 ... vk), where each vertex has an edge to
+  ;; the next one, and vk to v0. Only edges inside scc count. See Note
+  ;; [Ported from GHC].
+  (define (find-cycle succs scc)
+    (let ([root (car scc)]
+          [members (make-eqv-hashtable)]
+          [visited (make-eqv-hashtable)])
+      (for-each (lambda (v) (hashtable-set! members v #t)) scc)
+      ;; work: the steps of this level. next: those of the next level,
+      ;; last first.
+      (let loop ([work (cycle-steps succs root '())] [next '()])
+        (match work
+          [()
+           (if (null? next)
+               (error 'find-cycle "not a cyclic SCC" scc)
+               (loop (reverse next) '()))]
+          [(cons step rest)
+           (let ([v (fst step)]
+                 [path (snd step)])
+             (cond
+               [(= v root) (cons root (reverse path))]
+               [(or (hashtable-contains? visited v)
+                    (not (hashtable-contains? members v)))
+                (loop rest next)]
+               [else
+                (hashtable-set! visited v #t)
+                (loop rest (fold-left (lambda (acc x) (cons x acc))
+                                      next
+                                      (cycle-steps succs v (cons v path))))]))]))))
+
+  ;; The BFS steps from v, one per edge, in sorted order. A step is a
+  ;; vertex and the path that led to it: the vertices after the root,
+  ;; last first.
+  (define (cycle-steps succs v path)
+    (map (lambda (w) (pair w path))
+         (list-sort < (vector-ref succs v))))
 
   ;;; Own refs
 

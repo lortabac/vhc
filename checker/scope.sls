@@ -2,7 +2,7 @@
 (library (checker scope)
   (export
     ;; Libraries
-    library-kind new-library-env
+    library-kind new-library-env library-file name->path
     ;; Scopes
     library-scope! scope-ref scope-con scope-names scope->lines)
   (import (chezscheme)
@@ -181,13 +181,14 @@
       (cond
         [h (found! env name (header-lib h origin))]
         [else
-         (let ([path (find-source (env-roots env) name)])
+         (let ([path (library-file (env-roots env) name)])
            (if path
                (read-lib! env name origin path)
                (missing! env name (not-found-message name))))])))
 
-  ;; The first ROOT/a/b/c.sls that exists, for the name (a b c).
-  (define (find-source roots name)
+  ;; The first ROOT/a/b/c.sls that exists, for the name (a b c), or
+  ;; none.
+  (define (library-file roots name)
     (let ([rel (string-append (name->path name) ".sls")])
       (find file-exists? (map (lambda (r) (string-append r "/" rel)) roots))))
 

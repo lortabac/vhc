@@ -57,7 +57,7 @@
 > of the project, D130), 2026-11-14 (generated libraries imported
 > with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
 > and `path->sfd`, D129 amended; libraries in the checked subset,
-> D132; the closed subset in detail, D133; top-level groups, D134).
+> D132; the closed subset in detail, D133; top-level groups and library order, D134).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -511,6 +511,24 @@ their own signatures, often with fewer argument counts than `X`:
 `(r6rs:fx+ 1 2 3)` fails. Forms among them (`case`, `syntax-rules`)
 have the same syntax as `X`. Importing both `(chezscheme)` and
 `(rnrs)` whole is a duplicate import, as in Chez.
+
+**Library order** (D134). The driver checks project libraries only:
+`(vhc std)`, `(vhc match)`, the trusted `(ychr …)` libraries and the
+built-ins are never checked, and neither is a library named like one
+of them (`(rnrs mine)`, `(ychr foo)`, `(chezscheme)`). A library `(a b c)` must be in a file whose
+path is `a/b/c.sls` or ends in `/a/b/c.sls`, or it is an error (the
+library is still checked). Two libraries with the same name are an
+error, and the second is dropped. A project library that a checked one
+imports is checked too: the driver finds it under the library roots,
+even if it was not given. If it is not found, doesn't read, has a bad
+header or holds another name, the import reports it
+(`missing_library`), and its own diags are not shown. Libraries are
+checked in dependency order, an SCC order as for top-level groups. An
+import cycle is an error (`import_cycle`, R6RS forbids it). It is
+reported once per group of libraries that import each other (an SCC),
+at the import of its first library, with a note at each other import
+of a shortest cycle through it. The libraries of a cycle are still checked for syntax
+and scope, which need no order (D132).
 
 The checker reads some names as syntax, so a binding (a parameter, a
 `let` or `define` name, a pattern variable) may not reuse them: it is
@@ -3396,7 +3414,7 @@ milestones' "decided in Mx" items remain.
 | D131 | A generated library is imported whole, as `(prefix (ychr ground-types M) p:)`: no `only`, `except` or `rename` on it, and the checker rejects them. `match` (§2.3) finds the predicate `C?` next to the constructor `C`, so with `rename`, or `only` without `C?`, it is unbound or silently bound to another name (Chez's `vector?`). Narrows §2.3, which allowed every R6RS import form |
 | D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
 | D133 | (Extended by D134: `set!` of a name a record makes is an error.) Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). In a quasiquote, `quote` is data (`` `(quote ,s) `` unquotes `s`). `define-record-type` takes `NAME` or `(NAME CTOR PRED)`. Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value, a record field named twice, a `fields` or `sealed` clause twice, any vector in a quasiquote template, `,@x` as the whole template, a binding (a pattern variable included) named `C?` for a constructor `C` in scope (a `match` inside it would take it as `C`'s test). Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
-| D134 | Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Rejected: a recursive flag per group (HM doesn't need one) |
+| D134 | Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Library order (§2.3): only project libraries are checked; the name follows the path (suffix rule); a name defined twice is an error; an imported project library is found under the roots and checked too; libraries are sorted by imports with the same SCC code, and a cycle gives one `import_cycle` with notes, as GHC's `findCycle` (a shortest cycle through the first library). Rejected: a recursive flag per group (HM doesn't need one); an error for an imported project library that was not given (in M0 interfaces live only in memory, so `checker/ast.sls` alone could never be typed) |
 
 
 

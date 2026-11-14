@@ -24,6 +24,8 @@
                     ; bad_record
                     ; missing_library
                     ; import_cycle
+                    ; library_path
+                    ; duplicate_library
                     ; unbound_name
                     ; duplicate_definition
                     ; bad_pattern.
