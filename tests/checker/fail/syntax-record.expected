@@ -2,6 +2,7 @@ tests/checker/fail/syntax-record.sls:11:5: error: only the fields and sealed cla
 tests/checker/fail/syntax-record.sls:14:5: error: only the fields and sealed clauses are supported
 tests/checker/fail/syntax-record.sls:19:5: error: fields comes twice
 tests/checker/fail/syntax-record.sls:22:24: error: a is bound twice
+tests/checker/fail/syntax-record.sls:22:13: note: first bound here
 tests/checker/fail/syntax-record.sls:25:5: error: define-record-type is only allowed at the top level of a library
 tests/checker/fail/syntax-record.sls:28:24: error: point is a record name, not a value
 tests/checker/fail/syntax-record.sls:33:5: error: sealed comes twice

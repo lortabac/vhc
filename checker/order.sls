@@ -1,7 +1,7 @@
 ;;; Library order: which libraries to check, and in what order (spec
 ;;; §2.3, Library order).
 (library (checker order)
-  (export library-order)
+  (export library-order project-name?)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -27,8 +27,9 @@
   - chases: a project library that a kept one imports, and that is not
     there, is read from the roots and checked too, and so on. If it is
     not found, doesn't read, has a bad header or holds another name,
-    we add nothing and report nothing: library-scope! reports it at
-    the import;
+    we add nothing: library-scope! reports it at the import. When the
+    file doesn't read or has a bad header, we also report its own
+    diags, as for a chased library that we keep;
   - sorts the libraries in dependency order, with strongly-connected.
     Each group of libraries that import each other (an SCC) gives one
     import_cycle, at the import of its first library, with a note at
@@ -158,20 +159,24 @@
 
   ;; Reads the header of name at path, and adds it. none when it
   ;; doesn't read, its header doesn't parse or it holds another name.
+  ;; The file's diags are reported, except when it holds another name.
   ;; Raises when the file can't be read (bad UTF-8).
   (define (read-header! w name path)
     (let-values ([(s read-diags) (read-library path (read-file->string path))])
       (cond
-        [(not s) none]
+        [(not s) (report-all! w read-diags) none]
         [else
          (let-values ([(h header-diags) (parse-header path s)])
            (cond
-             [(not h) none]
+             [(not h) (report-all! w (append read-diags header-diags)) none]
              [(not (equal? (header-name h) name)) none]
              [else
-              (for-each (lambda (d) (report! w d)) (append read-diags header-diags))
+              (report-all! w (append read-diags header-diags))
               (add! w h)
               (some h)]))])))
+
+  (define (report-all! w diags)
+    (for-each (lambda (d) (report! w d)) diags))
 
   ;;; Graph
 

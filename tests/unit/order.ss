@@ -235,21 +235,25 @@
 
 ;;; The chase and bad libraries
 
-(check-equal! "chase: only a library that reads and has its name, with its diags"
+(check-equal! "chase: libraries that read and have their name; diags of one that doesn't"
               (list '((dup) (top))
                     (list (list 'bad_export (list (in "chase" "dup.sls") 2 26)
                                 "f is exported twice"
                                 (list (list (list (in "chase" "dup.sls") 2 24)
-                                            "first exported here")))))
+                                            "first exported here")))
+                          (list 'other (list (in "chase" "broken.sls") 2 1)
+                                "unexpected end-of-file reading list" '())))
               (order (list (string-append data "/chase"))
                      (headers "chase" '("top.sls"))))
 
-(check-equal! "chase: bad libraries imported twice give no diag"
+(check-equal! "chase: bad libraries imported twice: their diags once"
               (list '((dup) (top) (top2))
                     (list (list 'bad_export (list (in "chase" "dup.sls") 2 26)
                                 "f is exported twice"
                                 (list (list (list (in "chase" "dup.sls") 2 24)
-                                            "first exported here")))))
+                                            "first exported here")))
+                          (list 'other (list (in "chase" "broken.sls") 2 1)
+                                "unexpected end-of-file reading list" '())))
               (order (list (string-append data "/chase"))
                      (append (headers "chase" '("top.sls"))
                              (list (lib-at "top2.sls" '(top2)

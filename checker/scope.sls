@@ -2,7 +2,7 @@
 (library (checker scope)
   (export
     ;; Libraries
-    library-kind new-library-env library-file name->path
+    library-kind new-library-env library-file name->path normalize-path
     ;; Scopes
     library-scope! scope-ref scope-con scope-names scope->lines)
   (import (chezscheme)
@@ -187,10 +187,39 @@
                (missing! env name (not-found-message name))))])))
 
   ;; The first ROOT/a/b/c.sls that exists, for the name (a b c), or
-  ;; none.
+  ;; none. The path is normalized: root "." gives a/b/c.sls.
   (define (library-file roots name)
     (let ([rel (string-append (name->path name) ".sls")])
-      (find file-exists? (map (lambda (r) (string-append r "/" rel)) roots))))
+      (find file-exists?
+            (map (lambda (r) (normalize-path (string-append r "/" rel))) roots))))
+
+  ;; path without empty and "." parts: "./a//b/." is "a/b". A leading
+  ;; / stays, and nothing left gives ".". ".." stays too: with
+  ;; symlinks, a/../b is not always b.
+  (define (normalize-path path)
+    (let ([parts (filter (lambda (s) (not (or (string=? s "") (string=? s "."))))
+                         (split-path path))])
+      (cond
+        [(and (> (string-length path) 0) (char=? (string-ref path 0) #\/))
+         (string-append "/" (join-path parts))]
+        [(null? parts) "."]
+        [else (join-path parts)])))
+
+  ;; The parts of path between the /s.
+  (define (split-path path)
+    (let loop ([i (- (string-length path) 1)] [end (string-length path)] [acc '()])
+      (cond
+        [(< i 0) (cons (substring path 0 end) acc)]
+        [(char=? (string-ref path i) #\/)
+         (loop (- i 1) i (cons (substring path (+ i 1) end) acc))]
+        [else (loop (- i 1) end acc)])))
+
+  ;; The parts joined with /. "" for none. string-append in a loop is
+  ;; fine here: paths are short.
+  (define (join-path parts)
+    (match parts
+      [() ""]
+      [(cons p rest) (fold-left (lambda (acc x) (string-append acc "/" x)) p rest)]))
 
   ;; (a b c) as "a/b/c".
   (define (name->path name)

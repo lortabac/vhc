@@ -50,7 +50,7 @@
   (let ([text (string-append "(library (t) (export) (import " imports ")\n" body ")")])
     (let-values ([(lib diags) (ast-of text)])
       (unless (and lib (null? diags))
-        (error 'lib-of "diags" (map diag->line diags)))
+        (error 'lib-of "diags" (diag-lines diags)))
       lib)))
 
 ;; The group lines of body.

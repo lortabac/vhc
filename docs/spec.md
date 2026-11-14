@@ -57,7 +57,8 @@
 > of the project, D130), 2026-11-14 (generated libraries imported
 > with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
 > and `path->sfd`, D129 amended; libraries in the checked subset,
-> D132; the closed subset in detail, D133; top-level groups and library order, D134).
+> D132; the closed subset in detail, D133; top-level groups and library order, D134;
+> the driver, D135).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -522,13 +523,54 @@ error, and the second is dropped. A project library that a checked one
 imports is checked too: the driver finds it under the library roots,
 even if it was not given. If it is not found, doesn't read, has a bad
 header or holds another name, the import reports it
-(`missing_library`), and its own diags are not shown. Libraries are
+(`missing_library`). When it doesn't read or has a bad header, its own
+diags are shown too (D135). Libraries are
 checked in dependency order, an SCC order as for top-level groups. An
 import cycle is an error (`import_cycle`, R6RS forbids it). It is
 reported once per group of libraries that import each other (an SCC),
 at the import of its first library, with a note at each other import
 of a shortest cycle through it. The libraries of a cycle are still checked for syntax
 and scope, which need no order (D132).
+
+**The driver** (D135). `bin/vhc-check [--dump-ast|--dump-scope|--dump-groups]
+[--schema-dir DIR] PATH…` checks the given files:
+
+- a directory gives every `*.sls` under it, at any depth. Names that
+  start with a dot are skipped. A symlink to a file is taken, a symlink
+  to a directory is not followed. A file given by name is read
+  whatever its extension;
+- paths are normalized: no empty or `.` parts, so `./a/b.sls`,
+  `a//b.sls` and `a/b.sls` are one file, read once. Only the spelling
+  is normalized: an absolute and a relative path, `..` (with symlinks,
+  `a/../b` is not always `b`) and symlinks are not unified. A library
+  found under the roots gets a normalized path too, so root `.` gives
+  `a/b.sls`, not `./a/b.sls`;
+- the files are read in sorted order, then ordered and chased as in
+  Library order. Library order and the scopes get the same roots. The
+  scopes see the headers that library order keeps (the first of two
+  with one name) and the given headers of non-project libraries (std,
+  match). Of two given non-project files with one name, the first wins,
+  with no diag;
+- every library gets its scope and its AST, even after scope errors,
+  so body errors still show. But a library with a missing library or
+  any bad import (`missing_library`, `bad_import`) gets no
+  `unbound_name` diags. Some of those names may come from a dropped
+  import; for a bad import that drops nothing (a missing name under
+  `except`) they are hidden too, to keep the rule simple;
+- the diags of all files go to stderr, sorted by file, line and col.
+  Diags at the same place keep their order. Each is
+  `path:line:col: error: message` (or `warning`), followed by one
+  `path:line:col: note: message` line per note. On success nothing is
+  printed;
+- dumps go to stdout, for the given libraries only, in check order;
+- exit status: 0 with no errors (warnings are fine), 1 with errors, 2
+  for a usage error, a missing path, a bad schema dir, a file that
+  can't be read or isn't UTF-8, or an internal error. A dump doesn't
+  change it.
+
+The checked set is `checker/`, `tests/sample/` and `vhc/`: `make check`
+runs the driver on them. `vhc/std.sls` and `vhc/match.sls` are read but
+not checked (Library order).
 
 The checker reads some names as syntax, so a binding (a parameter, a
 `let` or `define` name, a pattern variable) may not reuse them: it is
@@ -545,7 +587,8 @@ binding, as in Chez: with `(rename (rnrs) (if iff))`, `iff` is the
 only those above: other keywords (`module`, `datum`, `prefix`) are
 fine names. Also:
 
-- the driver reports unbound names, since it resolves every name;
+- the driver reports unbound names, since it resolves every name
+  (but see The driver, D135);
 - `letrec*` is not in the subset (use internal `define`s);
 - a keyword that a trusted library exports (`compound3` of
   `(ychr runtime)`) is not in the subset either, like the Chez ones;
@@ -3413,8 +3456,9 @@ milestones' "decided in Mx" items remain.
 | D130 | YCHR modules of the project. The file name is the module name, and module names are unique over the whole repo, since the schema keys types as `M:T`. The generated libraries use YCHR's ground default name, `(ychr ground-types M)` (§12, requirements 2 and 9), in `build/gen`. The checker's CHR program is `(ychr generated checker)`, built with `--import (only (checker hosts) vhc_log)` (§12, requirement 10). Rejected: project library names through `--library` (module → library → schema stays a plain function of the module name) |
 | D131 | A generated library is imported whole, as `(prefix (ychr ground-types M) p:)`: no `only`, `except` or `rename` on it, and the checker rejects them. `match` (§2.3) finds the predicate `C?` next to the constructor `C`, so with `rename`, or `only` without `C?`, it is unbound or silently bound to another name (Chez's `vector?`). Narrows §2.3, which allowed every R6RS import form |
 | D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
-| D133 | (Extended by D134: `set!` of a name a record makes is an error.) Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). In a quasiquote, `quote` is data (`` `(quote ,s) `` unquotes `s`). `define-record-type` takes `NAME` or `(NAME CTOR PRED)`. Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value, a record field named twice, a `fields` or `sealed` clause twice, any vector in a quasiquote template, `,@x` as the whole template, a binding (a pattern variable included) named `C?` for a constructor `C` in scope (a `match` inside it would take it as `C`'s test). Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
-| D134 | Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Library order (§2.3): only project libraries are checked; the name follows the path (suffix rule); a name defined twice is an error; an imported project library is found under the roots and checked too; libraries are sorted by imports with the same SCC code, and a cycle gives one `import_cycle` with notes, as GHC's `findCycle` (a shortest cycle through the first library). Rejected: a recursive flag per group (HM doesn't need one); an error for an imported project library that was not given (in M0 interfaces live only in memory, so `checker/ast.sls` alone could never be typed) |
+| D133 | (Extended by D134: `set!` of a name a record makes is an error. Narrowed by D135: no unbound names in a library with a missing or bad import.) Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). In a quasiquote, `quote` is data (`` `(quote ,s) `` unquotes `s`). `define-record-type` takes `NAME` or `(NAME CTOR PRED)`. Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value, a record field named twice, a `fields` or `sealed` clause twice, any vector in a quasiquote template, `,@x` as the whole template, a binding (a pattern variable included) named `C?` for a constructor `C` in scope (a `match` inside it would take it as `C`'s test). Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
+| D134 | (Amended by D135: a chased library that doesn't read or has a bad header shows its own diags.) Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Library order (§2.3): only project libraries are checked; the name follows the path (suffix rule); a name defined twice is an error; an imported project library is found under the roots and checked too; libraries are sorted by imports with the same SCC code, and a cycle gives one `import_cycle` with notes, as GHC's `findCycle` (a shortest cycle through the first library). Rejected: a recursive flag per group (HM doesn't need one); an error for an imported project library that was not given (in M0 interfaces live only in memory, so `checker/ast.sls` alone could never be typed) |
+| D135 | The driver (§2.3). Many files per run: a directory means every `*.sls` under it, dot-names skipped, symlinks to directories not followed (no loops). Paths are normalized (empty and `.` parts dropped), the given ones and those found under the roots, so `./a/b.sls`, `a//b.sls` and `a/b.sls` are one file; absolute and relative paths, `..` and symlinks are not unified. Files are read in sorted order. Library order and the scopes get the same roots; the scopes see the headers library order keeps (the first of a name) plus the given non-project headers (the first of a name, no diag). A chased library that doesn't read or has a bad header shows its own diags. The AST step runs after scope errors, but a library with a `missing_library` or any `bad_import` diag gets no `unbound_name` diags (one simple rule, even for a bad import that drops nothing). Diags of all files are sorted by file, line, col (stable), printed GCC-style as `path:line:col: error\|warning: message`, each note on its own `path:line:col: note: message` line after its diag. Exit 0 (no errors), 1 (errors), 2 (usage, missing path, bad schema dir, unreadable or non-UTF-8 file, internal error). Narrows D133 (unbound names); amends D134 (diags of a chased library). Rejected: no notes until S04 (the cycle and "first defined here" notes are the useful part); all unbound names after a bad import (noise: they may come from the dropped import); no AST step after scope errors (hides body errors); resolving `..` by hand (wrong with symlinks); following directory symlinks (loops give the same files under ever longer paths) |
 
 
 

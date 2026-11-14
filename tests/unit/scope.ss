@@ -202,7 +202,7 @@
               (first-message "(tests unit data scope nosuch)"))
 
 (check-equal! "a file that holds another library: message"
-              (string-append "./tests/unit/data/scope/other-name.sls holds library"
+              (string-append "tests/unit/data/scope/other-name.sls holds library"
                              " (tests unit data scope something-else),"
                              " not (tests unit data scope other-name)")
               (first-message "(tests unit data scope other-name)"))
@@ -212,7 +212,7 @@
 
 (check-equal! "a library with errors: message"
               (string-append "library (tests unit data scope broken) has errors"
-                             " (./tests/unit/data/scope/broken.sls)")
+                             " (tests/unit/data/scope/broken.sls)")
               (first-message "(tests unit data scope broken)"))
 
 (check-equal! "runtime and generated, through only"
@@ -322,6 +322,22 @@
                     (scope:k_trusted? (library-kind '(ychr runtime)))
                     (scope:k_trusted? (library-kind '(ychr generated checker)))
                     (scope:k_project? (library-kind '(checker read)))))
+
+;;; Paths
+
+(check-equal! "normalize-path"
+              '("x" "a/b" "a/b" "a" "/a" "." "." "../a" "a/../b" "/" "/a/b")
+              (map normalize-path
+                   '("./x" "a/./b" "a//b" "a/" "/a" "." "" "../a" "a/../b" "/"
+                     "//a/./b/")))
+
+(check-equal! "library-file with root ." "checker/read.sls"
+              (library-file '(".") '(checker read)))
+(check-equal! "library-file with root ./" "checker/read.sls"
+              (library-file '("./") '(checker read)))
+(check-equal! "library-file: the first root that has it" "checker/read.sls"
+              (library-file '("nosuch" ".") '(checker read)))
+(check! "library-file: none" (not (library-file '(".") '(checker nosuch))))
 
 ;;; Cross-checks with Chez
 

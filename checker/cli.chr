@@ -1,0 +1,7 @@
+% What bin/vhc-check does, by its options. (checker main) reads it.
+:- module(cli, [type(mode/0)]).
+
+% check_only: just the diags. The dump_* modes also print, on stdout,
+% the AST, the scope or the top-level groups of each library given on
+% the command line (--dump-ast, --dump-scope, --dump-groups).
+:- chr_type mode ---> check_only ; dump_ast ; dump_scope ; dump_groups.

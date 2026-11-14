@@ -1,0 +1,385 @@
+;;; Tests for (checker driver): the pipeline on many files, diag
+;;; sorting, hiding and printing, and the directory walk.
+(import (chezscheme) (tests harness) (vhc std)
+        (checker driver)
+        (prefix (ychr ground-types sx) sx:)
+        (prefix (ychr ground-types scope) scope:)
+        (prefix (ychr ground-types check_diag) diag:))
+
+;;; Helpers
+
+(define dir "build/test-cli/driver")
+
+(system (string-append "rm -rf " dir " && mkdir -p " dir))
+
+(define roots (map car (library-directories)))
+
+;; Writes text to dir/name, making the dirs it needs. Returns the path.
+(define (write-file! name text)
+  (let ([path (string-append dir "/" name)])
+    (system (string-append "mkdir -p " (path-parent path)))
+    (when (file-exists? path) (delete-file path))
+    (call-with-output-file path (lambda (p) (display text p)))
+    path))
+
+;; The units and diags of the driver on paths.
+(define (run paths)
+  (front-end roots "build/gen" paths))
+
+(define (diags-of paths)
+  (let-values ([(units diags) (run paths)])
+    diags))
+
+(define (lines-of paths)
+  (apply append (map diag->lines (diags-of paths))))
+
+;; (file name given?) of each unit.
+(define (units-of paths)
+  (let-values ([(units diags) (run paths)])
+    (map (lambda (u)
+           (let ([h (unit-header u)])
+             (list (scope:header-file h) (sx:at-node (scope:header-name h))
+                   (unit-given? u))))
+         units)))
+
+(define (code->symbol c)
+  (cond
+    [(diag:duplicate_library? c) 'duplicate_library]
+    [(diag:library_path? c) 'library_path]
+    [(diag:unbound_name? c) 'unbound_name]
+    [(diag:missing_library? c) 'missing_library]
+    [(diag:bad_import? c) 'bad_import]
+    [(diag:bad_export? c) 'bad_export]
+    [(diag:bad_form? c) 'bad_form]
+    [else 'other]))
+
+(define (codes-of paths)
+  (map (lambda (d) (code->symbol (diag:diag-code d))) (diags-of paths)))
+
+(define (new-diag severity file line col code message notes)
+  (diag:make-diag severity (sx:make-loc file line col) code message notes))
+
+(define (err file line col code message)
+  (new-diag diag:error file line col code message '()))
+
+(define (note file line col message)
+  (diag:make-note (sx:make-loc file line col) message))
+
+(define (diag-message d) (diag:diag-message d))
+
+;;; sort-diags
+
+(check-equal! "sort-diags: by file, line, col; ties keep their order"
+              '("a1" "a2" "a3" "a4" "b1")
+              (map diag-message
+                   (sort-diags (list (err "b.sls" 1 1 diag:bad_form "b1")
+                                     (err "a.sls" 2 1 diag:bad_form "a3")
+                                     (err "a.sls" 1 9 diag:bad_form "a1")
+                                     (err "a.sls" 2 1 diag:bad_form "a4")
+                                     (err "a.sls" 1 10 diag:bad_form "a2")))))
+
+(check-equal! "sort-diags: line before col" '("x" "y")
+              (map diag-message
+                   (sort-diags (list (err "a.sls" 3 1 diag:bad_form "y")
+                                     (err "a.sls" 2 40 diag:bad_form "x")))))
+
+;;; diag->lines and error-diag?
+
+(check-equal! "diag->lines: an error" '("a.sls:3:7: error: bad")
+              (diag->lines (err "a.sls" 3 7 diag:bad_form "bad")))
+
+(check-equal! "diag->lines: notes after the diag, in order"
+              '("a.sls:3:7: warning: w" "a.sls:1:2: note: n1" "b.sls:5:6: note: n2")
+              (diag->lines (new-diag diag:warning "a.sls" 3 7 diag:bad_form "w"
+                                     (list (note "a.sls" 1 2 "n1")
+                                           (note "b.sls" 5 6 "n2")))))
+
+(check! "error-diag?: error" (error-diag? (err "a.sls" 1 1 diag:bad_form "e")))
+(check! "error-diag?: warning"
+        (not (error-diag? (new-diag diag:warning "a.sls" 1 1 diag:bad_form "w" '()))))
+
+;;; hide-unbound
+
+(check-equal! "hide-unbound: only in files with an import problem"
+              '("a-missing" "a-form" "b-unbound" "c-bad" "d-dup" "d-unbound")
+              (map diag-message
+                   (hide-unbound
+                    (list (err "a.sls" 1 1 diag:missing_library "a-missing")
+                          (err "a.sls" 2 1 diag:unbound_name "a-unbound")
+                          (err "a.sls" 3 1 diag:bad_form "a-form")
+                          (err "b.sls" 2 1 diag:unbound_name "b-unbound")
+                          (err "c.sls" 9 1 diag:unbound_name "c-unbound")
+                          (err "c.sls" 1 1 diag:bad_import "c-bad")
+                          (err "d.sls" 1 1 diag:duplicate_import "d-dup")
+                          (err "d.sls" 2 1 diag:unbound_name "d-unbound")))))
+
+;;; read-header
+
+(let-values ([(h diags) (read-header "tests/checker/pass/hello.sls")])
+  (check-equal! "read-header: a library" '(tests checker pass hello)
+                (and h (sx:at-node (scope:header-name h))))
+  (check-equal! "read-header: no diags" '() diags))
+
+(let-values ([(h diags) (read-header (write-file! "not-lib.sls" "(define x 1)\n"))])
+  (check! "read-header: not a library" (not h))
+  (check-equal! "read-header: one diag" 1 (length diags)))
+
+;;; The pipeline
+
+;; Two files named (t), and a user of (t). The env takes the first (t),
+;; as library-order does.
+(define t-a
+  (write-file! "a/t.sls"
+               "(library (t) (export from-a) (import (rnrs))\n  (define from-a 1))\n"))
+(define t-b
+  (write-file! "b/t.sls"
+               "(library (t) (export from-b) (import (rnrs))\n  (define from-b 2))\n"))
+(define user-a
+  (write-file! "u.sls"
+               "(library (u) (export f) (import (rnrs) (t))\n  (define (f) from-a))\n"))
+(define user-b
+  (write-file! "v.sls"
+               "(library (v) (export f) (import (rnrs) (t))\n  (define (f) from-b))\n"))
+
+(check-equal! "two (t): one duplicate_library, with a note at the first"
+              (list (string-append t-b ":1:10: error: library (t) is defined twice")
+                    (string-append t-a ":1:10: note: first defined here"))
+              (lines-of (list t-b user-a t-a)))
+
+(check-equal! "two (t): the user sees the first one's exports"
+              (list (string-append t-b ":1:10: error: library (t) is defined twice")
+                    (string-append t-a ":1:10: note: first defined here")
+                    (string-append user-b ":2:15: error: from-b is not bound"))
+              (lines-of (list t-a t-b user-b)))
+
+(check-equal! "units in check order, the dropped (t) not there"
+              (list (list t-a '(t) #t) (list user-a '(u) #t))
+              (units-of (list user-a t-b t-a)))
+
+(check-equal! "units: each has a library" '(#t #t)
+              (let-values ([(units diags) (run (list t-a user-a))])
+                (map (lambda (u) (some? (unit-lib u))) units)))
+
+;;; Paths
+
+(check-equal! "the same file twice, written two ways: once"
+              (list (list t-a '(t) #t) (list user-a '(u) #t))
+              (units-of (list (string-append "./" user-a) user-a t-a
+                              (string-append dir "//u.sls"))))
+
+(check-equal! "a//b/./c.sls is a/b/c.sls: no library_path" '()
+              (codes-of (list "tests//checker/./pass/hello.sls")))
+
+(check-equal! "a//b/./c.sls: the file in the unit" "tests/checker/pass/hello.sls"
+              (car (car (units-of (list "tests//checker/./pass/hello.sls")))))
+
+;; A user of (tests checker pass hello) and of a chased library with a
+;; header diag. Chased files have no ./ in front.
+(define chased-bad
+  (write-file! "chased/bad.sls"
+               (string-append "(library (build test-cli driver chased bad)\n"
+                              "  (export g g) (import (rnrs))\n  (define g 1))\n")))
+(define chaser
+  (write-file! "chaser.sls"
+               (string-append "(library (build test-cli driver chaser) (export f)\n"
+                              "  (import (rnrs) (tests checker pass hello)"
+                              " (build test-cli driver chased bad))\n"
+                              "  (define (f) (hello) g))\n")))
+
+(check-equal! "chased libraries come first, not given"
+              (list (list "tests/checker/pass/hello.sls" '(tests checker pass hello) #f)
+                    (list chased-bad '(build test-cli driver chased bad) #f)
+                    (list chaser '(build test-cli driver chaser) #t))
+              (units-of (list chaser)))
+
+(check-equal! "a chased file's diag: path without ./"
+              (list (string-append chased-bad ":2:13: error: g is exported twice")
+                    (string-append chased-bad ":2:11: note: first exported here"))
+              (lines-of (list chaser)))
+
+;;; Non-project libraries
+
+(check-equal! "std given: no unit, no diags" '(() ())
+              (let-values ([(units diags) (run (list "vhc/std.sls" "vhc/match.sls"))])
+                (list units diags)))
+
+(check-equal! "std given with a user: one unit"
+              (list (list "tests/checker/pass/forms.sls" '(tests checker pass forms) #t))
+              (units-of (list "vhc/std.sls" "tests/checker/pass/forms.sls")))
+
+;;; Unbound names after a missing import
+
+(define missing
+  (write-file! "missing.sls"
+               (string-append "(library (build test-cli driver missing) (export f)\n"
+                              "  (import (rnrs) (nosuch lib))\n"
+                              "  (define (f) (if (frob) 1)))\n")))
+
+(check-equal! "missing import: no unbound_name, the body is still checked"
+              '(missing_library bad_form)
+              (codes-of (list missing)))
+
+;; A bad import hides them too, even one that drops nothing.
+(define bad-except
+  (write-file! "bad-except.sls"
+               (string-append "(library (build test-cli driver bad-except) (export f)\n"
+                              "  (import (except (rnrs) nosuch))\n"
+                              "  (define (f) (frob)))\n")))
+
+(check-equal! "bad import: no unbound_name"
+              (list (string-append bad-except
+                                   ":2:26: error: nosuch is not in this import set"))
+              (lines-of (list bad-except)))
+
+;;; Chased libraries with errors
+
+(define unread
+  (write-file! "chased/unread.sls" "(library (build test-cli driver chased unread)\n"))
+(define bad-header
+  (write-file! "chased/bad-header.sls"
+               "(library (build test-cli driver chased bad-header) (import (rnrs)))\n"))
+(define bad-user
+  (write-file! "bad-user.sls"
+               (string-append "(library (build test-cli driver bad-user) (export)\n"
+                              "  (import (rnrs) (build test-cli driver chased unread)\n"
+                              "          (build test-cli driver chased bad-header)))\n")))
+
+(check-equal! "a chased file that doesn't read or has a bad header: its diags"
+              (list (string-append bad-user ":2:18: error: library"
+                                   " (build test-cli driver chased unread) has errors ("
+                                   unread ")")
+                    (string-append bad-user ":3:11: error: library"
+                                   " (build test-cli driver chased bad-header) has errors"
+                                   " (" bad-header ")")
+                    (string-append bad-header ":1:1: error: expected (library NAME"
+                                   " (export NAME ...) (import IMPORT ...) BODY ...)")
+                    (string-append unread
+                                   ":1:1: error: unexpected end-of-file reading list"))
+              (lines-of (list bad-user)))
+
+;;; Ties across phases
+
+;; In a.sls, the import of (b) gets the import_cycle (library order) and
+;; the duplicate_import (scope): at the same place, in that order.
+(define cyc-a
+  (write-file! "cyc/a.sls"
+               (string-append "(library (build test-cli driver cyc a) (export)\n"
+                              "  (import (rnrs) (build test-cli driver cyc b)))\n")))
+(define cyc-b
+  (write-file! "cyc/b.sls"
+               (string-append "(library (build test-cli driver cyc b) (export car)\n"
+                              "  (import (only (rnrs) define)"
+                              " (build test-cli driver cyc a))\n"
+                              "  (define car 1))\n")))
+
+(check-equal! "ties across phases keep the phase order"
+              (list (string-append cyc-a ":2:18: error: import cycle:"
+                                   " (build test-cli driver cyc a) imports"
+                                   " (build test-cli driver cyc b), which imports"
+                                   " (build test-cli driver cyc a)")
+                    (string-append cyc-b ":2:32: note: (build test-cli driver cyc b)"
+                                   " imports (build test-cli driver cyc a) here")
+                    (string-append cyc-a ":2:18: error: car is imported twice,"
+                                   " as two different things")
+                    (string-append cyc-a ":2:11: note: first imported here"))
+              (lines-of (list cyc-b cyc-a)))
+
+;;; Absolute and relative paths
+
+(check-equal! "an absolute path next to a relative one: two files"
+              '(duplicate_library)
+              (codes-of (list (string-append (current-directory) "/" user-a)
+                              user-a t-a)))
+
+;;; Two given non-project files with one name
+
+(define std-1
+  (write-file! "std1/vhc/std.sls"
+               "(library (vhc std) (export one) (import (rnrs))\n  (define one 1))\n"))
+(define std-2
+  (write-file! "std2/vhc/std.sls"
+               "(library (vhc std) (export two) (import (rnrs))\n  (define two 2))\n"))
+(define std-user
+  (write-file! "std-user.sls"
+               (string-append "(library (build test-cli driver std-user) (export f g)\n"
+                              "  (import (rnrs) (vhc std))\n"
+                              "  (define (f) one)\n"
+                              "  (define (g) two))\n")))
+
+(check-equal! "two given (vhc std): the first wins, no diag"
+              (list (string-append std-user ":4:15: error: two is not bound"))
+              (lines-of (list std-2 std-user std-1)))
+
+;;; Diags of many files, sorted
+
+(check-equal! "diags of many files: sorted by file"
+              (list (string-append missing ":2:18: error: library (nosuch lib) not found")
+                    (string-append missing ":3:15: error: if needs an else arm")
+                    (string-append user-b ":2:15: error: from-b is not bound"))
+              (lines-of (list user-b missing t-a)))
+
+;;; Bad UTF-8
+
+;; Writes the bytes to dir/name, making the dirs it needs. Returns the
+;; path.
+(define (write-bytes! name bytes)
+  (let ([path (string-append dir "/" name)])
+    (system (string-append "mkdir -p " (path-parent path)))
+    (when (file-exists? path) (delete-file path))
+    (let ([p (open-file-output-port path)])
+      (for-each (lambda (b) (put-u8 p b)) bytes)
+      (close-port p))
+    path))
+
+;; The file named by the decoding error that running on paths raises,
+;; or #f.
+(define (decoding-error-file paths)
+  (guard (c [(i/o-decoding-error? c) (port-name (i/o-error-port c))]
+            [else #f])
+    (diags-of paths)
+    #f))
+
+(define bad-utf8
+  (write-bytes! "utf8/bad.sls"
+                (append (map char->integer
+                             (string->list "(library (build test-cli driver utf8 bad)"))
+                        '(#xFF #x0A)
+                        (map char->integer (string->list "(export) (import))")))))
+
+(define utf8-user
+  (write-file! "utf8-user.sls"
+               (string-append "(library (build test-cli driver utf8-user) (export)\n"
+                              "  (import (rnrs) (build test-cli driver utf8 bad)))\n")))
+
+(check-equal! "bad UTF-8, given: raises, names the file" bad-utf8
+              (decoding-error-file (list bad-utf8)))
+
+(check-equal! "bad UTF-8, chased: raises, names the file" bad-utf8
+              (decoding-error-file (list utf8-user)))
+
+;;; sls-files-under
+
+(define tree (string-append dir "/tree"))
+
+(for-each (lambda (name) (write-file! (string-append "tree/" name) "x"))
+          '("b.sls" "a.sls" "sub/c.sls" "sub/deep/d.sls" "run.ss" "x.expected"
+            "inputs/y.mini" ".hidden/e.sls" ".f.sls" "sub/.g.sls"))
+
+(check-equal! "sls-files-under: only .sls, sorted, no dot-names"
+              (map (lambda (f) (string-append tree "/" f))
+                   '("a.sls" "b.sls" "sub/c.sls" "sub/deep/d.sls"))
+              (sls-files-under tree))
+
+(check-equal! "sls-files-under: no files" '()
+              (sls-files-under (string-append tree "/inputs")))
+
+;; A symlink to a file is taken. A symlink to a dir is not followed, so
+;; a loop ends.
+(system (string-append "ln -s ../a.sls " tree "/sub/link.sls"
+                       " && ln -s .. " tree "/sub/loop"
+                       " && ln -s ../sub " tree "/inputs/sub.sls"))
+
+(check-equal! "sls-files-under: symlinks"
+              (map (lambda (f) (string-append tree "/" f))
+                   '("a.sls" "b.sls" "sub/c.sls" "sub/deep/d.sls" "sub/link.sls"))
+              (sls-files-under tree))
