@@ -37,6 +37,7 @@
                     ; no_type
                     ; bad_field_type
                     ; bad_case_key
+                    ; unsolved_top
                     ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".

@@ -1,0 +1,1 @@
+tests/checker/fail/type-unsolved-top.sls:7:11: error: the type of seen, box(list(α)), is not solved by the end of the library

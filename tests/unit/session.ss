@@ -31,13 +31,28 @@
   (let ([lib (lib-of body)])
     (check-library lib (library-groups lib) facts)))
 
-(let-values ([(diags iface) (check "(define (f x) (+ x 1))")])
+;; The (name text) of each iface_sig of iface.
+(define (sig-texts iface)
+  (map (lambda (s) (list (ty:iface_sig-name s) (ty:iface_sig-text s)))
+       (ty:iface-sigs iface)))
+
+(let-values ([(diags iface) (check "(define (f x) (+ x 1)) (define (g) 1)")])
   (check-equal! "good library: no diags" '() diags)
   (check! "iface is an iface" (ty:iface? iface))
   (check! "iface is ground" (ground? iface))
   (check-equal! "iface lib" '(t) (ty:iface-lib iface))
-  (check-equal! "iface is empty for now" '(() ())
-                (list (ty:iface-sigs iface) (ty:iface-records iface))))
+  (check-equal! "iface: the exported name only"
+                '((f "number → number")) (sig-texts iface))
+  (check-equal! "iface: the sigs"
+                1 (length (ty:iface_sig-sigs (car (ty:iface-sigs iface)))))
+  (check-equal! "iface: no records yet" '() (ty:iface-records iface)))
+
+;; f shares t's element type, which is never solved: the iface closes
+;; it in both, so it is still ground.
+(let-values ([(diags iface) (check "(define t (list)) (define (f k) (cons k t))")])
+  (check-equal! "unsolved: one diag" 1 (length diags))
+  (check! "unsolved: iface is ground" (ground? iface))
+  (check-equal! "unsolved: the scheme" '((f "α → list(α)")) (sig-texts iface)))
 
 (let-values ([(diags iface) (check "(define (f) (string-length 1))")])
   (check-equal! "one diag" 1 (length diags))

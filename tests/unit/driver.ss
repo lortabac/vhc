@@ -365,10 +365,9 @@
 
 ;; The front end's diags, then the type diags, as lines.
 (define (typed-lines paths)
-  (let-values ([(units diags) (run paths)])
-    (apply append
-           (map diag->lines
-                (append diags (type-units tables "build/gen" units diags))))))
+  (let*-values ([(units diags) (run paths)]
+                [(type-diags ifaces) (type-units tables "build/gen" units diags)])
+    (apply append (map diag->lines (append diags type-diags)))))
 
 ;; A library (build test-cli driver ty NAME) with imports, exports
 ;; and body. Returns its path.
@@ -397,7 +396,8 @@
                 (typed-lines (list scope-bad))))
 
 ;; An importer of a library that was not typed is not typed. Of a
-;; typed one it is, and the imported name has no type yet but no diag.
+;; typed one it is, and the imported name has the type of the
+;; exporter's iface.
 (let* ([scope-bad (ty-lib! "scope-bad" "(chezscheme)" "bad nope"
                            (string-append bad-call " (define (nope) (frob 1))"))]
        [ok (ty-lib! "ok" "(chezscheme)" "bad" bad-call)]
@@ -407,13 +407,13 @@
                                          " (define (more) (string-length 2))"))]
        [user-ok (ty-lib! "user-ok"
                          "(chezscheme) (build test-cli driver ty ok)" "f"
-                         "(define (f) (+ (bad) (string-length 2)))")])
+                         "(define (f) (string-length (bad)))")])
   (check-equal! "type-units: an importer of an untyped library"
                 (list (string-append scope-bad ":3:50: error: frob is not bound"))
                 (typed-lines (list user-bad)))
   (check-equal! "type-units: an importer of a typed library"
                 (list (bad-call-line ok)
-                      (string-append user-ok ":3:37: error: this expression has type"
+                      (string-append user-ok ":3:28: error: this expression has type"
                                      " number, but string was expected"))
                 (typed-lines (list user-ok))))
 

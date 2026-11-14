@@ -89,8 +89,8 @@
               (types-of "(define s \"x\") (define c #\\a) (define b #t) (define y 'y)
                          (define n 1) (define e '())"
                         '(s c b y n e)))
-(check-equal! "compound quotes are a hole" '("a : α" "v : α")
-              (types-of "(define a '(a b)) (define v '#(1))" '(a v)))
+(check-equal! "compound quotes are a hole" '("a : α")
+              (types-of "(define a '(a b))" '(a)))
 (check-equal! "quasiquote is a datum" '("g : α → datum")
               (types-of "(define (g x) `(a ,x ,@x))" '(g)))
 (check-equal! "lambda as a value" '("f : string → number")
@@ -131,8 +131,63 @@
               (types-of "(define (ev n) (if (= n 0) #t (od (- n 1))))
                          (define (od n) (if (= n 0) #f (ev (- n 1))))"
                         '(ev od)))
-(check-equal! "no generalization yet" '("one : number → number" "f : () → number")
+(check-equal! "one function at two types" '("one : α → α" "f : () → number")
               (types-of "(define (one x) x) (define (f) (one 1))" '(one f)))
+
+;;; Generalization
+
+(check-equal! "generalized, used at two types"
+              '("id : α → α" "a : number" "b : string")
+              (types-of "(define (id x) x) (define a (id 1)) (define b (id \"s\"))"
+                        '(id a b)))
+(check-equal! "a quoted constant at two types" '("e : list(α)")
+              (types-of "(define e '()) (define (f) (cons 1 e) (cons \"a\" e))" '(e)))
+(check-equal! "a vector quote is not generalized"
+              '("3:51: this expression has type number, but string was expected")
+              (diags-of "(define v '#(1))
+(define (f) (+ 1 (vector-ref v 0)) (string-length (vector-ref v 0)))"))
+(check-equal! "a set! target is not generalized"
+              '("3:72: this expression has type list(number), but list(string) \
+was expected")
+              (diags-of "(define e '())
+                         (define (f) (set! e '()) (cons 1 e) (cons \"a\" e))"))
+(check-equal! "a mono member of the group keeps the shared variable"
+              '("4:54: this expression has type list(string), but list(number) \
+was expected")
+              (diags-of "(define (f xs) (if (null? xs) 0 (g (cdr xs))))
+                         (define g f)
+                         (define (h) (f (list 1)) (f (list \"a\")))"))
+(check-equal! "env variables stay shared"
+              '("t : box(list(symbol))" "push : symbol → void")
+              (types-of "(define t (box '()))
+                         (define (push x) (set-box! t (cons x (unbox t))))
+                         (push 'a)"
+                        '(t push)))
+;; make-eq-hashtable has two sigs: t is a hole, then a hashtable. So
+;; env must be refreshed before put is generalized.
+(check-equal! "env is refreshed at group end"
+              '("t : hashtable(symbol, number)" "put : symbol → void")
+              (types-of "(define t (make-eq-hashtable))
+                         (define (put k) (hashtable-set! t k 1))
+                         (put 'a)"
+                        '(t put)))
+(check-equal! "env is refreshed: a second key type"
+              '("4:52: this expression has type string, but symbol was expected")
+              (diags-of "(define t (make-eq-hashtable))
+                         (define (put k) (hashtable-set! t k 1))
+                         (define (f) (put 'a) (put \"b\"))"))
+(check-equal! "case-lambda: a bare α" '("cl : α")
+              (types-of "(define cl (case-lambda [(x) x])) (define (f) (cl 1) (cl \"a\"))"
+                        '(cl)))
+(check-equal! "no polymorphic recursion inside a group"
+              '("2:24: this expression has type string, but number was expected")
+              (diags-of "(define (f x) (g 1) (g \"a\") x) (define (g y) (f y))"))
+(check-equal! "not solved by the end of the library"
+              '("2:9: the type of t, box(list(α)), is not solved by the end of \
+the library")
+              (diags-of "(define t (box '()))"))
+(check-equal! "not solved: other names still type" '("t : list(α)" "f : α → list(α)")
+              (car (run "(define t (list)) (define (f k) (cons k t))" '(t f))))
 
 ;;; Calls of the tables
 
@@ -149,11 +204,20 @@
 (check-equal! "mismatch at a nested call"
               '("2:49: this expression has type number, but string was expected")
               (diags-of "(define (f) (let ([xs (list 1)]) (string-length (car xs))))"))
+;; After a count error the call still has the function's result, so x
+;; is solved: only the count error.
 (check-equal! "too many args" '("2:11: wrong number of arguments: expected 1, got 2")
-              (diags-of "(define x (car '() '()))"))
+              (diags-of "(define x (car (list 1) '()))"))
+(check-equal! "too many args: the result and the first arg still type"
+              '("x : number" "y : number")
+              (car (run "(define x (car (list 1) '())) (define y (+ x 1))" '(x y))))
 (check-equal! "too few args for a rest"
               '("2:11: wrong number of arguments: expected at least 2, got 1")
               (diags-of "(define x (char=? #\\a))"))
+(check-equal! "too few args: the args that are there still type"
+              '("2:11: wrong number of arguments: expected at least 2, got 1"
+                "2:19: this expression has type number, but char was expected")
+              (diags-of "(define x (char=? 1))"))
 (check-equal! "own function: too many args"
               '("2:32: wrong number of arguments: expected 1, got 2")
               (diags-of "(define (one x) x) (define (f) (one 1 2))"))
@@ -217,13 +281,15 @@ was expected")
               '("2:51: this expression has type string, but number was expected")
               (diags-of "(define (f) (let ([id (lambda (x) x)]) (id 1) (id \"a\")))"))
 
-;; A project library: untyped_lib makes its names a hole.
+;; A project library: a hole fact makes a name a hole.
 (let ([body "(define (f) (map-in-order car '()))"])
-  (check-equal! "project library: no type without untyped_lib"
+  (check-equal! "project library: no type without a fact"
                 '("2:14: no type for map-in-order")
                 (cadr (run-with real-facts "(chezscheme) (checker util)" body '())))
-  (check-equal! "project library: untyped_lib, no diag" '(() ("f : () → α"))
-                (let* ([facts (cons (sg:make-sf_untyped_lib '(checker util)) real-facts)]
+  (check-equal! "project library: a hole, no diag" '(() ("f : () → α"))
+                (let* ([facts (cons (sg:make-sf_hole (sx:make-o_library '(checker util))
+                                                     'map-in-order)
+                                    real-facts)]
                        [r (run-with facts "(chezscheme) (checker util)" body '(f))])
                   (list (cadr r) (car r)))))
 
@@ -405,7 +471,7 @@ pair(number, number) → β was expected")
                               "(define (f xs) (match xs [() 0] [else \"a\"]))" '())))
 (check-equal! "specials: no diag" '()
               (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))
-                         (define v values)"))
+                         (define (v) values)"))
 (check-equal! "records: a predicate on two types" '()
               (diags-of "(define-record-type job (fields id))
                          (define (f) (job? 1) (job? \"a\"))"))
@@ -415,8 +481,12 @@ pair(number, number) → β was expected")
                         '(f)))
 (check-equal! "several signatures: a hole" '("f : α → β")
               (types-of "(define (f x) (map car x))" '(f)))
-(check-equal! "rest prim as a value: a hole" '("f : α")
-              (types-of "(define f +)" '(f)))
+(check-equal! "rest prim as a value: a hole" '("f : () → α")
+              (types-of "(define (f) +)" '(f)))
+;; A hole as the whole value of a define that is not generalized.
+(check-equal! "a hole as a mono value is not solved"
+              '("2:9: the type of f, α, is not solved by the end of the library")
+              (diags-of "(define f +)"))
 (check-equal! "top-level expression" '()
               (diags-of "(define x 1) (string-length \"a\")"))
 

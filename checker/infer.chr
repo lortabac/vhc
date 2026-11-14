@@ -3,17 +3,24 @@
 % check_library. Types are in ty.chr, unify and the diags in unify.chr.
 %
 % Note [Environment]
-% Two kinds of facts hold the types of names:
-% - top(O, N, [T]): a top-level define N of the library, O its
-%   o_library origin. Told for every name of a group before the group
-%   is inferred, so mutual recursion works. Kept to the end.
+% The facts that hold the types of names:
+% - top(O, N, L, [T]): a top-level define N of the library, O its
+%   o_library origin, L the loc of its name. Told for every name of a
+%   group before the group is inferred, so mutual recursion works. A
+%   generalized name's top becomes a sig at its group end (Note [Group
+%   end]); the other tops become sigs at the library end (Note [Library
+%   end]).
+% - sig(O, N, Sigs): an imported name, or an own name after its group
+%   is generalized. Each use instantiates it.
 % - rec_name(O, N): a name made by define-record-type. No type: each
 %   use gets a fresh one (Note [Holes]). Kept to the end.
 % - local(L, [T]): a local binder, by the loc of its name (the L of
 %   ref_local(L), see Note [Refs] in sx.chr). Dropped at the end of its
 %   group: see Note [Group end].
-% Imported names have sig, special and untyped_lib facts (Note
-% [Signature facts] in sigs.chr).
+% - env(Vs): the free type variables of the library's environment. One
+%   fact, see Note [Group end].
+% Imported names have sig, special and hole facts (Note [Signature
+% facts] in sigs.chr).
 % Types are lists, always [T] for now.
 % Inside a group a name has one type, unified at every use (no
 % polymorphic recursion).
@@ -21,7 +28,9 @@
 % a fact. The fact stays, the event goes. So when a variable in a fact
 % gets bound, the fact wakes, finds no event and stops: cheap. Never
 % make a rule wait only on a stored fact: CHR doesn't retry passive
-% occurrences.
+% occurrences. top, sig, env, local, rec_name and hole are only ever
+% partners of an event or of a step (end_mono, grow_env, ...), so a
+% wake-up of one finds nothing and stops.
 %
 % Note [Expected results]
 % infer(E, R): R is the result the context expects of E (GHC's Note
@@ -44,7 +53,10 @@
 %   result, even where the value is not used. case checks its keys
 %   before the scrutinee, so a wrong scrutinee gives one error, not one
 %   per key.
-% - After an argument count error the call's result is left alone.
+% - After an argument count error the call still has the function's
+%   result, and the args that have a parameter are checked against it
+%   (the others get _). So a define whose value is such a call is still
+%   solved.
 % - "no type for NAME" once per (origin, name), at the first use.
 % - Every scheme goes through instance/2: Note [Opt side conditions]
 %   in unify.chr.
@@ -54,15 +66,14 @@
 % errors inside still show and every binder gets a local fact) and
 % leaves its own result alone: any type fits it. By the feature that
 % will close it:
-% - generalization: a top-level name has one type in the whole
-%   library, not only in its group.
 % - case with no keys (only else, or [() ...]): the scrutinee takes any
 %   type.
 % - typed quote: a quote other than an atom or '(). Unquote and splice
 %   in a quasiquote.
 % - per-count calls: a name with a rest type or several signatures
 %   used as a value; a call of a name with several signatures; rest
-%   lambda and case-lambda (formals get fresh types).
+%   lambda and case-lambda (formals get fresh types). A define of a
+%   rest lambda or a case-lambda is generalized to a bare α.
 % - special names (values, apply, error, raise, format, printf, not):
 %   as callee or as value, no type.
 % - multiple values: let-values and let*-values (formals fresh, value
@@ -72,9 +83,10 @@
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
 % - records: every name of define-record-type gets a fresh type at
-%   each use (rec_name).
-% - interfaces: a library's interface is empty, and a name from a
-%   project library (untyped_lib) gets a fresh type and no diag.
+%   each use (rec_name). The same for the record names of an imported
+%   project library (hole).
+% A hole as the whole value of a define that is not generalized (define
+% f +) leaves the name's type free: an unsolved_top at the library end.
 % Tests are not here: they are stricter than the spec, not a hole (Note
 % [Tests]).
 %
@@ -94,7 +106,7 @@
 %
 % Note [Parameters]
 % A call of a parameter(τ) with no args gives a τ; with args it is an
-% arg count error. In (parameterize ([p v] ...) body ...) each p is a
+% arg count error, and still gives a τ. In (parameterize ([p v] ...) body ...) each p is a
 % parameter(τ) and its v a τ; the result is the body's.
 % Limit: a call of a variable whose type is not known yet makes it a
 % function (fun_make). So a parameter passed as an arg and then called
@@ -102,11 +114,53 @@
 % practice, so this is rare.
 %
 % Note [Group end]
-% group_end runs after the last top of a group. For now it drops the
-% group's locals: no ref can reach them any more, but they hold
-% variables shared with the group's top types, which later groups bind.
-% Each binding would wake every dead local.
-:- module(infer, [infer_groups/2, top/3, local/2]).
+% group_end runs after the last top of a group, in three steps:
+% 1. end_mono: each define that is not generalized adds the variables
+%    of its type to env (grow_env). Its top stays. A define is
+%    generalized when its value is a lambda, a case-lambda or a quote
+%    with no vector in it (a literal is a quote), and no set! in the
+%    library targets it (spec 2.3).
+% 2. end_poly: first env is refreshed (refresh_env): a variable of
+%    env may have been bound since, to a type with new variables. Then
+%    each other define is generalized over the variables of its type
+%    that are not in env. Its top becomes sig(O, N, [Scheme]), and
+%    each later use instantiates it, like an import's. All the mono
+%    names of the group are in env before this step, so a variable
+%    shared with one of them stays free (GHC's Note [Promote
+%    monomorphic tyvars]).
+% 3. drop_locals: no ref can reach the group's locals any more, but
+%    they hold variables shared with the group's types, which later
+%    groups bind. Each binding would wake every dead local.
+% env is one fact: the free variables reachable from the mono tops.
+% grow_env and refresh_env recompute it with term_variables: a
+% variable bound since drops out, the variables of its binding come
+% in. So a binding wakes one fact, not one per variable, and no rule
+% has to collect facts from the store. The list is short: mono tops
+% are rare (tables, parameters, constants).
+% A mono top has one type in the whole library, fixed by its uses in
+% group order (dependency order, then source order). Of two uses at two
+% types, the error is at the later one in that order.
+% Not there yet, by feature:
+% - result variables: closed at group end, before end_poly;
+% - deferred constraints: defaulted at group end, after refresh_env
+%   (the test "does it mention an env variable" needs the fresh list).
+%   One that does adds its types to env (grow_env) and waits for the
+%   library end, where it is defaulted before unsolved;
+% - record fields: their types join env (grow_env) at the group end of
+%   their record, and are checked at the library end, before unsolved.
+%
+% Note [Library end]
+% library_end runs after the last group. Every top left (the mono
+% names) becomes a sig, so the interface reads sig facts only. A top
+% whose type still has a free variable is an error at its name
+% (unsolved_top). The interface then closes the free variables of each
+% scheme (close_scheme): those of the unsolved name, and of every own
+% scheme that shares them. So the interface stays ground (D80) and
+% importers still type. They get a too general scheme, but this
+% library fails anyway. Leaving the names out would give a "no type for
+% NAME" in each importer, on top of the real error. With no
+% unsolved_top every scheme is ground already.
+:- module(infer, [infer_groups/2, library_end/1, make_iface/4, top/4, local/2]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -119,42 +173,45 @@
 %%% Groups
 
 % infer_groups(Self, Groups): infer the groups in order. Self is the
-% library's o_library origin.
+% library's o_library origin. infer_each: the loop.
 % infer_group, declare_tops, infer_tops, infer_top, group_end: the
 % steps of one group.
 % declare_record, declare_fields, fresh_top: the top facts of a group.
-% top(O, N, Tys), rec_name(O, N), local(L, Tys): see Note
+% top(O, N, L, Tys), rec_name(O, N), local(L, Tys), env(Vs): see Note
 % [Environment].
 :- chr_constraint infer_groups(origin, list(group)),
+                  infer_each(origin, list(group)),
                   infer_group(origin, group),
                   declare_tops(origin, list(at(top))),
                   declare_record(origin, record_def),
                   declare_fields(origin, list(at(rec_field))),
-                  fresh_top(origin, symbol),
+                  fresh_top(origin, at(symbol)),
                   infer_tops(origin, list(at(top))),
                   infer_top(origin, at(top)),
-                  group_end(group),
-                  top(origin, symbol, list(ty)),
+                  group_end(origin, group),
+                  top(origin, symbol, loc, list(ty)),
                   rec_name(origin, symbol),
-                  local(loc, list(ty)).
+                  local(loc, list(ty)),
+                  env(list(any)).
 
-groups_nil @ infer_groups(_, []) <=> true.
-groups_cons @ infer_groups(Self, [G | Gs]) <=>
-    infer_group(Self, G), infer_groups(Self, Gs).
+groups @ infer_groups(Self, Gs) <=> env([]), infer_each(Self, Gs).
+each_nil @ infer_each(_, []) <=> true.
+each_cons @ infer_each(Self, [G | Gs]) <=> infer_group(Self, G), infer_each(Self, Gs).
 
-group @ infer_group(Self, group(Tops, Assigned)) <=>
+group @ infer_group(Self, G) <=>
+    G = group(Tops, _),
     declare_tops(Self, Tops),
     infer_tops(Self, Tops),
-    group_end(group(Tops, Assigned)).
+    group_end(Self, G).
 
 decl_nil @ declare_tops(_, []) <=> true.
-decl_define @ declare_tops(Self, [at(_, top_define(bind(at(_, N), _))) | Ts]) <=>
-    fresh_top(Self, N), declare_tops(Self, Ts).
+decl_define @ declare_tops(Self, [at(_, top_define(bind(AN, _))) | Ts]) <=>
+    fresh_top(Self, AN), declare_tops(Self, Ts).
 decl_record @ declare_tops(Self, [at(_, top_record(Rd)) | Ts]) <=>
     declare_record(Self, Rd), declare_tops(Self, Ts).
 decl_expr @ declare_tops(Self, [at(_, top_expr(_)) | Ts]) <=> declare_tops(Self, Ts).
 
-fresh_top @ fresh_top(Self, N) <=> Tys = [_], top(Self, N, Tys).
+fresh_top @ fresh_top(Self, at(L, N)) <=> Tys = [_], top(Self, N, L, Tys).
 
 % A hole: the names of a record have no type. See Note [Holes].
 record @ declare_record(Self, record_def(_, Ctor, Pred, Fields)) <=>
@@ -168,7 +225,7 @@ field_mut @ declare_fields(Self, [at(_, rec_field(_, Acc, mutable(Mut))) | Fs]) 
 tops_nil @ infer_tops(_, []) <=> true.
 tops_cons @ infer_tops(Self, [T | Ts]) <=> infer_top(Self, T), infer_tops(Self, Ts).
 
-top_define @ top(Self, N, [T]) \
+top_define @ top(Self, N, _, [T]) \
              infer_top(Self, at(_, top_define(bind(at(_, N), V)))) <=>
     infer(V, one(T)).
 top_lost @ infer_top(_, at(_, top_define(_))) <=>
@@ -176,9 +233,82 @@ top_lost @ infer_top(_, at(_, top_define(_))) <=>
 top_record @ infer_top(_, at(_, top_record(_))) <=> true.
 top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
 
-% See Note [Group end].
-end_drop @ group_end(_) \ local(_, _) <=> true.
-end_done @ group_end(_) <=> true.
+%%% Group end and library end
+
+% end_mono(Self, Tops, Assigned), end_poly(Self, Tops, Assigned),
+% end_poly_one(Self, N), drop_locals: the steps of group_end, see Note
+% [Group end]. Assigned: the set! targets of the library.
+% grow_env(T): add the free variables of T to env. refresh_env: make
+% env the free variables of its list again.
+% library_end(Self): see Note [Library end].
+:- chr_constraint end_mono(origin, list(at(top)), list(symbol)),
+                  end_poly(origin, list(at(top)), list(symbol)),
+                  end_poly_one(origin, symbol),
+                  drop_locals,
+                  grow_env(ty),
+                  refresh_env,
+                  library_end(origin).
+
+end_group @ group_end(Self, group(Tops, Assigned)) <=>
+    end_mono(Self, Tops, Assigned),
+    refresh_env,
+    end_poly(Self, Tops, Assigned),
+    drop_locals.
+
+% Group end: mono tops join env, then the rest is generalized. See
+% Note [Group end].
+mono_nil @ end_mono(_, [], _) <=> true.
+mono_def @ top(Self, N, _, [T]) \
+           end_mono(Self, [at(_, top_define(bind(at(_, N), at(_, V)))) | Ts], As) <=>
+    not(generalizable(V, N, As)) |
+    grow_env(T), end_mono(Self, Ts, As).
+mono_skip @ end_mono(Self, [_ | Ts], As) <=> end_mono(Self, Ts, As).
+
+poly_nil @ end_poly(_, [], _) <=> true.
+poly_def @ end_poly(Self, [at(_, top_define(bind(at(_, N), at(_, V)))) | Ts], As) <=>
+    generalizable(V, N, As) |
+    end_poly_one(Self, N), end_poly(Self, Ts, As).
+poly_skip @ end_poly(Self, [_ | Ts], As) <=> end_poly(Self, Ts, As).
+poly_one @ env(Vs) \ top(Self, N, _, [T]), end_poly_one(Self, N) <=>
+    S is generalize(T, vars_not_in(term_variables(T), Vs)),
+    sig(Self, N, [S]).
+poly_lost @ end_poly_one(_, _) <=> panic("infer: generalizing a name with no top fact").
+
+grow @ env(Vs), grow_env(T) <=> env(term_variables(append(Vs, term_variables(T)))).
+grow_lost @ grow_env(_) <=> panic("infer: grow_env with no env fact").
+refresh @ refresh_env, env(Vs) <=> env(term_variables(Vs)).
+refresh_lost @ refresh_env <=> panic("infer: refresh_env with no env fact").
+
+drop @ drop_locals \ local(_, _) <=> true.
+dropped @ drop_locals <=> true.
+
+% Library end: every top left becomes a sig. See Note [Library end].
+unsolved @ library_end(Self) \ top(Self, N, L, [T]) <=> not(ground(T)) |
+    report(unsolved_top_diag(L, N, T)),
+    sig(Self, N, [T]).
+solved @ library_end(Self) \ top(Self, N, _, Tys) <=> sig(Self, N, Tys).
+ended @ library_end(_) <=> true.
+
+%%% Interface
+
+% make_iface(Self, Name, Exports, Iface): Iface is the interface of the
+% library, after library_end. iface_sigs(Self, Exports, Sigs): the
+% iface_sig of each export that has a sig, in export order. A record
+% name has none: it is skipped.
+:- chr_constraint make_iface(origin, list(symbol), list(at(symbol)), iface),
+                  iface_sigs(origin, list(at(symbol)), list(iface_sig)).
+
+iface @ make_iface(Self, Name, Exports, Iface) <=>
+    iface_sigs(Self, Exports, Sigs),
+    Iface = iface(Name, Sigs, []).
+
+isig_sig @ sig(Self, N, Ss) \ iface_sigs(Self, [at(_, N) | Es], Out) <=>
+    Cs is maplist(fun(S) -> close_scheme(S) end, Ss),
+    Text is sigs_text(Cs),
+    iface_sigs(Self, Es, Rest),
+    Out = [iface_sig(N, Cs, Text) | Rest].
+isig_skip @ iface_sigs(Self, [_ | Es], Out) <=> iface_sigs(Self, Es, Out).
+isig_nil @ iface_sigs(_, [], Out) <=> Out = [].
 
 %%% Variables
 
@@ -201,14 +331,14 @@ var_global @ infer(at(L, e_var(Src, ref_global(O, N))), R) <=>
 local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
 local_lost @ lookup_local(_, _, _) <=> panic("infer: a local ref with no local fact").
 
-global_top @ top(O, N, [T]) \ lookup_global(O, N, _, L, R) <=> unify_res(R, one(T), L).
+global_top @ top(O, N, _, [T]) \ lookup_global(O, N, _, L, R) <=> unify_res(R, one(T), L).
 global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) |
     instance(S, T), unify_res(R, one(T), L).
 % Holes: the use gets no type, and no diag. See Note [Holes].
 global_record @ rec_name(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
 global_special @ special(O, N) \ lookup_global(O, N, _, _, _) <=> true.
-global_untyped @ untyped_lib(Lib) \ lookup_global(o_library(Lib), _, _, _, _) <=> true.
+global_hole @ hole(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_none @ lookup_global(O, N, Src, L, _) <=>
     no_type_seen(O, N), report(no_type_diag(L, Src)).
@@ -223,12 +353,15 @@ instance @ instance(S, T) <=> T is instantiate(S).
 % infer_args(Args, Types): each arg against its type.
 % infer_rest(Args, T): each arg against T.
 % infer_free(Args): each arg against _.
+% infer_some(Args, Types): each arg against its type, as far as both
+% lists go; the args left over against _.
 :- chr_constraint call_global(origin, symbol, symbol, loc, list(at(expr)), loc, res),
                   call_value(at(expr), list(at(expr)), loc, res),
                   apply_fun(ty, list(at(expr)), loc, loc, res),
                   infer_args(list(at(expr)), list(ty)),
                   infer_rest(list(at(expr)), ty),
-                  infer_free(list(at(expr))).
+                  infer_free(list(at(expr))),
+                  infer_some(list(at(expr)), list(ty)).
 
 call_name @ infer(at(L, e_call(at(FL, e_var(Src, ref_global(O, N))), Args)), R) <=>
     call_global(O, N, Src, FL, Args, L, R).
@@ -239,7 +372,7 @@ call_sig @ sig(O, N, [S]) \ call_global(O, N, _, FL, Args, L, R) <=>
 % Holes: see Note [Holes].
 call_sigs @ sig(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
 call_special @ special(O, N) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
-% Own names, untyped and unknown names: the callee as a value.
+% Own names, holes and unknown names: the callee as a value.
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
     call_value(at(FL, e_var(Src, ref_global(O, N))), Args, L, R).
 
@@ -251,18 +384,21 @@ call_value @ call_value(at(FL, E), Args, L, R) <=>
 fun_ok @ apply_fun(t_fun(Ps, t_no_rest, Res), Args, _, L, R) <=>
     same_length(Ps, Args) |
     infer_args(Args, Ps), unify_res(R, Res, L).
-fun_count @ apply_fun(t_fun(Ps, t_no_rest, _), Args, _, L, _) <=>
-    report(arg_count_diag(L, length(Ps), length(Args))), infer_free(Args).
+fun_count @ apply_fun(t_fun(Ps, t_no_rest, Res), Args, _, L, R) <=>
+    report(arg_count_diag(L, length(Ps), length(Args))),
+    infer_some(Args, Ps), unify_res(R, Res, L).
 rest_ok @ apply_fun(t_fun(Ps, t_rest(E), Res), Args, _, L, R) <=>
     length(Args) >= length(Ps) |
     N is length(Ps),
     infer_args(take(N, Args), Ps), infer_rest(drop(N, Args), E), unify_res(R, Res, L).
-rest_count @ apply_fun(t_fun(Ps, t_rest(_), _), Args, _, L, _) <=>
-    report(min_count_diag(L, length(Ps), length(Args))), infer_free(Args).
+rest_count @ apply_fun(t_fun(Ps, t_rest(_), Res), Args, _, L, R) <=>
+    report(min_count_diag(L, length(Ps), length(Args))),
+    infer_some(Args, Ps), unify_res(R, Res, L).
 % See Note [Parameters].
 param_call @ apply_fun(t_parameter(T), [], _, L, R) <=> unify_res(R, one(T), L).
-param_args @ apply_fun(t_parameter(_), Args, _, L, _) <=>
-    report(arg_count_diag(L, 0, length(Args))), infer_free(Args).
+param_args @ apply_fun(t_parameter(T), Args, _, L, R) <=>
+    report(arg_count_diag(L, 0, length(Args))),
+    infer_free(Args), unify_res(R, one(T), L).
 % A variable, or not a function: make it one, or report at the callee.
 fun_make @ apply_fun(F, Args, FL, L, R) <=>
     Ts is fresh_tys(Args), Res is new_res(),
@@ -276,6 +412,8 @@ rest_nil @ infer_rest([], _) <=> true.
 rest_cons @ infer_rest([A | As], E) <=> infer(A, one(E)), infer_rest(As, E).
 free_nil @ infer_free([]) <=> true.
 free_cons @ infer_free([A | As]) <=> infer(A, _), infer_free(As).
+some_cons @ infer_some([A | As], [P | Ps]) <=> infer(A, one(P)), infer_some(As, Ps).
+some_rest @ infer_some(As, _) <=> infer_free(As).
 
 %%% Literals and quasiquote
 
@@ -539,6 +677,12 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (fresh_tys(list(A)) -> list(ty)),
     (new_res() -> res),
     (has_rest(ty) -> bool),
+    (generalizable(expr, symbol, list(symbol)) -> bool),
+    (value_ok(expr) -> bool),
+    (no_vector(quoted) -> bool),
+    (no_vector_items(list(at(quoted))) -> bool),
+    (sigs_text(list(ty)) -> string),
+    (unsolved_top_diag(loc, symbol, ty) -> diag),
     (no_type_diag(loc, symbol) -> diag),
     (case_key_diag(loc) -> diag),
     (min_count_diag(loc, int, int) -> diag).
@@ -553,6 +697,35 @@ new_res() -> one(_).
 % Does the scheme take a rest?
 has_rest(t_fun(_, t_rest(_), _)) -> true.
 has_rest(_) -> false.
+
+% Is a define of N with the value V generalized? See Note [Group end].
+generalizable(V, N, As) when value_ok(V) -> not(member(N, As)).
+generalizable(_, _, _) -> false.
+
+% A lambda, a case-lambda, or a quote with no vector (a literal too).
+value_ok(e_lambda(_, _)) -> true.
+value_ok(e_case_lambda(_)) -> true.
+value_ok(e_quote(at(_, Q))) -> no_vector(Q).
+value_ok(_) -> false.
+
+no_vector(q_vector(_)) -> false.
+no_vector(q_list(Items)) -> no_vector_items(Items).
+no_vector(q_pair(A, B)) -> no_vector_items([A, B]).
+no_vector(_) -> true.
+
+no_vector_items([]) -> true.
+no_vector_items([at(_, Q) | Items]) when no_vector(Q) -> no_vector_items(Items).
+no_vector_items(_) -> false.
+
+% The text of a name's sigs, for the interface.
+sigs_text(Ss) -> join(" | ", maplist(fun(S) -> ty_text(S) end, Ss)).
+
+% A mono top whose type is not solved at the library end.
+unsolved_top_diag(L, N, T) ->
+    diag(error, L, unsolved_top,
+         cat(["the type of ", symbol_text(N), ", ", ty_text(T),
+              ", is not solved by the end of the library"]),
+         []).
 
 % A name in scope with no type.
 no_type_diag(L, Src) ->

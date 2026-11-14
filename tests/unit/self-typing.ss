@@ -20,6 +20,7 @@
     [(after msg "wrong number of arguments") "wrong number of arguments"]
     [(after msg "no type for ") => (lambda (name) (string-append "no type for " name))]
     [(after msg "infinite type") "infinite type"]
+    [(after msg "is not solved by the end of the library") "not solved"]
     [(after msg "more type errors not shown") "cap"]
     [else msg]))
 

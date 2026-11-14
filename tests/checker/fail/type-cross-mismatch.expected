@@ -1,0 +1,2 @@
+tests/checker/fail/type-cross-mismatch.sls:9:20: error: this expression has type number, but string was expected
+tests/checker/fail/type-cross-mismatch.sls:10:27: error: this expression has type string, but symbol was expected

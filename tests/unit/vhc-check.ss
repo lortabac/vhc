@@ -32,7 +32,7 @@
 
 ;;; Usage
 
-(define usage "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups]")
+(define usage "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups|--dump-interface]")
 
 (for-each
  (lambda (args)
@@ -43,6 +43,7 @@
  (list ""
        "--frob tests/checker/pass/hello.sls"
        "--dump-ast --dump-groups tests/checker/pass/hello.sls"
+       "--dump-interface --dump-ast tests/checker/pass/hello.sls"
        "tests/checker/pass/hello.sls --schema-dir"
        "--schema-dir build/gen --schema-dir build/gen tests/checker/pass/hello.sls"
        "--dump-ast --schema-dir build/gen"
@@ -211,6 +212,49 @@
     (check! "scope of no AST: dumped"
             (contains? out "library (build test-cli noast)\nvalue "))
     (check-equal! "scope of no AST: the diag" (if-error path) err)))
+
+;;; Interfaces
+
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/poly.sls")])
+  (check-equal! "--dump-interface: status 0" 0 status)
+  (check-equal! "--dump-interface: golden"
+                (string-append "library (tests checker pass poly)\n"
+                               (slurp "tests/unit/data/iface/poly.txt"))
+                out)
+  (check-equal! "--dump-interface: no stderr" "" err))
+
+;; A library with a syntax error is not typed.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/fail/syntax-if.sls")])
+  (check-equal! "--dump-interface, not typed: status 1" 1 status)
+  (check-equal! "--dump-interface, not typed: the dump"
+                "library (tests checker fail syntax-if)\n(not typed)\n" out))
+
+(let-values ([(status out err)
+              (vhc-check "--no-types --dump-interface tests/checker/pass/hello.sls")])
+  (check-equal! "--dump-interface, --no-types: status 0" 0 status)
+  (check-equal! "--dump-interface, --no-types: the dump"
+                "library (tests checker pass hello)\n(not typed)\n" out)
+  (check-equal! "--dump-interface, --no-types: no stderr" "" err))
+
+;; Libraries are typed in dependency order, not in argument order.
+(let ([a "tests/checker/fail/type-cross-mismatch.sls"]
+      [b "tests/checker/pass/cross-lib.sls"])
+  (let-values ([(status-1 out-1 err-1) (vhc-check (string-append a " " b))]
+               [(status-2 out-2 err-2) (vhc-check (string-append b " " a))])
+    (check-equal! "two libraries, either order: status" '(1 1) (list status-1 status-2))
+    (check-equal! "two libraries, either order: the diags"
+                  (slurp "tests/checker/fail/type-cross-mismatch.expected") err-1)
+    (check-equal! "two libraries, either order: same diags" err-1 err-2))
+  (let-values ([(status-1 out-1 err-1)
+                (vhc-check (string-append "--dump-interface " a " " b))]
+               [(status-2 out-2 err-2)
+                (vhc-check (string-append "--dump-interface " b " " a))])
+    (check! "two libraries, either order: both dumped"
+            (and (contains? out-1 "library (tests checker pass cross-lib)\n")
+                 (contains? out-1 "library (tests checker fail type-cross-mismatch)\n")))
+    (check-equal! "two libraries, either order: same dump" out-1 out-2)))
 
 ;;; Types
 

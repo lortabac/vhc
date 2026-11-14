@@ -9,7 +9,7 @@
 
   ;; Checks the types of lib, an sx library term. groups: its groups,
   ;; from library-groups. facts: the sig facts of what it imports, the
-  ;; untyped_lib ones included (Note [Signature facts] in sigs.chr).
+  ;; hole ones included (Note [Signature facts] in sigs.chr).
   ;; Returns its diags, in report order, and its iface. Each call has
   ;; its own session. Raises if a result is not ground (a CHR bug).
   (define (check-library lib groups facts)

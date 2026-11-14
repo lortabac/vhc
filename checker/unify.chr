@@ -32,7 +32,8 @@
 % (cc_arrow in infer.chr) builds an opt(τ) of its own.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
-    fun instantiate/1, fun generalize/2, fun arg_count_diag/3
+    fun instantiate/1, fun generalize/2, fun close_scheme/1, fun vars_not_in/2,
+    fun arg_count_diag/3
 ]).
 :- use_module(scheme).
 :- use_module(sx).
@@ -170,7 +171,10 @@ error_diag(L, Code, Msg) -> diag(error, L, Code, Msg, []).
     (fresh_vars(int) -> list(ty)),
     (pick(int, list(ty)) -> ty),
     (generalize(ty, list(any)) -> ty),
+    (close_scheme(ty) -> ty),
+    (gen_from(ty, list(any), int) -> ty),
     (in_vars(any, list(any)) -> bool),
+    (vars_not_in(list(any), list(any)) -> list(any)),
     (gen_leaf(ty, list(any), int) -> ty),
     (map_leaves(fun(ty) -> ty end, fun(res) -> res end, ty) -> ty),
     (map_list(fun(ty) -> ty end, fun(res) -> res end, list(ty)) -> list(ty)),
@@ -201,12 +205,19 @@ pick(_, []) -> panic("unify: t_gen index past the scheme's count").
 % A copy of T where the variables of T that are in Vs become t_gen(0),
 % t_gen(1), ... by first appearance in T. The order of Vs doesn't
 % matter, and a member of Vs not in T takes no number. Pass
-% term_variables(T) minus the env vars. Other variables stay: they are
-% the environment's. An unbound res in T is a bug (results are closed
-% before a group is generalized), so it panics.
+% term_variables(T) minus the env's (vars_not_in). Other variables
+% stay: they are the environment's. An unbound res in T is a bug
+% (results are closed before a group is generalized), so it panics.
 generalize(T, Vs) ->
-    Gs is filter(fun(V) -> in_vars(V, Vs) end, term_variables(T)),
-    map_leaves(fun(L) -> gen_leaf(L, Gs, 0) end,
+    gen_from(T, filter(fun(V) -> in_vars(V, Vs) end, term_variables(T)), 0).
+
+% A copy of the scheme S with its unbound variables made t_gen too,
+% numbered after the markers it has.
+close_scheme(S) -> gen_from(S, term_variables(S), gen_count(S)).
+
+% A copy of T where the I-th of Gs becomes t_gen(First + I).
+gen_from(T, Gs, First) ->
+    map_leaves(fun(L) -> gen_leaf(L, Gs, First) end,
                fun(_) -> panic("generalize: an unbound res in the type") end,
                T).
 
@@ -215,7 +226,10 @@ in_vars(V, [W | _]) when V == W -> true.
 in_vars(V, [_ | Ws]) -> in_vars(V, Ws).
 in_vars(_, []) -> false.
 
-% t_gen(I) if T is the I-th of Gs, counting from I, else T.
+% The Xs that are not one of Ys (==).
+vars_not_in(Xs, Ys) -> filter(fun(X) -> not(in_vars(X, Ys)) end, Xs).
+
+% t_gen(I + K) if T is the K-th of Gs, else T.
 gen_leaf(T, [G | _], I) when T == G -> t_gen(I).
 gen_leaf(T, [_ | Gs], I) -> gen_leaf(T, Gs, I + 1).
 gen_leaf(T, [], _) -> T.

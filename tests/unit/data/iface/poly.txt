@@ -1,0 +1,8 @@
+map2 : (α → β) list(α) → list(β)
+ident : α → α
+twice : (α → α) α → α
+none-yet : list(α)
+len : list(α) → number
+len-acc : list(α) number → number
+k : number
+uses : () → number

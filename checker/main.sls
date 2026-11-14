@@ -14,6 +14,7 @@
           (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
+          (prefix (ychr ground-types ty) ty:)
           (prefix (ychr ground-types cli) cli:))
 
   ;; What the command line asks for. schema-dir is none when not given.
@@ -44,8 +45,9 @@
   ;;; Command line
 
   (define usage-line
-    (string-append "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups] [--no-types]"
-                   " [--schema-dir DIR] PATH..."))
+    (string-append "usage: vhc-check"
+                   " [--dump-ast|--dump-scope|--dump-groups|--dump-interface]"
+                   " [--no-types] [--schema-dir DIR] PATH..."))
 
   ;; The options in args, or none (and a message) on bad usage. Options
   ;; may come anywhere.
@@ -83,6 +85,7 @@
       [(string=? arg "--dump-ast") (some cli:dump_ast)]
       [(string=? arg "--dump-scope") (some cli:dump_scope)]
       [(string=? arg "--dump-groups") (some cli:dump_groups)]
+      [(string=? arg "--dump-interface") (some cli:dump_iface)]
       [else none]))
 
   ;; Does arg look like an option? Any arg that starts with - and is
@@ -142,13 +145,12 @@
                                   none)]
                     [(files) (expand-paths (options-paths opts))]
                     [(units front-diags) (front-end roots schema-dir files)]
-                    [(diags)
+                    [(type-diags ifaces)
                      (if tables
-                         (sort-diags
-                          (append front-diags
-                                  (type-units tables schema-dir units front-diags)))
-                         front-diags)])
-        (display (dump-text (options-mode opts) (filter unit-given? units)))
+                         (type-units tables schema-dir units front-diags)
+                         (values '() (make-hashtable equal-hash equal?)))]
+                    [(diags) (sort-diags (append front-diags type-diags))])
+        (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))
         (flush-output-port (current-output-port))
         (print-lines! (current-error-port) (diags->lines diags))
         (if (exists error-diag? diags) 1 0))))
@@ -169,19 +171,20 @@
 
   ;; The dump of the units, in order. "" for check_only. A unit whose
   ;; body has errors has no AST and no groups, so it gives nothing
-  ;; there: its diags say why.
-  (define (dump-text mode units)
+  ;; there: its diags say why. ifaces: the iface of each typed library,
+  ;; by name.
+  (define (dump-text mode ifaces units)
     (call-with-string-output-port
      (lambda (port)
        (let loop ([units units])
          (match units
            [() (void)]
            [(cons u rest)
-            (dump-unit! mode u port)
+            (dump-unit! mode ifaces u port)
             (loop rest)])))))
 
   ;; Writes the dump of u to port.
-  (define (dump-unit! mode u port)
+  (define (dump-unit! mode ifaces u port)
     (let ([lib (unit-lib u)])
       (match mode
         [(cli:check_only) (void)]
@@ -195,11 +198,26 @@
          (if lib
              (print-lines! port (cons (library-line u)
                                       (groups->lines (library-groups lib))))
-             (void))])))
+             (void))]
+        [(cli:dump_iface)
+         (let ([iface (hashtable-lookup ifaces (unit-name u))])
+           (print-lines! port
+                         (cons (library-line u)
+                               (if iface (iface->lines iface) (list "(not typed)")))))])))
 
-  ;; "library (a b c)": the header of a scope or groups dump.
+  ;; "name : scheme", per exported value, in export order.
+  (define (iface->lines iface)
+    (map (lambda (s)
+           (format "~a : ~a" (ty:iface_sig-name s) (ty:iface_sig-text s)))
+         (ty:iface-sigs iface)))
+
+  ;; "library (a b c)": the header of a scope, groups or interface dump.
   (define (library-line u)
-    (format "library ~s" (sx:at-node (scope:header-name (unit-header u)))))
+    (format "library ~s" (unit-name u)))
+
+  ;; The library name of u.
+  (define (unit-name u)
+    (sx:at-node (scope:header-name (unit-header u))))
 
   ;;; Printing
 

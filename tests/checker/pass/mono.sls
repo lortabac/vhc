@@ -56,10 +56,10 @@
   (define (gen-call f args)
     `(call ,f ,@args))
 
-  ;; '() and none.
+  ;; '() and none. A top-level none would be an opt(α) never solved.
   (define empty-list '())
 
-  (define no-value none)
+  (define (no-value) none)
 
   ;; A schema maker.
   (define (origin)

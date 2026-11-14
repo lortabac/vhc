@@ -17,12 +17,14 @@
 % check_library(Library, Groups, Diags, Iface): Library is a ground sx
 % library and Groups its groups, in dependency order (Note [Groups] in
 % sx.chr). Diags and Iface are unbound on entry; the rule binds them.
-% The interface is empty for now: Note [Holes] in infer.chr.
+% The interface has the exported values, in export order (Note
+% [Library end] in infer.chr).
 :- chr_constraint check_library(library, list(group), list(diag), iface).
 
-check_library(library(_, at(_, Name), _, _, _), Groups, Diags, Iface) <=>
+check_library(library(_, at(_, Name), Exports, _, _), Groups, Diags, Iface) <=>
     infer_groups(o_library(Name), Groups),
-    Iface = iface(Name, [], []),
+    library_end(o_library(Name)),
+    make_iface(o_library(Name), Name, Exports, Iface),
     collect(Diags).
 
 % Test only: entry points for tests/unit/ty.ss. Scheme can't call the
@@ -46,10 +48,12 @@ con_sig(M, C, T) \ con_sig_of(M, C, R) <=> R = [T].
 con_sig_of(_, _, R) <=> R = [].
 
 % Test only, for tests/unit/infer.ss, after check_library. Each binds
-% its last argument. top_text_of: the type of a top-level name, or ""
-% when there is no top fact. any_local: is a local fact left?
+% its last argument. top_text_of: the type of a top-level name (its sig
+% after the library end), or "" when there is none. any_local: is a
+% local fact left?
 :- chr_constraint top_text_of(origin, symbol, string), any_local(bool).
-top(O, N, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
+top(O, N, _, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
+sig(O, N, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
 top_text_of(_, _, S) <=> S = "".
 local(_, _) \ any_local(B) <=> B = true.
 any_local(B) <=> B = false.
