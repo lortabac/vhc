@@ -57,7 +57,7 @@ build: tools
 	@mkdir -p build/obj build/gen build/ychr-rt
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  sh tools/gen-types.sh --program $(CHR_PROG) \
-	  --import '(only (checker hosts) vhc_log)' \
+	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
 	  build/gen chr $(CHR_GROUPS)
 	$(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
 	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \

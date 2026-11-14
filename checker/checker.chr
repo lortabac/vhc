@@ -4,10 +4,16 @@
 % For now it only counts the top-level defines, logs the count through
 % a host call, and returns it. This proves the path Scheme -> CHR ->
 % host function -> Scheme. The real checker replaces it.
-:- module(checker, [check_library/3]).
+:- module(checker, [
+    check_library/3, ty_text_of/2, res_text_of/2, instantiate_to/2,
+    generalize_to/3
+]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
+:- use_module(ty).
+:- use_module(ty_print).
+:- use_module(unify).
 
 % check_library(Library, Diags, Iface): Library is a ground sx library.
 % Diags and Iface are unbound on entry; the rule binds them.
@@ -37,3 +43,13 @@ check_library(library(File, _, _, _, Body), Diags, Iface) <=>
     N is count_defines(Body),
     Iface is logged("definitions", N),
     Diags is hello_diags(File, N).
+
+% Test only: entry points for tests/unit/ty.ss. Scheme can't call the
+% functions behind them (functions are exported only under internal
+% names). Each binds its last argument.
+:- chr_constraint ty_text_of(ty, string), res_text_of(res, string),
+                  instantiate_to(ty, ty), generalize_to(ty, list(any), ty).
+ty_text_of(T, S) <=> S is ty_text(T).
+res_text_of(R, S) <=> S is res_text(R).
+instantiate_to(Scheme, T) <=> T is instantiate(Scheme).
+generalize_to(T, Vs, Scheme) <=> Scheme is generalize(T, Vs).
