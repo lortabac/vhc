@@ -22,9 +22,9 @@
 %   group. See Note [Refinement].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
-% - test(Id, A, B, L), opt_elem(T, L), next_id(N): the deferred
-%   constraints and the opt side conditions. See Note [Deferred
-%   constraints].
+% - test(Id, A, B, L), or_arg(Id, A, G, L), opt_elem(T, L), next_id(N):
+%   the deferred constraints and the opt side conditions. See Note
+%   [Deferred constraints].
 % Imported names have sig and special facts (Note [Signature facts] in
 % sigs.chr).
 % Types are lists: one type per signature. A case-lambda has one per
@@ -40,9 +40,9 @@
 % and no_type_seen) are only ever partners of an event or of a step
 % (end_mono, grow_env, close_results, ...), so a wake-up of one finds
 % nothing and stops.
-% test and opt_elem are the exception, on purpose: their rules decide
-% on the bindings, so they must run when a variable gets bound. Their
-% guards never wait (Note [Deferred constraints]).
+% test, or_arg and opt_elem are the exception, on purpose: their rules
+% decide on the bindings, so they must run when a variable gets bound.
+% Their guards never wait (Note [Deferred constraints]).
 % Events like field_fixed and field_seen never stay: a rule with no
 % guard always removes them.
 %
@@ -98,21 +98,31 @@
 %   share the result.
 % A hole as the whole value of a define that is not generalized (define
 % f +) leaves the name's type free: an unsolved_top at the library end.
-% The results of and and or are not here: they are stricter than the
-% spec, not a hole (Note [Tests]).
 %
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
 % cond clause, of when and unless, the arg of assert and of not, the
-% args of and and or. Each goes through infer_test. A not, and or or
-% there posts no test on itself, only on its args. Anything else posts
-% a test constraint through new_test: a bool or an opt(τ) (Note
-% [Deferred constraints]). So (if (assq k al) ...) is fine. new_test is
-% the one place that says what a test is: not as a value calls it too.
+% args but the last of an and used as a value, and all the args of an
+% and or an or in a test. Each goes through infer_test. A not, and or
+% or there posts no test on itself, only on its args. Anything else
+% posts a test constraint through new_test: a bool or an opt(τ) (Note
+% [Deferred constraints]). So (if (assq k al) ...) is fine. new_test
+% is the one place that says what a test is: not as a value calls it
+% too.
 % A test on a local variable refines it: Note [Refinement].
-% For now `and` and `or` still give a bool, stricter than the spec:
-% (or (assq k al) (pair k 0)) is an error. Not a hole: it rejects good
-% code, it never takes bad code. Their args do refine each other.
+% and and or as values (not in a test):
+% - (and e ... en) has the type of en, and en is a test too: a test on
+%   its type, whose refined type nothing uses. The earlier args are
+%   tests. (and) is a bool. So (and p (some (snd p))) is an opt.
+%   (and x x) with x : opt(τ) is an error: the second x is refined to
+%   τ, then tested.
+% - (or e ... en) has the type G of en. Each earlier arg posts an
+%   or_arg on its type and G (Note [Deferred constraints]), after en
+%   is inferred: then G is mostly known, and an error lands at the
+%   earlier arg with the or message. (or e) is e, (or) is a bool. The
+%   args are not tests. They go through val_fails, so (or (not x) (p
+%   x)) still refines x.
+% - The context's result is unified first, as an if gives its arms R.
 % (not t): t is a test, the result a bool. Another count is the usual
 % count error, and the result is still a bool. not used as a value is
 % α → bool, with a test on α.
@@ -137,7 +147,8 @@
 % Who uses them:
 % - if: the then arm under H, the else arm under F.
 % - when: its body under H. unless: under F.
-% - and, or as values: each arg under the ones before.
+% - and, or as values: each arg under the ones before. For or, the
+%   fails come from val_fails: only not and a nested or give some.
 % - cond and guard clauses: the test under the fails of the clauses
 %   before, the body also under its own H. The else under all the
 %   fails. [e => f] adds no fails. A guard's own body is under nothing.
@@ -216,10 +227,40 @@
 % constraints by variable and picks one default per group
 % (Note [How type-class constraints are defaulted] in Default.hs). Not
 % ported: the spec says source order.
+% or_arg(Id, A, G, L): an earlier arg of type A at L of an or as a
+% value, G the type of the last arg. Alternatives: 1. A = G = bool.
+% 2. A = opt(G), G not a type that can be #f. 3. A = G = opt(δ). 1 and
+% 2 are test's, with G for B: the same checks and test_as_opt. 3 is
+% checked with unifiable_with_occurs_check([A, A], [G, t_opt(_)]).
+% When alt 3 is the only one left, one side is an opt already, with
+% its own opt_elem (two variables still have alt 1). So 3 needs no opt
+% check of its own: it can't reject, and a second check would report
+% twice.
+% G is the type of the last arg, or what the context made of it (the
+% or's result is unified first). What the rules do, by G:
+% - G bool: alt 1. G opt(U): alt 3. G datum or any: none, an error. G
+%   any other type U: alt 2, A = opt(U).
+% - G a variable: A bool: alt 1. A opt(X): alts 2 and 3, wait. A
+%   another type: an error. A another variable: wait. A == G: alts 1
+%   and 3 (alt 2 is A = opt(A)), wait.
+% So a stored or_arg has G unbound, and A unbound or an opt.
+% Two joins with opt_elem. On G: G is an opt element, so alts 1 and 3
+% would make an opt(bool) or an opt(opt(δ)): alt 2 is applied. On A:
+% all are dead; A = opt(G) is applied with no new opt_elem, and the
+% stored one reports the opt(opt(...)) at the opt's loc, as for test.
+% Neither fires when A is G: then the or_arg waits, defaults to alt 1,
+% and the opt_elem reports the opt(bool).
+% The force of an or_arg takes alt 1 if it is there, else alt 2. So
+% (define (f x d) (or (some x) d)) is α α → α: the spec's known limit
+% (the condition is not kept in schemes). It is the only default that
+% is not a bool, so an or_arg with an opt arg and any other deferred
+% constraint on the same variable is the case where the source order
+% of the forces changes the result: the first forced fixes the
+% variable (spec D128 f).
 % To add a kind: one constraint with an Id and a loc, a new_K that takes
-% an id from next_id, one gather_K (==>), one wr_env_K and one force_K
-% rule in infer.chr, and one any_deferred rule in checker.chr. The rest
-% is shared.
+% an id from next_id, one gather_K (==>), one wr_env_K and the force_K
+% rules in infer.chr, and one any_deferred rule in checker.chr. The
+% rest is shared.
 %
 % Note [Parameters]
 % A call of a parameter(τ) with no args gives a τ; with args it is an
@@ -408,7 +449,8 @@
 % one message for each reason: no rest signature, several, or a fixed
 % signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
-                  refined/2, set_local/1, open_res/1, test/4, opt_elem/2, next_id/1]).
+                  refined/2, set_local/1, open_res/1, test/4, or_arg/4, opt_elem/2,
+                  next_id/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -1221,6 +1263,17 @@ vb_rest @ infer_values_binds([at(L, values_bind(formals(Xs, rest(X)), V)) | Bs])
 % Src at Loc.
 % and_tests(Es, Acc, Holds), or_tests(Es, Acc, Fails): the args of an
 % and or an or, each under Acc, the refinements of the args before it.
+% and_value(Es, Acc, A, RA): the args of an and as a value, each under
+% Acc. A is the and's type, RA = one(A).
+% or_value(L, Es, R, F): an or at L as a value, with the result R. F:
+% the fails of all its args.
+% or_args(Es, Acc, G, RG, Pend, F): the args of an or as a value. G is
+% the last arg's type, RG = one(G). Pend: the earlier args, newest
+% first, waiting for their or_arg.
+% post_or_args(Ps, G): an or_arg for each pending arg.
+% val_fails(E, R, F): infer E with the result R. F: the refinements
+% where E is #f.
+% or_pend(A, L): an earlier or arg of type A at L.
 % infer_cond_clauses(Cs, Fs, Out, R): the clauses of a cond or a
 % guard, each with the result R. Fs: the fails of the clauses before,
 % already pushed. Out: Fs and the fails of Cs, to pop after the else.
@@ -1228,11 +1281,18 @@ vb_rest @ infer_values_binds([at(L, values_bind(formals(Xs, rest(X)), V)) | Bs])
 % case_keys(Ks, KT): each key has the type KT.
 % infer_case_clauses(Cs, R): the bodies of a case, each with R.
 % infer_else(Else, R): the else of a guard or a match, if any, with R.
+:- chr_type or_pend ---> or_pend(type :: ty, loc :: loc).
 :- chr_constraint infer_test(at(expr), list(refine), list(refine)),
                   plain_test(at(expr)),
                   test_var(loc, symbol, loc, list(refine), list(refine)),
                   and_tests(list(at(expr)), list(refine), list(refine)),
                   or_tests(list(at(expr)), list(refine), list(refine)),
+                  and_value(list(at(expr)), list(refine), ty, res),
+                  or_value(loc, list(at(expr)), res, list(refine)),
+                  or_args(list(at(expr)), list(refine), ty, res, list(or_pend),
+                          list(refine)),
+                  post_or_args(list(or_pend), ty),
+                  val_fails(at(expr), res, list(refine)),
                   infer_cond_clauses(list(at(cond_clause)), list(refine), list(refine),
                                      res),
                   case_clause_keys(list(at(case_clause)), ty),
@@ -1286,11 +1346,47 @@ unless_form @ infer(at(L, e_unless(T, B)), R) <=>
     infer_test(T, _, F),
     push_refined(F), infer_body(B, _), pop_refined(F),
     unify_res(R, one(t_void), L).
-% The args refine each other, the result is a bool (Note [Tests]).
+% and, or as values: see Note [Tests]. R first: the context's type
+% flows into the last arg.
+and_empty @ infer(at(L, e_and([])), R) <=> unify_res(R, one(t_bool), L).
 and_form @ infer(at(L, e_and(Es)), R) <=>
-    and_tests(Es, [], _), unify_res(R, one(t_bool), L).
-or_form @ infer(at(L, e_or(Es)), R) <=>
-    or_tests(Es, [], _), unify_res(R, one(t_bool), L).
+    RA = one(A), unify_res(R, RA, L), and_value(Es, [], A, RA).
+or_form @ infer(at(L, e_or(Es)), R) <=> or_value(L, Es, R, _).
+
+% The last arg is a test too, and the and has its type.
+av_last @ and_value([at(EL, E)], Acc, A, RA) <=>
+    push_refined(Acc), infer(at(EL, E), RA), pop_refined(Acc),
+    new_test(A, _, EL).
+av_more @ and_value([T | Ts], Acc, A, RA) <=>
+    push_refined(Acc), infer_test(T, HT, _), pop_refined(Acc),
+    and_value(Ts, append(Acc, HT), A, RA).
+
+ov_empty @ or_value(L, [], R, F) <=> unify_res(R, one(t_bool), L), F = [].
+ov_args @ or_value(L, Es, R, F) <=>
+    RG = one(G), unify_res(R, RG, L), or_args(Es, [], G, RG, [], F).
+
+% The or_args are posted after the last arg: then G is mostly known,
+% and an error lands at the earlier arg, with the or message. F is an
+% output: F = append(...) would bind it to the term, so is.
+oas_last @ or_args([E], Acc, G, RG, Pend, F) <=>
+    push_refined(Acc), val_fails(E, RG, FE), pop_refined(Acc),
+    F is append(Acc, FE), post_or_args(reverse(Pend), G).
+oas_more @ or_args([at(AL, E) | Es], Acc, G, RG, Pend, F) <=>
+    RA = one(A),
+    push_refined(Acc), val_fails(at(AL, E), RA, FE), pop_refined(Acc),
+    or_args(Es, append(Acc, FE), G, RG, [or_pend(A, AL) | Pend], F).
+
+poa_nil @ post_or_args([], _) <=> true.
+poa_cons @ post_or_args([or_pend(A, L) | Ps], G) <=>
+    new_or_arg(A, G, L), post_or_args(Ps, G).
+
+% Only not and a nested or give fails here. A variable that fails is
+% #f: nothing to refine.
+vf_not @ special(O, N, sk_not) \
+         val_fails(at(L, e_call(at(_, e_var(_, ref_global(O, N))), [T])), R, F) <=>
+    infer_test(T, F, _), unify_res(R, one(t_bool), L).
+vf_or @ val_fails(at(L, e_or(Es)), R, F) <=> or_value(L, Es, R, F).
+vf_other @ val_fails(E, R, F) <=> infer(E, R), F = [].
 
 cond_form @ infer(at(_, e_cond(Cs, at(_, Else))), R) <=>
     infer_cond_clauses(Cs, [], Fs, R), infer_body(Else, R), pop_refined(Fs).
@@ -1363,14 +1459,21 @@ else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
 % test_as_opt(A, B, Loc): apply the opt alternative of a test.
 % opt_elem(T, Loc): T is the element of an opt made at Loc. See Note
 % [Opt side conditions] in unify.chr.
+% or_arg(Id, A, G, Loc): an earlier arg of an or as a value, of type A
+% at Loc. G is the type of the or's last arg.
+% new_or_arg(A, G, Loc): post an or_arg, taking the next id.
 :- chr_constraint test(int, ty, ty, loc),
                   new_test(ty, ty, loc),
                   next_id(int),
                   test_as_opt(ty, ty, loc),
-                  opt_elem(ty, loc).
+                  opt_elem(ty, loc),
+                  or_arg(int, ty, ty, loc),
+                  new_or_arg(ty, ty, loc).
 
 nt @ next_id(N), new_test(A, B, L) <=> M is N + 1, next_id(M), test(N, A, B, L).
 nt_lost @ new_test(_, _, _) <=> panic("infer: new_test with no next_id fact").
+noa @ next_id(N), new_or_arg(A, G, L) <=> M is N + 1, next_id(M), or_arg(N, A, G, L).
+noa_lost @ new_or_arg(_, _, _) <=> panic("infer: new_or_arg with no next_id fact").
 
 % The alternatives: 1. A = B = bool. 2. A = opt(B). No guard binds:
 % each alternative is checked with unifiable_with_occurs_check, so the
@@ -1391,9 +1494,30 @@ oe_bad @ opt_elem(T, L) <=> bad_opt_elem(T) | report(bad_opt_diag(L, T)).
 oe_ok @ opt_elem(T, _) <=> nonvar(T) | true.
 oe_dup @ opt_elem(T, _) \ opt_elem(T, _) <=> true.
 % Alt 1 would make an opt(bool): only alt 2 is left. Both are
-% variables here (a stored test holds two).
-oe_test_a @ opt_elem(A, _) \ test(_, A, B, L) <=> test_as_opt(A, B, L).
+% variables here (a stored test holds two). On A both are dead: A =
+% opt(B), with no opt_elem on B, and the stored one reports.
+oe_test_a @ opt_elem(A, _) \ test(_, A, B, _) <=> A = t_opt(B).
 oe_test_b @ opt_elem(B, _) \ test(_, A, B, L) <=> test_as_opt(A, B, L).
+
+% or_arg's alternatives: 1. A = G = bool. 2. A = opt(G). 3. A = G =
+% opt(δ). 1 and 2 are test's, with G for B. Same shape as test's.
+oa_none @ or_arg(_, A, G, L) <=>
+    not(test_bool_ok(A, G)), not(test_opt_ok(A, G)), not(or_same_ok(A, G)) |
+    report(or_arg_diag(L, A, G)).
+oa_bool @ or_arg(_, A, G, _) <=> not(test_opt_ok(A, G)), not(or_same_ok(A, G)) |
+    [A, G] = [t_bool, t_bool].
+oa_opt @ or_arg(_, A, G, L) <=> not(test_bool_ok(A, G)), not(or_same_ok(A, G)) |
+    test_as_opt(A, G, L).
+oa_same @ or_arg(_, A, G, _) <=> not(test_bool_ok(A, G)), not(test_opt_ok(A, G)) |
+    A = G.
+
+% G is an opt element: only alt 2 is left. A is one: all are dead, A =
+% opt(G) with no new opt_elem, and the stored one reports the
+% opt(opt(...)). The guard is false when A is G: then the or_arg
+% waits, and the opt_elem reports the opt(bool) of the default.
+oe_or_g @ opt_elem(G, _) \ or_arg(_, A, G, L) <=> test_opt_ok(A, G) |
+    test_as_opt(A, G, L).
+oe_or_a @ opt_elem(A, _) \ or_arg(_, A, G, _) <=> test_opt_ok(A, G) | A = t_opt(G).
 
 % default_group, default_lib: the defaulting steps of group_end and
 % library_end. See Note [Group end] and Note [Library end].
@@ -1428,6 +1552,7 @@ dl @ default_lib <=> pending([]), gather, start_force.
 % A propagation rule: the constraints stay where they are and keep
 % watching their variables. One per kind.
 gather_test @ gather, test(Id, _, _, L) ==> add(Id, L).
+gather_or @ gather, or_arg(Id, _, _, L) ==> add(Id, L).
 add @ add(Id, L), pending(Ds) <=> pending([dkey(Id, L) | Ds]).
 add_lost @ add(_, _) <=> panic("infer: add with no pending fact").
 
@@ -1438,6 +1563,9 @@ sf @ start_force, gather, pending(Ds) <=> force_all(sort_by_loc(Ds)).
 wr_env_test @ env(Vs), test(Id, A, B, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
     meets_env(Vs, [A, B]) |
     grow_env([A, B]), wait_round(Ds, Keep, true).
+wr_env_or @ env(Vs), or_arg(Id, A, G, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
+    meets_env(Vs, [A, G]) |
+    grow_env([A, G]), wait_round(Ds, Keep, true).
 wr_keep @ wait_round([D | Ds], Keep, G) <=> wait_round(Ds, [D | Keep], G).
 wr_again @ wait_round([], Keep, true) <=> wait_round(Keep, [], false).
 wr_done @ wait_round([], Keep, false) <=> force_all(sort_by_loc(Keep)).
@@ -1445,10 +1573,16 @@ wr_done @ wait_round([], Keep, false) <=> force_all(sort_by_loc(Keep)).
 fa_nil @ force_all([]) <=> true.
 fa_cons @ force_all([dkey(Id, _) | Ds]) <=> force(Id), force_all(Ds).
 
-% A stored test has two variables, so alt 1 is still there. One force
-% rule per kind.
+% A stored test has two variables, so alt 1 is still there. One or
+% more force rules per kind.
 force_test @ test(Id, A, B, _), force(Id) <=> var(A), var(B) |
     [A, B] = [t_bool, t_bool].
+% The force takes alt 1, else alt 2 (a stored or_arg always has one of
+% them).
+force_or_bool @ or_arg(Id, A, G, _), force(Id) <=> test_bool_ok(A, G) |
+    [A, G] = [t_bool, t_bool].
+force_or_opt @ or_arg(Id, A, G, L), force(Id) <=> test_opt_ok(A, G) |
+    test_as_opt(A, G, L).
 % Gone: an earlier force decided it.
 force_gone @ force(_) <=> true.
 
@@ -1622,6 +1756,7 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (values_rest_diag(loc) -> diag),
     (test_bool_ok(ty, ty) -> bool),
     (test_opt_ok(ty, ty) -> bool),
+    (or_same_ok(ty, ty) -> bool),
     (bad_opt_elem(ty) -> bool),
     (opt_elems(ty) -> list(ty)),
     (opt_elems_list(list(ty)) -> list(ty)),
@@ -1633,7 +1768,9 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (not_test_diag(loc, ty, ty) -> diag),
     (not_test_msg(list(string)) -> string),
     (bad_opt_diag(loc, ty) -> diag),
-    (bad_opt_msg(list(string)) -> string).
+    (bad_opt_msg(list(string)) -> string),
+    (or_arg_diag(loc, ty, ty) -> diag),
+    (or_arg_msg(ty, list(string)) -> string).
 
 % [T] for each T.
 singles([]) -> [].
@@ -1915,6 +2052,9 @@ test_bool_ok(A, B) -> unifiable_with_occurs_check([A, B], [t_bool, t_bool]).
 test_opt_ok(_, B) when bad_opt_elem(B) -> false.
 test_opt_ok(A, B) -> unifiable_with_occurs_check(A, t_opt(B)).
 
+% Is alt 3 of or_arg(A, G) still there: A = G, and both an opt?
+or_same_ok(A, G) -> unifiable_with_occurs_check([A, A], [G, t_opt(_)]).
+
 % Can a value of type T be #f? Then opt(T) is not allowed. Not for a
 % variable: it may still become one.
 bad_opt_elem(T) when var(T) -> false.
@@ -1982,3 +2122,26 @@ bad_opt_diag(L, T) -> diag(error, L, bad_opt, bad_opt_msg(tys_text([t_opt(T), T]
 
 bad_opt_msg([O, T]) -> cat([O, " is not allowed: ", T, " can be #f"]).
 bad_opt_msg(_) -> panic("infer: bad_opt_msg wants two texts").
+
+% An or_arg with no alternative left, at the earlier arg. By G: the
+% type of the last arg, or what the context made of it. "has type T",
+% not "is a T": no article to get wrong (an any, an opt).
+or_arg_diag(L, A, G) ->
+    diag(error, L, bad_or_arg, or_arg_msg(G, tys_text([A, G, t_opt(G)])), []).
+
+or_arg_msg(G, [A, _, _]) when var(G) ->
+    cat(["this expression has type ", A,
+         ", but each argument of the or but the last must be a bool or an opt"]).
+or_arg_msg(t_bool, [A, _, _]) ->
+    cat(["this expression has type ", A,
+         ", but bool was expected: the result of the or has type bool"]).
+or_arg_msg(t_opt(_), [A, G, _]) ->
+    cat(["this expression has type ", A, ", but ", G,
+         " was expected: the result of the or has type ", G]).
+or_arg_msg(G, [A, T, _]) when bad_opt_elem(G) ->
+    cat(["this expression has type ", A, ", but the result of the or has type ", T,
+         ", and opt(", T, ") is not allowed"]).
+or_arg_msg(_, [A, G, O]) ->
+    cat(["this expression has type ", A, ", but ", O,
+         " was expected: the result of the or has type ", G]).
+or_arg_msg(_, _) -> panic("infer: or_arg_msg wants three texts").

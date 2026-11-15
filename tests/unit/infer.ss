@@ -457,8 +457,8 @@ pair(number, number) → β was expected")
                          (define (g x live) (when (memq x live) (display 1)))
                          (define (h s) (cond [(string->number s) 1] [else 0]))"
                         '(f g h)))
-(check-equal! "test: an opt as an and arg, the and is still a bool"
-              '("f : list(α) → bool")
+(check-equal! "test: an and as a value has the type of its last arg"
+              '("f : list(α) → opt(list(α))")
               (types-of "(define (f xs) (and (pair? xs) (memq (car xs) xs)))" '(f)))
 (check-equal! "test: two tests on one variable" '("f : bool → number")
               (types-of "(define (f x) (if x 1 0) (if x 2 3))" '(f)))
@@ -608,7 +608,7 @@ pair(number, number) → β was expected")
               (list '("f : number → number") (not-test-at "2:23"))
               (refine-of "(define (f x) (if (or x) (+ x 1) 0))" '(f)))
 (check-equal! "refine: and as a value, args refined"
-              '(("f : opt(number) → bool") ())
+              '(("f : opt(number) → opt(number)") ())
               (refine-of "(define (f x) (and x (some (+ x 1))))" '(f)))
 (check-equal! "refine: the fail side of a variable refines nothing"
               (list '("f : number → number") (not-test-at "2:19"))
@@ -763,6 +763,218 @@ pair(α, β) was expected"))
               (deferred-of "(define (f x y)
                               (if (and x y) (+ x y) 0) (cond [(not x) 1] [else 2]))
                             (define (g h) (if h (h 1) 0))"))
+
+;;; and, or as values
+
+;; The diags of body with (vhc std), without their locs, sorted.
+(define (texts-of body)
+  (list-sort string<? (map drop-loc (std-diags-of body))))
+
+(check-equal! "or: a default" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (or x 0))" '(f)))
+(check-equal! "or: a default of a known type"
+              '(("f : opt(number) number → number") ())
+              (refine-of "(define (f x d) (or x (+ d 0)))" '(f)))
+(check-equal! "or: the default fixed before or after"
+              '((("f : opt(number) number → number") ())
+                (("f : opt(number) number → number") ()))
+              (list (refine-of "(define (f x d) (or x d) (+ d 1))" '(f))
+                    (refine-of "(define (f x d) (+ d 1) (or x d))" '(f))))
+(check-equal! "or: two opts, alt 3"
+              '(("search : α α list(pair(α, β)) → opt(pair(α, β))") ())
+              (refine-of "(define (search a b al) (or (assq a al) (assq b al)))"
+                         '(search)))
+(check-equal! "or: a variable and an opt"
+              '(("f : opt(pair(α, β)) α list(pair(α, β)) → opt(pair(α, β))") ())
+              (refine-of "(define (f x k al) (or x (assq k al)))" '(f)))
+(check-equal! "or: a bool last" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (or x #t))" '(f)))
+;; The spec's known limit: f should not take a bool, and g should be an
+;; error.
+(check-equal! "or: the known limit" '(("f : α α → α" "g : () → bool") ())
+              (refine-of "(define (f x d) (or (some x) d)) (define (g) (f #f #t))"
+                         '(f g)))
+(check-equal! "or: no alternative, the last arg free"
+              '(("f : string string → number")
+                ("2:21: this expression has type string, but each argument of the or \
+but the last must be a bool or an opt"))
+              (refine-of "(define (f x d) (or x d) (string-length x) (string-length d))"
+                         '(f)))
+(check-equal! "or: an arg that is a string later"
+              '(("f : string → string")
+                ("2:37: this expression has type string, but opt(string) was expected: \
+the result of the or has type string"))
+              (refine-of "(define (f x) (string-length x) (or x \"s\"))" '(f)))
+;; The same, the other order: the verdict is the same, the error moves.
+(check-equal! "or: an arg used as a string after"
+              '(("f : opt(string) → number")
+                ("2:41: this expression has type opt(string), but string was expected"))
+              (refine-of "(define (f x) (or x \"s\") (string-length x))" '(f)))
+(check-equal! "or: a bool, a number last"
+              '(("f : list(α) → number")
+                ("2:19: this expression has type bool, but opt(number) was expected: \
+the result of the or has type number"))
+              (refine-of "(define (f s) (or (null? s) 0))" '(f)))
+(check-equal! "or: a number, the last arg free"
+              '(("f : α → α")
+                ("2:19: this expression has type number, but each argument of the or \
+but the last must be a bool or an opt"))
+              (refine-of "(define (f d) (or 1 d))" '(f)))
+(check-equal! "or: a bool last, an opt first"
+              '(("f : α list(pair(α, β)) → bool")
+                ("2:22: this expression has type opt(pair(α, β)), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (f k al) (or (assq k al) #f))" '(f)))
+(check-equal! "or: an opt last, another opt first"
+              '(("f : string → opt(number)")
+                ("2:19: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type opt(number)"))
+              (refine-of "(define (f s) (or (getenv s) (string->number s)))" '(f)))
+(check-equal! "or: a datum last"
+              '(("f : α list(pair(α, number)) datum → datum")
+                ("3:69: this expression has type opt(pair(α, number)), but the result \
+of the or has type datum, and opt(datum) is not allowed"))
+              (refine-of "(define (f k al d)
+                           (+ (snd (car al)) 1) (datum-null? d) (or (assq k al) d))"
+                         '(f)))
+(check-equal! "or: an error last" '(("f : α list(pair(α, β)) → pair(α, β)") ())
+              (refine-of "(define (f k al) (or (assq k al) (error 'f \"none\")))" '(f)))
+(check-equal! "or: the STYLE let" '(("f : α list(pair(α, β)) → β") ())
+              (refine-of "(define (f k env)
+                           (let ([b (or (assq k env) (error 'f \"unbound\"))]) (snd b)))"
+                         '(f)))
+(check-equal! "or: one arg" '(("f : α → α" "g : number → number") ())
+              (refine-of "(define (f x) (or x)) (define (g x) (or (+ x 1)))" '(f g)))
+(check-equal! "or: one arg, no constraint" '(#f 0)
+              (deferred-of "(define (f x) (or x)) (define (g x) (or (+ x 1)))"))
+(check-equal! "or: three args, no constraint left" '(#f 2)
+              (deferred-of "(define (f a b) (or a b 0))"))
+(check-equal! "or: three args" '("f : opt(number) opt(number) → number")
+              (types-of "(define (f a b) (or a b 0))" '(f)))
+(check-equal! "or: G is an opt element, either order"
+              '((("f : opt(α) α → α") ()) (("f : opt(α) α → opt(α)") ()))
+              (list (refine-of "(define (f x d) (some d) (or x d))" '(f))
+                    (refine-of "(define (f x d) (or x d) (some d))" '(f))))
+(check-equal! "or: A is an opt element, either order"
+              '(("opt(opt(α)) is not allowed: opt(α) can be #f")
+                ("opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (list (texts-of "(define (f x d) (some x) (or x d))")
+                    (texts-of "(define (f x d) (or x d) (some x))")))
+(check-equal! "or: not, the fails refine" '(("ok? : opt(number) → bool") ())
+              (refine-of "(define (ok? x) (or (not x) (> x 0)))" '(ok?)))
+(check-equal! "or: a nested or passes its fails"
+              '(("f : opt(number) opt(number) → bool") ())
+              (refine-of "(define (f x y) (or (or (not x) (not y)) (> (+ x y) 0)))" '(f)))
+;; A == G when the or_arg is posted: alt 2 is dead, it waits. The
+;; assq then makes it alt 3.
+(check-equal! "or: the same type twice"
+              '(("search : list(α) β list(pair(β, γ)) → opt(pair(β, γ))") ())
+              (refine-of "(define (search ts k al)
+                           (if (pair? ts)
+                               (or (search (cdr ts) k al) (search (cdr ts) k al))
+                               (assq k al)))"
+                         '(search)))
+(check-equal! "or: the same variable twice" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (or x x))" '(f)))
+(check-equal! "or: a test position is as before"
+              '(("f : bool number → number") ())
+              (refine-of "(define (f x n) (if (or x (= n 0)) 1 n))" '(f)))
+
+(check-equal! "or: an and arg gives no fails"
+              '(("f : bool opt(number) → number") ())
+              (refine-of "(define (f x y) (or (and x y) 0))" '(f)))
+;; The context makes the or a bool before its args are seen.
+(check-equal! "or: G fixed by the context"
+              '(("g : bool → number" "h : α list(pair(α, β)) bool → number")
+                ("3:53: this expression has type opt(pair(α, β)), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (g b) (if b 1 0))
+                          (define (h k al d) (g (or (assq k al) d)))"
+                         '(g h)))
+;; The join on A adds no side condition to G: one error, and d is
+;; still free for the test.
+(check-equal! "or: the join on A, then a test on G"
+              '(("f : opt(bool) bool → number")
+                ("2:17: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x d) (some x) (or x d) (if d 1 0))" '(f)))
+(check-equal! "test: the join on A, then a test on B"
+              '(("f : opt(bool) → number")
+                ("2:15: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x) (some x) (if x (if x 1 0) 0))" '(f)))
+
+;; and.
+(check-equal! "and: some of a pair's snd" '(("f : opt(pair(α, β)) → opt(β)") ())
+              (refine-of "(define (f p) (and p (some (snd p))))" '(f)))
+(check-equal! "and: the last arg is not a test"
+              '(("f : α list(pair(α, string)) → string")
+                ("3:79: this expression has type string, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f k al) (string-length (snd (car al)))
+                                                (let ([p (assq k al)]) (and p (snd p))))"
+                         '(f)))
+(check-equal! "and: the last test defaults" '(("f : opt(pair(α, bool)) → bool") ())
+              (refine-of "(define (f p) (and p (snd p)))" '(f)))
+(check-equal! "and: one arg" '(("f : α list(α) → opt(list(α))") ())
+              (refine-of "(define (f x xs) (and (memq x xs)))" '(f)))
+(check-equal! "and: in a cond =>" '(("f : condition → number") ())
+              (refine-of "(define (f e)
+                           (cond
+                             [(and (message-condition? e) (some (condition-message e)))
+                              => string-length]
+                             [else 0]))"
+                         '(f)))
+(check-equal! "and: the same variable twice" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (and x x))" '(f)))
+;; The second x is refined to number, then tested.
+(check-equal! "and: an opt twice"
+              '(("f : opt(number) → number")
+                ("2:37: this expression has type number, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f x) (+ (or x 0) 1) (and x x))" '(f)))
+(check-equal! "and: the context's type flows into the last arg"
+              '(("f : bool → number")
+                ("2:27: this expression has type number, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f c) (+ 1 (and c 2)))" '(f)))
+
+;; The forcing order: two or_args with an opt arg on one env variable.
+;; By loc, not by id: f2's group runs first, so its id is lower.
+(check-equal! "or: forced by loc over two groups"
+              '(("store : box(number)")
+                ("4:45: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type number"))
+              (refine-of "(define store (box (unsafe-cast 0)))
+                         (define (f1 s) (f2 s) (or (string->number s) (unbox store)))
+                         (define (f2 s) (or (getenv s) (unbox store)))"
+                         '(store)))
+(check-equal! "or: forced by loc over two groups, swapped"
+              '(("store : box(string)")
+                ("4:52: this expression has type opt(number), but opt(string) was \
+expected: the result of the or has type string"))
+              (refine-of "(define store (box (unsafe-cast 0)))
+                         (define (f2 s) (or (getenv s) (unbox store)))
+                         (define (f1 s) (f2 s) (or (string->number s) (unbox store)))"
+                         '(store)))
+;; The inner or_arg is posted first, the outer goes first by loc.
+(check-equal! "or: forced by loc in one group"
+              '(("f : string string number → number")
+                ("2:46: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type number"))
+              (refine-of "(define (f s t d) (or (string->number s) (or (getenv t) d)))"
+                         '(f)))
+;; Two kinds: the test is forced first in the first, the or_arg in the
+;; second.
+(check-equal! "or: a test forced before the or_arg"
+              '(("f : α bool → bool")
+                ("2:32: this expression has type opt(α), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (f x d) (if d 1 0) (or (some x) d))" '(f)))
+(check-equal! "or: the or_arg forced before a test"
+              '(("f : opt(α) opt(α) → number")
+                ("2:21: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x d) (or (some x) d) (if d 1 0))" '(f)))
+(check-equal! "or: no constraint left" '(#f 4)
+              (deferred-of "(define (f x d) (or x d 0) (and x d))"))
 
 ;;; set!, assert and parameters
 

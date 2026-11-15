@@ -15,6 +15,9 @@
 ;; A label for a diag message, to count by kind.
 (define (message-kind msg)
   (cond
+    ;; Keep "of the or" first: its texts also hold "but bool was expected"
+    ;; and "is not allowed".
+    [(after msg "of the or") "bad or arg"]
     [(after msg "but bool was expected") "type mismatch: bool expected"]
     [(after msg "but a test was expected") "not a test"]
     [(after msg "is not allowed") "bad opt"]

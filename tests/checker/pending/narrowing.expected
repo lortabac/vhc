@@ -1,3 +1,1 @@
 tests/checker/pending/narrowing.sls:13:11: error: the type of numbers, α, is not solved by the end of the library
-tests/checker/pending/narrowing.sls:27:23: error: this expression has type pair(α, number), but a test was expected (a bool or an opt)
-tests/checker/pending/narrowing.sls:39:16: error: this expression has type bool, but opt(α) was expected

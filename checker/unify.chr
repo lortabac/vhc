@@ -36,12 +36,14 @@
 %   a type, but it is a function and can't tell constraints, so the
 %   facts are told by instance/3, at the use's loc;
 % - the [e => f] rule (cc_arrow), which builds an opt(τ) of its own;
-% - a test that takes its opt alternative (A = opt(B)).
+% - a test that takes its opt alternative (A = opt(B)), and an or_arg
+%   that takes its alt 2 (A = opt(G)), when A was a variable.
 % An opt can also reach a type by unification (a field or a mono top's
 % variable bound to it). That needs no other site: its fact was posted
 % where the opt was made.
 % Two join rules with test drop the test's bool alternative when an
-% opt_elem holds its A or its B (Note [Deferred constraints] in
+% opt_elem holds its A or its B, and two with or_arg apply its alt 2
+% when an opt_elem holds its A or its G (Note [Deferred constraints] in
 % infer.chr). Both are stored facts: whichever comes second finds the
 % first. Same idea as the guard evidence of YCHR's
 % docs/reference/type-system.md.
