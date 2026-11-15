@@ -14,9 +14,9 @@
 ;;; an edit, run make build, or it may run old code.
 ;;;
 ;;; Exit status: 0 no errors, 1 errors, 2 bad usage, a missing path, a
-;;; bad schema dir, a file that can't be read or isn't UTF-8, no build,
-;;; or an internal error. A broken build (a library not found on
-;;; import) is an uncaught Chez error: 255.
+;;; bad schema dir, a file that can't be read or isn't UTF-8, a bad
+;;; signature table, no build, or an internal error. A broken build (a
+;;; library not found on import) is an uncaught Chez error: 255.
 (import (chezscheme))
 
 ;; The repo root: the parent of the script's dir. "." when the script
@@ -69,7 +69,8 @@
 (import (checker main))
 
 ;; The roots are the source dirs of the library paths, the default
-;; schema dir is build/gen.
+;; schema dir is build/gen, the signature tables are in checker/prims.
 (exit (main (command-line-arguments)
             (map car (library-directories))
-            (string-append root "/build/gen")))
+            (string-append root "/build/gen")
+            (string-append root "/checker/prims")))

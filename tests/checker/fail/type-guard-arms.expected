@@ -1,0 +1,2 @@
+tests/checker/fail/type-guard-arms.sls:9:21: error: this expression has type symbol, but string was expected
+tests/checker/fail/type-guard-arms.sls:11:7: error: this expression has type number, but string was expected

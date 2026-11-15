@@ -1,0 +1,13 @@
+area : number → number | number number → number
+area-user : () → number
+sum-from : α β* → α
+count-all : () → number
+bind-local! : hashtable(α, list(symbol)) α symbol symbol → void | hashtable(α, list(β)) α β β β → void
+bind-user : () → hashtable(symbol, list(symbol))
+strings->symbol : string* → symbol
+sum-all : list(number) → number
+show-all : list(α) → string
+show-error : condition → string
+add-pairs : list(number) list(number) → list(number)
+show-on : α textual_port → void
+rest-inside : () → list(number)

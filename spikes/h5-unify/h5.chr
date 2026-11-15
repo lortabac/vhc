@@ -1,0 +1,82 @@
+% H5 spike (S04.T01): the cost of unify, alone and with stored facts
+% that watch the variables it binds. Throwaway, not in make build. See
+% run.sh.
+:- module(h5, [run_a/2, setup/3, go/1, go_pairs/2, setup_fan/2]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(check_diag).
+:- use_module(ty).
+:- use_module(unify).
+:- use_module(library(lists)).
+
+% watch(L, T): a stored fact holding variables, like a local(L, T)
+% fact of the checker. It is only a passive partner of ask(L, R), and
+% ask is never told, so a wake-up of watch finds nothing to do.
+:- chr_constraint watch(loc, ty), ask(loc, ty).
+watch(L, T) \ ask(L, R) <=> R = T.
+
+% run_a(N, L): N unifies of two fresh depth-5 types, 3 bindings each.
+:- chr_constraint run_a(int, loc).
+run_a_done @ run_a(0, _) <=> true.
+run_a_step @ run_a(N, L) <=> N > 0 |
+    T1 = t_list(t_fun([A], t_no_rest, one(t_pair(B, t_list(C))))),
+    T2 = t_list(t_fun([t_number], t_no_rest, one(t_pair(t_string, D)))),
+    unify(T1, T2, L),
+    run_a(N - 1, L).
+
+% setup(N, W, L): N facts with 10 fresh variables each. W = 1 stores
+% them as watch facts, W = 0 doesn't. Ends with vars(All), the
+% variables in order.
+% vars(Vs): the variables of setup.
+:- chr_constraint setup(int, int, loc), setup_acc(int, int, list(ty)),
+                  vars(list(ty)).
+setup(N, W, _) <=> setup_acc(N, W, []).
+setup_done @ setup_acc(0, _, Acc) <=> vars(Acc).
+setup_watch @ setup_acc(N, 1, Acc) <=> N > 0 |
+    Vs = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10],
+    watch(loc("h5", N, 0), t_fun(Vs, t_no_rest, one(t_number))),
+    setup_acc(N - 1, 1, append(Vs, Acc)).
+setup_plain @ setup_acc(N, 0, Acc) <=> N > 0 |
+    Vs = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10],
+    setup_acc(N - 1, 0, append(Vs, Acc)).
+
+% go(L): one unify per variable of setup, against a fresh depth-5
+% type. With watch facts each binding wakes the fact that holds it.
+:- chr_constraint go(loc).
+vars(Vs), go(L) <=> run_vars(Vs, L).
+
+% run_vars(Vs, L): unify each of Vs.
+:- chr_constraint run_vars(list(ty), loc).
+run_vars_done @ run_vars([], _) <=> true.
+run_vars_step @ run_vars([V | Vs], L) <=>
+    T = t_list(t_fun([t_number], t_no_rest, one(t_pair(t_string, t_list(D))))),
+    unify(V, T, L),
+    run_vars(Vs, L).
+
+% go_pairs(N, L): with vars(Vs) of 2N variables, unify the I-th with
+% the (N+I)-th: N var-var bindings. With watch facts on both sides the
+% observer lists get joined (the append in var.sls).
+:- chr_constraint go_pairs(int, loc), run_pairs(list(ty), list(ty), loc).
+vars(Vs), go_pairs(N, L) <=> run_pairs(take(N, Vs), drop(N, Vs), L).
+run_pairs_done @ run_pairs([], _, _) <=> true.
+run_pairs_step @ run_pairs([V | Vs], [W | Ws], L) <=>
+    unify(V, W, L),
+    run_pairs(Vs, Ws, L).
+
+% setup_fan(K, F): K fresh variables, each held by F watch facts. Ends
+% with vars(All). Then go binds each variable once: fan-out, F facts
+% wake per binding.
+:- chr_constraint setup_fan(int, int), fan_acc(int, int, list(ty)),
+                  watch_n(int, ty).
+setup_fan(K, F) <=> fan_acc(K, F, []).
+fan_done @ fan_acc(0, _, Acc) <=> vars(Acc).
+fan_step @ fan_acc(K, F, Acc) <=> K > 0 |
+    T = t_list(V),
+    watch_n(F, T),
+    fan_acc(K - 1, F, [V | Acc]).
+
+% watch_n(F, T): F watch facts holding T.
+watch_n_done @ watch_n(0, _) <=> true.
+watch_n_step @ watch_n(F, T) <=> F > 0 |
+    watch(loc("h5", F, 0), T),
+    watch_n(F - 1, T).

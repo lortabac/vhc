@@ -1,0 +1,27 @@
+% Test types for tests/unit/sigs.ss: schema shapes that shapes.chr
+% doesn't have. Only the generated library is used: the module has no
+% rules.
+:- module(sig_shapes, [
+    type(flip/2), type(dict/2), type(hook/0), type(cell/1), type(nt/0),
+    type(blob/0)
+]).
+:- use_module(scheme).
+
+% Params out of field order: make-flip takes B before A.
+:- chr_type flip(A, B) ---> flip(second :: B, first :: A).
+
+% Two params, two constructors.
+:- chr_type dict(K, V) ---> empty_dict ; entry(key :: K, value :: V, rest :: dict(K, V)).
+
+% A function field.
+:- chr_type hook ---> hook(name :: string, run :: (fun(int, string) -> bool),
+                     done :: (fun() -> list(blob))).
+
+% One constructor, no labels, a param and a scheme type.
+:- chr_type cell(X) ---> cell(X, opt(X), symbol).
+
+% An opaque type of this module.
+:- opaque_type blob.
+
+% A type_name field.
+:- chr_type nt ---> nt(t :: type_name).

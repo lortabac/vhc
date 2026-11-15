@@ -1,0 +1,1 @@
+tests/checker/fail/type-parameterize-not-param.sls:9:21: error: this expression has type number, but parameter(α) was expected

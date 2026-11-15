@@ -1,0 +1,105 @@
+% The checker's types: what the typechecker infers for an expression,
+% and what a library's interface holds. Only types here, no rules.
+% unify.chr unifies them, ty_print.chr prints them.
+%
+% Note [Type variables]
+% A type variable is an unbound YCHR variable. So a constraint that
+% holds one wakes up when it gets bound, and a fact can hold the
+% variable directly.
+%
+% A generalized variable (the a of forall a) is a ground marker
+% t_gen(N). N is 0, 1, ... by first appearance in the scheme.
+% instantiate (unify.chr) swaps each marker for a fresh variable, one
+% per N and per call. t_gen never reaches unify: every use of a scheme
+% goes through instantiate first.
+%
+% Why not copy_term: a scheme may share variables with the library's
+% environment (the element type of a top-level table, a record field).
+% copy_term would make those fresh too. With markers, instantiate only
+% touches the markers and the environment variables stay shared, as in
+% ML. A scheme with no environment variables is ground, so interfaces
+% are ground for free (D80).
+%
+% No levels (GHC's Note [Use level numbers for quantification]): we
+% never generalize a local (spec 2.3), so the environment is flat.
+% A group is generalized over term_variables(T) minus the variables of
+% the env vars, after the whole group.
+%
+% Note [Results]
+% res is the result of a function (t_fun's res), of a body and of a
+% case arm (D128 d). An unbound res is a result variable.
+% (values e1 ... en) binds it to many([...]); a use as a value binds
+% one(T). A ty can never hold a values: the type of ty forbids it.
+% Every res that can sit in a type is a one(...) or is made by new_res
+% (infer.chr), which keeps it in an open_res fact. At the end of its group, before
+% generalization, an unbound one becomes one(_) (Note [Group end] in
+% infer.chr). So a scheme never holds an open res: (define (call-thunk
+% f) (f)) is (() → α) → α for the later groups.
+% A constraint that waits must wait on a ty, never on a res: a res may
+% still close to one(_).
+:- module(ty, [
+    type(ty/0), type(rest_ty/0), type(res/0), type(iface/0),
+    type(iface_sig/0), type(iface_rec/0), type(iface_field/0)
+]).
+:- use_module(scheme).
+
+% A type. The built-in types of spec 2.3 have their own constructors,
+% so rules can match them in heads. t_con is a schema type (module,
+% name, args), opaque or not. t_opaque is an opaque type of
+% chr/scheme.chr (module scheme) or of a signature table (module: the
+% table's library as one symbol). Two t_opaque are equal only if module
+% and name are (spec 2.3); it prints bare. See Note [Schema types] in
+% (checker schema).
+% t_rec is a private record of a library, by name (nominal). t_gen is
+% a generalized variable, see Note [Type variables].
+:- chr_type ty ---> t_number
+                  ; t_string
+                  ; t_bool
+                  ; t_symbol
+                  ; t_char
+                  ; t_void
+                  ; t_datum
+                  ; t_any
+                  ; t_condition
+                  ; t_list(elem :: ty)
+                  ; t_opt(elem :: ty)
+                  ; t_pair(fst :: ty, snd :: ty)
+                  ; t_box(elem :: ty)
+                  ; t_vector(elem :: ty)
+                  ; t_hashtable(key :: ty, value :: ty)
+                  ; t_parameter(elem :: ty)
+                  ; t_fun(args :: list(ty), rest :: rest_ty, res :: res)
+                  ; t_con(module :: symbol, name :: symbol,
+                          args :: list(ty))
+                  ; t_opaque(module :: symbol, name :: symbol)
+                  ; t_rec(lib :: list(symbol), name :: symbol)
+                  ; t_gen(index :: int).
+
+% The rest parameter of a function: none, or one with the type of each
+% extra argument. Never a variable: a function type always knows its
+% rest. Not no_rest/rest: sx.chr has those, and constructor names clash
+% across modules.
+:- chr_type rest_ty ---> t_no_rest ; t_rest(elem :: ty).
+
+% A result, see Note [Results].
+:- chr_type res ---> one(type :: ty) ; many(types :: list(ty)).
+
+% What a library exports, for the libraries that import it. Ground.
+:- chr_type iface ---> iface(lib :: list(symbol),
+                             sigs :: list(iface_sig),
+                             records :: list(iface_rec)).
+
+% One exported name. sigs has one type per argument count (most names
+% have one). text is the type as printed, for --dump and diffs.
+:- chr_type iface_sig ---> iface_sig(name :: symbol, sigs :: list(ty),
+                                     text :: string).
+
+% One record of the library, exported or not, with its fields. text is
+% the fields as printed, "(id : number, state : symbol)".
+:- chr_type iface_rec ---> iface_rec(name :: symbol,
+                                     fields :: list(iface_field),
+                                     text :: string).
+
+% One field of a record, with its type. Not pair: pair is the Scheme cons of
+% chr/scheme.chr, and CHR code can't build one.
+:- chr_type iface_field ---> iface_field(name :: symbol, type :: ty).

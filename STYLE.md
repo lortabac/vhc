@@ -11,7 +11,8 @@ the code inside that subset, so the checker can do its job. The runtime is
 excluded from checking (or opt-in), and may break the checker rules where it
 has to.
 
-Test programs (`tests/**/*.ss`) are never checked. Only the formatting,
+Test programs (`tests/**/*.ss`) and their support libraries
+(`tests/*.sls`, like the harness) are never checked. Only the formatting,
 naming and comment rules apply to them, not the ones that exist for the
 checker. The sample corpus (`tests/sample/`) is checked code: all rules
 apply.
@@ -292,6 +293,10 @@ hash table filled by one pass, an accumulator in a loop. Rules:
   the arguments of a call and for the bindings of a `let`. So
   `(list (next-token! p) (next-token! p))` may read the tokens backwards.
   When order matters, bind with `let*`, one effect per binding.
+- **`map` has no order either.** Chez's `map` may call its function on the
+  elements in any order. `for-each` goes left to right. For a loop with
+  effects (reading tokens, counting, printing) use `for-each`, `fold-left`,
+  `let*` or a named `let`.
 - **Hash tables have no order.** `hashtable-keys` and friends return the
   entries in an order that can change from run to run. Never let it reach
   the output (generated code, interfaces, diagnostics): sort, or keep a list
@@ -337,8 +342,9 @@ hash table filled by one pass, an accumulator in a loop. Rules:
 - `cond` instead of nested `if`s. `case` to dispatch on literal numbers or
   characters.
 - Loops: `map`, `for-each`, `fold-left`, `filter` when the loop is that
-  simple; a named `let` otherwise. No `do` loops. Mind the argument order:
-  `fold-left` calls `(f acc x)`, `fold-right` calls `(f x acc)`.
+  simple (`map` only when order doesn't matter); a named `let` otherwise.
+  No `do` loops. Mind the argument order: `fold-left` calls `(f acc x)`,
+  `fold-right` calls `(f x acc)`.
 - Integer division is `quotient` and `remainder` (or `div` and `mod`).
   `(/ 1 2)` is the exact fraction `1/2`, not `0`.
 - **Plain recursion is fine.** Chez grows the stack on the heap, so a

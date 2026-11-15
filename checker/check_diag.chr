@@ -28,7 +28,22 @@
                     ; duplicate_library
                     ; unbound_name
                     ; duplicate_definition
-                    ; bad_pattern.
+                    ; bad_pattern
+                    % typechecker
+                    ; type_mismatch
+                    ; infinite_type
+                    ; arg_count
+                    ; values_count
+                    ; values_rest
+                    ; no_type
+                    ; bad_field_type
+                    ; bad_case_key
+                    ; unsolved_top
+                    ; field_conflict
+                    ; unsolved_field
+                    ; bad_apply
+                    ; bad_set
+                    ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".
 :- chr_type note ---> note(loc :: loc, message :: string).

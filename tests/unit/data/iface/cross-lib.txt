@@ -1,0 +1,12 @@
+map2 : (α → β) list(α) → list(β)
+ident : α → α
+table : hashtable(symbol, number)
+count : number
+bump! : () → void
+make-point : number number → point
+point-x : point → number
+point-y-set! : point number → void
+pick : α → α | α β → β
+over : α → α | α β* → list(β)
+join-all : string* → string
+record point = (x : number, y : number)

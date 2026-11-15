@@ -1,0 +1,34 @@
+make-flip : α β → sig_shapes:flip(β, α)
+flip? : sig_shapes:flip(α, β) → bool
+flip-second : sig_shapes:flip(α, β) → β
+flip-first : sig_shapes:flip(α, β) → α
+flip-with-second : sig_shapes:flip(α, β) β → sig_shapes:flip(α, β)
+flip-with-first : sig_shapes:flip(α, β) α → sig_shapes:flip(α, β)
+con flip : α β → sig_shapes:flip(β, α)
+flip-type? : α → bool
+empty_dict : sig_shapes:dict(α, β)
+empty_dict? : sig_shapes:dict(α, β) → bool
+con empty_dict : () → sig_shapes:dict(α, β)
+make-entry : α β sig_shapes:dict(α, β) → sig_shapes:dict(α, β)
+entry? : sig_shapes:dict(α, β) → bool
+con entry : α β sig_shapes:dict(α, β) → sig_shapes:dict(α, β)
+dict-type? : α → bool
+make-hook : string (number string → bool) (() → list(sig_shapes:blob)) → sig_shapes:hook
+hook? : sig_shapes:hook → bool
+hook-name : sig_shapes:hook → string
+hook-run : sig_shapes:hook → (number string → bool)
+hook-done : sig_shapes:hook → (() → list(sig_shapes:blob))
+hook-with-name : sig_shapes:hook string → sig_shapes:hook
+hook-with-run : sig_shapes:hook (number string → bool) → sig_shapes:hook
+hook-with-done : sig_shapes:hook (() → list(sig_shapes:blob)) → sig_shapes:hook
+con hook : string (number string → bool) (() → list(sig_shapes:blob)) → sig_shapes:hook
+hook-type? : α → bool
+make-cell : α opt(α) symbol → sig_shapes:cell(α)
+cell? : sig_shapes:cell(α) → bool
+cell-1 : sig_shapes:cell(α) → α
+cell-2 : sig_shapes:cell(α) → opt(α)
+cell-3 : sig_shapes:cell(α) → symbol
+con cell : α opt(α) symbol → sig_shapes:cell(α)
+cell-type? : α → bool
+nt? : sig_shapes:nt → bool
+nt-type? : α → bool

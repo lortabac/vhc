@@ -1,0 +1,177 @@
+% Types as text, in the spec's notation (spec 2.3): list(number),
+% α β → γ, number* → number, () → void, values(...), sample_core:expr.
+% For messages and interface text. All pure functions.
+%
+% Variables are named α, β, γ, ... by first appearance. tys_text names
+% the variables of several types together, so α is the same variable
+% in all of them (GHC's Note [Tidying open types]). Use it when one
+% message shows two types.
+%
+% A scheme can hold t_gen markers and unbound env vars at once. t_gen(N)
+% gets the N-th name, and the unbound variables get the names after
+% the markers: t_fun([t_gen(0)], t_no_rest, one(E)) is α → β.
+:- module(ty_print, [
+    fun ty_text/1, fun res_text/1, fun tys_text/1, fun int_text/1,
+    fun cat/1, fun join/2, fun pick/2, fun symbol_text/1, fun gen_count/1,
+    fun res_gen_count/1
+]).
+:- use_module(scheme).
+:- use_module(ty).
+:- use_module(library(lists)).
+:- use_module(library(strings)).
+
+% How to name the variables of a text. vars are the unbound variables
+% in order; the first one gets name number first. The names before it
+% are the t_gen markers'.
+:- chr_type naming ---> naming(vars :: list(any), first :: int).
+
+:- function
+    (ty_text(ty) -> string),
+    (res_text(res) -> string),
+    (tys_text(list(ty)) -> list(string)),
+    (ty_str(ty, naming) -> string),
+    (arg_str(ty, naming) -> string),
+    (res_str(res, naming) -> string),
+    (fun_str(list(ty), rest_ty, res, naming) -> string),
+    (params_str(list(ty), rest_ty, naming) -> string),
+    (apply_str(string, list(ty), naming) -> string),
+    (var_str(any, naming) -> string),
+    (index_of(any, list(any), int) -> int),
+    (var_name(int) -> string),
+    (letters() -> list(string)),
+    (pick(int, list(A)) -> A),
+    (join(string, list(string)) -> string),
+    (cat(list(string)) -> string),
+    (symbol_text(symbol) -> string),
+    (int_text(int) -> string),
+    (gen_count(ty) -> int),
+    (gens_count(list(ty)) -> int),
+    (rest_gen_count(rest_ty) -> int),
+    (res_gen_count(res) -> int).
+
+% One type, with its own names.
+ty_text(T) -> ty_str(T, naming(term_variables(T), gen_count(T))).
+
+% One result, with its own names.
+res_text(R) -> res_str(R, naming(term_variables(R), res_gen_count(R))).
+
+% Several types, one naming for all.
+tys_text(Ts) ->
+    Names is naming(term_variables(Ts), gens_count(Ts)),
+    maplist(fun(T) -> ty_str(T, Names) end, Ts).
+
+% T as text, with the names of Vs.
+ty_str(T, Vs) when var(T) -> var_str(T, Vs).
+ty_str(t_number, _) -> "number".
+ty_str(t_string, _) -> "string".
+ty_str(t_bool, _) -> "bool".
+ty_str(t_symbol, _) -> "symbol".
+ty_str(t_char, _) -> "char".
+ty_str(t_void, _) -> "void".
+ty_str(t_datum, _) -> "datum".
+ty_str(t_any, _) -> "any".
+ty_str(t_condition, _) -> "condition".
+ty_str(t_list(E), Vs) -> apply_str("list", [E], Vs).
+ty_str(t_opt(E), Vs) -> apply_str("opt", [E], Vs).
+ty_str(t_pair(A, B), Vs) -> apply_str("pair", [A, B], Vs).
+ty_str(t_box(E), Vs) -> apply_str("box", [E], Vs).
+ty_str(t_vector(E), Vs) -> apply_str("vector", [E], Vs).
+ty_str(t_hashtable(K, V), Vs) -> apply_str("hashtable", [K, V], Vs).
+ty_str(t_parameter(E), Vs) -> apply_str("parameter", [E], Vs).
+ty_str(t_fun(Args, Rest, R), Vs) -> fun_str(Args, Rest, R, Vs).
+ty_str(t_con(M, N, Args), Vs) ->
+    apply_str(cat([symbol_text(M), ":", symbol_text(N)]), Args, Vs).
+ty_str(t_opaque(_, N), _) -> symbol_text(N).
+ty_str(t_rec(_, N), _) -> symbol_text(N).
+ty_str(t_gen(N), _) -> var_name(N).
+
+% A type in a parameter or result place: a function gets parens.
+arg_str(T, Vs) when var(T) -> var_str(T, Vs).
+arg_str(t_fun(Args, Rest, R), Vs) -> cat(["(", fun_str(Args, Rest, R, Vs), ")"]).
+arg_str(T, Vs) -> ty_str(T, Vs).
+
+% A result: a variable, one type, or values(...). Each type of a values
+% is printed like a parameter: a function gets parens.
+res_str(R, Vs) when var(R) -> var_str(R, Vs).
+res_str(one(T), Vs) -> arg_str(T, Vs).
+res_str(many(Ts), Vs) ->
+    cat(["values(", join(", ", maplist(fun(T) -> arg_str(T, Vs) end, Ts)), ")"]).
+
+% params → result.
+fun_str(Args, Rest, R, Vs) ->
+    cat([params_str(Args, Rest, Vs), " → ", res_str(R, Vs)]).
+
+% The parameters, one space apart. A rest is T*. None at all is ().
+params_str(_, Rest, _) when var(Rest) -> panic("ty_print: an unbound rest_ty").
+params_str([], t_no_rest, _) -> "()".
+params_str(Args, t_no_rest, Vs) ->
+    join(" ", maplist(fun(A) -> arg_str(A, Vs) end, Args)).
+params_str(Args, t_rest(T), Vs) ->
+    join(" ", append(maplist(fun(A) -> arg_str(A, Vs) end, Args),
+                     [string_concat(arg_str(T, Vs), "*")])).
+
+% name(arg, ...), or just name with no args.
+apply_str(Name, [], _) -> Name.
+apply_str(Name, Args, Vs) ->
+    cat([Name, "(", join(", ", maplist(fun(A) -> ty_str(A, Vs) end, Args)), ")"]).
+
+% The name of variable V: after the markers' names.
+var_str(V, naming(Vs, First)) -> var_name(First + index_of(V, Vs, 0)).
+
+% Where V is in Vs, counting from I. == on two unbound variables is
+% true only when they are the same one.
+index_of(V, [W | _], I) when V == W -> I.
+index_of(V, [_ | Ws], I) -> index_of(V, Ws, I + 1).
+index_of(_, [], _) -> panic("ty_print: a variable not in the list").
+
+% The N-th name: α ... ω, then α1 ... ω1, α2, ...
+var_name(N) when N < 24 -> pick(N, letters()).
+var_name(N) -> string_concat(pick(N mod 24, letters()), int_text(N div 24)).
+
+letters() ->
+    ["α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ",
+     "ν", "ξ", "ο", "π", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω"].
+
+% The N-th item of a list, from 0.
+pick(0, [X | _]) -> X.
+pick(N, [_ | Xs]) -> pick(N - 1, Xs).
+pick(_, []) -> panic("pick: past the end of the list").
+
+% The strings with Sep between them.
+join(_, []) -> "".
+join(_, [S]) -> S.
+join(Sep, [S | Ss]) -> cat([S, Sep, join(Sep, Ss)]).
+
+% The strings one after the other.
+cat(Ss) -> foldl(fun(Acc, S) -> string_concat(Acc, S) end, "", Ss).
+
+% Typed wrappers over host calls. See Note [Host function names] in
+% (checker hosts).
+symbol_text(S) -> host:vhc_symbol_text(S).
+int_text(N) -> host:vhc_int_text(N).
+
+% 1 + the biggest t_gen index in T, 0 if none: how many names the
+% markers take. instantiate (unify.chr) uses it too.
+gen_count(T) when var(T) -> 0.
+gen_count(t_gen(N)) -> N + 1.
+gen_count(t_list(E)) -> gen_count(E).
+gen_count(t_opt(E)) -> gen_count(E).
+gen_count(t_pair(A, B)) -> max(gen_count(A), gen_count(B)).
+gen_count(t_box(E)) -> gen_count(E).
+gen_count(t_vector(E)) -> gen_count(E).
+gen_count(t_hashtable(K, V)) -> max(gen_count(K), gen_count(V)).
+gen_count(t_parameter(E)) -> gen_count(E).
+gen_count(t_fun(Args, Rest, R)) ->
+    max(gens_count(Args), max(rest_gen_count(Rest), res_gen_count(R))).
+gen_count(t_con(_, _, Args)) -> gens_count(Args).
+gen_count(_) -> 0.
+
+gens_count(Ts) -> foldl(fun(M, T) -> max(M, gen_count(T)) end, 0, Ts).
+
+rest_gen_count(R) when var(R) -> panic("ty_print: an unbound rest_ty").
+rest_gen_count(t_no_rest) -> 0.
+rest_gen_count(t_rest(T)) -> gen_count(T).
+
+res_gen_count(R) when var(R) -> 0.
+res_gen_count(one(T)) -> gen_count(T).
+res_gen_count(many(Ts)) -> gens_count(Ts).

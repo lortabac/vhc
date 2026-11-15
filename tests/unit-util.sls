@@ -1,6 +1,6 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp contains? scheme-bin scheme-command run-capture)
+  (export slurp contains? split-lines scheme-bin scheme-command run-capture)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -18,6 +18,16 @@
           [(> (+ i m) n) #f]
           [(string=? (substring str i (+ i m)) sub) #t]
           [else (loop (+ i 1))]))))
+
+  ;; The lines of text, without the newlines.
+  (define (split-lines text)
+    (let loop ([cs (string->list text)] [line '()] [lines '()])
+      (cond
+        [(null? cs)
+         (reverse (if (null? line) lines (cons (list->string (reverse line)) lines)))]
+        [(char=? (car cs) #\newline)
+         (loop (cdr cs) '() (cons (list->string (reverse line)) lines))]
+        [else (loop (cdr cs) (cons (car cs) line) lines)])))
 
   ;; The Scheme binary. The Makefile passes SCHEME in the environment.
   (define (scheme-bin)

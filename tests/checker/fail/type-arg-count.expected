@@ -1,0 +1,1 @@
+tests/checker/fail/type-arg-count.sls:10:5: error: wrong number of arguments: expected 1, got 2

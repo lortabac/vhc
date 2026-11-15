@@ -10,22 +10,26 @@
           (checker scope)
           (checker scc)
           (checker dump)
+          (only (checker sigs) load-sig-tables)
           (checker util)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types scope) scope:)
+          (prefix (ychr ground-types ty) ty:)
           (prefix (ychr ground-types cli) cli:))
 
   ;; What the command line asks for. schema-dir is none when not given.
+  ;; types? is #f with --no-types.
   (define-record-type options
-    (fields mode schema-dir paths)
+    (fields mode types? schema-dir paths)
     (sealed #t))
 
   ;; Runs vhc-check. args: the command-line arguments. roots: the dirs
   ;; to find libraries in. schema-dir: the default for --schema-dir.
-  ;; Returns the exit status: 0 no errors, 1 errors, 2 bad usage, a
-  ;; missing path, a bad schema dir, a file that can't be read or isn't
-  ;; UTF-8, or an internal error.
-  (define (main args roots schema-dir)
+  ;; prims-dir: where the signature tables are. Returns the exit status:
+  ;; 0 no errors, 1 errors, 2 bad usage, a missing path, a bad schema
+  ;; dir, a file that can't be read or isn't UTF-8, a bad signature
+  ;; table, or an internal error.
+  (define (main args roots schema-dir prims-dir)
     (let ([opts (parse-args! args)])
       (cond
         [(not opts) 2]
@@ -36,38 +40,44 @@
              [(not (file-directory? dir))
               (say! (string-append dir ": not a directory"))
               2]
-             [else (run! (options-mode opts) (map normalize-path roots) dir
-                         (options-paths opts))]))])))
+             [else (run! opts (map normalize-path roots) dir prims-dir)]))])))
 
   ;;; Command line
 
   (define usage-line
-    "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups] [--schema-dir DIR] PATH...")
+    (string-append "usage: vhc-check"
+                   " [--dump-ast|--dump-scope|--dump-groups|--dump-interface]"
+                   " [--no-types] [--schema-dir DIR] PATH..."))
 
   ;; The options in args, or none (and a message) on bad usage. Options
   ;; may come anywhere.
   (define (parse-args! args)
-    (let loop ([args args] [mode none] [dir none] [paths '()])
+    (let loop ([args args] [mode none] [types? #t] [dir none] [paths '()])
       (match args
         [()
          (cond
            [(null? paths) (usage! "no PATH given")]
-           [else (some (make-options (or mode cli:check_only) dir (reverse paths)))])]
+           [else (some (make-options (or mode cli:check_only) types? dir
+                                     (reverse paths)))])]
         [(cons arg rest)
          (let ([dump (dump-mode arg)])
            (cond
              [dump
               (if mode
                   (usage! "only one dump option")
-                  (loop rest (some dump) dir paths))]
+                  (loop rest (some dump) types? dir paths))]
+             [(string=? arg "--no-types")
+              (if types?
+                  (loop rest mode #f dir paths)
+                  (usage! "--no-types given twice"))]
              [(string=? arg "--schema-dir")
               (cond
                 [dir (usage! "--schema-dir given twice")]
                 [(or (null? rest) (option-arg? (car rest)))
                  (usage! "--schema-dir needs a directory")]
-                [else (loop (cdr rest) mode (some (car rest)) paths)])]
+                [else (loop (cdr rest) mode types? (some (car rest)) paths)])]
              [(option-arg? arg) (usage! (string-append "unknown option " arg))]
-             [else (loop rest mode dir (cons arg paths))]))])))
+             [else (loop rest mode types? dir (cons arg paths))]))])))
 
   ;; The mode of a dump option, or none.
   (define (dump-mode arg)
@@ -75,6 +85,7 @@
       [(string=? arg "--dump-ast") (some cli:dump_ast)]
       [(string=? arg "--dump-scope") (some cli:dump_scope)]
       [(string=? arg "--dump-groups") (some cli:dump_groups)]
+      [(string=? arg "--dump-interface") (some cli:dump_iface)]
       [else none]))
 
   ;; Does arg look like an option? Any arg that starts with - and is
@@ -105,7 +116,8 @@
 
   A file that can't be read or isn't UTF-8 is not a diag. Reading
   raises, run! catches it, prints one vhc-check: line and returns 2.
-  The diags found before it are not printed.
+  The diags found before it are not printed. A bad signature table is
+  the same: it is our file, so it's a tool error, not a diag.
 
   Why: the file may be one the chase found, read deep inside library
   order or scope. A diag from every read there is a lot of code for a
@@ -113,11 +125,12 @@
   has errors".
   |#
 
-  ;; Checks the files of paths and prints the diags (and the dumps of
-  ;; mode). Returns the exit status. Here is the one guard of the
-  ;; checker (the reader has its own for Chez's reader). See Note
-  ;; [Unreadable files are tool errors].
-  (define (run! mode roots schema-dir paths)
+  ;; Checks the files in opts' paths, types them unless --no-types,
+  ;; prints the diags (and the dump of the mode).
+  ;; Returns the exit status. Here is the one guard of the checker (the
+  ;; reader has its own for Chez's reader). See Note [Unreadable files
+  ;; are tool errors].
+  (define (run! opts roots schema-dir prims-dir)
     (guard (c [(i/o-decoding-error? c)
                (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
                2]
@@ -127,9 +140,17 @@
               [else
                (say! (string-append "internal error: " (condition->string c)))
                2])
-      (let*-values ([(files) (expand-paths paths)]
-                    [(units diags) (front-end roots schema-dir files)])
-        (display (dump-text mode (filter unit-given? units)))
+      (let*-values ([(tables) (if (options-types? opts)
+                                  (some (load-sig-tables prims-dir))
+                                  none)]
+                    [(files) (expand-paths (options-paths opts))]
+                    [(units front-diags) (front-end roots schema-dir files)]
+                    [(type-diags ifaces)
+                     (if tables
+                         (type-units tables units front-diags)
+                         (values '() (make-hashtable equal-hash equal?)))]
+                    [(diags) (sort-diags (append front-diags type-diags))])
+        (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))
         (flush-output-port (current-output-port))
         (print-lines! (current-error-port) (diags->lines diags))
         (if (exists error-diag? diags) 1 0))))
@@ -150,19 +171,20 @@
 
   ;; The dump of the units, in order. "" for check_only. A unit whose
   ;; body has errors has no AST and no groups, so it gives nothing
-  ;; there: its diags say why.
-  (define (dump-text mode units)
+  ;; there: its diags say why. ifaces: the iface of each typed library,
+  ;; by name.
+  (define (dump-text mode ifaces units)
     (call-with-string-output-port
      (lambda (port)
        (let loop ([units units])
          (match units
            [() (void)]
            [(cons u rest)
-            (dump-unit! mode u port)
+            (dump-unit! mode ifaces u port)
             (loop rest)])))))
 
   ;; Writes the dump of u to port.
-  (define (dump-unit! mode u port)
+  (define (dump-unit! mode ifaces u port)
     (let ([lib (unit-lib u)])
       (match mode
         [(cli:check_only) (void)]
@@ -176,11 +198,31 @@
          (if lib
              (print-lines! port (cons (library-line u)
                                       (groups->lines (library-groups lib))))
-             (void))])))
+             (void))]
+        [(cli:dump_iface)
+         (let ([iface (hashtable-lookup ifaces (unit-name u))])
+           (print-lines! port
+                         (cons (library-line u)
+                               (if iface (iface->lines iface) (list "(not typed)")))))])))
 
-  ;; "library (a b c)": the header of a scope or groups dump.
+  ;; "name : scheme", per exported value, in export order. Then "record
+  ;; name = (field : type, ...)", per record, in source order.
+  (define (iface->lines iface)
+    (append
+     (map (lambda (s)
+            (format "~a : ~a" (ty:iface_sig-name s) (ty:iface_sig-text s)))
+          (ty:iface-sigs iface))
+     (map (lambda (r)
+            (format "record ~a = ~a" (ty:iface_rec-name r) (ty:iface_rec-text r)))
+          (ty:iface-records iface))))
+
+  ;; "library (a b c)": the header of a scope, groups or interface dump.
   (define (library-line u)
-    (format "library ~s" (sx:at-node (scope:header-name (unit-header u)))))
+    (format "library ~s" (unit-name u)))
+
+  ;; The library name of u.
+  (define (unit-name u)
+    (sx:at-node (scope:header-name (unit-header u))))
 
   ;;; Printing
 

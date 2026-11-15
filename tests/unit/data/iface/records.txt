@@ -1,0 +1,16 @@
+new-session : () → session
+session? : α → bool
+session-counter : session → number
+session-table : session → hashtable(symbol, bound)
+bump! : session → number
+add-diag! : session string → void
+add-bound! : session symbol → void
+bound-names : session → list(symbol)
+find-bound : session symbol → bound
+use! : bound → void
+make-pt : number number → point
+pt? : α → bool
+point-x : point → number
+record session = (counter : number, table : hashtable(symbol, bound), diags : list(string))
+record bound = (name : symbol, uses : number)
+record point = (x : number, y : number)

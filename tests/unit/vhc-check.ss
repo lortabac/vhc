@@ -1,7 +1,7 @@
 ;;; bin/vhc-check: usage, exit statuses, dirs, dumps, and the checker's
 ;;; own code (the self-check, as make check runs it). The fixtures are
 ;;; in fixtures.ss.
-(import (chezscheme) (tests harness) (tests unit-util))
+(import (chezscheme) (tests harness) (tests unit-util) (only (checker main) main))
 
 (define dir "build/test-cli")
 
@@ -32,7 +32,7 @@
 
 ;;; Usage
 
-(define usage "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups]")
+(define usage "usage: vhc-check [--dump-ast|--dump-scope|--dump-groups|--dump-interface]")
 
 (for-each
  (lambda (args)
@@ -43,11 +43,18 @@
  (list ""
        "--frob tests/checker/pass/hello.sls"
        "--dump-ast --dump-groups tests/checker/pass/hello.sls"
+       "--dump-interface --dump-ast tests/checker/pass/hello.sls"
        "tests/checker/pass/hello.sls --schema-dir"
        "--schema-dir build/gen --schema-dir build/gen tests/checker/pass/hello.sls"
        "--dump-ast --schema-dir build/gen"
        "-x tests/checker/pass/hello.sls"
-       "--schema-dir --dump-ast tests/checker/pass/hello.sls"))
+       "--schema-dir --dump-ast tests/checker/pass/hello.sls"
+       "--no-types --no-types tests/checker/pass/hello.sls"))
+
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/pass/hello.sls --no-types")])
+  (check! "--no-types twice: message"
+          (contains? err "vhc-check: --no-types given twice\n")))
 
 ;; --schema-dir doesn't take an option as its dir.
 (let-values ([(status out err)
@@ -185,7 +192,7 @@
                 out)
   (check-equal! "--dump-scope: no stderr" "" err))
 
-(let-values ([(status out err) (vhc-check "--dump-ast checker/read.sls")])
+(let-values ([(status out err) (vhc-check "--no-types --dump-ast checker/read.sls")])
   (check-equal! "--dump-ast read.sls: status 0" 0 status)
   (check! "--dump-ast read.sls: the AST"
           (let ([start "(library \"checker/read.sls\"\n"])
@@ -206,6 +213,230 @@
             (contains? out "library (build test-cli noast)\nvalue "))
     (check-equal! "scope of no AST: the diag" (if-error path) err)))
 
+;;; Interfaces
+
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/poly.sls")])
+  (check-equal! "--dump-interface: status 0" 0 status)
+  (check-equal! "--dump-interface: golden"
+                (string-append "library (tests checker pass poly)\n"
+                               (slurp "tests/unit/data/iface/poly.txt"))
+                out)
+  (check-equal! "--dump-interface: no stderr" "" err))
+
+;; Multiple values in the interface.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/values.sls")])
+  (check-equal! "--dump-interface, values: status 0" 0 status)
+  (check-equal! "--dump-interface, values: golden"
+                (string-append "library (tests checker pass values)\n"
+                               (slurp "tests/unit/data/iface/values.txt"))
+                out)
+  (check-equal! "--dump-interface, values: no stderr" "" err))
+
+;; Several signatures: " | " between them.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/varargs.sls")])
+  (check-equal! "--dump-interface, varargs: status 0" 0 status)
+  (check-equal! "--dump-interface, varargs: golden"
+                (string-append "library (tests checker pass varargs)\n"
+                               (slurp "tests/unit/data/iface/varargs.txt"))
+                out)
+  (check-equal! "--dump-interface, varargs: no stderr" "" err))
+
+;; Errors and format: open results, condition guards.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/errors.sls")])
+  (check-equal! "--dump-interface, errors: status 0" 0 status)
+  (check-equal! "--dump-interface, errors: golden"
+                (string-append "library (tests checker pass errors)\n"
+                               (slurp "tests/unit/data/iface/errors.txt"))
+                out)
+  (check-equal! "--dump-interface, errors: no stderr" "" err))
+
+;; Records: the values, then every record.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/records.sls")])
+  (check-equal! "--dump-interface, records: status 0" 0 status)
+  (check-equal! "--dump-interface, records: golden"
+                (string-append "library (tests checker pass records)\n"
+                               (slurp "tests/unit/data/iface/records.txt"))
+                out)
+  (check-equal! "--dump-interface, records: no stderr" "" err))
+
+;; Libraries that other fixtures import.
+(for-each
+ (lambda (name)
+   (let-values ([(status out err)
+                 (vhc-check (format "--dump-interface tests/checker/pass/~a.sls" name))])
+     (check-equal! (format "--dump-interface, ~a: status 0" name) 0 status)
+     (check-equal! (format "--dump-interface, ~a: golden" name)
+                   (string-append (format "library (tests checker pass ~a)\n" name)
+                                  (slurp (format "tests/unit/data/iface/~a.txt" name)))
+                   out)
+     (check-equal! (format "--dump-interface, ~a: no stderr" name) "" err)))
+ '("shared" "cross-lib"))
+
+;; An unsolved field: still dumped, closed like a scheme.
+(let-values ([(status out err)
+              (vhc-check (string-append "--dump-interface "
+                                        "tests/checker/fail/type-record-field-free.sls"))])
+  (check-equal! "--dump-interface, unsolved field: status 1" 1 status)
+  (check! "--dump-interface, unsolved field: the records"
+          (contains? out (string-append "record job = (id : number, tags : list(α))\n"
+                                        "record tag = (name : α)\n")))
+  (check-equal! "--dump-interface, unsolved field: the diags"
+                (slurp "tests/checker/fail/type-record-field-free.expected") err))
+
+;; A library with a syntax error is not typed.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/fail/syntax-if.sls")])
+  (check-equal! "--dump-interface, not typed: status 1" 1 status)
+  (check-equal! "--dump-interface, not typed: the dump"
+                "library (tests checker fail syntax-if)\n(not typed)\n" out))
+
+(let-values ([(status out err)
+              (vhc-check "--no-types --dump-interface tests/checker/pass/hello.sls")])
+  (check-equal! "--dump-interface, --no-types: status 0" 0 status)
+  (check-equal! "--dump-interface, --no-types: the dump"
+                "library (tests checker pass hello)\n(not typed)\n" out)
+  (check-equal! "--dump-interface, --no-types: no stderr" "" err))
+
+;; Libraries are typed in dependency order, not in argument order.
+(let ([a "tests/checker/fail/type-cross-mismatch.sls"]
+      [b "tests/checker/pass/cross-lib.sls"])
+  (let-values ([(status-1 out-1 err-1) (vhc-check (string-append a " " b))]
+               [(status-2 out-2 err-2) (vhc-check (string-append b " " a))])
+    (check-equal! "two libraries, either order: status" '(1 1) (list status-1 status-2))
+    (check-equal! "two libraries, either order: the diags"
+                  (slurp "tests/checker/fail/type-cross-mismatch.expected") err-1)
+    (check-equal! "two libraries, either order: same diags" err-1 err-2))
+  (let-values ([(status-1 out-1 err-1)
+                (vhc-check (string-append "--dump-interface " a " " b))]
+               [(status-2 out-2 err-2)
+                (vhc-check (string-append "--dump-interface " b " " a))])
+    (check! "two libraries, either order: both dumped"
+            (and (contains? out-1 "library (tests checker pass cross-lib)\n")
+                 (contains? out-1 "library (tests checker fail type-cross-mismatch)\n")))
+    (check-equal! "two libraries, either order: same dump" out-1 out-2)))
+
+;;; Types
+
+;; A library with a type error: status 1 typed, 0 with --no-types.
+(let ([path (write-test-file! "typed.sls"
+                              (string-append "(library (build test-cli typed) (export)"
+                                             " (import (chezscheme))\n"
+                                             "(string-length 5))\n"))])
+  (let-values ([(status out err) (vhc-check path)])
+    (check-equal! "type error: status 1" 1 status)
+    (check-equal! "type error: the diag"
+                  (string-append path ":2:16: error: this expression has type number,"
+                                 " but string was expected\n")
+                  err))
+  (let-values ([(status out err) (vhc-check (string-append "--no-types " path))])
+    (check-equal! "type error, --no-types: status 0" 0 status)
+    (check-equal! "type error, --no-types: no output" "" (string-append out err))))
+
+;; Type errors in a library that come from the interface of another:
+;; values where one is expected, and a number used as a string.
+(let ([path (write-test-file! "importer.sls"
+                              (string-append "(library (build test-cli importer) (export)"
+                                             " (import (chezscheme)"
+                                             " (tests checker pass shared))\n"
+                                             "(let-values ([(a) (split-sign (list 1))]) a)\n"
+                                             "(string-length (area 2)))\n"))])
+  (let-values ([(status out err) (vhc-check path)])
+    (check-equal! "error from an interface: status 1" 1 status)
+    (check-equal! "error from an interface: the diags"
+                  (string-append path ":2:19: error: multiple values where one value"
+                                 " is expected\n"
+                                 path ":3:16: error: this expression has type number,"
+                                 " but string was expected\n")
+                  err)))
+
+;; --dump-ast on it: the dump, and the type diag.
+(let-values ([(status out err)
+              (vhc-check (string-append "--dump-ast " dir "/typed.sls"))])
+  (check-equal! "type error, --dump-ast: status 1" 1 status)
+  (check! "type error, --dump-ast: the AST"
+          (contains? out (string-append "(library \"" dir "/typed.sls\"\n")))
+  (check! "type error, --dump-ast: the diag" (contains? err ":2:16: error: ")))
+
+;; A library with n type errors, one per line from line 2. Returns the
+;; path and the lines of stderr.
+(define (cap-run n)
+  (let ([path (write-test-file!
+               (format "many-~a.sls" n)
+               (apply string-append
+                      (format "(library (build test-cli many-~a) (export)" n)
+                      " (import (chezscheme))\n"
+                      (append (map (lambda (i) "(string-length 1)\n") (iota n))
+                              (list ")\n"))))])
+    (let-values ([(status out err) (vhc-check path)])
+      (check-equal! (format "cap ~a: status 1" n) 1 status)
+      (values path (split-lines err)))))
+
+;; The error at line of path.
+(define (cap-error path line)
+  (format "~a:~a:16: error: this expression has type number, but string was expected"
+          path line))
+
+;; 50: all shown, no warning.
+(let-values ([(path lines) (cap-run 50)])
+  (check-equal! "cap 50: 50 lines" 50 (length lines))
+  (check-equal! "cap 50: the last error" (cap-error path 51) (list-ref lines 49)))
+
+;; 51: 50, then "1 more type error".
+(let-values ([(path lines) (cap-run 51)])
+  (check-equal! "cap 51: 51 lines" 51 (length lines))
+  (check-equal! "cap 51: the last error" (cap-error path 51) (list-ref lines 49))
+  (check-equal! "cap 51: the warning"
+                (string-append path ":52:16: warning: 1 more type error not shown")
+                (list-ref lines 50)))
+
+;; 55: 50, then a warning at the 51st.
+(let-values ([(path lines) (cap-run 55)])
+  (check-equal! "cap 55: 51 lines" 51 (length lines))
+  (check-equal! "cap 55: 50 errors" 50
+                (length (filter (lambda (l) (contains? l ": error: ")) lines)))
+  (check-equal! "cap 55: the last error" (cap-error path 51) (list-ref lines 49))
+  (check-equal! "cap 55: the warning"
+                (string-append path ":52:16: warning: 5 more type errors not shown")
+                (list-ref lines 50)))
+
+;; A type_name field in a schema is a scope error: --no-types gives it
+;; too.
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/fail/type-schema-field.sls")])
+  (check-equal! "type_name field, --no-types: status 1" 1 status)
+  (check-equal! "type_name field, --no-types: the diag"
+                (slurp "tests/checker/fail/type-schema-field.expected") err))
+
+;; A bad signature table is a tool error. main is called directly,
+;; with its stderr in a string.
+(let-values ([(status err)
+              (let-values ([(port get) (open-string-output-port)])
+                (let ([status (parameterize ([current-error-port port])
+                                (main (list "tests/checker/pass/hello.sls")
+                                      (map car (library-directories))
+                                      "build/gen"
+                                      "tests/unit/data/sigs/tables-bad"))])
+                  (values status (get))))])
+  (check-equal! "bad table: status 2" 2 status)
+  (check! "bad table: a tool error" (contains? err "vhc-check: internal error: "))
+  (check! "bad table: the place and the problem"
+          (contains? err (string-append "tests/unit/data/sigs/tables-bad/bad.scm:3:7:"
+                                        " unknown type nosuch"))))
+
+;; --no-types doesn't read the tables.
+(let-values ([(port get) (open-string-output-port)])
+  (check-equal! "bad table, --no-types: status 0" 0
+                (parameterize ([current-error-port port])
+                  (main (list "--no-types" "tests/checker/pass/hello.sls")
+                        (map car (library-directories))
+                        "build/gen"
+                        "tests/unit/data/sigs/tables-bad"))))
+
 ;;; --schema-dir
 
 (system (string-append "mkdir -p " dir "/no-schemas"))
@@ -218,7 +449,7 @@
 
 ;;; The checked set
 
-(let-values ([(status out err) (vhc-check "checker tests/sample vhc")])
+(let-values ([(status out err) (vhc-check "--no-types checker tests/sample vhc")])
   (check-equal! "checked set: status 0" 0 status)
   (check-equal! "checked set: no output" "" (string-append out err)))
 

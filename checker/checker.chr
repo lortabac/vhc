@@ -1,39 +1,67 @@
-% The checker's entry point. checker/session.sls opens a session and
-% tells check_library once per library.
-%
-% For now it only counts the top-level defines, logs the count through
-% a host call, and returns it. This proves the path Scheme -> CHR ->
-% host function -> Scheme. The real checker replaces it.
-:- module(checker, [check_library/3]).
+% The checker's entry point. checker/session.sls opens a session,
+% tells the sig facts (sigs.chr) and then check_library, once per
+% library. The inference is in infer.chr.
+:- module(checker, [
+    check_library/4, ty_text_of/2, res_text_of/2, instantiate_to/2,
+    generalize_to/3, sig_of/3, con_sig_of/3, top_text_of/3, any_local/1,
+    any_open_res/1
+]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
+:- use_module(sigs).
+:- use_module(ty).
+:- use_module(ty_print).
+:- use_module(unify).
+:- use_module(infer).
+:- use_module(library(lists)).
 
-% check_library(Library, Diags, Iface): Library is a ground sx library.
-% Diags and Iface are unbound on entry; the rule binds them.
-% Iface is an int placeholder (the define count) until S04.T04 adds a
-% real interface type. Then this signature changes.
-:- chr_constraint check_library(library, list(diag), int).
+% check_library(Library, Groups, Diags, Iface): Library is a ground sx
+% library and Groups its groups, in dependency order (Note [Groups] in
+% sx.chr). Diags and Iface are unbound on entry; the rule binds them.
+% The interface has the exported values, in export order, and every
+% record (Note [Library end] in infer.chr).
+:- chr_constraint check_library(library, list(group), list(diag), iface).
 
-% How many top-level defines a body has.
-:- function count_defines(list(at(top))) -> int.
-count_defines([]) -> 0.
-count_defines([at(_, top_define(_)) | T]) -> 1 + count_defines(T).
-count_defines([_ | T]) -> count_defines(T).
+check_library(library(_, at(_, Name), Exports, _, Body), Groups, Diags, Iface) <=>
+    infer_groups(o_library(Name), Groups),
+    library_end(o_library(Name), Body),
+    make_iface(o_library(Name), Name, Exports, Body, Iface),
+    collect(Diags).
 
-% Logs Label and N, returns N. A typed wrapper over the host call,
-% see checker/hosts.sls.
-:- function logged(string, int) -> int.
-logged(Label, N) -> host:vhc_log(Label, N).
+% Test only: entry points for tests/unit/ty.ss. Scheme can't call the
+% functions behind them (functions are exported only under internal
+% names). Each binds its last argument.
+:- chr_constraint ty_text_of(ty, string), res_text_of(res, string),
+                  instantiate_to(ty, ty), generalize_to(ty, list(any), ty).
+ty_text_of(T, S) <=> S is ty_text(T).
+res_text_of(R, S) <=> S is res_text(R).
+instantiate_to(Scheme, T) <=> T is instantiate(Scheme).
+generalize_to(T, Vs, Scheme) <=> Scheme is generalize(T, Vs).
 
-% A warning for a library with no defines. Test-only: it shows that a
-% diag built here can be read back in Scheme. Removed in S04.
-:- function hello_diags(string, int) -> list(diag).
-hello_diags(File, 0) ->
-    [diag(warning, loc(File, 0, 0), bad_library, "no definitions", [])].
-hello_diags(_, _) -> [].
+% Test only: read back the sig and con_sig facts, for
+% tests/unit/sigs.ss. Each binds its last argument: the sigs (or [T]
+% for a con_sig), or [] when there is no fact.
+:- chr_constraint sig_of(origin, symbol, list(ty)),
+                  con_sig_of(symbol, symbol, list(ty)).
+sig(O, N, S) \ sig_of(O, N, R) <=> R = S.
+sig_of(_, _, R) <=> R = [].
+con_sig(M, C, T) \ con_sig_of(M, C, R) <=> R = [T].
+con_sig_of(_, _, R) <=> R = [].
 
-check_library(library(File, _, _, _, Body), Diags, Iface) <=>
-    N is count_defines(Body),
-    Iface is logged("definitions", N),
-    Diags is hello_diags(File, N).
+% Test only, for tests/unit/infer.ss, after check_library. Each binds
+% its last argument. top_text_of: the type of a top-level name (its sig
+% after the library end, its types with " | " between), or "" when
+% there is none. A top's types share their variable names, a sig's
+% schemes are named one by one (as in the interface). any_local: is a
+% local fact left? any_open_res: is an open_res fact left?
+:- chr_constraint top_text_of(origin, symbol, string), any_local(bool),
+                  any_open_res(bool).
+top(O, N, _, Tys) \ top_text_of(O, N, S) <=> S is join(" | ", tys_text(Tys)).
+sig(O, N, Ss) \ top_text_of(O, N, S) <=>
+    S is join(" | ", maplist(fun(T) -> ty_text(T) end, Ss)).
+top_text_of(_, _, S) <=> S = "".
+local(_, _) \ any_local(B) <=> B = true.
+any_local(B) <=> B = false.
+open_res(_) \ any_open_res(B) <=> B = true.
+any_open_res(B) <=> B = false.

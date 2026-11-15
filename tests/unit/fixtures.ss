@@ -1,7 +1,11 @@
 ;;; Runs the checker fixtures through bin/vhc-check, one process per
 ;;; file: each pass/ file gives status 0 and no output, each fail/ file
 ;;; status 1 and its .expected lines on stderr. Then one run on all the
-;;; fail/ files gives all the .expected texts, in file order.
+;;; fail/ files gives all the .expected texts, in file order. pending/
+;;; files are forms the typechecker can't take yet. With --no-types they
+;;; give status 0 and no output. Typed, they give what they give today:
+;;; status 1 and their .expected lines, or with no .expected, status 0
+;;; and no output.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 ;; Runs bin/vhc-check on paths. Returns the exit status, stdout and
@@ -31,6 +35,30 @@
      (check-equal! (string-append path ": status 0") 0 status)
      (check-equal! (string-append path ": no output") "" (string-append out err))))
  pass-files)
+
+;;; pending/
+
+(define pending-files (sls-files "tests/checker/pending"))
+
+(check! "pending fixtures" (>= (length pending-files) 2))
+
+(for-each
+ (lambda (path)
+   (let-values ([(status out err) (vhc-check (list "--no-types" path))])
+     (check-equal! (string-append path ": --no-types, status 0") 0 status)
+     (check-equal! (string-append path ": --no-types, no output") ""
+                   (string-append out err)))
+   (let ([expected (expected-of path)])
+     (let-values ([(status out err) (vhc-check (list path))])
+       (cond
+         [(file-exists? expected)
+          (check-equal! (string-append path ": typed, status 1") 1 status)
+          (check-equal! (string-append path ": typed, diags") (slurp expected) err)]
+         [else
+          (check-equal! (string-append path ": typed, status 0") 0 status)
+          (check-equal! (string-append path ": typed, no stderr") "" err)])
+       (check-equal! (string-append path ": typed, no stdout") "" out))))
+ pending-files)
 
 ;;; fail/
 
@@ -64,7 +92,7 @@
                             fail-files))
                 err))
 
-;; No .expected without its .sls, in fail/ and in pass/.
+;; No .expected without its .sls, in fail/, pass/ and pending/.
 (for-each
  (lambda (fixture-dir)
    (check-equal! (string-append fixture-dir ": no stray .expected") '()
@@ -74,4 +102,4 @@
                              (and (string=? (path-extension f) "expected")
                                   (not (file-exists? sls)))))
                          (directory-list fixture-dir))))
- (list "tests/checker/fail" "tests/checker/pass"))
+ (list "tests/checker/fail" "tests/checker/pass" "tests/checker/pending"))

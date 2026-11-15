@@ -1,0 +1,1 @@
+tests/checker/fail/type-cond-arms.sls:9:13: error: this expression has type string, but number was expected

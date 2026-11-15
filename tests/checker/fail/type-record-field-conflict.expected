@@ -1,0 +1,3 @@
+tests/checker/fail/type-record-field-conflict.sls:15:20: error: field state of job used as symbol at tests/checker/fail/type-record-field-conflict.sls:11:25 and as string at tests/checker/fail/type-record-field-conflict.sls:15:20
+tests/checker/fail/type-record-field-conflict.sls:23:20: error: this expression has type number, but string was expected
+tests/checker/fail/type-record-field-conflict.sls:36:8: error: field name of task used as string at tests/checker/fail/type-record-field-conflict.sls:31:14 and as number at tests/checker/fail/type-record-field-conflict.sls:36:8

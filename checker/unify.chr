@@ -1,0 +1,272 @@
+% Unification of types, the diag store, and instantiate/generalize of
+% type schemes. The types are in ty.chr.
+%
+% Note [Unify]
+% unify is one step done by the host: unifiable_with_occurs_check, then
+% =. No rule per constructor. Why:
+% - one host walk and one rule firing per unify (H5);
+% - a failure binds nothing, so both sides stay as they were. Rules per
+%   constructor would bind the siblings before a nested child fails;
+% - messages show the whole types, as OCaml does.
+% unifiable true but unifiable_with_occurs_check false means the only
+% unifier is cyclic: an infinite type.
+%
+% t_gen is checked only at the top (it costs nothing there). A nested
+% t_gen is the same bug, and shows as a plain α in a message. Every use
+% of a scheme must go through instantiate first.
+%
+% The arity rule is only for two fixed-arity functions. With a rest on
+% either side, a count difference is a plain mismatch. Calls pick the
+% signature by count before they unify, so this only happens when a
+% function is used as a value.
+%
+% Messages are built when the unify fails, with the types as they are
+% then. Later bindings don't change the text.
+%
+% Note [Opt side conditions]
+% instantiate is the one place where a scheme becomes a type. A check
+% that must see every use of a scheme (like the opt(τ) conditions of
+% spec 2.3) goes there. instantiate is a function and can't tell
+% constraints, so such a check goes at its call site.
+% The second place where an opt type is made: the [e => f] rule
+% (cc_arrow in infer.chr) builds an opt(τ) of its own.
+% An opt can also reach a type by unification (a field or a mono
+% top's variable bound to it). That needs no third hook: its check
+% was posted where the opt was made.
+:- module(unify, [
+    unify/3, unify_res/3, report/1, collect/1,
+    fun instantiate/1, fun generalize/2, fun close_scheme/1, fun close_types/1,
+    fun vars_not_in/2, fun fresh_vars/1,
+    fun arg_count_diag/3
+]).
+:- use_module(scheme).
+:- use_module(sx).
+:- use_module(check_diag).
+:- use_module(ty).
+:- use_module(ty_print).
+:- use_module(library(lists)).
+
+%%% Diags
+
+% report(D): one diag. collect(Out): Out is every diag so far, in
+% report order, and the store is emptied. diags is the private
+% accumulator, newest first. The order doesn't depend on the order of
+% the store.
+:- chr_constraint report(diag), diags(list(diag)), collect(list(diag)).
+
+report_more @ report(D), diags(Ds) <=> diags([D | Ds]).
+report_first @ report(D) <=> diags([D]).
+collect_some @ collect(Out), diags(Ds) <=> Out is reverse(Ds).
+collect_none @ collect(Out) <=> Out = [].
+
+%%% Unify
+
+% unify(Expected, Actual, Loc): make the two types one, or report a
+% diag at Loc. See Note [Unify].
+:- chr_constraint unify(ty, ty, loc).
+
+unify_gen_l @ unify(t_gen(_), _, _) <=>
+    panic("unify: t_gen in a type; instantiate the scheme first").
+unify_gen_r @ unify(_, t_gen(_), _) <=>
+    panic("unify: t_gen in a type; instantiate the scheme first").
+unify_arity @ unify(t_fun(A1, t_no_rest, _), t_fun(A2, t_no_rest, _), L) <=>
+    not(same_length(A1, A2)) |
+    report(arg_count_diag(L, length(A1), length(A2))).
+unify_ok @ unify(T1, T2, _) <=> unifiable_with_occurs_check(T1, T2) |
+    T1 = T2.
+unify_cyclic @ unify(T1, T2, L) <=> unifiable(T1, T2) |
+    report(infinite_diag(L, T1, T2)).
+unify_bad @ unify(T1, T2, L) <=> report(mismatch_diag(L, T1, T2)).
+
+% unify_res(Expected, Actual, Loc): the same for results. A result
+% variable gets bound to the other side (a res can't hold itself: res
+% doesn't nest).
+:- chr_constraint unify_res(res, res, loc).
+
+unify_res_one @ unify_res(one(T1), one(T2), L) <=> unify(T1, T2, L).
+unify_res_many @ unify_res(many(Ts1), many(Ts2), L) <=>
+    same_length(Ts1, Ts2) |
+    unify_list(Ts1, Ts2, L).
+unify_res_count @ unify_res(many(Ts1), many(Ts2), L) <=>
+    report(values_count_diag(L, length(Ts1), length(Ts2))).
+unify_res_var @ unify_res(R1, R2, _) <=>
+    unifiable_with_occurs_check(R1, R2) |
+    R1 = R2.
+% A variable left here failed the occurs check: the other side holds it
+% (a function that returns itself). Make it one(T) and try again, so
+% the error is an infinite type.
+unify_res_occurs_l @ unify_res(R1, R2, L) <=> var(R1) |
+    R1 = one(T), unify_res(one(T), R2, L).
+unify_res_occurs_r @ unify_res(R1, R2, L) <=> var(R2) |
+    R2 = one(T), unify_res(R1, one(T), L).
+unify_res_bad @ unify_res(R1, R2, L) <=>
+    report(values_mismatch_diag(L, R1, R2)).
+
+% unify_list(Expected, Actual, Loc): unify two lists of the same length,
+% pair by pair. Each bad pair is its own diag.
+:- chr_constraint unify_list(list(ty), list(ty), loc).
+
+unify_list_nil @ unify_list([], [], _) <=> true.
+unify_list_cons @ unify_list([T1 | Ts1], [T2 | Ts2], L) <=>
+    unify(T1, T2, L),
+    unify_list(Ts1, Ts2, L).
+unify_list_bad @ unify_list(_, _, _) <=> panic("unify_list: lengths differ").
+
+%%% Diag builders
+
+:- function
+    (mismatch_diag(loc, ty, ty) -> diag),
+    (mismatch_msg(list(string)) -> string),
+    (infinite_diag(loc, ty, ty) -> diag),
+    (infinite_msg(ty, ty) -> string),
+    (equal_msg(list(string)) -> string),
+    (no_fit_msg(list(string)) -> string),
+    (arg_count_diag(loc, int, int) -> diag),
+    (values_count_diag(loc, int, int) -> diag),
+    (values_mismatch_diag(loc, res, res) -> diag),
+    (count_msg(string, int, int) -> string),
+    (error_diag(loc, code, string) -> diag).
+
+% Exp and Act don't unify.
+mismatch_diag(L, Exp, Act) ->
+    error_diag(L, type_mismatch, mismatch_msg(tys_text([Act, Exp]))).
+
+mismatch_msg([A, E]) ->
+    cat(["this expression has type ", A, ", but ", E, " was expected"]).
+mismatch_msg(_) -> panic("unify: mismatch_msg wants two texts").
+
+% Exp and Act only unify with a cyclic type.
+infinite_diag(L, Exp, Act) -> error_diag(L, infinite_type, infinite_msg(Exp, Act)).
+
+% With a variable on one side: "α = list(α)", the variable first.
+infinite_msg(Exp, Act) when var(Exp) -> equal_msg(tys_text([Exp, Act])).
+infinite_msg(Exp, Act) when var(Act) -> equal_msg(tys_text([Act, Exp])).
+infinite_msg(Exp, Act) -> no_fit_msg(tys_text([Act, Exp])).
+
+equal_msg([V, T]) -> cat(["infinite type: ", V, " = ", T]).
+equal_msg(_) -> panic("unify: equal_msg wants two texts").
+
+no_fit_msg([A, E]) -> cat(["infinite type: ", A, " does not fit ", E]).
+no_fit_msg(_) -> panic("unify: no_fit_msg wants two texts").
+
+% Two fixed-arity functions with N and M parameters.
+arg_count_diag(L, N, M) ->
+    error_diag(L, arg_count, count_msg("arguments", N, M)).
+
+% Two values(...) with N and M values.
+values_count_diag(L, N, M) ->
+    error_diag(L, values_count, count_msg("values", N, M)).
+
+% One value against values(...), either way. unify_res_var and
+% unify_res_occurs_l/r took the variables.
+values_mismatch_diag(_, R, _) when var(R) ->
+    panic("unify: values_mismatch_diag on a result variable").
+values_mismatch_diag(L, one(_), many([])) ->
+    error_diag(L, values_count, "no value where one value is expected").
+values_mismatch_diag(L, one(_), _) ->
+    error_diag(L, values_count, "multiple values where one value is expected").
+values_mismatch_diag(L, many(Ts), _) ->
+    error_diag(L, values_count,
+               cat(["one value where ", int_text(length(Ts)),
+                    " values are expected"])).
+
+count_msg(What, N, M) ->
+    cat(["wrong number of ", What, ": expected ", int_text(N), ", got ",
+         int_text(M)]).
+
+error_diag(L, Code, Msg) -> diag(error, L, Code, Msg, []).
+
+%%% Instantiate and generalize
+
+:- function
+    (instantiate(ty) -> ty),
+    (inst_leaf(ty, list(ty)) -> ty),
+    (fresh_vars(int) -> list(ty)),
+    (generalize(ty, list(any)) -> ty),
+    (close_scheme(ty) -> ty),
+    (close_types(list(ty)) -> list(ty)),
+    (gen_from(ty, list(any), int) -> ty),
+    (vars_not_in(list(any), list(any)) -> list(any)),
+    (gen_leaf(ty, list(any), int) -> ty),
+    (map_leaves(fun(ty) -> ty end, fun(res) -> res end, ty) -> ty),
+    (map_list(fun(ty) -> ty end, fun(res) -> res end, list(ty)) -> list(ty)),
+    (map_rest(fun(ty) -> ty end, fun(res) -> res end, rest_ty) -> rest_ty),
+    (map_res(fun(ty) -> ty end, fun(res) -> res end, res) -> res).
+
+% A copy of Scheme with a fresh variable per t_gen index. Sharing
+% inside the scheme is kept; nothing is shared across calls.
+% Environment variables (unbound ones in the scheme) stay as they are.
+% See Note [Opt side conditions].
+instantiate(Scheme) ->
+    Vs is fresh_vars(gen_count(Scheme)),
+    map_leaves(fun(T) -> inst_leaf(T, Vs) end, fun(R) -> R end, Scheme).
+
+inst_leaf(T, _) when var(T) -> T.
+inst_leaf(t_gen(N), Vs) -> pick(N, Vs).
+inst_leaf(T, _) -> T.
+
+% N fresh variables. _ is a new variable each time it is evaluated.
+fresh_vars(0) -> [].
+fresh_vars(N) -> [_ | fresh_vars(N - 1)].
+
+% A copy of T where the variables of T that are in Vs become t_gen(0),
+% t_gen(1), ... by first appearance in T. The order of Vs doesn't
+% matter, and a member of Vs not in T takes no number. Pass
+% term_variables(T) minus the env's (vars_not_in). Other variables
+% stay: they are the environment's. An unbound res in T is a bug
+% (results are closed before a group is generalized), so it panics.
+generalize(T, Vs) ->
+    gen_from(T, filter(fun(V) -> member(V, Vs) end, term_variables(T)), 0).
+
+% A copy of the scheme S with its unbound variables made t_gen too,
+% numbered after the markers it has.
+close_scheme(S) -> gen_from(S, term_variables(S), gen_count(S)).
+
+% A copy of the types Ts with their unbound variables made t_gen(0),
+% t_gen(1), ..., one numbering for all. Ts must have no t_gen (record
+% fields never do).
+close_types(Ts) ->
+    Gs is term_variables(Ts),
+    maplist(fun(T) -> gen_from(T, Gs, 0) end, Ts).
+
+% A copy of T where the I-th of Gs becomes t_gen(First + I).
+gen_from(T, Gs, First) ->
+    map_leaves(fun(L) -> gen_leaf(L, Gs, First) end,
+               fun(_) -> panic("generalize: an unbound res in the type") end,
+               T).
+
+% The Xs that are not one of Ys (member uses ==, so the same variable).
+vars_not_in(Xs, Ys) -> filter(fun(X) -> not(member(X, Ys)) end, Xs).
+
+% t_gen(I + K) if T is the K-th of Gs, else T.
+gen_leaf(T, [G | _], I) when T == G -> t_gen(I).
+gen_leaf(T, [_ | Gs], I) -> gen_leaf(T, Gs, I + 1).
+gen_leaf(T, [], _) -> T.
+
+% A copy of T with F applied to each variable and t_gen, and G to each
+% unbound res. Everything else is rebuilt as is.
+map_leaves(F, _, T) when var(T) -> call(F, T).
+map_leaves(F, _, t_gen(N)) -> call(F, t_gen(N)).
+map_leaves(F, G, t_list(E)) -> t_list(map_leaves(F, G, E)).
+map_leaves(F, G, t_opt(E)) -> t_opt(map_leaves(F, G, E)).
+map_leaves(F, G, t_pair(A, B)) ->
+    t_pair(map_leaves(F, G, A), map_leaves(F, G, B)).
+map_leaves(F, G, t_box(E)) -> t_box(map_leaves(F, G, E)).
+map_leaves(F, G, t_vector(E)) -> t_vector(map_leaves(F, G, E)).
+map_leaves(F, G, t_hashtable(K, V)) ->
+    t_hashtable(map_leaves(F, G, K), map_leaves(F, G, V)).
+map_leaves(F, G, t_parameter(E)) -> t_parameter(map_leaves(F, G, E)).
+map_leaves(F, G, t_fun(Args, Rest, R)) ->
+    t_fun(map_list(F, G, Args), map_rest(F, G, Rest), map_res(F, G, R)).
+map_leaves(F, G, t_con(M, N, Args)) -> t_con(M, N, map_list(F, G, Args)).
+map_leaves(_, _, T) -> T.
+
+map_list(F, G, Ts) -> maplist(fun(T) -> map_leaves(F, G, T) end, Ts).
+
+map_rest(_, _, R) when var(R) -> panic("unify: an unbound rest_ty").
+map_rest(_, _, t_no_rest) -> t_no_rest.
+map_rest(F, G, t_rest(T)) -> t_rest(map_leaves(F, G, T)).
+
+map_res(_, G, R) when var(R) -> call(G, R).
+map_res(F, G, one(T)) -> one(map_leaves(F, G, T)).
+map_res(F, G, many(Ts)) -> many(map_list(F, G, Ts)).

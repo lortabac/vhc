@@ -1,0 +1,1 @@
+tests/checker/fail/type-set-top.sls:9:17: error: this expression has type symbol, but number was expected

@@ -1,0 +1,1 @@
+tests/checker/fail/type-set-generalize.sls:16:12: error: this expression has type string, but number was expected

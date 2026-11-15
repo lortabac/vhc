@@ -1,0 +1,1 @@
+tests/checker/fail/type-apply-fixed.sls:10:12: error: apply needs a function with a rest parameter

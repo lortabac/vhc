@@ -1,0 +1,4 @@
+tests/checker/fail/type-record-ctor-count.sls:11:5: error: wrong number of arguments: expected 2, got 1
+tests/checker/fail/type-record-ctor-count.sls:12:5: error: wrong number of arguments: expected 2, got 3
+tests/checker/fail/type-record-ctor-count.sls:13:5: error: wrong number of arguments: expected 1, got 2
+tests/checker/fail/type-record-ctor-count.sls:14:5: error: wrong number of arguments: expected 1, got 0

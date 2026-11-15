@@ -1,0 +1,1 @@
+tests/checker/fail/type-values-rest.sls:7:18: error: rest formals in let-values are not supported

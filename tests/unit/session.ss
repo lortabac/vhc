@@ -1,67 +1,91 @@
-;;; (checker session) runs the hello checker: the define count comes
-;;; back, the host call runs, and diags built in CHR read back in Scheme.
-(import (chezscheme) (tests harness)
+;;; (checker session): check-library gives ground diags and an iface,
+;;; each call has its own session, and vhc_log works with and without
+;;; a log port.
+(import (chezscheme) (tests harness) (vhc std)
         (only (ychr runtime) ground?)
         (prefix (ychr ground-types sx) sx:)
+        (prefix (ychr ground-types ty) ty:)
         (prefix (ychr ground-types check_diag) diag:)
+        (only (tests front-end) ast-of)
+        (checker sigs)
+        (checker scc)
         (checker session)
         (checker hosts))
 
-(define (at node) (sx:make-at (sx:make-loc "t.sls" 1 1) node))
+(define tables (load-sig-tables "checker/prims"))
 
-;; A ref to a name of the library (t).
-(define (own name) (sx:make-ref_global (sx:make-o_library '(t)) name))
+(define facts
+  (let ([t (sigs-for-library tables '(chezscheme))])
+    (append (sig-table-facts t) (sig-table-special-facts t))))
 
-;; A top-level (define name x).
-(define (def name)
-  (at (sx:make-top_define
-       (sx:make-bind (at name) (at (sx:make-e_var 'x (own 'x)))))))
+;; The sx library of a library (t) with this body.
+(define (lib-of body)
+  (let-values ([(lib diags)
+                (ast-of (string-append "(library (t) (export f) (import (chezscheme))\n"
+                                       body ")"))])
+    (unless (and lib (null? diags)) (error 'lib-of "front-end diags" body))
+    lib))
 
-;; A top-level expression.
-(define (expr name) (at (sx:make-top_expr (sx:make-e_var name (own name)))))
+;; The diags and the iface of body.
+(define (check body)
+  (let ([lib (lib-of body)])
+    (check-library lib (library-groups lib) facts)))
 
-(define (library-with body)
-  (sx:make-library "t.sls" (at '(t)) '() '() body))
+;; The (name text) of each iface_sig of iface.
+(define (sig-texts iface)
+  (map (lambda (s) (list (ty:iface_sig-name s) (ty:iface_sig-text s)))
+       (ty:iface-sigs iface)))
 
-(define two-defs (library-with (list (def 'f) (expr 'g) (def 'h))))
+(let-values ([(diags iface) (check "(define (f x) (+ x 1)) (define (g) 1)")])
+  (check-equal! "good library: no diags" '() diags)
+  (check! "iface is an iface" (ty:iface? iface))
+  (check! "iface is ground" (ground? iface))
+  (check-equal! "iface lib" '(t) (ty:iface-lib iface))
+  (check-equal! "iface: the exported name only"
+                '((f "number → number")) (sig-texts iface))
+  (check-equal! "iface: the sigs"
+                1 (length (ty:iface_sig-sigs (car (ty:iface-sigs iface)))))
+  (check-equal! "iface: no records yet" '() (ty:iface-records iface)))
 
-;; The diags and the interface, as a list.
-(define (check lib)
-  (let-values ([(diags iface) (check-library lib)])
-    (list diags iface)))
+;; f shares t's element type, which is never solved: the iface closes
+;; it in both, so it is still ground.
+(let-values ([(diags iface) (check "(define t (list)) (define (f k) (cons k t))")])
+  (check-equal! "unsolved: one diag" 1 (length diags))
+  (check! "unsolved: iface is ground" (ground? iface))
+  (check-equal! "unsolved: the scheme" '((f "α → list(α)")) (sig-texts iface)))
 
-(check-equal! "two defines: no diags, iface 2" (list '() 2) (check two-defs))
+(let-values ([(diags iface) (check "(define (f) (string-length 1))")])
+  (check-equal! "one diag" 1 (length diags))
+  (let* ([d (car diags)]
+         [loc (diag:diag-loc d)])
+    (check! "diag is a diag" (diag:diag? d))
+    (check! "diag is ground" (ground? d))
+    (check! "severity is error" (diag:error? (diag:diag-severity d)))
+    (check! "code is type_mismatch" (diag:type_mismatch? (diag:diag-code d)))
+    (check-equal! "loc file" "t.sls" (sx:loc-file loc))
+    (check-equal! "loc line" 2 (sx:loc-line loc))
+    (check-equal! "loc col" 28 (sx:loc-col loc))
+    (check-equal! "message" "this expression has type number, but string was expected"
+                  (diag:diag-message d))
+    (check-equal! "details" '() (diag:diag-details d))))
 
+;; The same name at two types in two libraries: no clash, so each
+;; call has its own session.
+(let*-values ([(diags-1 iface-1) (check "(define (f x) (string-length x))")]
+              [(diags-2 iface-2) (check "(define (f x) (+ x 1)) (define y (f 1))")])
+  (check-equal! "two calls are independent" '(() ()) (list diags-1 diags-2)))
+
+(check-error! "not a library raises"
+              (lambda ()
+                (let ([x (sx:make-e_var 'x (sx:make-ref_global sx:o_std 'x))])
+                  (check-library x '() facts))))
+
+;; vhc_log is the debug host call: CHR code may call it while
+;; debugging.
 (let ([out (call-with-string-output-port
             (lambda (p)
               (parameterize ([current-log-port p])
-                (check-library two-defs))))])
-  (check-equal! "the host call ran" "definitions: 2\n" out))
-
+                (vhc_log "n" 2))))])
+  (check-equal! "vhc_log writes to the log port" "n: 2\n" out))
 (check! "no log port: vhc_log returns its value"
         (and (not (current-log-port)) (= 5 (vhc_log "x" 5))))
-(check-equal! "no log port: same result" (list '() 2) (check two-defs))
-
-(let-values ([(diags iface) (check-library (library-with '()))])
-  (check-equal! "empty body: iface 0" 0 iface)
-  (check-equal! "empty body: one diag" 1 (length diags))
-  (let* ([diag (car diags)]
-         [loc (diag:diag-loc diag)])
-    (check! "diag is a diag" (diag:diag? diag))
-    (check! "diag is ground" (ground? diag))
-    (check! "severity is warning" (diag:warning? (diag:diag-severity diag)))
-    (check! "code is bad_library" (diag:bad_library? (diag:diag-code diag)))
-    (check! "loc is a loc" (sx:loc? loc))
-    (check-equal! "loc file" "t.sls" (sx:loc-file loc))
-    (check-equal! "loc line" 0 (sx:loc-line loc))
-    (check-equal! "loc col" 0 (sx:loc-col loc))
-    (check-equal! "message" "no definitions" (diag:diag-message diag))
-    (check-equal! "details" '() (diag:diag-details diag))))
-
-(let*-values ([(diags-1 iface-1) (check-library two-defs)]
-              [(diags-2 iface-2) (check-library (library-with '()))])
-  (check-equal! "two calls are independent" '(0 2 1 0)
-                (list (length diags-1) iface-1 (length diags-2) iface-2)))
-
-(check-error! "not a library raises"
-              (lambda () (check-library (sx:make-e_var 'x (own 'x)))))

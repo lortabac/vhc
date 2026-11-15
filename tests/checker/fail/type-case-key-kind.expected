@@ -1,0 +1,1 @@
+tests/checker/fail/type-case-key-kind.sls:8:9: error: case keys must be symbols, numbers or chars

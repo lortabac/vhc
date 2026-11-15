@@ -58,7 +58,13 @@
 > with `prefix` only, D131; `(vhc std)` gains `lexical-error-position`
 > and `path->sfd`, D129 amended; libraries in the checked subset,
 > D132; the closed subset in detail, D133; top-level groups and library order, D134;
-> the driver, D135).
+> the driver, D135; type representation of the checker, D136;
+signature tables, D137; Chez primitive table, D138; typing in the
+driver, `--no-types`, D139; conditionals and parameters in the
+checker, D140; generalization and interfaces, `--dump-interface`,
+D141; private records in the checker, D142; multiple values in the
+checker, D143, D137 amended; argument counts in the checker, D144;
+errors, `format` and `guard` in the checker, D145).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -341,6 +347,25 @@ interface. The Scheme-checker itself declares only:
   their Scheme libraries are generated from (D16, D70, D74), so there
   is one source of truth.
 
+The signatures live in `checker/prims/*.scm` (D137), one file per
+library that checked code may import and that is not checked:
+`chez.scm` (`(chezscheme)`, with the `(rnrs …)` names that differ as
+`r6rs:X`), `std.scm` (`(vhc std)`), `ychr-runtime.scm` and
+`ychr-generated-checker.scm`. Each file is one datum,
+`(signatures LIBRARY ITEM …)`. An item is `(opaque NAME …)` (new
+opaque types, usable from any table), `(special NAME …)` (names the
+checker types with a rule of its own, such as `format`, `apply` and
+`values`: no signature, but not an unknown name), `(NAME : TYPE)` (a
+value) or `(NAME (PARAM …) -> RESULT …)` (a function, one signature per
+argument count, the counts not overlapping). The last parameter may be
+followed by `*`, a rest of that type; a result is a type or
+`(values T …)` with zero or at least two types. Types are written
+`a`…`z` (variables), the built-in names (`number`, `textual_port`, …),
+`(list T)`, `(opt T)`, `(pair A B)`, …, `(fun (PARAM …) RESULT)`, an
+opaque name, and `M:T` or `(M:T ARG …)` for a schema type. The full
+grammar is Note [Signature tables] in `(checker sigs)`. A bad table is
+a tool error.
+
 A name the checker has no type for is an error. Some primitives are
 left out on purpose: every primitive that mutates a pair (`set-car!`,
 `set-cdr!`, `append!`, `merge!`, `reverse!`, `sort!` on a list, …),
@@ -372,7 +397,9 @@ is rejected like any other `opt(bool)`. The other types:
   prelude's `bool` and `list` are native Scheme values, so they are the
   checker's `bool` and `list`;
 - an `any` field is the checker's `any`, and a `type_name` field is an
-  error;
+  error: the names that need the field (`make-C`, its accessor and its
+  update) get no signature, `C` gets no constructor signature, and the
+  import of the module reports one error per such field (D137);
 - a `fun(…)` field is a function type. It holds a Scheme procedure, not
   a YCHR closure, so it is only for types that never enter CHR;
 - any other `opaque_type` is an opaque type for the checker too;
@@ -431,11 +458,15 @@ its library's ordinary inference:
   library, after the deferred constraints are defaulted (below), every
   field must have a concrete type: a field that is still free is an
   error;
-- the record may be exported: the library's interface then carries it
-  with its fields fixed;
-- conflicts are reported per field, with the first use in source order
-  that fixed its type ("field `state` of `job` used as `symbol` at `driver.ss:12` and
-  as `string` at `driver.ss:40`");
+- the interface of the library carries every record, exported or
+  not, with its fields fixed, so a private record can sit in the type
+  of an exported name. An importer knows a record by its library and
+  name only;
+- conflicts are reported per field, at a use of the constructor, an
+  accessor or a mutator, with the use that last made the field's type
+  more precise ("field `state` of `job` used as `symbol` at
+  `driver.ss:12:5` and as `string` at `driver.ss:40:3`"). Uses are
+  taken in group order, as for other top-level variables (D142);
 - only at the top level of a library, and only with the clauses
   `fields` and `sealed` (D128): a `protocol` would change the
   constructor's type, and a definition inside a function makes a new
@@ -449,7 +480,9 @@ sorted into groups of mutually recursive definitions, inferred in
 dependency order. A group is an SCC of the graph of the library's refs
 to its own top-level names (D134). A `define-record-type` and a
 top-level expression are groups of their own. Inside its group a name
-has one type. After the group, a name is generalized if:
+has one type. After the whole group (first the names that are not
+generalized, whose type variables join the environment, then the
+rest), a name is generalized if:
 
 - it is a `define` whose value is a `lambda`, a `case-lambda`, a
   literal or a quote with no vector in it (a vector can be mutated; a
@@ -473,7 +506,9 @@ types goes to the top level.
 
 **Results** (D128). `(values e₁ … eₙ)` gives the result
 `values(τ₁, …, τₙ)`, taken apart by `let-values`; `(values e)` is just
-`e`. It is a result, not a type. The result of a function, of a body
+`e`. It is a result, not a type. `(values)` is `values()`. A
+`let-values` formal list with one name takes one value; a rest formal
+(`(a . rest)`) is not supported. The result of a function, of a body
 (`lambda`, `let`, `begin`, `guard`, `parameterize`, …) and of an arm of
 `if`, `cond`, `case` or `match` is a *result variable*, which can be
 solved to a type or to a `values(…)` inside its top-level group. So is
@@ -532,8 +567,8 @@ at the import of its first library, with a note at each other import
 of a shortest cycle through it. The libraries of a cycle are still checked for syntax
 and scope, which need no order (D132).
 
-**The driver** (D135). `bin/vhc-check [--dump-ast|--dump-scope|--dump-groups]
-[--schema-dir DIR] PATH…` checks the given files. Options may come
+**The driver** (D135). `bin/vhc-check [--dump-ast|--dump-scope|--dump-groups|--dump-interface]
+[--no-types] [--schema-dir DIR] PATH…` checks the given files. Options may come
 anywhere. An argument that starts with `-` and is longer than one char
 is an option, so a path `-x` is given as `./-x`:
 
@@ -559,6 +594,21 @@ is an option, so a path `-x` is given as `./-x`:
   `unbound_name` diags. Some of those names may come from a dropped
   import; for a bad import that drops nothing (a missing name under
   `except`) they are hidden too, to keep the rule simple;
+- unless `--no-types`, every library is then typed (D139), in check
+  order, in every mode (dumps too). A library is typed only if its file
+  has no error diag and every project library it imports was typed, so
+  a library in an import cycle never is. A library that is not typed
+  gets no diag for it. Its imported names take their types from its
+  scope: the signature tables and the schemas. Each typed library
+  leaves an interface in memory: the schemes of its exported values
+  and every record.
+  An importer's names from a project library take their types from it
+  (D141), the names a record makes included (D142). At most 50 type
+  diags per library are shown, the first by
+  position, then a warning `N more type errors not shown` (`1 more type
+  error` for one). `--no-types` checks syntax and scope only. A
+  `type_name` field of a schema is an error at the import in every
+  mode (D137): it comes with the scope, so that library is not typed;
 - the diags of all files go to stderr, sorted by file, line and col.
   Diags at the same place keep their order. Each is
   `path:line:col: error: message` (or `warning`), followed by one
@@ -567,17 +617,21 @@ is an option, so a path `-x` is given as `./-x`:
 - dumps go to stdout, for the given libraries only, in check order.
   `--dump-ast` prints the AST as the goldens do. `--dump-scope` and
   `--dump-groups` print a `library NAME` line, then one line per name
-  or group. A library with body errors has no AST, so it gives no AST
+  or group. `--dump-interface` prints a `library NAME` line, then one
+  `name : scheme` line per exported value, in export order, then one
+  `record NAME = (FIELD : TYPE, …)` line per record of the library, in
+  source order; `(not typed)` when the library was not typed. A library with body errors has no AST, so it gives no AST
   or groups dump: its diags say why. The tool's own messages (bad
   usage, bad paths, bad UTF-8) are `vhc-check: …` lines on stderr. A
   usage error adds a bare `usage: …` line after its message;
 - exit status: 0 with no errors (warnings are fine), 1 with errors, 2
   for a usage error, a missing path, a bad schema dir, a file that
-  can't be read or isn't UTF-8, or an internal error. A dump doesn't
-  change it.
+  can't be read or isn't UTF-8, a bad signature table, or an internal
+  error. A dump doesn't change it.
 
 The checked set is `checker/`, `tests/sample/` and `vhc/`: `make check`
-runs the driver on them. `vhc/std.sls` and `vhc/match.sls` are read but
+runs the driver on them (with `--no-types` until typing is the
+required check, D139). `vhc/std.sls` and `vhc/match.sls` are read but
 not checked (Library order).
 
 The checker reads some names as syntax, so a binding (a parameter, a
@@ -632,9 +686,9 @@ fine names. Also:
 | Multiple values | `values` / `let-values`, with `values(…)` as a result, not a type (above) |
 | Variable argument counts | Overloading **by argument count only**, never by type (D89): rest types and one signature per argument count, which belong to names (below) |
 | `apply` | Only to forward a list to a rest parameter (below) |
-| `format`, `printf`, `error` | The arguments after the format string (for `error`, the irritants) may have any types, each its own |
+| `format`, `printf`, `error` | The arguments after the format string (for `error`, the irritants) may have any types, each its own. The first argument of `format` (no port or `#f` form) and of `printf` is the format string; `error`'s `who` is a symbol and its message a string (D145) |
 | Errors | `raise` and `error` have any result type; conditions are one opaque type, `condition`, with primitive predicates and accessors. `raise` takes a `condition` only. `guard` has its own typing rule (below) |
-| Parameters | `make-parameter`, with one argument (no filter), gives a `parameter(τ)`; calling one with no arguments gives a `τ`, with an argument it is an error; `parameterize` has its own typing rule |
+| Parameters | `make-parameter`, with one argument (no filter), gives a `parameter(τ)`; calling one with no arguments gives a `τ`, with an argument it is an error; in `(parameterize ([p v] …) body …)` each `p` is a `parameter(τ)` and its `v` a `τ`, and the result is the body's (D140) |
 
 **Quote and quasiquote** (D127, D128). Numbers, strings, characters
 and booleans have their own types, and a quote is typed like the data
@@ -680,7 +734,11 @@ rest type (`+ : number* → number`) or one signature per argument count
   values. A `case-lambda`, or a `lambda` with a rest parameter, must be
   the value of a `define`, or of a `let`, `let*` or `letrec` binding
   (not of a named `let` or `let-values` binding, D133).
-- In a call, the argument count picks the signature.
+- In a call, the argument count picks the signature. With overlapping
+  `case-lambda` clauses the first that fits is taken, as Scheme does.
+  In `(apply f a … xs)`, a signature of `f` without a rest must take
+  fewer arguments than the `a`s, so that only the rest signature can
+  run.
 - Used as a value (`(fold-left + 0 xs)`, `(sort < xs)`,
   `(for-each display xs)`), the name takes the one signature that fits
   its use (constraint `value-of`, below).
@@ -688,7 +746,8 @@ rest type (`+ : number* → number`) or one signature per argument count
   are at least as many `a`s as fixed parameters, they are checked like
   the arguments of a call, and `xs` is a `list(σ)`. For `format`,
   `printf` and `error`, `xs` is a list of any one type. Nothing else:
-  no `apply` of a function without a rest type.
+  no `apply` of a function without a rest type. `(apply values xs)` is
+  an error too.
 - A known limit: a project wrapper around `format` or `error` has a
   rest parameter, so its extra arguments have one type. Format the
   message at the caller, or declare the wrapper in `(vhc std)`.
@@ -803,7 +862,7 @@ earlier clauses as failed. `[e => f]` in `cond` needs `e : opt(τ)` and
 it in that body, where `t` holds (D128; Chez never compiles `assert`
 out). A variable that is `set!` anywhere is never refined.
 
-**`guard`** (D127). `(guard (c clause …) body …)`: `c` is a `condition`,
+**`guard`** (D127, D145). `(guard (c clause …) body …)`: `c` is a `condition`,
 the clauses are typed as `cond`'s, and their results and the body's have
 one type. Without `else`, an unmatched condition is raised again, so
 `else` is not required here. `raise-continuable` and
@@ -3235,7 +3294,7 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
     - Rejected: one record type per constructor (terms no `chr_type` declares would still need a generic compound, so two representations in the runtime).
 3. A one-way matching (subsumption) primitive, for instance resolution.
 4. Unification for types.
-    - **Occurs check: implemented** (YCHR commit `db8b9b39`, "unifiable_with_occurs_check/2", #111). `unifiable_with_occurs_check(X, Y)` is a test: it binds nothing, wakes no constraint and never raises. The checker will use it as a guard (S04), with a plain `X = Y` first in the body: when the test holds, `=` can't fail and can't build a cycle; when it fails, both sides stay as they were and the checker reports one error. The same commit fixes Scheme `unify` on equal floats.
+    - **Occurs check: implemented** (YCHR commit `db8b9b39`, "unifiable_with_occurs_check/2", #111). `unifiable_with_occurs_check(X, Y)` is a test: it binds nothing, wakes no constraint and never raises. The checker uses it as a guard (S04, `checker/unify.chr`), with a plain `X = Y` first in the body: when the test holds, `=` can't fail and can't build a cycle; when it fails, both sides stay as they were and the checker reports one error. The same commit fixes Scheme `unify` on equal floats.
     - **Open:** the cost profile of the observer machinery on large terms (observer lists use `append`, and binding to a compound term walks it). Measured with H5 (§2.1) before deciding.
 5. ~~Thread safety of sessions~~ Not required: parallel builds use worker processes (§10.7, D39). Sessions without global state (e.g. the trail) remain nice to have.
 6. `fasl` serialization of terms: nongenerative, versioned record types for compounds and variables (`ychr:compound2:1`, …, `ychr:var:1`). **Implemented** with requirement 2: a ground term written with `fasl-write` reads back in another process. Only ground terms (after `deep-deref`) are meaningful outside their session.
@@ -3466,7 +3525,17 @@ milestones' "decided in Mx" items remain.
 | D132 | Libraries in the checked subset (§2.3). No library versions and no `(library …)` import wrapper (no use in a single-version tree). `for` only at the top of an import spec, levels ignored (Chez ignores them too). Exports are plain names defined in the library: no `rename`, no re-export of an imported name, no duplicates, so a library's exports all come from the library itself and scopes can be built in any order. Checked code imports `(ychr ground-types X)` (with `prefix` only, D131), `(ychr runtime)` and `(ychr generated X)`, and no other `(ychr …)` library: `(ychr types X)` is not built in M0, the rest is YCHR's own. `(scheme)` is rejected. A `(rnrs …)` name may be the binding that `(chezscheme)` exports as `r6rs:X` (57 names in Chez 10.3). It is a separate name with its own signature, often with fewer argument counts than `X` (`fx+`, `=`, `eval`), so the primitive table has its own `r6rs:X` entries; a form among them (`case`) has the syntax of `X`. Narrows §2.3. Rejected: re-exports resolved through the library's own scope (needs scopes built in dependency order, and no library re-exports today) |
 | D133 | (Extended by D134: `set!` of a name a record makes is an error. Narrowed by D135: no unbound names in a library with a missing or bad import.) Details of the checked subset (§2.3). Forms and names are found by binding, not spelling. Only the names §2.3 lists are reserved for binders: other Chez keywords (`module`, `datum`, `prefix`) stay legal names. The driver reports unbound names. `letrec*` is out, and so are the keywords that trusted libraries export (`(ychr runtime)`'s `compound1`…`compound8`). A case-lambda or rest lambda is the value of a `define`, `let`, `let*` or `letrec` binding, not of a named-let or `let-values` binding. Vector literals are quoted and `case` keys are lists (R6RS; Chez takes both). In a quasiquote, `quote` is data (`` `(quote ,s) `` unquotes `s`). `define-record-type` takes `NAME` or `(NAME CTOR PRED)`. Errors: a `begin` with definitions (top level or body), `(begin)`, `(case-lambda)`, `(define x)`, `(match e)` with no clauses, `set!` of an imported name, a record name as a value, a record field named twice, a `fields` or `sealed` clause twice, any vector in a quasiquote template, `,@x` as the whole template, a binding (a pattern variable included) named `C?` for a constructor `C` in scope (a `match` inside it would take it as `C`'s test). Rejected: flattening a top-level `begin` (no checked code needs it), all 174 Chez keywords as reserved names (forbids `module`, `datum`, `prefix` as variables) |
 | D134 | (Amended by D135: a chased library that doesn't read or has a bad header shows its own diags.) Top-level groups (§2.3, Generalization). A group is an SCC of the graph of the library's refs to its own top-level names, found with Tarjan's algorithm, in dependency order. Vertices are numbered in source order and edges are sorted, so the order is deterministic (as GHC's Note [Deterministic SCC]). Refs are already resolved (D133), so finding the edges needs no shadowing logic. A `define-record-type` and a top-level expression are groups of their own. A `set!` anywhere in the library marks its target, whichever group the `set!` is in. A `set!` of a name a record makes (constructor, predicate, accessor, mutator) is an error. The groups are a value of their own (`group` in `sx.chr`), not a field of the library. Library order (§2.3): only project libraries are checked; the name follows the path (suffix rule); a name defined twice is an error; an imported project library is found under the roots and checked too; libraries are sorted by imports with the same SCC code, and a cycle gives one `import_cycle` with notes, as GHC's `findCycle` (a shortest cycle through the first library). Rejected: a recursive flag per group (HM doesn't need one); an error for an imported project library that was not given (in M0 interfaces live only in memory, so `checker/ast.sls` alone could never be typed) |
-| D135 | The driver (§2.3). Many files per run: a directory means every `*.sls` under it, dot-names skipped, symlinks to directories not followed (no loops). Paths are normalized (empty and `.` parts dropped), the given ones and those found under the roots, so `./a/b.sls`, `a//b.sls` and `a/b.sls` are one file; absolute and relative paths, `..` and symlinks are not unified. Files are read in sorted order. Library order and the scopes get the same roots; the scopes see the headers library order keeps (the first of a name) plus the given non-project headers (the first of a name, no diag). A chased library that doesn't read or has a bad header shows its own diags. The AST step runs after scope errors, but a library with a `missing_library` or any `bad_import` diag gets no `unbound_name` diags (one simple rule, even for a bad import that drops nothing). Diags of all files are sorted by file, line, col (stable), printed GCC-style as `path:line:col: error\|warning: message`, each note on its own `path:line:col: note: message` line after its diag. Dumps go to stdout, for the given libraries only. Exit 0 (no errors), 1 (errors), 2 (usage, missing path, bad schema dir, unreadable or non-UTF-8 file, internal error); on a 2 from an unreadable file no diags are printed. Narrows D133 (unbound names); amends D134 (diags of a chased library). Rejected: no notes until S04 (the cycle and "first defined here" notes are the useful part); all unbound names after a bad import (noise: they may come from the dropped import); no AST step after scope errors (hides body errors); resolving `..` by hand (wrong with symlinks); following directory symlinks (loops give the same files under ever longer paths) |
+| D135 | (Amended by D139: typing and `--no-types`.) The driver (§2.3). Many files per run: a directory means every `*.sls` under it, dot-names skipped, symlinks to directories not followed (no loops). Paths are normalized (empty and `.` parts dropped), the given ones and those found under the roots, so `./a/b.sls`, `a//b.sls` and `a/b.sls` are one file; absolute and relative paths, `..` and symlinks are not unified. Files are read in sorted order. Library order and the scopes get the same roots; the scopes see the headers library order keeps (the first of a name) plus the given non-project headers (the first of a name, no diag). A chased library that doesn't read or has a bad header shows its own diags. The AST step runs after scope errors, but a library with a `missing_library` or any `bad_import` diag gets no `unbound_name` diags (one simple rule, even for a bad import that drops nothing). Diags of all files are sorted by file, line, col (stable), printed GCC-style as `path:line:col: error\|warning: message`, each note on its own `path:line:col: note: message` line after its diag. Dumps go to stdout, for the given libraries only. Exit 0 (no errors), 1 (errors), 2 (usage, missing path, bad schema dir, unreadable or non-UTF-8 file, internal error); on a 2 from an unreadable file no diags are printed. Narrows D133 (unbound names); amends D134 (diags of a chased library). Rejected: no notes until S04 (the cycle and "first defined here" notes are the useful part); all unbound names after a bad import (noise: they may come from the dropped import); no AST step after scope errors (hides body errors); resolving `..` by hand (wrong with symlinks); following directory symlinks (loops give the same files under ever longer paths) |
+| D136 | Type representation of the Scheme-checker (M0/S04.T01). One `chr_type ty` in `checker/ty.chr`: the built-in types are constructors (`t_number`, …, `t_list(τ)`, `t_opt`, `t_pair`, `t_box`, `t_vector`, `t_hashtable`, `t_parameter`, `t_fun(args, rest, res)`); schema types are `t_con(module, name, args)`; the opaque types of `chr/scheme.chr` (`sfd`, `annotation`, …) and the `opaque` names of the signature tables (`session`, …) are `t_opaque(module, name)`, the same type only if both parts are equal (by qualified name: `chr/scheme.chr`'s types have module `scheme`, an `opaque` name of a signature table has the table's library as one symbol), printed by bare name; an opaque type of any other schema module is a `t_con` like an algebraic one, printed `module:type` (telling them apart would need that module's schema, and `t_opaque` has no arguments); private records are `t_rec(lib, name)`, nominal. A type variable is an unbound YCHR variable, so a deferred constraint wakes up when it is bound. A generalized variable is a ground marker `t_gen(N)`, numbered 0, 1, … by first appearance in the type, whatever the order of the variables given to `generalize` (a given variable not in the type takes no number); `instantiate` maps each marker to a fresh variable per call (sharing inside the scheme kept, environment variables untouched) and `generalize` is a pure substitution. No levels: locals are never generalized (§2.3), so the environment is the flat set of environment variables at group end. Results are `res ---> one(ty) ; many(list(ty))`: a `ty` can never hold a `values(…)`. A function's `rest_ty` is never a variable. `unify(Expected, Actual, Loc)` is one structural step, guard `unifiable_with_occurs_check`, body `=`; on failure one diag, both sides unchanged; a fixed-arity `t_fun` count difference is `arg_count`; an occurs failure is `infinite_type`; a `t_gen` reaching `unify` is a bug (panic, checked at the top level only). Diags accumulate as `report` facts and are read with `collect`, in report order. Messages print the types as they are when the unify fails; a `many`/`many` with two bad elements gives two diags. Types print in the spec's notation (`α β → γ`, `number* → number`, `() → void` for no parameters, a function in a parameter or result place in parens, `values(…)` with its elements printed like parameters, `module:type` for schema types, records and opaque types by bare name, `α1` after the 24 letters), one naming per message; in a scheme the `t_gen` markers take the first names and the unbound environment variables the names after them. Names reach messages through two host functions (`vhc_symbol_text`, `vhc_int_text`). Rejected: `copy_term` for instantiation (freshens shared environment variables); `t_con(name, args)` for everything (every rule on a built-in needs a name from a function, the printer gets no help); level numbers (GHC's Note [Use level numbers for quantification] serves nested generalization, which §2.3 rules out); per-constructor unify rules (more firings, siblings bound before a nested failure); names as strings in types (symbols would be converted at every boundary); a bound-in-place `generalize` (stlc's `number_vars`: a function can't bind, and a copy is simpler to test) |
+| D137 | (Amended by D143: a `special` name carries its kind.) Signature tables of the Scheme-checker (M0/S04.T02a). The signatures of the libraries that checked code may import and that are not checked (`(chezscheme)`, `(vhc std)`, `(ychr runtime)`, `(ychr generated X)`) are s-expression data in `checker/prims/*.scm`, one file per library, read once per run by `(checker sigs)` (positions from the checker's own reader, for messages). A file is `(signatures LIBRARY ITEM …)`; an item is `(opaque NAME …)`, `(special NAME …)`, `(NAME : TYPE)` or `(NAME (PARAM …) -> RESULT …)`. `T *` after the last parameter is a rest of type `T`; a result is a type or `(values T …)` with zero or at least two types (`(values T)` is refused); `a`…`z` are variables, numbered `t_gen(N)` by first appearance in each signature. Two signatures of a name never take the same argument count. An `opaque` name is `t_opaque(library, name)`, the library written as one symbol, and any table may use it (`session` of `(ychr runtime)` in `(ychr generated checker)`). A `special` name (`not`, `values`, `apply`, `error`, `format`, `printf`, `raise`: the primitives the checker has its own rule for) has no signature and no `sig` fact, but counts as a name with a type. `M:T` and `(M:T ARG …)` are schema types, `t_con(M, T, args)`. `fun`, `values`, `opaque`, `special`, `*`, `->` and `:` are words of the format; they, the built-in type names, one-letter names and names with a colon can't be opaque names. Any error (unknown type, wrong argument count of a built-in, a misplaced `*`, a name or an opaque declared twice, overlapping counts, two tables for one library, a table for another library) raises with `path:line:col` and the entry: a tool error, like a bad schema. Schema names get their signatures from the schema (`schema->sigs`, Note [Schema types]); a `type_name` field gives no signature to the names that need it (`make-C`, its accessor and update) and no constructor signature to `C`, and one message per field, which the import of the module reports as an error. Rejected: fake rest signatures for `format`, `error` and friends (one irritant type, wrong per D128 g); a coverage list kept outside the tables; the `datum-*` readers for the tables (no positions) |
+| D138 | The Chez primitive table (M0/S04.T02b). Comparisons take two or more arguments; `null?` and `pair?` are on lists; condition predicates take a `condition`; predicates passed to list functions return `bool`; Chez parameters (`current-output-port`, `command-line`, …) are `parameter(τ)` values, their `r6rs:` versions procedures; port reads that can return the EOF object have no type (`read` gives a `datum`); `condition-irritants` gives `list(any)`. Deliberate differences from Chez, all stricter in arguments (they only cost false errors): one `textual_port` type for input and output, no binary ports; `append`'s last argument is a list; `exit` takes nothing or a number; `integer?`, `exact?`, `inexact?` take a `number`; `make-message-condition` takes a `string`, `make-who-condition` a `symbol`; `hashtable-keys`, `-values` and `-entries` have no size argument; `string-for-each`, `vector-map` and `vector-for-each` take one sequence; `hashtable-ref`'s default has the value type; `delete-file` gives `bool` (`r6rs:delete-file` raises instead, so `void`). Left out: `list?`, `string?` and the other type tests, `read` and the other reads that can return the EOF object (the `-opt` and `/eof` wrappers of `(vhc std)` are the typed ones). Results narrowed from Chez's `ptr` and trusted: `condition-message : string`, `condition-irritants : list(any)`, `i/o-error-filename : string`, `port-name : string`, `i/o-error-port : textual_port`; they hold for conditions and ports built by Chez or by checked code (whose constructors are typed to match), not for ones made by unchecked code. Rejected: Chez's 1+ comparisons; `eval : datum → any` |
+| D139 | (Amended by D141: interfaces.) Typing in the driver (M0/S04.T03a). `vhc-check` types every library after the front end, in every mode, unless `--no-types` (syntax and scope only); typing is the default (the human's decision of 2026-11-14). Libraries are typed in check order, one CHR session each. One is typed only if its file has no error diag and every project library it imports was typed, so a library in an import cycle never is; one that is not typed gets no diag for it. The types of its imported names come from its scope, not its import list (which may hold a rejected import): the signature tables and the schemas. A schema field of type `type_name` stays a scope error at the import (D137), with `--no-types` too, so a library that imports such a schema is not typed. A name from a project library takes its type from that library's interface (D141). A name in scope with no type is "no type for NAME", once per name and library, at its first use. At most 50 type diags per library, the first by position, then one warning "N more type errors not shown" ("1 more type error" for one). The tables are read once per run; a bad one is exit 2. `make check` passes `--no-types` (`CHECK_FLAGS` in the Makefile) until typing is the required check. Amends D135. Rejected: typing opt-in with `--types` (a bare run would change meaning during M0); an environment variable (hidden); a silent cut at 50 (hides that errors are missing) |
+| D140 | Conditionals and parameters in the Scheme-checker (M0/S04.T03b). The arms of `if`, `cond` and `case` share one result, also where the value is unused. `case` checks its keys before the scrutinee, so a wrong scrutinee is one error, not one per key; a key that is not a symbol, a number or a char is an error (`case keys must be symbols, numbers or chars`). A `case` with no keys (only `else`, or `[() …]`) does not check its scrutinee yet: the rule that it is a `symbol`, `number` or `char` needs deferred constraints. Until deferred constraints, a test is a `bool`, and `and` and `or` give a `bool`: stricter than §2.3, it rejects good code (a test on an `opt(τ)`) but never takes bad code. `[e => f]` in `cond` (and in `guard` clauses) is typed by the full rule: `e : opt(τ)`, `f : τ → ρ`, the clause result `ρ`. `parameterize`: each parameter is a `parameter(τ)`, its value a `τ`, the result is the body's. A parameter called with arguments is an argument-count error (`expected 0, got N`). A known limit: a variable called before its type is known is taken as a function, so a parameter passed as an argument and then called is an error. Rejected: the scrutinee before the keys (one error per key for a wrong scrutinee); `[e => f]` as a hole until refinement (the rule needs no refinement) |
+| D141 | (Amended by D142: every record in the interface, no `hole` facts.) Generalization and interfaces of the Scheme-checker (M0/S04.T04). At the end of a top-level group, first every define that is not generalized (its value is not a `lambda`, `case-lambda`, literal or vector-free quote, or some `set!` in the library targets it, D128 c) adds the free variables of its type to the library's environment; then each other define of the group is generalized over the free variables of its type that are not in the environment, so a variable shared with a non-generalized member of the same group stays monomorphic. The environment is one fact, the list of free variables reachable from the non-generalized top-level names (from T05 the record fields, from S05 the deferred constraints that wait for the library end), recomputed with `term_variables` at each group end, before generalizing (a variable of the environment may have been bound to a type with new variables since); a generalized own name is kept as a `sig` fact and instantiated at each use like an imported one. Locals are dropped at group end. At the end of the library (after S05's defaulting and T05's field check) a non-generalized name whose type still has a free variable is an error at its definition (`the type of NAME, TYPE, is not solved by the end of the library`); the interface then closes the free variables of every exported scheme (those of the unsolved name and of the generalized names that share them), so it stays ground (D80) and importers still type. Inside a library the type of such a name is fixed by its first use in group order. After an argument-count error a call still has the function's result (a parameter's `τ`), and the arguments that have a parameter are checked against it, so a define whose value is such a call is still solved: no `unsolved_top` follows from the count error. The interface of a library is `iface(name, sigs, records)`: the exported values in export order, each with its schemes and their printed text; `records` is filled by T05. The driver keeps the interfaces of the run in memory and tells an importer one `sig` fact per imported name that is in the exporter's interface and a `hole` fact per imported name a record makes (no type yet, no diag); a record type name used as a value in an importer is "no type for NAME". Libraries are typed in dependency order, so the result never depends on the order of the command line. `--dump-interface` is a fourth dump mode: `library NAME`, then `name : scheme` per exported value, or `(not typed)`. Rejected: one `env_var` fact per variable (an accumulate over the store at each group end, and more facts to wake); leaving an unsolved name out of the interface (a "no type for NAME" per importer on top of the real error); `copy_term` for own schemes (D136); a new `scheme` fact for own generalized names (a second set of lookup rules) |
+| D142 | Private records in the Scheme-checker (M0/S04.T05). A `define-record-type` gives `t_rec(lib, name)` and one type variable per field, which joins the library's environment when the record is declared, so it is never generalized. The constructor is `α₁ … αₙ → R`, an accessor `R → αᵢ`, a mutator `R αᵢ → void`, the predicate `α → bool` (generalized). A call of the constructor, an accessor or a mutator with the right count checks each field value against its field. The use cited for a field is the one that last made its type more precise (bound a variable of it, as an accessor used as `list(string)` after a constructor gave `'()`), or, when the field got its type through a value it gave out, the first use that gave it out; a later use at another type is `field F of R used as T at LOC and as U at LOC`, locations as `path:line:col`. A value read from a field and used elsewhere at another type is an ordinary mismatch. Uses are taken in group order. A wrong count or a use as a value is typed with the plain function type. At the library end (after deferred constraints are defaulted, before unsolved top-level names) a field that is not ground is an error at the field (`field F of R has no type`, or `the type of field F of R, T, is not solved by the end of the library`); a top-level name whose type holds such a field also gets its own `unsolved_top`. The interface holds every record of the library, in source order, as `iface_rec(name, fields, text)`, field types closed like schemes (D141); record-made names are ordinary exported values with their schemes. An importer needs nothing else: `t_rec` is compared by library and name and printed by name, so two records with one name from two libraries print the same (D136; revisit if it bites). The `hole` fact for record-made names of imported libraries is gone. `--dump-interface` prints `record NAME = (FIELD : TYPE, …)` after the values. Amends D141. Rejected: `rec_sig` facts in importers (no rule needs them); reporting every mismatch that involves a field variable as a field conflict (a unify can't tell which variable caused it); delaying the field check until the use's type is known (a callee of unknown type would be made a function before the field's type arrives) |
+| D143 | Multiple values in the Scheme-checker (M0/S04.T06). Result positions (the body of a `lambda`, named `let`, `let`, `let*`, `letrec`, `let-values`, `let*-values`, `begin`, `guard`, `parameterize`, an internal-define body; the arms of `if`, `cond`, `case`, `match`; a `[e => f]` receiver's result) carry an open result variable; every position that uses a value forces `one(τ)`, a top-level `define` included. `(values e₁ … eₙ)` with n ≠ 1 is `values(τ₁ … τₙ)`, `(values e)` is `e`, `(values)` is `values()`; `let-values`/`let*-values` expect one value for one formal (`values(τ)` never arises) and `values(τ₁ … τₙ)` otherwise; a rest formal is an error (`rest formals in let-values are not supported`; typing it as `list(τ)` needs a result of unknown length). `error` and `raise` leave the result open. Every result variable is made by one constraint (`new_res`) and kept as one fact; at the end of its group, before any generalization, each still open becomes `one(α)`, so no scheme has an open result: `call-thunk : (() → β) → β` across groups, and `(call-thunk (lambda () (values 1 2)))` fails at the `values` with `multiple values where one value is expected`; a result that holds its own type (`(define (f) f)`) is an infinite type; inside one group a result is shared, so a helper and its caller in one group may type at `values(…)`. A `values(…)` in a scheme is fine (`() → values(number, string)`). Messages: `multiple values where one value is expected` (`no value where one value is expected` for `values()`), `one value where N values are expected`, `wrong number of values: expected N, got M`, at the expression whose result did not fit (the first arm of a form fixes the result, as for types). `special` names carry a kind (`sk_values`, …) told by the signature loader, since the checker's source writes no symbol literal (D128 l); amends D137. Rejected: open results in schemes (the spec's D128 d); `list(τ)` rest formals in `let-values`; a list fact of open results (re-stored per result, O(N²) observers in a big group) |
+| D144 | Argument counts in the Scheme-checker (M0/S04.T07a). A `case-lambda` or rest `lambda` bound by a `define`, an internal `define` or a `let`, `let*` or `letrec` binding gets its signatures from its syntax when the name is declared: one `t_fun` per clause with its fixed count and its rest, so calls by count work before the value is inferred (a group member or `letrec` sibling inferred first); then each clause is inferred against its signature, a rest parameter being a `list(τ)`. A call of a name (imported, own or local) with one signature is typed as before, with the same count messages; with several, the first signature that takes the count (fixed: exactly; rest: at least its fixed count) is used, as Scheme picks the first clause; none: `no signature of NAME takes N arguments: it takes 1, 2 or at least 4`, and the call's result is left free. This differs from D141, where a count error keeps the result: with several signatures there is no one result to keep, so a non-generalized `define` whose value is such a call also gets an `unsolved_top`. Clauses may overlap (tables still may not, D137); a clause no count can reach gets no diag. Each signature of a generalized name is generalized on its own over its free variables not in the environment, since a use takes one signature: a variable two clauses share in their group is quantified in each. Used as a value, a name with a rest type or several signatures has no type yet (`value-of`, S05). A `set!` of such a name is an error (`set! of NAME is not supported: it has several signatures`, or `… it has a rest parameter`): its new value could not be checked. The name is still a `set!` target, so it is not generalized, and a top-level one whose types nothing fixes also gets an `unsolved_top`: one more cascade, as for a no-fit call. `(apply f a … xs)` needs `f` to be a name with exactly one rest signature `τ₁ … τₖ σ* → ρ`, k at most the number of `a`s (else `apply of NAME needs at least K arguments before the list, got M`), and every other signature fixed with fewer arguments than the `a`s (else a fixed clause could run); the `a`s are checked like call arguments and `xs` is a `list(σ)`. For `format` and `printf` the fixed argument is the format string, for `error` the `who` symbol and the message; the other `a`s take any types and `xs` a list of any one type. Anything else, `(apply values xs)` and a lambda parameter included, is an error (code `bad_apply`), with one message per reason: no rest signature (`apply needs a function with a rest parameter`), several (`apply of NAME is ambiguous: it has several signatures with a rest parameter`), or a fixed signature that could run (`apply of NAME is ambiguous: with M arguments before the list, its signature for K arguments could run`). Fixed signatures after the rest one count too, though first fit never reaches them: stricter than needed, never unsound. Rejected: taking an exact fixed signature before a rest one (not what Scheme runs); generalizing the signatures of a name together over one numbering (a call instantiates one, so sharing buys nothing); typing `apply` with the rest clause whatever the other clauses (unsound with overlap); a `set!` of such a name as a hole (unsound) |
+| D145 | Errors, `format` and `guard` in the Scheme-checker (M0/S04.T07b). `(raise e)`: `e` is a `condition`; the result is left open (D143); any other count gives `wrong number of arguments: expected 1, got N`. `(error who msg irritant …)`: `who` is a `symbol` (Chez also takes a string or `#f`; checked code uses symbols, as `make-who-condition` does, D138), `msg` a `string`, each irritant any type of its own; the result is left open. `(format fmt arg …)`: `fmt` is a `string`, each `arg` any type of its own, the result a `string`; `(printf fmt arg …)` the same with result `void`. Chez's other forms of `format` (`#f`, `#t` or a port first) are not in the subset: with `#t` or a port the result is not a string. Too few arguments: `wrong number of arguments: expected at least N, got M`; the given ones are still checked and the result kept. The directives of a format string are not checked against its arguments (Chez does it at run time). A direct call and an `apply` (D144) share the fixed arguments and the result. `(guard (c clause …) body …)`: `c` is a local of type `condition`; the clauses are typed as `cond`'s (D140), and the clauses, the `else` and the body share one result; without `else` an unmatched condition is raised again, which adds nothing to the result. `not` has no rule yet (its argument is a test, deferred constraints). Rejected: a string or `#f` `who` (a union for one argument, unused); `format`'s destination forms (the result type would depend on a value); checking directives (a lint on literal strings, later if wanted) |
 
 
 

@@ -1,0 +1,1 @@
+tests/checker/fail/type-values-count.sls:10:27: error: wrong number of values: expected 3, got 2

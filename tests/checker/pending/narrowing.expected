@@ -1,0 +1,7 @@
+tests/checker/pending/narrowing.sls:13:11: error: the type of numbers, α, is not solved by the end of the library
+tests/checker/pending/narrowing.sls:27:9: error: this expression has type opt(pair(α, β)), but bool was expected
+tests/checker/pending/narrowing.sls:27:23: error: this expression has type pair(α, number), but bool was expected
+tests/checker/pending/narrowing.sls:34:17: error: this expression has type opt(pair(symbol, number)), but bool was expected
+tests/checker/pending/narrowing.sls:35:23: error: this expression has type opt(pair(symbol, number)), but pair(α, β) was expected
+tests/checker/pending/narrowing.sls:39:16: error: this expression has type bool, but opt(α) was expected
+tests/checker/pending/narrowing.sls:39:44: error: this expression has type opt(string), but bool was expected

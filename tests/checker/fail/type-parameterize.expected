@@ -1,0 +1,1 @@
+tests/checker/fail/type-parameterize.sls:9:23: error: this expression has type string, but number was expected

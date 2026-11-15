@@ -1,0 +1,1 @@
+tests/checker/fail/type-local-two-types.sls:9:11: error: this expression has type string, but number was expected

@@ -1,0 +1,2 @@
+tests/checker/fail/type-record-field-free.sls:8:16: error: the type of field tags of job, list(α), is not solved by the end of the library
+tests/checker/fail/type-record-field-free.sls:13:13: error: field name of tag has no type

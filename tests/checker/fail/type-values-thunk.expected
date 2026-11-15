@@ -1,0 +1,1 @@
+tests/checker/fail/type-values-thunk.sls:11:28: error: multiple values where one value is expected

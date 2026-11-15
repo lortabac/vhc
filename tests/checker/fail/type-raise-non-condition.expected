@@ -1,0 +1,1 @@
+tests/checker/fail/type-raise-non-condition.sls:7:12: error: this expression has type symbol, but condition was expected

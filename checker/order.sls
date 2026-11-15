@@ -1,7 +1,7 @@
 ;;; Library order: which libraries to check, and in what order (spec
 ;;; §2.3, Library order).
 (library (checker order)
-  (export library-order project-name?)
+  (export library-order project-name? project-imports)
   (import (chezscheme)
           (vhc std)
           (vhc match)

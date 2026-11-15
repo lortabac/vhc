@@ -1,0 +1,1 @@
+tests/checker/fail/type-mixed-group.sls:15:8: error: this expression has type list(string), but list(number) was expected

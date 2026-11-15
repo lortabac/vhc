@@ -2,23 +2,28 @@
 (library (checker session)
   (export check-library)
   (import (chezscheme)
+          (vhc std)
           (only (ychr runtime) make-var deep-deref ground?)
-          (only (ychr generated checker) checker checker:check_library/3))
+          (only (ychr generated checker) checker sigs:tell_sigs/1
+                checker:check_library/4))
 
-  ;; Checks lib, an sx library term. Returns two values: the list of
-  ;; check_diag diags and the interface (for now an int, the number of
-  ;; top-level defines). Each call opens a fresh session.
-  ;; Raises an error if a result is not ground: the CHR side has a bug,
-  ;; or no rule fired.
-  (define (check-library lib)
+  ;; Checks the types of lib, an sx library term. groups: its groups,
+  ;; from library-groups. facts: the sig facts of what it imports
+  ;; (Note [Signature facts] in sigs.chr).
+  ;; Returns its diags, in report order, and its iface. Each call has
+  ;; its own session. Raises if a result is not ground (a CHR bug).
+  (define (check-library lib groups facts)
     (let* ([session (checker)]
            [diags-var (make-var session)]
            [iface-var (make-var session)])
-      (checker:check_library/3 session lib diags-var iface-var)
+      (sigs:tell_sigs/1 session facts)
+      (checker:check_library/4 session lib groups diags-var iface-var)
       ;; Only the two results are deep-dereffed, not the whole store:
       ;; the results must be ground when they leave CHR (D80).
       (let ([diags (deep-deref diags-var)]
             [iface (deep-deref iface-var)])
         (unless (and (ground? diags) (ground? iface))
           (error 'check-library "results not ground" diags iface))
-        (values diags iface)))))
+        ;; deep-deref gives any. The CHR side built a list(diag) and an
+        ;; iface, so we cast.
+        (values (unsafe-cast diags) (unsafe-cast iface))))))

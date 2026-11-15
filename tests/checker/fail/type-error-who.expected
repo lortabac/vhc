@@ -1,0 +1,2 @@
+tests/checker/fail/type-error-who.sls:7:12: error: this expression has type string, but symbol was expected
+tests/checker/fail/type-error-who.sls:10:15: error: this expression has type symbol, but string was expected

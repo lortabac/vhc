@@ -57,7 +57,7 @@ build: tools
 	@mkdir -p build/obj build/gen build/ychr-rt
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  sh tools/gen-types.sh --program $(CHR_PROG) \
-	  --import '(only (checker hosts) vhc_log)' \
+	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
 	  build/gen chr $(CHR_GROUPS)
 	$(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
 	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \
@@ -71,10 +71,14 @@ test: build
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
+# --no-types until typing is the required check (spec D139).
+CHECK_FLAGS ?= --no-types
+
 # Runs the checker on the checked set (spec §2.3, The driver).
 # Calls $(SCHEME), not the shebang, so make SCHEME=... works.
 check: build
-	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check checker tests/sample vhc
+	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \
+	  checker tests/sample vhc
 
 ci: build test
 

@@ -1,0 +1,2 @@
+tests/checker/fail/type-cross-count.sls:8:5: error: no signature of pick takes 3 arguments: it takes 1 or 2
+tests/checker/fail/type-cross-count.sls:11:12: error: apply of over is ambiguous: with 0 arguments before the list, its signature for 1 argument could run

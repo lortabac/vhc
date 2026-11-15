@@ -1,0 +1,1 @@
+tests/checker/fail/type-case-scrutinee.sls:8:11: error: this expression has type list(α), but symbol was expected
