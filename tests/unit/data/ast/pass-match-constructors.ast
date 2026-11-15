@@ -1,5 +1,5 @@
-(library "tests/checker/pending/match-constructors.sls"
-  (at 4 10 (tests checker pending match-constructors))
+(library "tests/checker/pass/match-constructors.sls"
+  (at 4 10 (tests checker pass match-constructors))
   ((at 5 11 shape-size) (at 5 22 color-name))
   ((at 6 11 (i_library (chezscheme)))
    (at 7 11 (i_library (vhc match)))

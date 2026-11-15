@@ -2,7 +2,7 @@
 ;;; differ from Chez's are r6rs:X. Format: Note [Signature tables] in
 ;;; (checker sigs). The choices come from spec §2.3 and D138.
 (signatures (chezscheme)
-  ;; Typed by rules of the checker (the special names of (checker ast)).
+  ;; Typed by rules of the checker (the special-kinds of (checker sigs)).
   (special not values apply error format printf raise)
   ;; Lists. cons, car, cdr and friends are on lists only (pairs are
   ;; (vhc std)'s pair, fst, snd).

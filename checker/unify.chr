@@ -30,10 +30,13 @@
 % constraints, so such a check goes at its call site.
 % The second place where an opt type is made: the [e => f] rule
 % (cc_arrow in infer.chr) builds an opt(τ) of its own.
+% An opt can also reach a type by unification (a field or a mono
+% top's variable bound to it). That needs no third hook: its check
+% was posted where the opt was made.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
     fun instantiate/1, fun generalize/2, fun close_scheme/1, fun close_types/1,
-    fun vars_not_in/2,
+    fun vars_not_in/2, fun fresh_vars/1,
     fun arg_count_diag/3
 ]).
 :- use_module(scheme).
@@ -179,12 +182,10 @@ error_diag(L, Code, Msg) -> diag(error, L, Code, Msg, []).
     (instantiate(ty) -> ty),
     (inst_leaf(ty, list(ty)) -> ty),
     (fresh_vars(int) -> list(ty)),
-    (pick(int, list(ty)) -> ty),
     (generalize(ty, list(any)) -> ty),
     (close_scheme(ty) -> ty),
     (close_types(list(ty)) -> list(ty)),
     (gen_from(ty, list(any), int) -> ty),
-    (in_vars(any, list(any)) -> bool),
     (vars_not_in(list(any), list(any)) -> list(any)),
     (gen_leaf(ty, list(any), int) -> ty),
     (map_leaves(fun(ty) -> ty end, fun(res) -> res end, ty) -> ty),
@@ -208,11 +209,6 @@ inst_leaf(T, _) -> T.
 fresh_vars(0) -> [].
 fresh_vars(N) -> [_ | fresh_vars(N - 1)].
 
-% The N-th type of a list, from 0.
-pick(0, [T | _]) -> T.
-pick(N, [_ | Ts]) -> pick(N - 1, Ts).
-pick(_, []) -> panic("unify: t_gen index past the scheme's count").
-
 % A copy of T where the variables of T that are in Vs become t_gen(0),
 % t_gen(1), ... by first appearance in T. The order of Vs doesn't
 % matter, and a member of Vs not in T takes no number. Pass
@@ -220,7 +216,7 @@ pick(_, []) -> panic("unify: t_gen index past the scheme's count").
 % stay: they are the environment's. An unbound res in T is a bug
 % (results are closed before a group is generalized), so it panics.
 generalize(T, Vs) ->
-    gen_from(T, filter(fun(V) -> in_vars(V, Vs) end, term_variables(T)), 0).
+    gen_from(T, filter(fun(V) -> member(V, Vs) end, term_variables(T)), 0).
 
 % A copy of the scheme S with its unbound variables made t_gen too,
 % numbered after the markers it has.
@@ -239,13 +235,8 @@ gen_from(T, Gs, First) ->
                fun(_) -> panic("generalize: an unbound res in the type") end,
                T).
 
-% Whether V is one of Vs (==, so the same variable).
-in_vars(V, [W | _]) when V == W -> true.
-in_vars(V, [_ | Ws]) -> in_vars(V, Ws).
-in_vars(_, []) -> false.
-
-% The Xs that are not one of Ys (==).
-vars_not_in(Xs, Ys) -> filter(fun(X) -> not(in_vars(X, Ys)) end, Xs).
+% The Xs that are not one of Ys (member uses ==, so the same variable).
+vars_not_in(Xs, Ys) -> filter(fun(X) -> not(member(X, Ys)) end, Xs).
 
 % t_gen(I + K) if T is the K-th of Gs, else T.
 gen_leaf(T, [G | _], I) when T == G -> t_gen(I).

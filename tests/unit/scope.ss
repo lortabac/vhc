@@ -373,6 +373,19 @@
                 '(red green blue point dot circle square rect group leaf node wide pt)
                 (schema-ctor-names sc)))
 
+;; The scope keeps the sig facts of each schema it imports. Two scopes
+;; of one env share them: the schema is converted once.
+(let* ([env (new-env)]
+       [imports "(prefix (ychr ground-types shapes) s:)"])
+  (let-values ([(sc1 d1) (library-scope! env (parse (with-imports imports)))]
+               [(sc2 d2) (library-scope! env (parse (with-imports imports)))]
+               [(facts msgs) (schema->sigs (read-schema "build/gen" 'shapes))])
+    (check-equal! "schema facts: no diags" '() (append d1 d2))
+    (check-equal! "schema facts: as many as schema->sigs gives" (length facts)
+                  (length (scope-schema-facts sc1 'shapes)))
+    (check! "schema facts: converted once per env"
+            (eq? (scope-schema-facts sc1 'shapes) (scope-schema-facts sc2 'shapes)))))
+
 ;; Checks our r6rs: mapping for every (rnrs ...) library. Chez refuses
 ;; two bindings with one name, so these load only if it is right.
 (define rnrs-libs

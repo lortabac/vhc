@@ -1,7 +1,7 @@
 ;;; match on constructors, and an else in a match (on purpose: it is
-;;; here to be covered). The fixture test checks them with --no-types
-;;; until match is typed.
-(library (tests checker pending match-constructors)
+;;; here to be covered). match is a hole for now, so this types; it
+;;; must still type once match is typed.
+(library (tests checker pass match-constructors)
   (export shape-size color-name)
   (import (chezscheme)
           (vhc match)

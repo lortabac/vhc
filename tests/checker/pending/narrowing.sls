@@ -1,7 +1,7 @@
 ;;; Forms of the checked subset that need opt narrowing or typed
 ;;; quotes: cond's =>, or as a value, assert, => in a guard, and quoted
-;;; lists and vectors. The fixture test checks them with --no-types
-;;; until the typechecker has these rules.
+;;; lists and vectors. Typed, they give the errors in narrowing.expected
+;;; for now; the file moves to pass/ once the typechecker has these rules.
 (library (tests checker pending narrowing)
   (export conds lookup sets message-length symbols alist numbers)
   (import (chezscheme)

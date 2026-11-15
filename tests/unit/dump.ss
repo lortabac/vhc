@@ -26,8 +26,8 @@
    (list (pair "tests/checker/pass/forms.sls" "tests/unit/data/ast/pass-forms.ast")
          (pair "tests/checker/pending/narrowing.sls"
                "tests/unit/data/ast/pending-narrowing.ast")
-         (pair "tests/checker/pending/match-constructors.sls"
-               "tests/unit/data/ast/pending-match-constructors.ast"))))
+         (pair "tests/checker/pass/match-constructors.sls"
+               "tests/unit/data/ast/pass-match-constructors.ast"))))
 
 (check! "golden files" (>= (length goldens) 3))
 

@@ -1,0 +1,12 @@
+split-sign : list(number) → values(list(number), list(number))
+area : number → number | number number → number
+sum-all : number* → number
+new-stack : () → stack
+push! : stack symbol number → void
+stack-items : stack → list(item)
+stack-size : stack → number
+top-name : stack → string
+safe-div : number number → number
+check-name : string → string
+record stack = (items : list(item))
+record item = (name : symbol, size : number)

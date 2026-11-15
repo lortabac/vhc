@@ -147,7 +147,7 @@
                     [(units front-diags) (front-end roots schema-dir files)]
                     [(type-diags ifaces)
                      (if tables
-                         (type-units tables schema-dir units front-diags)
+                         (type-units tables units front-diags)
                          (values '() (make-hashtable equal-hash equal?)))]
                     [(diags) (sort-diags (append front-diags type-diags))])
         (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))

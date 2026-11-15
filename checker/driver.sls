@@ -24,7 +24,6 @@
           (checker session)
           (only (checker scc) library-groups)
           (only (checker sigs) origin-sigs origin-special? special-fact)
-          (only (checker schema) read-schema schema->sigs)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types sigs) sg:)
           (prefix (ychr ground-types ty) ty:)
@@ -158,8 +157,9 @@
   - o_primitive, o_std, a trusted o_library: a sig fact from the
     tables, or a special fact. Else nothing, and a use gets "no type
     for NAME";
-  - o_schema M: all the facts of schema->sigs of M. Its messages (a
-    type_name field) are scope diags, so such a unit is not typed;
+  - o_schema M: all the facts of schema->sigs of M, kept by the scope
+    (scope-schema-facts). Its messages (a type_name field) are scope
+    diags, so such a unit is not typed;
   - a project o_library L: L's iface, from the run (L was typed before,
     by the rule above). A name in it gets a sig fact with its schemes,
     the names a record makes included. Else nothing: a record type name
@@ -177,25 +177,23 @@
 
   ;; The type diags of units, in check order, and the iface of each
   ;; typed library, by library name. tables: the signature tables.
-  ;; schema-dir: where the schemas are. diags: the front end's diags, to
-  ;; skip files with errors. See Note [Typing].
-  (define (type-units tables schema-dir units diags)
+  ;; diags: the front end's diags, to skip files with errors. See Note
+  ;; [Typing].
+  (define (type-units tables units diags)
     (let ([bad-files (error-files diags)]
-          [ifaces (make-hashtable equal-hash equal?)]
-          [schemas (make-eq-hashtable)])
+          [ifaces (make-hashtable equal-hash equal?)])
       (let loop ([units units] [acc '()])
         (match units
           [() (values (append-lists (reverse acc)) ifaces)]
           [(cons u rest)
            (loop rest
-                 (cons (type-unit! tables schema-dir schemas ifaces bad-files u)
+                 (cons (type-unit! tables ifaces bad-files u)
                        acc))]))))
 
   ;; The type diags of u, or '() when it is not typed. Adds its iface
   ;; to ifaces, the ifaces of the typed libraries by library name
   ;; (equal? is fine on a library name: a short list of symbols).
-  ;; schemas: the cache of schema facts, by module.
-  (define (type-unit! tables schema-dir schemas ifaces bad-files u)
+  (define (type-unit! tables ifaces bad-files u)
     (let ([lib (unit-lib u)]
           [h (unit-header u)])
       (cond
@@ -204,7 +202,7 @@
         [(not (imports-typed? h ifaces)) '()]
         [else
          (let*-values ([(facts)
-                        (scope-facts tables schema-dir schemas ifaces (unit-scope u))]
+                        (scope-facts tables ifaces (unit-scope u))]
                        [(type-diags iface)
                         (check-library lib (library-groups lib) facts)])
            (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
@@ -234,7 +232,7 @@
 
   ;; The sig facts of the names in sc. ifaces: those of the typed
   ;; libraries. See Note [Typing].
-  (define (scope-facts tables schema-dir schemas ifaces sc)
+  (define (scope-facts tables ifaces sc)
     (let ([mods (make-eq-hashtable)])
       (let loop ([bs (scope-bindings sc)] [facts '()])
         (match bs
@@ -250,7 +248,7 @@
                 [(hashtable-contains? mods m) (loop rest facts)]
                 [else
                  (hashtable-set! mods m #t)
-                 (loop rest (cons (schema-facts! schemas schema-dir m) facts))])]
+                 (loop rest (cons (scope-schema-facts sc m) facts))])]
              [(sx:o_match) (loop rest facts)]
              [(sx:o_primitive) (loop rest (cons (table-facts tables b) facts))]
              [(sx:o_std) (loop rest (cons (table-facts tables b) facts))])]))))
@@ -280,18 +278,6 @@
   ;; The iface_sig of name in iface, or none.
   (define (iface-sig-ref iface name)
     (find (lambda (s) (eq? (ty:iface_sig-name s) name)) (ty:iface-sigs iface)))
-
-  ;; The sig facts of the schema of module m, read once per run. A
-  ;; missing schema gives none: the scope has reported it.
-  (define (schema-facts! schemas schema-dir m)
-    (or (hashtable-lookup schemas m)
-        (let ([facts (let ([schema (read-schema schema-dir m)])
-                       (if schema
-                           (let-values ([(facts msgs) (schema->sigs schema)])
-                             facts)
-                           '()))])
-          (hashtable-set! schemas m facts)
-          facts)))
 
   ;; ds (already sorted), cut after max-type-diags. A cut adds a
   ;; warning at the first diag left out.

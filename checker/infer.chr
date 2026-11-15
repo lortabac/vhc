@@ -29,9 +29,12 @@
 % a fact. The fact stays, the event goes. So when a variable in a fact
 % gets bound, the fact wakes, finds no event and stops: cheap. Never
 % make a rule wait only on a stored fact: CHR doesn't retry passive
-% occurrences. top, sig, env, local, rec_name, rec_def and field_first
-% are only ever partners of an event or of a step (end_mono, grow_env,
-% ...), so a wake-up of one finds nothing and stops.
+% occurrences. The facts that stay (top, sig, special, con_sig, env,
+% local, rec_name, rec_def, field_first, open_res and no_type_seen) are
+% only ever partners of an event or of a step (end_mono, grow_env,
+% close_results, ...), so a wake-up of one finds nothing and stops.
+% Events like field_fixed and field_seen never stay: a rule with no
+% guard always removes them.
 %
 % Note [Expected results]
 % infer(E, R): R is the result the context expects of E (GHC's Note
@@ -619,7 +622,7 @@ call_mut @ rec_name(O, N, rr_mut(Rec, F)) \
 call_values_one @ special(O, N, sk_values) \ call_global(O, N, _, _, [A], _, R) <=>
     infer(A, R).
 call_values @ special(O, N, sk_values) \ call_global(O, N, _, _, Args, L, R) <=>
-    Ts is fresh_tys(Args), infer_args(Args, Ts), unify_res(R, many(Ts), L).
+    Ts is fresh_vars(length(Args)), infer_args(Args, Ts), unify_res(R, many(Ts), L).
 % See Note [Argument counts].
 call_apply @ special(O, N, sk_apply) \ call_global(O, N, _, _, Args, L, R) <=>
     apply_call(Args, L, R).
@@ -688,7 +691,7 @@ param_args @ apply_fun(t_parameter(T), Args, _, L, R) <=>
     infer_free(Args), unify_res(R, one(T), L).
 % A variable, or not a function: make it one, or report at the callee.
 fun_make @ apply_fun(F, Args, FL, L, R) <=>
-    Ts is fresh_tys(Args), new_res(Res),
+    Ts is fresh_vars(length(Args)), new_res(Res),
     unify(t_fun(Ts, t_no_rest, Res), F, FL),
     infer_args(Args, Ts), unify_res(R, Res, L).
 
@@ -948,7 +951,7 @@ qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
                   infer_values_binds(list(at(values_bind))).
 
 lambda @ infer(at(L, e_lambda(formals(Fixed, no_rest), Body)), R) <=>
-    Ts is fresh_tys(Fixed), new_res(Res),
+    Ts is fresh_vars(length(Fixed)), new_res(Res),
     unify_res(R, one(t_fun(Ts, t_no_rest, Res)), L),
     bind_names(Fixed, Ts),
     infer_body(Body, Res).
@@ -1005,7 +1008,7 @@ iv_bad @ infer_values(_, _) <=> panic("infer: infer_values lengths differ").
 % No shaped value in a named let's binds: (checker ast) rejects it. See
 % Note [Where case-lambda goes] in (checker ast).
 named_let @ infer(at(L, e_named_let(at(NL, _), Bs, Body)), R) <=>
-    Ts is fresh_tys(Bs), new_res(Res),
+    Ts is fresh_vars(length(Bs)), new_res(Res),
     F = t_fun(Ts, t_no_rest, Res),
     local(NL, [F]),
     infer_values(Bs, singles(Ts)),
@@ -1038,7 +1041,7 @@ vb_one @ infer_values_binds([at(_, values_bind(formals([X], no_rest), V)) | Bs])
     bind_names([X], [T]),
     infer_values_binds(Bs).
 vb_many @ infer_values_binds([at(_, values_bind(formals(Xs, no_rest), V)) | Bs]) <=>
-    Ts is fresh_tys(Xs),
+    Ts is fresh_vars(length(Xs)),
     infer(V, many(Ts)),
     bind_names(Xs, Ts),
     infer_values_binds(Bs).
@@ -1210,7 +1213,6 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
 %%% Functions
 
 :- function
-    (fresh_tys(list(A)) -> list(ty)),
     (singles(list(ty)) -> list(list(ty))),
     (shape_tys(at(expr)) -> list(ty)),
     (clause_shapes(list(at(lambda_clause))) -> list(ty)),
@@ -1264,10 +1266,6 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (min_count_diag(loc, int, int) -> diag),
     (values_rest_diag(loc) -> diag).
 
-% A fresh type per item.
-fresh_tys([]) -> [].
-fresh_tys([_ | Xs]) -> [_ | fresh_tys(Xs)].
-
 % [T] for each T.
 singles([]) -> [].
 singles([T | Ts]) -> [[T] | singles(Ts)].
@@ -1284,8 +1282,8 @@ clause_shapes([at(_, lambda_clause(F, _)) | Cs]) ->
     [formals_shape(F) | clause_shapes(Cs)].
 
 % A function type with fresh parameters, rest and result.
-formals_shape(formals(Fixed, no_rest)) -> t_fun(fresh_tys(Fixed), t_no_rest, _).
-formals_shape(formals(Fixed, rest(_))) -> t_fun(fresh_tys(Fixed), t_rest(_), _).
+formals_shape(formals(Fixed, no_rest)) -> t_fun(fresh_vars(length(Fixed)), t_no_rest, _).
+formals_shape(formals(Fixed, rest(_))) -> t_fun(fresh_vars(length(Fixed)), t_rest(_), _).
 
 % The shape_tys of each bind.
 shape_binds([]) -> [].

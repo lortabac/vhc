@@ -264,6 +264,19 @@
                 out)
   (check-equal! "--dump-interface, records: no stderr" "" err))
 
+;; Libraries that other fixtures import.
+(for-each
+ (lambda (name)
+   (let-values ([(status out err)
+                 (vhc-check (format "--dump-interface tests/checker/pass/~a.sls" name))])
+     (check-equal! (format "--dump-interface, ~a: status 0" name) 0 status)
+     (check-equal! (format "--dump-interface, ~a: golden" name)
+                   (string-append (format "library (tests checker pass ~a)\n" name)
+                                  (slurp (format "tests/unit/data/iface/~a.txt" name)))
+                   out)
+     (check-equal! (format "--dump-interface, ~a: no stderr" name) "" err)))
+ '("shared" "cross-lib"))
+
 ;; An unsolved field: still dumped, closed like a scheme.
 (let-values ([(status out err)
               (vhc-check (string-append "--dump-interface "
@@ -323,6 +336,23 @@
   (let-values ([(status out err) (vhc-check (string-append "--no-types " path))])
     (check-equal! "type error, --no-types: status 0" 0 status)
     (check-equal! "type error, --no-types: no output" "" (string-append out err))))
+
+;; Type errors in a library that come from the interface of another:
+;; values where one is expected, and a number used as a string.
+(let ([path (write-test-file! "importer.sls"
+                              (string-append "(library (build test-cli importer) (export)"
+                                             " (import (chezscheme)"
+                                             " (tests checker pass shared))\n"
+                                             "(let-values ([(a) (split-sign (list 1))]) a)\n"
+                                             "(string-length (area 2)))\n"))])
+  (let-values ([(status out err) (vhc-check path)])
+    (check-equal! "error from an interface: status 1" 1 status)
+    (check-equal! "error from an interface: the diags"
+                  (string-append path ":2:19: error: multiple values where one value"
+                                 " is expected\n"
+                                 path ":3:16: error: this expression has type number,"
+                                 " but string was expected\n")
+                  err)))
 
 ;; --dump-ast on it: the dump, and the type diag.
 (let-values ([(status out err)

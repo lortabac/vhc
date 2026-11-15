@@ -137,7 +137,7 @@
       (count-args 1 2 3)))
 
   ;;; match: (), cons, pair, _ and variables. Constructors and else are
-  ;;; in ../pending/match-constructors.sls.
+  ;;; in match-constructors.sls.
 
   ;; A circle, built with the generated makers.
   (define (unit-circle)
