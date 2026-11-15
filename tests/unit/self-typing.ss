@@ -100,6 +100,8 @@
      . "not_a_test")
     ("this expression has type number, but where the test holds it is used as string"
      . "not_a_test")
+    ("f is a function, but a test was expected (a bool or an opt): it has number → number"
+     . "not_a_test")
     ("opt(bool) is not allowed: bool can be #f" . "bad_opt")
     ("opt(opt(α)) is not allowed: opt(α) can be #f" . "bad_opt")
     ("this expression has type number, but bool was expected: the result of the or has type bool"

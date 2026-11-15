@@ -200,10 +200,11 @@
 % wakes it, and the rules run again. Viable alternatives only go away
 % as types get more precise, so the result doesn't depend on the order
 % in which bindings come.
-% Guards never bind and never wait: they use var, nonvar, not, member,
-% term_variables, any, unifiable_with_occurs_check, and bad_opt_elem,
-% which checks var first. So a test left in the store is always one
-% with two variables.
+% Guards never bind and never wait: they only call functions that are
+% total on unbound variables (var, nonvar, member,
+% unifiable_with_occurs_check, and helpers like bad_opt_elem that check
+% var first). So a test left in the store is always one with two
+% variables.
 % The opt side condition is a fact too: Note [Opt side conditions] in
 % unify.chr. Two joins tie it to test: an opt_elem on A or on B kills
 % alt 1 (it would make an opt(bool)), so alt 2 is applied. With the
@@ -297,12 +298,16 @@
 % meeting env alone does not make it wait: a scheme that holds an env
 % variable (a case-lambda reading a mono box) is still an error at its
 % group end when its count is not known.
-% A test on a shaped local posts a value_of and a test at one loc. Ties
-% in source order go by id, so the value_of is forced first.
+% A test on a shaped name posts a value_of and a test on one A. A
+% function is never a test, so a join (vo_test) drops both and reports
+% not_a_test at the test. Both are posted before any force, so the
+% forcing order plays no part.
 % To add a kind: one constraint with an Id and a loc, a new_K that takes
 % an id from next_id, one gather_K (==>), one wr_env_K and the force_K
-% rules in infer.chr, and one any_deferred rule in checker.chr. The
-% rest is shared.
+% rules in infer.chr, and one any_deferred rule in checker.chr. Its
+% error gets a code in check_diag.chr, and tests/unit/self-typing.ss a
+% case in message-kind and a sample in known-messages (it fails on a
+% text it doesn't know). The rest is shared.
 %
 % Note [Parameters]
 % A call of a parameter(τ) with no args gives a τ; with args it is an
@@ -1406,7 +1411,8 @@ tv_refined @ refined(B, [T | _]) \ test_var(B, _, L, H, F) <=>
     new_test(T, B2, L), H = [refine(B, B2)], F = [].
 tv_one @ local(B, [T]) \ test_var(B, _, L, H, F) <=> not(has_rest(T)) |
     new_test(T, B2, L), H = [refine(B, B2)], F = [].
-% A shaped local: tested only, its use is a value_of.
+% A shaped local: a plain test, never refined. Its use posts a value_of,
+% and vo_test reports the test.
 tv_other @ test_var(B, Src, L, H, F) <=>
     plain_test(at(L, e_var(Src, ref_local(B)))), H = [], F = [].
 
@@ -1604,8 +1610,11 @@ oe_dup @ opt_elem(T, _) \ opt_elem(T, _) <=> true.
 % Alt 1 would make an opt(bool): only alt 2 is left. Both are
 % variables here (a stored test holds two). On A both are dead: A =
 % opt(B), with no opt_elem on B, and the stored one reports.
-oe_test_a @ opt_elem(A, _) \ test(_, A, B, _) <=> A = t_opt(B).
-oe_test_b @ opt_elem(B, _) \ test(_, A, B, L) <=> test_as_opt(A, B, L).
+% The guards hold for every stored test. They keep the joins the same
+% shape as the or_arg ones, and the = can't fail.
+oe_test_a @ opt_elem(A, _) \ test(_, A, B, _) <=> test_opt_ok(A, B) | A = t_opt(B).
+oe_test_b @ opt_elem(B, _) \ test(_, A, B, L) <=> test_opt_ok(A, B) |
+    test_as_opt(A, B, L).
 
 % or_arg's alternatives: 1. A = G = bool. 2. A = opt(G). 3. A = G =
 % opt(δ). 1 and 2 are test's, with G for B. Same shape as test's.
@@ -1646,6 +1655,10 @@ vo_count @ value_of(_, Src, Tys, _, A, L) <=> fixed_fun(A) |
 % waits.
 vo_bad @ value_of(_, Src, Tys, K, A, L) <=> nonvar(A) |
     report(value_type_diag(L, Src, Tys, K, A)).
+% A test on a shaped name: a function is never a test. The error is at
+% the test, and the value_of goes too, so it doesn't also report.
+vo_test @ value_of(_, Src, Tys, K, A, _), test(_, A, _, L) <=>
+    report(shaped_test_diag(L, Src, Tys, K)).
 
 va_scheme @ value_at(tk_schemes, S, N, A, L) <=>
     instance(S, T, L), W is widen(T, N), unify(A, W, L).
@@ -1933,6 +1946,7 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (value_open_diag(loc, symbol, list(ty), tys_kind) -> diag),
     (value_type_diag(loc, symbol, list(ty), tys_kind, ty) -> diag),
     (value_type_msg(symbol, list(string)) -> string),
+    (shaped_test_diag(loc, symbol, list(ty), tys_kind) -> diag),
     (special_value_diag(loc, symbol) -> diag).
 
 % [T] for each T.
@@ -2385,6 +2399,13 @@ value_type_msg(Src, [A | Ts]) ->
     cat(["no signature of ", symbol_text(Src), " has type ", A, ": it has ",
          join(" | ", Ts)]).
 value_type_msg(_, []) -> panic("infer: value_type_msg of nothing").
+
+% A test on a shaped name.
+shaped_test_diag(L, Src, Tys, K) ->
+    diag(error, L, not_a_test,
+         cat([symbol_text(Src), " is a function, but a test was expected (a bool or ",
+              "an opt): it has ", vo_sigs_text(K, Tys)]),
+         []).
 
 % A special (but not) used as a value.
 special_value_diag(L, Src) ->

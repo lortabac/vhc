@@ -893,10 +893,10 @@ pair(α, β) was expected"))
 (check-equal! "refine: not a variable"
               (list '("f : list(number) → number") (not-test-at "2:20"))
               (refine-of "(define (f xs) (if (car xs) (+ (car xs) 1) 0))" '(f)))
-(check-equal! "refine: a test on a shaped local posts a value-of"
+(check-equal! "refine: a test on a shaped local is not_a_test"
               '(("f : () → number")
-                ("3:76: g has several signatures, and this use does not say which: \
-α → α | β γ → β"))
+                ("3:76: g is a function, but a test was expected (a bool or an opt): \
+it has α → α | β γ → β"))
               (refine-of "(define (f)
                             (let ([g (case-lambda [(a) a] [(a b) a])]) (if g 1 0)))"
                          '(f)))
@@ -1629,6 +1629,57 @@ arguments it takes: number* → number")
 (α → β) list(α) → list(β) | (α β → γ) list(α) list(β) → list(γ) | \
 (α β γ → δ) list(α) list(β) list(γ) → list(δ)")
               (diags-of "(define (f) (car map))"))
+
+;; A test on a shaped name: the test reports, the value_of is dropped.
+(check-equal! "value-of: a test on an own shaped name"
+              '(("f : () → number")
+                ("3:17: area is a function, but a test was expected (a bool or an \
+opt): it has number → number | number number → number"))
+              (let ([r (run (string-append area "(define (f) (if area 1 0))") '(f))])
+                (list (car r) (cadr r))))
+(check-equal! "value-of: a test on an import with a rest"
+              '("2:19: + is a function, but a test was expected (a bool or an opt): \
+it has number* → number")
+              (diags-of "(define (f) (when + 1))"))
+(check-equal! "value-of: the last arg of an and as a value"
+              '("3:22: area is a function, but a test was expected (a bool or an \
+opt): it has number → number | number number → number")
+              (diags-of (string-append area "(define (f x) (and x area))")))
+(check-equal! "value-of: a test on a shaped name, no deferred left" '(#f 2)
+              (deferred-of (string-append area "(define (f) (if area 1 0))")))
+
+;; All four kinds on env variables, in one library: a test, an or_arg
+;; and an unquote on the element of a mono box, and a value_of on
+;; another. Later groups decide them. The order of the defines doesn't
+;; change the types or the diags.
+(let ([defs '("(define cell (box '()))"
+              "(define (t) (if (car (unbox cell)) 1 0))"
+              "(define (o n) (or (car (unbox cell)) n))"
+              "(define (u) `(,(car (unbox cell))))"
+              "(define (d) (set-box! cell (list (some 1))))"
+              "(define fcell (box (unsafe-cast 0)))"
+              "(define (sf) (set-box! fcell +))"
+              "(define (w) ((unbox fcell) 1 2))"
+              "(define (i x) x)")]
+      [names '(cell t o u d fcell sf w i)])
+  (define (texts ds)
+    (let ([r (run-std (apply string-append (map (lambda (d) (string-append d " ")) ds))
+                      names)])
+      (list (car r) (list-sort string<? (map drop-loc (cadr r))))))
+  (define (pick is) (map (lambda (i) (list-ref defs i)) is))
+  (define expected (texts defs))
+  (check-equal! "four kinds: the types and the diag"
+                '(("cell : box(list(opt(number)))" "t : () → number" "o : number → number"
+                   "u : () → datum" "d : () → void" "fcell : box(number number → number)"
+                   "sf : () → void" "w : () → number" "i : α → α")
+                  ("this expression has type opt(number), but unquote takes a datum, \
+symbol, number, string, char or bool"))
+                expected)
+  (check-equal! "four kinds: reversed" expected (texts (reverse defs)))
+  (check-equal! "four kinds: the deciders first" expected
+                (texts (pick '(4 7 0 5 1 2 3 6 8))))
+  (check-equal! "four kinds: the deciders last" expected
+                (texts (pick '(8 6 3 2 1 5 0 7 4)))))
 
 ;; More counts.
 (check-equal! "value-of: one import at two counts in one function"

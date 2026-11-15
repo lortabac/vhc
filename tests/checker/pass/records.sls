@@ -33,7 +33,6 @@
   (define (add-bound! s name)
     (hashtable-set! (session-table s) name (make-bound name 0)))
 
-  ;; Chez's map has several signatures (a hole for now): use our own.
   (define (map1 f xs)
     (if (null? xs) '() (cons (f (car xs)) (map1 f (cdr xs)))))
 

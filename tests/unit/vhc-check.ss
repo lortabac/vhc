@@ -265,7 +265,7 @@
   (check-equal! "--dump-interface, records: no stderr" "" err))
 
 ;; Interface goldens: libraries that other fixtures import, plus
-;; narrowing, refine, opt and value-of.
+;; narrowing, refine, opt, value-of and deferred-user.
 (for-each
  (lambda (name)
    (let-values ([(status out err)
@@ -276,7 +276,8 @@
                                   (slurp (format "tests/unit/data/iface/~a.txt" name)))
                    out)
      (check-equal! (format "--dump-interface, ~a: no stderr" name) "" err)))
- '("shared" "cross-lib" "quote" "narrowing" "refine" "opt" "value-of"))
+ '("shared" "cross-lib" "quote" "narrowing" "refine" "opt" "value-of" "deferred"
+   "deferred-user"))
 
 ;; An unsolved field: still dumped, closed like a scheme.
 (let-values ([(status out err)
