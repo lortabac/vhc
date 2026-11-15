@@ -17,6 +17,9 @@
 % - local(L, Tys): a local binder, by the loc of its name (the L of
 %   ref_local(L), see Note [Refs] in sx.chr). Dropped at the end of its
 %   group: see Note [Group end].
+% - refined(L, Ts): the refined types of local L in the scopes being
+%   inferred. set_local(L): local L is set! somewhere. Both live in one
+%   group. See Note [Refinement].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
 % - test(Id, A, B, L), opt_elem(T, L), next_id(N): the deferred
@@ -33,9 +36,10 @@
 % gets bound, the fact wakes, finds no event and stops: cheap. Never
 % make a rule wait only on a stored fact: CHR doesn't retry passive
 % occurrences. The facts that stay (top, sig, special, con_sig, env,
-% local, rec_name, rec_def, field_first, open_res and no_type_seen) are
-% only ever partners of an event or of a step (end_mono, grow_env,
-% close_results, ...), so a wake-up of one finds nothing and stops.
+% local, refined, set_local, rec_name, rec_def, field_first, open_res
+% and no_type_seen) are only ever partners of an event or of a step
+% (end_mono, grow_env, close_results, ...), so a wake-up of one finds
+% nothing and stops.
 % test and opt_elem are the exception, on purpose: their rules decide
 % on the bindings, so they must run when a variable gets bound. Their
 % guards never wait (Note [Deferred constraints]).
@@ -100,29 +104,75 @@
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
 % cond clause, of when and unless, the arg of assert and of not, the
-% args of and and or. Each goes through infer_test, which posts a test
-% constraint through new_test: a bool or an opt(τ) (Note [Deferred
-% constraints]). So (if (assq k al) ...) is fine. new_test is the one
-% place that says what a test is: not as a value calls it too.
+% args of and and or. Each goes through infer_test. A not, and or or
+% there posts no test on itself, only on its args. Anything else posts
+% a test constraint through new_test: a bool or an opt(τ) (Note
+% [Deferred constraints]). So (if (assq k al) ...) is fine. new_test is
+% the one place that says what a test is: not as a value calls it too.
+% A test on a local variable refines it: Note [Refinement].
 % For now `and` and `or` still give a bool, stricter than the spec:
 % (or (assq k al) (pair k 0)) is an error. Not a hole: it rejects good
-% code, it never takes bad code.
-% No refinement yet: the arms see the tested name at its own type, so
-% (if x (+ x 1) 0) makes x a number, and then the test fails.
+% code, it never takes bad code. Their args do refine each other.
 % (not t): t is a test, the result a bool. Another count is the usual
 % count error, and the result is still a bool. not used as a value is
 % α → bool, with a test on α.
 % The test of [e => f] is not a test here: e is an opt(τ) and f gets
 % the τ. That opt gets its side condition at e.
 %
+% Note [Refinement]
+% Where a test on a local variable x holds, x has the type B of the
+% test (Note [Deferred constraints]), not its own type. So the uses of
+% x in that arm bind B, and that decides the test: (if x (+ x 1) 0)
+% makes x an opt(number). (define (f x) (if x (some x) none)) gives
+% f : opt(β) → opt(β): the some's opt_elem lands on B, and oe_test_b
+% applies alt 2.
+% infer_test(E, H, F) gives two lists of refine(x, T): H where E
+% holds, F where it fails.
+% - A local x with one type: H = [refine(x, B)], F = []. A variable
+%   that fails is #f: its type doesn't change.
+% - (not t): t's lists, swapped.
+% - (and t ...): each t under the holds of the ones before; H is all
+%   their holds, F is []. (or t ...): the same with the fails.
+% - Anything else: both empty.
+% Who uses them:
+% - if: the then arm under H, the else arm under F.
+% - when: its body under H. unless: under F.
+% - and, or as values: each arg under the ones before.
+% - cond and guard clauses: the test under the fails of the clauses
+%   before, the body also under its own H. The else under all the
+%   fails. [e => f] adds no fails. A guard's own body is under nothing.
+% - assert, not last in a body: the rest of the body under H. A begin
+%   is a body of its own.
+% refined(x, Ts) is a stack, innermost first: in (if x (if x 1 2) 3)
+% x is refined twice, and the inner pop must give the outer type back.
+% push_refined and pop_refined go around the inference of an arm in
+% one rule body. The lookup rules ref_hit, ref_call and ref_apply sit
+% before their local rules and read the top of the stack.
+% Why this is safe: a CHR body runs its goals in order, each to the
+% end, wake-ups included. And no lookup rule waits (no guard but
+% has_rest, which is total), so no lookup stays stored past its pop.
+% The constraints that do stay (test, opt_elem, ...) hold types, not
+% lookups. A unify error reports and goes on, so the pop still runs.
+% A test on a refined x tests the refined type. So (if x (if x 1 2)
+% 3) is bool → number. In (if x (if x (+ x 1) 0) 0) the inner test
+% makes x an opt(number) where the outer test holds, and an opt can't
+% hold an opt: an error at the outer test.
+% Never refined: a local that some set! targets (the driver collects
+% them, set_locals in Note [Groups] in sx.chr: the set! may come after
+% the test, or in a lambda inferred before); a top-level name (one
+% type for the whole library, and any group may set! it); an
+% expression that is not a variable (no binder; bind it first); a
+% local with a rest type or several types (its use is a hole). These
+% are tested only.
+%
 % Note [Deferred constraints]
 % A rule that needs a type not known yet posts a constraint with a
 % short list of alternatives (spec 2.3). One CHR constraint per kind:
 % test(Id, A, B, L) for a test of type A at L, where B is the type of
-% the tested value where the test holds. For now B is always fresh (no
-% refinement, Note [Tests]), so only the cases with B a variable
-% happen, and the join on B (oe_test_b) can't fire yet. Id is an int from the
-% next_id fact (one per session: one library per session). L is for the
+% the tested value where the test holds. B is fresh. For a local, it
+% is also the local's type where the test holds, so its uses in the
+% arm bind B (Note [Refinement]). Id is an int from the next_id
+% fact (one per session: one library per session). L is for the
 % message and for the source order.
 % test's alternatives: 1. A = B = bool. 2. A = opt(B), and B is not a
 % type that can be #f (bool, opt, datum, any).
@@ -234,7 +284,9 @@
 %    monomorphic tyvars]).
 % 7. drop_locals: no ref can reach the group's locals any more, but
 %    they hold variables shared with the group's types, which later
-%    groups bind. Each binding would wake every dead local.
+%    groups bind. Each binding would wake every dead local. The
+%    set_local facts go too. A refined fact left is a panic: a push
+%    with no pop (Note [Refinement]).
 % env is one fact: the free variables reachable from the mono tops.
 % grow_env and refresh_env recompute it with term_variables: a
 % variable bound since drops out, the variables of its binding come
@@ -356,7 +408,7 @@
 % one message for each reason: no rest signature, several, or a fixed
 % signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
-                  open_res/1, test/4, opt_elem/2, next_id/1]).
+                  refined/2, set_local/1, open_res/1, test/4, opt_elem/2, next_id/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -410,7 +462,8 @@ each_nil @ infer_each(_, []) <=> true.
 each_cons @ infer_each(Self, [G | Gs]) <=> infer_group(Self, G), infer_each(Self, Gs).
 
 group @ infer_group(Self, G) <=>
-    G = group(Tops, _),
+    G = group(Tops, _, SLs),
+    declare_set_locals(SLs),
     declare_tops(Self, Tops),
     infer_tops(Self, Tops),
     group_end(Self, G).
@@ -491,7 +544,7 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
                   end_rec_names(origin),
                   end_tops(origin).
 
-end_group @ group_end(Self, group(Tops, Assigned)) <=>
+end_group @ group_end(Self, group(Tops, Assigned, _)) <=>
     close_results,
     end_mono(Self, Tops, Assigned),
     refresh_env,
@@ -532,6 +585,9 @@ refresh @ refresh_env, env(Vs) <=> env(term_variables(Vs)).
 refresh_lost @ refresh_env <=> panic("infer: refresh_env with no env fact").
 
 drop @ drop_locals \ local(_, _) <=> true.
+drop_set @ drop_locals \ set_local(_) <=> true.
+drop_leak @ drop_locals \ refined(_, _) <=>
+    panic("infer: a refinement left at group end").
 dropped @ drop_locals <=> true.
 
 % Library end: deferred constraints are defaulted, then fields are
@@ -623,6 +679,8 @@ var_local @ infer(at(L, e_var(_, ref_local(B))), R) <=> lookup_local(B, L, R).
 var_global @ infer(at(L, e_var(Src, ref_global(O, N))), R) <=>
     lookup_global(O, N, Src, L, R).
 
+% A refined local: see Note [Refinement].
+ref_hit @ refined(B, [T | _]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
 local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> not(has_rest(T)) |
     unify_res(R, one(T), L).
 % A hole: see Note [Argument counts].
@@ -728,7 +786,7 @@ call_raise_count @ special(O, N, sk_raise) \ call_global(O, N, _, _, Args, L, _)
     infer_some(Args, [t_condition]).
 % not: see Note [Tests]. A wrong count: the result is still a bool.
 call_not @ special(O, N, sk_not) \ call_global(O, N, _, _, [T], L, R) <=>
-    infer_test(T), unify_res(R, one(t_bool), L).
+    infer_test(T, _, _), unify_res(R, one(t_bool), L).
 call_not_count @ special(O, N, sk_not) \ call_global(O, N, _, _, Args, L, R) <=>
     report(arg_count_diag(L, 1, length(Args))), infer_free(Args),
     unify_res(R, one(t_bool), L).
@@ -740,6 +798,8 @@ call_special_lost @ special(O, N, _) \ call_global(O, N, _, _, _, _, _) <=>
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
     call_value(at(FL, e_var(Src, ref_global(O, N))), Args, L, R).
 
+ref_call @ refined(B, [T | _]) \ call_local(B, Src, FL, Args, L, R) <=>
+    call_by_count([T], tk_monos, Src, FL, Args, L, R).
 call_local @ local(B, Tys) \ call_local(B, Src, FL, Args, L, R) <=>
     call_by_count(Tys, tk_monos, Src, FL, Args, L, R).
 call_local_lost @ call_local(_, _, _, _, _, _) <=>
@@ -835,6 +895,9 @@ at_sig @ sig(O, N, Ss) \ apply_to(at(FL, e_var(Src, ref_global(O, N))), As, Xs, 
 at_top @ top(O, N, _, Tys) \
          apply_to(at(FL, e_var(Src, ref_global(O, N))), As, Xs, L, R) <=>
     apply_tys(Tys, tk_monos, Src, FL, As, Xs, L, R).
+ref_apply @ refined(B, [T | _]) \
+            apply_to(at(FL, e_var(Src, ref_local(B))), As, Xs, L, R) <=>
+    apply_tys([T], tk_monos, Src, FL, As, Xs, L, R).
 at_local @ local(B, Tys) \ apply_to(at(FL, e_var(Src, ref_local(B))), As, Xs, L, R) <=>
     apply_tys(Tys, tk_monos, Src, FL, As, Xs, L, R).
 % Another special (values, not, raise, apply) or a record name.
@@ -1108,6 +1171,11 @@ named_let @ infer(at(L, e_named_let(at(NL, _), Bs, Body)), R) <=>
     infer_body(Body, Res).
 
 body @ infer_body(body(Defs, Exprs), R) <=> infer_binds(Defs), infer_seq(Exprs, R).
+% An assert that is not last: the rest of the body is under its holds.
+% See Note [Refinement].
+seq_assert @ infer_seq([at(_, e_assert(T)), E | Es], R) <=>
+    infer_test(T, H, _),
+    push_refined(H), infer_seq([E | Es], R), pop_refined(H).
 seq_last @ infer_seq([E], R) <=> infer(E, R).
 seq_more @ infer_seq([E | Es], R) <=> infer(E, _), infer_seq(Es, R).
 seq_none @ infer_seq([], _) <=> panic("infer: an empty body").
@@ -1145,58 +1213,115 @@ vb_rest @ infer_values_binds([at(L, values_bind(formals(Xs, rest(X)), V)) | Bs])
 
 %%% Conditionals and tests
 
-% infer_test(E): a test. See Note [Tests].
-% infer_tests(Es): each of Es is a test.
-% infer_cond_clauses(Cs, R): the clauses of a cond or a guard, each
-% with the result R.
+% infer_test(E, Holds, Fails): E is a test. Holds: the refinements
+% where it holds, Fails: where it fails. See Note [Tests] and Note
+% [Refinement].
+% plain_test(E): a test that refines nothing.
+% test_var(B, Src, Loc, Holds, Fails): a test of the local B, used as
+% Src at Loc.
+% and_tests(Es, Acc, Holds), or_tests(Es, Acc, Fails): the args of an
+% and or an or, each under Acc, the refinements of the args before it.
+% infer_cond_clauses(Cs, Fs, Out, R): the clauses of a cond or a
+% guard, each with the result R. Fs: the fails of the clauses before,
+% already pushed. Out: Fs and the fails of Cs, to pop after the else.
 % case_clause_keys(Cs, KT): every key of the clauses has the type KT.
 % case_keys(Ks, KT): each key has the type KT.
 % infer_case_clauses(Cs, R): the bodies of a case, each with R.
 % infer_else(Else, R): the else of a guard or a match, if any, with R.
-:- chr_constraint infer_test(at(expr)),
-                  infer_tests(list(at(expr))),
-                  infer_cond_clauses(list(at(cond_clause)), res),
+:- chr_constraint infer_test(at(expr), list(refine), list(refine)),
+                  plain_test(at(expr)),
+                  test_var(loc, symbol, loc, list(refine), list(refine)),
+                  and_tests(list(at(expr)), list(refine), list(refine)),
+                  or_tests(list(at(expr)), list(refine), list(refine)),
+                  infer_cond_clauses(list(at(cond_clause)), list(refine), list(refine),
+                                     res),
                   case_clause_keys(list(at(case_clause)), ty),
                   case_keys(list(at(quoted)), ty),
                   infer_case_clauses(list(at(case_clause)), res),
                   infer_else(else_clause, res).
 
+test_local @ infer_test(at(L, e_var(Src, ref_local(B))), H, F) <=>
+    test_var(B, Src, L, H, F).
+% Only (not t): another count is a plain test, with its count error.
+test_not @ special(O, N, sk_not) \
+           infer_test(at(_, e_call(at(_, e_var(_, ref_global(O, N))), [T])), H, F) <=>
+    infer_test(T, F, H).
+test_and @ infer_test(at(_, e_and(Ts)), H, F) <=> and_tests(Ts, [], H), F = [].
+test_or @ infer_test(at(_, e_or(Ts)), H, F) <=> or_tests(Ts, [], F), H = [].
+test_other @ infer_test(E, H, F) <=> plain_test(E), H = [], F = [].
+
 % E first: most tests are calls of a predicate, so A is bool here and
 % the test is decided at once. See Note [Deferred constraints].
-test_post @ infer_test(at(L, E)) <=> RA = one(A), infer(at(L, E), RA), new_test(A, _, L).
-tests_nil @ infer_tests([]) <=> true.
-tests_cons @ infer_tests([E | Es]) <=> infer_test(E), infer_tests(Es).
+plain_test @ plain_test(at(L, E)) <=> RA = one(A), infer(at(L, E), RA), new_test(A, _, L).
 
-if_form @ infer(at(_, e_if(T, A, B)), R) <=> infer_test(T), infer(A, R), infer(B, R).
+% A set! local is tested, never refined.
+tv_set @ set_local(B) \ test_var(B, Src, L, H, F) <=>
+    plain_test(at(L, e_var(Src, ref_local(B)))), H = [], F = [].
+tv_refined @ refined(B, [T | _]) \ test_var(B, _, L, H, F) <=>
+    new_test(T, B2, L), H = [refine(B, B2)], F = [].
+tv_one @ local(B, [T]) \ test_var(B, _, L, H, F) <=> not(has_rest(T)) |
+    new_test(T, B2, L), H = [refine(B, B2)], F = [].
+% A shaped local: tested only, its use is a hole.
+tv_other @ test_var(B, Src, L, H, F) <=>
+    plain_test(at(L, e_var(Src, ref_local(B)))), H = [], F = [].
+
+and_nil @ and_tests([], Acc, H) <=> H = Acc.
+and_cons @ and_tests([T | Ts], Acc, H) <=>
+    push_refined(Acc), infer_test(T, HT, _), pop_refined(Acc),
+    and_tests(Ts, append(Acc, HT), H).
+or_nil @ or_tests([], Acc, F) <=> F = Acc.
+or_cons @ or_tests([T | Ts], Acc, F) <=>
+    push_refined(Acc), infer_test(T, _, FT), pop_refined(Acc),
+    or_tests(Ts, append(Acc, FT), F).
+
+if_form @ infer(at(_, e_if(T, A, B)), R) <=>
+    infer_test(T, H, F),
+    push_refined(H), infer(A, R), pop_refined(H),
+    push_refined(F), infer(B, R), pop_refined(F).
 when_form @ infer(at(L, e_when(T, B)), R) <=>
-    infer_test(T), infer_body(B, _), unify_res(R, one(t_void), L).
+    infer_test(T, H, _),
+    push_refined(H), infer_body(B, _), pop_refined(H),
+    unify_res(R, one(t_void), L).
 unless_form @ infer(at(L, e_unless(T, B)), R) <=>
-    infer_test(T), infer_body(B, _), unify_res(R, one(t_void), L).
-and_form @ infer(at(L, e_and(Es)), R) <=> infer_tests(Es), unify_res(R, one(t_bool), L).
-or_form @ infer(at(L, e_or(Es)), R) <=> infer_tests(Es), unify_res(R, one(t_bool), L).
+    infer_test(T, _, F),
+    push_refined(F), infer_body(B, _), pop_refined(F),
+    unify_res(R, one(t_void), L).
+% The args refine each other, the result is a bool (Note [Tests]).
+and_form @ infer(at(L, e_and(Es)), R) <=>
+    and_tests(Es, [], _), unify_res(R, one(t_bool), L).
+or_form @ infer(at(L, e_or(Es)), R) <=>
+    or_tests(Es, [], _), unify_res(R, one(t_bool), L).
 
 cond_form @ infer(at(_, e_cond(Cs, at(_, Else))), R) <=>
-    infer_cond_clauses(Cs, R), infer_body(Else, R).
-% See Note [Errors and format].
+    infer_cond_clauses(Cs, [], Fs, R), infer_body(Else, R), pop_refined(Fs).
+% See Note [Errors and format]. The body is not under the clauses.
 guard_form @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), R) <=>
     bind_names([V], [t_condition]),
-    infer_cond_clauses(Cs, R), infer_else(Else, R), infer_body(B, R).
+    infer_cond_clauses(Cs, [], Fs, R), infer_else(Else, R), pop_refined(Fs),
+    infer_body(B, R).
 
-cc_nil @ infer_cond_clauses([], _) <=> true.
-cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], R) <=>
-    infer_test(T), infer_body(B, R), infer_cond_clauses(Cs, R).
+cc_nil @ infer_cond_clauses([], Fs, Out, _) <=> Out = Fs.
+% F goes first in the list: pop_refined then pops it before the older
+% ones.
+cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], Fs, Out, R) <=>
+    infer_test(T, H, F),
+    push_refined(H), infer_body(B, R), pop_refined(H),
+    push_refined(F),
+    infer_cond_clauses(Cs, append(F, Fs), Out, R).
 % [e => f]: e is an opt(τ), f takes the τ, its result is the clause's.
 % R goes into Res before f is inferred, so a lambda f gets the
 % context's type (Note [Expected results]). Res is fresh: that unify
 % can't fail.
 % The t_opt(A) here is made outside instance/3, so it posts its own
 % side condition (Note [Opt side conditions] in unify.chr).
-cc_arrow @ infer_cond_clauses([at(_, c_arrow(at(TL, T), at(FL, F))) | Cs], R) <=>
+% No fails: e need not be a variable, and nothing is refined.
+cc_arrow @ infer_cond_clauses([at(_, c_arrow(at(TL, T), at(FL, F))) | Cs], Fs, Out,
+                              R) <=>
     OT = t_opt(A), opt_elem(A, TL), new_res(Res), FT = t_fun([A], t_no_rest, Res),
     infer(at(TL, T), one(OT)),
     unify_res(R, Res, FL),
     infer(at(FL, F), one(FT)),
-    infer_cond_clauses(Cs, R).
+    infer_cond_clauses(Cs, Fs, Out, R).
 
 % The keys first, then the scrutinee: see Note [Expected results].
 case_form @ infer(at(_, e_case(K, Cs, at(_, Else))), R) <=>
@@ -1360,8 +1485,10 @@ set_plain @ set_target(Ref, Src, NL, V) <=>
     infer(at(NL, e_var(Src, Ref)), RV),
     infer(V, RV).
 
+% Last in a body or used as a value: it refines nothing. Else see
+% seq_assert.
 assert_form @ infer(at(L, e_assert(T)), R) <=>
-    infer_test(T), unify_res(R, one(t_void), L).
+    infer_test(T, _, _), unify_res(R, one(t_void), L).
 
 param_form @ infer(at(_, e_parameterize(Bs, B)), R) <=>
     infer_param_binds(Bs), infer_body(B, R).
@@ -1372,6 +1499,38 @@ pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
     infer(P, one(PT)),
     infer(V, one(T)),
     infer_param_binds(Bs).
+
+%%% Refinement
+
+% See Note [Refinement].
+% refine(Binder, Type): the local Binder has the type Type here.
+% refined(B, Ts): the refined types of the local B in the scopes we
+% are in, innermost first.
+% push_refined(Rs), pop_refined(Rs): enter and leave the scope of Rs.
+% set_local(B): some set! targets the local B. One fact per local, for
+% one group.
+% declare_set_locals(Bs): a set_local per loc.
+:- chr_type refine ---> refine(binder :: loc, type :: ty).
+:- chr_constraint refined(loc, list(ty)),
+                  push_refined(list(refine)),
+                  pop_refined(list(refine)),
+                  set_local(loc),
+                  declare_set_locals(list(loc)).
+
+push_nil @ push_refined([]) <=> true.
+push_more @ refined(B, Ts), push_refined([refine(B, T) | Rs]) <=>
+    refined(B, [T | Ts]), push_refined(Rs).
+push_new @ push_refined([refine(B, T) | Rs]) <=> refined(B, [T]), push_refined(Rs).
+
+pop_nil @ pop_refined([]) <=> true.
+pop_last @ refined(B, [_]), pop_refined([refine(B, _) | Rs]) <=> pop_refined(Rs).
+pop_more @ refined(B, [_ | Ts]), pop_refined([refine(B, _) | Rs]) <=>
+    refined(B, Ts), pop_refined(Rs).
+pop_lost @ pop_refined(_) <=> panic("infer: pop of a refinement that is not there").
+
+dsl_nil @ declare_set_locals([]) <=> true.
+dsl_dup @ set_local(B) \ declare_set_locals([B | Bs]) <=> declare_set_locals(Bs).
+dsl_cons @ declare_set_locals([B | Bs]) <=> set_local(B), declare_set_locals(Bs).
 
 %%% Holes
 
@@ -1799,9 +1958,12 @@ dkey_before(dkey(_, loc(_, L1, _)), dkey(_, loc(_, L2, _))) when L1 < L2 -> true
 dkey_before(dkey(_, loc(_, L1, C1)), dkey(_, loc(_, L2, C2))) when L1 == L2 -> C1 < C2.
 dkey_before(_, _) -> false.
 
-% A test with no alternative left. B is a variable until refinement
-% ties it to the tested name. With A a variable, alt 2 died because B
-% can be #f: that is the opt message, at the test.
+% A test with no alternative left. B is a variable unless the test is
+% on a local (Note [Refinement]). With A a variable, alt 2 died because
+% B can be #f: that is the opt message, at the test. The last case
+% (A bound, B bound and not a bool) should not happen: B is fresh when
+% the test is posted, and a stored test wakes at its first binding,
+% which decides it. It stays as the fallback.
 not_test_diag(L, A, B) when var(B) ->
     diag(error, L, not_a_test,
          cat(["this expression has type ", ty_text(A),

@@ -14,19 +14,26 @@
 
   ;; What the walk of one top collects. self: the library name. deps:
   ;; the own names it uses, as a set. assigned: the own names that a
-  ;; set! targets, as a set, shared by the whole library.
+  ;; set! targets, as a set, shared by the whole library. set-locals:
+  ;; the binder locs of the locals that a set! targets, maybe with
+  ;; repeats.
   (define-record-type uses
-    (fields self deps assigned)
+    (fields self deps assigned (mutable set-locals))
     (sealed #t))
 
   ;; Adds the own name of r, if any, to deps.
   (define (ref-uses! u r)
     (add-own! u r (uses-deps u)))
 
-  ;; As ref-uses!, and the name goes into assigned too.
+  ;; As ref-uses!, and the name goes into assigned too. A local goes
+  ;; into set-locals.
   (define (set-uses! u r)
     (ref-uses! u r)
-    (add-own! u r (uses-assigned u)))
+    (add-own! u r (uses-assigned u))
+    (match r
+      [(sx:ref_local binder)
+       (uses-set-locals-set! u (cons binder (uses-set-locals u)))]
+      [(sx:ref_global _ _) (void)]))
 
   ;; Adds the own name of r, if any, to the set names.
   (define (add-own! u r names)
@@ -182,8 +189,9 @@
            [tops (list->vector (sx:library-body lib))]
            [table (top-table tops)]
            [assigned (make-eq-hashtable)]
-           [succs (top-succs! self tops table assigned)])
-      (map (lambda (scc) (scc->group tops assigned scc))
+           [set-locals (make-vector (vector-length tops) '())]
+           [succs (top-succs! self tops table assigned set-locals)])
+      (map (lambda (scc) (scc->group tops assigned set-locals scc))
            (strongly-connected (vector-length tops) succs))))
 
   ;; Own value name to the index of the top that defines it.
@@ -195,24 +203,29 @@
                                   (top-names (vector-ref tops i)))))
       table))
 
-  ;; The edges of each top: the tops it uses. Fills assigned.
-  (define (top-succs! self tops table assigned)
+  ;; The edges of each top: the tops it uses. Fills assigned, and
+  ;; set-locals with the set! locals of each top.
+  (define (top-succs! self tops table assigned set-locals)
     (let ([succs (make-vector (vector-length tops) '())])
       (for-each-index (vector-length tops)
                       (lambda (i)
-                        (let ([deps (top-deps! self (vector-ref tops i) table assigned)])
-                          (vector-set! succs i deps))))
+                        (let-values ([(deps locals)
+                                      (top-deps! self (vector-ref tops i)
+                                                 table assigned)])
+                          (vector-set! succs i deps)
+                          (vector-set! set-locals i locals))))
       succs))
 
   ;; The tops that the top a uses, in any order (strongly-connected
-  ;; sorts them).
+  ;; sorts them), and its set! locals.
   (define (top-deps! self a table assigned)
-    (let ([u (make-uses self (make-eq-hashtable) assigned)])
+    (let ([u (make-uses self (make-eq-hashtable) assigned '())])
       (top-uses! u a)
-      (map (lambda (name)
-             (or (hashtable-lookup table name)
-                 (error 'library-groups "an own ref to no top-level name" name)))
-           (vector->list (hashtable-keys (uses-deps u))))))
+      (values (map (lambda (name)
+                     (or (hashtable-lookup table name)
+                         (error 'library-groups "an own ref to no top-level name" name)))
+                   (vector->list (hashtable-keys (uses-deps u))))
+              (uses-set-locals u))))
 
   ;; The value names the top a defines, in source order.
   (define (top-names a)
@@ -222,11 +235,12 @@
       [(sx:top_expr _) '()]))
 
   ;; The group of the tops at the indexes in scc. scc is sorted.
-  (define (scc->group tops assigned scc)
+  (define (scc->group tops assigned set-locals scc)
     (let ([members (map (lambda (i) (vector-ref tops i)) scc)])
       (sx:make-group members
                      (filter (lambda (name) (hashtable-contains? assigned name))
-                             (append-lists (map top-names members))))))
+                             (append-lists (map top-names members)))
+                     (append-lists (map (lambda (i) (vector-ref set-locals i)) scc)))))
 
   ;;; Dump
 

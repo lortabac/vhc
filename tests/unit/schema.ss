@@ -102,7 +102,8 @@
                 (group group))
               (type-ctor-names sx-s))
 (check-equal! "group fields"
-              '((field tops (list (sx:at sx:top))) (field assigned (list scheme:symbol)))
+              '((field tops (list (sx:at sx:top))) (field assigned (list scheme:symbol))
+                (field set_locals (list sx:loc)))
               (ctor-fields (ctor sx-s 'group)))
 (check-equal! "e_var fields" '((field name scheme:symbol) (field ref sx:ref))
               (ctor-fields (ctor sx-s 'e_var)))

@@ -1,0 +1,2 @@
+tests/checker/fail/type-refine-expr.sls:7:9: error: this expression has type number, but a test was expected (a bool or an opt)
+tests/checker/fail/type-refine-expr.sls:10:26: error: this expression has type opt(pair(α, β)), but pair(γ, δ) was expected

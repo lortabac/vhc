@@ -567,6 +567,203 @@ pair(number, number) → β was expected")
 (check-equal! "not as a value: an opt" '("f : list(pair(number, α)) → bool")
               (types-of "(define (f al) (let ([t not]) (t (assv 1 al))))" '(f)))
 
+;;; Refinement
+
+;; The types of names and the diags of body, with (vhc std). Raises
+;; when a local, refined or set_local fact is left.
+(define (refine-of body names)
+  (let ([r (run-std body names)])
+    (when (caddr r) (error 'refine-of "a local fact left" body))
+    (list (car r) (cadr r))))
+
+;; The not_a_test diag for a number at pos.
+(define (not-test-at pos)
+  (list (string-append pos ": " not-test-number)))
+
+;; The some's opt_elem lands on the test's B: the join on B.
+(check-equal! "refine: the join on B" '(("f : opt(α) → opt(α)") ())
+              (refine-of "(define (f x) (if x (some x) none))" '(f)))
+(check-equal! "refine: if" '(("f : opt(number) → number") ())
+              (refine-of "(define f (lambda (x) (if x (+ x 1) 0)))" '(f)))
+(check-equal! "refine: a bool" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (if x (eq? x #t) #f))" '(f)))
+(check-equal! "refine: not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (not x) 0 (+ x 1)))" '(f)))
+(check-equal! "refine: not not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (not (not x)) (+ x 1) 0))" '(f)))
+(check-equal! "refine: and" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f x y) (if (and x y) (+ x y) 0))" '(f)))
+(check-equal! "refine: or of nots" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f x y) (if (or (not x) (not y)) 0 (+ x y)))" '(f)))
+(check-equal! "refine: an or arg sees the fails before it"
+              '(("f : opt(number) (number → bool) → number") ())
+              (refine-of "(define (f x p) (if (or (not x) (p x)) 0 (+ x 1)))" '(f)))
+(check-equal! "refine: an and arg sees the holds before it"
+              '(("f : opt(symbol) → number") ())
+              (refine-of "(define (f x) (if (and x (eq? x 'a)) 1 0))" '(f)))
+(check-equal! "refine: (and x)" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (and x) (+ x 1) 0))" '(f)))
+;; An or holds nothing.
+(check-equal! "refine: (or x)"
+              (list '("f : number → number") (not-test-at "2:23"))
+              (refine-of "(define (f x) (if (or x) (+ x 1) 0))" '(f)))
+(check-equal! "refine: and as a value, args refined"
+              '(("f : opt(number) → bool") ())
+              (refine-of "(define (f x) (and x (some (+ x 1))))" '(f)))
+(check-equal! "refine: the fail side of a variable refines nothing"
+              (list '("f : number → number") (not-test-at "2:19"))
+              (refine-of "(define (f x) (if x 0 (+ x 1)))" '(f)))
+
+;; cond and guard.
+(check-equal! "refine: cond, an earlier clause failed"
+              '(("f : opt(number) → number") ())
+              (refine-of "(define (f ty) (cond [(not ty) 0] [else (+ ty 1)]))" '(f)))
+(check-equal! "refine: cond, a clause body" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (cond [x (+ x 1)] [else 0]))" '(f)))
+(check-equal! "refine: cond, two earlier clauses"
+              '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f a b) (cond [(not a) 0] [(not b) 1] [else (+ a b)]))"
+                         '(f)))
+;; k is refined in the assq arg, to a type nothing fixes: defaulted.
+(check-equal! "refine: cond =>, after a failed clause"
+              '(("f : bool list(pair(bool, number)) → number") ())
+              (refine-of "(define (f k al)
+                            (cond [(not k) 0] [(assq k al) => snd] [else 1]))"
+                         '(f)))
+(check-equal! "refine: guard clauses" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (guard (c [(not x) 0] [else (+ x 1)]) 1))" '(f)))
+(check-equal! "refine: a guard body is not under the clauses"
+              (list '("f : number → number") (not-test-at "2:31"))
+              (refine-of "(define (f x) (guard (c [(not x) 0]) (+ x 1)))" '(f)))
+
+;; when, unless, assert.
+(check-equal! "refine: when" '(("f : opt(number) box(number) → void") ())
+              (refine-of "(define (f x n) (when x (set-box! n (+ x 1))))" '(f)))
+(check-equal! "refine: unless body is not refined"
+              (list '("f : number → void") (not-test-at "2:23"))
+              (refine-of "(define (f x) (unless x (+ x 1)))" '(f)))
+(check-equal! "refine: unless not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (unless (not x) (+ x 1)) 0)" '(f)))
+(check-equal! "refine: a when's refinement ends with it"
+              (list '("f : number → number") (not-test-at "2:26"))
+              (refine-of "(define (f x) (when (not x) (display 1)) (+ x 1))" '(f)))
+(check-equal! "refine: assert, the rest of the body" '(("f : opt(pair(α, β)) → β") ())
+              (refine-of "(define (f b) (assert b) (snd b))" '(f)))
+(check-equal! "refine: assert in a begin ends with it"
+              '(("f : pair(α, β) → β")
+                ("2:30: this expression has type pair(α, β), but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f b) (begin (assert b) 1) (snd b))" '(f)))
+(check-equal! "refine: assert of an and" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f a b) (assert (and a b)) (+ a b))" '(f)))
+(check-equal! "refine: assert last" '(("f : bool → void") ())
+              (refine-of "(define (f x) (assert x))" '(f)))
+
+;; No leak.
+(check-equal! "refine: no leak after the if"
+              '(("f : opt(number) → number")
+                ("2:35: this expression has type opt(number), but number was expected"))
+              (refine-of "(define (f x) (if x (+ x 1) 0) (+ x 2))" '(f)))
+(check-equal! "refine: nested, both bool" '(("f : bool → number") ())
+              (refine-of "(define (f x) (if x (if x 1 2) 3))" '(f)))
+(check-equal! "refine: nested, both bool, as a value" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (if x (not x) #t))" '(f)))
+;; The inner test makes x an opt(number) where the outer test holds:
+;; an opt of an opt.
+(check-equal! "refine: nested, the inner test makes an opt of an opt"
+              '(("f : α → number")
+                ("2:19: opt(opt(number)) is not allowed: opt(number) can be #f"))
+              (refine-of "(define (f x) (if x (if x (+ x 1) 0) 0))" '(f)))
+(check-equal! "refine: a let in the arm shadows the tested name"
+              '(("f : bool number → number") ())
+              (refine-of "(define (f x y) (if x (let ([x y]) (+ x 1)) 0))" '(f)))
+(check-equal! "refine: an inner test that is not a variable"
+              '(("f : opt(number) → symbol") ())
+              (refine-of "(define (f x) (if x (if (eq? x 1) 'a 'b) 'c))" '(f)))
+(check-equal! "refine: in a lambda in the arm" '(("f : opt(number) → (() → number)") ())
+              (refine-of "(define (f x) (if x (lambda () (+ x 1)) (lambda () 0)))" '(f)))
+(check-equal! "refine: an error in the arm still pops"
+              '(("f : opt(string) → number")
+                ("2:45: this expression has type opt(string), but number was expected"))
+              (refine-of "(define (f x) (if x (string-length x) 0) (+ x 1))" '(f)))
+
+;; Calls and apply.
+(check-equal! "refine: a call of a refined local"
+              '(("f : opt(number → number) → number") ())
+              (refine-of "(define (f h) (if h (h 1) 0))" '(f)))
+;; The refined type is a variable: no rest signature.
+(check-equal! "refine: apply of a refined local"
+              '(("f : bool α → number")
+                ("2:31: apply needs a function with a rest parameter"))
+              (refine-of "(define (f h xs) (if h (apply h xs) 0))" '(f)))
+
+;; What is never refined.
+(check-equal! "refine: a set! local"
+              '(("f : α list(pair(α, β)) → number")
+                ("3:77: this expression has type opt(pair(α, β)), but pair(γ, δ) \
+was expected"))
+              (refine-of "(define (f k al)
+                            (let ([x (assq k al)]) (set! x none) (if x (snd x) 0)))"
+                         '(f)))
+(check-equal! "refine: a set! local, the set! after the test"
+              '(("f : α list(pair(α, β)) → number")
+                ("4:42: this expression has type opt(pair(α, β)), but pair(γ, δ) \
+was expected"))
+              (refine-of "(define (f k al)
+                            (let ([x (assq k al)])
+                              (if x (snd x) (begin (set! x (assq k al)) 0))))"
+                         '(f)))
+(check-equal! "refine: a set! local, the set! in a lambda"
+              (list '("f : number → number") (not-test-at "3:67"))
+              (refine-of "(define (f x)
+                            (let ([g (lambda () (set! x 1))]) (if x (+ x 1) 0)))"
+                         '(f)))
+(check-equal! "refine: a top-level name"
+              '(("t : opt(pair(symbol, number))" "f : () → number")
+                ("3:50: this expression has type opt(pair(symbol, number)), but \
+pair(α, β) was expected"))
+              (refine-of "(define t (assq 'a (list (pair 'a 1))))
+                          (define (f) (if t (snd t) 0))"
+                         '(t f)))
+(check-equal! "refine: not a variable"
+              (list '("f : list(number) → number") (not-test-at "2:20"))
+              (refine-of "(define (f xs) (if (car xs) (+ (car xs) 1) 0))" '(f)))
+(check-equal! "refine: a shaped local is tested only" '(("f : () → number") ())
+              (refine-of "(define (f)
+                            (let ([g (case-lambda [(a) a] [(a b) a])]) (if g 1 0)))"
+                         '(f)))
+
+;; STYLE.md shapes and limits.
+(check-equal! "refine: a bound assq" '(("f : α list(pair(α, number)) → number") ())
+              (refine-of "(define (f k al) (let ([b (assq k al)]) (if b (snd b) 0)))"
+                         '(f)))
+(check-equal! "refine: a bound assq, and" '(("f : α list(pair(α, number)) → number") ())
+              (refine-of "(define (f k al)
+                            (let ([b (assq k al)])
+                              (if (and b (eq? (fst b) k)) (snd b) 0)))"
+                         '(f)))
+(check-equal! "refine: lookup-all"
+              '(("f : list(α) list(pair(α, β)) → list(pair(α, β))") ())
+              (refine-of "(define (f names env)
+                            (let loop ([ns names] [acc '()])
+                              (cond
+                                [(null? ns) (reverse acc)]
+                                [else
+                                 (let ([v (assq (car ns) env)])
+                                   (loop (cdr ns) (if v (cons v acc) acc)))])))"
+                         '(f)))
+(check-equal! "refine: the opt->list limit" '(("opt->list : bool → list(bool)") ())
+              (refine-of "(define (opt->list x) (if x (list x) '()))" '(opt->list)))
+(check-equal! "refine: the order of a use and a test doesn't matter"
+              (list (list (string-append "2:27: " not-test-number))
+                    (list (string-append "2:19: " not-test-number)))
+              (list (cadr (refine-of "(define (f x) (+ x 1) (if x 2 3))" '()))
+                    (cadr (refine-of "(define (f x) (if x 2 3) (+ x 1))" '()))))
+(check-equal! "refine: no constraint left" '(#f 4)
+              (deferred-of "(define (f x y)
+                              (if (and x y) (+ x y) 0) (cond [(not x) 1] [else 2]))
+                            (define (g h) (if h (h 1) 0))"))
+
 ;;; set!, assert and parameters
 
 (check-equal! "set! of a local" '("f : () → number")

@@ -54,8 +54,8 @@ con_sig_of(_, _, R) <=> R = [].
 % after the library end, its types with " | " between), or "" when
 % there is none. A top's types share their variable names, a sig's
 % schemes are named one by one (as in the interface). any_local: is a
-% local fact left? any_open_res: is an open_res fact left?
-% any_deferred: is a deferred constraint or an opt_elem left?
+% local, refined or set_local fact left? any_open_res: is an open_res
+% fact left? any_deferred: is a deferred constraint or an opt_elem left?
 % deferred_count: how many deferred constraints the library posted.
 :- chr_constraint top_text_of(origin, symbol, string), any_local(bool),
                   any_open_res(bool), any_deferred(bool), deferred_count(int).
@@ -64,6 +64,8 @@ sig(O, N, Ss) \ top_text_of(O, N, S) <=>
     S is join(" | ", maplist(fun(T) -> ty_text(T) end, Ss)).
 top_text_of(_, _, S) <=> S = "".
 local(_, _) \ any_local(B) <=> B = true.
+refined(_, _) \ any_local(B) <=> B = true.
+set_local(_) \ any_local(B) <=> B = true.
 any_local(B) <=> B = false.
 open_res(_) \ any_open_res(B) <=> B = true.
 any_open_res(B) <=> B = false.

@@ -243,7 +243,8 @@
 
 % A group of top-level forms that depend on each other (spec §2.3,
 % Generalization). They are inferred together. See Note [Groups].
-:- chr_type group ---> group(tops :: list(at(top)), assigned :: list(symbol)).
+:- chr_type group ---> group(tops :: list(at(top)), assigned :: list(symbol),
+                             set_locals :: list(loc)).
 
 % Note [Groups]
 % (checker scc) splits a library's body into groups, the SCCs of the
@@ -254,6 +255,10 @@
 %   place in that order.
 % - assigned: the names defined by tops that some set! in the library
 %   targets, in the order they are defined.
+% - set_locals: the binder locs of the locals that some set! in the
+%   group's tops targets, in no order, maybe with repeats. A local
+%   lives in one top, so this is per group. infer.chr never refines
+%   them (Note [Refinement] there). --dump-groups doesn't print them.
 % - The tops are the library's own at(top) terms, not copies.
 % The library term doesn't hold its groups: a list of groups is a
 % separate value, made from the library.
