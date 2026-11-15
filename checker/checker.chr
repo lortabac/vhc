@@ -72,6 +72,7 @@ any_open_res(B) <=> B = false.
 test(_, _, _, _) \ any_deferred(B) <=> B = true.
 or_arg(_, _, _, _) \ any_deferred(B) <=> B = true.
 unquote(_, _, _, _) \ any_deferred(B) <=> B = true.
+value_of(_, _, _, _, _, _) \ any_deferred(B) <=> B = true.
 opt_elem(_, _) \ any_deferred(B) <=> B = true.
 any_deferred(B) <=> B = false.
 next_id(N) \ deferred_count(C) <=> C = N.

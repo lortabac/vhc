@@ -2,7 +2,6 @@
 ;;; §2.3), so the typechecker keeps it as a pass fixture. Some forms go
 ;;; against STYLE.md defaults on purpose (a top-level expression and
 ;;; set!, (sealed #f)): they are here to be covered.
-;;; The forms the typechecker can't take yet are in ../pending/.
 (library (tests checker pass forms)
   (export
     ;; Records

@@ -23,8 +23,9 @@
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
 % - test(Id, A, B, L), or_arg(Id, A, G, L), unquote(Id, A, F, L),
-%   opt_elem(T, L), next_id(N): the deferred constraints and the opt
-%   side conditions. See Note [Deferred constraints].
+%   value_of(Id, Src, Tys, K, A, L), opt_elem(T, L), next_id(N): the
+%   deferred constraints and the opt side conditions. See Note
+%   [Deferred constraints].
 % Imported names have sig and special facts (Note [Signature facts] in
 % sigs.chr).
 % Types are lists: one type per signature. A case-lambda has one per
@@ -40,9 +41,10 @@
 % and no_type_seen) are only ever partners of an event or of a step
 % (end_mono, grow_env, close_results, ...), so a wake-up of one finds
 % nothing and stops.
-% test, or_arg, unquote and opt_elem are the exception, on purpose:
-% their rules decide on the bindings, so they must run when a variable
-% gets bound. Their guards never wait (Note [Deferred constraints]).
+% test, or_arg, unquote, value_of and opt_elem are the exception, on
+% purpose: their rules decide on the bindings, so they must run when a
+% variable gets bound. Their guards never wait (Note [Deferred
+% constraints]).
 % Events like field_fixed and field_seen never stay: a rule with no
 % guard always removes them.
 %
@@ -83,19 +85,12 @@
 %   in unify.chr.
 %
 % Note [Holes]
-% Forms and uses not typed yet. A hole infers its children with _ (so
-% errors inside still show and every binder gets a local fact) and
-% leaves its own result alone: any type fits it. By the feature that
-% will close it:
-% - case with no keys (only else, or [() ...]): the scrutinee takes any
-%   type.
-% - value-of: a name with a rest type or several signatures used as a
-%   value (imported, own top or local).
-% - a special used as a value (but not), as in (map values xs).
+% What is not typed yet. A hole infers its children with _, so errors
+% inside still show and every binder gets a local fact.
+% - case with no keys (only else, or [() ...]): the scrutinee takes
+%   any type.
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
-% A hole as the whole value of a define that is not generalized (define
-% f +) leaves the name's type free: an unsolved_top at the library end.
 %
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
@@ -171,8 +166,8 @@
 % the test, or in a lambda inferred before); a top-level name (one
 % type for the whole library, and any group may set! it); an
 % expression that is not a variable (no binder; bind it first); a
-% local with a rest type or several types (its use is a hole). These
-% are tested only.
+% local with a rest type or several types (its use is a value_of).
+% These are tested only.
 %
 % Note [Deferred constraints]
 % A rule that needs a type not known yet posts a constraint with a
@@ -271,6 +266,34 @@
 % the other alternatives are constants, so it could only change the
 % default. If a use later binds A to datum or bool, the opt_elem
 % reports.
+% value_of(Id, Src, Tys, K, A, L): the name Src, with the types Tys
+% (schemes if K is tk_schemes, monos if tk_monos), used as a value of
+% type A at L. Tys has several types, or one with a rest. Posted after
+% A is unified with the context, so A is mostly known.
+% It picks by count, as a call does. Once A is a t_fun with N params
+% and no rest, it takes the first signature that takes N args
+% (first_fit). A rest one is widened to N params: its rest type is
+% repeated. Then A is unified with it (an instance, for a scheme), so a
+% mismatch is the plain one at the use.
+% No signature takes N: the no_fit message. A bound to anything else (a
+% number, a function with a rest): an error. A a variable: it waits.
+% Why by count and not by "the one that unifies": Scheme runs the
+% first clause that takes the count, so with overlapping clauses the
+% one that unifies may be one that never runs. Table signatures never
+% share a count, so for imports both give the same. And while A is a
+% variable every signature unifies, so unify could not decide earlier.
+% So a stored value_of has A unbound. With monos it also wakes on the
+% shape's variables: the rules see A unbound and it stays.
+% value_of has no default: its force is the error, and A stays free.
+% It waits for a later group only when A meets env: only A can decide
+% it. Then a mono shape's variables join env too, so the shaped name is
+% not generalized under it (less general, and rare: an own shaped name
+% used as a value in its own group, with a use type in env). Tys
+% meeting env alone does not make it wait: a scheme that holds an env
+% variable (a case-lambda reading a mono box) is still an error at its
+% group end when its count is not known.
+% A test on a shaped local posts a value_of and a test at one loc. Ties
+% in source order go by id, so the value_of is forced first.
 % To add a kind: one constraint with an Id and a loc, a new_K that takes
 % an id from next_id, one gather_K (==>), one wr_env_K and the force_K
 % rules in infer.chr, and one any_deferred rule in checker.chr. The
@@ -324,8 +347,8 @@
 %    adds them to env (grow_env) and waits for a later group or the
 %    library end. So does one that shares a variable with a waiting
 %    one: this is repeated until env stops growing. The others are
-%    defaulted, in source order (by loc). See Note [Deferred
-%    constraints].
+%    defaulted, in source order (by loc, then by id), and a value_of
+%    is an error instead. See Note [Deferred constraints].
 %    The defaults bind no env variable: a constraint that meets env
 %    waits, so env needs no refresh after this step.
 % 5. drop_opt_elems: an opt_elem whose variable is not in env is
@@ -358,8 +381,8 @@
 % Note [Library end]
 % library_end runs after the last group, in these steps:
 % 1. default_lib: every deferred constraint left (they all wait on env)
-%    is defaulted, in source order. So a test on a field or a mono top
-%    is decided before the field check.
+%    is defaulted, in source order (a value_of is an error instead). So
+%    a test on a field or a mono top is decided before the field check.
 % 2. drop_all_opt_elems: every opt_elem left is dropped.
 % 3. end_records: a record field whose type is not ground is an error
 %    at the field (unsolved_field).
@@ -447,11 +470,12 @@
 % the group need not stay shared: it is the same as two mutually
 % recursive defines.
 %
-% Used as a value, a name with a rest type or several signatures is a
-% hole (value-of, Note [Holes]). has_rest is false on a variable: a
-% plain name whose type is still unknown must be typed, not made a
-% hole. A set! of such a name is an error: its new value can't be
-% checked.
+% Used as a value, a name with a rest type or several signatures posts
+% a value_of (Note [Deferred constraints]): the use's count picks the
+% signature, as in a call. has_rest is false on a variable: a plain
+% name whose type is still unknown is typed, not made a value_of. A
+% special used as a value (but not, Note [Tests]) is an error. A set!
+% of a shaped name is an error: its new value can't be checked.
 %
 % (apply f a ... xs): f is a name with exactly one rest signature
 % τ1 ... τk σ* → ρ, k at most the number of a's, and every other
@@ -464,7 +488,7 @@
 % signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
                   refined/2, set_local/1, open_res/1, test/4, or_arg/4, unquote/4,
-                  opt_elem/2, next_id/1]).
+                  value_of/6, opt_elem/2, next_id/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -718,46 +742,50 @@ irec_nil @ iface_recs(_, [], Out) <=> Out = [].
 
 % infer(E, R): infer E, whose context expects the result R. See Note
 % [Expected results].
-% lookup_local(Binder, Loc, R), lookup_global(O, N, Src, Loc, R): a use
-% at Loc, as an event. Src is the source name, for messages.
+% lookup_local(Binder, Src, Loc, R), lookup_global(O, N, Src, Loc, R):
+% a use at Loc, as an event. Src is the source name, for messages.
 % instance(Scheme, T, Loc): T is a fresh copy of Scheme, used at Loc.
 % Each opt in T gets its side condition (Note [Opt side conditions] in
 % unify.chr). post_opt_elems(Ts, Loc): an opt_elem per element.
 % no_type_seen(O, N): "no type for N" was reported.
 :- chr_constraint infer(at(expr), res),
-                  lookup_local(loc, loc, res),
+                  lookup_local(loc, symbol, loc, res),
                   lookup_global(origin, symbol, symbol, loc, res),
                   instance(ty, ty, loc),
                   post_opt_elems(list(ty), loc),
                   no_type_seen(origin, symbol).
 
-var_local @ infer(at(L, e_var(_, ref_local(B))), R) <=> lookup_local(B, L, R).
+var_local @ infer(at(L, e_var(Src, ref_local(B))), R) <=> lookup_local(B, Src, L, R).
 var_global @ infer(at(L, e_var(Src, ref_global(O, N))), R) <=>
     lookup_global(O, N, Src, L, R).
 
 % A refined local: see Note [Refinement].
-ref_hit @ refined(B, [T | _]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
-local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> not(has_rest(T)) |
+ref_hit @ refined(B, [T | _]) \ lookup_local(B, _, L, R) <=> unify_res(R, one(T), L).
+local_hit @ local(B, [T]) \ lookup_local(B, _, L, R) <=> not(has_rest(T)) |
     unify_res(R, one(T), L).
-% A hole: see Note [Argument counts].
-local_hole @ local(B, _) \ lookup_local(B, _, _) <=> true.
-local_lost @ lookup_local(_, _, _) <=> panic("infer: a local ref with no local fact").
+% A shaped name as a value: see Note [Argument counts]. R first, so a
+% known context decides the value_of when it is posted.
+local_shaped @ local(B, Tys) \ lookup_local(B, Src, L, R) <=>
+    RA = one(A), unify_res(R, RA, L), new_value_of(Src, Tys, tk_monos, A, L).
+local_lost @ lookup_local(_, _, _, _) <=> panic("infer: a local ref with no local fact").
 
 global_top @ top(O, N, _, [T]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(T)) |
     unify_res(R, one(T), L).
-% A hole: see Note [Argument counts].
-global_top_hole @ top(O, N, _, _) \ lookup_global(O, N, _, _, _) <=> true.
+global_top_shaped @ top(O, N, _, Tys) \ lookup_global(O, N, Src, L, R) <=>
+    RA = one(A), unify_res(R, RA, L), new_value_of(Src, Tys, tk_monos, A, L).
 % A record name as a value: see Note [Records].
 global_record @ rec_name(O, N, Role) \ lookup_global(O, N, _, L, R) <=>
     role_seen(O, Role, L), unify_res(R, one(role_type(O, Role)), L).
 global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) |
     instance(S, T, L), unify_res(R, one(T), L).
-% Holes: the use gets no type, and no diag. See Note [Holes].
-global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
+global_shaped @ sig(O, N, Ss) \ lookup_global(O, N, Src, L, R) <=>
+    RA = one(A), unify_res(R, RA, L), new_value_of(Src, Ss, tk_schemes, A, L).
 % not as a value: see Note [Tests].
 not_value @ special(O, N, sk_not) \ lookup_global(O, N, _, L, R) <=>
     new_test(A, _, L), unify_res(R, one(t_fun([A], t_no_rest, one(t_bool))), L).
-global_special @ special(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
+% Any other special: an error, and R is left alone.
+special_value @ special(O, N, _) \ lookup_global(O, N, Src, L, _) <=>
+    report(special_value_diag(L, Src)).
 global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_none @ lookup_global(O, N, Src, L, _) <=>
     no_type_seen(O, N), report(no_type_diag(L, Src)).
@@ -1373,7 +1401,7 @@ tv_refined @ refined(B, [T | _]) \ test_var(B, _, L, H, F) <=>
     new_test(T, B2, L), H = [refine(B, B2)], F = [].
 tv_one @ local(B, [T]) \ test_var(B, _, L, H, F) <=> not(has_rest(T)) |
     new_test(T, B2, L), H = [refine(B, B2)], F = [].
-% A shaped local: tested only, its use is a hole.
+% A shaped local: tested only, its use is a value_of.
 tv_other @ test_var(B, Src, L, H, F) <=>
     plain_test(at(L, e_var(Src, ref_local(B)))), H = [], F = [].
 
@@ -1517,6 +1545,12 @@ else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
 % unquote(Id, A, F, Loc): an unquote of type A at Loc, the loc of the
 % unquoted expression. F is the form, for the message.
 % new_unquote(A, F, Loc): post an unquote, taking the next id.
+% value_of(Id, Src, Tys, K, A, Loc): the name Src with the types Tys of
+% kind K, used as a value of type A at Loc.
+% new_value_of(Src, Tys, K, A, Loc): post a value_of, taking the next
+% id.
+% value_at(K, T, N, A, Loc): use the signature T of kind K at N fixed
+% params as A.
 % uq_form: ,x (uq_one), ,@x (uq_splice), ,x after a dot (uq_tail), and
 % the element of a list after a dot (uq_tail_list).
 :- chr_type uq_form ---> uq_one ; uq_splice ; uq_tail ; uq_tail_list.
@@ -1528,7 +1562,10 @@ else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
                   or_arg(int, ty, ty, loc),
                   new_or_arg(ty, ty, loc),
                   unquote(int, ty, uq_form, loc),
-                  new_unquote(ty, uq_form, loc).
+                  new_unquote(ty, uq_form, loc),
+                  value_of(int, symbol, list(ty), tys_kind, ty, loc),
+                  new_value_of(symbol, list(ty), tys_kind, ty, loc),
+                  value_at(tys_kind, ty, int, ty, loc).
 
 nt @ next_id(N), new_test(A, B, L) <=> M is N + 1, next_id(M), test(N, A, B, L).
 nt_lost @ new_test(_, _, _) <=> panic("infer: new_test with no next_id fact").
@@ -1536,6 +1573,10 @@ noa @ next_id(N), new_or_arg(A, G, L) <=> M is N + 1, next_id(M), or_arg(N, A, G
 noa_lost @ new_or_arg(_, _, _) <=> panic("infer: new_or_arg with no next_id fact").
 nu @ next_id(N), new_unquote(A, F, L) <=> M is N + 1, next_id(M), unquote(N, A, F, L).
 nu_lost @ new_unquote(_, _, _) <=> panic("infer: new_unquote with no next_id fact").
+nvo @ next_id(N), new_value_of(S, Tys, K, A, L) <=>
+    M is N + 1, next_id(M), value_of(N, S, Tys, K, A, L).
+nvo_lost @ new_value_of(_, _, _, _, _) <=>
+    panic("infer: new_value_of with no next_id fact").
 
 % The alternatives: 1. A = B = bool. 2. A = opt(B). No guard binds:
 % each alternative is checked with unifiable_with_occurs_check, so the
@@ -1588,6 +1629,23 @@ uq_list_tail @ unquote(Id, t_list(V), uq_tail, L) <=> unquote(Id, V, uq_tail_lis
 uq_ok @ unquote(_, A, _, _) <=> nonvar(A), unquote_ok(A) | true.
 uq_bad @ unquote(_, A, F, L) <=> nonvar(A) | report(unquote_diag(L, A, F)).
 
+% value_of picks by count: see Note [Deferred constraints]. A function
+% with N fixed params: the first signature that takes N args.
+vo_fit @ value_of(_, _, Tys, K, A, L) <=> fixed_fun(A), fits_any(Tys, fun_count(A)) |
+    N is fun_count(A),
+    value_at(K, first_fit(Tys, N), N, A, L).
+% No signature takes N.
+vo_count @ value_of(_, Src, Tys, _, A, L) <=> fixed_fun(A) |
+    report(no_fit_diag(L, Src, Tys, fun_count(A))).
+% Not a function, or a function with a rest. Else A is a variable: it
+% waits.
+vo_bad @ value_of(_, Src, Tys, K, A, L) <=> nonvar(A) |
+    report(value_type_diag(L, Src, Tys, K, A)).
+
+va_scheme @ value_at(tk_schemes, S, N, A, L) <=>
+    instance(S, T, L), W is widen(T, N), unify(A, W, L).
+va_mono @ value_at(tk_monos, T, N, A, L) <=> W is widen(T, N), unify(A, W, L).
+
 % default_group, default_lib: the defaulting steps of group_end and
 % library_end. See Note [Group end] and Note [Library end].
 % gather: collect the id and loc of each deferred constraint into
@@ -1623,6 +1681,7 @@ dl @ default_lib <=> pending([]), gather, start_force.
 gather_test @ gather, test(Id, _, _, L) ==> add(Id, L).
 gather_or @ gather, or_arg(Id, _, _, L) ==> add(Id, L).
 gather_uq @ gather, unquote(Id, _, _, L) ==> add(Id, L).
+gather_vo @ gather, value_of(Id, _, _, _, _, L) ==> add(Id, L).
 add @ add(Id, L), pending(Ds) <=> pending([dkey(Id, L) | Ds]).
 add_lost @ add(_, _) <=> panic("infer: add with no pending fact").
 
@@ -1639,6 +1698,13 @@ wr_env_or @ env(Vs), or_arg(Id, A, G, _) \ wait_round([dkey(Id, _) | Ds], Keep, 
 wr_env_uq @ env(Vs), unquote(Id, A, _, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
     meets_env(Vs, [A]) |
     grow_env([A]), wait_round(Ds, Keep, true).
+% Only A decides it, so only A makes it wait. Monos: the shape's
+% variables join env too, so the shaped name is not generalized over a
+% variable this value_of may still bind.
+wr_env_vo @ env(Vs), value_of(Id, _, Tys, _, A, _) \
+            wait_round([dkey(Id, _) | Ds], Keep, _) <=>
+    meets_env(Vs, [A]) |
+    grow_env([A | Tys]), wait_round(Ds, Keep, true).
 wr_keep @ wait_round([D | Ds], Keep, G) <=> wait_round(Ds, [D | Keep], G).
 wr_again @ wait_round([], Keep, true) <=> wait_round(Keep, [], false).
 wr_done @ wait_round([], Keep, false) <=> force_all(sort_by_loc(Keep)).
@@ -1660,6 +1726,9 @@ force_or_opt @ or_arg(Id, A, G, L), force(Id) <=> test_opt_ok(A, G) |
 % datum and bool can be #f.
 force_uq_sym @ opt_elem(A, _) \ unquote(Id, A, _, _), force(Id) <=> A = t_symbol.
 force_uq @ unquote(Id, A, _, _), force(Id) <=> A = t_datum.
+% value_of has no default: an error, and A stays free.
+force_vo @ value_of(Id, Src, Tys, K, _, L), force(Id) <=>
+    report(value_open_diag(L, Src, Tys, K)).
 % Gone: an earlier force decided it.
 force_gone @ force(_) <=> true.
 
@@ -1850,7 +1919,16 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (or_arg_msg(ty, list(string)) -> string),
     (unquote_ok(ty) -> bool),
     (unquote_diag(loc, ty, uq_form) -> diag),
-    (unquote_msg(uq_form, string) -> string).
+    (unquote_msg(uq_form, string) -> string),
+    (fixed_fun(ty) -> bool),
+    (fun_count(ty) -> int),
+    (widen(ty, int) -> ty),
+    (copies(int, ty) -> list(ty)),
+    (vo_sigs_text(tys_kind, list(ty)) -> string),
+    (value_open_diag(loc, symbol, list(ty), tys_kind) -> diag),
+    (value_type_diag(loc, symbol, list(ty), tys_kind, ty) -> diag),
+    (value_type_msg(symbol, list(string)) -> string),
+    (special_value_diag(loc, symbol) -> diag).
 
 % [T] for each T.
 singles([]) -> [].
@@ -2171,10 +2249,12 @@ opt_elems_res(many(Ts)) -> opt_elems_list(Ts).
 % Does a variable of Ts appear in the env list Vs?
 meets_env(Vs, Ts) -> any(fun(V) -> member(V, Vs) end, term_variables(Ts)).
 
-% In source order: by line, then col. All in one file.
+% In source order: by line, then col, then id. All in one file.
 sort_by_loc(Ds) -> sort_by(fun(X, Y) -> dkey_before(X, Y) end, Ds).
 
 dkey_before(dkey(_, loc(_, L1, _)), dkey(_, loc(_, L2, _))) when L1 < L2 -> true.
+dkey_before(dkey(I1, loc(_, L1, C1)), dkey(I2, loc(_, L2, C2))) when L1 == L2, C1 == C2 ->
+    I1 < I2.
 dkey_before(dkey(_, loc(_, L1, C1)), dkey(_, loc(_, L2, C2))) when L1 == L2 -> C1 < C2.
 dkey_before(_, _) -> false.
 
@@ -2252,3 +2332,56 @@ unquote_msg(uq_tail, T) ->
     cat(["this expression has type ", T, ", but unquote after a dot takes a ",
          "datum, symbol, number, string, char or bool, or a list of one of them"]).
 unquote_msg(_, _) -> panic("infer: unquote_msg of an element form").
+
+% Is T a function with no rest? False on a variable, so this is total.
+fixed_fun(T) when var(T) -> false.
+fixed_fun(t_fun(_, R, _)) -> R == t_no_rest.
+fixed_fun(_) -> false.
+
+% The param count of a t_fun.
+fun_count(t_fun(Ps, _, _)) -> length(Ps).
+fun_count(_) -> panic("infer: fun_count of a type that is not a t_fun").
+
+% A signature at N fixed params: a rest one gets its rest type N - k
+% more times. N is at least k (first_fit).
+widen(t_fun(Ps, t_rest(E), R), N) ->
+    t_fun(append(Ps, copies(N - length(Ps), E)), t_no_rest, R).
+widen(T, _) -> T.
+
+% N times T.
+copies(0, _) -> [].
+copies(N, T) -> [T | copies(N - 1, T)].
+
+% The signatures of a value_of, " | " between them. Schemes one by one,
+% as the interface prints them. Monos together: a shared variable has
+% one name.
+vo_sigs_text(tk_schemes, Tys) -> sigs_text(Tys).
+vo_sigs_text(tk_monos, Tys) -> join(" | ", tys_text(Tys)).
+
+% A value_of still open at its group end or the library end.
+value_open_diag(L, Src, [T], K) ->
+    diag(error, L, bad_value_of,
+         cat([symbol_text(Src), " has a rest parameter, and this use does not say ",
+              "how many arguments it takes: ", vo_sigs_text(K, [T])]),
+         []).
+value_open_diag(L, Src, Tys, K) ->
+    diag(error, L, bad_value_of,
+         cat([symbol_text(Src), " has several signatures, and this use does not say ",
+              "which: ", vo_sigs_text(K, Tys)]),
+         []).
+
+% A value_of whose use type A is not a function with no rest. A and
+% the signatures are named together, so a shared variable has one name.
+value_type_diag(L, Src, Tys, _, A) ->
+    diag(error, L, bad_value_of, value_type_msg(Src, tys_text([A | Tys])), []).
+
+% The texts: the use type first, then the signatures.
+value_type_msg(Src, [A | Ts]) ->
+    cat(["no signature of ", symbol_text(Src), " has type ", A, ": it has ",
+         join(" | ", Ts)]).
+value_type_msg(_, []) -> panic("infer: value_type_msg of nothing").
+
+% A special (but not) used as a value.
+special_value_diag(L, Src) ->
+    diag(error, L, special_value, cat([symbol_text(Src), " cannot be used as a value"]),
+         []).

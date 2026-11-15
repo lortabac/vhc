@@ -390,8 +390,8 @@ was expected")
                          (define (push x) (set-box! t (cons x (unbox t))))
                          (push 'a)"
                         '(t push)))
-;; make-eq-hashtable has two sigs: t is a hole, then a hashtable. So
-;; env must be refreshed before put is generalized.
+;; t's type is a variable at first, then a hashtable. So env must be
+;; refreshed before put is generalized.
 (check-equal! "env is refreshed at group end"
               '("t : hashtable(symbol, number)" "put : symbol → void")
               (types-of "(define t (make-eq-hashtable))
@@ -893,7 +893,10 @@ pair(α, β) was expected"))
 (check-equal! "refine: not a variable"
               (list '("f : list(number) → number") (not-test-at "2:20"))
               (refine-of "(define (f xs) (if (car xs) (+ (car xs) 1) 0))" '(f)))
-(check-equal! "refine: a shaped local is tested only" '(("f : () → number") ())
+(check-equal! "refine: a test on a shaped local posts a value-of"
+              '(("f : () → number")
+                ("3:76: g has several signatures, and this use does not say which: \
+α → α | β γ → β"))
               (refine-of "(define (f)
                             (let ([g (case-lambda [(a) a] [(a b) a])]) (if g 1 0)))"
                          '(f)))
@@ -1382,11 +1385,11 @@ the result of the or has type bool"))
                          (define (k) (lambda () (k)))
                          (define (m x) (if x m (lambda (y) 1)))"))
 
+(check-equal! "top-level expression" '()
+              (diags-of "(define x 1) (string-length \"a\")"))
+
 ;;; Holes
 
-(check-equal! "holes: no diag" '()
-              (diags-of "(define (g x . r) (car r) (string-length x))
-                         (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 (check-equal! "match: arms share the result, vars at depth" '("f : α → number")
               (car (run-with real-facts "(chezscheme) (vhc std) (vhc match)"
                              "(define (f xs)
@@ -1396,21 +1399,14 @@ the result of the or has type bool"))
               '("2:39: this expression has type string, but number was expected")
               (cadr (run-with real-facts "(chezscheme) (vhc match)"
                               "(define (f xs) (match xs [() 0] [else \"a\"]))" '())))
-(check-equal! "specials: no diag" '()
-              (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))
-                         (define (v) values)"))
-(check-equal! "rest prim as a value: a hole" '("f : () → α")
-              (types-of "(define (f) +)" '(f)))
-;; A hole as the whole value of a define that is not generalized.
-(check-equal! "a hole as a mono value is not solved"
-              '("2:9: the type of f, α, is not solved by the end of the library")
-              (diags-of "(define f +)"))
-(check-equal! "top-level expression" '()
-              (diags-of "(define x 1) (string-length \"a\")"))
 
 ;;; Argument counts
 
 (define area "(define area (case-lambda [(w) (* w w)] [(w h) (* w h)]))\n")
+
+(check-equal! "shaped defines: no diag" '()
+              (diags-of "(define (g x . r) (car r) (string-length x))
+                         (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 
 ;; Shapes and clauses.
 (check-equal! "case-lambda: one type per clause"
@@ -1515,20 +1511,149 @@ expected")
                 "3:9: the type of x, α, is not solved by the end of the library")
               (diags-of (string-append area "(define x (area 1 2 3))")))
 
-;; Values.
-(check-equal! "several signatures as a value: a hole" '("f : () → α")
-              (types-of "(define (f) map)" '(f)))
-(check-equal! "own shaped names as values: holes" '()
+;;; value-of
+
+(check-equal! "several signatures as a value: open at group end"
+              '("2:13: map has several signatures, and this use does not say which: \
+(α → β) list(α) → list(β) | (α β → γ) list(α) list(β) → list(γ) | \
+(α β γ → δ) list(α) list(β) list(γ) → list(δ)")
+              (diags-of "(define (f) map)"))
+(check-equal! "own shaped names as values: open at group end"
+              '("4:39: area has several signatures, and this use does not say which: \
+number → number | number number → number"
+                "4:44: r has a rest parameter, and this use does not say how many \
+arguments it takes: α* → list(α)"
+                "4:72: h has a rest parameter, and this use does not say how many \
+arguments it takes: α* → list(α)")
               (diags-of (string-append
                          area
                          "(define (r . xs) xs)
                           (define (f) area r (let ([h (lambda xs xs)]) h))")))
 ;; g's type is still a variable when f uses it as a value: it must be
-;; typed, not taken for a rest name (a hole would give no diag).
+;; typed, not taken for a rest name (a value-of would give another
+;; diag).
 (check-equal! "a group member as a value before its define"
               '("3:44: this expression has type number, but string was expected")
               (diags-of "(define (f) (let ([h g]) (string-length (h 1))))
                          (define (g x) (f) x)"))
+
+;; By count: types.
+(check-equal! "value-of: + at fold-left" '("f : list(number) → number")
+              (types-of "(define (f xs) (fold-left + 0 xs))" '(f)))
+(check-equal! "value-of: < at sort" '("f : list(number) → list(number)")
+              (types-of "(define (f xs) (sort < xs))" '(f)))
+(check-equal! "value-of: display's 1-arg sig" '("f : list(α) → void")
+              (types-of "(define (f xs) (for-each display xs))" '(f)))
+(check-equal! "value-of: display's 2-arg sig"
+              '("f : list(α) list(textual_port) → void")
+              (types-of "(define (f xs ps) (for-each display xs ps))" '(f)))
+(check-equal! "value-of: own case-lambda" '("f : list(number) → list(number)")
+              (types-of (string-append area "(define (f ws) (map area ws))") '(f)))
+(check-equal! "value-of: local case-lambda picks its clause" '("f : list(α) → list(α)")
+              (types-of "(define (f xs)
+                           (let ([h (case-lambda [(x) x] [(x y) y])]) (map h xs)))"
+                        '(f)))
+(check-equal! "value-of: rest lambda at 2 args" '("t : list(number) → number")
+              (types-of "(define (add . xs) (apply + xs))
+                         (define (t xs) (fold-left add 0 xs))"
+                        '(t)))
+(check-equal! "value-of: apply is not a value-of" '("f : list(number) → number")
+              (types-of "(define (f xs) (apply + xs))" '(f)))
+(check-equal! "value-of: overlap takes the first clause" '("f : list(α) → list(number)")
+              (types-of "(define h (case-lambda [(x) 1] [(x) \"a\"]))
+                         (define (f xs) (map h xs))"
+                        '(f)))
+(check-equal! "value-of: decided later in the group" '("f : () → number")
+              (types-of (string-append area "(define (f) (let ([h area]) (h 1)))") '(f)))
+(check-equal! "value-of: decided by a later group" '("g : number number → number")
+              (types-of "(define g +) (define (k) (g 1 2))" '(g)))
+(check-equal! "value-of: in an if" '("f : bool → number")
+              (types-of "(define (f c) ((if c + -) 1 2))" '(f)))
+(check-equal! "value-of: not is still a test" '("f : () → (bool → bool)")
+              (types-of "(define (f) not)" '(f)))
+(check-equal! "value-of: a 2-sig name with an opt result"
+              '("f : list(string) → list(opt(number))")
+              (types-of "(define (f xs) (map string->number xs))" '(f)))
+(let ([r (run "(define cl (case-lambda [(x) x] [(x y) (map cl (list x))]))" '(cl))])
+  (check-equal! "value-of: own shaped name in its own group"
+                '(("cl : α → α | α β → list(α)") ())
+                (list (car r) (cadr r)))
+  (check-equal! "value-of: own shaped name in its own group: no local left" #f (caddr r)))
+
+;; Errors.
+(check-equal! "value-of: the picked clause does not unify"
+              '("3:23: this expression has type list(string), but list(number) was \
+expected")
+              (diags-of (string-append area "(define (f) (map area (list \"a\")))")))
+(check-equal! "value-of: no signature takes the count"
+              '("3:21: no signature of area takes 3 arguments: it takes 1 or 2")
+              (diags-of (string-append area "(define (f xs) (map area xs xs xs))")))
+(check-equal! "value-of: not a function"
+              '("3:16: no signature of area has type number: it has number → number | \
+number number → number")
+              (diags-of (string-append area "(define (f) (+ area 1))")))
+(check-equal! "value-of: several signatures, open at group end"
+              '("3:13: area has several signatures, and this use does not say which: \
+number → number | number number → number")
+              (diags-of (string-append area "(define (f) area)")))
+(check-equal! "value-of: a rest signature, open at group end"
+              '("2:13: + has a rest parameter, and this use does not say how many \
+arguments it takes: number* → number")
+              (diags-of "(define (f) +)"))
+(check-equal! "value-of: open at the library end, then unsolved"
+              '("3:11: area has several signatures, and this use does not say which: \
+number → number | number number → number"
+                "3:9: the type of g, α, is not solved by the end of the library")
+              (diags-of (string-append area "(define g area)")))
+(check-equal! "value-of: the count is never known"
+              '("2:18: + has a rest parameter, and this use does not say how many \
+arguments it takes: number* → number")
+              (diags-of "(define (f g) (g +))"))
+(check-equal! "value-of: specials are not values"
+              '("2:21: values cannot be used as a value"
+                "3:46: error cannot be used as a value"
+                "4:38: format cannot be used as a value")
+              (diags-of "(define (f xs) (map values xs))
+                         (define (g xs) (map error xs))
+                         (define (v) format)"))
+(check-equal! "value-of: no deferred left after an error" '(#f 1)
+              (deferred-of (string-append area "(define (f) area)")))
+(check-equal! "specials: calls, no diag" '()
+              (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))"))
+(check-equal! "value-of: a special as a mono value is not solved either"
+              '("2:11: values cannot be used as a value"
+                "2:9: the type of v, α, is not solved by the end of the library")
+              (diags-of "(define v values)"))
+(check-equal! "value-of: not a function, schemes and use type named together"
+              '("2:18: no signature of map has type list(ε): it has \
+(α → β) list(α) → list(β) | (α β → γ) list(α) list(β) → list(γ) | \
+(α β γ → δ) list(α) list(β) list(γ) → list(δ)")
+              (diags-of "(define (f) (car map))"))
+
+;; More counts.
+(check-equal! "value-of: one import at two counts in one function"
+              '("f : list(number) list(number) → list(list(number))")
+              (types-of "(define (f xs ys) (list (map + xs) (map + xs ys)))" '(f)))
+(check-equal! "value-of: a rest with fixed params widened to 3"
+              '("k : list(number) list(number) list(number) → list(number)")
+              (types-of "(define (sf a . xs) (fold-left + a xs))
+                         (define (k xs ys zs) (map sf xs ys zs))"
+                        '(k)))
+(check-equal! "value-of: a rest clause before a fixed one" '("k : () → list(number)")
+              (types-of "(define (k) (let ([x (case-lambda [xs 1] [(x) \"a\"])])
+                                       (map x (list 1))))"
+                        '(k)))
+;; The signatures of cl hold b's env variable, but the use type at q
+;; does not meet env: an error at q's group end, and s and s2 are fine.
+(check-equal! "value-of: signatures in env do not make it wait"
+              '("4:43: cl has several signatures, and this use does not say which: \
+() → list(α) | α → α")
+              (diags-of "(define b (box '()))
+                         (define cl (case-lambda [() (unbox b)] [(x) x]))
+                         (define (q k) (k cl))
+                         (define (s) (q (lambda (h) (h 1))))
+                         (define (s2) (q (lambda (h) (h))))
+                         (define (r) (set-box! b (list 1)))"))
 
 ;; apply.
 (check-equal! "apply: a rest prim" '("f : list(string) → string")

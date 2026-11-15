@@ -1,5 +1,6 @@
 ;;; Uses shared.sls: takes its values apart with let-values, calls its
-;;; case-lambda and rest function, uses its record, and guards a call.
+;;; case-lambda and rest function and uses them as values, uses its
+;;; record, and guards a call.
 (library (tests checker pass shared-user)
   (export run)
   (import (chezscheme) (tests checker pass shared))
@@ -15,6 +16,7 @@
       (+ (length neg) (length pos)
          (area 2) (area 2 3)
          (sum-all) (sum-all 1 2) (apply sum-all 1 (list 2))
+         (length (map area (list 1 2))) (fold-left sum-all 0 (list 1 2))
          (stack-size (push-two))
          (length (stack-items (push-two)))
          (string-length (top-name (push-two)))
