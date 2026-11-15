@@ -1,0 +1,13 @@
+find-binding : symbol list(binding) → opt(binding)
+find-x : () → opt(binding)
+lookup-type : list(pair(α, β)) α → pair(α, β)
+type-or-error : list(pair(α, β)) α → pair(α, β)
+lookup-value : list(pair(α, β)) α → β
+lookup-all : list(α) list(pair(α, β)) → list(pair(α, β))
+value-or-zero : list(pair(α, number)) α → number
+add-if-found : list(pair(α, number)) α box(number) → void
+small? : opt(number) (number → bool) → number
+is-a? : opt(symbol) → bool
+wrap : opt(α) → opt(α)
+call-or-zero : opt(number → number) → number
+record binding = (name : symbol)

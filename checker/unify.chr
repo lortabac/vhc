@@ -24,20 +24,37 @@
 % then. Later bindings don't change the text.
 %
 % Note [Opt side conditions]
-% instantiate is the one place where a scheme becomes a type. A check
-% that must see every use of a scheme (like the opt(τ) conditions of
-% spec 2.3) goes there. instantiate is a function and can't tell
-% constraints, so such a check goes at its call site.
-% The second place where an opt type is made: the [e => f] rule
-% (cc_arrow in infer.chr) builds an opt(τ) of its own.
-% An opt can also reach a type by unification (a field or a mono
-% top's variable bound to it). That needs no third hook: its check
-% was posted where the opt was made.
+% Spec 2.3: in an opt(τ), τ is never a type that can be #f (bool,
+% opt(...), datum, any). Each opt(τ) made gets one fact opt_elem(τ, L)
+% (infer.chr), L the loc where it was made. It reports
+% "opt(τ) is not allowed: τ can be #f" (code bad_opt) at L when τ is or
+% becomes one of those, and goes when τ becomes anything else. While τ
+% is a variable it waits.
+% Where an opt is made, so where an opt_elem is posted:
+% - instance/3 in infer.chr, for each opt in the instantiated type,
+%   nested ones too. instantiate is the one place where a scheme becomes
+%   a type, but it is a function and can't tell constraints, so the
+%   facts are told by instance/3, at the use's loc;
+% - the [e => f] rule (cc_arrow), which builds an opt(τ) of its own;
+% - a test that takes its opt alternative (A = opt(B)), and an or_arg
+%   that takes its alt 2 (A = opt(G)), when A was a variable.
+% An opt can also reach a type by unification (a field or a mono top's
+% variable bound to it). That needs no other site: its fact was posted
+% where the opt was made.
+% Two join rules with test drop the test's bool alternative when an
+% opt_elem holds its A or its B, and two with or_arg apply its alt 2
+% when an opt_elem holds its A or its G (Note [Deferred constraints] in
+% infer.chr). Both are stored facts: whichever comes second finds the
+% first. Same idea as the guard evidence of YCHR's
+% docs/reference/type-system.md.
+% The condition is not kept in schemes: at its group end an opt_elem
+% whose variable is not in env is dropped, and at the library end all
+% are.
 :- module(unify, [
     unify/3, unify_res/3, report/1, collect/1,
     fun instantiate/1, fun generalize/2, fun close_scheme/1, fun close_types/1,
     fun vars_not_in/2, fun fresh_vars/1,
-    fun arg_count_diag/3
+    fun arg_count_diag/3, fun mismatch_diag/3
 ]).
 :- use_module(scheme).
 :- use_module(sx).

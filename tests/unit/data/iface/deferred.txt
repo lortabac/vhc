@@ -1,0 +1,5 @@
+lookup : α list(pair(α, β)) → opt(pair(α, β))
+area : number → number | number number → number
+syms : list(symbol)
+gen : datum → datum
+after-live : list(symbol) → list(symbol)

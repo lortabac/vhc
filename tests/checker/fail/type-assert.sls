@@ -1,4 +1,4 @@
-;;; The arg of assert is a bool.
+;;; The arg of assert is a test.
 (library (tests checker fail type-assert)
   (export f)
   (import (chezscheme))

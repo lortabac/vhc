@@ -1,0 +1,1 @@
+tests/checker/fail/type-filter-memq.sls:7:25: error: this expression has type opt(list(α)), but bool was expected

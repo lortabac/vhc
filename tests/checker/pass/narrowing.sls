@@ -1,8 +1,6 @@
-;;; Forms of the checked subset that need opt narrowing or typed
-;;; quotes: cond's =>, or as a value, assert, => in a guard, and quoted
-;;; lists and vectors. Typed, they give the errors in narrowing.expected
-;;; for now; the file moves to pass/ once the typechecker has these rules.
-(library (tests checker pending narrowing)
+;;; Narrowing forms and quotes: cond's =>, or as a value, => in a
+;;; guard, assert, and quoted lists and vectors.
+(library (tests checker pass narrowing)
   (export conds lookup sets message-length symbols alist numbers)
   (import (chezscheme)
           (vhc std))

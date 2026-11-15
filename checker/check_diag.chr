@@ -43,6 +43,12 @@
                     ; unsolved_field
                     ; bad_apply
                     ; bad_set
+                    ; not_a_test
+                    ; bad_opt
+                    ; bad_or_arg
+                    ; bad_unquote
+                    ; bad_value_of
+                    ; special_value
                     ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".

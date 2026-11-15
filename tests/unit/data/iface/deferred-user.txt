@@ -1,0 +1,5 @@
+value-of-key : α list(pair(α, number)) → number
+either : list(pair(symbol, α)) list(pair(symbol, α)) list(pair(symbol, α)) → opt(pair(symbol, α))
+quoted : symbol → datum
+areas : list(number) → list(number)
+live-count : list(symbol) → number

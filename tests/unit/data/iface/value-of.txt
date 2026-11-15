@@ -1,0 +1,12 @@
+sum : list(number) → number
+sorted : list(number) → list(number)
+show-all : list(α) → void
+area : number → number | number number → number
+areas : list(number) → list(number)
+firsts : list(α) → list(α)
+add : number* → number
+total : list(number) → number
+table : () → hashtable(string, α)
+appended : list(list(α)) → list(α)
+pick : bool → number
+plus-two : () → number

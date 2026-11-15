@@ -1,0 +1,197 @@
+(library "tests/checker/pass/narrowing.sls"
+  (at 3 10 (tests checker pass narrowing))
+  ((at 4 11 conds)
+   (at 4 17 lookup)
+   (at 4 24 sets)
+   (at 4 29 message-length)
+   (at 4 44 symbols)
+   (at 4 52 alist)
+   (at 4 58 numbers))
+  ((at 5 11 (i_library (chezscheme))) (at 6 11 (i_library (vhc std))))
+  ((at 9 3
+     (top_define
+       (bind
+         (at 9 11 symbols)
+         (at 9 19
+           (e_quote
+             (at 9 20
+               (q_list
+                 ((at 9 21 (q_symbol a)) (at 9 23 (q_symbol b)) (at 9 25 (q_symbol c))))))))))
+   (at 10 3
+     (top_define
+       (bind
+         (at 10 11 alist)
+         (at 10 17
+           (e_quote
+             (at 10 18
+               (q_list
+                 ((at 10 19 (q_pair (at 10 20 (q_symbol a)) (at 10 24 (q_number 1))))
+                  (at 10 27 (q_pair (at 10 28 (q_symbol b)) (at 10 32 (q_number 2))))))))))))
+   (at 11 3
+     (top_define
+       (bind
+         (at 11 11 numbers)
+         (at 11 19
+           (e_quote
+             (at 11 20
+               (q_vector
+                 ((at 11 22 (q_number 1)) (at 11 24 (q_number 2)) (at 11 26 (q_number 3))))))))))
+   (at 14 3
+     (top_define
+       (bind
+         (at 14 12 conds)
+         (at 14 3
+           (e_lambda
+             (formals ((at 14 18 key) (at 14 22 al) (at 14 25 c)) no_rest)
+             (body ()
+               ((at 15 5
+                  (e_cond
+                    ((at 16 7
+                       (c_arrow
+                         (at 16 8
+                           (e_call
+                             (at 16 9 (e_var assq (ref_global o_primitive assq)))
+                             ((at 16 14 (e_var key (ref_local (loc 14 18))))
+                              (at 16 18 (e_var al (ref_local (loc 14 22)))))))
+                         (at 16 25 (e_var snd (ref_global o_std snd)))))
+                     (at 17 7
+                       (c_test
+                         (at 17 8
+                           (e_or
+                             ((at 17 12
+                                (e_call
+                                  (at 17 13 (e_var null? (ref_global o_primitive null?)))
+                                  ((at 17 19 (e_var al (ref_local (loc 14 22)))))))
+                              (at 17 23
+                                (e_call
+                                  (at 17 24
+                                    (e_var char=? (ref_global o_primitive char=?)))
+                                  ((at 17 31 (e_var c (ref_local (loc 14 25))))
+                                   (at 17 33 (e_quote (at 17 33 (q_char #\x))))))))))
+                         (body () ((at 17 39 (e_quote (at 17 39 (q_number 0)))))))))
+                    (at 18 7
+                      (body ()
+                        ((at 19 8
+                           (e_case
+                             (at 19 14 (e_var c (ref_local (loc 14 25))))
+                             ((at 20 10
+                                (case_clause
+                                  ((at 20 12 (q_char #\a)) (at 20 16 (q_char #\b)))
+                                  (body () ((at 20 21 (e_quote (at 20 21 (q_number 1)))))))))
+                             (at 21 10
+                               (body () ((at 21 16 (e_quote (at 21 16 (q_number 2)))))))))))))))))))))
+   (at 24 3
+     (top_define
+       (bind
+         (at 24 12 lookup)
+         (at 24 3
+           (e_lambda
+             (formals ((at 24 19 key) (at 24 23 al)) no_rest)
+             (body ()
+               ((at 25 5
+                  (e_or
+                    ((at 25 9
+                       (e_call
+                         (at 25 10 (e_var assq (ref_global o_primitive assq)))
+                         ((at 25 15 (e_var key (ref_local (loc 24 19))))
+                          (at 25 19 (e_var al (ref_local (loc 24 23)))))))
+                     (at 25 23
+                       (e_call
+                         (at 25 24 (e_var pair (ref_global o_std pair)))
+                         ((at 25 29 (e_var key (ref_local (loc 24 19))))
+                          (at 25 33 (e_quote (at 25 33 (q_number 0)))))))))))))))))
+   (at 28 3
+     (top_define
+       (bind
+         (at 28 12 sets)
+         (at 28 3
+           (e_lambda
+             (formals ((at 28 17 al)) no_rest)
+             (body ()
+               ((at 29 5
+                  (e_let
+                    ((at 29 11
+                       (bind
+                         (at 29 12 total)
+                         (at 29 18 (e_quote (at 29 18 (q_number 0)))))))
+                    (body ()
+                      ((at 30 7
+                         (e_call
+                           (at 30 8 (e_var for-each (ref_global o_primitive for-each)))
+                           ((at 30 17
+                              (e_lambda
+                                (formals ((at 30 26 p)) no_rest)
+                                (body ()
+                                  ((at 30 29
+                                     (e_set
+                                       (at 30 35 total)
+                                       (ref_local (loc 29 12))
+                                       (at 30 41
+                                         (e_call
+                                           (at 30 42 (e_var + (ref_global o_primitive +)))
+                                           ((at 30 44
+                                              (e_var total (ref_local (loc 29 12))))
+                                            (at 30 50
+                                              (e_call
+                                                (at 30 51
+                                                  (e_var snd (ref_global o_std snd)))
+                                                ((at 30 55
+                                                   (e_var p (ref_local (loc 30 26))))))))))))))))
+                            (at 30 61 (e_var al (ref_local (loc 28 17)))))))
+                       (at 31 7
+                         (e_let
+                           ((at 31 13
+                              (bind
+                                (at 31 14 hit)
+                                (at 31 18
+                                  (e_call
+                                    (at 31 19 (e_var assq (ref_global o_primitive assq)))
+                                    ((at 31 24 (e_quote (at 31 25 (q_symbol a))))
+                                     (at 31 27 (e_var al (ref_local (loc 28 17))))))))))
+                           (body ()
+                             ((at 32 9
+                                (e_assert (at 32 17 (e_var hit (ref_local (loc 31 14))))))
+                              (at 33 9
+                                (e_call
+                                  (at 33 10 (e_var + (ref_global o_primitive +)))
+                                  ((at 33 12 (e_var total (ref_local (loc 29 12))))
+                                   (at 33 18
+                                     (e_call
+                                       (at 33 19 (e_var snd (ref_global o_std snd)))
+                                       ((at 33 23 (e_var hit (ref_local (loc 31 14)))))))))))))))))))))))))
+   (at 36 3
+     (top_define
+       (bind
+         (at 36 12 message-length)
+         (at 36 3
+           (e_lambda
+             (formals ((at 36 27 thunk)) no_rest)
+             (body ()
+               ((at 37 5
+                  (e_guard
+                    (at 37 13 e)
+                    ((at 37 15
+                       (c_arrow
+                         (at 37 16
+                           (e_and
+                             ((at 37 21
+                                (e_call
+                                  (at 37 22
+                                    (e_var message-condition?
+                                      (ref_global o_primitive message-condition?)))
+                                  ((at 37 41 (e_var e (ref_local (loc 37 13)))))))
+                              (at 37 44
+                                (e_call
+                                  (at 37 45 (e_var some (ref_global o_std some)))
+                                  ((at 37 50
+                                     (e_call
+                                       (at 37 51
+                                         (e_var condition-message
+                                           (ref_global o_primitive condition-message)))
+                                       ((at 37 69 (e_var e (ref_local (loc 37 13)))))))))))))
+                         (at 38 19
+                           (e_var string-length (ref_global o_primitive string-length))))))
+                    (at 37 5 no_else)
+                    (body ()
+                      ((at 39 7
+                         (e_call (at 39 8 (e_var thunk (ref_local (loc 36 27)))) ())))))))))))))))

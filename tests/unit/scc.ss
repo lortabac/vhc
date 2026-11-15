@@ -203,6 +203,22 @@
                (eq? (car (sx:group-tops (cadr groups))) (car body))))
   (check-equal! "assigned" '((f) () ()) (map sx:group-assigned groups)))
 
+;; The set! locals of each group of body, as (line . col) pairs.
+(define (set-locals-of body)
+  (map (lambda (g)
+         (map (lambda (l) (cons (sx:loc-line l) (sx:loc-col l)))
+              (sx:group-set_locals g)))
+       (library-groups (lib-of body))))
+
+(check-equal! "set_locals: a parameter" '(((2 . 12)))
+              (set-locals-of "(define (f x) (set! x 1) x)"))
+(check-equal! "set_locals: in a lambda in a let" '(((2 . 20)))
+              (set-locals-of "(define (f) (let ([n 0]) (lambda () (set! n 1))))"))
+(check-equal! "set_locals: a top-level set!" '((() ()) ((n) ()))
+              (let ([lib (lib-of "(define n 0)\n(define (f) (set! n 1))")])
+                (list (map sx:group-set_locals (library-groups lib))
+                      (map sx:group-assigned (library-groups lib)))))
+
 ;;; Goldens
 
 ;; Each golden: a source and its .groups file. forms.sls is a checker

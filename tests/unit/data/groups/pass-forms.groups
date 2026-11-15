@@ -19,7 +19,7 @@
 (group report-range!)
 (group hits (set! hits))
 (group hit!)
-(group (expr 105 3))
+(group (expr 104 3))
 (group values-forms)
 (group guarded)
 (group current-depth)

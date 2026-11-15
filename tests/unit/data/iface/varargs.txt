@@ -1,6 +1,6 @@
 area : number → number | number number → number
 area-user : () → number
-sum-from : α β* → α
+sum-from : number number* → number
 count-all : () → number
 bind-local! : hashtable(α, list(symbol)) α symbol symbol → void | hashtable(α, list(β)) α β β β → void
 bind-user : () → hashtable(symbol, list(symbol))

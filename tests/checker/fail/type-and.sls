@@ -1,4 +1,4 @@
-;;; The args of and are bool.
+;;; The args of and are tests.
 (library (tests checker fail type-and)
   (export f)
   (import (chezscheme))

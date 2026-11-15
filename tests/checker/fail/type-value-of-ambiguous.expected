@@ -1,0 +1,3 @@
+tests/checker/fail/type-value-of-ambiguous.sls:14:15: error: area has several signatures, and this use does not say which: number → number | number number → number
+tests/checker/fail/type-value-of-ambiguous.sls:16:11: error: the type of g, α, is not solved by the end of the library
+tests/checker/fail/type-value-of-ambiguous.sls:16:13: error: + has a rest parameter, and this use does not say how many arguments it takes: number* → number

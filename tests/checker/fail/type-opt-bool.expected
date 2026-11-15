@@ -1,0 +1,3 @@
+tests/checker/fail/type-opt-bool.sls:6:13: error: opt(bool) is not allowed: bool can be #f
+tests/checker/fail/type-opt-bool.sls:9:5: error: opt(opt(pair(α, β))) is not allowed: opt(pair(α, β)) can be #f
+tests/checker/fail/type-opt-bool.sls:12:5: error: opt(bool) is not allowed: bool can be #f

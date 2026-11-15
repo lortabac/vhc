@@ -1,0 +1,3 @@
+tests/checker/fail/type-or-arg.sls:9:9: error: this expression has type bool, but opt(number) was expected: the result of the or has type number
+tests/checker/fail/type-or-arg.sls:14:9: error: this expression has type string, but opt(string) was expected: the result of the or has type string
+tests/checker/fail/type-or-arg.sls:18:9: error: this expression has type number, but each argument of the or but the last must be a bool or an opt

@@ -1,0 +1,1 @@
+tests/checker/fail/type-case-lambda-value.sls:14:15: error: this expression has type list(string), but list(number) was expected

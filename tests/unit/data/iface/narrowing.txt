@@ -1,0 +1,7 @@
+conds : α list(pair(α, number)) char → number
+lookup : α list(pair(α, number)) → pair(α, number)
+sets : list(pair(symbol, number)) → number
+message-length : (() → number) → number
+symbols : list(symbol)
+alist : list(pair(symbol, number))
+numbers : vector(number)

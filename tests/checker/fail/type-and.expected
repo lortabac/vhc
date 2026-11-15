@@ -1,1 +1,1 @@
-tests/checker/fail/type-and.sls:8:10: error: this expression has type number, but bool was expected
+tests/checker/fail/type-and.sls:8:10: error: this expression has type number, but a test was expected (a bool or an opt)

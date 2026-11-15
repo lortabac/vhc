@@ -1,0 +1,1 @@
+tests/checker/fail/type-and-value.sls:11:14: error: this expression has type string, but a test was expected (a bool or an opt)

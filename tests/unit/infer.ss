@@ -11,7 +11,8 @@
         (only (ychr runtime) make-var deep-deref ground?)
         (only (ychr generated checker) checker sigs:tell_sigs/1
               checker:check_library/4 checker:top_text_of/3
-              checker:any_local/1 checker:any_open_res/1))
+              checker:any_local/1 checker:any_open_res/1 checker:any_deferred/1
+              checker:deferred_count/1))
 
 ;;; Helpers
 
@@ -41,7 +42,8 @@
 ;; Checks the library with facts. Returns the "name : type" lines of
 ;; names, the diags as strings, whether a local fact is left, and the
 ;; iface, as one list: (lines diags left? iface). Raises when an open
-;; result is left: every result closes at its group end.
+;; result is left (every result closes at its group end), or a deferred
+;; constraint or an opt_elem (all go by the library end).
 (define (run-with facts imports body names)
   (let-values ([(lib diags) (ast-of (lib-text imports body))])
     (unless (and lib (null? diags))
@@ -55,10 +57,14 @@
       (let ([ds (deep-deref diags-var)]
             [iface (deep-deref iface-var)]
             [left (make-var s)]
-            [open-left (make-var s)])
+            [open-left (make-var s)]
+            [deferred-left (make-var s)])
         (checker:any_local/1 s left)
         (checker:any_open_res/1 s open-left)
+        (checker:any_deferred/1 s deferred-left)
         (when (deep-deref open-left) (error 'run-with "open result left" body))
+        (when (deep-deref deferred-left)
+          (error 'run-with "deferred constraint left" body))
         (unless (ground? ds) (error 'run-with "diags not ground" ds))
         (unless (ground? iface) (error 'run-with "iface not ground" iface))
         (list (map (lambda (n)
@@ -93,6 +99,46 @@
 (define (records-of body)
   (iface-records (run body '())))
 
+;; run-with on (chezscheme) (vhc std).
+(define (run-std body names)
+  (run-with real-facts "(chezscheme) (vhc std)" body names))
+
+;; The types of names, with (vhc std), and no diags.
+(define (std-types-of body names)
+  (let ([r (run-std body names)])
+    (unless (null? (cadr r)) (error 'std-types-of "diags" (cadr r)))
+    (car r)))
+
+;; The diags of body, with (vhc std).
+(define (std-diags-of body)
+  (cadr (run-std body '())))
+
+;; A diag string without its "LINE:COL: ".
+(define (drop-loc d)
+  (let loop ([i 0] [colons 0])
+    (cond
+      [(= colons 2) (substring d (+ i 1) (string-length d))]
+      [(char=? (string-ref d i) #\:) (loop (+ i 1) (+ colons 1))]
+      [else (loop (+ i 1) colons)])))
+
+;; The not_a_test message for a number.
+(define not-test-number
+  "this expression has type number, but a test was expected (a bool or an opt)")
+
+;; Is a deferred constraint left after check_library, and how many were
+;; posted?
+(define (deferred-of body)
+  (let-values ([(lib diags) (ast-of (lib-text "(chezscheme)" body))])
+    (unless (and lib (null? diags))
+      (error 'deferred-of "front-end diags" body))
+    (let* ([s (checker)] [d (make-var s)] [i (make-var s)] [left (make-var s)]
+           [n (make-var s)])
+      (sigs:tell_sigs/1 s real-facts)
+      (checker:check_library/4 s lib (library-groups lib) d i)
+      (checker:any_deferred/1 s left)
+      (checker:deferred_count/1 s n)
+      (list (deep-deref left) (deep-deref n)))))
+
 ;;; Functions and literals
 
 (check-equal! "number function" '("f : number → number")
@@ -105,14 +151,179 @@
               (types-of "(define s \"x\") (define c #\\a) (define b #t) (define y 'y)
                          (define n 1) (define e '())"
                         '(s c b y n e)))
-(check-equal! "compound quotes are a hole" '("a : α")
+(check-equal! "a quoted list" '("a : list(symbol)")
               (types-of "(define a '(a b))" '(a)))
-(check-equal! "quasiquote is a datum" '("g : α → datum")
-              (types-of "(define (g x) `(a ,x ,@x))" '(g)))
+(check-equal! "quasiquote is a datum" '("g : datum list(datum) → datum")
+              (types-of "(define (g x y) `(a ,x ,@y))" '(g)))
 (check-equal! "lambda as a value" '("f : string → number")
               (types-of "(define f (lambda (x) (string-length x)))" '(f)))
 (check-equal! "no params" '("f : () → number")
               (types-of "(define (f) 1)" '(f)))
+
+;;; Quotes and quasiquote
+
+;; A bad_unquote diag at pos for type ty: form, then the six types.
+(define unquote-six "datum, symbol, number, string, char or bool")
+(define (unquote-text pos ty form)
+  (format "~a: this expression has type ~a, but ~a ~a" pos ty form unquote-six))
+
+(check-equal! "quote types"
+              '("a : list(symbol)" "b : list(pair(symbol, number))"
+                "c : pair(number, number)" "d : pair(symbol, pair(symbol, symbol))"
+                "e : vector(number)" "f : list(list(number))" "g : list(list(number))"
+                "h : () → vector(α)")
+              (types-of "(define a '(a b)) (define b '((a . 1) (b . 2)))
+                         (define c '(1 . 2)) (define d '(a b . c)) (define e '#(1 2))
+                         (define f '(() (1))) (define g '((1) ())) (define (h) '#())"
+                        '(a b c d e f g h)))
+(check-equal! "quote: chars, bools, vectors"
+              '("c : list(char)" "b : list(bool)" "v : () → list(vector(number))")
+              (types-of "(define c '(#\\a #\\b)) (define b '(#t #f))
+                         (define (v) '(#(1) #()))"
+                        '(c b v)))
+(check-equal! "quote: a quote inside a quote" '("q : list(list(symbol))")
+              (types-of "(define q '('a 'b))" '(q)))
+(check-equal! "quote: a quote and a symbol"
+              '("2:16: this expression has type symbol, but list(symbol) was expected")
+              (diags-of "(define x '('a b))"))
+(check-equal! "quote: a list of lists in an alist"
+              '("2:16: this expression has type number, but symbol was expected")
+              (diags-of "(define x '((a 1 2)))"))
+(check-equal! "quote: one error per list"
+              '("2:15: this expression has type number, but symbol was expected")
+              (diags-of "(define x '(a 1 2 3))"))
+(check-equal! "quote: a string after a symbol"
+              '("2:15: this expression has type string, but symbol was expected")
+              (diags-of "(define x '(a \"b\"))"))
+(check-equal! "quote: a mixed vector"
+              '("2:16: this expression has type symbol, but number was expected")
+              (diags-of "(define x '#(1 a))"))
+(check-equal! "quote: lists of two types"
+              '("2:17: this expression has type list(number), but list(symbol) was \
+expected")
+              (diags-of "(define x '((a) (1)))"))
+(check-equal! "quote: an error inside a later item still shows"
+              '("2:15: this expression has type number, but symbol was expected"
+                "2:20: this expression has type number, but symbol was expected")
+              (diags-of "(define x '(a 1 (b 2)))"))
+(check-equal! "quote in context"
+              '("2:21: this expression has type list(symbol), but list(number) was \
+expected")
+              (diags-of "(define (f) (cons 1 '(a)))"))
+(check-equal! "quote: '() is not a datum"
+              '("2:26: this expression has type list(α), but datum was expected")
+              (std-diags-of "(define (f) (datum-null? '()))"))
+(check-equal! "quasiquote: `() is a datum" '("f : () → bool")
+              (std-types-of "(define (f) (datum-null? `()))" '(f)))
+
+(check-equal! "unquote: a symbol" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `(a ,x))" '(f)))
+(check-equal! "unquote: a list"
+              (list (unquote-text "2:18" "list(number)" "unquote takes a"))
+              (diags-of "(define (f) `(a ,(list 1 2)))"))
+(check-equal! "unquote: an opt"
+              (list (unquote-text "2:20" "opt(list(symbol))" "unquote takes a"))
+              (diags-of "(define (f k) `(a ,(memq k '(a b))))"))
+(check-equal! "unquote and splice of one variable"
+              (list (unquote-text "2:20" "list(α)" "unquote takes a"))
+              (diags-of "(define (g x) `(a ,x ,@x))"))
+(check-equal! "unquote: free, defaults to datum" '("gen-ref : datum → datum")
+              (types-of "(define (gen-ref v) `(unbox ,v))" '(gen-ref)))
+(check-equal! "unquote: the default rejects a symbol caller"
+              '("3:22: this expression has type symbol, but datum was expected")
+              (diags-of "(define (gen-ref v) `(unbox ,v))
+(define (f) (gen-ref 'x))"))
+(check-equal! "unquote: a whole template" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `,x)" '(f)))
+(check-equal! "unquote: posts one constraint each, none left" '(#f 2)
+              (deferred-of "(define (f x y) `(,x ,@y))"))
+
+(check-equal! "splice: a list of symbols" '("f : () → datum")
+              (types-of "(define (f) `(a ,@(list 'b)))" '(f)))
+(check-equal! "splice: a list of lists"
+              (list (unquote-text "2:19" "list(list(symbol))"
+                                  "unquote-splicing takes a list of"))
+              (diags-of "(define (f) `(a ,@(list (list 'b))))"))
+(check-equal! "splice: not a list, one error"
+              '("2:19: this expression has type number, but list(α) was expected")
+              (diags-of "(define (f) `(a ,@1))"))
+(check-equal! "splice: free, defaults to datum" '("f : list(datum) → datum")
+              (types-of "(define (f xs) `(a ,@xs))" '(f)))
+
+(check-equal! "after a dot: a list of symbols" '("f : list(symbol) → datum")
+              (types-of "(define (f xs) (map symbol->string xs) `(a . ,xs))" '(f)))
+(check-equal! "after a dot: free, defaults to datum" '("f : datum → datum")
+              (types-of "(define (f xs) `(a . ,xs))" '(f)))
+(check-equal! "after a dot: a datum tail, the codegen shape"
+              '("gen-call : datum datum → datum" "f : () → datum")
+              (types-of "(define (gen-call head args) `(,head . ,args))
+                         (define (f) (gen-call `a `(b c)))"
+                        '(gen-call f)))
+;; An atom after a dot makes an improper list, a datum too.
+(check-equal! "after a dot: a symbol, as in a lambda list" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `(lambda (a . ,x) a))" '(f)))
+(check-equal! "after a dot: a number" '("f : () → datum")
+              (types-of "(define (f) `(a . ,1))" '(f)))
+(check-equal! "after a dot: bound to a list later" '("f : list(symbol) → datum")
+              (types-of "(define (f xs) (let ([d `(a . ,xs)]) (map symbol->string xs) d))"
+                        '(f)))
+(check-equal! "after a dot: a list of lists"
+              '("2:20: this expression has type list(list(number)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f) `(a . ,(list (list 1))))"))
+(check-equal! "after a dot: bound to a list of lists later"
+              '("2:32: this expression has type list(list(α)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f xs) (let ([d `(a . ,xs)]) (+ 1 (car (car xs))) d))"))
+(check-equal! "after a dot: an opt"
+              '("2:22: this expression has type opt(list(symbol)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f k) `(a . ,(memq k '(a b))))"))
+
+;; Source order with a test on the same variable.
+(check-equal! "unquote: the test is forced first" '("f : bool → datum")
+              (types-of "(define (f x) (if x `(,x) `()))" '(f)))
+(check-equal! "unquote: forced before the test"
+              '(("f : datum → number")
+                ("2:25: this expression has type datum, but a test was expected (a bool \
+or an opt)"))
+              (let ([r (run "(define (f x) `(,x) (if x 1 0))" '(f))])
+                (list (car r) (cadr r))))
+;; Unquotes on fields and env variables, and on opt elements.
+(check-equal! "unquote: a record field waits for the library end"
+              '(() ("r = (v : symbol)"))
+              (let ([r (run "(define-record-type r (fields v))
+                             (define (g p) `(a ,(r-v p)))
+                             (define (h) (make-r 'a))"
+                            '())])
+                (list (cadr r) (iface-records r))))
+(check-equal! "unquote: a record field defaults at the library end"
+              '(() ("r = (v : datum)"))
+              (let ([r (run "(define-record-type r (fields v))
+                             (define (g p) `(a ,(r-v p)))"
+                            '())])
+                (list (cadr r) (iface-records r))))
+(check-equal! "unquote: an opt element defaults to symbol" '("f : symbol → datum")
+              (std-types-of "(define (f x) (some x) `(a ,x))" '(f)))
+(check-equal! "unquote: an opt element bound to bool"
+              '("2:15: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f x) (some x) `(a ,x) (eq? x #t))"))
+(check-equal! "splice: an opt element defaults to symbol" '("f : list(symbol) → datum")
+              (std-types-of "(define (f xs) (some (car xs)) `(a ,@xs))" '(f)))
+(check-equal! "after a dot: an opt element defaults to symbol" '("f : symbol → datum")
+              (std-types-of "(define (f x) (some x) `(a . ,x))" '(f)))
+(check-equal! "after a dot: an env variable bound to a list later"
+              '("store : box(list(symbol))")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) `(a . ,(unbox store)))
+                             (define (g) (set-box! store (list 'x)))"
+                            '(store)))
+(check-equal! "after a dot: an env list forced at the library end"
+              '("store : box(list(datum))")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) `(a . ,(unbox store)))
+                             (define (g) (car (unbox store)))"
+                            '(store)))
 
 ;;; Binders
 
@@ -179,8 +390,8 @@ was expected")
                          (define (push x) (set-box! t (cons x (unbox t))))
                          (push 'a)"
                         '(t push)))
-;; make-eq-hashtable has two sigs: t is a hole, then a hashtable. So
-;; env must be refreshed before put is generalized.
+;; t's type is a variable at first, then a hashtable. So env must be
+;; refreshed before put is generalized.
 (check-equal! "env is refreshed at group end"
               '("t : hashtable(symbol, number)" "put : symbol → void")
               (types-of "(define t (make-eq-hashtable))
@@ -311,7 +522,7 @@ was expected")
               '("2:23: this expression has type string, but number was expected")
               (diags-of "(define (f c) (if c 1 \"a\"))"))
 (check-equal! "if: a number as test"
-              '("2:17: this expression has type number, but bool was expected")
+              (list (string-append "2:17: " not-test-number))
               (diags-of "(define (f) (if 1 'a 'b))"))
 (check-equal! "if: arms agree in a body position"
               '("2:23: this expression has type string, but number was expected")
@@ -326,7 +537,7 @@ was expected")
               '("2:39: this expression has type string, but number was expected")
               (diags-of "(define (f n) (cond [(= n 0) 1] [else \"a\"]))"))
 (check-equal! "cond: a number as test"
-              '("2:22: this expression has type number, but bool was expected")
+              (list (string-append "2:22: " not-test-number))
               (diags-of "(define (f n) (cond [(+ n 1) 'a] [else 'b]))"))
 (check-equal! "cond =>: the test is an opt, the receiver gets its value"
               '("f : opt(α) → number")
@@ -386,7 +597,7 @@ pair(number, number) → β was expected")
 (check-equal! "(and), (or)" '("a : bool" "o : bool")
               (types-of "(define a (and)) (define o (or))" '(a o)))
 (check-equal! "and: a number arg"
-              '("2:28: this expression has type number, but bool was expected")
+              (list (string-append "2:28: " not-test-number))
               (diags-of "(define (f n) (+ n 1) (and n #t))"))
 (check-equal! "guard: clauses share a result"
               '("2:36: this expression has type string, but number was expected")
@@ -397,6 +608,541 @@ pair(number, number) → β was expected")
               (diags-of "(define (f) (guard (e [#t 1]) \"a\") (guard (e [#t 1]) 'b))"))
 (check-equal! "guard: one result" '("f : () → number")
               (types-of "(define (f) (guard (e [#t 1] [else 2]) 3))" '(f)))
+
+;;; Tests and deferred constraints
+
+(check-equal! "test: an unknown test defaults to bool" '("f : bool → number")
+              (types-of "(define (f x) (if x 1 0))" '(f)))
+(check-equal! "test: an opt" '("f : string → number")
+              (types-of "(define (f x) (if (string->number x) 1 0))" '(f)))
+(check-equal! "test: assq, memq, cond"
+              '("f : α list(pair(α, β)) → number" "g : α list(α) → void"
+                "h : string → number")
+              (types-of "(define (f k al) (if (assq k al) 1 2))
+                         (define (g x live) (when (memq x live) (display 1)))
+                         (define (h s) (cond [(string->number s) 1] [else 0]))"
+                        '(f g h)))
+(check-equal! "test: an and as a value has the type of its last arg"
+              '("f : list(α) → opt(list(α))")
+              (types-of "(define (f xs) (and (pair? xs) (memq (car xs) xs)))" '(f)))
+(check-equal! "test: two tests on one variable" '("f : bool → number")
+              (types-of "(define (f x) (if x 1 0) (if x 2 3))" '(f)))
+(check-equal! "test: a number, decided before the test"
+              (list (string-append "2:27: " not-test-number))
+              (diags-of "(define (f x) (+ x 1) (if x 1 0))"))
+(check-equal! "test: a number, decided after the test"
+              (list (string-append "2:19: " not-test-number))
+              (diags-of "(define (f x) (if x 1 0) (+ x 1))"))
+(check-equal! "test: no constraint left, ids counted" '(#f 3)
+              (deferred-of "(define (f x y) (if x 1 0) (when y 1) (assert (= 1 2)))"))
+
+(check-equal! "test: unless and assert take an opt" '("f : α list(α) → void")
+              (types-of "(define (f x live)
+                           (assert (memq x live)) (unless (memq x live) 1))"
+                        '(f)))
+(check-equal! "test: a record field waits for the library end" '("r = (v : bool)")
+              (records-of "(define-record-type r (fields v))
+                           (define (f x) (if (r-v x) 1 0))"))
+(check-equal! "test: not on an env variable" '("flag : box(bool)" "f : () → bool")
+              (std-types-of "(define flag (box (unsafe-cast 0)))
+                             (define (f) (not (unbox flag)))"
+                            '(flag f)))
+
+;; The opt side condition.
+(check-equal! "opt side condition: an opt of a type that can be #f"
+              '("2:11: opt(bool) is not allowed: bool can be #f"
+                "3:40: opt(opt(number)) is not allowed: opt(number) can be #f"
+                "4:47: opt(opt(pair(α, β))) is not allowed: opt(pair(α, β)) can be #f"
+                "5:45: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define a (some #f))
+                             (define b (some (some 1)))
+                             (define (f k al) (some (assq k al)))
+                             (define (g xs) (some (null? xs)))"))
+(check-equal! "opt side condition: an opt tested, reported once"
+              '("2:17: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f) (if (some #f) 1 0))"))
+(check-equal! "opt side condition: a bound opt tested, reported at the some only"
+              '("2:35: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f x) (eq? x #t) (let ([y (some x)]) (if y 1 0)))"))
+(check-equal! "opt side condition: fine"
+              '("f : bool → opt(number)" "g : α → opt(α)")
+              (std-types-of "(define (f c) (some (if c 1 2)))
+                             (define (g x) (some x))"
+                            '(f g)))
+;; x is wrapped (never #f) and tested: alt 1 gives opt(bool), alt 2
+;; opt(opt(α)). Both orders give the same diag, at the some.
+(check-equal! "opt side condition: some, then a test of the same var"
+              '("2:15: opt(opt(α)) is not allowed: opt(α) can be #f")
+              (std-diags-of "(define (f x) (some x) (if x 1 0))"))
+(check-equal! "opt side condition: a test, then some of the same var"
+              '("2:26: opt(opt(α)) is not allowed: opt(α) can be #f")
+              (std-diags-of "(define (f x) (if x 1 0) (some x))"))
+(check-equal! "opt side condition: from a cond =>"
+              '("2:22: opt(bool) is not allowed: bool can be #f")
+              (diags-of "(define (f x) (cond [x => (lambda (y) (eq? y #t))] [else #f]))"))
+(check-equal! "opt side condition: a cond => on assq"
+              '("f : α list(pair(α, number)) → number")
+              (std-types-of "(define (f k al) (cond [(assq k al) => snd] [else 0]))"
+                            '(f)))
+
+;; Defaulting order.
+(check-equal! "defaulting: a test on an env variable waits for a later group"
+              '("store : box(opt(number))" "f : () → number" "g : () → void")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) (if (unbox store) 1 0))
+                             (define (g) (set-box! store (some 1)))"
+                            '(store f g)))
+(check-equal! "defaulting: the same, with the groups swapped"
+              '("store : box(opt(number))" "f : () → number" "g : () → void")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (g) (set-box! store (some 1)))
+                             (define (f) (if (unbox store) 1 0))"
+                            '(store f g)))
+(check-equal! "defaulting: a test on an env variable, at the library end"
+              '("store : box(bool)" "f : () → number")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) (if (unbox store) 1 0))"
+                            '(store f)))
+(let ([a "(define (f x) (if x 1 0) (+ x 1))"]
+      [b "(define (g x) (some (some x)))"]
+      [c "(define (h x) (if x 1 0) (some x))"]
+      [d "(define (k x) (if x 1 0))"])
+  (define (texts body)
+    (let ([r (run-std body '(f g h k))])
+      (list (car r) (list-sort string<? (map drop-loc (cadr r))))))
+  (check-equal! "defaulting: the order of the defines doesn't matter"
+                (texts (string-append a " " b " " c " " d))
+                (texts (string-append d " " c " " b " " a))))
+
+;; not.
+(check-equal! "not" '("f : bool → bool" "g : α list(pair(α, β)) → bool")
+              (types-of "(define (f x) (not x)) (define (g k al) (not (assq k al)))"
+                        '(f g)))
+(check-equal! "not: a number"
+              (list (string-append "2:20: " not-test-number))
+              (diags-of "(define (f x) (not x) (+ x 1))"))
+(check-equal! "not: wrong count, the result is still bool"
+              '(("f : () → bool") ("2:13: wrong number of arguments: expected 1, got 2"))
+              (let ([r (run "(define (f) (not 1 2))" '(f))])
+                (list (car r) (cadr r))))
+(check-equal! "not as a value" '("f : list(bool) → list(bool)" "g : () → (bool → bool)")
+              (types-of "(define (f bs) (map not bs)) (define (g) not)" '(f g)))
+(check-equal! "not as a mono value: defaulted at the library end" '("h : bool → bool")
+              (types-of "(define h not)" '(h)))
+(check-equal! "not as a value: an opt" '("f : list(pair(number, α)) → bool")
+              (types-of "(define (f al) (let ([t not]) (t (assv 1 al))))" '(f)))
+
+;;; Refinement
+
+;; The types of names and the diags of body, with (vhc std). Raises
+;; when a local, refined or set_local fact is left.
+(define (refine-of body names)
+  (let ([r (run-std body names)])
+    (when (caddr r) (error 'refine-of "a local fact left" body))
+    (list (car r) (cadr r))))
+
+;; The not_a_test diag for a number at pos.
+(define (not-test-at pos)
+  (list (string-append pos ": " not-test-number)))
+
+;; The some's opt_elem lands on the test's B: the join on B.
+(check-equal! "refine: the join on B" '(("f : opt(α) → opt(α)") ())
+              (refine-of "(define (f x) (if x (some x) none))" '(f)))
+(check-equal! "refine: if" '(("f : opt(number) → number") ())
+              (refine-of "(define f (lambda (x) (if x (+ x 1) 0)))" '(f)))
+(check-equal! "refine: a bool" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (if x (eq? x #t) #f))" '(f)))
+(check-equal! "refine: not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (not x) 0 (+ x 1)))" '(f)))
+(check-equal! "refine: not not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (not (not x)) (+ x 1) 0))" '(f)))
+(check-equal! "refine: and" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f x y) (if (and x y) (+ x y) 0))" '(f)))
+(check-equal! "refine: or of nots" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f x y) (if (or (not x) (not y)) 0 (+ x y)))" '(f)))
+(check-equal! "refine: an or arg sees the fails before it"
+              '(("f : opt(number) (number → bool) → number") ())
+              (refine-of "(define (f x p) (if (or (not x) (p x)) 0 (+ x 1)))" '(f)))
+(check-equal! "refine: an and arg sees the holds before it"
+              '(("f : opt(symbol) → number") ())
+              (refine-of "(define (f x) (if (and x (eq? x 'a)) 1 0))" '(f)))
+(check-equal! "refine: (and x)" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (if (and x) (+ x 1) 0))" '(f)))
+;; An or holds nothing.
+(check-equal! "refine: (or x)"
+              (list '("f : number → number") (not-test-at "2:23"))
+              (refine-of "(define (f x) (if (or x) (+ x 1) 0))" '(f)))
+(check-equal! "refine: and as a value, args refined"
+              '(("f : opt(number) → opt(number)") ())
+              (refine-of "(define (f x) (and x (some (+ x 1))))" '(f)))
+(check-equal! "refine: the fail side of a variable refines nothing"
+              (list '("f : number → number") (not-test-at "2:19"))
+              (refine-of "(define (f x) (if x 0 (+ x 1)))" '(f)))
+
+;; cond and guard.
+(check-equal! "refine: cond, an earlier clause failed"
+              '(("f : opt(number) → number") ())
+              (refine-of "(define (f ty) (cond [(not ty) 0] [else (+ ty 1)]))" '(f)))
+(check-equal! "refine: cond, a clause body" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (cond [x (+ x 1)] [else 0]))" '(f)))
+(check-equal! "refine: cond, two earlier clauses"
+              '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f a b) (cond [(not a) 0] [(not b) 1] [else (+ a b)]))"
+                         '(f)))
+;; k is refined in the assq arg, to a type nothing fixes: defaulted.
+(check-equal! "refine: cond =>, after a failed clause"
+              '(("f : bool list(pair(bool, number)) → number") ())
+              (refine-of "(define (f k al)
+                            (cond [(not k) 0] [(assq k al) => snd] [else 1]))"
+                         '(f)))
+(check-equal! "refine: guard clauses" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (guard (c [(not x) 0] [else (+ x 1)]) 1))" '(f)))
+(check-equal! "refine: a guard body is not under the clauses"
+              (list '("f : number → number") (not-test-at "2:31"))
+              (refine-of "(define (f x) (guard (c [(not x) 0]) (+ x 1)))" '(f)))
+
+;; when, unless, assert.
+(check-equal! "refine: when" '(("f : opt(number) box(number) → void") ())
+              (refine-of "(define (f x n) (when x (set-box! n (+ x 1))))" '(f)))
+(check-equal! "refine: unless body is not refined"
+              (list '("f : number → void") (not-test-at "2:23"))
+              (refine-of "(define (f x) (unless x (+ x 1)))" '(f)))
+(check-equal! "refine: unless not" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (unless (not x) (+ x 1)) 0)" '(f)))
+(check-equal! "refine: a when's refinement ends with it"
+              (list '("f : number → number") (not-test-at "2:26"))
+              (refine-of "(define (f x) (when (not x) (display 1)) (+ x 1))" '(f)))
+(check-equal! "refine: assert, the rest of the body" '(("f : opt(pair(α, β)) → β") ())
+              (refine-of "(define (f b) (assert b) (snd b))" '(f)))
+(check-equal! "refine: assert in a begin ends with it"
+              '(("f : pair(α, β) → β")
+                ("2:30: this expression has type pair(α, β), but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f b) (begin (assert b) 1) (snd b))" '(f)))
+(check-equal! "refine: assert of an and" '(("f : opt(number) opt(number) → number") ())
+              (refine-of "(define (f a b) (assert (and a b)) (+ a b))" '(f)))
+(check-equal! "refine: assert last" '(("f : bool → void") ())
+              (refine-of "(define (f x) (assert x))" '(f)))
+
+;; No leak.
+(check-equal! "refine: no leak after the if"
+              '(("f : opt(number) → number")
+                ("2:35: this expression has type opt(number), but number was expected"))
+              (refine-of "(define (f x) (if x (+ x 1) 0) (+ x 2))" '(f)))
+(check-equal! "refine: nested, both bool" '(("f : bool → number") ())
+              (refine-of "(define (f x) (if x (if x 1 2) 3))" '(f)))
+(check-equal! "refine: nested, both bool, as a value" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (if x (not x) #t))" '(f)))
+;; The inner test makes x an opt(number) where the outer test holds:
+;; an opt of an opt.
+(check-equal! "refine: nested, the inner test makes an opt of an opt"
+              '(("f : α → number")
+                ("2:19: opt(opt(number)) is not allowed: opt(number) can be #f"))
+              (refine-of "(define (f x) (if x (if x (+ x 1) 0) 0))" '(f)))
+(check-equal! "refine: a let in the arm shadows the tested name"
+              '(("f : bool number → number") ())
+              (refine-of "(define (f x y) (if x (let ([x y]) (+ x 1)) 0))" '(f)))
+(check-equal! "refine: an inner test that is not a variable"
+              '(("f : opt(number) → symbol") ())
+              (refine-of "(define (f x) (if x (if (eq? x 1) 'a 'b) 'c))" '(f)))
+(check-equal! "refine: in a lambda in the arm" '(("f : opt(number) → (() → number)") ())
+              (refine-of "(define (f x) (if x (lambda () (+ x 1)) (lambda () 0)))" '(f)))
+(check-equal! "refine: an error in the arm still pops"
+              '(("f : opt(string) → number")
+                ("2:45: this expression has type opt(string), but number was expected"))
+              (refine-of "(define (f x) (if x (string-length x) 0) (+ x 1))" '(f)))
+
+;; Calls and apply.
+(check-equal! "refine: a call of a refined local"
+              '(("f : opt(number → number) → number") ())
+              (refine-of "(define (f h) (if h (h 1) 0))" '(f)))
+;; The refined type is a variable: no rest signature.
+(check-equal! "refine: apply of a refined local"
+              '(("f : bool α → number")
+                ("2:31: apply needs a function with a rest parameter"))
+              (refine-of "(define (f h xs) (if h (apply h xs) 0))" '(f)))
+
+;; What is never refined.
+(check-equal! "refine: a set! local"
+              '(("f : α list(pair(α, β)) → number")
+                ("3:77: this expression has type opt(pair(α, β)), but pair(γ, δ) \
+was expected"))
+              (refine-of "(define (f k al)
+                            (let ([x (assq k al)]) (set! x none) (if x (snd x) 0)))"
+                         '(f)))
+(check-equal! "refine: a set! local, the set! after the test"
+              '(("f : α list(pair(α, β)) → number")
+                ("4:42: this expression has type opt(pair(α, β)), but pair(γ, δ) \
+was expected"))
+              (refine-of "(define (f k al)
+                            (let ([x (assq k al)])
+                              (if x (snd x) (begin (set! x (assq k al)) 0))))"
+                         '(f)))
+(check-equal! "refine: a set! local, the set! in a lambda"
+              (list '("f : number → number") (not-test-at "3:67"))
+              (refine-of "(define (f x)
+                            (let ([g (lambda () (set! x 1))]) (if x (+ x 1) 0)))"
+                         '(f)))
+(check-equal! "refine: a top-level name"
+              '(("t : opt(pair(symbol, number))" "f : () → number")
+                ("3:50: this expression has type opt(pair(symbol, number)), but \
+pair(α, β) was expected"))
+              (refine-of "(define t (assq 'a (list (pair 'a 1))))
+                          (define (f) (if t (snd t) 0))"
+                         '(t f)))
+(check-equal! "refine: not a variable"
+              (list '("f : list(number) → number") (not-test-at "2:20"))
+              (refine-of "(define (f xs) (if (car xs) (+ (car xs) 1) 0))" '(f)))
+(check-equal! "refine: a test on a shaped local is not_a_test"
+              '(("f : () → number")
+                ("3:76: g is a function, but a test was expected (a bool or an opt): \
+it has α → α | β γ → β"))
+              (refine-of "(define (f)
+                            (let ([g (case-lambda [(a) a] [(a b) a])]) (if g 1 0)))"
+                         '(f)))
+
+;; STYLE.md shapes and limits.
+(check-equal! "refine: a bound assq" '(("f : α list(pair(α, number)) → number") ())
+              (refine-of "(define (f k al) (let ([b (assq k al)]) (if b (snd b) 0)))"
+                         '(f)))
+(check-equal! "refine: a bound assq, and" '(("f : α list(pair(α, number)) → number") ())
+              (refine-of "(define (f k al)
+                            (let ([b (assq k al)])
+                              (if (and b (eq? (fst b) k)) (snd b) 0)))"
+                         '(f)))
+(check-equal! "refine: lookup-all"
+              '(("f : list(α) list(pair(α, β)) → list(pair(α, β))") ())
+              (refine-of "(define (f names env)
+                            (let loop ([ns names] [acc '()])
+                              (cond
+                                [(null? ns) (reverse acc)]
+                                [else
+                                 (let ([v (assq (car ns) env)])
+                                   (loop (cdr ns) (if v (cons v acc) acc)))])))"
+                         '(f)))
+(check-equal! "refine: the opt->list limit" '(("opt->list : bool → list(bool)") ())
+              (refine-of "(define (opt->list x) (if x (list x) '()))" '(opt->list)))
+(check-equal! "refine: the order of a use and a test doesn't matter"
+              (list (list (string-append "2:27: " not-test-number))
+                    (list (string-append "2:19: " not-test-number)))
+              (list (cadr (refine-of "(define (f x) (+ x 1) (if x 2 3))" '()))
+                    (cadr (refine-of "(define (f x) (if x 2 3) (+ x 1))" '()))))
+(check-equal! "refine: no constraint left" '(#f 4)
+              (deferred-of "(define (f x y)
+                              (if (and x y) (+ x y) 0) (cond [(not x) 1] [else 2]))
+                            (define (g h) (if h (h 1) 0))"))
+
+;;; and, or as values
+
+;; The diags of body with (vhc std), without their locs, sorted.
+(define (texts-of body)
+  (list-sort string<? (map drop-loc (std-diags-of body))))
+
+(check-equal! "or: a default" '(("f : opt(number) → number") ())
+              (refine-of "(define (f x) (or x 0))" '(f)))
+(check-equal! "or: a default of a known type"
+              '(("f : opt(number) number → number") ())
+              (refine-of "(define (f x d) (or x (+ d 0)))" '(f)))
+(check-equal! "or: the default fixed before or after"
+              '((("f : opt(number) number → number") ())
+                (("f : opt(number) number → number") ()))
+              (list (refine-of "(define (f x d) (or x d) (+ d 1))" '(f))
+                    (refine-of "(define (f x d) (+ d 1) (or x d))" '(f))))
+(check-equal! "or: two opts, alt 3"
+              '(("search : α α list(pair(α, β)) → opt(pair(α, β))") ())
+              (refine-of "(define (search a b al) (or (assq a al) (assq b al)))"
+                         '(search)))
+(check-equal! "or: a variable and an opt"
+              '(("f : opt(pair(α, β)) α list(pair(α, β)) → opt(pair(α, β))") ())
+              (refine-of "(define (f x k al) (or x (assq k al)))" '(f)))
+(check-equal! "or: a bool last" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (or x #t))" '(f)))
+;; The spec's known limit: f should not take a bool, and g should be an
+;; error.
+(check-equal! "or: the known limit" '(("f : α α → α" "g : () → bool") ())
+              (refine-of "(define (f x d) (or (some x) d)) (define (g) (f #f #t))"
+                         '(f g)))
+(check-equal! "or: no alternative, the last arg free"
+              '(("f : string string → number")
+                ("2:21: this expression has type string, but each argument of the or \
+but the last must be a bool or an opt"))
+              (refine-of "(define (f x d) (or x d) (string-length x) (string-length d))"
+                         '(f)))
+(check-equal! "or: an arg that is a string later"
+              '(("f : string → string")
+                ("2:37: this expression has type string, but opt(string) was expected: \
+the result of the or has type string"))
+              (refine-of "(define (f x) (string-length x) (or x \"s\"))" '(f)))
+;; The same, the other order: the verdict is the same, the error moves.
+(check-equal! "or: an arg used as a string after"
+              '(("f : opt(string) → number")
+                ("2:41: this expression has type opt(string), but string was expected"))
+              (refine-of "(define (f x) (or x \"s\") (string-length x))" '(f)))
+(check-equal! "or: a bool, a number last"
+              '(("f : list(α) → number")
+                ("2:19: this expression has type bool, but opt(number) was expected: \
+the result of the or has type number"))
+              (refine-of "(define (f s) (or (null? s) 0))" '(f)))
+(check-equal! "or: a number, the last arg free"
+              '(("f : α → α")
+                ("2:19: this expression has type number, but each argument of the or \
+but the last must be a bool or an opt"))
+              (refine-of "(define (f d) (or 1 d))" '(f)))
+(check-equal! "or: a bool last, an opt first"
+              '(("f : α list(pair(α, β)) → bool")
+                ("2:22: this expression has type opt(pair(α, β)), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (f k al) (or (assq k al) #f))" '(f)))
+(check-equal! "or: an opt last, another opt first"
+              '(("f : string → opt(number)")
+                ("2:19: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type opt(number)"))
+              (refine-of "(define (f s) (or (getenv s) (string->number s)))" '(f)))
+(check-equal! "or: a datum last"
+              '(("f : α list(pair(α, number)) datum → datum")
+                ("3:69: this expression has type opt(pair(α, number)), but the result \
+of the or has type datum, and opt(datum) is not allowed"))
+              (refine-of "(define (f k al d)
+                           (+ (snd (car al)) 1) (datum-null? d) (or (assq k al) d))"
+                         '(f)))
+(check-equal! "or: an error last" '(("f : α list(pair(α, β)) → pair(α, β)") ())
+              (refine-of "(define (f k al) (or (assq k al) (error 'f \"none\")))" '(f)))
+(check-equal! "or: the STYLE let" '(("f : α list(pair(α, β)) → β") ())
+              (refine-of "(define (f k env)
+                           (let ([b (or (assq k env) (error 'f \"unbound\"))]) (snd b)))"
+                         '(f)))
+(check-equal! "or: one arg" '(("f : α → α" "g : number → number") ())
+              (refine-of "(define (f x) (or x)) (define (g x) (or (+ x 1)))" '(f g)))
+(check-equal! "or: one arg, no constraint" '(#f 0)
+              (deferred-of "(define (f x) (or x)) (define (g x) (or (+ x 1)))"))
+(check-equal! "or: three args, no constraint left" '(#f 2)
+              (deferred-of "(define (f a b) (or a b 0))"))
+(check-equal! "or: three args" '("f : opt(number) opt(number) → number")
+              (types-of "(define (f a b) (or a b 0))" '(f)))
+(check-equal! "or: G is an opt element, either order"
+              '((("f : opt(α) α → α") ()) (("f : opt(α) α → opt(α)") ()))
+              (list (refine-of "(define (f x d) (some d) (or x d))" '(f))
+                    (refine-of "(define (f x d) (or x d) (some d))" '(f))))
+(check-equal! "or: A is an opt element, either order"
+              '(("opt(opt(α)) is not allowed: opt(α) can be #f")
+                ("opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (list (texts-of "(define (f x d) (some x) (or x d))")
+                    (texts-of "(define (f x d) (or x d) (some x))")))
+(check-equal! "or: not, the fails refine" '(("ok? : opt(number) → bool") ())
+              (refine-of "(define (ok? x) (or (not x) (> x 0)))" '(ok?)))
+(check-equal! "or: a nested or passes its fails"
+              '(("f : opt(number) opt(number) → bool") ())
+              (refine-of "(define (f x y) (or (or (not x) (not y)) (> (+ x y) 0)))" '(f)))
+;; A == G when the or_arg is posted: alt 2 is dead, it waits. The
+;; assq then makes it alt 3.
+(check-equal! "or: the same type twice"
+              '(("search : list(α) β list(pair(β, γ)) → opt(pair(β, γ))") ())
+              (refine-of "(define (search ts k al)
+                           (if (pair? ts)
+                               (or (search (cdr ts) k al) (search (cdr ts) k al))
+                               (assq k al)))"
+                         '(search)))
+(check-equal! "or: the same variable twice" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (or x x))" '(f)))
+(check-equal! "or: a test position is as before"
+              '(("f : bool number → number") ())
+              (refine-of "(define (f x n) (if (or x (= n 0)) 1 n))" '(f)))
+
+(check-equal! "or: an and arg gives no fails"
+              '(("f : bool opt(number) → number") ())
+              (refine-of "(define (f x y) (or (and x y) 0))" '(f)))
+;; The context makes the or a bool before its args are seen.
+(check-equal! "or: G fixed by the context"
+              '(("g : bool → number" "h : α list(pair(α, β)) bool → number")
+                ("3:53: this expression has type opt(pair(α, β)), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (g b) (if b 1 0))
+                          (define (h k al d) (g (or (assq k al) d)))"
+                         '(g h)))
+;; The join on A adds no side condition to G: one error, and d is
+;; still free for the test.
+(check-equal! "or: the join on A, then a test on G"
+              '(("f : opt(bool) bool → number")
+                ("2:17: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x d) (some x) (or x d) (if d 1 0))" '(f)))
+(check-equal! "test: the join on A, then a test on B"
+              '(("f : opt(bool) → number")
+                ("2:15: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x) (some x) (if x (if x 1 0) 0))" '(f)))
+
+;; and.
+(check-equal! "and: some of a pair's snd" '(("f : opt(pair(α, β)) → opt(β)") ())
+              (refine-of "(define (f p) (and p (some (snd p))))" '(f)))
+(check-equal! "and: the last arg is not a test"
+              '(("f : α list(pair(α, string)) → string")
+                ("3:79: this expression has type string, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f k al) (string-length (snd (car al)))
+                                                (let ([p (assq k al)]) (and p (snd p))))"
+                         '(f)))
+(check-equal! "and: the last test defaults" '(("f : opt(pair(α, bool)) → bool") ())
+              (refine-of "(define (f p) (and p (snd p)))" '(f)))
+(check-equal! "and: one arg" '(("f : α list(α) → opt(list(α))") ())
+              (refine-of "(define (f x xs) (and (memq x xs)))" '(f)))
+(check-equal! "and: in a cond =>" '(("f : condition → number") ())
+              (refine-of "(define (f e)
+                           (cond
+                             [(and (message-condition? e) (some (condition-message e)))
+                              => string-length]
+                             [else 0]))"
+                         '(f)))
+(check-equal! "and: the same variable twice" '(("f : bool → bool") ())
+              (refine-of "(define (f x) (and x x))" '(f)))
+;; The second x is refined to number, then tested.
+(check-equal! "and: an opt twice"
+              '(("f : opt(number) → number")
+                ("2:37: this expression has type number, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f x) (+ (or x 0) 1) (and x x))" '(f)))
+(check-equal! "and: the context's type flows into the last arg"
+              '(("f : bool → number")
+                ("2:27: this expression has type number, but a test was expected \
+(a bool or an opt)"))
+              (refine-of "(define (f c) (+ 1 (and c 2)))" '(f)))
+
+;; The forcing order: two or_args with an opt arg on one env variable.
+;; By loc, not by id: f2's group runs first, so its id is lower.
+(check-equal! "or: forced by loc over two groups"
+              '(("store : box(number)")
+                ("4:45: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type number"))
+              (refine-of "(define store (box (unsafe-cast 0)))
+                         (define (f1 s) (f2 s) (or (string->number s) (unbox store)))
+                         (define (f2 s) (or (getenv s) (unbox store)))"
+                         '(store)))
+(check-equal! "or: forced by loc over two groups, swapped"
+              '(("store : box(string)")
+                ("4:52: this expression has type opt(number), but opt(string) was \
+expected: the result of the or has type string"))
+              (refine-of "(define store (box (unsafe-cast 0)))
+                         (define (f2 s) (or (getenv s) (unbox store)))
+                         (define (f1 s) (f2 s) (or (string->number s) (unbox store)))"
+                         '(store)))
+;; The inner or_arg is posted first, the outer goes first by loc.
+(check-equal! "or: forced by loc in one group"
+              '(("f : string string number → number")
+                ("2:46: this expression has type opt(string), but opt(number) was \
+expected: the result of the or has type number"))
+              (refine-of "(define (f s t d) (or (string->number s) (or (getenv t) d)))"
+                         '(f)))
+;; Two kinds: the test is forced first in the first, the or_arg in the
+;; second.
+(check-equal! "or: a test forced before the or_arg"
+              '(("f : α bool → bool")
+                ("2:32: this expression has type opt(α), but bool was expected: \
+the result of the or has type bool"))
+              (refine-of "(define (f x d) (if d 1 0) (or (some x) d))" '(f)))
+(check-equal! "or: the or_arg forced before a test"
+              '(("f : opt(α) opt(α) → number")
+                ("2:21: opt(opt(α)) is not allowed: opt(α) can be #f"))
+              (refine-of "(define (f x d) (or (some x) d) (if d 1 0))" '(f)))
+(check-equal! "or: no constraint left" '(#f 4)
+              (deferred-of "(define (f x d) (or x d 0) (and x d))"))
 
 ;;; set!, assert and parameters
 
@@ -432,7 +1178,7 @@ pair(number, number) → β was expected")
 (check-equal! "assert" '("f : number → number")
               (types-of "(define (f x) (assert (= x 1)) x)" '(f)))
 (check-equal! "assert: a number"
-              '("2:21: this expression has type number, but bool was expected")
+              (list (string-append "2:21: " not-test-number))
               (diags-of "(define (f) (assert 1))"))
 (check-equal! "parameter call" '("cur : parameter(number)" "f : () → number")
               (types-of "(define cur (make-parameter 0)) (define (f) (cur))" '(cur f)))
@@ -633,17 +1379,17 @@ pair(number, number) → β was expected")
               '("2:13: infinite type: α = () → α"
                 "3:51: infinite type: α = () → α"
                 "4:49: infinite type: α = () → α"
-                "5:46: infinite type: α = bool → α")
+                "5:46: infinite type: α = β → α")
               (diags-of "(define (f) f)
                          (define (g) (let loop () loop))
                          (define (k) (lambda () (k)))
                          (define (m x) (if x m (lambda (y) 1)))"))
 
+(check-equal! "top-level expression" '()
+              (diags-of "(define x 1) (string-length \"a\")"))
+
 ;;; Holes
 
-(check-equal! "holes: no diag" '()
-              (diags-of "(define (g x . r) (car r) (string-length x))
-                         (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 (check-equal! "match: arms share the result, vars at depth" '("f : α → number")
               (car (run-with real-facts "(chezscheme) (vhc std) (vhc match)"
                              "(define (f xs)
@@ -653,21 +1399,14 @@ pair(number, number) → β was expected")
               '("2:39: this expression has type string, but number was expected")
               (cadr (run-with real-facts "(chezscheme) (vhc match)"
                               "(define (f xs) (match xs [() 0] [else \"a\"]))" '())))
-(check-equal! "specials: no diag" '()
-              (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))
-                         (define (v) values)"))
-(check-equal! "rest prim as a value: a hole" '("f : () → α")
-              (types-of "(define (f) +)" '(f)))
-;; A hole as the whole value of a define that is not generalized.
-(check-equal! "a hole as a mono value is not solved"
-              '("2:9: the type of f, α, is not solved by the end of the library")
-              (diags-of "(define f +)"))
-(check-equal! "top-level expression" '()
-              (diags-of "(define x 1) (string-length \"a\")"))
 
 ;;; Argument counts
 
 (define area "(define area (case-lambda [(w) (* w w)] [(w h) (* w h)]))\n")
+
+(check-equal! "shaped defines: no diag" '()
+              (diags-of "(define (g x . r) (car r) (string-length x))
+                         (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 
 ;; Shapes and clauses.
 (check-equal! "case-lambda: one type per clause"
@@ -772,20 +1511,200 @@ expected")
                 "3:9: the type of x, α, is not solved by the end of the library")
               (diags-of (string-append area "(define x (area 1 2 3))")))
 
-;; Values.
-(check-equal! "several signatures as a value: a hole" '("f : () → α")
-              (types-of "(define (f) map)" '(f)))
-(check-equal! "own shaped names as values: holes" '()
+;;; value-of
+
+(check-equal! "several signatures as a value: open at group end"
+              '("2:13: map has several signatures, and this use does not say which: \
+(α → β) list(α) → list(β) | (α β → γ) list(α) list(β) → list(γ) | \
+(α β γ → δ) list(α) list(β) list(γ) → list(δ)")
+              (diags-of "(define (f) map)"))
+(check-equal! "own shaped names as values: open at group end"
+              '("4:39: area has several signatures, and this use does not say which: \
+number → number | number number → number"
+                "4:44: r has a rest parameter, and this use does not say how many \
+arguments it takes: α* → list(α)"
+                "4:72: h has a rest parameter, and this use does not say how many \
+arguments it takes: α* → list(α)")
               (diags-of (string-append
                          area
                          "(define (r . xs) xs)
                           (define (f) area r (let ([h (lambda xs xs)]) h))")))
 ;; g's type is still a variable when f uses it as a value: it must be
-;; typed, not taken for a rest name (a hole would give no diag).
+;; typed, not taken for a rest name (a value-of would give another
+;; diag).
 (check-equal! "a group member as a value before its define"
               '("3:44: this expression has type number, but string was expected")
               (diags-of "(define (f) (let ([h g]) (string-length (h 1))))
                          (define (g x) (f) x)"))
+
+;; By count: types.
+(check-equal! "value-of: + at fold-left" '("f : list(number) → number")
+              (types-of "(define (f xs) (fold-left + 0 xs))" '(f)))
+(check-equal! "value-of: < at sort" '("f : list(number) → list(number)")
+              (types-of "(define (f xs) (sort < xs))" '(f)))
+(check-equal! "value-of: display's 1-arg sig" '("f : list(α) → void")
+              (types-of "(define (f xs) (for-each display xs))" '(f)))
+(check-equal! "value-of: display's 2-arg sig"
+              '("f : list(α) list(textual_port) → void")
+              (types-of "(define (f xs ps) (for-each display xs ps))" '(f)))
+(check-equal! "value-of: own case-lambda" '("f : list(number) → list(number)")
+              (types-of (string-append area "(define (f ws) (map area ws))") '(f)))
+(check-equal! "value-of: local case-lambda picks its clause" '("f : list(α) → list(α)")
+              (types-of "(define (f xs)
+                           (let ([h (case-lambda [(x) x] [(x y) y])]) (map h xs)))"
+                        '(f)))
+(check-equal! "value-of: rest lambda at 2 args" '("t : list(number) → number")
+              (types-of "(define (add . xs) (apply + xs))
+                         (define (t xs) (fold-left add 0 xs))"
+                        '(t)))
+(check-equal! "value-of: apply is not a value-of" '("f : list(number) → number")
+              (types-of "(define (f xs) (apply + xs))" '(f)))
+(check-equal! "value-of: overlap takes the first clause" '("f : list(α) → list(number)")
+              (types-of "(define h (case-lambda [(x) 1] [(x) \"a\"]))
+                         (define (f xs) (map h xs))"
+                        '(f)))
+(check-equal! "value-of: decided later in the group" '("f : () → number")
+              (types-of (string-append area "(define (f) (let ([h area]) (h 1)))") '(f)))
+(check-equal! "value-of: decided by a later group" '("g : number number → number")
+              (types-of "(define g +) (define (k) (g 1 2))" '(g)))
+(check-equal! "value-of: in an if" '("f : bool → number")
+              (types-of "(define (f c) ((if c + -) 1 2))" '(f)))
+(check-equal! "value-of: not is still a test" '("f : () → (bool → bool)")
+              (types-of "(define (f) not)" '(f)))
+(check-equal! "value-of: a 2-sig name with an opt result"
+              '("f : list(string) → list(opt(number))")
+              (types-of "(define (f xs) (map string->number xs))" '(f)))
+(let ([r (run "(define cl (case-lambda [(x) x] [(x y) (map cl (list x))]))" '(cl))])
+  (check-equal! "value-of: own shaped name in its own group"
+                '(("cl : α → α | α β → list(α)") ())
+                (list (car r) (cadr r)))
+  (check-equal! "value-of: own shaped name in its own group: no local left" #f (caddr r)))
+
+;; Errors.
+(check-equal! "value-of: the picked clause does not unify"
+              '("3:23: this expression has type list(string), but list(number) was \
+expected")
+              (diags-of (string-append area "(define (f) (map area (list \"a\")))")))
+(check-equal! "value-of: no signature takes the count"
+              '("3:21: no signature of area takes 3 arguments: it takes 1 or 2")
+              (diags-of (string-append area "(define (f xs) (map area xs xs xs))")))
+(check-equal! "value-of: not a function"
+              '("3:16: no signature of area has type number: it has number → number | \
+number number → number")
+              (diags-of (string-append area "(define (f) (+ area 1))")))
+(check-equal! "value-of: several signatures, open at group end"
+              '("3:13: area has several signatures, and this use does not say which: \
+number → number | number number → number")
+              (diags-of (string-append area "(define (f) area)")))
+(check-equal! "value-of: a rest signature, open at group end"
+              '("2:13: + has a rest parameter, and this use does not say how many \
+arguments it takes: number* → number")
+              (diags-of "(define (f) +)"))
+(check-equal! "value-of: open at the library end, then unsolved"
+              '("3:11: area has several signatures, and this use does not say which: \
+number → number | number number → number"
+                "3:9: the type of g, α, is not solved by the end of the library")
+              (diags-of (string-append area "(define g area)")))
+(check-equal! "value-of: the count is never known"
+              '("2:18: + has a rest parameter, and this use does not say how many \
+arguments it takes: number* → number")
+              (diags-of "(define (f g) (g +))"))
+(check-equal! "value-of: specials are not values"
+              '("2:21: values cannot be used as a value"
+                "3:46: error cannot be used as a value"
+                "4:38: format cannot be used as a value")
+              (diags-of "(define (f xs) (map values xs))
+                         (define (g xs) (map error xs))
+                         (define (v) format)"))
+(check-equal! "value-of: no deferred left after an error" '(#f 1)
+              (deferred-of (string-append area "(define (f) area)")))
+(check-equal! "specials: calls, no diag" '()
+              (diags-of "(define (f x) (values x x) (error 'f \"m\" 1) (not x))"))
+(check-equal! "value-of: a special as a mono value is not solved either"
+              '("2:11: values cannot be used as a value"
+                "2:9: the type of v, α, is not solved by the end of the library")
+              (diags-of "(define v values)"))
+(check-equal! "value-of: not a function, schemes and use type named together"
+              '("2:18: no signature of map has type list(ε): it has \
+(α → β) list(α) → list(β) | (α β → γ) list(α) list(β) → list(γ) | \
+(α β γ → δ) list(α) list(β) list(γ) → list(δ)")
+              (diags-of "(define (f) (car map))"))
+
+;; A test on a shaped name: the test reports, the value_of is dropped.
+(check-equal! "value-of: a test on an own shaped name"
+              '(("f : () → number")
+                ("3:17: area is a function, but a test was expected (a bool or an \
+opt): it has number → number | number number → number"))
+              (let ([r (run (string-append area "(define (f) (if area 1 0))") '(f))])
+                (list (car r) (cadr r))))
+(check-equal! "value-of: a test on an import with a rest"
+              '("2:19: + is a function, but a test was expected (a bool or an opt): \
+it has number* → number")
+              (diags-of "(define (f) (when + 1))"))
+(check-equal! "value-of: the last arg of an and as a value"
+              '("3:22: area is a function, but a test was expected (a bool or an \
+opt): it has number → number | number number → number")
+              (diags-of (string-append area "(define (f x) (and x area))")))
+(check-equal! "value-of: a test on a shaped name, no deferred left" '(#f 2)
+              (deferred-of (string-append area "(define (f) (if area 1 0))")))
+
+;; All four kinds on env variables, in one library: a test, an or_arg
+;; and an unquote on the element of a mono box, and a value_of on
+;; another. Later groups decide them. The order of the defines doesn't
+;; change the types or the diags.
+(let ([defs '("(define cell (box '()))"
+              "(define (t) (if (car (unbox cell)) 1 0))"
+              "(define (o n) (or (car (unbox cell)) n))"
+              "(define (u) `(,(car (unbox cell))))"
+              "(define (d) (set-box! cell (list (some 1))))"
+              "(define fcell (box (unsafe-cast 0)))"
+              "(define (sf) (set-box! fcell +))"
+              "(define (w) ((unbox fcell) 1 2))"
+              "(define (i x) x)")]
+      [names '(cell t o u d fcell sf w i)])
+  (define (texts ds)
+    (let ([r (run-std (apply string-append (map (lambda (d) (string-append d " ")) ds))
+                      names)])
+      (list (car r) (list-sort string<? (map drop-loc (cadr r))))))
+  (define (pick is) (map (lambda (i) (list-ref defs i)) is))
+  (define expected (texts defs))
+  (check-equal! "four kinds: the types and the diag"
+                '(("cell : box(list(opt(number)))" "t : () → number" "o : number → number"
+                   "u : () → datum" "d : () → void" "fcell : box(number number → number)"
+                   "sf : () → void" "w : () → number" "i : α → α")
+                  ("this expression has type opt(number), but unquote takes a datum, \
+symbol, number, string, char or bool"))
+                expected)
+  (check-equal! "four kinds: reversed" expected (texts (reverse defs)))
+  (check-equal! "four kinds: the deciders first" expected
+                (texts (pick '(4 7 0 5 1 2 3 6 8))))
+  (check-equal! "four kinds: the deciders last" expected
+                (texts (pick '(8 6 3 2 1 5 0 7 4)))))
+
+;; More counts.
+(check-equal! "value-of: one import at two counts in one function"
+              '("f : list(number) list(number) → list(list(number))")
+              (types-of "(define (f xs ys) (list (map + xs) (map + xs ys)))" '(f)))
+(check-equal! "value-of: a rest with fixed params widened to 3"
+              '("k : list(number) list(number) list(number) → list(number)")
+              (types-of "(define (sf a . xs) (fold-left + a xs))
+                         (define (k xs ys zs) (map sf xs ys zs))"
+                        '(k)))
+(check-equal! "value-of: a rest clause before a fixed one" '("k : () → list(number)")
+              (types-of "(define (k) (let ([x (case-lambda [xs 1] [(x) \"a\"])])
+                                       (map x (list 1))))"
+                        '(k)))
+;; The signatures of cl hold b's env variable, but the use type at q
+;; does not meet env: an error at q's group end, and s and s2 are fine.
+(check-equal! "value-of: signatures in env do not make it wait"
+              '("4:43: cl has several signatures, and this use does not say which: \
+() → list(α) | α → α")
+              (diags-of "(define b (box '()))
+                         (define cl (case-lambda [() (unbox b)] [(x) x]))
+                         (define (q k) (k cl))
+                         (define (s) (q (lambda (h) (h 1))))
+                         (define (s2) (q (lambda (h) (h))))
+                         (define (r) (set-box! b (list 1)))"))
 
 ;; apply.
 (check-equal! "apply: a rest prim" '("f : list(string) → string")
@@ -1118,14 +2037,14 @@ library")
                  (parameterize ([E E]) E)
                  `(a ,E ,@E)
                  (match E [() E] [else E])
-                 (values E E) (map E E))
+                 (values E E) (map E E) (not E))
                (define (g y . r) E)
                (define cl (case-lambda [(y) E] [(y . z) E]))
                E")]
        [text (fill-e body e)]
        [ds (cadr (run-with real-facts "(chezscheme) (vhc match)" text '()))]
        [msg "this expression has type number, but string was expected"])
-  (check-equal! "an error in each child of every form is reported" 43 (length ds))
+  (check-equal! "an error in each child of every form is reported" 44 (length ds))
   (check! "all are the mismatch"
           (for-all (lambda (d) (string=? msg (substring d (- (string-length d)
                                                              (string-length msg))

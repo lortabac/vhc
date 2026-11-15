@@ -1,0 +1,1 @@
+tests/checker/fail/type-special-value.sls:7:10: error: values cannot be used as a value
