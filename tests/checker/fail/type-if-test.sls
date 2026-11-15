@@ -1,4 +1,4 @@
-;;; A number as the test of if: a test is a bool.
+;;; A number as the test of if: a test is a bool or an opt.
 (library (tests checker fail type-if-test)
   (export f)
   (import (chezscheme))

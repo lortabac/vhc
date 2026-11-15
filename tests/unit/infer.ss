@@ -11,7 +11,8 @@
         (only (ychr runtime) make-var deep-deref ground?)
         (only (ychr generated checker) checker sigs:tell_sigs/1
               checker:check_library/4 checker:top_text_of/3
-              checker:any_local/1 checker:any_open_res/1))
+              checker:any_local/1 checker:any_open_res/1 checker:any_deferred/1
+              checker:deferred_count/1))
 
 ;;; Helpers
 
@@ -41,7 +42,8 @@
 ;; Checks the library with facts. Returns the "name : type" lines of
 ;; names, the diags as strings, whether a local fact is left, and the
 ;; iface, as one list: (lines diags left? iface). Raises when an open
-;; result is left: every result closes at its group end.
+;; result is left (every result closes at its group end), or a deferred
+;; constraint or an opt_elem (all go by the library end).
 (define (run-with facts imports body names)
   (let-values ([(lib diags) (ast-of (lib-text imports body))])
     (unless (and lib (null? diags))
@@ -55,10 +57,14 @@
       (let ([ds (deep-deref diags-var)]
             [iface (deep-deref iface-var)]
             [left (make-var s)]
-            [open-left (make-var s)])
+            [open-left (make-var s)]
+            [deferred-left (make-var s)])
         (checker:any_local/1 s left)
         (checker:any_open_res/1 s open-left)
+        (checker:any_deferred/1 s deferred-left)
         (when (deep-deref open-left) (error 'run-with "open result left" body))
+        (when (deep-deref deferred-left)
+          (error 'run-with "deferred constraint left" body))
         (unless (ground? ds) (error 'run-with "diags not ground" ds))
         (unless (ground? iface) (error 'run-with "iface not ground" iface))
         (list (map (lambda (n)
@@ -92,6 +98,46 @@
 ;; The iface records of body.
 (define (records-of body)
   (iface-records (run body '())))
+
+;; run-with on (chezscheme) (vhc std).
+(define (run-std body names)
+  (run-with real-facts "(chezscheme) (vhc std)" body names))
+
+;; The types of names, with (vhc std), and no diags.
+(define (std-types-of body names)
+  (let ([r (run-std body names)])
+    (unless (null? (cadr r)) (error 'std-types-of "diags" (cadr r)))
+    (car r)))
+
+;; The diags of body, with (vhc std).
+(define (std-diags-of body)
+  (cadr (run-std body '())))
+
+;; A diag string without its "LINE:COL: ".
+(define (drop-loc d)
+  (let loop ([i 0] [colons 0])
+    (cond
+      [(= colons 2) (substring d (+ i 1) (string-length d))]
+      [(char=? (string-ref d i) #\:) (loop (+ i 1) (+ colons 1))]
+      [else (loop (+ i 1) colons)])))
+
+;; The not_a_test message for a number.
+(define not-test-number
+  "this expression has type number, but a test was expected (a bool or an opt)")
+
+;; Is a deferred constraint left after check_library, and how many were
+;; posted?
+(define (deferred-of body)
+  (let-values ([(lib diags) (ast-of (lib-text "(chezscheme)" body))])
+    (unless (and lib (null? diags))
+      (error 'deferred-of "front-end diags" body))
+    (let* ([s (checker)] [d (make-var s)] [i (make-var s)] [left (make-var s)]
+           [n (make-var s)])
+      (sigs:tell_sigs/1 s real-facts)
+      (checker:check_library/4 s lib (library-groups lib) d i)
+      (checker:any_deferred/1 s left)
+      (checker:deferred_count/1 s n)
+      (list (deep-deref left) (deep-deref n)))))
 
 ;;; Functions and literals
 
@@ -311,7 +357,7 @@ was expected")
               '("2:23: this expression has type string, but number was expected")
               (diags-of "(define (f c) (if c 1 \"a\"))"))
 (check-equal! "if: a number as test"
-              '("2:17: this expression has type number, but bool was expected")
+              (list (string-append "2:17: " not-test-number))
               (diags-of "(define (f) (if 1 'a 'b))"))
 (check-equal! "if: arms agree in a body position"
               '("2:23: this expression has type string, but number was expected")
@@ -326,7 +372,7 @@ was expected")
               '("2:39: this expression has type string, but number was expected")
               (diags-of "(define (f n) (cond [(= n 0) 1] [else \"a\"]))"))
 (check-equal! "cond: a number as test"
-              '("2:22: this expression has type number, but bool was expected")
+              (list (string-append "2:22: " not-test-number))
               (diags-of "(define (f n) (cond [(+ n 1) 'a] [else 'b]))"))
 (check-equal! "cond =>: the test is an opt, the receiver gets its value"
               '("f : opt(α) → number")
@@ -386,7 +432,7 @@ pair(number, number) → β was expected")
 (check-equal! "(and), (or)" '("a : bool" "o : bool")
               (types-of "(define a (and)) (define o (or))" '(a o)))
 (check-equal! "and: a number arg"
-              '("2:28: this expression has type number, but bool was expected")
+              (list (string-append "2:28: " not-test-number))
               (diags-of "(define (f n) (+ n 1) (and n #t))"))
 (check-equal! "guard: clauses share a result"
               '("2:36: this expression has type string, but number was expected")
@@ -397,6 +443,129 @@ pair(number, number) → β was expected")
               (diags-of "(define (f) (guard (e [#t 1]) \"a\") (guard (e [#t 1]) 'b))"))
 (check-equal! "guard: one result" '("f : () → number")
               (types-of "(define (f) (guard (e [#t 1] [else 2]) 3))" '(f)))
+
+;;; Tests and deferred constraints
+
+(check-equal! "test: an unknown test defaults to bool" '("f : bool → number")
+              (types-of "(define (f x) (if x 1 0))" '(f)))
+(check-equal! "test: an opt" '("f : string → number")
+              (types-of "(define (f x) (if (string->number x) 1 0))" '(f)))
+(check-equal! "test: assq, memq, cond"
+              '("f : α list(pair(α, β)) → number" "g : α list(α) → void"
+                "h : string → number")
+              (types-of "(define (f k al) (if (assq k al) 1 2))
+                         (define (g x live) (when (memq x live) (display 1)))
+                         (define (h s) (cond [(string->number s) 1] [else 0]))"
+                        '(f g h)))
+(check-equal! "test: an opt as an and arg, the and is still a bool"
+              '("f : list(α) → bool")
+              (types-of "(define (f xs) (and (pair? xs) (memq (car xs) xs)))" '(f)))
+(check-equal! "test: two tests on one variable" '("f : bool → number")
+              (types-of "(define (f x) (if x 1 0) (if x 2 3))" '(f)))
+(check-equal! "test: a number, decided before the test"
+              (list (string-append "2:27: " not-test-number))
+              (diags-of "(define (f x) (+ x 1) (if x 1 0))"))
+(check-equal! "test: a number, decided after the test"
+              (list (string-append "2:19: " not-test-number))
+              (diags-of "(define (f x) (if x 1 0) (+ x 1))"))
+(check-equal! "test: no constraint left, ids counted" '(#f 3)
+              (deferred-of "(define (f x y) (if x 1 0) (when y 1) (assert (= 1 2)))"))
+
+(check-equal! "test: unless and assert take an opt" '("f : α list(α) → void")
+              (types-of "(define (f x live)
+                           (assert (memq x live)) (unless (memq x live) 1))"
+                        '(f)))
+(check-equal! "test: a record field waits for the library end" '("r = (v : bool)")
+              (records-of "(define-record-type r (fields v))
+                           (define (f x) (if (r-v x) 1 0))"))
+(check-equal! "test: not on an env variable" '("flag : box(bool)" "f : () → bool")
+              (std-types-of "(define flag (box (unsafe-cast 0)))
+                             (define (f) (not (unbox flag)))"
+                            '(flag f)))
+
+;; The opt side condition.
+(check-equal! "opt side condition: an opt of a type that can be #f"
+              '("2:11: opt(bool) is not allowed: bool can be #f"
+                "3:40: opt(opt(number)) is not allowed: opt(number) can be #f"
+                "4:47: opt(opt(pair(α, β))) is not allowed: opt(pair(α, β)) can be #f"
+                "5:45: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define a (some #f))
+                             (define b (some (some 1)))
+                             (define (f k al) (some (assq k al)))
+                             (define (g xs) (some (null? xs)))"))
+(check-equal! "opt side condition: an opt tested, reported once"
+              '("2:17: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f) (if (some #f) 1 0))"))
+(check-equal! "opt side condition: a bound opt tested, reported at the some only"
+              '("2:35: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f x) (eq? x #t) (let ([y (some x)]) (if y 1 0)))"))
+(check-equal! "opt side condition: fine"
+              '("f : bool → opt(number)" "g : α → opt(α)")
+              (std-types-of "(define (f c) (some (if c 1 2)))
+                             (define (g x) (some x))"
+                            '(f g)))
+;; x is wrapped (never #f) and tested: alt 1 gives opt(bool), alt 2
+;; opt(opt(α)). Both orders give the same diag, at the some.
+(check-equal! "opt side condition: some, then a test of the same var"
+              '("2:15: opt(opt(α)) is not allowed: opt(α) can be #f")
+              (std-diags-of "(define (f x) (some x) (if x 1 0))"))
+(check-equal! "opt side condition: a test, then some of the same var"
+              '("2:26: opt(opt(α)) is not allowed: opt(α) can be #f")
+              (std-diags-of "(define (f x) (if x 1 0) (some x))"))
+(check-equal! "opt side condition: from a cond =>"
+              '("2:22: opt(bool) is not allowed: bool can be #f")
+              (diags-of "(define (f x) (cond [x => (lambda (y) (eq? y #t))] [else #f]))"))
+(check-equal! "opt side condition: a cond => on assq"
+              '("f : α list(pair(α, number)) → number")
+              (std-types-of "(define (f k al) (cond [(assq k al) => snd] [else 0]))"
+                            '(f)))
+
+;; Defaulting order.
+(check-equal! "defaulting: a test on an env variable waits for a later group"
+              '("store : box(opt(number))" "f : () → number" "g : () → void")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) (if (unbox store) 1 0))
+                             (define (g) (set-box! store (some 1)))"
+                            '(store f g)))
+(check-equal! "defaulting: the same, with the groups swapped"
+              '("store : box(opt(number))" "f : () → number" "g : () → void")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (g) (set-box! store (some 1)))
+                             (define (f) (if (unbox store) 1 0))"
+                            '(store f g)))
+(check-equal! "defaulting: a test on an env variable, at the library end"
+              '("store : box(bool)" "f : () → number")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) (if (unbox store) 1 0))"
+                            '(store f)))
+(let ([a "(define (f x) (if x 1 0) (+ x 1))"]
+      [b "(define (g x) (some (some x)))"]
+      [c "(define (h x) (if x 1 0) (some x))"]
+      [d "(define (k x) (if x 1 0))"])
+  (define (texts body)
+    (let ([r (run-std body '(f g h k))])
+      (list (car r) (list-sort string<? (map drop-loc (cadr r))))))
+  (check-equal! "defaulting: the order of the defines doesn't matter"
+                (texts (string-append a " " b " " c " " d))
+                (texts (string-append d " " c " " b " " a))))
+
+;; not.
+(check-equal! "not" '("f : bool → bool" "g : α list(pair(α, β)) → bool")
+              (types-of "(define (f x) (not x)) (define (g k al) (not (assq k al)))"
+                        '(f g)))
+(check-equal! "not: a number"
+              (list (string-append "2:20: " not-test-number))
+              (diags-of "(define (f x) (not x) (+ x 1))"))
+(check-equal! "not: wrong count, the result is still bool"
+              '(("f : () → bool") ("2:13: wrong number of arguments: expected 1, got 2"))
+              (let ([r (run "(define (f) (not 1 2))" '(f))])
+                (list (car r) (cadr r))))
+(check-equal! "not as a value" '("f : list(bool) → list(bool)" "g : () → (bool → bool)")
+              (types-of "(define (f bs) (map not bs)) (define (g) not)" '(f g)))
+(check-equal! "not as a mono value: defaulted at the library end" '("h : bool → bool")
+              (types-of "(define h not)" '(h)))
+(check-equal! "not as a value: an opt" '("f : list(pair(number, α)) → bool")
+              (types-of "(define (f al) (let ([t not]) (t (assv 1 al))))" '(f)))
 
 ;;; set!, assert and parameters
 
@@ -432,7 +601,7 @@ pair(number, number) → β was expected")
 (check-equal! "assert" '("f : number → number")
               (types-of "(define (f x) (assert (= x 1)) x)" '(f)))
 (check-equal! "assert: a number"
-              '("2:21: this expression has type number, but bool was expected")
+              (list (string-append "2:21: " not-test-number))
               (diags-of "(define (f) (assert 1))"))
 (check-equal! "parameter call" '("cur : parameter(number)" "f : () → number")
               (types-of "(define cur (make-parameter 0)) (define (f) (cur))" '(cur f)))
@@ -633,7 +802,7 @@ pair(number, number) → β was expected")
               '("2:13: infinite type: α = () → α"
                 "3:51: infinite type: α = () → α"
                 "4:49: infinite type: α = () → α"
-                "5:46: infinite type: α = bool → α")
+                "5:46: infinite type: α = β → α")
               (diags-of "(define (f) f)
                          (define (g) (let loop () loop))
                          (define (k) (lambda () (k)))
@@ -1118,14 +1287,14 @@ library")
                  (parameterize ([E E]) E)
                  `(a ,E ,@E)
                  (match E [() E] [else E])
-                 (values E E) (map E E))
+                 (values E E) (map E E) (not E))
                (define (g y . r) E)
                (define cl (case-lambda [(y) E] [(y . z) E]))
                E")]
        [text (fill-e body e)]
        [ds (cadr (run-with real-facts "(chezscheme) (vhc match)" text '()))]
        [msg "this expression has type number, but string was expected"])
-  (check-equal! "an error in each child of every form is reported" 43 (length ds))
+  (check-equal! "an error in each child of every form is reported" 44 (length ds))
   (check! "all are the mismatch"
           (for-all (lambda (d) (string=? msg (substring d (- (string-length d)
                                                              (string-length msg))

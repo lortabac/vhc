@@ -4,7 +4,7 @@
 :- module(checker, [
     check_library/4, ty_text_of/2, res_text_of/2, instantiate_to/2,
     generalize_to/3, sig_of/3, con_sig_of/3, top_text_of/3, any_local/1,
-    any_open_res/1
+    any_open_res/1, any_deferred/1, deferred_count/1
 ]).
 :- use_module(scheme).
 :- use_module(sx).
@@ -55,8 +55,10 @@ con_sig_of(_, _, R) <=> R = [].
 % there is none. A top's types share their variable names, a sig's
 % schemes are named one by one (as in the interface). any_local: is a
 % local fact left? any_open_res: is an open_res fact left?
+% any_deferred: is a deferred constraint or an opt_elem left?
+% deferred_count: how many deferred constraints the library posted.
 :- chr_constraint top_text_of(origin, symbol, string), any_local(bool),
-                  any_open_res(bool).
+                  any_open_res(bool), any_deferred(bool), deferred_count(int).
 top(O, N, _, Tys) \ top_text_of(O, N, S) <=> S is join(" | ", tys_text(Tys)).
 sig(O, N, Ss) \ top_text_of(O, N, S) <=>
     S is join(" | ", maplist(fun(T) -> ty_text(T) end, Ss)).
@@ -65,3 +67,8 @@ local(_, _) \ any_local(B) <=> B = true.
 any_local(B) <=> B = false.
 open_res(_) \ any_open_res(B) <=> B = true.
 any_open_res(B) <=> B = false.
+test(_, _, _, _) \ any_deferred(B) <=> B = true.
+opt_elem(_, _) \ any_deferred(B) <=> B = true.
+any_deferred(B) <=> B = false.
+next_id(N) \ deferred_count(C) <=> C = N.
+deferred_count(C) <=> C = 0.

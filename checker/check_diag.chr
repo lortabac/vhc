@@ -43,6 +43,8 @@
                     ; unsolved_field
                     ; bad_apply
                     ; bad_set
+                    ; not_a_test
+                    ; bad_opt
                     ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".

@@ -19,6 +19,9 @@
 %   group: see Note [Group end].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
+% - test(Id, A, B, L), opt_elem(T, L), next_id(N): the deferred
+%   constraints and the opt side conditions. See Note [Deferred
+%   constraints].
 % Imported names have sig and special facts (Note [Signature facts] in
 % sigs.chr).
 % Types are lists: one type per signature. A case-lambda has one per
@@ -33,6 +36,9 @@
 % local, rec_name, rec_def, field_first, open_res and no_type_seen) are
 % only ever partners of an event or of a step (end_mono, grow_env,
 % close_results, ...), so a wake-up of one finds nothing and stops.
+% test and opt_elem are the exception, on purpose: their rules decide
+% on the bindings, so they must run when a variable gets bound. Their
+% guards never wait (Note [Deferred constraints]).
 % Events like field_fixed and field_seen never stay: a rule with no
 % guard always removes them.
 %
@@ -69,7 +75,7 @@
 %   the args that have a parameter are checked against it (the others
 %   get _). So a define whose value is such a call is still solved.
 % - "no type for NAME" once per (origin, name), at the first use.
-% - Every scheme goes through instance/2: Note [Opt side conditions]
+% - Every scheme goes through instance/3: Note [Opt side conditions]
 %   in unify.chr.
 %
 % Note [Holes]
@@ -83,28 +89,87 @@
 %   in a quasiquote.
 % - value-of: a name with a rest type or several signatures used as a
 %   value (imported, own top or local).
-% - not as callee: its arg is free and the result is left alone (Note
-%   [Tests]). Any special used as a value, as in (map values xs).
+% - a special used as a value (but not), as in (map values xs).
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
 % A hole as the whole value of a define that is not generalized (define
 % f +) leaves the name's type free: an unsolved_top at the library end.
-% Tests are not here: they are stricter than the spec, not a hole (Note
-% [Tests]).
+% The results of and and or are not here: they are stricter than the
+% spec, not a hole (Note [Tests]).
 %
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
-% cond clause, of when and unless, the arg of assert, the args of and
-% and or. Each goes through infer_test, the one place that says what a
-% test is. For now a test is a bool, and `and` and `or` give a bool.
-% This is stricter than the spec (a test can be an opt(τ), and `and`
-% and `or` can give a value that is not a bool): (if (assq k al) ...)
-% is an error for now. Not a hole: it rejects good code, it never takes
-% bad code.
-% The arg of not is a test too, but not is still a special name (Note
-% [Holes]): its arg is free. Its rule must go through infer_test.
+% cond clause, of when and unless, the arg of assert and of not, the
+% args of and and or. Each goes through infer_test, which posts a test
+% constraint through new_test: a bool or an opt(τ) (Note [Deferred
+% constraints]). So (if (assq k al) ...) is fine. new_test is the one
+% place that says what a test is: not as a value calls it too.
+% For now `and` and `or` still give a bool, stricter than the spec:
+% (or (assq k al) (pair k 0)) is an error. Not a hole: it rejects good
+% code, it never takes bad code.
+% No refinement yet: the arms see the tested name at its own type, so
+% (if x (+ x 1) 0) makes x a number, and then the test fails.
+% (not t): t is a test, the result a bool. Another count is the usual
+% count error, and the result is still a bool. not used as a value is
+% α → bool, with a test on α.
 % The test of [e => f] is not a test here: e is an opt(τ) and f gets
-% the τ.
+% the τ. That opt gets its side condition at e.
+%
+% Note [Deferred constraints]
+% A rule that needs a type not known yet posts a constraint with a
+% short list of alternatives (spec 2.3). One CHR constraint per kind:
+% test(Id, A, B, L) for a test of type A at L, where B is the type of
+% the tested value where the test holds. For now B is always fresh (no
+% refinement, Note [Tests]), so only the cases with B a variable
+% happen, and the join on B (oe_test_b) can't fire yet. Id is an int from the
+% next_id fact (one per session: one library per session). L is for the
+% message and for the source order.
+% test's alternatives: 1. A = B = bool. 2. A = opt(B), and B is not a
+% type that can be #f (bool, opt, datum, any).
+% An alternative is checked, never tried: unifiable_with_occurs_check
+% on its equations, plus bad_opt_elem for 2. Nothing binds in a guard.
+% The rules: no alternative left: an error at L (t_none); one left:
+% apply it with = (t_opt, t_bool). The = can't fail: the guard just
+% checked it. Else the test stays in the store and waits.
+% What the rules do, by the types of A and B:
+% - A bool: alt 1. A opt(X): alt 2, B = X, and no new opt_elem: the
+%   opt has one from where it was made. Any other type: an error.
+% - A a variable: B bool: alt 1 (alt 2 is opt(bool)). B another type:
+%   alt 2, unless B can be #f or holds A: then an error. B == A: alt 1
+%   (alt 2 is A = opt(A), an infinite type). B another variable: wait.
+% So a stored test holds two distinct unbound variables. Binding either
+% wakes it, and the rules run again. Viable alternatives only go away
+% as types get more precise, so the result doesn't depend on the order
+% in which bindings come.
+% Guards never bind and never wait: they use var, nonvar, not, member,
+% term_variables, any, unifiable_with_occurs_check, and bad_opt_elem,
+% which checks var first. So a test left in the store is always one
+% with two variables.
+% The opt side condition is a fact too: Note [Opt side conditions] in
+% unify.chr. Two joins tie it to test: an opt_elem on A or on B kills
+% alt 1 (it would make an opt(bool)), so alt 2 is applied. With the
+% opt_elem on A, alt 2 makes A an opt too: the opt_elem then reports
+% opt(opt(β)) at the opt's loc. One error, the same in either order.
+% (define (f x) (some x) (if x 1 0)) is that error: x is wrapped, never
+% #f, and tested.
+% Defaulting (Note [Group end], Note [Library end]): gather collects
+% the ids and locs through a propagation rule, so the constraints stay
+% in the store and keep watching. force(Id) applies alt 1 to a test
+% still there. A stored test has two variables and no opt_elem on them
+% (the join would have fired), so both alternatives are left, and the
+% force picks the first.
+% Each = in a body wakes the constraints on that variable right away
+% (YCHR drains its wake-up queue after each =), so a force decides its
+% neighbours before the next force runs (GHC's Note [Must simplify
+% after defaulting]). A force whose test is gone does nothing.
+% This is constraint by constraint, in source order. GHC groups the
+% constraints by variable and picks one default per group
+% (Note [How type-class constraints are defaulted] in Default.hs). Not
+% ported: the spec says source order.
+% To add a kind: one constraint with an Id and a loc, a new_K that takes
+% an id from next_id, one gather_K (==>), one wr_env_K and one force_K
+% rule in infer.chr, and one any_deferred rule in checker.chr. The rest
+% is shared.
 %
 % Note [Parameters]
 % A call of a parameter(τ) with no args gives a τ; with args it is an
@@ -137,7 +202,7 @@
 %   nothing to the result.
 %
 % Note [Group end]
-% group_end runs after the last top of a group, in four steps:
+% group_end runs after the last top of a group, in these steps:
 % 1. close_results: each open_res whose result is still unbound makes
 %    it one(_) (Note [Results] in ty.chr). First, so the next steps see
 %    one(α) and generalize never meets an open result. Later groups see
@@ -148,15 +213,26 @@
 %    generalized when its value is a lambda, a case-lambda or a quote
 %    with no vector in it (a literal is a quote), and no set! in the
 %    library targets it (spec 2.3).
-% 3. end_poly: first env is refreshed (refresh_env): a variable of
-%    env may have been bound since, to a type with new variables. Then
-%    each other define is generalized over the variables of its type
-%    that are not in env. Its top becomes sig(O, N, [Scheme]), and
-%    each later use instantiates it, like an import's. All the mono
+% 3. refresh_env: a variable of env may have been bound since, to a
+%    type with new variables.
+% 4. default_group: each deferred constraint whose variables meet env
+%    adds them to env (grow_env) and waits for a later group or the
+%    library end. So does one that shares a variable with a waiting
+%    one: this is repeated until env stops growing. The others are
+%    defaulted, in source order (by loc). See Note [Deferred
+%    constraints].
+%    The defaults bind no env variable: a constraint that meets env
+%    waits, so env needs no refresh after this step.
+% 5. drop_opt_elems: an opt_elem whose variable is not in env is
+%    dropped. Its opt is inside a type about to be generalized, and the
+%    condition is not kept in schemes (spec 2.3).
+% 6. end_poly: each other define is generalized over the variables of
+%    its type that are not in env. Its top becomes sig(O, N, [Scheme]),
+%    and each later use instantiates it, like an import's. All the mono
 %    names of the group are in env before this step, so a variable
 %    shared with one of them stays free (GHC's Note [Promote
 %    monomorphic tyvars]).
-% 4. drop_locals: no ref can reach the group's locals any more, but
+% 7. drop_locals: no ref can reach the group's locals any more, but
 %    they hold variables shared with the group's types, which later
 %    groups bind. Each binding would wake every dead local.
 % env is one fact: the free variables reachable from the mono tops.
@@ -168,22 +244,20 @@
 % A mono top has one type in the whole library, fixed by its uses in
 % group order (dependency order, then source order). Of two uses at two
 % types, the error is at the later one in that order.
-% Not there yet:
-% - deferred constraints: defaulted at group end, after refresh_env
-%   (the test "does it mention an env variable" needs the fresh list).
-%   One that does adds its types to env (grow_env) and waits for the
-%   library end, where it is defaulted before the field check (Note
-%   [Library end]).
 % Record fields join env when the record is declared, not here (Note
 % [Records]). A record group has no define, so end_mono and end_poly
 % skip it.
 %
 % Note [Library end]
-% library_end runs after the last group, in three steps:
-% 1. end_records: a record field whose type is not ground is an error
+% library_end runs after the last group, in these steps:
+% 1. default_lib: every deferred constraint left (they all wait on env)
+%    is defaulted, in source order. So a test on a field or a mono top
+%    is decided before the field check.
+% 2. drop_all_opt_elems: every opt_elem left is dropped.
+% 3. end_records: a record field whose type is not ground is an error
 %    at the field (unsolved_field).
-% 2. end_rec_names: each rec_name becomes a sig.
-% 3. end_tops: every top left (the mono names) becomes a sig.
+% 4. end_rec_names: each rec_name becomes a sig.
+% 5. end_tops: every top left (the mono names) becomes a sig.
 % So the interface reads sig facts only. A top whose type still has a
 % free variable is an error at its name (unsolved_top). The interface
 % then closes the free variables of each scheme (close_scheme): those
@@ -282,7 +356,7 @@
 % one message for each reason: no rest signature, several, or a fixed
 % signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
-                  open_res/1]).
+                  open_res/1, test/4, opt_elem/2, next_id/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -331,7 +405,7 @@
                         ; rr_acc(rec :: symbol, field :: rfield)
                         ; rr_mut(rec :: symbol, field :: rfield).
 
-groups @ infer_groups(Self, Gs) <=> env([]), infer_each(Self, Gs).
+groups @ infer_groups(Self, Gs) <=> env([]), next_id(0), infer_each(Self, Gs).
 each_nil @ infer_each(_, []) <=> true.
 each_cons @ infer_each(Self, [G | Gs]) <=> infer_group(Self, G), infer_each(Self, Gs).
 
@@ -421,6 +495,8 @@ end_group @ group_end(Self, group(Tops, Assigned)) <=>
     close_results,
     end_mono(Self, Tops, Assigned),
     refresh_env,
+    default_group,
+    drop_opt_elems,
     end_poly(Self, Tops, Assigned),
     drop_locals.
 
@@ -458,9 +534,11 @@ refresh_lost @ refresh_env <=> panic("infer: refresh_env with no env fact").
 drop @ drop_locals \ local(_, _) <=> true.
 dropped @ drop_locals <=> true.
 
-% Library end: fields are checked, then every rec_name and every top
-% left becomes a sig. See Note [Library end].
+% Library end: deferred constraints are defaulted, then fields are
+% checked, then every rec_name and every top left becomes a sig. See
+% Note [Library end].
 end_lib @ library_end(Self, Body) <=>
+    default_lib, drop_all_opt_elems,
     end_records(Self, Body), end_rec_names(Self), end_tops(Self).
 
 er_nil @ end_records(_, []) <=> true.
@@ -530,12 +608,15 @@ irec_nil @ iface_recs(_, [], Out) <=> Out = [].
 % [Expected results].
 % lookup_local(Binder, Loc, R), lookup_global(O, N, Src, Loc, R): a use
 % at Loc, as an event. Src is the source name, for messages.
-% instance(Scheme, T): T is a fresh copy of Scheme.
+% instance(Scheme, T, Loc): T is a fresh copy of Scheme, used at Loc.
+% Each opt in T gets its side condition (Note [Opt side conditions] in
+% unify.chr). post_opt_elems(Ts, Loc): an opt_elem per element.
 % no_type_seen(O, N): "no type for N" was reported.
 :- chr_constraint infer(at(expr), res),
                   lookup_local(loc, loc, res),
                   lookup_global(origin, symbol, symbol, loc, res),
-                  instance(ty, ty),
+                  instance(ty, ty, loc),
+                  post_opt_elems(list(ty), loc),
                   no_type_seen(origin, symbol).
 
 var_local @ infer(at(L, e_var(_, ref_local(B))), R) <=> lookup_local(B, L, R).
@@ -556,15 +637,20 @@ global_top_hole @ top(O, N, _, _) \ lookup_global(O, N, _, _, _) <=> true.
 global_record @ rec_name(O, N, Role) \ lookup_global(O, N, _, L, R) <=>
     role_seen(O, Role, L), unify_res(R, one(role_type(O, Role)), L).
 global_sig @ sig(O, N, [S]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(S)) |
-    instance(S, T), unify_res(R, one(T), L).
+    instance(S, T, L), unify_res(R, one(T), L).
 % Holes: the use gets no type, and no diag. See Note [Holes].
 global_value @ sig(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
+% not as a value: see Note [Tests].
+not_value @ special(O, N, sk_not) \ lookup_global(O, N, _, L, R) <=>
+    new_test(A, _, L), unify_res(R, one(t_fun([A], t_no_rest, one(t_bool))), L).
 global_special @ special(O, N, _) \ lookup_global(O, N, _, _, _) <=> true.
 global_seen @ no_type_seen(O, N) \ lookup_global(O, N, _, _, _) <=> true.
 global_none @ lookup_global(O, N, Src, L, _) <=>
     no_type_seen(O, N), report(no_type_diag(L, Src)).
 
-instance @ instance(S, T) <=> T is instantiate(S).
+instance @ instance(S, T, L) <=> T is instantiate(S), post_opt_elems(opt_elems(T), L).
+poe_nil @ post_opt_elems([], _) <=> true.
+poe_cons @ post_opt_elems([E | Es], L) <=> opt_elem(E, L), post_opt_elems(Es, L).
 
 %%% Calls
 
@@ -640,10 +726,15 @@ call_raise @ special(O, N, sk_raise) \ call_global(O, N, _, _, [A], _, _) <=>
 call_raise_count @ special(O, N, sk_raise) \ call_global(O, N, _, _, Args, L, _) <=>
     report(arg_count_diag(L, 1, length(Args))),
     infer_some(Args, [t_condition]).
-% Any special with no rule of its own (today only not): a hole, see
-% Note [Holes].
-call_special @ special(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=>
-    infer_free(Args).
+% not: see Note [Tests]. A wrong count: the result is still a bool.
+call_not @ special(O, N, sk_not) \ call_global(O, N, _, _, [T], L, R) <=>
+    infer_test(T), unify_res(R, one(t_bool), L).
+call_not_count @ special(O, N, sk_not) \ call_global(O, N, _, _, Args, L, R) <=>
+    report(arg_count_diag(L, 1, length(Args))), infer_free(Args),
+    unify_res(R, one(t_bool), L).
+% Every special has a rule above.
+call_special_lost @ special(O, N, _) \ call_global(O, N, _, _, _, _, _) <=>
+    panic("infer: a special with no call rule").
 % Record names with a wrong count and unknown names: the callee as a
 % value.
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
@@ -656,7 +747,7 @@ call_local_lost @ call_local(_, _, _, _, _, _) <=>
 
 % One type: as any function. Several: the first that takes the count.
 by_count_scheme @ call_by_count([S], tk_schemes, _, FL, Args, L, R) <=>
-    instance(S, T), apply_fun(T, Args, FL, L, R).
+    instance(S, T, L), apply_fun(T, Args, FL, L, R).
 by_count_mono @ call_by_count([T], tk_monos, _, FL, Args, L, R) <=>
     apply_fun(T, Args, FL, L, R).
 by_count_fit @ call_by_count(Tys, K, Src, FL, Args, L, R) <=>
@@ -771,7 +862,7 @@ tys_fixed @ apply_tys(Tys, _, Src, FL, As, Xs, _, _) <=>
     infer_free(As), infer(Xs, _).
 
 rest_scheme @ apply_rest(tk_schemes, S, Src, As, Xs, L, R) <=>
-    instance(S, T), apply_rest(tk_monos, T, Src, As, Xs, L, R).
+    instance(S, T, L), apply_rest(tk_monos, T, Src, As, Xs, L, R).
 rest_args @ apply_rest(tk_monos, t_fun(Ps, t_rest(E), Res), _, As, Xs, L, R) <=>
     length(Ps) =< length(As) |
     N is length(Ps),
@@ -1070,7 +1161,9 @@ vb_rest @ infer_values_binds([at(L, values_bind(formals(Xs, rest(X)), V)) | Bs])
                   infer_case_clauses(list(at(case_clause)), res),
                   infer_else(else_clause, res).
 
-test @ infer_test(E) <=> infer(E, one(t_bool)).
+% E first: most tests are calls of a predicate, so A is bool here and
+% the test is decided at once. See Note [Deferred constraints].
+test_post @ infer_test(at(L, E)) <=> RA = one(A), infer(at(L, E), RA), new_test(A, _, L).
 tests_nil @ infer_tests([]) <=> true.
 tests_cons @ infer_tests([E | Es]) <=> infer_test(E), infer_tests(Es).
 
@@ -1096,12 +1189,11 @@ cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], R) <=>
 % R goes into Res before f is inferred, so a lambda f gets the
 % context's type (Note [Expected results]). Res is fresh: that unify
 % can't fail.
-% The t_opt(A) here is made outside instance/2: a check that must see
-% every opt must look here too (Note [Opt side conditions] in
-% unify.chr).
-cc_arrow @ infer_cond_clauses([at(_, c_arrow(T, at(FL, F))) | Cs], R) <=>
-    OT = t_opt(A), new_res(Res), FT = t_fun([A], t_no_rest, Res),
-    infer(T, one(OT)),
+% The t_opt(A) here is made outside instance/3, so it posts its own
+% side condition (Note [Opt side conditions] in unify.chr).
+cc_arrow @ infer_cond_clauses([at(_, c_arrow(at(TL, T), at(FL, F))) | Cs], R) <=>
+    OT = t_opt(A), opt_elem(A, TL), new_res(Res), FT = t_fun([A], t_no_rest, Res),
+    infer(at(TL, T), one(OT)),
     unify_res(R, Res, FL),
     infer(at(FL, F), one(FT)),
     infer_cond_clauses(Cs, R).
@@ -1135,6 +1227,110 @@ kc_cons @ infer_case_clauses([at(_, case_clause(_, B)) | Cs], R) <=>
 
 else_none @ infer_else(no_else, _) <=> true.
 else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
+
+%%% Deferred constraints
+
+% See Note [Deferred constraints].
+% test(Id, A, B, Loc): a test of type A at Loc; where it holds, the
+% tested value has type B. Id comes from next_id.
+% new_test(A, B, Loc): post a test, taking the next id.
+% next_id(N): the id of the next deferred constraint. One fact.
+% test_as_opt(A, B, Loc): apply the opt alternative of a test.
+% opt_elem(T, Loc): T is the element of an opt made at Loc. See Note
+% [Opt side conditions] in unify.chr.
+:- chr_constraint test(int, ty, ty, loc),
+                  new_test(ty, ty, loc),
+                  next_id(int),
+                  test_as_opt(ty, ty, loc),
+                  opt_elem(ty, loc).
+
+nt @ next_id(N), new_test(A, B, L) <=> M is N + 1, next_id(M), test(N, A, B, L).
+nt_lost @ new_test(_, _, _) <=> panic("infer: new_test with no next_id fact").
+
+% The alternatives: 1. A = B = bool. 2. A = opt(B). No guard binds:
+% each alternative is checked with unifiable_with_occurs_check, so the
+% = in a body can't fail. Both sides are bound in one =, so nothing
+% wakes in between. When both are left, the test waits.
+t_none @ test(_, A, B, L) <=> not(test_bool_ok(A, B)), not(test_opt_ok(A, B)) |
+    report(not_test_diag(L, A, B)).
+t_opt @ test(_, A, B, L) <=> not(test_bool_ok(A, B)) | test_as_opt(A, B, L).
+t_bool @ test(_, A, B, _) <=> not(test_opt_ok(A, B)) | [A, B] = [t_bool, t_bool].
+
+% A variable: the opt is made here, so it gets its side condition. An
+% opt already: its side condition was posted where it was made.
+as_opt_new @ test_as_opt(A, B, L) <=> var(A) | A = t_opt(B), opt_elem(B, L).
+as_opt_had @ test_as_opt(A, B, _) <=> A = t_opt(B).
+
+% The side condition. A stored opt_elem holds a variable.
+oe_bad @ opt_elem(T, L) <=> bad_opt_elem(T) | report(bad_opt_diag(L, T)).
+oe_ok @ opt_elem(T, _) <=> nonvar(T) | true.
+oe_dup @ opt_elem(T, _) \ opt_elem(T, _) <=> true.
+% Alt 1 would make an opt(bool): only alt 2 is left. Both are
+% variables here (a stored test holds two).
+oe_test_a @ opt_elem(A, _) \ test(_, A, B, L) <=> test_as_opt(A, B, L).
+oe_test_b @ opt_elem(B, _) \ test(_, A, B, L) <=> test_as_opt(A, B, L).
+
+% default_group, default_lib: the defaulting steps of group_end and
+% library_end. See Note [Group end] and Note [Library end].
+% gather: collect the id and loc of each deferred constraint into
+% pending. add(Id, L): put one key into pending. pending(Ds): the keys
+% so far. start_wait, start_force: what to do with them.
+% wait_round(Ds, Keep, Grew): the ones whose variables meet env grow
+% env and wait. Keep: the others so far. Grew: did one wait in this
+% round? Then run again on Keep.
+% force_all(Ds), force(Id): default each constraint still there to its
+% first alternative, one at a time, in the order of Ds.
+% drop_opt_elems: drop the side conditions whose variable is not in
+% env. drop_all_opt_elems: drop all.
+% dkey(Id, Loc): one deferred constraint, as gather sees it.
+:- chr_type dkey ---> dkey(id :: int, loc :: loc).
+:- chr_constraint default_group,
+                  default_lib,
+                  gather,
+                  add(int, loc),
+                  pending(list(dkey)),
+                  start_wait,
+                  start_force,
+                  wait_round(list(dkey), list(dkey), bool),
+                  force_all(list(dkey)),
+                  force(int),
+                  drop_opt_elems,
+                  drop_all_opt_elems.
+
+dg @ default_group <=> pending([]), gather, start_wait.
+dl @ default_lib <=> pending([]), gather, start_force.
+
+% A propagation rule: the constraints stay where they are and keep
+% watching their variables. One per kind.
+gather_test @ gather, test(Id, _, _, L) ==> add(Id, L).
+add @ add(Id, L), pending(Ds) <=> pending([dkey(Id, L) | Ds]).
+add_lost @ add(_, _) <=> panic("infer: add with no pending fact").
+
+sw @ start_wait, gather, pending(Ds) <=> wait_round(Ds, [], false).
+sf @ start_force, gather, pending(Ds) <=> force_all(sort_by_loc(Ds)).
+
+% One wr_env_K rule per kind.
+wr_env_test @ env(Vs), test(Id, A, B, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
+    meets_env(Vs, [A, B]) |
+    grow_env([A, B]), wait_round(Ds, Keep, true).
+wr_keep @ wait_round([D | Ds], Keep, G) <=> wait_round(Ds, [D | Keep], G).
+wr_again @ wait_round([], Keep, true) <=> wait_round(Keep, [], false).
+wr_done @ wait_round([], Keep, false) <=> force_all(sort_by_loc(Keep)).
+
+fa_nil @ force_all([]) <=> true.
+fa_cons @ force_all([dkey(Id, _) | Ds]) <=> force(Id), force_all(Ds).
+
+% A stored test has two variables, so alt 1 is still there. One force
+% rule per kind.
+force_test @ test(Id, A, B, _), force(Id) <=> var(A), var(B) |
+    [A, B] = [t_bool, t_bool].
+% Gone: an earlier force decided it.
+force_gone @ force(_) <=> true.
+
+drop_oe @ env(Vs), drop_opt_elems \ opt_elem(T, _) <=> not(meets_env(Vs, [T])) | true.
+drop_oe_done @ drop_opt_elems <=> true.
+drop_all_oe @ drop_all_opt_elems \ opt_elem(_, _) <=> true.
+drop_all_done @ drop_all_opt_elems <=> true.
 
 %%% set!, assert and parameters
 
@@ -1264,7 +1460,21 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (no_type_diag(loc, symbol) -> diag),
     (case_key_diag(loc) -> diag),
     (min_count_diag(loc, int, int) -> diag),
-    (values_rest_diag(loc) -> diag).
+    (values_rest_diag(loc) -> diag),
+    (test_bool_ok(ty, ty) -> bool),
+    (test_opt_ok(ty, ty) -> bool),
+    (bad_opt_elem(ty) -> bool),
+    (opt_elems(ty) -> list(ty)),
+    (opt_elems_list(list(ty)) -> list(ty)),
+    (opt_elems_rest(rest_ty) -> list(ty)),
+    (opt_elems_res(res) -> list(ty)),
+    (meets_env(list(any), list(ty)) -> bool),
+    (sort_by_loc(list(dkey)) -> list(dkey)),
+    (dkey_before(dkey, dkey) -> bool),
+    (not_test_diag(loc, ty, ty) -> diag),
+    (not_test_msg(list(string)) -> string),
+    (bad_opt_diag(loc, ty) -> diag),
+    (bad_opt_msg(list(string)) -> string).
 
 % [T] for each T.
 singles([]) -> [].
@@ -1537,3 +1747,76 @@ min_count_diag(L, N, M) ->
 % A rest formal in a let-values.
 values_rest_diag(L) ->
     diag(error, L, values_rest, "rest formals in let-values are not supported", []).
+
+% Is alt 1 of test(A, B) still there: A = B = bool?
+test_bool_ok(A, B) -> unifiable_with_occurs_check([A, B], [t_bool, t_bool]).
+
+% Is alt 2 of test(A, B) still there: A = opt(B), B not a type that
+% can be #f?
+test_opt_ok(_, B) when bad_opt_elem(B) -> false.
+test_opt_ok(A, B) -> unifiable_with_occurs_check(A, t_opt(B)).
+
+% Can a value of type T be #f? Then opt(T) is not allowed. Not for a
+% variable: it may still become one.
+bad_opt_elem(T) when var(T) -> false.
+bad_opt_elem(t_bool) -> true.
+bad_opt_elem(t_opt(_)) -> true.
+bad_opt_elem(t_datum) -> true.
+bad_opt_elem(t_any) -> true.
+bad_opt_elem(_) -> false.
+
+% The element of each opt in T, nested ones too.
+opt_elems(T) when var(T) -> [].
+opt_elems(t_opt(E)) -> [E | opt_elems(E)].
+opt_elems(t_list(E)) -> opt_elems(E).
+opt_elems(t_pair(A, B)) -> append(opt_elems(A), opt_elems(B)).
+opt_elems(t_box(E)) -> opt_elems(E).
+opt_elems(t_vector(E)) -> opt_elems(E).
+opt_elems(t_hashtable(K, V)) -> append(opt_elems(K), opt_elems(V)).
+opt_elems(t_parameter(E)) -> opt_elems(E).
+opt_elems(t_fun(Args, Rest, R)) ->
+    append(opt_elems_list(Args), append(opt_elems_rest(Rest), opt_elems_res(R))).
+opt_elems(t_con(_, _, Args)) -> opt_elems_list(Args).
+opt_elems(_) -> [].
+
+opt_elems_list(Ts) -> concat_map(fun(T) -> opt_elems(T) end, Ts).
+
+opt_elems_rest(R) when var(R) -> [].
+opt_elems_rest(t_no_rest) -> [].
+opt_elems_rest(t_rest(T)) -> opt_elems(T).
+
+opt_elems_res(R) when var(R) -> [].
+opt_elems_res(one(T)) -> opt_elems(T).
+opt_elems_res(many(Ts)) -> opt_elems_list(Ts).
+
+% Does a variable of Ts appear in the env list Vs?
+meets_env(Vs, Ts) -> any(fun(V) -> member(V, Vs) end, term_variables(Ts)).
+
+% In source order: by line, then col. All in one file.
+sort_by_loc(Ds) -> sort_by(fun(X, Y) -> dkey_before(X, Y) end, Ds).
+
+dkey_before(dkey(_, loc(_, L1, _)), dkey(_, loc(_, L2, _))) when L1 < L2 -> true.
+dkey_before(dkey(_, loc(_, L1, C1)), dkey(_, loc(_, L2, C2))) when L1 == L2 -> C1 < C2.
+dkey_before(_, _) -> false.
+
+% A test with no alternative left. B is a variable until refinement
+% ties it to the tested name. With A a variable, alt 2 died because B
+% can be #f: that is the opt message, at the test.
+not_test_diag(L, A, B) when var(B) ->
+    diag(error, L, not_a_test,
+         cat(["this expression has type ", ty_text(A),
+              ", but a test was expected (a bool or an opt)"]),
+         []).
+not_test_diag(L, A, B) when var(A), bad_opt_elem(B) ->
+    diag(error, L, not_a_test, bad_opt_msg(tys_text([t_opt(B), B])), []).
+not_test_diag(L, A, B) -> diag(error, L, not_a_test, not_test_msg(tys_text([A, B])), []).
+
+not_test_msg([A, B]) ->
+    cat(["this expression has type ", A, ", but where the test holds it is used as ", B]).
+not_test_msg(_) -> panic("infer: not_test_msg wants two texts").
+
+% An opt(T) where T can be #f.
+bad_opt_diag(L, T) -> diag(error, L, bad_opt, bad_opt_msg(tys_text([t_opt(T), T])), []).
+
+bad_opt_msg([O, T]) -> cat([O, " is not allowed: ", T, " can be #f"]).
+bad_opt_msg(_) -> panic("infer: bad_opt_msg wants two texts").

@@ -1,5 +1,5 @@
 ;;; Conditionals, tests, set!, assert and parameters. Tests are bool
-;;; here: tests on opt values are in ../pending/narrowing.sls.
+;;; here: tests on opt values are in opt-tests.sls.
 (library (tests checker pass control)
   (export
     ;; if, cond and case
