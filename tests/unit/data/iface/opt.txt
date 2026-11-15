@@ -1,0 +1,10 @@
+first-even : list(number) → opt(number)
+port-or-default : string → number
+lookup-value : α list(pair(α, β)) → β
+lookup-either : α α list(pair(α, β)) → opt(pair(α, β))
+search : list(α) list(pair(α, β)) → opt(pair(α, β))
+live-only : list(α) list(α) → list(α)
+count-or-zero : hashtable(α, number) α → number
+bump-or-zero : hashtable(α, number) α → number
+second-of : opt(pair(α, β)) → opt(β)
+positive-or-none? : opt(number) → bool

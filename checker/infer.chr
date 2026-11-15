@@ -91,6 +91,11 @@
 %   any type.
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
+% Nothing else: every other form has a rule, and the catch-all rule
+% lost panics. After an error some parts get _ too (an arg with no
+% parameter, the value of a bad set!), but that is recovery, not a
+% hole. The irritants of format, printf and error get _ as well: the
+% spec gives each its own type, so that is not a hole either.
 %
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
