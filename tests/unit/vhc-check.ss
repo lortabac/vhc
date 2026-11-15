@@ -275,7 +275,7 @@
                                   (slurp (format "tests/unit/data/iface/~a.txt" name)))
                    out)
      (check-equal! (format "--dump-interface, ~a: no stderr" name) "" err)))
- '("shared" "cross-lib"))
+ '("shared" "cross-lib" "quote"))
 
 ;; An unsolved field: still dumped, closed like a scheme.
 (let-values ([(status out err)

@@ -1,0 +1,7 @@
+tests/checker/fail/type-quote-mixed.sls:8:31: error: this expression has type number, but symbol was expected
+tests/checker/fail/type-quote-mixed.sls:10:21: error: this expression has type string, but symbol was expected
+tests/checker/fail/type-quote-mixed.sls:12:20: error: this expression has type symbol, but number was expected
+tests/checker/fail/type-quote-mixed.sls:14:27: error: this expression has type list(number), but list(symbol) was expected
+tests/checker/fail/type-quote-mixed.sls:17:20: error: this expression has type number, but symbol was expected
+tests/checker/fail/type-quote-mixed.sls:19:29: error: this expression has type list(symbol), but list(number) was expected
+tests/checker/fail/type-quote-mixed.sls:22:36: error: this expression has type list(α), but datum was expected

@@ -1,0 +1,18 @@
+sym : symbol
+nil : list(α)
+symbols : list(symbol)
+alist : list(pair(symbol, number))
+dotted : pair(number, number)
+improper : pair(symbol, pair(symbol, symbol))
+numbers : vector(number)
+strings : vector(string)
+nested : list(list(number))
+gen-ref : datum → datum
+tagged : symbol → datum
+splice-free : list(datum) → datum
+splice-syms : () → datum
+tail : list(symbol) → datum
+gen-call : datum datum → datum
+rest-lambda : symbol → datum
+to-datum : symbol → datum
+empty : datum

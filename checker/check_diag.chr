@@ -46,6 +46,7 @@
                     ; not_a_test
                     ; bad_opt
                     ; bad_or_arg
+                    ; bad_unquote
                     ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".

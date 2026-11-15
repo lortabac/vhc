@@ -24,8 +24,8 @@
         (filter (lambda (f) (string=? (path-extension f) "sls"))
                 (list-sort string<? (directory-list "tests/unit/data/ast"))))
    (list (pair "tests/checker/pass/forms.sls" "tests/unit/data/ast/pass-forms.ast")
-         (pair "tests/checker/pending/narrowing.sls"
-               "tests/unit/data/ast/pending-narrowing.ast")
+         (pair "tests/checker/pass/narrowing.sls"
+               "tests/unit/data/ast/pass-narrowing.ast")
          (pair "tests/checker/pass/match-constructors.sls"
                "tests/unit/data/ast/pass-match-constructors.ast"))))
 

@@ -22,9 +22,9 @@
 %   group. See Note [Refinement].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
-% - test(Id, A, B, L), or_arg(Id, A, G, L), opt_elem(T, L), next_id(N):
-%   the deferred constraints and the opt side conditions. See Note
-%   [Deferred constraints].
+% - test(Id, A, B, L), or_arg(Id, A, G, L), unquote(Id, A, F, L),
+%   opt_elem(T, L), next_id(N): the deferred constraints and the opt
+%   side conditions. See Note [Deferred constraints].
 % Imported names have sig and special facts (Note [Signature facts] in
 % sigs.chr).
 % Types are lists: one type per signature. A case-lambda has one per
@@ -40,9 +40,9 @@
 % and no_type_seen) are only ever partners of an event or of a step
 % (end_mono, grow_env, close_results, ...), so a wake-up of one finds
 % nothing and stops.
-% test, or_arg and opt_elem are the exception, on purpose: their rules
-% decide on the bindings, so they must run when a variable gets bound.
-% Their guards never wait (Note [Deferred constraints]).
+% test, or_arg, unquote and opt_elem are the exception, on purpose:
+% their rules decide on the bindings, so they must run when a variable
+% gets bound. Their guards never wait (Note [Deferred constraints]).
 % Events like field_fixed and field_seen never stay: a rule with no
 % guard always removes them.
 %
@@ -89,8 +89,6 @@
 % will close it:
 % - case with no keys (only else, or [() ...]): the scrutinee takes any
 %   type.
-% - typed quote: a quote other than an atom or '(). Unquote and splice
-%   in a quasiquote.
 % - value-of: a name with a rest type or several signatures used as a
 %   value (imported, own top or local).
 % - a special used as a value (but not), as in (map values xs).
@@ -257,6 +255,22 @@
 % constraint on the same variable is the case where the source order
 % of the forces changes the result: the first forced fixes the
 % variable (spec D128 f).
+% unquote(Id, A, F, L): ,x with x : A at L (the loc of x, not of the
+% comma), or ,@x with x : list(A). F is the form, for the message.
+% Posted after x is inferred, so A is mostly known. The alternatives
+% datum, symbol, number, string, char and bool (the six) are
+% constants: a bound A is one of them (done) or an error. A variable
+% has all its alternatives, so it waits. So a stored unquote holds one
+% free variable, and nothing is ever applied but by the force.
+% ,x after a dot (uq_tail) takes the six too (an atom makes an
+% improper list, like the rest of a lambda list), or a list of them.
+% A bound to list(V) turns into an unquote on V (uq_tail_list, same
+% id): the head matches only a bound A, so nothing binds.
+% The force of every form takes datum, or symbol when an opt_elem
+% holds A (datum and bool can be #f). No stored join with opt_elem:
+% the other alternatives are constants, so it could only change the
+% default. If a use later binds A to datum or bool, the opt_elem
+% reports.
 % To add a kind: one constraint with an Id and a loc, a new_K that takes
 % an id from next_id, one gather_K (==>), one wr_env_K and the force_K
 % rules in infer.chr, and one any_deferred rule in checker.chr. The
@@ -449,8 +463,8 @@
 % one message for each reason: no rest signature, several, or a fixed
 % signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
-                  refined/2, set_local/1, open_res/1, test/4, or_arg/4, opt_elem/2,
-                  next_id/1]).
+                  refined/2, set_local/1, open_res/1, test/4, or_arg/4, unquote/4,
+                  opt_elem/2, next_id/1]).
 :- use_module(scheme).
 :- use_module(sx).
 :- use_module(check_diag).
@@ -1087,37 +1101,75 @@ seen_new @ field_seen(O, Rec, Fld, L) <=> field_first(O, Rec, Fld, L).
 fixed_old @ field_fixed(O, Rec, Fld, _) \ field_first(O, Rec, Fld, _) <=> true.
 fixed_new @ field_fixed(O, Rec, Fld, L) <=> field_first(O, Rec, Fld, L).
 
-%%% Literals and quasiquote
+%%% Quote and quasiquote
 
+% Note [Quotes]
+% A quote is typed from its data, from the items up, so the message
+% shows whole types, not fresh variables: an atom by its type, a
+% proper list a list(E), any other pair a pair, a vector a vector(E).
+% '() is a list(α), never a datum (write `() for that). Each item is
+% typed on its own, then joined into E at the item's loc. The first
+% item that differs is a plain mismatch there, so '((a 1 2)) fails at
+% the 1 (number, but symbol was expected). The items after it are only
+% typed, not joined: one error per list, but an error inside a later
+% item still shows. A quote is generalized like any value (Note [Group
+% end]): '() is generalized, '#() is mono.
+% Every quasiquote is a datum. Each unquote posts an unquote
+% constraint (Note [Deferred constraints]) after its expression is
+% inferred. ,x takes a datum, symbol, number, string, char or bool. ,@x
+% wants x : list(A), and posts it on A. ,x after a dot takes one of
+% those or a list of them.
+
+% infer_quoted(Q, T): T is the type of the quoted data Q. T is fresh.
+% quoted_items(Qs, E): join each item of Qs into the element type E.
+% quoted_item(L, E, T, Qs): join T, the type of the item at L, into E;
+% Qs are the items after it.
+% quoted_each(Qs): type each item, no join (after a mismatch).
 % infer_qq(Q), infer_qq_items(Items): the unquotes of a template.
-:- chr_constraint infer_qq(at(qq)), infer_qq_items(list(at(qq_item))).
+:- chr_constraint infer_quoted(at(quoted), ty),
+                  quoted_items(list(at(quoted)), ty),
+                  quoted_item(loc, ty, ty, list(at(quoted))),
+                  quoted_each(list(at(quoted))),
+                  infer_qq(at(qq)),
+                  infer_qq_items(list(at(qq_item))).
 
-q_number @ infer(at(L, e_quote(at(_, q_number(_)))), R) <=>
-    unify_res(R, one(t_number), L).
-q_string @ infer(at(L, e_quote(at(_, q_string(_)))), R) <=>
-    unify_res(R, one(t_string), L).
-q_char @ infer(at(L, e_quote(at(_, q_char(_)))), R) <=>
-    unify_res(R, one(t_char), L).
-q_bool @ infer(at(L, e_quote(at(_, q_bool(_)))), R) <=>
-    unify_res(R, one(t_bool), L).
-q_symbol @ infer(at(L, e_quote(at(_, q_symbol(_)))), R) <=>
-    unify_res(R, one(t_symbol), L).
-q_nil @ infer(at(L, e_quote(at(_, q_list([])))), R) <=>
-    T = t_list(_), unify_res(R, one(T), L).
-% A hole: see Note [Holes].
-q_other @ infer(at(_, e_quote(_)), _) <=> true.
+q_quote @ infer(at(L, e_quote(Q)), R) <=> infer_quoted(Q, T), unify_res(R, one(T), L).
+
+qd_symbol @ infer_quoted(at(_, q_symbol(_)), T) <=> T = t_symbol.
+qd_number @ infer_quoted(at(_, q_number(_)), T) <=> T = t_number.
+qd_string @ infer_quoted(at(_, q_string(_)), T) <=> T = t_string.
+qd_char @ infer_quoted(at(_, q_char(_)), T) <=> T = t_char.
+qd_bool @ infer_quoted(at(_, q_bool(_)), T) <=> T = t_bool.
+qd_list @ infer_quoted(at(_, q_list(Qs)), T) <=> T = t_list(E), quoted_items(Qs, E).
+qd_vector @ infer_quoted(at(_, q_vector(Qs)), T) <=> T = t_vector(E), quoted_items(Qs, E).
+qd_pair @ infer_quoted(at(_, q_pair(A, D)), T) <=>
+    infer_quoted(A, TA), infer_quoted(D, TD), T = t_pair(TA, TD).
+
+qi_nil @ quoted_items([], _) <=> true.
+qi_cons @ quoted_items([at(L, Q) | Qs], E) <=>
+    infer_quoted(at(L, Q), T), quoted_item(L, E, T, Qs).
+qi_ok @ quoted_item(_, E, T, Qs) <=> unifiable_with_occurs_check(E, T) |
+    E = T, quoted_items(Qs, E).
+qi_bad @ quoted_item(L, E, T, Qs) <=> report(mismatch_diag(L, E, T)), quoted_each(Qs).
+qe_nil @ quoted_each([]) <=> true.
+qe_cons @ quoted_each([Q | Qs]) <=> infer_quoted(Q, _), quoted_each(Qs).
 
 qq @ infer(at(L, e_quasiquote(Q)), R) <=> unify_res(R, one(t_datum), L), infer_qq(Q).
 
 qq_datum @ infer_qq(at(_, qq_datum(_))) <=> true.
-% Unquote and splice are holes: see Note [Holes].
-qq_unquote @ infer_qq(at(_, qq_unquote(E))) <=> infer(E, _).
+qq_unquote @ infer_qq(at(_, qq_unquote(at(L, E)))) <=>
+    R = one(A), infer(at(L, E), R), new_unquote(A, uq_one, L).
+% ,x after a dot: x is the list's tail.
+qq_tail @ infer_qq(at(_, qq_list(Items, at(_, qq_unquote(at(L, E)))))) <=>
+    infer_qq_items(Items), R = one(A), infer(at(L, E), R),
+    new_unquote(A, uq_tail, L).
 qq_list @ infer_qq(at(_, qq_list(Items, Tail))) <=>
     infer_qq_items(Items), infer_qq(Tail).
 qqi_nil @ infer_qq_items([]) <=> true.
 qqi_elem @ infer_qq_items([at(_, qq_elem(T)) | Is]) <=> infer_qq(T), infer_qq_items(Is).
-qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
-    infer(E, _), infer_qq_items(Is).
+qqi_splice @ infer_qq_items([at(_, qq_splice(at(L, E))) | Is]) <=>
+    R = one(t_list(A)), infer(at(L, E), R), new_unquote(A, uq_splice, L),
+    infer_qq_items(Is).
 
 %%% Lambda and binders
 
@@ -1462,18 +1514,28 @@ else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
 % or_arg(Id, A, G, Loc): an earlier arg of an or as a value, of type A
 % at Loc. G is the type of the or's last arg.
 % new_or_arg(A, G, Loc): post an or_arg, taking the next id.
+% unquote(Id, A, F, Loc): an unquote of type A at Loc, the loc of the
+% unquoted expression. F is the form, for the message.
+% new_unquote(A, F, Loc): post an unquote, taking the next id.
+% uq_form: ,x (uq_one), ,@x (uq_splice), ,x after a dot (uq_tail), and
+% the element of a list after a dot (uq_tail_list).
+:- chr_type uq_form ---> uq_one ; uq_splice ; uq_tail ; uq_tail_list.
 :- chr_constraint test(int, ty, ty, loc),
                   new_test(ty, ty, loc),
                   next_id(int),
                   test_as_opt(ty, ty, loc),
                   opt_elem(ty, loc),
                   or_arg(int, ty, ty, loc),
-                  new_or_arg(ty, ty, loc).
+                  new_or_arg(ty, ty, loc),
+                  unquote(int, ty, uq_form, loc),
+                  new_unquote(ty, uq_form, loc).
 
 nt @ next_id(N), new_test(A, B, L) <=> M is N + 1, next_id(M), test(N, A, B, L).
 nt_lost @ new_test(_, _, _) <=> panic("infer: new_test with no next_id fact").
 noa @ next_id(N), new_or_arg(A, G, L) <=> M is N + 1, next_id(M), or_arg(N, A, G, L).
 noa_lost @ new_or_arg(_, _, _) <=> panic("infer: new_or_arg with no next_id fact").
+nu @ next_id(N), new_unquote(A, F, L) <=> M is N + 1, next_id(M), unquote(N, A, F, L).
+nu_lost @ new_unquote(_, _, _) <=> panic("infer: new_unquote with no next_id fact").
 
 % The alternatives: 1. A = B = bool. 2. A = opt(B). No guard binds:
 % each alternative is checked with unifiable_with_occurs_check, so the
@@ -1519,6 +1581,13 @@ oe_or_g @ opt_elem(G, _) \ or_arg(_, A, G, L) <=> test_opt_ok(A, G) |
     test_as_opt(A, G, L).
 oe_or_a @ opt_elem(A, _) \ or_arg(_, A, G, _) <=> test_opt_ok(A, G) | A = t_opt(G).
 
+% unquote's alternatives are constants: datum, symbol, number, string,
+% char, bool. A bound A is one of them or an error. A variable waits.
+% After a dot, a list: its element is checked instead.
+uq_list_tail @ unquote(Id, t_list(V), uq_tail, L) <=> unquote(Id, V, uq_tail_list, L).
+uq_ok @ unquote(_, A, _, _) <=> nonvar(A), unquote_ok(A) | true.
+uq_bad @ unquote(_, A, F, L) <=> nonvar(A) | report(unquote_diag(L, A, F)).
+
 % default_group, default_lib: the defaulting steps of group_end and
 % library_end. See Note [Group end] and Note [Library end].
 % gather: collect the id and loc of each deferred constraint into
@@ -1553,6 +1622,7 @@ dl @ default_lib <=> pending([]), gather, start_force.
 % watching their variables. One per kind.
 gather_test @ gather, test(Id, _, _, L) ==> add(Id, L).
 gather_or @ gather, or_arg(Id, _, _, L) ==> add(Id, L).
+gather_uq @ gather, unquote(Id, _, _, L) ==> add(Id, L).
 add @ add(Id, L), pending(Ds) <=> pending([dkey(Id, L) | Ds]).
 add_lost @ add(_, _) <=> panic("infer: add with no pending fact").
 
@@ -1566,6 +1636,9 @@ wr_env_test @ env(Vs), test(Id, A, B, _) \ wait_round([dkey(Id, _) | Ds], Keep, 
 wr_env_or @ env(Vs), or_arg(Id, A, G, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
     meets_env(Vs, [A, G]) |
     grow_env([A, G]), wait_round(Ds, Keep, true).
+wr_env_uq @ env(Vs), unquote(Id, A, _, _) \ wait_round([dkey(Id, _) | Ds], Keep, _) <=>
+    meets_env(Vs, [A]) |
+    grow_env([A]), wait_round(Ds, Keep, true).
 wr_keep @ wait_round([D | Ds], Keep, G) <=> wait_round(Ds, [D | Keep], G).
 wr_again @ wait_round([], Keep, true) <=> wait_round(Keep, [], false).
 wr_done @ wait_round([], Keep, false) <=> force_all(sort_by_loc(Keep)).
@@ -1583,6 +1656,10 @@ force_or_bool @ or_arg(Id, A, G, _), force(Id) <=> test_bool_ok(A, G) |
     [A, G] = [t_bool, t_bool].
 force_or_opt @ or_arg(Id, A, G, L), force(Id) <=> test_opt_ok(A, G) |
     test_as_opt(A, G, L).
+% A stored unquote has A free. datum, but symbol for an opt element:
+% datum and bool can be #f.
+force_uq_sym @ opt_elem(A, _) \ unquote(Id, A, _, _), force(Id) <=> A = t_symbol.
+force_uq @ unquote(Id, A, _, _), force(Id) <=> A = t_datum.
 % Gone: an earlier force decided it.
 force_gone @ force(_) <=> true.
 
@@ -1770,7 +1847,10 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (bad_opt_diag(loc, ty) -> diag),
     (bad_opt_msg(list(string)) -> string),
     (or_arg_diag(loc, ty, ty) -> diag),
-    (or_arg_msg(ty, list(string)) -> string).
+    (or_arg_msg(ty, list(string)) -> string),
+    (unquote_ok(ty) -> bool),
+    (unquote_diag(loc, ty, uq_form) -> diag),
+    (unquote_msg(uq_form, string) -> string).
 
 % [T] for each T.
 singles([]) -> [].
@@ -2145,3 +2225,30 @@ or_arg_msg(_, [A, G, O]) ->
     cat(["this expression has type ", A, ", but ", O,
          " was expected: the result of the or has type ", G]).
 or_arg_msg(_, _) -> panic("infer: or_arg_msg wants three texts").
+
+% Is A one of unquote's six? A is bound.
+unquote_ok(t_datum) -> true.
+unquote_ok(t_symbol) -> true.
+unquote_ok(t_number) -> true.
+unquote_ok(t_string) -> true.
+unquote_ok(t_char) -> true.
+unquote_ok(t_bool) -> true.
+unquote_ok(_) -> false.
+
+% The text shows the type of x: list(A) for ,@x and a list after a dot.
+unquote_diag(L, A, uq_splice) ->
+    diag(error, L, bad_unquote, unquote_msg(uq_splice, ty_text(t_list(A))), []).
+unquote_diag(L, A, uq_tail_list) ->
+    diag(error, L, bad_unquote, unquote_msg(uq_tail, ty_text(t_list(A))), []).
+unquote_diag(L, A, F) -> diag(error, L, bad_unquote, unquote_msg(F, ty_text(A)), []).
+
+unquote_msg(uq_one, T) ->
+    cat(["this expression has type ", T, ", but unquote takes a ",
+         "datum, symbol, number, string, char or bool"]).
+unquote_msg(uq_splice, T) ->
+    cat(["this expression has type ", T, ", but unquote-splicing takes a list of ",
+         "datum, symbol, number, string, char or bool"]).
+unquote_msg(uq_tail, T) ->
+    cat(["this expression has type ", T, ", but unquote after a dot takes a ",
+         "datum, symbol, number, string, char or bool, or a list of one of them"]).
+unquote_msg(_, _) -> panic("infer: unquote_msg of an element form").

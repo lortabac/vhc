@@ -21,6 +21,7 @@
     [(after msg "but bool was expected") "type mismatch: bool expected"]
     [(after msg "but a test was expected") "not a test"]
     [(after msg "is not allowed") "bad opt"]
+    [(after msg "but unquote") "bad unquote"]
     [(after msg "this expression has type") "type mismatch"]
     [(after msg "wrong number of arguments") "wrong number of arguments"]
     [(after msg "no type for ") => (lambda (name) (string-append "no type for " name))]

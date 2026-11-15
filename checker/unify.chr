@@ -54,7 +54,7 @@
     unify/3, unify_res/3, report/1, collect/1,
     fun instantiate/1, fun generalize/2, fun close_scheme/1, fun close_types/1,
     fun vars_not_in/2, fun fresh_vars/1,
-    fun arg_count_diag/3
+    fun arg_count_diag/3, fun mismatch_diag/3
 ]).
 :- use_module(scheme).
 :- use_module(sx).

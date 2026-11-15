@@ -40,7 +40,7 @@
 
 (define pending-files (sls-files "tests/checker/pending"))
 
-(check! "pending fixtures" (>= (length pending-files) 2))
+(check! "pending fixtures" (>= (length pending-files) 1))
 
 (for-each
  (lambda (path)

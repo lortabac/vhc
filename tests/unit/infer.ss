@@ -151,14 +151,179 @@
               (types-of "(define s \"x\") (define c #\\a) (define b #t) (define y 'y)
                          (define n 1) (define e '())"
                         '(s c b y n e)))
-(check-equal! "compound quotes are a hole" '("a : α")
+(check-equal! "a quoted list" '("a : list(symbol)")
               (types-of "(define a '(a b))" '(a)))
-(check-equal! "quasiquote is a datum" '("g : α → datum")
-              (types-of "(define (g x) `(a ,x ,@x))" '(g)))
+(check-equal! "quasiquote is a datum" '("g : datum list(datum) → datum")
+              (types-of "(define (g x y) `(a ,x ,@y))" '(g)))
 (check-equal! "lambda as a value" '("f : string → number")
               (types-of "(define f (lambda (x) (string-length x)))" '(f)))
 (check-equal! "no params" '("f : () → number")
               (types-of "(define (f) 1)" '(f)))
+
+;;; Quotes and quasiquote
+
+;; A bad_unquote diag at pos for type ty: form, then the six types.
+(define unquote-six "datum, symbol, number, string, char or bool")
+(define (unquote-text pos ty form)
+  (format "~a: this expression has type ~a, but ~a ~a" pos ty form unquote-six))
+
+(check-equal! "quote types"
+              '("a : list(symbol)" "b : list(pair(symbol, number))"
+                "c : pair(number, number)" "d : pair(symbol, pair(symbol, symbol))"
+                "e : vector(number)" "f : list(list(number))" "g : list(list(number))"
+                "h : () → vector(α)")
+              (types-of "(define a '(a b)) (define b '((a . 1) (b . 2)))
+                         (define c '(1 . 2)) (define d '(a b . c)) (define e '#(1 2))
+                         (define f '(() (1))) (define g '((1) ())) (define (h) '#())"
+                        '(a b c d e f g h)))
+(check-equal! "quote: chars, bools, vectors"
+              '("c : list(char)" "b : list(bool)" "v : () → list(vector(number))")
+              (types-of "(define c '(#\\a #\\b)) (define b '(#t #f))
+                         (define (v) '(#(1) #()))"
+                        '(c b v)))
+(check-equal! "quote: a quote inside a quote" '("q : list(list(symbol))")
+              (types-of "(define q '('a 'b))" '(q)))
+(check-equal! "quote: a quote and a symbol"
+              '("2:16: this expression has type symbol, but list(symbol) was expected")
+              (diags-of "(define x '('a b))"))
+(check-equal! "quote: a list of lists in an alist"
+              '("2:16: this expression has type number, but symbol was expected")
+              (diags-of "(define x '((a 1 2)))"))
+(check-equal! "quote: one error per list"
+              '("2:15: this expression has type number, but symbol was expected")
+              (diags-of "(define x '(a 1 2 3))"))
+(check-equal! "quote: a string after a symbol"
+              '("2:15: this expression has type string, but symbol was expected")
+              (diags-of "(define x '(a \"b\"))"))
+(check-equal! "quote: a mixed vector"
+              '("2:16: this expression has type symbol, but number was expected")
+              (diags-of "(define x '#(1 a))"))
+(check-equal! "quote: lists of two types"
+              '("2:17: this expression has type list(number), but list(symbol) was \
+expected")
+              (diags-of "(define x '((a) (1)))"))
+(check-equal! "quote: an error inside a later item still shows"
+              '("2:15: this expression has type number, but symbol was expected"
+                "2:20: this expression has type number, but symbol was expected")
+              (diags-of "(define x '(a 1 (b 2)))"))
+(check-equal! "quote in context"
+              '("2:21: this expression has type list(symbol), but list(number) was \
+expected")
+              (diags-of "(define (f) (cons 1 '(a)))"))
+(check-equal! "quote: '() is not a datum"
+              '("2:26: this expression has type list(α), but datum was expected")
+              (std-diags-of "(define (f) (datum-null? '()))"))
+(check-equal! "quasiquote: `() is a datum" '("f : () → bool")
+              (std-types-of "(define (f) (datum-null? `()))" '(f)))
+
+(check-equal! "unquote: a symbol" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `(a ,x))" '(f)))
+(check-equal! "unquote: a list"
+              (list (unquote-text "2:18" "list(number)" "unquote takes a"))
+              (diags-of "(define (f) `(a ,(list 1 2)))"))
+(check-equal! "unquote: an opt"
+              (list (unquote-text "2:20" "opt(list(symbol))" "unquote takes a"))
+              (diags-of "(define (f k) `(a ,(memq k '(a b))))"))
+(check-equal! "unquote and splice of one variable"
+              (list (unquote-text "2:20" "list(α)" "unquote takes a"))
+              (diags-of "(define (g x) `(a ,x ,@x))"))
+(check-equal! "unquote: free, defaults to datum" '("gen-ref : datum → datum")
+              (types-of "(define (gen-ref v) `(unbox ,v))" '(gen-ref)))
+(check-equal! "unquote: the default rejects a symbol caller"
+              '("3:22: this expression has type symbol, but datum was expected")
+              (diags-of "(define (gen-ref v) `(unbox ,v))
+(define (f) (gen-ref 'x))"))
+(check-equal! "unquote: a whole template" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `,x)" '(f)))
+(check-equal! "unquote: posts one constraint each, none left" '(#f 2)
+              (deferred-of "(define (f x y) `(,x ,@y))"))
+
+(check-equal! "splice: a list of symbols" '("f : () → datum")
+              (types-of "(define (f) `(a ,@(list 'b)))" '(f)))
+(check-equal! "splice: a list of lists"
+              (list (unquote-text "2:19" "list(list(symbol))"
+                                  "unquote-splicing takes a list of"))
+              (diags-of "(define (f) `(a ,@(list (list 'b))))"))
+(check-equal! "splice: not a list, one error"
+              '("2:19: this expression has type number, but list(α) was expected")
+              (diags-of "(define (f) `(a ,@1))"))
+(check-equal! "splice: free, defaults to datum" '("f : list(datum) → datum")
+              (types-of "(define (f xs) `(a ,@xs))" '(f)))
+
+(check-equal! "after a dot: a list of symbols" '("f : list(symbol) → datum")
+              (types-of "(define (f xs) (map symbol->string xs) `(a . ,xs))" '(f)))
+(check-equal! "after a dot: free, defaults to datum" '("f : datum → datum")
+              (types-of "(define (f xs) `(a . ,xs))" '(f)))
+(check-equal! "after a dot: a datum tail, the codegen shape"
+              '("gen-call : datum datum → datum" "f : () → datum")
+              (types-of "(define (gen-call head args) `(,head . ,args))
+                         (define (f) (gen-call `a `(b c)))"
+                        '(gen-call f)))
+;; An atom after a dot makes an improper list, a datum too.
+(check-equal! "after a dot: a symbol, as in a lambda list" '("f : symbol → datum")
+              (types-of "(define (f x) (symbol->string x) `(lambda (a . ,x) a))" '(f)))
+(check-equal! "after a dot: a number" '("f : () → datum")
+              (types-of "(define (f) `(a . ,1))" '(f)))
+(check-equal! "after a dot: bound to a list later" '("f : list(symbol) → datum")
+              (types-of "(define (f xs) (let ([d `(a . ,xs)]) (map symbol->string xs) d))"
+                        '(f)))
+(check-equal! "after a dot: a list of lists"
+              '("2:20: this expression has type list(list(number)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f) `(a . ,(list (list 1))))"))
+(check-equal! "after a dot: bound to a list of lists later"
+              '("2:32: this expression has type list(list(α)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f xs) (let ([d `(a . ,xs)]) (+ 1 (car (car xs))) d))"))
+(check-equal! "after a dot: an opt"
+              '("2:22: this expression has type opt(list(symbol)), but unquote after a \
+dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+              (diags-of "(define (f k) `(a . ,(memq k '(a b))))"))
+
+;; Source order with a test on the same variable.
+(check-equal! "unquote: the test is forced first" '("f : bool → datum")
+              (types-of "(define (f x) (if x `(,x) `()))" '(f)))
+(check-equal! "unquote: forced before the test"
+              '(("f : datum → number")
+                ("2:25: this expression has type datum, but a test was expected (a bool \
+or an opt)"))
+              (let ([r (run "(define (f x) `(,x) (if x 1 0))" '(f))])
+                (list (car r) (cadr r))))
+;; Unquotes on fields and env variables, and on opt elements.
+(check-equal! "unquote: a record field waits for the library end"
+              '(() ("r = (v : symbol)"))
+              (let ([r (run "(define-record-type r (fields v))
+                             (define (g p) `(a ,(r-v p)))
+                             (define (h) (make-r 'a))"
+                            '())])
+                (list (cadr r) (iface-records r))))
+(check-equal! "unquote: a record field defaults at the library end"
+              '(() ("r = (v : datum)"))
+              (let ([r (run "(define-record-type r (fields v))
+                             (define (g p) `(a ,(r-v p)))"
+                            '())])
+                (list (cadr r) (iface-records r))))
+(check-equal! "unquote: an opt element defaults to symbol" '("f : symbol → datum")
+              (std-types-of "(define (f x) (some x) `(a ,x))" '(f)))
+(check-equal! "unquote: an opt element bound to bool"
+              '("2:15: opt(bool) is not allowed: bool can be #f")
+              (std-diags-of "(define (f x) (some x) `(a ,x) (eq? x #t))"))
+(check-equal! "splice: an opt element defaults to symbol" '("f : list(symbol) → datum")
+              (std-types-of "(define (f xs) (some (car xs)) `(a ,@xs))" '(f)))
+(check-equal! "after a dot: an opt element defaults to symbol" '("f : symbol → datum")
+              (std-types-of "(define (f x) (some x) `(a . ,x))" '(f)))
+(check-equal! "after a dot: an env variable bound to a list later"
+              '("store : box(list(symbol))")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) `(a . ,(unbox store)))
+                             (define (g) (set-box! store (list 'x)))"
+                            '(store)))
+(check-equal! "after a dot: an env list forced at the library end"
+              '("store : box(list(datum))")
+              (std-types-of "(define store (box (unsafe-cast 0)))
+                             (define (f) `(a . ,(unbox store)))
+                             (define (g) (car (unbox store)))"
+                            '(store)))
 
 ;;; Binders
 
