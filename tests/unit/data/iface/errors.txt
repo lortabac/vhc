@@ -1,0 +1,9 @@
+fail : symbol α β → γ
+checked-div : number number → number
+describe : α β → string
+show-condition : condition → void
+condition->string : condition → string
+run-phases : (() → string) → string
+position-after : (() → number) → number
+run-code : (() → α) → number
+who-text : condition → string

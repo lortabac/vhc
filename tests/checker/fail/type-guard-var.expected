@@ -1,0 +1,1 @@
+tests/checker/fail/type-guard-var.sls:7:22: error: this expression has type condition, but number was expected

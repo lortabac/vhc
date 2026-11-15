@@ -80,11 +80,8 @@
 %   in a quasiquote.
 % - value-of: a name with a rest type or several signatures used as a
 %   value (imported, own top or local).
-% - special names (error, raise, format, printf, not) as callee: the
-%   args are free and the result is left alone (any result fits, two
-%   values too). Any special used as a value, as in (map values xs).
-% - guard: the variable is fresh. The clauses, the else and the body
-%   share the form's result.
+% - not as callee: its arg is free and the result is left alone (Note
+%   [Tests]). Any special used as a value, as in (map values xs).
 % - match: the subject is free, pattern variables are fresh. The arms
 %   share the result.
 % A hole as the whole value of a define that is not generalized (define
@@ -114,6 +111,27 @@
 % function (fun_make). So a parameter passed as an arg and then called
 % is an error. Parameters are called by their top-level name in
 % practice, so this is rare.
+%
+% Note [Errors and format]
+% - (raise e): e is a condition. The result is left alone: any result
+%   fits, two values too. Not through special_fixed: raise has no apply
+%   form, so (apply raise xs) is bad_apply.
+% - (error who msg irritant ...): who is a symbol (Chez also takes a
+%   string or #f; checked code uses symbols), msg a string, each
+%   irritant any type of its own. The result is left alone, as raise.
+% - (format fmt arg ...): fmt is a string, each arg any type of its
+%   own, the result a string. printf: the same, the result void. No
+%   port form ((format #f ...), #t or a port first): with #t or a port
+%   the result is not a string. The directives of fmt are not checked.
+% - error, format and printf share special_fixed and special_result
+%   with their apply. Too few args: the count error, the given args
+%   still checked, the result still set.
+% - (guard (c clause ...) body ...): c is a local of type condition.
+%   raise takes only a condition, and unchecked code raises only
+%   conditions (spec §2.3 guard), so that is always right. The clauses
+%   are cond's, and the clauses, the else and the body share the
+%   result. No else: an unmatched condition is raised again, which adds
+%   nothing to the result.
 %
 % Note [Group end]
 % group_end runs after the last top of a group, in four steps:
@@ -609,7 +627,18 @@ call_sig @ sig(O, N, Ss) \ call_global(O, N, Src, FL, Args, L, R) <=>
     call_by_count(Ss, tk_schemes, Src, FL, Args, L, R).
 call_top @ top(O, N, _, Tys) \ call_global(O, N, Src, FL, Args, L, R) <=>
     call_by_count(Tys, tk_monos, Src, FL, Args, L, R).
-% Holes: see Note [Holes].
+% error, format, printf: see Note [Errors and format].
+call_fixed @ special(O, N, K) \ call_global(O, N, _, _, Args, L, R) <=>
+    has_fixed(K) |
+    special_call(K, Args, L, R).
+% raise: see Note [Errors and format].
+call_raise @ special(O, N, sk_raise) \ call_global(O, N, _, _, [A], _, _) <=>
+    infer(A, one(t_condition)).
+call_raise_count @ special(O, N, sk_raise) \ call_global(O, N, _, _, Args, L, _) <=>
+    report(arg_count_diag(L, 1, length(Args))),
+    infer_some(Args, [t_condition]).
+% Any special with no rule of its own (today only not): a hole, see
+% Note [Holes].
 call_special @ special(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=>
     infer_free(Args).
 % Record names with a wrong count and unknown names: the callee as a
@@ -684,13 +713,16 @@ some_rest @ infer_some(As, _) <=> infer_free(As).
 % signature.
 % apply_special(K, Src, As, Xs, Loc, R): the same, for format, printf
 % or error.
-% special_result(K, R, Loc): R is the result of a call of special K.
+% special_call(K, Args, Loc, R): a direct call of special K.
+% special_result(K, R, Loc): R is the result of a call (or an apply)
+% of special K.
 :- chr_constraint apply_call(list(at(expr)), loc, res),
                   apply_to(at(expr), list(at(expr)), at(expr), loc, res),
                   apply_tys(list(ty), tys_kind, symbol, loc, list(at(expr)), at(expr),
                             loc, res),
                   apply_rest(tys_kind, ty, symbol, list(at(expr)), at(expr), loc, res),
                   apply_special(special_kind, symbol, list(at(expr)), at(expr), loc, res),
+                  special_call(special_kind, list(at(expr)), loc, res),
                   special_result(special_kind, res, loc).
 
 apply_few @ apply_call(Args, L, _) <=> length(Args) < 2 |
@@ -769,6 +801,20 @@ special_few @ apply_special(K, Src, As, Xs, L, R) <=>
     infer_some(As, Ps),
     LT = t_list(_),
     infer(Xs, one(LT)),
+    special_result(K, R, L).
+
+% The fixed args, then any types. See Note [Errors and format].
+sc_ok @ special_call(K, Args, L, R) <=>
+    length(special_fixed(K)) =< length(Args) |
+    Ps is special_fixed(K),
+    N is length(Ps),
+    infer_args(take(N, Args), Ps),
+    infer_free(drop(N, Args)),
+    special_result(K, R, L).
+sc_few @ special_call(K, Args, L, R) <=>
+    Ps is special_fixed(K),
+    report(min_count_diag(L, length(Ps), length(Args))),
+    infer_some(Args, Ps),
     special_result(K, R, L).
 
 % error leaves R alone: any result fits.
@@ -1035,6 +1081,10 @@ or_form @ infer(at(L, e_or(Es)), R) <=> infer_tests(Es), unify_res(R, one(t_bool
 
 cond_form @ infer(at(_, e_cond(Cs, at(_, Else))), R) <=>
     infer_cond_clauses(Cs, R), infer_body(Else, R).
+% See Note [Errors and format].
+guard_form @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), R) <=>
+    bind_names([V], [t_condition]),
+    infer_cond_clauses(Cs, R), infer_else(Else, R), infer_body(B, R).
 
 cc_nil @ infer_cond_clauses([], _) <=> true.
 cc_test @ infer_cond_clauses([at(_, c_test(T, B)) | Cs], R) <=>
@@ -1134,9 +1184,6 @@ pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
                   bind_pattern(at(pat)),
                   bind_patterns(list(at(pat))).
 
-h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), R) <=>
-    bind_fresh([V]),
-    infer_cond_clauses(Cs, R), infer_else(Else, R), infer_body(B, R).
 h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
     infer(S, _), infer_match_clauses(Cs, R), infer_else(Else, R).
 

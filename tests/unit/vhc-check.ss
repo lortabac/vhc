@@ -244,6 +244,16 @@
                 out)
   (check-equal! "--dump-interface, varargs: no stderr" "" err))
 
+;; Errors and format: open results, condition guards.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/errors.sls")])
+  (check-equal! "--dump-interface, errors: status 0" 0 status)
+  (check-equal! "--dump-interface, errors: golden"
+                (string-append "library (tests checker pass errors)\n"
+                               (slurp "tests/unit/data/iface/errors.txt"))
+                out)
+  (check-equal! "--dump-interface, errors: no stderr" "" err))
+
 ;; Records: the values, then every record.
 (let-values ([(status out err)
               (vhc-check "--dump-interface tests/checker/pass/records.sls")])

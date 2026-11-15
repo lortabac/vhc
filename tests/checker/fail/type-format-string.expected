@@ -1,0 +1,2 @@
+tests/checker/fail/type-format-string.sls:8:13: error: this expression has type symbol, but string was expected
+tests/checker/fail/type-format-string.sls:11:13: error: this expression has type bool, but string was expected

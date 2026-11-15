@@ -642,9 +642,7 @@ pair(number, number) → β was expected")
 ;;; Holes
 
 (check-equal! "holes: no diag" '()
-              (diags-of "(define (f x xs)
-                           (guard (e [#t (condition-message e)]) \"a\"))
-                         (define (g x . r) (car r) (string-length x))
+              (diags-of "(define (g x . r) (car r) (string-length x))
                          (define cl (case-lambda [(x) x] [(x y . z) z]))"))
 (check-equal! "match: arms share the result, vars at depth" '("f : α → number")
               (car (run-with real-facts "(chezscheme) (vhc std) (vhc match)"
@@ -840,13 +838,15 @@ parameter")
                 "3:48: apply needs a function with a rest parameter"
                 "4:48: apply needs a function with a rest parameter"
                 "5:48: apply needs a function with a rest parameter"
-                "7:48: apply needs a function with a rest parameter")
+                "7:48: apply needs a function with a rest parameter"
+                "8:48: apply needs a function with a rest parameter")
               (diags-of "(define (f xs) (apply car xs))
                          (define (g xs) (apply values xs))
                          (define (h xs) (apply not xs))
                          (define (k xs) (apply (if #t car cadr) xs))
                          (define (two a b) (+ a b))
-                         (define (m xs) (apply two xs))"))
+                         (define (m xs) (apply two xs))
+                         (define (r xs) (apply raise xs))"))
 (check-equal! "apply: a name with no type" '("2:23: no type for list?")
               (diags-of "(define (f xs) (apply list? xs))"))
 (check-equal! "apply: format, printf and error"
@@ -880,6 +880,94 @@ library")
               '("3:77: set! of h is not supported: it has several signatures")
               (diags-of "(define (g)
                            (let ([h (case-lambda [(x) x] [(x y) y])]) (set! h 1)))"))
+
+;;; Errors and format
+
+(check-equal! "errors and format: types"
+              '("f : α → β" "g : () → string" "h : () → void" "k : condition → α")
+              (types-of "(define (f x) (error 'f \"m\" x 1 \"s\"))
+                         (define (g) (format \"~a ~a\" 1 'a))
+                         (define (h) (printf \"x\"))
+                         (define (k c) (raise c))"
+                        '(f g h k)))
+(check-equal! "raise: an arm next to values"
+              '("f : bool condition → values(number, number)")
+              (types-of "(define (f b c) (if b (values 1 2) (raise c)))" '(f)))
+(check-equal! "raise: not a condition"
+              '("2:20: this expression has type symbol, but condition was expected")
+              (diags-of "(define (f) (raise 'oops))"))
+(check-equal! "errors and format: too few args"
+              '("2:13: wrong number of arguments: expected at least 2, got 1"
+                "3:38: wrong number of arguments: expected at least 1, got 0"
+                "4:38: wrong number of arguments: expected 1, got 0"
+                "5:40: wrong number of arguments: expected 1, got 2"
+                "6:38: wrong number of arguments: expected at least 1, got 0"
+                "7:38: wrong number of arguments: expected 1, got 2"
+                "7:45: this expression has type symbol, but condition was expected")
+              (diags-of "(define (f) (error 'f))
+                         (define (g) (format))
+                         (define (h) (raise))
+                         (define (k c) (raise c c))
+                         (define (p) (printf))
+                         (define (q) (raise 'a 'b))"))
+(check-equal! "format: count error keeps the result"
+              '(("s : string")
+                ("2:11: wrong number of arguments: expected at least 1, got 0"))
+              (let ([r (run "(define s (format))" '(s))])
+                (list (car r) (cadr r))))
+(check-equal! "error: args checked after a count error"
+              '("2:13: wrong number of arguments: expected at least 2, got 1"
+                "2:25: this expression has type string, but number was expected"
+                "2:20: this expression has type number, but symbol was expected")
+              (diags-of "(define (f) (error (+ 1 \"a\")))"))
+(check-equal! "error: who and msg"
+              '("2:20: this expression has type string, but symbol was expected"
+                "3:48: this expression has type symbol, but string was expected")
+              (diags-of "(define (f) (error \"f\" \"m\"))
+                         (define (g) (error 'g 'm))"))
+(check-equal! "format: the first arg is the string"
+              '("2:21: this expression has type bool, but string was expected")
+              (diags-of "(define (f) (format #f \"~a\" 1))"))
+(check-equal! "specials and apply in one library" '()
+              (diags-of "(define (f x xs c)
+                           (not x) (values x x) (apply + xs) (raise c)
+                           (error 'f \"m\") (format \"~a\" x) (printf \"~a\" x))"))
+;; guard.
+(check-equal! "guard: the var is a condition" '("f : () → string")
+              (types-of "(define (f) (guard (c [#t (condition-message c)]) \"a\"))" '(f)))
+(check-equal! "guard: the var is not a number"
+              '("2:30: this expression has type condition, but number was expected")
+              (diags-of "(define (f) (guard (c [#t (+ c 1)]) 0))"))
+(check-equal! "guard: an => clause" '("f : (() → number) → number")
+              (car (run-with real-facts "(chezscheme) (vhc std)"
+                             "(define (f t)
+                                (guard (c [(lexical-error-position c) => (lambda (n) n)])
+                                  (t)))"
+                             '(f))))
+(check-equal! "guard: no else, no diag" '()
+              (diags-of "(define (f t)
+                           (guard (e [(error? e) (condition-message e)]) \"a\"))"))
+(check-equal! "guard: the first clause fixes the result"
+              '("2:33: this expression has type number, but string was expected")
+              (diags-of "(define (f) (guard (c [#t \"a\"]) 1))"))
+(check-equal! "guard: open results next to values"
+              '("f : () → values(number, number)" "g : () → values(number, string)"
+                "h : (() → α) → α")
+              (types-of "(define (f) (guard (e [(error? e) (raise e)]) (values 1 2)))
+                         (define (g) (guard (e [#t (values 1 \"a\")]) (error 'g \"m\")))
+                         (define (h t) (guard (e [(error? e) (raise e)]) (t)))"
+                        '(f g h)))
+;; The var shadows an outer c in the clauses only. In nested guards the
+;; inner body sees the outer var.
+(check-equal! "guard: scope of the var"
+              '("f : string → string" "g : string → string")
+              (types-of "(define (f c)
+                           (guard (c [#t (condition-message c)]) (string-append c \"!\")))
+                         (define (g c)
+                           (guard (c [#t (guard (c [#t (condition-message c)])
+                                           (condition-message c))])
+                             (string-append c \"!\")))"
+                        '(f g)))
 
 ;;; Records
 
