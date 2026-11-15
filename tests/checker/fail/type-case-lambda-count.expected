@@ -1,0 +1,1 @@
+tests/checker/fail/type-case-lambda-count.sls:12:5: error: no signature of area takes 3 arguments: it takes 1 or 2

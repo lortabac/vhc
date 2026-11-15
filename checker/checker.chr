@@ -14,6 +14,7 @@
 :- use_module(ty_print).
 :- use_module(unify).
 :- use_module(infer).
+:- use_module(library(lists)).
 
 % check_library(Library, Groups, Diags, Iface): Library is a ground sx
 % library and Groups its groups, in dependency order (Note [Groups] in
@@ -50,12 +51,15 @@ con_sig_of(_, _, R) <=> R = [].
 
 % Test only, for tests/unit/infer.ss, after check_library. Each binds
 % its last argument. top_text_of: the type of a top-level name (its sig
-% after the library end), or "" when there is none. any_local: is a
+% after the library end, its types with " | " between), or "" when
+% there is none. A top's types share their variable names, a sig's
+% schemes are named one by one (as in the interface). any_local: is a
 % local fact left? any_open_res: is an open_res fact left?
 :- chr_constraint top_text_of(origin, symbol, string), any_local(bool),
                   any_open_res(bool).
-top(O, N, _, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
-sig(O, N, [T]) \ top_text_of(O, N, S) <=> S is ty_text(T).
+top(O, N, _, Tys) \ top_text_of(O, N, S) <=> S is join(" | ", tys_text(Tys)).
+sig(O, N, Ss) \ top_text_of(O, N, S) <=>
+    S is join(" | ", maplist(fun(T) -> ty_text(T) end, Ss)).
 top_text_of(_, _, S) <=> S = "".
 local(_, _) \ any_local(B) <=> B = true.
 any_local(B) <=> B = false.

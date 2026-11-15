@@ -1,0 +1,1 @@
+tests/checker/fail/type-apply-list.sls:7:26: error: this expression has type list(number), but list(string) was expected

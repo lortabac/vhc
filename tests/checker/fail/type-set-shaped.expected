@@ -1,0 +1,1 @@
+tests/checker/fail/type-set-shaped.sls:9:13: error: set! of g is not supported: it has several signatures

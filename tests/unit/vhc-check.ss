@@ -234,6 +234,16 @@
                 out)
   (check-equal! "--dump-interface, values: no stderr" "" err))
 
+;; Several signatures: " | " between them.
+(let-values ([(status out err)
+              (vhc-check "--dump-interface tests/checker/pass/varargs.sls")])
+  (check-equal! "--dump-interface, varargs: status 0" 0 status)
+  (check-equal! "--dump-interface, varargs: golden"
+                (string-append "library (tests checker pass varargs)\n"
+                               (slurp "tests/unit/data/iface/varargs.txt"))
+                out)
+  (check-equal! "--dump-interface, varargs: no stderr" "" err))
+
 ;; Records: the values, then every record.
 (let-values ([(status out err)
               (vhc-check "--dump-interface tests/checker/pass/records.sls")])

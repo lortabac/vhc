@@ -1,5 +1,5 @@
-;;; Uses the names of another library at two types, and its record
-;;; names.
+;;; Uses the names of another library at two types, its record names,
+;;; its case-lambdas and its rest function, called and applied.
 (library (tests checker pass poly-cross)
   (export f)
   (import (chezscheme) (tests checker pass cross-lib))
@@ -13,4 +13,9 @@
     (+ 1 (hashtable-ref table 'a 0))
     (bump!)
     (point-y-set! (make-point 1 2) 3)
+    (string-length (pick "a"))
+    (+ (pick "a" 1) 1)
+    (string-length (join-all "a" "b"))
+    (string-length (apply join-all "a" (list "b")))
+    (length (apply over 1 2 (list 3)))
     (point-x (make-point 1 2))))

@@ -41,6 +41,8 @@
                     ; unsolved_top
                     ; field_conflict
                     ; unsolved_field
+                    ; bad_apply
+                    ; bad_set
                     ; too_many_errors.
 
 % A second place that helps explain a diag, like "first used here".

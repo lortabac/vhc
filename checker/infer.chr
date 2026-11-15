@@ -4,7 +4,7 @@
 %
 % Note [Environment]
 % The facts that hold the types of names:
-% - top(O, N, L, [T]): a top-level define N of the library, O its
+% - top(O, N, L, Tys): a top-level define N of the library, O its
 %   o_library origin, L the loc of its name. Told for every name of a
 %   group before the group is inferred, so mutual recursion works. A
 %   generalized name's top becomes a sig at its group end (Note [Group
@@ -14,14 +14,15 @@
 %   is generalized. Each use instantiates it.
 % - rec_name(O, N, Role), rec_def(O, Rec, Fields): the names a
 %   define-record-type makes, and its fields. See Note [Records].
-% - local(L, [T]): a local binder, by the loc of its name (the L of
+% - local(L, Tys): a local binder, by the loc of its name (the L of
 %   ref_local(L), see Note [Refs] in sx.chr). Dropped at the end of its
 %   group: see Note [Group end].
 % - env(Vs): the free type variables of the library's environment. One
 %   fact, see Note [Group end].
 % Imported names have sig and special facts (Note [Signature facts] in
 % sigs.chr).
-% Types are lists, always [T] for now.
+% Types are lists: one type per signature. A case-lambda has one per
+% clause (Note [Argument counts]), anything else one.
 % Inside a group a name has one type, unified at every use (no
 % polymorphic recursion).
 % A use is an event (lookup_local, lookup_global) with flat keys, not
@@ -39,9 +40,10 @@
 % expression but the last, a top-level expression, the children of a
 % hole) passes a fresh _.
 % - A rule only unifies R (unify_res(R, ..., L)), never puts it in a
-%   type. Every t_fun built here has t_no_rest, and a result made by
-%   new_res or a one(...). So generalize never meets an unbound rest_ty,
-%   nor an unbound res: Note [Results] in ty.chr.
+%   type. Every t_fun built here has a known rest (a t_rest only comes
+%   from a shape, Note [Argument counts]), and a result made by new_res
+%   or a one(...). So generalize never meets an unbound rest_ty, nor an
+%   unbound res: Note [Results] in ty.chr.
 % - new_res(R) makes the result of a new function type: a lambda body,
 %   a named let loop, a call through an unknown callee, the f of a
 %   cond [e => f]. R stays open to the group end, so (values ...) can
@@ -60,9 +62,9 @@
 %   checks its keys before the scrutinee, so a wrong scrutinee gives one
 %   error, not one per key.
 % - After an argument count error the call still has the function's
-%   result, and the args that have a parameter are checked against it
-%   (the others get _). So a define whose value is such a call is still
-%   solved.
+%   result (when it has one signature: Note [Argument counts]), and
+%   the args that have a parameter are checked against it (the others
+%   get _). So a define whose value is such a call is still solved.
 % - "no type for NAME" once per (origin, name), at the first use.
 % - Every scheme goes through instance/2: Note [Opt side conditions]
 %   in unify.chr.
@@ -76,14 +78,11 @@
 %   type.
 % - typed quote: a quote other than an atom or '(). Unquote and splice
 %   in a quasiquote.
-% - per-count calls: a name with a rest type or several signatures
-%   used as a value; a call of a name with several signatures; rest
-%   lambda and case-lambda (formals get fresh types). A define of a
-%   rest lambda or a case-lambda is generalized to a bare α.
-% - special names (apply, error, raise, format, printf, not): as
-%   callee, the args are free and the result is left alone (any result
-%   fits, two values too). values used as a value, as in (map values
-%   xs).
+% - value-of: a name with a rest type or several signatures used as a
+%   value (imported, own top or local).
+% - special names (error, raise, format, printf, not) as callee: the
+%   args are free and the result is left alone (any result fits, two
+%   values too). Any special used as a value, as in (map values xs).
 % - guard: the variable is fresh. The clauses, the else and the body
 %   share the form's result.
 % - match: the subject is free, pattern variables are fresh. The arms
@@ -219,6 +218,48 @@
 % Importers see the record names as plain sigs (Note [Library end]).
 % t_rec is compared by lib and name, and printed by name (ty_print.chr),
 % so they need nothing else.
+%
+% Note [Argument counts]
+% A case-lambda or a rest lambda bound to a name (a define, a let,
+% let* or letrec bind, an internal define) is shaped: the name's types
+% come from the syntax (shape_tys), one t_fun per clause with its
+% fixed count and its rest. This happens when the name is declared,
+% so a call that is inferred earlier (a group member, a letrec
+% sibling) already sees the counts. Then each clause is inferred
+% against its type (infer_clause). A rest parameter is a local of type
+% list(τ). Anything else bound to a name has one type.
+%
+% Calls (call_by_count), for every name: imported, own top or local.
+% - One type: apply_fun, with its count messages.
+% - Several: the first that takes the count (fixed: exactly; rest: at
+%   least its fixed count), as Scheme picks the first clause. So
+%   clauses may overlap. None: "no signature of NAME takes N
+%   arguments", the args are free and the result is left alone (which
+%   result? the signatures may differ).
+% When a name has several types, they are t_funs (schemes or shapes).
+% A name with one type may have a variable: has_rest is false on it.
+%
+% Each signature of a generalized name is generalized on its own, over
+% its free variables not in env. A use picks one signature and
+% instantiates only that one, so a variable two clauses share inside
+% the group need not stay shared: it is the same as two mutually
+% recursive defines.
+%
+% Used as a value, a name with a rest type or several signatures is a
+% hole (value-of, Note [Holes]). has_rest is false on a variable: a
+% plain name whose type is still unknown must be typed, not made a
+% hole. A set! of such a name is an error: its new value can't be
+% checked.
+%
+% (apply f a ... xs): f is a name with exactly one rest signature
+% τ1 ... τk σ* → ρ, k at most the number of a's, and every other
+% signature fixed with fewer args than the a's. Else a fixed clause
+% could run, since the count is only known at run time. The a's are
+% checked like call args, xs is a list(σ). For format, printf and
+% error the fixed args are special_fixed, the other a's take any type
+% and xs is a list of any one type. Anything else is bad_apply, with
+% one message for each reason: no rest signature, several, or a fixed
+% signature that could run.
 :- module(infer, [infer_groups/2, library_end/2, make_iface/5, top/4, local/2,
                   open_res/1]).
 :- use_module(scheme).
@@ -237,6 +278,8 @@
 % infer_group, declare_tops, infer_tops, infer_top, group_end: the
 % steps of one group.
 % declare_record, declare_fields, fresh_top: the top facts of a group.
+% fresh_top(O, Name, Value): the top of a define, shaped by its value
+% (Note [Argument counts]).
 % declare_fields(O, R, Specs, Fields): Fields is the rfield of each
 % spec.
 % top(O, N, L, Tys), rec_name(O, N, Role), rec_def(O, R, Fields),
@@ -247,7 +290,7 @@
                   declare_tops(origin, list(at(top))),
                   declare_record(origin, record_def),
                   declare_fields(origin, symbol, list(at(rec_field)), list(rfield)),
-                  fresh_top(origin, at(symbol)),
+                  fresh_top(origin, at(symbol), at(expr)),
                   infer_tops(origin, list(at(top))),
                   infer_top(origin, at(top)),
                   group_end(origin, group),
@@ -278,13 +321,13 @@ group @ infer_group(Self, G) <=>
     group_end(Self, G).
 
 decl_nil @ declare_tops(_, []) <=> true.
-decl_define @ declare_tops(Self, [at(_, top_define(bind(AN, _))) | Ts]) <=>
-    fresh_top(Self, AN), declare_tops(Self, Ts).
+decl_define @ declare_tops(Self, [at(_, top_define(bind(AN, V))) | Ts]) <=>
+    fresh_top(Self, AN, V), declare_tops(Self, Ts).
 decl_record @ declare_tops(Self, [at(_, top_record(Rd)) | Ts]) <=>
     declare_record(Self, Rd), declare_tops(Self, Ts).
 decl_expr @ declare_tops(Self, [at(_, top_expr(_)) | Ts]) <=> declare_tops(Self, Ts).
 
-fresh_top @ fresh_top(Self, at(L, N)) <=> Tys = [_], top(Self, N, L, Tys).
+fresh_top @ fresh_top(Self, at(L, N), V) <=> Tys is shape_tys(V), top(Self, N, L, Tys).
 
 % See Note [Records].
 record @ declare_record(Self, record_def(at(_, Rec), Ctor, Pred, Specs)) <=>
@@ -296,14 +339,14 @@ fields_nil @ declare_fields(_, _, [], Out) <=> Out = [].
 field_imm @ declare_fields(Self, Rec, [at(FL, rec_field(Fld, Acc, immutable)) | Ss],
                            Out) <=>
     F = rfield(Fld, FL, T),
-    grow_env(T),
+    grow_env([T]),
     rec_name(Self, Acc, rr_acc(Rec, F)),
     declare_fields(Self, Rec, Ss, Fs),
     Out = [F | Fs].
 field_mut @ declare_fields(Self, Rec, [at(FL, rec_field(Fld, Acc, mutable(Mut))) | Ss],
                            Out) <=>
     F = rfield(Fld, FL, T),
-    grow_env(T),
+    grow_env([T]),
     rec_name(Self, Acc, rr_acc(Rec, F)),
     rec_name(Self, Mut, rr_mut(Rec, F)),
     declare_fields(Self, Rec, Ss, Fs),
@@ -312,6 +355,10 @@ field_mut @ declare_fields(Self, Rec, [at(FL, rec_field(Fld, Acc, mutable(Mut)))
 tops_nil @ infer_tops(_, []) <=> true.
 tops_cons @ infer_tops(Self, [T | Ts]) <=> infer_top(Self, T), infer_tops(Self, Ts).
 
+top_shaped @ top(Self, N, _, Tys) \
+             infer_top(Self, at(_, top_define(bind(at(_, N), V)))) <=>
+    shaped_value(V) |
+    infer_shaped(V, Tys).
 top_define @ top(Self, N, _, [T]) \
              infer_top(Self, at(_, top_define(bind(at(_, N), V)))) <=>
     infer(V, one(T)).
@@ -329,7 +376,7 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
 % group end. open_res(R): the fact that keeps it, one per result.
 % close_results: each open result becomes one(_). See Note [Results]
 % in ty.chr.
-% grow_env(T): add the free variables of T to env. refresh_env: make
+% grow_env(Ts): add the free variables of Ts to env. refresh_env: make
 % env the free variables of its list again.
 % library_end(Self, Body), end_records(Self, Body), end_fields(Self,
 % R, Fields), end_rec_names(Self), end_tops(Self): see Note [Library
@@ -341,7 +388,7 @@ top_expr @ infer_top(_, at(L, top_expr(E))) <=> infer(at(L, E), _).
                   end_poly(origin, list(at(top)), list(symbol)),
                   end_poly_one(origin, symbol),
                   drop_locals,
-                  grow_env(ty),
+                  grow_env(list(ty)),
                   refresh_env,
                   library_end(origin, list(at(top))),
                   end_records(origin, list(at(top))),
@@ -366,10 +413,10 @@ close_bound @ close_results \ open_res(_) <=> true.
 closed @ close_results <=> true.
 
 mono_nil @ end_mono(_, [], _) <=> true.
-mono_def @ top(Self, N, _, [T]) \
+mono_def @ top(Self, N, _, Tys) \
            end_mono(Self, [at(_, top_define(bind(at(_, N), at(_, V)))) | Ts], As) <=>
     not(generalizable(V, N, As)) |
-    grow_env(T), end_mono(Self, Ts, As).
+    grow_env(Tys), end_mono(Self, Ts, As).
 mono_skip @ end_mono(Self, [_ | Ts], As) <=> end_mono(Self, Ts, As).
 
 poly_nil @ end_poly(_, [], _) <=> true.
@@ -377,12 +424,12 @@ poly_def @ end_poly(Self, [at(_, top_define(bind(at(_, N), at(_, V)))) | Ts], As
     generalizable(V, N, As) |
     end_poly_one(Self, N), end_poly(Self, Ts, As).
 poly_skip @ end_poly(Self, [_ | Ts], As) <=> end_poly(Self, Ts, As).
-poly_one @ env(Vs) \ top(Self, N, _, [T]), end_poly_one(Self, N) <=>
-    S is generalize(T, vars_not_in(term_variables(T), Vs)),
-    sig(Self, N, [S]).
+% Each type on its own: see Note [Argument counts].
+poly_one @ env(Vs) \ top(Self, N, _, Tys), end_poly_one(Self, N) <=>
+    sig(Self, N, generalize_each(Tys, Vs)).
 poly_lost @ end_poly_one(_, _) <=> panic("infer: generalizing a name with no top fact").
 
-grow @ env(Vs), grow_env(T) <=> env(term_variables(append(Vs, term_variables(T)))).
+grow @ env(Vs), grow_env(Ts) <=> env(term_variables(append(Vs, term_variables(Ts)))).
 grow_lost @ grow_env(_) <=> panic("infer: grow_env with no env fact").
 refresh @ refresh_env, env(Vs) <=> env(term_variables(Vs)).
 refresh_lost @ refresh_env <=> panic("infer: refresh_env with no env fact").
@@ -414,9 +461,9 @@ rec_name_sig @ end_rec_names(Self) \ rec_name(Self, N, Role) <=>
     sig(Self, N, [role_type(Self, Role)]).
 rec_names_done @ end_rec_names(_) <=> true.
 
-unsolved @ end_tops(Self) \ top(Self, N, L, [T]) <=> not(ground(T)) |
-    report(unsolved_top_diag(L, N, T)),
-    sig(Self, N, [T]).
+unsolved @ end_tops(Self) \ top(Self, N, L, Tys) <=> not(ground(Tys)) |
+    report(unsolved_top_diag(L, N, Tys)),
+    sig(Self, N, Tys).
 solved @ end_tops(Self) \ top(Self, N, _, Tys) <=> sig(Self, N, Tys).
 ended @ end_tops(_) <=> true.
 
@@ -474,10 +521,16 @@ var_local @ infer(at(L, e_var(_, ref_local(B))), R) <=> lookup_local(B, L, R).
 var_global @ infer(at(L, e_var(Src, ref_global(O, N))), R) <=>
     lookup_global(O, N, Src, L, R).
 
-local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> unify_res(R, one(T), L).
+local_hit @ local(B, [T]) \ lookup_local(B, L, R) <=> not(has_rest(T)) |
+    unify_res(R, one(T), L).
+% A hole: see Note [Argument counts].
+local_hole @ local(B, _) \ lookup_local(B, _, _) <=> true.
 local_lost @ lookup_local(_, _, _) <=> panic("infer: a local ref with no local fact").
 
-global_top @ top(O, N, _, [T]) \ lookup_global(O, N, _, L, R) <=> unify_res(R, one(T), L).
+global_top @ top(O, N, _, [T]) \ lookup_global(O, N, _, L, R) <=> not(has_rest(T)) |
+    unify_res(R, one(T), L).
+% A hole: see Note [Argument counts].
+global_top_hole @ top(O, N, _, _) \ lookup_global(O, N, _, _, _) <=> true.
 % A record name as a value: see Note [Records].
 global_record @ rec_name(O, N, Role) \ lookup_global(O, N, _, L, R) <=>
     role_seen(O, Role, L), unify_res(R, one(role_type(O, Role)), L).
@@ -495,6 +548,9 @@ instance @ instance(S, T) <=> T is instantiate(S).
 %%% Calls
 
 % call_global(O, N, Src, FnLoc, Args, Loc, R): a call of a global name.
+% call_local(B, Src, FnLoc, Args, Loc, R): a call of a local name.
+% call_by_count(Tys, Kind, Src, FnLoc, Args, Loc, R): a call of a name
+% with the types Tys. See Note [Argument counts].
 % call_value(Fn, Args, Loc, R): a call of any other expression.
 % apply_fun(Fn, Args, FnLoc, Loc, R): a call of a function of type Fn.
 % infer_args(Args, Types): each arg against its type.
@@ -502,7 +558,13 @@ instance @ instance(S, T) <=> T is instantiate(S).
 % infer_free(Args): each arg against _.
 % infer_some(Args, Types): each arg against its type, as far as both
 % lists go; the args left over against _.
+% A name's types are schemes (a sig: each use instantiates) or monos
+% (a top or a local: used as they are).
+:- chr_type tys_kind ---> tk_schemes ; tk_monos.
 :- chr_constraint call_global(origin, symbol, symbol, loc, list(at(expr)), loc, res),
+                  call_local(loc, symbol, loc, list(at(expr)), loc, res),
+                  call_by_count(list(ty), tys_kind, symbol, loc, list(at(expr)), loc,
+                                res),
                   call_value(at(expr), list(at(expr)), loc, res),
                   apply_fun(ty, list(at(expr)), loc, loc, res),
                   infer_args(list(at(expr)), list(ty)),
@@ -512,6 +574,8 @@ instance @ instance(S, T) <=> T is instantiate(S).
 
 call_name @ infer(at(L, e_call(at(FL, e_var(Src, ref_global(O, N))), Args)), R) <=>
     call_global(O, N, Src, FL, Args, L, R).
+call_local_name @ infer(at(L, e_call(at(FL, e_var(Src, ref_local(B))), Args)), R) <=>
+    call_local(B, Src, FL, Args, L, R).
 call_other @ infer(at(L, e_call(F, Args)), R) <=> call_value(F, Args, L, R).
 
 % Record names with the right count: see Note [Records]. They have no
@@ -538,16 +602,37 @@ call_values_one @ special(O, N, sk_values) \ call_global(O, N, _, _, [A], _, R) 
     infer(A, R).
 call_values @ special(O, N, sk_values) \ call_global(O, N, _, _, Args, L, R) <=>
     Ts is fresh_tys(Args), infer_args(Args, Ts), unify_res(R, many(Ts), L).
-call_sig @ sig(O, N, [S]) \ call_global(O, N, _, FL, Args, L, R) <=>
-    instance(S, T), apply_fun(T, Args, FL, L, R).
+% See Note [Argument counts].
+call_apply @ special(O, N, sk_apply) \ call_global(O, N, _, _, Args, L, R) <=>
+    apply_call(Args, L, R).
+call_sig @ sig(O, N, Ss) \ call_global(O, N, Src, FL, Args, L, R) <=>
+    call_by_count(Ss, tk_schemes, Src, FL, Args, L, R).
+call_top @ top(O, N, _, Tys) \ call_global(O, N, Src, FL, Args, L, R) <=>
+    call_by_count(Tys, tk_monos, Src, FL, Args, L, R).
 % Holes: see Note [Holes].
-call_sigs @ sig(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=> infer_free(Args).
 call_special @ special(O, N, _) \ call_global(O, N, _, _, Args, _, _) <=>
     infer_free(Args).
-% Own names, record names with a wrong count, holes and unknown names:
-% the callee as a value.
+% Record names with a wrong count and unknown names: the callee as a
+% value.
 call_plain @ call_global(O, N, Src, FL, Args, L, R) <=>
     call_value(at(FL, e_var(Src, ref_global(O, N))), Args, L, R).
+
+call_local @ local(B, Tys) \ call_local(B, Src, FL, Args, L, R) <=>
+    call_by_count(Tys, tk_monos, Src, FL, Args, L, R).
+call_local_lost @ call_local(_, _, _, _, _, _) <=>
+    panic("infer: a local call with no local fact").
+
+% One type: as any function. Several: the first that takes the count.
+by_count_scheme @ call_by_count([S], tk_schemes, _, FL, Args, L, R) <=>
+    instance(S, T), apply_fun(T, Args, FL, L, R).
+by_count_mono @ call_by_count([T], tk_monos, _, FL, Args, L, R) <=>
+    apply_fun(T, Args, FL, L, R).
+by_count_fit @ call_by_count(Tys, K, Src, FL, Args, L, R) <=>
+    fits_any(Tys, length(Args)) |
+    T is first_fit(Tys, length(Args)),
+    call_by_count([T], K, Src, FL, Args, L, R).
+by_count_none @ call_by_count(Tys, _, Src, _, Args, L, _) <=>
+    report(no_fit_diag(L, Src, Tys, length(Args))), infer_free(Args).
 
 call_value @ call_value(at(FL, E), Args, L, R) <=>
     RF = one(TF),
@@ -587,6 +672,110 @@ free_nil @ infer_free([]) <=> true.
 free_cons @ infer_free([A | As]) <=> infer(A, _), infer_free(As).
 some_cons @ infer_some([A | As], [P | Ps]) <=> infer(A, one(P)), infer_some(As, Ps).
 some_rest @ infer_some(As, _) <=> infer_free(As).
+
+%%% apply
+
+% See Note [Argument counts].
+% apply_call(Args, Loc, R): (apply Args ...) at Loc.
+% apply_to(F, As, Xs, Loc, R): (apply F As ... Xs).
+% apply_tys(Tys, Kind, Src, FnLoc, As, Xs, Loc, R): the same, for a
+% name Src with the types Tys.
+% apply_rest(Kind, T, Src, As, Xs, Loc, R): the same, with T the rest
+% signature.
+% apply_special(K, Src, As, Xs, Loc, R): the same, for format, printf
+% or error.
+% special_result(K, R, Loc): R is the result of a call of special K.
+:- chr_constraint apply_call(list(at(expr)), loc, res),
+                  apply_to(at(expr), list(at(expr)), at(expr), loc, res),
+                  apply_tys(list(ty), tys_kind, symbol, loc, list(at(expr)), at(expr),
+                            loc, res),
+                  apply_rest(tys_kind, ty, symbol, list(at(expr)), at(expr), loc, res),
+                  apply_special(special_kind, symbol, list(at(expr)), at(expr), loc, res),
+                  special_result(special_kind, res, loc).
+
+apply_few @ apply_call(Args, L, _) <=> length(Args) < 2 |
+    report(min_count_diag(L, 2, length(Args))), infer_free(Args).
+apply_split @ apply_call([F | Rest], L, R) <=>
+    As is take(length(Rest) - 1, Rest),
+    Xs is last_of(Rest),
+    apply_to(F, As, Xs, L, R).
+
+at_special @ special(O, N, K) \
+             apply_to(at(_, e_var(Src, ref_global(O, N))), As, Xs, L, R) <=>
+    has_fixed(K) |
+    apply_special(K, Src, As, Xs, L, R).
+at_sig @ sig(O, N, Ss) \ apply_to(at(FL, e_var(Src, ref_global(O, N))), As, Xs, L, R) <=>
+    apply_tys(Ss, tk_schemes, Src, FL, As, Xs, L, R).
+at_top @ top(O, N, _, Tys) \
+         apply_to(at(FL, e_var(Src, ref_global(O, N))), As, Xs, L, R) <=>
+    apply_tys(Tys, tk_monos, Src, FL, As, Xs, L, R).
+at_local @ local(B, Tys) \ apply_to(at(FL, e_var(Src, ref_local(B))), As, Xs, L, R) <=>
+    apply_tys(Tys, tk_monos, Src, FL, As, Xs, L, R).
+% Another special (values, not, raise, apply) or a record name.
+at_other_special @ special(O, N, _) \
+                   apply_to(at(FL, e_var(_, ref_global(O, N))), As, Xs, _, _) <=>
+    report(bad_apply_diag(FL)), infer_free(As), infer(Xs, _).
+at_record @ rec_name(O, N, _) \
+            apply_to(at(FL, e_var(_, ref_global(O, N))), As, Xs, _, _) <=>
+    report(bad_apply_diag(FL)), infer_free(As), infer(Xs, _).
+% A name with no type: only its "no type for NAME".
+at_no_type @ apply_to(at(FL, e_var(Src, ref_global(O, N))), As, Xs, _, _) <=>
+    infer(at(FL, e_var(Src, ref_global(O, N))), _), infer_free(As), infer(Xs, _).
+at_expr @ apply_to(at(FL, E), As, Xs, _, _) <=>
+    infer(at(FL, E), _), report(bad_apply_diag(FL)), infer_free(As), infer(Xs, _).
+
+tys_ok @ apply_tys(Tys, K, Src, _, As, Xs, L, R) <=> apply_fits(Tys, length(As)) |
+    T is rest_sig(Tys),
+    apply_rest(K, T, Src, As, Xs, L, R).
+tys_no_rest @ apply_tys(Tys, _, _, FL, As, Xs, _, _) <=> rest_count(Tys) == 0 |
+    report(bad_apply_diag(FL)), infer_free(As), infer(Xs, _).
+tys_rests @ apply_tys(Tys, _, Src, FL, As, Xs, _, _) <=> rest_count(Tys) > 1 |
+    report(apply_rests_diag(FL, Src)), infer_free(As), infer(Xs, _).
+tys_fixed @ apply_tys(Tys, _, Src, FL, As, Xs, _, _) <=>
+    report(apply_fixed_diag(FL, Src, length(As), fixed_catch(Tys, length(As)))),
+    infer_free(As), infer(Xs, _).
+
+rest_scheme @ apply_rest(tk_schemes, S, Src, As, Xs, L, R) <=>
+    instance(S, T), apply_rest(tk_monos, T, Src, As, Xs, L, R).
+rest_args @ apply_rest(tk_monos, t_fun(Ps, t_rest(E), Res), _, As, Xs, L, R) <=>
+    length(Ps) =< length(As) |
+    N is length(Ps),
+    infer_args(take(N, As), Ps),
+    infer_rest(drop(N, As), E),
+    LT = t_list(E),
+    infer(Xs, one(LT)),
+    unify_res(R, Res, L).
+rest_few @ apply_rest(tk_monos, t_fun(Ps, t_rest(E), Res), Src, As, Xs, L, R) <=>
+    report(apply_min_diag(L, Src, length(Ps), length(As))),
+    infer_some(As, Ps),
+    LT = t_list(E),
+    infer(Xs, one(LT)),
+    unify_res(R, Res, L).
+rest_lost @ apply_rest(_, _, _, _, _, _, _) <=> panic("infer: apply_rest with no rest").
+
+% The fixed args, then any types, and xs a list of any one type.
+special_args @ apply_special(K, _, As, Xs, L, R) <=>
+    length(special_fixed(K)) =< length(As) |
+    Ps is special_fixed(K),
+    N is length(Ps),
+    infer_args(take(N, As), Ps),
+    infer_free(drop(N, As)),
+    LT = t_list(_),
+    infer(Xs, one(LT)),
+    special_result(K, R, L).
+special_few @ apply_special(K, Src, As, Xs, L, R) <=>
+    Ps is special_fixed(K),
+    report(apply_min_diag(L, Src, length(Ps), length(As))),
+    infer_some(As, Ps),
+    LT = t_list(_),
+    infer(Xs, one(LT)),
+    special_result(K, R, L).
+
+% error leaves R alone: any result fits.
+sr_format @ special_result(sk_format, R, L) <=> unify_res(R, one(t_string), L).
+sr_printf @ special_result(sk_printf, R, L) <=> unify_res(R, one(t_void), L).
+sr_error @ special_result(sk_error, _, _) <=> true.
+sr_lost @ special_result(_, _, _) <=> panic("infer: special_result of another special").
 
 %%% Records
 
@@ -689,17 +878,25 @@ qqi_splice @ infer_qq_items([at(_, qq_splice(E)) | Is]) <=>
 
 % bind_names(Names, Types): a local per name, with its type.
 % bind_fresh(Names): a local per name, with a fresh type.
-% bind_rest(Rest): the same for a rest parameter, if any.
 % infer_binds(Binds): the locals of a let, then their values.
-% bind_binds(Binds, Types), infer_values(Binds, Types): the two halves.
+% bind_binds(Binds, Tss), infer_values(Binds, Tss): the two halves. Tss
+% has the types of each bind (Note [Argument counts]).
+% infer_shaped(V, Tys): a shaped value against its types.
+% infer_clauses(Clauses, Tys): each clause of a case-lambda against its
+% type.
+% infer_clause(Formals, Body, T): one clause, or a rest lambda.
+% bind_rest_ty(Rest, RT): the local of a rest parameter, if any.
 % infer_body(Body, R), infer_seq(Exprs, R): the last expression gets R.
 % infer_values_binds(VBs): the binds of a let-values, in order.
 :- chr_constraint bind_names(list(at(symbol)), list(ty)),
                   bind_fresh(list(at(symbol))),
-                  bind_rest(rest),
                   infer_binds(list(at(bind))),
-                  bind_binds(list(at(bind)), list(ty)),
-                  infer_values(list(at(bind)), list(ty)),
+                  bind_binds(list(at(bind)), list(list(ty))),
+                  infer_values(list(at(bind)), list(list(ty))),
+                  infer_shaped(at(expr), list(ty)),
+                  infer_clauses(list(at(lambda_clause)), list(ty)),
+                  infer_clause(formals, body, ty),
+                  bind_rest_ty(rest, rest_ty),
                   infer_body(body, res),
                   infer_seq(list(at(expr)), res),
                   infer_values_binds(list(at(values_bind))).
@@ -717,8 +914,26 @@ names_bad @ bind_names(_, _) <=> panic("infer: bind_names lengths differ").
 fresh_nil @ bind_fresh([]) <=> true.
 fresh_cons @ bind_fresh([at(BL, _) | Xs]) <=>
     Tys = [_], local(BL, Tys), bind_fresh(Xs).
-rest_none @ bind_rest(no_rest) <=> true.
-rest_name @ bind_rest(rest(X)) <=> bind_fresh([X]).
+
+% See Note [Argument counts].
+shaped_cl @ infer_shaped(at(_, e_case_lambda(Cs)), Tys) <=> infer_clauses(Cs, Tys).
+shaped_rest @ infer_shaped(at(_, e_lambda(F, B)), [T]) <=> infer_clause(F, B, T).
+shaped_lost @ infer_shaped(_, _) <=>
+    panic("infer: infer_shaped of a value with no shape").
+lc_nil @ infer_clauses([], []) <=> true.
+lc_cons @ infer_clauses([at(_, lambda_clause(F, B)) | Cs], [T | Ts]) <=>
+    infer_clause(F, B, T), infer_clauses(Cs, Ts).
+lc_bad @ infer_clauses(_, _) <=> panic("infer: infer_clauses lengths differ").
+clause @ infer_clause(formals(Fixed, Rest), B, t_fun(Ts, RT, Res)) <=>
+    new_res(Res),
+    bind_names(Fixed, Ts),
+    bind_rest_ty(Rest, RT),
+    infer_body(B, Res).
+clause_lost @ infer_clause(_, _, _) <=> panic("infer: a clause type that is not a t_fun").
+rest_none @ bind_rest_ty(no_rest, t_no_rest) <=> true.
+rest_name @ bind_rest_ty(rest(at(XL, _)), t_rest(E)) <=> LT = t_list(E), local(XL, [LT]).
+rest_bad @ bind_rest_ty(_, _) <=>
+    panic("infer: a rest parameter that does not fit its type").
 
 % let, let* and letrec are the same here: refs point at binder locs,
 % so the order of the locals doesn't change what a name means. All
@@ -729,22 +944,26 @@ let_star @ infer(at(_, e_let_star(Bs, Body)), R) <=>
 letrec @ infer(at(_, e_letrec(Bs, Body)), R) <=> infer_binds(Bs), infer_body(Body, R).
 
 binds @ infer_binds(Bs) <=>
-    Ts is fresh_tys(Bs), bind_binds(Bs, Ts), infer_values(Bs, Ts).
+    Tss is shape_binds(Bs), bind_binds(Bs, Tss), infer_values(Bs, Tss).
 bb_nil @ bind_binds([], []) <=> true.
-bb_cons @ bind_binds([at(_, bind(at(BL, _), _)) | Bs], [T | Ts]) <=>
-    local(BL, [T]), bind_binds(Bs, Ts).
+bb_cons @ bind_binds([at(_, bind(at(BL, _), _)) | Bs], [Tys | Tss]) <=>
+    local(BL, Tys), bind_binds(Bs, Tss).
 bb_bad @ bind_binds(_, _) <=> panic("infer: bind_binds lengths differ").
 iv_nil @ infer_values([], []) <=> true.
-iv_cons @ infer_values([at(_, bind(_, V)) | Bs], [T | Ts]) <=>
-    infer(V, one(T)), infer_values(Bs, Ts).
+iv_shaped @ infer_values([at(_, bind(_, V)) | Bs], [Tys | Tss]) <=> shaped_value(V) |
+    infer_shaped(V, Tys), infer_values(Bs, Tss).
+iv_cons @ infer_values([at(_, bind(_, V)) | Bs], [[T] | Tss]) <=>
+    infer(V, one(T)), infer_values(Bs, Tss).
 iv_bad @ infer_values(_, _) <=> panic("infer: infer_values lengths differ").
 
+% No shaped value in a named let's binds: (checker ast) rejects it. See
+% Note [Where case-lambda goes] in (checker ast).
 named_let @ infer(at(L, e_named_let(at(NL, _), Bs, Body)), R) <=>
     Ts is fresh_tys(Bs), new_res(Res),
     F = t_fun(Ts, t_no_rest, Res),
     local(NL, [F]),
-    infer_values(Bs, Ts),
-    bind_binds(Bs, Ts),
+    infer_values(Bs, singles(Ts)),
+    bind_binds(Bs, singles(Ts)),
     unify_res(R, Res, L),
     infer_body(Body, Res).
 
@@ -868,16 +1087,29 @@ else_body @ infer_else(else_clause(B), R) <=> infer_body(B, R).
 
 % infer_param_binds(Bs): the binds of a parameterize. See Note
 % [Parameters].
-:- chr_constraint infer_param_binds(list(at(param_bind))).
+% set_target(Ref, Src, Loc, V): a set! of Ref at Loc to V.
+:- chr_constraint infer_param_binds(list(at(param_bind))),
+                  set_target(ref, symbol, loc, at(expr)).
 
 % The target is a local or an own top-level name: (checker ast)
 % rejects a set! of an import or of a record name, so no library with
 % one gets here. The value is checked against the target's type.
 set_form @ infer(at(L, e_set(at(NL, Src), Ref, V)), R) <=>
+    set_target(Ref, Src, NL, V),
+    unify_res(R, one(t_void), L).
+
+% A target with a rest type or several types: see Note [Argument
+% counts].
+set_local_shaped @ local(B, Tys) \ set_target(ref_local(B), Src, NL, V) <=>
+    shaped_tys(Tys) |
+    report(set_shaped_diag(NL, Src, Tys)), infer(V, _).
+set_top_shaped @ top(O, N, _, Tys) \ set_target(ref_global(O, N), Src, NL, V) <=>
+    shaped_tys(Tys) |
+    report(set_shaped_diag(NL, Src, Tys)), infer(V, _).
+set_plain @ set_target(Ref, Src, NL, V) <=>
     RV = one(_),
     infer(at(NL, e_var(Src, Ref)), RV),
-    infer(V, RV),
-    unify_res(R, one(t_void), L).
+    infer(V, RV).
 
 assert_form @ infer(at(L, e_assert(T)), R) <=>
     infer_test(T), unify_res(R, one(t_void), L).
@@ -898,23 +1130,15 @@ pb_cons @ infer_param_binds([at(_, param_bind(P, V)) | Bs]) <=>
 % bind_pattern(P), bind_patterns(Ps): a fresh local per pattern
 % variable.
 % The others walk the parts of a form.
-:- chr_constraint infer_clauses(list(at(lambda_clause))),
-                  infer_match_clauses(list(at(match_clause)), res),
+:- chr_constraint infer_match_clauses(list(at(match_clause)), res),
                   bind_pattern(at(pat)),
                   bind_patterns(list(at(pat))).
 
-h_lambda_rest @ infer(at(_, e_lambda(formals(Fixed, rest(X)), Body)), _) <=>
-    bind_fresh(Fixed), bind_fresh([X]), infer_body(Body, _).
-h_case_lambda @ infer(at(_, e_case_lambda(Cs)), _) <=> infer_clauses(Cs).
 h_guard @ infer(at(_, e_guard(V, Cs, at(_, Else), B)), R) <=>
     bind_fresh([V]),
     infer_cond_clauses(Cs, R), infer_else(Else, R), infer_body(B, R).
 h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
     infer(S, _), infer_match_clauses(Cs, R), infer_else(Else, R).
-
-lc_nil @ infer_clauses([]) <=> true.
-lc_cons @ infer_clauses([at(_, lambda_clause(formals(Fixed, Rest), B)) | Cs]) <=>
-    bind_fresh(Fixed), bind_rest(Rest), infer_body(B, _), infer_clauses(Cs).
 
 mc_nil @ infer_match_clauses([], _) <=> true.
 mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], R) <=>
@@ -929,6 +1153,10 @@ pat_wild @ bind_pattern(at(_, p_wild)) <=> true.
 pats_nil @ bind_patterns([]) <=> true.
 pats_cons @ bind_patterns([P | Ps]) <=> bind_pattern(P), bind_patterns(Ps).
 
+% (checker ast) lets these through only as bound values: see Note
+% [Where case-lambda goes] in (checker ast).
+unbound_shaped @ infer(V, _) <=> shaped_value(V) |
+    panic("infer: a case-lambda or rest lambda not bound to a name").
 % Last of all the infer rules.
 lost @ infer(_, _) <=> panic("infer: no rule for this form").
 
@@ -936,13 +1164,41 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
 
 :- function
     (fresh_tys(list(A)) -> list(ty)),
+    (singles(list(ty)) -> list(list(ty))),
+    (shape_tys(at(expr)) -> list(ty)),
+    (clause_shapes(list(at(lambda_clause))) -> list(ty)),
+    (formals_shape(formals) -> ty),
+    (shape_binds(list(at(bind))) -> list(list(ty))),
+    (shaped_value(at(expr)) -> bool),
+    (shaped_tys(list(ty)) -> bool),
+    (generalize_each(list(ty), list(any)) -> list(ty)),
+    (fits(ty, int) -> bool),
+    (fits_any(list(ty), int) -> bool),
+    (first_fit(list(ty), int) -> ty),
+    (no_fit_diag(loc, symbol, list(ty), int) -> diag),
+    (count_text(ty) -> string),
+    (or_text(list(string)) -> string),
+    (args_word(int) -> string),
+    (last_of(list(A)) -> A),
+    (apply_fits(list(ty), int) -> bool),
+    (rest_count(list(ty)) -> int),
+    (fixed_below(list(ty), int) -> bool),
+    (rest_sig(list(ty)) -> ty),
+    (has_fixed(special_kind) -> bool),
+    (special_fixed(special_kind) -> list(ty)),
+    (bad_apply_diag(loc) -> diag),
+    (apply_rests_diag(loc, symbol) -> diag),
+    (apply_fixed_diag(loc, symbol, int, int) -> diag),
+    (fixed_catch(list(ty), int) -> int),
+    (apply_min_diag(loc, symbol, int, int) -> diag),
+    (set_shaped_diag(loc, symbol, list(ty)) -> diag),
     (has_rest(ty) -> bool),
     (generalizable(expr, symbol, list(symbol)) -> bool),
     (value_ok(expr) -> bool),
     (no_vector(quoted) -> bool),
     (no_vector_items(list(at(quoted))) -> bool),
     (sigs_text(list(ty)) -> string),
-    (unsolved_top_diag(loc, symbol, ty) -> diag),
+    (unsolved_top_diag(loc, symbol, list(ty)) -> diag),
     (rec_type(origin, symbol) -> ty),
     (role_type(origin, rec_role) -> ty),
     (same_vars(list(any)) -> bool),
@@ -965,7 +1221,160 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
 fresh_tys([]) -> [].
 fresh_tys([_ | Xs]) -> [_ | fresh_tys(Xs)].
 
-% Does the scheme take a rest?
+% [T] for each T.
+singles([]) -> [].
+singles([T | Ts]) -> [[T] | singles(Ts)].
+
+% The types of a name bound to V: one t_fun per clause for a shaped
+% value, else one fresh type. See Note [Argument counts].
+shape_tys(at(_, e_case_lambda(Cs))) -> clause_shapes(Cs).
+shape_tys(at(_, e_lambda(formals(Fixed, rest(X)), _))) ->
+    [formals_shape(formals(Fixed, rest(X)))].
+shape_tys(_) -> [_].
+
+clause_shapes([]) -> [].
+clause_shapes([at(_, lambda_clause(F, _)) | Cs]) ->
+    [formals_shape(F) | clause_shapes(Cs)].
+
+% A function type with fresh parameters, rest and result.
+formals_shape(formals(Fixed, no_rest)) -> t_fun(fresh_tys(Fixed), t_no_rest, _).
+formals_shape(formals(Fixed, rest(_))) -> t_fun(fresh_tys(Fixed), t_rest(_), _).
+
+% The shape_tys of each bind.
+shape_binds([]) -> [].
+shape_binds([at(_, bind(_, V)) | Bs]) -> [shape_tys(V) | shape_binds(Bs)].
+
+% A case-lambda or a rest lambda.
+shaped_value(at(_, e_case_lambda(_))) -> true.
+shaped_value(at(_, e_lambda(formals(_, rest(_)), _))) -> true.
+shaped_value(_) -> false.
+
+% A rest type or several types.
+shaped_tys([T]) -> has_rest(T).
+shaped_tys(_) -> true.
+
+% Each type generalized on its own, over its variables not in Vs.
+generalize_each([], _) -> [].
+generalize_each([T | Ts], Vs) ->
+    [generalize(T, vars_not_in(term_variables(T), Vs)) | generalize_each(Ts, Vs)].
+
+% Does a signature take N args? Only for t_funs.
+fits(t_fun(Ps, t_no_rest, _), N) -> length(Ps) == N.
+fits(t_fun(Ps, t_rest(_), _), N) -> length(Ps) =< N.
+fits(_, _) -> false.
+
+fits_any([], _) -> false.
+fits_any([T | _], N) when fits(T, N) -> true.
+fits_any([_ | Ts], N) -> fits_any(Ts, N).
+
+% The first signature that takes N args.
+first_fit([T | _], N) when fits(T, N) -> T.
+first_fit([_ | Ts], N) -> first_fit(Ts, N).
+first_fit([], _) -> panic("infer: first_fit with no fit").
+
+% A call with N args that no signature of Src takes.
+no_fit_diag(L, Src, Tys, N) ->
+    diag(error, L, arg_count,
+         cat(["no signature of ", symbol_text(Src), " takes ", int_text(N), " ",
+              args_word(N), ": it takes ",
+              or_text(maplist(fun(T) -> count_text(T) end, Tys))]),
+         []).
+
+% "2", or "at least 2" for a rest.
+count_text(t_fun(Ps, t_no_rest, _)) -> int_text(length(Ps)).
+count_text(t_fun(Ps, t_rest(_), _)) -> cat(["at least ", int_text(length(Ps))]).
+count_text(_) -> panic("infer: count_text of a signature that is not a t_fun").
+
+% "a, b or c".
+or_text([S]) -> S.
+or_text([S, T]) -> cat([S, " or ", T]).
+or_text([S | Ss]) -> cat([S, ", ", or_text(Ss)]).
+or_text([]) -> panic("infer: or_text of nothing").
+
+args_word(1) -> "argument".
+args_word(_) -> "arguments".
+
+last_of([X]) -> X.
+last_of([_ | Xs]) -> last_of(Xs).
+last_of([]) -> panic("infer: last_of an empty list").
+
+% Can (apply f a ... xs) with M a's use the rest signature of Tys? See
+% Note [Argument counts].
+apply_fits(Tys, M) when rest_count(Tys) == 1 -> fixed_below(Tys, M).
+apply_fits(_, _) -> false.
+
+rest_count([]) -> 0.
+rest_count([T | Ts]) when has_rest(T) -> 1 + rest_count(Ts).
+rest_count([_ | Ts]) -> rest_count(Ts).
+
+% Does every signature but the rest ones take fewer than M args?
+fixed_below([], _) -> true.
+fixed_below([T | Ts], M) when has_rest(T) -> fixed_below(Ts, M).
+fixed_below([t_fun(Ps, t_no_rest, _) | Ts], M) when length(Ps) < M -> fixed_below(Ts, M).
+fixed_below(_, _) -> false.
+
+rest_sig([T | _]) when has_rest(T) -> T.
+rest_sig([_ | Ts]) -> rest_sig(Ts).
+rest_sig([]) -> panic("infer: rest_sig with no rest").
+
+% The specials with fixed args before their extra ones.
+has_fixed(sk_format) -> true.
+has_fixed(sk_printf) -> true.
+has_fixed(sk_error) -> true.
+has_fixed(_) -> false.
+
+% The fixed args of a has_fixed special.
+special_fixed(sk_format) -> [t_string].
+special_fixed(sk_printf) -> [t_string].
+special_fixed(sk_error) -> [t_symbol, t_string].
+special_fixed(_) -> panic("infer: special_fixed of another special").
+
+% An apply that is not allowed.
+bad_apply_diag(L) ->
+    diag(error, L, bad_apply, "apply needs a function with a rest parameter", []).
+
+% An apply of a name with several rest signatures.
+apply_rests_diag(L, Src) ->
+    diag(error, L, bad_apply,
+         cat(["apply of ", symbol_text(Src),
+              " is ambiguous: it has several signatures with a rest parameter"]),
+         []).
+
+% An apply with M a's of a name whose signature for K args could run.
+apply_fixed_diag(L, Src, M, K) ->
+    diag(error, L, bad_apply,
+         cat(["apply of ", symbol_text(Src), " is ambiguous: with ", int_text(M), " ",
+              args_word(M), " before the list, its signature for ", int_text(K), " ",
+              args_word(K), " could run"]),
+         []).
+
+% The count of the first fixed signature that takes M args or more.
+fixed_catch([t_fun(Ps, t_no_rest, _) | _], M) when length(Ps) >= M -> length(Ps).
+fixed_catch([_ | Ts], M) -> fixed_catch(Ts, M).
+fixed_catch([], _) -> panic("infer: fixed_catch with no such signature").
+
+% An apply with fewer a's than the fixed args.
+apply_min_diag(L, Src, K, M) ->
+    diag(error, L, arg_count,
+         cat(["apply of ", symbol_text(Src), " needs at least ", int_text(K), " ",
+              args_word(K), " before the list, got ", int_text(M)]),
+         []).
+
+% A set! of a name with a rest type or several types.
+set_shaped_diag(L, Src, [_]) ->
+    diag(error, L, bad_set,
+         cat(["set! of ", symbol_text(Src),
+              " is not supported: it has a rest parameter"]),
+         []).
+set_shaped_diag(L, Src, _) ->
+    diag(error, L, bad_set,
+         cat(["set! of ", symbol_text(Src),
+              " is not supported: it has several signatures"]),
+         []).
+
+% Does the type take a rest? Not a variable: see Note [Argument
+% counts].
+has_rest(T) when var(T) -> false.
 has_rest(t_fun(_, t_rest(_), _)) -> true.
 has_rest(_) -> false.
 
@@ -991,10 +1400,12 @@ no_vector_items(_) -> false.
 % The text of a name's sigs, for the interface.
 sigs_text(Ss) -> join(" | ", maplist(fun(S) -> ty_text(S) end, Ss)).
 
-% A mono top whose type is not solved at the library end.
-unsolved_top_diag(L, N, T) ->
+% A mono top whose types are not solved at the library end. Its types
+% are printed together, so a variable has the same name in all of
+% them.
+unsolved_top_diag(L, N, Tys) ->
     diag(error, L, unsolved_top,
-         cat(["the type of ", symbol_text(N), ", ", ty_text(T),
+         cat(["the type of ", symbol_text(N), ", ", join(" | ", tys_text(Tys)),
               ", is not solved by the end of the library"]),
          []).
 

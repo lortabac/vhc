@@ -1,0 +1,2 @@
+tests/checker/fail/type-rest-mixed.sls:11:10: error: this expression has type string, but number was expected
+tests/checker/fail/type-rest-mixed.sls:15:13: error: this expression has type number, but symbol was expected
