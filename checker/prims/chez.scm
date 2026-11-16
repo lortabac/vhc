@@ -283,6 +283,15 @@
   (command-line : (parameter (list string)))
   (make-parameter (a) -> (parameter a))        ; no filter
 
+  ;; Clocks and memory (vhc-check --stats)
+  (opaque time)
+  (current-time () -> time
+                (symbol) -> time)              ; time-monotonic, time-process, ...
+  (time-second (time) -> number)
+  (time-nanosecond (time) -> number)
+  (bytes-allocated () -> number)
+  (bytes-deallocated () -> number)
+
   ;; Source annotations (the checker's reader)
   (annotation-expression (annotation) -> datum)     ; may hold annotations
   (annotation-stripped (annotation) -> datum)

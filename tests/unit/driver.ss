@@ -3,6 +3,7 @@
 (import (chezscheme) (tests harness) (vhc std)
         (checker driver)
         (only (checker sigs) load-sig-tables)
+        (only (checker stats) start-stats stats->lines)
         (only (tests unit-util) contains?)
         (prefix (ychr ground-types sx) sx:)
         (prefix (ychr ground-types scope) scope:)
@@ -444,6 +445,56 @@
        [lines (typed-lines (list a b))])
   (check-equal! "type-units: no type diag in a cycle" 2 (length lines))
   (check! "type-units: the cycle diag" (contains? (car lines) "error: import cycle")))
+
+;;; Stats
+
+;; front-end/stats and type-units/stats on paths. Returns the units as
+;; units-of, the diag lines, and the stats lines.
+(define (stats-run paths)
+  (let*-values ([(st) (start-stats)]
+                [(units diags) (front-end/stats roots "build/gen" paths (some st))]
+                [(type-diags ifaces)
+                 (type-units/stats tables units diags default-max-type-diags (some st))])
+    (values (map (lambda (u)
+                   (let ([h (unit-header u)])
+                     (list (scope:header-file h) (sx:at-node (scope:header-name h))
+                           (unit-given? u))))
+                 units)
+            (apply append (map diag->lines (append diags type-diags)))
+            (stats->lines st
+                          (map (lambda (u) (scope:header-file (unit-header u))) units)
+                          read-file->string))))
+
+;; The word after key in line.
+(define (stats-field line key)
+  (let ([m (member key (split-words line))])
+    (and m (cadr m))))
+
+(define (split-words str)
+  (let loop ([cs (string->list str)] [word '()] [words '()])
+    (cond
+      [(null? cs) (reverse (cons (list->string (reverse word)) words))]
+      [(char=? (car cs) #\space)
+       (loop (cdr cs) '() (cons (list->string (reverse word)) words))]
+      [else (loop (cdr cs) (cons (car cs) word) words)])))
+
+(let* ([dep (ty-lib! "st-dep" "(chezscheme)" "f" "(define (f x) (+ x 1))")]
+       [user (ty-lib! "st-user" "(chezscheme) (build test-cli driver ty st-dep)" "g"
+                      "(define (g) (f 2))")])
+  (let-values ([(units lines stats) (stats-run (list user))])
+    (check-equal! "stats: same units as front-end" (units-of (list user)) units)
+    (check-equal! "stats: same diags as without" (typed-lines (list user)) lines)
+    (check-equal! "stats: a line per unit, then the total" 3 (length stats))
+    (check! "stats: dep first, chased"
+            (contains? (car stats) (string-append "stats " dep " ")))
+    (check! "stats: both typed, with a store"
+            (for-all (lambda (l)
+                       (let ([n (string->number (stats-field l "store"))])
+                         (and n (> n 0))))
+                     (list-head stats 2)))
+    (check-equal! "stats: the total" '("2" "2")
+                  (list (stats-field (caddr stats) "units")
+                        (stats-field (caddr stats) "typed")))))
 
 ;;; sls-files-under
 

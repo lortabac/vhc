@@ -58,12 +58,18 @@
        "--max-type-errors -1 tests/checker/pass/hello.sls"
        "--max-type-errors 1.5 tests/checker/pass/hello.sls"
        "--max-type-errors +3 tests/checker/pass/hello.sls"
-       "--max-type-errors 2 --max-type-errors 2 tests/checker/pass/hello.sls"))
+       "--max-type-errors 2 --max-type-errors 2 tests/checker/pass/hello.sls"
+       "--stats --stats tests/checker/pass/hello.sls"))
 
 (let-values ([(status out err)
               (vhc-check "--no-types tests/checker/pass/hello.sls --no-types")])
   (check! "--no-types twice: message"
           (contains? err "vhc-check: --no-types given twice\n")))
+
+;; --stats twice: the message.
+(let-values ([(status out err)
+              (vhc-check "--stats tests/checker/pass/hello.sls --stats")])
+  (check! "--stats twice: message" (contains? err "vhc-check: --stats given twice\n")))
 
 ;; --max-type-errors: the messages.
 (for-each
@@ -512,6 +518,114 @@
   (check-equal! "empty schema dir: status 1" 1 status)
   (check! "empty schema dir: missing library"
           (contains? err "error: library (ychr ground-types sx) not found")))
+
+;;; --stats
+
+;; str split at each space.
+(define (split-spaces str)
+  (let loop ([cs (string->list str)] [word '()] [words '()])
+    (cond
+      [(null? cs) (reverse (cons (list->string (reverse word)) words))]
+      [(char=? (car cs) #\space)
+       (loop (cdr cs) '() (cons (list->string (reverse word)) words))]
+      [else (loop (cdr cs) (cons (car cs) word) words)])))
+
+;; Is str all digits?
+(define (digits? str)
+  (and (> (string-length str) 0)
+       (for-all char-numeric? (string->list str))))
+
+;; The keys of a split line after its first n words, and their values.
+(define (keys-of words n)
+  (let loop ([ws (list-tail words n)])
+    (if (or (null? ws) (null? (cdr ws))) '() (cons (car ws) (loop (cddr ws))))))
+
+(define (values-of words n)
+  (let loop ([ws (list-tail words n)])
+    (if (or (null? ws) (null? (cdr ws))) '() (cons (cadr ws) (loop (cddr ws))))))
+
+;; The value of key in a split line.
+(define (field words key)
+  (let ([m (member key words)])
+    (and m (pair? (cdr m)) (cadr m))))
+
+(define unit-keys '("lines" "front_ms" "types_ms" "match_ms" "store" "alloc_kb"))
+(define total-keys '("units" "typed" "lines" "front_ms" "types_ms" "match_ms" "store_max"
+                     "alloc_kb" "run_ms" "cpu_ms" "gc_ms"))
+
+;; The newlines in the file at path.
+(define (newlines path)
+  (length (filter (lambda (c) (char=? c #\newline)) (string->list (slurp path)))))
+
+(let-values ([(status out err) (vhc-check "--stats tests/checker/pass/hello.sls")])
+  (let* ([lines (split-lines out)]
+         [unit (split-spaces (car lines))]
+         [total (split-spaces (cadr lines))])
+    (check-equal! "--stats: status 0" 0 status)
+    (check-equal! "--stats: no stderr" "" err)
+    (check-equal! "--stats: two lines" 2 (length lines))
+    (check-equal! "--stats: unit line head" '("stats" "tests/checker/pass/hello.sls")
+                  (list-head unit 2))
+    (check-equal! "--stats: unit keys" unit-keys (keys-of unit 2))
+    (check! "--stats: unit values are numbers" (for-all digits? (values-of unit 2)))
+    (check-equal! "--stats: unit line length" 14 (length unit))
+    (check-equal! "--stats: lines of the file"
+                  (number->string (newlines "tests/checker/pass/hello.sls"))
+                  (field unit "lines"))
+    (check-equal! "--stats: total head" "stats-total" (car total))
+    (check-equal! "--stats: total keys" total-keys (keys-of total 1))
+    (check-equal! "--stats: total line length" 23 (length total))
+    (check! "--stats: total values are numbers" (for-all digits? (values-of total 1)))
+    (check-equal! "--stats: one unit, typed" '("1" "1")
+                  (list (field total "units") (field total "typed")))))
+
+;; Status and stderr don't change with --stats.
+(for-each
+ (lambda (args)
+   (let-values ([(status out err) (vhc-check args)]
+                [(status-s out-s err-s) (vhc-check (string-append "--stats " args))])
+     (check-equal! (string-append "--stats '" args "': same status") status status-s)
+     (check-equal! (string-append "--stats '" args "': same stderr") err err-s)
+     (check! (string-append "--stats '" args "': stats lines")
+             (for-all (lambda (l) (starts-with? l "stats")) (split-lines out-s)))))
+ '("tests/checker/fail/type-cross-mismatch.sls" "tests/checker/pass"))
+
+;; After a dump: the dump, then the stats.
+(let-values ([(status out err) (vhc-check "--dump-interface tests/checker/pass/poly.sls")]
+             [(status-s out-s err-s)
+              (vhc-check "--dump-interface --stats tests/checker/pass/poly.sls")])
+  (check! "--stats after a dump: the dump first" (starts-with? out-s out))
+  (check-equal! "--stats after a dump: then the stats"
+                '("stats" "stats-total")
+                (map (lambda (l) (car (split-spaces l)))
+                     (split-lines (substring out-s (string-length out)
+                                             (string-length out-s))))))
+
+;; --no-types: no types, no match, no store.
+(let-values ([(status out err)
+              (vhc-check "--no-types --stats tests/checker/pass/hello.sls")])
+  (let ([unit (split-spaces (car (split-lines out)))]
+        [total (split-spaces (cadr (split-lines out)))])
+    (check-equal! "--stats --no-types: status 0" 0 status)
+    (check-equal! "--stats --no-types: not typed" '("-" "-" "-")
+                  (map (lambda (k) (field unit k)) '("types_ms" "match_ms" "store")))
+    (check! "--stats --no-types: front and alloc"
+            (for-all digits? (map (lambda (k) (field unit k)) '("front_ms" "alloc_kb"))))
+    (check-equal! "--stats --no-types: typed 0" "0" (field total "typed"))
+    (check-equal! "--stats --no-types: no store_max" "-" (field total "store_max"))))
+
+;; A body error: not typed.
+(let ([path (write-test-file! "stats-noast.sls" (if-library "stats-noast"))])
+  (let-values ([(status out err) (vhc-check (string-append "--stats " path))])
+    (let ([unit (split-spaces (car (split-lines out)))])
+      (check-equal! "--stats, body error: status 1" 1 status)
+      (check-equal! "--stats, body error: the path" path (cadr unit))
+      (check-equal! "--stats, body error: not typed" "-" (field unit "types_ms")))))
+
+;; Exit 2: nothing on stdout.
+(let-values ([(status out err) (vhc-check "--stats tests/unit/data/bad-utf8.txt")])
+  (check-equal! "--stats, bad UTF-8: status 2" 2 status)
+  (check-equal! "--stats, bad UTF-8: no stdout" "" out))
 
 ;;; The checked set
 

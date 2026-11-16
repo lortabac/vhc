@@ -4,10 +4,10 @@
 (library (checker driver)
   (export
     ;; Pipeline
-    front-end read-header
+    front-end front-end/stats read-header
     unit-header unit-scope unit-lib unit-given?
     ;; Typing
-    type-units default-max-type-diags
+    type-units type-units/stats default-max-type-diags
     ;; Diags
     hide-unbound sort-diags diag->lines error-diag?
     ;; Files
@@ -22,6 +22,7 @@
           (checker ast)
           (checker util)
           (checker session)
+          (checker stats)
           (only (checker matches) match-diags)
           (only (checker scc) library-groups)
           (only (checker sigs) origin-sigs origin-special? special-fact)
@@ -68,12 +69,17 @@
   ;; Raises when a file can't be read (bad UTF-8): the caller catches
   ;; it. See Note [The pipeline].
   (define (front-end roots schema-dir paths)
+    (front-end/stats roots schema-dir paths none))
+
+  ;; front-end, and the times of each unit go in st, when it is not
+  ;; none (Note [Stats windows] in (checker stats)).
+  (define (front-end/stats roots schema-dir paths st)
     (let*-values ([(files) (unique-sorted (map normalize-path paths))]
-                  [(given given-diags) (read-given files)]
+                  [(given given-diags) (read-given files st)]
                   [(ordered order-diags) (library-order roots given)]
                   [(env) (new-library-env roots schema-dir
                                           (append (non-project given) ordered))]
-                  [(units unit-diags) (check-all! env (path-set files) ordered)])
+                  [(units unit-diags) (check-all! env (path-set files) ordered st)])
       (values units
               (sort-diags (hide-unbound (append given-diags order-diags unit-diags))))))
 
@@ -100,12 +106,14 @@
              (loop rest (cons x acc)))])))
 
   ;; The headers of files that parse, in order, and all the diags.
-  (define (read-given files)
+  (define (read-given files st)
     (let loop ([files files] [headers '()] [diags '()])
       (match files
         [() (values (reverse headers) (reverse diags))]
         [(cons path rest)
-         (let-values ([(h ds) (read-header path)])
+         (let*-values ([(m) (stats-mark st)]
+                       [(h ds) (read-header path)])
+           (stats-front! m path)
            (loop rest
                  (if h (cons h headers) headers)
                  (append (reverse ds) diags)))])))
@@ -124,13 +132,15 @@
 
   ;; The units of headers, in order, and their scope and AST diags.
   ;; given-paths: the set of given paths. Fills the cache of env.
-  (define (check-all! env given-paths headers)
+  (define (check-all! env given-paths headers st)
     (let loop ([headers headers] [units '()] [diags '()])
       (match headers
         [() (values (reverse units) (reverse diags))]
         [(cons h rest)
-         (let*-values ([(sc scope-diags) (library-scope! env h)]
+         (let*-values ([(m) (stats-mark st)]
+                       [(sc scope-diags) (library-scope! env h)]
                        [(lib ast-diags) (header->library h sc)])
+           (stats-front! m (scope:header-file h))
            (loop rest
                  (cons (make-unit h sc lib
                                   (hashtable-contains? given-paths (scope:header-file h)))
@@ -185,6 +195,11 @@
   ;; diags: the front end's diags, to skip files with errors. cap: the
   ;; most type diags per unit, 0 = no cap. See Note [Typing].
   (define (type-units tables units diags cap)
+    (type-units/stats tables units diags cap none))
+
+  ;; type-units, and the times of each unit go in st, when it is not
+  ;; none (Note [Stats windows] in (checker stats)).
+  (define (type-units/stats tables units diags cap st)
     (let ([bad-files (error-files diags)]
           [ifaces (make-hashtable equal-hash equal?)])
       (let loop ([units units] [acc '()])
@@ -192,29 +207,42 @@
           [() (values (append-lists (reverse acc)) ifaces)]
           [(cons u rest)
            (loop rest
-                 (cons (type-unit! tables ifaces bad-files cap u)
+                 (cons (type-unit! tables ifaces bad-files cap st u)
                        acc))]))))
 
   ;; The type diags of u, or '() when it is not typed. Adds its iface
   ;; to ifaces, the ifaces of the typed libraries by library name
   ;; (equal? is fine on a library name: a short list of symbols).
-  (define (type-unit! tables ifaces bad-files cap u)
-    (let ([lib (unit-lib u)]
-          [h (unit-header u)])
+  ;; st: the stats, or none.
+  (define (type-unit! tables ifaces bad-files cap st u)
+    (let* ([lib (unit-lib u)]
+           [h (unit-header u)]
+           [path (scope:header-file h)])
       (cond
         [(not lib) '()]
-        [(hashtable-contains? bad-files (scope:header-file h)) '()]
+        [(hashtable-contains? bad-files path) '()]
         [(not (imports-typed? h ifaces)) '()]
         [else
-         (let*-values ([(facts)
-                        (scope-facts tables ifaces (unit-scope u))]
-                       [(type-diags iface)
-                        (check-library lib (library-groups lib) facts)])
-           (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
-           (cap-diags
-            cap
-            (sort-diags
-             (append type-diags (match-diags (unit-scope u) lib type-diags)))))])))
+         (let* ([m (stats-mark st)]
+                [groups (library-groups lib)]
+                [facts (scope-facts tables ifaces (unit-scope u))])
+           (stats-prep! m path)
+           (let*-values ([(m) (stats-mark st)]
+                         [(type-diags iface session)
+                          (check-library/session lib groups facts)])
+             (stats-types! m path)
+             ;; Outside the windows: listing the store allocates.
+             (when st
+               (stats-store! st path (store-size session)))
+             (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
+             (let* ([m (stats-mark st)]
+                    [ds (cap-diags
+                         cap
+                         (sort-diags
+                          (append type-diags
+                                  (match-diags (unit-scope u) lib type-diags))))])
+               (stats-match! m path)
+               ds)))])))
 
   ;; The files of the error diags, as a set.
   (define (error-files diags)
