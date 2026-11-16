@@ -146,6 +146,27 @@
   (check-equal! "tests/sample typed: status 0" 0 status)
   (check-equal! "tests/sample typed: no output" "" (string-append out err)))
 
+;; A match with only an else: no diag, and the subject is free.
+(define else-dir "build/test-cli/matches/else/tests/checker")
+(define else-file (string-append else-dir "/else-only.sls"))
+
+(system (string-append "rm -rf " else-dir " && mkdir -p " else-dir))
+(call-with-output-file else-file
+  (lambda (p)
+    (display "(library (tests checker else-only)
+  (export else-only)
+  (import (chezscheme) (vhc match))
+  (define (else-only x) (match x [else 1])))
+" p)))
+
+(let-values ([(status out err) (vhc-check else-file)])
+  (check-equal! "else only: status 0" 0 status)
+  (check-equal! "else only: no output" "" (string-append out err)))
+
+(let-values ([(status out err) (vhc-check (string-append "--dump-interface " else-file))])
+  (check-equal! "else only: status 0 with --dump-interface" 0 status)
+  (check! "else only: α → number" (contains? out "else-only : α → number")))
+
 ;;; The library types clean
 
 ;; It is typed, and no diag is in it. The libraries it imports still

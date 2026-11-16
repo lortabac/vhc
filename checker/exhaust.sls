@@ -6,7 +6,7 @@
     ;; Checking
     missing-case redundant-clauses
     ;; Building rows and families
-    pattern->xpat schema-family
+    pattern->xpat ctors->family
     ;; Printing
     pattern-prefixes example->string)
   (import (chezscheme)
@@ -114,23 +114,14 @@
       [(xp:k_cons) list-family]
       [(xp:k_pair) pair-family]))
 
-  ;; The family of the parsed schema sc that constructor c is in, as
-  ;; xctors in schema order. family-of can be built on this.
-  (define (schema-family sc c)
-    (let loop ([ts (cs:schema-types sc)])
-      (match ts
-        [() (error 'schema-family "no such constructor" c)]
-        [(cons t rest)
-         (match t
-           [(cs:st_opaque _ _) (loop rest)]
-           [(cs:st_algebraic _ _ ctors)
-            (if (exists (lambda (x) (eq? (cs:schema_ctor-name x) c)) ctors)
-                (map (lambda (x)
-                       (xp:make-xctor (xp:make-k_con (cs:schema-module sc)
-                                                     (cs:schema_ctor-name x))
-                                      (length (cs:schema_ctor-fields x))))
-                     ctors)
-                (loop rest))])])))
+  ;; ctors, the constructors of one type of schema module m (from
+  ;; schema-ctor-family in (checker schema)), as a family. family-of can
+  ;; be built on this.
+  (define (ctors->family m ctors)
+    (map (lambda (x)
+           (xp:make-xctor (xp:make-k_con m (cs:schema_ctor-name x))
+                          (length (cs:schema_ctor-fields x))))
+         ctors))
 
   ;;; Matrices
 
@@ -239,7 +230,7 @@
   ;; A value that no row matches, as a pattern, or none when the rows
   ;; cover every value. rows: one xpat per clause, in order.
   ;; family-of: the family of a schema constructor, from its module and
-  ;; name (see schema-family). See Note [Missing example].
+  ;; name (see ctors->family). See Note [Missing example].
   (define (missing-case family-of rows)
     (let ([w (find-missing family-of 1 (map (lambda (p) (list p)) rows))])
       (if w (some (car w)) none)))

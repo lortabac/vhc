@@ -24,8 +24,8 @@
 ;; family-of for the shapes and sample_core schemas.
 (define (family-of m c)
   (case m
-    [(shapes) (schema-family shapes-sc c)]
-    [(sample_core) (schema-family core-sc c)]
+    [(shapes) (ctors->family m (schema-ctor-family shapes-sc c))]
+    [(sample_core) (ctors->family m (schema-ctor-family core-sc c))]
     [else (error 'family-of "unknown module" m)]))
 
 (define prefixes (list (pair 'shapes "sh:") (pair 'sample_core "core:")))
@@ -43,6 +43,7 @@
 
 ;; An else after rows with no missing case (#f below) is never used.
 
+(check-equal! "missing: no rows" "_" (missing))
 (check-equal! "missing: enum, complete" #f (missing (sh 'red) (sh 'green) (sh 'blue)))
 (check-equal! "missing: enum, last" "(sh:blue)" (missing (sh 'red) (sh 'green)))
 (check-equal! "missing: enum, first in schema order" "(sh:red)" (missing (sh 'green)))
@@ -374,15 +375,25 @@
          (format "~a/~a" (xp:k_con-con (xp:xctor-key c)) (xp:xctor-arity c)))
        fam))
 
-(check-equal! "schema-family: shape"
+;; The family of constructor c of the shapes schema.
+(define (shapes-family c)
+  (ctors->family 'shapes (schema-ctor-family shapes-sc c)))
+
+(check-equal! "family: shape"
               '("dot/0" "circle/2" "square/2" "rect/3" "group/2")
-              (family->strings (schema-family shapes-sc 'circle)))
-(check-equal! "schema-family: color" '("red/0" "green/0" "blue/0")
-              (family->strings (schema-family shapes-sc 'red)))
-(check-equal! "schema-family: tree" '("leaf/0" "node/3")
-              (family->strings (schema-family shapes-sc 'node)))
-(check-equal! "schema-family: module" 'shapes
-              (xp:k_con-module (xp:xctor-key (car (schema-family shapes-sc 'red)))))
+              (family->strings (shapes-family 'circle)))
+(check-equal! "family: color" '("red/0" "green/0" "blue/0")
+              (family->strings (shapes-family 'red)))
+(check-equal! "family: tree" '("leaf/0" "node/3")
+              (family->strings (shapes-family 'node)))
+(check-equal! "family: module" 'shapes
+              (xp:k_con-module (xp:xctor-key (car (shapes-family 'red)))))
+(check-equal! "schema-ctor-arity" '(0 2 3)
+              (map (lambda (c) (schema-ctor-arity shapes-sc c)) '(dot circle node)))
+(check-error! "schema-ctor-family: no such constructor"
+              (lambda () (schema-ctor-family shapes-sc 'nope)))
+(check-error! "schema-ctor-arity: no such constructor"
+              (lambda () (schema-ctor-arity shapes-sc 'nope)))
 
 ;;; The library types clean
 

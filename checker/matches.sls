@@ -11,6 +11,7 @@
           (checker exhaust)
           (only (checker util) error-diag append-lists)
           (only (checker scope) scope-schema)
+          (only (checker schema) schema-ctor-family)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types check_diag) diag:))
 
@@ -19,17 +20,21 @@
   The driver calls match-diags after the typing session of a library,
   with the type diags of that session. For each match:
 
-  - it is skipped when a type diag is at the loc of one of its
-    patterns, sub-patterns included. A pattern mismatch is reported at
-    the pattern, and so is a bad_opt from a constructor's instance. Its
-    rows may mix families, and the answer would be a second, wrong
-    error;
+  - it is skipped when any type diag is at the loc of one of its
+    patterns, sub-patterns included, whatever its code. Today a
+    pattern mismatch and a bad_opt from a constructor's instance are
+    reported there; a new rule that reports at a pattern skips the
+    match too. The rows may mix families, and the answer would be a
+    second, wrong error;
   - with no else: a missing case is a missing_case at the match,
     with an example of the value;
   - with an else: no missing case means the else is a redundant_else,
     at the else;
   - every clause that can never match is a redundant_clause, at the
     clause.
+
+  A match with only an else, (match x [else e]), is fine: with no rows
+  the missing case is _, so the else is used and there is no diag.
 
   The rows and the prefixes for the example come from the same
   patterns, so a constructor in the example always has a prefix.
@@ -181,7 +186,7 @@
     (define (family-of m c)
       (let ([sch (scope-schema sc m)])
         (if sch
-            (schema-family sch c)
+            (ctors->family m (schema-ctor-family sch c))
             (error 'match-diags "no schema for a constructor" m c))))
     (let ([bad (loc-set (map diag:diag-loc type-diags))])
       (append-lists

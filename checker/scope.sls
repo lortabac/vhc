@@ -316,10 +316,10 @@
 
   ;; The number of fields of the constructor c (a con of sc).
   (define (scope-con-arity sc c)
-    (let* ([sch (scope-schema sc (scope:con-module c))]
-           [n (and sch (schema-ctor-arity sch (scope:con-name c)))])
-      (assert n)
-      n))
+    (let ([sch (scope-schema sc (scope:con-module c))])
+      (if sch
+          (schema-ctor-arity sch (scope:con-name c))
+          (error 'scope-con-arity "no schema for a constructor" c))))
 
   ;; The value names in scope, sorted.
   (define (scope-names sc)
