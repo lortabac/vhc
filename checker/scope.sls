@@ -4,7 +4,8 @@
     ;; Libraries
     library-kind new-library-env library-file name->path normalize-path
     ;; Scopes
-    library-scope! scope-ref scope-con scope-schema-facts scope-names scope->lines)
+    library-scope! scope-ref scope-con scope-schema-facts scope-schema scope-con-arity
+    scope-names scope->lines)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -74,11 +75,12 @@
     (fields roots schema-dir chez headers found missing)
     (sealed #t))
 
-  ;; The exports of a library. ctors: its constructors. facts and
-  ;; problems: what schema->sigs gives, kept so it runs once per schema
-  ;; per env. All three are for a schema only.
+  ;; The exports of a library. schema: the parsed schema, or none.
+  ;; ctors: its constructors. facts and problems: what schema->sigs
+  ;; gives, kept so it runs once per schema per env. All four are for a
+  ;; schema only.
   (define-record-type lib
-    (fields items ctors facts problems)
+    (fields items schema ctors facts problems)
     (sealed #t))
 
   ;; A value an import set brings in. name is its name in the set,
@@ -87,10 +89,12 @@
     (fields name origin original)
     (sealed #t))
 
-  ;; A scope: source name to binding, source name to constructor, and
-  ;; schema module to its sig facts (for each schema it imports).
+  ;; A scope. vals: source name to binding. ctors: source name to
+  ;; constructor. sig-facts: schema module to its sig facts.
+  ;; parsed-schemas: schema module to its parsed schema. The last two
+  ;; hold each schema the scope imports.
   (define-record-type scope
-    (fields vals ctors schemas)
+    (fields vals ctors sig-facts parsed-schemas)
     (sealed #t))
 
   ;; Where the diags go.
@@ -172,7 +176,7 @@
        (found! env name
                (make-lib (map (lambda (x) (make-item x sx:o_primitive (original x)))
                               (list-sort name<? (library-exports name)))
-                         '() '() '()))]))
+                         none '() '() '()))]))
 
   ;; The Chez name of the (rnrs ...) export x. See Note [r6rs names].
   (define (r6rs-name env x)
@@ -257,7 +261,7 @@
                      (let ([x (sx:at-node a)])
                        (make-item x origin x)))
                    (scope:header-exports h))
-              '() '() '()))
+              none '() '() '()))
 
   ;; (ychr ground-types mod), from its schema.
   (define (schema-lib! env name mod)
@@ -268,6 +272,7 @@
             (found! env name
                     (make-lib (map (lambda (x) (make-item x (sx:make-o_schema mod) x))
                                    (schema-value-names sc))
+                              (some sc)
                               (schema-ctor-names sc)
                               facts
                               problems)))
@@ -284,7 +289,8 @@
   (define (library-scope! env h)
     (let-values ([(specs diags) (checked-imports h)])
       (let ([sink (make-sink (reverse diags))]
-            [sc (make-scope (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable))])
+            [sc (make-scope (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
+                            (make-eq-hashtable))])
         (for-each (lambda (spec) (add-spec! env sink sc spec)) specs)
         (values sc (reverse (sink-diags sink))))))
 
@@ -300,9 +306,20 @@
   ;; The sig facts of the schema module m (schema->sigs in (checker
   ;; schema)). m must be the module of an o_schema binding in sc.
   (define (scope-schema-facts sc m)
-    (let ([facts (hashtable-lookup (scope-schemas sc) m)])
+    (let ([facts (hashtable-lookup (scope-sig-facts sc) m)])
       (assert facts)
       facts))
+
+  ;; The schema of module m, when sc imports it, or none.
+  (define (scope-schema sc m)
+    (hashtable-lookup (scope-parsed-schemas sc) m))
+
+  ;; The number of fields of the constructor c (a con of sc).
+  (define (scope-con-arity sc c)
+    (let* ([sch (scope-schema sc (scope:con-module c))]
+           [n (and sch (schema-ctor-arity sch (scope:con-name c)))])
+      (assert n)
+      n))
 
   ;; The value names in scope, sorted.
   (define (scope-names sc)
@@ -490,7 +507,10 @@
             [(scope:k_ground mod)
              (let ([lib (hashtable-lookup (env-found env) name)])
                (when lib
-                 (hashtable-set! (scope-schemas sc) mod (lib-facts lib))
+                 (hashtable-set! (scope-sig-facts sc) mod (lib-facts lib))
+                 (let ([parsed (lib-schema lib)])
+                   (when parsed
+                     (hashtable-set! (scope-parsed-schemas sc) mod parsed)))
                  (for-each (lambda (msg)
                              (report-error! sink (sx:at-loc spec) diag:bad_field_type
                                             msg))

@@ -911,6 +911,30 @@
                          "(define (n x) (match x [(pair a b c) 1] [(sh:circle . a) 1]"
                          " [(sh:circle 1 r) 1]))")))
 
+(check-equal! "pattern arity"
+              (list
+               "2:25: bad_pattern: sh:point takes 2 fields, but the pattern has 1"
+               "2:42: bad_pattern: sh:circle takes 2 fields, but the pattern has 3"
+               "2:64: bad_pattern: sh:dot takes no fields, but the pattern has 1"
+               "3:3: bad_pattern: sh:point takes 2 fields, but the pattern has none"
+               "3:29: bad_pattern: sh:point takes 2 fields, but the pattern has 1"
+               "3:49: bad_pattern: s2:dot takes no fields, but the pattern has 1")
+              (diags-of (string-append shapes " (prefix (ychr ground-types shapes) s2:)")
+                        (string-append
+                         "(define (f x) (match x [(sh:point a) 1] [(sh:circle a b c) 2]"
+                         " [(sh:dot y) 3]\n"
+                         " [(sh:point) 4] [(sh:circle (sh:point a) r) 5]"
+                         " [(s2:dot q) 6]))")))
+(check-equal! "pattern arity: one field"
+              '("2:25: bad_pattern: core:lit takes 1 field, but the pattern has 2")
+              (diags-of (string-append "(rnrs) (vhc match)"
+                                       " (prefix (ychr ground-types sample_core) core:)")
+                        "(define (f x) (match x [(core:lit a b) 1] [else 2]))"))
+(check-equal! "cons count: reported with a bad sub-pattern too"
+              '("2:31: bad_pattern: expected a pattern: (C P ...), (), a name or _"
+                "2:25: bad_pattern: cons and pair take two patterns")
+              (diags-of shapes "(define (f x) (match x [(cons 1 a b) 1] [else 2]))"))
+
 (check-equal! "cons, pair and _ by binding"
               '("2:42: bad_pattern: cons is not a constructor")
               (diags-of shapes

@@ -339,6 +339,13 @@
     (check-equal! "type error, --no-types: status 0" 0 status)
     (check-equal! "type error, --no-types: no output" "" (string-append out err))))
 
+;; A front-end error is the same with --no-types: match arity.
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/fail/syntax-match.sls")])
+  (check-equal! "match arity, --no-types: status 1" 1 status)
+  (check-equal! "match arity, --no-types: the diags"
+                (slurp "tests/checker/fail/syntax-match.expected") err))
+
 ;; Type errors in a library that come from the interface of another:
 ;; values where one is expected, and a number used as a string.
 (let ([path (write-test-file! "importer.sls"

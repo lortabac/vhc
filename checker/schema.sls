@@ -4,7 +4,7 @@
     ;; Reading
     schema-path read-schema
     ;; Names
-    schema-value-names schema-ctor-names
+    schema-value-names schema-ctor-names schema-ctor-arity
     ;; Types
     schema->sigs builtin-type builtin-type-name? split-qualified)
   (import (chezscheme)
@@ -71,6 +71,21 @@
                      (append (map cs:schema_ctor-name ctors) acc)]))
                 '()
                 (cs:schema-types sc)))
+
+  ;; The number of fields of constructor c in sc, or none when sc has no
+  ;; such constructor.
+  (define (schema-ctor-arity sc c)
+    (let loop ([ts (cs:schema-types sc)])
+      (match ts
+        [() none]
+        [(cons t rest)
+         (match t
+           [(cs:st_opaque _ _) (loop rest)]
+           [(cs:st_algebraic _ _ ctors)
+            (let ([found (find (lambda (x) (eq? (cs:schema_ctor-name x) c)) ctors)])
+              (if found
+                  (some (length (cs:schema_ctor-fields found)))
+                  (loop rest)))])])))
 
   ;;; Names
 

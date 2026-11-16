@@ -40,6 +40,7 @@
     [(has? "wrong number of arguments") "arg_count"]
     [(has? " before the list, got ") "arg_count"]
     [(has? "infinite type") "infinite_type"]
+    [(has? "this pattern has type") "type_mismatch"]
     [(has? "this expression has type") "type_mismatch"]
     [(has? "wrong number of values") "values_count"]
     [(has? " where one value is expected") "values_count"]
@@ -68,6 +69,7 @@
 ;; A sample text for each type message, with its kind.
 (define known-messages
   '(("this expression has type number, but string was expected" . "type_mismatch")
+    ("this pattern has type list(α), but shapes:shape was expected" . "type_mismatch")
     ("this expression has type opt(α), but bool was expected"
      . "type_mismatch: bool expected")
     ("infinite type: α = list(α)" . "infinite_type")
