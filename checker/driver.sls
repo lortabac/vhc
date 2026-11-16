@@ -7,7 +7,7 @@
     front-end read-header
     unit-header unit-scope unit-lib unit-given?
     ;; Typing
-    type-units
+    type-units default-max-type-diags
     ;; Diags
     hide-unbound sort-diags diag->lines error-diag?
     ;; Files
@@ -172,18 +172,19 @@
   After the session, match-diags adds the diags of the match checks
   (Note [Match checks] in (checker matches)). They count as type diags.
 
-  At most max-type-diags diags per unit, the first by position. When
-  some are cut, a warning says how many.
+  At most cap diags per unit, the first by position (--max-type-errors,
+  0 = no cap). When some are cut, a warning says how many.
   |#
 
-  ;; The most type diags shown for one library.
-  (define max-type-diags 50)
+  ;; The most type diags shown for one library, when
+  ;; --max-type-errors is not given.
+  (define default-max-type-diags 50)
 
   ;; The type diags of units, in check order, and the iface of each
   ;; typed library, by library name. tables: the signature tables.
-  ;; diags: the front end's diags, to skip files with errors. See Note
-  ;; [Typing].
-  (define (type-units tables units diags)
+  ;; diags: the front end's diags, to skip files with errors. cap: the
+  ;; most type diags per unit, 0 = no cap. See Note [Typing].
+  (define (type-units tables units diags cap)
     (let ([bad-files (error-files diags)]
           [ifaces (make-hashtable equal-hash equal?)])
       (let loop ([units units] [acc '()])
@@ -191,13 +192,13 @@
           [() (values (append-lists (reverse acc)) ifaces)]
           [(cons u rest)
            (loop rest
-                 (cons (type-unit! tables ifaces bad-files u)
+                 (cons (type-unit! tables ifaces bad-files cap u)
                        acc))]))))
 
   ;; The type diags of u, or '() when it is not typed. Adds its iface
   ;; to ifaces, the ifaces of the typed libraries by library name
   ;; (equal? is fine on a library name: a short list of symbols).
-  (define (type-unit! tables ifaces bad-files u)
+  (define (type-unit! tables ifaces bad-files cap u)
     (let ([lib (unit-lib u)]
           [h (unit-header u)])
       (cond
@@ -211,6 +212,7 @@
                         (check-library lib (library-groups lib) facts)])
            (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
            (cap-diags
+            cap
             (sort-diags
              (append type-diags (match-diags (unit-scope u) lib type-diags)))))])))
 
@@ -285,16 +287,16 @@
   (define (iface-sig-ref iface name)
     (find (lambda (s) (eq? (ty:iface_sig-name s) name)) (ty:iface-sigs iface)))
 
-  ;; ds (already sorted), cut after max-type-diags. A cut adds a
-  ;; warning at the first diag left out.
-  (define (cap-diags ds)
+  ;; ds (already sorted), cut after cap diags (0 = no cap). A cut adds
+  ;; a warning at the first diag left out.
+  (define (cap-diags cap ds)
     (let ([n (length ds)])
       (cond
-        [(<= n max-type-diags) ds]
+        [(or (= cap 0) (<= n cap)) ds]
         [else
-         (let ([first-out (list-ref ds max-type-diags)]
-               [left-out (- n max-type-diags)])
-           (append (list-head ds max-type-diags)
+         (let ([first-out (list-ref ds cap)]
+               [left-out (- n cap)])
+           (append (list-head ds cap)
                    (list (diag:make-diag diag:warning (diag:diag-loc first-out)
                                          diag:too_many_errors
                                          (format "~a more type error~a not shown"

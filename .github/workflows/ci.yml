@@ -1,0 +1,79 @@
+# Runs make ci (build, test, typed check) on a push to master and on
+# every pull request. ychr is built from source at the pinned commit
+# (tools/ychr-commit) and cached by that commit.
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    container: fedora:43
+    timeout-minutes: 90
+    env:
+      LANG: C.UTF-8
+      # Old cabal layout, so the cache paths below are fixed.
+      CABAL_DIR: /opt/cabal
+      YCHR_DIR: /opt/ychr
+      YCHR_BIN: /opt/ychr-bin
+    steps:
+      # git first, so checkout makes a real clone. tar, gzip and zstd
+      # are for the cache actions.
+      - name: Install tools
+        run: >-
+          dnf -y install git make findutils diffutils coreutils gawk sed grep
+          tar gzip zstd chez-scheme ghc cabal-install gcc gmp-devel zlib-devel
+
+      - uses: actions/checkout@v5
+
+      - name: YCHR commit
+        id: pin
+        run: echo "commit=$(cat tools/ychr-commit)" >> "$GITHUB_OUTPUT"
+
+      - name: Clone YCHR
+        run: |
+          git clone https://github.com/lortabac/ychr.git "$YCHR_DIR"
+          git -C "$YCHR_DIR" checkout --detach "${{ steps.pin.outputs.commit }}"
+
+      # An exact hit skips the build. A pin bump restores an older
+      # cabal store, so only ychr itself is rebuilt.
+      - name: Restore ychr
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /opt/cabal/packages
+            /opt/cabal/store
+            /opt/ychr-bin
+          key: ychr-fedora43-${{ steps.pin.outputs.commit }}
+          restore-keys: ychr-fedora43-
+
+      - name: Build ychr
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: /opt/ychr
+        run: |
+          ghc --numeric-version
+          cabal --version
+          cabal update
+          cabal install exe:ychr --disable-tests \
+            --ghc-options=-Wwarn --installdir="$YCHR_BIN" \
+            --install-method=copy --overwrite-policy=always
+
+      # Saved now, not at the end, so a red make ci keeps the build.
+      - name: Save ychr
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /opt/cabal/packages
+            /opt/cabal/store
+            /opt/ychr-bin
+          key: ychr-fedora43-${{ steps.pin.outputs.commit }}
+
+      - name: Put ychr on PATH
+        run: echo "$YCHR_BIN" >> "$GITHUB_PATH"
+
+      - name: make ci
+        run: make ci YCHR_DIR="$YCHR_DIR"

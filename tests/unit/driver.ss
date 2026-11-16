@@ -366,7 +366,8 @@
 ;; The front end's diags, then the type diags, as lines.
 (define (typed-lines paths)
   (let*-values ([(units diags) (run paths)]
-                [(type-diags ifaces) (type-units tables units diags)])
+                [(type-diags ifaces)
+                 (type-units tables units diags default-max-type-diags)])
     (apply append (map diag->lines (append diags type-diags)))))
 
 ;; A library (build test-cli driver ty NAME) with imports, exports

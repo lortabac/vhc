@@ -1,23 +1,16 @@
-;;; Types the checker's own code and the sample: bin/vhc-check checker
-;;; tests/sample, with types. It must not crash, and each diag must
-;;; have a known kind. The number of type diags is only printed, never
-;;; checked.
-(import (chezscheme) (tests harness) (tests unit-util))
-
-;; The text after the first occurrence of sub in str, or #f.
-(define (after str sub)
-  (let ([n (string-length str)] [m (string-length sub)])
-    (let loop ([i 0])
-      (cond
-        [(> (+ i m) n) #f]
-        [(string=? (substring str i (+ i m)) sub) (substring str (+ i m) n)]
-        [else (loop (+ i 1))]))))
+;;; Types the checked set (checker/, tests/sample/, vhc/) as make
+;;; check does: no diag at all, exit 0, and every library typed. Also
+;;; pins the text of each type message: a table of samples and their
+;;; kinds.
+(import (chezscheme) (tests harness) (tests unit-util)
+        (only (checker driver) front-end unit-lib unit-given? sls-files-under)
+        (only (checker matches) library-matches))
 
 ;; The kind of a type diag message: its code (check_diag.chr), or
 ;; "bool expected" for a type_mismatch on a test. Only the typechecker's
 ;; codes: a front-end diag gives #f too. The output has no codes, so
 ;; this goes by the text. #f for an unknown text: a new code or message,
-;; add it here.
+;; add it to known-messages.
 (define (message-kind msg)
   (define (has? sub) (contains? msg sub))
   (cond
@@ -61,13 +54,6 @@
     [(has? "this clause can never match") "redundant_clause"]
     [(has? "else is never used") "redundant_else"]
     [else #f]))
-
-;; Adds 1 to the count of key in the alist counts, and returns counts.
-(define (bump! counts key)
-  (cond
-    [(assoc key counts)
-     => (lambda (p) (set-cdr! p (+ (cdr p) 1)) counts)]
-    [else (cons (cons key 1) counts)]))
 
 ;; A sample text for each type message, with its kind.
 (define known-messages
@@ -142,28 +128,51 @@
                           (cdr p) (message-kind (car p))))
           known-messages)
 
-;; The message of a diag line.
-(define (message-of l)
-  (or (after l ": error: ") (after l ": warning: ")))
+;;; The checked set
 
-(define command
-  (string-append (scheme-bin) " --script bin/vhc-check checker tests/sample"))
+(let-values ([(status out err)
+              (run-capture (string-append (scheme-bin) " --script bin/vhc-check"
+                                          " checker tests/sample vhc"))])
+  (check-equal! "self-typing: status 0" 0 status)
+  (check-equal! "self-typing: no stdout" "" out)
+  (check-equal! "self-typing: no diag" "" err))
 
-(let-values ([(status out err) (run-capture command)])
-  (let* ([lines (split-lines err)]
-         [errors (filter (lambda (l) (after l ": error: ")) lines)]
-         [warnings (filter (lambda (l) (after l ": warning: ")) lines)]
-         [kinds (fold-left (lambda (counts l)
-                             (let ([msg (message-of l)])
-                               (bump! counts (or (message-kind msg)
-                                                 (string-append "unknown: " msg)))))
-                           '()
-                           (append errors warnings))])
-    (check! "self-typing: status 0 or 1" (and (memv status '(0 1)) #t))
-    (check-equal! "self-typing: no stdout" "" out)
-    (check! "self-typing: no internal error" (not (contains? err "vhc-check: ")))
-    (check! "self-typing: every diag has a known kind"
-            (not (exists (lambda (p) (contains? (car p) "unknown: ")) kinds)))
-    (printf "self-typing: ~a errors, ~a warnings\n" (length errors) (length warnings))
-    (for-each (lambda (p) (printf "  ~a: ~a\n" (cdr p) (car p)))
-              (list-sort (lambda (a b) (> (cdr a) (cdr b))) kinds))))
+;; The *.sls files under dir, from find.
+(define (sls-files dir)
+  (let-values ([(status out err)
+                (run-capture (string-append "find " dir " -name '*.sls'"))])
+    (split-lines out)))
+
+;; Does l start with "library ("?
+(define (library-line? l)
+  (and (>= (string-length l) 9) (string=? (substring l 0 9) "library (")))
+
+;; Every library is typed: one "library" line per file, and no
+;; "(not typed)". vhc/ is left out: std and match are read, not checked.
+(let ([files (append (sls-files "checker") (sls-files "tests/sample"))])
+  (let-values ([(status out err)
+                (run-capture (string-append (scheme-bin) " --script bin/vhc-check"
+                                            " --dump-interface checker tests/sample"))])
+    (let ([lines (split-lines out)])
+      (check-equal! "self-typing: dump status 0" 0 status)
+      (check-equal! "self-typing: one library per file" (length files)
+                    (length (filter library-line? lines)))
+      (check! "self-typing: no (not typed)" (not (member "(not typed)" lines))))))
+
+;; A match is skipped only when a type diag is at one of its patterns
+;; (Note [Match checks]), so no diag and every library typed mean that
+;; no match was skipped. Check that there are many to check: 282 when
+;; this was written.
+(let-values ([(units diags)
+              (front-end (map car (library-directories)) "build/gen"
+                         (append (sls-files-under "checker")
+                                 (sls-files-under "tests/sample")))])
+  (let ([n (fold-left (lambda (n u)
+                        (let ([lib (unit-lib u)])
+                          (if (and (unit-given? u) lib)
+                              (+ n (length (library-matches lib)))
+                              n)))
+                      0
+                      units)])
+    (printf "self-typing: ~a matches checked\n" n)
+    (check! "self-typing: at least 250 matches checked" (>= n 250))))

@@ -18,9 +18,10 @@
           (prefix (ychr ground-types cli) cli:))
 
   ;; What the command line asks for. schema-dir is none when not given.
-  ;; types? is #f with --no-types.
+  ;; types? is #f with --no-types. max-type-errors: the most type diags
+  ;; per library, 0 = no cap.
   (define-record-type options
-    (fields mode types? schema-dir paths)
+    (fields mode types? max-type-errors schema-dir paths)
     (sealed #t))
 
   ;; Runs vhc-check. args: the command-line arguments. roots: the dirs
@@ -47,17 +48,20 @@
   (define usage-line
     (string-append "usage: vhc-check"
                    " [--dump-ast|--dump-scope|--dump-groups|--dump-interface]"
-                   " [--no-types] [--schema-dir DIR] PATH..."))
+                   " [--no-types] [--max-type-errors N] [--schema-dir DIR]"
+                   " PATH..."))
 
   ;; The options in args, or none (and a message) on bad usage. Options
   ;; may come anywhere.
   (define (parse-args! args)
-    (let loop ([args args] [mode none] [types? #t] [dir none] [paths '()])
+    (let loop ([args args] [mode none] [types? #t] [cap none] [dir none]
+               [paths '()])
       (match args
         [()
          (cond
            [(null? paths) (usage! "no PATH given")]
-           [else (some (make-options (or mode cli:check_only) types? dir
+           [else (some (make-options (or mode cli:check_only) types?
+                                     (or cap default-max-type-diags) dir
                                      (reverse paths)))])]
         [(cons arg rest)
          (let ([dump (dump-mode arg)])
@@ -65,19 +69,38 @@
              [dump
               (if mode
                   (usage! "only one dump option")
-                  (loop rest (some dump) types? dir paths))]
+                  (loop rest (some dump) types? cap dir paths))]
              [(string=? arg "--no-types")
               (if types?
-                  (loop rest mode #f dir paths)
+                  (loop rest mode #f cap dir paths)
                   (usage! "--no-types given twice"))]
+             [(string=? arg "--max-type-errors")
+              (cond
+                [cap (usage! "--max-type-errors given twice")]
+                [(or (null? rest) (string=? (car rest) ""))
+                 (usage! "--max-type-errors needs a number")]
+                [(count-arg (car rest))
+                 => (lambda (n)
+                      (loop (cdr rest) mode types? (some n) dir paths))]
+                [else
+                 (usage! (string-append "--max-type-errors needs a number, got "
+                                        (car rest)))])]
              [(string=? arg "--schema-dir")
               (cond
                 [dir (usage! "--schema-dir given twice")]
                 [(or (null? rest) (option-arg? (car rest)))
                  (usage! "--schema-dir needs a directory")]
-                [else (loop (cdr rest) mode types? (some (car rest)) paths)])]
+                [else (loop (cdr rest) mode types? cap (some (car rest)) paths)])]
              [(option-arg? arg) (usage! (string-append "unknown option " arg))]
-             [else (loop rest mode types? dir (cons arg paths))]))])))
+             [else (loop rest mode types? cap dir (cons arg paths))]))])))
+
+  ;; The number arg spells, or none. Digits only: no sign, no dot.
+  (define (count-arg arg)
+    (if (and (> (string-length arg) 0)
+             (for-all (lambda (c) (char<=? #\0 c #\9))
+                      (string->list arg)))
+        (string->number arg)
+        none))
 
   ;; The mode of a dump option, or none.
   (define (dump-mode arg)
@@ -147,7 +170,8 @@
                     [(units front-diags) (front-end roots schema-dir files)]
                     [(type-diags ifaces)
                      (if tables
-                         (type-units tables units front-diags)
+                         (type-units tables units front-diags
+                                     (options-max-type-errors opts))
                          (values '() (make-hashtable equal-hash equal?)))]
                     [(diags) (sort-diags (append front-diags type-diags))])
         (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))
