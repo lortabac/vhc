@@ -4,7 +4,7 @@
 (library (vhc match)
   (export match)
   (import (chezscheme)
-          (only (ychr var) term-arg term-arity)
+          (only (ychr var) term-arg)
           (only (vhc std) pair))
 
   #| Note [match expansion]
@@ -30,10 +30,17 @@
     later (sh:point ...) test. The checker rejects such names (D128 n).
 
   The macro doesn't know the schema, so it can't check the number of
-  fields. Until the checker does (S06), it checks at runtime: after C?
-  it compares term-arity with the number of sub-patterns. A nullary
-  constructor is a symbol, so (C) checks symbol?, and (C p ...) on a
-  nullary C fails the check too.
+  fields. The checker does (D151). match itself has no guard, so in
+  unchecked code (tests) a wrong count is not caught by match:
+
+  - too few sub-patterns: the fields left over are not read, as if
+    they were _. So (C) matches any C.
+  - too many: an extra _ reads nothing. Any other extra sub-pattern
+    reads with term-arg, which has no bounds check. On a C with 1 to 8
+    fields it reads the last field again. On a C with more than 8
+    fields, or on a nullary C (a symbol), Chez raises an assertion
+    violation (from vector-ref or a record accessor), in safe mode
+    only. At optimize-level 3 it reads garbage.
 
   It also can't tell a variable from a nullary constructor without its
   parens. (sx:no_rest) is a constructor, sx:no_rest is a variable that
@@ -48,7 +55,7 @@
   only see ground terms (D80).
   |#
 
-  ;; See Note [match expansion].
+  ;; The match macro. See Note [match expansion].
   (define-syntax match
     (lambda (stx)
       (define (same? id kw)
@@ -110,27 +117,14 @@
             "no (list p ...) or (vector p ...) patterns: nest cons" pat)]
           [(c sub ...)
            (identifier? #'c)
-           (let* ([subs #'(sub ...)]
-                  [n (length subs)]
-                  [fields
-                   (let loop ([subs subs] [i 0])
-                     (if (null? subs)
-                         ok
-                         (compile-field #`(term-arg #,t #,i) (car subs)
-                                        (loop (cdr subs) (+ i 1))
-                                        fail)))]
-                  [message (format "wrong number of fields for ~s: ~s in the pattern"
-                                   (syntax->datum #'c) n)]
-                  ;; A wrong count is a bug in the pattern, not in the
-                  ;; value, so it's an assertion-violation. No match is
-                  ;; the plain error of spec §2.3.
-                  [checked
-                   #`(if #,(if (= n 0)
-                               #`(symbol? #,t)
-                               #`(and (not (symbol? #,t)) (= (term-arity #,t) #,n)))
-                         #,fields
-                         (assertion-violation 'match #,message #,t))])
-             #`(if (#,(predicate-of #'c) #,t) #,checked #,fail))]
+           (let ([fields
+                  (let loop ([subs #'(sub ...)] [i 0])
+                    (if (null? subs)
+                        ok
+                        (compile-field #`(term-arg #,t #,i) (car subs)
+                                       (loop (cdr subs) (+ i 1))
+                                       fail)))])
+             #`(if (#,(predicate-of #'c) #,t) #,fields #,fail))]
           [_ (match-syntax-error "not a pattern" pat)]))
 
       ;; Code for the clauses, tried in order on the value of t.
