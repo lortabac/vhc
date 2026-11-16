@@ -1,0 +1,1 @@
+tests/checker/fail/type-values-raise-fn.sls:10:24: error: one value where 2 values are expected

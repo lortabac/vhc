@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-trusted-keyword.sls:7:5: error: compound3 is not in the checked subset

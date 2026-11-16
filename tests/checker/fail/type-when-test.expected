@@ -1,0 +1,2 @@
+tests/checker/fail/type-when-test.sls:7:11: error: this expression has type number, but a test was expected (a bool or an opt)
+tests/checker/fail/type-when-test.sls:10:13: error: this expression has type string, but a test was expected (a bool or an opt)

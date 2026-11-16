@@ -1,0 +1,7 @@
+% Test types for tests/checker/fail/type-schema-opt.sls: a field of type
+% opt(bool), which the checker rejects. Only the generated library is
+% used: the module has no rules.
+:- module(opt_shapes, [type(flag/0)]).
+:- use_module(scheme).
+
+:- chr_type flag ---> flag(on :: opt(bool)).

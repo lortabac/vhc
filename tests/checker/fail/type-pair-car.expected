@@ -1,0 +1,1 @@
+tests/checker/fail/type-pair-car.sls:7:10: error: this expression has type pair(number, number), but list(α) was expected

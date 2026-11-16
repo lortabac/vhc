@@ -1,0 +1,1 @@
+tests/checker/fail/type-unquote-tail.sls:8:18: error: this expression has type list(symbol), but datum was expected

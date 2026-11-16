@@ -1,0 +1,1 @@
+tests/checker/fail/type-group-one-type.sls:8:8: error: this expression has type string, but number was expected

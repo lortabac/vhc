@@ -1,0 +1,2 @@
+tests/checker/fail/type-no-handler.sls:8:6: error: no type for with-exception-handler
+tests/checker/fail/type-no-handler.sls:11:6: error: no type for raise-continuable

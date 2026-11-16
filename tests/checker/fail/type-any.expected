@@ -1,0 +1,1 @@
+tests/checker/fail/type-any.sls:7:10: error: this expression has type any, but number was expected

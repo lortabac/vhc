@@ -1,0 +1,3 @@
+tests/checker/fail/syntax-import-forms.sls:5:22: error: library versions are not supported
+tests/checker/fail/syntax-import-forms.sls:6:11: error: (library ...) in an import is not supported
+tests/checker/fail/syntax-import-forms.sls:7:17: error: for is only allowed at the top of an import

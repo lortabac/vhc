@@ -16,10 +16,6 @@
   (let ([n (string-length str)] [m (string-length suffix)])
     (and (>= n m) (string=? (substring str (- n m) n) suffix))))
 
-(define (starts-with? str prefix)
-  (let ([n (string-length str)] [m (string-length prefix)])
-    (and (>= n m) (string=? (substring str 0 m) prefix))))
-
 ;; Sorted tests/sample/*.sls.
 (define sample-files
   (map (lambda (f) (string-append sample-dir "/" f))
