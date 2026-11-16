@@ -7,6 +7,7 @@
         (checker scope)
         (prefix (ychr ground-types sx) sx:)
         (prefix (ychr ground-types scope) scope:)
+        (prefix (ychr ground-types check_schema) cs:)
         (prefix (ychr ground-types check_diag) diag:))
 
 ;;; Helpers
@@ -256,6 +257,17 @@
                                (sx:loc-col (scope:con-import c))))))
   (check-equal! "schema con: nullary" #t (and (scope-con sc 's:dot) #t))
   (check-equal! "schema con: not a value name" #f (scope-con sc 's:circle?)))
+
+(let-values ([(sc diags)
+              (scope-of "(chezscheme) (prefix (ychr ground-types shapes) s:)")])
+  (let ([sch (scope-schema sc 'shapes)])
+    (check-equal! "scope-schema: an imported schema" 'shapes
+                  (and sch (cs:schema-module sch))))
+  (check-equal! "scope-schema: not imported" #f (scope-schema sc 'sample_core))
+  (check-equal! "scope-schema: not a schema" #f (scope-schema sc 'chezscheme))
+  (check-equal! "scope-con-arity" '(2 0 3 9)
+                (map (lambda (name) (scope-con-arity sc (scope-con sc name)))
+                     '(s:point s:dot s:rect s:wide))))
 
 (let-values ([(sc diags)
               (scope-of "(for (prefix (ychr ground-types shapes) s:) run)")])

@@ -265,7 +265,7 @@
   (check-equal! "--dump-interface, records: no stderr" "" err))
 
 ;; Interface goldens: libraries that other fixtures import, plus
-;; narrowing, refine, opt, value-of and deferred-user.
+;; narrowing, refine, opt, value-of, deferred-user and match.
 (for-each
  (lambda (name)
    (let-values ([(status out err)
@@ -277,7 +277,7 @@
                    out)
      (check-equal! (format "--dump-interface, ~a: no stderr" name) "" err)))
  '("shared" "cross-lib" "quote" "narrowing" "refine" "opt" "value-of" "deferred"
-   "deferred-user"))
+   "deferred-user" "match"))
 
 ;; An unsolved field: still dumped, closed like a scheme.
 (let-values ([(status out err)
@@ -338,6 +338,13 @@
   (let-values ([(status out err) (vhc-check (string-append "--no-types " path))])
     (check-equal! "type error, --no-types: status 0" 0 status)
     (check-equal! "type error, --no-types: no output" "" (string-append out err))))
+
+;; A front-end error is the same with --no-types: match arity.
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/fail/syntax-match.sls")])
+  (check-equal! "match arity, --no-types: status 1" 1 status)
+  (check-equal! "match arity, --no-types: the diags"
+                (slurp "tests/checker/fail/syntax-match.expected") err))
 
 ;; Type errors in a library that come from the interface of another:
 ;; values where one is expected, and a number used as a string.

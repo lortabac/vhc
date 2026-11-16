@@ -1,0 +1,4 @@
+tests/checker/fail/type-match.sls:10:8: error: this pattern has type shapes:shape, but list(α) was expected
+tests/checker/fail/type-match.sls:15:8: error: this pattern has type list(α), but shapes:point was expected
+tests/checker/fail/type-match.sls:21:13: error: this expression has type string, but number was expected
+tests/checker/fail/type-match.sls:26:21: error: this pattern has type list(α), but number was expected

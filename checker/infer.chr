@@ -52,8 +52,7 @@
 % infer(E, R): R is the result the context expects of E (GHC's Note
 % [ExpType]). A value position (a call arg, a let value, a define, a
 % test) passes one(T). A position where any result is fine (a body
-% expression but the last, a top-level expression, the children of a
-% hole) passes a fresh _.
+% expression but the last, a top-level expression) passes a fresh _.
 % - A rule only unifies R (unify_res(R, ..., L)), never puts it in a
 %   type. Every t_fun built here has a known rest (a t_rest only comes
 %   from a shape, Note [Argument counts]), and a result made by new_res
@@ -76,6 +75,8 @@
 %   arm fixes it: in (if c (values 1 2) 1) the error is at the 1. case
 %   checks its keys before the scrutinee, so a wrong scrutinee gives one
 %   error, not one per key.
+%   match infers its subject with one(T) before the patterns: Note
+%   [Match].
 % - After an argument count error the call still has the function's
 %   result (when it has one signature: Note [Argument counts]), and
 %   the args that have a parameter are checked against it (the others
@@ -85,17 +86,41 @@
 %   in unify.chr.
 %
 % Note [Holes]
-% What is not typed yet. A hole infers its children with _, so errors
-% inside still show and every binder gets a local fact.
-% - case with no keys (only else, or [() ...]): the scrutinee takes
-%   any type.
-% - match: the subject is free, pattern variables are fresh. The arms
-%   share the result.
+% What is not typed yet: case with no keys (only else, or [() ...]).
+% Its scrutinee is inferred with one(KT), and no key fixes KT, so it
+% takes any type.
 % Nothing else: every other form has a rule, and the catch-all rule
 % lost panics. After an error some parts get _ too (an arg with no
 % parameter, the value of a bad set!), but that is recovery, not a
 % hole. The irritants of format, printf and error get _ as well: the
 % spec gives each its own type, so that is not a hole either.
+%
+% Note [Match]
+% (match e [p body ...] ... [else body ...]): e is inferred with
+% one(T), then each clause: its pattern against T, then its body with
+% the form's R. So the subject's type, and the earlier patterns', is
+% the expected one, and the first pattern that doesn't fit is the
+% error. Patterns are typed before the body: their locals exist
+% before any use. type_pattern(P, T):
+% - (C p ...): a fresh instance of C's con_sig for each pattern,
+%   Fields → Res, so an opt field gets its opt_elem here. T against
+%   Res, then each p against its field;
+% - (): T is a list(α). (cons p q): T is a list(α), p against α, q
+%   against list(α). (pair p q): T is a pair(α, β);
+% - a variable: local(L, [T]). A plain local: a test refines it, a
+%   set! on it is in set_locals (Note [Refinement]). _: nothing.
+% pat_unify unifies at the pattern's loc, with "this pattern has type
+% A, but E was expected". The pattern's side only holds fresh
+% variables, so it can't make an infinite type. After a mismatch the
+% sub-patterns are typed against the pattern's own shape: their
+% variables still get locals, and an error inside still shows.
+% (checker ast) checks the number of sub-patterns, and a unit with a
+% front-end error is not typed, so the counts always fit.
+% A match never tests #f: on an opt(τ) subject the first pattern is
+% the mismatch ("this pattern has type list(α), but opt(symbol) was
+% expected"). Test first: in (if x (match x ...) ...) x is refined,
+% and the patterns fix the type of the refined x.
+% Exhaustiveness and redundancy are not here.
 %
 % Note [Tests]
 % A test is a place where a value is only tested: the test of if, of a
@@ -1830,31 +1855,54 @@ dsl_nil @ declare_set_locals([]) <=> true.
 dsl_dup @ set_local(B) \ declare_set_locals([B | Bs]) <=> declare_set_locals(Bs).
 dsl_cons @ declare_set_locals([B | Bs]) <=> set_local(B), declare_set_locals(Bs).
 
-%%% Holes
+%%% match
 
-% One rule per form not typed yet. See Note [Holes].
-% bind_pattern(P), bind_patterns(Ps): a fresh local per pattern
-% variable.
-% The others walk the parts of a form.
-:- chr_constraint infer_match_clauses(list(at(match_clause)), res),
-                  bind_pattern(at(pat)),
-                  bind_patterns(list(at(pat))).
+% See Note [Match].
+% infer_match_clauses(Cs, T, R): each clause of a match on a subject of
+% type T, with the form's result R.
+% type_pattern(P, T): P matches values of type T. type_patterns(Ps, Ts):
+% each P against its T, same lengths.
+% con_pattern(F, T, Ps, L): a constructor pattern at L whose instance
+% is F = Fields → Res: Res against T, Ps against Fields.
+% pat_unify(Expected, Actual, L): unify for a pattern at L, with the
+% pattern message.
+:- chr_constraint infer_match_clauses(list(at(match_clause)), ty, res),
+                  type_pattern(at(pat), ty),
+                  type_patterns(list(at(pat)), list(ty)),
+                  con_pattern(ty, ty, list(at(pat)), loc),
+                  pat_unify(ty, ty, loc).
 
 h_match @ infer(at(_, e_match(S, Cs, at(_, Else))), R) <=>
-    infer(S, _), infer_match_clauses(Cs, R), infer_else(Else, R).
+    RS = one(T), infer(S, RS),
+    infer_match_clauses(Cs, T, R), infer_else(Else, R).
 
-mc_nil @ infer_match_clauses([], _) <=> true.
-mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], R) <=>
-    bind_pattern(P), infer_body(B, R), infer_match_clauses(Cs, R).
+mc_nil @ infer_match_clauses([], _, _) <=> true.
+mc_cons @ infer_match_clauses([at(_, match_clause(P, B)) | Cs], T, R) <=>
+    type_pattern(P, T), infer_body(B, R), infer_match_clauses(Cs, T, R).
 
-pat_var @ bind_pattern(at(L, p_var(_))) <=> Tys = [_], local(L, Tys).
-pat_con @ bind_pattern(at(_, p_con(_, _, _, Ps))) <=> bind_patterns(Ps).
-pat_cons @ bind_pattern(at(_, p_cons(A, B))) <=> bind_pattern(A), bind_pattern(B).
-pat_pair @ bind_pattern(at(_, p_pair(A, B))) <=> bind_pattern(A), bind_pattern(B).
-pat_nil @ bind_pattern(at(_, p_nil)) <=> true.
-pat_wild @ bind_pattern(at(_, p_wild)) <=> true.
-pats_nil @ bind_patterns([]) <=> true.
-pats_cons @ bind_patterns([P | Ps]) <=> bind_pattern(P), bind_patterns(Ps).
+pat_con @ con_sig(M, C, S) \ type_pattern(at(L, p_con(_, M, C, Ps)), T) <=>
+    instance(S, F, L), con_pattern(F, T, Ps, L).
+pat_con_lost @ type_pattern(at(_, p_con(_, _, _, _)), _) <=>
+    panic("infer: a constructor pattern with no con_sig").
+pat_nil @ type_pattern(at(L, p_nil), T) <=> P = t_list(_), pat_unify(T, P, L).
+pat_cons @ type_pattern(at(L, p_cons(A, B)), T) <=>
+    P = t_list(E), pat_unify(T, P, L), type_pattern(A, E), type_pattern(B, P).
+pat_pair @ type_pattern(at(L, p_pair(A, B)), T) <=>
+    P = t_pair(X, Y), pat_unify(T, P, L), type_pattern(A, X), type_pattern(B, Y).
+pat_var @ type_pattern(at(L, p_var(_)), T) <=> local(L, [T]).
+pat_wild @ type_pattern(at(_, p_wild), _) <=> true.
+
+cp_fun @ con_pattern(t_fun(Fs, t_no_rest, one(Res)), T, Ps, L) <=>
+    pat_unify(T, Res, L), type_patterns(Ps, Fs).
+cp_lost @ con_pattern(_, _, _, _) <=> panic("infer: a con_sig that is not Fields → Type").
+
+tps_nil @ type_patterns([], []) <=> true.
+tps_cons @ type_patterns([P | Ps], [F | Fs]) <=>
+    type_pattern(P, F), type_patterns(Ps, Fs).
+tps_bad @ type_patterns(_, _) <=> panic("infer: pattern count differs from the fields").
+
+pu_ok @ pat_unify(E, A, _) <=> unifiable_with_occurs_check(E, A) | E = A.
+pu_bad @ pat_unify(E, A, L) <=> report(pat_mismatch_diag(L, E, A)).
 
 % (checker ast) lets these through only as bound values: see Note
 % [Where case-lambda goes] in (checker ast).
@@ -1947,7 +1995,9 @@ lost @ infer(_, _) <=> panic("infer: no rule for this form").
     (value_type_diag(loc, symbol, list(ty), tys_kind, ty) -> diag),
     (value_type_msg(symbol, list(string)) -> string),
     (shaped_test_diag(loc, symbol, list(ty), tys_kind) -> diag),
-    (special_value_diag(loc, symbol) -> diag).
+    (special_value_diag(loc, symbol) -> diag),
+    (pat_mismatch_diag(loc, ty, ty) -> diag),
+    (pat_mismatch_msg(list(string)) -> string).
 
 % [T] for each T.
 singles([]) -> [].
@@ -2411,3 +2461,11 @@ shaped_test_diag(L, Src, Tys, K) ->
 special_value_diag(L, Src) ->
     diag(error, L, special_value, cat([symbol_text(Src), " cannot be used as a value"]),
          []).
+
+% A pattern whose type Act does not fit the expected Exp.
+pat_mismatch_diag(L, Exp, Act) ->
+    diag(error, L, type_mismatch, pat_mismatch_msg(tys_text([Act, Exp])), []).
+
+pat_mismatch_msg([A, E]) ->
+    cat(["this pattern has type ", A, ", but ", E, " was expected"]).
+pat_mismatch_msg(_) -> panic("infer: pat_mismatch_msg wants two texts").

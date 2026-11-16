@@ -1,0 +1,7 @@
+tests/checker/fail/match-missing.sls:9:5: error: missing case: (sh:blue)
+tests/checker/fail/match-missing.sls:15:5: error: missing case: (sh:group (sh:blue) _)
+tests/checker/fail/match-missing.sls:25:5: error: missing case: ()
+tests/checker/fail/match-missing.sls:30:5: error: missing case: (cons _ _)
+tests/checker/fail/match-missing.sls:35:5: error: missing case: (cons (pair _ _) ())
+tests/checker/fail/match-missing.sls:41:5: error: missing case: (pair (sh:green) (sh:green))
+tests/checker/fail/match-missing.sls:47:5: error: missing case: (sh:node (sh:node _ _ _) _ _)

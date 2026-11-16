@@ -1,0 +1,9 @@
+tests/checker/fail/match-redundant.sls:10:7: error: this clause can never match: the clauses above cover it
+tests/checker/fail/match-redundant.sls:20:7: error: this clause can never match: the clauses above cover it
+tests/checker/fail/match-redundant.sls:26:7: error: this clause can never match: the clauses above cover it
+tests/checker/fail/match-redundant.sls:35:7: error: this clause can never match: the clauses above cover it
+tests/checker/fail/match-redundant.sls:36:7: error: this clause can never match: the clauses above cover it
+tests/checker/fail/match-redundant.sls:44:7: error: else is never used: the clauses above cover every case
+tests/checker/fail/match-redundant.sls:51:7: error: else is never used: the clauses above cover every case
+tests/checker/fail/match-redundant.sls:55:5: error: missing case: (sh:green)
+tests/checker/fail/match-redundant.sls:57:7: error: this clause can never match: the clauses above cover it

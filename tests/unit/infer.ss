@@ -1388,17 +1388,131 @@ the result of the or has type bool"))
 (check-equal! "top-level expression" '()
               (diags-of "(define x 1) (string-length \"a\")"))
 
-;;; Holes
+;;; Match
 
-(check-equal! "match: arms share the result, vars at depth" '("f : α → number")
-              (car (run-with real-facts "(chezscheme) (vhc std) (vhc match)"
-                             "(define (f xs)
-                                (match xs [() 0] [(cons x (cons (pair a b) _)) x]))"
-                             '(f))))
-(check-equal! "match: mixed arms"
-              '("2:39: this expression has type string, but number was expected")
-              (cadr (run-with real-facts "(chezscheme) (vhc match)"
-                              "(define (f xs) (match xs [() 0] [else \"a\"]))" '())))
+(define match-imports
+  "(chezscheme) (vhc std) (vhc match) (prefix (ychr ground-types shapes) sh:)")
+
+;; real-facts and the sample_core schema.
+(define core-facts
+  (append real-facts
+          (let-values ([(facts msgs)
+                        (schema->sigs (read-schema "build/gen" 'sample_core))])
+            facts)))
+
+(define core-imports
+  "(chezscheme) (vhc std) (vhc match) (prefix (ychr ground-types sample_core) core:)")
+
+;; The types of names with match-imports, and no diags.
+(define (match-types-of body names)
+  (let ([r (run-with real-facts match-imports body names)])
+    (unless (null? (cadr r)) (error 'match-types-of "diags" (cadr r)))
+    (car r)))
+
+;; The diags of body with match-imports.
+(define (match-diags-of body)
+  (cadr (run-with real-facts match-imports body '())))
+
+(check-equal! "match: constructors, nested" '("size : shapes:shape → number")
+              (match-types-of
+               "(define (size s)
+                  (match s
+                    [(sh:dot) 0]
+                    [(sh:circle (sh:point x _) r) (+ x r)]
+                    [(sh:square _ side) side]
+                    [(sh:rect _ w h) (* w h)]
+                    [(sh:group _ items) (length items)]))"
+               '(size)))
+(check-equal! "match: a var gets its field type"
+              '("2:56: this expression has type number, but string was expected")
+              (match-diags-of
+               "(define (f s) (match s [(sh:circle _ r) (string-length r)] [else 0]))"))
+(check-equal! "match: a parametric type"
+              '("vals : shapes:tree(α) → list(α)" "sum : shapes:tree(number) → number")
+              (match-types-of
+               "(define (vals t)
+                  (match t
+                    [(sh:leaf) '()]
+                    [(sh:node l v r) (append (vals l) (list v) (vals r))]))
+                (define (sum t)
+                  (match t [(sh:leaf) 0] [(sh:node l v r) (+ (sum l) v (sum r))]))"
+               '(vals sum)))
+(check-equal! "match: a list of pairs" '("keys : list(pair(α, β)) → list(α)")
+              (match-types-of
+               "(define (keys al)
+                  (match al [() '()] [(cons (pair k _) rest) (cons k (keys rest))]))"
+               '(keys)))
+(check-equal! "match: an opt field, tested" '("lam-name : sample_core:expr → string")
+              (car (run-with core-facts core-imports
+                             "(define (lam-name e)
+                                (match e
+                                  [(core:lam name _ _)
+                                   (if name (symbol->string name) \"\")]
+                                  [else \"\"]))"
+                             '(lam-name))))
+(check-equal! "match: an opt field, not tested"
+              '("3:77: this expression has type opt(symbol), but symbol was expected")
+              (cadr (run-with core-facts core-imports
+                              "(define (f e)
+                                 (match e [(core:lam n _ _) (symbol->string n)]
+                                   [else \"\"]))"
+                              '())))
+(check-equal! "match: () then a constructor"
+              '("2:32: this pattern has type shapes:shape, but list(α) was expected")
+              (match-diags-of "(define (f x) (match x [() 0] [(sh:dot) 1]))"))
+(check-equal! "match: a list pattern on a point"
+              '("2:41: this pattern has type list(α), but shapes:point was expected")
+              (match-diags-of "(define (f) (match (sh:make-point 1 2) [(cons a _) a]))"))
+(check-equal! "match: a sub-pattern of the wrong type, vars still bound"
+              '("2:38: this pattern has type list(α), but number was expected")
+              (match-diags-of
+               "(define (f s) (match s [(sh:circle c ()) (sh:point-x c)] [else 1]))"))
+(check-equal! "match: arms of two types"
+              '("2:43: this expression has type string, but number was expected")
+              (match-diags-of "(define (f s) (match s [(sh:dot) 0] [else \"a\"]))"))
+(check-equal! "match: a tested subject" '("f : opt(list(number)) → number")
+              (match-types-of "(define (f ps) (if ps (match ps [() 0] [(cons x _) x]) 0))"
+                              '(f)))
+(check-equal! "match: a pattern var, tested" '("g : list(opt(number)) → number")
+              (match-types-of
+               "(define (g ps) (match ps [(cons x _) (if x (+ x 1) 0)] [() 0]))" '(g)))
+(check-equal! "match: two families on one subject"
+              (list (string-append "2:38: this pattern has type sample_core:expr,"
+                                   " but shapes:shape was expected"))
+              (cadr (run-with
+                     core-facts
+                     (string-append match-imports
+                                    " (prefix (ychr ground-types sample_core) core:)")
+                     "(define (f x) (match x [(sh:dot) 0] [(core:lit v) 1]))"
+                     '())))
+(check-equal! "match: a pair subject" '("f : () → number")
+              (match-types-of
+               "(define (f) (match (pair 1 \"a\") [(pair a b) (+ a (string-length b))]))"
+               '(f)))
+(check-equal! "match: cons on a pair"
+              (list (string-append "2:34: this pattern has type list(α),"
+                                   " but pair(number, string) was expected"))
+              (match-diags-of "(define (g) (match (pair 1 \"a\") [(cons a b) a]))"))
+(check-equal! "match: a pattern var shadows a parameter"
+              '("f : shapes:shape string → number")
+              (match-types-of
+               "(define (f s r)
+                  (match s [(sh:circle _ r) (+ r 1)] [else (string-length r)]))"
+               '(f)))
+(check-equal! "match: a tested subject, a constructor first"
+              '("f : opt(shapes:shape) → number")
+              (match-types-of "(define (f e) (if e (match e [(sh:dot) 0] [else 1]) 2))"
+                              '(f)))
+(check-equal! "match: an opt subject"
+              '("3:71: this pattern has type list(α), but opt(symbol) was expected")
+              (cadr (run-with core-facts core-imports
+                              "(define (f e)
+                                 (match e [(core:lam n _ _) (match n [() 0] [else 1])]
+                                   [else 2]))"
+                              '())))
+(check-equal! "match: set! of a pattern var" '("h : list(number) → number")
+              (match-types-of
+               "(define (h ps) (match ps [(cons x _) (set! x 1) x] [() 0]))" '(h)))
 
 ;;; Argument counts
 

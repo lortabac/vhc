@@ -186,39 +186,47 @@
 
 ;;; Wrong number of fields
 
-;; Passes if thunk raises the arity error for constructor.
-(define (check-arity-error! name constructor thunk)
-  (let ([e (raised thunk)])
-    (check! name (and (assertion-violation? e)
-                      (eq? 'match (condition-who e))
-                      (contains? (message-of e) "wrong number of fields")
-                      (contains? (message-of e) constructor)))))
+;; The checker checks the count (D151), so match has no runtime guard.
+;; See Note [match expansion].
 
-(check-arity-error! "too many fields" "sh:circle"
-                    (lambda ()
-                      (match (sh:make-circle (point 0 0) 1)
-                        [(sh:circle a b c) a])))
+;; The names of the symbols in x, a tree of pairs and vectors. Names,
+;; not symbols: expand gives library ids as gensyms.
+(define (symbol-names x)
+  (cond
+    [(symbol? x) (list (symbol->string x))]
+    [(pair? x) (append (symbol-names (car x)) (symbol-names (cdr x)))]
+    [(vector? x) (symbol-names (vector->list x))]
+    [else '()]))
 
-(check-arity-error! "too few fields" "sh:rect"
-                    (lambda ()
-                      (match (sh:make-rect (point 0 0) 1 2)
-                        [(sh:rect a b) a])))
+(let ([names (symbol-names
+              (expand '(lambda (s)
+                         (match s
+                           [(sh:dot) 0]
+                           [(sh:circle _ r) r]
+                           [(sh:wide a b c d e f g h i) i]))
+                      (environment '(chezscheme) '(vhc match)
+                                   '(prefix (ychr ground-types shapes) sh:))))])
+  (check! "expansion reads with term-arg" (and (member "term-arg" names) #t))
+  (check! "expansion has no term-arity" (not (member "term-arity" names)))
+  (check! "expansion has no assertion-violation"
+          (not (member "assertion-violation" names))))
 
-(check-arity-error! "fields on a nullary" "sh:dot"
-                    (lambda () (match sh:dot [(sh:dot x) x])))
-
-(check-arity-error! "too few fields, more than 8" "sh:wide"
-                    (lambda ()
-                      (match (sh:make-wide 1 2 3 4 5 6 7 8 9)
-                        [(sh:wide a b c d e f g h) a])))
-
-(check-arity-error! "no fields on an n-ary" "sh:circle"
-                    (lambda () (match (sh:make-circle (point 0 0) 1) [(sh:circle) 'c])))
-
-(check-arity-error! "nested" "sh:point"
-                    (lambda ()
-                      (match (sh:make-circle (point 0 0) 1)
-                        [(sh:circle (sh:point x) r) r])))
+;; What a wrong count does in unchecked code.
+(check-equal! "too few fields: matches, the rest ignored" 1
+              (match (sh:make-rect (point 0 0) 1 2) [(sh:rect _ w) w]))
+(check-equal! "no fields on an n-ary: matches" 'c
+              (match (sh:make-circle (point 0 0) 1) [(sh:circle) 'c]))
+(check-equal! "an extra _ reads nothing" 'd
+              (match sh:dot [(sh:dot _) 'd]))
+(check! "too many fields: the last one again"
+        (match (sh:make-circle (point 0 0) 1) [(sh:circle _ r x) (eq? r x)]))
+(check! "too many fields, more than 8: Chez raises"
+        (assertion-violation?
+         (raised (lambda ()
+                   (match (sh:make-wide 1 2 3 4 5 6 7 8 9)
+                     [(sh:wide a b c d e f g h i j) j])))))
+(check! "a field of a nullary: Chez raises"
+        (assertion-violation? (raised (lambda () (match sh:dot [(sh:dot x) x])))))
 
 ;;; The scrutinee
 
@@ -249,7 +257,7 @@
 (check-equal! "local names don't change match" '(1 2 3)
               (let ([v 'v] [t 't] [next 'next] [car 'car] [cdr 'cdr]
                     [null? 'null?] [pair? 'pair?] [term-arg 'term-arg]
-                    [term-arity 'term-arity] [error 'error] [symbol? 'symbol?])
+                    [error 'error])
                 (match (list (point 1 2) 3)
                   [() 'empty]
                   [(cons (sh:point x y) (cons z ())) (list x y z)])))

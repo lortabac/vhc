@@ -4,7 +4,7 @@
     ;; Reading
     schema-path read-schema
     ;; Names
-    schema-value-names schema-ctor-names
+    schema-value-names schema-ctor-names schema-ctor-family schema-ctor-arity
     ;; Types
     schema->sigs builtin-type builtin-type-name? split-qualified)
   (import (chezscheme)
@@ -71,6 +71,31 @@
                      (append (map cs:schema_ctor-name ctors) acc)]))
                 '()
                 (cs:schema-types sc)))
+
+  ;; The constructors of the type that constructor c is in, in schema
+  ;; order. Callers only ask for a constructor that sc has (scope found
+  ;; it there), so a missing one is a bug and we raise, like for a bad
+  ;; schema (Note [Generated names]).
+  (define (schema-ctor-family sc c)
+    (let loop ([ts (cs:schema-types sc)])
+      (match ts
+        [() (error 'schema-ctor-family "no such constructor" c)]
+        [(cons t rest)
+         (match t
+           [(cs:st_opaque _ _) (loop rest)]
+           [(cs:st_algebraic _ _ ctors)
+            (if (exists (lambda (x) (eq? (cs:schema_ctor-name x) c)) ctors)
+                ctors
+                (loop rest))])])))
+
+  ;; The number of fields of constructor c in sc. Raises when sc has no
+  ;; c (see schema-ctor-family).
+  (define (schema-ctor-arity sc c)
+    (let ([x (find (lambda (x) (eq? (cs:schema_ctor-name x) c))
+                   (schema-ctor-family sc c))])
+      (if x
+          (length (cs:schema_ctor-fields x))
+          (error 'schema-ctor-arity "no such constructor" c))))
 
   ;;; Names
 

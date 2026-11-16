@@ -1,0 +1,20 @@
+% The patterns of (checker exhaust): a match pattern as the
+% exhaustiveness check sees it. Only the generated library is used: no
+% rules.
+:- module(xpat, [type(ckey/0), type(xpat/0), type(xctor/0)]).
+:- use_module(scheme).
+
+% Which constructor. k_con is a constructor of a schema, by module and
+% name (as in sx's p_con). k_nil and k_cons are () and cons of a list,
+% k_pair is pair.
+:- chr_type ckey ---> k_con(module :: symbol, con :: symbol)
+                    ; k_nil
+                    ; k_cons
+                    ; k_pair.
+
+% A pattern. Variables and _ are both x_wild.
+:- chr_type xpat ---> x_wild
+                    ; x_con(key :: ckey, args :: list(xpat)).
+
+% A constructor of a family, with its number of fields.
+:- chr_type xctor ---> xctor(key :: ckey, arity :: int).

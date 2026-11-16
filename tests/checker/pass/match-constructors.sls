@@ -1,6 +1,6 @@
 ;;; match on constructors, and an else in a match (on purpose: it is
-;;; here to be covered). match is a hole for now, so this types; it
-;;; must still type once match is typed.
+;;; here to be covered). The else stands for the two other colors,
+;;; green and blue.
 (library (tests checker pass match-constructors)
   (export shape-size color-name)
   (import (chezscheme)

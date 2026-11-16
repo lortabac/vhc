@@ -1539,27 +1539,48 @@
              (let* ([ps (parse-each! (lambda (s) (pattern! ctx env s)) args)]
                     [c (scope-con (ctx-sc ctx) name)])
                (cond
-                 [c (if ps
-                        (some (at loc (sx:make-p_con name (scope:con-module c)
-                                                     (scope:con-name c) ps)))
-                        none)]
+                 [c (let ([n (scope-con-arity (ctx-sc ctx) c)]
+                          [got (length args)])
+                      (cond
+                        [(not (= n got))
+                         (bad-pattern! ctx loc (arity-message name n got))]
+                        [ps (some (at loc (sx:make-p_con name (scope:con-module c)
+                                                         (scope:con-name c) ps)))]
+                        [else none]))]
                  [(keyword-is? ctx env head 'cons)
-                  (two-patterns! ctx loc ps sx:make-p_cons)]
+                  (two-patterns! ctx loc (length args) ps sx:make-p_cons)]
                  [(bound-to? ctx env head sx:o_std? 'pair)
-                  (two-patterns! ctx loc ps sx:make-p_pair)]
+                  (two-patterns! ctx loc (length args) ps sx:make-p_pair)]
                  [else
                   (bad-pattern! ctx (syn:syn-loc head)
                                 (format "~s is not a constructor" name))]))
              (bad-pattern! ctx loc "expected a pattern: (C P ...)")))]))
 
-  ;; (cons P Q) or (pair P Q), built with ctor. ps: the sub-patterns, or
-  ;; none when one is bad.
-  (define (two-patterns! ctx loc ps ctor)
-    (if ps
-        (match ps
-          [(cons p (cons q ())) (some (at loc (ctor p q)))]
-          [else (bad-pattern! ctx loc "cons and pair take two patterns")])
-        none))
+  ;; The error for a pattern of the constructor name with got
+  ;; sub-patterns, when it takes n fields: "sh:point takes 2 fields,
+  ;; but the pattern has 1".
+  (define (arity-message name n got)
+    (format "~s takes ~a, but the pattern has ~a" name (fields-text n)
+            (if (= got 0) "none" (number->string got))))
+
+  ;; "no fields", "1 field", "2 fields".
+  (define (fields-text n)
+    (cond
+      [(= n 0) "no fields"]
+      [(= n 1) "1 field"]
+      [else (format "~a fields" n)]))
+
+  ;; (cons P Q) or (pair P Q), built with ctor. got: the number of
+  ;; sub-patterns. ps: the sub-patterns, or none when one is bad. A
+  ;; wrong count is reported even when a sub-pattern is bad, as for a
+  ;; constructor.
+  (define (two-patterns! ctx loc got ps ctor)
+    (cond
+      [(not (= got 2)) (bad-pattern! ctx loc "cons and pair take two patterns")]
+      [ps (match ps
+            [(cons p (cons q ())) (some (at loc (ctor p q)))]
+            [else (error 'two-patterns! "not two patterns" ps)])]
+      [else none]))
 
   ;; The variables of the pattern p, in order.
   (define (pattern-vars p)

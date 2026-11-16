@@ -22,6 +22,7 @@
           (checker ast)
           (checker util)
           (checker session)
+          (only (checker matches) match-diags)
           (only (checker scc) library-groups)
           (only (checker sigs) origin-sigs origin-special? special-fact)
           (prefix (ychr ground-types sx) sx:)
@@ -168,6 +169,9 @@
 
   Two source names for one binding give the same fact twice. Harmless.
 
+  After the session, match-diags adds the diags of the match checks
+  (Note [Match checks] in (checker matches)). They count as type diags.
+
   At most max-type-diags diags per unit, the first by position. When
   some are cut, a warning says how many.
   |#
@@ -206,7 +210,9 @@
                        [(type-diags iface)
                         (check-library lib (library-groups lib) facts)])
            (hashtable-set! ifaces (sx:at-node (scope:header-name h)) iface)
-           (cap-diags (sort-diags type-diags)))])))
+           (cap-diags
+            (sort-diags
+             (append type-diags (match-diags (unit-scope u) lib type-diags)))))])))
 
   ;; The files of the error diags, as a set.
   (define (error-files diags)
