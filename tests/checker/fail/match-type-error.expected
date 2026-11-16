@@ -1,0 +1,2 @@
+tests/checker/fail/match-type-error.sls:11:8: error: this pattern has type list(α), but shapes:color was expected
+tests/checker/fail/match-type-error.sls:17:19: error: this pattern has type list(α), but shapes:point was expected

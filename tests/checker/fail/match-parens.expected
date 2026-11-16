@@ -1,0 +1,3 @@
+tests/checker/fail/match-parens.sls:10:18: error: sh:red can't be bound: it is a constructor
+tests/checker/fail/match-parens.sls:16:8: error: expected (C P ...) or else
+tests/checker/fail/match-parens.sls:22:8: error: sh:circle takes 2 fields, but the pattern has 1

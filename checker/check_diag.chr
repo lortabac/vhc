@@ -49,7 +49,11 @@
                     ; bad_unquote
                     ; bad_value_of
                     ; special_value
-                    ; too_many_errors.
+                    ; too_many_errors
+                    % match checks, after typing
+                    ; missing_case
+                    ; redundant_clause
+                    ; redundant_else.
 
 % A second place that helps explain a diag, like "first used here".
 :- chr_type note ---> note(loc :: loc, message :: string).

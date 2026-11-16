@@ -57,6 +57,9 @@
     [(has? "apply of ") "bad_apply"]
     [(has? "set! of ") "bad_set"]
     [(has? "more type error") "too_many_errors"]
+    [(has? "missing case: ") "missing_case"]
+    [(has? "this clause can never match") "redundant_clause"]
+    [(has? "else is never used") "redundant_else"]
     [else #f]))
 
 ;; Adds 1 to the count of key in the alist counts, and returns counts.
@@ -129,7 +132,10 @@
     ("no signature of f has type α → α: it has number → number" . "bad_value_of")
     ("values cannot be used as a value" . "special_value")
     ("3 more type errors not shown" . "too_many_errors")
-    ("1 more type error not shown" . "too_many_errors")))
+    ("1 more type error not shown" . "too_many_errors")
+    ("missing case: (core:app (core:ref _ _) _)" . "missing_case")
+    ("this clause can never match: the clauses above cover it" . "redundant_clause")
+    ("else is never used: the clauses above cover every case" . "redundant_else")))
 
 (for-each (lambda (p)
             (check-equal! (string-append "self-typing: kind of " (car p))

@@ -1,0 +1,6 @@
+area : shapes:shape → number
+color-code : shapes:color → number
+first-key : list(pair(number, α)) → number
+sum : list(number) → number
+depth : shapes:tree(α) → number
+swap : pair(α, β) → pair(β, α)
