@@ -210,7 +210,12 @@
 (check-bad! "* not last" "* must come once" "(f (number * string) -> void)")
 (check-bad! "values as a param" "values only as a result" "(f ((values a b)) -> void)")
 (check-bad! "bare values" "values is not a type" "(f (values) -> void)")
+(check-bad! "keyword with args" "opaque is not a type" "(f ((opaque a)) -> void)")
+(check-bad! "unknown type with args" "unknown type foo" "(f ((foo a)) -> void)")
+(check-bad! "not a type" "not a type in (f (1) -> void)" "(f (1) -> void)")
 (check-bad! "values of one" "(values T) with one type" "(f () -> (values a))")
+(check-bad! "empty entry" "not (NAME : TYPE) or (NAME (PARAM ...) -> RESULT ...) in ()"
+            "()")
 (check-bad! "value with no type" "not (NAME : TYPE)" "(v :)")
 (check-bad! "no signature" "not (NAME : TYPE)" "(f)")
 (check-bad! "no arrow" "not (PARAM ...) -> RESULT" "(f (a) a)")

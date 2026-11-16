@@ -276,14 +276,22 @@
 
   ;; Raises: the entry of cx is bad at s.
   (define (bad cx s what)
-    (raise-at (cx-path cx) (syn:syn-loc s)
-              (format "~a in ~s" what (syn:syn-datum (cx-entry cx)))))
+    (error 'read-sig-tables (bad-text cx s what)))
 
-  ;; Raises with "path:line:col: what". The text is the message as is,
-  ;; never a format string, so a ~ in it is fine.
+  ;; The message of bad. A function that raises can't be an arm next to
+  ;; a values (spec §2.3), so those arms call error with this.
+  (define (bad-text cx s what)
+    (at-text (cx-path cx) (syn:syn-loc s)
+             (format "~a in ~s" what (syn:syn-datum (cx-entry cx)))))
+
+  ;; Raises with "path:line:col: what".
   (define (raise-at path loc what)
-    (error 'read-sig-tables
-           (format "~a:~a:~a: ~a" path (sx:loc-line loc) (sx:loc-col loc) what)))
+    (error 'read-sig-tables (at-text path loc what)))
+
+  ;; "path:line:col: what". what is used as is, never as a format
+  ;; string, so a ~ in it is fine.
+  (define (at-text path loc what)
+    (format "~a:~a:~a: ~a" path (sx:loc-line loc) (sx:loc-col loc) what))
 
   ;; The name and the types of the entry of cx. Two values.
   (define (parse-entry cx)
@@ -298,13 +306,18 @@
                     [(cons type-s ())
                      (let-values ([(t env) (parse-type cx type-s '())])
                        (values name (list t)))]
-                    [else (bad-shape cx)])
+                    [else (error 'read-sig-tables (bad-shape-text cx))])
                   (values name (parse-sigs cx rest '())))]
-             [() (bad-shape cx)]))]
-        [() (bad-shape cx)])))
+             [() (error 'read-sig-tables (bad-shape-text cx))]))]
+        [() (error 'read-sig-tables (bad-shape-text cx))])))
 
+  ;; Raises: the entry of cx has the wrong shape.
   (define (bad-shape cx)
-    (bad cx (cx-entry cx) "not (NAME : TYPE) or (NAME (PARAM ...) -> RESULT ...)"))
+    (error 'read-sig-tables (bad-shape-text cx)))
+
+  ;; The message of bad-shape.
+  (define (bad-shape-text cx)
+    (bad-text cx (cx-entry cx) "not (NAME : TYPE) or (NAME (PARAM ...) -> RESULT ...)"))
 
   ;; The SIGs of rest: (PARAM ...) -> RESULT, again and again. arities:
   ;; the arities of the SIGs before.
@@ -342,9 +355,11 @@
             [(cons last (cons r before))
              (if (and (star? last) (not (star? r)) (not (exists star? before)))
                  (values (reverse before) (some r))
-                 (bad cx star "* must come once, after the last parameter"))]
-            [else (bad cx star "* must come once, after the last parameter")])
+                 (error 'read-sig-tables (bad-text cx star bad-star-message)))]
+            [else (error 'read-sig-tables (bad-text cx star bad-star-message))])
           (values ps none))))
+
+  (define bad-star-message "* must come once, after the last parameter")
 
   (define (star? s) (symbol-is? s '*))
 
@@ -381,7 +396,9 @@
         [(not types)
          (let-values ([(t env1) (parse-type cx s env)])
            (values (ty:make-one t) env1))]
-        [(= (length types) 1) (bad cx s "(values T) with one type: write T")]
+        [(= (length types) 1)
+         (error 'read-sig-tables
+                (bad-text cx s "(values T) with one type: write T"))]
         [else
          (let-values ([(ts env1) (parse-types cx types env)])
            (values (ty:make-many ts) env1))])))
@@ -392,7 +409,7 @@
       (cond
         [sym (parse-name cx s sym env)]
         [(and items (pair? items)) (parse-applied cx s (car items) (cdr items) env)]
-        [else (bad cx s "not a type")])))
+        [else (error 'read-sig-tables (bad-text cx s "not a type"))])))
 
   ;; A bare name: a variable, a built-in, an opaque or M:T.
   (define (parse-name cx s sym env)
@@ -407,26 +424,36 @@
                (let ([n (length env)])
                  (values (ty:make-t_gen n) (cons (pair sym n) env)))))]
         [builtin (values builtin env)]
-        [(builtin-type-name? sym) (bad cx s (format "~a needs arguments" sym))]
-        [(keyword? sym) (bad cx s (format "~a is not a type" sym))]
+        [(builtin-type-name? sym)
+         (error 'read-sig-tables (bad-text cx s (format "~a needs arguments" sym)))]
+        [(keyword? sym)
+         (error 'read-sig-tables (bad-text cx s (format "~a is not a type" sym)))]
         [opq (values opq env)]
         [q (values (ty:make-t_con (fst q) (snd q) '()) env)]
-        [else (bad cx s (format "unknown type ~a" sym))])))
+        [else (error 'read-sig-tables
+                     (bad-text cx s (format "unknown type ~a" sym)))])))
 
   ;; (head arg ...): fun, a built-in or M:T, with at least one arg.
   (define (parse-applied cx s head args env)
     (let ([sym (or (syn-symbol head) (bad cx s "not a type"))])
       (cond
         [(eq? sym 'fun) (parse-fun-type cx s args env)]
-        [(eq? sym 'values) (bad cx s "values only as a result")]
-        [(type-var? sym) (bad cx s "a type variable takes no arguments")]
-        [(keyword? sym) (bad cx s (format "~a is not a type" sym))]
+        [(eq? sym 'values)
+         (error 'read-sig-tables (bad-text cx s "values only as a result"))]
+        [(type-var? sym)
+         (error 'read-sig-tables
+                (bad-text cx s "a type variable takes no arguments"))]
+        [(keyword? sym)
+         (error 'read-sig-tables (bad-text cx s (format "~a is not a type" sym)))]
         [(some? (hashtable-lookup (cx-opaques cx) sym))
-         (bad cx s (format "~a takes no arguments" sym))]
+         (error 'read-sig-tables
+                (bad-text cx s (format "~a takes no arguments" sym)))]
         [(and (null? args) (some? (split-qualified sym)))
-         (bad cx s (format "(~a) with no arguments: write ~a" sym sym))]
+         (error 'read-sig-tables
+                (bad-text cx s (format "(~a) with no arguments: write ~a" sym sym)))]
         [(and (null? args) (some? (builtin-type sym '())))
-         (bad cx s (format "~a takes no arguments" sym))]
+         (error 'read-sig-tables
+                (bad-text cx s (format "~a takes no arguments" sym)))]
         [else
          (let-values ([(ts env1) (parse-types cx args env)])
            (let ([builtin (builtin-type sym ts)]
@@ -434,11 +461,14 @@
              (cond
                [builtin (values builtin env1)]
                [(some? (builtin-type sym '()))
-                (bad cx s (format "~a takes no arguments" sym))]
+                (error 'read-sig-tables
+                       (bad-text cx s (format "~a takes no arguments" sym)))]
                [(builtin-type-name? sym)
-                (bad cx s (format "wrong number of arguments for ~a" sym))]
+                (error 'read-sig-tables
+                       (bad-text cx s (format "wrong number of arguments for ~a" sym)))]
                [q (values (ty:make-t_con (fst q) (snd q) ts) env1)]
-               [else (bad cx s (format "unknown type ~a" sym))])))])))
+               [else (error 'read-sig-tables
+                            (bad-text cx s (format "unknown type ~a" sym)))])))])))
 
   ;; (fun (PARAM ...) RESULT), args the part after fun.
   (define (parse-fun-type cx s args env)
@@ -447,7 +477,8 @@
        (let ([ps (or (syn-items params-s) (bad cx s "not (fun (PARAM ...) RESULT)"))])
          (let-values ([(fixed rest-s) (split-rest cx ps)])
            (parse-fun cx fixed rest-s res-s env)))]
-      [else (bad cx s "not (fun (PARAM ...) RESULT)")]))
+      [else (error 'read-sig-tables
+                   (bad-text cx s "not (fun (PARAM ...) RESULT)"))]))
 
   ;; Is sym one lower case letter?
   (define (type-var? sym)

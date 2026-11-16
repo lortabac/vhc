@@ -253,10 +253,9 @@
       (match xs
         [() (if ok? (some (reverse acc)) none)]
         [(cons x more)
-         (let ([r (f x)])
-           (if r
-               (loop more (cons r acc) ok?)
-               (loop more acc #f)))])))
+         (cond
+           [(f x) => (lambda (r) (loop more (cons r acc) ok?))]
+           [else (loop more acc #f)])])))
 
   ;; Each of the syns xs, parsed with parse in env.
   (define (parse-inits! parse ctx env xs)
@@ -804,7 +803,7 @@
         [()
          (let ([t (if tail
                       (qq! ctx env tail)
-                      (some (at (syn:syn-loc s) (sx:make-qq_datum '()))))])
+                      (some (at (syn:syn-loc s) (sx:make-qq_datum `()))))])
            (if (and ok? t) (qq-close s (reverse acc) t) none))]
         [(cons x more)
          (let ([loc (syn:syn-loc x)])
