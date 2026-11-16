@@ -1,7 +1,7 @@
 ;;; Types the checker's own code and the sample: bin/vhc-check checker
 ;;; tests/sample, with types. It must not crash, and each diag must
 ;;; have a known kind. The number of type diags is only printed, never
-;;; checked: the checker's own code still has type errors.
+;;; checked.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 ;; The text after the first occurrence of sub in str, or #f.
@@ -162,7 +162,6 @@
     (check! "self-typing: status 0 or 1" (and (memv status '(0 1)) #t))
     (check-equal! "self-typing: no stdout" "" out)
     (check! "self-typing: no internal error" (not (contains? err "vhc-check: ")))
-    (check! "self-typing: some diags" (pair? errors))
     (check! "self-typing: every diag has a known kind"
             (not (exists (lambda (p) (contains? (car p) "unknown: ")) kinds)))
     (printf "self-typing: ~a errors, ~a warnings\n" (length errors) (length warnings))

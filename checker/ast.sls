@@ -560,9 +560,8 @@
             (bad-form! ctx loc "a curried define is not supported")]
            [(not name) (bad-form! ctx loc define-usage)]
            [else
-            (let ([e (parse-lambda-like! ctx env loc (formals-of! ctx params tail) more
-                                         sx:make-e_lambda)])
-              (if e (some (at loc (sx:make-bind name e))) none))]))]
+            (let ([p (parse-lambda-like! ctx env loc (formals-of! ctx params tail) more)])
+              (if p (some (at loc (sx:make-bind name (lambda-at loc p)))) none))]))]
       [() (bad-form! ctx loc define-usage)]))
 
   ;; A body in env: defines first, then one or more expressions. loc is
@@ -781,19 +780,27 @@
         [(cons head args)
          (cond
            [(keyword-is? ctx env head 'unquote)
-            (qq-expr! ctx env loc 'unquote args sx:make-qq_unquote)]
+            (cond
+              [(qq-expr! ctx env loc 'unquote args)
+               => (lambda (e) (some (unquote-at loc e)))]
+              [else none])]
            [(keyword-is? ctx env head 'unquote-splicing)
             (bad-qq! ctx loc ",@ must be an item of a list")]
            [else (qq-items! ctx env s items none)])])))
 
-  ;; (kw EXPR) at loc, where args come after kw (unquote or
-  ;; unquote-splicing), built with ctor.
-  (define (qq-expr! ctx env loc kw args ctor)
+  ;; The EXPR of (kw EXPR) at loc, where args come after kw (unquote
+  ;; or unquote-splicing).
+  (define (qq-expr! ctx env loc kw args)
     (match args
-      [(cons x ())
-       (let ([e (parse-expr! ctx env x)])
-         (if e (some (at loc (ctor e))) none))]
+      [(cons x ()) (parse-expr! ctx env x)]
       [else (bad-qq! ctx loc (format "expected (~s EXPR)" kw))]))
+
+  ;; ,e and ,@e at loc.
+  (define (unquote-at loc e)
+    (at loc (sx:make-qq_unquote e)))
+
+  (define (splice-at loc e)
+    (at loc (sx:make-qq_splice e)))
 
   ;; The list template s from its items. tail: the syn after the dot,
   ;; or none.
@@ -809,9 +816,11 @@
          (let ([loc (syn:syn-loc x)])
            (cond
              [(keyword-is? ctx env x 'unquote)
-              (let ([t (if tail
-                           (bad-qq! ctx loc "expected (unquote EXPR)")
-                           (qq-expr! ctx env loc 'unquote more sx:make-qq_unquote))])
+              (let ([t (cond
+                         [tail (bad-qq! ctx loc "expected (unquote EXPR)")]
+                         [(qq-expr! ctx env loc 'unquote more)
+                          => (lambda (e) (some (unquote-at loc e)))]
+                         [else none])])
                 (if (and ok? t) (qq-close s (reverse acc) t) none))]
              [(keyword-is? ctx env x 'unquote-splicing)
               (bad-qq! ctx loc ",@ after a dot is not supported: write (a ,@xs)")]
@@ -827,7 +836,10 @@
   (define (qq-item! ctx env x)
     (let ([loc (syn:syn-loc x)])
       (if (clause-is? ctx env x 'unquote-splicing)
-          (qq-expr! ctx env loc 'unquote-splicing (items-after-head x) sx:make-qq_splice)
+          (cond
+            [(qq-expr! ctx env loc 'unquote-splicing (items-after-head x))
+             => (lambda (e) (some (splice-at loc e)))]
+            [else none])
           (let ([t (qq! ctx env x)])
             (if t (some (at loc (sx:make-qq_elem t))) none)))))
 
@@ -970,20 +982,25 @@
       [(sx:no_rest) (sx:formals-fixed f)]
       [(sx:rest a) (append (sx:formals-fixed f) (list a))]))
 
-  ;; ctor of the formals f and the body items, at loc. For lambda, a
-  ;; case-lambda clause and (define (f ...) ...). none when f is none.
-  (define (parse-lambda-like! ctx env loc f items ctor)
+  ;; The formals f and the parsed body items, as a pair. For lambda, a
+  ;; case-lambda clause and (define (f ...) ...). loc is the form's.
+  ;; none when f is none.
+  (define (parse-lambda-like! ctx env loc f items)
     (cond
       [(not f) none]
       [else
        (let ([body (parse-body! ctx (bind-group! ctx env (formals-names f)) loc items)])
-         (if body (some (at loc (ctor f body))) none))]))
+         (if body (some (pair f body)) none))]))
+
+  ;; A lambda at loc, from what parse-lambda-like! gives.
+  (define (lambda-at loc p)
+    (at loc (sx:make-e_lambda (fst p) (snd p))))
 
   (define (parse-lambda! ctx env loc args)
     (match args
       [(cons formals-s more)
-       (parse-lambda-like! ctx env loc (parse-formals! ctx formals-s) more
-                           sx:make-e_lambda)]
+       (let ([p (parse-lambda-like! ctx env loc (parse-formals! ctx formals-s) more)])
+         (if p (some (lambda-at loc p)) none))]
       [() (bad-form! ctx loc lambda-usage)]))
 
   (define (parse-case-lambda! ctx env loc args)
@@ -997,8 +1014,8 @@
     (let ([loc (syn:syn-loc c)])
       (match (items-or-nil c)
         [(cons formals-s more)
-         (parse-lambda-like! ctx env loc (parse-formals! ctx formals-s) more
-                             sx:make-lambda_clause)]
+         (let ([p (parse-lambda-like! ctx env loc (parse-formals! ctx formals-s) more)])
+           (if p (some (at loc (sx:make-lambda_clause (fst p) (snd p)))) none))]
         [() (bad-form! ctx loc case-lambda-usage)])))
 
   ;;; let forms
@@ -1061,30 +1078,31 @@
     (append-lists (map (lambda (b) (formals-names (binding-formals b))) bs)))
 
   ;; let and let-values: the inits, parsed with parse, don't see the
-  ;; names. The names are one group. bind-of builds a binding, ctor the
-  ;; form.
-  (define (parse-group! ctx env loc bs items parse bind-of ctor)
+  ;; names. The names are one group. Gives a pair: the inits, one per
+  ;; binding of bs, and the body.
+  (define (parse-group! ctx env loc bs items parse)
     (let* ([inits (parse-inits! parse ctx env (map binding-init bs))]
            [inner (bind-group! ctx env (group-names bs))]
            [body (parse-body! ctx inner loc items)])
       (if (and inits body)
-          (some (at loc (ctor (map bind-of bs inits) body)))
+          (some (pair inits body))
           none)))
 
-  ;; let* and let*-values: each init sees the names before it.
-  (define (parse-sequence! ctx env loc bs items parse bind-of ctor)
+  ;; let* and let*-values: each init sees the names before it. Gives
+  ;; the same as parse-group!.
+  (define (parse-sequence! ctx env loc bs items parse)
     (let loop ([bs bs] [env env] [acc '()] [ok? #t])
       (match bs
         [()
          (let ([body (parse-body! ctx env loc items)])
            (if (and ok? body)
-               (some (at loc (ctor (reverse acc) body)))
+               (some (pair (reverse acc) body))
                none))]
         [(cons b more)
          (let* ([e (parse ctx env (binding-init b))]
                 [inner (bind-group! ctx env (formals-names (binding-formals b)))])
            (if e
-               (loop more inner (cons (bind-of b e) acc) ok?)
+               (loop more inner (cons e acc) ok?)
                (loop more inner acc #f)))])))
 
   ;; let or named let.
@@ -1128,17 +1146,27 @@
            [else
             (case f
               [(let)
-               (parse-group! ctx env loc bs items parse-bound-value! bind-at
-                             sx:make-e_let)]
+               (let ([p (parse-group! ctx env loc bs items parse-bound-value!)])
+                 (if p
+                     (some (at loc (sx:make-e_let (map bind-at bs (fst p)) (snd p))))
+                     none))]
               [(let-values)
-               (parse-group! ctx env loc bs items parse-expr! vbind-at
-                             sx:make-e_let_values)]
+               (let ([p (parse-group! ctx env loc bs items parse-expr!)])
+                 (if p
+                     (some (at loc (sx:make-e_let_values (map vbind-at bs (fst p))
+                                                         (snd p))))
+                     none))]
               [(let*)
-               (parse-sequence! ctx env loc bs items parse-bound-value! bind-at
-                                sx:make-e_let_star)]
+               (let ([p (parse-sequence! ctx env loc bs items parse-bound-value!)])
+                 (if p
+                     (some (at loc (sx:make-e_let_star (map bind-at bs (fst p)) (snd p))))
+                     none))]
               [(let*-values)
-               (parse-sequence! ctx env loc bs items parse-expr! vbind-at
-                                sx:make-e_let_star_values)]
+               (let ([p (parse-sequence! ctx env loc bs items parse-expr!)])
+                 (if p
+                     (some (at loc (sx:make-e_let_star_values (map vbind-at bs (fst p))
+                                                              (snd p))))
+                     none))]
               [else (parse-letrec-group! ctx env loc bs items)])]))]
       [() (bad-form! ctx loc (let-form-usage f))]))
 

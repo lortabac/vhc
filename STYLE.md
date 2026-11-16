@@ -17,8 +17,8 @@ naming and comment rules apply to them, not the ones that exist for the
 checker. The sample corpus (`tests/sample/`) is checked code: all rules
 apply.
 
-The checker isn't written yet. Its rules for pairs, `opt`, `void`,
-narrowing, `guard` and `match` are in `docs/spec.md` §2.3 (D127, D128).
+The checker's rules are in `docs/spec.md` §2.3; how to run it is in
+`docs/checker.md`.
 
 ## Simplicity over cleverness
 
@@ -66,9 +66,13 @@ code has to be typeable:
 - **No `any`** unless the value really is untyped. `any` is an opaque type:
   the only way in and out is `unsafe-cast` from `(vhc std)`, and each call
   is a hole in the checking.
-- **Only top-level functions are polymorphic.** A local helper (`let`,
-  internal `define`, named `let`) has one type. If you need it at two
-  types, move it to the top level.
+- **Only top-level functions are polymorphic**, and not inside their
+  own recursive group. There a function has one type, and the calls
+  in the group fix it for every caller. If the group needs it at two
+  types (say, building two kinds of node), return the parts and let
+  each caller build its node. A local helper (`let`, internal
+  `define`, named `let`) has one type. If you need it at two types,
+  move it to the top level.
 - **Only the listed forms.** The checker rejects a form it doesn't know
   (`do`, `define-syntax`, `delay`, …) and a name it has no type for.
 - **Quote is data, quasiquote is generated code.** A quote is typed like
@@ -76,11 +80,12 @@ code has to be typeable:
   `'((a . 1) (b . 2))` a list of pairs. Mixed elements are rejected, and
   `'((a 1 2))` is one of them: build an alist of lists with `pair`. A
   quasiquote always builds a `datum`, an opaque s-expression, even with no
-  unquote in it. Use it in codegen only. Don't build compiler data with it,
-  and don't take a `datum` apart to recover information: keep it in a typed
-  value until the last step. A codegen helper takes a `datum`: pass a symbol
-  as `` `,name ``. The `datum-…` readers of `(vhc std)` are for code that
-  reads s-expressions from a file (sources, schemas).
+  unquote in it. An empty `datum` is `` `() ``: `'()` is a list. Use it in
+  codegen only. Don't build compiler data with it, and don't take a `datum`
+  apart to recover information: keep it in a typed value until the last
+  step. A codegen helper takes a `datum`: pass a symbol as `` `,name ``.
+  The `datum-…` readers of `(vhc std)` are for code that reads
+  s-expressions from a file (sources, schemas).
 
 If the checker rejects code that looks right, fix the code or the checker.
 Don't hide the code behind `unsafe-cast`.
@@ -242,11 +247,22 @@ A few things to know:
   the result may be `#f`. Write `(and p (some (snd p)))`.
 - A predicate must return a boolean: `(filter (lambda (x) (memq x live)) xs)`
   is rejected. Use `some?` from `(vhc std)`: `(some? (memq x live))`.
+- Where the test holds, `x` has the inner type, not the `opt`. To
+  pass it on as an `opt`, wrap it again: `(loop (some x))`, not
+  `(loop x)`.
 
 A function that only tests its argument takes a boolean:
 `(define (opt->list x) (if x (list x) '()))` is inferred as taking a `bool`,
 and the error shows up at the caller. Helpers that work on any `opt` go in
 `(vhc std)`.
+
+The same goes for any value you test and then use at no particular
+type, like the result of a function passed in:
+`(let ([r (f x)]) (if r (cons r acc) acc))` makes `f` return a
+`bool`. Keep the `opt` with `=>`:
+`(cond [(f x) => (lambda (r) (cons r acc))] [else acc])`. For a test
+on something that is not a variable, like `(car xs)`, write
+`(some? (car xs))`.
 
 Don't put a value that can be `#f` in an `opt` (an optional boolean): you can't
 tell "missing" from "false". The checker rejects an `opt` of a `bool`, an
@@ -357,7 +373,10 @@ hash table filled by one pass, an accumulator in a loop. Rules:
 - Multiple values (`values`, `let-values`) are fine for a helper that
   returns two or three things to a nearby caller. When the group travels
   further, make it a record. Multiple values can't be stored or passed
-  through a generic function: the checker rejects it.
+  through a generic function: the checker rejects it. A helper that
+  always raises still returns one value, so it can't be an arm next to
+  `values`. Call `error` there and let the helper build the message:
+  `(error 'who (bad-text …))`.
 
 **Equality.** Pick the narrowest test that is right:
 
