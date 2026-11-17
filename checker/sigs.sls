@@ -37,7 +37,7 @@
     RESULT ::= TYPE | (values TYPE ...)   0 or at least 2 types
     TYPE   ::= a ... z                    a type variable
              | number string bool symbol char void datum any condition
-             | textual_port binary_port annotation source_object sfd
+             | textual_port binary_port annotation source_object sfd bytevector
              | (list T) (opt T) (pair A B) (box T) (vector T)
              | (hashtable K V) (parameter T)
              | (fun (PARAM ...) RESULT)
@@ -47,7 +47,7 @@
   (P ... T *) -> R takes a rest of type T. Variables become t_gen(N),
   N by first appearance, counted for each SIG on its own. Reading in
   source order gives first appearance: t_fun holds args, rest and
-  result in that order. The five opaque types of chr/scheme.chr have
+  result in that order. The six opaque types of chr/scheme.chr have
   module scheme. An opaque NAME has the table's library as module,
   as one symbol (library-module), and any table can use it: (ychr
   generated checker) uses session from (ychr runtime).

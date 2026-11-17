@@ -2,7 +2,7 @@
 (library (checker schema)
   (export
     ;; Reading
-    schema-path read-schema
+    schema-path read-schema plain-name?
     ;; Names
     schema-value-names schema-ctor-names schema-ctor-family schema-ctor-arity
     ;; Types
@@ -35,9 +35,17 @@
   generated library.
 
   A schema comes from our own build, so a bad one is a bug in the
-  toolchain, not in the user's code: we raise. A name that is not a
-  valid identifier is written as a string in a schema. We don't need
-  those, so they are errors too.
+  toolchain, not in the user's code: we raise.
+
+  The names above use the schema's symbols as they are. YCHR doesn't:
+  in the library it escapes every char of a type, constructor, label
+  or module name that is not an ASCII letter, digit, _ or $ (and a
+  leading non-letter), so vhc-core gives make-vhc__u2d__core. The
+  schema still shows vhc-core. So we only take names made of those
+  chars that start with a letter (plain-name?), and raise on any
+  other, naming it. That's why the Core format line is vhc_core.
+  A name that is not a Scheme identifier at all is written as a
+  string in a schema: an error too.
   |#
 
   ;; The path of the schema of (ychr ground-types mod), under dir.
@@ -421,7 +429,7 @@
 
   ;; The built-in type name with args, or none when name is not one or
   ;; the number of args is wrong. The names are the types of
-  ;; chr/scheme.chr and string, bool, list, any. The five opaque ones
+  ;; chr/scheme.chr and string, bool, list, any. The six opaque ones
   ;; are t_opaque with module scheme.
   (define (builtin-type name args)
     (match args
@@ -436,7 +444,7 @@
          [(datum) (some ty:t_datum)]
          [(any) (some ty:t_any)]
          [(condition) (some ty:t_condition)]
-         [(textual_port binary_port annotation source_object sfd)
+         [(textual_port binary_port annotation source_object sfd bytevector)
           (some (ty:make-t_opaque 'scheme name))]
          [else none])]
       [(cons a ())
@@ -458,7 +466,7 @@
   (define (builtin-type-name? name)
     (some? (memq name '(number string bool symbol char void datum any condition
                         textual_port binary_port annotation source_object sfd
-                        list opt box vector parameter pair hashtable))))
+                        bytevector list opt box vector parameter pair hashtable))))
 
   ;; t with its t_gen markers numbered again, 0, 1, ... by first
   ;; appearance (args, rest, result; built-ins in field order).
@@ -563,13 +571,40 @@
   (define (symbol-of path s)
     (or (syn-symbol s) (bad-schema path s)))
 
+  ;; The symbol of s, a name. Raises when it is not a plain-name?.
+  (define (name-of path s)
+    (let ([sym (symbol-of path s)])
+      (if (plain-name? sym)
+          sym
+          (error 'bad-schema "YCHR escapes this name, we can't map it" path sym))))
+
+  ;; Is sym only ASCII letters, digits, _ and $, starting with a letter?
+  ;; YCHR keeps such a name as it is in the generated library. See Note
+  ;; [Generated names].
+  (define (plain-name? sym)
+    (let* ([str (symbol->string sym)]
+           [len (string-length str)])
+      (and (> len 0)
+           (ascii-letter? (string-ref str 0))
+           (let loop ([i 1])
+             (cond
+               [(= i len) #t]
+               [(name-char? (string-ref str i)) (loop (+ i 1))]
+               [else #f])))))
+
+  (define (ascii-letter? c)
+    (or (char<=? #\a c #\z) (char<=? #\A c #\Z)))
+
+  (define (name-char? c)
+    (or (ascii-letter? c) (char<=? #\0 c #\9) (char=? c #\_) (char=? c #\$)))
+
   ;; (ychr-schema 1 (module M) (library (ychr ground-types M)) TYPE ...),
   ;; with M the module mod we asked for.
   (define (parse-schema path mod s)
     (match (args-of path 'ychr-schema s)
       [(cons version (cons module-s (cons library-s types)))
        (let ([m (match (args-of path 'module module-s)
-                  [(cons m-s ()) (symbol-of path m-s)]
+                  [(cons m-s ()) (name-of path m-s)]
                   [else (bad-schema path module-s)])]
              [lib (map (lambda (x) (symbol-of path x))
                        (match (args-of path 'library library-s)
@@ -594,7 +629,7 @@
   (define (parse-type path s)
     (match (args-of path 'type s)
       [(cons name-s (cons params-s rest))
-       (let ([name (symbol-of path name-s)]
+       (let ([name (name-of path name-s)]
              [params (map (lambda (x) (symbol-of path x))
                           (or (syn-items params-s) (bad-schema path params-s)))])
          (match rest
@@ -613,7 +648,7 @@
   (define (parse-ctor path s)
     (match (args-of path 'constructor s)
       [(cons name-s (cons functor-s fields-s))
-       (let ([name (symbol-of path name-s)]
+       (let ([name (name-of path name-s)]
              [fs (map (lambda (f) (parse-field path f)) fields-s)])
          (cond
            [(not (syn-symbol functor-s)) (bad-schema path functor-s)]
@@ -633,7 +668,7 @@
       [(cons label-s (cons type-s ()))
        (let ([type (syn:syn-datum type-s)])
          (match (syn:syn-form label-s)
-           [(syn:s_symbol label) (cs:make-labelled label type)]
+           [(syn:s_symbol _) (cs:make-labelled (name-of path label-s) type)]
            [(syn:s_bool b) (if b (bad-schema path label-s) (cs:make-unlabelled type))]
            [else (bad-schema path label-s)]))]
       [else (bad-schema path s)])))

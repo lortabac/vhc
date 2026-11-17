@@ -1,0 +1,276 @@
+% The Core format (spec §6.1): the schema of the .vcore files. One
+% constructor is one head symbol, fields in the same order. A nullary
+% constructor is a bare symbol, an absent opt field is #f.
+%
+% Note [Spliced lists]
+% See §6.1, Variadic tails. When a production ends with a bare Y …
+% (no parens around it), the last field is a list(Y) and its items
+% come right after the other fields in the text: (tuple REP …),
+% (sum REP …), (tcon NAME TYPE …), (tprom NAME TYPE …),
+% (app EXPR EXPR …), (rec (def …) …). Any other list field is printed
+% as (Y …).
+%
+% Names: TYPE is ty (type is reserved in YCHR). The productions with no
+% name in §6.1 get one: SPEC is inline_spec, MATCH rule_match, SRC
+% unf_src, FLAG fun_flag. class and inline are YCHR prefix operators,
+% so they are quoted; fun is one too, so the label is fn. The format
+% line is vhc_core, since YCHR escapes - in Scheme names: see Note
+% [Generated names] in (checker schema).
+:- module(core, [
+    type(format/0), type(header/0), type(flags/0), type(dep/0),
+    type(export/0), type(ns/0), type(name/0), type(rep/0), type(bndr/0),
+    type(info/0), type(pragma/0), type(inline_spec/0), type(activation/0),
+    type(rule_match/0), type(unfolding/0), type(unf_src/0),
+    type(guidance/0), type(ty/0), type(fun_flag/0), type(mult/0),
+    type(vis/0), type(co/0), type(role/0), type(literal/0), type(fod/0),
+    type(expr/0), type(conv/0), type(safety/0), type(target/0),
+    type(bind/0), type(def/0), type(alt/0), type(altcon/0), type(decl/0),
+    type(tcb/0), type(tcvis/0), type(con/0), type(reparg/0),
+    type(field/0), type(srcbang/0), type(unp/0), type(str/0),
+    type(implbang/0), type(branch/0), type(extid/0), type(idkind/0),
+    type(extdecl/0), type(rule/0), type(spec/0), type(fexport/0),
+    type(fwrapper/0)
+]).
+:- use_module(scheme).
+
+%%% Files and header
+
+% The format line, (vhc_core 1).
+:- chr_type format ---> vhc_core(version :: int).
+
+% The header entry.
+:- chr_type header ---> header(unit :: string, module :: string,
+                               flags :: flags, deps :: list(dep),
+                               exports :: list(export),
+                               externals :: bool).
+
+% FLAGS: the level and the flags that are on and off.
+:- chr_type flags ---> flags(level :: int, on :: list(string),
+                             off :: list(string)).
+
+% DEP: an imported module.
+:- chr_type dep ---> dep(unit :: string, module :: string).
+
+% EXPORT: an exported name with its namespace.
+:- chr_type export ---> export(ns :: ns, name :: name).
+
+% NS: the namespace of an export.
+:- chr_type ns ---> nsvar ; nsdata ; nstc ; nsfield.
+
+%%% Names and representations
+
+% NAME: external (e) or local (l, with its serial).
+:- chr_type name ---> e(unit :: string, module :: string, occ :: string)
+                    ; l(occ :: string, serial :: int).
+
+% REP. tuple and sum: spliced (Note [Spliced lists]).
+:- chr_type rep ---> lifted ; unlifted
+                   ; int ; int8 ; int16 ; int32 ; int64
+                   ; word ; word8 ; word16 ; word32 ; word64
+                   ; addr ; float ; double ; zero
+                   ; tuple(reps :: list(rep))
+                   ; sum(reps :: list(rep)).
+
+%%% Binders
+
+% BNDR: a value, type or coercion binder.
+:- chr_type bndr ---> id(name :: name, type :: ty, rep :: rep,
+                         info :: opt(info))
+                    ; tybndr(name :: name, kind :: ty)
+                    ; cobndr(name :: name, type :: ty).
+
+% INFO: the pragma and the stable unfolding.
+:- chr_type info ---> info(pragma :: opt(pragma), unfolding :: unfolding).
+
+% PRAGMA: an InlinePragma.
+:- chr_type pragma ---> pragma(spec :: inline_spec, act :: activation,
+                               sat :: opt(int), match :: rule_match).
+
+% SPEC of PRAGMA.
+:- chr_type inline_spec ---> 'inline' ; inlinable ; noinline ; opaque
+                           ; nopragma.
+
+% ACT: an Activation.
+:- chr_type activation ---> always ; never ; final
+                          ; before(phase :: int) ; after(phase :: int).
+
+% MATCH of PRAGMA.
+:- chr_type rule_match ---> conlike ; funlike.
+
+% UNFOLDING.
+:- chr_type unfolding ---> nounf
+                         ; unfolding(src :: unf_src, top :: bool,
+                                     guidance :: guidance, expr :: expr)
+                         ; dfun(bndrs :: list(bndr), con :: name,
+                                args :: list(expr)).
+
+% SRC of an unfolding.
+:- chr_type unf_src ---> srcuser ; srcsystem ; srccompulsory.
+
+% GUIDANCE of an unfolding.
+:- chr_type guidance ---> unfwhen(arity :: int, unsat :: bool,
+                                  boring :: bool)
+                        ; unfifargs(discounts :: list(int), size :: int,
+                                    res :: int)
+                        ; unfnever.
+
+%%% Types and coercions
+
+% TYPE. tcon and tprom args: spliced (Note [Spliced lists]).
+:- chr_type ty ---> tv(name :: name)
+                  ; tapp(fn :: ty, arg :: ty)
+                  ; tcon(con :: name, args :: list(ty))
+                  ; tprom(con :: name, args :: list(ty))
+                  ; arrow(flag :: fun_flag, mult :: mult, arg :: ty,
+                          res :: ty)
+                  ; forall(bndr :: bndr, vis :: vis, body :: ty)
+                  ; tnum(value :: int)
+                  ; tstr(value :: string)
+                  ; tchar(code :: int)
+                  ; tcast(type :: ty, co :: co)
+                  ; tco(co :: co).
+
+% FLAG of an arrow.
+:- chr_type fun_flag ---> tt ; tc ; ct ; cc.
+
+% MULT of an arrow or a field.
+:- chr_type mult ---> many ; one ; mult(type :: ty).
+
+% VIS of a forall or a named TCB.
+:- chr_type vis ---> required ; specified ; inferred.
+
+% CO: a coercion, as its summary.
+:- chr_type co ---> co(role :: role, left :: ty, right :: ty).
+
+% ROLE.
+:- chr_type role ---> nominal ; representational ; phantom.
+
+%%% Literals and expressions
+
+% LITERAL.
+:- chr_type literal ---> num(rep :: rep, value :: number)
+                       ; bignat(value :: int)
+                       ; char(code :: int)
+                       ; string(bytes :: bytevector)
+                       ; nulladdr
+                       ; label(name :: string, fod :: fod).
+
+% FOD of a label.
+:- chr_type fod ---> isfunction ; isdata.
+
+% EXPR. app args: spliced (Note [Spliced lists]).
+:- chr_type expr ---> var(name :: name)
+                    ; lit(lit :: literal)
+                    ; app(fn :: expr, args :: list(expr))
+                    ; lam(bndrs :: list(bndr), body :: expr)
+                    ; let(bind :: bind, body :: expr)
+                    ; case(scrut :: expr, bndr :: bndr, type :: ty,
+                           alts :: list(alt))
+                    ; cast(expr :: expr, co :: co)
+                    ; tyarg(type :: ty)
+                    ; coarg(co :: co)
+                    ; fcall(conv :: conv, safety :: safety,
+                            target :: target, header :: opt(string),
+                            type :: ty).
+
+% CONV of an fcall, fexport or fwrapper.
+:- chr_type conv ---> ccall ; capi ; primcall.
+
+% SAFETY of an fcall.
+:- chr_type safety ---> safe ; unsafe ; interruptible.
+
+% TARGET of an fcall.
+:- chr_type target ---> static(label :: string, isfun :: bool) ; dynamic.
+
+% BIND: also a top-level entry. rec defs: spliced (Note [Spliced lists]).
+:- chr_type bind ---> nonrec(bndr :: bndr, rhs :: expr)
+                    ; rec(defs :: list(def)).
+
+% One binding of a rec.
+:- chr_type def ---> def(bndr :: bndr, rhs :: expr).
+
+% ALT.
+:- chr_type alt ---> alt(con :: altcon, bndrs :: list(bndr), rhs :: expr).
+
+% ALTCON.
+:- chr_type altcon ---> acon(con :: name) ; alit(lit :: literal) ; default.
+
+%%% Type declarations
+
+% DECL: also a top-level entry.
+:- chr_type decl ---> data(name :: name, tcbs :: list(tcb), kind :: ty,
+                           cons :: list(con))
+                    ; newtype(name :: name, tcbs :: list(tcb), kind :: ty,
+                              con :: con, axiom :: name)
+                    ; 'class'(name :: name, tcbs :: list(tcb), kind :: ty,
+                              nsc :: int, con :: con, unary :: bool)
+                    ; family(name :: name, tcbs :: list(tcb), kind :: ty)
+                    ; prim(name :: name, tcbs :: list(tcb), kind :: ty)
+                    ; axiom(name :: name, role :: role, tycon :: name,
+                            branches :: list(branch)).
+
+% TCB: a TyConBinder.
+:- chr_type tcb ---> tcb(bndr :: bndr, vis :: tcvis).
+
+% TCVIS of a TCB.
+:- chr_type tcvis ---> anon ; named(vis :: vis).
+
+% CON: a data constructor.
+:- chr_type con ---> con(name :: name, tag :: int, ex :: list(bndr),
+                         theta :: list(ty), fields :: list(field),
+                         res :: ty, worker :: name,
+                         repargs :: list(reparg), wrapper :: opt(name)).
+
+% REPARG: an argument of a worker.
+:- chr_type reparg ---> reparg(type :: ty, rep :: rep).
+
+% FIELD of a constructor.
+:- chr_type field ---> field(mult :: mult, type :: ty, rep :: rep,
+                             srcbang :: srcbang, implbang :: implbang,
+                             label :: opt(string)).
+
+% SRCBANG: the user's bang.
+:- chr_type srcbang ---> srcbang(unp :: unp, str :: str).
+
+% UNP of a SRCBANG.
+:- chr_type unp ---> unpnone ; unpack ; nounpack.
+
+% STR of a SRCBANG.
+:- chr_type str ---> strnone ; strlazy ; strstrict.
+
+% IMPLBANG: GHC's decision.
+:- chr_type implbang ---> lazy ; strict ; unpacked.
+
+% BRANCH of an axiom.
+:- chr_type branch ---> branch(tvs :: list(bndr), eta_tvs :: list(bndr),
+                               cvs :: list(bndr), lhs :: list(ty),
+                               rhs :: ty, incomps :: list(int)).
+
+%%% Externals, rules, foreign exports
+
+% The extid entry: an external Id.
+:- chr_type extid ---> extid(name :: name, type :: ty, rep :: rep,
+                             kind :: idkind).
+
+% IDKIND of an extid.
+:- chr_type idkind ---> vanilla ; worker ; primop ; classop.
+
+% The extdecl entry: an external declaration.
+:- chr_type extdecl ---> extdecl(decl :: decl).
+
+% The rule entry.
+:- chr_type rule ---> rule(name :: string, act :: activation, head :: name,
+                           bndrs :: list(bndr), args :: list(expr),
+                           rhs :: expr, auto :: bool, orphan :: bool).
+
+% The spec entry: a SPECIALISE of an imported function.
+:- chr_type spec ---> spec(head :: name, bndrs :: list(bndr), call :: expr,
+                           pragma :: opt(pragma), name :: name).
+
+% The fexport entry: a foreign export.
+:- chr_type fexport ---> fexport(name :: name, type :: ty, cname :: string,
+                                 conv :: conv).
+
+% The fwrapper entry: a foreign import "wrapper" stub.
+:- chr_type fwrapper ---> fwrapper(label :: string, type :: ty,
+                                   conv :: conv).

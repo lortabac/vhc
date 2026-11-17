@@ -1,0 +1,19 @@
+cabal-version: 3.0
+name:          vhc-export
+version:       0.1.0.0
+synopsis:      GHC plugin that writes Core as .vcore files for VHC
+build-type:    Simple
+
+library
+  hs-source-dirs:   src
+  exposed-modules:  VHC.Export.Plugin
+  other-modules:    VHC.Export.Module
+                    VHC.Export.Sexp
+  build-depends:    base ==4.22.*,
+                    ghc ==9.14.1,
+                    bytestring ==0.12.*,
+                    directory ==1.3.*,
+                    filepath ==1.5.*
+  default-language: GHC2021
+  -- -fplugin-library looks up the plugin by unit id, so fix it.
+  ghc-options:      -Wall -Werror -this-unit-id vhc-export

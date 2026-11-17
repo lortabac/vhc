@@ -1,11 +1,14 @@
 SCHEME ?= scheme
 YCHR ?= ychr
 YCHR_DIR ?= /home/lorenzo/Development/ychr
+GHC ?= ghc
+CABAL ?= cabal
 TIMEOUT ?= timeout -k 10
 BUILD_TIMEOUT ?= 600
 TEST_TIMEOUT ?= 600
 GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
+PLUGIN_TIMEOUT ?= 900
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -22,12 +25,12 @@ CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) \
        $(wildcard tests/*.sls)
 
-# .chr files. chr/ is shared: every group sees it. A group is checker/ or
-# any dir named chr under tests/. The file name is the module name, and
-# module names must be unique (tools/gen-types.sh checks). Generated
+# .chr files. chr/ is shared: every group sees it. A group is checker/,
+# vhc/chr or any dir named chr under tests/. The file name is the module
+# name, and module names must be unique (tools/gen-types.sh checks). Generated
 # libraries are (ychr ground-types NAME), under build/gen. Every .chr
 # file gets one, so checker.chr (no chr_types) gives an empty one.
-CHR_GROUPS := checker $(sort $(shell find tests -type d -name chr 2>/dev/null))
+CHR_GROUPS := checker vhc/chr $(sort $(shell find tests -type d -name chr 2>/dev/null))
 CHR := $(wildcard chr/*.chr) $(foreach g,$(CHR_GROUPS),$(wildcard $(g)/*.chr))
 GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 
@@ -36,24 +39,28 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools test check ci clean bench-check
+.PHONY: all build tools toolchain plugin test check ci clean bench-check
 
 all: build
 
 tools:
 	@SCHEME='$(SCHEME)' YCHR='$(YCHR)' YCHR_DIR='$(YCHR_DIR)' \
-	  sh tools/check-tools.sh
+	  GHC='$(GHC)' CABAL='$(CABAL)' sh tools/check-tools.sh
 
-# Chez only compiles what is stale, so this runs every time.
-build: tools
+# Cleans build/ when a tool changed (build/.toolchain). build and plugin
+# both need it, so it is its own step: neither wipes what the other made.
+toolchain: tools
 	@new=$$(SCHEME='$(SCHEME)' YCHR='$(YCHR)' YCHR_DIR='$(YCHR_DIR)' \
-	  sh tools/check-tools.sh --stamp); \
+	  GHC='$(GHC)' CABAL='$(CABAL)' sh tools/check-tools.sh --stamp); \
 	old=$$(cat build/.toolchain 2>/dev/null); \
 	if [ "$$new" != "$$old" ]; then \
 	  if [ -n "$$old" ]; then echo "toolchain changed: cleaning build/"; fi; \
 	  $(MAKE) --no-print-directory clean; \
 	  mkdir -p build; echo "$$new" > build/.toolchain; \
 	fi
+
+# Chez only compiles what is stale, so this runs every time.
+build: toolchain
 	@mkdir -p build/obj build/gen build/ychr-rt
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  sh tools/gen-types.sh --program $(CHR_PROG) \
@@ -63,11 +70,37 @@ build: tools
 	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \
 	  $(GEN_PROGS)
 
+# The Core exporter plugin (plugin/), built by cabal into
+# build/plugin/dist and copied to build/plugin/libvhc-export.so. Cabal
+# gets its own CABAL_DIR under build/ (and no CABAL_CONFIG), so it skips
+# the user's config and writes nothing outside build/. Boot packages
+# only, so --offline works. Cabal is quick when nothing changed, so this
+# runs every time.
+PLUGIN_CABAL_DIR := $(CURDIR)/build/plugin/cabal
+plugin: toolchain
+	@mkdir -p build/plugin
+	cd plugin && env -u CABAL_CONFIG CABAL_DIR='$(PLUGIN_CABAL_DIR)' \
+	  $(TIMEOUT) $(PLUGIN_TIMEOUT) \
+	  '$(CABAL)' build --offline --with-compiler='$(GHC)' \
+	  --builddir='$(CURDIR)/build/plugin/dist' lib:vhc-export
+	@so=$$(find build/plugin/dist -name 'libHSvhc-export-*-ghc*.so'); \
+	n=$$(printf '%s\n' "$$so" | grep -c .); \
+	if [ "$$n" -ne 1 ]; then \
+	  echo "error: want one plugin .so in build/plugin/dist, found $$n (try make clean)" >&2; \
+	  exit 1; \
+	fi; \
+	cmp -s "$$so" build/plugin/libvhc-export.so || cp -f "$$so" build/plugin/libvhc-export.so
+
 # TESTS: test files to run instead of all of tests/unit, e.g.
 # make test TESTS=tests/unit/std.ss
-test: build
-	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' YCHR_DIR='$(YCHR_DIR)' \
-	  YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+# UPDATE_GOLDEN=1 rewrites the Core goldens (tests/core/golden), e.g.
+# make test TESTS=tests/unit/export.ss UPDATE_GOLDEN=1
+# Not ?=, so the environment can't turn on update mode by accident.
+UPDATE_GOLDEN =
+test: build plugin
+	SCHEME='$(SCHEME)' GHC='$(GHC)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
+	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
+	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
@@ -81,7 +114,7 @@ check: build
 	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \
 	  checker tests/sample vhc
 
-ci: build test check
+ci: build plugin test check
 
 # Times the checker against Chez compiling the same files (spec §2.1,
 # H5; D155). Not in ci: it is slow and its numbers need an idle
