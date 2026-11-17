@@ -131,9 +131,14 @@ schema).
 
 - `make check`: the typed checker on the checked set. It must print
   nothing.
-- `make ci`: `build`, `test`, `check`. It is the check to keep green;
-  the human makes the workflow job `ci` a required check on GitHub
-  once it is green.
+- `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
+  plugin) with cabal, offline, into `build/plugin/`, and puts the
+  library at `build/plugin/libvhc-export.so`. Needs GHC 9.14.1 and
+  cabal 3.16 or newer (`tools/check-tools.sh` checks; set `GHC` and
+  `CABAL` to pick others). `make test` runs it first.
+- `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
+  keep green; the human makes the workflow job `ci` a required check
+  on GitHub once it is green.
 - `.github/workflows/ci.yml`: runs `make ci` on a push to `master` and
   on every pull request (fedora:43, YCHR built from source at the
   commit in `tools/ychr-commit`, cached by that commit).

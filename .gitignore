@@ -2,3 +2,5 @@
 CLAUDE.local.md
 build/
 *.so
+plugin/dist-newstyle/
+plugin/cabal.project.local

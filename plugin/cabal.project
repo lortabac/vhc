@@ -1,0 +1,6 @@
+-- Boot packages only, so no repository: make plugin builds offline.
+packages: .
+shared: True
+active-repositories: :none
+tests: False
+documentation: False
