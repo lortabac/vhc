@@ -3,7 +3,7 @@
 (library (tests core-util)
   (export
     ;; Paths
-    fixture-dir golden-dir export-dir plugin-so plugin-options
+    fixture-dir golden-dir export-dir plugin-so plugin-options plugin-flag
     ;; Fixtures and their first line
     core-fixtures bad-fixture-files fixture-name? fixture-flags
     fixture-command export-fixture! vcore-files
@@ -27,6 +27,12 @@
   ;; The plugin's argument list for a fixture, in Haskell syntax.
   (define (plugin-options name)
     (string-append "[\"" export-dir "/out/" name "\"]"))
+
+  ;; The -fplugin-library flag with the given option list (Haskell
+  ;; syntax), quoted for sh. GHC dlopens the path, so it is absolute.
+  (define (plugin-flag options)
+    (string-append "'-fplugin-library=" (current-directory) "/" plugin-so
+                   ";vhc-export;VHC.Export.Plugin;" options "'"))
 
   ;; Is c an ASCII letter, digit or underscore?
   (define (ascii-word? c)
@@ -141,9 +147,7 @@
       (string-append
        (ghc-bin) " -package-env - --make -no-link -i" fixture-dir
        " -outputdir " export-dir "/obj/" name
-       " '-fplugin-library=" (current-directory) "/" plugin-so
-       ";vhc-export;VHC.Export.Plugin;" (plugin-options name) "' "
-       level
+       " " (plugin-flag (plugin-options name)) " " level
        (apply string-append (map (lambda (f) (string-append " " f)) others))
        " " fixture-dir "/" name ".hs")))
 

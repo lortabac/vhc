@@ -1973,7 +1973,8 @@ that does not appear here is a plugin error, never silently dropped
 #### Files
 
 - One file per module: `<store>/<unit>/<Module.Name>.vcore`. The
-  store is `build/test-core` for fixtures and `$(BOOT_DIR)/core` for the
+  store is under `build/test-core` for fixtures (the harness uses
+  `out/<Fixture>/` below it) and is `$(BOOT_DIR)/core` for the
   boot packages (`BOOT_DIR ?= build/boot`). Nothing exported is
   committed. `hs-boot` files produce no Core and no file.
 - UTF-8, LF line ends, no byte order mark. A file is a sequence of
@@ -1983,7 +1984,7 @@ that does not appear here is a plugin error, never silently dropped
   then the tycons of data instances, in `mg_fam_insts` order; then the
   axioms: of the newtypes and closed families above, in the same
   order, then of `mg_fam_insts`), the externals (`extid` entries
-  then `extdecl` entries, each sorted by name), the bindings
+  then `extdecl` entries, each sorted by (unit, module, occ)), the bindings
   (`mg_binds` order, after the implicit bindings materialized by the
   plugin, which come first), the rules (those on the module's
   binders, in `mg_binds` order and, for one binder, in `idCoreRules`

@@ -1,25 +1,18 @@
 ;;; The Core exporter plugin (plugin/): GHC loads it with
 ;;; -fplugin-library and it writes OUTDIR/UNIT/MOD.vcore. make test
 ;;; builds it first (make plugin).
-(import (chezscheme) (tests harness) (tests unit-util))
+(import (chezscheme) (tests harness) (tests unit-util) (tests core-util))
 
 (define out "build/test-plugin")
-(define so "build/plugin/libvhc-export.so")
 (define hello "tests/core/hs/Hello.hs")
 (define dotted "tests/core/hs/A/B.hs")
-(define out-arg "[\"build/test-plugin\"]")
+(define out-arg (string-append "[\"" out "\"]"))
 
 (system (string-append "rm -rf " out " && mkdir -p " out))
 
-;; The -fplugin-library flag with the given arg list (Haskell syntax),
-;; quoted for sh. GHC dlopens the path, so make it absolute.
-(define (plugin-flag args)
-  (string-append "'-fplugin-library=" (current-directory) "/" so
-                 ";vhc-export;VHC.Export.Plugin;" args "'"))
-
 ;; The command that compiles source with the plugin and flags.
 (define (ghc-command source args flags)
-  (string-append (ghc-bin) " -outputdir " out "/obj "
+  (string-append (ghc-bin) " -package-env - -outputdir " out "/obj "
                  (plugin-flag args) " " flags " " source))
 
 ;; Runs ghc-command. Returns the exit status, stdout and stderr. Prints
@@ -38,18 +31,9 @@
 (define (read-first path)
   (call-with-input-file path read))
 
-;; Index of sub in str, or #f.
-(define (index-of str sub)
-  (let ([n (string-length str)] [m (string-length sub)])
-    (let loop ([i 0])
-      (cond
-        [(> (+ i m) n) #f]
-        [(string=? (substring str i (+ i m)) sub) i]
-        [else (loop (+ i 1))]))))
-
 ;;; Output file
 
-(check! "plugin .so is built" (file-exists? so))
+(check! "plugin .so is built" (file-exists? plugin-so))
 
 (define vcore (string-append out "/main/Hello.vcore"))
 (delete-if-there! vcore)
@@ -110,7 +94,7 @@
  '("[]" "[\"\"]"))
 
 (let-values ([(status stdout stderr)
-              (run-capture (ghc-command hello "[\"build/test-plugin\",\"frob\"]"
+              (run-capture (ghc-command hello (string-append "[\"" out "\",\"frob\"]")
                                         "-c -fforce-recomp"))])
   (check! "unknown option fails" (not (= 0 status)))
   (check! "unknown option says which"
@@ -119,12 +103,15 @@
 ;;; Pass order
 
 ;; Ours runs before the first builtin pass. -dshow-passes writes to
-;; stderr. GHC prints two spaces: "Core plugin: " <+> name.
+;; stderr. GHC prints two spaces: "Core plugin: " <+> name. The first
+;; line naming either pass must name ours.
 (let-values ([(status stdout stderr)
               (ghc-run hello out-arg "-c -fforce-recomp -O1 -dshow-passes")])
-  (let ([ours (index-of stderr "*** Core plugin:  vhc-export [Hello]")]
-        [simpl (index-of stderr "*** Simplifier [Hello]")])
+  (let* ([ours "*** Core plugin:  vhc-export [Hello]"]
+         [simpl "*** Simplifier [Hello]"]
+         [first (find (lambda (l) (or (contains? l ours) (contains? l simpl)))
+                      (split-lines stderr))])
     (check-equal! "-O1 -dshow-passes exits 0" 0 status)
-    (check! "pass shows in -dshow-passes" (number? ours))
+    (check! "pass shows in -dshow-passes" (contains? stderr ours))
     (check! "pass runs before the simplifier"
-            (and (number? ours) (number? simpl) (< ours simpl)))))
+            (and first (contains? first ours) (contains? stderr simpl)))))

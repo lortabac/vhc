@@ -5,8 +5,10 @@ module VHC.Export.Sexp
   , renderLine
   ) where
 
-import Data.ByteString.Builder (Builder, charUtf8, integerDec, stringUtf8, word8HexFixed)
+import Data.ByteString.Builder (Builder, charUtf8, integerDec, stringUtf8, wordHex)
 import Data.Char (ord)
+
+import GHC.Utils.Panic (GhcException (ProgramError), throwGhcException)
 
 -- | A datum as Chez reads it.
 data Sexp
@@ -31,12 +33,18 @@ spaced :: [Sexp] -> Builder
 spaced [] = mempty
 spaced (x : xs) = render x <> foldMap (\y -> charUtf8 ' ' <> render y) xs
 
--- | One string char. Control chars become R6RS \xH; escapes. A lone
--- surrogate comes out as bad UTF-8; S03 fixes the escape set.
+-- | One string char, as in spec 6.1: \" \\ \n \t, other chars outside
+-- 0x20-0x7E as R6RS \xH; (the code point, lowercase hex). A lone
+-- surrogate has no code point Chez takes, so it is an error.
 escape :: Char -> Builder
-escape '\\' = stringUtf8 "\\\\"
 escape '"' = stringUtf8 "\\\""
+escape '\\' = stringUtf8 "\\\\"
+escape '\n' = stringUtf8 "\\n"
+escape '\t' = stringUtf8 "\\t"
 escape c
-  | ord c < 0x20 || ord c == 0x7f =
-      stringUtf8 "\\x" <> word8HexFixed (fromIntegral (ord c)) <> charUtf8 ';'
-  | otherwise = charUtf8 c
+  | n >= 0x20 && n <= 0x7e = charUtf8 c
+  | n >= 0xd800 && n <= 0xdfff =
+      throwGhcException (ProgramError "vhc-export: lone surrogate in a string")
+  | otherwise = stringUtf8 "\\x" <> wordHex (fromIntegral n) <> charUtf8 ';'
+  where
+    n = ord c

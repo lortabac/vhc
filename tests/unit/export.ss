@@ -38,7 +38,8 @@
 (check-error! "semicolon in a flag" (lambda () (flags-of "-- vhc: -x;y")))
 (check-error! "typo in the prefix" (lambda () (flags-of "--vhc: -O0")))
 (check-error! "upper case VHC" (lambda () (flags-of "-- VHC: -O0")))
-(check-error! "-package-env with the name attached" (lambda () (flags-of "-- vhc: -package-envFoo")))
+(check-error! "-package-env with the name attached"
+              (lambda () (flags-of "-- vhc: -package-envFoo")))
 (check-error! "-i" (lambda () (flags-of "-- vhc: -i")))
 (check-error! "-iDIR" (lambda () (flags-of "-- vhc: -ifoo")))
 (check-error! "-no-link" (lambda () (flags-of "-- vhc: -no-link")))
