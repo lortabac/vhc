@@ -38,6 +38,8 @@
     "expected WHAT, found HEAD", at the column of the ( (or of the
     symbol, for a nullary constructor). So a head that is not a
     constructor of T, an all-digit one included, is rejected here.
+    read-format (through read-format! in (vhc core text)) has its own
+    message for a wrong head: the format line message.
   - The helpers that take a reader (field, list-field, opt-field,
     read-list, read-tail, read-opt) sit outside the readers' recursive
     group, so they stay polymorphic. A helper inside the group would
@@ -46,10 +48,10 @@
     reader, but each is used at one type only, so they can sit in the
     group.
   - The readers move the cursor, but their names have no !: read-T
-    follows the schema type's name, and the schema test (T06) finds the
-    readers by that rule. read-format, the read-X-atom readers, the
-    helpers above, read-e-name, e-field and read-head-name follow it
-    too.
+    follows the schema type's name, and the schema test
+    (tests/unit/core-conform.ss) finds the readers by that rule.
+    read-format, the read-X-atom readers, the helpers above,
+    read-e-name, e-field and read-head-name follow it too.
   - Shape checks (an empty tuple, a range, an app with no argument)
     fail at the ( of the form, after it is read. §6.1 lists them all:
     keep that list and this code in step.

@@ -72,7 +72,9 @@ before you commit: it is the real change.
 ## sexp/
 
 Hand-written `.vcore` files for the reader (`tests/unit/core-read.ss`)
-and the printer (`tests/unit/core-print.ss`, `core-pretty.ss`).
+and the printer (`tests/unit/core-print.ss`, `core-pretty.ss`). The
+schema-driven test of both, `tests/unit/core-conform.ss`, makes its
+own samples and uses no file here.
 `sexp/pass/` files must read with no diag, and must be canonical:
 printing what was read gives the file back, byte for byte. They are
 plausible but not Lint-clean: kinds use the `Type`/`Constraint`
