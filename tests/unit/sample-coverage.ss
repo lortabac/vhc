@@ -85,11 +85,16 @@
 (define schema-types
   (filter (lambda (x) (and (pair? x) (eq? (car x) 'type))) schema))
 
-;; (constructor NAME FUNCTOR FIELD ...) of every type.
-(define schema-ctors (apply append (map cdddr schema-types)))
+;; The (constructor ...) entries of a type: after NAME, PARAMS and
+;; (scheme T-type?).
+(define (ctor-entries t)
+  (filter (lambda (x) (and (pair? x) (eq? (car x) 'constructor))) (cdddr t)))
 
-;; Every (field label type) in the schema.
-(define schema-fields (apply append (map cdddr schema-ctors)))
+;; (constructor NAME FUNCTOR (scheme ...) FIELD ...) of every type.
+(define schema-ctors (apply append (map ctor-entries schema-types)))
+
+;; Every (field label type (scheme ...)) in the schema.
+(define schema-fields (apply append (map cddddr schema-ctors)))
 
 ;; The text of each .sls file, and of the .chr file.
 (define sls-texts (map slurp sample-files))
@@ -388,7 +393,7 @@
 (define (ctors-of type)
   (let ([t (find (lambda (t) (eq? (cadr t) type)) schema-types)])
     (map (lambda (k) (string->symbol (string-append "core:" (symbol->string (cadr k)))))
-         (cdddr t))))
+         (ctor-entries t))))
 
 ;; A match with no else whose patterns are ctors of type, each one at
 ;; least once.
@@ -1021,7 +1026,7 @@
 (define schema-features
   (list
    (cons "nullary constructor"
-         (lambda () (exists (lambda (k) (null? (cdddr k))) schema-ctors)))
+         (lambda () (exists (lambda (k) (null? (cddddr k))) schema-ctors)))
    (cons "parametric type"
          (lambda () (exists (lambda (t) (pair? (caddr t))) schema-types)))
    (cons "nested type" (lambda () (some-field? own-type?)))

@@ -1,0 +1,12 @@
+(ychr-schema 2
+  (module names)
+  (library (ychr ground-types names))
+  (type t ()
+    (scheme t-type?)
+    (constructor a/b names__a/b (scheme make-a__u2f__b a__u2f__b?)
+      (field x/y int (scheme a__u2f__b-x__u2f__y a__u2f__b-with-x__u2f__y)))
+    (constructor vhc-core names__vhc-core (scheme vhc-core vhc-core?)))
+  (type p ()
+    (scheme p-type?)
+    (constructor p names__p (scheme make-p p?)
+      (field #f int (scheme p-1)))))

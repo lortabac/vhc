@@ -1,5 +1,7 @@
-(ychr-schema 1
+(ychr-schema 2
   (module bad_name)
   (library (ychr ground-types bad_name))
   (type t (A)
-    (constructor c bad_name__c (field x foo))))
+    (scheme t-type?)
+    (constructor c bad_name__c (scheme make-c c?)
+      (field x foo (scheme c-x c-with-x)))))

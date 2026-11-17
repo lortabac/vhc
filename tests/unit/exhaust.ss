@@ -30,10 +30,19 @@
 
 (define prefixes (list (pair 'shapes "sh:") (pair 'sample_core "core:")))
 
+;; head-of for the shapes and sample_core schemas, and for pt below
+;; (the name itself).
+(define (head-of m c)
+  (case m
+    [(shapes) (schema-ctor-head shapes-sc c)]
+    [(sample_core) (schema-ctor-head core-sc c)]
+    [(pt) c]
+    [else (error 'head-of "unknown module" m)]))
+
 ;; The missing case as a string, or #f.
 (define (missing . rows)
   (let ([p (missing-case family-of rows)])
-    (and p (example->string prefixes p))))
+    (and p (example->string prefixes head-of p))))
 
 ;; The indexes of the redundant rows.
 (define (dead . rows)
@@ -128,16 +137,16 @@
 ;;; Printing
 
 (check-equal! "example: nullary in parens" "(sh:dot)"
-              (example->string prefixes (sh 'dot)))
-(check-equal! "example: ()" "()" (example->string prefixes (nil)))
-(check-equal! "example: cons" "(cons _ _)" (example->string prefixes (kons w w)))
-(check-equal! "example: pair" "(pair _ _)" (example->string prefixes (pr w w)))
-(check-equal! "example: _" "_" (example->string prefixes w))
+              (example->string prefixes head-of (sh 'dot)))
+(check-equal! "example: ()" "()" (example->string prefixes head-of (nil)))
+(check-equal! "example: cons" "(cons _ _)" (example->string prefixes head-of (kons w w)))
+(check-equal! "example: pair" "(pair _ _)" (example->string prefixes head-of (pr w w)))
+(check-equal! "example: _" "_" (example->string prefixes head-of w))
 (check-equal! "example: another prefix" "(s2:circle (s2:point _ _) _)"
-              (example->string (list (pair 'shapes "s2:"))
+              (example->string (list (pair 'shapes "s2:")) head-of
                                (sh 'circle (sh 'point w w) w)))
 (check-error! "example: a module with no prefix"
-              (lambda () (example->string '() (sh 'dot))))
+              (lambda () (example->string '() head-of (sh 'dot))))
 
 ;;; Property test
 ;;
@@ -243,7 +252,8 @@
 
 (define (rows->string rows)
   (apply string-append
-         (map (lambda (r) (string-append " " (example->string pt-prefixes r))) rows)))
+         (map (lambda (r) (string-append " " (example->string pt-prefixes head-of r)))
+              rows)))
 
 ;; Does some row match v?
 (define (covered? rows v)
@@ -288,7 +298,7 @@
     (define (fail what)
       (format "matrix ~a (~a):~a: ~a; missing-case ~a, redundant ~a"
               i ty (rows->string rows) what
-              (if mc (example->string pt-prefixes mc) "none") rc))
+              (if mc (example->string pt-prefixes head-of mc) "none") rc))
     (when mc (counts-missing-set! c (+ 1 (counts-missing c))))
     (unless (null? rc) (counts-dead-set! c (+ 1 (counts-dead c))))
     (when (exists nested-cons? rows)
@@ -357,16 +367,17 @@
                   " [() 2] [(cons x _) 3] [(pair a b) 4]))")))
 
 (check-equal! "source: rows"
-              (map (lambda (p) (example->string prefixes p))
+              (map (lambda (p) (example->string prefixes head-of p))
                    (list (sh 'group (sh 'red) w) (sh 'circle w w)
                          (nil) (kons w w) (pr w w)))
-              (map (lambda (p) (example->string prefixes (pattern->xpat p)))
+              (map (lambda (p) (example->string prefixes head-of (pattern->xpat p)))
                    src-patterns))
 (check-equal! "source: first prefix wins" '((shapes . "s2:"))
-              (pattern-prefixes src-patterns))
+              (pattern-prefixes head-of src-patterns))
 (check-equal! "source: another source"
               '((shapes . "sh:"))
               (pattern-prefixes
+               head-of
                (patterns-of "(define x (match s [(sh:dot) 0] [(s2:circle _ _) 1]))")))
 
 ;; The keys and arities of a family, as strings.
@@ -403,3 +414,34 @@
                               " --script bin/vhc-check checker/exhaust.sls"))])
   (check-equal! "exhaust.sls types with no diag" "" (string-append out err))
   (check! "exhaust.sls: status 0" (= status 0)))
+
+;;; Escaped names: the example uses the pattern head, not the source
+;;; name (tests/unit/data/scope/ychr/ground-types/names.schema.scm).
+
+(define names-sc (read-schema "tests/unit/data/scope" 'names))
+
+(define (names-head-of m c)
+  (if (eq? m 'names)
+      (schema-ctor-head names-sc c)
+      (error 'names-head-of "unknown module" m)))
+
+(define (nm c . args) (xp:make-x_con (xp:make-k_con 'names c) args))
+
+(define wild-at (sx:make-at (sx:make-loc "t.sls" 1 2) sx:p_wild))
+
+(check-equal! "escaped: example" "(n:a__u2f__b _)"
+              (example->string (list (pair 'names "n:")) names-head-of (nm 'a/b w)))
+(check-equal! "escaped: family" '("a/b/1" "vhc-core/0")
+              (family->strings (ctors->family 'names (schema-ctor-family names-sc 'a/b))))
+(check-equal! "escaped: prefix of a pattern" '((names . "n:"))
+              (pattern-prefixes
+               names-head-of
+               (list (sx:make-at (sx:make-loc "t.sls" 1 1)
+                                 (sx:make-p_con 'n:a__u2f__b 'names 'a/b
+                                                (list wild-at))))))
+(check-error! "a pattern that doesn't end with its head raises"
+              (lambda ()
+                (pattern-prefixes
+                 names-head-of
+                 (list (sx:make-at (sx:make-loc "t.sls" 1 1)
+                                   (sx:make-p_con 'n:a/b 'names 'a/b '()))))))

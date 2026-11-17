@@ -643,6 +643,25 @@
               (diags-of "(rnrs) (prefix (ychr ground-types shapes) s:)"
                         "(define (f) s:circle)"))
 
+;; The diags of a library whose schemas come from
+;; tests/unit/data/scope, not build/gen.
+(define (fixture-diags imports body)
+  (let*-values ([(text) (lib-text "" imports body)]
+                [(s read-diags) (read-library "t.sls" text)]
+                [(h header-diags) (parse-header "t.sls" s)]
+                [(env) (new-library-env (map car (library-directories))
+                                        "tests/unit/data/scope" '())]
+                [(sc scope-diags) (library-scope! env h)]
+                [(lib diags) (header->library h sc)])
+    (map diag->string (append read-diags header-diags scope-diags diags))))
+
+;; The maker's name is the schema's: YCHR escapes / (names.schema.scm).
+(check-equal! "an escaped constructor as a value"
+              (list (string-append "2:13: unbound_name: n:a__u2f__b is a constructor:"
+                                   " use a pattern or n:make-a__u2f__b"))
+              (fixture-diags "(rnrs) (prefix (ychr ground-types names) n:)"
+                             "(define (f) n:a__u2f__b)"))
+
 (check-equal! "an internal define named define: one diag"
               '("2:21: syntax_name_bound: define can't be bound: it is syntax")
               (rnrs-diags "(define (f) (define define 1) define)"))

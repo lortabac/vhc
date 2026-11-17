@@ -57,7 +57,7 @@
 
 (define (lines . xs) (apply string-append (map (lambda (x) (string-append x "\n")) xs)))
 
-(define format-line "(vhc_core 1)")
+(define format-line "(vhc-core 1)")
 
 (define header-on "(header \"main\" \"M\" (flags 0 () ()) () () #t)")
 
@@ -444,7 +444,7 @@
         "(header \"main\" \"M\" (flags 0 () ()) #f () #t)" 36 "expected ("
         "(header \"main\" \"M\" (flags 0 () ()) () () #t)"
         '(header "main" "M" (flags 0 () ()) () () #t))
-(check-equal! "format" '(ok (vhc_core 1)) (fragment read-format "(vhc_core 1)"))
+(check-equal! "format" '(ok (vhc-core 1)) (fragment read-format "(vhc-core 1)"))
 
 ;;; extid
 
@@ -476,9 +476,9 @@
               (file-lines (lines format-line)))
 (check-equal! "file: bad version stops the file"
               '("t:1:11: error: unsupported format version 2 (expected 1)")
-              (file-lines (lines "(vhc_core 2)" "(foo)" "(bar)")))
+              (file-lines (lines "(vhc-core 2)" "(foo)" "(bar)")))
 (check-equal! "file: bad format head stops the file"
-              '("t:1:1: error: expected the format line (vhc_core 1)")
+              '("t:1:1: error: expected the format line (vhc-core 1)")
               (file-lines (lines header-on format-line "(foo)")))
 (check-equal! "file: bad line 1 stops the file" '("t:1:1: error: empty line")
               (file-lines (lines "" format-line "(foo)")))
@@ -933,8 +933,8 @@
         "(info (pragma nopragma final #f funlike) nounf)"
         '(info (pragma nopragma final #f funlike) nounf))
 
-(reject "info: bad SPEC" read-pragma "(pragma inline_always always #f funlike)" 9
-        "expected an inline SPEC, found inline_always" "(pragma inline always #f funlike)"
+(reject "info: bad SPEC" read-pragma "(pragma inline-always always #f funlike)" 9
+        "expected an inline SPEC, found inline-always" "(pragma inline always #f funlike)"
         '(pragma inline always #f funlike))
 (reject "info: bad ACT" read-activation "sometimes" 1 "expected an ACT, found sometimes"
         "never" 'never)

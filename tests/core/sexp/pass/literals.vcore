@@ -1,4 +1,4 @@
-(vhc_core 1)
+(vhc-core 1)
 (header "main" "Literals" (flags 1 () ()) () () #t)
 (extid (e "ghc-internal" "GHC.Internal.Bignum.Natural" "NB") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "ByteArray#")) (tcon (e "ghc-internal" "GHC.Internal.Bignum.Natural" "Natural"))) lifted worker)
 (extid (e "ghc-internal" "GHC.Internal.Int" "I16#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int16#")) (tcon (e "ghc-internal" "GHC.Internal.Int" "Int16"))) lifted worker)

@@ -126,7 +126,7 @@
   ;; Is the cursor at a space?
   (define (at-space? cur) (char-at? cur 0 #\space))
 
-  ;; Can a symbol start at the cursor ([a-z0-9_])?
+  ;; Can a symbol start at the cursor ([a-z0-9-])?
   (define (at-symbol? cur)
     (and (not (at-end? cur)) (symbol-char? (peek cur))))
 
@@ -251,9 +251,9 @@
   ;;; Atoms
 
   (define (symbol-char? c)
-    (or (char<=? #\a c #\z) (char<=? #\0 c #\9) (char=? c #\_)))
+    (or (char<=? #\a c #\z) (char<=? #\0 c #\9) (char=? c #\-)))
 
-  ;; Reads a symbol: [a-z0-9_]+.
+  ;; Reads a symbol: [a-z0-9-]+.
   (define (read-symbol! cur)
     (let ([start (cursor-pos cur)])
       (let loop ()
@@ -493,15 +493,15 @@
   ;;; Format line
 
   ;; The only place that knows the head and the version, and that
-  ;; makes a core:vhc_core.
+  ;; makes a core:vhc-core.
 
   ;; The head of the format line.
-  (define format-head 'vhc_core)
+  (define format-head 'vhc-core)
 
   ;; The format version this reader reads and the printer writes.
   (define format-version 1)
 
-  ;; Reads the format line's form, (vhc_core 1).
+  ;; Reads the format line's form, (vhc-core 1).
   (define (read-format! cur)
     (let* ([col (cursor-col cur)]
            [head (open-head! cur)])
@@ -515,4 +515,4 @@
           (fail! cur vcol (format "unsupported format version ~a (expected ~a)"
                                   v format-version)))
         (close-form! cur head)
-        (core:make-vhc_core v)))))
+        (core:make-vhc-core v)))))

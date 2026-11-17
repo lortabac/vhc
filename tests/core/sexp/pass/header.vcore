@@ -1,2 +1,2 @@
-(vhc_core 1)
+(vhc-core 1)
 (header "main" "Header" (flags 1 ("-fspecialise") ("-funbox-strict-fields")) ((dep "base" "Data.List") (dep "ghc-internal" "GHC.Internal.Base") (dep "main" "Header.Util")) ((export nstc (e "main" "Header" "T")) (export nsvar (e "main" "Header" "f"))) #f)

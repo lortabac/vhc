@@ -42,10 +42,10 @@
 (check! "writes OUTDIR/main/Hello.vcore" (file-exists? vcore))
 (when (file-exists? vcore)
   (let ([d (read-first vcore)])
-    (check! "reads as a list headed vhc_core"
-            (and (pair? d) (eq? (car d) 'vhc_core)))
-    (check-equal! "header datum" '(vhc_core 1 (module "main" "Hello")) d))
-  (check-equal! "one canonical line" "(vhc_core 1 (module \"main\" \"Hello\"))\n"
+    (check! "reads as a list headed vhc-core"
+            (and (pair? d) (eq? (car d) 'vhc-core)))
+    (check-equal! "header datum" '(vhc-core 1 (module "main" "Hello")) d))
+  (check-equal! "one canonical line" "(vhc-core 1 (module \"main\" \"Hello\"))\n"
                 (slurp vcore)))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
 
@@ -78,7 +78,7 @@
   (check-equal! "A.B exits 0" 0 status))
 (check! "dotted module keeps its dots" (file-exists? dotted-vcore))
 (when (file-exists? dotted-vcore)
-  (check-equal! "A.B header" '(vhc_core 1 (module "main" "A.B"))
+  (check-equal! "A.B header" '(vhc-core 1 (module "main" "A.B"))
                 (read-first dotted-vcore)))
 
 ;;; Bad options

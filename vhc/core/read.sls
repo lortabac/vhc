@@ -1051,7 +1051,7 @@
   ;; fwrapper.
   (define (entry-rank head)
     (case head
-      [(vhc_core) (some 0)]
+      [(vhc-core) (some 0)]
       [(header) (some 1)]
       [(data newtype class family prim axiom) (some 2)]
       [(extid) (some 3)]

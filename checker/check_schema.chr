@@ -1,6 +1,7 @@
 % The schema of a generated library: the file that `ychr scheme-types`
-% writes next to it. (checker schema) reads it. Field types are plain
-% data.
+% writes next to it (version 2). (checker schema) reads it. Field
+% types are plain data. The scheme names are the names the library
+% exports, as the schema lists them.
 :- module(check_schema, [
     type(schema/0), type(schema_type/0), type(schema_ctor/0),
     type(schema_field/0)
@@ -11,17 +12,23 @@
 :- chr_type schema ---> schema(module :: symbol, types :: list(schema_type)).
 
 % A type of the module. An opaque type has no constructors and gets no
-% generated names.
+% generated names. type_pred is T-type?, none when T has no
+% constructors at all.
 :- chr_type schema_type ---> st_opaque(name :: symbol, params :: list(symbol))
                            ; st_algebraic(name :: symbol,
                                           params :: list(symbol),
+                                          type_pred :: opt(symbol),
                                           ctors :: list(schema_ctor)).
 
-% A constructor, with its fields in order.
-:- chr_type schema_ctor ---> schema_ctor(name :: symbol,
+% A constructor, with its fields in order. name is the source name.
+% make is make-C, or C itself when it is nullary; pred is C?.
+:- chr_type schema_ctor ---> schema_ctor(name :: symbol, make :: symbol,
+                                         pred :: symbol,
                                          fields :: list(schema_field)).
 
-% A field. type is the YCHR type as written in the schema. The fields
-% of a constructor are all labelled or all unlabelled.
-:- chr_type schema_field ---> labelled(label :: symbol, type :: datum)
-                            ; unlabelled(type :: datum).
+% A field. type is the YCHR type as written in the schema. get is C-L
+% or C-i, set is C-with-L. The fields of a constructor are all
+% labelled or all unlabelled.
+:- chr_type schema_field ---> labelled(label :: symbol, type :: datum,
+                                       get :: symbol, set :: symbol)
+                            ; unlabelled(type :: datum, get :: symbol).

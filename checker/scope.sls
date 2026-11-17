@@ -5,7 +5,7 @@
     library-kind new-library-env library-file name->path normalize-path
     ;; Scopes
     library-scope! scope-ref scope-con scope-schema-facts scope-schema scope-con-arity
-    scope-names scope->lines)
+    scope-con-head scope-con-make scope-names scope->lines)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -76,9 +76,9 @@
     (sealed #t))
 
   ;; The exports of a library. schema: the parsed schema, or none.
-  ;; ctors: its constructors. facts and problems: what schema->sigs
-  ;; gives, kept so it runs once per schema per env. All four are for a
-  ;; schema only.
+  ;; ctors: its constructors, as (head . name) (schema-ctor-heads).
+  ;; facts and problems: what schema->sigs gives, kept so it runs once
+  ;; per schema per env. All four are for a schema only.
   (define-record-type lib
     (fields items schema ctors facts problems)
     (sealed #t))
@@ -273,7 +273,7 @@
                     (make-lib (map (lambda (x) (make-item x (sx:make-o_schema mod) x))
                                    (schema-value-names sc))
                               (some sc)
-                              (schema-ctor-names sc)
+                              (schema-ctor-heads sc)
                               facts
                               problems)))
           (missing! env name (format "library ~s not found: no ~a" name
@@ -320,6 +320,19 @@
       (if sch
           (schema-ctor-arity sch (scope:con-name c))
           (error 'scope-con-arity "no schema for a constructor" c))))
+
+  ;; The pattern head of the constructor c (a con of sc).
+  (define (scope-con-head sc c)
+    (schema-ctor-head (con-schema sc c) (scope:con-name c)))
+
+  ;; make-C of the constructor c (a con of sc), or C when nullary.
+  (define (scope-con-make sc c)
+    (schema-ctor-make (con-schema sc c) (scope:con-name c)))
+
+  ;; The schema of the constructor c. Raises when sc has none for it.
+  (define (con-schema sc c)
+    (let ([sch (scope-schema sc (scope:con-module c))])
+      (if sch sch (error 'con-schema "no schema for a constructor" c))))
 
   ;; The value names in scope, sorted.
   (define (scope-names sc)
@@ -515,13 +528,17 @@
                              (report-error! sink (sx:at-loc spec) diag:bad_field_type
                                             msg))
                            (lib-problems lib))
-                 (for-each
-                  (lambda (c)
-                    (let ([source (symbol-join p (symbol->string c))])
-                      (unless (hashtable-contains? (scope-ctors sc) source)
-                        (hashtable-set! (scope-ctors sc) source
-                                        (scope:make-con mod c (sx:at-loc spec))))))
-                  (lib-ctors lib))))]
+                 (for-each (lambda (c) (add-con! sc mod p (sx:at-loc spec) c))
+                           (lib-ctors lib))))]
             [else (void)])]
          [else (void)])]
-      [else (void)])))
+      [else (void)]))
+
+  ;; Adds the constructor head-name, a (head . name) of schema module
+  ;; mod, imported at loc with prefix p. The first one stays.
+  (define (add-con! sc mod p loc head-name)
+    (match head-name
+      [(pair head name)
+       (let ([source (symbol-join p (symbol->string head))])
+         (unless (hashtable-contains? (scope-ctors sc) source)
+           (hashtable-set! (scope-ctors sc) source (scope:make-con mod name loc))))])))

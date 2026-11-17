@@ -15,18 +15,31 @@
 
 (define (type-names s) (map cadr (types s)))
 
-;; (type NAME PARAMS CTOR...) -> the constructors.
-(define (type-ctors t) (cdddr t))
+;; (type NAME PARAMS [(scheme T-type?)] CTOR...) -> the constructors.
+(define (type-ctors t)
+  (filter (lambda (x) (and (pair? x) (eq? (car x) 'constructor))) (cdddr t)))
+
+;; The (scheme T-type?) of a type, or #f.
+(define (type-scheme t)
+  (find (lambda (x) (and (pair? x) (eq? (car x) 'scheme))) (cdddr t)))
 
 ;; All the constructors of a schema.
 (define (ctors s)
   (fold-right (lambda (t acc) (append (type-ctors t) acc)) '() (types s)))
 
-;; (constructor NAME FUNCTOR FIELD...) with name c.
+;; (constructor NAME FUNCTOR (scheme ...) FIELD...) with name c.
 (define (ctor s c)
   (find (lambda (k) (eq? (cadr k) c)) (ctors s)))
 
-(define (ctor-fields k) (cdddr k))
+;; The (scheme MAKE PRED) of a constructor.
+(define (ctor-scheme k) (cadddr k))
+
+;; The fields of a constructor as (field LABEL TYPE), without their
+;; (scheme ...).
+(define (ctor-fields k)
+  (map (lambda (f) (list (car f) (cadr f) (caddr f))) (field-entries k)))
+
+(define (field-entries k) (cddddr k))
 
 ;; Each type with the names of its constructors: ((T C ...) ...).
 (define (type-ctor-names s)
@@ -34,7 +47,7 @@
 
 (define (check-header! m s)
   (check-equal! (format "~a header" m)
-                (list 'ychr-schema 1 (list 'module m)
+                (list 'ychr-schema 2 (list 'module m)
                       (list 'library (list 'ychr 'ground-types m)))
                 (list (car s) (cadr s) (caddr s) (cadddr s))))
 
@@ -64,7 +77,7 @@
                 bytevector)
               (type-names scheme-s))
 (check! "scheme types are all opaque"
-        (for-all (lambda (t) (equal? (type-ctors t) '(opaque))) (types scheme-s)))
+        (for-all (lambda (t) (equal? (cdddr t) '(opaque))) (types scheme-s)))
 
 ;;; sx
 
@@ -110,6 +123,13 @@
               (ctor-fields (ctor sx-s 'e_var)))
 (check-equal! "at fields" '((field loc sx:loc) (field node N))
               (ctor-fields (ctor sx-s 'at)))
+(check-equal! "at names" '((scheme at-type?) (scheme make-at at?)
+                           ((scheme at-loc at-with-loc) (scheme at-node at-with-node)))
+              (let ([t (find (lambda (t) (eq? (cadr t) 'at)) (types sx-s))]
+                    [k (ctor sx-s 'at)])
+                (list (type-scheme t) (ctor-scheme k) (map cadddr (field-entries k)))))
+(check-equal! "nullary names" '(scheme no_rest no_rest?)
+              (ctor-scheme (ctor sx-s 'no_rest)))
 (check-equal! "sx fields are labelled" '() (map cadr (unlabelled sx-s)))
 (check-equal! "ref fields"
               '(((field binder sx:loc))
@@ -160,7 +180,9 @@
                 (schema_ctor schema_ctor)
                 (schema_field labelled unlabelled))
               (type-ctor-names check-schema-s))
-(check-equal! "labelled fields" '((field label scheme:symbol) (field type scheme:datum))
+(check-equal! "labelled fields"
+              '((field label scheme:symbol) (field type scheme:datum)
+                (field get scheme:symbol) (field set scheme:symbol))
               (ctor-fields (ctor check-schema-s 'labelled)))
 (check-equal! "check_schema fields are labelled" '()
               (map cadr (unlabelled check-schema-s)))

@@ -51,8 +51,8 @@
 (define (field-labels schema type)
   (let* ([t (find (lambda (x) (and (pair? x) (eq? (car x) 'type) (eq? (cadr x) type)))
                   schema)]
-         [ctor (car (cdddr t))])
-    (map cadr (cdddr ctor))))
+         [ctor (find (lambda (x) (and (pair? x) (eq? (car x) 'constructor))) (cdddr t))])
+    (map cadr (cddddr ctor))))
 
 (check-equal! "core_file: vcore fields in order"
               '(header decls extids extdecls binds rules specs fexports fwrappers)
@@ -127,9 +127,9 @@
 
 (check-equal! "symbol: tv" '(ok tv) (run read-symbol! "tv"))
 (check-equal! "symbol: int8" '(ok int8) (run read-symbol! "int8"))
-(check-equal! "symbol: vhc_core" '(ok vhc_core) (run read-symbol! "vhc_core"))
+(check-equal! "symbol: vhc-core" '(ok vhc-core) (run read-symbol! "vhc-core"))
 (reject "symbol: uppercase" read-symbol! "Tv" 1 "expected a symbol" "tv" 'tv)
-(reject "symbol: bad delimiter" read-symbol! "tv-x" 3 "unexpected character -" "tv" 'tv)
+(reject "symbol: _" read-symbol! "tv_x" 3 "unexpected character _" "tv-x" 'tv-x)
 (reject "symbol: empty" read-symbol! "" 1 "expected a symbol" "a" 'a)
 
 ;;; Integers
@@ -362,15 +362,15 @@
 
 ;;; Format line
 
-(check-equal! "format line: constants" '(vhc_core 1) (list format-head format-version))
-(check-equal! "format line: (vhc_core 1)" '(ok 1)
-              (run (lambda (c) (core:vhc_core-version (read-format! c))) "(vhc_core 1)"))
-(reject "format line: other head" (lambda (c) (core:vhc_core-version (read-format! c)))
-        "(header 1)" 1 "expected the format line (vhc_core 1)" "(vhc_core 1)" 1)
-(reject "format line: vhc-core" (lambda (c) (core:vhc_core-version (read-format! c)))
-        "(vhc-core 1)" 5 "unexpected character -" "(vhc_core 1)" 1)
-(reject "format line: version 2" (lambda (c) (core:vhc_core-version (read-format! c)))
-        "(vhc_core 2)" 11 "unsupported format version 2 (expected 1)" "(vhc_core 1)" 1)
+(check-equal! "format line: constants" '(vhc-core 1) (list format-head format-version))
+(check-equal! "format line: (vhc-core 1)" '(ok 1)
+              (run (lambda (c) (core:vhc-core-version (read-format! c))) "(vhc-core 1)"))
+(reject "format line: other head" (lambda (c) (core:vhc-core-version (read-format! c)))
+        "(header 1)" 1 "expected the format line (vhc-core 1)" "(vhc-core 1)" 1)
+(reject "format line: vhc_core" (lambda (c) (core:vhc-core-version (read-format! c)))
+        "(vhc_core 1)" 5 "unexpected character _" "(vhc-core 1)" 1)
+(reject "format line: version 2" (lambda (c) (core:vhc-core-version (read-format! c)))
+        "(vhc-core 2)" 11 "unsupported format version 2 (expected 1)" "(vhc-core 1)" 1)
 
 ;;; try-line
 
@@ -426,10 +426,10 @@
 (define (ascii s) (map char->integer (string->list s)))
 
 (define bad-utf8
-  (write-bytes! "bad-utf8.vcore" (append (ascii "(vhc_core 1)\n") '(#xFF #x0A))))
+  (write-bytes! "bad-utf8.vcore" (append (ascii "(vhc-core 1)\n") '(#xFF #x0A))))
 
 (define good-utf8
-  (write-bytes! "good-utf8.vcore" (append (ascii "(vhc_core 1)\n") '(#xC3 #xA9 #x0A))))
+  (write-bytes! "good-utf8.vcore" (append (ascii "(vhc-core 1)\n") '(#xC3 #xA9 #x0A))))
 
 (define (read-outcome path)
   (guard (c [(i/o-decoding-error? c) 'decoding] [else 'other])
@@ -440,9 +440,9 @@
 (check-equal! "good UTF-8: twin" 'returned (read-outcome good-utf8))
 
 (define bom
-  (write-bytes! "bom.vcore" (append '(#xEF #xBB #xBF) (ascii "(vhc_core 1)\n"))))
+  (write-bytes! "bom.vcore" (append '(#xEF #xBB #xBF) (ascii "(vhc-core 1)\n"))))
 
-(check-equal! "BOM: dropped by read-file->string" "(vhc_core 1)\n"
+(check-equal! "BOM: dropped by read-file->string" "(vhc-core 1)\n"
               (read-file->string bom))
 
 ;;; No clash with Chez
