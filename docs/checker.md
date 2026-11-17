@@ -140,8 +140,12 @@ schema).
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.
 - `.github/workflows/ci.yml`: runs `make ci` on a push to `master` and
-  on every pull request (fedora:43, YCHR built from source at the
-  commit in `tools/ychr-commit`, cached by that commit).
+  on every pull request (fedora:43). YCHR is built from source at the
+  commit in `tools/ychr-commit` with Fedora's GHC, cached by that
+  commit. GHC 9.14.1 and cabal 3.16 for the plugin come from ghcup
+  (pinned ghcup binary with a sha256 check, installed in
+  `/opt/.ghcup`, cached by version, not on `PATH`; the
+  workflow passes `GHC` and `CABAL` to make). No boot export in CI.
 - `make bench-check`: times the typed checker against Chez compiling
   the same files. It is not in `make ci`: it is slow, and its numbers
   need an idle machine. It prints a report on stdout. Variables:

@@ -1,6 +1,8 @@
 # Runs make ci (build, test, typed check) on a push to master and on
 # every pull request. ychr is built from source at the pinned commit
-# (tools/ychr-commit) and cached by that commit.
+# (tools/ychr-commit) with Fedora's GHC, cached by that commit. The VHC
+# plugin needs GHC 9.14.1 and cabal 3.16, installed with a pinned ghcup (cached
+# by version). ghcup is not put on PATH: make gets GHC and CABAL.
 name: ci
 on:
   push:
@@ -18,6 +20,12 @@ jobs:
       CABAL_DIR: /opt/cabal
       YCHR_DIR: /opt/ychr
       YCHR_BIN: /opt/ychr-bin
+      GHC_VERSION: 9.14.1
+      CABAL_VERSION: 3.16.1.0
+      GHCUP_VERSION: 0.2.6.2
+      GHCUP_SHA256: 9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8
+      # ghcup goes to /opt/.ghcup (GHCUP_INSTALL_BASE_PREFIX/.ghcup).
+      GHCUP_INSTALL_BASE_PREFIX: /opt
     steps:
       # git first, so checkout makes a real clone. tar, gzip and zstd
       # are for the cache actions.
@@ -25,6 +33,7 @@ jobs:
         run: >-
           dnf -y install git make findutils diffutils coreutils gawk sed grep
           tar gzip zstd chez-scheme ghc cabal-install gcc gmp-devel zlib-devel
+          curl xz perl which gcc-c++ ncurses-devel libffi-devel bzip2
 
       - uses: actions/checkout@v5
 
@@ -75,5 +84,47 @@ jobs:
       - name: Put ychr on PATH
         run: echo "$YCHR_BIN" >> "$GITHUB_PATH"
 
+      # GHC and cabal for VHC (not for ychr), with a pinned ghcup
+      # binary (sha256 checked). Cached per ghcup, GHC and cabal version
+      # and Fedora release (the GHC binaries link against system
+      # libraries).
+      - name: Restore ghcup
+        id: ghcup
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/.ghcup
+          key: ghcup-fedora43-${{ env.GHCUP_VERSION }}-ghc${{ env.GHC_VERSION }}-cabal${{ env.CABAL_VERSION }}
+
+      - name: Install GHC and cabal
+        if: steps.ghcup.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p /opt/.ghcup/bin
+          curl --proto '=https' --tlsv1.2 -sSfL -o /opt/.ghcup/bin/ghcup \
+            "https://downloads.haskell.org/~ghcup/$GHCUP_VERSION/x86_64-linux-ghcup-$GHCUP_VERSION"
+          echo "$GHCUP_SHA256  /opt/.ghcup/bin/ghcup" | sha256sum -c -
+          chmod +x /opt/.ghcup/bin/ghcup
+          /opt/.ghcup/bin/ghcup install ghc "$GHC_VERSION"
+          /opt/.ghcup/bin/ghcup install cabal "$CABAL_VERSION"
+          # No download caches in the saved dir.
+          rm -rf /opt/.ghcup/cache /opt/.ghcup/tmp /opt/.ghcup/trash \
+            /opt/.ghcup/logs
+
+      - name: Save ghcup
+        if: steps.ghcup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/.ghcup
+          key: ghcup-fedora43-${{ env.GHCUP_VERSION }}-ghc${{ env.GHC_VERSION }}-cabal${{ env.CABAL_VERSION }}
+
+      - name: Check GHC and cabal
+        run: |
+          "/opt/.ghcup/bin/ghc-$GHC_VERSION" --numeric-version
+          /opt/.ghcup/bin/cabal --numeric-version
+
+      # No boot export here: the plugin is built by make ci.
       - name: make ci
-        run: make ci YCHR_DIR="$YCHR_DIR"
+        run: >-
+          make ci YCHR_DIR="$YCHR_DIR"
+          GHC="/opt/.ghcup/bin/ghc-$GHC_VERSION"
+          CABAL=/opt/.ghcup/bin/cabal
