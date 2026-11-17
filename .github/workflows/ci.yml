@@ -121,6 +121,10 @@ jobs:
         run: |
           "/opt/.ghcup/bin/ghc-$GHC_VERSION" --numeric-version
           /opt/.ghcup/bin/cabal --numeric-version
+          # Goldens hold unit ids from M1/S03; the hash must match the local GHC's.
+          for p in base ghc-internal ghc-prim; do
+            "/opt/.ghcup/bin/ghc-pkg-$GHC_VERSION" field "$p" id
+          done
 
       # No boot export here: the plugin is built by make ci.
       - name: make ci

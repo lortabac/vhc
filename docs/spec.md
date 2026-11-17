@@ -77,7 +77,7 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > D155; M0 done, §4; open questions 3 to 8), 2026-11-17 (M1 starts
 > without P, D156; M1's dependencies, D157, D153 amended; coercions as
 > a summary, D158; Lint 1 made precise, D159; the Core format, §6.1,
-> D160 to D162; open questions 9 to 14).
+> D160 to D162; open questions 9 to 14; YCHR requirement 11).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -3888,6 +3888,7 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
 8. Whatever the spikes reveal.
 9. **Ground mode for generated `chr_type` libraries** (D81). **Implemented** (YCHR commit `4824bb2e`, "scheme-types --ground: libraries without deref", #107; a later commit, "Functor types", #108, has not been examined here); documented in YCHR's `docs/reference/scheme-types.md`. `ychr scheme-types --ground` emits a library with the same exported names whose predicates and accessors do not dereference, for clients that guarantee ground terms; with `--checked` it raises on any variable, which is the debug check of D80; a runtime `ground?` predicate checks whole structures at the boundary. All of VHC's Scheme phases use it (every value they see is ground, D80); only the typechecker's compiled CHR code handles variables. Measured on Chez 10.3.0 on a 2.45-million-node expression tree, against one native sealed record type per constructor: the dereferencing library is 6.0× slower on a traversal and 4.9× on a rewrite; the ground library 1.25× and 1.12×; both use 26% more memory for that tree (the functor word). **For VHC the contract is the generated interface** (constructors, predicates, accessors, updates), which does not change: YCHR is free to improve the representation behind it (one idea: the functor in the record type, which would match native records in size and in constructor tests). Core, the IR and interfaces therefore stay `chr_type`s (D71), with no native-record variant on the VHC side.
 10. **Imports for host calls in the Scheme backend** (D128). **Implemented** (YCHR commit `8d8e9977`: `ychr compile -t scheme --import SPEC`, repeatable; each spec is added to the generated library's imports). Checked on Chez by M0/S01.T05: the Makefile passes `(only (checker hosts) vhc_log)` to `ychr compile` through `tools/gen-types.sh --import`. Why it's needed: a `host:` call to a name YCHR does not know compiles to a call of that Scheme name, so the generated library must import it, or loading fails with an unbound identifier. The typechecker depends on it for wired-in names (§2.3) and the lazy loader (§10.4).
+11. **Generated names in `scheme-types` schemas.** **Requested** (M1/S01, 2026-11-17; spec `docs/ychr-identifiers.md`). YCHR escapes `-` (and every char but ASCII letters, digits, `_`, `$`) in the library's names, but the schema shows the plain names, so the checker can't know what the library exports. Wanted: keep every char R6RS allows in an identifier (so `-` stays), and have the schema carry the generated names. Until then the checker rejects names YCHR escapes (`plain-name?`), and the Core format line is `vhc_core` (D160); both go back once YCHR has it.
 
 ## 13. Spikes and risks
 
