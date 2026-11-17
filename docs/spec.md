@@ -2035,12 +2035,21 @@ grammar below states: `tuple` and `sum` are not empty, LEVEL is 0, 1
 or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0,
 `tchar` is in 0..#x10FFFF, a `num`'s REP is `int` … `word64`, `float`
 or `double`, `bignat` is ≥ 0, `char` is in 0..#x10FFFF and a `rec`
-has at least one `def`. It also checks the kinds of names (Names,
-Rules): the NAME of a top-level `id` binder (of a `nonrec` entry or
-of a `def` in a `rec` entry) is an `e` name, and so is the HEAD of a
-`rule` or `spec`; every other binder (`lam`, `let`,
-`case`, alternative, unfolding, `dfun`, `rule` and `spec` binders,
-every `tybndr` and `cobndr`, `forall` included) is an `l` name.
+has at least one `def`. In declarations: a `TCB` binder is a
+`tybndr`; a `CON`'s existential binders are `tybndr`s or `cobndr`s
+and its TAG is ≥ 1; a `BRANCH`'s first two binder lists are
+`tybndr`s, its third `cobndr`s, its indices ≥ 0; a `class`'s NSC is
+in 0..the number of its `CON`'s fields, and a unary one's `CON` has
+one field and no wrapper; `prim` occurs only inside an `extdecl`; an
+`fexport`'s CONV is `ccall` or `capi`. It also checks the kinds of
+names (Names, Rules): the NAME of a top-level `id` binder (of a
+`nonrec` entry or of a `def` in a `rec` entry) is an `e` name, and so
+are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
+binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
+`newtype`'s AXIOM, an `axiom`'s tycon) and an `fexport`'s NAME; every
+other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
+`rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
+`TCB`, `CON` and `BRANCH` binders included) is an `l` name.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow

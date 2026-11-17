@@ -68,3 +68,11 @@ produces (only if GHC succeeded for every fixture). It prints a line
 at the start. Only the make command line turns it on: an
 `UPDATE_GOLDEN` in the environment is ignored. Read the golden diff
 before you commit: it is the real change.
+
+## sexp/
+
+Hand-written `.vcore` files for the reader (`tests/unit/core-read.ss`).
+`sexp/pass/` files must read with no diag. They are plausible but not
+Lint-clean: kinds use the `Type`/`Constraint` synonyms, and some
+tycons have no `extdecl`. S05 adds the Lint fixtures, in
+`tests/core/lint/`.

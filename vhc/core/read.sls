@@ -13,7 +13,10 @@
     read-info read-pragma read-inline-spec read-activation read-rule-match
     read-unfolding read-unf-src read-guidance
     read-literal read-fod read-expr read-conv read-safety read-target
-    read-bind read-def read-alt read-altcon read-rule read-spec)
+    read-bind read-def read-alt read-altcon
+    read-decl read-tcb read-tcvis read-con read-reparg read-field read-srcbang
+    read-unp read-str read-implbang read-branch read-extdecl
+    read-rule read-spec read-fexport read-fwrapper)
   (import (chezscheme)
           (vhc std)
           (vhc core text)
@@ -44,8 +47,9 @@
     group.
   - The readers move the cursor, but their names have no !: read-T
     follows the schema type's name, and the schema test (T06) finds the
-    readers by that rule. read-format, the read-X-atom readers and the
-    helpers above follow it too.
+    readers by that rule. read-format, the read-X-atom readers, the
+    helpers above, read-e-name, e-field and read-head-name follow it
+    too.
   - Shape checks (an empty tuple, a range, an app with no argument)
     fail at the ( of the form, after it is read. §6.1 lists them all:
     keep that list and this code in step.
@@ -61,13 +65,17 @@
   an l name: it checks the serial against the rd's counter and moves
   it on. read-top-binder-name wants an e name. Every other NAME is read
   with read-name, which checks nothing: references are scoping, which
-  is Lint 1's job. The HEAD of a rule or spec must be an e name too
-  (read-head-name).
+  is Lint 1's job. A few NAMEs that are not binders must still be e
+  names, since they name top-level things: the HEAD of a rule or spec,
+  the NAMEs of a DECL outside its BNDRs (the decl's own, a con's, its
+  worker and wrapper, a newtype's axiom, an axiom's tycon) and an
+  fexport's NAME. They are read with read-e-name.
 
   Every local binder position (lam, let, case and alt binders, forall,
-  unfolding and dfun binders, rule and spec binders) is a BNDR read
-  with read-bndr. Only the entry's own nonrec or def binders are read
-  with read-top-bndr (through read-top-bind).
+  unfolding and dfun binders, rule and spec binders, TCB, con ex and
+  branch binders) is a BNDR read with read-bndr. Only the entry's own
+  nonrec or def binders are read with read-top-bndr (through
+  read-top-bind).
 
   The count is in text order and never goes back inside an entry. A
   binder's NAME comes before its TYPE, so a forall in a binder's type
@@ -330,17 +338,25 @@
         [(l) (fail! cur col "a top-level binder must be an e name")]
         [else (fail! cur col (bad-head "a NAME" head))])))
 
-  ;; The next field of the form head, the HEAD NAME of a rule or spec:
-  ;; an e name. what is rule or spec, for the message.
-  (define (read-head-name rd head what)
-    (next-field! (rd-cur rd) head)
+  ;; A NAME that must be an e name, not a binder. message is the diag
+  ;; for an l name.
+  (define (read-e-name rd message)
     (let* ([cur (rd-cur rd)]
            [col (cursor-col cur)]
            [name (read-name rd)])
       (match name
         [(core:e _ _ _) name]
-        [(core:l _ _)
-         (fail! cur col (format "the HEAD of a ~a must be an e name" what))])))
+        [(core:l _ _) (fail! cur col message)])))
+
+  ;; The next field of the form head, read with read-e-name.
+  (define (e-field rd head message)
+    (next-field! (rd-cur rd) head)
+    (read-e-name rd message))
+
+  ;; The next field of the form head, the HEAD NAME of a rule or spec:
+  ;; an e name. what is rule or spec, for the message.
+  (define (read-head-name rd head what)
+    (e-field rd head (format "the HEAD of a ~a must be an e name" what)))
 
   ;;; Reps
 
@@ -977,9 +993,242 @@
              [(default) core:default]
              [else (fail! cur col (bad-head "an ALTCON" sym))]))])))
 
+  ;;; Type declarations
+
+  ;; Fails the entry at col with message unless every binder in bndrs
+  ;; passes ok?.
+  (define (check-bndrs! cur col bndrs ok? message)
+    (unless (for-all ok? bndrs) (fail! cur col message)))
+
+  ;; Whether b is a tybndr or a cobndr.
+  (define (tycobndr? b)
+    (match b
+      [(core:id _ _ _ _) #f]
+      [(core:tybndr _ _) #t]
+      [(core:cobndr _ _) #t]))
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-decl rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a DECL")]
+           [name-message "a declaration NAME must be an e name"])
+      (case head
+        [(data)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)]
+                [constructors (list-field rd head read-con)])
+           (end! rd head)
+           (core:make-data name tcbs kind constructors))]
+        [(newtype)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)]
+                [con (field rd head read-con)]
+                [axiom (e-field rd head "the AXIOM of a newtype must be an e name")])
+           (end! rd head)
+           (core:make-newtype name tcbs kind con axiom))]
+        [(class)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)]
+                [nsc (field rd head read-int-atom)]
+                [con (field rd head read-con)]
+                [unary? (field rd head read-bool-atom)]
+                [field-count (length (core:con-fields con))])
+           (end! rd head)
+           (unless (<= 0 nsc field-count)
+             (fail! cur col "NSC must be in 0..N, N the number of the CON's fields"))
+           (when (and unary?
+                      (or (not (= field-count 1)) (some? (core:con-wrapper con))))
+             (fail! cur col "a unary class needs a CON of one field and no wrapper"))
+           (core:make-class name tcbs kind nsc con unary?))]
+        [(family)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)])
+           (end! rd head)
+           (core:make-family name tcbs kind))]
+        [(prim)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)])
+           (end! rd head)
+           (core:make-prim name tcbs kind))]
+        [(axiom)
+         (let* ([name (e-field rd head name-message)]
+                [role (field rd head read-role)]
+                [tycon (e-field rd head "the tycon of an axiom must be an e name")]
+                [branches (list-field rd head read-branch)])
+           (end! rd head)
+           (core:make-axiom name role tycon branches))]
+        [else (fail! cur col (bad-head "a DECL" head))])))
+
+  (define (read-tcb rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a TCB")])
+      (case head
+        [(tcb)
+         (let* ([bndr (field rd head read-bndr)]
+                [vis (field rd head read-tcvis)])
+           (end! rd head)
+           (unless (core:tybndr? bndr) (fail! cur col "a TCB needs a tybndr"))
+           (core:make-tcb bndr vis))]
+        [else (fail! cur col (bad-head "a TCB" head))])))
+
+  (define (read-tcvis rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(named)
+              (let ([vis (field rd head read-vis)])
+                (end! rd head)
+                (core:make-named vis))]
+             [else (fail! cur col (bad-head "a TCVIS" head))]))]
+        [else
+         (let ([sym (word! cur "a TCVIS")])
+           (case sym
+             [(anon) core:anon]
+             [else (fail! cur col (bad-head "a TCVIS" sym))]))])))
+
+  ;; The WRAPPER of a con, when there is one.
+  (define (read-wrapper-name rd)
+    (read-e-name rd "a WRAPPER must be an e name"))
+
+  (define (read-con rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a CON")])
+      (case head
+        [(con)
+         (let* ([name (e-field rd head "a con NAME must be an e name")]
+                [tag (field rd head read-int-atom)]
+                [ex (list-field rd head read-bndr)]
+                [theta (list-field rd head read-ty)]
+                [con-fields (list-field rd head read-field)]
+                [res (field rd head read-ty)]
+                [worker (e-field rd head "a WORKER must be an e name")]
+                [repargs (list-field rd head read-reparg)]
+                [wrapper (opt-field rd head read-wrapper-name)])
+           (end! rd head)
+           (when (< tag 1) (fail! cur col "a con's TAG must be >= 1"))
+           (check-bndrs! cur col ex tycobndr?
+                         "a con's ex binders must be tybndrs or cobndrs")
+           (core:make-con name tag ex theta con-fields res worker repargs wrapper))]
+        [else (fail! cur col (bad-head "a CON" head))])))
+
+  (define (read-reparg rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a REPARG")])
+      (case head
+        [(reparg)
+         (let* ([type (field rd head read-ty)]
+                [rep (field rd head read-rep)])
+           (end! rd head)
+           (core:make-reparg type rep))]
+        [else (fail! cur col (bad-head "a REPARG" head))])))
+
+  (define (read-field rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a FIELD")])
+      (case head
+        [(field)
+         (let* ([mult (field rd head read-mult)]
+                [type (field rd head read-ty)]
+                [rep (field rd head read-rep)]
+                [srcbang (field rd head read-srcbang)]
+                [implbang (field rd head read-implbang)]
+                [label (opt-field rd head read-string-atom)])
+           (end! rd head)
+           (core:make-field mult type rep srcbang implbang label))]
+        [else (fail! cur col (bad-head "a FIELD" head))])))
+
+  (define (read-srcbang rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a SRCBANG")])
+      (case head
+        [(srcbang)
+         (let* ([unp (field rd head read-unp)]
+                [str (field rd head read-str)])
+           (end! rd head)
+           (core:make-srcbang unp str))]
+        [else (fail! cur col (bad-head "a SRCBANG" head))])))
+
+  (define (read-unp rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "an UNP")])
+      (case sym
+        [(unpnone) core:unpnone]
+        [(unpack) core:unpack]
+        [(nounpack) core:nounpack]
+        [else (fail! cur col (bad-head "an UNP" sym))])))
+
+  (define (read-str rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a STR")])
+      (case sym
+        [(strnone) core:strnone]
+        [(strlazy) core:strlazy]
+        [(strstrict) core:strstrict]
+        [else (fail! cur col (bad-head "a STR" sym))])))
+
+  (define (read-implbang rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "an IMPLBANG")])
+      (case sym
+        [(lazy) core:lazy]
+        [(strict) core:strict]
+        [(unpacked) core:unpacked]
+        [else (fail! cur col (bad-head "an IMPLBANG" sym))])))
+
+  (define (read-branch rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a BRANCH")])
+      (case head
+        [(branch)
+         (let* ([tvs (list-field rd head read-bndr)]
+                [eta-tvs (list-field rd head read-bndr)]
+                [cvs (list-field rd head read-bndr)]
+                [lhs (list-field rd head read-ty)]
+                [rhs (field rd head read-ty)]
+                [incomps (list-field rd head read-int-atom)])
+           (end! rd head)
+           (check-bndrs! cur col tvs core:tybndr? "a branch's tvs must be tybndrs")
+           (check-bndrs! cur col eta-tvs core:tybndr?
+                         "a branch's eta tvs must be tybndrs")
+           (check-bndrs! cur col cvs core:cobndr? "a branch's cvs must be cobndrs")
+           (unless (for-all (lambda (n) (>= n 0)) incomps)
+             (fail! cur col "a branch's incomps must be >= 0"))
+           (core:make-branch tvs eta-tvs cvs lhs rhs incomps))]
+        [else (fail! cur col (bad-head "a BRANCH" head))])))
+
   ;;; Externals
 
   ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-extdecl rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an extdecl")])
+      (case head
+        [(extdecl)
+         (let ([decl (field rd head read-decl)])
+           (end! rd head)
+           (core:make-extdecl decl))]
+        [else (fail! cur col (bad-head "an extdecl" head))])))
 
   (define (read-extid rd)
     (let* ([cur (rd-cur rd)]
@@ -1043,24 +1292,59 @@
            (core:make-spec fn bndrs call pragma name))]
         [else (fail! cur col (bad-head "a spec" head))])))
 
+  ;;; Foreign exports
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-fexport rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an fexport")])
+      (case head
+        [(fexport)
+         (let* ([name (e-field rd head "an fexport NAME must be an e name")]
+                [type (field rd head read-ty)]
+                [cname (field rd head read-string-atom)]
+                [conv (field rd head read-conv)])
+           (end! rd head)
+           (match conv
+             [(core:ccall) (core:make-fexport name type cname conv)]
+             [(core:capi) (core:make-fexport name type cname conv)]
+             [(core:primcall) (fail! cur col "an fexport CONV must be ccall or capi")]))]
+        [else (fail! cur col (bad-head "an fexport" head))])))
+
+  (define (read-fwrapper rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an fwrapper")])
+      (case head
+        [(fwrapper)
+         (let* ([label (field rd head read-string-atom)]
+                [type (field rd head read-ty)]
+                [conv (field rd head read-conv)])
+           (end! rd head)
+           (core:make-fwrapper label type conv))]
+        [else (fail! cur col (bad-head "an fwrapper" head))])))
+
   ;;; Entries
 
   ;; The section of an entry head, in §6.1's order, or none for a head
-  ;; that is no entry. 0 format line, 1 header, 2 declarations, 3
-  ;; extid, 4 extdecl, 5 bindings, 6 rules, 7 spec, 8 fexport, 9
-  ;; fwrapper.
+  ;; that is no entry. 0 format line, 1 header, 2 tycon declarations,
+  ;; 3 axioms, 4 extid, 5 extdecl, 6 bindings, 7 rules, 8 spec, 9
+  ;; fexport, 10 fwrapper.
   (define (entry-rank head)
     (case head
       [(vhc-core) (some 0)]
       [(header) (some 1)]
-      [(data newtype class family prim axiom) (some 2)]
-      [(extid) (some 3)]
-      [(extdecl) (some 4)]
-      [(nonrec rec) (some 5)]
-      [(rule) (some 6)]
-      [(spec) (some 7)]
-      [(fexport) (some 8)]
-      [(fwrapper) (some 9)]
+      [(data newtype class family prim) (some 2)]
+      [(axiom) (some 3)]
+      [(extid) (some 4)]
+      [(extdecl) (some 5)]
+      [(nonrec rec) (some 6)]
+      [(rule) (some 7)]
+      [(spec) (some 8)]
+      [(fexport) (some 9)]
+      [(fwrapper) (some 10)]
       [else none]))
 
   ;; The section of rank, for messages.
@@ -1069,13 +1353,14 @@
       [(0) "the format line"]
       [(1) "the header"]
       [(2) "a declaration"]
-      [(3) "an extid"]
-      [(4) "an extdecl"]
-      [(5) "a binding"]
-      [(6) "a rule"]
-      [(7) "a spec entry"]
-      [(8) "an fexport"]
-      [(9) "an fwrapper"]
+      [(3) "an axiom"]
+      [(4) "an extid"]
+      [(5) "an extdecl"]
+      [(6) "a binding"]
+      [(7) "a rule"]
+      [(8) "a spec entry"]
+      [(9) "an fexport"]
+      [(10) "an fwrapper"]
       [else (error 'rank-text "no such rank" rank)]))
 
   ;; Reads the entry on line number (2 or more) into acc.
@@ -1088,13 +1373,14 @@
       (cond
         [(and (= number 2) (not (eq? head 'header)))
          (fail! cur col (bad-head "the header" head))]
+        [(eq? head 'prim) (fail! cur col "a prim declaration is only in an extdecl")]
         [(not rank) (fail! cur col (bad-head "an entry" head))]
         [(= rank 0) (fail! cur col "the format line must be line 1")]
         [(and (= rank 1) (not (= number 2))) (fail! cur col "the header must be line 2")]
         [(< rank (file-acc-rank acc))
          (fail! cur col (format "~a entry after ~a (§6.1 order)" head
                                 (rank-text (file-acc-rank acc))))]
-        [(and header (or (= rank 3) (= rank 4)) (not (core:header-externals header)))
+        [(and header (or (= rank 4) (= rank 5)) (not (core:header-externals header)))
          (fail! cur col (format "~a entry, but the header's EXTERNALS is #f" head))]
         [else
          (file-acc-rank-set! acc rank)
@@ -1106,10 +1392,18 @@
             (let ([h (read-header rd)])
               (expect-end! cur)
               (file-acc-header-set! acc (some h)))]
+           [(data newtype class family axiom)
+            (let ([x (read-decl rd)])
+              (expect-end! cur)
+              (file-acc-decls-set! acc (cons x (file-acc-decls acc))))]
            [(extid)
             (let ([x (read-extid rd)])
               (expect-end! cur)
               (file-acc-extids-set! acc (cons x (file-acc-extids acc))))]
+           [(extdecl)
+            (let ([x (read-extdecl rd)])
+              (expect-end! cur)
+              (file-acc-extdecls-set! acc (cons x (file-acc-extdecls acc))))]
            [(nonrec rec)
             (let ([x (read-top-bind rd)])
               (expect-end! cur)
@@ -1122,7 +1416,16 @@
             (let ([x (read-spec rd)])
               (expect-end! cur)
               (file-acc-specs-set! acc (cons x (file-acc-specs acc))))]
-           [else (fail! cur col (format "~a entries are not supported yet" head))])])))
+           [(fexport)
+            (let ([x (read-fexport rd)])
+              (expect-end! cur)
+              (file-acc-fexports-set! acc (cons x (file-acc-fexports acc))))]
+           [(fwrapper)
+            (let ([x (read-fwrapper rd)])
+              (expect-end! cur)
+              (file-acc-fwrappers-set! acc (cons x (file-acc-fwrappers acc))))]
+           ;; vhc-core and prim never get here: they fail above.
+           [else (error 'read-entry! "no reader for this entry head" head)])])))
 
   ;;; Files
 

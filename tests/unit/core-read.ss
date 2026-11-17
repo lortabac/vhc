@@ -1,11 +1,13 @@
 ;;; Tests for (vhc core read): the format line, the header, names,
 ;;; reps, types, coercions, binders and INFO, literals, expressions,
-;;; extid, binding, rule and spec entries, the serial check, the shape
-;;; checks and the file loop (spec §6.1, D163).
+;;; extid, binding, rule and spec entries, declarations, extdecl and
+;;; foreign entries, the serial check, the shape checks and the file
+;;; loop (spec §6.1, D163).
 (import (chezscheme) (tests harness) (vhc std)
         (vhc core read)
         (only (vhc core text) diag->line)
         (only (ychr var) compound? term-functor term-args)
+        (vhc match)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:))
 
@@ -520,10 +522,6 @@
 (check-equal! "file: section order"
               '("t:4:1: error: data entry after an extid (§6.1 order)")
               (file-lines (lines format-line header-on (extid "a") "(data)")))
-(check-equal! "file: unsupported entries (for now)"
-              '("t:3:1: error: data entries are not supported yet"
-                "t:4:1: error: fexport entries are not supported yet")
-              (file-lines (lines format-line header-on "(data)" "(fexport)")))
 
 ;; One diag per bad entry; reading goes on at the next line.
 (check-equal! "file: one diag per entry, then the next line"
@@ -1215,6 +1213,385 @@
         (cat "(spec (e \"u\" \"M\" \"f\") () " ext-f " #f (e \"u\" \"M\" \"$sf\"))")
         (list 'spec '(e "u" "M" "f") '() ext-f-datum #f '(e "u" "M" "$sf")))
 
+;;; Type declarations
+
+;; An e name of module M, and its datum.
+(define (en occ) (format "(e \"main\" \"M\" ~s)" occ))
+
+(define (en-datum occ) (list 'e "main" "M" occ))
+
+;; A tybndr (l occ n) of kind (tnum 0), and its datum.
+(define (ltv occ n) (format "(tybndr (l ~s ~a) (tnum 0))" occ n))
+
+(define (ltv-datum occ n) (list 'tybndr (list 'l occ n) '(tnum 0)))
+
+(define lazy-field "(field many (tnum 1) lifted (srcbang unpnone strnone) lazy #f)")
+
+(define lazy-field-datum '(field many (tnum 1) lifted (srcbang unpnone strnone) lazy #f))
+
+;; The strings xs, with sep between them.
+(define (join sep xs)
+  (if (null? xs)
+      ""
+      (fold-left (lambda (acc x) (cat acc sep x)) (car xs) (cdr xs))))
+
+;; A con named occ: tag, no ex binder, no theta, n lazy fields, the
+;; worker occ, one reparg per field, and wrapper (a text: #f for none).
+(define (con-text occ tag n wrapper)
+  (cat "(con " (en occ) " " (number->string tag) " () () ("
+       (join " " (make-list n lazy-field)) ") (tnum 2) " (en occ) " ("
+       (join " " (make-list n "(reparg (tnum 1) lifted)")) ") " wrapper ")"))
+
+(define (con-datum occ tag n wrapper)
+  (list 'con (en-datum occ) tag '() '() (make-list n lazy-field-datum) '(tnum 2)
+        (en-datum occ) (make-list n '(reparg (tnum 1) lifted)) wrapper))
+
+(define tcb-a (cat "(tcb " (ltv "a" 0) " anon)"))
+
+(define tcb-a-datum (list 'tcb (ltv-datum "a" 0) 'anon))
+
+(check-equal! "decl: data"
+              (list 'ok (list 'data (en-datum "T") (list tcb-a-datum) '(tnum 0)
+                              (list (con-datum "A" 1 0 #f)
+                                    (con-datum "B" 2 1 (en-datum "$WB")))))
+              (fragment read-decl
+                        (cat "(data " (en "T") " (" tcb-a ") (tnum 0) ("
+                             (con-text "A" 1 0 "#f") " " (con-text "B" 2 1 (en "$WB"))
+                             "))")))
+(check-equal! "decl: data, no constructors"
+              (list 'ok (list 'data (en-datum "V") '() '(tnum 0) '()))
+              (fragment read-decl (cat "(data " (en "V") " () (tnum 0) ())")))
+(check-equal! "decl: newtype"
+              (list 'ok (list 'newtype (en-datum "N") (list tcb-a-datum) '(tnum 0)
+                              (con-datum "N" 1 1 #f) (en-datum "N:N")))
+              (fragment read-decl
+                        (cat "(newtype " (en "N") " (" tcb-a ") (tnum 0) "
+                             (con-text "N" 1 1 "#f") " " (en "N:N") ")")))
+(check-equal! "decl: class"
+              (list 'ok (list 'class (en-datum "C")
+                              (list (list 'tcb (ltv-datum "a" 0) '(named required)))
+                              '(tnum 0) 1 (con-datum "C:C" 1 2 #f) #f))
+              (fragment read-decl
+                        (cat "(class " (en "C") " ((tcb " (ltv "a" 0)
+                             " (named required)))"
+                             " (tnum 0) 1 " (con-text "C:C" 1 2 "#f") " #f)")))
+(check-equal! "decl: unary class"
+              (list 'ok (list 'class (en-datum "U") '() '(tnum 0) 0
+                              (con-datum "C:U" 1 1 #f) #t))
+              (fragment read-decl
+                        (cat "(class " (en "U") " () (tnum 0) 0 "
+                             (con-text "C:U" 1 1 "#f")
+                             " #t)")))
+(check-equal! "decl: family"
+              (list 'ok (list 'family (en-datum "F") (list tcb-a-datum) '(tnum 0)))
+              (fragment read-decl (cat "(family " (en "F") " (" tcb-a ") (tnum 0))")))
+(check-equal! "decl: prim"
+              (list 'ok (list 'prim (en-datum "P#") '() '(tnum 0)))
+              (fragment read-decl (cat "(prim " (en "P#") " () (tnum 0))")))
+
+(define axiom-text
+  (cat "(axiom " (en "D:R:F") " nominal " (en "F")
+       " ((branch () () () ((tnum 1)) (tnum 2) ()) (branch (" (ltv "a" 0) ") ("
+       (ltv "b" 1) ") ((cobndr (l \"c\" 2) (tnum 0))) ((tv (l \"a\" 0))) (tnum 3) "
+       "(0))))"))
+
+(check-equal! "decl: axiom"
+              (list 'ok (list 'axiom (en-datum "D:R:F") 'nominal (en-datum "F")
+                              (list '(branch () () () ((tnum 1)) (tnum 2) ())
+                                    (list 'branch (list (ltv-datum "a" 0))
+                                          (list (ltv-datum "b" 1))
+                                          '((cobndr (l "c" 2) (tnum 0)))
+                                          '((tv (l "a" 0))) '(tnum 3) '(0)))))
+              (fragment read-decl axiom-text))
+(reject "decl: unknown head" read-decl "(tcon (e \"u\" \"M\" \"T\"))" 1
+        "expected a DECL, found tcon"
+        (cat "(prim " (en "P#") " () (tnum 0))")
+        (list 'prim (en-datum "P#") '() '(tnum 0)))
+
+;; A con with ex binders, a theta, every kind of FIELD and a wrapper.
+(define full-con
+  (cat "(con " (en "A") " 3 (" (ltv "b" 0) " (cobndr (l \"c\" 1) (tnum 0))) ((tnum 5)) "
+       "((field one (tnum 1) int (srcbang unpack strstrict) unpacked \"lbl\") "
+       "(field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f)) "
+       "(tnum 2) " (en "A") " ((reparg (tnum 5) lifted) (reparg (tnum 1) int)) "
+       (en "$WA") ")"))
+
+(define full-con-datum
+  (list 'con (en-datum "A") 3 (list (ltv-datum "b" 0) '(cobndr (l "c" 1) (tnum 0)))
+        '((tnum 5))
+        '((field one (tnum 1) int (srcbang unpack strstrict) unpacked "lbl")
+          (field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f))
+        '(tnum 2) (en-datum "A") '((reparg (tnum 5) lifted) (reparg (tnum 1) int))
+        (en-datum "$WA")))
+
+(check-equal! "con: every field" (list 'ok full-con-datum) (fragment read-con full-con))
+(let ([con (fragment-value read-con full-con)])
+  (check-equal! "con: accessors"
+                '("A" 3 2 1 2 "A" 2 "$WA")
+                (list (core:e-occ (core:con-name con)) (core:con-tag con)
+                      (length (core:con-ex con)) (length (core:con-theta con))
+                      (length (core:con-fields con)) (core:e-occ (core:con-worker con))
+                      (length (core:con-repargs con))
+                      (core:e-occ (core:con-wrapper con)))))
+
+;; A wrong field count in con.
+(let ([good (con-text "A" 1 0 "#f")]
+      [short (cat "(con " (en "A") " 1 () () () (tnum 2) " (en "A") " ())")])
+  (reject "con: too few fields" read-con short (string-length short)
+          "too few fields in con" good (con-datum "A" 1 0 #f))
+  (reject "con: too many fields" read-con
+          (cat (substring good 0 (- (string-length good) 1)) " #f)")
+          (+ (string-length good) 1) "too many fields in con" good
+          (con-datum "A" 1 0 #f)))
+
+(reject "con: TAG 0" read-con (con-text "A" 0 0 "#f") 1 "a con's TAG must be >= 1"
+        (con-text "A" 1 0 "#f") (con-datum "A" 1 0 #f))
+(let ([bad (cat "(con " (en "A") " 1 (" (lid "x" 0) ") () () (tnum 2) " (en "A")
+                " () #f)")])
+  (reject "con: an id ex binder" read-con bad 1
+          "a con's ex binders must be tybndrs or cobndrs"
+          (cat "(con " (en "A") " 1 (" (ltv "x" 0) ") () () (tnum 2) " (en "A") " () #f)")
+          (list 'con (en-datum "A") 1 (list (ltv-datum "x" 0)) '() '() '(tnum 2)
+                (en-datum "A") '() #f)))
+
+;; Serials go on from the TCBs into the con's ex binders.
+(let ([bad (cat "(data " (en "T") " (" tcb-a ") (tnum 0) ((con " (en "A") " 1 ("
+                (ltv "b" 0) ") () () (tnum 2) " (en "A") " () #f)))")])
+  (reject "serial: con ex binders after the TCBs" read-decl bad
+          (serial-at bad "(l \"b\" 0)") "serial 0, expected 1"
+          (cat "(data " (en "T") " (" tcb-a ") (tnum 0) ((con " (en "A") " 1 ("
+               (ltv "b" 1) ") () () (tnum 2) " (en "A") " () #f)))")
+          (list 'data (en-datum "T") (list tcb-a-datum) '(tnum 0)
+                (list (list 'con (en-datum "A") 1 (list (ltv-datum "b" 1)) '() '()
+                            '(tnum 2) (en-datum "A") '() #f)))))
+
+;; Serials go on across branches.
+(let ([bad (cat "(axiom " (en "D:R:F") " nominal " (en "F") " ((branch (" (ltv "a" 0)
+                ") () () () (tnum 1) ()) (branch (" (ltv "b" 0)
+                ") () () () (tnum 1) ())))")])
+  (reject "serial: across branches" read-decl bad (serial-at bad "(l \"b\" 0)")
+          "serial 0, expected 1"
+          (cat "(axiom " (en "D:R:F") " nominal " (en "F") " ((branch (" (ltv "a" 0)
+               ") () () () (tnum 1) ()) (branch (" (ltv "b" 1)
+               ") () () () (tnum 1) ())))")
+          (list 'axiom (en-datum "D:R:F") 'nominal (en-datum "F")
+                (list (list 'branch (list (ltv-datum "a" 0)) '() '() '() '(tnum 1) '())
+                      (list 'branch (list (ltv-datum "b" 1)) '() '() '() '(tnum 1)
+                            '())))))
+
+;; TCB and TCVIS.
+(check-equal! "tcb: named specified"
+              (list 'ok (list 'tcb (ltv-datum "k" 0) '(named specified)))
+              (fragment read-tcb (cat "(tcb " (ltv "k" 0) " (named specified))")))
+(reject "tcb: a cobndr" read-tcb "(tcb (cobndr (l \"c\" 0) (tnum 0)) anon)" 1
+        "a TCB needs a tybndr" tcb-a tcb-a-datum)
+(reject "tcb: an id" read-tcb (cat "(tcb " (lid "x" 0) " anon)") 1 "a TCB needs a tybndr"
+        tcb-a tcb-a-datum)
+(reject "tcb: an e name" read-tcb "(tcb (tybndr (e \"u\" \"M\" \"a\") (tnum 0)) anon)" 14
+        "a local binder must be an l name" tcb-a tcb-a-datum)
+(reject "tcvis: a VIS where a TCVIS is expected" read-tcvis "required" 1
+        "expected a TCVIS, found required" "(named required)" '(named required))
+(reject "tcvis: named needs a VIS" read-tcvis "(named anon)" 8
+        "expected a VIS, found anon"
+        "anon" 'anon)
+
+;; FIELD and its bangs.
+(reject "field: bad UNP" read-field
+        "(field many (tnum 1) lifted (srcbang unpacked strnone) lazy #f)" 38
+        "expected an UNP, found unpacked" lazy-field lazy-field-datum)
+(reject "field: bad STR" read-field
+        "(field many (tnum 1) lifted (srcbang unpnone strict) lazy #f)" 46
+        "expected a STR, found strict" lazy-field lazy-field-datum)
+(reject "field: bad IMPLBANG" read-field
+        "(field many (tnum 1) lifted (srcbang unpnone strnone) strstrict #f)" 55
+        "expected an IMPLBANG, found strstrict" lazy-field lazy-field-datum)
+(reject "field: LABEL is a string" read-field
+        "(field many (tnum 1) lifted (srcbang unpnone strnone) lazy lbl)" 60
+        "expected a string" lazy-field lazy-field-datum)
+
+;; BRANCH shapes.
+(define (branch-text tvs eta-tvs cvs incomps)
+  (cat "(branch (" tvs ") (" eta-tvs ") (" cvs ") () (tnum 1) (" incomps "))"))
+
+(define cv "(cobndr (l \"c\" 0) (tnum 0))")
+
+(reject "branch: a cobndr in tvs" read-branch (branch-text cv "" "" "") 1
+        "a branch's tvs must be tybndrs" (branch-text "" "" cv "")
+        '(branch () () ((cobndr (l "c" 0) (tnum 0))) () (tnum 1) ()))
+(reject "branch: a cobndr in eta tvs" read-branch (branch-text "" cv "" "") 1
+        "a branch's eta tvs must be tybndrs" (branch-text "" (ltv "c" 0) "" "")
+        (list 'branch '() (list (ltv-datum "c" 0)) '() '() '(tnum 1) '()))
+(reject "branch: a tybndr in cvs" read-branch (branch-text "" "" (ltv "c" 0) "") 1
+        "a branch's cvs must be cobndrs" (branch-text (ltv "c" 0) "" "" "")
+        (list 'branch (list (ltv-datum "c" 0)) '() '() '() '(tnum 1) '()))
+(reject "branch: a negative incomp" read-branch (branch-text "" "" "" "0 -1") 1
+        "a branch's incomps must be >= 0" (branch-text "" "" "" "0 1")
+        '(branch () () () () (tnum 1) (0 1)))
+
+;; class shapes.
+(define (class-text nsc con unary)
+  (cat "(class " (en "C") " () (tnum 0) " nsc " " con " " unary ")"))
+
+(define (class-datum nsc con unary?)
+  (list 'class (en-datum "C") '() '(tnum 0) nsc con unary?))
+
+(let ([short (cat "(class " (en "C") " () (tnum 0) 0 " (con-text "C:C" 1 1 "#f") ")")])
+  (reject "class: a missing UNARY" read-decl short (string-length short)
+          "too few fields in class" (class-text "0" (con-text "C:C" 1 1 "#f") "#t")
+          (class-datum 0 (con-datum "C:C" 1 1 #f) #t)))
+(reject "class: NSC over the fields" read-decl
+        (class-text "3" (con-text "C:C" 1 2 "#f") "#f") 1
+        "NSC must be in 0..N, N the number of the CON's fields"
+        (class-text "2" (con-text "C:C" 1 2 "#f") "#f")
+        (class-datum 2 (con-datum "C:C" 1 2 #f) #f))
+(reject "class: a negative NSC" read-decl (class-text "-1" (con-text "C:C" 1 2 "#f") "#f")
+        1 "NSC must be in 0..N, N the number of the CON's fields"
+        (class-text "0" (con-text "C:C" 1 2 "#f") "#f")
+        (class-datum 0 (con-datum "C:C" 1 2 #f) #f))
+(reject "class: unary with two fields" read-decl
+        (class-text "0" (con-text "C:C" 1 2 "#f") "#t") 1
+        "a unary class needs a CON of one field and no wrapper"
+        (class-text "1" (con-text "C:C" 1 1 "#f") "#t")
+        (class-datum 1 (con-datum "C:C" 1 1 #f) #t))
+(reject "class: unary with a wrapper" read-decl
+        (class-text "0" (con-text "C:C" 1 1 (en "$WC")) "#t") 1
+        "a unary class needs a CON of one field and no wrapper"
+        (class-text "0" (con-text "C:C" 1 1 (en "$WC")) "#f")
+        (class-datum 0 (con-datum "C:C" 1 1 (en-datum "$WC")) #f))
+
+;; e names in declarations.
+(define l-name "(l \"x\" 0)")
+
+;; text with the first (e "main" "M" occ) in it replaced by l-name.
+(define (with-l text occ)
+  (let ([i (- (col-of text (en occ)) 1)])
+    (cat (substring text 0 i) l-name
+         (substring text (+ i (string-length (en occ))) (string-length text)))))
+
+;; read-x on text with the e name occ made an l: the diag message at
+;; that name's column. The twin is text itself.
+(define (reject-l name read-x text occ message)
+  (let ([bad (with-l text occ)])
+    (check-equal! (cat name ": rejected") (at (col-of bad l-name) message)
+                  (fragment read-x bad))
+    (check-equal! (cat name ": twin") 'ok (car (fragment read-x text)))))
+
+(define newtype-text
+  (cat "(newtype " (en "N") " () (tnum 0) " (con-text "MkN" 1 1 (en "$WMkN")) " "
+       (en "N:N") ")"))
+
+(reject-l "e names: a decl NAME" read-decl newtype-text "N"
+          "a declaration NAME must be an e name")
+(reject-l "e names: a con NAME" read-decl newtype-text "MkN"
+          "a con NAME must be an e name")
+(reject-l "e names: a WRAPPER" read-decl newtype-text "$WMkN"
+          "a WRAPPER must be an e name")
+(reject-l "e names: a newtype AXIOM" read-decl newtype-text "N:N"
+          "the AXIOM of a newtype must be an e name")
+(reject-l "e names: an axiom NAME" read-decl axiom-text "D:R:F"
+          "a declaration NAME must be an e name")
+(reject-l "e names: an axiom's tycon" read-decl axiom-text "F"
+          "the tycon of an axiom must be an e name")
+(let ([con (cat "(con " (en "A") " 1 () () () (tnum 2) " (en "W") " () #f)")])
+  (reject-l "e names: a WORKER" read-con con "W" "a WORKER must be an e name")
+  (check-equal! "con: NAME and WORKER apart"
+                (list 'ok (list 'con (en-datum "A") 1 '() '() '() '(tnum 2) (en-datum "W")
+                                '() #f))
+                (fragment read-con con)))
+
+;;; extdecl and foreign entries
+
+(define fexport-text (cat "(fexport " (en "f") " (tnum 0) \"c_f\" ccall)"))
+
+(check-equal! "extdecl"
+              (list 'ok (list 'extdecl (list 'prim (en-datum "P#") '() '(tnum 0))))
+              (fragment read-extdecl (cat "(extdecl (prim " (en "P#") " () (tnum 0)))")))
+(reject "extdecl: a DECL is needed" read-extdecl "(extdecl (tnum 0))" 10
+        "expected a DECL, found tnum" (cat "(extdecl (prim " (en "P#") " () (tnum 0)))")
+        (list 'extdecl (list 'prim (en-datum "P#") '() '(tnum 0))))
+(check-equal! "fexport" (list 'ok (list 'fexport (en-datum "f") '(tnum 0) "c_f" 'ccall))
+              (fragment read-fexport fexport-text))
+(reject "fexport: primcall" read-fexport
+        (cat "(fexport " (en "f") " (tnum 0) \"c_f\" primcall)") 1
+        "an fexport CONV must be ccall or capi"
+        (cat "(fexport " (en "f") " (tnum 0) \"c_f\" capi)")
+        (list 'fexport (en-datum "f") '(tnum 0) "c_f" 'capi))
+(reject-l "e names: an fexport NAME" read-fexport fexport-text "f"
+          "an fexport NAME must be an e name")
+(check-equal! "fwrapper" '(ok (fwrapper "w" (tnum 0) capi))
+              (fragment read-fwrapper "(fwrapper \"w\" (tnum 0) capi)"))
+(reject "fwrapper: too few fields" read-fwrapper "(fwrapper \"w\" (tnum 0))" 23
+        "too few fields in fwrapper" "(fwrapper \"w\" (tnum 0) ccall)"
+        '(fwrapper "w" (tnum 0) ccall))
+
+;;; Sections
+
+(define data-entry (cat "(data " (en "T") " () (tnum 0) (" (con-text "A" 1 0 "#f") "))"))
+
+(define axiom-entry
+  (cat "(axiom " (en "N:N") " representational " (en "N")
+       " ((branch () () () () (tnum 1) ())))"))
+
+(define extdecl-entry (cat "(extdecl (prim " (en "P#") " () (tnum 0)))"))
+
+(define fwrapper-entry "(fwrapper \"w\" (tnum 0) ccall)")
+
+;; Every section, in order, goes in its own vcore field in file order.
+(let-values ([(v d) (read-core-text "t" (lines format-line header-on data-entry
+                                               newtype-text axiom-entry axiom-text
+                                               (extid "a") extdecl-entry extdecl-entry
+                                               nonrec-entry rule-entry spec-entry
+                                               fexport-text fexport-text
+                                               fwrapper-entry))])
+  (check-equal! "sections: no diags" '() (map diag->line d))
+  (check-equal! "sections: decls in file order" '(data newtype axiom axiom)
+                (map (lambda (x) (car (term->datum x))) (cf:vcore-decls v)))
+  (check-equal! "sections: the axioms" '("N:N" "D:R:F")
+                (map (lambda (x) (core:e-occ (core:axiom-name x)))
+                     (cddr (cf:vcore-decls v))))
+  (check-equal! "sections: counts" '(1 2 1 1 1 2 1)
+                (map length (list (cf:vcore-extids v) (cf:vcore-extdecls v)
+                                  (cf:vcore-binds v) (cf:vcore-rules v) (cf:vcore-specs v)
+                                  (cf:vcore-fexports v) (cf:vcore-fwrappers v)))))
+
+(check-equal! "sections: a decl after a binding"
+              '("t:4:1: error: data entry after a binding (§6.1 order)")
+              (file-lines (lines format-line header-off nonrec-entry data-entry)))
+(check-equal! "sections: a decl after an axiom"
+              '("t:4:1: error: data entry after an axiom (§6.1 order)")
+              (file-lines (lines format-line header-off axiom-entry data-entry)))
+(check-equal! "sections: an axiom after a decl, twin" '(ok)
+              (file-lines (lines format-line header-off data-entry axiom-entry)))
+(check-equal! "sections: an axiom after an extid"
+              '("t:4:1: error: axiom entry after an extid (§6.1 order)")
+              (file-lines (lines format-line header-on (extid "a") axiom-entry)))
+(check-equal! "sections: an extid after an extdecl"
+              '("t:4:1: error: extid entry after an extdecl (§6.1 order)")
+              (file-lines (lines format-line header-on extdecl-entry (extid "a"))))
+(check-equal! "sections: an extdecl after a binding"
+              '("t:4:1: error: extdecl entry after a binding (§6.1 order)")
+              (file-lines (lines format-line header-on nonrec-entry extdecl-entry)))
+(check-equal! "sections: an fexport after an fwrapper"
+              '("t:4:1: error: fexport entry after an fwrapper (§6.1 order)")
+              (file-lines (lines format-line header-off fwrapper-entry fexport-text)))
+(check-equal! "sections: a spec after an fexport"
+              '("t:4:1: error: spec entry after an fexport (§6.1 order)")
+              (file-lines (lines format-line header-off fexport-text spec-entry)))
+(check-equal! "sections: an extdecl with EXTERNALS #f"
+              '("t:3:1: error: extdecl entry, but the header's EXTERNALS is #f")
+              (file-lines (lines format-line header-off extdecl-entry)))
+(check-equal! "sections: a prim outside an extdecl"
+              '("t:3:1: error: a prim declaration is only in an extdecl")
+              (file-lines (lines format-line header-on
+                                 (cat "(prim " (en "P#") " () (tnum 0))"))))
+
+(define (family-extdecl occ)
+  (cat "(extdecl (family " (en occ) " (" tcb-a ") (tnum 0)))"))
+
+(check-equal! "sections: serials start again in each extdecl" '(ok)
+              (file-lines (lines format-line header-on (family-extdecl "F")
+                                 (family-extdecl "G"))))
+
 ;;; Pass fixtures
 
 ;; The fixture name in tests/core/sexp/pass/, read, after checking it
@@ -1278,6 +1655,108 @@
   (check-equal! "rules.vcore: spec pragmas" '(#f (pragma inline (after 1) #f funlike))
                 (map (lambda (s) (term->datum (core:spec-pragma s)))
                      (cf:vcore-specs file))))
+
+;; The occ of a declaration.
+(define (decl-occ d)
+  (core:e-occ
+   (match d
+     [(core:data name _ _ _) name]
+     [(core:newtype name _ _ _ _) name]
+     [(core:class name _ _ _ _ _) name]
+     [(core:family name _ _) name]
+     [(core:prim name _ _) name]
+     [(core:axiom name _ _ _) name])))
+
+;; The occs of the extdecls of a file.
+(define (extdecl-occs file)
+  (map (lambda (x) (decl-occ (core:extdecl-decl x))) (cf:vcore-extdecls file)))
+
+(check-equal! "rules.vcore: extdecls" '("Eq" "Int#" "Bool" "Int" "List")
+              (extdecl-occs (pass-file "rules.vcore")))
+(check-equal! "info.vcore: extdecls" '("Eq" "Int#" "Bool" "Int" "List")
+              (extdecl-occs (pass-file "info.vcore")))
+(check-equal! "exprs.vcore: extdecls" '("Addr#" "Double#" "Int#" "~R#" "Int")
+              (extdecl-occs (pass-file "exprs.vcore")))
+
+(let* ([file (pass-file "decls.vcore")]
+       [decls (cf:vcore-decls file)])
+  (check-equal! "decls.vcore: decls, in file order"
+                '((data "Ex") (data "G") (data "P") (newtype "Wrap") (class "Coll")
+                  (family "Elem") (class "Ord2") (data "Proxy2") (family "F")
+                  (family "DF") (data "R:DFInt") (axiom "N:Wrap") (axiom "D:R:F")
+                  (axiom "D:R:DFInt0"))
+                (map (lambda (d) (list (car (term->datum d)) (decl-occ d))) decls))
+  (check-equal! "decls.vcore: extdecls"
+                '("Eq" "Char#" "Int#" "~#" "Bool" "Char" "Int" "List")
+                (extdecl-occs file))
+  (let ([mk-ex (car (core:data-cons (car decls)))])
+    (check-equal! "decls.vcore: MkEx's ex binders, theta and repargs"
+                  '(((tybndr (l "b" 1) (tcon Type ())))
+                    ((tcon Eq ((tv (l "b" 1)))))
+                    3)
+                  (list (short (term->datum (core:con-ex mk-ex)))
+                        (short (term->datum (core:con-theta mk-ex)))
+                        (length (core:con-repargs mk-ex)))))
+  (check-equal! "decls.vcore: GInt's result type is G Int"
+                '(tcon (e "main" "Decls" "G") ((tcon Int ())))
+                (let ([con (car (core:data-cons (list-ref decls 1)))])
+                  (short (term->datum (core:con-res con)))))
+  (check-equal! "decls.vcore: P's bangs and wrapper"
+                '(((srcbang unpnone strstrict) unpacked) ((srcbang unpnone strnone) lazy)
+                  (e "main" "Decls" "$WP"))
+                (let ([con (car (core:data-cons (list-ref decls 2)))])
+                  (append (map (lambda (f) (list (term->datum (core:field-srcbang f))
+                                                 (term->datum (core:field-implbang f))))
+                               (core:con-fields con))
+                          (list (term->datum (core:con-wrapper con))))))
+  (check-equal! "decls.vcore: Wrap's axiom and label" '("N:Wrap" "unWrap")
+                (let ([n (list-ref decls 3)])
+                  (list (core:e-occ (core:newtype-axiom n))
+                        (core:field-label (car (core:con-fields (core:newtype-con n)))))))
+  (check-equal! "decls.vcore: classes' NSC and UNARY" '((0 #t) (1 #f))
+                (map (lambda (c) (list (core:class-nsc c) (core:class-unary c)))
+                     (list (list-ref decls 4) (list-ref decls 6))))
+  (check-equal! "decls.vcore: Proxy2's TCVIS" '((named specified) anon)
+                (map (lambda (b) (term->datum (core:tcb-vis b)))
+                     (core:data-tcbs (list-ref decls 7))))
+  (let ([ax (list-ref decls 12)])
+    (check-equal! "decls.vcore: D:R:F" '(nominal "F" 2 (() (0)))
+                  (list (term->datum (core:axiom-role ax))
+                        (core:e-occ (core:axiom-tycon ax))
+                        (length (core:axiom-branches ax))
+                        (map core:branch-incomps (core:axiom-branches ax)))))
+  ;; A newtype axiom has no eta tvs; a data instance axiom has.
+  (check-equal! "decls.vcore: eta tvs of N:Wrap and D:R:DFInt0"
+                '(() ((tybndr (l "b" 0) (tcon Type ()))))
+                (map (lambda (ax)
+                       (short (term->datum
+                               (core:branch-eta_tvs (car (core:axiom-branches ax))))))
+                     (list (list-ref decls 11) (list-ref decls 13)))))
+
+(let ([file (pass-file "foreign.vcore")])
+  (check-equal! "foreign.vcore: fexports" '(("twice" "hs_twice" ccall)
+                                            ("twice" "hs_twice_too" ccall))
+                (map (lambda (x) (list (core:e-occ (core:fexport-name x))
+                                       (core:fexport-cname x)
+                                       (term->datum (core:fexport-conv x))))
+                     (cf:vcore-fexports file)))
+  (check-equal! "foreign.vcore: fwrappers" '("Foreign_mkCb_wrapper")
+                (map core:fwrapper-label (cf:vcore-fwrappers file)))
+  (check-equal! "foreign.vcore: binders" '("twice" "mkCb") (bind-occs file)))
+
+(let ([file (pass-file "full.vcore")])
+  (check-equal! "full.vcore: one of every section"
+                '(2 4 7 2 1 1 1 1)
+                (map length (list (cf:vcore-decls file) (cf:vcore-extids file)
+                                  (cf:vcore-extdecls file) (cf:vcore-binds file)
+                                  (cf:vcore-rules file) (cf:vcore-specs file)
+                                  (cf:vcore-fexports file) (cf:vcore-fwrappers file))))
+  (check-equal! "full.vcore: decls" '(newtype axiom)
+                (map (lambda (d) (car (term->datum d))) (cf:vcore-decls file)))
+  (check-equal! "full.vcore: header" '("main" "Full" #t)
+                (let ([h (cf:vcore-header file)])
+                  (list (core:header-unit h) (core:header-module h)
+                        (core:header-externals h)))))
 
 ;;; read-core-file raises on i/o
 
