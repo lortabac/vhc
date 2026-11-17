@@ -2020,7 +2020,11 @@ The value of a `\x` escape is a Unicode scalar value: not a surrogate
 Inside an entry, elements are separated by one space; no space after
 `(` or before `)`; no indentation; no comments; no trailing spaces;
 the file ends with one LF. The printer never uses Chez's `write` for
-strings or symbols (its escapes are Chez's, not ours). The reader
+strings or symbols (its escapes are Chez's, not ours). It prints any
+value of the schema as it is, with no normalisation: a value that
+breaks a shape rule below prints, and the reader rejects the text. A
+value with no spelling (an inexact number, a non-integer in an `int`
+field) is an internal error. The reader
 accepts canonical text only (D163): any other spelling is an error
 with its line and column; columns count characters.
 
@@ -2029,8 +2033,8 @@ one argument and its head is not an `app`; `lam` has at least one
 binder and its body is not a `lam`; a literal's value fits its
 representation (below); local serials are numbered as said under
 Names; an `info` is never `(info #f nounf)` and a `pragma` is never
-`(pragma nopragma always #f funlike)` (`defaultInlinePragma`): both
-print as `#f`. The reader also checks the ranges and forms the
+`(pragma nopragma always #f funlike)` (`defaultInlinePragma`): the
+producer writes `#f` for both. The reader also checks the ranges and forms the
 grammar below states: `tuple` and `sum` are not empty, LEVEL is 0, 1
 or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0,
 `tchar` is in 0..#x10FFFF, a `num`'s REP is `int` … `word64`, `float`

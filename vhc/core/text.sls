@@ -1,6 +1,7 @@
-;;; The text level of the Core format (spec §6.1, D163): lines, a cursor
-;;; over one line, the tokens of canonical text, and diags. The Core
-;;; reader (vhc core read) is built on it.
+;;; The text level of the Core format (spec §6.1, D163), both ways:
+;;; lines, a cursor over one line, the tokens of canonical text, diags,
+;;; and the writers of the atoms. The Core reader (vhc core read) and
+;;; printer (vhc core print) are built on it.
 (library (vhc core text)
   (export
     ;; Lines
@@ -14,8 +15,11 @@
     read-bool! take-false! read-bytes!
     ;; Failure
     fail! fail-here! try-line diag-at diag->line
+    ;; Writing atoms
+    put-int! put-number! put-string-atom! put-bool! put-bytes!
     ;; Format line
-    format-head format-version read-format!)
+    format-head format-head-text format-version read-format! put-format!
+    put-format-line!)
   (import (chezscheme)
           (vhc std)
           (prefix (ychr ground-types diag) diag:)
@@ -490,13 +494,111 @@
          (expect-space! cur)
          (loop (cons (byte!) acc))])))
 
+  ;;; Writing atoms
+
+  ;; The writers of §6.1's atoms, the other way round from the readers
+  ;; above. No write or display, and no symbols: Chez's escapes are not
+  ;; ours, and its hex digits are uppercase.
+
+  ;; Up to here an int is written with put-digits!; bigger ones with
+  ;; number->string. Hand digits skip number->string's format call and
+  ;; its new string port, and ints are on the hot path (every serial).
+  ;; Not measured yet: T08 measures the printer (spikes/core-size).
+  (define small-int-limit (expt 10 18))
+
+  ;; The digits of n >= 0.
+  (define (put-digits! out n)
+    (when (>= n 10) (put-digits! out (quotient n 10)))
+    (put-char out (integer->char (+ (char->integer #\0) (remainder n 10)))))
+
+  ;; Writes an int field: decimal, - sign. n must be an exact integer.
+  (define (put-int! out n)
+    (unless (and (exact? n) (integer? n))
+      (error 'put-int! "not an exact integer" n))
+    (cond
+      [(< (abs n) small-int-limit)
+       (when (< n 0) (put-char out #\-))
+       (put-digits! out (abs n))]
+      [else (put-string out (number->string n))]))
+
+  ;; Writes a number field: an integer, or N/D (sign on N). n must be
+  ;; exact: a flonum has no spelling.
+  (define (put-number! out n)
+    (unless (exact? n) (error 'put-number! "not an exact number" n))
+    (cond
+      [(integer? n) (put-int! out n)]
+      [else
+       (put-int! out (numerator n))
+       (put-char out #\/)
+       (put-int! out (denominator n))]))
+
+  (define hex-digits "0123456789abcdef")
+
+  ;; The lowercase hex digits of n >= 0, no leading zero.
+  (define (put-hex! out n)
+    (when (>= n 16) (put-hex! out (quotient n 16)))
+    (put-char out (string-ref hex-digits (remainder n 16))))
+
+  ;; Writes c as it goes inside a string.
+  (define (put-string-char! out c)
+    (case c
+      [(#\") (put-string out "\\\"")]
+      [(#\\) (put-string out "\\\\")]
+      [(#\newline) (put-string out "\\n")]
+      [(#\tab) (put-string out "\\t")]
+      [else
+       (cond
+         [(plain-char? c) (put-char out c)]
+         [else
+          (put-string out "\\x")
+          (put-hex! out (char->integer c))
+          (put-char out #\;)])]))
+
+  ;; Is every character of s a plain-char?
+  (define (plain-string? s)
+    (let ([len (string-length s)])
+      (let loop ([i 0])
+        (cond
+          [(= i len) #t]
+          [(plain-char? (string-ref s i)) (loop (+ i 1))]
+          [else #f]))))
+
+  ;; Writes a string with §6.1's escapes.
+  (define (put-string-atom! out s)
+    (put-char out #\")
+    (if (plain-string? s)
+        (put-string out s)
+        (string-for-each (lambda (c) (put-string-char! out c)) s))
+    (put-char out #\"))
+
+  ;; Writes #t or #f. b must be a boolean.
+  (define (put-bool! out b)
+    (cond
+      [(eq? b #t) (put-string out "#t")]
+      [(eq? b #f) (put-string out "#f")]
+      [else (error 'put-bool! "not a boolean" b)]))
+
+  ;; Writes #vu8(B …), decimal bytes.
+  (define (put-bytes! out bv)
+    (let ([len (bytevector-length bv)])
+      (put-string out "#vu8(")
+      (let loop ([i 0])
+        (when (< i len)
+          (when (> i 0) (put-char out #\space))
+          (put-digits! out (bytevector-u8-ref bv i))
+          (loop (+ i 1))))
+      (put-char out #\))))
+
   ;;; Format line
 
   ;; The only place that knows the head and the version, and that
-  ;; makes a core:vhc-core.
+  ;; makes or takes apart a core:vhc-core.
 
-  ;; The head of the format line.
-  (define format-head 'vhc-core)
+  ;; The head of the format line, as text.
+  (define format-head-text "vhc-core")
+
+  ;; The head of the format line, as a symbol.
+  (define format-head (string->symbol format-head-text))
 
   ;; The format version this reader reads and the printer writes.
   (define format-version 1)
@@ -515,4 +617,20 @@
           (fail! cur vcol (format "unsupported format version ~a (expected ~a)"
                                   v format-version)))
         (close-form! cur head)
-        (core:make-vhc-core v)))))
+        (core:make-vhc-core v))))
+
+  ;; Writes (vhc-core V).
+  (define (put-format-form! out v)
+    (put-char out #\()
+    (put-string out format-head-text)
+    (put-char out #\space)
+    (put-int! out v)
+    (put-char out #\)))
+
+  ;; Writes the format line's form fmt as it is, whatever its version.
+  (define (put-format! out fmt)
+    (put-format-form! out (core:vhc-core-version fmt)))
+
+  ;; Writes the format line of this printer, (vhc-core 1), with no LF.
+  (define (put-format-line! out)
+    (put-format-form! out format-version)))

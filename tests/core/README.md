@@ -71,8 +71,10 @@ before you commit: it is the real change.
 
 ## sexp/
 
-Hand-written `.vcore` files for the reader (`tests/unit/core-read.ss`).
-`sexp/pass/` files must read with no diag. They are plausible but not
-Lint-clean: kinds use the `Type`/`Constraint` synonyms, and some
-tycons have no `extdecl`. S05 adds the Lint fixtures, in
+Hand-written `.vcore` files for the reader (`tests/unit/core-read.ss`)
+and the printer (`tests/unit/core-print.ss`, `core-pretty.ss`).
+`sexp/pass/` files must read with no diag, and must be canonical:
+printing what was read gives the file back, byte for byte. They are
+plausible but not Lint-clean: kinds use the `Type`/`Constraint`
+synonyms, and some tycons have no `extdecl`. S05 adds the Lint fixtures, in
 `tests/core/lint/`.
