@@ -60,7 +60,8 @@
 
 (check-equal! "scheme types"
               '(symbol char number opt pair box vector hashtable datum void condition
-                parameter textual_port binary_port annotation source_object sfd)
+                parameter textual_port binary_port annotation source_object sfd
+                bytevector)
               (type-names scheme-s))
 (check! "scheme types are all opaque"
         (for-all (lambda (t) (equal? (type-ctors t) '(opaque))) (types scheme-s)))

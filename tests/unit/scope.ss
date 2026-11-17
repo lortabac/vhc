@@ -310,6 +310,24 @@
 (check-error! "a string name in a schema raises"
               (lambda () (read-schema "tests/unit/data/scope" 'strname)))
 
+;; YCHR escapes names like these in the library, so we can't map them
+;; (Note [Generated names]).
+(check-error! "a constructor with - raises"
+              (lambda () (read-schema "tests/unit/data/scope" 'dashctor)))
+(check-error! "a label with - raises"
+              (lambda () (read-schema "tests/unit/data/scope" 'dashlabel)))
+(check-error! "a type with - raises"
+              (lambda () (read-schema "tests/unit/data/scope" 'dashtype)))
+(check-equal! "the error names the constructor"
+              (list (schema-path "tests/unit/data/scope" 'dashctor) 'vhc-core)
+              (guard (e [(irritants-condition? e) (condition-irritants e)])
+                (read-schema "tests/unit/data/scope" 'dashctor)
+                '()))
+(check-equal! "plain names" '(#t #t #t #t #f #f #f #f #f)
+              (map plain-name?
+                   (list 'a 'vhc_core 'T1 'a$b 'vhc-core '_a (string->symbol "1a")
+                         'eta-tvs (string->symbol "\x00e9;"))))
+
 ;;; checked-imports
 
 (let-values ([(sc diags) (scope-of "(only (ychr var) term-arg) (only (rnrs) car)")])

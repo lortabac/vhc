@@ -6,7 +6,7 @@
     type(pair/2), type(box/1), type(vector/1), type(hashtable/2),
     type(datum/0), type(void/0), type(condition/0), type(parameter/1),
     type(textual_port/0), type(binary_port/0), type(annotation/0),
-    type(source_object/0), type(sfd/0)
+    type(source_object/0), type(sfd/0), type(bytevector/0)
 ]).
 
 % A Scheme symbol.
@@ -43,3 +43,5 @@
 :- opaque_type source_object.
 % A Chez source-file-descriptor.
 :- opaque_type sfd.
+% A Scheme bytevector.
+:- opaque_type bytevector.

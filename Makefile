@@ -25,12 +25,12 @@ CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) \
        $(wildcard tests/*.sls)
 
-# .chr files. chr/ is shared: every group sees it. A group is checker/ or
-# any dir named chr under tests/. The file name is the module name, and
-# module names must be unique (tools/gen-types.sh checks). Generated
+# .chr files. chr/ is shared: every group sees it. A group is checker/,
+# vhc/chr or any dir named chr under tests/. The file name is the module
+# name, and module names must be unique (tools/gen-types.sh checks). Generated
 # libraries are (ychr ground-types NAME), under build/gen. Every .chr
 # file gets one, so checker.chr (no chr_types) gives an empty one.
-CHR_GROUPS := checker $(sort $(shell find tests -type d -name chr 2>/dev/null))
+CHR_GROUPS := checker vhc/chr $(sort $(shell find tests -type d -name chr 2>/dev/null))
 CHR := $(wildcard chr/*.chr) $(foreach g,$(CHR_GROUPS),$(wildcard $(g)/*.chr))
 GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 

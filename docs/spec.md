@@ -402,7 +402,8 @@ module, `scheme` (`chr/scheme.chr`): `symbol`, `char`, `number`,
 `opt(X)`, `pair(A, B)`, `box(X)`, `vector(X)`, `hashtable(K, V)`,
 `datum`, `void`, `condition`, `parameter(X)`, `textual_port`,
 `binary_port`, `annotation` (a datum with its source position),
-`source_object` and `sfd` (a source-file descriptor). The checker takes each of
+`source_object`, `sfd` (a source-file descriptor) and `bytevector`
+(Core's string literals, §6.1). The checker takes each of
 them, by its qualified name, as its built-in type of the same name. So
 there is no mapping to keep for these, and a field of type `opt(bool)`
 is rejected like any other `opt(bool)`. The other types:
@@ -1988,7 +1989,7 @@ that does not appear here is a plugin error, never silently dropped
   binders, in `mg_binds` order and, for one binder, in `idCoreRules`
   order; then those of `mg_rules`), the
   `spec` requests, the foreign exports.
-- The format line is `(vhc-core 1)`. `1` is the format version; a
+- The format line is `(vhc_core 1)`. `1` is the format version; a
   reader rejects another version.
 
 #### Lexical form and canonical text
@@ -2000,7 +2001,7 @@ is for humans only and is never compared.
 
 | Datum | Text |
 |---|---|
-| Head symbol, nullary constructor | The symbol as is: lowercase letters, digits, `-` (only `vhc-core`) |
+| Head symbol, nullary constructor | The symbol as is: lowercase letters, digits, `_` (only `vhc_core`) |
 | String (`string` fields: all names, labels, flag names) | `"…"`; `\"`, `\\`, `\n`, `\t`; every other character outside `0x20`–`0x7E` as `\xH…;` (R6RS, lowercase hex, no leading zeros) |
 | Integer (`int` fields) | Decimal, `-` sign, no `+`, no leading zeros |
 | Rational (`number` fields: `Float#`/`Double#` literals) | `N/D` in lowest terms, D > 1, sign on N; an integer when D = 1. Never a flonum |
@@ -2021,6 +2022,11 @@ representation (below); local serials are numbered as said under
 Names; an `info` is never `(info #f nounf)` and a `pragma` is never
 `(pragma nopragma always #f funlike)` (`defaultInlinePragma`): both
 print as `#f`.
+
+**Variadic tails.** A production that ends in a bare `X …` (no
+parentheses around it) has a last field `list(X)`, and its items follow
+the other fields directly: `tuple`, `sum`, `tcon`, `tprom`, `app` and
+`rec`. Every other `list(T)` field prints as `(X …)`.
 
 Field kinds used below: `string`, `int`, `number`, `bool`,
 `bytevector`, `opt(T)`, `list(T)`, and the types of this section.
@@ -4192,7 +4198,7 @@ milestones' "decided in Mx" items remain.
 | D157 | M1's dependencies (M1/S01.T01). Human's decision (2026-11-17): the official GHC 9.14.1 source tarball, pinned by sha256 (`2a83779c…c101e77`), downloaded by `tools/boot-source.sh` or taken from `VHC_GHC_SRC`; `ghc` and `cabal` as build tools (`make plugin`); the plugin depends on GHC's boot packages only (`ghc`, `base`, `containers`, `bytestring`, `filepath`, `directory`), so `cabal build --offline` works with no index; no Chez or YCHR change. CI: the distro's GHC is not 9.14.1, so the workflow installs GHC 9.14.1 and cabal 3.16.1.0 with a pinned ghcup 0.2.6.2 binary, sha256-checked; `ychr` is still built with Fedora's GHC (amends D153). Rejected: THC's Git tree as the source (no `configure`, no generated `Lexer.hs`/`Parser.hs`, needs `alex`/`happy`); Hackage dependencies in the plugin |
 | D158 | Coercions in the Core format are a summary `(co ROLE FROM TO)` (M1/S01.T01). Human's decision (2026-11-17). GHC's coercion structure (axiom applications, `sym`, `trans`, `nth`, …) is not exported: Lint 3 (M7) checks endpoints only; a `full-coercions` plugin option is added if M7 needs the structure. A documented deviation under §6 (details D3, D88). Rejected for now: the full structure (file size, and a Scheme coercion checker is M7 work) |
 | D159 | Lint 1 made precise (M1/S01.T01). Human's decision (2026-11-17). §6's "saturation of constructors and primops" contradicted §7.3 (desugared Core has unsaturated primops, and constructor workers are partially applied, `map Just xs`). Lint 1 is: scoping; no over-application of a constructor worker or primop, exact leading type-argument counts, type and value arguments in the positions of the function's type; representation consistency; the exact list is §6.1. Types of applications are Lint 2 (amends D88). Rejected: requiring saturation (would reject valid desugared Core) |
-| D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc-core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc-core …)` datum (one line per entry is better for diffs and streaming) |
+| D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc_core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc_core …)` datum (one line per entry is better for diffs and streaming). (Amended by M1/S01.T02: the head was `vhc-core`; it is `vhc_core` because YCHR escapes `-` in generated Scheme names, Note [Generated names] in `(checker schema)`.) |
 | D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs) |
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
 

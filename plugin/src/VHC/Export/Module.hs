@@ -10,11 +10,11 @@ import Language.Haskell.Syntax.Module.Name (moduleNameString)
 
 import VHC.Export.Sexp (Sexp (..))
 
--- | (vhc-core 1 (module UNIT MOD)). Only the header for now.
+-- | (vhc_core 1 (module UNIT MOD)). Only the header for now.
 moduleForm :: ModGuts -> Sexp
 moduleForm guts =
   List
-    [ Sym "vhc-core"
+    [ Sym "vhc_core"
     , Int 1
     , List [Sym "module", Str unit, Str name]
     ]
