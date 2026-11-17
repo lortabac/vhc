@@ -9,10 +9,15 @@
     ;; Test hooks: one reader per schema type
     read-format read-header read-flags read-dep read-export read-ns
     read-name read-rep read-bndr read-ty read-fun-flag read-mult read-vis
-    read-co read-role read-extid read-idkind)
+    read-co read-role read-extid read-idkind
+    read-info read-pragma read-inline-spec read-activation read-rule-match
+    read-unfolding read-unf-src read-guidance
+    read-literal read-fod read-expr read-conv read-safety read-target
+    read-bind read-def read-alt read-altcon read-rule read-spec)
   (import (chezscheme)
           (vhc std)
           (vhc core text)
+          (vhc match)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:))
 
@@ -30,25 +35,39 @@
     "expected WHAT, found HEAD", at the column of the ( (or of the
     symbol, for a nullary constructor). So a head that is not a
     constructor of T, an all-digit one included, is rejected here.
-  - The helpers that take a reader (field, list-field, read-list,
-    read-tail, read-opt) sit outside the readers' recursive group, so
-    they stay polymorphic. A helper inside the group would get one type.
+  - The helpers that take a reader (field, list-field, opt-field,
+    read-list, read-tail, read-opt) sit outside the readers' recursive
+    group, so they stay polymorphic. A helper inside the group would
+    get one type.
+  - read-bndr-named, read-bind-with and read-def-with also take a
+    reader, but each is used at one type only, so they can sit in the
+    group.
   - The readers move the cursor, but their names have no !: read-T
     follows the schema type's name, and the schema test (T06) finds the
     readers by that rule. read-format, the read-X-atom readers and the
     helpers above follow it too.
-  - Shape checks (an empty tuple, a range) fail at the ( of the form,
-    after it is read.
+  - Shape checks (an empty tuple, a range, an app with no argument)
+    fail at the ( of the form, after it is read. §6.1 lists them all:
+    keep that list and this code in step.
   |#
 
   #| Note [Local serials]
 
   §6.1, Names: in one entry, the k-th l binder printed (0-based) has
-  serial k. The NAME of an id, tybndr or cobndr is read with
-  read-binder-name, which checks an l serial against the rd's counter
-  and moves it on. e binders are not counted. Every other NAME is read
+  serial k. A top-level binder (of a nonrec or rec entry) is an e name
+  and is not counted; every other binder is an l name.
+
+  So there are two readers for a binder's NAME. read-binder-name wants
+  an l name: it checks the serial against the rd's counter and moves
+  it on. read-top-binder-name wants an e name. Every other NAME is read
   with read-name, which checks nothing: references are scoping, which
-  is Lint 1's job.
+  is Lint 1's job. The HEAD of a rule or spec must be an e name too
+  (read-head-name).
+
+  Every local binder position (lam, let, case and alt binders, forall,
+  unfolding and dfun binders, rule and spec binders) is a BNDR read
+  with read-bndr. Only the entry's own nonrec or def binders are read
+  with read-top-bndr (through read-top-bind).
 
   The count is in text order and never goes back inside an entry. A
   binder's NAME comes before its TYPE, so a forall in a binder's type
@@ -101,6 +120,12 @@
   (define (list-field rd head read-x)
     (next-field! (rd-cur rd) head)
     (read-list rd read-x))
+
+  ;; The next field of the form head, #f for none or an X read with
+  ;; read-x.
+  (define (opt-field rd head read-x)
+    (next-field! (rd-cur rd) head)
+    (read-opt rd read-x))
 
   ;; The ) of the form head.
   (define (end! rd head)
@@ -168,6 +193,10 @@
   (define (read-string-atom rd) (read-string! (rd-cur rd)))
 
   (define (read-bool-atom rd) (read-bool! (rd-cur rd)))
+
+  (define (read-number-atom rd) (read-number! (rd-cur rd)))
+
+  (define (read-bytes-atom rd) (read-bytes! (rd-cur rd)))
 
   ;; A string that is a unit or module name: interned.
   (define (read-unit-atom rd) (intern! rd (read-string! (rd-cur rd))))
@@ -270,14 +299,14 @@
            (core:make-l occ serial))]
         [else (fail! cur col (bad-head "a NAME" head))])))
 
-  ;; The NAME of a binder: an l serial must be the next one. See Note
-  ;; [Local serials].
+  ;; The NAME of a local binder: an l name with the next serial. See
+  ;; Note [Local serials].
   (define (read-binder-name rd)
     (let* ([cur (rd-cur rd)]
            [col (cursor-col cur)]
            [head (form-head! cur "a NAME")])
       (case head
-        [(e) (read-e-fields rd head)]
+        [(e) (fail! cur col "a local binder must be an l name")]
         [(l)
          (let ([occ (field rd head read-string-atom)])
            (next-field! cur head)
@@ -290,6 +319,28 @@
              (end! rd head)
              (core:make-l occ serial)))]
         [else (fail! cur col (bad-head "a NAME" head))])))
+
+  ;; The NAME of a top-level binder: an e name.
+  (define (read-top-binder-name rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a NAME")])
+      (case head
+        [(e) (read-e-fields rd head)]
+        [(l) (fail! cur col "a top-level binder must be an e name")]
+        [else (fail! cur col (bad-head "a NAME" head))])))
+
+  ;; The next field of the form head, the HEAD NAME of a rule or spec:
+  ;; an e name. what is rule or spec, for the message.
+  (define (read-head-name rd head what)
+    (next-field! (rd-cur rd) head)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [name (read-name rd)])
+      (match name
+        [(core:e _ _ _) name]
+        [(core:l _ _)
+         (fail! cur col (format "the HEAD of a ~a must be an e name" what))])))
 
   ;;; Reps
 
@@ -338,22 +389,23 @@
 
   ;; The readers below: see Note [One reader per schema type].
 
-  ;; INFO. Only #f for now: the info forms come with expressions (T03).
-  (define (read-info rd)
-    (if (take-false! (rd-cur rd))
-        none
-        (fail-here! (rd-cur rd) "INFO other than #f is not supported yet")))
+  (define (read-bndr rd) (read-bndr-named rd read-binder-name))
 
-  (define (read-bndr rd)
+  ;; A top-level binder: an id NAME is read with read-top-binder-name.
+  (define (read-top-bndr rd) (read-bndr-named rd read-top-binder-name))
+
+  ;; A BNDR whose id NAME is read with read-id-name. tybndr and cobndr
+  ;; names are always local.
+  (define (read-bndr-named rd read-id-name)
     (let* ([cur (rd-cur rd)]
            [col (cursor-col cur)]
            [head (form-head! cur "a BNDR")])
       (case head
         [(id)
-         (let* ([name (field rd head read-binder-name)]
+         (let* ([name (field rd head read-id-name)]
                 [type (field rd head read-ty)]
                 [rep (field rd head read-rep)]
-                [info (field rd head read-info)])
+                [info (opt-field rd head read-info)])
            (end! rd head)
            (core:make-id name type rep info))]
         [(tybndr)
@@ -367,6 +419,149 @@
            (end! rd head)
            (core:make-cobndr name type))]
         [else (fail! cur col (bad-head "a BNDR" head))])))
+
+  ;;; Info
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-info rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an INFO")])
+      (case head
+        [(info)
+         (let* ([pragma (opt-field rd head read-pragma)]
+                [unfolding (field rd head read-unfolding)])
+           (end! rd head)
+           (when (and (not pragma) (core:nounf? unfolding))
+             (fail! cur col "(info #f nounf) is not canonical: write #f"))
+           (core:make-info pragma unfolding))]
+        [else (fail! cur col (bad-head "an INFO" head))])))
+
+  (define (read-pragma rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a PRAGMA")])
+      (case head
+        [(pragma)
+         (let* ([spec (field rd head read-inline-spec)]
+                [act (field rd head read-activation)]
+                [sat (opt-field rd head read-int-atom)]
+                [rule-match (field rd head read-rule-match)])
+           (end! rd head)
+           (when (and (core:nopragma? spec) (core:always? act) (not sat)
+                      (core:funlike? rule-match))
+             (fail! cur col "the default pragma is not canonical: write #f"))
+           (core:make-pragma spec act sat rule-match))]
+        [else (fail! cur col (bad-head "a PRAGMA" head))])))
+
+  (define (read-inline-spec rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "an inline SPEC")])
+      (case sym
+        [(inline) core:inline]
+        [(inlinable) core:inlinable]
+        [(noinline) core:noinline]
+        [(opaque) core:opaque]
+        [(nopragma) core:nopragma]
+        [else (fail! cur col (bad-head "an inline SPEC" sym))])))
+
+  (define (read-activation rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(before)
+              (let ([phase (field rd head read-int-atom)])
+                (end! rd head)
+                (core:make-before phase))]
+             [(after)
+              (let ([phase (field rd head read-int-atom)])
+                (end! rd head)
+                (core:make-after phase))]
+             [else (fail! cur col (bad-head "an ACT" head))]))]
+        [else
+         (let ([sym (word! cur "an ACT")])
+           (case sym
+             [(always) core:always]
+             [(never) core:never]
+             [(final) core:final]
+             [else (fail! cur col (bad-head "an ACT" sym))]))])))
+
+  (define (read-rule-match rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a MATCH")])
+      (case sym
+        [(conlike) core:conlike]
+        [(funlike) core:funlike]
+        [else (fail! cur col (bad-head "a MATCH" sym))])))
+
+  (define (read-unfolding rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(unfolding)
+              (let* ([src (field rd head read-unf-src)]
+                     [top? (field rd head read-bool-atom)]
+                     [guidance (field rd head read-guidance)]
+                     [expr (field rd head read-expr)])
+                (end! rd head)
+                (core:make-unfolding src top? guidance expr))]
+             [(dfun)
+              (let* ([bndrs (list-field rd head read-bndr)]
+                     [con (field rd head read-name)]
+                     [args (list-field rd head read-expr)])
+                (end! rd head)
+                (core:make-dfun bndrs con args))]
+             [else (fail! cur col (bad-head "an UNFOLDING" head))]))]
+        [else
+         (let ([sym (word! cur "an UNFOLDING")])
+           (case sym
+             [(nounf) core:nounf]
+             [else (fail! cur col (bad-head "an UNFOLDING" sym))]))])))
+
+  (define (read-unf-src rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a SRC")])
+      (case sym
+        [(srcuser) core:srcuser]
+        [(srcsystem) core:srcsystem]
+        [(srccompulsory) core:srccompulsory]
+        [else (fail! cur col (bad-head "a SRC" sym))])))
+
+  (define (read-guidance rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(unfwhen)
+              (let* ([arity (field rd head read-int-atom)]
+                     [unsat? (field rd head read-bool-atom)]
+                     [boring? (field rd head read-bool-atom)])
+                (end! rd head)
+                (core:make-unfwhen arity unsat? boring?))]
+             [(unfifargs)
+              (let* ([discounts (list-field rd head read-int-atom)]
+                     [size (field rd head read-int-atom)]
+                     [res (field rd head read-int-atom)])
+                (end! rd head)
+                (core:make-unfifargs discounts size res))]
+             [else (fail! cur col (bad-head "a GUIDANCE" head))]))]
+        [else
+         (let ([sym (word! cur "a GUIDANCE")])
+           (case sym
+             [(unfnever) core:unfnever]
+             [else (fail! cur col (bad-head "a GUIDANCE" sym))]))])))
 
   ;;; Types
 
@@ -408,7 +603,10 @@
                 [vis (field rd head read-vis)]
                 [body (field rd head read-ty)])
            (end! rd head)
-           (when (core:id? bndr) (fail! cur col "forall needs a tybndr or cobndr"))
+           (match bndr
+             [(core:id _ _ _ _) (fail! cur col "forall needs a tybndr or cobndr")]
+             [(core:tybndr _ _) (void)]
+             [(core:cobndr _ _) (void)])
            (core:make-forall bndr vis body))]
         [(tnum)
          (let ([n (field rd head read-int-atom)])
@@ -502,6 +700,283 @@
         [(phantom) core:phantom]
         [else (fail! cur col (bad-head "a ROLE" sym))])))
 
+  ;;; Literals
+
+  ;; What is wrong with (num REP VALUE), or none (§6.1, Literals): REP
+  ;; must be a number rep, and VALUE an integer in its range, or any
+  ;; rational for float and double.
+  (define (num-problem rep value)
+    ;; The problem if value is not an integer in lo..hi. name is the
+    ;; REP, for the message.
+    (define (in-range name lo hi)
+      (cond
+        [(not (integer? value))
+         (some (format "num value for ~a must be an integer" name))]
+        [(<= lo value hi) none]
+        [else (some (format "num value out of range for ~a" name))]))
+    (define (signed name bits)
+      (in-range name (- (expt 2 (- bits 1))) (- (expt 2 (- bits 1)) 1)))
+    (define (unsigned name bits)
+      (in-range name 0 (- (expt 2 bits) 1)))
+    (define bad-rep (some "num needs an int, word, float or double REP"))
+    (match rep
+      [(core:int) (signed "int" 64)]
+      [(core:int8) (signed "int8" 8)]
+      [(core:int16) (signed "int16" 16)]
+      [(core:int32) (signed "int32" 32)]
+      [(core:int64) (signed "int64" 64)]
+      [(core:word) (unsigned "word" 64)]
+      [(core:word8) (unsigned "word8" 8)]
+      [(core:word16) (unsigned "word16" 16)]
+      [(core:word32) (unsigned "word32" 32)]
+      [(core:word64) (unsigned "word64" 64)]
+      [(core:float) none]
+      [(core:double) none]
+      [(core:lifted) bad-rep]
+      [(core:unlifted) bad-rep]
+      [(core:addr) bad-rep]
+      [(core:zero) bad-rep]
+      [(core:tuple _) bad-rep]
+      [(core:sum _) bad-rep]))
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-literal rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(num)
+              (let* ([rep (field rd head read-rep)]
+                     [value (field rd head read-number-atom)]
+                     [problem (num-problem rep value)])
+                (end! rd head)
+                (when problem (fail! cur col problem))
+                (core:make-num rep value))]
+             [(bignat)
+              (let ([n (field rd head read-int-atom)])
+                (end! rd head)
+                (when (< n 0) (fail! cur col "bignat needs N >= 0"))
+                (core:make-bignat n))]
+             [(char)
+              (let ([n (field rd head read-int-atom)])
+                (end! rd head)
+                (unless (<= 0 n #x10FFFF)
+                  (fail! cur col "char needs a code in 0..#x10ffff"))
+                (core:make-char n))]
+             [(string)
+              (let ([bytes (field rd head read-bytes-atom)])
+                (end! rd head)
+                (core:make-string bytes))]
+             [(label)
+              (let* ([name (field rd head read-string-atom)]
+                     [fod (field rd head read-fod)])
+                (end! rd head)
+                (core:make-label name fod))]
+             [else (fail! cur col (bad-head "a LITERAL" head))]))]
+        [else
+         (let ([sym (word! cur "a LITERAL")])
+           (case sym
+             [(nulladdr) core:nulladdr]
+             [else (fail! cur col (bad-head "a LITERAL" sym))]))])))
+
+  (define (read-fod rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a FOD")])
+      (case sym
+        [(isfunction) core:isfunction]
+        [(isdata) core:isdata]
+        [else (fail! cur col (bad-head "a FOD" sym))])))
+
+  ;;; Expressions
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-expr rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an EXPR")])
+      (case head
+        [(var)
+         (let ([name (field rd head read-name)])
+           (end! rd head)
+           (core:make-var name))]
+        [(lit)
+         (let ([lit (field rd head read-literal)])
+           (end! rd head)
+           (core:make-lit lit))]
+        [(app)
+         (let* ([fn (field rd head read-expr)]
+                [args (read-tail rd read-expr)])
+           (end! rd head)
+           (when (null? args) (fail! cur col "app needs at least one argument"))
+           (when (core:app? fn) (fail! cur col "the head of an app must not be an app"))
+           (core:make-app fn args))]
+        [(lam)
+         (let* ([bndrs (list-field rd head read-bndr)]
+                [body (field rd head read-expr)])
+           (end! rd head)
+           (when (null? bndrs) (fail! cur col "lam needs at least one binder"))
+           (when (core:lam? body) (fail! cur col "the body of a lam must not be a lam"))
+           (core:make-lam bndrs body))]
+        [(let)
+         (let* ([bind (field rd head read-bind)]
+                [body (field rd head read-expr)])
+           (end! rd head)
+           (core:make-let bind body))]
+        [(case)
+         (let* ([scrut (field rd head read-expr)]
+                [bndr (field rd head read-bndr)]
+                [type (field rd head read-ty)]
+                [alts (list-field rd head read-alt)])
+           (end! rd head)
+           (core:make-case scrut bndr type alts))]
+        [(cast)
+         (let* ([expr (field rd head read-expr)]
+                [co (field rd head read-co)])
+           (end! rd head)
+           (core:make-cast expr co))]
+        [(tyarg)
+         (let ([type (field rd head read-ty)])
+           (end! rd head)
+           (core:make-tyarg type))]
+        [(coarg)
+         (let ([co (field rd head read-co)])
+           (end! rd head)
+           (core:make-coarg co))]
+        [(fcall)
+         (let* ([conv (field rd head read-conv)]
+                [safety (field rd head read-safety)]
+                [target (field rd head read-target)]
+                [header (opt-field rd head read-string-atom)]
+                [type (field rd head read-ty)])
+           (end! rd head)
+           (core:make-fcall conv safety target header type))]
+        [else (fail! cur col (bad-head "an EXPR" head))])))
+
+  (define (read-conv rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a CONV")])
+      (case sym
+        [(ccall) core:ccall]
+        [(capi) core:capi]
+        [(primcall) core:primcall]
+        [else (fail! cur col (bad-head "a CONV" sym))])))
+
+  (define (read-safety rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [sym (word! cur "a SAFETY")])
+      (case sym
+        [(safe) core:safe]
+        [(unsafe) core:unsafe]
+        [(interruptible) core:interruptible]
+        [else (fail! cur col (bad-head "a SAFETY" sym))])))
+
+  (define (read-target rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(static)
+              (let* ([label (field rd head read-string-atom)]
+                     [fun? (field rd head read-bool-atom)])
+                (end! rd head)
+                (core:make-static label fun?))]
+             [else (fail! cur col (bad-head "a TARGET" head))]))]
+        [else
+         (let ([sym (word! cur "a TARGET")])
+           (case sym
+             [(dynamic) core:dynamic]
+             [else (fail! cur col (bad-head "a TARGET" sym))]))])))
+
+  ;;; Bindings and alternatives
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-bind rd) (read-bind-with rd read-bndr read-def))
+
+  ;; A nonrec or rec entry: its binders are top-level.
+  (define (read-top-bind rd) (read-bind-with rd read-top-bndr read-top-def))
+
+  ;; A BIND whose binders are read with read-b, and rec defs with
+  ;; read-d.
+  (define (read-bind-with rd read-b read-d)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a BIND")])
+      (case head
+        [(nonrec)
+         (let* ([bndr (field rd head read-b)]
+                [rhs (field rd head read-expr)])
+           (end! rd head)
+           (core:make-nonrec bndr rhs))]
+        [(rec)
+         (let ([defs (read-tail rd read-d)])
+           (end! rd head)
+           (when (null? defs) (fail! cur col "rec needs at least one def"))
+           (core:make-rec defs))]
+        [else (fail! cur col (bad-head "a BIND" head))])))
+
+  (define (read-def rd) (read-def-with rd read-bndr))
+
+  ;; A def of a rec entry: its binder is top-level.
+  (define (read-top-def rd) (read-def-with rd read-top-bndr))
+
+  ;; A def whose binder is read with read-b.
+  (define (read-def-with rd read-b)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a def")])
+      (case head
+        [(def)
+         (let* ([bndr (field rd head read-b)]
+                [rhs (field rd head read-expr)])
+           (end! rd head)
+           (core:make-def bndr rhs))]
+        [else (fail! cur col (bad-head "a def" head))])))
+
+  (define (read-alt rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "an ALT")])
+      (case head
+        [(alt)
+         (let* ([con (field rd head read-altcon)]
+                [bndrs (list-field rd head read-bndr)]
+                [rhs (field rd head read-expr)])
+           (end! rd head)
+           (core:make-alt con bndrs rhs))]
+        [else (fail! cur col (bad-head "an ALT" head))])))
+
+  (define (read-altcon rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)])
+      (cond
+        [(at-open? cur)
+         (let ([head (open-head! cur)])
+           (case head
+             [(acon)
+              (let ([con (field rd head read-name)])
+                (end! rd head)
+                (core:make-acon con))]
+             [(alit)
+              (let ([lit (field rd head read-literal)])
+                (end! rd head)
+                (core:make-alit lit))]
+             [else (fail! cur col (bad-head "an ALTCON" head))]))]
+        [else
+         (let ([sym (word! cur "an ALTCON")])
+           (case sym
+             [(default) core:default]
+             [else (fail! cur col (bad-head "an ALTCON" sym))]))])))
+
   ;;; Externals
 
   ;; The readers below: see Note [One reader per schema type].
@@ -530,6 +1005,43 @@
         [(primop) core:primop]
         [(classop) core:classop]
         [else (fail! cur col (bad-head "an IDKIND" sym))])))
+
+  ;;; Rules and spec requests
+
+  ;; The readers below: see Note [One reader per schema type].
+
+  (define (read-rule rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a rule")])
+      (case head
+        [(rule)
+         (let* ([name (field rd head read-string-atom)]
+                [act (field rd head read-activation)]
+                [fn (read-head-name rd head "rule")]
+                [bndrs (list-field rd head read-bndr)]
+                [args (list-field rd head read-expr)]
+                [rhs (field rd head read-expr)]
+                [auto? (field rd head read-bool-atom)]
+                [orphan? (field rd head read-bool-atom)])
+           (end! rd head)
+           (core:make-rule name act fn bndrs args rhs auto? orphan?))]
+        [else (fail! cur col (bad-head "a rule" head))])))
+
+  (define (read-spec rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a spec")])
+      (case head
+        [(spec)
+         (let* ([fn (read-head-name rd head "spec")]
+                [bndrs (list-field rd head read-bndr)]
+                [call (field rd head read-expr)]
+                [pragma (opt-field rd head read-pragma)]
+                [name (field rd head read-name)])
+           (end! rd head)
+           (core:make-spec fn bndrs call pragma name))]
+        [else (fail! cur col (bad-head "a spec" head))])))
 
   ;;; Entries
 
@@ -598,6 +1110,18 @@
             (let ([x (read-extid rd)])
               (expect-end! cur)
               (file-acc-extids-set! acc (cons x (file-acc-extids acc))))]
+           [(nonrec rec)
+            (let ([x (read-top-bind rd)])
+              (expect-end! cur)
+              (file-acc-binds-set! acc (cons x (file-acc-binds acc))))]
+           [(rule)
+            (let ([x (read-rule rd)])
+              (expect-end! cur)
+              (file-acc-rules-set! acc (cons x (file-acc-rules acc))))]
+           [(spec)
+            (let ([x (read-spec rd)])
+              (expect-end! cur)
+              (file-acc-specs-set! acc (cons x (file-acc-specs acc))))]
            [else (fail! cur col (format "~a entries are not supported yet" head))])])))
 
   ;;; Files

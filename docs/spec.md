@@ -2032,8 +2032,15 @@ Names; an `info` is never `(info #f nounf)` and a `pragma` is never
 `(pragma nopragma always #f funlike)` (`defaultInlinePragma`): both
 print as `#f`. The reader also checks the ranges and forms the
 grammar below states: `tuple` and `sum` are not empty, LEVEL is 0, 1
-or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0 and
-`tchar` is in 0..#x10FFFF.
+or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0,
+`tchar` is in 0..#x10FFFF, a `num`'s REP is `int` … `word64`, `float`
+or `double`, `bignat` is ≥ 0, `char` is in 0..#x10FFFF and a `rec`
+has at least one `def`. It also checks the kinds of names (Names,
+Rules): the NAME of a top-level `id` binder (of a `nonrec` entry or
+of a `def` in a `rec` entry) is an `e` name, and so is the HEAD of a
+`rule` or `spec`; every other binder (`lam`, `let`,
+`case`, alternative, unfolding, `dfun`, `rule` and `spec` binders,
+every `tybndr` and `cobndr`, `forall` included) is an `l` name.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow
