@@ -2053,7 +2053,12 @@ binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
 `newtype`'s AXIOM, an `axiom`'s tycon) and an `fexport`'s NAME; every
 other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
 `rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
-`TCB`, `CON` and `BRANCH` binders included) is an `l` name.
+`TCB`, `CON` and `BRANCH` binders included) is an `l` name. And it
+checks the file's layout: the format line is line 1 only, the header
+line 2 only, the entries come in the section order above (type
+declarations, axioms, `extid`s, `extdecl`s, bindings, `rule`s, `spec`s,
+`fexport`s, `fwrapper`s; the order inside a section is not checked),
+and `extid` and `extdecl` occur only when EXTERNALS is `#t`.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow

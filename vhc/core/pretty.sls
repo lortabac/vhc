@@ -27,6 +27,10 @@
   (there is never a break right after a (). So putting one space back
   for each LF and its indent gives back the canonical line. The tests
   use this.
+
+  The output grows with indent x lines, so it is quadratic in the
+  nesting: a nest of 3000 lets (500 KB) gives about 100 MB. Not for
+  big modules.
   |#
 
   ;; The width of --pretty: the same as (checker dump).

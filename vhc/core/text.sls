@@ -7,7 +7,9 @@
     ;; Lines
     split-lines text-line-number text-line-problem line-cursor string-cursor
     ;; Position
-    cursor-col cursor-line-number at-open? at-close? at-space? at-end? at-symbol?
+    cursor-col at-open? at-close? at-end? at-symbol?
+    ;; Test hooks (tests/unit/core-text.ss only)
+    cursor-line-number at-space?
     ;; Punctuation
     expect-open! expect-close! expect-space! next-field! close-form! expect-end!
     ;; Atoms
@@ -18,7 +20,7 @@
     ;; Writing atoms
     put-int! put-number! put-string-atom! put-bool! put-bytes!
     ;; Format line
-    format-head format-head-text format-version read-format! put-format!
+    format-head format-version read-format! put-format!
     put-format-line!)
   (import (chezscheme)
           (vhc std)
@@ -503,7 +505,8 @@
   ;; Up to here an int is written with put-digits!; bigger ones with
   ;; number->string. Hand digits skip number->string's format call and
   ;; its new string port, and ints are on the hot path (every serial).
-  ;; Not measured yet: T08 measures the printer (spikes/core-size).
+  ;; Not measured alone; print is 1.2-1.9x the baseline in
+  ;; spikes/core-size/README.md.
   (define small-int-limit (expt 10 18))
 
   ;; The digits of n >= 0.

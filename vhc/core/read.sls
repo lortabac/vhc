@@ -95,7 +95,8 @@
 
   ;; Whether UNIT and MODULE strings are shared through the file's
   ;; table. Strings are never compared with eq?: this only saves memory
-  ;; and fasl size. To measure in T08.
+  ;; and fasl size. On the 20 MB probe it saves 35 MB of 82 MB
+  ;; retained and about 3% of read time (spikes/core-size/README.md).
   (define current-intern-names? (make-parameter #t))
 
   ;; The string in rd's table equal to s, adding s on a miss.

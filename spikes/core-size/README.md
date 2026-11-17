@@ -83,6 +83,8 @@ gave check 4.67x and 4.79x.)
 - `check` takes 0.45 s on 20 MB (limit 10 s). The ratio to the baseline
   is 4.7x with interning and 4.9x without (limit 5x): not crossed, but
   the margin is only 2-7%, and it moves with the baseline's timing.
+  A later run on a loaded sandbox (load 4) gave 5.2x and 5.4x
+  (check 495 ms, baseline 96 ms): the 5x line is inside the noise.
   The baseline is lenient: it does no canonical check and builds plain
   data.
 - 0.45 s x 15 = 6.7 s is a throughput figure for many separate
@@ -94,3 +96,6 @@ gave check 4.67x and 4.79x.)
 - Memory is the bigger risk: the text is 4 bytes per char (76 MB for
   20 MB), so a 300 MB file is about 1.2 GB of text alone, and the
   peak RSS was 26 times the file size here.
+- `--pretty` is not measured. Its output grows with indent x lines
+  (quadratic in the nesting: each long-line entry gives about 100 MB),
+  so don't use it on big modules (boot modules in S06/S07).

@@ -96,8 +96,11 @@ file:
     bin/vhc-core print [--pretty] FILE...
 
 `check` reads each file, prints it again, compares with the file, and
-writes `PATH: ok` on stdout for a good one. `print` writes the canonical
-text (or the `--pretty` layout) on stdout. Diags go to stderr, as
-`path:line:col: error: message`. Exit status: 0 ok, 1 a diag in some
-file, 2 bad usage, a missing file, a file that is not UTF-8, or an
-internal error (no diag then, a `vhc-core:` line on stderr).
+writes `PATH: ok` on stdout for a good one. One exception: a leading BOM
+is dropped on read, so a file with a BOM is `ok` too (D163). `print`
+writes the canonical text (or the `--pretty` layout) on stdout. Diags go
+to stderr, as `path:line:col: error: message`. Output comes file by
+file, in order. Exit status: 0 ok, 1 a diag in some file, 2 bad usage,
+a missing file or a directory, a file that can't be read or is not
+UTF-8, or an internal error (a `vhc-core:` line on stderr). A bad file
+is found before anything is printed, so then that line is all you get.

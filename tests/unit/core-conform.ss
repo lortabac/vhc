@@ -5,6 +5,7 @@
 ;;; spelling, the shape rules and the heads each reader takes. So two
 ;;; swapped fields of the same type fail here, unlike in a round trip.
 (import (chezscheme) (tests harness)
+        (only (tests unit-util) starts-with? contains?)
         (only (vhc core read) read-fragment)
         (only (vhc core print) print-fragment)
         (only (vhc core text) diag->line format-version)
@@ -20,20 +21,6 @@
   (if (null? xs)
       ""
       (fold-left (lambda (acc x) (concat acc " " x)) (car xs) (cdr xs))))
-
-;; Whether str starts with prefix.
-(define (starts-with? str prefix)
-  (and (>= (string-length str) (string-length prefix))
-       (string=? (substring str 0 (string-length prefix)) prefix)))
-
-;; Whether sub occurs in str.
-(define (contains? str sub)
-  (let ([n (string-length sub)])
-    (let loop ([i 0])
-      (cond
-        [(> (+ i n) (string-length str)) #f]
-        [(string=? (substring str i (+ i n)) sub) #t]
-        [else (loop (+ i 1))]))))
 
 ;; str with every from replaced by to.
 (define (replace-all str from to)

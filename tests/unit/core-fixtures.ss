@@ -122,6 +122,17 @@
                 out)
   (check-equal! "mixed files: diags" (slurp (expected-of (car fail-files))) err))
 
+;; The same with stderr on stdout: the output comes in file order.
+(let-values ([(status out err)
+              (vhc-core (string-append "check " (car pass-files) " " (car fail-files)
+                                       " " (cadr pass-files) " 2>&1"))])
+  (check-equal! "mixed files, one stream: status 1" 1 status)
+  (check-equal! "mixed files, one stream: file order"
+                (string-append (car pass-files) ": ok\n"
+                               (slurp (expected-of (car fail-files)))
+                               (cadr pass-files) ": ok\n")
+                out))
+
 ;;; Exit 2
 
 (define (check-exit-2! name args)
@@ -139,6 +150,13 @@
 (check-exit-2! "missing file" "check build/no-such-file.vcore")
 (check-exit-2! "missing file after a good one"
              "print tests/core/sexp/pass/header.vcore build/no-such-file.vcore")
+
+;; A directory as FILE.
+(let-values ([(status out err)
+              (vhc-core "check tests/core/sexp/pass/header.vcore tests/core/sexp")])
+  (check-equal! "directory: status 2" 2 status)
+  (check-equal! "directory: no stdout" "" out)
+  (check-equal! "directory: message" "vhc-core: tests/core/sexp: is a directory\n" err))
 
 ;; A file that isn't UTF-8: the byte #xFF.
 (system "mkdir -p build/test-core-fixtures")

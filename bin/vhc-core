@@ -6,7 +6,8 @@
 ;;; breaks some STYLE rules, and why it needs make build).
 ;;;
 ;;; Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing
-;;; file, a file that isn't UTF-8, no build, or an internal error. A
+;;; file or a directory, a file that can't be read or isn't UTF-8, no
+;;; build, or an internal error. A
 ;;; broken build (a library not found on import) is an uncaught Chez
 ;;; error: 255.
 (import (chezscheme))

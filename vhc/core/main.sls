@@ -13,8 +13,9 @@
   (define usage-line "usage: vhc-core check FILE... | vhc-core print [--pretty] FILE...")
 
   ;; Runs vhc-core. args: the command-line arguments. Returns the exit
-  ;; status: 0 ok, 1 a diag in some file, 2 bad usage, a missing file, a
-  ;; file that isn't UTF-8 (no diag), or an internal error (D135).
+  ;; status: 0 ok, 1 a diag in some file, 2 bad usage, a missing file or
+  ;; a directory, a file that can't be read or isn't UTF-8 (no diag), or
+  ;; an internal error (D135).
   (define (main args)
     (cond
       [(null? args) (usage! "no command given")]
@@ -44,59 +45,78 @@
       [(null? paths) (usage! "no FILE given")]
       [(find option-arg? paths)
        => (lambda (opt) (usage! (string-append "unknown option " opt)))]
-      [(pair? (missing-files paths))
-       (for-each (lambda (path)
-                   (say! (string-append path ": no such file or directory")))
-                 (missing-files paths))
-       2]
-      [else (run! paths run-file!)]))
+      [else
+       (let ([bad (path-problems paths)])
+         (cond
+           [(pair? bad)
+            (for-each say! bad)
+            2]
+           [else (run! paths run-file!)]))]))
 
-  ;; The paths that are not files, in order.
-  (define (missing-files paths)
-    (filter (lambda (path) (not (file-exists? path))) paths))
+  ;; "PATH: problem" for each path that is missing or a directory, in
+  ;; order.
+  (define (path-problems paths)
+    (fold-right (lambda (path acc)
+                  (cond
+                    [(not (file-exists? path))
+                     (cons (string-append path ": no such file or directory") acc)]
+                    [(file-directory? path)
+                     (cons (string-append path ": is a directory") acc)]
+                    [else acc]))
+                '()
+                paths))
 
   ;; Runs run-file! on each file in order, one at a time: the text of a
-  ;; file is dropped before the next one is read. Everything written
-  ;; (stdout and stderr) is kept in memory and written at the end. A
-  ;; file that can't be read or isn't UTF-8 is no diag, it is a tool
-  ;; error (exit 2, as in vhc-check), and then nothing else is printed
-  ;; (D135). Returns the exit status: 0, 1 if there was a diag, or 2.
-  ;; This is the edge of the tool, so the guard is here.
+  ;; file is dropped before the next one is read.
+  ;;
+  ;; A file that can't be read or isn't UTF-8 is no diag, it is a tool
+  ;; error (exit 2, as in vhc-check), and then no diag is printed
+  ;; (D135). So first each file but the first is read once and the
+  ;; text dropped: a bad file stops us before any output (the first
+  ;; one is read before any output anyway). Then the files are read
+  ;; again and run, and stdout and stderr are written as we go,
+  ;; flushed after each file, so they come in file order (nothing is
+  ;; kept in memory). An internal error there still gives 2, after
+  ;; what was already printed.
+  ;;
+  ;; Returns the exit status: 0, 1 if there was a diag, or 2. This is
+  ;; the edge of the tool, so the guard is here.
   (define (run! paths run-file!)
-    (let ([real-out (current-output-port)]
-          [real-err (current-error-port)])
-      (let-values ([(out get-out) (open-string-output-port)]
-                   [(err get-err) (open-string-output-port)])
-        (guard (c [(i/o-decoding-error? c)
-                   (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
-                   2]
-                  [(i/o-error? c)
-                   (say! (string-append "i/o error: " (condition->string c)))
-                   2]
-                  [else
-                   (say! (string-append "internal error: " (condition->string c)))
-                   2])
-          (let ([bad (parameterize ([current-output-port out]
-                                    [current-error-port err])
-                       (fold-left (lambda (bad path)
-                                    (let ([diags (run-file! path (read-file->string path))])
-                                      (print-diags! diags)
-                                      (+ bad (length diags))))
-                                  0
-                                  paths))])
-            (display (get-err) real-err)
-            (flush-output-port real-err)
-            (display (get-out) real-out)
-            (flush-output-port real-out)
-            (if (> bad 0) 1 0))))))
+    (guard (c [(i/o-decoding-error? c)
+               (flush-output-port (current-output-port))
+               (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
+               2]
+              [(i/o-error? c)
+               (flush-output-port (current-output-port))
+               (say! (string-append "i/o error: " (condition->string c)))
+               2]
+              [else
+               (flush-output-port (current-output-port))
+               (say! (string-append "internal error: " (condition->string c)))
+               2])
+      (for-each read-file->string (cdr paths))
+      (let ([bad (fold-left (lambda (bad path)
+                              (let ([diags (run-file! path (read-file->string path))])
+                                (print-diags! diags)
+                                (flush-output-port (current-output-port))
+                                (flush-output-port (current-error-port))
+                                (+ bad (length diags))))
+                            0
+                            paths)])
+        (if (> bad 0) 1 0))))
 
   ;;; Commands
 
-  ;; print: the canonical text on stdout.
+  ;; print: the canonical text on stdout. A line at a time: put-char
+  ;; on stdout is much slower than on a string port.
   (define (print-file! path text)
     (let-values ([(v diags) (read-core-text path text)])
       (when v
-        (print-vcore (current-output-port) v))
+        (for-each-vcore-line
+         (lambda (line)
+           (put-string (current-output-port) line)
+           (put-char (current-output-port) #\newline))
+         v))
       diags))
 
   ;; print --pretty: each entry laid out for pretty-width.
@@ -110,7 +130,9 @@
 
   ;; check: reads the file, prints it again, and compares every line
   ;; with the file. A difference means the reader and the printer
-  ;; disagree (a bug), but it is still reported as a diag.
+  ;; disagree (a bug), but it is still reported as a diag. One
+  ;; exception: a leading BOM is dropped when the file is read, so a
+  ;; file with a BOM is ok too (D163).
   (define (check-file! path text)
     (let-values ([(v diags) (read-core-text path text)])
       (cond
@@ -169,8 +191,7 @@
   (define (print-diags! diags)
     (for-each (lambda (d)
                 (display (string-append (diag->line d) "\n") (current-error-port)))
-              diags)
-    (flush-output-port (current-error-port)))
+              diags))
 
   ;; What Chez would print for the condition c.
   (define (condition->string c)
