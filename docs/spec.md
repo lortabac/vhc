@@ -73,7 +73,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > exhaustiveness in Scheme, D152; its wiring and messages, D152
 > amended; `--max-type-errors`, typed `make check` as the required
 > check, the CI workflow, D153, D139 amended; `--stats`, D154, D135
-> amended).
+> amended), 2026-11-17 (H5 on the Scheme-checker: method and sandbox
+> result, D155; M0 done, §4; open questions 3 to 8).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1107,6 +1108,48 @@ Done when it checks its own Scheme driver and a representative sample of
 compiler-style code (`match` on AST types, quasiquoted `datum`, `opt(τ)`,
 mutation). It is a required CI check from M1 on. It also gives early
 data on YCHR's performance on an HM workload (H5).
+
+**Done** (2026-11-17), except the H5 reference run (below). What was
+delivered, and where:
+
+- the checker itself: the closed subset, scope and library order
+  (D127 to D135), the types (D136 to D150), `match` typing and
+  exhaustiveness (D151, D152), the driver with `--no-types`,
+  `--max-type-errors` and `--stats` (D135, D139, D153, D154);
+- the signature tables of Chez, `(vhc std)` and YCHR's libraries (D137,
+  D138, D129), in `checker/prims/`;
+- `bin/vhc-check`, `make check`, `make ci`, the GitHub workflow
+  (`.github/workflows/ci.yml`), `make bench-check` (D153, D155);
+- the sample compiler, `tests/sample/` (its README lists where each rule
+  of §2.3 is used);
+- the fail corpus, `tests/checker/` (its README has a table from each
+  diag code and each rule of §2.3 to a fixture);
+- the user guide, `docs/checker.md`.
+
+The "done when" items:
+
+- *It checks its own Scheme driver.* `make check` types `checker/`
+  (the driver and every phase) and `tests/sample/` with no diags (`vhc/`
+  holds only trusted files today), and
+  `tests/unit/self-typing.ss` fails if any of its libraries has a diag
+  or is not typed, or if fewer than 250 `match` forms are checked.
+- *It checks a representative sample of compiler-style code.*
+  `tests/sample/` (about 1100 lines: reader, renamer, code generator,
+  driver; `match` on AST types, quasiquoted `datum`, `opt(τ)`,
+  mutation) is typed clean by the same `make check`. The fail corpus
+  shows that the checker rejects the mistakes each rule is for.
+- *It is a required CI check.* `make ci` runs it, and the workflow runs
+  `make ci` on a push to `master` and on every pull request (D153).
+  This is earlier than "from M1 on". The workflow has not run on GitHub
+  yet: the first push tests it. The job `ci` is not marked as a required
+  check on GitHub yet: the human does that once it is green (D153).
+- *Early data on H5.* D155: on the checked set the typed checker takes
+  0.8 to 0.9 times Chez's compile time of the same files and about 0.06
+  s per 1000 lines (sandbox); the time is linear with the size of a
+  library, except one group of 2500 defines that share a type variable.
+  The absolute verdict waits for a run on the reference machine
+  (`make bench-check`). The YCHR store fix this needed is in YCHR
+  (`docs/ychr-store-index.md`).
 
 ### P — Preparation
 
@@ -3475,6 +3518,35 @@ milestones' "decided in Mx" items remain.
       but the handler clauses and the result type are not described.
     - **`match`.** Its syntax, and whether it has a catch-all clause
       (which weakens the exhaustiveness check).
+3. **`case` with no keys.** A `case` with only `else`, or only `[() …]`,
+   does not check its scrutinee (D140): no key fixes its type, so it
+   takes any type (Note [Holes] in `checker/infer.chr`). Open: a
+   deferred constraint for it (one of `symbol`, `number`, `char`), or an
+   error for such a `case`.
+4. **Library interfaces on disk.** The checker keeps the interfaces of
+   the libraries it typed in memory (D141), so every run types the
+   whole checked set again. Reading interfaces from files would allow
+   incremental checking. Not needed before the compiler is big enough
+   for it (M1 at the earliest). Open: the file format, and what
+   invalidates an interface.
+5. **Dirs of the runtime in the check.** The scope of the check (§2.3)
+   says the runtime is excluded or opt-in, since lifted Haskell values
+   are untyped there. Open: which dirs of the runtime are excluded and
+   which are opt-in, when the runtime exists.
+6. **The primitive table on the pinned Chez.** The tables of
+   `checker/prims/chez.scm` were written and tested on Chez 10.3.0.
+   When the preparation step pins the Chez version (§8.8), check them
+   again against it: new or changed primitives, and the `r6rs:` names.
+7. **Schema fields of type `opt(bool)`.** A field of that type in a
+   `.chr` schema is reported at each use (each instance of the
+   constructor), not at the import: a schema imported and never used
+   gives no diag. Open: a check at the import, one error per field, as
+   for `type_name` (D137).
+8. **A message for `match` on an `opt` subject.** A `match` on a value
+   of type `opt(τ)` with a constructor pattern gives the general
+   message (`this pattern has type pair(α, β), but opt(pair(symbol, γ))
+   was expected`). A message that says to test the value first would
+   help.
 
 
 ## 15. Decision log
