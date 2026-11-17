@@ -77,7 +77,9 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > D155; M0 done, §4; open questions 3 to 8), 2026-11-17 (M1 starts
 > without P, D156; M1's dependencies, D157, D153 amended; coercions as
 > a summary, D158; Lint 1 made precise, D159; the Core format, §6.1,
-> D160 to D162; open questions 9 to 14; YCHR requirement 11).
+> D160 to D162; open questions 9 to 14; YCHR requirement 11),
+> 2026-11-17 (the Core reader reads canonical text only, D163; foreign
+> entry order and local serials in §6.1, D161 amended).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1968,7 +1970,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D162.
+(exceptions: ticks, below). Decisions: D158 to D163.
 
 #### Files
 
@@ -1989,7 +1991,8 @@ that does not appear here is a plugin error, never silently dropped
   plugin, which come first), the rules (those on the module's
   binders, in `mg_binds` order and, for one binder, in `idCoreRules`
   order; then those of `mg_rules`), the
-  `spec` requests, the foreign exports.
+  `spec` requests, the foreign exports (the `fexport` entries, then
+  the `fwrapper` entries, each in `tcg_fords` order).
 - The format line is `(vhc_core 1)`. `1` is the format version; a
   reader rejects another version.
 
@@ -2011,10 +2014,15 @@ is for humans only and is never compared.
 | Absent optional field (`opt(T)`) | `#f` |
 | List (`list(T)`) | `(X …)`; `()` when empty |
 
+The value of a `\x` escape is a Unicode scalar value: not a surrogate
+(`d800`–`dfff`) and at most `10ffff`.
+
 Inside an entry, elements are separated by one space; no space after
 `(` or before `)`; no indentation; no comments; no trailing spaces;
 the file ends with one LF. The printer never uses Chez's `write` for
-strings or symbols (its escapes are Chez's, not ours).
+strings or symbols (its escapes are Chez's, not ours). The reader
+accepts canonical text only (D163): any other spelling is an error
+with its line and column; columns count characters.
 
 **Canonical shape rules** (checked by the reader): `app` has at least
 one argument and its head is not an `app`; `lam` has at least one
@@ -2072,14 +2080,15 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
 - Every other binder (lambda, let, case, alternative, rule, unfolding
   and declaration binders, type and coercion variables) is an `l`
   name. **GHC uniques are never printed.** Serials are assigned per
-  top-level entry: the k-th binding occurrence printed in the entry
-  (0-based) has serial k; a variable refers to the innermost binding
-  occurrence of the same GHC variable in scope (by Lint 1's scope
-  rules, so in a `rec` a right-hand side may name a binder printed
-  after it). So a local name is unique within its entry, two entries
-  may reuse serials, and editing one binding leaves the text of the
-  others unchanged (for M6's fingerprints). The reader checks the
-  numbering.
+  top-level entry: the k-th `l` binder printed in the entry (0-based)
+  has serial k: the NAME of an `id`, `tybndr` or `cobndr` that is an
+  `l` name; a top-level binder is an `e` name and is not counted. A
+  variable refers to the innermost binding occurrence of the same GHC
+  variable in scope (by Lint 1's scope rules, so in a `rec` a
+  right-hand side may name a binder printed after it). So a local
+  name is unique within its entry, two entries may reuse serials, and
+  editing one binding leaves the text of the others unchanged (for
+  M6's fingerprints). The reader checks the numbering.
 - A name carries no namespace tag. The position decides: in an
   expression a name is an `Id`; in `tcon` a type constructor; in
   `tprom`, `acon`, `con`, `dfun` a data constructor; a constructor
@@ -2342,7 +2351,9 @@ an imported `SPECIALISE` and its rule are not exported (D114).
 ```
 
 Both come from the typechecker's foreign declarations (`tcg_fords`),
-not from GHC's stub text (D61, D62). The backend generates the C side.
+not from GHC's stub text (D61, D62). Order: all `fexport` entries,
+then all `fwrapper` entries, each in `tcg_fords` order. The backend
+generates the C side.
 
 #### Core Lint level 1 (D159)
 
@@ -4201,8 +4212,9 @@ milestones' "decided in Mx" items remain.
 | D158 | Coercions in the Core format are a summary `(co ROLE FROM TO)` (M1/S01.T01). Human's decision (2026-11-17). GHC's coercion structure (axiom applications, `sym`, `trans`, `nth`, …) is not exported: Lint 3 (M7) checks endpoints only; a `full-coercions` plugin option is added if M7 needs the structure. A documented deviation under §6 (details D3, D88). Rejected for now: the full structure (file size, and a Scheme coercion checker is M7 work) |
 | D159 | Lint 1 made precise (M1/S01.T01). Human's decision (2026-11-17). §6's "saturation of constructors and primops" contradicted §7.3 (desugared Core has unsaturated primops, and constructor workers are partially applied, `map Just xs`). Lint 1 is: scoping; no over-application of a constructor worker or primop, exact leading type-argument counts, type and value arguments in the positions of the function's type; representation consistency; the exact list is §6.1. Types of applications are Lint 2 (amends D88). Rejected: requiring saturation (would reject valid desugared Core) |
 | D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc_core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc_core …)` datum (one line per entry is better for diffs and streaming). (Amended by M1/S01.T02: the head was `vhc-core`; it is `vhc_core` because YCHR escapes `-` in generated Scheme names, Note [Generated names] in `(checker schema)`.) |
-| D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs) |
+| D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs). (Amended by M1/S02.T01: only `l` binders count, so an entry's first local binder has serial 0.) |
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
+| D163 | The Core reader reads canonical text only (M1/S02.T01). Human's decision (2026-11-17). It tokenizes the file string itself, one entry per line, in one pass, with no datum tree. Text that is not canonical (§6.1) is a diag with its line and column, columns counting characters: two spaces, a space after `(` or before `)`, a trailing space, `+1`, `01`, `-0`, `2/4`, `4/1`, a flonum, `\x41;`, `\x0a;`, uppercase hex, a `\x` escape that is not a Unicode scalar value (a surrogate or above `10ffff`), an escape outside §6.1's set, a raw character outside `0x20`–`0x7E` in a string, a CR, an empty line, a missing final LF. One diag per bad entry, then reading goes on at the next line; at most 20 diags per file, with no "more errors" diag after the cap. I/O errors and bad UTF-8 raise (the CLI exits 2, D135). A leading BOM is dropped by `read-file->string` (D129) and not reported: a known deviation from §6.1's "no byte order mark" (catching it needs binary-port primitives). Rejected: Chez `get-datum` per line (it accepts and normalizes Chez spellings such as `2/4`, `-0` and `\x41;`, and needs an annotated re-read for a column); a generic reader over the schema (untyped, slower) |
 
 
 
