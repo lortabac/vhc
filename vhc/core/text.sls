@@ -6,7 +6,7 @@
     ;; Lines
     split-lines text-line-number text-line-problem line-cursor string-cursor
     ;; Position
-    cursor-col cursor-line-number at-open? at-close? at-space? at-end?
+    cursor-col cursor-line-number at-open? at-close? at-space? at-end? at-symbol?
     ;; Punctuation
     expect-open! expect-close! expect-space! next-field! close-form! expect-end!
     ;; Atoms
@@ -125,6 +125,10 @@
 
   ;; Is the cursor at a space?
   (define (at-space? cur) (char-at? cur 0 #\space))
+
+  ;; Can a symbol start at the cursor ([a-z0-9_])?
+  (define (at-symbol? cur)
+    (and (not (at-end? cur)) (symbol-char? (peek cur))))
 
   ;; The character at the cursor. Not at the line end.
   (define (peek cur)
@@ -253,7 +257,7 @@
   (define (read-symbol! cur)
     (let ([start (cursor-pos cur)])
       (let loop ()
-        (when (and (not (at-end? cur)) (symbol-char? (peek cur)))
+        (when (at-symbol? cur)
           (advance! cur 1)
           (loop)))
       (when (= (cursor-pos cur) start)

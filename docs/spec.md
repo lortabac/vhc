@@ -2030,7 +2030,10 @@ binder and its body is not a `lam`; a literal's value fits its
 representation (below); local serials are numbered as said under
 Names; an `info` is never `(info #f nounf)` and a `pragma` is never
 `(pragma nopragma always #f funlike)` (`defaultInlinePragma`): both
-print as `#f`.
+print as `#f`. The reader also checks the ranges and forms the
+grammar below states: `tuple` and `sum` are not empty, LEVEL is 0, 1
+or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0 and
+`tchar` is in 0..#x10FFFF.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow
