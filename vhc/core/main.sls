@@ -55,32 +55,40 @@
   (define (missing-files paths)
     (filter (lambda (path) (not (file-exists? path))) paths))
 
-  ;; Reads all the files, then runs run-file! on each one, prints its
-  ;; diags and returns the exit status: 0, 1 if there was a diag, or 2.
-  ;; All the reads come first: a file that can't be read or isn't UTF-8
-  ;; is no diag, it is a tool error (exit 2, as in vhc-check), and then
-  ;; nothing else is printed (D135). This is the edge of the tool, so
-  ;; the guard is here.
+  ;; Runs run-file! on each file in order, one at a time: the text of a
+  ;; file is dropped before the next one is read. Everything written
+  ;; (stdout and stderr) is kept in memory and written at the end. A
+  ;; file that can't be read or isn't UTF-8 is no diag, it is a tool
+  ;; error (exit 2, as in vhc-check), and then nothing else is printed
+  ;; (D135). Returns the exit status: 0, 1 if there was a diag, or 2.
+  ;; This is the edge of the tool, so the guard is here.
   (define (run! paths run-file!)
-    (guard (c [(i/o-decoding-error? c)
-               (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
-               2]
-              [(i/o-error? c)
-               (say! (string-append "i/o error: " (condition->string c)))
-               2]
-              [else
-               (say! (string-append "internal error: " (condition->string c)))
-               2])
-      (let* ([texts (map read-file->string paths)]
-             [bad (fold-left (lambda (bad path text)
-                               (let ([diags (run-file! path text)])
-                                 (print-diags! diags)
-                                 (+ bad (length diags))))
-                             0
-                             paths
-                             texts)])
-        (flush-output-port (current-output-port))
-        (if (> bad 0) 1 0))))
+    (let ([real-out (current-output-port)]
+          [real-err (current-error-port)])
+      (let-values ([(out get-out) (open-string-output-port)]
+                   [(err get-err) (open-string-output-port)])
+        (guard (c [(i/o-decoding-error? c)
+                   (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
+                   2]
+                  [(i/o-error? c)
+                   (say! (string-append "i/o error: " (condition->string c)))
+                   2]
+                  [else
+                   (say! (string-append "internal error: " (condition->string c)))
+                   2])
+          (let ([bad (parameterize ([current-output-port out]
+                                    [current-error-port err])
+                       (fold-left (lambda (bad path)
+                                    (let ([diags (run-file! path (read-file->string path))])
+                                      (print-diags! diags)
+                                      (+ bad (length diags))))
+                                  0
+                                  paths))])
+            (display (get-err) real-err)
+            (flush-output-port real-err)
+            (display (get-out) real-out)
+            (flush-output-port real-out)
+            (if (> bad 0) 1 0))))))
 
   ;;; Commands
 

@@ -39,7 +39,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core
 
 all: build
 
@@ -127,6 +127,15 @@ bench-check: build
 	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' BENCH_RUNS='$(BENCH_RUNS)' \
 	  BENCH_COMPILE='$(BENCH_COMPILE)' \
 	  $(TIMEOUT) $(BENCH_TIMEOUT) $(CHEZ) --program tools/bench-check.ss $(BENCH_PATHS)
+
+# Reader/printer throughput on a 20 MB synthetic module (M1/S02.T08).
+# Not in ci. Writes only under build/spikes/core-size. RUNS: rounds.
+CORE_SIZE_TIMEOUT ?= 600
+CORE_SIZE_BYTES ?=
+CORE_SIZE_OUT ?= build/spikes/core-size/big.vcore
+bench-core: build
+	$(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(SCHEME) --script spikes/core-size/gen-big.ss $(CORE_SIZE_OUT) $(CORE_SIZE_BYTES)
+	RUNS='$(RUNS)' $(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(CHEZ) --program spikes/core-size/run.ss $(CORE_SIZE_OUT)
 
 clean:
 	rm -rf build
