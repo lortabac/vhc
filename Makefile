@@ -93,8 +93,12 @@ plugin: toolchain
 
 # TESTS: test files to run instead of all of tests/unit, e.g.
 # make test TESTS=tests/unit/std.ss
+# UPDATE_GOLDEN=1 rewrites the Core goldens (tests/core/golden), e.g.
+# make test TESTS=tests/unit/export.ss UPDATE_GOLDEN=1
+# Not ?=, so the environment can't turn on update mode by accident.
+UPDATE_GOLDEN =
 test: build plugin
-	SCHEME='$(SCHEME)' GHC='$(GHC)' CABAL='$(CABAL)' VHC_LIBDIRS='$(LIBDIRS)' \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
 	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
 	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \

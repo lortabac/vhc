@@ -136,6 +136,9 @@ schema).
   library at `build/plugin/libvhc-export.so`. Needs GHC 9.14.1 and
   cabal 3.16 or newer (`tools/check-tools.sh` checks; set `GHC` and
   `CABAL` to pick others). `make test` runs it first.
+- `make test UPDATE_GOLDEN=1`: rewrites the Core goldens in
+  `tests/core/golden` (use it with `TESTS=tests/unit/export.ss`). The
+  fixture output is written to `build/test-core/out/<Fixture>/`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.

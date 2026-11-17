@@ -3,11 +3,11 @@
 ;;; builds it first (make plugin).
 (import (chezscheme) (tests harness) (tests unit-util))
 
-(define out "build/test-core")
+(define out "build/test-plugin")
 (define so "build/plugin/libvhc-export.so")
 (define hello "tests/core/hs/Hello.hs")
 (define dotted "tests/core/hs/A/B.hs")
-(define out-arg "[\"build/test-core\"]")
+(define out-arg "[\"build/test-plugin\"]")
 
 (system (string-append "rm -rf " out " && mkdir -p " out))
 
@@ -110,7 +110,7 @@
  '("[]" "[\"\"]"))
 
 (let-values ([(status stdout stderr)
-              (run-capture (ghc-command hello "[\"build/test-core\",\"frob\"]"
+              (run-capture (ghc-command hello "[\"build/test-plugin\",\"frob\"]"
                                         "-c -fforce-recomp"))])
   (check! "unknown option fails" (not (= 0 status)))
   (check! "unknown option says which"
