@@ -1,0 +1,1 @@
+tests/checker/fail/type-not-value.sls:7:10: error: this expression has type number, but a test was expected (a bool or an opt)

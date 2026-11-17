@@ -1,0 +1,2 @@
+tests/checker/fail/type-accessor-sum.sls:8:6: error: no type for sh:circle-r
+tests/checker/fail/type-accessor-sum.sls:11:6: error: no type for sh:circle-with-r

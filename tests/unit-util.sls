@@ -1,6 +1,6 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp contains? split-lines scheme-bin scheme-command run-capture)
+  (export slurp contains? starts-with? split-lines scheme-bin scheme-command run-capture)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -18,6 +18,11 @@
           [(> (+ i m) n) #f]
           [(string=? (substring str i (+ i m)) sub) #t]
           [else (loop (+ i 1))]))))
+
+  ;; Does str start with prefix?
+  (define (starts-with? str prefix)
+    (let ([n (string-length str)] [m (string-length prefix)])
+      (and (>= n m) (string=? (substring str 0 m) prefix))))
 
   ;; The lines of text, without the newlines.
   (define (split-lines text)

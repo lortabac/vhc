@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-library-path.sls:2:10: error: library (tests checker fail wrong-path) must be in a file whose path ends in tests/checker/fail/wrong-path.sls
+tests/checker/fail/syntax-library-path.sls:6:15: error: expected (if TEST THEN ELSE)

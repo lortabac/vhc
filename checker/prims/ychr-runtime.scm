@@ -5,4 +5,5 @@
   (opaque session var)
   (make-var (session) -> var)
   (deep-deref (var) -> any)
-  (ground? (a) -> bool))
+  (ground? (a) -> bool)
+  (%write-store-to-list (session) -> (list any)))   ; the alive constraints

@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-import-generated.sls:5:17: error: (ychr ground-types shapes) must be imported as (prefix (ychr ground-types shapes) p:): match needs p:C? next to p:C
+tests/checker/fail/syntax-import-generated.sls:6:11: error: (ychr ground-types sx) must be imported as (prefix (ychr ground-types sx) p:): match needs p:C? next to p:C

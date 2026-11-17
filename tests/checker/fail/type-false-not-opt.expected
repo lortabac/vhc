@@ -1,0 +1,1 @@
+tests/checker/fail/type-false-not-opt.sls:7:23: error: this expression has type opt(pair(α, β)), but bool was expected

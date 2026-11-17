@@ -1,9 +1,9 @@
 ;;; Runs the CHR checker, (ychr generated checker), on one library.
 (library (checker session)
-  (export check-library)
+  (export check-library check-library/session store-size)
   (import (chezscheme)
           (vhc std)
-          (only (ychr runtime) make-var deep-deref ground?)
+          (only (ychr runtime) make-var deep-deref ground? %write-store-to-list)
           (only (ychr generated checker) checker sigs:tell_sigs/1
                 checker:check_library/4))
 
@@ -13,6 +13,11 @@
   ;; Returns its diags, in report order, and its iface. Each call has
   ;; its own session. Raises if a result is not ground (a CHR bug).
   (define (check-library lib groups facts)
+    (let-values ([(diags iface session) (check-library/session lib groups facts)])
+      (values diags iface)))
+
+  ;; check-library, plus the session at the end, for store-size.
+  (define (check-library/session lib groups facts)
     (let* ([session (checker)]
            [diags-var (make-var session)]
            [iface-var (make-var session)])
@@ -26,4 +31,9 @@
           (error 'check-library "results not ground" diags iface))
         ;; deep-deref gives any. The CHR side built a list(diag) and an
         ;; iface, so we cast.
-        (values (unsafe-cast diags) (unsafe-cast iface))))))
+        (values (unsafe-cast diags) (unsafe-cast iface) session))))
+
+  ;; The number of alive constraints in session. Slow: it lists them
+  ;; all, each deep-dereffed.
+  (define (store-size session)
+    (length (%write-store-to-list session))))

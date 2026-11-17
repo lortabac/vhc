@@ -17,15 +17,18 @@ phases, one library each:
   it; every phase imports it with `(prefix ... core:)`.
 
 The sample is written to be checked by the Scheme-checker (spec §2.3).
-It uses every feature of §2.3 but those listed at the end. The table
-below says where.
-It is not checked yet (later, when the checker runs on it). It runs and has tests.
+It uses most features of §2.3. The table below says where; the end of
+this file lists what it leaves out.
+`make check` checks it, typed, with no diags (it is in `make ci`). It
+also runs and has tests.
 
 ## How to run
 
+    export YCHR_DIR=...       # your YCHR checkout (see build/.toolchain)
     make build                # first, if build/ is not there
     make test                 # all tests, including tests/unit/sample-*.ss
-    scheme --libdirs '.::build/obj:build/gen:/home/lorenzo/Development/ychr/scheme::build/ychr-rt' \
+    make check                # the typed checker on checker/, tests/sample, vhc/
+    scheme --libdirs ".::build/obj:build/gen:$YCHR_DIR/scheme::build/ychr-rt" \
            --libexts .sls --program tests/sample/run.ss --run tests/sample/inputs/fact.mini
 
 `run.ss [--werror] [--run] [--max-diags N] FILE...` prints the generated
@@ -253,9 +256,12 @@ Lines are for the current files. `reader`, `rename`, `codegen`,
   dropped. `intersperse` and `numbered` went too: each had one use.
 - `condition-who`: its type is not fixed (a symbol, a string, or no
   value).
-- Forms outside the subset (`do`, `define-syntax`, `delay`, `call/cc`,
-  `dynamic-wind`), mutators of pairs, `with-exception-handler`,
-  `raise-continuable`: the checker rejects them.
+- `set!` of a top-level name, `for` in an import, `r6rs:X` names,
+  `lexical-error-position`, `path->sfd`: no need.
+- Forms outside the subset (`do`, `define-syntax`, `delay`,
+  `letrec*`), `call/cc` and `dynamic-wind` (no type), mutators of
+  pairs, `with-exception-handler`, `raise-continuable`: the checker
+  rejects them.
 - Never used, because nothing needs them: `apply` with fixed arguments
   before the list; `(values e)` with one value; `hashtable-ref` with a
   default; `memv`, `member`, `assv`, `assoc`, `find`, `getenv`; schema

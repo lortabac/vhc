@@ -1,0 +1,1 @@
+tests/checker/fail/syntax-set-record.sls:11:11: error: job-id is made by define-record-type: it can't be set!

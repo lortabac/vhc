@@ -1,0 +1,207 @@
+# The Scheme-checker
+
+The Scheme-checker reads the project's Scheme and checks it. It looks
+for forms that are not in the subset, unbound names, type errors and
+bad `match` forms. The rules are in spec §2.3. This file is the user
+guide: how to run it, what it says, where the tests are.
+
+## Run it
+
+    make build            # first, or after any edit
+    make check            # the checked set, typed
+    bin/vhc-check [OPTION...] PATH...
+
+`bin/vhc-check` loads the objects in `build/` and never compiles to
+disk (a source newer than its object is loaded in memory). After an
+edit, run `make build`, or it may run old code (an edited `.chr` file
+for sure).
+
+`PATH` is a file or a directory. A directory gives every `*.sls` under
+it. Options may come anywhere. The libraries a checked file imports are
+found under the library roots and checked too.
+
+Options:
+
+- `--no-types`: syntax and scope only, no typing. The default is typed.
+- `--max-type-errors N`: show at most N type diags per library (the
+  first by position), then a warning `M more type errors not shown`.
+  The default is 50. `0` means no cap: use it to count all the errors.
+  N is digits only.
+- `--stats`: timing lines on stdout (below).
+- `--dump-ast`, `--dump-scope`, `--dump-groups`, `--dump-interface`:
+  print what the checker found, on stdout, for the given libraries
+  only. One dump at a time. Dumps are for debugging the checker and for
+  tests. `--dump-interface` shows the type of each exported value and
+  each record.
+- `--schema-dir DIR`: where the generated schemas are. The default is
+  `build/gen`, right for the repo.
+
+Exit status:
+
+- 0: no errors (warnings are fine);
+- 1: errors in the checked code;
+- 2: bad usage, a missing path, a file that can't be read or isn't
+  UTF-8, a bad schema dir, a bad signature table, no build, or an
+  internal error. A checker library missing from `build/` is a Chez
+  error, status 255. (A missing project library in checked code is
+  a normal diag: status 1.)
+
+A dump doesn't change the status.
+
+`--stats` prints timing lines on stdout, after any dump. One line per
+library, in check order (chased ones too), then a total:
+
+    stats PATH lines N front_ms N types_ms N match_ms N store N alloc_kb N
+    stats-total units N typed N lines N front_ms N types_ms N match_ms N store_max N alloc_kb N run_ms N cpu_ms N gc_ms N
+
+Fields are `key value` pairs, always in this order. What they mean:
+
+- Times are wall clock, in ms, rounded down.
+- `front_ms`: read, header, scope, AST, groups and facts. The first
+  library that imports a library or schema pays for reading it (about
+  200 ms for `(ychr generated checker)`).
+- `types_ms`: the CHR session. `match_ms`: the match checks.
+- `store`: alive constraints when the session ends, the told signature
+  facts included (about 270 even for a tiny library). Not the peak.
+- `alloc_kb`: KB allocated in the step's windows.
+- `run_ms`, `cpu_ms`, `gc_ms`: the whole run up to the stats. `run_ms`
+  well above `cpu_ms` means the machine was busy.
+
+A `-` means the step didn't run (`--no-types`, errors, an import not
+typed). On the total line only `store_max` can be `-` (nothing typed);
+the sums are then 0.
+
+Per-library times are noisy (a library can pay for a GC of the one
+before): use the totals. Exit status and stderr are the same with or
+without the flag. Spec D154 has the details.
+
+## What it checks
+
+Spec §2.3 has the rules. In short:
+
+- **The closed subset.** Only the forms the spec lists are accepted:
+  `define`, `lambda`, `case-lambda`, `let`, `let*`, `letrec`, named
+  `let`, `let-values`, `let*-values`, `begin`, `if`, `cond`, `case`,
+  `when`, `unless`, `and`, `or`, `set!` (not of an imported name or a
+  record's name), `quote`, `quasiquote`, `assert`, `guard`,
+  `parameterize`, `define-record-type` and `match`. Any other form
+  (`do`, `define-syntax`, `delay`, `letrec*`, ...) is an error, never
+  typed as a call. A name with no signature has no type: `no type for call/cc`.
+  A binding may not reuse a syntax name (`else`, `_`, `values`,
+  `error`, a constructor, ...). Names are resolved through the imports
+  as R6RS does. A generated library is imported with `prefix` only.
+- **Types and `opt`.** Types are inferred, Hindley-Milner style, one
+  group of mutually recursive top-level definitions at a time, in
+  YCHR. There is no overloading and no graduality: `number` is one
+  type, `any` is opaque and `unsafe-cast` is the only way out. Locals
+  are never generalized. `opt(t)` is a `t` or `#f`. It is built with
+  `some` and `none`, and consumed by a test.
+- **Refinement.** A test on a local variable `x : opt(t)` gives `x : t`
+  where the test holds (`if`, `cond`, `when`, `assert`). Where a
+  plain variable test fails, `x` is `#f` and its type doesn't change
+  (`unless`, an `else` arm). `not` and `or` refine on the fail side. A
+  variable that is `set!` anywhere is never refined. `[e => f]` passes
+  the value of `e` to `f`. A test on anything that is not a variable
+  is valid and refines nothing.
+- **Records.** Schema types come from `.chr` files: constructors,
+  accessors (`C-field` and `C-with-field` for types with one
+  constructor only), `C?` and `T-type?`. A `define-record-type` is a
+  private record (top level, `fields` and `sealed` only): its field
+  types come from how it is used in the library, and every record is
+  in the library's interface.
+- **`match` exhaustiveness.** `match` on a schema type, a list or a
+  pair is checked for missing cases (the error shows an example of the
+  missing value) and for redundant clauses and a redundant `else`.
+  These diags count as type diags. `match` never tests `#f`, so a
+  `match` on an `opt` is a type error: test the value first.
+
+It does not check: partial primitives (`car` of an empty list, an index
+out of range), the kinds of number, the trusted parts (the signature
+tables, the `match` rule, schemas, CHR terms), the runtime, and what
+hides behind `unsafe-cast`.
+
+The checked set is `checker/`, `tests/sample/` and `vhc/`, but `vhc/`
+holds only `std.sls` and `match.sls` today, and those are read, not
+checked. Like `(chezscheme)` and the `(ychr ...)` libraries they are
+trusted: their types come from the signature tables (`(vhc match)` is
+a form with its own rule, `(ychr ground-types X)` comes from the
+schema).
+
+## CI and make targets
+
+- `make check`: the typed checker on the checked set. It must print
+  nothing.
+- `make ci`: `build`, `test`, `check`. It is the check to keep green;
+  the human makes the workflow job `ci` a required check on GitHub
+  once it is green.
+- `.github/workflows/ci.yml`: runs `make ci` on a push to `master` and
+  on every pull request (fedora:43, YCHR built from source at the
+  commit in `tools/ychr-commit`, cached by that commit).
+- `make bench-check`: times the typed checker against Chez compiling
+  the same files. It is not in `make ci`: it is slow, and its numbers
+  need an idle machine. It prints a report on stdout. Variables:
+  `BENCH_RUNS` (default 5), `BENCH_PATHS`, `BENCH_COMPILE=0` to skip
+  the Chez compile. Scratch is in `build/bench`.
+- `spikes/h5-checker/` is the scale spike: synthetic libraries of
+  1k to 20k lines in six shapes, one process per file. It answers if
+  the time grows linearly with the size of a library. Run it with
+  `sh spikes/h5-checker/run.sh`; it writes only under
+  `build/h5-scale`. Its method and results are in spec D155.
+
+## Read a diag
+
+    path:line:col: error: message
+    path:line:col: note: message
+
+A note belongs to the error before it. Warnings use `warning`. All diags
+go to stderr, sorted by file, line and column. Diags at the same place
+keep their order. On success nothing is printed.
+
+One failed unification gives one error. For example:
+
+    f.sls:7:20: error: this expression has type number, but string was expected
+
+The position is the expression that doesn't fit. When a library has
+many errors, only the first N type diags are shown (see
+`--max-type-errors`); to see them all, use `--max-type-errors 0`.
+The checker's own messages (bad usage, bad paths) are `vhc-check: ...`
+lines.
+
+A library with any front-end error (syntax, scope, imports) is not
+typed, and neither is a library that imports it, or that is in an
+import cycle. So its type errors don't show until the front-end errors
+are fixed. A type error in an import does not stop the importer from
+being typed.
+
+## Add things
+
+- **A primitive.** Add a signature to the table of its library:
+  `checker/prims/chez.scm` for `(chezscheme)`, `std.scm` for
+  `(vhc std)`, `ychr-runtime.scm`, `ychr-generated-checker.scm`. The
+  format is in the Note at the top of `checker/sigs.sls` and in spec
+  D137: `(NAME (PARAM ...) -> RESULT)`, `T *` for a rest argument,
+  `a`...`z` for type variables, `(opaque NAME)` for a type with no
+  structure, `(NAME : TYPE)` for a value. Two signatures of a name must
+  not take the same argument count (a bad table is exit 2).
+  `tests/unit/prims.ss` checks that each name in `chez.scm` is a Chez
+  export and that Chez accepts every argument count in the table.
+  There are no type predicates (`string?`, `list?`): use the
+  `datum-...` readers of `(vhc std)`.
+- **A schema.** Put a `.chr` file in the top `chr/` dir (shared), in
+  `checker/`, or in a `chr/` dir under `tests/`. The file name is the
+  module name and must be unique in the repo. `make build` generates `(ychr ground-types NAME)`. Import it with `prefix`
+  only (no `only`, `except` or `rename`): `match` needs `C?` next to
+  `C`.
+
+## Tests
+
+- Fixtures are in `tests/checker/`: `pass/` is accepted, `fail/` is
+  rejected with the exact stderr in `NAME.expected`.
+  `tests/checker/README.md` has the table from each diag code, and
+  from each rule of spec §2.3, to the fixture that covers it.
+  `tests/unit/fail-corpus.ss` checks that every code has a row and a
+  fixture (`duplicate_library` is covered by unit tests).
+- Unit tests of each part are in `tests/unit/`. `self-typing.ss` types
+  the checker's own libraries.
+- The sample compiler `tests/sample/` is checked code. Its README says
+  where it uses each rule.

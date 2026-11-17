@@ -1,0 +1,2 @@
+tests/checker/fail/syntax-import-cycle.sls:6:24: error: import cycle: (tests checker fail syntax-import-cycle) imports (tests checker fail syntax-import-cycle)
+tests/checker/fail/syntax-import-cycle.sls:8:15: error: expected (if TEST THEN ELSE)

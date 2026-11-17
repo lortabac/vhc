@@ -1,0 +1,1 @@
+tests/checker/fail/type-eq.sls:8:12: error: this expression has type number, but symbol was expected

@@ -36,7 +36,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools test check ci clean
+.PHONY: all build tools test check ci clean bench-check
 
 all: build
 
@@ -71,16 +71,29 @@ test: build
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
-# --no-types until typing is the required check (spec D139).
-CHECK_FLAGS ?= --no-types
+# Extra flags for vhc-check, e.g. CHECK_FLAGS=--no-types.
+CHECK_FLAGS ?=
 
-# Runs the checker on the checked set (spec §2.3, The driver).
-# Calls $(SCHEME), not the shebang, so make SCHEME=... works.
+# Runs the checker on the checked set, typed (spec §2.3, The driver).
+# It is the required check: make ci runs it. Calls $(SCHEME), not the
+# shebang, so make SCHEME=... works.
 check: build
 	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \
 	  checker tests/sample vhc
 
-ci: build test
+ci: build test check
+
+# Times the checker against Chez compiling the same files (spec §2.1,
+# H5; D155). Not in ci: it is slow and its numbers need an idle
+# machine. Prints a report on stdout; scratch in build/bench.
+BENCH_RUNS ?= 5
+BENCH_PATHS ?= checker tests/sample vhc
+BENCH_COMPILE ?= 1
+BENCH_TIMEOUT ?= 900
+bench-check: build
+	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' BENCH_RUNS='$(BENCH_RUNS)' \
+	  BENCH_COMPILE='$(BENCH_COMPILE)' \
+	  $(TIMEOUT) $(BENCH_TIMEOUT) $(CHEZ) --program tools/bench-check.ss $(BENCH_PATHS)
 
 clean:
 	rm -rf build

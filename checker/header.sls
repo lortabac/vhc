@@ -138,7 +138,7 @@
                 [last-item (car rev)]
                 [names (symbols-of items)])
            (cond
-             [names names]
+             [names (some names)]
              ;; (a b VERSION): symbols, then a list.
              [(and (some? (syn-items last-item))
                    (pair? (cdr rev))

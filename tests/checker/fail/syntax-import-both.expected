@@ -1,0 +1,4 @@
+tests/checker/fail/syntax-import-both.sls:6:24: error: = is imported twice, as two different things
+tests/checker/fail/syntax-import-both.sls:6:11: note: first imported here
+tests/checker/fail/syntax-import-both.sls:6:24: error: case is imported twice, as two different things
+tests/checker/fail/syntax-import-both.sls:6:11: note: first imported here

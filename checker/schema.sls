@@ -280,7 +280,7 @@
       [() '()]
       [(cons f rest)
        (let ([more (bad-field-messages m make name one? rest (cdr tys) (+ n 1))])
-         (if (car tys)
+         (if (some? (car tys))
              more
              (let* ([u (update-name name f)]
                     [lost (cond
@@ -306,7 +306,10 @@
       [() (some '())]
       [(cons x rest)
        (let ([ys (all-some rest)])
-         (if (and x ys) (some (cons x ys)) none))]))
+         (cond
+           [(not ys) none]
+           [x => (lambda (v) (some (cons v ys)))]
+           [else none]))]))
 
   ;; The sig fact of name of module m, with one type.
   (define (value-fact m name t)

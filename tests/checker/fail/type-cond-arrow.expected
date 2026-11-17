@@ -1,0 +1,1 @@
+tests/checker/fail/type-cond-arrow.sls:8:8: error: this expression has type bool, but opt(α) was expected

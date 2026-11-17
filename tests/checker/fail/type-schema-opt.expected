@@ -1,0 +1,1 @@
+tests/checker/fail/type-schema-opt.sls:8:5: error: opt(bool) is not allowed: bool can be #f

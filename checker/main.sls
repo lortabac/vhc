@@ -10,6 +10,7 @@
           (checker scope)
           (checker scc)
           (checker dump)
+          (checker stats)
           (only (checker sigs) load-sig-tables)
           (checker util)
           (prefix (ychr ground-types sx) sx:)
@@ -18,9 +19,10 @@
           (prefix (ychr ground-types cli) cli:))
 
   ;; What the command line asks for. schema-dir is none when not given.
-  ;; types? is #f with --no-types.
+  ;; types? is #f with --no-types. max-type-errors: the most type diags
+  ;; per library, 0 = no cap. stats? is #t with --stats.
   (define-record-type options
-    (fields mode types? schema-dir paths)
+    (fields mode types? max-type-errors stats? schema-dir paths)
     (sealed #t))
 
   ;; Runs vhc-check. args: the command-line arguments. roots: the dirs
@@ -47,17 +49,20 @@
   (define usage-line
     (string-append "usage: vhc-check"
                    " [--dump-ast|--dump-scope|--dump-groups|--dump-interface]"
-                   " [--no-types] [--schema-dir DIR] PATH..."))
+                   " [--no-types] [--max-type-errors N] [--stats] [--schema-dir DIR]"
+                   " PATH..."))
 
   ;; The options in args, or none (and a message) on bad usage. Options
   ;; may come anywhere.
   (define (parse-args! args)
-    (let loop ([args args] [mode none] [types? #t] [dir none] [paths '()])
+    (let loop ([args args] [mode none] [types? #t] [cap none] [stats? #f] [dir none]
+               [paths '()])
       (match args
         [()
          (cond
            [(null? paths) (usage! "no PATH given")]
-           [else (some (make-options (or mode cli:check_only) types? dir
+           [else (some (make-options (or mode cli:check_only) types?
+                                     (or cap default-max-type-diags) stats? dir
                                      (reverse paths)))])]
         [(cons arg rest)
          (let ([dump (dump-mode arg)])
@@ -65,19 +70,43 @@
              [dump
               (if mode
                   (usage! "only one dump option")
-                  (loop rest (some dump) types? dir paths))]
+                  (loop rest (some dump) types? cap stats? dir paths))]
              [(string=? arg "--no-types")
               (if types?
-                  (loop rest mode #f dir paths)
+                  (loop rest mode #f cap stats? dir paths)
                   (usage! "--no-types given twice"))]
+             [(string=? arg "--stats")
+              (if stats?
+                  (usage! "--stats given twice")
+                  (loop rest mode types? cap #t dir paths))]
+             [(string=? arg "--max-type-errors")
+              (cond
+                [cap (usage! "--max-type-errors given twice")]
+                [(or (null? rest) (string=? (car rest) ""))
+                 (usage! "--max-type-errors needs a number")]
+                [(count-arg (car rest))
+                 => (lambda (n)
+                      (loop (cdr rest) mode types? (some n) stats? dir paths))]
+                [else
+                 (usage! (string-append "--max-type-errors needs a number, got "
+                                        (car rest)))])]
              [(string=? arg "--schema-dir")
               (cond
                 [dir (usage! "--schema-dir given twice")]
                 [(or (null? rest) (option-arg? (car rest)))
                  (usage! "--schema-dir needs a directory")]
-                [else (loop (cdr rest) mode types? (some (car rest)) paths)])]
+                [else
+                 (loop (cdr rest) mode types? cap stats? (some (car rest)) paths)])]
              [(option-arg? arg) (usage! (string-append "unknown option " arg))]
-             [else (loop rest mode types? dir (cons arg paths))]))])))
+             [else (loop rest mode types? cap stats? dir (cons arg paths))]))])))
+
+  ;; The number arg spells, or none. Digits only: no sign, no dot.
+  (define (count-arg arg)
+    (if (and (> (string-length arg) 0)
+             (for-all (lambda (c) (char<=? #\0 c #\9))
+                      (string->list arg)))
+        (string->number arg)
+        none))
 
   ;; The mode of a dump option, or none.
   (define (dump-mode arg)
@@ -126,7 +155,8 @@
   |#
 
   ;; Checks the files in opts' paths, types them unless --no-types,
-  ;; prints the diags (and the dump of the mode).
+  ;; prints the diags (and the dump of the mode, then the stats with
+  ;; --stats).
   ;; Returns the exit status. Here is the one guard of the checker (the
   ;; reader has its own for Chez's reader). See Note [Unreadable files
   ;; are tool errors].
@@ -140,20 +170,31 @@
               [else
                (say! (string-append "internal error: " (condition->string c)))
                2])
-      (let*-values ([(tables) (if (options-types? opts)
+      (let*-values ([(st) (if (options-stats? opts) (some (start-stats)) none)]
+                    [(tables) (if (options-types? opts)
                                   (some (load-sig-tables prims-dir))
                                   none)]
                     [(files) (expand-paths (options-paths opts))]
-                    [(units front-diags) (front-end roots schema-dir files)]
-                    [(type-diags ifaces)
-                     (if tables
-                         (type-units tables units front-diags)
-                         (values '() (make-hashtable equal-hash equal?)))]
-                    [(diags) (sort-diags (append front-diags type-diags))])
-        (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))
-        (flush-output-port (current-output-port))
-        (print-lines! (current-error-port) (diags->lines diags))
-        (if (exists error-diag? diags) 1 0))))
+                    [(m) (stats-mark st)]
+                    [(units front-diags) (front-end/stats roots schema-dir files st)])
+        (stats-window! m)
+        (let*-values ([(type-diags ifaces)
+                       (if tables
+                           (type-units/stats tables units front-diags
+                                             (options-max-type-errors opts) st)
+                           (values '() (make-hashtable equal-hash equal?)))]
+                      [(diags) (sort-diags (append front-diags type-diags))])
+          (display (dump-text (options-mode opts) ifaces (filter unit-given? units)))
+          (flush-output-port (current-output-port))
+          (print-lines! (current-error-port) (diags->lines diags))
+          (when st
+            (print-lines! (current-output-port)
+                          (stats->lines st (map unit-path units) read-file->string)))
+          (if (exists error-diag? diags) 1 0)))))
+
+  ;; The file of u.
+  (define (unit-path u)
+    (scope:header-file (unit-header u)))
 
   ;; The files of paths: a dir gives the *.sls files under it. Reads
   ;; the dirs in order.

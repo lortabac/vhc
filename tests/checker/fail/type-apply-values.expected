@@ -1,0 +1,2 @@
+tests/checker/fail/type-apply-values.sls:7:12: error: apply needs a function with a rest parameter
+tests/checker/fail/type-apply-values.sls:13:5: error: apply of g needs at least 1 argument before the list, got 0

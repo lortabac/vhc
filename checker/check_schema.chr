@@ -1,6 +1,6 @@
 % The schema of a generated library: the file that `ychr scheme-types`
 % writes next to it. (checker schema) reads it. Field types are plain
-% data for now.
+% data.
 :- module(check_schema, [
     type(schema/0), type(schema_type/0), type(schema_ctor/0),
     type(schema_field/0)

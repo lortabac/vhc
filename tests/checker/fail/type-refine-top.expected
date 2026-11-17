@@ -1,0 +1,1 @@
+tests/checker/fail/type-refine-top.sls:9:20: error: this expression has type opt(pair(symbol, number)), but pair(α, β) was expected

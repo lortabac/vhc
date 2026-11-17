@@ -1,0 +1,1 @@
+tests/checker/fail/type-match-opt.sls:9:8: error: this pattern has type list(α), but opt(list(symbol)) was expected

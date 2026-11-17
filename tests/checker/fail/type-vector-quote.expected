@@ -1,0 +1,1 @@
+tests/checker/fail/type-vector-quote.sls:10:15: error: this expression has type list(number), but list(string) was expected
