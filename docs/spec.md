@@ -1134,7 +1134,7 @@ The "done when" items:
   `tests/unit/self-typing.ss` fails if any of its libraries has a diag
   or is not typed, or if fewer than 250 `match` forms are checked.
 - *It checks a representative sample of compiler-style code.*
-  `tests/sample/` (about 1100 lines: reader, renamer, code generator,
+  `tests/sample/` (about 990 lines: reader, renamer, code generator,
   driver; `match` on AST types, quasiquoted `datum`, `opt(τ)`,
   mutation) is typed clean by the same `make check`. The fail corpus
   shows that the checker rejects the mistakes each rule is for.

@@ -1,8 +1,11 @@
 # YCHR: store index changes for VHC's checker
 
+Status: implemented in YCHR #112, #113, #114 (head `1486ac9b`), pinned
+by VHC in `tools/ychr-commit`. The rest is the record of the request.
+
 Three changes to YCHR's constraint store, so that a lookup costs what
-its matches cost. Found by VHC's H5 scale spike (M0/S07.T05b, spec
-D155). This is a spec for a YCHR change; VHC makes no workaround.
+its matches cost. Found by VHC's H5 scale spike (spec D155). This is
+a spec for a YCHR change; VHC makes no workaround.
 
 Files (YCHR): `src/YCHR/Internal/Backend/Scheme.hs` (`compileForeach`),
 `scheme/ychr/store.sls`, and their Haskell counterparts
@@ -114,5 +117,5 @@ existing search golden tests must still pass.
 ## Related
 
 - VHC spec §12 req 4 (observer cost) and req 7 (indexing); D155.
-- The probe: VHC with the name first in `sig`/`top` and their lookups
-  (plans/s07-t05b-review.md in the VHC dev notes).
+- The probe: VHC with the name first in `sig`/`top` and their lookups;
+  see D155.
