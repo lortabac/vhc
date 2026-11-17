@@ -1,0 +1,3 @@
+(vhc-core 1)
+(header "main" "M" (flags 1 () ()) () () #t)
+(extid (e "ghc-internal" "GHC.Internal.Base" "id") (forall (tybndr (l "a" 1) (tcon (e "ghc-internal" "GHC.Internal.Types" "Type"))) specified (arrow tt many (tv (l "a" 0)) (tv (l "a" 0)))) lifted vanilla)

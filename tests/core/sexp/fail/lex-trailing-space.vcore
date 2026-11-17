@@ -1,0 +1,3 @@
+(vhc-core 1)
+(header "main" "M" (flags 1 () ()) () () #t)
+(extid (e "m" "N" "x") (tcon (e "m" "N" "T")) lifted vanilla)  

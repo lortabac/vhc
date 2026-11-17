@@ -80,3 +80,24 @@ printing what was read gives the file back, byte for byte. They are
 plausible but not Lint-clean: kinds use the `Type`/`Constraint`
 synonyms, and some tycons have no `extdecl`. S05 adds the Lint fixtures, in
 `tests/core/lint/`.
+
+`sexp/fail/*.vcore` are full files (format line, header, ...) with one
+or more errors. Each has a `.expected` next to it: the exact stderr of
+`bin/vhc-core check` on it, with the path as `tests/core/sexp/fail/NAME.vcore`
+(run from the repo root). Make one with
+`scheme --script bin/vhc-core check NAME.vcore 2> NAME.expected` and read
+it before you commit. Each fixture must have one error only: fix that error
+and the file must read `ok` (check this by hand when you add one). A `.expected` with no fixture is a failure.
+
+`tests/unit/core-fixtures.ss` runs them through the CLI, one process per
+file:
+
+    bin/vhc-core check FILE...
+    bin/vhc-core print [--pretty] FILE...
+
+`check` reads each file, prints it again, compares with the file, and
+writes `PATH: ok` on stdout for a good one. `print` writes the canonical
+text (or the `--pretty` layout) on stdout. Diags go to stderr, as
+`path:line:col: error: message`. Exit status: 0 ok, 1 a diag in some
+file, 2 bad usage, a missing file, a file that is not UTF-8, or an
+internal error (no diag then, a `vhc-core:` line on stderr).

@@ -1,0 +1,1 @@
+tests/core/sexp/fail/struct-header-missing.vcore:2:1: error: expected the header, found extid

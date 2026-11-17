@@ -1,0 +1,1 @@
+tests/core/sexp/fail/lex-bad-string.vcore:3:43: error: unknown escape \q

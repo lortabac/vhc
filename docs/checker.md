@@ -139,6 +139,9 @@ schema).
 - `make test UPDATE_GOLDEN=1`: rewrites the Core goldens in
   `tests/core/golden` (use it with `TESTS=tests/unit/export.ss`). The
   fixture output is written to `build/test-core/out/<Fixture>/`.
+- `bin/vhc-core check|print FILE...`: the Core reader and printer CLI
+  (a launcher like `bin/vhc-check`, needs `make build`; its code,
+  `(vhc core main)`, is in the checked set). See `tests/core/README.md`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.

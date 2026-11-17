@@ -1,0 +1,1 @@
+tests/core/sexp/fail/lex-trailing-space.vcore:3:62: error: trailing space
