@@ -36,7 +36,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools test check ci clean
+.PHONY: all build tools test check ci clean bench-check
 
 all: build
 
@@ -82,6 +82,18 @@ check: build
 	  checker tests/sample vhc
 
 ci: build test check
+
+# Times the checker against Chez compiling the same files (spec §2.1,
+# H5; D155). Not in ci: it is slow and its numbers need an idle
+# machine. Prints a report on stdout; scratch in build/bench.
+BENCH_RUNS ?= 5
+BENCH_PATHS ?= checker tests/sample vhc
+BENCH_COMPILE ?= 1
+BENCH_TIMEOUT ?= 900
+bench-check: build
+	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' BENCH_RUNS='$(BENCH_RUNS)' \
+	  BENCH_COMPILE='$(BENCH_COMPILE)' \
+	  $(TIMEOUT) $(BENCH_TIMEOUT) $(CHEZ) --program tools/bench-check.ss $(BENCH_PATHS)
 
 clean:
 	rm -rf build
