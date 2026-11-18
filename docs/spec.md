@@ -2684,9 +2684,9 @@ A `SPECIALISE` on an imported function is a `spec` (D114, D168):
   form.
 - HEAD: the `e` name of the imported function.
 - BNDRs: for the new form `spe_bndrs` after zonking (type variables,
-  a wildcard's one included, and the quantified evidence), in
-  `scopedSort` order; for the old form the `collectHsWrapBinders` of
-  the wrapper. BNDRs can hold evidence the call does not use (GHC
+  a wildcard's one included, and the quantified evidence); for the
+  old form the `collectHsWrapBinders` of the wrapper. Both in
+  `scopedSort` order. BNDRs can hold evidence the call does not use (GHC
   adds the superclasses of an unsolved constraint): the specializer
   keeps those free in the call and splits the lets, as `dsSpec_help`
   steps S1–S5 do.
@@ -2760,7 +2760,10 @@ violation of:
    for the numbering. Every `tcon`, `tprom`, `acon`, `con`, `dfun`
    constructor and `axiom` target names a declaration of the module or
    an `extdecl`. Every `(e …)` top-level binder of the module is
-   distinct; serials follow the numbering rule. A `nonrec` binder
+   distinct; serials follow the numbering rule. A `spec`'s NAME is an
+   `e` name of the module that no entry binds (it is a binder of the
+   request), so it is distinct from them too. A `rule`'s or `spec`'s
+   HEAD is not scoped. A `nonrec` binder
    scopes over the body only, not its right-hand side. In a `rec` the
    binders scope over every right-hand side; a case binder over the
    alternatives. Lambda binders and alternative binders bind left to
@@ -4489,7 +4492,6 @@ milestones' "decided in Mx" items remain.
     plugin fails there with "a coercion outside an argument position"
     and the boot export stops. Open before S06: a clear plugin error
     for it, or a format form for such a selector.
-
 
 18. **A `spec` on a class method.** `SPECIALISE show @Int` gives a
     `spec` whose HEAD is a class-op selector (D168: every pragma is a

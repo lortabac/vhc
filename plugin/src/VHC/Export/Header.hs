@@ -23,7 +23,7 @@ import GHC.Unit.Module.ModGuts (ModGuts (mg_exports, mg_module))
 
 import VHC.Export.Core (Dep (..), Export (..), Flags (..), Header (..), Ns (..))
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (externalName, moduleKey, occString)
+import VHC.Export.Names (externalName, moduleKey, nameOcc)
 import VHC.Export.Store (TcInfo (tcImports))
 
 {- Note [The optimization level]
@@ -144,4 +144,4 @@ exportNs n
   | otherwise = Left ("export in an unknown namespace: " ++ occ)
   where
     ns = occNameSpace (nameOccName n)
-    occ = occString (nameOccName n)
+    occ = nameOcc n

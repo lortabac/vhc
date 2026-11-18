@@ -289,7 +289,8 @@
          files))
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict" "Families" "Facts" "ImpSpec" "FFI" "Ext"))
+   "DeclsStrict" "Families" "Facts" "ImpSpec" "ImpSpec0" "FFI" "FFIUse" "Ext"
+   "Big"))
 
 ;;; Ticks
 

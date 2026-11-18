@@ -82,7 +82,6 @@ import GHC.Core.TyCon
 import GHC.Core.Type (unrestricted)
 import GHC.Data.FastString (unpackFS)
 import GHC.Types.FieldLabel (flLabel)
-import GHC.Types.Name (nameOccName)
 import GHC.Types.Name.Set (elemNameSet, mkNameSet)
 import GHC.Types.SourceText (SourceText (NoSourceText))
 import GHC.Types.Var (Var, VarBndr (..), binderVars, varName)
@@ -106,7 +105,7 @@ import VHC.Export.Conv
   , topEnv
   )
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (Key3, emptyTopNames, externalName, occString)
+import VHC.Export.Names (Key3, emptyTopNames, externalName, nameOcc)
 import VHC.Export.Rep (repOfType)
 import VHC.Export.Sexp (decimal)
 import VHC.Export.Type
@@ -233,7 +232,7 @@ convertTyCons tcs fis = do
 
 -- | The occ of a tycon, for messages.
 tcOcc :: TyCon -> String
-tcOcc = occString . nameOccName . tyConName
+tcOcc = nameOcc . tyConName
 
 -- | The e names of a declaration's constructors.
 conNames :: Core.Decl -> [Core.Name]
@@ -339,7 +338,7 @@ convertOne tc
         Left (occ ++ ": internal: an abstract closed family after the check")
   | isAlgTyCon tc = convertAlg tc
   | otherwise =
-      Left (occ ++ ": a type constructor of an unsupported form is not exported yet")
+      Left (occ ++ ": internal: a type constructor of an unsupported form")
   where
     occ = tcOcc tc
     env = topEnv emptyTopNames occ
@@ -508,7 +507,7 @@ implBang (HsUnpack _) = Core.IUnpacked
 
 -- | The occ of a constructor, for messages.
 conOcc :: DataCon -> String
-conOcc = occString . nameOccName . dataConName
+conOcc = nameOcc . dataConName
 
 -- | An axiom: of a newtype, a closed family or a family instance, and
 -- what it refers to: its tycon too. It is its own entry, so binder
@@ -525,7 +524,7 @@ convertAxiom ax = do
     Core.Axiom n role tc <$> traverse branch brs
   pure (resValue r, resRefs r)
   where
-    env = topEnv emptyTopNames (occString (nameOccName (coAxiomName ax)))
+    env = topEnv emptyTopNames (nameOcc (coAxiomName ax))
     brs = fromBranches (coAxiomBranches ax)
     lhss = map cab_lhs brs
     branch b = do

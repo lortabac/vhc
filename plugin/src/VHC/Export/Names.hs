@@ -2,6 +2,7 @@
 module VHC.Export.Names
   ( moduleKey
   , occString
+  , nameOcc
   , externalName
   , Key3
   , varOcc
@@ -60,6 +61,10 @@ occString o
   | isFieldOcc o = unpackFS (occNameMangledFS o)
   | otherwise = occNameString o
 
+-- | The OCC of a Name (Note [Field names]).
+nameOcc :: Name -> String
+nameOcc = occString . nameOccName
+
 -- | (e UNIT MODULE OCC) of a Name with a module. An Internal name has
 -- none: an error.
 externalName :: Name -> Either String Core.Name
@@ -67,7 +72,7 @@ externalName n = case nameModule_maybe n of
   Just m -> let (unit, name) = moduleKey m in Right (Core.E unit name occ)
   Nothing -> Left ("name with no module: " ++ occ)
   where
-    occ = occString (nameOccName n)
+    occ = nameOcc n
 
 -- | An e name as (unit, module, occ). As a Map key it sorts as the
 -- spec wants: String order is code-point order.
@@ -134,7 +139,7 @@ topNames this dropped binds = do
     internal (taken, env) v =
       (Set.insert occ' taken, extendVarEnv env v (Core.E unit name occ'))
       where
-        occ' = freeOcc taken (occString (nameOccName (varName v)))
+        occ' = freeOcc taken (nameOcc (varName v))
 
 -- | The NAMEs of the spec requests, one per imported function in
 -- order: $s++OCC in this module, after every top-level occ is taken,
@@ -145,7 +150,7 @@ specCopyNames this top = snd . mapAccumL copy (tnTaken top)
     (unit, name) = moduleKey this
     copy taken fn = (Set.insert occ taken, Core.E unit name occ)
       where
-        occ = freeOcc taken ("$s" ++ occString (nameOccName (varName fn)))
+        occ = freeOcc taken ("$s" ++ nameOcc (varName fn))
 
 -- | occ if it is not taken, else the first free occ_1, occ_2, …
 freeOcc :: Set String -> String -> String

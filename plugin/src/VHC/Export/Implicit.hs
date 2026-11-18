@@ -21,12 +21,12 @@ import GHC.Core.TyCon
   )
 import GHC.Types.Id (dataConWrapUnfolding_maybe)
 import GHC.Types.Id.Make (mkDictSelRhs)
-import GHC.Types.Name (isExternalName, nameModule_maybe, nameOccName)
+import GHC.Types.Name (isExternalName, nameModule_maybe)
 import GHC.Types.Var (Var, varName)
 import GHC.Types.Var.Set (elemVarSet, mkVarSet)
 import GHC.Unit.Types (Module)
 
-import VHC.Export.Names (occString)
+import VHC.Export.Names (nameOcc)
 
 {- Note [Implicit bindings]
 
@@ -71,7 +71,7 @@ implicitBinds this tcs binds = do
       Left (occ v ++ ": internal: an implicit binding is also in mg_binds")
   pure implicit
   where
-    occ = occString . nameOccName . varName
+    occ = nameOcc . varName
 
 -- | The selectors, then the wrappers, of one tycon.
 tyConBinds :: TyCon -> Either String [CoreBind]
@@ -93,6 +93,6 @@ wrapper w = case dataConWrapUnfolding_maybe w of
   Just tmpl -> Right (NonRec w tmpl)
   Nothing ->
     Left
-      ( occString (nameOccName (varName w))
+      ( nameOcc (varName w)
           ++ ": internal: a constructor wrapper with no template"
       )

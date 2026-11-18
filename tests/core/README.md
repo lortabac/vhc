@@ -73,6 +73,11 @@ A short note each. The helpers (files in subdirectories, and `Boot.hs-boot`) are
   `-ddump-ds` (Facts' command below works): the `{__ffi_…}` FCallIds
   are in the `$wccall` workers, or in the import for one with no
   argument.
+- `FFIUse` (-O1): a `wrapper` import and a capi import, both not
+  exported, each used once by an exported function. GHC keeps their
+  bindings: `export.ss` checks there is one fwrapper and that the capi
+  call has the C name and header. Kept apart so FFI's golden stays as
+  it is.
 - `Facts` (-O1): optimization facts. Every user pragma: INLINE with
   and without a phase, INLINE CONLIKE, INLINABLE, NOINLINE with and
   without a phase, OPAQUE. An INLINE on a `where` binder, an
@@ -199,7 +204,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | spec `inline`, `nopragma` | Decls0:70, Data:37; pass `info` |
 | spec `inlinable`, `noinline`, `opaque` | Facts:69, Facts:96, Facts:95; pass `info` |
 | act `always`, `never` | Facts:64, Data:37; pass `info` |
-| act `final` (the wrappers, T04) | Decls0:70; pass `info` |
+| act `final` (the wrappers) | Decls0:70; pass `info` |
 | act `before`, `after` | Facts:97, Facts:99; pass `info` |
 | match `conlike`, `funlike` | Decls0:70, Data:37; pass `info` |
 | `nounf` | Data:37; pass `info` |

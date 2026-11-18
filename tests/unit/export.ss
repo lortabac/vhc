@@ -151,9 +151,9 @@
 
 (check-equal! "the corpus"
               '("Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
-                "FFI" "Facts" "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join"
-                "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records"
-                "Reps" "Types")
+                "FFI" "FFIUse" "Facts" "Families" "Flags" "Hello" "ImpSpec"
+                "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
+                "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
 (for-each
@@ -466,6 +466,23 @@
                     (and (starts-with? l "(nonrec ") (contains? l wrapper-label)))
                   lines))
   (check! "FFI: bindings, then fexports, then fwrappers" in-order?))
+
+;; FFIUse's wrapper and capi imports are not exported, but each is used
+;; once, so GHC keeps their bindings: one fwrapper, and the capi call
+;; shows the C name and header.
+(let* ([text (mode-text "FFIUse")]
+       [lines (split-lines text)]
+       [fwrappers (filter (lambda (l) (starts-with? l "(fwrapper ")) lines)])
+  (check! "FFIUse: has the output" (pair? lines))
+  (check-equal! "FFIUse: one fwrapper" 1 (length fwrappers))
+  (check! "FFIUse: the fwrapper label"
+          (and (pair? fwrappers)
+               (starts-with? (car fwrappers)
+                             "(fwrapper \"zdmainzdFFIUsezdFFIUsezumkCb\" ")))
+  (check! "FFIUse: the capi call"
+          (contains? text "(fcall capi safe (static \"cbrt\" #t) \"math.h\" "))
+  (check! "FFIUse: no GHC capi label"
+          (not (or (contains? text "ghczuwrapper") (contains? text "ghc_wrapper")))))
 
 ;;; Ext
 
