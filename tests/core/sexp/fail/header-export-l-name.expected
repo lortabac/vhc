@@ -1,0 +1,1 @@
+tests/core/sexp/fail/header-export-l-name.vcore:2:54: error: an EXPORT NAME must be an e name

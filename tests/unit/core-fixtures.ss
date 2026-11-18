@@ -3,12 +3,7 @@
 ;;; each fail/ file status 1 and its .expected lines on stderr. Then one
 ;;; run on all the fail/ files, the exit 2 cases, and print and print
 ;;; --pretty on the pass/ files.
-(import (chezscheme) (tests harness) (tests unit-util))
-
-;; Runs bin/vhc-core with args (a string). Returns the exit status,
-;; stdout and stderr.
-(define (vhc-core args)
-  (run-capture (string-append (scheme-bin) " --script bin/vhc-core " args)))
+(import (chezscheme) (tests harness) (tests unit-util) (tests core-util))
 
 ;; The paths joined, each with a space before it.
 (define (join paths)
@@ -22,28 +17,6 @@
 
 (define (expected-of path)
   (string-append (path-root path) ".expected"))
-
-;; The pretty text with each LF that is followed by a space (a break
-;; inside an entry) and the spaces after it replaced by one space.
-(define (undo text)
-  (call-with-string-output-port
-   (lambda (out)
-     (let copy ([i 0])
-       (when (< i (string-length text))
-         (let ([c (string-ref text i)])
-           (cond
-             [(and (char=? c #\newline)
-                   (< (+ i 1) (string-length text))
-                   (char=? (string-ref text (+ i 1)) #\space))
-              (put-char out #\space)
-              (let skip-indent ([j (+ i 1)])
-                (if (and (< j (string-length text))
-                         (char=? (string-ref text j) #\space))
-                    (skip-indent (+ j 1))
-                    (copy j)))]
-             [else
-              (put-char out c)
-              (copy (+ i 1))])))))))
 
 ;;; pass/
 
@@ -64,7 +37,7 @@
    (let-values ([(status out err) (vhc-core (string-append "print --pretty " path))])
      (check-equal! (string-append path ": pretty status") 0 status)
      (check-equal! (string-append path ": pretty undoes to the file") (slurp path)
-                   (undo out))
+                   (undo-pretty out))
      (check-equal! (string-append path ": pretty no stderr") "" err)))
  pass-files)
 

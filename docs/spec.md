@@ -193,6 +193,8 @@ later: it must obey the corresponding flag. The assignment of each
 flag is checked against the pinned user's guide in M8; the rule decides
 new cases. Every flag of this table, and the `-O` level itself, can be
 set **per module** by an `OPTIONS_GHC` pragma, as in GHC (D113).
+The Core header (§6.1, Header) records exactly the flags named in the
+first two rows, on or off.
 
 ### Non-goals (for now)
 
@@ -1201,9 +1203,10 @@ optimization level (GHC 9.14.1): `-fenable-rewrite-rules` (on at `-O1`)
 desugars list comprehensions and explicit lists into `build`/`foldr`
 form, `-fignore-interface-pragmas` (on at `-O0`) forces Wadler-style list
 comprehensions, `-fspecialise` (on at `-O1`) keeps `SPECIALISE` pragmas
-for imported functions, and `-fignore-asserts` (on at `-O1`) replaces
-`assert` by the identity and defines
-`__GLASGOW_HASKELL_ASSERTS_IGNORED__` for CPP. The plugin therefore runs
+for imported functions. `-fignore-asserts` (on at `-O1`) defines
+`__GLASGOW_HASKELL_ASSERTS_IGNORED__` for CPP. Without it, `assert` is
+desugared to `assertError`; with it, `assert` stays
+(`GHC.Internal.Base.assert`, the identity). The plugin therefore runs
 GHC at the level of the VHC mode under test (`ghc -O0`, `-O1` or
 `-O2`; GHC's own pipeline still runs after the export, at developer
 cost only).
@@ -2050,7 +2053,8 @@ names (Names, Rules): the NAME of a top-level `id` binder (of a
 `nonrec` entry or of a `def` in a `rec` entry) is an `e` name, and so
 are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
 binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
-`newtype`'s AXIOM, an `axiom`'s tycon) and an `fexport`'s NAME; every
+`newtype`'s AXIOM, an `axiom`'s tycon), an `fexport`'s NAME and an
+EXPORT's NAME; every
 other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
 `rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
 `TCB`, `CON` and `BRANCH` binders included) is an `l` name. And it
@@ -2058,7 +2062,9 @@ checks the file's layout: the format line is line 1 only, the header
 line 2 only, the entries come in the section order above (type
 declarations, axioms, `extid`s, `extdecl`s, bindings, `rule`s, `spec`s,
 `fexport`s, `fwrapper`s; the order inside a section is not checked),
-and `extid` and `extdecl` occur only when EXTERNALS is `#t`.
+and `extid` and `extdecl` occur only when EXTERNALS is `#t`. In the
+header, ON, OFF, the DEPs and the EXPORTs are strictly ascending by
+Header's keys, and no flag is both ON and OFF.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow
@@ -2073,22 +2079,44 @@ Field kinds used below: `string`, `int`, `number`, `bool`,
 
 ```
 (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS)
-  UNIT, MODULE : string        -- GHC's unitString ("ghc-internal", "base", "main", …) and module name
+  UNIT, MODULE : string        -- GHC's unitString as the session sees it (Names, last bullet:
+                                  "ghc-internal", "base-4.22.0.0-2cc2", "main", …) and module name
   FLAGS   ::= (flags LEVEL (ON …) (OFF …))
-     LEVEL : int               -- 0, 1 or 2: the module's level after its OPTIONS_GHC pragmas (D113)
-     ON, OFF : string          -- the flags of §1.2's first two classes that are on / off, GHC's spelling
-                                  ("-funbox-strict-fields", …), sorted
+     LEVEL : int               -- 0, 1 or 2: the module's level after its OPTIONS_GHC pragmas (D113);
+                                  GHC 9.14.1 has no optLevel, so it is llvmOptLevel, which every -O sets
+     ON, OFF : string          -- the flags of the table below that are on / off, spelt -fNAME
+                                  with NAME from GHC's fFlags; no flag is in both
   DEP     ::= (dep UNIT MODULE)      -- a directly imported module of any unit (imp_mods of tcg_imports),
-                                     --   sorted by unit then module
-  EXPORT  ::= (export NS NAME)       -- one per exported Name, from mg_exports, sorted
-     NS   ::= nsvar | nsdata | nstc | nsfield
+                                     --   sorted by (unit, module)
+  EXPORT  ::= (export NS NAME)       -- one per exported Name (availNames of mg_exports), NAME an e name
+                                     --   of the Name's own module, sorted by (unit, module, occ, ns)
+     NS   ::= nsvar | nsdata | nstc | nsfield    -- from the occ's namespace; sorted in this order
   EXTERNALS : bool             -- #t when the externals section was written
 ```
 
-Only flags of the first two classes of §1.2 appear, every one of them,
-on or off: the backend reads the header, never a command line (D113).
-The list of flag names is fixed by the plugin (S03.T01) and copied
-into this table when it is known.
+ON, OFF, the DEPs and the EXPORTs are strictly ascending, strings by
+code point. Only the flags of the first two classes of §1.2 appear,
+every one of them, on or off: the backend reads the header, never a
+command line (D113). These are the flags:
+
+| Class (§1.2) | Flags |
+|---|---|
+| 1 | `-fenable-rewrite-rules`, `-fexpose-all-unfoldings`, `-fignore-asserts`, `-fignore-interface-pragmas`, `-fomit-interface-pragmas`, `-fpedantic-bottoms`, `-funbox-small-strict-fields`, `-funbox-strict-fields` |
+| 2 | `-fcross-module-specialise`, `-fspecialise`, `-fspecialise-aggressively`, `-fstrictness`, `-fworker-wrapper` |
+
+Other candidates stay in the third class until M8's per-flag check
+(D96): `-fexpose-overloaded-unfoldings`, `-fpolymorphic-specialisation`,
+`-fspecialise-incoherents`, `-fdicts-strict`, `-fcpr-anal`,
+`-fexcess-precision`. Adding one later changes goldens only, not the
+schema. `-fno-cse`, `-fno-full-laziness` and `-fno-state-hack` are not
+in the header.
+
+There is one EXPORT per distinct Name: a Name that `mg_exports` has
+twice (a pattern synonym exported as `T(P)` and as `pattern P`) gives
+one. Two exports can't have the same key yet. With
+DuplicateRecordFields two fields of one label are two Names with one
+`(export nsfield …)` key: the plugin rejects that module until S04
+settles it.
 
 #### Names
 
@@ -2098,7 +2126,9 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
 ```
 
 - A top-level binder of the module, and every reference to it, is an
-  `e` name with the module's own unit and module. The plugin makes
+  `e` name with its Name's module: the module's own, except GHC's
+  `:Main.main`, whose module is `:Main` in unit `main` (so it does not
+  clash with the user's `main`). The plugin makes
   `OCC` unique among the module's top-level binders of the same
   namespace. It first collects the occs of the External top-level
   names; then, in `mg_binds` order, each GHC-generated binder with an
@@ -2123,9 +2153,11 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
   worker is the `Id` with the data constructor's name. The header's
   `export` entries carry the namespace, since there a name alone is
   ambiguous.
-- Wired-in units are written as GHC prints them (`ghc-internal`,
-  `ghc-prim`, `base`); other units as their full unit id; the
-  program's unit is `main`.
+- Units are GHC's `unitString` as the session sees it. Wired-in units
+  (`ghc-internal` and `rts` in GHC 9.14.1) appear under their wired
+  name, every other unit under its full unit id (`base-4.22.0.0-2cc2`
+  and `ghc-prim-0.13.1-60a4` with the installed GHC), the program's
+  unit as `main`.
 
 #### Representations
 
@@ -2148,7 +2180,12 @@ per component, `zero` components kept, so a 1-tuple is `(tuple r)`;
 as `lifted`, `unlifted`, `word`, `word64`, `float` or `double`.
 `VecRep`, a levity-polymorphic kind (`BoxedRep` of a levity variable)
 and a kind whose rep is not known (`typePrimRep_maybe` gives
-`Nothing`) are plugin errors with the binder named (D162). This is
+`Nothing`) are plugin errors with the binder named (D162). The plugin
+also checks the rep against GHC: flattened (tuples concatenated, a sum
+as its slots, `zero` as nothing), it must equal `typePrimRep_maybe` of
+the binder's type, else it is a plugin error naming the binder. It
+compares flat lists only: tuple nesting, `zero` parts and the printed
+names are covered by the fixture goldens (`Reps.hs`), not by it. This is
 §7.3's vocabulary plus `tuple` and `sum`, which lowering flattens
 (D89).
 
@@ -2163,6 +2200,11 @@ BNDR ::= (id NAME TYPE REP INFO)      -- a value binder; INFO : opt(info)
 A binder whose GHC Id is a coercion variable (`isCoVar`: lambda
 binders of wrappers, alternative binders of GADT equalities, of
 `UnsafeRefl`, …) prints as `cobndr`, never as `id`.
+
+A binder's multiplicity (GHC's `idMult`) is not exported: neither the
+backend nor Lint checks linearity. For a lambda binder it equals the
+lambda's arrow multiplicity; for case, alternative and let binders it is
+in no exported type.
 
 `INFO` is `#f` when every fact is the default (no pragma, no stable
 unfolding), which is the case for almost every local binder. Rules are
@@ -2210,7 +2252,8 @@ TYPE ::= (tv NAME)                       -- TyVarTy
 
 The plugin expands type synonyms (`expandTypeSynonyms`) before printing,
 so the format has no synonym declarations (D88 lists none). Type
-families stay as `tcon` applications. Kinds are types.
+families stay as `tcon` applications. Kinds are types, and print with
+synonyms expanded too: `Type` is `TYPE ('BoxedRep 'Lifted)`.
 
 #### Coercions
 
@@ -2239,7 +2282,26 @@ LITERAL ::= (num REP VALUE)      -- LitNumber and LitFloat/LitDouble: REP is int
 Every `Literal` constructor of GHC 9.14.1 is covered. `LitRubbish` is
 rejected: it does not occur in desugared Core (D41); meeting one is a
 plugin error. The range check (an `int8` in −128..127, a `word64` in
-0..2⁶⁴−1, `float`/`double` any exact rational) is the reader's.
+0..2⁶⁴−1, `float`/`double` any exact rational, a `char` or `tchar` in
+0..#x10FFFF) is the reader's. The plugin checks the same ranges first,
+so it never writes a file the reader rejects. An out-of-range literal
+or code point, or a negative `bignat`, is a plugin error. GHC wraps
+overflowed `#` literals (`300#Int8` is `44`), so Haskell source can't
+produce one.
+
+A `float`/`double` VALUE is GHC's exact `Rational` as the desugarer
+keeps it, not rounded to the type: `0.1##` prints `1/10`, `1e40#`
+prints 1 and 40 zeros. The backend rounds once, straight to the
+literal's type, as `fromRational` does (ties to even, too large gives
+±∞). A `float` must be rounded from the rational to binary32 directly,
+not through a double: rounding twice can give a different result. A
+Core literal can't be −0, NaN or ±∞: a `Rational` has none of them.
+GHC itself drops the sign of `-0.0##`: a program compiled by GHC gets
++0 too, so nothing is lost. NaN and ∞ only come from computing, and we
+export Core before any optimisation (D41).
+
+In desugared Core `nullAddr#` is a variable of `GHC.Internal.Prim`,
+not `nulladdr`: GHC inlines it later.
 
 #### Expressions
 
@@ -2265,11 +2327,20 @@ ALT  ::= (alt ALTCON (BNDR …) EXPR)          -- GHC's order of alternatives ke
 ALTCON ::= (acon NAME) | (alit LITERAL) | default
 ```
 
+An `alit` can hold a `string` literal: Core allows it (on `Addr#`),
+and the backend compares bytes. GHC rejects an `Addr#` string pattern
+in source, so no fixture has one.
+
 `Tick` is dropped: `Tick t e` prints as `e` (D162; `-g` and `-fhpc`
-are non-goals). Join points are demoted before printing (D91): no
+are non-goals). Ticks are removed from the whole right-hand side
+before `app` and `lam` are flattened: `\x -> <tick> \y -> e` prints
+`(lam (x y) e)`. Join points are demoted before printing (D91): no
 binder or occurrence is marked. Core allows a non-recursive local
 `let` of a type or coercion variable (`let a = Type ty`, `let c =
-Coercion co`); the plugin substitutes them, so the format has none.
+Coercion co`). The plugin substitutes them in GHC's Core (with GHC's
+`Subst`), before it gives local serials (Names). So the format has no
+such let, and each copy of a substituted type has its own binders.
+Desugared Core already has none (`simpleOptPgm`).
 The top-level bindings of the module are `BIND` entries, one per
 line.
 
@@ -2399,10 +2470,14 @@ violation of:
    for the numbering. Every `tcon`, `tprom`, `acon`, `con`, `dfun`
    constructor and `axiom` target names a declaration of the module or
    an `extdecl`. Every `(e …)` top-level binder of the module is
-   distinct; serials follow the numbering rule. In a `rec` the binders
-   scope over every right-hand side; a case binder over the
-   alternatives; alternative binders over their body only; unfolding
-   templates are checked like right-hand sides.
+   distinct; serials follow the numbering rule. A `nonrec` binder
+   scopes over the body only, not its right-hand side. In a `rec` the
+   binders scope over every right-hand side; a case binder over the
+   alternatives. Lambda binders and alternative binders bind left to
+   right, so a later binder's type sees the earlier type variables
+   (`\ @a (x :: a)`, a GADT's existentials); alternative binders scope
+   over their body only. Unfolding templates are checked like
+   right-hand sides.
 2. **Arity and positions.** For `(app F ARG …)`, when `F` is a `var`
    with a known type (a binder, a top-level binding, an `extid`, a
    constructor worker, with its derived worker's type, also for an
@@ -2660,13 +2735,24 @@ many slots as its widest alternative; slots need no per-type layout,
 since every value is a Scheme object.
 
 **Join points** (D89, D91). Core has no join construct. GHC's
-desugared Core does contain join points: the desugarer ends with the
-simple optimiser (`simpleOptPgm`), which turns tail-called
-non-recursive lets into join points (`joinPointBinding_maybe`),
-including nullary ones. The exporter plugin **demotes** them to
-ordinary `let` bindings, which is always valid Core; our own desugarer
-produces ordinary bindings in the first place. Lowering recognizes
-join points again, in two cases:
+desugared Core does contain join points. The desugarer ends with the
+simple optimiser (`simpleOptPgm`), which turns tail-called lets into
+join points (`joinPointBinding_maybe`). Recursive ones too
+(`joinPointBindings_maybe`): a local loop gives a `joinrec`. Nullary
+ones too. The exporter plugin **demotes** them to ordinary `let` and
+`letrec` bindings, and each jump to an ordinary call or variable.
+That is always valid Core: the simple optimiser only marks lets that
+are already there. So a demoted join point is never an unlifted `let`
+that Core forbids. A nullary join point of unlifted type (`Int#`, an
+unboxed tuple) comes from an unlifted `let` in the source, and the
+desugarer keeps such a `let` only when its right-hand side is
+ok-for-speculation (`needsCaseBinding`); otherwise it makes a `case`.
+So the demoted `let` is valid (Lint 1, §6.1). The desugarer's failure
+points take a `(# #)` argument (`mkFailurePair`), so they are
+functions, not nullary. With the `verbose` option the plugin writes
+`vhc-export: MODULE: N join points demoted` on stderr. Our own
+desugarer produces ordinary bindings in the first place. Lowering
+recognizes join points again, in two cases:
 
 - a local function whose every use is a saturated call in tail
   position becomes a `join` with parameters;
@@ -4074,6 +4160,9 @@ milestones' "decided in Mx" items remain.
     `ghc-internal` or `base`. Open: a rule list on `info` for local
     binders, or the plugin dropping such pragmas, if user code needs
     them.
+15. **Binder multiplicities.** The format does not hold `idMult` of
+    binders (§6.1). If a later Lint level (M7) or the frontend needs
+    linearity, add a field.
 
 
 ## 15. Decision log
@@ -4170,7 +4259,7 @@ milestones' "decided in Mx" items remain.
 | D88 | (Header amended by D113: effective flags per module. Lint level 1 amended by D159: no over-application instead of saturation; the format is §6.1.) Contents of a Core module: header (module, unit, export level, imports, exported names); the module's type declarations (constructors with strictness and unpacking decisions, classes as dictionary types, family axioms); no implicit bindings (wrappers and selectors are ordinary bindings, only constructor workers are primitive); foreign imports as call nodes and foreign exports as a list, with C stubs generated by the backend; a representation on every binder; an optional externals section (types and declaration facts of what the module refers to), written only for Lint, which makes a module self-contained for checking. Core Lint grows in three levels (M1 scoping, saturation, representations; M5 types; M7 coercions). M1 is done when every module of `ghc-prim`, `ghc-internal` and `base` is exported, read, printed back identically and passes level 1 (details D3) |
 | D89 | (Point (c) amended by D91; point (e) extended by D127 and amended by D128: `apply`, `format`, `printf` without `any`.) Five points specified. (a) Strict fields hold evaluated values and read as known-evaluated; unpacking follows GHC's decisions, carried by the Core type declarations. (b) Lowering flattens unboxed tuples and sums; arity is counted after flattening; a sum is a tag plus the slots of its widest alternative. (c) Join points are recognized by lowering (local functions used only in saturated tail calls); Core has no join construct. (d) A thread blocking on a thunk installs a blackhole with waiters in `code`, allocated only on contention and handled by the update's existing state test. (e) The Scheme-checker allows overloading by argument count only (rest types, per-count signatures, `case-lambda`), types the extra arguments of `apply`/`format`/`printf` as `any`, gives `raise`/`error` any result type with one opaque `condition` type, and has a `parameter(τ)` type (extends D8, D29, D36) |
 | D90 | (Its thunk-entry correction is replaced by D97.) Consistency pass after D75–D89 (2026-11-11). One correction of substance: with the thunk claim in `force-thunk` (D77), the update-list link is written into `slot₁` by the code procedure after it has copied the free variables, not by `force-thunk` before (§8.2). GHC stops being a developer dependency when both YCHR (after M10) and `cabal-install` (M12) are compiled by VHC (goal 4). An object records the modules it actually refers to, for the load order (§9.1). The rest are wording alignments with D77–D89 (`-O0 -flive`, `foreign import prim`, the ground variant, the preparation step, "per-module compilation") and missing amendment notes in the log |
-| D91 | Join points in desugared Core. GHC's desugarer ends with the simple optimiser, which turns tail-called non-recursive lets into join points, nullary ones included (`GHC.Core.SimpleOpt`, `joinPointBinding_maybe`), so "desugared Core has none" was wrong. The exporter plugin demotes every join binder to an ordinary `let` (always valid Core); Core still has no join construct and our desugarer produces ordinary bindings. Lowering's recognition gains a second case: a local non-function binding whose every use is a return in tail position becomes a nullary `join`, so demoted nullary join points do not become thunks (amends D41, D89). Rejected: a join flag on Core binders (the simplifier-lite would have to preserve or zap the join invariants on every transformation, for information lowering recomputes) |
+| D91 | (Corrected by M1/S03.T05: rec groups are marked too, `joinPointBindings_maybe`; a local loop gives a `joinrec`.) Join points in desugared Core. GHC's desugarer ends with the simple optimiser, which turns tail-called non-recursive lets into join points, nullary ones included (`GHC.Core.SimpleOpt`, `joinPointBinding_maybe`), so "desugared Core has none" was wrong. The exporter plugin demotes every join binder to an ordinary `let` (always valid Core); Core still has no join construct and our desugarer produces ordinary bindings. Lowering's recognition gains a second case: a local non-function binding whose every use is a return in tail position becomes a nullary `join`, so demoted nullary join points do not become thunks (amends D41, D89). Rejected: a join flag on Core binders (the simplifier-lite would have to preserve or zap the join invariants on every transformation, for information lowering recomputes) |
 | D92 | `ghc-prim` in 9.14.1 is an empty shell (a dummy module and `reexported-modules` over `ghc-internal`, no C sources); the code is in `ghc-internal`. M2's criterion becomes test programs over the primitive modules of `ghc-internal` (the former `ghc-prim` modules, a closed subset: they import only each other). The boot packages' native code is `ghc-internal`'s and `libvhcrts`. `vhc-pkg` and the driver support `reexported-modules` from M8; the trunk needs nothing, since GHC resolves re-exports and exported Core names the defining module. `IOutils.c` is Windows-only and leaves §5.5's list |
 | D93 | (Its fallback is qualified by D126: the stack check runs at timer expiry.) Green threads are preempted with Chez's timer interrupt, not with Chez engines: the scheduler arms `set-timer`, and the `timer-interrupt-handler` captures the thread with `call/1cc` and returns to the scheduler, the same mechanism as blocking. Chez engines do not nest (`s/engine.ss`: "cannot nest engines", one active flag per OS thread), and callbacks need a nested scheduler loop (D62); with the timer, a nested loop arms the same per-OS-thread timer. S4 measures the cost of an armed timer in programs that never fork (fallback: arm it only when a second thread exists); S11 no longer asks whether engines nest (amends D11). Rejected: Chez engines with atomic callbacks (D62); leaving the question to S11, whose answer is known |
 | D94 | D84's rule applies to compiler and link flags too: a flag whose absence changes nothing the build depends on is accepted, a flag that asks for a feature we do not have is rejected. `-eventlog` is accepted with GHC's deprecation warning (a deprecated no-op in 9.14.1); `-g`, `-g0`…`-g3` are accepted and ignored silently (Cabal passes `-g` for `debug-info`); `-prof`, `-fhpc`, `-debug` and `-ticky` stay rejected, since ignoring them would silently drop the output the user asked for (amends D65, whose list rejected `-eventlog`) |

@@ -10,10 +10,54 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   top-level `.hs` file fails the test, except dotfiles (editor lock
   files), which are skipped.
   Files in subdirectories (`hs/A/B.hs`) are helpers: they are compiled
-  only when a fixture imports them.
+  only when a fixture imports them. So is an `hs-boot` file
+  (`hs/Boot.hs-boot`): it writes no `.vcore`, and a `{-# SOURCE #-}`
+  import of it is a DEP. (The plugin's skip of hs-boot typechecks is
+  defensive: no fixture can show it.)
 - `golden/<unit>/<Module>.vcore`: the expected Core of module
   `<Module>` of unit `<unit>`. The unit is `main` unless the fixture
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
+- `plugin-fail/*.hs`: modules the plugin must reject, with a
+  `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
+  checks the message; `export.ss` does not look here. Inline, Rules
+  and Foreign are temporary: they pass once pragmas, rules and foreign
+  calls are exported (S04).
+
+## Fixtures
+
+A short note each. The full per-construct table comes with S04.
+
+- `Boot`: an import cycle through `Boot.hs-boot`. The helper `Boot/Use`
+  imports Boot with `{-# SOURCE #-}`.
+- `Case`: Int#/Word#/Char# literal alternatives in GHC's order, nested
+  patterns, a string pattern, a used case binder, EmptyCase.
+  `plugin.ss` also compiles it with `-g` and `-fhpc` (ticks).
+- `Data`: a data type and a match on it, and the Typeable bindings
+  (`$krep`, `$tc`, the neverInline pragma).
+- `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
+  header shows the effective flags.
+- `Hello`: the smallest module: the header and one string binding.
+- `Join` (-O1): the desugarer's join points demoted to let/letrec.
+  `plugin.ss` checks the verbose count.
+- `Lits`: every literal: sized numbers at min and max, exact
+  Float#/Double# rationals, bignat, Char#, Addr# bytes.
+- `Main`: a Main module and GHC's root binder `:Main.main`.
+- `Mode0`, `Mode1`, `Mode2`: the same body at -O0/-O1/-O2 (assert, a
+  list comprehension, a list literal, an enumeration). `export.ss`
+  checks D69's differences.
+- `Names`: shadowing, local let/letrec with forward references, a
+  nested forall, dictionary arguments, a top-level rec, a re-exported
+  import (`fromMaybe`, so one EXPORT is not in `main`).
+- `PatSyn`: a pattern synonym exported twice, giving one EXPORT.
+- `Reps`: every binder rep: primitive, unlifted boxed, zero, unboxed
+  tuples and sums.
+- `Types`: the type forms reachable from source: rank-N, type
+  literals, a promoted constructor, a GADT match (cobndr), a newtype
+  match (cast), coerce (coarg), linear and multiplicity-polymorphic
+  arrows, a `cc` arrow from a quantified constraint, tapp, a visible
+  forall, tcast.
+No fixture imports `A/B` (a helper with a dotted module name). Only
+`plugin.ss` compiles it, so it has no golden.
 
 ## What the test does
 
@@ -26,6 +70,19 @@ failures. If two fixtures give different Core for the same module, the
 test fails too (and no golden is written for that module): give the
 helper's users the same flags. If a fixture has a bad first line or
 GHC fails on it, that fixture fails and the others still run.
+
+Then it runs one `bin/vhc-core check` on every output (one file per
+module, the first fixture that wrote it). It wants exit 0, a
+`PATH: ok` line per file and nothing on stderr, and prints stderr if
+not. So every output must read back with the Core reader.
+
+The goldens hold the unit ids of the installed GHC, for example
+`(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another
+hash) changes them: regenerate.
+
+Types in the goldens have synonyms expanded, kinds too: `String` is
+`List Char` and `Type` is `TYPE ('BoxedRep 'Lifted)`, so the lines get
+long. `grep '"Type")'` on the goldens should find nothing.
 
 The output is in `build/test-core/out/<Fixture>/<unit>/<Module>.vcore`
 and the objects in `build/test-core/obj/<Fixture>/`. The test removes
@@ -57,7 +114,7 @@ A fixture can start with `-- vhc:` and GHC flags:
   uses `OPTIONS_GHC`.
 
 To test the same code at two levels, use two files with different
-module names.
+module names (`Mode0`, `Mode1` and `Mode2` are the example).
 
 ## Regenerate the goldens
 

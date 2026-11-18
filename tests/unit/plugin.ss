@@ -27,9 +27,36 @@
 (define (delete-if-there! path)
   (when (file-exists? path) (delete-file path)))
 
-;; The first datum in path.
-(define (read-first path)
-  (call-with-input-file path read))
+;; Every datum in path.
+(define (read-all path)
+  (call-with-input-file path
+    (lambda (p)
+      (let loop ([acc '()])
+        (let ([d (read p)])
+          (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
+
+;; The second datum in path: the header.
+(define (second-datum path)
+  (let ([ds (read-all path)])
+    (if (and (pair? ds) (pair? (cdr ds))) (cadr ds) 'no-header)))
+
+;; The lines joined, each with a LF after it.
+(define (lines . xs)
+  (apply string-append (map (lambda (x) (string-append x "\n")) xs)))
+
+;; The flags of a module compiled with no -O and no pragma: level 0,
+;; ON and OFF as GHC's -O0 sets them.
+(define o0-flags
+  (string-append
+   "(flags 0 (\"-fignore-interface-pragmas\" \"-fomit-interface-pragmas\")"
+   " (\"-fcross-module-specialise\" \"-fenable-rewrite-rules\""
+   " \"-fexpose-all-unfoldings\" \"-fignore-asserts\" \"-fpedantic-bottoms\""
+   " \"-fspecialise\" \"-fspecialise-aggressively\" \"-fstrictness\""
+   " \"-funbox-small-strict-fields\" \"-funbox-strict-fields\" \"-fworker-wrapper\"))"))
+
+;; The DEPs of a module that imports only the Prelude. The unit id is
+;; the installed GHC's.
+(define prelude-deps "((dep \"base-4.22.0.0-2cc2\" \"Prelude\"))")
 
 ;;; Output file
 
@@ -41,11 +68,35 @@
   (check-equal! "ghc with the plugin exits 0" 0 status))
 (check! "writes OUTDIR/main/Hello.vcore" (file-exists? vcore))
 (when (file-exists? vcore)
-  (let ([d (read-first vcore)])
-    (check! "reads as a list headed vhc-core"
-            (and (pair? d) (eq? (car d) 'vhc-core)))
-    (check-equal! "header datum" '(vhc-core 1 (module "main" "Hello")) d))
-  (check-equal! "one canonical line" "(vhc-core 1 (module \"main\" \"Hello\"))\n"
+  (check-equal! "four datums: format line, header, two bindings" 4
+                (length (read-all vcore)))
+  ;; -c is one-shot mode; export.ss covers the store under --make.
+  ;; String is a synonym, so greeting's type is List Char.
+  (check-equal! "the whole file"
+                (lines "(vhc-core 1)"
+                       (string-append
+                        "(header \"main\" \"Hello\" " o0-flags " " prelude-deps
+                        " ((export nsvar (e \"main\" \"Hello\" \"greeting\"))) #f)")
+                       (string-append
+                        "(nonrec (id (e \"main\" \"Hello\" \"greeting\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"List\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"Char\")))"
+                        " lifted #f)"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.CString\""
+                        " \"unpackCString#\"))"
+                        " (lit (string #vu8(104 101 108 108 111)))))")
+                       (string-append
+                        "(nonrec (id (e \"main\" \"Hello\" \"$trModule\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"Module\"))"
+                        " lifted #f)"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"Module\"))"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"TrNameS\"))"
+                        " (lit (string #vu8(109 97 105 110))))"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"TrNameS\"))"
+                        " (lit (string #vu8(72 101 108 108 111))))))"))
                 (slurp vcore)))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
 
@@ -71,6 +122,12 @@
               (ghc-run hello out-arg "-c -fforce-recomp -this-unit-id foo")])
   (check-equal! "-this-unit-id foo exits 0" 0 status))
 (check! "unit dir is the unit id" (file-exists? foo-vcore))
+(when (file-exists? foo-vcore)
+  (let ([h (second-datum foo-vcore)])
+    (check-equal! "-this-unit-id foo: UNIT" "foo" (and (pair? h) (cadr h)))
+    (check-equal! "-this-unit-id foo: the export is in unit foo"
+                  '((export nsvar (e "foo" "Hello" "greeting")))
+                  (and (pair? h) (list-ref h 5)))))
 
 (define dotted-vcore (string-append out "/main/A.B.vcore"))
 (delete-if-there! dotted-vcore)
@@ -78,8 +135,253 @@
   (check-equal! "A.B exits 0" 0 status))
 (check! "dotted module keeps its dots" (file-exists? dotted-vcore))
 (when (file-exists? dotted-vcore)
-  (check-equal! "A.B header" '(vhc-core 1 (module "main" "A.B"))
-                (read-first dotted-vcore)))
+  (let ([h (second-datum dotted-vcore)])
+    (check-equal! "A.B: MODULE" "A.B" (and (pair? h) (caddr h)))
+    (check-equal! "A.B: the export" '((export nsvar (e "main" "A.B" "b")))
+                  (and (pair? h) (list-ref h 5)))))
+
+;;; Flags
+
+;; One-shot mode reads OPTIONS_GHC too: -O1 on the command line, -O0
+;; in the pragma.
+(define flags-vcore (string-append out "/main/Flags.vcore"))
+(delete-if-there! flags-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run "tests/core/hs/Flags.hs" out-arg "-c -fforce-recomp -O1")])
+  (check-equal! "Flags -c -O1 exits 0" 0 status))
+(check! "Flags -c writes Flags.vcore" (file-exists? flags-vcore))
+(when (file-exists? flags-vcore)
+  (let ([flags (let ([h (second-datum flags-vcore)]) (and (pair? h) (list-ref h 3)))])
+    (check-equal! "Flags -c: level 0 from OPTIONS_GHC" 0
+                  (and (pair? flags) (cadr flags)))
+    (check! "Flags -c: -funbox-strict-fields is on"
+            (and (pair? flags) (member "-funbox-strict-fields" (caddr flags)) #t))))
+
+;;; :Main.main
+
+;; GHC's root binder of a Main module is an e name in module :Main
+;; (spec 6.1, Names). It calls the user's main through runMainIO.
+(define main-vcore (string-append out "/main/Main.vcore"))
+(define main-root "(nonrec (id (e \"main\" \":Main\" \"main\") ")
+(define run-main-io
+  "(var (e \"ghc-internal\" \"GHC.Internal.TopHandler\" \"runMainIO\"))")
+(delete-if-there! main-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run "tests/core/hs/Main.hs" out-arg "-c -fforce-recomp")])
+  (check-equal! "Main exits 0" 0 status))
+(check! "Main writes Main.vcore" (file-exists? main-vcore))
+(when (file-exists? main-vcore)
+  ;; Format line, header, main, :Main.main and $trModule.
+  (check-equal! "Main: five datums" 5 (length (read-all main-vcore)))
+  (let ([root (find (lambda (line) (starts-with? line main-root))
+                    (split-lines (slurp main-vcore)))])
+    (check! "Main: has the :Main.main entry" (and root #t))
+    (check! "Main: :Main.main calls runMainIO"
+            (and root (contains? root run-main-io)))
+    (check! "Main: :Main.main calls Main.main"
+            (and root (contains? root "(var (e \"main\" \"Main\" \"main\"))")))))
+
+;;; Determinism
+
+;; Other uniques must give the same bytes: no output order may come
+;; from a Unique (spec 6.1, Names). Each module is compiled three
+;; times: with GHC's uniques, with shifted ones, and with uniques that
+;; count down, which flips their order (as GHC's own test determ004).
+;; A positive increment may keep the order of the fresh uniques, so
+;; it alone could miss a sort or a map walk by Unique.
+(define unique-runs
+  '(("det1" . "")
+    ("det2" . "-dinitial-unique=7777 -dunique-increment=13")
+    ("det3" . "-dinitial-unique=16777215 -dunique-increment=-1")))
+
+(for-each
+ (lambda (name)
+   ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+   (define (run dir flags)
+     (let-values ([(status stdout stderr)
+                   (ghc-run (string-append "tests/core/hs/" name ".hs")
+                            (string-append "[\"" out "/" dir "\"]")
+                            (string-append "-c -O1 -fforce-recomp " flags))])
+       (check-equal! (string-append name " " dir ": exits 0") 0 status)
+       (string-append out "/" dir "/main/" name ".vcore")))
+   (let ([paths (map (lambda (r) (run (car r) (cdr r))) unique-runs)])
+     (for-each
+      (lambda (r path)
+        (check! (string-append name " " (car r) ": writes the .vcore")
+                (file-exists? path)))
+      unique-runs paths)
+     (when (andmap file-exists? paths)
+       (for-each
+        (lambda (r path)
+          (check-equal! (string-append name " " (car r) ": same bytes as det1")
+                        (slurp (car paths))
+                        (slurp path)))
+        (cdr unique-runs) (cdr paths)))))
+ '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join"))
+
+;;; Ticks
+
+;; Ticks are dropped before app and lam are flattened (spec 6.1,
+;; Expressions).
+;; - -g must give the same file as no flag. GHC moves its ticks inside
+;;   lambdas, so -g can't test the flattening.
+;; - -fhpc leaves a tick between curried's two lambdas. It also
+;;   changes the rest of the Core, so we compare only the listed
+;;   entries.
+;; -hpcdir keeps the .mix files under OUT.
+
+;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+(define (tick-run name dir flags)
+  (let-values ([(status stdout stderr)
+                (ghc-run (string-append "tests/core/hs/" name ".hs")
+                         (string-append "[\"" out "/" dir "\"]")
+                         (string-append "-c -O1 -fforce-recomp " flags))])
+    (check-equal! (string-append name " " dir ": exits 0") 0 status)
+    (string-append out "/" dir "/main/" name ".vcore")))
+
+;; The line of entry occ in a .vcore of module name, or #f.
+(define (entry-line path name occ)
+  (let ([prefix (string-append "(nonrec (id (e \"main\" \"" name "\" \"" occ "\") ")])
+    (find (lambda (line) (starts-with? line prefix)) (split-lines (slurp path)))))
+
+(for-each
+ (lambda (test)
+   (let* ([name (car test)]
+          [occs (cdr test)]
+          [plain (tick-run name "tick-none" "")]
+          [with-g (tick-run name "tick-g" "-g")]
+          [with-hpc (tick-run name "tick-hpc"
+                              (string-append "-fhpc -hpcdir " out "/hpc"))])
+     (check! (string-append name " -g: writes the .vcore") (file-exists? with-g))
+     (check! (string-append name " -fhpc: writes the .vcore") (file-exists? with-hpc))
+     (when (and (file-exists? plain) (file-exists? with-g))
+       (check-equal! (string-append name " -g: same bytes as no ticks")
+                     (slurp plain)
+                     (slurp with-g)))
+     (when (and (file-exists? plain) (file-exists? with-hpc))
+       (for-each
+        (lambda (occ)
+          (let ([want (entry-line plain name occ)])
+            (check! (string-append name " " occ ": has an entry") (and want #t))
+            (check-equal! (string-append name " -fhpc: " occ " as with no ticks")
+                          want
+                          (entry-line with-hpc name occ))))
+        occs))))
+ '(("Names" "nested" "shadow")
+   ("Case" "nested" "hello" "absurd" "curried" "square")))
+
+;;; Join points
+
+;; Join points are demoted to plain lets and letrecs (spec 7.3). With
+;; verbose the plugin says how many on stderr; without it, stderr is
+;; empty. join-total is what GHC's -ddump-ds says for Join.hs
+;; ("joins: 7/7").
+(define join-source "tests/core/hs/Join.hs")
+(define join-prefix "vhc-export: Join: ")
+(define join-suffix " join points demoted")
+(define join-total 7)
+
+;; The N of the verbose line in stderr, or #f.
+(define (join-count stderr)
+  (let ([line (find (lambda (text) (starts-with? text join-prefix))
+                    (split-lines stderr))])
+    (and line
+         (let ([len (string-length line)]
+               [pre-len (string-length join-prefix)]
+               [suf-len (string-length join-suffix)])
+           (and (>= len (+ pre-len suf-len))
+                (string=? (substring line (- len suf-len) len) join-suffix)
+                (string->number (substring line pre-len (- len suf-len))))))))
+
+(let-values ([(status stdout stderr)
+              (ghc-run join-source (string-append "[\"" out "\",\"verbose\"]")
+                       "-c -fforce-recomp -O1")])
+  (check-equal! "Join verbose: exits 0" 0 status)
+  (let ([count (join-count stderr)])
+    (check! "Join verbose: says how many join points" (number? count))
+    (unless (number? count) (printf "Join stderr:\n~a" stderr))
+    (check-equal! "Join verbose: as many as GHC says" join-total count)))
+
+(let-values ([(status stdout stderr)
+              (ghc-run join-source out-arg "-c -fforce-recomp -O1")])
+  (check-equal! "Join: exits 0" 0 status)
+  (check-equal! "Join: no verbose, nothing on stderr" "" stderr))
+
+;;; Plugin errors
+
+;; Pragmas, rules and foreign calls are not exported yet, and VecRep
+;; is not supported: the compile fails and says so, naming the module
+;; and the binder(s). Foreign fails on its worker $wccall, which calls
+;; the FCallId. $wccall comes before c_sin in the module, so its error
+;; is the one we see (c_sin's stable unfolding is an error too). These
+;; fail on purpose, so run-capture, not ghc-run. -O1 is the corpus
+;; default (rules are desugared at any level).
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [texts (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (run-capture
+                    (ghc-command (string-append "tests/core/plugin-fail/" name ".hs")
+                                 out-arg "-c -fforce-recomp -O1"))])
+       (check! (string-append name ": fails") (not (= 0 status)))
+       (for-each
+        (lambda (text)
+          (check! (string-append name ": says " text) (contains? stderr text))
+          (unless (contains? stderr text)
+            (printf "~a stderr:\n~a" name stderr)))
+        texts))))
+ (list (list "Inline"
+             (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
+                            " pragma is not exported yet"))
+       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")
+       (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
+       (list "VecRep"
+             (string-append "vhc-export: VecRep: f: x: a VecRep representation"
+                            " is not supported"))))
+
+;;; --make -j2
+
+;; Two modules typechecked in parallel: each Core pass finds its own
+;; entry in the store.
+(define make-out (string-append out "/j2"))
+(system (string-append "rm -rf " make-out))
+(let-values ([(status stdout stderr)
+              (ghc-run (string-append hello " " dotted)
+                       (string-append "[\"" make-out "\"]")
+                       (string-append "--make -no-link -j2 -fforce-recomp -outputdir "
+                                      out "/obj-j2"))])
+  (check-equal! "--make -j2 exits 0" 0 status))
+(let ([hello-j2 (string-append make-out "/main/Hello.vcore")]
+      [dotted-j2 (string-append make-out "/main/A.B.vcore")])
+  (check-equal! "--make -j2: Hello's export"
+                '((export nsvar (e "main" "Hello" "greeting")))
+                (and (file-exists? hello-j2)
+                     (let ([h (second-datum hello-j2)])
+                       (and (pair? h) (list-ref h 5)))))
+  (check-equal! "--make -j2: A.B's export" '((export nsvar (e "main" "A.B" "b")))
+                (and (file-exists? dotted-j2)
+                     (let ([h (second-datum dotted-j2)])
+                       (and (pair? h) (list-ref h 5))))))
+
+;;; Sexp atoms
+
+;; The atoms no fixture writes yet, rendered by VHC.Export.Sexp in
+;; ghc -e. Strings keep their escapes.
+(let-values ([(status stdout stderr)
+              (run-capture
+               (string-append
+                (ghc-bin) " -package-env - -package ghc -package bytestring"
+                " -outputdir " out "/obj-sexp -e '"
+                "Data.ByteString.Builder.hPutBuilder System.IO.stdout (renderLine (List"
+                " [Bool True, absent, Rat (1/10), Rat (-3), Rat (-1/3),"
+                " Bytes (Data.ByteString.pack [0, 255]), Bytes Data.ByteString.empty,"
+                " Int (-7), Sym \"x\", Str \"a\\\"b\\n\\x7f\"]))"
+                "' plugin/src/VHC/Export/Sexp.hs"))])
+  (check-equal! "Sexp atoms: ghc -e exits 0" 0 status)
+  (unless (= status 0) (printf "ghc -e stderr:\n~a" stderr))
+  (check-equal! "Sexp atoms: rendered"
+                "(#t #f 1/10 -3 -1/3 #vu8(0 255) #vu8() -7 x \"a\\\"b\\n\\x7f;\")\n"
+                stdout))
 
 ;;; Bad options
 
@@ -99,6 +401,14 @@
   (check! "unknown option fails" (not (= 0 status)))
   (check! "unknown option says which"
           (contains? stderr "vhc-export: unknown option: frob")))
+
+(let-values ([(status stdout stderr)
+              (run-capture
+               (ghc-command hello (string-append "[\"" out "\",\"verbose\",\"verbose\"]")
+                            "-c -fforce-recomp"))])
+  (check! "verbose twice fails" (not (= 0 status)))
+  (check! "verbose twice says so"
+          (contains? stderr "vhc-export: duplicate option: verbose")))
 
 ;;; Pass order
 

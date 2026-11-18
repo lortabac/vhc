@@ -6,28 +6,12 @@
 (import (chezscheme) (tests harness) (vhc std)
         (vhc core read)
         (only (vhc core text) diag->line)
-        (only (ychr var) compound? term-functor term-args)
+        (only (tests core-util) term->datum)
         (vhc match)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:))
 
 ;;; Helpers
-
-;; The value of a term as a datum: (tv (l "a" 0)), with the core__
-;; prefix dropped. Lists stay lists.
-(define (term->datum v)
-  (cond
-    [(compound? v)
-     (cons (strip (term-functor v)) (map term->datum (vector->list (term-args v))))]
-    [(pair? v) (map term->datum v)]
-    [(symbol? v) (strip v)]
-    [else v]))
-
-(define (strip sym)
-  (let ([s (symbol->string sym)])
-    (if (and (> (string-length s) 6) (string=? (substring s 0 6) "core__"))
-        (string->symbol (substring s 6 (string-length s)))
-        sym)))
 
 ;; (ok DATUM) or the diag lines of read-x on text. Always gives a
 ;; value, so a check-equal! against it can't pass on an empty result.
@@ -447,6 +431,102 @@
         "(header \"main\" \"M\" (flags 0 () ()) () () #t)"
         '(header "main" "M" (flags 0 () ()) () () #t))
 (check-equal! "format" '(ok (vhc-core 1)) (fragment read-format "(vhc-core 1)"))
+
+(reject "flags: ON not ascending" read-flags "(flags 0 (\"-fb\" \"-fa\") ())" 17
+        "the ON flags must be strictly ascending"
+        "(flags 0 (\"-fa\" \"-fb\") ())" '(flags 0 ("-fa" "-fb") ()))
+(reject "flags: OFF with a duplicate" read-flags "(flags 0 () (\"-fa\" \"-fa\"))" 20
+        "the OFF flags must be strictly ascending"
+        "(flags 0 () (\"-fa\" \"-fb\"))" '(flags 0 () ("-fa" "-fb")))
+(reject "flags: a flag both ON and OFF" read-flags
+        "(flags 0 (\"-fa\" \"-fb\") (\"-fb\" \"-fc\"))" 1
+        "the flag -fb is both ON and OFF"
+        "(flags 0 (\"-fa\" \"-fb\") (\"-fc\"))" '(flags 0 ("-fa" "-fb") ("-fc")))
+(check-equal! "flags: code point and prefix order"
+              '(ok (flags 0 ("-fT" "-fspecialise" "-fspecialise-aggressively") ()))
+              (fragment read-flags
+                        (string-append "(flags 0 (\"-fT\" \"-fspecialise\""
+                                       " \"-fspecialise-aggressively\") ())")))
+
+;; A header with the DEP and EXPORT texts given, and its datum. The
+;; first DEP or EXPORT starts at column 34 or 37.
+(define (header-with deps exports)
+  (format "(header \"u\" \"M\" (flags 0 () ()) (~a) (~a) #f)"
+          (join-texts deps) (join-texts exports)))
+
+(define (header-with-datum deps exports)
+  (list 'header "u" "M" '(flags 0 () ()) deps exports #f))
+
+;; The texts, with one space between them.
+(define (join-texts xs)
+  (if (null? xs)
+      ""
+      (fold-left (lambda (acc x) (string-append acc " " x)) (car xs) (cdr xs))))
+
+;; A DEP and an EXPORT, as text and as datum.
+(define (dep-text u m) (format "(dep ~s ~s)" u m))
+
+(define (dep-datum u m) (list 'dep u m))
+
+(define (export-text ns u m o) (format "(export ~a (e ~s ~s ~s))" ns u m o))
+
+(define (export-datum ns u m o) (list 'export ns (list 'e u m o)))
+
+;; deps, exports, good-deps and good-exports are lists of argument
+;; lists for the makers above. The header built from deps and exports
+;; fails at col with message; the one built from good-deps and
+;; good-exports reads.
+(define (reject-header name deps exports col message good-deps good-exports)
+  (define (texts f xs) (map (lambda (x) (apply f x)) xs))
+  (reject name read-header
+          (header-with (texts dep-text deps) (texts export-text exports))
+          col message
+          (header-with (texts dep-text good-deps) (texts export-text good-exports))
+          (header-with-datum (texts dep-datum good-deps)
+                             (texts export-datum good-exports))))
+
+(define deps-message "the DEPs must be strictly ascending by (unit, module)")
+
+(define exports-message
+  "the EXPORTs must be strictly ascending by (unit, module, occ, ns)")
+
+;; Each (dep "u" "A") is 13 characters, so a second DEP is at column 48.
+(reject-header "header: DEPs out of order by unit" '(("v" "A") ("u" "B")) '() 48
+               deps-message '(("u" "B") ("v" "A")) '())
+(reject-header "header: DEPs out of order by module" '(("u" "B") ("u" "A")) '() 48
+               deps-message '(("u" "A") ("u" "B")) '())
+(reject-header "header: a DEP twice" '(("u" "A") ("u" "A")) '() 48
+               deps-message '(("u" "A") ("u" "B")) '())
+
+;; Each (export nsvar (e "u" "M" "a")) is 30 characters, so a second
+;; nsvar EXPORT is at column 68; after an nstc one at column 67.
+(reject-header "header: EXPORTs out of order by unit" '()
+               '((nsvar "v" "A" "a") (nsvar "u" "B" "b")) 68 exports-message
+               '() '((nsvar "u" "B" "b") (nsvar "v" "A" "a")))
+(reject-header "header: EXPORTs out of order by module" '()
+               '((nsvar "u" "B" "a") (nsvar "u" "A" "b")) 68 exports-message
+               '() '((nsvar "u" "A" "b") (nsvar "u" "B" "a")))
+(reject-header "header: EXPORTs out of order by occ" '()
+               '((nsvar "u" "M" "b") (nsvar "u" "M" "a")) 68 exports-message
+               '() '((nsvar "u" "M" "a") (nsvar "u" "M" "b")))
+(reject-header "header: EXPORTs out of order by ns" '()
+               '((nstc "u" "M" "T") (nsdata "u" "M" "T")) 67 exports-message
+               '() '((nsdata "u" "M" "T") (nstc "u" "M" "T")))
+(reject-header "header: an EXPORT twice" '()
+               '((nsvar "u" "M" "f") (nsvar "u" "M" "f")) 68 exports-message
+               '() '((nsvar "u" "M" "f") (nsvar "u" "M" "g")))
+
+(let ([xs (map (lambda (ns) (list ns "u" "M" "x")) '(nsvar nsdata nstc nsfield))])
+  (check-equal! "header: one occ in every ns, in grammar order"
+                (list 'ok (header-with-datum
+                           '() (map (lambda (x) (apply export-datum x)) xs)))
+                (fragment read-header
+                          (header-with '() (map (lambda (x) (apply export-text x))
+                                                xs)))))
+
+(reject "export: an l name" read-export "(export nsvar (l \"f\" 0))" 15
+        "an EXPORT NAME must be an e name" "(export nsvar (e \"u\" \"M\" \"f\"))"
+        '(export nsvar (e "u" "M" "f")))
 
 ;;; extid
 

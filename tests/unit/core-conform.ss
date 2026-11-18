@@ -9,7 +9,7 @@
         (only (vhc core read) read-fragment)
         (only (vhc core print) print-fragment)
         (only (vhc core text) diag->line format-version)
-        (only (ychr var) compound? term-functor term-args))
+        (only (tests core-util) term->datum))
 
 ;;; Small helpers
 
@@ -38,23 +38,6 @@
 
 ;; xs without its last item.
 (define (but-last xs) (reverse (cdr (reverse xs))))
-
-;; The value of a term as a datum: (tv (e "s1" "s2" "s3")), with the
-;; core__ prefix dropped. Lists stay lists. As in core-read.ss.
-(define (term->datum v)
-  (cond
-    [(compound? v)
-     (cons (strip (term-functor v)) (map term->datum (vector->list (term-args v))))]
-    [(pair? v) (map term->datum v)]
-    [(symbol? v) (strip v)]
-    [else v]))
-
-;; sym without its core__ prefix.
-(define (strip sym)
-  (let ([s (symbol->string sym)])
-    (if (starts-with? s "core__")
-        (string->symbol (substring s 6 (string-length s)))
-        sym)))
 
 ;; The diag lines of read-x on text, '() when it reads.
 (define (diags-of read-x text)
@@ -236,6 +219,24 @@ below). These two tables are the only hand-kept parts of the test.
     (flags level (= 2)
            ("the level must be 0, 1 or 2" (level (= 3)))
            ("the level must be 0, 1 or 2" (level (= -1))))
+    ;; ON and OFF are strictly ascending, and no flag is in both.
+    (flags on default ("the ON flags must be strictly ascending" (on (= ("b" "a")))))
+    (flags off default
+           ("the OFF flags must be strictly ascending" (off (= ("a" "a"))))
+           ("the flag a is both ON and OFF" (on (= ("a"))) (off (= ("a")))))
+    ;; The DEPs are strictly ascending by (unit, module).
+    (header deps default
+            ("the DEPs must be strictly ascending by (unit, module)"
+             (deps (= ((dep "u" "b") (dep "u" "a"))))))
+    ;; The EXPORTs are strictly ascending by (unit, module, occ, ns),
+    ;; and an EXPORT's NAME is an e name. The plain sample's occs are
+    ;; "s7" before "s10", which is out of order, so set them.
+    (header exports
+            (= ((export nsvar (e "u" "m" "a")) (export nsvar (e "u" "m" "b"))))
+            ("the EXPORTs must be strictly ascending by (unit, module, occ, ns)"
+             (exports (= ((export nsdata (e "u" "m" "a"))
+                          (export nsvar (e "u" "m" "a")))))))
+    (export name default ("an EXPORT NAME must be an e name" (name (l-name))))
     ;; A num's REP is int … word64, float or double; its value fits.
     (num rep (= int64)
          ("num needs an int, word, float or double REP" (rep (= lifted)))

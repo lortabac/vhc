@@ -149,8 +149,10 @@
 
 (define fixtures (core-fixtures))
 
-(check! "corpus has Hello and Data"
-        (and (member "Hello" fixtures) (member "Data" fixtures) #t))
+(check-equal! "the corpus"
+              '("Boot" "Case" "Data" "Flags" "Hello" "Join" "Lits" "Main"
+                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Reps" "Types")
+              fixtures)
 
 (for-each
  (lambda (f)
@@ -207,6 +209,102 @@
      (check-golden! (string-append (cdr entry) ": " (car entry) " matches golden")
                     (car entry) (out-path (cdr entry) (car entry)))))
  owners)
+
+;;; D69: Mode0, Mode1 and Mode2
+
+;; The text of a module's output, or "" if it is missing, so a missing
+;; file fails the checks below instead of crashing.
+(define (mode-text name)
+  (let ([path (out-path name (string-append "main/" name ".vcore"))])
+    (if (file-exists? path) (slurp path) "")))
+
+;; The line of the binding name of module mod, or "".
+(define (binding-line text mod name)
+  (let ([prefix (string-append "(nonrec (id (e \"main\" \"" mod "\" \"" name
+                               "\") ")])
+    (let loop ([ls (split-lines text)])
+      (cond
+        [(null? ls) ""]
+        [(starts-with? (car ls) prefix) (car ls)]
+        [else (loop (cdr ls))]))))
+
+;; Checks the D69 differences in the output of ModeN, where N is the
+;; level: build/foldr and assert at -O1/-O2, assertError and a letrec
+;; at -O0.
+(define (check-mode! level)
+  (let* ([name (string-append "Mode" (number->string level))]
+         [o0? (= level 0)]
+         [text (mode-text name)]
+         [evens (binding-line text name "evens")]
+         [small (binding-line text name "small")]
+         [checked (binding-line text name "checked")]
+         [want (lambda (what str needle present?)
+                 (check-equal! (string-append name ": " what)
+                               present? (contains? str needle)))])
+    (check! (string-append name ": has the output") (> (string-length text) 0))
+    (check! (string-append name ": header level")
+            (contains? text (string-append "(header \"main\" \"" name
+                                           "\" (flags " (number->string level)
+                                           " (")))
+    (want "build in the module" text "\"build\")" (not o0?))
+    (want "foldr in the module" text "\"foldr\")" (not o0?))
+    (want "assertError in the module" text "\"assertError\")" o0?)
+    (want "assert in the module" text "\"assert\")" (not o0?))
+    (want "enumFromTo in the module" text "\"enumFromTo\")" #t)
+    (check! (string-append name ": evens found") (> (string-length evens) 0))
+    (check! (string-append name ": small found") (> (string-length small) 0))
+    (check! (string-append name ": checked found")
+            (> (string-length checked) 0))
+    (want "evens: build" evens "\"build\")" (not o0?))
+    (want "evens: foldr" evens "\"foldr\")" (not o0?))
+    (want "evens: letrec" evens "(let (rec" o0?)
+    (want "small: build" small "\"build\")" (not o0?))
+    (want "checked: assertError" checked "\"assertError\")" o0?)
+    (want "checked: assert" checked "\"assert\")" (not o0?))))
+
+(check-mode! 0)
+(check-mode! 1)
+(check-mode! 2)
+
+;; The source lines of ModeN, without line 1.
+(define (mode-source level)
+  (let ([name (string-append "Mode" (number->string level))])
+    (cdr (split-lines (slurp (string-append fixture-dir "/" name ".hs"))))))
+
+;; Its lines without the module line.
+(define (mode-body level)
+  (filter (lambda (l) (not (starts-with? l "module ")))
+          (mode-source level)))
+
+;; The three sources are the same, apart from line 1 and the module
+;; name. So a difference in the output comes from the level.
+(let ([line-of (lambda (level)
+                 (find (lambda (l) (starts-with? l "module "))
+                       (mode-source level)))])
+  (for-each
+   (lambda (level)
+     (check-equal! (string-append "Mode" (number->string level) ": module line")
+                   (string-append "module Mode" (number->string level)
+                                  " (evens, small, upTo, checked) where")
+                   (line-of level))
+     (check-equal! (string-append "Mode" (number->string level) ": same body")
+                   (mode-body 0) (mode-body level)))
+   '(0 1 2)))
+
+;; The reader on every output, in one bin/vhc-core run: each file is
+;; ok, so the plugin writes what the reader takes.
+(unless (null? owners)
+  (let* ([paths (map (lambda (entry) (out-path (cdr entry) (car entry))) owners)]
+         [args (apply string-append (map (lambda (p) (string-append " " p)) paths))])
+    (let-values ([(status out err) (vhc-core (string-append "check" args))])
+      (unless (and (= status 0) (string=? err ""))
+        (printf "bin/vhc-core check stderr:\n~a" err))
+      (check-equal! "bin/vhc-core check on every output: status 0" 0 status)
+      (check-equal! "bin/vhc-core check on every output: ok lines"
+                    (apply string-append
+                           (map (lambda (p) (string-append p ": ok\n")) paths))
+                    out)
+      (check-equal! "bin/vhc-core check on every output: no stderr" "" err))))
 
 ;; Goldens that no fixture produced. In an update run they are deleted,
 ;; but only if every fixture compiled: else the outputs are unknown.

@@ -1,0 +1,145 @@
+-- | Local serials (spec 6.1, Names; D161). The printer's first pass:
+-- it walks an entry in print order and gives the k-th l binder serial
+-- k. References are looked up in the final map, so a rec right-hand
+-- side can name a later binder.
+module VHC.Export.Serial
+  ( Serials
+  , noSerials
+  , serialOf
+  , entrySerials
+  ) where
+
+import Data.IntMap.Strict (IntMap)
+import qualified Data.IntMap.Strict as IntMap
+
+import VHC.Export.Core
+  ( Alt (..)
+  , AltCon (..)
+  , Bind (..)
+  , Bndr (..)
+  , Co (..)
+  , Def (..)
+  , Expr (..)
+  , Info (..)
+  , Key
+  , Mult (..)
+  , Name (..)
+  , Type (..)
+  , Unfolding (..)
+  )
+
+-- | Binder key to serial, for one entry. Lookup only.
+newtype Serials = Serials (IntMap Int)
+
+-- | The serials of an entry with no l names (the header).
+noSerials :: Serials
+noSerials = Serials IntMap.empty
+
+-- | The serial of a key.
+serialOf :: Serials -> Key -> Maybe Int
+serialOf (Serials m) k = IntMap.lookup k m
+
+-- | A name in text order: a binder or a reference, with its occ.
+data Event = Bound Key String | Ref Key String
+
+-- | The serials of an entry. A key bound twice or referenced but not
+-- bound is an internal error: the conversion gives one key per binding
+-- occurrence and looks references up in scope.
+entrySerials :: Bind -> Either String Serials
+entrySerials b = do
+  m <- number 0 IntMap.empty evs
+  mapM_ (check m) evs
+  pure (Serials m)
+  where
+    evs = bindEvents b []
+    number _ m [] = Right m
+    number n m (Bound k occ : rest)
+      | IntMap.member k m = Left ("internal: binder key bound twice for " ++ occ)
+      | otherwise = number (n + 1) (IntMap.insert k n m) rest
+    number n m (Ref _ _ : rest) = number n m rest
+    check m (Ref k occ)
+      | not (IntMap.member k m) = Left ("internal: unbound binder key for " ++ occ)
+    check _ _ = Right ()
+
+-- The walkers below follow Note [Print order] in VHC.Export.Print: one
+-- per printer, fields in the printer's order. Each adds its events in
+-- front of the rest (a difference list).
+
+-- | A binding: nonrec binder then right-hand side; rec defs in order.
+bindEvents :: Bind -> [Event] -> [Event]
+bindEvents (NonRec b e) = bndrEvents b . exprEvents e
+bindEvents (Rec ds) = foldr (\(Def b e) k -> bndrEvents b . exprEvents e . k) id ds
+
+-- | A binder: NAME, then TYPE (or KIND), then INFO. An e name (a
+-- top-level binder) is not counted.
+bndrEvents :: Bndr -> [Event] -> [Event]
+bndrEvents (Id n t _ info) = binderName n . typeEvents t . maybe id infoEvents info
+bndrEvents (TyBndr n k) = binderName n . typeEvents k
+bndrEvents (CoBndr n t) = binderName n . typeEvents t
+
+-- | A binder's NAME.
+binderName :: Name -> [Event] -> [Event]
+binderName (L occ k) = (Bound k occ :)
+binderName (E {}) = id
+
+-- | A NAME that is a reference.
+refName :: Name -> [Event] -> [Event]
+refName (L occ k) = (Ref k occ :)
+refName (E {}) = id
+
+-- | INFO: the pragma has no names; then the unfolding.
+infoEvents :: Info -> [Event] -> [Event]
+infoEvents (Info _ u) = unfoldingEvents u
+
+-- | An unfolding: its expression, or the dfun binders, name and args.
+unfoldingEvents :: Unfolding -> [Event] -> [Event]
+unfoldingEvents NoUnf = id
+unfoldingEvents (Unfolding _ _ _ e) = exprEvents e
+unfoldingEvents (DFun bs n es) = many bndrEvents bs . refName n . many exprEvents es
+
+-- | A TYPE.
+typeEvents :: Type -> [Event] -> [Event]
+typeEvents (TyVar n) = refName n
+typeEvents (TyApp f a) = typeEvents f . typeEvents a
+typeEvents (TyCon n ts) = refName n . many typeEvents ts
+typeEvents (TyProm n ts) = refName n . many typeEvents ts
+typeEvents (Arrow _ m a r) = multEvents m . typeEvents a . typeEvents r
+typeEvents (Forall b _ t) = bndrEvents b . typeEvents t
+typeEvents (TyNum _) = id
+typeEvents (TyStr _) = id
+typeEvents (TyChar _) = id
+typeEvents (TyCast t co) = typeEvents t . coEvents co
+typeEvents (TyCo co) = coEvents co
+
+-- | MULT of an arrow.
+multEvents :: Mult -> [Event] -> [Event]
+multEvents (MultTy t) = typeEvents t
+multEvents _ = id
+
+-- | CO: left, then right.
+coEvents :: Co -> [Event] -> [Event]
+coEvents (Co _ l r) = typeEvents l . typeEvents r
+
+-- | An EXPR.
+exprEvents :: Expr -> [Event] -> [Event]
+exprEvents (Var n) = refName n
+exprEvents (Lit _) = id
+exprEvents (App f as) = exprEvents f . many exprEvents as
+exprEvents (Lam bs e) = many bndrEvents bs . exprEvents e
+exprEvents (Let b e) = bindEvents b . exprEvents e
+exprEvents (Case s b t alts) =
+  exprEvents s . bndrEvents b . typeEvents t . many altEvents alts
+exprEvents (Cast e co) = exprEvents e . coEvents co
+exprEvents (TyArg t) = typeEvents t
+exprEvents (CoArg co) = coEvents co
+
+-- | An ALT: the con (no binder), binders, right-hand side.
+altEvents :: Alt -> [Event] -> [Event]
+altEvents (Alt con bs e) = conEvents con . many bndrEvents bs . exprEvents e
+  where
+    conEvents (ACon n) = refName n
+    conEvents _ = id
+
+-- | Every item, in order.
+many :: (a -> [Event] -> [Event]) -> [a] -> [Event] -> [Event]
+many f xs k = foldr f k xs

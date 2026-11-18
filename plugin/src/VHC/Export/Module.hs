@@ -1,28 +1,30 @@
--- | The top-level form of a .vcore file.
+-- | A module's .vcore file, as the mirror.
 module VHC.Export.Module
-  ( moduleForm
-  , moduleNames
+  ( moduleFile
   ) where
 
-import GHC.Unit.Module.ModGuts (ModGuts (mg_module))
-import GHC.Unit.Types (GenModule (moduleName, moduleUnit), unitString)
-import Language.Haskell.Syntax.Module.Name (moduleNameString)
+import GHC.Core (CoreRule (ru_name))
+import GHC.Data.FastString (unpackFS)
+import GHC.Driver.DynFlags (DynFlags)
+import GHC.Unit.Module.ModGuts (ModGuts (mg_binds, mg_module, mg_rules))
 
-import VHC.Export.Sexp (Sexp (..))
+import VHC.Export.Core (File (..))
+import VHC.Export.Expr (convertBinds)
+import VHC.Export.Header (moduleHeader)
+import VHC.Export.Names (topNames)
+import VHC.Export.Store (TcInfo)
 
--- | (vhc-core 1 (module UNIT MOD)). Only the header for now.
-moduleForm :: ModGuts -> Sexp
-moduleForm guts =
-  List
-    [ Sym "vhc-core"
-    , Int 1
-    , List [Sym "module", Str unit, Str name]
-    ]
-  where
-    (unit, name) = moduleNames guts
-
--- | The unit id and module name, as in the header and the file path.
-moduleNames :: ModGuts -> (String, String)
-moduleNames guts = (unitString (moduleUnit m), moduleNameString (moduleName m))
-  where
-    m = mg_module guts
+-- | The file of a module: the header and the bindings. Also returns
+-- the number of join points demoted.
+moduleFile :: DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
+moduleFile dflags info guts = do
+  header <- moduleHeader dflags info guts
+  top <- topNames (mg_module guts) (mg_binds guts)
+  (binds, joins) <- convertBinds top (mg_binds guts)
+  -- M1/S04.T03: rule entries. Rules whose head is a binder of this
+  -- module are in its IdInfo (convertInfo checks them); these are the
+  -- rest.
+  case mg_rules guts of
+    [] -> pure ()
+    (r : _) -> Left ("rule " ++ unpackFS (ru_name r) ++ " is not exported yet")
+  pure (File {fileHeader = header, fileBinds = binds}, joins)

@@ -1,1 +1,4 @@
-(vhc-core 1 (module "main" "Hello"))
+(vhc-core 1)
+(header "main" "Hello" (flags 1 ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fignore-asserts" "-fspecialise" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper") ("-fexpose-all-unfoldings" "-fignore-interface-pragmas" "-fomit-interface-pragmas" "-fpedantic-bottoms" "-fspecialise-aggressively" "-funbox-strict-fields")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsvar (e "main" "Hello" "greeting"))) #f)
+(nonrec (id (e "main" "Hello" "greeting") (tcon (e "ghc-internal" "GHC.Internal.Types" "List") (tcon (e "ghc-internal" "GHC.Internal.Types" "Char"))) lifted #f) (app (var (e "ghc-internal" "GHC.Internal.CString" "unpackCString#")) (lit (string #vu8(104 101 108 108 111)))))
+(nonrec (id (e "main" "Hello" "$trModule") (tcon (e "ghc-internal" "GHC.Internal.Types" "Module")) lifted #f) (app (var (e "ghc-internal" "GHC.Internal.Types" "Module")) (app (var (e "ghc-internal" "GHC.Internal.Types" "TrNameS")) (lit (string #vu8(109 97 105 110)))) (app (var (e "ghc-internal" "GHC.Internal.Types" "TrNameS")) (lit (string #vu8(72 101 108 108 111))))))

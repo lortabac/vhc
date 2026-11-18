@@ -41,7 +41,8 @@
     read-format (through read-format! in (vhc core text)) has its own
     message for a wrong head: the format line message.
   - The helpers that take a reader (field, list-field, opt-field,
-    read-list, read-tail, read-opt) sit outside the readers' recursive
+    ascending-list-field, read-list, read-ascending, read-tail,
+    read-opt) sit outside the readers' recursive
     group, so they stay polymorphic. A helper inside the group would
     get one type.
   - read-bndr-named, read-bind-with and read-def-with also take a
@@ -55,6 +56,8 @@
   - Shape checks (an empty tuple, a range, an app with no argument)
     fail at the ( of the form, after it is read. §6.1 lists them all:
     keep that list and this code in step.
+  - Order checks (the header's sorted lists) fail at the first item
+    that is not after the one before it.
   |#
 
   #| Note [Local serials]
@@ -70,8 +73,8 @@
   is Lint 1's job. A few NAMEs that are not binders must still be e
   names, since they name top-level things: the HEAD of a rule or spec,
   the NAMEs of a DECL outside its BNDRs (the decl's own, a con's, its
-  worker and wrapper, a newtype's axiom, an axiom's tycon) and an
-  fexport's NAME. They are read with read-e-name.
+  worker and wrapper, a newtype's axiom, an axiom's tycon), an
+  fexport's NAME and an EXPORT's NAME. They are read with read-e-name.
 
   Every local binder position (lam, let, case and alt binders, forall,
   unfolding and dfun binders, rule and spec binders, TCB, con ex and
@@ -138,6 +141,12 @@
     (next-field! (rd-cur rd) head)
     (read-opt rd read-x))
 
+  ;; The next field of the form head, a list (X …) read with
+  ;; read-ascending.
+  (define (ascending-list-field rd head read-x less? message)
+    (next-field! (rd-cur rd) head)
+    (read-ascending rd read-x less? message))
+
   ;; The ) of the form head.
   (define (end! rd head)
     (close-form! (rd-cur rd) head))
@@ -159,6 +168,23 @@
            (expect-space! cur)
            (let ([x (read-x rd)])
              (loop (cons x acc)))]))))
+
+;; (X …) as read-list, but each X must be after the one before it:
+  ;; (less? prev x). Else it fails with message at the X. The items are
+  ;; read first, each with its column, then checked.
+  (define (read-ascending rd read-x less? message)
+    (let* ([cur (rd-cur rd)]
+           [items (read-list rd (lambda (rd)
+                                  (let* ([col (cursor-col (rd-cur rd))]
+                                         [x (read-x rd)])
+                                    (pair col x))))])
+      (let loop ([xs items])
+        (when (and (pair? xs) (pair? (cdr xs)))
+          (let ([next (car (cdr xs))])
+            (unless (less? (snd (car xs)) (snd next))
+              (fail! cur (fst next) message)))
+          (loop (cdr xs))))
+      (map snd items)))
 
   ;; The spliced tail X … of a form, up to its ), each X read with
   ;; read-x. The ) is not read.
@@ -228,8 +254,13 @@
          (let* ([unit (field rd head read-unit-atom)]
                 [module (field rd head read-unit-atom)]
                 [flags (field rd head read-flags)]
-                [deps (list-field rd head read-dep)]
-                [exports (list-field rd head read-export)]
+                [deps (ascending-list-field
+                       rd head read-dep dep<?
+                       "the DEPs must be strictly ascending by (unit, module)")]
+                [exports
+                 (ascending-list-field
+                  rd head read-export export<?
+                  "the EXPORTs must be strictly ascending by (unit, module, occ, ns)")]
                 [externals? (field rd head read-bool-atom)])
            (end! rd head)
            (core:make-header unit module flags deps exports externals?))]
@@ -242,10 +273,17 @@
       (case head
         [(flags)
          (let* ([level (field rd head read-int-atom)]
-                [on (list-field rd head read-string-atom)]
-                [off (list-field rd head read-string-atom)])
+                [on (ascending-list-field rd head read-string-atom string<?
+                                          "the ON flags must be strictly ascending")]
+                [off (ascending-list-field rd head read-string-atom string<?
+                                           "the OFF flags must be strictly ascending")])
            (end! rd head)
            (unless (<= 0 level 2) (fail! cur col "the level must be 0, 1 or 2"))
+           ;; Quadratic, but the lists have 13 flags in all.
+           (let ([both (find (lambda (f) (exists (lambda (g) (string=? f g)) on))
+                             off)])
+             (when both
+               (fail! cur col (format "the flag ~a is both ON and OFF" both))))
            (core:make-flags level on off))]
         [else (fail! cur col (bad-head "FLAGS" head))])))
 
@@ -268,10 +306,43 @@
       (case head
         [(export)
          (let* ([ns (field rd head read-ns)]
-                [name (field rd head read-name)])
+                [name (e-field rd head "an EXPORT NAME must be an e name")])
            (end! rd head)
            (core:make-export ns name))]
         [else (fail! cur col (bad-head "an EXPORT" head))])))
+
+  ;; Is DEP a before DEP b, by (unit, module)?
+  (define (dep<? a b)
+    (match a
+      [(core:dep au am)
+       (match b
+         [(core:dep bu bm)
+          (or (string<? au bu) (and (string=? au bu) (string<? am bm)))])]))
+
+  ;; The rank of an NS in grammar order, for export<?.
+  (define (ns-rank ns)
+    (match ns
+      [(core:nsvar) 0]
+      [(core:nsdata) 1]
+      [(core:nstc) 2]
+      [(core:nsfield) 3]))
+
+  ;; Is EXPORT a before EXPORT b, by (unit, module, occ, ns)? Both NAMEs
+  ;; are e names (read-export checks).
+  (define (export<? a b)
+    (match a
+      [(core:export ans (core:e au am ao))
+       (match b
+         [(core:export bns (core:e bu bm bo))
+          (cond
+            [(not (string=? au bu)) (string<? au bu)]
+            [(not (string=? am bm)) (string<? am bm)]
+            [(not (string=? ao bo)) (string<? ao bo)]
+            [else (< (ns-rank ans) (ns-rank bns))])]
+         [(core:export _ (core:l _ _))
+          (error 'export<? "an EXPORT NAME is not an e name" b)])]
+      [(core:export _ (core:l _ _))
+       (error 'export<? "an EXPORT NAME is not an e name" a)]))
 
   (define (read-ns rd)
     (let* ([cur (rd-cur rd)]
