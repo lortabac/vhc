@@ -23,11 +23,12 @@ import GHC.Core
   , collectBinders
   , isOrphan
   )
-import GHC.Core.DataCon (dataConName)
+import GHC.Core.DataCon (DataCon, dataConName, dataConTyCon, dataConWorkId)
 import GHC.Core.FVs (exprFreeVars)
 import GHC.Core.Predicate (scopedSort)
 import GHC.Core.Subst (Subst, extendCvSubst, extendTvSubst, mkEmptySubst, substExpr)
 import GHC.Core.TyCo.FVs (tyCoVarsOfCo, tyCoVarsOfType)
+import GHC.Core.TyCon (isUnboxedSumTyCon, isUnboxedTupleTyCon)
 import GHC.Core.Utils (stripTicksE)
 import GHC.Data.FastString (unpackFS)
 import GHC.Types.Basic
@@ -58,12 +59,15 @@ import VHC.Export.Conv
   ( CapiTable
   , Conv
   , Env (envCapi, envTop)
+  , Result
   , bind
+  , collect
   , convError
   , countJoin
   , freshKey
   , liftEither
   , lookupLocal
+  , referId
   , runConv
   , topEnv
   )
@@ -73,7 +77,7 @@ import VHC.Export.Names (TopNames, externalName, isDropped, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
 import VHC.Export.Sexp (decimal)
 import VHC.Export.Store (ImpSpec (..))
-import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType)
+import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType, referConTyCon)
 
 {- Note [Local serials in the plugin]
 
@@ -244,16 +248,13 @@ dropTicks :: CoreExpr -> CoreExpr
 dropTicks = stripTicksE (const True)
 
 -- | The bindings section: one entry per binding of mg_binds, in order.
--- Also returns the number of join points demoted in the module. Only
--- bindings can hold a capi call, so only they get the capi targets.
-convertBinds :: TopNames -> CapiTable -> [CoreBind] -> Either String ([Core.Bind], Int)
-convertBinds top capi binds = do
-  rs <- traverse (convertBind top capi) binds
-  pure (map fst rs, sum (map snd rs))
+-- Only bindings can hold a capi call, so only they get the capi
+-- targets.
+convertBinds :: TopNames -> CapiTable -> [CoreBind] -> Either String (Result [Core.Bind])
+convertBinds top capi binds = collect <$> traverse (convertBind top capi) binds
 
--- | One top-level binding and its join count. Keys start at 0 per
--- entry.
-convertBind :: TopNames -> CapiTable -> CoreBind -> Either String (Core.Bind, Int)
+-- | One top-level binding. Keys start at 0 per entry.
+convertBind :: TopNames -> CapiTable -> CoreBind -> Either String (Result Core.Bind)
 convertBind top capi (NonRec v rhs) = do
   (n, occ) <- topName top v
   runConv $ do
@@ -373,6 +374,7 @@ convertUnfolding env unf = case unf of
   DFunUnfolding {df_bndrs = bs, df_con = dc, df_args = args} -> do
     (env', bs') <- convertBndrs env bs
     n <- liftEither env (externalName (dataConName dc))
+    referConTyCon env dc
     Core.DFun bs' n <$> traverse (convertArg env' . dropTicks) args
 
 -- | GUIDANCE of an unfolding.
@@ -391,9 +393,10 @@ binderRules v = filter keep (idCoreRules v)
     keep BuiltinRule {} = not (isClassOpId v)
     keep Rule {} = True
 
--- | A rule entry and its join count (Note [Rules]). Just v for a rule
--- on top-level binder v, Nothing for one of mg_rules.
-convertRule :: TopNames -> Maybe Var -> CoreRule -> Either String (Core.Rule, Int)
+-- | A rule entry (Note [Rules]). Just v for a rule on top-level binder
+-- v, Nothing for one of mg_rules. HEAD is no reference (Note
+-- [Externals] in VHC.Export.Extern).
+convertRule :: TopNames -> Maybe Var -> CoreRule -> Either String (Result Core.Rule)
 convertRule top mv r = case r of
   BuiltinRule {} -> Left (who ++ ": a built-in rule is not exported")
   Rule {} -> do
@@ -415,9 +418,10 @@ convertRule top mv r = case r of
         | otherwise -> fst <$> topName top v
       Nothing -> externalName (ru_fn r)
 
--- | A spec request and its join count (Note [Specialisation
--- requests]). NAME is the copy's name. Keys start at 0.
-convertSpecReq :: TopNames -> Core.Name -> ImpSpec -> Either String (Core.SpecReq, Int)
+-- | A spec request (Note [Specialisation requests]). NAME is the
+-- copy's name. Keys start at 0. HEAD is no reference: the call has
+-- the function as a var.
+convertSpecReq :: TopNames -> Core.Name -> ImpSpec -> Either String (Result Core.SpecReq)
 convertSpecReq top name sp
   | Just _ <- lookupTop top fn =
       Left (who ++ ": internal: the function is a binder of this module")
@@ -516,21 +520,39 @@ convertArg env e = convertExpr env e
 convertAlt :: Env -> Alt Var -> Conv Core.Alt
 convertAlt env (Alt con vs rhs) = do
   con' <- case con of
-    DataAlt dc -> Core.ACon <$> liftEither env (externalName (dataConName dc))
+    DataAlt dc -> do
+      referAltCon env dc
+      Core.ACon <$> liftEither env (externalName (dataConName dc))
     LitAlt l -> Core.ALit <$> convertLiteral env l
     DEFAULT -> pure Core.Default
   (env', bs) <- convertBndrs env vs
   Core.Alt con' bs <$> convertExpr env' rhs
 
+-- | The tycon of an acon's constructor. For an unboxed tuple or sum
+-- also its worker: Lint 1 counts the binders by the worker extid's
+-- type (Note [Externals] in VHC.Export.Extern).
+referAltCon :: Env -> DataCon -> Conv ()
+referAltCon env dc = do
+  referConTyCon env dc
+  let tc = dataConTyCon dc
+      w = dataConWorkId dc
+  when (isUnboxedTupleTyCon tc || isUnboxedSumTyCon tc) $ do
+    n <- liftEither env (externalName (varName w))
+    referId n w
+
 -- | A variable occurrence: a local in scope, a top-level binder of
--- this module, or an imported (or implicit) name.
+-- this module, or an imported (or implicit) name. The last is
+-- recorded, of this module or not.
 convertVar :: Env -> Var -> Conv Core.Name
 convertVar env v
   | isTyVar v = convError env ("internal: type variable as a term: " ++ occ)
   | isCoVar v = convError env ("coercion variable as a term: " ++ occ)
   | Just k <- lookupLocal env v = pure (Core.L occ k)
   | Just n <- lookupTop (envTop env) v = pure n
-  | Just _ <- nameModule_maybe (varName v) = liftEither env (externalName (varName v))
+  | Just _ <- nameModule_maybe (varName v) = do
+      n <- liftEither env (externalName (varName v))
+      referId n v
+      pure n
   | isDropped (envTop env) v =
       convError env (occ ++ ": GHC's copy for an imported SPECIALISE (not exported)")
   | otherwise = convError env ("local variable with no binder in scope: " ++ occ)

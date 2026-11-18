@@ -1,6 +1,7 @@
 -- | The plugin. Load it with
--- -fplugin-library=PATH;vhc-export;VHC.Export.Plugin;["OUTDIR"]
--- or ["OUTDIR","verbose"].
+-- -fplugin-library=PATH;vhc-export;VHC.Export.Plugin;["OUTDIR"],
+-- with "externals" and "verbose" after OUTDIR, in any order:
+-- ["OUTDIR","externals","verbose"].
 module VHC.Export.Plugin
   ( plugin
   ) where
@@ -84,17 +85,22 @@ plugin =
 -- | Plugin options.
 data Options = Options
   { optOutDir :: FilePath
+  , optExternals :: Bool -- ^ Write the externals section.
   , optVerbose :: Bool -- ^ Print the join count of each module.
   }
 
--- | [OUTDIR, "verbose"?]. Each option at most once.
+-- | [OUTDIR, "externals"?, "verbose"?]. The options after OUTDIR come
+-- in any order, each at most once.
 parseOptions :: [CommandLineOption] -> Either String Options
 parseOptions [] = Left "no output directory (first plugin argument)"
 parseOptions ("" : _) = Left "no output directory (first plugin argument)"
-parseOptions (dir : rest) = foldM addOption (Options dir False) rest
+parseOptions (dir : rest) = foldM addOption (Options dir False False) rest
 
 -- | Adds one option after OUTDIR.
 addOption :: Options -> CommandLineOption -> Either String Options
+addOption opts "externals"
+  | optExternals opts = Left "duplicate option: externals"
+  | otherwise = Right opts {optExternals = True}
 addOption opts "verbose"
   | optVerbose opts = Left "duplicate option: verbose"
   | otherwise = Right opts {optVerbose = True}
@@ -224,7 +230,8 @@ export opts guts = do
       liftIO . failModule $
         "no typecheck data for this module (typeCheckResultAction did not run)"
   dflags <- getDynFlags
-  (file, joins) <- either (liftIO . failModule) pure (moduleFile dflags info guts)
+  (file, joins) <-
+    either (liftIO . failModule) pure (moduleFile (optExternals opts) dflags info guts)
   entries <- either (liftIO . failModule) pure (printFile file)
   liftIO (writeVcore path entries)
   -- One builder, so the line is written in one go even when stderr

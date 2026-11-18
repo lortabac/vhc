@@ -3,6 +3,7 @@ module VHC.Export.Names
   ( moduleKey
   , occString
   , externalName
+  , Key3
   , varOcc
   , TopNames
   , topNames
@@ -67,6 +68,10 @@ externalName n = case nameModule_maybe n of
   Nothing -> Left ("name with no module: " ++ occ)
   where
     occ = occString (nameOccName n)
+
+-- | An e name as (unit, module, occ). As a Map key it sorts as the
+-- spec wants: String order is code-point order.
+type Key3 = (String, String, String)
 
 -- | The occ of a local variable, plain (Note [Field names]).
 varOcc :: Var -> String

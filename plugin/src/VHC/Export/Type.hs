@@ -8,13 +8,20 @@ module VHC.Export.Type
   , convertMult
   , convertRole
   , codePoint
+  , referConTyCon
   ) where
 
 import Data.Char (ord)
 
 import GHC.Core.Coercion (coercionKind, coercionRole)
+import GHC.Core.DataCon (DataCon, dataConTyCon)
 import GHC.Core.TyCo.Rep (Coercion, TyLit (..), Type (..))
-import GHC.Core.TyCon (isPromotedDataCon, isTypeSynonymTyCon, tyConName)
+import GHC.Core.TyCon
+  ( isPromotedDataCon
+  , isPromotedDataCon_maybe
+  , isTypeSynonymTyCon
+  , tyConName
+  )
 import GHC.Core.Type (expandTypeSynonyms, isManyTy, isOneTy)
 import GHC.Data.FastString (unpackFS)
 import GHC.Data.Pair (Pair (..))
@@ -22,7 +29,16 @@ import GHC.Types.Var (FunTyFlag (..), Var, VarBndr (..), isCoVar, varType)
 import Language.Haskell.Syntax.Basic (Role (..))
 import Language.Haskell.Syntax.Specificity (ForAllTyFlag (..))
 
-import VHC.Export.Conv (Conv, Env, bind, convError, freshKey, liftEither, lookupLocal)
+import VHC.Export.Conv
+  ( Conv
+  , Env
+  , bind
+  , convError
+  , freshKey
+  , liftEither
+  , lookupLocal
+  , referTyCon
+  )
 import qualified VHC.Export.Core as Core
 import VHC.Export.Names (externalName, varOcc)
 import VHC.Export.Sexp (decimal)
@@ -43,6 +59,10 @@ go env ty = case ty of
     | isTypeSynonymTyCon tc -> convError env "internal: type synonym left after expansion"
     | otherwise -> do
         n <- liftEither env (externalName (tyConName tc))
+        -- A tprom needs the declaration that holds the constructor.
+        case isPromotedDataCon_maybe tc of
+          Just dc -> referConTyCon env dc
+          Nothing -> referTyCon n tc
         args <- traverse (go env) tys
         pure ((if isPromotedDataCon tc then Core.TyProm else Core.TyCon) n args)
   FunTy af w a r -> do
@@ -56,6 +76,15 @@ go env ty = case ty of
   LitTy (CharTyLit c) -> Core.TyChar <$> codePoint env c
   CastTy t co -> Core.TyCast <$> go env t <*> convertCo env co
   CoercionTy co -> Core.TyCo <$> convertCo env co
+
+-- | Records the tycon of a constructor: the declaration that holds it
+-- (a data instance's R: tycon for its constructors).
+referConTyCon :: Env -> DataCon -> Conv ()
+referConTyCon env dc = do
+  n <- liftEither env (externalName (tyConName tc))
+  referTyCon n tc
+  where
+    tc = dataConTyCon dc
 
 -- | MULT of an arrow or a field.
 convertMult :: Env -> Type -> Conv Core.Mult

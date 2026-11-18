@@ -27,14 +27,6 @@
 (define (delete-if-there! path)
   (when (file-exists? path) (delete-file path)))
 
-;; Every datum in path.
-(define (read-all path)
-  (call-with-input-file path
-    (lambda (p)
-      (let loop ([acc '()])
-        (let ([d (read p)])
-          (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
-
 ;; The second datum in path: the header.
 (define (second-datum path)
   (let ([ds (read-all path)])
@@ -97,8 +89,58 @@
                         " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
                         " \"TrNameS\"))"
                         " (lit (string #vu8(72 101 108 108 111))))))"))
-                (slurp vcore)))
+                (slurp vcore))
+  ;; Without the option: EXTERNALS is #f and there are no externals.
+  (let ([h (second-datum vcore)])
+    (check-equal! "no externals: EXTERNALS is #f" #f (and (pair? h) (list-ref h 6))))
+  (check! "no externals: no extid or extdecl line"
+          (not (exists (lambda (l) (or (starts-with? l "(extid ")
+                                       (starts-with? l "(extdecl ")))
+                       (split-lines (slurp vcore))))))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
+
+;;; Externals
+
+;; Hello again, with the option. The file is the same, apart from
+;; EXTERNALS and the new lines. The lists are what Hello names: the
+;; vars, then the tycons closed under naming (spec 6.1, Externals).
+(define ext-vcore (string-append out "/ext/main/Hello.vcore"))
+(delete-if-there! ext-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run hello (string-append "[\"" out "/ext\",\"externals\"]")
+                       "-c -fforce-recomp")])
+  (check-equal! "externals: exits 0" 0 status))
+(check! "externals: writes the .vcore" (file-exists? ext-vcore))
+(when (and (file-exists? ext-vcore) (file-exists? vcore))
+  (let* ([ext-line? (lambda (l) (or (starts-with? l "(extid ")
+                                    (starts-with? l "(extdecl ")))]
+         [plain (split-lines (slurp vcore))]
+         [with (split-lines (slurp ext-vcore))]
+         [rest (filter (lambda (l) (not (ext-line? l))) with)]
+         [ds (read-all ext-vcore)]
+         [occ-of (lambda (name) (string-append (caddr name) "." (cadddr name)))])
+    (check! "externals: the header ends #t)"
+            (and (pair? (cdr with)) (contains? (cadr with) " #t)")
+                 (not (contains? (cadr with) " #f)"))))
+    (check! "externals: some extid" (exists (lambda (l) (starts-with? l "(extid ")) with))
+    (check-equal! "externals: the other lines are the same, apart from line 2"
+                  (cons (car plain) (cddr plain))
+                  (if (pair? rest) (cons (car rest) (cddr rest)) '()))
+    (check-equal! "externals: the extids"
+                  '(("GHC.Internal.CString.unpackCString#" . vanilla)
+                    ("GHC.Internal.Types.Module" . worker)
+                    ("GHC.Internal.Types.TrNameS" . worker))
+                  (map (lambda (d) (cons (occ-of (cadr d)) (list-ref d 4)))
+                       (filter (lambda (d) (eq? (car d) 'extid)) ds)))
+    (check-equal! "externals: the extdecls"
+                  '("GHC.Internal.Prim.Addr#" "GHC.Internal.Prim.Char#"
+                    "GHC.Internal.Prim.TYPE" "GHC.Internal.Types.Char"
+                    "GHC.Internal.Types.Levity" "GHC.Internal.Types.List"
+                    "GHC.Internal.Types.Module" "GHC.Internal.Types.RuntimeRep"
+                    "GHC.Internal.Types.TrName" "GHC.Internal.Types.VecCount"
+                    "GHC.Internal.Types.VecElem")
+                  (map (lambda (d) (occ-of (cadr (cadr d))))
+                       (filter (lambda (d) (eq? (car d) 'extdecl)) ds)))))
 
 ;;; Recompile
 
@@ -184,7 +226,8 @@
 ;;; Determinism
 
 ;; Other uniques must give the same bytes: no output order may come
-;; from a Unique (spec 6.1, Names). Each module is compiled three
+;; from a Unique (spec 6.1, Names). The externals are on, so their
+;; sort is checked too. Each module is compiled three
 ;; times: with GHC's uniques, with shifted ones, and with uniques that
 ;; count down, which flips their order (as GHC's own test determ004).
 ;; A positive increment may keep the order of the fresh uniques, so
@@ -219,7 +262,7 @@
      (let ([store (string-append out "/" dir "/" name)])
        (let-values ([(status stdout stderr)
                      (ghc-run (string-append "tests/core/hs/" name ".hs")
-                              (string-append "[\"" store "\"]")
+                              (string-append "[\"" store "\",\"externals\"]")
                               (string-append det-mode flags))])
          (check-equal! (string-append name " " dir ": exits 0") 0 status)
          store)))
@@ -246,7 +289,7 @@
          files))
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict" "Families" "Facts" "ImpSpec" "FFI"))
+   "DeclsStrict" "Families" "Facts" "ImpSpec" "FFI" "Ext"))
 
 ;;; Ticks
 
@@ -457,6 +500,23 @@
              (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
                             " is not known"))))
 
+;; AbsBoot.Use sees AbsBoot's T through the hs-boot file, as an
+;; abstract tycon: it has no declaration for the externals (spec 14).
+;; --make, so the boot is compiled first.
+(let ([text (string-append "vhc-export: AbsBoot.Use: extdecl of AbsBoot: T: an"
+                           " abstract type constructor (from an hs-boot file)"
+                           " is not exported")])
+  (let-values ([(status stdout stderr)
+                (run-capture
+                 (ghc-command "tests/core/plugin-fail/AbsBoot.hs"
+                              (string-append "[\"" out "\",\"externals\"]")
+                              (string-append "--make -no-link -itests/core/plugin-fail"
+                                             " -fforce-recomp -O1")))])
+    (check! "AbsBoot: fails" (not (= 0 status)))
+    (check! "AbsBoot: says why" (contains? stderr text))
+    (unless (contains? stderr text)
+      (printf "AbsBoot stderr:\n~a" stderr))))
+
 ;;; --make -j2
 
 ;; Two modules typechecked in parallel: each Core pass finds its own
@@ -527,6 +587,33 @@
   (check! "verbose twice fails" (not (= 0 status)))
   (check! "verbose twice says so"
           (contains? stderr "vhc-export: duplicate option: verbose")))
+
+(let-values ([(status stdout stderr)
+              (run-capture
+               (ghc-command hello
+                            (string-append "[\"" out "\",\"externals\",\"externals\"]")
+                            "-c -fforce-recomp"))])
+  (check! "externals twice fails" (not (= 0 status)))
+  (check! "externals twice says so"
+          (contains? stderr "vhc-export: duplicate option: externals")))
+
+;; Both options, in either order: the verbose line and EXTERNALS #t.
+(for-each
+ (lambda (test)
+   (let ([dir (string-append out "/" (car test))] [opts (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (ghc-run hello (string-append "[\"" dir "\"," opts "]")
+                            "-c -fforce-recomp")])
+       (check-equal! (string-append opts ": exits 0") 0 status)
+       (check! (string-append opts ": the verbose line")
+               (contains? stderr "vhc-export: Hello: 0 join points demoted"))
+       (let ([path (string-append dir "/main/Hello.vcore")])
+         (check-equal! (string-append opts ": EXTERNALS is #t") #t
+                       (and (file-exists? path)
+                            (let ([h (second-datum path)])
+                              (and (pair? h) (list-ref h 6)))))))))
+ '(("opt-ev" . "\"externals\",\"verbose\"")
+   ("opt-ve" . "\"verbose\",\"externals\"")))
 
 ;;; Pass order
 

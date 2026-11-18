@@ -22,6 +22,10 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   checks the message; `export.ss` does not look here. VecRep, RepPoly
   (a representation-polymorphic newtype) and LocalSpec (a SPECIALISE
   on a `where` function, so a rule on a local binder) stay errors.
+  AbsBoot is an import cycle through `AbsBoot.hs-boot`: `AbsBoot/Use`
+  sees the boot's abstract `T`, which has no declaration for the
+  externals (spec §14 item 20). It is compiled with `--make` and the
+  `externals` option.
 
 ## Fixtures
 
@@ -43,6 +47,15 @@ A short note each. The per-construct table comes at the end of S04.
 - `Decls0` (-O0): the data types of Decls, at -O0. No field is
   `unpacked`.
 - `DeclsStrict`: StrictData, and a `~` field.
+- `Ext` (-O1): the externals section (D167). From the helper
+  `Ext/Lib` it uses a newtype through `coerce` (its axiom comes too),
+  a closed family in a signature (its axiom too), a match on a data
+  instance (`R:DFInt`, no `D:R:` axiom), a promoted constructor, a
+  record selector, a class method (the class and its superclass come,
+  the associated family does not), an instance and a constructor. Also
+  a case on an unboxed sum with a primop, a foreign export whose TYPE
+  alone names `Double`, and an instance of a Lib family that only its
+  axiom names. `export.ss` checks these lines.
 - `FFI` (-O1): foreign declarations (D169). ccall imports with each
   safety, one with a header (HEADER is `#f`), a stdcall one (printed
   `ccall`), capi function and `value` imports, `&sym` imports (a
@@ -119,6 +132,11 @@ No fixture imports `A/B` (a helper with a dotted module name). Only
 `plugin.ss` compiles it, so it has no golden.
 
 ## What the test does
+
+The plugin always runs with the `externals` option (D162), so every
+golden has the externals section. `tests/unit/externals.ss` checks it
+on every golden, as a small Lint 1 scoping run: every name that needs
+a declaration or an `extid` has one, and nothing more is there.
 
 For each fixture it runs GHC with the plugin (`--make`, no link) and
 compares every `.vcore` the compile wrote, helpers included, with the

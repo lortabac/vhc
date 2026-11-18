@@ -1,8 +1,8 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions, bindings, type declarations, rules, spec requests and
--- foreign declarations. One constructor per schema constructor, fields
--- in the same order. Externals are not here yet.
+-- expressions, bindings, type declarations, externals, rules, spec
+-- requests and foreign declarations. One constructor per schema
+-- constructor, fields in the same order.
 module VHC.Export.Core
   ( File (..)
   , Entry (..)
@@ -50,6 +50,8 @@ module VHC.Export.Core
   , Str (..)
   , ImplBang (..)
   , Branch (..)
+  , ExtId (..)
+  , IdKind (..)
   , Rule (..)
   , SpecReq (..)
   , FExport (..)
@@ -64,10 +66,13 @@ data File = File
   , fileEntries :: [Entry] -- ^ In spec 6.1's file order: VHC.Export.Module builds it.
   }
 
--- | An entry after the header: a declaration (an axiom too), a
--- top-level binding, a rule, a spec request or a foreign declaration.
+-- | An entry after the header: a declaration (an axiom too), an
+-- external, a top-level binding, a rule, a spec request or a foreign
+-- declaration.
 data Entry
   = EDecl Decl
+  | EExtId ExtId
+  | EExtDecl Decl
   | EBind Bind
   | ERule Rule
   | ESpec SpecReq
@@ -290,6 +295,12 @@ data ImplBang = ILazy | IStrict | IUnpacked
 
 -- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
 data Branch = Branch [Bndr] [Bndr] [Bndr] [Type] Type [Int]
+
+-- | (extid NAME TYPE REP IDKIND).
+data ExtId = ExtId Name Type Rep IdKind
+
+-- | IDKIND of an extid.
+data IdKind = Vanilla | Worker | PrimOp | ClassOp
 
 -- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
 data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool

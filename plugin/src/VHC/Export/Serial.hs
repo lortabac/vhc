@@ -24,6 +24,7 @@ import VHC.Export.Core
   , Def (..)
   , Entry (..)
   , Expr (..)
+  , ExtId (..)
   , FExport (..)
   , FWrapper (..)
   , Field (..)
@@ -79,6 +80,8 @@ entrySerials e = do
 -- | An entry.
 entryEvents :: Entry -> [Event] -> [Event]
 entryEvents (EDecl d) = declEvents d
+entryEvents (EExtId (ExtId n t _ _)) = refName n . typeEvents t
+entryEvents (EExtDecl d) = declEvents d
 entryEvents (EBind b) = bindEvents b
 entryEvents (ERule r) = ruleEvents r
 entryEvents (ESpec r) = specReqEvents r

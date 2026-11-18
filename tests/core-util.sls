@@ -35,9 +35,10 @@
   (define (vhc-core args)
     (run-capture (string-append (scheme-bin) " --script bin/vhc-core " args)))
 
-  ;; The plugin's argument list for a fixture, in Haskell syntax.
+  ;; The plugin's argument list for a fixture, in Haskell syntax. The
+  ;; externals are always written for the fixtures (D162).
   (define (plugin-options name)
-    (string-append "[\"" export-dir "/out/" name "\"]"))
+    (string-append "[\"" export-dir "/out/" name "\",\"externals\"]"))
 
   ;; The -fplugin-library flag with the given option list (Haskell
   ;; syntax), quoted for sh. GHC dlopens the path, so it is absolute.

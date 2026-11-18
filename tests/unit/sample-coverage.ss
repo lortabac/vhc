@@ -23,16 +23,6 @@
                   (filter (lambda (f) (ends-with? f ".sls"))
                           (directory-list sample-dir)))))
 
-;; Every datum in a file.
-(define (read-all path)
-  (call-with-input-file path
-    (lambda (p)
-      (let loop ([acc '()])
-        (let ([x (read p)])
-          (if (eof-object? x)
-              (reverse acc)
-              (loop (cons x acc))))))))
-
 ;; ((file . forms) ...).
 (define corpus (map (lambda (f) (cons f (read-all f))) sample-files))
 

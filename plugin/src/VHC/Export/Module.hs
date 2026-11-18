@@ -25,21 +25,23 @@ import GHC.Unit.Module.ModGuts
   ( ModGuts (mg_binds, mg_fam_insts, mg_module, mg_rules, mg_tcs)
   )
 
+import VHC.Export.Conv (Result (..), collect)
 import VHC.Export.Core (Entry (..), File (..))
 import VHC.Export.Decl (convertTyCons)
 import VHC.Export.Expr (binderRules, convertBinds, convertRule, convertSpecReq)
+import VHC.Export.Extern (externals)
 import VHC.Export.Foreign (capiTargets, fexportEntries, fwrapperEntries)
 import VHC.Export.Header (moduleHeader)
 import VHC.Export.Implicit (implicitBinds)
-import VHC.Export.Names (specCopyNames, topNames, varOcc)
+import VHC.Export.Names (moduleKey, specCopyNames, topNames, varOcc)
 import VHC.Export.Store (ImpSpec (..), TcInfo (..))
 
 -- | The file of a module: the header, the declarations, the axioms,
--- the bindings (the implicit ones first), the rules, the spec
--- requests, the fexports and the fwrappers, in spec 6.1's order. Also
--- returns the number of join points demoted.
-moduleFile :: DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
-moduleFile dflags info guts = do
+-- the externals (with ext), the bindings (the implicit ones first),
+-- the rules, the spec requests, the fexports and the fwrappers, in
+-- spec 6.1's order. Also returns the number of join points demoted.
+moduleFile :: Bool -> DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
+moduleFile ext dflags info guts = do
   let fns = map isFn (tcImpSpecs info)
   -- Before topNames, so GHC's copy does not take the occ of ours.
   (dropped, ownBinds, mgRules) <- ghcSpecCopies fns (mg_binds guts) (mg_rules guts)
@@ -50,33 +52,40 @@ moduleFile dflags info guts = do
   -- Names before the header, so a duplicate binder is reported before
   -- the export check.
   top <- topNames (mg_module guts) dropped allBinds
-  header <- moduleHeader dflags info guts
-  (decls, axioms) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
+  header <- moduleHeader ext dflags info guts
+  (decls, axioms, declRefs) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
   capi <- capiTargets (tcFords info) allBinds
-  (binds, joins) <- convertBinds top capi allBinds
+  binds <- convertBinds top capi allBinds
   -- The rules of each top-level binder in binding order, then
   -- mg_rules (spec 6.1, Files).
   rules <-
-    sequence $
-      [ convertRule top (Just v) r
-      | v <- bindersOfBinds allBinds
-      , r <- binderRules v
-      ]
-        ++ map (convertRule top Nothing) mgRules
+    collect <$> sequence
+      ( [ convertRule top (Just v) r
+        | v <- bindersOfBinds allBinds
+        , r <- binderRules v
+        ]
+          ++ map (convertRule top Nothing) mgRules
+      )
   let copyNames = specCopyNames (mg_module guts) top fns
-  specs <- sequence (zipWith (convertSpecReq top) copyNames (tcImpSpecs info))
+  specs <- collect <$> sequence (zipWith (convertSpecReq top) copyNames (tcImpSpecs info))
   fexps <- fexportEntries top (tcFords info)
   fwraps <- fwrapperEntries top allBinds (tcFords info)
+  let refs =
+        declRefs <> resRefs binds <> resRefs rules <> resRefs specs <> resRefs fexps
+          <> resRefs fwraps
+  (extIds, extDecls) <- externals (moduleKey (mg_module guts)) ext decls refs
   let entries =
         map EDecl decls
           ++ map EDecl axioms
-          ++ map EBind binds
-          ++ map (ERule . fst) rules
-          ++ map (ESpec . fst) specs
-          ++ map EFExport fexps
-          ++ map EFWrapper fwraps
-      joins' = joins + sum (map snd rules) + sum (map snd specs)
-  pure (File {fileHeader = header, fileEntries = entries}, joins')
+          ++ map EExtId extIds
+          ++ map EExtDecl extDecls
+          ++ map EBind (resValue binds)
+          ++ map ERule (resValue rules)
+          ++ map ESpec (resValue specs)
+          ++ map EFExport (resValue fexps)
+          ++ map EFWrapper (resValue fwraps)
+      joins = resJoins binds + resJoins rules + resJoins specs
+  pure (File {fileHeader = header, fileEntries = entries}, joins)
 
 -- | GHC's copies for the imported SPECIALISE pragmas (Note
 -- [Specialisation requests] in VHC.Export.Expr), found by shape, not by

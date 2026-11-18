@@ -150,9 +150,10 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "FFI" "Facts"
-                "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits" "Main"
-                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps" "Types")
+              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext" "FFI"
+                "Facts" "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits"
+                "Main" "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps"
+                "Types")
               fixtures)
 
 (for-each
@@ -274,11 +275,19 @@
   (let ([n (string-length str)] [m (string-length suffix)])
     (and (>= n m) (string=? (substring str (- n m) n) suffix))))
 
+;; The text without the extdecl lines: base's declarations have
+;; unpacked fields of their own.
+(define (own-text text)
+  (apply string-append
+         (map (lambda (l) (string-append l "\n"))
+              (filter (lambda (l) (not (starts-with? l "(extdecl ")))
+                      (split-lines text)))))
+
 ;; At -O1 GHC unpacks small strict fields; at -O0 it unpacks nothing.
 ;; The lines of the two unary classes end in #t). A wrapper's pragma is
 ;; active in the final phase. The unary selector u applies itself.
-(let ([decls (mode-text "Decls")]
-      [decls0 (mode-text "Decls0")])
+(let ([decls (own-text (mode-text "Decls"))]
+      [decls0 (own-text (mode-text "Decls0"))])
   (check! "Decls: has the output" (> (string-length decls) 0))
   (check! "Decls0: has the output" (> (string-length decls0) 0))
   (check! "Decls: some field unpacked" (contains? decls " unpacked "))
@@ -450,6 +459,67 @@
                     (and (starts-with? l "(nonrec ") (contains? l wrapper-label)))
                   lines))
   (check! "FFI: bindings, then fexports, then fwrappers" in-order?))
+
+;;; Ext
+
+;; Is there an extdecl (HEAD (e UNIT MODULE OCC) …) line?
+(define (has-extdecl? lines head unit module occ)
+  (let ([prefix (string-append "(extdecl (" head " (e \"" unit "\" \"" module "\" \""
+                               occ "\") ")])
+    (exists (lambda (l) (starts-with? l prefix)) lines)))
+
+;; The extid line of the e name, or #f.
+(define (extid-line lines unit module occ)
+  (let ([prefix (string-append "(extid (e \"" unit "\" \"" module "\" \"" occ "\") ")])
+    (find (lambda (l) (starts-with? l prefix)) lines)))
+
+;; What Ext uses from Ext.Lib is declared, with the axioms that go with
+;; it, and nothing that is not named: no associated family, no
+;; instance axiom (spec 6.1, Externals).
+(let* ([lines (split-lines (mode-text "Ext"))]
+       [decl? (lambda (head occ) (has-extdecl? lines head "main" "Ext.Lib" occ))]
+       [ends (lambda (unit module occ suffix)
+               (let ([l (extid-line lines unit module occ)])
+                 (and l (ends-with? l suffix))))])
+  (check! "Ext: has the output" (pair? lines))
+  (check! "Ext: the header says #t"
+          (and (pair? (cdr lines)) (ends-with? (cadr lines) " #t)")))
+  (check! "Ext: newtype Age" (decl? "newtype" "Age"))
+  (check! "Ext: its axiom N:Age" (decl? "axiom" "N:Age"))
+  (check! "Ext: family Pick" (decl? "family" "Pick"))
+  (check! "Ext: its axiom D:R:Pick" (decl? "axiom" "D:R:Pick"))
+  (check! "Ext: data family DF" (decl? "family" "DF"))
+  (check! "Ext: its instance R:DFInt" (decl? "data" "R:DFInt"))
+  (check! "Ext: no instance axiom D:R:DFInt0"
+          (not (exists (lambda (l) (contains? l "\"D:R:DFInt0\"")) lines)))
+  (check! "Ext: Color, for the tprom" (decl? "data" "Color"))
+  (check! "Ext: a tprom of Red"
+          (exists (lambda (l) (contains? l "(tprom (e \"main\" \"Ext.Lib\" \"Red\"))"))
+                  lines))
+  (check! "Ext: class Named" (decl? "class" "Named"))
+  (check! "Ext: its superclass Show"
+          (has-extdecl? lines "class" "ghc-internal" "GHC.Internal.Show" "Show"))
+  (check! "Ext: no associated family Tag"
+          (not (exists (lambda (l) (contains? l "\"Ext.Lib\" \"Tag\"")) lines)))
+  (check! "Ext: no Tag instance axiom"
+          (not (exists (lambda (l) (contains? l "\"D:R:TagBool")) lines)))
+  (check! "Ext: data P" (decl? "data" "P"))
+  (check! "Ext: the selector is vanilla"
+          (ends "main" "Ext.Lib" "$fld:P:px" " lifted vanilla)"))
+  (check! "Ext: name is a classop" (ends "main" "Ext.Lib" "name" " lifted classop)"))
+  (check! "Ext: the dfun is vanilla"
+          (ends "main" "Ext.Lib" "$fNamedBool" " lifted vanilla)"))
+  (check! "Ext: P's worker" (ends "main" "Ext.Lib" "P" " lifted worker)"))
+  (check! "Ext: +# is a primop"
+          (ends "ghc-internal" "GHC.Internal.Prim" "+#" " lifted primop)"))
+  (check! "Ext: the unboxed sum's workers"
+          (and (ends "ghc-internal" "GHC.Internal.Types" "(# _| #)" " lifted worker)")
+               (ends "ghc-internal" "GHC.Internal.Types" "(# |_ #)" " lifted worker)")))
+  (check! "Ext: Double, named by the fexport TYPE only"
+          (has-extdecl? lines "data" "ghc-internal" "GHC.Internal.Types" "Double"))
+  (check! "Ext: Slot, named by an axiom only" (decl? "family" "Slot"))
+  (check! "Ext: Sum2# is a prim"
+          (has-extdecl? lines "prim" "ghc-internal" "GHC.Internal.Types" "Sum2#")))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

@@ -44,6 +44,8 @@ import VHC.Export.Conv
   , CapiTable
   , Conv
   , Env (envCapi)
+  , Result
+  , collect
   , convError
   , runConv
   , topEnv
@@ -190,9 +192,9 @@ declConv who what cc = case cc of
 
 -- | The fexport entries, in tcg_fords order (Note [Foreign
 -- declarations]).
-fexportEntries :: TopNames -> [Ford] -> Either String [Core.FExport]
+fexportEntries :: TopNames -> [Ford] -> Either String (Result [Core.FExport])
 fexportEntries top fords =
-  sequence
+  collect <$> sequence
     [ fexport i co (unpackFS cname) cc
     | FordExport {foId = i, foCo = co, foCName = cname, foConv = cc} <- fords
     ]
@@ -202,14 +204,16 @@ fexportEntries top fords =
       n <- maybe (Left (who ++ ": internal: its binding is not in the module")) Right $
         lookupTop top i
       conv <- declConv who "foreign export" cc
-      t <- fst <$> runConv (convertType (topEnv top who) (coercionRKind co))
-      pure (Core.FExport n t cname conv)
+      runConv $ do
+        t <- convertType (topEnv top who) (coercionRKind co)
+        pure (Core.FExport n t cname conv)
 
 -- | The fwrapper entries, in tcg_fords order, for the wrapper imports
 -- whose binding is in binds (Note [Foreign declarations]).
-fwrapperEntries :: TopNames -> [CoreBind] -> [Ford] -> Either String [Core.FWrapper]
+fwrapperEntries ::
+  TopNames -> [CoreBind] -> [Ford] -> Either String (Result [Core.FWrapper])
 fwrapperEntries top binds fords =
-  sequence
+  collect <$> sequence
     [ fwrapper i co cc rhs
     | FordImport {foId = i, foCo = co, foConv = cc, foSpec = CWrapper} <- fords
     , Just rhs <- [lookupNameEnv rhss (varName i)]
@@ -217,7 +221,8 @@ fwrapperEntries top binds fords =
   where
     rhss :: NameEnv CoreExpr
     rhss = mkNameEnv [(varName v, rhs) | (v, rhs) <- flattenBinds binds]
-    fwrapper :: Var -> Coercion -> CCallConv -> CoreExpr -> Either String Core.FWrapper
+    fwrapper ::
+      Var -> Coercion -> CCallConv -> CoreExpr -> Either String (Result Core.FWrapper)
     fwrapper i co cc rhs = do
       let who = varOcc i
       label <- case nub [unpackFS s | Lit (LitLabel s IsFunction) <- leaves rhs] of
@@ -234,5 +239,6 @@ fwrapperEntries top binds fords =
         Nothing ->
           Left (who ++ ": internal: a \"wrapper\" import's type is not a function")
       conv <- declConv who "wrapper import" cc
-      t <- fst <$> runConv (convertType (topEnv top who) arg)
-      pure (Core.FWrapper label t conv)
+      runConv $ do
+        t <- convertType (topEnv top who) arg
+        pure (Core.FWrapper label t conv)

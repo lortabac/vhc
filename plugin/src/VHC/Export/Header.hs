@@ -37,10 +37,10 @@ level. The DynFlags are the ones CoreM sees, which already have the
 module's pragmas applied.
 -}
 
--- | The header of a module. EXTERNALS is #f: externals are not
--- written yet.
-moduleHeader :: DynFlags -> TcInfo -> ModGuts -> Either String Header
-moduleHeader dflags info guts = do
+-- | The header of a module. EXTERNALS says whether the externals are
+-- written (the externals option).
+moduleHeader :: Bool -> DynFlags -> TcInfo -> ModGuts -> Either String Header
+moduleHeader ext dflags info guts = do
   flags <- headerFlags dflags
   exports <- headerExports guts
   let (unit, name) = moduleKey (mg_module guts)
@@ -51,7 +51,7 @@ moduleHeader dflags info guts = do
       , hdrFlags = flags
       , hdrDeps = headerDeps info
       , hdrExports = exports
-      , hdrExternals = False
+      , hdrExternals = ext
       }
 
 -- | The flags of spec 1.2's first two classes, without the -f. The

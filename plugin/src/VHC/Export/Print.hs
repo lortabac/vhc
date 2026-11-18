@@ -29,6 +29,7 @@ import VHC.Export.Core
   , Entry (..)
   , Export (..)
   , Expr (..)
+  , ExtId (..)
   , FExport (..)
   , FWrapper (..)
   , Field (..)
@@ -38,6 +39,7 @@ import VHC.Export.Core
   , FunFlag (..)
   , Guidance (..)
   , Header (..)
+  , IdKind (..)
   , ImplBang (..)
   , Info (..)
   , Literal (..)
@@ -85,9 +87,9 @@ form:
   tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
   WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
   axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
-  rhs;  rule: RNAME, ACT, HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs,
-  EXPR, PRAGMA, NAME;  fcall: TYPE;  fexport: NAME, TYPE;  fwrapper:
-  TYPE.
+  rhs;  extid: NAME, TYPE;  extdecl: as its DECL;  rule: RNAME, ACT,
+  HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs, EXPR, PRAGMA, NAME;
+  fcall: TYPE;  fexport: NAME, TYPE;  fwrapper: TYPE.
 
 So a binder counts before the foralls in its own type, as
 (vhc core read)'s Note [Local serials] says. The bindings check
@@ -150,6 +152,8 @@ printEntry e = do
   ss <- entrySerials e
   pure $ case e of
     EDecl d -> printDecl ss d
+    EExtId x -> printExtId ss x
+    EExtDecl d -> List [Sym "extdecl", printDecl ss d]
     EBind b -> printBind ss b
     ERule r -> printRule ss r
     ESpec r -> printSpecReq ss r
@@ -489,6 +493,18 @@ printBranch ss (Branch tvs etas cvs lhs rhs incomps) =
     , printType ss rhs
     , List (map (Int . fromIntegral) incomps)
     ]
+
+-- | (extid NAME TYPE REP IDKIND).
+printExtId :: Serials -> ExtId -> Sexp
+printExtId ss (ExtId n t r k) =
+  List [Sym "extid", printName ss n, printType ss t, printRep r, printIdKind k]
+
+-- | IDKIND.
+printIdKind :: IdKind -> Sexp
+printIdKind Vanilla = Sym "vanilla"
+printIdKind Worker = Sym "worker"
+printIdKind PrimOp = Sym "primop"
+printIdKind ClassOp = Sym "classop"
 
 -- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
 printRule :: Serials -> Rule -> Sexp
