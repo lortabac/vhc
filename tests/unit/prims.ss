@@ -135,6 +135,9 @@
               (texts 'condition-irritants))
 (check-equal! "hashtable-entries" '("hashtable(α, β) → values(vector(α), vector(β))")
               (texts 'hashtable-entries))
+(check-equal! "u8-list->bytevector" '("list(number) → bytevector")
+              (texts 'u8-list->bytevector))
+(check-equal! "denominator" '("number → number") (texts 'denominator))
 (check-equal! "open-string-output-port"
               '("() → values(textual_port, (() → string))")
               (texts 'open-string-output-port))
@@ -142,7 +145,7 @@
 ;;; Coverage: every trusted name of the checked set has a type
 
 (define roots (map car (library-directories)))
-;; vhc has no units now: (vhc std) is not checked. It will have later.
+;; In vhc, vhc/core is checked; (vhc std) and (vhc match) are not.
 (define dirs '("checker" "tests/sample" "vhc" "tests/checker/pass"))
 
 (define-values (units diags)

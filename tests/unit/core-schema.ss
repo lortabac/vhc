@@ -11,9 +11,19 @@
 (define types
   (filter (lambda (x) (and (pair? x) (eq? (car x) 'type))) (cddr schema)))
 
-;; Every (constructor NAME FUNCTOR FIELD...), in file order.
+;; The (constructor ...) entries of a type: after NAME, PARAMS and its
+;; (scheme T-type?).
+(define (type-constructors t)
+  (filter (lambda (x) (and (pair? x) (eq? (car x) 'constructor))) (cdddr t)))
+
+;; Every (constructor NAME FUNCTOR (scheme ...) FIELD...), in file order.
 (define constructors
-  (fold-right (lambda (t acc) (append (cdddr t) acc)) '() types))
+  (fold-right (lambda (t acc) (append (type-constructors t) acc)) '() types))
+
+;; The fields of constructor entry k, (field LABEL TYPE) each, without
+;; their (scheme ...).
+(define (entry-fields k)
+  (map (lambda (f) (list (car f) (cadr f) (caddr f))) (cddddr k)))
 
 ;; The constructor named c. Not constructor: (chezscheme) exports it,
 ;; a record clause.
@@ -21,15 +31,22 @@
   (find (lambda (k) (eq? (cadr k) c)) constructors))
 
 ;; Its fields, (field LABEL TYPE) each.
-(define (constructor-fields c) (cdddr (constructor-named c)))
+(define (constructor-fields c) (entry-fields (constructor-named c)))
 
 (check-equal! "core header"
-              '(ychr-schema 1 (module core) (library (ychr ground-types core)))
+              '(ychr-schema 2 (module core) (library (ychr ground-types core)))
               (list (car schema) (cadr schema) (caddr schema) (cadddr schema)))
+
+;; The format line keeps its - in the library (YCHR #115).
+(check-equal! "vhc-core entry"
+              '(constructor vhc-core core__vhc-core (scheme make-vhc-core vhc-core?)
+                            (field version int
+                                   (scheme vhc-core-version vhc-core-with-version)))
+              (constructor-named 'vhc-core))
 
 ;; One entry per production of §6.1, in file order.
 (check-equal! "core types and constructors"
-              '((format vhc_core)
+              '((format vhc-core)
                 (header header)
                 (flags flags)
                 (dep dep)
@@ -81,12 +98,12 @@
                 (spec spec)
                 (fexport fexport)
                 (fwrapper fwrapper))
-              (map (lambda (t) (cons (cadr t) (map cadr (cdddr t)))) types))
+              (map (lambda (t) (cons (cadr t) (map cadr (type-constructors t)))) types))
 
 ;; Every constructor with its fields, (LABEL KIND) each, in order: the
 ;; field order of §6.1 is the text's order.
 (define constructor-table
-  '((vhc_core (version int))
+  '((vhc-core (version int))
     (header (unit string) (module string) (flags core:flags) (deps (list core:dep))
             (exports (list core:export)) (externals bool))
     (flags (level int) (on (list string)) (off (list string)))
@@ -248,9 +265,9 @@
     (fwrapper (label string) (type core:ty) (conv core:conv))))
 
 (check-equal! "constructors and their fields" constructor-table
-              (map (lambda (k) (cons (cadr k) (map cdr (cdddr k)))) constructors))
+              (map (lambda (k) (cons (cadr k) (map cdr (entry-fields k)))) constructors))
 
-(let ([fields (apply append (map cdddr constructors))])
+(let ([fields (apply append (map entry-fields constructors))])
   (check-equal! "fields are labelled" '() (filter (lambda (f) (not (cadr f))) fields)))
 
 ;;; Variadic tails (§6.1): the constructors whose last field, a list, is
@@ -371,5 +388,6 @@
   (let* ([con (core:make-con x 1 '() '() '() (core:make-tv x) x '() #f)]
          [cls (core:make-class x '() (core:make-tv x) 0 con #t)])
     (check! "class?" (core:class? cls)))
-  (check-equal! "vhc_core-version" 1 (core:vhc_core-version (core:make-vhc_core 1)))
+  (check-equal! "vhc-core-version" 1 (core:vhc-core-version (core:make-vhc-core 1)))
+  (check! "vhc-core?" (core:vhc-core? (core:make-vhc-core 1)))
   (check! "default" (core:default? core:default)))

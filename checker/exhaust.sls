@@ -12,6 +12,7 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (only (checker util) name-prefix)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types check_schema) cs:)
           (prefix (ychr ground-types xpat) xp:))
@@ -78,8 +79,10 @@
   in a column where the source wrote a constructor of the same family,
   so of the same module. A module imported under two prefixes gets the
   first one in source order. Generated libraries are imported with
-  prefix only (spec D131), so a source name is always prefix +
-  constructor.
+  prefix only (spec D131), so a source name is always prefix + the
+  constructor's pattern head. The head is not always the constructor's
+  name (YCHR escapes some chars), so both functions take head-of: the
+  pattern head of a constructor, from its module and name.
   |#
 
   ;;; Families
@@ -291,60 +294,52 @@
   ;; The prefix of each module that the patterns ps (at(pat)s, nested
   ;; ones too) use, as a list of module and prefix: core:app gives
   ;; core and "core:". The first use wins. See Note [Missing example].
-  (define (pattern-prefixes ps)
-    (reverse (fold-left add-prefixes '() ps)))
-
-  ;; acc is in reverse.
-
-  (define (add-prefixes acc p)
-    (match (sx:at-node p)
-      [(sx:p_con name m c ps)
-       (fold-left add-prefixes
-                  (if (assq m acc) acc (cons (pair m (name-prefix name c)) acc))
-                  ps)]
-      [(sx:p_nil) acc]
-      [(sx:p_cons a b) (add-prefixes (add-prefixes acc a) b)]
-      [(sx:p_pair a b) (add-prefixes (add-prefixes acc a) b)]
-      [(sx:p_var _) acc]
-      [(sx:p_wild) acc]))
-
-  ;; name without c at its end: (name-prefix 'core:app 'app) is "core:".
-  (define (name-prefix name c)
-    (let* ([s (symbol->string name)]
-           [n (- (string-length s) (string-length (symbol->string c)))])
-      (if (and (>= n 0) (string=? (substring s n (string-length s)) (symbol->string c)))
-          (substring s 0 n)
-          (error 'name-prefix "name does not end with its constructor" name c))))
+  (define (pattern-prefixes head-of ps)
+    (define (add acc p)
+      (match (sx:at-node p)
+        [(sx:p_con name m c ps)
+         (fold-left add
+                    (if (assq m acc)
+                        acc
+                        (cons (pair m (name-prefix name (head-of m c))) acc))
+                    ps)]
+        [(sx:p_nil) acc]
+        [(sx:p_cons a b) (add (add acc a) b)]
+        [(sx:p_pair a b) (add (add acc a) b)]
+        [(sx:p_var _) acc]
+        [(sx:p_wild) acc]))
+    ;; acc is in reverse.
+    (reverse (fold-left add '() ps)))
 
   ;;; Printing
 
   ;; The example p as the source would write it, with prefixes from
   ;; pattern-prefixes: (core:app (core:ref _ _) _). A nullary
   ;; constructor is in parens: (sh:dot). (), cons and pair have no
-  ;; prefix.
-  (define (example->string prefixes p)
+  ;; prefix. head-of as in pattern-prefixes.
+  (define (example->string prefixes head-of p)
     (call-with-string-output-port
-     (lambda (port) (put-example! port prefixes p))))
+     (lambda (port) (put-example! port prefixes head-of p))))
 
-  (define (put-example! port prefixes p)
+  (define (put-example! port prefixes head-of p)
     (match p
       [(xp:x_wild) (put-string port "_")]
       [(xp:x_con k args)
        (put-string port "(")
-       (put-string port (key-name prefixes k))
+       (put-string port (key-name prefixes head-of k))
        (for-each (lambda (a)
                    (put-string port " ")
-                   (put-example! port prefixes a))
+                   (put-example! port prefixes head-of a))
                  args)
        (put-string port ")")]))
 
   ;; The name of k in an example. () is the empty name.
-  (define (key-name prefixes k)
+  (define (key-name prefixes head-of k)
     (match k
       [(xp:k_con m c)
        (let ([p (assq m prefixes)])
          (if p
-             (string-append (snd p) (symbol->string c))
+             (string-append (snd p) (symbol->string (head-of m c)))
              (error 'key-name "no prefix for module" m)))]
       [(xp:k_nil) ""]
       [(xp:k_cons) "cons"]

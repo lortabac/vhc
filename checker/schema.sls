@@ -2,9 +2,10 @@
 (library (checker schema)
   (export
     ;; Reading
-    schema-path read-schema plain-name?
+    schema-path read-schema
     ;; Names
-    schema-value-names schema-ctor-names schema-ctor-family schema-ctor-arity
+    schema-value-names schema-ctor-names schema-ctor-heads schema-ctor-head
+    schema-ctor-make schema-ctor-family schema-ctor-arity
     ;; Types
     schema->sigs builtin-type builtin-type-name? split-qualified)
   (import (chezscheme)
@@ -20,32 +21,34 @@
 
   #| Note [Generated names]
 
-  `ychr scheme-types` names the definitions of a generated library
-  from the schema (YCHR docs/reference/scheme-types.md). For each
-  constructor C of a type T:
+  `ychr scheme-types` writes a schema next to each generated library
+  (YCHR docs/reference/scheme-types.md). Version 2 lists every name the
+  library exports, in (scheme ...) entries:
 
-  - nullary: C and C?;
-  - else make-C, C?, then C-L for each label L, or C-1, C-2, ... when
-    the fields have no labels, then C-with-L for each label L.
+  - per type: T-type?. None for an opaque type, or for a type with no
+    constructors at all. A type that lists no constructors may still
+    have it: YCHR tests all the constructors of T, not just the ones it
+    lists;
+  - per constructor C: make-C (C itself when nullary) and C?;
+  - per field: its accessor C-L (or C-i when unlabelled), and C-with-L
+    when labelled.
 
-  Then T-type? for every type that is not opaque, even one with no
-  constructors in the schema (YCHR tests all the constructors of T, not
-  just the ones it lists). An opaque type gives nothing.
-  tests/unit/scope.ss checks these against library-exports of every
+  We take these names as they are and never compute them.
+  tests/unit/scope.ss checks them against library-exports of every
   generated library.
 
-  A schema comes from our own build, so a bad one is a bug in the
-  toolchain, not in the user's code: we raise.
+  (vhc match) tests (C p ...) with C?, so the pattern head of C is its
+  C? without the ?. That is the source name, unless YCHR escaped it.
 
-  The names above use the schema's symbols as they are. YCHR doesn't:
-  in the library it escapes every char of a type, constructor, label
-  or module name that is not an ASCII letter, digit, _ or $ (and a
-  leading non-letter), so vhc-core gives make-vhc__u2d__core. The
-  schema still shows vhc-core. So we only take names made of those
-  chars that start with a letter (plain-name?), and raise on any
-  other, naming it. That's why the Core format line is vhc_core.
-  A name that is not a Scheme identifier at all is written as a
-  string in a schema: an error too.
+  A source name that is not an identifier is a string in the schema.
+  We raise on it: our types refer to each other by source name (M:T).
+
+  A module name that YCHR escapes raises: we find the schema of
+  (ychr ground-types mod) as mod.schema.scm, and its module must be
+  mod.
+
+  A schema comes from our own build, so a bad one is a bug in the
+  toolchain, not in the user's code: we raise. We read version 2 only.
   |#
 
   ;; The path of the schema of (ychr ground-types mod), under dir.
@@ -70,13 +73,26 @@
   (define (schema-value-names sc)
     (append-lists (map type-names (cs:schema-types sc))))
 
-  ;; The constructors of sc, in schema order.
+  ;; The constructors of sc, in schema order. For tests.
   (define (schema-ctor-names sc)
+    (map cs:schema_ctor-name (schema-ctors sc)))
+
+  ;; Each constructor of sc as (head . name): its pattern head and its
+  ;; source name, in schema order. See Note [Generated names].
+  (define (schema-ctor-heads sc)
+    (map (lambda (c) (pair (ctor-head c) (cs:schema_ctor-name c)))
+         (schema-ctors sc)))
+
+  ;; C? without the ?. parse-ctor checks that the ? is there.
+  (define (ctor-head c)
+    (let ([str (symbol->string (cs:schema_ctor-pred c))])
+      (string->symbol (substring str 0 (- (string-length str) 1)))))
+
+  (define (schema-ctors sc)
     (fold-right (lambda (t acc)
                   (match t
                     [(cs:st_opaque _ _) acc]
-                    [(cs:st_algebraic _ _ ctors)
-                     (append (map cs:schema_ctor-name ctors) acc)]))
+                    [(cs:st_algebraic _ _ _ ctors) (append ctors acc)]))
                 '()
                 (cs:schema-types sc)))
 
@@ -91,7 +107,7 @@
         [(cons t rest)
          (match t
            [(cs:st_opaque _ _) (loop rest)]
-           [(cs:st_algebraic _ _ ctors)
+           [(cs:st_algebraic _ _ _ ctors)
             (if (exists (lambda (x) (eq? (cs:schema_ctor-name x) c)) ctors)
                 ctors
                 (loop rest))])])))
@@ -99,11 +115,23 @@
   ;; The number of fields of constructor c in sc. Raises when sc has no
   ;; c (see schema-ctor-family).
   (define (schema-ctor-arity sc c)
+    (length (cs:schema_ctor-fields (ctor-of sc c))))
+
+  ;; The pattern head of constructor c in sc (Note [Generated names]).
+  ;; Raises when sc has no c.
+  (define (schema-ctor-head sc c)
+    (ctor-head (ctor-of sc c)))
+
+  ;; make-C of constructor c in sc, or C when it is nullary. Raises when
+  ;; sc has no c.
+  (define (schema-ctor-make sc c)
+    (cs:schema_ctor-make (ctor-of sc c)))
+
+  ;; The constructor named c in sc. Raises when there is none.
+  (define (ctor-of sc c)
     (let ([x (find (lambda (x) (eq? (cs:schema_ctor-name x) c))
                    (schema-ctor-family sc c))])
-      (if x
-          (length (cs:schema_ctor-fields x))
-          (error 'schema-ctor-arity "no such constructor" c))))
+      (if x x (error 'ctor-of "no such constructor" c))))
 
   ;;; Names
 
@@ -111,56 +139,39 @@
   (define (type-names t)
     (match t
       [(cs:st_opaque _ _) '()]
-      [(cs:st_algebraic name _ ctors)
+      [(cs:st_algebraic _ _ pred ctors)
        (append (append-lists (map ctor-names ctors))
-               (list (symbol-join name "-type?")))]))
+               (if pred (list pred) '()))]))
 
-  ;; The names that constructor c gives.
+  ;; The names that constructor c gives: make-C (or C), C?, then the
+  ;; accessors, then the updates.
   (define (ctor-names c)
-    (let ([name (cs:schema_ctor-name c)]
-          [fs (cs:schema_ctor-fields c)])
-      (cond
-        [(null? fs) (list name (symbol-join name "?"))]
-        [else
-         (append (list (symbol-join 'make- (symbol->string name))
-                       (symbol-join name "?"))
-                 (accessor-names name fs 1)
-                 (update-names name fs))])))
+    (let ([fs (cs:schema_ctor-fields c)])
+      (append (list (cs:schema_ctor-make c) (cs:schema_ctor-pred c))
+              (map field-get fs)
+              (fold-right (lambda (f acc)
+                            (let ([u (field-set f)])
+                              (if u (cons u acc) acc)))
+                          '()
+                          fs))))
 
-  ;; C-L or C-i for each field of fs, i from n.
-  (define (accessor-names name fs n)
-    (match fs
-      [() '()]
-      [(cons f rest)
-       (cons (accessor-name name f n)
-             (accessor-names name rest (+ n 1)))]))
-
-  ;; C-with-L for each labelled field of fs.
-  (define (update-names name fs)
-    (match fs
-      [() '()]
-      [(cons f rest)
-       (let ([u (update-name name f)])
-         (if u
-             (cons u (update-names name rest))
-             (update-names name rest)))]))
-
-  ;; C-L, or C-n when f has no label.
-  (define (accessor-name name f n)
-    (symbol-join name (string-append "-" (field-part f n))))
-
-  ;; C-with-L, or none when f has no label.
-  (define (update-name name f)
+  ;; The accessor of f.
+  (define (field-get f)
     (match f
-      [(cs:labelled label _)
-       (some (symbol-join name (string-append "-with-" (symbol->string label))))]
-      [(cs:unlabelled _) none]))
+      [(cs:labelled _ _ get _) get]
+      [(cs:unlabelled _ get) get]))
+
+  ;; The update of f, or none when f has no label.
+  (define (field-set f)
+    (match f
+      [(cs:labelled _ _ _ set) (some set)]
+      [(cs:unlabelled _ _) none]))
 
   ;; The label of f, or n as a string when it has none.
   (define (field-part f n)
     (match f
-      [(cs:labelled label _) (symbol->string label)]
-      [(cs:unlabelled _) (number->string n)]))
+      [(cs:labelled label _ _ _) (symbol->string label)]
+      [(cs:unlabelled _ _) (number->string n)]))
 
   ;;; Types
 
@@ -185,10 +196,10 @@
     reports it;
   - anything else: we raise, as for a bad schema.
 
-  With T's type R = M:T(P ...):
+  With T's type R = M:T(P ...), and the names from the schema:
 
   - C : R when C is nullary, else make-C : F1 ... Fn → R;
-  - C? : R → bool, T-type? : α → bool;
+  - C? : R → bool, T-type? : α → bool when T has it;
   - C-L (or C-i) : R → Fi and C-with-L : R Fi → R, only when C is the
     one constructor of T: the generated accessors don't check the
     constructor (D128 m);
@@ -210,15 +221,15 @@
   (define (type-sigs m t)
     (match t
       [(cs:st_opaque _ _) (values '() '())]
-      [(cs:st_algebraic name params ctors)
-       (let ([res (ty:make-t_con m name (gens params 0))]
-             [one? (= (length ctors) 1)]
-             [type-pred (value-fact m (symbol-join name "-type?")
-                                    (fun-ty (list (ty:make-t_gen 0)) ty:t_bool))])
+      [(cs:st_algebraic name params pred ctors)
+       (let* ([res (ty:make-t_con m name (gens params 0))]
+              [one? (= (length ctors) 1)]
+              [pred-ty (fun-ty (list (ty:make-t_gen 0)) ty:t_bool)]
+              [type-pred (if pred (list (value-fact m pred pred-ty)) '())])
          (let loop ([cs ctors] [facts '()] [msgs '()])
            (match cs
              [()
-              (values (append-lists (reverse (cons (list type-pred) facts)))
+              (values (append-lists (reverse (cons type-pred facts)))
                       (append-lists (reverse msgs)))]
              [(cons c rest)
               (let-values ([(fs ms) (ctor-sigs m params res one? c)])
@@ -235,48 +246,48 @@
   (define (ctor-sigs m params res one? c)
     (let* ([name (cs:schema_ctor-name c)]
            [fs (cs:schema_ctor-fields c)]
-           [make (symbol-join 'make- (symbol->string name))]
+           [make (cs:schema_ctor-make c)]
            [tys (map-in-order (lambda (f) (field-ty m params (field-type f))) fs)]
            [field-tys (all-some tys)]
-           [pred (value-fact m (symbol-join name "?") (fun-ty (list res) ty:t_bool))]
+           [pred (value-fact m (cs:schema_ctor-pred c) (fun-ty (list res) ty:t_bool))]
            [msgs (bad-field-messages m make name one? fs tys 1)])
       (cond
         [(null? fs)
-         (values (list (value-fact m name res) pred (con-fact m name '() res)) msgs)]
+         (values (list (value-fact m make res) pred (con-fact m name '() res)) msgs)]
         [else
          (values (append (if field-tys
                              (list (value-fact m make (fun-ty field-tys res)))
                              '())
                          (list pred)
-                         (if one? (accessor-sigs m name res fs tys 1) '())
-                         (if one? (update-sigs m name res fs tys) '())
+                         (if one? (accessor-sigs m res fs tys) '())
+                         (if one? (update-sigs m res fs tys) '())
                          (if field-tys (list (con-fact m name field-tys res)) '()))
                  msgs)])))
 
   (define (field-type f)
     (match f
-      [(cs:labelled _ type) type]
-      [(cs:unlabelled type) type]))
+      [(cs:labelled _ type _ _) type]
+      [(cs:unlabelled type _) type]))
 
-  ;; C-L : R → F for each field with a type, n the index of the first.
-  (define (accessor-sigs m name res fs tys n)
+  ;; C-L : R → F for each field with a type.
+  (define (accessor-sigs m res fs tys)
     (match fs
       [() '()]
       [(cons f rest)
        (let ([t (car tys)]
-             [more (accessor-sigs m name res rest (cdr tys) (+ n 1))])
+             [more (accessor-sigs m res rest (cdr tys))])
          (if t
-             (cons (value-fact m (accessor-name name f n) (fun-ty (list res) t)) more)
+             (cons (value-fact m (field-get f) (fun-ty (list res) t)) more)
              more))]))
 
   ;; C-with-L : R F → R for each labelled field with a type.
-  (define (update-sigs m name res fs tys)
+  (define (update-sigs m res fs tys)
     (match fs
       [() '()]
       [(cons f rest)
        (let ([t (car tys)]
-             [u (update-name name f)]
-             [more (update-sigs m name res rest (cdr tys))])
+             [u (field-set f)]
+             [more (update-sigs m res rest (cdr tys))])
          (if (and t u)
              (cons (value-fact m u (fun-ty (list res t) res)) more)
              more))]))
@@ -290,11 +301,11 @@
        (let ([more (bad-field-messages m make name one? rest (cdr tys) (+ n 1))])
          (if (some? (car tys))
              more
-             (let* ([u (update-name name f)]
+             (let* ([u (field-set f)]
                     [lost (cond
                             [(not one?) (list make)]
-                            [u (list make (accessor-name name f n) u)]
-                            [else (list make (accessor-name name f n))])])
+                            [u (list make (field-get f) u)]
+                            [else (list make (field-get f))])])
                (cons (format "~a: field ~a of ~a uses type_name: ~a get~a no type"
                              m (field-part f n) name (names-text lost)
                              (if (null? (cdr lost)) "s" ""))
@@ -571,40 +582,25 @@
   (define (symbol-of path s)
     (or (syn-symbol s) (bad-schema path s)))
 
-  ;; The symbol of s, a name. Raises when it is not a plain-name?.
-  (define (name-of path s)
-    (let ([sym (symbol-of path s)])
-      (if (plain-name? sym)
-          sym
-          (error 'bad-schema "YCHR escapes this name, we can't map it" path sym))))
+  ;; The names of (scheme NAME ...). Raises when s is something else.
+  (define (scheme-names path s)
+    (map (lambda (x) (symbol-of path x)) (args-of path 'scheme s)))
 
-  ;; Is sym only ASCII letters, digits, _ and $, starting with a letter?
-  ;; YCHR keeps such a name as it is in the generated library. See Note
-  ;; [Generated names].
-  (define (plain-name? sym)
-    (let* ([str (symbol->string sym)]
-           [len (string-length str)])
-      (and (> len 0)
-           (ascii-letter? (string-ref str 0))
-           (let loop ([i 1])
-             (cond
-               [(= i len) #t]
-               [(name-char? (string-ref str i)) (loop (+ i 1))]
-               [else #f])))))
+  ;; Is s a list headed by the symbol head?
+  (define (headed? head s)
+    (let ([items (syn-items s)])
+      (and items
+           (pair? items)
+           (let ([sym (syn-symbol (car items))])
+             (and sym (eq? sym head))))))
 
-  (define (ascii-letter? c)
-    (or (char<=? #\a c #\z) (char<=? #\A c #\Z)))
-
-  (define (name-char? c)
-    (or (ascii-letter? c) (char<=? #\0 c #\9) (char=? c #\_) (char=? c #\$)))
-
-  ;; (ychr-schema 1 (module M) (library (ychr ground-types M)) TYPE ...),
+  ;; (ychr-schema 2 (module M) (library (ychr ground-types M)) TYPE ...),
   ;; with M the module mod we asked for.
   (define (parse-schema path mod s)
     (match (args-of path 'ychr-schema s)
       [(cons version (cons module-s (cons library-s types)))
        (let ([m (match (args-of path 'module module-s)
-                  [(cons m-s ()) (name-of path m-s)]
+                  [(cons m-s ()) (symbol-of path m-s)]
                   [else (bad-schema path module-s)])]
              [lib (map (lambda (x) (symbol-of path x))
                        (match (args-of path 'library library-s)
@@ -612,63 +608,103 @@
                           (or (syn-items name-s) (bad-schema path name-s))]
                          [else (bad-schema path library-s)]))])
          (cond
-           [(not (version-1? version)) (bad-schema path version)]
+           [(not (version-2? version)) (bad-schema path version)]
            [(not (eq? m mod)) (bad-schema path module-s)]
            [(not (equal? lib (list 'ychr 'ground-types mod))) (bad-schema path library-s)]
            [else
             (cs:make-schema mod (map (lambda (t) (parse-type path t)) types))]))]
       [else (bad-schema path s)]))
 
-  ;; Is s the number 1?
-  (define (version-1? s)
+  ;; Is s the number 2?
+  (define (version-2? s)
     (match (syn:syn-form s)
-      [(syn:s_number value) (= value 1)]
+      [(syn:s_number value) (= value 2)]
       [else #f]))
 
-  ;; (type NAME (PARAM ...) opaque) or (type NAME (PARAM ...) CTOR ...).
+  ;; (type NAME (PARAM ...) opaque), or
+  ;; (type NAME (PARAM ...) [(scheme T-type?)] CTOR ...).
   (define (parse-type path s)
     (match (args-of path 'type s)
       [(cons name-s (cons params-s rest))
-       (let ([name (name-of path name-s)]
+       (let ([name (symbol-of path name-s)]
              [params (map (lambda (x) (symbol-of path x))
                           (or (syn-items params-s) (bad-schema path params-s)))])
-         (match rest
-           [(cons x ())
-            (let ([sym (syn-symbol x)])
-              (if (and sym (eq? sym 'opaque))
-                  (cs:make-st_opaque name params)
-                  (cs:make-st_algebraic name params (list (parse-ctor path x)))))]
+         (cond
+           [(opaque-rest? rest) (cs:make-st_opaque name params)]
            [else
-            (cs:make-st_algebraic name params
-                                  (map (lambda (c) (parse-ctor path c)) rest))]))]
+            (match (type-pred-of path rest)
+              [(pair pred ctors)
+               (cs:make-st_algebraic name params pred (parse-ctors path ctors))])]))]
       [else (bad-schema path s)]))
 
-  ;; (constructor NAME FUNCTOR FIELD ...). The fields must be all
-  ;; labelled or all unlabelled.
+  ;; The items of a type after its params, as T-type? (none when there
+  ;; is no (scheme T-type?)) and the items left, in a pair.
+  (define (type-pred-of path items)
+    (match items
+      [(cons x rest)
+       (if (headed? 'scheme x)
+           (match (scheme-names path x)
+             [(cons pred ()) (pair (some pred) rest)]
+             [else (bad-schema path x)])
+           (pair none items))]
+      [() (pair none items)]))
+
+  ;; Is rest just the symbol opaque?
+  (define (opaque-rest? rest)
+    (match rest
+      [(cons x ())
+       (let ([sym (syn-symbol x)])
+         (and sym (eq? sym 'opaque)))]
+      [else #f]))
+
+  (define (parse-ctors path ss)
+    (map (lambda (c) (parse-ctor path c)) ss))
+
+  ;; (constructor NAME FUNCTOR (scheme MAKE PRED) FIELD ...). PRED ends
+  ;; in ?. The fields must be all labelled or all unlabelled.
   (define (parse-ctor path s)
     (match (args-of path 'constructor s)
-      [(cons name-s (cons functor-s fields-s))
-       (let ([name (name-of path name-s)]
+      [(cons name-s (cons functor-s (cons names-s fields-s)))
+       (let ([name (symbol-of path name-s)]
              [fs (map (lambda (f) (parse-field path f)) fields-s)])
-         (cond
-           [(not (syn-symbol functor-s)) (bad-schema path functor-s)]
-           [(or (for-all labelled? fs) (not (exists labelled? fs)))
-            (cs:make-schema_ctor name fs)]
-           [else (bad-schema path s)]))]
+         (match (scheme-names path names-s)
+           [(cons make (cons pred ()))
+            (cond
+              [(not (syn-symbol functor-s)) (bad-schema path functor-s)]
+              [(not (predicate-name? pred)) (bad-schema path names-s)]
+              [(or (for-all labelled? fs) (not (exists labelled? fs)))
+               (cs:make-schema_ctor name make pred fs)]
+              [else (bad-schema path s)])]
+           [else (bad-schema path names-s)]))]
       [else (bad-schema path s)]))
+
+  ;; Does sym end in ?, with something before it?
+  (define (predicate-name? sym)
+    (let* ([str (symbol->string sym)]
+           [len (string-length str)])
+      (and (> len 1) (char=? (string-ref str (- len 1)) #\?))))
 
   (define (labelled? f)
     (match f
-      [(cs:labelled _ _) #t]
-      [(cs:unlabelled _) #f]))
+      [(cs:labelled _ _ _ _) #t]
+      [(cs:unlabelled _ _) #f]))
 
-  ;; (field LABEL TYPE), LABEL a symbol or #f.
+  ;; (field LABEL TYPE (scheme GET SET)), or
+  ;; (field #f TYPE (scheme GET)) for an unlabelled one.
   (define (parse-field path s)
     (match (args-of path 'field s)
-      [(cons label-s (cons type-s ()))
-       (let ([type (syn:syn-datum type-s)])
+      [(cons label-s (cons type-s (cons names-s ())))
+       (let ([type (syn:syn-datum type-s)]
+             [names (scheme-names path names-s)])
          (match (syn:syn-form label-s)
-           [(syn:s_symbol _) (cs:make-labelled (name-of path label-s) type)]
-           [(syn:s_bool b) (if b (bad-schema path label-s) (cs:make-unlabelled type))]
+           [(syn:s_symbol label)
+            (match names
+              [(cons get (cons set ())) (cs:make-labelled label type get set)]
+              [else (bad-schema path names-s)])]
+           [(syn:s_bool b)
+            (match names
+              [(cons get ())
+               (if b (bad-schema path label-s) (cs:make-unlabelled type get))]
+              [else (bad-schema path names-s)])]
            [else (bad-schema path label-s)]))]
       [else (bad-schema path s)])))

@@ -1,0 +1,1 @@
+tests/core/sexp/fail/app-no-args.vcore:3:92: error: app needs at least one argument

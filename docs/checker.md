@@ -120,8 +120,8 @@ out of range), the kinds of number, the trusted parts (the signature
 tables, the `match` rule, schemas, CHR terms), the runtime, and what
 hides behind `unsafe-cast`.
 
-The checked set is `checker/`, `tests/sample/` and `vhc/`, but `vhc/`
-holds only `std.sls` and `match.sls` today, and those are read, not
+The checked set is `checker/`, `tests/sample/` and `vhc/`. In `vhc/`,
+`vhc/core/` is checked; `std.sls` and `match.sls` are read, not
 checked. Like `(chezscheme)` and the `(ychr ...)` libraries they are
 trusted: their types come from the signature tables (`(vhc match)` is
 a form with its own rule, `(ychr ground-types X)` comes from the
@@ -139,6 +139,9 @@ schema).
 - `make test UPDATE_GOLDEN=1`: rewrites the Core goldens in
   `tests/core/golden` (use it with `TESTS=tests/unit/export.ss`). The
   fixture output is written to `build/test-core/out/<Fixture>/`.
+- `bin/vhc-core check|print FILE...`: the Core reader and printer CLI
+  (a launcher like `bin/vhc-check`, needs `make build`; its code,
+  `(vhc core main)`, is in the checked set). See `tests/core/README.md`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.

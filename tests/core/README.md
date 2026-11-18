@@ -68,3 +68,39 @@ produces (only if GHC succeeded for every fixture). It prints a line
 at the start. Only the make command line turns it on: an
 `UPDATE_GOLDEN` in the environment is ignored. Read the golden diff
 before you commit: it is the real change.
+
+## sexp/
+
+Hand-written `.vcore` files for the reader (`tests/unit/core-read.ss`)
+and the printer (`tests/unit/core-print.ss`, `core-pretty.ss`). The
+schema-driven test of both, `tests/unit/core-conform.ss`, makes its
+own samples and uses no file here.
+`sexp/pass/` files must read with no diag, and must be canonical:
+printing what was read gives the file back, byte for byte. They are
+plausible but not Lint-clean: kinds use the `Type`/`Constraint`
+synonyms, and some tycons have no `extdecl`. S05 adds the Lint fixtures, in
+`tests/core/lint/`.
+
+`sexp/fail/*.vcore` are full files (format line, header, ...) with one
+or more errors. Each has a `.expected` next to it: the exact stderr of
+`bin/vhc-core check` on it, with the path as `tests/core/sexp/fail/NAME.vcore`
+(run from the repo root). Make one with
+`scheme --script bin/vhc-core check NAME.vcore 2> NAME.expected` and read
+it before you commit. Each fixture must have one error only: fix that error
+and the file must read `ok` (check this by hand when you add one). A `.expected` with no fixture is a failure.
+
+`tests/unit/core-fixtures.ss` runs them through the CLI, one process per
+file:
+
+    bin/vhc-core check FILE...
+    bin/vhc-core print [--pretty] FILE...
+
+`check` reads each file, prints it again, compares with the file, and
+writes `PATH: ok` on stdout for a good one. One exception: a leading BOM
+is dropped on read, so a file with a BOM is `ok` too (D163). `print`
+writes the canonical text (or the `--pretty` layout) on stdout. Diags go
+to stderr, as `path:line:col: error: message`. Output comes file by
+file, in order. Exit status: 0 ok, 1 a diag in some file, 2 bad usage,
+a missing file or a directory, a file that can't be read or is not
+UTF-8, or an internal error (a `vhc-core:` line on stderr). A bad file
+is found before anything is printed, so then that line is all you get.

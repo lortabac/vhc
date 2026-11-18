@@ -1,0 +1,1 @@
+tests/core/sexp/fail/shape-unknown-head.vcore:3:24: error: expected a TYPE, found tcn

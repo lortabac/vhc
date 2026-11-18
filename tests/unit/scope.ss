@@ -300,33 +300,94 @@
                              " no build/gen/ychr/ground-types/nosuch.schema.scm")
               (first-message "(prefix (ychr ground-types nosuch) n:)"))
 
-(check-equal! "a type with no constructors listed still has T-type?" '(t-type?)
-              (schema-value-names (read-schema "tests/unit/data/scope" 'nocons)))
-(check-equal! "no schema file" #f (read-schema "tests/unit/data/scope" 'nosuch))
-(check-error! "a schema of another module raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'other)))
-(check-error! "a schema of version 2 raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'v2)))
-(check-error! "a string name in a schema raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'strname)))
+(define fixture-dir "tests/unit/data/scope")
 
-;; YCHR escapes names like these in the library, so we can't map them
-;; (Note [Generated names]).
-(check-error! "a constructor with - raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'dashctor)))
-(check-error! "a label with - raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'dashlabel)))
-(check-error! "a type with - raises"
-              (lambda () (read-schema "tests/unit/data/scope" 'dashtype)))
-(check-equal! "the error names the constructor"
-              (list (schema-path "tests/unit/data/scope" 'dashctor) 'vhc-core)
-              (guard (e [(irritants-condition? e) (condition-irritants e)])
-                (read-schema "tests/unit/data/scope" 'dashctor)
-                '()))
-(check-equal! "plain names" '(#t #t #t #t #f #f #f #f #f)
-              (map plain-name?
-                   (list 'a 'vhc_core 'T1 'a$b 'vhc-core '_a (string->symbol "1a")
-                         'eta-tvs (string->symbol "\x00e9;"))))
+(check-equal! "a type with no constructors listed still has T-type?" '(t-type?)
+              (schema-value-names (read-schema fixture-dir 'nocons)))
+(check-equal! "no schema file" #f (read-schema fixture-dir 'nosuch))
+
+;; The irritants of the error that (read-schema fixture-dir m) raises,
+;; or 'no-error.
+(define (schema-error m)
+  (guard (e [(irritants-condition? e) (condition-irritants e)])
+    (read-schema fixture-dir m)
+    'no-error))
+
+;; What schema-error gives for the fixture m, before the bad part: the
+;; path of m.
+(define (bad-part m)
+  (list (schema-path fixture-dir m)))
+
+(check-equal! "a schema of another module raises"
+              (append (bad-part 'other) '((module wrong)))
+              (schema-error 'other))
+(check-equal! "a schema of version 1 raises" (append (bad-part 'v1) '(1))
+              (schema-error 'v1))
+(check-equal! "a string name in a schema raises" (append (bad-part 'strname) '("a b"))
+              (schema-error 'strname))
+(check-equal! "a constructor with no scheme names raises"
+              (append (bad-part 'noscheme) '((field x int (scheme c-x c-with-x))))
+              (schema-error 'noscheme))
+(check-equal! "a labelled field with no update raises"
+              (append (bad-part 'noset) '((scheme c-x)))
+              (schema-error 'noset))
+(check-equal! "an unlabelled field with an update raises"
+              (append (bad-part 'posset) '((scheme c-1 c-with-1)))
+              (schema-error 'posset))
+(check-equal! "a predicate with no ? raises" (append (bad-part 'badpred) '((scheme c c)))
+              (schema-error 'badpred))
+(check-equal! "two type predicates raise"
+              (append (bad-part 'twopreds) '((scheme t-type? t-type2?)))
+              (schema-error 'twopreds))
+(check-equal! "a constructor with one scheme name raises"
+              (append (bad-part 'ctorone) '((scheme c?)))
+              (schema-error 'ctorone))
+(check-equal! "a constructor with three scheme names raises"
+              (append (bad-part 'ctorthree) '((scheme make-c c? c-x)))
+              (schema-error 'ctorthree))
+(check-equal! "an unlabelled field with no accessor raises"
+              (append (bad-part 'posnone) '((scheme)))
+              (schema-error 'posnone))
+(check-equal! "a labelled field with three names raises"
+              (append (bad-part 'labelthree) '((scheme c-x c-with-x c-y)))
+              (schema-error 'labelthree))
+(check-equal! "a type predicate on an opaque type raises"
+              (append (bad-part 'opaquescheme) '(opaque))
+              (schema-error 'opaquescheme))
+;; YCHR escapes 9lives in the library name, so the module is a string
+;; in the schema (Note [Generated names]).
+(check-equal! "an escaped module name raises"
+              (append (bad-part '__u39__lives) '("9lives"))
+              (schema-error '__u39__lives))
+
+;; The names come from the schema, not from the source names (Note
+;; [Generated names]): names.schema.scm has names YCHR escapes, and
+;; vhc-core.
+(let ([sc (read-schema fixture-dir 'names)])
+  (check-equal! "schema names as listed"
+                '(make-a__u2f__b a__u2f__b? a__u2f__b-x__u2f__y a__u2f__b-with-x__u2f__y
+                  vhc-core vhc-core? t-type? make-p p? p-1 p-type?)
+                (schema-value-names sc))
+  (check-equal! "constructors: source names" '(a/b vhc-core p) (schema-ctor-names sc))
+  (check-equal! "constructors: pattern heads"
+                '((a__u2f__b . a/b) (vhc-core . vhc-core) (p . p))
+                (schema-ctor-heads sc)))
+
+(define names-import "(prefix (ychr ground-types names) n:)")
+
+(let-values ([(sc diags)
+              (library-scope! (new-library-env roots fixture-dir '())
+                              (parse (with-imports names-import)))])
+  (check-equal! "escaped names: no diags" '() (map diag-summary diags))
+  (check-equal! "escaped names: values"
+                '((schema names make-a__u2f__b 31) (schema names vhc-core? 31) #f)
+                (refs sc '(n:make-a__u2f__b n:vhc-core? n:make-a/b)))
+  (check-equal! "escaped names: the con is under its pattern head"
+                '((names a/b) (names vhc-core) #f)
+                (map (lambda (name)
+                       (let ([c (scope-con sc name)])
+                         (and c (list (scope:con-module c) (scope:con-name c)))))
+                     '(n:a__u2f__b n:vhc-core n:a/b))))
 
 ;;; checked-imports
 

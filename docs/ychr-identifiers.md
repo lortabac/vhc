@@ -1,8 +1,9 @@
 # YCHR: generated names in `scheme-types` schemas
 
-Status: requested (M1/S01, 2026-11-17). Not implemented yet. VHC works
-around it with `vhc_core` (spec D160) and `plain-name?` in
-`(checker schema)`; both go once YCHR has the change.
+Status: implemented by YCHR #115 (`f425e2a4`), adopted in M1/S02.T03b.
+The checker reads schema v2 only and takes the names from it; the
+Core format line is `vhc-core` again (spec D160). The rest of this
+file is the request as it was.
 
 A spec for a YCHR change; VHC makes no further workaround.
 

@@ -108,6 +108,8 @@
   (exact? (number) -> bool)
   (inexact? (number) -> bool)
   (integer? (number) -> bool)                  ; a kind of number, not a type test
+  (numerator (number) -> number)               ; of an exact rational
+  (denominator (number) -> number)             ; > 0; 1 for an integer
   (number->string (number) -> string
                   (number number) -> string)
   (string->number (string) -> (opt number)     ; #f when not a number
@@ -170,6 +172,12 @@
   (vector-map ((fun (a) b) (vector a)) -> (vector b))
   (vector-for-each ((fun (a) b) (vector a)) -> void)
   (vector-copy ((vector a)) -> (vector a))
+
+  ;; Bytevectors (Core string literals)
+  (bytevector-length (bytevector) -> number)
+  (bytevector-u8-ref (bytevector number) -> number)
+  (u8-list->bytevector ((list number)) -> bytevector)
+  (bytevector->u8-list (bytevector) -> (list number))
 
   ;; Boxes
   (box (a) -> (box a))

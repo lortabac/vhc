@@ -1,0 +1,3 @@
+(vhc-core 1)
+(header "main" "M" (flags 1 () ()) () () #t)
+(nonrec (id (e "m" "N" "x") (tcon (e "ghc-internal" "GHC.Internal.Int" "Int8")) lifted #f) (lam () (var (e "m" "N" "x"))))

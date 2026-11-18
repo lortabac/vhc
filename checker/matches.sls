@@ -11,7 +11,7 @@
           (checker exhaust)
           (only (checker util) error-diag append-lists)
           (only (checker scope) scope-schema)
-          (only (checker schema) schema-ctor-family)
+          (only (checker schema) schema-ctor-family schema-ctor-head)
           (prefix (ychr ground-types sx) sx:)
           (prefix (ychr ground-types check_diag) diag:))
 
@@ -188,17 +188,22 @@
         (if sch
             (ctors->family m (schema-ctor-family sch c))
             (error 'match-diags "no schema for a constructor" m c))))
+    (define (head-of m c)
+      (let ([sch (scope-schema sc m)])
+        (if sch
+            (schema-ctor-head sch c)
+            (error 'match-diags "no schema for a constructor" m c))))
     (let ([bad (loc-set (map diag:diag-loc type-diags))])
       (append-lists
        (map (lambda (f)
               (if (exists (lambda (l) (hashtable-contains? bad (loc-key l)))
                           (form-pattern-locs f))
                   '()
-                  (form-diags family-of f)))
+                  (form-diags family-of head-of f)))
             (library-matches lib)))))
 
   ;; The diags of the match f.
-  (define (form-diags family-of f)
+  (define (form-diags family-of head-of f)
     (let* ([cs (match-form-clauses f)]
            [ps (map clause-pattern cs)]
            [rows (map pattern->xpat ps)]
@@ -209,10 +214,11 @@
        (match (sx:at-node else-c)
          [(sx:no_else)
           (if missing
-              (list (error-diag (match-form-loc f) diag:missing_case
-                                (string-append "missing case: "
-                                               (example->string (pattern-prefixes ps)
-                                                                missing))))
+              (let ([prefixes (pattern-prefixes head-of ps)])
+                (list (error-diag (match-form-loc f) diag:missing_case
+                                  (string-append "missing case: "
+                                                 (example->string prefixes head-of
+                                                                  missing)))))
               '())]
          [(sx:else_clause _)
           (if missing

@@ -13,9 +13,8 @@
 % Names: TYPE is ty (type is reserved in YCHR). The productions with no
 % name in §6.1 get one: SPEC is inline_spec, MATCH rule_match, SRC
 % unf_src, FLAG fun_flag. class and inline are YCHR prefix operators,
-% so they are quoted; fun is one too, so the label is fn. The format
-% line is vhc_core, since YCHR escapes - in Scheme names: see Note
-% [Generated names] in (checker schema).
+% so they are quoted; fun is one too, so the label is fn. vhc-core is
+% quoted too (- is an operator).
 :- module(core, [
     type(format/0), type(header/0), type(flags/0), type(dep/0),
     type(export/0), type(ns/0), type(name/0), type(rep/0), type(bndr/0),
@@ -35,8 +34,8 @@
 
 %%% Files and header
 
-% The format line, (vhc_core 1).
-:- chr_type format ---> vhc_core(version :: int).
+% The format line, (vhc-core 1).
+:- chr_type format ---> 'vhc-core'(version :: int).
 
 % The header entry.
 :- chr_type header ---> header(unit :: string, module :: string,

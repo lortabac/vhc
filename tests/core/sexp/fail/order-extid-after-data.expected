@@ -1,0 +1,1 @@
+tests/core/sexp/fail/order-extid-after-data.vcore:4:1: error: data entry after an extid (§6.1 order)

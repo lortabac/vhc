@@ -187,16 +187,14 @@
     (let ([c (scope-con (ctx-sc ctx) name)])
       (if c
           (format "~s is a constructor: use a pattern or ~s" name
-                  (maker-name name (scope:con-name c)))
+                  (maker-name (ctx-sc ctx) name c))
           (format "~s is not bound" name))))
 
-  ;; The maker of the constructor con, spelled name in the source:
-  ;; p:circle gives p:make-circle.
-  (define (maker-name name con)
-    (let* ([s (symbol->string name)]
-           [c (symbol->string con)]
-           [n (- (string-length s) (string-length c))])
-      (string->symbol (string-append (substring s 0 n) "make-" c))))
+  ;; The maker of the constructor c of sc, spelled name in the source:
+  ;; p:circle gives p:make-circle. The maker's name is the schema's.
+  (define (maker-name sc name c)
+    (string->symbol (string-append (name-prefix name (scope-con-head sc c))
+                                   (symbol->string (scope-con-make sc c)))))
 
   ;; Reports name as a keyword out of the subset. Returns none.
   (define (unknown! ctx loc name)

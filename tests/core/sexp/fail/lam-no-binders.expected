@@ -1,0 +1,1 @@
+tests/core/sexp/fail/lam-no-binders.vcore:3:92: error: lam needs at least one binder

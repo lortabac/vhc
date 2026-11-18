@@ -373,11 +373,11 @@
   (let ([t (find (lambda (t)
                    (match t
                      [(cs:st_opaque n _) (eq? n name)]
-                     [(cs:st_algebraic n _ _) (eq? n name)]))
+                     [(cs:st_algebraic n _ _ _) (eq? n name)]))
                  (cs:schema-types sc))])
     (and t (match t
              [(cs:st_opaque _ ps) ps]
-             [(cs:st_algebraic _ ps _) ps]))))
+             [(cs:st_algebraic _ ps _ _) ps]))))
 
 (for-each
  (lambda (c)
@@ -521,18 +521,14 @@
 (check! "no circle-r" (not (memq 'circle-r (fact-names 'shapes))))
 (check! "no node-value" (not (memq 'node-value (fact-names 'shapes))))
 
-;; Does str start with prefix, and have more after it?
-(define (has-prefix? str prefix)
-  (let ([n (string-length prefix)])
-    (and (> (string-length str) n) (string=? prefix (substring str 0 n)))))
-
-;; The generated names of constructor c that start with "C-": its
+;; The generated names of constructor c but make-C and C?: its
 ;; accessors and updates.
 (define (ctor-field-names c)
-  (let ([prefix (string-append (symbol->string (cs:schema_ctor-name c)) "-")]
-        [names (schema-value-names
-                (cs:make-schema 'x (list (cs:make-st_algebraic 'x '() (list c)))))])
-    (filter (lambda (n) (has-prefix? (symbol->string n) prefix)) names)))
+  (let ([names (schema-value-names
+                (cs:make-schema 'x (list (cs:make-st_algebraic 'x '() none (list c)))))])
+    (filter (lambda (n)
+              (not (memq n (list (cs:schema_ctor-make c) (cs:schema_ctor-pred c)))))
+            names)))
 
 ;; The accessors and updates of the types with several constructors.
 (define (multi-ctor-names sc)
@@ -540,7 +536,7 @@
          (map (lambda (t)
                 (match t
                   [(cs:st_opaque _ _) '()]
-                  [(cs:st_algebraic _ _ ctors)
+                  [(cs:st_algebraic _ _ _ ctors)
                    (if (> (length ctors) 1)
                        (apply append (map ctor-field-names ctors))
                        '())]))
@@ -609,9 +605,12 @@
 (check! "ty_print: a list(any) field"
         (has-line? 'ty_print "make-naming : list(any) number → ty_print:naming"))
 
-;; Bad schemas, one per kind of bad field type. Each raises.
+;; Bad schemas, one per kind of bad field type. Each reads, then
+;; schema->sigs raises.
 (for-each
  (lambda (m)
+   (check! (format "bad schema ~a reads" m)
+           (and (read-schema "tests/unit/data/sigs/schemas" m) #t))
    (check-error! (format "bad schema ~a raises" m)
                  (lambda ()
                    (schema->sigs (read-schema "tests/unit/data/sigs/schemas" m)))))

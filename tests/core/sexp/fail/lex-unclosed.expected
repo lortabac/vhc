@@ -1,0 +1,1 @@
+tests/core/sexp/fail/lex-unclosed.vcore:3:61: error: expected )

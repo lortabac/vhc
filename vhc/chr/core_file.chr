@@ -1,0 +1,16 @@
+% A whole .vcore file in memory (spec §6.1, Files): the entries of each
+% section, in file order. The format line is not kept: it is the
+% constant of (vhc core text).
+:- module(core_file, [type(vcore/0)]).
+:- use_module(scheme).
+:- use_module(core).
+
+% The foreign exports are two lists: the fexport entries come before
+% the fwrapper entries (§6.1).
+:- chr_type vcore ---> vcore(header :: header, decls :: list(decl),
+                             extids :: list(extid),
+                             extdecls :: list(extdecl),
+                             binds :: list(bind), rules :: list(rule),
+                             specs :: list(spec),
+                             fexports :: list(fexport),
+                             fwrappers :: list(fwrapper)).
