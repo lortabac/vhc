@@ -2179,7 +2179,12 @@ per component, `zero` components kept, so a 1-tuple is `(tuple r)`;
 as `lifted`, `unlifted`, `word`, `word64`, `float` or `double`.
 `VecRep`, a levity-polymorphic kind (`BoxedRep` of a levity variable)
 and a kind whose rep is not known (`typePrimRep_maybe` gives
-`Nothing`) are plugin errors with the binder named (D162). This is
+`Nothing`) are plugin errors with the binder named (D162). The plugin
+also checks the rep against GHC: flattened (tuples concatenated, a sum
+as its slots, `zero` as nothing), it must equal `typePrimRep_maybe` of
+the binder's type, else it is a plugin error naming the binder. It
+compares flat lists only: tuple nesting, `zero` parts and the printed
+names are covered by the fixture goldens (`Reps.hs`), not by it. This is
 §7.3's vocabulary plus `tuple` and `sum`, which lowering flattens
 (D89).
 

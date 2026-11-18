@@ -221,10 +221,10 @@
 
 ;;; Plugin errors
 
-;; Pragmas and rules are not exported yet: the compile fails and says
-;; so, naming the module and the binder. These fail on purpose, so
-;; run-capture, not ghc-run. -O1 is the corpus default (rules are
-;; desugared at any level).
+;; Pragmas and rules are not exported yet, and VecRep is not
+;; supported: the compile fails and says so, naming the module and the
+;; binder(s). These fail on purpose, so run-capture, not ghc-run. -O1
+;; is the corpus default (rules are desugared at any level).
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
@@ -242,7 +242,10 @@
  (list (list "Inline"
              (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
                             " pragma is not exported yet"))
-       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")))
+       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")
+       (list "VecRep"
+             (string-append "vhc-export: VecRep: f: x: a VecRep representation"
+                            " is not supported"))))
 
 ;;; --make -j2
 
