@@ -149,10 +149,11 @@
 
 (define fixtures (core-fixtures))
 
-(check! "corpus has Hello, Data, Flags, Boot, PatSyn and Main"
+(check! "corpus has Hello, Data, Flags, Boot, PatSyn, Main, Names and Types"
         (and (member "Hello" fixtures) (member "Data" fixtures)
              (member "Flags" fixtures) (member "Boot" fixtures)
-             (member "PatSyn" fixtures) (member "Main" fixtures) #t))
+             (member "PatSyn" fixtures) (member "Main" fixtures)
+             (member "Names" fixtures) (member "Types" fixtures) #t))
 
 (for-each
  (lambda (f)

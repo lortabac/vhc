@@ -44,7 +44,7 @@ import VHC.Export.Conv
 import qualified VHC.Export.Core as Core
 import VHC.Export.Names (TopNames, externalName, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
-import VHC.Export.Type (convertTyCoBndr, convertType)
+import VHC.Export.Type (convertCo, convertTyCoBndr, convertType)
 
 {- Note [Local serials in the plugin]
 
@@ -58,8 +58,10 @@ later binder, and no Unique is ever printed: keys are not printed
 either.
 
 Scopes, as Lint's: lambda binders left to right, each type in the
-scope of the earlier ones; a case binder over the alternatives; alt
-binders left to right over the right-hand side.
+scope of the earlier ones; a nonrec let binder over the body only; a
+rec's binders over every right-hand side and the body; a case binder
+over the alternatives; alt binders left to right over the right-hand
+side.
 -}
 
 {- Note [INFO in S03]
@@ -183,19 +185,43 @@ convertExpr env ex = case ex of
     (env', b) <- convertBndr env v
     ty' <- convertType env ty
     Core.Case s' b ty' <$> traverse (convertAlt env') alts
-  -- M1/S03.T02b: let, cast and coercion arguments.
-  Let {} -> convError env "let is not exported yet"
-  Cast {} -> convError env "cast is not exported yet"
+  Let b body -> do
+    (env', b') <- convertLet env b
+    Core.Let b' <$> convertExpr env' body
+  Cast e co -> Core.Cast <$> convertExpr env e <*> convertCo env co
   -- M1/S03.T04: ticks are removed before app and lam are flattened.
   Tick {} -> convError env "ticks are not exported yet"
   Type {} -> convError env "a type outside an argument position"
   Coercion {} -> convError env "a coercion outside an argument position"
 
+-- | The binding of a let, and the env of its body. A nonrec rhs is in
+-- the outer scope. A rec binds all its binders first, so every rhs
+-- sees them all.
+convertLet :: Env -> CoreBind -> Conv (Env, Core.Bind)
+convertLet env (NonRec v rhs)
+  -- M1/S03.T04 substitutes type and coercion lets.
+  | isTyVar v = convError env "a type let is not exported yet"
+  | isCoVar v = convError env "a coercion let is not exported yet"
+  | otherwise = do
+      rhs' <- convertExpr env rhs
+      (env', b) <- convertBndr env v
+      pure (env', Core.NonRec b rhs')
+convertLet env (Rec prs) = do
+  keys <- traverse (const freshKey) prs
+  let vks = zip (map fst prs) keys
+      env' = foldl (\e (v, k) -> bind v k e) env vks
+  defs <- sequence
+    [ do
+        b <- idBndr env' (Core.L (varOcc v) k) v
+        Core.Def b <$> convertExpr env' rhs
+    | ((v, k), (_, rhs)) <- zip vks prs
+    ]
+  pure (env', Core.Rec defs)
+
 -- | An argument of an app: a type, a coercion or an expression.
 convertArg :: Env -> CoreExpr -> Conv Core.Expr
 convertArg env (Type t) = Core.TyArg <$> convertType env t
--- M1/S03.T02b: coercion arguments, with convertCo.
-convertArg env (Coercion _) = convError env "coercion arguments are not exported yet"
+convertArg env (Coercion co) = Core.CoArg <$> convertCo env co
 convertArg env e = convertExpr env e
 
 -- | An alternative: its binders left to right over the right-hand side.

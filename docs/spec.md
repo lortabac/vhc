@@ -2431,8 +2431,9 @@ violation of:
    for the numbering. Every `tcon`, `tprom`, `acon`, `con`, `dfun`
    constructor and `axiom` target names a declaration of the module or
    an `extdecl`. Every `(e …)` top-level binder of the module is
-   distinct; serials follow the numbering rule. In a `rec` the binders
-   scope over every right-hand side; a case binder over the
+   distinct; serials follow the numbering rule. A `nonrec` binder
+   scopes over the body only, not its right-hand side. In a `rec` the
+   binders scope over every right-hand side; a case binder over the
    alternatives. Lambda binders and alternative binders bind left to
    right, so a later binder's type sees the earlier type variables
    (`\ @a (x :: a)`, a GADT's existentials); alternative binders scope

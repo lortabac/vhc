@@ -181,6 +181,44 @@
     (check! "Main: :Main.main calls Main.main"
             (and root (contains? root "(var (e \"main\" \"Main\" \"main\"))")))))
 
+;;; Determinism
+
+;; Other uniques must give the same bytes: no output order may come
+;; from a Unique (spec 6.1, Names). Each module is compiled three
+;; times: with GHC's uniques, with shifted ones, and with uniques that
+;; count down, which flips their order (as GHC's own test determ004).
+;; A positive increment may keep the order of the fresh uniques, so
+;; it alone could miss a sort or a map walk by Unique.
+(define unique-runs
+  '(("det1" . "")
+    ("det2" . "-dinitial-unique=7777 -dunique-increment=13")
+    ("det3" . "-dinitial-unique=16777215 -dunique-increment=-1")))
+
+(for-each
+ (lambda (name)
+   ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+   (define (run dir flags)
+     (let-values ([(status stdout stderr)
+                   (ghc-run (string-append "tests/core/hs/" name ".hs")
+                            (string-append "[\"" out "/" dir "\"]")
+                            (string-append "-c -O1 -fforce-recomp " flags))])
+       (check-equal! (string-append name " " dir ": exits 0") 0 status)
+       (string-append out "/" dir "/main/" name ".vcore")))
+   (let ([paths (map (lambda (r) (run (car r) (cdr r))) unique-runs)])
+     (for-each
+      (lambda (r path)
+        (check! (string-append name " " (car r) ": writes the .vcore")
+                (file-exists? path)))
+      unique-runs paths)
+     (when (andmap file-exists? paths)
+       (for-each
+        (lambda (r path)
+          (check-equal! (string-append name " " (car r) ": same bytes as det1")
+                        (slurp (car paths))
+                        (slurp path)))
+        (cdr unique-runs) (cdr paths)))))
+ '("Data" "Names" "Types"))
+
 ;;; Plugin errors
 
 ;; Pragmas and rules are not exported yet: the compile fails and says
