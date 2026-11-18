@@ -46,7 +46,8 @@ A short note each. The full per-construct table comes with S04.
   list comprehension, a list literal, an enumeration). `export.ss`
   checks D69's differences.
 - `Names`: shadowing, local let/letrec with forward references, a
-  nested forall, dictionary arguments, a top-level rec.
+  nested forall, dictionary arguments, a top-level rec, a re-exported
+  import (`fromMaybe`, so one EXPORT is not in `main`).
 - `PatSyn`: a pattern synonym exported twice, giving one EXPORT.
 - `Reps`: every binder rep: primitive, unlifted boxed, zero, unboxed
   tuples and sums.

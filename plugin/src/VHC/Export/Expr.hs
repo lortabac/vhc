@@ -166,33 +166,27 @@ convertBinds top binds = do
 -- entry.
 convertBind :: TopNames -> CoreBind -> Either String (Core.Bind, Int)
 convertBind top (NonRec v rhs) = do
-  occ <- topOcc top v
+  (n, occ) <- topName top v
   runConv $ do
     let env = topEnv top occ
-    b <- topBndr env v
+    b <- idBndr env n v
     Core.NonRec b <$> convertExpr env (dropTicks rhs)
 convertBind top (Rec prs) = do
-  occs <- traverse (topOcc top . fst) prs
+  names <- traverse (topName top . fst) prs
   runConv $
     Core.Rec <$> sequence
       [ do
           let env = topEnv top occ
-          b <- topBndr env v
+          b <- idBndr env n v
           Core.Def b <$> convertExpr env (dropTicks rhs)
-      | ((v, rhs), occ) <- zip prs occs
+      | ((v, rhs), (n, occ)) <- zip prs names
       ]
 
--- | The final occ of a top-level binder, for messages.
-topOcc :: TopNames -> Var -> Either String String
-topOcc top v = case lookupTop top v of
-  Just (Core.E _ _ occ) -> Right occ
+-- | The e name of a top-level binder, and its final occ for messages.
+topName :: TopNames -> Var -> Either String (Core.Name, String)
+topName top v = case lookupTop top v of
+  Just n@(Core.E _ _ occ) -> Right (n, occ)
   _ -> Left ("internal: top-level binder with no name: " ++ varOcc v)
-
--- | A top-level binder: its e name, type, rep and INFO.
-topBndr :: Env -> Var -> Conv Core.Bndr
-topBndr env v = case lookupTop (envTop env) v of
-  Just n -> idBndr env n v
-  Nothing -> convError env ("internal: top-level binder with no name: " ++ varOcc v)
 
 -- | An id binder with the given name. Messages name a local binder
 -- after the top-level one ("TOP: LOCAL: …"); a top-level binder is

@@ -26,10 +26,10 @@ import GHC.Driver.Plugins
 import GHC.Tc.Types (TcGblEnv (tcg_imports, tcg_mod, tcg_src))
 import GHC.Types.SourceFile (isHsBootOrSig)
 import GHC.Unit.Module.Deps (ImportAvails (imp_mods))
-import GHC.Unit.Module.ModGuts (ModGuts)
+import GHC.Unit.Module.ModGuts (ModGuts (mg_module))
 import GHC.Utils.Panic (GhcException (ProgramError), throwGhcExceptionIO)
 
-import VHC.Export.Module (moduleFile, moduleNames)
+import VHC.Export.Module (moduleFile)
 import VHC.Export.Names (moduleKey)
 import VHC.Export.Print (printFile)
 import VHC.Export.Sexp (Sexp, decimal, renderLine)
@@ -101,7 +101,7 @@ export opts guts = do
       ++ " join points demoted\n"
   pure guts
   where
-    (unit, name) = moduleNames guts
+    (unit, name) = moduleKey (mg_module guts)
     path = optOutDir opts </> unit </> name <.> "vcore"
     failModule msg = failWith (name ++ ": " ++ msg)
 

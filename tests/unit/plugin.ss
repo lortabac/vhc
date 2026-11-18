@@ -217,7 +217,7 @@
                         (slurp (car paths))
                         (slurp path)))
         (cdr unique-runs) (cdr paths)))))
- '("Data" "Names" "Types" "Case" "Lits"))
+ '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join"))
 
 ;;; Ticks
 

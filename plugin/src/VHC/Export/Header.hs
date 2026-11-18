@@ -1,10 +1,6 @@
 -- | GHC's view of a module to the mirror's header (spec 6.1, Header).
 module VHC.Export.Header
   ( moduleHeader
-  , headerFlags
-  , headerFlagNames
-  , headerDeps
-  , headerExports
   ) where
 
 import Control.Monad (when)

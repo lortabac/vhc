@@ -3,6 +3,7 @@
 -- gets: sorting is the conversion's job.
 module VHC.Export.Print
   ( printFile
+    -- The rest is for the other entry kinds.
   , printFormat
   , printHeader
   , printEntry

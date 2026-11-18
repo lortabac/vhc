@@ -1,7 +1,10 @@
 {-# LANGUAGE RankNTypes #-}
 -- Local names: shadowed binders, local lets and recs with forward
--- references, a nested forall, dictionary arguments, a top-level rec.
-module Names (shadow, evenOdd, nested, poly, topEven, topOdd, pairUp) where
+-- references, a nested forall, dictionary arguments, a top-level rec,
+-- a re-exported import (an EXPORT outside main).
+module Names (shadow, evenOdd, nested, poly, topEven, topOdd, pairUp, fromMaybe) where
+
+import Data.Maybe (fromMaybe)
 
 -- Three x binders: the outer one and one in each where binding. The
 -- where gives local lets.

@@ -21,9 +21,8 @@ data TcInfo = TcInfo
 
 -- | The entries, keyed by unit and module strings: the typecheck side
 -- (tcg_mod) and the Core side (mg_module) build them the same way, with
--- moduleKey. (Module's Ord would do too, but we don't need it.) One
--- store per GHC process: GHC dlopens the plugin once. --make -j
--- typechecks in parallel, so every change is atomic.
+-- moduleKey. One store per GHC process: GHC dlopens the plugin once.
+-- --make -j typechecks in parallel, so every change is atomic.
 store :: IORef (Map (String, String) TcInfo)
 store = unsafePerformIO (newIORef Map.empty)
 {-# NOINLINE store #-}

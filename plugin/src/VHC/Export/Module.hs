@@ -1,7 +1,6 @@
 -- | A module's .vcore file, as the mirror.
 module VHC.Export.Module
   ( moduleFile
-  , moduleNames
   ) where
 
 import GHC.Core (CoreRule (ru_name))
@@ -12,7 +11,7 @@ import GHC.Unit.Module.ModGuts (ModGuts (mg_binds, mg_module, mg_rules))
 import VHC.Export.Core (File (..))
 import VHC.Export.Expr (convertBinds)
 import VHC.Export.Header (moduleHeader)
-import VHC.Export.Names (moduleKey, topNames)
+import VHC.Export.Names (topNames)
 import VHC.Export.Store (TcInfo)
 
 -- | The file of a module: the header and the bindings. Also returns
@@ -29,7 +28,3 @@ moduleFile dflags info guts = do
     [] -> pure ()
     (r : _) -> Left ("rule " ++ unpackFS (ru_name r) ++ " is not exported yet")
   pure (File {fileHeader = header, fileBinds = binds}, joins)
-
--- | The unit id and module name, as in the header and the file path.
-moduleNames :: ModGuts -> (String, String)
-moduleNames = moduleKey . mg_module
