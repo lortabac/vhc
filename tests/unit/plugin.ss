@@ -217,7 +217,8 @@
                         (slurp (car paths))
                         (slurp path)))
         (cdr unique-runs) (cdr paths)))))
- '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records"))
+ '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
+   "DeclsStrict"))
 
 ;;; Ticks
 
@@ -309,13 +310,14 @@
 
 ;;; Plugin errors
 
-;; Pragmas, rules and foreign calls are not exported yet, and VecRep
-;; is not supported: the compile fails and says so, naming the module
-;; and the binder(s). Foreign fails on its worker $wccall, which calls
-;; the FCallId. $wccall comes before c_sin in the module, so its error
-;; is the one we see (c_sin's stable unfolding is an error too). These
-;; fail on purpose, so run-capture, not ghc-run. -O1 is the corpus
-;; default (rules are desugared at any level).
+;; Pragmas, rules and foreign calls are not exported yet. VecRep and a
+;; representation-polymorphic newtype are not supported. The compile
+;; fails and says so. It names the module, then the binder(s) or the
+;; type. Foreign fails on its worker $wccall, which calls the FCallId.
+;; $wccall comes before c_sin in the module, so its error is the one we
+;; see (c_sin's stable unfolding is an error too). These fail on
+;; purpose, so run-capture, not ghc-run. -O1 is the corpus default
+;; (rules are desugared at any level).
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
@@ -337,7 +339,10 @@
        (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
-                            " is not supported"))))
+                            " is not supported"))
+       (list "RepPoly"
+             (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
+                            " is not known"))))
 
 ;;; --make -j2
 

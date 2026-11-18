@@ -150,9 +150,9 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Flags" "Hello" "Join" "Lits" "Main"
-                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps"
-                "Types")
+              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Flags"
+                "Hello" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
+                "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
 (for-each
@@ -266,6 +266,27 @@
 (check-mode! 0)
 (check-mode! 1)
 (check-mode! 2)
+
+;;; D89: Decls and Decls0
+
+;; Whether str ends with suffix.
+(define (ends-with? str suffix)
+  (let ([n (string-length str)] [m (string-length suffix)])
+    (and (>= n m) (string=? (substring str (- n m) n) suffix))))
+
+;; At -O1 GHC unpacks small strict fields; at -O0 it unpacks nothing.
+;; The lines of the two unary classes end in #t).
+(let ([decls (mode-text "Decls")]
+      [decls0 (mode-text "Decls0")])
+  (check! "Decls: has the output" (> (string-length decls) 0))
+  (check! "Decls0: has the output" (> (string-length decls0) 0))
+  (check! "Decls: some field unpacked" (contains? decls " unpacked "))
+  (check! "Decls0: no field unpacked" (not (contains? decls0 " unpacked ")))
+  (check-equal! "Decls: two unary classes" 2
+                (length (filter (lambda (line)
+                                  (and (starts-with? line "(class ")
+                                       (ends-with? line " #t)")))
+                                (split-lines decls)))))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

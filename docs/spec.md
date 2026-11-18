@@ -1974,7 +1974,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D164.
+(exceptions: ticks, below). Decisions: D158 to D165.
 
 #### Files
 
@@ -2048,10 +2048,10 @@ has at least one `def`. In declarations: a `TCB` binder is a
 and its TAG is ≥ 1; a `BRANCH`'s first two binder lists are
 `tybndr`s, its third `cobndr`s, its indices ≥ 0; a `class`'s NSC is
 in 0..the number of its `CON`'s fields, and a unary one's `CON` has
-one field and no wrapper; `prim` occurs only inside an `extdecl`; an
-`fexport`'s CONV is `ccall` or `capi`. It also checks the kinds of
-names (Names, Rules): the NAME of a top-level `id` binder (of a
-`nonrec` entry or of a `def` in a `rec` entry) is an `e` name, and so
+one field and no wrapper; an `fexport`'s CONV is `ccall` or `capi`.
+It also checks the kinds of names (Names, Rules): the NAME of a
+top-level `id` binder (of a `nonrec` entry or of a `def` in a `rec`
+entry) is an `e` name, and so
 are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
 binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
 `newtype`'s AXIOM, an `axiom`'s tycon), an `fexport`'s NAME and an
@@ -2354,12 +2354,12 @@ line.
 #### Type declarations
 
 ```
-DECL ::= (data NAME (TCB …) KIND (CON …))           -- a data type, a data instance (R:…), a boxed/unboxed tuple or sum (externals only)
+DECL ::= (data NAME (TCB …) KIND (CON …))           -- a data type, a data instance (R:…), a boxed tuple
        | (newtype NAME (TCB …) KIND CON AXIOM)       -- AXIOM : NAME of its coercion axiom
        | (class NAME (TCB …) KIND NSC CON UNARY)     -- the dictionary type: NSC : int superclass fields come first in CON;
                                                      --   UNARY : bool, #t for a unary class (isUnaryClassTyCon)
        | (family NAME (TCB …) KIND)                  -- a type or data family
-       | (prim NAME (TCB …) KIND)                    -- a primitive type constructor (Int#, …; externals only)
+       | (prim NAME (TCB …) KIND)                    -- a primitive type constructor (Int#, …), an unboxed tuple or sum (D165)
        | (axiom NAME ROLE NAME (BRANCH …))           -- CoAxiom: name, role, the family or newtype it is about, branches
 TCB  ::= (tcb BNDR TCVIS)                            -- TyConBinder; BNDR is a tybndr
   TCVIS ::= anon | (named VIS)                       -- AnonTCB, NamedTCB; VIS as in forall
@@ -2380,13 +2380,24 @@ BRANCH ::= (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …))
 
 A declaration's `KIND` is its result kind (`tyConResKind`): the kind
 after the `TCB` binders. The universal type variables of a constructor
-are the declaration's `TCB` binders, in scope in `CON`. The backend
+are the declaration's `TCB` binders, in scope in `CON`. GHC's own
+universals (`dataConUnivTyVars`) are not always the same variables
+(for `GA :: b -> G b` it keeps `b`, while G's binder is `a`): the
+plugin renames them to the `TCB` binders by position, as GHC's
+interface code does. The backend
 derives §8.1's representation from `data`/`newtype`/`class` (D89):
 `IMPLBANG` is GHC's decision exactly (`dataConImplBangs`), including
 `-funbox-strict-fields` and `-O0`'s refusal to unpack (the coercion of
 `HsUnpack` is not exported), and the `REPARG`s are the worker's
 arguments after that decision: the theta's equalities and
 dictionaries, then the fields, an unpacked one split into its pieces.
+`dataConImplBangs` gives `HsStrict` for a field `-O0` would have
+unpacked, so `IMPLBANG` is `strict` there. A `type data` `CON`'s
+`REPARG`s are its fields, with no theta (GHC's `dataConRepArgTys`).
+A `class`'s `CON` has no theta: GHC's dictionary constructor has the
+superclasses as its theta. Here the superclasses are the first NSC
+fields. They are `many` and keep GHC's bangs, so the fields and the
+`REPARG`s line up.
 
 The **worker's type** is `forall` the `TCB` binders, `forall` the
 existential binders, then one `arrow` per `REPARG` from its type, to
@@ -2401,8 +2412,31 @@ A unary class (one method and no superclass, or no method and one
 superclass: Note [Unary class magic]) is a `class` with one
 constructor of one field and no wrapper, as GHC sees it up to Core;
 like GHC's CoreToStg (UCM1), the backend erases it, so the dictionary
-is its field (§8.1, M2). A `prim` or a tuple declaration appears only
-in the externals.
+is its field (§8.1, M2).
+
+Tuples and `prim`:
+- A boxed tuple's declaration is a `data` in the declarations of
+  `GHC.Internal.Tuple`, and in the externals of every other module.
+- An unboxed tuple or sum tycon is always a `prim` (D165), in the
+  declarations of `GHC.Internal.Types` and in the externals of every
+  other module. Its fields' reps are variables, which REP can't say.
+  Its constructors are built in (the IR flattens them, D89), and their
+  workers are `extid … worker` entries, whose type gives the arity.
+- Other `prim` declarations (`Int#`, `TYPE`, …) are in the externals
+  only.
+- A representation-polymorphic newtype
+  (`newtype N (a :: TYPE r) = MkN a`, UnliftedNewtypes) has a field
+  with no REP: a plugin error, naming the type, the constructor and
+  the field (§14).
+
+Not exported, as they only matter for typechecking: a datatype
+context (`tyConStupidTheta`, DatatypeContexts; the wrapper drops its
+dictionaries), roles, functional dependencies, `CTYPE`, `MINIMAL`,
+default-method info and injectivity.
+
+Two constructors of a module with one `e` name are a plugin error.
+Only a `type data` constructor can clash this way: it lives in the type
+namespace, next to an ordinary constructor of the same name.
 
 A `type data` declaration is a `data` with no flag. Its constructors
 have a worker, which is never used, and no wrapper (Note [Type data
@@ -2510,7 +2544,10 @@ violation of:
    tycon when that type is a `tcon` application; it binds that
    constructor's existential binders, in order, then one binder per
    `REPARG`: a `cobndr` when the `REPARG`'s type is a `~#` or `~R#`
-   application, an `id` otherwise. An `alit` occurs only when the case
+   application, an `id` otherwise. When that tycon is a `prim` (an
+   unboxed tuple or sum, D165), the `acon` is checked by binder count
+   only: as many binders as the worker `extid`'s type has arrows, with
+   no `REPARG` rule. An `alit` occurs only when the case
    binder's rep is one of `int` … `word64`, `addr`, `float` or
    `double`. A `case` may have no alternatives (empty case).
 3. **Representations.** Every `id` has a rep. A literal's rep is
@@ -2889,11 +2926,40 @@ that an evaluated thunk found in a field can be replaced by its value
 does not change, only its representation.
 
 **Strict and unpacked fields** (D89). A strict field always holds an
-evaluated value: the constructor wrapper evaluates it, and reading it
-gives a known-evaluated variable (§7.3), with no forcing and no
-write-back. Unpacking follows **GHC's decisions exactly**, which arrive
-in the Core's type declarations (§6, D88): the `UNPACK` pragma, and
-small strict fields at `-O1`; our frontend applies the same rule. For a
+evaluated value, and reading it gives a known-evaluated variable
+(§7.3), with no forcing and no write-back. The worker evaluates it:
+in GHC 9.14.1 a strict field that is not unpacked gets no wrapper,
+and applying the worker evaluates its strict arguments (Note [Strict
+fields in Core], `GHC/Core.hs`). A constructor has a wrapper only for:
+- an unpacked field;
+- a data instance;
+- user-written type variables that differ from the worker's (a GADT
+  result that fixes a universal, reordered foralls:
+  `dataConUserTyVarBindersNeedWrapper`);
+- a datatype context.
+
+A `type data` constructor or a unary class never has one.
+
+*Provisional* (the schema has no strictness mark on `REPARG`; an open
+question for the human, Q-A of M1/S04.T02a): which worker arguments
+are strict is GHC's `dataConRepStrictness`, one mark per `REPARG`, and
+it is not in the format yet. Part of it follows from the `FIELD`s:
+- the theta's `REPARG`s are lazy, and so are a class's;
+- a `lazy` field gives one lazy argument;
+- a `strict` field gives one strict argument;
+- an `unpacked` sum gives one unboxed sum argument, marked strict
+  (`dataConArgUnpackSum`).
+
+An `unpacked` product gives the inner constructor's `REPARG`s, each
+with that constructor's own mark, recursively (`dataConInstArgTys`,
+`dataConArgUnpackProduct`). Unpacking goes through newtypes and type
+families first (`topNormaliseType_maybe`): `!Age` with
+`newtype Age = Age Int` gives `Int#`, not a lazy `Int`. So the backend
+cannot find these pieces and marks from the declarations alone.
+
+Unpacking follows **GHC's decisions exactly**, which arrive in the
+Core's type declarations (§6, D88): the `UNPACK` pragma, and small
+strict fields at `-O1`; our frontend applies the same rule. For a
 field of a transparent-box type (`Int`, `Char`, `Double`, `Word`)
 unpacking changes nothing in memory, since the value is already the
 field; for a field of a multi-field single-constructor type it stores
@@ -4170,6 +4236,12 @@ milestones' "decided in Mx" items remain.
 15. **Binder multiplicities.** The format does not hold `idMult` of
     binders (§6.1). If a later Lint level (M7) or the frontend needs
     linearity, add a field.
+16. **Representation-polymorphic newtypes.** A newtype whose field's
+    kind is `TYPE r` for a variable `r` (UnliftedNewtypes) has no
+    REP for its `FIELD` and `REPARG`, so it is a plugin error (§6.1,
+    D165). If `ghc-internal` or `base` has one, the boot export stops
+    there: grep for `UnliftedNewtypes` before S06. Open: a REP form for
+    a variable, if user code needs such newtypes.
 
 
 ## 15. Decision log
@@ -4340,6 +4412,7 @@ milestones' "decided in Mx" items remain.
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
 | D163 | The Core reader reads canonical text only (M1/S02.T01). Human's decision (2026-11-17). It tokenizes the file string itself, one entry per line, in one pass, with no datum tree. Text that is not canonical (§6.1) is a diag with its line and column, columns counting characters: two spaces, a space after `(` or before `)`, a trailing space, `+1`, `01`, `-0`, `2/4`, `4/1`, a flonum, `\x41;`, `\x0a;`, uppercase hex, a `\x` escape that is not a Unicode scalar value (a surrogate or above `10ffff`), an escape outside §6.1's set, a raw character outside `0x20`–`0x7E` in a string, a CR, an empty line, a missing final LF. One diag per bad entry, then reading goes on at the next line; at most 20 diags per file, with no "more errors" diag after the cap. I/O errors and bad UTF-8 raise (the CLI exits 2, D135). A leading BOM is dropped by `read-file->string` (D129) and not reported: a known deviation from §6.1's "no byte order mark" (catching it needs binary-port primitives). Rejected: Chez `get-datum` per line (it accepts and normalizes Chez spellings such as `2/4`, `-0` and `\x41;`, and needs an annotated re-read for a column); a generic reader over the schema (untyped, slower) |
 | D164 | Field selector names (M1/S04.T01). Human's decision (2026-11-18, option A). A record field selector's OCC is GHC's mangled `occNameMangledFS`, `$fld:PARENT:LABEL`, PARENT the name of the type's first constructor (or of the pattern synonym), for every field, with or without DuplicateRecordFields. Other occs are unchanged; local (`l`) names keep the plain occ. The string depends only on the Name, so an importing module computes the same one; GHC uses it for the linker symbol (`GHC/Types/Name.hs:709`). No schema, reader or Lint change. Two External top-level binders with one `e` name are a plugin error; two exports with one key are an internal error. Costs: every selector's name changes (`getConst` is `$fld:Const:getConst`), M7's desugarer must use the same spelling, and adding a constructor at the front of a type renames its selectors (GHC's symbols change too). Rejected: a new NAME form with the parent (B: schema, reader, printers, Lint, backend and interfaces all change, for nothing over A); keep rejecting (C: modules with duplicate labels, or NoFieldSelectors next to a same-named function, could not be exported) |
+| D165 | Unboxed tuple and sum declarations (M1/S04.T02a). Human's decision (2026-11-18, option U1). An unboxed tuple or sum tycon (`Tuple2#`, `Sum2#`, `Unit#`, …) is printed as `(prim NAME (TCB …) KIND)`, in the declarations of `GHC.Internal.Types` and in the externals of every other module: its fields' reps are variables (`a :: TYPE r1`), which REP can't say. Its constructors are built in (the IR flattens them, D89); their workers are `extid … worker` entries whose type gives the arity. The reader allows `prim` in a module's declarations. Lint 1 checks an `acon` of a `prim` tycon by binder count only (the worker's arrows), with no `REPARG` rule (S05). A representation-polymorphic user newtype (`newtype N (a :: TYPE r)`) is a plugin error (§14). Rejected: a new REP form for a variable, allowed only in declarations (U2: a schema change, and Lint 1 would have to substitute reps at each use); never declaring them and recognizing them by name in Lint 1 (U3: name-based and fragile) |
 
 
 

@@ -1,10 +1,11 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions and bindings. One constructor per schema constructor,
--- fields in the same order. Decls, rules, specs, externals and foreign
--- exports come in S04.
+-- expressions, bindings and type declarations. One constructor per
+-- schema constructor, fields in the same order. Rules, specs,
+-- externals and foreign exports are not here yet.
 module VHC.Export.Core
   ( File (..)
+  , Entry (..)
   , Header (..)
   , Flags (..)
   , Dep (..)
@@ -35,6 +36,17 @@ module VHC.Export.Core
   , Def (..)
   , Alt (..)
   , AltCon (..)
+  , Decl (..)
+  , Tcb (..)
+  , TcVis (..)
+  , Con (..)
+  , RepArg (..)
+  , Field (..)
+  , SrcBang (..)
+  , Unp (..)
+  , Str (..)
+  , ImplBang (..)
+  , Branch (..)
   ) where
 
 import Data.ByteString (ByteString)
@@ -42,8 +54,14 @@ import Data.ByteString (ByteString)
 -- | A .vcore file. The format line is not stored: it is always the same.
 data File = File
   { fileHeader :: Header
-  , fileBinds :: [Bind] -- ^ The bindings section, in mg_binds order.
+  , fileEntries :: [Entry] -- ^ In spec 6.1's file order: VHC.Export.Module builds it.
   }
+
+-- | An entry after the header: a declaration (an axiom too) or a
+-- top-level binding.
+data Entry
+  = EDecl Decl
+  | EBind Bind
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 data Header = Header
@@ -211,3 +229,43 @@ data AltCon
   = ACon Name
   | ALit Literal
   | Default
+
+-- | DECL. An axiom is a DECL too.
+data Decl
+  = Data Name [Tcb] Type [Con]
+  | Newtype Name [Tcb] Type Con Name
+  | Class Name [Tcb] Type Int Con Bool
+  | Family Name [Tcb] Type
+  | Prim Name [Tcb] Type
+  | Axiom Name Role Name [Branch]
+
+-- | (tcb BNDR TCVIS).
+data Tcb = Tcb Bndr TcVis
+
+-- | TCVIS: anon or (named VIS).
+data TcVis = TcAnon | TcNamed Vis
+
+-- | (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …)
+-- WRAPPER).
+data Con = Con Name Int [Bndr] [Type] [Field] Type Name [RepArg] (Maybe Name)
+
+-- | (reparg TYPE REP).
+data RepArg = RepArg Type Rep
+
+-- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
+data Field = Field Mult Type Rep SrcBang ImplBang (Maybe String)
+
+-- | (srcbang UNP STR).
+data SrcBang = SrcBang Unp Str
+
+-- | UNP of a SRCBANG.
+data Unp = UnpNone | Unpack | NoUnpack
+
+-- | STR of a SRCBANG.
+data Str = StrNone | StrLazy | StrStrict
+
+-- | IMPLBANG.
+data ImplBang = ILazy | IStrict | IUnpacked
+
+-- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
+data Branch = Branch [Bndr] [Bndr] [Bndr] [Type] Type [Int]

@@ -6,6 +6,7 @@ module VHC.Export.Names
   , varOcc
   , TopNames
   , topNames
+  , emptyTopNames
   , lookupTop
   ) where
 
@@ -70,6 +71,11 @@ varOcc = occNameString . nameOccName . varName
 -- | The e names of the module's top-level binders. Lookup only: never
 -- iterated, so its order can't reach the output.
 newtype TopNames = TopNames (VarEnv Core.Name)
+
+-- | No top-level names: for a conversion that never looks up a term
+-- variable, such as a type declaration's.
+emptyTopNames :: TopNames
+emptyTopNames = TopNames emptyVarEnv
 
 -- | The e name of a top-level binder of this module.
 lookupTop :: TopNames -> Var -> Maybe Core.Name

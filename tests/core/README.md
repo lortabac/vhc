@@ -21,11 +21,12 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
   checks the message; `export.ss` does not look here. Inline, Rules
   and Foreign are temporary: they pass once pragmas, rules and foreign
-  calls are exported (S04).
+  calls are exported (S04). VecRep and RepPoly (a
+  representation-polymorphic newtype) stay errors.
 
 ## Fixtures
 
-A short note each. The full per-construct table comes with S04.
+A short note each. The per-construct table comes at the end of S04.
 
 - `Boot`: an import cycle through `Boot.hs-boot`. The helper `Boot/Use`
   imports Boot with `{-# SOURCE #-}`.
@@ -34,6 +35,15 @@ A short note each. The full per-construct table comes with S04.
   `plugin.ss` also compiles it with `-g` and `-fhpc` (ticks).
 - `Data`: a data type and a match on it, and the Typeable bindings
   (`$krep`, `$tc`, the neverInline pragma).
+- `Decls` (-O1): type declarations. Strict, unpacked, UNPACK and
+  NOUNPACK fields, an unpacked newtype and sum, an existential, a
+  GADT (an equality, a universal that is not the TCB's variable, a
+  boxed `~`), a linear field, a poly-kinded type, newtypes and their
+  axioms, classes (unary too), `type data`. `export.ss` checks that
+  some field is `unpacked` and that two classes are unary.
+- `Decls0` (-O0): the data types of Decls, at -O0. No field is
+  `unpacked`.
+- `DeclsStrict`: StrictData, and a `~` field.
 - `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
   header shows the effective flags.
 - `Hello`: the smallest module: the header and one string binding.
@@ -59,7 +69,8 @@ A short note each. The full per-construct table comes with S04.
   literals, a promoted constructor, a GADT match (cobndr), a newtype
   match (cast), coerce (coarg), linear and multiplicity-polymorphic
   arrows, a `cc` arrow from a quantified constraint, tapp, a visible
-  forall, tcast.
+  forall, tcast. Also its declarations: a GADT, a newtype and a
+  closed family with their axioms.
 No fixture imports `A/B` (a helper with a dotted module name). Only
 `plugin.ss` compiles it, so it has no golden.
 
@@ -79,6 +90,20 @@ Then it runs one `bin/vhc-core check` on every output (one file per
 module, the first fixture that wrote it). It wants exit 0, a
 `PATH: ok` line per file and nothing on stderr, and prints stderr if
 not. So every output must read back with the Core reader.
+
+The test can't tell whether IMPLBANG and the REPARGs are GHC's
+decision: read them against GHC's own dumps (-fno-code: nothing is
+written):
+
+    ghc -package-env - -fno-code -O1 -ddump-hi -dsuppress-uniques \
+      -itests/core/hs tests/core/hs/Decls.hs
+    ghc -package-env - -fno-code -O1 -ddump-types -dppr-debug \
+      -dsuppress-uniques -itests/core/hs tests/core/hs/Decls.hs
+
+In the first, a field with no bang is `lazy`, `!` is `strict` and
+`{-# UNPACK #-} !` is `unpacked`. In the second, under TYPE
+SIGNATURES, `Decls.MkT{v}` is the worker's type: the REPARGs in order.
+A `Decls.$WMkT{v}` line is there when the constructor has a wrapper.
 
 The goldens hold the unit ids of the installed GHC, for example
 `(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another

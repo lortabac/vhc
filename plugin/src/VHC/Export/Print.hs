@@ -7,6 +7,7 @@ module VHC.Export.Print
   , printFormat
   , printHeader
   , printEntry
+  , printDecl
   , printName
   ) where
 
@@ -18,17 +19,23 @@ import VHC.Export.Core
   , AltCon (..)
   , Bind (..)
   , Bndr (..)
+  , Branch (..)
   , Co (..)
+  , Con (..)
+  , Decl (..)
   , Def (..)
   , Dep (..)
+  , Entry (..)
   , Export (..)
   , Expr (..)
+  , Field (..)
   , File (..)
   , Flags (..)
   , Fod (..)
   , FunFlag (..)
   , Guidance (..)
   , Header (..)
+  , ImplBang (..)
   , Info (..)
   , Literal (..)
   , Match (..)
@@ -37,11 +44,17 @@ import VHC.Export.Core
   , Ns (..)
   , Pragma (..)
   , Rep (..)
+  , RepArg (..)
   , Role (..)
   , Spec (..)
   , Src (..)
+  , SrcBang (..)
+  , Str (..)
+  , TcVis (..)
+  , Tcb (..)
   , Type (..)
   , Unfolding (..)
+  , Unp (..)
   , Vis (..)
   )
 import VHC.Export.Serial (Serials, entrySerials, noSerials, serialOf)
@@ -60,7 +73,12 @@ form:
   case: scrut, BNDR, TYPE, alts;  alt: con, binders, rhs;
   let: BIND, body;  nonrec: BNDR, rhs;  rec: def1 BNDR, def1 rhs, def2 …;
   lam: binders, body;  app: head, args;  cast, tcast: body, CO;
-  co: left, right;  info: PRAGMA, UNFOLDING;  dfun: binders, NAME, args.
+  co: left, right;  info: PRAGMA, UNFOLDING;  dfun: binders, NAME, args;
+  data, newtype, class, family, prim: NAME, TCBs, KIND, then the rest;
+  tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
+  WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
+  axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
+  rhs.
 
 So a binder counts before the foralls in its own type, as
 (vhc core read)'s Note [Local serials] says. The bindings check
@@ -69,11 +87,11 @@ serials, so a drift shows there.
 -}
 
 -- | The entries of a file, one per line: the format line, the header,
--- then the bindings. Left on a serial error (an internal one).
+-- then the other entries. Left on a serial error (an internal one).
 printFile :: File -> Either String [Sexp]
 printFile f = do
-  binds <- traverse printEntry (fileBinds f)
-  pure (printFormat : printHeader (fileHeader f) : binds)
+  entries <- traverse printEntry (fileEntries f)
+  pure (printFormat : printHeader (fileHeader f) : entries)
 
 -- | (vhc-core 1).
 printFormat :: Sexp
@@ -117,11 +135,13 @@ printNs NsData = Sym "nsdata"
 printNs NsTc = Sym "nstc"
 printNs NsField = Sym "nsfield"
 
--- | A top-level binding entry, with its serials.
-printEntry :: Bind -> Either String Sexp
-printEntry b = do
-  ss <- entrySerials b
-  pure (printBind ss b)
+-- | An entry after the header, with its serials.
+printEntry :: Entry -> Either String Sexp
+printEntry e = do
+  ss <- entrySerials e
+  pure $ case e of
+    EDecl d -> printDecl ss d
+    EBind b -> printBind ss b
 
 -- | (e UNIT MODULE OCC) or (l OCC N). A key with no serial can't
 -- happen: entrySerials checked every name of the entry.
@@ -334,3 +354,98 @@ printAltCon :: Serials -> AltCon -> Sexp
 printAltCon ss (ACon n) = List [Sym "acon", printName ss n]
 printAltCon _ (ALit l) = List [Sym "alit", printLiteral l]
 printAltCon _ Default = Sym "default"
+
+-- | DECL.
+printDecl :: Serials -> Decl -> Sexp
+printDecl ss d = case d of
+  Data n tcbs k cons -> List (start "data" n tcbs k ++ [List (map (printCon ss) cons)])
+  Newtype n tcbs k con ax ->
+    List (start "newtype" n tcbs k ++ [printCon ss con, printName ss ax])
+  Class n tcbs k nsc con unary ->
+    List (start "class" n tcbs k ++ [Int (fromIntegral nsc), printCon ss con, Bool unary])
+  Family n tcbs k -> List (start "family" n tcbs k)
+  Prim n tcbs k -> List (start "prim" n tcbs k)
+  Axiom n role tc brs ->
+    List
+      [ Sym "axiom"
+      , printName ss n
+      , printRole role
+      , printName ss tc
+      , List (map (printBranch ss) brs)
+      ]
+  where
+    start h n tcbs k =
+      [Sym h, printName ss n, List (map (printTcb ss) tcbs), printType ss k]
+
+-- | (tcb BNDR TCVIS).
+printTcb :: Serials -> Tcb -> Sexp
+printTcb ss (Tcb b v) = List [Sym "tcb", printBndr ss b, printTcVis v]
+
+-- | TCVIS.
+printTcVis :: TcVis -> Sexp
+printTcVis TcAnon = Sym "anon"
+printTcVis (TcNamed v) = List [Sym "named", printVis v]
+
+-- | (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …)
+-- WRAPPER).
+printCon :: Serials -> Con -> Sexp
+printCon ss (Con n tag ex theta fields res worker repargs wrapper) =
+  List
+    [ Sym "con"
+    , printName ss n
+    , Int (fromIntegral tag)
+    , List (map (printBndr ss) ex)
+    , List (map (printType ss) theta)
+    , List (map (printField ss) fields)
+    , printType ss res
+    , printName ss worker
+    , List (map (printRepArg ss) repargs)
+    , maybe absent (printName ss) wrapper
+    ]
+
+-- | (reparg TYPE REP).
+printRepArg :: Serials -> RepArg -> Sexp
+printRepArg ss (RepArg t r) = List [Sym "reparg", printType ss t, printRep r]
+
+-- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
+printField :: Serials -> Field -> Sexp
+printField ss (Field m t r src impl label) =
+  List
+    [ Sym "field"
+    , printMult ss m
+    , printType ss t
+    , printRep r
+    , printSrcBang src
+    , printImplBang impl
+    , maybe absent Str label
+    ]
+
+-- | (srcbang UNP STR).
+printSrcBang :: SrcBang -> Sexp
+printSrcBang (SrcBang u s) = List [Sym "srcbang", unp u, str s]
+  where
+    unp UnpNone = Sym "unpnone"
+    unp Unpack = Sym "unpack"
+    unp NoUnpack = Sym "nounpack"
+    str StrNone = Sym "strnone"
+    str StrLazy = Sym "strlazy"
+    str StrStrict = Sym "strstrict"
+
+-- | IMPLBANG.
+printImplBang :: ImplBang -> Sexp
+printImplBang ILazy = Sym "lazy"
+printImplBang IStrict = Sym "strict"
+printImplBang IUnpacked = Sym "unpacked"
+
+-- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
+printBranch :: Serials -> Branch -> Sexp
+printBranch ss (Branch tvs etas cvs lhs rhs incomps) =
+  List
+    [ Sym "branch"
+    , List (map (printBndr ss) tvs)
+    , List (map (printBndr ss) etas)
+    , List (map (printBndr ss) cvs)
+    , List (map (printType ss) lhs)
+    , printType ss rhs
+    , List (map (Int . fromIntegral) incomps)
+    ]

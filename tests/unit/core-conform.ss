@@ -201,10 +201,10 @@ type uses its first constructor (for name, e: fine where an e name
 is needed). Nested lists are empty, nested opts #f, nested bools #f.
 
 Each row's comment is its clause of §6.1. Not here, as they are
-entry-level checks out of reach of read-T: prim only in an extdecl,
-the e name of a top-level binder, section order, EXTERNALS. They are
-in core-read.ss. Review must compare this table with §6.1's shape
-rule sentence by hand: the test can't tell that a rule is missing.
+entry-level checks out of reach of read-T: the e name of a top-level
+binder, section order, EXTERNALS. They are in core-read.ss. Review
+must compare this table with §6.1's shape rule sentence by hand: the
+test can't tell that a rule is missing.
 
 A new constructor in vhc/chr/core.chr needs no edit here, unless it
 has a shape rule (a row here) or a spliced tail (the spliced list

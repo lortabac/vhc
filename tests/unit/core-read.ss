@@ -1612,6 +1612,8 @@
   (cat "(axiom " (en "N:N") " representational " (en "N")
        " ((branch () () () () (tnum 1) ())))"))
 
+(define prim-entry (cat "(prim " (en "P#") " () (tnum 0))"))
+
 (define extdecl-entry (cat "(extdecl (prim " (en "P#") " () (tnum 0)))"))
 
 (define fwrapper-entry "(fwrapper \"w\" (tnum 0) ccall)")
@@ -1660,10 +1662,12 @@
 (check-equal! "sections: an extdecl with EXTERNALS #f"
               '("t:3:1: error: extdecl entry, but the header's EXTERNALS is #f")
               (file-lines (lines format-line header-off extdecl-entry)))
-(check-equal! "sections: a prim outside an extdecl"
-              '("t:3:1: error: a prim declaration is only in an extdecl")
-              (file-lines (lines format-line header-on
-                                 (cat "(prim " (en "P#") " () (tnum 0))"))))
+(check-equal! "sections: a prim declaration in the declarations section" '(ok)
+              (file-lines (lines format-line header-off prim-entry data-entry
+                                 axiom-entry)))
+(check-equal! "sections: a prim after an axiom"
+              '("t:4:1: error: prim entry after an axiom (§6.1 order)")
+              (file-lines (lines format-line header-off axiom-entry prim-entry)))
 
 (define (family-extdecl occ)
   (cat "(extdecl (family " (en occ) " (" tcb-a ") (tnum 0)))"))

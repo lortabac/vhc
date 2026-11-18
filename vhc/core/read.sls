@@ -1447,7 +1447,6 @@
       (cond
         [(and (= number 2) (not (eq? head 'header)))
          (fail! cur col (bad-head "the header" head))]
-        [(eq? head 'prim) (fail! cur col "a prim declaration is only in an extdecl")]
         [(not rank) (fail! cur col (bad-head "an entry" head))]
         [(= rank 0) (fail! cur col "the format line must be line 1")]
         [(and (= rank 1) (not (= number 2))) (fail! cur col "the header must be line 2")]
@@ -1466,7 +1465,7 @@
             (let ([h (read-header rd)])
               (expect-end! cur)
               (file-acc-header-set! acc (some h)))]
-           [(data newtype class family axiom)
+           [(data newtype class family prim axiom)
             (let ([x (read-decl rd)])
               (expect-end! cur)
               (file-acc-decls-set! acc (cons x (file-acc-decls acc))))]
@@ -1498,7 +1497,7 @@
             (let ([x (read-fwrapper rd)])
               (expect-end! cur)
               (file-acc-fwrappers-set! acc (cons x (file-acc-fwrappers acc))))]
-           ;; vhc-core and prim never get here: they fail above.
+           ;; vhc-core never gets here: it fails above.
            [else (error 'read-entry! "no reader for this entry head" head)])])))
 
   ;;; Files

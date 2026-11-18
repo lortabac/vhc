@@ -4,6 +4,9 @@ module VHC.Export.Type
   ( convertType
   , convertCo
   , convertTyCoBndr
+  , convertVis
+  , convertMult
+  , convertRole
   , codePoint
   ) where
 
@@ -43,21 +46,23 @@ go env ty = case ty of
         args <- traverse (go env) tys
         pure ((if isPromotedDataCon tc then Core.TyProm else Core.TyCon) n args)
   FunTy af w a r -> do
-    m <- mult w
+    m <- convertMult env w
     Core.Arrow (funFlag af) m <$> go env a <*> go env r
   ForAllTy (Bndr v flag) body -> do
     (env', b) <- convertTyCoBndr env v
-    Core.Forall b (vis flag) <$> go env' body
+    Core.Forall b (convertVis flag) <$> go env' body
   LitTy (NumTyLit n) -> pure (Core.TyNum n)
   LitTy (StrTyLit s) -> pure (Core.TyStr (unpackFS s))
   LitTy (CharTyLit c) -> Core.TyChar <$> codePoint env c
   CastTy t co -> Core.TyCast <$> go env t <*> convertCo env co
   CoercionTy co -> Core.TyCo <$> convertCo env co
-  where
-    mult w
-      | isManyTy w = pure Core.Many
-      | isOneTy w = pure Core.One
-      | otherwise = Core.MultTy <$> go env w
+
+-- | MULT of an arrow or a field.
+convertMult :: Env -> Type -> Conv Core.Mult
+convertMult env w
+  | isManyTy w = pure Core.Many
+  | isOneTy w = pure Core.One
+  | otherwise = Core.MultTy <$> convertType env w
 
 -- | FLAG of an arrow.
 funFlag :: FunTyFlag -> Core.FunFlag
@@ -66,23 +71,26 @@ funFlag FTF_T_C = Core.TC
 funFlag FTF_C_T = Core.CT
 funFlag FTF_C_C = Core.CC
 
--- | VIS of a forall.
-vis :: ForAllTyFlag -> Core.Vis
-vis Required = Core.Required
-vis Specified = Core.Specified
-vis Inferred = Core.Inferred
+-- | VIS of a forall or a TCB.
+convertVis :: ForAllTyFlag -> Core.Vis
+convertVis Required = Core.Required
+convertVis Specified = Core.Specified
+convertVis Inferred = Core.Inferred
 
 -- | A coercion as its summary: role and the two sides (D158).
 convertCo :: Env -> Coercion -> Conv Core.Co
 convertCo env co = do
   l' <- convertType env l
   r' <- convertType env r
-  pure (Core.Co (role (coercionRole co)) l' r')
+  pure (Core.Co (convertRole (coercionRole co)) l' r')
   where
     Pair l r = coercionKind co
-    role Nominal = Core.Nominal
-    role Representational = Core.Representational
-    role Phantom = Core.Phantom
+
+-- | ROLE.
+convertRole :: Role -> Core.Role
+convertRole Nominal = Core.Nominal
+convertRole Representational = Core.Representational
+convertRole Phantom = Core.Phantom
 
 -- | A type or coercion variable binder: tybndr with its kind, or
 -- cobndr with its ~# type. The kind is converted outside the binder's
