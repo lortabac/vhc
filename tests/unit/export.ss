@@ -150,10 +150,10 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext" "FFI"
-                "Facts" "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits"
-                "Main" "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps"
-                "Types")
+              '("Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
+                "FFI" "Facts" "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join"
+                "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records"
+                "Reps" "Types")
               fixtures)
 
 (for-each
@@ -357,6 +357,13 @@
   ;; outer itself has no facts, so the pragma on its line is go's.
   (check! "Facts: the local go has an INLINE pragma"
           (contains? (binding-line text "Facts" "outer") "lifted (info (pragma inline ")))
+
+;;; Big
+
+;; An INLINABLE function over the size threshold: unfnever.
+(check! "Big: unfnever guidance"
+        (contains? (binding-line (mode-text "Big") "Big" "big")
+                   "(unfolding srcuser #f unfnever "))
 
 ;;; ImpSpec and ImpSpec0
 

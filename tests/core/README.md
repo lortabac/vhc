@@ -29,8 +29,11 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
 
 ## Fixtures
 
-A short note each. The per-construct table comes at the end of S04.
+A short note each. The helpers (files in subdirectories, and `Boot.hs-boot`) are at the end.
 
+- `Big` (-O1): an INLINABLE function with a sum of 20 terms. GHC
+  gives it the `unfnever` guidance (the body is over the unfolding
+  creation threshold; 10 terms are enough).
 - `Boot`: an import cycle through `Boot.hs-boot`. The helper `Boot/Use`
   imports Boot with `{-# SOURCE #-}`.
 - `Case`: Int#/Word#/Char# literal alternatives in GHC's order, nested
@@ -128,8 +131,157 @@ A short note each. The per-construct table comes at the end of S04.
   arrows, a `cc` arrow from a quantified constraint, tapp, a visible
   forall, tcast. Also its declarations: a GADT, a newtype and a
   closed family with their axioms.
-No fixture imports `A/B` (a helper with a dotted module name). Only
-`plugin.ss` compiles it, so it has no golden.
+
+Helpers:
+
+- `A/B`: a helper with a dotted module name. No fixture imports it.
+  Only `plugin.ss` compiles it, so it has no golden.
+- `Boot/Use`: imports `Boot` with `{-# SOURCE #-}` (Boot's cycle).
+- `Boot.hs-boot`: the boot file of `Boot`. It writes no Core.
+- `Ext/Lib`: what `Ext` uses from another module.
+- `Fam/Base`: families and instances used by `Families`.
+- `ImpSpec/Lib`: the INLINABLE overloaded functions that `ImpSpec` and
+  `ImpSpec0` specialise.
+
+## Where each construct is used
+
+Every construct of the schema (`vhc/chr/core.chr`, spec section 6.1):
+146 of them, one per head symbol or enum symbol. 143 are in a golden,
+and all 146 are in a reader fixture of `sexp/pass/`. Three need
+Core that source can't give, so only a reader fixture has them: they
+are marked "S07 grep" (look for them in the boot export). `Module:N`
+is a line of `golden/main/Module.vcore`. A pass file is in
+`sexp/pass/`. Lines are for the current goldens.
+
+### Entries
+
+| Feature | Where |
+|---|---|
+| `vhc-core` line, `header`, `flags`, `dep`, `export` | every golden, lines 1 and 2; pass `header` |
+| `data` | Data:3; pass `decls` |
+| `newtype`, `axiom` | Decls:8; pass `decls`, `full` |
+| `class` | Decls:4; pass `decls` |
+| `family` | Families:6, Ext.Lib:3; pass `decls` |
+| `prim` (as an `extdecl`) | Case:23; pass `decls` |
+| `extid`, `extdecl` | Case:4, Case:20; pass `externals-types`, `full` |
+| `nonrec` | every golden; pass `exprs` |
+| `rec` and `def` | Facts:67, Names:43, Join:43; pass `exprs` |
+| `rule` | Facts:101, ImpSpec:51; pass `rules` |
+| `spec` | ImpSpec:52; pass `rules` |
+| `fexport`, `fwrapper` | FFI:91, FFI:93; pass `foreign` |
+
+### Header
+
+| Feature | Where |
+|---|---|
+| ns `nsvar`, `nstc` | Case:2; pass `header` |
+| ns `nsdata` | Data:2; pass `misc` |
+| ns `nsfield` | Decls:2, Records:2; pass `misc` |
+| name `e`, `l` | everywhere; pass `header`, `decls` |
+
+### Representations
+
+| Feature | Where |
+|---|---|
+| `lifted`, `unlifted` | Case:4, Boot:9; pass `decls`, `misc` |
+| `int`, `int8`, `int16`, `int32`, `int64` | Case:20, Lits:40, Lits:37, Lits:38, Lits:39; pass `literals` |
+| `word`, `word8`, `word16`, `word32`, `word64` | Boot.Use:10, Lits:82, Lits:79, Lits:80, Case:41; pass `literals` |
+| `addr`, `float`, `double`, `zero` | Boot.Use:16, Lits:69, Ext.Lib:45, Case:11; pass `literals`, `decls` |
+| `tuple`, `sum` | Reps:125, Reps:129; pass `externals-types` |
+
+### Binders and INFO
+
+| Feature | Where |
+|---|---|
+| `id`, `tybndr` | everywhere; pass `exprs`, `decls` |
+| `cobndr` | Types:67; pass `exprs` |
+| `info`, `pragma` | Data:37; pass `info` |
+| spec `inline`, `nopragma` | Decls0:70, Data:37; pass `info` |
+| spec `inlinable`, `noinline`, `opaque` | Facts:69, Facts:96, Facts:95; pass `info` |
+| act `always`, `never` | Facts:64, Data:37; pass `info` |
+| act `final` (the wrappers, T04) | Decls0:70; pass `info` |
+| act `before`, `after` | Facts:97, Facts:99; pass `info` |
+| match `conlike`, `funlike` | Decls0:70, Data:37; pass `info` |
+| `nounf` | Data:37; pass `info` |
+| `unfolding` with `srcuser`, `srcsystem`, `srccompulsory` | Facts:68, Decls0:70, Facts:91; pass `info` |
+| `dfun` | Facts:67, Ext.Lib:62; pass `info` |
+| `unfwhen`, `unfifargs` | Decls0:70, Facts:69; pass `info` |
+| `unfnever` | Big:27 (the INLINABLE `big`); pass `info` |
+
+`BootUnfolding` is printed as `nounf`, so no golden shows it.
+
+### Types and coercions
+
+| Feature | Where |
+|---|---|
+| `tv`, `tcon`, `tprom`, `arrow` | everywhere; pass `exprs`, `externals-types` |
+| `tapp` | Ext:5; pass `externals-types` |
+| `forall` | Boot:4; pass `exprs` |
+| `tnum`, `tchar` | Types:65; pass `externals-types` |
+| `tstr` | Mode0:10; pass `externals-types` |
+| `tcast`, `co` | Types:74; pass `externals-types`, `exprs` |
+| `tco` | S07 grep (it needs a promoted constructor with an equality context, which GHC rejects: GHC-28374); pass `misc` |
+| arrow `tt`, `ct`, `cc` | everywhere, Case:8, Types:22; pass `externals-types` |
+| arrow `tc` (a kind like `Type -> Constraint`) | Mode0:6, Lits:21; pass `misc` |
+| mult `many`, `one` | everywhere; pass `externals-types` |
+| mult `(mult TYPE)` | Types:77; pass `externals-types` |
+| vis `required` | Types:73; pass `externals-types` |
+| vis `specified`, `inferred` | Case:6, Decls:4; pass `externals-types` |
+| role `nominal`, `representational` | Decls0:70, Decls0:20; pass `decls` |
+| role `phantom` | S07 grep (only a `tco` can hold a phantom coercion, and `tco` is not reachable); pass `misc` |
+
+### Literals and expressions
+
+| Feature | Where |
+|---|---|
+| `num` (all reps above), rational | Lits:94; pass `literals` |
+| `bignat`, `char` | Lits:96, Lits:97; pass `literals` |
+| `string` | Boot.Use:20; pass `literals` |
+| `label`, `isfunction`, `isdata` | FFI:79, FFI:80; pass `foreign`, `literals` |
+| `nulladdr` | S07 grep (desugared Core has `nullAddr#` as a variable, spec 6.1); pass `literals` |
+| `var`, `lit`, `app`, `lam` | everywhere; pass `exprs` |
+| `let` | Case:49, Facts:93; pass `exprs` |
+| `case`, `alt`, `acon` | Case:46, Data:45; pass `exprs` |
+| `alit` | Case:46; pass `exprs` |
+| altcon `default` | Case:46; pass `exprs` |
+| `cast` | Decls0:73, Ext.Lib:57; pass `exprs` |
+| `tyarg` | Case:49; pass `exprs` |
+| `coarg` | Types:62; pass `exprs` |
+| `fcall`, `ccall`, `static`, `unsafe` | FFI:68; pass `exprs`, `foreign` |
+| `safe`, `interruptible` | FFI:70, FFI:72; pass `exprs` |
+| `capi` (with a header) | FFI:76; pass `exprs` |
+| `dynamic` | FFI:81; pass `exprs` |
+| `primcall` | FFI:84; pass `exprs` |
+
+### Declarations
+
+| Feature | Where |
+|---|---|
+| `tcb`, tcvis `anon` | Case:21; pass `decls` |
+| tcvis `named` | Decls0:5, Ext:21; pass `decls` |
+| `con`, `field`, `reparg` | Decls:3; pass `decls` |
+| `branch` | Decls:25; pass `decls` |
+| `srcbang`, `unpnone`, `strnone` | Case:20; pass `decls` |
+| srcbang `unpack`, `nounpack` | Decls0:9, Decls0:11; pass `misc` |
+| srcbang `strlazy` | DeclsStrict:3; pass `misc` |
+| srcbang `strstrict` | Case:35; pass `decls` |
+| implbang `lazy`, `strict`, `unpacked` | Case:20, Data:26, Decls0:58; pass `decls` |
+| field with a label, a con with a wrapper | Decls0:3, Decls0:18 (a label); pass `decls` |
+
+### Externals, rules, foreign
+
+| Feature | Where |
+|---|---|
+| idkind `vanilla`, `worker` | Case:4, Boot.Use:3; pass `externals-types` |
+| idkind `primop` | Ext:7, Join:9; pass `externals-types` |
+| idkind `classop` | Case:8; pass `externals-types` |
+| conv `ccall`, `capi`, `primcall` | as the `fcall` rows; `fexport` FFI:91; pass `foreign` |
+
+### Not reached
+
+Values that no source can give, so only a reader fixture has them: the
+rule flag AUTO `#t` (desugared Core has `#f`) and a negative
+`unfifargs` discount (GHC's discounts are never negative).
 
 ## What the test does
 
