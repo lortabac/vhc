@@ -149,6 +149,13 @@
                                                                  (tprom True ()))))))))
               (short (term->datum (core:extid-type (list-ref extids 5)))))
 
+(let ([decl (core:extdecl-decl (car (cf:vcore-extdecls ext-file)))])
+  (check-equal! "externals-types: the abstract extdecl"
+                '(abstract (e "main" "Boot" "C")
+                           ((tcb (tybndr (l "a" 0) (tcon Type ())) anon))
+                           (tcon Constraint ()))
+                (short (term->datum decl))))
+
 ;;; Interning
 
 ;; The file at path, or #f.
@@ -1377,6 +1384,14 @@
 (check-equal! "decl: prim"
               (list 'ok (list 'prim (en-datum "P#") '() '(tnum 0)))
               (fragment read-decl (cat "(prim " (en "P#") " () (tnum 0))")))
+;; read-decl takes abstract: it reads extdecls too. The file reader
+;; takes it only there (see Sections).
+(check-equal! "decl: abstract"
+              (list 'ok (list 'abstract (en-datum "T") (list tcb-a-datum) '(tnum 0)))
+              (fragment read-decl (cat "(abstract " (en "T") " (" tcb-a ") (tnum 0))")))
+(reject "abstract: an l NAME" read-decl "(abstract (l \"T\" 0) () (tnum 0))" 11
+        "a declaration NAME must be an e name" (cat "(abstract " (en "T") " () (tnum 0))")
+        (list 'abstract (en-datum "T") '() '(tnum 0)))
 
 (define axiom-text
   (cat "(axiom " (en "D:R:F") " nominal " (en "F")
@@ -1689,6 +1704,15 @@
               '("t:4:1: error: prim entry after an axiom (§6.1 order)")
               (file-lines (lines format-line header-off axiom-entry prim-entry)))
 
+(define abstract-entry (cat "(abstract " (en "T") " () (tnum 0))"))
+
+(check-equal! "sections: an abstract extdecl" '(ok)
+              (file-lines (lines format-line header-on
+                                 (cat "(extdecl " abstract-entry ")"))))
+(check-equal! "sections: an abstract declaration entry"
+              '("t:3:1: error: an abstract declaration is allowed only in an extdecl")
+              (file-lines (lines format-line header-on abstract-entry)))
+
 (define (family-extdecl occ)
   (cat "(extdecl (family " (en occ) " (" tcb-a ") (tnum 0)))"))
 
@@ -1769,6 +1793,7 @@
      [(core:class name _ _ _ _ _) name]
      [(core:family name _ _) name]
      [(core:prim name _ _) name]
+     [(core:abstract name _ _) name]
      [(core:axiom name _ _ _) name])))
 
 ;; The occs of the extdecls of a file.

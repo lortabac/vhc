@@ -1,0 +1,1 @@
+tests/core/sexp/fail/struct-abstract-entry.vcore:3:1: error: an abstract declaration is allowed only in an extdecl

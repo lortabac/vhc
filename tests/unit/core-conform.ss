@@ -121,7 +121,7 @@
               (map type-entry-name
                    (filter (lambda (t) (null? (type-entry-cons t))) types)))
 
-(check-equal! "constructor count" 146 (length all-cons))
+(check-equal! "constructor count" 147 (length all-cons))
 
 ;; The con-entry of c.
 (define (con-named c)
@@ -316,6 +316,7 @@ below). These two tables are the only hand-kept parts of the test.
     (class name default ("a declaration NAME must be an e name" (name (l-name))))
     (family name default ("a declaration NAME must be an e name" (name (l-name))))
     (prim name default ("a declaration NAME must be an e name" (name (l-name))))
+    (abstract name default ("a declaration NAME must be an e name" (name (l-name))))
     (axiom name default ("a declaration NAME must be an e name" (name (l-name))))
     (axiom tycon default ("the tycon of an axiom must be an e name" (tycon (l-name))))
     (con name default ("a con NAME must be an e name" (name (l-name))))

@@ -150,7 +150,7 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
+              '("AbsBoot" "Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
                 "FFI" "FFIUse" "Facts" "Families" "Flags" "Hello" "ImpSpec"
                 "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
                 "PatSyn" "Records" "Reps" "Types")

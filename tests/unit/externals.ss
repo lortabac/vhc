@@ -39,8 +39,8 @@
 ;; Is name in set?
 (define (set-has? set name) (hashtable-contains? set name))
 
-;; The DECL heads.
-(define decl-heads '(data newtype class family prim axiom))
+;; The DECL heads. abstract has no CONs and occurs only in extdecls.
+(define decl-heads '(data newtype class family prim abstract axiom))
 
 ;; The heads of the entries that are not bindings, rules, specs or
 ;; foreign entries.
@@ -298,7 +298,8 @@
 ;; The unboxed pair tycon.
 (define tuple2 '(e "ghc-internal" "GHC.Internal.Types" "Tuple2#"))
 
-;; Across the corpus: each IDKIND, an unboxed tuple prim and a class.
+;; Across the corpus: each IDKIND, an unboxed tuple prim, a class and an
+;; abstract (D170).
 (let ([extids (apply append (map file-info-extids infos))]
       [extdecls (apply append (map file-info-extdecls infos))])
   (for-each
@@ -310,4 +311,6 @@
           (exists (lambda (d) (and (eq? (car d) 'prim) (equal? (cadr d) tuple2)))
                   extdecls))
   (check! "the corpus has a class extdecl"
-          (exists (lambda (d) (eq? (car d) 'class)) extdecls)))
+          (exists (lambda (d) (eq? (car d) 'class)) extdecls))
+  (check! "the corpus has an abstract extdecl"
+          (exists (lambda (d) (eq? (car d) 'abstract)) extdecls)))

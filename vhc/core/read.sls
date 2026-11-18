@@ -1135,6 +1135,12 @@
                 [kind (field rd head read-ty)])
            (end! rd head)
            (core:make-prim name tcbs kind))]
+        [(abstract)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)])
+           (end! rd head)
+           (core:make-abstract name tcbs kind))]
         [(axiom)
          (let* ([name (e-field rd head name-message)]
                 [role (field rd head read-role)]
@@ -1408,9 +1414,9 @@
   ;;; Entries
 
   ;; The section of an entry head, in §6.1's order, or none for a head
-  ;; that is no entry. 0 format line, 1 header, 2 tycon declarations,
-  ;; 3 axioms, 4 extid, 5 extdecl, 6 bindings, 7 rules, 8 spec, 9
-  ;; fexport, 10 fwrapper.
+  ;; that is no entry (abstract too: only an extdecl holds one). 0
+  ;; format line, 1 header, 2 tycon declarations, 3 axioms, 4 extid, 5
+  ;; extdecl, 6 bindings, 7 rules, 8 spec, 9 fexport, 10 fwrapper.
   (define (entry-rank head)
     (case head
       [(vhc-core) (some 0)]
@@ -1452,6 +1458,8 @@
       (cond
         [(and (= number 2) (not (eq? head 'header)))
          (fail! cur col (bad-head "the header" head))]
+        [(eq? head 'abstract)
+         (fail! cur col "an abstract declaration is allowed only in an extdecl")]
         [(not rank) (fail! cur col (bad-head "an entry" head))]
         [(= rank 0) (fail! cur col "the format line must be line 1")]
         [(and (= rank 1) (not (= number 2))) (fail! cur col "the header must be line 2")]

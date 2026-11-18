@@ -290,7 +290,7 @@
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
    "DeclsStrict" "Families" "Facts" "ImpSpec" "ImpSpec0" "FFI" "FFIUse" "Ext"
-   "Big"))
+   "Big" "AbsBoot"))
 
 ;;; Ticks
 
@@ -500,23 +500,6 @@
        (list "RepPoly"
              (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
                             " is not known"))))
-
-;; AbsBoot.Use sees AbsBoot's T through the hs-boot file, as an
-;; abstract tycon: it has no declaration for the externals (spec 14).
-;; --make, so the boot is compiled first.
-(let ([text (string-append "vhc-export: AbsBoot.Use: extdecl of AbsBoot: T: an"
-                           " abstract type constructor (from an hs-boot file)"
-                           " is not exported")])
-  (let-values ([(status stdout stderr)
-                (run-capture
-                 (ghc-command "tests/core/plugin-fail/AbsBoot.hs"
-                              (string-append "[\"" out "\",\"externals\"]")
-                              (string-append "--make -no-link -itests/core/plugin-fail"
-                                             " -fforce-recomp -O1")))])
-    (check! "AbsBoot: fails" (not (= 0 status)))
-    (check! "AbsBoot: says why" (contains? stderr text))
-    (unless (contains? stderr text)
-      (printf "AbsBoot stderr:\n~a" stderr))))
 
 ;;; --make -j2
 

@@ -53,7 +53,8 @@ then adds what it names, and a newtype or closed family adds its
 axiom. The closed-family axiom is more than Lint 1 needs: the spec
 promises it. Never added unless something names them: instances,
 dfuns, associated families, instance axioms, data-instance tycons,
-default methods and selectors.
+default methods and selectors. A tycon seen through an hs-boot file
+is an abstract (Note [Abstract tycons] in VHC.Export.Decl).
 
 Both are Maps keyed by the printed e name, so the order is (unit,
 module, occ) and no Unique gets in. Tycons and axioms share one Map.

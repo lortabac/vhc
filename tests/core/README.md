@@ -22,14 +22,22 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   checks the message; `export.ss` does not look here. VecRep, RepPoly
   (a representation-polymorphic newtype) and LocalSpec (a SPECIALISE
   on a `where` function, so a rule on a local binder) stay errors.
-  AbsBoot is an import cycle through `AbsBoot.hs-boot`: `AbsBoot/Use`
-  sees the boot's abstract `T`, which has no declaration for the
-  externals (spec §14 item 20). It is compiled with `--make` and the
-  `externals` option.
+  AbsBoot was one until D170; it is now a fixture in `hs/`.
 
 ## Fixtures
 
-A short note each. The helpers (files in subdirectories, and `Boot.hs-boot`) are at the end.
+A short note each. The helpers (files in subdirectories, and the
+`hs-boot` files) are at the end.
+
+- `AbsBoot`: an import cycle through `AbsBoot.hs-boot`, whose `T`,
+  class `C` and closed family `F` have no body. The helper
+  `AbsBoot/Use` sees them through a `{-# SOURCE #-}` import, so its
+  externals have three `(extdecl (abstract …))` lines (D170). Check
+  them against the boot's interface (`type T :: *`, `type C :: * ->
+  GHC.Internal.Types.Constraint`, `type F :: * -> *`):
+
+      ghc -package-env - -fno-code -O1 -ddump-hi -dsuppress-uniques \
+        -itests/core/hs tests/core/hs/AbsBoot.hs
 
 - `Big` (-O1): an INLINABLE function with a sum of 20 terms. GHC
   gives it the `unfnever` guidance (the body is over the unfolding
@@ -141,6 +149,11 @@ Helpers:
 
 - `A/B`: a helper with a dotted module name. No fixture imports it.
   Only `plugin.ss` compiles it, so it has no golden.
+- `AbsBoot/Use`: imports `AbsBoot` with `{-# SOURCE #-}` (AbsBoot's
+  cycle).
+- `AbsBoot.hs-boot`: the boot file of `AbsBoot`, with the kinds
+  written out (GHC would infer poly-kinds for `C` and `F` that don't
+  match the module's). It writes no Core.
 - `Boot/Use`: imports `Boot` with `{-# SOURCE #-}` (Boot's cycle).
 - `Boot.hs-boot`: the boot file of `Boot`. It writes no Core.
 - `Ext/Lib`: what `Ext` uses from another module.
@@ -151,8 +164,8 @@ Helpers:
 ## Where each construct is used
 
 Every construct of the schema (`vhc/chr/core.chr`, spec section 6.1):
-146 of them, one per head symbol or enum symbol. 143 are in a golden,
-and all 146 are in a reader fixture of `sexp/pass/`. Three need
+147 of them, one per head symbol or enum symbol. 144 are in a golden,
+and all 147 are in a reader fixture of `sexp/pass/`. Three need
 Core that source can't give, so only a reader fixture has them: they
 are marked "S07 grep" (look for them in the boot export). `Module:N`
 is a line of `golden/main/Module.vcore`. A pass file is in
@@ -168,6 +181,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `class` | Decls:4; pass `decls` |
 | `family` | Families:6, Ext.Lib:3; pass `decls` |
 | `prim` (as an `extdecl`) | Case:23; pass `decls` |
+| `abstract` (only as an `extdecl`) | AbsBoot.Use:19; pass `externals-types` |
 | `extid`, `extdecl` | Case:4, Case:20; pass `externals-types`, `full` |
 | `nonrec` | every golden; pass `exprs` |
 | `rec` and `def` | Facts:67, Names:43, Join:43; pass `exprs` |

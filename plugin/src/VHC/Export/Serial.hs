@@ -97,6 +97,7 @@ declEvents (Newtype _ tcbs k con _) = many tcbEvents tcbs . typeEvents k . conEv
 declEvents (Class _ tcbs k _ con _) = many tcbEvents tcbs . typeEvents k . conEvents con
 declEvents (Family _ tcbs k) = many tcbEvents tcbs . typeEvents k
 declEvents (Prim _ tcbs k) = many tcbEvents tcbs . typeEvents k
+declEvents (Abstract _ tcbs k) = many tcbEvents tcbs . typeEvents k
 declEvents (Axiom _ _ _ brs) = many branchEvents brs
 
 -- | A rule: HEAD, binders, args, then the right-hand side.
