@@ -151,7 +151,8 @@
 
 (check-equal! "the corpus"
               '("Boot" "Case" "Data" "Flags" "Hello" "Join" "Lits" "Main"
-                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Reps" "Types")
+                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps"
+                "Types")
               fixtures)
 
 (for-each

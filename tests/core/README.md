@@ -49,6 +49,10 @@ A short note each. The full per-construct table comes with S04.
   nested forall, dictionary arguments, a top-level rec, a re-exported
   import (`fromMaybe`, so one EXPORT is not in `main`).
 - `PatSyn`: a pattern synonym exported twice, giving one EXPORT.
+- `Records`: field names (D164). DuplicateRecordFields with three
+  `foo` fields, NoFieldSelectors with a field `x` and a function `x`,
+  a field selection, a record update, pattern synonym fields
+  (exported, their selectors are NoFieldSelectors placeholders).
 - `Reps`: every binder rep: primitive, unlifted boxed, zero, unboxed
   tuples and sums.
 - `Types`: the type forms reachable from source: rank-N, type

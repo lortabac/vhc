@@ -18,13 +18,12 @@ import GHC.Types.Name.Occurrence
   , isTvNameSpace
   , isVarNameSpace
   , occNameSpace
-  , occNameString
   )
 import GHC.Unit.Module.ModGuts (ModGuts (mg_exports, mg_module))
 
 import VHC.Export.Core (Dep (..), Export (..), Flags (..), Header (..), Ns (..))
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (externalName, moduleKey)
+import VHC.Export.Names (externalName, moduleKey, occString)
 import VHC.Export.Store (TcInfo (tcImports))
 
 {- Note [The optimization level]
@@ -109,8 +108,8 @@ headerDeps info =
 -- | The EXPORTs: one per distinct Name of mg_exports, sorted by (unit,
 -- module, occ, ns). A Name can be there twice: a pattern synonym
 -- exported as T(P) and as pattern P. Two different Names with one key
--- are an error: two record fields with one label (DuplicateRecordFields),
--- which the format can't tell apart.
+-- can't happen: fields have their mangled occ (Note [Field names] in
+-- VHC.Export.Names). So it is an internal error.
 headerExports :: ModGuts -> Either String [Export]
 headerExports guts = do
   keyed <- traverse export (concatMap availNames (mg_exports guts))
@@ -128,9 +127,8 @@ headerExports guts = do
     single [(_, _, x)] = Right x
     single (((unit, name, occ, _), _, _) : _) =
       Left
-        ( "two exports with the same key: "
+        ( "internal: two exports with the same key: "
             ++ unit ++ " " ++ name ++ " " ++ occ
-            ++ " (two record fields with one name are not supported yet)"
         )
     single [] = Left "empty export group"
 
@@ -146,4 +144,4 @@ exportNs n
   | otherwise = Left ("export in an unknown namespace: " ++ occ)
   where
     ns = occNameSpace (nameOccName n)
-    occ = occNameString (nameOccName n)
+    occ = occString (nameOccName n)

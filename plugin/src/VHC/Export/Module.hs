@@ -18,8 +18,10 @@ import VHC.Export.Store (TcInfo)
 -- the number of join points demoted.
 moduleFile :: DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
 moduleFile dflags info guts = do
-  header <- moduleHeader dflags info guts
+  -- Names first, so a duplicate binder is reported before the export
+  -- check.
   top <- topNames (mg_module guts) (mg_binds guts)
+  header <- moduleHeader dflags info guts
   (binds, joins) <- convertBinds top (mg_binds guts)
   -- M1/S04.T03: rule entries. Rules whose head is a binder of this
   -- module are in its IdInfo (convertInfo checks them); these are the

@@ -79,7 +79,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > a summary, D158; Lint 1 made precise, D159; the Core format, §6.1,
 > D160 to D162; open questions 9 to 14; YCHR requirement 11),
 > 2026-11-17 (the Core reader reads canonical text only, D163; foreign
-> entry order and local serials in §6.1, D161 amended).
+> entry order and local serials in §6.1, D161 amended), 2026-11-18
+> (field selector names, D164).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1973,7 +1974,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D163.
+(exceptions: ticks, below). Decisions: D158 to D164.
 
 #### Files
 
@@ -2113,10 +2114,8 @@ in the header.
 
 There is one EXPORT per distinct Name: a Name that `mg_exports` has
 twice (a pattern synonym exported as `T(P)` and as `pattern P`) gives
-one. Two exports can't have the same key yet. With
-DuplicateRecordFields two fields of one label are two Names with one
-`(export nsfield …)` key: the plugin rejects that module until S04
-settles it.
+one. Two exports never have the same key: with DuplicateRecordFields
+two fields of one label have different OCCs (Names, field selectors).
 
 #### Names
 
@@ -2129,12 +2128,20 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
   `e` name with its Name's module: the module's own, except GHC's
   `:Main.main`, whose module is `:Main` in unit `main` (so it does not
   clash with the user's `main`). The plugin makes
-  `OCC` unique among the module's top-level binders of the same
-  namespace. It first collects the occs of the External top-level
+  `OCC` unique among the module's top-level binders. It first collects the occs of the External top-level
   names; then, in `mg_binds` order, each GHC-generated binder with an
   Internal name (`$dShow`, `$trModule`'s helpers, …) whose occ is
   taken gets the first of `_1`, `_2`, … that gives a free occ. Every
-  occ assigned, kept or suffixed, is taken from then on.
+  occ assigned, kept or suffixed, is taken from then on. Two External
+  top-level binders with one `e` name are a plugin error.
+- A record field selector's `OCC` is GHC's mangled
+  `$fld:PARENT:LABEL` (`occNameMangledFS`), PARENT the type's first
+  constructor or the pattern synonym: `(e "main" "M" "$fld:T:foo")`.
+  GHC uses the same string in the selector's linker symbol. So with
+  DuplicateRecordFields two `foo` fields get two names, and with
+  NoFieldSelectors a field `x` and a function `x` differ (D164). A
+  field's LABEL in declarations stays the plain label, and so does
+  an `l` name (GHC names record update binders after fields).
 - Every other binder (lambda, let, case, alternative, rule, unfolding
   and declaration binders, type and coercion variables) is an `l`
   name. **GHC uniques are never printed.** Serials are assigned per
@@ -4332,6 +4339,7 @@ milestones' "decided in Mx" items remain.
 | D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs). (Amended by M1/S02.T01: only `l` binders count, so an entry's first local binder has serial 0.) |
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
 | D163 | The Core reader reads canonical text only (M1/S02.T01). Human's decision (2026-11-17). It tokenizes the file string itself, one entry per line, in one pass, with no datum tree. Text that is not canonical (§6.1) is a diag with its line and column, columns counting characters: two spaces, a space after `(` or before `)`, a trailing space, `+1`, `01`, `-0`, `2/4`, `4/1`, a flonum, `\x41;`, `\x0a;`, uppercase hex, a `\x` escape that is not a Unicode scalar value (a surrogate or above `10ffff`), an escape outside §6.1's set, a raw character outside `0x20`–`0x7E` in a string, a CR, an empty line, a missing final LF. One diag per bad entry, then reading goes on at the next line; at most 20 diags per file, with no "more errors" diag after the cap. I/O errors and bad UTF-8 raise (the CLI exits 2, D135). A leading BOM is dropped by `read-file->string` (D129) and not reported: a known deviation from §6.1's "no byte order mark" (catching it needs binary-port primitives). Rejected: Chez `get-datum` per line (it accepts and normalizes Chez spellings such as `2/4`, `-0` and `\x41;`, and needs an annotated re-read for a column); a generic reader over the schema (untyped, slower) |
+| D164 | Field selector names (M1/S04.T01). Human's decision (2026-11-18, option A). A record field selector's OCC is GHC's mangled `occNameMangledFS`, `$fld:PARENT:LABEL`, PARENT the name of the type's first constructor (or of the pattern synonym), for every field, with or without DuplicateRecordFields. Other occs are unchanged; local (`l`) names keep the plain occ. The string depends only on the Name, so an importing module computes the same one; GHC uses it for the linker symbol (`GHC/Types/Name.hs:709`). No schema, reader or Lint change. Two External top-level binders with one `e` name are a plugin error; two exports with one key are an internal error. Costs: every selector's name changes (`getConst` is `$fld:Const:getConst`), M7's desugarer must use the same spelling, and adding a constructor at the front of a type renames its selectors (GHC's symbols change too). Rejected: a new NAME form with the parent (B: schema, reader, printers, Lint, backend and interfaces all change, for nothing over A); keep rejecting (C: modules with duplicate labels, or NoFieldSelectors next to a same-named function, could not be exported) |
 
 
 
