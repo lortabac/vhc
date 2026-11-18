@@ -84,7 +84,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > D165; the `REPARG` strictness mark, D166; INFO and `rule` entries in
 > §6.1, D40; foreign declarations, D169; §14 item 12 closed, item 19;
 > the externals section, D167, §14 item 20), 2026-11-18 (the
-> `abstract` DECL form, D170, D167 amended, §14 item 20 closed).
+> `abstract` DECL form, D170, D167 amended, §14 item 20 closed),
+> 2026-11-18 (Lint 1 made precise, D171, D159 amended; vhc-core lint).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2074,8 +2075,9 @@ top-level `id` binder (of a `nonrec` entry or of a `def` in a `rec`
 entry) is an `e` name, and so
 are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
 binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
-`newtype`'s AXIOM, an `axiom`'s tycon), an `fexport`'s NAME and an
-EXPORT's NAME; every
+`newtype`'s AXIOM, an `axiom`'s tycon), the NAME of an `extid`, a
+`spec` or an `fexport`, and an EXPORT's NAME (D171). A top-level
+binder is an `id`. Every
 other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
 `rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
 `TCB`, `CON` and `BRANCH` binders included) is an `l` name. And it
@@ -2566,7 +2568,10 @@ expression, and Lint 1 does not check for it.
 
 Written when the plugin runs with the `externals` option (always for
 the boot export and the fixtures, D162). The header's EXTERNALS is
-`#t` exactly then. Lint without it stops with exit 2. The plugin
+`#t` exactly then. Lint does not check a file without it: it prints
+`vhc-core: PATH: no externals section: run the exporter with the
+externals option` on stderr, goes on with the other files, and exits
+with 2 at the end (D171). The plugin
 options are `[OUTDIR, "externals"?, "verbose"?]`: the two options come
 after OUTDIR, in any order, each at most once. D167.
 
@@ -2753,8 +2758,8 @@ backend generates the C side. D169.
 
 #### Core Lint level 1 (D159)
 
-Lint 1 reads one module with its externals and reports every
-violation of:
+Lint 1 reads one module with its externals and reports the
+violations (at most 20 per file, below) of:
 
 1. **Scoping.** Every `(var NAME)` is bound by an enclosing `id`
    binder (`lam`, `let`, case binder, alternative, rule, `dfun`,
@@ -2766,18 +2771,35 @@ violation of:
    (coercions are summaries, D158): only their `cobndr`s are checked,
    for the numbering. Every `tcon`, `tprom`, `acon`, `con`, `dfun`
    constructor and `axiom` target names a declaration of the module or
-   an `extdecl`. Every `(e …)` top-level binder of the module is
-   distinct; serials follow the numbering rule. A `spec`'s NAME is an
-   `e` name of the module that no entry binds (it is a binder of the
-   request), so it is distinct from them too. A `rule`'s or `spec`'s
-   HEAD is not scoped. A `nonrec` binder
-   scopes over the body only, not its right-hand side. In a `rec` the
-   binders scope over every right-hand side; a case binder over the
-   alternatives. Lambda binders and alternative binders bind left to
-   right, so a later binder's type sees the earlier type variables
-   (`\ @a (x :: a)`, a GADT's existentials); alternative binders scope
-   over their body only. Unfolding templates are checked like
-   right-hand sides.
+   an `extdecl`. A `rule`'s or `spec`'s HEAD is not scoped. A
+   `nonrec` binder scopes over the body only, not its right-hand side.
+   In a `rec` the binders scope over every right-hand side; a case
+   binder over the alternatives. Lambda binders and alternative binders
+   bind left to right, so a later binder's type sees the earlier type
+   variables (`\ @a (x :: a)`, a GADT's existentials); alternative
+   binders scope over their body only. Unfolding templates are checked
+   like right-hand sides.
+
+   **One name, one thing.** Each of three namespaces declares a name
+   once:
+   - value names: the module's top-level binders, `spec` NAMEs, the
+     WORKERs of the module's own `data` and `class` `CON`s, and
+     `extid` NAMEs;
+   - type-level names: the NAMEs of declarations and `extdecl`s,
+     axioms included;
+   - constructor names: the `CON` NAMEs of declarations and
+     `extdecl`s.
+
+   A name is of the module when its UNIT and MODULE are the header's.
+   The names the module declares are its own (D161): its top-level
+   binders (GHC's `:Main.main` aside), its `spec` NAMEs, and its
+   declarations' NAMEs, `CON` NAMEs and WORKERs. A `spec`'s NAME is a
+   name that no entry binds (it is a binder of the request): it is a
+   value name, but a `var` of it is unbound. An `extid` of the module
+   is an unboxed tuple or sum worker (kind `worker`, its type's result
+   a `prim` tycon, D165). An `extdecl` of the module is an error: its
+   own tycons are declarations. Serials follow the numbering rule (the
+   reader checks it, D163). D171.
 2. **Arity and positions.** For `(app F ARG …)`, when `F` is a `var`
    with a known type (a binder, a top-level binding, an `extid`, a
    constructor worker, with its derived worker's type, also for an
@@ -2821,9 +2843,24 @@ violation of:
    binders are allowed anywhere (D29).
 
 Not checked (Lint 2, M5): the types of arguments, results, scrutinees
-and alternatives; coercion endpoints (Lint 3, M7). Messages are
-GCC-style with the entry's line and the datum's column (D135's exit
-codes).
+and alternatives; coercion endpoints (Lint 3, M7).
+
+Lint reports at most 20 diags per file, as the reader (D163): the
+first 20 it finds, in its order of checking (not the file's), printed
+sorted by line, then column. A diag is `PATH:LINE:COL: error:
+MESSAGE`, lowercase with no final period; names in messages are
+printed canonically. LINE is the entry's line, known from its place in
+the file: line 1 is the format line, line 2 the header, then the
+entries of each section in file order, one per line. COL is the column
+of the offending datum. Lint keeps the path of child indices from the
+entry down to it: a form's head is child 0 and its field i child i, a
+spliced tail's items follow the fields, and a list's items are its
+children from 0. For a diag only, it prints the entry again (the
+file's line, as the text is canonical) and walks the path over it. `bin/vhc-core lint FILE…` reads and lints each file;
+`bin/vhc-core check --lint FILE…` checks the round trip first. A file
+with no diag gives `PATH: ok` on stdout. Exit status as D135: 0; 1 for
+any diag; 2 for usage, a missing, unreadable or non-UTF-8 file, an
+internal error, or a file with no externals section. D171.
 
 
 ## 7. Backend
@@ -4680,7 +4717,7 @@ milestones' "decided in Mx" items remain.
 | D156 | M1 starts without step P (M1/S01.T01). Human's decision (2026-11-17). M1 has no runtime or compile-time target and reads no phase budget; its Scheme code (reader, printer, Lint over s-expressions) needs nothing beyond Chez 10.3.0 (no errno, no shipped `fasl`, D115's pin not needed); GHC 9.14.1 and cabal 3.16 are installed. P must finish before M2 (S2, S3, S6 need the pinned Chez and the suite); §4 says "before M2" (amends D83). Rejected: waiting for P (nothing in M1 uses it) |
 | D157 | M1's dependencies (M1/S01.T01). Human's decision (2026-11-17): the official GHC 9.14.1 source tarball, pinned by sha256 (`2a83779c…c101e77`), downloaded by `tools/boot-source.sh` or taken from `VHC_GHC_SRC`; `ghc` and `cabal` as build tools (`make plugin`); the plugin depends on GHC's boot packages only (`ghc`, `base`, `containers`, `bytestring`, `filepath`, `directory`), so `cabal build --offline` works with no index; no Chez or YCHR change. CI: the distro's GHC is not 9.14.1, so the workflow installs GHC 9.14.1 and cabal 3.16.1.0 with a pinned ghcup 0.2.6.2 binary, sha256-checked; `ychr` is still built with Fedora's GHC (amends D153). Rejected: THC's Git tree as the source (no `configure`, no generated `Lexer.hs`/`Parser.hs`, needs `alex`/`happy`); Hackage dependencies in the plugin |
 | D158 | Coercions in the Core format are a summary `(co ROLE FROM TO)` (M1/S01.T01). Human's decision (2026-11-17). GHC's coercion structure (axiom applications, `sym`, `trans`, `nth`, …) is not exported: Lint 3 (M7) checks endpoints only; a `full-coercions` plugin option is added if M7 needs the structure. A documented deviation under §6 (details D3, D88). Rejected for now: the full structure (file size, and a Scheme coercion checker is M7 work) |
-| D159 | Lint 1 made precise (M1/S01.T01). Human's decision (2026-11-17). §6's "saturation of constructors and primops" contradicted §7.3 (desugared Core has unsaturated primops, and constructor workers are partially applied, `map Just xs`). Lint 1 is: scoping; no over-application of a constructor worker or primop, exact leading type-argument counts, type and value arguments in the positions of the function's type; representation consistency; the exact list is §6.1. Types of applications are Lint 2 (amends D88). Rejected: requiring saturation (would reject valid desugared Core) |
+| D159 | Lint 1 made precise (M1/S01.T01). Human's decision (2026-11-17). §6's "saturation of constructors and primops" contradicted §7.3 (desugared Core has unsaturated primops, and constructor workers are partially applied, `map Just xs`). Lint 1 is: scoping; no over-application of a constructor worker or primop, exact leading type-argument counts, type and value arguments in the positions of the function's type; representation consistency; the exact list is §6.1. Types of applications are Lint 2 (amends D88). Rejected: requiring saturation (would reject valid desugared Core). (Amended by D171: the Lint 1 list made precise.) |
 | D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc-core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc-core …)` datum (one line per entry is better for diffs and streaming). (Amended by M1/S01.T02: the head was `vhc-core`; it was `vhc_core` because YCHR escaped `-` in generated Scheme names. Amended again by M1/S02.T03b: back to `vhc-core` after YCHR #115 (`f425e2a4`), which keeps `-` and lists the names in the schema, §12 req 11. Amended by M1/S04.T02a2: `(reparg TYPE REP STRICT)`, D166.) |
 | D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs). (Amended by M1/S02.T01: only `l` binders count, so an entry's first local binder has serial 0.) |
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
@@ -4692,6 +4729,7 @@ milestones' "decided in Mx" items remain.
 | D168 | Imported `SPECIALISE` requests (M1/S04.T05). Human's decision (2026-11-18, Q3, the defaults). A copy's NAME is `(e U M "$s"++OCC)` of the module, made free with the `_N` rule after every other top-level occ is taken; every pragma of `tcg_imp_specs` gives a `spec`, also one GHC drops as useless (our specializer decides). The plugin desugars each pragma in `typeCheckResultAction` with `initDsTc`, as `dsSpec` does, with the module's top-level evidence in scope (the old form's dictionaries are there), not simplified. BNDRs are put in `scopedSort` order (`spe_bndrs` can have a dictionary before the type variable it names). GHC's copy and its `USPEC` rule are found by shape, never by name: a rule of `mg_rules` whose head is a `tcg_imp_specs` function and whose right-hand side is headed by an Internal top-level binder; the copy may be a `rec` of its own, never with another binder. Amends D114 (the request comes from the pragma, not GHC's rule, whose LHS keeps the dictionaries as binders and loses their values). D167 is kept for M1/S04.T07. Rejected: taking the request from GHC's rule (loses the dictionary values); finding the copy by its `$s` name or the `USPEC` rule name (a user can write a rule with that name) |
 | D169 | Foreign declarations in the Core format (M1/S04.T06). Human's decision (2026-11-18, Q4, the default): the C types of GHC's capi stub (CTYPE names and headers, `const` for `ConstPtr`) are not exported, only the declaration's header (§14 item 19). An `fcall`'s TYPE is the FCallId's type (for `primcall`, the FFI-normalised declared type, quantified again). For `capi`, TARGET and HEADER come from the declaration in `tcg_fords`, found through the import that owns the call (the label of a capi FCallId in the import's binding, its unfolding template, or an Internal top-level binder these name, the `$wccall` worker); a capi call no import owns is a plugin error. HEADER is for `capi` only: `#f` for `ccall` and `primcall`, also when the declaration names one. An `fexport`'s NAME is GHC's `$fstable` binding (`fd_name`). The `fexport` and `fwrapper` TYPEs are FFI-normalised (`normaliseFfiType`, the sides of `fd_e_ext` and `fd_i_ext`). An `fwrapper`'s STRING is the one function label in the import's binding (§14 item 12 closed); a wrapper import GHC drops has no entry. Order: `tcg_fords`'s, GHC's (per declaration group, exports in source order, then imports last first). Rejected: printing GHC's capi label (its counter moves when an export is added, ISFUN is forced to `#t`, and it has no header); recomputing GHC's counter (depends on GHC internals); decoding the label by C name (ambiguous: two imports of one C function get two labels); the user's function as the `fexport` NAME (loses the export's instantiation and dictionaries) |
 | D170 | The `abstract` DECL form (M1/S05.T01). Human's decision (2026-11-18: S04 hand-off, option (a); S05 Q1 = A). A tycon that a module sees through an hs-boot (or hsig) file with no body there (`data T`, a class with no superclasses, methods or associated types, a closed family with no equations: GHC's `isAbstractTyCon` or `AbstractClosedSynFamilyTyCon`) is `(abstract NAME (TCB …) KIND)` in the module's externals, with GHC's binders and result kind and no axiom. It is allowed only inside an `extdecl`: a module-level `abstract` entry is a reader error. Its `TCB` kinds and KIND join the extdecl closure. The module's own tycons are never abstract (the plugin skips hs-boot files), so one is an internal error. Lint 1 takes a `tcon` of it and rejects an `acon`, `tprom` or `dfun` of its constructors (it has none). Closes §14 item 20; amends D167. Rejected: a `data` with no `CON` (b: a `data` with no `CON` says the type has no constructors, while this one has some we can't see); a `prim` (c: the backend would take the type as primitive) |
+| D171 | Lint 1 made precise (M1/S05.T02a). Human's decision for (1) to (14) (2026-11-18, S05 Q2 = A, Q3 = A: spec gaps 2–14 as proposed); (15) is the coordinator's (2026-11-18), shown to the human at the S05 hand-off, not part of Q3. Amends D159; §6.1's Lint 1 section is the list. (Gap 1, "saturation", was closed by D159.) (1) Over-application (Q2): after a constructor worker's, primop's or `fcall`'s leading `forall`s, its value arguments are at most its type's leading `arrow`s, unless the type after them is a `tv`: then any number may follow (`raise#`, `raiseOverflow#`, `raiseUnderflow#`, `raiseDivZero#`, `keepAlive#`, `tagToEnum#` return a bare variable; `b := Int -> Int` is an ordinary instantiation). (2) An `acon` names a constructor of a `data` or `class` declaration, never of a `newtype` (class selectors and dfun bodies match on `C:…`). (3) An `acon` needs the case binder's type to be a `tcon` application of a `data`, `class` or `prim` declaration; another type form, a `family`, a `newtype` or an `abstract` tycon is an error (GHC's `mkBadAltMsg`); a data instance is matched through its `R:…` tycon after a cast. (4) Alternatives: `default` first and with no binders; the others strictly increasing, by CON TAG for `data`/`class`, by value, code point or bytes (lexicographic) for literals, and only "not twice" for `prim` `acon`s, which have no TAG; an `alit` has no binders; a non-empty case with an `alit` has a `default`; an empty case is allowed (GHC's `checkCaseAlts`, `lintCoreAlt`). (5) One name, one thing: value names (top-level binders, `spec` NAMEs, own `data`/`class` workers, `extid`s), type-level names (declaration and `extdecl` NAMEs, axioms included) and constructor names are each declared once; the names the module declares (top-level binders but GHC's `:Main.main`, `spec` NAMEs, declaration, `CON` and WORKER names) are its own (D161); an `extid` of the module is only an unboxed worker; an `extdecl` of the module is an error. (6) Type-variable binders: alternative, `spec` and `dfun` binders too; TCB, constructor-existential and BRANCH binder lists bind left to right; top-level binders are in scope in every entry, a `nonrec` one's own right-hand side included; "a `nonrec` binder scopes over the body only" is for a local `let`. (7) A `worker` `extid` names a CON of a declaration, or its type's result is a `prim` tycon (an unboxed worker). (8) Foreign entries: an `fexport` NAME is a top-level binder of the module; an `fwrapper` STRING is the label of a `(lit (label … isfunction))` of the module; `fcall`, `fexport` and `fwrapper` TYPEs are scoped like any type. (9) An `fcall` head is checked like a primop (lowering saturates it like one); a `dfun`'s args as an application of its CON's worker. (10) An own `data`/`class` worker has §6.1's derived worker type; its rep is `lifted` if the CON has a REPARG, else read from the declaration's KIND (`TYPE`/`CONSTRAINT` of `BoxedRep Lifted`: `lifted`; of `BoxedRep Unlifted`: `unlifted`; anything else: unknown, and the case-binder rep check is skipped). A newtype worker is no value: a `var` of one is unbound. (11) `zero` binders are exempt from the `rec` and `let`-lambda rep rules, where "unlifted" means any rep but `lifted` and `zero`. (12) Positions: the entry's line from its place in the file, the datum's column by printing the entry again and walking a path of child indices; at most 20 diags per file, the first found, sorted by line and column (as the reader, D163). (13) A file with no externals section gets one message, the other files are still checked, and the exit status is 2 at the end. (14) `abstract` (D170): a `tcon` of it is fine; an `acon`, `tprom` or `dfun` of a constructor of it is an error. (15) The reader, not Lint, rejects an `l` name as an `extid`'s or a `spec`'s NAME and a top-level binder that is not an `id` (a `tybndr` or `cobndr`), as it does for the other NAMEs that name top-level things; without this, such an entry would name nothing Lint could find. Not checked: the header's EXPORTs and DEPs (synonyms and pattern synonyms have no entry), a `rule`'s or `spec`'s HEAD, the CON WORKER and WRAPPER names of `extdecl`s and own WRAPPER names, uses of `type data` workers. Command line: `vhc-core check --lint` and `vhc-core lint`. Rejected: keeping "at most its leading arrows" for a `tv` result (false errors on valid Core); a by-name list of the six primops (fragile, as U3 in D165); reporting every violation (a broken large module would print millions of lines); positions kept by the reader in a datum tree (D163 has none, and every file would pay, not only files with diags) |
 
 
 

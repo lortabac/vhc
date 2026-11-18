@@ -324,6 +324,8 @@ below). These two tables are the only hand-kept parts of the test.
     (con wrapper default ("a WRAPPER must be an e name" (wrapper (l-name))))
     (rule head default ("the HEAD of a rule must be an e name" (head (l-name))))
     (spec head default ("the HEAD of a spec must be an e name" (head (l-name))))
+    (spec name default ("a spec NAME must be an e name" (name (l-name))))
+    (extid name default ("an extid NAME must be an e name" (name (l-name))))
     (fexport name default ("an fexport NAME must be an e name" (name (l-name))))))
 
 ;; The rows and BAD rules whose LABEL is no field of their C. A renamed

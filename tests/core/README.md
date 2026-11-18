@@ -431,15 +431,37 @@ and the file must read `ok` (check this by hand when you add one). A `.expected`
 `tests/unit/core-fixtures.ss` runs them through the CLI, one process per
 file:
 
-    bin/vhc-core check FILE...
+    bin/vhc-core check [--lint] FILE...
+    bin/vhc-core lint FILE...
     bin/vhc-core print [--pretty] FILE...
 
 `check` reads each file, prints it again, compares with the file, and
 writes `PATH: ok` on stdout for a good one. One exception: a leading BOM
-is dropped on read, so a file with a BOM is `ok` too (D163). `print`
-writes the canonical text (or the `--pretty` layout) on stdout. Diags go
-to stderr, as `path:line:col: error: message`. Output comes file by
-file, in order. Exit status: 0 ok, 1 a diag in some file, 2 bad usage,
-a missing file or a directory, a file that can't be read or is not
-UTF-8, or an internal error (a `vhc-core:` line on stderr). A bad file
-is found before anything is printed, so then that line is all you get.
+is dropped on read, so a file with a BOM is `ok` too (D163). `check
+--lint` then lints a good file, and `lint` reads and lints with no
+round trip (see `lint/` below). `print` writes the canonical text (or
+the `--pretty` layout) on stdout. Diags go to stderr, as
+`path:line:col: error: message`. Output comes file by file, in order.
+Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing file
+or a directory, a file that can't be read or is not UTF-8, a file with
+no externals section to lint, or an internal error (a `vhc-core:` line
+on stderr). A bad file is found before anything is printed, so then
+that line is all you get. A file with no externals section is
+different: its line comes in file order, and the other files are still
+linted.
+
+## lint/
+
+Hand-written `.vcore` files for Lint 1 (`tests/unit/core-lint-fixtures.ss`).
+`lint/pass/prelude.vcore` is the base: the format line, a header with
+EXTERNALS `#t`, and the few `extdecl`s the fixtures need (`Int#`,
+`TYPE`, `Int`, `Levity` and a pruned `RuntimeRep`; every name they use
+is declared too). Every lint fixture must read and pass plain `check`.
+`lint/pass/` files lint `ok`. A `lint/fail/` file is a pass file plus
+one edit, and fails for that one reason only (check by hand that undoing
+the edit gives `ok`). Its `.expected` is the exact stderr of
+`bin/vhc-core lint tests/core/lint/fail/NAME.vcore`: make it with
+`scheme --script bin/vhc-core lint tests/core/lint/fail/NAME.vcore 2> tests/core/lint/fail/NAME.expected`
+and read it before you commit. Names start with the rule's area
+(`names-`, `scope-`, `arity-`, `case-`, `rep-`). `lint/no-externals.vcore`
+has EXTERNALS `#f`: `lint` on it is exit 2.

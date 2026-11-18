@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-worker-binder.vcore:13:13: error: (e "main" "M" "A") is bound twice (first on line 4)

@@ -1,15 +1,16 @@
 #!/usr/bin/env -S scheme --script
-;;; vhc-core check FILE... | vhc-core print [--pretty] FILE...: reads
-;;; and prints .vcore files. The work is in (vhc core main).
+;;; vhc-core check [--lint] FILE... | vhc-core lint FILE... |
+;;; vhc-core print [--pretty] FILE...: reads, checks, lints and prints
+;;; .vcore files. The work is in (vhc core main).
 ;;;
 ;;; This is only a launcher, like bin/vhc-check (see there for why it
 ;;; breaks some STYLE rules, and why it needs make build).
 ;;;
 ;;; Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing
-;;; file or a directory, a file that can't be read or isn't UTF-8, no
-;;; build, or an internal error. A
-;;; broken build (a library not found on import) is an uncaught Chez
-;;; error: 255.
+;;; file or a directory, a file that can't be read or isn't UTF-8, a
+;;; file with no externals section to lint, no build, or an internal
+;;; error. A broken build (a library not found on import) is an
+;;; uncaught Chez error: 255.
 (import (chezscheme))
 
 ;; The repo root: the parent of the script's dir. Same rules as in

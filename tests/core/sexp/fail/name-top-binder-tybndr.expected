@@ -1,0 +1,1 @@
+tests/core/sexp/fail/name-top-binder-tybndr.vcore:3:9: error: a top-level binder must be an id

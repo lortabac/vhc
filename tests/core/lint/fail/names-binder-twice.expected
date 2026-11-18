@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-binder-twice.vcore:14:13: error: (e "main" "M" "x") is bound twice (first on line 13)

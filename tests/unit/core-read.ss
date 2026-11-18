@@ -1278,6 +1278,16 @@
                                  (cat "(rec (def " (lid "a" 0) " " ext-f "))"))))
 (check-equal! "names: top-level binders, twin" '(ok)
               (file-lines (lines format-line header-off nonrec-entry rec-entry)))
+(check-equal! "names: a top-level nonrec binder must be an id"
+              '("t:3:9: error: a top-level binder must be an id")
+              (file-lines (lines format-line header-off
+                                 (cat "(nonrec (tybndr (l \"a\" 0) (tnum 0)) " ext-f
+                                      ")"))))
+(check-equal! "names: a top-level def binder must be an id"
+              '("t:3:11: error: a top-level binder must be an id")
+              (file-lines (lines format-line header-off
+                                 (cat "(rec (def (cobndr (l \"a\" 0) (tnum 0)) " ext-f
+                                      "))"))))
 (let ([bad (cat "(let (nonrec (id (e \"main\" \"M\" \"y\") (tnum 0) lifted #f) " ext-f ") "
                 ext-f ")")])
   (reject "names: a let binder must be an l name" read-expr bad (col-of bad "(e \"main")

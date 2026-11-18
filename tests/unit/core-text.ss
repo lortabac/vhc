@@ -410,6 +410,93 @@
 (check-equal! "a rejection is a diag line, not a raise" (at 1 "a + sign is not allowed")
               (guard (c [else 'raised]) (run read-int! "+1")))
 
+;;; path-column
+
+;; The column of the first needle in line.
+(define (col-of line needle)
+  (let ([n (string-length line)] [m (string-length needle)])
+    (let loop ([i 0])
+      (cond
+        [(> (+ i m) n) (error 'col-of "no needle" needle line)]
+        [(string=? (substring line i (+ i m)) needle) (+ i 1)]
+        [else (loop (+ i 1))]))))
+
+;; Checks that path is at the first needle of line.
+(define (path-at name line path needle)
+  (check-equal! (string-append "path-column: " name) (col-of line needle)
+                (path-column line path)))
+
+(define var-line "(var (e \"u\" \"M\" \"f\"))")
+
+(check-equal! "path-column: the entry" 1 (path-column var-line '()))
+(check-equal! "path-column: a head" 2 (path-column var-line '(0)))
+(path-at "a field" var-line '(1) "(e ")
+(path-at "a string field" var-line '(1 3) "\"f\"")
+
+;; Spliced tails: the items follow the fields.
+(define app-line "(app (var (e \"u\" \"M\" \"f\")) (tyarg (tnum 7)) (lit (num int 1)))")
+(path-at "app: the first tail item" app-line '(2) "(tyarg")
+(path-at "app: in a later tail item" app-line '(3 1 2) "1))")
+(path-at "app: a nullary symbol" app-line '(3 1 1) "int")
+
+(define (u-def occ other)
+  (format "(def (id (e \"u\" \"M\" ~s) (tnum 0) lifted #f) (var (e \"u\" \"M\" ~s)))"
+          occ other))
+
+(define rec-line (string-append "(rec " (u-def "a" "b") " " (u-def "b" "a") ")"))
+(path-at "rec: the second def" rec-line '(2) "(def (id (e \"u\" \"M\" \"b\")")
+(path-at "rec: a NAME in it" rec-line '(2 1 1) "(e \"u\" \"M\" \"b\") (tnum")
+
+;; List fields: the items are the list's children, from 0.
+(define (l-id occ n) (format "(id (l ~s ~a) (tnum 0) lifted #f)" occ n))
+
+(define lam-line
+  (string-append "(lam (" (l-id "x" 0) " " (l-id "y" 1) ") (var (l \"x\" 0)))"))
+(path-at "lam: the list" lam-line '(1) "((id")
+(path-at "lam: the second binder" lam-line '(1 1) "(id (l \"y\"")
+(path-at "lam: in the first binder" lam-line '(1 0 1) "(l \"x\"")
+(path-at "lam: the body" lam-line '(2) "(var")
+
+(define dfun-line "(dfun () (e \"u\" \"M\" \"C\") ())")
+(path-at "an empty list is skipped" dfun-line '(2) "(e ")
+(check-equal! "path-column: an empty list" (- (string-length dfun-line) 2)
+              (path-column dfun-line '(3)))
+
+;; Nullary symbols and #f.
+(define alt-line "(alt default () (var (l \"x\" 0)))")
+(path-at "alt: a nullary symbol" alt-line '(1) "default")
+(path-at "alt: after ()" alt-line '(3) "(var")
+(define id-line "(id (l \"x\" 0) (tnum 0) lifted #f)")
+(path-at "id: a REP" id-line '(3) "lifted")
+(path-at "id: an absent opt" id-line '(4) "#f")
+
+;; Strings hold (, ) and \", and end in \\.
+(define label-line "(label \"a(b)\\\"c\" isfunction)")
+(path-at "a string with ( ) and \\\"" label-line '(2) "isfunction")
+(define backslash-line "(label \"a\\\\\" isdata)")
+(path-at "a string ending in \\\\" backslash-line '(2) "isdata")
+(define escape-line "(tstr \"caf\\xe9;)\" x)")
+(path-at "a string with \\x and )" escape-line '(2) "x)")
+
+;; #vu8(…) is one datum.
+(define bytes-line "(f #vu8(40 41) x)")
+(path-at "after #vu8" bytes-line '(2) "x)")
+(define string-line "(lit (string #vu8(1 2)))")
+(path-at "a #vu8 field" string-line '(1 1) "#vu8")
+
+;; A path that is not in the line is the caller's bug: an error. Each
+;; has a twin that works. check-error! passes on a thunk that gives
+;; several values (they raise in its one-value context), so the
+;; wrapper keeps it to one value.
+(define (column-of line path)
+  (let ([c (path-column line path)]) c))
+
+(check-error! "path-column: past the last child" (lambda () (column-of var-line '(2))))
+(check-equal! "path-column: past the last child, twin" 6 (column-of var-line '(1)))
+(check-error! "path-column: into an atom" (lambda () (column-of alt-line '(1 0))))
+(check-equal! "path-column: into an atom, twin" 6 (column-of alt-line '(1)))
+(check-error! "path-column: into #vu8" (lambda () (column-of bytes-line '(1 0))))
+
 ;;; Files: bad UTF-8 raises, a BOM is dropped
 
 (define dir "build/test-core-text")

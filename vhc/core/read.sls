@@ -73,14 +73,15 @@
   is Lint 1's job. A few NAMEs that are not binders must still be e
   names, since they name top-level things: the HEAD of a rule or spec,
   the NAMEs of a DECL outside its BNDRs (the decl's own, a con's, its
-  worker and wrapper, a newtype's axiom, an axiom's tycon), an
-  fexport's NAME and an EXPORT's NAME. They are read with read-e-name.
+  worker and wrapper, a newtype's axiom, an axiom's tycon), the NAME
+  of an extid, a spec or an fexport, and an EXPORT's NAME. They are
+  read with read-e-name.
 
   Every local binder position (lam, let, case and alt binders, forall,
   unfolding and dfun binders, rule and spec binders, TCB, con ex and
   branch binders) is a BNDR read with read-bndr. Only the entry's own
   nonrec or def binders are read with read-top-bndr (through
-  read-top-bind).
+  read-top-bind), and they must be ids.
 
   The count is in text order and never goes back inside an entry. A
   binder's NAME comes before its TYPE, so a forall in a binder's type
@@ -481,8 +482,16 @@
 
   (define (read-bndr rd) (read-bndr-named rd read-binder-name))
 
-  ;; A top-level binder: an id NAME is read with read-top-binder-name.
-  (define (read-top-bndr rd) (read-bndr-named rd read-top-binder-name))
+  ;; A top-level binder: an id, whose NAME is read with
+  ;; read-top-binder-name.
+  (define (read-top-bndr rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr-named rd read-top-binder-name)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col "a top-level binder must be an id")]
+        [(core:cobndr _ _) (fail! cur col "a top-level binder must be an id")])))
 
   ;; A BNDR whose id NAME is read with read-id-name. tybndr and cobndr
   ;; names are always local.
@@ -1321,7 +1330,7 @@
            [head (form-head! cur "an extid")])
       (case head
         [(extid)
-         (let* ([name (field rd head read-name)]
+         (let* ([name (e-field rd head "an extid NAME must be an e name")]
                 [type (field rd head read-ty)]
                 [rep (field rd head read-rep)]
                 [kind (field rd head read-idkind)])
@@ -1372,7 +1381,7 @@
                 [bndrs (list-field rd head read-bndr)]
                 [call (field rd head read-expr)]
                 [pragma (opt-field rd head read-pragma)]
-                [name (field rd head read-name)])
+                [name (e-field rd head "a spec NAME must be an e name")])
            (end! rd head)
            (core:make-spec fn bndrs call pragma name))]
         [else (fail! cur col (bad-head "a spec" head))])))

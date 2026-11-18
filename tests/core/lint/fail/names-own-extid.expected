@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-own-extid.vcore:5:8: error: extid (e "main" "M" "const") of this module is not an unboxed worker
