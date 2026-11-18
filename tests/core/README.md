@@ -19,11 +19,9 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
 - `plugin-fail/*.hs`: modules the plugin must reject, with a
   `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
-  checks the message; `export.ss` does not look here. Foreign is
-  temporary: it passes once foreign calls are exported (S04). VecRep,
-  RepPoly (a representation-polymorphic newtype) and LocalSpec (a
-  SPECIALISE on a `where` function, so a rule on a local binder) stay
-  errors.
+  checks the message; `export.ss` does not look here. VecRep, RepPoly
+  (a representation-polymorphic newtype) and LocalSpec (a SPECIALISE
+  on a `where` function, so a rule on a local binder) stay errors.
 
 ## Fixtures
 
@@ -45,6 +43,20 @@ A short note each. The per-construct table comes at the end of S04.
 - `Decls0` (-O0): the data types of Decls, at -O0. No field is
   `unpacked`.
 - `DeclsStrict`: StrictData, and a `~` field.
+- `FFI` (-O1): foreign declarations (D169). ccall imports with each
+  safety, one with a header (HEADER is `#f`), a stdcall one (printed
+  `ccall`), capi function and `value` imports, `&sym` imports (a
+  function and data), `dynamic` and `wrapper` imports, a `prim`
+  import, a ccall on `Int#`, and two exports. The exports move GHC's
+  capi stub counter, so a printed GHC label would differ from the C
+  name. An unused capi import and an unused wrapper import are dropped
+  by GHC. `export.ss` checks each fcall form, that no GHC capi label
+  is printed, the fexport order and TYPE, the fwrapper label and the
+  entry order. GHC compiles the capi stubs with gcc, so the headers
+  must exist: they are system ones. Check the fcalls against
+  `-ddump-ds` (Facts' command below works): the `{__ffi_…}` FCallIds
+  are in the `$wccall` workers, or in the import for one with no
+  argument.
 - `Facts` (-O1): optimization facts. Every user pragma: INLINE with
   and without a phase, INLINE CONLIKE, INLINABLE, NOINLINE with and
   without a phase, OPAQUE. An INLINE on a `where` binder, an

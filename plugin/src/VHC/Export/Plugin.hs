@@ -33,16 +33,18 @@ import GHC.Driver.Plugins
   , defaultPlugin
   )
 import GHC.Hs.Binds (TcSpecPrag (..))
+import GHC.Hs.Extension (GhcTc)
 import GHC.HsToCore.Binds (dsEvBinds, dsHsWrapper)
 import GHC.HsToCore.Expr (dsLExpr)
 import GHC.HsToCore.Monad (DsM, initDsTc, putSrcSpanDs, zapUnspecables)
 import GHC.Tc.Types
-  ( TcGblEnv (tcg_ev_binds, tcg_imp_specs, tcg_imports, tcg_mod, tcg_src)
+  ( TcGblEnv (tcg_ev_binds, tcg_fords, tcg_imp_specs, tcg_imports, tcg_mod, tcg_src)
   , TcM
   )
 import GHC.Tc.Types.Evidence (collectHsWrapBinders)
 import GHC.Tc.Utils.Monad (setGblEnv, unsetGOptM, unsetWOptM)
 import GHC.Types.Error (getErrorMessages, mkMessages)
+import GHC.Types.ForeignCall (CExportSpec (..), Header (..))
 import GHC.Types.Id (idName)
 import GHC.Types.SourceFile (isHsBootOrSig)
 import GHC.Types.SrcLoc (GenLocated (L), SrcSpan)
@@ -51,12 +53,18 @@ import GHC.Unit.Module.Deps (ImportAvails (imp_mods))
 import GHC.Unit.Module.ModGuts (ModGuts (mg_module))
 import GHC.Utils.Logger (getLogger)
 import GHC.Utils.Panic (GhcException (ProgramError), throwGhcExceptionIO)
+import Language.Haskell.Syntax.Decls
+  ( ForeignDecl (..)
+  , ForeignExport (..)
+  , ForeignImport (..)
+  , LForeignDecl
+  )
 
 import VHC.Export.Module (moduleFile)
 import VHC.Export.Names (moduleKey, varOcc)
 import VHC.Export.Print (printFile)
 import VHC.Export.Sexp (Sexp, decimal, renderLine)
-import VHC.Export.Store (ImpSpec (..), TcInfo (..), saveTcInfo, takeTcInfo)
+import VHC.Export.Store (Ford (..), ImpSpec (..), TcInfo (..), saveTcInfo, takeTcInfo)
 
 -- | Our pass goes first, on desugared Core. The typecheck hook saves
 -- what the pass needs from TcGblEnv. Always recompile: a skipped
@@ -102,9 +110,35 @@ saveTypecheck env =
     specs <- desugarImpSpecs env
     liftIO . saveTcInfo (moduleKey (tcg_mod env)) $
       TcInfo
-        { tcImports = Map.keys (imp_mods (tcg_imports env))
+        { tcImports = forceList (Map.keys (imp_mods (tcg_imports env)))
         , tcImpSpecs = specs
+        , tcFords = forceList (map digestFord (tcg_fords env))
         }
+
+-- | The list with its spine and each item forced, so it holds no thunk
+-- over the TcGblEnv. TcInfo's strict fields force the result.
+forceList :: [a] -> [a]
+forceList xs = foldr seq () xs `seq` xs
+
+-- | The parts of a foreign declaration the Core pass needs. The header
+-- is the FastString of the Header. The import's CImportSpec is kept
+-- as it is (its SourceText too).
+digestFord :: LForeignDecl GhcTc -> Ford
+digestFord (L _ d) = case d of
+  ForeignImport {fd_name = L _ i, fd_i_ext = co, fd_fi = CImport _ (L _ cc) _ mh spec} ->
+    FordImport
+      { foId = i
+      , foCo = co
+      , foConv = cc
+      , foHeader = fmap (\(Header _ h) -> h) mh
+      , foSpec = spec
+      }
+  ForeignExport
+    { fd_name = L _ i
+    , fd_e_ext = co
+    , fd_fe = CExport _ (L _ (CExportStatic _ cname cc))
+    } ->
+      FordExport {foId = i, foCo = co, foCName = cname, foConv = cc}
 
 -- | Desugars the SPECIALISE pragmas of imported functions, in
 -- tcg_imp_specs order (Note [Specialisation requests] in

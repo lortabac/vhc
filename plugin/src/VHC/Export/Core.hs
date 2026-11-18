@@ -1,8 +1,8 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions, bindings, type declarations, rules and spec requests.
--- One constructor per schema constructor, fields in the same order.
--- Externals and foreign exports are not here yet.
+-- expressions, bindings, type declarations, rules, spec requests and
+-- foreign declarations. One constructor per schema constructor, fields
+-- in the same order. Externals are not here yet.
 module VHC.Export.Core
   ( File (..)
   , Entry (..)
@@ -32,6 +32,9 @@ module VHC.Export.Core
   , Literal (..)
   , Fod (..)
   , Expr (..)
+  , CallConv (..)
+  , Safety (..)
+  , Target (..)
   , Bind (..)
   , Def (..)
   , Alt (..)
@@ -49,6 +52,8 @@ module VHC.Export.Core
   , Branch (..)
   , Rule (..)
   , SpecReq (..)
+  , FExport (..)
+  , FWrapper (..)
   ) where
 
 import Data.ByteString (ByteString)
@@ -60,12 +65,14 @@ data File = File
   }
 
 -- | An entry after the header: a declaration (an axiom too), a
--- top-level binding, a rule or a spec request.
+-- top-level binding, a rule, a spec request or a foreign declaration.
 data Entry
   = EDecl Decl
   | EBind Bind
   | ERule Rule
   | ESpec SpecReq
+  | EFExport FExport
+  | EFWrapper FWrapper
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 data Header = Header
@@ -205,7 +212,7 @@ data Literal
 -- | FOD of a label.
 data Fod = IsFunction | IsData
 
--- | EXPR. fcall comes in S04.T06.
+-- | EXPR.
 data Expr
   = Var Name
   | Lit Literal
@@ -216,6 +223,16 @@ data Expr
   | Cast Expr Co
   | TyArg Type
   | CoArg Co
+  | FCall CallConv Safety Target (Maybe String) Type
+
+-- | CONV of an fcall, fexport or fwrapper.
+data CallConv = ConvCCall | ConvCApi | ConvPrim
+
+-- | SAFETY of an fcall.
+data Safety = Safe | Unsafe | Interruptible
+
+-- | TARGET of an fcall: (static LABEL ISFUN) or dynamic.
+data Target = Static String Bool | Dynamic
 
 -- | BIND: a nonrec or a rec. Also a top-level entry.
 data Bind
@@ -280,3 +297,9 @@ data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool
 -- | (spec HEAD (BNDR …) EXPR PRAGMA NAME). Not Spec: that is a
 -- pragma's SPEC.
 data SpecReq = SpecReq Name [Bndr] Expr (Maybe Pragma) Name
+
+-- | (fexport NAME TYPE CNAME CONV).
+data FExport = FExport Name Type String CallConv
+
+-- | (fwrapper STRING TYPE CONV).
+data FWrapper = FWrapper String Type CallConv

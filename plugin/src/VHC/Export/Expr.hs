@@ -44,7 +44,7 @@ import GHC.Types.Id
   , idInlinePragma
   , idType
   , isClassOpId
-  , isFCallId
+  , isFCallId_maybe
   , isJoinId
   , realIdUnfolding
   )
@@ -55,8 +55,9 @@ import GHC.Types.Var.Env (mkInScopeSet)
 import GHC.Types.Var.Set (VarSet, unionVarSet)
 
 import VHC.Export.Conv
-  ( Conv
-  , Env (envTop)
+  ( CapiTable
+  , Conv
+  , Env (envCapi, envTop)
   , bind
   , convError
   , countJoin
@@ -67,6 +68,7 @@ import VHC.Export.Conv
   , topEnv
   )
 import qualified VHC.Export.Core as Core
+import VHC.Export.Foreign (convertFCall)
 import VHC.Export.Names (TopNames, externalName, isDropped, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
 import VHC.Export.Sexp (decimal)
@@ -242,27 +244,28 @@ dropTicks :: CoreExpr -> CoreExpr
 dropTicks = stripTicksE (const True)
 
 -- | The bindings section: one entry per binding of mg_binds, in order.
--- Also returns the number of join points demoted in the module.
-convertBinds :: TopNames -> [CoreBind] -> Either String ([Core.Bind], Int)
-convertBinds top binds = do
-  rs <- traverse (convertBind top) binds
+-- Also returns the number of join points demoted in the module. Only
+-- bindings can hold a capi call, so only they get the capi targets.
+convertBinds :: TopNames -> CapiTable -> [CoreBind] -> Either String ([Core.Bind], Int)
+convertBinds top capi binds = do
+  rs <- traverse (convertBind top capi) binds
   pure (map fst rs, sum (map snd rs))
 
 -- | One top-level binding and its join count. Keys start at 0 per
 -- entry.
-convertBind :: TopNames -> CoreBind -> Either String (Core.Bind, Int)
-convertBind top (NonRec v rhs) = do
+convertBind :: TopNames -> CapiTable -> CoreBind -> Either String (Core.Bind, Int)
+convertBind top capi (NonRec v rhs) = do
   (n, occ) <- topName top v
   runConv $ do
-    let env = topEnv top occ
+    let env = (topEnv top occ) {envCapi = capi}
     b <- idBndr env n v
     Core.NonRec b <$> convertExpr env (dropTicks rhs)
-convertBind top (Rec prs) = do
+convertBind top capi (Rec prs) = do
   names <- traverse (topName top . fst) prs
   runConv $
     Core.Rec <$> sequence
       [ do
-          let env = topEnv top occ
+          let env = (topEnv top occ) {envCapi = capi}
           b <- idBndr env n v
           Core.Def b <$> convertExpr env (dropTicks rhs)
       | ((v, rhs), (n, occ)) <- zip prs names
@@ -439,7 +442,9 @@ convertSpecReq top name sp
 -- | An expression. Type and Coercion only appear as arguments.
 convertExpr :: Env -> CoreExpr -> Conv Core.Expr
 convertExpr env ex = case ex of
-  Var v -> Core.Var <$> convertVar env v
+  Var v
+    | Just fc <- isFCallId_maybe v -> convertFCall env fc (idType v)
+    | otherwise -> Core.Var <$> convertVar env v
   Lit l -> Core.Lit <$> convertLiteral env l
   App {} -> do
     let (f, args) = collectArgs ex
@@ -523,8 +528,6 @@ convertVar :: Env -> Var -> Conv Core.Name
 convertVar env v
   | isTyVar v = convError env ("internal: type variable as a term: " ++ occ)
   | isCoVar v = convError env ("coercion variable as a term: " ++ occ)
-  -- M1/S04.T06: foreign calls.
-  | isFCallId v = convError env "foreign calls are not exported yet"
   | Just k <- lookupLocal env v = pure (Core.L occ k)
   | Just n <- lookupTop (envTop env) v = pure n
   | Just _ <- nameModule_maybe (varName v) = liftEither env (externalName (varName v))

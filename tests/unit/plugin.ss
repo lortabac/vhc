@@ -246,7 +246,7 @@
          files))
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict" "Families" "Facts" "ImpSpec"))
+   "DeclsStrict" "Families" "Facts" "ImpSpec" "FFI"))
 
 ;;; Ticks
 
@@ -429,12 +429,9 @@
 
 ;;; Plugin errors
 
-;; Foreign calls and imported SPECIALISE pragmas are not exported yet.
 ;; VecRep, a representation-polymorphic newtype and a rule on a local
 ;; binder are not supported. The compile fails and says so. The message
-;; names the module, then the binder(s) or the type. Foreign fails on
-;; its worker $wccall, which calls the FCallId. c_sin and its
-;; unfolding template call $wccall, not the FCallId. These fail on
+;; names the module, then the binder(s) or the type. These fail on
 ;; purpose, so run-capture, not ghc-run. -O1 is the corpus default.
 (for-each
  (lambda (test)
@@ -453,7 +450,6 @@
  (list (list "LocalSpec"
              (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
                             " not supported (a SPECIALISE on a where or let function)"))
-       (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
                             " is not supported"))

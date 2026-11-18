@@ -28,15 +28,16 @@ import GHC.Unit.Module.ModGuts
 import VHC.Export.Core (Entry (..), File (..))
 import VHC.Export.Decl (convertTyCons)
 import VHC.Export.Expr (binderRules, convertBinds, convertRule, convertSpecReq)
+import VHC.Export.Foreign (capiTargets, fexportEntries, fwrapperEntries)
 import VHC.Export.Header (moduleHeader)
 import VHC.Export.Implicit (implicitBinds)
 import VHC.Export.Names (specCopyNames, topNames, varOcc)
 import VHC.Export.Store (ImpSpec (..), TcInfo (..))
 
 -- | The file of a module: the header, the declarations, the axioms,
--- the bindings (the implicit ones first), the rules and the spec
--- requests, in spec 6.1's order. Also returns the number of join
--- points demoted.
+-- the bindings (the implicit ones first), the rules, the spec
+-- requests, the fexports and the fwrappers, in spec 6.1's order. Also
+-- returns the number of join points demoted.
 moduleFile :: DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
 moduleFile dflags info guts = do
   let fns = map isFn (tcImpSpecs info)
@@ -51,7 +52,8 @@ moduleFile dflags info guts = do
   top <- topNames (mg_module guts) dropped allBinds
   header <- moduleHeader dflags info guts
   (decls, axioms) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
-  (binds, joins) <- convertBinds top allBinds
+  capi <- capiTargets (tcFords info) allBinds
+  (binds, joins) <- convertBinds top capi allBinds
   -- The rules of each top-level binder in binding order, then
   -- mg_rules (spec 6.1, Files).
   rules <-
@@ -63,12 +65,16 @@ moduleFile dflags info guts = do
         ++ map (convertRule top Nothing) mgRules
   let copyNames = specCopyNames (mg_module guts) top fns
   specs <- sequence (zipWith (convertSpecReq top) copyNames (tcImpSpecs info))
+  fexps <- fexportEntries top (tcFords info)
+  fwraps <- fwrapperEntries top allBinds (tcFords info)
   let entries =
         map EDecl decls
           ++ map EDecl axioms
           ++ map EBind binds
           ++ map (ERule . fst) rules
           ++ map (ESpec . fst) specs
+          ++ map EFExport fexps
+          ++ map EFWrapper fwraps
       joins' = joins + sum (map snd rules) + sum (map snd specs)
   pure (File {fileHeader = header, fileEntries = entries}, joins')
 

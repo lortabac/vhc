@@ -150,9 +150,9 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Facts" "Families"
-                "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1"
-                "Mode2" "Names" "PatSyn" "Records" "Reps" "Types")
+              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "FFI" "Facts"
+                "Families" "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits" "Main"
+                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
 (for-each
@@ -392,6 +392,64 @@
   (check! "ImpSpec0: level 0" (contains? text "(header \"main\" \"ImpSpec0\" (flags 0 "))
   (check! "ImpSpec0: no spec" (not (contains? text "(spec ")))
   (check! "ImpSpec0: no copy" (not (contains? text "\"$s"))))
+
+;;; FFI
+
+;; The rank of a line in the file order: 2 for an fwrapper, 1 for an
+;; fexport, 0 for the rest.
+(define (foreign-rank line)
+  (cond
+    [(starts-with? line "(fwrapper ") 2]
+    [(starts-with? line "(fexport ") 1]
+    [else 0]))
+
+;; Each kind of call shows its CONV, SAFETY, TARGET and HEADER. A capi
+;; call shows the C name of its declaration, never GHC's stub label.
+;; The two fexports come after the bindings, in source order, then
+;; the one fwrapper. GHC drops the unused imports.
+(let* ([text (mode-text "FFI")]
+       [lines (split-lines text)]
+       [fexports (filter (lambda (l) (starts-with? l "(fexport ")) lines)]
+       [fwrappers (filter (lambda (l) (starts-with? l "(fwrapper ")) lines)]
+       [wrapper-label "(lit (label \"zdmainzdFFIzdFFIzumkCb\" isfunction))"]
+       [in-order? (let loop ([ls lines] [rank 0])
+                    (or (null? ls)
+                        (let ([r (foreign-rank (car ls))])
+                          (and (>= r rank) (loop (cdr ls) r)))))])
+  (check! "FFI: has the output" (pair? lines))
+  (for-each
+   (lambda (needle)
+     (check! (string-append "FFI: has " needle) (contains? text needle)))
+   '("(fcall ccall unsafe " "(fcall ccall safe " "(fcall ccall interruptible "
+     "(fcall capi safe (static \"tan\" #t) \"math.h\" "
+     "(fcall capi safe (static \"INT_MAX\" #f) \"limits.h\" "
+     "(fcall ccall safe (static \"cos\" #t) #f "
+     "(fcall ccall safe dynamic #f "
+     "(fcall primcall safe (static \"stg_vhcProbe\" #t) #f "
+     "(fcall ccall unsafe (static \"createAdjustor\" #t) #f "
+     "(lit (label \"free\" isfunction))" "(lit (label \"environ\" isdata))"))
+  (check! "FFI: no GHC capi label"
+          (not (or (contains? text "ghczuwrapper") (contains? text "ghc_wrapper"))))
+  (check! "FFI: no unused import" (not (contains? text "fabs")))
+  (check-equal! "FFI: two fexports" 2 (length fexports))
+  (check! "FFI: vhc_twice then vhc_neg"
+          (and (= (length fexports) 2)
+               (contains? (car fexports) " \"vhc_twice\" ccall)")
+               (contains? (cadr fexports) " \"vhc_neg\" ccall)")))
+  (check! "FFI: the vhc_twice TYPE is FFI-normalised"
+          (and (pair? fexports)
+               (contains? (car fexports) "\"Int32\")")
+               (not (contains? (car fexports) "\"CInt\")"))))
+  (check-equal! "FFI: one fwrapper" 1 (length fwrappers))
+  (check! "FFI: the fwrapper label"
+          (and (pair? fwrappers)
+               (starts-with? (car fwrappers)
+                             "(fwrapper \"zdmainzdFFIzdFFIzumkCb\" ")))
+  (check! "FFI: the fwrapper label is in a binding"
+          (exists (lambda (l)
+                    (and (starts-with? l "(nonrec ") (contains? l wrapper-label)))
+                  lines))
+  (check! "FFI: bindings, then fexports, then fwrappers" in-order?))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

@@ -82,7 +82,7 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > entry order and local serials in §6.1, D161 amended), 2026-11-18
 > (field selector names, D164; unboxed tuple and sum declarations,
 > D165; the `REPARG` strictness mark, D166; INFO and `rule` entries in
-> §6.1, D40).
+> §6.1, D40; foreign declarations, D169; §14 item 12 closed, item 19).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1979,7 +1979,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D166, D168.
+(exceptions: ticks, below). Decisions: D158 to D166, D168, D169.
 
 #### Files
 
@@ -2009,7 +2009,9 @@ that does not appear here is a plugin error, never silently dropped
   order; implicit binders have none that is exported; then those of
   `mg_rules`), the
   `spec` requests, the foreign exports (the `fexport` entries, then
-  the `fwrapper` entries, each in `tcg_fords` order).
+  the `fwrapper` entries, each in `tcg_fords` order, which is GHC's:
+  for each declaration group, its foreign exports in source order,
+  then its foreign imports, last first).
 - The format line is `(vhc-core 1)`. `1` is the format version; a
   reader rejects another version.
 
@@ -2369,17 +2371,49 @@ EXPR ::= (var NAME)                          -- Var
        | (cast EXPR CO)                      -- Cast
        | (tyarg TYPE)                        -- Type, only in argument positions
        | (coarg CO)                          -- Coercion, only in argument positions
-       | (fcall CONV SAFETY TARGET HEADER TYPE)   -- an occurrence of an FCallId (D88: a call node)
-            CONV   ::= ccall | capi | primcall     -- StdCallConv prints ccall (GHC's behaviour on 64-bit); JavaScriptCallConv is an error
+       | (fcall CONV SAFETY TARGET HEADER TYPE)   -- an occurrence of an FCallId (D88: a call node; below)
+            CONV   ::= ccall | capi | primcall
             SAFETY ::= safe | unsafe | interruptible
-            TARGET ::= (static STRING ISFUN) | dynamic    -- StaticTarget's label and "is a function" flag
-                                                          --   (ISFUN : bool; its unit is not exported)
-            HEADER : opt(string)                   -- the header of the foreign import declaration (capi), from tcg_fords
+            TARGET ::= (static STRING ISFUN) | dynamic    -- ISFUN : bool
+            HEADER : opt(string)
 BIND ::= (nonrec BNDR EXPR)
        | (rec (def BNDR EXPR) …)
 ALT  ::= (alt ALTCON (BNDR …) EXPR)          -- GHC's order of alternatives kept: default first, then by tag or value
 ALTCON ::= (acon NAME) | (alit LITERAL) | default
 ```
+
+An `fcall` is an occurrence of an FCallId: the head of an `app`, or
+alone for a call with no argument (D169).
+
+- TYPE is the FCallId's type, closed (`inferred` foralls). For
+  `ccall` and `capi` it is GHC's unboxed, state-passing type
+  (`Double# -> State# RealWorld -> (# State# RealWorld, Double# #)`).
+  For `primcall` it is the declared type, FFI-normalised (Foreign
+  exports, below: a `CInt` is `Int32`) and quantified again.
+- CONV: `CCallConv` and `StdCallConv` print `ccall` (GHC's
+  typechecker turns stdcall into ccall on 64-bit); `CApiConv` prints
+  `capi`; `PrimCallConv` prints `primcall`; `JavaScriptCallConv` is a
+  plugin error.
+- SAFETY: `PlayRisky` is `unsafe`; a `prim` import is `safe`.
+- For `ccall` and `primcall`, TARGET is the CCallSpec's (its unit is
+  not exported), `dynamic` when the first argument is the address.
+  HEADER is `#f`, also when the declaration names a header.
+- For `capi`, GHC replaces the static target by the label of a C
+  wrapper it generates (`ghc_wrapper:N:UNIT:MODULE:CNAME`, z-encoded,
+  N a per-module counter shared with foreign export names). That
+  label is never printed: TARGET is `(static CNAME ISFUN)` of the
+  declaration in `tcg_fords` (ISFUN `#f` for a `value` import) and
+  HEADER its header. The plugin finds the declaration through the
+  import: the call is in the import's binding, in its unfolding
+  template, or in the `$wccall` worker these call (an Internal
+  top-level binder). A capi call that no import owns is an internal
+  plugin error. A capi `dynamic` import keeps GHC's target.
+- The C types of GHC's capi stub (CTYPE names and headers of argument
+  and result types, `const` for `ConstPtr`) are not exported (§14 item
+  19, D169).
+- An `&sym` import is no `fcall`: its binding holds `(lit (label CID
+  FOD))`. A `"wrapper"` import's binding calls `createAdjustor` with a
+  `ccall` `fcall` and the stub label, and has an `fwrapper` entry.
 
 An `alit` can hold a `string` literal: Core allows it (on `Addr#`),
 and the backend compares bytes. GHC rejects an `Addr#` string pattern
@@ -2624,8 +2658,28 @@ A `SPECIALISE` on an imported function is a `spec` (D114, D168):
 
 Both come from the typechecker's foreign declarations (`tcg_fords`),
 not from GHC's stub text (D61, D62). Order: all `fexport` entries,
-then all `fwrapper` entries, each in `tcg_fords` order. The backend
-generates the C side.
+then all `fwrapper` entries, each in `tcg_fords` order (Files). The
+backend generates the C side. D169.
+
+- `fexport` NAME is `fd_name`: GHC's stable binding
+  `$fstableZC<N>ZC<UNIT>ZC<MODULE>ZC<OCC>`, a top-level binder of the
+  module with no unique. It is not the user's function: its
+  right-hand side applies that function at the export's type,
+  dictionaries included. TYPE is the right side of `fd_e_ext`, as
+  `dsCFExport` uses it. CNAME is the C name. CONV is `ccall` (stdcall
+  too) or `capi`; a `prim` or `javascript` export is a plugin error
+  (GHC rejects both first).
+- `fwrapper` STRING is the one `(lit (label … isfunction))` in the
+  import's binding, GHC's `zEncode(moduleStableString ++ "$" ++
+  name)`: no unique. TYPE is the wrapped type `ft` of `ft -> IO
+  (FunPtr ft)`, from the left side of `fd_i_ext`, under the import's
+  foralls, so it is closed. CONV is `ccall` (a capi wrapper is a parse
+  error).
+- An `fwrapper` exists only for a wrapper import whose binding is in
+  the module (GHC drops an unexported, unused one).
+- Every type is FFI-normalised as GHC's `normaliseFfiType`: synonyms,
+  families and newtypes whose constructor is in scope are expanded
+  (`CInt` is `Int32`), `IO` and `FunPtr` stay, foralls are kept.
 
 #### Core Lint level 1 (D159)
 
@@ -4338,12 +4392,9 @@ milestones' "decided in Mx" items remain.
     binding of its module. Its name is `(e UNIT MODULE OCC)` and is
     unique, but the backend interface must export the binding too.
     Open: the rule (as GHC's tidy exposes them) and what M6 fingerprints.
-12. **Foreign "wrapper" imports.** The `fwrapper` entry (§6.1) pairs the
-    stub label the Core passes to `createAdjustor` with the wrapped type.
-    Open until S04.T05: how the plugin recovers the label GHC generated
-    for each wrapper import (the Core binding of the import names it).
-    `ghc-internal` has none on Linux (only a comment in
-    `GHC/Internal/Ptr.hs`; the other one is Wasm's, not ours).
+12. **Foreign "wrapper" imports.** Closed (M1/S04.T06): the label is
+    the one `(lit (label … isfunction))` in the import's binding, GHC's
+    `zEncode(moduleStableString ++ "$" ++ name)`; no unique (§6.1).
 13. **Facts not exported.** Arity, one-shot, occurrence and CAF info of
     desugared binders are recomputed, not exported (§6.1). Open until
     M5: whether the simplifier-lite wants GHC's arity for INLINE things
@@ -4381,6 +4432,13 @@ milestones' "decided in Mx" items remain.
     `spec` whose HEAD is a class-op selector (D168: every pragma is a
     request). GHC drops it as useless. The specializer (M5) must
     accept it, or skip it.
+19. **capi C types.** GHC's capi stub uses the CTYPE C name and header
+    of each argument and result type and `const` for `ConstPtr`; only
+    the declaration's header is exported (§6.1, D169). The backend
+    writes the prototype from the reps and relies on C's implicit
+    conversions. Open until the M8 stubs (D61): a header whose
+    prototype the C compiler rejects under that scheme. 45 boot-library
+    capi imports; their CTYPE structs are used only behind `Ptr`.
 
 ## 15. Decision log
 
@@ -4553,6 +4611,7 @@ milestones' "decided in Mx" items remain.
 | D165 | Unboxed tuple and sum declarations (M1/S04.T02a). Human's decision (2026-11-18, option U1). An unboxed tuple or sum tycon (`Tuple2#`, `Sum2#`, `Unit#`, …) is printed as `(prim NAME (TCB …) KIND)`, in the declarations of `GHC.Internal.Types` and in the externals of every other module: its fields' reps are variables (`a :: TYPE r1`), which REP can't say. Its constructors are built in (the IR flattens them, D89); their workers are `extid … worker` entries whose type gives the arity. The reader allows `prim` in a module's declarations. Lint 1 checks an `acon` of a `prim` tycon by binder count only (the worker's arrows), with no `REPARG` rule (S05). A representation-polymorphic user newtype (`newtype N (a :: TYPE r)`) is a plugin error (§14). Rejected: a new REP form for a variable, allowed only in declarations (U2: a schema change, and Lint 1 would have to substitute reps at each use); never declaring them and recognizing them by name in Lint 1 (U3: name-based and fragile) |
 | D166 | The `REPARG` strictness mark (M1/S04.T02a2). Human's decision (2026-11-18, Q-A of M1/S04.T02a). `REPARG` is `(reparg TYPE REP STRICT)`: STRICT is `#t` when GHC 9.14.1's `dataConRepStrictness` marks the worker argument `MarkedStrict`. The plugin prints the list as is; its length must equal the `REPARG`s' (else an internal error naming the constructor); class dictionary constructors too (all lazy: `FixedBangOpts HsLazy`, `buildClass`) and `type data` ones (marked as GHC marks them: lazy unless StrictData). The backend reads STRICT (§8.1). Rejected: deriving the marks from the `FIELD`s' `IMPLBANG`s (the provisional text of T02a). It was wrong three ways: an unpacked sum is marked strict; an unpacked product's pieces are the inner constructor's `REPARG`s with that constructor's marks, recursively; and unpacking goes through newtypes and type families (`topNormaliseType_maybe`), which the backend can't redo from the declarations. |
 | D168 | Imported `SPECIALISE` requests (M1/S04.T05). Human's decision (2026-11-18, Q3, the defaults). A copy's NAME is `(e U M "$s"++OCC)` of the module, made free with the `_N` rule after every other top-level occ is taken; every pragma of `tcg_imp_specs` gives a `spec`, also one GHC drops as useless (our specializer decides). The plugin desugars each pragma in `typeCheckResultAction` with `initDsTc`, as `dsSpec` does, with the module's top-level evidence in scope (the old form's dictionaries are there), not simplified. BNDRs are put in `scopedSort` order (`spe_bndrs` can have a dictionary before the type variable it names). GHC's copy and its `USPEC` rule are found by shape, never by name: a rule of `mg_rules` whose head is a `tcg_imp_specs` function and whose right-hand side is headed by an Internal top-level binder; the copy may be a `rec` of its own, never with another binder. Amends D114 (the request comes from the pragma, not GHC's rule, whose LHS keeps the dictionaries as binders and loses their values). D167 is kept for M1/S04.T07. Rejected: taking the request from GHC's rule (loses the dictionary values); finding the copy by its `$s` name or the `USPEC` rule name (a user can write a rule with that name) |
+| D169 | Foreign declarations in the Core format (M1/S04.T06). Human's decision (2026-11-18, Q4, the default): the C types of GHC's capi stub (CTYPE names and headers, `const` for `ConstPtr`) are not exported, only the declaration's header (§14 item 19). An `fcall`'s TYPE is the FCallId's type (for `primcall`, the FFI-normalised declared type, quantified again). For `capi`, TARGET and HEADER come from the declaration in `tcg_fords`, found through the import that owns the call (the label of a capi FCallId in the import's binding, its unfolding template, or an Internal top-level binder these name, the `$wccall` worker); a capi call no import owns is a plugin error. HEADER is for `capi` only: `#f` for `ccall` and `primcall`, also when the declaration names one. An `fexport`'s NAME is GHC's `$fstable` binding (`fd_name`). The `fexport` and `fwrapper` TYPEs are FFI-normalised (`normaliseFfiType`, the sides of `fd_e_ext` and `fd_i_ext`). An `fwrapper`'s STRING is the one function label in the import's binding (§14 item 12 closed); a wrapper import GHC drops has no entry. Order: `tcg_fords`'s, GHC's (per declaration group, exports in source order, then imports last first). Rejected: printing GHC's capi label (its counter moves when an export is added, ISFUN is forced to `#t`, and it has no header); recomputing GHC's counter (depends on GHC internals); decoding the label by C name (ambiguous: two imports of one C function get two labels); the user's function as the `fexport` NAME (loses the export's instantiation and dictionaries) |
 
 
 

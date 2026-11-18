@@ -20,6 +20,7 @@ import VHC.Export.Core
   , Bind (..)
   , Bndr (..)
   , Branch (..)
+  , CallConv (..)
   , Co (..)
   , Con (..)
   , Decl (..)
@@ -28,6 +29,8 @@ import VHC.Export.Core
   , Entry (..)
   , Export (..)
   , Expr (..)
+  , FExport (..)
+  , FWrapper (..)
   , Field (..)
   , File (..)
   , Flags (..)
@@ -47,12 +50,14 @@ import VHC.Export.Core
   , RepArg (..)
   , Role (..)
   , Rule (..)
+  , Safety (..)
   , Spec (..)
   , SpecReq (..)
   , Src (..)
   , SrcBang (..)
   , Str (..)
   , TcVis (..)
+  , Target (..)
   , Tcb (..)
   , Type (..)
   , Unfolding (..)
@@ -81,7 +86,8 @@ form:
   WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
   axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
   rhs;  rule: RNAME, ACT, HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs,
-  EXPR, PRAGMA, NAME.
+  EXPR, PRAGMA, NAME;  fcall: TYPE;  fexport: NAME, TYPE;  fwrapper:
+  TYPE.
 
 So a binder counts before the foralls in its own type, as
 (vhc core read)'s Note [Local serials] says. The bindings check
@@ -147,6 +153,8 @@ printEntry e = do
     EBind b -> printBind ss b
     ERule r -> printRule ss r
     ESpec r -> printSpecReq ss r
+    EFExport x -> printFExport ss x
+    EFWrapper x -> printFWrapper ss x
 
 -- | (e UNIT MODULE OCC) or (l OCC N). A key with no serial can't
 -- happen: entrySerials checked every name of the entry.
@@ -341,6 +349,32 @@ printExpr ss ex = case ex of
   Cast e co -> List [Sym "cast", printExpr ss e, printCo ss co]
   TyArg t -> List [Sym "tyarg", printType ss t]
   CoArg co -> List [Sym "coarg", printCo ss co]
+  FCall conv safety target header t ->
+    List
+      [ Sym "fcall"
+      , printCallConv conv
+      , printSafety safety
+      , printTarget target
+      , maybe absent Str header
+      , printType ss t
+      ]
+
+-- | CONV.
+printCallConv :: CallConv -> Sexp
+printCallConv ConvCCall = Sym "ccall"
+printCallConv ConvCApi = Sym "capi"
+printCallConv ConvPrim = Sym "primcall"
+
+-- | SAFETY.
+printSafety :: Safety -> Sexp
+printSafety Safe = Sym "safe"
+printSafety Unsafe = Sym "unsafe"
+printSafety Interruptible = Sym "interruptible"
+
+-- | TARGET: (static LABEL ISFUN) or dynamic.
+printTarget :: Target -> Sexp
+printTarget (Static label isFun) = List [Sym "static", Str label, Bool isFun]
+printTarget Dynamic = Sym "dynamic"
 
 -- | BIND: (nonrec BNDR EXPR) or (rec (def BNDR EXPR) …), spliced.
 printBind :: Serials -> Bind -> Sexp
@@ -482,3 +516,13 @@ printSpecReq ss (SpecReq hd bs call prag name) =
     , maybe absent printPragma prag
     , printName ss name
     ]
+
+-- | (fexport NAME TYPE CNAME CONV).
+printFExport :: Serials -> FExport -> Sexp
+printFExport ss (FExport n t cname conv) =
+  List [Sym "fexport", printName ss n, printType ss t, Str cname, printCallConv conv]
+
+-- | (fwrapper STRING TYPE CONV).
+printFWrapper :: Serials -> FWrapper -> Sexp
+printFWrapper ss (FWrapper label t conv) =
+  List [Sym "fwrapper", Str label, printType ss t, printCallConv conv]

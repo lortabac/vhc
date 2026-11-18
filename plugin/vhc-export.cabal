@@ -11,6 +11,7 @@ library
                     VHC.Export.Core
                     VHC.Export.Decl
                     VHC.Export.Expr
+                    VHC.Export.Foreign
                     VHC.Export.Header
                     VHC.Export.Implicit
                     VHC.Export.Module

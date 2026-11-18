@@ -7,12 +7,17 @@ module VHC.Export.Conv
   , freshKey
   , countJoin
   , Env (..)
+  , Capi (..)
+  , CapiTable
   , topEnv
   , bind
   , lookupLocal
   , convError
   , liftEither
   ) where
+
+import Data.Map.Strict (Map)
+import qualified Data.Map.Strict as Map
 
 import GHC.Types.Var (Var)
 import GHC.Types.Var.Env (VarEnv, emptyVarEnv, extendVarEnv, lookupVarEnv)
@@ -64,21 +69,36 @@ freshKey = Conv (\st -> Right (stKey st, st {stKey = stKey st + 1}))
 countJoin :: Conv ()
 countJoin = Conv (\st -> Right ((), st {stJoins = stJoins st + 1}))
 
--- | What a conversion sees: the top-level names, the local scope, and
--- the occ of the top-level binder being converted, for messages.
+-- | What a conversion sees: the top-level names, the capi targets,
+-- the local scope, and the occ of the top-level binder being
+-- converted, for messages.
 data Env = Env
   { envTop :: TopNames
+  , envCapi :: CapiTable
   , envScope :: Scope
   , envBinder :: String
   }
+
+-- | A capi import's TARGET and HEADER, from its declaration: the C
+-- name, ISFUN and the header (Note [Foreign declarations] in
+-- VHC.Export.Foreign).
+data Capi = Capi
+  { capiName :: String
+  , capiIsFun :: Bool
+  , capiHeader :: Maybe String
+  }
+
+-- | GHC's capi label to its Capi. Lookup only: never iterated.
+type CapiTable = Map String Capi
 
 -- | Local variable to the key of its innermost binder. Lookup and
 -- extend only: never iterated.
 newtype Scope = Scope (VarEnv Key)
 
--- | The env of a top-level entry: no locals.
+-- | The env of a top-level entry: no locals and no capi targets.
 topEnv :: TopNames -> String -> Env
-topEnv top occ = Env {envTop = top, envScope = Scope emptyVarEnv, envBinder = occ}
+topEnv top occ =
+  Env {envTop = top, envCapi = Map.empty, envScope = Scope emptyVarEnv, envBinder = occ}
 
 -- | Binds a variable to a key. An older binding of the same variable
 -- is hidden: the innermost one wins.

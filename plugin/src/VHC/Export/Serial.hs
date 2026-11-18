@@ -24,6 +24,8 @@ import VHC.Export.Core
   , Def (..)
   , Entry (..)
   , Expr (..)
+  , FExport (..)
+  , FWrapper (..)
   , Field (..)
   , Info (..)
   , Key
@@ -80,6 +82,8 @@ entryEvents (EDecl d) = declEvents d
 entryEvents (EBind b) = bindEvents b
 entryEvents (ERule r) = ruleEvents r
 entryEvents (ESpec r) = specReqEvents r
+entryEvents (EFExport (FExport n t _ _)) = refName n . typeEvents t
+entryEvents (EFWrapper (FWrapper _ t _)) = typeEvents t
 
 -- | A DECL: the TCBs, the KIND, then the constructors or branches. Its
 -- e names (the decl, cons, workers, wrappers, axiom, tycon) count for
@@ -200,6 +204,7 @@ exprEvents (Case s b t alts) =
 exprEvents (Cast e co) = exprEvents e . coEvents co
 exprEvents (TyArg t) = typeEvents t
 exprEvents (CoArg co) = coEvents co
+exprEvents (FCall _ _ _ _ t) = typeEvents t
 
 -- | An ALT: the con (no binder), binders, right-hand side.
 altEvents :: Alt -> [Event] -> [Event]
