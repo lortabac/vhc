@@ -1,0 +1,93 @@
+-- | GHC types and coercions to the mirror (spec 6.1, Types and
+-- Coercions). Synonyms are expanded first.
+module VHC.Export.Type
+  ( convertType
+  , convertCo
+  , convertTyCoBndr
+  ) where
+
+import Data.Char (ord)
+
+import GHC.Core.Coercion (coercionKind, coercionRole)
+import GHC.Core.TyCo.Rep (Coercion, TyLit (..), Type (..))
+import GHC.Core.TyCon (isPromotedDataCon, isTypeSynonymTyCon, tyConName)
+import GHC.Core.Type (expandTypeSynonyms, isManyTy, isOneTy)
+import GHC.Data.FastString (unpackFS)
+import GHC.Data.Pair (Pair (..))
+import GHC.Types.Var (FunTyFlag (..), Var, VarBndr (..), isCoVar, varType)
+import Language.Haskell.Syntax.Basic (Role (..))
+import Language.Haskell.Syntax.Specificity (ForAllTyFlag (..))
+
+import VHC.Export.Conv (Conv, Env, bind, convError, freshKey, liftEither, lookupLocal)
+import qualified VHC.Export.Core as Core
+import VHC.Export.Names (externalName, varOcc)
+
+-- | A type, with synonyms expanded. expandTypeSynonyms does not look
+-- into the kinds of binders: convertTyCoBndr expands those.
+convertType :: Env -> Type -> Conv Core.Type
+convertType env = go env . expandTypeSynonyms
+
+-- | The structural part of convertType.
+go :: Env -> Type -> Conv Core.Type
+go env ty = case ty of
+  TyVarTy v -> case lookupLocal env v of
+    Just k -> pure (Core.TyVar (Core.L (varOcc v) k))
+    Nothing -> convError env ("type variable with no binder in scope: " ++ varOcc v)
+  AppTy f a -> Core.TyApp <$> go env f <*> go env a
+  TyConApp tc tys
+    | isTypeSynonymTyCon tc -> convError env "internal: type synonym left after expansion"
+    | otherwise -> do
+        n <- liftEither env (externalName (tyConName tc))
+        args <- traverse (go env) tys
+        pure ((if isPromotedDataCon tc then Core.TyProm else Core.TyCon) n args)
+  FunTy af w a r -> do
+    m <- mult w
+    Core.Arrow (funFlag af) m <$> go env a <*> go env r
+  ForAllTy (Bndr v flag) body -> do
+    (env', b) <- convertTyCoBndr env v
+    Core.Forall b (vis flag) <$> go env' body
+  LitTy (NumTyLit n) -> pure (Core.TyNum n)
+  LitTy (StrTyLit s) -> pure (Core.TyStr (unpackFS s))
+  LitTy (CharTyLit c) -> pure (Core.TyChar (ord c))
+  CastTy t co -> Core.TyCast <$> go env t <*> convertCo env co
+  CoercionTy co -> Core.TyCo <$> convertCo env co
+  where
+    mult w
+      | isManyTy w = pure Core.Many
+      | isOneTy w = pure Core.One
+      | otherwise = Core.MultTy <$> go env w
+
+-- | FLAG of an arrow.
+funFlag :: FunTyFlag -> Core.FunFlag
+funFlag FTF_T_T = Core.TT
+funFlag FTF_T_C = Core.TC
+funFlag FTF_C_T = Core.CT
+funFlag FTF_C_C = Core.CC
+
+-- | VIS of a forall.
+vis :: ForAllTyFlag -> Core.Vis
+vis Required = Core.Required
+vis Specified = Core.Specified
+vis Inferred = Core.Inferred
+
+-- | A coercion as its summary: role and the two sides (D158).
+convertCo :: Env -> Coercion -> Conv Core.Co
+convertCo env co = do
+  l' <- convertType env l
+  r' <- convertType env r
+  pure (Core.Co (role (coercionRole co)) l' r')
+  where
+    Pair l r = coercionKind co
+    role Nominal = Core.Nominal
+    role Representational = Core.Representational
+    role Phantom = Core.Phantom
+
+-- | A type or coercion variable binder: tybndr with its kind, or
+-- cobndr with its ~# type. The kind is converted outside the binder's
+-- scope; the returned env has the binder in it.
+convertTyCoBndr :: Env -> Var -> Conv (Env, Core.Bndr)
+convertTyCoBndr env v = do
+  t <- convertType env (varType v)
+  k <- freshKey
+  let n = Core.L (varOcc v) k
+  pure (bind v k env, if isCoVar v then Core.CoBndr n t else Core.TyBndr n t)

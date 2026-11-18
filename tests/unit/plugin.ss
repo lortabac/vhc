@@ -68,13 +68,35 @@
   (check-equal! "ghc with the plugin exits 0" 0 status))
 (check! "writes OUTDIR/main/Hello.vcore" (file-exists? vcore))
 (when (file-exists? vcore)
-  (check-equal! "two datums: format line and header" 2 (length (read-all vcore)))
+  (check-equal! "four datums: format line, header, two bindings" 4
+                (length (read-all vcore)))
   ;; -c is one-shot mode; export.ss covers the store under --make.
+  ;; String is a synonym, so greeting's type is List Char.
   (check-equal! "the whole file"
                 (lines "(vhc-core 1)"
                        (string-append
                         "(header \"main\" \"Hello\" " o0-flags " " prelude-deps
-                        " ((export nsvar (e \"main\" \"Hello\" \"greeting\"))) #f)"))
+                        " ((export nsvar (e \"main\" \"Hello\" \"greeting\"))) #f)")
+                       (string-append
+                        "(nonrec (id (e \"main\" \"Hello\" \"greeting\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"List\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"Char\")))"
+                        " lifted #f)"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.CString\""
+                        " \"unpackCString#\"))"
+                        " (lit (string #vu8(104 101 108 108 111)))))")
+                       (string-append
+                        "(nonrec (id (e \"main\" \"Hello\" \"$trModule\")"
+                        " (tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"Module\"))"
+                        " lifted #f)"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"Module\"))"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"TrNameS\"))"
+                        " (lit (string #vu8(109 97 105 110))))"
+                        " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
+                        " \"TrNameS\"))"
+                        " (lit (string #vu8(72 101 108 108 111))))))"))
                 (slurp vcore)))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
 
@@ -134,6 +156,55 @@
                   (and (pair? flags) (cadr flags)))
     (check! "Flags -c: -funbox-strict-fields is on"
             (and (pair? flags) (member "-funbox-strict-fields" (caddr flags)) #t))))
+
+;;; :Main.main
+
+;; GHC's root binder of a Main module is an e name in module :Main
+;; (spec 6.1, Names). It calls the user's main through runMainIO.
+(define main-vcore (string-append out "/main/Main.vcore"))
+(define main-root "(nonrec (id (e \"main\" \":Main\" \"main\") ")
+(define run-main-io
+  "(var (e \"ghc-internal\" \"GHC.Internal.TopHandler\" \"runMainIO\"))")
+(delete-if-there! main-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run "tests/core/hs/Main.hs" out-arg "-c -fforce-recomp")])
+  (check-equal! "Main exits 0" 0 status))
+(check! "Main writes Main.vcore" (file-exists? main-vcore))
+(when (file-exists? main-vcore)
+  ;; Format line, header, main, :Main.main and $trModule.
+  (check-equal! "Main: five datums" 5 (length (read-all main-vcore)))
+  (let ([root (find (lambda (line) (starts-with? line main-root))
+                    (split-lines (slurp main-vcore)))])
+    (check! "Main: has the :Main.main entry" (and root #t))
+    (check! "Main: :Main.main calls runMainIO"
+            (and root (contains? root run-main-io)))
+    (check! "Main: :Main.main calls Main.main"
+            (and root (contains? root "(var (e \"main\" \"Main\" \"main\"))")))))
+
+;;; Plugin errors
+
+;; Pragmas and rules are not exported yet: the compile fails and says
+;; so, naming the module and the binder. These fail on purpose, so
+;; run-capture, not ghc-run. -O1 is the corpus default (rules are
+;; desugared at any level).
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [texts (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (run-capture
+                    (ghc-command (string-append "tests/core/plugin-fail/" name ".hs")
+                                 out-arg "-c -fforce-recomp -O1"))])
+       (check! (string-append name ": fails") (not (= 0 status)))
+       (for-each
+        (lambda (text)
+          (check! (string-append name ": says " text) (contains? stderr text))
+          (unless (contains? stderr text)
+            (printf "~a stderr:\n~a" name stderr)))
+        texts))))
+ (list (list "Inline"
+             (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
+                            " pragma is not exported yet"))
+       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")))
 
 ;;; --make -j2
 

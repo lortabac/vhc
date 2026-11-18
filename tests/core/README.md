@@ -17,6 +17,10 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
 - `golden/<unit>/<Module>.vcore`: the expected Core of module
   `<Module>` of unit `<unit>`. The unit is `main` unless the fixture
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
+- `plugin-fail/*.hs`: modules the plugin must reject, with a
+  `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
+  checks the message; `export.ss` does not look here. Inline and Rules
+  are temporary: they pass once pragmas and rules are exported (S04).
 
 ## What the test does
 
@@ -38,6 +42,10 @@ not. So every output must read back with the Core reader.
 The goldens hold the unit ids of the installed GHC, for example
 `(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another
 hash) changes them: regenerate.
+
+Types in the goldens have synonyms expanded, kinds too: `String` is
+`List Char` and `Type` is `TYPE ('BoxedRep 'Lifted)`, so the lines get
+long. `grep '"Type")'` on the goldens should find nothing.
 
 The output is in `build/test-core/out/<Fixture>/<unit>/<Module>.vcore`
 and the objects in `build/test-core/obj/<Fixture>/`. The test removes

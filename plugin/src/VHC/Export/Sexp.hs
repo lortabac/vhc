@@ -4,6 +4,7 @@ module VHC.Export.Sexp
   , absent
   , render
   , renderLine
+  , decimal
   ) where
 
 import Data.ByteString (ByteString)
@@ -13,9 +14,11 @@ import Data.ByteString.Builder
   , charUtf8
   , integerDec
   , stringUtf8
+  , toLazyByteString
   , word8Dec
   , wordHex
   )
+import qualified Data.ByteString.Lazy.Char8 as BLC
 import Data.Char (ord)
 import Data.Ratio (denominator, numerator)
 import Data.Word (Word8)
@@ -85,3 +88,8 @@ escape c
   | otherwise = stringUtf8 "\\x" <> wordHex (fromIntegral n) <> charUtf8 ';'
   where
     n = ord c
+
+-- | An integer in decimal, as render writes it, for text that goes
+-- into a string (an occ's _N suffix).
+decimal :: Integer -> String
+decimal = BLC.unpack . toLazyByteString . integerDec

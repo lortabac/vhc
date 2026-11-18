@@ -7,13 +7,18 @@ build-type:    Simple
 library
   hs-source-dirs:   src
   exposed-modules:  VHC.Export.Plugin
-  other-modules:    VHC.Export.Core
+  other-modules:    VHC.Export.Conv
+                    VHC.Export.Core
+                    VHC.Export.Expr
                     VHC.Export.Header
                     VHC.Export.Module
                     VHC.Export.Names
                     VHC.Export.Print
+                    VHC.Export.Rep
+                    VHC.Export.Serial
                     VHC.Export.Sexp
                     VHC.Export.Store
+                    VHC.Export.Type
   build-depends:    base ==4.22.*,
                     ghc ==9.14.1,
                     bytestring ==0.12.*,

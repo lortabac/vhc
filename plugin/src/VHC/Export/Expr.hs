@@ -1,0 +1,255 @@
+-- | GHC's bindings and expressions to the mirror (spec 6.1, Binders,
+-- Expressions, Literals).
+module VHC.Export.Expr
+  ( convertBinds
+  ) where
+
+import Data.Char (ord)
+
+import GHC.Core
+  ( Alt (..)
+  , AltCon (..)
+  , Bind (..)
+  , CoreBind
+  , CoreExpr
+  , Expr (..)
+  , collectArgs
+  , collectBinders
+  , isStableUnfolding
+  )
+import GHC.Core.DataCon (dataConName)
+import GHC.Data.FastString (unpackFS)
+import GHC.Types.Basic
+  ( Activation (..)
+  , InlinePragma (..)
+  , InlineSpec (..)
+  , RuleMatchInfo (..)
+  )
+import GHC.Types.Id (idHasRules, idInlinePragma, idType, isFCallId, realIdUnfolding)
+import GHC.Types.Literal (LitNumType (..), Literal (..))
+import GHC.Types.Name (nameModule_maybe)
+import GHC.Types.Var (Var, isCoVar, isTyVar, varName)
+
+import VHC.Export.Conv
+  ( Conv
+  , Env (envTop)
+  , bind
+  , convError
+  , freshKey
+  , liftEither
+  , lookupLocal
+  , runConv
+  , topEnv
+  )
+import qualified VHC.Export.Core as Core
+import VHC.Export.Names (TopNames, externalName, lookupTop, varOcc)
+import VHC.Export.Rep (repOfType)
+import VHC.Export.Type (convertTyCoBndr, convertType)
+
+{- Note [Local serials in the plugin]
+
+Locals are l names numbered per entry in print order (D161, spec 6.1
+Names). The conversion does not number them: it gives each binding
+occurrence a fresh key and puts it in scope, and each occurrence of a
+variable takes the key of its innermost binder in scope. Then the
+printer gives the serials (VHC.Export.Serial, Note [Print order] in
+VHC.Export.Print). So shadowing can't capture a name, a rec can name a
+later binder, and no Unique is ever printed: keys are not printed
+either.
+
+Scopes, as Lint's: lambda binders left to right, each type in the
+scope of the earlier ones; a case binder over the alternatives; alt
+binders left to right over the right-hand side.
+-}
+
+{- Note [INFO in S03]
+
+INFO is #f for a binder with no facts. S04.T03 adds the rest. Until
+then a binder with a user pragma (INLINE, INLINABLE, NOINLINE,
+OPAQUE), a stable unfolding or rules is a plugin error: no silent
+drop.
+
+One pragma is printed already: GHC's neverInlinePragma. It has no
+user pragma, is never active, has no arity and is funlike. Any binder
+with exactly this pragma prints
+(info (pragma nopragma never #f funlike) nounf). Typeable's $krep
+binders are the known case. Any other pragma is an error.
+
+VanillaSrc unfoldings, arity, occurrence info, one-shot, demand and
+CPR are not exported (spec 6.1, Binders): they cause no error.
+-}
+
+-- | The bindings section: one entry per binding of mg_binds, in order.
+convertBinds :: TopNames -> [CoreBind] -> Either String [Core.Bind]
+convertBinds top = traverse (convertBind top)
+
+-- | One top-level binding. Keys start at 0 per entry.
+convertBind :: TopNames -> CoreBind -> Either String Core.Bind
+convertBind top (NonRec v rhs) = do
+  occ <- topOcc top v
+  runConv $ do
+    let env = topEnv top occ
+    b <- topBndr env v
+    Core.NonRec b <$> convertExpr env rhs
+convertBind top (Rec prs) = do
+  occs <- traverse (topOcc top . fst) prs
+  runConv $
+    Core.Rec <$> sequence
+      [ do
+          let env = topEnv top occ
+          b <- topBndr env v
+          Core.Def b <$> convertExpr env rhs
+      | ((v, rhs), occ) <- zip prs occs
+      ]
+
+-- | The final occ of a top-level binder, for messages.
+topOcc :: TopNames -> Var -> Either String String
+topOcc top v = case lookupTop top v of
+  Just (Core.E _ _ occ) -> Right occ
+  _ -> Left ("internal: top-level binder with no name: " ++ varOcc v)
+
+-- | A top-level binder: its e name, type, rep and INFO.
+topBndr :: Env -> Var -> Conv Core.Bndr
+topBndr env v = case lookupTop (envTop env) v of
+  Just n -> idBndr env n v
+  Nothing -> convError env ("internal: top-level binder with no name: " ++ varOcc v)
+
+-- | An id binder with the given name. Messages name a local binder
+-- after the top-level one ("TOP: LOCAL: …"); a top-level binder is
+-- named once, by convError.
+idBndr :: Env -> Core.Name -> Var -> Conv Core.Bndr
+idBndr env n v = do
+  t <- convertType env (idType v)
+  rep <- either failBndr pure (repOfType (idType v))
+  info <- convertInfo failBndr v
+  pure (Core.Id n t rep info)
+  where
+    failBndr :: String -> Conv a
+    failBndr msg = case n of
+      Core.L occ _ -> convError env (occ ++ ": " ++ msg)
+      Core.E {} -> convError env msg
+
+-- | A local binder. The returned env has it in scope.
+convertBndr :: Env -> Var -> Conv (Env, Core.Bndr)
+convertBndr env v
+  | isTyVar v || isCoVar v = convertTyCoBndr env v
+  | otherwise = do
+      k <- freshKey
+      b <- idBndr env (Core.L (varOcc v) k) v
+      pure (bind v k env, b)
+
+-- | Binders left to right, each in the scope of the earlier ones.
+convertBndrs :: Env -> [Var] -> Conv (Env, [Core.Bndr])
+convertBndrs env [] = pure (env, [])
+convertBndrs env (v : vs) = do
+  (env1, b) <- convertBndr env v
+  (env2, bs) <- convertBndrs env1 vs
+  pure (env2, b : bs)
+
+-- | INFO (Note [INFO in S03]). The user pragma check comes first: an
+-- INLINE also gives a stable unfolding. failBndr names the binder.
+convertInfo :: (String -> Conv (Maybe Core.Info)) -> Var -> Conv (Maybe Core.Info)
+convertInfo failBndr v
+  -- M1/S04.T03 exports pragmas, stable unfoldings and rules.
+  | not (noUserPragma (inl_inline prag)) =
+      notYet "an INLINE/INLINABLE/NOINLINE/OPAQUE pragma" "is"
+  | isStableUnfolding (realIdUnfolding v) = notYet "a stable unfolding" "is"
+  | idHasRules v = notYet "RULES" "are"
+  | otherwise = case (inl_act prag, inl_sat prag, inl_rule prag) of
+      (AlwaysActive, Nothing, FunLike) -> pure Nothing
+      (NeverActive, Nothing, FunLike) -> pure (Just (Core.Info (Just never) Core.NoUnf))
+      _ -> notYet "a GHC-made inline pragma" "is"
+  where
+    prag = idInlinePragma v
+    noUserPragma NoUserInlinePrag = True
+    noUserPragma _ = False
+    never = Core.Pragma Core.SNoPragma Core.Never Nothing Core.FunLike
+    notYet what verb = failBndr (what ++ " " ++ verb ++ " not exported yet")
+
+-- | An expression. Type and Coercion only appear as arguments.
+convertExpr :: Env -> CoreExpr -> Conv Core.Expr
+convertExpr env ex = case ex of
+  Var v -> Core.Var <$> convertVar env v
+  Lit l -> Core.Lit <$> convertLiteral env l
+  App {} -> do
+    let (f, args) = collectArgs ex
+    Core.App <$> convertExpr env f <*> traverse (convertArg env) args
+  Lam {} -> do
+    let (vs, body) = collectBinders ex
+    (env', bs) <- convertBndrs env vs
+    Core.Lam bs <$> convertExpr env' body
+  Case s v ty alts -> do
+    s' <- convertExpr env s
+    (env', b) <- convertBndr env v
+    ty' <- convertType env ty
+    Core.Case s' b ty' <$> traverse (convertAlt env') alts
+  -- M1/S03.T02b: let, cast and coercion arguments.
+  Let {} -> convError env "let is not exported yet"
+  Cast {} -> convError env "cast is not exported yet"
+  -- M1/S03.T04: ticks are removed before app and lam are flattened.
+  Tick {} -> convError env "ticks are not exported yet"
+  Type {} -> convError env "a type outside an argument position"
+  Coercion {} -> convError env "a coercion outside an argument position"
+
+-- | An argument of an app: a type, a coercion or an expression.
+convertArg :: Env -> CoreExpr -> Conv Core.Expr
+convertArg env (Type t) = Core.TyArg <$> convertType env t
+-- M1/S03.T02b: coercion arguments, with convertCo.
+convertArg env (Coercion _) = convError env "coercion arguments are not exported yet"
+convertArg env e = convertExpr env e
+
+-- | An alternative: its binders left to right over the right-hand side.
+convertAlt :: Env -> Alt Var -> Conv Core.Alt
+convertAlt env (Alt con vs rhs) = do
+  con' <- case con of
+    DataAlt dc -> Core.ACon <$> liftEither env (externalName (dataConName dc))
+    LitAlt l -> Core.ALit <$> convertLiteral env l
+    DEFAULT -> pure Core.Default
+  (env', bs) <- convertBndrs env vs
+  Core.Alt con' bs <$> convertExpr env' rhs
+
+-- | A variable occurrence: a local in scope, a top-level binder of
+-- this module, or an imported (or implicit) name.
+convertVar :: Env -> Var -> Conv Core.Name
+convertVar env v
+  | isTyVar v = convError env ("internal: type variable as a term: " ++ occ)
+  | isCoVar v = convError env ("coercion variable as a term: " ++ occ)
+  -- M1/S04.T05: foreign calls.
+  | isFCallId v = convError env "foreign calls are not exported yet"
+  | Just k <- lookupLocal env v = pure (Core.L occ k)
+  | Just n <- lookupTop (envTop env) v = pure n
+  | Just _ <- nameModule_maybe (varName v) = liftEither env (externalName (varName v))
+  | otherwise = convError env ("local variable with no binder in scope: " ++ occ)
+  where
+    occ = varOcc v
+
+-- | A literal.
+convertLiteral :: Env -> Literal -> Conv Core.Literal
+convertLiteral env lit = case lit of
+  LitNumber nt n -> case numRep nt of
+    Just r -> pure (Core.LitNum r (fromInteger n))
+    -- M1/S03.T04: bignat literals.
+    Nothing -> convError env "bignat literals are not exported yet"
+  LitChar c -> pure (Core.LitChar (ord c))
+  LitString bs -> pure (Core.LitString bs)
+  -- M1/S03.T04: the other literals.
+  LitFloat _ -> convError env "Float# literals are not exported yet"
+  LitDouble _ -> convError env "Double# literals are not exported yet"
+  LitNullAddr -> convError env "nullAddr# is not exported yet"
+  LitLabel fs _ -> convError env ("label literals are not exported yet: " ++ unpackFS fs)
+  LitRubbish {} -> convError env "a rubbish literal (never exported)"
+
+-- | The REP of a sized number literal. Nothing for a bignat.
+numRep :: LitNumType -> Maybe Core.Rep
+numRep nt = case nt of
+  LitNumBigNat -> Nothing
+  LitNumInt -> Just Core.RInt
+  LitNumInt8 -> Just Core.RInt8
+  LitNumInt16 -> Just Core.RInt16
+  LitNumInt32 -> Just Core.RInt32
+  LitNumInt64 -> Just Core.RInt64
+  LitNumWord -> Just Core.RWord
+  LitNumWord8 -> Just Core.RWord8
+  LitNumWord16 -> Just Core.RWord16
+  LitNumWord32 -> Just Core.RWord32
+  LitNumWord64 -> Just Core.RWord64

@@ -125,8 +125,10 @@ headerExports guts = do
     gname (_, n, _) = n
     export n = do
       ns <- exportNs n
-      e@(Core.E unit name occ) <- externalName n
-      pure ((unit, name, occ, ns), n, Export ns e)
+      e <- externalName n
+      case e of
+        Core.E unit name occ -> pure ((unit, name, occ, ns), n, Export ns e)
+        Core.L occ _ -> Left ("internal: export with a local name: " ++ occ)
     single [(_, _, x)] = Right x
     single (((unit, name, occ, _), _, _) : _) =
       Left

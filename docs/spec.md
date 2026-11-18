@@ -2125,7 +2125,9 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
 ```
 
 - A top-level binder of the module, and every reference to it, is an
-  `e` name with the module's own unit and module. The plugin makes
+  `e` name with its Name's module: the module's own, except GHC's
+  `:Main.main`, whose module is `:Main` in unit `main` (so it does not
+  clash with the user's `main`). The plugin makes
   `OCC` unique among the module's top-level binders of the same
   namespace. It first collects the occs of the External top-level
   names; then, in `mg_binds` order, each GHC-generated binder with an
@@ -2239,7 +2241,8 @@ TYPE ::= (tv NAME)                       -- TyVarTy
 
 The plugin expands type synonyms (`expandTypeSynonyms`) before printing,
 so the format has no synonym declarations (D88 lists none). Type
-families stay as `tcon` applications. Kinds are types.
+families stay as `tcon` applications. Kinds are types, and print with
+synonyms expanded too: `Type` is `TYPE ('BoxedRep 'Lifted)`.
 
 #### Coercions
 
@@ -2430,8 +2433,11 @@ violation of:
    an `extdecl`. Every `(e …)` top-level binder of the module is
    distinct; serials follow the numbering rule. In a `rec` the binders
    scope over every right-hand side; a case binder over the
-   alternatives; alternative binders over their body only; unfolding
-   templates are checked like right-hand sides.
+   alternatives. Lambda binders and alternative binders bind left to
+   right, so a later binder's type sees the earlier type variables
+   (`\ @a (x :: a)`, a GADT's existentials); alternative binders scope
+   over their body only. Unfolding templates are checked like
+   right-hand sides.
 2. **Arity and positions.** For `(app F ARG …)`, when `F` is a `var`
    with a known type (a binder, a top-level binding, an `extid`, a
    constructor worker, with its derived worker's type, also for an

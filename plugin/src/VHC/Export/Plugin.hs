@@ -83,8 +83,8 @@ export opts guts = do
       liftIO . failModule $
         "no typecheck data for this module (typeCheckResultAction did not run)"
   dflags <- getDynFlags
-  file <- either (liftIO . failModule) pure (moduleFile dflags info guts)
-  liftIO (writeVcore path (printFile file))
+  entries <- either (liftIO . failModule) pure (moduleFile dflags info guts >>= printFile)
+  liftIO (writeVcore path entries)
   pure guts
   where
     (unit, name) = moduleNames guts
