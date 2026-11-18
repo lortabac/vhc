@@ -14,9 +14,18 @@ import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile, re
 import System.FilePath (takeDirectory, (<.>), (</>))
 import System.IO (IOMode (WriteMode), stderr, withBinaryFile)
 
+import GHC.Core (CoreBind, CoreExpr, Expr (Var), bindersOf, mkLets)
+import GHC.Core.FVs (bindFreeVars, exprFreeVars)
 import GHC.Core.Opt.Monad (CoreM)
 import GHC.Core.Opt.Pipeline.Types (CoreToDo (CoreDoPluginPass))
+import GHC.Data.Bag (isEmptyBag)
+import GHC.Driver.Config.Diagnostic (initDiagOpts, initDsMessageOpts)
 import GHC.Driver.DynFlags (getDynFlags)
+import GHC.Driver.Errors (printMessages)
+import GHC.Driver.Flags
+  ( GeneralFlag (Opt_EnableRewriteRules)
+  , WarningFlag (Opt_WarnIdentities)
+  )
 import GHC.Driver.Plugins
   ( CommandLineOption
   , Plugin (installCoreToDos, pluginRecompile, typeCheckResultAction)
@@ -24,20 +33,30 @@ import GHC.Driver.Plugins
   , defaultPlugin
   )
 import GHC.Hs.Binds (TcSpecPrag (..))
-import GHC.Tc.Types (TcGblEnv (tcg_imp_specs, tcg_imports, tcg_mod, tcg_src))
-import GHC.Types.Name (Name)
+import GHC.HsToCore.Binds (dsEvBinds, dsHsWrapper)
+import GHC.HsToCore.Expr (dsLExpr)
+import GHC.HsToCore.Monad (DsM, initDsTc, putSrcSpanDs, zapUnspecables)
+import GHC.Tc.Types
+  ( TcGblEnv (tcg_ev_binds, tcg_imp_specs, tcg_imports, tcg_mod, tcg_src)
+  , TcM
+  )
+import GHC.Tc.Types.Evidence (collectHsWrapBinders)
+import GHC.Tc.Utils.Monad (setGblEnv, unsetGOptM, unsetWOptM)
+import GHC.Types.Error (getErrorMessages, mkMessages)
+import GHC.Types.Id (idName)
 import GHC.Types.SourceFile (isHsBootOrSig)
-import GHC.Types.SrcLoc (unLoc)
-import GHC.Types.Var (varName)
+import GHC.Types.SrcLoc (GenLocated (L), SrcSpan)
+import GHC.Types.Var.Set (elemVarSet, unionVarSet)
 import GHC.Unit.Module.Deps (ImportAvails (imp_mods))
 import GHC.Unit.Module.ModGuts (ModGuts (mg_module))
+import GHC.Utils.Logger (getLogger)
 import GHC.Utils.Panic (GhcException (ProgramError), throwGhcExceptionIO)
 
 import VHC.Export.Module (moduleFile)
-import VHC.Export.Names (moduleKey)
+import VHC.Export.Names (moduleKey, varOcc)
 import VHC.Export.Print (printFile)
 import VHC.Export.Sexp (Sexp, decimal, renderLine)
-import VHC.Export.Store (TcInfo (..), saveTcInfo, takeTcInfo)
+import VHC.Export.Store (ImpSpec (..), TcInfo (..), saveTcInfo, takeTcInfo)
 
 -- | Our pass goes first, on desugared Core. The typecheck hook saves
 -- what the pass needs from TcGblEnv. Always recompile: a skipped
@@ -49,7 +68,7 @@ plugin =
         opts <- either (liftIO . failWith) pure (parseOptions args)
         pure (CoreDoPluginPass "vhc-export" (export opts) : todos)
     , typeCheckResultAction = \_ _ env -> do
-        liftIO (saveTypecheck env)
+        saveTypecheck env
         pure env
     , pluginRecompile = \_ -> pure ForceRecompile
     }
@@ -77,21 +96,88 @@ addOption _ x = Left ("unknown option: " ++ x)
 -- Core pass, so it saves nothing. This is defensive: a boot is always
 -- typechecked before its module, whose save would replace the entry
 -- anyway.
-saveTypecheck :: TcGblEnv -> IO ()
+saveTypecheck :: TcGblEnv -> TcM ()
 saveTypecheck env =
-  unless (isHsBootOrSig (tcg_src env)) $
-    saveTcInfo (moduleKey (tcg_mod env)) info
-  where
-    info =
+  unless (isHsBootOrSig (tcg_src env)) $ do
+    specs <- desugarImpSpecs env
+    liftIO . saveTcInfo (moduleKey (tcg_mod env)) $
       TcInfo
         { tcImports = Map.keys (imp_mods (tcg_imports env))
-        , tcImpSpecs = map (specFunction . unLoc) (tcg_imp_specs env)
+        , tcImpSpecs = specs
         }
 
--- | The function a SPECIALISE pragma is for.
-specFunction :: TcSpecPrag -> Name
-specFunction (SpecPrag v _ _) = varName v
-specFunction SpecPragE {spe_fn_id = v} = varName v
+-- | Desugars the SPECIALISE pragmas of imported functions, in
+-- tcg_imp_specs order (Note [Specialisation requests] in
+-- VHC.Export.Expr). The module's top-level evidence (tcg_ev_binds) is
+-- in scope: an old-form pragma's dictionaries are bound there. On a
+-- desugarer error it prints GHC's errors and fails. Warnings are
+-- dropped: GHC's own desugarer gives them again. With no pragma it
+-- does nothing, not even the evidence.
+desugarImpSpecs :: TcGblEnv -> TcM [ImpSpec]
+desugarImpSpecs env
+  | null (tcg_imp_specs env) = pure []
+  | otherwise = do
+      -- They differ only for an instance method, which is never imported.
+      let other =
+            [ fn
+            | L _ SpecPragE {spe_fn_nm = n, spe_fn_id = fn} <- tcg_imp_specs env
+            , n /= idName fn
+            ]
+      case other of
+        fn : _ ->
+          liftIO . failModule $
+            varOcc fn ++ ": internal: the pragma names another function"
+        [] -> pure ()
+      (msgs, res) <-
+        setGblEnv env . initDsTc . dsEvBinds (tcg_ev_binds env) $ \evs ->
+          traverse (desugarImpSpec evs) (tcg_imp_specs env)
+      let errs = getErrorMessages msgs
+      case res of
+        Just specs | isEmptyBag errs -> pure specs
+        _ -> do
+          logger <- getLogger
+          dflags <- getDynFlags
+          liftIO $ do
+            printMessages logger (initDsMessageOpts dflags) (initDiagOpts dflags) $
+              mkMessages errs
+            failModule "desugaring an imported SPECIALISE failed"
+  where
+    failModule msg = failWith (snd (moduleKey (tcg_mod env)) ++ ": " ++ msg)
+
+-- | One pragma, as GHC's dsSpec desugars it, minus the copy and the
+-- rule. Old form: the wrapper's binders, and the wrapper applied to
+-- the function. New form: the binders and the call, with rewrite rules
+-- off and unspecables zapped. Then the top-level evidence bindings the
+-- call needs go around it, as lets.
+desugarImpSpec :: [CoreBind] -> GenLocated SrcSpan TcSpecPrag -> DsM ImpSpec
+desugarImpSpec evs (L loc prag) = putSrcSpanDs loc $ case prag of
+  SpecPrag fn wrap inl -> do
+    let (bndrs, app) = collectHsWrapBinders wrap
+    call <- dsHsWrapper app (\core -> pure (core (Var fn)))
+    pure (spec fn bndrs call inl)
+  SpecPragE {spe_fn_id = fn, spe_bndrs = bndrs, spe_call = e, spe_inl = inl} -> do
+    call <-
+      unsetGOptM Opt_EnableRewriteRules . unsetWOptM Opt_WarnIdentities $
+        zapUnspecables (dsLExpr e)
+    pure (spec fn bndrs call inl)
+  where
+    spec fn bndrs call inl =
+      ImpSpec
+        { isFn = fn
+        , isBndrs = bndrs
+        , isCall = mkLets (neededBinds evs call) call
+        , isInl = inl
+        }
+
+-- | The bindings e needs, in their order, which is dependency order.
+-- The last one is looked at first, so what it needs is kept too.
+neededBinds :: [CoreBind] -> CoreExpr -> [CoreBind]
+neededBinds binds e = fst (foldr keep ([], exprFreeVars e) binds)
+  where
+    keep b (kept, need)
+      | any (`elemVarSet` need) (bindersOf b) =
+          (b : kept, need `unionVarSet` bindFreeVars b)
+      | otherwise = (kept, need)
 
 -- | Writes OUTDIR/UNIT/MOD.vcore. Leaves the Core as it is. With
 -- verbose, says on stderr how many join points it demoted.

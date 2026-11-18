@@ -48,6 +48,7 @@ import VHC.Export.Core
   , Role (..)
   , Rule (..)
   , Spec (..)
+  , SpecReq (..)
   , Src (..)
   , SrcBang (..)
   , Str (..)
@@ -79,7 +80,8 @@ form:
   tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
   WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
   axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
-  rhs;  rule: RNAME, ACT, HEAD, BNDRs, ARGs, RHS.
+  rhs;  rule: RNAME, ACT, HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs,
+  EXPR, PRAGMA, NAME.
 
 So a binder counts before the foralls in its own type, as
 (vhc core read)'s Note [Local serials] says. The bindings check
@@ -144,6 +146,7 @@ printEntry e = do
     EDecl d -> printDecl ss d
     EBind b -> printBind ss b
     ERule r -> printRule ss r
+    ESpec r -> printSpecReq ss r
 
 -- | (e UNIT MODULE OCC) or (l OCC N). A key with no serial can't
 -- happen: entrySerials checked every name of the entry.
@@ -466,4 +469,16 @@ printRule ss (Rule name act hd bs args rhs auto orphan) =
     , printExpr ss rhs
     , Bool auto
     , Bool orphan
+    ]
+
+-- | (spec HEAD (BNDR …) EXPR PRAGMA NAME).
+printSpecReq :: Serials -> SpecReq -> Sexp
+printSpecReq ss (SpecReq hd bs call prag name) =
+  List
+    [ Sym "spec"
+    , printName ss hd
+    , List (map (printBndr ss) bs)
+    , printExpr ss call
+    , maybe absent printPragma prag
+    , printName ss name
     ]

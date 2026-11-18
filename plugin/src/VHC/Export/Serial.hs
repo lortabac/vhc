@@ -31,6 +31,7 @@ import VHC.Export.Core
   , Name (..)
   , RepArg (..)
   , Rule (..)
+  , SpecReq (..)
   , Tcb (..)
   , Type (..)
   , Unfolding (..)
@@ -78,6 +79,7 @@ entryEvents :: Entry -> [Event] -> [Event]
 entryEvents (EDecl d) = declEvents d
 entryEvents (EBind b) = bindEvents b
 entryEvents (ERule r) = ruleEvents r
+entryEvents (ESpec r) = specReqEvents r
 
 -- | A DECL: the TCBs, the KIND, then the constructors or branches. Its
 -- e names (the decl, cons, workers, wrappers, axiom, tycon) count for
@@ -94,6 +96,12 @@ declEvents (Axiom _ _ _ brs) = many branchEvents brs
 ruleEvents :: Rule -> [Event] -> [Event]
 ruleEvents (Rule _ _ h bs as e _ _) =
   refName h . many bndrEvents bs . many exprEvents as . exprEvents e
+
+-- | A spec request: HEAD, binders, the call, then NAME. The pragma
+-- has no names.
+specReqEvents :: SpecReq -> [Event] -> [Event]
+specReqEvents (SpecReq h bs e _ n) =
+  refName h . many bndrEvents bs . exprEvents e . refName n
 
 -- | A TCB: its binder.
 tcbEvents :: Tcb -> [Event] -> [Event]

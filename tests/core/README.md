@@ -19,11 +19,11 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
 - `plugin-fail/*.hs`: modules the plugin must reject, with a
   `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
-  checks the message; `export.ss` does not look here. Foreign and
-  ImportSpec are temporary: they pass once foreign calls and imported
-  SPECIALISE pragmas are exported (S04). VecRep, RepPoly (a
-  representation-polymorphic newtype) and LocalSpec (a SPECIALISE on a
-  `where` function, so a rule on a local binder) stay errors.
+  checks the message; `export.ss` does not look here. Foreign is
+  temporary: it passes once foreign calls are exported (S04). VecRep,
+  RepPoly (a representation-polymorphic newtype) and LocalSpec (a
+  SPECIALISE on a `where` function, so a rule on a local binder) stay
+  errors.
 
 ## Fixtures
 
@@ -67,6 +67,18 @@ A short note each. The per-construct table comes at the end of S04.
 - `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
   header shows the effective flags.
 - `Hello`: the smallest module: the header and one string binding.
+- `ImpSpec` (-O1): SPECIALISE pragmas for functions of the helper
+  `ImpSpec/Lib` (INLINABLE, overloaded): a new-form one, an old-form
+  one with two types, `SPECIALISE INLINE [1]`, one with a wildcard
+  (`@_`, so the spec has binders), one with a type forall (binders
+  that need `scopedSort`) and one with a list literal (a cons list:
+  rewrite rules are off). Seven `spec` entries; GHC's `$s`
+  copies and `USPEC` rules are not there. A user rule on an imported
+  function (`plusTwo/two`) stays. `export.ss` checks the count, the
+  pragma, the copy names, the rules, the order and the list.
+- `ImpSpec0`: ImpSpec's body with `OPTIONS_GHC -O0` over `-O1`, so
+  `ImpSpec/Lib` is compiled at -O1 for both. GHC drops the pragmas:
+  `export.ss` checks there is no `spec` and no `$s`.
 - `Join` (-O1): the desugarer's join points demoted to let/letrec.
   `plugin.ss` checks the verbose count.
 - `Lits`: every literal: sized numbers at min and max, exact

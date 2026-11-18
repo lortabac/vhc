@@ -1,8 +1,8 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions, bindings, type declarations and rules. One constructor
--- per schema constructor, fields in the same order. Specs, externals
--- and foreign exports are not here yet.
+-- expressions, bindings, type declarations, rules and spec requests.
+-- One constructor per schema constructor, fields in the same order.
+-- Externals and foreign exports are not here yet.
 module VHC.Export.Core
   ( File (..)
   , Entry (..)
@@ -48,6 +48,7 @@ module VHC.Export.Core
   , ImplBang (..)
   , Branch (..)
   , Rule (..)
+  , SpecReq (..)
   ) where
 
 import Data.ByteString (ByteString)
@@ -59,11 +60,12 @@ data File = File
   }
 
 -- | An entry after the header: a declaration (an axiom too), a
--- top-level binding or a rule.
+-- top-level binding, a rule or a spec request.
 data Entry
   = EDecl Decl
   | EBind Bind
   | ERule Rule
+  | ESpec SpecReq
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 data Header = Header
@@ -203,7 +205,7 @@ data Literal
 -- | FOD of a label.
 data Fod = IsFunction | IsData
 
--- | EXPR. fcall comes in S04.T05.
+-- | EXPR. fcall comes in S04.T06.
 data Expr
   = Var Name
   | Lit Literal
@@ -274,3 +276,7 @@ data Branch = Branch [Bndr] [Bndr] [Bndr] [Type] Type [Int]
 
 -- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
 data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool
+
+-- | (spec HEAD (BNDR …) EXPR PRAGMA NAME). Not Spec: that is a
+-- pragma's SPEC.
+data SpecReq = SpecReq Name [Bndr] Expr (Maybe Pragma) Name

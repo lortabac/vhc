@@ -1949,7 +1949,9 @@ would differ.
     impractical: the plugin drops imported `SPECIALISE` pragmas, as
     `ghc -O0` does, and automatic specialization covers the calls, at
     the cost of one copy per module that needs it instead of a shared
-    one. Our desugarer (M7) emits the request directly.
+    one. Our desugarer (M7) emits the request directly. In GHC
+    9.14.1 `tcg_imp_specs` is filled only with `-fspecialise` and a
+    code-generating backend (not the interpreter, never `-fno-code`).
 
   This is our Core format, not a GHC dump: our desugarer (M7) produces
   the same facts, so the backend does not depend on which frontend
@@ -1977,7 +1979,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D166.
+(exceptions: ticks, below). Decisions: D158 to D166, D168.
 
 #### Files
 
@@ -2544,8 +2546,8 @@ module, occ), then `extdecl` entries sorted the same way.
    -- RNAME : string, ru_name; ru_act; HEAD : NAME, ru_fn; ru_bndrs; ru_args; ru_rhs; ru_auto : bool;
    --   ru_orphan : bool
 (spec HEAD (BNDR …) EXPR PRAGMA NAME)
-   -- D114: the imported function; the pragma's binders (SpecPragE); the desugared call of the pragma,
-   --   a let of its evidence around (app (var HEAD) args…); the pragma (spe_inl); the name of the copy
+   -- D114, D168: the imported function; the pragma's binders; the desugared call of the pragma,
+   --   lets of its evidence around (app (var HEAD) args…); the pragma (spe_inl); the name of the copy
 ```
 
 GHC keeps rules in two places: on the binders' IdInfo (rules whose
@@ -2558,9 +2560,14 @@ is not exported: class-op selection is a built-in of the
 simplifier-lite (§7.2). A rule whose head is not a top-level binder
 is a plugin error too (a `SPECIALISE` on a `where` or `let` function
 puts one on that local binder; `rule`'s `HEAD` can only be an `e`
-name), naming the binder (§14). The binding GHC builds for
-an imported `SPECIALISE` and its rule are not exported (D114); until
-the spec requests are done this is a plugin error.
+name), naming the binder (§14). The binding GHC builds for an
+imported `SPECIALISE` (`dsImpSpecs`, an Internal `$s…` binder) and
+its `USPEC` rule are not exported (D114, D168). The plugin finds them
+without using names: a rule of `mg_rules` whose head is a function of
+`tcg_imp_specs` and whose right-hand side is headed by an Internal
+top-level binder of `mg_binds`; that binder is the copy. Every user
+top-level binder is External by desugaring, so a user rule on an
+imported function stays. A remaining reference to a copy is a plugin error.
 
 - HEAD: for a rule on a binder of the module, the binder's own `e`
   name (an Internal binder gets its suffixed occ, as under Names);
@@ -2571,6 +2578,41 @@ the spec requests are done this is a plugin error.
 - A `SPECIALISE` on a function of this module gives an ordinary
   binding of GHC's Internal `$s…` copy, and a rule on the function,
   with GHC's name (`"USPEC f @Int"`).
+
+A `SPECIALISE` on an imported function is a `spec` (D114, D168):
+
+- One `spec` per `TcSpecPrag` of `tcg_imp_specs`, in that order
+  (the reverse of source order in GHC 9.14.1). An old-form pragma `f :: t1,
+  t2` gives two. In GHC 9.14.1 a pragma with one signature is the new
+  form.
+- HEAD: the `e` name of the imported function.
+- BNDRs: for the new form `spe_bndrs` after zonking (type variables,
+  a wildcard's one included, and the quantified evidence), in
+  `scopedSort` order; for the old form the `collectHsWrapBinders` of
+  the wrapper. BNDRs can hold evidence the call does not use (GHC
+  adds the superclasses of an unsolved constraint): the specializer
+  keeps those free in the call and splits the lets, as `dsSpec_help`
+  steps S1–S5 do.
+- EXPR: the pragma's call, desugared by the plugin in
+  `typeCheckResultAction` (`initDsTc`), as `dsSpec` does (rewrite
+  rules off, unspecables zapped), ticks dropped, not simplified. It
+  is lets of evidence around `(app (var HEAD) args…)`: the old form's
+  dictionaries are bound in the module's top-level evidence
+  (`tcg_ev_binds`), so the bindings the call needs come first, in
+  dependency order: a `let` of a `nonrec` each, or one `let` of a
+  `rec` for a recursive group. After the lets and casts it must be an app of
+  HEAD, else a plugin error.
+- PRAGMA: `spe_inl` as written (`#f` for a plain pragma). Merging it
+  with the function's own pragma (GHC's `specFunInlinePrag`, Note
+  [Activation pragmas for SPECIALISE]) is the specializer's job.
+- NAME: `(e UNIT MODULE "$s"++OCC)` of this module, made free with
+  the `_N` rule after every top-level occ is taken, in `spec` order:
+  two on `f` give `$sf` and `$sf_1`. No entry binds it.
+- Every pragma of `tcg_imp_specs` gives a `spec`, also one GHC's
+  desugarer drops as useless (`checkUselessSpecPrag`): our specializer
+  decides. GHC drops earlier, before `tcg_imp_specs`, a pragma for an
+  import with no unfolding (a warning) and all of them at `-O0` or
+  without code generation, so those give nothing (D69).
 
 #### Foreign exports
 
@@ -4335,6 +4377,11 @@ milestones' "decided in Mx" items remain.
     for it, or a format form for such a selector.
 
 
+18. **A `spec` on a class method.** `SPECIALISE show @Int` gives a
+    `spec` whose HEAD is a class-op selector (D168: every pragma is a
+    request). GHC drops it as useless. The specializer (M5) must
+    accept it, or skip it.
+
 ## 15. Decision log
 
 | # | Decision |
@@ -4452,7 +4499,7 @@ milestones' "decided in Mx" items remain.
 | D111 | `:reload` runs no old code afterwards. Old code (a thread forked from the prompt, a retained closure) was compiled against the old interfaces and reaches reloaded modules through their reassigned variables with unchecked calls, so a plain `:reload`, which may change types, arities and worker conventions, was not memory-safe (D102 covered only data values). Before reloading, the REPL kills every Haskell thread except its own with an async exception (cleanup handlers run in the old code), waits a bounded time, drops the rest and reports the count. Home closures kept by state outside the home package cannot be found: a §11 row, mitigated by compiling in-memory REPL code at Chez's checked level. `:reload` and live reloading (`-flive`, M11: nothing killed, type-safety check) are deliberately distinct (extends D102, D49). Rejected: keeping threads when only bodies changed (memory-safe, but a surviving thread would run old code inside its module and new code elsewhere, neither GHCi's behaviour nor a live reload); applying M11's check to every `:reload` (no type change without restarting the REPL) |
 | D112 | The global package database also ships `deepseq`: `pretty` depends on it, so without it the closure of `template-haskell` (`ghc-boot-th`, `pretty`) is dangling and no plan that uses Template Haskell can be solved. The shipped set is computed as the dependency closure of cabal-install's non-reinstallable packages from the pinned `.cabal` files, not kept as a hand-written list (corrects D63) |
 | D113 | Optimization flags are per module, as in GHC. D69 treated the export level as one per build and made the backend reject a mismatch, but `OPTIONS_GHC` pragmas change it per module and `ghc-internal` uses them (`GHC.Internal.PrimopWrappers` is generated with `-O0 -fno-do-eta-reduction`; other modules set `-fomit-interface-pragmas` or `-O2`). The Core header records the module's effective flags (level after pragmas, and the individual flags D96 honours); the backend compiles each module at its header's level, and the product driver computes the same from the pragmas; the mismatch check is dropped. The plugin runs GHC at exactly the VHC level, `ghc -O2` included, so the header's level is always the level to compile at (amends D69, D88, D96) |
-| D114 | `SPECIALISE` on an imported function is a request in the Core format (function, type and dictionary arguments, activation, name of the copy), from which the backend's specializer builds the copy out of our own interface unfolding and exports the rule. GHC's desugarer builds that binding from the unfolding in GHC's interface (`dsImpSpecs`), i.e. from Core optimized by GHC, possibly naming GHC-generated bindings: it is never exported, which D41 requires and D40's "binding plus rule" overlooked. The plugin obtains the request from `tcg_imp_specs`, desugaring the pragma's call itself; fallback: it drops imported `SPECIALISE` pragmas and automatic specialization (D95) covers the calls, one copy per module. Our desugarer emits the request directly (amends D40, D41). Rejected: always dropping them (loses the one real use, a library pre-building a copy for its users); exporting GHC's binding when it names nothing GHC-generated (optimized Core in the input) |
+| D114 | (Amended by D168.) `SPECIALISE` on an imported function is a request in the Core format (function, type and dictionary arguments, activation, name of the copy), from which the backend's specializer builds the copy out of our own interface unfolding and exports the rule. GHC's desugarer builds that binding from the unfolding in GHC's interface (`dsImpSpecs`), i.e. from Core optimized by GHC, possibly naming GHC-generated bindings: it is never exported, which D41 requires and D40's "binding plus rule" overlooked. The plugin obtains the request from `tcg_imp_specs`, desugaring the pragma's call itself; fallback: it drops imported `SPECIALISE` pragmas and automatic specialization (D95) covers the calls, one copy per module. Our desugarer emits the request directly (amends D40, D41). Rejected: always dropping them (loses the one real use, a library pre-building a copy for its users); exporting GHC's binding when it names nothing GHC-generated (optimized Core in the input) |
 | D115 | `errno` is virtualized. D87 kept a thread's `errno` in the OS thread's real `errno` between a foreign call and `getErrno`, saved only at context switches, collections and `poll`; but Chez's allocator may change the real `errno` at any allocation (`c/segment.c`: `mmap` with `MAP_32BIT`, then a fallback, leaving `ENOMEM`), so an `EAGAIN` could be read back as `ENOMEM`, and a stale value could precede a call that only tests `errno` afterwards. Now a thread's `errno` is a field of its record, cached per capability; before every foreign call the cached value is written to the real `errno`, and the call uses Chez's `__errno` convention, whose second result is stored back; `getErrno`/`setErrno`/`resetErrno` work on the cached value; the scheduler never touches the real `errno`. Cost per call measured by S11. The pinned Chez must be 10.4.0 or later (replaces D87's mechanism; constrains D64). Rejected: more save points (no list covers "any allocation"); reading `errno` with `foreign-ref` after the call (boxing the result may allocate first) |
 | D116 | Two milestone criteria depended on later pieces. M2 (test programs over the primitive modules) needs the primops those modules use, while primops were M3: M2 now includes that subset, and `GHC.Internal.Debug`, which calls C, is compiled but not exercised before M3. M3 ("simple programs run") needs what `runMainIO` and `Handle`s touch around `main`, which was M4: the main thread's `ThreadId`, `Weak#` creation (finalizers recorded, run by the collector only from M4), `stg_sig_install` recording a handler (signal delivery stays M4), and the exit sequence calling `flushStdHandles`; M3 now lists them (amends D83's milestone contents) |
 | D117 | Measurement protocol completed. S is the geometric mean over group B only: a one-module build is mostly fixed cost for both compilers and group A's many programs would decide the result; group A's S is reported as the measure of fixed costs. R is the geometric mean of the two groups' geometric means. "From clean" means VHC's link cache is cold, and Hackage dependencies are prebuilt for both compilers and not counted. Start-up is subtracted from both compilers' run times, up to 0.5 s each, read through the same interface: the runtime's own `INIT` time (`+RTS -s`, `init_elapsed_ns`), which for GHC is `hs_init` and for us runs from process start to the entry of `main`; benchmark executables are linked with `-rtsopts`. H10 gains a criterion for the compiler: a one-module hello world builds from clean at least 2× faster than with `ghc -O1`, measured at M3 (a lower bound, no frontend yet), estimated at F, checked at M8 (amends D21, D44, D99, D100). Rejected: one mean over all programs of A and B; an absolute budget for the compiler's fixed cost (the target is relative everywhere else) |
@@ -4505,6 +4552,7 @@ milestones' "decided in Mx" items remain.
 | D164 | Field selector names (M1/S04.T01). Human's decision (2026-11-18, option A). A record field selector's OCC is GHC's mangled `occNameMangledFS`, `$fld:PARENT:LABEL`, PARENT the name of the type's first constructor (or of the pattern synonym), for every field, with or without DuplicateRecordFields. Other occs are unchanged; local (`l`) names keep the plain occ. The string depends only on the Name, so an importing module computes the same one; GHC uses it for the linker symbol (`GHC/Types/Name.hs:709`). No schema, reader or Lint change. Two External top-level binders with one `e` name are a plugin error; two exports with one key are an internal error. Costs: every selector's name changes (`getConst` is `$fld:Const:getConst`), M7's desugarer must use the same spelling, and adding a constructor at the front of a type renames its selectors (GHC's symbols change too). Rejected: a new NAME form with the parent (B: schema, reader, printers, Lint, backend and interfaces all change, for nothing over A); keep rejecting (C: modules with duplicate labels, or NoFieldSelectors next to a same-named function, could not be exported) |
 | D165 | Unboxed tuple and sum declarations (M1/S04.T02a). Human's decision (2026-11-18, option U1). An unboxed tuple or sum tycon (`Tuple2#`, `Sum2#`, `Unit#`, …) is printed as `(prim NAME (TCB …) KIND)`, in the declarations of `GHC.Internal.Types` and in the externals of every other module: its fields' reps are variables (`a :: TYPE r1`), which REP can't say. Its constructors are built in (the IR flattens them, D89); their workers are `extid … worker` entries whose type gives the arity. The reader allows `prim` in a module's declarations. Lint 1 checks an `acon` of a `prim` tycon by binder count only (the worker's arrows), with no `REPARG` rule (S05). A representation-polymorphic user newtype (`newtype N (a :: TYPE r)`) is a plugin error (§14). Rejected: a new REP form for a variable, allowed only in declarations (U2: a schema change, and Lint 1 would have to substitute reps at each use); never declaring them and recognizing them by name in Lint 1 (U3: name-based and fragile) |
 | D166 | The `REPARG` strictness mark (M1/S04.T02a2). Human's decision (2026-11-18, Q-A of M1/S04.T02a). `REPARG` is `(reparg TYPE REP STRICT)`: STRICT is `#t` when GHC 9.14.1's `dataConRepStrictness` marks the worker argument `MarkedStrict`. The plugin prints the list as is; its length must equal the `REPARG`s' (else an internal error naming the constructor); class dictionary constructors too (all lazy: `FixedBangOpts HsLazy`, `buildClass`) and `type data` ones (marked as GHC marks them: lazy unless StrictData). The backend reads STRICT (§8.1). Rejected: deriving the marks from the `FIELD`s' `IMPLBANG`s (the provisional text of T02a). It was wrong three ways: an unpacked sum is marked strict; an unpacked product's pieces are the inner constructor's `REPARG`s with that constructor's marks, recursively; and unpacking goes through newtypes and type families (`topNormaliseType_maybe`), which the backend can't redo from the declarations. |
+| D168 | Imported `SPECIALISE` requests (M1/S04.T05). Human's decision (2026-11-18, Q3, the defaults). A copy's NAME is `(e U M "$s"++OCC)` of the module, made free with the `_N` rule after every other top-level occ is taken; every pragma of `tcg_imp_specs` gives a `spec`, also one GHC drops as useless (our specializer decides). The plugin desugars each pragma in `typeCheckResultAction` with `initDsTc`, as `dsSpec` does, with the module's top-level evidence in scope (the old form's dictionaries are there), not simplified. BNDRs are put in `scopedSort` order (`spe_bndrs` can have a dictionary before the type variable it names). GHC's copy and its `USPEC` rule are found by shape, never by name: a rule of `mg_rules` whose head is a `tcg_imp_specs` function and whose right-hand side is headed by an Internal top-level binder; the copy may be a `rec` of its own, never with another binder. Amends D114 (the request comes from the pragma, not GHC's rule, whose LHS keeps the dictionaries as binders and loses their values). D167 is kept for M1/S04.T07. Rejected: taking the request from GHC's rule (loses the dictionary values); finding the copy by its `$s` name or the `USPEC` rule name (a user can write a rule with that name) |
 
 
 

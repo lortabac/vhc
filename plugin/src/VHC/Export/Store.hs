@@ -3,6 +3,7 @@
 -- module, and the Core pass of that module takes it out.
 module VHC.Export.Store
   ( TcInfo (..)
+  , ImpSpec (..)
   , saveTcInfo
   , takeTcInfo
   ) where
@@ -12,13 +13,25 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import System.IO.Unsafe (unsafePerformIO)
 
-import GHC.Types.Name (Name)
+import GHC.Core (CoreExpr)
+import GHC.Types.Basic (InlinePragma)
+import GHC.Types.Var (Id, Var)
 import GHC.Unit.Types (Module)
 
 -- | One module's entry. A record, so more fields can go in later.
 data TcInfo = TcInfo
   { tcImports :: [Module] -- ^ The directly imported modules (imp_mods).
-  , tcImpSpecs :: [Name] -- ^ The functions of tcg_imp_specs, in order.
+  , tcImpSpecs :: [ImpSpec] -- ^ tcg_imp_specs, desugared, in order.
+  }
+
+-- | A SPECIALISE of an imported function, desugared by the plugin
+-- (Note [Specialisation requests] in VHC.Export.Expr). GHC values: the
+-- Core pass converts them.
+data ImpSpec = ImpSpec
+  { isFn :: Id -- ^ The imported function.
+  , isBndrs :: [Var] -- ^ The pragma's binders, as GHC gives them.
+  , isCall :: CoreExpr -- ^ The desugared call.
+  , isInl :: InlinePragma -- ^ The pragma's INLINE part.
   }
 
 -- | The entries, keyed by unit and module strings: the typecheck side

@@ -8,9 +8,12 @@ module VHC.Export.Names
   , topNames
   , emptyTopNames
   , lookupTop
+  , isDropped
+  , specCopyNames
   ) where
 
 import Control.Monad (foldM_)
+import Data.List (mapAccumL)
 import Data.Set (Set)
 import qualified Data.Set as Set
 
@@ -21,6 +24,7 @@ import GHC.Types.Name (Name, isExternalName, nameModule_maybe, nameOccName)
 import GHC.Types.Name.Occurrence (OccName, isFieldOcc, occNameMangledFS, occNameString)
 import GHC.Types.Var (Var, varName)
 import GHC.Types.Var.Env (VarEnv, emptyVarEnv, extendVarEnv, lookupVarEnv)
+import GHC.Types.Var.Set (VarSet, elemVarSet, emptyVarSet)
 import GHC.Unit.Types (GenModule (moduleName, moduleUnit), Module, unitString)
 import Language.Haskell.Syntax.Module.Name (moduleNameString)
 
@@ -68,32 +72,42 @@ externalName n = case nameModule_maybe n of
 varOcc :: Var -> String
 varOcc = occNameString . nameOccName . varName
 
--- | The e names of the module's top-level binders. Lookup only: never
--- iterated, so its order can't reach the output.
-newtype TopNames = TopNames (VarEnv Core.Name)
+-- | The e names of the module's top-level binders, the occs they take,
+-- and GHC's copies for imported SPECIALISE pragmas, which are not
+-- exported (Note [Specialisation requests] in VHC.Export.Expr). Lookup
+-- only: never iterated, so their order can't reach the output.
+data TopNames = TopNames
+  { tnEnv :: VarEnv Core.Name
+  , tnTaken :: Set String
+  , tnDropped :: VarSet
+  }
 
 -- | No top-level names: for a conversion that never looks up a term
 -- variable, such as a type declaration's.
 emptyTopNames :: TopNames
-emptyTopNames = TopNames emptyVarEnv
+emptyTopNames = TopNames emptyVarEnv Set.empty emptyVarSet
 
 -- | The e name of a top-level binder of this module.
 lookupTop :: TopNames -> Var -> Maybe Core.Name
-lookupTop (TopNames env) = lookupVarEnv env
+lookupTop top = lookupVarEnv (tnEnv top)
+
+-- | Is it one of GHC's copies left out of the export?
+isDropped :: TopNames -> Var -> Bool
+isDropped top v = elemVarSet v (tnDropped top)
 
 -- | The top-level names (spec 6.1, Names). External binders, the
 -- implicit bindings' ones included, keep their Name's module (the own
 -- one, or GHC's :Main for the root main).
 -- Two of them with one e name are an error. Then each Internal binder,
 -- in mg_binds order, keeps its occ if it is free, else gets the first
--- free occ_1, occ_2, …
-topNames :: Module -> [CoreBind] -> Either String TopNames
-topNames this binds = do
+-- free occ_1, occ_2, … The dropped binders are not in binds.
+topNames :: Module -> VarSet -> [CoreBind] -> Either String TopNames
+topNames this dropped binds = do
   ext <- traverse external exts
   foldM_ distinct Set.empty (map snd ext)
   let taken0 = Set.fromList [occ | (_, Core.E _ _ occ) <- ext]
-      (_, env) = foldl internal (taken0, foldl add emptyVarEnv ext) ints
-  pure (TopNames env)
+      (taken, env) = foldl internal (taken0, foldl add emptyVarEnv ext) ints
+  pure (TopNames env taken dropped)
   where
     vars = bindersOfBinds binds
     exts = filter (isExternalName . varName) vars
@@ -116,6 +130,17 @@ topNames this binds = do
       (Set.insert occ' taken, extendVarEnv env v (Core.E unit name occ'))
       where
         occ' = freeOcc taken (occString (nameOccName (varName v)))
+
+-- | The NAMEs of the spec requests, one per imported function in
+-- order: $s++OCC in this module, after every top-level occ is taken,
+-- with the _N rule, so two on f give $sf and $sf_1.
+specCopyNames :: Module -> TopNames -> [Var] -> [Core.Name]
+specCopyNames this top = snd . mapAccumL copy (tnTaken top)
+  where
+    (unit, name) = moduleKey this
+    copy taken fn = (Set.insert occ taken, Core.E unit name occ)
+      where
+        occ = freeOcc taken ("$s" ++ occString (nameOccName (varName fn)))
 
 -- | occ if it is not taken, else the first free occ_1, occ_2, …
 freeOcc :: Set String -> String -> String

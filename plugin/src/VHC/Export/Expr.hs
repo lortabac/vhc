@@ -4,6 +4,7 @@ module VHC.Export.Expr
   ( convertBinds
   , binderRules
   , convertRule
+  , convertSpecReq
   ) where
 
 import Control.Monad (when)
@@ -24,6 +25,7 @@ import GHC.Core
   )
 import GHC.Core.DataCon (dataConName)
 import GHC.Core.FVs (exprFreeVars)
+import GHC.Core.Predicate (scopedSort)
 import GHC.Core.Subst (Subst, extendCvSubst, extendTvSubst, mkEmptySubst, substExpr)
 import GHC.Core.TyCo.FVs (tyCoVarsOfCo, tyCoVarsOfType)
 import GHC.Core.Utils (stripTicksE)
@@ -65,9 +67,10 @@ import VHC.Export.Conv
   , topEnv
   )
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (TopNames, externalName, lookupTop, varOcc)
+import VHC.Export.Names (TopNames, externalName, isDropped, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
 import VHC.Export.Sexp (decimal)
+import VHC.Export.Store (ImpSpec (..))
 import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType)
 
 {- Note [Local serials in the plugin]
@@ -195,6 +198,43 @@ explicit. So we never make an unlifted let that Core forbids:
   demoted let is a valid unlifted let (spec 6.1, Lint 1).
 - The desugarer's failure points take a (# #) argument (mkFailurePair,
   GHC/HsToCore/Utils.hs), so they are functions, never nullary.
+-}
+
+{- Note [Specialisation requests]
+
+A SPECIALISE of an imported function is a spec request, not GHC's
+copy (D114, spec 6.1 Rules and specialisation requests). GHC's
+desugarer builds the copy from the unfolding in its interface
+(dsImpSpecs), an Internal $s binder with a "USPEC" rule in mg_rules.
+The rule keeps the dictionaries as rule binders: their values are
+gone. So the plugin desugars the pragma itself, in
+typeCheckResultAction (initDsTc), as GHC's dsSpec does up to
+dsSpec_help:
+- old form (SpecPrag f wrap): BNDRs are collectHsWrapBinders of the
+  wrapper, the call is the rest of the wrapper applied to f;
+- new form (SpecPragE): BNDRs are spe_bndrs (the zonker adds a
+  wildcard's type variable there), the call is dsLExpr of spe_call
+  with rewrite rules off and unspecables zapped.
+In GHC 9.14.1 a pragma with one type is the new form. One with a list
+of types is the old form, one SpecPrag per type.
+
+The old form's dictionaries are bound in the module's top-level
+evidence (tcg_ev_binds), not in the wrapper. So the bindings of it
+that the call needs are put around the call, in dependency order: a
+let each, or one letrec for a recursive group. The call is not
+simplified: it is evidence lets around an app of the function. After
+the lets and casts it must be an app of HEAD.
+
+BNDRs go through scopedSort: spe_bndrs can have a dictionary before
+the type variable its type names. BNDRs can also hold evidence the
+call does not use (GHC adds the superclasses of an unsolved
+constraint). They are exported as they are: the specializer keeps
+those free in the call and splits the lets, as dsSpec_help's steps
+S1-S5 do. NAME is $s++OCC, made free after every top-level occ is
+taken (Names.specCopyNames).
+
+GHC's copy and its rule are left out (VHC.Export.Module). A remaining
+reference to the copy is an error in convertVar.
 -}
 
 -- | Removes every tick (Note [Ticks and type lets]).
@@ -372,6 +412,30 @@ convertRule top mv r = case r of
         | otherwise -> fst <$> topName top v
       Nothing -> externalName (ru_fn r)
 
+-- | A spec request and its join count (Note [Specialisation
+-- requests]). NAME is the copy's name. Keys start at 0.
+convertSpecReq :: TopNames -> Core.Name -> ImpSpec -> Either String (Core.SpecReq, Int)
+convertSpecReq top name sp
+  | Just _ <- lookupTop top fn =
+      Left (who ++ ": internal: the function is a binder of this module")
+  | not (isAppOf (dropTicks (isCall sp))) =
+      Left (who ++ ": the call is not an application of the function")
+  | otherwise = do
+      hd <- externalName (varName fn)
+      runConv $ do
+        let env = topEnv top who
+        (env', bs) <- convertBndrs env (scopedSort (isBndrs sp))
+        call <- convertExpr env' (dropTicks (isCall sp))
+        pure (Core.SpecReq hd bs call (convertPragma (isInl sp)) name)
+  where
+    fn = isFn sp
+    who = "spec " ++ varOcc fn
+    isAppOf (Let _ body) = isAppOf body
+    isAppOf (Cast e _) = isAppOf e
+    isAppOf e = case collectArgs e of
+      (Var f, _) -> f == fn
+      _ -> False
+
 -- | An expression. Type and Coercion only appear as arguments.
 convertExpr :: Env -> CoreExpr -> Conv Core.Expr
 convertExpr env ex = case ex of
@@ -464,6 +528,8 @@ convertVar env v
   | Just k <- lookupLocal env v = pure (Core.L occ k)
   | Just n <- lookupTop (envTop env) v = pure n
   | Just _ <- nameModule_maybe (varName v) = liftEither env (externalName (varName v))
+  | isDropped (envTop env) v =
+      convError env (occ ++ ": GHC's copy for an imported SPECIALISE (not exported)")
   | otherwise = convError env ("local variable with no binder in scope: " ++ occ)
   where
     occ = varOcc v

@@ -3,42 +3,52 @@ module VHC.Export.Module
   ( moduleFile
   ) where
 
-import GHC.Core (bindersOfBinds)
+import Control.Monad (when)
+import Data.List (partition)
+
+import GHC.Core
+  ( Bind (..)
+  , CoreBind
+  , CoreRule (..)
+  , Expr (Var)
+  , bindersOfBinds
+  , collectArgs
+  )
+import GHC.Data.FastString (unpackFS)
 import GHC.Driver.DynFlags (DynFlags)
-import GHC.Types.Name (nameOccName)
+import GHC.Types.Name (isExternalName, nameOccName)
+import GHC.Types.Name.Occurrence (occNameString)
+import GHC.Types.Name.Set (elemNameSet, mkNameSet)
+import GHC.Types.Var (Var, varName)
+import GHC.Types.Var.Set (VarSet, elemVarSet, mkVarSet, sizeVarSet)
 import GHC.Unit.Module.ModGuts
   ( ModGuts (mg_binds, mg_fam_insts, mg_module, mg_rules, mg_tcs)
   )
 
 import VHC.Export.Core (Entry (..), File (..))
 import VHC.Export.Decl (convertTyCons)
-import VHC.Export.Expr (binderRules, convertBinds, convertRule)
+import VHC.Export.Expr (binderRules, convertBinds, convertRule, convertSpecReq)
 import VHC.Export.Header (moduleHeader)
 import VHC.Export.Implicit (implicitBinds)
-import VHC.Export.Names (occString, topNames)
-import VHC.Export.Store (TcInfo (..))
+import VHC.Export.Names (specCopyNames, topNames, varOcc)
+import VHC.Export.Store (ImpSpec (..), TcInfo (..))
 
 -- | The file of a module: the header, the declarations, the axioms,
--- the bindings (the implicit ones first) and the rules, in spec 6.1's
--- order. Also returns the number of join points demoted.
+-- the bindings (the implicit ones first), the rules and the spec
+-- requests, in spec 6.1's order. Also returns the number of join
+-- points demoted.
 moduleFile :: DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
 moduleFile dflags info guts = do
-  -- M1/S04.T05: spec entries. Until then GHC's $s binding and its
-  -- rule would print as ordinary ones, so this is an error.
-  case tcImpSpecs info of
-    [] -> pure ()
-    (n : _) ->
-      Left
-        ( occString (nameOccName n)
-            ++ ": a SPECIALISE pragma for an imported function is not exported yet"
-        )
+  let fns = map isFn (tcImpSpecs info)
+  -- Before topNames, so GHC's copy does not take the occ of ours.
+  (dropped, ownBinds, mgRules) <- ghcSpecCopies fns (mg_binds guts) (mg_rules guts)
   -- Before topNames, so an implicit binder in mg_binds gets its own
   -- message.
-  implicit <- implicitBinds (mg_module guts) (mg_tcs guts) (mg_binds guts)
-  let allBinds = implicit ++ mg_binds guts
+  implicit <- implicitBinds (mg_module guts) (mg_tcs guts) ownBinds
+  let allBinds = implicit ++ ownBinds
   -- Names before the header, so a duplicate binder is reported before
   -- the export check.
-  top <- topNames (mg_module guts) allBinds
+  top <- topNames (mg_module guts) dropped allBinds
   header <- moduleHeader dflags info guts
   (decls, axioms) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
   (binds, joins) <- convertBinds top allBinds
@@ -50,7 +60,68 @@ moduleFile dflags info guts = do
       | v <- bindersOfBinds allBinds
       , r <- binderRules v
       ]
-        ++ map (convertRule top Nothing) (mg_rules guts)
+        ++ map (convertRule top Nothing) mgRules
+  let copyNames = specCopyNames (mg_module guts) top fns
+  specs <- sequence (zipWith (convertSpecReq top) copyNames (tcImpSpecs info))
   let entries =
-        map EDecl decls ++ map EDecl axioms ++ map EBind binds ++ map (ERule . fst) rules
-  pure (File {fileHeader = header, fileEntries = entries}, joins + sum (map snd rules))
+        map EDecl decls
+          ++ map EDecl axioms
+          ++ map EBind binds
+          ++ map (ERule . fst) rules
+          ++ map (ESpec . fst) specs
+      joins' = joins + sum (map snd rules) + sum (map snd specs)
+  pure (File {fileHeader = header, fileEntries = entries}, joins')
+
+-- | GHC's copies for the imported SPECIALISE pragmas (Note
+-- [Specialisation requests] in VHC.Export.Expr), found by shape, not by
+-- name: a rule of mg_rules whose head is one of fns and whose
+-- right-hand side is headed by an Internal top-level binder. Every
+-- user top-level binder is External by desugaring, so a user rule has
+-- an External head on the right. Returns the copies, mg_binds without them and
+-- mg_rules without their rules. GHC drops some pragmas (useless ones),
+-- so there can be fewer copies than fns.
+ghcSpecCopies ::
+  [Var] -> [CoreBind] -> [CoreRule] -> Either String (VarSet, [CoreBind], [CoreRule])
+ghcSpecCopies fns binds rules = do
+  copies <- traverse copyOf copyRules
+  let dropped = mkVarSet copies
+      bound = filter (`elemVarSet` dropped) (bindersOfBinds binds)
+  -- A copy can be a rec of its own (simpleOptPgm splits GHC's one big
+  -- rec), but never a rec with another binder.
+  let mixed =
+        [ v
+        | Rec prs <- binds
+        , let vs = map fst prs
+        , any (`elemVarSet` dropped) vs
+        , v <- vs
+        , not (elemVarSet v dropped)
+        ]
+  case mixed of
+    v : _ ->
+      Left (varOcc v ++ ": internal: a rec with GHC's copy for an imported SPECIALISE")
+    [] -> pure ()
+  when (length bound /= sizeVarSet dropped || length copies /= sizeVarSet dropped) $
+    Left "internal: GHC's copies for imported SPECIALISE pragmas are not one binding each"
+  pure (dropped, filter (not . isDroppedBind dropped) binds, others)
+  where
+    fnNames = mkNameSet (map varName fns)
+    internals = mkVarSet (filter (not . isExternalName . varName) (bindersOfBinds binds))
+    (copyRules, others) = partition isCopyRule rules
+    isCopyRule r@Rule {} =
+      elemNameSet (ru_fn r) fnNames && maybe False (`elemVarSet` internals) (rhsHead r)
+    isCopyRule BuiltinRule {} = False
+    rhsHead Rule {ru_rhs = rhs}
+      | (Var s, _) <- collectArgs rhs = Just s
+    rhsHead _ = Nothing
+    -- GHC's mkSpecOcc. A check, not the way they are found.
+    copyOf r = case rhsHead r of
+      Just s
+        | occNameString (nameOccName (varName s))
+            == "$s" ++ occNameString (nameOccName (ru_fn r)) ->
+            Right s
+      _ ->
+        Left
+          ( "rule \"" ++ unpackFS (ru_name r)
+              ++ "\": internal: GHC's copy has an unexpected name"
+          )
+    isDroppedBind dropped b = all (`elemVarSet` dropped) (bindersOfBinds [b])

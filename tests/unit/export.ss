@@ -151,8 +151,8 @@
 
 (check-equal! "the corpus"
               '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Facts" "Families"
-                "Flags" "Hello" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
-                "PatSyn" "Records" "Reps" "Types")
+                "Flags" "Hello" "ImpSpec" "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1"
+                "Mode2" "Names" "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
 (for-each
@@ -348,6 +348,50 @@
   ;; outer itself has no facts, so the pragma on its line is go's.
   (check! "Facts: the local go has an INLINE pragma"
           (contains? (binding-line text "Facts" "outer") "lifted (info (pragma inline ")))
+
+;;; ImpSpec and ImpSpec0
+
+;; ImpSpec has one spec per pragma type (seven), after the rules. GHC's
+;; copies and their USPEC rules are left out. A copy left in would
+;; also take the occ $ssumSq, so ours would get other suffixes.
+(let* ([lines (split-lines (mode-text "ImpSpec"))]
+       [specs (filter (lambda (l) (starts-with? l "(spec ")) lines)]
+       [after-rule (let loop ([ls lines] [seen #f])
+                     (cond
+                       [(null? ls) #t]
+                       [(starts-with? (car ls) "(spec ") (loop (cdr ls) #t)]
+                       [(and seen (starts-with? (car ls) "(rule ")) #f]
+                       [else (loop (cdr ls) seen)]))]
+       [has (lambda (needle) (exists (lambda (l) (contains? l needle)) specs))])
+  (check-equal! "ImpSpec: seven spec entries" 7 (length specs))
+  (check! "ImpSpec: a SPECIALISE INLINE [1]"
+          (has "(pragma inline (after 1) #f funlike)"))
+  (check! "ImpSpec: $ssumSq" (has "(e \"main\" \"ImpSpec\" \"$ssumSq\"))"))
+  (check! "ImpSpec: $ssumSq_1" (has "(e \"main\" \"ImpSpec\" \"$ssumSq_1\"))"))
+  (check! "ImpSpec: the user rule is kept"
+          (exists (lambda (l) (starts-with? l "(rule \"plusTwo/two\" ")) lines))
+  (check! "ImpSpec: no USPEC rule"
+          (not (exists (lambda (l) (starts-with? l "(rule \"USPEC ")) lines)))
+  (check! "ImpSpec: no binding of GHC's copies"
+          (not (exists (lambda (l)
+                         (contains? l "(id (e \"main\" \"ImpSpec\" \"$s"))
+                       lines)))
+  (check! "ImpSpec: the specs come after the rules" after-rule)
+  ;; The list literal [x, x] is desugared with rewrite rules off: a
+  ;; cons list, not build.
+  (let ([lit (find (lambda (l) (contains? l "(id (l \"x\" 0) ")) specs)])
+    (check! "ImpSpec: a spec with a list literal" (string? lit))
+    (check! "ImpSpec: the list literal is a cons list"
+            (and lit
+                 (contains? lit "(var (e \"ghc-internal\" \"GHC.Internal.Types\" \":\"))")
+                 (not (contains? lit "\"build\""))))))
+
+;; At -O0 GHC drops the pragmas (D69): no spec and no copy.
+(let ([text (mode-text "ImpSpec0")])
+  (check! "ImpSpec0: has the output" (not (string=? text "")))
+  (check! "ImpSpec0: level 0" (contains? text "(header \"main\" \"ImpSpec0\" (flags 0 "))
+  (check! "ImpSpec0: no spec" (not (contains? text "(spec ")))
+  (check! "ImpSpec0: no copy" (not (contains? text "\"$s"))))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

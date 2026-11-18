@@ -246,7 +246,7 @@
          files))
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict" "Families" "Facts"))
+   "DeclsStrict" "Families" "Facts" "ImpSpec"))
 
 ;;; Ticks
 
@@ -453,9 +453,6 @@
  (list (list "LocalSpec"
              (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
                             " not supported (a SPECIALISE on a where or let function)"))
-       (list "ImportSpec"
-             (string-append "vhc-export: ImportSpec: even: a SPECIALISE pragma for an"
-                            " imported function is not exported yet"))
        (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
