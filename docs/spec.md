@@ -80,7 +80,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > D160 to D162; open questions 9 to 14; YCHR requirement 11),
 > 2026-11-17 (the Core reader reads canonical text only, D163; foreign
 > entry order and local serials in §6.1, D161 amended), 2026-11-18
-> (field selector names, D164).
+> (field selector names, D164; unboxed tuple and sum declarations,
+> D165; the `REPARG` strictness mark, D166).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1974,7 +1975,7 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D165.
+(exceptions: ticks, below). Decisions: D158 to D166.
 
 #### Files
 
@@ -2368,7 +2369,8 @@ CON  ::= (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …
             -- the theta (dataConTheta: equality spec and other constraints); the fields;
             -- the result type (dcOrigResTy); WORKER : NAME; the worker's arguments
             -- (dataConRepArgTys: unpacked fields already split); WRAPPER : opt(NAME)
-REPARG ::= (reparg TYPE REP)                         -- one argument of the worker: its type and rep
+REPARG ::= (reparg TYPE REP STRICT)                  -- one argument of the worker: its type, rep, and
+            -- STRICT : bool, #t if GHC marks it strict (dataConRepStrictness: MarkedStrict)
 FIELD ::= (field MULT TYPE REP SRCBANG IMPLBANG LABEL)
             -- the field's multiplicity and type (dcOrigArgTys), its rep, the user's bang, GHC's decision,
             -- LABEL : opt(string)
@@ -2391,6 +2393,8 @@ derives §8.1's representation from `data`/`newtype`/`class` (D89):
 `HsUnpack` is not exported), and the `REPARG`s are the worker's
 arguments after that decision: the theta's equalities and
 dictionaries, then the fields, an unpacked one split into its pieces.
+`STRICT` is GHC's mark for each (`dataConRepStrictness`, one per
+`REPARG`; the plugin checks the count).
 `dataConImplBangs` gives `HsStrict` for a field `-O0` would have
 unpacked, so `IMPLBANG` is `strict` there. A `type data` `CON`'s
 `REPARG`s are its fields, with no theta (GHC's `dataConRepArgTys`).
@@ -2940,22 +2944,11 @@ fields in Core], `GHC/Core.hs`). A constructor has a wrapper only for:
 
 A `type data` constructor or a unary class never has one.
 
-*Provisional* (the schema has no strictness mark on `REPARG`; an open
-question for the human, Q-A of M1/S04.T02a): which worker arguments
-are strict is GHC's `dataConRepStrictness`, one mark per `REPARG`, and
-it is not in the format yet. Part of it follows from the `FIELD`s:
-- the theta's `REPARG`s are lazy, and so are a class's;
-- a `lazy` field gives one lazy argument;
-- a `strict` field gives one strict argument;
-- an `unpacked` sum gives one unboxed sum argument, marked strict
-  (`dataConArgUnpackSum`).
-
-An `unpacked` product gives the inner constructor's `REPARG`s, each
-with that constructor's own mark, recursively (`dataConInstArgTys`,
-`dataConArgUnpackProduct`). Unpacking goes through newtypes and type
-families first (`topNormaliseType_maybe`): `!Age` with
-`newtype Age = Age Int` gives `Int#`, not a lazy `Int`. So the backend
-cannot find these pieces and marks from the declarations alone.
+The backend reads which worker arguments are strict from each
+`REPARG`'s `STRICT` (D166), not from the `FIELD`s. What GHC marks:
+evidence and class `REPARG`s are lazy, an unpacked sum is strict, and
+the pieces of an unpacked product carry the inner constructor's marks,
+found after newtypes and families are unwrapped.
 
 Unpacking follows **GHC's decisions exactly**, which arrive in the
 Core's type declarations (§6, D88): the `UNPACK` pragma, and small
@@ -4407,12 +4400,13 @@ milestones' "decided in Mx" items remain.
 | D157 | M1's dependencies (M1/S01.T01). Human's decision (2026-11-17): the official GHC 9.14.1 source tarball, pinned by sha256 (`2a83779c…c101e77`), downloaded by `tools/boot-source.sh` or taken from `VHC_GHC_SRC`; `ghc` and `cabal` as build tools (`make plugin`); the plugin depends on GHC's boot packages only (`ghc`, `base`, `containers`, `bytestring`, `filepath`, `directory`), so `cabal build --offline` works with no index; no Chez or YCHR change. CI: the distro's GHC is not 9.14.1, so the workflow installs GHC 9.14.1 and cabal 3.16.1.0 with a pinned ghcup 0.2.6.2 binary, sha256-checked; `ychr` is still built with Fedora's GHC (amends D153). Rejected: THC's Git tree as the source (no `configure`, no generated `Lexer.hs`/`Parser.hs`, needs `alex`/`happy`); Hackage dependencies in the plugin |
 | D158 | Coercions in the Core format are a summary `(co ROLE FROM TO)` (M1/S01.T01). Human's decision (2026-11-17). GHC's coercion structure (axiom applications, `sym`, `trans`, `nth`, …) is not exported: Lint 3 (M7) checks endpoints only; a `full-coercions` plugin option is added if M7 needs the structure. A documented deviation under §6 (details D3, D88). Rejected for now: the full structure (file size, and a Scheme coercion checker is M7 work) |
 | D159 | Lint 1 made precise (M1/S01.T01). Human's decision (2026-11-17). §6's "saturation of constructors and primops" contradicted §7.3 (desugared Core has unsaturated primops, and constructor workers are partially applied, `map Just xs`). Lint 1 is: scoping; no over-application of a constructor worker or primop, exact leading type-argument counts, type and value arguments in the positions of the function's type; representation consistency; the exact list is §6.1. Types of applications are Lint 2 (amends D88). Rejected: requiring saturation (would reject valid desugared Core) |
-| D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc-core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc-core …)` datum (one line per entry is better for diffs and streaming). (Amended by M1/S01.T02: the head was `vhc-core`; it was `vhc_core` because YCHR escaped `-` in generated Scheme names. Amended again by M1/S02.T03b: back to `vhc-core` after YCHR #115 (`f425e2a4`), which keeps `-` and lists the names in the schema, §12 req 11.) |
+| D160 | The Core format and its canonical text (§6.1; M1/S01.T01). One file per module, `<store>/<unit>/<Module>.vcore`, a sequence of one-line entries headed by `(vhc-core 1)`; one schema constructor (`vhc/chr/core.chr`) = one head symbol with its fields in order, nullary constructors as bare symbols, `#f` for an absent optional field; GHC 9.14.1's constructors mirrored, every `Literal` constructor covered, `LitRubbish` and `BuiltinRule` rejected, synonyms expanded, `app` and `lam` flattened; every rule printed once, as a module `rule` entry (GHC keeps those of the module's binders on their IdInfo); a constructor carries its worker's arguments as `(reparg TYPE REP)`, so reps are never computed from types; a unary class (GHC 9.14.1's `UnaryClassTyCon`) is a flag on `class`, and the backend erases its dictionary as CoreToStg does. "Printed back to identical text" means `print(read(F))` is byte-identical to F: UTF-8, LF, single spaces, our own string escapes (`\"`, `\\`, `\n`, `\t`, `\xH…;`), exact rationals for `Float#`/`Double#`, `#vu8` for string literals, decimal integers, `#t`/`#f`; `--pretty` is for humans and never compared. Rejected: a pretty-printed canonical form (two indenters to keep in sync); comparing structures instead of bytes; the file as one `(vhc-core …)` datum (one line per entry is better for diffs and streaming). (Amended by M1/S01.T02: the head was `vhc-core`; it was `vhc_core` because YCHR escaped `-` in generated Scheme names. Amended again by M1/S02.T03b: back to `vhc-core` after YCHR #115 (`f425e2a4`), which keeps `-` and lists the names in the schema, §12 req 11. Amended by M1/S04.T02a2: `(reparg TYPE REP STRICT)`, D166.) |
 | D161 | Names in the Core format (M1/S01.T01). External names `(e UNIT MODULE OCC)`, the unit as GHC's `unitString`; a module's own top-level binders are `e` names, with their occ made unique by a `_N` suffix when GHC-generated internal names clash; every other binder is `(l OCC N)`, N a serial numbered by binding occurrence within its top-level entry, so local names never cross entries and an edit to one binding leaves the others' text unchanged (for M6); GHC uniques are never printed; the output is deterministic (tested by compiling twice). No namespace tags on names: the position decides (expression = `Id`, `tcon` = `TyCon`, `tprom`/`acon`/`con` = `DataCon`); the header's export list carries one. Rejected: per-module serials (the default of the approved breakdown; the human chose per-entry serials instead on 2026-11-17, since per-module ones change under unrelated edits and nothing needs them across entries); uniques or occ-plus-unique names (not deterministic across runs). (Amended by M1/S02.T01: only `l` binders count, so an entry's first local binder has serial 0.) |
 | D162 | Defaults of the M1 breakdown accepted (M1/S01.T01). Human's decision (2026-11-17): ticks are dropped by the plugin (`SourceNote` needs `-g`, HPC ticks `-fhpc`, both non-goals); a levity-polymorphic or `VecRep` binder is a plugin error naming the binder; exported Core is stored under `build/test-core` (fixtures) and `$(BOOT_DIR)/core` with `BOOT_DIR ?= build/boot` shared by worktrees, nothing committed; the externals section is always written for the boot export and the fixtures (D88's pay-as-you-go stays the plugin option); no primop table in M1 (primops are `extid` entries of `GHC.Internal.Prim`; M2 derives the table from `primops.txt.pp`); plugin options are `[OUTDIR, "externals"?, "verbose"?]` through `-fplugin-library`; fixtures compile at the level of a `-- vhc: -O1` first line, default `-O1`; `docs/haskell-style.md` is the Haskell style guide (written in S01.T03); CI installs GHC 9.14.1 with ghcup and never runs the boot export |
 | D163 | The Core reader reads canonical text only (M1/S02.T01). Human's decision (2026-11-17). It tokenizes the file string itself, one entry per line, in one pass, with no datum tree. Text that is not canonical (§6.1) is a diag with its line and column, columns counting characters: two spaces, a space after `(` or before `)`, a trailing space, `+1`, `01`, `-0`, `2/4`, `4/1`, a flonum, `\x41;`, `\x0a;`, uppercase hex, a `\x` escape that is not a Unicode scalar value (a surrogate or above `10ffff`), an escape outside §6.1's set, a raw character outside `0x20`–`0x7E` in a string, a CR, an empty line, a missing final LF. One diag per bad entry, then reading goes on at the next line; at most 20 diags per file, with no "more errors" diag after the cap. I/O errors and bad UTF-8 raise (the CLI exits 2, D135). A leading BOM is dropped by `read-file->string` (D129) and not reported: a known deviation from §6.1's "no byte order mark" (catching it needs binary-port primitives). Rejected: Chez `get-datum` per line (it accepts and normalizes Chez spellings such as `2/4`, `-0` and `\x41;`, and needs an annotated re-read for a column); a generic reader over the schema (untyped, slower) |
 | D164 | Field selector names (M1/S04.T01). Human's decision (2026-11-18, option A). A record field selector's OCC is GHC's mangled `occNameMangledFS`, `$fld:PARENT:LABEL`, PARENT the name of the type's first constructor (or of the pattern synonym), for every field, with or without DuplicateRecordFields. Other occs are unchanged; local (`l`) names keep the plain occ. The string depends only on the Name, so an importing module computes the same one; GHC uses it for the linker symbol (`GHC/Types/Name.hs:709`). No schema, reader or Lint change. Two External top-level binders with one `e` name are a plugin error; two exports with one key are an internal error. Costs: every selector's name changes (`getConst` is `$fld:Const:getConst`), M7's desugarer must use the same spelling, and adding a constructor at the front of a type renames its selectors (GHC's symbols change too). Rejected: a new NAME form with the parent (B: schema, reader, printers, Lint, backend and interfaces all change, for nothing over A); keep rejecting (C: modules with duplicate labels, or NoFieldSelectors next to a same-named function, could not be exported) |
 | D165 | Unboxed tuple and sum declarations (M1/S04.T02a). Human's decision (2026-11-18, option U1). An unboxed tuple or sum tycon (`Tuple2#`, `Sum2#`, `Unit#`, …) is printed as `(prim NAME (TCB …) KIND)`, in the declarations of `GHC.Internal.Types` and in the externals of every other module: its fields' reps are variables (`a :: TYPE r1`), which REP can't say. Its constructors are built in (the IR flattens them, D89); their workers are `extid … worker` entries whose type gives the arity. The reader allows `prim` in a module's declarations. Lint 1 checks an `acon` of a `prim` tycon by binder count only (the worker's arrows), with no `REPARG` rule (S05). A representation-polymorphic user newtype (`newtype N (a :: TYPE r)`) is a plugin error (§14). Rejected: a new REP form for a variable, allowed only in declarations (U2: a schema change, and Lint 1 would have to substitute reps at each use); never declaring them and recognizing them by name in Lint 1 (U3: name-based and fragile) |
+| D166 | The `REPARG` strictness mark (M1/S04.T02a2). Human's decision (2026-11-18, Q-A of M1/S04.T02a). `REPARG` is `(reparg TYPE REP STRICT)`: STRICT is `#t` when GHC 9.14.1's `dataConRepStrictness` marks the worker argument `MarkedStrict`. The plugin prints the list as is; its length must equal the `REPARG`s' (else an internal error naming the constructor); class dictionary constructors too (all lazy: `FixedBangOpts HsLazy`, `buildClass`) and `type data` ones (marked as GHC marks them: lazy unless StrictData). The backend reads STRICT (§8.1). Rejected: deriving the marks from the `FIELD`s' `IMPLBANG`s (the provisional text of T02a). It was wrong three ways: an unpacked sum is marked strict; an unpacked product's pieces are the inner constructor's `REPARG`s with that constructor's marks, recursively; and unpacking goes through newtypes and type families (`topNormaliseType_maybe`), which the backend can't redo from the declarations. |
 
 
 

@@ -249,8 +249,8 @@ data TcVis = TcAnon | TcNamed Vis
 -- WRAPPER).
 data Con = Con Name Int [Bndr] [Type] [Field] Type Name [RepArg] (Maybe Name)
 
--- | (reparg TYPE REP).
-data RepArg = RepArg Type Rep
+-- | (reparg TYPE REP STRICT). STRICT: GHC marks it strict.
+data RepArg = RepArg Type Rep Bool
 
 -- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
 data Field = Field Mult Type Rep SrcBang ImplBang (Maybe String)

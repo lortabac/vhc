@@ -403,9 +403,10 @@ printCon ss (Con n tag ex theta fields res worker repargs wrapper) =
     , maybe absent (printName ss) wrapper
     ]
 
--- | (reparg TYPE REP).
+-- | (reparg TYPE REP STRICT).
 printRepArg :: Serials -> RepArg -> Sexp
-printRepArg ss (RepArg t r) = List [Sym "reparg", printType ss t, printRep r]
+printRepArg ss (RepArg t r strict) =
+  List [Sym "reparg", printType ss t, printRep r, Bool strict]
 
 -- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
 printField :: Serials -> Field -> Sexp

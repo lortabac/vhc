@@ -1204,9 +1204,10 @@
       (case head
         [(reparg)
          (let* ([type (field rd head read-ty)]
-                [rep (field rd head read-rep)])
+                [rep (field rd head read-rep)]
+                [strict? (field rd head read-bool-atom)])
            (end! rd head)
-           (core:make-reparg type rep))]
+           (core:make-reparg type rep strict?))]
         [else (fail! cur col (bad-head "a REPARG" head))])))
 
   (define (read-field rd)

@@ -4,7 +4,7 @@ module VHC.Export.Decl
   ( convertTyCons
   ) where
 
-import Control.Monad (foldM_, unless, when, zipWithM)
+import Control.Monad (foldM_, unless, when)
 import Data.List (findIndex, zipWith5)
 import Data.Maybe (catMaybes, isJust)
 import Data.Set (Set)
@@ -32,12 +32,14 @@ import GHC.Core.DataCon
   , dataConOrigArgTys
   , dataConOrigResTy
   , dataConRepArgTys
+  , dataConRepStrictness
   , dataConSrcBangs
   , dataConTag
   , dataConTheta
   , dataConUnivTyVars
   , dataConWorkId
   , dataConWrapId_maybe
+  , isMarkedStrict
   )
 import GHC.Core.TyCo.Compare (eqTypes)
 import GHC.Core.TyCo.Rep (Scaled (..), mkTyVarTys)
@@ -277,8 +279,14 @@ convertCon env tc dc = do
   fields <- sequence (zipWith5 (field env') [1 :: Int ..] args srcs impls labels')
   res <- convertType env' (substTy s (dataConOrigResTy dc))
   worker <- liftEither env (externalName (varName (dataConWorkId dc)))
-  repargs <-
-    zipWithM (repArg env') [1 :: Int ..] (map (substScaledTy s) (dataConRepArgTys dc))
+  let repTys = map (substScaledTy s) (dataConRepArgTys dc)
+      marks = dataConRepStrictness dc
+  -- A guard: the counts differ only for an all-lazy con with coercion
+  -- vars among its ex binders (dcRepArity counts them), which source
+  -- Haskell can't write.
+  unless (length marks == length repTys) $
+    failCon "internal: strictness marks and worker arguments differ in number"
+  repargs <- sequence (zipWith3 (repArg env') [1 :: Int ..] repTys marks)
   wrapper <- traverse (liftEither env . externalName . varName) (dataConWrapId_maybe dc)
   pure (Core.Con n (dataConTag dc) ex theta fields res worker repargs wrapper)
   where
@@ -293,9 +301,10 @@ convertCon env tc dc = do
       t' <- convertType e t
       rep <- repOf ("field " ++ decimal (toInteger i)) t
       pure (Core.Field m t' rep (srcBang src) (implBang impl) lbl)
-    repArg e i (Scaled _ t) = do
+    repArg e i (Scaled _ t) mark = do
       t' <- convertType e t
-      Core.RepArg t' <$> repOf ("worker argument " ++ decimal (toInteger i)) t
+      rep <- repOf ("worker argument " ++ decimal (toInteger i)) t
+      pure (Core.RepArg t' rep (isMarkedStrict mark))
     repOf what t = either (\msg -> failCon (what ++ ": " ++ msg)) pure (repOfType t)
 
 -- | Binders left to right, each in the scope of the earlier ones.

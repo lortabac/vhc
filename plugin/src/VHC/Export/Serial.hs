@@ -107,7 +107,7 @@ fieldEvents (Field m t _ _ _ _) = multEvents m . typeEvents t
 
 -- | A REPARG: its TYPE.
 repArgEvents :: RepArg -> [Event] -> [Event]
-repArgEvents (RepArg t _) = typeEvents t
+repArgEvents (RepArg t _ _) = typeEvents t
 
 -- | A BRANCH: tvs, eta tvs, cvs, lhs, rhs.
 branchEvents :: Branch -> [Event] -> [Event]

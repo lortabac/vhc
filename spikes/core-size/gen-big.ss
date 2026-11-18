@@ -317,7 +317,7 @@
    (list gi "GHC.Internal.Types" "Int"
          (str "(extdecl (data " (e gi tys "Int") " () " type-ty " ((con " (e gi tys "I#")
               " 1 () () ((field many " intu-ty " int (srcbang unpnone strnone) lazy #f)) " int-ty " "
-              (e gi tys "I#") " ((reparg " intu-ty " int)) #f))))"))))
+              (e gi tys "I#") " ((reparg " intu-ty " int #f)) #f))))"))))
 
 (define (header-line)
   (str "(header \"main\" \"Big\" (flags 1 () ()) ("

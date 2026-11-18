@@ -235,7 +235,7 @@
     (con (name core:name) (tag int) (ex (list core:bndr)) (theta (list core:ty))
          (fields (list core:field)) (res core:ty) (worker core:name)
          (repargs (list core:reparg)) (wrapper (scheme:opt core:name)))
-    (reparg (type core:ty) (rep core:rep))
+    (reparg (type core:ty) (rep core:rep) (strict bool))
     (field (mult core:mult) (type core:ty) (rep core:rep) (srcbang core:srcbang)
            (implbang core:implbang) (label (scheme:opt string)))
     (srcbang (unp core:unp) (str core:str))

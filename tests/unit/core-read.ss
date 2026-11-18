@@ -1320,11 +1320,11 @@
 (define (con-text occ tag n wrapper)
   (cat "(con " (en occ) " " (number->string tag) " () () ("
        (join " " (make-list n lazy-field)) ") (tnum 2) " (en occ) " ("
-       (join " " (make-list n "(reparg (tnum 1) lifted)")) ") " wrapper ")"))
+       (join " " (make-list n "(reparg (tnum 1) lifted #f)")) ") " wrapper ")"))
 
 (define (con-datum occ tag n wrapper)
   (list 'con (en-datum occ) tag '() '() (make-list n lazy-field-datum) '(tnum 2)
-        (en-datum occ) (make-list n '(reparg (tnum 1) lifted)) wrapper))
+        (en-datum occ) (make-list n '(reparg (tnum 1) lifted #f)) wrapper))
 
 (define tcb-a (cat "(tcb " (ltv "a" 0) " anon)"))
 
@@ -1393,7 +1393,7 @@
   (cat "(con " (en "A") " 3 (" (ltv "b" 0) " (cobndr (l \"c\" 1) (tnum 0))) ((tnum 5)) "
        "((field one (tnum 1) int (srcbang unpack strstrict) unpacked \"lbl\") "
        "(field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f)) "
-       "(tnum 2) " (en "A") " ((reparg (tnum 5) lifted) (reparg (tnum 1) int)) "
+       "(tnum 2) " (en "A") " ((reparg (tnum 5) lifted #f) (reparg (tnum 1) int #t)) "
        (en "$WA") ")"))
 
 (define full-con-datum
@@ -1401,7 +1401,7 @@
         '((tnum 5))
         '((field one (tnum 1) int (srcbang unpack strstrict) unpacked "lbl")
           (field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f))
-        '(tnum 2) (en-datum "A") '((reparg (tnum 5) lifted) (reparg (tnum 1) int))
+        '(tnum 2) (en-datum "A") '((reparg (tnum 5) lifted #f) (reparg (tnum 1) int #t))
         (en-datum "$WA")))
 
 (check-equal! "con: every field" (list 'ok full-con-datum) (fragment read-con full-con))
@@ -1413,6 +1413,17 @@
                       (length (core:con-fields con)) (core:e-occ (core:con-worker con))
                       (length (core:con-repargs con))
                       (core:e-occ (core:con-wrapper con)))))
+
+;; STRICT of a reparg: #t or #f, and not optional.
+(check-equal! "con: reparg marks" '(#f #t)
+              (map core:reparg-strict
+                   (core:con-repargs (fragment-value read-con full-con))))
+(reject "reparg: no STRICT" read-reparg "(reparg (tnum 1) lifted)" 24
+        "too few fields in reparg" "(reparg (tnum 1) lifted #f)"
+        '(reparg (tnum 1) lifted #f))
+(reject "reparg: STRICT not a bool" read-reparg "(reparg (tnum 1) lifted 1)" 25
+        "expected #t or #f" "(reparg (tnum 1) lifted #t)"
+        '(reparg (tnum 1) lifted #t))
 
 ;; A wrong field count in con.
 (let ([good (con-text "A" 1 0 "#f")]
@@ -1785,14 +1796,15 @@
                 '(tcon (e "main" "Decls" "G") ((tcon Int ())))
                 (let ([con (car (core:data-cons (list-ref decls 1)))])
                   (short (term->datum (core:con-res con)))))
-  (check-equal! "decls.vcore: P's bangs and wrapper"
-                '(((srcbang unpnone strstrict) unpacked) ((srcbang unpnone strnone) lazy)
-                  (e "main" "Decls" "$WP"))
+  (check-equal! "decls.vcore: P's bangs, marks and wrapper"
+                '(((srcbang unpnone strstrict) unpacked) ((srcbang unpnone strstrict) strict)
+                  (#f #t) (e "main" "Decls" "$WP"))
                 (let ([con (car (core:data-cons (list-ref decls 2)))])
                   (append (map (lambda (f) (list (term->datum (core:field-srcbang f))
                                                  (term->datum (core:field-implbang f))))
                                (core:con-fields con))
-                          (list (term->datum (core:con-wrapper con))))))
+                          (list (map core:reparg-strict (core:con-repargs con))
+                                (term->datum (core:con-wrapper con))))))
   (check-equal! "decls.vcore: Wrap's axiom and label" '("N:Wrap" "unWrap")
                 (let ([n (list-ref decls 3)])
                   (list (core:e-occ (core:newtype-axiom n))

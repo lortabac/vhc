@@ -668,10 +668,11 @@
 
   (define (print-reparg out x)
     (match x
-      [(core:reparg type rep)
+      [(core:reparg type rep strict?)
        (open-form! out "reparg")
        (field out print-ty type)
        (field out print-rep rep)
+       (field out put-bool! strict?)
        (close! out)]))
 
   (define (print-field out x)
