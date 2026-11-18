@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-newtype-axiom.vcore:3:605: error: (e "main" "M" "C") is not an axiom

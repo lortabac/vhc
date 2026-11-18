@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-fexport-unbound.vcore:11:10: error: fexport (e "main" "M" "$fstableZC0ZCmainZCMZCnef") is not a top-level binder

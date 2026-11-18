@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tv-binder.vcore:12:508: error: unbound type variable (l "a" 0)

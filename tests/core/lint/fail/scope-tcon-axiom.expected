@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tcon-axiom.vcore:15:32: error: (e "main" "M" "N:N") is an axiom, not a type constructor

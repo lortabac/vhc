@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-fwrapper-label.vcore:12:11: error: fwrapper label "zdmainzdMzdMzumkCc" is not a label in any binding

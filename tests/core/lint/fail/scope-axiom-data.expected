@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-axiom-data.vcore:5:46: error: axiom of (e "ghc-internal" "GHC.Internal.Types" "Int"), which is not a family or a newtype

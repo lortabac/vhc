@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-let-self.vcore:13:591: error: unbound variable (l "z" 4)

@@ -85,7 +85,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > §6.1, D40; foreign declarations, D169; §14 item 12 closed, item 19;
 > the externals section, D167, §14 item 20), 2026-11-18 (the
 > `abstract` DECL form, D170, D167 amended, §14 item 20 closed),
-> 2026-11-18 (Lint 1 made precise, D171, D159 amended; vhc-core lint).
+> 2026-11-18 (Lint 1 made precise, D171, D159 amended; vhc-core lint;
+> Lint 1's scope rules).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2761,24 +2762,54 @@ backend generates the C side. D169.
 Lint 1 reads one module with its externals and reports the
 violations (at most 20 per file, below) of:
 
-1. **Scoping.** Every `(var NAME)` is bound by an enclosing `id`
-   binder (`lam`, `let`, case binder, alternative, rule, `dfun`,
-   `spec`), by a top-level `BIND` of the module, or by an `extid`, or
-   is the worker of a `con` of the module. Every `(tv NAME)`, in an
-   expression, a type or a coercion's endpoints, is bound by an
-   enclosing `tybndr` (`lam`, `forall`, declaration, constructor,
-   branch, rule binders). Coercion variables have no occurrences
+1. **Scoping.** Every `(var NAME)` is bound. An `l` NAME refers to
+   the binder with the same serial and `OCC`. That binder must be an
+   `id` in scope: a `lam`, `let`, case, alternative, rule, `dfun` or
+   `spec` binder. An `e` NAME is a top-level binder of the module, an
+   `extid`, or the WORKER of a `data` or `class` `CON` of the module.
+   A `spec`'s NAME and a newtype's WORKER bind nothing. Every
+   `(tv NAME)` (in an expression, a type or a coercion's endpoints) is
+   an `l` NAME whose binder is a `tybndr` in scope: of a `lam`,
+   `forall`, `TCB`, `CON` existential, BRANCH, alternative, rule,
+   `spec` or `dfun`. Coercion variables have no occurrences
    (coercions are summaries, D158): only their `cobndr`s are checked,
-   for the numbering. Every `tcon`, `tprom`, `acon`, `con`, `dfun`
-   constructor and `axiom` target names a declaration of the module or
-   an `extdecl`. A `rule`'s or `spec`'s HEAD is not scoped. A
-   `nonrec` binder scopes over the body only, not its right-hand side.
-   In a `rec` the binders scope over every right-hand side; a case
-   binder over the alternatives. Lambda binders and alternative binders
-   bind left to right, so a later binder's type sees the earlier type
-   variables (`\ @a (x :: a)`, a GADT's existentials); alternative
-   binders scope over their body only. Unfolding templates are checked
-   like right-hand sides.
+   for the numbering. Every `tcon` names a declaration or `extdecl`
+   that is not an `axiom`. A `tprom` or `dfun` NAME names a `CON` of
+   a declaration or `extdecl`. An `abstract` has no `CON`s. An `acon`
+   names a `CON`, or a `worker` `extid` whose type's result is a
+   `prim` tycon (an unboxed tuple or sum worker, D165). A `newtype`'s
+   AXIOM names an `axiom`, and an `axiom`'s tycon names a `family` or
+   `newtype`. The `tcon`, `tprom`, `acon` and `axiom` rules hold
+   inside `extid`s and `extdecl`s too. A `worker` `extid` names a
+   `CON` of a declaration, or its type's result is a `prim` tycon (an
+   unboxed worker). A `rule`'s or `spec`'s HEAD and a `CON`'s WORKER
+   and WRAPPER are not scoped (see "Not checked" below).
+
+   **Scopes.** Top-level binders are in scope in every entry, a
+   `nonrec` one's own right-hand side included. In a local `let`, a
+   `nonrec` binder scopes over the body only. A `rec`'s binders scope
+   over every right-hand side, every unfolding and the body. A
+   binder's TYPE, KIND and INFO don't see the binder itself. In a
+   `rec` they see the whole group. A case binder scopes over the
+   alternatives, not the scrutinee. A `forall`'s binder scopes over
+   its body. Binder lists bind left to right, so a later binder's type
+   sees the earlier ones:
+   - `lam` and alternative binders (`\ @a (x :: a)`, a GADT's
+     existentials); an alternative's binders scope over its body only;
+   - `TCB`s, over the KIND and the `CON`s;
+   - a `CON`'s existentials, over its theta, fields, result and
+     `REPARG`s only;
+   - a BRANCH's binders, then eta binders, then coercion binders, over
+     its lhs and rhs;
+   - rule binders, over the args and right-hand side;
+   - `spec` binders, over the call;
+   - `dfun` binders, over the args.
+
+   **Foreign entries.** An `fexport` NAME is a top-level binder of the
+   module. An `fwrapper` STRING is the label of a
+   `(lit (label STRING isfunction))` in some entry of the module. The
+   TYPEs of `fcall`, `fexport` and `fwrapper` are scoped like any
+   type, so they are closed and their tycons are declared. D171.
 
    **One name, one thing.** Each of three namespaces declares a name
    once:
@@ -2843,7 +2874,11 @@ violations (at most 20 per file, below) of:
    binders are allowed anywhere (D29).
 
 Not checked (Lint 2, M5): the types of arguments, results, scrutinees
-and alternatives; coercion endpoints (Lint 3, M7).
+and alternatives; coercion endpoints (Lint 3, M7); multiplicities;
+kinds. Also not checked: the header's EXPORTs and DEPs (synonyms and
+pattern synonyms have no entry, so an export can't be resolved); a
+`rule`'s or `spec`'s HEAD; the WORKER and WRAPPER names of `CON`s;
+uses of a `type data` worker.
 
 Lint reports at most 20 diags per file, as the reader (D163): the
 first 20 it finds, in its order of checking (not the file's), printed

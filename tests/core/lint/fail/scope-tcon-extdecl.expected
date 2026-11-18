@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tcon-extdecl.vcore:12:42: error: no declaration for type constructor (e "ghc-internal" "GHC.Internal.Prim" "TYPF")

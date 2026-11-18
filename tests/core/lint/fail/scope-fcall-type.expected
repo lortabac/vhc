@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-fcall-type.vcore:9:311: error: unbound type variable (l "x" 0)

@@ -1,7 +1,7 @@
 ;;; Tests for (vhc core lint), in-process: every golden reads and
 ;;; lints with no diag; on every golden, the entry lines and the paths
 ;;; of every NAME the walk meets; the worker hooks; the diag cap and
-;;; order.
+;;; order; own names; scoping cases that the fixtures don't cover.
 (import (chezscheme) (tests harness) (tests unit-util) (tests core-util)
         (vhc match)
         (vhc core read)
@@ -245,11 +245,11 @@
 
 ;; Two specs with one NAME: the second is bound twice. specs are
 ;; declared last, so only this case meets the specs table.
-(let ([spec-line (string-append "(spec " (u-name "f") " () (var " (u-name "f") ") #f "
-                                (m-name "$sf") ")")])
+(let* ([spec-head (string-append "(spec " (u-name "f") " () (lit (num int 1)) #f ")]
+       [spec-line (string-append spec-head (m-name "$sf") ")")])
   (check-equal! "specs: one NAME twice"
-                (list (format "t:9:51: error: ~a is bound twice (first on line 8)"
-                              (m-name "$sf")))
+                (list (format "t:9:~a: error: ~a is bound twice (first on line 8)"
+                              (+ 1 (string-length spec-head)) (m-name "$sf")))
                 (lint-lines "t" (string-append prelude (lines spec-line spec-line))))
   (check-equal! "specs: one NAME twice, twin" '()
                 (lint-lines "t" (string-append prelude (lines spec-line)))))
@@ -305,16 +305,380 @@
                       (not-own 3 (+ 1 (string-length head) (string-length middle))))
                 (lint-lines "t" (after-header line))))
 
-(let ([line (string-append "(spec " (u-name "f") " () (var " (u-name "f") ") #f "
-                           lib-f ")")])
-  (check-equal! "own names: a spec NAME" (list (not-own 8 51))
+(let* ([head (string-append "(spec " (u-name "f") " () (lit (num int 1)) #f ")]
+       [line (string-append head lib-f ")")])
+  (check-equal! "own names: a spec NAME" (list (not-own 8 (+ 1 (string-length head))))
                 (lint-lines "t" (string-append prelude (lines line)))))
 
 ;; GHC's :Main.main is a binder of any module (D161).
 (let ([line (string-append "(nonrec (id " (e-text "main" ":Main" "main") " " int-type
-                           " lifted #f) (var " (u-name "f") "))")])
+                           " lifted #f) (lit (num int 1)))")])
   (check-equal! "own names: :Main.main" '()
                 (lint-lines "t" (string-append prelude (lines line)))))
+
+;;; Scoping
+
+;; The fixtures (tests/core/lint) have one case per rule. These are
+;; the corners.
+
+(define (l-name occ serial) (format "(l ~s ~a)" occ serial))
+
+;; An id binder of type Int.
+(define (int-id name) (string-append "(id " name " " int-type " lifted #f)"))
+
+;; A top-level binding of g, of type Int.
+(define (g-line rhs) (string-append "(nonrec " (int-id (m-name "g")) " " rhs ")"))
+
+;; The diags of the prelude plus the binding of g to rhs (line 8).
+(define (g-lint rhs)
+  (lint-lines "t" (string-append prelude (lines (g-line rhs)))))
+
+;; The index of the first : in str from i.
+(define (colon-after str i)
+  (if (char=? (string-ref str i) #\:) i (colon-after str (+ i 1))))
+
+;; The diags with the column replaced by "col", for the tests that
+;; don't check it.
+(define (no-cols diags)
+  (map (lambda (d)
+         (let* ([a (+ 1 (colon-after d (+ 1 (colon-after d 0))))]
+                [b (colon-after d a)])
+           (string-append (substring d 0 a) "col" (substring d b (string-length d)))))
+       diags))
+
+;; The one diag "t:LINE:col: error: MESSAGE", column left out.
+(define (diag-no-col line message)
+  (list (format "t:~a:col: error: ~a" line message)))
+
+;; The one diag "t:8:col: error: unbound WHAT NAME".
+(define (unbound what name)
+  (diag-no-col 8 (format "unbound ~a ~a" what name)))
+
+(define x0 (l-name "x" 0))
+
+(check-equal! "scope: a lambda binder" '()
+              (g-lint (string-append "(app (lam (" (int-id x0) ") (var " x0 ")) (var "
+                                     (m-name "g") "))")))
+
+(check-equal! "scope: same serial, other OCC" (unbound "variable" (l-name "y" 0))
+              (no-cols (g-lint (string-append "(app (lam (" (int-id x0) ") (var "
+                                              (l-name "y" 0) ")) (var " (m-name "g")
+                                              "))"))))
+
+(define a0 (l-name "a" 0))
+
+(check-equal! "scope: a var of a tybndr" (unbound "variable" a0)
+              (no-cols (g-lint (string-append "(lam ((tybndr " a0 " " lifted-kind
+                                              ")) (var " a0 "))"))))
+
+(check-equal! "scope: a tv of an id" (unbound "type variable" x0)
+              (no-cols (g-lint (string-append "(lam (" (int-id x0) " (id "
+                                              (l-name "y" 1) " (tv " x0 ") lifted #f))"
+                                              " (var " x0 "))"))))
+
+(check-equal! "scope: a tv of an e name" (unbound "type variable" (m-name "a"))
+              (no-cols (g-lint (string-append "(lam ((id " x0 " (tv " (m-name "a")
+                                              ") lifted #f)) (var " x0 "))"))))
+
+(check-equal! "scope: a negative serial" (unbound "variable" (l-name "x" -1))
+              (no-cols (g-lint (string-append "(var " (l-name "x" -1) ")"))))
+
+(check-equal! "scope: a serial past the vector" (unbound "variable" (l-name "x" 1000000))
+              (no-cols (g-lint (string-append "(var " (l-name "x" 1000000) ")"))))
+
+;; 300 binders: more than the vector's first size.
+(check-equal! "scope: 300 binders, the last used" '()
+              (g-lint (string-append
+                       "(lam ("
+                       (apply string-append
+                              (map (lambda (i)
+                                     (string-append (if (= i 0) "" " ")
+                                                    (int-id (l-name "x" i))))
+                                   (iota 300)))
+                       ") (var " (l-name "x" 299) "))")))
+
+;; The column is where (var starts.
+(let ([head (string-append "(nonrec " (int-id (m-name "g")) " ")])
+  (check-equal! "scope: the column of an unbound var"
+                (list (format "t:8:~a: error: unbound variable ~a"
+                              (+ 1 (string-length head)) (m-name "h")))
+                (g-lint (string-append "(var " (m-name "h") ")"))))
+
+;; A local nonrec's INFO is outside its scope; a rec's is inside.
+(define (f-unfolding-id f)
+  (string-append "(id " f " " int-type " lifted (info #f (unfolding srcuser #f unfnever"
+                 " (var " f "))))"))
+
+(define f0 (l-name "f" 0))
+
+(check-equal! "scope: a nonrec unfolding names its binder" (unbound "variable" f0)
+              (no-cols (g-lint (string-append "(let (nonrec " (f-unfolding-id f0)
+                                              " (var " (m-name "g") ")) (var " f0
+                                              "))"))))
+
+(check-equal! "scope: a rec unfolding names its binder" '()
+              (g-lint (string-append "(let (rec (def " (f-unfolding-id f0) " (var " f0
+                                     "))) (var " f0 "))")))
+
+;; Decl lines go after the header, binding lines after the prelude.
+(define (decls-lint decls binds)
+  (lint-lines "t" (string-append (apply after-header decls) (apply lines binds))))
+
+(define t-type (string-append "(tcon " (m-name "T") ")"))
+
+;; What follows the type in a lifted, lazy field.
+(define field-rest "lifted (srcbang unpnone strnone) lazy #f")
+
+;; data T = forall a. A a | B a: B's a is A's existential.
+(let* ([field (string-append "((field one (tv " a0 ") " field-rest "))")]
+       [con-a (string-append "(con " (m-name "A") " 1 ((tybndr " a0 " " lifted-kind
+                             ")) () " field " " t-type " " (m-name "A")
+                             " ((reparg (tv " a0 ") lifted #f)) #f)")]
+       [con-b (string-append "(con " (m-name "B") " 2 () () " field " " t-type " "
+                             (m-name "B") " () #f)")])
+  (check-equal! "scope: an existential of another CON"
+                (diag-no-col 3 (format "unbound type variable ~a" a0))
+                (no-cols (decls-lint (list (string-append "(data " (m-name "T") " () "
+                                                          lifted-kind " (" con-a " "
+                                                          con-b "))"))
+                                     '()))))
+
+;; family F (a :: KA) (b :: KB).
+(define (family-line ka kb)
+  (string-append "(family " (m-name "F") " ((tcb (tybndr " a0 " " ka ") anon)"
+                 " (tcb (tybndr " (l-name "b" 1) " " kb ") anon)) " lifted-kind ")"))
+
+(check-equal! "scope: a TCB kind names an earlier TCB" '()
+              (decls-lint (list (family-line lifted-kind (string-append "(tv " a0 ")")))
+                          '()))
+
+(check-equal! "scope: a TCB kind names a later TCB"
+              (diag-no-col 3 (format "unbound type variable ~a" (l-name "b" 1)))
+              (no-cols (decls-lint (list (family-line (string-append "(tv " (l-name "b" 1)
+                                                                     ")")
+                                                      lifted-kind))
+                                   '())))
+
+;; newtype N = MkN Int, with its axiom.
+(define newtype-lines
+  (list (string-append "(newtype " (m-name "N") " () " lifted-kind " (con " (m-name "MkN")
+                       " 1 () () ((field one " int-type " " field-rest ")) (tcon "
+                       (m-name "N") ") " (m-name "MkN") " ((reparg " int-type
+                       " lifted #f)) #f) " (m-name "N:N") ")")
+        (string-append "(axiom " (m-name "N:N") " representational " (m-name "N")
+                       " ((branch () () () () " int-type " ())))")))
+
+(check-equal! "scope: a newtype and its axiom" '() (decls-lint newtype-lines '()))
+
+(check-equal! "scope: a var of a newtype worker"
+              (diag-no-col 10 (format "unbound variable ~a" (m-name "MkN")))
+              (no-cols (decls-lint newtype-lines
+                                   (list (g-line (string-append "(var " (m-name "MkN")
+                                                                ")"))))))
+
+;;; Scoping: foreign entries
+
+(define cb-label "zdmainzdMzdMzucb")
+
+(define prim-int-hash (string-append "(tcon " (ghc "Prim" "Int#") ")"))
+
+(define (fwrapper-lint label-kind)
+  (lint-lines "t" (string-append
+                   prelude
+                   (lines (string-append "(nonrec (id " (m-name "cb") " " prim-int-hash
+                                         " addr #f) (lit (label \"" cb-label "\" "
+                                         label-kind ")))")
+                          (string-append "(fwrapper \"" cb-label "\" " int-type
+                                         " ccall)")))))
+
+(check-equal! "scope: fwrapper of an isfunction label" '() (fwrapper-lint "isfunction"))
+
+(check-equal! "scope: fwrapper of an isdata label"
+              (list (string-append "t:9:11: error: fwrapper label \"" cb-label
+                                   "\" is not a label in any binding"))
+              (fwrapper-lint "isdata"))
+
+(define v-name (ghc "Base" "v"))
+
+(define v-extid (string-append "(extid " v-name " " int-type " lifted vanilla)"))
+
+(define (fexport-line name)
+  (string-append "(fexport " name " " int-type " \"vhc_f\" ccall)"))
+
+(define (not-top name)
+  (list (format "t:10:10: error: fexport ~a is not a top-level binder" name)))
+
+(check-equal! "scope: fexport of a top-level binder" '()
+              (decls-lint (list v-extid) (list (g-line (string-append "(var " v-name ")"))
+                                               (fexport-line (m-name "g")))))
+
+(check-equal! "scope: fexport of an extid" (not-top v-name)
+              (decls-lint (list v-extid) (list (g-line (string-append "(var " v-name ")"))
+                                               (fexport-line v-name))))
+
+(define data-t
+  (string-append "(data " (m-name "T") " () " lifted-kind " ((con " (m-name "A")
+                 " 1 () () () " t-type " " (m-name "A") " () #f)))"))
+
+(check-equal! "scope: fexport of an own data worker" (not-top (m-name "A"))
+              (decls-lint (list data-t) (list (g-line "(lit (num int 1))")
+                                              (fexport-line (m-name "A")))))
+
+;;; Scoping: constructors
+
+;; case g of x { v -> g }: v is a vanilla extid, not a CON.
+(check-equal! "scope: an acon of a vanilla extid"
+              (diag-no-col 9 (format "no declaration for constructor ~a" v-name))
+              (no-cols (decls-lint (list v-extid)
+                                   (list (g-line (string-append
+                                                  "(case (var " (m-name "g") ") "
+                                                  (int-id x0) " " int-type
+                                                  " ((alt (acon " v-name ") ()"
+                                                  " (var " (m-name "g") "))))"))))))
+
+;; An abstract tycon (D170): a tcon of it is fine; it has no CONs.
+(define abstract-name (ghc "Foo" "A"))
+
+(define abstract-line
+  (string-append "(extdecl (abstract " abstract-name " () " lifted-kind "))"))
+
+(define (abstract-lint type)
+  (decls-lint (list abstract-line)
+              (list (string-append "(nonrec (id " (m-name "g") " " type " lifted #f)"
+                                   " (var " (m-name "g") "))"))))
+
+(check-equal! "scope: a tcon of an abstract tycon" '()
+              (abstract-lint (string-append "(tcon " abstract-name ")")))
+
+(check-equal! "scope: a tprom of an abstract tycon's 'CON'"
+              (list (format "t:9:32: error: no declaration for constructor ~a"
+                            (ghc "Foo" "MkA")))
+              (abstract-lint (string-append "(tprom " (ghc "Foo" "MkA") ")")))
+
+;;; Scoping: worker extids (S5)
+
+;; One mistake, one diag: S5 stays quiet when U1 or S3 reports the
+;; extid already.
+
+(define w-name (ghc "Base" "w"))
+
+;; A worker extid named name, of type.
+(define (worker-line name type)
+  (string-append "(extid " name " " type " lifted worker)"))
+
+;; (tcon NAME).
+(define (tcon-of name) (string-append "(tcon " name ")"))
+
+;; The column of the type in worker-line.
+(define (worker-type-col name)
+  (+ 1 (string-length (string-append "(extid " name " "))))
+
+(check-equal! "S5: a worker extid of Int with no CON"
+              (list (format "t:3:8: error: worker extid ~a has no constructor" w-name))
+              (decls-lint (list (worker-line w-name int-type)) '()))
+
+(check-equal! "S5: an own worker extid that is not unboxed: U1 only"
+              (list (format "t:3:8: error: extid ~a of this module ~a" (m-name "w")
+                            "is not an unboxed worker"))
+              (decls-lint (list (worker-line (m-name "w") int-type)) '()))
+
+(check-equal! "S5: a result tcon with no declaration: S3 only"
+              (list (format "t:3:~a: error: no declaration for type constructor ~a"
+                            (worker-type-col w-name) (ghc "Foo" "U")))
+              (decls-lint (list (worker-line w-name (tcon-of (ghc "Foo" "U")))) '()))
+
+;; newtype-lines are lines 3 and 4, so the extid is line 5.
+(check-equal! "S5: a result tcon of an axiom: S3 only"
+              (list (format "t:5:~a: error: ~a is an axiom, not a type constructor"
+                            (worker-type-col w-name) (m-name "N:N")))
+              (decls-lint (append newtype-lines
+                                  (list (worker-line w-name (tcon-of (m-name "N:N")))))
+                          '()))
+
+;;; Scoping: binders that no golden has
+
+;; The prelude plus g of the given type, bound to itself (line 8).
+(define (typed-g-lint type)
+  (lint-lines "t" (string-append
+                   prelude
+                   (lines (string-append "(nonrec (id " (m-name "g") " " type
+                                         " lifted #f) (var " (m-name "g") "))")))))
+
+(define (forall-a body)
+  (string-append "(forall (tybndr " a0 " " lifted-kind ") specified " body ")"))
+
+(define c1 (l-name "c" 1))
+
+;; forall a. forall (c :: a). BODY
+(define (forall-co body)
+  (forall-a (string-append "(forall (cobndr " c1 " (tv " a0 ")) specified " body ")")))
+
+(check-equal! "scope: a forall over a cobndr" '()
+              (typed-g-lint (forall-co (string-append "(tv " a0 ")"))))
+
+(check-equal! "scope: a tv of a forall's cobndr"
+              (unbound "type variable" c1)
+              (no-cols (typed-g-lint (forall-co (string-append "(tv " c1 ")")))))
+
+(define (tco-a left)
+  (string-append "(tco (co nominal " left " " int-type "))"))
+
+(check-equal! "scope: a tco endpoint in scope" '()
+              (typed-g-lint (forall-a (tco-a (string-append "(tv " a0 ")")))))
+
+(check-equal! "scope: a tco endpoint out of scope"
+              (unbound "type variable" a0)
+              (no-cols (typed-g-lint (tco-a (string-append "(tv " a0 ")")))))
+
+;; family G a, and an axiom on G with the BRANCH binders tvs, eta-tvs
+;; and cvs (texts of lists). The axiom is line 4.
+(define (branch-lint tvs etas cvs)
+  (decls-lint
+   (list (string-append "(family " (m-name "G") " ((tcb (tybndr " a0 " " lifted-kind
+                        ") anon)) " lifted-kind ")")
+         (string-append "(axiom " (m-name "G:ax") " nominal " (m-name "G")
+                        " ((branch " tvs " " etas " " cvs " ((tv " a0 ")) (tv "
+                        (l-name "b" 1) ") ())))"))
+   '()))
+
+(define b1 (l-name "b" 1))
+
+(define c2 (l-name "c" 2))
+
+(check-equal! "scope: BRANCH tvs, then eta-tvs, then cvs" '()
+              (branch-lint (string-append "((tybndr " a0 " " lifted-kind "))")
+                           (string-append "((tybndr " b1 " (tv " a0 ")))")
+                           (string-append "((cobndr " c2 " (tv " b1 ")))")))
+
+(check-equal! "scope: a BRANCH tv kind names an eta-tv"
+              (diag-no-col 4 (format "unbound type variable ~a" b1))
+              (no-cols (branch-lint (string-append "((tybndr " a0 " (tv " b1 ")))")
+                                    (string-append "((tybndr " b1 " " lifted-kind "))")
+                                    (string-append "((cobndr " c2 " (tv " a0 ")))"))))
+
+;; The prelude plus g with INFO, bound to rhs (line 8).
+(define (g-lint-info info rhs)
+  (lint-lines "t" (string-append prelude
+                                 (lines (string-append "(nonrec (id " (m-name "g") " "
+                                                       int-type " lifted " info ") " rhs
+                                                       ")")))))
+
+;; g with a dfun unfolding: forall a. I# @a (not well typed: Lint 1
+;; doesn't look). The dfun's a is serial 0.
+(define (dfun-g-lint rhs)
+  (g-lint-info (string-append "(info (pragma nopragma always #f conlike) (dfun ((tybndr "
+                              a0 " " lifted-kind ")) " (ghc "Types" "I#")
+                              " ((tyarg (tv " a0 ")))))")
+               rhs))
+
+(check-equal! "scope: a dfun binder in its args" '()
+              (dfun-g-lint (string-append "(var " (m-name "g") ")")))
+
+(check-equal! "scope: a dfun binder outside its dfun"
+              (unbound "type variable" a0)
+              (no-cols (dfun-g-lint (string-append "(lam ((id " (l-name "x" 1) " (tv " a0
+                                                   ") lifted #f)) (var " (l-name "x" 1)
+                                                   "))"))))
 
 ;;; X1
 

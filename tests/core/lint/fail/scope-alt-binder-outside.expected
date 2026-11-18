@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-alt-binder-outside.vcore:13:718: error: unbound variable (l "y" 3)

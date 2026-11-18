@@ -10,7 +10,7 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
-          (only (vhc core text) diag-at path-column)
+          (only (vhc core text) diag-at path-column put-string-atom!)
           (vhc core print)
           (only (vhc core read) max-diags)
           (prefix (ychr ground-types core) core:)
@@ -46,9 +46,31 @@
   found, in the order of checking. They are sorted by line and column
   at the end. Pass 2 skips the entries left once the cap is reached.
 
-  Names: the functions that fill or change the ctx (pass 1's declare-*
-  and report!) end in !. The walk-* functions don't: they reach the
-  ctx only through report! and the on-name hook.
+  Names: the functions that fill or change the ctx (pass 1's declare-*,
+  report!, bind!, unbind!, add-label!, the check-*! helpers and their
+  helpers) end in !. The walk-* functions don't: they reach the ctx
+  only through these and the on-name hook.
+  |#
+
+  #| Note [Local scope]
+
+  Pass 2 keeps the l binders in scope in a vector, ctx-scope: slot N
+  holds the binder with serial N while it is in scope, else none. The
+  reader makes serials unique in an entry (D161, D163), so there is no
+  shadowing and no hashing: a lookup is a vector-ref and a string=? on
+  the OCC. The binder must have the right kind too: an id for a var, a
+  tybndr for a tv.
+
+  bind! puts a binder in its slot where its scope starts, and unbind!
+  takes it out where it ends, in the walk-* function that owns the
+  binder list. So every slot is none again at the end of an entry. ctx-live counts the binders
+  in scope: walk-entries checks it is 0 after each entry.
+
+  Top-level binders (e names) are not in the vector: they are in the
+  values table, in scope everywhere. bind! skips them.
+
+  The vector is kept for the whole file and doubles when a serial
+  does not fit.
   |#
 
   ;;; Tables
@@ -83,10 +105,12 @@
   ;; The state of one lint run. file: the path in the diags; unit and
   ;; module: the header's; specs: spec NAME to its line; on-name: called
   ;; on every NAME the walk meets (a test hook, else a no-op); diags:
-  ;; newest first; count: how many.
+  ;; newest first; count: how many; scope and live: the l binders in
+  ;; scope and how many (Note [Local scope]); labels: the set of the
+  ;; isfunction label strings met so far.
   (define-record-type ctx
     (fields file unit module values tycons cons specs on-name (mutable diags)
-            (mutable count))
+            (mutable count) (mutable scope) (mutable live) labels)
     (sealed #t))
 
   ;; A hash of a name. Only e names go in the tables: an l name just
@@ -145,7 +169,8 @@
     (let ([header (cf:vcore-header v)])
       (make-ctx path (core:header-unit header) (core:header-module header)
                 (make-name-table) (make-name-table) (make-name-table) (make-name-table)
-                on-name '() 0)))
+                on-name '() 0 (make-vector 256 none) 0
+                (make-hashtable string-hash string=?))))
 
   ;; Is diag a before b, by line then column?
   (define (diag<? a b)
@@ -500,6 +525,213 @@
 
   (define (types-name? name occ) (ghc-name? name "GHC.Internal.Types" occ))
 
+  ;;; Scope
+
+  ;; See Note [Local scope].
+
+  ;; Puts b in scope. An e binder is global: nothing to do.
+  (define (bind! ctx b)
+    (match (bndr-name b)
+      [(core:l _ serial)
+       (ensure-room! ctx serial)
+       (vector-set! (ctx-scope ctx) serial (some b))
+       (ctx-live-set! ctx (+ (ctx-live ctx) 1))]
+      [(core:e _ _ _) (void)]))
+
+  ;; Takes b out of scope.
+  (define (unbind! ctx b)
+    (match (bndr-name b)
+      [(core:l _ serial)
+       (vector-set! (ctx-scope ctx) serial none)
+       (ctx-live-set! ctx (- (ctx-live ctx) 1))]
+      [(core:e _ _ _) (void)]))
+
+  (define (unbind-all! ctx bs)
+    (for-each (lambda (b) (unbind! ctx b)) bs))
+
+  (define (unbind-tcbs! ctx tcbs)
+    (for-each (lambda (tcb) (unbind! ctx (core:tcb-bndr tcb))) tcbs))
+
+  ;; Grows the scope vector so that slot serial fits.
+  (define (ensure-room! ctx serial)
+    (let* ([v (ctx-scope ctx)]
+           [len (vector-length v)])
+      (when (>= serial len)
+        (let ([w (make-vector (max (* 2 len) (+ serial 1)) none)])
+          (let loop ([i 0])
+            (when (< i len)
+              (vector-set! w i (vector-ref v i))
+              (loop (+ i 1))))
+          (ctx-scope-set! ctx w)))))
+
+  ;; The binder in scope that the l name refers to: the one in its
+  ;; slot, with the same OCC. None for an e name. References are not
+  ;; checked by the reader, so the serial can be anything.
+  (define (local-binder ctx name)
+    (match name
+      [(core:l occ serial)
+       (let ([v (ctx-scope ctx)])
+         (cond
+           [(and (<= 0 serial) (< serial (vector-length v)))
+            (let ([b (vector-ref v serial)])
+              (cond
+                [(and b (occ=? occ (bndr-name b))) (some b)]
+                [else none]))]
+           [else none]))]
+      [(core:e _ _ _) none]))
+
+  ;; Is name an l name with this OCC?
+  (define (occ=? occ name)
+    (match name
+      [(core:l occ2 _) (string=? occ occ2)]
+      [(core:e _ _ _) #f]))
+
+  ;;; Scope checks (S1 to S6)
+
+  ;; S1: a var of an id in scope, or of a value: a top-level binder, an
+  ;; extid or an own data or class worker. spec NAMEs are in their own
+  ;; table, and newtype workers in none.
+  (define (check-var! ctx place rpath name)
+    (unless (match name
+              [(core:l _ _)
+               (let ([b (local-binder ctx name)])
+                 (and b (id-bndr? b)))]
+              [(core:e _ _ _) (hashtable-contains? (ctx-values ctx) name)])
+      (report! ctx place rpath (format "unbound variable ~a" (name-text name)))))
+
+  ;; S2: a tv of a tybndr in scope.
+  (define (check-tv! ctx place rpath name)
+    (unless (let ([b (local-binder ctx name)])
+              (and b (ty-bndr? b)))
+      (report! ctx place rpath (format "unbound type variable ~a" (name-text name)))))
+
+  (define (id-bndr? b)
+    (match b
+      [(core:id _ _ _ _) #t]
+      [(core:tybndr _ _) #f]
+      [(core:cobndr _ _) #f]))
+
+  (define (ty-bndr? b)
+    (match b
+      [(core:id _ _ _ _) #f]
+      [(core:tybndr _ _) #t]
+      [(core:cobndr _ _) #f]))
+
+  ;; S3: a tcon names a decl or extdecl that is not an axiom.
+  (define (check-tcon! ctx place rpath name)
+    (cond
+      [(hashtable-lookup (ctx-tycons ctx) name)
+       => (lambda (x)
+            (when (axiom-decl? (tycon-decl x))
+              (report! ctx place rpath
+                       (format "~a is an axiom, not a type constructor"
+                               (name-text name)))))]
+      [else (no-tycon! ctx place rpath name)]))
+
+  (define (no-tycon! ctx place rpath name)
+    (report! ctx place rpath
+             (format "no declaration for type constructor ~a" (name-text name))))
+
+  ;; S3: a tprom or dfun NAME names a CON.
+  (define (check-con! ctx place rpath name)
+    (unless (hashtable-contains? (ctx-cons ctx) name)
+      (report! ctx place rpath
+               (format "no declaration for constructor ~a" (name-text name)))))
+
+  ;; S3: an acon names a CON, or an unboxed worker extid (D165).
+  (define (check-acon! ctx place rpath name)
+    (unless (cond
+              [(hashtable-lookup (ctx-values ctx) name)
+               => (lambda (x) (unboxed-worker? ctx (value-type x) (value-kind x)))]
+              [else #f])
+      (check-con! ctx place rpath name)))
+
+  ;; S3: a newtype's AXIOM names an axiom.
+  (define (check-axiom-ref! ctx place rpath name)
+    (unless (cond
+              [(hashtable-lookup (ctx-tycons ctx) name)
+               => (lambda (x) (axiom-decl? (tycon-decl x)))]
+              [else #f])
+      (report! ctx place rpath (format "~a is not an axiom" (name-text name)))))
+
+  ;; S3: an axiom's tycon names a family or a newtype.
+  (define (check-axiom-tycon! ctx place rpath name)
+    (cond
+      [(hashtable-lookup (ctx-tycons ctx) name)
+       => (lambda (x)
+            (unless (match (tycon-decl x)
+                      [(core:data _ _ _ _) #f]
+                      [(core:newtype _ _ _ _ _) #t]
+                      [(core:class _ _ _ _ _ _) #f]
+                      [(core:family _ _ _) #t]
+                      [(core:prim _ _ _) #f]
+                      [(core:abstract _ _ _) #f]
+                      [(core:axiom _ _ _ _) #f])
+              (report! ctx place rpath
+                       (format "axiom of ~a, which is not a family or a newtype"
+                               (name-text name)))))]
+      [else (no-tycon! ctx place rpath name)]))
+
+  (define (axiom-decl? decl)
+    (match decl
+      [(core:data _ _ _ _) #f]
+      [(core:newtype _ _ _ _ _) #f]
+      [(core:class _ _ _ _ _ _) #f]
+      [(core:family _ _ _) #f]
+      [(core:prim _ _ _) #f]
+      [(core:abstract _ _ _) #f]
+      [(core:axiom _ _ _ _) #t]))
+
+  ;; S5: a worker extid names a CON, or is an unboxed worker. One
+  ;; mistake, one diag, so it is skipped when another rule reports the
+  ;; extid already: an own extid that is not an unboxed worker (U1),
+  ;; or a result tcon with no declaration or of an axiom (S3).
+  (define (check-worker-extid! ctx place rpath name type kind)
+    (when (and (core:worker? kind)
+               (not (own-name? ctx name))
+               (not (hashtable-contains? (ctx-cons ctx) name))
+               (not (unboxed-worker? ctx type kind))
+               (not (bad-result? ctx type)))
+      (report! ctx place rpath
+               (format "worker extid ~a has no constructor" (name-text name)))))
+
+  ;; Is the result of type a tcon that S3 reports: one with no
+  ;; declaration, or an axiom?
+  (define (bad-result? ctx type)
+    (cond
+      [(result-tycon type)
+       => (lambda (name)
+            (cond
+              [(hashtable-lookup (ctx-tycons ctx) name)
+               => (lambda (x) (axiom-decl? (tycon-decl x)))]
+              [else #t]))]
+      [else #f]))
+
+  ;; S6: an fexport NAME is a top-level binder of the module. Those are
+  ;; the own vanilla values: extids are other modules' (or workers),
+  ;; and own data and class workers are workers.
+  (define (check-fexport! ctx place rpath name)
+    (unless (and (own-name? ctx name)
+                 (cond
+                   [(hashtable-lookup (ctx-values ctx) name)
+                    => (lambda (x) (core:vanilla? (value-kind x)))]
+                   [else #f]))
+      (report! ctx place rpath
+               (format "fexport ~a is not a top-level binder" (name-text name)))))
+
+  ;; S6: remembers the label of a (lit (label S isfunction)).
+  (define (add-label! ctx s)
+    (hashtable-set! (ctx-labels ctx) s #t))
+
+  ;; S6: an fwrapper's STRING is an isfunction label of some entry.
+  ;; fwrappers are the last entries, so all the labels are in.
+  (define (check-fwrapper! ctx place rpath s)
+    (unless (hashtable-contains? (ctx-labels ctx) s)
+      (report! ctx place rpath
+               (format "fwrapper label ~a is not a label in any binding"
+                       (call-with-string-output-port
+                        (lambda (out) (put-string-atom! out s)))))))
+
   ;;; Pass 2: the walk
 
   ;; See Note [Two passes]. Every walk-X takes the ctx, the entry's
@@ -520,11 +752,15 @@
        (void)]))
 
   ;; Walks each entry of xs with walk-x, until the diags are full.
+  ;; Each entry leaves no binder in scope (Note [Local scope]).
   (define (walk-entries ctx print-x first xs walk-x)
     (for-each-entry print-x first xs
                     (lambda (place x)
                       (when (< (ctx-count ctx) max-diags)
-                        (walk-x ctx place '() x)))))
+                        (walk-x ctx place '() x)
+                        (unless (= (ctx-live ctx) 0)
+                          (error 'walk-entries "binders left in scope"
+                                 (place-line place) (ctx-live ctx)))))))
 
   ;;; Helpers that take a walker
 
@@ -558,52 +794,70 @@
     (match x
       [(core:data name tcbs kind datacons)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
        (walk-ty ctx place (cons 3 rpath) kind)
-       (walk-list walk-con ctx place (cons 4 rpath) datacons)]
+       (walk-list walk-con ctx place (cons 4 rpath) datacons)
+       (unbind-tcbs! ctx tcbs)]
       [(core:newtype name tcbs kind con axiom)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
        (walk-ty ctx place (cons 3 rpath) kind)
        (walk-con ctx place (cons 4 rpath) con)
-       (walk-name ctx place (cons 5 rpath) axiom)]
+       (walk-name ctx place (cons 5 rpath) axiom)
+       (check-axiom-ref! ctx place (cons 5 rpath) axiom)
+       (unbind-tcbs! ctx tcbs)]
       [(core:class name tcbs kind _ con _)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
        (walk-ty ctx place (cons 3 rpath) kind)
-       (walk-con ctx place (cons 5 rpath) con)]
+       (walk-con ctx place (cons 5 rpath) con)
+       (unbind-tcbs! ctx tcbs)]
       [(core:family name tcbs kind)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
-       (walk-ty ctx place (cons 3 rpath) kind)]
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-ty ctx place (cons 3 rpath) kind)
+       (unbind-tcbs! ctx tcbs)]
       [(core:prim name tcbs kind)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
-       (walk-ty ctx place (cons 3 rpath) kind)]
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-ty ctx place (cons 3 rpath) kind)
+       (unbind-tcbs! ctx tcbs)]
       [(core:abstract name tcbs kind)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-tcb ctx place (cons 2 rpath) tcbs)
-       (walk-ty ctx place (cons 3 rpath) kind)]
+       (walk-list walk-bound-tcb ctx place (cons 2 rpath) tcbs)
+       (walk-ty ctx place (cons 3 rpath) kind)
+       (unbind-tcbs! ctx tcbs)]
       [(core:axiom name _ tycon branches)
        (walk-name ctx place (cons 1 rpath) name)
        (walk-name ctx place (cons 3 rpath) tycon)
+       (check-axiom-tycon! ctx place (cons 3 rpath) tycon)
        (walk-list walk-branch ctx place (cons 4 rpath) branches)]))
 
-  (define (walk-tcb ctx place rpath x)
+  ;; A TCB's binder scopes over the later TCBs, the KIND and the CONs.
+  (define (walk-bound-tcb ctx place rpath x)
     (match x
-      [(core:tcb bndr _) (walk-bndr ctx place (cons 1 rpath) bndr)]))
+      [(core:tcb bndr _)
+       (walk-bndr ctx place (cons 1 rpath) bndr)
+       (bind! ctx bndr)]))
+
+  ;; A binder bound left to right: its TYPE or KIND and INFO are walked
+  ;; first, out of its own scope.
+  (define (walk-bound-bndr ctx place rpath x)
+    (walk-bndr ctx place rpath x)
+    (bind! ctx x))
 
   (define (walk-con ctx place rpath x)
     (match x
       [(core:con name _ ex theta con-fields res worker repargs wrapper)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-list walk-bndr ctx place (cons 3 rpath) ex)
+       (walk-list walk-bound-bndr ctx place (cons 3 rpath) ex)
        (walk-list walk-ty ctx place (cons 4 rpath) theta)
        (walk-list walk-field ctx place (cons 5 rpath) con-fields)
        (walk-ty ctx place (cons 6 rpath) res)
        (walk-name ctx place (cons 7 rpath) worker)
        (walk-list walk-reparg ctx place (cons 8 rpath) repargs)
-       (walk-opt walk-name ctx place (cons 9 rpath) wrapper)]))
+       (walk-opt walk-name ctx place (cons 9 rpath) wrapper)
+       (unbind-all! ctx ex)]))
 
   (define (walk-field ctx place rpath x)
     (match x
@@ -618,22 +872,28 @@
   (define (walk-branch ctx place rpath x)
     (match x
       [(core:branch tvs eta-tvs cvs lhs rhs _)
-       (walk-list walk-bndr ctx place (cons 1 rpath) tvs)
-       (walk-list walk-bndr ctx place (cons 2 rpath) eta-tvs)
-       (walk-list walk-bndr ctx place (cons 3 rpath) cvs)
+       (walk-list walk-bound-bndr ctx place (cons 1 rpath) tvs)
+       (walk-list walk-bound-bndr ctx place (cons 2 rpath) eta-tvs)
+       (walk-list walk-bound-bndr ctx place (cons 3 rpath) cvs)
        (walk-list walk-ty ctx place (cons 4 rpath) lhs)
-       (walk-ty ctx place (cons 5 rpath) rhs)]))
+       (walk-ty ctx place (cons 5 rpath) rhs)
+       (unbind-all! ctx tvs)
+       (unbind-all! ctx eta-tvs)
+       (unbind-all! ctx cvs)]))
 
   (define (walk-extid ctx place rpath x)
     (match x
-      [(core:extid name type _ _)
+      [(core:extid name type _ kind)
        (walk-name ctx place (cons 1 rpath) name)
-       (walk-ty ctx place (cons 2 rpath) type)]))
+       (walk-ty ctx place (cons 2 rpath) type)
+       (check-worker-extid! ctx place (cons 1 rpath) name type kind)]))
 
   (define (walk-extdecl ctx place rpath x)
     (match x
       [(core:extdecl decl) (walk-decl ctx place (cons 1 rpath) decl)]))
 
+  ;; A top-level nonrec or rec entry. Its binders are e names, in
+  ;; scope everywhere through the values table.
   (define (walk-bind ctx place rpath x)
     (match x
       [(core:nonrec bndr rhs)
@@ -669,34 +929,57 @@
       [(core:nounf) (void)]
       [(core:unfolding _ _ _ expr) (walk-expr ctx place (cons 4 rpath) expr)]
       [(core:dfun bndrs con args)
-       (walk-list walk-bndr ctx place (cons 1 rpath) bndrs)
+       (walk-list walk-bound-bndr ctx place (cons 1 rpath) bndrs)
        (walk-name ctx place (cons 2 rpath) con)
-       (walk-list walk-arg ctx place (cons 3 rpath) args)]))
+       (check-con! ctx place (cons 2 rpath) con)
+       (walk-list walk-arg ctx place (cons 3 rpath) args)
+       (unbind-all! ctx bndrs)]))
 
   (define (walk-expr ctx place rpath x)
     (match x
-      [(core:var name) (walk-name ctx place (cons 1 rpath) name)]
+      [(core:var name)
+       (walk-name ctx place (cons 1 rpath) name)
+       (check-var! ctx place rpath name)]
       [(core:lit lit) (walk-literal ctx place (cons 1 rpath) lit)]
       [(core:app fn args)
        (walk-expr ctx place (cons 1 rpath) fn)
        (walk-from walk-arg ctx place rpath 2 args)]
       [(core:lam bndrs body)
-       (walk-list walk-bndr ctx place (cons 1 rpath) bndrs)
-       (walk-expr ctx place (cons 2 rpath) body)]
-      [(core:let bind body)
-       (walk-bind ctx place (cons 1 rpath) bind)
-       (walk-expr ctx place (cons 2 rpath) body)]
+       (walk-list walk-bound-bndr ctx place (cons 1 rpath) bndrs)
+       (walk-expr ctx place (cons 2 rpath) body)
+       (unbind-all! ctx bndrs)]
+      [(core:let bind body) (walk-let ctx place rpath bind body)]
       [(core:case scrut bndr type alts)
        (walk-expr ctx place (cons 1 rpath) scrut)
        (walk-bndr ctx place (cons 2 rpath) bndr)
+       (bind! ctx bndr)
        (walk-ty ctx place (cons 3 rpath) type)
-       (walk-list walk-alt ctx place (cons 4 rpath) alts)]
+       (walk-list walk-alt ctx place (cons 4 rpath) alts)
+       (unbind! ctx bndr)]
       [(core:cast expr co)
        (walk-expr ctx place (cons 1 rpath) expr)
        (walk-co ctx place (cons 2 rpath) co)]
       [(core:tyarg type) (walk-ty ctx place (cons 1 rpath) type)]
       [(core:coarg co) (walk-co ctx place (cons 1 rpath) co)]
       [(core:fcall _ _ _ _ type) (walk-ty ctx place (cons 5 rpath) type)]))
+
+  ;; A local let at rpath. A nonrec binder scopes over the body only;
+  ;; its TYPE and INFO are outside. A rec's binders scope over the whole
+  ;; group: TYPEs, INFOs, right-hand sides and the body.
+  (define (walk-let ctx place rpath bind body)
+    (let ([rbind (cons 1 rpath)])
+      (match bind
+        [(core:nonrec bndr rhs)
+         (walk-bndr ctx place (cons 1 rbind) bndr)
+         (walk-expr ctx place (cons 2 rbind) rhs)
+         (bind! ctx bndr)
+         (walk-expr ctx place (cons 2 rpath) body)
+         (unbind! ctx bndr)]
+        [(core:rec defs)
+         (for-each (lambda (d) (bind! ctx (core:def-bndr d))) defs)
+         (walk-from walk-def ctx place rbind 1 defs)
+         (walk-expr ctx place (cons 2 rpath) body)
+         (for-each (lambda (d) (unbind! ctx (core:def-bndr d))) defs)])))
 
   ;; An argument of an app, rule or dfun: tyarg and coarg are fine
   ;; here, anything else is an expr.
@@ -710,16 +993,19 @@
     (match x
       [(core:alt con bndrs rhs)
        (walk-altcon ctx place (cons 1 rpath) con)
-       (walk-list walk-bndr ctx place (cons 2 rpath) bndrs)
-       (walk-expr ctx place (cons 3 rpath) rhs)]))
+       (walk-list walk-bound-bndr ctx place (cons 2 rpath) bndrs)
+       (walk-expr ctx place (cons 3 rpath) rhs)
+       (unbind-all! ctx bndrs)]))
 
   (define (walk-altcon ctx place rpath x)
     (match x
-      [(core:acon con) (walk-name ctx place (cons 1 rpath) con)]
+      [(core:acon con)
+       (walk-name ctx place (cons 1 rpath) con)
+       (check-acon! ctx place rpath con)]
       [(core:alit lit) (walk-literal ctx place (cons 1 rpath) lit)]
       [(core:default) (void)]))
 
-  ;; Literals hold no NAME.
+  ;; Literals hold no NAME. An isfunction label is kept for S6.
   (define (walk-literal ctx place rpath x)
     (match x
       [(core:num _ _) (void)]
@@ -727,19 +1013,24 @@
       [(core:char _) (void)]
       [(core:string _) (void)]
       [(core:nulladdr) (void)]
-      [(core:label _ _) (void)]))
+      [(core:label s (core:isfunction)) (add-label! ctx s)]
+      [(core:label _ (core:isdata)) (void)]))
 
   (define (walk-ty ctx place rpath x)
     (match x
-      [(core:tv name) (walk-name ctx place (cons 1 rpath) name)]
+      [(core:tv name)
+       (walk-name ctx place (cons 1 rpath) name)
+       (check-tv! ctx place rpath name)]
       [(core:tapp fn arg)
        (walk-ty ctx place (cons 1 rpath) fn)
        (walk-ty ctx place (cons 2 rpath) arg)]
       [(core:tcon con args)
        (walk-name ctx place (cons 1 rpath) con)
+       (check-tcon! ctx place rpath con)
        (walk-from walk-ty ctx place rpath 2 args)]
       [(core:tprom con args)
        (walk-name ctx place (cons 1 rpath) con)
+       (check-con! ctx place rpath con)
        (walk-from walk-ty ctx place rpath 2 args)]
       [(core:arrow _ mult arg res)
        (walk-mult ctx place (cons 2 rpath) mult)
@@ -747,7 +1038,9 @@
        (walk-ty ctx place (cons 4 rpath) res)]
       [(core:forall bndr _ body)
        (walk-bndr ctx place (cons 1 rpath) bndr)
-       (walk-ty ctx place (cons 3 rpath) body)]
+       (bind! ctx bndr)
+       (walk-ty ctx place (cons 3 rpath) body)
+       (unbind! ctx bndr)]
       [(core:tnum _) (void)]
       [(core:tstr _) (void)]
       [(core:tchar _) (void)]
@@ -772,33 +1065,43 @@
     (match x
       [(core:rule _ _ fn bndrs args rhs _ _)
        (walk-name ctx place (cons 3 rpath) fn)
-       (walk-list walk-bndr ctx place (cons 4 rpath) bndrs)
+       (walk-list walk-bound-bndr ctx place (cons 4 rpath) bndrs)
        (walk-list walk-arg ctx place (cons 5 rpath) args)
-       (walk-expr ctx place (cons 6 rpath) rhs)]))
+       (walk-expr ctx place (cons 6 rpath) rhs)
+       (unbind-all! ctx bndrs)]))
 
   (define (walk-spec ctx place rpath x)
     (match x
       [(core:spec fn bndrs call _ name)
        (walk-name ctx place (cons 1 rpath) fn)
-       (walk-list walk-bndr ctx place (cons 2 rpath) bndrs)
+       (walk-list walk-bound-bndr ctx place (cons 2 rpath) bndrs)
        (walk-expr ctx place (cons 3 rpath) call)
+       (unbind-all! ctx bndrs)
        (walk-name ctx place (cons 5 rpath) name)]))
 
   (define (walk-fexport ctx place rpath x)
     (match x
       [(core:fexport name type _ _)
        (walk-name ctx place (cons 1 rpath) name)
+       (check-fexport! ctx place (cons 1 rpath) name)
        (walk-ty ctx place (cons 2 rpath) type)]))
 
   (define (walk-fwrapper ctx place rpath x)
     (match x
-      [(core:fwrapper _ type _) (walk-ty ctx place (cons 2 rpath) type)]))
+      [(core:fwrapper label type _)
+       (check-fwrapper! ctx place (cons 1 rpath) label)
+       (walk-ty ctx place (cons 2 rpath) type)]))
 
   ;;; Test hooks
 
-  ;; Runs pass 2 on v and calls (f line path name) on every NAME it
-  ;; meets: the entry's line and the path to the NAME, root first.
+  ;; Lints v and calls (f line path name) on every NAME that pass 2
+  ;; meets: the entry's line and the path to the NAME, root first. Pass
+  ;; 1 runs too, or the scope checks would fill the diags and stop the
+  ;; walk.
   (define (lint-for-each-name f v)
-    (let ([on-name (lambda (place rpath name)
-                     (f (place-line place) (reverse rpath) name))])
-      (walk-all (new-ctx "<test>" v on-name) v (section-starts v)))))
+    (let* ([on-name (lambda (place rpath name)
+                      (f (place-line place) (reverse rpath) name))]
+           [ctx (new-ctx "<test>" v on-name)]
+           [st (section-starts v)])
+      (declare-all! ctx v st)
+      (walk-all ctx v st))))

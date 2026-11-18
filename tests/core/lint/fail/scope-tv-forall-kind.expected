@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tv-forall-kind.vcore:6:78: error: unbound type variable (l "a" 0)

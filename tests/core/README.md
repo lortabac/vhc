@@ -456,7 +456,11 @@ Hand-written `.vcore` files for Lint 1 (`tests/unit/core-lint-fixtures.ss`).
 `lint/pass/prelude.vcore` is the base: the format line, a header with
 EXTERNALS `#t`, and the few `extdecl`s the fixtures need (`Int#`,
 `TYPE`, `Int`, `Levity` and a pruned `RuntimeRep`; every name they use
-is declared too). Every lint fixture must read and pass plain `check`.
+is declared too). `names.vcore` and the `scope*.vcore` files are the
+bases of most fail files. `scope.vcore` has the tricky scopes.
+`scope-decls.vcore` has a newtype, a class, an axiom and a `dfun`.
+`scope-foreign.vcore` has an `fcall`, an `fexport` and an `fwrapper`.
+Every lint fixture must read and pass plain `check`.
 `lint/pass/` files lint `ok`. A `lint/fail/` file is a pass file plus
 one edit, and fails for that one reason only (check by hand that undoing
 the edit gives `ok`). Its `.expected` is the exact stderr of
