@@ -23,6 +23,41 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   and Foreign are temporary: they pass once pragmas, rules and foreign
   calls are exported (S04).
 
+## Fixtures
+
+A short note each. The full per-construct table comes with S04.
+
+- `Boot`: an import cycle through `Boot.hs-boot`. The helper `Boot/Use`
+  imports Boot with `{-# SOURCE #-}`.
+- `Case`: Int#/Word#/Char# literal alternatives in GHC's order, nested
+  patterns, a string pattern, a used case binder, EmptyCase.
+  `plugin.ss` also compiles it with `-g` and `-fhpc` (ticks).
+- `Data`: a data type and a match on it, and the Typeable bindings
+  (`$krep`, `$tc`, the neverInline pragma).
+- `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
+  header shows the effective flags.
+- `Hello`: the smallest module: the header and one string binding.
+- `Join` (-O1): the desugarer's join points demoted to let/letrec.
+  `plugin.ss` checks the verbose count.
+- `Lits`: every literal: sized numbers at min and max, exact
+  Float#/Double# rationals, bignat, Char#, Addr# bytes.
+- `Main`: a Main module and GHC's root binder `:Main.main`.
+- `Mode0`, `Mode1`, `Mode2`: the same body at -O0/-O1/-O2 (assert, a
+  list comprehension, a list literal, an enumeration). `export.ss`
+  checks D69's differences.
+- `Names`: shadowing, local let/letrec with forward references, a
+  nested forall, dictionary arguments, a top-level rec.
+- `PatSyn`: a pattern synonym exported twice, giving one EXPORT.
+- `Reps`: every binder rep: primitive, unlifted boxed, zero, unboxed
+  tuples and sums.
+- `Types`: the type forms reachable from source: rank-N, type
+  literals, a promoted constructor, a GADT match (cobndr), a newtype
+  match (cast), coerce (coarg), linear and multiplicity-polymorphic
+  arrows, a `cc` arrow from a quantified constraint, tapp, a visible
+  forall, tcast.
+No fixture imports `A/B` (a helper with a dotted module name). Only
+`plugin.ss` compiles it, so it has no golden.
+
 ## What the test does
 
 For each fixture it runs GHC with the plugin (`--make`, no link) and
@@ -78,7 +113,7 @@ A fixture can start with `-- vhc:` and GHC flags:
   uses `OPTIONS_GHC`.
 
 To test the same code at two levels, use two files with different
-module names.
+module names (`Mode0`, `Mode1` and `Mode2` are the example).
 
 ## Regenerate the goldens
 

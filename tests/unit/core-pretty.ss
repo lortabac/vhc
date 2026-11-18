@@ -4,7 +4,8 @@
 ;;; over the width has no space left to break at.
 (import (chezscheme) (tests harness) (vhc std)
         (vhc core pretty)
-        (vhc core read))
+        (vhc core read)
+        (only (tests core-util) undo-pretty))
 
 ;;; Helpers
 
@@ -28,27 +29,6 @@
       [(char=? (string-ref text i) #\newline)
        (loop (+ i 1) (+ i 1) (cons (substring text start i) acc))]
       [else (loop (+ i 1) start acc)])))
-
-;; The pretty text back as one line: each LF and the spaces after it
-;; become one space, and the final LF goes.
-(define (undo text)
-  (let ([body (substring text 0 (- (string-length text) 1))])
-    (call-with-string-output-port
-     (lambda (out)
-       (let copy ([i 0])
-         (when (< i (string-length body))
-           (let ([c (string-ref body i)])
-             (cond
-               [(char=? c #\newline)
-                (put-char out #\space)
-                (let skip-indent ([j (+ i 1)])
-                  (if (and (< j (string-length body))
-                           (char=? (string-ref body j) #\space))
-                      (skip-indent (+ j 1))
-                      (copy j)))]
-               [else
-                (put-char out c)
-                (copy (+ i 1))]))))))))
 
 ;; The index after the atom at i (a string, #vu8(…), or up to a space
 ;; or a )).
@@ -181,7 +161,9 @@
  (lambda (width)
    (let ([outs (map (lambda (l) (pretty l width)) pass-lines)])
      (check-equal! (format "undo at width ~a" width) '()
-                   (filter (lambda (p) (not (string=? (car p) (undo (cdr p)))))
+                   (filter (lambda (p)
+                             (not (string=? (string-append (car p) "\n")
+                                            (undo-pretty (cdr p)))))
                            (map cons pass-lines outs)))
      (check-equal! (format "long lines are unbreakable at width ~a" width) '()
                    (filter (lambda (l) (and (> (width-without-closes l) width)

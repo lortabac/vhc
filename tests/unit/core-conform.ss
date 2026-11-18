@@ -9,7 +9,7 @@
         (only (vhc core read) read-fragment)
         (only (vhc core print) print-fragment)
         (only (vhc core text) diag->line format-version)
-        (only (ychr var) compound? term-functor term-args))
+        (only (tests core-util) term->datum))
 
 ;;; Small helpers
 
@@ -38,23 +38,6 @@
 
 ;; xs without its last item.
 (define (but-last xs) (reverse (cdr (reverse xs))))
-
-;; The value of a term as a datum: (tv (e "s1" "s2" "s3")), with the
-;; core__ prefix dropped. Lists stay lists. As in core-read.ss.
-(define (term->datum v)
-  (cond
-    [(compound? v)
-     (cons (strip (term-functor v)) (map term->datum (vector->list (term-args v))))]
-    [(pair? v) (map term->datum v)]
-    [(symbol? v) (strip v)]
-    [else v]))
-
-;; sym without its core__ prefix.
-(define (strip sym)
-  (let ([s (symbol->string sym)])
-    (if (starts-with? s "core__")
-        (string->symbol (substring s 6 (string-length s)))
-        sym)))
 
 ;; The diag lines of read-x on text, '() when it reads.
 (define (diags-of read-x text)

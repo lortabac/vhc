@@ -1,5 +1,6 @@
 ;;; Helpers for the Core fixture corpus (tests/core) and its golden
-;;; tests (tests/unit/export.ss). See tests/core/README.md.
+;;; tests (tests/unit/export.ss), and for the reader and printer tests
+;;; (term->datum, undo-pretty). See tests/core/README.md.
 (library (tests core-util)
   (export
     ;; Paths
@@ -13,8 +14,11 @@
     read-bytes golden-mismatch update-golden? write-golden! stray-goldens
     check-golden!
     ;; The CLI
-    vhc-core)
-  (import (chezscheme) (tests harness) (tests unit-util))
+    vhc-core
+    ;; Core terms and pretty text
+    term->datum undo-pretty)
+  (import (chezscheme) (tests harness) (tests unit-util)
+          (only (ychr var) compound? term-functor term-args))
 
   ;; The fixtures, the goldens, the output of a test run, and the
   ;; plugin library. All relative to the repo root.
@@ -329,4 +333,44 @@
          (let ([report (golden-mismatch golden output)])
            (when report
              (printf "~a vs ~a: ~a" golden output report))
-           (check! name (not report)))]))))
+           (check! name (not report)))])))
+
+  ;; sym without its core__ prefix.
+  (define (strip-core-prefix sym)
+    (let ([s (symbol->string sym)])
+      (if (starts-with? s "core__")
+          (string->symbol (substring s 6 (string-length s)))
+          sym)))
+
+  ;; The value of a term as a datum: (tv (l "a" 0)), with the core__
+  ;; prefix dropped. Lists stay lists.
+  (define (term->datum v)
+    (cond
+      [(compound? v)
+       (cons (strip-core-prefix (term-functor v))
+             (map term->datum (vector->list (term-args v))))]
+      [(pair? v) (map term->datum v)]
+      [(symbol? v) (strip-core-prefix v)]
+      [else v]))
+
+  ;; The pretty text back on one line per entry: a LF followed by
+  ;; spaces becomes one space. Other LFs stay.
+  (define (undo-pretty text)
+    (call-with-string-output-port
+     (lambda (out)
+       (let copy ([i 0])
+         (when (< i (string-length text))
+           (let ([c (string-ref text i)])
+             (cond
+               [(and (char=? c #\newline)
+                     (< (+ i 1) (string-length text))
+                     (char=? (string-ref text (+ i 1)) #\space))
+                (put-char out #\space)
+                (let skip-indent ([j (+ i 1)])
+                  (if (and (< j (string-length text))
+                           (char=? (string-ref text j) #\space))
+                      (skip-indent (+ j 1))
+                      (copy j)))]
+               [else
+                (put-char out c)
+                (copy (+ i 1))]))))))))

@@ -1,10 +1,11 @@
 {-# LANGUAGE DataKinds, GADTs, LinearTypes, RequiredTypeArguments #-}
-{-# LANGUAGE TypeFamilies, ImpredicativeTypes #-}
+{-# LANGUAGE TypeFamilies, ImpredicativeTypes, QuantifiedConstraints #-}
 -- Type forms and coercions: a rank-N argument, type literals, a
 -- promoted constructor, a GADT match, a newtype match, coerce through
 -- a Coercible dictionary, a linear arrow, a wildcard alternative, a
 -- type variable applied to a type, a visible forall, a cast in a type,
--- a forall type printed twice.
+-- a forall type printed twice, a quantified constraint (arrow cc), a
+-- multiplicity variable.
 module Types
   ( rankN
   , lits
@@ -22,6 +23,8 @@ module Types
   , K
   , idK
   , twoIds
+  , eqLift
+  , applyM
   ) where
 
 import Data.Coerce (Coercible, coerce)
@@ -93,3 +96,12 @@ idK x = x
 -- The same forall type twice: each copy has its own serials.
 twoIds :: (Maybe (forall a. a -> a), Maybe (forall a. a -> a))
 twoIds = (Just @(forall a. a -> a) id, Just @(forall a. a -> a) id)
+
+-- A quantified constraint: the dictionary binder's type has a
+-- constraint-to-constraint arrow (cc).
+eqLift :: (forall x. Eq x => Eq (t x)) => t Int -> t Int -> Bool
+eqLift a b = a == b
+
+-- A multiplicity variable: mult (tv m).
+applyM :: (a %m -> b) -> a %m -> b
+applyM g x = g x

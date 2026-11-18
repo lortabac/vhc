@@ -6,28 +6,12 @@
 (import (chezscheme) (tests harness) (vhc std)
         (vhc core read)
         (only (vhc core text) diag->line)
-        (only (ychr var) compound? term-functor term-args)
+        (only (tests core-util) term->datum)
         (vhc match)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:))
 
 ;;; Helpers
-
-;; The value of a term as a datum: (tv (l "a" 0)), with the core__
-;; prefix dropped. Lists stay lists.
-(define (term->datum v)
-  (cond
-    [(compound? v)
-     (cons (strip (term-functor v)) (map term->datum (vector->list (term-args v))))]
-    [(pair? v) (map term->datum v)]
-    [(symbol? v) (strip v)]
-    [else v]))
-
-(define (strip sym)
-  (let ([s (symbol->string sym)])
-    (if (and (> (string-length s) 6) (string=? (substring s 0 6) "core__"))
-        (string->symbol (substring s 6 (string-length s)))
-        sym)))
 
 ;; (ok DATUM) or the diag lines of read-x on text. Always gives a
 ;; value, so a check-equal! against it can't pass on an empty result.

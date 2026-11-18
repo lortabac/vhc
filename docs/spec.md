@@ -1203,9 +1203,10 @@ optimization level (GHC 9.14.1): `-fenable-rewrite-rules` (on at `-O1`)
 desugars list comprehensions and explicit lists into `build`/`foldr`
 form, `-fignore-interface-pragmas` (on at `-O0`) forces Wadler-style list
 comprehensions, `-fspecialise` (on at `-O1`) keeps `SPECIALISE` pragmas
-for imported functions, and `-fignore-asserts` (on at `-O1`) replaces
-`assert` by the identity and defines
-`__GLASGOW_HASKELL_ASSERTS_IGNORED__` for CPP. The plugin therefore runs
+for imported functions. `-fignore-asserts` (on at `-O1`) defines
+`__GLASGOW_HASKELL_ASSERTS_IGNORED__` for CPP. Without it, `assert` is
+desugared to `assertError`; with it, `assert` stays
+(`GHC.Internal.Base.assert`, the identity). The plugin therefore runs
 GHC at the level of the VHC mode under test (`ghc -O0`, `-O1` or
 `-O2`; GHC's own pipeline still runs after the export, at developer
 cost only).
@@ -2199,6 +2200,11 @@ BNDR ::= (id NAME TYPE REP INFO)      -- a value binder; INFO : opt(info)
 A binder whose GHC Id is a coercion variable (`isCoVar`: lambda
 binders of wrappers, alternative binders of GADT equalities, of
 `UnsafeRefl`, …) prints as `cobndr`, never as `id`.
+
+A binder's multiplicity (GHC's `idMult`) is not exported: neither the
+backend nor Lint checks linearity. For a lambda binder it equals the
+lambda's arrow multiplicity; for case, alternative and let binders it is
+in no exported type.
 
 `INFO` is `#f` when every fact is the default (no pragma, no stable
 unfolding), which is the case for almost every local binder. Rules are
@@ -4154,6 +4160,9 @@ milestones' "decided in Mx" items remain.
     `ghc-internal` or `base`. Open: a rule list on `info` for local
     binders, or the plugin dropping such pragmas, if user code needs
     them.
+15. **Binder multiplicities.** The format does not hold `idMult` of
+    binders (§6.1). If a later Lint level (M7) or the frontend needs
+    linearity, add a field.
 
 
 ## 15. Decision log
