@@ -1,0 +1,1 @@
+tests/core/sexp/fail/header-flags-both.vcore:2:20: error: the flag -fpedantic-bottoms is both ON and OFF

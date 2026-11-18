@@ -149,8 +149,10 @@
 
 (define fixtures (core-fixtures))
 
-(check! "corpus has Hello and Data"
-        (and (member "Hello" fixtures) (member "Data" fixtures) #t))
+(check! "corpus has Hello, Data, Flags, Boot and PatSyn"
+        (and (member "Hello" fixtures) (member "Data" fixtures)
+             (member "Flags" fixtures) (member "Boot" fixtures)
+             (member "PatSyn" fixtures) #t))
 
 (for-each
  (lambda (f)
@@ -207,6 +209,21 @@
      (check-golden! (string-append (cdr entry) ": " (car entry) " matches golden")
                     (car entry) (out-path (cdr entry) (car entry)))))
  owners)
+
+;; The reader on every output, in one bin/vhc-core run: each file is
+;; ok, so the plugin writes what the reader takes.
+(unless (null? owners)
+  (let* ([paths (map (lambda (entry) (out-path (cdr entry) (car entry))) owners)]
+         [args (apply string-append (map (lambda (p) (string-append " " p)) paths))])
+    (let-values ([(status out err) (vhc-core (string-append "check" args))])
+      (unless (and (= status 0) (string=? err ""))
+        (printf "bin/vhc-core check stderr:\n~a" err))
+      (check-equal! "bin/vhc-core check on every output: status 0" 0 status)
+      (check-equal! "bin/vhc-core check on every output: ok lines"
+                    (apply string-append
+                           (map (lambda (p) (string-append p ": ok\n")) paths))
+                    out)
+      (check-equal! "bin/vhc-core check on every output: no stderr" "" err))))
 
 ;; Goldens that no fixture produced. In an update run they are deleted,
 ;; but only if every fixture compiled: else the outputs are unknown.

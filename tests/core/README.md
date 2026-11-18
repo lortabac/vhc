@@ -10,7 +10,10 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   top-level `.hs` file fails the test, except dotfiles (editor lock
   files), which are skipped.
   Files in subdirectories (`hs/A/B.hs`) are helpers: they are compiled
-  only when a fixture imports them.
+  only when a fixture imports them. So is an `hs-boot` file
+  (`hs/Boot.hs-boot`): it writes no `.vcore`, and a `{-# SOURCE #-}`
+  import of it is a DEP. (The plugin's skip of hs-boot typechecks is
+  defensive: no fixture can show it.)
 - `golden/<unit>/<Module>.vcore`: the expected Core of module
   `<Module>` of unit `<unit>`. The unit is `main` unless the fixture
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
@@ -26,6 +29,15 @@ failures. If two fixtures give different Core for the same module, the
 test fails too (and no golden is written for that module): give the
 helper's users the same flags. If a fixture has a bad first line or
 GHC fails on it, that fixture fails and the others still run.
+
+Then it runs one `bin/vhc-core check` on every output (one file per
+module, the first fixture that wrote it). It wants exit 0, a
+`PATH: ok` line per file and nothing on stderr, and prints stderr if
+not. So every output must read back with the Core reader.
+
+The goldens hold the unit ids of the installed GHC, for example
+`(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another
+hash) changes them: regenerate.
 
 The output is in `build/test-core/out/<Fixture>/<unit>/<Module>.vcore`
 and the objects in `build/test-core/obj/<Fixture>/`. The test removes

@@ -11,7 +11,9 @@
     module-conflicts
     ;; Goldens
     read-bytes golden-mismatch update-golden? write-golden! stray-goldens
-    check-golden!)
+    check-golden!
+    ;; The CLI
+    vhc-core)
   (import (chezscheme) (tests harness) (tests unit-util))
 
   ;; The fixtures, the goldens, the output of a test run, and the
@@ -23,6 +25,11 @@
   (define export-dir "build/test-core")
 
   (define plugin-so "build/plugin/libvhc-export.so")
+
+  ;; Runs bin/vhc-core with args (a string). Returns the exit status,
+  ;; stdout and stderr.
+  (define (vhc-core args)
+    (run-capture (string-append (scheme-bin) " --script bin/vhc-core " args)))
 
   ;; The plugin's argument list for a fixture, in Haskell syntax.
   (define (plugin-options name)

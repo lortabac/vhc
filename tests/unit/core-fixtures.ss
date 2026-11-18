@@ -3,12 +3,7 @@
 ;;; each fail/ file status 1 and its .expected lines on stderr. Then one
 ;;; run on all the fail/ files, the exit 2 cases, and print and print
 ;;; --pretty on the pass/ files.
-(import (chezscheme) (tests harness) (tests unit-util))
-
-;; Runs bin/vhc-core with args (a string). Returns the exit status,
-;; stdout and stderr.
-(define (vhc-core args)
-  (run-capture (string-append (scheme-bin) " --script bin/vhc-core " args)))
+(import (chezscheme) (tests harness) (tests unit-util) (tests core-util))
 
 ;; The paths joined, each with a space before it.
 (define (join paths)

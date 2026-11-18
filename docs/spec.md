@@ -193,6 +193,8 @@ later: it must obey the corresponding flag. The assignment of each
 flag is checked against the pinned user's guide in M8; the rule decides
 new cases. Every flag of this table, and the `-O` level itself, can be
 set **per module** by an `OPTIONS_GHC` pragma, as in GHC (D113).
+The Core header (§6.1, Header) records exactly the flags named in the
+first two rows, on or off.
 
 ### Non-goals (for now)
 
@@ -2050,7 +2052,8 @@ names (Names, Rules): the NAME of a top-level `id` binder (of a
 `nonrec` entry or of a `def` in a `rec` entry) is an `e` name, and so
 are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
 binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
-`newtype`'s AXIOM, an `axiom`'s tycon) and an `fexport`'s NAME; every
+`newtype`'s AXIOM, an `axiom`'s tycon), an `fexport`'s NAME and an
+EXPORT's NAME; every
 other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
 `rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
 `TCB`, `CON` and `BRANCH` binders included) is an `l` name. And it
@@ -2058,7 +2061,9 @@ checks the file's layout: the format line is line 1 only, the header
 line 2 only, the entries come in the section order above (type
 declarations, axioms, `extid`s, `extdecl`s, bindings, `rule`s, `spec`s,
 `fexport`s, `fwrapper`s; the order inside a section is not checked),
-and `extid` and `extdecl` occur only when EXTERNALS is `#t`.
+and `extid` and `extdecl` occur only when EXTERNALS is `#t`. In the
+header, ON, OFF, the DEPs and the EXPORTs are strictly ascending by
+Header's keys, and no flag is both ON and OFF.
 
 **Variadic tails.** A production that ends in a bare `X …` (no
 parentheses around it) has a last field `list(X)`, and its items follow
@@ -2073,22 +2078,44 @@ Field kinds used below: `string`, `int`, `number`, `bool`,
 
 ```
 (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS)
-  UNIT, MODULE : string        -- GHC's unitString ("ghc-internal", "base", "main", …) and module name
+  UNIT, MODULE : string        -- GHC's unitString as the session sees it (Names, last bullet:
+                                  "ghc-internal", "base-4.22.0.0-2cc2", "main", …) and module name
   FLAGS   ::= (flags LEVEL (ON …) (OFF …))
-     LEVEL : int               -- 0, 1 or 2: the module's level after its OPTIONS_GHC pragmas (D113)
-     ON, OFF : string          -- the flags of §1.2's first two classes that are on / off, GHC's spelling
-                                  ("-funbox-strict-fields", …), sorted
+     LEVEL : int               -- 0, 1 or 2: the module's level after its OPTIONS_GHC pragmas (D113);
+                                  GHC 9.14.1 has no optLevel, so it is llvmOptLevel, which every -O sets
+     ON, OFF : string          -- the flags of the table below that are on / off, spelt -fNAME
+                                  with NAME from GHC's fFlags; no flag is in both
   DEP     ::= (dep UNIT MODULE)      -- a directly imported module of any unit (imp_mods of tcg_imports),
-                                     --   sorted by unit then module
-  EXPORT  ::= (export NS NAME)       -- one per exported Name, from mg_exports, sorted
-     NS   ::= nsvar | nsdata | nstc | nsfield
+                                     --   sorted by (unit, module)
+  EXPORT  ::= (export NS NAME)       -- one per exported Name (availNames of mg_exports), NAME an e name
+                                     --   of the Name's own module, sorted by (unit, module, occ, ns)
+     NS   ::= nsvar | nsdata | nstc | nsfield    -- from the occ's namespace; sorted in this order
   EXTERNALS : bool             -- #t when the externals section was written
 ```
 
-Only flags of the first two classes of §1.2 appear, every one of them,
-on or off: the backend reads the header, never a command line (D113).
-The list of flag names is fixed by the plugin (S03.T01) and copied
-into this table when it is known.
+ON, OFF, the DEPs and the EXPORTs are strictly ascending, strings by
+code point. Only the flags of the first two classes of §1.2 appear,
+every one of them, on or off: the backend reads the header, never a
+command line (D113). These are the flags:
+
+| Class (§1.2) | Flags |
+|---|---|
+| 1 | `-fenable-rewrite-rules`, `-fexpose-all-unfoldings`, `-fignore-asserts`, `-fignore-interface-pragmas`, `-fomit-interface-pragmas`, `-fpedantic-bottoms`, `-funbox-small-strict-fields`, `-funbox-strict-fields` |
+| 2 | `-fcross-module-specialise`, `-fspecialise`, `-fspecialise-aggressively`, `-fstrictness`, `-fworker-wrapper` |
+
+Other candidates stay in the third class until M8's per-flag check
+(D96): `-fexpose-overloaded-unfoldings`, `-fpolymorphic-specialisation`,
+`-fspecialise-incoherents`, `-fdicts-strict`, `-fcpr-anal`,
+`-fexcess-precision`. Adding one later changes goldens only, not the
+schema. `-fno-cse`, `-fno-full-laziness` and `-fno-state-hack` are not
+in the header.
+
+There is one EXPORT per distinct Name: a Name that `mg_exports` has
+twice (a pattern synonym exported as `T(P)` and as `pattern P`) gives
+one. Two exports can't have the same key yet. With
+DuplicateRecordFields two fields of one label are two Names with one
+`(export nsfield …)` key: the plugin rejects that module until S04
+settles it.
 
 #### Names
 
@@ -2123,9 +2150,11 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
   worker is the `Id` with the data constructor's name. The header's
   `export` entries carry the namespace, since there a name alone is
   ambiguous.
-- Wired-in units are written as GHC prints them (`ghc-internal`,
-  `ghc-prim`, `base`); other units as their full unit id; the
-  program's unit is `main`.
+- Units are GHC's `unitString` as the session sees it. Wired-in units
+  (`ghc-internal` and `rts` in GHC 9.14.1) appear under their wired
+  name, every other unit under its full unit id (`base-4.22.0.0-2cc2`
+  and `ghc-prim-0.13.1-60a4` with the installed GHC), the program's
+  unit as `main`.
 
 #### Representations
 

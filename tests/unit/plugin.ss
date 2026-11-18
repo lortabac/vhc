@@ -27,9 +27,36 @@
 (define (delete-if-there! path)
   (when (file-exists? path) (delete-file path)))
 
-;; The first datum in path.
-(define (read-first path)
-  (call-with-input-file path read))
+;; Every datum in path.
+(define (read-all path)
+  (call-with-input-file path
+    (lambda (p)
+      (let loop ([acc '()])
+        (let ([d (read p)])
+          (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
+
+;; The second datum in path: the header.
+(define (second-datum path)
+  (let ([ds (read-all path)])
+    (if (and (pair? ds) (pair? (cdr ds))) (cadr ds) 'no-header)))
+
+;; The lines joined, each with a LF after it.
+(define (lines . xs)
+  (apply string-append (map (lambda (x) (string-append x "\n")) xs)))
+
+;; The flags of a module compiled with no -O and no pragma: level 0,
+;; ON and OFF as GHC's -O0 sets them.
+(define o0-flags
+  (string-append
+   "(flags 0 (\"-fignore-interface-pragmas\" \"-fomit-interface-pragmas\")"
+   " (\"-fcross-module-specialise\" \"-fenable-rewrite-rules\""
+   " \"-fexpose-all-unfoldings\" \"-fignore-asserts\" \"-fpedantic-bottoms\""
+   " \"-fspecialise\" \"-fspecialise-aggressively\" \"-fstrictness\""
+   " \"-funbox-small-strict-fields\" \"-funbox-strict-fields\" \"-fworker-wrapper\"))"))
+
+;; The DEPs of a module that imports only the Prelude. The unit id is
+;; the installed GHC's.
+(define prelude-deps "((dep \"base-4.22.0.0-2cc2\" \"Prelude\"))")
 
 ;;; Output file
 
@@ -41,11 +68,13 @@
   (check-equal! "ghc with the plugin exits 0" 0 status))
 (check! "writes OUTDIR/main/Hello.vcore" (file-exists? vcore))
 (when (file-exists? vcore)
-  (let ([d (read-first vcore)])
-    (check! "reads as a list headed vhc-core"
-            (and (pair? d) (eq? (car d) 'vhc-core)))
-    (check-equal! "header datum" '(vhc-core 1 (module "main" "Hello")) d))
-  (check-equal! "one canonical line" "(vhc-core 1 (module \"main\" \"Hello\"))\n"
+  (check-equal! "two datums: format line and header" 2 (length (read-all vcore)))
+  ;; -c is one-shot mode; export.ss covers the store under --make.
+  (check-equal! "the whole file"
+                (lines "(vhc-core 1)"
+                       (string-append
+                        "(header \"main\" \"Hello\" " o0-flags " " prelude-deps
+                        " ((export nsvar (e \"main\" \"Hello\" \"greeting\"))) #f)"))
                 (slurp vcore)))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
 
@@ -71,6 +100,12 @@
               (ghc-run hello out-arg "-c -fforce-recomp -this-unit-id foo")])
   (check-equal! "-this-unit-id foo exits 0" 0 status))
 (check! "unit dir is the unit id" (file-exists? foo-vcore))
+(when (file-exists? foo-vcore)
+  (let ([h (second-datum foo-vcore)])
+    (check-equal! "-this-unit-id foo: UNIT" "foo" (and (pair? h) (cadr h)))
+    (check-equal! "-this-unit-id foo: the export is in unit foo"
+                  '((export nsvar (e "foo" "Hello" "greeting")))
+                  (and (pair? h) (list-ref h 5)))))
 
 (define dotted-vcore (string-append out "/main/A.B.vcore"))
 (delete-if-there! dotted-vcore)
@@ -78,8 +113,71 @@
   (check-equal! "A.B exits 0" 0 status))
 (check! "dotted module keeps its dots" (file-exists? dotted-vcore))
 (when (file-exists? dotted-vcore)
-  (check-equal! "A.B header" '(vhc-core 1 (module "main" "A.B"))
-                (read-first dotted-vcore)))
+  (let ([h (second-datum dotted-vcore)])
+    (check-equal! "A.B: MODULE" "A.B" (and (pair? h) (caddr h)))
+    (check-equal! "A.B: the export" '((export nsvar (e "main" "A.B" "b")))
+                  (and (pair? h) (list-ref h 5)))))
+
+;;; Flags
+
+;; One-shot mode reads OPTIONS_GHC too: -O1 on the command line, -O0
+;; in the pragma.
+(define flags-vcore (string-append out "/main/Flags.vcore"))
+(delete-if-there! flags-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run "tests/core/hs/Flags.hs" out-arg "-c -fforce-recomp -O1")])
+  (check-equal! "Flags -c -O1 exits 0" 0 status))
+(check! "Flags -c writes Flags.vcore" (file-exists? flags-vcore))
+(when (file-exists? flags-vcore)
+  (let ([flags (let ([h (second-datum flags-vcore)]) (and (pair? h) (list-ref h 3)))])
+    (check-equal! "Flags -c: level 0 from OPTIONS_GHC" 0
+                  (and (pair? flags) (cadr flags)))
+    (check! "Flags -c: -funbox-strict-fields is on"
+            (and (pair? flags) (member "-funbox-strict-fields" (caddr flags)) #t))))
+
+;;; --make -j2
+
+;; Two modules typechecked in parallel: each Core pass finds its own
+;; entry in the store.
+(define make-out (string-append out "/j2"))
+(system (string-append "rm -rf " make-out))
+(let-values ([(status stdout stderr)
+              (ghc-run (string-append hello " " dotted)
+                       (string-append "[\"" make-out "\"]")
+                       (string-append "--make -no-link -j2 -fforce-recomp -outputdir "
+                                      out "/obj-j2"))])
+  (check-equal! "--make -j2 exits 0" 0 status))
+(let ([hello-j2 (string-append make-out "/main/Hello.vcore")]
+      [dotted-j2 (string-append make-out "/main/A.B.vcore")])
+  (check-equal! "--make -j2: Hello's export"
+                '((export nsvar (e "main" "Hello" "greeting")))
+                (and (file-exists? hello-j2)
+                     (let ([h (second-datum hello-j2)])
+                       (and (pair? h) (list-ref h 5)))))
+  (check-equal! "--make -j2: A.B's export" '((export nsvar (e "main" "A.B" "b")))
+                (and (file-exists? dotted-j2)
+                     (let ([h (second-datum dotted-j2)])
+                       (and (pair? h) (list-ref h 5))))))
+
+;;; Sexp atoms
+
+;; The atoms no fixture writes yet, rendered by VHC.Export.Sexp in
+;; ghc -e. Strings keep their escapes.
+(let-values ([(status stdout stderr)
+              (run-capture
+               (string-append
+                (ghc-bin) " -package-env - -package ghc -package bytestring"
+                " -outputdir " out "/obj-sexp -e '"
+                "Data.ByteString.Builder.hPutBuilder System.IO.stdout (renderLine (List"
+                " [Bool True, absent, Rat (1/10), Rat (-3), Rat (-1/3),"
+                " Bytes (Data.ByteString.pack [0, 255]), Bytes Data.ByteString.empty,"
+                " Int (-7), Sym \"x\", Str \"a\\\"b\\n\\x7f\"]))"
+                "' plugin/src/VHC/Export/Sexp.hs"))])
+  (check-equal! "Sexp atoms: ghc -e exits 0" 0 status)
+  (unless (= status 0) (printf "ghc -e stderr:\n~a" stderr))
+  (check-equal! "Sexp atoms: rendered"
+                "(#t #f 1/10 -3 -1/3 #vu8(0 255) #vu8() -7 x \"a\\\"b\\n\\x7f;\")\n"
+                stdout))
 
 ;;; Bad options
 

@@ -1,1 +1,2 @@
-(vhc-core 1 (module "main" "Data"))
+(vhc-core 1)
+(header "main" "Data" (flags 1 ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fignore-asserts" "-fspecialise" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper") ("-fexpose-all-unfoldings" "-fignore-interface-pragmas" "-fomit-interface-pragmas" "-fpedantic-bottoms" "-fspecialise-aggressively" "-funbox-strict-fields")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsdata (e "main" "Data" "Empty")) (export nsdata (e "main" "Data" "Rect")) (export nstc (e "main" "Data" "Shape")) (export nsdata (e "main" "Data" "Square")) (export nsvar (e "main" "Data" "area"))) #f)

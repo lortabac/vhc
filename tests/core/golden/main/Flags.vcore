@@ -1,0 +1,2 @@
+(vhc-core 1)
+(header "main" "Flags" (flags 0 ("-fignore-interface-pragmas" "-fomit-interface-pragmas" "-funbox-strict-fields") ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fexpose-all-unfoldings" "-fignore-asserts" "-fpedantic-bottoms" "-fspecialise" "-fspecialise-aggressively" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsvar (e "main" "Flags" "f"))) #f)

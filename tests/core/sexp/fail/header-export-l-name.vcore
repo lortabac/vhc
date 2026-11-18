@@ -1,0 +1,2 @@
+(vhc-core 1)
+(header "main" "M" (flags 0 () ()) () ((export nsvar (l "f" 0))) #f)

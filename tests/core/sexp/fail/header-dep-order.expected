@@ -1,0 +1,1 @@
+tests/core/sexp/fail/header-dep-order.vcore:2:59: error: the DEPs must be strictly ascending by (unit, module)
