@@ -4,6 +4,8 @@ module VHC.Export.Expr
   ( convertBinds
   ) where
 
+import Control.Monad (when)
+
 import GHC.Core
   ( Alt (..)
   , AltCon (..)
@@ -28,7 +30,14 @@ import GHC.Types.Basic
   , InlineSpec (..)
   , RuleMatchInfo (..)
   )
-import GHC.Types.Id (idHasRules, idInlinePragma, idType, isFCallId, realIdUnfolding)
+import GHC.Types.Id
+  ( idHasRules
+  , idInlinePragma
+  , idType
+  , isFCallId
+  , isJoinId
+  , realIdUnfolding
+  )
 import GHC.Types.Literal (LitNumType (..), Literal (..))
 import GHC.Types.Name (nameModule_maybe)
 import GHC.Types.Var (Var, isCoVar, isTyVar, varName)
@@ -40,6 +49,7 @@ import VHC.Export.Conv
   , Env (envTop)
   , bind
   , convError
+  , countJoin
   , freshKey
   , liftEither
   , lookupLocal
@@ -118,16 +128,43 @@ not ours) if a var in a local binder's IdInfo is out of scope; local
 stable unfoldings and rules are plugin errors anyway.
 -}
 
+{- Note [Join points demoted]
+
+Desugared Core has join points. The desugarer ends with the simple
+optimiser (simpleOptPgm), and its joinPointBinding_maybe
+(GHC/Core/SimpleOpt.hs) turns a tail-called let into a join point.
+It marks rec groups too (joinPointBindings_maybe), and nullary lets.
+Our Core has no join construct (D91, spec 7.3). So a join binder
+prints as an ordinary nonrec or rec binder, and a jump as an ordinary
+app or var. There is nothing to do but count them: idBndr counts each
+join binder, for the verbose option. Lowering finds join points again.
+
+A demoted let is always valid Core. joinPointBinding_maybe only marks
+lets that are already there, so demotion gives back a let GHC had.
+The eta-expansion in joinPointBinding_maybe only makes the lambdas
+explicit. So we never make an unlifted let that Core forbids:
+- A nullary join point of unlifted type comes from an unlifted let in
+  the source. The desugarer keeps such a let only when its rhs is ok
+  for speculation (needsCaseBinding), else it makes a case. So the
+  demoted let is a valid unlifted let (spec 6.1, Lint 1).
+- The desugarer's failure points take a (# #) argument (mkFailurePair,
+  GHC/HsToCore/Utils.hs), so they are functions, never nullary.
+-}
+
 -- | Removes every tick (Note [Ticks and type lets]).
 dropTicks :: CoreExpr -> CoreExpr
 dropTicks = stripTicksE (const True)
 
 -- | The bindings section: one entry per binding of mg_binds, in order.
-convertBinds :: TopNames -> [CoreBind] -> Either String [Core.Bind]
-convertBinds top = traverse (convertBind top)
+-- Also returns the number of join points demoted in the module.
+convertBinds :: TopNames -> [CoreBind] -> Either String ([Core.Bind], Int)
+convertBinds top binds = do
+  rs <- traverse (convertBind top) binds
+  pure (map fst rs, sum (map snd rs))
 
--- | One top-level binding. Keys start at 0 per entry.
-convertBind :: TopNames -> CoreBind -> Either String Core.Bind
+-- | One top-level binding and its join count. Keys start at 0 per
+-- entry.
+convertBind :: TopNames -> CoreBind -> Either String (Core.Bind, Int)
 convertBind top (NonRec v rhs) = do
   occ <- topOcc top v
   runConv $ do
@@ -159,9 +196,11 @@ topBndr env v = case lookupTop (envTop env) v of
 
 -- | An id binder with the given name. Messages name a local binder
 -- after the top-level one ("TOP: LOCAL: …"); a top-level binder is
--- named once, by convError.
+-- named once, by convError. A join binder is counted
+-- (Note [Join points demoted]).
 idBndr :: Env -> Core.Name -> Var -> Conv Core.Bndr
 idBndr env n v = do
+  when (isJoinId v) countJoin
   t <- convertType env (idType v)
   rep <- either failBndr pure (repOfType (idType v))
   info <- convertInfo failBndr v

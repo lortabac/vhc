@@ -1,9 +1,11 @@
--- | The conversion monad: a counter for binder keys and an error. The
--- scope is passed by hand, in an Env.
+-- | The conversion monad: a counter for binder keys, a count of the
+-- join points demoted, and an error. The scope is passed by hand, in
+-- an Env.
 module VHC.Export.Conv
   ( Conv
   , runConv
   , freshKey
+  , countJoin
   , Env (..)
   , topEnv
   , bind
@@ -18,35 +20,49 @@ import GHC.Types.Var.Env (VarEnv, emptyVarEnv, extendVarEnv, lookupVarEnv)
 import VHC.Export.Core (Key)
 import VHC.Export.Names (TopNames)
 
--- | State: the next key. Keys only have to be distinct in an entry.
-newtype Conv a = Conv (Int -> Either String (a, Int))
+-- | State: the next key and the join count. Keys only have to be
+-- distinct in an entry.
+newtype Conv a = Conv (St -> Either String (a, St))
+
+-- | The state of a run.
+data St = St
+  { stKey :: Key
+  , stJoins :: Int
+  }
 
 -- | Functor by hand: no transformers.
 instance Functor Conv where
-  fmap f (Conv g) = Conv (\n -> fmap (\(a, n') -> (f a, n')) (g n))
+  fmap f (Conv g) = Conv (\st -> fmap (\(a, st') -> (f a, st')) (g st))
 
 -- | Applicative by hand.
 instance Applicative Conv where
-  pure a = Conv (\n -> Right (a, n))
-  Conv f <*> Conv g = Conv $ \n -> do
-    (h, n1) <- f n
-    (a, n2) <- g n1
-    pure (h a, n2)
+  pure a = Conv (\st -> Right (a, st))
+  Conv f <*> Conv g = Conv $ \st -> do
+    (h, st1) <- f st
+    (a, st2) <- g st1
+    pure (h a, st2)
 
 -- | Monad by hand.
 instance Monad Conv where
-  Conv g >>= k = Conv $ \n -> do
-    (a, n1) <- g n
+  Conv g >>= k = Conv $ \st -> do
+    (a, st1) <- g st
     let Conv h = k a
-    h n1
+    h st1
 
 -- | Runs a conversion with keys from 0. One run per top-level entry.
-runConv :: Conv a -> Either String a
-runConv (Conv g) = fst <$> g 0
+-- Also returns the number of join points it demoted.
+runConv :: Conv a -> Either String (a, Int)
+runConv (Conv g) = do
+  (a, st) <- g (St {stKey = 0, stJoins = 0})
+  pure (a, stJoins st)
 
 -- | A new binder key.
 freshKey :: Conv Key
-freshKey = Conv (\n -> Right (n, n + 1))
+freshKey = Conv (\st -> Right (stKey st, st {stKey = stKey st + 1}))
+
+-- | Counts one demoted join point.
+countJoin :: Conv ()
+countJoin = Conv (\st -> Right ((), st {stJoins = stJoins st + 1}))
 
 -- | What a conversion sees: the top-level names, the local scope, and
 -- the occ of the top-level binder being converted, for messages.

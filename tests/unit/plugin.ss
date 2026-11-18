@@ -270,6 +270,43 @@
  '(("Names" "nested" "shadow")
    ("Case" "nested" "hello" "absurd" "curried" "square")))
 
+;;; Join points
+
+;; Join points are demoted to plain lets and letrecs (spec 7.3). With
+;; verbose the plugin says how many on stderr; without it, stderr is
+;; empty. join-total is what GHC's -ddump-ds says for Join.hs
+;; ("joins: 7/7").
+(define join-source "tests/core/hs/Join.hs")
+(define join-prefix "vhc-export: Join: ")
+(define join-suffix " join points demoted")
+(define join-total 7)
+
+;; The N of the verbose line in stderr, or #f.
+(define (join-count stderr)
+  (let ([line (find (lambda (text) (starts-with? text join-prefix))
+                    (split-lines stderr))])
+    (and line
+         (let ([len (string-length line)]
+               [pre-len (string-length join-prefix)]
+               [suf-len (string-length join-suffix)])
+           (and (>= len (+ pre-len suf-len))
+                (string=? (substring line (- len suf-len) len) join-suffix)
+                (string->number (substring line pre-len (- len suf-len))))))))
+
+(let-values ([(status stdout stderr)
+              (ghc-run join-source (string-append "[\"" out "\",\"verbose\"]")
+                       "-c -fforce-recomp -O1")])
+  (check-equal! "Join verbose: exits 0" 0 status)
+  (let ([count (join-count stderr)])
+    (check! "Join verbose: says how many join points" (number? count))
+    (unless (number? count) (printf "Join stderr:\n~a" stderr))
+    (check-equal! "Join verbose: as many as GHC says" join-total count)))
+
+(let-values ([(status stdout stderr)
+              (ghc-run join-source out-arg "-c -fforce-recomp -O1")])
+  (check-equal! "Join: exits 0" 0 status)
+  (check-equal! "Join: no verbose, nothing on stderr" "" stderr))
+
 ;;; Plugin errors
 
 ;; Pragmas, rules and foreign calls are not exported yet, and VecRep
@@ -364,6 +401,14 @@
   (check! "unknown option fails" (not (= 0 status)))
   (check! "unknown option says which"
           (contains? stderr "vhc-export: unknown option: frob")))
+
+(let-values ([(status stdout stderr)
+              (run-capture
+               (ghc-command hello (string-append "[\"" out "\",\"verbose\",\"verbose\"]")
+                            "-c -fforce-recomp"))])
+  (check! "verbose twice fails" (not (= 0 status)))
+  (check! "verbose twice says so"
+          (contains? stderr "vhc-export: duplicate option: verbose")))
 
 ;;; Pass order
 
