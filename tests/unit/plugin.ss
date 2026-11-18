@@ -194,31 +194,59 @@
     ("det2" . "-dinitial-unique=7777 -dunique-increment=13")
     ("det3" . "-dinitial-unique=16777215 -dunique-increment=-1")))
 
+;; The mode and flags of a determinism run, before its own flags.
+;; --make, so a fixture can import a helper (Families imports Fam.Base).
+(define det-mode "--make -no-link -itests/core/hs -O1 -fforce-recomp ")
+
+;; The .vcore files of the store at root, as sorted "UNIT/FILE" paths.
+(define (store-files root)
+  (define (vcore? f)
+    (let ([n (string-length f)])
+      (and (> n 6) (string=? (substring f (- n 6) n) ".vcore"))))
+  (define (unit-files unit)
+    (map (lambda (f) (string-append unit "/" f))
+         (filter vcore? (directory-list (string-append root "/" unit)))))
+  (if (file-directory? root)
+      (list-sort string<? (apply append (map unit-files (directory-list root))))
+      '()))
+
+;; Each fixture gets its own store per run, so every .vcore it writes
+;; (helpers too) is compared with det1's.
 (for-each
  (lambda (name)
-   ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+   ;; Compiles name into OUT/dir/name with flags. Returns the store.
    (define (run dir flags)
-     (let-values ([(status stdout stderr)
-                   (ghc-run (string-append "tests/core/hs/" name ".hs")
-                            (string-append "[\"" out "/" dir "\"]")
-                            (string-append "-c -O1 -fforce-recomp " flags))])
-       (check-equal! (string-append name " " dir ": exits 0") 0 status)
-       (string-append out "/" dir "/main/" name ".vcore")))
-   (let ([paths (map (lambda (r) (run (car r) (cdr r))) unique-runs)])
+     (let ([store (string-append out "/" dir "/" name)])
+       (let-values ([(status stdout stderr)
+                     (ghc-run (string-append "tests/core/hs/" name ".hs")
+                              (string-append "[\"" store "\"]")
+                              (string-append det-mode flags))])
+         (check-equal! (string-append name " " dir ": exits 0") 0 status)
+         store)))
+   (let* ([stores (map (lambda (r) (run (car r) (cdr r))) unique-runs)]
+          [files (store-files (car stores))]
+          [main (string-append "main/" name ".vcore")])
      (for-each
-      (lambda (r path)
+      (lambda (r store)
         (check! (string-append name " " (car r) ": writes the .vcore")
-                (file-exists? path)))
-      unique-runs paths)
-     (when (andmap file-exists? paths)
-       (for-each
-        (lambda (r path)
-          (check-equal! (string-append name " " (car r) ": same bytes as det1")
-                        (slurp (car paths))
-                        (slurp path)))
-        (cdr unique-runs) (cdr paths)))))
+                (file-exists? (string-append store "/" main))))
+      unique-runs stores)
+     (for-each
+      (lambda (r store)
+        (check-equal! (string-append name " " (car r) ": same files as det1")
+                      files (store-files store))
+        (for-each
+         (lambda (f)
+           (let ([path (string-append store "/" f)])
+             (when (file-exists? path)
+               (check-equal! (string-append name " " (car r) ": " f
+                                            ": same bytes as det1")
+                             (slurp (string-append (car stores) "/" f))
+                             (slurp path)))))
+         files))
+      (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict"))
+   "DeclsStrict" "Families"))
 
 ;;; Ticks
 

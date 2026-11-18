@@ -26,12 +26,7 @@ moduleFile dflags info guts = do
   -- check.
   top <- topNames (mg_module guts) (mg_binds guts)
   header <- moduleHeader dflags info guts
-  -- This also covers the data-instance tycons that convertTyCons
-  -- skips.
-  case mg_fam_insts guts of
-    [] -> pure ()
-    _ -> Left "type and data family instances are not exported yet"
-  (decls, axioms) <- convertTyCons (mg_tcs guts)
+  (decls, axioms) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
   (binds, joins) <- convertBinds top (mg_binds guts)
   -- M1/S04.T03: rule entries. Rules whose head is a binder of this
   -- module are in its IdInfo (convertInfo checks them); these are the

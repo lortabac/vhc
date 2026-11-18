@@ -1987,15 +1987,17 @@ that does not appear here is a plugin error, never silently dropped
 - UTF-8, LF line ends, no byte order mark. A file is a sequence of
   **entries**, one per line, in this order: the format line, the
   header, the type declarations (the tycons of `mg_tcs` in that order,
-  each class followed by its associated families, synonyms skipped;
-  then the tycons of data instances, in `mg_fam_insts` order; then the
-  axioms: of the newtypes and closed families above, in the same
-  order, then of `mg_fam_insts`), the externals (`extid` entries
-  then `extdecl` entries, each sorted by (unit, module, occ)), the bindings
-  (`mg_binds` order, after the implicit bindings materialized by the
-  plugin, which come first), the rules (those on the module's
-  binders, in `mg_binds` order and, for one binder, in `idCoreRules`
-  order; then those of `mg_rules`), the
+  which is GHC's: declaration groups, last first; each class followed
+  by its associated families; synonyms and data-instance tycons are
+  skipped; then the tycons of data instances, in `mg_fam_insts` order;
+  then the axioms: of the newtypes, newtype instances (their own
+  `N:R:…` axiom) and closed families above, in the same order, then
+  one per `mg_fam_insts` entry (`fi_axiom`, data instances too)), the
+  externals (`extid` entries then `extdecl` entries, each sorted by
+  (unit, module, occ)), the bindings (`mg_binds` order, after the
+  implicit bindings materialized by the plugin, which come first), the
+  rules (those on the module's binders, in `mg_binds` order and, for
+  one binder, in `idCoreRules` order; then those of `mg_rules`), the
   `spec` requests, the foreign exports (the `fexport` entries, then
   the `fwrapper` entries, each in `tcg_fords` order).
 - The format line is `(vhc-core 1)`. `1` is the format version; a
@@ -2356,7 +2358,7 @@ line.
 
 ```
 DECL ::= (data NAME (TCB …) KIND (CON …))           -- a data type, a data instance (R:…), a boxed tuple
-       | (newtype NAME (TCB …) KIND CON AXIOM)       -- AXIOM : NAME of its coercion axiom
+       | (newtype NAME (TCB …) KIND CON AXIOM)       -- a newtype, a newtype instance (R:…); AXIOM : NAME of its coercion axiom
        | (class NAME (TCB …) KIND NSC CON UNARY)     -- the dictionary type: NSC : int superclass fields come first in CON;
                                                      --   UNARY : bool, #t for a unary class (isUnaryClassTyCon)
        | (family NAME (TCB …) KIND)                  -- a type or data family
@@ -2433,10 +2435,26 @@ Tuples and `prim`:
   with no REP: a plugin error, naming the type, the constructor and
   the field (§14).
 
+Families and data instances:
+- `family` covers open, closed and data families, and associated ones
+  (printed right after their class). A closed family with no
+  equations (GHC has none) and a built-in family
+  (`BuiltInSynFamTyCon`: the TypeNats/TypeLits families, `MultMul`;
+  GHC does its reductions itself) have no axiom; an open or data
+  family never has one (its instances do).
+- A data or newtype instance is a `data`/`newtype` named `R:…` (the
+  rep tycon), with the rep tycon's `TCB`s. Its `CON`'s result type is
+  the family application (`dcOrigResTy`, `D Int`), while the worker
+  returns `R:…`. Every such `CON` has a WRAPPER: it casts by the
+  instance axiom.
+- An axiom's tycon is the family for an instance axiom (`D:R:…`), and
+  the rep tycon for a newtype instance's own `N:R:…` axiom.
+
 Not exported, as they only matter for typechecking: a datatype
 context (`tyConStupidTheta`, DatatypeContexts; the wrapper drops its
 dictionaries), roles, functional dependencies, `CTYPE`, `MINIMAL`,
-default-method info and injectivity.
+default-method info, injectivity and associated type defaults (an
+instance that uses one has its own `mg_fam_insts` entry).
 
 Two constructors of a module with one `e` name are a plugin error.
 Only a `type data` constructor can clash this way: it lives in the type

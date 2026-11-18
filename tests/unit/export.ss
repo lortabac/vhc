@@ -150,8 +150,8 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Flags"
-                "Hello" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
+              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Families"
+                "Flags" "Hello" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
                 "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
@@ -287,6 +287,30 @@
                                   (and (starts-with? line "(class ")
                                        (ends-with? line " #t)")))
                                 (split-lines decls)))))
+
+;;; Families
+
+;; The line after the first one that starts with prefix, or #f.
+(define (line-after lines prefix)
+  (cond
+    [(or (null? lines) (null? (cdr lines))) #f]
+    [(starts-with? (car lines) prefix) (cadr lines)]
+    [else (line-after (cdr lines) prefix)]))
+
+;; Container's associated families come right after it. Same's second
+;; branch is incompatible with the first. Never has no equations, so
+;; no axiom.
+(let* ([lines (split-lines (mode-text "Families"))]
+       [item (line-after lines "(class (e \"main\" \"Families\" \"Container\")")])
+  (check! "Families: has the output" (pair? lines))
+  (check! "Families: Item after Container"
+          (and item (starts-with? item "(family (e \"main\" \"Families\" \"Item\")")))
+  (check! "Families: a branch with incomps (0)"
+          (exists (lambda (l) (and (starts-with? l "(axiom ") (contains? l " (0))")))
+                  lines))
+  (check! "Families: no axiom for Never"
+          (not (exists (lambda (l) (contains? l "\"Families\" \"D:R:Never"))
+                       lines))))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

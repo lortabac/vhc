@@ -5,8 +5,9 @@ module VHC.Export.Decl
   ) where
 
 import Control.Monad (foldM_, unless, when)
+import Data.Foldable (traverse_)
 import Data.List (findIndex, zipWith5)
-import Data.Maybe (catMaybes, isJust)
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import qualified Data.Set as Set
 
@@ -41,6 +42,7 @@ import GHC.Core.DataCon
   , dataConWrapId_maybe
   , isMarkedStrict
   )
+import GHC.Core.FamInstEnv (FamFlavor (..), FamInst (..))
 import GHC.Core.TyCo.Compare (eqTypes)
 import GHC.Core.TyCo.Rep (Scaled (..), mkTyVarTys)
 import GHC.Core.TyCo.Subst
@@ -67,6 +69,7 @@ import GHC.Core.TyCon
   , isUnboxedTupleTyCon
   , newTyConCo
   , tyConBinders
+  , tyConFamilyCoercion_maybe
   , tyConClass_maybe
   , tyConName
   , tyConResKind
@@ -75,6 +78,7 @@ import GHC.Core.Type (unrestricted)
 import GHC.Data.FastString (unpackFS)
 import GHC.Types.FieldLabel (flLabel)
 import GHC.Types.Name (nameOccName)
+import GHC.Types.Name.Set (elemNameSet, mkNameSet)
 import GHC.Types.Var (Var, VarBndr (..), binderVars, varName)
 import GHC.Types.Var.Env (mkInScopeSet)
 import GHC.Types.Var.Set (mkVarSet)
@@ -125,15 +129,86 @@ unrestricted (as the worker takes them), and the bangs then line up.
 The REPARGs are GHC's as they are: the superclasses, then the methods.
 -}
 
--- | The declarations, in mg_tcs order, and then their axioms, in the
--- same order (spec 6.1, Files). Synonyms and data-instance tycons give
--- nothing. Two constructors with one e name are an error.
-convertTyCons :: [TyCon] -> Either String ([Core.Decl], [Core.Decl])
-convertTyCons tcs = do
-  rs <- traverse convertTyCon tcs
-  let decls = catMaybes (map fst rs)
+{- Note [Families and data instances]
+
+What GHC 9.14.1 gives the plugin, and what we print:
+
+- An associated family is not in mg_tcs: addTyConsToGblEnv adds it as
+  an implicit thing, which does not extend tcg_tcs (GHC/Tc/Utils/Env.hs
+  487-494, GHC/Tc/TyCl/Utils.hs 761-769). GHC's interface nests it in
+  the class. We print classATs, in their order, right after the class.
+- A data or newtype instance's rep tycon (R:...) is in mg_tcs
+  (addFamInsts, GHC/Tc/TyCl/Instance.hs 445-458) and its FamInst is in
+  mg_fam_insts, with DataFamilyInst rep_tc. The mg_tcs pass skips it;
+  we print it after that pass, in mg_fam_insts order. That is the order
+  GHC typechecks the instances in; no uniques.
+- The FamInst's axiom (D:R:...0, about the family) is the rep tycon's
+  tyConFamilyCoercion_maybe. We print it once, with the other
+  mg_fam_insts axioms.
+- A newtype instance has two axioms: its own N:R:... (about the rep
+  tycon, the newtype's axiom) and the D:R:... one. The N:R: one goes
+  with the declarations' axioms.
+- An empty closed family has no axiom: ClosedSynFamilyTyCon Nothing
+  (GHC/Tc/TyCl.hs 3408-3409). We print the family and no axiom.
+- A built-in family (BuiltInSynFamTyCon: the TypeNats/TypeLits
+  arithmetic, MultMul) is wired in, so tcTyClDecl takes GHC's tycon
+  (GHC/Tc/TyCl.hs 2935). It has no axiom: GHC does the reductions
+  itself. We print `family` and no axiom.
+- An abstract closed family is only allowed in hs-boot and hsig files
+  (GHC/Tc/TyCl.hs 4946), which the plugin skips. So it is an internal
+  error here.
+- An associated type default (ATI _ (Just _)) is not printed. An
+  instance that uses it gets its own FamInst (tcATDefault,
+  GHC/Tc/TyCl/Class.hs 488-515), in the instance's module.
+-}
+
+-- | The declarations and then their axioms (spec 6.1, Files). The
+-- declarations: mg_tcs in order, each class followed by its
+-- associated families, then the data-instance tycons in mg_fam_insts
+-- order. The axioms: those of the declarations, in the same order,
+-- then one per FamInst. Synonyms give nothing. A tycon printed twice
+-- and two constructors with one e name are errors.
+convertTyCons :: [TyCon] -> [FamInst] -> Either String ([Core.Decl], [Core.Decl])
+convertTyCons tcs fis = do
+  let reps = [rc | FamInst {fi_flavor = DataFamilyInst rc} <- fis]
+      repSet = mkNameSet (map tyConName reps)
+      tcSet = mkNameSet (map tyConName tcs)
+  case filter (not . inSet repSet) (filter isFamInstTyCon tcs) of
+    (tc : _) ->
+      internal tc "a data-instance type constructor with no family instance"
+    [] -> pure ()
+  case filter (not . inSet tcSet) reps of
+    (rc : _) ->
+      internal rc "a family instance whose type constructor is not among the module's"
+    [] -> pure ()
+  traverse_ sameAxiom fis
+  own <- concat <$> traverse convertTyCon tcs
+  repDs <- traverse convertRep reps
+  let ds = own ++ repDs
+      decls = map fst ds
+  foldM_ (distinctDecl "a type constructor") Set.empty decls
   foldM_ distinctCon Set.empty (concatMap conNames decls)
-  pure (decls, concatMap snd rs)
+  instAxs <- traverse (convertAxiom . fi_axiom) fis
+  let axioms = concatMap snd ds ++ instAxs
+  foldM_ (distinctDecl "an axiom") Set.empty axioms
+  pure (decls, axioms)
+  where
+    inSet set tc = elemNameSet (tyConName tc) set
+    internal tc what = Left (tcOcc tc ++ ": internal: " ++ what)
+    convertRep rc
+      | isAlgTyCon rc && isFamInstTyCon rc = convertAlg rc
+      | otherwise = internal rc "a data instance that is not a data type"
+    -- A guard: a data instance's FamInst axiom is its rep tycon's.
+    sameAxiom fi = case fi_flavor fi of
+      DataFamilyInst rc
+        | fmap coAxiomName (tyConFamilyCoercion_maybe rc)
+            /= Just (coAxiomName (fi_axiom fi)) ->
+            internal rc "a data instance whose axiom is not its family instance's"
+      _ -> pure ()
+
+-- | The occ of a tycon, for messages.
+tcOcc :: TyCon -> String
+tcOcc = occString . nameOccName . tyConName
 
 -- | The e names of a declaration's constructors.
 conNames :: Core.Decl -> [Core.Name]
@@ -148,6 +223,27 @@ conNames d = case d of
 -- | An e name as (unit, module, occ).
 type Key3 = (String, String, String)
 
+-- | Adds a declaration's NAME to the set. A tycon reached twice (by
+-- mg_tcs, classATs and mg_fam_insts) or an axiom printed twice is an
+-- internal error. what says which ("a type constructor").
+distinctDecl :: String -> Set Key3 -> Core.Decl -> Either String (Set Key3)
+distinctDecl what seen d = case declName d of
+  Core.E u m occ
+    | Set.member (u, m, occ) seen ->
+        Left (occ ++ ": internal: " ++ what ++ " printed twice")
+    | otherwise -> Right (Set.insert (u, m, occ) seen)
+  Core.L occ _ -> Left (occ ++ ": internal: " ++ what ++ " with a local name")
+
+-- | The NAME of a declaration.
+declName :: Core.Decl -> Core.Name
+declName d = case d of
+  Core.Data n _ _ _ -> n
+  Core.Newtype n _ _ _ _ -> n
+  Core.Class n _ _ _ _ _ -> n
+  Core.Family n _ _ -> n
+  Core.Prim n _ _ -> n
+  Core.Axiom n _ _ _ -> n
+
 -- | Adds a constructor's name to the set. A type data constructor is
 -- in the type namespace, so it can have the name of a data
 -- constructor of the module: both would print as one e name.
@@ -158,61 +254,77 @@ distinctCon seen (Core.E u m occ)
 distinctCon _ (Core.L occ _) =
   Left ("internal: a constructor with a local name: " ++ occ)
 
--- | One tycon: its declaration, if it has one, and its axioms.
-convertTyCon :: TyCon -> Either String (Maybe Core.Decl, [Core.Decl])
+-- | One tycon of mg_tcs: its declarations, each with its axioms. A
+-- class comes with its associated families. Synonyms and data-instance
+-- tycons give none (Note [Families and data instances]).
+convertTyCon :: TyCon -> Either String [(Core.Decl, [Core.Decl])]
 convertTyCon tc
-  | isTypeSynonymTyCon tc = pure (Nothing, [])
-  -- Printed from mg_fam_insts, which VHC.Export.Module refuses for
-  -- now.
-  | isFamInstTyCon tc = pure (Nothing, [])
+  | isTypeSynonymTyCon tc = pure []
+  | isFamInstTyCon tc = pure []
   | isUnboxedTupleTyCon tc || isUnboxedSumTyCon tc || isPrimTyCon tc =
-      decl (prim <$> header)
-  | Just cls <- tyConClass_maybe tc = decl (convertClass env tc cls)
+      one (decl (prim <$> header))
+  | Just cls <- tyConClass_maybe tc = do
+      d <- decl (convertClass env tc cls)
+      ats <- concat <$> traverse convertTyCon (classATs cls)
+      pure (d : ats)
   | Just flav <- famTyConFlav_maybe tc = case flav of
-      DataFamilyTyCon _ -> decl (family <$> header)
-      OpenSynFamilyTyCon -> decl (family <$> header)
+      DataFamilyTyCon _ -> one (decl (family <$> header))
+      OpenSynFamilyTyCon -> one (decl (family <$> header))
       ClosedSynFamilyTyCon (Just ax) -> do
-        d <- decl (family <$> header)
+        (d, _) <- decl (family <$> header)
         a <- convertAxiom ax
-        pure (fst d, [a])
-      ClosedSynFamilyTyCon Nothing -> failTc "a closed family with no equations"
-      AbstractClosedSynFamilyTyCon -> failTc "an abstract closed family"
-      BuiltInSynFamTyCon _ -> failTc "a built-in type family"
-  | isAlgTyCon tc = case algTyConRhs tc of
-      DataTyCon {data_cons = cons, is_type_data = typeData} -> do
-        when typeData $
-          case filter (isJust . dataConWrapId_maybe) cons of
-            (dc : _) ->
-              Left (occ ++ ": internal: a type data constructor with a wrapper: "
-                      ++ conOcc dc)
-            [] -> pure ()
-        decl (convertData env tc cons)
-      TupleTyCon {data_con = dc} -> decl (convertData env tc [dc])
-      NewTyCon {data_con = dc} -> do
-        let ax = newTyConCo tc
-        axName <- inTc (externalName (coAxiomName ax))
-        d <- decl $ do
-          (env', n, tcbs, k) <- header
-          con <- convertCon env' tc dc
-          pure (Core.Newtype n tcbs k con axName)
-        a <- convertAxiom ax
-        pure (fst d, [a])
-      SumTyCon {} -> internal "an unboxed sum that is not an unboxed sum tycon"
-      UnaryClassTyCon {} -> internal "a unary class tycon with no class"
-      AbstractTyCon -> failTc "an abstract type constructor"
-  | otherwise = failTc "a type constructor of an unsupported form"
+        pure [(d, [a])]
+      ClosedSynFamilyTyCon Nothing -> one (decl (family <$> header))
+      BuiltInSynFamTyCon _ -> one (decl (family <$> header))
+      AbstractClosedSynFamilyTyCon ->
+        Left (occ ++ ": internal: an abstract closed family outside an hs-boot file")
+  | isAlgTyCon tc = one (convertAlg tc)
+  | otherwise =
+      Left (occ ++ ": a type constructor of an unsupported form is not exported yet")
   where
-    occ = occString (nameOccName (tyConName tc))
+    occ = tcOcc tc
     env = topEnv emptyTopNames occ
     header = declHeader env tc
     prim (_, n, tcbs, k) = Core.Prim n tcbs k
     family (_, n, tcbs, k) = Core.Family n tcbs k
-    decl c = do
-      (d, _) <- runConv c
-      pure (Just d, [])
+    one = fmap (: [])
+
+-- | A data type, a boxed tuple or a newtype (data-instance tycons
+-- too), with its axioms.
+convertAlg :: TyCon -> Either String (Core.Decl, [Core.Decl])
+convertAlg tc = case algTyConRhs tc of
+  DataTyCon {data_cons = cons, is_type_data = typeData} -> do
+    when typeData $
+      case filter (isJust . dataConWrapId_maybe) cons of
+        (dc : _) ->
+          Left (occ ++ ": internal: a type data constructor with a wrapper: "
+                  ++ conOcc dc)
+        [] -> pure ()
+    decl (convertData env tc cons)
+  TupleTyCon {data_con = dc} -> decl (convertData env tc [dc])
+  NewTyCon {data_con = dc} -> do
+    let ax = newTyConCo tc
+    axName <- inTc (externalName (coAxiomName ax))
+    (d, _) <- decl $ do
+      (env', n, tcbs, k) <- declHeader env tc
+      con <- convertCon env' tc dc
+      pure (Core.Newtype n tcbs k con axName)
+    a <- convertAxiom ax
+    pure (d, [a])
+  SumTyCon {} -> internal "an unboxed sum that is not an unboxed sum tycon"
+  UnaryClassTyCon {} -> internal "a unary class tycon with no class"
+  AbstractTyCon -> Left (occ ++ ": an abstract type constructor is not exported yet")
+  where
+    occ = tcOcc tc
+    env = topEnv emptyTopNames occ
     inTc = either (\m -> Left (occ ++ ": " ++ m)) Right
-    failTc what = Left (occ ++ ": " ++ what ++ " is not exported yet")
     internal what = Left (occ ++ ": internal: " ++ what)
+
+-- | Runs a declaration's Conv. The declaration has no axioms yet.
+decl :: Conv Core.Decl -> Either String (Core.Decl, [Core.Decl])
+decl c = do
+  (d, _) <- runConv c
+  pure (d, [])
 
 -- | NAME, TCBs and KIND of a declaration, and the env with the TCB
 -- binders in scope.
@@ -237,16 +349,13 @@ convertData env tc cons = do
   (env', n, tcbs, k) <- declHeader env tc
   Core.Data n tcbs k <$> traverse (convertCon env' tc) cons
 
--- | A class: the dictionary type. Associated types are not exported
--- yet.
+-- | A class: the dictionary type. Its associated families are printed
+-- by convertTyCon.
 convertClass :: Env -> TyCon -> Class -> Conv Core.Decl
-convertClass env tc cls
-  | not (null (classATs cls)) =
-      convError env "a class with associated types is not exported yet"
-  | otherwise = do
-      (env', n, tcbs, k) <- declHeader env tc
-      con <- convertCon env' tc (classDataCon cls)
-      pure (Core.Class n tcbs k (length (classSCTheta cls)) con (isUnaryClassTyCon tc))
+convertClass env tc cls = do
+  (env', n, tcbs, k) <- declHeader env tc
+  con <- convertCon env' tc (classDataCon cls)
+  pure (Core.Class n tcbs k (length (classSCTheta cls)) con (isUnaryClassTyCon tc))
 
 -- | A constructor, in the env of its declaration's TCB binders
 -- (Note [Universal binders]). A class's superclasses are fields
@@ -337,9 +446,10 @@ implBang (HsUnpack _) = Core.IUnpacked
 conOcc :: DataCon -> String
 conOcc = occString . nameOccName . dataConName
 
--- | An axiom of a newtype or a closed family. It is its own entry, so
--- binder keys start at 0. An incompatible branch is given by its index, found by its lhs
--- as GHC's interface code does (coAxBranchToIfaceBranch).
+-- | An axiom: of a newtype, a closed family or a family instance. It
+-- is its own entry, so binder keys start at 0. An incompatible branch
+-- is given by its index, found by its lhs as GHC's interface code does
+-- (coAxBranchToIfaceBranch).
 convertAxiom :: CoAxiom br -> Either String Core.Decl
 convertAxiom ax = do
   n <- externalName (coAxiomName ax)

@@ -44,6 +44,14 @@ A short note each. The per-construct table comes at the end of S04.
 - `Decls0` (-O0): the data types of Decls, at -O0. No field is
   `unpacked`.
 - `DeclsStrict`: StrictData, and a `~` field.
+- `Families` (-O1): open, closed (with an incompatible branch),
+  empty closed and injective families; data families with data and
+  newtype instances (`R:…` tycons, an eta-reduced axiom); a class with
+  an associated type (with a default) and an associated data family,
+  but no instance (its DFun binding is not exported yet); instances of
+  the families of the helper `Fam/Base`.
+  `export.ss` checks that `Item` follows its class, that some branch
+  has incomps `(0)` and that `Never` has no axiom.
 - `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
   header shows the effective flags.
 - `Hello`: the smallest module: the header and one string binding.
