@@ -539,6 +539,7 @@
                 [sat (opt-field rd head read-int-atom)]
                 [rule-match (field rd head read-rule-match)])
            (end! rd head)
+           (when (and sat (< sat 0)) (fail! cur col "pragma needs SAT >= 0"))
            (when (and (core:nopragma? spec) (core:always? act) (not sat)
                       (core:funlike? rule-match))
              (fail! cur col "the default pragma is not canonical: write #f"))
@@ -567,10 +568,12 @@
              [(before)
               (let ([phase (field rd head read-int-atom)])
                 (end! rd head)
+                (when (< phase 0) (fail! cur col "before needs N >= 0"))
                 (core:make-before phase))]
              [(after)
               (let ([phase (field rd head read-int-atom)])
                 (end! rd head)
+                (when (< phase 0) (fail! cur col "after needs N >= 0"))
                 (core:make-after phase))]
              [else (fail! cur col (bad-head "an ACT" head))]))]
         [else
@@ -639,6 +642,7 @@
                      [unsat? (field rd head read-bool-atom)]
                      [boring? (field rd head read-bool-atom)])
                 (end! rd head)
+                (when (< arity 0) (fail! cur col "unfwhen needs ARITY >= 0"))
                 (core:make-unfwhen arity unsat? boring?))]
              [(unfifargs)
               (let* ([discounts (list-field rd head read-int-atom)]
@@ -1204,9 +1208,10 @@
       (case head
         [(reparg)
          (let* ([type (field rd head read-ty)]
-                [rep (field rd head read-rep)])
+                [rep (field rd head read-rep)]
+                [strict? (field rd head read-bool-atom)])
            (end! rd head)
-           (core:make-reparg type rep))]
+           (core:make-reparg type rep strict?))]
         [else (fail! cur col (bad-head "a REPARG" head))])))
 
   (define (read-field rd)
@@ -1447,7 +1452,6 @@
       (cond
         [(and (= number 2) (not (eq? head 'header)))
          (fail! cur col (bad-head "the header" head))]
-        [(eq? head 'prim) (fail! cur col "a prim declaration is only in an extdecl")]
         [(not rank) (fail! cur col (bad-head "an entry" head))]
         [(= rank 0) (fail! cur col "the format line must be line 1")]
         [(and (= rank 1) (not (= number 2))) (fail! cur col "the header must be line 2")]
@@ -1466,7 +1470,7 @@
             (let ([h (read-header rd)])
               (expect-end! cur)
               (file-acc-header-set! acc (some h)))]
-           [(data newtype class family axiom)
+           [(data newtype class family prim axiom)
             (let ([x (read-decl rd)])
               (expect-end! cur)
               (file-acc-decls-set! acc (cons x (file-acc-decls acc))))]
@@ -1498,7 +1502,7 @@
             (let ([x (read-fwrapper rd)])
               (expect-end! cur)
               (file-acc-fwrappers-set! acc (cons x (file-acc-fwrappers acc))))]
-           ;; vhc-core and prim never get here: they fail above.
+           ;; vhc-core never gets here: it fails above.
            [else (error 'read-entry! "no reader for this entry head" head)])])))
 
   ;;; Files

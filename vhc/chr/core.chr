@@ -221,7 +221,7 @@
                          repargs :: list(reparg), wrapper :: opt(name)).
 
 % REPARG: an argument of a worker.
-:- chr_type reparg ---> reparg(type :: ty, rep :: rep).
+:- chr_type reparg ---> reparg(type :: ty, rep :: rep, strict :: bool).
 
 % FIELD of a constructor.
 :- chr_type field ---> field(mult :: mult, type :: ty, rep :: rep,

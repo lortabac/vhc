@@ -150,8 +150,10 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Flags" "Hello" "Join" "Lits" "Main"
-                "Mode0" "Mode1" "Mode2" "Names" "PatSyn" "Reps" "Types")
+              '("Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
+                "FFI" "FFIUse" "Facts" "Families" "Flags" "Hello" "ImpSpec"
+                "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
+                "PatSyn" "Records" "Reps" "Types")
               fixtures)
 
 (for-each
@@ -265,6 +267,283 @@
 (check-mode! 0)
 (check-mode! 1)
 (check-mode! 2)
+
+;;; D89: Decls and Decls0
+
+;; Whether str ends with suffix.
+(define (ends-with? str suffix)
+  (let ([n (string-length str)] [m (string-length suffix)])
+    (and (>= n m) (string=? (substring str (- n m) n) suffix))))
+
+;; The text without the extdecl lines: base's declarations have
+;; unpacked fields of their own.
+(define (own-text text)
+  (apply string-append
+         (map (lambda (l) (string-append l "\n"))
+              (filter (lambda (l) (not (starts-with? l "(extdecl ")))
+                      (split-lines text)))))
+
+;; At -O1 GHC unpacks small strict fields; at -O0 it unpacks nothing.
+;; The lines of the two unary classes end in #t). A wrapper's pragma is
+;; active in the final phase. The unary selector u applies itself.
+(let ([decls (own-text (mode-text "Decls"))]
+      [decls0 (own-text (mode-text "Decls0"))])
+  (check! "Decls: has the output" (> (string-length decls) 0))
+  (check! "Decls0: has the output" (> (string-length decls0) 0))
+  (check! "Decls: some field unpacked" (contains? decls " unpacked "))
+  (check! "Decls0: no field unpacked" (not (contains? decls0 " unpacked ")))
+  (check-equal! "Decls: two unary classes" 2
+                (length (filter (lambda (line)
+                                  (and (starts-with? line "(class ")
+                                       (ends-with? line " #t)")))
+                                (split-lines decls))))
+  (check! "Decls: a wrapper is INLINE final"
+          (contains? decls "(pragma inline final #f conlike)"))
+  (check! "Decls: u applies itself"
+          (contains? (binding-line decls "Decls" "u")
+                     "(app (var (e \"main\" \"Decls\" \"u\")) ")))
+
+;;; Families
+
+;; The line after the first one that starts with prefix, or #f.
+(define (line-after lines prefix)
+  (cond
+    [(or (null? lines) (null? (cdr lines))) #f]
+    [(starts-with? (car lines) prefix) (cadr lines)]
+    [else (line-after (cdr lines) prefix)]))
+
+;; Container's associated families come right after it. Same's second
+;; branch is incompatible with the first. Never has no equations, so
+;; no axiom. U's Item comes from the default, with its own axiom; T's
+;; Slot has a rep tycon.
+(let* ([lines (split-lines (mode-text "Families"))]
+       [item (line-after lines "(class (e \"main\" \"Families\" \"Container\")")])
+  (check! "Families: has the output" (pair? lines))
+  (check! "Families: Item after Container"
+          (and item (starts-with? item "(family (e \"main\" \"Families\" \"Item\")")))
+  (check! "Families: a branch with incomps (0)"
+          (exists (lambda (l) (and (starts-with? l "(axiom ") (contains? l " (0))")))
+                  lines))
+  (check! "Families: no axiom for Never"
+          (not (exists (lambda (l) (contains? l "\"Families\" \"D:R:Never"))
+                       lines)))
+  (check! "Families: an Item axiom for U"
+          (exists (lambda (l)
+                    (and (starts-with? l "(axiom ")
+                         (contains? l " (e \"main\" \"Families\" \"Item\") ")
+                         (contains? l "(tcon (e \"main\" \"Families\" \"U\"))")))
+                  lines))
+  (check! "Families: R:SlotT is declared"
+          (exists (lambda (l)
+                    (starts-with? l "(data (e \"main\" \"Families\" \"R:SlotT\")"))
+                  lines)))
+
+;;; Facts
+
+;; Each kind of fact shows up somewhere in Facts (the golden has the
+;; rest).
+(let* ([text (mode-text "Facts")]
+       [lines (split-lines text)])
+  (check! "Facts: has the output" (pair? lines))
+  (for-each
+   (lambda (needle)
+     (check! (string-append "Facts: has " needle) (contains? text needle)))
+   '("(pragma inline " "(pragma inlinable " "(pragma noinline " "(pragma opaque "
+     "(before 2)" "(after 1)" " never " " conlike)" "(unfolding srcuser "
+     "(unfolding srcsystem " "(unfolding srccompulsory " "(dfun " "(rule \"USPEC "))
+  (check! "Facts: an orphan rule"
+          (exists (lambda (l) (and (starts-with? l "(rule ") (ends-with? l " #f #t)")))
+                  lines))
+  ;; outer itself has no facts, so the pragma on its line is go's.
+  (check! "Facts: the local go has an INLINE pragma"
+          (contains? (binding-line text "Facts" "outer") "lifted (info (pragma inline ")))
+
+;;; Big
+
+;; An INLINABLE function over the size threshold: unfnever.
+(check! "Big: unfnever guidance"
+        (contains? (binding-line (mode-text "Big") "Big" "big")
+                   "(unfolding srcuser #f unfnever "))
+
+;;; ImpSpec and ImpSpec0
+
+;; ImpSpec has one spec per pragma type (seven), after the rules. GHC's
+;; copies and their USPEC rules are left out. A copy left in would
+;; also take the occ $ssumSq, so ours would get other suffixes.
+(let* ([lines (split-lines (mode-text "ImpSpec"))]
+       [specs (filter (lambda (l) (starts-with? l "(spec ")) lines)]
+       [after-rule (let loop ([ls lines] [seen #f])
+                     (cond
+                       [(null? ls) #t]
+                       [(starts-with? (car ls) "(spec ") (loop (cdr ls) #t)]
+                       [(and seen (starts-with? (car ls) "(rule ")) #f]
+                       [else (loop (cdr ls) seen)]))]
+       [has (lambda (needle) (exists (lambda (l) (contains? l needle)) specs))])
+  (check-equal! "ImpSpec: seven spec entries" 7 (length specs))
+  (check! "ImpSpec: a SPECIALISE INLINE [1]"
+          (has "(pragma inline (after 1) #f funlike)"))
+  (check! "ImpSpec: $ssumSq" (has "(e \"main\" \"ImpSpec\" \"$ssumSq\"))"))
+  (check! "ImpSpec: $ssumSq_1" (has "(e \"main\" \"ImpSpec\" \"$ssumSq_1\"))"))
+  (check! "ImpSpec: the user rule is kept"
+          (exists (lambda (l) (starts-with? l "(rule \"plusTwo/two\" ")) lines))
+  (check! "ImpSpec: no USPEC rule"
+          (not (exists (lambda (l) (starts-with? l "(rule \"USPEC ")) lines)))
+  (check! "ImpSpec: no binding of GHC's copies"
+          (not (exists (lambda (l)
+                         (contains? l "(id (e \"main\" \"ImpSpec\" \"$s"))
+                       lines)))
+  (check! "ImpSpec: the specs come after the rules" after-rule)
+  ;; The list literal [x, x] is desugared with rewrite rules off: a
+  ;; cons list, not build.
+  (let ([lit (find (lambda (l) (contains? l "(id (l \"x\" 0) ")) specs)])
+    (check! "ImpSpec: a spec with a list literal" (string? lit))
+    (check! "ImpSpec: the list literal is a cons list"
+            (and lit
+                 (contains? lit "(var (e \"ghc-internal\" \"GHC.Internal.Types\" \":\"))")
+                 (not (contains? lit "\"build\""))))))
+
+;; At -O0 GHC drops the pragmas (D69): no spec and no copy.
+(let ([text (mode-text "ImpSpec0")])
+  (check! "ImpSpec0: has the output" (not (string=? text "")))
+  (check! "ImpSpec0: level 0" (contains? text "(header \"main\" \"ImpSpec0\" (flags 0 "))
+  (check! "ImpSpec0: no spec" (not (contains? text "(spec ")))
+  (check! "ImpSpec0: no copy" (not (contains? text "\"$s"))))
+
+;;; FFI
+
+;; The rank of a line in the file order: 2 for an fwrapper, 1 for an
+;; fexport, 0 for the rest.
+(define (foreign-rank line)
+  (cond
+    [(starts-with? line "(fwrapper ") 2]
+    [(starts-with? line "(fexport ") 1]
+    [else 0]))
+
+;; Each kind of call shows its CONV, SAFETY, TARGET and HEADER. A capi
+;; call shows the C name of its declaration, never GHC's stub label.
+;; The two fexports come after the bindings, in source order, then
+;; the one fwrapper. GHC drops the unused imports.
+(let* ([text (mode-text "FFI")]
+       [lines (split-lines text)]
+       [fexports (filter (lambda (l) (starts-with? l "(fexport ")) lines)]
+       [fwrappers (filter (lambda (l) (starts-with? l "(fwrapper ")) lines)]
+       [wrapper-label "(lit (label \"zdmainzdFFIzdFFIzumkCb\" isfunction))"]
+       [in-order? (let loop ([ls lines] [rank 0])
+                    (or (null? ls)
+                        (let ([r (foreign-rank (car ls))])
+                          (and (>= r rank) (loop (cdr ls) r)))))])
+  (check! "FFI: has the output" (pair? lines))
+  (for-each
+   (lambda (needle)
+     (check! (string-append "FFI: has " needle) (contains? text needle)))
+   '("(fcall ccall unsafe " "(fcall ccall safe " "(fcall ccall interruptible "
+     "(fcall capi safe (static \"tan\" #t) \"math.h\" "
+     "(fcall capi safe (static \"INT_MAX\" #f) \"limits.h\" "
+     "(fcall ccall safe (static \"cos\" #t) #f "
+     "(fcall ccall safe dynamic #f "
+     "(fcall primcall safe (static \"stg_vhcProbe\" #t) #f "
+     "(fcall ccall unsafe (static \"createAdjustor\" #t) #f "
+     "(lit (label \"free\" isfunction))" "(lit (label \"environ\" isdata))"))
+  (check! "FFI: no GHC capi label"
+          (not (or (contains? text "ghczuwrapper") (contains? text "ghc_wrapper"))))
+  (check! "FFI: no unused import" (not (contains? text "fabs")))
+  (check-equal! "FFI: two fexports" 2 (length fexports))
+  (check! "FFI: vhc_twice then vhc_neg"
+          (and (= (length fexports) 2)
+               (contains? (car fexports) " \"vhc_twice\" ccall)")
+               (contains? (cadr fexports) " \"vhc_neg\" ccall)")))
+  (check! "FFI: the vhc_twice TYPE is FFI-normalised"
+          (and (pair? fexports)
+               (contains? (car fexports) "\"Int32\")")
+               (not (contains? (car fexports) "\"CInt\")"))))
+  (check-equal! "FFI: one fwrapper" 1 (length fwrappers))
+  (check! "FFI: the fwrapper label"
+          (and (pair? fwrappers)
+               (starts-with? (car fwrappers)
+                             "(fwrapper \"zdmainzdFFIzdFFIzumkCb\" ")))
+  (check! "FFI: the fwrapper label is in a binding"
+          (exists (lambda (l)
+                    (and (starts-with? l "(nonrec ") (contains? l wrapper-label)))
+                  lines))
+  (check! "FFI: bindings, then fexports, then fwrappers" in-order?))
+
+;; FFIUse's wrapper and capi imports are not exported, but each is used
+;; once, so GHC keeps their bindings: one fwrapper, and the capi call
+;; shows the C name and header.
+(let* ([text (mode-text "FFIUse")]
+       [lines (split-lines text)]
+       [fwrappers (filter (lambda (l) (starts-with? l "(fwrapper ")) lines)])
+  (check! "FFIUse: has the output" (pair? lines))
+  (check-equal! "FFIUse: one fwrapper" 1 (length fwrappers))
+  (check! "FFIUse: the fwrapper label"
+          (and (pair? fwrappers)
+               (starts-with? (car fwrappers)
+                             "(fwrapper \"zdmainzdFFIUsezdFFIUsezumkCb\" ")))
+  (check! "FFIUse: the capi call"
+          (contains? text "(fcall capi safe (static \"cbrt\" #t) \"math.h\" "))
+  (check! "FFIUse: no GHC capi label"
+          (not (or (contains? text "ghczuwrapper") (contains? text "ghc_wrapper")))))
+
+;;; Ext
+
+;; Is there an extdecl (HEAD (e UNIT MODULE OCC) …) line?
+(define (has-extdecl? lines head unit module occ)
+  (let ([prefix (string-append "(extdecl (" head " (e \"" unit "\" \"" module "\" \""
+                               occ "\") ")])
+    (exists (lambda (l) (starts-with? l prefix)) lines)))
+
+;; The extid line of the e name, or #f.
+(define (extid-line lines unit module occ)
+  (let ([prefix (string-append "(extid (e \"" unit "\" \"" module "\" \"" occ "\") ")])
+    (find (lambda (l) (starts-with? l prefix)) lines)))
+
+;; What Ext uses from Ext.Lib is declared, with the axioms that go with
+;; it, and nothing that is not named: no associated family, no
+;; instance axiom (spec 6.1, Externals).
+(let* ([lines (split-lines (mode-text "Ext"))]
+       [decl? (lambda (head occ) (has-extdecl? lines head "main" "Ext.Lib" occ))]
+       [ends (lambda (unit module occ suffix)
+               (let ([l (extid-line lines unit module occ)])
+                 (and l (ends-with? l suffix))))])
+  (check! "Ext: has the output" (pair? lines))
+  (check! "Ext: the header says #t"
+          (and (pair? (cdr lines)) (ends-with? (cadr lines) " #t)")))
+  (check! "Ext: newtype Age" (decl? "newtype" "Age"))
+  (check! "Ext: its axiom N:Age" (decl? "axiom" "N:Age"))
+  (check! "Ext: family Pick" (decl? "family" "Pick"))
+  (check! "Ext: its axiom D:R:Pick" (decl? "axiom" "D:R:Pick"))
+  (check! "Ext: data family DF" (decl? "family" "DF"))
+  (check! "Ext: its instance R:DFInt" (decl? "data" "R:DFInt"))
+  (check! "Ext: no instance axiom D:R:DFInt0"
+          (not (exists (lambda (l) (contains? l "\"D:R:DFInt0\"")) lines)))
+  (check! "Ext: Color, for the tprom" (decl? "data" "Color"))
+  (check! "Ext: a tprom of Red"
+          (exists (lambda (l) (contains? l "(tprom (e \"main\" \"Ext.Lib\" \"Red\"))"))
+                  lines))
+  (check! "Ext: class Named" (decl? "class" "Named"))
+  (check! "Ext: its superclass Show"
+          (has-extdecl? lines "class" "ghc-internal" "GHC.Internal.Show" "Show"))
+  (check! "Ext: no associated family Tag"
+          (not (exists (lambda (l) (contains? l "\"Ext.Lib\" \"Tag\"")) lines)))
+  (check! "Ext: no Tag instance axiom"
+          (not (exists (lambda (l) (contains? l "\"D:R:TagBool")) lines)))
+  (check! "Ext: data P" (decl? "data" "P"))
+  (check! "Ext: the selector is vanilla"
+          (ends "main" "Ext.Lib" "$fld:P:px" " lifted vanilla)"))
+  (check! "Ext: name is a classop" (ends "main" "Ext.Lib" "name" " lifted classop)"))
+  (check! "Ext: the dfun is vanilla"
+          (ends "main" "Ext.Lib" "$fNamedBool" " lifted vanilla)"))
+  (check! "Ext: P's worker" (ends "main" "Ext.Lib" "P" " lifted worker)"))
+  (check! "Ext: +# is a primop"
+          (ends "ghc-internal" "GHC.Internal.Prim" "+#" " lifted primop)"))
+  (check! "Ext: the unboxed sum's workers"
+          (and (ends "ghc-internal" "GHC.Internal.Types" "(# _| #)" " lifted worker)")
+               (ends "ghc-internal" "GHC.Internal.Types" "(# |_ #)" " lifted worker)")))
+  (check! "Ext: Double, named by the fexport TYPE only"
+          (has-extdecl? lines "data" "ghc-internal" "GHC.Internal.Types" "Double"))
+  (check! "Ext: Slot, named by an axiom only" (decl? "family" "Slot"))
+  (check! "Ext: Sum2# is a prim"
+          (has-extdecl? lines "prim" "ghc-internal" "GHC.Internal.Types" "Sum2#")))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

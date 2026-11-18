@@ -4,14 +4,24 @@ module VHC.Export.Type
   ( convertType
   , convertCo
   , convertTyCoBndr
+  , convertVis
+  , convertMult
+  , convertRole
   , codePoint
+  , referConTyCon
   ) where
 
 import Data.Char (ord)
 
 import GHC.Core.Coercion (coercionKind, coercionRole)
+import GHC.Core.DataCon (DataCon, dataConTyCon)
 import GHC.Core.TyCo.Rep (Coercion, TyLit (..), Type (..))
-import GHC.Core.TyCon (isPromotedDataCon, isTypeSynonymTyCon, tyConName)
+import GHC.Core.TyCon
+  ( isPromotedDataCon
+  , isPromotedDataCon_maybe
+  , isTypeSynonymTyCon
+  , tyConName
+  )
 import GHC.Core.Type (expandTypeSynonyms, isManyTy, isOneTy)
 import GHC.Data.FastString (unpackFS)
 import GHC.Data.Pair (Pair (..))
@@ -19,7 +29,16 @@ import GHC.Types.Var (FunTyFlag (..), Var, VarBndr (..), isCoVar, varType)
 import Language.Haskell.Syntax.Basic (Role (..))
 import Language.Haskell.Syntax.Specificity (ForAllTyFlag (..))
 
-import VHC.Export.Conv (Conv, Env, bind, convError, freshKey, liftEither, lookupLocal)
+import VHC.Export.Conv
+  ( Conv
+  , Env
+  , bind
+  , convError
+  , freshKey
+  , liftEither
+  , lookupLocal
+  , referTyCon
+  )
 import qualified VHC.Export.Core as Core
 import VHC.Export.Names (externalName, varOcc)
 import VHC.Export.Sexp (decimal)
@@ -40,24 +59,39 @@ go env ty = case ty of
     | isTypeSynonymTyCon tc -> convError env "internal: type synonym left after expansion"
     | otherwise -> do
         n <- liftEither env (externalName (tyConName tc))
+        -- A tprom needs the declaration that holds the constructor.
+        case isPromotedDataCon_maybe tc of
+          Just dc -> referConTyCon env dc
+          Nothing -> referTyCon n tc
         args <- traverse (go env) tys
         pure ((if isPromotedDataCon tc then Core.TyProm else Core.TyCon) n args)
   FunTy af w a r -> do
-    m <- mult w
+    m <- convertMult env w
     Core.Arrow (funFlag af) m <$> go env a <*> go env r
   ForAllTy (Bndr v flag) body -> do
     (env', b) <- convertTyCoBndr env v
-    Core.Forall b (vis flag) <$> go env' body
+    Core.Forall b (convertVis flag) <$> go env' body
   LitTy (NumTyLit n) -> pure (Core.TyNum n)
   LitTy (StrTyLit s) -> pure (Core.TyStr (unpackFS s))
   LitTy (CharTyLit c) -> Core.TyChar <$> codePoint env c
   CastTy t co -> Core.TyCast <$> go env t <*> convertCo env co
   CoercionTy co -> Core.TyCo <$> convertCo env co
+
+-- | Records the tycon of a constructor: the declaration that holds it
+-- (a data instance's R: tycon for its constructors).
+referConTyCon :: Env -> DataCon -> Conv ()
+referConTyCon env dc = do
+  n <- liftEither env (externalName (tyConName tc))
+  referTyCon n tc
   where
-    mult w
-      | isManyTy w = pure Core.Many
-      | isOneTy w = pure Core.One
-      | otherwise = Core.MultTy <$> go env w
+    tc = dataConTyCon dc
+
+-- | MULT of an arrow or a field.
+convertMult :: Env -> Type -> Conv Core.Mult
+convertMult env w
+  | isManyTy w = pure Core.Many
+  | isOneTy w = pure Core.One
+  | otherwise = Core.MultTy <$> convertType env w
 
 -- | FLAG of an arrow.
 funFlag :: FunTyFlag -> Core.FunFlag
@@ -66,23 +100,26 @@ funFlag FTF_T_C = Core.TC
 funFlag FTF_C_T = Core.CT
 funFlag FTF_C_C = Core.CC
 
--- | VIS of a forall.
-vis :: ForAllTyFlag -> Core.Vis
-vis Required = Core.Required
-vis Specified = Core.Specified
-vis Inferred = Core.Inferred
+-- | VIS of a forall or a TCB.
+convertVis :: ForAllTyFlag -> Core.Vis
+convertVis Required = Core.Required
+convertVis Specified = Core.Specified
+convertVis Inferred = Core.Inferred
 
 -- | A coercion as its summary: role and the two sides (D158).
 convertCo :: Env -> Coercion -> Conv Core.Co
 convertCo env co = do
   l' <- convertType env l
   r' <- convertType env r
-  pure (Core.Co (role (coercionRole co)) l' r')
+  pure (Core.Co (convertRole (coercionRole co)) l' r')
   where
     Pair l r = coercionKind co
-    role Nominal = Core.Nominal
-    role Representational = Core.Representational
-    role Phantom = Core.Phantom
+
+-- | ROLE.
+convertRole :: Role -> Core.Role
+convertRole Nominal = Core.Nominal
+convertRole Representational = Core.Representational
+convertRole Phantom = Core.Phantom
 
 -- | A type or coercion variable binder: tybndr with its kind, or
 -- cobndr with its ~# type. The kind is converted outside the binder's

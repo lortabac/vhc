@@ -1,0 +1,1 @@
+tests/core/sexp/fail/info-sat-range.vcore:3:98: error: pragma needs SAT >= 0

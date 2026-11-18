@@ -18,13 +18,12 @@ import GHC.Types.Name.Occurrence
   , isTvNameSpace
   , isVarNameSpace
   , occNameSpace
-  , occNameString
   )
 import GHC.Unit.Module.ModGuts (ModGuts (mg_exports, mg_module))
 
 import VHC.Export.Core (Dep (..), Export (..), Flags (..), Header (..), Ns (..))
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (externalName, moduleKey)
+import VHC.Export.Names (externalName, moduleKey, nameOcc)
 import VHC.Export.Store (TcInfo (tcImports))
 
 {- Note [The optimization level]
@@ -38,10 +37,10 @@ level. The DynFlags are the ones CoreM sees, which already have the
 module's pragmas applied.
 -}
 
--- | The header of a module. EXTERNALS is #f: externals are not
--- written yet.
-moduleHeader :: DynFlags -> TcInfo -> ModGuts -> Either String Header
-moduleHeader dflags info guts = do
+-- | The header of a module. EXTERNALS says whether the externals are
+-- written (the externals option).
+moduleHeader :: Bool -> DynFlags -> TcInfo -> ModGuts -> Either String Header
+moduleHeader ext dflags info guts = do
   flags <- headerFlags dflags
   exports <- headerExports guts
   let (unit, name) = moduleKey (mg_module guts)
@@ -52,7 +51,7 @@ moduleHeader dflags info guts = do
       , hdrFlags = flags
       , hdrDeps = headerDeps info
       , hdrExports = exports
-      , hdrExternals = False
+      , hdrExternals = ext
       }
 
 -- | The flags of spec 1.2's first two classes, without the -f. The
@@ -109,8 +108,8 @@ headerDeps info =
 -- | The EXPORTs: one per distinct Name of mg_exports, sorted by (unit,
 -- module, occ, ns). A Name can be there twice: a pattern synonym
 -- exported as T(P) and as pattern P. Two different Names with one key
--- are an error: two record fields with one label (DuplicateRecordFields),
--- which the format can't tell apart.
+-- can't happen: fields have their mangled occ (Note [Field names] in
+-- VHC.Export.Names). So it is an internal error.
 headerExports :: ModGuts -> Either String [Export]
 headerExports guts = do
   keyed <- traverse export (concatMap availNames (mg_exports guts))
@@ -128,9 +127,8 @@ headerExports guts = do
     single [(_, _, x)] = Right x
     single (((unit, name, occ, _), _, _) : _) =
       Left
-        ( "two exports with the same key: "
+        ( "internal: two exports with the same key: "
             ++ unit ++ " " ++ name ++ " " ++ occ
-            ++ " (two record fields with one name are not supported yet)"
         )
     single [] = Left "empty export group"
 
@@ -146,4 +144,4 @@ exportNs n
   | otherwise = Left ("export in an unknown namespace: " ++ occ)
   where
     ns = occNameSpace (nameOccName n)
-    occ = occNameString (nameOccName n)
+    occ = nameOcc n

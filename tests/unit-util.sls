@@ -1,7 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp contains? starts-with? split-lines scheme-bin scheme-command ghc-bin
-          run-capture)
+  (export slurp read-all contains? starts-with? split-lines scheme-bin scheme-command
+          ghc-bin run-capture)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -10,6 +10,14 @@
       (lambda (p)
         (let ([s (get-string-all p)])
           (if (eof-object? s) "" s)))))
+
+  ;; Every datum in a file, read with read.
+  (define (read-all path)
+    (call-with-input-file path
+      (lambda (p)
+        (let loop ([acc '()])
+          (let ([d (read p)])
+            (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
 
   ;; Does str have sub in it?
   (define (contains? str sub)

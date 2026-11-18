@@ -17,13 +17,25 @@ import VHC.Export.Core
   , AltCon (..)
   , Bind (..)
   , Bndr (..)
+  , Branch (..)
   , Co (..)
+  , Con (..)
+  , Decl (..)
   , Def (..)
+  , Entry (..)
   , Expr (..)
+  , ExtId (..)
+  , FExport (..)
+  , FWrapper (..)
+  , Field (..)
   , Info (..)
   , Key
   , Mult (..)
   , Name (..)
+  , RepArg (..)
+  , Rule (..)
+  , SpecReq (..)
+  , Tcb (..)
   , Type (..)
   , Unfolding (..)
   )
@@ -45,13 +57,13 @@ data Event = Bound Key String | Ref Key String
 -- | The serials of an entry. A key bound twice or referenced but not
 -- bound is an internal error: the conversion gives one key per binding
 -- occurrence and looks references up in scope.
-entrySerials :: Bind -> Either String Serials
-entrySerials b = do
+entrySerials :: Entry -> Either String Serials
+entrySerials e = do
   m <- number 0 IntMap.empty evs
   mapM_ (check m) evs
   pure (Serials m)
   where
-    evs = bindEvents b []
+    evs = entryEvents e []
     number _ m [] = Right m
     number n m (Bound k occ : rest)
       | IntMap.member k m = Left ("internal: binder key bound twice for " ++ occ)
@@ -64,6 +76,69 @@ entrySerials b = do
 -- The walkers below follow Note [Print order] in VHC.Export.Print: one
 -- per printer, fields in the printer's order. Each adds its events in
 -- front of the rest (a difference list).
+
+-- | An entry.
+entryEvents :: Entry -> [Event] -> [Event]
+entryEvents (EDecl d) = declEvents d
+entryEvents (EExtId (ExtId n t _ _)) = refName n . typeEvents t
+entryEvents (EExtDecl d) = declEvents d
+entryEvents (EBind b) = bindEvents b
+entryEvents (ERule r) = ruleEvents r
+entryEvents (ESpec r) = specReqEvents r
+entryEvents (EFExport (FExport n t _ _)) = refName n . typeEvents t
+entryEvents (EFWrapper (FWrapper _ t _)) = typeEvents t
+
+-- | A DECL: the TCBs, the KIND, then the constructors or branches. Its
+-- e names (the decl, cons, workers, wrappers, axiom, tycon) count for
+-- nothing.
+declEvents :: Decl -> [Event] -> [Event]
+declEvents (Data _ tcbs k cons) = many tcbEvents tcbs . typeEvents k . many conEvents cons
+declEvents (Newtype _ tcbs k con _) = many tcbEvents tcbs . typeEvents k . conEvents con
+declEvents (Class _ tcbs k _ con _) = many tcbEvents tcbs . typeEvents k . conEvents con
+declEvents (Family _ tcbs k) = many tcbEvents tcbs . typeEvents k
+declEvents (Prim _ tcbs k) = many tcbEvents tcbs . typeEvents k
+declEvents (Axiom _ _ _ brs) = many branchEvents brs
+
+-- | A rule: HEAD, binders, args, then the right-hand side.
+ruleEvents :: Rule -> [Event] -> [Event]
+ruleEvents (Rule _ _ h bs as e _ _) =
+  refName h . many bndrEvents bs . many exprEvents as . exprEvents e
+
+-- | A spec request: HEAD, binders, the call, then NAME. The pragma
+-- has no names.
+specReqEvents :: SpecReq -> [Event] -> [Event]
+specReqEvents (SpecReq h bs e _ n) =
+  refName h . many bndrEvents bs . exprEvents e . refName n
+
+-- | A TCB: its binder.
+tcbEvents :: Tcb -> [Event] -> [Event]
+tcbEvents (Tcb b _) = bndrEvents b
+
+-- | A CON: ex binders, theta, fields, result, then the REPARGs.
+conEvents :: Con -> [Event] -> [Event]
+conEvents (Con _ _ ex theta fields res _ repargs _) =
+  many bndrEvents ex
+    . many typeEvents theta
+    . many fieldEvents fields
+    . typeEvents res
+    . many repArgEvents repargs
+
+-- | A FIELD: MULT, then TYPE.
+fieldEvents :: Field -> [Event] -> [Event]
+fieldEvents (Field m t _ _ _ _) = multEvents m . typeEvents t
+
+-- | A REPARG: its TYPE.
+repArgEvents :: RepArg -> [Event] -> [Event]
+repArgEvents (RepArg t _ _) = typeEvents t
+
+-- | A BRANCH: tvs, eta tvs, cvs, lhs, rhs.
+branchEvents :: Branch -> [Event] -> [Event]
+branchEvents (Branch tvs etas cvs lhs rhs _) =
+  many bndrEvents tvs
+    . many bndrEvents etas
+    . many bndrEvents cvs
+    . many typeEvents lhs
+    . typeEvents rhs
 
 -- | A binding: nonrec binder then right-hand side; rec defs in order.
 bindEvents :: Bind -> [Event] -> [Event]
@@ -132,13 +207,14 @@ exprEvents (Case s b t alts) =
 exprEvents (Cast e co) = exprEvents e . coEvents co
 exprEvents (TyArg t) = typeEvents t
 exprEvents (CoArg co) = coEvents co
+exprEvents (FCall _ _ _ _ t) = typeEvents t
 
 -- | An ALT: the con (no binder), binders, right-hand side.
 altEvents :: Alt -> [Event] -> [Event]
-altEvents (Alt con bs e) = conEvents con . many bndrEvents bs . exprEvents e
+altEvents (Alt con bs e) = altConEvents con . many bndrEvents bs . exprEvents e
   where
-    conEvents (ACon n) = refName n
-    conEvents _ = id
+    altConEvents (ACon n) = refName n
+    altConEvents _ = id
 
 -- | Every item, in order.
 many :: (a -> [Event] -> [Event]) -> [a] -> [Event] -> [Event]

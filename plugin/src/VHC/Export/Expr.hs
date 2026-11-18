@@ -2,6 +2,9 @@
 -- Expressions, Literals).
 module VHC.Export.Expr
   ( convertBinds
+  , binderRules
+  , convertRule
+  , convertSpecReq
   ) where
 
 import Control.Monad (when)
@@ -12,15 +15,20 @@ import GHC.Core
   , Bind (..)
   , CoreBind
   , CoreExpr
+  , CoreRule (..)
   , Expr (..)
+  , Unfolding (..)
+  , UnfoldingGuidance (..)
   , collectArgs
   , collectBinders
-  , isStableUnfolding
+  , isOrphan
   )
-import GHC.Core.DataCon (dataConName)
+import GHC.Core.DataCon (DataCon, dataConName, dataConTyCon, dataConWorkId)
 import GHC.Core.FVs (exprFreeVars)
+import GHC.Core.Predicate (scopedSort)
 import GHC.Core.Subst (Subst, extendCvSubst, extendTvSubst, mkEmptySubst, substExpr)
 import GHC.Core.TyCo.FVs (tyCoVarsOfCo, tyCoVarsOfType)
+import GHC.Core.TyCon (isUnboxedSumTyCon, isUnboxedTupleTyCon)
 import GHC.Core.Utils (stripTicksE)
 import GHC.Data.FastString (unpackFS)
 import GHC.Types.Basic
@@ -29,12 +37,15 @@ import GHC.Types.Basic
   , InlinePragma (..)
   , InlineSpec (..)
   , RuleMatchInfo (..)
+  , UnfoldingSource (..)
   )
 import GHC.Types.Id
-  ( idHasRules
+  ( idCoreRules
+  , idHasRules
   , idInlinePragma
   , idType
-  , isFCallId
+  , isClassOpId
+  , isFCallId_maybe
   , isJoinId
   , realIdUnfolding
   )
@@ -45,22 +56,28 @@ import GHC.Types.Var.Env (mkInScopeSet)
 import GHC.Types.Var.Set (VarSet, unionVarSet)
 
 import VHC.Export.Conv
-  ( Conv
-  , Env (envTop)
+  ( CapiTable
+  , Conv
+  , Env (envCapi, envTop)
+  , Result
   , bind
+  , collect
   , convError
   , countJoin
   , freshKey
   , liftEither
   , lookupLocal
+  , referId
   , runConv
   , topEnv
   )
 import qualified VHC.Export.Core as Core
-import VHC.Export.Names (TopNames, externalName, lookupTop, varOcc)
+import VHC.Export.Foreign (convertFCall)
+import VHC.Export.Names (TopNames, externalName, isDropped, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
 import VHC.Export.Sexp (decimal)
-import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType)
+import VHC.Export.Store (ImpSpec (..))
+import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType, referConTyCon)
 
 {- Note [Local serials in the plugin]
 
@@ -80,21 +97,56 @@ over the alternatives; alt binders left to right over the right-hand
 side.
 -}
 
-{- Note [INFO in S03]
+{- Note [INFO]
 
-INFO is #f for a binder with no facts. S04.T03 adds the rest. Until
-then a binder with a user pragma (INLINE, INLINABLE, NOINLINE,
-OPAQUE), a stable unfolding or rules is a plugin error: no silent
-drop.
+INFO comes from idInlinePragma and realIdUnfolding (spec 6.1,
+Binders). Not idUnfolding: it hides the unfolding of a loop breaker.
 
-One pragma is printed already: GHC's neverInlinePragma. It has no
-user pragma, is never active, has no arity and is funlike. Any binder
-with exactly this pragma prints
-(info (pragma nopragma never #f funlike) nounf). Typeable's $krep
-binders are the known case. Any other pragma is an error.
+PRAGMA mirrors the InlinePragma field by field: inl_inline, inl_act,
+inl_sat, inl_rule. inl_src is not exported. PRAGMA is #f when it is
+exactly (pragma nopragma always #f funlike), as the reader wants. Not
+GHC's isDefaultInlinePragma: it ignores inl_sat.
 
-VanillaSrc unfoldings, arity, occurrence info, one-shot, demand and
-CPR are not exported (spec 6.1, Binders): they cause no error.
+UNFOLDING:
+- a CoreUnfolding with a stable source (StableUser, StableSystem,
+  Compulsory) is (unfolding SRC TOP GUIDANCE EXPR). TOP is GHC's
+  uf_is_top as it is: an INLINABLE top-level binder has #f, a local
+  INLINE has #t. uf_cache is not exported.
+- a DFunUnfolding is (dfun BNDRs NAME ARGs). The args include the
+  type args.
+- everything else is nounf: NoUnfolding, BootUnfolding, OtherCon and
+  VanillaSrc.
+
+INFO is #f when both are: no pragma and nounf.
+
+A template and the dfun args are converted in the scope where the
+binder is bound: the env idBndr gets. For a rec that is the
+whole group, else the scope outside the binder. They go through
+dropTicks first. Their binders go through idBndr too, so nested INFO
+works and their join binders are counted.
+-}
+
+{- Note [Rules]
+
+Each rule is its own entry, so its keys start at 0 (spec 6.1, Rules).
+ru_bndrs are bound left to right over the args and the right-hand
+side. Args and right-hand side go through dropTicks.
+
+HEAD: for a rule on a top-level binder of this module, the binder's
+name from topNames, so an Internal binder gets its suffixed occ. For
+an mg_rules rule, externalName of ru_fn: those heads are not local
+binders of this module.
+
+AUTO is ru_auto: #f from the desugarer. ORPHAN is isOrphan ru_orphan.
+ru_rough, ru_origin and ru_local are not exported. A BuiltinRule is a
+plugin error, except the "Class op" rule of a class-op selector
+(mkDictSelId), which is not exported: class-op selection is a
+built-in of the simplifier-lite. binderRules drops it.
+
+A rule on a local binder is a plugin error too (spec 6.1, Rules; spec
+14): a rule entry's HEAD must be an e name. GHC puts such a rule on
+the local binder for a SPECIALISE on a where or let function. idBndr
+checks every local binder, so template and rule binders too.
 -}
 
 {- Note [Ticks and type lets]
@@ -105,8 +157,8 @@ a removed tick: \x -> <tick> \y -> e prints (lam (x y) e). None of
 GHC's ticks changes what a program computes. SCC and HPC ticks need
 -prof or -fhpc (the driver rejects them, D94). Breakpoints are GHCi
 only. Source notes (-g, accepted and ignored) are debug info.
-Unfolding templates and rule right-hand sides, once exported, must go
-through dropTicks too.
+Unfolding templates, dfun args, rule args and rule right-hand sides
+go through dropTicks too.
 
 A type or coercion let (let a = Type ty, let c = Coercion co) is
 substituted in GHC's Core, with GHC's Subst, before its body is
@@ -123,9 +175,10 @@ binder that clashes with the in-scope set. That set is the free vars
 of the body and of the type.
 
 Desugared Core has no such lets: simpleOptPgm substitutes them before
-our pass. So this code is defensive. substExpr panics (a GHC panic,
-not ours) if a var in a local binder's IdInfo is out of scope; local
-stable unfoldings and rules are plugin errors anyway.
+our pass. So this code is defensive. substExpr also substitutes in the
+IdInfo of local binders. That is sound: exprFreeVars includes the free
+vars of let binders' unfoldings and rules, so they are in the in-scope
+set.
 -}
 
 {- Note [Join points demoted]
@@ -137,7 +190,9 @@ It marks rec groups too (joinPointBindings_maybe), and nullary lets.
 Our Core has no join construct (D91, spec 7.3). So a join binder
 prints as an ordinary nonrec or rec binder, and a jump as an ordinary
 app or var. There is nothing to do but count them: idBndr counts each
-join binder, for the verbose option. Lowering finds join points again.
+join binder, for the verbose option. Unfolding templates can have join
+binders too: they are demoted and counted the same way. Lowering finds
+join points again.
 
 A demoted let is always valid Core. joinPointBinding_maybe only marks
 lets that are already there, so demotion gives back a let GHC had.
@@ -151,32 +206,67 @@ explicit. So we never make an unlifted let that Core forbids:
   GHC/HsToCore/Utils.hs), so they are functions, never nullary.
 -}
 
+{- Note [Specialisation requests]
+
+A SPECIALISE of an imported function is a spec request, not GHC's
+copy (D114, spec 6.1 Rules and specialisation requests). GHC's
+desugarer builds the copy from the unfolding in its interface
+(dsImpSpecs), an Internal $s binder with a "USPEC" rule in mg_rules.
+The rule keeps the dictionaries as rule binders: their values are
+gone. So the plugin desugars the pragma itself, in
+typeCheckResultAction (initDsTc), as GHC's dsSpec does up to
+dsSpec_help:
+- old form (SpecPrag f wrap): BNDRs are collectHsWrapBinders of the
+  wrapper, the call is the rest of the wrapper applied to f;
+- new form (SpecPragE): BNDRs are spe_bndrs (the zonker adds a
+  wildcard's type variable there), the call is dsLExpr of spe_call
+  with rewrite rules off and unspecables zapped.
+In GHC 9.14.1 a pragma with one type is the new form. One with a list
+of types is the old form, one SpecPrag per type.
+
+The old form's dictionaries are bound in the module's top-level
+evidence (tcg_ev_binds), not in the wrapper. So the bindings of it
+that the call needs are put around the call, in dependency order: a
+let each, or one letrec for a recursive group. The call is not
+simplified: it is evidence lets around an app of the function. After
+the lets and casts it must be an app of HEAD.
+
+BNDRs go through scopedSort: spe_bndrs can have a dictionary before
+the type variable its type names. BNDRs can also hold evidence the
+call does not use (GHC adds the superclasses of an unsolved
+constraint). They are exported as they are: the specializer keeps
+those free in the call and splits the lets, as dsSpec_help's steps
+S1-S5 do. NAME is $s++OCC, made free after every top-level occ is
+taken (Names.specCopyNames).
+
+GHC's copy and its rule are left out (VHC.Export.Module). A remaining
+reference to the copy is an error in convertVar.
+-}
+
 -- | Removes every tick (Note [Ticks and type lets]).
 dropTicks :: CoreExpr -> CoreExpr
 dropTicks = stripTicksE (const True)
 
 -- | The bindings section: one entry per binding of mg_binds, in order.
--- Also returns the number of join points demoted in the module.
-convertBinds :: TopNames -> [CoreBind] -> Either String ([Core.Bind], Int)
-convertBinds top binds = do
-  rs <- traverse (convertBind top) binds
-  pure (map fst rs, sum (map snd rs))
+-- Only bindings can hold a capi call, so only they get the capi
+-- targets.
+convertBinds :: TopNames -> CapiTable -> [CoreBind] -> Either String (Result [Core.Bind])
+convertBinds top capi binds = collect <$> traverse (convertBind top capi) binds
 
--- | One top-level binding and its join count. Keys start at 0 per
--- entry.
-convertBind :: TopNames -> CoreBind -> Either String (Core.Bind, Int)
-convertBind top (NonRec v rhs) = do
+-- | One top-level binding. Keys start at 0 per entry.
+convertBind :: TopNames -> CapiTable -> CoreBind -> Either String (Result Core.Bind)
+convertBind top capi (NonRec v rhs) = do
   (n, occ) <- topName top v
   runConv $ do
-    let env = topEnv top occ
+    let env = (topEnv top occ) {envCapi = capi}
     b <- idBndr env n v
     Core.NonRec b <$> convertExpr env (dropTicks rhs)
-convertBind top (Rec prs) = do
+convertBind top capi (Rec prs) = do
   names <- traverse (topName top . fst) prs
   runConv $
     Core.Rec <$> sequence
       [ do
-          let env = topEnv top occ
+          let env = (topEnv top occ) {envCapi = capi}
           b <- idBndr env n v
           Core.Def b <$> convertExpr env (dropTicks rhs)
       | ((v, rhs), (n, occ)) <- zip prs names
@@ -188,16 +278,24 @@ topName top v = case lookupTop top v of
   Just n@(Core.E _ _ occ) -> Right (n, occ)
   _ -> Left ("internal: top-level binder with no name: " ++ varOcc v)
 
--- | An id binder with the given name. Messages name a local binder
--- after the top-level one ("TOP: LOCAL: …"); a top-level binder is
--- named once, by convError. A join binder is counted
--- (Note [Join points demoted]).
+-- | An id binder with the given name, its INFO converted in env
+-- (Note [INFO]). Messages name a local binder after the top-level one
+-- ("TOP: LOCAL: …"); a top-level binder is named once, by convError.
+-- A join binder is counted (Note [Join points demoted]). A rule on a
+-- local binder is an error (Note [Rules]).
 idBndr :: Env -> Core.Name -> Var -> Conv Core.Bndr
 idBndr env n v = do
   when (isJoinId v) countJoin
   t <- convertType env (idType v)
   rep <- either failBndr pure (repOfType (idType v))
-  info <- convertInfo failBndr v
+  case n of
+    Core.L {}
+      | idHasRules v ->
+          failBndr $
+            "a rule on a local binder is not supported"
+              ++ " (a SPECIALISE on a where or let function)"
+    _ -> pure ()
+  info <- convertInfo env v
   pure (Core.Id n t rep info)
   where
     failBndr :: String -> Conv a
@@ -222,30 +320,135 @@ convertBndrs env (v : vs) = do
   (env2, bs) <- convertBndrs env1 vs
   pure (env2, b : bs)
 
--- | INFO (Note [INFO in S03]). The user pragma check comes first: an
--- INLINE also gives a stable unfolding. failBndr names the binder.
-convertInfo :: (String -> Conv (Maybe Core.Info)) -> Var -> Conv (Maybe Core.Info)
-convertInfo failBndr v
-  -- M1/S04.T03 exports pragmas, stable unfoldings and rules.
-  | not (noUserPragma (inl_inline prag)) =
-      notYet "an INLINE/INLINABLE/NOINLINE/OPAQUE pragma" "is"
-  | isStableUnfolding (realIdUnfolding v) = notYet "a stable unfolding" "is"
-  | idHasRules v = notYet "RULES" "are"
-  | otherwise = case (inl_act prag, inl_sat prag, inl_rule prag) of
-      (AlwaysActive, Nothing, FunLike) -> pure Nothing
-      (NeverActive, Nothing, FunLike) -> pure (Just (Core.Info (Just never) Core.NoUnf))
-      _ -> notYet "a GHC-made inline pragma" "is"
+-- | INFO (Note [INFO]). env is the scope the binder is bound in.
+convertInfo :: Env -> Var -> Conv (Maybe Core.Info)
+convertInfo env v = do
+  unf <- convertUnfolding env (realIdUnfolding v)
+  pure $ case (convertPragma (idInlinePragma v), unf) of
+    (Nothing, Core.NoUnf) -> Nothing
+    (prag, _) -> Just (Core.Info prag unf)
+
+-- | PRAGMA: #f for (pragma nopragma always #f funlike).
+convertPragma :: InlinePragma -> Maybe Core.Pragma
+convertPragma prag = case (inl_inline prag, inl_act prag, inl_sat prag, inl_rule prag) of
+  (NoUserInlinePrag, AlwaysActive, Nothing, FunLike) -> Nothing
+  (spec, act, sat, match) ->
+    Just (Core.Pragma (convertSpec spec) (convertAct act) sat (convertMatch match))
+
+-- | SPEC of a pragma. inl_src is not exported.
+convertSpec :: InlineSpec -> Core.Spec
+convertSpec (Inline _) = Core.SInline
+convertSpec (Inlinable _) = Core.SInlinable
+convertSpec (NoInline _) = Core.SNoInline
+convertSpec (Opaque _) = Core.SOpaque
+convertSpec NoUserInlinePrag = Core.SNoPragma
+
+-- | ACT of a pragma or a rule.
+convertAct :: Activation -> Core.Act
+convertAct AlwaysActive = Core.Always
+convertAct NeverActive = Core.Never
+convertAct FinalActive = Core.Final
+convertAct (ActiveBefore _ n) = Core.Before n
+convertAct (ActiveAfter _ n) = Core.After n
+
+-- | MATCH of a pragma.
+convertMatch :: RuleMatchInfo -> Core.Match
+convertMatch ConLike = Core.ConLike
+convertMatch FunLike = Core.FunLike
+
+-- | UNFOLDING (Note [INFO]). Only stable sources are exported.
+convertUnfolding :: Env -> Unfolding -> Conv Core.Unfolding
+convertUnfolding env unf = case unf of
+  NoUnfolding -> pure Core.NoUnf
+  BootUnfolding -> pure Core.NoUnf
+  OtherCon _ -> pure Core.NoUnf
+  CoreUnfolding {uf_tmpl = e, uf_src = src, uf_is_top = top, uf_guidance = g} ->
+    case src of
+      VanillaSrc -> pure Core.NoUnf
+      StableUserSrc -> stable Core.SrcUser
+      StableSystemSrc -> stable Core.SrcSystem
+      CompulsorySrc -> stable Core.SrcCompulsory
+    where
+      stable src' =
+        Core.Unfolding src' top (convertGuidance g) <$> convertExpr env (dropTicks e)
+  DFunUnfolding {df_bndrs = bs, df_con = dc, df_args = args} -> do
+    (env', bs') <- convertBndrs env bs
+    n <- liftEither env (externalName (dataConName dc))
+    referConTyCon env dc
+    Core.DFun bs' n <$> traverse (convertArg env' . dropTicks) args
+
+-- | GUIDANCE of an unfolding.
+convertGuidance :: UnfoldingGuidance -> Core.Guidance
+convertGuidance g = case g of
+  UnfWhen {ug_arity = a, ug_unsat_ok = unsat, ug_boring_ok = boring} ->
+    Core.UnfWhen a unsat boring
+  UnfIfGoodArgs {ug_args = ds, ug_size = size, ug_res = res} -> Core.UnfIfArgs ds size res
+  UnfNever -> Core.UnfNever
+
+-- | The rules of a top-level binder, minus a class-op selector's
+-- BuiltinRule (Note [Rules]).
+binderRules :: Var -> [CoreRule]
+binderRules v = filter keep (idCoreRules v)
   where
-    prag = idInlinePragma v
-    noUserPragma NoUserInlinePrag = True
-    noUserPragma _ = False
-    never = Core.Pragma Core.SNoPragma Core.Never Nothing Core.FunLike
-    notYet what verb = failBndr (what ++ " " ++ verb ++ " not exported yet")
+    keep BuiltinRule {} = not (isClassOpId v)
+    keep Rule {} = True
+
+-- | A rule entry (Note [Rules]). Just v for a rule on top-level binder
+-- v, Nothing for one of mg_rules. HEAD is no reference (Note
+-- [Externals] in VHC.Export.Extern).
+convertRule :: TopNames -> Maybe Var -> CoreRule -> Either String (Result Core.Rule)
+convertRule top mv r = case r of
+  BuiltinRule {} -> Left (who ++ ": a built-in rule is not exported")
+  Rule {} -> do
+    hd <- ruleHead
+    runConv $ do
+      let env = topEnv top who
+      (env', bs) <- convertBndrs env (ru_bndrs r)
+      args <- traverse (convertArg env' . dropTicks) (ru_args r)
+      rhs <- convertExpr env' (dropTicks (ru_rhs r))
+      pure $
+        Core.Rule name (convertAct (ru_act r)) hd bs args rhs (ru_auto r)
+          (isOrphan (ru_orphan r))
+  where
+    name = unpackFS (ru_name r)
+    who = "rule \"" ++ name ++ "\""
+    ruleHead = case mv of
+      Just v
+        | ru_fn r /= varName v -> Left (who ++ ": internal: its head is not its binder")
+        | otherwise -> fst <$> topName top v
+      Nothing -> externalName (ru_fn r)
+
+-- | A spec request (Note [Specialisation requests]). NAME is the
+-- copy's name. Keys start at 0. HEAD is no reference: the call has
+-- the function as a var.
+convertSpecReq :: TopNames -> Core.Name -> ImpSpec -> Either String (Result Core.SpecReq)
+convertSpecReq top name sp
+  | Just _ <- lookupTop top fn =
+      Left (who ++ ": internal: the function is a binder of this module")
+  | not (isAppOf (dropTicks (isCall sp))) =
+      Left (who ++ ": the call is not an application of the function")
+  | otherwise = do
+      hd <- externalName (varName fn)
+      runConv $ do
+        let env = topEnv top who
+        (env', bs) <- convertBndrs env (scopedSort (isBndrs sp))
+        call <- convertExpr env' (dropTicks (isCall sp))
+        pure (Core.SpecReq hd bs call (convertPragma (isInl sp)) name)
+  where
+    fn = isFn sp
+    who = "spec " ++ varOcc fn
+    isAppOf (Let _ body) = isAppOf body
+    isAppOf (Cast e _) = isAppOf e
+    isAppOf e = case collectArgs e of
+      (Var f, _) -> f == fn
+      _ -> False
 
 -- | An expression. Type and Coercion only appear as arguments.
 convertExpr :: Env -> CoreExpr -> Conv Core.Expr
 convertExpr env ex = case ex of
-  Var v -> Core.Var <$> convertVar env v
+  Var v
+    | Just fc <- isFCallId_maybe v -> convertFCall env fc (idType v)
+    | otherwise -> Core.Var <$> convertVar env v
   Lit l -> Core.Lit <$> convertLiteral env l
   App {} -> do
     let (f, args) = collectArgs ex
@@ -317,23 +520,41 @@ convertArg env e = convertExpr env e
 convertAlt :: Env -> Alt Var -> Conv Core.Alt
 convertAlt env (Alt con vs rhs) = do
   con' <- case con of
-    DataAlt dc -> Core.ACon <$> liftEither env (externalName (dataConName dc))
+    DataAlt dc -> do
+      referAltCon env dc
+      Core.ACon <$> liftEither env (externalName (dataConName dc))
     LitAlt l -> Core.ALit <$> convertLiteral env l
     DEFAULT -> pure Core.Default
   (env', bs) <- convertBndrs env vs
   Core.Alt con' bs <$> convertExpr env' rhs
 
+-- | The tycon of an acon's constructor. For an unboxed tuple or sum
+-- also its worker: Lint 1 counts the binders by the worker extid's
+-- type (Note [Externals] in VHC.Export.Extern).
+referAltCon :: Env -> DataCon -> Conv ()
+referAltCon env dc = do
+  referConTyCon env dc
+  let tc = dataConTyCon dc
+      w = dataConWorkId dc
+  when (isUnboxedTupleTyCon tc || isUnboxedSumTyCon tc) $ do
+    n <- liftEither env (externalName (varName w))
+    referId n w
+
 -- | A variable occurrence: a local in scope, a top-level binder of
--- this module, or an imported (or implicit) name.
+-- this module, or an imported (or implicit) name. The last is
+-- recorded, of this module or not.
 convertVar :: Env -> Var -> Conv Core.Name
 convertVar env v
   | isTyVar v = convError env ("internal: type variable as a term: " ++ occ)
   | isCoVar v = convError env ("coercion variable as a term: " ++ occ)
-  -- M1/S04.T05: foreign calls.
-  | isFCallId v = convError env "foreign calls are not exported yet"
   | Just k <- lookupLocal env v = pure (Core.L occ k)
   | Just n <- lookupTop (envTop env) v = pure n
-  | Just _ <- nameModule_maybe (varName v) = liftEither env (externalName (varName v))
+  | Just _ <- nameModule_maybe (varName v) = do
+      n <- liftEither env (externalName (varName v))
+      referId n v
+      pure n
+  | isDropped (envTop env) v =
+      convError env (occ ++ ": GHC's copy for an imported SPECIALISE (not exported)")
   | otherwise = convError env ("local variable with no binder in scope: " ++ occ)
   where
     occ = varOcc v

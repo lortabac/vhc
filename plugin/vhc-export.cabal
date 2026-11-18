@@ -9,8 +9,12 @@ library
   exposed-modules:  VHC.Export.Plugin
   other-modules:    VHC.Export.Conv
                     VHC.Export.Core
+                    VHC.Export.Decl
                     VHC.Export.Expr
+                    VHC.Export.Extern
+                    VHC.Export.Foreign
                     VHC.Export.Header
+                    VHC.Export.Implicit
                     VHC.Export.Module
                     VHC.Export.Names
                     VHC.Export.Print

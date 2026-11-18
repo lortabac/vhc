@@ -7,6 +7,7 @@ module VHC.Export.Print
   , printFormat
   , printHeader
   , printEntry
+  , printDecl
   , printName
   ) where
 
@@ -18,17 +19,28 @@ import VHC.Export.Core
   , AltCon (..)
   , Bind (..)
   , Bndr (..)
+  , Branch (..)
+  , CallConv (..)
   , Co (..)
+  , Con (..)
+  , Decl (..)
   , Def (..)
   , Dep (..)
+  , Entry (..)
   , Export (..)
   , Expr (..)
+  , ExtId (..)
+  , FExport (..)
+  , FWrapper (..)
+  , Field (..)
   , File (..)
   , Flags (..)
   , Fod (..)
   , FunFlag (..)
   , Guidance (..)
   , Header (..)
+  , IdKind (..)
+  , ImplBang (..)
   , Info (..)
   , Literal (..)
   , Match (..)
@@ -37,11 +49,21 @@ import VHC.Export.Core
   , Ns (..)
   , Pragma (..)
   , Rep (..)
+  , RepArg (..)
   , Role (..)
+  , Rule (..)
+  , Safety (..)
   , Spec (..)
+  , SpecReq (..)
   , Src (..)
+  , SrcBang (..)
+  , Str (..)
+  , TcVis (..)
+  , Target (..)
+  , Tcb (..)
   , Type (..)
   , Unfolding (..)
+  , Unp (..)
   , Vis (..)
   )
 import VHC.Export.Serial (Serials, entrySerials, noSerials, serialOf)
@@ -60,7 +82,14 @@ form:
   case: scrut, BNDR, TYPE, alts;  alt: con, binders, rhs;
   let: BIND, body;  nonrec: BNDR, rhs;  rec: def1 BNDR, def1 rhs, def2 …;
   lam: binders, body;  app: head, args;  cast, tcast: body, CO;
-  co: left, right;  info: PRAGMA, UNFOLDING;  dfun: binders, NAME, args.
+  co: left, right;  info: PRAGMA, UNFOLDING;  dfun: binders, NAME, args;
+  data, newtype, class, family, prim: NAME, TCBs, KIND, then the rest;
+  tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
+  WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
+  axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
+  rhs;  extid: NAME, TYPE;  extdecl: as its DECL;  rule: RNAME, ACT,
+  HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs, EXPR, PRAGMA, NAME;
+  fcall: TYPE;  fexport: NAME, TYPE;  fwrapper: TYPE.
 
 So a binder counts before the foralls in its own type, as
 (vhc core read)'s Note [Local serials] says. The bindings check
@@ -69,11 +98,11 @@ serials, so a drift shows there.
 -}
 
 -- | The entries of a file, one per line: the format line, the header,
--- then the bindings. Left on a serial error (an internal one).
+-- then the other entries. Left on a serial error (an internal one).
 printFile :: File -> Either String [Sexp]
 printFile f = do
-  binds <- traverse printEntry (fileBinds f)
-  pure (printFormat : printHeader (fileHeader f) : binds)
+  entries <- traverse printEntry (fileEntries f)
+  pure (printFormat : printHeader (fileHeader f) : entries)
 
 -- | (vhc-core 1).
 printFormat :: Sexp
@@ -117,11 +146,19 @@ printNs NsData = Sym "nsdata"
 printNs NsTc = Sym "nstc"
 printNs NsField = Sym "nsfield"
 
--- | A top-level binding entry, with its serials.
-printEntry :: Bind -> Either String Sexp
-printEntry b = do
-  ss <- entrySerials b
-  pure (printBind ss b)
+-- | An entry after the header, with its serials.
+printEntry :: Entry -> Either String Sexp
+printEntry e = do
+  ss <- entrySerials e
+  pure $ case e of
+    EDecl d -> printDecl ss d
+    EExtId x -> printExtId ss x
+    EExtDecl d -> List [Sym "extdecl", printDecl ss d]
+    EBind b -> printBind ss b
+    ERule r -> printRule ss r
+    ESpec r -> printSpecReq ss r
+    EFExport x -> printFExport ss x
+    EFWrapper x -> printFWrapper ss x
 
 -- | (e UNIT MODULE OCC) or (l OCC N). A key with no serial can't
 -- happen: entrySerials checked every name of the entry.
@@ -316,6 +353,32 @@ printExpr ss ex = case ex of
   Cast e co -> List [Sym "cast", printExpr ss e, printCo ss co]
   TyArg t -> List [Sym "tyarg", printType ss t]
   CoArg co -> List [Sym "coarg", printCo ss co]
+  FCall conv safety target header t ->
+    List
+      [ Sym "fcall"
+      , printCallConv conv
+      , printSafety safety
+      , printTarget target
+      , maybe absent Str header
+      , printType ss t
+      ]
+
+-- | CONV.
+printCallConv :: CallConv -> Sexp
+printCallConv ConvCCall = Sym "ccall"
+printCallConv ConvCApi = Sym "capi"
+printCallConv ConvPrim = Sym "primcall"
+
+-- | SAFETY.
+printSafety :: Safety -> Sexp
+printSafety Safe = Sym "safe"
+printSafety Unsafe = Sym "unsafe"
+printSafety Interruptible = Sym "interruptible"
+
+-- | TARGET: (static LABEL ISFUN) or dynamic.
+printTarget :: Target -> Sexp
+printTarget (Static label isFun) = List [Sym "static", Str label, Bool isFun]
+printTarget Dynamic = Sym "dynamic"
 
 -- | BIND: (nonrec BNDR EXPR) or (rec (def BNDR EXPR) …), spliced.
 printBind :: Serials -> Bind -> Sexp
@@ -334,3 +397,148 @@ printAltCon :: Serials -> AltCon -> Sexp
 printAltCon ss (ACon n) = List [Sym "acon", printName ss n]
 printAltCon _ (ALit l) = List [Sym "alit", printLiteral l]
 printAltCon _ Default = Sym "default"
+
+-- | DECL.
+printDecl :: Serials -> Decl -> Sexp
+printDecl ss d = case d of
+  Data n tcbs k cons -> List (start "data" n tcbs k ++ [List (map (printCon ss) cons)])
+  Newtype n tcbs k con ax ->
+    List (start "newtype" n tcbs k ++ [printCon ss con, printName ss ax])
+  Class n tcbs k nsc con unary ->
+    List (start "class" n tcbs k ++ [Int (fromIntegral nsc), printCon ss con, Bool unary])
+  Family n tcbs k -> List (start "family" n tcbs k)
+  Prim n tcbs k -> List (start "prim" n tcbs k)
+  Axiom n role tc brs ->
+    List
+      [ Sym "axiom"
+      , printName ss n
+      , printRole role
+      , printName ss tc
+      , List (map (printBranch ss) brs)
+      ]
+  where
+    start h n tcbs k =
+      [Sym h, printName ss n, List (map (printTcb ss) tcbs), printType ss k]
+
+-- | (tcb BNDR TCVIS).
+printTcb :: Serials -> Tcb -> Sexp
+printTcb ss (Tcb b v) = List [Sym "tcb", printBndr ss b, printTcVis v]
+
+-- | TCVIS.
+printTcVis :: TcVis -> Sexp
+printTcVis TcAnon = Sym "anon"
+printTcVis (TcNamed v) = List [Sym "named", printVis v]
+
+-- | (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …)
+-- WRAPPER).
+printCon :: Serials -> Con -> Sexp
+printCon ss (Con n tag ex theta fields res worker repargs wrapper) =
+  List
+    [ Sym "con"
+    , printName ss n
+    , Int (fromIntegral tag)
+    , List (map (printBndr ss) ex)
+    , List (map (printType ss) theta)
+    , List (map (printField ss) fields)
+    , printType ss res
+    , printName ss worker
+    , List (map (printRepArg ss) repargs)
+    , maybe absent (printName ss) wrapper
+    ]
+
+-- | (reparg TYPE REP STRICT).
+printRepArg :: Serials -> RepArg -> Sexp
+printRepArg ss (RepArg t r strict) =
+  List [Sym "reparg", printType ss t, printRep r, Bool strict]
+
+-- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
+printField :: Serials -> Field -> Sexp
+printField ss (Field m t r src impl label) =
+  List
+    [ Sym "field"
+    , printMult ss m
+    , printType ss t
+    , printRep r
+    , printSrcBang src
+    , printImplBang impl
+    , maybe absent Str label
+    ]
+
+-- | (srcbang UNP STR).
+printSrcBang :: SrcBang -> Sexp
+printSrcBang (SrcBang u s) = List [Sym "srcbang", unp u, str s]
+  where
+    unp UnpNone = Sym "unpnone"
+    unp Unpack = Sym "unpack"
+    unp NoUnpack = Sym "nounpack"
+    str StrNone = Sym "strnone"
+    str StrLazy = Sym "strlazy"
+    str StrStrict = Sym "strstrict"
+
+-- | IMPLBANG.
+printImplBang :: ImplBang -> Sexp
+printImplBang ILazy = Sym "lazy"
+printImplBang IStrict = Sym "strict"
+printImplBang IUnpacked = Sym "unpacked"
+
+-- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
+printBranch :: Serials -> Branch -> Sexp
+printBranch ss (Branch tvs etas cvs lhs rhs incomps) =
+  List
+    [ Sym "branch"
+    , List (map (printBndr ss) tvs)
+    , List (map (printBndr ss) etas)
+    , List (map (printBndr ss) cvs)
+    , List (map (printType ss) lhs)
+    , printType ss rhs
+    , List (map (Int . fromIntegral) incomps)
+    ]
+
+-- | (extid NAME TYPE REP IDKIND).
+printExtId :: Serials -> ExtId -> Sexp
+printExtId ss (ExtId n t r k) =
+  List [Sym "extid", printName ss n, printType ss t, printRep r, printIdKind k]
+
+-- | IDKIND.
+printIdKind :: IdKind -> Sexp
+printIdKind Vanilla = Sym "vanilla"
+printIdKind Worker = Sym "worker"
+printIdKind PrimOp = Sym "primop"
+printIdKind ClassOp = Sym "classop"
+
+-- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
+printRule :: Serials -> Rule -> Sexp
+printRule ss (Rule name act hd bs args rhs auto orphan) =
+  List
+    [ Sym "rule"
+    , Str name
+    , printAct act
+    , printName ss hd
+    , List (map (printBndr ss) bs)
+    , List (map (printExpr ss) args)
+    , printExpr ss rhs
+    , Bool auto
+    , Bool orphan
+    ]
+
+-- | (spec HEAD (BNDR …) EXPR PRAGMA NAME).
+printSpecReq :: Serials -> SpecReq -> Sexp
+printSpecReq ss (SpecReq hd bs call prag name) =
+  List
+    [ Sym "spec"
+    , printName ss hd
+    , List (map (printBndr ss) bs)
+    , printExpr ss call
+    , maybe absent printPragma prag
+    , printName ss name
+    ]
+
+-- | (fexport NAME TYPE CNAME CONV).
+printFExport :: Serials -> FExport -> Sexp
+printFExport ss (FExport n t cname conv) =
+  List [Sym "fexport", printName ss n, printType ss t, Str cname, printCallConv conv]
+
+-- | (fwrapper STRING TYPE CONV).
+printFWrapper :: Serials -> FWrapper -> Sexp
+printFWrapper ss (FWrapper label t conv) =
+  List [Sym "fwrapper", Str label, printType ss t, printCallConv conv]

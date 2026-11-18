@@ -1,0 +1,3 @@
+(vhc-core 1)
+(header "main" "M" (flags 1 () ()) () () #t)
+(nonrec (id (e "main" "M" "x") (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted (info (pragma inline always -1 funlike) nounf)) (lit (num int 0)))

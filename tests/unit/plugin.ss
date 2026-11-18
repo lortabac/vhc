@@ -27,14 +27,6 @@
 (define (delete-if-there! path)
   (when (file-exists? path) (delete-file path)))
 
-;; Every datum in path.
-(define (read-all path)
-  (call-with-input-file path
-    (lambda (p)
-      (let loop ([acc '()])
-        (let ([d (read p)])
-          (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
-
 ;; The second datum in path: the header.
 (define (second-datum path)
   (let ([ds (read-all path)])
@@ -97,8 +89,58 @@
                         " (app (var (e \"ghc-internal\" \"GHC.Internal.Types\""
                         " \"TrNameS\"))"
                         " (lit (string #vu8(72 101 108 108 111))))))"))
-                (slurp vcore)))
+                (slurp vcore))
+  ;; Without the option: EXTERNALS is #f and there are no externals.
+  (let ([h (second-datum vcore)])
+    (check-equal! "no externals: EXTERNALS is #f" #f (and (pair? h) (list-ref h 6))))
+  (check! "no externals: no extid or extdecl line"
+          (not (exists (lambda (l) (or (starts-with? l "(extid ")
+                                       (starts-with? l "(extdecl ")))
+                       (split-lines (slurp vcore))))))
 (check! "no tmp file left" (not (file-exists? (string-append vcore ".tmp"))))
+
+;;; Externals
+
+;; Hello again, with the option. The file is the same, apart from
+;; EXTERNALS and the new lines. The lists are what Hello names: the
+;; vars, then the tycons closed under naming (spec 6.1, Externals).
+(define ext-vcore (string-append out "/ext/main/Hello.vcore"))
+(delete-if-there! ext-vcore)
+(let-values ([(status stdout stderr)
+              (ghc-run hello (string-append "[\"" out "/ext\",\"externals\"]")
+                       "-c -fforce-recomp")])
+  (check-equal! "externals: exits 0" 0 status))
+(check! "externals: writes the .vcore" (file-exists? ext-vcore))
+(when (and (file-exists? ext-vcore) (file-exists? vcore))
+  (let* ([ext-line? (lambda (l) (or (starts-with? l "(extid ")
+                                    (starts-with? l "(extdecl ")))]
+         [plain (split-lines (slurp vcore))]
+         [with (split-lines (slurp ext-vcore))]
+         [rest (filter (lambda (l) (not (ext-line? l))) with)]
+         [ds (read-all ext-vcore)]
+         [occ-of (lambda (name) (string-append (caddr name) "." (cadddr name)))])
+    (check! "externals: the header ends #t)"
+            (and (pair? (cdr with)) (contains? (cadr with) " #t)")
+                 (not (contains? (cadr with) " #f)"))))
+    (check! "externals: some extid" (exists (lambda (l) (starts-with? l "(extid ")) with))
+    (check-equal! "externals: the other lines are the same, apart from line 2"
+                  (cons (car plain) (cddr plain))
+                  (if (pair? rest) (cons (car rest) (cddr rest)) '()))
+    (check-equal! "externals: the extids"
+                  '(("GHC.Internal.CString.unpackCString#" . vanilla)
+                    ("GHC.Internal.Types.Module" . worker)
+                    ("GHC.Internal.Types.TrNameS" . worker))
+                  (map (lambda (d) (cons (occ-of (cadr d)) (list-ref d 4)))
+                       (filter (lambda (d) (eq? (car d) 'extid)) ds)))
+    (check-equal! "externals: the extdecls"
+                  '("GHC.Internal.Prim.Addr#" "GHC.Internal.Prim.Char#"
+                    "GHC.Internal.Prim.TYPE" "GHC.Internal.Types.Char"
+                    "GHC.Internal.Types.Levity" "GHC.Internal.Types.List"
+                    "GHC.Internal.Types.Module" "GHC.Internal.Types.RuntimeRep"
+                    "GHC.Internal.Types.TrName" "GHC.Internal.Types.VecCount"
+                    "GHC.Internal.Types.VecElem")
+                  (map (lambda (d) (occ-of (cadr (cadr d))))
+                       (filter (lambda (d) (eq? (car d) 'extdecl)) ds)))))
 
 ;;; Recompile
 
@@ -184,7 +226,8 @@
 ;;; Determinism
 
 ;; Other uniques must give the same bytes: no output order may come
-;; from a Unique (spec 6.1, Names). Each module is compiled three
+;; from a Unique (spec 6.1, Names). The externals are on, so their
+;; sort is checked too. Each module is compiled three
 ;; times: with GHC's uniques, with shifted ones, and with uniques that
 ;; count down, which flips their order (as GHC's own test determ004).
 ;; A positive increment may keep the order of the fresh uniques, so
@@ -194,30 +237,60 @@
     ("det2" . "-dinitial-unique=7777 -dunique-increment=13")
     ("det3" . "-dinitial-unique=16777215 -dunique-increment=-1")))
 
+;; The mode and flags of a determinism run, before its own flags.
+;; --make, so a fixture can import a helper (Families imports Fam.Base).
+(define det-mode "--make -no-link -itests/core/hs -O1 -fforce-recomp ")
+
+;; The .vcore files of the store at root, as sorted "UNIT/FILE" paths.
+(define (store-files root)
+  (define (vcore? f)
+    (let ([n (string-length f)])
+      (and (> n 6) (string=? (substring f (- n 6) n) ".vcore"))))
+  (define (unit-files unit)
+    (map (lambda (f) (string-append unit "/" f))
+         (filter vcore? (directory-list (string-append root "/" unit)))))
+  (if (file-directory? root)
+      (list-sort string<? (apply append (map unit-files (directory-list root))))
+      '()))
+
+;; Each fixture gets its own store per run, so every .vcore it writes
+;; (helpers too) is compared with det1's.
 (for-each
  (lambda (name)
-   ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+   ;; Compiles name into OUT/dir/name with flags. Returns the store.
    (define (run dir flags)
-     (let-values ([(status stdout stderr)
-                   (ghc-run (string-append "tests/core/hs/" name ".hs")
-                            (string-append "[\"" out "/" dir "\"]")
-                            (string-append "-c -O1 -fforce-recomp " flags))])
-       (check-equal! (string-append name " " dir ": exits 0") 0 status)
-       (string-append out "/" dir "/main/" name ".vcore")))
-   (let ([paths (map (lambda (r) (run (car r) (cdr r))) unique-runs)])
+     (let ([store (string-append out "/" dir "/" name)])
+       (let-values ([(status stdout stderr)
+                     (ghc-run (string-append "tests/core/hs/" name ".hs")
+                              (string-append "[\"" store "\",\"externals\"]")
+                              (string-append det-mode flags))])
+         (check-equal! (string-append name " " dir ": exits 0") 0 status)
+         store)))
+   (let* ([stores (map (lambda (r) (run (car r) (cdr r))) unique-runs)]
+          [files (store-files (car stores))]
+          [main (string-append "main/" name ".vcore")])
      (for-each
-      (lambda (r path)
+      (lambda (r store)
         (check! (string-append name " " (car r) ": writes the .vcore")
-                (file-exists? path)))
-      unique-runs paths)
-     (when (andmap file-exists? paths)
-       (for-each
-        (lambda (r path)
-          (check-equal! (string-append name " " (car r) ": same bytes as det1")
-                        (slurp (car paths))
-                        (slurp path)))
-        (cdr unique-runs) (cdr paths)))))
- '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join"))
+                (file-exists? (string-append store "/" main))))
+      unique-runs stores)
+     (for-each
+      (lambda (r store)
+        (check-equal! (string-append name " " (car r) ": same files as det1")
+                      files (store-files store))
+        (for-each
+         (lambda (f)
+           (let ([path (string-append store "/" f)])
+             (when (file-exists? path)
+               (check-equal! (string-append name " " (car r) ": " f
+                                            ": same bytes as det1")
+                             (slurp (string-append (car stores) "/" f))
+                             (slurp path)))))
+         files))
+      (cdr unique-runs) (cdr stores))))
+ '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
+   "DeclsStrict" "Families" "Facts" "ImpSpec" "ImpSpec0" "FFI" "FFIUse" "Ext"
+   "Big"))
 
 ;;; Ticks
 
@@ -227,7 +300,9 @@
 ;;   lambdas, so -g can't test the flattening.
 ;; - -fhpc leaves a tick between curried's two lambdas. It also
 ;;   changes the rest of the Core, so we compare only the listed
-;;   entries.
+;;   entries. Facts' entries hold unfolding templates, so this also
+;;   checks that ticks are dropped from them. Not con: with -fhpc GHC
+;;   gives its unfolding another GUIDANCE (boring_ok is False).
 ;; -hpcdir keeps the .mix files under OUT.
 
 ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
@@ -268,54 +343,140 @@
                           (entry-line with-hpc name occ))))
         occs))))
  '(("Names" "nested" "shadow")
-   ("Case" "nested" "hello" "absurd" "curried" "square")))
+   ("Case" "nested" "hello" "absurd" "curried" "square")
+   ("Facts" "inl" "inl1" "able" "outer" "pick")))
 
 ;;; Join points
 
 ;; Join points are demoted to plain lets and letrecs (spec 7.3). With
 ;; verbose the plugin says how many on stderr; without it, stderr is
-;; empty. join-total is what GHC's -ddump-ds says for Join.hs
-;; ("joins: 7/7").
-(define join-source "tests/core/hs/Join.hs")
-(define join-prefix "vhc-export: Join: ")
+;; empty. The totals come from GHC's -ddump-ds: it counts 7 join points
+;; in Join.hs ("joins: 7/7") and 2 in Facts. pick's unfolding template
+;; has one more, which the plugin counts too, so Facts gives 3.
 (define join-suffix " join points demoted")
-(define join-total 7)
 
-;; The N of the verbose line in stderr, or #f.
-(define (join-count stderr)
-  (let ([line (find (lambda (text) (starts-with? text join-prefix))
-                    (split-lines stderr))])
+;; The N of the verbose line of module name in stderr, or #f.
+(define (join-count name stderr)
+  (let* ([prefix (string-append "vhc-export: " name ": ")]
+         [line (find (lambda (text) (starts-with? text prefix)) (split-lines stderr))])
     (and line
          (let ([len (string-length line)]
-               [pre-len (string-length join-prefix)]
+               [pre-len (string-length prefix)]
                [suf-len (string-length join-suffix)])
            (and (>= len (+ pre-len suf-len))
                 (string=? (substring line (- len suf-len) len) join-suffix)
                 (string->number (substring line pre-len (- len suf-len))))))))
 
-(let-values ([(status stdout stderr)
-              (ghc-run join-source (string-append "[\"" out "\",\"verbose\"]")
-                       "-c -fforce-recomp -O1")])
-  (check-equal! "Join verbose: exits 0" 0 status)
-  (let ([count (join-count stderr)])
-    (check! "Join verbose: says how many join points" (number? count))
-    (unless (number? count) (printf "Join stderr:\n~a" stderr))
-    (check-equal! "Join verbose: as many as GHC says" join-total count)))
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [total (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (ghc-run (string-append "tests/core/hs/" name ".hs")
+                            (string-append "[\"" out "\",\"verbose\"]")
+                            "-c -fforce-recomp -O1")])
+       (check-equal! (string-append name " verbose: exits 0") 0 status)
+       (let ([count (join-count name stderr)])
+         (check! (string-append name " verbose: says how many join points")
+                 (number? count))
+         (unless (number? count) (printf "~a stderr:\n~a" name stderr))
+         (check-equal! (string-append name " verbose: as many as GHC says")
+                       total count)))))
+ '(("Join" . 7) ("Facts" . 3)))
 
 (let-values ([(status stdout stderr)
-              (ghc-run join-source out-arg "-c -fforce-recomp -O1")])
+              (ghc-run "tests/core/hs/Join.hs" out-arg "-c -fforce-recomp -O1")])
   (check-equal! "Join: exits 0" 0 status)
   (check-equal! "Join: no verbose, nothing on stderr" "" stderr))
 
+;;; Implicit bindings
+
+;; GHC's class-op selectors and constructor wrappers come first in the
+;; bindings, in -ddump-prep order (spec 6.1, Files). Checked on the
+;; goldens. Each binder is there once, a wrapper has INFO, a selector
+;; has none. A newtype constructor is never bound nor used as a var.
+
+;; The golden of module name.
+(define (golden-text name)
+  (slurp (string-append golden-dir "/main/" name ".vcore")))
+
+;; How many times sub occurs in str.
+(define (count-of str sub)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i 0] [count 0])
+      (cond
+        [(> (+ i m) n) count]
+        [(string=? (substring str i (+ i m)) sub) (loop (+ i 1) (+ count 1))]
+        [else (loop (+ i 1) count)]))))
+
+;; The e name of occ in module name, as the golden prints it.
+(define (e-name name occ)
+  (string-append "(e \"main\" \"" name "\" \"" occ "\")"))
+
+;; The occ of a top-level binding line of module name, or #f.
+(define (binding-occ name line)
+  (let ([prefix (string-append "(nonrec (id (e \"main\" \"" name "\" \"")])
+    (and (starts-with? line prefix)
+         (let* ([rest (substring line (string-length prefix) (string-length line))]
+                [len (let loop ([i 0])
+                       (if (char=? (string-ref rest i) #\") i (loop (+ i 1))))])
+           (substring rest 0 len)))))
+
+;; The start of a wrapper's INFO (GHC's mkDataConRep).
+(define wrapper-info
+  "(info (pragma inline final #f conlike) (unfolding srcsystem #t (unfwhen ")
+
+(for-each
+ (lambda (test)
+   (let* ([name (car test)]
+          [occs (cdr test)]
+          [text (golden-text name)]
+          [binds (filter (lambda (l) (or (starts-with? l "(nonrec ")
+                                         (starts-with? l "(rec ")))
+                         (split-lines text))])
+     (check-equal! (string-append name ": implicit bindings come first, in order")
+                   occs
+                   (map (lambda (l) (binding-occ name l))
+                        (list-head binds (min (length occs) (length binds)))))
+     (for-each
+      (lambda (occ)
+        (let ([line (find (lambda (l) (equal? (binding-occ name l) occ)) binds)])
+          (check-equal! (string-append name ": " occ " is bound once")
+                        1 (count-of text (string-append "(id " (e-name name occ) " ")))
+          (if (starts-with? occ "$W")
+              (check! (string-append name ": " occ " has the wrapper INFO")
+                      (and line (contains? line wrapper-info)))
+              (check! (string-append name ": " occ " has no INFO")
+                      (and line (not (contains? line "(info ")))))))
+      occs)))
+ '(("Decls" "$p1V" "u" "$p1Sh" "area" "nm"
+    "$WGI" "$WMaybeU" "$WLCons" "$WStrict" "$WAged" "$WSmall")
+   ("Facts" "one" "m1" "m2")
+   ("Families" "$WDInt" "$WDNone" "$WDList" "$WEInt" "$WSlotT" "$WSlotU" "$WBoxInt"
+    "size")
+   ("Types" "$WGInt" "$WGBool")
+   ("Decls0" "$WGI")
+   ("DeclsStrict" "$WS")))
+
+;; A newtype instance's wrapper is not bound. No newtype constructor,
+;; worker or wrapper, is used as a var.
+(check! "Families: $WDBool is not bound"
+        (not (contains? (golden-text "Families")
+                        (string-append "(id " (e-name "Families" "$WDBool") " "))))
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [occ (cdr test)])
+     (check! (string-append name ": no var of " occ)
+             (not (contains? (golden-text name)
+                             (string-append "(var " (e-name name occ) ")"))))))
+ '(("Families" . "$WDBool") ("Families" . "DBool") ("Decls" . "Age")
+   ("Decls" . "Wrap") ("Decls" . "Rec") ("Types" . "N") ("Records" . "N")))
+
 ;;; Plugin errors
 
-;; Pragmas, rules and foreign calls are not exported yet, and VecRep
-;; is not supported: the compile fails and says so, naming the module
-;; and the binder(s). Foreign fails on its worker $wccall, which calls
-;; the FCallId. $wccall comes before c_sin in the module, so its error
-;; is the one we see (c_sin's stable unfolding is an error too). These
-;; fail on purpose, so run-capture, not ghc-run. -O1 is the corpus
-;; default (rules are desugared at any level).
+;; VecRep, a representation-polymorphic newtype and a rule on a local
+;; binder are not supported. The compile fails and says so. The message
+;; names the module, then the binder(s) or the type. These fail on
+;; purpose, so run-capture, not ghc-run. -O1 is the corpus default.
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
@@ -330,14 +491,32 @@
           (unless (contains? stderr text)
             (printf "~a stderr:\n~a" name stderr)))
         texts))))
- (list (list "Inline"
-             (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
-                            " pragma is not exported yet"))
-       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")
-       (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
+ (list (list "LocalSpec"
+             (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
+                            " not supported (a SPECIALISE on a where or let function)"))
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
-                            " is not supported"))))
+                            " is not supported"))
+       (list "RepPoly"
+             (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
+                            " is not known"))))
+
+;; AbsBoot.Use sees AbsBoot's T through the hs-boot file, as an
+;; abstract tycon: it has no declaration for the externals (spec 14).
+;; --make, so the boot is compiled first.
+(let ([text (string-append "vhc-export: AbsBoot.Use: extdecl of AbsBoot: T: an"
+                           " abstract type constructor (from an hs-boot file)"
+                           " is not exported")])
+  (let-values ([(status stdout stderr)
+                (run-capture
+                 (ghc-command "tests/core/plugin-fail/AbsBoot.hs"
+                              (string-append "[\"" out "\",\"externals\"]")
+                              (string-append "--make -no-link -itests/core/plugin-fail"
+                                             " -fforce-recomp -O1")))])
+    (check! "AbsBoot: fails" (not (= 0 status)))
+    (check! "AbsBoot: says why" (contains? stderr text))
+    (unless (contains? stderr text)
+      (printf "AbsBoot stderr:\n~a" stderr))))
 
 ;;; --make -j2
 
@@ -409,6 +588,33 @@
   (check! "verbose twice fails" (not (= 0 status)))
   (check! "verbose twice says so"
           (contains? stderr "vhc-export: duplicate option: verbose")))
+
+(let-values ([(status stdout stderr)
+              (run-capture
+               (ghc-command hello
+                            (string-append "[\"" out "\",\"externals\",\"externals\"]")
+                            "-c -fforce-recomp"))])
+  (check! "externals twice fails" (not (= 0 status)))
+  (check! "externals twice says so"
+          (contains? stderr "vhc-export: duplicate option: externals")))
+
+;; Both options, in either order: the verbose line and EXTERNALS #t.
+(for-each
+ (lambda (test)
+   (let ([dir (string-append out "/" (car test))] [opts (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (ghc-run hello (string-append "[\"" dir "\"," opts "]")
+                            "-c -fforce-recomp")])
+       (check-equal! (string-append opts ": exits 0") 0 status)
+       (check! (string-append opts ": the verbose line")
+               (contains? stderr "vhc-export: Hello: 0 join points demoted"))
+       (let ([path (string-append dir "/main/Hello.vcore")])
+         (check-equal! (string-append opts ": EXTERNALS is #t") #t
+                       (and (file-exists? path)
+                            (let ([h (second-datum path)])
+                              (and (pair? h) (list-ref h 6)))))))))
+ '(("opt-ev" . "\"externals\",\"verbose\"")
+   ("opt-ve" . "\"verbose\",\"externals\"")))
 
 ;;; Pass order
 

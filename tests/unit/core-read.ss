@@ -1026,6 +1026,15 @@
 (reject "info: SAT not an int" read-pragma "(pragma inline always #t funlike)" 23
         "expected an integer" "(pragma inline always 1 funlike)"
         '(pragma inline always 1 funlike))
+(reject "info: SAT < 0" read-pragma "(pragma inline always -1 funlike)" 1
+        "pragma needs SAT >= 0" "(pragma inline always 0 funlike)"
+        '(pragma inline always 0 funlike))
+(reject "info: before < 0" read-activation "(before -1)" 1 "before needs N >= 0"
+        "(before 0)" '(before 0))
+(reject "info: after < 0" read-activation "(after -3)" 1 "after needs N >= 0"
+        "(after 0)" '(after 0))
+(reject "info: unfwhen ARITY < 0" read-guidance "(unfwhen -1 #t #f)" 1
+        "unfwhen needs ARITY >= 0" "(unfwhen 0 #t #f)" '(unfwhen 0 #t #f))
 (reject "info: bad MATCH" read-pragma "(pragma inline always #f fun)" 26
         "expected a MATCH, found fun" "(pragma inline always #f funlike)"
         '(pragma inline always #f funlike))
@@ -1320,11 +1329,11 @@
 (define (con-text occ tag n wrapper)
   (cat "(con " (en occ) " " (number->string tag) " () () ("
        (join " " (make-list n lazy-field)) ") (tnum 2) " (en occ) " ("
-       (join " " (make-list n "(reparg (tnum 1) lifted)")) ") " wrapper ")"))
+       (join " " (make-list n "(reparg (tnum 1) lifted #f)")) ") " wrapper ")"))
 
 (define (con-datum occ tag n wrapper)
   (list 'con (en-datum occ) tag '() '() (make-list n lazy-field-datum) '(tnum 2)
-        (en-datum occ) (make-list n '(reparg (tnum 1) lifted)) wrapper))
+        (en-datum occ) (make-list n '(reparg (tnum 1) lifted #f)) wrapper))
 
 (define tcb-a (cat "(tcb " (ltv "a" 0) " anon)"))
 
@@ -1393,7 +1402,7 @@
   (cat "(con " (en "A") " 3 (" (ltv "b" 0) " (cobndr (l \"c\" 1) (tnum 0))) ((tnum 5)) "
        "((field one (tnum 1) int (srcbang unpack strstrict) unpacked \"lbl\") "
        "(field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f)) "
-       "(tnum 2) " (en "A") " ((reparg (tnum 5) lifted) (reparg (tnum 1) int)) "
+       "(tnum 2) " (en "A") " ((reparg (tnum 5) lifted #f) (reparg (tnum 1) int #t)) "
        (en "$WA") ")"))
 
 (define full-con-datum
@@ -1401,7 +1410,7 @@
         '((tnum 5))
         '((field one (tnum 1) int (srcbang unpack strstrict) unpacked "lbl")
           (field (mult (tnum 7)) (tnum 1) lifted (srcbang nounpack strlazy) strict #f))
-        '(tnum 2) (en-datum "A") '((reparg (tnum 5) lifted) (reparg (tnum 1) int))
+        '(tnum 2) (en-datum "A") '((reparg (tnum 5) lifted #f) (reparg (tnum 1) int #t))
         (en-datum "$WA")))
 
 (check-equal! "con: every field" (list 'ok full-con-datum) (fragment read-con full-con))
@@ -1413,6 +1422,17 @@
                       (length (core:con-fields con)) (core:e-occ (core:con-worker con))
                       (length (core:con-repargs con))
                       (core:e-occ (core:con-wrapper con)))))
+
+;; STRICT of a reparg: #t or #f, and not optional.
+(check-equal! "con: reparg marks" '(#f #t)
+              (map core:reparg-strict
+                   (core:con-repargs (fragment-value read-con full-con))))
+(reject "reparg: no STRICT" read-reparg "(reparg (tnum 1) lifted)" 24
+        "too few fields in reparg" "(reparg (tnum 1) lifted #f)"
+        '(reparg (tnum 1) lifted #f))
+(reject "reparg: STRICT not a bool" read-reparg "(reparg (tnum 1) lifted 1)" 25
+        "expected #t or #f" "(reparg (tnum 1) lifted #t)"
+        '(reparg (tnum 1) lifted #t))
 
 ;; A wrong field count in con.
 (let ([good (con-text "A" 1 0 "#f")]
@@ -1612,6 +1632,8 @@
   (cat "(axiom " (en "N:N") " representational " (en "N")
        " ((branch () () () () (tnum 1) ())))"))
 
+(define prim-entry (cat "(prim " (en "P#") " () (tnum 0))"))
+
 (define extdecl-entry (cat "(extdecl (prim " (en "P#") " () (tnum 0)))"))
 
 (define fwrapper-entry "(fwrapper \"w\" (tnum 0) ccall)")
@@ -1660,10 +1682,12 @@
 (check-equal! "sections: an extdecl with EXTERNALS #f"
               '("t:3:1: error: extdecl entry, but the header's EXTERNALS is #f")
               (file-lines (lines format-line header-off extdecl-entry)))
-(check-equal! "sections: a prim outside an extdecl"
-              '("t:3:1: error: a prim declaration is only in an extdecl")
-              (file-lines (lines format-line header-on
-                                 (cat "(prim " (en "P#") " () (tnum 0))"))))
+(check-equal! "sections: a prim declaration in the declarations section" '(ok)
+              (file-lines (lines format-line header-off prim-entry data-entry
+                                 axiom-entry)))
+(check-equal! "sections: a prim after an axiom"
+              '("t:4:1: error: prim entry after an axiom (§6.1 order)")
+              (file-lines (lines format-line header-off axiom-entry prim-entry)))
 
 (define (family-extdecl occ)
   (cat "(extdecl (family " (en occ) " (" tcb-a ") (tnum 0)))"))
@@ -1781,14 +1805,15 @@
                 '(tcon (e "main" "Decls" "G") ((tcon Int ())))
                 (let ([con (car (core:data-cons (list-ref decls 1)))])
                   (short (term->datum (core:con-res con)))))
-  (check-equal! "decls.vcore: P's bangs and wrapper"
-                '(((srcbang unpnone strstrict) unpacked) ((srcbang unpnone strnone) lazy)
-                  (e "main" "Decls" "$WP"))
+  (check-equal! "decls.vcore: P's bangs, marks and wrapper"
+                '(((srcbang unpnone strstrict) unpacked) ((srcbang unpnone strstrict) strict)
+                  (#f #t) (e "main" "Decls" "$WP"))
                 (let ([con (car (core:data-cons (list-ref decls 2)))])
                   (append (map (lambda (f) (list (term->datum (core:field-srcbang f))
                                                  (term->datum (core:field-implbang f))))
                                (core:con-fields con))
-                          (list (term->datum (core:con-wrapper con))))))
+                          (list (map core:reparg-strict (core:con-repargs con))
+                                (term->datum (core:con-wrapper con))))))
   (check-equal! "decls.vcore: Wrap's axiom and label" '("N:Wrap" "unWrap")
                 (let ([n (list-ref decls 3)])
                   (list (core:e-occ (core:newtype-axiom n))

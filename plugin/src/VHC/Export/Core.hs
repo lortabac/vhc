@@ -1,10 +1,11 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions and bindings. One constructor per schema constructor,
--- fields in the same order. Decls, rules, specs, externals and foreign
--- exports come in S04.
+-- expressions, bindings, type declarations, externals, rules, spec
+-- requests and foreign declarations. One constructor per schema
+-- constructor, fields in the same order.
 module VHC.Export.Core
   ( File (..)
+  , Entry (..)
   , Header (..)
   , Flags (..)
   , Dep (..)
@@ -31,10 +32,30 @@ module VHC.Export.Core
   , Literal (..)
   , Fod (..)
   , Expr (..)
+  , CallConv (..)
+  , Safety (..)
+  , Target (..)
   , Bind (..)
   , Def (..)
   , Alt (..)
   , AltCon (..)
+  , Decl (..)
+  , Tcb (..)
+  , TcVis (..)
+  , Con (..)
+  , RepArg (..)
+  , Field (..)
+  , SrcBang (..)
+  , Unp (..)
+  , Str (..)
+  , ImplBang (..)
+  , Branch (..)
+  , ExtId (..)
+  , IdKind (..)
+  , Rule (..)
+  , SpecReq (..)
+  , FExport (..)
+  , FWrapper (..)
   ) where
 
 import Data.ByteString (ByteString)
@@ -42,8 +63,21 @@ import Data.ByteString (ByteString)
 -- | A .vcore file. The format line is not stored: it is always the same.
 data File = File
   { fileHeader :: Header
-  , fileBinds :: [Bind] -- ^ The bindings section, in mg_binds order.
+  , fileEntries :: [Entry] -- ^ In spec 6.1's file order: VHC.Export.Module builds it.
   }
+
+-- | An entry after the header: a declaration (an axiom too), an
+-- external, a top-level binding, a rule, a spec request or a foreign
+-- declaration.
+data Entry
+  = EDecl Decl
+  | EExtId ExtId
+  | EExtDecl Decl
+  | EBind Bind
+  | ERule Rule
+  | ESpec SpecReq
+  | EFExport FExport
+  | EFWrapper FWrapper
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 data Header = Header
@@ -183,7 +217,7 @@ data Literal
 -- | FOD of a label.
 data Fod = IsFunction | IsData
 
--- | EXPR. fcall comes in S04.T05.
+-- | EXPR.
 data Expr
   = Var Name
   | Lit Literal
@@ -194,6 +228,16 @@ data Expr
   | Cast Expr Co
   | TyArg Type
   | CoArg Co
+  | FCall CallConv Safety Target (Maybe String) Type
+
+-- | CONV of an fcall, fexport or fwrapper.
+data CallConv = ConvCCall | ConvCApi | ConvPrim
+
+-- | SAFETY of an fcall.
+data Safety = Safe | Unsafe | Interruptible
+
+-- | TARGET of an fcall: (static LABEL ISFUN) or dynamic.
+data Target = Static String Bool | Dynamic
 
 -- | BIND: a nonrec or a rec. Also a top-level entry.
 data Bind
@@ -211,3 +255,62 @@ data AltCon
   = ACon Name
   | ALit Literal
   | Default
+
+-- | DECL. An axiom is a DECL too.
+data Decl
+  = Data Name [Tcb] Type [Con]
+  | Newtype Name [Tcb] Type Con Name
+  | Class Name [Tcb] Type Int Con Bool
+  | Family Name [Tcb] Type
+  | Prim Name [Tcb] Type
+  | Axiom Name Role Name [Branch]
+
+-- | (tcb BNDR TCVIS).
+data Tcb = Tcb Bndr TcVis
+
+-- | TCVIS: anon or (named VIS).
+data TcVis = TcAnon | TcNamed Vis
+
+-- | (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …)
+-- WRAPPER).
+data Con = Con Name Int [Bndr] [Type] [Field] Type Name [RepArg] (Maybe Name)
+
+-- | (reparg TYPE REP STRICT). STRICT: GHC marks it strict.
+data RepArg = RepArg Type Rep Bool
+
+-- | (field MULT TYPE REP SRCBANG IMPLBANG LABEL).
+data Field = Field Mult Type Rep SrcBang ImplBang (Maybe String)
+
+-- | (srcbang UNP STR).
+data SrcBang = SrcBang Unp Str
+
+-- | UNP of a SRCBANG.
+data Unp = UnpNone | Unpack | NoUnpack
+
+-- | STR of a SRCBANG.
+data Str = StrNone | StrLazy | StrStrict
+
+-- | IMPLBANG.
+data ImplBang = ILazy | IStrict | IUnpacked
+
+-- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
+data Branch = Branch [Bndr] [Bndr] [Bndr] [Type] Type [Int]
+
+-- | (extid NAME TYPE REP IDKIND).
+data ExtId = ExtId Name Type Rep IdKind
+
+-- | IDKIND of an extid.
+data IdKind = Vanilla | Worker | PrimOp | ClassOp
+
+-- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
+data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool
+
+-- | (spec HEAD (BNDR …) EXPR PRAGMA NAME). Not Spec: that is a
+-- pragma's SPEC.
+data SpecReq = SpecReq Name [Bndr] Expr (Maybe Pragma) Name
+
+-- | (fexport NAME TYPE CNAME CONV).
+data FExport = FExport Name Type String CallConv
+
+-- | (fwrapper STRING TYPE CONV).
+data FWrapper = FWrapper String Type CallConv
