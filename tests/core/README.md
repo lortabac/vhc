@@ -136,6 +136,15 @@ is no copy and no rule. The fixtures compile with `-c`:
     ghc -package-env - -c -O1 -outputdir build/dump -ddump-ds \
       -dsuppress-uniques -itests/core/hs tests/core/hs/Facts.hs
 
+The implicit bindings (class-op selectors and constructor wrappers,
+first in the bindings) are GHC's CorePrep ones. Check their order and
+right-hand sides against `-ddump-prep`, up to CorePrep's ANF. Prep
+shows `InlPrag=` but not the unfolding (`Unf=OtherCon []`): a
+wrapper's unfolding is `mkDataConRep`'s (`Id/Make.hs`).
+
+    ghc -package-env - -c -O1 -outputdir build/dump -ddump-prep \
+      -dsuppress-uniques -itests/core/hs tests/core/hs/Decls.hs
+
 The goldens hold the unit ids of the installed GHC, for example
 `(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another
 hash) changes them: regenerate.

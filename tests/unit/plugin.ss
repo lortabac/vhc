@@ -344,6 +344,89 @@
   (check-equal! "Join: exits 0" 0 status)
   (check-equal! "Join: no verbose, nothing on stderr" "" stderr))
 
+;;; Implicit bindings
+
+;; GHC's class-op selectors and constructor wrappers come first in the
+;; bindings, in -ddump-prep order (spec 6.1, Files). Checked on the
+;; goldens. Each binder is there once, a wrapper has INFO, a selector
+;; has none. A newtype constructor is never bound nor used as a var.
+
+;; The golden of module name.
+(define (golden-text name)
+  (slurp (string-append golden-dir "/main/" name ".vcore")))
+
+;; How many times sub occurs in str.
+(define (count-of str sub)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i 0] [count 0])
+      (cond
+        [(> (+ i m) n) count]
+        [(string=? (substring str i (+ i m)) sub) (loop (+ i 1) (+ count 1))]
+        [else (loop (+ i 1) count)]))))
+
+;; The e name of occ in module name, as the golden prints it.
+(define (e-name name occ)
+  (string-append "(e \"main\" \"" name "\" \"" occ "\")"))
+
+;; The occ of a top-level binding line of module name, or #f.
+(define (binding-occ name line)
+  (let ([prefix (string-append "(nonrec (id (e \"main\" \"" name "\" \"")])
+    (and (starts-with? line prefix)
+         (let* ([rest (substring line (string-length prefix) (string-length line))]
+                [len (let loop ([i 0])
+                       (if (char=? (string-ref rest i) #\") i (loop (+ i 1))))])
+           (substring rest 0 len)))))
+
+;; The start of a wrapper's INFO (GHC's mkDataConRep).
+(define wrapper-info
+  "(info (pragma inline final #f conlike) (unfolding srcsystem #t (unfwhen ")
+
+(for-each
+ (lambda (test)
+   (let* ([name (car test)]
+          [occs (cdr test)]
+          [text (golden-text name)]
+          [binds (filter (lambda (l) (or (starts-with? l "(nonrec ")
+                                         (starts-with? l "(rec ")))
+                         (split-lines text))])
+     (check-equal! (string-append name ": implicit bindings come first, in order")
+                   occs
+                   (map (lambda (l) (binding-occ name l))
+                        (list-head binds (min (length occs) (length binds)))))
+     (for-each
+      (lambda (occ)
+        (let ([line (find (lambda (l) (equal? (binding-occ name l) occ)) binds)])
+          (check-equal! (string-append name ": " occ " is bound once")
+                        1 (count-of text (string-append "(id " (e-name name occ) " ")))
+          (if (starts-with? occ "$W")
+              (check! (string-append name ": " occ " has the wrapper INFO")
+                      (and line (contains? line wrapper-info)))
+              (check! (string-append name ": " occ " has no INFO")
+                      (and line (not (contains? line "(info ")))))))
+      occs)))
+ '(("Decls" "$p1V" "u" "$p1Sh" "area" "nm"
+    "$WGI" "$WMaybeU" "$WLCons" "$WStrict" "$WAged" "$WSmall")
+   ("Facts" "one" "m1" "m2")
+   ("Families" "$WDInt" "$WDNone" "$WDList" "$WEInt" "$WSlotT" "$WSlotU" "$WBoxInt"
+    "size")
+   ("Types" "$WGInt" "$WGBool")
+   ("Decls0" "$WGI")
+   ("DeclsStrict" "$WS")))
+
+;; A newtype instance's wrapper is not bound. No newtype constructor,
+;; worker or wrapper, is used as a var.
+(check! "Families: $WDBool is not bound"
+        (not (contains? (golden-text "Families")
+                        (string-append "(id " (e-name "Families" "$WDBool") " "))))
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [occ (cdr test)])
+     (check! (string-append name ": no var of " occ)
+             (not (contains? (golden-text name)
+                             (string-append "(var " (e-name name occ) ")"))))))
+ '(("Families" . "$WDBool") ("Families" . "DBool") ("Decls" . "Age")
+   ("Decls" . "Wrap") ("Decls" . "Rec") ("Types" . "N") ("Records" . "N")))
+
 ;;; Plugin errors
 
 ;; Foreign calls and imported SPECIALISE pragmas are not exported yet.

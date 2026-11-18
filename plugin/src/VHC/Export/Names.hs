@@ -81,8 +81,9 @@ emptyTopNames = TopNames emptyVarEnv
 lookupTop :: TopNames -> Var -> Maybe Core.Name
 lookupTop (TopNames env) = lookupVarEnv env
 
--- | The top-level names (spec 6.1, Names). External binders keep
--- their Name's module (the own one, or GHC's :Main for the root main).
+-- | The top-level names (spec 6.1, Names). External binders, the
+-- implicit bindings' ones included, keep their Name's module (the own
+-- one, or GHC's :Main for the root main).
 -- Two of them with one e name are an error. Then each Internal binder,
 -- in mg_binds order, keeps its occ if it is free, else gets the first
 -- free occ_1, occ_2, …

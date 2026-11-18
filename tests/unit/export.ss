@@ -275,7 +275,8 @@
     (and (>= n m) (string=? (substring str (- n m) n) suffix))))
 
 ;; At -O1 GHC unpacks small strict fields; at -O0 it unpacks nothing.
-;; The lines of the two unary classes end in #t).
+;; The lines of the two unary classes end in #t). A wrapper's pragma is
+;; active in the final phase. The unary selector u applies itself.
 (let ([decls (mode-text "Decls")]
       [decls0 (mode-text "Decls0")])
   (check! "Decls: has the output" (> (string-length decls) 0))
@@ -286,7 +287,12 @@
                 (length (filter (lambda (line)
                                   (and (starts-with? line "(class ")
                                        (ends-with? line " #t)")))
-                                (split-lines decls)))))
+                                (split-lines decls))))
+  (check! "Decls: a wrapper is INLINE final"
+          (contains? decls "(pragma inline final #f conlike)"))
+  (check! "Decls: u applies itself"
+          (contains? (binding-line decls "Decls" "u")
+                     "(app (var (e \"main\" \"Decls\" \"u\")) ")))
 
 ;;; Families
 

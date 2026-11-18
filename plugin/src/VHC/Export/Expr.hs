@@ -2,6 +2,7 @@
 -- Expressions, Literals).
 module VHC.Export.Expr
   ( convertBinds
+  , binderRules
   , convertRule
   ) where
 
@@ -36,9 +37,11 @@ import GHC.Types.Basic
   , UnfoldingSource (..)
   )
 import GHC.Types.Id
-  ( idHasRules
+  ( idCoreRules
+  , idHasRules
   , idInlinePragma
   , idType
+  , isClassOpId
   , isFCallId
   , isJoinId
   , realIdUnfolding
@@ -127,7 +130,9 @@ binders of this module.
 
 AUTO is ru_auto: #f from the desugarer. ORPHAN is isOrphan ru_orphan.
 ru_rough, ru_origin and ru_local are not exported. A BuiltinRule is a
-plugin error.
+plugin error, except the "Class op" rule of a class-op selector
+(mkDictSelId), which is not exported: class-op selection is a
+built-in of the simplifier-lite. binderRules drops it.
 
 A rule on a local binder is a plugin error too (spec 6.1, Rules; spec
 14): a rule entry's HEAD must be an e name. GHC puts such a rule on
@@ -334,6 +339,14 @@ convertGuidance g = case g of
     Core.UnfWhen a unsat boring
   UnfIfGoodArgs {ug_args = ds, ug_size = size, ug_res = res} -> Core.UnfIfArgs ds size res
   UnfNever -> Core.UnfNever
+
+-- | The rules of a top-level binder, minus a class-op selector's
+-- BuiltinRule (Note [Rules]).
+binderRules :: Var -> [CoreRule]
+binderRules v = filter keep (idCoreRules v)
+  where
+    keep BuiltinRule {} = not (isClassOpId v)
+    keep Rule {} = True
 
 -- | A rule entry and its join count (Note [Rules]). Just v for a rule
 -- on top-level binder v, Nothing for one of mg_rules.

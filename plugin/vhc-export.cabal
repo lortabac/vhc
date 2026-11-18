@@ -12,6 +12,7 @@ library
                     VHC.Export.Decl
                     VHC.Export.Expr
                     VHC.Export.Header
+                    VHC.Export.Implicit
                     VHC.Export.Module
                     VHC.Export.Names
                     VHC.Export.Print

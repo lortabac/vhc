@@ -1889,7 +1889,8 @@ would differ.
     selectors and record selectors are ordinary bindings of the module
     (GHC leaves the first two implicit; the plugin materializes them,
     and our desugarer generates them). Only constructor workers are
-    primitive (the IR's `con`);
+    primitive (the IR's `con`); a newtype's constructor is a cast,
+    never bound;
   - **foreign declarations as data**: a foreign import is a call node
     carrying its convention, safety, target and header; foreign exports
     are a list in the module. The backend generates its own C stubs
@@ -1995,10 +1996,16 @@ that does not appear here is a plugin error, never silently dropped
   `N:R:…` axiom) and closed families above, in the same order, then
   one per `mg_fam_insts` entry (`fi_axiom`, data instances too)), the
   externals (`extid` entries then `extdecl` entries, each sorted by
-  (unit, module, occ)), the bindings (`mg_binds` order, after the
-  implicit bindings materialized by the plugin, which come first), the
-  rules (those on the module's binders, in `mg_binds` order and, for
-  one binder, in `idCoreRules` order; then those of `mg_rules`), the
+  (unit, module, occ)), the bindings (the implicit bindings first, in
+  the order of GHC's `mkImplicitBinds`: for each algebraic tycon of
+  `mg_tcs` in order (a data instance's tycon comes where `mg_tcs` puts
+  it), a
+  class's selectors (`classAllSelIds`: superclasses then methods),
+  then the wrapper of each constructor of a boxed data type that has
+  one; then `mg_binds` order), the rules (those on the module's
+  binders, in binding order and, for one binder, in `idCoreRules`
+  order; implicit binders have none that is exported; then those of
+  `mg_rules`), the
   `spec` requests, the foreign exports (the `fexport` entries, then
   the `fwrapper` entries, each in `tcg_fords` order).
 - The format line is `(vhc-core 1)`. `1` is the format version; a
@@ -2135,7 +2142,7 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
   `:Main.main`, whose module is `:Main` in unit `main` (so it does not
   clash with the user's `main`). The plugin makes
   `OCC` unique among the module's top-level binders. It first collects the occs of the External top-level
-  names; then, in `mg_binds` order, each GHC-generated binder with an
+  names, the implicit bindings' binders included; then, in `mg_binds` order, each GHC-generated binder with an
   Internal name (`$dShow`, `$trModule`'s helpers, …) whose occ is
   taken gets the first of `_1`, `_2`, … that gives a free occ. Every
   occ assigned, kept or suffixed, is taken from then on. Two External
@@ -2273,6 +2280,10 @@ How GHC's facts map (D40):
   dropped from them, as from right-hand sides.
 - A default method `$dm…` has GHC's compulsory unfolding. A unary
   class's dfun has a `srcsystem` unfolding, not a `dfun`.
+- A constructor wrapper has GHC's `dataConWrapperInlinePragma`
+  activated in the final phase, `(pragma inline final #f conlike)`,
+  and its `srcsystem` unfolding, whose template is also its
+  right-hand side. A class-op selector has `#f`.
 
 #### Types
 
@@ -2449,7 +2460,19 @@ A unary class (one method and no superclass, or no method and one
 superclass: Note [Unary class magic]) is a `class` with one
 constructor of one field and no wrapper, as GHC sees it up to Core;
 like GHC's CoreToStg (UCM1), the backend erases it, so the dictionary
-is its field (§8.1, M2).
+is its field (§8.1, M2). Its selector's right-hand side is GHC's
+`\ @a (d :: C a) -> sel @a d`, an application of itself
+(`mkDictSelRhs`). UCM1 rewrites `sel @a d` to `d`, so the right-hand
+side becomes `\d -> d`. The backend must do this for every
+application of a unary selector, this one included; if it calls the
+selector instead, it loops.
+
+A newtype constructor has no binding. Its worker and its wrapper, if
+any (a newtype instance, a GADT-syntax newtype, or one with a
+datatype context), have compulsory
+unfoldings, which `simpleOptPgm` inlines before the plugin runs, so
+neither occurs in an expression. Like GHC (`isBoxedDataTyCon`), the
+plugin binds no newtype wrapper.
 
 Tuples and `prim`:
 - A boxed tuple's declaration is a `data` in the declarations of
@@ -2529,10 +2552,13 @@ GHC keeps rules in two places: on the binders' IdInfo (rules whose
 head is a binder of the module) and in `mg_rules` (the others). The
 plugin prints both as module `rule` entries, so every rule is in one
 place in one form. `ru_rough`, `ru_origin` and `ru_local` are derived,
-not exported. A `BuiltinRule` is a plugin error, and so is a rule
-whose head is not a top-level binder (a `SPECIALISE` on a `where` or
-`let` function puts one on that local binder; `rule`'s `HEAD` can only
-be an `e` name), naming the binder (§14). The binding GHC builds for
+not exported. A `BuiltinRule` is a plugin error, except the `Class
+op …` BuiltinRule of every class-op selector (`mkDictSelId`), which
+is not exported: class-op selection is a built-in of the
+simplifier-lite (§7.2). A rule whose head is not a top-level binder
+is a plugin error too (a `SPECIALISE` on a `where` or `let` function
+puts one on that local binder; `rule`'s `HEAD` can only be an `e`
+name), naming the binder (§14). The binding GHC builds for
 an imported `SPECIALISE` and its rule are not exported (D114); until
 the spec requests are done this is a plugin error.
 
@@ -4295,6 +4321,18 @@ milestones' "decided in Mx" items remain.
     D165). If `ghc-internal` or `base` has one, the boot export stops
     there: grep for `UnliftedNewtypes` before S06. Open: a REP form for
     a variable, if user code needs such newtypes.
+17. **Superclass selectors of `~`, `~~` and `Coercible`.**
+    `GHC.Internal.Types` declares these classes, and GHC swaps in its
+    wired-in ones (`tcTyClDecl`, Tc/TyCl.hs:2935), so they are in that
+    module's `mg_tcs` (`cg_tycons` keeps wired-in tycons, Iface/Tidy.hs
+    comment (b)). Their superclass is a `~#` or `~R#` equality, and
+    they are not unary (UCM10). So their selectors `eq_sel`, `heq_sel`
+    and `coercible_sel` are `case d of K g -> g`, K being `Eq#`, `HEq#`
+    or `MkCoercible`, and in Core `g` is a `Coercion`
+    (`varToCoreExpr`). The format has no expression for it, so the
+    plugin fails there with "a coercion outside an argument position"
+    and the boot export stops. Open before S06: a clear plugin error
+    for it, or a format form for such a selector.
 
 
 ## 15. Decision log
