@@ -19,10 +19,11 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
 - `plugin-fail/*.hs`: modules the plugin must reject, with a
   `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
-  checks the message; `export.ss` does not look here. Inline, Rules
-  and Foreign are temporary: they pass once pragmas, rules and foreign
-  calls are exported (S04). VecRep and RepPoly (a
-  representation-polymorphic newtype) stay errors.
+  checks the message; `export.ss` does not look here. Foreign and
+  ImportSpec are temporary: they pass once foreign calls and imported
+  SPECIALISE pragmas are exported (S04). VecRep, RepPoly (a
+  representation-polymorphic newtype) and LocalSpec (a SPECIALISE on a
+  `where` function, so a rule on a local binder) stay errors.
 
 ## Fixtures
 
@@ -44,14 +45,25 @@ A short note each. The per-construct table comes at the end of S04.
 - `Decls0` (-O0): the data types of Decls, at -O0. No field is
   `unpacked`.
 - `DeclsStrict`: StrictData, and a `~` field.
+- `Facts` (-O1): optimization facts. Every user pragma: INLINE with
+  and without a phase, INLINE CONLIKE, INLINABLE, NOINLINE with and
+  without a phase, OPAQUE. An INLINE on a `where` binder, an
+  INLINABLE loop breaker, a join point in a template. RULES on a
+  function of this module and on an imported one (an orphan). A
+  SPECIALISE of a function of this module, a `dfun`, a unary class's
+  dfun and a default method (`$dm…` has GHC's compulsory unfolding).
+  `export.ss` checks that each kind shows up. `plugin.ss` also
+  compiles it with `-g` and `-fhpc` (ticks in templates) and checks
+  the verbose join count.
 - `Families` (-O1): open, closed (with an incompatible branch),
   empty closed and injective families; data families with data and
-  newtype instances (`R:…` tycons, an eta-reduced axiom); a class with
-  an associated type (with a default) and an associated data family,
-  but no instance (its DFun binding is not exported yet); instances of
-  the families of the helper `Fam/Base`.
+  newtype instances (`R:…` tycons, an eta-reduced axiom). A class with
+  an associated type (with a default) and an associated data family.
+  Two instances of the class: one takes `Item` from the default.
+  Instances of the families of the helper `Fam/Base`.
   `export.ss` checks that `Item` follows its class, that some branch
-  has incomps `(0)` and that `Never` has no axiom.
+  has incomps `(0)`, that `Never` has no axiom, that `U`'s `Item` has
+  an axiom and that `R:SlotT` is declared.
 - `Flags`: `OPTIONS_GHC -O0 -funbox-strict-fields` over `-O1`, so the
   header shows the effective flags.
 - `Hello`: the smallest module: the header and one string binding.
@@ -112,6 +124,17 @@ In the first, a field with no bang is `lazy`, `!` is `strict` and
 `{-# UNPACK #-} !` is `unpacked`. In the second, under TYPE
 SIGNATURES, `Decls.MkT{v}` is the worker's type: the REPARGs in order.
 A `Decls.$WMkT{v}` line is there when the constructor has a wrapper.
+
+Nor can it tell whether INFO and the rules are GHC's: read them
+against `-ddump-ds` (`InlPrag=`, `Unf=`, `RULES:` and the rules for
+imported ids at the end). Use `-c` with an output dir under `build/`,
+not `-fno-code`. GHC ignores a SPECIALISE of an imported function
+when it makes no code, or without `-fspecialise` (`tcImpPrags`,
+`backendRespectsSpecialise`). Then `tcg_imp_specs` is empty, so there
+is no copy and no rule. The fixtures compile with `-c`:
+
+    ghc -package-env - -c -O1 -outputdir build/dump -ddump-ds \
+      -dsuppress-uniques -itests/core/hs tests/core/hs/Facts.hs
 
 The goldens hold the unit ids of the installed GHC, for example
 `(dep "base-4.22.0.0-2cc2" "Prelude")`. Another GHC build (another

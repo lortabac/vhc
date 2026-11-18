@@ -150,7 +150,7 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Families"
+              '("Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Facts" "Families"
                 "Flags" "Hello" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
                 "PatSyn" "Records" "Reps" "Types")
               fixtures)
@@ -299,7 +299,8 @@
 
 ;; Container's associated families come right after it. Same's second
 ;; branch is incompatible with the first. Never has no equations, so
-;; no axiom.
+;; no axiom. U's Item comes from the default, with its own axiom; T's
+;; Slot has a rep tycon.
 (let* ([lines (split-lines (mode-text "Families"))]
        [item (line-after lines "(class (e \"main\" \"Families\" \"Container\")")])
   (check! "Families: has the output" (pair? lines))
@@ -310,7 +311,37 @@
                   lines))
   (check! "Families: no axiom for Never"
           (not (exists (lambda (l) (contains? l "\"Families\" \"D:R:Never"))
-                       lines))))
+                       lines)))
+  (check! "Families: an Item axiom for U"
+          (exists (lambda (l)
+                    (and (starts-with? l "(axiom ")
+                         (contains? l " (e \"main\" \"Families\" \"Item\") ")
+                         (contains? l "(tcon (e \"main\" \"Families\" \"U\"))")))
+                  lines))
+  (check! "Families: R:SlotT is declared"
+          (exists (lambda (l)
+                    (starts-with? l "(data (e \"main\" \"Families\" \"R:SlotT\")"))
+                  lines)))
+
+;;; Facts
+
+;; Each kind of fact shows up somewhere in Facts (the golden has the
+;; rest).
+(let* ([text (mode-text "Facts")]
+       [lines (split-lines text)])
+  (check! "Facts: has the output" (pair? lines))
+  (for-each
+   (lambda (needle)
+     (check! (string-append "Facts: has " needle) (contains? text needle)))
+   '("(pragma inline " "(pragma inlinable " "(pragma noinline " "(pragma opaque "
+     "(before 2)" "(after 1)" " never " " conlike)" "(unfolding srcuser "
+     "(unfolding srcsystem " "(unfolding srccompulsory " "(dfun " "(rule \"USPEC "))
+  (check! "Facts: an orphan rule"
+          (exists (lambda (l) (and (starts-with? l "(rule ") (ends-with? l " #f #t)")))
+                  lines))
+  ;; outer itself has no facts, so the pragma on its line is go's.
+  (check! "Facts: the local go has an INLINE pragma"
+          (contains? (binding-line text "Facts" "outer") "lifted (info (pragma inline ")))
 
 ;; The source lines of ModeN, without line 1.
 (define (mode-source level)

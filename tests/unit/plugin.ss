@@ -246,7 +246,7 @@
          files))
       (cdr unique-runs) (cdr stores))))
  '("Data" "Names" "Types" "Case" "Lits" "Reps" "Join" "Records" "Decls" "Decls0"
-   "DeclsStrict" "Families"))
+   "DeclsStrict" "Families" "Facts"))
 
 ;;; Ticks
 
@@ -256,7 +256,9 @@
 ;;   lambdas, so -g can't test the flattening.
 ;; - -fhpc leaves a tick between curried's two lambdas. It also
 ;;   changes the rest of the Core, so we compare only the listed
-;;   entries.
+;;   entries. Facts' entries hold unfolding templates, so this also
+;;   checks that ticks are dropped from them. Not con: with -fhpc GHC
+;;   gives its unfolding another GUIDANCE (boring_ok is False).
 ;; -hpcdir keeps the .mix files under OUT.
 
 ;; Compiles name into OUT/dir with flags. Returns the .vcore path.
@@ -297,55 +299,60 @@
                           (entry-line with-hpc name occ))))
         occs))))
  '(("Names" "nested" "shadow")
-   ("Case" "nested" "hello" "absurd" "curried" "square")))
+   ("Case" "nested" "hello" "absurd" "curried" "square")
+   ("Facts" "inl" "inl1" "able" "outer" "pick")))
 
 ;;; Join points
 
 ;; Join points are demoted to plain lets and letrecs (spec 7.3). With
 ;; verbose the plugin says how many on stderr; without it, stderr is
-;; empty. join-total is what GHC's -ddump-ds says for Join.hs
-;; ("joins: 7/7").
-(define join-source "tests/core/hs/Join.hs")
-(define join-prefix "vhc-export: Join: ")
+;; empty. The totals come from GHC's -ddump-ds: it counts 7 join points
+;; in Join.hs ("joins: 7/7") and 2 in Facts. pick's unfolding template
+;; has one more, which the plugin counts too, so Facts gives 3.
 (define join-suffix " join points demoted")
-(define join-total 7)
 
-;; The N of the verbose line in stderr, or #f.
-(define (join-count stderr)
-  (let ([line (find (lambda (text) (starts-with? text join-prefix))
-                    (split-lines stderr))])
+;; The N of the verbose line of module name in stderr, or #f.
+(define (join-count name stderr)
+  (let* ([prefix (string-append "vhc-export: " name ": ")]
+         [line (find (lambda (text) (starts-with? text prefix)) (split-lines stderr))])
     (and line
          (let ([len (string-length line)]
-               [pre-len (string-length join-prefix)]
+               [pre-len (string-length prefix)]
                [suf-len (string-length join-suffix)])
            (and (>= len (+ pre-len suf-len))
                 (string=? (substring line (- len suf-len) len) join-suffix)
                 (string->number (substring line pre-len (- len suf-len))))))))
 
-(let-values ([(status stdout stderr)
-              (ghc-run join-source (string-append "[\"" out "\",\"verbose\"]")
-                       "-c -fforce-recomp -O1")])
-  (check-equal! "Join verbose: exits 0" 0 status)
-  (let ([count (join-count stderr)])
-    (check! "Join verbose: says how many join points" (number? count))
-    (unless (number? count) (printf "Join stderr:\n~a" stderr))
-    (check-equal! "Join verbose: as many as GHC says" join-total count)))
+(for-each
+ (lambda (test)
+   (let ([name (car test)] [total (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (ghc-run (string-append "tests/core/hs/" name ".hs")
+                            (string-append "[\"" out "\",\"verbose\"]")
+                            "-c -fforce-recomp -O1")])
+       (check-equal! (string-append name " verbose: exits 0") 0 status)
+       (let ([count (join-count name stderr)])
+         (check! (string-append name " verbose: says how many join points")
+                 (number? count))
+         (unless (number? count) (printf "~a stderr:\n~a" name stderr))
+         (check-equal! (string-append name " verbose: as many as GHC says")
+                       total count)))))
+ '(("Join" . 7) ("Facts" . 3)))
 
 (let-values ([(status stdout stderr)
-              (ghc-run join-source out-arg "-c -fforce-recomp -O1")])
+              (ghc-run "tests/core/hs/Join.hs" out-arg "-c -fforce-recomp -O1")])
   (check-equal! "Join: exits 0" 0 status)
   (check-equal! "Join: no verbose, nothing on stderr" "" stderr))
 
 ;;; Plugin errors
 
-;; Pragmas, rules and foreign calls are not exported yet. VecRep and a
-;; representation-polymorphic newtype are not supported. The compile
-;; fails and says so. It names the module, then the binder(s) or the
-;; type. Foreign fails on its worker $wccall, which calls the FCallId.
-;; $wccall comes before c_sin in the module, so its error is the one we
-;; see (c_sin's stable unfolding is an error too). These fail on
-;; purpose, so run-capture, not ghc-run. -O1 is the corpus default
-;; (rules are desugared at any level).
+;; Foreign calls and imported SPECIALISE pragmas are not exported yet.
+;; VecRep, a representation-polymorphic newtype and a rule on a local
+;; binder are not supported. The compile fails and says so. The message
+;; names the module, then the binder(s) or the type. Foreign fails on
+;; its worker $wccall, which calls the FCallId. c_sin and its
+;; unfolding template call $wccall, not the FCallId. These fail on
+;; purpose, so run-capture, not ghc-run. -O1 is the corpus default.
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
@@ -360,10 +367,12 @@
           (unless (contains? stderr text)
             (printf "~a stderr:\n~a" name stderr)))
         texts))))
- (list (list "Inline"
-             (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
-                            " pragma is not exported yet"))
-       (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")
+ (list (list "LocalSpec"
+             (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
+                            " not supported (a SPECIALISE on a where or let function)"))
+       (list "ImportSpec"
+             (string-append "vhc-export: ImportSpec: even: a SPECIALISE pragma for an"
+                            " imported function is not exported yet"))
        (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"

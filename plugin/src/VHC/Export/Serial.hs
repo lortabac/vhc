@@ -30,6 +30,7 @@ import VHC.Export.Core
   , Mult (..)
   , Name (..)
   , RepArg (..)
+  , Rule (..)
   , Tcb (..)
   , Type (..)
   , Unfolding (..)
@@ -76,6 +77,7 @@ entrySerials e = do
 entryEvents :: Entry -> [Event] -> [Event]
 entryEvents (EDecl d) = declEvents d
 entryEvents (EBind b) = bindEvents b
+entryEvents (ERule r) = ruleEvents r
 
 -- | A DECL: the TCBs, the KIND, then the constructors or branches. Its
 -- e names (the decl, cons, workers, wrappers, axiom, tycon) count for
@@ -87,6 +89,11 @@ declEvents (Class _ tcbs k _ con _) = many tcbEvents tcbs . typeEvents k . conEv
 declEvents (Family _ tcbs k) = many tcbEvents tcbs . typeEvents k
 declEvents (Prim _ tcbs k) = many tcbEvents tcbs . typeEvents k
 declEvents (Axiom _ _ _ brs) = many branchEvents brs
+
+-- | A rule: HEAD, binders, args, then the right-hand side.
+ruleEvents :: Rule -> [Event] -> [Event]
+ruleEvents (Rule _ _ h bs as e _ _) =
+  refName h . many bndrEvents bs . many exprEvents as . exprEvents e
 
 -- | A TCB: its binder.
 tcbEvents :: Tcb -> [Event] -> [Event]

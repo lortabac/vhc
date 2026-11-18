@@ -1,8 +1,8 @@
 -- | A Haskell mirror of the Core schema (vhc/chr/core.chr, spec 6.1):
 -- the header, names, reps, binders, INFO, types, coercions, literals,
--- expressions, bindings and type declarations. One constructor per
--- schema constructor, fields in the same order. Rules, specs,
--- externals and foreign exports are not here yet.
+-- expressions, bindings, type declarations and rules. One constructor
+-- per schema constructor, fields in the same order. Specs, externals
+-- and foreign exports are not here yet.
 module VHC.Export.Core
   ( File (..)
   , Entry (..)
@@ -47,6 +47,7 @@ module VHC.Export.Core
   , Str (..)
   , ImplBang (..)
   , Branch (..)
+  , Rule (..)
   ) where
 
 import Data.ByteString (ByteString)
@@ -57,11 +58,12 @@ data File = File
   , fileEntries :: [Entry] -- ^ In spec 6.1's file order: VHC.Export.Module builds it.
   }
 
--- | An entry after the header: a declaration (an axiom too) or a
--- top-level binding.
+-- | An entry after the header: a declaration (an axiom too), a
+-- top-level binding or a rule.
 data Entry
   = EDecl Decl
   | EBind Bind
+  | ERule Rule
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 data Header = Header
@@ -269,3 +271,6 @@ data ImplBang = ILazy | IStrict | IUnpacked
 
 -- | (branch (BNDR …) (BNDR …) (BNDR …) (TYPE …) TYPE (N …)).
 data Branch = Branch [Bndr] [Bndr] [Bndr] [Type] Type [Int]
+
+-- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
+data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool

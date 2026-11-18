@@ -539,6 +539,7 @@
                 [sat (opt-field rd head read-int-atom)]
                 [rule-match (field rd head read-rule-match)])
            (end! rd head)
+           (when (and sat (< sat 0)) (fail! cur col "pragma needs SAT >= 0"))
            (when (and (core:nopragma? spec) (core:always? act) (not sat)
                       (core:funlike? rule-match))
              (fail! cur col "the default pragma is not canonical: write #f"))
@@ -567,10 +568,12 @@
              [(before)
               (let ([phase (field rd head read-int-atom)])
                 (end! rd head)
+                (when (< phase 0) (fail! cur col "before needs N >= 0"))
                 (core:make-before phase))]
              [(after)
               (let ([phase (field rd head read-int-atom)])
                 (end! rd head)
+                (when (< phase 0) (fail! cur col "after needs N >= 0"))
                 (core:make-after phase))]
              [else (fail! cur col (bad-head "an ACT" head))]))]
         [else
@@ -639,6 +642,7 @@
                      [unsat? (field rd head read-bool-atom)]
                      [boring? (field rd head read-bool-atom)])
                 (end! rd head)
+                (when (< arity 0) (fail! cur col "unfwhen needs ARITY >= 0"))
                 (core:make-unfwhen arity unsat? boring?))]
              [(unfifargs)
               (let* ([discounts (list-field rd head read-int-atom)]

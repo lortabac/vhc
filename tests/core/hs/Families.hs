@@ -1,10 +1,11 @@
 -- vhc: -O1
 {-# LANGUAGE TypeFamilies, TypeFamilyDependencies, DataKinds, UndecidableInstances #-}
 -- Families (spec 6.1): open, closed (incompatible branches, no
--- equations), injective, data families with data and newtype
--- instances, a class with an associated type (with a default) and an
--- associated data family, and instances of Fam.Base's families. No
--- class instances (they come with T03's DFuns), no deriving.
+-- equations) and injective families. Data families with data and
+-- newtype instances. A class with an associated type (with a
+-- default) and an associated data family. Two instances of the
+-- class: one uses the Item default. Instances of Fam.Base's
+-- families. No deriving.
 module Families
   ( Elem
   , Same
@@ -13,6 +14,8 @@ module Families
   , D (..)
   , E (..)
   , Container (..)
+  , T (..)
+  , U (..)
   , Key
   , Box (..)
   , firstElem
@@ -76,6 +79,21 @@ class Container f where
   type Item f = Int
   data Slot f
   size :: f -> Int
+
+data T = T
+
+data U = U
+
+-- An instance with its own Item and Slot.
+instance Container T where
+  type Item T = Bool
+  data Slot T = SlotT
+  size _ = 1
+
+-- An instance with Item from the default.
+instance Container U where
+  data Slot U = SlotU Int
+  size _ = 2
 
 -- Instances of another module's families.
 type instance Key Int = Char

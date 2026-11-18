@@ -1026,6 +1026,15 @@
 (reject "info: SAT not an int" read-pragma "(pragma inline always #t funlike)" 23
         "expected an integer" "(pragma inline always 1 funlike)"
         '(pragma inline always 1 funlike))
+(reject "info: SAT < 0" read-pragma "(pragma inline always -1 funlike)" 1
+        "pragma needs SAT >= 0" "(pragma inline always 0 funlike)"
+        '(pragma inline always 0 funlike))
+(reject "info: before < 0" read-activation "(before -1)" 1 "before needs N >= 0"
+        "(before 0)" '(before 0))
+(reject "info: after < 0" read-activation "(after -3)" 1 "after needs N >= 0"
+        "(after 0)" '(after 0))
+(reject "info: unfwhen ARITY < 0" read-guidance "(unfwhen -1 #t #f)" 1
+        "unfwhen needs ARITY >= 0" "(unfwhen 0 #t #f)" '(unfwhen 0 #t #f))
 (reject "info: bad MATCH" read-pragma "(pragma inline always #f fun)" 26
         "expected a MATCH, found fun" "(pragma inline always #f funlike)"
         '(pragma inline always #f funlike))

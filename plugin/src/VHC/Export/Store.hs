@@ -12,11 +12,13 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import System.IO.Unsafe (unsafePerformIO)
 
+import GHC.Types.Name (Name)
 import GHC.Unit.Types (Module)
 
 -- | One module's entry. A record, so more fields can go in later.
 data TcInfo = TcInfo
   { tcImports :: [Module] -- ^ The directly imported modules (imp_mods).
+  , tcImpSpecs :: [Name] -- ^ The functions of tcg_imp_specs, in order.
   }
 
 -- | The entries, keyed by unit and module strings: the typecheck side

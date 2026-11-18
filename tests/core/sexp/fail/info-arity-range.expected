@@ -1,0 +1,1 @@
+tests/core/sexp/fail/info-arity-range.vcore:3:123: error: unfwhen needs ARITY >= 0

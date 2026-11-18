@@ -81,7 +81,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > 2026-11-17 (the Core reader reads canonical text only, D163; foreign
 > entry order and local serials in §6.1, D161 amended), 2026-11-18
 > (field selector names, D164; unboxed tuple and sum declarations,
-> D165; the `REPARG` strictness mark, D166).
+> D165; the `REPARG` strictness mark, D166; INFO and `rule` entries in
+> §6.1, D40).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2046,12 +2047,14 @@ grammar below states: `tuple` and `sum` are not empty, LEVEL is 0, 1
 or 2, a `forall` binder is a `tybndr` or `cobndr`, `tnum` is ≥ 0,
 `tchar` is in 0..#x10FFFF, a `num`'s REP is `int` … `word64`, `float`
 or `double`, `bignat` is ≥ 0, `char` is in 0..#x10FFFF and a `rec`
-has at least one `def`. In declarations: a `TCB` binder is a
-`tybndr`; a `CON`'s existential binders are `tybndr`s or `cobndr`s
-and its TAG is ≥ 1; a `BRANCH`'s first two binder lists are
-`tybndr`s, its third `cobndr`s, its indices ≥ 0; a `class`'s NSC is
-in 0..the number of its `CON`'s fields, and a unary one's `CON` has
-one field and no wrapper; an `fexport`'s CONV is `ccall` or `capi`.
+has at least one `def`. In INFO: SAT, a phase N and ARITY are ≥ 0;
+DISCOUNT, SIZE and RES are any `int` (GHC's sizes are heuristics).
+In declarations: a `TCB` binder is a `tybndr`; a `CON`'s existential
+binders are `tybndr`s or `cobndr`s and its TAG is ≥ 1; a `BRANCH`'s
+first two binder lists are `tybndr`s, its third `cobndr`s, its
+indices ≥ 0; a `class`'s NSC is in 0..the number of its `CON`'s
+fields, and a unary one's `CON` has one field and no wrapper; an
+`fexport`'s CONV is `ccall` or `capi`.
 It also checks the kinds of names (Names, Rules): the NAME of a
 top-level `id` binder (of a `nonrec` entry or of a `def` in a `rec`
 entry) is an `e` name, and so
@@ -2222,7 +2225,7 @@ not in `info`: they are module entries (below). Otherwise (D40):
 
 ```
 (info PRAGMA UNFOLDING)
-  PRAGMA    ::= #f | (pragma SPEC ACT SAT MATCH)       -- InlinePragma, #f when defaultInlinePragma
+  PRAGMA    ::= #f | (pragma SPEC ACT SAT MATCH)       -- InlinePragma, #f when exactly (nopragma always #f funlike)
      SPEC   ::= inline | inlinable | noinline | opaque | nopragma
      ACT    ::= always | never | final | (before N) | (after N)    -- Activation, N : int
      SAT    : opt(int)                                 -- inl_sat
@@ -2242,6 +2245,34 @@ demand, CPR, arity, one-shot and CAF info are not exported (they are
 results of GHC's analyses, or of ours). The cached flags
 (`uf_cache`), `inl_src` and `IdDetails` (beyond `extid`'s kind) are
 not exported.
+
+How GHC's facts map (D40):
+- PRAGMA is the binder's `InlinePragma` (`idInlinePragma`). SPEC:
+  `Inline` → `inline`, `Inlinable` → `inlinable`, `NoInline` →
+  `noinline`, `Opaque` → `opaque`, `NoUserInlinePrag` → `nopragma`.
+  ACT: `AlwaysActive` → `always`, `NeverActive` → `never`,
+  `FinalActive` → `final`, `ActiveBefore _ n` → `(before n)`,
+  `ActiveAfter _ n` → `(after n)`. SAT is `inl_sat`. MATCH: `ConLike`
+  → `conlike`, `FunLike` → `funlike`.
+- So `NOINLINE` gives `noinline never` and `OPAQUE` gives `opaque
+  never`. A dfun has GHC's `dfunInlinePragma`: `nopragma always #f
+  conlike`. A Typeable `$krep` has `neverInlinePragma`: `nopragma
+  never #f funlike`.
+- UNFOLDING comes from `realIdUnfolding`, so a loop breaker keeps its
+  unfolding. SRC: `StableUserSrc` → `srcuser`, `StableSystemSrc` →
+  `srcsystem`, `CompulsorySrc` → `srccompulsory`. GUIDANCE: `UnfWhen`
+  → `unfwhen`, `UnfIfGoodArgs` → `unfifargs`, `UnfNever` → `unfnever`,
+  fields in order.
+- TOP is `uf_is_top` as GHC sets it, not the binder's level: an
+  `INLINABLE` top-level binder has `#f`, a local `INLINE` binder `#t`.
+- A `dfun`'s binders are `df_bndrs`, its NAME the dictionary
+  constructor, its args `df_args` (type args too, as `tyarg`).
+- A binder's unfolding template and `dfun` args are converted in the
+  scope where the binder is bound. For a `rec` that is the whole
+  group; otherwise it is the scope outside the binder. Ticks are
+  dropped from them, as from right-hand sides.
+- A default method `$dm…` has GHC's compulsory unfolding. A unary
+  class's dfun has a `srcsystem` unfolding, not a `dfun`.
 
 #### Types
 
@@ -2502,7 +2533,18 @@ not exported. A `BuiltinRule` is a plugin error, and so is a rule
 whose head is not a top-level binder (a `SPECIALISE` on a `where` or
 `let` function puts one on that local binder; `rule`'s `HEAD` can only
 be an `e` name), naming the binder (§14). The binding GHC builds for
-an imported `SPECIALISE` and its rule are not exported (D114).
+an imported `SPECIALISE` and its rule are not exported (D114); until
+the spec requests are done this is a plugin error.
+
+- HEAD: for a rule on a binder of the module, the binder's own `e`
+  name (an Internal binder gets its suffixed occ, as under Names);
+  for a rule of `mg_rules`, the `e` name of `ru_fn`.
+- AUTO is `ru_auto`: `#f` in desugared Core. ORPHAN is `isOrphan
+  ru_orphan`.
+- Ticks are dropped from the args and the right-hand side.
+- A `SPECIALISE` on a function of this module gives an ordinary
+  binding of GHC's Internal `$s…` copy, and a rule on the function,
+  with GHC's name (`"USPEC f @Int"`).
 
 #### Foreign exports
 

@@ -23,8 +23,12 @@ import GHC.Driver.Plugins
   , PluginRecompile (ForceRecompile)
   , defaultPlugin
   )
-import GHC.Tc.Types (TcGblEnv (tcg_imports, tcg_mod, tcg_src))
+import GHC.Hs.Binds (TcSpecPrag (..))
+import GHC.Tc.Types (TcGblEnv (tcg_imp_specs, tcg_imports, tcg_mod, tcg_src))
+import GHC.Types.Name (Name)
 import GHC.Types.SourceFile (isHsBootOrSig)
+import GHC.Types.SrcLoc (unLoc)
+import GHC.Types.Var (varName)
 import GHC.Unit.Module.Deps (ImportAvails (imp_mods))
 import GHC.Unit.Module.ModGuts (ModGuts (mg_module))
 import GHC.Utils.Panic (GhcException (ProgramError), throwGhcExceptionIO)
@@ -78,7 +82,16 @@ saveTypecheck env =
   unless (isHsBootOrSig (tcg_src env)) $
     saveTcInfo (moduleKey (tcg_mod env)) info
   where
-    info = TcInfo {tcImports = Map.keys (imp_mods (tcg_imports env))}
+    info =
+      TcInfo
+        { tcImports = Map.keys (imp_mods (tcg_imports env))
+        , tcImpSpecs = map (specFunction . unLoc) (tcg_imp_specs env)
+        }
+
+-- | The function a SPECIALISE pragma is for.
+specFunction :: TcSpecPrag -> Name
+specFunction (SpecPrag v _ _) = varName v
+specFunction SpecPragE {spe_fn_id = v} = varName v
 
 -- | Writes OUTDIR/UNIT/MOD.vcore. Leaves the Core as it is. With
 -- verbose, says on stderr how many join points it demoted.
