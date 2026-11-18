@@ -217,14 +217,68 @@
                         (slurp (car paths))
                         (slurp path)))
         (cdr unique-runs) (cdr paths)))))
- '("Data" "Names" "Types"))
+ '("Data" "Names" "Types" "Case" "Lits"))
+
+;;; Ticks
+
+;; Ticks are dropped before app and lam are flattened (spec 6.1,
+;; Expressions).
+;; - -g must give the same file as no flag. GHC moves its ticks inside
+;;   lambdas, so -g can't test the flattening.
+;; - -fhpc leaves a tick between curried's two lambdas. It also
+;;   changes the rest of the Core, so we compare only the listed
+;;   entries.
+;; -hpcdir keeps the .mix files under OUT.
+
+;; Compiles name into OUT/dir with flags. Returns the .vcore path.
+(define (tick-run name dir flags)
+  (let-values ([(status stdout stderr)
+                (ghc-run (string-append "tests/core/hs/" name ".hs")
+                         (string-append "[\"" out "/" dir "\"]")
+                         (string-append "-c -O1 -fforce-recomp " flags))])
+    (check-equal! (string-append name " " dir ": exits 0") 0 status)
+    (string-append out "/" dir "/main/" name ".vcore")))
+
+;; The line of entry occ in a .vcore of module name, or #f.
+(define (entry-line path name occ)
+  (let ([prefix (string-append "(nonrec (id (e \"main\" \"" name "\" \"" occ "\") ")])
+    (find (lambda (line) (starts-with? line prefix)) (split-lines (slurp path)))))
+
+(for-each
+ (lambda (test)
+   (let* ([name (car test)]
+          [occs (cdr test)]
+          [plain (tick-run name "tick-none" "")]
+          [with-g (tick-run name "tick-g" "-g")]
+          [with-hpc (tick-run name "tick-hpc"
+                              (string-append "-fhpc -hpcdir " out "/hpc"))])
+     (check! (string-append name " -g: writes the .vcore") (file-exists? with-g))
+     (check! (string-append name " -fhpc: writes the .vcore") (file-exists? with-hpc))
+     (when (and (file-exists? plain) (file-exists? with-g))
+       (check-equal! (string-append name " -g: same bytes as no ticks")
+                     (slurp plain)
+                     (slurp with-g)))
+     (when (and (file-exists? plain) (file-exists? with-hpc))
+       (for-each
+        (lambda (occ)
+          (let ([want (entry-line plain name occ)])
+            (check! (string-append name " " occ ": has an entry") (and want #t))
+            (check-equal! (string-append name " -fhpc: " occ " as with no ticks")
+                          want
+                          (entry-line with-hpc name occ))))
+        occs))))
+ '(("Names" "nested" "shadow")
+   ("Case" "nested" "hello" "absurd" "curried" "square")))
 
 ;;; Plugin errors
 
-;; Pragmas and rules are not exported yet, and VecRep is not
-;; supported: the compile fails and says so, naming the module and the
-;; binder(s). These fail on purpose, so run-capture, not ghc-run. -O1
-;; is the corpus default (rules are desugared at any level).
+;; Pragmas, rules and foreign calls are not exported yet, and VecRep
+;; is not supported: the compile fails and says so, naming the module
+;; and the binder(s). Foreign fails on its worker $wccall, which calls
+;; the FCallId. $wccall comes before c_sin in the module, so its error
+;; is the one we see (c_sin's stable unfolding is an error too). These
+;; fail on purpose, so run-capture, not ghc-run. -O1 is the corpus
+;; default (rules are desugared at any level).
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
@@ -243,6 +297,7 @@
              (string-append "vhc-export: Inline: f: an INLINE/INLINABLE/NOINLINE/OPAQUE"
                             " pragma is not exported yet"))
        (list "Rules" "vhc-export: Rules: f: RULES are not exported yet")
+       (list "Foreign" "vhc-export: Foreign: $wccall: foreign calls are not exported yet")
        (list "VecRep"
              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
                             " is not supported"))))

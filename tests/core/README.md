@@ -19,8 +19,9 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   sets `-this-unit-id`. Dots in module names are kept (`A.B.vcore`).
 - `plugin-fail/*.hs`: modules the plugin must reject, with a
   `vhc-export:` message. `tests/unit/plugin.ss` compiles them and
-  checks the message; `export.ss` does not look here. Inline and Rules
-  are temporary: they pass once pragmas and rules are exported (S04).
+  checks the message; `export.ss` does not look here. Inline, Rules
+  and Foreign are temporary: they pass once pragmas, rules and foreign
+  calls are exported (S04).
 
 ## What the test does
 

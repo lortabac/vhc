@@ -4,8 +4,6 @@ module VHC.Export.Expr
   ( convertBinds
   ) where
 
-import Data.Char (ord)
-
 import GHC.Core
   ( Alt (..)
   , AltCon (..)
@@ -18,9 +16,14 @@ import GHC.Core
   , isStableUnfolding
   )
 import GHC.Core.DataCon (dataConName)
+import GHC.Core.FVs (exprFreeVars)
+import GHC.Core.Subst (Subst, extendCvSubst, extendTvSubst, mkEmptySubst, substExpr)
+import GHC.Core.TyCo.FVs (tyCoVarsOfCo, tyCoVarsOfType)
+import GHC.Core.Utils (stripTicksE)
 import GHC.Data.FastString (unpackFS)
 import GHC.Types.Basic
   ( Activation (..)
+  , FunctionOrData (..)
   , InlinePragma (..)
   , InlineSpec (..)
   , RuleMatchInfo (..)
@@ -29,6 +32,8 @@ import GHC.Types.Id (idHasRules, idInlinePragma, idType, isFCallId, realIdUnfold
 import GHC.Types.Literal (LitNumType (..), Literal (..))
 import GHC.Types.Name (nameModule_maybe)
 import GHC.Types.Var (Var, isCoVar, isTyVar, varName)
+import GHC.Types.Var.Env (mkInScopeSet)
+import GHC.Types.Var.Set (VarSet, unionVarSet)
 
 import VHC.Export.Conv
   ( Conv
@@ -44,7 +49,8 @@ import VHC.Export.Conv
 import qualified VHC.Export.Core as Core
 import VHC.Export.Names (TopNames, externalName, lookupTop, varOcc)
 import VHC.Export.Rep (repOfType)
-import VHC.Export.Type (convertCo, convertTyCoBndr, convertType)
+import VHC.Export.Sexp (decimal)
+import VHC.Export.Type (codePoint, convertCo, convertTyCoBndr, convertType)
 
 {- Note [Local serials in the plugin]
 
@@ -81,6 +87,41 @@ VanillaSrc unfoldings, arity, occurrence info, one-shot, demand and
 CPR are not exported (spec 6.1, Binders): they cause no error.
 -}
 
+{- Note [Ticks and type lets]
+
+Ticks are removed from the whole right-hand side before it is
+converted (D162, spec 6.1 Expressions). So app and lam flatten across
+a removed tick: \x -> <tick> \y -> e prints (lam (x y) e). None of
+GHC's ticks changes what a program computes. SCC and HPC ticks need
+-prof or -fhpc (the driver rejects them, D94). Breakpoints are GHCi
+only. Source notes (-g, accepted and ignored) are debug info.
+Unfolding templates and rule right-hand sides, once exported, must go
+through dropTicks too.
+
+A type or coercion let (let a = Type ty, let c = Coercion co) is
+substituted in GHC's Core, with GHC's Subst, before its body is
+converted. The let binder gets no key, so numbering is as if the let
+was never there. Each copy of the substituted type is converted on its
+own, and each forall in it gets a fresh key, so each printed copy has
+its own serials.
+
+We use GHC's Subst, not our own substitution on the exported types.
+So the result goes through GHC's smart constructors (mkAppTy,
+mkCastTy, the multiplicity check on arrows). It prints as GHC's own
+substituted type would. substExpr does not capture: it renames a body
+binder that clashes with the in-scope set. That set is the free vars
+of the body and of the type.
+
+Desugared Core has no such lets: simpleOptPgm substitutes them before
+our pass. So this code is defensive. substExpr panics (a GHC panic,
+not ours) if a var in a local binder's IdInfo is out of scope; local
+stable unfoldings and rules are plugin errors anyway.
+-}
+
+-- | Removes every tick (Note [Ticks and type lets]).
+dropTicks :: CoreExpr -> CoreExpr
+dropTicks = stripTicksE (const True)
+
 -- | The bindings section: one entry per binding of mg_binds, in order.
 convertBinds :: TopNames -> [CoreBind] -> Either String [Core.Bind]
 convertBinds top = traverse (convertBind top)
@@ -92,7 +133,7 @@ convertBind top (NonRec v rhs) = do
   runConv $ do
     let env = topEnv top occ
     b <- topBndr env v
-    Core.NonRec b <$> convertExpr env rhs
+    Core.NonRec b <$> convertExpr env (dropTicks rhs)
 convertBind top (Rec prs) = do
   occs <- traverse (topOcc top . fst) prs
   runConv $
@@ -100,7 +141,7 @@ convertBind top (Rec prs) = do
       [ do
           let env = topEnv top occ
           b <- topBndr env v
-          Core.Def b <$> convertExpr env rhs
+          Core.Def b <$> convertExpr env (dropTicks rhs)
       | ((v, rhs), occ) <- zip prs occs
       ]
 
@@ -185,12 +226,18 @@ convertExpr env ex = case ex of
     (env', b) <- convertBndr env v
     ty' <- convertType env ty
     Core.Case s' b ty' <$> traverse (convertAlt env') alts
+  -- Note [Ticks and type lets].
+  Let (NonRec v (Type ty)) body
+    | isTyVar v ->
+        convertExpr env (substInto (\s -> extendTvSubst s v ty) (tyCoVarsOfType ty) body)
+  Let (NonRec v (Coercion co)) body
+    | isCoVar v ->
+        convertExpr env (substInto (\s -> extendCvSubst s v co) (tyCoVarsOfCo co) body)
   Let b body -> do
     (env', b') <- convertLet env b
     Core.Let b' <$> convertExpr env' body
   Cast e co -> Core.Cast <$> convertExpr env e <*> convertCo env co
-  -- M1/S03.T04: ticks are removed before app and lam are flattened.
-  Tick {} -> convError env "ticks are not exported yet"
+  Tick {} -> convError env "internal: a tick left after tick removal"
   Type {} -> convError env "a type outside an argument position"
   Coercion {} -> convError env "a coercion outside an argument position"
 
@@ -199,24 +246,33 @@ convertExpr env ex = case ex of
 -- sees them all.
 convertLet :: Env -> CoreBind -> Conv (Env, Core.Bind)
 convertLet env (NonRec v rhs)
-  -- M1/S03.T04 substitutes type and coercion lets.
-  | isTyVar v = convError env "a type let is not exported yet"
-  | isCoVar v = convError env "a coercion let is not exported yet"
+  | isTyVar v = convError env ("internal: a type let not bound to a type: " ++ varOcc v)
+  | isCoVar v =
+      convError env ("internal: a coercion let not bound to a coercion: " ++ varOcc v)
   | otherwise = do
       rhs' <- convertExpr env rhs
       (env', b) <- convertBndr env v
       pure (env', Core.NonRec b rhs')
-convertLet env (Rec prs) = do
-  keys <- traverse (const freshKey) prs
-  let vks = zip (map fst prs) keys
-      env' = foldl (\e (v, k) -> bind v k e) env vks
-  defs <- sequence
-    [ do
-        b <- idBndr env' (Core.L (varOcc v) k) v
-        Core.Def b <$> convertExpr env' rhs
-    | ((v, k), (_, rhs)) <- zip vks prs
-    ]
-  pure (env', Core.Rec defs)
+convertLet env (Rec prs)
+  | (v : _) <- filter (\x -> isTyVar x || isCoVar x) (map fst prs) =
+      convError env ("internal: a type or coercion variable in a rec: " ++ varOcc v)
+  | otherwise = do
+      keys <- traverse (const freshKey) prs
+      let vks = zip (map fst prs) keys
+          env' = foldl (\e (v, k) -> bind v k e) env vks
+      defs <- sequence
+        [ do
+            b <- idBndr env' (Core.L (varOcc v) k) v
+            Core.Def b <$> convertExpr env' rhs
+        | ((v, k), (_, rhs)) <- zip vks prs
+        ]
+      pure (env', Core.Rec defs)
+
+-- | Substitutes in body. The in-scope set is fvs plus the body's free
+-- vars: substExpr needs all of them.
+substInto :: (Subst -> Subst) -> VarSet -> CoreExpr -> CoreExpr
+substInto ext fvs body =
+  substExpr (ext (mkEmptySubst (mkInScopeSet (fvs `unionVarSet` exprFreeVars body)))) body
 
 -- | An argument of an app: a type, a coercion or an expression.
 convertArg :: Env -> CoreExpr -> Conv Core.Expr
@@ -249,33 +305,56 @@ convertVar env v
   where
     occ = varOcc v
 
--- | A literal.
+-- | A literal (spec 6.1, Literals). Float# and Double# keep GHC's
+-- exact Rational.
 convertLiteral :: Env -> Literal -> Conv Core.Literal
 convertLiteral env lit = case lit of
-  LitNumber nt n -> case numRep nt of
-    Just r -> pure (Core.LitNum r (fromInteger n))
-    -- M1/S03.T04: bignat literals.
-    Nothing -> convError env "bignat literals are not exported yet"
-  LitChar c -> pure (Core.LitChar (ord c))
+  LitNumber nt n -> case numType nt of
+    Just t
+      | ntLow t <= n && n <= ntHigh t -> pure (Core.LitNum (ntRep t) (fromInteger n))
+      | otherwise -> convError env (ntName t ++ " literal out of range: " ++ decimal n)
+    Nothing
+      | n >= 0 -> pure (Core.LitBigNat n)
+      | otherwise -> convError env ("BigNat literal out of range: " ++ decimal n)
+  LitFloat r -> pure (Core.LitNum Core.RFloat r)
+  LitDouble r -> pure (Core.LitNum Core.RDouble r)
+  LitChar c -> Core.LitChar <$> codePoint env c
   LitString bs -> pure (Core.LitString bs)
-  -- M1/S03.T04: the other literals.
-  LitFloat _ -> convError env "Float# literals are not exported yet"
-  LitDouble _ -> convError env "Double# literals are not exported yet"
-  LitNullAddr -> convError env "nullAddr# is not exported yet"
-  LitLabel fs _ -> convError env ("label literals are not exported yet: " ++ unpackFS fs)
+  LitNullAddr -> pure Core.LitNullAddr
+  LitLabel fs fod -> pure (Core.LitLabel (unpackFS fs) (convertFod fod))
   LitRubbish {} -> convError env "a rubbish literal (never exported)"
 
--- | The REP of a sized number literal. Nothing for a bignat.
-numRep :: LitNumType -> Maybe Core.Rep
-numRep nt = case nt of
+-- | The FunctionOrData of a label.
+convertFod :: FunctionOrData -> Core.Fod
+convertFod IsFunction = Core.IsFunction
+convertFod IsData = Core.IsData
+
+-- | A sized number type: its REP, its name for messages, and the
+-- reader's range (int and word are 64-bit).
+data NumType = NumType
+  { ntRep :: Core.Rep
+  , ntName :: String
+  , ntLow :: Integer
+  , ntHigh :: Integer
+  }
+
+-- | The NumType of a LitNumType. Nothing for a bignat.
+numType :: LitNumType -> Maybe NumType
+numType nt = case nt of
   LitNumBigNat -> Nothing
-  LitNumInt -> Just Core.RInt
-  LitNumInt8 -> Just Core.RInt8
-  LitNumInt16 -> Just Core.RInt16
-  LitNumInt32 -> Just Core.RInt32
-  LitNumInt64 -> Just Core.RInt64
-  LitNumWord -> Just Core.RWord
-  LitNumWord8 -> Just Core.RWord8
-  LitNumWord16 -> Just Core.RWord16
-  LitNumWord32 -> Just Core.RWord32
-  LitNumWord64 -> Just Core.RWord64
+  LitNumInt -> signed Core.RInt "Int#" 64
+  LitNumInt8 -> signed Core.RInt8 "Int8#" 8
+  LitNumInt16 -> signed Core.RInt16 "Int16#" 16
+  LitNumInt32 -> signed Core.RInt32 "Int32#" 32
+  LitNumInt64 -> signed Core.RInt64 "Int64#" 64
+  LitNumWord -> unsigned Core.RWord "Word#" 64
+  LitNumWord8 -> unsigned Core.RWord8 "Word8#" 8
+  LitNumWord16 -> unsigned Core.RWord16 "Word16#" 16
+  LitNumWord32 -> unsigned Core.RWord32 "Word32#" 32
+  LitNumWord64 -> unsigned Core.RWord64 "Word64#" 64
+  where
+    signed r name bits =
+      Just (NumType r name (negate (pow2 (bits - 1))) (pow2 (bits - 1) - 1))
+    unsigned r name bits = Just (NumType r name 0 (pow2 bits - 1))
+    pow2 :: Int -> Integer
+    pow2 bits = 2 ^ bits

@@ -4,6 +4,7 @@ module VHC.Export.Type
   ( convertType
   , convertCo
   , convertTyCoBndr
+  , codePoint
   ) where
 
 import Data.Char (ord)
@@ -21,6 +22,7 @@ import Language.Haskell.Syntax.Specificity (ForAllTyFlag (..))
 import VHC.Export.Conv (Conv, Env, bind, convError, freshKey, liftEither, lookupLocal)
 import qualified VHC.Export.Core as Core
 import VHC.Export.Names (externalName, varOcc)
+import VHC.Export.Sexp (decimal)
 
 -- | A type, with synonyms expanded. expandTypeSynonyms does not look
 -- into the kinds of binders: convertTyCoBndr expands those.
@@ -48,7 +50,7 @@ go env ty = case ty of
     Core.Forall b (vis flag) <$> go env' body
   LitTy (NumTyLit n) -> pure (Core.TyNum n)
   LitTy (StrTyLit s) -> pure (Core.TyStr (unpackFS s))
-  LitTy (CharTyLit c) -> pure (Core.TyChar (ord c))
+  LitTy (CharTyLit c) -> Core.TyChar <$> codePoint env c
   CastTy t co -> Core.TyCast <$> go env t <*> convertCo env co
   CoercionTy co -> Core.TyCo <$> convertCo env co
   where
@@ -91,3 +93,12 @@ convertTyCoBndr env v = do
   k <- freshKey
   let n = Core.L (varOcc v) k
   pure (bind v k env, if isCoVar v then Core.CoBndr n t else Core.TyBndr n t)
+
+-- | The code point of a char, checked against the reader's range
+-- 0..#x10FFFF. A Haskell Char is always in it: this is defensive.
+codePoint :: Env -> Char -> Conv Int
+codePoint env c
+  | n <= 0x10FFFF = pure n
+  | otherwise = convError env ("code point out of range: " ++ decimal (toInteger n))
+  where
+    n = ord c

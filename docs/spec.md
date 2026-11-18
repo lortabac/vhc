@@ -2276,7 +2276,26 @@ LITERAL ::= (num REP VALUE)      -- LitNumber and LitFloat/LitDouble: REP is int
 Every `Literal` constructor of GHC 9.14.1 is covered. `LitRubbish` is
 rejected: it does not occur in desugared Core (D41); meeting one is a
 plugin error. The range check (an `int8` in −128..127, a `word64` in
-0..2⁶⁴−1, `float`/`double` any exact rational) is the reader's.
+0..2⁶⁴−1, `float`/`double` any exact rational, a `char` or `tchar` in
+0..#x10FFFF) is the reader's. The plugin checks the same ranges first,
+so it never writes a file the reader rejects. An out-of-range literal
+or code point, or a negative `bignat`, is a plugin error. GHC wraps
+overflowed `#` literals (`300#Int8` is `44`), so Haskell source can't
+produce one.
+
+A `float`/`double` VALUE is GHC's exact `Rational` as the desugarer
+keeps it, not rounded to the type: `0.1##` prints `1/10`, `1e40#`
+prints 1 and 40 zeros. The backend rounds once, straight to the
+literal's type, as `fromRational` does (ties to even, too large gives
+±∞). A `float` must be rounded from the rational to binary32 directly,
+not through a double: rounding twice can give a different result. A
+Core literal can't be −0, NaN or ±∞: a `Rational` has none of them.
+GHC itself drops the sign of `-0.0##`: a program compiled by GHC gets
++0 too, so nothing is lost. NaN and ∞ only come from computing, and we
+export Core before any optimisation (D41).
+
+In desugared Core `nullAddr#` is a variable of `GHC.Internal.Prim`,
+not `nulladdr`: GHC inlines it later.
 
 #### Expressions
 
@@ -2302,11 +2321,20 @@ ALT  ::= (alt ALTCON (BNDR …) EXPR)          -- GHC's order of alternatives ke
 ALTCON ::= (acon NAME) | (alit LITERAL) | default
 ```
 
+An `alit` can hold a `string` literal: Core allows it (on `Addr#`),
+and the backend compares bytes. GHC rejects an `Addr#` string pattern
+in source, so no fixture has one.
+
 `Tick` is dropped: `Tick t e` prints as `e` (D162; `-g` and `-fhpc`
-are non-goals). Join points are demoted before printing (D91): no
+are non-goals). Ticks are removed from the whole right-hand side
+before `app` and `lam` are flattened: `\x -> <tick> \y -> e` prints
+`(lam (x y) e)`. Join points are demoted before printing (D91): no
 binder or occurrence is marked. Core allows a non-recursive local
 `let` of a type or coercion variable (`let a = Type ty`, `let c =
-Coercion co`); the plugin substitutes them, so the format has none.
+Coercion co`). The plugin substitutes them in GHC's Core (with GHC's
+`Subst`), before it gives local serials (Names). So the format has no
+such let, and each copy of a substituted type has its own binders.
+Desugared Core already has none (`simpleOptPgm`).
 The top-level bindings of the module are `BIND` entries, one per
 line.
 

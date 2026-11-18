@@ -1,8 +1,10 @@
 {-# LANGUAGE DataKinds, GADTs, LinearTypes, RequiredTypeArguments #-}
+{-# LANGUAGE TypeFamilies, ImpredicativeTypes #-}
 -- Type forms and coercions: a rank-N argument, type literals, a
 -- promoted constructor, a GADT match, a newtype match, coerce through
 -- a Coercible dictionary, a linear arrow, a wildcard alternative, a
--- type variable applied to a type, a visible forall.
+-- type variable applied to a type, a visible forall, a cast in a type,
+-- a forall type printed twice.
 module Types
   ( rankN
   , lits
@@ -17,9 +19,13 @@ module Types
   , pick
   , apply
   , visible
+  , K
+  , idK
+  , twoIds
   ) where
 
 import Data.Coerce (Coercible, coerce)
+import Data.Kind (Type)
 import Data.Proxy (Proxy (..))
 
 -- A forall nested in an arrow, and a string literal.
@@ -76,3 +82,14 @@ apply x = x
 -- A visible forall: required.
 visible :: forall a -> a -> a
 visible _ x = x
+
+-- A kind that is a type family: a's kind is cast to Type (tcast).
+type family K where
+  K = Type
+
+idK :: forall (a :: K). a -> a
+idK x = x
+
+-- The same forall type twice: each copy has its own serials.
+twoIds :: (Maybe (forall a. a -> a), Maybe (forall a. a -> a))
+twoIds = (Just @(forall a. a -> a) id, Just @(forall a. a -> a) id)
