@@ -10,7 +10,12 @@
 #   ghc-internal  runs ghc-internal-configure, then Setup build with the
 #            plugin into BOOT_DIR/core/ghc-internal, registers it in
 #            BOOT_DIR/db and checks the module set (D173).
-#   Later tasks add more steps here.
+#   ghc-prim  runs ghc-internal, then copies, configures (a defaultMain
+#            Setup), builds with the plugin into
+#            BOOT_DIR/core/ghc-prim-ID, registers and checks the same way.
+#   base     runs ghc-prim, then the same for base (.cabal from
+#            .cabal.in), into BOOT_DIR/core/base-ID.
+#   all      the same as base: every step, each up to date or run.
 # Environment:
 #   BOOT_DIR  absolute dir for the export (default: build/boot here).
 #             No space, quote, colon, semicolon or backslash.
@@ -59,10 +64,10 @@ die() {
 
 # The steps. Each has a step_NAME and an outputs_NAME (files that must
 # exist and be non-empty for the stamp to count).
-steps="genprim ghc-internal-configure ghc-internal"
+steps="genprim ghc-internal-configure ghc-internal ghc-prim base"
 
 usage() {
-  echo "usage: boot-export.sh STEP   (steps: $steps)" >&2
+  echo "usage: boot-export.sh STEP   (steps: $steps all)" >&2
   exit 2
 }
 
@@ -74,10 +79,15 @@ if [ $# -eq 2 ] && [ "$1" = --run ]; then
 fi
 [ $# -eq 1 ] || usage
 step=$1
+# "all" is not a step body: no --run all.
+step_ok=0
+if [ "$step" = all ] && [ $run_mode = 0 ]; then
+  step_ok=1
+fi
 case " $steps " in
-  *" $step "*) ;;
-  *) echo "boot-export: unknown step $step" >&2; usage ;;
+  *" $step "*) step_ok=1 ;;
 esac
+[ $step_ok = 1 ] || { echo "boot-export: unknown step $step" >&2; usage; }
 
 # abs_tool NAME: NAME as an absolute path (a step cds, and Setup gets
 # the tools too). A bare name is looked up in PATH.
@@ -133,7 +143,7 @@ check_ipid() {
   esac
 }
 
-# check_plugin: the plugin .so and BOOT_JOBS, for the ghc-internal step
+# check_plugin: the plugin .so and BOOT_JOBS, for the package steps
 # only (genprim and configure don't need the plugin). The path goes into
 # the -fplugin-library string, so the same rule as BOOT_DIR.
 check_plugin() {
@@ -282,7 +292,7 @@ step_ghc_internal_configure() {
   # The two autogen-modules, from genprim.
   must cp "$B/gen/PrimopWrappers.hs" "$B/gen/Prim.hs" "$p/src/GHC/Internal/"
   # ghc-internal's own Setup.hs (autoconfUserHooks), against the
-  # global DB's Cabal. base and ghc-prim get setup/simple (T07).
+  # global DB's Cabal. base and ghc-prim get a defaultMain one.
   must mkdir -p "$su/obj"
   must "$GHC" -package-env - --make -package Cabal -outputdir "$su/obj" \
     "$p/Setup.hs" -o "$su/Setup"
@@ -314,43 +324,42 @@ step_ghc_internal_configure() {
     || { echo "failed: $d/setup-config does not name $ipid"; exit 1; }
 }
 
-# ghc-internal: Setup build with the plugin, register, module set check
-# (D173). dist/ is cleared by configure, so vhc-modules (the expected
-# modules, written last) says the step finished. Each module needs its
-# .error if it has one, else its .vcore.
-outputs_ghc_internal() {
-  d=$B/dist/ghc-internal
-  out=$B/core/ghc-internal
-  echo "$d/vhc-modules"
-  echo "$B/db/$ipid.conf"
-  echo "$d/build/libHS$ipid.a"
-  echo "$d/build/GHC/Internal/Base.o"
-  if [ -f "$d/vhc-modules" ]; then
-    while read -r m; do
-      if [ -e "$out/$m.error" ]; then
-        echo "$out/$m.error"
-      else
-        echo "$out/$m.vcore"
-      fi
-    done < "$d/vhc-modules"
-  fi
+# pkg_id NAME: NAME's id in the global DB (ghc-pkg field NAME id). It
+# must be one line, NAME-VERSION-HASH. base and ghc-prim keep it: their
+# names in the boot Core are then the ones user Core uses (D173).
+pkg_id() {
+  i=$("$GHC_PKG" --global field "$1" id --simple-output 2>/dev/null) \
+    || die "no $1 in the global DB"
+  case $i in
+    *'
+'*) die "more than one $1 in the global DB: $i" ;;
+    "$1"-[0-9]*) echo "$i" ;;
+    *) die "unexpected $1 id: $i" ;;
+  esac
 }
-step_ghc_internal() {
-  p=$B/pkg/ghc-internal
-  d=$B/dist/ghc-internal
-  su=$B/setup/ghc-internal
-  out=$B/core/ghc-internal
-  # As in configure. GHCRTS too: it would change GHC's own RTS.
-  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
-  # db/ back to rts only, so register doesn't find an old entry. Later
-  # steps' entries go too: they key on this step's stamp.
-  for f in "$B"/db/*.conf; do
-    case $f in
-      */rts-1.0.3.conf) ;;
-      *) must rm -f "$f" ;;
-    esac
-  done
-  must "$GHC_PKG" --package-db="$B/db" recache
+
+# mods NAME: NAME's registered modules in db/ (exposed and hidden), one
+# per line, sorted. A re-export shows in exposed-modules as
+# "A from UNIT:B," (all of ghc-prim's are): it is not NAME's, so it goes.
+mods() {
+  ex=$(ipkg field "$1" exposed-modules --simple-output) \
+    || { echo "failed: ghc-pkg field $1 exposed-modules"; exit 1; }
+  hi=$(ipkg field "$1" hidden-modules --simple-output) \
+    || { echo "failed: ghc-pkg field $1 hidden-modules"; exit 1; }
+  printf '%s\n%s\n' "$ex" "$hi" | tr ',\n\t' '   ' \
+    | awk '{ for (i = 1; i <= NF; i++) if ($(i + 1) == "from") i += 2; else print $i }' \
+    | LC_ALL=C sort
+}
+
+# build_pkg NAME: the part all three packages share. Setup build with
+# the plugin, register, then the module set check (D173). The caller
+# sets p (package dir), d (builddir), su (Setup dir), out (store dir),
+# pid (unit id), obj (an object under d/build that must be new) and
+# excl (a registered module with no file, or empty). It has run
+# configure, and db/ has no entry for NAME. vhc-modules (the expected
+# modules, written last) says the step finished.
+build_pkg() {
+  name=$1
   # An empty store, so no stale file stays. The plugin makes the dir.
   must rm -rf "$out" "$d/vhc-modules" "$d/vhc-modules.tmp" "$d/vhc-register.conf"
   must mkdir -p "$B/core"
@@ -366,7 +375,7 @@ step_ghc_internal() {
     --ghc-option=-fplugin-trustworthy
   echo "setup build: $(($(date +%s) - t)) s"
   # The real backend ran (D114).
-  for f in "$d/build/GHC/Internal/Base.o" "$d/build/libHS$ipid.a"; do
+  for f in "$d/build/$obj" "$d/build/libHS$pid.a"; do
     must test -s "$f"
     [ -n "$(find "$f" -newer "$d/vhc-build.marker")" ] \
       || { echo "failed: $f is not newer than this build's start"; exit 1; }
@@ -377,25 +386,28 @@ step_ghc_internal() {
     --gen-pkg-config="$d/vhc-register.conf"
   must ipkg register "$d/vhc-register.conf"
   must ipkg check
-  got=$(ipkg field ghc-internal id --simple-output) \
-    || { echo "failed: ghc-pkg field ghc-internal id"; exit 1; }
-  [ "$got" = "$ipid" ] || { echo "failed: registered id is $got, want $ipid"; exit 1; }
-  # The module set: the registered modules but GHC.Internal.Prim (no
-  # .vcore, D173), one file each. Compare names, not only counts.
-  ex=$(ipkg field ghc-internal exposed-modules --simple-output) \
-    || { echo "failed: ghc-pkg field exposed-modules"; exit 1; }
-  hi=$(ipkg field ghc-internal hidden-modules --simple-output) \
-    || { echo "failed: ghc-pkg field hidden-modules"; exit 1; }
-  printf '%s\n%s\n' "$ex" "$hi" | tr -s ' \t\n' '\n\n\n' | grep -v '^$' \
-    | LC_ALL=C sort > "$d/vhc-modules.all"
-  n=$(grep -c -x 'GHC\.Internal\.Prim' "$d/vhc-modules.all")
-  [ "$n" = 1 ] || { echo "failed: GHC.Internal.Prim is registered $n times, want 1"; exit 1; }
-  grep -v -x 'GHC\.Internal\.Prim' "$d/vhc-modules.all" > "$d/vhc-modules.tmp"
+  got=$(ipkg field "$name" id --simple-output) \
+    || { echo "failed: ghc-pkg field $name id"; exit 1; }
+  [ "$got" = "$pid" ] || { echo "failed: registered id is $got, want $pid"; exit 1; }
+  # The module set: the registered modules but excl, one file each.
+  # Compare names, not only counts.
+  mods "$name" > "$d/vhc-modules.all"
+  if [ -n "$excl" ]; then
+    n=$(grep -c -x -F "$excl" "$d/vhc-modules.all")
+    [ "$n" = 1 ] || { echo "failed: $excl is registered $n times, want 1"; exit 1; }
+  fi
+  if [ -n "$excl" ]; then
+    grep -v -x -F "$excl" "$d/vhc-modules.all" > "$d/vhc-modules.tmp"
+  else
+    must cp "$d/vhc-modules.all" "$d/vhc-modules.tmp"
+  fi
   must test -s "$d/vhc-modules.tmp"
   must test -d "$out"
-  for f in GHC.Internal.Prim.vcore GHC.Internal.Prim.error; do
-    [ ! -e "$out/$f" ] || { echo "failed: $out/$f exists"; exit 1; }
-  done
+  if [ -n "$excl" ]; then
+    for f in "$excl.vcore" "$excl.error"; do
+      [ ! -e "$out/$f" ] || { echo "failed: $out/$f exists"; exit 1; }
+    done
+  fi
   # Only .vcore and .error files (no .tmp left): ls | wc -l is the count.
   other=$(ls -A "$out" | grep -v -e '\.vcore$' -e '\.error$')
   [ -z "$other" ] || { echo "failed: other files in $out:"; echo "$other" | head -n 20; exit 1; }
@@ -416,6 +428,134 @@ step_ghc_internal() {
   must rm -f "$d/vhc-modules.all" "$d/vhc-modules.have"
   must mv "$d/vhc-modules.tmp" "$d/vhc-modules"
 }
+
+# outputs_pkg: build_pkg's outputs (same variables). Each module needs
+# its .error if it has one, else its .vcore.
+outputs_pkg() {
+  echo "$d/vhc-modules"
+  echo "$B/db/$pid.conf"
+  echo "$d/build/libHS$pid.a"
+  echo "$d/build/$obj"
+  if [ -f "$d/vhc-modules" ]; then
+    while read -r m; do
+      if [ -e "$out/$m.error" ]; then
+        echo "$out/$m.error"
+      else
+        echo "$out/$m.vcore"
+      fi
+    done < "$d/vhc-modules"
+  fi
+}
+
+# ghc-internal: Setup build with the plugin, register, module set check
+# (D173). dist/ is cleared by configure. GHC.Internal.Prim has no file.
+gi_vars() {
+  p=$B/pkg/ghc-internal
+  d=$B/dist/ghc-internal
+  su=$B/setup/ghc-internal
+  out=$B/core/ghc-internal
+  pid=$ipid
+  obj=GHC/Internal/Base.o
+  excl=GHC.Internal.Prim
+}
+outputs_ghc_internal() {
+  gi_vars
+  outputs_pkg
+}
+step_ghc_internal() {
+  gi_vars
+  # As in configure. GHCRTS too: it would change GHC's own RTS.
+  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
+  # db/ back to rts only, so register doesn't find an old entry. Later
+  # steps' entries go too: they key on this step's stamp.
+  for f in "$B"/db/*.conf; do
+    case $f in
+      */rts-1.0.3.conf) ;;
+      *) must rm -f "$f" ;;
+    esac
+  done
+  must "$GHC_PKG" --package-db="$B/db" recache
+  build_pkg ghc-internal
+}
+
+# ghc-prim and base: build-type Simple, no Setup.hs of their own. Same
+# driver: copy, .cabal, setup/NAME (a defaultMain Setup), configure
+# against db/ (ghc-internal, and for base ghc-prim, registered there),
+# then build_pkg. The store dir is the full unit id (not wired, D173).
+# simple_vars NAME: build_pkg's variables. obj is a module of NAME.
+simple_vars() {
+  p=$B/pkg/$1
+  d=$B/dist/$1
+  su=$B/setup/$1
+  pid=$(pkg_id "$1") || exit 1
+  out=$B/core/$pid
+  excl=
+  case $1 in
+    ghc-prim) obj=Dummy.o ;;
+    base) obj=Prelude.o ;;
+  esac
+}
+outputs_simple() {
+  simple_vars "$1"
+  echo "$su/Setup"
+  echo "$p/$1.cabal"
+  echo "$d/setup-config"
+  outputs_pkg
+}
+outputs_ghc_prim() { outputs_simple ghc-prim; }
+outputs_base() { outputs_simple base; }
+step_simple() {
+  name=$1
+  simple_vars "$name"
+  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
+  # Our db/ entry goes, so register doesn't find it. base's goes too
+  # when ghc-prim runs (base depends on it and keys on its stamp).
+  case $name in
+    ghc-prim) later="ghc-prim base" ;;
+    *) later=$name ;;
+  esac
+  for n in $later; do
+    for f in "$B"/db/"$n"-[0-9]*.conf; do
+      [ ! -e "$f" ] || must rm -f "$f"
+    done
+  done
+  must "$GHC_PKG" --package-db="$B/db" recache
+  must rm -rf "$p" "$d"
+  must mkdir -p "$B/pkg"
+  must cp -R "$S/libraries/$name" "$p"
+  # The source tree may be read only.
+  must chmod -R u+w "$p"
+  # base has a .cabal.in (only @ProjectVersionForLib@), ghc-prim a
+  # .cabal as it is.
+  if [ -f "$p/$name.cabal.in" ]; then
+    write_cabal "$p/$name.cabal.in" "$p/$name.cabal"
+  fi
+  must test -s "$p/$name.cabal"
+  # The version is the installed one (as for ghc-internal).
+  v=$(sed -n 's/^version:[[:space:]]*//p' "$p/$name.cabal")
+  iv=$("$GHC_PKG" --global field "$name" version --simple-output)
+  [ "$v" = "$iv" ] || { echo "failed: .cabal version $v, installed $iv"; exit 1; }
+  # A defaultMain Setup, against the global DB's Cabal. Each package has
+  # its own (a few seconds), so neither needs the other's.
+  must rm -rf "$su"
+  must mkdir -p "$su/obj"
+  printf 'import Distribution.Simple\nmain = defaultMain\n' > "$su/Setup.hs" \
+    || { echo "failed: write $su/Setup.hs"; exit 1; }
+  must "$GHC" -package-env - --make -package Cabal -outputdir "$su/obj" \
+    "$su/Setup.hs" -o "$su/Setup"
+  # As ghc-internal's, without the bignum flag and CPPFLAGS.
+  cd "$p" || exit 1
+  must "$su/Setup" configure --builddir="$d" \
+    --with-compiler="$GHC" --with-hc-pkg="$GHC_PKG" \
+    --package-db=clear --package-db="$B/db" --ipid="$pid" \
+    --enable-optimization=2 \
+    --disable-shared --disable-library-profiling --disable-library-for-ghci
+  grep -q -F "$pid" "$d/setup-config" \
+    || { echo "failed: $d/setup-config does not name $pid"; exit 1; }
+  build_pkg "$name"
+}
+step_ghc_prim() { step_simple ghc-prim; }
+step_base() { step_simple base; }
 
 # run_step NAME EXTRA...: runs the step unless its stamp is current and
 # the outputs exist. Logs to logs/NAME.log, time to logs/NAME.time. The
@@ -484,17 +624,50 @@ if [ $run_mode = 1 ]; then
   exit $?
 fi
 mkdir -p "$B/logs" "$B/stamps" || die "cannot create dirs in $B"
+
+# build_ghc_internal: configure, then ghc-internal. The key adds
+# configure's stamp (its run id changes on every run, and a run clears
+# dist/ and db/) and the plugin's sha. Not in the key: BOOT_JOBS, the
+# plugin's path.
+build_ghc_internal() {
+  configure_ghc_internal || exit 1
+  run_step ghc-internal \
+    "configure $(cat "$B/stamps/ghc-internal-configure")" \
+    "plugin $plugin_sha"
+}
+
+# build_ghc_prim: ghc-internal, then ghc-prim. It keys on ghc-internal's
+# stamp: that step resets db/ to rts, so ghc-prim must register again.
+build_ghc_prim() {
+  build_ghc_internal || exit 1
+  run_step ghc-prim "ghc-internal $(cat "$B/stamps/ghc-internal")" \
+    "plugin $plugin_sha" "id $(pkg_id ghc-prim)"
+}
+
+# build_base: ghc-prim, then base. It keys on both stamps (base depends
+# on both packages, and each run clears base's db/ entry).
+build_base() {
+  build_ghc_prim || exit 1
+  run_step base "ghc-internal $(cat "$B/stamps/ghc-internal")" \
+    "ghc-prim $(cat "$B/stamps/ghc-prim")" \
+    "plugin $plugin_sha" "id $(pkg_id base)"
+}
+
 case $step in
   genprim) run_step genprim ;;
   ghc-internal-configure) configure_ghc_internal ;;
-  ghc-internal)
+  ghc-internal|ghc-prim|base|all)
     check_plugin
-    configure_ghc_internal || exit 1
-    # The key adds configure's stamp (its run id changes on every run,
-    # and a run clears dist/ and db/) and the plugin's sha. Not in the
-    # key: BOOT_JOBS, the plugin's path.
-    run_step ghc-internal \
-      "configure $(cat "$B/stamps/ghc-internal-configure")" \
-      "plugin $(sha256sum < "$PLUGIN" | cut -d ' ' -f 1)"
+    # The ids are checked before anything runs.
+    if [ "$step" != ghc-internal ]; then
+      pkg_id ghc-prim > /dev/null
+      pkg_id base > /dev/null
+    fi
+    plugin_sha=$(sha256sum < "$PLUGIN" | cut -d ' ' -f 1)
+    case $step in
+      ghc-internal) build_ghc_internal ;;
+      ghc-prim) build_ghc_prim ;;
+      *) build_base ;;
+    esac
     ;;
 esac

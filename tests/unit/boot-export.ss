@@ -1,6 +1,6 @@
-;;; tools/boot-export.sh genprim, ghc-internal-configure and
-;;; ghc-internal with a fake ghc, ghc-pkg and Setup, and a fake source
-;;; tree (no GHC 9.14.1 source needed, no network).
+;;; tools/boot-export.sh genprim, ghc-internal-configure, ghc-internal,
+;;; ghc-prim, base and all with a fake ghc, ghc-pkg and Setup, and a
+;;; fake source tree (no GHC 9.14.1 source needed, no network).
 ;;; genprim: runs, outputs, log, time and stamp. A second run is up to
 ;;; date. A missing output or a new source stamp runs it again. A wrong
 ;;; GHC, no boot-source stamp and an unknown step are refused. A failing
@@ -21,6 +21,14 @@
 ;;; ghc-pkg check. The db/ reset removes other entries. No configure
 ;;; stamp: both run. Refused: no plugin, a bad plugin path, a bad BOOT_JOBS, a
 ;;; BOOT_DIR with a backslash. CFLAGS, LDFLAGS, GHCRTS don't reach Setup.
+;;; ghc-prim and base (all): a Simple Setup, configure and build args,
+;;; the .cabal (base's from .cabal.in), the store dirs by full id, the
+;;; module sets by names (ghc-prim's re-exports don't count), base's
+;;; depends on both in db/. Up to date for all. A new plugin runs only
+;;; the three package steps. A rerun of ghc-internal or ghc-prim runs
+;;; the later ones. Fails: a missing or extra module file, a wrong
+;;; version, a left @Name@. A failed ghc-prim leaves no base in db/.
+;;; Refused: a bad ghc-prim or base id, --run all.
 ;;; The source tree is not written.
 (import (chezscheme) (tests harness) (tests unit-util))
 
@@ -57,6 +65,21 @@
 (setup! (string-append "echo m > " gi "/src/GHC/Internal/X.hs"))
 (setup! (string-append "echo fs.c > " tree "/utils/fs/fs.c"))
 (setup! (string-append "echo fs.h > " tree "/utils/fs/fs.h"))
+;; ghc-prim (a .cabal as it is) and base (a .cabal.in), build-type
+;; Simple: no Setup.hs. base's .cabal.in has an e-mail too.
+(define prim-dir (string-append tree "/libraries/ghc-prim"))
+(define base-dir (string-append tree "/libraries/base"))
+(define base-in (string-append base-dir "/base.cabal.in"))
+(define base-text
+  (string-append "name: base\nversion: 4.22.0.0\n"
+                 "maintainer: x <c@haskell.org>\n"
+                 "build-depends: ghc-internal == @ProjectVersionForLib@.*, ghc-prim\n"))
+(setup! (string-append "mkdir -p " prim-dir " " base-dir "/src"))
+(setup! (string-append "printf 'name: ghc-prim\\nversion: 0.13.1\\n' > "
+                       prim-dir "/ghc-prim.cabal"))
+(setup! (string-append "echo 'module Dummy where' > " prim-dir "/Dummy.hs"))
+(setup! (string-append "printf '" base-text "' > " base-in))
+(setup! (string-append "echo 'module Prelude where' > " base-dir "/src/Prelude.hs"))
 
 ;; The fake global DB, with an rts conf that uses ${pkgroot}.
 (define gdb-root (abs-path (string-append work "/gdb/lib")))
@@ -72,23 +95,36 @@
 ;; The exe that fake ghc --make makes. As "X configure ..." it is Setup:
 ;; it fails if CFLAGS, CXXFLAGS, CPPFLAGS, CPP or CC is set, writes its
 ;; cwd and args (one per line) to BUILDDIR/args and makes configure's
-;; outputs. setup-config names the --ipid, or FAKE_SETUP_ID if set.
-;; As "X build ..." it checks the environment too (LDFLAGS and GHCRTS
-;; as well), writes cwd and args to BUILDDIR/build-args, Base.o and the
-;; .a, and a .vcore per module (GHC.Internal.Types, GHC.Internal.X) in
-;; OUT/ghc-internal, OUT from the -fplugin-library arg. FAKE_ERRORS
-;; modules get a .error, FAKE_SKIP ones nothing; FAKE_PRIM=1 writes
-;; GHC.Internal.Prim.vcore; FAKE_BUILD_FAIL fails. As "X register ..."
-;; it wants --inplace and --gen-pkg-config=F and writes the conf to F
-;; (exposed: FAKE_MODULES or GHC.Internal.Prim GHC.Internal.Types;
-;; hidden: GHC.Internal.X).
+;; outputs. The package is the cwd's name. ghc-prim needs ghc-internal
+;; in the --package-db, base both (as Cabal), else it fails.
+;; setup-config names the --ipid, or FAKE_SETUP_ID if set, and those
+;; deps' ids. As "X build ..." it checks the environment too (LDFLAGS
+;; and GHCRTS as well), writes cwd and args to BUILDDIR/build-args, the
+;; object and the .a, and a .vcore per module in OUT/UNIT, OUT from the
+;; -fplugin-library arg, UNIT ghc-internal or the id. Modules:
+;; ghc-internal GHC.Internal.Types and X, ghc-prim Dummy, base Prelude,
+;; Data.Y and Base.H. FAKE_ERRORS modules get a .error, FAKE_SKIP ones
+;; nothing; FAKE_PRIM=1 writes GHC.Internal.Prim.vcore; FAKE_BUILD_FAIL
+;; fails. As "X register ..." it wants --inplace and --gen-pkg-config=F
+;; and writes the conf to F, with the deps as depends (ghc-internal
+;; exposes FAKE_MODULES or GHC.Internal.Prim GHC.Internal.Types and hides
+;; GHC.Internal.X; ghc-prim only re-exports).
 ;; Else it is genprimopcode.
 (define fake-exe (abs-path (string-append work "/fake-exe.sh")))
 (call-with-output-file fake-exe
   (lambda (p)
     (display "#!/bin/sh
-# build and register: the same environment checks, and the id from
-# setup-config.
+# The package is the cwd's name (pkg/NAME). Its modules, the object
+# build checks, and the packages it needs in db/.
+pk=$(basename \"$PWD\")
+case $pk in
+  ghc-internal) mods='GHC.Internal.Types GHC.Internal.X'; obj=GHC/Internal/Base.o; need= ;;
+  ghc-prim) mods=Dummy; obj=Dummy.o; need=ghc-internal ;;
+  base) mods='Prelude Data.Y Base.H'; obj=Prelude.o; need='ghc-internal ghc-prim' ;;
+  *) mods=; obj=; need= ;;
+esac
+# build and register: the same environment checks, and the id and deps
+# from setup-config.
 if [ \"${1:-}\" = build ] || [ \"${1:-}\" = register ]; then
   [ \"${GHC_ENVIRONMENT:-}\" = - ] || exit 3
   for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC LDFLAGS GHCRTS; do
@@ -103,56 +139,88 @@ if [ \"${1:-}\" = build ] || [ \"${1:-}\" = register ]; then
       --inplace) inp=1 ;;
     esac
   done
-  id=$(sed 's/^config //' \"$bd/setup-config\") || exit 1
+  id=$(sed -n 's/^config //p' \"$bd/setup-config\") || exit 1
+  deps=$(sed -n 's/^deps //p' \"$bd/setup-config\")
 fi
 if [ \"${1:-}\" = build ]; then
   { pwd; for a in \"$@\"; do echo \"$a\"; done; } > \"$bd/build-args\"
   [ -z \"${FAKE_BUILD_FAIL:-}\" ] || { echo 'fake build: boom'; exit 1; }
   out=$(printf '%s\\n' \"$po\" | sed -n 's/.*;\\[\"\\([^\"]*\\)\".*/\\1/p')
   [ -n \"$out\" ] || { echo 'fake build: no OUT'; exit 5; }
-  mkdir -p \"$bd/build/GHC/Internal\" \"$out/ghc-internal\" || exit 1
-  # FAKE_NO_OBJ: Base.o and the .a are not written again.
+  # The store dir is the unit string: ghc-internal is wired.
+  if [ \"$pk\" = ghc-internal ]; then u=ghc-internal; else u=$id; fi
+  mkdir -p \"$(dirname \"$bd/build/$obj\")\" \"$out/$u\" || exit 1
+  # FAKE_NO_OBJ: the object and the .a are not written again.
   if [ -z \"${FAKE_NO_OBJ:-}\" ]; then
-    echo o > \"$bd/build/GHC/Internal/Base.o\"
+    echo o > \"$bd/build/$obj\"
     echo a > \"$bd/build/libHS$id.a\"
   fi
-  for m in GHC.Internal.Types GHC.Internal.X; do
+  for m in $mods; do
     case \" ${FAKE_SKIP:-} \" in *\" $m \"*) continue ;; esac
     case \" ${FAKE_ERRORS:-} \" in
-      *\" $m \"*) echo \"vhc-export: $m: fake error\" > \"$out/ghc-internal/$m.error\" ;;
-      *) printf '(header \"ghc-internal\" \"%s\")\\n(spec x)\\n' \"$m\" > \"$out/ghc-internal/$m.vcore\" ;;
+      *\" $m \"*) echo \"vhc-export: $m: fake error\" > \"$out/$u/$m.error\" ;;
+      *) printf '(header \"%s\" \"%s\")\\n(spec x)\\n' \"$u\" \"$m\" > \"$out/$u/$m.vcore\" ;;
     esac
   done
-  [ -z \"${FAKE_PRIM:-}\" ] || echo x > \"$out/ghc-internal/GHC.Internal.Prim.vcore\"
-  # FAKE_BOTH: a .error next to Types.vcore. FAKE_EXTRA: an unregistered
-  # module's .vcore.
-  [ -z \"${FAKE_BOTH:-}\" ] || echo e > \"$out/ghc-internal/GHC.Internal.Types.error\"
-  [ -z \"${FAKE_EXTRA:-}\" ] || echo v > \"$out/ghc-internal/GHC.Internal.Extra.vcore\"
+  [ -z \"${FAKE_PRIM:-}\" ] || echo x > \"$out/$u/GHC.Internal.Prim.vcore\"
+  # FAKE_BOTH: a .error next to the first module's .vcore. FAKE_EXTRA:
+  # an unregistered module's .vcore.
+  set -- $mods
+  [ -z \"${FAKE_BOTH:-}\" ] || echo e > \"$out/$u/$1.error\"
+  [ -z \"${FAKE_EXTRA:-}\" ] || echo v > \"$out/$u/GHC.Internal.Extra.vcore\"
   exit 0
 fi
+# register: the conf, with what configure found as depends. ghc-internal
+# exposes FAKE_MODULES (default Prim and Types) and hides X. ghc-prim
+# only re-exports (two entries, one per line) and hides Dummy. base
+# exposes Prelude and Data.Y and hides Base.H.
 if [ \"${1:-}\" = register ]; then
   [ $inp = 1 ] && [ -n \"$f\" ] || { echo 'fake register: want --inplace --gen-pkg-config=F'; exit 6; }
-  set -- ${FAKE_MODULES:-GHC.Internal.Prim GHC.Internal.Types}
-  { echo \"id: ${FAKE_REG_ID:-$id}\"; echo \"exposed-modules: $1\"; shift
-    for m in \"$@\"; do echo \"    $m\"; done
-    echo \"hidden-modules: GHC.Internal.X\"; } > \"$f\"
+  {
+    echo \"id: ${FAKE_REG_ID:-$id}\"
+    case $pk in
+      ghc-internal)
+        set -- ${FAKE_MODULES:-GHC.Internal.Prim GHC.Internal.Types}
+        echo \"exposed-modules: $1\"; shift
+        for m in \"$@\"; do echo \"    $m\"; done
+        echo \"hidden-modules: GHC.Internal.X\" ;;
+      ghc-prim)
+        echo \"exposed-modules: GHC.CString from $deps:GHC.Internal.CString,\"
+        echo \"    GHC.Prim from $deps:GHC.Internal.Prim\"
+        echo \"hidden-modules: Dummy\" ;;
+      base)
+        echo \"exposed-modules: Prelude Data.Y\"
+        echo \"hidden-modules: Base.H\" ;;
+    esac
+    echo \"depends: $deps\"
+  } > \"$f\"
   exit 0
 fi
+# configure: it needs the packages in need registered in the
+# --package-db (as Cabal), and records their ids in setup-config.
 if [ \"${1:-}\" = configure ]; then
   [ \"${GHC_ENVIRONMENT:-}\" = - ] || exit 3
   for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC LDFLAGS GHCRTS; do
     eval \"[ -z \\\"\\${$v+x}\\\" ]\" || { echo \"fake Setup: $v is set\"; exit 4; }
   done
-  bd=; id=
+  bd=; id=; db=
   for a in \"$@\"; do
     case $a in
       --builddir=*) bd=${a#--builddir=} ;;
       --ipid=*) id=${a#--ipid=} ;;
+      --package-db=clear) ;;
+      --package-db=*) db=${a#--package-db=} ;;
     esac
+  done
+  deps=
+  for n in $need; do
+    c=$(ls \"$db\"/\"$n\"-[0-9]*.conf 2>/dev/null)
+    [ -n \"$c\" ] || { echo \"fake configure: no $n in $db\"; exit 7; }
+    deps=\"$deps $(sed -n 's/^id: //p' \"$c\")\"
   done
   mkdir -p \"$bd/build/include\" || exit 1
   { pwd; for a in \"$@\"; do echo \"$a\"; done; } > \"$bd/args\"
-  echo \"config ${FAKE_SETUP_ID:-$id}\" > \"$bd/setup-config\"
+  { echo \"config ${FAKE_SETUP_ID:-$id}\"; echo \"deps${deps}\"; } > \"$bd/setup-config\"
   for f in config.log ghc-internal.buildinfo \\
            include/HsBaseConfig.h include/EventConfig.h; do
     echo x > \"$bd/build/$f\"
@@ -204,8 +272,8 @@ fi
 
 ;; The fake ghc-pkg: the global fields, init, recache and list. With
 ;; --global-package-db=DB --no-user-package-db (DB alone): register F
-;; (fails if DB has the id already, as the real one), check (exits
-;; FAKE_CHECK) and field ghc-internal id, exposed-modules or
+;; (fails if DB has the id already or lacks a depends, as the real one),
+;; check (exits FAKE_CHECK) and field PKG id, exposed-modules or
 ;; hidden-modules (a value may go on over indented lines).
 (define fake-pkg (abs-path (string-append work "/fake-ghc-pkg.sh")))
 (call-with-output-file fake-pkg
@@ -216,6 +284,13 @@ case \"$*\" in
     echo \"${FAKE_IPID:-ghc-internal-9.1401.0-20f5}\" ;;
   '--global field ghc-internal version --simple-output')
     echo \"${FAKE_VERSION:-9.1401.0}\" ;;
+  '--global field ghc-prim id --simple-output')
+    echo \"${FAKE_GHC_PRIM_ID:-ghc-prim-0.13.1-60a4}\" ;;
+  '--global field ghc-prim version --simple-output')
+    echo \"${FAKE_PRIM_VERSION:-0.13.1}\" ;;
+  '--global field base id --simple-output')
+    echo \"${FAKE_BASE_ID:-base-4.22.0.0-2cc2}\" ;;
+  '--global field base version --simple-output') echo 4.22.0.0 ;;
   '--global field Cabal id --simple-output') echo Cabal-3.16.0.0-x ;;
   'init '*) mkdir \"$2\" ;;
   --package-db=*' recache') echo cache > \"${1#--package-db=}/package.cache\" ;;
@@ -226,15 +301,18 @@ case \"$*\" in
       'register '*)
         id=$(sed -n 's/^id: //p' \"$2\")
         [ ! -e \"$db/$id.conf\" ] || { echo \"fake ghc-pkg: $id already exists\" >&2; exit 1; }
+        for d in $(sed -n 's/^depends: //p' \"$2\"); do
+          [ -e \"$db/$d.conf\" ] || { echo \"fake ghc-pkg: no $d for $id\" >&2; exit 1; }
+        done
         cp \"$2\" \"$db/$id.conf\" ;;
       check) exit \"${FAKE_CHECK:-0}\" ;;
       'list --simple-output')
         for c in \"$db\"/*.conf; do b=${c##*/}; echo \"${b%.conf}\"; done ;;
-      'field ghc-internal '*' --simple-output')
+      'field '*' --simple-output')
         awk -v f=\"$3\" '/^[a-z-]+:/ { on = (index($0, f \":\") == 1)
                                      if (on) { sub(/^[^:]*:[ ]*/, \"\"); print }
                                      next }
-                       on { sub(/^[ ]*/, \"\"); print }' \"$db\"/ghc-internal-*.conf ;;
+                       on { sub(/^[ ]*/, \"\"); print }' \"$db\"/\"$2\"-[0-9]*.conf ;;
       *) echo \"fake ghc-pkg: $*\" >&2; exit 1 ;;
     esac ;;
   *) echo \"fake ghc-pkg: $*\" >&2; exit 1 ;;
@@ -667,3 +745,195 @@ esac
   (check-equal! "gi CFLAGS set: status 0" 0 status)
   (check! "gi CFLAGS set: runs" (contains? out "ghc-internal: running")))
 (check-equal! "gi: tree still untouched" before (let-values ([(s o e) (tree-files)]) o))
+
+;;; ghc-prim and base
+
+(define prim-id "ghc-prim-0.13.1-60a4")
+(define base-id "base-4.22.0.0-2cc2")
+(define prim-store (in-boot (string-append "core/" prim-id)))
+(define base-store (in-boot (string-append "core/" base-id)))
+(define (in-base m) (string-append base-store "/" m))
+(define prim-stamp (in-boot "stamps/ghc-prim"))
+(define base-stamp (in-boot "stamps/base"))
+(define base-log (in-boot "logs/base.log"))
+
+;; Runs a step (all by default) with the fake plugin.
+(define (run-all env) (run-export "all" (string-append "VHC_PLUGIN=" plugin " " env)))
+
+;; Do the step lines of OUT say "running" for exactly the RUN steps and
+;; "up to date" for the others?
+(define all-steps '("genprim" "ghc-internal-configure" "ghc-internal" "ghc-prim" "base"))
+(define (ran-only? out run)
+  (for-all (lambda (s)
+             (contains? out (string-append "\n" s (if (member s run)
+                                                       ": running"
+                                                       ": up to date"))))
+           all-steps))
+;; run-capture's out has no newline before the first line.
+(define (nl s) (string-append "\n" s))
+
+(let-values ([(status out err) (run-all "BOOT_JOBS=4")])
+  (check-equal! "all: status 0" 0 status)
+  (check! "all: ghc-prim and base run" (ran-only? (nl out) '("ghc-prim" "base"))))
+
+;; ghc-prim: the re-exports are not its modules, Dummy is.
+(check! "prim: Dummy.vcore" (file-exists? (string-append prim-store "/Dummy.vcore")))
+(check! "prim: counts" (contains? (slurp (in-boot "logs/ghc-prim.log"))
+                                  "modules: 1 (vcore 1, error 0)"))
+(check! "prim: .cabal as it is"
+        (string=? (slurp (string-append prim-dir "/ghc-prim.cabal"))
+                  (slurp (in-boot "pkg/ghc-prim/ghc-prim.cabal"))))
+(check! "prim: Setup.hs is defaultMain"
+        (contains? (slurp (in-boot "setup/ghc-prim/Setup.hs")) "main = defaultMain"))
+(check! "base: own Setup.hs"
+        (contains? (slurp (in-boot "setup/base/Setup.hs")) "main = defaultMain"))
+(let ([args (slurp (in-boot "dist/ghc-prim/args"))])
+  (check! "prim configure: cwd"
+          (starts-with? args (string-append (in-boot "pkg/ghc-prim") "\n")))
+  (for-each
+   (lambda (a)
+     (check! (string-append "prim configure: arg " a)
+             (contains? args (string-append "\n" a "\n"))))
+   (list "configure" (string-append "--ipid=" prim-id) "--package-db=clear"
+         (string-append "--package-db=" boot "/db") "--enable-optimization=2"
+         (string-append "--builddir=" boot "/dist/ghc-prim")
+         (string-append "--with-compiler=" fake-ghc)
+         (string-append "--with-hc-pkg=" fake-pkg)))
+  (check! "prim configure: no bignum, no CPPFLAGS"
+          (not (or (contains? args "bignum") (contains? args "CPPFLAGS")))))
+(let ([args (slurp (in-boot "dist/ghc-prim/build-args"))])
+  (for-each
+   (lambda (a)
+     (check! (string-append "prim build: arg " a)
+             (contains? args (string-append "\n" a "\n"))))
+   (list "build" "-j4"
+         (string-append "--ghc-option=-fplugin-library=" plugin
+                        ";vhc-export;VHC.Export.Plugin;[\"" boot
+                        "/core\",\"externals\",\"keep-going\"]")
+         "--ghc-option=-fplugin-trustworthy")))
+
+;; base: .cabal from .cabal.in, three modules, depends on both in db/.
+(let ([c (slurp (in-boot "pkg/base/base.cabal"))])
+  (check! "base: .cabal written"
+          (and (contains? c "ghc-internal == 9.1401.*") (not (contains? c "@Project"))))
+  (check! "base: e-mail kept" (contains? c "<c@haskell.org>")))
+(check! "base: counts" (contains? (slurp base-log) "modules: 3 (vcore 3, error 0)"))
+(check! "base: header unit"
+        (starts-with? (slurp (in-base "Prelude.vcore"))
+                      (string-append "(header \"" base-id "\"")))
+(check! "base: ipid" (contains? (slurp (in-boot "dist/base/args"))
+                                (string-append "\n--ipid=" base-id "\n")))
+(check! "base: depends on both"
+        (contains? (slurp (in-boot (string-append "db/" base-id ".conf")))
+                   (string-append "depends: ghc-internal-9.1401.0-20f5 " prim-id)))
+(let-values ([(status out err)
+              (run-capture (string-append fake-pkg " --global-package-db=" boot "/db"
+                                          " --no-user-package-db list --simple-output"))])
+  (check-equal! "db: four units"
+                (string-append base-id "\nghc-internal-9.1401.0-20f5\n"
+                               prim-id "\nrts-1.0.3\n")
+                out))
+
+;; Up to date for all, also with another BOOT_JOBS.
+(let-values ([(status out err) (run-all "BOOT_JOBS=2")])
+  (check-equal! "all again: status 0" 0 status)
+  (check! "all again: all up to date" (ran-only? (nl out) '())))
+(let-values ([(status out err) (run-export "base" (string-append "VHC_PLUGIN=" plugin))])
+  (check! "base step: all up to date" (ran-only? (nl out) '())))
+
+;; A new plugin runs the three package steps only.
+(plugin! "v3")
+(let-values ([(status out err) (run-all "")])
+  (check-equal! "all new plugin: status 0" 0 status)
+  (check! "all new plugin: three run"
+          (ran-only? (nl out) '("ghc-internal" "ghc-prim" "base"))))
+
+;; ghc-internal alone runs (db/ back to rts and it): both run after it.
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi alone: status 0" 0 status))
+(let-values ([(status out err) (run-all "")])
+  (check! "after gi: two run" (ran-only? (nl out) '("ghc-prim" "base"))))
+
+;; ghc-prim runs again: base too. base alone: only base.
+(setup! (string-append "rm " prim-stamp))
+(let-values ([(status out err) (run-all "")])
+  (check! "prim stamp gone: two run" (ran-only? (nl out) '("ghc-prim" "base"))))
+(setup! (string-append "rm " base-stamp))
+(let-values ([(status out err) (run-all "")])
+  (check! "base stamp gone: base runs" (ran-only? (nl out) '("base"))))
+
+;; ghc-prim's db/ entry gone: both run (base can't configure without it).
+(setup! (string-append "rm " (in-boot (string-append "db/" prim-id ".conf"))))
+(let-values ([(status out err) (run-all "")])
+  (check-equal! "prim conf gone: status 0" 0 status)
+  (check! "prim conf gone: two run" (ran-only? (nl out) '("ghc-prim" "base"))))
+
+;; A stale store file goes. A .error is fine.
+(setup! (string-append "echo old > " (in-base "Old.vcore") " && rm " base-stamp))
+(let-values ([(status out err) (run-all "FAKE_ERRORS=Data.Y")])
+  (check-equal! "base .error: status 0" 0 status))
+(check! "base stale: gone" (not (file-exists? (in-base "Old.vcore"))))
+(check! "base .error: counted" (contains? (slurp base-log) "(vcore 2, error 1)"))
+
+;; The module set by names: a hidden module with no file, an extra file.
+(setup! (string-append "rm " base-stamp))
+(let-values ([(status out err) (run-all "FAKE_SKIP=Base.H")])
+  (check-equal! "base skip: status 1" 1 status)
+  (check! "base skip: log names it"
+          (contains? (slurp base-log) "no .vcore or .error for:\nBase.H"))
+  (check! "base skip: no stamp" (not (file-exists? base-stamp))))
+(let-values ([(status out err) (run-all "FAKE_EXTRA=1")])
+  (check-equal! "base extra: status 1" 1 status)
+  (check! "base extra: log names it"
+          (contains? (slurp base-log) "not a registered module:\nGHC.Internal.Extra")))
+;; ghc-prim: a re-export is not a module of its own. base good first,
+;; so its db/ entry is there.
+(let-values ([(status out err) (run-all "")])
+  (check-equal! "base good: status 0" 0 status))
+(check! "base good: db/ entry"
+        (file-exists? (in-boot (string-append "db/" base-id ".conf"))))
+(setup! (string-append "rm " prim-stamp))
+(let-values ([(status out err) (run-all "FAKE_SKIP=Dummy")])
+  (check-equal! "prim skip: status 1" 1 status)
+  (check! "prim skip: base not run" (not (contains? out "base: running")))
+  (check! "prim skip: log names it"
+          (contains? (slurp (in-boot "logs/ghc-prim.log"))
+                     "no .vcore or .error for:\nDummy")))
+;; ghc-prim's run removed base's db/ entry (base depends on it).
+(check! "prim skip: base's db/ entry gone"
+        (not (file-exists? (in-boot (string-append "db/" base-id ".conf")))))
+
+;; A wrong .cabal version fails. A left @Name@ in base's .cabal.in too.
+(let-values ([(status out err) (run-all "FAKE_PRIM_VERSION=0.13.2")])
+  (check-equal! "prim version: status 1" 1 status)
+  (check! "prim version: log says so"
+          (contains? (slurp (in-boot "logs/ghc-prim.log"))
+                     "version 0.13.1, installed 0.13.2")))
+(setup! (string-append "echo 'x: @Foo@' >> " base-in))
+(let-values ([(status out err) (run-all "")])
+  (check-equal! "base @Name@: status 1" 1 status)
+  (check! "base @Name@: log names it" (contains? (slurp base-log) "@Foo@")))
+(setup! (string-append "printf '" base-text "' > " base-in))
+
+;; An id that is not NAME-VERSION-...: refused before anything runs.
+;; So is --run all.
+(let-values ([(status out err) (run-all "FAKE_BASE_ID=other-1")])
+  (check-equal! "base id: status 1" 1 status)
+  (check! "base id: message" (contains? err "unexpected base id"))
+  (check! "base id: nothing ran" (not (contains? out "running"))))
+(let-values ([(status out err) (run-all "FAKE_GHC_PRIM_ID=ghc-prim")])
+  (check-equal! "prim id: status 1" 1 status)
+  (check! "prim id: message" (contains? err "unexpected ghc-prim id"))
+  (check! "prim id: nothing ran" (not (contains? out "running"))))
+(let-values ([(status out err) (run-export "--run all" "")])
+  (check-equal! "--run all: status 2" 2 status))
+
+;; Good again: CFLAGS and friends don't reach the Simple Setup either.
+;; base failed last, so remove ghc-prim's stamp for both to run.
+(setup! (string-append "rm " prim-stamp))
+(let-values ([(status out err)
+              (run-all "CFLAGS=x CXXFLAGS=x CPPFLAGS=x CPP=x CC=x LDFLAGS=x GHCRTS=x")])
+  (check-equal! "all CFLAGS set: status 0" 0 status)
+  (check! "all CFLAGS set: two run" (ran-only? (nl out) '("ghc-prim" "base"))))
+(check-equal! "all: tree still untouched" before (let-values ([(s o e) (tree-files)]) o))

@@ -11,17 +11,18 @@ CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
 BOOT_CHECK_TIMEOUT ?= 1800
 BOOT_TIMEOUT ?= 900
-# Per package step (configure, build with the plugin).
-BOOT_PKG_TIMEOUT ?= 3600
+# 3 h cap for all of boot-export's steps.
+BOOT_EXPORT_TIMEOUT ?= 10800
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
+# The tools/boot-export.sh step boot-export runs (all: every step).
+BOOT_STEP ?= all
 VHC_GHC_SRC ?=
 export VHC_GHC_SRC
 
 # The boot package export lives in BOOT_DIR. It must be absolute and
 # have no space, quote, colon, semicolon or backslash (checked by
-# boot-check, boot-source, boot-genprim, boot-configure and
-# boot-ghc-internal).
+# boot-check, boot-source and boot-export).
 # make clean deletes it only when it is under build/ (the default). A
 # worktree can share the main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   reads, prints+compares and lints every .vcore under
@@ -35,17 +36,15 @@ export VHC_GHC_SRC
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree, else downloads the
 #                     pinned tarball. Checks sha256, writes src/.done.
-#   make boot-genprim runs tools/boot-export.sh genprim. Helper:
-#                     boot-export will replace it. Needs boot-source
-#                     first. Not in ci.
-#   make boot-configure runs tools/boot-export.sh ghc-internal-configure
-#                     (genprim first, then ghc-internal's Setup
-#                     configure). Helper, like boot-genprim. Not in ci.
-#   make boot-ghc-internal runs tools/boot-export.sh ghc-internal
-#                     (configure first, then Setup build with the plugin
-#                     into $(BOOT_DIR)/core/ghc-internal, register in
-#                     $(BOOT_DIR)/db, module check). BOOT_JOBS=N for -j.
-#                     Helper, like boot-genprim. Not in ci.
+#   make boot-export  boot-source, then tools/boot-export.sh all:
+#                     genprim, ghc-internal configure, and ghc-internal,
+#                     ghc-prim and base built with the plugin into
+#                     $(BOOT_DIR)/core/<unit> and registered in
+#                     $(BOOT_DIR)/db. A step whose stamp is current says
+#                     "up to date"; a new plugin .so runs the three
+#                     package steps again. BOOT_JOBS=N for -j.
+#                     BOOT_STEP=ghc-prim (any step) runs one step and
+#                     what it needs. Logs in $(BOOT_DIR)/logs. Not in ci.
 BOOT_DIR ?= $(CURDIR)/build/boot
 define BOOT_DIR_CHECK
 case '$(BOOT_DIR)' in \
@@ -86,7 +85,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim boot-configure boot-ghc-internal
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-export
 
 all: build
 
@@ -201,25 +200,13 @@ boot-source:
 	$(TIMEOUT) $(BOOT_TIMEOUT) \
 	  sh tools/boot-source.sh '$(BOOT_DIR)'
 
-# genprimopcode, primops.txt, PrimopWrappers.hs, Prim.hs in $(BOOT_DIR)/gen.
-boot-genprim:
-	@$(BOOT_DIR_CHECK); \
-	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_TIMEOUT) \
-	  sh tools/boot-export.sh genprim
-
-# genprim, then ghc-internal copied to $(BOOT_DIR)/pkg and configured.
-boot-configure:
-	@$(BOOT_DIR_CHECK); \
-	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_PKG_TIMEOUT) \
-	  sh tools/boot-export.sh ghc-internal-configure
-
-# configure, then ghc-internal built with the plugin and registered.
-# One BOOT_PKG_TIMEOUT covers it all.
-boot-ghc-internal: plugin
+# The boot export (tools/boot-export.sh), after boot-source. One
+# BOOT_EXPORT_TIMEOUT covers all steps.
+boot-export: plugin boot-source
 	@$(BOOT_DIR_CHECK); \
 	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' BOOT_JOBS='$(BOOT_JOBS)' \
 	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
-	  $(TIMEOUT) $(BOOT_PKG_TIMEOUT) sh tools/boot-export.sh ghc-internal
+	  $(TIMEOUT) $(BOOT_EXPORT_TIMEOUT) sh tools/boot-export.sh '$(BOOT_STEP)'
 
 clean:
 	rm -rf build

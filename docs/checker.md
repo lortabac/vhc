@@ -176,6 +176,29 @@ schema).
     `libraries/ghc-internal/include/HsBaseConfig.h.in` and
     `utils/genprimopcode/Lexer.hs`.
   - Not in `make ci`. The test uses a fake tarball and file://.
+- `make boot-export`: `make plugin` and `boot-source`, then
+  `tools/boot-export.sh all` (D173). It exports the three boot packages
+  with the plugin into `$(BOOT_DIR)/core/<unit>`: `ghc-internal`,
+  `ghc-prim-0.13.1-60a4` and `base-4.22.0.0-2cc2`, the installed GHC's
+  ids (`<name>-<version>-<hash>`).
+  - Steps, in order: `genprim` (genprimopcode, `PrimopWrappers.hs`,
+    `Prim.hs`), `ghc-internal-configure`, `ghc-internal`, `ghc-prim`,
+    `base`. Each package is copied to `pkg/`, configured with Cabal's
+    `Setup` against `$(BOOT_DIR)/db` only, built with the plugin flags,
+    and registered there. `ghc-prim` and `base` use a `defaultMain`
+    `Setup` (`setup/ghc-prim`, `setup/base`).
+  - After each package, the module files must match the registered
+    modules by name (`GHC.Internal.Prim` has none; re-exports don't
+    count). With `keep-going`, a `<Module>.error` stands for a module
+    the plugin failed on.
+  - Each step has a stamp. A rerun prints `STEP: up to date` for a
+    step whose inputs did not change. A new plugin `.so` (by sha256)
+    runs the three package steps again. After editing a source tree
+    used in place, remove `$(BOOT_DIR)/stamps`.
+  - `BOOT_STEP=ghc-prim` runs that step and what it needs.
+    `BOOT_JOBS=N` sets `-j` (default 8). `BOOT_EXPORT_TIMEOUT` covers
+    all steps (default 3 h). Logs and times are in `$(BOOT_DIR)/logs`.
+  - Not in `make ci`. The test uses a fake `ghc`, `ghc-pkg` and `Setup`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.
