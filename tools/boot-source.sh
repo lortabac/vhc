@@ -3,8 +3,9 @@
 # Usage: boot-source.sh BOOT_DIR
 #   BOOT_DIR  absolute dir for the boot export
 # Environment:
-#   VHC_GHC_SRC  a release tarball (.tar.xz) or an extracted tree. With
-#                neither, the tarball is downloaded (needs curl).
+#   VHC_GHC_SRC  a release tarball (.tar.xz) or an extracted tree. Without
+#                it, a tree stamp in src/.done is used again; else the
+#                tarball is downloaded (needs curl).
 #   GHC_SRC_SHA256_FILE  file with the pinned sha256 (default
 #                tools/ghc-src-sha256). For tests only.
 #   GHC_SRC_URL  download URL: a mirror, or file:// in the test. The

@@ -49,7 +49,8 @@ export VHC_GHC_SRC
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
-#                     VHC_GHC_SRC=tarball or tree, else downloads the
+#                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
+#                     src/.done is used again; else downloads the
 #                     pinned tarball. Checks sha256, writes src/.done.
 #   make boot-export  boot-source, then tools/boot-export.sh all:
 #                     genprim, ghc-internal configure, and ghc-internal,

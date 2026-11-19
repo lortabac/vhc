@@ -248,8 +248,7 @@ rule list with the id of each fixture is in `tests/core/README.md`
 The boot export runs the plugin over the three boot packages, then
 `boot-check` reads, prints, compares and lints every file. It is the
 test for what fixtures can't reach. Not in `make ci` (CI has no
-export). Details and every variable are in `docs/checker.md`; this is
-the user's view.
+export). This is the guide: what to run and what you get.
 
     make boot-source        # get the GHC 9.14.1 source into $(BOOT_DIR)/src
     make boot-export        # make plugin, boot-source, then the export
@@ -293,9 +292,9 @@ It ends with `boot-check: status N`. Make fails on any non-zero (as
   tree again, says so, and leaves the stamp (so no step runs again). If
   the tree is gone it exits 1, with no download.
 - To go back to the tarball: remove `$(BOOT_DIR)/src/.done`.
-- **Keep the tarball outside `build/`** and pass it as `VHC_GHC_SRC`.
-  With a sha stamp and no tarball in `src/`, `boot-source` downloads
-  it again, even if the tree is complete.
+- **Keep the tarball outside `build/`.** Pass it as `VHC_GHC_SRC` every
+  time, or keep a copy in `src/`. With a sha stamp and no tarball in
+  `src/`, a plain run downloads it again, even if the tree is complete.
 
 ### Store layout
 

@@ -63,7 +63,7 @@ The scripts fail (non-zero exit) when a summary step fails.
    entry is a line. The kind is the head symbol. The name prefix is
    the text `(e "UNIT" "MODULE" "` before each external name, counted
    by deleting it from a copy of the line; `core-size.sh` also counts
-   the names (4,931,776). (Q2's 206.6 MB / 57.7% was counted with
+   the names (4,931,776). (An earlier count, 206.6 MB / 57.7%, was made with
    `grep -o | wc -c`, which also counts one newline per name:
    201,721,166 + 4,931,776 = 206,652,942.)
 4. **boot-check.** `tools/boot-check.ss` on `core/`, 3 runs, output in
@@ -236,13 +236,13 @@ loop), text 1.14 GB, retained vcore 714 MB (interning on), peak RSS
 8.2 GB for the probe process. This is one file in memory, which the
 real boot Core never needs: its biggest file is 104 MB.
 
-## Against S06's budget table
+## Against the budget estimates
 
 | Step | Budget | Measured | |
 |---|---|---|---|
 | source (download, extract) | under 1 min, 34 MB tarball, 300-400 MB tree | not measured (done before; tree 176 MB on disk here) | |
 | genprim | under 1 min, under 1 GB | 2 s, 0.23 GB | under |
-| ghc-internal | 5-20 min, 4-10 GB, dist 0.5-1 GB | 3 min (with configure), 3.0 GB; all of dist 75 MB | under |
+| ghc-internal | 5-20 min, 4-10 GB, dist 0.5-1 GB | 3 min (with configure), 3.0 GB; all of dist 77 MB | under |
 | ghc-prim + base | 2-8 min, 3-6 GB, 0.3-0.6 GB dist | 16 s, 0.7 GB; their dist is within the 77 MB total | under |
 | core | 50-250 MB | 359 MB on disk (358 MB of text) | outside the range: 1.4 times the top, under 2 times |
 | boot-check | under 1 min, under 2 GB | 13 s, 1.87 GB | in range (7% under the 2 GB cap) |

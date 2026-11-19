@@ -130,8 +130,8 @@ schema).
 ## CI and make targets
 
 The Core targets (the exporter plugin, `bin/vhc-core`, the boot export)
-have their own guide: `docs/core.md`. The list below is the short
-reference.
+are explained in `docs/core.md`, the guide. The list below only names
+the targets and variables.
 
 - `make check`: the typed checker on the checked set. It must print
   nothing.
