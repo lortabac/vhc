@@ -359,8 +359,9 @@ when the worktree's plugin `.so` differs from the one that made the
 export (the plugin's sha is in the step keys). `make boot-check` then
 fails the verify (status 2) and runs nothing again. `make boot-export`
 rebuilds the main checkout's shared export. `make clean` deletes all of `build/`. A change of toolchain
-deletes `build/` except `build/boot`. A `BOOT_DIR` under `build/` with
-another name goes too.
+deletes `build/` except `build/boot` and the bench suite's
+`build/bench/cabal` and `build/bench/out`. A `BOOT_DIR` under `build/`
+with another name goes too.
 
 ### Time and size
 

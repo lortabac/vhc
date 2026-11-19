@@ -1,0 +1,5 @@
+-- Boot packages only, so no repository: it builds offline.
+packages: .
+active-repositories: :none
+shared: False
+tests: False

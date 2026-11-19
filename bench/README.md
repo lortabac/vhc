@@ -4,9 +4,9 @@ The suite of spec §2.4: what VHC is measured on against `ghc -O1`
 (§1.1, D117, D178). Not in `make ci`: runs are long and their numbers
 need an idle machine.
 
-Status: `build`, `run` and `record` work for `ghc --make` programs
-(P/S01.T02). cabal projects come in T03, the report in T04, groups
-A, B, C in S02 to S04, step 0 in S05. Until then `fetch`, `step0`
+Status: `build`, `run`, `record` and `fetch` work for `ghc --make`
+programs (P/S01.T02) and cabal projects (T03). The report comes in
+T04, groups A, B, C in S02 to S04, step 0 in S05. Until then `step0`
 and `report` say "not implemented yet". A group with no programs is
 fine: it says "no programs".
 
@@ -23,7 +23,7 @@ A program dir `bench/<group>/<prog>/` holds:
 | File | What |
 |---|---|
 | `Main.hs` (or `Main.lhs`, not both) and the other sources | a `ghc --make` program, built and run in its own dir; it must not write files |
-| `cabal.project`, `cabal.project.freeze` | instead: a cabal project (group B) |
+| `cabal.project`, its packages, `cabal.project.freeze` | instead: a cabal project (group B). Its workload is the executable named `<prog>`. No `hc-opts`: flags go in `cabal.project` |
 | `hc-opts` | optional: more compiler flags, split on white space |
 | `args` | one line per mode: the mode (`norm` or `slow`), then the program's arguments, split on white space. The first line is the measured mode |
 | `stdin` | optional: the program's standard input |
@@ -36,7 +36,8 @@ Every subdir of a group is a program and must have `SOURCE`. Group C
 programs are only compiled: no `args`, no `expected/` (S04 adds the
 details). Group and program names use `a-z`, `0-9`, `-` and `_`, and do not start
 with `-`. Dot-dirs and plain files in a group are skipped.
-`out`, `cabal`, `obj` and `results` are not group names.
+`out`, `cabal`, `obj` and `results` are not group names; `dist`, `obj`
+and `run` are not program names.
 
 ## Targets
 
@@ -45,7 +46,7 @@ with `-`. Dot-dirs and plain files in a group are skipped.
 
 | Target | What |
 |---|---|
-| `bench-fetch` | downloads group B's dependencies. Network: the coordinator runs it, never an agent |
+| `bench-fetch` | for each cabal project whose deps step fails offline: `cabal update`, then its dependencies into the store (see "How a program is built and run"). The only step that uses the network: the coordinator runs it, never an agent. It refuses with `BENCH_OFFLINE=1`. A `ghc --make` program has nothing to fetch |
 | `bench-build` | removes the program's TSV files, builds it from clean `BENCH_BUILD_RUNS` times, prints a `B` row |
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok` |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/`. Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
@@ -77,23 +78,31 @@ exit is 1.
 | `BENCH_MODE` | empty | which `args` line: empty for each program's measured mode, or `norm` or `slow` for all |
 | `BENCH_TIMEOUT` | 900 | seconds, cap on each build or run of one program |
 | `BENCH_OUT` | `build/bench/out` | TSV files (see "Output") |
-| `BENCH_CABAL_DIR` | `$(CURDIR)/build/bench/cabal` | cabal's dir for group B (store, tarballs) |
+| `BENCH_JOBS` | empty | N: each build also runs with `-jN` (`compile_jn_s`); empty: not measured (`-`). The reference run sets it to the number of cores (§1.1) |
+| `BENCH_FETCH_TIMEOUT` | 3600 | seconds, cap on each step of `bench-fetch`, and on the deps step of `bench-build` |
+| `CABAL` | `cabal` | cabal-install, for cabal projects |
+| `BENCH_CABAL_DIR` | `$(CURDIR)/build/bench/cabal` | cabal's dir for every cabal project (config, index, tarballs, store). A worktree can share the main checkout's: `BENCH_CABAL_DIR=/abs/path/of/main/build/bench/cabal`. Only the coordinator shares it: builds write logs and locks there |
 | `BENCH_RUN_PREFIX` | empty | words put before the executable in each run, not in builds, split on white space (another compiler's launcher, M5) |
 | `BENCH_TIMINGS` | empty | `1`: build with `-ddump-timings` (step 0) |
 | `BENCH_REF` | empty | a reference TSV for `bench-report`'s ratios |
-| `BENCH_OFFLINE` | empty | `1`: `bench-fetch` refuses to run (set for agents) |
+| `BENCH_OFFLINE` | empty | `1`: `bench-fetch` refuses to run (set it for agents). Any other value is an error |
 
 ## Where files go
 
 Nothing is written under `bench/`, except `expected/` by
-`make bench-record`. A build goes to `build/bench/<group>/<prog>/`
-(the executable `<prog>`, `obj/`, `build.log`, `build.tsv`, and
-`run/` with the last run's stdout, stderr and `+RTS -s` file); it is
-removed before each build. TSV files go to `BENCH_OUT`. cabal never
-reads or writes `~/.cabal`: it gets `BENCH_CABAL_DIR` and no
-`CABAL_CONFIG`, as `make plugin` does. `make clean` removes all of
-`build/`, and so does a toolchain change (except `build/boot`). Set
-`BENCH_CABAL_DIR` and `BENCH_OUT` outside `build/` to keep them.
+`make bench-record`. A build goes to `build/bench/<group>/<prog>/`:
+the executable `<prog>`, `build.log`, `build.tsv`, `run/` with the last
+run's stdout, stderr and `+RTS -s` file, and `obj/` (`ghc --make`) or
+`dist/` (cabal's `--builddir`), `noop.log` and `list-bin.out` and
+`list-bin.log` (cabal). A failed step leaves its log: `deps.log`,
+`plan.log` or `build-jn.log`. It is removed before each build. TSV
+files go to `BENCH_OUT`. cabal never reads or writes `~/.cabal` or the
+caller's `CABAL_DIR`: the runner sets `CABAL_DIR=$BENCH_CABAL_DIR` and
+unsets `CABAL_CONFIG`, as `make plugin` does. `make clean` removes all
+of `build/`. A toolchain change removes `build/` except `build/boot`,
+`build/bench/cabal` and `build/bench/out` (only those names: a
+`BENCH_CABAL_DIR` or `BENCH_OUT` elsewhere under `build/` goes). Set
+them outside `build/` to keep them across `make clean`.
 
 ## How a program is built and run
 
@@ -120,15 +129,42 @@ passes if:
 Otherwise the runner prints a unified diff (its first 100 lines) or
 the two exit codes, and the program fails.
 
+A cabal project (a dir with `cabal.project`) is built in its dir with
+
+    cabal build --offline --with-compiler=$BENCH_HC --builddir=<build>/dist \
+      -j1 --ghc-options=-j1 --disable-shared --disable-executable-dynamic \
+      --ghc-options=-rtsopts --ghc-options="$BENCH_HC_OPTS" exe:<prog>
+
+(`--ghc-options="$BENCH_HC_OPTS"` only when it is not empty.) These
+flags reach the project's own packages only, except `--with-compiler`.
+The dependencies come from the store of `BENCH_CABAL_DIR`, which a
+build never removes. First, not timed, the runner runs the deps step:
+the build command with `--only-dependencies`, `-j` and no
+`--ghc-options=-j1`, capped by `BENCH_FETCH_TIMEOUT` (it is setup, not
+a measurement). It does nothing when `bench-fetch` built them, and
+fails (offline) when their tarballs are missing. A timeout says so. A
+timed build that adds to the store fails. Each timed build starts with
+`<build>` removed. Also timed: `cabal build --dry-run` with `<build>`
+removed (`plan_s`), and the same build again with nothing to do
+(`noop_s`). The executable is copied from `cabal list-bin` (same
+flags) to `<build>/<prog>` and run as above.
+
+`bench-fetch` first runs the deps step offline. If it passes, the
+project is up to date and nothing is fetched. Else it runs
+`cabal update` once (it downloads the whole Hackage index, into
+`BENCH_CABAL_DIR`; `index-state` pins what cabal sees), then the deps
+step without `--offline`. It downloads the tarballs and builds the
+dependencies into the store.
+
 ## Output
 
 TSV rows, tab separated, the tag first:
 
 | Tag | Columns |
 |---|---|
-| `B` | `group prog compile_s compile_cpu_s compile_rss_kb` |
+| `B` | `group prog compile_s compile_cpu_s compile_rss_kb noop_s plan_s compile_jn_s` |
 | `R` | `group prog mode compile_s run_s init_s run_minus_init_s rss_kb` |
-| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `rts_way`, `build_runs`, `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host` |
+| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `shape` (`ghc` or `cabal`), `cabal` and `cabal_version` (cabal only), `rts_way`, `build_runs`, `jobs` (N or `-`), `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host` |
 
 All values are medians:
 
@@ -139,7 +175,16 @@ All values are medians:
 - `run_minus_init_s`: per run, wall minus INIT, with at most 0.5 s
   taken off (spec §1.1), never below 0;
 - `rss_kb`: max RSS from `/usr/bin/time` (not GHC's "maximum
-  residency").
+  residency");
+- `noop_s`: a cabal project's build with nothing to do, right after a
+  build (cabal's own cost, D178 (4));
+- `plan_s`: a cabal project's `--dry-run` from clean (reading the
+  index and solving; part of `compile_s`);
+- `compile_jn_s`: build wall time with `-jN`, N the `jobs` I row
+  (cabal: `-jN --ghc-options=-jN`).
+
+`-` is "not measured" (`noop_s` and `plan_s` for `ghc --make`,
+`compile_jn_s` without `BENCH_JOBS`). The report skips it.
 
 `rts_way` is the executable's "RTS way" from `+RTS --info` (`rts_v`:
 the plain non-threaded runtime), or `unknown`. Wall times have
@@ -157,7 +202,7 @@ row, `bench-run` the `R` row. `bench-run` writes:
 
 `bench-build` and `bench-run` also rebuild the group files that are
 already there. A group file takes only the program files of the
-current `BENCH_HC` and `BENCH_HC_OPTS`, and names the others on
+current `BENCH_HC`, its version and `BENCH_HC_OPTS`, and names the others on
 stderr. So use one `BENCH_OUT` per compiler or flag set.
 
 A reference run copies the group file to `bench/results/`. A report
@@ -170,6 +215,9 @@ As spec §1.1 says:
 
 - build: wall time of the whole build command, `-j1`, from clean, link
   included, with `/usr/bin/time`; dependencies prebuilt and not counted;
+  for a cabal project, the `cabal build` of its workload executable
+  with its build dir removed, the dependencies in the store, one way
+  (`--disable-shared`, static executable);
 - run: wall time of the process minus the runtime's `INIT` time
   (`+RTS -s`), up to 0.5 s; max RSS; programs are linked with
   `-rtsopts`;
@@ -183,6 +231,15 @@ come from the human's runs on the reference machine, in
 
 1. Make `bench/<group>/<prog>/` with the sources and `SOURCE`.
 2. Write `args`, and `stdin` if it reads input.
+   A cabal project: `cabal.project` and its packages, the workload
+   executable named `<prog>`. No `source-repository-package` (cabal
+   clones it into the build dir, which each build removes; the runner
+   refuses it), and no `import:` (the imported file could hold one, or
+   be a URL; the runner refuses it too). A patched or unreleased dependency goes in as a
+   tarball in `packages:` or a local no-index repo, never as a dir in
+   `packages:` (that is built in place and counted in `compile_s`).
+   The coordinator runs `make bench-fetch GROUP=<group> PROGS=<prog>`
+   before step 3.
 3. `make bench-build GROUP=<group> PROGS=<prog>`.
 4. `make bench-record GROUP=<group> PROGS=<prog>` (with GHC's build:
    `BENCH_HC` is `GHC` and `BENCH_RUN_PREFIX` is empty), then with

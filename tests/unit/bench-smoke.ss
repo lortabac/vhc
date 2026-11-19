@@ -1,7 +1,8 @@
 ;;; tools/bench-suite.sh on real programs, in a copy of the smoke group
-;;; under build/: bench/smoke/hello, plus lit (Main.lhs, hc-opts, odd
-;;; args) and broken (does not compile). Build, run, modes, wrong
-;;; expected/, BENCH_RUN_PREFIX, timeout, group files, record.
+;;; under build/: bench/smoke/hello and cabal-hello, plus lit (Main.lhs,
+;;; hc-opts, odd args) and broken (does not compile). Build, run, modes,
+;;; wrong expected/, BENCH_RUN_PREFIX, timeout, group files, record,
+;;; BENCH_JOBS, a cabal project.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-smoke")
@@ -10,6 +11,7 @@
 (define lit (string-append work "/root/smoke/lit"))
 (define broken (string-append work "/root/smoke/broken"))
 (define original "bench/smoke/hello")
+(define cabal-hello (string-append work "/root/smoke/cabal-hello"))
 
 ;; As in bench-suite.ss: the user's settings must not reach the script.
 (define clean-env
@@ -18,13 +20,15 @@
    " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
    " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
    " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
+   " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
    " -u GROUP -u PROGS"))
 
 (define base-env
   (string-append
    "BENCH_ROOT=" work "/root BENCH_BUILD_DIR=" work "/build"
    " BENCH_OUT=" out-dir " BENCH_BUILD_RUNS=1 BENCH_RUNS=1 BENCH_TIMEOUT=120"
-   " BENCH_HC=" (ghc-bin) " GHC=" (ghc-bin)))
+   " BENCH_HC=" (ghc-bin) " GHC=" (ghc-bin)
+   " BENCH_CABAL_DIR=" (current-directory) "/" work "/cabal"))
 
 ;; Runs a setup command. A failure is a failed check, not odd errors later.
 (define (setup! cmd)
@@ -35,15 +39,6 @@
 (define (bench-suite env args)
   (run-capture
    (string-append clean-env " " base-env " " env " sh tools/bench-suite.sh " args)))
-
-;; The fields of a line, split on tabs.
-(define (split-tabs line)
-  (let loop ([cs (string->list line)] [field '()] [fields '()])
-    (cond
-      [(null? cs) (reverse (cons (list->string (reverse field)) fields))]
-      [(char=? (car cs) #\tab)
-       (loop (cdr cs) '() (cons (list->string (reverse field)) fields))]
-      [else (loop (cdr cs) (cons (car cs) field) fields)])))
 
 ;; The number in field i of fields. -1 if it is not a number, so the
 ;; checks on it fail.
@@ -72,7 +67,8 @@
 (define lit-file (string-append out-dir "/smoke/lit.norm.tsv"))
 
 (setup! (string-append "rm -rf " work " && mkdir -p " lit " " broken " " work "/bin"
-                       " && cp -R " original " " work "/root/smoke/"))
+                       " && cp -R " original " bench/smoke/cabal-hello " work
+                       "/root/smoke/"))
 
 ;; lit: prints its args, one per line, then foo if hc-opts reached GHC.
 (write-file! (string-append lit "/Main.lhs")
@@ -106,15 +102,17 @@
     (unless (= 0 status) (printf "build stderr:\n~a" err))
     (let* ([lines (split-lines out)]
            [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-      (check-equal! "build: one B row" 6 (length fields))
-      (when (= 6 (length fields))
+      (check-equal! "build: one B row" 9 (length fields))
+      (when (= 9 (length fields))
         (check-equal! "build: B smoke hello" '("B" "smoke" "hello") (list-head fields 3))
         (check! "build: compile_s > 0" (> (field-number fields 3) 0))
         (check! "build: cpu and rss are numbers"
-                (and (>= (field-number fields 4) 0) (> (field-number fields 5) 0))))
+                (and (>= (field-number fields 4) 0) (> (field-number fields 5) 0)))
+        (check-equal! "build: no noop_s, plan_s, compile_jn_s" '("-" "-" "-")
+                      (list-tail fields 6)))
       (check! "build: the executable"
               (file-exists? (string-append work "/build/smoke/hello/hello")))
-      (if (= 6 (length fields)) (list-ref fields 3) "none"))))
+      (if (= 9 (length fields)) (list-ref fields 3) "none"))))
 
 ;;; Run, in the measured mode (norm, the first args line)
 
@@ -159,7 +157,7 @@
   (check-equal! "wrong stdout: no row" "" out)
   (check! "wrong stdout: program file removed" (not (file-exists? hello-file)))
   (check! "wrong stdout: no row in the group file"
-          (not (contains? (slurp-or-empty group-file) "R\t"))))
+          (not (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t"))))
 (restore-expected!)
 
 (setup! (string-append "echo 3 > " hello "/expected/norm/exit"))
@@ -267,7 +265,8 @@
 (setup! (string-append "sed -i 's/\thc_opts\t-O1$/\thc_opts\t-O0/' " lit-file))
 (let-values ([(status out err) (bench-suite "" "run smoke hello")])
   (check-equal! "other hc_opts: status 0" 0 status)
-  (check! "other hc_opts: warns" (contains? err "lit.norm.tsv: another hc or hc_opts"))
+  (check! "other hc_opts: warns"
+          (contains? err "lit.norm.tsv: another hc, hc_version or hc_opts"))
   (check! "other hc_opts: not in the group file"
           (not (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t"))))
 
@@ -275,8 +274,18 @@
 (setup! (string-append "sed -i 's/\thc_opts\t-O0$/\thc_opts\t-O1/;"
                        " s/\thc\t\\(.*\\)$/\thc\t\\1-other/' " lit-file))
 (let-values ([(status out err) (bench-suite "" "run smoke hello")])
-  (check! "other hc: warns" (contains? err "lit.norm.tsv: another hc or hc_opts"))
+  (check! "other hc: warns"
+          (contains? err "lit.norm.tsv: another hc, hc_version or hc_opts"))
   (check! "other hc: not in the group file"
+          (not (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t"))))
+
+;; The same with another hc_version.
+(setup! (string-append "sed -i 's/-other$//;"
+                       " s/\thc_version\t\\(.*\\)$/\thc_version\t\\1-other/' " lit-file))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check! "other hc_version: warns"
+          (contains? err "lit.norm.tsv: another hc, hc_version or hc_opts"))
+  (check! "other hc_version: not in the group file"
           (not (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t"))))
 
 ;; Back to this hc: lit is in again.
@@ -372,3 +381,77 @@
           (same-file? (string-append hello "/expected/slow/stdout")
                       (string-append original "/expected/slow/stdout"))))
 (setup! (string-append "cp " original "/args " hello "/args"))
+
+;;; BENCH_JOBS: each build is timed with -jN too
+
+(let-values ([(status out err) (bench-suite "BENCH_JOBS=2" "build smoke hello")])
+  (check-equal! "BENCH_JOBS: status 0" 0 status)
+  (let* ([lines (split-lines out)]
+         [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
+    (check! "BENCH_JOBS: compile_jn_s > 0"
+            (and (= 9 (length fields)) (> (field-number fields 8) 0))))
+  (check! "BENCH_JOBS: I jobs"
+          (contains? (slurp-or-empty (string-append work "/build/smoke/hello/build.tsv"))
+                     "\tjobs\t2\n")))
+
+;;; A cabal project. The caller's CABAL_DIR and CABAL_CONFIG must not
+;;; reach cabal. leak.cfg is not a valid config: cabal fails if it reads it.
+
+(define cabal-build (string-append work "/build/smoke/cabal-hello"))
+(define cabal-dir (string-append work "/cabal"))
+(define leak-env
+  (string-append "CABAL_DIR=" (current-directory) "/" work "/leak"
+                 " CABAL_CONFIG=" (current-directory) "/" work "/leak.cfg"))
+(write-file! (string-append work "/leak.cfg") "this is not { a cabal config\n  :::\n")
+
+(let-values ([(status out err) (bench-suite leak-env "build smoke cabal-hello")])
+  (check-equal! "cabal build: status 0" 0 status)
+  (unless (= 0 status) (printf "cabal build stderr:\n~a" err))
+  (let* ([lines (split-lines out)]
+         [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
+    (check-equal! "cabal build: one B row" 9 (length fields))
+    (when (= 9 (length fields))
+      (let ([build-s (field-number fields 3)]
+            [noop-s (field-number fields 6)]
+            [plan-s (field-number fields 7)])
+        (check! "cabal build: compile_s > 0" (> build-s 0))
+        (check! "cabal build: noop_s and plan_s" (and (>= noop-s 0) (>= plan-s 0)))
+        (check! "cabal build: noop_s < compile_s" (< noop-s build-s))
+        (check-equal! "cabal build: no compile_jn_s" "-" (list-ref fields 8)))))
+  (check! "cabal build: the executable"
+          (file-exists? (string-append cabal-build "/cabal-hello")))
+  (check! "cabal build: dist" (file-directory? (string-append cabal-build "/dist")))
+  (check! "cabal build: no-op says up to date"
+          (contains? (slurp-or-empty (string-append cabal-build "/noop.log"))
+                     "Up to date"))
+  (let ([tsv (slurp-or-empty (string-append cabal-build "/build.tsv"))])
+    (check! "cabal build: I shape" (contains? tsv "\tshape\tcabal\n"))
+    (check! "cabal build: I rts_way" (contains? tsv "\trts_way\trts_v\n"))
+    (check! "cabal build: I cabal_version" (contains? tsv "\tcabal_version\t")))
+  (let ([ldd-out (string-append work "/ldd.txt")])
+    (check! "cabal build: ldd runs"
+            (= 0 (system (string-append "ldd " cabal-build "/cabal-hello > " ldd-out))))
+    (check! "cabal build: static, no libHS"
+            (not (contains? (slurp-or-empty ldd-out) "libHS"))))
+  (check! "cabal build: BENCH_CABAL_DIR used"
+          (file-exists? (string-append cabal-dir "/config")))
+  (check! "cabal build: not the caller's CABAL_DIR"
+          (not (file-exists? (string-append work "/leak"))))
+  (check! "cabal build: nothing in the project dir"
+          (not (file-exists? (string-append cabal-hello "/dist-newstyle")))))
+
+;; A rebuild removes the build dir only, not cabal's dir.
+(write-file! (string-append cabal-dir "/marker") "x\n")
+(write-file! (string-append cabal-build "/dist/marker") "x\n")
+(let-values ([(status out err) (bench-suite "" "build smoke cabal-hello")])
+  (check-equal! "cabal rebuild: status 0" 0 status)
+  (check! "cabal rebuild: cabal's dir kept"
+          (file-exists? (string-append cabal-dir "/marker")))
+  (check! "cabal rebuild: build dir from clean"
+          (not (file-exists? (string-append cabal-build "/dist/marker")))))
+
+(let-values ([(status out err) (bench-suite "" "run smoke cabal-hello")])
+  (check-equal! "cabal run: status 0" 0 status)
+  (unless (= 0 status) (printf "cabal run stderr:\n~a" err))
+  (check! "cabal run: R row" (starts-with? out "R\tsmoke\tcabal-hello\tnorm\t"))
+  (check! "cabal run: ok" (contains? err "smoke/cabal-hello: ok")))

@@ -1,7 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp read-all contains? starts-with? split-lines scheme-bin scheme-command
-          ghc-bin ghc-pkg-bin run-capture)
+  (export slurp read-all contains? starts-with? split-lines split-tabs scheme-bin
+          scheme-command ghc-bin ghc-pkg-bin run-capture)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -42,6 +42,15 @@
         [(char=? (car cs) #\newline)
          (loop (cdr cs) '() (cons (list->string (reverse line)) lines))]
         [else (loop (cdr cs) (cons (car cs) line) lines)])))
+
+  ;; The fields of a line, split on tabs.
+  (define (split-tabs line)
+    (let loop ([cs (string->list line)] [field '()] [fields '()])
+      (cond
+        [(null? cs) (reverse (cons (list->string (reverse field)) fields))]
+        [(char=? (car cs) #\tab)
+         (loop (cdr cs) '() (cons (list->string (reverse field)) fields))]
+        [else (loop (cdr cs) (cons (car cs) field) fields)])))
 
   ;; The Scheme binary. The Makefile passes SCHEME in the environment.
   (define (scheme-bin)

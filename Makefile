@@ -33,8 +33,9 @@ export VHC_GHC_SRC
 # VHC_GHC_SRC and VHC_PLUGIN (check_path in tools/boot-lib.sh).
 # make clean deletes all of build/. A toolchain change (see toolchain)
 # deletes build/ except build/boot (the default BOOT_DIR; another dir
-# under build/ goes): the boot steps' own keys (GHC version, plugin sha,
-# the scripts' sha, ...) say what runs again. A worktree can share the
+# under build/ goes), build/bench/cabal and build/bench/out: the boot
+# steps' own keys (GHC version, plugin sha, the scripts' sha, ...) say
+# what runs again. A worktree can share the
 # main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   first tools/boot-export.sh verify: every step up
 #                     to date and each core/<unit> holds exactly its
@@ -114,18 +115,26 @@ tools:
 
 # Cleans build/ when a tool changed (build/.toolchain). build and plugin
 # both need it, so it is its own step: neither wipes what the other made.
-# Only build/boot stays (a YCHR commit doesn't touch it): the boot
-# steps' keys decide what runs again. make clean removes it too.
+# Only build/boot, build/bench/cabal and build/bench/out stay (a YCHR
+# commit doesn't touch them): the boot steps' keys decide what runs
+# again; cabal's store is split per GHC; the TSV files name their hc.
+# make clean removes them too.
 toolchain: tools
 	@new=$$(SCHEME='$(SCHEME)' YCHR='$(YCHR)' YCHR_DIR='$(YCHR_DIR)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' sh tools/check-tools.sh --stamp); \
 	old=$$(cat build/.toolchain 2>/dev/null); \
 	if [ "$$new" != "$$old" ]; then \
 	  if [ -n "$$old" ]; then \
-	    echo "toolchain changed: cleaning build/ except build/boot"; \
+	    echo "toolchain changed: cleaning build/ except build/boot," \
+	      "build/bench/cabal and build/bench/out"; \
 	  fi; \
 	  if [ -d build ]; then \
-	    find build -mindepth 1 -maxdepth 1 ! -name boot -exec rm -rf {} + || exit 1; \
+	    find build -mindepth 1 -maxdepth 1 ! -name boot ! -name bench \
+	      -exec rm -rf {} + || exit 1; \
+	  fi; \
+	  if [ -d build/bench ]; then \
+	    find build/bench -mindepth 1 -maxdepth 1 ! -name cabal ! -name out \
+	      -exec rm -rf {} + || exit 1; \
 	  fi; \
 	  mkdir -p build; echo "$$new" > build/.toolchain; \
 	fi
@@ -212,8 +221,10 @@ bench-core: build
 # long and their numbers need an idle machine. GROUP is a dir under
 # bench/ (a, b, c, smoke). PROGS="p1 p2" picks programs (default: all).
 # Each target is tools/bench-suite.sh VERB GROUP PROGS, VERB the target
-# name without bench-. bench-fetch is the only step that uses the
-# network: the coordinator runs it, agents never. BENCH_RUNS and
+# name without bench-. bench-fetch (cabal update, then the dependencies
+# into BENCH_CABAL_DIR's store) is the only network step: the
+# coordinator runs it, agents never; BENCH_OFFLINE=1 makes it refuse.
+# BENCH_JOBS=N also times each build with -jN. BENCH_RUNS and
 # BENCH_TIMEOUT are bench-check's (above). Here BENCH_TIMEOUT caps each
 # build or run of one program. BENCH_MODE empty: each program's measured
 # mode (the first line of its args).
@@ -229,6 +240,8 @@ BENCH_RUN_PREFIX ?=
 BENCH_TIMINGS ?=
 BENCH_REF ?=
 BENCH_OFFLINE ?=
+BENCH_JOBS ?=
+BENCH_FETCH_TIMEOUT ?= 3600
 BENCH_TARGETS := bench-fetch bench-build bench-run bench-record bench-step0 bench-report
 $(BENCH_TARGETS):
 	@BENCH_HC='$(BENCH_HC)' BENCH_HC_OPTS='$(BENCH_HC_OPTS)' \
@@ -237,6 +250,7 @@ $(BENCH_TARGETS):
 	  BENCH_OUT='$(BENCH_OUT)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
 	  BENCH_RUN_PREFIX='$(BENCH_RUN_PREFIX)' BENCH_TIMINGS='$(BENCH_TIMINGS)' \
 	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
+	  BENCH_JOBS='$(BENCH_JOBS)' BENCH_FETCH_TIMEOUT='$(BENCH_FETCH_TIMEOUT)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \
 	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 

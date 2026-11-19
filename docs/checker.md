@@ -153,8 +153,9 @@ the targets and variables.
   go into the `-fplugin-library` string). The Makefile checks
   `BOOT_DIR` first; both scripts check all three with `check_path` in
   `tools/boot-lib.sh`. `make clean` deletes all of `build/`. A
-  toolchain change deletes `build/` except `build/boot` (only that
-  name: a `BOOT_DIR` elsewhere under `build/` goes). The boot steps'
+  toolchain change deletes `build/` except `build/boot`,
+  `build/bench/cabal` and `build/bench/out` (only those names: a
+  `BOOT_DIR` elsewhere under `build/` goes). The boot steps'
   keys (GHC version, plugin sha, the scripts' sha, ...) say what runs
   again. Timeouts, in seconds: `BOOT_SOURCE_TIMEOUT`
   (900), `BOOT_EXPORT_TIMEOUT` (10800, all steps), `BOOT_CHECK_TIMEOUT`

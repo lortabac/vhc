@@ -1,8 +1,8 @@
 ;;; tools/bench-suite.sh: usage, group and program names, reserved
 ;;; names, program lists and their order, settings (checked before the
-;;; empty-group exit), record's refusals, the medians, empty groups,
-;;; the Makefile wiring. No GHC needed: bench-smoke.ss builds and runs
-;;; programs.
+;;; empty-group exit), record's refusals, fetch's refusal, the cabal
+;;; commands (a stub cabal), the medians, empty groups, the Makefile
+;;; wiring. No GHC needed: bench-smoke.ss builds and runs programs.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-suite")
@@ -15,6 +15,7 @@
    " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
    " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
    " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
+   " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
    " -u GROUP -u PROGS"))
 
 ;; Runs a setup command. A failure is a failed check, not odd errors later.
@@ -36,7 +37,10 @@
 ;; group: p1 and p2. group2: a program without SOURCE. order: names
 ;; that sort differently in the C locale and in en_US. A plain file and
 ;; a dot-dir are not programs. bad: a dir with a bad name. cabal-group:
-;; a cabal project.
+;; a cabal project. cabal-two: two of them. cabal-opts: a cabal project
+;; with hc-opts. cabal-srp: one with a source-repository-package.
+;; cabal-imp: one with an import: line.
+;; reserved: a program named dist.
 (define (add-prog! group prog)
   (setup! (string-append "mkdir -p " work "/" group "/" prog
                          " && echo x > " work "/" group "/" prog "/SOURCE")))
@@ -51,6 +55,20 @@
 (setup! (string-append "mkdir -p " work "/bad/Bad"))
 (add-prog! "cabal-group" "p")
 (setup! (string-append "echo x > " work "/cabal-group/p/cabal.project"))
+(add-prog! "cabal-opts" "p")
+(setup! (string-append "echo x > " work "/cabal-opts/p/cabal.project"
+                       " && echo -O2 > " work "/cabal-opts/p/hc-opts"))
+(add-prog! "cabal-two" "p")
+(add-prog! "cabal-two" "q")
+(setup! (string-append "echo x > " work "/cabal-two/p/cabal.project"
+                       " && echo x > " work "/cabal-two/q/cabal.project"))
+(add-prog! "cabal-srp" "p")
+(setup! (string-append "printf 'packages: .\\n\\nsource-repository-package\\n"
+                       "  type: git\\n' > " work "/cabal-srp/p/cabal.project"))
+(add-prog! "cabal-imp" "p")
+(setup! (string-append "printf 'packages: .\\n  import: other.config\\n' > "
+                       work "/cabal-imp/p/cabal.project"))
+(add-prog! "reserved" "dist")
 
 ;;; Empty groups
 
@@ -126,6 +144,14 @@
 (let-values ([(status out err) (bench-suite root "list bad")])
   (check-equal! "bad program dir: status 2" 2 status))
 
+(let-values ([(status out err) (bench-suite root "list reserved")])
+  (check-equal! "program dist: status 2" 2 status)
+  (check! "program dist: message" (contains? err "not a program name")))
+
+(let-values ([(status out err) (bench-suite root "list group run")])
+  (check-equal! "PROGS run: status 2" 2 status)
+  (check! "PROGS run: message" (contains? err "not a program name")))
+
 ;; C order, whatever the user's locale; the file and the dot-dir are skipped.
 (let-values ([(status out err)
               (bench-suite (string-append root " LC_ALL=en_US.UTF-8") "list order")])
@@ -139,7 +165,7 @@
      (check-equal! (string-append verb " group: status 2") 2 status)
      (check! (string-append verb " group: not implemented")
              (contains? err "not implemented yet"))))
- '("fetch" "step0" "report"))
+ '("step0" "report"))
 
 ;;; Build errors
 
@@ -154,12 +180,257 @@
     (check-equal! "build group: status 1" 1 status)
     (check! "build group: no Main.hs" (contains? err "no Main.hs"))))
 
-(let-values ([(status out err)
-              (bench-suite (string-append root " BENCH_BUILD_DIR=" work "/build")
-                           "build cabal-group")])
+;;; Fetch
+
+(for-each
+ (lambda (group)
+   (let-values ([(status out err)
+                 (bench-suite (string-append root " BENCH_OFFLINE=1")
+                              (string-append "fetch " group))])
+     (check-equal! (string-append "BENCH_OFFLINE=1 fetch " group ": status 2") 2 status)
+     (check! (string-append "BENCH_OFFLINE=1 fetch " group ": message")
+             (contains? err "the coordinator runs bench-fetch"))))
+ '("none" "group"))
+
+(let-values ([(status out err) (bench-suite (string-append root " BENCH_HC=/bin/true")
+                                            "fetch group")])
   (unless (no-setup? err)
-    (check-equal! "build cabal project: status 2" 2 status)
-    (check! "build cabal project: message" (contains? err "cabal"))))
+    (check-equal! "fetch ghc programs: status 0" 0 status)
+    (check! "fetch ghc programs: nothing to fetch"
+            (contains? err "group/p1: nothing to fetch"))))
+
+;;; Cabal projects, with a stub cabal
+
+;; The stub logs its env and args. A build (not deps, not dry run)
+;; makes an executable in the build dir, and list-bin prints it. The
+;; env asks for failures: STUB_DEPS=fail (the offline deps step fails)
+;; or sleep (it hangs), STUB_GROW (a build adds to the store),
+;; STUB_OUTSIDE (list-bin prints a path outside the build dir).
+(define cabal-log (string-append work "/cabal.log"))
+(define stub (string-append (current-directory) "/" work "/stub-cabal"))
+(define abs-work (string-append (current-directory) "/" work))
+(define stub-env
+  (string-append root " BENCH_BUILD_DIR=" work "/build BENCH_HC=/bin/true"
+                 " BENCH_CABAL_DIR=" work "/cabal CABAL_DIR=" work "/elsewhere"
+                 " CABAL_CONFIG=x CABAL=" stub))
+(call-with-output-file stub
+  (lambda (p)
+    (put-string
+     p
+     (string-append
+      "#!/bin/sh\n"
+      "echo \"$CABAL_DIR ${CABAL_CONFIG-unset} $*\" >> " abs-work "/cabal.log\n"
+      "deps= offline= dry= bd=\n"
+      "for a; do\n"
+      "  case $a in\n"
+      "    --only-dependencies) deps=1 ;;\n"
+      "    --offline) offline=1 ;;\n"
+      "    --dry-run) dry=1 ;;\n"
+      "    --builddir=*) bd=${a#--builddir=} ;;\n"
+      "  esac\n"
+      "done\n"
+      "case $1 in\n"
+      "  list-bin)\n"
+      "    if [ -n \"${STUB_OUTSIDE-}\" ]; then echo /bin/true\n"
+      "    else echo \"$bd/x/exe\"; fi ;;\n"
+      "  build)\n"
+      "    if [ -n \"$deps\" ]; then\n"
+      "      if [ -n \"$offline\" ]; then\n"
+      "        case ${STUB_DEPS-} in\n"
+      "          fail) exit 1 ;;\n"
+      "          sleep) exec sleep 30 ;;\n"
+      "        esac\n"
+      "      fi\n"
+      "    elif [ -z \"$dry\" ]; then\n"
+      "      mkdir -p \"$bd/x\" && cp /bin/true \"$bd/x/exe\" || exit 1\n"
+      "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
+      "    fi ;;\n"
+      "esac\n"
+      "exit 0\n")))
+  'replace)
+(setup! (string-append "chmod +x " stub))
+
+;; The lines of the stub's log, each with a space added (so a word at
+;; the end is " word "). '() if there is no log.
+(define (log-lines)
+  (if (file-exists? cabal-log)
+      (map (lambda (l) (string-append l " ")) (split-lines (slurp cabal-log)))
+      '()))
+
+;; The logged lines for cabal subcommand sub.
+(define (cabal-calls sub)
+  (filter (lambda (l) (contains? l (string-append " unset " sub " "))) (log-lines)))
+
+;; The logged builds that are not the deps step or a dry run.
+(define (timed-builds)
+  (filter (lambda (l) (not (or (contains? l " --only-dependencies ")
+                               (contains? l " --dry-run "))))
+          (cabal-calls "build")))
+
+;; The text of a file, "" if it is not there.
+(define (slurp-or-empty path)
+  (if (file-exists? path) (slurp path) ""))
+
+;; Runs the script with stub-env, env and args, on a fresh log.
+(define (stub-run env args)
+  (setup! (string-append "rm -f " cabal-log))
+  (bench-suite (string-append stub-env " " env) args))
+
+;; The B row of out as fields, '() if out is not one line.
+(define (b-fields out)
+  (let ([lines (split-lines out)])
+    (if (= 1 (length lines)) (split-tabs (car lines)) '())))
+
+;; fetch: the deps step fails offline, so update, then the deps online.
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail" "fetch cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "fetch cabal: status 0" 0 status)
+    (check! "fetch cabal: fetched" (contains? err "cabal-group/p: fetched"))
+    (let ([prefix (string-append abs-work "/cabal unset ")]
+          [online (filter (lambda (l) (not (contains? l " --offline ")))
+                          (cabal-calls "build"))])
+      (check! "fetch cabal: CABAL_DIR absolute, CABAL_CONFIG unset"
+              (and (pair? (log-lines))
+                   (for-all (lambda (l) (starts-with? l prefix)) (log-lines))))
+      (check-equal! "fetch cabal: one update" 1 (length (cabal-calls "update")))
+      (check-equal! "fetch cabal: one online build" 1 (length online))
+      (check-equal! "fetch cabal: update, then build" '(update build)
+                    (map (lambda (l) (if (contains? l " unset update ") 'update 'build))
+                         (filter (lambda (l) (or (contains? l " unset update ")
+                                                 (member l online)))
+                                 (log-lines))))
+      (when (= 1 (length online))
+        (check! "fetch cabal: build flags"
+                (for-all (lambda (f) (contains? (car online) f))
+                         '(" --only-dependencies " " exe:p " " --disable-shared "
+                           " --disable-executable-dynamic ")))))))
+
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail" "fetch cabal-two")])
+  (unless (no-setup? err)
+    (check-equal! "fetch two cabal: status 0" 0 status)
+    (check-equal! "fetch two cabal: one update" 1 (length (cabal-calls "update")))
+    (check! "fetch two cabal: both fetched"
+            (and (contains? err "cabal-two/p: fetched")
+                 (contains? err "cabal-two/q: fetched")))))
+
+(let-values ([(status out err) (stub-run "" "fetch cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "fetch up to date: status 0" 0 status)
+    (check! "fetch up to date: says so" (contains? err "up to date offline"))
+    (check-equal! "fetch up to date: no update" 0 (length (cabal-calls "update")))
+    (check! "fetch up to date: offline only"
+            (for-all (lambda (l) (contains? l " --offline ")) (cabal-calls "build")))))
+
+(let-values ([(status out err) (stub-run "BENCH_OFFLINE=1" "fetch cabal-group")])
+  (check-equal! "offline fetch cabal: status 2" 2 status)
+  (check! "offline fetch cabal: cabal not run" (not (file-exists? cabal-log))))
+
+;; build, one round: the deps step, the dry run, the build, the no-op.
+(define stub-build (string-append abs-work "/build/cabal-group/p"))
+(let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "build cabal stub: status 0" 0 status)
+    (unless (= 0 status) (printf "build cabal stub stderr:\n~a" err))
+    (let ([fields (b-fields out)])
+      (check-equal! "build cabal stub: a B row" 9 (length fields))
+      (when (= 9 (length fields))
+        (check! "build cabal stub: noop_s and plan_s are numbers"
+                (and (number? (string->number (list-ref fields 6)))
+                     (number? (string->number (list-ref fields 7)))))
+        (check-equal! "build cabal stub: no compile_jn_s" "-" (list-ref fields 8))))
+    (let ([builds (cabal-calls "build")] [timed (timed-builds)])
+      (check-equal! "build cabal stub: four builds" 4 (length builds))
+      (check! "build cabal stub: all offline"
+              (for-all (lambda (b) (contains? b " --offline ")) builds))
+      (check! "build cabal stub: compiler and build dir"
+              (for-all (lambda (b)
+                         (and (contains? b " --with-compiler=/bin/true ")
+                              (contains? b (string-append " --builddir=" stub-build
+                                                          "/dist "))))
+                       builds))
+      (check-equal! "build cabal stub: build and no-op" 2 (length timed))
+      (when (= 2 (length timed))
+        (check! "build cabal stub: -j1" (contains? (car timed) " -j1 --ghc-options=-j1 "))
+        (check-equal! "build cabal stub: the no-op has the build's flags"
+                      (car timed) (cadr timed))))
+    (check! "build cabal stub: executable copied"
+            (file-exists? (string-append stub-build "/p")))
+    (let ([tsv (slurp-or-empty (string-append stub-build "/build.tsv"))])
+      (check! "build cabal stub: I cabal"
+              (contains? tsv (string-append "\tcabal\t" stub "\n")))
+      (check! "build cabal stub: I shape" (contains? tsv "\tshape\tcabal\n"))
+      (check! "build cabal stub: I jobs" (contains? tsv "\tjobs\t-\n")))))
+
+(let-values ([(status out err)
+              (stub-run "BENCH_BUILD_RUNS=1 BENCH_JOBS=2" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "cabal BENCH_JOBS: status 0" 0 status)
+    (let ([fields (b-fields out)])
+      (check! "cabal BENCH_JOBS: compile_jn_s is a number"
+              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+    (check! "cabal BENCH_JOBS: a -j2 build"
+            (exists (lambda (b) (contains? b " -j2 --ghc-options=-j2 "))
+                    (timed-builds)))))
+
+(let-values ([(status out err)
+              (stub-run "BENCH_BUILD_RUNS=1 STUB_OUTSIDE=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "list-bin outside: status 1" 1 status)
+    (check! "list-bin outside: refused"
+            (contains? err "no executable from cabal list-bin"))))
+
+(let-values ([(status out err)
+              (stub-run "BENCH_BUILD_RUNS=1 STUB_GROW=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "store grows: status 1" 1 status)
+    (check! "store grows: says so" (contains? err "added to the store"))))
+(setup! (string-append "rm -rf " work "/cabal/store"))
+
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "deps fail: status 1" 1 status)
+    (check! "deps fail: says so" (contains? err "dependencies not built offline"))
+    (check! "deps fail: bench-fetch" (contains? err "make bench-fetch"))))
+
+(let-values ([(status out err)
+              (stub-run (string-append "STUB_DEPS=sleep BENCH_FETCH_TIMEOUT=1"
+                                       " BENCH_TIMEOUT_CMD='timeout -k 1'")
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "deps timeout: status 1" 1 status)
+    (check! "deps timeout: says so" (contains? err "dependencies: timed out"))))
+
+(let-values ([(status out err) (stub-run "" "build cabal-opts")])
+  (unless (no-setup? err)
+    (check-equal! "cabal project with hc-opts: status 1" 1 status)
+    (check! "cabal project with hc-opts: message" (contains? err "hc-opts"))))
+
+;; Refused before cabal runs, by build and by fetch.
+(for-each
+ (lambda (entry)
+   (let ([group (car entry)] [message (cadr entry)])
+     (for-each
+      (lambda (verb)
+        (let-values ([(status out err)
+                      (stub-run "" (string-append verb " " group))])
+          (unless (no-setup? err)
+            (let ([name (string-append verb " " group)])
+              (check-equal! (string-append name ": status 1") 1 status)
+              (check! (string-append name ": message") (contains? err message))
+              (check! (string-append name ": cabal not run")
+                      (null? (cabal-calls "build")))))))
+      '("build" "fetch"))))
+ '(("cabal-srp" "no source-repository-package") ("cabal-imp" "no import:")))
+
+;; fetch: an offline deps step that times out fails, and goes no further.
+(let-values ([(status out err)
+              (stub-run (string-append "STUB_DEPS=sleep BENCH_FETCH_TIMEOUT=1"
+                                       " BENCH_TIMEOUT_CMD='timeout -k 1'")
+                        "fetch cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "fetch deps timeout: status 1" 1 status)
+    (check! "fetch deps timeout: says so" (contains? err "offline deps step timed out"))
+    (check-equal! "fetch deps timeout: no update" 0 (length (cabal-calls "update")))))
 
 ;;; Record refuses a prefix or another compiler
 
@@ -188,8 +459,13 @@
                                        "0.2 0.4 20000\\n0.05 0.1 5000\\n"))])
   (check-equal! "R medians" "0.600\t0.250\t0.450\t7500\n" out))
 
-(let-values ([(status out err) (rows "B" "3.0 1.0 0.5 900\\n1.0 0.2 0.1 10000\\n")])
-  (check-equal! "B medians" "2.000\t0.900\t5450\n" out))
+(let-values ([(status out err)
+              (rows "B" "3.0 1.0 0.5 900 0.2 1 2\\n1.0 0.2 0.1 10000 0.4 3 4\\n")])
+  (check-equal! "B medians" "2.000\t0.900\t5450\t0.300\t2.000\t3.000\n" out))
+
+(let-values ([(status out err)
+              (rows "B" "3.0 1.0 0.5 900 - 1 -\\n1.0 0.2 0.1 10000 0.4 3 -\\n")])
+  (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\n" out))
 
 ;;; Settings are checked before the empty-group exit
 
@@ -198,7 +474,8 @@
    (let-values ([(status out err) (bench-suite setting "build none")])
      (check-equal! (string-append setting ": status 2") 2 status)))
  '("BENCH_RUNS=0" "BENCH_BUILD_RUNS=x" "BENCH_TIMEOUT=" "BENCH_MODE=fast"
-   "BENCH_OUT='a b'" "BENCH_CABAL_DIR='a b'" "BENCH_BUILD_DIR='a b'"))
+   "BENCH_OUT='a b'" "BENCH_CABAL_DIR='a b'" "BENCH_BUILD_DIR='a b'"
+   "BENCH_OFFLINE=x" "BENCH_JOBS=0" "BENCH_FETCH_TIMEOUT=x"))
 
 ;;; The Makefile wiring
 
