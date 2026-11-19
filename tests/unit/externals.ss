@@ -1,8 +1,19 @@
 ;;; The externals section of every Core golden (spec 6.1, Externals;
-;;; D167): a small Lint 1 scoping run. Every name that needs a
-;;; declaration or an extid has one, inside the extids and extdecls
-;;; too, and nothing more is there. The files are read with read and
-;;; walked as plain s-expressions.
+;;; D167): the properties of the plugin's output that Lint 1 does not
+;;; check. The files are read with read and walked as plain
+;;; s-expressions.
+;;;
+;;; Lint 1 now checks: every var has a binder (S1), every named
+;;; declaration is declared (S3), every worker extid has a constructor
+;;; (S5), every acon has a CON or an unboxed worker extid (S3), and
+;;; no extid or extdecl of this module but unboxed workers (U1).
+;;; tests/unit/core-lint.ss lints every golden, so these are not
+;;; repeated here.
+;;;
+;;; Left here: every extid is used (minimality), every extdecl is
+;;; reached, extids and extdecls ascend (the reader does not check the
+;;; order inside a section), primops are of GHC.Internal.Prim, EXTERNALS
+;;; is #t, and the corpus coverage checks.
 (import (chezscheme) (tests harness) (tests unit-util) (tests core-util))
 
 ;; Is x an e name, (e UNIT MODULE OCC)?
@@ -69,7 +80,7 @@
 
 ;; What one file says, gathered once.
 (define-record-type file-info
-  (fields path module extids extdecls decls others
+  (fields path extids extdecls decls others
           ;; con name -> the NAME of the declaration that holds it
           holders
           ;; the NAMEs of the prim declarations
@@ -92,7 +103,7 @@
        (for-each (lambda (c) (hashtable-set! holders (cadr c) (cadr d)))
                  (decl-cons d)))
      (append decls extdecls))
-    (make-file-info path (list (cadr header) (caddr header))
+    (make-file-info path
                     (of-head 'extid) extdecls decls
                     (filter (lambda (d) (not (memq (car d) entry-heads))) entries)
                     holders prims)))
@@ -101,7 +112,7 @@
 ;; acon or dfun constructor, an axiom's tycon, a newtype's AXIOM. An
 ;; acon of an unboxed constructor names its worker's result prim. A
 ;; constructor with neither gives its own name, which no declaration
-;; has, so the check below reports it.
+;; has: `reached` ignores it.
 (define (named-decls info x)
   (let ([acc '()])
     (define (add! n) (when (e-name? n) (set! acc (cons n acc))))
@@ -154,27 +165,6 @@
           x)
     acc))
 
-;; The top-level binders and spec NAMEs of the file.
-(define (top-binders info)
-  (let ([set (make-name-set)])
-    (for-each
-     (lambda (d)
-       (case (car d)
-         [(nonrec) (set-add! set (cadr (cadr d)))]
-         [(rec) (for-each (lambda (def) (set-add! set (cadr (cadr def)))) (cdr d))]
-         [(spec) (set-add! set (list-ref d 5))]
-         [else (void)]))
-     (file-info-others info))
-    set))
-
-;; The WORKERs of the module's own constructors.
-(define (own-workers info)
-  (let ([set (make-name-set)])
-    (for-each (lambda (d)
-                (for-each (lambda (c) (set-add! set (list-ref c 7))) (decl-cons d)))
-              (file-info-decls info))
-    set))
-
 ;; Is the extid an unboxed worker (its con builds a prim)?
 (define (unboxed-worker? info x)
   (and (not (hashtable-ref (file-info-holders info) (cadr x) #f))
@@ -219,39 +209,12 @@
 ;; The checks of one golden.
 (define (check-file! info)
   (let* ([path (file-info-path info)]
-         [own? (lambda (n) (equal? (name-module n) (file-info-module info)))]
          [what (lambda (s) (string-append path ": " s))]
          [all (append (file-info-decls info) (file-info-extids info)
                       (file-info-extdecls info) (file-info-others info))]
-         [declared (make-name-set)]
-         [binders (top-binders info)]
-         [workers (own-workers info)]
          [vars (apply append (map vars-in (file-info-others info)))]
          [acons (apply append (map acons-in all))]
-         [seen (reached info)]
-         [holder? (lambda (con) (and (hashtable-ref (file-info-holders info) con #f) #t))]
-         [var-ok? (lambda (n)
-                    (let ([x (extid-of info n)])
-                      (or (set-has? binders n)
-                          (and (own? n) (set-has? workers n))
-                          (and x (or (not (own? n)) (unboxed-worker? info x))))))])
-    (for-each (lambda (d) (set-add! declared (cadr d)))
-              (append (file-info-decls info) (file-info-extdecls info)))
-    (check-equal! (what "every var has a binder, a worker or an extid") '()
-                  (filter (lambda (n) (not (var-ok? n))) vars))
-    (check-equal! (what "every named declaration is declared") '()
-                  (filter (lambda (n) (not (set-has? declared n)))
-                          (apply append (map (lambda (x) (named-decls info x)) all))))
-    (check-equal! (what "every worker extid's con has a declaration") '()
-                  (map cadr
-                       (filter (lambda (x)
-                                 (and (eq? (list-ref x 4) 'worker)
-                                      (not (holder? (cadr x)))
-                                      (not (unboxed-tycon info (cadr x)))))
-                               (file-info-extids info))))
-    (check-equal! (what "every acon has a CON or an unboxed worker extid") '()
-                  (filter (lambda (n) (not (or (holder? n) (unboxed-tycon info n))))
-                          acons))
+         [seen (reached info)])
     (check-equal! (what "every extid is a var or an unboxed acon") '()
                   (map cadr
                        (filter (lambda (x)
@@ -262,13 +225,6 @@
     (check-equal! (what "every extdecl is reached") '()
                   (filter (lambda (n) (not (set-has? seen n)))
                           (map cadr (file-info-extdecls info))))
-    (check-equal! (what "no extid or extdecl of this module, but unboxed workers") '()
-                  (append
-                   (map cadr
-                        (filter (lambda (x)
-                                  (and (own? (cadr x)) (not (unboxed-worker? info x))))
-                                (file-info-extids info)))
-                   (filter own? (map cadr (file-info-extdecls info)))))
     (check! (what "extids ascending")
             (ascending? (map (lambda (x) (name-key (cadr x))) (file-info-extids info))))
     (check! (what "extdecls ascending")

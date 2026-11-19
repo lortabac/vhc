@@ -2833,7 +2833,10 @@ violations (at most 20 per file, below) of:
    is an unboxed tuple or sum worker (kind `worker`, its type's result
    a `prim` tycon, D165). An `extdecl` of the module is an error: its
    own tycons are declarations. Serials follow the numbering rule (the
-   reader checks it, D163). D171.
+   reader checks it, D163). Each mistake is reported once here too: a
+   `worker` `extid` that U1 or the declaration rules already reported
+   is not reported again, and an own `extid` or `extdecl` gives one
+   diag. D171.
 2. **Arity and positions.** The head of `(app F ARG …)` has a known
    type in these cases:
    - a `var` of an `id` in scope: the `id`'s TYPE;
@@ -2892,7 +2895,7 @@ violations (at most 20 per file, below) of:
    tycon (D170). A data instance is matched through its `R:…` tycon,
    after a cast. For a `data` or `class` tycon, the `acon` names one
    of its `CON`s and binds that `CON`'s existential binders, in order
-   and of the same kind, then one binder per `REPARG`: a `cobndr` when
+   and of the same sort (`tybndr` or `cobndr`), then one binder per `REPARG`: a `cobndr` when
    the `REPARG`'s type is a `~#` or `~R#` `tcon`, an `id` otherwise.
    For a `prim` tycon (an unboxed tuple or sum, D165), it names a
    worker `extid` whose type's result is that tycon, and binds one

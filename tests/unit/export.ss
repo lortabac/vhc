@@ -570,20 +570,23 @@
                    (mode-body 0) (mode-body level)))
    '(0 1 2)))
 
-;; The reader on every output, in one bin/vhc-core run: each file is
-;; ok, so the plugin writes what the reader takes.
+;; The reader and Lint 1 on every output, in one bin/vhc-core run: each
+;; file is ok, so the plugin writes what the reader takes and what
+;; Lint accepts.
 (unless (null? owners)
   (let* ([paths (map (lambda (entry) (out-path (cdr entry) (car entry))) owners)]
          [args (apply string-append (map (lambda (p) (string-append " " p)) paths))])
-    (let-values ([(status out err) (vhc-core (string-append "check" args))])
+    (let-values ([(status out err)
+                  (vhc-core (string-append "check --lint" args))])
       (unless (and (= status 0) (string=? err ""))
-        (printf "bin/vhc-core check stderr:\n~a" err))
-      (check-equal! "bin/vhc-core check on every output: status 0" 0 status)
-      (check-equal! "bin/vhc-core check on every output: ok lines"
+        (printf "bin/vhc-core check --lint stderr:\n~a" err))
+      (check-equal! "bin/vhc-core check --lint on every output: status 0"
+                    0 status)
+      (check-equal! "bin/vhc-core check --lint on every output: ok lines"
                     (apply string-append
                            (map (lambda (p) (string-append p ": ok\n")) paths))
                     out)
-      (check-equal! "bin/vhc-core check on every output: no stderr" "" err))))
+      (check-equal! "bin/vhc-core check --lint on every output: no stderr" "" err))))
 
 ;; Goldens that no fixture produced. In an update run they are deleted,
 ;; but only if every fixture compiled: else the outputs are unknown.
