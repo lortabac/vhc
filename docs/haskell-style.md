@@ -15,6 +15,7 @@ plain-language rules are as in STYLE.md.
   type-level tricks.
 - Output goes through `VHC.Export.Sexp`. Never `show` for output text.
 - Errors: a `GhcException` whose message starts with `vhc-export:`, not
-  `error` or `panic`.
+  `error` or `panic`. With keep-going the same line goes to MOD.error
+  (D174).
 - One short comment above every top-level definition. Two-space indent,
   no tabs, lines up to about 90 characters.

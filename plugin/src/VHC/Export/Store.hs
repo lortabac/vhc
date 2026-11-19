@@ -1,6 +1,8 @@
 -- | The typecheck store: what the Core pass needs from typechecking
 -- that ModGuts does not have. typeCheckResultAction saves an entry per
--- module, and the Core pass of that module takes it out.
+-- module, and the Core pass of that module takes it out. The entry is
+-- a Left message when the hook failed under keep-going (D174): the
+-- Core pass reports it.
 module VHC.Export.Store
   ( TcInfo (..)
   , ImpSpec (..)
@@ -9,6 +11,7 @@ module VHC.Export.Store
   , takeTcInfo
   ) where
 
+import Control.Exception (evaluate)
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -65,14 +68,18 @@ data Ford
 -- (tcg_mod) and the Core side (mg_module) build them the same way, with
 -- moduleKey. One store per GHC process: GHC dlopens the plugin once.
 -- --make -j typechecks in parallel, so every change is atomic.
-store :: IORef (Map (String, String) TcInfo)
+store :: IORef (Map (String, String) (Either String TcInfo))
 store = unsafePerformIO (newIORef Map.empty)
 {-# NOINLINE store #-}
 
--- | Saves the entry of a module, over any older one.
-saveTcInfo :: (String, String) -> TcInfo -> IO ()
-saveTcInfo key info = atomicModifyIORef' store (\m -> (Map.insert key info m, ()))
+-- | Saves the entry of a module, over any older one. The entry is
+-- forced first (a message fully, a TcInfo to WHNF, which its strict
+-- fields make deep), so it holds no thunk over the TcGblEnv.
+saveTcInfo :: (String, String) -> Either String TcInfo -> IO ()
+saveTcInfo key info = do
+  _ <- evaluate (either (foldr seq ()) (`seq` ()) info)
+  atomicModifyIORef' store (\m -> (Map.insert key info m, ()))
 
 -- | Takes the entry of a module out of the store.
-takeTcInfo :: (String, String) -> IO (Maybe TcInfo)
+takeTcInfo :: (String, String) -> IO (Maybe (Either String TcInfo))
 takeTcInfo key = atomicModifyIORef' store (\m -> (Map.delete key m, Map.lookup key m))
