@@ -1,0 +1,374 @@
+;;; tools/bench-suite.sh on real programs, in a copy of the smoke group
+;;; under build/: bench/smoke/hello, plus lit (Main.lhs, hc-opts, odd
+;;; args) and broken (does not compile). Build, run, modes, wrong
+;;; expected/, BENCH_RUN_PREFIX, timeout, group files, record.
+(import (chezscheme) (tests harness) (tests unit-util))
+
+(define work "build/test-bench-smoke")
+(define out-dir (string-append work "/out"))
+(define hello (string-append work "/root/smoke/hello"))
+(define lit (string-append work "/root/smoke/lit"))
+(define broken (string-append work "/root/smoke/broken"))
+(define original "bench/smoke/hello")
+
+;; As in bench-suite.ss: the user's settings must not reach the script.
+(define clean-env
+  (string-append
+   "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
+   " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
+   " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
+   " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
+   " -u GROUP -u PROGS"))
+
+(define base-env
+  (string-append
+   "BENCH_ROOT=" work "/root BENCH_BUILD_DIR=" work "/build"
+   " BENCH_OUT=" out-dir " BENCH_BUILD_RUNS=1 BENCH_RUNS=1 BENCH_TIMEOUT=120"
+   " BENCH_HC=" (ghc-bin) " GHC=" (ghc-bin)))
+
+;; Runs a setup command. A failure is a failed check, not odd errors later.
+(define (setup! cmd)
+  (check! (string-append "setup: " cmd) (= 0 (system cmd))))
+
+;; Runs the script with extra env settings (a string) and arguments.
+;; Later settings win, so env can override base-env.
+(define (bench-suite env args)
+  (run-capture
+   (string-append clean-env " " base-env " " env " sh tools/bench-suite.sh " args)))
+
+;; The fields of a line, split on tabs.
+(define (split-tabs line)
+  (let loop ([cs (string->list line)] [field '()] [fields '()])
+    (cond
+      [(null? cs) (reverse (cons (list->string (reverse field)) fields))]
+      [(char=? (car cs) #\tab)
+       (loop (cdr cs) '() (cons (list->string (reverse field)) fields))]
+      [else (loop (cdr cs) (cons (car cs) field) fields)])))
+
+;; The number in field i of fields. -1 if it is not a number, so the
+;; checks on it fail.
+(define (field-number fields i)
+  (or (string->number (list-ref fields i)) -1))
+
+;; The text of a file, "" if it is not there.
+(define (slurp-or-empty path)
+  (if (file-exists? path) (slurp path) ""))
+
+;; Puts back hello's expected/ from bench/.
+(define (restore-expected!)
+  (setup! (string-append "rm -rf " hello "/expected && cp -R " original "/expected "
+                         hello)))
+
+;; Do both files exist with the same text?
+(define (same-file? a b)
+  (and (file-exists? a) (file-exists? b) (string=? (slurp a) (slurp b))))
+
+;; Writes text to path (no newline added).
+(define (write-file! path text)
+  (call-with-output-file path (lambda (p) (put-string p text)) 'replace))
+
+(define group-file (string-append out-dir "/smoke.tsv"))
+(define hello-file (string-append out-dir "/smoke/hello.norm.tsv"))
+(define lit-file (string-append out-dir "/smoke/lit.norm.tsv"))
+
+(setup! (string-append "rm -rf " work " && mkdir -p " lit " " broken " " work "/bin"
+                       " && cp -R " original " " work "/root/smoke/"))
+
+;; lit: prints its args, one per line, then foo if hc-opts reached GHC.
+(write-file! (string-append lit "/Main.lhs")
+             (string-append
+              "Prints its args, then foo if FOO is set.\n\n"
+              "> module Main (main) where\n"
+              "> import System.Environment (getArgs)\n"
+              "> main :: IO ()\n"
+              "> main = do\n"
+              ">   args <- getArgs\n"
+              ">   mapM_ putStrLn args\n"
+              "#ifdef FOO\n"
+              ">   putStrLn \"foo\"\n"
+              "#endif\n"))
+(write-file! (string-append lit "/hc-opts") "-cpp\n  -DFOO\n")
+(write-file! (string-append lit "/args") "norm -n -e a\\cb\n")
+(write-file! (string-append lit "/SOURCE") "test\n")
+(write-file! (string-append broken "/Main.hs") "main = notInScope\n")
+(write-file! (string-append broken "/SOURCE") "test\n")
+;; A wrapper of GHC, run by a relative path.
+(write-file! (string-append work "/bin/ghc")
+             (string-append "#!/bin/sh\nexec " (ghc-bin) " \"$@\"\n"))
+(setup! (string-append "chmod +x " work "/bin/ghc"))
+
+;;; Build: the runner sets its own locale and drops GHCRTS
+
+(define compile-s
+  (let-values ([(status out err)
+                (bench-suite "LC_ALL=C GHCRTS=-M1m" "build smoke hello")])
+    (check-equal! "build: status 0" 0 status)
+    (unless (= 0 status) (printf "build stderr:\n~a" err))
+    (let* ([lines (split-lines out)]
+           [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
+      (check-equal! "build: one B row" 6 (length fields))
+      (when (= 6 (length fields))
+        (check-equal! "build: B smoke hello" '("B" "smoke" "hello") (list-head fields 3))
+        (check! "build: compile_s > 0" (> (field-number fields 3) 0))
+        (check! "build: cpu and rss are numbers"
+                (and (>= (field-number fields 4) 0) (> (field-number fields 5) 0))))
+      (check! "build: the executable"
+              (file-exists? (string-append work "/build/smoke/hello/hello")))
+      (if (= 6 (length fields)) (list-ref fields 3) "none"))))
+
+;;; Run, in the measured mode (norm, the first args line)
+
+(let-values ([(status out err) (bench-suite "LC_ALL=C GHCRTS=-M1m" "run smoke hello")])
+  (check-equal! "run: status 0" 0 status)
+  (unless (= 0 status) (printf "run stderr:\n~a" err))
+  (check! "run: ok" (contains? err "smoke/hello: ok"))
+  (let* ([lines (split-lines out)]
+         [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
+    (check-equal! "run: one R row" 9 (length fields))
+    (when (= 9 (length fields))
+      (check-equal! "run: R smoke hello norm" '("R" "smoke" "hello" "norm")
+                    (list-head fields 4))
+      (check-equal! "run: compile_s of the build" compile-s (list-ref fields 4))
+      (let ([run (field-number fields 5)] [init (field-number fields 6)]
+            [minus (field-number fields 7)] [rss (field-number fields 8)])
+        (check! "run: 0 <= run_minus_init_s <= run_s" (and (<= 0 minus) (<= minus run)))
+        (check! "run: init_s >= 0" (>= init 0))
+        (check! "run: rss_kb > 0" (> rss 0))))
+    (check! "run: group file has the R row"
+            (and (= 1 (length lines))
+                 (contains? (slurp-or-empty group-file) (car lines))))
+    (check! "run: program file" (file-exists? hello-file))))
+
+;;; A forced mode
+
+(let-values ([(status out err) (bench-suite "BENCH_MODE=slow" "run smoke hello")])
+  (check-equal! "slow: status 0" 0 status)
+  (check! "slow: R row" (starts-with? out "R\tsmoke\thello\tslow\t"))
+  (check! "slow: own group file"
+          (contains? (slurp-or-empty (string-append out-dir "/smoke.slow.tsv"))
+                     "R\tsmoke\thello\tslow\t"))
+  (check! "slow: not in smoke.tsv" (not (contains? (slurp-or-empty group-file) "slow"))))
+
+;;; Wrong expected/
+
+(setup! (string-append "echo extra >> " hello "/expected/norm/stdout"))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "wrong stdout: status 1" 1 status)
+  (check! "wrong stdout: a diff" (and (contains? err "+++") (contains? err "---")))
+  (check! "wrong stdout: says so" (contains? err "stdout differs"))
+  (check-equal! "wrong stdout: no row" "" out)
+  (check! "wrong stdout: program file removed" (not (file-exists? hello-file)))
+  (check! "wrong stdout: no row in the group file"
+          (not (contains? (slurp-or-empty group-file) "R\t"))))
+(restore-expected!)
+
+(setup! (string-append "echo 3 > " hello "/expected/norm/exit"))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "wrong exit: status 1" 1 status)
+  (check! "wrong exit: says exit" (contains? err "exit: expected 3, got 0")))
+(restore-expected!)
+
+(setup! (string-append "echo x > " hello "/expected/norm/stderr"))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "wrong stderr: status 1" 1 status)
+  (check! "wrong stderr: says so" (contains? err "stderr differs")))
+(restore-expected!)
+
+;; The prefix writes to stderr; there is no expected/norm/stderr.
+(write-file! (string-append work "/err.sh") "echo oops >&2; exec \"$@\"\n")
+(let-values ([(status out err)
+              (bench-suite (string-append "BENCH_RUN_PREFIX='sh " work "/err.sh'")
+                           "run smoke hello")])
+  (check-equal! "unexpected stderr: status 1" 1 status)
+  (check! "unexpected stderr: says so" (contains? err "stderr is not empty")))
+
+;;; BENCH_RUN_PREFIX
+
+(let-values ([(status out err) (bench-suite "BENCH_RUN_PREFIX=env" "run smoke hello")])
+  (check-equal! "prefix: status 0" 0 status)
+  (check! "prefix: an R row" (starts-with? out "R\tsmoke\thello\tnorm\t"))
+  (check! "prefix: the I row"
+          (contains? (slurp-or-empty hello-file) "I\tsmoke\thello\trun_prefix\tenv\n")))
+
+;;; Timeout: the prefix ignores TERM and sleeps 30 s, the cap is 1 s.
+;;; The KILL after the -k grace must reach it.
+
+(define pid-file (string-append (current-directory) "/" work "/stub.pid"))
+(write-file! (string-append work "/stub.sh")
+             (string-append "echo $$ > " pid-file
+                            "; trap '' TERM; sleep 30; exec \"$@\"\n"))
+(let ([start (time-second (current-time))])
+  (let-values ([(status out err)
+                (bench-suite (string-append "BENCH_TIMEOUT=1"
+                                            " BENCH_TIMEOUT_CMD='timeout -k 1'"
+                                            " BENCH_RUN_PREFIX='sh " (current-directory)
+                                            "/" work "/stub.sh'")
+                             "run smoke hello")])
+    (check-equal! "timeout: status 1" 1 status)
+    (check! "timeout: says timed out" (contains? err "timed out"))
+    (check! "timeout: quick" (< (- (time-second (current-time)) start) 15))
+    (check! "timeout: the program is gone"
+            (and (file-exists? pid-file)
+                 (not (= 0 (system (string-append "kill -0 $(cat " pid-file
+                                                  ") 2>/dev/null"))))))))
+
+;;; Program lit: a relative BENCH_HC, then the stamp check
+
+(let-values ([(status out err)
+              (bench-suite (string-append "BENCH_HC=" work "/bin/ghc")
+                           "build smoke lit")])
+  (check-equal! "relative BENCH_HC: status 0" 0 status)
+  (unless (= 0 status) (printf "lit build stderr:\n~a" err))
+  (check! "relative BENCH_HC: stamp has an absolute path"
+          (contains? (slurp-or-empty (string-append work "/build/smoke/lit/build.tsv"))
+                     (string-append "\thc\t" (current-directory) "/" work "/bin/ghc\n"))))
+
+(let-values ([(status out err) (bench-suite "" "run smoke lit")])
+  (check-equal! "other hc: status 1" 1 status)
+  (check! "other hc: says built with" (contains? err "built with")))
+
+;;; Program lit: Main.lhs, hc-opts, args that echo would eat
+
+(let-values ([(status out err) (bench-suite "" "build smoke lit")])
+  (check-equal! "lit build: status 0" 0 status)
+  (check! "lit build: prog_hc_opts"
+          (contains? (slurp-or-empty (string-append work "/build/smoke/lit/build.tsv"))
+                     "\tprog_hc_opts\t-cpp -DFOO\n")))
+
+(let-values ([(status out err) (bench-suite "" "run smoke lit")])
+  (check-equal! "lit, no expected/: status 1" 1 status)
+  (check! "lit, no expected/: says so" (contains? err "no expected/norm/")))
+
+(let-values ([(status out err) (bench-suite "" "record smoke lit")])
+  (check-equal! "lit record: status 0" 0 status)
+  (check-equal! "lit record: args and FOO reach the program" "-n\n-e\na\\cb\nfoo\n"
+                (slurp-or-empty (string-append lit "/expected/norm/stdout"))))
+
+(let-values ([(status out err) (bench-suite "" "run smoke lit")])
+  (check-equal! "lit run: status 0" 0 status)
+  (check! "lit run: I args"
+          (contains? (slurp-or-empty lit-file) "\targs\t-n -e a\\cb\n")))
+
+(let-values ([(status out err) (bench-suite "BENCH_MODE=slow" "run smoke lit")])
+  (check-equal! "lit slow: status 1" 1 status)
+  (check! "lit slow: no args line" (contains? err "want one 'slow' line")))
+
+;;; Group files
+
+;; A PROGS= run keeps the other programs' rows.
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "PROGS run: status 0" 0 status)
+  (check! "PROGS run: both rows"
+          (let ([text (slurp-or-empty group-file)])
+            (and (contains? text "R\tsmoke\thello\t")
+                 (contains? text "R\tsmoke\tlit\t")))))
+
+;; A program file with other hc_opts is left out, and named.
+(setup! (string-append "sed -i 's/\thc_opts\t-O1$/\thc_opts\t-O0/' " lit-file))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "other hc_opts: status 0" 0 status)
+  (check! "other hc_opts: warns" (contains? err "lit.norm.tsv: another hc or hc_opts"))
+  (check! "other hc_opts: not in the group file"
+          (not (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t"))))
+
+;; The same with another hc.
+(setup! (string-append "sed -i 's/\thc_opts\t-O0$/\thc_opts\t-O1/;"
+                       " s/\thc\t\\(.*\\)$/\thc\t\\1-other/' " lit-file))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check! "other hc: warns" (contains? err "lit.norm.tsv: another hc or hc_opts"))
+  (check! "other hc: not in the group file"
+          (not (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t"))))
+
+;; Back to this hc: lit is in again.
+(setup! (string-append "sed -i 's/-other$//' " lit-file))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check! "same hc again: in the group file"
+          (contains? (slurp-or-empty group-file) "R\tsmoke\tlit\t")))
+
+;; hc_opts with a backslash still match their own files.
+(define odd-opts "BENCH_HC_OPTS='-O1 -optc-DX=a\\b'")
+(let-values ([(status out err) (bench-suite odd-opts "build smoke hello")])
+  (check-equal! "backslash opts build: status 0" 0 status))
+(let-values ([(status out err) (bench-suite odd-opts "run smoke hello")])
+  (check-equal! "backslash opts run: status 0" 0 status)
+  (check! "backslash opts: no warning on hello" (not (contains? err "hello.norm.tsv")))
+  (check! "backslash opts: in the group file"
+          (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t")))
+
+;; A build removes the program's TSV files and its rows.
+(let-values ([(status out err) (bench-suite "" "build smoke hello")])
+  (check-equal! "rebuild: status 0" 0 status)
+  (check! "rebuild: program files gone"
+          (not (or (file-exists? hello-file)
+                   (file-exists? (string-append out-dir "/smoke/hello.slow.tsv")))))
+  (check! "rebuild: no row in the group files"
+          (not (or (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t")
+                   (contains? (slurp-or-empty (string-append out-dir "/smoke.slow.tsv"))
+                              "R\tsmoke\thello\t")))))
+
+;;; Build failures
+
+(let-values ([(status out err) (bench-suite "" "build smoke broken")])
+  (check-equal! "build error: status 1" 1 status)
+  (check! "build error: says so" (contains? err "build failed"))
+  (check! "build error: the log tail" (contains? err "notInScope")))
+
+(write-file! (string-append broken "/Main.lhs") "> main = return ()\n")
+(let-values ([(status out err) (bench-suite "" "build smoke broken")])
+  (check-equal! "Main.hs and Main.lhs: status 1" 1 status)
+  (check! "Main.hs and Main.lhs: says so" (contains? err "both Main.hs and Main.lhs")))
+
+;;; Record
+
+(setup! (string-append "rm " hello "/expected/norm/stdout " hello "/expected/norm/exit"
+                       " && echo old > " hello "/expected/norm/stderr"))
+(let-values ([(status out err) (bench-suite "" "record smoke hello")])
+  (check-equal! "record: status 0" 0 status)
+  (check! "record: says recorded" (contains? err "recorded norm (exit 0"))
+  (check! "record: stdout" (same-file? (string-append hello "/expected/norm/stdout")
+                                       (string-append original "/expected/norm/stdout")))
+  (check-equal! "record: exit" "0\n"
+                (slurp-or-empty (string-append hello "/expected/norm/exit")))
+  (check! "record: old stderr removed"
+          (not (file-exists? (string-append hello "/expected/norm/stderr"))))
+  (check! "record: slow untouched"
+          (same-file? (string-append hello "/expected/slow/stdout")
+                      (string-append original "/expected/slow/stdout"))))
+
+;; No N: hello fails with exit 1. record still writes, and warns.
+(write-file! (string-append hello "/args") "norm\nslow 9000\n")
+(let-values ([(status out err) (bench-suite "" "record smoke hello")])
+  (check-equal! "record exit 1: status 0" 0 status)
+  (check! "record exit 1: warns" (contains? err "warning: exit 1"))
+  (check-equal! "record exit 1: exit file" "1\n"
+                (slurp-or-empty (string-append hello "/expected/norm/exit")))
+  (check! "record exit 1: stderr kept"
+          (file-exists? (string-append hello "/expected/norm/stderr"))))
+(setup! (string-append "cp " original "/args " hello "/args"))
+(restore-expected!)
+
+(setup! (string-append "echo 7 > " hello "/expected/norm/exit"))
+(for-each
+ (lambda (env)
+   (let-values ([(status out err) (bench-suite env "record smoke hello")])
+     (check-equal! (string-append "record " env ": status 2") 2 status)
+     (check-equal! (string-append "record " env ": expected/ unchanged") "7\n"
+                   (slurp-or-empty (string-append hello "/expected/norm/exit")))))
+ '("BENCH_HC=/bin/false" "BENCH_RUN_PREFIX=env"))
+
+;;; The measured mode is the first args line, here slow
+
+(write-file! (string-append hello "/args") "slow 9000\nnorm 1000\n")
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "slow first: status 0" 0 status)
+  (check! "slow first: R row says slow" (starts-with? out "R\tsmoke\thello\tslow\t"))
+  (check! "slow first: in smoke.tsv"
+          (contains? (slurp-or-empty group-file) "R\tsmoke\thello\tslow\t")))
+
+(setup! (string-append "rm -r " hello "/expected/slow"))
+(let-values ([(status out err) (bench-suite "" "record smoke hello")])
+  (check-equal! "slow first record: status 0" 0 status)
+  (check! "slow first record: writes expected/slow/"
+          (same-file? (string-append hello "/expected/slow/stdout")
+                      (string-append original "/expected/slow/stdout"))))
+(setup! (string-append "cp " original "/args " hello "/args"))

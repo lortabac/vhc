@@ -215,13 +215,14 @@ bench-core: build
 # name without bench-. bench-fetch is the only step that uses the
 # network: the coordinator runs it, agents never. BENCH_RUNS and
 # BENCH_TIMEOUT are bench-check's (above). Here BENCH_TIMEOUT caps each
-# build or run of one program.
+# build or run of one program. BENCH_MODE empty: each program's measured
+# mode (the first line of its args).
 GROUP ?=
 PROGS ?=
 BENCH_HC ?= $(GHC)
 BENCH_HC_OPTS ?= -O1
 BENCH_BUILD_RUNS ?= 3
-BENCH_MODE ?= norm
+BENCH_MODE ?=
 BENCH_OUT ?= build/bench/out
 BENCH_CABAL_DIR ?= $(CURDIR)/build/bench/cabal
 BENCH_RUN_PREFIX ?=
@@ -236,7 +237,7 @@ $(BENCH_TARGETS):
 	  BENCH_OUT='$(BENCH_OUT)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
 	  BENCH_RUN_PREFIX='$(BENCH_RUN_PREFIX)' BENCH_TIMINGS='$(BENCH_TIMINGS)' \
 	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
-	  CABAL='$(CABAL)' TIMEOUT='$(TIMEOUT)' \
+	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \
 	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 
 # Checks the boot Core under $(BOOT_DIR)/core, after a verify of the

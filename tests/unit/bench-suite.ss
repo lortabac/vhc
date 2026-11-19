@@ -1,6 +1,8 @@
 ;;; tools/bench-suite.sh: usage, group and program names, reserved
 ;;; names, program lists and their order, settings (checked before the
-;;; empty-group exit), empty groups, the Makefile wiring.
+;;; empty-group exit), record's refusals, the medians, empty groups,
+;;; the Makefile wiring. No GHC needed: bench-smoke.ss builds and runs
+;;; programs.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-suite")
@@ -12,7 +14,8 @@
    "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
    " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
    " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
-   " -u BENCH_REF -u GROUP -u PROGS"))
+   " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
+   " -u GROUP -u PROGS"))
 
 ;; Runs a setup command. A failure is a failed check, not odd errors later.
 (define (setup! cmd)
@@ -32,7 +35,8 @@
 
 ;; group: p1 and p2. group2: a program without SOURCE. order: names
 ;; that sort differently in the C locale and in en_US. A plain file and
-;; a dot-dir are not programs. bad: a dir with a bad name.
+;; a dot-dir are not programs. bad: a dir with a bad name. cabal-group:
+;; a cabal project.
 (define (add-prog! group prog)
   (setup! (string-append "mkdir -p " work "/" group "/" prog
                          " && echo x > " work "/" group "/" prog "/SOURCE")))
@@ -45,6 +49,8 @@
 (setup! (string-append "echo x > " work "/order/file && mkdir -p " work "/order/.hid"))
 (add-prog! "bad" "ok")
 (setup! (string-append "mkdir -p " work "/bad/Bad"))
+(add-prog! "cabal-group" "p")
+(setup! (string-append "echo x > " work "/cabal-group/p/cabal.project"))
 
 ;;; Empty groups
 
@@ -125,10 +131,65 @@
               (bench-suite (string-append root " LC_ALL=en_US.UTF-8") "list order")])
   (check-equal! "order: C order, entries skipped" "a-b\na_b\np10\np2\n" out))
 
-;; Stubs for now: T02 replaces this check.
-(let-values ([(status out err) (bench-suite root "build group")])
-  (check-equal! "build group: status 2" 2 status)
-  (check! "build group: not implemented" (contains? err "not implemented yet")))
+;;; Verbs not done yet
+
+(for-each
+ (lambda (verb)
+   (let-values ([(status out err) (bench-suite root (string-append verb " group"))])
+     (check-equal! (string-append verb " group: status 2") 2 status)
+     (check! (string-append verb " group: not implemented")
+             (contains? err "not implemented yet"))))
+ '("fetch" "step0" "report"))
+
+;;; Build errors
+
+;; The script can't run here (no /usr/bin/time or C.UTF-8): skip the check.
+(define (no-setup? err)
+  (or (contains? err "no /usr/bin/time") (contains? err "no C.UTF-8")))
+
+(let-values ([(status out err)
+              (bench-suite (string-append root " BENCH_BUILD_DIR=" work "/build")
+                           "build group")])
+  (unless (no-setup? err)
+    (check-equal! "build group: status 1" 1 status)
+    (check! "build group: no Main.hs" (contains? err "no Main.hs"))))
+
+(let-values ([(status out err)
+              (bench-suite (string-append root " BENCH_BUILD_DIR=" work "/build")
+                           "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "build cabal project: status 2" 2 status)
+    (check! "build cabal project: message" (contains? err "cabal"))))
+
+;;; Record refuses a prefix or another compiler
+
+(let-values ([(status out err) (bench-suite "BENCH_RUN_PREFIX=env" "record none")])
+  (check-equal! "record with a prefix: status 2" 2 status)
+  (check! "record with a prefix: message" (contains? err "BENCH_RUN_PREFIX")))
+
+(let-values ([(status out err) (bench-suite "GHC=ghc BENCH_HC=/bin/false" "record none")])
+  (check-equal! "record with another HC: status 2" 2 status)
+  (check! "record with another HC: message" (contains? err "is not GHC")))
+
+;;; The medians (tools/bench-rows.awk, tools/bench-stats.awk)
+
+;; Runs the awk scripts of kind on the sample lines.
+(define (rows kind samples)
+  (run-capture
+   (string-append "printf '" samples "' | awk -v kind=" kind
+                  " -f tools/bench-stats.awk -f tools/bench-rows.awk")))
+
+;; R: init above 0.5, an even count. Two runs have wall below init,
+;; so they clamp to 0, and one of them is a middle value (without the
+;; clamp the median would be 0.425). rss values that would give 12500
+;; if an awk compared them as strings.
+(let-values ([(status out err)
+              (rows "R" (string-append "2.0 0.8 900\\n1.0 0.1 10000\\n"
+                                       "0.2 0.4 20000\\n0.05 0.1 5000\\n"))])
+  (check-equal! "R medians" "0.600\t0.250\t0.450\t7500\n" out))
+
+(let-values ([(status out err) (rows "B" "3.0 1.0 0.5 900\\n1.0 0.2 0.1 10000\\n")])
+  (check-equal! "B medians" "2.000\t0.900\t5450\n" out))
 
 ;;; Settings are checked before the empty-group exit
 
@@ -137,7 +198,7 @@
    (let-values ([(status out err) (bench-suite setting "build none")])
      (check-equal! (string-append setting ": status 2") 2 status)))
  '("BENCH_RUNS=0" "BENCH_BUILD_RUNS=x" "BENCH_TIMEOUT=" "BENCH_MODE=fast"
-   "BENCH_OUT='a b'" "BENCH_CABAL_DIR='a b'"))
+   "BENCH_OUT='a b'" "BENCH_CABAL_DIR='a b'" "BENCH_BUILD_DIR='a b'"))
 
 ;;; The Makefile wiring
 
