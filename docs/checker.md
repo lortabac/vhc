@@ -129,6 +129,10 @@ schema).
 
 ## CI and make targets
 
+The Core targets (the exporter plugin, `bin/vhc-core`, the boot export)
+have their own guide: `docs/core.md`. The list below is the short
+reference.
+
 - `make check`: the typed checker on the checked set. It must print
   nothing.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
@@ -181,9 +185,10 @@ schema).
   `$(BOOT_DIR)/src` (`tools/boot-source.sh`; the pin is
   `tools/ghc-src-sha256`). `VHC_GHC_SRC` (make or environment) is a
   release tarball or an extracted tree. It is made absolute, then
-  checked with the path rule above. With neither, the script
-  downloads the pinned tarball with curl (34 MB; `GHC_SRC_URL` picks a
-  mirror, the sha still applies) and keeps it in `src/`.
+  checked with the path rule above. With no tree stamp and no
+  tarball in `src/`, the script downloads the pinned tarball with curl
+  (34 MB; `GHC_SRC_URL` picks a mirror, the sha still applies) and keeps
+  it in `src/`.
   - A tarball is checked against the pin and extracted to
     `src/ghc-9.14.1`. On a mismatch it exits 1 and extracts nothing. A
     bad download is deleted.
