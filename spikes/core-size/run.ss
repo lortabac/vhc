@@ -1,4 +1,4 @@
-;;; Core size spike: times the Core reader and printer on the big file
+;;; Core size spike: times the Core reader, printer and Lint on the big file
 ;;; from gen-big.ss. See README.md. Run it with make bench-core.
 ;;;
 ;;; run.ss [FILE]    (default build/spikes/core-size/big.vcore)
@@ -11,12 +11,15 @@
 ;;; Medians. Baseline: one get-datum loop over a string port on the
 ;;; text. baseline-lines (the text split with get-line, one string
 ;;; port per line) is kept as a second row. Ratios are to the first.
+;;; lint is Lint on the vcore already read; check-lint is read, lint,
+;;; print and compare (what check --lint does).
 ;;; Also: the retained heap of a read (a full collect with the vcore
-;;; held, then bytes-allocated), the size of the text, and the peak RSS
-;;; of the run (VmHWM).
+;;; held, then bytes-allocated), the same after lint and check-lint,
+;;; the size of the text, and the peak RSS of the run (VmHWM).
 (import (chezscheme)
         (vhc std)
         (vhc core read)
+        (vhc core lint)
         (vhc core print))
 
 (define path
@@ -113,6 +116,23 @@
 (define (intern-off thunk)
   (parameterize ([current-intern-names? #f]) (thunk)))
 
+;; Lint on the vcore that is already read. Diags must be empty.
+(define (lint-text)
+  (let ([diags (lint-vcore path the-vcore)])
+    (unless (null? diags) (error 'run "the file does not lint" (car diags)))
+    diags))
+
+;; What bin/vhc-core check --lint does: read, lint, print and compare.
+(define (check-lint)
+  (let ([v (read-text)])
+    (let ([diags (lint-vcore path v)])
+      (unless (null? diags) (error 'run "the file does not lint" (car diags))))
+    (print-compare v)))
+
+;; Heap kept after a lint, and after a check-lint (the result is held).
+(define retained-lint (retained lint-text))
+(define retained-check-lint (retained check-lint))
+
 (define cases
   (list
    (cons 'baseline baseline)
@@ -122,7 +142,9 @@
    (cons 'print (lambda () (vcore->string the-vcore)))
    (cons 'print-lines (lambda () (for-each-vcore-line (lambda (l) l) the-vcore)))
    (cons 'check (lambda () (print-compare (read-text))))
-   (cons 'check-no-intern (lambda () (intern-off (lambda () (print-compare (read-text))))))))
+   (cons 'check-no-intern (lambda () (intern-off (lambda () (print-compare (read-text))))))
+   (cons 'lint lint-text)
+   (cons 'check-lint check-lint)))
 
 (define results
   (map (lambda (c) (run-case (car c) (cdr c))) cases))
@@ -157,7 +179,15 @@
            (fmt (/ (cadr r) (cadr (car results))))
            (fmt (/ (cadddr r) (cadddr (car results))))))
  results)
+(let ([base (assq 'read-intern results)]
+      [lint (assq 'lint results)])
+  (printf "lint / read (intern on): time ~a, cpu ~a, alloc ~a\n"
+          (fmt (/ (cadr lint) (cadr base)))
+          (fmt (/ (caddr lint) (caddr base)))
+          (fmt (/ (cadddr lint) (cadddr base)))))
 (printf "text string: ~a MB (4 bytes per char)\n" (mb (* 4 (string-length text))))
 (printf "retained by the vcore: ~a MB with interning, ~a MB without\n"
         (mb retained-intern) (mb retained-no-intern))
+(printf "retained after lint: ~a MB, after check --lint: ~a MB\n"
+        (mb retained-lint) (mb retained-check-lint))
 (printf "peak RSS of this run (VmHWM): ~a MB\n" (vm-hwm))
