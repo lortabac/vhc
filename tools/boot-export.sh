@@ -2,8 +2,12 @@
 # Boot package export driver. One step per call.
 # Usage: boot-export.sh STEP
 #   genprim  build genprimopcode, make primops.txt, PrimopWrappers.hs
-#            and Prim.hs under BOOT_DIR/gen (D110). Later tasks add
-#            more steps here.
+#            and Prim.hs under BOOT_DIR/gen (D110).
+#   ghc-internal-configure  runs genprim, then copies ghc-internal to
+#            BOOT_DIR/pkg, writes its .cabal, adds fs.c/fs.h and the
+#            generated modules, compiles its Setup, makes BOOT_DIR/db
+#            with rts only and runs Setup configure (D173).
+#   Later tasks add more steps here.
 # Environment:
 #   BOOT_DIR  absolute dir for the export (default: build/boot here).
 #             No space, quote, colon or semicolon.
@@ -15,7 +19,14 @@
 # RSS if /usr/bin/time exists, else wall time), and the stamp
 # BOOT_DIR/stamps/STEP. The stamp holds a sha256 of a key: source id,
 # GHC version, ghc-internal unit id, this script, and extra args. Same
-# key and outputs in place: "STEP: up to date".
+# key and outputs in place: "STEP: up to date". A step that needs an
+# earlier one runs it first (its "up to date" or "running" shows too).
+# The stamp's second line is a run id (time and pid), so a rerun with
+# the same key still changes the stamp, and steps keyed on it run too.
+# In tree mode the key holds the tree's path, not its files: after
+# editing the tree, remove the stamps.
+# GHC_PACKAGE_PATH must not be set (Cabal refuses it).
+# Step names have "-". Their functions use "_" (step_ghc_internal_configure).
 # Make's boot-export runs boot-source first. This script needs
 # BOOT_DIR/src/.done, so it never gets the source itself.
 # Internal: "boot-export.sh --run STEP" runs the step body (so that
@@ -39,7 +50,7 @@ die() {
 
 # The steps. Each has a step_NAME and an outputs_NAME (files that must
 # exist and be non-empty for the stamp to count).
-steps="genprim"
+steps="genprim ghc-internal-configure"
 
 usage() {
   echo "usage: boot-export.sh STEP   (steps: $steps)" >&2
@@ -59,8 +70,18 @@ case " $steps " in
   *) echo "boot-export: unknown step $step" >&2; usage ;;
 esac
 
+# abs_tool NAME: NAME as an absolute path (a step cds, and Setup gets
+# the tools too). A bare name is looked up in PATH.
+abs_tool() {
+  case $1 in
+    /*) echo "$1" ;;
+    */*) echo "$PWD/$1" ;;
+    *) command -v "$1" || echo "$1" ;;
+  esac
+}
+
 # init: checks BOOT_DIR and GHC, finds the source dir. Sets B, S,
-# done_line and ghc_ver. Every step starts with it.
+# done_line, ghc_ver and ipid. Every step starts with it.
 init() {
   case $BOOT_DIR in
     /*) ;;
@@ -70,6 +91,9 @@ init() {
     *[\ \'\":\;]*) die "BOOT_DIR has a space, quote, colon or semicolon: $BOOT_DIR" ;;
   esac
   B=$BOOT_DIR
+  [ -z "${GHC_PACKAGE_PATH+x}" ] || die "unset GHC_PACKAGE_PATH first (Cabal refuses it)"
+  GHC=$(abs_tool "$GHC")
+  GHC_PKG=$(abs_tool "$GHC_PKG")
   # The compiler must be 9.14.1.
   ghc_ver=$("$GHC" --numeric-version 2>/dev/null) || die "cannot run $GHC"
   [ "$ghc_ver" = 9.14.1 ] || die "need GHC 9.14.1, $GHC is $ghc_ver"
@@ -81,17 +105,39 @@ init() {
     *) S=$B/src/ghc-9.14.1 ;;
   esac
   [ -d "$S" ] || die "source dir missing: $S"
+  # The installed ghc-internal id. The boot build uses it too (D173).
+  ipid=$("$GHC_PKG" --global field ghc-internal id --simple-output 2>/dev/null) || ipid=none
+  # Only x86_64-linux is tested (D173): warn, don't refuse.
+  if [ $run_mode = 0 ] && { [ "$(uname -m)" != x86_64 ] || [ "$(uname -s)" != Linux ]; }; then
+    echo "boot-export: warning: only x86_64-linux is tested, this is $(uname -m)-$(uname -s)" >&2
+  fi
+}
+
+# check_ipid: ghc-internal's id must be one line, 9.1401.0 (9.14.1).
+check_ipid() {
+  case $ipid in
+    *'
+'*) die "more than one ghc-internal in the global DB: $ipid" ;;
+    ghc-internal-9.1401.0-*) ;;
+    *) die "unexpected ghc-internal id: $ipid" ;;
+  esac
+}
+
+# find_gdb: sets GDB, the global package DB dir, and checks it has the
+# rts conf (the name is fixed by 9.14.1).
+find_gdb() {
+  GDB=$("$GHC" --print-global-package-db) || die "cannot run $GHC --print-global-package-db"
+  [ -s "$GDB/rts-1.0.3.conf" ] || die "no rts-1.0.3.conf in $GDB"
 }
 
 # stamp_key EXTRA...: what a stamp must match, as a sha256. The parts:
 # source id, GHC version, ghc-internal unit id, this script, and the
 # extra args (later steps pass earlier stamps and the plugin .so sha).
 stamp_key() {
-  unit=$("$GHC_PKG" field ghc-internal id --simple-output 2>/dev/null) || unit=none
   {
     echo "$done_line"
     echo "$ghc_ver"
-    echo "$unit"
+    echo "$ipid"
     sha256sum < "$here/boot-export.sh"
     for e in "$@"; do
       echo "$e"
@@ -135,20 +181,119 @@ step_genprim() {
     < "$g/primops.txt" > "$g/Prim.hs"
 }
 
+# write_cabal IN OUT: writes the .cabal from .cabal.in, with THC's
+# substitutions (THC/Driver/Wired.hs:551-553). No @Name@ may be left.
+# Autoconf names are capitalised. Lower case @x@ (Haddock @base@) and
+# the e-mail stay.
+write_cabal() {
+  sed -e 's/@ProjectVersionForLib@/9.1401/g' \
+    -e 's/@ProjectVersionMunged@/9.14.1/g' \
+    -e 's/@ProjectVersion@/9.14.1/g' \
+    -e 's/@SourceRoot@/./g' \
+    -e 's/@Suffix@//g' "$1" > "$2" || { echo "failed: sed on $1"; exit 1; }
+  if grep -nE '@[A-Z][A-Za-z0-9_]*@' "$2"; then
+    echo "failed: $2 still has the @Name@ above"
+    exit 1
+  fi
+}
+
+# ghc-internal-configure: after THC (THC/Driver/Wired.hs:540-600), but
+# with our own package DB (D173). Cabal runs ./configure from
+# dist/ghc-internal/build, so configure's outputs (config.log,
+# ghc-internal.buildinfo, include/*.h) land there, not in pkg/.
+# They are this machine's: they follow its libc and kernel headers
+# (EFTYPE is 134 here, -1 in the installed GHC). The stamp does not
+# cover those headers, only gcc's version.
+outputs_ghc_internal_configure() {
+  p=$B/pkg/ghc-internal
+  d=$B/dist/ghc-internal
+  echo "$B/setup/ghc-internal/Setup"
+  echo "$p/ghc-internal.cabal"
+  echo "$p/cbits/fs.c"
+  echo "$p/include/fs.h"
+  echo "$p/src/GHC/Internal/PrimopWrappers.hs"
+  echo "$p/src/GHC/Internal/Prim.hs"
+  echo "$B/db/rts-1.0.3.conf"
+  echo "$B/db/package.cache"
+  echo "$d/setup-config"
+  echo "$d/build/config.log"
+  echo "$d/build/ghc-internal.buildinfo"
+  echo "$d/build/include/HsBaseConfig.h"
+  echo "$d/build/include/EventConfig.h"
+}
+step_ghc_internal_configure() {
+  p=$B/pkg/ghc-internal
+  d=$B/dist/ghc-internal
+  su=$B/setup/ghc-internal
+  # Cabal adds the environment's CFLAGS and CXXFLAGS to configure's, an
+  # outer CC or LDFLAGS would leak in too, and configure runs $CPP.
+  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE
+  # db/ starts again too: all that is registered later depends on this.
+  # This removes later steps' work (dist/ghc-internal, db/), so they
+  # must key on this step's stamp, which changes on every run.
+  must rm -rf "$p" "$d" "$su" "$B/db"
+  must mkdir -p "$B/pkg"
+  must cp -R "$S/libraries/ghc-internal" "$p"
+  # The source tree may be read only.
+  must chmod -R u+w "$p"
+  write_cabal "$p/ghc-internal.cabal.in" "$p/ghc-internal.cabal"
+  # Same check as THC (Wired.hs:557): the version is the installed one.
+  v=$(sed -n 's/^version:[[:space:]]*//p' "$p/ghc-internal.cabal")
+  iv=$("$GHC_PKG" --global field ghc-internal version --simple-output)
+  [ "$v" = "$iv" ] || { echo "failed: .cabal version $v, installed $iv"; exit 1; }
+  # GHC's top-level configure copies these in (Wired.hs:560-564).
+  must cp "$S/utils/fs/fs.c" "$p/cbits/fs.c"
+  must cp "$S/utils/fs/fs.h" "$p/include/fs.h"
+  # The two autogen-modules, from genprim.
+  must cp "$B/gen/PrimopWrappers.hs" "$B/gen/Prim.hs" "$p/src/GHC/Internal/"
+  # ghc-internal's own Setup.hs (autoconfUserHooks), against the
+  # global DB's Cabal. base and ghc-prim get setup/simple (T07).
+  must mkdir -p "$su/obj"
+  must "$GHC" -package-env - --make -package Cabal -outputdir "$su/obj" \
+    "$p/Setup.hs" -o "$su/Setup"
+  # Our DB: rts only, from the global DB, with ${pkgroot} made absolute
+  # (it would point at BOOT_DIR otherwise).
+  find_gdb
+  must "$GHC_PKG" init "$B/db"
+  sed "s|\${pkgroot}|$(dirname "$GDB")|g" "$GDB/rts-1.0.3.conf" \
+    > "$B/db/rts-1.0.3.conf" || { echo "failed: rts conf"; exit 1; }
+  if grep -q pkgroot "$B/db/rts-1.0.3.conf"; then
+    echo "failed: pkgroot left in $B/db/rts-1.0.3.conf"
+    exit 1
+  fi
+  must "$GHC_PKG" --package-db="$B/db" recache
+  l=$("$GHC_PKG" --package-db="$B/db" list --simple-output)
+  [ "$l" = rts-1.0.3 ] || { echo "failed: $B/db has: $l"; exit 1; }
+  # BOOT_DIR has no space (init), so the CPPFLAGS word is safe.
+  # configure includes "include/md5.h" from the build dir: it needs -I
+  # the package (THC's -I../../source).
+  cd "$p" || exit 1
+  must "$su/Setup" configure --builddir="$d" \
+    --with-compiler="$GHC" --with-hc-pkg="$GHC_PKG" \
+    --package-db=clear --package-db="$B/db" --ipid="$ipid" \
+    -f bignum-native --enable-optimization=2 \
+    --disable-shared --disable-library-profiling --disable-library-for-ghci \
+    --configure-option=CPPFLAGS=-I"$p"
+  # Cabal took our unit id (D173; THC checks the same, Wired.hs:592-597).
+  grep -q -F "$ipid" "$d/setup-config" \
+    || { echo "failed: $d/setup-config does not name $ipid"; exit 1; }
+}
+
 # run_step NAME EXTRA...: runs the step unless its stamp is current and
 # the outputs exist. Logs to logs/NAME.log, time to logs/NAME.time. The
 # stamp is written only on success. A failed run removes the stamp and
 # the old .time.
 run_step() {
   name=$1
+  fn=$(printf %s "$name" | tr - _)
   shift
   key=$(stamp_key "$@")
   ok=1
-  for o in $("outputs_$name"); do
+  for o in $("outputs_$fn"); do
     [ -s "$o" ] || ok=0
   done
   if [ $ok = 1 ] && [ -f "$B/stamps/$name" ] \
-     && [ "$(cat "$B/stamps/$name")" = "$key" ]; then
+     && [ "$(head -n 1 "$B/stamps/$name")" = "$key" ]; then
     echo "$name: up to date"
     return 0
   fi
@@ -166,7 +311,7 @@ run_step() {
   st=$?
   if [ $st -eq 0 ]; then
     [ -s "$B/logs/$name.time" ] || echo "wall $(($(date +%s) - t0)) s" > "$B/logs/$name.time"
-    echo "$key" > "$B/stamps/$name"
+    printf '%s\nrun %s %s\n' "$key" "$(date +%s)" "$$" > "$B/stamps/$name"
     echo "$name: done"
   else
     rm -f "$B/logs/$name.time"
@@ -178,10 +323,26 @@ run_step() {
 
 init
 if [ $run_mode = 1 ]; then
-  "step_$step"
+  "step_$(printf %s "$step" | tr - _)"
   exit $?
 fi
 mkdir -p "$B/logs" "$B/stamps" || die "cannot create dirs in $B"
 case $step in
   genprim) run_step genprim ;;
+  ghc-internal-configure)
+    check_ipid
+    find_gdb
+    cabal_id=$("$GHC_PKG" --global field Cabal id --simple-output 2>/dev/null) || cabal_id=none
+    # The C compiler configure uses is GHC's, not PATH's gcc.
+    cc=$("$GHC" --info | sed -n 's/^.*("C compiler command","\(.*\)")$/\1/p')
+    [ -n "$cc" ] || die "no C compiler command in $GHC --info"
+    run_step genprim || exit 1
+    # The key adds: genprim's stamp, ghc --info (C compiler and its
+    # flags), the Cabal that Setup is built with, the rts conf, the C
+    # compiler's version.
+    run_step ghc-internal-configure "genprim $(cat "$B/stamps/genprim")" \
+      "info $("$GHC" --info | sha256sum)" "cabal $cabal_id" \
+      "rts $(sha256sum < "$GDB/rts-1.0.3.conf")" \
+      "cc $cc $("$cc" -dumpfullversion 2>/dev/null)"
+    ;;
 esac

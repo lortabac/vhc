@@ -11,12 +11,14 @@ CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
 BOOT_CHECK_TIMEOUT ?= 1800
 BOOT_TIMEOUT ?= 900
+# Per package step (configure, build with the plugin).
+BOOT_PKG_TIMEOUT ?= 3600
 VHC_GHC_SRC ?=
 export VHC_GHC_SRC
 
 # The boot package export lives in BOOT_DIR. It must be absolute and
 # have no space, quote, colon or semicolon (checked by boot-check,
-# boot-source and boot-genprim).
+# boot-source, boot-genprim and boot-configure).
 # make clean deletes it only when it is under build/ (the default). A
 # worktree can share the main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   reads, prints+compares and lints every .vcore under
@@ -33,6 +35,9 @@ export VHC_GHC_SRC
 #   make boot-genprim runs tools/boot-export.sh genprim. Helper:
 #                     boot-export will replace it. Needs boot-source
 #                     first. Not in ci.
+#   make boot-configure runs tools/boot-export.sh ghc-internal-configure
+#                     (genprim first, then ghc-internal's Setup
+#                     configure). Helper, like boot-genprim. Not in ci.
 BOOT_DIR ?= $(CURDIR)/build/boot
 define BOOT_DIR_CHECK
 case '$(BOOT_DIR)' in \
@@ -73,7 +78,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim boot-configure
 
 all: build
 
@@ -193,6 +198,12 @@ boot-genprim:
 	@$(BOOT_DIR_CHECK); \
 	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_TIMEOUT) \
 	  sh tools/boot-export.sh genprim
+
+# genprim, then ghc-internal copied to $(BOOT_DIR)/pkg and configured.
+boot-configure:
+	@$(BOOT_DIR_CHECK); \
+	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_PKG_TIMEOUT) \
+	  sh tools/boot-export.sh ghc-internal-configure
 
 clean:
 	rm -rf build
