@@ -1,6 +1,6 @@
-;;; tools/boot-export.sh genprim and ghc-internal-configure with a fake
-;;; ghc, ghc-pkg and Setup, and a fake source tree (no GHC 9.14.1 source
-;;; needed, no network).
+;;; tools/boot-export.sh genprim, ghc-internal-configure and
+;;; ghc-internal with a fake ghc, ghc-pkg and Setup, and a fake source
+;;; tree (no GHC 9.14.1 source needed, no network).
 ;;; genprim: runs, outputs, log, time and stamp. A second run is up to
 ;;; date. A missing output or a new source stamp runs it again. A wrong
 ;;; GHC, no boot-source stamp and an unknown step are refused. A failing
@@ -9,7 +9,18 @@
 ;;; args. Up to date the second time. A missing output runs it again and
 ;;; changes the stamp. Refused or failing: a left @Name@, a wrong .cabal
 ;;; version, a wrong ghc-internal id, GHC_PACKAGE_PATH set, a
-;;; setup-config without our id. CFLAGS and friends don't reach Setup.
+;;; setup-config without our id. CFLAGS and friends (LDFLAGS, GHCRTS)
+;;; don't reach Setup.
+;;; ghc-internal (fake plugin .so): Setup build's args, register in db/,
+;;; the counts. A stale store file goes. Up to date again, also with
+;;; another BOOT_JOBS. A new plugin or a missing .vcore runs it again
+;;; (not configure). A .error is fine. Fails: a module with no file, a
+;;; Prim.vcore, Prim not registered, a .vcore and a .error for one
+;;; module, an unregistered module's file, another registered id, an old
+;;; Base.o, a failing build (no stamp, no .time, not registered),
+;;; ghc-pkg check. The db/ reset removes other entries. No configure
+;;; stamp: both run. Refused: no plugin, a bad plugin path, a bad BOOT_JOBS, a
+;;; BOOT_DIR with a backslash. CFLAGS, LDFLAGS, GHCRTS don't reach Setup.
 ;;; The source tree is not written.
 (import (chezscheme) (tests harness) (tests unit-util))
 
@@ -62,14 +73,74 @@
 ;; it fails if CFLAGS, CXXFLAGS, CPPFLAGS, CPP or CC is set, writes its
 ;; cwd and args (one per line) to BUILDDIR/args and makes configure's
 ;; outputs. setup-config names the --ipid, or FAKE_SETUP_ID if set.
+;; As "X build ..." it checks the environment too (LDFLAGS and GHCRTS
+;; as well), writes cwd and args to BUILDDIR/build-args, Base.o and the
+;; .a, and a .vcore per module (GHC.Internal.Types, GHC.Internal.X) in
+;; OUT/ghc-internal, OUT from the -fplugin-library arg. FAKE_ERRORS
+;; modules get a .error, FAKE_SKIP ones nothing; FAKE_PRIM=1 writes
+;; GHC.Internal.Prim.vcore; FAKE_BUILD_FAIL fails. As "X register ..."
+;; it wants --inplace and --gen-pkg-config=F and writes the conf to F
+;; (exposed: FAKE_MODULES or GHC.Internal.Prim GHC.Internal.Types;
+;; hidden: GHC.Internal.X).
 ;; Else it is genprimopcode.
 (define fake-exe (abs-path (string-append work "/fake-exe.sh")))
 (call-with-output-file fake-exe
   (lambda (p)
     (display "#!/bin/sh
+# build and register: the same environment checks, and the id from
+# setup-config.
+if [ \"${1:-}\" = build ] || [ \"${1:-}\" = register ]; then
+  [ \"${GHC_ENVIRONMENT:-}\" = - ] || exit 3
+  for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC LDFLAGS GHCRTS; do
+    eval \"[ -z \\\"\\${$v+x}\\\" ]\" || { echo \"fake Setup: $v is set\"; exit 4; }
+  done
+  bd=; po=; f=; inp=0
+  for a in \"$@\"; do
+    case $a in
+      --builddir=*) bd=${a#--builddir=} ;;
+      --ghc-option=-fplugin-library=*) po=$a ;;
+      --gen-pkg-config=*) f=${a#--gen-pkg-config=} ;;
+      --inplace) inp=1 ;;
+    esac
+  done
+  id=$(sed 's/^config //' \"$bd/setup-config\") || exit 1
+fi
+if [ \"${1:-}\" = build ]; then
+  { pwd; for a in \"$@\"; do echo \"$a\"; done; } > \"$bd/build-args\"
+  [ -z \"${FAKE_BUILD_FAIL:-}\" ] || { echo 'fake build: boom'; exit 1; }
+  out=$(printf '%s\\n' \"$po\" | sed -n 's/.*;\\[\"\\([^\"]*\\)\".*/\\1/p')
+  [ -n \"$out\" ] || { echo 'fake build: no OUT'; exit 5; }
+  mkdir -p \"$bd/build/GHC/Internal\" \"$out/ghc-internal\" || exit 1
+  # FAKE_NO_OBJ: Base.o and the .a are not written again.
+  if [ -z \"${FAKE_NO_OBJ:-}\" ]; then
+    echo o > \"$bd/build/GHC/Internal/Base.o\"
+    echo a > \"$bd/build/libHS$id.a\"
+  fi
+  for m in GHC.Internal.Types GHC.Internal.X; do
+    case \" ${FAKE_SKIP:-} \" in *\" $m \"*) continue ;; esac
+    case \" ${FAKE_ERRORS:-} \" in
+      *\" $m \"*) echo \"vhc-export: $m: fake error\" > \"$out/ghc-internal/$m.error\" ;;
+      *) printf '(header \"ghc-internal\" \"%s\")\\n(spec x)\\n' \"$m\" > \"$out/ghc-internal/$m.vcore\" ;;
+    esac
+  done
+  [ -z \"${FAKE_PRIM:-}\" ] || echo x > \"$out/ghc-internal/GHC.Internal.Prim.vcore\"
+  # FAKE_BOTH: a .error next to Types.vcore. FAKE_EXTRA: an unregistered
+  # module's .vcore.
+  [ -z \"${FAKE_BOTH:-}\" ] || echo e > \"$out/ghc-internal/GHC.Internal.Types.error\"
+  [ -z \"${FAKE_EXTRA:-}\" ] || echo v > \"$out/ghc-internal/GHC.Internal.Extra.vcore\"
+  exit 0
+fi
+if [ \"${1:-}\" = register ]; then
+  [ $inp = 1 ] && [ -n \"$f\" ] || { echo 'fake register: want --inplace --gen-pkg-config=F'; exit 6; }
+  set -- ${FAKE_MODULES:-GHC.Internal.Prim GHC.Internal.Types}
+  { echo \"id: ${FAKE_REG_ID:-$id}\"; echo \"exposed-modules: $1\"; shift
+    for m in \"$@\"; do echo \"    $m\"; done
+    echo \"hidden-modules: GHC.Internal.X\"; } > \"$f\"
+  exit 0
+fi
 if [ \"${1:-}\" = configure ]; then
   [ \"${GHC_ENVIRONMENT:-}\" = - ] || exit 3
-  for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC; do
+  for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC LDFLAGS GHCRTS; do
     eval \"[ -z \\\"\\${$v+x}\\\" ]\" || { echo \"fake Setup: $v is set\"; exit 4; }
   done
   bd=; id=
@@ -131,7 +202,11 @@ fi
 ") p))
   'replace)
 
-;; The fake ghc-pkg: the global fields, init, recache and list.
+;; The fake ghc-pkg: the global fields, init, recache and list. With
+;; --global-package-db=DB --no-user-package-db (DB alone): register F
+;; (fails if DB has the id already, as the real one), check (exits
+;; FAKE_CHECK) and field ghc-internal id, exposed-modules or
+;; hidden-modules (a value may go on over indented lines).
 (define fake-pkg (abs-path (string-append work "/fake-ghc-pkg.sh")))
 (call-with-output-file fake-pkg
   (lambda (p)
@@ -144,7 +219,24 @@ case \"$*\" in
   '--global field Cabal id --simple-output') echo Cabal-3.16.0.0-x ;;
   'init '*) mkdir \"$2\" ;;
   --package-db=*' recache') echo cache > \"${1#--package-db=}/package.cache\" ;;
-  --package-db=*' list --simple-output') echo rts-1.0.3 ;;
+  --global-package-db=*' --no-user-package-db '*)
+    db=${1#--global-package-db=}
+    shift 2
+    case \"$*\" in
+      'register '*)
+        id=$(sed -n 's/^id: //p' \"$2\")
+        [ ! -e \"$db/$id.conf\" ] || { echo \"fake ghc-pkg: $id already exists\" >&2; exit 1; }
+        cp \"$2\" \"$db/$id.conf\" ;;
+      check) exit \"${FAKE_CHECK:-0}\" ;;
+      'list --simple-output')
+        for c in \"$db\"/*.conf; do b=${c##*/}; echo \"${b%.conf}\"; done ;;
+      'field ghc-internal '*' --simple-output')
+        awk -v f=\"$3\" '/^[a-z-]+:/ { on = (index($0, f \":\") == 1)
+                                     if (on) { sub(/^[^:]*:[ ]*/, \"\"); print }
+                                     next }
+                       on { sub(/^[ ]*/, \"\"); print }' \"$db\"/ghc-internal-*.conf ;;
+      *) echo \"fake ghc-pkg: $*\" >&2; exit 1 ;;
+    esac ;;
   *) echo \"fake ghc-pkg: $*\" >&2; exit 1 ;;
 esac
 " p))
@@ -328,7 +420,8 @@ esac
 (setup! (string-append "rm " stamp))
 (let-values ([(status out err)
               (run-export "ghc-internal-configure"
-                          "CFLAGS=x CXXFLAGS=x CPPFLAGS=x CPP=x CC=x")])
+                          (string-append "CFLAGS=x CXXFLAGS=x CPPFLAGS=x CPP=x CC=x"
+                                         " LDFLAGS=x GHCRTS=x"))])
   (check-equal! "CFLAGS set: status 0" 0 status)
   (check! "CFLAGS set: runs" (contains? out "ghc-internal-configure: running")))
 
@@ -381,3 +474,196 @@ esac
   (check-equal! "GHC_PACKAGE_PATH: status 1" 1 status)
   (check! "GHC_PACKAGE_PATH: message" (contains? err "GHC_PACKAGE_PATH"))
   (check! "GHC_PACKAGE_PATH: nothing ran" (not (contains? out "running"))))
+
+;;; ghc-internal
+
+(define gi-stamp (in-boot "stamps/ghc-internal"))
+(define gi-log (in-boot "logs/ghc-internal.log"))
+(define store (in-boot "core/ghc-internal"))
+(define (in-store m) (string-append store "/" m))
+(define gi-conf (in-boot "db/ghc-internal-9.1401.0-20f5.conf"))
+(define plugin (abs-path (string-append work "/fake-plugin.so")))
+(define (plugin! text)
+  (call-with-output-file plugin (lambda (p) (display text p) (newline p)) 'replace))
+(plugin! "v1")
+
+;; Runs the ghc-internal step with the fake plugin. ENV comes after, so
+;; it can set VHC_PLUGIN again.
+(define (run-gi env)
+  (run-export "ghc-internal" (string-append "VHC_PLUGIN=" plugin " " env)))
+
+;; Removes the step's stamp, so the next run runs it.
+(define (rm-gi-stamp!) (setup! (string-append "rm -f " gi-stamp)))
+
+(let-values ([(status out err) (run-gi "BOOT_JOBS=3")])
+  (check-equal! "gi: status 0" 0 status)
+  (check! "gi: configure first" (contains? out "ghc-internal-configure: "))
+  (check! "gi: says running" (contains? out "ghc-internal: running")))
+(let ([args (slurp (in-boot "dist/ghc-internal/build-args"))])
+  (check! "gi: cwd is the package" (starts-with? args (string-append pkg "\n")))
+  (for-each
+   (lambda (a)
+     (check! (string-append "gi: arg " a) (contains? args (string-append "\n" a "\n"))))
+   (list "build"
+         (string-append "--builddir=" boot "/dist/ghc-internal")
+         "-j3"
+         (string-append "--ghc-option=-fplugin-library=" plugin
+                        ";vhc-export;VHC.Export.Plugin;[\"" boot
+                        "/core\",\"externals\",\"keep-going\"]")
+         "--ghc-option=-fplugin-trustworthy")))
+(check! "gi: registered" (contains? (slurp gi-conf) "id: ghc-internal-9.1401.0-20f5"))
+(check! "gi: Types.vcore" (file-exists? (in-store "GHC.Internal.Types.vcore")))
+(check! "gi: log has the counts"
+        (contains? (slurp gi-log) "modules: 2 (vcore 2, error 0)"))
+(check! "gi: log has the spec count" (contains? (slurp gi-log) "spec: 2"))
+(check! "gi: stamp" (file-exists? gi-stamp))
+(check! "gi: time" (contains? (slurp (in-boot "logs/ghc-internal.time")) "wall"))
+(check-equal! "gi: tree untouched" before (let-values ([(s o e) (tree-files)]) o))
+
+;; A stale file in the store goes.
+(setup! (string-append "echo old > " (in-store "Old.vcore")))
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi stale: status 0" 0 status))
+(check! "gi stale: gone" (not (file-exists? (in-store "Old.vcore"))))
+
+;; Up to date, also with another BOOT_JOBS (not in the key).
+(let-values ([(status out err) (run-gi "")])
+  (check! "gi again: up to date" (contains? out "ghc-internal: up to date")))
+(let-values ([(status out err) (run-gi "BOOT_JOBS=5")])
+  (check! "gi BOOT_JOBS: up to date" (contains? out "ghc-internal: up to date")))
+
+;; A new plugin runs the step, not configure. The register in db/ must
+;; not find the old entry.
+(plugin! "v2")
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi new plugin: status 0" 0 status)
+  (check! "gi new plugin: configure up to date"
+          (contains? out "ghc-internal-configure: up to date"))
+  (check! "gi new plugin: runs" (contains? out "ghc-internal: running")))
+
+;; A missing .vcore runs it again.
+(setup! (string-append "rm " (in-store "GHC.Internal.X.vcore")))
+(let-values ([(status out err) (run-gi "")])
+  (check! "gi output gone: runs" (contains? out "ghc-internal: running"))
+  (check! "gi output gone: back" (file-exists? (in-store "GHC.Internal.X.vcore"))))
+
+;; A plugin error (keep-going) is fine: .error instead of .vcore.
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "FAKE_ERRORS=GHC.Internal.X")])
+  (check-equal! "gi .error: status 0" 0 status))
+(check! "gi .error: there" (file-exists? (in-store "GHC.Internal.X.error")))
+(check! "gi .error: no .vcore" (not (file-exists? (in-store "GHC.Internal.X.vcore"))))
+(check! "gi .error: counted" (contains? (slurp gi-log) "(vcore 1, error 1)"))
+(let-values ([(status out err) (run-gi "")])
+  (check! "gi .error: up to date" (contains? out "ghc-internal: up to date")))
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi after .error: status 0" 0 status))
+(check! "gi after .error: .error gone"
+        (not (file-exists? (in-store "GHC.Internal.X.error"))))
+
+;; A registered module with no file: fails, the log names it.
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "FAKE_SKIP=GHC.Internal.X")])
+  (check-equal! "gi skip: status 1" 1 status)
+  (check! "gi skip: log names it" (contains? (slurp gi-log) "GHC.Internal.X"))
+  (check! "gi skip: no stamp" (not (file-exists? gi-stamp))))
+
+;; A GHC.Internal.Prim.vcore: fails.
+(let-values ([(status out err) (run-gi "FAKE_PRIM=1")])
+  (check-equal! "gi Prim: status 1" 1 status)
+  (check! "gi Prim: log names it" (contains? (slurp gi-log) "GHC.Internal.Prim.vcore")))
+
+;; GHC.Internal.Prim not registered: fails.
+(let-values ([(status out err) (run-gi "FAKE_MODULES=GHC.Internal.Types")])
+  (check-equal! "gi no Prim: status 1" 1 status)
+  (check! "gi no Prim: log says so"
+          (contains? (slurp gi-log) "GHC.Internal.Prim is registered 0 times")))
+
+;; Both a .vcore and a .error for one module: fails.
+(let-values ([(status out err) (run-gi "FAKE_BOTH=1")])
+  (check-equal! "gi both: status 1" 1 status)
+  (check! "gi both: log says so" (contains? (slurp gi-log) "both .vcore and .error")))
+
+;; A file for a module that is not registered: fails.
+(let-values ([(status out err) (run-gi "FAKE_EXTRA=1")])
+  (check-equal! "gi extra: status 1" 1 status)
+  (check! "gi extra: log names it"
+          (contains? (slurp gi-log) "not a registered module:\nGHC.Internal.Extra")))
+
+;; The registered id is not ours: fails.
+(let-values ([(status out err) (run-gi "FAKE_REG_ID=ghc-internal-9.1401.0-zzzz")])
+  (check-equal! "gi id: status 1" 1 status)
+  (check! "gi id: log says so"
+          (contains? (slurp gi-log) "registered id is ghc-internal-9.1401.0-zzzz")))
+
+;; Base.o left from an earlier build, not written again: fails. Made
+;; old first: the marker has a 1 s grain.
+(setup! (string-append "touch -t 200001010000 "
+                       (in-boot "dist/ghc-internal/build/GHC/Internal/Base.o")))
+(let-values ([(status out err) (run-gi "FAKE_NO_OBJ=1")])
+  (check-equal! "gi old Base.o: status 1" 1 status)
+  (check! "gi old Base.o: log says so"
+          (contains? (slurp gi-log) "Base.o is not newer than this build's start")))
+
+;; Another package's entry in db/ goes (later steps key on this stamp).
+(setup! (string-append "echo 'id: base-x' > " (in-boot "db/base-x.conf")))
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi db reset: status 0" 0 status))
+(check! "gi db reset: other entry gone"
+        (not (file-exists? (in-boot "db/base-x.conf"))))
+(check! "gi db reset: rts kept" (file-exists? (in-boot "db/rts-1.0.3.conf")))
+
+;; A failing build: no stamp, no .time, nothing registered.
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi good: status 0" 0 status))
+;; Up to date: build is not called, so FAKE_BUILD_FAIL does nothing.
+(let-values ([(status out err) (run-gi "FAKE_BUILD_FAIL=1")])
+  (check-equal! "gi up to date: build not called" 0 status))
+(check! "gi build fails: time there before"
+        (file-exists? (in-boot "logs/ghc-internal.time")))
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "FAKE_BUILD_FAIL=1")])
+  (check-equal! "gi build fails: status 1" 1 status)
+  (check! "gi build fails: says failed" (contains? err "ghc-internal: FAILED"))
+  (check! "gi build fails: log has the reason" (contains? (slurp gi-log) "boom")))
+(check! "gi build fails: no stamp" (not (file-exists? gi-stamp)))
+(check! "gi build fails: no time" (not (file-exists? (in-boot "logs/ghc-internal.time"))))
+(check! "gi build fails: not registered" (not (file-exists? gi-conf)))
+
+;; No configure stamp: both run.
+(setup! (string-append "rm " stamp))
+(let-values ([(status out err) (run-gi "")])
+  (check-equal! "gi configure gone: status 0" 0 status)
+  (check! "gi configure gone: configure runs"
+          (contains? out "ghc-internal-configure: running"))
+  (check! "gi configure gone: runs" (contains? out "ghc-internal: running")))
+
+;; Refused before anything runs: no plugin, a bad plugin path, a bad
+;; BOOT_JOBS, a BOOT_DIR with a backslash.
+(define (gi-refused! name env msg)
+  (let-values ([(status out err) (run-gi env)])
+    (check-equal! (string-append name ": status 1") 1 status)
+    (check! (string-append name ": message") (contains? err msg))
+    (check! (string-append name ": nothing ran") (not (contains? out "running")))))
+(gi-refused! "gi no plugin" (string-append "VHC_PLUGIN=" boot "/nope.so") "make plugin")
+(gi-refused! "gi plugin ;" "'VHC_PLUGIN=/x/a;b.so'" "semicolon")
+(gi-refused! "gi plugin relative" "VHC_PLUGIN=a.so" "absolute")
+(gi-refused! "gi BOOT_JOBS=x" "BOOT_JOBS=x" "BOOT_JOBS")
+(gi-refused! "gi BOOT_JOBS=0" "BOOT_JOBS=0" "BOOT_JOBS")
+(gi-refused! "gi BOOT_DIR backslash" "'BOOT_DIR=/a\\b'" "backslash")
+
+;; ghc-pkg check fails: the step fails.
+(rm-gi-stamp!)
+(let-values ([(status out err) (run-gi "FAKE_CHECK=1")])
+  (check-equal! "gi check fails: status 1" 1 status)
+  (check! "gi check fails: no stamp" (not (file-exists? gi-stamp))))
+
+;; CFLAGS and friends, LDFLAGS and GHCRTS don't reach build and
+;; register (the fake fails if they do).
+(let-values ([(status out err)
+              (run-gi "CFLAGS=x CXXFLAGS=x CPPFLAGS=x CPP=x CC=x LDFLAGS=x GHCRTS=x")])
+  (check-equal! "gi CFLAGS set: status 0" 0 status)
+  (check! "gi CFLAGS set: runs" (contains? out "ghc-internal: running")))
+(check-equal! "gi: tree still untouched" before (let-values ([(s o e) (tree-files)]) o))

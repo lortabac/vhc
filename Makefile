@@ -13,12 +13,15 @@ BOOT_CHECK_TIMEOUT ?= 1800
 BOOT_TIMEOUT ?= 900
 # Per package step (configure, build with the plugin).
 BOOT_PKG_TIMEOUT ?= 3600
+# Setup build -j for the boot packages.
+BOOT_JOBS ?= 8
 VHC_GHC_SRC ?=
 export VHC_GHC_SRC
 
 # The boot package export lives in BOOT_DIR. It must be absolute and
-# have no space, quote, colon or semicolon (checked by boot-check,
-# boot-source, boot-genprim and boot-configure).
+# have no space, quote, colon, semicolon or backslash (checked by
+# boot-check, boot-source, boot-genprim, boot-configure and
+# boot-ghc-internal).
 # make clean deletes it only when it is under build/ (the default). A
 # worktree can share the main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   reads, prints+compares and lints every .vcore under
@@ -38,6 +41,11 @@ export VHC_GHC_SRC
 #   make boot-configure runs tools/boot-export.sh ghc-internal-configure
 #                     (genprim first, then ghc-internal's Setup
 #                     configure). Helper, like boot-genprim. Not in ci.
+#   make boot-ghc-internal runs tools/boot-export.sh ghc-internal
+#                     (configure first, then Setup build with the plugin
+#                     into $(BOOT_DIR)/core/ghc-internal, register in
+#                     $(BOOT_DIR)/db, module check). BOOT_JOBS=N for -j.
+#                     Helper, like boot-genprim. Not in ci.
 BOOT_DIR ?= $(CURDIR)/build/boot
 define BOOT_DIR_CHECK
 case '$(BOOT_DIR)' in \
@@ -45,7 +53,7 @@ case '$(BOOT_DIR)' in \
   *) echo "error: BOOT_DIR must be absolute: $(BOOT_DIR)" >&2; exit 2;; \
 esac; \
 case '$(BOOT_DIR)' in \
-  *[\ \'\":\;]*) echo "error: BOOT_DIR has a space, quote, colon or semicolon" >&2; exit 2;; \
+  *[\ \'\":\;\\]*) echo "error: BOOT_DIR has a space, quote, colon, semicolon or backslash" >&2; exit 2;; \
 esac
 endef
 
@@ -78,7 +86,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim boot-configure
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim boot-configure boot-ghc-internal
 
 all: build
 
@@ -204,6 +212,14 @@ boot-configure:
 	@$(BOOT_DIR_CHECK); \
 	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_PKG_TIMEOUT) \
 	  sh tools/boot-export.sh ghc-internal-configure
+
+# configure, then ghc-internal built with the plugin and registered.
+# One BOOT_PKG_TIMEOUT covers it all.
+boot-ghc-internal: plugin
+	@$(BOOT_DIR_CHECK); \
+	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' BOOT_JOBS='$(BOOT_JOBS)' \
+	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
+	  $(TIMEOUT) $(BOOT_PKG_TIMEOUT) sh tools/boot-export.sh ghc-internal
 
 clean:
 	rm -rf build
