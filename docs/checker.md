@@ -143,6 +143,22 @@ schema).
   Lint and printer CLI (a launcher like `bin/vhc-check`, needs `make
   build`; its code, `(vhc core main)`, is in the checked set). See
   `tests/core/README.md`.
+- `make boot-check`: reads, prints, compares and lints every `.vcore`
+  under `$(BOOT_DIR)/core` (default `build/boot`; `BOOT_DIR` must be
+  absolute, with no space, quote, colon or semicolon), one file at a
+  time. `.error` files count as plugin errors. It prints a table per
+  unit (modules, MB, lines, ms per step, diags, errors) and writes
+  `$(BOOT_DIR)/check/modules.tsv` and `diags.txt`. The tool exits 0 all
+  ok, 1 a diag or an error, 2 a problem file (not UTF-8, no externals)
+  or a tool problem. Make turns any non-zero into its own failure, so
+  read the last line, `boot-check: status N`, or run
+  `tools/boot-check.ss` directly. Not in `make ci`. Needs the export.
+  The columns of `modules.tsv`: unit, module, bytes, lines, read ms,
+  print ms, lint ms, diag count, status. Status is `ok`, `diag`,
+  `problem` or `error`. An `error` row has the `.error` file's bytes
+  and lines and times 0: for per-line numbers use `ok` and `diag` rows
+  only. On exit 2 from the tool itself the output is partial. The code
+  is `tools/boot-check.ss` and `(vhc core boot-check)`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.

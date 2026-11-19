@@ -2,7 +2,7 @@
 ;;; them, checks them or lints them (spec §6.1). bin/vhc-core sets the
 ;;; library paths and calls main.
 (library (vhc core main)
-  (export main)
+  (export main not-canonical)
   (import (chezscheme)
           (vhc std)
           (vhc core read)

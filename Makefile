@@ -9,6 +9,21 @@ TEST_TIMEOUT ?= 600
 GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
+BOOT_CHECK_TIMEOUT ?= 1800
+
+# The boot package export lives in BOOT_DIR. It must be absolute and
+# have no space, quote, colon or semicolon (checked by boot-check).
+# make clean deletes it only when it is under build/ (the default). A
+# worktree can share the main checkout's with BOOT_DIR=/abs/path.
+#   make boot-check   reads, prints+compares and lints every .vcore under
+#                     $(BOOT_DIR)/core, one file at a time. Prints a table
+#                     per unit, writes $(BOOT_DIR)/check/modules.tsv and
+#                     diags.txt. The tool exits 0 all ok, 1 a diag or a
+#                     .error file, 2 a problem file or a tool problem.
+#                     Make fails on any non-zero (always as 2), so the
+#                     last line is "boot-check: status N" (the tool's
+#                     code). Not in ci.
+BOOT_DIR ?= $(CURDIR)/build/boot
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -39,7 +54,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check
 
 all: build
 
@@ -136,6 +151,21 @@ CORE_SIZE_OUT ?= build/spikes/core-size/big.vcore
 bench-core: build
 	$(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(SCHEME) --script spikes/core-size/gen-big.ss $(CORE_SIZE_OUT) $(CORE_SIZE_BYTES)
 	RUNS='$(RUNS)' $(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(CHEZ) --program spikes/core-size/run.ss $(CORE_SIZE_OUT)
+
+# Checks the boot Core under $(BOOT_DIR)/core. Not in ci.
+boot-check: build
+	@case '$(BOOT_DIR)' in \
+	  /*) ;; \
+	  *) echo "error: BOOT_DIR must be absolute: $(BOOT_DIR)" >&2; exit 2;; \
+	esac; \
+	case '$(BOOT_DIR)' in \
+	  *[\ \'\":\;]*) echo "error: BOOT_DIR has a space, quote, colon or semicolon" >&2; exit 2;; \
+	esac; \
+	st=0; \
+	$(TIMEOUT) $(BOOT_CHECK_TIMEOUT) $(CHEZ) --program tools/boot-check.ss \
+	  '$(BOOT_DIR)/core' '$(BOOT_DIR)/check' || st=$$?; \
+	echo "boot-check: status $$st"; \
+	exit $$st
 
 clean:
 	rm -rf build
