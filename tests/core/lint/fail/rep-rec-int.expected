@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-rec-int.vcore:18:183: error: rec binder (l "u" 0) has rep int, wants lifted

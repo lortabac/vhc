@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-let-lambda.vcore:19:181: error: let binder (l "u" 0) of rep int is bound to a lambda

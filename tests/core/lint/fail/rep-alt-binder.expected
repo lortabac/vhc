@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-alt-binder.vcore:24:585: error: binder 1 of acon (e "main" "M" "C:C") has rep int, its REPARG has rep lifted

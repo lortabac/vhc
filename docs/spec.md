@@ -87,7 +87,7 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > `abstract` DECL form, D170, D167 amended, §14 item 20 closed),
 > 2026-11-18 (Lint 1 made precise, D171, D159 amended; vhc-core lint;
 > Lint 1's scope rules), 2026-11-18 (Lint 1's arity and case rules;
-> case and `let` binders, D171).
+> case and `let` binders, D171), 2026-11-19 (Lint 1's rep rules).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2905,16 +2905,32 @@ violations (at most 20 per file, below) of:
    is skipped when that one fails; an `acon` that names nothing is
    item 1's mistake. A wrong case binder is reported at its first
    alternative only.
-3. **Representations.** Every `id` has a rep. A literal's rep is
-   `num`'s `REP`; `word` for `char`; `addr` for `string`, `nulladdr`
-   and `label`; `unlifted` for `bignat`. An `alit`'s literal has the
-   case binder's rep. The `id` binders of an alternative have the reps
-   of their `REPARG`s, in order. The case binder's rep equals the
-   scrutinee's rep when the scrutinee is a `var` or a `lit`. The
-   binders of a `rec` are `lifted`. A `nonrec` binder of unlifted rep
-   binds a `let` whose right-hand side is not a `lam` of value binders
-   (the let/app invariant's shape; its evaluation is Lint 2). `zero`
-   binders are allowed anywhere (D29).
+3. **Representations.** Every `id` has a rep (the schema has no `id`
+   without one). A literal's rep is `num`'s `REP`; `word` for `char`;
+   `addr` for `string`, `nulladdr` and `label`; `unlifted` for
+   `bignat`. An `alit`'s literal has the case binder's rep. The `id`
+   binders of a `data` or `class` alternative have the reps of their
+   `REPARG`s, in order. The case binder's rep equals the scrutinee's
+   when the scrutinee is a `var` or a `lit`. A `var` of an own worker
+   has the rep `lifted` if its `CON` has a `REPARG`; else the rep
+   comes from the declaration's KIND (`TYPE` or `CONSTRAINT` of
+   `BoxedRep Lifted` is `lifted`, of `BoxedRep Unlifted` is
+   `unlifted`). For any other KIND the rep is unknown and the case
+   binder check is skipped. The binders of a `rec`, top-level or
+   local, are `lifted`. GHC also allows an unlifted `rec` join point
+   and a top-level `rec` bound to an `Addr#` string; neither occurs
+   in desugared Core, which is what the plugin exports. A local `nonrec` binder whose rep is neither `lifted` nor
+   `zero` is not bound to a `lam` with an `id` binder (the let/app
+   invariant's shape; its evaluation is Lint 2). `zero` binders (D29)
+   are exempt from these two rules and allowed anywhere.
+
+   As in item 2, each mistake is reported once. The `REPARG` reps are
+   checked only when the alternative's binders are right, and a
+   literal's rep only when its case binder may have an `alit`. A case
+   binder whose rep is not the scrutinee's is reported there only, not
+   again at its `alit`s. When the scrutinee is not a `var` or a `lit`,
+   a literal whose rep is not the case binder's is reported at the
+   first such `alit` only.
 
 Not checked (Lint 2, M5): the types of arguments, results, scrutinees
 and alternatives; coercion endpoints (Lint 3, M7); multiplicities;

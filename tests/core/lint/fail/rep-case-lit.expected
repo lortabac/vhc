@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-case-lit.vcore:16:190: error: case binder of rep word, scrutinee of rep int

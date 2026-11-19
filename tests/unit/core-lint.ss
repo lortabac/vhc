@@ -1,8 +1,8 @@
 ;;; Tests for (vhc core lint), in-process: every golden reads and
 ;;; lints with no diag; on every golden, the entry lines and the paths
 ;;; of every NAME the walk meets; the worker hooks; the diag cap and
-;;; order; own names; scoping, arity and case cases that the fixtures
-;;; don't cover.
+;;; order; own names; scoping, arity, case and rep cases that the
+;;; fixtures don't cover.
 (import (chezscheme) (tests harness) (tests unit-util) (tests core-util)
         (vhc match)
         (vhc core read)
@@ -1162,6 +1162,242 @@
 (check-equal! "A7: an alit on a zero rep"
               (g-diag case-base "alit on a case binder of rep zero")
               (lits-lint "zero" '("(num int 1)")))
+
+;;; Reps (R1 to R5)
+
+;; The labels are those of Note [Reps]. Base: the pass fixture
+;; rep.vcore.
+
+(define rep-base (base-of "rep"))
+
+;; \(x0 :: Int#, rep) -> case x0 of w1 :: Int#, brep { alts }, as g.
+(define (scrut-lint rep brep alts)
+  (g-base-lint case-base lits-type
+               (cat "(lam ((id " x0 " " prim-int-hash " " rep " #f)) (case (var " x0
+                    ") (id " (l-name "w" 1) " " prim-int-hash " " brep " #f) " int-type
+                    " (" alts ")))")))
+
+(define default-alt (cat "(alt default () " one ")"))
+
+(define (var-of name) (cat "(var " name ")"))
+
+(define (alit-alt lit) (cat " (alt (alit " lit ") () " one ")"))
+
+(check-equal! "R3: a local var scrutinee"
+              (g-diag case-base "case binder of rep word, scrutinee of rep int")
+              (scrut-lint "int" "word" default-alt))
+
+(check-equal! "R3: a local var scrutinee, twin" '()
+              (scrut-lint "word" "word" default-alt))
+
+;; One mistake, one diag: once R3 reports the binder, A7 and R1 skip
+;; its alits.
+(check-equal! "R3: then no R1"
+              (g-diag case-base "case binder of rep word, scrutinee of rep int")
+              (scrut-lint "int" "word" (cat default-alt (alit-alt "(num int 1)")
+                                            (alit-alt "(num int 2)"))))
+
+(check-equal! "R3: then no A7"
+              (g-diag case-base "case binder of rep lifted, scrutinee of rep int")
+              (scrut-lint "int" "lifted" (cat default-alt (alit-alt "(num int 1)"))))
+
+(check-equal! "R3: then the order is still checked"
+              (append (g-diag case-base "case binder of rep word, scrutinee of rep int")
+                      not-after)
+              (scrut-lint "int" "word" (cat default-alt (alit-alt "(num int 2)")
+                                            (alit-alt "(num int 1)"))))
+
+(check-equal! "R1: after R3, one diag per wrong alit"
+              (append (g-diag case-base "literal of rep word, case binder of rep int")
+                      (g-diag case-base "literal of rep int8, case binder of rep int"))
+              (scrut-lint "int" "int" (cat default-alt (alit-alt "(char 65)")
+                                           (alit-alt "(num int8 1)"))))
+
+;; As scrut-lint, but the scrutinee is a cast, so R3 does not check
+;; the binder.
+(define (cast-scrut-lint brep alts)
+  (g-base-lint case-base lits-type
+               (cat "(lam ((id " x0 " " prim-int-hash " int #f)) (case (cast (var " x0
+                    ") (co nominal " prim-int-hash " " prim-int-hash ")) (id "
+                    (l-name "w" 1) " " prim-int-hash " " brep " #f) " int-type
+                    " (" alts ")))")))
+
+;; A wrong binder rep would fail R1 at every alit: one diag per case.
+(check-equal! "R1: without R3, once per case"
+              (g-diag case-base "literal of rep int, case binder of rep word")
+              (cast-scrut-lint "word" (cat default-alt (alit-alt "(num int 1)")
+                                           (alit-alt "(num int 2)"))))
+
+(check-equal! "R1: without R3, the order is still checked"
+              (append (g-diag case-base "literal of rep int, case binder of rep word")
+                      not-after)
+              (cast-scrut-lint "word" (cat default-alt (alit-alt "(num int 1)")
+                                           (alit-alt "(num int 3)")
+                                           (alit-alt "(num int 2)"))))
+
+(check-equal! "R1: without R3, twin" '()
+              (cast-scrut-lint "int" (cat default-alt (alit-alt "(num int 1)")
+                                          (alit-alt "(num int 2)"))))
+
+;; case lit of x0 :: Int#, rep { default -> one }, as g.
+(define (lit-scrut-lint lit rep)
+  (g-base-lint case-base int-type
+               (cat "(case (lit " lit ") (id " x0 " " prim-int-hash " " rep " #f) "
+                    int-type " (" default-alt "))")))
+
+(check-equal! "R3: a bignat is unlifted" '() (lit-scrut-lint "(bignat 1)" "unlifted"))
+
+(check-equal! "R3: a bignat is unlifted, not lifted"
+              (g-diag case-base "case binder of rep lifted, scrutinee of rep unlifted")
+              (lit-scrut-lint "(bignat 1)" "lifted"))
+
+(check-equal! "R3: a char is a word" '() (lit-scrut-lint "(char 65)" "word"))
+
+(check-equal! "R3: a label is an addr" '()
+              (lit-scrut-lint "(label \"a\" isdata)" "addr"))
+
+(check-equal! "R3: a tuple rep is not a sum rep"
+              (g-diag case-base
+                      "case binder of rep (sum lifted), scrutinee of rep (tuple lifted)")
+              (scrut-lint "(tuple lifted)" "(sum lifted)" default-alt))
+
+(check-equal! "R3: tuple reps, item by item"
+              (g-diag case-base (cat "case binder of rep (tuple lifted int), "
+                                     "scrutinee of rep (tuple lifted word)"))
+              (scrut-lint "(tuple lifted word)" "(tuple lifted int)" default-alt))
+
+(check-equal! "R3: tuple reps of two lengths"
+              (g-diag case-base (cat "case binder of rep (tuple lifted), "
+                                     "scrutinee of rep (tuple lifted lifted)"))
+              (scrut-lint "(tuple lifted lifted)" "(tuple lifted)" default-alt))
+
+(check-equal! "R3: equal tuple reps" '()
+              (scrut-lint "(tuple lifted (sum int word))" "(tuple lifted (sum int word))"
+                          default-alt))
+
+;; An own data V (l :: Levity) :: TYPE (BoxedRep l) = VA, after line 4:
+;; its worker's rep is unknown (gap 10).
+(define v-base
+  (insert-after
+   rep-base 4
+   (list (cat "(data " (m-name "V") " ((tcb (tybndr " (l-name "l" 0) " " lev-type
+              ") anon)) (tcon " (ghc "Prim" "TYPE") " (tprom " (ghc "Types" "BoxedRep")
+              " (tv " (l-name "l" 0) "))) ((con " (m-name "VA") " 1 () () () (tcon "
+              (m-name "V") " (tv " (l-name "l" 0) ")) " (m-name "VA") " () #f)))"))))
+
+(define (va-lint rep)
+  (g-base-lint v-base int-type
+               (cat "(case (var " (m-name "VA") ") (id " x0 " (tcon " (m-name "V")
+                    " (tprom " lifted-name ")) " rep " #f) " int-type " (" default-alt
+                    "))")))
+
+(check-equal! "R3: an own worker of unknown rep is skipped (gap 10)" '() (va-lint "int"))
+
+(check-equal! "R3: an own worker of unknown rep, lifted" '() (va-lint "lifted"))
+
+(check-equal! "R3: an app scrutinee is skipped" '()
+              (g-base-lint rep-base int-type
+                           (cat "(case (app (var " (ghc "Types" "I#") ")"
+                                " (lit (num int 1))) (id " x0 " " int-type " word #f) "
+                                int-type " (" default-alt "))")))
+
+;; A cobndr case binder has rep zero, so a var scrutinee of rep lifted
+;; is wrong. The diag is at the binder: it has no REP.
+(let ([rhs (cat "(lam ((id " x0 " " eqr-int " lifted #f)) (case (var " x0
+                ") (cobndr " c1 " " eqr-int ") " int-type " (" default-alt ")))")]
+      [type (cat "(arrow tt many " eqr-int " " int-type ")")])
+  (check-equal! "R3: a cobndr case binder, at the binder"
+                (g-diag-at eqr-base type rhs (cat "(cobndr " c1)
+                           "case binder of rep zero, scrutinee of rep lifted")
+                (lines-lint (append eqr-base (list (g-of type rhs))))))
+
+(check-equal! "R2: not after a failed A6"
+              (g-diag eqr-base (format "binder 1 of acon ~a is an id, wants a cobndr"
+                                       (m-name "MkH")))
+              (h-lint (cat "(id " c2 " " eqr-int " lifted #f)")))
+
+;; \(x0 :: C Int) -> case x0 of w1 { C:C x y -> one }, as g.
+(define (cc-lint rep-x rep-y)
+  (let ([c-int (cat "(tcon " (m-name "C") " " int-type ")")])
+    (g-base-lint case-base (cat "(arrow tt many " c-int " " int-type ")")
+                 (cat "(lam ((id " x0 " " c-int " lifted #f)) (case (var " x0 ") (id "
+                      (l-name "w" 1) " " c-int " lifted #f) " int-type " ((alt (acon "
+                      (m-name "C:C") ") ((id " (l-name "x" 2) " " int-type " " rep-x
+                      " #f) (id " (l-name "y" 3) " " int-type " " rep-y " #f)) " one
+                      "))))"))))
+
+(check-equal! "R2: each wrong binder"
+              (map (lambda (k)
+                     (car (g-diag case-base
+                                  (format "binder ~a of acon ~a has rep int, ~a" k
+                                          (m-name "C:C") "its REPARG has rep lifted"))))
+                   '(1 2))
+              (cc-lint "int" "int"))
+
+(check-equal! "R2: the second binder"
+              (g-diag case-base
+                      (format "binder 2 of acon ~a has rep word, ~a" (m-name "C:C")
+                              "its REPARG has rep lifted"))
+              (cc-lint "lifted" "word"))
+
+;; A prim acon has no REPARG: its binders' reps are not checked.
+(check-equal! "R2: none for a prim acon" '()
+              (g-base-lint case-base tuple2-fun
+                           (cat "(lam ((id " x0 " " tuple2-type " (tuple lifted lifted)"
+                                " #f)) (case (var " x0 ") (id " (l-name "w" 1) " "
+                                tuple2-type " (tuple lifted lifted) #f) " int-type
+                                " ((alt (acon " tuple2-name ") ((id " (l-name "a" 2) " "
+                                int-type " int #f) (id " (l-name "b" 3) " " int-type
+                                " word #f)) " one "))))")))
+
+;; A top-level rec of f, of rep rep, after rep.vcore (line 20).
+(define (top-rec-line rep)
+  (cat "(rec (def (id " (m-name "f") " " int-type " " rep " #f) " (var-of (m-name "f"))
+       "))"))
+
+(define (top-rec-lint rep) (lines-lint (append rep-base (list (top-rec-line rep)))))
+
+(check-equal! "R4: a top-level rec, at the REP"
+              (list (format "t:20:~a: error: rec binder ~a has rep int, wants lifted"
+                            (text-col (top-rec-line "int") "int #f") (m-name "f")))
+              (top-rec-lint "int"))
+
+(check-equal! "R4: a top-level rec, lifted" '() (top-rec-lint "lifted"))
+
+(check-equal! "R4: a top-level rec, zero" '() (top-rec-lint "zero"))
+
+(check-equal! "R4: a local rec of rep word"
+              (g-diag rep-base (format "rec binder ~a has rep word, wants lifted" x0))
+              (g-base-lint rep-base int-type
+                           (cat "(let (rec (def (id " x0 " " int-type " word #f) "
+                                (var-of x0) ")) " one ")")))
+
+;; let x0 :: rep = \bndrs -> one in one, as g.
+(define (let-lam-lint rep bndrs)
+  (g-base-lint rep-base int-type
+               (cat "(let (nonrec (id " x0 " " int-type " " rep " #f) (lam (" bndrs ") "
+                    one ")) " one ")")))
+
+(define a1-tybndr (cat "(tybndr " (l-name "a" 1) " " lifted-kind ")"))
+
+(check-equal! "R5: a lam of tybndrs only" '() (let-lam-lint "int" a1-tybndr))
+
+(check-equal! "R5: a tybndr, then an id"
+              (g-diag rep-base
+                      (format "let binder ~a of rep int is bound to a lambda" x0))
+              (let-lam-lint "int" (cat a1-tybndr " (id " (l-name "y" 2) " " int-type
+                                       " lifted #f)")))
+
+(check-equal! "R5: a lifted let" '()
+              (let-lam-lint "lifted"
+                            (cat "(id " (l-name "y" 1) " " int-type " lifted #f)")))
+
+;; R5 is for a local nonrec only (§6.1).
+(check-equal! "R5: not for a top-level nonrec" '()
+              (lines-lint (append rep-base
+                                  (list (cat "(nonrec (id " (m-name "f") " " int-to-int
+                                             " int #f) (lam ((id " x0 " " int-type
+                                             " lifted #f)) " (var-of x0) "))")))))
 
 ;;; X1
 

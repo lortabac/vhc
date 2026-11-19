@@ -123,10 +123,38 @@
   An alt that fails A5 or A7 has no key, and the one before it stays
   the one to compare with.
 
+  Two rep rules (Note [Reps]) are checked here too:
+  - R1: an alit's literal has the case binder's rep. It runs after A7,
+    and an alit that fails it has no key. When R3 did not check the
+    binder (the scrutinee is not a var or lit), a wrong binder rep
+    would fail R1 at every alit: then R1 is reported once per case;
+  - R2: the id binders of a data or class acon have their REPARGs'
+    reps. It runs only when A6 passed.
+
   One mistake, one diag. An acon that names nothing is S3's: A5 and
   A6 skip it. A bad case binder (a type that is no data type, an
   abstract tycon, a rep no literal has) is the binder's mistake, not
   the alt's: it is reported once per case, at the first acon or alit.
+  A case binder whose rep is not the scrutinee's (R3) is reported
+  already: A7 and R1 skip the alits.
+  |#
+
+  #| Note [Reps]
+
+  The rules of §6.1, Lint 1, item 3:
+  - R1, R2: in the alt checks (Note [Alternatives]);
+  - R3: the case binder's rep is the scrutinee's, when the scrutinee
+    is a var or a lit. A var's rep is its id's REP, or the values
+    table's rep for an e name. An own worker's rep may be unknown
+    (worker-rep, gap 10): then R3 is skipped;
+  - R4: a rec binder, top-level or local, is lifted. GHC also allows
+    an unlifted rec join point and a top-level rec bound to an Addr#
+    string. Neither occurs in desugared Core, which is what the
+    plugin exports;
+  - R5: a local nonrec binder that is not lifted is not bound to a lam
+    with an id binder.
+  zero binders (D29) are fine in R4 and R5 (gap 11). Reps are
+  compared with rep=?, by constructor.
   |#
 
   ;;; Tables
@@ -160,14 +188,17 @@
 
   ;; What check-alts! knows of the alts so far (Note [Alternatives]).
   ;; prev-tag and prev-lit: the key of the last data acon or alit, or
-  ;; none; prims: the names of the prim acons; acon-done? and
-  ;; alit-done?: the case binder was reported for an acon or an alit.
+  ;; none; prims: the names of the prim acons; acon-done?: the case
+  ;; binder was reported for an acon; rep-done?: its rep was reported
+  ;; (R3, A7, or R1 once per case); r1-once?: R1 is once per case, as
+  ;; R3 did not check the binder.
   (define-record-type alt-state
     (fields (mutable prev-tag)
             (mutable prev-lit)
             (mutable prims)
             (mutable acon-done?)
-            (mutable alit-done?))
+            (mutable rep-done?)
+            r1-once?)
     (sealed #t))
 
   ;; The state of one lint run. file: the path in the diags; unit and
@@ -982,18 +1013,15 @@
 
   ;; See Note [Alternatives].
 
-  ;; The alts of the case at rpath, whose binder is bndr. The reader
-  ;; makes it an id or a cobndr (D171); a cobndr has rep zero.
-  (define (check-alts! ctx place rpath bndr alts)
-    (match bndr
-      [(core:id _ type rep _) (check-alts-of! ctx place rpath type rep alts)]
-      [(core:tybndr _ _) (error 'check-alts! "a tybndr case binder")]
-      [(core:cobndr _ type) (check-alts-of! ctx place rpath type core:zero alts)]))
-
-  ;; type and rep: the case binder's.
-  (define (check-alts-of! ctx place rpath type rep alts)
-    (let ([st (make-alt-state none none '() #f #f)]
-          [ralts (cons 4 rpath)])
+  ;; The alts of the case at rpath, whose binder is bndr. want: the
+  ;; scrutinee's rep when R3 checks it, else none. If R3 reported, A7
+  ;; and R1 skip the alits.
+  (define (check-alts! ctx place rpath bndr want alts)
+    (let* ([type (case-bndr-type bndr)]
+           [rep (case-bndr-rep bndr)]
+           [r3-failed? (and want (not (rep=? rep want)))]
+           [st (make-alt-state none none '() #f r3-failed? (not want))]
+           [ralts (cons 4 rpath)])
       (fold-left (lambda (j x)
                    (check-alt! ctx place (cons j ralts) st type rep j x)
                    (+ j 1))
@@ -1036,18 +1064,37 @@
   (define (not-after! ctx place rcon)
     (report! ctx place rcon "alternative is not after the one before it"))
 
-  ;; A7 and the order of an alit at rcon.
+  ;; A7, R1 and the order of an alit at rcon. rep: the case binder's.
+  ;; Once the binder's rep is reported, A7 and R1 are skipped
+  ;; (Note [Alternatives]).
   (define (check-alit! ctx place rcon st rep lit)
     (cond
-      [(alit-rep? rep)
+      [(not (alit-rep? rep))
+       (unless (alt-state-rep-done? st)
+         (report! ctx place rcon
+                  (format "alit on a case binder of rep ~a" (rep-text rep)))
+         (alt-state-rep-done?-set! st #t))]
+      [(or (alt-state-rep-done? st) (rep=? (literal-rep lit) rep))
        (let ([prev (alt-state-prev-lit st)])
          (when (and prev (not (literal<? prev lit)))
            (not-after! ctx place rcon))
          (alt-state-prev-lit-set! st (some lit)))]
-      [(alt-state-alit-done? st) (void)]
       [else
-       (report! ctx place rcon (format "alit on a case binder of rep ~a" (rep-text rep)))
-       (alt-state-alit-done?-set! st #t)]))
+       (report! ctx place (cons 1 rcon)
+                (format "literal of rep ~a, case binder of rep ~a"
+                        (rep-text (literal-rep lit)) (rep-text rep)))
+       (when (alt-state-r1-once? st)
+         (alt-state-rep-done?-set! st #t))]))
+
+  ;; A literal's rep (R1).
+  (define (literal-rep lit)
+    (match lit
+      [(core:num rep _) rep]
+      [(core:bignat _) core:unlifted]
+      [(core:char _) core:word]
+      [(core:string _) core:addr]
+      [(core:nulladdr) core:addr]
+      [(core:label _ _) core:addr]))
 
   ;; Can a literal have rep (A7)?
   (define (alit-rep? rep)
@@ -1070,6 +1117,145 @@
       [(core:zero) #f]
       [(core:tuple _) #f]
       [(core:sum _) #f]))
+
+  ;;; Reps (R1 to R5)
+
+  ;; See Note [Reps].
+
+  (define (rep=? a b)
+    (match a
+      [(core:tuple xs) (match b [(core:tuple ys) (reps=? xs ys)] [else #f])]
+      [(core:sum xs) (match b [(core:sum ys) (reps=? xs ys)] [else #f])]
+      [else (= (rep-code a) (rep-code b))]))
+
+  (define (reps=? xs ys)
+    (cond
+      [(null? xs) (null? ys)]
+      [(null? ys) #f]
+      [else (and (rep=? (car xs) (car ys)) (reps=? (cdr xs) (cdr ys)))]))
+
+  ;; A number per rep constructor, for rep=?.
+  (define (rep-code rep)
+    (match rep
+      [(core:lifted) 0]
+      [(core:unlifted) 1]
+      [(core:int) 2]
+      [(core:int8) 3]
+      [(core:int16) 4]
+      [(core:int32) 5]
+      [(core:int64) 6]
+      [(core:word) 7]
+      [(core:word8) 8]
+      [(core:word16) 9]
+      [(core:word32) 10]
+      [(core:word64) 11]
+      [(core:addr) 12]
+      [(core:float) 13]
+      [(core:double) 14]
+      [(core:zero) 15]
+      [(core:tuple _) 16]
+      [(core:sum _) 17]))
+
+  ;; Is rep lifted or zero (R4, R5; gap 11)?
+  (define (lifted-or-zero? rep)
+    (match rep
+      [(core:lifted) #t]
+      [(core:unlifted) #f]
+      [(core:int) #f]
+      [(core:int8) #f]
+      [(core:int16) #f]
+      [(core:int32) #f]
+      [(core:int64) #f]
+      [(core:word) #f]
+      [(core:word8) #f]
+      [(core:word16) #f]
+      [(core:word32) #f]
+      [(core:word64) #f]
+      [(core:addr) #f]
+      [(core:float) #f]
+      [(core:double) #f]
+      [(core:zero) #t]
+      [(core:tuple _) #f]
+      [(core:sum _) #f]))
+
+  ;; The rep of a case binder: an id's REP, zero for a cobndr (D171).
+  (define (case-bndr-rep b)
+    (match b
+      [(core:id _ _ rep _) rep]
+      [(core:tybndr _ _) (error 'case-bndr-rep "a tybndr case binder")]
+      [(core:cobndr _ _) core:zero]))
+
+  (define (case-bndr-type b)
+    (match b
+      [(core:id _ type _ _) type]
+      [(core:tybndr _ _) (error 'case-bndr-type "a tybndr case binder")]
+      [(core:cobndr _ type) type]))
+
+  ;; The rep of a var or lit scrutinee, or none: another form, an
+  ;; unbound var (S1's), or an own worker of unknown rep (gap 10).
+  (define (scrut-rep ctx scrut)
+    (match scrut
+      [(core:var name)
+       (match name
+         [(core:l _ _)
+          (cond
+            [(local-binder ctx name)
+             => (lambda (b)
+                  (match b
+                    [(core:id _ _ rep _) (some rep)]
+                    [(core:tybndr _ _) none]
+                    [(core:cobndr _ _) none]))]
+            [else none])]
+         [(core:e _ _ _)
+          (cond
+            [(hashtable-lookup (ctx-values ctx) name) => value-rep]
+            [else none])])]
+      [(core:lit lit) (some (literal-rep lit))]
+      [(core:app _ _) none]
+      [(core:lam _ _) none]
+      [(core:let _ _) none]
+      [(core:case _ _ _ _) none]
+      [(core:cast _ _) none]
+      [(core:tyarg _) none]
+      [(core:coarg _) none]
+      [(core:fcall _ _ _ _ _) none]))
+
+  ;; R3 for the case at rpath. want: the scrutinee's rep, or none. The
+  ;; diag is at the binder's REP; a cobndr has none, so at the binder.
+  (define (check-case-rep! ctx place rpath want bndr)
+    (when want
+      (let ([rep (case-bndr-rep bndr)]
+            [rbndr (cons 2 rpath)])
+        (unless (rep=? rep want)
+          (report! ctx place (if (id-bndr? bndr) (cons 3 rbndr) rbndr)
+                   (format "case binder of rep ~a, scrutinee of rep ~a"
+                           (rep-text rep) (rep-text want)))))))
+
+  ;; R4: a rec binder, at rbndr, is lifted or zero.
+  (define (check-rec-bndr! ctx place rbndr bndr)
+    (match bndr
+      [(core:id name _ rep _)
+       (unless (lifted-or-zero? rep)
+         (report! ctx place (cons 3 rbndr)
+                  (format "rec binder ~a has rep ~a, wants lifted" (name-text name)
+                          (rep-text rep))))]
+      [(core:tybndr _ _) (error 'check-rec-bndr! "a rec binder that is not an id")]
+      [(core:cobndr _ _) (error 'check-rec-bndr! "a rec binder that is not an id")]))
+
+  ;; R5: a local nonrec binder, at rbndr, that is not lifted or zero is
+  ;; not bound to a lam with an id binder.
+  (define (check-let-lam! ctx place rbndr bndr rhs)
+    (match bndr
+      [(core:id name _ rep _)
+       (when (and (not (lifted-or-zero? rep))
+                  (match rhs
+                    [(core:lam bndrs _) (exists id-bndr? bndrs)]
+                    [else #f]))
+         (report! ctx place (cons 3 rbndr)
+                  (format "let binder ~a of rep ~a is bound to a lambda" (name-text name)
+                          (rep-text rep))))]
+      [(core:tybndr _ _) (error 'check-let-lam! "a let binder that is not an id")]
+      [(core:cobndr _ _) (error 'check-let-lam! "a let binder that is not an id")]))
 
   ;; Is a before b in GHC's cmpLit order?
   (define (literal<? a b)
@@ -1248,6 +1434,7 @@
 
   ;; A6 for a data or class CON: its existentials, of the same kinds,
   ;; then a cobndr per REPARG of a ~# or ~R# type, an id per other one.
+  ;; If A6 passes, R2 for the REPARG binders.
   (define (check-con-binders! ctx place rbndrs name con bndrs)
     (let ([ex (core:con-ex con)]
           [repargs (core:con-repargs con)])
@@ -1258,7 +1445,9 @@
           [else
            (let loop ([ex ex] [bndrs bndrs] [k 1])
              (cond
-               [(null? ex) (check-reparg-binders! ctx place rbndrs name repargs bndrs k)]
+               [(null? ex)
+                (when (check-reparg-binders! ctx place rbndrs name repargs bndrs k)
+                  (check-reparg-reps! ctx place rbndrs name repargs bndrs k))]
                [(same-bndr-kind? (car ex) (car bndrs))
                 (loop (cdr ex) (cdr bndrs) (+ k 1))]
                [else
@@ -1266,16 +1455,34 @@
                                (bndr-word (car ex)))]))]))))
 
   ;; The binders for repargs, from binder k on: as many as repargs.
+  ;; Gives #f when it reported one.
   (define (check-reparg-binders! ctx place rbndrs name repargs bndrs k)
     (define (next)
       (check-reparg-binders! ctx place rbndrs name (cdr repargs) (cdr bndrs) (+ k 1)))
+    (define (wrong! want)
+      (wrong-binder! ctx place rbndrs name k (car bndrs) want)
+      #f)
+    (cond
+      [(null? repargs) #t]
+      [(equality-type? (core:reparg-type (car repargs)))
+       (if (co-bndr? (car bndrs)) (next) (wrong! "a cobndr"))]
+      [(id-bndr? (car bndrs)) (next)]
+      [else (wrong! "an id")]))
+
+  ;; R2: each id binder, from binder k on, has its REPARG's rep. A
+  ;; cobndr has no REP. Each wrong binder is reported, at its REP.
+  (define (check-reparg-reps! ctx place rbndrs name repargs bndrs k)
     (unless (null? repargs)
-      (let ([b (car bndrs)])
-        (cond
-          [(equality-type? (core:reparg-type (car repargs)))
-           (if (co-bndr? b) (next) (wrong-binder! ctx place rbndrs name k b "a cobndr"))]
-          [(id-bndr? b) (next)]
-          [else (wrong-binder! ctx place rbndrs name k b "an id")]))))
+      (match (car bndrs)
+        [(core:id _ _ rep _)
+         (let ([want (core:reparg-rep (car repargs))])
+           (unless (rep=? rep want)
+             (report! ctx place (cons 3 (cons (- k 1) rbndrs))
+                      (format "binder ~a of acon ~a has rep ~a, its REPARG has rep ~a" k
+                              (name-text name) (rep-text rep) (rep-text want)))))]
+        [(core:tybndr _ _) (void)]
+        [(core:cobndr _ _) (void)])
+      (check-reparg-reps! ctx place rbndrs name (cdr repargs) (cdr bndrs) (+ k 1))))
 
   ;; A6 for a prim acon: want ids (D171).
   (define (check-prim-binders! ctx place rbndrs name want bndrs)
@@ -1476,10 +1683,12 @@
        (walk-expr ctx place (cons 2 rpath) rhs)]
       [(core:rec defs) (walk-from walk-def ctx place rpath 1 defs)]))
 
+  ;; A def of a rec, top-level or local.
   (define (walk-def ctx place rpath x)
     (match x
       [(core:def bndr rhs)
        (walk-bndr ctx place (cons 1 rpath) bndr)
+       (check-rec-bndr! ctx place (cons 1 rpath) bndr)
        (walk-expr ctx place (cons 2 rpath) rhs)]))
 
   (define (walk-bndr ctx place rpath x)
@@ -1528,10 +1737,12 @@
       [(core:let bind body) (walk-let ctx place rpath bind body)]
       [(core:case scrut bndr type alts)
        (walk-expr ctx place (cons 1 rpath) scrut)
-       (walk-bndr ctx place (cons 2 rpath) bndr)
-       (bind! ctx bndr)
-       (walk-ty ctx place (cons 3 rpath) type)
-       (check-alts! ctx place rpath bndr alts)
+       (let ([want (scrut-rep ctx scrut)])
+         (check-case-rep! ctx place rpath want bndr)
+         (walk-bndr ctx place (cons 2 rpath) bndr)
+         (bind! ctx bndr)
+         (walk-ty ctx place (cons 3 rpath) type)
+         (check-alts! ctx place rpath bndr want alts))
        (walk-list walk-alt ctx place (cons 4 rpath) alts)
        (unbind! ctx bndr)]
       [(core:cast expr co)
@@ -1553,6 +1764,7 @@
       (match bind
         [(core:nonrec bndr rhs)
          (walk-bndr ctx place (cons 1 rbind) bndr)
+         (check-let-lam! ctx place (cons 1 rbind) bndr rhs)
          (walk-expr ctx place (cons 2 rbind) rhs)
          (bind! ctx bndr)
          (walk-expr ctx place (cons 2 rpath) body)
