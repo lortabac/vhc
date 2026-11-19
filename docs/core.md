@@ -268,8 +268,8 @@ It ends with `boot-check: status N`. Make fails on any non-zero (as
   Absolute, no space, quote, colon, semicolon or backslash.
 - `VHC_GHC_SRC`: the source. A release tarball (`.tar.xz`) or an
   extracted tree. With no `VHC_GHC_SRC`, `boot-source` downloads the
-  pinned tarball (34 MB, `curl`) only if there is no tree stamp and no
-  tarball in `src/` (see "The source").
+  pinned tarball (34 MB, `curl`) only if there is no stamp at all (see
+  "The source").
 - `VHC_PLUGIN`: the plugin `.so`. Not a make variable (the recipes set
   it): it matters only when you run `tools/boot-export.sh` directly.
   Same path rule.
@@ -294,7 +294,9 @@ It ends with `boot-check: status N`. Make fails on any non-zero (as
 - To go back to the tarball: remove `$(BOOT_DIR)/src/.done`.
 - **Keep the tarball outside `build/`.** Pass it as `VHC_GHC_SRC` every
   time, or keep a copy in `src/`. With a sha stamp and no tarball in
-  `src/`, a plain run downloads it again, even if the tree is complete.
+  `src/`, a plain run exits 1 and does not download, even if the tree is
+  complete. Set `VHC_GHC_SRC` (a tarball or a tree), or remove
+  `$(BOOT_DIR)/src/.done` to download.
 
 ### Store layout
 

@@ -185,8 +185,8 @@ the targets and variables.
   `$(BOOT_DIR)/src` (`tools/boot-source.sh`; the pin is
   `tools/ghc-src-sha256`). `VHC_GHC_SRC` (make or environment) is a
   release tarball or an extracted tree. It is made absolute, then
-  checked with the path rule above. With no tree stamp and no
-  tarball in `src/`, the script downloads the pinned tarball with curl
+  checked with the path rule above. With no stamp and no tarball in
+  `src/` (and no `VHC_GHC_SRC`), the script downloads the pinned tarball with curl
   (34 MB; `GHC_SRC_URL` picks a mirror, the sha still applies) and keeps
   it in `src/`.
   - A tarball is checked against the pin and extracted to
@@ -197,6 +197,9 @@ the targets and variables.
   - With a tree stamp and no `VHC_GHC_SRC`, the stamped tree is used
     again and the stamp stays. If the tree is gone or broken: exit 1,
     no download. To go back to the tarball, remove `src/.done`.
+  - With a sha stamp, no `VHC_GHC_SRC` and no tarball in `src/`: exit 1,
+    no download. Set `VHC_GHC_SRC` (a tarball or a tree), or remove
+    `src/.done` to download.
   - A tree is used in place and never written. It must have
     `libraries/ghc-internal/configure`,
     `libraries/ghc-internal/include/HsBaseConfig.h.in` and

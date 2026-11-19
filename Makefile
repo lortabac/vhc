@@ -50,8 +50,10 @@ export VHC_GHC_SRC
 #                     in the keys verify checks). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
-#                     src/.done is used again; else downloads the
-#                     pinned tarball. Checks sha256, writes src/.done.
+#                     src/.done is used again; a sha stamp with the
+#                     tarball gone in src/ is an error; with no stamp
+#                     and no tarball it downloads the pinned tarball. Checks sha256,
+#                     writes src/.done.
 #   make boot-export  boot-source, then tools/boot-export.sh all:
 #                     genprim, ghc-internal configure, and ghc-internal,
 #                     ghc-prim and base built with the plugin into
@@ -224,8 +226,10 @@ boot-check: build plugin
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
 # VHC_GHC_SRC (make or environment): a release tarball or an extracted
 # tree (used in place, read only). Without it, a tree stamp in src/.done
-# is used again; else the pinned tarball (downloaded if not in src/). To
-# go back to the tarball, remove $(BOOT_DIR)/src/.done. Not in ci.
+# is used again. A sha stamp and no tarball in src/ is an error (set
+# VHC_GHC_SRC, or remove src/.done to download). With no stamp and no
+# tarball in src/, the pinned tarball is downloaded. To go back to the tarball, remove
+# $(BOOT_DIR)/src/.done. Not in ci.
 boot-source:
 	@$(BOOT_DIR_CHECK); \
 	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \

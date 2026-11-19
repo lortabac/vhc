@@ -6,7 +6,8 @@
 ;;; extracted tree is extracted again. A bad pin file is refused. A
 ;;; relative BOOT_DIR and a VHC_GHC_SRC with a backslash are refused.
 ;;; A tree stamp without VHC_GHC_SRC keeps the tree (no download, stamp
-;;; unchanged); a gone or broken tree is exit 1.
+;;; unchanged); a gone or broken tree is exit 1. A sha stamp with the
+;;; tarball gone is exit 1, no download; no stamp downloads.
 ;;; The script runs without the user's GHC_PACKAGE_PATH, BOOT_JOBS,
 ;;; VHC_PLUGIN and VHC_GHC_SRC.
 (import (chezscheme) (tests harness) (tests unit-util))
@@ -206,13 +207,33 @@
   (check! "backslash stamp: message" (contains? err "backslash"))
   (check! "backslash stamp: no download" (not (contains? out "downloading"))))
 
-;; A sha stamp whose tarball is gone still downloads.
+;; A sha stamp whose tarball is gone: exit 1, no download, stamp kept.
 (make-stamp! "shastamp" sum)
 (let-values ([(status out err) (boot-download (string-append work "/shastamp") good-pin)])
-  (check-equal! "sha stamp, no tarball: status 0" 0 status)
-  (check! "sha stamp, no tarball: downloads" (contains? out "downloading"))
-  (check! "sha stamp, no tarball: tarball kept"
-          (file-exists? (string-append work "/shastamp/src/ghc-9.14.1-src.tar.xz"))))
+  (check-equal! "sha stamp, no tarball: status 1" 1 status)
+  (check! "sha stamp, no tarball: names VHC_GHC_SRC" (contains? err "VHC_GHC_SRC"))
+  (check! "sha stamp, no tarball: remove hint"
+          (contains? err (string-append "remove " (abs-path work) "/shastamp/src/.done")))
+  (check! "sha stamp, no tarball: no download" (not (contains? out "downloading")))
+  (check! "sha stamp, no tarball: no tarball" (no-tarball? "shastamp"))
+  (check-equal! "sha stamp, no tarball: stamp unchanged" (list sum)
+                (split-lines (slurp (string-append work "/shastamp/src/.done")))))
+
+;; No stamp at all: downloads (file:// url).
+(setup! (string-append "mkdir -p " work "/nostamp/src"))
+(let-values ([(status out err) (boot-download (string-append work "/nostamp") good-pin)])
+  (check-equal! "no stamp: status 0" 0 status)
+  (check! "no stamp: downloads" (contains? out "downloading"))
+  (check! "no stamp: tarball kept" (not (no-tarball? "nostamp")))
+  (check-equal! "no stamp: stamp" (list sum)
+                (split-lines (slurp (string-append work "/nostamp/src/.done")))))
+
+;; A sha stamp and VHC_GHC_SRC=tree: the tree wins, the stamp becomes a tree stamp.
+(make-stamp! "sha-tree" sum)
+(let-values ([(status out err) (boot-source (string-append work "/sha-tree") tree good-pin)])
+  (check-equal! "sha stamp, tree: status 0" 0 status)
+  (check! "sha stamp, tree: tree stamp"
+          (starts-with? (slurp (string-append work "/sha-tree/src/.done")) "tree /")))
 
 ;; VHC_GHC_SRC still wins over a tree stamp.
 (let-values ([(status out err) (boot-source (string-append work "/sw-tar") tree good-pin)])

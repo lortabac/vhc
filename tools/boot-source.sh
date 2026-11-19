@@ -4,8 +4,10 @@
 #   BOOT_DIR  absolute dir for the boot export
 # Environment:
 #   VHC_GHC_SRC  a release tarball (.tar.xz) or an extracted tree. Without
-#                it, a tree stamp in src/.done is used again; else the
-#                tarball is downloaded (needs curl).
+#                it, a tree stamp in src/.done is used again. With a sha
+#                stamp the saved tarball is used; if it is gone: exit 1,
+#                no download. With no stamp and no tarball in src/ it is
+#                downloaded (needs curl).
 #   GHC_SRC_SHA256_FILE  file with the pinned sha256 (default
 #                tools/ghc-src-sha256). For tests only.
 #   GHC_SRC_URL  download URL: a mirror, or file:// in the test. The
@@ -20,6 +22,8 @@
 # With a tree stamp and no VHC_GHC_SRC, the stamped tree is used again
 # (stamp unchanged). If it is gone or broken: exit 1, no download. To
 # switch back to the tarball, remove BOOT_DIR/src/.done.
+# A sha stamp, no VHC_GHC_SRC and no tarball in src: exit 1, no
+# download. Set VHC_GHC_SRC, or remove src/.done to download again.
 # BOOT_DIR and VHC_GHC_SRC (after making it absolute) follow check_path
 # in boot-lib.sh: absolute, no space, quote, colon, semicolon or
 # backslash.
@@ -105,10 +109,15 @@ if [ -z "$src_in" ] && [ -f "$src/.done" ]; then
       echo "boot-source: using the tree $stree from $src/.done (read only)"
       exit 0
       ;;
+    *)
+      # Not a tree stamp and the tarball is gone: refuse, never download.
+      [ -f "$src/$ver-src.tar.xz" ] \
+        || die "$src/.done is not a tree stamp and the tarball $src/$ver-src.tar.xz is gone. Set VHC_GHC_SRC (a tarball or a tree), or remove $src/.done to download"
+      ;;
   esac
 fi
 
-# A tarball, or none: download.
+# A tarball, or no stamp at all: download.
 if [ -n "$src_in" ]; then
   tarball=$src_in
 else
