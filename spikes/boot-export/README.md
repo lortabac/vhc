@@ -7,7 +7,7 @@ ghc-prim and base. Not in the build, not in `make ci`.
 62 GB, 2026-11-19, `-j8`, GHC 9.14.1, commit c073042 (M1/S07 T02b) with
 the branch's final plugin (sha256 83f96a0d…cfc1f7). Medians of 3 runs.
 Time is `/usr/bin/time -f '%e %U %S %M'`: wall, user, sys, max RSS. CPU
-is user + sys. A reference run comes at the M1 hand-off (D117).
+is user + sys. The human's reference run is at the end (D117).
 Units: MB is 10^6 bytes. Sizes on disk come from `du -sk` (KiB) and are
 converted with the right factor. RSS in GB is the `%M` value (KiB)
 divided by 10^6, good for comparing, not for exact limits.
@@ -249,3 +249,22 @@ real boot Core never needs: its biggest file is 104 MB.
 
 Nothing is over 2 times a budget. The core size is the only number
 outside the range; it is the §14 item 10 case (D176).
+
+## Reference run (the human's)
+
+One run on master 0e4e18c, 2026-11-19, `make boot-export && make
+boot-check`, from `build/boot/logs/*.time` and the printed table.
+
+| Step | Wall | Peak RSS |
+|---|---|---|
+| genprim | 3.6 s | 0.23 GB |
+| ghc-internal-configure | 26.8 s | 0.59 GB |
+| ghc-internal | 262.4 s | 3.06 GB |
+| ghc-prim | 5.5 s | 0.57 GB |
+| base | 18.7 s | 0.71 GB |
+| all steps (sum of the steps) | 317 s | 3.06 GB |
+
+`boot-check`: status 0, 508 files, 358.0 MB, 0 diags, 0 errors; read
+8.6 s, print 6.2 s, lint 2.3 s (24.0, 17.4 and 6.5 ms per MB); peak RSS
+1.83 GB. Times are 1.4 to 1.8 times the sandbox medians above (about
+1.6 in all); memory is about the same.

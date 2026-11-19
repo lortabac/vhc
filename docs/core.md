@@ -373,6 +373,8 @@ D176). Method and tables: `spikes/boot-export/README.md`.
 - Core: 358 MB of text (359 MB on disk) in 508 files. `GHC.Internal.Classes`
   (104 MB) and two more big modules are 51.5% of it. All of `BOOT_DIR`: about 685 MB.
 - `boot-check`: about 13 s, 1.9 GB peak RSS.
+- The human's reference run (one run, D176) took about 1.6 times as long:
+  export 317 s, against 195 s here; about the same memory.
 
 ## Tests
 
