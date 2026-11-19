@@ -477,13 +477,25 @@
 ;; binder are not supported. The compile fails and says so. The message
 ;; names the module, then the binder(s) or the type. These fail on
 ;; purpose, so run-capture, not ghc-run. -O1 is the corpus default.
+(define fail-texts
+  (list (list "LocalSpec"
+              (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
+                             " not supported (a SPECIALISE on a where or let function)"))
+        (list "VecRep"
+              (string-append "vhc-export: VecRep: f: x: a VecRep representation"
+                             " is not supported"))
+        (list "RepPoly"
+              (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
+                             " is not known"))))
+
+(define (fail-source name) (string-append "tests/core/plugin-fail/" name ".hs"))
+
 (for-each
  (lambda (test)
    (let ([name (car test)] [texts (cdr test)])
      (let-values ([(status stdout stderr)
                    (run-capture
-                    (ghc-command (string-append "tests/core/plugin-fail/" name ".hs")
-                                 out-arg "-c -fforce-recomp -O1"))])
+                    (ghc-command (fail-source name) out-arg "-c -fforce-recomp -O1"))])
        (check! (string-append name ": fails") (not (= 0 status)))
        (for-each
         (lambda (text)
@@ -491,15 +503,99 @@
           (unless (contains? stderr text)
             (printf "~a stderr:\n~a" name stderr)))
         texts))))
- (list (list "LocalSpec"
-             (string-append "vhc-export: LocalSpec: f: g: a rule on a local binder is"
-                            " not supported (a SPECIALISE on a where or let function)"))
-       (list "VecRep"
-             (string-append "vhc-export: VecRep: f: x: a VecRep representation"
-                            " is not supported"))
-       (list "RepPoly"
-             (string-append "vhc-export: RepPoly: N: MkN: field 1: its representation"
-                            " is not known"))))
+ fail-texts)
+
+;;; Keep going
+
+;; With keep-going a plugin error doesn't fail the module: the message
+;; goes to stderr and to MOD.error, a stale MOD.vcore goes, and GHC
+;; compiles on (D174). RepPoly, not VecRep: GHC now runs codegen too.
+;; No fixture makes the typecheck hook fail (an imported SPECIALISE we
+;; can't desugar), so that path isn't tested here.
+(define kg-out (string-append out "/kg"))
+(define kg-arg (string-append "[\"" kg-out "\",\"keep-going\"]"))
+(define kg-main (string-append kg-out "/main/"))
+(system (string-append "rm -rf " kg-out " && mkdir -p " kg-main))
+
+;; Writes text to path.
+(define (write-text path text)
+  (with-output-to-file path (lambda () (display text)) 'truncate))
+
+(let ([line (string-append (cadr (assoc "RepPoly" fail-texts)) "\n")]
+      [err-file (string-append kg-main "RepPoly.error")]
+      [stale (string-append kg-main "RepPoly.vcore")])
+  (write-text stale "junk\n")
+  (let-values ([(status stdout stderr)
+                (ghc-run (fail-source "RepPoly") kg-arg "-c -fforce-recomp -O1")])
+    (check-equal! "keep-going: RepPoly exits 0" 0 status)
+    (check-equal! "keep-going: RepPoly.error is the message" line
+                  (and (file-exists? err-file) (slurp err-file)))
+    (check! "keep-going: the message on stderr" (contains? stderr line))
+    (check! "keep-going: no RepPoly.vcore" (not (file-exists? stale)))
+    (check! "keep-going: no RepPoly.error.tmp"
+            (not (file-exists? (string-append err-file ".tmp"))))))
+
+;; A good export removes a stale MOD.error, with keep-going or without.
+(for-each
+ (lambda (test)
+   (let ([dir (string-append kg-out "/" (car test))] [opts (cdr test)])
+     (let ([err-file (string-append dir "/main/Hello.error")]
+           [vcore (string-append dir "/main/Hello.vcore")])
+       (system (string-append "mkdir -p " dir "/main"))
+       (write-text err-file "junk\n")
+       (let-values ([(status stdout stderr)
+                     (ghc-run hello (string-append "[\"" dir "\"" opts "]")
+                              "-c -fforce-recomp")])
+         (check-equal! (string-append (car test) ": Hello exits 0") 0 status)
+         (check! (string-append (car test) ": Hello.vcore written") (file-exists? vcore))
+         (check! (string-append (car test) ": stale Hello.error gone")
+                 (not (file-exists? err-file)))))))
+ '(("stale-kg" . ",\"keep-going\"") ("stale-plain" . "")))
+
+(check-equal! "keep-going: a good module, the same bytes"
+              (slurp (string-append kg-out "/stale-plain/main/Hello.vcore"))
+              (slurp (string-append kg-out "/stale-kg/main/Hello.vcore")))
+
+;; --make goes on past the failed module, to the module that imports
+;; it too (RepPolyUse).
+(define kg-make (string-append kg-out "/make"))
+(let-values ([(status stdout stderr)
+              (ghc-run (string-append hello " " (fail-source "RepPoly") " "
+                                      (fail-source "RepPolyUse"))
+                       (string-append "[\"" kg-make "\",\"keep-going\"]")
+                       (string-append "--make -no-link -fforce-recomp -O1 -outputdir "
+                                      out "/obj-kg"))])
+  (check-equal! "keep-going --make: exits 0" 0 status)
+  (check! "keep-going --make: Hello.vcore"
+          (file-exists? (string-append kg-make "/main/Hello.vcore")))
+  (check! "keep-going --make: RepPolyUse.vcore"
+          (file-exists? (string-append kg-make "/main/RepPolyUse.vcore")))
+  (check! "keep-going --make: RepPoly.error"
+          (file-exists? (string-append kg-make "/main/RepPoly.error")))
+  (check! "keep-going --make: no RepPoly.vcore"
+          (not (file-exists? (string-append kg-make "/main/RepPoly.vcore")))))
+
+;;; GHC.Internal.Prim
+
+;; The plugin skips GHC.Internal.Prim of unit ghc-internal (Note
+;; [GHC.Internal.Prim]). The same file under another unit is exported.
+(define prim-out (string-append out "/prim"))
+(system (string-append "rm -rf " prim-out))
+(for-each
+ (lambda (test)
+   (let ([unit (car test)] [want (cdr test)])
+     (let-values ([(status stdout stderr)
+                   (ghc-run "tests/core/plugin-skip/Prim.hs"
+                            (string-append "[\"" prim-out "\"]")
+                            (string-append "-c -fforce-recomp -this-unit-id " unit
+                                           " -outputdir " out "/obj-prim-" unit))])
+       (check-equal! (string-append "Prim as " unit ": exits 0") 0 status)
+       (check-equal! (string-append "Prim as " unit ": .vcore") want
+                     (file-exists? (string-append prim-out "/" unit
+                                                  "/GHC.Internal.Prim.vcore"))))))
+ '(("ghc-internal" . #f) ("foo" . #t)))
+(check! "Prim as ghc-internal: no dir"
+        (not (file-exists? (string-append prim-out "/ghc-internal"))))
 
 ;;; --make -j2
 
@@ -581,7 +677,16 @@
   (check! "externals twice says so"
           (contains? stderr "vhc-export: duplicate option: externals")))
 
-;; Both options, in either order: the verbose line and EXTERNALS #t.
+(let-values ([(status stdout stderr)
+              (run-capture
+               (ghc-command hello
+                            (string-append "[\"" out "\",\"keep-going\",\"keep-going\"]")
+                            "-c -fforce-recomp"))])
+  (check! "keep-going twice fails" (not (= 0 status)))
+  (check! "keep-going twice says so"
+          (contains? stderr "vhc-export: duplicate option: keep-going")))
+
+;; The options, in any order: the verbose line and EXTERNALS #t.
 (for-each
  (lambda (test)
    (let ([dir (string-append out "/" (car test))] [opts (cdr test)])
@@ -597,7 +702,8 @@
                             (let ([h (second-datum path)])
                               (and (pair? h) (list-ref h 6)))))))))
  '(("opt-ev" . "\"externals\",\"verbose\"")
-   ("opt-ve" . "\"verbose\",\"externals\"")))
+   ("opt-ve" . "\"verbose\",\"externals\"")
+   ("opt-kev" . "\"keep-going\",\"externals\",\"verbose\"")))
 
 ;;; Pass order
 

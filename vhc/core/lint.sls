@@ -79,7 +79,11 @@
   The rules of §6.1, Lint 1, item 2 on apps:
   - A1: each arg is in a place its head's type allows;
   - A2: a counted head gets the right number of type and value args;
-  - A3: tyarg and coarg occur only as args of an app, rule or dfun.
+  - A3: tyarg and coarg occur only as args of an app, rule or dfun; a
+    coarg also as a lam body, a let body or an alt's rhs (D172). The
+    rule is local: a let body inside a scrutinee is still a let body.
+    The message stays "coarg outside an argument position": it also
+    covers a coarg in any other wrong place.
 
   A1 and A2 look at an app's head when its type is known:
   - a var of a local id: the id's TYPE;
@@ -1748,7 +1752,7 @@
        (walk-from walk-arg ctx place rpath 2 args)]
       [(core:lam bndrs body)
        (walk-list walk-bound-bndr ctx place (cons 1 rpath) bndrs)
-       (walk-expr ctx place (cons 2 rpath) body)
+       (walk-body ctx place (cons 2 rpath) body)
        (unbind-all! ctx bndrs)]
       [(core:let bind body) (walk-let ctx place rpath bind body)]
       [(core:case scrut bndr type alts)
@@ -1783,12 +1787,12 @@
          (check-let-lam! ctx place (cons 1 rbind) bndr rhs)
          (walk-expr ctx place (cons 2 rbind) rhs)
          (bind! ctx bndr)
-         (walk-expr ctx place (cons 2 rpath) body)
+         (walk-body ctx place (cons 2 rpath) body)
          (unbind! ctx bndr)]
         [(core:rec defs)
          (for-each (lambda (d) (bind! ctx (core:def-bndr d))) defs)
          (walk-from walk-def ctx place rbind 1 defs)
-         (walk-expr ctx place (cons 2 rpath) body)
+         (walk-body ctx place (cons 2 rpath) body)
          (for-each (lambda (d) (unbind! ctx (core:def-bndr d))) defs)])))
 
   ;; An argument of an app, rule or dfun: tyarg and coarg are fine
@@ -1799,12 +1803,19 @@
       [(core:coarg co) (walk-co ctx place (cons 1 rpath) co)]
       [else (walk-expr ctx place rpath x)]))
 
+  ;; A lam body, a let body or an alt's rhs: a coarg is fine here too
+  ;; (A3, D172), anything else is an expr.
+  (define (walk-body ctx place rpath x)
+    (match x
+      [(core:coarg co) (walk-co ctx place (cons 1 rpath) co)]
+      [else (walk-expr ctx place rpath x)]))
+
   (define (walk-alt ctx place rpath x)
     (match x
       [(core:alt con bndrs rhs)
        (walk-altcon ctx place (cons 1 rpath) con)
        (walk-list walk-bound-bndr ctx place (cons 2 rpath) bndrs)
-       (walk-expr ctx place (cons 3 rpath) rhs)
+       (walk-body ctx place (cons 3 rpath) rhs)
        (unbind-all! ctx bndrs)]))
 
   (define (walk-altcon ctx place rpath x)

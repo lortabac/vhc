@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-coarg-let.vcore:19:189: error: coarg outside an argument position

@@ -181,6 +181,22 @@ vars of let binders' unfoldings and rules, so they are in the in-scope
 set.
 -}
 
+{- Note [Coercion expressions]
+
+A Coercion is printed as (coarg CO) wherever it is, not only as an
+argument (D172). It does occur outside one: the superclass selectors
+of ~, ~~ and Coercible (mkDictSelRhs) are
+
+  \ @k @a @b d -> case d of Eq# co -> co
+
+and that last co is Coercion (CoVarCo co) (varToCoreExpr of a CoVar).
+Its rep is zero, as a cobndr case binder's. Lint (A3) says where a
+coarg may be: as an argument, a lam or let body, or an alt's rhs. So
+a coercion in a wrong place is a Lint diag, not a plugin error that
+stops the module. User code can't produce this (~# can't be named):
+the boot export is the test.
+-}
+
 {- Note [Join points demoted]
 
 Desugared Core has join points. The desugarer ends with the simple
@@ -443,7 +459,8 @@ convertSpecReq top name sp
       (Var f, _) -> f == fn
       _ -> False
 
--- | An expression. Type and Coercion only appear as arguments.
+-- | An expression. Type only appears as an argument. A Coercion
+-- anywhere is a coarg (Note [Coercion expressions]).
 convertExpr :: Env -> CoreExpr -> Conv Core.Expr
 convertExpr env ex = case ex of
   Var v
@@ -475,7 +492,7 @@ convertExpr env ex = case ex of
   Cast e co -> Core.Cast <$> convertExpr env e <*> convertCo env co
   Tick {} -> convError env "internal: a tick left after tick removal"
   Type {} -> convError env "a type outside an argument position"
-  Coercion {} -> convError env "a coercion outside an argument position"
+  Coercion co -> Core.CoArg <$> convertCo env co
 
 -- | The binding of a let, and the env of its body. A nonrec rhs is in
 -- the outer scope. A rec binds all its binders first, so every rhs
@@ -510,10 +527,10 @@ substInto :: (Subst -> Subst) -> VarSet -> CoreExpr -> CoreExpr
 substInto ext fvs body =
   substExpr (ext (mkEmptySubst (mkInScopeSet (fvs `unionVarSet` exprFreeVars body)))) body
 
--- | An argument of an app: a type, a coercion or an expression.
+-- | An argument of an app: a type or an expression (a coercion is
+-- one).
 convertArg :: Env -> CoreExpr -> Conv Core.Expr
 convertArg env (Type t) = Core.TyArg <$> convertType env t
-convertArg env (Coercion co) = Core.CoArg <$> convertCo env co
 convertArg env e = convertExpr env e
 
 -- | An alternative: its binders left to right over the right-hand side.

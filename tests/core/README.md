@@ -23,6 +23,13 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   (a representation-polymorphic newtype) and LocalSpec (a SPECIALISE
   on a `where` function, so a rule on a local binder) stay errors.
   AbsBoot was one until D170; it is now a fixture in `hs/`.
+  `plugin.ss` also runs RepPoly with `keep-going` (D174): GHC exits 0,
+  `RepPoly.error` holds the same message, and there is no `.vcore`.
+  `RepPolyUse.hs` is not a fail case: it imports RepPoly, and that
+  `--make` run checks it still gets a `.vcore`.
+- `plugin-skip/Prim.hs`: an empty `GHC.Internal.Prim`. `plugin.ss`
+  compiles it as unit `ghc-internal` (the plugin skips it, no `.vcore`)
+  and as unit `foo` (exported).
 
 ## Fixtures
 
@@ -470,7 +477,9 @@ Layout:
   `arity.vcore`, `case.vcore` and `rep.vcore` files are the bases of
   the fail files. `scope.vcore` has the tricky scopes,
   `scope-decls.vcore` a newtype, a class, an axiom and a `dfun`,
-  `scope-foreign.vcore` an `fcall`, an `fexport` and an `fwrapper`.
+  `scope-foreign.vcore` an `fcall`, an `fexport` and an `fwrapper`,
+  `coarg.vcore` a `coarg` as a tail: the selector of `~` and two
+  nested cases (D172).
 - `fail/NAME.vcore` and `fail/NAME.expected`. Names start with the
   area: `names-`, `scope-`, `arity-`, `case-`, `rep-`.
 - `no-externals.vcore` has EXTERNALS `#f`: `lint` on it is exit 2.
@@ -505,7 +514,7 @@ fail fixture says why.
 | S6 | Foreign entries | `scope-fexport-unbound`, `scope-fwrapper-label`, `scope-fcall-type` (an S2 diag) |
 | A1 | Arity and positions: the arguments follow the head's type | `arity-value-for-tyarg`, `arity-tyarg-for-value` |
 | A2 | Arity and positions: counted heads | `arity-worker-few-tyargs`, `arity-worker-many-tyargs`, `arity-worker-over`, `arity-primop-over`, `arity-fcall-over`, `arity-dfun-args` |
-| A3 | `tyarg` and `coarg` only as arguments | `arity-tyarg-let` (`coarg` only in `core-lint.ss`) |
+| A3 | `tyarg` only as arguments; `coarg` also as a lam/let body or alt rhs (D172) | `arity-tyarg-let`, `arity-coarg-let`. Pass: `coarg`. The other positions are in `core-lint.ss` |
 | A4 | Alternatives: order and shape | `case-default-not-first`, `case-default-binders`, `case-alit-binders`, `case-alit-no-default`, `case-alit-twice`, `case-tag-order`, `case-prim-twice` |
 | A5 | Alternatives: the `acon` fits the case binder's type | `case-acon-newtype`, `case-acon-abstract`, `case-acon-tv`, `case-acon-other-type` |
 | A6 | Alternatives: the `acon`'s binders | `case-binders-data`, `case-binders-prim`, `case-id-for-cobndr` |

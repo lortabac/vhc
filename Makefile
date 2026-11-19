@@ -2,6 +2,11 @@ SCHEME ?= scheme
 YCHR ?= ychr
 YCHR_DIR ?= /home/lorenzo/Development/ychr
 GHC ?= ghc
+# The ghc-pkg next to $(GHC) (ghc-9.14.1 gives ghc-pkg-9.14.1), else
+# ghc-pkg. For the boot export only.
+ifeq ($(origin GHC_PKG),undefined)
+GHC_PKG := $(shell . tools/boot-lib.sh && ghc_pkg_of '$(GHC)')
+endif
 CABAL ?= cabal
 TIMEOUT ?= timeout -k 10
 BUILD_TIMEOUT ?= 600
@@ -9,6 +14,63 @@ TEST_TIMEOUT ?= 600
 GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
+# The boot targets' caps, in seconds: boot-source (a download and an
+# extract), boot-export (all its steps: 3 h), and boot-check (each of
+# the verify and the check).
+BOOT_SOURCE_TIMEOUT ?= 900
+BOOT_EXPORT_TIMEOUT ?= 10800
+BOOT_CHECK_TIMEOUT ?= 1800
+# Setup build -j for the boot packages.
+BOOT_JOBS ?= 8
+# The tools/boot-export.sh step boot-export runs (all: every step).
+BOOT_STEP ?= all
+VHC_GHC_SRC ?=
+export VHC_GHC_SRC
+
+# The boot package export lives in BOOT_DIR. It must be absolute and
+# have no space, quote, colon, semicolon or backslash. BOOT_DIR_CHECK
+# below gives the early error; the scripts check it again, with
+# VHC_GHC_SRC and VHC_PLUGIN (check_path in tools/boot-lib.sh).
+# make clean deletes all of build/. A toolchain change (see toolchain)
+# deletes build/ except build/boot (the default BOOT_DIR; another dir
+# under build/ goes): the boot steps' own keys (GHC version, plugin sha,
+# the scripts' sha, ...) say what runs again. A worktree can share the
+# main checkout's with BOOT_DIR=/abs/path.
+#   make boot-check   first tools/boot-export.sh verify: every step up
+#                     to date and each core/<unit> holds exactly its
+#                     registered modules. Then it reads, prints+compares
+#                     and lints every .vcore under $(BOOT_DIR)/core, one
+#                     file at a time. Prints a table per unit, writes
+#                     $(BOOT_DIR)/check/modules.tsv and diags.txt. The
+#                     tool exits 0 all ok, 1 a diag or a .error file, 2
+#                     a problem file or a tool problem. A failed verify
+#                     is 2 too. Make fails on any non-zero (always as 2),
+#                     so the last line is "boot-check: status N" (the
+#                     real code). Builds the plugin first (its sha is
+#                     in the keys verify checks). Not in ci.
+#   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
+#                     VHC_GHC_SRC=tarball or tree, else downloads the
+#                     pinned tarball. Checks sha256, writes src/.done.
+#   make boot-export  boot-source, then tools/boot-export.sh all:
+#                     genprim, ghc-internal configure, and ghc-internal,
+#                     ghc-prim and base built with the plugin into
+#                     $(BOOT_DIR)/core/<unit> and registered in
+#                     $(BOOT_DIR)/db. A step whose stamp is current says
+#                     "up to date"; a new plugin .so runs the three
+#                     package steps again. BOOT_JOBS=N for -j.
+#                     BOOT_STEP=ghc-prim (any step) runs one step and
+#                     what it needs. Logs in $(BOOT_DIR)/logs. GHC_PKG
+#                     must be $(GHC)'s. Not in ci.
+BOOT_DIR ?= $(CURDIR)/build/boot
+define BOOT_DIR_CHECK
+case '$(BOOT_DIR)' in \
+  /*) ;; \
+  *) echo "error: BOOT_DIR must be absolute: $(BOOT_DIR)" >&2; exit 2;; \
+esac; \
+case '$(BOOT_DIR)' in \
+  *[\ \'\":\;\\]*) echo "error: BOOT_DIR has a space, quote, colon, semicolon or backslash" >&2; exit 2;; \
+esac
+endef
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -39,7 +101,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-export
 
 all: build
 
@@ -49,13 +111,19 @@ tools:
 
 # Cleans build/ when a tool changed (build/.toolchain). build and plugin
 # both need it, so it is its own step: neither wipes what the other made.
+# Only build/boot stays (a YCHR commit doesn't touch it): the boot
+# steps' keys decide what runs again. make clean removes it too.
 toolchain: tools
 	@new=$$(SCHEME='$(SCHEME)' YCHR='$(YCHR)' YCHR_DIR='$(YCHR_DIR)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' sh tools/check-tools.sh --stamp); \
 	old=$$(cat build/.toolchain 2>/dev/null); \
 	if [ "$$new" != "$$old" ]; then \
-	  if [ -n "$$old" ]; then echo "toolchain changed: cleaning build/"; fi; \
-	  $(MAKE) --no-print-directory clean; \
+	  if [ -n "$$old" ]; then \
+	    echo "toolchain changed: cleaning build/ except build/boot"; \
+	  fi; \
+	  if [ -d build ]; then \
+	    find build -mindepth 1 -maxdepth 1 ! -name boot -exec rm -rf {} + || exit 1; \
+	  fi; \
 	  mkdir -p build; echo "$$new" > build/.toolchain; \
 	fi
 
@@ -136,6 +204,38 @@ CORE_SIZE_OUT ?= build/spikes/core-size/big.vcore
 bench-core: build
 	$(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(SCHEME) --script spikes/core-size/gen-big.ss $(CORE_SIZE_OUT) $(CORE_SIZE_BYTES)
 	RUNS='$(RUNS)' $(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(CHEZ) --program spikes/core-size/run.ss $(CORE_SIZE_OUT)
+
+# Checks the boot Core under $(BOOT_DIR)/core, after a verify of the
+# export (status 2 when it fails, and no check). Not in ci.
+boot-check: build plugin
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' BOOT_DIR='$(BOOT_DIR)' \
+	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
+	  $(TIMEOUT) $(BOOT_CHECK_TIMEOUT) sh tools/boot-export.sh verify || st=2; \
+	if [ $$st = 0 ]; then \
+	  $(TIMEOUT) $(BOOT_CHECK_TIMEOUT) $(CHEZ) --program tools/boot-check.ss \
+	    '$(BOOT_DIR)/core' '$(BOOT_DIR)/check' || st=$$?; \
+	fi; \
+	echo "boot-check: status $$st"; \
+	exit $$st
+
+# Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
+# VHC_GHC_SRC (make or environment): a release tarball or an extracted
+# tree (used in place, read only). Without it, downloads the pinned
+# tarball. Not in ci.
+boot-source:
+	@$(BOOT_DIR_CHECK); \
+	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \
+	  sh tools/boot-source.sh '$(BOOT_DIR)'
+
+# The boot export (tools/boot-export.sh), after boot-source. One
+# BOOT_EXPORT_TIMEOUT covers all steps.
+boot-export: plugin boot-source
+	@$(BOOT_DIR_CHECK); \
+	GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' BOOT_DIR='$(BOOT_DIR)' BOOT_JOBS='$(BOOT_JOBS)' \
+	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
+	  $(TIMEOUT) $(BOOT_EXPORT_TIMEOUT) sh tools/boot-export.sh '$(BOOT_STEP)'
 
 clean:
 	rm -rf build

@@ -143,6 +143,83 @@ schema).
   Lint and printer CLI (a launcher like `bin/vhc-check`, needs `make
   build`; its code, `(vhc core main)`, is in the checked set). See
   `tests/core/README.md`.
+- The boot targets below share `BOOT_DIR` (default `build/boot`
+  here). `BOOT_DIR`, `VHC_GHC_SRC` and `VHC_PLUGIN` follow one rule:
+  absolute, with no space, quote, colon, semicolon or backslash (they
+  go into the `-fplugin-library` string). The Makefile checks
+  `BOOT_DIR` first; both scripts check all three with `check_path` in
+  `tools/boot-lib.sh`. `make clean` deletes all of `build/`. A
+  toolchain change deletes `build/` except `build/boot` (only that
+  name: a `BOOT_DIR` elsewhere under `build/` goes). The boot steps'
+  keys (GHC version, plugin sha, the scripts' sha, ...) say what runs
+  again. Timeouts, in seconds: `BOOT_SOURCE_TIMEOUT`
+  (900), `BOOT_EXPORT_TIMEOUT` (10800, all steps), `BOOT_CHECK_TIMEOUT`
+  (1800, the verify and the check each).
+- `make boot-check`: builds the plugin (`make plugin`, its sha is in
+  the keys), then runs `tools/boot-export.sh verify`, which builds
+  nothing: every step must be up to date (the same test as `STEP: up
+  to date`), and each `core/<unit>` must have one file per module of
+  `dist/<pkg>/vhc-modules`, no other file, and no other entry in
+  `core/`. If verify fails it says why and the status is 2. Then it
+  reads, prints, compares and lints every `.vcore` under
+  `$(BOOT_DIR)/core`, one file at a time. `.error` files count as
+  plugin errors. It prints a table per unit (modules, MB, lines, ms
+  per step, diags, errors), then the first 50 diags on stderr, and
+  writes `$(BOOT_DIR)/check/modules.tsv` and `diags.txt`. The tool
+  exits 0 all ok, 1 a diag or an error, 2 a problem file (not UTF-8,
+  no externals) or a tool problem. Make turns any non-zero into its
+  own failure (2), so read the last line, `boot-check: status N`, or
+  run `tools/boot-check.ss` directly. Not in `make ci`. Needs the
+  export.
+  The columns of `modules.tsv`: unit, module, bytes, lines, read ms,
+  print ms, lint ms, diag count, status. Status is `ok`, `diag`,
+  `problem` or `error`. An `error` row has the `.error` file's bytes
+  and lines and times 0: for per-line numbers use `ok` and `diag` rows
+  only. On exit 2 from the tool itself the output is partial. The code
+  is `tools/boot-check.ss` and `(vhc core boot-check)`.
+- `make boot-source`: gets the GHC 9.14.1 source release into
+  `$(BOOT_DIR)/src` (`tools/boot-source.sh`; the pin is
+  `tools/ghc-src-sha256`). `VHC_GHC_SRC` (make or environment) is a
+  release tarball or an extracted tree. It is made absolute, then
+  checked with the path rule above. With neither, the script
+  downloads the pinned tarball with curl (34 MB; `GHC_SRC_URL` picks a
+  mirror, the sha still applies) and keeps it in `src/`.
+  - A tarball is checked against the pin and extracted to
+    `src/ghc-9.14.1`. On a mismatch it exits 1 and extracts nothing. A
+    bad download is deleted.
+  - The stamp `src/.done` holds the sha (for a tree: `tree PATH`). A
+    second run with a complete tree does nothing.
+  - A tree is used in place and never written. It must have
+    `libraries/ghc-internal/configure`,
+    `libraries/ghc-internal/include/HsBaseConfig.h.in` and
+    `utils/genprimopcode/Lexer.hs`.
+  - Not in `make ci`. The test uses a fake tarball and file://.
+- `make boot-export`: `make plugin` and `boot-source`, then
+  `tools/boot-export.sh all` (D173). It exports the three boot packages
+  with the plugin into `$(BOOT_DIR)/core/<unit>`: `ghc-internal`,
+  `ghc-prim-0.13.1-60a4` and `base-4.22.0.0-2cc2`, the installed GHC's
+  ids (`<name>-<version>-<hash>`).
+  - Steps, in order: `genprim` (genprimopcode, `PrimopWrappers.hs`,
+    `Prim.hs`), `ghc-internal-configure`, `ghc-internal`, `ghc-prim`,
+    `base`. Each package is copied to `pkg/`, configured with Cabal's
+    `Setup` against `$(BOOT_DIR)/db` only, built with the plugin flags,
+    and registered there. `ghc-prim` and `base` use a `defaultMain`
+    `Setup` (`setup/ghc-prim`, `setup/base`).
+  - After each package, the module files must match the registered
+    modules by name (`GHC.Internal.Prim` has none; re-exports don't
+    count). With `keep-going`, a `<Module>.error` stands for a module
+    the plugin failed on.
+  - Each step has a stamp. A rerun prints `STEP: up to date` for a
+    step whose inputs did not change. A new plugin `.so` (by sha256)
+    runs the three package steps again. After editing a source tree
+    used in place, remove `$(BOOT_DIR)/stamps`.
+  - `BOOT_STEP=ghc-prim` runs that step and what it needs.
+    `BOOT_JOBS=N` sets `-j` (default 8). Logs and times are in
+    `$(BOOT_DIR)/logs`.
+  - `GHC_PKG` defaults to the `ghc-pkg` next to `$(GHC)` (same suffix:
+    `ghc-9.14.1` gives `ghc-pkg-9.14.1`), else `ghc-pkg`. The script
+    refuses a `ghc-pkg` whose `--version` is not GHC's version.
+  - Not in `make ci`. The test uses a fake `ghc`, `ghc-pkg` and `Setup`.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.

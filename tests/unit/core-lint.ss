@@ -899,9 +899,86 @@
                            (cat "(case " tyarg-int " " (int-id x0) " " int-type
                                 " ((alt default () " one ")))")))
 
-(check-equal! "A3: a coarg as a lam body" (a3 "coarg")
+;; A coarg may also be a lam body, a let body or an alt's rhs (D172):
+;; the selectors of ~, ~~ and Coercible end in one.
+(define coarg-int (cat "(coarg " int-co ")"))
+
+(define y0 (l-name "y" 0))
+
+;; let y = one in body, y of serial k
+(define (let-y k body)
+  (cat "(let (nonrec " (int-id (l-name "y" k)) " " one ") " body ")"))
+
+;; case scrut of w { default -> rhs }, w of serial k
+(define (case-w k scrut rhs)
+  (cat "(case " scrut " " (int-id (l-name "w" k)) " " int-type " ((alt default () " rhs
+       ")))"))
+
+;; \x0 -> body
+(define (lam-x body) (cat "(lam (" (int-id x0) ") " body ")"))
+
+(check-equal! "A3: a coarg as a lam body is fine (D172)" '()
+              (g-base-lint arity-base int-to-int (lam-x coarg-int)))
+
+(check-equal! "A3: a coarg as a let body is fine" '()
+              (g-base-lint arity-base int-type (let-y 0 coarg-int)))
+
+(check-equal! "A3: a coarg as a rec let body is fine" '()
+              (g-base-lint arity-base int-type
+                           (cat "(let (rec (def " (int-id y0) " " one ")) " coarg-int
+                                ")")))
+
+(check-equal! "A3: a coarg as an alt rhs is fine" '()
+              (g-base-lint arity-base int-type (case-w 0 one coarg-int)))
+
+(check-equal! "A3: a coarg in lam, case, alt, let is fine" '()
               (g-base-lint arity-base int-to-int
-                           (cat "(lam (" (int-id x0) ") (coarg " int-co "))")))
+                           (lam-x (case-w 1 (cat "(var " x0 ")") (let-y 2 coarg-int)))))
+
+;; The rule is local, not "a tail from the root": a let body is fine
+;; even inside a scrutinee.
+(check-equal! "A3: a coarg as a let body in a scrutinee is fine" '()
+              (g-base-lint arity-base int-type (case-w 1 (let-y 0 coarg-int) one)))
+
+(check-equal! "A3: a coarg as a scrutinee" (a3 "coarg")
+              (g-base-lint arity-base int-type (case-w 0 coarg-int one)))
+
+(check-equal! "A3: a coarg as the app head" (a3 "coarg")
+              (g-base-lint arity-base int-type (cat "(app " coarg-int " " one ")")))
+
+(check-equal! "A3: a coarg as a cast expr" (a3 "coarg")
+              (g-base-lint arity-base int-type (cat "(cast " coarg-int " " int-co ")")))
+
+(check-equal! "A3: a coarg as a let rhs" (a3 "coarg")
+              (g-base-lint arity-base int-type
+                           (cat "(let (nonrec " (int-id y0) " " coarg-int ") " one ")")))
+
+(check-equal! "A3: a coarg as a top-level rhs" (a3 "coarg")
+              (g-base-lint arity-base int-type coarg-int))
+
+(check-equal! "A3: a coarg as an unfolding template" (a3 "coarg")
+              (no-cols (lines-lint
+                        (append arity-base
+                                (list (cat "(nonrec (id " (m-name "g") " " int-type
+                                           " lifted (info #f (unfolding srcuser #f"
+                                           " unfnever " coarg-int "))) " one ")"))))))
+
+(check-equal! "A3: a coarg as a rule rhs"
+              (diag-no-col (+ (length arity-base) 2) "coarg outside an argument position")
+              (no-cols (lines-lint
+                        (append arity-base
+                                (list (g-of int-type one)
+                                      (cat "(rule \"r\" always " (m-name "g") " () () "
+                                           coarg-int " #f #f)"))))))
+
+(check-equal! "A3: a tyarg as a lam body" (a3 "tyarg")
+              (g-base-lint arity-base int-to-int (lam-x tyarg-int)))
+
+(check-equal! "A3: a tyarg as a let body" (a3 "tyarg")
+              (g-base-lint arity-base int-type (let-y 0 tyarg-int)))
+
+(check-equal! "A3: a tyarg as an alt rhs" (a3 "tyarg")
+              (g-base-lint arity-base int-type (case-w 0 one tyarg-int)))
 
 ;; A spec of id whose call is call.
 (define (spec-lint call)
@@ -913,6 +990,8 @@
               (spec-lint (cat "(app (var " id-name ") " tyarg-int ")")))
 
 (check-equal! "A3: a tyarg as a spec call" (a3 "tyarg") (spec-lint tyarg-int))
+
+(check-equal! "A3: a coarg as a spec call" (a3 "coarg") (spec-lint coarg-int))
 
 ;; The columns: A1 at the arg, A2 at the head.
 (let ([rhs (cat "(app (var " id-name ") " tyarg-int " (tyarg " prim-int-hash "))")])
