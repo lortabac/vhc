@@ -30,6 +30,19 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
 - `plugin-skip/Prim.hs`: an empty `GHC.Internal.Prim`. `plugin.ss`
   compiles it as unit `ghc-internal` (the plugin skips it, no `.vcore`)
   and as unit `foo` (exported).
+- `plugin-skip/UnsafeCoerce.hs`: a cut-down
+  `GHC.Internal.Unsafe.Coerce`. `plugin.ss` compiles it as unit
+  `ghc-internal`, so the desugarer turns `unsafeCoerce#` into a
+  `RepPolyId` with a compulsory unfolding (D175). Its imports are then
+  home modules, and one-shot GHC finds their `.hi` files only through
+  `-i`: so the test passes `-i` with the installed `ghc-internal`
+  import dir (from `ghc-pkg`) and no `-outputdir` (it sets `-hidir`,
+  and GHC then looks only there). It checks: exit 0, a `.vcore` and no
+  `.error`, `unsafeCoerce#` has `(info (pragma inline always #f
+  funlike) nounf)` and REP `lifted`, the stub calls `error`, and Lint
+  is clean. Run it through make: `GHC_PKG` must match `GHC`, and a
+  bare `ghc-pkg` may be another GHC's. If a later GHC finds home
+  modules some other way, the boot export is the fallback test.
 
 ## Fixtures
 
@@ -174,7 +187,11 @@ Every construct of the schema (`vhc/chr/core.chr`, spec section 6.1):
 147 of them, one per head symbol or enum symbol. 144 are in a golden,
 and all 147 are in a reader fixture of `sexp/pass/`. Three need
 Core that source can't give, so only a reader fixture has them: they
-are marked "S07 grep" (look for them in the boot export). `Module:N`
+are marked "boot-export grep". The boot-export grep of the boot export (266 + 241 + 1
+modules) found none of the three: `(tco `, `(co phantom` and `nulladdr`
+each 0. Also 0: `(alit (string` and `(spec `. So the boot export
+adds no case for them, and the reader fixtures stay their only test.
+`Module:N`
 is a line of `golden/main/Module.vcore`. A pass file is in
 `sexp/pass/`. Lines are for the current goldens.
 
@@ -246,7 +263,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `tnum`, `tchar` | Types:65; pass `externals-types` |
 | `tstr` | Mode0:10; pass `externals-types` |
 | `tcast`, `co` | Types:74; pass `externals-types`, `exprs` |
-| `tco` | S07 grep (it needs a promoted constructor with an equality context, which GHC rejects: GHC-28374); pass `misc` |
+| `tco` | boot-export grep: 0 in the boot export (it needs a promoted constructor with an equality context, which GHC rejects: GHC-28374); pass `misc` |
 | arrow `tt`, `ct`, `cc` | everywhere, Case:8, Types:22; pass `externals-types` |
 | arrow `tc` (a kind like `Type -> Constraint`) | Mode0:6, Lits:21; pass `misc` |
 | mult `many`, `one` | everywhere; pass `externals-types` |
@@ -254,7 +271,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | vis `required` | Types:73; pass `externals-types` |
 | vis `specified`, `inferred` | Case:6, Decls:4; pass `externals-types` |
 | role `nominal`, `representational` | Decls0:70, Decls0:20; pass `decls` |
-| role `phantom` | S07 grep (only a `tco` can hold a phantom coercion, and `tco` is not reachable); pass `misc` |
+| role `phantom` | boot-export grep: 0 in the boot export (only a `tco` can hold a phantom coercion, and `tco` is not reachable); pass `misc` |
 
 ### Literals and expressions
 
@@ -264,7 +281,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `bignat`, `char` | Lits:96, Lits:97; pass `literals` |
 | `string` | Boot.Use:20; pass `literals` |
 | `label`, `isfunction`, `isdata` | FFI:79, FFI:80; pass `foreign`, `literals` |
-| `nulladdr` | S07 grep (desugared Core has `nullAddr#` as a variable, spec 6.1); pass `literals` |
+| `nulladdr` | boot-export grep: 0 in the boot export (desugared Core has `nullAddr#` as a variable, spec 6.1); pass `literals` |
 | `var`, `lit`, `app`, `lam` | everywhere; pass `exprs` |
 | `let` | Case:49, Facts:93; pass `exprs` |
 | `case`, `alt`, `acon` | Case:46, Data:45; pass `exprs` |
@@ -302,6 +319,16 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | idkind `primop` | Ext:7, Join:9; pass `externals-types` |
 | idkind `classop` | Case:8; pass `externals-types` |
 | conv `ccall`, `capi`, `primcall` | as the `fcall` rows; `fexport` FFI:91; pass `foreign` |
+
+### The boot export
+
+The boot export (`make boot-export`, then `make boot-check`; see
+`docs/core.md`) is the coverage for what fixtures can't reach: a
+real `ghc-internal`, `ghc-prim` and `base`. It has, for example, 3352
+`(arrow tc ` and 63 `(tcast `, 570 rules, 12 `(abstract `, the
+tuple and unboxed tuple and sum declarations, and 127 `prim` entries. All
+508 modules read, print, compare and lint clean (no diag). It runs by
+hand, not in `make ci`.
 
 ### Not reached
 

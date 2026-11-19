@@ -21,6 +21,7 @@ import GHC.Core
   , UnfoldingGuidance (..)
   , collectArgs
   , collectBinders
+  , isCompulsoryUnfolding
   , isOrphan
   )
 import GHC.Core.DataCon (DataCon, dataConName, dataConTyCon, dataConWorkId)
@@ -49,9 +50,10 @@ import GHC.Types.Id
   , isJoinId
   , realIdUnfolding
   )
+import GHC.Types.Id.Info (IdDetails (..))
 import GHC.Types.Literal (LitNumType (..), Literal (..))
 import GHC.Types.Name (nameModule_maybe)
-import GHC.Types.Var (Var, isCoVar, isTyVar, varName)
+import GHC.Types.Var (Var, idDetails, isCoVar, isTyVar, varName)
 import GHC.Types.Var.Env (mkInScopeSet)
 import GHC.Types.Var.Set (VarSet, unionVarSet)
 
@@ -116,6 +118,8 @@ UNFOLDING:
   type args.
 - everything else is nounf: NoUnfolding, BootUnfolding, OtherCon and
   VanillaSrc.
+- the compulsory unfolding of a RepPolyId is nounf (Note [RepPolyId
+  unfoldings]).
 
 INFO is #f when both are: no pragma and nounf.
 
@@ -124,6 +128,29 @@ binder is bound: the env idBndr gets. For a rec that is the
 whole group, else the scope outside the binder. They go through
 dropTicks first. Their binders go through idBndr too, so nested INFO
 works and their join binders are counted.
+-}
+
+{- Note [RepPolyId unfoldings]
+
+GHC 9.14.1 binds one RepPolyId: unsafeCoerce# in
+GHC.Internal.Unsafe.Coerce. The source says unsafeCoerce# = error
+"...". The desugarer (patchMagicDefns, mkUnsafeCoercePrimPair,
+HsToCore.hs:686-787) keeps that stub as the right-hand side and puts
+the real definition in a compulsory unfolding. Its template binds
+v :: a with a :: TYPE r1, and REP can't say a rep variable. So we
+export the binding with its stub and pragma, and nounf (spec 6.1,
+Binders, D175).
+
+GHC's importers get unsafeCoerce# inlined, because the occurrence
+carries the compulsory unfolding (simple_app, SimpleOpt.hs:368-374).
+In the boot export no other module's Core has a var, extid or extdecl
+of it, only (export nsvar ...). A reference that is left calls the
+stub, as in GHC. M2 never lowers a reference to unsafeCoerce# (none
+exists); spec 8.3's identity is for our desugarer's inlining (spec 14
+item 21).
+
+The test is on IdDetails plus compulsory, not on the name. Every
+other binder with no known rep is still a plugin error (D162).
 -}
 
 {- Note [Rules]
@@ -339,10 +366,20 @@ convertBndrs env (v : vs) = do
 -- | INFO (Note [INFO]). env is the scope the binder is bound in.
 convertInfo :: Env -> Var -> Conv (Maybe Core.Info)
 convertInfo env v = do
-  unf <- convertUnfolding env (realIdUnfolding v)
+  unf <-
+    if skipsUnfolding v
+      then pure Core.NoUnf
+      else convertUnfolding env (realIdUnfolding v)
   pure $ case (convertPragma (idInlinePragma v), unf) of
     (Nothing, Core.NoUnf) -> Nothing
     (prag, _) -> Just (Core.Info prag unf)
+
+-- | A RepPolyId's compulsory unfolding is not exported (Note
+-- [RepPolyId unfoldings]).
+skipsUnfolding :: Var -> Bool
+skipsUnfolding v = case idDetails v of
+  RepPolyId {} -> isCompulsoryUnfolding (realIdUnfolding v)
+  _ -> False
 
 -- | PRAGMA: #f for (pragma nopragma always #f funlike).
 convertPragma :: InlinePragma -> Maybe Core.Pragma

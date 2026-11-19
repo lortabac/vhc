@@ -1,7 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
   (export slurp read-all contains? starts-with? split-lines scheme-bin scheme-command
-          ghc-bin run-capture)
+          ghc-bin ghc-pkg-bin run-capture)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -50,6 +50,10 @@
   ;; The GHC binary. The Makefile passes GHC in the environment.
   (define (ghc-bin)
     (or (getenv "GHC") "ghc"))
+
+  ;; The ghc-pkg binary. The Makefile passes GHC_PKG in the environment.
+  (define (ghc-pkg-bin)
+    (or (getenv "GHC_PKG") "ghc-pkg"))
 
   ;; "scheme --libdirs ... --libexts .sls", as the Makefile runs it.
   ;; The Makefile also passes VHC_LIBDIRS.

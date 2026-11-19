@@ -96,7 +96,15 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > store, platforms, boot-check; §4, M1's criterion, D105, D110 and D162
 > amended), 2026-11-19 (D173: how a boot package is registered, no
 > backslash in `BOOT_DIR`), 2026-11-19 (D173: boot-check's `problem`
-> status and verify step; the boot store's path in §6).
+> status and verify step; the boot store's path in §6), 2026-11-19
+> (the unfolding of a `RepPolyId`, `unsafeCoerce#`, D175; §6.1's
+> exceptions; §14 item 21), 2026-11-19 (M1's
+> measurements, D176; §14 item 10 rewritten, item 22, repeated type
+> arguments, M2), 2026-11-19
+> (M1 done, §4; §6's deviations, externals and Lint 1 bullets; §7.3's
+> join fixture; §13; every §14 item closed or carried, items 23 to
+> 27), 2026-11-19 (D173: `boot-source` refuses a sha stamp with no
+> tarball, no download).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1295,6 +1303,46 @@ Rejected: building GHC with Hadrian and the plugin in its settings (a
 full GHC build per export, and Hadrian compiles the libraries with the
 stage-1 compiler, which is not set up to load plugins).
 
+**M1 done** (2026-11-19). What was delivered, and where:
+
+- the Core format and its tooling (§6.1, D158 to D175), with the
+  schema `vhc/chr/core.chr`;
+- the exporter plugin, `plugin/` (`make plugin`), with its style guide
+  `docs/haskell-style.md`;
+- the Core reader, printer, pretty printer and Lint 1, in `vhc/core/`,
+  and their command line `bin/vhc-core` (`check`, `lint`, `print`);
+- the boot export: `tools/boot-source.sh`, `tools/boot-export.sh`,
+  `tools/boot-lib.sh` and `tools/boot-check.ss`, run by `make
+  boot-source`, `make boot-export` and `make boot-check` (D173, D174);
+- the fixtures, `tests/core/` (its README maps each format feature and
+  each Lint 1 rule to a fixture), run by `tests/unit/`;
+- CI: `make ci` builds and tests the plugin too, with GHC 9.14.1 from
+  ghcup. It never runs the boot export (D162);
+- the user guide, `docs/core.md`.
+
+The "done when" items. The evidence is the branch's boot run
+(2026-11-19, sandbox):
+
+- *Every module is exported.* `make boot-export` writes 508 `.vcore`
+  files: 266 of `ghc-internal` (all but the virtual
+  `GHC.Internal.Prim`, D173), 241 of `base` and 1 of the `ghc-prim`
+  shell, and no `.error` file. The first full run had one plugin
+  error, `unsafeCoerce#`; D175 fixed it.
+- *Read and printed back to identical text.* `make boot-check` reads
+  each file, prints it and compares: all 508 are byte-identical. The
+  fixtures' goldens get the same check in `make test`.
+- *Passes Lint level 1.* The same run lints every file: 0 diags, 0
+  errors, `boot-check: status 0`. `tests/core/lint/` has a fail
+  fixture for each Lint 1 rule that can have one.
+- `make ci` (build, plugin, test, check) is green.
+
+The numbers are in D176: sandbox numbers, relative only (D117). The
+human's reference run is made at the M1 hand-off (the human's decision, D176); its
+numbers go into D176. Step P is not done: M1 did not need it, and it
+must finish before M2 (D156). What M1 leaves open is in §14, each item
+closed, carried to a named milestone, or open with no milestone
+(checker work).
+
 **Trunk tooling** (D83), a developer tool introduced in M3, where
 `base` first needs it, and extended to Hackage closures for group B in
 M5. The boot packages come from the boot-package export above; for
@@ -1900,13 +1948,15 @@ would differ.
   as practical. Not a hard requirement: deviations are allowed when
   they simplify the implementation, and must be documented. Current
   deviations: coercions are summaries (§6.1, D158); ticks are dropped
-  (D162).
+  (D162); join points are demoted to ordinary bindings (§7.3, D91);
+  the compulsory unfolding of a `RepPolyId` (`unsafeCoerce#`) is not
+  exported (§6.1 Binders, D175).
 - Two purposes: **interop** (the GHC exporter plugin, which lets the
   backend be built before the frontend and gives the frontend a
   reference) and **fidelity** (a typed IR that can be linted).
 - Core is defined as YCHR `chr_type`s, used as a schema only, from which YCHR generates the Scheme library of constructors, predicates and accessors (values are YCHR's flat compounds, nongenerative, so they serialize with `fasl`; D70, D71, D74), read through its ground variant (D81); the lower IR likewise. Core never enters CHR: the typechecker produces an elaborated AST, and the Scheme desugarer produces Core.
-- Serialized format: s-expressions (plugin output), read by Chez,
-  defined in §6.1; its schema is `vhc/chr/core.chr`. Our own artifacts use `fasl`.
+- Serialized format: s-expressions (plugin output), read by our
+  reader in Chez (D163), defined in §6.1; its schema is `vhc/chr/core.chr`. Our own artifacts use `fasl`.
 - **A Core module contains** (D88), besides its bindings and rules:
   - a **header**: module, unit, the module's effective flags (D69,
     D113), imported modules,
@@ -1929,21 +1979,25 @@ would differ.
     the Core (the plugin from GHC's types, our typechecker for our
     desugarer), so the backend never computes a kind; for imported
     names it uses the backend interface (§9.2);
-  - an optional **externals section**, written only when Lint is
-    requested (pay as you go): the type of each external function the
+  - an optional **externals section**, written only when the
+    producer is asked for it (the plugin's `externals` option; pay as
+    you go): the type of each external function the
     module refers to, and the declaration facts of each external type
     it uses (kind, constructors, axioms of newtypes and type families).
     It makes a module self-contained for checking: on the trunk there
     are no frontend interfaces to look types up in, and the backend
     interface is untyped. The boot export and the fixtures always
     write it (D162).
-- **Core Lint** is a Scheme pass, enabled by a flag, which also makes
-  the producer write the externals section. It grows in levels (D88),
-  so that no milestone waits for a full checker of System FC:
-  1. (M1) scoping; no over-application of constructor workers and
-     primops, exact type-argument counts, type and value arguments in
-     their positions; consistency of representations. The precise
-     list is in §6.1 (D159);
+- **Core Lint** is a Scheme pass, enabled by a flag. It needs the
+  externals section: a file without one is not linted (exit 2, D171).
+  It grows in levels (D88), so that no milestone waits for a full
+  checker of System FC:
+  1. (M1) scoping, one name per thing; no over-application of
+     constructor workers, primops and foreign calls, type arguments
+     up to the leading `forall`s (fewer only with no value argument),
+     type and value arguments in their positions; the order and form of case alternatives;
+     consistency of representations. The precise list is in §6.1
+     (D159, D171);
   2. (M5) types of applications and of case alternatives, to validate
      the simplifier-lite and the specializer;
   3. (M7) coercions, to validate our own desugarer's output.
@@ -2009,7 +2063,8 @@ same order**. A nullary constructor is a bare symbol. So the reader and
 the printer are mechanical, and the schema and this section must agree
 one to one. GHC 9.14.1's data types are the model; a GHC constructor
 that does not appear here is a plugin error, never silently dropped
-(exceptions: ticks, below). Decisions: D158 to D169.
+(exceptions: ticks, below, and the compulsory unfolding of a
+`RepPolyId`, `unsafeCoerce#`, D175). Decisions: D158 to D175.
 
 #### Files
 
@@ -2188,7 +2243,7 @@ NAME ::= (e UNIT MODULE OCC)    -- external: a top-level thing of some module; O
   Internal name (`$dShow`, `$trModule`'s helpers, …) whose occ is
   taken gets the first of `_1`, `_2`, … that gives a free occ. Every
   occ assigned, kept or suffixed, is taken from then on. Two External
-  top-level binders with one `e` name are a plugin error.
+  top-level binders with one `e` name are a plugin error (D161).
 - A record field selector's `OCC` is GHC's mangled
   `$fld:PARENT:LABEL` (`occNameMangledFS`), PARENT the type's first
   constructor or the pattern synonym: `(e "main" "M" "$fld:T:foo")`.
@@ -2242,7 +2297,9 @@ per component, `zero` components kept, so a 1-tuple is `(tuple r)`;
 as `lifted`, `unlifted`, `word`, `word64`, `float` or `double`.
 `VecRep`, a levity-polymorphic kind (`BoxedRep` of a levity variable)
 and a kind whose rep is not known (`typePrimRep_maybe` gives
-`Nothing`) are plugin errors with the binder named (D162). The plugin
+`Nothing`) are plugin errors with the binder named (D162). This holds
+for every binder the plugin converts. The template of a `RepPolyId`'s
+compulsory unfolding is not converted (Binders, D175). The plugin
 also checks the rep against GHC: flattened (tuples concatenated, a sum
 as its slots, `zero` as nothing), it must equal `typePrimRep_maybe` of
 the binder's type, else it is a plugin error naming the binder. It
@@ -2293,7 +2350,8 @@ not in `info`: they are module entries (below). Otherwise (D40):
 demand, CPR, arity, one-shot and CAF info are not exported (they are
 results of GHC's analyses, or of ours). The cached flags
 (`uf_cache`), `inl_src` and `IdDetails` (beyond `extid`'s kind) are
-not exported.
+not exported, except that a `RepPolyId`'s compulsory unfolding is
+`nounf` (below).
 
 How GHC's facts map (D40):
 - PRAGMA is the binder's `InlinePragma` (`idInlinePragma`). SPEC:
@@ -2326,6 +2384,15 @@ How GHC's facts map (D40):
   activated in the final phase, `(pragma inline final #f conlike)`,
   and its `srcsystem` unfolding, whose template is also its
   right-hand side. A class-op selector has `#f`.
+- A binder whose `IdDetails` is `RepPolyId` and whose unfolding is
+  compulsory has `nounf` (D175). The only one with a binding is
+  `unsafeCoerce#` in `GHC.Internal.Unsafe.Coerce`. Its right-hand side
+  is the source's stub, `error "…not unfolded"`, and its INFO prints
+  `(info (pragma inline always #f funlike) nounf)`. No other module's
+  Core uses `unsafeCoerce#` (checked on the boot export: only `export`
+  entries name it); GHC inlines it at its uses (SimpleOpt's `simple_app`, run by the
+  desugarer). Our
+  desugarer must do the same (§14 item 21).
 
 #### Types
 
@@ -2489,7 +2556,7 @@ CON  ::= (con NAME TAG (BNDR …) (TYPE …) (FIELD …) TYPE WORKER (REPARG …
             -- the result type (dcOrigResTy); WORKER : NAME; the worker's arguments
             -- (dataConRepArgTys: unpacked fields already split); WRAPPER : opt(NAME)
 REPARG ::= (reparg TYPE REP STRICT)                  -- one argument of the worker: its type, rep, and
-            -- STRICT : bool, #t if GHC marks it strict (dataConRepStrictness: MarkedStrict)
+            -- STRICT : bool, #t if GHC marks it strict (dataConRepStrictness: MarkedStrict; D166)
 FIELD ::= (field MULT TYPE REP SRCBANG IMPLBANG LABEL)
             -- the field's multiplicity and type (dcOrigArgTys), its rep, the user's bang, GHC's decision,
             -- LABEL : opt(string)
@@ -2898,8 +2965,8 @@ violations (at most 20 per file, below) of:
    worker. A worker or primop used at a polymorphic type
    (impredicative instantiation) would break the count; only
    `GHC.Internal.Magic.Dict` enables `ImpredicativeTypes`, so this is
-   a known risk that S07's triage will show. `tyarg` occurs only as
-   an argument of `app`, `rule` and `dfun` (a `spec`'s call is an
+   a known risk; the boot export lints that module clean (M1).
+   `tyarg` occurs only as an argument of `app`, `rule` and `dfun` (a `spec`'s call is an
    `app`). So does `coarg`, which may also be the body of a `lam` or
    `let` or an alternative's right-hand side: the superclass selectors
    of `~`, `~~` and `Coercible` are `case d of Eq# co -> (coarg …)`
@@ -3230,8 +3297,13 @@ ok-for-speculation (`needsCaseBinding`); otherwise it makes a `case`.
 So the demoted `let` is valid (Lint 1, §6.1). The desugarer's failure
 points take a `(# #)` argument (`mkFailurePair`), so they are
 functions, not nullary. With the `verbose` option the plugin writes
-`vhc-export: MODULE: N join points demoted` on stderr. Our own
-desugarer produces ordinary bindings in the first place. Lowering
+`vhc-export: MODULE: N join points demoted` on stderr. The fixture
+`tests/core/hs/Join.hs` has each case above (a shared failure branch,
+a function, a nullary one, a `joinrec`, nullary ones of type `Int#`
+and of an unboxed tuple), and `tests/unit/plugin.ss` checks its count
+against GHC's (7). The boot export runs without `verbose`, so it
+gives no count. Our own desugarer produces ordinary bindings in the
+first place. Lowering
 recognizes join points again, in two cases:
 
 - a local function whose every use is a saturated call in tail
@@ -4531,6 +4603,11 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
 | S12 | **Specialization**: R and optimizer time on an mtl-style program and a lens-heavy one (group B categories 7 and 4), without specialization, with copies created before phase 2, and with copies created on demand; with and without arity analysis and eta-expansion; with different size limits for copied functions; with the wider scope of `-fspecialise-aggressively` (imported functions with any unfolding, D95) | M5 | H9; where copies are created; need for eta-expansion |
 | S13 | **Stream fusion**: R and optimizer time on a `vector`-heavy numeric program (group B category 8), with and without case-of-case in the simplifier-lite; allocation per loop iteration against `ghc -O1` | M5 | H11; whether the simplifier-lite gets case-of-case |
 
+M1 ran none of these spikes. Its measurements are in
+`spikes/boot-export/` (the boot export, D176) and `spikes/core-size/`
+(a synthetic module, M1/S02): numbers only, they decide nothing in
+this table.
+
 **Main risks:**
 
 - **H6 (coupling)**, for every milestone: keeping R ≤ 5 on
@@ -4575,10 +4652,10 @@ milestones' "decided in Mx" items remain.
    is measured at M3. Still open, depending on that measurement: finer
    dead code elimination (`-whole-program`, §9.3), `vfasl` for
    standalone releases and for the boot packages, lazy loading of
-   modules.
+   modules. Carried to M3, where H10 is measured.
 2. **Gaps in the Scheme-checker's subset** (§2.3), found while writing
-   the Scheme style guide (`STYLE.md`). **Settled by D127**; the list
-   is kept for reference:
+   the Scheme style guide (`STYLE.md`). **Settled by D127** (closed);
+   the list is kept for reference:
     - **Pairs.** There is `list(τ)`, but no type for a pair that is not
       a list. Association lists, and what `assq` returns, cannot be
       typed: without overloading, `cdr` cannot be both the tail of a
@@ -4605,43 +4682,59 @@ milestones' "decided in Mx" items remain.
    does not check its scrutinee (D140): no key fixes its type, so it
    takes any type (Note [Holes] in `checker/infer.chr`). Open: a
    deferred constraint for it (one of `symbol`, `number`, `char`), or an
-   error for such a `case`.
+   error for such a `case`. Open, no milestone: checker work that no
+   milestone needs.
 4. **Library interfaces on disk.** The checker keeps the interfaces of
    the libraries it typed in memory (D141), so every run types the
    whole checked set again. Reading interfaces from files would allow
    incremental checking. Not needed before the compiler is big enough
-   for it (M1 at the earliest). Open: the file format, and what
-   invalidates an interface.
+   for it; M1 did not need it. Open: the file format, and what
+   invalidates an interface. Open, no milestone: checker work, done
+   when `make check` gets too slow.
 5. **Dirs of the runtime in the check.** The scope of the check (§2.3)
    says the runtime is excluded or opt-in, since lifted Haskell values
    are untyped there. Open: which dirs of the runtime are excluded and
-   which are opt-in, when the runtime exists.
+   which are opt-in, when the runtime exists. Carried to M2, where the
+   runtime starts.
 6. **The primitive table on the pinned Chez.** The tables of
    `checker/prims/chez.scm` were written and tested on Chez 10.3.0.
    When the preparation step pins the Chez version (§8.8), check them
    again against it: new or changed primitives, and the `r6rs:` names.
+   Carried to P, which must finish before M2 (D156).
 7. **Schema fields of type `opt(bool)`.** A field of that type in a
    `.chr` schema is reported at each use (each instance of the
    constructor), not at the import: a schema imported and never used
    gives no diag. Open: a check at the import, one error per field, as
-   for `type_name` (D137).
+   for `type_name` (D137). Open, no milestone: checker work that no
+   milestone needs.
 8. **A message for `match` on an `opt` subject.** A `match` on a value
    of type `opt(τ)` with a constructor pattern gives the general
    message (`this pattern has type pair(α, β), but opt(pair(symbol, γ))
    was expected`). A message that says to test the value first would
-   help.
+   help. Open, no milestone: checker work that no milestone needs.
 9. **Full coercions in Core.** Coercions are summaries `(co ROLE FROM TO)`
    (D158). Open: whether Lint 3 (M7) or our desugarer needs GHC's
    structure, and the cost of a `full-coercions` plugin option.
+   Carried to M7, where Lint 3 and our desugarer are written.
 10. **Size of exported Core.** Names repeat the unit and module at
-    every occurrence and types are printed in full. Open after S07's
-    numbers: a `fasl` cache of read modules, or a shorter form for the
-    module's own names.
+    every occurrence and types are printed in full. Measured in M1
+    (D176, sandbox): the boot Core is 358 MB in 508 files. The externals
+    (`extid` and `extdecl` entries) are 35.4 MB, 9.9%: that part is
+    closed, no shared externals. The cost is the name prefix
+    `(e "UNIT" "MODULE" "` of 4.9 million names: 201.7 MB, 56.3% of all
+    bytes. Three modules hold 51%. `boot-check` reads, prints and lints
+    all of it in 13 s and 1.9 GB, so M1 has no problem (it has no
+    target). Human's decision (S07 Q2 = A): the text format is GHC's
+    bridge only, and our frontend makes Core values in memory. So no
+    format change in M1. Open until M2: a per-file name table (about
+    45% of the bytes, by estimate) or a `fasl` cache of read modules.
+    It is decided when the backend reads the Core for real.
 11. **Non-exported top-level bindings reached from other modules.**
     From M5, an exported unfolding may mention a non-exported top-level
     binding of its module. Its name is `(e UNIT MODULE OCC)` and is
     unique, but the backend interface must export the binding too.
     Open: the rule (as GHC's tidy exposes them) and what M6 fingerprints.
+    Carried to M5 (the rule) and M6 (the fingerprints).
 12. **Foreign "wrapper" imports.** Closed (M1/S04.T06): the label is
     the one `(lit (label … isfunction))` in the import's binding, GHC's
     `zEncode(moduleStableString ++ "$" ++ name)`; no unique (§6.1).
@@ -4652,18 +4745,23 @@ milestones' "decided in Mx" items remain.
 14. **Rules on local binders.** A `SPECIALISE` on a `where` or `let`
     function gives a rule on that local binder (`dsAbsBinds`), which
     the format cannot hold: for now a plugin error (§6.1). None in
-    `ghc-internal` or `base`. Open: a rule list on `info` for local
-    binders, or the plugin dropping such pragmas, if user code needs
-    them.
+    `ghc-internal` or `base`: the M1 boot export has no such plugin
+    error. Open: a rule list on `info` for local binders, or the plugin
+    dropping such pragmas, if user code needs them. Carried to M5,
+    where the trunk tooling first exports Hackage code (group B), and
+    to M7, whose desugarer meets the same pragmas.
 15. **Binder multiplicities.** The format does not hold `idMult` of
     binders (§6.1). If a later Lint level (M7) or the frontend needs
-    linearity, add a field.
+    linearity, add a field. Carried to M7.
 16. **Representation-polymorphic newtypes.** A newtype whose field's
     kind is `TYPE r` for a variable `r` (UnliftedNewtypes) has no
     REP for its `FIELD` and `REPARG`, so it is a plugin error (§6.1,
-    D165). If `ghc-internal` or `base` has one, the boot export stops
-    there: grep for `UnliftedNewtypes` before S06. Open: a REP form for
-    a variable, if user code needs such newtypes.
+    D165). None in `ghc-internal` or `base`: the M1 boot export has no
+    such plugin error. Open: a REP form for a variable (option B of
+    D175 would also serve here), if user code needs such newtypes.
+    Carried to M5, where the trunk tooling first exports Hackage code
+    (group B), and to M7, whose desugarer must give such a newtype a
+    REP.
 17. **Superclass selectors of `~`, `~~` and `Coercible`.** Closed
     (M1/S06.T01): a `coarg` may be a tail expression (D172); the
     plugin prints the selectors' `Coercion` as `(coarg CO)`.
@@ -4671,7 +4769,7 @@ milestones' "decided in Mx" items remain.
 18. **A `spec` on a class method.** `SPECIALISE show @Int` gives a
     `spec` whose HEAD is a class-op selector (D168: every pragma is a
     request). GHC drops it as useless. The specializer (M5) must
-    accept it, or skip it.
+    accept it, or skip it. Carried to M5.
 19. **capi C types.** GHC's capi stub uses the CTYPE C name and header
     of each argument and result type and `const` for `ConstPtr`; only
     the declaration's header is exported (§6.1, D169). The backend
@@ -4685,6 +4783,53 @@ milestones' "decided in Mx" items remain.
     equations) is an `(extdecl (abstract NAME (TCB …) KIND))` (§6.1),
     option (a). The boot export no longer stops on abstract boot
     tycons.
+21. **`unsafeCoerce#` in our desugarer.** The plugin exports its stub,
+    not its compulsory unfolding (D175). Our desugarer (M7) must inline
+    `unsafeCoerce#` at its uses, as GHC's does (§8.3: it is the
+    identity). Open until M7.
+22. **Size of repeated type arguments.** One entry, `$cfrom` of
+    `Generic Extension` in `GHC.Internal.LanguageExtensions`, is 34 MB
+    (10% of ghc-internal). Each `L1`, `R1` and `M1` application in it
+    prints the full `Rep Extension` type again as a type argument:
+    34,293 of its 34,561 `:+:` are inside its 4,106 `tyarg` forms
+    (about 33.5 MB, 98.6%). Its 136 coercion summaries are only 258 KB
+    (0.76%). The cost grows with the square of the type's size.
+    Carried to M2, with item 10: a name table or shared types in the
+    text bridge, decided when the backend reads the Core (the
+    coordinator's call, reported at the M1 hand-off).
+23. **A source rule on a class op.** Some source `RULES` have a
+    class-op head: 82 in the M1 boot export (for example `eqString` on
+    `==`). GHC tries a user rule before its built-in class-op selection:
+    a `BuiltinRule` is never more specific than a user rule
+    (`findBest`, `ruleIsMoreSpecific`, `Core/Rules.hs:583-625`). The
+    simplifier-lite must do the same. Carried to M5.
+24. **Rule names are not unique.** One module can have two rules with
+    one name: `GHC.Internal.Enum` has two `enumDeltaInteger` rules in
+    the boot export. So no table may key rules by name: not the
+    backend interface (M5) and not the rule fingerprints (D98). Carried
+    to M5 and M6.
+25. **Externals against their own module.** Lint 1 checks one file at
+    a time. Nothing in M1 checks that an importer's `extid`s and
+    `extdecl`s agree with the defining module's own entries: both come
+    from GHC's interface, so they should. `GHC.Internal.Unsafe.Coerce`,
+    exported since D175, was never cross-checked. Carried to M2, where
+    the backend first compiles a module against another's interface
+    (§9.2): a check there, or in `boot-check`, is cheap.
+26. **Configure constants of the boot export.** `ghc-internal`'s
+    `configure` runs on this machine (D173 (8)), so its constants can
+    differ from the installed GHC's: `CONST_EFTYPE` is 134 in the boot
+    export's `HsBaseConfig.h` and −1 in the installed one. The
+    exported Core has this machine's values built in (through CPP), so
+    the runtime and the `base` overlay must agree with them, not with
+    GHC's (§5.4). Open: the list of constants that differ, and whether
+    the export should pin them. Carried to M3, where `base`'s IO first
+    runs.
+27. **Pruning the boot store.** D105's step 4 keeps only the exported
+    Core and the interfaces the next package needs; today the boot
+    store keeps every build dir (D173 (7)). Sizes (D176, sandbox):
+    `core` 359 MB, `src` 176 MB (the tree; the tarball, when kept
+    there, is 34 MB more), `dist` 77 MB, `setup` 54 MB, `pkg`
+    13 MB. Carried to M3, where the trunk tooling reads the store.
 
 ## 15. Decision log
 
@@ -4729,7 +4874,7 @@ milestones' "decided in Mx" items remain.
 | D37 | (Numbering before D77.) (Amended by D73.) Roadmap additions: M0 = the Scheme-checker, a milestone of its own before M1; optional M12 (renumbered M13 by D50) = YCHR compiled by VHC, removing GHC as a developer dependency |
 | D38 | (Refined by D57; extended by D109.) The update list belongs to the Haskell thread (head in the thread record, saved and restored on context switch), cached by the capability in one location (a top-level variable with one capability, one per capability under M12); `catch#` records the head, delimiting the thunks updated to re-raise (synchronous) or frozen (asynchronous); blackholes name the owning Haskell thread |
 | D39 | (Explanation corrected by D119.) Parallel builds use a pool of persistent worker processes (`-jN`), one module at a time per worker; the compiler is single-threaded within a process; YCHR session thread safety no longer required; larger `collect-trip-bytes` in compiler settings. Measured 2026-11-09 on Chez 10.3: 4 threads 1.65× (2.0× with 64 MB trip bytes), 4 processes ≈ 3.5× |
-| D40 | (Amended by D56, D114.) Core format carries GHC's optimization facts in GHC's encoding (inline pragmas and activations, `NOINLINE`/`OPAQUE`, stable unfoldings with guidance, `DFunUnfolding`s, rules from IdInfo and `mg_rules`; `SPECIALISE` as binding plus rule); our desugarer produces the same; built-in rules reimplemented as needed (list derived in M5); simplifier-lite runs GHC's phases 2, 1, 0 with GHC's activation semantics, at least one traversal per phase, more iterations only while the target holds (replaces "a single pass or a small fixed number") |
+| D40 | (Amended by D56, D114, D175.) Core format carries GHC's optimization facts in GHC's encoding (inline pragmas and activations, `NOINLINE`/`OPAQUE`, stable unfoldings with guidance, `DFunUnfolding`s, rules from IdInfo and `mg_rules`; `SPECIALISE` as binding plus rule); our desugarer produces the same; built-in rules reimplemented as needed (list derived in M5); simplifier-lite runs GHC's phases 2, 1, 0 with GHC's activation semantics, at least one traversal per phase, more iterations only while the target holds (replaces "a single pass or a small fixed number") |
 | D41 | (Amended by D91: desugared Core has join points, demoted by the plugin; by D114: imported `SPECIALISE`.) Only desugared Core is ever exported; optimized Core is not supported, not even for comparisons. The shipped `base` (M8–M9) comes from desugared Core, built with `-O2` (D42) since users do not pay for its compile time |
 | D42 | (Amended by D79: whole-program compilation is `-whole-program`, not `-O2`.) `-O2` means "I accept slow compilation": `-O1` with more simplifier iterations per phase (per module, so libraries too), plus the whole-program pass for executables; the targets do not apply to it. The shipped `base` is built with `-O2`, with no `base`-specific setting (amends D22) |
 | D43 | (Amended by D72, D73, D78, D79.) Whole-program compilation only in `-O2`: Chez's `compile-whole-program` (with M8) plus candidate closed-world passes on the lower IR (cross-module specialization first, calling-convention changes, closed-world dictionaries, use-based representations, unreachable CAFs, known calls), each added only if it measurably improves R, after M8; `-O1` cross-module optimization only through interfaces |
@@ -4862,8 +5007,10 @@ milestones' "decided in Mx" items remain.
 | D170 | The `abstract` DECL form (M1/S05.T01). Human's decision (2026-11-18: S04 hand-off, option (a); S05 Q1 = A). A tycon that a module sees through an hs-boot (or hsig) file with no body there (`data T`, a class with no superclasses, methods or associated types, a closed family with no equations: GHC's `isAbstractTyCon` or `AbstractClosedSynFamilyTyCon`) is `(abstract NAME (TCB …) KIND)` in the module's externals, with GHC's binders and result kind and no axiom. It is allowed only inside an `extdecl`: a module-level `abstract` entry is a reader error. Its `TCB` kinds and KIND join the extdecl closure. The module's own tycons are never abstract (the plugin skips hs-boot files), so one is an internal error. Lint 1 takes a `tcon` of it and rejects an `acon`, `tprom` or `dfun` of its constructors (it has none). Closes §14 item 20; amends D167. Rejected: a `data` with no `CON` (b: a `data` with no `CON` says the type has no constructors, while this one has some we can't see); a `prim` (c: the backend would take the type as primitive) |
 | D171 | Lint 1 made precise (M1/S05.T02a). Human's decision for (1) to (14) (2026-11-18, S05 Q2 = A, Q3 = A: spec gaps 2–14 as proposed), but for three parts that are the coordinator's (2026-11-18), shown to the human at the S05 hand-off, not part of Q2 or Q3: (1)'s eta-reduction part, (3)'s "a `prim` `acon`'s binders are `id`s", and (15). Amends D159; §6.1's Lint 1 section is the list. (Gap 1, "saturation", was closed by D159.) (1) Over-application (Q2): after a constructor worker's, primop's or `fcall`'s leading `forall`s, its value arguments are at most its type's leading `arrow`s, unless the type after them is a `tv`: then any number may follow (`raise#`, `raiseOverflow#`, `raiseUnderflow#`, `raiseDivZero#`, `keepAlive#`, `tagToEnum#` return a bare variable; `b := Int -> Int` is an ordinary instantiation). Fewer type arguments than leading `forall`s are fine when no value argument follows (the coordinator's, 2026-11-18, shown to the human at the S05 hand-off): GHC's eta reduction (`tryEtaReduce`) turns `\ @b -> MkT @a @b` into `MkT @a`. (2) An `acon` names a constructor of a `data` or `class` declaration, never of a `newtype` (class selectors and dfun bodies match on `C:…`). (3) An `acon` needs the case binder's type to be a `tcon` application of a `data`, `class` or `prim` declaration; another type form, a `family`, a `newtype` or an `abstract` tycon is an error (GHC's `mkBadAltMsg`); a data instance is matched through its `R:…` tycon after a cast; a `prim` `acon`'s binders are `id`s. (4) Alternatives: `default` first and with no binders; the others strictly increasing, by CON TAG for `data`/`class`, by value, code point or bytes (lexicographic) for literals, and only "not twice" for `prim` `acon`s, which have no TAG; an `alit` has no binders; a non-empty case with an `alit` has a `default`; an empty case is allowed (GHC's `checkCaseAlts`, `lintCoreAlt`). (5) One name, one thing: value names (top-level binders, `spec` NAMEs, own `data`/`class` workers, `extid`s), type-level names (declaration and `extdecl` NAMEs, axioms included) and constructor names are each declared once; the names the module declares (top-level binders but GHC's `:Main.main`, `spec` NAMEs, declaration, `CON` and WORKER names) are its own (D161); an `extid` of the module is only an unboxed worker; an `extdecl` of the module is an error. (6) Type-variable binders: alternative, `spec` and `dfun` binders too; TCB, constructor-existential and BRANCH binder lists bind left to right; top-level binders are in scope in every entry, a `nonrec` one's own right-hand side included; "a `nonrec` binder scopes over the body only" is for a local `let`. (7) A `worker` `extid` names a CON of a declaration, or its type's result is a `prim` tycon (an unboxed worker). (8) Foreign entries: an `fexport` NAME is a top-level binder of the module; an `fwrapper` STRING is the label of a `(lit (label … isfunction))` of the module; `fcall`, `fexport` and `fwrapper` TYPEs are scoped like any type. (9) An `fcall` head is checked like a primop (lowering saturates it like one); a `dfun`'s args as an application of its CON's worker. (10) An own `data`/`class` worker has §6.1's derived worker type; its rep is `lifted` if the CON has a REPARG, else read from the declaration's KIND (`TYPE`/`CONSTRAINT` of `BoxedRep Lifted`: `lifted`; of `BoxedRep Unlifted`: `unlifted`; anything else: unknown, and the case-binder rep check is skipped). A newtype worker is no value: a `var` of one is unbound. (11) `zero` binders are exempt from the `rec` and `let`-lambda rep rules, where "unlifted" means any rep but `lifted` and `zero`. (12) Positions: the entry's line from its place in the file, the datum's column by printing the entry again and walking a path of child indices; at most 20 diags per file, the first found, sorted by line and column (as the reader, D163). (13) A file with no externals section gets one message, the other files are still checked, and the exit status is 2 at the end. (14) `abstract` (D170): a `tcon` of it is fine; an `acon`, `tprom` or `dfun` of a constructor of it is an error. (15) The reader, not Lint, rejects an `l` name as an `extid`'s or a `spec`'s NAME and a top-level binder that is not an `id` (a `tybndr` or `cobndr`), as it does for the other NAMEs that name top-level things; without this, such an entry would name nothing Lint could find. It also rejects a local `let` binder that is not an `id`, and a case binder that is a `tybndr`: Lint reads their TYPE and REP. A case binder may be a `cobndr`, as in GHC's `case coercible_sel … of co`. A `cobndr` has no REP, so Lint gives it the rep `zero`. Not checked: the header's EXPORTs and DEPs (synonyms and pattern synonyms have no entry), a `rule`'s or `spec`'s HEAD, the CON WORKER and WRAPPER names of `extdecl`s and own WRAPPER names, uses of `type data` workers, an application whose head is not a `var` or `fcall`, an unapplied worker or primop. Command line: `vhc-core check --lint` and `vhc-core lint`. Rejected: keeping "at most its leading arrows" for a `tv` result (false errors on valid Core); a by-name list of the six primops (fragile, as U3 in D165); reporting every violation (a broken large module would print millions of lines); positions kept by the reader in a datum tree (D163 has none, and every file would pay, not only files with diags) |
 | D172 | A `coarg` as a tail expression (M1/S06.T01). Human's decision (2026-11-19, S06 Q1 = A); closes §14 item 17. In GHC Core a `Coercion` is a term of a zero-rep equality type (`~#`, `~R#`). The superclass selectors of `~`, `~~` and `Coercible` (`eq_sel`, `heq_sel`, `coercible_sel`; `mkDictSelRhs`) are `\ @k @a @b d -> case d of K co -> co`, `K` being `Eq#`, `HEq#` or `MkCoercible`, and that `co` is `Coercion (CoVarCo co)` (`varToCoreExpr`). The plugin prints a `Coercion` in any expression position as `(coarg CO)`. Lint 1 (A3) accepts a `coarg` as an argument of `app`, `rule` or `dfun`, and as the body of a `lam` or `let` or an alternative's right-hand side; elsewhere it is an error. The rule is local to each position. Its rep is `zero`, as a `cobndr` case binder's (D171 (15)), for the backend: Lint doesn't compute it; that CO's type is an equality is Lint 2's. Lint's message stays "coarg outside an argument position" and also covers the other wrong places. No schema, reader or printer change. The backend gives such an expression no code, as any zero-rep value (`State#`). User Haskell can't produce it (`~#` can't be named), so the tests are hand-written Lint fixtures and the boot export (M1/S06.T06). Rejected: omitting the three selectors (breaks "selectors are ordinary bindings of the module"; M2 and M7 would build them in by name, and a use inside `GHC.Internal.Types` would be unbound); a clearer plugin error only (the boot export stops at `GHC.Internal.Types`) |
-| D173 | The boot-export recipe (M1/S06.T05). Human's decision (2026-11-19, S06 Q5 = A: spec gaps 1–9 as proposed). Amends D105, D110 and D162. Each boot package is built with Cabal's `Setup` (`configure`, `build`, `register --inplace --gen-pkg-config`), driven by `tools/boot-export.sh` after THC's recipe (`src/driver/THC/Driver/Wired.hs`), without THC's per-module driver (needed only on Windows and to exclude `GHC.Internal.Prim`). `ghc-internal` is `build-type: Configure` and uses its own `Setup.hs` (`autoconfUserHooks`); `ghc-prim` and `base` are `Simple` and use a `defaultMain` `Setup`; both are compiled against the global DB's `Cabal`. (1) **Unit ids.** In 9.14.1 only `ghc-internal` and `rts` are wired in. Each package is configured with `--ipid` set to the installed GHC's id (`ghc-pkg field PKG id`; for this GHC `ghc-internal-9.1401.0-20f5`, `ghc-prim-0.13.1-60a4`, `base-4.22.0.0-2cc2`). `ghc-internal`'s own `.cabal` adds `-this-unit-id ghc-internal` after Cabal's, so its interfaces and objects say `ghc-internal` and GHC's wiring renames the registered id, as with Hadrian; the id must stay, since the installed `ghc-prim`'s re-exports name it. `base` and `ghc-prim` keep their hashed ids, so the boot Core's names are the names user Core refers to (§6.1 Names). Every `Setup configure` uses `--package-db=clear --package-db=$(BOOT_DIR)/db`. `db/` starts with the global DB's `rts` entry, its `${pkgroot}` made absolute. The global DB is never in the stack, so two units with one id never meet. Cabal's own register refuses a stack without the global DB, so `Setup register --inplace --gen-pkg-config` only writes the entry and `ghc-pkg --global-package-db=$(BOOT_DIR)/db --no-user-package-db register` adds it; the result is the same inplace entry. `register`, `check`, `field` and `list` on `db/` use that form too, so the global DB is not read; `recache` names `db/` directly. (2) **`GHC.Internal.Prim`** is virtual: GHC keeps none of its bindings and serves a built-in interface. It is compiled from `genprimopcode --make-haskell-source`, Hadrian's way, and gets no `.vcore`, because the plugin skips `gHC_PRIM`. Its primops and tycons reach every user as `extid`s and `prim` extdecls (D162, D165). M1's criterion excludes it. On x86_64-linux with the native backend, `ghc-internal` exports 266 modules (267 minus `Prim`), `base` 241 and the `ghc-prim` shell 1. (3) **Generated files.** The release lacks both of the `.cabal`'s `autogen-modules`: `GHC.Internal.PrimopWrappers` (`--make-haskell-wrappers`) and `GHC.Internal.Prim` (`--make-haskell-source`), both made from the preprocessed `primops.txt.pp`. GHC's top-level configure copies `utils/fs/fs.c` and `fs.h` into the package; the export does the same. The `.cabal` is written from `.cabal.in` (`@ProjectVersionForLib@`, `@ProjectVersion@`, `@ProjectVersionMunged@`, `@SourceRoot@`, `@Suffix@`), and no `@Name@` may be left. (4) **Bignum.** `-f bignum-native` (D30), while the installed GHC uses GMP. In the source, only `GHC.Internal.Bignum.Backend.Selected` and `Backend.Native`'s imports differ; the Core of bignum users differs through inlining. `Backend.GMP` and `gmp_wrappers.c` are not built, and `configure` (no `--with-gmp`) does not look for GMP. (5) **`-fplugin-trustworthy`.** A `typeCheckResultAction` makes GHC mark every module unsafe, so `base`'s `Safe` modules could not import `ghc-internal`'s. The boot export passes the flag; it does not change Core, and the fixtures don't need it. (6) **Store.** `$(BOOT_DIR)/core/<unitString>/<Module>.vcore`, the fixtures' rule: `core/ghc-internal`, `core/ghc-prim-0.13.1-60a4`, `core/base-4.22.0.0-2cc2`. With `keep-going`, a failed module has `<Module>.error` instead (D174). `BOOT_DIR` is absolute and has no space, quote, colon, semicolon or backslash, because it goes into the `-fplugin-library` string. (7) **What is kept.** For now every Cabal build dir is kept (`dist/<package>`, objects too). M1/S07.T03 records their size, and §14 may ask to prune them. D105's "only the interfaces the next package needs" is the goal. (8) **Platforms.** `configure` runs with the installed GHC's C compiler, with `CPPFLAGS=-I` the package copy. Its outputs go to Cabal's build dir (`dist/ghc-internal/build`), not the sources, and they are this machine's: they follow its libc and kernel headers (§5.4). For example, `CONST_EFTYPE` is 134 here and −1 in the installed GHC's headers. The tooling targets x86_64-linux only. It logs the host, and on another host it warns but does not refuse. (9) **boot-check** reads, prints and compares, and lints every `.vcore`, one file at a time. It prints a table per unit (modules, MB, lines, read, print and lint ms, diags, errors) and writes `check/modules.tsv` and `check/diags.txt`. It counts `.error` files as failures. A file it can't check (not UTF-8, unreadable, no externals) is a row with status `problem` (the others are `ok`, `diag` and `error`), and the run goes on. It exits 0 when every file is ok, 1 on a diag or an `.error`, and 2 on a problem file or a tool problem, like `vhc-core` (D135). `make boot-check` first runs `boot-export.sh verify`: every step's stamp is current and each `core/<unit>/` has exactly the modules of its `dist/<pkg>/vhc-modules`, for the three units and no other; a failed verify is status 2. Make exits 2 on any non-zero, so only the last line, `boot-check: status N`, tells 1 from 2. Rejected: `--ipid=ghc-internal`/`base` (base's names would differ from user Core's); configuring against the global DB, as THC does (THC never registers, and `register --inplace` would give two units one id); Hadrian (D105) |
+| D173 | The boot-export recipe (M1/S06.T05). Human's decision (2026-11-19, S06 Q5 = A: spec gaps 1–9 as proposed). Amends D105, D110 and D162. Each boot package is built with Cabal's `Setup` (`configure`, `build`, `register --inplace --gen-pkg-config`), driven by `tools/boot-export.sh` after THC's recipe (`src/driver/THC/Driver/Wired.hs`), without THC's per-module driver (needed only on Windows and to exclude `GHC.Internal.Prim`). `ghc-internal` is `build-type: Configure` and uses its own `Setup.hs` (`autoconfUserHooks`); `ghc-prim` and `base` are `Simple` and use a `defaultMain` `Setup`; both are compiled against the global DB's `Cabal`. (1) **Unit ids.** In 9.14.1 only `ghc-internal` and `rts` are wired in. Each package is configured with `--ipid` set to the installed GHC's id (`ghc-pkg field PKG id`; for this GHC `ghc-internal-9.1401.0-20f5`, `ghc-prim-0.13.1-60a4`, `base-4.22.0.0-2cc2`). `ghc-internal`'s own `.cabal` adds `-this-unit-id ghc-internal` after Cabal's, so its interfaces and objects say `ghc-internal` and GHC's wiring renames the registered id, as with Hadrian; the id must stay, since the installed `ghc-prim`'s re-exports name it. `base` and `ghc-prim` keep their hashed ids, so the boot Core's names are the names user Core refers to (§6.1 Names). `boot-source` with a tree stamp in `src/.done` and no `VHC_GHC_SRC` keeps using the stamped tree, so the step keys do not change. With a sha stamp, no `VHC_GHC_SRC` and no tarball in `src/`, it exits 1 and does not download (the human's decision of 2026-11-19, M1 hand-off): the user sets `VHC_GHC_SRC` or removes `src/.done`. A download happens only with no stamp at all. Every `Setup configure` uses `--package-db=clear --package-db=$(BOOT_DIR)/db`. `db/` starts with the global DB's `rts` entry, its `${pkgroot}` made absolute. The global DB is never in the stack, so two units with one id never meet. Cabal's own register refuses a stack without the global DB, so `Setup register --inplace --gen-pkg-config` only writes the entry and `ghc-pkg --global-package-db=$(BOOT_DIR)/db --no-user-package-db register` adds it; the result is the same inplace entry. `register`, `check`, `field` and `list` on `db/` use that form too, so the global DB is not read; `recache` names `db/` directly. (2) **`GHC.Internal.Prim`** is virtual: GHC keeps none of its bindings and serves a built-in interface. It is compiled from `genprimopcode --make-haskell-source`, Hadrian's way, and gets no `.vcore`, because the plugin skips `gHC_PRIM`. Its primops and tycons reach every user as `extid`s and `prim` extdecls (D162, D165). M1's criterion excludes it. On x86_64-linux with the native backend, `ghc-internal` exports 266 modules (267 minus `Prim`), `base` 241 and the `ghc-prim` shell 1. (3) **Generated files.** The release lacks both of the `.cabal`'s `autogen-modules`: `GHC.Internal.PrimopWrappers` (`--make-haskell-wrappers`) and `GHC.Internal.Prim` (`--make-haskell-source`), both made from the preprocessed `primops.txt.pp`. GHC's top-level configure copies `utils/fs/fs.c` and `fs.h` into the package; the export does the same. The `.cabal` is written from `.cabal.in` (`@ProjectVersionForLib@`, `@ProjectVersion@`, `@ProjectVersionMunged@`, `@SourceRoot@`, `@Suffix@`), and no `@Name@` may be left. (4) **Bignum.** `-f bignum-native` (D30), while the installed GHC uses GMP. In the source, only `GHC.Internal.Bignum.Backend.Selected` and `Backend.Native`'s imports differ; the Core of bignum users differs through inlining. `Backend.GMP` and `gmp_wrappers.c` are not built, and `configure` (no `--with-gmp`) does not look for GMP. (5) **`-fplugin-trustworthy`.** A `typeCheckResultAction` makes GHC mark every module unsafe, so `base`'s `Safe` modules could not import `ghc-internal`'s. The boot export passes the flag; it does not change Core, and the fixtures don't need it. (6) **Store.** `$(BOOT_DIR)/core/<unitString>/<Module>.vcore`, the fixtures' rule: `core/ghc-internal`, `core/ghc-prim-0.13.1-60a4`, `core/base-4.22.0.0-2cc2`. With `keep-going`, a failed module has `<Module>.error` instead (D174). `BOOT_DIR` is absolute and has no space, quote, colon, semicolon or backslash, because it goes into the `-fplugin-library` string. (7) **What is kept.** For now every Cabal build dir is kept (`dist/<package>`, objects too). M1/S07.T03 records their size, and §14 may ask to prune them (item 27). D105's "only the interfaces the next package needs" is the goal. (8) **Platforms.** `configure` runs with the installed GHC's C compiler, with `CPPFLAGS=-I` the package copy. Its outputs go to Cabal's build dir (`dist/ghc-internal/build`), not the sources, and they are this machine's: they follow its libc and kernel headers (§5.4). For example, `CONST_EFTYPE` is 134 here and −1 in the installed GHC's headers. The tooling targets x86_64-linux only. It logs the host, and on another host it warns but does not refuse. (9) **boot-check** reads, prints and compares, and lints every `.vcore`, one file at a time. It prints a table per unit (modules, MB, lines, read, print and lint ms, diags, errors) and writes `check/modules.tsv` and `check/diags.txt`. It counts `.error` files as failures. A file it can't check (not UTF-8, unreadable, no externals) is a row with status `problem` (the others are `ok`, `diag` and `error`), and the run goes on. It exits 0 when every file is ok, 1 on a diag or an `.error`, and 2 on a problem file or a tool problem, like `vhc-core` (D135). `make boot-check` first runs `boot-export.sh verify`: every step's stamp is current and each `core/<unit>/` has exactly the modules of its `dist/<pkg>/vhc-modules`, for the three units and no other; a failed verify is status 2. Make exits 2 on any non-zero, so only the last line, `boot-check: status N`, tells 1 from 2. Rejected: `--ipid=ghc-internal`/`base` (base's names would differ from user Core's); configuring against the global DB, as THC does (THC never registers, and `register --inplace` would give two units one id); Hadrian (D105) |
 | D174 | The plugin's `keep-going` option (M1/S06.T01). Human's decision (2026-11-19, S06 Q2 = A). Amends D162. Plugin options are `[OUTDIR, "externals"?, "verbose"?, "keep-going"?]`, after OUTDIR in any order, each at most once. No OUTDIR, or an unknown or duplicate option, fails the compile. Without `keep-going` a plugin error fails the module, as before. With it, the plugin prints the same `vhc-export: MODULE: …` line on stderr, writes it (one line, LF) to `OUTDIR/UNIT/MODULE.error` through a `.tmp` and a rename, removes a `MODULE.vcore` left by an earlier run, and gives the module back to GHC unchanged, so GHC compiles it and the modules that import it. An error in the typecheck hook (an imported `SPECIALISE` the plugin can't desugar) is written by the Core pass the same way, so with no code generation (`-fno-code`), or if GHC fails later, it writes no `.error`. With or without the option, a module exported without error first removes a `MODULE.error` left by an earlier run. Each path removes the other file before it writes, so a crash in between leaves neither. A GHC error, or a GHC panic inside the plugin, still fails the compile. The boot export uses the option, so one build lists every plugin error (S07); `boot-check` counts `.error` files as failures. The fixtures don't use it. Rejected: no option (one failure class per full rebuild, about 10 min each) |
+| D175 | The unfolding of a `RepPolyId` (M1/S07.T02a). Human's decision (2026-11-19, S07 Q1 = A). Amends §6.1's "never silently dropped" and D40's unfolding mapping for one IdDetails. A binder whose `idDetails` is `RepPolyId` and whose unfolding is compulsory gets `nounf`; its pragma, type, rep and right-hand side are exported as usual. GHC 9.14.1 binds one, `unsafeCoerce#` (`magicDefns`, `HsToCore.hs:712`; `patchMagicDefns`, `HsToCore.hs:686-787`). Its right-hand side is the stub `error "…not unfolded"`; its compulsory unfolding binds `v :: a` with `a :: TYPE r1`, which REP can't say. The other rep-polymorphic magic Ids are wired in and have no binding. No use site changes: no other module's Core uses it (boot export: 3 `(export nsvar …)` in base `GHC.Exts`, base `Unsafe.Coerce`, ghc-internal `GHC.Internal.Exts`; no `var`, `extid` or `extdecl`). GHC inlines it at each use, since the occurrence carries the compulsory unfolding (`SimpleOpt.hs:368-374`; `T16650a.hs`, -O0 and -O1). This is not a general property of compulsory unfoldings: default methods stay as vars in their own module. A reference that is left calls the stub, as in GHC. M2 never lowers a reference to `unsafeCoerce#` (none exists). Every other unknown-rep binder stays a plugin error (D162). No schema, reader, printer or Lint change. M7's desugarer must inline it (§14 item 21; §8.3 calls it the identity). Rejected: B, a REP for a rep variable (a schema change through the plugin, reader, printers, Lint rep rules, goldens and M2, for one unused unfolding; would also serve §14 item 16 later); C, dropping the binding (the name is still exported); D, a made-up rep (wrong Core) |
+| D176 | M1 measurements (M1/S07.T03). Human's decision (2026-11-19, S07 Q2 = A, Q4 = A). All numbers are sandbox numbers (24 cores, 62 GB), relative only (D117); medians of 3, method and tables in `spikes/boot-export/README.md`. Boot export, `-j8`: genprim 2.0 s, ghc-internal configure 18.9 s, ghc-internal build with the plugin 158 s (peak RSS 3.0 GB), ghc-prim 3.8 s, base 12.6 s; all steps 195 s; the no-op rerun 0.4 s. The plugin's cost (same `Setup build`, without its two options): ghc-internal 2.06 times the wall and 1.96 times the CPU (about 2.0, plus or minus 7% over sessions; 2 CPU-minutes more; RSS 3.1 GB against 0.9 GB), base 1.38 and 1.35 times. The Core: 358 MB, 79,911 entries (lines) in 508 files (ghc-internal 327 MB, base 31 MB, ghc-prim 14 KB); `nonrec` and `rec` entries are 87.6% of the bytes, externals 9.9%, the name prefixes 56.3%; `GHC.Internal.Classes` is 104 MB (29%) and the biggest entry (`$cfrom`, `LanguageExtensions`) is 34 MB. `boot-check` over 3 runs: 12.9 s wall, 1.87 GB peak RSS, read 13.8, print 10.9 and lint 4.3 ms per MB (read plus print 24.6, about the synthetic 22 of `spikes/core-size`), 130 ms per 1000 lines (a line is an entry, 4.5 KB on average); the slowest module is `GHC.Internal.Classes` (read 1.7 s, print 1.0 s, lint 0.6 s). Reference probe (M1/S02, 300 MB synthetic file): check 7.07 s, 5.01 times its baseline, text 1.14 GB, retained 714 MB, peak RSS 8.2 GB; the real Core needs less memory because `boot-check` reads one file at a time. Nothing is over 2 times its budget estimate (made before the measuring: genprim under 1 min and 1 GB; ghc-internal 5-20 min, 4-10 GB, dist 0.5-1 GB; ghc-prim and base 2-8 min, 3-6 GB; boot-check under 1 min and 2 GB; Core 50 to 250 MB); only the Core is outside the range (359 MB on disk against 50 to 250 MB: 1.4 times the top). Carries §14 item 10 to M2 (Q2 = A: no format change in M1; the name prefix, 4.9 million names, is the cost) and adds item 22 (repeated type arguments, M2) |
 
 
 

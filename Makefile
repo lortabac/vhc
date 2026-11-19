@@ -3,7 +3,7 @@ YCHR ?= ychr
 YCHR_DIR ?= /home/lorenzo/Development/ychr
 GHC ?= ghc
 # The ghc-pkg next to $(GHC) (ghc-9.14.1 gives ghc-pkg-9.14.1), else
-# ghc-pkg. For the boot export only.
+# ghc-pkg. For the boot export and tests/unit/plugin.ss.
 ifeq ($(origin GHC_PKG),undefined)
 GHC_PKG := $(shell . tools/boot-lib.sh && ghc_pkg_of '$(GHC)')
 endif
@@ -49,8 +49,11 @@ export VHC_GHC_SRC
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
-#                     VHC_GHC_SRC=tarball or tree, else downloads the
-#                     pinned tarball. Checks sha256, writes src/.done.
+#                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
+#                     src/.done is used again; a sha stamp with the
+#                     tarball gone in src/ is an error; with no stamp
+#                     and no tarball it downloads the pinned tarball. Checks sha256,
+#                     writes src/.done.
 #   make boot-export  boot-source, then tools/boot-export.sh all:
 #                     genprim, ghc-internal configure, and ghc-internal,
 #                     ghc-prim and base built with the plugin into
@@ -166,7 +169,7 @@ plugin: toolchain
 # Not ?=, so the environment can't turn on update mode by accident.
 UPDATE_GOLDEN =
 test: build plugin
-	SCHEME='$(SCHEME)' GHC='$(GHC)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
 	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
 	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
@@ -222,8 +225,11 @@ boot-check: build plugin
 
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
 # VHC_GHC_SRC (make or environment): a release tarball or an extracted
-# tree (used in place, read only). Without it, downloads the pinned
-# tarball. Not in ci.
+# tree (used in place, read only). Without it, a tree stamp in src/.done
+# is used again. A sha stamp and no tarball in src/ is an error (set
+# VHC_GHC_SRC, or remove src/.done to download). With no stamp and no
+# tarball in src/, the pinned tarball is downloaded. To go back to the tarball, remove
+# $(BOOT_DIR)/src/.done. Not in ci.
 boot-source:
 	@$(BOOT_DIR_CHECK); \
 	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \

@@ -129,6 +129,10 @@ schema).
 
 ## CI and make targets
 
+The Core targets (the exporter plugin, `bin/vhc-core`, the boot export)
+are explained in `docs/core.md`, the guide. The list below only names
+the targets and variables.
+
 - `make check`: the typed checker on the checked set. It must print
   nothing.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
@@ -181,14 +185,21 @@ schema).
   `$(BOOT_DIR)/src` (`tools/boot-source.sh`; the pin is
   `tools/ghc-src-sha256`). `VHC_GHC_SRC` (make or environment) is a
   release tarball or an extracted tree. It is made absolute, then
-  checked with the path rule above. With neither, the script
-  downloads the pinned tarball with curl (34 MB; `GHC_SRC_URL` picks a
-  mirror, the sha still applies) and keeps it in `src/`.
+  checked with the path rule above. With no stamp and no tarball in
+  `src/` (and no `VHC_GHC_SRC`), the script downloads the pinned tarball with curl
+  (34 MB; `GHC_SRC_URL` picks a mirror, the sha still applies) and keeps
+  it in `src/`.
   - A tarball is checked against the pin and extracted to
     `src/ghc-9.14.1`. On a mismatch it exits 1 and extracts nothing. A
     bad download is deleted.
   - The stamp `src/.done` holds the sha (for a tree: `tree PATH`). A
     second run with a complete tree does nothing.
+  - With a tree stamp and no `VHC_GHC_SRC`, the stamped tree is used
+    again and the stamp stays. If the tree is gone or broken: exit 1,
+    no download. To go back to the tarball, remove `src/.done`.
+  - With a sha stamp, no `VHC_GHC_SRC` and no tarball in `src/`: exit 1,
+    no download. Set `VHC_GHC_SRC` (a tarball or a tree), or remove
+    `src/.done` to download.
   - A tree is used in place and never written. It must have
     `libraries/ghc-internal/configure`,
     `libraries/ghc-internal/include/HsBaseConfig.h.in` and

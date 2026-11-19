@@ -138,7 +138,7 @@ init() {
   [ -f "$B/src/.done" ] || die "no $B/src/.done: run boot-source first"
   done_line=$(cat "$B/src/.done")
   case $done_line in
-    "tree "*) S=${done_line#tree } ;;
+    "tree "*) S=${done_line#tree }; check_path "the tree in $B/src/.done" "$S" ;;
     *) S=$B/src/ghc-9.14.1 ;;
   esac
   [ -d "$S" ] || die "source dir missing: $S"
