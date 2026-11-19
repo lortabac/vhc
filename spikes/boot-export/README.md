@@ -180,9 +180,10 @@ line.
 
 The biggest entry: `$cfrom` of `Generic Extension` in
 `GHC.Internal.LanguageExtensions`, a `nonrec` of 33,998,464 bytes (10%
-of ghc-internal). Each of its 136 casts prints a coercion summary with
-the full `Rep Extension` type. The entry has 34,561 `:+:` in all, about
-254 per cast, so one `Rep Extension` has about 127.
+of ghc-internal). Its size is type arguments: each `L1`, `R1` and `M1`
+application prints the full `Rep Extension` type again. 34,293 of its
+34,561 `:+:` are inside its 4,106 `tyarg` forms (about 33.5 MB,
+98.6%). Its 136 coercion summaries are 258 KB (0.76%).
 
 Disk of BOOT_DIR (`du -sk`, total 685 MB):
 
