@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-acon-abstract.vcore:24:438: error: acon (e "main" "M" "C:C") on the abstract type (e "main" "Lib" "A")

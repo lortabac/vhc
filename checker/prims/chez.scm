@@ -110,6 +110,7 @@
   (integer? (number) -> bool)                  ; a kind of number, not a type test
   (numerator (number) -> number)               ; of an exact rational
   (denominator (number) -> number)             ; > 0; 1 for an integer
+  (bitwise-xor (number *) -> number)           ; exact integers; for hash functions
   (number->string (number) -> string
                   (number number) -> string)
   (string->number (string) -> (opt number)     ; #f when not a number

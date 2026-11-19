@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-fcall-over.vcore:9:255: error: fcall "neg" gets 2 value arguments, its type takes at most 1

@@ -627,6 +627,12 @@
        (list-field out print-tcb tcbs)
        (field out print-ty kind)
        (close! out)]
+      [(core:abstract name tcbs kind)
+       (open-form! out "abstract")
+       (field out print-name name)
+       (list-field out print-tcb tcbs)
+       (field out print-ty kind)
+       (close! out)]
       [(core:axiom name role tycon branches)
        (open-form! out "axiom")
        (field out print-name name)

@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-own-unbound.vcore:10:73: error: unbound variable (e "main" "M" "later")

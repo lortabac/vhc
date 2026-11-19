@@ -1,0 +1,1 @@
+tests/core/sexp/fail/name-spec-l-name.vcore:3:51: error: a spec NAME must be an e name

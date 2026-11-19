@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-tag-order.vcore:30:514: error: alternative is not after the one before it

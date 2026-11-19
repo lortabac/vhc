@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-dfun-args.vcore:13:554: error: (e "main" "M" "C:C") gets 0 type arguments, its type has 1 foralls

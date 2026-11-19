@@ -149,6 +149,13 @@
                                                                  (tprom True ()))))))))
               (short (term->datum (core:extid-type (list-ref extids 5)))))
 
+(let ([decl (core:extdecl-decl (car (cf:vcore-extdecls ext-file)))])
+  (check-equal! "externals-types: the abstract extdecl"
+                '(abstract (e "main" "Boot" "C")
+                           ((tcb (tybndr (l "a" 0) (tcon Type ())) anon))
+                           (tcon Constraint ()))
+                (short (term->datum decl))))
+
 ;;; Interning
 
 ;; The file at path, or #f.
@@ -1271,6 +1278,16 @@
                                  (cat "(rec (def " (lid "a" 0) " " ext-f "))"))))
 (check-equal! "names: top-level binders, twin" '(ok)
               (file-lines (lines format-line header-off nonrec-entry rec-entry)))
+(check-equal! "names: a top-level nonrec binder must be an id"
+              '("t:3:9: error: a top-level binder must be an id")
+              (file-lines (lines format-line header-off
+                                 (cat "(nonrec (tybndr (l \"a\" 0) (tnum 0)) " ext-f
+                                      ")"))))
+(check-equal! "names: a top-level def binder must be an id"
+              '("t:3:11: error: a top-level binder must be an id")
+              (file-lines (lines format-line header-off
+                                 (cat "(rec (def (cobndr (l \"a\" 0) (tnum 0)) " ext-f
+                                      "))"))))
 (let ([bad (cat "(let (nonrec (id (e \"main\" \"M\" \"y\") (tnum 0) lifted #f) " ext-f ") "
                 ext-f ")")])
   (reject "names: a let binder must be an l name" read-expr bad (col-of bad "(e \"main")
@@ -1282,6 +1299,23 @@
           "a local binder must be an l name"
           (cat "(nonrec " (lid "y" 0) " " ext-f ")")
           (list 'nonrec (lid-datum "y" 0) ext-f-datum)))
+(let ([bad (cat "(case " ext-f " (tybndr (l \"a\" 0) (tnum 0)) (tnum 0) ())")])
+  (reject "names: a case binder must be an id or a cobndr" read-expr bad
+          (col-of bad "(tybndr")
+          "a case binder must be an id or a cobndr"
+          (cat "(case " ext-f " " (lid "a" 0) " (tnum 0) ())")
+          (list 'case ext-f-datum (lid-datum "a" 0) '(tnum 0) '())))
+(let ([bad (cat "(let (nonrec (cobndr (l \"c\" 0) (tnum 0)) " ext-f ") " ext-f ")")])
+  (reject "names: a let nonrec binder must be an id" read-expr bad 14
+          "a let binder must be an id"
+          (cat "(let (nonrec " (lid "c" 0) " " ext-f ") " ext-f ")")
+          (list 'let (list 'nonrec (lid-datum "c" 0) ext-f-datum) ext-f-datum)))
+(let ([bad (cat "(let (rec (def (tybndr (l \"a\" 0) (tnum 0)) " ext-f ")) " ext-f ")")])
+  (reject "names: a let rec binder must be an id" read-expr bad 16
+          "a let binder must be an id"
+          (cat "(let (rec (def " (lid "a" 0) " " ext-f ")) " ext-f ")")
+          (list 'let (list 'rec (list (list 'def (lid-datum "a" 0) ext-f-datum)))
+                ext-f-datum)))
 (reject "names: the HEAD of a rule must be an e name" read-rule
         (cat "(rule \"r\" always (l \"f\" 0) () () " ext-f " #f #f)") 18
         "the HEAD of a rule must be an e name"
@@ -1377,6 +1411,14 @@
 (check-equal! "decl: prim"
               (list 'ok (list 'prim (en-datum "P#") '() '(tnum 0)))
               (fragment read-decl (cat "(prim " (en "P#") " () (tnum 0))")))
+;; read-decl takes abstract: it reads extdecls too. The file reader
+;; takes it only there (see Sections).
+(check-equal! "decl: abstract"
+              (list 'ok (list 'abstract (en-datum "T") (list tcb-a-datum) '(tnum 0)))
+              (fragment read-decl (cat "(abstract " (en "T") " (" tcb-a ") (tnum 0))")))
+(reject "abstract: an l NAME" read-decl "(abstract (l \"T\" 0) () (tnum 0))" 11
+        "a declaration NAME must be an e name" (cat "(abstract " (en "T") " () (tnum 0))")
+        (list 'abstract (en-datum "T") '() '(tnum 0)))
 
 (define axiom-text
   (cat "(axiom " (en "D:R:F") " nominal " (en "F")
@@ -1689,6 +1731,15 @@
               '("t:4:1: error: prim entry after an axiom (§6.1 order)")
               (file-lines (lines format-line header-off axiom-entry prim-entry)))
 
+(define abstract-entry (cat "(abstract " (en "T") " () (tnum 0))"))
+
+(check-equal! "sections: an abstract extdecl" '(ok)
+              (file-lines (lines format-line header-on
+                                 (cat "(extdecl " abstract-entry ")"))))
+(check-equal! "sections: an abstract declaration entry"
+              '("t:3:1: error: an abstract declaration is allowed only in an extdecl")
+              (file-lines (lines format-line header-on abstract-entry)))
+
 (define (family-extdecl occ)
   (cat "(extdecl (family " (en occ) " (" tcb-a ") (tnum 0)))"))
 
@@ -1769,6 +1820,7 @@
      [(core:class name _ _ _ _ _) name]
      [(core:family name _ _) name]
      [(core:prim name _ _) name]
+     [(core:abstract name _ _) name]
      [(core:axiom name _ _ _) name])))
 
 ;; The occs of the extdecls of a file.

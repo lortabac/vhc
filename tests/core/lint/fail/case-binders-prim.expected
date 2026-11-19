@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-binders-prim.vcore:25:1523: error: acon (e "ghc-internal" "GHC.Internal.Types" "(#,#)") binds 1 binders, wants 2

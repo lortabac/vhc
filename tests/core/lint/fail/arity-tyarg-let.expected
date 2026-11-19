@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-tyarg-let.vcore:19:189: error: tyarg outside an argument position

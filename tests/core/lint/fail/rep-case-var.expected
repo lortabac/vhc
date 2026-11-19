@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-case-var.vcore:14:170: error: case binder of rep unlifted, scrutinee of rep lifted

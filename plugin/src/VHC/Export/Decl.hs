@@ -177,11 +177,28 @@ What GHC 9.14.1 gives the plugin, and what we print:
   (GHC/Tc/TyCl.hs 2935). It has no axiom: GHC does the reductions
   itself. We print `family` and no axiom.
 - An abstract closed family is only allowed in hs-boot and hsig files
-  (GHC/Tc/TyCl.hs 4946), which the plugin skips. So it is an internal
-  error here.
+  (GHC/Tc/TyCl.hs 4946), which the plugin skips. So among the module's
+  own tycons it is an internal error. Another module's, seen through
+  an hs-boot file, is an extdecl `abstract` (Note [Abstract tycons]).
 - An associated type default (ATI _ (Just _)) is not printed. An
   instance that uses it gets its own FamInst (tcATDefault,
   GHC/Tc/TyCl/Class.hs 488-515), in the instance's module.
+-}
+
+{- Note [Abstract tycons]
+
+A module that imports an hs-boot file with {-# SOURCE #-} sees the
+boot's tycons (an hsig file works the same). Three of them have no
+body there: a `data T`, a class with no superclasses, methods or
+associated types (GHC/Tc/TyCl.hs 3057), and a closed family with no
+equations (`where ..`). GHC gives them no constructors and no equations: isAbstractTyCon
+for the first two (AbstractTyCon rhs; classDataCon would panic), and
+AbstractClosedSynFamilyTyCon for the family. In the externals each is
+`(abstract NAME (TCB …) KIND)`, from declHeader, with no axiom (D170).
+Its TCB kinds and KIND join the closure, as for any extdecl. The
+module's own tycons are never abstract: the plugin skips hs-boot
+files, so an abstract tycon among the module's own is an internal
+error.
 -}
 
 -- | The declarations and then their axioms (spec 6.1, Files). The
@@ -263,6 +280,7 @@ declName d = case d of
   Core.Class n _ _ _ _ _ -> n
   Core.Family n _ _ -> n
   Core.Prim n _ _ -> n
+  Core.Abstract n _ _ -> n
   Core.Axiom n _ _ _ -> n
 
 -- | Adds a constructor's name to the set. A type data constructor is
@@ -285,8 +303,9 @@ convertTyCon :: TyCon -> Either String [Out]
 convertTyCon tc
   | isTypeSynonymTyCon tc = pure []
   | isFamInstTyCon tc = pure []
-  | isAbstractClosedFamily tc =
-      Left (tcOcc tc ++ ": internal: an abstract closed family outside an hs-boot file")
+  | isAbstract tc =
+      Left
+        (tcOcc tc ++ ": internal: an abstract type constructor outside an hs-boot file")
   | otherwise = do
       d <- convertOne tc
       ats <- case tyConClass_maybe tc of
@@ -296,8 +315,9 @@ convertTyCon tc
 
 -- | The declaration of a tycon of another module, for the externals
 -- (Note [Externals] in VHC.Export.Extern). A class comes without its
--- associated families. A synonym, a promoted constructor and a
--- TcTyCon are never printed, so they are internal errors.
+-- associated families. An hs-boot tycon is an abstract (Note [Abstract
+-- tycons]). A synonym, a promoted constructor and a TcTyCon are never
+-- printed, so they are internal errors.
 convertExtTyCon :: TyCon -> Either String Out
 convertExtTyCon tc
   | isTypeSynonymTyCon tc = internal "a type synonym"
@@ -307,21 +327,20 @@ convertExtTyCon tc
   where
     internal what = Left (tcOcc tc ++ ": internal: " ++ what ++ " in the externals")
 
--- | Is it a closed family with no equations to see (from an hs-boot
--- file)?
-isAbstractClosedFamily :: TyCon -> Bool
-isAbstractClosedFamily tc = case famTyConFlav_maybe tc of
-  Just AbstractClosedSynFamilyTyCon -> True
-  _ -> False
+-- | Is it a tycon with no body to see (from an hs-boot file): a data
+-- type, a class or a closed family (Note [Abstract tycons])?
+isAbstract :: TyCon -> Bool
+isAbstract tc
+  | isAbstractTyCon tc = True
+  | otherwise = case famTyConFlav_maybe tc of
+      Just AbstractClosedSynFamilyTyCon -> True
+      _ -> False
 
 -- | One tycon that is not a synonym, with its axioms. An abstract one
--- (from an hs-boot file: a data type, a class or a closed family) is
--- checked first: classDataCon panics on an abstract class.
+-- is checked first: classDataCon panics on an abstract class.
 convertOne :: TyCon -> Either String Out
 convertOne tc
-  | isAbstractTyCon tc || isAbstractClosedFamily tc =
-      Left
-        (occ ++ ": an abstract type constructor (from an hs-boot file) is not exported")
+  | isAbstract tc = decl (abstract <$> header)
   | isUnboxedTupleTyCon tc || isUnboxedSumTyCon tc || isPrimTyCon tc =
       decl (prim <$> header)
   | Just cls <- tyConClass_maybe tc = decl (convertClass env tc cls)
@@ -345,6 +364,7 @@ convertOne tc
     header = declHeader env tc
     prim (_, n, tcbs, k) = Core.Prim n tcbs k
     family (_, n, tcbs, k) = Core.Family n tcbs k
+    abstract (_, n, tcbs, k) = Core.Abstract n tcbs k
 
 -- | A data type, a boxed tuple or a newtype (data-instance tycons
 -- too), with its axioms.

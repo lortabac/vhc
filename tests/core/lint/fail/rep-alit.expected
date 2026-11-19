@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-alit.vcore:29:455: error: literal of rep int8, case binder of rep int

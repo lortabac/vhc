@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tprom-con.vcore:3:141: error: no declaration for constructor (e "ghc-internal" "GHC.Internal.Types" "Lifting")

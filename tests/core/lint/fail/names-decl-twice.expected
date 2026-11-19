@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-decl-twice.vcore:4:7: error: type constructor (e "main" "M" "T") is declared twice (first on line 3)

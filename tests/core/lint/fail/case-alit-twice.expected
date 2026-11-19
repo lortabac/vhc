@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-alit-twice.vcore:29:504: error: alternative is not after the one before it

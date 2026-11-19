@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-own-extdecl.vcore:12:18: error: extdecl (e "main" "M" "G") of this module

@@ -17,6 +17,8 @@
     read-bool! take-false! read-bytes!
     ;; Failure
     fail! fail-here! try-line diag-at diag->line
+    ;; Positions of data
+    path-column
     ;; Writing atoms
     put-int! put-number! put-string-atom! put-bool! put-bytes!
     ;; Format line
@@ -495,6 +497,86 @@
         [else
          (expect-space! cur)
          (loop (cons (byte!) acc))])))
+
+  ;;; Positions of data
+
+  ;; The column (from 1) of the datum at path in line. line is the
+  ;; canonical text of one entry. path is a list of child indices, root
+  ;; first; '() is the entry itself. The children of a datum:
+  ;; - a form's head is child 0, its field i is child i;
+  ;; - a spliced tail's items follow the fields;
+  ;; - a list's items are its children, from 0;
+  ;; - an opt field is its value, or the atom #f.
+  ;; Lint uses it for its diags (D171).
+  ;;
+  ;; Canonical text has one space after each child but the last, and
+  ;; only ASCII (strings escape the rest), so an index + 1 is the
+  ;; column. A path that is not in line is a bug of the caller: an
+  ;; error.
+  (define (path-column line path)
+    (let ([len (string-length line)])
+      (let loop ([i 0] [path path])
+        (cond
+          [(null? path) (+ i 1)]
+          [(not (and (< i len) (char=? (string-ref line i) #\()))
+           (error 'path-column "no form at this index" line i)]
+          [else
+           (let ([j (skip-children line (+ i 1) (car path))])
+             (when (or (>= j len) (char=? (string-ref line j) #\)))
+               (error 'path-column "no such child" line (car path)))
+             (loop j (cdr path)))]))))
+
+  ;; The index of child k of the form whose first child is at i.
+  (define (skip-children line i k)
+    (cond
+      [(= k 0) i]
+      [else
+       (let ([j (skip-datum line i)])
+         (unless (and (< j (string-length line)) (char=? (string-ref line j) #\space))
+           (error 'skip-children "no such child" line k))
+         (skip-children line (+ j 1) (- k 1)))]))
+
+  ;; The index after the datum at i: a list, a string, #vu8(…) or an
+  ;; atom.
+  (define (skip-datum line i)
+    (let ([len (string-length line)])
+      (cond
+        [(>= i len) i]
+        [(char=? (string-ref line i) #\() (skip-list line i)]
+        [(char=? (string-ref line i) #\") (skip-string line i)]
+        [(and (char=? (string-ref line i) #\#) (< (+ i 4) len)
+              (string=? (substring line i (+ i 5)) "#vu8("))
+         (skip-list line (+ i 4))]
+        [else
+         (let loop ([j i])
+           (if (or (>= j len)
+                   (char=? (string-ref line j) #\space)
+                   (char=? (string-ref line j) #\)))
+               j
+               (loop (+ j 1))))])))
+
+  ;; The index after the ) that closes the ( at i.
+  (define (skip-list line i)
+    (let ([len (string-length line)])
+      (let loop ([j (+ i 1)] [depth 1])
+        (cond
+          [(>= j len) (error 'skip-list "unclosed (" line i)]
+          [(char=? (string-ref line j) #\() (loop (+ j 1) (+ depth 1))]
+          [(char=? (string-ref line j) #\))
+           (if (= depth 1) (+ j 1) (loop (+ j 1) (- depth 1)))]
+          [(char=? (string-ref line j) #\") (loop (skip-string line j) depth)]
+          [else (loop (+ j 1) depth)]))))
+
+  ;; The index after the string whose " is at i. A \ escapes the next
+  ;; character (\" and \\ included).
+  (define (skip-string line i)
+    (let ([len (string-length line)])
+      (let loop ([j (+ i 1)])
+        (cond
+          [(>= j len) (error 'skip-string "unterminated string" line i)]
+          [(char=? (string-ref line j) #\\) (loop (+ j 2))]
+          [(char=? (string-ref line j) #\") (+ j 1)]
+          [else (loop (+ j 1))]))))
 
   ;;; Writing atoms
 

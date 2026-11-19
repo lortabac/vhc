@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-id-for-cobndr.vcore:23:806: error: binder 1 of acon (e "main" "M" "GInt") is an id, wants a cobndr

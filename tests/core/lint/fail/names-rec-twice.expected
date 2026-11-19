@@ -1,0 +1,1 @@
+tests/core/lint/fail/names-rec-twice.vcore:15:106: error: (e "main" "M" "r") is bound twice (first on line 15)

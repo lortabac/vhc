@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-acon-con.vcore:13:687: error: no declaration for constructor (e "main" "M" "NoF")

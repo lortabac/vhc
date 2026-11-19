@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-binders-data.vcore:24:517: error: acon (e "main" "M" "C:C") binds 1 binders, wants 2

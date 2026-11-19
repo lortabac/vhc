@@ -263,6 +263,7 @@ data Decl
   | Class Name [Tcb] Type Int Con Bool
   | Family Name [Tcb] Type
   | Prim Name [Tcb] Type
+  | Abstract Name [Tcb] Type
   | Axiom Name Role Name [Branch]
 
 -- | (tcb BNDR TCVIS).

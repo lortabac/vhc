@@ -22,14 +22,22 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
   checks the message; `export.ss` does not look here. VecRep, RepPoly
   (a representation-polymorphic newtype) and LocalSpec (a SPECIALISE
   on a `where` function, so a rule on a local binder) stay errors.
-  AbsBoot is an import cycle through `AbsBoot.hs-boot`: `AbsBoot/Use`
-  sees the boot's abstract `T`, which has no declaration for the
-  externals (spec §14 item 20). It is compiled with `--make` and the
-  `externals` option.
+  AbsBoot was one until D170; it is now a fixture in `hs/`.
 
 ## Fixtures
 
-A short note each. The helpers (files in subdirectories, and `Boot.hs-boot`) are at the end.
+A short note each. The helpers (files in subdirectories, and the
+`hs-boot` files) are at the end.
+
+- `AbsBoot`: an import cycle through `AbsBoot.hs-boot`, whose `T`,
+  class `C` and closed family `F` have no body. The helper
+  `AbsBoot/Use` sees them through a `{-# SOURCE #-}` import, so its
+  externals have three `(extdecl (abstract …))` lines (D170). Check
+  them against the boot's interface (`type T :: *`, `type C :: * ->
+  GHC.Internal.Types.Constraint`, `type F :: * -> *`):
+
+      ghc -package-env - -fno-code -O1 -ddump-hi -dsuppress-uniques \
+        -itests/core/hs tests/core/hs/AbsBoot.hs
 
 - `Big` (-O1): an INLINABLE function with a sum of 20 terms. GHC
   gives it the `unfnever` guidance (the body is over the unfolding
@@ -141,6 +149,11 @@ Helpers:
 
 - `A/B`: a helper with a dotted module name. No fixture imports it.
   Only `plugin.ss` compiles it, so it has no golden.
+- `AbsBoot/Use`: imports `AbsBoot` with `{-# SOURCE #-}` (AbsBoot's
+  cycle).
+- `AbsBoot.hs-boot`: the boot file of `AbsBoot`, with the kinds
+  written out (GHC would infer poly-kinds for `C` and `F` that don't
+  match the module's). It writes no Core.
 - `Boot/Use`: imports `Boot` with `{-# SOURCE #-}` (Boot's cycle).
 - `Boot.hs-boot`: the boot file of `Boot`. It writes no Core.
 - `Ext/Lib`: what `Ext` uses from another module.
@@ -151,8 +164,8 @@ Helpers:
 ## Where each construct is used
 
 Every construct of the schema (`vhc/chr/core.chr`, spec section 6.1):
-146 of them, one per head symbol or enum symbol. 143 are in a golden,
-and all 146 are in a reader fixture of `sexp/pass/`. Three need
+147 of them, one per head symbol or enum symbol. 144 are in a golden,
+and all 147 are in a reader fixture of `sexp/pass/`. Three need
 Core that source can't give, so only a reader fixture has them: they
 are marked "S07 grep" (look for them in the boot export). `Module:N`
 is a line of `golden/main/Module.vcore`. A pass file is in
@@ -168,6 +181,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `class` | Decls:4; pass `decls` |
 | `family` | Families:6, Ext.Lib:3; pass `decls` |
 | `prim` (as an `extdecl`) | Case:23; pass `decls` |
+| `abstract` (only as an `extdecl`) | AbsBoot.Use:19; pass `externals-types` |
 | `extid`, `extdecl` | Case:4, Case:20; pass `externals-types`, `full` |
 | `nonrec` | every golden; pass `exprs` |
 | `rec` and `def` | Facts:67, Names:43, Join:43; pass `exprs` |
@@ -291,9 +305,12 @@ rule flag AUTO `#t` (desugared Core has `#f`) and a negative
 ## What the test does
 
 The plugin always runs with the `externals` option (D162), so every
-golden has the externals section. `tests/unit/externals.ss` checks it
-on every golden, as a small Lint 1 scoping run: every name that needs
-a declaration or an `extid` has one, and nothing more is there.
+golden has the externals section. Lint 1 checks that every name has a
+declaration or an `extid` (`tests/unit/core-lint.ss` lints every
+golden). `tests/unit/externals.ss` checks what Lint does not: every
+`extid` is used, every `extdecl` is reached, both sections are
+sorted, the primops are of `GHC.Internal.Prim`, EXTERNALS is `#t`, and
+the corpus has each IDKIND, an unboxed tuple, a class and an abstract.
 
 For each fixture it runs GHC with the plugin (`--make`, no link) and
 compares every `.vcore` the compile wrote, helpers included, with the
@@ -305,10 +322,11 @@ test fails too (and no golden is written for that module): give the
 helper's users the same flags. If a fixture has a bad first line or
 GHC fails on it, that fixture fails and the others still run.
 
-Then it runs one `bin/vhc-core check` on every output (one file per
-module, the first fixture that wrote it). It wants exit 0, a
+Then it runs one `bin/vhc-core check --lint` on every output (one
+file per module, the first fixture that wrote it). It wants exit 0, a
 `PATH: ok` line per file and nothing on stderr, and prints stderr if
-not. So every output must read back with the Core reader.
+not. So every output must read back with the Core reader and pass
+Lint 1.
 
 The test can't tell whether IMPLBANG and the REPARGs are GHC's
 decision: read them against GHC's own dumps (-fno-code: nothing is
@@ -403,8 +421,8 @@ own samples and uses no file here.
 `sexp/pass/` files must read with no diag, and must be canonical:
 printing what was read gives the file back, byte for byte. They are
 plausible but not Lint-clean: kinds use the `Type`/`Constraint`
-synonyms, and some tycons have no `extdecl`. S05 adds the Lint fixtures, in
-`tests/core/lint/`.
+synonyms, and some tycons have no `extdecl`. The Lint fixtures are in
+`tests/core/lint/` (see `lint/` below).
 
 `sexp/fail/*.vcore` are full files (format line, header, ...) with one
 or more errors. Each has a `.expected` next to it: the exact stderr of
@@ -417,15 +435,88 @@ and the file must read `ok` (check this by hand when you add one). A `.expected`
 `tests/unit/core-fixtures.ss` runs them through the CLI, one process per
 file:
 
-    bin/vhc-core check FILE...
+    bin/vhc-core check [--lint] FILE...
+    bin/vhc-core lint FILE...
     bin/vhc-core print [--pretty] FILE...
 
 `check` reads each file, prints it again, compares with the file, and
 writes `PATH: ok` on stdout for a good one. One exception: a leading BOM
-is dropped on read, so a file with a BOM is `ok` too (D163). `print`
-writes the canonical text (or the `--pretty` layout) on stdout. Diags go
-to stderr, as `path:line:col: error: message`. Output comes file by
-file, in order. Exit status: 0 ok, 1 a diag in some file, 2 bad usage,
-a missing file or a directory, a file that can't be read or is not
-UTF-8, or an internal error (a `vhc-core:` line on stderr). A bad file
-is found before anything is printed, so then that line is all you get.
+is dropped on read, so a file with a BOM is `ok` too (D163). `check
+--lint` then lints a good file, and `lint` reads and lints with no
+round trip (see `lint/` below). With `lint`, a diag's column is the
+canonical text's: it is the file's only if the file is canonical
+(`check --lint` checks that). `print` writes the canonical text (or
+the `--pretty` layout) on stdout. Diags go to stderr, as
+`path:line:col: error: message`. Output comes file by file, in order.
+Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing file
+or a directory, a file that can't be read or is not UTF-8, a file with
+no externals section to lint, or an internal error (a `vhc-core:` line
+on stderr). A bad file is found before anything is printed, so then
+that line is all you get. A file with no externals section is
+different: its line comes in file order, and the other files are still
+linted.
+
+## lint/
+
+Hand-written `.vcore` files for Lint 1 (`tests/unit/core-lint-fixtures.ss`
+runs them through the CLI, one process per file).
+
+Layout:
+- `pass/prelude.vcore` is the prelude: the format line, a header with
+  EXTERNALS `#t`, and the few `extdecl`s the fixtures need (`Int#`,
+  `TYPE`, `Int`, `Levity` and a pruned `RuntimeRep`; every name they
+  use is declared too). The other pass files are built on it.
+- `pass/*.vcore` lint `ok`. `names.vcore` and the `scope*.vcore`,
+  `arity.vcore`, `case.vcore` and `rep.vcore` files are the bases of
+  the fail files. `scope.vcore` has the tricky scopes,
+  `scope-decls.vcore` a newtype, a class, an axiom and a `dfun`,
+  `scope-foreign.vcore` an `fcall`, an `fexport` and an `fwrapper`.
+- `fail/NAME.vcore` and `fail/NAME.expected`. Names start with the
+  area: `names-`, `scope-`, `arity-`, `case-`, `rep-`.
+- `no-externals.vcore` has EXTERNALS `#f`: `lint` on it is exit 2.
+
+Every lint fixture must read and pass plain `check`. The test also runs
+`check --lint` on each one.
+
+To make a fail fixture:
+1. Copy a pass file (the one nearest to your case).
+2. Make one edit, so the file has one error.
+3. Make the `.expected` with the CLI, from the repo root:
+   `scheme --script bin/vhc-core lint tests/core/lint/fail/NAME.vcore 2> tests/core/lint/fail/NAME.expected`
+4. Read it. It must have one diag, with the message you wanted. Check
+   the column by hand: count to the offending datum in that line (it
+   is the datum, not the entry). Undo the edit: the file must lint
+   `ok`.
+
+A `.expected` with no fixture is a failure.
+
+Rules and fixtures. The ids are those of `lint.sls`'s Notes; the
+phrases are from the spec's Lint 1 section (§6.1, "Core Lint level 1"). A rule without a
+fail fixture says why.
+
+| Id | Spec text | Fail fixtures |
+|----|-----------|---------------|
+| U1 | One name, one thing | `names-binder-twice`, `names-rec-twice`, `names-spec-binder`, `names-worker-binder`, `names-decl-twice`, `names-con-twice`, `names-own-extid`, `names-own-extdecl`, `names-foreign-binder` (a binder that is not of the module, D161). Pass: `names-own-unboxed-worker` |
+| S1 | Scoping: every `(var NAME)` is bound | `scope-unbound-var`, `scope-own-unbound`, `scope-spec-var` |
+| S2 | Scoping: every `(tv NAME)` | `scope-tv-binder`, `scope-tv-branch`, `scope-tv-decl-field`, `scope-tv-forall-kind` |
+| S3 | Scoping: `tcon`, `tprom`, `acon`, `dfun`, AXIOM, axiom tycon | `scope-tcon-binding`, `scope-tcon-extdecl`, `scope-tcon-axiom`, `scope-tprom-con`, `scope-acon-con`, `scope-dfun-con`, `scope-newtype-axiom`, `scope-axiom-data` |
+| S4 | Scopes (the list after "Scopes") | `scope-let-self`, `scope-case-binder-scrut`, `scope-alt-binder-outside`. The rest (`rec`, left to right lists, unfoldings) is in `pass/scope.vcore` and in `core-lint.ss` |
+| S5 | A `worker` `extid` names a `CON` | `scope-worker-extid` |
+| S6 | Foreign entries | `scope-fexport-unbound`, `scope-fwrapper-label`, `scope-fcall-type` (an S2 diag) |
+| A1 | Arity and positions: the arguments follow the head's type | `arity-value-for-tyarg`, `arity-tyarg-for-value` |
+| A2 | Arity and positions: counted heads | `arity-worker-few-tyargs`, `arity-worker-many-tyargs`, `arity-worker-over`, `arity-primop-over`, `arity-fcall-over`, `arity-dfun-args` |
+| A3 | `tyarg` and `coarg` only as arguments | `arity-tyarg-let` (`coarg` only in `core-lint.ss`) |
+| A4 | Alternatives: order and shape | `case-default-not-first`, `case-default-binders`, `case-alit-binders`, `case-alit-no-default`, `case-alit-twice`, `case-tag-order`, `case-prim-twice` |
+| A5 | Alternatives: the `acon` fits the case binder's type | `case-acon-newtype`, `case-acon-abstract`, `case-acon-tv`, `case-acon-other-type` |
+| A6 | Alternatives: the `acon`'s binders | `case-binders-data`, `case-binders-prim`, `case-id-for-cobndr` |
+| A7 | Alternatives: an `alit` needs a rep a literal can have | `case-alit-lifted` |
+| R1 | Representations: literal reps | `rep-alit` |
+| R2 | Representations: the binders of an alternative | `rep-alt-binder` |
+| R3 | Representations: the case binder and the scrutinee | `rep-case-var`, `rep-case-lit`, `rep-case-unlifted-worker` |
+| R4 | Representations: `rec` binders are `lifted` | `rep-rec-int` |
+| R5 | Representations: a local `nonrec` binder and a lambda | `rep-let-lambda` |
+| X1 | A file with no externals section (spec: "a file with no externals section", in the exit status; the `vhc-core:` line) | no fail fixture: the error is not a diag, it is exit 2 and a `vhc-core:` line. `no-externals.vcore` is run by `core-lint-fixtures.ss` and `core-lint.ss` |
+
+The cap of 20 diags, the order of the diags and the helper hooks
+are tested in `core-lint.ss` only: one error per fixture leaves no room
+for them. Every golden lints clean there too.

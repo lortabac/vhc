@@ -196,7 +196,7 @@
 
 %%% Type declarations
 
-% DECL: also a top-level entry.
+% DECL: also a top-level entry. abstract only in an extdecl (D170).
 :- chr_type decl ---> data(name :: name, tcbs :: list(tcb), kind :: ty,
                            cons :: list(con))
                     ; newtype(name :: name, tcbs :: list(tcb), kind :: ty,
@@ -205,6 +205,7 @@
                               nsc :: int, con :: con, unary :: bool)
                     ; family(name :: name, tcbs :: list(tcb), kind :: ty)
                     ; prim(name :: name, tcbs :: list(tcb), kind :: ty)
+                    ; abstract(name :: name, tcbs :: list(tcb), kind :: ty)
                     ; axiom(name :: name, role :: role, tycon :: name,
                             branches :: list(branch)).
 

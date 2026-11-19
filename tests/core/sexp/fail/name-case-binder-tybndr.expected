@@ -1,0 +1,1 @@
+tests/core/sexp/fail/name-case-binder-tybndr.vcore:3:94: error: a case binder must be an id or a cobndr

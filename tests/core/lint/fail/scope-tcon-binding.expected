@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-tcon-binding.vcore:13:32: error: no declaration for type constructor (e "main" "M" "U")

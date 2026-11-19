@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-prim-twice.vcore:26:1617: error: alternative is not after the one before it

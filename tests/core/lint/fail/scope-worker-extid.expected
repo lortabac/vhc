@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-worker-extid.vcore:5:8: error: worker extid (e "ghc-internal" "GHC.Internal.Base" "const") has no constructor

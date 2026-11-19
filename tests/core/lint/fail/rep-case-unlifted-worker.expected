@@ -1,0 +1,1 @@
+tests/core/lint/fail/rep-case-unlifted-worker.vcore:15:171: error: case binder of rep lifted, scrutinee of rep unlifted

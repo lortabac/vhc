@@ -121,7 +121,7 @@
               (map type-entry-name
                    (filter (lambda (t) (null? (type-entry-cons t))) types)))
 
-(check-equal! "constructor count" 146 (length all-cons))
+(check-equal! "constructor count" 147 (length all-cons))
 
 ;; The con-entry of c.
 (define (con-named c)
@@ -196,9 +196,10 @@ serial; (bad-serial), k + 1; (l-name), an l name with any serial.
 
 Type defaults, for a value that is not the constructor under test:
 a type with nullary constructors cycles through them; bndr uses
-tybndr, which is fine in every binder spot but BRANCH cvs; any other
-type uses its first constructor (for name, e: fine where an e name
-is needed). Nested lists are empty, nested opts #f, nested bools #f.
+tybndr, which is fine in every binder spot but BRANCH cvs and case
+and let binders (rows below); any other type uses its first
+constructor (for name, e: fine where an e name is needed). Nested
+lists are empty, nested opts #f, nested bools #f.
 
 Each row's comment is its clause of §6.1. Not here, as they are
 entry-level checks out of reach of read-T: the e name of a top-level
@@ -296,6 +297,10 @@ below). These two tables are the only hand-kept parts of the test.
             (unary (= #t)) (con (con con (fields (count 2)) (wrapper (none)))))
            ("a unary class needs a CON of one field and no wrapper"
             (unary (= #t)) (con (con con (fields (count 1)) (wrapper (some))))))
+    ;; A case binder is an id or a cobndr, a local let binder an id.
+    (case bndr (con id) ("a case binder must be an id or a cobndr" (bndr (con tybndr))))
+    (nonrec bndr (con id) ("a let binder must be an id" (bndr (con cobndr))))
+    (def bndr (con id) ("a let binder must be an id" (bndr (con tybndr))))
     ;; An fexport's CONV is ccall or capi.
     (fexport conv (= ccall) ("an fexport CONV must be ccall or capi" (conv (= primcall))))
     ;; Names: every local binder is an l name, the k-th has serial k.
@@ -316,6 +321,7 @@ below). These two tables are the only hand-kept parts of the test.
     (class name default ("a declaration NAME must be an e name" (name (l-name))))
     (family name default ("a declaration NAME must be an e name" (name (l-name))))
     (prim name default ("a declaration NAME must be an e name" (name (l-name))))
+    (abstract name default ("a declaration NAME must be an e name" (name (l-name))))
     (axiom name default ("a declaration NAME must be an e name" (name (l-name))))
     (axiom tycon default ("the tycon of an axiom must be an e name" (tycon (l-name))))
     (con name default ("a con NAME must be an e name" (name (l-name))))
@@ -323,6 +329,8 @@ below). These two tables are the only hand-kept parts of the test.
     (con wrapper default ("a WRAPPER must be an e name" (wrapper (l-name))))
     (rule head default ("the HEAD of a rule must be an e name" (head (l-name))))
     (spec head default ("the HEAD of a spec must be an e name" (head (l-name))))
+    (spec name default ("a spec NAME must be an e name" (name (l-name))))
+    (extid name default ("an extid NAME must be an e name" (name (l-name))))
     (fexport name default ("an fexport NAME must be an e name" (name (l-name))))))
 
 ;; The rows and BAD rules whose LABEL is no field of their C. A renamed

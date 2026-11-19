@@ -83,7 +83,8 @@ form:
   let: BIND, body;  nonrec: BNDR, rhs;  rec: def1 BNDR, def1 rhs, def2 …;
   lam: binders, body;  app: head, args;  cast, tcast: body, CO;
   co: left, right;  info: PRAGMA, UNFOLDING;  dfun: binders, NAME, args;
-  data, newtype, class, family, prim: NAME, TCBs, KIND, then the rest;
+  data, newtype, class, family, prim, abstract: NAME, TCBs, KIND, then
+  the rest;
   tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
   WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
   axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
@@ -408,6 +409,7 @@ printDecl ss d = case d of
     List (start "class" n tcbs k ++ [Int (fromIntegral nsc), printCon ss con, Bool unary])
   Family n tcbs k -> List (start "family" n tcbs k)
   Prim n tcbs k -> List (start "prim" n tcbs k)
+  Abstract n tcbs k -> List (start "abstract" n tcbs k)
   Axiom n role tc brs ->
     List
       [ Sym "axiom"

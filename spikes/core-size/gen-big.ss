@@ -107,7 +107,7 @@
                           bool-ty "))))")])])
          (loop (+ i 1)
                (cons (list (car m) (cadr m) occ ty
-                           (vector-ref '#("vanilla" "worker" "vanilla" "worker" "vanilla") k)
+                           "vanilla"
                            k)
                      acc)))])))
 
@@ -143,9 +143,14 @@
 
 (define var-names '#("x" "y" "n" "go" "acc" "ds" "wild" "z"))
 
-(define (lit-expr)
+(define (lit-expr cnt)
   (case (rnd 7)
-    [(6) (string-lit)]
+    [(6)
+     ;; a string literal is an Addr#: scrutinize it, give an Int
+     (let ([n (next! cnt)] [addr (ty-con prim "Addr#")])
+       (str "(case " (string-lit) " (id (l \"wild\" " n ") " addr " addr #f) " addr
+            " ((alt default () (app (var " (e gi tys "I#")
+            ") (lit (num int " (rnd 100) "))))))"))]
     [(0 1 2) (str "(app (var " (e gi tys "I#") ") (lit (num int " (- (rnd 2000) 1000) ")))")]
     [(3) (str "(app (var " (e gi tys "W#") ") (lit (num word " (rnd 100000) ")))")]
     [(4) (str "(app (var " (e gi tys "C#") ") (lit (char " (+ 32 (rnd 900)) ")))")]
@@ -158,20 +163,20 @@
         (loop (- i 1) (cons (number->string (rnd 256)) acc)))))
 
 ;; env: list of serials of in-scope Int locals with their occ.
-(define (leaf env)
+(define (leaf env cnt)
   (let ([k (rnd 10)])
     (cond
       [(and (pair? env) (< k 6))
        (let ([b (list-ref env (rnd (length env)))])
          (str "(var " (lname (car b) (cdr b)) ")"))]
-      [(< k 8) (lit-expr)]
+      [(< k 8) (lit-expr cnt)]
       [else (str "(var " (ext-ref (pick ext-bin)) ")")])))
 
-;; An expression of type Int (sloppy, but the reader does not check
+;; An expression of type Int (sloppy: neither the reader nor Lint 1 checks
 ;; types) with depth d.
 (define (gen d env cnt)
   (cond
-    [(= d 0) (leaf env)]
+    [(= d 0) (leaf env cnt)]
     [else
      (case (rnd 10)
        [(0 1)
@@ -205,22 +210,21 @@
                    [arg (gen (- d 1) env cnt)])
               (str "(app (lam (" bnd ") " body ") " arg ")"))))]
        [(6)
-        ;; case on an int, with a default and literal alts
-        (let* ([scrut (gen (- d 1) env cnt)])
-          (let-values ([(cb cn) (int-id cnt "wild")])
-            (let* ([env2 (cons (cons "wild" cn) env)]
-                   [a1 (gen (- d 1) env2 cnt)]
-                   [a2 (gen (- d 1) env2 cnt)]
-                   [a3 (gen (- d 1) env2 cnt)])
-              (str "(case " scrut " " cb " " int-ty
-                   " ((alt default () " a1 ") (alt (alit (num int " (rnd 50) ")) () " a2
-                   ") (alt (alit (num int " (+ 50 (rnd 50)) ")) () " a3 ")))"))))]
+        ;; case on an Int# literal, with a default and literal alts
+        (let* ([n (next! cnt)]
+               [cb (str "(id " (lname "wild" n) " " intu-ty " int #f)")]
+               [a1 (gen (- d 1) env cnt)]
+               [a2 (gen (- d 1) env cnt)]
+               [a3 (gen (- d 1) env cnt)])
+          (str "(case (lit (num int " (rnd 100) ")) " cb " " intu-ty
+               " ((alt default () " a1 ") (alt (alit (num int " (rnd 50) ")) () " a2
+               ") (alt (alit (num int " (+ 50 (rnd 50)) ")) () " a3 ")))"))]
        [else
         ;; case on a boxed int, one constructor alt with a binder
         (let* ([scrut (gen (- d 1) env cnt)])
           (let-values ([(cb cn) (int-id cnt "wild")])
             (let ([n (next! cnt)])
-              (let* ([env2 (cons (cons "n" n) (cons (cons "wild" cn) env))]
+              (let* ([env2 (cons (cons "wild" cn) env)]
                      [rhs (gen (- d 1) env2 cnt)])
                 (str "(case " scrut " " cb " " int-ty
                      " ((alt (acon " (e gi tys "I#") ") ((id " (lname "n" n) " " intu-ty " int #f)) "
@@ -291,7 +295,7 @@
         [else
          (str "(nonrec (id " self " " int2 " lifted #f) (lam ((id (l \"p\" "
               p ") " int-ty " lifted #f)) "
-              (apply str (reverse pre)) (leaf env) (apply str post) "))")]))))
+              (apply str (reverse pre)) (leaf env cnt) (apply str post) "))")]))))
 
 ;;; The file
 
@@ -306,10 +310,20 @@
    (list gi "GHC.Internal.Types" "C#" (arrow (ty-con prim "Char#") (ty-con tys "Char")) "worker" 9)
    (list gi "GHC.Internal.Types" "D#" (arrow (ty-con prim "Double#") (ty-con tys "Double")) "worker" 9)))
 
+(define (boxed-decl occ con prim-occ)
+  (list gi "GHC.Internal.Types" occ
+        (str "(extdecl (data " (e gi tys occ) " () " type-ty " ((con " (e gi tys con)
+             " 1 () () ((field many " (ty-con prim prim-occ) " int (srcbang unpnone strnone) lazy #f)) "
+             (ty-con tys occ) " " (e gi tys con) " ((reparg " (ty-con prim prim-occ)
+             " int #f)) #f))))")))
+
 (define extdecls
   (list
+   (boxed-decl "Char" "C#" "Char#")
+   (boxed-decl "Double" "D#" "Double#")
+   (boxed-decl "Word" "W#" "Word#")
    (list gi "GHC.Internal.Prim" "Int#"
-         (str "(extdecl (prim " (e gi prim "Int#") " () (tcon " (e gi prim "TYPE") " (tprom " (e gi tys "IntRep") "))))"))
+         (str "(extdecl (prim " (e gi prim "Int#") " () " type-ty "))"))
    (list gi "GHC.Internal.Types" "Bool"
          (str "(extdecl (data " (e gi tys "Bool") " () " type-ty " ((con " (e gi tys "False")
               " 1 () () () " bool-ty " " (e gi tys "False") " () #f) (con " (e gi tys "True")
@@ -318,6 +332,34 @@
          (str "(extdecl (data " (e gi tys "Int") " () " type-ty " ((con " (e gi tys "I#")
               " 1 () () ((field many " intu-ty " int (srcbang unpnone strnone) lazy #f)) " int-ty " "
               (e gi tys "I#") " ((reparg " intu-ty " int #f)) #f))))"))))
+
+;; Abstract tycons for the ones the extids use, so Lint finds them.
+;; The kind is always Type (Lint does not check kinds).
+(define (abstract-decl mod occ n-args)
+  (list gi mod occ
+        (str "(extdecl (abstract " (e gi mod occ) " ("
+             (join " " (map (lambda (i) (str "(tcb (tybndr (l \"a\" " i ") " type-ty ") anon)"))
+                            (iota n-args)))
+             ") " type-ty "))")))
+(define abstract-decls
+  (append
+   (list (abstract-decl "GHC.Internal.Types" "Type" 0)
+         (abstract-decl "GHC.Internal.Prim" "Addr#" 0)
+         (abstract-decl "GHC.Internal.Prim" "Char#" 0)
+         (abstract-decl "GHC.Internal.Prim" "Double#" 0)
+         (abstract-decl "GHC.Internal.Prim" "Word#" 0)
+         (abstract-decl "GHC.Internal.Classes" "Eq" 1))
+   (map (lambda (i) (abstract-decl tys (str "T" i) 1)) (iota 40))))
+
+;; The own newtype Age, used by the casts.
+(define age-axiom
+  (str "(axiom " (e "main" "Big" "N:Age") " representational " (e "main" "Big" "Age")
+       " ((branch () () () () " int-ty " ())))"))
+(define age-decl
+  (str "(newtype " (e "main" "Big" "Age") " () " type-ty " (con " (e "main" "Big" "Age")
+       " 1 () () ((field many " int-ty " lifted (srcbang unpnone strnone) lazy #f)) "
+       "(tcon " (e "main" "Big" "Age") ") " (e "main" "Big" "Age")
+       " ((reparg " int-ty " lifted #f)) #f) " (e "main" "Big" "N:Age") ")"))
 
 (define (header-line)
   (str "(header \"main\" \"Big\" (flags 1 () ()) ("
@@ -335,10 +377,12 @@
       (set! bytes (+ bytes (string-length s) 1)))
     (line! "(vhc-core 1)")
     (line! (header-line))
+    (line! age-decl)
+    (line! age-axiom)
     (for-each (lambda (x) (line! (extid-line x)))
               (list-sort ext<? (append fixed-extids ext-pool)))
     (for-each (lambda (x) (line! (cadddr x)))
-              (list-sort ext<? extdecls))
+              (list-sort ext<? (append abstract-decls extdecls)))
     (let loop ([i 1])
       (when (< bytes target-bytes)
         (line! (if (= (modulo i 1000) 500) (long-binding i) (binding i)))

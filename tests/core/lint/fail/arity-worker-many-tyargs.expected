@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-worker-many-tyargs.vcore:14:130: error: (e "main" "M" "MkP") gets 2 type arguments, its type has 1 foralls

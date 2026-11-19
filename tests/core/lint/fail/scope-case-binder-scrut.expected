@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-case-binder-scrut.vcore:13:178: error: unbound variable (l "wild" 1)

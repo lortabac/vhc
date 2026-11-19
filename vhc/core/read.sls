@@ -73,14 +73,17 @@
   is Lint 1's job. A few NAMEs that are not binders must still be e
   names, since they name top-level things: the HEAD of a rule or spec,
   the NAMEs of a DECL outside its BNDRs (the decl's own, a con's, its
-  worker and wrapper, a newtype's axiom, an axiom's tycon), an
-  fexport's NAME and an EXPORT's NAME. They are read with read-e-name.
+  worker and wrapper, a newtype's axiom, an axiom's tycon), the NAME
+  of an extid, a spec or an fexport, and an EXPORT's NAME. They are
+  read with read-e-name.
 
   Every local binder position (lam, let, case and alt binders, forall,
   unfolding and dfun binders, rule and spec binders, TCB, con ex and
   branch binders) is a BNDR read with read-bndr. Only the entry's own
   nonrec or def binders are read with read-top-bndr (through
-  read-top-bind).
+  read-top-bind), and they must be ids. Local let binders must be ids
+  too (read-let-bndr); a case binder is an id or a cobndr
+  (read-case-bndr). Lint reads their TYPE and REP.
 
   The count is in text order and never goes back inside an entry. A
   binder's NAME comes before its TYPE, so a forall in a binder's type
@@ -481,8 +484,40 @@
 
   (define (read-bndr rd) (read-bndr-named rd read-binder-name))
 
-  ;; A top-level binder: an id NAME is read with read-top-binder-name.
-  (define (read-top-bndr rd) (read-bndr-named rd read-top-binder-name))
+  ;; A top-level binder: an id, whose NAME is read with
+  ;; read-top-binder-name.
+  (define (read-top-bndr rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr-named rd read-top-binder-name)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col "a top-level binder must be an id")]
+        [(core:cobndr _ _) (fail! cur col "a top-level binder must be an id")])))
+
+  ;; A case binder: an id, or a cobndr when the scrutinee is an
+  ;; equality (coercible_sel, D171).
+  (define (read-case-bndr rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr rd)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col "a case binder must be an id or a cobndr")]
+        [(core:cobndr _ _) b])))
+
+  ;; A local let binder: an id (D171).
+  (define (read-let-bndr rd) (read-local-id rd "a let binder must be an id"))
+
+  ;; A local binder that must be an id, else it fails with message.
+  (define (read-local-id rd message)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr rd)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col message)]
+        [(core:cobndr _ _) (fail! cur col message)])))
 
   ;; A BNDR whose id NAME is read with read-id-name. tybndr and cobndr
   ;; names are always local.
@@ -923,7 +958,7 @@
            (core:make-let bind body))]
         [(case)
          (let* ([scrut (field rd head read-expr)]
-                [bndr (field rd head read-bndr)]
+                [bndr (field rd head read-case-bndr)]
                 [type (field rd head read-ty)]
                 [alts (list-field rd head read-alt)])
            (end! rd head)
@@ -994,7 +1029,8 @@
 
   ;; The readers below: see Note [One reader per schema type].
 
-  (define (read-bind rd) (read-bind-with rd read-bndr read-def))
+  ;; A local let's BIND: its binders are ids.
+  (define (read-bind rd) (read-bind-with rd read-let-bndr read-def))
 
   ;; A nonrec or rec entry: its binders are top-level.
   (define (read-top-bind rd) (read-bind-with rd read-top-bndr read-top-def))
@@ -1018,7 +1054,7 @@
            (core:make-rec defs))]
         [else (fail! cur col (bad-head "a BIND" head))])))
 
-  (define (read-def rd) (read-def-with rd read-bndr))
+  (define (read-def rd) (read-def-with rd read-let-bndr))
 
   ;; A def of a rec entry: its binder is top-level.
   (define (read-top-def rd) (read-def-with rd read-top-bndr))
@@ -1135,6 +1171,12 @@
                 [kind (field rd head read-ty)])
            (end! rd head)
            (core:make-prim name tcbs kind))]
+        [(abstract)
+         (let* ([name (e-field rd head name-message)]
+                [tcbs (list-field rd head read-tcb)]
+                [kind (field rd head read-ty)])
+           (end! rd head)
+           (core:make-abstract name tcbs kind))]
         [(axiom)
          (let* ([name (e-field rd head name-message)]
                 [role (field rd head read-role)]
@@ -1315,7 +1357,7 @@
            [head (form-head! cur "an extid")])
       (case head
         [(extid)
-         (let* ([name (field rd head read-name)]
+         (let* ([name (e-field rd head "an extid NAME must be an e name")]
                 [type (field rd head read-ty)]
                 [rep (field rd head read-rep)]
                 [kind (field rd head read-idkind)])
@@ -1366,7 +1408,7 @@
                 [bndrs (list-field rd head read-bndr)]
                 [call (field rd head read-expr)]
                 [pragma (opt-field rd head read-pragma)]
-                [name (field rd head read-name)])
+                [name (e-field rd head "a spec NAME must be an e name")])
            (end! rd head)
            (core:make-spec fn bndrs call pragma name))]
         [else (fail! cur col (bad-head "a spec" head))])))
@@ -1408,9 +1450,9 @@
   ;;; Entries
 
   ;; The section of an entry head, in §6.1's order, or none for a head
-  ;; that is no entry. 0 format line, 1 header, 2 tycon declarations,
-  ;; 3 axioms, 4 extid, 5 extdecl, 6 bindings, 7 rules, 8 spec, 9
-  ;; fexport, 10 fwrapper.
+  ;; that is no entry (abstract too: only an extdecl holds one). 0
+  ;; format line, 1 header, 2 tycon declarations, 3 axioms, 4 extid, 5
+  ;; extdecl, 6 bindings, 7 rules, 8 spec, 9 fexport, 10 fwrapper.
   (define (entry-rank head)
     (case head
       [(vhc-core) (some 0)]
@@ -1452,6 +1494,8 @@
       (cond
         [(and (= number 2) (not (eq? head 'header)))
          (fail! cur col (bad-head "the header" head))]
+        [(eq? head 'abstract)
+         (fail! cur col "an abstract declaration is allowed only in an extdecl")]
         [(not rank) (fail! cur col (bad-head "an entry" head))]
         [(= rank 0) (fail! cur col "the format line must be line 1")]
         [(and (= rank 1) (not (= number 2))) (fail! cur col "the header must be line 2")]

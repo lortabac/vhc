@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-unbound-var.vcore:12:535: error: unbound variable (l "x" 3)

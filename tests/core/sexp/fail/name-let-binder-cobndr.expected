@@ -1,0 +1,1 @@
+tests/core/sexp/fail/name-let-binder-cobndr.vcore:3:79: error: a let binder must be an id

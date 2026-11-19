@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-acon-newtype.vcore:24:489: error: acon (e "main" "M" "MkN") of a newtype

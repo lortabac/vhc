@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-alit-binders.vcore:29:523: error: literal alternative with binders
