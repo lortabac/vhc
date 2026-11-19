@@ -10,9 +10,13 @@ GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
 BOOT_CHECK_TIMEOUT ?= 1800
+BOOT_SOURCE_TIMEOUT ?= 900
+VHC_GHC_SRC ?=
+export VHC_GHC_SRC
 
 # The boot package export lives in BOOT_DIR. It must be absolute and
-# have no space, quote, colon or semicolon (checked by boot-check).
+# have no space, quote, colon or semicolon (checked by boot-check and
+# boot-source).
 # make clean deletes it only when it is under build/ (the default). A
 # worktree can share the main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   reads, prints+compares and lints every .vcore under
@@ -23,7 +27,19 @@ BOOT_CHECK_TIMEOUT ?= 1800
 #                     Make fails on any non-zero (always as 2), so the
 #                     last line is "boot-check: status N" (the tool's
 #                     code). Not in ci.
+#   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
+#                     VHC_GHC_SRC=tarball or tree, else downloads the
+#                     pinned tarball. Checks sha256, writes src/.done.
 BOOT_DIR ?= $(CURDIR)/build/boot
+define BOOT_DIR_CHECK
+case '$(BOOT_DIR)' in \
+  /*) ;; \
+  *) echo "error: BOOT_DIR must be absolute: $(BOOT_DIR)" >&2; exit 2;; \
+esac; \
+case '$(BOOT_DIR)' in \
+  *[\ \'\":\;]*) echo "error: BOOT_DIR has a space, quote, colon or semicolon" >&2; exit 2;; \
+esac
+endef
 
 # Source root is the repo root. Object roots are all under build/, so
 # nothing is written into YCHR_DIR. "src::obj" is a (src . obj) pair; a
@@ -54,7 +70,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source
 
 all: build
 
@@ -154,18 +170,20 @@ bench-core: build
 
 # Checks the boot Core under $(BOOT_DIR)/core. Not in ci.
 boot-check: build
-	@case '$(BOOT_DIR)' in \
-	  /*) ;; \
-	  *) echo "error: BOOT_DIR must be absolute: $(BOOT_DIR)" >&2; exit 2;; \
-	esac; \
-	case '$(BOOT_DIR)' in \
-	  *[\ \'\":\;]*) echo "error: BOOT_DIR has a space, quote, colon or semicolon" >&2; exit 2;; \
-	esac; \
+	@$(BOOT_DIR_CHECK); \
 	st=0; \
 	$(TIMEOUT) $(BOOT_CHECK_TIMEOUT) $(CHEZ) --program tools/boot-check.ss \
 	  '$(BOOT_DIR)/core' '$(BOOT_DIR)/check' || st=$$?; \
 	echo "boot-check: status $$st"; \
 	exit $$st
+
+# Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
+# VHC_GHC_SRC (make or environment): a release tarball or an extracted tree (used in place,
+# read only). Without it, downloads the pinned tarball. Not in ci.
+boot-source:
+	@$(BOOT_DIR_CHECK); \
+	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \
+	  sh tools/boot-source.sh '$(BOOT_DIR)'
 
 clean:
 	rm -rf build

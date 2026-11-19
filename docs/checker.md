@@ -159,6 +159,23 @@ schema).
   and lines and times 0: for per-line numbers use `ok` and `diag` rows
   only. On exit 2 from the tool itself the output is partial. The code
   is `tools/boot-check.ss` and `(vhc core boot-check)`.
+- `make boot-source`: gets the GHC 9.14.1 source release into
+  `$(BOOT_DIR)/src` (`tools/boot-source.sh`; the pin is
+  `tools/ghc-src-sha256`). `VHC_GHC_SRC` (make or environment) is a
+  release tarball or an extracted tree. It is made absolute and has the
+  same character limits as `BOOT_DIR`. With neither, the script
+  downloads the pinned tarball with curl (34 MB; `GHC_SRC_URL` picks a
+  mirror, the sha still applies) and keeps it in `src/`.
+  - A tarball is checked against the pin and extracted to
+    `src/ghc-9.14.1`. On a mismatch it exits 1 and extracts nothing. A
+    bad download is deleted.
+  - The stamp `src/.done` holds the sha (for a tree: `tree PATH`). A
+    second run with a complete tree does nothing.
+  - A tree is used in place and never written. It must have
+    `libraries/ghc-internal/configure`,
+    `libraries/ghc-internal/include/HsBaseConfig.h.in` and
+    `utils/genprimopcode/Lexer.hs`.
+  - Not in `make ci`. The test uses a fake tarball and file://.
 - `make ci`: `build`, `plugin`, `test`, `check`. It is the check to
   keep green; the human makes the workflow job `ci` a required check
   on GitHub once it is green.
