@@ -1,7 +1,7 @@
 #!/bin/sh
 # Gets the GHC 9.14.1 source release into BOOT_DIR/src.
 # Usage: boot-source.sh BOOT_DIR
-#   BOOT_DIR  absolute dir for the boot export (Make checks it)
+#   BOOT_DIR  absolute dir for the boot export
 # Environment:
 #   VHC_GHC_SRC  a release tarball (.tar.xz) or an extracted tree. With
 #                neither, the tarball is downloaded (needs curl).
@@ -16,12 +16,14 @@
 # A tree is used in place and never written. It has no sha, so the
 # stamp BOOT_DIR/src/.done holds "tree PATH" (absolute) and the later
 # steps read the tree from there. An old src/ghc-9.14.1 stays unused.
-# VHC_GHC_SRC (after making it absolute) and BOOT_DIR must have no
-# space, quote, colon or semicolon.
+# BOOT_DIR and VHC_GHC_SRC (after making it absolute) follow check_path
+# in boot-lib.sh: absolute, no space, quote, colon, semicolon or
+# backslash.
 set -u
 set -f # no globbing of $need; paths have no spaces
 
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+. "$here/boot-lib.sh"
 pin_file=${GHC_SRC_SHA256_FILE:-$here/ghc-src-sha256}
 url=${GHC_SRC_URL:-https://downloads.haskell.org/ghc/9.14.1/ghc-9.14.1-src.tar.xz}
 ver=ghc-9.14.1
@@ -33,6 +35,7 @@ die() {
 
 [ $# -eq 1 ] || { echo "usage: boot-source.sh BOOT_DIR" >&2; exit 2; }
 boot=$1
+check_path BOOT_DIR "$boot"
 src=$boot/src
 pin=$(tr -d ' \t\r\n' < "$pin_file") || die "cannot read $pin_file"
 case $pin in
@@ -72,13 +75,7 @@ if [ -n "$src_in" ]; then
   else
     die "VHC_GHC_SRC is not a file or a dir: $src_in"
   fi
-  case $src_in in
-    /*) ;;
-    *) die "VHC_GHC_SRC must be absolute: $src_in" ;;
-  esac
-  case $src_in in
-    *[\ \'\":\;]*) die "VHC_GHC_SRC has a space, quote, colon or semicolon: $src_in" ;;
-  esac
+  check_path VHC_GHC_SRC "$src_in"
 fi
 
 # A tree: use it in place.

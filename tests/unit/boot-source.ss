@@ -3,10 +3,19 @@
 ;;; Wrong sha: exit 1, both sums, nothing extracted, no stamp. A tree
 ;;; without HsBaseConfig.h.in: exit 1 naming it. A good tree: stamp only.
 ;;; Download from a file:// url: a bad one is removed. A damaged
-;;; extracted tree is extracted again. A bad pin file is refused.
+;;; extracted tree is extracted again. A bad pin file is refused. A
+;;; relative BOOT_DIR and a VHC_GHC_SRC with a backslash are refused.
+;;; The script runs without the user's GHC_PACKAGE_PATH, BOOT_JOBS,
+;;; VHC_PLUGIN and VHC_GHC_SRC.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-boot-source")
+
+;; The user's settings must not reach the script.
+(define clean-env "env -u GHC_PACKAGE_PATH -u BOOT_JOBS -u VHC_PLUGIN -u VHC_GHC_SRC")
+
+;; The script wants an absolute BOOT_DIR.
+(define (abs-path p) (string-append (current-directory) "/" p))
 
 (define files
   '("libraries/ghc-internal/configure"
@@ -25,17 +34,18 @@
        (setup! (string-append "mkdir -p $(dirname " path ") && echo x > " path))))
    files))
 
-;; Runs the script with BOOT_DIR boot, VHC_GHC_SRC src and the pin file.
+;; Runs the script with BOOT_DIR boot (made absolute), VHC_GHC_SRC src
+;; and the pin file.
 (define (boot-source boot src pin)
-  (run-capture (string-append "VHC_GHC_SRC=" src " GHC_SRC_SHA256_FILE=" pin
-                              " sh tools/boot-source.sh " boot)))
+  (run-capture (string-append clean-env " VHC_GHC_SRC=" src " GHC_SRC_SHA256_FILE=" pin
+                              " sh tools/boot-source.sh " (abs-path boot))))
 
 ;; Same, but downloads from the file:// url of the fake tarball.
 (define (boot-download boot pin)
-  (run-capture (string-append "env -u VHC_GHC_SRC GHC_SRC_URL=file://"
+  (run-capture (string-append clean-env " GHC_SRC_URL=file://"
                               (current-directory) "/" tarball
                               " GHC_SRC_SHA256_FILE=" pin
-                              " sh tools/boot-source.sh " boot)))
+                              " sh tools/boot-source.sh " (abs-path boot))))
 
 (setup! (string-append "rm -rf " work " && mkdir -p " work "/in"))
 
@@ -137,6 +147,27 @@
           (contains? out (string-append work "/tree/src/.done")))
   (check! "tree: nothing extracted"
           (not (file-exists? (string-append work "/tree/src/ghc-9.14.1")))))
+
+;;; Paths
+
+(let-values ([(status out err)
+              (run-capture (string-append clean-env " VHC_GHC_SRC=" tree
+                                          " GHC_SRC_SHA256_FILE=" good-pin
+                                          " sh tools/boot-source.sh " work "/rel"))])
+  (check-equal! "relative BOOT_DIR: status 1" 1 status)
+  (check! "relative BOOT_DIR: message" (contains? err "BOOT_DIR must be absolute"))
+  (check! "relative BOOT_DIR: nothing made"
+          (not (file-exists? (string-append work "/rel")))))
+
+;; A tree whose path has a backslash (it would go into a Haskell string).
+(setup! (string-append "cp -r " tree " '" work "/a\\b'"))
+(let-values ([(status out err)
+              (boot-source (string-append work "/slash") (string-append "'" work "/a\\b'")
+                           good-pin)])
+  (check-equal! "VHC_GHC_SRC backslash: status 1" 1 status)
+  (check! "VHC_GHC_SRC backslash: message" (contains? err "VHC_GHC_SRC has a space"))
+  (check! "VHC_GHC_SRC backslash: no stamp"
+          (not (file-exists? (string-append work "/slash/src/.done")))))
 
 (setup! (string-append "rm " tree "/libraries/ghc-internal/include/HsBaseConfig.h.in"))
 (let-values ([(status out err) (boot-source (string-append work "/short") tree good-pin)])

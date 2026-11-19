@@ -5,6 +5,10 @@
 ;;; date. A missing output or a new source stamp runs it again. A wrong
 ;;; GHC, no boot-source stamp and an unknown step are refused. A failing
 ;;; step removes its stamp.
+;;; The source stamp comes from boot-source.sh in tree mode (the
+;;; hand-off). A ghc-pkg of another version is refused. GHC_PKG's
+;;; default is the ghc-pkg next to GHC (tools/boot-lib.sh, the Makefile).
+;;; CFLAGS and friends don't reach genprim's ghc.
 ;;; ghc-internal-configure: the .cabal, copied files, db/ and Setup's
 ;;; args. Up to date the second time. A missing output runs it again and
 ;;; changes the stamp. Refused or failing: a left @Name@, a wrong .cabal
@@ -29,7 +33,11 @@
 ;;; the later ones. Fails: a missing or extra module file, a wrong
 ;;; version, a left @Name@. A failed ghc-prim leaves no base in db/.
 ;;; Refused: a bad ghc-prim or base id, --run all.
+;;; verify: ok on a good export (and nothing run). Fails on a stale stamp,
+;;; a missing unit dir, an extra dir in core/, an extra module file.
 ;;; The source tree is not written.
+;;; The scripts run without the user's GHC_PACKAGE_PATH, BOOT_JOBS,
+;;; VHC_PLUGIN and VHC_GHC_SRC.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-boot-export")
@@ -37,6 +45,9 @@
 
 ;; Makes a path absolute (the driver wants an absolute BOOT_DIR).
 (define (abs-path p) (string-append cwd "/" p))
+
+;; The user's settings must not reach the scripts.
+(define clean-env "env -u GHC_PACKAGE_PATH -u BOOT_JOBS -u VHC_PLUGIN -u VHC_GHC_SRC")
 
 (define (setup! cmd)
   (check! (string-append "setup: " cmd) (= 0 (system cmd))))
@@ -65,6 +76,10 @@
 (setup! (string-append "echo m > " gi "/src/GHC/Internal/X.hs"))
 (setup! (string-append "echo fs.c > " tree "/utils/fs/fs.c"))
 (setup! (string-append "echo fs.h > " tree "/utils/fs/fs.h"))
+;; What boot-source.sh wants in a tree.
+(setup! (string-append "echo x > " gi "/configure && echo x > " gi
+                       "/include/HsBaseConfig.h.in && echo x > " tree
+                       "/utils/genprimopcode/Lexer.hs"))
 ;; ghc-prim (a .cabal as it is) and base (a .cabal.in), build-type
 ;; Simple: no Setup.hs. base's .cabal.in has an e-mail too.
 (define prim-dir (string-append tree "/libraries/ghc-prim"))
@@ -238,13 +253,17 @@ echo \"module fake $1\"
   (lambda (p) (display "#!/bin/sh\necho 1.2.3\n" p))
   'replace)
 
-;; The fake ghc. --make copies fake-exe to the exe and writes a file into
-;; -outputdir (like .o files). With FAKE_FAIL set, --make fails. -E
-;; copies the input.
+;; The fake ghc. Any call fails if CFLAGS and friends are set. --make
+;; copies fake-exe to the exe and writes a file into -outputdir (like .o
+;; files). With FAKE_FAIL set, --make fails. -E copies the input.
 (define fake-ghc (abs-path (string-append work "/fake-ghc.sh")))
 (call-with-output-file fake-ghc
   (lambda (p)
     (display (string-append "#!/bin/sh
+# Every call: the driver unset these (init).
+for v in CFLAGS CXXFLAGS CPPFLAGS CPP CC LDFLAGS GHCRTS; do
+  eval \"[ -z \\\"\\${$v+x}\\\" ]\" || { echo \"fake ghc: $v is set\" >&2; exit 4; }
+done
 [ \"$1\" = --numeric-version ] && { echo \"${FAKE_VER:-9.14.1}\"; exit 0; }
 [ \"$1\" = --print-global-package-db ] && { echo " gdb "; exit 0; }
 [ \"$1\" = --info ] && { echo ' ,(\"C compiler command\",\"" fake-cc "\")'; exit 0; }
@@ -270,7 +289,8 @@ fi
 ") p))
   'replace)
 
-;; The fake ghc-pkg: the global fields, init, recache and list. With
+;; The fake ghc-pkg: --version (FAKE_PKG_VER), the global fields, init,
+;; recache and list. With
 ;; --global-package-db=DB --no-user-package-db (DB alone): register F
 ;; (fails if DB has the id already or lacks a depends, as the real one),
 ;; check (exits FAKE_CHECK) and field PKG id, exposed-modules or
@@ -280,6 +300,7 @@ fi
   (lambda (p)
     (display "#!/bin/sh
 case \"$*\" in
+  --version) echo \"GHC package manager version ${FAKE_PKG_VER:-9.14.1}\" ;;
   '--global field ghc-internal id --simple-output')
     echo \"${FAKE_IPID:-ghc-internal-9.1401.0-20f5}\" ;;
   '--global field ghc-internal version --simple-output')
@@ -327,7 +348,7 @@ esac
 
 ;; Runs the driver on a step. ENV is a string of VAR=value assignments.
 (define (run-export step env)
-  (run-capture (string-append "env BOOT_DIR=" boot " GHC=" fake-ghc
+  (run-capture (string-append clean-env " BOOT_DIR=" boot " GHC=" fake-ghc
                               " GHC_PKG=" fake-pkg " " env
                               " sh tools/boot-export.sh " step)))
 
@@ -358,7 +379,13 @@ esac
 
 ;;; A good run
 
-(stamp! (string-append "tree " tree))
+;; boot-source.sh in tree mode writes the stamp the driver reads.
+(let-values ([(status out err)
+              (run-capture (string-append clean-env " VHC_GHC_SRC=" tree
+                                          " sh tools/boot-source.sh " boot))])
+  (check-equal! "boot-source tree: status 0" 0 status))
+(check-equal! "boot-source tree: stamp" (string-append "tree " tree "\n")
+              (slurp (string-append boot "/src/.done")))
 (define before (let-values ([(s o e) (tree-files)]) o))
 
 (let-values ([(status out err) (run-export "genprim" "")])
@@ -384,9 +411,13 @@ esac
 
 ;;; Running again
 
-;; An output is gone.
+;; An output is gone. CFLAGS and friends don't reach ghc (the fake
+;; fails if they do).
 (setup! (string-append "rm " (gen "Prim.hs")))
-(let-values ([(status out err) (run-export "genprim" "")])
+(let-values ([(status out err)
+              (run-export "genprim" (string-append "CFLAGS=x CXXFLAGS=x CPPFLAGS=x"
+                                                   " CPP=x CC=x LDFLAGS=x GHCRTS=x"))])
+  (check-equal! "output gone: status 0" 0 status)
   (check! "output gone: runs" (contains? out "genprim: running"))
   (check! "output gone: back" (file-exists? (gen "Prim.hs"))))
 
@@ -405,6 +436,42 @@ esac
 (let-values ([(status out err) (run-export "genprim" "FAKE_VER=9.12.2")])
   (check-equal! "wrong ghc: status 1" 1 status)
   (check! "wrong ghc: message" (contains? err "9.14.1")))
+
+;; A ghc-pkg of another GHC is refused before anything runs.
+(let-values ([(status out err) (run-export "genprim" "FAKE_PKG_VER=9.12.2")])
+  (check-equal! "wrong ghc-pkg: status 1" 1 status)
+  (check! "wrong ghc-pkg: message" (contains? err "version 9.12.2"))
+  (check! "wrong ghc-pkg: nothing ran" (not (contains? out "running"))))
+
+;; GHC_PKG's default: the ghc-pkg next to GHC, with GHC's suffix, else
+;; plain ghc-pkg. Make's default is the same function.
+(define bin (abs-path (string-append work "/bin")))
+(setup! (string-append "mkdir -p " bin " && cp " fake-ghc " " bin "/ghc-9.14.1"
+                       " && cp " fake-pkg " " bin "/ghc-pkg-9.14.1"
+                       " && cp " fake-ghc " " bin "/ghc"))
+(define (ghc-pkg-of ghc)
+  (let-values ([(status out err)
+                (run-capture (string-append ". tools/boot-lib.sh && ghc_pkg_of " ghc))])
+    out))
+(check-equal! "ghc_pkg_of: next to GHC" (string-append bin "/ghc-pkg-9.14.1\n")
+              (ghc-pkg-of (string-append bin "/ghc-9.14.1")))
+(check-equal! "ghc_pkg_of: none next to GHC" "ghc-pkg\n"
+              (ghc-pkg-of (string-append bin "/ghc")))
+(check-equal! "ghc_pkg_of: no GHC" "ghc-pkg\n" (ghc-pkg-of "/nope/ghc"))
+;; ghcup's case: a bare ghc on PATH, ghc-pkg next to it.
+(define bin2 (abs-path (string-append work "/bin2")))
+(setup! (string-append "mkdir -p " bin2 " && cp " fake-ghc " " bin2 "/ghc"
+                       " && cp " fake-pkg " " bin2 "/ghc-pkg"))
+(let-values ([(status out err)
+              (run-capture (string-append "PATH=" bin2 ":$PATH && . tools/boot-lib.sh"
+                                          " && ghc_pkg_of ghc"))])
+  (check-equal! "ghc_pkg_of: bare ghc on PATH" (string-append bin2 "/ghc-pkg\n") out))
+(let-values ([(status out err)
+              (run-capture (string-append
+                            "printf 'show:\\n\\t@echo $(GHC_PKG)\\n' | "
+                            "env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS -u GHC_PKG "
+                            "make -s -f Makefile -f - show GHC=" bin "/ghc-9.14.1"))])
+  (check-equal! "make GHC_PKG: next to GHC" (string-append bin "/ghc-pkg-9.14.1\n") out))
 
 ;; The ghc passes the version check and fails --make. The stamp and the
 ;; time file from the good run must be gone, and the log says why.
@@ -937,3 +1004,53 @@ esac
   (check-equal! "all CFLAGS set: status 0" 0 status)
   (check! "all CFLAGS set: two run" (ran-only? (nl out) '("ghc-prim" "base"))))
 (check-equal! "all: tree still untouched" before (let-values ([(s o e) (tree-files)]) o))
+
+;;; verify
+
+(define (run-verify) (run-export "verify" (string-append "VHC_PLUGIN=" plugin)))
+
+;; Runs verify and wants exit 1 with msg on stderr.
+(define (verify-fails! name msg)
+  (let-values ([(status out err) (run-verify)])
+    (check-equal! (string-append name ": status 1") 1 status)
+    (check! (string-append name ": message") (contains? err msg))))
+
+;; Every path under BOOT_DIR with its size and mtime (ns), to see that
+;; verify writes nothing.
+(define (boot-files)
+  (let-values ([(s o e) (run-capture (string-append "find " boot
+                                                    " -printf '%p %s %T@\\n' | sort"))])
+    o))
+
+(define boot-before (boot-files))
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "verify: status 0" 0 status)
+  (check! "verify: says ok" (contains? out "verify: ok"))
+  (check! "verify: nothing ran" (not (contains? out "running")))
+  (check-equal! "verify: no stderr" "" err))
+(check-equal! "verify: writes nothing" boot-before (boot-files))
+
+;; A stale stamp: another key in ghc-prim's stamp.
+(define prim-stamp-text (slurp prim-stamp))
+(call-with-output-file prim-stamp (lambda (p) (display "old\nrun 1 1\n" p)) 'replace)
+(verify-fails! "verify stale" "ghc-prim is not up to date: an input changed")
+(call-with-output-file prim-stamp (lambda (p) (display prim-stamp-text p)) 'replace)
+
+;; A missing unit dir (moved away and back).
+(setup! (string-append "mv " base-store " " work "/base-away"))
+(verify-fails! "verify no unit" (string-append "no " base-store))
+(setup! (string-append "mv " work "/base-away " base-store))
+
+;; An extra dir in core/.
+(setup! (string-append "mkdir " (in-boot "core/old-1")))
+(verify-fails! "verify extra unit" "core/old-1 is not one of the units")
+(setup! (string-append "rmdir " (in-boot "core/old-1")))
+
+;; A file for no registered module (the outputs don't see it).
+(setup! (string-append "echo x > " (in-store "GHC.Internal.Extra.vcore")))
+(verify-fails! "verify extra file" "does not match")
+(verify-fails! "verify extra file names it" "\nGHC.Internal.Extra\n")
+(setup! (string-append "rm " (in-store "GHC.Internal.Extra.vcore")))
+
+(let-values ([(status out err) (run-verify)])
+  (check-equal! "verify again: status 0" 0 status))

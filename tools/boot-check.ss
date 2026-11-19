@@ -4,7 +4,7 @@
 ;;; error. The per-file work is in (vhc core boot-check). Run it with
 ;;; make boot-check.
 ;;;
-;;; stdout: the table. stderr: the first 50 diags.
+;;; stdout: the table. stderr: the first 50 diags, after the table.
 ;;; OUT-DIR/diags.txt: all diags, problem messages and .error texts.
 ;;; OUT-DIR/modules.tsv: one row per file, tab separated, columns:
 ;;;   unit, module, bytes, lines, read ms, print ms, lint ms, diag
@@ -159,9 +159,11 @@
         [diags (open-output-file (string-append out "/diags.txt") 'replace)]
         [total (new-sums)]
         [shown 0]
+        [sample '()]
         [failed? #f]
         [problem? #f])
-    ;; Records the row: the tsv, the diag lines, the stderr sample.
+    ;; Records the row: the tsv, the diag lines, the stderr sample (kept
+    ;; for after the table, newest first).
     (define (record! s r)
       (add-row! s r)
       (put-string tsv (row->tsv r))
@@ -169,7 +171,7 @@
                   (put-string diags (string-append line "\n"))
                   (when (< shown max-stderr-diags)
                     (set! shown (+ shown 1))
-                    (display (string-append line "\n") (current-error-port))))
+                    (set! sample (cons line sample))))
                 (row-diag-lines r))
       (cond
         [(row-problem? r) (set! problem? #t)]
@@ -202,6 +204,11 @@
     (close-port diags)
     (display (string-append "peak RSS " (peak-rss-mb) " MB (VmHWM). Rows: "
                             out "/modules.tsv. Diags: " out "/diags.txt.\n"))
+    ;; stdout first, so the sample doesn't land in the table.
+    (flush-output-port (current-output-port))
+    (for-each (lambda (line)
+                (display (string-append line "\n") (current-error-port)))
+              (reverse sample))
     (cond
       [problem? 2]
       [failed? 1]

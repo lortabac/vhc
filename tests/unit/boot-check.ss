@@ -2,7 +2,7 @@
 ;;; status. On the goldens: all ok. On a copy with a file with a read
 ;;; diag, a Lint error and a .error file: three diags, exit 1. A file
 ;;; with no externals, a file that is not UTF-8, a missing CORE-DIR:
-;;; exit 2.
+;;; exit 2. The diag sample on stderr comes after the table.
 ;;;
 ;;; No test has a print-compare diag: the reader rejects every text
 ;;; that prints differently (a printer bug would be needed), so that
@@ -100,6 +100,26 @@
   (let ([tsv (slurp (string-append work "/bad/modules.tsv"))])
     (check! "modules.tsv: error status" (contains? tsv "\terror\n"))
     (check! "modules.tsv: diag status" (contains? tsv "\tdiag\n"))))
+
+;; The index of sub in str, or #f.
+(define (index-of str sub)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i 0])
+      (cond
+        [(> (+ i m) n) #f]
+        [(string=? (substring str i (+ i m)) sub) i]
+        [else (loop (+ i 1))]))))
+
+;; stdout and stderr in one stream: the diag sample comes after the
+;; table and the peak RSS line.
+(let-values ([(status out err)
+              (run-capture (string-append (scheme-command)
+                                          " --program tools/boot-check.ss "
+                                          bad-in " " work "/order 2>&1"))])
+  (let ([rss (index-of out "peak RSS ")]
+        [diag (index-of out "vhc-export: Gone: boom")])
+    (check! "sample after the table"
+            (and rss diag (> diag rss)))))
 
 ;;; Tool problems
 

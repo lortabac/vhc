@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot package export driver. One step per call.
+# Boot package export driver. A call runs STEP and the steps it needs.
 # Usage: boot-export.sh STEP
 #   genprim  build genprimopcode, make primops.txt, PrimopWrappers.hs
 #            and Prim.hs under BOOT_DIR/gen (D110).
@@ -16,13 +16,21 @@
 #   base     runs ghc-prim, then the same for base (.cabal from
 #            .cabal.in), into BOOT_DIR/core/base-ID.
 #   all      the same as base: every step, each up to date or run.
+#   verify   builds nothing. Exit 0 when every step is up to date (the
+#            same test as "STEP: up to date") and each core/<unit> has
+#            exactly the files of dist/<pkg>/vhc-modules, for the three
+#            units, with no other entry in core/. Else it says why on
+#            stderr and exits 1. make boot-check runs it first.
 # Environment:
 #   BOOT_DIR  absolute dir for the export (default: build/boot here).
-#             No space, quote, colon, semicolon or backslash.
-#   GHC, GHC_PKG  the 9.14.1 tools (default: ghc, ghc-pkg)
+#             No space, quote, colon, semicolon or backslash
+#             (check_path in boot-lib.sh).
+#   GHC       the 9.14.1 compiler (default: ghc)
+#   GHC_PKG   its ghc-pkg (default: the one next to GHC, else ghc-pkg).
+#             It must say the same version as GHC.
 #   VHC_PLUGIN  absolute path of the plugin .so (default:
 #             build/plugin/libvhc-export.so here, from make plugin).
-#             Same characters rule as BOOT_DIR.
+#             Same path rule as BOOT_DIR.
 #   BOOT_JOBS  Setup build -j (default 8). Not in the stamp.
 # The source comes from BOOT_DIR/src/.done (run boot-source.sh first):
 # either a sha (tarball, BOOT_DIR/src/ghc-9.14.1) or "tree PATH".
@@ -30,9 +38,10 @@
 # A step writes BOOT_DIR/logs/STEP.log and STEP.time (wall time and max
 # RSS if /usr/bin/time exists, else wall time), and the stamp
 # BOOT_DIR/stamps/STEP. The stamp holds a sha256 of a key: source id,
-# GHC version, ghc-internal unit id, this script, and extra args. Same
-# key and outputs in place: "STEP: up to date". A step that needs an
-# earlier one runs it first (its "up to date" or "running" shows too).
+# GHC version, ghc-internal unit id, this script, boot-lib.sh, and
+# extra args. Same key and outputs in place: "STEP: up to date". A step
+# that needs an earlier one runs it first (its "up to date" or
+# "running" shows too).
 # The stamp's second line is a run id (time and pid), so a rerun with
 # the same key still changes the stamp, and steps keyed on it run too.
 # In tree mode the key holds the tree's path, not its files: after
@@ -47,15 +56,17 @@ set -u
 
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+. "$here/boot-lib.sh"
 GHC=${GHC:-ghc}
-GHC_PKG=${GHC_PKG:-ghc-pkg}
+GHC_PKG=${GHC_PKG:-$(ghc_pkg_of "$GHC")}
 BOOT_DIR=${BOOT_DIR:-$root/build/boot}
 BOOT_JOBS=${BOOT_JOBS:-8}
 PLUGIN=${VHC_PLUGIN:-$root/build/plugin/libvhc-export.so}
 # No user package env can leak into any GHC call.
 GHC_ENVIRONMENT=-
-# The child tools (Setup in later steps) read GHC and GHC_PKG too.
-export GHC_ENVIRONMENT GHC GHC_PKG BOOT_JOBS PLUGIN
+# For the "--run STEP" re-exec: it gets the same tools (init makes them
+# absolute) and BOOT_JOBS. Setup gets the tools as args.
+export GHC_ENVIRONMENT GHC GHC_PKG BOOT_JOBS
 
 die() {
   echo "boot-export: $*" >&2
@@ -67,7 +78,7 @@ die() {
 steps="genprim ghc-internal-configure ghc-internal ghc-prim base"
 
 usage() {
-  echo "usage: boot-export.sh STEP   (steps: $steps all)" >&2
+  echo "usage: boot-export.sh STEP   (steps: $steps all verify)" >&2
   exit 2
 }
 
@@ -79,11 +90,13 @@ if [ $# -eq 2 ] && [ "$1" = --run ]; then
 fi
 [ $# -eq 1 ] || usage
 step=$1
-# "all" is not a step body: no --run all.
+# "all" and "verify" are not step bodies: no --run all.
 step_ok=0
-if [ "$step" = all ] && [ $run_mode = 0 ]; then
+if { [ "$step" = all ] || [ "$step" = verify ]; } && [ $run_mode = 0 ]; then
   step_ok=1
 fi
+verify=0
+[ "$step" != verify ] || verify=1
 case " $steps " in
   *" $step "*) step_ok=1 ;;
 esac
@@ -99,24 +112,28 @@ abs_tool() {
   esac
 }
 
-# init: checks BOOT_DIR and GHC, finds the source dir. Sets B, S,
-# done_line, ghc_ver and ipid. Every step starts with it.
+# init: checks BOOT_DIR, GHC and GHC_PKG, finds the source dir. Sets B,
+# S, done_line, ghc_ver and ipid. Every step starts with it, and so does
+# the parent (its ghc and ghc-pkg calls go into the keys).
 init() {
-  case $BOOT_DIR in
-    /*) ;;
-    *) die "BOOT_DIR must be absolute: $BOOT_DIR" ;;
-  esac
-  # It goes into a Haskell string in the plugin flag: no backslash.
-  case $BOOT_DIR in
-    *[\ \'\":\;\\]*) die "BOOT_DIR has a space, quote, colon, semicolon or backslash: $BOOT_DIR" ;;
-  esac
+  # Cabal adds the environment's CFLAGS and CXXFLAGS to configure's, an
+  # outer CC or LDFLAGS would leak in too, and configure runs $CPP.
+  # GHCRTS would change GHC's own RTS. Gone for every call, here and in
+  # the re-exec.
+  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
+  check_path BOOT_DIR "$BOOT_DIR"
   B=$BOOT_DIR
   [ -z "${GHC_PACKAGE_PATH+x}" ] || die "unset GHC_PACKAGE_PATH first (Cabal refuses it)"
   GHC=$(abs_tool "$GHC")
   GHC_PKG=$(abs_tool "$GHC_PKG")
-  # The compiler must be 9.14.1.
+  # The compiler must be 9.14.1, and ghc-pkg the same version.
   ghc_ver=$("$GHC" --numeric-version 2>/dev/null) || die "cannot run $GHC"
   [ "$ghc_ver" = 9.14.1 ] || die "need GHC 9.14.1, $GHC is $ghc_ver"
+  pkg_ver=$("$GHC_PKG" --version 2>/dev/null) || die "cannot run $GHC_PKG"
+  case $pkg_ver in
+    *" version $ghc_ver") ;;
+    *) die "$GHC_PKG is not GHC $ghc_ver's ghc-pkg: $pkg_ver (set GHC_PKG)" ;;
+  esac
   # The source dir, from the boot-source stamp.
   [ -f "$B/src/.done" ] || die "no $B/src/.done: run boot-source first"
   done_line=$(cat "$B/src/.done")
@@ -147,13 +164,7 @@ check_ipid() {
 # only (genprim and configure don't need the plugin). The path goes into
 # the -fplugin-library string, so the same rule as BOOT_DIR.
 check_plugin() {
-  case $PLUGIN in
-    /*) ;;
-    *) die "VHC_PLUGIN must be absolute: $PLUGIN" ;;
-  esac
-  case $PLUGIN in
-    *[\ \'\":\;\\]*) die "VHC_PLUGIN has a space, quote, colon, semicolon or backslash: $PLUGIN" ;;
-  esac
+  check_path VHC_PLUGIN "$PLUGIN"
   [ -s "$PLUGIN" ] || die "no plugin $PLUGIN: run make plugin"
   case $BOOT_JOBS in
     ''|*[!0-9]*) die "BOOT_JOBS must be a positive integer: $BOOT_JOBS" ;;
@@ -169,14 +180,16 @@ find_gdb() {
 }
 
 # stamp_key EXTRA...: what a stamp must match, as a sha256. The parts:
-# source id, GHC version, ghc-internal unit id, this script, and the
-# extra args (later steps pass earlier stamps and the plugin .so sha).
+# source id, GHC version, ghc-internal unit id, this script and
+# boot-lib.sh, and the extra args (later steps pass earlier stamps and
+# the plugin .so sha).
 stamp_key() {
   {
     echo "$done_line"
     echo "$ghc_ver"
     echo "$ipid"
     sha256sum < "$here/boot-export.sh"
+    sha256sum < "$here/boot-lib.sh"
     for e in "$@"; do
       echo "$e"
     done
@@ -269,10 +282,6 @@ step_ghc_internal_configure() {
   p=$B/pkg/ghc-internal
   d=$B/dist/ghc-internal
   su=$B/setup/ghc-internal
-  # Cabal adds the environment's CFLAGS and CXXFLAGS to configure's, an
-  # outer CC or LDFLAGS would leak in too, and configure runs $CPP.
-  # GHCRTS would change GHC's own RTS.
-  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
   # db/ starts again too: all that is registered later depends on this.
   # This removes later steps' work (dist/ghc-internal, db/), so they
   # must key on this step's stamp, which changes on every run.
@@ -392,22 +401,19 @@ build_pkg() {
   # The module set: the registered modules but excl, one file each.
   # Compare names, not only counts.
   mods "$name" > "$d/vhc-modules.all"
+  must test -d "$out"
+  # excl is registered once, has no file, and is not expected.
   if [ -n "$excl" ]; then
     n=$(grep -c -x -F "$excl" "$d/vhc-modules.all")
     [ "$n" = 1 ] || { echo "failed: $excl is registered $n times, want 1"; exit 1; }
-  fi
-  if [ -n "$excl" ]; then
+    for f in "$excl.vcore" "$excl.error"; do
+      [ ! -e "$out/$f" ] || { echo "failed: $out/$f exists"; exit 1; }
+    done
     grep -v -x -F "$excl" "$d/vhc-modules.all" > "$d/vhc-modules.tmp"
   else
     must cp "$d/vhc-modules.all" "$d/vhc-modules.tmp"
   fi
   must test -s "$d/vhc-modules.tmp"
-  must test -d "$out"
-  if [ -n "$excl" ]; then
-    for f in "$excl.vcore" "$excl.error"; do
-      [ ! -e "$out/$f" ] || { echo "failed: $out/$f exists"; exit 1; }
-    done
-  fi
   # Only .vcore and .error files (no .tmp left): ls | wc -l is the count.
   other=$(ls -A "$out" | grep -v -e '\.vcore$' -e '\.error$')
   [ -z "$other" ] || { echo "failed: other files in $out:"; echo "$other" | head -n 20; exit 1; }
@@ -464,8 +470,6 @@ outputs_ghc_internal() {
 }
 step_ghc_internal() {
   gi_vars
-  # As in configure. GHCRTS too: it would change GHC's own RTS.
-  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
   # db/ back to rts only, so register doesn't find an old entry. Later
   # steps' entries go too: they key on this step's stamp.
   for f in "$B"/db/*.conf; do
@@ -507,7 +511,6 @@ outputs_base() { outputs_simple base; }
 step_simple() {
   name=$1
   simple_vars "$name"
-  unset CFLAGS CXXFLAGS CPPFLAGS CPP LDFLAGS LIBS CC CXX CONFIG_SITE GHCRTS
   # Our db/ entry goes, so register doesn't find it. base's goes too
   # when ghc-prim runs (base depends on it and keys on its stamp).
   case $name in
@@ -557,23 +560,37 @@ step_simple() {
 step_ghc_prim() { step_simple ghc-prim; }
 step_base() { step_simple base; }
 
+# stale_why NAME FN KEY: why the step is not up to date (a missing or
+# empty output, no stamp, another key), or nothing when it is.
+stale_why() {
+  for o in $("outputs_$2"); do
+    [ -s "$o" ] || { echo "no output $o"; return 0; }
+  done
+  if [ ! -f "$B/stamps/$1" ]; then
+    echo "no stamp $B/stamps/$1"
+  elif [ "$(head -n 1 "$B/stamps/$1")" != "$3" ]; then
+    echo "an input changed (the stamp has another key)"
+  fi
+}
+
 # run_step NAME EXTRA...: runs the step unless its stamp is current and
 # the outputs exist. Logs to logs/NAME.log, time to logs/NAME.time. The
 # stamp is written only on success. A failed run removes the stamp and
-# the old .time.
+# the old .time. In verify mode it runs nothing: a step that is not up
+# to date is an error.
 run_step() {
   name=$1
   fn=$(printf %s "$name" | tr - _)
   shift
   key=$(stamp_key "$@")
-  ok=1
-  for o in $("outputs_$fn"); do
-    [ -s "$o" ] || ok=0
-  done
-  if [ $ok = 1 ] && [ -f "$B/stamps/$name" ] \
-     && [ "$(head -n 1 "$B/stamps/$name")" = "$key" ]; then
-    echo "$name: up to date"
+  why=$(stale_why "$name" "$fn" "$key")
+  if [ -z "$why" ]; then
+    [ $verify = 1 ] || echo "$name: up to date"
     return 0
+  fi
+  if [ $verify = 1 ]; then
+    echo "boot-export: verify: $name is not up to date: $why" >&2
+    return 1
   fi
   rm -f "$B/stamps/$name" "$B/logs/$name.time"
   echo "$name: running (log $B/logs/$name.log, host $(uname -m)-$(uname -s))"
@@ -623,7 +640,8 @@ if [ $run_mode = 1 ]; then
   "step_$(printf %s "$step" | tr - _)"
   exit $?
 fi
-mkdir -p "$B/logs" "$B/stamps" || die "cannot create dirs in $B"
+# verify writes nothing.
+[ $verify = 1 ] || mkdir -p "$B/logs" "$B/stamps" || die "cannot create dirs in $B"
 
 # build_ghc_internal: configure, then ghc-internal. The key adds
 # configure's stamp (its run id changes on every run, and a run clears
@@ -653,10 +671,49 @@ build_base() {
     "plugin $plugin_sha" "id $(pkg_id base)"
 }
 
+# check_store: verify's file check. core/ has the three unit dirs and
+# nothing else. Each has a .vcore or .error for every line of its
+# dist/<pkg>/vhc-modules (sorted, written by build_pkg) and no other
+# file. The step's outputs only say that the files exist.
+check_store() {
+  units=
+  for n in ghc-internal ghc-prim base; do
+    case $n in
+      ghc-internal) gi_vars ;;
+      *) simple_vars "$n" ;;
+    esac
+    units="$units ${out##*/}"
+    [ -d "$out" ] || die "verify: no $out"
+    [ -s "$d/vhc-modules" ] || die "verify: no $d/vhc-modules"
+    other=$(ls -A "$out" | grep -v -e '\.vcore$' -e '\.error$')
+    [ -z "$other" ] \
+      || die "verify: other files in $out: $(printf '%s\n' "$other" | head -n 5)"
+    # comm -3: a file with no module at the left, a module with no file
+    # after a tab.
+    diff=$(ls -A "$out" | sed -e 's/\.vcore$//' -e 's/\.error$//' | LC_ALL=C sort \
+      | LC_ALL=C comm -3 - "$d/vhc-modules")
+    if [ -n "$diff" ]; then
+      echo "boot-export: verify: $out does not match $d/vhc-modules" \
+        "(left: a file for no module, after a tab: a module with no file):" >&2
+      printf '%s\n' "$diff" | head -n 20 >&2
+      exit 1
+    fi
+  done
+  [ -d "$B/core" ] || die "verify: no $B/core"
+  # One entry per line, no globbing or splitting. The loop is a
+  # subshell, so its exit 1 goes out through the pipe's status.
+  ls -A "$B/core" | while IFS= read -r e; do
+    case " $units " in
+      *" $e "*) ;;
+      *) die "verify: $B/core/$e is not one of the units:$units" ;;
+    esac
+  done || exit 1
+}
+
 case $step in
   genprim) run_step genprim ;;
   ghc-internal-configure) configure_ghc_internal ;;
-  ghc-internal|ghc-prim|base|all)
+  ghc-internal|ghc-prim|base|all|verify)
     check_plugin
     # The ids are checked before anything runs.
     if [ "$step" != ghc-internal ]; then
@@ -667,6 +724,11 @@ case $step in
     case $step in
       ghc-internal) build_ghc_internal ;;
       ghc-prim) build_ghc_prim ;;
+      verify)
+        check_store
+        build_base || exit 1
+        echo "boot-export: verify: ok, every step up to date, the store matches"
+        ;;
       *) build_base ;;
     esac
     ;;
