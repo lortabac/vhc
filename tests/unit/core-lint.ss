@@ -1,7 +1,8 @@
 ;;; Tests for (vhc core lint), in-process: every golden reads and
 ;;; lints with no diag; on every golden, the entry lines and the paths
 ;;; of every NAME the walk meets; the worker hooks; the diag cap and
-;;; order; own names; scoping cases that the fixtures don't cover.
+;;; order; own names; scoping, arity and case cases that the fixtures
+;;; don't cover.
 (import (chezscheme) (tests harness) (tests unit-util) (tests core-util)
         (vhc match)
         (vhc core read)
@@ -663,12 +664,13 @@
                                                        int-type " lifted " info ") " rhs
                                                        ")")))))
 
-;; g with a dfun unfolding: forall a. I# @a (not well typed: Lint 1
-;; doesn't look). The dfun's a is serial 0.
+;; g with a dfun unfolding: forall a. I# (\(x :: a) -> x) (not well
+;; typed: Lint 1 doesn't look). The dfun's a is serial 0, its x 1.
 (define (dfun-g-lint rhs)
   (g-lint-info (string-append "(info (pragma nopragma always #f conlike) (dfun ((tybndr "
                               a0 " " lifted-kind ")) " (ghc "Types" "I#")
-                              " ((tyarg (tv " a0 ")))))")
+                              " ((lam ((id " (l-name "x" 1) " (tv " a0 ") lifted #f))"
+                              " (var " (l-name "x" 1) ")))))")
                rhs))
 
 (check-equal! "scope: a dfun binder in its args" '()
@@ -676,9 +678,490 @@
 
 (check-equal! "scope: a dfun binder outside its dfun"
               (unbound "type variable" a0)
-              (no-cols (dfun-g-lint (string-append "(lam ((id " (l-name "x" 1) " (tv " a0
-                                                   ") lifted #f)) (var " (l-name "x" 1)
+              (no-cols (dfun-g-lint (string-append "(lam ((id " (l-name "x" 2) " (tv " a0
+                                                   ") lifted #f)) (var " (l-name "x" 2)
                                                    "))"))))
+
+;;; Arity and positions (A1 to A3)
+
+;; The rule labels are those of Note [Arity and positions] and Note
+;; [Alternatives] in (vhc core lint).
+
+;; The fixtures (tests/core/lint) have one case per message. These are
+;; the corners. Bases: the pass fixtures arity.vcore and case.vcore.
+
+(define (cat . xs) (apply string-append xs))
+
+(define (base-of name) (split-lines (slurp (cat "tests/core/lint/pass/" name ".vcore"))))
+
+(define arity-base (base-of "arity"))
+
+(define case-base (base-of "case"))
+
+;; ls with the lines xs after its line k.
+(define (insert-after ls k xs) (append (list-head ls k) xs (list-tail ls k)))
+
+;; The diag lines of the file of lines ls.
+(define (lines-lint ls) (lint-lines "t" (apply lines ls)))
+
+;; The binding of g, of type type, to rhs.
+(define (g-of type rhs)
+  (cat "(nonrec (id " (m-name "g") " " type " lifted #f) " rhs ")"))
+
+;; The diags, columns left out, of base plus g.
+(define (g-base-lint base type rhs)
+  (no-cols (lines-lint (append base (list (g-of type rhs))))))
+
+;; The one diag on g's line, column left out.
+(define (g-diag base message) (diag-no-col (+ (length base) 1) message))
+
+;; The one diag on g's line, at the column of the first part in g's
+;; text.
+(define (g-diag-at base type rhs part message)
+  (list (format "t:~a:~a: error: ~a" (+ (length base) 1) (text-col (g-of type rhs) part)
+                message)))
+
+;; The 1-based column of the first part in text.
+(define (text-col text part)
+  (let ([n (string-length text)]
+        [k (string-length part)])
+    (let loop ([i 0])
+      (cond
+        [(> (+ i k) n) (error 'text-col "not found" part)]
+        [(string=? (substring text i (+ i k)) part) (+ i 1)]
+        [else (loop (+ i 1))]))))
+
+(define one (cat "(var " (m-name "one") ")"))
+
+(define int-to-int (cat "(arrow tt many " int-type " " int-type ")"))
+
+(define id-name (ghc "Base" "id"))
+
+(define int-co (cat "(co nominal " int-type " " int-type ")"))
+
+(define tyarg-int (cat "(tyarg " int-type ")"))
+
+(check-equal! "A1: a coarg at a tybndr forall"
+              (g-diag arity-base (format "argument 1 of ~a is a coercion, ~a" id-name
+                                         "its type wants a type argument"))
+              (g-base-lint arity-base int-type
+                           (cat "(app (var " id-name ") (coarg " int-co ") " one ")")))
+
+;; q :: forall a. forall (c :: a ~# Int). Int -> Int, an extid after
+;; case.vcore's line 10.
+(define q-name (ghc "Base" "q"))
+
+(define q-extid
+  (cat "(extid " q-name " (forall (tybndr " a0 " " lifted-kind ") specified"
+       " (forall (cobndr " c1 " (tcon " (ghc "Prim" "~#") " " lifted-kind " " lifted-kind
+       " (tv " a0 ") " int-type ")) specified " int-to-int ")) lifted vanilla)"))
+
+(define q-base (insert-after case-base 10 (list q-extid)))
+
+(define (q-lint . args)
+  (g-base-lint q-base int-type (cat "(app (var " q-name ")" (apply cat args) ")")))
+
+(check-equal! "A1: a value at a cobndr forall"
+              (g-diag q-base (format "argument 2 of ~a is a value, ~a" q-name
+                                     "its type wants a coercion"))
+              (q-lint " " tyarg-int " " one))
+
+(check-equal! "A1: a tyarg at a cobndr forall"
+              (g-diag q-base (format "argument 2 of ~a is a type argument, ~a" q-name
+                                     "its type wants a coercion"))
+              (q-lint " " tyarg-int " " tyarg-int))
+
+(check-equal! "A1: a coarg at a cobndr forall, twin" '()
+              (q-lint " " tyarg-int " (coarg " int-co ") " one))
+
+(check-equal! "A1: a local var head"
+              (g-diag arity-base (format "argument 1 of ~a is a type argument, ~a" f0
+                                         "its type wants a value"))
+              (g-base-lint arity-base int-type
+                           (cat "(lam ((id " f0 " " int-to-int " lifted #f))"
+                                " (app (var " f0 ") " tyarg-int "))")))
+
+(check-equal! "A1: after a tv result, not checked" '()
+              (g-base-lint arity-base int-type
+                           (cat "(app (var " id-name ") (tyarg " int-to-int ") " one " "
+                                tyarg-int ")")))
+
+(check-equal! "A1: a lam head, not checked" '()
+              (g-base-lint arity-base int-type
+                           (cat "(app (lam (" (int-id x0) ") (var " x0 ")) " tyarg-int
+                                ")")))
+
+(check-equal! "A1: an unbound head gives S1 only"
+              (g-diag arity-base (format "unbound variable ~a" (m-name "nope")))
+              (g-base-lint arity-base int-type
+                           (cat "(app (var " (m-name "nope") ") " tyarg-int ")")))
+
+;; op :: Int -> Int, a classop extid after arity.vcore's line 7.
+(define op-name (ghc "Base" "op"))
+
+(check-equal! "A2: a classop over-applied is clean" '()
+              (g-base-lint (insert-after arity-base 7
+                                         (list (cat "(extid " op-name " " int-to-int
+                                                    " lifted classop)")))
+                           int-type
+                           (cat "(app (var " op-name ") " one " " one ")")))
+
+(define tuple2-name (ghc "Types" "(#,#)"))
+
+(define lifted-rep
+  (cat "(tprom " (ghc "Types" "BoxedRep") " (tprom " (ghc "Types" "Lifted") "))"))
+
+(check-equal! "A2: an unboxed worker over-applied"
+              (g-diag case-base (format "~a gets 3 value arguments, ~a" tuple2-name
+                                        "its type takes at most 2"))
+              (g-base-lint case-base int-type
+                           (cat "(app (var " tuple2-name ") (tyarg " lifted-rep ")"
+                                " (tyarg " lifted-rep ") " tyarg-int " " tyarg-int " " one
+                                " " one " " one ")")))
+
+(define gint-name (m-name "GInt"))
+
+(define g-int (cat "(tcon " (m-name "G") " " int-type ")"))
+
+(check-equal! "A2: a GADT worker, its coarg at an arrow" '()
+              (g-base-lint case-base g-int
+                           (cat "(app (var " gint-name ") " tyarg-int " (coarg " int-co
+                                ") " one ")")))
+
+(check-equal! "A2: a GADT worker over-applied"
+              (g-diag case-base (format "~a gets 3 value arguments, ~a" gint-name
+                                        "its type takes at most 2"))
+              (g-base-lint case-base g-int
+                           (cat "(app (var " gint-name ") " tyarg-int " (coarg " int-co
+                                ") " one " " one ")")))
+
+;; data P2 a b = MkP2 a, after arity.vcore's line 3: a worker with
+;; two foralls.
+(define p2-base
+  (let ([tcb (lambda (b) (cat "(tcb (tybndr " b " " lifted-kind ") anon)"))]
+        [res (cat "(tcon " (m-name "P2") " (tv " a0 ") (tv " b1 "))")])
+    (insert-after arity-base 3
+                  (list (cat "(data " (m-name "P2") " (" (tcb a0) " " (tcb b1) ") "
+                             lifted-kind " ((con " (m-name "MkP2")
+                             " 1 () () ((field one (tv " a0 ") " field-rest ")) " res " "
+                             (m-name "MkP2")
+                             " ((reparg (tv " a0 ") lifted #f)) #f)))")))))
+
+(define mkp2 (cat "(var " (m-name "MkP2") ")"))
+
+;; GHC's eta reduction gives \@b -> MkP2 @a @b as MkP2 @a (D171).
+(check-equal! "A2: fewer type args and no value arg" '()
+              (g-base-lint p2-base int-type (cat "(app " mkp2 " " tyarg-int ")")))
+
+(check-equal! "A2: fewer type args, then a value arg"
+              (g-diag p2-base (format "~a gets 1 type arguments, its type has 2 foralls"
+                                      (m-name "MkP2")))
+              (g-base-lint p2-base int-type (cat "(app " mkp2 " " tyarg-int " " one ")")))
+
+(check-equal! "A2: more type args than foralls, no value arg"
+              (g-diag p2-base (format "~a gets 3 type arguments, its type has 2 foralls"
+                                      (m-name "MkP2")))
+              (g-base-lint p2-base int-type
+                           (cat "(app " mkp2 " " tyarg-int " " tyarg-int " " tyarg-int
+                                ")")))
+
+;; g with a dfun of the extdecl CON I#: its type is built, Int# -> Int.
+(define (dfun-i-lint args)
+  (no-cols (g-lint-info (cat "(info (pragma nopragma always #f conlike) (dfun () "
+                             (ghc "Types" "I#") " (" args ")))")
+                        (cat "(var " (m-name "g") ")"))))
+
+(check-equal! "A2: a dfun of an extdecl CON" '() (dfun-i-lint "(lit (num int 1))"))
+
+(check-equal! "A2: a dfun of an extdecl CON, over-applied"
+              (diag-no-col 8 (format "~a gets 2 value arguments, its type takes at most 1"
+                                     (ghc "Types" "I#")))
+              (dfun-i-lint "(lit (num int 1)) (lit (num int 2))"))
+
+(define (a3 what) (g-diag arity-base (cat what " outside an argument position")))
+
+(check-equal! "A3: a tyarg as the app head" (a3 "tyarg")
+              (g-base-lint arity-base int-type (cat "(app " tyarg-int " " one ")")))
+
+(check-equal! "A3: a tyarg as a case scrutinee" (a3 "tyarg")
+              (g-base-lint arity-base int-type
+                           (cat "(case " tyarg-int " " (int-id x0) " " int-type
+                                " ((alt default () " one ")))")))
+
+(check-equal! "A3: a coarg as a lam body" (a3 "coarg")
+              (g-base-lint arity-base int-to-int
+                           (cat "(lam (" (int-id x0) ") (coarg " int-co "))")))
+
+;; A spec of id whose call is call.
+(define (spec-lint call)
+  (no-cols (lines-lint (append arity-base
+                               (list (cat "(spec " id-name " () " call " #f "
+                                          (m-name "$sid") ")"))))))
+
+(check-equal! "A3: a spec call's args" '()
+              (spec-lint (cat "(app (var " id-name ") " tyarg-int ")")))
+
+(check-equal! "A3: a tyarg as a spec call" (a3 "tyarg") (spec-lint tyarg-int))
+
+;; The columns: A1 at the arg, A2 at the head.
+(let ([rhs (cat "(app (var " id-name ") " tyarg-int " (tyarg " prim-int-hash "))")])
+  (check-equal! "A1: the column of the arg"
+                (g-diag-at arity-base int-type rhs (cat "(tyarg " prim-int-hash)
+                           (format "argument 2 of ~a is a type argument, ~a" id-name
+                                   "its type wants a value"))
+                (lines-lint (append arity-base (list (g-of int-type rhs))))))
+
+(let* ([mkp (cat "(var " (m-name "MkP") ")")]
+       [rhs (cat "(app " mkp " " one ")")]
+       [type (cat "(tcon " (m-name "P") " " int-type ")")])
+  (check-equal! "A2: the column of the head"
+                (g-diag-at arity-base type rhs mkp
+                           (format "~a gets 0 type arguments, its type has 1 foralls"
+                                   (m-name "MkP")))
+                (lines-lint (append arity-base (list (g-of type rhs))))))
+
+;;; Alternatives (A4 to A7)
+
+(define lev-name (ghc "Types" "Levity"))
+
+(define lev-type (cat "(tcon " lev-name ")"))
+
+;; \(x0 :: Int#, rep) -> case x0 of w1 { default -> one; alits }, as g.
+(define (lits-rhs rep lits)
+  (cat "(lam ((id " x0 " " prim-int-hash " " rep " #f)) (case (var " x0 ") (id "
+       (l-name "w" 1) " " prim-int-hash " " rep " #f) " int-type
+       " ((alt default () " one ")"
+       (apply cat (map (lambda (l) (cat " (alt (alit " l ") () " one ")")) lits))
+       ")))"))
+
+(define lits-type (cat "(arrow tt many " prim-int-hash " " int-type ")"))
+
+(define (lits-lint rep lits) (g-base-lint case-base lits-type (lits-rhs rep lits)))
+
+(define not-after (g-diag case-base "alternative is not after the one before it"))
+
+(check-equal! "A4: two defaults" (g-diag case-base "default alternative is not first")
+              (g-base-lint case-base int-type
+                           (cat "(case " one " " (int-id x0) " " int-type " ("
+                                "(alt default () " one ") "
+                                "(alt default () " one ")))")))
+
+(check-equal! "A4: floats by value" '()
+              (lits-lint "float" '("(num float 1/2)" "(num float 3/4)")))
+
+(check-equal! "A4: floats by value, reversed" not-after
+              (lits-lint "float" '("(num float 3/4)" "(num float 1/2)")))
+
+(check-equal! "A4: doubles by value" '()
+              (lits-lint "double" '("(num double -1/3)" "(num double 0)")))
+
+(check-equal! "A4: ints by value" '() (lits-lint "int" '("(num int -2)" "(num int 1)")))
+
+(check-equal! "A4: strings by bytes, a prefix first" '()
+              (lits-lint "addr" '("(string #vu8(1 2))" "(string #vu8(1 2 0))"
+                                  "(string #vu8(1 3))")))
+
+(check-equal! "A4: strings by bytes, reversed" not-after
+              (lits-lint "addr" '("(string #vu8(1 3))" "(string #vu8(1 2 0))")))
+
+(check-equal! "A4: a string twice" not-after
+              (lits-lint "addr" '("(string #vu8(1))" "(string #vu8(1))")))
+
+(check-equal! "A4: a char before a num word" '()
+              (lits-lint "word" '("(char 65)" "(num word 1)")))
+
+(check-equal! "A4: a num word before a char" not-after
+              (lits-lint "word" '("(num word 1)" "(char 65)")))
+
+(check-equal! "A4: a string, nulladdr, then a label" '()
+              (lits-lint "addr"
+                         '("(string #vu8(255))" "nulladdr" "(label \"a\" isdata)")))
+
+(check-equal! "A4: labels by text" '()
+              (lits-lint "addr" '("(label \"a\" isdata)" "(label \"b\" isdata)")))
+
+(check-equal! "A4: labels by text, reversed" not-after
+              (lits-lint "addr" '("(label \"b\" isdata)" "(label \"a\" isdata)")))
+
+(let ([rhs (lits-rhs "int" '("(num int 2)" "(num int 1)"))])
+  (check-equal! "A4: the column of the altcon"
+                (g-diag-at case-base lits-type rhs "(alit (num int 1))"
+                           "alternative is not after the one before it")
+                (lines-lint (append case-base (list (g-of lits-type rhs))))))
+
+;; \@a0 (x1 :: type) -> case x1 of w2 :: type { alts }, as g (its
+;; type is not checked).
+(define (alts-lint type alts)
+  (g-base-lint case-base int-type
+               (cat "(lam ((tybndr " a0 " " lifted-kind ") (id " (l-name "x" 1) " "
+                    type " lifted #f)) (case (var " (l-name "x" 1) ") (id " (l-name "w" 2)
+                    " " type " lifted #f) " int-type " (" alts ")))")))
+
+(define (acon-alt name binders) (cat "(alt (acon " name ") (" binders ") " one ")"))
+
+(define lifted-name (ghc "Types" "Lifted"))
+
+(define unlifted-name (ghc "Types" "Unlifted"))
+
+(define (no-data name)
+  (g-diag case-base (format "acon ~a on a case binder whose type is no data type" name)))
+
+(check-equal! "A5: an arrow-typed binder" (no-data lifted-name)
+              (alts-lint int-to-int (acon-alt lifted-name "")))
+
+(check-equal! "A5: two acons on a tv binder, one diag" (no-data lifted-name)
+              (alts-lint (cat "(tv " a0 ")")
+                         (cat (acon-alt lifted-name "") " " (acon-alt unlifted-name ""))))
+
+(check-equal! "A5: an unboxed worker on a data binder"
+              (g-diag case-base (format "acon ~a is not a constructor of ~a" tuple2-name
+                                        lev-name))
+              (alts-lint lev-type (acon-alt tuple2-name (cat (int-id (l-name "a" 3)) " "
+                                                             (int-id (l-name "b" 4))))))
+
+;; case.vcore plus an own data instance tycon R:FInt = FI (after line
+;; 3) and a family F (an extdecl, after line 21).
+(define f-name (ghc "Foo" "F"))
+
+(define r-name (m-name "R:FInt"))
+
+(define fam-base
+  (insert-after
+   (insert-after case-base 21
+                 (list (cat "(extdecl (family " f-name " () " lifted-kind "))")))
+   3
+   (list (cat "(data " r-name " () " lifted-kind " ((con " (m-name "FI")
+              " 1 () () () (tcon " r-name ") " (m-name "FI") " () #f)))"))))
+
+;; \(x0 :: (tcon tycon)) -> case x0 of w1 { FI -> one }, as g.
+(define (fam-lint tycon)
+  (let ([type (cat "(tcon " tycon ")")])
+    (g-base-lint fam-base (cat "(arrow tt many " type " " int-type ")")
+                 (cat "(lam ((id " (l-name "x" 0) " " type " lifted #f)) (case (var "
+                      (l-name "x" 0) ") (id " (l-name "w" 1) " " type " lifted #f) "
+                      int-type " (" (acon-alt (m-name "FI") "") ")))"))))
+
+(check-equal! "A5: a family-typed binder"
+              (g-diag fam-base (format "acon ~a on a case binder whose type is ~a"
+                                       (m-name "FI") "no data type"))
+              (fam-lint f-name))
+
+(check-equal! "A5: a data instance's R: tycon" '() (fam-lint r-name))
+
+;; scope.vcore's MkE binds an existential a, then an id of type a.
+;; Its bindings end on line 14: rules and specs follow.
+(define scope-base (list-head (base-of "scope") 14))
+
+(define e-type (cat "(tcon " (m-name "E") ")"))
+
+(check-equal! "A6: an id where the existential is"
+              (g-diag scope-base (format "binder 1 of acon ~a is an id, wants a tybndr"
+                                         (m-name "MkE")))
+              (g-base-lint scope-base e-type
+                           (cat "(case (var " (m-name "late") ") (id " (l-name "w" 0) " "
+                                e-type " lifted #f) " e-type " ((alt (acon "
+                                (m-name "MkE") ") ((id " (l-name "y" 1) " " e-type
+                                " lifted #f) (tybndr " (l-name "a" 2) " " lifted-kind
+                                ")) (var " (l-name "w" 0) "))))")))
+
+;; \(t0 :: Tuple2# …) -> case t0 of w1 { (#,#) binders -> one }, as g.
+(define tuple2-type
+  (cat "(tcon " (ghc "Types" "Tuple2#") " " lifted-rep " " lifted-rep " " int-type " "
+       int-type ")"))
+
+(define tuple2-fun (cat "(arrow tt many " tuple2-type " " int-type ")"))
+
+(define (tuple2-rhs binders)
+  (cat "(lam ((id " (l-name "t" 0) " " tuple2-type " (tuple lifted lifted) #f))"
+       " (case (var " (l-name "t" 0) ") (id " (l-name "w" 1) " " tuple2-type
+       " (tuple lifted lifted) #f) " int-type " (" (acon-alt tuple2-name binders) ")))"))
+
+(define ty-a2 (cat "(tybndr " (l-name "a" 2) " " lifted-kind ")"))
+
+(define tybndr-message
+  (format "binder 1 of acon ~a is a tybndr, wants an id" tuple2-name))
+
+(let ([rhs (tuple2-rhs (cat ty-a2 " " (int-id (l-name "b" 3))))])
+  (check-equal! "A6: a tybndr in a prim acon, and its column"
+                (g-diag-at case-base tuple2-fun rhs ty-a2 tybndr-message)
+                (lines-lint (append case-base (list (g-of tuple2-fun rhs))))))
+
+;; case.vcore plus ~R# (an extdecl after line 21: a copy of line 14,
+;; the ~# extdecl, renamed) and an own data H = MkH (Int ~R# Int)
+;; (after line 3).
+(define eqr-name (ghc "Prim" "~R#"))
+
+(define eqr-int
+  (cat "(tcon " eqr-name " " lifted-kind " " lifted-kind " " int-type " " int-type ")"))
+
+;; line with the first old replaced by new.
+(define (replace-first line old new)
+  (let ([i (- (text-col line old) 1)])
+    (cat (substring line 0 i) new
+         (substring line (+ i (string-length old)) (string-length line)))))
+
+(define eqr-base
+  (insert-after
+   (insert-after case-base 21
+                 (list (replace-first (list-ref case-base 13) (ghc "Prim" "~#")
+                                      eqr-name)))
+   3
+   (list (cat "(data " (m-name "H") " () " lifted-kind " ((con " (m-name "MkH")
+              " 1 () () ((field many " eqr-int " zero (srcbang unpnone strnone) lazy #f))"
+              " (tcon " (m-name "H") ") " (m-name "MkH") " ((reparg " eqr-int " zero #f))"
+              " #f)))"))))
+
+(define h-type (cat "(tcon " (m-name "H") ")"))
+
+;; \(x0 :: H) -> case x0 of w1 { MkH binder -> one }, as g.
+(define (h-lint binder)
+  (g-base-lint eqr-base (cat "(arrow tt many " h-type " " int-type ")")
+               (cat "(lam ((id " x0 " " h-type " lifted #f)) (case (var " x0 ") (id "
+                    (l-name "w" 1) " " h-type " lifted #f) " int-type " ("
+                    (acon-alt (m-name "MkH") binder) ")))")))
+
+(check-equal! "A6: a ~R# REPARG wants a cobndr"
+              (g-diag eqr-base (format "binder 1 of acon ~a is an id, wants a cobndr"
+                                       (m-name "MkH")))
+              (h-lint (cat "(id " c2 " " eqr-int " zero #f)")))
+
+(check-equal! "A6: a ~R# REPARG wants a cobndr, twin" '()
+              (h-lint (cat "(cobndr " c2 " " eqr-int ")")))
+
+;; A cobndr case binder (coercible_sel, D171): its rep is zero.
+;; \(x0 :: Int ~R# Int) -> case x0 of c1 { alts }, as g.
+(define (co-case-lint alts)
+  (g-base-lint eqr-base (cat "(arrow tt many " eqr-int " " int-type ")")
+               (cat "(lam ((id " x0 " " eqr-int " zero #f)) (case (var " x0
+                    ") (cobndr " c1 " " eqr-int ") " int-type " ((alt default () " one ")"
+                    alts ")))")))
+
+(check-equal! "A5: a cobndr case binder" '() (co-case-lint ""))
+
+(check-equal! "A5: an acon on a cobndr case binder"
+              (g-diag eqr-base (format "acon ~a is not a constructor of ~a" gint-name
+                                       eqr-name))
+              (co-case-lint (cat " " (acon-alt gint-name ""))))
+
+(check-equal! "A7: an alit on a cobndr case binder"
+              (g-diag eqr-base "alit on a case binder of rep zero")
+              (co-case-lint (cat " (alt (alit (num int 1)) () " one ")")))
+
+(check-equal! "A7: two alits on a lifted binder, one diag"
+              (g-diag case-base "alit on a case binder of rep lifted")
+              (g-base-lint case-base int-type
+                           (cat "(case " one " " (int-id x0) " " int-type " ("
+                                "(alt default () " one ") "
+                                "(alt (alit (num int 1)) () " one ") "
+                                "(alt (alit (num int 2)) () " one ")))")))
+
+(check-equal! "A7: an alit on a tuple rep"
+              (g-diag case-base "alit on a case binder of rep (tuple lifted lifted)")
+              (lits-lint "(tuple lifted lifted)" '("(num int 1)")))
+
+(check-equal! "A7: an alit on a zero rep"
+              (g-diag case-base "alit on a case binder of rep zero")
+              (lits-lint "zero" '("(num int 1)")))
 
 ;;; X1
 

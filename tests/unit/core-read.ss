@@ -1299,6 +1299,23 @@
           "a local binder must be an l name"
           (cat "(nonrec " (lid "y" 0) " " ext-f ")")
           (list 'nonrec (lid-datum "y" 0) ext-f-datum)))
+(let ([bad (cat "(case " ext-f " (tybndr (l \"a\" 0) (tnum 0)) (tnum 0) ())")])
+  (reject "names: a case binder must be an id or a cobndr" read-expr bad
+          (col-of bad "(tybndr")
+          "a case binder must be an id or a cobndr"
+          (cat "(case " ext-f " " (lid "a" 0) " (tnum 0) ())")
+          (list 'case ext-f-datum (lid-datum "a" 0) '(tnum 0) '())))
+(let ([bad (cat "(let (nonrec (cobndr (l \"c\" 0) (tnum 0)) " ext-f ") " ext-f ")")])
+  (reject "names: a let nonrec binder must be an id" read-expr bad 14
+          "a let binder must be an id"
+          (cat "(let (nonrec " (lid "c" 0) " " ext-f ") " ext-f ")")
+          (list 'let (list 'nonrec (lid-datum "c" 0) ext-f-datum) ext-f-datum)))
+(let ([bad (cat "(let (rec (def (tybndr (l \"a\" 0) (tnum 0)) " ext-f ")) " ext-f ")")])
+  (reject "names: a let rec binder must be an id" read-expr bad 16
+          "a let binder must be an id"
+          (cat "(let (rec (def " (lid "a" 0) " " ext-f ")) " ext-f ")")
+          (list 'let (list 'rec (list (list 'def (lid-datum "a" 0) ext-f-datum)))
+                ext-f-datum)))
 (reject "names: the HEAD of a rule must be an e name" read-rule
         (cat "(rule \"r\" always (l \"f\" 0) () () " ext-f " #f #f)") 18
         "the HEAD of a rule must be an e name"

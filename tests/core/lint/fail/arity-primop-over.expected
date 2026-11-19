@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-primop-over.vcore:16:172: error: (e "ghc-internal" "GHC.Internal.Prim" "+#") gets 3 value arguments, its type takes at most 2

@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-alit-lifted.vcore:27:381: error: alit on a case binder of rep lifted

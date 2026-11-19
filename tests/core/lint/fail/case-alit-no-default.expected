@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-alit-no-default.vcore:29:399: error: literal case with no default

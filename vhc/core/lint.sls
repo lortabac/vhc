@@ -63,14 +63,70 @@
 
   bind! puts a binder in its slot where its scope starts, and unbind!
   takes it out where it ends, in the walk-* function that owns the
-  binder list. So every slot is none again at the end of an entry. ctx-live counts the binders
-  in scope: walk-entries checks it is 0 after each entry.
+  binder list. So every slot is none again at the end of an entry.
+  ctx-live counts the binders in scope: walk-entries checks it is 0
+  after each entry.
 
   Top-level binders (e names) are not in the vector: they are in the
   values table, in scope everywhere. bind! skips them.
 
   The vector is kept for the whole file and doubles when a serial
   does not fit.
+  |#
+
+  #| Note [Arity and positions]
+
+  The rules of §6.1, Lint 1, item 2 on apps:
+  - A1: each arg is in a place its head's type allows;
+  - A2: a counted head gets the right number of type and value args;
+  - A3: tyarg and coarg occur only as args of an app, rule or dfun.
+
+  A1 and A2 look at an app's head when its type is known:
+  - a var of a local id: the id's TYPE;
+  - a var of an e name in the values table: its type. Workers (own
+    data and class workers, worker extids) and primops are counted
+    (A2); vanilla ids and classops are not;
+  - an fcall: its TYPE, counted;
+  - a dfun: its CON's worker type, counted, built from the CON.
+  Any other head is not checked. An unbound var is S1's.
+
+  The args go down the type's spine, with no substitution: a forall
+  over a tybndr wants a tyarg, one over a cobndr a coarg, an arrow a
+  value or a coarg (a GADT worker's equalities are arrows from a ~#
+  type). At any other type form the type runs out and the check stops.
+  The first arg in a wrong place is reported (A1).
+
+  For a counted head, A2 first counts its type args: one tyarg or
+  coarg per leading forall, then any tyargs after them. More than the
+  number of foralls is an error. So are fewer, but only when a value
+  arg follows: GHC's eta reduction can leave a worker applied to only
+  some of its type args (\@b -> MkT @a @b becomes MkT @a), D171. A
+  wrong count is the only diag for the app. A coarg after the foralls
+  is at a ~# arrow, so it is a value arg. If the type runs out with
+  args left, they are too many, unless it ran out at a bare tv: raise#
+  and friends may return a function (D171).
+  |#
+
+  #| Note [Alternatives]
+
+  check-alts! looks at a case's alts once, before the walk goes into
+  them. The rules of §6.1, Lint 1, item 2 on alts:
+  - A4: the shape and order. A default comes first, with no binders.
+    An alit has no binders, and a case with an alit has a default.
+    The alts after the default are strictly increasing: data and
+    class acons by TAG, alits by GHC's cmpLit order, prim acons only
+    "not twice" (they have no TAG);
+  - A5: an acon fits the case binder's type: a data, class or prim
+    tycon, and one of its constructors;
+  - A6: an acon binds the right binders;
+  - A7: an alit's case binder has a rep a literal can have.
+  An alt that fails A5 or A7 has no key, and the one before it stays
+  the one to compare with.
+
+  One mistake, one diag. An acon that names nothing is S3's: A5 and
+  A6 skip it. A bad case binder (a type that is no data type, an
+  abstract tycon, a rep no literal has) is the binder's mistake, not
+  the alt's: it is reported once per case, at the first acon or alit.
   |#
 
   ;;; Tables
@@ -100,6 +156,18 @@
   ;; The line of the first entry of each section.
   (define-record-type starts
     (fields decls extids extdecls binds rules specs fexports fwrappers)
+    (sealed #t))
+
+  ;; What check-alts! knows of the alts so far (Note [Alternatives]).
+  ;; prev-tag and prev-lit: the key of the last data acon or alit, or
+  ;; none; prims: the names of the prim acons; acon-done? and
+  ;; alit-done?: the case binder was reported for an acon or an alit.
+  (define-record-type alt-state
+    (fields (mutable prev-tag)
+            (mutable prev-lit)
+            (mutable prims)
+            (mutable acon-done?)
+            (mutable alit-done?))
     (sealed #t))
 
   ;; The state of one lint run. file: the path in the diags; unit and
@@ -192,6 +260,13 @@
   ;; name as it is printed, for messages.
   (define (name-text name)
     (call-with-string-output-port (lambda (out) (print-name out name))))
+
+  ;; A string as it is printed, quotes included.
+  (define (string-atom-text s)
+    (call-with-string-output-port (lambda (out) (put-string-atom! out s))))
+
+  (define (rep-text rep)
+    (call-with-string-output-port (lambda (out) (print-rep out rep))))
 
   ;;; Places
 
@@ -729,8 +804,508 @@
     (unless (hashtable-contains? (ctx-labels ctx) s)
       (report! ctx place rpath
                (format "fwrapper label ~a is not a label in any binding"
-                       (call-with-string-output-port
-                        (lambda (out) (put-string-atom! out s)))))))
+                       (string-atom-text s)))))
+
+  ;;; Arity and positions (A1 to A3)
+
+  ;; See Note [Arity and positions].
+
+  ;; A1, A2: the args of (app fn args) at rpath.
+  (define (check-app! ctx place rpath fn args)
+    (match fn
+      [(core:var name)
+       (match name
+         [(core:l _ _)
+          (let ([b (local-binder ctx name)])
+            (when b
+              (match b
+                [(core:id _ type _ _) (check-args! ctx place rpath 2 fn type args)]
+                [(core:tybndr _ _) (void)]
+                [(core:cobndr _ _) (void)])))]
+         [(core:e _ _ _)
+          (let ([x (hashtable-lookup (ctx-values ctx) name)])
+            (when x
+              (match (value-kind x)
+                [(core:vanilla) (check-args! ctx place rpath 2 fn (value-type x) args)]
+                [(core:classop) (check-args! ctx place rpath 2 fn (value-type x) args)]
+                [(core:worker)
+                 (check-counted-args! ctx place (cons 1 rpath) rpath 2 fn (value-type x)
+                                      args)]
+                [(core:primop)
+                 (check-counted-args! ctx place (cons 1 rpath) rpath 2 fn (value-type x)
+                                      args)])))])]
+      [(core:fcall _ _ _ _ type)
+       (check-counted-args! ctx place (cons 1 rpath) rpath 2 fn type args)]
+      ;; Heads of no known type (the reader rejects an app head).
+      [(core:lit _) (void)]
+      [(core:app _ _) (void)]
+      [(core:lam _ _) (void)]
+      [(core:let _ _) (void)]
+      [(core:case _ _ _ _) (void)]
+      [(core:cast _ _) (void)]
+      [(core:tyarg _) (void)]
+      [(core:coarg _) (void)]))
+
+  ;; A2: a dfun's args, at rpath's child 3, as an app of its CON's
+  ;; worker. A CON with no declaration is S3's.
+  (define (check-dfun-args! ctx place rpath con args)
+    (let ([x (hashtable-lookup (ctx-cons ctx) con)])
+      (when x
+        (let ([d (ctor-decl x)])
+          (check-counted-args! ctx place (cons 2 rpath) (cons 3 rpath) 0
+                               (core:make-var con)
+                               (worker-type (decl-name d) (decl-tcbs d) (ctor-con x))
+                               args)))))
+
+  ;; A1 for a head that is not counted. Arg k (from 1) is at child
+  ;; (+ first k -1) of rargs. It drops check-positions!'s count: only
+  ;; counted heads have too many args.
+  (define (check-args! ctx place rargs first head type args)
+    (check-positions! ctx place rargs first head type args)
+    (void))
+
+  ;; A2, then A1, for a counted head at rhead. Fewer type args than
+  ;; foralls are fine when no value arg follows (Note [Arity and
+  ;; positions]).
+  (define (check-counted-args! ctx place rhead rargs first head type args)
+    (let* ([foralls (count-foralls type)]
+           [k (type-arg-count foralls args)])
+      (cond
+        [(or (> k foralls) (and (< k foralls) (< k (length args))))
+         (report! ctx place rhead
+                  (format "~a gets ~a type arguments, its type has ~a foralls"
+                          (head-text head) k foralls))]
+        [else
+         (let ([left (check-positions! ctx place rargs first head type args)])
+           (when (> left 0)
+             (report! ctx place rhead
+                      (format "~a gets ~a value arguments, its type takes at most ~a"
+                              (head-text head) (- (length args) k)
+                              (count-arrows (drop-foralls type))))))])))
+
+  ;; A1: goes down type with args, and reports the first arg in a wrong
+  ;; place. Gives how many args are left when the type runs out at a
+  ;; form that is not a tv, else 0.
+  (define (check-positions! ctx place rargs first head type args)
+    (define (wrong! k arg wants)
+      (report! ctx place (cons (+ first k -1) rargs)
+               (format "argument ~a of ~a is ~a, its type wants ~a"
+                       k (head-text head) (arg-word arg) wants))
+      0)
+    (let loop ([type type] [args args] [k 1])
+      (match args
+        [() 0]
+        [(cons arg rest)
+         (match type
+           [(core:forall b _ body)
+            (match b
+              [(core:tybndr _ _)
+               (if (core:tyarg? arg)
+                   (loop body rest (+ k 1))
+                   (wrong! k arg "a type argument"))]
+              [(core:cobndr _ _)
+               (if (core:coarg? arg)
+                   (loop body rest (+ k 1))
+                   (wrong! k arg "a coercion"))]
+              [(core:id _ _ _ _)
+               (error 'check-positions! "a forall over an id (the reader rejects it)")])]
+           [(core:arrow _ _ _ res)
+            (if (core:tyarg? arg) (wrong! k arg "a value") (loop res rest (+ k 1)))]
+           [(core:tv _) 0]
+           [(core:tapp _ _) (length args)]
+           [(core:tcon _ _) (length args)]
+           [(core:tprom _ _) (length args)]
+           [(core:tnum _) (length args)]
+           [(core:tstr _) (length args)]
+           [(core:tchar _) (length args)]
+           [(core:tcast _ _) (length args)]
+           [(core:tco _) (length args)])])))
+
+  ;; "a type argument", "a coercion" or "a value".
+  (define (arg-word arg)
+    (match arg
+      [(core:tyarg _) "a type argument"]
+      [(core:coarg _) "a coercion"]
+      [else "a value"]))
+
+  ;; An app's head in messages: a var's NAME, or fcall "LABEL" or
+  ;; fcall dynamic.
+  (define (head-text head)
+    (match head
+      [(core:var name) (name-text name)]
+      [(core:fcall _ _ target _ _)
+       (match target
+         [(core:static label _) (string-append "fcall " (string-atom-text label))]
+         [(core:dynamic) "fcall dynamic"])]
+      [else (error 'head-text "not an app head we check" head)]))
+
+  (define (count-foralls type)
+    (match type
+      [(core:forall _ _ body) (+ 1 (count-foralls body))]
+      [else 0]))
+
+  (define (drop-foralls type)
+    (match type
+      [(core:forall _ _ body) (drop-foralls body)]
+      [else type]))
+
+  ;; How many arrows type starts with.
+  (define (count-arrows type)
+    (match type
+      [(core:arrow _ _ _ res) (+ 1 (count-arrows res))]
+      [else 0]))
+
+  ;; A2: how many of args, from the first, are type args: a tyarg or a
+  ;; coarg at each of the leading foralls, then any tyargs.
+  (define (type-arg-count foralls args)
+    (let loop ([args args] [i 0])
+      (cond
+        [(null? args) i]
+        [(< i foralls)
+         (if (or (core:tyarg? (car args)) (core:coarg? (car args)))
+             (loop (cdr args) (+ i 1))
+             i)]
+        [(core:tyarg? (car args)) (loop (cdr args) (+ i 1))]
+        [else i])))
+
+  (define (decl-tcbs decl)
+    (match decl
+      [(core:data _ tcbs _ _) tcbs]
+      [(core:newtype _ tcbs _ _ _) tcbs]
+      [(core:class _ tcbs _ _ _ _) tcbs]
+      [(core:family _ tcbs _) tcbs]
+      [(core:prim _ tcbs _) tcbs]
+      [(core:abstract _ tcbs _) tcbs]
+      [(core:axiom _ _ _ _) '()]))
+
+  ;;; Alternatives (A4 to A7)
+
+  ;; See Note [Alternatives].
+
+  ;; The alts of the case at rpath, whose binder is bndr. The reader
+  ;; makes it an id or a cobndr (D171); a cobndr has rep zero.
+  (define (check-alts! ctx place rpath bndr alts)
+    (match bndr
+      [(core:id _ type rep _) (check-alts-of! ctx place rpath type rep alts)]
+      [(core:tybndr _ _) (error 'check-alts! "a tybndr case binder")]
+      [(core:cobndr _ type) (check-alts-of! ctx place rpath type core:zero alts)]))
+
+  ;; type and rep: the case binder's.
+  (define (check-alts-of! ctx place rpath type rep alts)
+    (let ([st (make-alt-state none none '() #f #f)]
+          [ralts (cons 4 rpath)])
+      (fold-left (lambda (j x)
+                   (check-alt! ctx place (cons j ralts) st type rep j x)
+                   (+ j 1))
+                 0
+                 alts)
+      (when (and (exists alit-alt? alts) (not (exists default-alt? alts)))
+        (report! ctx place ralts "literal case with no default"))))
+
+  (define (alit-alt? x)
+    (match (core:alt-con x)
+      [(core:acon _) #f]
+      [(core:alit _) #t]
+      [(core:default) #f]))
+
+  (define (default-alt? x)
+    (match (core:alt-con x)
+      [(core:acon _) #f]
+      [(core:alit _) #f]
+      [(core:default) #t]))
+
+  ;; Alt j, at rpath. type and rep: the case binder's.
+  (define (check-alt! ctx place rpath st type rep j x)
+    (match x
+      [(core:alt con bndrs _)
+       (let ([rcon (cons 1 rpath)]
+             [rbndrs (cons 2 rpath)])
+         (match con
+           [(core:default)
+            (cond
+              [(> j 0) (report! ctx place rcon "default alternative is not first")]
+              [(pair? bndrs)
+               (report! ctx place rbndrs "default alternative with binders")]
+              [else (void)])]
+           [(core:alit lit)
+            (when (pair? bndrs)
+              (report! ctx place rbndrs "literal alternative with binders"))
+            (check-alit! ctx place rcon st rep lit)]
+           [(core:acon name) (check-acon-alt! ctx place rpath st type name bndrs)]))]))
+
+  (define (not-after! ctx place rcon)
+    (report! ctx place rcon "alternative is not after the one before it"))
+
+  ;; A7 and the order of an alit at rcon.
+  (define (check-alit! ctx place rcon st rep lit)
+    (cond
+      [(alit-rep? rep)
+       (let ([prev (alt-state-prev-lit st)])
+         (when (and prev (not (literal<? prev lit)))
+           (not-after! ctx place rcon))
+         (alt-state-prev-lit-set! st (some lit)))]
+      [(alt-state-alit-done? st) (void)]
+      [else
+       (report! ctx place rcon (format "alit on a case binder of rep ~a" (rep-text rep)))
+       (alt-state-alit-done?-set! st #t)]))
+
+  ;; Can a literal have rep (A7)?
+  (define (alit-rep? rep)
+    (match rep
+      [(core:lifted) #f]
+      [(core:unlifted) #f]
+      [(core:int) #t]
+      [(core:int8) #t]
+      [(core:int16) #t]
+      [(core:int32) #t]
+      [(core:int64) #t]
+      [(core:word) #t]
+      [(core:word8) #t]
+      [(core:word16) #t]
+      [(core:word32) #t]
+      [(core:word64) #t]
+      [(core:addr) #t]
+      [(core:float) #t]
+      [(core:double) #t]
+      [(core:zero) #f]
+      [(core:tuple _) #f]
+      [(core:sum _) #f]))
+
+  ;; Is a before b in GHC's cmpLit order?
+  (define (literal<? a b)
+    (let ([ra (literal-rank a)]
+          [rb (literal-rank b)])
+      (cond
+        [(< ra rb) #t]
+        [(> ra rb) #f]
+        [else (same-rank<? a b)])))
+
+  ;; The order of GHC's Literal constructors: char, the numbers
+  ;; (bignat, then the int and word reps in LitNumType's order),
+  ;; string, nulladdr, float, double, label. num-rank shares these
+  ;; numbers: a float or double is a num, but ranks after nulladdr.
+  (define (literal-rank lit)
+    (match lit
+      [(core:char _) 0]
+      [(core:bignat _) 10]
+      [(core:num rep _) (num-rank rep)]
+      [(core:string _) 30]
+      [(core:nulladdr) 40]
+      [(core:label _ _) 80]))
+
+  ;; The reader allows no other REP in a num.
+  (define (num-rank rep)
+    (match rep
+      [(core:int) 11]
+      [(core:int8) 12]
+      [(core:int16) 13]
+      [(core:int32) 14]
+      [(core:int64) 15]
+      [(core:word) 16]
+      [(core:word8) 17]
+      [(core:word16) 18]
+      [(core:word32) 19]
+      [(core:word64) 20]
+      [(core:float) 60]
+      [(core:double) 70]
+      [else (error 'num-rank "a num of this REP" rep)]))
+
+  ;; a before b, two literals of one rank.
+  (define (same-rank<? a b)
+    (define (other) (error 'same-rank<? "literals of two ranks" a b))
+    (match a
+      [(core:char x) (match b [(core:char y) (< x y)] [else (other)])]
+      [(core:bignat x) (match b [(core:bignat y) (< x y)] [else (other)])]
+      [(core:num _ x) (match b [(core:num _ y) (< x y)] [else (other)])]
+      [(core:string x) (match b [(core:string y) (bytes<? x y)] [else (other)])]
+      [(core:nulladdr) #f]
+      [(core:label x _) (match b [(core:label y _) (string<? x y)] [else (other)])]))
+
+  ;; Lexicographic, a prefix first.
+  (define (bytes<? a b)
+    (let ([n (bytevector-length a)]
+          [m (bytevector-length b)])
+      (let loop ([i 0])
+        (cond
+          [(= i n) (< n m)]
+          [(= i m) #f]
+          [(< (bytevector-u8-ref a i) (bytevector-u8-ref b i)) #t]
+          [(> (bytevector-u8-ref a i) (bytevector-u8-ref b i)) #f]
+          [else (loop (+ i 1))]))))
+
+  ;; A5, the order and A6 for the acon name of the alt at rpath. type:
+  ;; the case binder's. name is looked up as a CON, then as an unboxed
+  ;; worker extid. If it is neither, that is S3's mistake.
+  (define (check-acon-alt! ctx place rpath st type name bndrs)
+    (let* ([rcon (cons 1 rpath)]
+           [x (hashtable-lookup (ctx-cons ctx) name)]
+           [w (if x none (unboxed-worker-value ctx name))])
+      (cond
+        [(and (not x) (not w)) (void)]
+        [(and x (newtype-decl? (ctor-decl x)))
+         (report! ctx place rcon (format "acon ~a of a newtype" (name-text name)))]
+        [else
+         (match type
+           [(core:tcon t _)
+            ;; A tcon with no declaration, or of an axiom, is S3's.
+            (let ([tc (hashtable-lookup (ctx-tycons ctx) t)])
+              (when tc
+                (match (tycon-decl tc)
+                  [(core:data _ _ _ _)
+                   (check-data-acon! ctx place rpath st name t x bndrs)]
+                  [(core:class _ _ _ _ _ _)
+                   (check-data-acon! ctx place rpath st name t x bndrs)]
+                  [(core:prim _ _ _) (check-prim-acon! ctx place rpath st name t w bndrs)]
+                  [(core:abstract _ _ _)
+                   (bad-binder! ctx place rcon st name
+                                (string-append "on the abstract type " (name-text t)))]
+                  [(core:newtype _ _ _ _ _) (no-data-type! ctx place rcon st name)]
+                  [(core:family _ _ _) (no-data-type! ctx place rcon st name)]
+                  [(core:axiom _ _ _ _) (void)])))]
+           [(core:tv _) (no-data-type! ctx place rcon st name)]
+           [(core:tapp _ _) (no-data-type! ctx place rcon st name)]
+           [(core:tprom _ _) (no-data-type! ctx place rcon st name)]
+           [(core:arrow _ _ _ _) (no-data-type! ctx place rcon st name)]
+           [(core:forall _ _ _) (no-data-type! ctx place rcon st name)]
+           [(core:tnum _) (no-data-type! ctx place rcon st name)]
+           [(core:tstr _) (no-data-type! ctx place rcon st name)]
+           [(core:tchar _) (no-data-type! ctx place rcon st name)]
+           [(core:tcast _ _) (no-data-type! ctx place rcon st name)]
+           [(core:tco _) (no-data-type! ctx place rcon st name)])])))
+
+  ;; The value of name if it is an unboxed worker extid.
+  (define (unboxed-worker-value ctx name)
+    (let ([x (hashtable-lookup (ctx-values ctx) name)])
+      (cond
+        [(and x (unboxed-worker? ctx (value-type x) (value-kind x))) (some x)]
+        [else none])))
+
+  (define (newtype-decl? decl)
+    (match decl
+      [(core:data _ _ _ _) #f]
+      [(core:newtype _ _ _ _ _) #t]
+      [(core:class _ _ _ _ _ _) #f]
+      [(core:family _ _ _) #f]
+      [(core:prim _ _ _) #f]
+      [(core:abstract _ _ _) #f]
+      [(core:axiom _ _ _ _) #f]))
+
+  ;; A5: the case binder can't take an acon. Once per case.
+  (define (bad-binder! ctx place rcon st name what)
+    (unless (alt-state-acon-done? st)
+      (report! ctx place rcon (format "acon ~a ~a" (name-text name) what))
+      (alt-state-acon-done?-set! st #t)))
+
+  (define (no-data-type! ctx place rcon st name)
+    (bad-binder! ctx place rcon st name "on a case binder whose type is no data type"))
+
+  (define (not-con! ctx place rcon name t)
+    (report! ctx place rcon
+             (format "acon ~a is not a constructor of ~a" (name-text name)
+                     (name-text t))))
+
+  ;; An acon on a data or class tycon t: x must be a CON of t.
+  (define (check-data-acon! ctx place rpath st name t x bndrs)
+    (cond
+      [(and x (name=? (decl-name (ctor-decl x)) t))
+       (let ([con (ctor-con x)]
+             [prev (alt-state-prev-tag st)])
+         (when (and prev (not (< prev (core:con-tag con))))
+           (not-after! ctx place (cons 1 rpath)))
+         (alt-state-prev-tag-set! st (some (core:con-tag con)))
+         (check-con-binders! ctx place (cons 2 rpath) name con bndrs))]
+      [else (not-con! ctx place (cons 1 rpath) name t)]))
+
+  ;; An acon on a prim tycon t: w must be an unboxed worker extid whose
+  ;; result is t.
+  (define (check-prim-acon! ctx place rpath st name t w bndrs)
+    (let ([res (and w (result-tycon (value-type w)))])
+      (cond
+        [(and w res (name=? res t))
+         (when (exists (lambda (p) (name=? p name)) (alt-state-prims st))
+           (not-after! ctx place (cons 1 rpath)))
+         (alt-state-prims-set! st (cons name (alt-state-prims st)))
+         (check-prim-binders! ctx place (cons 2 rpath) name
+                              (count-arrows (drop-foralls (value-type w))) bndrs)]
+        [else (not-con! ctx place (cons 1 rpath) name t)])))
+
+  ;; A6: "acon NAME binds K binders, wants N", at rbndrs.
+  (define (binder-count! ctx place rbndrs name got want)
+    (report! ctx place rbndrs
+             (format "acon ~a binds ~a binders, wants ~a" (name-text name) got want)))
+
+  ;; A6: binder k (from 1) at rbndrs is b, but want is wanted.
+  (define (wrong-binder! ctx place rbndrs name k b want)
+    (report! ctx place (cons (- k 1) rbndrs)
+             (format "binder ~a of acon ~a is ~a, wants ~a" k (name-text name)
+                     (bndr-word b) want)))
+
+  (define (bndr-word b)
+    (match b
+      [(core:id _ _ _ _) "an id"]
+      [(core:tybndr _ _) "a tybndr"]
+      [(core:cobndr _ _) "a cobndr"]))
+
+  ;; A6 for a data or class CON: its existentials, of the same kinds,
+  ;; then a cobndr per REPARG of a ~# or ~R# type, an id per other one.
+  (define (check-con-binders! ctx place rbndrs name con bndrs)
+    (let ([ex (core:con-ex con)]
+          [repargs (core:con-repargs con)])
+      (let ([want (+ (length ex) (length repargs))]
+            [got (length bndrs)])
+        (cond
+          [(not (= got want)) (binder-count! ctx place rbndrs name got want)]
+          [else
+           (let loop ([ex ex] [bndrs bndrs] [k 1])
+             (cond
+               [(null? ex) (check-reparg-binders! ctx place rbndrs name repargs bndrs k)]
+               [(same-bndr-kind? (car ex) (car bndrs))
+                (loop (cdr ex) (cdr bndrs) (+ k 1))]
+               [else
+                (wrong-binder! ctx place rbndrs name k (car bndrs)
+                               (bndr-word (car ex)))]))]))))
+
+  ;; The binders for repargs, from binder k on: as many as repargs.
+  (define (check-reparg-binders! ctx place rbndrs name repargs bndrs k)
+    (define (next)
+      (check-reparg-binders! ctx place rbndrs name (cdr repargs) (cdr bndrs) (+ k 1)))
+    (unless (null? repargs)
+      (let ([b (car bndrs)])
+        (cond
+          [(equality-type? (core:reparg-type (car repargs)))
+           (if (co-bndr? b) (next) (wrong-binder! ctx place rbndrs name k b "a cobndr"))]
+          [(id-bndr? b) (next)]
+          [else (wrong-binder! ctx place rbndrs name k b "an id")]))))
+
+  ;; A6 for a prim acon: want ids (D171).
+  (define (check-prim-binders! ctx place rbndrs name want bndrs)
+    (let ([got (length bndrs)])
+      (cond
+        [(not (= got want)) (binder-count! ctx place rbndrs name got want)]
+        [else
+         (let loop ([bndrs bndrs] [k 1])
+           (cond
+             [(null? bndrs) (void)]
+             [(id-bndr? (car bndrs)) (loop (cdr bndrs) (+ k 1))]
+             [else (wrong-binder! ctx place rbndrs name k (car bndrs) "an id")]))])))
+
+  (define (same-bndr-kind? a b)
+    (match a
+      [(core:id _ _ _ _) (id-bndr? b)]
+      [(core:tybndr _ _) (ty-bndr? b)]
+      [(core:cobndr _ _) (co-bndr? b)]))
+
+  (define (co-bndr? b)
+    (match b
+      [(core:id _ _ _ _) #f]
+      [(core:tybndr _ _) #f]
+      [(core:cobndr _ _) #t]))
+
+  ;; Is type an equality, (tcon ~# …) or (tcon ~R# …)?
+  (define (equality-type? type)
+    (match type
+      [(core:tcon con _) (or (prim-name? con "~#") (prim-name? con "~R#"))]
+      [else #f]))
 
   ;;; Pass 2: the walk
 
@@ -932,6 +1507,7 @@
        (walk-list walk-bound-bndr ctx place (cons 1 rpath) bndrs)
        (walk-name ctx place (cons 2 rpath) con)
        (check-con! ctx place (cons 2 rpath) con)
+       (check-dfun-args! ctx place rpath con args)
        (walk-list walk-arg ctx place (cons 3 rpath) args)
        (unbind-all! ctx bndrs)]))
 
@@ -942,6 +1518,7 @@
        (check-var! ctx place rpath name)]
       [(core:lit lit) (walk-literal ctx place (cons 1 rpath) lit)]
       [(core:app fn args)
+       (check-app! ctx place rpath fn args)
        (walk-expr ctx place (cons 1 rpath) fn)
        (walk-from walk-arg ctx place rpath 2 args)]
       [(core:lam bndrs body)
@@ -954,13 +1531,18 @@
        (walk-bndr ctx place (cons 2 rpath) bndr)
        (bind! ctx bndr)
        (walk-ty ctx place (cons 3 rpath) type)
+       (check-alts! ctx place rpath bndr alts)
        (walk-list walk-alt ctx place (cons 4 rpath) alts)
        (unbind! ctx bndr)]
       [(core:cast expr co)
        (walk-expr ctx place (cons 1 rpath) expr)
        (walk-co ctx place (cons 2 rpath) co)]
-      [(core:tyarg type) (walk-ty ctx place (cons 1 rpath) type)]
-      [(core:coarg co) (walk-co ctx place (cons 1 rpath) co)]
+      [(core:tyarg type)
+       (report! ctx place rpath "tyarg outside an argument position")
+       (walk-ty ctx place (cons 1 rpath) type)]
+      [(core:coarg co)
+       (report! ctx place rpath "coarg outside an argument position")
+       (walk-co ctx place (cons 1 rpath) co)]
       [(core:fcall _ _ _ _ type) (walk-ty ctx place (cons 5 rpath) type)]))
 
   ;; A local let at rpath. A nonrec binder scopes over the body only;
@@ -982,7 +1564,7 @@
          (for-each (lambda (d) (unbind! ctx (core:def-bndr d))) defs)])))
 
   ;; An argument of an app, rule or dfun: tyarg and coarg are fine
-  ;; here, anything else is an expr.
+  ;; here (A3), anything else is an expr.
   (define (walk-arg ctx place rpath x)
     (match x
       [(core:tyarg type) (walk-ty ctx place (cons 1 rpath) type)]

@@ -86,7 +86,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > the externals section, D167, §14 item 20), 2026-11-18 (the
 > `abstract` DECL form, D170, D167 amended, §14 item 20 closed),
 > 2026-11-18 (Lint 1 made precise, D171, D159 amended; vhc-core lint;
-> Lint 1's scope rules).
+> Lint 1's scope rules), 2026-11-18 (Lint 1's arity and case rules;
+> case and `let` binders, D171).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -2077,11 +2078,13 @@ entry) is an `e` name, and so
 are the HEAD of a `rule` or `spec`, the NAMEs of a `DECL` outside its
 binders (the declaration's, a `CON`'s, its WORKER and WRAPPER, a
 `newtype`'s AXIOM, an `axiom`'s tycon), the NAME of an `extid`, a
-`spec` or an `fexport`, and an EXPORT's NAME (D171). A top-level
-binder is an `id`. Every
+`spec` or an `fexport`, and an EXPORT's NAME (D171). Every
 other binder (`lam`, `let`, `case`, alternative, unfolding, `dfun`,
 `rule` and `spec` binders, every `tybndr` and `cobndr`, `forall`,
-`TCB`, `CON` and `BRANCH` binders included) is an `l` name. And it
+`TCB`, `CON` and `BRANCH` binders included) is an `l` name. It also
+checks the kinds of some binders: a top-level binder is an `id`, and
+so is a local `let` binder; a case binder is an `id` or a `cobndr`
+(D171). And it
 checks the file's layout: the format line is line 1 only, the header
 line 2 only, the entries come in the section order above (type
 declarations, axioms, `extid`s, `extdecl`s, bindings, `rule`s, `spec`s,
@@ -2831,37 +2834,77 @@ violations (at most 20 per file, below) of:
    a `prim` tycon, D165). An `extdecl` of the module is an error: its
    own tycons are declarations. Serials follow the numbering rule (the
    reader checks it, D163). D171.
-2. **Arity and positions.** For `(app F ARG …)`, when `F` is a `var`
-   with a known type (a binder, a top-level binding, an `extid`, a
-   constructor worker, with its derived worker's type, also for an
-   `extid` of kind `worker`): the arguments follow the type's binders,
-   a `forall` over a `tybndr` taking a `tyarg`, a `forall` over a
-   `cobndr` taking a `coarg`, an `arrow` taking a value argument or a
-   `coarg` (an equality in a GADT worker's theta is an `arrow` from a
-   `~#` type), until the type runs out; a `tyarg` in an `arrow`
-   position or a value in a `forall` position is an error. If `F` is a
-   constructor worker or a `primop`, the number of leading
-   `tyarg`/`coarg` arguments equals the number of leading `forall`s of
-   its type, and the arguments after them are at most its type's
-   leading `arrow`s. No other over-application is an error (vanilla
-   ids may return functions; lowering saturates primops, §7.3). A
-   worker or primop used at a polymorphic type (impredicative
-   instantiation) would break the exact count; only
+2. **Arity and positions.** The head of `(app F ARG …)` has a known
+   type in these cases:
+   - a `var` of an `id` in scope: the `id`'s TYPE;
+   - a `var` of a top-level binder or an `extid`: its TYPE;
+   - a `var` of the WORKER of a `data` or `class` `CON` of the module:
+     the worker's type (Type declarations above);
+   - an `fcall`: its TYPE.
+
+   Other heads are not checked. The arguments follow the head's
+   type's binders, left to right: a `forall` over a `tybndr` takes a
+   `tyarg`, a `forall` over a `cobndr` takes a `coarg`, an `arrow`
+   takes a value or a `coarg` (an equality in a GADT worker's theta is
+   an `arrow` from a `~#` type). Any other type form ends the check:
+   the type runs out. There is no substitution, and an instantiated
+   variable may be a function.
+
+   A constructor worker, a `primop` `extid` and an `fcall` are also
+   counted. The arguments at the head's type's leading `forall`s are
+   its type arguments. There are never more of them than those
+   `forall`s, and no `tyarg` follows them. There may be fewer only
+   when no value argument follows: GHC's eta reduction turns
+   `\ @b -> MkT @a @b` into `MkT @a` (D171). After the type arguments
+   come at most as many arguments as the `arrow`s that follow. If the
+   type after those arrows is a `tv`, any number may follow:
+   `raise#`, `tagToEnum#` and four more primops return a bare variable
+   (D171). No other over-application is an error: vanilla ids may
+   return functions, and lowering saturates primops and foreign calls
+   (§7.3). A `dfun`'s args are checked as an application of its CON's
+   worker. A worker or primop used at a polymorphic type
+   (impredicative instantiation) would break the count; only
    `GHC.Internal.Magic.Dict` enables `ImpredicativeTypes`, so this is
    a known risk that S07's triage will show. `tyarg` and `coarg` occur
-   only as arguments of `app`, `rule`, `dfun` and `spec`. A `case`
-   keeps GHC's alternative order, with `default` first and no
-   constructor or literal twice. An `acon` names a constructor of a
-   `data` declaration (never a `newtype`), of the case binder's type's
-   tycon when that type is a `tcon` application; it binds that
-   constructor's existential binders, in order, then one binder per
-   `REPARG`: a `cobndr` when the `REPARG`'s type is a `~#` or `~R#`
-   application, an `id` otherwise. When that tycon is a `prim` (an
-   unboxed tuple or sum, D165), the `acon` is checked by binder count
-   only: as many binders as the worker `extid`'s type has arrows, with
-   no `REPARG` rule. An `alit` occurs only when the case
-   binder's rep is one of `int` … `word64`, `addr`, `float` or
-   `double`. A `case` may have no alternatives (empty case).
+   only as arguments of `app`, `rule` and `dfun` (a `spec`'s call is
+   an `app`).
+
+   **Alternatives.** A `case` keeps GHC's order. A `default` comes
+   first and has no binders. The other alternatives are strictly
+   increasing: `data` and `class` `acon`s by CON TAG, and `alit`s by
+   GHC's literal order (`cmpLit`). That order is:
+   - `char`, by code point;
+   - `bignat`, then the integer `num`s by REP (`int` … `int64`, then
+     `word` … `word64`), each by value;
+   - `string`, by bytes (lexicographic);
+   - `nulladdr`;
+   - `float`, then `double`, by value;
+   - `label`, by text.
+
+   A `prim` `acon` has no TAG: it occurs at most once. An `alit` has
+   no binders. A case with an `alit` has a `default`. A `case` may
+   have no alternatives (empty case).
+
+   An `acon` needs the case binder's TYPE to be a `tcon` application
+   of a `data`, `class` or `prim` declaration. An `acon` of a
+   `newtype`'s constructor is an error, and so is one on a case binder
+   of another type form or of a `family`, `newtype` or `abstract`
+   tycon (D170). A data instance is matched through its `R:…` tycon,
+   after a cast. For a `data` or `class` tycon, the `acon` names one
+   of its `CON`s and binds that `CON`'s existential binders, in order
+   and of the same kind, then one binder per `REPARG`: a `cobndr` when
+   the `REPARG`'s type is a `~#` or `~R#` `tcon`, an `id` otherwise.
+   For a `prim` tycon (an unboxed tuple or sum, D165), it names a
+   worker `extid` whose type's result is that tycon, and binds one
+   `id` per `arrow` after that type's `forall`s (no `REPARG` rule). An
+   `alit` occurs only when the case binder's rep is one of `int` …
+   `word64`, `addr`, `float` or `double`. A `cobndr` case binder (a
+   case on an equality, D171) has its TYPE and the rep `zero`.
+
+   Each mistake is reported once. A check that needs an earlier one
+   is skipped when that one fails; an `acon` that names nothing is
+   item 1's mistake. A wrong case binder is reported at its first
+   alternative only.
 3. **Representations.** Every `id` has a rep. A literal's rep is
    `num`'s `REP`; `word` for `char`; `addr` for `string`, `nulladdr`
    and `label`; `unlifted` for `bignat`. An `alit`'s literal has the
@@ -2878,7 +2921,8 @@ and alternatives; coercion endpoints (Lint 3, M7); multiplicities;
 kinds. Also not checked: the header's EXPORTs and DEPs (synonyms and
 pattern synonyms have no entry, so an export can't be resolved); a
 `rule`'s or `spec`'s HEAD; the WORKER and WRAPPER names of `CON`s;
-uses of a `type data` worker.
+uses of a `type data` worker; an application whose head is not a
+`var` or `fcall`, and an unapplied worker or primop.
 
 Lint reports at most 20 diags per file, as the reader (D163): the
 first 20 it finds, in its order of checking (not the file's), printed
@@ -4764,7 +4808,7 @@ milestones' "decided in Mx" items remain.
 | D168 | Imported `SPECIALISE` requests (M1/S04.T05). Human's decision (2026-11-18, Q3, the defaults). A copy's NAME is `(e U M "$s"++OCC)` of the module, made free with the `_N` rule after every other top-level occ is taken; every pragma of `tcg_imp_specs` gives a `spec`, also one GHC drops as useless (our specializer decides). The plugin desugars each pragma in `typeCheckResultAction` with `initDsTc`, as `dsSpec` does, with the module's top-level evidence in scope (the old form's dictionaries are there), not simplified. BNDRs are put in `scopedSort` order (`spe_bndrs` can have a dictionary before the type variable it names). GHC's copy and its `USPEC` rule are found by shape, never by name: a rule of `mg_rules` whose head is a `tcg_imp_specs` function and whose right-hand side is headed by an Internal top-level binder; the copy may be a `rec` of its own, never with another binder. Amends D114 (the request comes from the pragma, not GHC's rule, whose LHS keeps the dictionaries as binders and loses their values). D167 is kept for M1/S04.T07. Rejected: taking the request from GHC's rule (loses the dictionary values); finding the copy by its `$s` name or the `USPEC` rule name (a user can write a rule with that name) |
 | D169 | Foreign declarations in the Core format (M1/S04.T06). Human's decision (2026-11-18, Q4, the default): the C types of GHC's capi stub (CTYPE names and headers, `const` for `ConstPtr`) are not exported, only the declaration's header (§14 item 19). An `fcall`'s TYPE is the FCallId's type (for `primcall`, the FFI-normalised declared type, quantified again). For `capi`, TARGET and HEADER come from the declaration in `tcg_fords`, found through the import that owns the call (the label of a capi FCallId in the import's binding, its unfolding template, or an Internal top-level binder these name, the `$wccall` worker); a capi call no import owns is a plugin error. HEADER is for `capi` only: `#f` for `ccall` and `primcall`, also when the declaration names one. An `fexport`'s NAME is GHC's `$fstable` binding (`fd_name`). The `fexport` and `fwrapper` TYPEs are FFI-normalised (`normaliseFfiType`, the sides of `fd_e_ext` and `fd_i_ext`). An `fwrapper`'s STRING is the one function label in the import's binding (§14 item 12 closed); a wrapper import GHC drops has no entry. Order: `tcg_fords`'s, GHC's (per declaration group, exports in source order, then imports last first). Rejected: printing GHC's capi label (its counter moves when an export is added, ISFUN is forced to `#t`, and it has no header); recomputing GHC's counter (depends on GHC internals); decoding the label by C name (ambiguous: two imports of one C function get two labels); the user's function as the `fexport` NAME (loses the export's instantiation and dictionaries) |
 | D170 | The `abstract` DECL form (M1/S05.T01). Human's decision (2026-11-18: S04 hand-off, option (a); S05 Q1 = A). A tycon that a module sees through an hs-boot (or hsig) file with no body there (`data T`, a class with no superclasses, methods or associated types, a closed family with no equations: GHC's `isAbstractTyCon` or `AbstractClosedSynFamilyTyCon`) is `(abstract NAME (TCB …) KIND)` in the module's externals, with GHC's binders and result kind and no axiom. It is allowed only inside an `extdecl`: a module-level `abstract` entry is a reader error. Its `TCB` kinds and KIND join the extdecl closure. The module's own tycons are never abstract (the plugin skips hs-boot files), so one is an internal error. Lint 1 takes a `tcon` of it and rejects an `acon`, `tprom` or `dfun` of its constructors (it has none). Closes §14 item 20; amends D167. Rejected: a `data` with no `CON` (b: a `data` with no `CON` says the type has no constructors, while this one has some we can't see); a `prim` (c: the backend would take the type as primitive) |
-| D171 | Lint 1 made precise (M1/S05.T02a). Human's decision for (1) to (14) (2026-11-18, S05 Q2 = A, Q3 = A: spec gaps 2–14 as proposed); (15) is the coordinator's (2026-11-18), shown to the human at the S05 hand-off, not part of Q3. Amends D159; §6.1's Lint 1 section is the list. (Gap 1, "saturation", was closed by D159.) (1) Over-application (Q2): after a constructor worker's, primop's or `fcall`'s leading `forall`s, its value arguments are at most its type's leading `arrow`s, unless the type after them is a `tv`: then any number may follow (`raise#`, `raiseOverflow#`, `raiseUnderflow#`, `raiseDivZero#`, `keepAlive#`, `tagToEnum#` return a bare variable; `b := Int -> Int` is an ordinary instantiation). (2) An `acon` names a constructor of a `data` or `class` declaration, never of a `newtype` (class selectors and dfun bodies match on `C:…`). (3) An `acon` needs the case binder's type to be a `tcon` application of a `data`, `class` or `prim` declaration; another type form, a `family`, a `newtype` or an `abstract` tycon is an error (GHC's `mkBadAltMsg`); a data instance is matched through its `R:…` tycon after a cast. (4) Alternatives: `default` first and with no binders; the others strictly increasing, by CON TAG for `data`/`class`, by value, code point or bytes (lexicographic) for literals, and only "not twice" for `prim` `acon`s, which have no TAG; an `alit` has no binders; a non-empty case with an `alit` has a `default`; an empty case is allowed (GHC's `checkCaseAlts`, `lintCoreAlt`). (5) One name, one thing: value names (top-level binders, `spec` NAMEs, own `data`/`class` workers, `extid`s), type-level names (declaration and `extdecl` NAMEs, axioms included) and constructor names are each declared once; the names the module declares (top-level binders but GHC's `:Main.main`, `spec` NAMEs, declaration, `CON` and WORKER names) are its own (D161); an `extid` of the module is only an unboxed worker; an `extdecl` of the module is an error. (6) Type-variable binders: alternative, `spec` and `dfun` binders too; TCB, constructor-existential and BRANCH binder lists bind left to right; top-level binders are in scope in every entry, a `nonrec` one's own right-hand side included; "a `nonrec` binder scopes over the body only" is for a local `let`. (7) A `worker` `extid` names a CON of a declaration, or its type's result is a `prim` tycon (an unboxed worker). (8) Foreign entries: an `fexport` NAME is a top-level binder of the module; an `fwrapper` STRING is the label of a `(lit (label … isfunction))` of the module; `fcall`, `fexport` and `fwrapper` TYPEs are scoped like any type. (9) An `fcall` head is checked like a primop (lowering saturates it like one); a `dfun`'s args as an application of its CON's worker. (10) An own `data`/`class` worker has §6.1's derived worker type; its rep is `lifted` if the CON has a REPARG, else read from the declaration's KIND (`TYPE`/`CONSTRAINT` of `BoxedRep Lifted`: `lifted`; of `BoxedRep Unlifted`: `unlifted`; anything else: unknown, and the case-binder rep check is skipped). A newtype worker is no value: a `var` of one is unbound. (11) `zero` binders are exempt from the `rec` and `let`-lambda rep rules, where "unlifted" means any rep but `lifted` and `zero`. (12) Positions: the entry's line from its place in the file, the datum's column by printing the entry again and walking a path of child indices; at most 20 diags per file, the first found, sorted by line and column (as the reader, D163). (13) A file with no externals section gets one message, the other files are still checked, and the exit status is 2 at the end. (14) `abstract` (D170): a `tcon` of it is fine; an `acon`, `tprom` or `dfun` of a constructor of it is an error. (15) The reader, not Lint, rejects an `l` name as an `extid`'s or a `spec`'s NAME and a top-level binder that is not an `id` (a `tybndr` or `cobndr`), as it does for the other NAMEs that name top-level things; without this, such an entry would name nothing Lint could find. Not checked: the header's EXPORTs and DEPs (synonyms and pattern synonyms have no entry), a `rule`'s or `spec`'s HEAD, the CON WORKER and WRAPPER names of `extdecl`s and own WRAPPER names, uses of `type data` workers. Command line: `vhc-core check --lint` and `vhc-core lint`. Rejected: keeping "at most its leading arrows" for a `tv` result (false errors on valid Core); a by-name list of the six primops (fragile, as U3 in D165); reporting every violation (a broken large module would print millions of lines); positions kept by the reader in a datum tree (D163 has none, and every file would pay, not only files with diags) |
+| D171 | Lint 1 made precise (M1/S05.T02a). Human's decision for (1) to (14) (2026-11-18, S05 Q2 = A, Q3 = A: spec gaps 2–14 as proposed); (15) is the coordinator's (2026-11-18), shown to the human at the S05 hand-off, not part of Q3. Amends D159; §6.1's Lint 1 section is the list. (Gap 1, "saturation", was closed by D159.) (1) Over-application (Q2): after a constructor worker's, primop's or `fcall`'s leading `forall`s, its value arguments are at most its type's leading `arrow`s, unless the type after them is a `tv`: then any number may follow (`raise#`, `raiseOverflow#`, `raiseUnderflow#`, `raiseDivZero#`, `keepAlive#`, `tagToEnum#` return a bare variable; `b := Int -> Int` is an ordinary instantiation). Fewer type arguments than leading `forall`s are fine when no value argument follows (the coordinator's, 2026-11-18, shown to the human at the S05 hand-off): GHC's eta reduction (`tryEtaReduce`) turns `\ @b -> MkT @a @b` into `MkT @a`. (2) An `acon` names a constructor of a `data` or `class` declaration, never of a `newtype` (class selectors and dfun bodies match on `C:…`). (3) An `acon` needs the case binder's type to be a `tcon` application of a `data`, `class` or `prim` declaration; another type form, a `family`, a `newtype` or an `abstract` tycon is an error (GHC's `mkBadAltMsg`); a data instance is matched through its `R:…` tycon after a cast; a `prim` `acon`'s binders are `id`s. (4) Alternatives: `default` first and with no binders; the others strictly increasing, by CON TAG for `data`/`class`, by value, code point or bytes (lexicographic) for literals, and only "not twice" for `prim` `acon`s, which have no TAG; an `alit` has no binders; a non-empty case with an `alit` has a `default`; an empty case is allowed (GHC's `checkCaseAlts`, `lintCoreAlt`). (5) One name, one thing: value names (top-level binders, `spec` NAMEs, own `data`/`class` workers, `extid`s), type-level names (declaration and `extdecl` NAMEs, axioms included) and constructor names are each declared once; the names the module declares (top-level binders but GHC's `:Main.main`, `spec` NAMEs, declaration, `CON` and WORKER names) are its own (D161); an `extid` of the module is only an unboxed worker; an `extdecl` of the module is an error. (6) Type-variable binders: alternative, `spec` and `dfun` binders too; TCB, constructor-existential and BRANCH binder lists bind left to right; top-level binders are in scope in every entry, a `nonrec` one's own right-hand side included; "a `nonrec` binder scopes over the body only" is for a local `let`. (7) A `worker` `extid` names a CON of a declaration, or its type's result is a `prim` tycon (an unboxed worker). (8) Foreign entries: an `fexport` NAME is a top-level binder of the module; an `fwrapper` STRING is the label of a `(lit (label … isfunction))` of the module; `fcall`, `fexport` and `fwrapper` TYPEs are scoped like any type. (9) An `fcall` head is checked like a primop (lowering saturates it like one); a `dfun`'s args as an application of its CON's worker. (10) An own `data`/`class` worker has §6.1's derived worker type; its rep is `lifted` if the CON has a REPARG, else read from the declaration's KIND (`TYPE`/`CONSTRAINT` of `BoxedRep Lifted`: `lifted`; of `BoxedRep Unlifted`: `unlifted`; anything else: unknown, and the case-binder rep check is skipped). A newtype worker is no value: a `var` of one is unbound. (11) `zero` binders are exempt from the `rec` and `let`-lambda rep rules, where "unlifted" means any rep but `lifted` and `zero`. (12) Positions: the entry's line from its place in the file, the datum's column by printing the entry again and walking a path of child indices; at most 20 diags per file, the first found, sorted by line and column (as the reader, D163). (13) A file with no externals section gets one message, the other files are still checked, and the exit status is 2 at the end. (14) `abstract` (D170): a `tcon` of it is fine; an `acon`, `tprom` or `dfun` of a constructor of it is an error. (15) The reader, not Lint, rejects an `l` name as an `extid`'s or a `spec`'s NAME and a top-level binder that is not an `id` (a `tybndr` or `cobndr`), as it does for the other NAMEs that name top-level things; without this, such an entry would name nothing Lint could find. It also rejects a local `let` binder that is not an `id`, and a case binder that is a `tybndr`: Lint reads their TYPE and REP. A case binder may be a `cobndr`, as in GHC's `case coercible_sel … of co`. A `cobndr` has no REP, so Lint gives it the rep `zero`. Not checked: the header's EXPORTs and DEPs (synonyms and pattern synonyms have no entry), a `rule`'s or `spec`'s HEAD, the CON WORKER and WRAPPER names of `extdecl`s and own WRAPPER names, uses of `type data` workers, an application whose head is not a `var` or `fcall`, an unapplied worker or primop. Command line: `vhc-core check --lint` and `vhc-core lint`. Rejected: keeping "at most its leading arrows" for a `tv` result (false errors on valid Core); a by-name list of the six primops (fragile, as U3 in D165); reporting every violation (a broken large module would print millions of lines); positions kept by the reader in a datum tree (D163 has none, and every file would pay, not only files with diags) |
 
 
 

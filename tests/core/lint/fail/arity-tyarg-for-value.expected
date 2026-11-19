@@ -1,0 +1,1 @@
+tests/core/lint/fail/arity-tyarg-for-value.vcore:17:285: error: argument 2 of (e "ghc-internal" "GHC.Internal.Base" "id") is a type argument, its type wants a value

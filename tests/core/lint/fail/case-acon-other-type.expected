@@ -1,0 +1,1 @@
+tests/core/lint/fail/case-acon-other-type.vcore:24:489: error: acon (e "ghc-internal" "GHC.Internal.Types" "I#") is not a constructor of (e "main" "M" "C")

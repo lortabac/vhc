@@ -1,0 +1,3 @@
+(vhc-core 1)
+(header "main" "M" (flags 1 () ()) () () #t)
+(nonrec (id (e "main" "M" "f") (tcon (e "m" "N" "T")) lifted #f) (let (nonrec (cobndr (l "c" 0) (tcon (e "m" "N" "T"))) (var (e "m" "N" "g"))) (var (e "m" "N" "g"))))

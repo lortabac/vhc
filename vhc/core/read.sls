@@ -81,7 +81,9 @@
   unfolding and dfun binders, rule and spec binders, TCB, con ex and
   branch binders) is a BNDR read with read-bndr. Only the entry's own
   nonrec or def binders are read with read-top-bndr (through
-  read-top-bind), and they must be ids.
+  read-top-bind), and they must be ids. Local let binders must be ids
+  too (read-let-bndr); a case binder is an id or a cobndr
+  (read-case-bndr). Lint reads their TYPE and REP.
 
   The count is in text order and never goes back inside an entry. A
   binder's NAME comes before its TYPE, so a forall in a binder's type
@@ -492,6 +494,30 @@
         [(core:id _ _ _ _) b]
         [(core:tybndr _ _) (fail! cur col "a top-level binder must be an id")]
         [(core:cobndr _ _) (fail! cur col "a top-level binder must be an id")])))
+
+  ;; A case binder: an id, or a cobndr when the scrutinee is an
+  ;; equality (coercible_sel, D171).
+  (define (read-case-bndr rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr rd)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col "a case binder must be an id or a cobndr")]
+        [(core:cobndr _ _) b])))
+
+  ;; A local let binder: an id (D171).
+  (define (read-let-bndr rd) (read-local-id rd "a let binder must be an id"))
+
+  ;; A local binder that must be an id, else it fails with message.
+  (define (read-local-id rd message)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [b (read-bndr rd)])
+      (match b
+        [(core:id _ _ _ _) b]
+        [(core:tybndr _ _) (fail! cur col message)]
+        [(core:cobndr _ _) (fail! cur col message)])))
 
   ;; A BNDR whose id NAME is read with read-id-name. tybndr and cobndr
   ;; names are always local.
@@ -932,7 +958,7 @@
            (core:make-let bind body))]
         [(case)
          (let* ([scrut (field rd head read-expr)]
-                [bndr (field rd head read-bndr)]
+                [bndr (field rd head read-case-bndr)]
                 [type (field rd head read-ty)]
                 [alts (list-field rd head read-alt)])
            (end! rd head)
@@ -1003,7 +1029,8 @@
 
   ;; The readers below: see Note [One reader per schema type].
 
-  (define (read-bind rd) (read-bind-with rd read-bndr read-def))
+  ;; A local let's BIND: its binders are ids.
+  (define (read-bind rd) (read-bind-with rd read-let-bndr read-def))
 
   ;; A nonrec or rec entry: its binders are top-level.
   (define (read-top-bind rd) (read-bind-with rd read-top-bndr read-top-def))
@@ -1027,7 +1054,7 @@
            (core:make-rec defs))]
         [else (fail! cur col (bad-head "a BIND" head))])))
 
-  (define (read-def rd) (read-def-with rd read-bndr))
+  (define (read-def rd) (read-def-with rd read-let-bndr))
 
   ;; A def of a rec entry: its binder is top-level.
   (define (read-top-def rd) (read-def-with rd read-top-bndr))
