@@ -10,13 +10,13 @@ GEN_TIMEOUT ?= 120
 CHECK_TIMEOUT ?= 300
 PLUGIN_TIMEOUT ?= 900
 BOOT_CHECK_TIMEOUT ?= 1800
-BOOT_SOURCE_TIMEOUT ?= 900
+BOOT_TIMEOUT ?= 900
 VHC_GHC_SRC ?=
 export VHC_GHC_SRC
 
 # The boot package export lives in BOOT_DIR. It must be absolute and
-# have no space, quote, colon or semicolon (checked by boot-check and
-# boot-source).
+# have no space, quote, colon or semicolon (checked by boot-check,
+# boot-source and boot-genprim).
 # make clean deletes it only when it is under build/ (the default). A
 # worktree can share the main checkout's with BOOT_DIR=/abs/path.
 #   make boot-check   reads, prints+compares and lints every .vcore under
@@ -30,6 +30,9 @@ export VHC_GHC_SRC
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree, else downloads the
 #                     pinned tarball. Checks sha256, writes src/.done.
+#   make boot-genprim runs tools/boot-export.sh genprim. Helper:
+#                     boot-export will replace it. Needs boot-source
+#                     first. Not in ci.
 BOOT_DIR ?= $(CURDIR)/build/boot
 define BOOT_DIR_CHECK
 case '$(BOOT_DIR)' in \
@@ -70,7 +73,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-genprim
 
 all: build
 
@@ -182,8 +185,14 @@ boot-check: build
 # read only). Without it, downloads the pinned tarball. Not in ci.
 boot-source:
 	@$(BOOT_DIR_CHECK); \
-	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \
+	$(TIMEOUT) $(BOOT_TIMEOUT) \
 	  sh tools/boot-source.sh '$(BOOT_DIR)'
+
+# genprimopcode, primops.txt, PrimopWrappers.hs, Prim.hs in $(BOOT_DIR)/gen.
+boot-genprim:
+	@$(BOOT_DIR_CHECK); \
+	GHC='$(GHC)' BOOT_DIR='$(BOOT_DIR)' $(TIMEOUT) $(BOOT_TIMEOUT) \
+	  sh tools/boot-export.sh genprim
 
 clean:
 	rm -rf build
