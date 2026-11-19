@@ -104,7 +104,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core boot-check boot-source boot-export
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report boot-check boot-source boot-export
 
 all: build
 
@@ -207,6 +207,37 @@ CORE_SIZE_OUT ?= build/spikes/core-size/big.vcore
 bench-core: build
 	$(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(SCHEME) --script spikes/core-size/gen-big.ss $(CORE_SIZE_OUT) $(CORE_SIZE_BYTES)
 	RUNS='$(RUNS)' $(TIMEOUT) $(CORE_SIZE_TIMEOUT) $(CHEZ) --program spikes/core-size/run.ss $(CORE_SIZE_OUT)
+
+# The benchmark suite (bench/README.md, spec §2.4). Not in ci: runs are
+# long and their numbers need an idle machine. GROUP is a dir under
+# bench/ (a, b, c, smoke). PROGS="p1 p2" picks programs (default: all).
+# Each target is tools/bench-suite.sh VERB GROUP PROGS, VERB the target
+# name without bench-. bench-fetch is the only step that uses the
+# network: the coordinator runs it, agents never. BENCH_RUNS and
+# BENCH_TIMEOUT are bench-check's (above). Here BENCH_TIMEOUT caps each
+# build or run of one program.
+GROUP ?=
+PROGS ?=
+BENCH_HC ?= $(GHC)
+BENCH_HC_OPTS ?= -O1
+BENCH_BUILD_RUNS ?= 3
+BENCH_MODE ?= norm
+BENCH_OUT ?= build/bench/out
+BENCH_CABAL_DIR ?= $(CURDIR)/build/bench/cabal
+BENCH_RUN_PREFIX ?=
+BENCH_TIMINGS ?=
+BENCH_REF ?=
+BENCH_OFFLINE ?=
+BENCH_TARGETS := bench-fetch bench-build bench-run bench-record bench-step0 bench-report
+$(BENCH_TARGETS):
+	@BENCH_HC='$(BENCH_HC)' BENCH_HC_OPTS='$(BENCH_HC_OPTS)' \
+	  BENCH_BUILD_RUNS='$(BENCH_BUILD_RUNS)' BENCH_RUNS='$(BENCH_RUNS)' \
+	  BENCH_MODE='$(BENCH_MODE)' BENCH_TIMEOUT='$(BENCH_TIMEOUT)' \
+	  BENCH_OUT='$(BENCH_OUT)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
+	  BENCH_RUN_PREFIX='$(BENCH_RUN_PREFIX)' BENCH_TIMINGS='$(BENCH_TIMINGS)' \
+	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
+	  CABAL='$(CABAL)' TIMEOUT='$(TIMEOUT)' \
+	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 
 # Checks the boot Core under $(BOOT_DIR)/core, after a verify of the
 # export (status 2 when it fails, and no check). Not in ci.
