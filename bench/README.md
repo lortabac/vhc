@@ -5,9 +5,9 @@ The suite of spec §2.4: what VHC is measured on against `ghc -O1`
 need an idle machine.
 
 Status: `build`, `run`, `record` and `fetch` work for `ghc --make`
-programs (P/S01.T02) and cabal projects (T03). The report comes in
-T04, groups A, B, C in S02 to S04, step 0 in S05. Until then `step0`
-and `report` say "not implemented yet". A group with no programs is
+programs (P/S01.T02) and cabal projects (T03), and `report` works
+(T04). Groups A, B, C come in S02 to S04, step 0 in S05. Until then
+`step0` says "not implemented yet". A group with no programs is
 fine: it says "no programs".
 
 ## Layout
@@ -51,7 +51,7 @@ and `run` are not program names.
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok` |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/`. Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
 | `bench-step0` | builds with `-ddump-timings` and sums GHC's phases (§2.2) |
-| `bench-report` | tables, ratios and geometric means from the TSV files |
+| `bench-report` | Markdown tables, and with `BENCH_REF` ratios and geometric means, from the group files (see "Report"). `GROUP=all` reports every group file there is. It reads no program dir: a group file is enough |
 
 Each is `sh tools/bench-suite.sh VERB GROUP [PROG...]`, VERB the
 target without `bench-`. `sh tools/bench-suite.sh list GROUP` prints
@@ -84,7 +84,7 @@ exit is 1.
 | `BENCH_CABAL_DIR` | `$(CURDIR)/build/bench/cabal` | cabal's dir for every cabal project (config, index, tarballs, store). A worktree can share the main checkout's: `BENCH_CABAL_DIR=/abs/path/of/main/build/bench/cabal`. Only the coordinator shares it: builds write logs and locks there |
 | `BENCH_RUN_PREFIX` | empty | words put before the executable in each run, not in builds, split on white space (another compiler's launcher, M5) |
 | `BENCH_TIMINGS` | empty | `1`: build with `-ddump-timings` (step 0) |
-| `BENCH_REF` | empty | a reference TSV for `bench-report`'s ratios |
+| `BENCH_REF` | empty | a dir with reference group files of the same names (a copy of `BENCH_OUT`, or `bench/results/<date>/`), for `bench-report`'s ratios |
 | `BENCH_OFFLINE` | empty | `1`: `bench-fetch` refuses to run (set it for agents). Any other value is an error |
 
 ## Where files go
@@ -208,6 +208,51 @@ stderr. So use one `BENCH_OUT` per compiler or flag set.
 A reference run copies the group file to `bench/results/`. A report
 over several groups reads several files; the group column tells them
 apart.
+
+## Report
+
+`make bench-report GROUP=a` reads `$BENCH_OUT/a.tsv` (`a.<mode>.tsv`
+with `BENCH_MODE`). `GROUP=all` reads every `$BENCH_OUT/<g>.tsv` there
+is, in name order. A missing file is exit 2, naming its path. It prints
+Markdown. Per group, a table with a row per program: `compile_s`,
+`noop_s`, `plan_s`, `compile_jn_s`, `run_s`, `init_s`,
+`run_minus_init_s`, `rss_kb` (seconds with 3 decimals, `-` as `-`).
+`noop_s` and `plan_s` are information: never added to or taken off
+`compile_s`.
+
+With `BENCH_REF=DIR` it also reads `DIR/<same file name>` and prints,
+per program (matched by group, program and mode):
+
+- `S` = ref `compile_s` / `compile_s`;
+- `R` = `run_minus_init_s` / ref `run_minus_init_s`;
+- a flag `R > 5` (spec §1.1: R <= 5 per program), also in group c's
+  table.
+
+Above each ratio table: each side's `hc`, `hc_version` and `hc_opts` (from
+the `I` rows), with a warning if both sides have the same `hc` and
+version (probably the same compiler) or different `hc_opts`.
+
+A program on one side only is "missing". A ratio with `-` or 0 on
+either side is `n/a`. Both are named in a note and left out of the
+means (no log of 0, no division by 0). Then a summary (spec §1.1, D117):
+
+- S: the geometric mean over group b only. Group a's S is "fixed costs
+  (H10)", not in the target. Group c's S is information;
+- R: the geometric mean of group a's and group b's geometric means (if
+  only one has R ratios, it says so, and whether the other is not there
+  or has no R ratios, and gives that one);
+- the programs of a and b with R > 5 (group c's flags are not listed);
+- the target line: S >= 2*max(R,1), R <= 5, and R <= 5 for each
+  program of a and b. It says "met", or "not met" with the rules that
+  failed (S, aggregate R, per-program R with the names), or "not
+  evaluated" without both S and R.
+
+Ratios have 2 decimals. The output order is stable: groups and
+programs in file order, then the programs only in the ref in the ref's
+order. `GROUP=all` takes only files with a group name (`[a-z0-9_-]`,
+not starting with `-`): others are skipped with a warning. `PROGS` must
+be empty for `report`. A bad row in a new or ref file is exit 1, naming
+the file and line.
 
 ## What is measured
 

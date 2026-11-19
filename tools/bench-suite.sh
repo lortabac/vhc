@@ -23,7 +23,8 @@
 #                     (empty)
 #   BENCH_FETCH_TIMEOUT seconds, cap on each step of fetch (3600)
 #   BENCH_OFFLINE     1: fetch refuses to run; else empty (empty)
-#   BENCH_RUN_PREFIX, BENCH_TIMINGS, BENCH_REF: see the README
+#   BENCH_REF         report: a dir with reference group files (empty)
+#   BENCH_RUN_PREFIX, BENCH_TIMINGS: see the README
 #   CABAL             cabal-install, for cabal projects (cabal)
 #   GHC               GHC's build (ghc): record refuses another BENCH_HC
 #   BENCH_TIMEOUT_CMD the timeout command (timeout -k 10)
@@ -69,7 +70,7 @@ check_name() {
 }
 
 if [ -z "$group" ]; then
-  die "GROUP is needed (a, b, c or smoke)"
+  die "GROUP is needed (a, b, c, smoke or all)"
 fi
 check_name group "$group"
 case $group in
@@ -191,6 +192,48 @@ programs() {
   done
 }
 
+# report: Markdown tables from the group files (no program lookup: a
+# group file is enough). GROUP=all: every group file that is there.
+if [ "$verb" = report ]; then
+  [ -z "$*" ] || die "report: PROGS is not used (the report is per group)"
+  rout=$(abs "$BENCH_OUT")
+  suffix=${BENCH_MODE:+.$BENCH_MODE}.tsv
+  files=
+  if [ "$group" = all ]; then
+    # C locale: the glob sorts in name order.
+    LC_ALL=C
+    export LC_ALL
+    set +f
+    for f in "$rout"/*"$suffix"; do
+      [ -f "$f" ] || continue
+      n=${f##*/}
+      n=${n%"$suffix"}
+      case $n in
+        *.*) continue ;; # a mode file
+        ''|*[!a-z0-9_-]*|-*)
+          echo "bench-report: skipping $f: not a group file name" >&2
+          continue ;;
+      esac
+      files="$files $f"
+    done
+    set -f
+    [ -n "$files" ] || die "report: no group file in $rout"
+  else
+    files=$rout/$group$suffix
+    [ -f "$files" ] || die "report: no group file: $files"
+  fi
+  refopt=
+  if [ -n "${BENCH_REF-}" ]; then
+    check_dir BENCH_REF "$BENCH_REF"
+    [ -d "$BENCH_REF" ] || die "report: BENCH_REF is not a dir: $BENCH_REF"
+    refopt=$(abs "$BENCH_REF")
+  fi
+  LC_ALL=C.UTF-8
+  export LC_ALL
+  awk -v refdir="$refopt" -f "$here/bench-report.awk" $files
+  exit $?
+fi
+
 # $* splits every arg on white space (set -f: no globbing).
 progs=$(programs $*) || exit 2
 if [ -z "$progs" ]; then
@@ -200,7 +243,7 @@ fi
 
 case $verb in
   list) printf '%s\n' $progs; exit 0 ;;
-  step0|report) die "$verb: not implemented yet" ;;
+  step0) die "$verb: not implemented yet" ;;
 esac
 
 # Setup for fetch, build, run and record.

@@ -80,7 +80,7 @@
  (lambda (verb)
    (let-values ([(status out err) (bench-suite "" (string-append verb " none"))])
      (check-equal! (string-append verb " none: status 0") 0 status)))
- '("list" "fetch" "run" "record" "step0" "report"))
+ '("list" "fetch" "run" "record" "step0"))
 
 ;;; Usage errors
 
@@ -165,7 +165,7 @@
      (check-equal! (string-append verb " group: status 2") 2 status)
      (check! (string-append verb " group: not implemented")
              (contains? err "not implemented yet"))))
- '("step0" "report"))
+ '("step0"))
 
 ;;; Build errors
 
