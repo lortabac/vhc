@@ -537,6 +537,17 @@
                                                   " ((alt (acon " v-name ") ()"
                                                   " (var " (m-name "g") "))))"))))))
 
+;; An own extdecl of data T = A, and case g of x { A -> g }: U1 only,
+;; as A goes in the cons table too (no S3 diag for the acon).
+(check-equal! "scope: an acon of an own extdecl's CON"
+              (list (format "t:3:16: error: extdecl ~a of this module" (m-name "T")))
+              (decls-lint (list (string-append "(extdecl " data-t ")"))
+                          (list (string-append
+                                 "(nonrec (id " (m-name "g") " " t-type " lifted #f)"
+                                 " (case (var " (m-name "g") ") (id " x0 " " t-type
+                                 " lifted #f) " t-type " ((alt (acon " (m-name "A")
+                                 ") () (var " (m-name "g") ")))))"))))
+
 ;; An abstract tycon (D170): a tcon of it is fine; it has no CONs.
 (define abstract-name (ghc "Foo" "A"))
 

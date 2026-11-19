@@ -1,6 +1,6 @@
 % Diagnostics of the compiler: a message at a place in a file. The Core
-% reader (S02) makes them, Lint (S05) will too. No severity or code
-% yet: they are added when a phase needs them.
+% reader and Lint make them. No severity or code yet: they are added
+% when a phase needs them.
 :- module(diag, [type(loc/0), type(diag/0)]).
 :- use_module(scheme).
 

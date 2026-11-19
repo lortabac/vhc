@@ -443,7 +443,9 @@ file:
 writes `PATH: ok` on stdout for a good one. One exception: a leading BOM
 is dropped on read, so a file with a BOM is `ok` too (D163). `check
 --lint` then lints a good file, and `lint` reads and lints with no
-round trip (see `lint/` below). `print` writes the canonical text (or
+round trip (see `lint/` below). With `lint`, a diag's column is the
+canonical text's: it is the file's only if the file is canonical
+(`check --lint` checks that). `print` writes the canonical text (or
 the `--pretty` layout) on stdout. Diags go to stderr, as
 `path:line:col: error: message`. Output comes file by file, in order.
 Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing file
@@ -488,7 +490,7 @@ To make a fail fixture:
 
 A `.expected` with no fixture is a failure.
 
-Rules and fixtures. The ids are the S05 Design's (and `lint.sls`'s); the
+Rules and fixtures. The ids are those of `lint.sls`'s Notes; the
 phrases are from the spec's Lint 1 section (§6.1, "Core Lint level 1"). A rule without a
 fail fixture says why.
 

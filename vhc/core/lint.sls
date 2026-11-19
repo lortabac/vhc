@@ -470,9 +470,20 @@
       [(core:abstract name _ _) name]
       [(core:axiom name _ _ _) name]))
 
+  ;; The CONs of a decl.
+  (define (decl-cons decl)
+    (match decl
+      [(core:data _ _ _ datacons) datacons]
+      [(core:newtype _ _ _ con _) (list con)]
+      [(core:class _ _ _ _ con _) (list con)]
+      [(core:family _ _ _) '()]
+      [(core:prim _ _ _) '()]
+      [(core:abstract _ _ _) '()]
+      [(core:axiom _ _ _ _) '()]))
+
   ;; An extdecl: its DECL is at (1). One of this module is an error;
-  ;; it still goes in the tables (with no check for a twin), so one
-  ;; mistake gives one diag.
+  ;; it and its CONs still go in the tables (with no check for a
+  ;; twin), so one mistake gives one diag.
   (define (declare-extdecl! ctx place x)
     (let ([decl (core:extdecl-decl x)])
       (cond
@@ -481,7 +492,12 @@
                   (format "extdecl ~a of this module" (name-text (decl-name decl))))
          (unless (hashtable-contains? (ctx-tycons ctx) (decl-name decl))
            (hashtable-set! (ctx-tycons ctx) (decl-name decl)
-                           (make-tycon decl (place-line place))))]
+                           (make-tycon decl (place-line place))))
+         (for-each (lambda (con)
+                     (unless (hashtable-contains? (ctx-cons ctx) (core:con-name con))
+                       (hashtable-set! (ctx-cons ctx) (core:con-name con)
+                                       (make-ctor con decl (place-line place)))))
+                   (decl-cons decl))]
         [else (declare-ext-decl! ctx place decl)])))
 
   ;; An extid: a value. One of this module must be an unboxed worker
