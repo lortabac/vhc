@@ -30,6 +30,19 @@ them. `tests/unit/export.ss` runs them as part of `make test`.
 - `plugin-skip/Prim.hs`: an empty `GHC.Internal.Prim`. `plugin.ss`
   compiles it as unit `ghc-internal` (the plugin skips it, no `.vcore`)
   and as unit `foo` (exported).
+- `plugin-skip/UnsafeCoerce.hs`: a cut-down
+  `GHC.Internal.Unsafe.Coerce`. `plugin.ss` compiles it as unit
+  `ghc-internal`, so the desugarer turns `unsafeCoerce#` into a
+  `RepPolyId` with a compulsory unfolding (D175). Its imports are then
+  home modules, and one-shot GHC finds their `.hi` files only through
+  `-i`: so the test passes `-i` with the installed `ghc-internal`
+  import dir (from `ghc-pkg`) and no `-outputdir` (it sets `-hidir`,
+  and GHC then looks only there). It checks: exit 0, a `.vcore` and no
+  `.error`, `unsafeCoerce#` has `(info (pragma inline always #f
+  funlike) nounf)` and REP `lifted`, the stub calls `error`, and Lint
+  is clean. Run it through make: `GHC_PKG` must match `GHC`, and a
+  bare `ghc-pkg` may be another GHC's. If a later GHC finds home
+  modules some other way, the boot export is the fallback test.
 
 ## Fixtures
 

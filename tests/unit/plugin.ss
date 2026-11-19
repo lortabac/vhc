@@ -597,6 +597,63 @@
 (check! "Prim as ghc-internal: no dir"
         (not (file-exists? (string-append prim-out "/ghc-internal"))))
 
+;;; GHC.Internal.Unsafe.Coerce
+
+;; unsafeCoerce# is a RepPolyId: its compulsory unfolding is nounf, the
+;; stub right-hand side stays (Note [RepPolyId unfoldings]). The module
+;; is unit ghc-internal, so its imports are home modules: one-shot GHC
+;; finds their .hi files through -i, the installed import dir. No
+;; -outputdir: it sets -hidir, and GHC then looks only there.
+(define coerce-out (string-append out "/unsafe-coerce"))
+(system (string-append "rm -rf " coerce-out " && mkdir -p " coerce-out "/obj"))
+(define internal-dir
+  (let-values ([(status stdout stderr)
+                (run-capture (string-append (ghc-pkg-bin) " --global field ghc-internal"
+                                            " import-dirs --simple-output"))])
+    (check-equal! "ghc-pkg finds ghc-internal's import dir" 0 status)
+    (let ([ls (split-lines stdout)]) (if (pair? ls) (car ls) ""))))
+(let-values ([(status stdout stderr)
+              (run-capture
+               (string-append
+                (ghc-bin) " -package-env - "
+                (plugin-flag (string-append "[\"" coerce-out "\",\"externals\"]"))
+                " -c -fforce-recomp -this-unit-id ghc-internal -i" internal-dir
+                " -o " coerce-out "/obj/UnsafeCoerce.o"
+                " -ohi " coerce-out "/obj/UnsafeCoerce.hi"
+                " tests/core/plugin-skip/UnsafeCoerce.hs"))])
+  (unless (= 0 status) (printf "ghc exited ~a:\n~a" status stderr))
+  (check-equal! "UnsafeCoerce: exits 0" 0 status))
+(define coerce-dir (string-append coerce-out "/ghc-internal/"))
+(define coerce-vcore (string-append coerce-dir "GHC.Internal.Unsafe.Coerce.vcore"))
+(check! "UnsafeCoerce: .vcore" (file-exists? coerce-vcore))
+(check! "UnsafeCoerce: no .error"
+        (not (file-exists?
+              (string-append coerce-dir "GHC.Internal.Unsafe.Coerce.error"))))
+
+;; Is x somewhere in the datum d?
+(define (has-datum? d x)
+  (or (equal? d x)
+      (and (pair? d) (or (has-datum? (car d) x) (has-datum? (cdr d) x)))))
+(when (file-exists? coerce-vcore)
+  (let ([b (find (lambda (d)
+                   (and (pair? d) (eq? (car d) 'nonrec)
+                        (equal? (cadr (cadr d))
+                                '(e "ghc-internal" "GHC.Internal.Unsafe.Coerce"
+                                    "unsafeCoerce#"))))
+                 (read-all coerce-vcore))])
+    (check! "UnsafeCoerce: unsafeCoerce# is bound" (and b #t))
+    (check-equal! "UnsafeCoerce: INFO is nounf"
+                  '(info (pragma inline always #f funlike) nounf)
+                  (and b (list-ref (cadr b) 4)))
+    (check-equal! "UnsafeCoerce: REP" 'lifted (and b (list-ref (cadr b) 3)))
+    (check! "UnsafeCoerce: the stub calls error"
+            (and b (has-datum? (caddr b)
+                               '(var (e "ghc-internal" "GHC.Internal.Err" "error"))))))
+  (let-values ([(status stdout stderr)
+                (vhc-core (string-append "check --lint " coerce-vcore))])
+    (unless (= 0 status) (printf "vhc-core:\n~a~a" stdout stderr))
+    (check-equal! "UnsafeCoerce: Lint" 0 status)))
+
 ;;; --make -j2
 
 ;; Two modules typechecked in parallel: each Core pass finds its own

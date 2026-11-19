@@ -3,7 +3,7 @@ YCHR ?= ychr
 YCHR_DIR ?= /home/lorenzo/Development/ychr
 GHC ?= ghc
 # The ghc-pkg next to $(GHC) (ghc-9.14.1 gives ghc-pkg-9.14.1), else
-# ghc-pkg. For the boot export only.
+# ghc-pkg. For the boot export and tests/unit/plugin.ss.
 ifeq ($(origin GHC_PKG),undefined)
 GHC_PKG := $(shell . tools/boot-lib.sh && ghc_pkg_of '$(GHC)')
 endif
@@ -166,7 +166,7 @@ plugin: toolchain
 # Not ?=, so the environment can't turn on update mode by accident.
 UPDATE_GOLDEN =
 test: build plugin
-	SCHEME='$(SCHEME)' GHC='$(GHC)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
 	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
 	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
