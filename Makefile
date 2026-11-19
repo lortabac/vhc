@@ -222,8 +222,9 @@ boot-check: build plugin
 
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
 # VHC_GHC_SRC (make or environment): a release tarball or an extracted
-# tree (used in place, read only). Without it, downloads the pinned
-# tarball. Not in ci.
+# tree (used in place, read only). Without it, a tree stamp in src/.done
+# is used again; else the pinned tarball (downloaded if not in src/). To
+# go back to the tarball, remove $(BOOT_DIR)/src/.done. Not in ci.
 boot-source:
 	@$(BOOT_DIR_CHECK); \
 	$(TIMEOUT) $(BOOT_SOURCE_TIMEOUT) \

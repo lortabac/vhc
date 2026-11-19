@@ -5,6 +5,8 @@
 ;;; Download from a file:// url: a bad one is removed. A damaged
 ;;; extracted tree is extracted again. A bad pin file is refused. A
 ;;; relative BOOT_DIR and a VHC_GHC_SRC with a backslash are refused.
+;;; A tree stamp without VHC_GHC_SRC keeps the tree (no download, stamp
+;;; unchanged); a gone or broken tree is exit 1.
 ;;; The script runs without the user's GHC_PACKAGE_PATH, BOOT_JOBS,
 ;;; VHC_PLUGIN and VHC_GHC_SRC.
 (import (chezscheme) (tests harness) (tests unit-util))
@@ -147,6 +149,91 @@
           (contains? out (string-append work "/tree/src/.done")))
   (check! "tree: nothing extracted"
           (not (file-exists? (string-append work "/tree/src/ghc-9.14.1")))))
+
+;;; Tree stamp, no VHC_GHC_SRC: the stamped tree is used again
+
+;; GHC_SRC_URL points to a file that does not exist: a download would fail.
+(define (boot-stamped boot)
+  (run-capture (string-append clean-env " GHC_SRC_URL=file://"
+                              (abs-path (string-append work "/no-such"))
+                              " GHC_SRC_SHA256_FILE=" good-pin
+                              " sh tools/boot-source.sh " (abs-path boot))))
+
+;; Makes a boot dir (under work) whose src/.done is the given text.
+(define (make-stamp! name text)
+  (setup! (string-append "mkdir -p " work "/" name "/src && echo '" text "' > "
+                         work "/" name "/src/.done")))
+
+(define (no-tarball? name)
+  (not (file-exists? (string-append work "/" name "/src/ghc-9.14.1-src.tar.xz"))))
+
+(let* ([stamp (string-append work "/tree/src/.done")]
+       [before (slurp stamp)])
+  (let-values ([(status out err) (boot-stamped (string-append work "/tree"))])
+    (check-equal! "stamped tree: status 0" 0 status)
+    (check! "stamped tree: says so" (contains? out "using the tree"))
+    (check! "stamped tree: no download" (not (contains? out "downloading")))
+    (check-equal! "stamped tree: stamp unchanged" before (slurp stamp))
+    (check! "stamped tree: nothing extracted"
+            (not (file-exists? (string-append work "/tree/src/ghc-9.14.1"))))
+    (check! "stamped tree: no tarball" (no-tarball? "tree"))))
+
+;; The tree is gone: exit 1 naming it, no download.
+(make-stamp! "gone" (string-append "tree " (abs-path work) "/nope"))
+(let-values ([(status out err) (boot-stamped (string-append work "/gone"))])
+  (check-equal! "gone tree: status 1" 1 status)
+  (check! "gone tree: names it" (contains? err (string-append (abs-path work) "/nope")))
+  (check! "gone tree: no download" (not (contains? out "downloading")))
+  (check! "gone tree: no tarball" (no-tarball? "gone")))
+
+;; A broken tree (an empty dir has none of the needed files).
+(setup! (string-append "mkdir -p " work "/broken-tree"))
+(make-stamp! "broken" (string-append "tree " (abs-path work) "/broken-tree"))
+(let-values ([(status out err) (boot-stamped (string-append work "/broken"))])
+  (check-equal! "broken tree: status 1" 1 status)
+  (check! "broken tree: names a file" (contains? err "libraries/ghc-internal/configure"))
+  (check! "broken tree: no download" (not (contains? out "downloading"))))
+
+;; A relative path or a backslash in the stamp is refused.
+(make-stamp! "rel-stamp" "tree some/dir")
+(let-values ([(status out err) (boot-stamped (string-append work "/rel-stamp"))])
+  (check-equal! "relative stamp: status 1" 1 status)
+  (check! "relative stamp: message" (contains? err "must be absolute"))
+  (check! "relative stamp: no download" (not (contains? out "downloading"))))
+(make-stamp! "bs-stamp" "tree /a\\b")
+(let-values ([(status out err) (boot-stamped (string-append work "/bs-stamp"))])
+  (check-equal! "backslash stamp: status 1" 1 status)
+  (check! "backslash stamp: message" (contains? err "backslash"))
+  (check! "backslash stamp: no download" (not (contains? out "downloading"))))
+
+;; A sha stamp whose tarball is gone still downloads.
+(make-stamp! "shastamp" sum)
+(let-values ([(status out err) (boot-download (string-append work "/shastamp") good-pin)])
+  (check-equal! "sha stamp, no tarball: status 0" 0 status)
+  (check! "sha stamp, no tarball: downloads" (contains? out "downloading"))
+  (check! "sha stamp, no tarball: tarball kept"
+          (file-exists? (string-append work "/shastamp/src/ghc-9.14.1-src.tar.xz"))))
+
+;; VHC_GHC_SRC still wins over a tree stamp.
+(let-values ([(status out err) (boot-source (string-append work "/sw-tar") tree good-pin)])
+  (check-equal! "switch setup: status 0" 0 status))
+(let-values ([(status out err) (boot-source (string-append work "/sw-tar") tarball good-pin)])
+  (check-equal! "tree stamp, tarball: status 0" 0 status)
+  (check-equal! "tree stamp, tarball: sha stamp" (list sum)
+                (split-lines (slurp (string-append work "/sw-tar/src/.done"))))
+  (check! "tree stamp, tarball: extracted"
+          (file-exists? (string-append work "/sw-tar/src/ghc-9.14.1/"
+                                       "utils/genprimopcode/Lexer.hs"))))
+
+(setup! (string-append "cp -r " tree " " work "/tree2"))
+(let-values ([(status out err) (boot-source (string-append work "/sw-tree") tree good-pin)])
+  (check-equal! "switch setup 2: status 0" 0 status))
+(let-values ([(status out err) (boot-source (string-append work "/sw-tree")
+                                            (string-append work "/tree2") good-pin)])
+  (check-equal! "tree stamp, other tree: status 0" 0 status)
+  (check! "tree stamp, other tree: stamp names it"
+          (contains? (slurp (string-append work "/sw-tree/src/.done"))
+                     (string-append (abs-path work) "/tree2"))))
 
 ;;; Paths
 

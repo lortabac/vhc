@@ -16,6 +16,9 @@
 # A tree is used in place and never written. It has no sha, so the
 # stamp BOOT_DIR/src/.done holds "tree PATH" (absolute) and the later
 # steps read the tree from there. An old src/ghc-9.14.1 stays unused.
+# With a tree stamp and no VHC_GHC_SRC, the stamped tree is used again
+# (stamp unchanged). If it is gone or broken: exit 1, no download. To
+# switch back to the tarball, remove BOOT_DIR/src/.done.
 # BOOT_DIR and VHC_GHC_SRC (after making it absolute) follow check_path
 # in boot-lib.sh: absolute, no space, quote, colon, semicolon or
 # backslash.
@@ -85,6 +88,23 @@ if [ -n "$src_in" ] && [ -d "$src_in" ]; then
   echo "boot-source: using the tree $src_in (read only)"
   echo "boot-source: stamp $src/.done"
   exit 0
+fi
+
+# No VHC_GHC_SRC and a tree stamp: keep using that tree. The stamp stays
+# as it is, so no later step's key changes. A gone or broken tree is an
+# error, never a download. To go back to the tarball, remove src/.done.
+if [ -z "$src_in" ] && [ -f "$src/.done" ]; then
+  stamp=$(cat "$src/.done") || die "cannot read $src/.done"
+  case $stamp in
+    "tree "*)
+      stree=${stamp#tree }
+      check_path "the tree in $src/.done" "$stree"
+      [ -d "$stree" ] || die "the tree $stree from $src/.done is gone. Set VHC_GHC_SRC, or remove $src/.done to download"
+      check_tree "$stree"
+      echo "boot-source: using the tree $stree from $src/.done (read only)"
+      exit 0
+      ;;
+  esac
 fi
 
 # A tarball, or none: download.

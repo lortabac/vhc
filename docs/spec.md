@@ -1280,9 +1280,12 @@ being compiled. The step therefore:
    `base` and `ghc-prim` keep the hashed ids, so the boot Core's names
    are the names user Core refers to (D173). `ghc-internal` builds
    with `-f bignum-native` (D30; the other packages have no such
-   flag). The order is the dependency order (`ghc-internal`, the
+   flag). The
+   order is the dependency order (`ghc-internal`, the
    `ghc-prim` shell, `base`; in M8 the rest of the global package
-   database, D63);
+   database, D63). `boot-source` with a tree stamp and no
+   `VHC_GHC_SRC` keeps using the stamped tree, so the step keys do not
+   change (D173);
 3. loads the exporter plugin with **`-fplugin-library`**, which takes a
    shared library directly and needs no unit resolution, with
    `-fplugin-trustworthy` and the options

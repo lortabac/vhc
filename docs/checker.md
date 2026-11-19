@@ -189,6 +189,9 @@ schema).
     bad download is deleted.
   - The stamp `src/.done` holds the sha (for a tree: `tree PATH`). A
     second run with a complete tree does nothing.
+  - With a tree stamp and no `VHC_GHC_SRC`, the stamped tree is used
+    again and the stamp stays. If the tree is gone or broken: exit 1,
+    no download. To go back to the tarball, remove `src/.done`.
   - A tree is used in place and never written. It must have
     `libraries/ghc-internal/configure`,
     `libraries/ghc-internal/include/HsBaseConfig.h.in` and
