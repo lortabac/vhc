@@ -4712,11 +4712,13 @@ milestones' "decided in Mx" items remain.
    are untyped there. Open: which dirs of the runtime are excluded and
    which are opt-in, when the runtime exists. Carried to M2, where the
    runtime starts.
-6. **The primitive table on the pinned Chez.** The tables of
-   `checker/prims/chez.scm` were written and tested on Chez 10.3.0.
-   When the preparation step pins the Chez version (§8.8), check them
-   again against it: new or changed primitives, and the `r6rs:` names.
-   Carried to P, which must finish before M2 (D156).
+6. **The primitive table on the pinned Chez.** Closed (P/S06.T04): on
+   Chez 10.4.1 `(chezscheme)` adds `char-indic-break-property`,
+   `cost-center-name` and `current-errno-source`, and removes nothing;
+   `make-cost-center` takes an optional name; the `(rnrs …)`
+   libraries, the 57 `r6rs:` names and the syntax keywords are
+   unchanged; none of these names is in the tables or used, so the
+   tables are unchanged. `spikes/chez-pin/prims-diff.ss`.
 7. **Schema fields of type `opt(bool)`.** A field of that type in a
    `.chr` schema is reported at each use (each instance of the
    constructor), not at the import: a schema imported and never used
