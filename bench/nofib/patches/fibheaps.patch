@@ -1,0 +1,20 @@
+Prints a digest: the test result and NofibUtils.hash of the sorted list, last iteration only.
+--- a/Main.lhs
++++ b/Main.lhs
+@@ -64,2 +64,3 @@
+ >import Control.Monad (forM_)
++>import NofibUtils (hash)
+ >import Control.Monad.ST
+@@ -296,2 +297,3 @@
+ >
++>{-# INLINE randoms #-}
+ >randoms :: Int -> [Int]
+@@ -302,4 +304,6 @@
+ >--partain
+->main = forM_ [1..200] $ const $ do
++>main = forM_ [1..200 :: Int] $ \i -> do
+ >   [n] <- getArgs
+->   test (read n) `seq` return ()
++>   if i < 200 then test (read n) `seq` return ()
++>     else let xs = fibSort (randoms (read n))
++>          in print (xs == fibSort' (randoms (read n)), hash (show xs))

@@ -1,0 +1,46 @@
+Prints a digest: per op, a fold of the results seqlist already forces.
+--- a/Main.hs
++++ b/Main.hs
+@@ -36,3 +36,3 @@
+ runbench
+-	:: (Integer -> Integer -> a)
++	:: (Enum a, Enum b) => (Integer -> Integer -> a)
+ 	-> (Int -> Int -> b)
+@@ -43,26 +43,25 @@
+ runbench jop iop opstr astart astep alim bstart bstep blim = do
+- intbench iop astart astep alim astart astep alim
+- integerbench jop astart astep alim astart astep alim
++ h1 <- intbench iop astart astep alim astart astep alim
++ h2 <- integerbench jop astart astep alim astart astep alim
++ putStrLn (opstr ++ " " ++ show h1 ++ " " ++ show h2)
+ 
+-integerbench :: (Integer -> Integer -> a)
++integerbench :: Enum a => (Integer -> Integer -> a)
+ 	-> Integer -> Integer -> Integer
+ 	-> Integer -> Integer -> Integer
+-	-> IO ()
++	-> IO Int
+ integerbench op astart astep alim bstart bstep blim = do
+-  seqlist ([ a `op` b
++  seqlist 0 ([ a `op` b
+ 	   | a <- [ astart,astart+astep..alim ]
+ 	   , b <- [ bstart,astart+bstep..blim ]])
+-  return ()
+ 
+-intbench :: (Int -> Int -> a)
++intbench :: Enum a => (Int -> Int -> a)
+ 	-> Integer -> Integer -> Integer
+ 	-> Integer -> Integer -> Integer
+-	-> IO ()
++	-> IO Int
+ intbench op astart astep alim bstart bstep blim = do
+-  seqlist ([ a `op` b
++  seqlist 0 ([ a `op` b
+ 	   | a <- [ fromInteger astart,fromInteger astart + fromInteger astep .. fromInteger alim ]
+ 	   , b <- [ fromInteger bstart,fromInteger astart + fromInteger bstep .. fromInteger blim ]])
+-  return ()
+ 
+-seqlist [] = return ()
+-seqlist (x:xs) = x `seq` seqlist xs
++seqlist h [] = return $! h + 1
++seqlist h (x:xs) = x `seq` h `seq` seqlist (h * 31 + fromEnum x) xs

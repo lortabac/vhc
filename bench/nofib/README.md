@@ -12,7 +12,7 @@ runner side ("Group A").
 | `commit` | the nofib commit, one line |
 | `programs.tsv` | the list, tab separated: `name path first norm_args slow_args pkgs` |
 | `expected.tsv` | `name mode file bytes sha256` of every `bench/a/<name>/expected/<mode>/<file>` |
-| `patches/<name>.patch` | optional: our patch for a program (applied with `git apply -p1` in `bench/a/<name>`, the converted dir) |
+| `patches/<name>.patch` | optional: our patch for a program (applied with `git apply -p1` in `bench/a/<name>`, the converted dir). Its first line says what it does; SOURCE says `Patched: bench/nofib/patches/<name>.patch` |
 | `expected/<name>/<mode>/<file>` | optional: our own expected file, used instead of nofib's |
 
 `programs.tsv` columns:
@@ -74,7 +74,7 @@ Relative only (D117). All run in slow mode.
 
 | Kind | Program | nofib path | Probe slow s | pkgs | Note |
 |---|---|---|---|---|---|
-| Integer | integer | spectral/integer | 1.90 | - | weak: no expected output (digest patch in T05) |
+| Integer | integer | spectral/integer | 1.90 | - | digest patch |
 | Integer | primetest | spectral/primetest | 2.20 | - | |
 | Integer | rsa | real/rsa | 7.29 | - | near 8 s |
 | Integer | exact-reals | spectral/exact-reals | 2.48 | - | |
@@ -84,9 +84,9 @@ Relative only (D117). All run in slow mode.
 | Double | hartel-genfft | spectral/hartel/genfft | 5.08 | array, ghc-prim | Fast2haskell.hs |
 | Double | linear | real/linear | 5.25 | - | |
 | Double | gamteb | real/gamteb | 4.70 | array | |
-| Double | fft2 | spectral/fft2 | 5.24 | - | weak: empty expected file (T05) |
-| Double | mandel | spectral/mandel | 2.26 | - | weak (T05) |
-| Double | fem | real/fem | 2.43 | array | weak (T05) |
+| Double | fft2 | spectral/fft2 | 5.24 | - | digest patch |
+| Double | mandel | spectral/mandel | 2.26 | - | digest patch |
+| Double | fem | real/fem | 2.43 | array | digest patch |
 | Interpreter | anna | real/anna | 4.92 | - | |
 | Interpreter | infer | real/infer | 2.56 | - | |
 | Interpreter | prolog | real/prolog | 1.75 | - | |
@@ -95,7 +95,7 @@ Relative only (D117). All run in slow mode.
 | Interpreter | rewrite | spectral/rewrite | 1.29 | - | slow arg scaled 1200000 -> 3000000: 3.85 s in the sandbox |
 | lazy/data | boyer | spectral/boyer | 3.91 | - | |
 | lazy/data | circsim | spectral/circsim | 4.75 | - | |
-| lazy/data | fibheaps | spectral/fibheaps | 4.67 | array | weak (T05) |
+| lazy/data | fibheaps | spectral/fibheaps | 4.67 | array | digest patch |
 | lazy/data | knights | spectral/knights | 3.92 | array | |
 | lazy/data | life | spectral/life | 2.81 | - | |
 | lazy/data | treejoin | spectral/treejoin | 7.25 | - | near 8 s |
@@ -105,8 +105,44 @@ Relative only (D117). All run in slow mode.
 | string/IO | hpg | real/hpg | 3.99 | - | |
 | string/IO | parser | real/parser | 3.44 | - | |
 
-Weak: nofib has no expected output (or an empty one), so only "prints
-nothing" is checked. T05 patches them to print a digest.
+Digest patch: nofib has no expected output for these 5 (or an empty
+one). `patches/` makes each print a digest of the result it already
+computes, printed once (not per iteration), and `expected/` has GHC's
+output. The measured work stays the same: GHC's slow time with the
+patch is within -2% to +2% of the unpatched one (pinned to one core),
+with the same allocation, except fft2: 4% faster at the same
+allocation, probably code layout.
+
+- integer prints one line per op: `<op> <Int digest> <Integer digest>`,
+  a fold over the values `seqlist` already forces. `return $! h + 1`
+  at the end lets GHC unbox the fold (plain `return h` keeps it boxed:
+  +30% allocation, +10% time). The patch changes 25 lines, over the
+  ~20 limit: a constraint and a return type per signature, and the
+  dropped `return ()`s.
+- mandel shows and hashes the pixmap in the last iteration only, in
+  place of `rnf`: sharing it in every iteration keeps it alive and
+  costs 8%.
+- fem folds the hashes it already computes; `replicateM` (a list of
+  them) was 5% slower, from code layout only.
+- fem's norm and slow differ only in the iteration count.
+- fibheaps checks and hashes the sorted list in the last iteration
+  only. `{-# INLINE randoms #-}` keeps GHC's fusion of `test` in
+  iterations 1 to 199 (without it the new branch changes inlining and
+  each iteration allocates 1.3% more).
+
+What VHC needs for these digests:
+
+- fft2: the shown Doubles are rounding leftovers (about 1e-13), so
+  bit-exact IEEE results, the same libm (sin, cos) and GHC's
+  `show Double`;
+- fem: the same for `show Float`;
+- `hash`: 64-bit wrapping Int;
+- integer: one `fromEnum` per element through the `Enum` dictionary,
+  unless the compiler specialises it (GHC does).
+
+The patches keep blank context lines (`" "`), so `.gitattributes`
+turns off whitespace checks for them: an editor that strips trailing
+spaces breaks them.
 
 `pkgs` comes from each program's imports, all modules (nofib-common's
 NofibUtils.hs and hartel's Fast2haskell.hs included): `Data.Array` is
