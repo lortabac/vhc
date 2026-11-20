@@ -1209,3 +1209,110 @@ The human's `make` on 10.4.1, by hand: 197.65 s wall, 196.03 s user.
 Likely serial (user is about wall) and `make` only, so not comparable
 with the whole installer (D179). It is a note of the first row, not a
 row of its own.
+
+## Run everything: `run-all.sh` (P/S07.T06)
+
+    sh spikes/chez-pin/run-all.sh OLD NEW [SCRATCH [--dry-run]]
+
+OLD is Chez 10.3.0 (`/usr/bin/scheme`), NEW the pinned one
+(`~/.local/share/chez/10.4.1/bin/scheme`). SCRATCH defaults to
+`build/spikes/chez-pin`; the result is `SCRATCH/all.tsv`.
+
+- It refuses to start (exit 2) if a binary does not answer
+  `scheme-version` and `threaded?` (or is not threaded), if NEW is not
+  the version in `tools/chez-version`, if OLD has the same version as
+  NEW (they would share files), if SCRATCH has spaces or is `$HOME` or
+  the repo root, if a pin variable is badly formed (`PROFILE_PIN_*` and
+  `THREADS_CPUS` need 4 CPUs, `MICRO_CPU` one), or if `CHEZ_TARBALL` is
+  not an absolute path to a file with the sha of `tools/chez-sha256`.
+- Order, one script at a time: `micro.sh`, `package.sh`, `threads.sh`
+  on OLD; the same and `profile.sh` on NEW; `bench-check.sh` on NEW;
+  `build-time.sh` last (it loads every core), only if `CHEZ_TARBALL` is
+  set (else an `H script` row says it was skipped).
+- `all.tsv`: `H key value` rows first (date, kernel, nproc, load at
+  start, git commit with `-dirty` if `spikes/` or `tools/` changed, the
+  two binaries, every pin variable, `PROFILE_LONG`, `CHEZ_TARBALL`),
+  then for each script an `H script "NAME VERSION"` row (3 columns,
+  the value has one space) followed by its stdout as it is (its own `H`
+  rows and TSV rows). Keys like `H date` or `H load-start` repeat for
+  each script: read them under the `H script` row before them. `H load-end` is last.
+  Progress goes to stderr.
+- A failed script is named on stderr and in an `H failed` row; the
+  others still run; the exit code is 1.
+- `--dry-run` checks the binaries and prints the header and the
+  commands, and runs no script (it makes SCRATCH and writes and removes
+  a small version probe there; `all.tsv` is not touched).
+- Ctrl-C stops run-all.sh and the script it runs (exit 130).
+
+### Pinning
+
+The environment is passed on to the scripts. A variable that is unset
+means not pinned (the scripts' own default), and run-all.sh warns on
+stderr. The reference run must pin: this machine mixes 4 Zen 5 and 8
+Zen 5c cores (*The machine*, in *Threaded compile*). Find them on the
+host with `lscpu -e` (Zen 5 has the higher MAXMHZ; CORE gives the SMT
+siblings).
+
+| Variable | Used by | Recommended |
+|---|---|---|
+| `MICRO_CPU` | `micro.sh`, `package.sh` | one Zen 5 core |
+| `THREADS_CPUS` | `threads.sh` | 4 distinct Zen 5 cores |
+| `PROFILE_PIN_FAST` | `profile.sh` | 4 distinct Zen 5 cores |
+| `PROFILE_PIN_SLOW` | `profile.sh` | 4 Zen 5c cores |
+| `BENCH_CPUS` | `bench-check.sh` | one Zen 5 core |
+| `BUILD_CPUS` | `build-time.sh` | unset (§8.8's time is on all cores) |
+| `PROFILE_LONG` | `profile.sh` | 1 (run-all.sh sets it by default) |
+| `CHEZ_TARBALL` | `build-time.sh` | the local `csv10.4.1.tar.gz` |
+
+`profile.sh` refuses a pin list that holds `MICRO_CPU`, so run-all.sh
+gives it an empty `MICRO_CPU`. `threads.sh` ignores `MICRO_CPU`.
+
+The guess of *The machine* (Zen 5 = CPUs 0–3, Zen 5c = 4–11, one
+sibling per core in 12–23) gives this reference run, from the repo
+root of the worktree, on an idle machine, no network (about 40 min):
+
+    MICRO_CPU=0 THREADS_CPUS=0-3 PROFILE_PIN_FAST=0-3 PROFILE_PIN_SLOW=4-7 \
+    BENCH_CPUS=0 CHEZ_TARBALL=/home/lorenzo/Development/learning/scratch01/csv10.4.1.tar.gz \
+    sh spikes/chez-pin/run-all.sh /usr/bin/scheme ~/.local/share/chez/10.4.1/bin/scheme ~/chez-pin-ref
+
+Check the CPU lists with `lscpu -e` first. The reference run is
+`~/chez-pin-ref/all.tsv`. `sandbox.tsv` (the coordinator's run on this
+sandbox, relative numbers only) is added after the full run.
+
+### Spec location → script → row
+
+Lines are those of `docs/spec.md` at master `07649e2`, grepped again on
+this branch (the stage file's numbers are one or two lines off in
+places). D entries are amended by a new entry, not edited (T07).
+
+| Spec location | Script | Rows |
+|---|---|---|
+| §2.1 H5 row l. 299 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines`, `h5.threshold` |
+| §2.1 H10 row l. 304 | `package.sh` | `start.dev`, `start.standalone`, `size.objects` |
+| §4 M0 "Early data on H5" l. 1194 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
+| §8.1 l. 3425 (`thunk?` on the parent type) | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
+| §8.2 l. 3496 (Layout: the `thunk?` test; the stage file says "§8.1 l. 3497") | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
+| §8.2 l. 3659 (3.6 → 7.2 ns per thunk) | `micro.sh` | `micro.update-off`, `micro.update-claim`, `micro.update-on` |
+| §8.5 table l. 3802 | `micro.sh` | `micro.arity-direct`, `-mask`, `-code-mask`, `-record` |
+| §8.8 build time l. 4105 | `build-time.sh` | `build.chez-install`, `-cpu`, `-inner` |
+| §8.10 table l. 4153 | `micro.sh` | `size.thunk-1fv/2fv/3fv`, `size.double`, `size.just`, `size.pair`, `size.tuple3` |
+| §9.1 `collect-trip-bytes` l. 4228 | `threads.sh` | `threads.trip-saving` |
+| §9.1 `#!` check l. 4249 | `package.sh` | `pkg.shebang`, `pkg.shebang-program` |
+| §9.1 packaging l. 4275–4277 | `package.sh` | `size.objects`, `pkg.concat`, `pkg.boot-file`, `pkg.embed`, `pkg.link`, `pkg.standalone` |
+| §10.7 table l. 4554–4564 | `threads.sh` | `threads.seq`, `thr4`, `seq-trip64`, `thr4-trip64`, `proc4`, `proc1` and the `threads.speedup-*` rows |
+| §10.7 profile (D119) | `profile.sh` (NEW only) | `profile.*`, `profile.conclusion` |
+| §11 `-threaded` row l. 4582 | `profile.sh` | `profile.conclusion` (and the `threads.*` rows) |
+| §12 req. 1 l. 4593 | `micro.sh` | `size.chr-term-cell` |
+| §13 S1 l. 4659 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
+| §14 item 1 l. 4672 | `package.sh` | `start.*`, `pkg.vfasl`, `size.vfasl-boot`, `size.objects` |
+| D39 l. 4906 | `threads.sh`, `profile.sh` | `threads.speedup-thr4`, `-thr4-trip64`, `-proc4`; `profile.conclusion` |
+| D64 l. 4931 | `package.sh` | `pkg.standalone`, `size.standalone`, `size.boot` |
+| D119 l. 4986 | `profile.sh` | `profile.*`, `profile.conclusion` |
+| D155 l. 5022 | `bench-check.sh` | `h5.*` (10.3.0 baseline is D155's own number, not measured again) |
+| `docs/feasibility-check.md` | — | not redone (gap 10) |
+
+Every location is covered by a script that runs on both binaries,
+except these: `bench-check.sh` and `build-time.sh` run on NEW only
+(10.3.0: D179, and the build time is measured on 10.4.1 only), the
+standalone and vfasl rows are `n/a` on 10.3.0 (no `libkernel.a`), and
+`profile.sh` runs on NEW only.
