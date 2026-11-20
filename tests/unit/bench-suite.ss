@@ -93,7 +93,7 @@
    (let-values ([(status out err)
                  (bench-suite "" (string-append "build " group))])
      (check-equal! (string-append "reserved " group ": status 2") 2 status)))
- '("out" "cabal" "obj" "results" "nofib"))
+ '("out" "cabal" "obj" "results" "nofib" "import"))
 
 (let-values ([(status out err) (bench-suite "" "list nofib")])
   (check-equal! "list nofib: status 2" 2 status)

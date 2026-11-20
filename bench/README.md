@@ -44,7 +44,7 @@ programs are only compiled: no `args`, no `expected/`. S04 adds the
 details, and a build-only group file for them: until then `report` has
 no group c rows. Group and program names use `a-z`, `0-9`, `-` and
 `_`, and do not start with `-`. Dot-dirs and plain files in a group are skipped.
-`out`, `cabal`, `obj`, `results` and `nofib` are not group names; `dist`, `obj`
+`out`, `cabal`, `obj`, `results`, `nofib` and `import` are not group names; `dist`, `obj`
 and `run` are not program names.
 
 ## Targets

@@ -60,7 +60,8 @@
 
 (define vhc-before (vhc-state))
 
-;;; The fake nofib: p1 with a parent-dir include, p2, p5 with slow=norm;
+;;; The fake nofib: p1 with a parent-dir include, p2, p5 with slow=norm
+;;; and noref (we give its stdout);
 ;;; p3 holds a bare repo layout, p4 has boot.sh. Two commits, then an
 ;;; edit and an untracked file in the work tree.
 
@@ -79,7 +80,6 @@
 (put! (string-append fake "/spectral/p2/p2.stdout") "old\n")
 (put! (string-append fake "/spectral/p5/Makefile") "NORM_OPTS = 1\nSLOW_OPTS = 1\n")
 (put! (string-append fake "/spectral/p5/Main.hs") "main = return ()\n")
-(put! (string-append fake "/spectral/p5/p5.stdout") "p5\n")
 (put! (string-append fake "/spectral/p3/Makefile") "NORM_OPTS = 1\n")
 (put! (string-append fake "/spectral/p3/Main.hs") "main = return ()\n")
 (put! (string-append fake "/spectral/p3/HEAD") "ref: refs/heads/main\n")
@@ -134,7 +134,9 @@
   (put! (string-append inputs "/programs.tsv") programs)
   (put! (string-append inputs "/expected.tsv") expected)
   (put! (string-append inputs "/patches/p1.patch") patch)
-  (put! (string-append inputs "/expected/p1/slow/stdout") "own slow\n"))
+  (put! (string-append inputs "/expected/p1/slow/stdout") "own slow\n")
+  (put! (string-append inputs "/expected/p5/norm/stdout") "own p5\n")
+  (put! (string-append inputs "/expected/p5/slow/stdout") "own p5 slow\n"))
 
 ;;; The happy path
 
@@ -201,15 +203,18 @@
    (lambda (w) (check! (string-append "p1 SOURCE: " w) (contains? s1 w)))
    (list (string-append "nofib spectral/grp/p1, commit " c2
                         ", https://gitlab.haskell.org/ghc/nofib")
-         "not in this repository" "Measured mode: slow." "Args scaled (D178 (3)): slow 7 (nofib: 2)"
+         "not in this repository" "Measured mode: slow."
+         "Args scaled (D178 (3)): slow 7 (nofib: 2)"
          "Patched: bench/nofib/patches/p1.patch" "Own expected: slow/stdout"
          "patched:include" "bench/nofib/README.md"))
   (for-each
    (lambda (w) (check! (string-append "p2 SOURCE: " w) (contains? s2 w)))
    '("RTS flags dropped: -V0 -K1m" "Patched: no" "Own expected: -"
      "Measured mode: norm.")))
-(check! "p5 SOURCE: slow=norm dropped, args changed"
+(check! "p5 SOURCE: slow=norm and noref dropped, args scaled"
         (contains? (a-file "p5/SOURCE") "Converter notes: rts:-V0\n"))
+(check! "p5 SOURCE: own stdout"
+        (contains? (a-file "p5/SOURCE") "Own expected: norm/stdout slow/stdout\n"))
 
 (define digest
   (let-values ([(status out err) (bench-import "" "digest a")])
@@ -274,6 +279,7 @@
 (put! (string-append inputs "/programs.tsv")
       (string-append "name\tpath\tfirst\tnorm_args\tslow_args\tpkgs\n"
                      "p1\tspectral/grp/p1\tslow\t-\t7\t-\n"))
+(setup! (string-append "rm -rf " inputs "/expected/p5"))
 (fails! "SRC_DEPS not in pkgs" "" "p1: SRC_DEPS has array, not in pkgs")
 
 ;; The clone hint for commit c and dir.
@@ -333,7 +339,9 @@
 (fails! "NOFIB_DIR not a repo" (string-append "NOFIB_DIR=" work "/plain")
         (clone-line c2 (string-append work "/plain")))
 (put! (string-append inputs "/commit") (string-append c1 "\n"))
-(fails! "wrong HEAD" "" (clone-line c1 fake))
+(fails! "wrong HEAD" ""
+        (string-append "nofib in " fake " is at " c2 ", not " c1 ": git -C " fake
+                       " fetch && git -C " fake " checkout " c1 "\n"))
 
 (inputs! sums)
 (setup! (string-append "mv " root "/a/.import " work "/marker"))

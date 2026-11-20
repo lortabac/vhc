@@ -6,7 +6,8 @@ Write `unknown` if you can't find a value (a missing file is `unknown`).
 ## Machine
 
 - CPU model: (e.g. AMD Ryzen AI 9 HX 370)
-- Cores and threads: (4 Zen 5 + 8 Zen 5c, SMT, 24 threads)
+- Cores and threads: (4 Zen 5 + 8 Zen 5c, SMT, 24 threads). The
+  `host` `I` row of a.tsv shows the pin set's count, not this one
 - Max MHz of the pinned cores (`lscpu -e`):
 - RAM:
 - OS:

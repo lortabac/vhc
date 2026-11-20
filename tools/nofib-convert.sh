@@ -151,7 +151,8 @@ for m in norm slow; do
   fi
 done
 
-# args, exit, expected/. norm first: it is the measured mode.
+# args, exit, expected/. The norm line comes first (bench-import.sh
+# puts programs.tsv's measured mode first).
 noref=
 rts=
 : > "$dest/args"
@@ -215,7 +216,7 @@ u=$(var unknown)
 
 cat > "$dest/SOURCE" <<EOF
 nofib $path, commit ${NOFIB_COMMIT:-unknown}.
-Probe conversion (tools/nofib-convert.sh), not a vetted copy.
+Converted by tools/nofib-convert.sh (bench-import.sh writes its own SOURCE over this).
 Notes: ${notes:--}
 EOF
 [ -z "$gen" ] || rm -rf "${boot:?}"

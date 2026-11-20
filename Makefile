@@ -256,8 +256,9 @@ $(BENCH_TARGETS):
 
 # Makes bench/a from the nofib checkout in NOFIB_DIR and bench/nofib/
 # (tools/bench-import.sh). It reads only the local checkout (git archive
-# of bench/nofib/commit): no network, so agents may run it. A worktree
-# sets NOFIB_DIR to the main checkout's deps/nofib.
+# of bench/nofib/commit): no network, so agents may run it. In a
+# worktree, set NOFIB_DIR to the main checkout's deps/nofib (nothing
+# sets it for you).
 NOFIB_DIR ?= deps/nofib
 bench-import:
 	@NOFIB_DIR='$(NOFIB_DIR)' sh tools/bench-import.sh import '$(GROUP)'

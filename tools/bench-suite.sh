@@ -77,7 +77,7 @@ if [ -z "$group" ]; then
 fi
 check_name group "$group"
 case $group in
-  out|cabal|obj|results|nofib) die "$group is not a group name" ;;
+  out|cabal|obj|results|nofib|import) die "$group is not a group name" ;;
 esac
 [ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
 

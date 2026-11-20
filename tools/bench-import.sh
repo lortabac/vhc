@@ -152,7 +152,10 @@ clone="$clone $NOFIB_DIR && git -C $NOFIB_DIR checkout $c"
 [ -d "$NOFIB_DIR" ] || die "$clone"
 top=$(git -C "$NOFIB_DIR" rev-parse --show-toplevel 2>/dev/null) || die "$clone"
 [ "$top" = "$(cd "$NOFIB_DIR" && pwd -P)" ] || die "$clone"
-[ "$(git -C "$NOFIB_DIR" rev-parse -q --verify HEAD)" = "$c" ] || die "$clone"
+# The checkout is there but on another commit: git clone would fail.
+head=$(git -C "$NOFIB_DIR" rev-parse -q --verify HEAD)
+[ "$head" = "$c" ] || die "nofib in $NOFIB_DIR is at ${head:-no commit}, not $c:" \
+  "git -C $NOFIB_DIR fetch && git -C $NOFIB_DIR checkout $c"
 
 # check_dest: bench/a is ours to replace (it has .import), or absent.
 check_dest() {
@@ -252,6 +255,11 @@ tar -xf "$stage/src.tar" -C "$stage/src" || die "cannot extract $stage/src.tar"
 rm -f "$stage/src.tar"
 ceil=$(cd "$stage/a" && pwd -P)
 
+# drop_note NOTE NOTES: the ;-separated NOTES without NOTE.
+drop_note() {
+  printf ';%s;\n' "$2" | sed "s/;$1;/;/; s/^;//; s/;\$//"
+}
+
 # mode_line MODE ARGS: the args line of MODE, ARGS or (-) the converter's.
 mode_line() {
   if [ "$2" = - ]; then
@@ -316,11 +324,14 @@ while IFS=$tab read -r name path first na sa pkgs; do
             tr '\n' ' ')
   own=${own% }
   rts=$(printf '%s\n' "$notes" | tr ';' '\n' | sed -n 's/^rts://p')
-  # slow=norm is false once a mode's args changed.
+  # slow=norm is false once a mode's args changed; noref once we have
+  # our own stdout.
   if [ -n "$ach" ]; then
-    notes=$(printf '%s\n' "$notes" |
-              sed 's/^slow=norm$//; s/^slow=norm;//; s/;slow=norm$//; s/;slow=norm;/;/')
+    notes=$(drop_note slow=norm "$notes")
   fi
+  case " $own " in
+    *" norm/stdout "*|*" slow/stdout "*) notes=$(drop_note noref "$notes") ;;
+  esac
   {
     printf '%s\n' "nofib $path, commit $c, https://gitlab.haskell.org/ghc/nofib" \
       "Imported by tools/bench-import.sh from a local checkout, not in this repository." \

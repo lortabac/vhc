@@ -85,6 +85,12 @@ Rules:
 
 - Look at the report. A failed program has no rows: find out why before
   you commit the run.
+- A program with `run_s` over 10 s is out of group A's range: it gets a
+  reserve swap ("Reserve" in bench/nofib/README.md) or a scaled arg, as a commit
+  after the hand-off. The run is still committed as it is.
+- The `host` `I` row says `$(nproc) cpus` as the pinned process sees
+  it (1 for `bench-run` on one core), not the machine's count.
+  MACHINE.md has the real one.
 - Note the load average (`uptime`) after.
 - Copy the template to `bench/results/<date>/MACHINE.md` and fill every
   field. Write `unknown` if you can't find a value (a missing sysfs
