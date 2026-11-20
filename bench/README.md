@@ -21,7 +21,8 @@ A group with no programs is fine: it says "no programs".
                      is its marker
       <group>/       b, c (spec §2.4), or smoke (the runner's own test)
         <prog>/      one program
-      results/       the human's reference runs (TSV) and MACHINE.md, committed
+      results/       README.md, MACHINE.template.md, and one dir per
+                     reference run (TSV and MACHINE.md), committed
 
 A program dir `bench/<group>/<prog>/` holds:
 
@@ -87,7 +88,7 @@ stderr; the other programs still go, and the exit is 1.
 | `BENCH_MODE` | empty | which `args` line: empty for each program's measured mode, or `norm` or `slow` for all |
 | `BENCH_TIMEOUT` | 900 | seconds, cap on each build or run of one program |
 | `BENCH_OUT` | `build/bench/out` | TSV files (see "Output") |
-| `BENCH_JOBS` | empty | N: each build also runs with `-jN` (`compile_jn_s`); empty: not measured (`-`). The reference run sets it to the number of cores (§1.1) |
+| `BENCH_JOBS` | empty | N: each build also runs with `-jN` (`compile_jn_s`); empty: not measured (`-`). The reference run sets it to the cores in the pin set (§1.1) |
 | `BENCH_FETCH_TIMEOUT` | 3600 | seconds, cap on each step of `bench-fetch`, and on the deps step of `bench-build` |
 | `CABAL` | `cabal` | cabal-install, for cabal projects |
 | `GHC` | `ghc` | GHC's build: the default `BENCH_HC`, and the only compiler `bench-record` takes |
@@ -254,11 +255,10 @@ already there. A group file takes only the program files of the
 current `BENCH_HC`, its version and `BENCH_HC_OPTS`, and names the others on
 stderr. So use one `BENCH_OUT` per compiler or flag set.
 
-A reference run copies the group file to `bench/results/`. The first
-one makes that dir, with `MACHINE.md` (the reference machine, D178
-(6)). A report
-over several groups reads several files; the group column tells them
-apart.
+A reference run copies the group file to `bench/results/<date>/`, with
+a `MACHINE.md` (the reference machine, D178 (6)). The protocol is in
+`bench/results/README.md`. A report over several groups reads several
+files; the group column tells them apart.
 
 ## Report
 

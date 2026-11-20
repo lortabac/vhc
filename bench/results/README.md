@@ -1,0 +1,97 @@
+# Reference runs
+
+The human's reference runs of the benchmark suite (spec D178 (6), (9)).
+Numbers in the spec come from here. Sandbox numbers do not (D117). The
+spec gives summaries (geometric means, per-group figures), never
+per-module tables, and links to this dir.
+
+## Layout
+
+    bench/results/
+      README.md              this file
+      MACHINE.template.md    copy it to <date>/MACHINE.md and fill it
+      <YYYY-MM-DD>/          one dir per run
+        MACHINE.md           the machine and the exact commands
+        a.tsv                group A, as `BENCH_OUT` names it
+        b.tsv, c.tsv         the other groups, when they were run
+
+The files are the group files that `bench-run` writes, copied as they
+are. Don't edit them. So `BENCH_REF=bench/results/<date>` works with
+`make bench-report`.
+
+A new run gets a new dir. Never overwrite an old one. Two runs on the
+same day: `<date>-2`.
+
+## The machine
+
+The reference machine is an AMD Ryzen AI 9 HX 370: 4 Zen 5 cores and
+8 Zen 5c cores, with SMT, so 24 hardware threads.
+
+Unpinned wall times vary by up to about 50% between runs here, because
+a process can land on a Zen 5 or a Zen 5c core. So the reference run is
+pinned to Zen 5 cores.
+
+## Before the run
+
+- Idle machine. Close the browser, the IDE, editors, other builds and
+  other benchmarks. Stop heavy services if you can.
+- On AC power.
+- Note the load average (`uptime`) before. Wait until it is low.
+- Find the Zen 5 cores with `lscpu -e`: the highest MAXMHZ. Where they
+  exist, `cpuN/cpufreq/amd_pstate_prefcore_ranking` and
+  `amd_pstate_highest_perf` are firmer. CPUs 0-3 are probably Zen 5,
+  but that is a guess: check.
+- SMT: look at the CORE column. Pick 4 CPUs with 4 distinct CORE
+  values (not SMT siblings like 0 and 12): that is the build pin set.
+  Pick N from it for the run, and leave N's sibling idle.
+- Don't run anything else during the run. Don't run other make targets
+  of the repo in parallel.
+
+## The commands
+
+Use a clean checkout at a known commit, with the pinned GHC.
+`OUT` is outside `build/`, or under `build/bench/out/` (a toolchain
+change removes the rest of `build/`).
+
+    make bench-import GROUP=a          # NOFIB_DIR=... in a worktree
+    taskset -c 0-3 make bench-build GROUP=a BENCH_JOBS=4 BENCH_OUT=OUT
+    taskset -c N   make bench-run   GROUP=a BENCH_OUT=OUT
+    make bench-report GROUP=a BENCH_OUT=OUT
+    mkdir -p bench/results/<date>
+    cp OUT/a.tsv bench/results/<date>/a.tsv
+
+(`0-3` stands for your 4-core pin set, N is one of its CPUs.)
+
+Rules:
+
+- One `bench-build`. It measures the `-jN` build and the `-j1` build in
+  the same round and writes one row. A second `bench-build` wipes the
+  first. So the `-j1` builds run under the 4-core set too: they may move
+  between those cores, all Zen 5, which is fine. To pin `-j1` to one
+  core, leave `BENCH_JOBS` out: then there is no `-jN` number.
+- `bench-run` is pinned to the single core N.
+- Leave `BENCH_BUILD_RUNS` and `BENCH_RUNS` at their defaults (3 builds,
+  5 runs after one warm-up run): the TSV has medians (D178 (6)).
+- Don't set `BENCH_MODE`: each program runs in its measured mode, and
+  the group file is `a.tsv`.
+- Use the same `BENCH_OUT` for build and run, and one `BENCH_OUT` per
+  compiler or flag set (see bench/README.md, "Output").
+- `bench-import` needs the nofib checkout (`NOFIB_DIR`, default
+  `deps/nofib`). Note its commit in MACHINE.md.
+- To compare with an older run: `make bench-report GROUP=a
+  BENCH_OUT=OUT BENCH_REF=bench/results/<old-date>`.
+
+## After the run
+
+- Look at the report. A failed program has no rows: find out why before
+  you commit the run.
+- Note the load average (`uptime`) after.
+- Copy the template to `bench/results/<date>/MACHINE.md` and fill every
+  field. Write `unknown` if you can't find a value (a missing sysfs
+  file is `unknown`). Don't leave blanks.
+- Commit the dir.
+
+## See also
+
+bench/README.md (the runner, "Output", "Report", "Group A") and
+bench/nofib/README.md (the import).
