@@ -140,6 +140,12 @@ the targets and variables.
   library at `build/plugin/libvhc-export.so`. Needs GHC 9.14.1 and
   cabal 3.16 or newer (`tools/check-tools.sh` checks; set `GHC` and
   `CABAL` to pick others). `make test` runs it first.
+- Chez: exactly 10.4.1 (`tools/check-tools.sh` checks; set `SCHEME`
+  to pick another). `tools/install-chez.sh 10.4.1 PREFIX` downloads,
+  checks the sha256 and builds it into `PREFIX`. Then set
+  `SCHEME=PREFIX/bin/scheme`, and put `PREFIX/bin` on `PATH`:
+  `bin/vhc-check` and `bin/vhc-core` use the `scheme` on `PATH` when
+  run directly.
 - `make test UPDATE_GOLDEN=1`: rewrites the Core goldens in
   `tests/core/golden` (use it with `TESTS=tests/unit/export.ss`). The
   fixture output is written to `build/test-core/out/<Fixture>/`.
