@@ -54,16 +54,15 @@
 (define (a-file f) (slurp-or-empty (string-append root "/a/" f)))
 
 ;; The state of the vhc repo: its index and its status. safe.directory:
-;; CI runs as another user than the owner. The ls-files output goes to a
-;; file, so a git failure is not hidden by the pipe.
+;; CI runs as another user than the owner. ls-files goes to a shell
+;; variable, so a git failure is not hidden by the pipe.
 (define vhc-git "git -c safe.directory=\"$PWD\"")
 (define (vhc-state)
-  (let ([f (string-append work "/vhc-index")])
-    (string-append
-     (output (string-append vhc-git " ls-files --stage > " f
-                            " && sha256sum < " f))
-     (output (string-append "GIT_OPTIONAL_LOCKS=0 " vhc-git
-                            " status --porcelain")))))
+  (string-append
+   (output (string-append "out=$(" vhc-git " ls-files --stage)"
+                          " && printf '%s\\n' \"$out\" | sha256sum"))
+   (output (string-append "GIT_OPTIONAL_LOCKS=0 " vhc-git
+                          " status --porcelain"))))
 
 (define vhc-before (vhc-state))
 
