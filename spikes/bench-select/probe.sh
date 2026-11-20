@@ -25,7 +25,8 @@ export LC_ALL
 
 sel=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 root=$(dirname "$(dirname "$sel")")
-. "$sel/lib.sh"
+tools=$root/tools
+. "$tools/nofib-lib.sh"
 
 die() {
   echo "probe: $*" >&2
@@ -336,7 +337,7 @@ probe() {
   else
     rm -rf "${bd:?}" "${s:?}/build/$group/$name"
     mkdir -p "$s/bench/$group" || die "cannot make $s/bench/$group"
-    cv=$(GHC=$hc sh "$sel/convert.sh" "$src" "$path" "$bd" < /dev/null \
+    cv=$(GHC=$hc sh "$tools/nofib-convert.sh" "$src" "$path" "$bd" < /dev/null \
            2> "$s/logs/$name.convert")
     if [ $? -ne 0 ]; then
       build=n

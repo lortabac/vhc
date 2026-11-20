@@ -10,10 +10,16 @@ Sandbox numbers: good for picking programs, not for the spec (D117).
 | File | What |
 |---|---|
 | `probe.sh NOFIB_DIR SCRATCH [PATH...]` | the driver |
-| `convert.sh NOFIB_TREE PATH DEST` | one nofib program into one bench program dir (S02 reuses it) |
-| `nofib-vars.awk` | the variables of one program Makefile, as `key<TAB>value` |
-| `lib.sh` | nofib's rules on those variables (args, stdin, RUNTEST_OPTS), for both scripts |
-| `test.ss` | the test, run by hand |
+| `test.ss` | the probe test, run by hand |
+
+The converter moved to `tools/` (P/S02.T02), with its test
+(`tests/unit/nofib-convert.ss`, in `make test`):
+
+| File | What |
+|---|---|
+| `tools/nofib-convert.sh NOFIB_TREE PATH DEST` | one nofib program into one bench program dir |
+| `tools/nofib-vars.awk` | the variables of one program Makefile, as `key<TAB>value` |
+| `tools/nofib-lib.sh` | nofib's rules on those variables (args, stdin, RUNTEST_OPTS), for both scripts |
 
 ## Use
 
@@ -61,9 +67,9 @@ The test:
 
     make test TESTS=spikes/bench-select/test.ss
 
-It runs the extractor on Makefile snippets, `convert.sh` on a fake tree
-with no GHC, then `probe.sh` on a read-only fake nofib (4 tiny GHC
-builds), and the `vars` check against a fake nofib `make show`.
+It runs `probe.sh` on a read-only fake nofib (4 tiny GHC builds), and
+the `vars` check against a fake nofib `make show`. The extractor and
+converter checks are in `tests/unit/nofib-convert.ss`.
 
 ## Method
 
@@ -113,8 +119,8 @@ builds), and the `vars` check against a fake nofib `make show`.
    - A program with `boot.sh` and a boot rule (awards, banner) gets
      `bash boot.sh SRC OUT ghc <mode>` per mode in a temp dir, and the
      generated files become `expected/` and `stdin`.
-   - `convert.sh` refuses a program with no `Main.hs`/`Main.lhs` or
-     both, a `.Z` expected file, or a file named like the bench layout.
+   - `tools/nofib-convert.sh` refuses a program with no
+     `Main.hs`/`Main.lhs` or both, a `.Z` expected file, or a file named like the bench layout.
 5. A failed run is classified from the runner's files in
    `build/<group>/<name>/run/` (`time`, `stdout`, `stderr`). The diff
    goes to `logs/<name>.<mode>.diff`. Files that a run writes in its
