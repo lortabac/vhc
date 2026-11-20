@@ -758,3 +758,225 @@ about 3.5× its CPU, and are busy only about half of their wall time
 (GC included, see *Method*). Per-compile thread CPU goes from 16–17 ms
 to 38–40 ms. With a full collect the live heap is the same in every
 in-process setup (18.4 / 18.6 MB).
+
+## Threaded compile profile (§10.7, D119, §11)
+
+Where do the 4 threads of `threads.thr4` lose their time? `profile.sh`
+runs `threads.ss` in its `prof` mode under several setups and writes
+`profile.*` rows:
+
+    timeout 3000 sh spikes/chez-pin/profile.sh SCHEME [SCRATCH [COMPILES [FUNS]]]
+
+Default 40 compiles per unit, 300 functions: a Long run (about 10 min
+per binary). `COMPILES=6` with `PROFILE_RUNS=3` is the small mode
+(about 45 s per binary). Everything goes to `SCRATCH/profile/VERSION`
+(removed first): the module in `gen/`, every run's files in
+`raw/<setup>-<pin>.<round>[.<proc>]` (round 0 is the warm-up), the
+per-run values in `log/`. stdout is TSV as in *Threaded compile*. Exit
+1 is a failed check or run, exit 2 a bad setup.
+
+- `PROFILE_RUNS` (default 5): counted rounds, after one warm-up.
+- `PROFILE_PIN_FAST`, `PROFILE_PIN_SLOW`: CPU lists of at least 4
+  cores of one type (the first 4 are used). Rows say `-fast` and
+  `-slow`. Neither set: every run is unpinned and rows say `-any`
+  ("not pinned: core placement is a confound"). A list that holds
+  `MICRO_CPU` is refused.
+- `PROFILE_ZEN5` (default `0-3,12-15`): the CPUs the placement rows
+  count as Zen 5. A guess from clocks (*The machine*).
+- `PROFILE_PLACE=0` skips the unpinned placement runs (for runs that
+  must stay on given CPUs).
+
+T04a has the experiments below. T04b adds the Scheme sampler (E6),
+gdb sampling (E3), `perf record` (E7), the `profile.conclusion` row and
+the conclusion here.
+
+### Rows
+
+Spec context: §10.7 table l. 4554–4564, §11 `-threaded` row l. 4582,
+D39 l. 4906, D119 l. 4986. `<pin>` is `fast`, `slow` or `any`; `<P1>`
+is the first pin set (fast if set). Values are medians over the
+counted runs, min and max next to them. Ratio rows are ratios of
+medians, and their note says whether the two min–max ranges overlap
+(a claim needs them disjoint).
+
+| Rows | Experiment |
+|---|---|
+| `profile.place.{thr4,proc4}-5c-share`, `-smt-pair-share`, `-inproc`, `profile.place.thr4-over-proc4` | E0, unpinned |
+| `profile.cpu.{seq,thr4,proc4}-<pin>-per-compile-cpu`, `-inproc`; `profile.cpu.proc4-<pin>-together`; `profile.cpu.thr4-over-proc4-<pin>[-inproc]`; `profile.cpu.first-compile-ratio`; `profile.mhz.<pin>-min`, `-max` | E0, pinned |
+| `profile.perf.{seq,thr4,proc4}-<pin>-{instructions,cycles,ipc,cache-misses,miss-rate}`, `profile.perf.thr4-over-proc4-<pin>-{instructions,cycles,cache-misses}`, `profile.perf.boot-<pin>-{instructions,cycles}`, `profile.perf.thr4-over-proc4-<pin>-{instructions,cycles}-noboot` | E0b |
+| `profile.nogc.{seq,thr4,proc4}-<P1>[-inproc]`, `profile.nogc.thr4-<P1>-busy`, `profile.nogc.speedup-thr4`, `profile.nogc.thr4-over-proc4` | E1 |
+| `profile.sched.{seq,thr4}-<pin>-{idle,rqwait,stopped-other,rest}` (% of thread wall), `-vol-per-compile`, `-nonvol-per-compile`, `-vol-nongc-per-compile` | E2 |
+| `profile.gc.{seq,thr4,proc1}[-trip64]-{per-collection-real,per-collection-cpu,count,stopped-share}` | E2b |
+| `profile.gc.thr4-own-{inproc,per-collection-real,over-thr4,over-proc4}` | E2c |
+| `profile.gc.speedup-thr4-trip{8,64,256}`, `profile.gc.thr4-over-proc4-trip{8,64,256}`, `profile.gc.thr4-trip256-over-proc4-trip64` | E2d |
+| `profile.ctl.{compute,alloc,intern}-eff4-<pin>`, `-{1,4}-<pin>-per-call-cpu` | E5 |
+| `profile.futex.{seq,thr4,nogc-thr4,ctl-alloc-4,nogc-alloc-4,ctl-intern-4}-calls`, `-calls-per-compile` | E4 |
+| `profile.mem.<setup>-<pin>-rss` (MiB), `-cpu` (whole-process user + sys) | every setup |
+| `profile.runs-off-set`, `profile.failed-runs`, `profile.checks` | all |
+
+H rows as in *Threaded compile*, plus pins, the Zen 5 guess, perf /
+strace / gdb presence, `preserve-ownership`, the default
+`collect-trip-bytes`, and `cores-seen` (no: `sched_getcpu` gave −1,
+so pinning is not verified and every pinned row is n/a).
+
+### The D39 stop
+
+Small mode cannot decide it. At C=6 the 256 MB runs have about 5
+collections (thr4) and 1 per process (proc4): that is nearly GC off,
+and `thr4-over-proc4-trip256` (0.86–0.96 in small runs) is within
+noise of `profile.nogc.thr4-over-proc4` (1.01–1.13), ranges
+overlapping. Small runs of 2–3 rounds move by 15–20%, the size of the
+margin. GC off itself (`profile.nogc.*`, a 1.5 GB trip) is not a
+setting we could keep: it tells the cause, not a fix.
+
+The full run decides, read on 10.4.1 only (10.3.0 alone never stops).
+Conditions: C=40, FUNS=300, `PROFILE_RUNS=5`, `PROFILE_PIN_FAST=0-3`
+(Zen 5), `PROFILE_PIN_SLOW=4-7`, load below about 2 on the pinned
+cores (`-rqwait` note: 0 runs over 5%), `profile.runs-off-set` 0.
+
+- **Stop and ask** only if, on the fast pin,
+  `profile.gc.thr4-over-proc4-trip256` ≤ 1.15 **and**
+  `profile.gc.thr4-trip256-over-proc4-trip64` ≤ 1.15 (the same 64 MB
+  of trip per worker), both "ranges disjoint" (if the ranges overlap:
+  both medians ≤ 1.10 and the slow pin agrees). Also: RSS of
+  `thr4-trip256` (`profile.mem.t256-thr4-fast-rss`) ≤ 512 MB, its
+  whole-process CPU (`profile.mem.t256-thr4-fast-cpu`) quoted next to
+  proc4's, and the thr4 collections in the trip256 row's note ≥ 30,
+  so it is a GC-on result and not GC off again.
+- **Otherwise D39 stands.** The expected wording: "cause: serialized
+  stop-the-world collections of one shared nursery (rows `nogc.*`,
+  `sched.thr4-*-stopped-other`, `gc.*-stopped-share`,
+  `gc.thr4-over-proc4-trip{8,64,256}`); not established: the ~1000
+  non-alloc mutex waits per compile (`futex.*`, T04b E3/E7)".
+
+Other "removable" candidates (`-own`, pinning alone via
+`profile.cpu.thr4-over-proc4-<pin>-inproc`, trip64) read the same way,
+but in small mode they are far off (1.3–2.0).
+
+### Method
+
+- **`prof` mode.** `threads.ss prof MODULE EXPECT UNITS WORKERS
+  COMPILES TRIP UNIT0 OUT WORK SAMPLE OWN`. The same units, timing and
+  `run`/`thread`/`compile` lines as `run` (T03's mode is unchanged), plus
+  a `sched` line per unit and a `gc` line per collection (format in
+  `threads.ss`). `SAMPLE` must be 0 until T04b.
+- **Setups.** `seq` (4 units in the main thread, pinned to the first
+  CPU of the set), `thr4` (4 threads, the 4 CPUs), `proc4` (4
+  processes, child i on CPU i), `proc1` (one such process, first CPU),
+  with the GC variants `t64-*`, `t256-*`, `nogc-*` and `own-thr4`, and
+  the controls `ctl-W-1` (1 unit on 1 forked thread) and `ctl-W-4`.
+  Every round runs every (setup, pin) pair once, in turn, so drift
+  spreads over the rows.
+- **Pinning is checked.** Each compile line has the CPU it ended on
+  (`sched_getcpu`). A counted run with a compile outside its pin set is
+  left out and counted in `profile.runs-off-set`.
+- **E0, placement and CPU.** Unpinned `thr4` and `proc4`: the share of
+  compiles that ended outside `PROFILE_ZEN5` (`-5c-share`), and the
+  share whose SMT sibling (CPU ± nproc/2, from `/proc/cpuinfo` core
+  ids) ran another unit of the same run (`-smt-pair-share`; not checked
+  for overlap in time). Pinned: thread CPU per compile, compiles 1 and
+  up only (compile 0 of a fresh thread is apart:
+  `first-compile-ratio`). `time-thread` is time, not cycles: a slow
+  core costs more ms for the same work, so CPU is compared only under
+  the same pin. `cpu MHz` of the set before and after each run gives
+  `profile.mhz.*`. The sandbox cannot see the governor.
+- **E0b, perf stat.** The pinned `seq`, `thr4` and `proc4` runs run
+  under `perf stat -x, -e cycles:u,instructions:u,cache-misses:u,cache-references:u`
+  (hardware events, user space: paranoid 2 and no `/sys`, so no
+  software events). Whole process: start-up and the boot files count,
+  4 times for `proc4`. `boot` (perf stat of `package.ss info`, pinned
+  to the first CPU) is that start-up alone, and the `-noboot` ratios
+  take it out: (thr4 − 1 boot) / (proc4 − 4 boots). Same instructions
+  with more cycles would be memory or caches; more instructions is
+  extra work (in thr4: the sweepers).
+- **E1, GC off.** `collect-trip-bytes` 1.5e9 and at most 3 compiles per
+  unit (about 0.8 GB allocated in all, RSS to match). The `run` line's
+  collection count must be 0, else the rows are void (n/a).
+- **E2, waiting or working.** Each unit reads `/proc/thread-self/schedstat`
+  (run ns, run-queue wait ns) and `/proc/thread-self/status`
+  (voluntary and involuntary switches) at its start and end; the
+  `sched` line has the differences. Small file reads in the workers,
+  outside the per-compile times. Main wraps the global
+  `collect-request-handler` before the fork: the last thread to reach
+  the rendezvous runs it, under the tc-mutex, with the others stopped
+  (`git show v10.4.1:s/7.ss`, `$collect-rendezvous` l. 1253,
+  `collect-request-handler` l. 1299; csug `smgmt.stex` l. 331). The
+  wrapper records the Chez thread id, the monotonic clock around the
+  old handler and the `time-process` difference (so sweeper threads
+  count). Per unit: idle = wall − thread CPU = rqwait + stopped-other
+  + rest, where stopped-other is the part of the collections run by
+  other threads inside the unit's interval, and rest is what is left:
+  the wait for everyone to reach the rendezvous, mutex waits, page
+  faults. `-vol-nongc-per-compile` takes out one switch per collection
+  run by another thread.
+- **proc4 on one clock.** Each process writes its region's start as
+  an absolute monotonic `t0` line (system-wide clock), so
+  `profile.cpu.proc4-<pin>-together` is the true wall of "4 at once"
+  (last end − first start), and its note counts runs where the 4
+  regions did not all overlap. `-inproc` stays the longest region.
+- **E2b, per collection.** From the `gc` lines: handler wall and
+  process CPU per collection, the count (the note has `sstats`'s, it
+  should match) and the handler wall over the timed region. Source
+  fact: with more than one thread waiting, Chez collects with
+  `S_gc_par`, whose sweepers are separate pthreads; one thread alone
+  takes the nursery-only `S_gc_011` (`git show v10.4.1:c/gcwrapper.c`
+  l. 1320–1340; `c/gc.c` l. 3040–3083, `start_sweeper`). gc-cpu over
+  gc-real then says how many sweepers were busy. In thr4 it is about
+  3× at every trip (small mode: 1.14 / 3.05 ms; 3.2 / 8.3 ms at
+  64 MB): during each stop the threads burn about 3 more cores, which
+  proc4 does not. Hence the `profile.mem.*-cpu` rows next to any wall
+  ratio.
+- **E2c, ownership.** `own-thr4` calls `(thread-preserve-ownership!)`
+  first in each unit (csug `threads.stex` l. 137, the only documented
+  knob of the parallel collector; with it and 2 or more threads, Chez
+  takes `S_gc_par` even when no other thread waits). Bound on both
+  versions (H row).
+- **E2d, trip series.** `seq`, `thr4` and `proc4` at 8 MB (the E0 runs
+  of `<P1>`), 64 MB and 256 MB. 8 MB shared by 4 threads is 2 MB of
+  allocation each between stops; `proc4` gets 8 MB per process. The
+  note has the collection counts: in small mode the 256 MB runs have
+  only a handful, so they are close to GC off.
+- **E5, controls.** Same lines, pseudo-compiles instead of compiles,
+  each with a checksum: `compute`, a fixnum loop of 10⁷ steps, no
+  allocation (core and clock only); `alloc`, 4000 lists of 1000 pairs,
+  about one compile's 64 MB of short-lived data, no symbols (allocator
+  and GC only); `intern`, 8000 fresh names interned twice each, unique
+  per unit and call (the tc-mutex in `c/intern.c`). eff4 = inproc of 1
+  unit on 1 thread / 4 units on 4 threads; ideal 1. A compile with no
+  fresh symbols is not possible (the expander gensyms every binding,
+  `install-library` interns the uid), hence the `intern` control.
+  It shows what a saturated tc-mutex looks like here: eff4 about 0.22
+  and thread CPU per call up from 12 to 44 ms on 4 threads. A blocked
+  pthread mutex costs no thread CPU (`S_mutex_acquire`, c/thread.c
+  l. 388, goes straight to the lock), so the extra CPU is not the wait
+  itself: cache-line bouncing, the lock handoff, symbol-table growth,
+  and the collections the intern runs also have (`S_gc_par` CPU in the
+  collecting thread). Compile shows the opposite: per-compile CPU in
+  thr4 is about 0.9× proc4's under the same pin. That is what speaks
+  against the tc-mutex as the main cause. E3/E7 (T04b) still have to
+  name the lock behind compile's extra futex calls.
+- **E4, futex.** One run each of `seq`, `thr4`, `nogc-thr4`,
+  `ctl-alloc-4`, `nogc-alloc-4` (alloc at the GC-off trip, at most 3
+  pseudo-compiles) and `ctl-intern-4` under `strace -f -c -e
+  trace=futex`, after the timed rounds, on `<P1>`. Counts only: their
+  times and their `sched` lines are never read (ptrace stops inflate
+  the switch counts 5–10×). Chez's mutexes and conditions are pthread
+  ones, so a contended lock or a wait shows here. No floor per
+  collection is assumed: `run_sweeper` (c/gc.c l. 3154–3260) waits and
+  signals per hand-off, so one parallel collection can cost hundreds
+  of calls. Read by subtraction instead, per compile: GC's share =
+  thr4 − nogc-thr4; allocation's = nogc-alloc-4 (the alloc mutex,
+  `S_get_more_room_help`, c/alloc.c l. 513–556, taken at every
+  allocation-area refill); what nogc-thr4 has over that is tc-mutex
+  or dirty-card work, for E3/E7 to name. The reviewer's small run gave
+  about 1460 per compile for nogc-thr4, 400 for nogc alloc, 135 per
+  collection on top in thr4.
+- **Checks.** Every compile is checked as in *Threaded compile*,
+  controls by their checksum; `profile.checks` has the count of the
+  counted and strace runs. A failed run (exit code, timeout, failed
+  check) does not void the rest: its setup's rows are n/a,
+  `profile.failed-runs` names it, the rows are printed, and the exit
+  code is 1.
+- **Noise.** The load average per round is an H row. `-rqwait` says
+  when another process took the CPU: its note counts runs with a unit
+  over 5%.
