@@ -1209,10 +1209,10 @@ no compile-time target, and its Scheme code needs nothing beyond Chez
   run on one capability), pin their versions, and build the suite in
   `bench/`;
 - run step 0 (§2.2) on the suite and derive every phase's time budget;
-- pin the Chez version (§8.8; done: 10.4.1, D179) and
-  redo this document's Chez
-  measurements on it, with a profile of the threaded-compile
-  measurement of §10.7 to find why it scales poorly (D119).
+- pin the Chez version (§8.8; done: 10.4.1, D179) and redo this
+  document's Chez measurements on it, with a profile of the
+  threaded-compile measurement of §10.7 to find why it scales poorly
+  (D119).
 
 The plan's choices are D177 (Chez version, group candidates,
 dependencies) and D178 (protocol details).
@@ -3924,7 +3924,8 @@ Measured on Chez 10.3, `optimize-level 3`, 10⁸ calls:
 - **`-threaded` (M12)**: one scheduler per OS thread (capability),
   CAS-based blackholing, `atomicModifyMutVar2#` with CAS, fine-grained
   STM, safe FFI calls releasing the capability. The pinned Chez
-  (10.4.1, §8.8) is a threaded build, with `fork-thread`, `box-cas!`, `vector-cas!`.
+  (10.4.1, §8.8) is a threaded build, with `fork-thread`, `box-cas!`,
+  `vector-cas!`.
 - **`-threaded` is a link-time choice, as in GHC** (D77): generated
   code is identical in both modes and only the runtime library
   differs, so libraries are compiled once (static way only, M8) and
@@ -4102,8 +4103,8 @@ pinned Chez**, prebuilt per platform (the `scheme` binary, boot files,
 §9.1). Fallback for platforms without a prebuilt Chez: the installer
 builds the pinned version from the upstream tarball into a private
 prefix (179 s on 24 cores for 10.3.0, to be measured again on 10.4.1
-in P/S07; needs a C compiler, ncurses and the X11 headers). A system Chez of exactly
-the pinned version may be used instead.
+in P/S07; needs a C compiler, ncurses and the X11 headers). A system
+Chez of exactly the pinned version may be used instead.
 
 ### 8.9 RTS options and statistics
 

@@ -44,12 +44,13 @@ jobs:
 
       # The pinned Chez (tools/chez-version), built from the release
       # tarball by tools/install-chez.sh (sha256 checked). Not Fedora's
-      # chez-scheme (10.3.0). Cached by the pin files and Fedora release.
+      # chez-scheme (10.3.0). Cached by the pin files, install-chez.sh
+      # and the Fedora release.
       # Build deps (gcc, make, ncurses-devel, libX11-devel, curl, tar,
       # gzip) are in Install tools.
       - name: Chez version
         id: chezv
-        run: echo "prefix=/opt/chez-$(cat tools/chez-version)" >> "$GITHUB_OUTPUT"
+        run: echo "prefix=/opt/chez-$(tr -d ' \t\r\n' < tools/chez-version)" >> "$GITHUB_OUTPUT"
 
       - name: Restore Chez
         id: chez
@@ -60,7 +61,7 @@ jobs:
 
       - name: Build Chez
         if: steps.chez.outputs.cache-hit != 'true'
-        run: tools/install-chez.sh "$(cat tools/chez-version)" "${{ steps.chezv.outputs.prefix }}"
+        run: tools/install-chez.sh "$(tr -d ' \t\r\n' < tools/chez-version)" "${{ steps.chezv.outputs.prefix }}"
 
       - name: Save Chez
         if: steps.chez.outputs.cache-hit != 'true'
@@ -72,7 +73,7 @@ jobs:
       - name: Check Chez
         run: |
           "${{ steps.chezv.outputs.prefix }}/bin/scheme" --version
-          test "$("${{ steps.chezv.outputs.prefix }}/bin/scheme" --version 2>&1)" = "$(cat tools/chez-version)"
+          test "$("${{ steps.chezv.outputs.prefix }}/bin/scheme" --version 2>&1)" = "$(tr -d ' \t\r\n' < tools/chez-version)"
 
       - name: Clone YCHR
         run: |

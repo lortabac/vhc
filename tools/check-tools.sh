@@ -23,6 +23,7 @@ fi
 
 # Chez: exactly the version in tools/chez-version (tools/install-chez.sh).
 chez_v=
+chez_kind=
 if [ -z "$chez_pin" ]; then
   echo "error: no Chez version: put one in tools/chez-version" >&2
   bad=1
@@ -35,6 +36,16 @@ else
   if [ "$chez_v" != "$chez_pin" ]; then
     echo "error: $SCHEME is Chez $chez_v, need $chez_pin: set SCHEME" >&2
     bad=1
+  else
+    # Machine type and threads: a build of another kind wipes build/.
+    chez_kind=$(timeout 30 "$SCHEME" --script "$here/chez-probe.ss" 2>/dev/null)
+    case $chez_kind in
+      *' threaded') ;;
+      *)
+        echo "error: $SCHEME is not a threaded Chez: rebuild with --threads" >&2
+        bad=1
+        ;;
+    esac
   fi
 fi
 if ! command -v "$YCHR" >/dev/null 2>&1; then
@@ -93,7 +104,7 @@ fi
 
 head=$(git -C "$YCHR_DIR" rev-parse HEAD 2>/dev/null)
 if [ "${1:-}" = "--stamp" ]; then
-  echo "chez: $chez_v"
+  echo "chez: $chez_v $chez_kind"
   echo "ychr: $(command -v "$YCHR")"
   echo "ychr dir: $YCHR_DIR"
   echo "ychr head: $head"
@@ -102,7 +113,7 @@ if [ "${1:-}" = "--stamp" ]; then
   exit 0
 fi
 
-echo "chez: $chez_v ($(command -v "$SCHEME"))"
+echo "chez: $chez_v $chez_kind ($(command -v "$SCHEME"))"
 echo "ychr: $(command -v "$YCHR")"
 echo "ghc: $ghc_v ($(command -v "$GHC"))"
 echo "cabal: $cabal_v ($(command -v "$CABAL"))"

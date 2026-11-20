@@ -16,8 +16,9 @@ under `timeout`: piping forms into the REPL can loop on a broken pipe.
 - `list`: one line per export, `LIB NAME KIND MASK`, tab separated and
   sorted. LIB is `(chezscheme)`, `(scheme)`, `(chezscheme csv7)`,
   `(scheme csv7)` or an `(rnrs …)` library; KIND is proc or syntax
-  (`value` for a non-procedure, which does not happen today); MASK is `procedure-arity-mask`. Two
-  header lines give the version and the `(scheme-environment)` count.
+  (`value` for a non-procedure, which does not happen today); MASK is
+  `procedure-arity-mask`. Two header lines give the version and the
+  `(scheme-environment)` count.
 - `check`: the table names are exported, the counts of every signature
   are accepted by the arity mask, and every `r6rs:X` twin of a table name
   is in the table. It prints the number of table names and of `r6rs:`

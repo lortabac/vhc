@@ -86,7 +86,14 @@
                  " CABAL=" (fake-cabal! "cabal-good2" "3.16.1.0")))
 (define chez-pin (car (split-lines (slurp "tools/chez-version"))))
 (define old-scheme (fake-tool! "scheme-old" "echo 10.3.0"))
-(define pin-scheme (fake-tool! "scheme-pin" (string-append "echo " chez-pin)))
+(define pin-scheme
+  (fake-tool! "scheme-pin"
+              (string-append "case $1 in --version) echo " chez-pin
+                             " ;; *) echo 'ta6le threaded' ;; esac")))
+(define single-scheme
+  (fake-tool! "scheme-single"
+              (string-append "case $1 in --version) echo " chez-pin
+                             " ;; *) echo 'ta6le unthreaded' ;; esac")))
 
 (check! "old Chez fails"
         (failed-with? (string-append good-tools " SCHEME=" old-scheme)
@@ -98,6 +105,9 @@
           (and (not (= 0 status))
                (contains? err (string-append "is Chez 10.3.0, need " chez-pin
                                              ": set SCHEME")))))
+(check! "unthreaded Chez fails"
+        (failed-with? (string-append good-tools " SCHEME=" single-scheme)
+                      "is not a threaded Chez: rebuild with --threads"))
 (let-values ([(status err)
               (run-tools (string-append good-tools " SCHEME=" pin-scheme))])
   (check-equal! "pinned Chez exits 0" 0 status))
@@ -106,7 +116,7 @@
                                           " sh tools/check-tools.sh --stamp"))])
   (check-equal! "stamp exits 0" 0 status)
   (check! "stamp has the Chez version"
-          (contains? out (string-append "chez: " chez-pin))))
+          (contains? out (string-append "chez: " chez-pin " ta6le threaded"))))
 
 ;;; tools/install-chez.sh (never for real: it downloads)
 
