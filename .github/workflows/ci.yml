@@ -2,7 +2,8 @@
 # every pull request. ychr is built from source at the pinned commit
 # (tools/ychr-commit) with Fedora's GHC, cached by that commit. The VHC
 # plugin needs GHC 9.14.1 and cabal 3.16, installed with a pinned ghcup (cached
-# by version). ghcup is not put on PATH: make gets GHC and CABAL.
+# by version). ghcup is not put on PATH: make gets GHC and CABAL. The
+# pinned Chez is built by tools/install-chez.sh and cached.
 name: ci
 on:
   push:
@@ -32,7 +33,7 @@ jobs:
       - name: Install tools
         run: >-
           dnf -y install git make findutils diffutils coreutils gawk sed grep
-          tar gzip zstd chez-scheme ghc cabal-install gcc gmp-devel zlib-devel
+          tar gzip zstd libX11-devel ghc cabal-install gcc gmp-devel zlib-devel
           curl xz perl which gcc-c++ ncurses-devel libffi-devel bzip2 time
 
       - uses: actions/checkout@v5
@@ -40,6 +41,39 @@ jobs:
       - name: YCHR commit
         id: pin
         run: echo "commit=$(cat tools/ychr-commit)" >> "$GITHUB_OUTPUT"
+
+      # The pinned Chez (tools/chez-version), built from the release
+      # tarball by tools/install-chez.sh (sha256 checked). Not Fedora's
+      # chez-scheme (10.3.0). Cached by the pin files, install-chez.sh
+      # and the Fedora release.
+      # Build deps (gcc, make, ncurses-devel, libX11-devel, curl, tar,
+      # gzip) are in Install tools.
+      - name: Chez version
+        id: chezv
+        run: echo "prefix=/opt/chez-$(tr -d ' \t\r\n' < tools/chez-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Chez
+        id: chez
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.chezv.outputs.prefix }}
+          key: chez-fedora43-${{ hashFiles('tools/chez-version', 'tools/chez-sha256', 'tools/install-chez.sh') }}
+
+      - name: Build Chez
+        if: steps.chez.outputs.cache-hit != 'true'
+        run: tools/install-chez.sh "$(tr -d ' \t\r\n' < tools/chez-version)" "${{ steps.chezv.outputs.prefix }}"
+
+      - name: Save Chez
+        if: steps.chez.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.chezv.outputs.prefix }}
+          key: chez-fedora43-${{ hashFiles('tools/chez-version', 'tools/chez-sha256', 'tools/install-chez.sh') }}
+
+      - name: Check Chez
+        run: |
+          "${{ steps.chezv.outputs.prefix }}/bin/scheme" --version
+          test "$("${{ steps.chezv.outputs.prefix }}/bin/scheme" --version 2>&1)" = "$(tr -d ' \t\r\n' < tools/chez-version)"
 
       - name: Clone YCHR
         run: |
@@ -130,5 +164,6 @@ jobs:
       - name: make ci
         run: >-
           make ci YCHR_DIR="$YCHR_DIR"
+          SCHEME="${{ steps.chezv.outputs.prefix }}/bin/scheme"
           GHC="/opt/.ghcup/bin/ghc-$GHC_VERSION"
           CABAL=/opt/.ghcup/bin/cabal

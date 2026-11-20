@@ -1,4 +1,4 @@
-;;; tools/check-tools.sh reports bad setups.
+;;; tools/check-tools.sh and tools/install-chez.sh refuse bad setups.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 ;; Runs check-tools.sh with the given env assignments. Returns the exit
@@ -78,3 +78,67 @@
               (run-tools (string-append "GHC=" (fake-ghc! "ghc-good" "9.14.1" good-info)
                                         " CABAL=" (fake-cabal! "cabal-new" "4.0.0.0")))])
   (check-equal! "good fake GHC and cabal 4.0 exit 0" 0 status))
+
+;;; Chez version
+
+(define good-tools
+  (string-append "GHC=" (fake-ghc! "ghc-good2" "9.14.1" good-info)
+                 " CABAL=" (fake-cabal! "cabal-good2" "3.16.1.0")))
+(define chez-pin (car (split-lines (slurp "tools/chez-version"))))
+(define old-scheme (fake-tool! "scheme-old" "echo 10.3.0"))
+(define pin-scheme
+  (fake-tool! "scheme-pin"
+              (string-append "case $1 in --version) echo " chez-pin
+                             " ;; *) echo 'ta6le threaded' ;; esac")))
+(define single-scheme
+  (fake-tool! "scheme-single"
+              (string-append "case $1 in --version) echo " chez-pin
+                             " ;; *) echo 'ta6le unthreaded' ;; esac")))
+
+(check! "old Chez fails"
+        (failed-with? (string-append good-tools " SCHEME=" old-scheme)
+                      (string-append "is Chez 10.3.0, need " chez-pin ": set SCHEME")))
+(let-values ([(status out err)
+              (run-capture (string-append good-tools " SCHEME=" old-scheme
+                                          " sh tools/check-tools.sh --stamp"))])
+  (check! "old Chez fails with --stamp"
+          (and (not (= 0 status))
+               (contains? err (string-append "is Chez 10.3.0, need " chez-pin
+                                             ": set SCHEME")))))
+(check! "unthreaded Chez fails"
+        (failed-with? (string-append good-tools " SCHEME=" single-scheme)
+                      "is not a threaded Chez: rebuild with --threads"))
+(let-values ([(status err)
+              (run-tools (string-append good-tools " SCHEME=" pin-scheme))])
+  (check-equal! "pinned Chez exits 0" 0 status))
+(let-values ([(status out err)
+              (run-capture (string-append good-tools " SCHEME=" pin-scheme
+                                          " sh tools/check-tools.sh --stamp"))])
+  (check-equal! "stamp exits 0" 0 status)
+  (check! "stamp has the Chez version"
+          (contains? out (string-append "chez: " chez-pin " ta6le threaded"))))
+
+;;; tools/install-chez.sh (never for real: it downloads)
+
+;; Runs install-chez.sh with args. Returns status, stdout, stderr.
+(define (run-install args)
+  (run-capture (string-append "sh tools/install-chez.sh " args)))
+
+(let-values ([(status out err)
+              (run-install (string-append chez-pin " /opt/x --dry-run"))])
+  (check-equal! "dry run exits 0" 0 status)
+  (check! "dry run shows the configure line"
+          (contains? out "./configure --threads --installprefix='/opt/x'"))
+  (check! "dry run shows the url"
+          (contains? out (string-append "v" chez-pin "/csv" chez-pin ".tar.gz")))
+  (check! "dry run shows the pin"
+          (contains? out (car (split-lines (slurp "tools/chez-sha256"))))))
+(let-values ([(status out err) (run-install "10.3.0 /opt/x --dry-run")])
+  (check! "wrong version refused"
+          (and (= 1 status) (contains? err "tools/chez-version says"))))
+(let-values ([(status out err)
+              (run-install (string-append chez-pin " rel/dir --dry-run"))])
+  (check! "relative prefix refused"
+          (and (= 1 status) (contains? err "must be absolute"))))
+(let-values ([(status out err) (run-install chez-pin)])
+  (check-equal! "missing prefix is a usage error" 2 status))
