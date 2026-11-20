@@ -377,6 +377,65 @@
 (inputs! sums)
 (check-equal! "digest: back" digest (output digest-cmd))
 
+;;; The runner's check (bench-import.sh check, from bench-suite.sh).
+
+;; Runs bench-suite.sh list a. Returns status, stdout and stderr.
+(define (list-a extra)
+  (run-capture (string-append env " " extra " sh tools/bench-suite.sh list a")))
+
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, fresh: status 0" 0 status)
+  (check-equal! "list a, fresh: programs" "p1\np2\np5\n" out))
+(put! (string-append inputs "/programs.tsv")
+      (string-append programs "p6\tx\tnorm\t-\t-\t-\n"))
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, stale: status 2" 2 status)
+  (check! "list a, stale: message"
+          (contains? err "/a is stale: make bench-import GROUP=a")))
+(inputs! sums)
+(setup! (string-append "mv " root "/a " work "/a-away"))
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, missing: status 2" 2 status)
+  (check! "list a, missing: message"
+          (contains? err "/a is missing: make bench-import GROUP=a")))
+(setup! (string-append "mv " work "/a-away " root "/a"))
+(setup! (string-append "mv " root "/a/.import " work "/marker"))
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, no marker: status 2" 2 status)
+  (check! "list a, no marker: message"
+          (contains? err "/a was not made by bench-import: remove it, then make")))
+(setup! (string-append "mv " work "/marker " root "/a/.import"))
+(let-values ([(status out err) (list-a (string-append "BENCH_ROOT=" work "/empty"))])
+  (check-equal! "list a, no bench/nofib/commit: status 0" 0 status))
+(let-values ([(status out err) (bench-import "" "check b")])
+  (check-equal! "check b: status 0" 0 status))
+(let-values ([(status out err) (bench-import "" "check a")])
+  (check-equal! "check a, fresh: status 0" 0 status))
+
+(setup! (string-append "cp " root "/a/.import " work "/marker && sed -i"
+                       " 's/^sums checked$/sums unchecked/' " root "/a/.import"))
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, unchecked: status 2" 2 status)
+  (check! "list a, unchecked: message"
+          (contains? err "/a was imported unchecked: make bench-import GROUP=a")))
+(setup! (string-append "mv " work "/marker " root "/a/.import"))
+
+(setup! (string-append "mv " root "/a " root "/a-real && ln -s a-real " root "/a"))
+(let-values ([(status out err) (list-a "")])
+  (check-equal! "list a, symlink: status 2" 2 status)
+  (check! "list a, symlink: message" (contains? err "/a was not made by bench-import")))
+(setup! (string-append "rm " root "/a && mv " root "/a-real " root "/a"))
+
+;; report reads only group files: no check, so its own error.
+(setup! (string-append "mv " root "/a " work "/a-away"))
+(let-values ([(status out err)
+              (run-capture (string-append env " BENCH_OUT=" work "/out"
+                                          " sh tools/bench-suite.sh report a"))])
+  (check-equal! "report a, no bench/a: status 2" 2 status)
+  (check! "report a: no check" (not (contains? err "is missing")))
+  (check! "report a: its own error" (contains? err "no group file")))
+(setup! (string-append "mv " work "/a-away " root "/a"))
+
 ;; A copy of the tools: the digest covers them too.
 (define copy (string-append work "/copy"))
 (setup! (string-append "mkdir -p " copy "/tools && cp tools/bench-import.sh"

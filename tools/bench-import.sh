@@ -6,6 +6,11 @@
 #                 sums check (to make expected.tsv the first time)
 #   sums GROUP    expected.tsv's lines for the current bench/GROUP
 #   digest GROUP  the digest that bench/GROUP/.import must have
+#   check GROUP   for bench-suite.sh: exit 0 if GROUP is not imported
+#                 or there is no bench/nofib/commit (before T04), else
+#                 exit 2 with a hint if bench/GROUP is missing, not
+#                 made by bench-import, stale (another digest) or
+#                 imported --unchecked
 # Only group a is imported.
 # Environment:
 #   NOFIB_DIR        the nofib checkout (deps/nofib). Read with git
@@ -36,7 +41,7 @@ die() {
 }
 
 tab=$(printf '\t')
-usage="usage: bench-import.sh import|sums|digest GROUP [--unchecked]"
+usage="usage: bench-import.sh import|sums|digest|check GROUP [--unchecked]"
 [ $# -ge 2 ] || die "$usage"
 verb=$1
 group=$2
@@ -44,9 +49,13 @@ shift 2
 checked=checked
 case $verb/$* in
   import/--unchecked) checked=unchecked ;;
-  import/|sums/|digest/) ;;
+  import/|sums/|digest/|check/) ;;
   *) die "$usage" ;;
 esac
+# check: only group a, and only once bench/nofib has its commit.
+if [ "$verb" = check ]; then
+  [ "$group" = a ] && [ -f "${BENCH_ROOT:-bench}/nofib/commit" ] || exit 0
+fi
 [ -n "$group" ] || die "GROUP is needed (a)"
 [ "$group" = a ] || die "nothing to import for group $group"
 
@@ -120,6 +129,19 @@ case $verb in
   digest)
     read_commit "$nofib"
     digest_of "$nofib"
+    exit 0 ;;
+  check)
+    hint="make bench-import GROUP=$group"
+    [ -e "$dest" ] || [ -L "$dest" ] || die "$dest is missing: $hint"
+    if [ -L "$dest" ] || [ ! -f "$dest/.import" ]; then
+      die "$dest was not made by bench-import: remove it, then $hint"
+    fi
+    read_commit "$nofib"
+    [ "$(sed -n 's/^digest //p' "$dest/.import")" = "$(digest_of "$nofib")" ] ||
+      die "$dest is stale: $hint"
+    # --unchecked is for making expected.tsv, not for runs.
+    ! grep -qx 'sums unchecked' "$dest/.import" ||
+      die "$dest was imported unchecked: $hint"
     exit 0 ;;
 esac
 
