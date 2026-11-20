@@ -382,6 +382,24 @@
                       (string-append original "/expected/slow/stdout"))))
 (setup! (string-append "cp " original "/args " hello "/args"))
 
+;;; stdin.<mode>: slow reads stdin.slow, norm still reads stdin.
+;;; hello counts the words of its input.
+
+(write-file! (string-append hello "/stdin.slow") "zebra\n")
+(setup! (string-append "rm -r " hello "/expected"))
+(let-values ([(status out err) (bench-suite "BENCH_MODE=slow" "record smoke hello")])
+  (check-equal! "stdin.slow record: status 0" 0 status)
+  (let ([text (slurp-or-empty (string-append hello "/expected/slow/stdout"))])
+    (check! "stdin.slow: slow reads it" (contains? text "\nzebra 1\n"))
+    (check! "stdin.slow: not stdin" (not (contains? text "\nthe ")))))
+(let-values ([(status out err) (bench-suite "" "record smoke hello")])
+  (check-equal! "stdin.slow, norm record: status 0" 0 status)
+  (check! "stdin.slow: norm reads stdin"
+          (same-file? (string-append hello "/expected/norm/stdout")
+                      (string-append original "/expected/norm/stdout"))))
+(setup! (string-append "rm " hello "/stdin.slow"))
+(restore-expected!)
+
 ;;; BENCH_JOBS: each build is timed with -jN too
 
 (let-values ([(status out err) (bench-suite "BENCH_JOBS=2" "build smoke hello")])

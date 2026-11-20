@@ -627,8 +627,13 @@ run_once() {
   rd=$bd/run
   mkdir -p "$rd" || { fail "$prog" "cannot make $rd"; return 1; }
   rm -f "${rd:?}/time" "$rd/stats" "$rd/stdout" "$rd/stderr"
+  # stdin.<mode>, else stdin, else nothing (nofib's rule).
   in=/dev/null
-  [ ! -f "$pdir/stdin" ] || in=$pdir/stdin
+  if [ -f "$pdir/stdin.$mode" ]; then
+    in=$pdir/stdin.$mode
+  elif [ -f "$pdir/stdin" ]; then
+    in=$pdir/stdin
+  fi
   (cd "$pdir" && timed "$rd/time" $BENCH_RUN_PREFIX "$bd/$prog" "+RTS" "-s$rd/stats" \
      -RTS $args < "$in" > "$rd/stdout" 2> "$rd/stderr")
   st=$?

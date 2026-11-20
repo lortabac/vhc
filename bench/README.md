@@ -27,6 +27,7 @@ A program dir `bench/<group>/<prog>/` holds:
 | `hc-opts` | optional: more compiler flags, split on white space |
 | `args` | one line per mode: the mode (`norm` or `slow`), then the program's arguments, split on white space. The first line is the measured mode |
 | `stdin` | optional: the program's standard input |
+| `stdin.<mode>` | optional: the standard input in that mode, instead of `stdin` |
 | `expected/<mode>/stdout` | the output of GHC's build in that mode (bytes) |
 | `expected/<mode>/exit` | its exit code, a number on one line |
 | `expected/<mode>/stderr` | optional: without it, stderr must be empty |
@@ -116,11 +117,11 @@ commands run in the program's dir, as
 (time outside, so the timeout's KILL reaches a program that ignores
 TERM), with `LC_ALL=C.UTF-8` and
 without `GHCRTS`. The user's locale and RTS flags change neither the
-output nor the times. Without a `stdin` file the input is
-`/dev/null`. The mode is `BENCH_MODE`, or if empty the program's
-measured mode. Each run is one warm-up, not counted, then
-`BENCH_RUNS` runs. Every run is checked, the warm-up too. A run
-passes if:
+output nor the times. The input is `stdin.<mode>` if there is one,
+else `stdin`, else `/dev/null` (nofib's rule). The mode is
+`BENCH_MODE`, or if empty the program's measured mode. Each run is
+one warm-up, not counted, then `BENCH_RUNS` runs. Every run is
+checked, the warm-up too. A run passes if:
 
 - its stdout bytes equal `expected/<mode>/stdout`;
 - its exit code equals `expected/<mode>/exit`;
@@ -275,7 +276,8 @@ come from the human's runs on the reference machine, in
 ## Adding a program
 
 1. Make `bench/<group>/<prog>/` with the sources and `SOURCE`.
-2. Write `args`, and `stdin` if it reads input.
+2. Write `args`, and `stdin` if it reads input (`stdin.<mode>` if a
+   mode reads another input).
    A cabal project: `cabal.project` and its packages, the workload
    executable named `<prog>`. No `source-repository-package` (cabal
    clones it into the build dir, which each build removes; the runner
