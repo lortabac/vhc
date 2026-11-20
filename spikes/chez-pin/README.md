@@ -511,3 +511,250 @@ the steps that run gcc and the vfasl are the noisiest here. Sizes match
 on both versions to within that run-to-run noise. 20 × 300 is 0.73 MB, so
 200 × 300 should be about 7.3 MB (in the `check.size` range). The dev
 start-up has a 38–40 ms floor: `--script` loads the whole `scheme.boot`.
+
+## Threaded compile (§10.7, §9.1)
+
+`threads.ss` runs units of compile work in one process, in the main
+thread or on forked threads; `threads.sh` runs every setup of the
+§10.7 table as fresh processes:
+
+    timeout 1800 sh spikes/chez-pin/threads.sh SCHEME [SCRATCH [COMPILES [FUNS]]]
+
+Default 40 compiles per unit, 300 functions (the spec's): about 3–5 min
+per binary (a Long run). `COMPILES=2` is the small mode (about 12 s).
+Everything goes to `SCRATCH/threads/VERSION` (removed first): the
+module in `gen/`, every run's output in `raw/<setup>.<round>[.<proc>]`
+(round 0 is the warm-up), the per-row values in `log/`. stdout is TSV
+as in *Micro-benchmarks*: `H` rows (chez, date, binary, threaded, cpu,
+funs, compiles, units, runs, nproc, load-start, `load-round-N` before
+each round, load-end), then the rows. Exit 1 is a failed check or run, exit 2 a bad setup.
+
+- `THREADS_RUNS` (default 5): counted rounds, after one warm-up round.
+- `THREADS_CPUS=LIST` runs every child under `taskset -c LIST`, the
+  same for every setup. Off by default. See *The machine* below for
+  which CPUs to give it.
+- `MICRO_CPU` is ignored (the `H cpu` row says so): one CPU would make
+  the table meaningless. Ignored rather than refused, so `run-all.sh`
+  can still export it.
+
+### Rows
+
+Each setup X has these rows (median, min, max over the counted runs):
+
+| Row | What |
+|---|---|
+| `threads.X` | whole-process wall (`/usr/bin/time %e`), s: the main value |
+| `-inproc` | the timed region inside `threads.ss`, s |
+| `-cpu` | user + sys (`/usr/bin/time`) |
+| `-pcpu` | `time-process` difference over the region |
+| `-rss` | max RSS, KiB |
+| `-gc-count`, `-gc-cpu`, `-gc-real` | `sstats` differences over the region |
+| `-gc-share` | gc-real / inproc, % |
+| `-alloc` | MB allocated in the region: about the same in every setup, more means extra work |
+| `-live` | heap after a full collect (`collect-maximum-generation`) at the end, MB |
+| `-busy` | threaded setups only: mean over the threads of thread CPU / thread wall, % (T04's candidate (0); GC counts in it, see *Method*) |
+
+| Setup | Spec | Old value (10.3) |
+|---|---|---|
+| `seq`: 4 units in the main thread | §10.7 l. 4558 | 11.9 s |
+| `seq-fork`: 4 units in a row on one forked thread | — (added) | — |
+| `thr4`: 4 units on 4 threads | l. 4559 | 7.2 s |
+| `seq-trip64`: as `seq`, `collect-trip-bytes` 64 MB | l. 4560 | 10.3 s |
+| `thr4-trip64` | l. 4561 | 5.1 s |
+| `proc4`: 4 processes of 1 unit, started together | l. 4562 | 3.4 s |
+| `proc1`: one such process | l. 4562 | 3.1 s |
+| `weak-1`, `weak-2`, `weak-8`: N units on N threads | — (for T04) | — |
+
+`proc4` sums its GC rows, `-pcpu`, `-alloc`, `-live` and `-rss` over
+the 4 processes (`-rss-max` is the largest); `-inproc` is the longest
+of the 4 regions and `-gc-share` is the sum of gc-real over the sum of
+the regions. `threads.weak-4` is `threads.thr4` (the same runs, not run
+twice).
+
+Ratio rows, from the medians of the main values (unit `x`):
+
+| Row | Spec | Old value |
+|---|---|---|
+| `threads.speedup-thr4` = seq / thr4 | §10.7, D39 l. 4906 | 1.65 (11.9 / 7.2) |
+| `threads.speedup-thr4-fork` = seq-fork / thr4 | — | — |
+| `threads.speedup-thr4-trip64` = seq-trip64 / thr4-trip64 | same | 2.0 (10.3 / 5.1) |
+| `threads.speedup-proc4` = seq / proc4 | same | ≈ 3.5 (11.9 / 3.4) |
+| `threads.trip-saving` = 1 − seq-trip64 / seq, % | §9.1 l. 4228 | 13% (1 − 10.3 / 11.9) |
+| `threads.weak-eff-N` = weak-1 / weak-N | — | ideal 1 |
+
+`threads.checks` is pass or fail, with the number of checked compiles
+of the counted runs in the runs column (the warm-up's are checked too,
+through the exit code). D119 l. 4986 and §11's `-threaded` row
+l. 4582 are context: T04 reads these rows.
+
+### Method
+
+- **The unit.** `gen-program.ss 0 FUNS DIR` writes `module.ss` (one
+  `(synth module)` library form) and `module.expect`. Unit U is the
+  form with only the name changed, to `(synth mU)`, compiled COMPILES
+  times with `(compile form (interaction-environment))`, under the same
+  name. Each compile replaces the library of the one before: checked on
+  both versions (a library compiled again under the same name, already
+  invoked, gives the new code, no error). Units running at the same
+  time never share a name (`install-library` would race on the uid).
+- **Replaced libraries are kept.** The live heap after a full collect
+  grows by about 0.21 MB per compile, the same in `seq` and `thr4` and
+  on both versions (4 units: 18.4 MB at COMPILES 2, 25.2 at 10, 33.7
+  at 20, on 10.3.0; 10.4.1 is 0.2 MB higher). Likely the old
+  descriptor, kept on the interned uid's property list (syntax.ss).
+  So memory grows with COMPILES (at 40 about 50 MB live, an
+  extrapolation), but by the same amount in every in-process setup:
+  it is not a bias between them. The processes hold only their own
+  unit's.
+- **Settings**, set inside each thread with `parameterize` and checked:
+  `optimize-level 3`, no inspector information, no procedure source
+  information. `collect-trip-bytes` is global: set in main before the
+  fork.
+- **The check.** After each compile, in the same thread (csug: compiled
+  code runs only in the thread that made it, or its children),
+  `(fE 7)` is called through `(import (only (synth mU) fE))` and
+  compared with `module.expect`. A mismatch or an exception (caught in
+  the worker and stored, since a thread that dies with an exception is
+  not safe to rely on) makes the run exit 1. The check's time is summed
+  apart: 0.1–0.4% of the compile time in small mode.
+- **The run.** A full collect, then `statistics`, `time-process` and the
+  monotonic clock; the units run (main thread or forked, no barrier:
+  the start offsets are recorded); after the last join the same three
+  again, then a full collect and `bytes-allocated` as the live heap. Workers
+  do no I/O: main writes everything after the joins.
+- **Timing.** Every run is a fresh process under `timeout 600
+  /usr/bin/time`. One warm-up round, then the counted rounds; in each
+  round every setup runs once in a fixed order, so drift is spread over
+  the rows. `proc4` is one `sh -c` under an outer `/usr/bin/time` (wall
+  and the children's user + sys), with its own `/usr/bin/time` per
+  child (for RSS) and a `wait` per PID (no lost exit code).
+- **Whole process is the main value**, since it is the only reading
+  `proc4` and `proc1` have. `-inproc` is the other reading. Which one
+  the old in-process rows used is not known.
+- **Main thread or forked thread.** `seq` runs in the main thread, the
+  threaded setups on forked threads, and a forked thread is slower on
+  its own: one compile takes about 17 / 16 ms in `seq` and 24 / 21 ms
+  in `seq-fork` (10.3.0 / 10.4.1, small mode). So `speedup-thr4` mixes
+  that with the scaling; `speedup-thr4-fork` compares like with like.
+  `weak-eff-N` uses `weak-1` (forked) as its base, so it is clean.
+- **CPU.** `sstats-cpu` is `time-thread`, the calling thread only: in
+  main, blocked in `thread-join`, it is about 0. So `-pcpu` uses
+  `time-process`. GC count, CPU and real time are process-wide.
+  gc-cpu is a `time-process` difference, so it counts every sweeper
+  thread. **gc-real is the wall time of the collection only: it leaves
+  out the time threads take to reach the rendezvous.** T04 has to
+  measure that itself.
+- `-busy` uses each thread's `time-thread` difference over its own
+  start-to-end wall. It is not a clean "waiting or working" test: GC
+  sweeping done by a thread counts as work, and the time it is stopped
+  for a collection counts as idle. In `thr4` gc-share is about 55% and
+  busy about 50%, so much of the idle time may be GC stops. T04 must
+  take GC out first.
+- **Per-compile thread CPU doubles on 4 threads**: about 38–40 ms in
+  `thr4` against 16–17 ms in `seq` (and a wall of about 73–75 ms).
+  Since `-alloc` is the same, that extra CPU is not extra allocation.
+- **Raw data for T04**, per run in `raw/`: a `run` line (the summary),
+  a `thread` line per unit (start and end from the run's start, thread
+  CPU, compile and check wall sums, Linux TID from `gettid`, or −1 if
+  libc has none, checks), and a `compile` line per call (start, end,
+  thread CPU, the CPU number from `sched_getcpu` at its end, or −1).
+  Not in the TSV. The load average before each round is an H row. `threads.ss` keeps the workload, the
+  timing and the writing apart, so T04 can add modes.
+- **Noise.** Not pinned by default, and the machine mixes core types
+  (below). The same 1-unit process can take about 15 ms per compile in
+  one run and 25 ms in another (10.4.1 `proc1`, here and in the T03
+  review): about 1.6×, as large as the 1.65× being measured. With few
+  rounds the medians can flip: two small runs gave `trip-saving` 10.5%
+  and −5.9% on 10.4.1. Hence 5 rounds by default, the load per round
+  and the CPU number per compile.
+
+### The machine
+
+AMD Ryzen AI 9 HX 370: 12 cores, 4 Zen 5 and 8 Zen 5c, with SMT: 24
+hardware threads, not 24 cores (the spec's "24 cores" is fixed in T07).
+The 4 threads of `thr4` can land on SMT siblings or on 5c cores.
+
+The sandbox hides `/sys`, so `lscpu -e` fails here. `/proc/cpuinfo`
+gives core ids 0–3 and 8–15; CPUs N and N + 12 share a core. Core ids
+0–3 (CPUs 0–3, siblings 12–15) ran at about 4.9 GHz and the others
+at 2.35 GHz at most, so 0–3 are likely the Zen 5 cores. That is a
+guess from the current clocks. To check, on the host: `lscpu -e`
+(Zen 5 has the higher MAXMHZ, about 5.1 GHz against 3.3 GHz; the
+CORE column gives the siblings). Then `THREADS_CPUS=0-3` pins every
+child to 4 separate Zen 5 cores. It stays unset by default; whether
+the reference run pins is the human's call (with T01's question).
+
+### Reconstruction of the old numbers
+
+The 2026-11-09 scripts are lost. The denominators above are read from
+the table: 2.0× is against sequential at 64 MB (the table gives that
+row 1×), not against 11.9 s (that would be 2.33×). The old table was not
+pinned to one CPU (4 processes could not reach 3.5× then), unlike
+`docs/feasibility-check.md` §1.4's benchmarks.
+
+What is not known about the old method:
+
+- the shape of the old module (T02's shape is calibrated for object
+  size, not compile time);
+- whether it was a library form, a list of defines or a `lambda` body;
+- one name or a fresh name per call;
+- whether the checks were inside the timed region;
+- in-process or whole-process wall for the in-process rows;
+- whether main ran a unit itself;
+- how the processes were started;
+- whether anything was pinned;
+- the inspector and procedure-source settings (§10.7 states only
+  `optimize-level 3`; "no inspector information" is this stage's
+  choice, not the old text);
+- in-memory `compile` or compile to a file (writing the `.so`, fasl
+  compression);
+- the machine state (core type, clock, load).
+
+The old method differed somehow. The old table gives 11.9 s / 160 ≈
+74 ms per compile. Here one `compile` takes about 16–17 ms in `seq`
+(small mode, both versions), while T02 timed `compile-library` of the
+same shape at 40–90 ms. Candidates for the gap: `compile` against
+compile to a file, inspector information, the module's shape, and core
+type or clock. From 2 compiles per unit, `seq` would be about 3 s at
+full size (an extrapolation, not a measurement). If the ratios still
+do not match the old ones within the spread, that is a note here, not
+a stop (only T04 finding threads viable is a stop).
+
+### Sandbox numbers
+
+2026-11-20, same machine as *Micro-benchmarks*, not pinned, load
+average about 1.2–1.5. Small mode only (`COMPILES=2`, 5 counted
+rounds); the full run is the coordinator's. In small mode a process
+lives about 0.1–0.3 s, so the main values are mostly start-up and
+`/usr/bin/time`'s 10 ms step: the ratios mean little. Median (min–max
+where it matters). Relative only (D117).
+
+| Row | 10.3.0 | 10.4.1 |
+|---|---|---|
+| `threads.seq` / `-inproc` | 0.19 / 0.139 s | 0.17 / 0.125 s |
+| `threads.seq-fork` / `-inproc` | 0.19 / 0.144 s (0.127–0.277) | 0.19 / 0.132 s (0.124–0.274) |
+| `threads.thr4` / `-inproc` | 0.21 / 0.159 s | 0.20 / 0.147 s |
+| `threads.seq-trip64` / `-inproc` | 0.18 / 0.132 s | 0.18 / 0.127 s |
+| `threads.thr4-trip64` / `-inproc` | 0.16 / 0.106 s | 0.16 / 0.104 s |
+| `threads.proc4` / `-inproc` | 0.13 / 0.050 s | 0.12 / 0.051 s |
+| `threads.proc1` / `-inproc` | 0.08 / 0.032 s | 0.08 / 0.030 s |
+| `threads.weak-1` / `-2` / `-8` | 0.08 / 0.15 / 0.33 s | 0.09 / 0.13 / 0.33 s |
+| `threads.seq-gc-share` / `thr4-gc-share` | 29.0 / 54.9% | 26.4 / 51.8% |
+| `threads.seq-trip64-gc-share` / `thr4-trip64-gc-share` | 8.1 / 28.6% | 7.9 / 24.2% |
+| `threads.thr4-pcpu` / `seq-pcpu` | 0.468 / 0.138 s | 0.477 / 0.125 s |
+| `threads.thr4-busy` / `weak-8-busy` | 50.7 / 35.0% | 55.6 / 35.2% |
+| `threads.seq-alloc` / `thr4-alloc` | 519.7 / 521.3 MB | 520.0 / 521.6 MB |
+| `threads.seq-live` / `thr4-live` / `proc4-live` | 18.4 / 18.4 / 68.6 MB | 18.6 / 18.6 / 69.3 MB |
+| `threads.seq-rss` / `thr4-rss` / `proc4-rss` | 48 / 74 / 191 MB | 48 / 69 / 192 MB |
+| `threads.speedup-thr4` / `-thr4-fork` | 0.90 / 0.90 | 0.85 / 0.95 |
+| `threads.speedup-thr4-trip64` / `-proc4` | 1.12 / 1.46 | 1.12 / 1.42 |
+| `threads.trip-saving` | 5.3% | −5.9% |
+| `threads.weak-eff-2` / `-4` / `-8` | 0.53 / 0.38 / 0.24 | 0.69 / 0.45 / 0.27 |
+| `threads.checks` | pass (360) | pass (360) |
+
+Already visible in small mode, on both versions: the 4 threads
+allocate the same as `seq` (no extra work by that measure) but use
+about 3.5× its CPU, and are busy only about half of their wall time
+(GC included, see *Method*). Per-compile thread CPU goes from 16–17 ms
+to 38–40 ms. With a full collect the live heap is the same in every
+in-process setup (18.4 / 18.6 MB).
