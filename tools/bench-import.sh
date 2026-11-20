@@ -326,7 +326,7 @@ while IFS=$tab read -r name path first na sa pkgs; do
       "Imported by tools/bench-import.sh from a local checkout, not in this repository." \
       "Measured mode: $first."
     if [ -n "$ach" ]; then
-      printf '%s\n' "Args changed: $ach"
+      printf '%s\n' "Args scaled (D178 (3)): $ach"
     else
       printf '%s\n' "Args: nofib's"
     fi

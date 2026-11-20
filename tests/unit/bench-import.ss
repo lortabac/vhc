@@ -201,7 +201,7 @@
    (lambda (w) (check! (string-append "p1 SOURCE: " w) (contains? s1 w)))
    (list (string-append "nofib spectral/grp/p1, commit " c2
                         ", https://gitlab.haskell.org/ghc/nofib")
-         "not in this repository" "Measured mode: slow." "Args changed: slow 7 (nofib: 2)"
+         "not in this repository" "Measured mode: slow." "Args scaled (D178 (3)): slow 7 (nofib: 2)"
          "Patched: bench/nofib/patches/p1.patch" "Own expected: slow/stdout"
          "patched:include" "bench/nofib/README.md"))
   (for-each
