@@ -767,9 +767,9 @@ runs `threads.ss` in its `prof` mode under several setups and writes
 
     timeout 3000 sh spikes/chez-pin/profile.sh SCHEME [SCRATCH [COMPILES [FUNS]]]
 
-Default 40 compiles per unit, 300 functions: a Long run (about 10 min
-per binary). `COMPILES=6` with `PROFILE_RUNS=3` is the small mode
-(about 45 s per binary). Everything goes to `SCRATCH/profile/VERSION`
+Default 40 compiles per unit, 300 functions: a Long run (about 12 min
+per binary, about 2 more with `PROFILE_LONG=1`). `COMPILES=6` with
+`PROFILE_RUNS=3` is the small mode (about 1 min per binary). Everything goes to `SCRATCH/profile/VERSION`
 (removed first): the module in `gen/`, every run's files in
 `raw/<setup>-<pin>.<round>[.<proc>]` (round 0 is the warm-up), the
 per-run values in `log/`. stdout is TSV as in *Threaded compile*. Exit
@@ -785,10 +785,15 @@ per-run values in `log/`. stdout is TSV as in *Threaded compile*. Exit
   count as Zen 5. A guess from clocks (*The machine*).
 - `PROFILE_PLACE=0` skips the unpinned placement runs (for runs that
   must stay on given CPUs).
+- `PROFILE_SAMPLE_TICKS` (default 10000): ticks between two samples of
+  the Scheme sampler (E6).
+- `PROFILE_LONG=1` adds gdb sampling (E3) and `perf record` (E7). Both
+  stop or slow the process, so they give no time rows.
+  `PROFILE_GDB_SAMPLES` (default 60) is the number of gdb attaches,
+  `PROFILE_GDB_COMPILES` (default 200) the compiles per unit of the gdb
+  run.
 
-T04a has the experiments below. T04b adds the Scheme sampler (E6),
-gdb sampling (E3), `perf record` (E7), the `profile.conclusion` row and
-the conclusion here.
+T04a did E0–E5, T04b E6, E3, E7 and the `profile.conclusion` row.
 
 ### Rows
 
@@ -806,18 +811,30 @@ medians, and their note says whether the two min–max ranges overlap
 | `profile.perf.{seq,thr4,proc4}-<pin>-{instructions,cycles,ipc,cache-misses,miss-rate}`, `profile.perf.thr4-over-proc4-<pin>-{instructions,cycles,cache-misses}`, `profile.perf.boot-<pin>-{instructions,cycles}`, `profile.perf.thr4-over-proc4-<pin>-{instructions,cycles}-noboot` | E0b |
 | `profile.nogc.{seq,thr4,proc4}-<P1>[-inproc]`, `profile.nogc.thr4-<P1>-busy`, `profile.nogc.speedup-thr4`, `profile.nogc.thr4-over-proc4` | E1 |
 | `profile.sched.{seq,thr4}-<pin>-{idle,rqwait,stopped-other,rest}` (% of thread wall), `-vol-per-compile`, `-nonvol-per-compile`, `-vol-nongc-per-compile` | E2 |
-| `profile.gc.{seq,thr4,proc1}[-trip64]-{per-collection-real,per-collection-cpu,count,stopped-share}` | E2b |
+| `profile.gc.{seq,thr4,proc1}[-trip64]-{per-collection-real,per-collection-cpu,count,stopped-share}`, the same for `thr4-trip256` | E2b |
 | `profile.gc.thr4-own-{inproc,per-collection-real,over-thr4,over-proc4}` | E2c |
-| `profile.gc.speedup-thr4-trip{8,64,256}`, `profile.gc.thr4-over-proc4-trip{8,64,256}`, `profile.gc.thr4-trip256-over-proc4-trip64` | E2d |
+| `profile.gc.speedup-thr4-trip{8,64,256}`, `profile.gc.thr4-over-proc4-trip{8,64,256}`, `profile.gc.thr4-trip256-over-proc4-trip64`, and the last two with `-slow` (the slow pin) | E2d |
 | `profile.ctl.{compute,alloc,intern}-eff4-<pin>`, `-{1,4}-<pin>-per-call-cpu` | E5 |
 | `profile.futex.{seq,thr4,nogc-thr4,ctl-alloc-4,nogc-alloc-4,ctl-intern-4}-calls`, `-calls-per-compile` | E4 |
+| `profile.sampler.{seq,thr4}-top{1,2,3}` (% of samples, the frame in the note), `-samples`, `profile.sampler.max-shift`, `profile.sampler.overhead[-thr4]` | E6 |
+| `profile.gdb.thr4-{scheme-code,gc-collecting,rendezvous-wait,tc-mutex-wait,alloc-mutex-wait,scheme-mutex-wait,other-mutex-wait,alloc-c,os-memory,other-c}` (% of worker samples), `profile.gdb.sweeper-{work,idle,lock}` (% of sweeper samples), `profile.gdb.lock-top{1,2,3}`, `profile.gdb.other-c-top{1,2,3}`, `profile.gdb.samples` | E3 |
+| `profile.perf-record.{thr4,proc4}-{scheme-code,gc,alloc,intern,mutex,libc-other,other}` (% of cycles), `-samples` | E7 |
 | `profile.mem.<setup>-<pin>-rss` (MiB), `-cpu` (whole-process user + sys) | every setup |
-| `profile.runs-off-set`, `profile.failed-runs`, `profile.checks` | all |
+| `profile.sched.hot-runs`, `profile.runs-off-set`, `profile.failed-runs`, `profile.long-failed`, `profile.checks` | all |
+| `profile.conclusion` (last row) | the D39 rule, below |
 
 H rows as in *Threaded compile*, plus pins, the Zen 5 guess, perf /
 strace / gdb presence, `preserve-ownership`, the default
-`collect-trip-bytes`, and `cores-seen` (no: `sched_getcpu` gave −1,
-so pinning is not verified and every pinned row is n/a).
+`collect-trip-bytes`, `cores-seen` (no: `sched_getcpu` gave −1,
+so pinning is not verified and every pinned row is n/a), `symbols`
+(no: a stripped binary, so the gdb rows and the C-symbol rows of E7
+are n/a), `long` and `sample-ticks`.
+
+10.3.0 (`/usr/bin/scheme`) is stripped: it keeps the exported `S_*`
+names but not the collector's static functions (`start_sweeper`,
+`copy`, `sweep_*`). Its gdb rows and its `perf-record` `gc`, `alloc`,
+`intern` and `other` rows are n/a; `scheme-code`, `mutex` and
+`libc-other` need no Chez symbols and run.
 
 ### The D39 stop
 
@@ -838,28 +855,91 @@ cores (`-rqwait` note: 0 runs over 5%), `profile.runs-off-set` 0.
   `profile.gc.thr4-over-proc4-trip256` ≤ 1.15 **and**
   `profile.gc.thr4-trip256-over-proc4-trip64` ≤ 1.15 (the same 64 MB
   of trip per worker), both "ranges disjoint" (if the ranges overlap:
-  both medians ≤ 1.10 and the slow pin agrees). Also: RSS of
+  both medians ≤ 1.10 and the slow pin agrees: the two `-slow` rows
+  ≤ 1.15). Also: RSS of
   `thr4-trip256` (`profile.mem.t256-thr4-fast-rss`) ≤ 512 MB, its
   whole-process CPU (`profile.mem.t256-thr4-fast-cpu`) quoted next to
   proc4's, and the thr4 collections in the trip256 row's note ≥ 30,
   so it is a GC-on result and not GC off again.
-- **Otherwise D39 stands.** The expected wording: "cause: serialized
-  stop-the-world collections of one shared nursery (rows `nogc.*`,
-  `sched.thr4-*-stopped-other`, `gc.*-stopped-share`,
-  `gc.thr4-over-proc4-trip{8,64,256}`); not established: the ~1000
-  non-alloc mutex waits per compile (`futex.*`, T04b E3/E7)".
+- **Otherwise D39 stands.** The expected wording (T04a's data):
+  "cause: serialized stop-the-world collections of one shared nursery
+  (rows `nogc.*`, `sched.thr4-*-stopped-other`, `gc.*-stopped-share`,
+  `gc.thr4-over-proc4-trip{8,64,256}`)", with the ~1000 non-alloc
+  mutex waits per compile in the locks entry, named by gdb (E3) when
+  it ran, else "not established".
 
-Other "removable" candidates (`-own`, pinning alone via
-`profile.cpu.thr4-over-proc4-<pin>-inproc`, trip64) read the same way,
-but in small mode they are far off (1.3–2.0).
+When both fast ranges are disjoint, the slow pin is not read: that is
+the rule as written.
+
+Other "removable" candidates (`profile.gc.thr4-own-over-proc4`,
+pinning alone via `profile.cpu.thr4-over-proc4-fast-inproc`,
+`profile.gc.thr4-over-proc4-trip64`) have no slow-pin rows, so they
+stop only at ≤ 1.15 with disjoint ranges. At ≤ 1.10 with overlapping
+ranges the note says "the pattern also shows on X; check by hand",
+without `stop-ask`. In small mode they are 1.2–2.0.
+
+`profile.sh` applies this rule itself: the last row,
+`profile.conclusion`, has a token as its value and the sentence in its
+note. Nothing in it is written by hand; it is computed from the rows
+above it (`CONCLUDE` in `profile.sh`).
+
+- **Full run or not.** The conditions above: COMPILES ≥ 40, FUNS 300,
+  `PROFILE_RUNS` ≥ 5, both pins set, no runs off set, no failed runs,
+  `profile.sched.hot-runs` 0 (no counted run of any setup with a unit
+  over 5% run-queue wait). A failed gdb or perf record run
+  (`profile.long-failed`) only makes its own rows n/a. If one fails the token is
+  `undecided`, and the note says which, then "this run reads: TOKEN;
+  SENTENCE" for what the rule gives on these rows (`stop-ask` if the
+  pattern shows).
+- **`stop-ask`**: a removable setting passes (above), on 10.4.1 (the
+  pin, `PINNED` in the script), in a full run. The note names the rows
+  and their values and says to stop and ask. The same pattern on
+  10.3.0 is only said in the note.
+- **Otherwise the causes**, one test each (the plan's exclusion
+  tests), joined by `+` in the token (`not-established` if none
+  passed):
+  - `gc-stop`: GC off brings thr4 to proc4
+    (`profile.nogc.thr4-over-proc4` ≤ 1.15) and the threads are busy
+    when nothing collects (`profile.nogc.thr4-<P1>-busy` ≥ 85%). The
+    wording is "serialized stop-the-world collections of one shared
+    nursery", or "longer stop-the-world collections of the parallel
+    collector" if thr4's per-collection wall is ≥ 2× seq's. GC is
+    excluded at ≥ 1.5.
+  - `locks`: `profile.sched.thr4-<P1>-rest` ≥ 25% and gdb finds ≥ 10%
+    of worker samples waiting on a mutex. Locks are excluded as the
+    main cause when rest ≤ 10% and per-compile CPU thr4 / proc4 ≤ 1.15
+    (no inflation as in the `intern` control); gdb's share and lock
+    callers are quoted for the ~N non-alloc futex calls per compile
+    (`futex.nogc-thr4` − `futex.nogc-alloc-4`), and thr4's
+    `perf-record` mutex share of cycles as an upper bound on their CPU.
+  - `placement`: not pinned, thr4 lands outside the Zen 5 set ≥ 10
+    points more often than proc4, with pinned per-compile CPU thr4 /
+    proc4 in 0.85–1.15. Excluded when not pinned only if that ratio is
+    in 0.85–1.15 and the gap is under 10 points; any other case is not
+    established. Excluded for the pinned gap when the ratio is
+    0.85–1.15.
+  - `memory`: IPC of thr4 ≤ 0.8× proc4's with more cache misses.
+    Excluded when IPC is above 0.8× proc4's.
+  - Not in the token, but excluded or not established in the note:
+    the allocation mutex (excluded if gdb's `alloc-mutex-wait` < 3%
+    and `profile.ctl.alloc-eff4-<P1>` ≥ 0.85) and extra Scheme work on
+    global state (excluded if `profile.sampler.max-shift` ≤ 5 points;
+    more is for a human to read).
+- **n/a rows** give "not established (ROW n/a)", never a verdict.
+- **The sentence** is "cause: … (rows); excluded: … (rows); not
+  established: … (rows)" (gap 12). It always quotes the two trip256
+  rows and their `-slow` rows: "D39 stands: trip 256 MB does not close
+  the gap (…)" when one is over 1.15, or "D39 stands: …" with the
+  reason (overlap, slow pin, memory, collection count) when the rest
+  of the test fails.
 
 ### Method
 
 - **`prof` mode.** `threads.ss prof MODULE EXPECT UNITS WORKERS
   COMPILES TRIP UNIT0 OUT WORK SAMPLE OWN`. The same units, timing and
   `run`/`thread`/`compile` lines as `run` (T03's mode is unchanged), plus
-  a `sched` line per unit and a `gc` line per collection (format in
-  `threads.ss`). `SAMPLE` must be 0 until T04b.
+  a `sched` line per unit, a `gc` line per collection and, with
+  `SAMPLE` > 0, `sample` lines (format in `threads.ss`).
 - **Setups.** `seq` (4 units in the main thread, pinned to the first
   CPU of the set), `thr4` (4 threads, the 4 CPUs), `proc4` (4
   processes, child i on CPU i), `proc1` (one such process, first CPU),
@@ -977,6 +1057,79 @@ but in small mode they are far off (1.3–2.0).
   check) does not void the rest: its setup's rows are n/a,
   `profile.failed-runs` names it, the rows are printed, and the exit
   code is 1.
+- **E6, Scheme sampler.** `smp-seq` and `smp-thr4` are seq and thr4
+  with `SAMPLE` = `PROFILE_SAMPLE_TICKS`, on `<P1>`, every round. The
+  sampler runs over the whole unit (compiles and checks). Each unit
+  sets its own `timer-interrupt-handler` and timer (both are per
+  thread, csug `system.stex`), so there is no shared state. The handler
+  takes the continuation and counts the name of the first named frame
+  under its own one (`inspect/object`, `'link`, `'code`, `'name`, at
+  most 10 frames; `$event-and-resume`, Chez's code that runs the
+  handler from inside `map` and the like, is skipped). Checked on
+  10.4.1: names are there on compiled code (the boot files' compiler
+  passes); anonymous lambdas have none, hence the walk. Ticks only run
+  in Scheme code, so the sampler sees Scheme CPU and nothing of a
+  thread blocked in C: that is the question of (e), does some helper
+  of the shared state (property lists, the top-level environment)
+  take a larger share in thr4? So it can exclude extra Scheme work on
+  global state; blocking in C on a shared lock is E3's. A tick inside
+  an anonymous lambda walks up to its named caller, so `map` at the top
+  stands for all anonymous-lambda work of the passes. Shares are over all samples of the
+  counted rounds; `max-shift` is the largest change of share, seq to
+  thr4, over the top 10 frames of each. The overhead rows compare with
+  the E0 runs, which are under `perf stat` and (seq) first in a round,
+  so they are rough.
+- **E3, gdb sampling** (`PROFILE_LONG=1`, needs the symbols). One thr4
+  run on `<P1>` with `PROFILE_GDB_COMPILES` compiles per unit; every
+  0.1 s, `gdb -p PID -batch -ex 'thread apply all bt 8'`, until
+  `PROFILE_GDB_SAMPLES` attaches or, often, the end of the run (one
+  cycle is about 0.2 s; `profile.gdb.samples` counts attempts, so an
+  attach that races the end counts too). Each attach
+  stops the process: the run's times are not used, only its check. The
+  classifier (`GDBCLASS` in `profile.sh`, with 10.4.1's names from
+  `nm`) leaves out the main thread (in `thread-join`), puts threads
+  with `start_sweeper` apart (the sweeper pthreads of `S_gc_par`), and
+  for a worker looks at its C frames above the first `??` (Scheme
+  code has no symbols): a collector function (`S_do_gc`,
+  `S_gc_par_entry`, `run_sweeper`, `sweep_*`, `copy`) is
+  gc-collecting; `S_condition_wait` is rendezvous-wait (waiting for a
+  collection to end or start); a mutex lock goes by the caller under
+  `pthread_mutex_lock`/`S_mutex_acquire`: `S_intern*` (c/intern.c) is
+  the tc-mutex, `S_get_more_room_help`, `S_find_more_gc_room`, … the
+  allocation mutex, no C caller is Scheme's `mutex-acquire` (via
+  `s_mutex_acquire`, c/prim5.c; in compile that is `with-tc-mutex`,
+  s/cmacros.ss); allocator functions without a lock are alloc-c;
+  `mmap` and friends os-memory; the rest other-c. The lock callers and
+  the innermost function of other-c have their own top-3 rows. In a
+  smoke run (10 attaches, 20 compiles per unit) on 10.4.1: workers
+  31% Scheme code, 43% rendezvous-wait, 11% gc-collecting, 11% alloc-c,
+  3% waiting on the allocation mutex, no tc-mutex wait; sweepers 81%
+  idle.
+- **E7, perf record** (`PROFILE_LONG=1`). One thr4 and one proc4 run on
+  `<P1>` under `perf record -q -F 999 -e cycles:u` (user space, as for
+  perf stat), then `perf report -n --stdio --sort dso,sym` (flat, no
+  `-g`: Chez has no frame pointers, and DWARF unwinding is too heavy
+  for a split). `perf report` works here without `/sys` (only a "max
+  cpus" warning). Scheme code is in anonymous memory, which perf
+  shows as `[JIT] tid N` or `[unknown]`: scheme-code. C functions of
+  the binary go to gc (`S_gc*`, `S_do_gc`, `run_sweeper`, `sweep*`,
+  `copy`, `S_scan_dirty`), alloc (`S_find_more_gc_room`,
+  `S_get_more_room*`, `S_find_segments`, dirty cards), intern
+  (`S_intern*`) or other; `pthread_mutex*`, `lll_lock*`, `S_mutex_*`
+  are mutex (CPU in the lock code, not the time asleep, which is in
+  the kernel); the rest of libc is libc-other. Shares are of cycles
+  (perf report weighs samples by cycles). proc4 boots Chez 4 times,
+  which shows in its other share and also inflates its scheme-code
+  share (the boot files run Scheme code). A failed E3 or E7 run makes
+  only its rows n/a (`profile.long-failed`, a warning on stderr, exit
+  code unchanged).
+- **The conclusion.** See *The D39 stop*.
 - **Noise.** The load average per round is an H row. `-rqwait` says
   when another process took the CPU: its note counts runs with a unit
   over 5%.
+
+### Conclusion
+
+Pending the coordinator's full run (`PROFILE_LONG=1`, conditions in
+*The D39 stop*). Its `profile.conclusion` row on 10.4.1 is the
+conclusion, copied here as it is.

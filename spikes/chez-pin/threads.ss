@@ -23,9 +23,11 @@
 ;;;   WORK    compile (run's unit), or a control workload: compute,
 ;;;           alloc, intern (see "Controls"). A control does COMPILES
 ;;;           "pseudo-compiles" and writes the same lines.
-;;;   SAMPLE  0. (T04b adds the Scheme sampler.)
+;;;   SAMPLE  0, or N: the Scheme sampler, a timer interrupt every N
+;;;           ticks in each unit (see "Sampler")
 ;;;   OWN     1: each unit calls (thread-preserve-ownership!) first
-;;;   OUT gets run's lines plus sched and gc lines (see write-prof).
+;;;   OUT gets run's lines plus t0, sched, gc and sample lines (see
+;;;   write-prof).
 
 (import (chezscheme))
 
@@ -389,10 +391,56 @@
   (define (d f) (if (or (< (f a) 0) (< (f b) 0)) -1 (- (f b) (f a))))
   (make-sched (d sched-run) (d sched-rqwait) (d sched-vol) (d sched-nonvol)))
 
-;; Per unit: its sched delta and its Chez thread id.
+;; Per unit: its sched delta, its Chez thread id and its sampler counts
+;; (frame name -> samples; empty if SAMPLE is 0).
 (define-record-type extra
-  (fields (mutable sched) (mutable ctid))
+  (fields (mutable sched) (mutable ctid) samples)
   (sealed #t))
+
+;; ---- Sampler (E6)
+;; A timer interrupt every N ticks (timer-interrupt-handler and the
+;; timer are per thread, csug system.stex), so each unit has its own
+;; handler and table: no shared state. The handler takes the
+;; continuation and counts the name of the first named frame under its
+;; own (anonymous lambdas have none). Ticks run only in Scheme code, so
+;; a thread blocked in C takes no samples. call/cc is fine here: this
+;; is a spike, not compiler code.
+(define sample-depth 10)
+
+;; A frame we count: it has a name, and it is not $event-and-resume
+;; (Chez's code that runs the handler when the interrupt comes in some
+;; library code, like map).
+(define (counted-name? name)
+  (and (string? name)
+       (not (and (>= (string-length name) 6)
+                 (string=? (substring name 0 6) "$event")))))
+
+;; The name of the first counted frame below the handler's own. A
+;; sentinel, "(none)", when there is none within sample-depth frames
+;; (a spike: profile.sh counts it as one more name). No spaces (lines
+;; are split at spaces).
+(define (frame-name k)
+  (let loop ([o ((inspect/object k) 'link)] [i 0])
+    (if (or (= i sample-depth) (not (eq? (o 'type) 'continuation)))
+        "(none)"
+        (let ([name ((o 'code) 'name)])
+          (if (counted-name? name)
+              (list->string (map (lambda (c) (if (char-whitespace? c) #\_ c))
+                                 (string->list name)))
+              (loop (o 'link) (+ i 1)))))))
+
+;; (thunk) with the sampler on, counts into tab. The timer is not
+;; stopped on a non-local exit: thunk is safe-unit!, which catches
+;; every error, so it always returns.
+(define (with-sampler ticks tab thunk)
+  (parameterize ([timer-interrupt-handler
+                  (lambda ()
+                    (let ([name (call/cc frame-name)])
+                      (hashtable-update! tab name (lambda (n) (+ n 1)) 0)
+                      (set-timer ticks)))])
+    (set-timer ticks)
+    (thunk)
+    (set-timer 0)))
 
 ;; The collections, newest first: #(ctid t0 t1 cpu), t0/t1 monotonic
 ;; ns, cpu the time-process difference (all sweeper threads too).
@@ -421,6 +469,8 @@
 ;;                                        Chez thread id (0 = main)
 ;;   gc N CTID T0 T1 CPU                  collection N, run by thread
 ;;                                        CTID; T0 T1 from the run's start
+;;   sample K NAME COUNT                  sampler: COUNT samples of unit K
+;;                                        in a frame named NAME
 (define (write-prof out s xs)
   (with-output-to-file out
     (lambda ()
@@ -436,7 +486,15 @@
           (printf "gc ~a ~a ~a ~a ~a\n" n (vector-ref g 0)
                   (- (vector-ref g 1) (summary-t0 s))
                   (- (vector-ref g 2) (summary-t0 s)) (vector-ref g 3)))
-        (iota (length gc-log)) (reverse gc-log)))
+        (iota (length gc-log)) (reverse gc-log))
+      (for-each
+        (lambda (k x)
+          (let ([tab (extra-samples x)])
+            (for-each (lambda (name)
+                        (printf "sample ~a ~a ~a\n" k name
+                                (hashtable-ref tab name 0)))
+                      (sort string<? (vector->list (hashtable-keys tab))))))
+        (iota (length xs)) xs))
     'append))
 
 ;; (work-for name module expect) gives (new u): the work of unit u.
@@ -453,19 +511,24 @@
 (define (prof-mode module expect units workers compiles trip unit0 out
                    wname sample own)
   (check-run-args units workers trip)
-  (unless (= sample 0) (fail "threads: SAMPLE must be 0 (sampler: T04b)"))
   (unless (<= own 1) (fail "threads: OWN must be 0 or 1"))
   (when (and (= own 1) (not (top-level-bound? 'thread-preserve-ownership!)))
     (fail "threads: no thread-preserve-ownership! in this Chez"))
   (let* ([new (work-for wname module expect)]
-         [xs (map (lambda (k) (make-extra #f -1)) (iota units))]
+         [xs (map (lambda (k) (make-extra #f -1 (make-hashtable string-hash
+                                                               string=?)))
+                  (iota units))]
          [unit! (lambda (k t0 r)
                   (let ([x (list-ref xs k)])
                     (when (= own 1)
                       ((top-level-value 'thread-preserve-ownership!)))
                     (extra-ctid-set! x (get-thread-id))
-                    (let ([s0 (read-sched)])
-                      (safe-unit! (new (+ unit0 k)) compiles t0 r)
+                    (let ([s0 (read-sched)]
+                          [go (lambda ()
+                                (safe-unit! (new (+ unit0 k)) compiles t0 r))])
+                      (if (= sample 0)
+                          (go)
+                          (with-sampler sample (extra-samples x) go))
                       (extra-sched-set! x (sched-diff (read-sched) s0)))))])
     (wrap-collect-handler!)
     (let-values ([(s rs) (timed-run unit! units workers)])

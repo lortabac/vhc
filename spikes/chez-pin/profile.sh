@@ -17,13 +17,22 @@
 #   PROFILE_ZEN5      CPUs counted as Zen 5 by the placement rows
 #                     (default 0-3,12-15: a guess, see README)
 #   PROFILE_PLACE     0 skips the unpinned placement runs (default 1)
+#   PROFILE_SAMPLE_TICKS  ticks between two samples of the Scheme
+#                     sampler (default 10000)
+#   PROFILE_LONG      1 adds gdb sampling (E3) and perf record (E7);
+#                     they perturb timing, so they give no time rows
+#   PROFILE_GDB_SAMPLES   gdb attaches (default 60)
+#   PROFILE_GDB_COMPILES  compiles per unit of the gdb run (default 200)
 #   MICRO_CPU         if set, a pin list must not contain it
 # stdout: TSV. H rows first, then rows tag chez value min max unit runs
 # note. A row that cannot run says n/a (runs 0) and why.
 # Exit: 1 if a check or a run fails, 2 for a bad setup.
-# Small mode (COMPILES 6, PROFILE_RUNS=3) is about 45 s per binary; the
-# full size is a Long run (about 10 min per binary). Two runs with the same SCRATCH and Chez version
+# Small mode (COMPILES 6, PROFILE_RUNS=3) is about 1 min per binary; the
+# full size is a Long run (about 12 min per binary, 2 more with
+# PROFILE_LONG=1). Two runs with the same SCRATCH and Chez version
 # remove each other's files. Sandbox numbers are relative only (D117).
+# The last row, profile.conclusion, applies the README's D39 rule to
+# the rows (see conclude below).
 set -u
 LC_ALL=C
 export LC_ALL
@@ -52,7 +61,17 @@ FAST=${PROFILE_PIN_FAST:-}
 SLOW=${PROFILE_PIN_SLOW:-}
 ZEN5=${PROFILE_ZEN5:-0-3,12-15}
 PLACE=${PROFILE_PLACE:-1}
+TICKS=${PROFILE_SAMPLE_TICKS:-10000}
+LONG=${PROFILE_LONG:-0}
+GDB_N=${PROFILE_GDB_SAMPLES:-60}
+GDB_C=${PROFILE_GDB_COMPILES:-200}
 num COMPILES "$COMPILES"
+num PROFILE_SAMPLE_TICKS "$TICKS"
+num PROFILE_GDB_SAMPLES "$GDB_N"
+num PROFILE_GDB_COMPILES "$GDB_C"
+[ "$TICKS" -ge 100 ] || die "PROFILE_SAMPLE_TICKS must be >= 100"
+[ "$GDB_N" -ge 1 ] && [ "$GDB_C" -ge 1 ] || die "PROFILE_GDB_* must be >= 1"
+case $LONG in 0 | 1) ;; *) die "PROFILE_LONG must be 0 or 1" ;; esac
 num FUNS "$FUNS"
 num PROFILE_RUNS "$RUNS"
 [ "$COMPILES" -ge 2 ] || die "COMPILES must be >= 2 (compile 0 is apart)"
@@ -62,6 +81,8 @@ case $PLACE in 0 | 1) ;; *) die "PROFILE_PLACE must be 0 or 1" ;; esac
 [ -x "$SCHEME" ] || die "not executable: $SCHEME"
 [ -x /usr/bin/time ] || die "no /usr/bin/time"
 NOGC_C=3
+# The pinned Chez (spec D179): only its rows can stop D39.
+PINNED=10.4.1
 [ "$COMPILES" -lt 3 ] && NOGC_C=$COMPILES
 
 # cpus LIST: "0-3,8" -> "0 1 2 3 8".
@@ -184,36 +205,59 @@ else
   strace_why="no strace"
 fi
 if command -v gdb > /dev/null; then gdb_h=present; else gdb_h=absent; fi
+# C symbols: a stripped binary (10.3.0's /usr/bin/scheme) keeps only the
+# exported S_* names, not the collector's static functions.
+if command -v nm > /dev/null && nm "$SCHEME" 2> /dev/null |
+  grep -q ' start_sweeper$'
+then syms=yes; else syms=no; fi
+# E3: gdb sampling needs the symbols (else every C frame is a guess).
+gdb_ok=no
+if [ "$LONG" != 1 ]; then gdb_why="PROFILE_LONG is not 1"
+elif [ "$gdb_h" != present ]; then gdb_why="no gdb"
+elif [ "$syms" != yes ]; then gdb_why="stripped binary (no C symbols)"
+else gdb_ok=yes; fi
+# E7: perf record and perf report (no /sys here: try them once).
+prec_ok=no
+if [ "$LONG" != 1 ]; then prec_why="PROFILE_LONG is not 1"
+elif [ "$perf_ok" != yes ]; then prec_why=$perf_why
+elif timeout 60 perf record -q -F 999 -e cycles:u -o "$W/prec-probe.data" \
+  -- true > /dev/null 2>&1 &&
+  timeout 60 perf report -i "$W/prec-probe.data" --stdio > /dev/null 2>&1
+then prec_ok=yes
+else prec_why="perf record or perf report does not work here"; fi
 
-# Setups: kind units workers compiles trip work own. kind one: one
+# Setups: kind units workers compiles trip work own sample. kind one: one
 # process (workers 0: units in the main thread; 1: in a row on one
 # forked thread; 4: a thread each). group: units processes of one unit.
 # boot: package.ss info only (Chez start-up, for the perf baseline).
+# sample: the sampler's ticks, 0 = off (smp-*).
 T64=67108864
 T256=268435456
 TNOGC=1500000000
 setup() {
   c=$COMPILES
   case $1 in
-    seq) echo "one 4 0 $c default compile 0" ;;
-    thr4) echo "one 4 4 $c default compile 0" ;;
-    proc4) echo "group 4 0 $c default compile 0" ;;
-    proc1) echo "group 1 0 $c default compile 0" ;;
-    t64-seq) echo "one 4 0 $c $T64 compile 0" ;;
-    t64-thr4) echo "one 4 4 $c $T64 compile 0" ;;
-    t64-proc4) echo "group 4 0 $c $T64 compile 0" ;;
-    t64-proc1) echo "group 1 0 $c $T64 compile 0" ;;
-    t256-seq) echo "one 4 0 $c $T256 compile 0" ;;
-    t256-thr4) echo "one 4 4 $c $T256 compile 0" ;;
-    t256-proc4) echo "group 4 0 $c $T256 compile 0" ;;
-    own-thr4) echo "one 4 4 $c default compile 1" ;;
-    nogc-seq) echo "one 4 0 $NOGC_C $TNOGC compile 0" ;;
-    nogc-thr4) echo "one 4 4 $NOGC_C $TNOGC compile 0" ;;
-    nogc-proc4) echo "group 4 0 $NOGC_C $TNOGC compile 0" ;;
-    nogc-alloc-4) echo "one 4 4 $NOGC_C $TNOGC alloc 0" ;;
-    boot) echo "boot 1 0 0 default none 0" ;;
-    ctl-*-1) w=${1#ctl-}; echo "one 1 1 $c default ${w%-1} 0" ;;
-    ctl-*-4) w=${1#ctl-}; echo "one 4 4 $c default ${w%-4} 0" ;;
+    seq) echo "one 4 0 $c default compile 0 0" ;;
+    thr4) echo "one 4 4 $c default compile 0 0" ;;
+    proc4) echo "group 4 0 $c default compile 0 0" ;;
+    proc1) echo "group 1 0 $c default compile 0 0" ;;
+    t64-seq) echo "one 4 0 $c $T64 compile 0 0" ;;
+    t64-thr4) echo "one 4 4 $c $T64 compile 0 0" ;;
+    t64-proc4) echo "group 4 0 $c $T64 compile 0 0" ;;
+    t64-proc1) echo "group 1 0 $c $T64 compile 0 0" ;;
+    t256-seq) echo "one 4 0 $c $T256 compile 0 0" ;;
+    t256-thr4) echo "one 4 4 $c $T256 compile 0 0" ;;
+    t256-proc4) echo "group 4 0 $c $T256 compile 0 0" ;;
+    own-thr4) echo "one 4 4 $c default compile 1 0" ;;
+    smp-seq) echo "one 4 0 $c default compile 0 $TICKS" ;;
+    smp-thr4) echo "one 4 4 $c default compile 0 $TICKS" ;;
+    nogc-seq) echo "one 4 0 $NOGC_C $TNOGC compile 0 0" ;;
+    nogc-thr4) echo "one 4 4 $NOGC_C $TNOGC compile 0 0" ;;
+    nogc-proc4) echo "group 4 0 $NOGC_C $TNOGC compile 0 0" ;;
+    nogc-alloc-4) echo "one 4 4 $NOGC_C $TNOGC alloc 0 0" ;;
+    boot) echo "boot 1 0 0 default none 0 0" ;;
+    ctl-*-1) w=${1#ctl-}; echo "one 1 1 $c default ${w%-1} 0 0" ;;
+    ctl-*-4) w=${1#ctl-}; echo "one 4 4 $c default ${w%-4} 0 0" ;;
     *) die "no setup $1" ;;
   esac
 }
@@ -231,6 +275,10 @@ for s in proc1 t64-seq t64-thr4 t64-proc4 t64-proc1 t256-seq t256-thr4 \
   PAIRS="$PAIRS $s@$P1"
 done
 [ "$own_ok" = "#t" ] && PAIRS="$PAIRS own-thr4@$P1"
+PAIRS="$PAIRS smp-seq@$P1 smp-thr4@$P1"
+# The D39 rule wants the slow pin's word on the 256 MB runs too.
+[ "$P1" = fast ] && [ -n "$SLOW" ] &&
+  PAIRS="$PAIRS t256-thr4@slow t256-proc4@slow t64-proc4@slow"
 [ "$PLACE" = 1 ] && [ "$LABELS" != any ] && PAIRS="$PAIRS thr4@any proc4@any"
 
 # PROCS N SCHEME THR MOD EXP C TRIP WORK OWN OUT CPUS: N processes of
@@ -261,14 +309,17 @@ mhz() {
 }
 
 # exe OUT NAME LABEL WRAP: run setup NAME pinned by LABEL once, its
-# files at OUT*. WRAP: perf, strace or none.
+# files at OUT*. WRAP: perf (stat), record (perf record), strace or
+# none.
 exe() {
   o=$1
   set -- "$1" "$2" "$3" "$4" $(setup "$2")
   # $5 kind $6 units $7 workers $8 compiles $9 trip ${10} work ${11} own
+  # ${12} sample
   set_=$(set_of "$3")
   case $4 in
     perf) wrap="perf stat -x, -e $EV -o $o.perf --" ;;
+    record) wrap="perf record -q -F 999 -e cycles:u -o $o.data --" ;;
     strace) wrap="strace -f -c -o $o.strace -e trace=futex" ;;
     *) wrap= ;;
   esac
@@ -290,7 +341,7 @@ exe() {
     fi
     timeout 600 /usr/bin/time -f '%e %U %S %M' -o "$o.time" $wrap $tp \
       "$SCHEME" -q --script "$THR" prof "$MOD" "$EXP" "$6" "$7" "$8" "$9" \
-      0 "$o" "${10}" 0 "${11}" > "$o.log" 2>&1
+      0 "$o" "${10}" "${12}" "${11}" > "$o.log" 2>&1
   fi
 }
 
@@ -404,6 +455,329 @@ END {
   }
 }'
 
+# E3: classify gdb's "thread apply all bt 8" output, one thread at a
+# time. "=== sample N PID" lines start an attach. The main thread (LWP
+# = PID) is in thread-join: left out. A thread with start_sweeper is a
+# collector sweeper (a pthread of S_gc_par, c/gc.c). Any other is a
+# worker: its C frames are the ones above the first "??" (Scheme code
+# has no symbols), and the first rule that matches them wins:
+#   none                    scheme-code
+#   a collector function    gc-collecting (S_do_gc, S_gc_*, sweep*, copy)
+#   S_condition_wait        rendezvous-wait (the collect rendezvous:
+#                           compile waits on no other condition)
+#   a mutex lock            by the caller under the lock frames:
+#                           S_intern* ... tc-mutex-wait; S_get_more_room*
+#                           ... alloc-mutex-wait; Scheme (mutex-acquire,
+#                           with-tc-mutex) scheme-mutex-wait; else
+#                           other-mutex-wait
+#   an allocator function   alloc-c (allocator work, no wait)
+#   mmap, munmap, ...       os-memory
+#   else                    other-c
+# Sweepers: sweeper-idle (cond wait), -lock (mutex), else -work.
+# Names are 10.4.1's (nm of the pinned binary). Output: "samples N",
+# "workers N", "sweepers N", "class C N", "lock CALLER N", "otherc F N".
+GDBCLASS='
+BEGIN {
+  GC = "^(S_do_gc|S_gc|S_gc_.*|run_sweeper|sweep.*|copy|mark.*|resweep.*|S_collect.*)$"
+  LOCK = "^(__lll_lock_wait|__lll_lock_wait_private|lll_lock_wait|pthread_mutex_lock|___pthread_mutex_lock|__pthread_mutex_lock.*)$"
+  WRAP = "^(__lll_lock_wait|__lll_lock_wait_private|lll_lock_wait|pthread_mutex_lock|___pthread_mutex_lock|__pthread_mutex_lock.*|S_mutex_acquire|s_mutex_acquire)$"
+  TC = "^(S_intern.*|S_resize_oblist|S_strerror|s_threads|S_fire_collector|S_maybe_fire_collector)$"
+  ALLOC = "^(S_find_more_gc_room|S_get_more_room|S_get_more_room_help|S_find_segments|S_reset_allocation_pointer|S_record_new_dirty_card|S_dirty_set|S_scan_remembered_set|S_scan_dirty|S_compute_bytes_allocated|S_close_off_thread_local_segment)$"
+  OSMEM = "^(mmap|mmap64|__mmap|munmap|__munmap|madvise|__madvise|mprotect|brk|sbrk|S_getmem|S_freemem)$"
+}
+function flush(   i, j, k, c, sw, cl, caller) {
+  if (lwp == "" || lwp == pid || nf == 0) { lwp = ""; nf = 0; return }
+  sw = 0
+  for (i = 1; i <= nf; i++) if (fr[i] == "start_sweeper") sw = 1
+  if (sw) {
+    cl = "sweeper-work"
+    for (i = 1; i <= nf; i++) {
+      if (fr[i] ~ /^pthread_cond_(timed)?wait$/) { cl = "sweeper-idle"; break }
+      if (fr[i] ~ LOCK) { cl = "sweeper-lock"; break }
+      if (fr[i] ~ GC) break
+    }
+    n[cl]++; nsw++
+  } else {
+    for (j = 1; j <= nf && fr[j] != "??"; j++) ;
+    c = j - 1; cl = ""
+    if (c == 0) cl = "scheme-code"
+    for (i = 1; i <= c && cl == ""; i++) if (fr[i] ~ GC) cl = "gc-collecting"
+    for (i = 1; i <= c && cl == ""; i++)
+      if (fr[i] == "S_condition_wait") cl = "rendezvous-wait"
+    for (i = 1; i <= c && cl == ""; i++) if (fr[i] ~ LOCK) {
+      for (k = i + 1; k <= c && fr[k] ~ WRAP; k++) ;
+      caller = k <= c ? fr[k] : "Scheme"
+      if (caller ~ TC) cl = "tc-mutex-wait"
+      else if (caller ~ ALLOC) cl = "alloc-mutex-wait"
+      else if (caller == "Scheme") cl = "scheme-mutex-wait"
+      else cl = "other-mutex-wait"
+      lock[caller]++
+    }
+    for (i = 1; i <= c && cl == ""; i++) if (fr[i] ~ ALLOC) cl = "alloc-c"
+    for (i = 1; i <= c && cl == ""; i++) if (fr[i] ~ OSMEM) cl = "os-memory"
+    if (cl == "") { cl = "other-c"; other[fr[1]]++ }
+    n[cl]++; nw++
+  }
+  lwp = ""; nf = 0
+}
+/^=== sample / { flush(); pid = $4; ns++; next }
+/^Thread [0-9]+ \(/ {
+  flush()
+  if (match($0, /LWP [0-9]+/)) lwp = substr($0, RSTART + 4, RLENGTH - 4)
+  next
+}
+/^#[0-9]+ / {
+  if (lwp != "") {
+    f = $0; sub(/^#[0-9]+ +/, "", f); sub(/^0x[0-9a-f]+ in /, "", f)
+    sub(/[ (].*/, "", f); sub(/@.*/, "", f); fr[++nf] = f
+  }
+  next
+}
+{ flush() }
+END {
+  flush()
+  print "samples", ns + 0; print "workers", nw + 0; print "sweepers", nsw + 0
+  for (k in n) print "class", k, n[k]
+  for (k in lock) print "lock", k, lock[k]
+  for (k in other) print "otherc", k, other[k]
+}'
+
+# E7: classify perf report -n lines (tab separated: overhead, samples,
+# dso, sym).
+# Scheme code is in anonymous memory: perf calls it [JIT] or
+# [unknown]. bin: the scheme binary's name. Output: "samples N",
+# "class C PERCENT".
+PRECCLASS='
+BEGIN {
+  GC = "^(S_do_gc|S_gc|S_gc_.*|run_sweeper|sweep.*|copy|mark.*|resweep.*|S_collect.*|S_scan_dirty)$"
+  ALLOC = "^(S_find_more_gc_room|S_get_more_room|S_get_more_room_help|S_find_segments|S_reset_allocation_pointer|S_record_new_dirty_card|S_dirty_set|S_scan_remembered_set)$"
+  MUTEX = "(pthread_mutex|lll_lock|lll_unlock|futex|^S_mutex_)"
+}
+/^#/ || NF < 4 { next }
+{
+  p = $1; sub(/%.*/, "", p); p += 0; ns += $2
+  d = $3; gsub(/^ +| +$/, "", d)
+  y = $4; sub(/^ *\[[.k]\] */, "", y); sub(/ +$/, "", y); sub(/@.*/, "", y)
+  if (d ~ /^\[JIT\]/ || d == "[unknown]" || d ~ /anon/) c = "scheme-code"
+  else if (y ~ MUTEX) c = "mutex"
+  else if (d == bin && y ~ GC) c = "gc"
+  else if (d == bin && y ~ ALLOC) c = "alloc"
+  else if (d == bin && y ~ /^S_intern/) c = "intern"
+  else if (d ~ /^libc/) c = "libc-other"
+  else c = "other"
+  s[c] += p
+}
+END {
+  print "samples", ns + 0
+  for (c in s) printf "class %s %.2f\n", c, s[c]
+}'
+
+# The conclusion: the README's D39 rule ("The D39 stop") and the
+# exclusion test of each candidate, applied to rows.tsv. Prints one
+# row, profile.conclusion: value a token, note the sentence.
+#   stop-ask         a removable setting brings thr4 to proc4 (D39):
+#                    stop and ask the human
+#   gc-stop, locks, placement, memory, joined by +: the causes that
+#                    passed their test (the collections, lock waits,
+#                    core placement when not pinned, memory and caches)
+#   not-established  no cause passed its test
+#   undecided        not a full run (the note says why and what this
+#                    run reads)
+# A test whose rows are n/a gives "not established (... n/a)", never a
+# verdict. Needs: chez pinned compiles funs runs fast slow p1.
+CONCLUDE='
+function has(t) { return (t in v) && v[t] != "n/a" && v[t] != "" && v[t] != "-" }
+function val(t) { return v[t] + 0 }
+function disj(t) { return nt[t] ~ /ranges disjoint/ }
+function short(t) { sub(/^profile\./, "", t); return t }
+function q(t, u) { return short(t) " " (has(t) ? v[t] u : "n/a") }
+function add(l, x) { return l == "" ? x : l "; " x }
+function both(l, x) { return l == "" ? x : l " and " x }
+# The rows of the list ts (tags split at spaces) that are n/a, or "".
+function missing(ts,   n, i, T, m) {
+  n = split(ts, T, " "); m = ""
+  for (i = 1; i <= n; i++) if (!has(T[i])) m = m (m == "" ? "" : ", ") short(T[i])
+  return m
+}
+# The name in a note "NAME: ..." or "frame NAME: ...".
+function name(t,   s) { s = nt[t]; sub(/^frame /, "", s); sub(/[:;].*/, "", s); return s }
+BEGIN { FS = "\t" }
+{ v[$1] = $3; nt[$1] = $8 }
+END {
+  P = p1
+  why = ""
+  if (compiles < 40) why = add(why, "COMPILES " compiles " < 40")
+  if (funs != 300) why = add(why, "FUNS " funs " is not 300")
+  if (runs < 5) why = add(why, "PROFILE_RUNS " runs " < 5")
+  if (fast == "" || slow == "") why = add(why, "PROFILE_PIN_FAST or _SLOW unset")
+  if (val("profile.runs-off-set") != 0) why = add(why, "runs off their pin set")
+  if (val("profile.failed-runs") != 0) why = add(why, "failed runs")
+  hr = "profile.sched.hot-runs"
+  if (!has(hr)) why = add(why, "load not checked (sched.hot-runs n/a)")
+  else if (val(hr) > 0) why = add(why, v[hr] " counted runs with run-queue wait over 5% (load)")
+
+  cause = ""; tok = ""; exc = ""; ne = ""; stop = ""; nostop = ""; check = ""
+
+  # The D39 stop, the 256 MB trip. Always quoted.
+  A = "profile.gc.thr4-over-proc4-trip256"
+  B = "profile.gc.thr4-trip256-over-proc4-trip64"
+  As = A "-slow"; Bs = B "-slow"
+  rss = "profile.mem.t256-thr4-" P "-rss"
+  cnt = "profile.gc.thr4-trip256-count"
+  ab = q(A) ", " q(B) ", slow pin " q(As) ", " q(Bs)
+  m = missing(A " " B)
+  if (m != "") ne = add(ne, "the D39 stop (" m " n/a; " ab ")")
+  else if (val(A) > 1.15 || val(B) > 1.15)
+    nostop = add(nostop, "trip 256 MB does not close the gap (" ab ")")
+  else {
+    dis = disj(A) && disj(B)
+    low = val(A) <= 1.10 && val(B) <= 1.10
+    sm = missing(As " " Bs)
+    slowok = sm == "" && val(As) <= 1.15 && val(Bs) <= 1.15
+    # Both fast ranges disjoint: the slow pin is not read (the rule).
+    if (!dis && !slowok && low && sm != "")
+      ne = add(ne, "the D39 stop: fast ranges overlap and " sm " n/a (" ab ")")
+    else if (!dis && !(low && slowok)) {
+      r = ""
+      if (!low) r = "medians above 1.10 with ranges overlapping"
+      if (!slowok) r = both(r, sm == "" ? "the slow pin does not agree" : sm " n/a")
+      nostop = add(nostop, "trip 256 MB: " r " (" ab ")")
+    } else if (!has(rss))
+      ne = add(ne, "the D39 stop: trip 256 MB closes the gap, " short(rss) " n/a (" ab ")")
+    else if (val(rss) > 512)
+      nostop = add(nostop, "trip 256 MB closes the gap but needs " q(rss, " MiB") " (> 512): a cause, not removable (" ab ")")
+    else if (!has(cnt))
+      ne = add(ne, "the D39 stop: trip 256 MB closes the gap, " short(cnt) " n/a (" ab ")")
+    else if (val(cnt) < 30)
+      nostop = add(nostop, "trip 256 MB: " q(cnt) " collections (< 30), close to GC off (" ab ")")
+    else stop = add(stop, ab ", " q(rss, " MiB") ", " q(cnt) ", whole-process CPU " \
+      q("profile.mem.t256-thr4-" P "-cpu", " s") " against " q("profile.mem.t64-proc4-" P "-cpu", " s"))
+  }
+  # The other removable settings have no slow-pin rows: they stop only
+  # with disjoint ranges; <= 1.10 with overlap is for a human to check.
+  n = split("profile.gc.thr4-own-over-proc4 profile.cpu.thr4-over-proc4-" P "-inproc profile.gc.thr4-over-proc4-trip64", R, " ")
+  for (i = 1; i <= n; i++) {
+    if (!has(R[i]) || val(R[i]) > 1.15) continue
+    if (disj(R[i])) stop = add(stop, q(R[i]))
+    else if (val(R[i]) <= 1.10)
+      check = add(check, "the pattern also shows on " q(R[i]) " (ranges overlap); check by hand")
+  }
+
+  # (a), (h), (j): the collections.
+  g = "profile.nogc.thr4-over-proc4"; bz = "profile.nogc.thr4-" P "-busy"
+  pt = "profile.gc.thr4-per-collection-real"; pq = "profile.gc.seq-per-collection-real"
+  ev = q(g) ", " q(bz, "%") ", " q("profile.sched.thr4-" P "-stopped-other", "%") \
+    ", " q("profile.gc.thr4-stopped-share", "%") ", " q("profile.gc.thr4-over-proc4-trip8") \
+    ", " q("profile.gc.thr4-over-proc4-trip64") ", " q(A) ", " q(pt, " ms") \
+    " against " q(pq, " ms")
+  if (has("profile.gdb.thr4-rendezvous-wait"))
+    ev = ev ", " q("profile.gdb.thr4-rendezvous-wait", "%") ", " q("profile.gdb.thr4-gc-collecting", "%")
+  if (has("profile.perf-record.thr4-gc"))
+    ev = ev ", " q("profile.perf-record.thr4-gc", "% of cycles") " against " q("profile.perf-record.proc4-gc", "%")
+  if (has(pt) && has(pq) && val(pt) >= 2 * val(pq))
+    kind = "longer stop-the-world collections of the parallel collector"
+  else kind = "serialized stop-the-world collections of one shared nursery"
+  m = missing(g " " bz)
+  if (m != "") ne = add(ne, "the collections as the main cause (" m " n/a)")
+  else if (val(g) <= 1.15 && val(bz) >= 85) { cause = kind " (" ev ")"; tok = "gc-stop" }
+  else if (val(g) >= 1.5) exc = add(exc, "the collections as the main cause (" q(g) ")")
+  else ne = add(ne, "the collections as the main cause (" ev ")")
+
+  # (i) placement. Excluded when not pinned only if the pinned CPU per
+  # compile matches proc4 and thr4 does not land on other cores more.
+  cr = "profile.cpu.thr4-over-proc4-" P
+  p5t = "profile.place.thr4-5c-share"; p5p = "profile.place.proc4-5c-share"
+  inb = has(cr) && val(cr) >= 0.85 && val(cr) <= 1.15
+  if (!has(cr)) ne = add(ne, "core placement for the pinned gap (" short(cr) " n/a)")
+  else if (inb) exc = add(exc, "core placement for the pinned gap (" q(cr) ", " q(cr "-inproc") ")")
+  else ne = add(ne, "CPU per compile under the same pin (" q(cr) ")")
+  m = missing(p5t " " p5p)
+  pl = q(p5t, "%") " against " q(p5p, "%") ", " q(cr)
+  plconf = 0
+  if (m != "") ne = add(ne, "core placement when not pinned (" m " n/a)")
+  else if (inb && val(p5t) < val(p5p) + 10)
+    exc = add(exc, "core placement when not pinned (" pl ")")
+  else if (inb) { plconf = 1; cause = both(cause, "core placement when not pinned (" pl ")") }
+  else ne = add(ne, "core placement when not pinned (" pl ")")
+
+  # (b) locks, and the futex calls that are not allocation.
+  rs = "profile.sched.thr4-" P "-rest"
+  fn = "profile.futex.nogc-thr4-calls-per-compile"; fa = "profile.futex.nogc-alloc-4-calls-per-compile"
+  fk = (has(fn) && has(fa)) ? sprintf("the ~%d", val(fn) - val(fa)) : "the"
+  lk = 0; lnames = ""
+  split("tc-mutex-wait alloc-mutex-wait scheme-mutex-wait other-mutex-wait", M, " ")
+  for (i = 1; i <= 4; i++) if (has("profile.gdb.thr4-" M[i])) lk += val("profile.gdb.thr4-" M[i])
+  for (i = 1; i <= 3; i++) {
+    t = "profile.gdb.lock-top" i
+    if (has(t)) lnames = lnames (lnames == "" ? "" : ", ") name(t) " " v[t] "%"
+  }
+  gdbok = has("profile.gdb.thr4-scheme-code")
+  linfo = ""
+  if (gdbok) linfo = sprintf("gdb: %.1f%% of worker samples wait on a mutex", lk) \
+    (lnames == "" ? "" : ", callers " lnames) ", for " fk " non-alloc futex calls per compile"
+  mx = "profile.perf-record.thr4-mutex"
+  if (has(mx)) linfo = add(linfo, q(mx, "% of cycles") " in lock code (an upper bound on their CPU)")
+  m = missing(rs " " cr)
+  if (m != "") ne = add(ne, "locks as the main cause (" m " n/a)")
+  else if (val(rs) <= 10 && val(cr) <= 1.15)
+    exc = add(exc, "locks as the main cause (" q(rs, "%") ", " q(cr) (linfo == "" ? "" : "; " linfo) ")")
+  else if (val(rs) >= 25 && gdbok && lk >= 10) {
+    cause = both(cause, "lock waits (" q(rs, "%") "; " linfo ")")
+    tok = tok (tok == "" ? "" : "+") "locks"
+  } else ne = add(ne, "locks as the main cause (" q(rs, "%") ", " q(cr) (linfo == "" ? "" : "; " linfo) ")")
+  if (!gdbok) ne = add(ne, "which lock " fk " non-alloc futex calls per compile wait on (gdb: " \
+    (("profile.gdb.samples" in nt) ? nt["profile.gdb.samples"] : "no row") ")")
+
+  # (c) the allocation mutex.
+  ga = "profile.gdb.thr4-alloc-mutex-wait"; ae = "profile.ctl.alloc-eff4-" P
+  m = missing(ga " " ae)
+  if (m != "") ne = add(ne, "the allocation mutex (" m " n/a)")
+  else if (val(ga) < 3 && val(ae) >= 0.85)
+    exc = add(exc, "the allocation mutex (" q(ga, "%") ", " q(ae) ")")
+  else ne = add(ne, "the allocation mutex (" q(ga, "%") ", " q(ae) "; excluded needs < 3% and >= 0.85)")
+
+  # (d) memory and caches.
+  it = "profile.perf.thr4-" P "-ipc"; ip = "profile.perf.proc4-" P "-ipc"
+  cm = "profile.perf.thr4-over-proc4-" P "-cache-misses"
+  memconf = 0
+  m = missing(it " " ip)
+  if (m != "") ne = add(ne, "memory and caches (" m " n/a)")
+  else if (val(it) > 0.8 * val(ip)) exc = add(exc, "memory and caches (" q(it) " against " q(ip) ")")
+  else if (has(cm) && val(cm) > 1) {
+    memconf = 1
+    cause = both(cause, "memory and caches (" q(it) " against " q(ip) ", " q(cm) ")")
+  } else ne = add(ne, "memory and caches (" q(it) " against " q(ip) ", " q(cm) ")")
+
+  # (e) global state inside compile: the sampler sees Scheme work only
+  # (blocking in C on a shared lock is E3).
+  ms = "profile.sampler.max-shift"
+  if (!has(ms)) ne = add(ne, "extra Scheme work on global state (" short(ms) " n/a)")
+  else if (val(ms) <= 5)
+    exc = add(exc, "extra Scheme work on global state (" q(ms, " points") ", frame " name(ms) ")")
+  else ne = add(ne, "extra Scheme work on global state (" q(ms, " points") ", frame " name(ms) ": check by hand)")
+
+  if (plconf) tok = tok (tok == "" ? "" : "+") "placement"
+  if (memconf) tok = tok (tok == "" ? "" : "+") "memory"
+  if (tok == "") tok = "not-established"
+  s = cause == "" ? "" : "cause: " cause
+  if (exc != "") s = add(s, "excluded: " exc)
+  if (ne != "") s = add(s, "not established: " ne)
+  if (nostop != "") s = add(s, "D39 stands: " nostop)
+  if (check != "") s = add(s, check)
+
+  if (stop != "" && chez != pinned)
+    s = "the D39 stop pattern shows on " chez " only, which never stops (" stop "); " s
+  else if (stop != "") {
+    tok = "stop-ask"
+    s = "threads may be viable (D39): " stop "; stop and ask the human; " s
+  }
+  if (why != "") {
+    s = "not a full run (" why "); this run reads: " tok "; " s
+    tok = "undecided"
+  }
+  printf "profile.conclusion\t%s\t%s\t-\t-\t-\t%d\t%s\n", chez, tok, runs, s
+}'
+
 # perf CSV: value,unit,event,...
 PERFKEYS='
 $3 ~ /^cycles/ && $1 ~ /^[0-9]+$/ { print "cycles", $1; c = $1 }
@@ -434,6 +808,8 @@ log() {
     return 0
   fi
   [ -n "$vals" ] && echo "$vals" | while read -r k v; do echo "$v" >> "$p.$k"; done
+  # Sampler counts (smp-*): "NAME COUNT", summed later.
+  [ -n "$fs" ] && awk '$1 == "sample" { print $3, $4 }' $fs >> "$p.samples"
   # Groups: the sum of the children's max RSS too (the group's %M is
   # the largest child only).
   for f in $fs; do [ -f "$f.time" ] && tail -n 1 "$f.time"; done |
@@ -457,6 +833,9 @@ log() {
 # 1. One warm-up round, then RUNS counted ones; every pair once per
 # round, in turn. E0 runs (seq, thr4, proc4) go under perf stat.
 bad_runs=
+# E3/E7 runs that failed: their rows are n/a, a row says so, but they
+# are extras (not timed), so they do not fail the run or its checks.
+long_bad=
 loads=
 i=0
 while [ "$i" -le "$RUNS" ]; do
@@ -496,6 +875,60 @@ if [ "$strace_ok" = yes ]; then
       bad_runs="$bad_runs strace-$s"
       : > "$o.failed"
     fi
+  done
+fi
+
+# 3. E3: gdb sampling of one thr4 run on <P1>, GDB_C compiles per unit.
+# Attach, take every thread's innermost 8 frames, detach; again every
+# 0.1 s until GDB_N attaches or the run ends. ptrace stops the process:
+# no time rows from it. The pid file holds the scheme pid (exec).
+gdb_done=0
+if [ "$gdb_ok" = yes ]; then
+  o=$R/gdb-thr4-$P1
+  st=$(set_of "$P1")
+  tp=
+  [ -n "$st" ] && tp="taskset -c $(echo "$st" | tr ' ' ,)"
+  : > "$o.gdb"
+  # $tp: no quotes, on purpose (empty or a command prefix).
+  timeout 1800 sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$o.pid" $tp \
+    "$SCHEME" -q --script "$THR" prof "$MOD" "$EXP" 4 4 "$GDB_C" default 0 \
+    "$o" compile 0 0 > "$o.log" 2>&1 &
+  bg=$!
+  k=0
+  while [ ! -s "$o.pid" ] && [ "$k" -lt 100 ]; do sleep 0.05; k=$((k + 1)); done
+  pid=$(cat "$o.pid" 2> /dev/null)
+  while [ -n "$pid" ] && [ "$gdb_done" -lt "$GDB_N" ] && kill -0 "$pid" 2> /dev/null
+  do
+    echo "=== sample $gdb_done $pid" >> "$o.gdb"
+    timeout 60 gdb -p "$pid" -batch -ex 'thread apply all bt 8' \
+      >> "$o.gdb" 2> /dev/null
+    gdb_done=$((gdb_done + 1))
+    sleep 0.1
+  done
+  if wait "$bg"; then
+    t=$(awk '$1 == "run" { print $14 }' "$o")
+    checked=$((checked + ${t:-0}))
+  else
+    long_bad="$long_bad gdb-thr4"
+    : > "$o.failed"
+  fi
+fi
+# 4. E7: perf record of one thr4 and one proc4 run on <P1>, then a flat
+# perf report (no -g: Chez has no frame pointers). Not timed.
+if [ "$prec_ok" = yes ]; then
+  for s in thr4 proc4; do
+    o=$R/record-$s-$P1
+    if exe "$o" "$s" "$P1" record; then
+      for f in $(files_of "$o" "$s"); do
+        t=$(awk '$1 == "run" { print $14 }' "$f")
+        checked=$((checked + ${t:-0}))
+      done
+      timeout 600 perf report -i "$o.data" --stdio -n --sort dso,sym -t "$tab" \
+        > "$o.report" 2> "$o.report.err" || : > "$o.failed"
+    else
+      : > "$o.failed"
+    fi
+    [ -f "$o.failed" ] && long_bad="$long_bad record-$s"
   done
 fi
 
@@ -565,7 +998,7 @@ label_na() {
     slow) echo "PROFILE_PIN_SLOW not set" ;; esac
 }
 
-# 3. Rows, into rows.tsv (the H rows come first and need the load at
+# 5. Rows, into rows.tsv (the H rows come first and need the load at
 # the end).
 {
 # E0: placement (unpinned runs).
@@ -762,8 +1195,12 @@ else
 fi
 
 # E2b: per-collection cost from the wrapped handler.
-for s in seq thr4 proc1 t64-seq t64-thr4 t64-proc1; do
-  case $s in t64-*) n=${s#t64-}-trip64 ;; *) n=$s ;; esac
+for s in seq thr4 proc1 t64-seq t64-thr4 t64-proc1 t256-thr4; do
+  case $s in
+    t64-*) n=${s#t64-}-trip64 ;;
+    t256-*) n=${s#t256-}-trip256 ;;
+    *) n=$s ;;
+  esac
   t=profile.gc.$n
   f=$L/$s-$P1
   srow "$t-per-collection-real" "$f.per-coll-real" 1e6 %.2f ms \
@@ -812,6 +1249,20 @@ gp=$(median_of "$L/t64-proc4-$P1.gc-count")
 ratio profile.gc.thr4-trip256-over-proc4-trip64 "$L/t256-thr4-$P1.inproc" \
   "$L/t64-proc4-$P1.inproc" %.2f x \
   "inproc, 64 MB of trip per worker (D39 stop at <= 1.15); collections thr4 $gt, proc4 $gp (sum of 4); $pn"
+# The same two on the slow pin (the D39 rule reads them when the fast
+# pin's ranges overlap).
+if [ "$P1" = fast ] && [ -n "$SLOW" ]; then
+  ps_=$(pin_note slow)
+  ratio profile.gc.thr4-over-proc4-trip256-slow "$L/t256-thr4-slow.inproc" \
+    "$L/t256-proc4-slow.inproc" %.2f x "inproc thr4 / proc4, collect-trip-bytes 256 MB; $ps_"
+  ratio profile.gc.thr4-trip256-over-proc4-trip64-slow \
+    "$L/t256-thr4-slow.inproc" "$L/t64-proc4-slow.inproc" %.2f x \
+    "inproc, 64 MB of trip per worker; $ps_"
+else
+  for x in thr4-over-proc4-trip256-slow thr4-trip256-over-proc4-trip64-slow; do
+    na "profile.gc.$x" x "needs PROFILE_PIN_FAST and PROFILE_PIN_SLOW"
+  done
+fi
 
 # E5: control workloads, 1 thread against 4.
 for p in $LABELS; do
@@ -855,6 +1306,143 @@ for s in $STRACED; do
     "over the $2 (pseudo-)compiles of the run; $pn"
 done
 
+# E6: the Scheme sampler. Shares of all samples of the counted rounds,
+# by the name of the innermost named frame.
+for s in seq thr4; do
+  t=profile.sampler.$s
+  f=$L/smp-$s-$P1.samples
+  y=$(why "$f")
+  if [ -n "$y" ]; then
+    for i in 1 2 3; do na "$t-top$i" % "$y"; done
+    na "$t-samples" - "$y"
+    continue
+  fi
+  awk '{ c[$1] += $2; n += $2 } END { for (k in c) print 100 * c[k] / n, k, c[k], n }' \
+    "$f" | sort -k1,1gr -k2,2 > "$f.top"
+  n=$(awk 'NR == 1 { print $4 }' "$f.top")
+  row "$t-samples" "$n" - - - "$RUNS" \
+    "samples, every $TICKS ticks, Scheme code only; $(pin_note "$P1")"
+  for i in 1 2 3; do
+    # read, not set --: names like asm-size* would glob.
+    read -r a b <<EOF
+$(awk -v i="$i" 'NR == i { printf "%.1f %s", $1, $2 }' "$f.top")
+EOF
+    if [ -n "$b" ]; then
+      row "$t-top$i" "$a" - - % "$RUNS" "frame $b; $(pin_note "$P1")"
+    else
+      na "$t-top$i" % "fewer than $i frame names"
+    fi
+  done
+done
+# The largest change of share, seq to thr4, over the top 10 of each.
+y=$(why "$L/smp-seq-$P1.samples" "$L/smp-thr4-$P1.samples")
+if [ -n "$y" ]; then
+  na profile.sampler.max-shift % "$y"
+else
+  read -r a b c d <<EOF
+$(awk 'FNR == 1 { f++ } { sh[f, $2] = $1; if (FNR <= 10) top[$2] = 1 }
+    END { for (k in top) { d = sh[2, k] - sh[1, k]; a = d < 0 ? -d : d
+        if (a > m || nm == "") { m = a; nm = k } }
+      printf "%.1f %s %.1f %.1f", m, nm, sh[1, nm], sh[2, nm] }' \
+    "$L/smp-seq-$P1.samples.top" "$L/smp-thr4-$P1.samples.top")
+EOF
+  row profile.sampler.max-shift "$a" - - % "$RUNS" \
+    "frame $b: $c% in seq, $d% in thr4 (excluded <= 5, suspect >= 15); $(pin_note "$P1")"
+fi
+# The runs without the sampler are the E0 ones (under perf stat, and
+# seq is the first of a round): only a rough figure.
+ratio profile.sampler.overhead "$L/smp-seq-$P1.inproc" "$L/seq-$P1.inproc" \
+  %.2f x "inproc seq with the sampler / without (under perf stat, first of the round); $(pin_note "$P1")"
+ratio profile.sampler.overhead-thr4 "$L/smp-thr4-$P1.inproc" "$L/thr4-$P1.inproc" \
+  %.2f x "inproc thr4 with the sampler / without (under perf stat); $(pin_note "$P1")"
+
+# E3: gdb samples, classified per thread (GDBCLASS).
+G3=$R/gdb-thr4-$P1
+if [ "$gdb_ok" != yes ]; then g3why=$gdb_why
+elif [ -f "$G3.failed" ]; then g3why="the gdb run failed (see raw/)"
+else
+  g3why=
+  awk "$GDBCLASS" "$G3.gdb" > "$G3.class"
+fi
+gv() { awk -v k="$1" -v n="$2" '$1 == k && $2 == n { print $3 }' "$G3.class"; }
+if [ -z "$g3why" ]; then
+  gw_=$(awk '$1 == "workers" { print $2 }' "$G3.class")
+  gs_=$(awk '$1 == "sweepers" { print $2 }' "$G3.class")
+  row profile.gdb.samples "$gdb_done" - - - 1 \
+    "attaches; worker samples ${gw_:-0}, sweeper samples ${gs_:-0}; thr4, $GDB_C compiles per unit, not timed; $(pin_note "$P1")"
+else
+  gw_=0
+  gs_=0
+  na profile.gdb.samples - "$g3why"
+fi
+for c in scheme-code gc-collecting rendezvous-wait tc-mutex-wait \
+  alloc-mutex-wait scheme-mutex-wait other-mutex-wait alloc-c os-memory \
+  other-c; do
+  if [ -n "$g3why" ]; then na "profile.gdb.thr4-$c" % "$g3why"; continue; fi
+  if [ "${gw_:-0}" -eq 0 ]; then na "profile.gdb.thr4-$c" % "no worker samples"; continue; fi
+  v=$(gv class "$c")
+  row "profile.gdb.thr4-$c" "$(awk -v v="${v:-0}" -v n="$gw_" 'BEGIN { printf "%.1f", 100 * v / n }')" \
+    - - % 1 "${v:-0} of $gw_ worker samples"
+done
+for c in work idle lock; do
+  if [ -n "$g3why" ]; then na "profile.gdb.sweeper-$c" % "$g3why"; continue; fi
+  if [ "${gs_:-0}" -eq 0 ]; then na "profile.gdb.sweeper-$c" % "no sweeper samples"; continue; fi
+  v=$(gv class "sweeper-$c")
+  row "profile.gdb.sweeper-$c" "$(awk -v v="${v:-0}" -v n="$gs_" 'BEGIN { printf "%.1f", 100 * v / n }')" \
+    - - % 1 "${v:-0} of $gs_ sweeper samples"
+done
+# Who waits on a mutex: the C function that took it ("Scheme": the
+# mutex-acquire primitive, with-tc-mutex in compile), and the innermost
+# function of other-c.
+for k in lock otherc; do
+  case $k in lock) t=profile.gdb.lock ;; *) t=profile.gdb.other-c ;; esac
+  if [ -n "$g3why" ] || [ "${gw_:-0}" -eq 0 ]; then
+    for i in 1 2 3; do na "$t-top$i" % "${g3why:-no worker samples}"; done
+    continue
+  fi
+  awk -v k="$k" '$1 == k { print $3, $2 }' "$G3.class" | sort -k1,1nr -k2,2 \
+    > "$G3.$k"
+  for i in 1 2 3; do
+    read -r a b <<EOF
+$(awk -v i="$i" 'NR == i { print $1, $2 }' "$G3.$k")
+EOF
+    if [ -n "$b" ]; then
+      row "$t-top$i" "$(awk -v v="$a" -v n="$gw_" 'BEGIN { printf "%.1f", 100 * v / n }')" \
+        - - % 1 "$b: $a of $gw_ worker samples"
+    else
+      na "$t-top$i" % "no name at rank $i (none sampled)"
+    fi
+  done
+done
+
+# E7: perf record split (PRECCLASS), % of all samples of the run.
+for s in thr4 proc4; do
+  o=$R/record-$s-$P1
+  t=profile.perf-record.$s
+  if [ "$prec_ok" != yes ]; then y=$prec_why
+  elif [ -f "$o.failed" ]; then y="the perf record run failed (see raw/)"
+  else
+    y=
+    awk -F "$tab" -v bin="$(basename "$SCHEME")" "$PRECCLASS" "$o.report" \
+      > "$o.class"
+  fi
+  if [ -n "$y" ]; then
+    na "$t-samples" - "$y"
+  else
+    row "$t-samples" "$(awk '$1 == "samples" { print $2 }' "$o.class")" - - - 1 \
+      "perf record -F 999 -e cycles:u, not timed; $(pin_note "$P1")"
+  fi
+  for c in scheme-code gc alloc intern mutex libc-other other; do
+    if [ -n "$y" ]; then na "$t-$c" % "$y"; continue; fi
+    case $c in gc | alloc | intern | other)
+      if [ "$syms" != yes ]; then na "$t-$c" % "stripped binary (no C symbols)"; continue; fi ;;
+    esac
+    v=$(awk -v c="$c" '$1 == "class" && $2 == c { print $3 }' "$o.class")
+    row "$t-$c" "$(awk -v v="${v:-0}" 'BEGIN { printf "%.1f", v }')" - - % 1 \
+      "% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)"
+  done
+done
+
 # Memory and whole-process CPU of every setup.
 for sp in $PAIRS; do
   s=${sp%@*}; p=${sp#*@}
@@ -871,6 +1459,15 @@ for sp in $PAIRS; do
     "user + sys of the whole process (sweepers too; groups: all children); $(pin_note "$p")"
 done
 
+# Load: counted runs (every setup) with a unit over 5% run-queue wait.
+set -- "$L"/*.rq-max
+if [ -f "$1" ]; then
+  row profile.sched.hot-runs "$(cat "$@" | awk '$1 > 5 { n++ } END { print n + 0 }')" \
+    - - - "$(cat "$@" | wc -l)" \
+    "counted runs with a unit over 5% run-queue wait (another process took the CPU)"
+else
+  na profile.sched.hot-runs - "no /proc/thread-self counters"
+fi
 row profile.runs-off-set "$offset_runs" - - - "$RUNS" \
   "counted runs left out: a compile ended on a CPU outside the pin set"
 if [ -n "$bad_runs" ]; then
@@ -879,10 +1476,21 @@ if [ -n "$bad_runs" ]; then
 else
   row profile.failed-runs 0 - - - - "no run failed"
 fi
+if [ -n "$long_bad" ]; then
+  row profile.long-failed "$(echo $long_bad | wc -w)" - - - - \
+    "PROFILE_LONG runs that failed:$long_bad (see raw/); their rows are n/a, the rest stands"
+else
+  row profile.long-failed 0 - - - - "no PROFILE_LONG run failed (or none ran)"
+fi
 if [ "$checked" -gt 0 ] && [ -z "$bad_runs" ]; then v=pass; else v=fail; fi
 row profile.checks "$v" - - - "$checked" \
   "every compile checked: (fE 7) of the new code (controls: a checksum)"
 } > "$W/rows.tsv"
+# The last row: the conclusion, from the rows above.
+awk -v chez="$chez" -v pinned="$PINNED" -v compiles="$COMPILES" \
+  -v funs="$FUNS" -v runs="$RUNS" -v fast="$FAST" -v slow="$SLOW" -v p1="$P1" \
+  "$CONCLUDE" "$W/rows.tsv" > "$W/conclusion.tsv"
+cat "$W/conclusion.tsv" >> "$W/rows.tsv"
 load1=$(cut -d ' ' -f 1-3 /proc/loadavg 2> /dev/null) || load1=unknown
 
 printf 'H\tchez\t%s\n' "$chez"
@@ -895,6 +1503,9 @@ printf 'H\tzen5\t%s\n' "$ZEN5 (a guess from clocks)"
 printf 'H\tperf\t%s\n' "$perf_ok"
 printf 'H\tstrace\t%s\n' "$strace_ok"
 printf 'H\tgdb\t%s\n' "$gdb_h"
+printf 'H\tsymbols\t%s\n' "$syms"
+printf 'H\tlong\t%s\n' "$LONG (gdb: $gdb_ok, perf record: $prec_ok)"
+printf 'H\tsample-ticks\t%s\n' "$TICKS"
 printf 'H\tcores-seen\t%s\n' "$cores_seen"
 printf 'H\tpreserve-ownership\t%s\n' "$own_ok"
 printf 'H\tcollect-trip-bytes\t%s\n' "$trip_default"
@@ -908,5 +1519,7 @@ printf '%s' "$loads" | while read -r n l; do
 done
 printf 'H\tload-end\t%s\n' "$load1"
 cat "$W/rows.tsv"
+[ -z "$long_bad" ] ||
+  echo "profile.sh: PROFILE_LONG runs failed:$long_bad (see $R)" >&2
 [ -z "$bad_runs" ] || bad "runs failed:$bad_runs (see $R/*.log)"
 exit 0
