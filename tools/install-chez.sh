@@ -6,7 +6,7 @@
 #            existing install there is overwritten.
 #   --dry-run  print the commands, do nothing (no download)
 # The tarball must match the sha256 in tools/chez-sha256. Needs curl, tar,
-# a C compiler, make and the Chez build deps (ncurses, uuid).
+# a C compiler, make and the Chez build deps (ncurses, X11 headers).
 # CHEZ_URL overrides the download URL (a mirror; the sha still applies).
 # Then set SCHEME=PREFIX/bin/scheme.
 set -eu
