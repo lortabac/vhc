@@ -1,8 +1,8 @@
-# Shared by convert.sh and probe.sh (sourced, needs set -f): nofib's
-# rules for one program, from the keys of nofib-vars.awk. The rules
-# come from nofib's mk/opts.mk (PROG_ARGS, RUNTEST_OPTS) and
-# mk/target.mk (STDIN_FILE, the runstdtest call).
-# Needs $sel (this dir).
+# Shared by nofib-convert.sh and spikes/bench-select/probe.sh (sourced,
+# needs set -f): nofib's rules for one program, from the keys of
+# nofib-vars.awk. The rules come from nofib's mk/opts.mk (PROG_ARGS,
+# RUNTEST_OPTS) and mk/target.mk (STDIN_FILE, the runstdtest call).
+# Needs $tools (this dir).
 
 # nofib's default runstdtest flags (mk/opts.mk, not the "mp" way).
 nofib_runtest='-ghc-timing +RTS -V0 -RTS'
@@ -11,7 +11,7 @@ nofib_runtest='-ghc-timing +RTS -V0 -RTS'
 # (the dir name) into $nprog. Returns awk's status.
 load_vars() {
   nprog=${1##*/}
-  vars=$(awk -v prog="$nprog" -f "$sel/nofib-vars.awk" "$1/Makefile")
+  vars=$(awk -v prog="$nprog" -f "$tools/nofib-vars.awk" "$1/Makefile")
 }
 
 # var KEY: the value of KEY in $vars, or empty.

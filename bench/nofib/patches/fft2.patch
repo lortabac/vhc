@@ -1,0 +1,23 @@
+Prints a digest: NofibUtils.hash of each iteration's results, printed once.
+--- a/Main.lhs
++++ b/Main.lhs
+@@ -7,3 +7,4 @@
+ > import Data.Maybe
+-> import Control.Monad (forM_)
++> import Control.Monad (forM)
++> import NofibUtils (hash)
+ 
+@@ -13,3 +14,4 @@
+ 
+-> main = forM_ [1..100] $ \i -> do
++> main = do
++>  ds <- forM [1..100] $ \i -> do
+ >   (n:args) <- getArgs
+@@ -21,4 +23,5 @@
+ >   if withPrint
+->     then putStr results
+->     else length (show results) `seq` return ()
++>     then putStr results >> return 0
++>     else return $! hash results
++>  print (hash (show ds))
+ 

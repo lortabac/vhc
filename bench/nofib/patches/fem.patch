@@ -1,0 +1,13 @@
+Prints a digest: a fold of the per-iteration hashes it already computes, printed once.
+--- a/Main.hs
++++ b/Main.hs
+@@ -24,5 +24,7 @@
+   (n:_) <- getArgs
+-  replicateM_ (read n) $
++  h <- foldM (\acc _ -> do
+     -- salt s >>= putStr . process
+-    salt s >>= evaluate . hash . process
++    x <- salt s >>= evaluate . hash . process
++    return $! acc * 31 + x) 0 [1 .. read n :: Int]
++  print h
+ 

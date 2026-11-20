@@ -37,6 +37,8 @@
 # fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
 # themselves and for the compiler and the programs.
 # A group with no programs says so on stderr and exits 0.
+# An imported group (a) is checked first by bench-import.sh check:
+# missing, not imported or stale is exit 2 (not for report).
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -75,7 +77,7 @@ if [ -z "$group" ]; then
 fi
 check_name group "$group"
 case $group in
-  out|cabal|obj|results) die "$group is not a group name" ;;
+  out|cabal|obj|results|nofib|import) die "$group is not a group name" ;;
 esac
 [ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
 
@@ -236,6 +238,9 @@ if [ "$verb" = report ]; then
   awk -v refdir="$refopt" -f "$here/bench-report.awk" $files
   exit $?
 fi
+
+# An imported group (bench/a) must be there and match bench/nofib/.
+BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check "$group" || exit 2
 
 # $* splits every arg on white space (set -f: no globbing).
 progs=$(programs $*) || exit 2
@@ -711,7 +716,7 @@ $(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
   r=$(printf '%s' "$samples" | awk -v kind=R -f "$stats" -f "$here/bench-rows.awk")
   c=$(awk -F "$tab" '$1 == "B" { print $4 }' "$bd/build.tsv")
   row=$(printf 'R\t%s\t%s\t%s\t%s\t%s' "$group" "$prog" "$mode" "$c" "$r")
-  git=$(git -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
+  git=$(git -c safe.directory="$root" -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
   set -- $BENCH_RUN_PREFIX
   mkdir -p "$out/$group" && {
     cat "$bd/build.tsv"

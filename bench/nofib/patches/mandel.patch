@@ -1,0 +1,18 @@
+Prints a digest: NofibUtils.hash of the shown pixmap, in the last iteration only.
+--- a/Main.hs
++++ b/Main.hs
+@@ -7,2 +7,3 @@
+ import System.Environment
++import NofibUtils (hash)
+ 
+@@ -26,3 +27,3 @@
+ 
+-main = replicateM_ 100 $ do
++main = forM_ [1 .. 100 :: Int] $ \i -> do
+   hSetBinaryMode stdout True
+@@ -32,2 +33,4 @@
+   -- print (mandelset minx miny maxx maxy screenX screenY limit)
+-  rnf (mandelset minx miny maxx maxy screenX screenY limit) `seq` return ()
++  if i < 100
++    then rnf (mandelset minx miny maxx maxy screenX screenY limit) `seq` return ()
++    else print (hash (show (mandelset minx miny maxx maxy screenX screenY limit)))

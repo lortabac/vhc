@@ -4,3 +4,5 @@ build/
 *.so
 plugin/dist-newstyle/
 plugin/cabal.project.local
+/deps/
+/bench/a/

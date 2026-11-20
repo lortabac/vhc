@@ -93,7 +93,11 @@
    (let-values ([(status out err)
                  (bench-suite "" (string-append "build " group))])
      (check-equal! (string-append "reserved " group ": status 2") 2 status)))
- '("out" "cabal" "obj" "results"))
+ '("out" "cabal" "obj" "results" "nofib" "import"))
+
+(let-values ([(status out err) (bench-suite "" "list nofib")])
+  (check-equal! "list nofib: status 2" 2 status)
+  (check! "list nofib: message" (contains? err "nofib is not a group name")))
 
 (let-values ([(status out err) (bench-suite "" "build none foo")])
   (check-equal! "missing program: status 2" 2 status)

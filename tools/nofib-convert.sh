@@ -1,6 +1,7 @@
 #!/bin/sh
+# From the nofib probe (P/S01.T05, spikes/bench-select).
 # One nofib program into one bench program dir (bench/README.md).
-# Usage: convert.sh NOFIB_TREE PATH DEST
+# Usage: nofib-convert.sh NOFIB_TREE PATH DEST
 #   NOFIB_TREE  a nofib tree (a copy: boot.sh programs run there)
 #   PATH        the program under it, like spectral/hartel/event
 #   DEST        the new program dir; it must not exist
@@ -15,14 +16,14 @@
 set -u
 set -f
 
-sel=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-. "$sel/lib.sh"
+tools=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+. "$tools/nofib-lib.sh"
 
 die() {
   echo "convert: $*" >&2
   exit 2
 }
-[ $# -eq 3 ] || die "usage: convert.sh NOFIB_TREE PATH DEST"
+[ $# -eq 3 ] || die "usage: nofib-convert.sh NOFIB_TREE PATH DEST"
 tree=$(CDPATH= cd -- "$1" && pwd) || die "no dir $1"
 path=$2
 dest=$3
@@ -150,7 +151,8 @@ for m in norm slow; do
   fi
 done
 
-# args, exit, expected/. norm first: it is the measured mode.
+# args, exit, expected/. The norm line comes first (bench-import.sh
+# puts programs.tsv's measured mode first).
 noref=
 rts=
 : > "$dest/args"
@@ -214,7 +216,7 @@ u=$(var unknown)
 
 cat > "$dest/SOURCE" <<EOF
 nofib $path, commit ${NOFIB_COMMIT:-unknown}.
-Probe conversion (spikes/bench-select/convert.sh), not a vetted copy.
+Converted by tools/nofib-convert.sh (bench-import.sh writes its own SOURCE over this).
 Notes: ${notes:--}
 EOF
 [ -z "$gen" ] || rm -rf "${boot:?}"
