@@ -1133,3 +1133,79 @@ above it (`CONCLUDE` in `profile.sh`).
 Pending the coordinator's full run (`PROFILE_LONG=1`, conditions in
 *The D39 stop*). Its `profile.conclusion` row on 10.4.1 is the
 conclusion, copied here as it is.
+
+## Run-only measurements: H5 and the Chez build time (P/S07.T05)
+
+Two long runs. The coordinator runs them on an idle machine, never in
+`make ci`. Both print TSV as in *Micro-benchmarks* (`H` rows, then
+`tag chez value min max unit runs note`). Exit 1 is a failed run, exit
+2 a bad setup. Their arguments were tested with `--dry-run`-style
+checks only.
+
+### H5 bench-check
+
+    timeout 2100 sh spikes/chez-pin/bench-check.sh SCHEME SCRATCH
+
+Runs `make bench-check SCHEME=...` from the repo root (5 to 10 min),
+writes the report to `SCRATCH/report.txt` (scratch of the bench in
+`SCRATCH/bench-check.bench`, removed first) and prints its numbers as rows. The `make build` step
+writes to `build/` of the repo, as always.
+
+- It runs on the pinned Chez only (`tools/chez-version`).
+  `check-tools.sh` refuses 10.3.0 (D179), and the script has no way
+  round that: any other version gives `n/a` rows (runs 0).
+- The 10.3.0 baseline is D155's number on the reference machine
+  (2026-11-17): 0.89x, 0.053 s per 1000 lines. It is in every note, not
+  measured again.
+- `BENCH_CPUS=LIST` runs make under `taskset -c LIST`. `BENCH_RUNS`
+  (make's default 5): counted rounds. `H5_TIMEOUT` (default 1800 s, so keep the outer
+  `timeout` above it): the limit of the make run. The caller's
+  `BENCH_COMPILE`, `BENCH_PATHS` and `BENCH_TIMEOUT` are not passed to
+  make. `BENCH_RUNS` must be >= 1. `BENCH_REPORT=FILE` parses that report and runs nothing
+  (tests).
+
+| Row | What | Used in |
+|---|---|---|
+| `h5.ratio` | plain typed check / Chez compile of the same files, x. Min: best plain over worst compile; max: the reverse | §2.1 H5 row, §4 M0, §13 S1, D155 (amended by the new D entry) |
+| `h5.per-1000-lines` | plain typed check, s per 1000 lines | the same |
+| `h5.plain`, `h5.compile-sum`, `h5.lines` | the medians behind them | |
+
+The runs column is the report's `runs: N` (5 by default). Min and max
+are computed from the rounded numbers of the report: about 0.01 of
+error. A report without the compile step is refused (exit 1).
+
+| `h5.threshold` | `under` or `OVER` (flag if ratio > 10 or > 2 s per 1000 lines) | |
+
+Sandbox numbers are not the reference machine's: the per-line threshold
+is meant for the reference machine only (as the report says), the
+ratio is relative.
+
+### Chez build time
+
+    timeout 2400 sh spikes/chez-pin/build-time.sh TARBALL SCRATCH
+
+TARBALL is the absolute path of `csv10.4.1.tar.gz`. It runs
+
+    CHEZ_URL=file://TARBALL TMPDIR=SCRATCH/build-time.tmp /usr/bin/time -f '%e %U %S %M' \
+      sh tools/install-chez.sh $(cat tools/chez-version) SCRATCH/build-time.prefix
+
+from the repo root (3 to 4 min, `-j$(nproc)`), then removes the prefix
+(and `SCRATCH/build-time.tmp`; both names are removed first, and
+nothing else; SCRATCH must not be `$HOME` or the repo root). No network: the
+installer checks the tarball against `tools/chez-sha256` (a wrong sum is
+exit 1). A missing tarball gives a skip row (`n/a`, runs 0, exit 0).
+The script never touches `~/.local/share/chez`. `BUILD_CPUS=LIST` runs
+it under `taskset -c LIST` (then `-j` and the `H jobs` row are the count of those CPUs).
+`--dry-run` as third argument prints the command (also with a missing
+tarball) and does nothing.
+
+| Row | What | Used in |
+|---|---|---|
+| `build.chez-install` | wall of the whole installer, s; user, sys, max RSS and `-jN` in the note | §8.8 l. 4105 (the build fallback, "179 s on 24 cores for 10.3.0") |
+| `build.chez-install-cpu` | user + sys, s | |
+| `build.chez-install-inner` | the installer's own count, from before the `file://` copy to the end of `make install`, whole s | |
+
+The human's `make` on 10.4.1, by hand: 197.65 s wall, 196.03 s user.
+Likely serial (user is about wall) and `make` only, so not comparable
+with the whole installer (D179). It is a note of the first row, not a
+row of its own.
