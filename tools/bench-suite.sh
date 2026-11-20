@@ -716,7 +716,7 @@ $(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
   r=$(printf '%s' "$samples" | awk -v kind=R -f "$stats" -f "$here/bench-rows.awk")
   c=$(awk -F "$tab" '$1 == "B" { print $4 }' "$bd/build.tsv")
   row=$(printf 'R\t%s\t%s\t%s\t%s\t%s' "$group" "$prog" "$mode" "$c" "$r")
-  git=$(git -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
+  git=$(git -c safe.directory="$root" -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
   set -- $BENCH_RUN_PREFIX
   mkdir -p "$out/$group" && {
     cat "$bd/build.tsv"
