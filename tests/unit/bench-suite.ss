@@ -7,17 +7,6 @@
 
 (define work "build/test-bench-suite")
 
-;; Make passes its variables to the recipe's environment: the user's
-;; settings must not reach the script.
-(define clean-env
-  (string-append
-   "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
-   " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
-   " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
-   " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
-   " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
-   " -u GROUP -u PROGS"))
-
 ;; Runs a setup command. A failure is a failed check, not odd errors later.
 (define (setup! cmd)
   (check! (string-append "setup: " cmd) (= 0 (system cmd))))
@@ -25,12 +14,12 @@
 ;; Runs the script with extra env settings (a string) and arguments.
 (define (bench-suite env args)
   (run-capture
-   (string-append clean-env " " env " sh tools/bench-suite.sh " args)))
+   (string-append bench-clean-env " " env " sh tools/bench-suite.sh " args)))
 
 ;; Runs make (the user's make flags must not reach this one).
 (define (make args)
   (run-capture
-   (string-append clean-env " -u MAKEFLAGS -u MAKELEVEL -u MFLAGS make -s " args)))
+   (string-append bench-clean-env " -u MAKEFLAGS -u MAKELEVEL -u MFLAGS make -s " args)))
 
 (define root (string-append "BENCH_ROOT=" work))
 
@@ -167,6 +156,19 @@
              (contains? err "not implemented yet"))))
  '("step0"))
 
+;; BENCH_TIMINGS is for step 0 (S05), even with no programs.
+(let-values ([(status out err) (bench-suite "BENCH_TIMINGS=1" "build none")])
+  (check-equal! "BENCH_TIMINGS=1: status 2" 2 status)
+  (check! "BENCH_TIMINGS=1: says S05" (contains? err "BENCH_TIMINGS: S05")))
+
+;; GROUP=all is for report only.
+(for-each
+ (lambda (verb)
+   (let-values ([(status out err) (bench-suite root (string-append verb " all"))])
+     (check-equal! (string-append verb " all: status 2") 2 status)
+     (check! (string-append verb " all: says so") (contains? err "all is for report only"))))
+ '("list" "fetch" "build" "run" "record" "step0"))
+
 ;;; Build errors
 
 ;; The script can't run here (no /usr/bin/time or C.UTF-8): skip the check.
@@ -266,10 +268,6 @@
   (filter (lambda (l) (not (or (contains? l " --only-dependencies ")
                                (contains? l " --dry-run "))))
           (cabal-calls "build")))
-
-;; The text of a file, "" if it is not there.
-(define (slurp-or-empty path)
-  (if (file-exists? path) (slurp path) ""))
 
 ;; Runs the script with stub-env, env and args, on a fresh log.
 (define (stub-run env args)

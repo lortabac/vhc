@@ -13,16 +13,6 @@
 (define original "bench/smoke/hello")
 (define cabal-hello (string-append work "/root/smoke/cabal-hello"))
 
-;; As in bench-suite.ss: the user's settings must not reach the script.
-(define clean-env
-  (string-append
-   "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
-   " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
-   " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
-   " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
-   " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
-   " -u GROUP -u PROGS"))
-
 (define base-env
   (string-append
    "BENCH_ROOT=" work "/root BENCH_BUILD_DIR=" work "/build"
@@ -38,16 +28,12 @@
 ;; Later settings win, so env can override base-env.
 (define (bench-suite env args)
   (run-capture
-   (string-append clean-env " " base-env " " env " sh tools/bench-suite.sh " args)))
+   (string-append bench-clean-env " " base-env " " env " sh tools/bench-suite.sh " args)))
 
 ;; The number in field i of fields. -1 if it is not a number, so the
 ;; checks on it fail.
 (define (field-number fields i)
   (or (string->number (list-ref fields i)) -1))
-
-;; The text of a file, "" if it is not there.
-(define (slurp-or-empty path)
-  (if (file-exists? path) (slurp path) ""))
 
 ;; Puts back hello's expected/ from bench/.
 (define (restore-expected!)
@@ -157,7 +143,8 @@
   (check-equal! "wrong stdout: no row" "" out)
   (check! "wrong stdout: program file removed" (not (file-exists? hello-file)))
   (check! "wrong stdout: no row in the group file"
-          (not (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t"))))
+          (not (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t")))
+  (check! "wrong stdout: no empty group file" (not (file-exists? group-file))))
 (restore-expected!)
 
 (setup! (string-append "echo 3 > " hello "/expected/norm/exit"))
@@ -304,6 +291,12 @@
   (check! "backslash opts: in the group file"
           (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t")))
 
+;; A run with other hc_opts than the build fails.
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "other opts than the build: status 1" 1 status)
+  (check! "other opts than the build: says so"
+          (contains? err "built with other opts/version")))
+
 ;; A build removes the program's TSV files and its rows.
 (let-values ([(status out err) (bench-suite "" "build smoke hello")])
   (check-equal! "rebuild: status 0" 0 status)
@@ -314,6 +307,16 @@
           (not (or (contains? (slurp-or-empty group-file) "R\tsmoke\thello\t")
                    (contains? (slurp-or-empty (string-append out-dir "/smoke.slow.tsv"))
                               "R\tsmoke\thello\t")))))
+
+;; The same with another hc_version in the stamp.
+(define hello-stamp (string-append work "/build/smoke/hello/build.tsv"))
+(setup! (string-append "sed -i 's/\thc_version\t\\(.*\\)$/\thc_version\t\\1-other/' "
+                       hello-stamp))
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "other version than the build: status 1" 1 status)
+  (check! "other version than the build: says so"
+          (contains? err "built with other opts/version")))
+(setup! (string-append "sed -i 's/-other$//' " hello-stamp))
 
 ;;; Build failures
 
@@ -473,3 +476,16 @@
   (unless (= 0 status) (printf "cabal run stderr:\n~a" err))
   (check! "cabal run: R row" (starts-with? out "R\tsmoke\tcabal-hello\tnorm\t"))
   (check! "cabal run: ok" (contains? err "smoke/cabal-hello: ok")))
+
+;;; Runner to report: the group file with a copy of itself as the ref.
+;;; Both programs are there, with S 1.00.
+
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "report: hello run status 0" 0 status))
+(setup! (string-append "rm -rf " work "/ref && cp -R " out-dir " " work "/ref"))
+(let-values ([(status out err)
+              (bench-suite (string-append "BENCH_REF=" work "/ref") "report smoke")])
+  (check-equal! "report: status 0" 0 status)
+  (unless (= 0 status) (printf "report stderr:\n~a" err))
+  (check! "report: hello, S 1.00" (contains? out "| hello | norm | 1.00 |"))
+  (check! "report: cabal-hello, S 1.00" (contains? out "| cabal-hello | norm | 1.00 |")))

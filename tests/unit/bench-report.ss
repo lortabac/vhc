@@ -10,20 +10,10 @@
 (define out-dir (string-append work "/out"))
 (define ref-dir (string-append work "/ref"))
 
-;; As in bench-suite.ss: the user's settings must not reach the script.
-(define clean-env
-  (string-append
-   "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
-   " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
-   " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
-   " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
-   " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
-   " -u GROUP -u PROGS"))
-
 ;; Runs the report verb with extra env settings (a string) and arguments.
 (define (report env args)
   (run-capture
-   (string-append clean-env " " env " sh tools/bench-suite.sh report " args)))
+   (string-append bench-clean-env " " env " sh tools/bench-suite.sh report " args)))
 
 ;; Runs a setup command. A failure is a failed check, not odd errors later.
 (define (setup! cmd)
@@ -288,6 +278,14 @@
   (check-equal! "bad row: status 1" 1 status)
   (check! "bad row: file and line"
           (contains? err (string-append out-dir "/bad.tsv:2: bad row"))))
+
+;; A file with no B or R row (a failed run) is an error.
+(write-rows! (string-append out-dir "/empty.tsv") (list (i-row "empty" "e" "hc" "ghc")))
+(let-values ([(status out err) (report env "empty")])
+  (check-equal! "no rows: status 1" 1 status)
+  (check! "no rows: says so"
+          (and (contains? err "no rows in ")
+               (contains? err (string-append out-dir "/empty.tsv")))))
 
 ;; A file that is not a group name is skipped, with a warning.
 (reset!)

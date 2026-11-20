@@ -1,8 +1,9 @@
 # Markdown report of bench-suite.sh's group files (bench/README.md "Report").
 # Use: awk [-v refdir=DIR] -f bench-report.awk GROUP.tsv...
 # Reads B, R and I rows (blank lines are skipped, other lines are an
-# error). With refdir, the same file names are read from DIR for the
-# ratios S (ref compile_s / compile_s) and R (run_minus_init_s / ref's).
+# error, and so is a file with no B or R row). With refdir, the same
+# file names are read from DIR for the ratios S (ref compile_s /
+# compile_s) and R (run_minus_init_s / ref's).
 # Run with LC_ALL=C.UTF-8 (numbers use a dot).
 function isnum(v) { return v ~ /^[0-9]+(\.[0-9]*)?$/ || v ~ /^\.[0-9]+$/ }
 function fs(v) { return isnum(v) ? sprintf("%.3f", v) : (v == "" ? "-" : v) }
@@ -18,6 +19,7 @@ function add(side, line, file, n,    f, nf, g, p) {
     if (nf == 5 && !((side, f[2], f[4]) in info)) info[side, f[2], f[4]] = f[5]
     return
   }
+  if ((f[1] == "B" || f[1] == "R") && nf == 9 && side == "n") rows[file] = 1
   if (f[1] == "B" && nf == 9) {
     g = f[2]; p = f[3]
     bc[side, g, p] = f[4]; noop[side, g, p] = f[7]
@@ -88,6 +90,11 @@ function sides(g,    n, r) {
 }
 function join(s, x) { return s == "" ? x : s ", " x }
 END {
+  for (i = 1; i < ARGC; i++)
+    if (!(ARGV[i] in rows)) {
+      printf "bench-report: no rows in %s\n", ARGV[i] > "/dev/stderr"
+      failed = 1
+    }
   if (failed) exit 1
   for (i = 1; i <= ng; i++) {
     g = gname[i]

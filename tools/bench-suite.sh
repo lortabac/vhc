@@ -2,7 +2,7 @@
 # The benchmark suite's dispatcher (bench/README.md, spec §2.4).
 # Usage: bench-suite.sh VERB GROUP [PROG...]
 #   VERB   list fetch build run record step0 report
-#   GROUP  a dir under bench/ (a, b, c, smoke)
+#   GROUP  a dir under bench/ (a, b, c, smoke); all: report only
 #   PROG   programs of the group (default: all, in C name order). Each
 #          arg is split on white space (make passes PROGS as one arg).
 #          A name given twice is an error.
@@ -24,7 +24,8 @@
 #   BENCH_FETCH_TIMEOUT seconds, cap on each step of fetch (3600)
 #   BENCH_OFFLINE     1: fetch refuses to run; else empty (empty)
 #   BENCH_REF         report: a dir with reference group files (empty)
-#   BENCH_RUN_PREFIX, BENCH_TIMINGS: see the README
+#   BENCH_RUN_PREFIX  see the README
+#   BENCH_TIMINGS     must be empty (S05)
 #   CABAL             cabal-install, for cabal projects (cabal)
 #   GHC               GHC's build (ghc): record refuses another BENCH_HC
 #   BENCH_TIMEOUT_CMD the timeout command (timeout -k 10)
@@ -70,12 +71,13 @@ check_name() {
 }
 
 if [ -z "$group" ]; then
-  die "GROUP is needed (a, b, c, smoke or all)"
+  die "GROUP is needed (a, b, c or smoke; all for report)"
 fi
 check_name group "$group"
 case $group in
   out|cabal|obj|results) die "$group is not a group name" ;;
 esac
+[ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
 
 BENCH_ROOT=${BENCH_ROOT:-bench}
 BENCH_HC=${BENCH_HC:-${GHC:-ghc}}
@@ -145,6 +147,7 @@ check_dir() {
 check_dir BENCH_OUT "$BENCH_OUT"
 check_dir BENCH_CABAL_DIR "$BENCH_CABAL_DIR"
 check_dir BENCH_BUILD_DIR "$BENCH_BUILD_DIR"
+[ -z "${BENCH_TIMINGS-}" ] || die "BENCH_TIMINGS: S05, not implemented yet"
 
 # expected/ comes from GHC's build only.
 if [ "$verb" = record ]; then
@@ -375,17 +378,25 @@ untimed_out() {
 check_project() {
   if [ -f "$pdir/hc-opts" ]; then
     fail "$prog" "hc-opts next to cabal.project: put the flags in cabal.project"
-    return 1
-  fi
-  if grep -qis '^[[:space:]]*source-repository-package' "$pdir/cabal.project" \
+  elif grep -qis '^[[:space:]]*source-repository-package' "$pdir/cabal.project" \
        "$pdir/cabal.project.local"; then
     fail "$prog" "no source-repository-package: use a tarball or a local repo"
-    return 1
-  fi
-  if grep -qis '^[[:space:]]*import[[:space:]]*:' "$pdir/cabal.project" \
+  elif grep -qis '^[[:space:]]*import[[:space:]]*:' "$pdir/cabal.project" \
        "$pdir/cabal.project.local"; then
     fail "$prog" "no import: in cabal.project: put it all in one file"
-    return 1
+  fi
+}
+
+# pick_main: sets $main, Main.hs or Main.lhs.
+pick_main() {
+  if [ -f "$pdir/Main.hs" ] && [ -f "$pdir/Main.lhs" ]; then
+    fail "$prog" "both Main.hs and Main.lhs"
+  elif [ -f "$pdir/Main.hs" ]; then
+    main=Main.hs
+  elif [ -f "$pdir/Main.lhs" ]; then
+    main=Main.lhs
+  else
+    fail "$prog" "no Main.hs"
   fi
 }
 
@@ -458,17 +469,7 @@ do_build() {
     store=$(store_list)
   else
     shape=ghc
-    if [ -f "$pdir/Main.hs" ] && [ -f "$pdir/Main.lhs" ]; then
-      fail "$prog" "both Main.hs and Main.lhs"
-      return 1
-    elif [ -f "$pdir/Main.hs" ]; then
-      main=Main.hs
-    elif [ -f "$pdir/Main.lhs" ]; then
-      main=Main.lhs
-    else
-      fail "$prog" "no Main.hs"
-      return 1
-    fi
+    pick_main || return 1
     set --
     [ ! -f "$pdir/hc-opts" ] || set -- $(cat "$pdir/hc-opts")
     popts="$*"
@@ -601,15 +602,24 @@ pick_mode() {
   expd=$pdir/expected/$mode
 }
 
-# check_built: the program is built, with this BENCH_HC, and has one
-# args line for $mode (its args go in $args). For run (not record),
-# expected/$mode/ has stdout and exit (in $want).
+# stamp FILE KEY: the value of the I row KEY in FILE.
+stamp() {
+  awk -F "$tab" -v k="$2" '$1 == "I" && $4 == k { print $5 }' "$1"
+}
+
+# check_built: the program is built, with this BENCH_HC, its version and
+# BENCH_HC_OPTS, and has one args line for $mode (its args go in $args).
+# For run (not record), expected/$mode/ has stdout and exit (in $want).
 check_built() {
   [ -f "$bd/build.tsv" ] && [ -x "$bd/$prog" ] ||
     { fail "$prog" "not built: make bench-build"; return 1; }
-  built=$(awk -F "$tab" '$1 == "I" && $4 == "hc" { print $5 }' "$bd/build.tsv")
+  built=$(stamp "$bd/build.tsv" hc)
   [ "$built" = "$hc" ] ||
     { fail "$prog" "built with $built: make bench-build first"; return 1; }
+  # Compared in sh: awk -v would read backslashes in the values.
+  [ "$(stamp "$bd/build.tsv" hc_version)" = "$hcv" ] &&
+    [ "$(stamp "$bd/build.tsv" hc_opts)" = "$BENCH_HC_OPTS" ] ||
+    { fail "$prog" "built with other opts/version: make bench-build"; return 1; }
   n=$(awk -v m="$mode" '$1 == m { n++ } END { print n + 0 }' "$pdir/args")
   [ "$n" -eq 1 ] ||
     { fail "$prog" "want one '$mode' line in args, found $n"; return 1; }
@@ -749,7 +759,7 @@ do_record() {
 # <group>.<mode>.tsv; empty: <group>.tsv, with each program's measured
 # mode. It takes the program files of the whole group, in name order,
 # but only those of this hc, hc_version and hc_opts: it says which it
-# skips.
+# skips. With no program file in it, it removes the group file.
 group_file() {
   if [ -n "$1" ]; then gfile=$out/$group.$1.tsv; else gfile=$out/$group.tsv; fi
   mkdir -p "$out" && : > "$gfile.tmp" || die "cannot write $gfile"
@@ -759,16 +769,18 @@ group_file() {
     f=$out/$group/$p.$m.tsv
     [ -f "$f" ] || continue
     # Compared in sh: awk -v would read backslashes in the values.
-    h=$(awk -F "$tab" '$1 == "I" && $4 == "hc" { print $5 }' "$f")
-    v=$(awk -F "$tab" '$1 == "I" && $4 == "hc_version" { print $5 }' "$f")
-    o=$(awk -F "$tab" '$1 == "I" && $4 == "hc_opts" { print $5 }' "$f")
-    if [ "$h" = "$hc" ] && [ "$v" = "$hcv" ] && [ "$o" = "$BENCH_HC_OPTS" ]; then
+    if [ "$(stamp "$f" hc)" = "$hc" ] && [ "$(stamp "$f" hc_version)" = "$hcv" ] &&
+         [ "$(stamp "$f" hc_opts)" = "$BENCH_HC_OPTS" ]; then
       cat "$f" >> "$gfile.tmp"
     else
       echo "bench-suite: $f: another hc, hc_version or hc_opts, not in $gfile" >&2
     fi
   done
-  mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  if [ -s "$gfile.tmp" ]; then
+    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  else
+    rm -f "$gfile.tmp" "$gfile"
+  fi
 }
 
 failed=0

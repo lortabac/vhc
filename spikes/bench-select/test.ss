@@ -14,10 +14,6 @@
 (define (setup! cmd)
   (check! (string-append "setup: " cmd) (= 0 (system cmd))))
 
-;; The text of a file, "" if it is not there.
-(define (slurp-or-empty path)
-  (if (file-exists? path) (slurp path) ""))
-
 ;; Writes text to path (no newline added), making its dir first.
 (define (put! path text)
   (setup! (string-append "mkdir -p $(dirname " path ")"))
@@ -26,10 +22,8 @@
 ;; No BENCH_* or PROBE_* from the user.
 (define clean-env
   (string-append
-   "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
-   " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_ROOT -u BENCH_BUILD_DIR"
-   " -u BENCH_RUN_PREFIX -u BENCH_JOBS -u GHCRTS -u PROBE_BUILD_TIMEOUT"
-   " -u PROBE_RUN_TIMEOUT -u PROBE_MAKE_CHECK -u PROBE_VARS_ONLY -u PROBE_KEEP"))
+   bench-clean-env " -u PROBE_BUILD_TIMEOUT -u PROBE_RUN_TIMEOUT -u PROBE_MAKE_CHECK"
+   " -u PROBE_VARS_ONLY -u PROBE_KEEP"))
 
 ;; A crash in the read-only part can leave the fake nofib read-only:
 ;; chmod first, so rm can remove it.

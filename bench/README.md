@@ -7,8 +7,8 @@ need an idle machine.
 Status: `build`, `run`, `record` and `fetch` work for `ghc --make`
 programs (P/S01.T02) and cabal projects (T03), and `report` works
 (T04). Groups A, B, C come in S02 to S04, step 0 in S05. Until then
-`step0` says "not implemented yet". A group with no programs is
-fine: it says "no programs".
+`step0` says "not implemented yet" and `BENCH_TIMINGS=1` is refused.
+A group with no programs is fine: it says "no programs".
 
 ## Layout
 
@@ -16,7 +16,7 @@ fine: it says "no programs".
       README.md      this file
       <group>/       a, b, c (spec §2.4), or smoke (the runner's own test)
         <prog>/      one program
-      results/       the human's reference runs (TSV), committed
+      results/       the human's reference runs (TSV) and MACHINE.md, committed
 
 A program dir `bench/<group>/<prog>/` holds:
 
@@ -34,9 +34,10 @@ A program dir `bench/<group>/<prog>/` holds:
 | `SOURCE` | where it comes from: origin, commit or version, licence, what we changed |
 
 Every subdir of a group is a program and must have `SOURCE`. Group C
-programs are only compiled: no `args`, no `expected/` (S04 adds the
-details). Group and program names use `a-z`, `0-9`, `-` and `_`, and do not start
-with `-`. Dot-dirs and plain files in a group are skipped.
+programs are only compiled: no `args`, no `expected/`. S04 adds the
+details, and a build-only group file for them: until then `report` has
+no group c rows. Group and program names use `a-z`, `0-9`, `-` and
+`_`, and do not start with `-`. Dot-dirs and plain files in a group are skipped.
 `out`, `cabal`, `obj` and `results` are not group names; `dist`, `obj`
 and `run` are not program names.
 
@@ -51,8 +52,8 @@ and `run` are not program names.
 | `bench-build` | removes the program's TSV files, builds it from clean `BENCH_BUILD_RUNS` times, prints a `B` row |
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok` |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/`. Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
-| `bench-step0` | builds with `-ddump-timings` and sums GHC's phases (§2.2) |
-| `bench-report` | Markdown tables, and with `BENCH_REF` ratios and geometric means, from the group files (see "Report"). `GROUP=all` reports every group file there is. It reads no program dir: a group file is enough |
+| `bench-step0` | S05, not implemented yet: builds with `-ddump-timings` and sums GHC's phases (§2.2) |
+| `bench-report` | Markdown tables, and with `BENCH_REF` ratios and geometric means, from the group files (see "Report"). `GROUP=all` reports every group file there is (the other targets refuse `all`). It reads no program dir: a group file is enough |
 
 Each is `sh tools/bench-suite.sh VERB GROUP [PROG...]`, VERB the
 target without `bench-`. `sh tools/bench-suite.sh list GROUP` prints
@@ -63,10 +64,10 @@ and exits 0. Exit 0: all ok; 1: a program failed (build error, wrong
 output, timeout); 2: usage or setup error.
 
 `bench-run` and `bench-record` need a `bench-build` first, with the
-same `BENCH_HC` (else `bench-run` fails, and first removes that
-program's TSV file). A program that fails (build error, wrong output,
-timeout) says why on stderr; the other programs still go, and the
-exit is 1.
+same `BENCH_HC`, `BENCH_HC_OPTS` and GHC version (`hc_version`), else
+they fail (`bench-run` first removes that program's TSV file). A
+program that fails (build error, wrong output, timeout) says why on
+stderr; the other programs still go, and the exit is 1.
 
 | Variable | Default | What |
 |---|---|---|
@@ -82,9 +83,11 @@ exit is 1.
 | `BENCH_JOBS` | empty | N: each build also runs with `-jN` (`compile_jn_s`); empty: not measured (`-`). The reference run sets it to the number of cores (§1.1) |
 | `BENCH_FETCH_TIMEOUT` | 3600 | seconds, cap on each step of `bench-fetch`, and on the deps step of `bench-build` |
 | `CABAL` | `cabal` | cabal-install, for cabal projects |
+| `GHC` | `ghc` | GHC's build: the default `BENCH_HC`, and the only compiler `bench-record` takes |
+| `TIMEOUT` | `timeout -k 10` | make's timeout command; the runner gets it as `BENCH_TIMEOUT_CMD` |
 | `BENCH_CABAL_DIR` | `$(CURDIR)/build/bench/cabal` | cabal's dir for every cabal project (config, index, tarballs, store). A worktree can share the main checkout's: `BENCH_CABAL_DIR=/abs/path/of/main/build/bench/cabal`. Only the coordinator shares it: builds write logs and locks there |
 | `BENCH_RUN_PREFIX` | empty | words put before the executable in each run, not in builds, split on white space (another compiler's launcher, M5) |
-| `BENCH_TIMINGS` | empty | `1`: build with `-ddump-timings` (step 0) |
+| `BENCH_TIMINGS` | empty | S05, not implemented yet (any value is refused): `1` will build with `-ddump-timings` (step 0) |
 | `BENCH_REF` | empty | a dir with reference group files of the same names (a copy of `BENCH_OUT`, or `bench/results/<date>/`), for `bench-report`'s ratios |
 | `BENCH_OFFLINE` | empty | `1`: `bench-fetch` refuses to run (set it for agents). Any other value is an error |
 
@@ -92,8 +95,9 @@ exit is 1.
 
 Nothing is written under `bench/`, except `expected/` by
 `make bench-record`. A build goes to `build/bench/<group>/<prog>/`:
-the executable `<prog>`, `build.log`, `build.tsv`, `run/` with the last
-run's stdout, stderr and `+RTS -s` file, and `obj/` (`ghc --make`) or
+the executable `<prog>`, `build.log`, `build.time` (the last timed
+step's `/usr/bin/time` output), `build.tsv`, `run/` with the last
+run's stdout, stderr, `+RTS -s` file and `time`, and `obj/` (`ghc --make`) or
 `dist/` (cabal's `--builddir`), `noop.log` and `list-bin.out` and
 `list-bin.log` (cabal). A failed step leaves its log: `deps.log`,
 `plan.log` or `build-jn.log`. It is removed before each build. TSV
@@ -113,8 +117,9 @@ them outside `build/` to keep them across `make clean`.
 
 `<build>` is `build/bench/<group>/<prog>`, as an absolute path. Both
 commands run in the program's dir, as
-`/usr/bin/time -f '%e %U %S %M' timeout -k 10 $BENCH_TIMEOUT <command>`
-(time outside, so the timeout's KILL reaches a program that ignores
+`/usr/bin/time -f '%e %U %S %M' $BENCH_TIMEOUT_CMD $BENCH_TIMEOUT <command>`
+(`BENCH_TIMEOUT_CMD` is make's `TIMEOUT`, by default `timeout -k 10`;
+time outside, so the timeout's KILL reaches a program that ignores
 TERM), with `LC_ALL=C.UTF-8` and
 without `GHCRTS`. The user's locale and RTS flags change neither the
 output nor the times. The input is `stdin.<mode>` if there is one,
@@ -128,7 +133,9 @@ checked, the warm-up too. A run passes if:
 - its stderr is empty, or equals `expected/<mode>/stderr`.
 
 Otherwise the runner prints a unified diff (its first 100 lines) or
-the two exit codes, and the program fails.
+the two exit codes, and the program fails. A failed program has no
+row in the group file, so the report has no S for it either (even
+when its build was fine).
 
 A cabal project (a dir with `cabal.project`) is built in its dir with
 
@@ -156,6 +163,9 @@ project is up to date and nothing is fetched. Else it runs
 `BENCH_CABAL_DIR`; `index-state` pins what cabal sees), then the deps
 step without `--offline`. It downloads the tarballs and builds the
 dependencies into the store.
+
+The runner does not check `cabal.project.freeze` or `index-state` yet
+(S03.T01).
 
 ## Output
 
@@ -199,14 +209,17 @@ row, `bench-run` the `R` row. `bench-run` writes:
   order. So a failed program has no rows there. With `BENCH_MODE`
   empty it is `$BENCH_OUT/<group>.tsv`, with each program's measured
   mode: the report reads this one. With `BENCH_MODE` set it is
-  `$BENCH_OUT/<group>.<mode>.tsv`.
+  `$BENCH_OUT/<group>.<mode>.tsv`. With no program file to put in, the
+  group file is removed (no empty file).
 
 `bench-build` and `bench-run` also rebuild the group files that are
 already there. A group file takes only the program files of the
 current `BENCH_HC`, its version and `BENCH_HC_OPTS`, and names the others on
 stderr. So use one `BENCH_OUT` per compiler or flag set.
 
-A reference run copies the group file to `bench/results/`. A report
+A reference run copies the group file to `bench/results/`. The first
+one makes that dir, with `MACHINE.md` (the reference machine, D178
+(6)). A report
 over several groups reads several files; the group column tells them
 apart.
 
@@ -214,7 +227,8 @@ apart.
 
 `make bench-report GROUP=a` reads `$BENCH_OUT/a.tsv` (`a.<mode>.tsv`
 with `BENCH_MODE`). `GROUP=all` reads every `$BENCH_OUT/<g>.tsv` there
-is, in name order. A missing file is exit 2, naming its path. It prints
+is, in name order. A missing file is exit 2, naming its path. A file
+with no `B` or `R` row is exit 1 ("no rows in FILE"). It prints
 Markdown. Per group, a table with a row per program: `compile_s`,
 `noop_s`, `plan_s`, `compile_jn_s`, `run_s`, `init_s`,
 `run_minus_init_s`, `rss_kb` (seconds with 3 decimals, `-` as `-`).
