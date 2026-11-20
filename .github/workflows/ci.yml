@@ -33,7 +33,7 @@ jobs:
         run: >-
           dnf -y install git make findutils diffutils coreutils gawk sed grep
           tar gzip zstd chez-scheme ghc cabal-install gcc gmp-devel zlib-devel
-          curl xz perl which gcc-c++ ncurses-devel libffi-devel bzip2
+          curl xz perl which gcc-c++ ncurses-devel libffi-devel bzip2 time
 
       - uses: actions/checkout@v5
 

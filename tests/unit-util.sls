@@ -1,7 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp read-all contains? starts-with? split-lines scheme-bin scheme-command
-          ghc-bin ghc-pkg-bin run-capture)
+  (export slurp slurp-or-empty read-all contains? starts-with? split-lines split-tabs
+          scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env)
   (import (chezscheme))
 
   ;; The whole text of a file. "" for an empty file.
@@ -10,6 +10,10 @@
       (lambda (p)
         (let ([s (get-string-all p)])
           (if (eof-object? s) "" s)))))
+
+  ;; The text of a file, "" if it is not there.
+  (define (slurp-or-empty path)
+    (if (file-exists? path) (slurp path) ""))
 
   ;; Every datum in a file, read with read.
   (define (read-all path)
@@ -43,6 +47,15 @@
          (loop (cdr cs) '() (cons (list->string (reverse line)) lines))]
         [else (loop (cdr cs) (cons (car cs) line) lines)])))
 
+  ;; The fields of a line, split on tabs.
+  (define (split-tabs line)
+    (let loop ([cs (string->list line)] [field '()] [fields '()])
+      (cond
+        [(null? cs) (reverse (cons (list->string (reverse field)) fields))]
+        [(char=? (car cs) #\tab)
+         (loop (cdr cs) '() (cons (list->string (reverse field)) fields))]
+        [else (loop (cdr cs) (cons (car cs) field) fields)])))
+
   ;; The Scheme binary. The Makefile passes SCHEME in the environment.
   (define (scheme-bin)
     (or (getenv "SCHEME") "scheme"))
@@ -61,6 +74,17 @@
     (string-append (scheme-bin)
                    " --libdirs '" (or (getenv "VHC_LIBDIRS") ".")
                    "' --libexts .sls"))
+
+  ;; For the tests of tools/bench-suite.sh: an env command that drops
+  ;; the user's settings (make passes its variables to the recipe's env).
+  (define bench-clean-env
+    (string-append
+     "env -u BENCH_HC -u BENCH_HC_OPTS -u BENCH_RUNS -u BENCH_BUILD_RUNS"
+     " -u BENCH_MODE -u BENCH_TIMEOUT -u BENCH_OUT -u BENCH_CABAL_DIR"
+     " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
+     " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
+     " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
+     " -u GROUP -u PROGS"))
 
   ;; Runs cmd with sh. Returns its exit status, stdout and stderr. The
   ;; output goes through build/capture-out.txt and build/capture-err.txt.

@@ -1,0 +1,804 @@
+#!/bin/sh
+# The benchmark suite's dispatcher (bench/README.md, spec §2.4).
+# Usage: bench-suite.sh VERB GROUP [PROG...]
+#   VERB   list fetch build run record step0 report
+#   GROUP  a dir under bench/ (a, b, c, smoke); all: report only
+#   PROG   programs of the group (default: all, in C name order). Each
+#          arg is split on white space (make passes PROGS as one arg).
+#          A name given twice is an error.
+# Environment (make sets them all; defaults are the Makefile's):
+#   BENCH_HC          the compiler (GHC, else ghc). A relative path
+#                     with a / is taken from the repo root.
+#   BENCH_HC_OPTS     its flags (-O1)
+#   BENCH_BUILD_RUNS  timed builds per program (3)
+#   BENCH_RUNS        timed runs per program (5)
+#   BENCH_MODE        norm or slow; empty: each program's measured
+#                     mode, the first line of its args (empty)
+#   BENCH_TIMEOUT     seconds, cap on each build or run (900)
+#   BENCH_OUT         TSV files (build/bench/out)
+#   BENCH_CABAL_DIR   cabal's dir for cabal projects (build/bench/cabal).
+#                     Made absolute. cabal gets it as CABAL_DIR, with
+#                     CABAL_CONFIG unset.
+#   BENCH_JOBS        N: each build is also timed with -jN; empty: not
+#                     (empty)
+#   BENCH_FETCH_TIMEOUT seconds, cap on each step of fetch (3600)
+#   BENCH_OFFLINE     1: fetch refuses to run; else empty (empty)
+#   BENCH_REF         report: a dir with reference group files (empty)
+#   BENCH_RUN_PREFIX  see the README
+#   BENCH_TIMINGS     must be empty (S05)
+#   CABAL             cabal-install, for cabal projects (cabal)
+#   GHC               GHC's build (ghc): record refuses another BENCH_HC
+#   BENCH_TIMEOUT_CMD the timeout command (timeout -k 10)
+#   BENCH_ROOT        the dir that holds the groups (bench). For tests
+#                     only. Not BENCH_DIR: bench-check uses that name.
+#   BENCH_BUILD_DIR   where builds go (build/bench). For tests only.
+# A program dir with cabal.project is a cabal project (group B): its
+# workload is the executable named like the program.
+# fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
+# themselves and for the compiler and the programs.
+# A group with no programs says so on stderr and exits 0.
+# Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
+set -u
+set -f # no globbing of PROGS; names have no glob characters
+
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+root=$(dirname "$here")
+cd "$root" || exit 2
+
+die() {
+  echo "bench-suite: $*" >&2
+  exit 2
+}
+
+[ $# -ge 2 ] || { echo "usage: bench-suite.sh VERB GROUP [PROG...]" >&2; exit 2; }
+verb=$1
+group=$2
+shift 2
+case $verb in
+  list|fetch|build|run|record|step0|report) ;;
+  *) die "unknown verb: $verb" ;;
+esac
+# fetch is the only step that uses the network.
+if [ "$verb" = fetch ] && [ "${BENCH_OFFLINE-}" = 1 ]; then
+  die "fetch: BENCH_OFFLINE=1: the coordinator runs bench-fetch"
+fi
+
+# check_name WHAT NAME: a group or program name.
+check_name() {
+  case $2 in
+    ''|-*|*[!a-z0-9_-]*) die "bad $1 name: '$2'" ;;
+  esac
+}
+
+if [ -z "$group" ]; then
+  die "GROUP is needed (a, b, c or smoke; all for report)"
+fi
+check_name group "$group"
+case $group in
+  out|cabal|obj|results) die "$group is not a group name" ;;
+esac
+[ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
+
+BENCH_ROOT=${BENCH_ROOT:-bench}
+BENCH_HC=${BENCH_HC:-${GHC:-ghc}}
+BENCH_HC_OPTS=${BENCH_HC_OPTS--O1}
+BENCH_BUILD_RUNS=${BENCH_BUILD_RUNS-3}
+BENCH_RUNS=${BENCH_RUNS-5}
+BENCH_MODE=${BENCH_MODE-}
+BENCH_TIMEOUT=${BENCH_TIMEOUT-900}
+BENCH_OUT=${BENCH_OUT-build/bench/out}
+BENCH_CABAL_DIR=${BENCH_CABAL_DIR-$root/build/bench/cabal}
+BENCH_JOBS=${BENCH_JOBS-}
+BENCH_FETCH_TIMEOUT=${BENCH_FETCH_TIMEOUT-3600}
+BENCH_OFFLINE=${BENCH_OFFLINE-}
+BENCH_RUN_PREFIX=${BENCH_RUN_PREFIX-}
+BENCH_BUILD_DIR=${BENCH_BUILD_DIR-build/bench}
+BENCH_TIMEOUT_CMD=${BENCH_TIMEOUT_CMD:-timeout -k 10}
+CABAL=${CABAL:-cabal}
+GHC=${GHC:-ghc}
+
+# abs DIR: DIR as an absolute path (relative ones are under $root).
+abs() {
+  case $1 in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s\n' "$root/$1" ;;
+  esac
+}
+BENCH_CABAL_DIR=$(abs "$BENCH_CABAL_DIR")
+
+# from_root CMD: CMD, absolute if it is a relative path with a /.
+from_root() {
+  case $1 in
+    /*) printf "%s\n" "$1" ;;
+    */*) printf "%s\n" "$root/$1" ;;
+    *) printf "%s\n" "$1" ;;
+  esac
+}
+BENCH_HC=$(from_root "$BENCH_HC")
+GHC=$(from_root "$GHC")
+CABAL=$(from_root "$CABAL")
+
+# check_num NAME VALUE: a positive integer, no leading zero.
+check_num() {
+  case $2 in
+    ''|0*|*[!0-9]*) die "$1 must be a positive integer: '$2'" ;;
+  esac
+}
+check_num BENCH_RUNS "$BENCH_RUNS"
+check_num BENCH_BUILD_RUNS "$BENCH_BUILD_RUNS"
+check_num BENCH_TIMEOUT "$BENCH_TIMEOUT"
+check_num BENCH_FETCH_TIMEOUT "$BENCH_FETCH_TIMEOUT"
+[ -z "$BENCH_JOBS" ] || check_num BENCH_JOBS "$BENCH_JOBS"
+case $BENCH_OFFLINE in
+  ''|1) ;;
+  *) die "BENCH_OFFLINE must be 1 or empty: '$BENCH_OFFLINE'" ;;
+esac
+case $BENCH_MODE in
+  ''|norm|slow) ;;
+  *) die "BENCH_MODE must be norm, slow or empty: '$BENCH_MODE'" ;;
+esac
+
+# check_dir NAME VALUE: no space, quote, colon, semicolon or backslash.
+check_dir() {
+  case $2 in
+    *[\ \'\":\;\\]*) die "$1 has a space, quote, colon, semicolon or backslash" ;;
+  esac
+}
+check_dir BENCH_OUT "$BENCH_OUT"
+check_dir BENCH_CABAL_DIR "$BENCH_CABAL_DIR"
+check_dir BENCH_BUILD_DIR "$BENCH_BUILD_DIR"
+[ -z "${BENCH_TIMINGS-}" ] || die "BENCH_TIMINGS: S05, not implemented yet"
+
+# expected/ comes from GHC's build only.
+if [ "$verb" = record ]; then
+  [ -z "$BENCH_RUN_PREFIX" ] ||
+    die "record: BENCH_RUN_PREFIX must be empty (expected/ is GHC's output)"
+  [ "$(command -v "$BENCH_HC")" = "$(command -v "$GHC")" ] ||
+    die "record: BENCH_HC ($BENCH_HC) is not GHC ($GHC)"
+fi
+
+# check_prog NAME: a program name. dist, obj and run would clash with
+# the files in its build dir.
+check_prog() {
+  check_name program "$1"
+  case $1 in
+    dist|obj|run) die "$1 is not a program name" ;;
+  esac
+}
+
+# programs [PROG...]: prints the program names, one per line. It runs
+# in a subshell, so the C locale (glob order) stays inside.
+programs() {
+  if [ $# -gt 0 ]; then
+    seen=' '
+    for p in "$@"; do
+      check_prog "$p"
+      case $seen in
+        *" $p "*) die "$p: PROG given twice" ;;
+      esac
+      seen="$seen$p "
+      [ -f "$BENCH_ROOT/$group/$p/SOURCE" ] || die "no program $group/$p"
+      echo "$p"
+    done
+    return 0
+  fi
+  [ -d "$BENCH_ROOT/$group" ] || return 0
+  LC_ALL=C
+  export LC_ALL
+  set +f
+  for d in "$BENCH_ROOT/$group"/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}
+    check_prog "${d##*/}"
+    [ -f "$d/SOURCE" ] || die "$d: no SOURCE file"
+    echo "${d##*/}"
+  done
+}
+
+# report: Markdown tables from the group files (no program lookup: a
+# group file is enough). GROUP=all: every group file that is there.
+if [ "$verb" = report ]; then
+  [ -z "$*" ] || die "report: PROGS is not used (the report is per group)"
+  rout=$(abs "$BENCH_OUT")
+  suffix=${BENCH_MODE:+.$BENCH_MODE}.tsv
+  files=
+  if [ "$group" = all ]; then
+    # C locale: the glob sorts in name order.
+    LC_ALL=C
+    export LC_ALL
+    set +f
+    for f in "$rout"/*"$suffix"; do
+      [ -f "$f" ] || continue
+      n=${f##*/}
+      n=${n%"$suffix"}
+      case $n in
+        *.*) continue ;; # a mode file
+        ''|*[!a-z0-9_-]*|-*)
+          echo "bench-report: skipping $f: not a group file name" >&2
+          continue ;;
+      esac
+      files="$files $f"
+    done
+    set -f
+    [ -n "$files" ] || die "report: no group file in $rout"
+  else
+    files=$rout/$group$suffix
+    [ -f "$files" ] || die "report: no group file: $files"
+  fi
+  refopt=
+  if [ -n "${BENCH_REF-}" ]; then
+    check_dir BENCH_REF "$BENCH_REF"
+    [ -d "$BENCH_REF" ] || die "report: BENCH_REF is not a dir: $BENCH_REF"
+    refopt=$(abs "$BENCH_REF")
+  fi
+  LC_ALL=C.UTF-8
+  export LC_ALL
+  awk -v refdir="$refopt" -f "$here/bench-report.awk" $files
+  exit $?
+fi
+
+# $* splits every arg on white space (set -f: no globbing).
+progs=$(programs $*) || exit 2
+if [ -z "$progs" ]; then
+  echo "bench-suite: no programs in $BENCH_ROOT/$group" >&2
+  exit 0
+fi
+
+case $verb in
+  list) printf '%s\n' $progs; exit 0 ;;
+  step0) die "$verb: not implemented yet" ;;
+esac
+
+# Setup for fetch, build, run and record.
+[ -x /usr/bin/time ] || die "no /usr/bin/time (install the time package)"
+[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] ||
+  die "no C.UTF-8 locale"
+LC_ALL=C.UTF-8
+export LC_ALL
+unset GHCRTS
+hc=$(command -v "$BENCH_HC") || die "no compiler: $BENCH_HC"
+hcv=$($BENCH_TIMEOUT_CMD 60 "$hc" --numeric-version 2>/dev/null) || hcv=unknown
+groot=$(abs "$BENCH_ROOT")/$group
+broot=$(abs "$BENCH_BUILD_DIR")/$group
+out=$(abs "$BENCH_OUT")
+tab=$(printf '\t')
+stats="$here/bench-stats.awk"
+
+# cabal never sees the caller's dir or config (as make plugin).
+unset CABAL_CONFIG GHC_ENVIRONMENT
+CABAL_DIR=$BENCH_CABAL_DIR
+export CABAL_DIR
+cabal=
+updated=
+if [ "$verb" = fetch ] || [ "$verb" = build ]; then
+  for p in $progs; do
+    [ -f "$groot/$p/cabal.project" ] || continue
+    cabal=$(command -v "$CABAL") || die "no cabal: $CABAL"
+    cabalv=$($BENCH_TIMEOUT_CMD 60 "$cabal" --numeric-version 2>/dev/null) ||
+      cabalv=unknown
+    break
+  done
+fi
+
+# fail PROG REASON: says why the program failed; returns 1.
+fail() {
+  echo "$group/$1: FAIL ($2)" >&2
+  return 1
+}
+
+# info KEY VALUE: an I row of the current program.
+info() {
+  printf 'I\t%s\t%s\t%s\t%s\n' "$group" "$prog" "$1" "$2"
+}
+
+# timed FILE CMD...: runs CMD under the timeout, times to FILE.
+# /usr/bin/time is outside the timeout: else timeout's TERM kills time
+# first, and timeout never sends KILL to a program that ignores TERM.
+# Returns CMD's status.
+timed() {
+  tfile=$1
+  shift
+  /usr/bin/time -f '%e %U %S %M' -o "$tfile" $BENCH_TIMEOUT_CMD "$BENCH_TIMEOUT" "$@"
+}
+
+# timed_out STATUS FILE: did the command time out? 124: timeout sent
+# TERM; 137: it had to send KILL too (then wall >= BENCH_TIMEOUT).
+timed_out() {
+  [ "$1" -eq 124 ] && return 0
+  [ "$1" -eq 137 ] || return 1
+  tail -n 1 "$2" | awk -v cap="$BENCH_TIMEOUT" '{ exit !($1 + 0 >= cap) }'
+}
+
+# measured_mode PDIR: the first word of the program's args file.
+measured_mode() {
+  [ ! -f "$1/args" ] || awk 'NR == 1 { print $1; exit }' "$1/args"
+}
+
+# cabal_run TIMEFILE CAP SUB JOBS ARG...: cabal SUB ARG... in $pdir.
+# Not for update: the project flags, -jJOBS (all: -j, and none to
+# GHC), the build dir $bd/dist, one way (static, no shared libs).
+# Under timed TIMEFILE, or without one, under the timeout CAP.
+# These flags reach the project's own packages only, not the store
+# (except --with-compiler, which all packages need).
+cabal_run() {
+  ct=$1
+  cap=$2
+  sub=$3
+  jobs=$4
+  shift 4
+  if [ "$sub" != update ]; then
+    if [ "$jobs" = all ]; then
+      set -- "$@" -j
+    else
+      set -- "$@" "-j$jobs" "--ghc-options=-j$jobs"
+    fi
+    set -- "$@" --with-compiler="$hc" --builddir="$bd/dist" --disable-shared \
+      --disable-executable-dynamic --ghc-options=-rtsopts
+    [ -z "$BENCH_HC_OPTS" ] || set -- "$@" --ghc-options="$BENCH_HC_OPTS"
+  fi
+  if [ -n "$ct" ]; then
+    (cd "$pdir" && timed "$ct" "$cabal" "$sub" "$@")
+  else
+    (cd "$pdir" && $BENCH_TIMEOUT_CMD "$cap" "$cabal" "$sub" "$@")
+  fi
+}
+
+# cabal_build JOBS [ARG...]: a timed offline build of the workload.
+cabal_build() {
+  j=$1
+  shift
+  cabal_run "$bd/build.time" "" build "$j" --offline "$@" "exe:$prog"
+}
+
+# ghc_build JOBS: a timed ghc --make of the program, -jJOBS.
+ghc_build() {
+  (cd "$pdir" && timed "$bd/build.time" "$hc" -package-env - $BENCH_HC_OPTS "-j$1" \
+     -rtsopts $popts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
+}
+
+# cabal_deps: the deps step, offline, not timed, capped by
+# BENCH_FETCH_TIMEOUT (a setup step), output to $bd/deps.log. It does
+# nothing when the dependencies are in the store. Returns cabal's status.
+cabal_deps() {
+  cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --offline --only-dependencies \
+    "exe:$prog" < /dev/null > "$bd/deps.log" 2>&1
+}
+
+# untimed_out STATUS: did a command under the timeout alone time out?
+# 137 may also be a KILL from outside (the OOM killer): there is no
+# time file to tell them apart.
+untimed_out() {
+  [ "$1" -eq 124 ] || [ "$1" -eq 137 ]
+}
+
+# check_project: refuses what a cabal project can't have here. hc-opts:
+# flags go in cabal.project. source-repository-package: cabal clones
+# it into the build dir, which each build removes. import: the file
+# could hold one, or be a URL cabal fetches into the build dir.
+check_project() {
+  if [ -f "$pdir/hc-opts" ]; then
+    fail "$prog" "hc-opts next to cabal.project: put the flags in cabal.project"
+  elif grep -qis '^[[:space:]]*source-repository-package' "$pdir/cabal.project" \
+       "$pdir/cabal.project.local"; then
+    fail "$prog" "no source-repository-package: use a tarball or a local repo"
+  elif grep -qis '^[[:space:]]*import[[:space:]]*:' "$pdir/cabal.project" \
+       "$pdir/cabal.project.local"; then
+    fail "$prog" "no import: in cabal.project: put it all in one file"
+  fi
+}
+
+# pick_main: sets $main, Main.hs or Main.lhs.
+pick_main() {
+  if [ -f "$pdir/Main.hs" ] && [ -f "$pdir/Main.lhs" ]; then
+    fail "$prog" "both Main.hs and Main.lhs"
+  elif [ -f "$pdir/Main.hs" ]; then
+    main=Main.hs
+  elif [ -f "$pdir/Main.lhs" ]; then
+    main=Main.lhs
+  else
+    fail "$prog" "no Main.hs"
+  fi
+}
+
+# store_list: the store's package dirs, one per line.
+store_list() {
+  find "$CABAL_DIR/store" -mindepth 2 -maxdepth 2 2>/dev/null | sort
+}
+
+# fresh: an empty $bd.
+fresh() {
+  rm -rf "${bd:?}" && mkdir -p "$bd" || { fail "$prog" "cannot make $bd"; return 1; }
+}
+
+# step LOG WHAT CMD...: runs CMD, which times to $bd/build.time, output
+# to LOG. Fails the program (WHAT says which step) on a timeout, an
+# error, or (cabal) a store that grew. Else sets $wall.
+step() {
+  log=$1
+  what=$2
+  shift 2
+  "$@" < /dev/null > "$log" 2>&1
+  st=$?
+  if timed_out $st "$bd/build.time"; then
+    fail "$prog" "$what timed out after $BENCH_TIMEOUT s"
+    return 1
+  elif [ $st -ne 0 ]; then
+    tail -n 30 "$log" >&2
+    fail "$prog" "$what failed, see $log"
+    return 1
+  fi
+  if [ "$shape" = cabal ] && [ "$(store_list)" != "$store" ]; then
+    fail "$prog" "$what added to the store: dependencies were not prebuilt"
+    return 1
+  fi
+  wall=$(tail -n 1 "$bd/build.time" | cut -d ' ' -f 1)
+}
+
+# do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
+# the stamp build.tsv and prints the B row. Its old TSV files and
+# build dir go first, so a failed build leaves nothing to run.
+# A cabal project: first, not timed, the deps step (cabal_deps: they
+# must be in the store already, or their tarballs fetched). Each
+# round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
+# build, the no-op build; all but the no-op from clean. The -j1 build
+# comes last, so its executable is kept.
+do_build() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$broot/$prog
+  set +f
+  rm -f "${out:?}/${group:?}/${prog:?}".*.tsv
+  set -f
+  rm -rf "${bd:?}"
+  popts=
+  if [ -f "$pdir/cabal.project" ]; then
+    shape=cabal
+    check_project || return 1
+    fresh || return 1
+    cabal_deps
+    st=$?
+    if untimed_out $st; then
+      fail "$prog" "dependencies: timed out after $BENCH_FETCH_TIMEOUT s"
+      return 1
+    elif [ $st -ne 0 ]; then
+      tail -n 30 "$bd/deps.log" >&2
+      fail "$prog" "dependencies not built offline (see $bd/deps.log);\
+ missing tarballs: make bench-fetch (coordinator)"
+      return 1
+    fi
+    store=$(store_list)
+  else
+    shape=ghc
+    pick_main || return 1
+    set --
+    [ ! -f "$pdir/hc-opts" ] || set -- $(cat "$pdir/hc-opts")
+    popts="$*"
+  fi
+  samples=
+  i=0
+  while [ $i -lt "$BENCH_BUILD_RUNS" ]; do
+    i=$((i + 1))
+    jn=-
+    plan=-
+    noop=-
+    if [ -n "$BENCH_JOBS" ]; then
+      fresh || return 1
+      step "$bd/build-jn.log" "-j$BENCH_JOBS build" "${shape}_build" "$BENCH_JOBS" ||
+        return 1
+      jn=$wall
+    fi
+    if [ $shape = cabal ]; then
+      fresh || return 1
+      step "$bd/plan.log" "dry run" cabal_build 1 --dry-run || return 1
+      plan=$wall
+    fi
+    fresh || return 1
+    step "$bd/build.log" build "${shape}_build" 1 || return 1
+    main_t=$(tail -n 1 "$bd/build.time")
+    if [ $shape = cabal ]; then
+      step "$bd/noop.log" "no-op build" cabal_build 1 || return 1
+      noop=$wall
+    elif [ ! -x "$bd/$prog" ]; then
+      fail "$prog" "no executable, see $bd/build.log"
+      return 1
+    fi
+    samples="$samples$main_t $noop $plan $jn
+"
+  done
+  if [ $shape = cabal ]; then
+    cabal_run "" 60 list-bin 1 -v0 --offline "exe:$prog" \
+      < /dev/null > "$bd/list-bin.out" 2> "$bd/list-bin.log"
+    st=$?
+    exe=$(tail -n 1 "$bd/list-bin.out")
+    case $exe in
+      "$bd/dist/"*) ;;
+      *) exe= ;;
+    esac
+    if [ $st -ne 0 ] || [ -z "$exe" ] || [ ! -x "$exe" ]; then
+      cat "$bd/list-bin.log" >&2
+      fail "$prog" "no executable from cabal list-bin exe:$prog"
+      return 1
+    fi
+    cp "$exe" "$bd/$prog" || { fail "$prog" "cannot copy $exe"; return 1; }
+  fi
+  b=$(printf '%s' "$samples" | awk -v kind=B -f "$stats" -f "$here/bench-rows.awk")
+  way=$($BENCH_TIMEOUT_CMD 60 "$bd/$prog" +RTS --info -RTS < /dev/null 2>/dev/null |
+          sed -n 's/^ *[[,] *("RTS way", *"\([^"]*\)").*/\1/p')
+  {
+    info hc "$hc"
+    info hc_version "$hcv"
+    info hc_opts "$BENCH_HC_OPTS"
+    info prog_hc_opts "$popts"
+    info shape "$shape"
+    if [ $shape = cabal ]; then
+      info cabal "$cabal"
+      info cabal_version "$cabalv"
+    fi
+    info rts_way "${way:-unknown}"
+    info build_runs "$BENCH_BUILD_RUNS"
+    info jobs "${BENCH_JOBS:--}"
+    printf 'B\t%s\t%s\t%s\n' "$group" "$prog" "$b"
+  } > "$bd/build.tsv"
+  grep '^B' "$bd/build.tsv"
+}
+
+# fetch_step WHAT CMD...: runs CMD, output to the terminal. Fails the
+# program on an error or a timeout.
+fetch_step() {
+  what=$1
+  shift
+  "$@" < /dev/null
+  st=$?
+  if untimed_out $st; then
+    fail "$prog" "$what timed out after $BENCH_FETCH_TIMEOUT s"
+  elif [ $st -ne 0 ]; then
+    fail "$prog" "$what failed"
+  fi
+}
+
+# do_fetch PROG: a cabal project's dependencies into the store. If the
+# deps step passes offline, there is nothing to fetch. Else cabal
+# update (once per call), then the deps step without --offline. Network.
+do_fetch() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$broot/$prog
+  if [ ! -f "$pdir/cabal.project" ]; then
+    echo "$group/$prog: nothing to fetch" >&2
+    return 0
+  fi
+  check_project || return 1
+  mkdir -p "$bd" || { fail "$prog" "cannot make $bd"; return 1; }
+  cabal_deps
+  st=$?
+  if [ $st -eq 0 ]; then
+    echo "$group/$prog: up to date offline, nothing to fetch" >&2
+    return 0
+  elif untimed_out $st; then
+    fail "$prog" "offline deps step timed out after $BENCH_FETCH_TIMEOUT s,\
+ see $bd/deps.log"
+    return 1
+  fi
+  if [ -z "${updated-}" ]; then
+    # update takes no project flags; - is a dummy JOBS.
+    fetch_step "cabal update" cabal_run "" "$BENCH_FETCH_TIMEOUT" update - || return 1
+    updated=1
+  fi
+  fetch_step fetch cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --only-dependencies \
+    "exe:$prog" || return 1
+  echo "$group/$prog: fetched" >&2
+}
+
+# pick_mode: sets $mode (BENCH_MODE, else the program's measured mode)
+# and $expd, the dir of its expected output.
+pick_mode() {
+  [ -f "$pdir/args" ] || { fail "$prog" "no args file"; return 1; }
+  mode=$BENCH_MODE
+  [ -n "$mode" ] || mode=$(measured_mode "$pdir")
+  case $mode in
+    norm|slow) ;;
+    *) fail "$prog" "first args line: want norm or slow, got '$mode'"; return 1 ;;
+  esac
+  expd=$pdir/expected/$mode
+}
+
+# stamp FILE KEY: the value of the I row KEY in FILE.
+stamp() {
+  awk -F "$tab" -v k="$2" '$1 == "I" && $4 == k { print $5 }' "$1"
+}
+
+# check_built: the program is built, with this BENCH_HC, its version and
+# BENCH_HC_OPTS, and has one args line for $mode (its args go in $args).
+# For run (not record), expected/$mode/ has stdout and exit (in $want).
+check_built() {
+  [ -f "$bd/build.tsv" ] && [ -x "$bd/$prog" ] ||
+    { fail "$prog" "not built: make bench-build"; return 1; }
+  built=$(stamp "$bd/build.tsv" hc)
+  [ "$built" = "$hc" ] ||
+    { fail "$prog" "built with $built: make bench-build first"; return 1; }
+  # Compared in sh: awk -v would read backslashes in the values.
+  [ "$(stamp "$bd/build.tsv" hc_version)" = "$hcv" ] &&
+    [ "$(stamp "$bd/build.tsv" hc_opts)" = "$BENCH_HC_OPTS" ] ||
+    { fail "$prog" "built with other opts/version: make bench-build"; return 1; }
+  n=$(awk -v m="$mode" '$1 == m { n++ } END { print n + 0 }' "$pdir/args")
+  [ "$n" -eq 1 ] ||
+    { fail "$prog" "want one '$mode' line in args, found $n"; return 1; }
+  set -- $(awk -v m="$mode" '$1 == m { $1 = ""; print }' "$pdir/args")
+  args="$*"
+  [ "$verb" = record ] && return 0
+  [ -f "$expd/stdout" ] && [ -f "$expd/exit" ] ||
+    { fail "$prog" "no expected/$mode/: make bench-record"; return 1; }
+  want=$(sed -n 1p "$expd/exit")
+}
+
+# run_once: one run of the program, files in $rd (overwritten). Sets
+# $st and $init (empty: no INIT line).
+run_once() {
+  rd=$bd/run
+  mkdir -p "$rd" || { fail "$prog" "cannot make $rd"; return 1; }
+  rm -f "${rd:?}/time" "$rd/stats" "$rd/stdout" "$rd/stderr"
+  # stdin.<mode>, else stdin, else nothing (nofib's rule).
+  in=/dev/null
+  if [ -f "$pdir/stdin.$mode" ]; then
+    in=$pdir/stdin.$mode
+  elif [ -f "$pdir/stdin" ]; then
+    in=$pdir/stdin
+  fi
+  (cd "$pdir" && timed "$rd/time" $BENCH_RUN_PREFIX "$bd/$prog" "+RTS" "-s$rd/stats" \
+     -RTS $args < "$in" > "$rd/stdout" 2> "$rd/stderr")
+  st=$?
+  init=
+  [ ! -f "$rd/stats" ] || init=$(awk '/^ *INIT +time/ {
+      s = $0; sub(/.*\( */, "", s); sub(/s elapsed\).*/, "", s); print s }' "$rd/stats")
+  return 0
+}
+
+# check_run: is the last run right? Says what is wrong on stderr.
+check_run() {
+  if timed_out $st "$rd/time"; then
+    echo "$group/$prog: timed out after $BENCH_TIMEOUT s" >&2
+    return 1
+  fi
+  ok=0
+  if [ "$st" != "$want" ]; then
+    echo "$group/$prog: exit: expected $want, got $st" >&2
+    ok=1
+  fi
+  if ! cmp -s "$expd/stdout" "$rd/stdout"; then
+    echo "$group/$prog: stdout differs from expected/$mode/stdout:" >&2
+    diff -u "$expd/stdout" "$rd/stdout" | head -n 100 >&2
+    ok=1
+  fi
+  if [ -f "$expd/stderr" ]; then
+    if ! cmp -s "$expd/stderr" "$rd/stderr"; then
+      echo "$group/$prog: stderr differs from expected/$mode/stderr:" >&2
+      diff -u "$expd/stderr" "$rd/stderr" | head -n 100 >&2
+      ok=1
+    fi
+  elif [ -s "$rd/stderr" ]; then
+    echo "$group/$prog: stderr is not empty:" >&2
+    diff -u /dev/null "$rd/stderr" | head -n 100 >&2
+    ok=1
+  fi
+  if [ -z "$init" ]; then
+    echo "$group/$prog: no INIT line in the +RTS -s output" >&2
+    ok=1
+  fi
+  return $ok
+}
+
+# do_run PROG: one warm-up, then BENCH_RUNS runs, each checked. Writes
+# the program's TSV file and prints the R row. A failed program's TSV
+# file is removed, so the group file has no stale row.
+do_run() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$broot/$prog
+  pick_mode || return 1
+  pfile=$out/$group/$prog.$mode.tsv
+  rm -f "${pfile:?}"
+  check_built || return 1
+  samples=
+  i=0
+  while [ $i -le "$BENCH_RUNS" ]; do
+    run_once || return 1
+    check_run || { fail "$prog" "wrong output or timeout"; return 1; }
+    [ $i -eq 0 ] || samples="$samples$(tail -n 1 "$rd/time" | cut -d ' ' -f 1) $init \
+$(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
+"
+    i=$((i + 1))
+  done
+  r=$(printf '%s' "$samples" | awk -v kind=R -f "$stats" -f "$here/bench-rows.awk")
+  c=$(awk -F "$tab" '$1 == "B" { print $4 }' "$bd/build.tsv")
+  row=$(printf 'R\t%s\t%s\t%s\t%s\t%s' "$group" "$prog" "$mode" "$c" "$r")
+  git=$(git -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
+  set -- $BENCH_RUN_PREFIX
+  mkdir -p "$out/$group" && {
+    cat "$bd/build.tsv"
+    info mode "$mode"
+    info args "$args"
+    info runs "$BENCH_RUNS"
+    info run_prefix "$*"
+    info date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    info git "$git"
+    info host "$(uname -m), $(nproc) cpus"
+    printf '%s\n' "$row"
+  } > "$pfile.tmp" && mv "$pfile.tmp" "$pfile" ||
+    { fail "$prog" "cannot write $pfile"; return 1; }
+  printf '%s\n' "$row"
+  echo "$group/$prog: ok" >&2
+}
+
+# do_record PROG: one run, under the timeout, then writes expected/$mode/.
+do_record() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$broot/$prog
+  pick_mode || return 1
+  check_built || return 1
+  run_once || return 1
+  if timed_out $st "$rd/time"; then
+    fail "$prog" "timed out after $BENCH_TIMEOUT s"
+    return 1
+  fi
+  [ -n "$init" ] || { fail "$prog" "no INIT line in the +RTS -s output"; return 1; }
+  mkdir -p "$expd" && cp "$rd/stdout" "$expd/stdout" &&
+    printf '%s\n' "$st" > "$expd/exit" || { fail "$prog" "cannot write $expd"; return 1; }
+  if [ -s "$rd/stderr" ]; then
+    cp "$rd/stderr" "$expd/stderr" || { fail "$prog" "cannot write $expd"; return 1; }
+  else
+    rm -f "${expd:?}/stderr"
+  fi
+  bytes=$(wc -c < "$rd/stdout")
+  [ "$st" -eq 0 ] ||
+    echo "$group/$prog: warning: exit $st, recorded anyway: check expected/$mode/" >&2
+  echo "$group/$prog: recorded $mode (exit $st, $((bytes)) bytes)" >&2
+}
+
+# group_file MODE: rebuilds a group file. MODE norm or slow:
+# <group>.<mode>.tsv; empty: <group>.tsv, with each program's measured
+# mode. It takes the program files of the whole group, in name order,
+# but only those of this hc, hc_version and hc_opts: it says which it
+# skips. With no program file in it, it removes the group file.
+group_file() {
+  if [ -n "$1" ]; then gfile=$out/$group.$1.tsv; else gfile=$out/$group.tsv; fi
+  mkdir -p "$out" && : > "$gfile.tmp" || die "cannot write $gfile"
+  for p in $(programs); do
+    m=$1
+    [ -n "$m" ] || m=$(measured_mode "$groot/$p")
+    f=$out/$group/$p.$m.tsv
+    [ -f "$f" ] || continue
+    # Compared in sh: awk -v would read backslashes in the values.
+    if [ "$(stamp "$f" hc)" = "$hc" ] && [ "$(stamp "$f" hc_version)" = "$hcv" ] &&
+         [ "$(stamp "$f" hc_opts)" = "$BENCH_HC_OPTS" ]; then
+      cat "$f" >> "$gfile.tmp"
+    else
+      echo "bench-suite: $f: another hc, hc_version or hc_opts, not in $gfile" >&2
+    fi
+  done
+  if [ -s "$gfile.tmp" ]; then
+    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  else
+    rm -f "$gfile.tmp" "$gfile"
+  fi
+}
+
+failed=0
+for p in $progs; do
+  "do_$verb" "$p" || failed=1
+done
+
+# Group files. run makes its own. build and run also rebuild the others
+# that are there: their program files may be gone.
+[ "$verb" != run ] || group_file "$BENCH_MODE"
+if [ "$verb" = build ] || [ "$verb" = run ]; then
+  if [ -f "$out/$group.tsv" ] && [ "$verb$BENCH_MODE" != run ]; then
+    group_file ""
+  fi
+  for m in norm slow; do
+    if [ -f "$out/$group.$m.tsv" ] && [ "$verb$BENCH_MODE" != "run$m" ]; then
+      group_file $m
+    fi
+  done
+fi
+exit $failed
