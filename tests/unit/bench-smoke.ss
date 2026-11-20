@@ -175,6 +175,14 @@
   (check! "prefix: the I row"
           (contains? (slurp-or-empty hello-file) "I\tsmoke\thello\trun_prefix\tenv\n")))
 
+;; True if the process in file is dead or a zombie (state Z in
+;; /proc/PID/stat). In the CI job container PID 1 does not reap, so a
+;; killed orphan stays a zombie and kill -0 still works on it.
+(define (gone? file)
+  (= 0 (system (string-append
+                "s=$(sed 's/.*) //' /proc/$(cat " file ")/stat 2>/dev/null);"
+                " case \"$s\" in Z*|'') exit 0;; *) exit 1;; esac"))))
+
 ;;; Timeout: the prefix ignores TERM and sleeps 30 s, the cap is 1 s.
 ;;; The KILL after the -k grace must reach it.
 
@@ -193,9 +201,21 @@
     (check! "timeout: says timed out" (contains? err "timed out"))
     (check! "timeout: quick" (< (- (time-second (current-time)) start) 15))
     (check! "timeout: the program is gone"
-            (and (file-exists? pid-file)
-                 (not (= 0 (system (string-append "kill -0 $(cat " pid-file
-                                                  ") 2>/dev/null"))))))))
+            (and (file-exists? pid-file) (gone? pid-file)))))
+
+;; The helper itself: a zombie (parent never waits) counts as gone, a
+;; live process does not. The child exits 0.3 s after the exec, so it
+;; is a zombie for sure when we look.
+(let ([zombie-file (string-append work "/zombie.pid")]
+      [live-file (string-append work "/live.pid")])
+  (system (string-append "(sh -c 'sleep 0.3 & echo $! > " zombie-file
+                         "; echo $$ > " live-file "; exec sleep 5'"
+                         " >/dev/null 2>&1 &) ; sleep 1"))
+  (check! "gone?: the child is a zombie"
+          (= 0 (system (string-append "sed 's/.*) //' /proc/$(cat " zombie-file
+                                      ")/stat | grep -q '^Z'"))))
+  (check! "gone?: a zombie is gone" (gone? zombie-file))
+  (check! "gone?: a live process is not gone" (not (gone? live-file))))
 
 ;;; Program lit: a relative BENCH_HC, then the stamp check
 
