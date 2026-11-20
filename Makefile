@@ -105,7 +105,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report boot-check boot-source boot-export
+.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export
 
 all: build
 
@@ -253,6 +253,14 @@ $(BENCH_TARGETS):
 	  BENCH_JOBS='$(BENCH_JOBS)' BENCH_FETCH_TIMEOUT='$(BENCH_FETCH_TIMEOUT)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \
 	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
+
+# Makes bench/a from the nofib checkout in NOFIB_DIR and bench/nofib/
+# (tools/bench-import.sh). It reads only the local checkout (git archive
+# of bench/nofib/commit): no network, so agents may run it. A worktree
+# sets NOFIB_DIR to the main checkout's deps/nofib.
+NOFIB_DIR ?= deps/nofib
+bench-import:
+	@NOFIB_DIR='$(NOFIB_DIR)' sh tools/bench-import.sh import '$(GROUP)'
 
 # Checks the boot Core under $(BOOT_DIR)/core, after a verify of the
 # export (status 2 when it fails, and no check). Not in ci.
