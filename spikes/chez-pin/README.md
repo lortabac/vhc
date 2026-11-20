@@ -296,3 +296,218 @@ In this run the sealed median came out above parent on 10.3.0 and below
 it on 10.4.1; the minimums put parent about 0.1 ns over sealed on both.
 The gap is at the noise floor on both versions, so the pin changes
 nothing here.
+
+## Packaging and start-up (§9.1, §14 item 1)
+
+`gen-program.ss` writes the synthetic program; `package.sh` builds it in
+every packaging and times each step and each start-up:
+
+    timeout 3000 sh spikes/chez-pin/package.sh SCHEME [SCRATCH [LIBS FUNS]]
+
+Default 200 × 300, the spec's size: about 3–4 min per binary (a Long
+run). `LIBS=4 FUNS=10` is the small mode (about 30 s). Everything goes
+to `SCRATCH/package/VERSION` (removed first, so don't run two at once
+with the same SCRATCH and version; `TMPDIR` points inside it, for gcc).
+stdout is TSV as in *Micro-benchmarks*: `H` rows (chez, date, binary,
+threaded, cpu, libs, funs, kdir, kernel, batch, fast-batch, runs,
+long-runs), then the rows. Exit 1 is a failed check or step, exit 2 a
+bad setup.
+
+- `MICRO_CPU=N` pins every child to CPU N, as `micro.sh`.
+- `PKG_RUNS` (default 5): counted rounds of the fast steps and the
+  start-ups. `PKG_LONG_RUNS` (default 3): of compile and vfasl.
+  `PKG_BATCH` (default 10): runs per timed batch. `PKG_FAST_BATCH`
+  (default 100): the same for concat and embed.
+
+`gen-program.ss LIBS FUNS DIR` alone writes `lNNN.ss`, `run.ss`,
+`main.ss`, `boot-main.ss`, `expect`, and for T03 `module.ss` (one
+`(synth module)` library form of FUNS functions) with `module.expect`
+(the value of `(fE 7)`). `LIBS = 0` is the trivial program.
+`package.ss` holds the in-process steps (`compile`, `compile-inspector`,
+`compile-defaults`, `boot`, `vfasl`, `info`); `standalone-main.c` is the
+C main.
+
+### Rows
+
+| Row | Spec | Old value (10.3) | What it measures |
+|---|---|---|---|
+| `pkg.gen` | — | — | `gen-program.ss`, one run |
+| `pkg.compile`, `-process`, `-cpu`, `-rss` | — (S6 input) | — | in-process compile of all libraries, `run`, `main`, `boot-main`; then the whole process (wall, user + sys, max RSS) |
+| `size.objects` | §9.1 l. 4276, §14 item 1 l. 4673, H10 l. 304 | 7.4 MB | sum of the library `.so` |
+| `size.objects-all` | — | — | the same plus `run.so` and `main.so` |
+| `check.size` | — | — | `size.objects` in 7.0–7.8 ×10⁶ bytes, only at 200 × 300; a warning, never fatal |
+| `pkg.concat`, `-rss`, `size.dev` | §9.1 l. 4277 | 0.007 s | `printf` of the `#!` line + `cat` of the objects |
+| `pkg.shebang`, `pkg.shebang-program` | §9.1 l. 4249, D86 | pass | the `#!` file runs with args (one with a space) and passes the exit code; the same with `--program` |
+| `pkg.boot-file` (ms), `-rss`, `size.boot` | §9.1 l. 4277, D64 | 0.050 s | in-process `make-boot-file` (petite as base) |
+| `pkg.boot-file-process` | same | 0.050 s | a whole `scheme` process doing one `make-boot-file` |
+| `pkg.embed`, `-rss` | same | 0.010 s | `ld -r -b binary petite.boot prog.boot` |
+| `pkg.cmain` | — | — | `gcc -O2 -c standalone-main.c`, once ("prebuilt", not in the sum) |
+| `pkg.link`, `-rss`, `size.standalone` | same | 0.044 s | the gcc link below |
+| `pkg.standalone` | §9.1, D64 l. 4931 | 0.104 s | sum of the boot-file, embed and link medians |
+| `pkg.standalone-process` | same | 0.104 s | the same with `pkg.boot-file-process` |
+| `pkg.standalone-check` | — | pass | the standalone runs with args and exit code |
+| `pkg.vfasl`, `-rss`, `size.vfasl-boot` | §14 item 1 | 12.7 s, 63 MB | in-process `vfasl-convert-file` of `prog.boot` |
+| `pkg.vfasl-inspector`, `-rss`, `size.objects-inspector`, `size.boot-inspector`, `size.vfasl-inspector-boot`, `pkg.vfasl-inspector-check` | — | — | the same with inspector information on |
+| `pkg.vfasl-defaults`, … (the same six) | — | — | the same with Chez's default settings (`optimize-level 0`, inspector information on, `fasl-compressed`) |
+| `start.trivial-dev/-boot/-standalone` | §14 item 1 | 0.02–0.04 s | the trivial program |
+| `start.dev`, `start.standalone` | §14 item 1, H10 l. 304 (budget 0.5 s, D100) | 0.4 s | the 200 × 300 program |
+| `start.boot` | — | — | `scheme -b prog.boot`: a boot packaging that 10.3.0 can run too |
+| `start.boot-vfasl`, `start.standalone-vfasl` | §14 item 1 | 0.23 s | after vfasl |
+
+Each `start.X` has `-entry` (ms) and `-rss` (KiB). On 10.3.0
+(`/usr/bin/scheme`) every row that needs the static kernel is `n/a`:
+Fedora's package has no `libkernel.a` or `scheme.h`. `pkg.embed` runs
+there (it needs only `ld` and `petite.boot`).
+
+Resolution: `/usr/bin/time` has a 10 ms step, so a batch row is
+precise to 10 ms / batch: 0.1 ms for concat and embed (batch 100),
+1 ms for link and the start-ups (batch 10), 10 ms for
+`pkg.boot-file-process` and the compile process rows (one run). The
+in-process rows use the monotonic clock (ns).
+
+### Method
+
+- **The program.** Library `(synth lNNN)` has `(define (f0 x) x)` and
+  `(define (fj x) (if (fx< x j) (f{j-1} (fx+ x 1)) (fx- x j)))`: a call
+  chain cp0 cannot fold. `(synth run)` imports the last exported
+  function of every library and `main` calls each once, so every library
+  is invoked at start-up. `main` prints the args, the sum and
+  `entry-ms`, and returns 10 + the number of args. The expected output
+  is computed by the generator from the definition of f, not from the
+  compiled code; every start-up run is checked (exit 13, the value line).
+- **The shape is a calibration.** fj is not exported when j mod 7 is 0
+  or 3, so about 2 in 7 functions are local. We picked this to land on
+  the spec's 7.4 MB: an export costs about 110 bytes of object, a local
+  function about 24. With every function exported 200 × 300 is
+  8.6–9.5 MB. The 2026-11 generator is lost, so this is not its shape.
+- **Compile settings:** `optimize-level 3`, no inspector information, no
+  procedure source information, `compile-imported-libraries #f`. Objects
+  are `fasl-compressed` (Chez's default).
+- **Sizes** move a little between runs: the SCRATCH path ends up in the
+  objects, and even with the same path two runs differed by up to
+  about 20 bytes in small mode and 371 bytes (0.05%) at 20 × 300
+  (likely gensym names, compressed). Under 0.2% at full size.
+- **Packagings.** dev: `#!SCHEME --script` + the library objects,
+  `run.so`, `main.so` (a `compile-program` object). boot: the library
+  objects, `run.so` and `boot-main.so` (which sets `scheme-start`) in
+  `make-boot-file` with `petite` as base, run as `scheme -b prog.boot`.
+  standalone: petite.boot and prog.boot embedded, and
+
+      gcc -o standalone main.o boots.o KDIR/libkernel.a KDIR/liblz4.a \
+        KDIR/libz.a -lncurses -ltinfo -lm -ldl -lpthread -rdynamic
+
+  `-rdynamic` so `foreign-entry` finds symbols in the executable
+  (§9.1). It is the normal kernel, not the curses-free one §9.1 wants.
+  `standalone-main.c` checks `Skernel_version()` against `VERSION`,
+  registers both boot files with `Sregister_boot_file_bytes`, then
+  `Sbuild_heap` and `Sscheme_start`. The vfasl standalone embeds the
+  vfasl `prog.boot` (petite.boot unchanged).
+- **`pkg.standalone`** adds the in-process `make-boot-file` to the
+  process walls of `ld` and gcc. That is what `vhc` will do: it makes
+  the boot file inside its own process and runs the linker as a child.
+  `pkg.standalone-process` is the other reading (see *Reconstruction*).
+- **KDIR** (the kernel dir) is the directory of the binary with symlinks
+  resolved, if it holds `petite.boot`; else
+  `<prefix>/lib/csv<v>/<mt>` or `lib64` (Fedora), prefix being two
+  levels above SCHEME. Both installs here hit the first rule
+  (`bin/scheme` is a symlink into `lib{,64}/csv<v>/ta6le`).
+- **Timing.** In-process steps use `(current-time 'time-monotonic)`
+  after a `collect`, one warm-up round, then the counted rounds. Compile
+  is one warm-up process and then fresh ones, since a second compile in
+  the same process finds the libraries loaded. Shell steps (`cat`,
+  `ld`, gcc link) and start-ups are timed in batches: one
+  `/usr/bin/time` around a `sh` loop, value = wall / batch (see
+  *Resolution* above). RSS is `%M` of the batch, which is the largest
+  run. Start-ups: one warm-up round, then `PKG_RUNS` rounds; in each
+  round every row runs one batch in turn, so drift is spread over the
+  rows.
+- **Two start-ups.** `start.X` is the whole process, start to exit.
+  `start.X-entry` is `(real-time)` at `main`'s entry. Chez's clock
+  starts in `S_stats_init`, which `Sbuild_heap` calls (`c/scheme.c`)
+  after the boot files are registered. So `-entry` leaves out exec,
+  ld.so, `Sscheme_init`, argument parsing and the boot-file search: it
+  undercounts D100's "process start to the entry of `main`" by a few ms
+  (whole minus entry is about 4 ms here, exit included). `start.X` is
+  the upper bound.
+
+### Reconstruction of the old numbers
+
+The 2026-11 scripts are lost; this is a rebuild from the spec's text.
+What the old numbers measured is a guess in places:
+
+- "7.4 MB of object code": taken as the library `.so` sum in 10⁶ bytes.
+  The `#!` file and the boot file are within about 1% of it.
+- The old start-ups (0.4 s, 0.02–0.04 s) were probably whole-process
+  wall, as `start.X`. `docs/feasibility-check.md` §1.4 timed its
+  programs with hyperfine, pinned (`taskset -c 2`), so we guess the same
+  here. A cross-check: §1.4's empty program took 36–39 ms, and
+  `start.trivial-dev` is about 40 ms here.
+- "boot file 0.050 s": in-process `make-boot-file` only copies the
+  objects: 1.6 ms at 20 × 300, so about 0.016 s at full size. A
+  `scheme -q` process doing one `make-boot-file` is 0.04–0.05 s in small
+  mode (start-up included), which is the old number. So the old row
+  likely timed a process: `pkg.boot-file-process` checks it at full
+  size.
+- "embedding 0.010 s", "static link 0.044 s": taken as `ld` and the gcc
+  link, without the C main's compile (the spec says "prebuilt"). At
+  20 × 300 embed is 0.003–0.007 s and the link 0.026–0.088 s (the
+  higher numbers under load). The link is mostly a fixed cost (0.028 s
+  in small mode). Whether they reproduce the old numbers can only be
+  read from the full run.
+- "concatenation 0.007 s": taken as a shell `cat`.
+- The old standalone ran on 10.3.0, so it used a source-built 10.3.0
+  with `libkernel.a` (§8.8's build). That build is gone, hence `n/a`.
+- vfasl 12.7 s / 63 MB is not reproduced. The old run grew the file
+  8.5× and took 12.7 / 7.4 ≈ 1.7 s per MB of objects. Here (20 × 300):
+  - our settings: 2.6× and about 0.3–0.8 s per MB (0.21–0.61 s for
+    0.73 MB, the high one under load);
+  - inspector information on: 3.6× and about 0.4–0.5 s per MB;
+  - Chez's defaults (`optimize-level 0` too): 3.4× and about 0.5 s
+    per MB.
+  None of them comes near 8.5×. `fasl-compressed #f` was not tried.
+- Start-up at 200 × 300, from the 20 × 300 rows (cost per library times
+  200, plus the trivial program): dev about 0.12 s, boot and standalone
+  about 0.19–0.20 s. Per library, boot and standalone cost about twice
+  dev (maybe the heap compaction after the boot files). All are under
+  the old 0.4 s and H10's 0.5 s, but dev and standalone differ.
+
+### Sandbox numbers
+
+2026-11-20, same machine as *Micro-benchmarks*, not pinned, load
+average 4–7 (other jobs). Small mode on both binaries and one 20 × 300
+run on 10.4.1; the full 200 × 300 run is the coordinator's. Relative
+only (D117).
+
+| Row | 4 × 10, 10.3.0 | 4 × 10, 10.4.1 | 20 × 300, 10.4.1 |
+|---|---|---|---|
+| `pkg.compile` | 0.020 s | 0.010 s | 0.953 s |
+| `pkg.compile-rss` | 47 MB | 47 MB | 56 MB |
+| `size.objects` | 22,073 | 22,090 | 728,850 |
+| `size.dev` / `size.boot` | 27,906 / 28,404 | 27,965 / 28,429 | 736,509 / 736,973 |
+| `pkg.concat` | 0.0011 s | 0.0008 s | 0.0046 s |
+| `pkg.boot-file` | 0.072 ms | 0.059 ms | 1.623 ms |
+| `pkg.boot-file-process` | 0.050 s | 0.040 s | 0.100 s |
+| `pkg.embed` | 0.0027 s | 0.0029 s | 0.0074 s |
+| `pkg.link` | n/a | 0.028 s | 0.088 s |
+| `pkg.standalone` / `-process` | n/a | 0.031 / 0.071 s | 0.097 / 0.195 s |
+| `size.standalone` | n/a | 3,287,168 | 3,995,712 |
+| `pkg.vfasl` / `size.vfasl-boot` | 0.004 s / 36,546 | 0.003 s / 36,512 | 0.611 s / 1,947,436 |
+| `pkg.vfasl-rss` | 47 MB | 47 MB | 139 MB |
+| `pkg.vfasl-inspector` / size | 0.005 s / 53,441 | 0.004 s / 53,397 | 0.551 s / 3,671,276 |
+| `size.objects-inspector` | 28,533 | 28,524 | 1,016,658 |
+| `pkg.vfasl-defaults` / size | 0.006 s / 54,238 | 0.006 s / 54,243 | 0.526 s / 3,752,054 |
+| `size.objects-defaults` | 29,748 | 29,748 | 1,100,132 |
+| `start.trivial-dev` / `-boot` / `-standalone` | 0.043 / 0.029 / n/a s | 0.041 / 0.027 / 0.029 s | 0.043 / 0.029 / 0.027 s |
+| `start.dev` | 0.041 s | 0.042 s | 0.051 s |
+| `start.boot` | 0.029 s | 0.028 s | 0.045 s |
+| `start.standalone` | n/a | 0.029 s | 0.044 s |
+| `start.boot-vfasl` / `start.standalone-vfasl` | 0.030 / n/a s | 0.029 / 0.027 s | 0.039 / 0.040 s |
+| `start.dev-entry` / `start.standalone-entry` | 39 ms / n/a | 39 / 28 ms | 47 / 41 ms |
+| `start.dev-rss` / `start.standalone-rss` | 47 MB / n/a | 47 / 33 MB | 47 / 47 MB |
+
+An earlier 20 × 300 run (load 15–40, before these fixes) gave compile
+0.73 s, link 0.026 s, vfasl 0.21 s and the same start-ups within 3 ms:
+the steps that run gcc and the vfasl are the noisiest here. Sizes match
+on both versions to within that run-to-run noise. 20 × 300 is 0.73 MB, so
+200 × 300 should be about 7.3 MB (in the `check.size` range). The dev
+start-up has a 38–40 ms floor: `--script` loads the whole `scheme.boot`.
