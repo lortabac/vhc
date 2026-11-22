@@ -1,0 +1,510 @@
+I	a	anna	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	anna	hc_version	9.14.1
+I	a	anna	hc_opts	-O1
+I	a	anna	prog_hc_opts	-hide-all-packages -package base
+I	a	anna	shape	ghc
+I	a	anna	rts_way	rts_v
+I	a	anna	build_runs	3
+I	a	anna	jobs	4
+B	a	anna	3.700	3.680	237376	-	-	2.460
+I	a	anna	mode	slow
+I	a	anna	args	
+I	a	anna	runs	5
+I	a	anna	run_prefix	
+I	a	anna	date	2026-11-20T15:21:19Z
+I	a	anna	git	ffe53e4
+I	a	anna	host	x86_64, 1 cpus
+R	a	anna	slow	3.700	3.470	0.000	3.470	15172
+I	a	boyer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	boyer	hc_version	9.14.1
+I	a	boyer	hc_opts	-O1
+I	a	boyer	prog_hc_opts	-hide-all-packages -package base
+I	a	boyer	shape	ghc
+I	a	boyer	rts_way	rts_v
+I	a	boyer	build_runs	3
+I	a	boyer	jobs	4
+B	a	boyer	0.560	0.560	207032	-	-	0.550
+I	a	boyer	mode	slow
+I	a	boyer	args	75
+I	a	boyer	runs	5
+I	a	boyer	run_prefix	
+I	a	boyer	date	2026-11-20T15:21:35Z
+I	a	boyer	git	ffe53e4
+I	a	boyer	host	x86_64, 1 cpus
+R	a	boyer	slow	0.560	2.550	0.000	2.550	8472
+I	a	circsim	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	circsim	hc_version	9.14.1
+I	a	circsim	hc_opts	-O1
+I	a	circsim	prog_hc_opts	-hide-all-packages -package base
+I	a	circsim	shape	ghc
+I	a	circsim	rts_way	rts_v
+I	a	circsim	build_runs	3
+I	a	circsim	jobs	4
+B	a	circsim	0.720	0.720	214164	-	-	0.690
+I	a	circsim	mode	slow
+I	a	circsim	args	8 200
+I	a	circsim	runs	5
+I	a	circsim	run_prefix	
+I	a	circsim	date	2026-11-20T15:22:00Z
+I	a	circsim	git	ffe53e4
+I	a	circsim	host	x86_64, 1 cpus
+R	a	circsim	slow	0.720	4.150	0.000	4.150	35832
+I	a	compress2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	compress2	hc_version	9.14.1
+I	a	compress2	hc_opts	-O1
+I	a	compress2	prog_hc_opts	-hide-all-packages -package base
+I	a	compress2	shape	ghc
+I	a	compress2	rts_way	rts_v
+I	a	compress2	build_runs	3
+I	a	compress2	jobs	4
+B	a	compress2	0.490	0.480	189324	-	-	0.470
+I	a	compress2	mode	slow
+I	a	compress2	args	
+I	a	compress2	runs	5
+I	a	compress2	run_prefix	
+I	a	compress2	date	2026-11-20T15:22:12Z
+I	a	compress2	git	ffe53e4
+I	a	compress2	host	x86_64, 1 cpus
+R	a	compress2	slow	0.490	2.040	0.000	2.040	13136
+I	a	exact-reals	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	exact-reals	hc_version	9.14.1
+I	a	exact-reals	hc_opts	-O1
+I	a	exact-reals	prog_hc_opts	-hide-all-packages -package base
+I	a	exact-reals	shape	ghc
+I	a	exact-reals	rts_way	rts_v
+I	a	exact-reals	build_runs	3
+I	a	exact-reals	jobs	4
+B	a	exact-reals	0.860	0.840	225908	-	-	0.830
+I	a	exact-reals	mode	slow
+I	a	exact-reals	args	800
+I	a	exact-reals	runs	5
+I	a	exact-reals	run_prefix	
+I	a	exact-reals	date	2026-11-20T15:22:24Z
+I	a	exact-reals	git	ffe53e4
+I	a	exact-reals	host	x86_64, 1 cpus
+R	a	exact-reals	slow	0.860	1.920	0.000	1.920	9820
+I	a	fem	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fem	hc_version	9.14.1
+I	a	fem	hc_opts	-O1
+I	a	fem	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	fem	shape	ghc
+I	a	fem	rts_way	rts_v
+I	a	fem	build_runs	3
+I	a	fem	jobs	4
+B	a	fem	1.100	1.090	213652	-	-	0.760
+I	a	fem	mode	slow
+I	a	fem	args	500
+I	a	fem	runs	5
+I	a	fem	run_prefix	
+I	a	fem	date	2026-11-20T15:22:38Z
+I	a	fem	git	ffe53e4
+I	a	fem	host	x86_64, 1 cpus
+R	a	fem	slow	1.100	2.300	0.000	2.300	10228
+I	a	fft2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fft2	hc_version	9.14.1
+I	a	fft2	hc_opts	-O1
+I	a	fft2	prog_hc_opts	-hide-all-packages -package base
+I	a	fft2	shape	ghc
+I	a	fft2	rts_way	rts_v
+I	a	fft2	build_runs	3
+I	a	fft2	jobs	4
+B	a	fft2	0.550	0.540	188872	-	-	0.540
+I	a	fft2	mode	slow
+I	a	fft2	args	490
+I	a	fft2	runs	5
+I	a	fft2	run_prefix	
+I	a	fft2	date	2026-11-20T15:22:56Z
+I	a	fft2	git	ffe53e4
+I	a	fft2	host	x86_64, 1 cpus
+R	a	fft2	slow	0.550	3.030	0.000	3.030	12420
+I	a	fibheaps	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fibheaps	hc_version	9.14.1
+I	a	fibheaps	hc_opts	-O1
+I	a	fibheaps	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	fibheaps	shape	ghc
+I	a	fibheaps	rts_way	rts_v
+I	a	fibheaps	build_runs	3
+I	a	fibheaps	jobs	4
+B	a	fibheaps	0.570	0.560	211524	-	-	0.550
+I	a	fibheaps	mode	slow
+I	a	fibheaps	args	16000
+I	a	fibheaps	runs	5
+I	a	fibheaps	run_prefix	
+I	a	fibheaps	date	2026-11-20T15:23:23Z
+I	a	fibheaps	git	ffe53e4
+I	a	fibheaps	host	x86_64, 1 cpus
+R	a	fibheaps	slow	0.570	4.540	0.000	4.540	19204
+I	a	gamteb	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	gamteb	hc_version	9.14.1
+I	a	gamteb	hc_opts	-O1
+I	a	gamteb	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	gamteb	shape	ghc
+I	a	gamteb	rts_way	rts_v
+I	a	gamteb	build_runs	3
+I	a	gamteb	jobs	4
+B	a	gamteb	0.730	0.730	204552	-	-	0.580
+I	a	gamteb	mode	slow
+I	a	gamteb	args	5000
+I	a	gamteb	runs	5
+I	a	gamteb	run_prefix	
+I	a	gamteb	date	2026-11-20T15:23:41Z
+I	a	gamteb	git	ffe53e4
+I	a	gamteb	host	x86_64, 1 cpus
+R	a	gamteb	slow	0.730	2.930	0.000	2.930	13244
+I	a	gcd	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	gcd	hc_version	9.14.1
+I	a	gcd	hc_opts	-O1
+I	a	gcd	prog_hc_opts	-hide-all-packages -package base
+I	a	gcd	shape	ghc
+I	a	gcd	rts_way	rts_v
+I	a	gcd	build_runs	3
+I	a	gcd	jobs	4
+B	a	gcd	0.400	0.390	189240	-	-	0.380
+I	a	gcd	mode	slow
+I	a	gcd	args	2700
+I	a	gcd	runs	5
+I	a	gcd	run_prefix	
+I	a	gcd	date	2026-11-20T15:23:54Z
+I	a	gcd	git	ffe53e4
+I	a	gcd	host	x86_64, 1 cpus
+R	a	gcd	slow	0.400	2.140	0.000	2.140	9500
+I	a	grep	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	grep	hc_version	9.14.1
+I	a	grep	hc_opts	-O1
+I	a	grep	prog_hc_opts	-hide-all-packages -package base
+I	a	grep	shape	ghc
+I	a	grep	rts_way	rts_v
+I	a	grep	build_runs	3
+I	a	grep	jobs	4
+B	a	grep	0.570	0.570	212596	-	-	0.540
+I	a	grep	mode	slow
+I	a	grep	args	250 .*:..*
+I	a	grep	runs	5
+I	a	grep	run_prefix	
+I	a	grep	date	2026-11-20T15:24:06Z
+I	a	grep	git	ffe53e4
+I	a	grep	host	x86_64, 1 cpus
+R	a	grep	slow	0.570	2.050	0.000	2.050	20524
+I	a	hartel-fft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-fft	hc_version	9.14.1
+I	a	hartel-fft	hc_opts	-O1
+I	a	hartel-fft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-fft	shape	ghc
+I	a	hartel-fft	rts_way	rts_v
+I	a	hartel-fft	build_runs	3
+I	a	hartel-fft	jobs	4
+B	a	hartel-fft	0.570	0.560	198804	-	-	0.550
+I	a	hartel-fft	mode	slow
+I	a	hartel-fft	args	5
+I	a	hartel-fft	runs	5
+I	a	hartel-fft	run_prefix	
+I	a	hartel-fft	date	2026-11-20T15:24:19Z
+I	a	hartel-fft	git	ffe53e4
+I	a	hartel-fft	host	x86_64, 1 cpus
+R	a	hartel-fft	slow	0.570	2.070	0.000	2.070	19544
+I	a	hartel-genfft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-genfft	hc_version	9.14.1
+I	a	hartel-genfft	hc_opts	-O1
+I	a	hartel-genfft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-genfft	shape	ghc
+I	a	hartel-genfft	rts_way	rts_v
+I	a	hartel-genfft	build_runs	3
+I	a	hartel-genfft	jobs	4
+B	a	hartel-genfft	0.520	0.510	198504	-	-	0.500
+I	a	hartel-genfft	mode	slow
+I	a	hartel-genfft	args	8
+I	a	hartel-genfft	runs	5
+I	a	hartel-genfft	run_prefix	
+I	a	hartel-genfft	date	2026-11-20T15:24:44Z
+I	a	hartel-genfft	git	ffe53e4
+I	a	hartel-genfft	host	x86_64, 1 cpus
+R	a	hartel-genfft	slow	0.520	4.130	0.000	4.130	10028
+I	a	hpg	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hpg	hc_version	9.14.1
+I	a	hpg	hc_opts	-O1
+I	a	hpg	prog_hc_opts	-hide-all-packages -package base
+I	a	hpg	shape	ghc
+I	a	hpg	rts_way	rts_v
+I	a	hpg	build_runs	3
+I	a	hpg	jobs	4
+B	a	hpg	0.950	0.940	206452	-	-	0.850
+I	a	hpg	mode	slow
+I	a	hpg	args	-nt 80 -dt 8 -nv 100 -dv 8 -de 8
+I	a	hpg	runs	5
+I	a	hpg	run_prefix	
+I	a	hpg	date	2026-11-20T15:24:57Z
+I	a	hpg	git	ffe53e4
+I	a	hpg	host	x86_64, 1 cpus
+R	a	hpg	slow	0.950	2.240	0.000	2.240	22732
+I	a	infer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	infer	hc_version	9.14.1
+I	a	infer	hc_opts	-O1
+I	a	infer	prog_hc_opts	-hide-all-packages -package base
+I	a	infer	shape	ghc
+I	a	infer	rts_way	rts_v
+I	a	infer	build_runs	3
+I	a	infer	jobs	4
+B	a	infer	0.840	0.840	198956	-	-	0.640
+I	a	infer	mode	slow
+I	a	infer	args	
+I	a	infer	runs	5
+I	a	infer	run_prefix	
+I	a	infer	date	2026-11-20T15:25:10Z
+I	a	infer	git	ffe53e4
+I	a	infer	host	x86_64, 1 cpus
+R	a	infer	slow	0.840	2.180	0.000	2.180	24292
+I	a	integer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	integer	hc_version	9.14.1
+I	a	integer	hc_opts	-O1
+I	a	integer	prog_hc_opts	-hide-all-packages -package base
+I	a	integer	shape	ghc
+I	a	integer	rts_way	rts_v
+I	a	integer	build_runs	3
+I	a	integer	jobs	4
+B	a	integer	0.440	0.430	188620	-	-	0.420
+I	a	integer	mode	slow
+I	a	integer	args	-2100000000 2000001 2100000000
+I	a	integer	runs	5
+I	a	integer	run_prefix	
+I	a	integer	date	2026-11-20T15:25:22Z
+I	a	integer	git	ffe53e4
+I	a	integer	host	x86_64, 1 cpus
+R	a	integer	slow	0.440	1.850	0.000	1.850	9712
+I	a	knights	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	knights	hc_version	9.14.1
+I	a	knights	hc_opts	-O1
+I	a	knights	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	knights	shape	ghc
+I	a	knights	rts_way	rts_v
+I	a	knights	build_runs	3
+I	a	knights	jobs	4
+B	a	knights	0.620	0.610	204460	-	-	0.580
+I	a	knights	mode	slow
+I	a	knights	args	20 1
+I	a	knights	runs	5
+I	a	knights	run_prefix	
+I	a	knights	date	2026-11-20T15:25:44Z
+I	a	knights	git	ffe53e4
+I	a	knights	host	x86_64, 1 cpus
+R	a	knights	slow	0.620	3.660	0.000	3.660	10004
+I	a	lambda	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	lambda	hc_version	9.14.1
+I	a	lambda	hc_opts	-O1
+I	a	lambda	prog_hc_opts	-hide-all-packages -package base -package transformers
+I	a	lambda	shape	ghc
+I	a	lambda	rts_way	rts_v
+I	a	lambda	build_runs	3
+I	a	lambda	jobs	4
+B	a	lambda	0.590	0.580	208048	-	-	0.560
+I	a	lambda	mode	slow
+I	a	lambda	args	550
+I	a	lambda	runs	5
+I	a	lambda	run_prefix	
+I	a	lambda	date	2026-11-20T15:25:59Z
+I	a	lambda	git	ffe53e4
+I	a	lambda	host	x86_64, 1 cpus
+R	a	lambda	slow	0.590	2.470	0.000	2.470	22064
+I	a	life	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	life	hc_version	9.14.1
+I	a	life	hc_opts	-O1
+I	a	life	prog_hc_opts	-hide-all-packages -package base
+I	a	life	shape	ghc
+I	a	life	rts_way	rts_v
+I	a	life	build_runs	3
+I	a	life	jobs	4
+B	a	life	0.450	0.440	186900	-	-	0.430
+I	a	life	mode	slow
+I	a	life	args	29
+I	a	life	runs	5
+I	a	life	run_prefix	
+I	a	life	date	2026-11-20T15:26:15Z
+I	a	life	git	ffe53e4
+I	a	life	host	x86_64, 1 cpus
+R	a	life	slow	0.450	2.730	0.000	2.730	10000
+I	a	linear	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	linear	hc_version	9.14.1
+I	a	linear	hc_opts	-O1
+I	a	linear	prog_hc_opts	-hide-all-packages -package base
+I	a	linear	shape	ghc
+I	a	linear	rts_way	rts_v
+I	a	linear	build_runs	3
+I	a	linear	jobs	4
+B	a	linear	1.180	1.170	215612	-	-	0.990
+I	a	linear	mode	slow
+I	a	linear	args	7
+I	a	linear	runs	5
+I	a	linear	run_prefix	
+I	a	linear	date	2026-11-20T15:26:35Z
+I	a	linear	git	ffe53e4
+I	a	linear	host	x86_64, 1 cpus
+R	a	linear	slow	1.180	3.240	0.000	3.240	11376
+I	a	mandel	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	mandel	hc_version	9.14.1
+I	a	mandel	hc_opts	-O1
+I	a	mandel	prog_hc_opts	-hide-all-packages -package base
+I	a	mandel	shape	ghc
+I	a	mandel	rts_way	rts_v
+I	a	mandel	build_runs	3
+I	a	mandel	jobs	4
+B	a	mandel	0.510	0.510	188424	-	-	0.480
+I	a	mandel	mode	slow
+I	a	mandel	args	-2.0 -2.0 2.0 2.0 180 180 75
+I	a	mandel	runs	5
+I	a	mandel	run_prefix	
+I	a	mandel	date	2026-11-20T15:26:44Z
+I	a	mandel	git	ffe53e4
+I	a	mandel	host	x86_64, 1 cpus
+R	a	mandel	slow	0.510	1.490	0.000	1.490	8604
+I	a	parser	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	parser	hc_version	9.14.1
+I	a	parser	hc_opts	-O1
+I	a	parser	prog_hc_opts	-hide-all-packages -package base
+I	a	parser	shape	ghc
+I	a	parser	rts_way	rts_v
+I	a	parser	build_runs	3
+I	a	parser	jobs	4
+B	a	parser	1.270	1.260	236096	-	-	1.190
+I	a	parser	mode	slow
+I	a	parser	args	
+I	a	parser	runs	5
+I	a	parser	run_prefix	
+I	a	parser	date	2026-11-20T15:26:58Z
+I	a	parser	git	ffe53e4
+I	a	parser	host	x86_64, 1 cpus
+R	a	parser	slow	1.270	2.370	0.000	2.370	16288
+I	a	primetest	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	primetest	hc_version	9.14.1
+I	a	primetest	hc_opts	-O1
+I	a	primetest	prog_hc_opts	-hide-all-packages -package base
+I	a	primetest	shape	ghc
+I	a	primetest	rts_way	rts_v
+I	a	primetest	build_runs	3
+I	a	primetest	jobs	4
+B	a	primetest	0.470	0.460	185948	-	-	0.450
+I	a	primetest	mode	slow
+I	a	primetest	args	
+I	a	primetest	runs	5
+I	a	primetest	run_prefix	
+I	a	primetest	date	2026-11-20T15:27:11Z
+I	a	primetest	git	ffe53e4
+I	a	primetest	host	x86_64, 1 cpus
+R	a	primetest	slow	0.470	2.070	0.000	2.070	9708
+I	a	prolog	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	prolog	hc_version	9.14.1
+I	a	prolog	hc_opts	-O1
+I	a	prolog	prog_hc_opts	-hide-all-packages -package base
+I	a	prolog	shape	ghc
+I	a	prolog	rts_way	rts_v
+I	a	prolog	build_runs	3
+I	a	prolog	jobs	4
+B	a	prolog	0.660	0.660	207328	-	-	0.600
+I	a	prolog	mode	slow
+I	a	prolog	args	
+I	a	prolog	runs	5
+I	a	prolog	run_prefix	
+I	a	prolog	date	2026-11-20T15:27:21Z
+I	a	prolog	git	ffe53e4
+I	a	prolog	host	x86_64, 1 cpus
+R	a	prolog	slow	0.660	1.730	0.000	1.730	13248
+I	a	rewrite	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	rewrite	hc_version	9.14.1
+I	a	rewrite	hc_opts	-O1
+I	a	rewrite	prog_hc_opts	-hide-all-packages -package base
+I	a	rewrite	shape	ghc
+I	a	rewrite	rts_way	rts_v
+I	a	rewrite	build_runs	3
+I	a	rewrite	jobs	4
+B	a	rewrite	0.690	0.680	213400	-	-	0.670
+I	a	rewrite	mode	slow
+I	a	rewrite	args	3000000
+I	a	rewrite	runs	5
+I	a	rewrite	run_prefix	
+I	a	rewrite	date	2026-11-20T15:27:41Z
+I	a	rewrite	git	ffe53e4
+I	a	rewrite	host	x86_64, 1 cpus
+R	a	rewrite	slow	0.690	3.280	0.000	3.280	8360
+I	a	rsa	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	rsa	hc_version	9.14.1
+I	a	rsa	hc_opts	-O1
+I	a	rsa	prog_hc_opts	-hide-all-packages -package base
+I	a	rsa	shape	ghc
+I	a	rsa	rts_way	rts_v
+I	a	rsa	build_runs	3
+I	a	rsa	jobs	4
+B	a	rsa	0.450	0.440	190284	-	-	0.420
+I	a	rsa	mode	slow
+I	a	rsa	args	250
+I	a	rsa	runs	5
+I	a	rsa	run_prefix	
+I	a	rsa	date	2026-11-20T15:28:09Z
+I	a	rsa	git	ffe53e4
+I	a	rsa	host	x86_64, 1 cpus
+R	a	rsa	slow	0.450	4.690	0.000	4.690	9076
+I	a	sorting	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sorting	hc_version	9.14.1
+I	a	sorting	hc_opts	-O1
+I	a	sorting	prog_hc_opts	-hide-all-packages -package base
+I	a	sorting	shape	ghc
+I	a	sorting	rts_way	rts_v
+I	a	sorting	build_runs	3
+I	a	sorting	jobs	4
+B	a	sorting	0.470	0.460	185460	-	-	0.450
+I	a	sorting	mode	slow
+I	a	sorting	args	3000 Sort.hs
+I	a	sorting	runs	5
+I	a	sorting	run_prefix	
+I	a	sorting	date	2026-11-20T15:28:27Z
+I	a	sorting	git	ffe53e4
+I	a	sorting	host	x86_64, 1 cpus
+R	a	sorting	slow	0.470	2.940	0.000	2.940	11092
+I	a	sphere	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sphere	hc_version	9.14.1
+I	a	sphere	hc_opts	-O1
+I	a	sphere	prog_hc_opts	-hide-all-packages -package base
+I	a	sphere	shape	ghc
+I	a	sphere	rts_way	rts_v
+I	a	sphere	build_runs	3
+I	a	sphere	jobs	4
+B	a	sphere	0.710	0.700	221896	-	-	0.670
+I	a	sphere	mode	slow
+I	a	sphere	args	250
+I	a	sphere	runs	5
+I	a	sphere	run_prefix	
+I	a	sphere	date	2026-11-20T15:28:45Z
+I	a	sphere	git	ffe53e4
+I	a	sphere	host	x86_64, 1 cpus
+R	a	sphere	slow	0.710	2.990	0.000	2.990	13404
+I	a	treejoin	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	treejoin	hc_version	9.14.1
+I	a	treejoin	hc_opts	-O1
+I	a	treejoin	prog_hc_opts	-hide-all-packages -package base
+I	a	treejoin	shape	ghc
+I	a	treejoin	rts_way	rts_v
+I	a	treejoin	build_runs	3
+I	a	treejoin	jobs	4
+B	a	treejoin	0.410	0.400	186288	-	-	0.390
+I	a	treejoin	mode	slow
+I	a	treejoin	args	runtime_files/27000.1 runtime_files/27000.2
+I	a	treejoin	runs	5
+I	a	treejoin	run_prefix	
+I	a	treejoin	date	2026-11-20T15:29:28Z
+I	a	treejoin	git	ffe53e4
+I	a	treejoin	host	x86_64, 1 cpus
+R	a	treejoin	slow	0.410	7.150	0.000	7.150	58236
+I	a	veritas	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	veritas	hc_version	9.14.1
+I	a	veritas	hc_opts	-O1
+I	a	veritas	prog_hc_opts	-hide-all-packages -package base
+I	a	veritas	shape	ghc
+I	a	veritas	rts_way	rts_v
+I	a	veritas	build_runs	3
+I	a	veritas	jobs	4
+B	a	veritas	3.640	3.620	244356	-	-	3.080
+I	a	veritas	mode	slow
+I	a	veritas	args	20000
+I	a	veritas	runs	5
+I	a	veritas	run_prefix	
+I	a	veritas	date	2026-11-20T15:29:39Z
+I	a	veritas	git	ffe53e4
+I	a	veritas	host	x86_64, 1 cpus
+R	a	veritas	slow	3.640	1.930	0.000	1.930	9196
