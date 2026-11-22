@@ -255,13 +255,16 @@ $(BENCH_TARGETS):
 	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 
 # Makes bench/a from the nofib checkout in NOFIB_DIR and bench/nofib/
-# (tools/bench-import.sh). It reads only the local checkout (git archive
-# of bench/nofib/commit): no network, so agents may run it. In a
-# worktree, set NOFIB_DIR to the main checkout's deps/nofib (nothing
-# sets it for you).
+# (tools/bench-import.sh), or the upstream/ dirs of bench/b from the
+# tarballs in BENCH_CABAL_DIR and YCHR_DIR's commits (PROGS picks
+# programs, for b only). It reads only local files: no network, so agents may run
+# it. In a worktree, set NOFIB_DIR to the main checkout's deps/nofib
+# (nothing sets it for you).
 NOFIB_DIR ?= deps/nofib
 bench-import:
-	@NOFIB_DIR='$(NOFIB_DIR)' sh tools/bench-import.sh import '$(GROUP)'
+	@NOFIB_DIR='$(NOFIB_DIR)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
+	  YCHR_DIR='$(YCHR_DIR)' sh tools/bench-import.sh import '$(GROUP)' \
+	  $(if $(filter b,$(GROUP)),$(PROGS))
 
 # Checks the boot Core under $(BOOT_DIR)/core, after a verify of the
 # export (status 2 when it fails, and no check). Not in ci.

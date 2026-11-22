@@ -1,7 +1,8 @@
 ;;; tools/bench-import.sh on a fake nofib git repo: the import (args,
 ;;; hc-opts, SOURCE, a patch, an own expected file, the marker), sums,
-;;; digest, and the failures, which leave bench/a as it was. No GHC, no
-;;; network, no nofib checkout.
+;;; digest, and the failures, which leave bench/a as it was. Then group
+;;; b (bench-import-b.sh) on a fake cabal cache and a fake YCHR repo. No
+;;; GHC, no network, no nofib checkout.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-import")
@@ -374,16 +375,16 @@
   (check! "sums, no bench/a: message"
           (contains? err (string-append "no " work "/empty/a: make bench-import"))))
 
-(let-values ([(status out err) (bench-import "" "import b")])
-  (check-equal! "group b: status 2" 2 status)
-  (check! "group b: message" (contains? err "nothing to import for group b")))
+(let-values ([(status out err) (bench-import "" "import c")])
+  (check-equal! "group c: status 2" 2 status)
+  (check! "group c: message" (contains? err "nothing to import for group c")))
 
 (let-values ([(status out err)
               (run-capture (string-append bench-clean-env " -u NOFIB_DIR -u MAKEFLAGS"
                                           " -u MAKELEVEL -u MFLAGS " dirs
-                                          " make -s bench-import GROUP=b"))])
-  (check! "make GROUP=b: fails" (not (= 0 status)))
-  (check! "make GROUP=b: message" (contains? err "nothing to import for group b")))
+                                          " make -s bench-import GROUP=c"))])
+  (check! "make GROUP=c: fails" (not (= 0 status)))
+  (check! "make GROUP=c: message" (contains? err "nothing to import for group c")))
 
 (define digest-cmd (string-append env " sh tools/bench-import.sh digest a"))
 (put! (string-append inputs "/patches/p1.patch") (string-append patch "\n"))
@@ -461,6 +462,302 @@
 (check-equal! "digest: same for a copy of the tools" digest (output copy-cmd))
 (setup! (string-append "echo '# x' >> " copy "/tools/nofib-lib.sh"))
 (check! "digest: covers the tools" (not (string=? digest (output copy-cmd))))
+
+
+;;; Group b (tools/bench-import-b.sh): a fake BENCH_CABAL_DIR with two
+;;; hand-made tarballs and a fake YCHR repo.
+
+(define bw (string-append work "/b"))
+(define bsrc (string-append bw "-src"))
+(define btars (string-append bw "-tars"))
+(define bcabal (string-append bw "-cabal"))
+(define ychr (string-append bw "-ychr"))
+(define broot (string-append bw "-root"))
+(define bb (string-append broot "/b"))
+(define hk (string-append bcabal "/packages/hackage.haskell.org"))
+(define foo-tar (string-append hk "/foo/1.0/foo-1.0.tar.gz"))
+(define bar-tar (string-append hk "/bar/2.0/bar-2.0.tar.gz"))
+
+;; Sha256 of a file.
+(define (sha f) (output (string-append "sha256sum " f " | cut -c 1-64")))
+
+;; Makes btars/NAME.tar.gz from dir top under bsrc/from.
+(define (tar! name from top)
+  (setup! (string-append "mkdir -p " btars " && tar -czf " btars "/" name ".tar.gz -C "
+                         bsrc "/" from " " top)))
+
+(put! (string-append bsrc "/foo/foo-1.0/foo.cabal") "name: foo\n")
+(put! (string-append bsrc "/foo/foo-1.0/src/Foo.hs") "module Foo where\n")
+(put! (string-append bsrc "/bar/bar-2.0/data/a.json") "[1]\n")
+(put! (string-append bsrc "/bar/bar-2.0/data/b.json") "[2]\n")
+(put! (string-append bsrc "/top/other/data/a.json") "[1]\n")
+(put! (string-append bsrc "/sym/bar-2.0/data/a.json") "[1]\n")
+(setup! (string-append "ln -s a.json " bsrc "/sym/bar-2.0/data/l.json"))
+(tar! "foo-1.0" "foo" "foo-1.0")
+(tar! "bar-2.0" "bar" "bar-2.0")
+(tar! "top" "top" "other")
+(tar! "sym" "sym" "bar-2.0")
+(put! (string-append bsrc "/hard/bar-2.0/data/a.json") "[1]\n")
+(setup! (string-append "ln " bsrc "/hard/bar-2.0/data/a.json " bsrc "/hard/bar-2.0/data/h.json"))
+(tar! "hard" "hard" "bar-2.0")
+;; A member with an absolute name.
+(setup! (string-append "tar -czPf " btars "/abs.tar.gz " (current-directory) "/" bsrc
+                       "/bar/bar-2.0/data/a.json"))
+(define foo-sha (sha (string-append btars "/foo-1.0.tar.gz")))
+(define bar-sha (sha (string-append btars "/bar-2.0.tar.gz")))
+
+;; git on the fake YCHR repo, as git above.
+(define ygit
+  (string-append "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE"
+                 " GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git"
+                 " -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
+                 " -c init.defaultBranch=main -C " ychr))
+(put! (string-append ychr "/src/A.hs") "a1\n")
+(put! (string-append ychr "/LICENSE") "BSD\n")
+(setup! (string-append ygit " init -q && " ygit " add -A && " ygit " commit -q -m c1"))
+(define y1 (output (string-append ygit " rev-parse HEAD")))
+(put! (string-append ychr "/src/A.hs") "a2\n")
+(setup! (string-append ygit " commit -q -a -m c2"))
+(put! (string-append ychr "/src/A.hs") "dirty\n")
+(put! (string-append ychr "/junk.txt") "junk\n")
+(define (ychr-state)
+  (string-append (output (string-append "GIT_OPTIONAL_LOCKS=0 " ygit " status --porcelain"))
+                 (output (string-append "sha256sum " ychr "/.git/index"))
+                 (output (string-append ygit " rev-parse HEAD"))))
+(define ychr-before (ychr-state))
+
+(define bpatch
+  (string-append "diff --git a/src/Foo.hs b/src/Foo.hs\n"
+                 "--- a/src/Foo.hs\n+++ b/src/Foo.hs\n"
+                 "@@ -1 +1,2 @@\n module Foo where\n+foo = 1\n"
+                 "diff --git a/New.hs b/New.hs\n"
+                 "new file mode 100644\n"
+                 "--- /dev/null\n+++ b/New.hs\n"
+                 "@@ -0,0 +1 @@\n+new = 1\n"))
+(define p1-tsv
+  (string-append "hackage\tfoo\t1.0\t" foo-sha "\ngit\tYCHR_DIR\t" y1 "\tychr\n"))
+(define p2-tsv (string-append "hackage\tbar\t2.0\t" bar-sha "\tdata/a.json\n"))
+
+;; The good cache and inputs: p1 (foo, ychr, a patch), p2 (a file of
+;; bar), p3 (no upstream.tsv).
+(define (b-reset!)
+  (setup! (string-append "mkdir -p " hk "/foo/1.0 " hk "/bar/2.0 " bb "/p3"
+                         " && cp " btars "/foo-1.0.tar.gz " foo-tar
+                         " && cp " btars "/bar-2.0.tar.gz " bar-tar
+                         " && rm -rf " bb "/p1/patches " bb "/p2/patches"))
+  (put! (string-append bb "/p1/upstream.tsv") p1-tsv)
+  (put! (string-append bb "/p1/patches/foo-1.0.patch") bpatch)
+  (put! (string-append bb "/p2/upstream.tsv") p2-tsv)
+  (put! (string-append bb "/p3/SOURCE") "ours\n"))
+(b-reset!)
+(define (cabal-state)
+  (output (string-append "cd " bcabal " && find . -type f | LC_ALL=C sort"
+                         " | xargs sha256sum | sha256sum")))
+(define cabal-before (cabal-state))
+
+(define bdirs
+  (string-append "BENCH_ROOT=" broot " BENCH_BUILD_DIR=" bw "-build"
+                 " BENCH_CABAL_DIR=" bcabal " YCHR_DIR=" ychr))
+(define benv (string-append bench-clean-env " -u NOFIB_DIR -u YCHR_DIR " bdirs))
+(define (bench-import-b extra args)
+  (run-capture (string-append benv " " extra " sh tools/bench-import.sh " args)))
+(define (b-file f) (slurp-or-empty (string-append bb "/" f)))
+(define (b-digest p)
+  (output (string-append benv " sh tools/bench-import.sh digest b " p)))
+
+(define b-out
+  (string-append "b/p1: foo-1.0 ychr\nb/p2: bar-2.0\n"
+                 "bench-import: b: 2 projects with upstream code, ok\n"))
+(let-values ([(status out err) (bench-import-b "" "import b")])
+  (check-equal! "b: status 0" 0 status)
+  (check-equal! "b: output" b-out out)
+  (check-equal! "b: no stderr" "" err))
+(check-equal! "b: foo patched" "module Foo where\nfoo = 1\n"
+              (b-file "p1/upstream/foo-1.0/src/Foo.hs"))
+(check-equal! "b: foo.cabal" "name: foo\n" (b-file "p1/upstream/foo-1.0/foo.cabal"))
+(check-equal! "b: New.hs made" "new = 1\n" (b-file "p1/upstream/foo-1.0/New.hs"))
+(check! "b: New.hs not at the vhc root or in staging"
+        (not (or (file-exists? "New.hs")
+                 (file-exists? (string-append bw "-build/import-b/p1/New.hs"))
+                 (file-exists? (string-append bw "-build/import-b/p1/new/New.hs")))))
+(check-equal! "b: ychr from c1" "a1\n" (b-file "p1/upstream/ychr/src/A.hs"))
+(check-equal! "b: ychr LICENSE" "BSD\n" (b-file "p1/upstream/ychr/LICENSE"))
+(check! "b: no untracked file" (not (file-exists? (string-append bb "/p1/upstream/ychr/junk.txt"))))
+(check-equal! "b: p2 a.json" "[1]\n" (b-file "p2/upstream/bar-2.0/data/a.json"))
+(check! "b: p2 only a.json" (not (file-exists? (string-append bb "/p2/upstream/bar-2.0/data/b.json"))))
+(check! "b: p3 has no upstream" (not (file-exists? (string-append bb "/p3/upstream"))))
+
+(define bdig (b-digest "p1"))
+(check-equal! "b: marker" (string-append "digest " bdig "\n") (b-file "p1/upstream/.import"))
+(check-equal! "b: digest stable" bdig (b-digest "p1"))
+(put! (string-append bb "/p1/upstream.tsv") (string-append p1-tsv "\n"))
+(check! "b: digest follows upstream.tsv" (not (string=? bdig (b-digest "p1"))))
+(b-reset!)
+(check-equal! "b: digest back" bdig (b-digest "p1"))
+(put! (string-append bb "/p1/patches/foo-1.0.patch") (string-append bpatch "\n"))
+(check! "b: digest follows the patch" (not (string=? bdig (b-digest "p1"))))
+(b-reset!)
+(define bcopy (string-append bw "-copy"))
+(setup! (string-append "mkdir -p " bcopy "/tools && cp tools/bench-import-b.sh " bcopy "/tools/"))
+(define bcopy-cmd
+  (string-append bench-clean-env " BENCH_ROOT=" (current-directory) "/" broot
+                 " sh " bcopy "/tools/bench-import-b.sh digest p1"))
+(check-equal! "b: digest same for a copy of the tool" bdig (output bcopy-cmd))
+(setup! (string-append "echo '# x' >> " bcopy "/tools/bench-import-b.sh"))
+(check! "b: digest covers the tool" (not (string=? bdig (output bcopy-cmd))))
+
+;; PROGS.
+(put! (string-append bb "/p1/upstream/sentinel") "s\n")
+(let-values ([(status out err) (bench-import-b "" "import b p2")])
+  (check-equal! "b p2: status 0" 0 status)
+  (check-equal! "b p2: output"
+                "b/p2: bar-2.0\nbench-import: b: 1 projects with upstream code, ok\n" out))
+(check-equal! "b p2: p1 left alone" "s\n" (b-file "p1/upstream/sentinel"))
+(let-values ([(status out err) (bench-import-b "" "import b")])
+  (check-equal! "b again: status 0" 0 status))
+(check-equal! "b again: p1 replaced" "" (b-file "p1/upstream/sentinel"))
+(let-values ([(status out err) (bench-import-b "" "import b zz")])
+  (check-equal! "b zz: status 2" 2 status)
+  (check! "b zz: message" (contains? err "no program b/zz")))
+(let-values ([(status out err) (bench-import-b "" "import b foo.bar")])
+  (check-equal! "b foo.bar: status 2" 2 status)
+  (check! "b foo.bar: message" (contains? err "bad program name b/foo.bar")))
+(let-values ([(status out err) (bench-import-b "" "import b p3")])
+  (check-equal! "b p3: status 0" 0 status)
+  (check! "b p3: skipped" (contains? err "b/p3: no upstream.tsv, skipped"))
+  (check! "b p3: 0 projects" (contains? out "b: 0 projects")))
+
+;;; Group b failures: exit 2, the message, every upstream/ as it was.
+
+(put! (string-append bb "/p1/upstream/sentinel") "s\n")
+(define (b-state)
+  (apply string-append
+         (map b-file '("p1/upstream/.import" "p1/upstream/foo-1.0/src/Foo.hs"
+                       "p1/upstream/sentinel" "p2/upstream/.import"
+                       "p2/upstream/bar-2.0/data/a.json"))))
+(define bgood (b-state))
+(define (b-fails! what extra msg)
+  (let-values ([(status out err) (bench-import-b extra "import b")])
+    (check-equal! (string-append "b " what ": status 2") 2 status)
+    (check! (string-append "b " what ": message") (contains? err msg))
+    (check-equal! (string-append "b " what ": upstream/ as it was") bgood (b-state)))
+  (b-reset!))
+
+;; Sets p2's upstream.tsv, or p1's.
+(define (p2! tsv) (put! (string-append bb "/p2/upstream.tsv") tsv))
+(define (p1! tsv) (put! (string-append bb "/p1/upstream.tsv") tsv))
+
+(setup! (string-append "printf x | dd of=" bar-tar " bs=1 seek=20 conv=notrunc 2>/dev/null"))
+(b-fails! "wrong sha" "" (string-append "/bar-2.0.tar.gz: sha256 is "
+                                         (sha bar-tar) ", upstream.tsv wants " bar-sha))
+(p2! (string-append "hackage\tbaz\t1.0\t" bar-sha "\n"))
+(b-fails! "missing tarball" ""
+          (string-append "b/p2: no " (current-directory) "/" hk
+                         "/baz/1.0/baz-1.0.tar.gz: make bench-fetch GROUP=b PROGS=p2 (coordinator)"))
+(b-fails! "YCHR_DIR unset" "YCHR_DIR=" "b/p1: YCHR_DIR is not set: set it to a YCHR clone")
+(b-fails! "no YCHR_DIR" "YCHR_DIR=/nonexistent"
+          "b/p1: YCHR_DIR /nonexistent is not a git repository: set YCHR_DIR to a YCHR clone")
+(setup! (string-append "mkdir -p " bw "-plain"))
+(b-fails! "YCHR_DIR a plain dir" (string-append "YCHR_DIR=" bw "-plain")
+          "is not a git repository")
+(define nocommit "0123456789abcdef0123456789abcdef01234567")
+(p1! (string-append "git\tYCHR_DIR\t" nocommit "\tychr\n"))
+(b-fails! "commit absent" ""
+          (string-append "b/p1: commit " nocommit " is not in " ychr ": git -C " ychr " fetch"))
+(p1! (string-append "git\tYCHR_DIR\t" y1 "\tychr\tsrc,nope\n"))
+(b-fails! "git path absent" "" "b/p1: nope not in ")
+
+(setup! (string-append "mv " bb "/p1/upstream/.import " bw "-marker"))
+(let-values ([(status out err) (bench-import-b "" "import b")])
+  (check-equal! "b no marker: status 2" 2 status)
+  (check! "b no marker: refused"
+          (contains? err "/b/p1/upstream was not made by bench-import: refusing to remove it"))
+  (check-equal! "b no marker: content kept" "s\n" (b-file "p1/upstream/sentinel")))
+(setup! (string-append "mv " bw "-marker " bb "/p1/upstream/.import"))
+(setup! (string-append "mv " bb "/p1/upstream " bb "/p1/real && ln -s real " bb "/p1/upstream"))
+(b-fails! "upstream a symlink" "" "was not made by bench-import: refusing")
+(setup! (string-append "rm " bb "/p1/upstream && mv " bb "/p1/real " bb "/p1/upstream"))
+(check-equal! "b symlink: target kept" bgood (b-state))
+
+(put! (string-append bb "/p1/patches/foo-1.0.patch")
+      "--- a/src/Foo.hs\n+++ b/src/Foo.hs\n@@ -1 +1 @@\n-nothing like this\n+x\n")
+(b-fails! "bad patch" "" "b/p1: patches/foo-1.0.patch does not apply")
+(put! (string-append bb "/p1/patches/zz.patch") bpatch)
+(b-fails! "patch for no row" "" "/b/p1/patches/zz.patch: no row zz in upstream.tsv")
+(put! (string-append bb "/p1/patches/foo-1.0.patch")
+      (string-append "diff --git a/../evil b/../evil\nnew file mode 100644\n"
+                     "--- /dev/null\n+++ b/../evil\n@@ -0,0 +1 @@\n+evil\n"))
+(b-fails! "../ patch" "" "b/p1: patches/foo-1.0.patch does not apply")
+(check! "b ../ patch: no evil file"
+        (not (or (file-exists? (string-append bw "-build/import-b/p1/new/evil"))
+                 (file-exists? (string-append bw "-build/import-b/p1/evil")))))
+
+;; Each bad p2 row and its message.
+(for-each
+ (lambda (row+msg)
+   (p2! (car row+msg))
+   (b-fails! (cadr row+msg) "" (cadr row+msg)))
+ (list (list (string-append "index\tbar\t2.0\t" bar-sha "\n") "upstream.tsv:1: unknown kind: index")
+       (list "hackage\tbar\t2.0\n" "upstream.tsv:1: want 4 or 5 tab-separated fields")
+       (list "hackage\tbar\t2.0\tabc\n" "upstream.tsv:1: bad sha256: abc")
+       (list (string-append "hackage\tbar\t2.x\t" bar-sha "\n") "upstream.tsv:1: bad version: 2.x")
+       (list "git\tYCHR_DIR\txyz\tn\n" "upstream.tsv:1: bad commit: xyz")
+       (list (string-append "git\tNOFIB_DIR\t" y1 "\tn\n")
+             "upstream.tsv:1: git source: want YCHR_DIR, got NOFIB_DIR")
+       (list (string-append p2-tsv p2-tsv) "upstream.tsv:2: given twice: bar-2.0")
+       (list (string-append "hackage\tbar\t2.0\t" bar-sha "\tdata/../x\n")
+             "upstream.tsv:1: files: bad path: data/../x")
+       (list (string-append "hackage\tbar\t2.0\t" bar-sha "\t/data\n")
+             "upstream.tsv:1: files: bad path: /data")
+       (list (string-append "hackage\tbar\t2.0\t" bar-sha "\tdata/c.json\n")
+             "b/p2: data/c.json not in ")
+       (list (string-append "hackage\tbar\t2.0\t" bar-sha) "upstream.tsv: no final newline")))
+
+(setup! (string-append "cp " btars "/top.tar.gz " bar-tar))
+(p2! (string-append "hackage\tbar\t2.0\t" (sha bar-tar) "\n"))
+(b-fails! "wrong top dir" "" "bar-2.0.tar.gz: not all under bar-2.0/")
+(setup! (string-append "cp " btars "/sym.tar.gz " bar-tar))
+(p2! (string-append "hackage\tbar\t2.0\t" (sha bar-tar) "\n"))
+(b-fails! "symlink member" "" "bar-2.0.tar.gz: links or special files")
+(setup! (string-append "cp " btars "/hard.tar.gz " bar-tar))
+(p2! (string-append "hackage\tbar\t2.0\t" (sha bar-tar) "\n"))
+(b-fails! "hardlink member" "" "bar-2.0.tar.gz: links or special files")
+(setup! (string-append "cp " btars "/abs.tar.gz " bar-tar))
+(p2! (string-append "hackage\tbar\t2.0\t" (sha bar-tar) "\n"))
+(b-fails! "absolute member" "" "bar-2.0.tar.gz: not all under bar-2.0/")
+(setup! (string-append "rm -rf " bb "/p1/patches"))
+(put! (string-append bb "/p1/patches") "x\n")
+(b-fails! "patches not a dir" "" "/b/p1/patches: not a dir")
+
+(b-fails! "build dir in YCHR_DIR" (string-append "BENCH_BUILD_DIR=" ychr "/stage")
+          "BENCH_BUILD_DIR is inside YCHR_DIR")
+(check! "b build dir in YCHR_DIR: nothing made"
+        (not (file-exists? (string-append ychr "/stage"))))
+(b-fails! "build dir holds BENCH_ROOT" (string-append "BENCH_BUILD_DIR=" work)
+          "BENCH_BUILD_DIR holds BENCH_ROOT")
+
+;;; Group b through make, .gitignore, isolation.
+
+(let-values ([(status out err)
+              (run-capture (string-append bench-clean-env " -u NOFIB_DIR -u YCHR_DIR"
+                                          " -u MAKEFLAGS -u MAKELEVEL -u MFLAGS " bdirs
+                                          " make -s bench-import GROUP=b PROGS=p2"))])
+  (check-equal! "make GROUP=b PROGS=p2: status 0" 0 status)
+  (check-equal! "make GROUP=b PROGS=p2: output"
+                "b/p2: bar-2.0\nbench-import: b: 1 projects with upstream code, ok\n" out))
+(let-values ([(status out err)
+              (run-capture (string-append bench-clean-env " -u NOFIB_DIR -u YCHR_DIR"
+                                          " -u MAKEFLAGS -u MAKELEVEL -u MFLAGS " bdirs
+                                          " make -s bench-import GROUP=c PROGS=x"))])
+  (check! "make GROUP=c PROGS=x: no PROGS passed"
+          (contains? err "nothing to import for group c")))
+(check-equal! "gitignore: bench/b/*/upstream/" 0
+              (system (string-append vhc-git " check-ignore --no-index -q bench/b/x/upstream/y")))
+(check! "gitignore: not upstream.tsv"
+        (not (= 0 (system (string-append vhc-git " check-ignore --no-index -q"
+                                         " bench/b/x/upstream.tsv")))))
+(check-equal! "fake ychr untouched" ychr-before (ychr-state))
+(check-equal! "fake cabal dir untouched" cabal-before (cabal-state))
 
 (check-equal! "fake nofib untouched at the end" fake-before (fake-state))
 (check-equal! "vhc index and status untouched" vhc-before (vhc-state))
