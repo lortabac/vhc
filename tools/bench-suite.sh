@@ -436,12 +436,25 @@ ghc_build() {
      -rtsopts $popts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
 }
 
-# cabal_deps: the deps step, offline, not timed, capped by
-# BENCH_FETCH_TIMEOUT (a setup step), output to $bd/deps.log. It does
-# nothing when the dependencies are in the store. Returns cabal's status.
+# deps_build [ARG...]: cabal build ARG... --only-dependencies all, -j,
+# capped by BENCH_FETCH_TIMEOUT. Target all, not exe:$prog:
+# --only-dependencies only drops the targets from the plan, so with
+# exe:$prog, a local lib it needs (group b's upstream/) is built too.
+# With all, every local package is a target: only the store deps stay
+# (also those of other local components, e.g. other exes: more untimed
+# store work, nothing else). Upstream packages must be leaves of the
+# plan (no Hackage dep in the plan depends on them), else cabal fails
+# with CannotPruneDependencies: check with --dry-run when adding one.
+# The first all is cabal_run's JOBS (-j), the last one the target.
+deps_build() {
+  cabal_run "" "$BENCH_FETCH_TIMEOUT" build all "$@" --only-dependencies all
+}
+
+# cabal_deps: the deps step, offline, not timed (a setup step), output
+# to $bd/deps.log. It does nothing when the dependencies are in the
+# store. Returns cabal's status.
 cabal_deps() {
-  cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --offline --only-dependencies \
-    "exe:$prog" < /dev/null > "$bd/deps.log" 2>&1
+  deps_build --offline < /dev/null > "$bd/deps.log" 2>&1
 }
 
 # untimed_out STATUS: did a command under the timeout alone time out?
@@ -480,9 +493,12 @@ pick_main() {
   fi
 }
 
-# store_list: the store's package dirs, one per line.
+# store_list: the store's package dirs, one per line. Not package.db
+# and incoming: cabal makes them on the first build that uses the
+# store, and the deps step builds nothing when the store has it all.
 store_list() {
-  find "$CABAL_DIR/store" -mindepth 2 -maxdepth 2 2>/dev/null | sort
+  find "$CABAL_DIR/store" -mindepth 2 -maxdepth 2 ! -name package.db \
+    ! -name incoming 2>/dev/null | sort
 }
 
 # fresh: an empty $bd.
@@ -517,8 +533,9 @@ step() {
 # do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
 # the stamp build.tsv and prints the B row. Its old TSV files and
 # build dir go first, so a failed build leaves nothing to run.
-# A cabal project: first, not timed, the deps step (cabal_deps: they
-# must be in the store already, or their tarballs fetched). Each
+# A cabal project: first, not timed, the deps step (cabal_deps). It
+# fails offline unless the store already has them all: cabal 3.16
+# --offline refuses any Hackage package to build, even a cached one. Each
 # round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
 # build, the no-op build; all but the no-op from clean. The -j1 build
 # comes last, so its executable is kept.
@@ -542,8 +559,8 @@ do_build() {
       return 1
     elif [ $st -ne 0 ]; then
       tail -n 30 "$bd/deps.log" >&2
-      fail "$prog" "dependencies not built offline (see $bd/deps.log);\
- missing tarballs: make bench-fetch (coordinator)"
+      fail "$prog" "dependencies not in the store (see $bd/deps.log):\
+ make bench-fetch (coordinator)"
       return 1
     fi
     store=$(store_list)
@@ -684,8 +701,9 @@ fetch_upstream() {
 }
 
 # do_fetch PROG: a cabal project's dependencies into the store. If the
-# deps step passes offline, there is nothing to fetch. Else cabal
-# update (once per call), then the deps step without --offline. Network.
+# deps step passes offline, there is nothing to fetch. Else the deps
+# step without --offline (cached tarballs and index may be enough); if
+# that fails, cabal update (once per call) and the same again. Network.
 # Group b: fetch_upstream first.
 do_fetch() {
   prog=$1
@@ -710,9 +728,18 @@ do_fetch() {
  see $bd/deps.log"
     return 1
   fi
-  need_update || return 1
-  fetch_step fetch cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --only-dependencies \
-    "exe:$prog" || return 1
+  deps_build < /dev/null
+  st=$?
+  if untimed_out $st; then
+    fail "$prog" "fetch timed out after $BENCH_FETCH_TIMEOUT s"
+    return 1
+  elif [ $st -ne 0 ]; then
+    # Already updated (an earlier program): a retry is the same build.
+    [ -z "$updated" ] || { fail "$prog" "fetch failed"; return 1; }
+    echo "$group/$prog: deps step failed without update, cabal update and retry" >&2
+    need_update || return 1
+    fetch_step fetch deps_build || return 1
+  fi
   echo "$group/$prog: fetched" >&2
 }
 

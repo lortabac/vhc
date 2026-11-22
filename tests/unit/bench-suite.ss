@@ -210,10 +210,13 @@
 ;; The stub logs its env and args. A build (not deps, not dry run)
 ;; makes an executable in the build dir, and list-bin prints it. The
 ;; env asks for failures: STUB_DEPS=fail (the offline deps step fails)
-;; or sleep (it hangs), STUB_GROW (a build adds to the store),
+;; or sleep (it hangs), STUB_GROW (a build adds to the store), STUB_DB
+;; (a build makes the store's package.db and incoming),
 ;; STUB_OUTSIDE (list-bin prints a path outside the build dir). fetch
 ;; copies each PKG-VER's tarball from STUB_TARS into the cache, unless
 ;; STUB_FETCH=none. The deps step logs if upstream/foo-1.0 is there.
+;; STUB_ONLINE=update: the online deps step fails until an update ran
+;; (update touches work/updated); fail: it always fails; sleep: it hangs.
 (define cabal-log (string-append work "/cabal.log"))
 (define stub (string-append (current-directory) "/" work "/stub-cabal"))
 (define abs-work (string-append (current-directory) "/" work))
@@ -249,11 +252,20 @@
       "          fail) exit 1 ;;\n"
       "          sleep) exec sleep 30 ;;\n"
       "        esac\n"
+      "      else\n"
+      "        case ${STUB_ONLINE-} in\n"
+      "          update) [ -f " abs-work "/updated ] || exit 1 ;;\n"
+      "          fail) exit 1 ;;\n"
+      "          sleep) exec sleep 30 ;;\n"
+      "        esac\n"
       "      fi\n"
       "    elif [ -z \"$dry\" ]; then\n"
       "      mkdir -p \"$bd/x\" && cp /bin/true \"$bd/x/exe\" || exit 1\n"
       "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
+      "      [ -z \"${STUB_DB-}\" ] ||\n"
+      "        mkdir -p \"$CABAL_DIR/store/ghc-x/package.db\" \"$CABAL_DIR/store/ghc-x/incoming\"\n"
       "    fi ;;\n"
+      "  update) : > " abs-work "/updated ;;\n"
       "  fetch)\n"
       "    [ \"${STUB_FETCH-}\" != none ] || exit 0\n"
       "    shift\n"
@@ -286,7 +298,7 @@
 
 ;; Runs the script with stub-env, env and args, on a fresh log.
 (define (stub-run env args)
-  (setup! (string-append "rm -f " cabal-log))
+  (setup! (string-append "rm -f " cabal-log " " work "/updated"))
   (bench-suite (string-append stub-env " " env) args))
 
 ;; The B row of out as fields, '() if out is not one line.
@@ -294,7 +306,7 @@
   (let ([lines (split-lines out)])
     (if (= 1 (length lines)) (split-tabs (car lines)) '())))
 
-;; fetch: the deps step fails offline, so update, then the deps online.
+;; fetch: the deps step fails offline, then passes online: no update.
 (let-values ([(status out err) (stub-run "STUB_DEPS=fail" "fetch cabal-group")])
   (unless (no-setup? err)
     (check-equal! "fetch cabal: status 0" 0 status)
@@ -305,24 +317,47 @@
       (check! "fetch cabal: CABAL_DIR absolute, CABAL_CONFIG unset"
               (and (pair? (log-lines))
                    (for-all (lambda (l) (starts-with? l prefix)) (log-lines))))
-      (check-equal! "fetch cabal: one update" 1 (length (cabal-calls "update")))
+      (check-equal! "fetch cabal: no update" 0 (length (cabal-calls "update")))
       (check-equal! "fetch cabal: one online build" 1 (length online))
-      (check-equal! "fetch cabal: update, then build" '(update build)
-                    (map (lambda (l) (if (contains? l " unset update ") 'update 'build))
-                         (filter (lambda (l) (or (contains? l " unset update ")
-                                                 (member l online)))
-                                 (log-lines))))
       (when (= 1 (length online))
         (check! "fetch cabal: build flags"
                 (for-all (lambda (f) (contains? (car online) f))
-                         '(" --only-dependencies " " exe:p " " --disable-shared "
-                           " --disable-executable-dynamic ")))))))
+                         '(" build --only-dependencies all -j " " --disable-shared "
+                           " --disable-executable-dynamic ")))
+        (check! "fetch cabal: deps of all, not exe:p"
+                (not (contains? (car online) " exe:p ")))))))
+
+;; The first online deps step fails: update, then the deps online again.
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail STUB_ONLINE=update"
+                                         "fetch cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "fetch needs update: status 0" 0 status)
+    (check! "fetch needs update: fetched" (contains? err "cabal-group/p: fetched"))
+    (check-equal! "fetch needs update: offline, online, update, online"
+                  '(offline online update online)
+                  (filter (lambda (x) x)
+                          (map (lambda (l)
+                                 (cond [(contains? l " unset update ") 'update]
+                                       [(not (contains? l " unset build ")) #f]
+                                       [(contains? l " --offline ") 'offline]
+                                       [else 'online]))
+                               (log-lines))))))
 
 (let-values ([(status out err) (stub-run "STUB_DEPS=fail" "fetch cabal-two")])
   (unless (no-setup? err)
     (check-equal! "fetch two cabal: status 0" 0 status)
-    (check-equal! "fetch two cabal: one update" 1 (length (cabal-calls "update")))
+    (check-equal! "fetch two cabal: no update" 0 (length (cabal-calls "update")))
     (check! "fetch two cabal: both fetched"
+            (and (contains? err "cabal-two/p: fetched")
+                 (contains? err "cabal-two/q: fetched")))))
+
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail STUB_ONLINE=update"
+                                         "fetch cabal-two")])
+  (unless (no-setup? err)
+    (check-equal! "fetch two cabal, needs update: status 0" 0 status)
+    (check-equal! "fetch two cabal, needs update: one update" 1
+                  (length (cabal-calls "update")))
+    (check! "fetch two cabal, needs update: both fetched"
             (and (contains? err "cabal-two/p: fetched")
                  (contains? err "cabal-two/q: fetched")))))
 
@@ -361,6 +396,14 @@
                               (contains? b (string-append " --builddir=" stub-build
                                                           "/dist "))))
                        builds))
+      ;; The deps step targets all, so local libs are left out.
+      (let ([deps (filter (lambda (b) (contains? b " --only-dependencies ")) builds)])
+        (check-equal! "build cabal stub: one deps step" 1 (length deps))
+        (when (= 1 (length deps))
+          (check! "build cabal stub: deps step args"
+                  (contains? (car deps) " build --offline --only-dependencies all -j "))
+          (check! "build cabal stub: deps step not exe:p"
+                  (not (contains? (car deps) " exe:p ")))))
       (check-equal! "build cabal stub: build and no-op" 2 (length timed))
       (when (= 2 (length timed))
         (check! "build cabal stub: -j1" (contains? (car timed) " -j1 --ghc-options=-j1 "))
@@ -399,10 +442,20 @@
     (check! "store grows: says so" (contains? err "added to the store"))))
 (setup! (string-append "rm -rf " work "/cabal/store"))
 
+;; A first build makes the store's package.db and incoming (the deps
+;; step had nothing to build): not a package, the build passes.
+(let-values ([(status out err)
+              (stub-run "BENCH_BUILD_RUNS=1 STUB_DB=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "store gets package.db: status 0" 0 status)
+    (check! "store gets package.db: not a store package"
+            (not (contains? err "added to the store")))))
+(setup! (string-append "rm -rf " work "/cabal/store"))
+
 (let-values ([(status out err) (stub-run "STUB_DEPS=fail" "build cabal-group")])
   (unless (no-setup? err)
     (check-equal! "deps fail: status 1" 1 status)
-    (check! "deps fail: says so" (contains? err "dependencies not built offline"))
+    (check! "deps fail: says so" (contains? err "dependencies not in the store"))
     (check! "deps fail: bench-fetch" (contains? err "make bench-fetch"))))
 
 (let-values ([(status out err)
@@ -444,6 +497,31 @@
     (check-equal! "fetch deps timeout: status 1" 1 status)
     (check! "fetch deps timeout: says so" (contains? err "offline deps step timed out"))
     (check-equal! "fetch deps timeout: no update" 0 (length (cabal-calls "update")))))
+
+;; fetch: the online deps step always fails. p: online, update, online
+;; again. q: the update is done, so no retry. One update in all.
+(let-values ([(status out err) (stub-run "STUB_DEPS=fail STUB_ONLINE=fail"
+                                         "fetch cabal-two")])
+  (unless (no-setup? err)
+    (check-equal! "fetch online fails: status 1" 1 status)
+    (check-equal! "fetch online fails: one update" 1 (length (cabal-calls "update")))
+    (check-equal! "fetch online fails: three online builds" 3
+                  (length (filter (lambda (l) (not (contains? l " --offline ")))
+                                  (cabal-calls "build"))))
+    (check! "fetch online fails: both fail"
+            (and (contains? err "cabal-two/p: FAIL (fetch failed)")
+                 (contains? err "cabal-two/q: FAIL (fetch failed)")))))
+
+;; fetch: an online deps step that times out fails, with no update.
+(let-values ([(status out err)
+              (stub-run (string-append "STUB_DEPS=fail STUB_ONLINE=sleep"
+                                       " BENCH_FETCH_TIMEOUT=1"
+                                       " BENCH_TIMEOUT_CMD='timeout -k 1'")
+                        "fetch cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "fetch online timeout: status 1" 1 status)
+    (check! "fetch online timeout: says so" (contains? err "fetch timed out"))
+    (check-equal! "fetch online timeout: no update" 0 (length (cabal-calls "update")))))
 
 ;;; Record refuses a prefix or another compiler
 

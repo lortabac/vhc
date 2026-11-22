@@ -31,6 +31,11 @@ Per project `bench/b/<prog>/`:
 
 - One explicit `upstream/<pkg>-<ver>/` (or `upstream/<name>/` for a git
   row) per upstream package. No globs like `upstream/*/`.
+- Upstream packages must be leaves of the plan: no Hackage dependency
+  in the plan may depend on them. The deps step builds
+  `--only-dependencies all`, and cabal fails with
+  `CannotPruneDependencies` otherwise. Check with `--dry-run` when
+  adding a project.
 - `index-state:` is S, on one line.
 - No `with-compiler`. No `import:`, `source-repository-package` or
   `cabal.project.local`: the runner refuses them.

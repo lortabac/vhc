@@ -196,10 +196,14 @@ A cabal project (a dir with `cabal.project`) is built in its dir with
 flags reach the project's own packages only, except `--with-compiler`.
 The dependencies come from the store of `BENCH_CABAL_DIR`, which a
 build never removes. First, not timed, the runner runs the deps step:
-the build command with `--only-dependencies`, `-j` and no
-`--ghc-options=-j1`, capped by `BENCH_FETCH_TIMEOUT` (it is setup, not
+the build command with `--only-dependencies`, `-j`, no
+`--ghc-options=-j1` and target `all` instead of `exe:<prog>`, so the
+local packages (group b's `upstream/`) are not built, only the store
+ones. It is capped by `BENCH_FETCH_TIMEOUT` (it is setup, not
 a measurement). It does nothing when `bench-fetch` built them, and
-fails (offline) when their tarballs are missing. A timeout says so. A
+fails offline unless the store already has them all (cabal 3.16's
+`--offline` refuses to build any Hackage package, even with its tarball
+in the cache). A timeout says so. A
 timed build that adds to the store fails. Each timed build starts with
 `<build>` removed. Also timed: `cabal build --dry-run` with `<build>`
 removed (`plan_s`), and the same build again with nothing to do
@@ -207,10 +211,12 @@ removed (`plan_s`), and the same build again with nothing to do
 flags) to `<build>/<prog>` and run as above.
 
 `bench-fetch` first runs the deps step offline. If it passes, the
-project is up to date and nothing is fetched. Else it runs
+project is up to date and nothing is fetched. Else it runs the deps
+step without `--offline`: with the index and tarballs already in
+`BENCH_CABAL_DIR` this downloads nothing. If that fails, it runs
 `cabal update` once, in the build dir (it downloads the whole Hackage index, into
 `BENCH_CABAL_DIR`; `index-state` pins what cabal sees), then the deps
-step without `--offline`. It downloads the tarballs and builds the
+step without `--offline` again. It downloads the tarballs and builds the
 dependencies into the store.
 
 ## Group B
