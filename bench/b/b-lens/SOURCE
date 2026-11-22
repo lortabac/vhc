@@ -1,0 +1,37 @@
+b-lens: spec §2.4 category 4 (lens-heavy code). P/S03.T07.
+
+Upstream: diagrams-lib 1.6 (sha256 69e623bd3d5d...3b7b) and diagrams-svg
+1.5.1 (sha256 c9c9ad240ea1...187a), Hackage (upstream.tsv). make
+bench-import GROUP=b unpacks them into upstream/. Not copied, no patches:
+each tarball's .cabal equals the only index revision before S (rev 0).
+Licence: BSD-3-Clause (2011-2016 diagrams-lib team; 2011-2016
+diagrams-svg team).
+Ours, the repo's licence: b-lens.cabal, workload/Main.hs, cabal.project,
+cabal.project.freeze, args, expected/.
+allow-newer: none.
+Own code (compile_s): diagrams-lib (lib, 16.3k lines in src), diagrams-svg (lib,
+1.1k lines; built in place anyway, it depends on diagrams-lib), b-lens
+(exe). Nothing else is built in place (plan.json).
+Flags: the runner's -O1 comes after Cabal's -O; both set -Wall only.
+Dyn way: diagrams-lib lists TemplateHaskell in other-extensions (lens TH),
+so Cabal builds it static and dyn (-dynamic-too). diagrams-svg's
+makeLenses comes from a LANGUAGE pragma, which Cabal doesn't see: Cabal
+builds it static only (GHC still makes a dyn_o for Graphics.Rendering.SVG,
+which the TH module imports), and GHC loads lens's shared libs from the store for its
+splices. It warns that libHSdiagrams-lib-1.6-inplace.so is missing
+(-Wmissed-extra-shared-lib): harmless, the splices use only lens.
+The store deps have shared libs (cabal's default for a dynamic GHC).
+The exe is static (rts_v).
+Workload: per round one diagram of N cells from seed r, rendered to SVG
+in memory (renderDia, svg-builder's renderBS); no files, no fonts, no
+images. Prints counts, bytes and an FNV-1a hash of the SVG text.
+args: R rounds, N cells.
+The digest includes Doubles printed by GHC's show and text's
+formatRealFloat (4 decimals), and libm's trig results: deterministic for
+the same binary and input. Style is a HashMap: the freeze's hashable
+-random-initial-seed pins it. Change the freeze, re-record expected/.
+build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and
+ways [StaticWay,DynWay] (diagrams-lib), [StaticWay] (diagrams-svg).
+Sandbox (2026-11-22, taskset -c 0): compile_s 25.2 s, run_s 4.4 s
+(args 20 300); 7.4 s pinned on CPU 4 (Zen 5c); the unpinned R row
+said 6.9 s. RSS 53 MB.

@@ -1,0 +1,14 @@
+cabal-version: 3.0
+name:          b-lens
+version:       0.1
+synopsis:      Group b workload: diagrams-lib rendered to SVG by diagrams-svg (P/S03.T07)
+license:       NONE
+build-type:    Simple
+
+executable b-lens
+  main-is:          Main.hs
+  hs-source-dirs:   workload
+  build-depends:    base, bytestring, diagrams-lib, diagrams-svg, svg-builder, text
+  default-language: Haskell2010
+  default-extensions: FlexibleContexts, TypeFamilies, NoMonomorphismRestriction
+  ghc-options:      -Wall
