@@ -1130,9 +1130,14 @@ above it (`CONCLUDE` in `profile.sh`).
 
 ### Conclusion
 
-Pending the coordinator's full run (`PROFILE_LONG=1`, conditions in
-*The D39 stop*). Its `profile.conclusion` row on 10.4.1 is the
-conclusion, copied here as it is.
+The human's reference run (`reference.tsv`, 2026-11-21, 10.4.1,
+`PROFILE_LONG=1`, pins 0-3 / 4-7) is a full run: `profile.sched.hot-runs`
+0, `profile.runs-off-set` 0, no failed runs. Its `profile.conclusion`
+is `gc-stop`, copied here as it is:
+
+> cause: serialized stop-the-world collections of one shared nursery (nogc.thr4-over-proc4 1.07, nogc.thr4-fast-busy 94.8%, sched.thr4-fast-stopped-other 40.8%, gc.thr4-stopped-share 54.4%, gc.thr4-over-proc4-trip8 1.31, gc.thr4-over-proc4-trip64 1.31, gc.thr4-over-proc4-trip256 1.16, gc.thr4-per-collection-real 0.72 ms against gc.seq-per-collection-real 0.64 ms, gdb.thr4-rendezvous-wait 44.8%, gdb.thr4-gc-collecting 14.6%, perf-record.thr4-gc 41.5% of cycles against perf-record.proc4-gc 26.5%); excluded: locks as the main cause (sched.thr4-fast-rest 6.5%, cpu.thr4-over-proc4-fast 0.70; gdb: 5.2% of worker samples wait on a mutex, callers S_get_more_room_help 4.7%, S_find_more_gc_room 0.5%, for the ~901 non-alloc futex calls per compile; perf-record.thr4-mutex 5.3% of cycles in lock code (an upper bound on their CPU)); memory and caches (perf.thr4-fast-ipc 2.466 against perf.proc4-fast-ipc 2.157); extra Scheme work on global state (sampler.max-shift 0.8 points, frame f); not established: CPU per compile under the same pin (cpu.thr4-over-proc4-fast 0.70); core placement when not pinned (place.thr4-5c-share 85.0% against place.proc4-5c-share 0.6%, cpu.thr4-over-proc4-fast 0.70); the allocation mutex (gdb.thr4-alloc-mutex-wait 5.2%, ctl.alloc-eff4-fast 0.80; excluded needs < 3% and >= 0.85); D39 stands: trip 256 MB does not close the gap (gc.thr4-over-proc4-trip256 1.16, gc.thr4-trip256-over-proc4-trip64 1.10, slow pin gc.thr4-over-proc4-trip256-slow 1.53, gc.thr4-trip256-over-proc4-trip64-slow 1.45)
+
+So D39 stands (spec §10.7, §11, D182).
 
 ## Run-only measurements: H5 and the Chez build time (P/S07.T05)
 
@@ -1276,40 +1281,42 @@ root of the worktree, on an idle machine, no network (about 40 min):
     sh spikes/chez-pin/run-all.sh /usr/bin/scheme ~/.local/share/chez/10.4.1/bin/scheme ~/chez-pin-ref
 
 Check the CPU lists with `lscpu -e` first. The reference run is
-`~/chez-pin-ref/all.tsv`. `sandbox.tsv` (the coordinator's run on this
-sandbox, relative numbers only) is added after the full run.
+`~/chez-pin-ref/all.tsv`, committed as `reference.tsv` (2026-11-21;
+the spec's numbers, D182). `sandbox.tsv` is the coordinator's run on
+this sandbox, relative numbers only.
 
 ### Spec location → script → row
 
-Lines are those of `docs/spec.md` at master `07649e2`, grepped again on
-this branch (the stage file's numbers are one or two lines off in
-places). D entries are amended by a new entry, not edited (T07).
+Lines are those of `docs/spec.md` after T07's edits, on master
+`ffe53e4` (the stage file's numbers are from `07649e2`, before S02).
+D entries are amended by a new entry, D182, not edited (T07).
 
 | Spec location | Script | Rows |
 |---|---|---|
-| §2.1 H5 row l. 299 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines`, `h5.threshold` |
-| §2.1 H10 row l. 304 | `package.sh` | `start.dev`, `start.standalone`, `size.objects` |
-| §4 M0 "Early data on H5" l. 1194 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
-| §8.1 l. 3425 (`thunk?` on the parent type) | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
-| §8.2 l. 3496 (Layout: the `thunk?` test; the stage file says "§8.1 l. 3497") | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
-| §8.2 l. 3659 (3.6 → 7.2 ns per thunk) | `micro.sh` | `micro.update-off`, `micro.update-claim`, `micro.update-on` |
-| §8.5 table l. 3802 | `micro.sh` | `micro.arity-direct`, `-mask`, `-code-mask`, `-record` |
-| §8.8 build time l. 4105 | `build-time.sh` | `build.chez-install`, `-cpu`, `-inner` |
-| §8.10 table l. 4153 | `micro.sh` | `size.thunk-1fv/2fv/3fv`, `size.double`, `size.just`, `size.pair`, `size.tuple3` |
-| §9.1 `collect-trip-bytes` l. 4228 | `threads.sh` | `threads.trip-saving` |
-| §9.1 `#!` check l. 4249 | `package.sh` | `pkg.shebang`, `pkg.shebang-program` |
-| §9.1 packaging l. 4275–4277 | `package.sh` | `size.objects`, `pkg.concat`, `pkg.boot-file`, `pkg.embed`, `pkg.link`, `pkg.standalone` |
-| §10.7 table l. 4554–4564 | `threads.sh` | `threads.seq`, `thr4`, `seq-trip64`, `thr4-trip64`, `proc4`, `proc1` and the `threads.speedup-*` rows |
-| §10.7 profile (D119) | `profile.sh` (NEW only) | `profile.*`, `profile.conclusion` |
-| §11 `-threaded` row l. 4582 | `profile.sh` | `profile.conclusion` (and the `threads.*` rows) |
-| §12 req. 1 l. 4593 | `micro.sh` | `size.chr-term-cell` |
-| §13 S1 l. 4659 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
-| §14 item 1 l. 4672 | `package.sh` | `start.*`, `pkg.vfasl`, `size.vfasl-boot`, `size.objects` |
-| D39 l. 4906 | `threads.sh`, `profile.sh` | `threads.speedup-thr4`, `-thr4-trip64`, `-proc4`; `profile.conclusion` |
-| D64 l. 4931 | `package.sh` | `pkg.standalone`, `size.standalone`, `size.boot` |
-| D119 l. 4986 | `profile.sh` | `profile.*`, `profile.conclusion` |
-| D155 l. 5022 | `bench-check.sh` | `h5.*` (10.3.0 baseline is D155's own number, not measured again) |
-| `docs/feasibility-check.md` | — | not redone (gap 10) |
+| §2.1 H5 row l. 303 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines`, `h5.threshold` |
+| §2.1 H10 row l. 308 | `package.sh` | `start.dev`, `start.standalone`, `size.objects` |
+| §4 M0 "Early data on H5" l. 1207 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
+| §8.1 l. 3440 (`thunk?` on the parent type) | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
+| §8.2 l. 3511 (Layout: the `thunk?` test; the stage file says "§8.1 l. 3497") | `micro.sh` | `micro.thunk-parent`, `micro.thunk-sealed` |
+| §8.2 l. 3677 (now 4.5 → 7.8 ns per thunk) | `micro.sh` | `micro.update-off`, `micro.update-claim`, `micro.update-on` |
+| §8.5 table l. 3823–3826 | `micro.sh` | `micro.arity-direct`, `-mask`, `-code-mask`, `-record` |
+| §8.8 build time l. 4130 | `build-time.sh` | `build.chez-install`, `-cpu`, `-inner` |
+| §8.10 table l. 4179 | `micro.sh` | `size.thunk-1fv/2fv/3fv`, `size.double`, `size.just`, `size.pair`, `size.tuple3` |
+| §9.1 `collect-trip-bytes` l. 4254 | `threads.sh` | `threads.trip-saving` |
+| §9.1 `#!` check l. 4276 | `package.sh` | `pkg.shebang`, `pkg.shebang-program` |
+| §9.1 packaging l. 4303–4309 | `package.sh` | `size.objects`, `pkg.concat`, `pkg.boot-file`, `pkg.embed`, `pkg.link`, `pkg.standalone` |
+| §10.7 table l. 4584–4593 | `threads.sh` | `threads.seq`, `thr4`, `seq-trip64`, `thr4-trip64`, `proc4`, `proc1` and the `threads.speedup-*` rows |
+| §10.7 profile (D119) l. 4597 | `profile.sh` (NEW only) | `profile.*`, `profile.conclusion` |
+| §11 `-threaded` row l. 4617 | `profile.sh` | `profile.conclusion` (and the `threads.*` rows) |
+| §12 req. 1 l. 4628 | `micro.sh` | `size.chr-term-cell` |
+| §13 S1 l. 4694 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
+| §14 item 1 l. 4708 | `package.sh` | `start.*`, `pkg.vfasl`, `size.vfasl-boot`, `size.objects` |
+| D39 l. 4945 | `threads.sh`, `profile.sh` | `threads.speedup-thr4`, `-thr4-trip64`, `-proc4`; `profile.conclusion` |
+| D64 l. 4970 | `package.sh` | `pkg.standalone`, `size.standalone`, `size.boot` |
+| D119 l. 5025 | `profile.sh` | `profile.*`, `profile.conclusion` |
+| D155 l. 5061 | `bench-check.sh` | `h5.*` (10.3.0 baseline is D155's own number, not measured again) |
+| D182 l. 5088 (new: amends D39, D64, D99, D119, D155) | all | `reference.tsv` |
+| `docs/feasibility-check.md` | — | not redone (gap 10), dated note |
 
 Every location is covered by a script that runs on both binaries,
 except these: `bench-check.sh` and `build-time.sh` run on NEW only
