@@ -1,0 +1,8 @@
+-- P/S03.T05: servant-server and our example API (spec §2.4, category 2).
+-- servant-server has a patch (Hackage rev 5's bounds): see SOURCE.
+packages: .
+          api/
+          upstream/servant-server-0.20.3.0/
+index-state: 2026-11-04T00:00:00Z
+tests: False
+benchmarks: False
