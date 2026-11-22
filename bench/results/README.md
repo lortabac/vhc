@@ -81,6 +81,37 @@ Rules:
 - To compare with an older run: `make bench-report GROUP=a
   BENCH_OUT=OUT BENCH_REF=bench/results/<old-date>`.
 
+## Group b
+
+Same rules as above (clean checkout, idle machine, same pinning, one
+`bench-build`, defaults for the repetitions), with these changes:
+
+- `make bench-fetch GROUP=b` first (network, the only such step). It
+  gets the tarballs into `BENCH_CABAL_DIR`'s cache, imports them (as
+  `make bench-import GROUP=b`, offline, would: that one is needed only
+  after a pull or checkout change) and builds the deps into the store.
+  `YCHR_DIR` must hold the YCHR clone (for `b-monomorphic`);
+  `BENCH_CABAL_DIR` defaults to `build/bench/cabal`. `BENCH_HC` should
+  be named `ghc` (bench/README.md). Note the YCHR commit
+  in MACHINE.md (pinned in `bench/b/b-monomorphic/upstream.tsv`; it is
+  also the `upstream` field of the `b-monomorphic` `I` row).
+- The deps in the store are not counted in `compile_s`: `bench-fetch`
+  built them. Only the upstream packages built in place, our packages
+  and the workload count.
+- Pin as for group a:
+
+      taskset -c 0-3 make bench-build GROUP=b BENCH_JOBS=4 BENCH_OUT=OUT
+      taskset -c N   make bench-run   GROUP=b BENCH_OUT=OUT
+      make bench-report GROUP=b BENCH_OUT=OUT
+      mkdir -p bench/results/<date>
+      cp OUT/b.tsv bench/results/<date>/b.tsv
+
+- Group b runs on a Zen 5c core take 1.6 to 1.9x as long as on a Zen 5
+  core (the "up to about 50%" above was unpinned group a), so pin the
+  build and the run as above.
+- The `host` row says `1 cpus` in b.tsv too: that is `nproc` under
+  `taskset`. MACHINE.md gives the real CPU.
+
 ## After the run
 
 - Look at the report. A failed program has no rows: find out why before
@@ -99,5 +130,5 @@ Rules:
 
 ## See also
 
-bench/README.md (the runner, "Output", "Report", "Group A") and
-bench/nofib/README.md (the import).
+bench/README.md (the runner, "Output", "Report", "Group A", "Group B"),
+bench/nofib/README.md (the import) and bench/b/README.md (group b).
