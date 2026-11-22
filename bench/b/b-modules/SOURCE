@@ -1,0 +1,42 @@
+b-modules: spec §2.4 category 5 (many small modules). P/S03.T08.
+
+Upstream: Cabal-syntax 3.16.1.0 (sha256 6bd561449b4d...6bda7) and Cabal
+3.16.1.0 (sha256 c6b8a37d21dc...2556), Hackage (upstream.tsv). make
+bench-import GROUP=b unpacks them into upstream/. Not copied.
+Patched: patches/Cabal-syntax-3.16.1.0.patch is Hackage rev 2's bounds
+(time <1.17, alex:alex <3.5.4.1 || >3.5.4.1); patches/Cabal-3.16.1.0.patch
+is rev 1's (time <1.17). The plan doesn't change.
+Licence: BSD-3-Clause (2003-2025 Cabal Development Team).
+Inputs: the .cabal file (revision 0, from the tarball) of every package of
+the b-generic-aeson, b-servant, b-monomorphic and b-lens freezes with a
+cached tarball, plus alex, telegram-bot-api, diagrams-lib, diagrams-svg,
+Cabal and Cabal-syntax: 187 files, ~665 kB. Hackage rows with a FILES
+column, so the import checks each tarball's sha256. Not committed; each
+file keeps its package's licence. The exe reads them from upstream/ at
+run time (cwd = this dir); a hand run must cd here.
+Ours, the repo's licence: b-modules.cabal, workload/Main.hs, cabal.project,
+cabal.project.freeze, args, expected/, patches/.
+allow-newer: none.
+Own code (compile_s): Cabal-syntax (lib, 28.5k lines in src, Lexer.x run
+through alex from the store), Cabal (lib, 52.6k lines), b-modules (exe).
+Nothing else is built in place (plan.json). They shadow GHC's global Cabal
+and Cabal-syntax 3.16.0.0, which are not in the plan. Both are build-type
+Simple: no Setup is compiled, nothing uses the local Cabal as a setup dep.
+Flags: the runner's -O1 comes after Cabal's -O; both set -Wall
+-fno-ignore-asserts (asserts stay on). No TH (Utils.hs's pragma is under
+GIT_REV, flag off): ways [StaticWay]. The exe is static (rts_v).
+Workload: per round, for each file: parse, checkPackage, print and re-parse,
+finalizePD for one of four platform/compiler pairs against the input set plus
+a subset of GHC 9.14.1's global db, checkConfiguredPackage. A round comment is
+appended so rounds share nothing. Prints counts and an FNV-1a hash.
+All 187 files are a fixed point of print/parse/print (unstable 0, also
+with 3.16.0.0). finalizePD fails often (517 ok of 1122 at R=6, 60 of
+187 in round 1): the input set has one version per package and one base,
+so many bounds miss. That's real flag search and real failures.
+args: R rounds.
+build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and
+ways [StaticWay] for both libs, and alex -g on Lexer.x.
+Sandbox (2026-11-22, taskset -c 0): compile_s 87.3 s, run_s 4.1 s
+(args 6); 6.7 s on CPU 4 (Zen 5c). RSS 29 MB.
+The digest depends on Cabal's check messages and printer text: change
+upstream.tsv or the patches, re-record expected/.

@@ -1,0 +1,8 @@
+-- P/S03.T08: Cabal-syntax and Cabal 3.16.1.0 (spec §2.4, many small modules).
+-- upstream/ also holds 185 dirs with one .cabal each: workload input, not packages.
+packages: .
+          upstream/Cabal-syntax-3.16.1.0/
+          upstream/Cabal-3.16.1.0/
+index-state: 2026-11-04T00:00:00Z
+tests: False
+benchmarks: False
