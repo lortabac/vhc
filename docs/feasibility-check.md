@@ -3,6 +3,10 @@
 Date: 2026-11-12. Status: findings of an informal check made before M0,
 not a spike of §13. The code is in `spikes/feasibility/` (untracked).
 
+Note (2026-11-22): measured on Chez 10.3.0; not redone in P (gap 10):
+M2's real code generation supersedes the hand-compiled programs (D178
+(10), D182).
+
 **Question.** Is the runtime target of the specification (R ≤ 5 against
 `ghc -O1`, §1.1) realistically attainable with the design of §7–§9?
 

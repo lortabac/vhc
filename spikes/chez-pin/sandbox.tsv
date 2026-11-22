@@ -1,0 +1,905 @@
+H	date	2026-11-20T13:13:53Z
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	3.47 6.30 6.61
+H	commit	709fd55
+H	old	10.3.0 /usr/bin/scheme
+H	new	10.4.1 /home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	MICRO_CPU	0
+H	THREADS_CPUS	0-3
+H	PROFILE_PIN_FAST	0-3
+H	PROFILE_PIN_SLOW	4-7
+H	BENCH_CPUS	0
+H	BUILD_CPUS	unset
+H	PROFILE_LONG	1
+H	CHEZ_TARBALL	/home/lorenzo/Development/learning/scratch01/csv10.4.1.tar.gz
+H	script	micro 10.3.0
+H	chez	10.3.0
+H	date	2026-11-20T13:14:23Z
+H	binary	/usr/bin/scheme
+H	cpu	0
+size.thunk-1fv	10.3.0	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.thunk-2fv	10.3.0	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.thunk-3fv	10.3.0	48	48	48	bytes	1	spec 48 (§8.10 l. 4153)
+size.double	10.3.0	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.just	10.3.0	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.pair	10.3.0	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.tuple3	10.3.0	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.chr-term-cell	10.3.0	64	64	64	bytes	1	spec 64 (§12 req. 1 l. 4593)
+micro.loop-empty	10.3.0	0.441	0.438	0.510	ns	15	loop overhead (no spec)
+micro.thunk-parent	10.3.0	0.674	0.639	0.858	ns	15	spec 1.4 ns (10.3; §8.2 l. 3497, §8.1)
+micro.thunk-sealed	10.3.0	0.733	0.528	1.013	ns	15	spec 1.2 ns (10.3; §8.2 l. 3497, §8.1)
+micro.update-off	10.3.0	3.105	3.044	3.566	ns	5	spec 3.6 ns (10.3; §8.2 l. 3658); no claim
+micro.update-off-gc	10.3.0	0.039	0.033	0.055	ns	5	GC real time per iteration, part of the row above
+micro.update-off-gc-count	10.3.0	381	381	381	count	5	collections per run
+micro.update-claim	10.3.0	5.251	5.040	5.354	ns	5	spec 3.6 ns (10.3; §8.2 l. 3658); claim, no list
+micro.update-claim-gc	10.3.0	0.054	0.050	0.058	ns	5	GC real time per iteration, part of the row above
+micro.update-claim-gc-count	10.3.0	381	381	381	count	5	collections per run
+micro.update-on	10.3.0	8.583	8.207	8.818	ns	5	spec 7.2 ns (10.3; §8.2 l. 3658)
+micro.update-on-gc	10.3.0	0.064	0.047	0.073	ns	5	GC real time per iteration, part of the row above
+micro.update-on-gc-count	10.3.0	381	381	381	count	5	collections per run
+micro.arity-direct	10.3.0	0.096	0.095	0.100	s	15	spec 0.25 s (10.3; §8.5 l. 3798)
+micro.arity-mask	10.3.0	0.196	0.195	0.203	s	15	spec 0.54 s (10.3; §8.5 l. 3798)
+micro.arity-code-mask	10.3.0	0.123	0.122	0.135	s	15	spec 0.47 s (10.3; §8.5 l. 3798)
+micro.arity-record	10.3.0	0.113	0.108	0.179	s	15	spec 0.82 s (10.3; §8.5 l. 3798)
+compat.thunk-parent	10.3.0	1.587	1.543	1.723	ns	5	top-level style; spec 1.4 ns (10.3)
+compat.thunk-sealed	10.3.0	1.552	1.531	1.620	ns	5	top-level style; spec 1.2 ns (10.3)
+compat.arity-direct	10.3.0	0.120	0.119	0.124	s	5	top-level style; spec 0.25 s (10.3)
+compat.arity-mask	10.3.0	0.214	0.211	0.228	s	5	top-level style; spec 0.54 s (10.3)
+compat.arity-code-mask	10.3.0	0.128	0.127	0.131	s	5	top-level style; spec 0.47 s (10.3)
+compat.arity-record	10.3.0	0.254	0.228	0.258	s	5	top-level style; spec 0.82 s (10.3)
+micro.process-wall	10.3.0	30.03	30.03	30.03	s	1	whole micro.ss run
+micro.process-cpu	10.3.0	29.94	29.94	29.94	s	1	user + sys
+micro.process-rss	10.3.0	48024	48024	48024	KiB	1	max RSS (D117)
+H	script	package 10.3.0
+H	chez	10.3.0
+H	date	2026-11-20T13:14:24Z
+H	binary	/usr/bin/scheme
+H	threaded	threaded
+H	cpu	0
+H	libs	200
+H	funs	300
+H	kdir	/usr/lib64/csv10.3.0/ta6le
+H	kernel	no
+H	batch	10
+H	fast-batch	100
+H	runs	5
+H	long-runs	3
+pkg.gen	10.3.0	0.30	0.30	0.30	s	1	gen-program.ss, 200 x 300
+pkg.compile	10.3.0	10.912	10.028	11.144	s	3	in-process: compile-library x 200, run, main, boot-main
+pkg.compile-process	10.3.0	10.96	10.08	11.19	s	3	whole process, wall
+pkg.compile-cpu	10.3.0	10.90	10.03	11.13	s	3	whole process, user + sys
+pkg.compile-rss	10.3.0	123792	123308	126608	KiB	3	max RSS
+size.objects	10.3.0	7289834	7289834	7289834	bytes	1	sum of the 200 library .so; spec 7.4 MB (10.3)
+size.objects-all	10.3.0	7319409	7319409	7319409	bytes	1	libraries + run + main
+check.size	10.3.0	pass	-	-	-	1	size.objects in 7.0-7.8e6 bytes (warning only)
+pkg.concat	10.3.0	0.01240	0.01220	0.01260	s	5	printf + cat, per run; spec 0.007 s (10.3)
+pkg.concat-rss	10.3.0	4000	3944	4100	KiB	5	max RSS
+size.dev	10.3.0	7319436	7319436	7319436	bytes	1	the #! file
+pkg.shebang	10.3.0	pass	-	-	-	1	args and exit code passed through; #! line 26 chars
+pkg.shebang-program	10.3.0	pass	-	-	-	1	the same with --program
+pkg.boot-file	10.3.0	7.138	6.958	7.317	ms	5	in-process make-boot-file; spec 0.050 s (10.3)
+pkg.boot-file-rss	10.3.0	47840	47840	47840	KiB	1	max RSS of the process
+pkg.boot-file-process	10.3.0	0.060	0.040	0.060	s	5	a scheme process doing one make-boot-file, wall
+size.boot	10.3.0	7319934	7319934	7319934	bytes	1	prog.boot
+pkg.embed	10.3.0	0.00650	0.00640	0.00670	s	5	ld -r -b binary, per run; spec 0.010 s (10.3)
+pkg.embed-rss	10.3.0	12028	12000	12064	KiB	5	max RSS
+pkg.cmain	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+pkg.link	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+pkg.link-rss	10.3.0	n/a	-	-	KiB	0	no libkernel.a/scheme.h in KDIR
+size.standalone	10.3.0	n/a	-	-	bytes	0	no libkernel.a/scheme.h in KDIR
+pkg.standalone	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+pkg.standalone-process	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+pkg.standalone-check	10.3.0	n/a	-	-	-	0	no libkernel.a/scheme.h in KDIR
+pkg.vfasl	10.3.0	4.800	4.478	4.914	s	3	in-process vfasl-convert-file; spec 12.7 s (10.3)
+pkg.vfasl-rss	10.3.0	1181252	1181252	1181252	KiB	1	max RSS of the process
+size.vfasl-boot	10.3.0	19228838	19228838	19228838	bytes	1	prog-vf.boot; spec 63 MB (10.3)
+pkg.vfasl-inspector	10.3.0	7.314	6.915	7.519	s	3	as pkg.vfasl, inspector information on
+pkg.vfasl-inspector-rss	10.3.0	1830404	1830404	1830404	KiB	1	max RSS of the process
+size.objects-inspector	10.3.0	10164766	10164766	10164766	bytes	1	as size.objects, inspector information on
+size.boot-inspector	10.3.0	10202268	10202268	10202268	bytes	1	as size.boot
+size.vfasl-inspector-boot	10.3.0	36475385	36475385	36475385	bytes	1	as size.vfasl-boot
+pkg.vfasl-inspector-check	10.3.0	pass	-	-	-	1	scheme -b on it runs
+pkg.vfasl-defaults	10.3.0	7.874	7.610	8.590	s	3	as pkg.vfasl, Chez's default settings (optimize-level 0, inspector information)
+pkg.vfasl-defaults-rss	10.3.0	1591444	1591444	1591444	KiB	1	max RSS of the process
+size.objects-defaults	10.3.0	10998320	10998320	10998320	bytes	1	as size.objects, Chez's default settings (optimize-level 0, inspector information)
+size.boot-defaults	10.3.0	11038954	11038954	11038954	bytes	1	as size.boot
+size.vfasl-defaults-boot	10.3.0	37254486	37254486	37254486	bytes	1	as size.vfasl-boot
+pkg.vfasl-defaults-check	10.3.0	pass	-	-	-	1	scheme -b on it runs
+start.trivial-dev	10.3.0	0.0430	0.0340	0.0500	s	5	whole process, per run; spec 0.02-0.04 s (10.3)
+start.trivial-dev-entry	10.3.0	45	32	50	ms	50	(real-time) at main's entry (D100)
+start.trivial-dev-rss	10.3.0	48088	47960	48156	KiB	5	max RSS of a run
+start.trivial-boot	10.3.0	0.0280	0.0220	0.0320	s	5	whole process, per run; spec 0.02-0.04 s (10.3)
+start.trivial-boot-entry	10.3.0	23	21	34	ms	50	(real-time) at main's entry (D100)
+start.trivial-boot-rss	10.3.0	31836	31704	31836	KiB	5	max RSS of a run
+start.trivial-standalone	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+start.trivial-standalone-entry	10.3.0	n/a	-	-	ms	0	no libkernel.a/scheme.h in KDIR
+start.trivial-standalone-rss	10.3.0	n/a	-	-	KiB	0	no libkernel.a/scheme.h in KDIR
+start.dev	10.3.0	0.1770	0.1580	0.2110	s	5	whole process, per run; spec 0.4 s (10.3); H10 budget 0.5 s
+start.dev-entry	10.3.0	167	148	245	ms	50	(real-time) at main's entry (D100)
+start.dev-rss	10.3.0	118496	118212	119312	KiB	5	max RSS of a run
+start.boot	10.3.0	0.2450	0.2000	0.2830	s	5	whole process, per run; petite + program heap; spec 0.4 s (10.3)
+start.boot-entry	10.3.0	218	182	315	ms	50	(real-time) at main's entry (D100)
+start.boot-rss	10.3.0	171112	171104	171168	KiB	5	max RSS of a run
+start.standalone	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+start.standalone-entry	10.3.0	n/a	-	-	ms	0	no libkernel.a/scheme.h in KDIR
+start.standalone-rss	10.3.0	n/a	-	-	KiB	0	no libkernel.a/scheme.h in KDIR
+start.boot-vfasl	10.3.0	0.1300	0.1100	0.1530	s	5	whole process, per run; spec 0.23 s (10.3)
+start.boot-vfasl-entry	10.3.0	117	101	160	ms	50	(real-time) at main's entry (D100)
+start.boot-vfasl-rss	10.3.0	194424	194024	194436	KiB	5	max RSS of a run
+start.standalone-vfasl	10.3.0	n/a	-	-	s	0	no libkernel.a/scheme.h in KDIR
+start.standalone-vfasl-entry	10.3.0	n/a	-	-	ms	0	no libkernel.a/scheme.h in KDIR
+start.standalone-vfasl-rss	10.3.0	n/a	-	-	KiB	0	no libkernel.a/scheme.h in KDIR
+H	script	threads 10.3.0
+H	chez	10.3.0
+H	date	2026-11-20T13:17:52Z
+H	binary	/usr/bin/scheme
+H	threaded	threaded
+H	cpu	0-3
+H	funs	300
+H	compiles	40
+H	units	4 (weak-N: N)
+H	runs	5
+H	nproc	24
+H	load-start	4.37 5.33 6.12
+H	load-round-0	4.37 5.33 6.12
+H	load-round-1	5.09 5.38 6.11
+H	load-round-2	5.62 5.47 6.12
+H	load-round-3	5.75 5.49 6.11
+H	load-round-4	5.62 5.47 6.08
+H	load-round-5	5.00 5.33 6.01
+H	load-end	5.27 5.35 6.00
+threads.seq	10.3.0	3.190	2.760	3.740	s	5	whole process, wall; 4 units in the main thread; spec 11.9 s (10.3)
+threads.seq-inproc	10.3.0	3.100	2.682	3.643	s	5	timed region (threads.ss)
+threads.seq-cpu	10.3.0	3.17	2.75	3.72	s	5	user + sys (/usr/bin/time)
+threads.seq-pcpu	10.3.0	3.093	2.672	3.634	s	5	time-process over the region
+threads.seq-rss	10.3.0	88036	87980	88316	KiB	5	max RSS
+threads.seq-gc-count	10.3.0	1236.0	1236.0	1236.0	-	5	collections in the region
+threads.seq-gc-cpu	10.3.0	1.025	0.849	1.242	s	5	sstats gc-cpu
+threads.seq-gc-real	10.3.0	1.029	0.853	1.248	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-gc-share	10.3.0	33.2	31.8	34.4	%	5	gc-real / timed region
+threads.seq-alloc	10.3.0	10394.6	10394.5	10394.6	MB	5	allocated in the region
+threads.seq-live	10.3.0	50.8	50.8	50.8	MB	5	heap after the last collect
+threads.seq-fork	10.3.0	3.190	2.760	3.800	s	5	whole process, wall; 4 units in a row on 1 forked thread; added (no spec value)
+threads.seq-fork-inproc	10.3.0	3.108	2.689	3.714	s	5	timed region (threads.ss)
+threads.seq-fork-cpu	10.3.0	3.18	2.75	3.79	s	5	user + sys (/usr/bin/time)
+threads.seq-fork-pcpu	10.3.0	3.100	2.680	3.703	s	5	time-process over the region
+threads.seq-fork-rss	10.3.0	88556	88340	88600	KiB	5	max RSS
+threads.seq-fork-gc-count	10.3.0	1236.0	1236.0	1236.0	-	5	collections in the region
+threads.seq-fork-gc-cpu	10.3.0	1.035	0.849	1.284	s	5	sstats gc-cpu
+threads.seq-fork-gc-real	10.3.0	1.039	0.853	1.290	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-fork-gc-share	10.3.0	33.4	31.7	34.7	%	5	gc-real / timed region
+threads.seq-fork-alloc	10.3.0	10393.5	10393.3	10393.5	MB	5	allocated in the region
+threads.seq-fork-live	10.3.0	50.8	50.8	50.8	MB	5	heap after the last collect
+threads.seq-fork-busy	10.3.0	99.7	99.7	99.7	%	5	mean of thread CPU / thread wall
+threads.thr4	10.3.0	2.940	2.340	3.600	s	5	whole process, wall; 4 units on 4 threads; spec 7.2 s (10.3)
+threads.thr4-inproc	10.3.0	2.841	2.256	3.499	s	5	timed region (threads.ss)
+threads.thr4-cpu	10.3.0	6.05	5.65	7.14	s	5	user + sys (/usr/bin/time)
+threads.thr4-pcpu	10.3.0	5.963	5.578	7.054	s	5	time-process over the region
+threads.thr4-rss	10.3.0	154936	147600	157696	KiB	5	max RSS
+threads.thr4-gc-count	10.3.0	1232.0	1230.0	1232.0	-	5	collections in the region
+threads.thr4-gc-cpu	10.3.0	2.642	2.539	3.217	s	5	sstats gc-cpu
+threads.thr4-gc-real	10.3.0	1.520	1.250	1.911	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.thr4-gc-share	10.3.0	54.6	52.9	55.4	%	5	gc-real / timed region
+threads.thr4-alloc	10.3.0	10411.9	10410.5	10414.2	MB	5	allocated in the region
+threads.thr4-live	10.3.0	50.8	50.8	50.8	MB	5	heap after the last collect
+threads.thr4-busy	10.3.0	35.8	34.3	42.2	%	5	mean of thread CPU / thread wall
+threads.seq-trip64	10.3.0	2.890	2.880	3.280	s	5	whole process, wall; 4 units in the main thread; spec 10.3 s (10.3)
+threads.seq-trip64-inproc	10.3.0	2.800	2.797	3.188	s	5	timed region (threads.ss)
+threads.seq-trip64-cpu	10.3.0	2.87	2.86	3.27	s	5	user + sys (/usr/bin/time)
+threads.seq-trip64-pcpu	10.3.0	2.793	2.787	3.179	s	5	time-process over the region
+threads.seq-trip64-rss	10.3.0	149288	149108	150776	KiB	5	max RSS
+threads.seq-trip64-gc-count	10.3.0	154.0	154.0	154.0	-	5	collections in the region
+threads.seq-trip64-gc-cpu	10.3.0	0.501	0.497	0.572	s	5	sstats gc-cpu
+threads.seq-trip64-gc-real	10.3.0	0.502	0.498	0.574	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-trip64-gc-share	10.3.0	17.9	17.8	18.0	%	5	gc-real / timed region
+threads.seq-trip64-alloc	10.3.0	10385.8	10385.8	10385.9	MB	5	allocated in the region
+threads.seq-trip64-live	10.3.0	50.8	50.8	50.8	MB	5	heap after the last collect
+threads.thr4-trip64	10.3.0	2.130	1.870	2.410	s	5	whole process, wall; 4 units on 4 threads; spec 5.1 s (10.3)
+threads.thr4-trip64-inproc	10.3.0	2.041	1.782	2.316	s	5	timed region (threads.ss)
+threads.thr4-trip64-cpu	10.3.0	5.21	5.03	5.74	s	5	user + sys (/usr/bin/time)
+threads.thr4-trip64-pcpu	10.3.0	5.128	4.945	5.650	s	5	time-process over the region
+threads.thr4-trip64-rss	10.3.0	198264	189660	204680	KiB	5	max RSS
+threads.thr4-trip64-gc-count	10.3.0	154.0	154.0	154.0	-	5	collections in the region
+threads.thr4-trip64-gc-cpu	10.3.0	1.464	1.399	1.592	s	5	sstats gc-cpu
+threads.thr4-trip64-gc-real	10.3.0	0.752	0.646	0.850	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.thr4-trip64-gc-share	10.3.0	36.5	36.2	36.9	%	5	gc-real / timed region
+threads.thr4-trip64-alloc	10.3.0	10389.2	10388.1	10389.7	MB	5	allocated in the region
+threads.thr4-trip64-live	10.3.0	50.8	50.8	50.9	MB	5	heap after the last collect
+threads.thr4-trip64-busy	10.3.0	49.8	47.3	58.3	%	5	mean of thread CPU / thread wall
+threads.proc4	10.3.0	1.800	1.360	1.960	s	5	whole process, wall; 4 processes of 1 unit, at once; spec 3.4 s (10.3)
+threads.proc4-inproc	10.3.0	1.678	1.280	1.857	s	5	timed region, the longest of the 4
+threads.proc4-cpu	10.3.0	5.30	5.14	5.50	s	5	user + sys (/usr/bin/time)
+threads.proc4-pcpu	10.3.0	4.979	4.810	5.173	s	5	time-process over the region; sum over the 4
+threads.proc4-rss	10.3.0	226744	226032	227264	KiB	5	max RSS; sum over the 4
+threads.proc4-rss-max	10.3.0	56852	56652	57024	KiB	5	max RSS, the largest of the 4
+threads.proc4-gc-count	10.3.0	1236.0	1236.0	1236.0	-	5	collections in the region; sum over the 4
+threads.proc4-gc-cpu	10.3.0	1.778	1.712	1.836	s	5	sstats gc-cpu; sum over the 4
+threads.proc4-gc-real	10.3.0	2.269	1.842	2.590	s	5	sstats gc-real (without the wait for the rendezvous); sum over the 4
+threads.proc4-gc-share	10.3.0	36.1	36.0	37.5	%	5	gc-real / timed region; sum over the 4
+threads.proc4-alloc	10.3.0	10394.7	10394.7	10394.7	MB	5	allocated in the region; sum over the 4
+threads.proc4-live	10.3.0	101.2	101.2	101.2	MB	5	heap after the last collect; sum over the 4
+threads.proc1	10.3.0	0.820	0.800	1.000	s	5	whole process, wall; 1 process of 1 unit; spec 3.1 s (10.3)
+threads.proc1-inproc	10.3.0	0.753	0.729	0.928	s	5	timed region (threads.ss)
+threads.proc1-cpu	10.3.0	0.82	0.79	0.99	s	5	user + sys (/usr/bin/time)
+threads.proc1-pcpu	10.3.0	0.751	0.727	0.926	s	5	time-process over the region
+threads.proc1-rss	10.3.0	56656	56592	56980	KiB	5	max RSS
+threads.proc1-gc-count	10.3.0	309.0	309.0	309.0	-	5	collections in the region
+threads.proc1-gc-cpu	10.3.0	0.241	0.227	0.303	s	5	sstats gc-cpu
+threads.proc1-gc-real	10.3.0	0.242	0.228	0.304	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.proc1-gc-share	10.3.0	32.1	31.1	32.8	%	5	gc-real / timed region
+threads.proc1-alloc	10.3.0	2598.7	2598.7	2598.7	MB	5	allocated in the region
+threads.proc1-live	10.3.0	25.3	25.3	25.3	MB	5	heap after the last collect
+threads.weak-1	10.3.0	0.800	0.790	0.970	s	5	whole process, wall; 1 unit on 1 thread; added (no spec value)
+threads.weak-1-inproc	10.3.0	0.743	0.734	0.903	s	5	timed region (threads.ss)
+threads.weak-1-cpu	10.3.0	0.79	0.79	0.96	s	5	user + sys (/usr/bin/time)
+threads.weak-1-pcpu	10.3.0	0.741	0.731	0.900	s	5	time-process over the region
+threads.weak-1-rss	10.3.0	57288	56940	57356	KiB	5	max RSS
+threads.weak-1-gc-count	10.3.0	309.0	309.0	309.0	-	5	collections in the region
+threads.weak-1-gc-cpu	10.3.0	0.240	0.235	0.302	s	5	sstats gc-cpu
+threads.weak-1-gc-real	10.3.0	0.241	0.236	0.304	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-1-gc-share	10.3.0	32.5	32.1	33.7	%	5	gc-real / timed region
+threads.weak-1-alloc	10.3.0	2598.3	2598.3	2598.3	MB	5	allocated in the region
+threads.weak-1-live	10.3.0	25.3	25.3	25.3	MB	5	heap after the last collect
+threads.weak-1-busy	10.3.0	99.8	99.6	99.8	%	5	mean of thread CPU / thread wall
+threads.weak-2	10.3.0	1.160	1.090	1.350	s	5	whole process, wall; 2 units on 2 threads; added (no spec value)
+threads.weak-2-inproc	10.3.0	1.087	1.018	1.286	s	5	timed region (threads.ss)
+threads.weak-2-cpu	10.3.0	2.10	1.99	2.40	s	5	user + sys (/usr/bin/time)
+threads.weak-2-pcpu	10.3.0	2.030	1.926	2.327	s	5	time-process over the region
+threads.weak-2-rss	10.3.0	107332	94636	108684	KiB	5	max RSS
+threads.weak-2-gc-count	10.3.0	617.0	617.0	617.0	-	5	collections in the region
+threads.weak-2-gc-cpu	10.3.0	0.831	0.779	0.948	s	5	sstats gc-cpu
+threads.weak-2-gc-real	10.3.0	0.489	0.435	0.571	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-2-gc-share	10.3.0	43.6	42.7	45.0	%	5	gc-real / timed region
+threads.weak-2-alloc	10.3.0	5199.2	5198.6	5199.6	MB	5	allocated in the region
+threads.weak-2-live	10.3.0	33.8	33.8	33.9	MB	5	heap after the last collect
+threads.weak-2-busy	10.3.0	74.7	72.6	76.5	%	5	mean of thread CPU / thread wall
+threads.weak-8	10.3.0	8.600	5.630	9.330	s	5	whole process, wall; 8 units on 8 threads; added (no spec value)
+threads.weak-8-inproc	10.3.0	8.434	5.499	9.184	s	5	timed region (threads.ss)
+threads.weak-8-cpu	10.3.0	16.86	15.46	18.54	s	5	user + sys (/usr/bin/time)
+threads.weak-8-pcpu	10.3.0	16.705	15.339	18.396	s	5	time-process over the region
+threads.weak-8-rss	10.3.0	287160	273872	306896	KiB	5	max RSS
+threads.weak-8-gc-count	10.3.0	2449.0	2449.0	2451.0	-	5	collections in the region
+threads.weak-8-gc-cpu	10.3.0	8.420	7.647	9.267	s	5	sstats gc-cpu
+threads.weak-8-gc-real	10.3.0	4.777	3.217	5.241	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-8-gc-share	10.3.0	57.1	56.6	58.5	%	5	gc-real / timed region
+threads.weak-8-alloc	10.3.0	20893.7	20890.7	20901.5	MB	5	allocated in the region
+threads.weak-8-live	10.3.0	84.8	84.8	84.9	MB	5	heap after the last collect
+threads.weak-8-busy	10.3.0	15.2	14.3	20.7	%	5	mean of thread CPU / thread wall
+threads.weak-4	10.3.0	2.940	2.340	3.600	s	5	= threads.thr4 (the same runs, not run twice)
+threads.speedup-thr4	10.3.0	1.09	-	-	x	5	seq / thr4; spec 1.65 (11.9 / 7.2)
+threads.speedup-thr4-fork	10.3.0	1.09	-	-	x	5	seq-fork / thr4: both on forked threads (no spec value)
+threads.speedup-thr4-trip64	10.3.0	1.36	-	-	x	5	seq-trip64 / thr4-trip64; spec 2.0 (10.3 / 5.1)
+threads.speedup-proc4	10.3.0	1.77	-	-	x	5	seq / proc4; spec 3.5 (11.9 / 3.4)
+threads.trip-saving	10.3.0	9.4	-	-	%	5	1 - seq-trip64 / seq; spec 13% (§9.1, 1 - 10.3 / 11.9)
+threads.weak-eff-2	10.3.0	0.69	-	-	x	5	weak-1 / weak-2; ideal 1 (constant time)
+threads.weak-eff-4	10.3.0	0.27	-	-	x	5	weak-1 / weak-4; ideal 1 (constant time)
+threads.weak-eff-8	10.3.0	0.09	-	-	x	5	weak-1 / weak-8; ideal 1 (constant time)
+threads.checks	10.3.0	pass	-	-	-	7200	every compile checked: (fE 7) of the new code, in its thread
+H	script	micro 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:21:10Z
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	cpu	0
+size.thunk-1fv	10.4.1	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.thunk-2fv	10.4.1	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.thunk-3fv	10.4.1	48	48	48	bytes	1	spec 48 (§8.10 l. 4153)
+size.double	10.4.1	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.just	10.4.1	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.pair	10.4.1	16	16	16	bytes	1	spec 16 (§8.10 l. 4153)
+size.tuple3	10.4.1	32	32	32	bytes	1	spec 32 (§8.10 l. 4153)
+size.chr-term-cell	10.4.1	64	64	64	bytes	1	spec 64 (§12 req. 1 l. 4593)
+micro.loop-empty	10.4.1	0.527	0.454	0.644	ns	15	loop overhead (no spec)
+micro.thunk-parent	10.4.1	0.830	0.641	0.914	ns	15	spec 1.4 ns (10.3; §8.2 l. 3497, §8.1)
+micro.thunk-sealed	10.4.1	0.575	0.532	0.779	ns	15	spec 1.2 ns (10.3; §8.2 l. 3497, §8.1)
+micro.update-off	10.4.1	3.296	3.169	3.526	ns	5	spec 3.6 ns (10.3; §8.2 l. 3658); no claim
+micro.update-off-gc	10.4.1	0.044	0.041	0.052	ns	5	GC real time per iteration, part of the row above
+micro.update-off-gc-count	10.4.1	381	381	381	count	5	collections per run
+micro.update-claim	10.4.1	4.919	4.832	5.462	ns	5	spec 3.6 ns (10.3; §8.2 l. 3658); claim, no list
+micro.update-claim-gc	10.4.1	0.054	0.053	0.063	ns	5	GC real time per iteration, part of the row above
+micro.update-claim-gc-count	10.4.1	381	381	381	count	5	collections per run
+micro.update-on	10.4.1	8.577	8.346	9.525	ns	5	spec 7.2 ns (10.3; §8.2 l. 3658)
+micro.update-on-gc	10.4.1	0.067	0.061	0.090	ns	5	GC real time per iteration, part of the row above
+micro.update-on-gc-count	10.4.1	381	381	381	count	5	collections per run
+micro.arity-direct	10.4.1	0.104	0.099	0.140	s	15	spec 0.25 s (10.3; §8.5 l. 3798)
+micro.arity-mask	10.4.1	0.222	0.204	0.254	s	15	spec 0.54 s (10.3; §8.5 l. 3798)
+micro.arity-code-mask	10.4.1	0.132	0.123	0.171	s	15	spec 0.47 s (10.3; §8.5 l. 3798)
+micro.arity-record	10.4.1	0.122	0.112	0.178	s	15	spec 0.82 s (10.3; §8.5 l. 3798)
+compat.thunk-parent	10.4.1	1.922	1.900	2.092	ns	5	top-level style; spec 1.4 ns (10.3)
+compat.thunk-sealed	10.4.1	1.779	1.732	1.845	ns	5	top-level style; spec 1.2 ns (10.3)
+compat.arity-direct	10.4.1	0.144	0.123	0.162	s	5	top-level style; spec 0.25 s (10.3)
+compat.arity-mask	10.4.1	0.239	0.225	0.298	s	5	top-level style; spec 0.54 s (10.3)
+compat.arity-code-mask	10.4.1	0.140	0.134	0.162	s	5	top-level style; spec 0.47 s (10.3)
+compat.arity-record	10.4.1	0.361	0.262	0.437	s	5	top-level style; spec 0.82 s (10.3)
+micro.process-wall	10.4.1	32.04	32.04	32.04	s	1	whole micro.ss run
+micro.process-cpu	10.4.1	31.94	31.94	31.94	s	1	user + sys
+micro.process-rss	10.4.1	48428	48428	48428	KiB	1	max RSS (D117)
+H	script	package 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:21:10Z
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	threaded	threaded
+H	cpu	0
+H	libs	200
+H	funs	300
+H	kdir	/home/lorenzo/.local/share/chez/10.4.1/lib/csv10.4.1/ta6le
+H	kernel	yes
+H	batch	10
+H	fast-batch	100
+H	runs	5
+H	long-runs	3
+pkg.gen	10.4.1	0.33	0.33	0.33	s	1	gen-program.ss, 200 x 300
+pkg.compile	10.4.1	9.626	8.872	12.379	s	3	in-process: compile-library x 200, run, main, boot-main
+pkg.compile-process	10.4.1	9.67	8.92	12.43	s	3	whole process, wall
+pkg.compile-cpu	10.4.1	9.63	8.89	12.38	s	3	whole process, user + sys
+pkg.compile-rss	10.4.1	127436	127384	132544	KiB	3	max RSS
+size.objects	10.4.1	7289359	7289359	7289359	bytes	1	sum of the 200 library .so; spec 7.4 MB (10.3)
+size.objects-all	10.4.1	7318934	7318934	7318934	bytes	1	libraries + run + main
+check.size	10.4.1	pass	-	-	-	1	size.objects in 7.0-7.8e6 bytes (warning only)
+pkg.concat	10.4.1	0.01060	0.00990	0.01210	s	5	printf + cat, per run; spec 0.007 s (10.3)
+pkg.concat-rss	10.4.1	3996	3880	4184	KiB	5	max RSS
+size.dev	10.4.1	7318995	7318995	7318995	bytes	1	the #! file
+pkg.shebang	10.4.1	pass	-	-	-	1	args and exit code passed through; #! line 60 chars
+pkg.shebang-program	10.4.1	pass	-	-	-	1	the same with --program
+pkg.boot-file	10.4.1	4.997	4.956	5.129	ms	5	in-process make-boot-file; spec 0.050 s (10.3)
+pkg.boot-file-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
+pkg.boot-file-process	10.4.1	0.050	0.050	0.050	s	5	a scheme process doing one make-boot-file, wall
+size.boot	10.4.1	7319459	7319459	7319459	bytes	1	prog.boot
+pkg.embed	10.4.1	0.00550	0.00550	0.00580	s	5	ld -r -b binary, per run; spec 0.010 s (10.3)
+pkg.embed-rss	10.4.1	12064	12028	12064	KiB	5	max RSS
+pkg.cmain	10.4.1	0.01	0.01	0.01	s	1	gcc -O2 -c standalone-main.c, once (prebuilt, not in pkg.standalone)
+pkg.link	10.4.1	0.0250	0.0250	0.0290	s	5	gcc link, per run; spec 0.044 s (10.3)
+pkg.link-rss	10.4.1	24976	24936	25024	KiB	5	max RSS
+size.standalone	10.4.1	10578200	10578200	10578200	bytes	1	normal kernel, not curses-free
+pkg.standalone	10.4.1	0.0355	-	-	s	1	boot-file + embed + link medians; spec 0.104 s (10.3)
+pkg.standalone-process	10.4.1	0.0805	-	-	s	1	the same with pkg.boot-file-process
+pkg.standalone-check	10.4.1	pass	-	-	-	1	args and exit code passed through
+pkg.vfasl	10.4.1	4.392	4.229	4.761	s	3	in-process vfasl-convert-file; spec 12.7 s (10.3)
+pkg.vfasl-rss	10.4.1	1023344	1023344	1023344	KiB	1	max RSS of the process
+size.vfasl-boot	10.4.1	19228985	19228985	19228985	bytes	1	prog-vf.boot; spec 63 MB (10.3)
+pkg.vfasl-inspector	10.4.1	7.716	6.202	8.177	s	3	as pkg.vfasl, inspector information on
+pkg.vfasl-inspector-rss	10.4.1	1849540	1849540	1849540	KiB	1	max RSS of the process
+size.objects-inspector	10.4.1	10164781	10164781	10164781	bytes	1	as size.objects, inspector information on
+size.boot-inspector	10.4.1	10202281	10202281	10202281	bytes	1	as size.boot
+size.vfasl-inspector-boot	10.4.1	36475382	36475382	36475382	bytes	1	as size.vfasl-boot
+pkg.vfasl-inspector-check	10.4.1	pass	-	-	-	1	scheme -b on it runs
+pkg.vfasl-defaults	10.4.1	7.902	7.100	8.207	s	3	as pkg.vfasl, Chez's default settings (optimize-level 0, inspector information)
+pkg.vfasl-defaults-rss	10.4.1	1530552	1530552	1530552	KiB	1	max RSS of the process
+size.objects-defaults	10.4.1	10998303	10998303	10998303	bytes	1	as size.objects, Chez's default settings (optimize-level 0, inspector information)
+size.boot-defaults	10.4.1	11038950	11038950	11038950	bytes	1	as size.boot
+size.vfasl-defaults-boot	10.4.1	37254307	37254307	37254307	bytes	1	as size.vfasl-boot
+pkg.vfasl-defaults-check	10.4.1	pass	-	-	-	1	scheme -b on it runs
+start.trivial-dev	10.4.1	0.0390	0.0350	0.0520	s	5	whole process, per run; spec 0.02-0.04 s (10.3)
+start.trivial-dev-entry	10.4.1	37	33	52	ms	50	(real-time) at main's entry (D100)
+start.trivial-dev-rss	10.4.1	48364	48240	48364	KiB	5	max RSS of a run
+start.trivial-boot	10.4.1	0.0260	0.0230	0.0280	s	5	whole process, per run; spec 0.02-0.04 s (10.3)
+start.trivial-boot-entry	10.4.1	24	21	32	ms	50	(real-time) at main's entry (D100)
+start.trivial-boot-rss	10.4.1	32044	32036	32044	KiB	5	max RSS of a run
+start.trivial-standalone	10.4.1	0.0250	0.0230	0.0260	s	5	whole process, per run; spec 0.02-0.04 s (10.3)
+start.trivial-standalone-entry	10.4.1	23	21	27	ms	50	(real-time) at main's entry (D100)
+start.trivial-standalone-rss	10.4.1	33796	33780	33796	KiB	5	max RSS of a run
+start.dev	10.4.1	0.1770	0.1710	0.2100	s	5	whole process, per run; spec 0.4 s (10.3); H10 budget 0.5 s
+start.dev-entry	10.4.1	169	150	246	ms	50	(real-time) at main's entry (D100)
+start.dev-rss	10.4.1	118320	118076	118424	KiB	5	max RSS of a run
+start.boot	10.4.1	0.2410	0.2350	0.2640	s	5	whole process, per run; petite + program heap; spec 0.4 s (10.3)
+start.boot-entry	10.4.1	237	213	307	ms	50	(real-time) at main's entry (D100)
+start.boot-rss	10.4.1	171428	171312	171436	KiB	5	max RSS of a run
+start.standalone	10.4.1	0.2420	0.2150	0.2620	s	5	whole process, per run; spec 0.4 s (10.3); H10 budget 0.5 s
+start.standalone-entry	10.4.1	237	199	312	ms	50	(real-time) at main's entry (D100)
+start.standalone-rss	10.4.1	179952	179904	179968	KiB	5	max RSS of a run
+start.boot-vfasl	10.4.1	0.1310	0.1170	0.1380	s	5	whole process, per run; spec 0.23 s (10.3)
+start.boot-vfasl-entry	10.4.1	120	106	153	ms	50	(real-time) at main's entry (D100)
+start.boot-vfasl-rss	10.4.1	193064	192952	194216	KiB	5	max RSS of a run
+start.standalone-vfasl	10.4.1	0.1270	0.1170	0.1380	s	5	whole process, per run; spec 0.23 s (10.3)
+start.standalone-vfasl-entry	10.4.1	118	103	158	ms	50	(real-time) at main's entry (D100)
+start.standalone-vfasl-rss	10.4.1	213776	213724	214984	KiB	5	max RSS of a run
+H	script	threads 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:25:02Z
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	threaded	threaded
+H	cpu	0-3
+H	funs	300
+H	compiles	40
+H	units	4 (weak-N: N)
+H	runs	5
+H	nproc	24
+H	load-start	6.05 5.31 5.81
+H	load-round-0	6.05 5.31 5.81
+H	load-round-1	7.45 5.69 5.92
+H	load-round-2	8.00 6.02 6.02
+H	load-round-3	6.87 5.94 5.99
+H	load-round-4	6.68 6.01 6.01
+H	load-round-5	5.50 5.78 5.94
+H	load-end	5.48 5.75 5.92
+threads.seq	10.4.1	3.960	3.130	5.240	s	5	whole process, wall; 4 units in the main thread; spec 11.9 s (10.3)
+threads.seq-inproc	10.4.1	3.865	3.045	5.110	s	5	timed region (threads.ss)
+threads.seq-cpu	10.4.1	3.94	3.12	5.21	s	5	user + sys (/usr/bin/time)
+threads.seq-pcpu	10.4.1	3.849	3.037	5.085	s	5	time-process over the region
+threads.seq-rss	10.4.1	90068	89836	90828	KiB	5	max RSS
+threads.seq-gc-count	10.4.1	1236.0	1236.0	1236.0	-	5	collections in the region
+threads.seq-gc-cpu	10.4.1	1.266	0.959	1.709	s	5	sstats gc-cpu
+threads.seq-gc-real	10.4.1	1.273	0.963	1.721	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-gc-share	10.4.1	32.9	31.4	33.7	%	5	gc-real / timed region
+threads.seq-alloc	10.4.1	10400.7	10398.8	10400.7	MB	5	allocated in the region
+threads.seq-live	10.4.1	51.0	51.0	51.0	MB	5	heap after the last collect
+threads.seq-fork	10.4.1	3.940	3.190	5.390	s	5	whole process, wall; 4 units in a row on 1 forked thread; added (no spec value)
+threads.seq-fork-inproc	10.4.1	3.847	3.114	5.299	s	5	timed region (threads.ss)
+threads.seq-fork-cpu	10.4.1	3.91	3.18	5.36	s	5	user + sys (/usr/bin/time)
+threads.seq-fork-pcpu	10.4.1	3.827	3.104	5.269	s	5	time-process over the region
+threads.seq-fork-rss	10.4.1	90472	89236	91624	KiB	5	max RSS
+threads.seq-fork-gc-count	10.4.1	1236.0	1236.0	1236.0	-	5	collections in the region
+threads.seq-fork-gc-cpu	10.4.1	1.257	0.990	1.783	s	5	sstats gc-cpu
+threads.seq-fork-gc-real	10.4.1	1.266	0.995	1.796	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-fork-gc-share	10.4.1	32.9	31.9	33.9	%	5	gc-real / timed region
+threads.seq-fork-alloc	10.4.1	10399.6	10399.6	10399.6	MB	5	allocated in the region
+threads.seq-fork-live	10.4.1	51.0	51.0	51.0	MB	5	heap after the last collect
+threads.seq-fork-busy	10.4.1	99.6	99.5	99.7	%	5	mean of thread CPU / thread wall
+threads.thr4	10.4.1	3.450	2.840	3.760	s	5	whole process, wall; 4 units on 4 threads; spec 7.2 s (10.3)
+threads.thr4-inproc	10.4.1	3.349	2.752	3.656	s	5	timed region (threads.ss)
+threads.thr4-cpu	10.4.1	6.91	5.96	7.60	s	5	user + sys (/usr/bin/time)
+threads.thr4-pcpu	10.4.1	6.819	5.879	7.503	s	5	time-process over the region
+threads.thr4-rss	10.4.1	151304	145288	161308	KiB	5	max RSS
+threads.thr4-gc-count	10.4.1	1232.0	1231.0	1233.0	-	5	collections in the region
+threads.thr4-gc-cpu	10.4.1	3.051	2.560	3.342	s	5	sstats gc-cpu
+threads.thr4-gc-real	10.4.1	1.789	1.453	1.951	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.thr4-gc-share	10.4.1	53.2	52.8	53.4	%	5	gc-real / timed region
+threads.thr4-alloc	10.4.1	10417.8	10417.2	10419.7	MB	5	allocated in the region
+threads.thr4-live	10.4.1	51.0	51.0	51.0	MB	5	heap after the last collect
+threads.thr4-busy	10.4.1	35.5	35.1	36.8	%	5	mean of thread CPU / thread wall
+threads.seq-trip64	10.4.1	3.430	2.840	4.730	s	5	whole process, wall; 4 units in the main thread; spec 10.3 s (10.3)
+threads.seq-trip64-inproc	10.4.1	3.326	2.748	4.623	s	5	timed region (threads.ss)
+threads.seq-trip64-cpu	10.4.1	3.41	2.82	4.68	s	5	user + sys (/usr/bin/time)
+threads.seq-trip64-pcpu	10.4.1	3.311	2.740	4.592	s	5	time-process over the region
+threads.seq-trip64-rss	10.4.1	150924	150852	153092	KiB	5	max RSS
+threads.seq-trip64-gc-count	10.4.1	154.0	154.0	154.0	-	5	collections in the region
+threads.seq-trip64-gc-cpu	10.4.1	0.558	0.465	0.751	s	5	sstats gc-cpu
+threads.seq-trip64-gc-real	10.4.1	0.561	0.467	0.757	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.seq-trip64-gc-share	10.4.1	16.9	16.4	17.3	%	5	gc-real / timed region
+threads.seq-trip64-alloc	10.4.1	10391.7	10391.7	10392.1	MB	5	allocated in the region
+threads.seq-trip64-live	10.4.1	51.0	51.0	51.0	MB	5	heap after the last collect
+threads.thr4-trip64	10.4.1	2.490	2.360	2.740	s	5	whole process, wall; 4 units on 4 threads; spec 5.1 s (10.3)
+threads.thr4-trip64-inproc	10.4.1	2.382	2.274	2.618	s	5	timed region (threads.ss)
+threads.thr4-trip64-cpu	10.4.1	5.62	5.21	6.23	s	5	user + sys (/usr/bin/time)
+threads.thr4-trip64-pcpu	10.4.1	5.533	5.118	6.115	s	5	time-process over the region
+threads.thr4-trip64-rss	10.4.1	193500	189616	196340	KiB	5	max RSS
+threads.thr4-trip64-gc-count	10.4.1	154.0	154.0	154.0	-	5	collections in the region
+threads.thr4-trip64-gc-cpu	10.4.1	1.517	1.411	1.652	s	5	sstats gc-cpu
+threads.thr4-trip64-gc-real	10.4.1	0.816	0.774	0.903	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.thr4-trip64-gc-share	10.4.1	34.5	33.9	35.1	%	5	gc-real / timed region
+threads.thr4-trip64-alloc	10.4.1	10395.2	10394.8	10395.3	MB	5	allocated in the region
+threads.thr4-trip64-live	10.4.1	51.0	51.0	51.0	MB	5	heap after the last collect
+threads.thr4-trip64-busy	10.4.1	47.8	45.9	49.2	%	5	mean of thread CPU / thread wall
+threads.proc4	10.4.1	1.840	1.820	2.680	s	5	whole process, wall; 4 processes of 1 unit, at once; spec 3.4 s (10.3)
+threads.proc4-inproc	10.4.1	1.738	1.732	2.556	s	5	timed region, the longest of the 4
+threads.proc4-cpu	10.4.1	5.59	5.28	7.71	s	5	user + sys (/usr/bin/time)
+threads.proc4-pcpu	10.4.1	5.243	4.964	7.298	s	5	time-process over the region; sum over the 4
+threads.proc4-rss	10.4.1	226076	225672	226300	KiB	5	max RSS; sum over the 4
+threads.proc4-rss-max	10.4.1	56660	56652	56920	KiB	5	max RSS, the largest of the 4
+threads.proc4-gc-count	10.4.1	1236.0	1236.0	1236.0	-	5	collections in the region; sum over the 4
+threads.proc4-gc-cpu	10.4.1	1.789	1.689	2.519	s	5	sstats gc-cpu; sum over the 4
+threads.proc4-gc-real	10.4.1	2.381	2.185	3.375	s	5	sstats gc-real (without the wait for the rendezvous); sum over the 4
+threads.proc4-gc-share	10.4.1	34.9	34.5	35.7	%	5	gc-real / timed region; sum over the 4
+threads.proc4-alloc	10.4.1	10400.1	10399.7	10400.6	MB	5	allocated in the region; sum over the 4
+threads.proc4-live	10.4.1	101.9	101.9	102.0	MB	5	heap after the last collect; sum over the 4
+threads.proc1	10.4.1	1.180	0.800	1.490	s	5	whole process, wall; 1 process of 1 unit; spec 3.1 s (10.3)
+threads.proc1-inproc	10.4.1	1.095	0.734	1.400	s	5	timed region (threads.ss)
+threads.proc1-cpu	10.4.1	1.16	0.79	1.48	s	5	user + sys (/usr/bin/time)
+threads.proc1-pcpu	10.4.1	1.089	0.732	1.391	s	5	time-process over the region
+threads.proc1-rss	10.4.1	56712	56484	56812	KiB	5	max RSS
+threads.proc1-gc-count	10.4.1	309.0	309.0	309.0	-	5	collections in the region
+threads.proc1-gc-cpu	10.4.1	0.349	0.220	0.461	s	5	sstats gc-cpu
+threads.proc1-gc-real	10.4.1	0.351	0.221	0.465	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.proc1-gc-share	10.4.1	32.1	30.0	33.2	%	5	gc-real / timed region
+threads.proc1-alloc	10.4.1	2600.1	2600.1	2600.1	MB	5	allocated in the region
+threads.proc1-live	10.4.1	25.5	25.5	25.5	MB	5	heap after the last collect
+threads.weak-1	10.4.1	1.010	0.780	1.190	s	5	whole process, wall; 1 unit on 1 thread; added (no spec value)
+threads.weak-1-inproc	10.4.1	0.933	0.718	1.103	s	5	timed region (threads.ss)
+threads.weak-1-cpu	10.4.1	0.99	0.77	1.17	s	5	user + sys (/usr/bin/time)
+threads.weak-1-pcpu	10.4.1	0.929	0.716	1.097	s	5	time-process over the region
+threads.weak-1-rss	10.4.1	56964	56812	57192	KiB	5	max RSS
+threads.weak-1-gc-count	10.4.1	309.0	309.0	309.0	-	5	collections in the region
+threads.weak-1-gc-cpu	10.4.1	0.295	0.220	0.353	s	5	sstats gc-cpu
+threads.weak-1-gc-real	10.4.1	0.297	0.221	0.356	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-1-gc-share	10.4.1	31.8	30.7	32.4	%	5	gc-real / timed region
+threads.weak-1-alloc	10.4.1	2599.9	2599.9	2599.9	MB	5	allocated in the region
+threads.weak-1-live	10.4.1	25.5	25.5	25.5	MB	5	heap after the last collect
+threads.weak-1-busy	10.4.1	99.6	99.5	99.7	%	5	mean of thread CPU / thread wall
+threads.weak-2	10.4.1	1.550	1.140	1.920	s	5	whole process, wall; 2 units on 2 threads; added (no spec value)
+threads.weak-2-inproc	10.4.1	1.478	1.077	1.832	s	5	timed region (threads.ss)
+threads.weak-2-cpu	10.4.1	2.55	2.05	3.19	s	5	user + sys (/usr/bin/time)
+threads.weak-2-pcpu	10.4.1	2.495	1.988	3.111	s	5	time-process over the region
+threads.weak-2-rss	10.4.1	94784	85388	100464	KiB	5	max RSS
+threads.weak-2-gc-count	10.4.1	617.0	617.0	618.0	-	5	collections in the region
+threads.weak-2-gc-cpu	10.4.1	0.961	0.763	1.248	s	5	sstats gc-cpu
+threads.weak-2-gc-real	10.4.1	0.665	0.462	0.848	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-2-gc-share	10.4.1	45.0	42.9	46.3	%	5	gc-real / timed region
+threads.weak-2-alloc	10.4.1	5203.6	5202.8	5204.5	MB	5	allocated in the region
+threads.weak-2-live	10.4.1	34.1	34.0	34.1	MB	5	heap after the last collect
+threads.weak-2-busy	10.4.1	69.6	68.4	75.1	%	5	mean of thread CPU / thread wall
+threads.weak-8	10.4.1	7.580	7.450	8.980	s	5	whole process, wall; 8 units on 8 threads; added (no spec value)
+threads.weak-8-inproc	10.4.1	7.448	7.319	8.839	s	5	timed region (threads.ss)
+threads.weak-8-cpu	10.4.1	16.53	16.35	18.88	s	5	user + sys (/usr/bin/time)
+threads.weak-8-pcpu	10.4.1	16.395	16.218	18.678	s	5	time-process over the region
+threads.weak-8-rss	10.4.1	280656	269280	297644	KiB	5	max RSS
+threads.weak-8-gc-count	10.4.1	2452.0	2447.0	2454.0	-	5	collections in the region
+threads.weak-8-gc-cpu	10.4.1	8.056	7.988	9.269	s	5	sstats gc-cpu
+threads.weak-8-gc-real	10.4.1	4.233	4.159	5.010	s	5	sstats gc-real (without the wait for the rendezvous)
+threads.weak-8-gc-share	10.4.1	56.8	56.4	56.9	%	5	gc-real / timed region
+threads.weak-8-alloc	10.4.1	20910.8	20907.9	20913.7	MB	5	allocated in the region
+threads.weak-8-live	10.4.1	85.0	85.0	85.1	MB	5	heap after the last collect
+threads.weak-8-busy	10.4.1	16.6	15.9	16.7	%	5	mean of thread CPU / thread wall
+threads.weak-4	10.4.1	3.450	2.840	3.760	s	5	= threads.thr4 (the same runs, not run twice)
+threads.speedup-thr4	10.4.1	1.15	-	-	x	5	seq / thr4; spec 1.65 (11.9 / 7.2)
+threads.speedup-thr4-fork	10.4.1	1.14	-	-	x	5	seq-fork / thr4: both on forked threads (no spec value)
+threads.speedup-thr4-trip64	10.4.1	1.38	-	-	x	5	seq-trip64 / thr4-trip64; spec 2.0 (10.3 / 5.1)
+threads.speedup-proc4	10.4.1	2.15	-	-	x	5	seq / proc4; spec 3.5 (11.9 / 3.4)
+threads.trip-saving	10.4.1	13.4	-	-	%	5	1 - seq-trip64 / seq; spec 13% (§9.1, 1 - 10.3 / 11.9)
+threads.weak-eff-2	10.4.1	0.65	-	-	x	5	weak-1 / weak-2; ideal 1 (constant time)
+threads.weak-eff-4	10.4.1	0.29	-	-	x	5	weak-1 / weak-4; ideal 1 (constant time)
+threads.weak-eff-8	10.4.1	0.13	-	-	x	5	weak-1 / weak-8; ideal 1 (constant time)
+threads.checks	10.4.1	pass	-	-	-	7200	every compile checked: (fE 7) of the new code, in its thread
+H	script	profile 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:28:13Z
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	threaded	threaded
+H	pin-fast	0-3
+H	pin-slow	4-7
+H	zen5	0-3,12-15 (a guess from clocks)
+H	perf	yes
+H	strace	yes
+H	gdb	present
+H	symbols	yes
+H	long	1 (gdb: yes, perf record: yes)
+H	sample-ticks	10000
+H	cores-seen	yes
+H	preserve-ownership	#t
+H	collect-trip-bytes	8388608
+H	funs	300
+H	compiles	40 (GC off: 3)
+H	runs	5
+H	nproc	24
+H	load-start	5.48 5.75 5.92
+H	load-round-0	5.48 5.75 5.92
+H	load-round-1	4.95 5.57 5.85
+H	load-round-2	5.03 5.38 5.76
+H	load-round-3	7.95 6.02 5.94
+H	load-round-4	8.53 6.55 6.13
+H	load-round-5	8.54 6.95 6.30
+H	load-end	5.66 6.53 6.22
+profile.place.thr4-5c-share	10.4.1	100.0	95.6	100.0	%	5	compiles on CPUs outside PROFILE_ZEN5 (0-3,12-15, a guess); not pinned
+profile.place.thr4-smt-pair-share	10.4.1	96.2	81.9	100.0	%	5	compiles whose SMT sibling (CPU +- nproc/2) ran another unit in the run (not checked for overlap in time); not pinned
+profile.place.thr4-inproc	10.4.1	3.163	2.962	3.523	s	5	timed region; not pinned
+profile.place.proc4-5c-share	10.4.1	38.1	26.2	46.2	%	5	compiles on CPUs outside PROFILE_ZEN5 (0-3,12-15, a guess); not pinned
+profile.place.proc4-smt-pair-share	10.4.1	61.2	46.9	83.1	%	5	compiles whose SMT sibling (CPU +- nproc/2) ran another unit in the run (not checked for overlap in time); not pinned
+profile.place.proc4-inproc	10.4.1	1.416	1.233	1.873	s	5	timed region; not pinned
+profile.place.thr4-over-proc4	10.4.1	2.23	-	-	x	5	inproc thr4 / proc4; not pinned; ranges disjoint
+profile.cpu.seq-fast-per-compile-cpu	10.4.1	25.5	18.5	30.3	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.seq-fast-inproc	10.4.1	4.130	2.994	4.881	s	5	timed region (proc4: the longest); under perf stat; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.thr4-fast-per-compile-cpu	10.4.1	27.4	23.9	33.5	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.thr4-fast-inproc	10.4.1	3.104	2.293	3.955	s	5	timed region (proc4: the longest); under perf stat; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.proc4-fast-per-compile-cpu	10.4.1	31.7	27.4	32.0	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.proc4-fast-inproc	10.4.1	2.805	1.299	3.090	s	5	timed region (proc4: the longest); under perf stat; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.proc4-fast-together	10.4.1	3.257	1.301	3.505	s	5	proc4: last region end - first region start (monotonic t0 lines); runs where the 4 regions do not all overlap: 0; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.cpu.thr4-over-proc4-fast	10.4.1	0.86	-	-	x	5	per-compile CPU thr4 / proc4; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.cpu.thr4-over-proc4-fast-inproc	10.4.1	1.11	-	-	x	5	inproc thr4 / proc4 (D39 stop at <= 1.15); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.mhz.fast-min	10.4.1	3545	605	4854	MHz	120	lowest cpu MHz of the pin set before or after a run (per run)
+profile.mhz.fast-max	10.4.1	4849	3618	5089	MHz	120	highest cpu MHz of the pin set before or after a run (per run)
+profile.cpu.seq-slow-per-compile-cpu	10.4.1	32.9	29.6	37.5	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.seq-slow-inproc	10.4.1	5.325	4.805	6.043	s	5	timed region (proc4: the longest); under perf stat; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.thr4-slow-per-compile-cpu	10.4.1	35.8	34.3	43.3	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.thr4-slow-inproc	10.4.1	2.911	2.815	3.733	s	5	timed region (proc4: the longest); under perf stat; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.proc4-slow-per-compile-cpu	10.4.1	41.1	39.4	46.2	ms	5	thread CPU per compile, compiles 1.. (mean per run); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.proc4-slow-inproc	10.4.1	1.691	1.618	1.892	s	5	timed region (proc4: the longest); under perf stat; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.proc4-slow-together	10.4.1	1.691	1.621	1.892	s	5	proc4: last region end - first region start (monotonic t0 lines); runs where the 4 regions do not all overlap: 0; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.cpu.thr4-over-proc4-slow	10.4.1	0.87	-	-	x	5	per-compile CPU thr4 / proc4; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges overlap
+profile.cpu.thr4-over-proc4-slow-inproc	10.4.1	1.72	-	-	x	5	inproc thr4 / proc4 (D39 stop at <= 1.15); pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.mhz.slow-min	10.4.1	1649	605	3302	MHz	65	lowest cpu MHz of the pin set before or after a run (per run)
+profile.mhz.slow-max	10.4.1	3303	2357	3354	MHz	65	highest cpu MHz of the pin set before or after a run (per run)
+profile.cpu.first-compile-ratio	10.4.1	0.93	0.87	0.98	x	5	thr4: compile 0 CPU / compiles 1.. CPU; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-fast-instructions	10.4.1	40.655	40.613	40.674	1e9	5	instructions:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-fast-cycles	10.4.1	19.369	14.694	19.692	1e9	5	cycles:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-fast-ipc	10.4.1	2.099	2.065	2.767	-	5	instructions / cycles; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-fast-cache-misses	10.4.1	165.55	157.52	168.00	1e6	5	cache-misses:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-fast-miss-rate	10.4.1	10.7	10.5	10.8	%	5	cache-misses / cache-references; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-fast-instructions	10.4.1	54.410	53.812	54.520	1e9	5	instructions:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-fast-cycles	10.4.1	24.890	22.830	27.891	1e9	5	cycles:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-fast-ipc	10.4.1	2.165	1.947	2.383	-	5	instructions / cycles; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-fast-cache-misses	10.4.1	248.08	240.16	252.90	1e6	5	cache-misses:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-fast-miss-rate	10.4.1	12.8	12.7	12.9	%	5	cache-misses / cache-references; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.proc4-fast-instructions	10.4.1	41.178	41.171	41.205	1e9	5	instructions:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.proc4-fast-cycles	10.4.1	19.748	18.026	20.205	1e9	5	cycles:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.proc4-fast-ipc	10.4.1	2.085	2.038	2.286	-	5	instructions / cycles; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.proc4-fast-cache-misses	10.4.1	168.27	164.54	170.73	1e6	5	cache-misses:u; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.proc4-fast-miss-rate	10.4.1	10.9	10.7	11.0	%	5	cache-misses / cache-references; whole process, user space; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-over-proc4-fast-instructions	10.4.1	1.32	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.perf.thr4-over-proc4-fast-cycles	10.4.1	1.26	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.perf.thr4-over-proc4-fast-cache-misses	10.4.1	1.47	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.perf.boot-fast-instructions	10.4.1	0.253	0.253	0.253	1e9	5	instructions:u of scheme --script package.ss info; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-over-proc4-fast-instructions-noboot	10.4.1	1.35	-	-	x	5	(thr4 - 1 boot) / (proc4 - 4 boots), medians; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.boot-fast-cycles	10.4.1	0.150	0.128	0.196	1e9	5	cycles:u of scheme --script package.ss info; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.thr4-over-proc4-fast-cycles-noboot	10.4.1	1.29	-	-	x	5	(thr4 - 1 boot) / (proc4 - 4 boots), medians; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf.seq-slow-instructions	10.4.1	40.646	40.585	40.677	1e9	5	instructions:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.seq-slow-cycles	10.4.1	17.595	15.817	20.081	1e9	5	cycles:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.seq-slow-ipc	10.4.1	2.312	2.024	2.570	-	5	instructions / cycles; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.seq-slow-cache-misses	10.4.1	163.14	159.29	167.91	1e6	5	cache-misses:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.seq-slow-miss-rate	10.4.1	10.6	10.5	10.9	%	5	cache-misses / cache-references; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-slow-instructions	10.4.1	54.549	54.467	55.000	1e9	5	instructions:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-slow-cycles	10.4.1	26.188	24.866	32.231	1e9	5	cycles:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-slow-ipc	10.4.1	2.084	1.706	2.192	-	5	instructions / cycles; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-slow-cache-misses	10.4.1	245.88	243.04	262.32	1e6	5	cache-misses:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-slow-miss-rate	10.4.1	12.9	12.7	13.4	%	5	cache-misses / cache-references; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.proc4-slow-instructions	10.4.1	41.180	41.175	41.201	1e9	5	instructions:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.proc4-slow-cycles	10.4.1	22.743	21.765	24.725	1e9	5	cycles:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.proc4-slow-ipc	10.4.1	1.810	1.665	1.893	-	5	instructions / cycles; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.proc4-slow-cache-misses	10.4.1	179.29	170.84	184.99	1e6	5	cache-misses:u; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.proc4-slow-miss-rate	10.4.1	11.9	11.0	12.1	%	5	cache-misses / cache-references; whole process, user space; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-over-proc4-slow-instructions	10.4.1	1.32	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.perf.thr4-over-proc4-slow-cycles	10.4.1	1.15	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.perf.thr4-over-proc4-slow-cache-misses	10.4.1	1.37	-	-	x	5	thr4 / proc4, whole process: proc4 boots Chez 4 times; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.perf.boot-slow-instructions	10.4.1	0.253	0.253	0.253	1e9	5	instructions:u of scheme --script package.ss info; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-over-proc4-slow-instructions-noboot	10.4.1	1.35	-	-	x	5	(thr4 - 1 boot) / (proc4 - 4 boots), medians; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.boot-slow-cycles	10.4.1	0.141	0.137	0.144	1e9	5	cycles:u of scheme --script package.ss info; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.perf.thr4-over-proc4-slow-cycles-noboot	10.4.1	1.17	-	-	x	5	(thr4 - 1 boot) / (proc4 - 4 boots), medians; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-fast-idle	10.4.1	0.4	0.3	0.4	%	5	(thread wall - thread CPU) / thread wall, mean over units; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-rqwait	10.4.1	0.0	0.0	0.1	%	5	run-queue wait (schedstat) / thread wall; 0 runs with a unit over 5%; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-stopped-other	10.4.1	0.0	0.0	0.0	%	5	wall of collections run by other threads, inside the unit / thread wall; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-rest	10.4.1	0.3	0.2	0.4	%	5	idle - rqwait - stopped-other: rendezvous arrival, mutex, page faults; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-vol-per-compile	10.4.1	0.0	0.0	0.0	-	5	voluntary context switches per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-nonvol-per-compile	10.4.1	0.1	0.0	1.0	-	5	involuntary context switches per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-fast-vol-nongc-per-compile	10.4.1	0.0	0.0	0.0	-	5	(voluntary - collections by other threads in the unit) per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-idle	10.4.1	64.5	57.8	65.9	%	5	(thread wall - thread CPU) / thread wall, mean over units; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-rqwait	10.4.1	16.5	8.3	17.3	%	5	run-queue wait (schedstat) / thread wall; 5 runs with a unit over 5%; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-stopped-other	10.4.1	39.9	39.7	41.0	%	5	wall of collections run by other threads, inside the unit / thread wall; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-rest	10.4.1	8.3	8.0	8.7	%	5	idle - rqwait - stopped-other: rendezvous arrival, mutex, page faults; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-vol-per-compile	10.4.1	248.3	218.0	368.5	-	5	voluntary context switches per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-nonvol-per-compile	10.4.1	29.1	19.3	31.2	-	5	involuntary context switches per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.thr4-fast-vol-nongc-per-compile	10.4.1	225.4	194.9	345.7	-	5	(voluntary - collections by other threads in the unit) per compile; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sched.seq-slow-idle	10.4.1	0.5	0.4	0.9	%	5	(thread wall - thread CPU) / thread wall, mean over units; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-rqwait	10.4.1	0.0	0.0	0.0	%	5	run-queue wait (schedstat) / thread wall; 0 runs with a unit over 5%; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-stopped-other	10.4.1	0.0	0.0	0.0	%	5	wall of collections run by other threads, inside the unit / thread wall; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-rest	10.4.1	0.5	0.4	0.9	%	5	idle - rqwait - stopped-other: rendezvous arrival, mutex, page faults; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-vol-per-compile	10.4.1	0.0	0.0	0.0	-	5	voluntary context switches per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-nonvol-per-compile	10.4.1	0.1	0.0	0.3	-	5	involuntary context switches per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.seq-slow-vol-nongc-per-compile	10.4.1	0.0	0.0	0.0	-	5	(voluntary - collections by other threads in the unit) per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-idle	10.4.1	50.9	50.5	53.2	%	5	(thread wall - thread CPU) / thread wall, mean over units; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-rqwait	10.4.1	0.6	0.2	2.3	%	5	run-queue wait (schedstat) / thread wall; 0 runs with a unit over 5%; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-stopped-other	10.4.1	42.2	41.9	42.8	%	5	wall of collections run by other threads, inside the unit / thread wall; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-rest	10.4.1	8.3	7.9	9.1	%	5	idle - rqwait - stopped-other: rendezvous arrival, mutex, page faults; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-vol-per-compile	10.4.1	445.9	392.6	455.7	-	5	voluntary context switches per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-nonvol-per-compile	10.4.1	1.0	0.5	3.0	-	5	involuntary context switches per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.sched.thr4-slow-vol-nongc-per-compile	10.4.1	422.8	369.6	432.6	-	5	(voluntary - collections by other threads in the unit) per compile; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.nogc.seq-fast	10.4.1	0.410	0.400	0.630	s	5	whole process, collect-trip-bytes 1500000000, 3 compiles per unit; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.seq-fast-inproc	10.4.1	0.310	0.304	0.489	s	5	timed region, no collection in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.thr4-fast	10.4.1	0.270	0.220	0.410	s	5	whole process, collect-trip-bytes 1500000000, 3 compiles per unit; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.thr4-fast-inproc	10.4.1	0.166	0.130	0.251	s	5	timed region, no collection in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.proc4-fast	10.4.1	0.440	0.390	0.620	s	5	whole process, collect-trip-bytes 1500000000, 3 compiles per unit; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.proc4-fast-inproc	10.4.1	0.158	0.134	0.215	s	5	timed region, no collection in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.thr4-fast-busy	10.4.1	68.6	55.6	72.8	%	5	mean of thread CPU / thread wall; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.nogc.speedup-thr4	10.4.1	1.87	-	-	x	5	inproc seq / thr4, GC off; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.nogc.thr4-over-proc4	10.4.1	1.05	-	-	x	5	inproc thr4 / proc4, GC off; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.seq-per-collection-real	10.4.1	1.09	0.77	1.34	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-per-collection-cpu	10.4.1	1.09	0.77	1.33	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-count	10.4.1	1236.0	1236.0	1238.0	-	5	collections seen by the handler (sstats: median 1236); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-stopped-share	10.4.1	32.6	31.9	33.9	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-per-collection-real	10.4.1	1.35	1.02	1.71	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-per-collection-cpu	10.4.1	2.29	2.04	2.85	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-count	10.4.1	1233.0	1232.0	1233.0	-	5	collections seen by the handler (sstats: median 1232); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-stopped-share	10.4.1	53.3	53.1	54.7	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-per-collection-real	10.4.1	0.80	0.77	0.99	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-per-collection-cpu	10.4.1	0.80	0.76	0.99	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-count	10.4.1	309.0	309.0	309.0	-	5	collections seen by the handler (sstats: median 309); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-stopped-share	10.4.1	31.3	30.9	31.8	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-trip64-per-collection-real	10.4.1	3.40	3.15	3.71	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-trip64-per-collection-cpu	10.4.1	3.39	3.15	3.69	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-trip64-count	10.4.1	154.0	154.0	154.0	-	5	collections seen by the handler (sstats: median 154); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.seq-trip64-stopped-share	10.4.1	17.6	17.4	17.8	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip64-per-collection-real	10.4.1	5.45	4.79	5.92	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip64-per-collection-cpu	10.4.1	9.53	8.97	10.25	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip64-count	10.4.1	154.0	154.0	154.0	-	5	collections seen by the handler (sstats: median 154); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip64-stopped-share	10.4.1	35.2	33.4	36.5	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-trip64-per-collection-real	10.4.1	2.91	2.74	2.97	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-trip64-per-collection-cpu	10.4.1	2.91	2.74	2.96	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-trip64-count	10.4.1	38.0	38.0	38.0	-	5	collections seen by the handler (sstats: median 38); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.proc1-trip64-stopped-share	10.4.1	15.5	15.3	16.0	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip256-per-collection-real	10.4.1	9.43	7.74	11.48	ms	5	handler wall per collection (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip256-per-collection-cpu	10.4.1	16.99	15.27	20.61	ms	5	time-process per collection, sweepers too (mean per run); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip256-count	10.4.1	38.0	38.0	38.0	-	5	collections seen by the handler (sstats: median 38); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-trip256-stopped-share	10.4.1	19.3	18.6	20.3	%	5	sum of handler wall / timed region; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-own-inproc	10.4.1	3.512	2.506	4.029	s	5	thr4, each unit calls (thread-preserve-ownership!) first; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-own-per-collection-real	10.4.1	1.50	1.10	1.73	ms	5	handler wall per collection; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gc.thr4-own-over-thr4	10.4.1	1.13	-	-	x	5	inproc; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.thr4-own-over-proc4	10.4.1	1.25	-	-	x	5	inproc (D39 stop at <= 1.15); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.speedup-thr4-trip8	10.4.1	1.33	-	-	x	5	inproc seq / thr4, collect-trip-bytes 8 MB; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.thr4-over-proc4-trip8	10.4.1	1.11	-	-	x	5	inproc thr4 / proc4, collect-trip-bytes 8 MB (D39 stop at <= 1.15); collections thr4 1232, proc4 1236 (sum of 4); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.speedup-thr4-trip64	10.4.1	1.17	-	-	x	5	inproc seq / thr4, collect-trip-bytes 64 MB; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.gc.thr4-over-proc4-trip64	10.4.1	1.27	-	-	x	5	inproc thr4 / proc4, collect-trip-bytes 64 MB (D39 stop at <= 1.15); collections thr4 154, proc4 152 (sum of 4); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.speedup-thr4-trip256	10.4.1	1.40	-	-	x	5	inproc seq / thr4, collect-trip-bytes 256 MB; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.gc.thr4-over-proc4-trip256	10.4.1	1.02	-	-	x	5	inproc thr4 / proc4, collect-trip-bytes 256 MB (D39 stop at <= 1.15); collections thr4 38, proc4 36 (sum of 4); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.thr4-trip256-over-proc4-trip64	10.4.1	0.96	-	-	x	5	inproc, 64 MB of trip per worker (D39 stop at <= 1.15); collections thr4 38, proc4 152 (sum of 4); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gc.thr4-over-proc4-trip256-slow	10.4.1	1.26	-	-	x	5	inproc thr4 / proc4, collect-trip-bytes 256 MB; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.gc.thr4-trip256-over-proc4-trip64-slow	10.4.1	1.22	-	-	x	5	inproc, 64 MB of trip per worker; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.ctl.compute-eff4-fast	10.4.1	0.66	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.ctl.compute-1-fast-per-call-cpu	10.4.1	8.2	7.4	9.0	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.compute-4-fast-per-call-cpu	10.4.1	8.4	7.4	9.6	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.alloc-eff4-fast	10.4.1	0.69	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.ctl.alloc-1-fast-per-call-cpu	10.4.1	8.3	6.4	8.7	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.alloc-4-fast-per-call-cpu	10.4.1	8.1	7.2	8.9	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.intern-eff4-fast	10.4.1	0.22	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges disjoint
+profile.ctl.intern-1-fast-per-call-cpu	10.4.1	9.5	8.5	11.0	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.intern-4-fast-per-call-cpu	10.4.1	26.1	24.4	29.9	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.ctl.compute-eff4-slow	10.4.1	1.00	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges overlap
+profile.ctl.compute-1-slow-per-call-cpu	10.4.1	11.1	10.8	11.3	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.ctl.compute-4-slow-per-call-cpu	10.4.1	10.9	10.9	11.2	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.ctl.alloc-eff4-slow	10.4.1	0.82	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.ctl.alloc-1-slow-per-call-cpu	10.4.1	10.4	9.7	10.6	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.ctl.alloc-4-slow-per-call-cpu	10.4.1	11.3	11.0	12.0	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.ctl.intern-eff4-slow	10.4.1	0.21	-	-	x	5	inproc 1 unit on 1 thread / 4 units on 4 threads; ideal 1; pinned to 4 5 6 7 (PROFILE_PIN_SLOW); ranges disjoint
+profile.ctl.intern-1-slow-per-call-cpu	10.4.1	12.6	11.7	13.1	ms	5	thread CPU per pseudo-compile, 1 thread; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.ctl.intern-4-slow-per-call-cpu	10.4.1	44.8	44.2	45.5	ms	5	thread CPU per pseudo-compile, 4 threads; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.futex.seq-calls	10.4.1	0	-	-	-	1	strace -f -c, one run, not timed; 1236 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.seq-calls-per-compile	10.4.1	0.0	-	-	-	1	over the 160 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.thr4-calls	10.4.1	294597	-	-	-	1	strace -f -c, one run, not timed; 1234 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.thr4-calls-per-compile	10.4.1	1841.2	-	-	-	1	over the 160 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.nogc-thr4-calls	10.4.1	10093	-	-	-	1	strace -f -c, one run, not timed; 0 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.nogc-thr4-calls-per-compile	10.4.1	841.1	-	-	-	1	over the 12 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.ctl-alloc-4-calls	10.4.1	104420	-	-	-	1	strace -f -c, one run, not timed; 1219 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.ctl-alloc-4-calls-per-compile	10.4.1	652.6	-	-	-	1	over the 160 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.nogc-alloc-4-calls	10.4.1	4296	-	-	-	1	strace -f -c, one run, not timed; 0 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.nogc-alloc-4-calls-per-compile	10.4.1	358.0	-	-	-	1	over the 12 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.ctl-intern-4-calls	10.4.1	817635	-	-	-	1	strace -f -c, one run, not timed; 699 collections in it; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.futex.ctl-intern-4-calls-per-compile	10.4.1	5110.2	-	-	-	1	over the 160 (pseudo-)compiles of the run; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.seq-samples	10.4.1	200380	-	-	-	5	samples, every 10000 ticks, Scheme code only; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.seq-top1	10.4.1	11.0	-	-	%	5	frame map; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.seq-top2	10.4.1	9.8	-	-	%	5	frame f; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.seq-top3	10.4.1	7.9	-	-	%	5	frame next-th; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.thr4-samples	10.4.1	200381	-	-	-	5	samples, every 10000 ticks, Scheme code only; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.thr4-top1	10.4.1	11.1	-	-	%	5	frame map; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.thr4-top2	10.4.1	10.4	-	-	%	5	frame f; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.thr4-top3	10.4.1	7.8	-	-	%	5	frame next-th; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.max-shift	10.4.1	0.6	-	-	%	5	frame f: 9.8% in seq, 10.4% in thr4 (excluded <= 5, suspect >= 15); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.sampler.overhead	10.4.1	0.98	-	-	x	5	inproc seq with the sampler / without (under perf stat, first of the round); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.sampler.overhead-thr4	10.4.1	1.22	-	-	x	5	inproc thr4 with the sampler / without (under perf stat); pinned to 0 1 2 3 (PROFILE_PIN_FAST); ranges overlap
+profile.gdb.samples	10.4.1	60	-	-	-	1	attaches; worker samples 240, sweeper samples 180; thr4, 200 compiles per unit, not timed; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.gdb.thr4-scheme-code	10.4.1	26.7	-	-	%	1	64 of 240 worker samples
+profile.gdb.thr4-gc-collecting	10.4.1	14.2	-	-	%	1	34 of 240 worker samples
+profile.gdb.thr4-rendezvous-wait	10.4.1	46.2	-	-	%	1	111 of 240 worker samples
+profile.gdb.thr4-tc-mutex-wait	10.4.1	0.0	-	-	%	1	0 of 240 worker samples
+profile.gdb.thr4-alloc-mutex-wait	10.4.1	7.9	-	-	%	1	19 of 240 worker samples
+profile.gdb.thr4-scheme-mutex-wait	10.4.1	0.0	-	-	%	1	0 of 240 worker samples
+profile.gdb.thr4-other-mutex-wait	10.4.1	0.0	-	-	%	1	0 of 240 worker samples
+profile.gdb.thr4-alloc-c	10.4.1	1.7	-	-	%	1	4 of 240 worker samples
+profile.gdb.thr4-os-memory	10.4.1	0.0	-	-	%	1	0 of 240 worker samples
+profile.gdb.thr4-other-c	10.4.1	3.3	-	-	%	1	8 of 240 worker samples
+profile.gdb.sweeper-work	10.4.1	28.9	-	-	%	1	52 of 180 sweeper samples
+profile.gdb.sweeper-idle	10.4.1	67.8	-	-	%	1	122 of 180 sweeper samples
+profile.gdb.sweeper-lock	10.4.1	3.3	-	-	%	1	6 of 180 sweeper samples
+profile.gdb.lock-top1	10.4.1	6.7	-	-	%	1	S_get_more_room_help: 16 of 240 worker samples
+profile.gdb.lock-top2	10.4.1	1.2	-	-	%	1	S_find_more_gc_room: 3 of 240 worker samples
+profile.gdb.lock-top3	10.4.1	n/a	-	-	%	0	no name at rank 3 (none sampled)
+profile.gdb.other-c-top1	10.4.1	1.2	-	-	%	1	S_split_and_resize: 3 of 240 worker samples
+profile.gdb.other-c-top2	10.4.1	0.4	-	-	%	1	S_mkcontinuation: 1 of 240 worker samples
+profile.gdb.other-c-top3	10.4.1	0.4	-	-	%	1	S_set_code_obj: 1 of 240 worker samples
+profile.perf-record.thr4-samples	10.4.1	6142	-	-	-	1	perf record -F 999 -e cycles:u, not timed; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf-record.thr4-scheme-code	10.4.1	49.9	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-gc	10.4.1	40.4	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-alloc	10.4.1	0.8	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-intern	10.4.1	0.1	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-mutex	10.4.1	4.4	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-libc-other	10.4.1	2.3	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.thr4-other	10.4.1	3.5	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-samples	10.4.1	5445	-	-	-	1	perf record -F 999 -e cycles:u, not timed; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.perf-record.proc4-scheme-code	10.4.1	62.2	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-gc	10.4.1	26.9	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-alloc	10.4.1	1.0	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-intern	10.4.1	0.3	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-mutex	10.4.1	0.7	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-libc-other	10.4.1	2.3	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.perf-record.proc4-other	10.4.1	10.4	-	-	%	1	% of the run's cycles:u (perf report --sort dso,sym is weighted by cycles)
+profile.mem.seq-fast-rss	10.4.1	88.2	86.4	89.1	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.seq-fast-cpu	10.4.1	4.22	3.07	4.98	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.thr4-fast-rss	10.4.1	146.0	139.6	167.7	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.thr4-fast-cpu	10.4.1	6.49	5.71	8.02	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.proc4-fast-rss	10.4.1	55.6	55.5	55.8	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 227324 KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.proc4-fast-cpu	10.4.1	5.40	4.79	5.52	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-compute-1-fast-rss	10.4.1	47.1	47.0	47.1	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-compute-1-fast-cpu	10.4.1	0.38	0.34	0.42	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-compute-4-fast-rss	10.4.1	47.0	47.0	47.1	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-compute-4-fast-cpu	10.4.1	1.40	1.24	1.60	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-alloc-1-fast-rss	10.4.1	47.1	47.1	47.2	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-alloc-1-fast-cpu	10.4.1	0.38	0.30	0.43	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-alloc-4-fast-rss	10.4.1	47.0	46.6	47.2	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-alloc-4-fast-cpu	10.4.1	1.39	1.22	1.52	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-intern-1-fast-rss	10.4.1	47.0	47.0	47.1	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-intern-1-fast-cpu	10.4.1	0.46	0.39	0.50	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-intern-4-fast-rss	10.4.1	47.1	46.9	47.1	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.ctl-intern-4-fast-cpu	10.4.1	4.26	3.98	4.84	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.seq-slow-rss	10.4.1	88.4	86.0	89.0	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.seq-slow-cpu	10.4.1	5.45	4.90	6.16	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.thr4-slow-rss	10.4.1	152.0	141.6	160.0	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.thr4-slow-cpu	10.4.1	8.67	8.30	10.48	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.proc4-slow-rss	10.4.1	55.7	55.5	55.8	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 227348 KiB; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.proc4-slow-cpu	10.4.1	7.03	6.73	7.88	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-compute-1-slow-rss	10.4.1	47.1	47.0	47.1	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-compute-1-slow-cpu	10.4.1	0.51	0.50	0.53	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-compute-4-slow-rss	10.4.1	47.1	47.0	47.2	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-compute-4-slow-cpu	10.4.1	1.82	1.80	1.86	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-alloc-1-slow-rss	10.4.1	47.1	47.0	47.2	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-alloc-1-slow-cpu	10.4.1	0.48	0.45	0.49	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-alloc-4-slow-rss	10.4.1	47.1	47.0	47.2	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-alloc-4-slow-cpu	10.4.1	1.93	1.87	2.03	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-intern-1-slow-rss	10.4.1	47.1	47.1	47.2	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-intern-1-slow-cpu	10.4.1	0.58	0.53	0.60	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-intern-4-slow-rss	10.4.1	47.1	47.0	47.2	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.ctl-intern-4-slow-cpu	10.4.1	7.27	7.17	7.39	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.proc1-fast-rss	10.4.1	55.5	55.4	55.5	MiB	5	max RSS of the largest process (the group's %M); sum of all: median - KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.proc1-fast-cpu	10.4.1	0.83	0.81	1.07	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-seq-fast-rss	10.4.1	148.0	147.3	149.2	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-seq-fast-cpu	10.4.1	3.01	2.86	3.30	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-thr4-fast-rss	10.4.1	190.6	183.2	195.6	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-thr4-fast-cpu	10.4.1	5.35	4.98	5.57	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-proc4-fast-rss	10.4.1	120.4	120.2	120.6	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 491736 KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-proc4-fast-cpu	10.4.1	4.16	4.05	4.32	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-proc1-fast-rss	10.4.1	120.2	120.1	120.4	MiB	5	max RSS of the largest process (the group's %M); sum of all: median - KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t64-proc1-fast-cpu	10.4.1	0.76	0.73	0.78	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-seq-fast-rss	10.4.1	354.3	354.2	354.6	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-seq-fast-cpu	10.4.1	2.73	2.57	3.02	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-thr4-fast-rss	10.4.1	397.5	388.1	411.9	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-thr4-fast-cpu	10.4.1	4.44	4.25	5.24	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-proc4-fast-rss	10.4.1	320.2	320.1	321.9	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 1311204 KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-proc4-fast-cpu	10.4.1	4.02	3.89	4.76	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-seq-fast-rss	10.4.1	799.0	798.9	799.3	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-seq-fast-cpu	10.4.1	0.40	0.39	0.62	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-thr4-fast-rss	10.4.1	799.5	799.2	799.6	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-thr4-fast-cpu	10.4.1	0.48	0.46	0.83	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-proc4-fast-rss	10.4.1	215.6	215.4	215.8	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 881916 KiB; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.nogc-proc4-fast-cpu	10.4.1	0.66	0.61	1.00	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.own-thr4-fast-rss	10.4.1	149.6	149.3	152.3	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.own-thr4-fast-cpu	10.4.1	6.60	5.67	7.59	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.smp-seq-fast-rss	10.4.1	88.2	87.0	89.2	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.smp-seq-fast-cpu	10.4.1	4.14	3.25	4.73	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.smp-thr4-fast-rss	10.4.1	145.8	135.4	152.3	MiB	5	max RSS; pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.smp-thr4-fast-cpu	10.4.1	7.46	5.98	8.38	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 0 1 2 3 (PROFILE_PIN_FAST)
+profile.mem.t256-thr4-slow-rss	10.4.1	399.7	392.7	416.0	MiB	5	max RSS; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.t256-thr4-slow-cpu	10.4.1	6.30	6.02	7.05	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.t256-proc4-slow-rss	10.4.1	320.2	320.1	320.4	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 1310968 KiB; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.t256-proc4-slow-cpu	10.4.1	5.35	5.06	6.48	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.t64-proc4-slow-rss	10.4.1	120.6	120.1	121.0	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 491356 KiB; pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.t64-proc4-slow-cpu	10.4.1	5.63	5.36	6.10	s	5	user + sys of the whole process (sweepers too; groups: all children); pinned to 4 5 6 7 (PROFILE_PIN_SLOW)
+profile.mem.thr4-any-rss	10.4.1	149.3	143.6	161.1	MiB	5	max RSS; not pinned: core placement is a confound
+profile.mem.thr4-any-cpu	10.4.1	9.15	8.58	10.01	s	5	user + sys of the whole process (sweepers too; groups: all children); not pinned: core placement is a confound
+profile.mem.proc4-any-rss	10.4.1	54.8	54.4	55.5	MiB	5	max RSS of the largest process (the group's %M); sum of all: median 223312 KiB; not pinned: core placement is a confound
+profile.mem.proc4-any-cpu	10.4.1	5.82	5.00	7.52	s	5	user + sys of the whole process (sweepers too; groups: all children); not pinned: core placement is a confound
+profile.sched.hot-runs	10.4.1	61	-	-	-	185	counted runs with a unit over 5% run-queue wait (another process took the CPU)
+profile.runs-off-set	10.4.1	0	-	-	-	5	counted runs left out: a compile ended on a CPU outside the pin set
+profile.failed-runs	10.4.1	0	-	-	-	-	no run failed
+profile.long-failed	10.4.1	0	-	-	-	-	no PROFILE_LONG run failed (or none ran)
+profile.checks	10.4.1	pass	-	-	-	24364	every compile checked: (fE 7) of the new code (controls: a checksum)
+profile.conclusion	10.4.1	undecided	-	-	-	5	not a full run (61 counted runs with run-queue wait over 5% (load)); this run reads: placement; cause: core placement when not pinned (place.thr4-5c-share 100.0% against place.proc4-5c-share 38.1%, cpu.thr4-over-proc4-fast 0.86); excluded: core placement for the pinned gap (cpu.thr4-over-proc4-fast 0.86, cpu.thr4-over-proc4-fast-inproc 1.11); locks as the main cause (sched.thr4-fast-rest 8.3%, cpu.thr4-over-proc4-fast 0.86; gdb: 7.9% of worker samples wait on a mutex, callers S_get_more_room_help 6.7%, S_find_more_gc_room 1.2%, for the ~483 non-alloc futex calls per compile; perf-record.thr4-mutex 4.4% of cycles in lock code (an upper bound on their CPU)); memory and caches (perf.thr4-fast-ipc 2.165 against perf.proc4-fast-ipc 2.085); extra Scheme work on global state (sampler.max-shift 0.6 points, frame f); not established: the collections as the main cause (nogc.thr4-over-proc4 1.05, nogc.thr4-fast-busy 68.6%, sched.thr4-fast-stopped-other 39.9%, gc.thr4-stopped-share 53.3%, gc.thr4-over-proc4-trip8 1.11, gc.thr4-over-proc4-trip64 1.27, gc.thr4-over-proc4-trip256 1.02, gc.thr4-per-collection-real 1.35 ms against gc.seq-per-collection-real 1.09 ms, gdb.thr4-rendezvous-wait 46.2%, gdb.thr4-gc-collecting 14.2%, perf-record.thr4-gc 40.4% of cycles against perf-record.proc4-gc 26.9%); the allocation mutex (gdb.thr4-alloc-mutex-wait 7.9%, ctl.alloc-eff4-fast 0.69; excluded needs < 3% and >= 0.85); D39 stands: trip 256 MB: the slow pin does not agree (gc.thr4-over-proc4-trip256 1.02, gc.thr4-trip256-over-proc4-trip64 0.96, slow pin gc.thr4-over-proc4-trip256-slow 1.26, gc.thr4-trip256-over-proc4-trip64-slow 1.22)
+H	script	bench-check 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:35:45Z
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	cpu	0
+H	nproc	1
+H	load-start	5.66
+H	report	/home/lorenzo/Development/vhc/.worktrees/sandbox-run/report.txt
+H	load-end	3.66
+h5.ratio	10.4.1	0.63	0.61	0.70	x	5	plain / compile sum, min = best plain over worst compile; baseline 10.3.0 (D155, 2026-11-17): 0.89x, 0.053 s per 1000 lines
+h5.per-1000-lines	10.4.1	0.039	0.039	0.042	s	5	plain typed check, 13574 lines; baseline 10.3.0 (D155, 2026-11-17): 0.89x, 0.053 s per 1000 lines
+h5.plain	10.4.1	0.53	0.53	0.57	s	5	make check workload, wall
+h5.compile-sum	10.4.1	0.84	0.81	0.87	s	5	Chez compile of the same files
+h5.lines	10.4.1	13574	13574	13574	lines	5	units counted
+h5.threshold	10.4.1	under	-	-	-	5	D155: flag if ratio > 10 or > 2 s per 1000 lines
+H	script	build-time 10.4.1
+H	chez	10.4.1
+H	date	2026-11-20T13:36:22Z
+H	tarball	/home/lorenzo/Development/learning/scratch01/csv10.4.1.tar.gz
+H	jobs	24
+H	cpu	any
+H	load-start	3.66
+build.chez-install	10.4.1	123.44	123.44	123.44	s	1	wall of the whole installer, -j24, user 208.59 s, sys 6.53 s, max RSS 793728 KiB; the human's make by hand: 197.65 s wall, 196.03 s user (likely serial, make only, not comparable)
+build.chez-install-cpu	10.4.1	215.12	-	-	s	1	user + sys
+build.chez-install-inner	10.4.1	123	123	123	s	1	the installer's own count: from before the (file://) copy to the end of make install, whole s
+H	load-end	2.44 4.57 5.51
