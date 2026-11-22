@@ -1,0 +1,14 @@
+cabal-version: 3.0
+name:          b-monomorphic
+version:       0.1
+synopsis:      Group b workload: YCHR compiles, type-checks and runs CHR programs (P/S03.T06)
+license:       NONE
+build-type:    Simple
+
+executable b-monomorphic
+  main-is:          Main.hs
+  hs-source-dirs:   workload
+  build-depends:    base, text, ychr
+  default-language: GHC2021
+  default-extensions: OverloadedStrings, OverloadedRecordDot
+  ghc-options:      -Wall

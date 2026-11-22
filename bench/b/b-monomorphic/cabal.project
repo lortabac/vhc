@@ -1,0 +1,7 @@
+-- P/S03.T06: the YCHR library (spec §2.4, category 3, large monomorphic code).
+-- YCHR's own cabal.project (tests, -Werror, +examples) is not imported.
+packages: .
+          upstream/ychr/
+index-state: 2026-11-04T00:00:00Z
+tests: False
+benchmarks: False
