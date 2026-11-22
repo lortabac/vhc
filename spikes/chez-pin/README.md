@@ -70,7 +70,8 @@ exit 2 a bad setup (no `--optimize-level 3`, bad `MICRO_N` /
   2026-11 feasibility runs were pinned to CPU 2
   (`docs/feasibility-check.md`). This machine mixes core types, and in
   the T01 review CPU 2, 10 and 20 gave loop times up to about 2× apart
-  (under load). Whether the reference run pins is the human's call.
+  (under load). The reference run pinned (`MICRO_CPU=0`,
+  `THREADS_CPUS=0-3`; see *Pinning*).
 - `MICRO_N` (iterations, default 10⁸) and `MICRO_RUNS` (counted rounds,
   default 5) are for development only. The reference run uses the
   defaults.
@@ -204,7 +205,8 @@ style the times do not:
   0.63–0.65 against 0.52–0.53 ns over four runs), and the medians vary
   in sign. Not a measurable cost: the parent check stays "free in
   practice".
-- `update-on`: about 8.5 ns, close to the old 7.2 but about 18% higher,
+- `update-on`: about 8.5 ns in the sandbox (reference run: 7.8 ns on
+  10.4.1, 7.7 on 10.3.0), close to the old 7.2 but higher,
   while every other rebuilt row is faster than the old one. The old
   runs were on the same CPU model, so this is one more sign that the old
   script was different.
@@ -214,7 +216,8 @@ style the times do not:
   copy probe:
   0.068–0.073 / 0.078–0.095 / 0.104–0.106 / 0.170–0.204), against
   0.25 / 0.82 / 0.47 / 0.54 s in the same order. So the record wrapper
-  is cheaper than both mask checks, about 15–35% over a direct call.
+  is cheaper than both mask checks, about 15–35% over a direct call
+  in the sandbox runs (reference run: 14% on both versions).
   The old order had it slowest. This bench measures **only the call
   path**: the wrapper also costs one more object (16+ bytes) per
   function value or PAP, its allocation, and unwrapping at Scheme
@@ -231,8 +234,7 @@ The spec's "off" (3.6 ns) has two readings:
    `docs/feasibility-check.md` lists "update list, state test,
    blackholing" as separate costs. Both point to this reading.
 
-The differences, which are what T07 would quote for "update list +
-state test":
+The differences, for "update list + state test":
 
 - reading 2: on − claim = 3.2 ns (10.3.0) and 3.6 ns (10.4.1). That
   matches the old on − off of 3.6 ns, one more point for reading 2;
@@ -240,7 +242,7 @@ state test":
   `procedure?` test and a write barrier, which the sentence does not
   put on the update list.
 
-T07 must pick the reading that fits §8.2's sentence.
+T07 took reading 2 (§8.2: 4.5 → 7.8 ns, D182).
 
 What the old scripts probably were (we are not sure): top-level code.
 The `compat.*` rows test this, but they change two things at once:
@@ -471,12 +473,15 @@ What the old numbers measured is a guess in places:
   dev (maybe the heap compaction after the boot files). All are under
   the old 0.4 s and H10's 0.5 s, but dev and standalone differ.
 
+The outcome at full size is in `reference.tsv` (`pkg.*`, `start.*`,
+`size.*` rows, both versions) and in spec §9.1 and §14 item 1.
+
 ### Sandbox numbers
 
 2026-11-20, same machine as *Micro-benchmarks*, not pinned, load
 average 4–7 (other jobs). Small mode on both binaries and one 20 × 300
-run on 10.4.1; the full 200 × 300 run is the coordinator's. Relative
-only (D117).
+run on 10.4.1. Full-size numbers: `sandbox.tsv` (relative) and
+`reference.tsv` (the spec's, §9.1, §14 item 1). Relative only (D117).
 
 | Row | 4 × 10, 10.3.0 | 4 × 10, 10.4.1 | 20 × 300, 10.4.1 |
 |---|---|---|---|
@@ -671,7 +676,7 @@ l. 4582 are context: T04 reads these rows.
 ### The machine
 
 AMD Ryzen AI 9 HX 370: 12 cores, 4 Zen 5 and 8 Zen 5c, with SMT: 24
-hardware threads, not 24 cores (the spec's "24 cores" is fixed in T07).
+hardware threads, not 24 cores (the spec's "24 cores" was fixed by T07).
 The 4 threads of `thr4` can land on SMT siblings or on 5c cores.
 
 The sandbox hides `/sys`, so `lscpu -e` fails here. `/proc/cpuinfo`
@@ -681,8 +686,8 @@ at 2.35 GHz at most, so 0–3 are likely the Zen 5 cores. That is a
 guess from the current clocks. To check, on the host: `lscpu -e`
 (Zen 5 has the higher MAXMHZ, about 5.1 GHz against 3.3 GHz; the
 CORE column gives the siblings). Then `THREADS_CPUS=0-3` pins every
-child to 4 separate Zen 5 cores. It stays unset by default; whether
-the reference run pins is the human's call (with T01's question).
+child to 4 separate Zen 5 cores. It stays unset by default. The
+reference run pinned (`MICRO_CPU=0`, `THREADS_CPUS=0-3`; see *Pinning*).
 
 ### Reconstruction of the old numbers
 
@@ -720,11 +725,16 @@ full size (an extrapolation, not a measurement). If the ratios still
 do not match the old ones within the spread, that is a note here, not
 a stop (only T04 finding threads viable is a stop).
 
+Reference run (10.3.0, pinned 0-3): 2.70 / 1.65 / 2.58 / 1.40 / 1.36 /
+0.75 s; thr4 1.64× reproduced, trip64 1.84× ≈ 2.0×, proc4 1.99× not
+3.5× (pinned to 4 cores), trip-saving 4.4% not 13%. See spec §10.7.
+
 ### Sandbox numbers
 
 2026-11-20, same machine as *Micro-benchmarks*, not pinned, load
 average about 1.2–1.5. Small mode only (`COMPILES=2`, 5 counted
-rounds); the full run is the coordinator's. In small mode a process
+rounds). Full-size numbers: `sandbox.tsv` (relative) and
+`reference.tsv` (the spec's, §10.7). In small mode a process
 lives about 0.1–0.3 s, so the main values are mostly start-up and
 `/usr/bin/time`'s 10 ms step: the ratios mean little. Median (min–max
 where it matters). Relative only (D117).
@@ -861,7 +871,7 @@ cores (`-rqwait` note: 0 runs over 5%), `profile.runs-off-set` 0.
   whole-process CPU (`profile.mem.t256-thr4-fast-cpu`) quoted next to
   proc4's, and the thr4 collections in the trip256 row's note ≥ 30,
   so it is a GC-on result and not GC off again.
-- **Otherwise D39 stands.** The expected wording (T04a's data):
+- **Otherwise D39 stands.** The wording, when it stands:
   "cause: serialized stop-the-world collections of one shared nursery
   (rows `nogc.*`, `sched.thr4-*-stopped-other`, `gc.*-stopped-share`,
   `gc.thr4-over-proc4-trip{8,64,256}`)", with the ~1000 non-alloc
@@ -1033,8 +1043,8 @@ above it (`CONCLUDE` in `profile.sh`).
   and the collections the intern runs also have (`S_gc_par` CPU in the
   collecting thread). Compile shows the opposite: per-compile CPU in
   thr4 is about 0.9× proc4's under the same pin. That is what speaks
-  against the tc-mutex as the main cause. E3/E7 (T04b) still have to
-  name the lock behind compile's extra futex calls.
+  against the tc-mutex as the main cause. E3/E7 (T04b) then named the
+  lock: see *Conclusion* (gdb: the allocation mutex, no tc-mutex wait).
 - **E4, futex.** One run each of `seq`, `thr4`, `nogc-thr4`,
   `ctl-alloc-4`, `nogc-alloc-4` (alloc at the GC-off trip, at most 3
   pseudo-compiles) and `ctl-intern-4` under `strace -f -c -e
@@ -1287,9 +1297,12 @@ this sandbox, relative numbers only.
 
 ### Spec location → script → row
 
-Lines are those of `docs/spec.md` after T07's edits, on master
+Lines are those of `docs/spec.md` after T07's and the stage review's edits, on master
 `ffe53e4` (the stage file's numbers are from `07649e2`, before S02).
-D entries are amended by a new entry, D182, not edited (T07).
+D entries are amended by a new entry, D182, not edited (T07). The row
+tables above and the notes in the TSVs keep the stage file's numbers
+(master `07649e2`, before S02). `sandbox.tsv`'s `H commit 709fd55` is
+`88bddfc` before the rebase on `ffe53e4`.
 
 | Spec location | Script | Rows |
 |---|---|---|
@@ -1304,18 +1317,18 @@ D entries are amended by a new entry, D182, not edited (T07).
 | §8.10 table l. 4179 | `micro.sh` | `size.thunk-1fv/2fv/3fv`, `size.double`, `size.just`, `size.pair`, `size.tuple3` |
 | §9.1 `collect-trip-bytes` l. 4254 | `threads.sh` | `threads.trip-saving` |
 | §9.1 `#!` check l. 4276 | `package.sh` | `pkg.shebang`, `pkg.shebang-program` |
-| §9.1 packaging l. 4303–4309 | `package.sh` | `size.objects`, `pkg.concat`, `pkg.boot-file`, `pkg.embed`, `pkg.link`, `pkg.standalone` |
-| §10.7 table l. 4584–4593 | `threads.sh` | `threads.seq`, `thr4`, `seq-trip64`, `thr4-trip64`, `proc4`, `proc1` and the `threads.speedup-*` rows |
-| §10.7 profile (D119) l. 4597 | `profile.sh` (NEW only) | `profile.*`, `profile.conclusion` |
-| §11 `-threaded` row l. 4617 | `profile.sh` | `profile.conclusion` (and the `threads.*` rows) |
-| §12 req. 1 l. 4628 | `micro.sh` | `size.chr-term-cell` |
-| §13 S1 l. 4694 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
-| §14 item 1 l. 4708 | `package.sh` | `start.*`, `pkg.vfasl`, `size.vfasl-boot`, `size.objects` |
-| D39 l. 4945 | `threads.sh`, `profile.sh` | `threads.speedup-thr4`, `-thr4-trip64`, `-proc4`; `profile.conclusion` |
-| D64 l. 4970 | `package.sh` | `pkg.standalone`, `size.standalone`, `size.boot` |
-| D119 l. 5025 | `profile.sh` | `profile.*`, `profile.conclusion` |
-| D155 l. 5061 | `bench-check.sh` | `h5.*` (10.3.0 baseline is D155's own number, not measured again) |
-| D182 l. 5088 (new: amends D39, D64, D99, D119, D155) | all | `reference.tsv` |
+| §9.1 packaging l. 4303–4311 | `package.sh` | `size.objects`, `pkg.concat`, `pkg.boot-file`, `pkg.embed`, `pkg.link`, `pkg.standalone` |
+| §10.7 table l. 4586–4595 | `threads.sh` | `threads.seq`, `thr4`, `seq-trip64`, `thr4-trip64`, `proc4`, `proc1` and the `threads.speedup-*` rows |
+| §10.7 profile (D119) l. 4599 | `profile.sh` (NEW only) | `profile.*`, `profile.conclusion` |
+| §11 `-threaded` row l. 4619 | `profile.sh` | `profile.conclusion` (and the `threads.*` rows) |
+| §12 req. 1 l. 4630 | `micro.sh` | `size.chr-term-cell` |
+| §13 S1 l. 4696 | `bench-check.sh` | `h5.ratio`, `h5.per-1000-lines` |
+| §14 item 1 l. 4710 | `package.sh` | `start.*`, `pkg.vfasl`, `size.vfasl-boot`, `size.objects` |
+| D39 l. 4947 | `threads.sh`, `profile.sh` | `threads.speedup-thr4`, `-thr4-trip64`, `-proc4`; `profile.conclusion` |
+| D64 l. 4972 | `package.sh` | `pkg.standalone`, `size.standalone`, `size.boot` |
+| D119 l. 5027 | `profile.sh` | `profile.*`, `profile.conclusion` |
+| D155 l. 5063 | `bench-check.sh` | `h5.*` (10.3.0 baseline is D155's own number, not measured again) |
+| D182 l. 5090 (new: amends D39, D64, D99, D119, D155) | all | `reference.tsv` |
 | `docs/feasibility-check.md` | — | not redone (gap 10), dated note |
 
 Every location is covered by a script that runs on both binaries,
