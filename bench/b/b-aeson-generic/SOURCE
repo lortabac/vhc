@@ -8,6 +8,7 @@ cabal.project.freeze, args, expected/.
 Inputs: 12 JSON files from aeson 2.3.2.0's tarball (sha256 c30d187d60fb...3458,
 upstream.tsv, a FILES row): twitter1/10/20/50/100, jp10/50/100 (2011
 search API), github-issues, buffer-builder, geometry, example; ~564 kB.
+make bench-import GROUP=b unpacks them into upstream/aeson-2.3.2.0/.
 Not committed, not a package (aeson.cabal is not imported). Licence:
 BSD-3-Clause, as distributed with aeson (Copyright (c) 2011, MailRank,
 Inc. 2014-2026 Aeson project contributors). The exe reads them from
@@ -38,5 +39,6 @@ printed by aeson, and aeson's string escaping (raw UTF-8 for the jp files).
 It doesn't depend on KeyMap order (records, Data.Map and Metadata's one-key
 Value only). Change aeson/bytestring/time in the freeze: re-record expected/.
 build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and ways [StaticWay].
-Sandbox (2026-11-22, taskset -c 0, load avg ~2): compile_s 37.9 s,
-run_s 3.6 s (args 250); 6.6 s on CPU 4. RSS 19 MB.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 31.8 s, run_s 3.45 s (args 250); 6.6 s on
+CPU 4 (T09). RSS 19 MB.

@@ -10,8 +10,9 @@ Licence: BSD-3-Clause (2003-2025 Cabal Development Team).
 Inputs: the .cabal file (revision 0, from the tarball) of every package of
 the b-generic-aeson, b-servant, b-monomorphic and b-lens freezes with a
 cached tarball, plus alex, telegram-bot-api, diagrams-lib, diagrams-svg,
-Cabal and Cabal-syntax: 187 files, ~665 kB. Hackage rows with a FILES
-column, so the import checks each tarball's sha256. Not committed; each
+Cabal and Cabal-syntax: 187 files, ~665 kB. For Cabal and Cabal-syntax
+it reads the patched .cabal in upstream/ (rev 1 and rev 2 bounds).
+Hackage rows with a FILES column, so the import checks each tarball's sha256. Not committed; each
 file keeps its package's licence. The exe reads them from upstream/ at
 run time (cwd = this dir); a hand run must cd here.
 Ours, the repo's licence: b-modules.cabal, workload/Main.hs, cabal.project,
@@ -36,7 +37,8 @@ so many bounds miss. That's real flag search and real failures.
 args: R rounds.
 build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and
 ways [StaticWay] for both libs, and alex -g on Lexer.x.
-Sandbox (2026-11-22, taskset -c 0): compile_s 87.3 s, run_s 4.1 s
-(args 6); 6.7 s on CPU 4 (Zen 5c). RSS 29 MB.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 81.8 s, run_s 4.17 s (args 6); 6.7 s on
+CPU 4 (Zen 5c, T08). RSS 29 MB.
 The digest depends on Cabal's check messages and printer text: change
 upstream.tsv or the patches, re-record expected/.

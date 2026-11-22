@@ -1,5 +1,4 @@
 -- P/S03.T07: diagrams-lib and diagrams-svg (spec §2.4, category 4, lens).
--- No shared/executable-dynamic here: see SOURCE (TH, dyn way).
 packages: .
           upstream/diagrams-lib-1.6/
           upstream/diagrams-svg-1.5.1/

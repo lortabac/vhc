@@ -839,3 +839,67 @@
   (check-equal! "make bench-build GROUP=b, bad: status 2" 2 status)
   (check! "make bench-build GROUP=b, bad: message"
           (contains? err "/b/bad: no cabal.project")))
+
+;;; lint b: the pins and the rows only. No markers, no cabal.
+
+(setup! (string-append "rm -r " bok "/upstream"))
+(let-values ([(status out err) (stub-run b-env "lint b ok plain")])
+  (check-equal! "lint b, no marker: status 0" 0 status)
+  (check! "lint b: cabal not run" (null? (log-lines))))
+(let-values ([(status out err) (stub-run b-env "lint b")])
+  (check-equal! "lint b, bad there: status 2" 2 status)
+  (check! "lint b, bad there: message" (contains? err "/b/bad: no cabal.project")))
+(let-values ([(status out err) (stub-run b-env "lint group")])
+  (check-equal! "lint group: status 2" 2 status)
+  (check! "lint group: message" (contains? err "lint: group b only")))
+(put! (string-append bok "/upstream.tsv") "hackage foo 1.0 x\n")
+(let-values ([(status out err) (stub-run b-env "lint b ok")])
+  (check-equal! "lint b, bad row: status 2" 2 status)
+  (check! "lint b, bad row: message" (contains? err "upstream.tsv:1: unknown kind")))
+
+;; fetch checks the rows first: no cabal update, fetch or build for a
+;; bad row. Without the check, this hackage row with no tarball in the
+;; cache would give an update and a cabal fetch.
+(setup! (string-append "rm -rf " foo-cache))
+(put! (string-append bok "/upstream.tsv") "hackage\tfoo\t1.0\tzz\n")
+(let-values ([(status out err) (stub-run b-env "fetch b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch, bad row: status 1" 1 status)
+    (check! "b fetch, bad row: message" (contains? err "upstream.tsv:1: bad sha256: zz"))
+    (check-equal! "b fetch, bad row: no update, fetch or build" '() (calls))))
+(b-reset!)
+
+;;; fetch of a git row: a fake YCHR repo, no tarball, so no network.
+;;; The deps step is the stub's.
+
+(define gb (string-append work "/g-root/b"))
+(define gychr (string-append work "/g-ychr"))
+(define gygit
+  (string-append "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE"
+                 " GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git"
+                 " -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
+                 " -c init.defaultBranch=main -C " gychr))
+(put! (string-append gychr "/src/A.hs") "a1\n")
+(setup! (string-append gygit " init -q && " gygit " add -A && " gygit " commit -q -m c1"))
+(define gy1
+  (let-values ([(status out err) (run-capture (string-append gygit " rev-parse HEAD"))])
+    (substring out 0 40)))
+(put! (string-append gb "/index-state") (string-append bs "\n"))
+(put! (string-append gb "/g/SOURCE") "x\n")
+(put! (string-append gb "/g/cabal.project")
+      (string-append "packages: .\n          upstream/ychr/\nindex-state: " bs "\n"))
+(put! (string-append gb "/g/cabal.project.freeze") (freeze bt))
+(put! (string-append gb "/g/upstream.tsv") (string-append "git\tYCHR_DIR\t" gy1 "\tychr\n"))
+(let-values ([(status out err)
+              (stub-run (string-append b-env " BENCH_ROOT=" work "/g-root YCHR_DIR="
+                                       abs-work "/g-ychr")
+                        "fetch b g")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch git row: status 0" 0 status)
+    (unless (= 0 status) (printf "b fetch git row stderr:\n~a" err))
+    (check-equal! "b fetch git row: imported" "a1\n"
+                  (slurp-or-empty (string-append gb "/g/upstream/ychr/src/A.hs")))
+    (check! "b fetch git row: marker"
+            (file-exists? (string-append gb "/g/upstream/.import")))
+    (check! "b fetch git row: no update or cabal fetch"
+            (null? (append (cabal-calls "update") (cabal-calls "fetch"))))))

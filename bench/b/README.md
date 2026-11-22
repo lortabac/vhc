@@ -72,7 +72,11 @@ Tab separated, no header, one row per piece:
 A missing tarball, for a new
 project: the coordinator fetches it by hand,
 `env -u CABAL_CONFIG CABAL_DIR=<repo>/build/bench/cabal cabal fetch --no-dependencies <pkg>-<ver>`.
-Later, `make bench-fetch GROUP=b PROGS=<prog>` does it.
+Once the freeze is there, `make bench-fetch GROUP=b PROGS=<prog>` does it.
+
+Any edit of `tools/bench-import-b.sh`, even a comment, changes every
+marker's digest: re-import (`make bench-import GROUP=b`) and rebuild
+all of group b.
 
 ## The workload
 
@@ -126,7 +130,10 @@ its Setup writes nothing outside the build dir. Never run `cabal sdist`,
 2. `make bench-import GROUP=b PROGS=<prog>`. A missing tarball: the
    coordinator fetches it by hand (see upstream.tsv above).
 3. Write `cabal.project` and the workload.
-4. Make the freeze, as above.
+4. Make the freeze, as above. A new `BENCH_CABAL_DIR` has no index
+   yet: the coordinator runs
+   `env -u CABAL_CONFIG CABAL_DIR=<repo>/build/bench/cabal cabal update`
+   once first.
 5. The coordinator runs `make bench-fetch GROUP=b PROGS=<prog>` (the
    deps into the store).
 6. `make bench-build GROUP=b PROGS=<prog>`.

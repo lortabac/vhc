@@ -1,7 +1,8 @@
 b-mtl: spec §2.4 category 7 (S12, effect-polymorphic code). P/S03.T10.
 
 Upstream: megaparsec 9.7.1 (sha256 aadc0858cc42...0e00, upstream.tsv), local,
-build-type Simple, no TH. Hackage rev 0 = the tarball's .cabal (cmp), so
+build-type Simple, no TH. make bench-import GROUP=b unpacks it into
+upstream/megaparsec-9.7.1/. Hackage rev 0 = the tarball's .cabal (cmp), so
 no patch. Licence: BSD-2-Clause, as distributed with megaparsec
 (© 2015–present Megaparsec contributors, © 2007 Paolo Martini,
 © 1999–2000 Daan Leijen).
@@ -48,6 +49,6 @@ unknown calls to its continuations, stg_ap_ppppp), GC ~16%, text ~7%,
 megaparsec's own code ~6%, libc ~3%, ReadP (L.charLiteral's
 readLitChar) ~2.5%, Gen ~0.7%, unspecialised lang code ~0.3%,
 containers ~0.1%.
-Sandbox (2026-11-22, taskset -c 0, load avg < 1): compile_s 16.9 s
-(19.5 s in an earlier build), run_s 4.2 s (args 200 6); 6.9 s on CPU 4.
-RSS 15 MB.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 13.8 s, run_s 4.19 s (args 200 6); 6.9 s
+on CPU 4 (T10). RSS 15 MB.

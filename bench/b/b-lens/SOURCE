@@ -32,6 +32,6 @@ the same binary and input. Style is a HashMap: the freeze's hashable
 -random-initial-seed pins it. Change the freeze, re-record expected/.
 build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and
 ways [StaticWay,DynWay] (diagrams-lib), [StaticWay] (diagrams-svg).
-Sandbox (2026-11-22, taskset -c 0): compile_s 25.2 s, run_s 4.4 s
-(args 20 300); 7.4 s pinned on CPU 4 (Zen 5c); the unpinned R row
-said 6.9 s. RSS 53 MB.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 19.8 s, run_s 4.48 s (args 20 300); 7.4 s
+pinned on CPU 4 (Zen 5c, T07). RSS 53 MB.

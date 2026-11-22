@@ -653,6 +653,21 @@
 (setup! (string-append "rm " bb "/p1/upstream && mv " bb "/p1/real " bb "/p1/upstream"))
 (b-check! "b, back" "check b" 0 "")
 
+;;; lint b: the row check only. No cache, no YCHR_DIR, writes nothing.
+
+(let ([before (b-marks)])
+  (let-values ([(status out err)
+                (bench-import-b "BENCH_CABAL_DIR=/nonexistent YCHR_DIR=/nonexistent"
+                                "lint b p1 p2 p3")])
+    (check-equal! "lint b p1 p2 p3: status 0" 0 status)
+    (check-equal! "lint b p1 p2 p3: quiet" "" (string-append out err))
+    (check-equal! "lint b: markers kept" before (b-marks))))
+(let-values ([(status out err) (bench-import-b "" "lint b")])
+  (check-equal! "lint b, no PROG: status 2" 2 status))
+(let-values ([(status out err) (bench-import-b "" "lint b zz")])
+  (check-equal! "lint b zz: status 2" 2 status)
+  (check! "lint b zz: message" (contains? err "no program b/zz")))
+
 ;;; Group b failures: exit 2, the message, every upstream/ as it was.
 
 (put! (string-append bb "/p1/upstream/sentinel") "s\n")
@@ -718,10 +733,18 @@
         (not (or (file-exists? (string-append bw "-build/import-b/p1/new/evil"))
                  (file-exists? (string-append bw "-build/import-b/p1/evil")))))
 
-;; Each bad p2 row and its message.
+;; Each bad p2 row and its message. lint gives the row check's
+;; messages too, and passes rows that only the unpack refuses.
 (for-each
  (lambda (row+msg)
    (p2! (car row+msg))
+   (let-values ([(status out err) (bench-import-b "" "lint b p2")])
+     (if (starts-with? (cadr row+msg) "upstream.tsv")
+         (begin
+           (check-equal! (string-append "lint " (cadr row+msg) ": status 2") 2 status)
+           (check! (string-append "lint " (cadr row+msg) ": message")
+                   (contains? err (cadr row+msg))))
+         (check-equal! "lint, row ok, unpack refuses: status 0" 0 status)))
    (b-fails! (cadr row+msg) "" (cadr row+msg)))
  (list (list (string-append "index\tbar\t2.0\t" bar-sha "\n") "upstream.tsv:1: unknown kind: index")
        (list "hackage\tbar\t2.0\n" "upstream.tsv:1: want 4 or 5 tab-separated fields")

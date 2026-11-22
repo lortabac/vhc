@@ -1,7 +1,7 @@
 #!/bin/sh
 # The benchmark suite's dispatcher (bench/README.md, spec §2.4).
 # Usage: bench-suite.sh VERB GROUP [PROG...]
-#   VERB   list fetch build run record step0 report
+#   VERB   list fetch build run record step0 report lint
 #   GROUP  a dir under bench/ (a, b, c, smoke); all: report only
 #   PROG   programs of the group (default: all, in C name order). Each
 #          arg is split on white space (make passes PROGS as one arg).
@@ -32,6 +32,8 @@
 #   BENCH_ROOT        the dir that holds the groups (bench). For tests
 #                     only. Not BENCH_DIR: bench-check uses that name.
 #   BENCH_BUILD_DIR   where builds go (build/bench). For tests only.
+#   YCHR_DIR          the YCHR clone, for fetch's import of git rows
+#                     (bench-import-b.sh)
 # A program dir with cabal.project is a cabal project (group B): its
 # workload is the executable named like the program.
 # fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
@@ -42,6 +44,8 @@
 # Group b (fetch, build, run, record): check_b first, exit 2 if a pin
 # is wrong (bench/README.md, "Group B"). fetch also gets the upstream
 # tarballs and imports them.
+# lint b [PROG...]: check_b's pins and the upstream.tsv rows only (no
+# markers, no cabal, no network), then exit. For tests.
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -60,7 +64,7 @@ verb=$1
 group=$2
 shift 2
 case $verb in
-  list|fetch|build|run|record|step0|report) ;;
+  list|fetch|build|run|record|step0|report|lint) ;;
   *) die "unknown verb: $verb" ;;
 esac
 # fetch is the only step that uses the network.
@@ -83,6 +87,7 @@ case $group in
   out|cabal|obj|results|nofib|import) die "$group is not a group name" ;;
 esac
 [ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
+[ "$verb" != lint ] || [ "$group" = b ] || die "lint: group b only"
 
 BENCH_ROOT=${BENCH_ROOT:-bench}
 BENCH_HC=${BENCH_HC:-${GHC:-ghc}}
@@ -278,7 +283,8 @@ epoch() {
 # wrote: cabal uses T (the freeze is read after cabal.project), so T
 # must be at most S and less than a day before it (else the freeze is
 # from another S). No cabal.project.local: it is read after the freeze.
-# Then the upstream/ markers (not for fetch: it imports).
+# Then the upstream/ markers (not for fetch: it imports; lint: only
+# the upstream.tsv rows).
 check_b() {
   isf=$BENCH_ROOT/b/index-state
   pin_s=
@@ -309,10 +315,14 @@ check_b() {
  most $pin_s and less than a day before it: run cabal freeze again"
     }
   done
-  [ "$verb" = fetch ] || BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check b $progs ||
-    exit 2
+  case $verb in
+    fetch) ;;
+    lint) BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" lint $progs || exit 2 ;;
+    *) BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check b $progs || exit 2 ;;
+  esac
 }
 [ "$group" != b ] || check_b
+[ "$verb" != lint ] || exit 0
 
 # b_pins: group b, $pdir's pins for the I rows: pin_s (check_b),
 # pin_t (the freeze's T), pin_up (pkg-ver per hackage row,
@@ -681,10 +691,13 @@ cabal_fetch() {
      $BENCH_TIMEOUT_CMD "$BENCH_FETCH_TIMEOUT" "$cabal" fetch --no-dependencies "$@")
 }
 
-# fetch_upstream: group b. cabal fetch of each hackage row's tarball
-# that is not in the cache, then the import if the marker is missing
-# or stale. The deps step needs upstream/: its dirs are in packages:.
+# fetch_upstream: group b. The row check first (no network for a bad
+# row), then cabal fetch of each hackage row's tarball that is not in
+# the cache, then the import if the marker is missing or stale. The
+# deps step needs upstream/: its dirs are in packages:.
 fetch_upstream() {
+  BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" lint "$prog" ||
+    { fail "$prog" "bad upstream.tsv"; return 1; }
   missing=
   while IFS=$tab read -r kind pk v rest; do
     [ "$kind" = hackage ] || continue
@@ -697,7 +710,8 @@ fetch_upstream() {
   fi
   BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" check "$prog" 2> /dev/null && return 0
   fetch_step import env BENCH_ROOT="$BENCH_ROOT" BENCH_BUILD_DIR="$BENCH_BUILD_DIR" \
-    BENCH_CABAL_DIR="$BENCH_CABAL_DIR" sh "$here/bench-import.sh" import b "$prog"
+    BENCH_CABAL_DIR="$BENCH_CABAL_DIR" YCHR_DIR="${YCHR_DIR-}" \
+    sh "$here/bench-import.sh" import b "$prog"
 }
 
 # do_fetch PROG: a cabal project's dependencies into the store. If the

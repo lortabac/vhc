@@ -4,7 +4,8 @@ Upstream: vector 0.13.2.0 (sha256 28f203c786cb...c423, upstream.tsv), a
 FILES row: LICENSE and 11 benchlib modules, 275 lines (Algo: AwShCC,
 HybCC, ListRank, Rootfix, Leaffix, Quickhull, Spectral, Tridiag,
 FindIndexR, MutableSet; TestData.ParenTree), compiled unchanged as our
-exe's other-modules via hs-source-dirs. NextPermutation, TestData.Graph
+exe's other-modules via hs-source-dirs. make bench-import GROUP=b
+unpacks them into upstream/vector-0.13.2.0/. NextPermutation, TestData.Graph
 and Tasty are left out: they need random/tasty. Licence: BSD-3-Clause
 (© 2008-2012 Roman Leshchinskiy; 2020-2022 Alexey Kuleshevich, Aleksey
 Khudyakov, Andrew Lelechenko).
@@ -81,5 +82,6 @@ nearest nm symbol: AwShCC 52.7%, ListRank 11.0%, Quickhull 5.1%, HybCC
 Spectral 0.1% (kernels ~76%); GC 11.7%, gen/ 4.4%, Main (checks) 1.8%,
 base 1.7%, libc 2.1%, RTS 1.1%, ParenTree 0.7%. AwShCC is half the run:
 that is upstream's kernel (about 5 KB allocated per edge at -O1), kept.
-Sandbox (2026-11-22, taskset -c 0, load avg < 1): compile_s 9.6 s,
-run_s 3.9 s (args 1000000 4); 6.2 s on CPU 4. RSS 306 MB.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 6.0 s, run_s 3.88 s (args 1000000 4);
+6.2 s on CPU 4 (T11). RSS 306 MB.

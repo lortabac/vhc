@@ -61,7 +61,7 @@ and `run` are not program names.
 
 | Target | What |
 |---|---|
-| `bench-fetch` | group b, a program with `upstream.tsv`: first `cabal fetch --no-dependencies` of each upstream tarball that is not in the cache, then `bench-import` if the marker is missing or stale. Then, for each cabal project whose deps step fails offline: `cabal update`, then its dependencies into the store (see "How a program is built and run"). The only step that uses the network: the coordinator runs it, never an agent. It refuses with `BENCH_OFFLINE=1`. A `ghc --make` program has nothing to fetch |
+| `bench-fetch` | group b, a program with `upstream.tsv`: first the row check of `upstream.tsv`, then `cabal fetch --no-dependencies` of each upstream tarball that is not in the cache, then `bench-import` if the marker is missing or stale. Then, for each cabal project whose deps step fails offline: `cabal update`, then its dependencies into the store (see "How a program is built and run"). The only step that uses the network: the coordinator runs it, never an agent. It refuses with `BENCH_OFFLINE=1`. A `ghc --make` program has nothing to fetch |
 | `bench-build` | removes the program's TSV files, builds it from clean `BENCH_BUILD_RUNS` times, prints a `B` row |
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok` |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/`. Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
@@ -72,8 +72,10 @@ and `run` are not program names.
 Each is `sh tools/bench-suite.sh VERB GROUP [PROG...]`, VERB the
 target without `bench-`, except `bench-import` (`sh tools/bench-import.sh
 import GROUP [PROG...]`). `sh tools/bench-suite.sh list GROUP` prints
-the programs. `GROUP` is needed. `PROGS` defaults to the whole group,
-in name order; a name not in the group, or given twice, is an error. A group with no
+the programs. `sh tools/bench-suite.sh lint b [PROG...]` checks group
+b's pins and `upstream.tsv` rows only (no markers, no cabal); `make
+test` runs it on the real bench/b. `GROUP` is needed. `PROGS`
+defaults to the whole group, in name order; a name not in the group, or given twice, is an error. A group with no
 programs (`GROUP=none`: there is no `bench/none`) says "no programs"
 and exits 0. Exit 0: all ok; 1: a program failed (build error, wrong
 output, timeout); 2: usage or setup error.

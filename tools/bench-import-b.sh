@@ -2,12 +2,14 @@
 # Group B's upstream code (D183): unpacks the pieces that
 # bench/b/PROG/upstream.tsv pins into bench/b/PROG/upstream/. No
 # network, no GHC. bench-import.sh calls it for group b.
-# Usage: bench-import-b.sh import|check [PROG...] | digest PROG
+# Usage: bench-import-b.sh import|check [PROG...] | digest PROG | lint PROG...
 #   import   no PROG: every bench/b/*/ with an upstream.tsv
 #   digest   the digest that bench/b/PROG/upstream/.import must have
 #   check    for bench-suite.sh: exit 2 with a hint if a PROG (no PROG:
 #            every dir) with upstream.tsv has no marker or a stale one.
 #            Writes nothing
+#   lint     the import's row check of each PROG's upstream.tsv (none:
+#            ok). No unpack, no cache, writes nothing
 # upstream.tsv and patches/: the format is in bench/b/README.md.
 # Environment:
 #   BENCH_CABAL_DIR  the cabal dir with packages/ (build/bench/cabal)
@@ -57,7 +59,43 @@ digest_of() {
   } | LC_ALL=C sort | sha256sum | cut -d ' ' -f 1
 }
 
-usage="usage: bench-import.sh import|check b [PROG...] | digest b PROG"
+# lint_tsv FILE SHOWN: the rows of upstream.tsv FILE, SHOWN in the
+# messages. read skips a last line with no newline: refuse it.
+lint_tsv() {
+  [ -z "$(tail -c 1 "$1")" ] || die "$2: no final newline"
+  awk -F '\t' -v f="$2" '
+    function bad(msg) { print f ":" NR ": " msg; err = 1 }
+    $1 != "hackage" && $1 != "git" { bad("unknown kind: " $1); next }
+    NF < 4 || NF > 5 { bad("want 4 or 5 tab-separated fields"); next }
+    $1 == "hackage" {
+      if ($2 !~ /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/) bad("bad package: " $2)
+      if ($3 !~ /^[0-9]+(\.[0-9]+)*$/) bad("bad version: " $3)
+      if ($4 !~ /^[0-9a-f]+$/ || length($4) != 64) bad("bad sha256: " $4)
+      t = $2 "-" $3
+    }
+    $1 == "git" {
+      if ($2 != "YCHR_DIR") bad("git source: want YCHR_DIR, got " $2)
+      if ($3 !~ /^[0-9a-f]+$/ || length($3) != 40) bad("bad commit: " $3)
+      if ($4 !~ /^[a-z0-9][a-z0-9-]*$/) bad("bad name: " $4)
+      t = $4
+    }
+    NF == 5 && $5 != "-" {
+      n = split($5, fs, ",")
+      if (n == 0) bad("files: empty")
+      for (i = 1; i <= n; i++) {
+        if (fs[i] !~ /^[A-Za-z0-9._+-]+(\/[A-Za-z0-9._+-]+)*$/ ||
+            ("/" fs[i] "/") ~ /\/\.\.?\//) bad("files: bad path: " fs[i])
+      }
+    }
+    {
+      if (t in seen) bad("given twice: " t)
+      seen[t]
+    }
+    END { if (!err && NR == 0) bad("no rows"); exit err }
+  ' "$1" >&2 || die "bad upstream.tsv"
+}
+
+usage="usage: bench-import.sh import|check b [PROG...] | digest b PROG | lint b PROG..."
 [ $# -ge 1 ] || die "$usage"
 verb=$1
 shift
@@ -82,6 +120,16 @@ case $verb in
         die "$u/.import is missing: make bench-import GROUP=b"
       [ "$(sed -n 's/^digest //p' "$u/.import")" = "$(digest_of "$b/$p")" ] ||
         die "$u is stale: make bench-import GROUP=b"
+    done
+    exit 0 ;;
+  lint)
+    [ $# -ge 1 ] || die "$usage"
+    for p; do
+      case $p in
+        ''|*[!A-Za-z0-9_-]*) die "bad program name b/$p" ;;
+      esac
+      [ -d "$b/$p" ] || die "no program b/$p"
+      [ ! -f "$b/$p/upstream.tsv" ] || lint_tsv "$b/$p/upstream.tsv" "$b/$p/upstream.tsv"
     done
     exit 0 ;;
   import) ;;
@@ -188,39 +236,7 @@ for p in $list; do
     die "cannot copy $b/$p/patches"
   dg=$(digest_of "$in")
 
-  # The rows. read skips a last line with no newline: refuse it.
-  f=$b/$p/upstream.tsv
-  [ -z "$(tail -c 1 "$f")" ] || die "$f: no final newline"
-  awk -F '\t' -v f="$f" '
-    function bad(msg) { print f ":" NR ": " msg; err = 1 }
-    $1 != "hackage" && $1 != "git" { bad("unknown kind: " $1); next }
-    NF < 4 || NF > 5 { bad("want 4 or 5 tab-separated fields"); next }
-    $1 == "hackage" {
-      if ($2 !~ /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/) bad("bad package: " $2)
-      if ($3 !~ /^[0-9]+(\.[0-9]+)*$/) bad("bad version: " $3)
-      if ($4 !~ /^[0-9a-f]+$/ || length($4) != 64) bad("bad sha256: " $4)
-      t = $2 "-" $3
-    }
-    $1 == "git" {
-      if ($2 != "YCHR_DIR") bad("git source: want YCHR_DIR, got " $2)
-      if ($3 !~ /^[0-9a-f]+$/ || length($3) != 40) bad("bad commit: " $3)
-      if ($4 !~ /^[a-z0-9][a-z0-9-]*$/) bad("bad name: " $4)
-      t = $4
-    }
-    NF == 5 && $5 != "-" {
-      n = split($5, fs, ",")
-      if (n == 0) bad("files: empty")
-      for (i = 1; i <= n; i++) {
-        if (fs[i] !~ /^[A-Za-z0-9._+-]+(\/[A-Za-z0-9._+-]+)*$/ ||
-            ("/" fs[i] "/") ~ /\/\.\.?\//) bad("files: bad path: " fs[i])
-      }
-    }
-    {
-      if (t in seen) bad("given twice: " t)
-      seen[t]
-    }
-    END { if (!err && NR == 0) bad("no rows"); exit err }
-  ' "$in/upstream.tsv" > "$s/err" || { cat "$s/err" >&2; die "bad upstream.tsv"; }
+  lint_tsv "$in/upstream.tsv" "$b/$p/upstream.tsv"
 
   targets=
   while IFS=$tab read -r kind x v y files; do

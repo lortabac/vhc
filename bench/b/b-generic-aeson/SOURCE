@@ -23,4 +23,6 @@ depends on the freeze's aeson +ordered-keymap and hashable
 -random-initial-seed (key order): change them, re-record expected/.
 build.log has no GHC command lines (cabal's default verbosity); a
 hand -v2 build shows -O ... -O1 and ways [StaticWay,DynWay].
-Sandbox (2026-11-22): compile_s 216.8 s, run_s 3.7 s (args 12 2000).
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 194.7 s, run_s 2.48 s (args 12 2000).
+RSS 70 MB.

@@ -30,5 +30,6 @@ The digest depends on the freeze's aeson +ordered-keymap and hashable
 servant, aeson and http-api-data error texts: change the freeze, re-record expected/.
 build.log has no GHC command lines; a hand -v2 build shows -O ... -O1
 and ways [StaticWay].
-Sandbox (2026-11-22): compile_s 27.2 s, run_s 5.6 s (args 60 10000;
-the machine was loaded, load avg ~30; quiet runs were about 2-3.5 s).
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 8.8 s, run_s 2.67 s (args 60 10000).
+RSS 23 MB.
