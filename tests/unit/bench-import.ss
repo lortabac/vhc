@@ -627,6 +627,32 @@
   (check! "b p3: skipped" (contains? err "b/p3: no upstream.tsv, skipped"))
   (check! "b p3: 0 projects" (contains? out "b: 0 projects")))
 
+;;; check b: the markers, for bench-suite.sh. It never writes.
+
+(define (b-marks)
+  (string-append (b-file "p1/upstream/.import") (b-file "p2/upstream/.import")))
+(define (b-check! what args want msg)
+  (let ([before (b-marks)])
+    (let-values ([(status out err) (bench-import-b "" args)])
+      (check-equal! (string-append "check " what ": status") want status)
+      (check! (string-append "check " what ": message") (contains? err msg))
+      (check-equal! (string-append "check " what ": markers kept") before (b-marks)))))
+(b-check! "b" "check b" 0 "")
+(b-check! "b p2" "check b p2" 0 "")
+(b-check! "b p3" "check b p3" 0 "")
+(put! (string-append bb "/p1/upstream.tsv") (string-append p1-tsv "\n"))
+(b-check! "b, p1 stale" "check b" 2 "b/p1/upstream is stale: make bench-import GROUP=b")
+(b-check! "b p2, p1 stale" "check b p2" 0 "")
+(b-reset!)
+(setup! (string-append "mv " bb "/p1/upstream/.import " bw "-marker"))
+(b-check! "b, no marker" "check b" 2
+          "b/p1/upstream/.import is missing: make bench-import GROUP=b")
+(setup! (string-append "mv " bw "-marker " bb "/p1/upstream/.import"))
+(setup! (string-append "mv " bb "/p1/upstream " bb "/p1/real && ln -s real " bb "/p1/upstream"))
+(b-check! "b, symlink" "check b" 2 "upstream/.import is missing")
+(setup! (string-append "rm " bb "/p1/upstream && mv " bb "/p1/real " bb "/p1/upstream"))
+(b-check! "b, back" "check b" 0 "")
+
 ;;; Group b failures: exit 2, the message, every upstream/ as it was.
 
 (put! (string-append bb "/p1/upstream/sentinel") "s\n")

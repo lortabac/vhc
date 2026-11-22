@@ -2,18 +2,13 @@
 # Group B's upstream code (D183): unpacks the pieces that
 # bench/b/PROG/upstream.tsv pins into bench/b/PROG/upstream/. No
 # network, no GHC. bench-import.sh calls it for group b.
-# Usage: bench-import-b.sh import [PROG...] | digest PROG
+# Usage: bench-import-b.sh import|check [PROG...] | digest PROG
 #   import   no PROG: every bench/b/*/ with an upstream.tsv
 #   digest   the digest that bench/b/PROG/upstream/.import must have
-# upstream.tsv: tab separated, no header, one row per piece:
-#   hackage PKG VER SHA256 [FILES]    the .tar.gz in BENCH_CABAL_DIR's
-#                                     cache, into upstream/PKG-VER/
-#   git YCHR_DIR COMMIT NAME [FILES]  git archive of COMMIT from the
-#                                     clone in YCHR_DIR, into upstream/NAME/
-# FILES: - or missing is the whole piece. Else paths split by commas,
-# relative to the piece's top dir. A dir is taken whole. No globs.
-# patches/T.patch (T: a row's PKG-VER or NAME) is applied in
-# upstream/T with git apply -p1, as group a does.
+#   check    for bench-suite.sh: exit 2 with a hint if a PROG (no PROG:
+#            every dir) with upstream.tsv has no marker or a stale one.
+#            Writes nothing
+# upstream.tsv and patches/: the format is in bench/b/README.md.
 # Environment:
 #   BENCH_CABAL_DIR  the cabal dir with packages/ (build/bench/cabal)
 #   YCHR_DIR         the YCHR clone, for git rows. Read with git only.
@@ -62,7 +57,7 @@ digest_of() {
   } | LC_ALL=C sort | sha256sum | cut -d ' ' -f 1
 }
 
-usage="usage: bench-import.sh import b [PROG...] | digest b PROG"
+usage="usage: bench-import.sh import|check b [PROG...] | digest b PROG"
 [ $# -ge 1 ] || die "$usage"
 verb=$1
 shift
@@ -71,6 +66,23 @@ case $verb in
     [ $# -eq 1 ] || die "$usage"
     [ -f "$b/$1/upstream.tsv" ] || die "no $b/$1/upstream.tsv"
     digest_of "$b/$1"
+    exit 0 ;;
+  check)
+    if [ $# -eq 0 ]; then
+      set +f
+      for d in "$b"/*/; do
+        [ ! -d "$d" ] || set -- "$@" "$(basename "$d")"
+      done
+      set -f
+    fi
+    for p; do
+      [ -f "$b/$p/upstream.tsv" ] || continue
+      u=$b/$p/upstream
+      [ ! -L "$u" ] && [ -f "$u/.import" ] ||
+        die "$u/.import is missing: make bench-import GROUP=b"
+      [ "$(sed -n 's/^digest //p' "$u/.import")" = "$(digest_of "$b/$p")" ] ||
+        die "$u is stale: make bench-import GROUP=b"
+    done
     exit 0 ;;
   import) ;;
   *) die "$usage" ;;

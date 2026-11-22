@@ -211,7 +211,9 @@
 ;; makes an executable in the build dir, and list-bin prints it. The
 ;; env asks for failures: STUB_DEPS=fail (the offline deps step fails)
 ;; or sleep (it hangs), STUB_GROW (a build adds to the store),
-;; STUB_OUTSIDE (list-bin prints a path outside the build dir).
+;; STUB_OUTSIDE (list-bin prints a path outside the build dir). fetch
+;; copies each PKG-VER's tarball from STUB_TARS into the cache, unless
+;; STUB_FETCH=none. The deps step logs if upstream/foo-1.0 is there.
 (define cabal-log (string-append work "/cabal.log"))
 (define stub (string-append (current-directory) "/" work "/stub-cabal"))
 (define abs-work (string-append (current-directory) "/" work))
@@ -241,6 +243,7 @@
       "    else echo \"$bd/x/exe\"; fi ;;\n"
       "  build)\n"
       "    if [ -n \"$deps\" ]; then\n"
+      "      [ ! -d upstream/foo-1.0 ] || echo \"deps with upstream/foo-1.0\" >> " abs-work "/cabal.log\n"
       "      if [ -n \"$offline\" ]; then\n"
       "        case ${STUB_DEPS-} in\n"
       "          fail) exit 1 ;;\n"
@@ -251,6 +254,14 @@
       "      mkdir -p \"$bd/x\" && cp /bin/true \"$bd/x/exe\" || exit 1\n"
       "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
       "    fi ;;\n"
+      "  fetch)\n"
+      "    [ \"${STUB_FETCH-}\" != none ] || exit 0\n"
+      "    shift\n"
+      "    for a; do\n"
+      "      case $a in -*) continue ;; esac\n"
+      "      c=$CABAL_DIR/packages/hackage.haskell.org/${a%-*}/${a##*-}\n"
+      "      mkdir -p \"$c\" && cp \"$STUB_TARS/$a.tar.gz\" \"$c/\" || exit 1\n"
+      "    done ;;\n"
       "esac\n"
       "exit 0\n")))
   'replace)
@@ -493,3 +504,260 @@
 (let-values ([(status out err) (make "bench-build GROUP=group PROGS='p*'")])
   (check-equal! "make PROGS with a glob: status 2" 2 status)
   (check! "make PROGS with a glob: message" (contains? err "bad program name")))
+
+;;; Group b: the pins (check_b), the markers, the I rows, the upstream
+;;; fetch. b/ok has upstream foo-1.0, b/plain has none, b/bad has no
+;;; cabal.project.
+
+(define bdir (string-append work "/b"))
+(define bok (string-append bdir "/ok"))
+(define b-tars (string-append abs-work "/b-tars"))
+(define foo-cache (string-append work "/cabal/packages/hackage.haskell.org/foo/1.0"))
+(define bs "2026-11-04T00:00:00Z")
+(define bt "2026-11-03T23:49:00Z")
+
+;; Writes text to path, making its dir.
+(define (put! path text)
+  (setup! (string-append "mkdir -p $(dirname " path ")"))
+  (call-with-output-file path (lambda (p) (put-string p text)) 'replace))
+
+(setup! (string-append "mkdir -p " work "/b-src/foo-1.0 " b-tars
+                       " && echo 'name: foo' > " work "/b-src/foo-1.0/foo.cabal"
+                       " && tar -czf " b-tars "/foo-1.0.tar.gz -C " work "/b-src foo-1.0"))
+(define foo-sha
+  (let-values ([(status out err)
+                (run-capture (string-append "sha256sum " b-tars "/foo-1.0.tar.gz"))])
+    (substring out 0 64)))
+(define ok-tsv (string-append "hackage\tfoo\t1.0\t" foo-sha "\n"))
+(define project
+  (string-append "packages: .\n          upstream/foo-1.0/\nindex-state: " bs
+                 "\ntests: False\n"))
+(define (freeze t)
+  (string-append "constraints: any.base ==4.22.0.0\nindex-state: hackage.haskell.org "
+                 t "\n"))
+(define benv (string-append root " BENCH_BUILD_DIR=" work "/build BENCH_CABAL_DIR="
+                            work "/cabal"))
+
+;; The good b group, ok imported, foo in the cache.
+(define (b-reset!)
+  (setup! (string-append "rm -rf " bok "/upstream " bok "/cabal.project.local"
+                         " && mkdir -p " foo-cache " " bdir "/bad"
+                         " && cp " b-tars "/foo-1.0.tar.gz " foo-cache))
+  (put! (string-append bdir "/index-state") (string-append bs "\n"))
+  (for-each (lambda (p)
+              (put! (string-append bdir "/" p "/SOURCE") "x\n")
+              (put! (string-append bdir "/" p "/args") "norm\n")
+              (put! (string-append bdir "/" p "/cabal.project") project)
+              (put! (string-append bdir "/" p "/cabal.project.freeze") (freeze bt)))
+            '("ok" "plain"))
+  (put! (string-append bdir "/bad/SOURCE") "x\n")
+  (put! (string-append bok "/upstream.tsv") ok-tsv)
+  (let-values ([(status out err)
+                (run-capture (string-append bench-clean-env " " benv
+                                            " sh tools/bench-import.sh import b ok"))])
+    (check-equal! "b setup: import" 0 status)))
+(b-reset!)
+
+(define (b-digest)
+  (let-values ([(status out err)
+                (run-capture (string-append bench-clean-env " " root
+                                            " sh tools/bench-import.sh digest b ok"))])
+    out))
+(define (marker) (slurp-or-empty (string-append bok "/upstream/.import")))
+(define ok-tsv5 (string-append "hackage\tfoo\t1.0\t" foo-sha "\t-\n"))
+(define b-env (string-append "GHC=/bin/true STUB_TARS=" b-tars))
+
+;; build: the I rows.
+(let-values ([(status out err) (stub-run (string-append b-env " BENCH_BUILD_RUNS=1")
+                                         "build b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b build: status 0" 0 status)
+    (unless (= 0 status) (printf "b build stderr:\n~a" err))
+    (check-equal! "b build: a B row" 9 (length (b-fields out)))
+    (let ([tsv (slurp-or-empty (string-append work "/build/b/ok/build.tsv"))])
+      (check! "b build: I index_state" (contains? tsv (string-append "\tindex_state\t" bs "\n")))
+      (check! "b build: I freeze_index_state"
+              (contains? tsv (string-append "\tfreeze_index_state\t" bt "\n")))
+      (check! "b build: I upstream" (contains? tsv "\tupstream\tfoo-1.0\n"))
+      (check! "b build: I upstream_digest"
+              (contains? tsv (string-append "\tupstream_digest\t" (b-digest)))))))
+
+;; run: a build with other pins is refused. Each entry: what, then a
+;; setup command (on a good build of ok).
+(define ok-stamp (string-append work "/build/b/ok/build.tsv"))
+(setup! (string-append "cp " ok-stamp " " work "/ok-stamp"))
+(for-each
+ (lambda (e)
+   (setup! (string-append "cp " work "/ok-stamp " ok-stamp))
+   (setup! (cadr e))
+   (let-values ([(status out err) (stub-run b-env "run b ok")])
+     (unless (no-setup? err)
+       (check-equal! (string-append "b run, " (car e) ": status 1") 1 status)
+       (check! (string-append "b run, " (car e) ": message")
+               (contains? err "built with other upstream or index-state: make bench-build"))))
+   (b-reset!))
+ (list
+  (list "other freeze T"
+        (string-append "sed -i 's/23:49:00Z/23:50:00Z/' " bok "/cabal.project.freeze"))
+  (list "other upstream"
+        (string-append "sed -i 's/\tupstream\tfoo-1.0$/\tupstream\tfoo-0.9/' " ok-stamp))
+  (list "other index_state"
+        (string-append "sed -i 's/\tindex_state\t.*$/\tindex_state\tx/' " ok-stamp))
+  (list "other upstream files"
+        (string-append "printf 'hackage\\tfoo\\t1.0\\t" foo-sha "\\t-\\n' > "
+                       bok "/upstream.tsv && " bench-clean-env " " benv
+                       " sh tools/bench-import.sh import b ok >/dev/null"))))
+
+;; A freeze with T = S is fine. plain has no upstream.
+(put! (string-append bok "/cabal.project.freeze") (freeze bs))
+(let-values ([(status out err) (stub-run (string-append b-env " BENCH_BUILD_RUNS=1")
+                                         "build b ok plain")])
+  (unless (no-setup? err)
+    (check-equal! "b T = S: status 0" 0 status)
+    (let ([tsv (slurp-or-empty (string-append work "/build/b/plain/build.tsv"))])
+      (check! "b plain: I upstream -" (contains? tsv "\tupstream\t-\n"))
+      (check! "b plain: I upstream_digest -" (contains? tsv "\tupstream_digest\t-\n")))))
+(b-reset!)
+
+;; Each refusal: status 2, the message, cabal not run, for build, run
+;; and record. Each entry: what, a setup command, the program, the message.
+(define in-ok (lambda (f) (string-append bok "/" f)))
+(for-each
+ (lambda (e)
+   (let ([what (car e)] [cmd (cadr e)] [prog (caddr e)] [msg (cadddr e)])
+     (setup! cmd)
+     (for-each
+      (lambda (verb)
+        (let-values ([(status out err)
+                      (stub-run b-env (string-append verb " b " prog))])
+          (let ([name (string-append "b " verb ", " what)])
+            (check-equal! (string-append name ": status 2") 2 status)
+            (check! (string-append name ": message") (contains? err msg))
+            (check! (string-append name ": cabal not run") (null? (log-lines))))))
+      '("build" "run" "record"))
+     (b-reset!)))
+ (list
+  (list "no index-state" (string-append "sed -i '/index-state/d' " (in-ok "cabal.project"))
+        "ok" (string-append "/b/ok/cabal.project: want one line 'index-state: " bs
+                            "' (from " work "/b/index-state)"))
+  (list "other index-state"
+        (string-append "sed -i 's/2026-11-04/2026-11-05/' " (in-ok "cabal.project"))
+        "ok" "/b/ok/cabal.project: want one line 'index-state: ")
+  (list "two index-states"
+        (string-append "echo 'index-state: " bs "' >> " (in-ok "cabal.project"))
+        "ok" "/b/ok/cabal.project: want one line 'index-state: ")
+  (list "a per-repo index-state"
+        (string-append "sed -i 's/^index-state: /index-state: hackage.haskell.org /' "
+                       (in-ok "cabal.project"))
+        "ok" "/b/ok/cabal.project: want one line 'index-state: ")
+  (list "no freeze" (string-append "rm " (in-ok "cabal.project.freeze"))
+        "ok" "/b/ok/cabal.project.freeze is missing: run cabal freeze (bench/b/README.md)")
+  (list "freeze after S"
+        (string-append "sed -i 's/23:49:00Z/00:00:01Z/; s/11-03/11-04/' "
+                       (in-ok "cabal.project.freeze"))
+        "ok" (string-append "/b/ok/cabal.project.freeze: index-state is 'index-state:"
+                            " hackage.haskell.org 2026-11-04T00:00:01Z', want"
+                            " 'hackage.haskell.org T' with T at most " bs
+                            " and less than a day before it: run cabal freeze again"))
+  (list "freeze a day before S"
+        (string-append "sed -i 's/23:49:00Z/00:00:00Z/' " (in-ok "cabal.project.freeze"))
+        "ok" "index-state is 'index-state: hackage.haskell.org 2026-11-03T00:00:00Z'")
+  (list "no freeze index-state"
+        (string-append "sed -i '/index-state/d' " (in-ok "cabal.project.freeze"))
+        "ok" "/b/ok/cabal.project.freeze: index-state is 'none'")
+  (list "a bare freeze index-state"
+        (string-append "sed -i 's/hackage.haskell.org //' " (in-ok "cabal.project.freeze"))
+        "ok" (string-append "index-state is 'index-state: " bt "'"))
+  (list "two freeze index-states"
+        (string-append "echo 'index-state: hackage.haskell.org " bt "' >> "
+                       (in-ok "cabal.project.freeze"))
+        "ok" "/b/ok/cabal.project.freeze: 2 index-state lines, want one: run cabal freeze again")
+  (list "cabal.project.local" (string-append "echo x > " (in-ok "cabal.project.local"))
+        "ok" "/b/ok/cabal.project.local: not allowed in group b (it overrides the freeze)")
+  (list "no cabal.project" "true"
+        "bad" "/b/bad: no cabal.project: group b programs are cabal projects")
+  (list "no index-state file" (string-append "rm " bdir "/index-state")
+        "ok" "/b/index-state: want one line YYYY-MM-DDTHH:MM:SSZ")
+  (list "a short index-state" (string-append "echo 2026-11-04 > " bdir "/index-state")
+        "ok" "/b/index-state: want one line YYYY-MM-DDTHH:MM:SSZ")
+  (list "a bad date" (string-append "echo 2026-02-30T00:00:00Z > " bdir "/index-state")
+        "ok" "/b/index-state: want one line YYYY-MM-DDTHH:MM:SSZ")
+  (list "no marker" (string-append "rm " (in-ok "upstream/.import"))
+        "ok" "/b/ok/upstream/.import is missing: make bench-import GROUP=b")
+  (list "no upstream/" (string-append "rm -r " (in-ok "upstream"))
+        "ok" "/b/ok/upstream/.import is missing: make bench-import GROUP=b")
+  (list "upstream.tsv edited" (string-append "echo >> " (in-ok "upstream.tsv"))
+        "ok" "/b/ok/upstream is stale: make bench-import GROUP=b")))
+
+;; PROGS: only the given programs are checked; list is not checked.
+(let-values ([(status out err) (stub-run b-env "list b")])
+  (check-equal! "list b, bad there: status 0" 0 status)
+  (check-equal! "list b: programs" "bad\nok\nplain\n" out))
+
+;; fetch.
+(define (calls)
+  (filter (lambda (x) x)
+          (map (lambda (l)
+                 (cond [(contains? l " unset update ") 'update]
+                       [(contains? l " unset fetch --no-dependencies foo-1.0 ") 'fetch]
+                       [(contains? l " unset fetch ") 'other-fetch]
+                       [(contains? l " unset build ") 'build]
+                       [(contains? l "deps with upstream/foo-1.0") 'upstream]
+                       [else #f]))
+               (log-lines))))
+(let ([before (marker)])
+  (let-values ([(status out err) (stub-run (string-append b-env " BENCH_OFFLINE=1")
+                                           "fetch b ok")])
+    (check-equal! "b fetch offline: status 2" 2 status)
+    (check! "b fetch offline: cabal not run" (null? (log-lines)))
+    (check-equal! "b fetch offline: upstream/ kept" before (marker))))
+
+(setup! (string-append "rm -rf " foo-cache " " bok "/upstream"))
+(let-values ([(status out err) (stub-run b-env "fetch b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch: status 0" 0 status)
+    (unless (= 0 status) (printf "b fetch stderr:\n~a" err))
+    (check-equal! "b fetch: update, fetch, import, deps" '(update fetch build upstream)
+                  (calls))
+    (check-equal! "b fetch: imported" (string-append "digest " (b-digest)) (marker))))
+
+(put! (string-append bok "/upstream/sentinel") "s\n")
+(let-values ([(status out err) (stub-run b-env "fetch b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch, all there: status 0" 0 status)
+    (check-equal! "b fetch, all there: deps only" '(build upstream) (calls))
+    (check! "b fetch, all there: no re-import"
+            (file-exists? (string-append bok "/upstream/sentinel")))))
+
+(put! (string-append bok "/upstream.tsv") ok-tsv5)
+(let-values ([(status out err) (stub-run b-env "fetch b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch, stale: status 0" 0 status)
+    (check-equal! "b fetch, stale: no cabal fetch" '(build upstream) (calls))
+    (check! "b fetch, stale: re-imported"
+            (not (file-exists? (string-append bok "/upstream/sentinel"))))
+    (check-equal! "b fetch, stale: new marker" (string-append "digest " (b-digest)) (marker))))
+(b-reset!)
+
+(setup! (string-append "rm -rf " foo-cache " " bok "/upstream"))
+(let-values ([(status out err) (stub-run (string-append b-env " STUB_FETCH=none")
+                                         "fetch b ok")])
+  (unless (no-setup? err)
+    (check-equal! "b fetch, no tarball: status 1" 1 status)
+    (check! "b fetch, no tarball: message"
+            (and (contains? err "no ") (contains? err "/foo/1.0/foo-1.0.tar.gz")))
+    (check-equal! "b fetch, no tarball: no deps step" '(update fetch) (calls))))
+(b-reset!)
+
+(setup! (string-append "sed -i '/index-state/d' " (in-ok "cabal.project")))
+(let-values ([(status out err) (stub-run b-env "fetch b ok")])
+  (check-equal! "b fetch, bad pin: status 2" 2 status)
+  (check! "b fetch, bad pin: message" (contains? err "/b/ok/cabal.project: want one line"))
+  (check! "b fetch, bad pin: cabal not run" (null? (log-lines))))
+(b-reset!)
+
+;; Through make: BENCH_ROOT reaches the runner, the checks run.
+(let-values ([(status out err) (make (string-append root " bench-build GROUP=b"))])
+  (check-equal! "make bench-build GROUP=b, bad: status 2" 2 status)
+  (check! "make bench-build GROUP=b, bad: message"
+          (contains? err "/b/bad: no cabal.project")))

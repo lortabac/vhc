@@ -509,3 +509,89 @@
   (unless (= 0 status) (printf "report stderr:\n~a" err))
   (check! "report: hello, S 1.00" (contains? out "| hello | norm | 1.00 |"))
   (check! "report: cabal-hello, S 1.00" (contains? out "| cabal-hello | norm | 1.00 |")))
+
+;;; A group b project: hb, with upstream foo-1.0 (a library of ours in
+;;; a tarball in the cache) in packages:. Build, record, run, and
+;;; upstream/ is left as it was.
+
+(define bdir (string-append work "/root/b"))
+(define hb (string-append bdir "/hb"))
+(define hb-build (string-append work "/build/b/hb"))
+(define foo-src (string-append work "/foo-src/foo-1.0"))
+(define foo-cache (string-append work "/cabal/packages/hackage.haskell.org/foo/1.0"))
+(setup! (string-append "mkdir -p " foo-src "/src " foo-cache " " hb "/workload"))
+(write-file! (string-append foo-src "/foo.cabal")
+             (string-append "cabal-version: 2.4\nname: foo\nversion: 1.0\n"
+                            "build-type: Simple\n\nlibrary\n  exposed-modules: Foo\n"
+                            "  hs-source-dirs: src\n  build-depends: base\n"
+                            "  default-language: Haskell2010\n"))
+(write-file! (string-append foo-src "/src/Foo.hs")
+             "module Foo (foo) where\n\nfoo :: String\nfoo = \"foo\"\n")
+(setup! (string-append "tar -czf " foo-cache "/foo-1.0.tar.gz -C " work "/foo-src foo-1.0"))
+(define foo-sha
+  (let-values ([(status out err)
+                (run-capture (string-append "sha256sum " foo-cache "/foo-1.0.tar.gz"))])
+    (substring out 0 64)))
+(define hb-tsv (string-append "hackage\tfoo\t1.0\t" foo-sha "\n"))
+(write-file! (string-append bdir "/index-state") "2026-11-04T00:00:00Z\n")
+(write-file! (string-append hb "/hb.cabal")
+             (string-append "cabal-version: 2.4\nname: hb\nversion: 0\n"
+                            "build-type: Simple\n\nexecutable hb\n  main-is: Main.hs\n"
+                            "  hs-source-dirs: workload\n  build-depends: base, foo\n"
+                            "  default-language: Haskell2010\n"))
+(write-file! (string-append hb "/workload/Main.hs")
+             "module Main (main) where\n\nimport Foo (foo)\n\nmain :: IO ()\nmain = putStrLn foo\n")
+(write-file! (string-append hb "/cabal.project")
+             (string-append "packages: .\n          upstream/foo-1.0/\n"
+                            "active-repositories: :none\nshared: False\ntests: False\n"
+                            "index-state: 2026-11-04T00:00:00Z\n"))
+(write-file! (string-append hb "/cabal.project.freeze")
+             "index-state: hackage.haskell.org 2026-11-03T23:49:00Z\n")
+(write-file! (string-append hb "/args") "norm\n")
+(write-file! (string-append hb "/SOURCE") "test\n")
+(write-file! (string-append hb "/upstream.tsv") hb-tsv)
+(setup! (string-append bench-clean-env " BENCH_ROOT=" work "/root BENCH_BUILD_DIR="
+                       work "/build BENCH_CABAL_DIR=" work "/cabal"
+                       " sh tools/bench-import.sh import b hb > /dev/null"))
+
+;; A listing and the sums of upstream/.
+(define (upstream-state)
+  (let-values ([(status out err)
+                (run-capture (string-append "cd " hb "/upstream && find . | LC_ALL=C sort"
+                                            " && find . -type f | LC_ALL=C sort"
+                                            " | xargs sha256sum"))])
+    out))
+(define upstream-before (upstream-state))
+
+(let-values ([(status out err) (bench-suite "" "build b hb")])
+  (check-equal! "b build: status 0" 0 status)
+  (unless (= 0 status) (printf "b build stderr:\n~a" err))
+  (check! "b build: a B row" (starts-with? out "B\tb\thb\t"))
+  (let ([plan (slurp-or-empty (string-append hb-build "/dist/cache/plan.json"))])
+    (check! "b build: foo is a local package"
+            (contains? plan (string-append "\"id\":\"foo-1.0-inplace\",\"pkg-name\":\"foo\","
+                                           "\"pkg-version\":\"1.0\",\"flags\":{},"
+                                           "\"style\":\"local\""))))
+  (let ([tsv (slurp-or-empty (string-append hb-build "/build.tsv"))])
+    (check! "b build: I index_state"
+            (contains? tsv "\tindex_state\t2026-11-04T00:00:00Z\n"))
+    (check! "b build: I upstream" (contains? tsv "\tupstream\tfoo-1.0\n"))))
+(let-values ([(status out err) (bench-suite "" "record b hb")])
+  (check-equal! "b record: status 0" 0 status)
+  (check-equal! "b record: stdout" "foo\n"
+                (slurp-or-empty (string-append hb "/expected/norm/stdout"))))
+(let-values ([(status out err) (bench-suite "" "run b hb")])
+  (check-equal! "b run: status 0" 0 status)
+  (unless (= 0 status) (printf "b run stderr:\n~a" err))
+  (check! "b run: ok" (contains? err "b/hb: ok")))
+(check-equal! "b: upstream/ as it was" upstream-before (upstream-state))
+(check! "b: no dist-newstyle"
+        (not (or (file-exists? (string-append hb "/dist-newstyle"))
+                 (file-exists? (string-append hb "/upstream/foo-1.0/dist-newstyle")))))
+
+(write-file! (string-append hb "/upstream.tsv")
+             (string-append "hackage\tfoo\t1.0\t" foo-sha "\t-\n"))
+(let-values ([(status out err) (bench-suite "" "build b hb")])
+  (check-equal! "b stale: status 2" 2 status)
+  (check! "b stale: message" (contains? err "stale: make bench-import GROUP=b")))
+(write-file! (string-append hb "/upstream.tsv") hb-tsv)
