@@ -1,7 +1,7 @@
 #!/bin/sh
 # The benchmark suite's dispatcher (bench/README.md, spec §2.4).
 # Usage: bench-suite.sh VERB GROUP [PROG...]
-#   VERB   list fetch build run record step0 report
+#   VERB   list fetch build run record step0 report lint
 #   GROUP  a dir under bench/ (a, b, c, smoke); all: report only
 #   PROG   programs of the group (default: all, in C name order). Each
 #          arg is split on white space (make passes PROGS as one arg).
@@ -32,6 +32,8 @@
 #   BENCH_ROOT        the dir that holds the groups (bench). For tests
 #                     only. Not BENCH_DIR: bench-check uses that name.
 #   BENCH_BUILD_DIR   where builds go (build/bench). For tests only.
+#   YCHR_DIR          the YCHR clone, for fetch's import of git rows
+#                     (bench-import-b.sh)
 # A program dir with cabal.project is a cabal project (group B): its
 # workload is the executable named like the program.
 # fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
@@ -39,6 +41,11 @@
 # A group with no programs says so on stderr and exits 0.
 # An imported group (a) is checked first by bench-import.sh check:
 # missing, not imported or stale is exit 2 (not for report).
+# Group b (fetch, build, run, record): check_b first, exit 2 if a pin
+# is wrong (bench/README.md, "Group B"). fetch also gets the upstream
+# tarballs and imports them.
+# lint b [PROG...]: check_b's pins and the upstream.tsv rows only (no
+# markers, no cabal, no network), then exit. For tests.
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -57,7 +64,7 @@ verb=$1
 group=$2
 shift 2
 case $verb in
-  list|fetch|build|run|record|step0|report) ;;
+  list|fetch|build|run|record|step0|report|lint) ;;
   *) die "unknown verb: $verb" ;;
 esac
 # fetch is the only step that uses the network.
@@ -80,6 +87,7 @@ case $group in
   out|cabal|obj|results|nofib|import) die "$group is not a group name" ;;
 esac
 [ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
+[ "$verb" != lint ] || [ "$group" = b ] || die "lint: group b only"
 
 BENCH_ROOT=${BENCH_ROOT:-bench}
 BENCH_HC=${BENCH_HC:-${GHC:-ghc}}
@@ -240,7 +248,10 @@ if [ "$verb" = report ]; then
 fi
 
 # An imported group (bench/a) must be there and match bench/nofib/.
-BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check "$group" || exit 2
+# Group b: check_b, below, for the given programs only.
+if [ "$group" != b ]; then
+  BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check "$group" || exit 2
+fi
 
 # $* splits every arg on white space (set -f: no globbing).
 progs=$(programs $*) || exit 2
@@ -253,6 +264,82 @@ case $verb in
   list) printf '%s\n' $progs; exit 0 ;;
   step0) die "$verb: not implemented yet" ;;
 esac
+
+# freeze_t FILE: T of the freeze's one line
+# "index-state: hackage.haskell.org T" (cabal freeze's form), else empty.
+freeze_t() {
+  [ "$(grep -ci '^[[:space:]]*index-state[[:space:]]*:' "$1")" = 1 ] &&
+    sed -n 's/^index-state: hackage\.haskell\.org \(....-..-..T..:..:..Z\)[[:space:]]*$/\1/p' "$1"
+}
+
+# epoch T: T in seconds, empty if date can't read it.
+epoch() {
+  [ -z "$1" ] || date -u -d "$1" +%s 2>/dev/null
+}
+
+# check_b: group b's pins, before any cabal call. Exit 2 on a problem.
+# bench/b/index-state holds S. Each program's cabal.project has
+# index-state: S, and its freeze the index-state T that cabal freeze
+# wrote: cabal uses T (the freeze is read after cabal.project), so T
+# must be at most S and less than a day before it (else the freeze is
+# from another S). No cabal.project.local: it is read after the freeze.
+# Then the upstream/ markers (not for fetch: it imports; lint: only
+# the upstream.tsv rows).
+check_b() {
+  isf=$BENCH_ROOT/b/index-state
+  pin_s=
+  [ ! -f "$isf" ] || [ "$(wc -l < "$isf")" -ne 1 ] || pin_s=$(cat "$isf")
+  case $pin_s in
+    [0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z) ;;
+    *) pin_s= ;;
+  esac
+  se=$(epoch "$pin_s")
+  [ -n "$se" ] || die "$isf: want one line YYYY-MM-DDTHH:MM:SSZ"
+  for p in $progs; do
+    d=$BENCH_ROOT/b/$p
+    [ -f "$d/cabal.project" ] || die "$d: no cabal.project: group b programs are cabal projects"
+    [ ! -e "$d/cabal.project.local" ] ||
+      die "$d/cabal.project.local: not allowed in group b (it overrides the freeze):\
+ put it in cabal.project"
+    [ "$(grep -ci '^[[:space:]]*index-state[[:space:]]*:' "$d/cabal.project")" = 1 ] &&
+      grep -qx "index-state:[[:space:]]*$pin_s[[:space:]]*" "$d/cabal.project" ||
+      die "$d/cabal.project: want one line 'index-state: $pin_s' (from $isf)"
+    f=$d/cabal.project.freeze
+    [ -f "$f" ] || die "$f is missing: run cabal freeze (bench/b/README.md)"
+    te=$(epoch "$(freeze_t "$f")")
+    [ -n "$te" ] && [ "$te" -le "$se" ] && [ "$te" -gt $((se - 86400)) ] || {
+      n=$(grep -ci '^[[:space:]]*index-state[[:space:]]*:' "$f")
+      [ "$n" -le 1 ] || die "$f: $n index-state lines, want one: run cabal freeze again"
+      l=$(grep -i '^[[:space:]]*index-state[[:space:]]*:' "$f")
+      die "$f: index-state is '${l:-none}', want 'hackage.haskell.org T' with T at\
+ most $pin_s and less than a day before it: run cabal freeze again"
+    }
+  done
+  case $verb in
+    fetch) ;;
+    lint) BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" lint $progs || exit 2 ;;
+    *) BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import.sh" check b $progs || exit 2 ;;
+  esac
+}
+[ "$group" != b ] || check_b
+[ "$verb" != lint ] || exit 0
+
+# b_pins: group b, $pdir's pins for the I rows: pin_s (check_b),
+# pin_t (the freeze's T), pin_up (pkg-ver per hackage row,
+# name@commit per git row) and pin_dg (the marker's digest: it also
+# covers patches and FILES). Both - without upstream.tsv.
+b_pins() {
+  pin_t=$(freeze_t "$pdir/cabal.project.freeze")
+  u=/dev/null
+  pin_dg=-
+  if [ -f "$pdir/upstream.tsv" ]; then
+    u=$pdir/upstream.tsv
+    pin_dg=$(sed -n 's/^digest //p' "$pdir/upstream/.import")
+  fi
+  pin_up=$(awk -F '\t' '$1 == "hackage" { printf "%s%s-%s", s, $2, $3; s = " " }
+    $1 == "git" { printf "%s%s@%s", s, $4, $3; s = " " }
+    END { if (s == "") printf "-" }' "$u")
+}
 
 # Setup for fetch, build, run and record.
 [ -x /usr/bin/time ] || die "no /usr/bin/time (install the time package)"
@@ -320,7 +407,7 @@ measured_mode() {
 }
 
 # cabal_run TIMEFILE CAP SUB JOBS ARG...: cabal SUB ARG... in $pdir.
-# Not for update: the project flags, -jJOBS (all: -j, and none to
+# Not for update or fetch: the project flags, -jJOBS (all: -j, and none to
 # GHC), the build dir $bd/dist, one way (static, no shared libs).
 # Under timed TIMEFILE, or without one, under the timeout CAP.
 # These flags reach the project's own packages only, not the store
@@ -331,16 +418,14 @@ cabal_run() {
   sub=$3
   jobs=$4
   shift 4
-  if [ "$sub" != update ]; then
-    if [ "$jobs" = all ]; then
-      set -- "$@" -j
-    else
-      set -- "$@" "-j$jobs" "--ghc-options=-j$jobs"
-    fi
-    set -- "$@" --with-compiler="$hc" --builddir="$bd/dist" --disable-shared \
-      --disable-executable-dynamic --ghc-options=-rtsopts
-    [ -z "$BENCH_HC_OPTS" ] || set -- "$@" --ghc-options="$BENCH_HC_OPTS"
+  if [ "$jobs" = all ]; then
+    set -- "$@" -j
+  else
+    set -- "$@" "-j$jobs" "--ghc-options=-j$jobs"
   fi
+  set -- "$@" --with-compiler="$hc" --builddir="$bd/dist" --disable-shared \
+    --disable-executable-dynamic --ghc-options=-rtsopts
+  [ -z "$BENCH_HC_OPTS" ] || set -- "$@" --ghc-options="$BENCH_HC_OPTS"
   if [ -n "$ct" ]; then
     (cd "$pdir" && timed "$ct" "$cabal" "$sub" "$@")
   else
@@ -361,12 +446,25 @@ ghc_build() {
      -rtsopts $popts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
 }
 
-# cabal_deps: the deps step, offline, not timed, capped by
-# BENCH_FETCH_TIMEOUT (a setup step), output to $bd/deps.log. It does
-# nothing when the dependencies are in the store. Returns cabal's status.
+# deps_build [ARG...]: cabal build ARG... --only-dependencies all, -j,
+# capped by BENCH_FETCH_TIMEOUT. Target all, not exe:$prog:
+# --only-dependencies only drops the targets from the plan, so with
+# exe:$prog, a local lib it needs (group b's upstream/) is built too.
+# With all, every local package is a target: only the store deps stay
+# (also those of other local components, e.g. other exes: more untimed
+# store work, nothing else). Upstream packages must be leaves of the
+# plan (no Hackage dep in the plan depends on them), else cabal fails
+# with CannotPruneDependencies: check with --dry-run when adding one.
+# The first all is cabal_run's JOBS (-j), the last one the target.
+deps_build() {
+  cabal_run "" "$BENCH_FETCH_TIMEOUT" build all "$@" --only-dependencies all
+}
+
+# cabal_deps: the deps step, offline, not timed (a setup step), output
+# to $bd/deps.log. It does nothing when the dependencies are in the
+# store. Returns cabal's status.
 cabal_deps() {
-  cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --offline --only-dependencies \
-    "exe:$prog" < /dev/null > "$bd/deps.log" 2>&1
+  deps_build --offline < /dev/null > "$bd/deps.log" 2>&1
 }
 
 # untimed_out STATUS: did a command under the timeout alone time out?
@@ -405,9 +503,12 @@ pick_main() {
   fi
 }
 
-# store_list: the store's package dirs, one per line.
+# store_list: the store's package dirs, one per line. Not package.db
+# and incoming: cabal makes them on the first build that uses the
+# store, and the deps step builds nothing when the store has it all.
 store_list() {
-  find "$CABAL_DIR/store" -mindepth 2 -maxdepth 2 2>/dev/null | sort
+  find "$CABAL_DIR/store" -mindepth 2 -maxdepth 2 ! -name package.db \
+    ! -name incoming 2>/dev/null | sort
 }
 
 # fresh: an empty $bd.
@@ -442,8 +543,9 @@ step() {
 # do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
 # the stamp build.tsv and prints the B row. Its old TSV files and
 # build dir go first, so a failed build leaves nothing to run.
-# A cabal project: first, not timed, the deps step (cabal_deps: they
-# must be in the store already, or their tarballs fetched). Each
+# A cabal project: first, not timed, the deps step (cabal_deps). It
+# fails offline unless the store already has them all: cabal 3.16
+# --offline refuses any Hackage package to build, even a cached one. Each
 # round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
 # build, the no-op build; all but the no-op from clean. The -j1 build
 # comes last, so its executable is kept.
@@ -467,8 +569,8 @@ do_build() {
       return 1
     elif [ $st -ne 0 ]; then
       tail -n 30 "$bd/deps.log" >&2
-      fail "$prog" "dependencies not built offline (see $bd/deps.log);\
- missing tarballs: make bench-fetch (coordinator)"
+      fail "$prog" "dependencies not in the store (see $bd/deps.log):\
+ make bench-fetch (coordinator)"
       return 1
     fi
     store=$(store_list)
@@ -542,6 +644,13 @@ do_build() {
     info rts_way "${way:-unknown}"
     info build_runs "$BENCH_BUILD_RUNS"
     info jobs "${BENCH_JOBS:--}"
+    if [ "$group" = b ]; then
+      b_pins
+      info index_state "$pin_s"
+      info freeze_index_state "$pin_t"
+      info upstream "$pin_up"
+      info upstream_digest "$pin_dg"
+    fi
     printf 'B\t%s\t%s\t%s\n' "$group" "$prog" "$b"
   } > "$bd/build.tsv"
   grep '^B' "$bd/build.tsv"
@@ -561,9 +670,55 @@ fetch_step() {
   fi
 }
 
+# cabal_update: in $bd, so cabal reads no project and writes nothing
+# in the program dir.
+cabal_update() {
+  (cd "$bd" && $BENCH_TIMEOUT_CMD "$BENCH_FETCH_TIMEOUT" "$cabal" update)
+}
+
+# need_update: cabal update, once per call.
+need_update() {
+  [ -z "$updated" ] || return 0
+  fetch_step "cabal update" cabal_update || return 1
+  updated=1
+}
+
+# cabal_fetch PKG-VER...: their tarballs into the cache. fetch is the
+# old command: no project flags, and it takes the ghc on PATH. Run in
+# $bd, away from the project.
+cabal_fetch() {
+  (cd "$bd" && PATH=$(dirname "$hc"):$PATH &&
+     $BENCH_TIMEOUT_CMD "$BENCH_FETCH_TIMEOUT" "$cabal" fetch --no-dependencies "$@")
+}
+
+# fetch_upstream: group b. The row check first (no network for a bad
+# row), then cabal fetch of each hackage row's tarball that is not in
+# the cache, then the import if the marker is missing or stale. The
+# deps step needs upstream/: its dirs are in packages:.
+fetch_upstream() {
+  BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" lint "$prog" ||
+    { fail "$prog" "bad upstream.tsv"; return 1; }
+  missing=
+  while IFS=$tab read -r kind pk v rest; do
+    [ "$kind" = hackage ] || continue
+    [ -f "$CABAL_DIR/packages/hackage.haskell.org/$pk/$v/$pk-$v.tar.gz" ] ||
+      missing="$missing $pk-$v"
+  done < "$pdir/upstream.tsv"
+  if [ -n "$missing" ]; then
+    need_update || return 1
+    fetch_step "cabal fetch" cabal_fetch $missing || return 1
+  fi
+  BENCH_ROOT=$BENCH_ROOT sh "$here/bench-import-b.sh" check "$prog" 2> /dev/null && return 0
+  fetch_step import env BENCH_ROOT="$BENCH_ROOT" BENCH_BUILD_DIR="$BENCH_BUILD_DIR" \
+    BENCH_CABAL_DIR="$BENCH_CABAL_DIR" YCHR_DIR="${YCHR_DIR-}" \
+    sh "$here/bench-import.sh" import b "$prog"
+}
+
 # do_fetch PROG: a cabal project's dependencies into the store. If the
-# deps step passes offline, there is nothing to fetch. Else cabal
-# update (once per call), then the deps step without --offline. Network.
+# deps step passes offline, there is nothing to fetch. Else the deps
+# step without --offline (cached tarballs and index may be enough); if
+# that fails, cabal update (once per call) and the same again. Network.
+# Group b: fetch_upstream first.
 do_fetch() {
   prog=$1
   pdir=$groot/$prog
@@ -574,6 +729,9 @@ do_fetch() {
   fi
   check_project || return 1
   mkdir -p "$bd" || { fail "$prog" "cannot make $bd"; return 1; }
+  if [ "$group" = b ] && [ -f "$pdir/upstream.tsv" ]; then
+    fetch_upstream || return 1
+  fi
   cabal_deps
   st=$?
   if [ $st -eq 0 ]; then
@@ -584,13 +742,18 @@ do_fetch() {
  see $bd/deps.log"
     return 1
   fi
-  if [ -z "${updated-}" ]; then
-    # update takes no project flags; - is a dummy JOBS.
-    fetch_step "cabal update" cabal_run "" "$BENCH_FETCH_TIMEOUT" update - || return 1
-    updated=1
+  deps_build < /dev/null
+  st=$?
+  if untimed_out $st; then
+    fail "$prog" "fetch timed out after $BENCH_FETCH_TIMEOUT s"
+    return 1
+  elif [ $st -ne 0 ]; then
+    # Already updated (an earlier program): a retry is the same build.
+    [ -z "$updated" ] || { fail "$prog" "fetch failed"; return 1; }
+    echo "$group/$prog: deps step failed without update, cabal update and retry" >&2
+    need_update || return 1
+    fetch_step fetch deps_build || return 1
   fi
-  fetch_step fetch cabal_run "" "$BENCH_FETCH_TIMEOUT" build all --only-dependencies \
-    "exe:$prog" || return 1
   echo "$group/$prog: fetched" >&2
 }
 
@@ -625,6 +788,14 @@ check_built() {
   [ "$(stamp "$bd/build.tsv" hc_version)" = "$hcv" ] &&
     [ "$(stamp "$bd/build.tsv" hc_opts)" = "$BENCH_HC_OPTS" ] ||
     { fail "$prog" "built with other opts/version: make bench-build"; return 1; }
+  if [ "$group" = b ]; then
+    b_pins
+    [ "$(stamp "$bd/build.tsv" index_state)" = "$pin_s" ] &&
+      [ "$(stamp "$bd/build.tsv" freeze_index_state)" = "$pin_t" ] &&
+      [ "$(stamp "$bd/build.tsv" upstream)" = "$pin_up" ] &&
+      [ "$(stamp "$bd/build.tsv" upstream_digest)" = "$pin_dg" ] ||
+      { fail "$prog" "built with other upstream or index-state: make bench-build"; return 1; }
+  fi
   n=$(awk -v m="$mode" '$1 == m { n++ } END { print n + 0 }' "$pdir/args")
   [ "$n" -eq 1 ] ||
     { fail "$prog" "want one '$mode' line in args, found $n"; return 1; }

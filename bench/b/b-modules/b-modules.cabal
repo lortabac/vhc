@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          b-modules
+version:       0.1
+synopsis:      Group b workload: Cabal-syntax and Cabal parse, check and configure .cabal files (P/S03.T08)
+license:       NONE
+build-type:    Simple
+
+executable b-modules
+  main-is:          Main.hs
+  hs-source-dirs:   workload
+  build-depends:    base, bytestring, containers, Cabal, Cabal-syntax
+  default-language: Haskell2010
+  ghc-options:      -Wall

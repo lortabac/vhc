@@ -1,0 +1,7 @@
+-- P/S03.T11: vector's benchlib Algo kernels, compiled as our modules (spec §2.4 category 8, S13).
+-- upstream/vector-0.13.2.0/ holds only benchlib sources (a FILES row), not a package: vector is from the store.
+packages: .
+          gen/
+index-state: 2026-11-04T00:00:00Z
+tests: False
+benchmarks: False

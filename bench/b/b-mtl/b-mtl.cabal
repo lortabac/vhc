@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          b-mtl
+version:       0.1
+synopsis:      Group b workload: our mtl-style megaparsec grammar at two stacks (P/S03.T10)
+license:       NONE
+build-type:    Simple
+
+executable b-mtl
+  main-is:          Main.hs
+  hs-source-dirs:   workload
+  build-depends:    base, megaparsec, mtl, text, b-mtl-lang
+  default-language: Haskell2010
+  ghc-options:      -Wall

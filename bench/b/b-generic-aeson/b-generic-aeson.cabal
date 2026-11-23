@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          b-generic-aeson
+version:       0.1
+synopsis:      Group b workload: telegram-bot-api's JSON instances (P/S03.T04)
+license:       NONE
+build-type:    Simple
+
+executable b-generic-aeson
+  main-is:          Main.hs
+  hs-source-dirs:   workload
+  build-depends:    base, aeson, bytestring, text, telegram-bot-api
+  default-language: Haskell2010
+  ghc-options:      -Wall

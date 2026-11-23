@@ -1,0 +1,35 @@
+b-servant: spec §2.4 category 2 (servant type-level API). P/S03.T05.
+
+Upstream: servant-server 0.20.3.0, Hackage, sha256 30560af5d259...9915
+(upstream.tsv). make bench-import GROUP=b unpacks it into
+upstream/servant-server-0.20.3.0/. Not copied.
+Patched: patches/servant-server-0.20.3.0.patch is Hackage revision 5's
+library bounds (base <4.23, http-api-data <0.8, servant >=0.20.3,
+wai-app-static <3.3); the tarball's own (base <4.22) can't solve on
+GHC 9.14.1. No code change. Check: the library section of the
+imported .cabal equals rev 5's (the index copy has CRLF line ends:
+strip them before the diff).
+Licence: BSD-3-Clause (2014-2016 Zalora South East Asia Pte Ltd,
+2016-2018 Servant Contributors).
+Ours, the repo's licence: b-servant.cabal, workload/Main.hs, api/
+(b-servant-api, 396 lines, 44 endpoints), cabal.project,
+cabal.project.freeze, args, expected/, patches/.
+allow-newer: none.
+Own code (compile_s): servant-server (lib), b-servant-api (lib),
+b-servant (exe). servant-server's exe greet is in plan.json (local) but
+not built. Nothing else is built in place (plan.json).
+Flags: the runner's -O1 comes after Cabal's -O; servant-server sets
+-fdicts-strict and warnings only. No TH, no dyn way; the exe is static (rts_v).
+Workload: per round a fresh app, N requests from a fixed seed through
+Network.Wai.Test, in process (no warp, no sockets). Prints counts, body
+bytes, per-status counts and an FNV-1a hash of statuses, headers and bodies.
+Network.Wai.Test reads the clock for cookie expiry (one read per request, in the timed loop); no cookies are set,
+so the output doesn't depend on it. No Float or Double in the digest.
+The digest depends on the freeze's aeson +ordered-keymap and hashable
+-random-initial-seed (key order of Value and Map bodies) and on the
+servant, aeson and http-api-data error texts: change the freeze, re-record expected/.
+build.log has no GHC command lines; a hand -v2 build shows -O ... -O1
+and ways [StaticWay].
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 8.8 s, run_s 2.67 s (args 60 10000).
+RSS 23 MB.

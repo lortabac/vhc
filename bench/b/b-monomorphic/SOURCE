@@ -1,0 +1,40 @@
+b-monomorphic: spec §2.4 category 3 (large monomorphic code). P/S03.T06.
+
+Upstream: YCHR, git commit 7670ffa28ecbb7c9c16e6d8edd84c260fb219200
+(2026-11-20, coordinator's pin; past ddbe7d0a by a MicroHs bump only,
+which changes no code (only CHANGELOG.md among the imported files)).
+make bench-import GROUP=b takes LICENSE, README.md, CHANGELOG.md,
+ychr.cabal, app, codegen, embed, examples, libraries, src, typechecker
+from YCHR_DIR into upstream/ychr/ (git archive). Not copied, no patches.
+YCHR's cabal.project (tests, -Werror, +examples) is not imported: none
+of it applies. Configure warns that the hs-source-dirs bench, playground
+and test are missing (the bench, the playground exe and the tests):
+harmless, none is built.
+Licence: BSD-3-Clause (Copyright (c) 2026, Lorenzo Tabacchini).
+Ours: b-monomorphic.cabal, workload/Main.hs, cabal.project,
+cabal.project.freeze, args, expected/.
+allow-newer: none.
+Own code (compile_s): ychr (lib, ~40k lines; src/mhs not compiled) and
+b-monomorphic (exe). exe:ychr and exe:ychr-codegen are in plan.json
+(local) but not built. Their deps (optparse-applicative, prettyprinter,
+prettyprinter-ansi-terminal) are store packages: the deps step builds
+them, not timed. So the freeze has 6 non-boot packages.
+Flags: the runner's -O1 comes after Cabal's -O; ychr sets -Wall only
+(no -Werror). No TH in the lib (embed/ is exe-only and unused): ways
+[StaticWay], the exe is static (rts_v).
+Workload: inputs are the imported libraries/, typechecker/, examples/
+*.chr, read at run time relative to the cwd. loadResourcesAt (no
+YCHR_LIB_DIR), then the checker type-checks typechecker/*.chr (C times),
+every example is compiled and checked, and K rounds of goals are
+type-checked and run. One goal per round is a
+deliberate type error (fib:compute("abc", R)); an atom there passes the
+check and fails at run time instead. Digest: FNV-1a over warning,
+error and binding texts (displayMsg's ANSI codes are unconditional). It
+depends on the commit only: change it, re-record expected/.
+build.log has no GHC command lines; a hand -v2 build shows -O ... -O1,
+no -Werror, ways [StaticWay].
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 34.1 s, run_s 5.17 s (args 1 5). RSS
+161 MB. Times depend on the core type: CPUs 0-3 are Zen 5, 4-11 Zen 5c. On Zen 5, 1 0 takes 4.3 s (the self-check is ~19
+GB alloc) and each round ~0.2 s. Unpinned or on Zen 5c it is ~1.6x
+slower (1 5: 8.5 s on CPU 4).

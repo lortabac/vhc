@@ -1,0 +1,44 @@
+b-aeson-generic: spec §2.4 category 6 (S7, Generic encode/decode). P/S03.T09.
+
+Ours, the repo's licence: types/ (b-aeson-generic-types, 461 lines: 26
+Generic types, 140 fields, aeson instances by genericToJSON/
+genericToEncoding/genericParseJSON with options, DeriveAnyClass defaults
+and Generically), b-aeson-generic.cabal, workload/Main.hs, cabal.project,
+cabal.project.freeze, args, expected/.
+Inputs: 12 JSON files from aeson 2.3.2.0's tarball (sha256 c30d187d60fb...3458,
+upstream.tsv, a FILES row): twitter1/10/20/50/100, jp10/50/100 (2011
+search API), github-issues, buffer-builder, geometry, example; ~564 kB.
+make bench-import GROUP=b unpacks them into upstream/aeson-2.3.2.0/.
+Not committed, not a package (aeson.cabal is not imported). Licence:
+BSD-3-Clause, as distributed with aeson (Copyright (c) 2011, MailRank,
+Inc. 2014-2026 Aeson project contributors). The exe reads them from
+upstream/ at run time (cwd = this dir); a hand run must cd here.
+Human's call (Q2): our own types, not aeson's (its tarball has none).
+allow-newer: none.
+Own code (compile_s): b-aeson-generic-types (lib), b-aeson-generic (exe).
+aeson and its closure come from the store. Nothing else is built in place (plan.json).
+This freeze differs from b-generic-aeson's in QuickCheck 2.19.0.0, text-iso8601
+0.2.0.0 and transformers-compat 0.8 (newest at the index-state; the other
+projects' deps hold them back), so its aeson is a separate store build.
+Flags: the runner's -O1 comes after Cabal's -O; the packages set only -Wall.
+No TH: ways [StaticWay]; the exe is static (rts_v).
+Workload: per round, for each file: decode to our type, change a few
+fields by round, encode (toEncoding), decode to our type again and check
+it's equal. Round 1 also checks via Value: toJSON against the input (nulls
+dropped) and the encoding against toJSON. Leading spaces by round, so
+rounds share nothing. Prints counts and an FNV-1a hash of the encodings.
+args: R rounds.
+Run time at -O1 (perf, exe 60): aeson ~29%, GC ~21%, Integer/Scientific/
+Float ~21% (Doubles go through Scientific), RTS apply/update ~19%, our
+types package ~2%. Before, every round also did the Value checks (2 more
+Value parses, toJSON, dropNulls, Value ==): 28 ms a round, our instances
+2-4%. Moving them to round 1 made a round 15.5 ms; the share of our code
+barely moved, since the typed decode still goes through aeson's Value.
+The digest includes Doubles printed by bytestring's doubleDec, UTCTimes
+printed by aeson, and aeson's string escaping (raw UTF-8 for the jp files).
+It doesn't depend on KeyMap order (records, Data.Map and Metadata's one-key
+Value only). Change aeson/bytestring/time in the freeze: re-record expected/.
+build.log has no GHC command lines; a hand -v2 build shows -O ... -O1 and ways [StaticWay].
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 31.8 s, run_s 3.45 s (args 250); 6.6 s on
+CPU 4 (T09). RSS 19 MB.

@@ -11,7 +11,7 @@
 #                 exit 2 with a hint if bench/GROUP is missing, not
 #                 made by bench-import, stale (another digest) or
 #                 imported --unchecked
-# Only group a is imported.
+# Group b goes to bench-import-b.sh, check b too.
 # Environment:
 #   NOFIB_DIR        the nofib checkout (deps/nofib). Read with git
 #                    rev-parse and git archive only. Relative: from the
@@ -46,6 +46,10 @@ usage="usage: bench-import.sh import|sums|digest|check GROUP [--unchecked]"
 verb=$1
 group=$2
 shift 2
+# Group b: tools/bench-import-b.sh.
+if [ "$group" = b ]; then
+  exec sh "$here/bench-import-b.sh" "$verb" "$@"
+fi
 checked=checked
 case $verb/$* in
   import/--unchecked) checked=unchecked ;;

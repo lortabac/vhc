@@ -84,7 +84,7 @@
      " -u BENCH_ROOT -u BENCH_OFFLINE -u BENCH_TIMINGS -u BENCH_RUN_PREFIX"
      " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
      " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
-     " -u GROUP -u PROGS"))
+     " -u GROUP -u PROGS -u YCHR_DIR"))
 
   ;; Runs cmd with sh. Returns its exit status, stdout and stderr. The
   ;; output goes through build/capture-out.txt and build/capture-err.txt.

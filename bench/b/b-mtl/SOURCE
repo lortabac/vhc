@@ -1,0 +1,54 @@
+b-mtl: spec §2.4 category 7 (S12, effect-polymorphic code). P/S03.T10.
+
+Upstream: megaparsec 9.7.1 (sha256 aadc0858cc42...0e00, upstream.tsv), local,
+build-type Simple, no TH. make bench-import GROUP=b unpacks it into
+upstream/megaparsec-9.7.1/. Hackage rev 0 = the tarball's .cabal (cmp), so
+no patch. Licence: BSD-2-Clause, as distributed with megaparsec
+(© 2015–present Megaparsec contributors, © 2007 Paolo Martini,
+© 1999–2000 Daan Leijen).
+Ours, the repo's licence: lang/ (b-mtl-lang, 538 lines: Mini.Syntax AST,
+PErr with ShowErrorComponent, Env; Mini.Parser, a C-like grammar against
+MonadParsec PErr Text m + MonadState Env m, every overloaded function
+INLINABLE; Mini.Gen, the program generator, own splitmix64),
+b-mtl.cabal, workload/Main.hs, cabal.project, cabal.project.freeze,
+args, expected/.
+allow-newer: none.
+Own code (compile_s): megaparsec (lib), b-mtl-lang (lib), b-mtl (exe).
+parser-combinators 1.3.1 and the rest come from the store. megaparsec is
+a leaf: no Hackage unit in the plan depends on it (plan.json).
+Flags: megaparsec sets -O2 -Wall (flag dev off). build.log has no GHC
+command lines; a hand -v2 build of lib:megaparsec shows
+"-O ... -O2 -Wall -Wno-x-partial -hide-all-packages -O1 -rtsopts", so -O1
+wins, and ways [StaticWay]. No TH: the exe is static (rts_v).
+Workload: P generated programs (~6.4 kB each; 1 in 8 has one fault:
+undeclared, redeclared, wrong arity, missing ";", junk in an expression,
+cut inside the last block), each parsed per round at
+ParsecT PErr Text (State Env) and StateT Env (Parsec PErr Text) (both
+strict State). Results must agree, and a program fails iff it is bad.
+Bad ones are rendered with errorBundlePretty. The missing ";" and
+junk faults are followed by a use of the let's name: a stack that
+kept the name after the failed let gives one error less, so the check
+catches it (tried: declare before ";" stops with "stack mismatch"). Ids start at a base set
+by the round, so rounds share nothing. args: P programs, R rounds.
+The digest has megaparsec's error wording in it: change megaparsec in
+the freeze, re-record expected/.
+Specialisation: Main has 262 specialised symbols (nm, Main_*zds*; 108
+_info), with copies of megaparsec and parser-combinators code (e.g.
+$saddPrecLevel, $sskipBlockComment). A -fno-specialise build has none,
+gives the same output, and is 4.0x slower (17.2 s vs 4.3 s, args 200 6)
+with RSS 282 MB instead of 15 MB, so much of the 4.0x is GC. cabal
+joins repeated --ghc-options last first (fromListWith (++)), so an
+extra --ghc-options=-fno-specialise ends up before the runner's -O1,
+which turns it back on (the binary was byte-identical). Put both in
+one --ghc-options="-O1 -fno-specialise".
+Run time at -O1 (perf, cycles:u, args 200 4; ~36% of samples are at
+unnamed addresses, GHC's local labels, each counted for the nearest
+nm symbol before it): Main (the specialised grammar and hash) ~32%,
+incl. ~24% unnamed local code (named Main symbols alone ~9%), RTS apply/update ~31% (mostly the parser's
+unknown calls to its continuations, stg_ap_ppppp), GC ~16%, text ~7%,
+megaparsec's own code ~6%, libc ~3%, ReadP (L.charLiteral's
+readLitChar) ~2.5%, Gen ~0.7%, unspecialised lang code ~0.3%,
+containers ~0.1%.
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 13.8 s, run_s 4.19 s (args 200 6); 6.9 s
+on CPU 4 (T10). RSS 15 MB.

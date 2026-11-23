@@ -28,6 +28,7 @@ Write `unknown` if you can't find a value (a missing file is `unknown`).
 - Chez, if used (`scheme --version`, and the pin):
 - cabal, if used (`cabal --version`):
 - nofib commit (`git -C deps/nofib rev-parse HEAD`):
+- YCHR commit, group b (the `upstream` field of the `b-monomorphic` `I` row):
 - VHC git commit (`git rev-parse HEAD`); it must match the `git` `I`
   row (`git describe --dirty`):
 - Repetitions: `BENCH_BUILD_RUNS` and `BENCH_RUNS` (defaults: 3 and 5,

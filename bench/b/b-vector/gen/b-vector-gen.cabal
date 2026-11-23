@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          b-vector-gen
+version:       0.1
+synopsis:      Inputs, union-find and hashes for b-vector (P/S03.T11)
+license:       NONE
+build-type:    Simple
+
+library
+  exposed-modules:  VGen
+  hs-source-dirs:   src
+  build-depends:    base, vector
+  default-language: Haskell2010
+  ghc-options:      -Wall

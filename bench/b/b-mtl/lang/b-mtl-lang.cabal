@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          b-mtl-lang
+version:       0.1
+synopsis:      Mini grammar (MonadParsec + MonadState) and generator for b-mtl (P/S03.T10)
+license:       NONE
+build-type:    Simple
+
+library
+  exposed-modules:  Mini.Syntax, Mini.Parser, Mini.Gen
+  hs-source-dirs:   src
+  build-depends:    base, containers, megaparsec, mtl, parser-combinators, text
+  default-language: Haskell2010
+  ghc-options:      -Wall

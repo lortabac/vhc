@@ -1,0 +1,15 @@
+cabal-version: 3.0
+name:          b-aeson-generic-types
+version:       0.1
+synopsis:      Generic aeson types for b-aeson-generic (P/S03.T09)
+license:       NONE
+build-type:    Simple
+
+library
+  exposed-modules:  AesonGeneric.Options, AesonGeneric.Twitter,
+                    AesonGeneric.GitHub, AesonGeneric.People,
+                    AesonGeneric.Geometry, AesonGeneric.WebApp
+  hs-source-dirs:   src
+  build-depends:    base, aeson, containers, text, time, vector
+  default-language: Haskell2010
+  ghc-options:      -Wall

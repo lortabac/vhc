@@ -1,0 +1,7 @@
+-- P/S03.T09: our Generic aeson types on aeson's benchmark JSON (spec §2.4, S7).
+-- upstream/aeson-2.3.2.0/ holds only JSON input (a FILES row), not a package: aeson is from the store.
+packages: .
+          types/
+index-state: 2026-11-04T00:00:00Z
+tests: False
+benchmarks: False

@@ -222,8 +222,9 @@ bench-core: build
 # bench/ (a, b, c, smoke). PROGS="p1 p2" picks programs (default: all).
 # Each target is tools/bench-suite.sh VERB GROUP PROGS, VERB the target
 # name without bench-. bench-fetch (cabal update, then the dependencies
-# into BENCH_CABAL_DIR's store) is the only network step: the
-# coordinator runs it, agents never; BENCH_OFFLINE=1 makes it refuse.
+# into BENCH_CABAL_DIR's store; for group b first the upstream tarballs,
+# then bench-import) is the only network step: the coordinator runs it,
+# agents never; BENCH_OFFLINE=1 makes it refuse.
 # BENCH_JOBS=N also times each build with -jN. BENCH_RUNS and
 # BENCH_TIMEOUT are bench-check's (above). Here BENCH_TIMEOUT caps each
 # build or run of one program. BENCH_MODE empty: each program's measured
@@ -252,16 +253,19 @@ $(BENCH_TARGETS):
 	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
 	  BENCH_JOBS='$(BENCH_JOBS)' BENCH_FETCH_TIMEOUT='$(BENCH_FETCH_TIMEOUT)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \
-	  sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
+	  YCHR_DIR='$(YCHR_DIR)' sh tools/bench-suite.sh $(@:bench-%=%) '$(GROUP)' '$(PROGS)'
 
 # Makes bench/a from the nofib checkout in NOFIB_DIR and bench/nofib/
-# (tools/bench-import.sh). It reads only the local checkout (git archive
-# of bench/nofib/commit): no network, so agents may run it. In a
-# worktree, set NOFIB_DIR to the main checkout's deps/nofib (nothing
-# sets it for you).
+# (tools/bench-import.sh), or the upstream/ dirs of bench/b from the
+# tarballs in BENCH_CABAL_DIR and YCHR_DIR's commits (PROGS picks
+# programs, for b only). It reads only local files: no network, so agents may run
+# it. In a worktree, set NOFIB_DIR to the main checkout's deps/nofib
+# (nothing sets it for you).
 NOFIB_DIR ?= deps/nofib
 bench-import:
-	@NOFIB_DIR='$(NOFIB_DIR)' sh tools/bench-import.sh import '$(GROUP)'
+	@NOFIB_DIR='$(NOFIB_DIR)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
+	  YCHR_DIR='$(YCHR_DIR)' sh tools/bench-import.sh import '$(GROUP)' \
+	  $(if $(filter b,$(GROUP)),$(PROGS))
 
 # Checks the boot Core under $(BOOT_DIR)/core, after a verify of the
 # export (status 2 when it fails, and no check). Not in ci.

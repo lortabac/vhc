@@ -1,0 +1,18 @@
+cabal-version: 3.0
+name:          b-vector
+version:       0.1
+synopsis:      Group b workload: vector's benchlib Algo kernels, stream fusion (P/S03.T11)
+license:       NONE
+build-type:    Simple
+
+executable b-vector
+  main-is:          Main.hs
+  hs-source-dirs:   workload upstream/vector-0.13.2.0/benchlib
+  other-modules:    Bench.Vector.Algo.AwShCC Bench.Vector.Algo.HybCC
+                    Bench.Vector.Algo.ListRank Bench.Vector.Algo.Rootfix
+                    Bench.Vector.Algo.Leaffix Bench.Vector.Algo.Quickhull
+                    Bench.Vector.Algo.Spectral Bench.Vector.Algo.Tridiag
+                    Bench.Vector.Algo.FindIndexR Bench.Vector.Algo.MutableSet
+                    Bench.Vector.TestData.ParenTree
+  build-depends:    base, vector, b-vector-gen
+  default-language: Haskell2010

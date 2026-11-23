@@ -6,3 +6,4 @@ plugin/dist-newstyle/
 plugin/cabal.project.local
 /deps/
 /bench/a/
+/bench/b/*/upstream/

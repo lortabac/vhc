@@ -1,0 +1,28 @@
+b-generic-aeson: spec §2.4 category 1 (generic aeson, TH). P/S03.T04.
+
+Upstream: telegram-bot-api 7.4.5, Hackage, sha256 b66f2bcb513d...163a
+(upstream.tsv). make bench-import GROUP=b unpacks it into
+upstream/telegram-bot-api-7.4.5/. Not copied, no patches.
+Licence: BSD-3-Clause (Copyright (c) 2017-2023, Nickolay Kudasov).
+Ours, the repo's licence: b-generic-aeson.cabal, workload/Main.hs,
+cabal.project, cabal.project.freeze, args, expected/.
+allow-newer: none.
+Own code (compile_s): telegram-bot-api (lib) and b-generic-aeson (exe).
+Nothing else is built in place (plan.json).
+Flags: the runner's -O1 comes after Cabal's -O; telegram-bot-api sets
+only -Wall.
+Dyn way: telegram-bot-api has TemplateHaskell and GHC 9.14.1 is
+dynamic, so Cabal builds its lib static and dyn (-dynamic-too). The
+store deps have shared libs (cabal's default for a dynamic GHC).
+The exe is static (rts_v).
+Workload: per round, N updates as JSON from a fixed seed, decoded to
+[Update], encoded, decoded and encoded again (both encodings must be
+equal). Prints counts, bytes and an FNV-1a hash. args: R rounds, N.
+The digest includes Location Floats printed by aeson. It also
+depends on the freeze's aeson +ordered-keymap and hashable
+-random-initial-seed (key order): change them, re-record expected/.
+build.log has no GHC command lines (cabal's default verbosity); a
+hand -v2 build shows -O ... -O1 and ways [StaticWay,DynWay].
+Sandbox (2026-11-22, T12 pass 2, git 40d06b4; build taskset -c 0-3,
+run taskset -c 0): compile_s 194.7 s, run_s 2.48 s (args 12 2000).
+RSS 70 MB.
