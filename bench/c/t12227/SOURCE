@@ -1,0 +1,20 @@
+T12227: GHC testsuite, perf/compiler (dir t12227). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T12227.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #12227
+Size: 139 lines
+all.T entry:
+    test('T12227',
+         [ only_ways(['normal']),
+           collect_compiler_runtime(1)
+         ],
+         compile,
+         # Use `-M1G` to prevent memory thrashing with ghc-8.0.1.
+         ['-O2 -ddump-hi -ddump-to-file +RTS -M1G'])
+Our flags: -O2 -hide-all-packages -package base
+Dropped: -ddump-hi -ddump-to-file (dump flags), +RTS -M1G (RTS flag)
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)

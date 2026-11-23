@@ -1,0 +1,18 @@
+T14683: GHC testsuite, perf/compiler (dir t14683). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T14683.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #14683
+Size: 3870 lines, 266 KB
+all.T entry:
+    test('T14683',
+         [ collect_compiler_stats('bytes allocated',2),
+         ],
+         multimod_compile,
+         ['T14683', '-v0'])
+Our flags: -O0 -hide-all-packages -package base -package array
+Dropped: -v0 (no all.T opt flag: explicit -O0)
+Dropped options (not flags): collect_*, multimod_compile/compile (our --make -no-link)

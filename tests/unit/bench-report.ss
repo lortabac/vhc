@@ -3,8 +3,10 @@
 ;;; the R > 5 flag, the target line and why it fails, n/a and missing, the
 ;;; hc lines and warnings, GROUP=all and the errors (missing group file or
 ;;; ref dir, a bad row in a new or ref file, PROGS), the BS and RS rows
-;;; (skipped) and the committed 2026-11-20 files. Hand-written TSV files
-;;; with known numbers.
+;;; (skipped), the compile-only table and its S with the small flag, and
+;;; the committed 2026-11-20 files (byte for byte, tests/unit/data/
+;;; bench-report/ has the output of the report before P/S04.T02).
+;;; Hand-written TSV files with known numbers.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-report")
@@ -54,6 +56,25 @@
   (list (b-row group prog compile "-" "-" "-")
         (r-row group prog "norm" compile rmi)))
 
+;; A compile-only program: its B row (cpu, rss and jn given), no R row.
+(define (co-row group prog compile cpu rss jn)
+  (tab-join (list "B" group prog compile cpu rss "-" "-" jn)))
+
+;; str with each "(ref DIR):" as "(ref REF):" (DIR is an abs path).
+(define (strip-ref str)
+  (let ([i (index-of str "(ref ")])
+    (if (not i)
+        str
+        (let* ([rest (substring str (+ i 5) (string-length str))]
+               [j (index-of rest "):")])
+          (if (not j)
+              str
+              (string-append (substring str 0 i) "(ref REF):"
+                             (strip-ref (substring rest (+ j 2) (string-length rest)))))))))
+
+;; The expected output in tests/unit/data/bench-report/.
+(define (golden name) (slurp (string-append "tests/unit/data/bench-report/" name)))
+
 (define (write-rows! path rows)
   (call-with-output-file path
     (lambda (port)
@@ -80,7 +101,8 @@
              (list (b-row "a" "a1" "1.000" "0.500" "0.250" "-")
                    (r-row "a" "a1" "norm" "1.000" "2.000")))
 (write-rows! (string-append out-dir "/a.slow.tsv")
-             (list (b-row "a" "x" "1" "-" "-" "-")))
+             (list (b-row "a" "x" "1" "-" "-" "-")
+                   (r-row "a" "x" "slow" "1" "1.000")))
 
 (let-values ([(status out err) (report env "a")])
   (check-equal! "a: status 0" 0 status)
@@ -94,7 +116,7 @@
 
 (let-values ([(status out err) (report (string-append env " BENCH_MODE=slow") "a")])
   (check-equal! "mode file: status 0" 0 status)
-  (check! "mode file: its row" (contains? out "| x | - | 1.000 |")))
+  (check! "mode file: its row" (contains? out "| x | slow | 1.000 |")))
 
 ;;; Ratios and means
 
@@ -327,7 +349,9 @@
 (let-values ([(status out err) (report env-ref "all")])
   (check-equal! "samples: status 0" 0 status)
   (check! "samples: a report" (contains? out "## Summary"))
-  (check-equal! "samples: same output as without them" plain-out out))
+  (check-equal! "samples: same output as without them" plain-out out)
+  (check-equal! "samples: same output as before T02"
+                (golden "samples-ref.out") (strip-ref out)))
 
 ;; A sample row with the wrong field count is a bad row.
 (write-rows! (string-append out-dir "/a.tsv")
@@ -344,13 +368,125 @@
           (contains? err (string-append ref-dir "/b.tsv:3: bad row: RS with 9 fields"))))
 
 ;; The committed group a reference (pre-T14: no samples) still reads,
-;; alone and as its own ref.
+;; alone and as its own ref, with the same output as before T02.
 (define ref-a "bench/results/2026-11-20")
 (let-values ([(status out err) (report (string-append "BENCH_OUT=" ref-a) "a")])
   (check-equal! "2026-11-20: status 0" 0 status)
-  (check! "2026-11-20: anna" (contains? out "| anna | slow | 3.700 |")))
+  (check! "2026-11-20: anna" (contains? out "| anna | slow | 3.700 |"))
+  (check-equal! "2026-11-20: same as before T02" (golden "2026-11-20-a.out") out))
 (let-values ([(status out err)
               (report (string-append "BENCH_OUT=" ref-a " BENCH_REF=" ref-a) "a")])
   (check-equal! "2026-11-20 as ref: status 0" 0 status)
   (check! "2026-11-20 as ref: S and R 1.00"
-          (contains? out "| anna | slow | 1.00 | 1.00 |  |")))
+          (contains? out "| anna | slow | 1.00 | 1.00 |  |"))
+  (check-equal! "2026-11-20 as ref: same as before T02"
+                (golden "2026-11-20-a-ref.out") (strip-ref out)))
+
+;;; Compile only (group c, and smoke's compile-only program)
+
+(define run-head "| prog | mode | compile_s | noop_s |")
+(define co-head
+  "| prog | compile_s | compile_cpu_s | compile_rss_kb | compile_jn_s |")
+
+;; A mixed group: hello runs, co is compile only. In the ref, co2 has
+;; an R row (another shape): missing. co3 is the other way round: it
+;; runs, the ref is compile only.
+(reset!)
+(write-both! "smoke.tsv"
+             (append (list (i-row "smoke" "co" "shape" "compile-only")
+                           (co-row "smoke" "co" "2.000" "1.500" "90000" "1.200"))
+                     (list (co-row "smoke" "co2" "2.000" "1.000" "1000" "-"))
+                     (prog-rows "smoke" "co3" "1.000" "1.000")
+                     (prog-rows "smoke" "hello" "1.000" "1.000"))
+             (append (list (co-row "smoke" "co" "4.000" "3.000" "80000" "-"))
+                     (prog-rows "smoke" "co2" "2.000" "1.000")
+                     (list (co-row "smoke" "co3" "1.000" "1.000" "1000" "-"))
+                     (prog-rows "smoke" "hello" "2.000" "1.000")))
+(let-values ([(status out err) (report env "smoke")])
+  (check-equal! "mixed: status 0" 0 status)
+  (check! "mixed: run table has hello"
+          (contains? out "| hello | norm | 1.000 | - | - | - | 2.000 "))
+  (check! "mixed: co not in the run table" (not (contains? out "| co | - | 2.000 |")))
+  (check! "mixed: run table, then the compile-only table"
+          (let ([a (index-of out run-head)] [b (index-of out "Compile only:")])
+            (and a b (< a b))))
+  (check! "mixed: compile-only header" (contains? out co-head))
+  (check! "mixed: co row" (contains? out "| co | 2.000 | 1.500 | 90000 | 1.200 |\n"))
+  (check! "mixed: co2 row, - stays" (contains? out "| co2 | 2.000 | 1.000 | 1000 | - |\n"))
+  (check! "mixed: hello not compile only" (not (contains? out "| hello | 1.000 | 1.000 |"))))
+(let-values ([(status out err) (report env-ref "smoke")])
+  (check-equal! "mixed with ref: status 0" 0 status)
+  (check! "mixed with ref: hello S and R"
+          (contains? out "| hello | norm | 2.00 | 1.00 |  |"))
+  (check! "mixed with ref: S table" (contains? out "| prog | S | flag |"))
+  (check! "mixed with ref: co S 2.00" (contains? out "| co | 2.00 |  |\n"))
+  (check! "mixed with ref: co2 has R in the ref: missing"
+          (contains? out "| co2 | missing |  |\n"))
+  (check! "mixed with ref: co3 is compile only in the ref: missing"
+          (contains? out "| co3 | norm | missing | missing |  |\n"))
+  (check! "mixed with ref: missing note" (contains? out "means: smoke/co3, smoke/co2\n"))
+  (check! "mixed with ref: no R for co" (not (contains? out "| co | 2.00 | n/a"))))
+
+;; A compile-only program in group a: its S is shown, but a's S mean
+;; is a1's alone (2.00, not 2.83 with aco's 4).
+(reset!)
+(write-both! "a.tsv"
+             (append (prog-rows "a" "a1" "1.000" "1.000")
+                     (list (co-row "a" "aco" "1.000" "1.000" "1000" "-")))
+             (append (prog-rows "a" "a1" "2.000" "1.000")
+                     (list (co-row "a" "aco" "4.000" "4.000" "1000" "-"))))
+(let-values ([(status out err) (report env-ref "a")])
+  (check-equal! "co in a: status 0" 0 status)
+  (check! "co in a: its S shown" (contains? out "| aco | 4.00 |  |\n"))
+  (check! "co in a: not in a's S mean"
+          (contains? out "fixed costs (H10), not in the target: 2.00\n")))
+
+;; Group c only: c1 S 3; c2 small new, c3 small ref, c4 not in the ref,
+;; c5 only in the ref, c6 a - in the ref (n/a), c7 0.5 on both sides
+;; (not small). S of c: (3 * 3 * 0.4 * 1)^(1/4) = 1.38.
+(reset!)
+(write-both! "c.tsv"
+             (list (co-row "c" "c1" "2.000" "2.000" "1000" "-")
+                   (co-row "c" "c2" "0.300" "0.300" "1000" "-")
+                   (co-row "c" "c3" "1.000" "1.000" "1000" "-")
+                   (co-row "c" "c4" "1.000" "1.000" "1000" "-")
+                   (co-row "c" "c6" "1.000" "1.000" "1000" "-")
+                   (co-row "c" "c7" "0.500" "0.500" "1000" "-"))
+             (list (co-row "c" "c1" "6.000" "6.000" "1000" "-")
+                   (co-row "c" "c2" "0.900" "0.900" "1000" "-")
+                   (co-row "c" "c3" "0.400" "0.400" "1000" "-")
+                   (co-row "c" "c5" "1.000" "1.000" "1000" "-")
+                   (co-row "c" "c6" "-" "-" "1000" "-")
+                   (co-row "c" "c7" "0.500" "0.500" "1000" "-")))
+(let-values ([(status out err) (report env "c")])
+  (check-equal! "c only: status 0" 0 status)
+  (check! "c only: no run table" (not (contains? out run-head)))
+  (check-equal! "c only: the whole table"
+                (string-append
+                 "## Group c\n\nCompile only:\n\n" co-head "\n|---|---|---|---|---|\n"
+                 "| c1 | 2.000 | 2.000 | 1000 | - |\n"
+                 "| c2 | 0.300 | 0.300 | 1000 | - |\n"
+                 "| c3 | 1.000 | 1.000 | 1000 | - |\n"
+                 "| c4 | 1.000 | 1.000 | 1000 | - |\n"
+                 "| c6 | 1.000 | 1.000 | 1000 | - |\n"
+                 "| c7 | 0.500 | 0.500 | 1000 | - |\n\n")
+                out))
+(let-values ([(status out err) (report env-ref "c")])
+  (check-equal! "c with ref: status 0" 0 status)
+  (check! "c with ref: no R table" (not (contains? out "| prog | mode | S | R |")))
+  (check! "c with ref: c1 S 3.00" (contains? out "| c1 | 3.00 |  |\n"))
+  (check! "c with ref: c2 small new" (contains? out "| c2 | 3.00 | small |\n"))
+  (check! "c with ref: c3 small ref" (contains? out "| c3 | 0.40 | small |\n"))
+  (check! "c with ref: c4 missing" (contains? out "| c4 | missing |  |\n"))
+  (check! "c with ref: c6 n/a" (contains? out "| c6 | n/a |  |\n"))
+  (check! "c with ref: 0.5 is not small" (contains? out "| c7 | 1.00 |  |\n"))
+  (check! "c with ref: n/a note, S only"
+          (contains? out "Left out of the means (n/a): c/c6 (S)\n"))
+  (check! "c with ref: no R n/a" (not (contains? out "(R)")))
+  (check! "c with ref: missing note" (contains? out "means: c/c4, c/c5\n"))
+  (check! "c with ref: c's S is information"
+          (contains? out "- Group c S, information only: 1.38\n"))
+  (check! "c with ref: c not in the target line"
+          (contains? out
+                     (string-append "Target (S >= 2*max(R,1), R <= 5, and R <= 5 "
+                                    "per program): not evaluated (needs S and R)\n"))))

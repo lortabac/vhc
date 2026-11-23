@@ -1,0 +1,18 @@
+T13253: GHC testsuite, perf/compiler (dir t13253). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T13253.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #13253
+Size: 122 lines
+all.T entry:
+    test ('T13253',
+          [ collect_compiler_stats('bytes allocated',2)
+          ],
+          compile,
+          ['-v0 -O'])
+Our flags: -O -hide-all-packages -package base -package transformers -package bytestring
+Dropped: -v0
+Dropped options (not flags): collect_*, multimod_compile/compile (our --make -no-link)

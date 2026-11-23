@@ -1,0 +1,41 @@
+## Group a
+
+| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s | init_s | run_minus_init_s | rss_kb |
+|---|---|---|---|---|---|---|---|---|---|
+| a1 | norm | 1.000 | - | - | - | 2.000 | 0.100 | 2.000 | 5000 |
+
+Ratios of a (ref REF):
+
+New: hc vhc 1, opts '-O1'. Ref: hc vhc 1, opts '-O1'.
+
+Warning: same hc and version on both sides (same compiler?).
+
+| prog | mode | S | R | flag |
+|---|---|---|---|---|
+| a1 | norm | 1.00 | 1.00 |  |
+
+## Group b
+
+| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s | init_s | run_minus_init_s | rss_kb |
+|---|---|---|---|---|---|---|---|---|---|
+| b1 | norm | 2.000 | - | - | - | 2.000 | 0.100 | 1.000 | 5000 |
+
+Ratios of b (ref REF):
+
+New: hc  , opts ''. Ref: hc  , opts ''.
+
+Warning: same hc and version on both sides (same compiler?).
+
+| prog | mode | S | R | flag |
+|---|---|---|---|---|
+| b1 | norm | 1.00 | 1.00 |  |
+
+## Summary
+
+- S (geometric mean over group b): 1.00
+- Group a S, fixed costs (H10), not in the target: 1.00
+- Group a R (geometric mean): 1.00
+- Group b R (geometric mean): 1.00
+- R (geometric mean of the geometric means of a and b): 1.00
+
+Target (S >= 2*max(R,1), R <= 5, and R <= 5 per program): not met: S < 2*max(R,1) (S 1.00, R 1.00)

@@ -5,7 +5,13 @@
 # (8 fields) rows, the single samples, are checked and skipped. With refdir, the same
 # file names are read from DIR for the ratios S (ref compile_s /
 # compile_s) and R (run_minus_init_s / ref's).
+# A program with a B row and no R row is compile only (group c, smoke's
+# compile-only): it goes in a second table, "Compile only", with S and
+# no R. Its S goes in group c's S mean only.
 # Run with LC_ALL=C.UTF-8 (numbers use a dot).
+# SMALL: a compile_s under this (s) on either side flags S as "small":
+# timer noise and fixed costs weigh a lot there.
+BEGIN { SMALL = 0.5 }
 function isnum(v) { return v ~ /^[0-9]+(\.[0-9]*)?$/ || v ~ /^\.[0-9]+$/ }
 function fs(v) { return isnum(v) ? sprintf("%.3f", v) : (v == "" ? "-" : v) }
 function bad(file, n, msg) {
@@ -24,13 +30,15 @@ function add(side, line, file, n,    f, nf, g, p) {
   if ((f[1] == "B" || f[1] == "R") && nf == 9 && side == "n") rows[file] = 1
   if (f[1] == "B" && nf == 9) {
     g = f[2]; p = f[3]
-    bc[side, g, p] = f[4]; noop[side, g, p] = f[7]
+    bc[side, g, p] = f[4]; bcpu[side, g, p] = f[5]; brss[side, g, p] = f[6]
+    noop[side, g, p] = f[7]
     plan[side, g, p] = f[8]; jn[side, g, p] = f[9]
     seen(side, g, p)
   } else if (f[1] == "R" && nf == 9) {
     g = f[2]; p = f[3]
     mode[side, g, p] = f[4]; rc[side, g, p] = f[5]; run[side, g, p] = f[6]
     init[side, g, p] = f[7]; rmi[side, g, p] = f[8]; rss[side, g, p] = f[9]
+    hasr[side, g, p] = 1
     seen(side, g, p)
   } else bad(file, n, "bad row: " f[1] " with " nf " fields")
 }
@@ -91,6 +99,8 @@ function sides(g,    n, r) {
     printf "Warning: hc_opts differ.\n\n"
 }
 function join(s, x) { return s == "" ? x : s ", " x }
+# small V: V is a time under SMALL.
+function small(v) { return isnum(v) && v + 0 < SMALL }
 END {
   for (i = 1; i < ARGC; i++)
     if (!(ARGV[i] in rows)) {
@@ -101,44 +111,91 @@ END {
   for (i = 1; i <= ng; i++) {
     g = gname[i]
     printf "## Group %s\n\n", g
-    print "| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s |" \
-      " init_s | run_minus_init_s | rss_kb |"
-    print "|---|---|---|---|---|---|---|---|---|---|"
-    for (j = 1; j <= np[g]; j++) {
-      p = pname[g, j]
-      c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
-      m = mode["n", g, p]
-      printf "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", p,
-        m == "" ? "-" : m, fs(c), fs(noop["n", g, p]), fs(plan["n", g, p]),
-        fs(jn["n", g, p]), fs(run["n", g, p]), fs(init["n", g, p]),
-        fs(rmi["n", g, p]), (rss["n", g, p] == "" ? "-" : rss["n", g, p])
+    # nrun, nco: programs with an R row, and compile only.
+    nrun = nco = 0
+    for (j = 1; j <= np[g]; j++)
+      if (("n", g, pname[g, j]) in hasr) nrun++; else nco++
+    if (nrun > 0) {
+      print "| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s |" \
+        " init_s | run_minus_init_s | rss_kb |"
+      print "|---|---|---|---|---|---|---|---|---|---|"
+      for (j = 1; j <= np[g]; j++) {
+        p = pname[g, j]
+        if (!(("n", g, p) in hasr)) continue
+        c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
+        m = mode["n", g, p]
+        printf "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", p,
+          m == "" ? "-" : m, fs(c), fs(noop["n", g, p]), fs(plan["n", g, p]),
+          fs(jn["n", g, p]), fs(run["n", g, p]), fs(init["n", g, p]),
+          fs(rmi["n", g, p]), (rss["n", g, p] == "" ? "-" : rss["n", g, p])
+      }
+      print ""
     }
-    print ""
+    if (nco > 0) {
+      print "Compile only:\n"
+      print "| prog | compile_s | compile_cpu_s | compile_rss_kb | compile_jn_s |"
+      print "|---|---|---|---|---|"
+      for (j = 1; j <= np[g]; j++) {
+        p = pname[g, j]
+        if (("n", g, p) in hasr) continue
+        printf "| %s | %s | %s | %s | %s |\n", p, fs(bc["n", g, p]),
+          fs(bcpu["n", g, p]), (brss["n", g, p] == "" ? "-" : brss["n", g, p]),
+          fs(jn["n", g, p])
+      }
+      print ""
+    }
     if (refdir == "") continue
     printf "Ratios of %s (ref %s):\n\n", g, refdir
     sides(g)
-    print "| prog | mode | S | R | flag |"
-    print "|---|---|---|---|---|"
     na = ""; miss = ""
-    for (j = 1; j <= np[g]; j++) {
-      p = pname[g, j]
-      m = mode["n", g, p]
-      k = g SUBSEP p
-      if (!(k in rk) || mode["r", g, p] != m) {
-        printf "| %s | %s | missing | missing |  |\n", p, m == "" ? "-" : m
-        miss = join(miss, g "/" p)
-        continue
+    if (nrun > 0) {
+      print "| prog | mode | S | R | flag |"
+      print "|---|---|---|---|---|"
+      for (j = 1; j <= np[g]; j++) {
+        p = pname[g, j]
+        if (!(("n", g, p) in hasr)) continue
+        m = mode["n", g, p]
+        k = g SUBSEP p
+        if (!(k in rk) || mode["r", g, p] != m) {
+          printf "| %s | %s | missing | missing |  |\n", p, m == "" ? "-" : m
+          miss = join(miss, g "/" p)
+          continue
+        }
+        c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
+        rcv = (("r", g, p) in bc) ? bc["r", g, p] : rc["r", g, p]
+        s = ratio(rcv, c)
+        r = ratio(rmi["n", g, p], rmi["r", g, p])
+        flag = (r != "n/a" && r > 5) ? "R > 5" : ""
+        if (flag != "" && (g == "a" || g == "b")) over = join(over, g "/" p)
+        if (s == "n/a") na = join(na, g "/" p " (S)")
+        if (r == "n/a") na = join(na, g "/" p " (R)")
+        acc(g, "S", s); acc(g, "R", r)
+        printf "| %s | %s | %s | %s | %s |\n", p, m == "" ? "-" : m, f2(s), f2(r), flag
       }
-      c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
-      rcv = (("r", g, p) in bc) ? bc["r", g, p] : rc["r", g, p]
-      s = ratio(rcv, c)
-      r = ratio(rmi["n", g, p], rmi["r", g, p])
-      flag = (r != "n/a" && r > 5) ? "R > 5" : ""
-      if (flag != "" && (g == "a" || g == "b")) over = join(over, g "/" p)
-      if (s == "n/a") na = join(na, g "/" p " (S)")
-      if (r == "n/a") na = join(na, g "/" p " (R)")
-      acc(g, "S", s); acc(g, "R", r)
-      printf "| %s | %s | %s | %s | %s |\n", p, m == "" ? "-" : m, f2(s), f2(r), flag
+      print ""
+    }
+    # Compile only: S, and a flag for small times. A ref with an R row
+    # for it is another shape: missing.
+    if (nco > 0) {
+      print "Compile only, S:\n"
+      print "| prog | S | flag |"
+      print "|---|---|---|"
+      for (j = 1; j <= np[g]; j++) {
+        p = pname[g, j]
+        if (("n", g, p) in hasr) continue
+        k = g SUBSEP p
+        if (!(k in rk) || (("r", g, p) in hasr)) {
+          printf "| %s | missing |  |\n", p
+          miss = join(miss, g "/" p)
+          continue
+        }
+        s = ratio(bc["r", g, p], bc["n", g, p])
+        flag = (small(bc["n", g, p]) || small(bc["r", g, p])) ? "small" : ""
+        if (s == "n/a") na = join(na, g "/" p " (S)")
+        if (g == "c") acc(g, "S", s)
+        printf "| %s | %s | %s |\n", p, f2(s), flag
+      }
+      print ""
     }
     # Programs only in the ref.
     for (j = 1; j <= nr; j++) {
@@ -146,7 +203,6 @@ END {
       split(k, kk, SUBSEP)
       if (kk[1] == g && !(k in nk)) miss = join(miss, g "/" kk[2])
     }
-    print ""
     if (na != "") printf "Left out of the means (n/a): %s\n\n", na
     if (miss != "") printf "Missing on one side, left out of the means: %s\n\n", miss
   }

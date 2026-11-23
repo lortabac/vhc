@@ -1,0 +1,18 @@
+T5321Fun: GHC testsuite, perf/compiler (dir t5321fun). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T5321Fun.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #5321
+Size: 109 lines
+all.T entry:
+    test('T5321Fun',
+         [ only_ways(['normal']),  # no optimisation for this one
+           collect_compiler_runtime(2),
+          ],
+          compile,[''])
+Our flags: -O0 -hide-all-packages -package base
+Dropped: nothing (all.T flags empty: explicit -O0)
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)
