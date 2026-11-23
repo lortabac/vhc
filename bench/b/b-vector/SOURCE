@@ -67,10 +67,13 @@ Totals at args 1000000 4 (CPU 0; bytes from +RTS -s, RSS from
 -O1 -fno-enable-rewrite-rules 70.2 GB (1.43x), 5.33 s (1.39x), 482 MB;
 -O2 5.3 GB, 1.76 s, 325 MB. -O1 -fspec-constr gives the -O2 numbers exactly.
 So fusion works at -O1 (intermediate vectors go: spectral 16 -> 0,
-quickhull 7x less), but the fused -O1 loops still allocate a Step per
-element; SpecConstr (-O2 only) removes it. tridiag is worse with rules
+quickhull 7x less), but the fused -O1 loops still allocate per
+element. The -O1 Core of Rootfix and ListRank (-ddump-simpl, read by
+hand) has no Step left: it boxes the loop state (I#, Just (I# ..),
+Right (Just (I# ..))); with -fspec-constr none of these are left.
+SpecConstr (-O2 only) alone closes the gap. tridiag is worse with rules
 (400 vs 160): our guess, not checked, is that the fused zip/prescanl'
-loop boxes a tuple Step per element; at -O2 it is 24. -fno-enable-rewrite-rules
+loop boxes a tuple per element; at -O2 it is 24. -fno-enable-rewrite-rules
 leaves GHC's builtin rules on (ClassOp, constant folding), so it turns
 off user RULES only. Pass extra flags in one --ghc-options string:
 cabal joins repeated ones last first.
