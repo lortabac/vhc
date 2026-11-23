@@ -1,0 +1,20 @@
+T9630: GHC testsuite, perf/compiler (dir t9630). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T9630.hs T9630a.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Notice: T9630a.hs: "Modified from cereal, Copyright Lennart Kolmodin, Galois Inc. 2009, BSD3-style" (kept in the file).
+Ticket: #9630
+Size: 21 + 100 lines
+all.T entry:
+    test ('T9630',
+          [ collect_compiler_residency(15),
+            collect_compiler_runtime(2),
+          ],
+          multimod_compile,
+          ['T9630', '-v0 -O'])
+Our flags: -O -hide-all-packages -package base -package bytestring
+Dropped: -v0
+Dropped options (not flags): collect_*, multimod_compile/compile (our --make -no-link)

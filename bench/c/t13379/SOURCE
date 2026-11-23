@@ -1,0 +1,18 @@
+T13379: GHC testsuite, perf/compiler (dir t13379). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T13379.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #13379
+Size: 372 lines, 48 KB
+all.T entry:
+    test('T13379',
+         [ collect_compiler_stats('bytes allocated',2),
+         ],
+         compile,
+         [''])
+Our flags: -O0 -hide-all-packages -package base
+Dropped: nothing (all.T flags empty: explicit -O0)
+Dropped options (not flags): collect_*, multimod_compile/compile (our --make -no-link)

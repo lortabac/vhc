@@ -1,0 +1,19 @@
+T9233: GHC testsuite, perf/compiler (dir t9233). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T9233.hs T9233a.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #9233
+Size: 12 + 128 lines
+all.T entry:
+    test('T9233',
+        [ only_ways(['normal']),
+          collect_compiler_runtime(1)
+        ],
+        multimod_compile,
+        ['T9233', '-v0 -O2 -fno-spec-constr'])
+Our flags: -O2 -fno-spec-constr -hide-all-packages -package base
+Dropped: -v0
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)

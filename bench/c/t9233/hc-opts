@@ -1,0 +1,1 @@
+-O2 -fno-spec-constr -hide-all-packages -package base

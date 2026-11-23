@@ -9,9 +9,9 @@ programs (P/S01.T02) and cabal projects (T03), and `report` works
 (T04). Group A is imported from a nofib checkout (P/S02, D180,
 `make bench-import`). Group B's upstream code is imported from pinned
 tarballs or the YCHR commit (S03, D183). The runner builds
-compile-only programs (P/S04.T01): group C's programs come in S04, step 0 in
-S05. Until then `step0` says "not implemented yet" and
-`BENCH_TIMINGS=1` is refused.
+compile-only programs (P/S04.T01); group C's 21 cases are in
+`bench/c/` (bench/c/README.md). Step 0 comes in S05. Until then `step0`
+says "not implemented yet" and `BENCH_TIMINGS=1` is refused.
 A group with no programs is fine: it says "no programs".
 
 ## Layout

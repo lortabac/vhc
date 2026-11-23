@@ -1,0 +1,20 @@
+T5030: GHC testsuite, perf/compiler (dir t5030). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T5030.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #5030
+Size: 208 lines
+all.T entry:
+    test('T5030',
+         [collect_compiler_runtime(2),
+    
+           only_ways(['normal'])
+          ],
+         compile,
+         ['-freduction-depth=300'])
+Our flags: -O0 -freduction-depth=300 -hide-all-packages -package base
+Dropped: nothing (no opt flag in all.T: explicit -O0 first)
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)

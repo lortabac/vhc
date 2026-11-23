@@ -1,0 +1,21 @@
+RecordUpdPerf: GHC testsuite, perf/compiler (dir recordupdperf). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: gen.sh (= genRecordUpdPerf, unchanged)
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: -
+Size: gen.sh: 15 records x 41 fields, 75 updates, 2282 lines
+all.T entry:
+    test('RecordUpdPerf',
+         [ collect_compiler_stats('bytes allocated',2),
+           pre_cmd('./genRecordUpdPerf'),
+           extra_files(['genRecordUpdPerf']),
+         ],
+         multimod_compile,
+         ['RecordUpdPerf', '-fno-code -v0'])
+Our flags: -O0 -fno-code -hide-all-packages -package base
+Dropped: -v0
+Dropped options (not flags): pre_cmd/extra_files (= gen.sh), collect_*, multimod_compile/compile (our --make -no-link)
+inputs_sha256: 8cd9b5399aaeed956531b8166473b0d788355ce90f24bcb67ccdff8a529f5aca

@@ -1,0 +1,20 @@
+LargeRecord: GHC testsuite, perf/compiler (dir largerecord). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: LargeRecord.hs SuperRecord.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: -
+Size: 100 + 603 lines
+all.T entry:
+    test ('LargeRecord',
+          [ only_ways(['normal']),
+            collect_compiler_stats('bytes allocated',5)
+          , extra_files(['SuperRecord.hs'])
+          ],
+          multimod_compile,
+          ['LargeRecord', '-v0 -O'])
+Our flags: -O -hide-all-packages -package base
+Dropped: -v0
+Dropped options (not flags): only_ways, extra_files (copied), collect_*, multimod_compile/compile (our --make -no-link)

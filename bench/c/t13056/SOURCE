@@ -1,0 +1,19 @@
+T13056: GHC testsuite, perf/compiler (dir t13056). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T13056.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #13056
+Size: 31 lines
+all.T entry:
+    test('T13056',
+         [ only_ways(['optasm']),
+           collect_compiler_stats('bytes allocated',2),
+         ],
+         compile,
+         ['-O1'])
+Our flags: -O1 -hide-all-packages -package base
+Dropped: the optasm way (-O -fasm; -O1 wins over -O, -fasm is GHC's default on x86_64)
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)

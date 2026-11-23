@@ -1,0 +1,19 @@
+T5642: GHC testsuite, perf/compiler (dir t5642). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: T5642.hs
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: #5642
+Size: 18 lines (100-constructor Generic)
+all.T entry:
+    test('T5642',
+         [ only_ways(['normal']),
+           normal,
+           collect_compiler_runtime(2),
+          ],
+          compile,['-O'])
+Our flags: -O -hide-all-packages -package base
+Dropped: nothing (-O kept)
+Dropped options (not flags): only_ways, collect_*, multimod_compile/compile (our --make -no-link)

@@ -1,0 +1,27 @@
+MultiLayerModules: GHC testsuite, perf/compiler (dir multilayermodules). P/S04.T03.
+
+URL: https://gitlab.haskell.org/ghc/ghc
+Path: testsuite/tests/perf/compiler/
+Commit: 902339d332fb4ce2b3c87dcac1ee6495d41ad886 (ghc-9.14.1 release, = ghc --info Project Git commit id)
+Files: gen.sh (= genMultiLayerModules, unchanged)
+Licence: testsuite/LICENSE (GHC BSD-3), copied as bench/c/LICENSE
+Ticket: -
+Size: gen.sh: DEPTH=15 WIDTH=40, 641 modules, 24681 lines
+all.T entry:
+    test('MultiLayerModules',
+         [ collect_compiler_stats('bytes allocated',2),
+           pre_cmd('./genMultiLayerModules'),
+           extra_files(['genMultiLayerModules']),
+           compile_timeout_multiplier(5)
+           # this is _a lot_
+           # but this test has been failing every now and then,
+           # especially on i386. Let's just give it some room
+           # to complete successfully reliably everywhere.
+         ],
+         multimod_compile,
+         # see Note [Increased initial stack size for MultiLayerModules]
+         ['MultiLayerModules', '-v0 +RTS -ki2k -kb2k -RTS'])
+Our flags: -O0 -hide-all-packages -package base
+Dropped: -v0, +RTS -ki2k -kb2k -RTS (RTS flags; all.T note: #19293, stack size); no all.T opt flag: explicit -O0
+Dropped options (not flags): pre_cmd/extra_files (= gen.sh), compile_timeout_multiplier, collect_*, multimod_compile/compile (our --make -no-link)
+inputs_sha256: 60fa32072babd319ee0ced0297bb71b1515ef3a844369199e71b583541a97e63
