@@ -15,8 +15,8 @@ per-module tables, and links to this dir.
         a.tsv                group A, as `BENCH_OUT` names it
         b.tsv, c.tsv         the other groups, when they were run
 
-The files are the group files that `bench-run` writes, copied as they
-are. Don't edit them. So `BENCH_REF=bench/results/<date>` works with
+The files are the group files that `bench-run` writes (group c:
+`bench-build`), copied as they are. Don't edit them. So `BENCH_REF=bench/results/<date>` works with
 `make bench-report`.
 
 A new run gets a new dir. Never overwrite an old one. Two runs on the
@@ -117,6 +117,29 @@ Same rules as above (clean checkout, idle machine, same pinning, one
   `run_affinity` the pin sets. MACHINE.md gives the CPU model and the
   core types.
 
+## Group c
+
+Compile only: build, no run. Same rules as above (clean checkout, idle
+machine, same pinning, one `bench-build`), with these changes:
+
+- Offline: the cases are in the repo (`bench/c/`). No fetch, no import.
+- A cool-down: no `make ci` or other build just before; start when the
+  1-min load is under 1 (`uptime`). Group c is short (a few minutes),
+  so a busy moment shows in the numbers.
+- Build only, with the same pin set as group a and `BENCH_JOBS=4`:
+
+      taskset -c 0-3 make bench-build GROUP=c BENCH_JOBS=4 BENCH_OUT=OUT
+      make bench-report GROUP=c BENCH_OUT=OUT
+      mkdir -p bench/results/<date>
+      cp OUT/c.tsv bench/results/<date>/c.tsv
+
+- No `bench-run`: it says "compile only, nothing to run".
+- `BENCH_BUILD_RUNS` stays at its default (3).
+- MACHINE.md: run pin set and `run_affinity` are `-` (no run).
+- The report (S, flag `small`) is information only: group c never counts
+  (spec D186). The `host` row says `4 cpus` (`nproc` under the pin set);
+  `cpus_all` has the machine's count.
+
 ## After the run
 
 - Look at the report. A failed program has no rows: find out why before
@@ -137,4 +160,5 @@ Same rules as above (clean checkout, idle machine, same pinning, one
 ## See also
 
 bench/README.md (the runner, "Output", "Report", "Group A", "Group B"),
-bench/nofib/README.md (the import) and bench/b/README.md (group b).
+bench/nofib/README.md (the import), bench/b/README.md (group b) and
+bench/c/README.md (group c).
