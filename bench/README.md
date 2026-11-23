@@ -367,19 +367,29 @@ files; the group column tells them apart.
 with `BENCH_MODE`). `GROUP=all` reads every `$BENCH_OUT/<g>.tsv` there
 is, in name order. A missing file is exit 2, naming its path. A file
 with no `B` or `R` row is exit 1 ("no rows in FILE"). It prints
-Markdown. Per group, a table with a row per program: `compile_s`,
-`noop_s`, `plan_s`, `compile_jn_s`, `run_s`, `init_s`,
-`run_minus_init_s`, `rss_kb` (seconds with 3 decimals, `-` as `-`).
-`noop_s` and `plan_s` are information: never added to or taken off
-`compile_s`.
+Markdown. Per group, a table with a row per program that has an `R`
+row: `compile_s`, `noop_s`, `plan_s`, `compile_jn_s`, `run_s`,
+`init_s`, `run_minus_init_s`, `rss_kb` (seconds with 3 decimals, `-`
+as `-`). `noop_s` and `plan_s` are information: never added to or
+taken off `compile_s`. A program with a `B` row and no `R` row is
+compile only (group c, smoke's `compile-only`): it goes in a second
+table, "Compile only", with `compile_s`, `compile_cpu_s`,
+`compile_rss_kb` and `compile_jn_s`. Each table is left out when it
+has no program.
 
 With `BENCH_REF=DIR` it also reads `DIR/<same file name>` and prints,
 per program (matched by group, program and mode):
 
 - `S` = ref `compile_s` / `compile_s`;
 - `R` = `run_minus_init_s` / ref `run_minus_init_s`;
-- a flag `R > 5` (spec §1.1: R <= 5 per program), also in group c's
-  table.
+- a flag `R > 5` (spec §1.1: R <= 5 per program).
+
+Compile-only programs get their own ratio table, `| prog | S | flag |`,
+with no R. A ref with an `R` row for one is "missing". The flag is
+`small` when either side's `compile_s` is under 0.5 s (`SMALL` in
+`tools/bench-report.awk`): there noise and fixed costs weigh a lot. A
+small S still goes in group c's S mean. A compile-only S in another
+group (smoke, a stray one in a) is shown per program only, in no mean.
 
 Above each ratio table: each side's `hc`, `hc_version` and `hc_opts` (from
 the `I` rows), with a warning if both sides have the same `hc` and
@@ -394,7 +404,7 @@ means (no log of 0, no division by 0). Then a summary (spec §1.1, D117):
 - R: the geometric mean of group a's and group b's geometric means (if
   only one has R ratios, it says so, and whether the other is not there
   or has no R ratios, and gives that one);
-- the programs of a and b with R > 5 (group c's flags are not listed);
+- the programs of a and b with R > 5;
 - the target line: S >= 2*max(R,1), R <= 5, and R <= 5 for each
   program of a and b. It says "met", or "not met" with the rules that
   failed (S, aggregate R, per-program R with the names), or "not
