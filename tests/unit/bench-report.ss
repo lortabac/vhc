@@ -2,7 +2,8 @@
 ;;; the tables (BENCH_MODE files too), S and R and their geometric means,
 ;;; the R > 5 flag, the target line and why it fails, n/a and missing, the
 ;;; hc lines and warnings, GROUP=all and the errors (missing group file or
-;;; ref dir, a bad row in a new or ref file, PROGS). Hand-written TSV files
+;;; ref dir, a bad row in a new or ref file, PROGS), the BS and RS rows
+;;; (skipped) and the committed 2026-11-20 files. Hand-written TSV files
 ;;; with known numbers.
 (import (chezscheme) (tests harness) (tests unit-util))
 
@@ -300,3 +301,56 @@
 (setup! (string-append "rm -f " out-dir "/*.tsv"))
 (let-values ([(status out err) (report env "all")])
   (check-equal! "all with no files: status 2" 2 status))
+
+;;; The single samples (BS, RS) are skipped
+
+;; A BS row with i, an RS row with i.
+(define (bs-row group prog i)
+  (tab-join (list "BS" group prog i "1.00" "0.50" "0.50" "1000" "-" "-" "-")))
+(define (rs-row group prog mode i)
+  (tab-join (list "RS" group prog mode i "2.00" "0.100" "5000")))
+
+;; The same a and b files without and with samples, as new and as ref.
+(define plain-a (append (hc-rows "vhc" "1" "-O1") (prog-rows "a" "a1" "1.000" "2.000")))
+(define plain-b (prog-rows "b" "b1" "2.000" "1.000"))
+(define (with-samples rows group prog)
+  (append rows
+          (list (bs-row group prog "1") (bs-row group prog "2")
+                (rs-row group prog "norm" "0") (rs-row group prog "norm" "1"))))
+(reset!)
+(write-both! "a.tsv" plain-a plain-a)
+(write-both! "b.tsv" plain-b plain-b)
+(define plain-out
+  (let-values ([(status out err) (report env-ref "all")]) out))
+(write-both! "a.tsv" (with-samples plain-a "a" "a1") (with-samples plain-a "a" "a1"))
+(write-both! "b.tsv" (with-samples plain-b "b" "b1") (with-samples plain-b "b" "b1"))
+(let-values ([(status out err) (report env-ref "all")])
+  (check-equal! "samples: status 0" 0 status)
+  (check! "samples: a report" (contains? out "## Summary"))
+  (check-equal! "samples: same output as without them" plain-out out))
+
+;; A sample row with the wrong field count is a bad row.
+(write-rows! (string-append out-dir "/a.tsv")
+             (append plain-a (list (tab-join (list "BS" "a" "a1" "1" "1.00")))))
+(let-values ([(status out err) (report env "a")])
+  (check-equal! "short BS: status 1" 1 status)
+  (check! "short BS: file and line"
+          (contains? err (string-append out-dir "/a.tsv:6: bad row: BS with 5 fields"))))
+(write-rows! (string-append ref-dir "/b.tsv")
+             (append plain-b (list (string-append (rs-row "b" "b1" "norm" "1") "\tx"))))
+(let-values ([(status out err) (report env-ref "b")])
+  (check-equal! "long RS in a ref: status 1" 1 status)
+  (check! "long RS in a ref: file and line"
+          (contains? err (string-append ref-dir "/b.tsv:3: bad row: RS with 9 fields"))))
+
+;; The committed group a reference (pre-T14: no samples) still reads,
+;; alone and as its own ref.
+(define ref-a "bench/results/2026-11-20")
+(let-values ([(status out err) (report (string-append "BENCH_OUT=" ref-a) "a")])
+  (check-equal! "2026-11-20: status 0" 0 status)
+  (check! "2026-11-20: anna" (contains? out "| anna | slow | 3.700 |")))
+(let-values ([(status out err)
+              (report (string-append "BENCH_OUT=" ref-a " BENCH_REF=" ref-a) "a")])
+  (check-equal! "2026-11-20 as ref: status 0" 0 status)
+  (check! "2026-11-20 as ref: S and R 1.00"
+          (contains? out "| anna | slow | 1.00 | 1.00 |  |")))

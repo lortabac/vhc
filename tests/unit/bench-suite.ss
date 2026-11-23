@@ -1,8 +1,8 @@
 ;;; tools/bench-suite.sh: usage, group and program names, reserved
 ;;; names, program lists and their order, settings (checked before the
 ;;; empty-group exit), record's refusals, fetch's refusal, the cabal
-;;; commands (a stub cabal), the medians, empty groups, the Makefile
-;;; wiring. No GHC needed: bench-smoke.ss builds and runs programs.
+;;; commands (a stub cabal), the medians, the BS rows and build_affinity,
+;;; empty groups, the Makefile wiring. No GHC needed: bench-smoke.ss builds and runs programs.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-suite")
@@ -557,6 +557,59 @@
 (let-values ([(status out err)
               (rows "B" "3.0 1.0 0.5 900 - 1 -\\n1.0 0.2 0.1 10000 0.4 3 -\\n")])
   (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\n" out))
+
+;;; The single samples: BS rows and build_affinity (stub cabal)
+
+;; This process's Cpus_allowed_list, as the runner reads it.
+(define my-affinity
+  (let-values ([(status out err)
+                (run-capture (string-append "sed -n 's/^Cpus_allowed_list:[[:space:]]*//p'"
+                                            " /proc/self/status"))])
+    (if (string=? out "") "unknown" (car (split-lines out)))))
+
+;; Three rounds with -j2: still one B row on stdout; build.tsv has three
+;; BS rows, i 1 2 3, and their medians are the B row.
+(let-values ([(status out err)
+              (stub-run "BENCH_BUILD_RUNS=3 BENCH_JOBS=2" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "BS: status 0" 0 status)
+    (check-equal! "BS: one B row on stdout" 9 (length (b-fields out)))
+    (let* ([tsv (slurp-or-empty (string-append stub-build "/build.tsv"))]
+           [bs-rows (tagged tsv "BS")]
+           [b (tagged tsv "B")])
+      (check-equal! "BS: three rows" 3 (length bs-rows))
+      (check! "BS: 11 fields each" (for-all (lambda (f) (= 11 (length f))) bs-rows))
+      (check-equal! "BS: group, prog, i"
+                    '(("BS" "cabal-group" "p" "1") ("BS" "cabal-group" "p" "2")
+                      ("BS" "cabal-group" "p" "3"))
+                    (map (lambda (f) (list-head f 4)) bs-rows))
+      (when (and (= 1 (length b)) (= 3 (length bs-rows))
+                 (for-all (lambda (f) (= 11 (length f))) bs-rows))
+        (let-values ([(st medians e)
+                      (rows "B" (join-with (map (lambda (f) (join-with (list-tail f 4) " "))
+                                                bs-rows)
+                                           "\\n"))])
+          (check-equal! "BS: the medians are the B row"
+                        (string-append (join-with (list-tail (car b) 3) "\t") "\n") medians)))
+      (check! "BS: after the B row"
+              (let ([lines (split-lines tsv)])
+                (and (>= (length lines) 4)
+                     (starts-with? (list-ref lines (- (length lines) 4)) "B\t"))))
+      (check! "BS: I build_affinity"
+              (contains? tsv (string-append "\tbuild_affinity\t" my-affinity "\n"))))))
+
+;; Under taskset -c 0 the build_affinity is 0 (if taskset can run here).
+(when (= 0 (system "taskset -c 0 true >/dev/null 2>&1"))
+  (setup! (string-append "rm -f " cabal-log))
+  (let-values ([(status out err)
+                (run-capture (string-append bench-clean-env " " stub-env
+                                            " BENCH_BUILD_RUNS=1 taskset -c 0"
+                                            " sh tools/bench-suite.sh build cabal-group"))])
+    (unless (no-setup? err)
+      (check-equal! "taskset: status 0" 0 status)
+      (check! "taskset: build_affinity 0"
+              (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
+                         "\tbuild_affinity\t0\n")))))
 
 ;;; Settings are checked before the empty-group exit
 

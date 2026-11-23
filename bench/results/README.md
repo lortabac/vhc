@@ -71,7 +71,10 @@ Rules:
   core, leave `BENCH_JOBS` out: then there is no `-jN` number.
 - `bench-run` is pinned to the single core N.
 - Leave `BENCH_BUILD_RUNS` and `BENCH_RUNS` at their defaults (3 builds,
-  5 runs after one warm-up run): the TSV has medians (D178 (6)).
+  5 runs after one warm-up run): the TSV has medians (D178 (6)), and
+  each single sample in `BS` and `RS` rows (bench/README.md, "Output").
+  `2026-11-20/a.tsv` is older: no samples, no `cpus_all` or affinity
+  rows.
 - Don't set `BENCH_MODE`: each program runs in its measured mode, and
   the group file is `a.tsv`.
 - Use the same `BENCH_OUT` for build and run, and one `BENCH_OUT` per
@@ -110,7 +113,9 @@ Same rules as above (clean checkout, idle machine, same pinning, one
   core (the "up to about 50%" above was unpinned group a), so pin the
   build and the run as above.
 - The `host` row says `1 cpus` in b.tsv too: that is `nproc` under
-  `taskset`. MACHINE.md gives the real CPU.
+  `taskset`. `cpus_all` has the machine's count, `build_affinity` and
+  `run_affinity` the pin sets. MACHINE.md gives the CPU model and the
+  core types.
 
 ## After the run
 
@@ -120,8 +125,9 @@ Same rules as above (clean checkout, idle machine, same pinning, one
   reserve swap ("Reserve" in bench/nofib/README.md) or a scaled arg, as a commit
   after the hand-off. The run is still committed as it is.
 - The `host` `I` row says `$(nproc) cpus` as the pinned process sees
-  it (1 for `bench-run` on one core), not the machine's count.
-  MACHINE.md has the real one.
+  it (1 for `bench-run` on one core), not the machine's count. That is
+  `cpus_all`. Check that `build_affinity` is the build pin set and
+  `run_affinity` is N. MACHINE.md has the CPU model and core types.
 - Note the load average (`uptime`) after.
 - Copy the template to `bench/results/<date>/MACHINE.md` and fill every
   field. Write `unknown` if you can't find a value (a missing sysfs

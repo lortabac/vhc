@@ -7,7 +7,8 @@ Write `unknown` if you can't find a value (a missing file is `unknown`).
 
 - CPU model: (e.g. AMD Ryzen AI 9 HX 370)
 - Cores and threads: (4 Zen 5 + 8 Zen 5c, SMT, 24 threads). The
-  `host` `I` row of a.tsv shows the pin set's count, not this one
+  `host` `I` row of a.tsv shows the pin set's count, not this one;
+  the `cpus_all` row must match the threads
 - Max MHz of the pinned cores (`lscpu -e`):
 - RAM:
 - OS:
@@ -45,6 +46,7 @@ Write `unknown` if you can't find a value (a missing file is `unknown`).
 
 - Build pin set (`taskset -c ...`) and `BENCH_JOBS`:
 - Run pin set (N), and which CPU is its idle SMT sibling:
+- The `build_affinity` and `run_affinity` `I` rows match the pin sets: yes / no
 - How you chose the cores (`lscpu -e`: MAXMHZ and CORE, short):
 
 ## Commands

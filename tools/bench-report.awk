@@ -1,7 +1,8 @@
 # Markdown report of bench-suite.sh's group files (bench/README.md "Report").
 # Use: awk [-v refdir=DIR] -f bench-report.awk GROUP.tsv...
 # Reads B, R and I rows (blank lines are skipped, other lines are an
-# error, and so is a file with no B or R row). With refdir, the same
+# error, and so is a file with no B or R row). BS (11 fields) and RS
+# (8 fields) rows, the single samples, are checked and skipped. With refdir, the same
 # file names are read from DIR for the ratios S (ref compile_s /
 # compile_s) and R (run_minus_init_s / ref's).
 # Run with LC_ALL=C.UTF-8 (numbers use a dot).
@@ -19,6 +20,7 @@ function add(side, line, file, n,    f, nf, g, p) {
     if (nf == 5 && !((side, f[2], f[4]) in info)) info[side, f[2], f[4]] = f[5]
     return
   }
+  if ((f[1] == "BS" && nf == 11) || (f[1] == "RS" && nf == 8)) return
   if ((f[1] == "B" || f[1] == "R") && nf == 9 && side == "n") rows[file] = 1
   if (f[1] == "B" && nf == 9) {
     g = f[2]; p = f[3]
