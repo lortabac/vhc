@@ -25,33 +25,33 @@ source keeps the upstream name.
 
 all.T = the flags of the all.T entry. Ours = `hc-opts` without
 `-hide-all-packages -package base` (always there) and the extra
-packages. Size: lines, or the generator's size. compile_s: one sandbox
-build, -j1, busy machine, so only a rough size (T04 has the pinned
-numbers).
+packages. Size: lines, or the generator's size. compile_s: -j1, median of
+5 builds of the quiet re-run (2026-11-23), pinned to CPUs 0-3, sandbox,
+so relative only (spec D186 (7)). Under 0.5 s the report flags it `small`.
 
 | dir | all.T | ours | extra packages | dropped | size | compile_s |
 |---|---|---|---|---|---|---|
-| largerecord | multimod -v0 -O | -O | | -v0 | 100 + 603 lines | 1.36 |
-| t13253 | -v0 -O | -O | transformers, bytestring | -v0 | 122 lines | 0.46 |
-| recordupdperf | multimod -fno-code -v0 | -O0 -fno-code | | -v0 | gen: 15 records x 41 fields, 75 updates, 2282 lines | 0.38 |
-| t5642 | -O | -O | | | 18 lines (100-constructor Generic) | 0.64 |
-| t13056 | optasm -O1 | -O1 | | the optasm way (-O -fasm; -O1 wins, -fasm is the default) | 31 lines | 0.32 |
-| t9630 | multimod -v0 -O | -O | bytestring | -v0 | 21 + 100 lines | 0.80 |
-| manyconstructors | multimod -v0 | -O0 | | -v0 | gen: SIZE=10000, 10003 lines | 2.30 |
-| t14683 | multimod -v0 | -O0 | array | -v0 | 3870 lines, 266 KB | 2.05 |
-| t9233 | multimod -v0 -O2 -fno-spec-constr | -O2 -fno-spec-constr | | -v0 | 12 + 128 lines | 0.60 |
-| t13379 | none | -O0 | | | 372 lines, 48 KB | 0.33 |
-| t15164 | -v0 -O | -O | | -v0 | 501 lines | 1.06 |
-| manyalternatives | multimod -v0 | -O0 | | -v0 | gen: SIZE=1000, 2003 lines | 0.53 |
-| t9872d | none | -O0 | | | 265 lines | 0.41 |
-| t12227 | -O2 -ddump-hi -ddump-to-file +RTS -M1G | -O2 | | dump flags, RTS flags | 139 lines | 0.28 |
-| t18140 | -v0 -O | -O | | -v0 | 57 lines | 0.12 |
-| t18223 | -v0 -O | -O | mtl | -v0 | 92 lines | 0.31 |
-| t5321fun | none | -O0 | | | 109 lines | 0.45 |
-| t5321fd | none | -O0 | | | 102 lines | 0.32 |
-| t5030 | -freduction-depth=300 | -O0 -freduction-depth=300 | | | 208 lines | 0.21 |
-| coopt_singletons | -v0 -O | -O | | -v0 | 1083 lines | 0.68 |
-| multilayermodules | multimod -v0 +RTS -ki2k -kb2k -RTS | -O0 | | -v0, RTS flags | gen: DEPTH=15 WIDTH=40, 641 modules, 24681 lines | 3.16 |
+| largerecord | multimod -v0 -O | -O | | -v0 | 100 + 603 lines | 0.860 |
+| t13253 | -v0 -O | -O | transformers, bytestring | -v0 | 122 lines | 0.250 |
+| recordupdperf | multimod -fno-code -v0 | -O0 -fno-code | | -v0 | gen: 15 records x 41 fields, 75 updates, 2282 lines | 0.300 |
+| t5642 | -O | -O | | | 18 lines (100-constructor Generic) | 0.350 |
+| t13056 | optasm -O1 | -O1 | | the optasm way (-O -fasm; -O1 wins, -fasm is the default) | 31 lines | 0.190 |
+| t9630 | multimod -v0 -O | -O | bytestring | -v0 | 21 + 100 lines | 0.470 |
+| manyconstructors | multimod -v0 | -O0 | | -v0 | gen: SIZE=10000, 10003 lines | 2.250 |
+| t14683 | multimod -v0 | -O0 | array | -v0 | 3870 lines, 266 KB | 1.740 |
+| t9233 | multimod -v0 -O2 -fno-spec-constr | -O2 -fno-spec-constr | | -v0 | 12 + 128 lines | 0.350 |
+| t13379 | none | -O0 | | | 372 lines, 48 KB | 0.170 |
+| t15164 | -v0 -O | -O | | -v0 | 501 lines | 0.580 |
+| manyalternatives | multimod -v0 | -O0 | | -v0 | gen: SIZE=1000, 2003 lines | 0.330 |
+| t9872d | none | -O0 | | | 265 lines | 0.340 |
+| t12227 | -O2 -ddump-hi -ddump-to-file +RTS -M1G | -O2 | | dump flags, RTS flags | 139 lines | 0.150 |
+| t18140 | -v0 -O | -O | | -v0 | 57 lines | 0.070 |
+| t18223 | -v0 -O | -O | mtl | -v0 | 92 lines | 0.210 |
+| t5321fun | none | -O0 | | | 109 lines | 0.220 |
+| t5321fd | none | -O0 | | | 102 lines | 0.160 |
+| t5030 | -freduction-depth=300 | -O0 -freduction-depth=300 | | | 208 lines | 0.150 |
+| coopt_singletons | -v0 -O | -O | | -v0 | 1083 lines | 0.450 |
+| multilayermodules | multimod -v0 +RTS -ki2k -kb2k -RTS | -O0 | | -v0, RTS flags | gen: DEPTH=15 WIDTH=40, 641 modules, 24681 lines | 1.950 |
 
 Not taken (D186): T9872a/b/c, T10547 (expected to fail), T16875 (needs
 `-package ghc`), T9872b_defer (5.7 s, 1.75 GB, unsure how much is error
