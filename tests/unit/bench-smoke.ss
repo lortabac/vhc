@@ -2,7 +2,8 @@
 ;;; under build/: bench/smoke/hello and cabal-hello, plus lit (Main.lhs,
 ;;; hc-opts, odd args) and broken (does not compile). Build, run, modes,
 ;;; wrong expected/, BENCH_RUN_PREFIX, timeout, group files, record,
-;;; BENCH_JOBS, a cabal project, the RS and BS rows and the CPU I rows.
+;;; BENCH_JOBS, a cabal project, the RS and BS rows and the CPU I rows,
+;;; compile-only programs (bench/smoke/compile-only and a gen.sh one).
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-smoke")
@@ -584,6 +585,73 @@
   (unless (= 0 status) (printf "report stderr:\n~a" err))
   (check! "report: hello, S 1.00" (contains? out "| hello | norm | 1.00 |"))
   (check! "report: cabal-hello, S 1.00" (contains? out "| cabal-hello | norm | 1.00 |")))
+
+;;; Compile-only programs: the fixture bench/smoke/compile-only, and
+;;; co-gen, whose gen.sh makes a headerless Main and a module.
+
+(define co-fixture "bench/smoke/compile-only")
+(define co-dir (string-append work "/root/smoke/compile-only"))
+(define co-bd (string-append work "/build/smoke/compile-only"))
+(define co-gen (string-append work "/root/smoke/co-gen"))
+(setup! (string-append "cp -R " co-fixture " " work "/root/smoke/ && mkdir -p " co-gen))
+(write-file! (string-append co-gen "/SOURCE") "test\n")
+(write-file! (string-append co-gen "/compile-only") "Gen.hs\n")
+(write-file! (string-append co-gen "/gen.sh")
+             (string-append "printf 'import GenA\\nmain = pure ()\\n' > Gen.hs\n"
+                            "printf 'module GenA where\\n' > GenA.hs\n"))
+
+;; Is s 64 lower-case hex digits?
+(define (sha256? s)
+  (and (= 64 (string-length s))
+       (for-all (lambda (c) (or (char<=? #\0 c #\9) (char<=? #\a c #\f))) (string->list s))))
+
+;; The value of I row key in the tsv text, "" if none.
+(define (i-value tsv key)
+  (let ([rows (filter (lambda (f) (and (= 5 (length f)) (string=? key (list-ref f 3))))
+                      (tagged tsv "I"))])
+    (if (= 1 (length rows)) (list-ref (car rows) 4) "")))
+
+;; LC_ALL=C ls -A of dir.
+(define (listing dir)
+  (let-values ([(status out err) (run-capture (string-append "LC_ALL=C ls -A " dir))])
+    out))
+
+(let-values ([(status out err) (bench-suite "" "build smoke compile-only")])
+  (check-equal! "co build: status 0" 0 status)
+  (unless (= 0 status) (printf "co build stderr:\n~a" err))
+  (let* ([lines (split-lines out)]
+         [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
+    (check-equal! "co build: one B row" 9 (length fields))
+    (check! "co build: B row in smoke.tsv"
+            (and (= 1 (length lines))
+                 (starts-with? (car lines) "B\tsmoke\tcompile-only\t")
+                 (contains? (slurp-or-empty group-file) (car lines)))))
+  (let ([tsv (slurp-or-empty (string-append co-bd "/build.tsv"))])
+    (check-equal! "co build: I shape" "compile-only" (i-value tsv "shape"))
+    (check! "co build: I inputs_sha256" (sha256? (i-value tsv "inputs_sha256"))))
+  (check! "co build: fixture dir as it was"
+          (= 0 (system (string-append "diff -r " co-fixture " " co-dir))))
+  (check! "co build: Top.hi in obj/" (file-exists? (string-append co-bd "/obj/Top.hi"))))
+
+(let-values ([(status out err) (bench-suite "" "build smoke co-gen")])
+  (check-equal! "co gen build: status 0" 0 status)
+  (unless (= 0 status) (printf "co gen build stderr:\n~a" err))
+  (check! "co gen build: a B row" (starts-with? out "B\tsmoke\tco-gen\t"))
+  (check-equal! "co gen build: program dir as it was" "SOURCE\ncompile-only\ngen.sh\n"
+                (listing co-gen))
+  (check-equal! "co gen build: <build>/src has the sources only" "Gen.hs\nGenA.hs\n"
+                (listing (string-append work "/build/smoke/co-gen/src"))))
+
+(let-values ([(status out err) (bench-suite "" "run smoke 'hello compile-only'")])
+  (check-equal! "co run: status 0" 0 status)
+  (unless (= 0 status) (printf "co run stderr:\n~a" err))
+  (check! "co run: hello ok" (contains? err "smoke/hello: ok"))
+  (check! "co run: compile only"
+          (contains? err "smoke/compile-only: compile only, nothing to run"))
+  (let ([text (slurp-or-empty group-file)])
+    (check! "co run: smoke.tsv has both"
+            (and (contains? text "R\tsmoke\thello\t")
+                 (contains? text "B\tsmoke\tcompile-only\t")))))
 
 ;;; A group b project: hb, with upstream foo-1.0 (a library of ours in
 ;;; a tarball in the cache) in packages:. Build, record, run, and

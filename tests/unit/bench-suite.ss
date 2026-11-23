@@ -2,7 +2,7 @@
 ;;; names, program lists and their order, settings (checked before the
 ;;; empty-group exit), record's refusals, fetch's refusal, the cabal
 ;;; commands (a stub cabal), the medians, the BS rows and build_affinity,
-;;; empty groups, the Makefile wiring. No GHC needed: bench-smoke.ss builds and runs programs.
+;;; empty groups, the Makefile wiring, compile-only programs (a stub hc). No GHC needed: bench-smoke.ss builds and runs programs.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-suite")
@@ -956,3 +956,216 @@
             (file-exists? (string-append gb "/g/upstream/.import")))
     (check! "b fetch git row: no update or cabal fetch"
             (null? (append (cabal-calls "update") (cabal-calls "fetch"))))))
+
+;;; Compile-only programs, with a stub hc. c/ok: a root in its dir;
+;;; c/gen: gen.sh makes the sources; c/badgen: gen.sh fails. One group
+;;; per refusal. root2/c/nomark: group c without the marker.
+
+(define co (string-append work "/co"))
+(define co-build (string-append abs-work "/co-build"))
+(define co-out (string-append work "/co-out"))
+(define hc-log (string-append work "/hc.log"))
+(define hc-stub (string-append abs-work "/stub-hc"))
+(define co-env
+  (string-append "BENCH_ROOT=" co " BENCH_BUILD_DIR=" co-build " BENCH_OUT=" co-out
+                 " BENCH_HC=" hc-stub " GHC=" hc-stub " BENCH_BUILD_RUNS=1"))
+(put! hc-stub
+      (string-append "#!/bin/sh\necho \"$PWD|$*\" >> " abs-work "/hc.log\n"
+                     "[ \"$1\" != --numeric-version ] || echo 9.14.1\nexit 0\n"))
+(setup! (string-append "chmod +x " hc-stub))
+
+;; A compile-only program dir: SOURCE, the marker with root, then the
+;; other files, (name . text) pairs.
+(define (co-prog! dir root files)
+  (put! (string-append dir "/SOURCE") "x\n")
+  (put! (string-append dir "/compile-only") (string-append root "\n"))
+  (for-each (lambda (f) (put! (string-append dir "/" (car f)) (cdr f))) files))
+
+(define top-hs "module Top (top) where\ntop :: Int\ntop = 1\n")
+(define gen-sh
+  (string-append "printf 'import GenA\\nmain = pure ()\\n' > Gen.hs\n"
+                 "printf 'module GenA where\\n' > GenA.hs\n"))
+(co-prog! (string-append co "/c/ok") "Top.hs" (list (cons "Top.hs" top-hs)
+                                                    (cons "hc-opts" "-O0\n")))
+(co-prog! (string-append co "/c/gen") "Gen.hs" (list (cons "gen.sh" gen-sh)))
+(co-prog! (string-append co "/c/badgen") "X.hs" (list (cons "gen.sh" "exit 3\n")))
+(co-prog! (string-append co "/co-slow/p") "X.hs" (list (cons "gen.sh" "sleep 30\n")))
+(co-prog! (string-append co "/co-nondet/p") "X.hs"
+          (list (cons "gen.sh" "echo \"-- $$\" > X.hs\n")))
+(put! (string-append abs-work "/root2/c/nomark/SOURCE") "x\n")
+(put! (string-append abs-work "/root2/c/nomark/Main.hs") "main = pure ()\n")
+
+;; The refusals: group, what is wrong, the named file (under co/<group>/p).
+(define co-refusals
+  (list (list "co-cabal" "cabal.project" "p/cabal.project")
+        (list "co-args" "args" "p/args")
+        (list "co-exp" "expected/" "p/expected")
+        (list "co-two" "a two-line marker" "p/compile-only")
+        (list "co-slash" "a / in the marker" "p/compile-only")
+        (list "co-noroot" "no root" "p/compile-only: no Top.hs")
+        (list "co-gennomark" "gen.sh without the marker" "p/gen.sh")
+        (list "co-genhs" "gen.sh and a .hs" "p/Top.hs")))
+(co-prog! (string-append co "/co-cabal/p") "Top.hs"
+          (list (cons "Top.hs" top-hs) (cons "cabal.project" "x\n")))
+(co-prog! (string-append co "/co-args/p") "Top.hs"
+          (list (cons "Top.hs" top-hs) (cons "args" "norm\n")))
+(co-prog! (string-append co "/co-exp/p") "Top.hs"
+          (list (cons "Top.hs" top-hs) (cons "expected/norm/exit" "0\n")))
+(co-prog! (string-append co "/co-two/p") "Top.hs\nOther.hs" (list (cons "Top.hs" top-hs)))
+(co-prog! (string-append co "/co-slash/p") "sub/Top.hs" (list (cons "sub/Top.hs" top-hs)))
+(co-prog! (string-append co "/co-noroot/p") "Top.hs" '())
+(put! (string-append co "/co-gennomark/p/SOURCE") "x\n")
+(put! (string-append co "/co-gennomark/p/Main.hs") "main = pure ()\n")
+(put! (string-append co "/co-gennomark/p/gen.sh") gen-sh)
+(co-prog! (string-append co "/co-genhs/p") "Top.hs"
+          (list (cons "Top.hs" top-hs) (cons "gen.sh" gen-sh)))
+
+;; Runs the script with co-env and env, on a fresh hc log.
+(define (co-run env args)
+  (setup! (string-append "rm -f " hc-log))
+  (bench-suite (string-append co-env " " env) args))
+
+;; The logged hc calls that are not --numeric-version, each with a
+;; space added.
+(define (hc-builds)
+  (if (file-exists? hc-log)
+      (filter (lambda (l) (not (contains? l "|--numeric-version")))
+              (map (lambda (l) (string-append l " ")) (split-lines (slurp-or-empty hc-log))))
+      '()))
+
+;; sha256 of the sha256sum lines of files (./ names) in dir.
+(define (co-sum dir files)
+  (let-values ([(status out err)
+                (run-capture (string-append "cd " dir " && sha256sum " files " | sha256sum"))])
+    (if (>= (string-length out) 64) (substring out 0 64) "none")))
+
+(for-each
+ (lambda (e)
+   (for-each
+    (lambda (verb)
+      (let-values ([(status out err) (co-run "" (string-append verb " " (car e)))])
+        (let ([name (string-append "compile-only " verb ", " (cadr e))])
+          (check-equal! (string-append name ": status 2") 2 status)
+          (check! (string-append name ": names the file")
+                  (contains? err (string-append co "/" (car e) "/" (caddr e))))
+          (check! (string-append name ": hc not run") (null? (hc-builds))))))
+    '("build" "run" "record" "fetch")))
+ co-refusals)
+
+(let-values ([(status out err)
+              (co-run (string-append "BENCH_ROOT=" abs-work "/root2") "build c")])
+  (check-equal! "group c without marker: status 2" 2 status)
+  (check! "group c without marker: message"
+          (contains? err "/c/nomark: no compile-only marker: group c programs are compile only")))
+
+(define co-ok-bd (string-append co-build "/c/ok"))
+(define co-ok-file (string-append co-out "/c/ok.build.tsv"))
+(define co-group-file (string-append co-out "/c.tsv"))
+(let-values ([(status out err) (co-run "" "build c ok")])
+  (unless (no-setup? err)
+    (check-equal! "co build: status 0" 0 status)
+    (unless (= 0 status) (printf "co build stderr:\n~a" err))
+    (let ([fields (b-fields out)])
+      (check-equal! "co build: one B row" 9 (length fields))
+      (when (= 9 (length fields))
+        (check-equal! "co build: B c ok" '("B" "c" "ok") (list-head fields 3))))
+    (let ([builds (hc-builds)])
+      (check-equal! "co build: one hc call" 1 (length builds))
+      (when (= 1 (length builds))
+        (let ([b (car builds)])
+          (check! "co build: in the program dir"
+                  (starts-with? b (string-append abs-work "/co/c/ok|")))
+          (check! "co build: -no-link" (contains? b " -no-link "))
+          (check! "co build: -outputdir"
+                  (contains? b (string-append " -outputdir " co-ok-bd "/obj ")))
+          (check! "co build: --make the root" (contains? b " --make Top.hs "))
+          (check! "co build: no -o" (not (contains? b " -o ")))
+          (check! "co build: no -rtsopts" (not (contains? b "-rtsopts")))
+          (check! "co build: opts, -j1, hc-opts" (contains? b " -O1 -j1 -O0 ")))))
+    (check! "co build: program file" (file-exists? co-ok-file))
+    (let ([tsv (slurp-or-empty co-group-file)])
+      (check! "co build: group file B" (= 1 (length (tagged tsv "B"))))
+      (check! "co build: group file BS" (= 1 (length (tagged tsv "BS"))))
+      (check! "co build: no R" (null? (tagged tsv "R")))
+      (for-each
+       (lambda (kv)
+         (check! (string-append "co build: I " (car kv))
+                 (contains? tsv (string-append "I\tc\tok\t" (car kv) "\t" (cdr kv)))))
+       (list (cons "shape" "compile-only\n") (cons "root" "Top.hs\n") (cons "gen" "no\n")
+             (cons "rts_way" "-\n")
+             (cons "inputs_sha256" (string-append (co-sum (string-append co "/c/ok")
+                                                          "./Top.hs")
+                                                  "\n"))
+             (cons "date" "") (cons "git" "") (cons "host" "") (cons "cpus_all" "")
+             (cons "build_affinity" ""))))))
+
+(let-values ([(status out err) (co-run "BENCH_JOBS=2" "build c ok")])
+  (unless (no-setup? err)
+    (check-equal! "co BENCH_JOBS: status 0" 0 status)
+    (let ([fields (b-fields out)])
+      (check! "co BENCH_JOBS: compile_jn_s is a number"
+              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+    (check! "co BENCH_JOBS: a -j2 call"
+            (exists (lambda (b) (contains? b " -O1 -j2 -O0 ")) (hc-builds)))))
+
+(define co-gen-src (string-append co-build "/c/gen/src"))
+(let-values ([(status out err) (co-run "" "build c gen")])
+  (unless (no-setup? err)
+    (check-equal! "co gen: status 0" 0 status)
+    (unless (= 0 status) (printf "co gen stderr:\n~a" err))
+    (let ([builds (hc-builds)])
+      (check! "co gen: in <build>/src"
+              (and (= 1 (length builds))
+                   (starts-with? (car builds) (string-append co-gen-src "|"))
+                   (contains? (car builds) " --make Gen.hs "))))
+    (let ([tsv (slurp-or-empty (string-append co-out "/c/gen.build.tsv"))])
+      (check! "co gen: I gen yes" (contains? tsv "I\tc\tgen\tgen\tyes\n"))
+      (check! "co gen: I inputs_sha256"
+              (contains? tsv (string-append "I\tc\tgen\tinputs_sha256\t"
+                                            (co-sum co-gen-src "./Gen.hs ./GenA.hs") "\n"))))
+    (let-values ([(st ls e) (run-capture (string-append "LC_ALL=C ls -A " co "/c/gen"))])
+      (check-equal! "co gen: program dir unchanged" "SOURCE\ncompile-only\ngen.sh\n" ls))))
+
+(let-values ([(status out err) (co-run "" "build c")])
+  (unless (no-setup? err)
+    (check-equal! "co build c: status 1" 1 status)
+    (check! "co build c: badgen fails" (contains? err "c/badgen: FAIL (generator failed"))
+    (check! "co build c: ok's B row" (contains? out "B\tc\tok\t"))
+    (let ([tsv (slurp-or-empty co-group-file)])
+      (check! "co build c: ok and gen in the group file"
+              (and (contains? tsv "B\tc\tok\t") (contains? tsv "B\tc\tgen\t")))
+      (check! "co build c: not badgen" (not (contains? tsv "\tbadgen\t"))))))
+
+(let ([before (slurp-or-empty co-group-file)])
+  (for-each
+   (lambda (e)
+     (let-values ([(status out err) (co-run (car e) (cadr e))])
+       (unless (no-setup? err)
+         (let ([name (string-append "co " (car e) " " (cadr e))])
+           (check-equal! (string-append name ": status 0") 0 status)
+           (check! (string-append name ": says so")
+                   (and (contains? err "c/ok: compile only, nothing to run")
+                        (contains? err "c/gen: compile only, nothing to run")))
+           (check! (string-append name ": badgen not built")
+                   (contains? err (string-append "c/badgen: compile only, nothing to run"
+                                                 " (not built: make bench-build)\n")))
+           (check! (string-append name ": ok built")
+                   (not (contains? err "c/ok: compile only, nothing to run (")))
+           (check! (string-append name ": program file kept") (file-exists? co-ok-file))
+           (check! (string-append name ": group file as it was")
+                   (and (not (string=? before ""))
+                        (string=? before (slurp-or-empty co-group-file))))
+           (check! (string-append name ": no c.norm.tsv")
+                   (not (file-exists? (string-append co-out "/c.norm.tsv"))))))))
+   '(("" "run c") ("" "record c") ("BENCH_MODE=norm" "run c"))))
+
+(let-values ([(status out err)
+              (co-run "BENCH_TIMEOUT=1 BENCH_TIMEOUT_CMD='timeout -k 1'" "build co-slow")])
+  (unless (no-setup? err)
+    (check-equal! "co gen timeout: status 1" 1 status)
+    (check! "co gen timeout: says so" (contains? err "co-slow/p: FAIL (generator timed out"))))
+
+(let-values ([(status out err) (co-run "BENCH_BUILD_RUNS=2" "build co-nondet")])
+  (unless (no-setup? err)
+    (check-equal! "co gen differs: status 1" 1 status)
+    (check! "co gen differs: says so" (contains? err "gen.sh output differs between rounds"))))

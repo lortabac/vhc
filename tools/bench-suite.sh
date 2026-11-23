@@ -14,7 +14,7 @@
 #   BENCH_RUNS        timed runs per program (5)
 #   BENCH_MODE        norm or slow; empty: each program's measured
 #                     mode, the first line of its args (empty)
-#   BENCH_TIMEOUT     seconds, cap on each build or run (900)
+#   BENCH_TIMEOUT     seconds, cap on each build, run or gen.sh (900)
 #   BENCH_OUT         TSV files (build/bench/out)
 #   BENCH_CABAL_DIR   cabal's dir for cabal projects (build/bench/cabal).
 #                     Made absolute. cabal gets it as CABAL_DIR, with
@@ -36,6 +36,10 @@
 #                     (bench-import-b.sh)
 # A program dir with cabal.project is a cabal project (group B): its
 # workload is the executable named like the program.
+# A program dir with compile-only is only compiled (group c: all of
+# them). The file's one line is the root source file. gen.sh, if there,
+# makes all the sources in the build dir. check_shapes refuses a bad
+# one (exit 2). build writes <prog>.build.tsv; run and record skip it.
 # fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
 # themselves and for the compiler and the programs.
 # A group with no programs says so on stderr and exits 0.
@@ -324,6 +328,41 @@ check_b() {
 [ "$group" != b ] || check_b
 [ "$verb" != lint ] || exit 0
 
+# check_shapes: the compile-only dirs of $progs, exit 2 naming the
+# file. The marker is one line, a file name (no /, no leading -) ending
+# in .hs or .lhs. Not with cabal.project, args or expected/. Without
+# gen.sh the root is there; with gen.sh no sources are (gen.sh makes
+# them all). gen.sh needs the marker, and group c needs it.
+check_shapes() {
+  for p in $progs; do
+    d=$BENCH_ROOT/$group/$p
+    if [ ! -f "$d/compile-only" ]; then
+      [ ! -e "$d/gen.sh" ] || die "$d/gen.sh: only for compile-only programs"
+      [ "$group" != c ] ||
+        die "$d: no compile-only marker: group c programs are compile only"
+      continue
+    fi
+    for f in cabal.project args expected; do
+      [ ! -e "$d/$f" ] || die "$d/$f: not allowed with compile-only"
+    done
+    [ "$(awk 'END { print NR }' "$d/compile-only")" = 1 ] &&
+      sed -n 1p "$d/compile-only" |
+        LC_ALL=C grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_.-]*\.(hs|lhs)' ||
+      die "$d/compile-only: want one line, the root file (like Top.hs)"
+    r=$(sed -n 1p "$d/compile-only")
+    if [ ! -f "$d/gen.sh" ]; then
+      [ -f "$d/$r" ] || die "$d/compile-only: no $r in $d"
+      continue
+    fi
+    set +f
+    for f in "$d"/*.hs "$d"/*.lhs; do
+      [ ! -e "$f" ] || die "$f: gen.sh makes all the sources, so none in $d"
+    done
+    set -f
+  done
+}
+check_shapes
+
 # b_pins: group b, $pdir's pins for the I rows: pin_s (check_b),
 # pin_t (the freeze's T), pin_up (pkg-ver per hackage row,
 # name@commit per git row) and pin_dg (the marker's digest: it also
@@ -412,8 +451,11 @@ timed_out() {
   tail -n 1 "$2" | awk -v cap="$BENCH_TIMEOUT" '{ exit !($1 + 0 >= cap) }'
 }
 
-# measured_mode PDIR: the first word of the program's args file.
+# measured_mode PDIR: the first word of the program's args file. build
+# for a compile-only program: its file is <prog>.build.tsv, only in
+# <group>.tsv.
 measured_mode() {
+  [ ! -f "$1/compile-only" ] || { echo build; return; }
   [ ! -f "$1/args" ] || awk 'NR == 1 { print $1; exit }' "$1/args"
 }
 
@@ -455,6 +497,53 @@ cabal_build() {
 ghc_build() {
   (cd "$pdir" && timed "$bd/build.time" "$hc" -package-env - $BENCH_HC_OPTS "-j$1" \
      -rtsopts $popts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
+}
+
+# co_build JOBS: a timed ghc --make of a compile-only program in $cwd,
+# -jJOBS. -no-link: else GHC links a headerless main into $cwd.
+# -outputdir: GHC's files go to $bd/obj. No -o, no -rtsopts.
+co_build() {
+  (cd "$cwd" && timed "$bd/build.time" "$hc" -package-env - $BENCH_HC_OPTS "-j$1" \
+     $popts --make "$croot" -no-link -outputdir "$bd/obj")
+}
+
+# inputs_sum DIR: sha256 of the sha256sum lines of DIR's sources, in C
+# order. Names must have no blanks or quotes: xargs splits on them.
+# Not checked (T03 covers the real names).
+inputs_sum() {
+  (cd "$1" && find . -type f \( -name '*.hs' -o -name '*.lhs' -o -name '*.hs-boot' \
+     -o -name '*.lhs-boot' \) | LC_ALL=C sort | xargs sha256sum) | sha256sum | cut -c 1-64
+}
+
+# co_prep: fresh, then with gen.sh the sources in $cwd ($bd/src): not
+# timed, under the timeout, output to $bd/gen.log. Sets $isum, the
+# inputs_sum of $cwd. Each round must make the same sources.
+co_prep() {
+  fresh || return 1
+  if [ "$gen" = yes ]; then
+    mkdir -p "$cwd" || { fail "$prog" "cannot make $cwd"; return 1; }
+    (cd "$cwd" && $BENCH_TIMEOUT_CMD "$BENCH_TIMEOUT" sh "$pdir/gen.sh") \
+      < /dev/null > "$bd/gen.log" 2>&1
+    st=$?
+    if untimed_out $st; then
+      fail "$prog" "generator timed out after $BENCH_TIMEOUT s"
+      return 1
+    elif [ $st -ne 0 ]; then
+      tail -n 30 "$bd/gen.log" >&2
+      fail "$prog" "generator failed, see $bd/gen.log"
+      return 1
+    fi
+    [ -f "$cwd/$croot" ] || { fail "$prog" "no $croot after gen.sh"; return 1; }
+  elif [ -n "$isum" ]; then
+    return 0
+  fi
+  s=$(inputs_sum "$cwd")
+  if [ -z "$isum" ]; then
+    isum=$s
+  elif [ "$s" != "$isum" ]; then
+    fail "$prog" "gen.sh output differs between rounds"
+    return 1
+  fi
 }
 
 # deps_build [ARG...]: cabal build ARG... --only-dependencies all, -j,
@@ -561,6 +650,8 @@ step() {
 # round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
 # build, the no-op build; all but the no-op from clean. The -j1 build
 # comes last, so its executable is kept.
+# A compile-only program: co_prep before each timed step, no executable
+# and no rts_way probe. It also writes $out/$group/$prog.build.tsv.
 do_build() {
   prog=$1
   pdir=$groot/$prog
@@ -570,8 +661,22 @@ do_build() {
   set -f
   rm -rf "${bd:?}"
   popts=
-  if [ -f "$pdir/cabal.project" ]; then
+  prep=fresh
+  if [ -f "$pdir/compile-only" ]; then
+    shape=compile-only
+    builder=co_build
+    prep=co_prep
+    croot=$(sed -n 1p "$pdir/compile-only")
+    gen=no
+    cwd=$pdir
+    if [ -f "$pdir/gen.sh" ]; then
+      gen=yes
+      cwd=$bd/src
+    fi
+    isum=
+  elif [ -f "$pdir/cabal.project" ]; then
     shape=cabal
+    builder=cabal_build
     check_project || return 1
     fresh || return 1
     cabal_deps
@@ -588,7 +693,10 @@ do_build() {
     store=$(store_list)
   else
     shape=ghc
+    builder=ghc_build
     pick_main || return 1
+  fi
+  if [ $shape != cabal ]; then
     set --
     [ ! -f "$pdir/hc-opts" ] || set -- $(cat "$pdir/hc-opts")
     popts="$*"
@@ -601,8 +709,8 @@ do_build() {
     plan=-
     noop=-
     if [ -n "$BENCH_JOBS" ]; then
-      fresh || return 1
-      step "$bd/build-jn.log" "-j$BENCH_JOBS build" "${shape}_build" "$BENCH_JOBS" ||
+      "$prep" || return 1
+      step "$bd/build-jn.log" "-j$BENCH_JOBS build" "$builder" "$BENCH_JOBS" ||
         return 1
       jn=$wall
     fi
@@ -611,13 +719,13 @@ do_build() {
       step "$bd/plan.log" "dry run" cabal_build 1 --dry-run || return 1
       plan=$wall
     fi
-    fresh || return 1
-    step "$bd/build.log" build "${shape}_build" 1 || return 1
+    "$prep" || return 1
+    step "$bd/build.log" build "$builder" 1 || return 1
     main_t=$(tail -n 1 "$bd/build.time")
     if [ $shape = cabal ]; then
       step "$bd/noop.log" "no-op build" cabal_build 1 || return 1
       noop=$wall
-    elif [ ! -x "$bd/$prog" ]; then
+    elif [ $shape = ghc ] && [ ! -x "$bd/$prog" ]; then
       fail "$prog" "no executable, see $bd/build.log"
       return 1
     fi
@@ -641,14 +749,21 @@ do_build() {
     cp "$exe" "$bd/$prog" || { fail "$prog" "cannot copy $exe"; return 1; }
   fi
   b=$(printf '%s' "$samples" | awk -v kind=B -f "$stats" -f "$here/bench-rows.awk")
-  way=$($BENCH_TIMEOUT_CMD 60 "$bd/$prog" +RTS --info -RTS < /dev/null 2>/dev/null |
-          sed -n 's/^ *[[,] *("RTS way", *"\([^"]*\)").*/\1/p')
+  way=-
+  [ $shape = compile-only ] ||
+    way=$($BENCH_TIMEOUT_CMD 60 "$bd/$prog" +RTS --info -RTS < /dev/null 2>/dev/null |
+            sed -n 's/^ *[[,] *("RTS way", *"\([^"]*\)").*/\1/p')
   {
     info hc "$hc"
     info hc_version "$hcv"
     info hc_opts "$BENCH_HC_OPTS"
     info prog_hc_opts "$popts"
     info shape "$shape"
+    if [ $shape = compile-only ]; then
+      info root "$croot"
+      info gen "$gen"
+      info inputs_sha256 "$isum"
+    fi
     if [ $shape = cabal ]; then
       info cabal "$cabal"
       info cabal_version "$cabalv"
@@ -668,7 +783,26 @@ do_build() {
     printf '%s' "$samples" | awk -v OFS="$tab" -v g="$group" -v p="$prog" \
       'NF { $1 = $1; print "BS", g, p, ++i, $0 }'
   } > "$bd/build.tsv"
+  if [ $shape = compile-only ]; then
+    pfile=$out/$group/$prog.build.tsv
+    mkdir -p "$out/$group" && {
+      cat "$bd/build.tsv"
+      when_rows
+    } > "$pfile.tmp" && mv "$pfile.tmp" "$pfile" ||
+      { fail "$prog" "cannot write $pfile"; return 1; }
+    co_built=1
+  fi
   grep "^B$tab" "$bd/build.tsv"
+}
+
+# when_rows: the I rows date, git, host and cpus_all.
+when_rows() {
+  git=$(git -c safe.directory="$root" -C "$root" describe --always --dirty 2>/dev/null) ||
+    git=unknown
+  info date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  info git "$git"
+  info host "$(uname -m), $(nproc) cpus"
+  info cpus_all "$ncpu"
 }
 
 # fetch_step WHAT CMD...: runs CMD, output to the terminal. Fails the
@@ -770,6 +904,15 @@ do_fetch() {
     fetch_step fetch deps_build || return 1
   fi
   echo "$group/$prog: fetched" >&2
+}
+
+# co_skip: true for a compile-only program, and says so (and if it has
+# no program file, that it is not built). Its program file stays.
+co_skip() {
+  [ -f "$pdir/compile-only" ] || return 1
+  nb=
+  [ -f "$out/$group/$prog.build.tsv" ] || nb=" (not built: make bench-build)"
+  echo "$group/$prog: compile only, nothing to run$nb" >&2
 }
 
 # pick_mode: sets $mode (BENCH_MODE, else the program's measured mode)
@@ -886,6 +1029,7 @@ do_run() {
   prog=$1
   pdir=$groot/$prog
   bd=$broot/$prog
+  co_skip && return 0
   pick_mode || return 1
   pfile=$out/$group/$prog.$mode.tsv
   rm -f "${pfile:?}"
@@ -907,7 +1051,6 @@ do_run() {
   r=$(printf '%s' "$samples" | awk -v kind=R -f "$stats" -f "$here/bench-rows.awk")
   c=$(awk -F "$tab" '$1 == "B" { print $4 }' "$bd/build.tsv")
   row=$(printf 'R\t%s\t%s\t%s\t%s\t%s' "$group" "$prog" "$mode" "$c" "$r")
-  git=$(git -c safe.directory="$root" -C "$root" describe --always --dirty 2>/dev/null) || git=unknown
   set -- $BENCH_RUN_PREFIX
   mkdir -p "$out/$group" && {
     cat "$bd/build.tsv"
@@ -915,10 +1058,7 @@ do_run() {
     info args "$args"
     info runs "$BENCH_RUNS"
     info run_prefix "$*"
-    info date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    info git "$git"
-    info host "$(uname -m), $(nproc) cpus"
-    info cpus_all "$ncpu"
+    when_rows
     info run_affinity "$aff"
     printf '%s\n' "$row"
     printf '%s' "$rs" | awk -v OFS="$tab" -v g="$group" -v p="$prog" -v m="$mode" \
@@ -934,6 +1074,7 @@ do_record() {
   prog=$1
   pdir=$groot/$prog
   bd=$broot/$prog
+  co_skip && return 0
   pick_mode || return 1
   check_built || return 1
   run_once || return 1
@@ -984,15 +1125,18 @@ group_file() {
 }
 
 failed=0
+co_built=
 for p in $progs; do
   "do_$verb" "$p" || failed=1
 done
 
 # Group files. run makes its own. build and run also rebuild the others
-# that are there: their program files may be gone.
+# that are there: their program files may be gone. A build of a
+# compile-only program makes <group>.tsv too: it has no run.
 [ "$verb" != run ] || group_file "$BENCH_MODE"
 if [ "$verb" = build ] || [ "$verb" = run ]; then
-  if [ -f "$out/$group.tsv" ] && [ "$verb$BENCH_MODE" != run ]; then
+  if { [ -f "$out/$group.tsv" ] || [ -n "$co_built" ]; } &&
+       [ "$verb$BENCH_MODE" != run ]; then
     group_file ""
   fi
   for m in norm slow; do
