@@ -159,6 +159,6 @@ machine, same pinning, one `bench-build`), with these changes:
 
 ## See also
 
-bench/README.md (the runner, "Output", "Report", "Group A", "Group B"),
-bench/nofib/README.md (the import), bench/b/README.md (group b) and
-bench/c/README.md (group c).
+bench/README.md (the runner, "Output", "Report", "Group A", "Group B",
+"Group C"), bench/nofib/README.md (the import), bench/b/README.md
+(group b) and bench/c/README.md (group c).

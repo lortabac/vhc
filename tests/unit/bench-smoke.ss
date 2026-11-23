@@ -653,6 +653,21 @@
             (and (contains? text "R\tsmoke\thello\t")
                  (contains? text "B\tsmoke\tcompile-only\t")))))
 
+;; Runner to report, compile-only: the real files (I rows, rts_way -)
+;; go to the "Compile only:" table, and with a copy as the ref, S 1.00.
+(let-values ([(status out err) (bench-suite "" "report smoke")])
+  (check-equal! "co report: status 0" 0 status)
+  (unless (= 0 status) (printf "co report stderr:\n~a" err))
+  (check! "co report: hello in the run table" (contains? out "| hello | norm |"))
+  (check! "co report: compile-only table"
+          (and (contains? out "Compile only:\n") (contains? out "| compile-only | "))))
+(setup! (string-append "rm -rf " work "/ref && cp -R " out-dir " " work "/ref"))
+(let-values ([(status out err)
+              (bench-suite (string-append "BENCH_REF=" work "/ref") "report smoke")])
+  (check-equal! "co report ref: status 0" 0 status)
+  (unless (= 0 status) (printf "co report ref stderr:\n~a" err))
+  (check! "co report ref: compile-only, S 1.00" (contains? out "| compile-only | 1.00 |")))
+
 ;;; A group b project: hb, with upstream foo-1.0 (a library of ours in
 ;;; a tarball in the cache) in packages:. Build, record, run, and
 ;;; upstream/ is left as it was.

@@ -6,7 +6,7 @@
 (ghc-9.14.1 release, = `ghc --info` Project Git commit id). Licence:
 `LICENSE` (verbatim `testsuite/LICENSE`). Group C never counts in the
 score; it tells where the compiler is slow. The runner's side is in
-bench/README.md ("compile-only").
+bench/README.md ("How a program is built and run", "Output").
 
 Dir names are lowercase (the runner's rule for program names). The root
 source keeps the upstream name.
@@ -78,6 +78,8 @@ text).
   `multimod_compile` (we always run `--make <root> -no-link`). Each
   `SOURCE` lists them.
 - Small cases stay (the report flags them `small`).
+- `gen.sh` runs with `sh` (all four are POSIX sh plus `seq`; a new one
+  must be too).
 
 ## Per program files
 
