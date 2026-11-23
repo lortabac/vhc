@@ -2,7 +2,7 @@
 ;;; under build/: bench/smoke/hello and cabal-hello, plus lit (Main.lhs,
 ;;; hc-opts, odd args) and broken (does not compile). Build, run, modes,
 ;;; wrong expected/, BENCH_RUN_PREFIX, timeout, group files, record,
-;;; BENCH_JOBS, a cabal project.
+;;; BENCH_JOBS, a cabal project, the RS and BS rows and the CPU I rows.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-bench-smoke")
@@ -122,6 +122,81 @@
             (and (= 1 (length lines))
                  (contains? (slurp-or-empty group-file) (car lines))))
     (check! "run: program file" (file-exists? hello-file))))
+
+;;; The single samples: RS rows (i 0 is the warm-up), the BS row, the
+;;; CPU rows
+
+;; The first line of a command's stdout, "" if none.
+(define (first-line cmd)
+  (let-values ([(status out err) (run-capture cmd)])
+    (if (string=? out "") "" (car (split-lines out)))))
+
+;; The median of an odd count of numbers.
+(define (median-odd xs)
+  (list-ref (list-sort < xs) (quotient (length xs) 2)))
+
+;; Are a and b within the 3 decimals of a row?
+(define (close? a b)
+  (< (abs (- a b)) 0.0006))
+
+;; This process's Cpus_allowed_list, as the runner reads it.
+(define my-affinity
+  (let ([a (first-line "sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status")])
+    (if (string=? a "") "unknown" a)))
+
+;; Three counted runs (odd: R's rss_kb is one of them; with the warm-up
+;; in, it would often differ).
+(let-values ([(status out err) (bench-suite "BENCH_RUNS=3" "run smoke hello")])
+  (check-equal! "samples: status 0" 0 status)
+  (let* ([tsv (slurp-or-empty hello-file)]
+         [rs (tagged tsv "RS")]
+         [r (tagged tsv "R")]
+         [b (tagged tsv "B")]
+         [bs (tagged tsv "BS")]
+         [ncpu (first-line "nproc --all || getconf _NPROCESSORS_CONF")])
+    (check-equal! "samples: four RS rows" 4 (length rs))
+    (check! "samples: RS has 8 fields" (for-all (lambda (f) (= 8 (length f))) rs))
+    (check-equal! "samples: RS group, prog, mode, i"
+                  '(("RS" "smoke" "hello" "norm" "0") ("RS" "smoke" "hello" "norm" "1")
+                    ("RS" "smoke" "hello" "norm" "2") ("RS" "smoke" "hello" "norm" "3"))
+                  (map (lambda (f) (list-head f 5)) rs))
+    (check-equal! "samples: one BS row, i 1" '(("BS" "smoke" "hello" "1"))
+                  (map (lambda (f) (list-head f 4)) bs))
+    ;; R is the median of RS i 1 to 3 (the warm-up i 0 left out).
+    (when (and (= 1 (length r)) (= 4 (length rs))
+               (for-all (lambda (f) (= 8 (length f))) rs))
+      (let ([counted (cdr rs)])
+        (check! "samples: run_s is the median of RS i 1-3"
+                (close? (field-number (car r) 5)
+                        (median-odd (map (lambda (f) (field-number f 5)) counted))))
+        (check-equal! "samples: rss_kb is the median of RS i 1-3"
+                      (median-odd (map (lambda (f) (field-number f 7)) counted))
+                      (field-number (car r) 8))))
+    ;; One build round: B is that BS row.
+    (when (and (= 1 (length b)) (= 1 (length bs)) (= 11 (length (car bs))))
+      (let ([b (car b)] [bs (car bs)])
+        (check! "samples: compile_s is BS wall"
+                (close? (field-number b 3) (field-number bs 4)))
+        (check! "samples: compile_cpu_s is BS user + sys"
+                (close? (field-number b 4) (+ (field-number bs 5) (field-number bs 6))))
+        (check-equal! "samples: compile_rss_kb is BS rss"
+                      (field-number bs 7) (field-number b 5))
+        (check! "samples: compile_jn_s is BS jn"
+                (if (string=? (list-ref bs 10) "-")
+                    (string=? (list-ref b 8) "-")
+                    (close? (field-number b 8) (field-number bs 10))))))
+    (check! "samples: I cpus_all"
+            (contains? tsv (string-append "\tcpus_all\t"
+                                          (if (string=? ncpu "") "unknown" ncpu) "\n")))
+    (check! "samples: I run_affinity"
+            (contains? tsv (string-append "\thello\trun_affinity\t" my-affinity "\n")))
+    (check! "samples: I host as before"
+            (contains? tsv (string-append "\thost\t" (first-line "uname -m") ", "
+                                          (first-line "nproc") " cpus\n")))
+    (check! "samples: the group file has the RS rows"
+            (and (= 4 (length rs))
+                 (contains? (slurp-or-empty group-file)
+                            (string-append (join-with (cadddr rs) "\t") "\n"))))))
 
 ;;; A forced mode
 

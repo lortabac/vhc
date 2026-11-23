@@ -1,6 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
   (export slurp slurp-or-empty read-all contains? starts-with? split-lines split-tabs
+          tagged join-with
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env)
   (import (chezscheme))
 
@@ -55,6 +56,16 @@
         [(char=? (car cs) #\tab)
          (loop (cdr cs) '() (cons (list->string (reverse field)) fields))]
         [else (loop (cdr cs) (cons (car cs) field) fields)])))
+
+  ;; The rows of text whose first field is tag, as fields.
+  (define (tagged text tag)
+    (filter (lambda (f) (string=? (car f) tag)) (map split-tabs (split-lines text))))
+
+  ;; The strings joined with sep.
+  (define (join-with strs sep)
+    (if (null? strs)
+        ""
+        (fold-left (lambda (acc s) (string-append acc sep s)) (car strs) (cdr strs))))
 
   ;; The Scheme binary. The Makefile passes SCHEME in the environment.
   (define (scheme-bin)

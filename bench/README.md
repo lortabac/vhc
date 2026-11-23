@@ -93,7 +93,7 @@ stderr; the other programs still go, and the exit is 1.
 | `BENCH_HC` | `$(GHC)` | the compiler. A relative path with a `/` is from the repo root |
 | `BENCH_HC_OPTS` | `-O1` | its flags (the target is `-O1`) |
 | `BENCH_BUILD_RUNS` | 3 | timed builds per program; the median counts |
-| `BENCH_RUNS` | 5 | timed runs per program, after one warm-up run; the median counts |
+| `BENCH_RUNS` | 5 | timed runs per program, after one warm-up run; the median counts. Each run, warm-up too, has an `RS` row |
 | `BENCH_MODE` | empty | which `args` line: empty for each program's measured mode, or `norm` or `slow` for all |
 | `BENCH_TIMEOUT` | 900 | seconds, cap on each build or run of one program |
 | `BENCH_OUT` | `build/bench/out` | TSV files (see "Output") |
@@ -121,10 +121,11 @@ be written there: cabal's build dir is `build/bench/b/<prog>/dist`. Don't run tw
 imports at once: there is no lock. A re-import discards outputs recorded in `bench/a`: copy them to
 `bench/nofib/expected/` first. A build goes to `build/bench/<group>/<prog>/`:
 the executable `<prog>`, `build.log`, `build.time` (the last timed
-step's `/usr/bin/time` output), `build.tsv`, `run/` with the last
-run's stdout, stderr, `+RTS -s` file and `time`, and `obj/` (`ghc --make`) or
+step's `/usr/bin/time` output), `build.tsv` (with a `BS` row per
+round), `run/` with the last run's stdout, stderr, `+RTS -s` file and `time`, and `obj/` (`ghc --make`) or
 `dist/` (cabal's `--builddir`), `noop.log` and `list-bin.out` and
-`list-bin.log` (cabal). A failed step leaves its log: `deps.log`,
+`list-bin.log` (cabal). `build.time` and `run/` keep only the last
+step: every sample is in the `BS` and `RS` rows. A failed step leaves its log: `deps.log`,
 `plan.log` or `build-jn.log`. It is removed before each build. TSV
 files go to `BENCH_OUT`. cabal never reads or writes `~/.cabal` or the
 caller's `CABAL_DIR`: the runner sets `CABAL_DIR=$BENCH_CABAL_DIR` and
@@ -263,9 +264,25 @@ TSV rows, tab separated, the tag first:
 |---|---|
 | `B` | `group prog compile_s compile_cpu_s compile_rss_kb noop_s plan_s compile_jn_s` |
 | `R` | `group prog mode compile_s run_s init_s run_minus_init_s rss_kb` |
-| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `shape` (`ghc` or `cabal`), `cabal` and `cabal_version` (cabal only), `rts_way`, `build_runs`, `jobs` (N or `-`), and for group b `index_state` (S), `freeze_index_state` (T) and `upstream` (`pkg-ver` per hackage row, `name@commit` per git row, `-` without `upstream.tsv`) and `upstream_digest` (the marker's digest, or `-`), then `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host` |
+| `BS` | `group prog i wall_s user_s sys_s rss_kb noop_s plan_s compile_jn_s`: build round i (1 to `build_runs`) |
+| `RS` | `group prog mode i wall_s init_s rss_kb`: run i, 0 the warm-up (not counted), then 1 to `runs` |
+| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `shape` (`ghc` or `cabal`), `cabal` and `cabal_version` (cabal only), `rts_way`, `build_runs`, `jobs` (N or `-`), and for group b `index_state` (S), `freeze_index_state` (T) and `upstream` (`pkg-ver` per hackage row, `name@commit` per git row, `-` without `upstream.tsv`) and `upstream_digest` (the marker's digest, or `-`), then `build_affinity`, then `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host`, `cpus_all`, `run_affinity` |
 
-All values are medians:
+`B` and `R` values are medians (below). `BS` and `RS` are the single
+samples they come from, raw as `/usr/bin/time` and `+RTS -s` print
+them (`-`: not measured). `B` is the median of the `BS` rows, `R` of
+the `RS` rows with i > 0 (`tools/bench-rows.awk`). `BS` rows follow
+the `B` row, `RS` rows the `R` row. New fields go at a row's end.
+
+CPU rows: `host` is `uname -m` and `nproc` (under `taskset`, the pin
+set's size). `cpus_all` is the machine's CPU count (`nproc --all`).
+`build_affinity` and `run_affinity` are the CPUs the build and the
+run step could use (`Cpus_allowed_list` of `/proc/self/status`, e.g.
+`0-3`). Each is `unknown` if it can't be read (not Linux). They show
+a `taskset` around `make`, not one inside `BENCH_RUN_PREFIX`: that one
+is in `run_prefix`.
+
+The medians:
 
 - `compile_s`: build wall time, over the builds;
 - `compile_cpu_s`: build user plus system time;
@@ -290,8 +307,9 @@ the plain non-threaded runtime), or `unknown`. Wall times have
 `/usr/bin/time`'s 0.01 s resolution. `bench-build` prints the `B`
 row, `bench-run` the `R` row. `bench-run` writes:
 
-- `$BENCH_OUT/<group>/<prog>.<mode>.tsv`: the `I`, `B` and `R` rows
-  of the program's last good run in that mode. A failed run, and any
+- `$BENCH_OUT/<group>/<prog>.<mode>.tsv`: the `I`, `B`, `BS`, `R`
+  and `RS` rows of the program's last good run in that mode. A run on a
+  build from before `BS` rows (P/S03.T14) has none: rebuild. A failed run, and any
   build, removes it;
 - a group file: those files for every program of the group, in name
   order. So a failed program has no rows there. With `BENCH_MODE`
@@ -354,7 +372,16 @@ programs in file order, then the programs only in the ref in the ref's
 order. `GROUP=all` takes only files with a group name (`[a-z0-9_-]`,
 not starting with `-`): others are skipped with a warning. `PROGS` must
 be empty for `report`. A bad row in a new or ref file is exit 1, naming
-the file and line.
+the file and line. `BS` and `RS` rows are skipped, but their field
+count is checked. An older report (before P/S03.T14) can't read new
+files: it calls them bad rows. Older files read as before.
+
+The spread of the counted runs (min and max `wall_s`) per program:
+
+    awk -F '\t' '$1 == "RS" && $5 > 0 { k = $3
+      if (!(k in lo) || $6 < lo[k]) lo[k] = $6
+      if (!(k in hi) || $6 > hi[k]) hi[k] = $6 }
+      END { for (k in lo) print k, lo[k], hi[k] }' a.tsv
 
 ## What is measured
 

@@ -355,6 +355,17 @@ broot=$(abs "$BENCH_BUILD_DIR")/$group
 out=$(abs "$BENCH_OUT")
 tab=$(printf '\t')
 stats="$here/bench-stats.awk"
+# The CPUs this process may run on (Linux), and the machine's CPU count
+# (not nproc: under taskset that is the pin set's size). unknown if we
+# can't tell.
+aff=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status 2>/dev/null)
+case $aff in
+  ''|*[!0-9,-]*) aff=unknown ;;
+esac
+ncpu=$(nproc --all 2>/dev/null) || ncpu=$(getconf _NPROCESSORS_CONF 2>/dev/null)
+case $ncpu in
+  ''|*[!0-9]*) ncpu=unknown ;;
+esac
 
 # cabal never sees the caller's dir or config (as make plugin).
 unset CABAL_CONFIG GHC_ENVIRONMENT
@@ -541,7 +552,8 @@ step() {
 }
 
 # do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
-# the stamp build.tsv and prints the B row. Its old TSV files and
+# the stamp build.tsv and prints the B row. build.tsv also has a BS row
+# per round, after B: the raw values the medians come from. Its old TSV files and
 # build dir go first, so a failed build leaves nothing to run.
 # A cabal project: first, not timed, the deps step (cabal_deps). It
 # fails offline unless the store already has them all: cabal 3.16
@@ -651,9 +663,12 @@ do_build() {
       info upstream "$pin_up"
       info upstream_digest "$pin_dg"
     fi
+    info build_affinity "$aff"
     printf 'B\t%s\t%s\t%s\n' "$group" "$prog" "$b"
+    printf '%s' "$samples" | awk -v OFS="$tab" -v g="$group" -v p="$prog" \
+      'NF { $1 = $1; print "BS", g, p, ++i, $0 }'
   } > "$bd/build.tsv"
-  grep '^B' "$bd/build.tsv"
+  grep "^B$tab" "$bd/build.tsv"
 }
 
 # fetch_step WHAT CMD...: runs CMD, output to the terminal. Fails the
@@ -864,7 +879,8 @@ check_run() {
 }
 
 # do_run PROG: one warm-up, then BENCH_RUNS runs, each checked. Writes
-# the program's TSV file and prints the R row. A failed program's TSV
+# the program's TSV file and prints the R row. The file also has an RS
+# row per run, after R: i 0 is the warm-up, the others give the medians. A failed program's TSV
 # file is removed, so the group file has no stale row.
 do_run() {
   prog=$1
@@ -875,12 +891,16 @@ do_run() {
   rm -f "${pfile:?}"
   check_built || return 1
   samples=
+  rs=
   i=0
   while [ $i -le "$BENCH_RUNS" ]; do
     run_once || return 1
     check_run || { fail "$prog" "wrong output or timeout"; return 1; }
-    [ $i -eq 0 ] || samples="$samples$(tail -n 1 "$rd/time" | cut -d ' ' -f 1) $init \
-$(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
+    rwall=$(tail -n 1 "$rd/time" | cut -d ' ' -f 1)
+    rrss=$(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
+    rs="$rs$i $rwall $init $rrss
+"
+    [ $i -eq 0 ] || samples="$samples$rwall $init $rrss
 "
     i=$((i + 1))
   done
@@ -898,7 +918,11 @@ $(tail -n 1 "$rd/time" | cut -d ' ' -f 4)
     info date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     info git "$git"
     info host "$(uname -m), $(nproc) cpus"
+    info cpus_all "$ncpu"
+    info run_affinity "$aff"
     printf '%s\n' "$row"
+    printf '%s' "$rs" | awk -v OFS="$tab" -v g="$group" -v p="$prog" -v m="$mode" \
+      'NF { $1 = $1; print "RS", g, p, m, $0 }'
   } > "$pfile.tmp" && mv "$pfile.tmp" "$pfile" ||
     { fail "$prog" "cannot write $pfile"; return 1; }
   printf '%s\n' "$row"
