@@ -668,6 +668,71 @@
   (unless (= 0 status) (printf "co report ref stderr:\n~a" err))
   (check! "co report ref: compile-only, S 1.00" (contains? out "| compile-only | 1.00 |")))
 
+;;; step0 on hello, compile-only, co-gen and cabal-hello: TL rows of
+;;; the main phases, nothing left in the program dirs or TMPDIR, the
+;;; normal build files as they were.
+
+(define s0-tmp (string-append (current-directory) "/" work "/tmp"))
+(define s0-file (string-append out-dir "/step0/smoke.tsv"))
+(setup! (string-append "rm -rf " s0-tmp " && mkdir -p " s0-tmp))
+
+;; The TL labels of prog in tsv, and its units.
+(define (tl-of tsv prog)
+  (filter (lambda (f) (and (= 9 (length f)) (string=? prog (list-ref f 2)))) (tagged tsv "TL")))
+(define (tl-labels tsv prog) (map (lambda (f) (list-ref f 6)) (tl-of tsv prog)))
+(define (tl-units tsv prog)
+  (fold-left (lambda (acc f) (if (member (list-ref f 4) acc) acc (cons (list-ref f 4) acc)))
+             '() (tl-of tsv prog)))
+
+(let ([group-before (slurp-or-empty group-file)]
+      [hello-before (slurp-or-empty hello-file)]
+      [s0-progs '("hello" "compile-only" "co-gen" "cabal-hello")])
+  (let-values ([(status out err)
+                (bench-suite (string-append "TMPDIR=" s0-tmp)
+                             "step0 smoke 'hello compile-only co-gen cabal-hello'")])
+    (check-equal! "step0 smoke: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 smoke stderr:\n~a" err))
+    (check-equal! "step0 smoke: 4 TB rows on stdout" (map (lambda (p) (list "TB" "smoke" p "1"))
+                                                         s0-progs)
+                  (map (lambda (l) (list-head (split-tabs l) 4)) (split-lines out)))
+    (let ([tsv (slurp-or-empty s0-file)])
+      (for-each
+       (lambda (p)
+         (for-each
+          (lambda (l)
+            (check! (string-append "step0 smoke: " p " has " l)
+                    (and (member l (tl-labels tsv p)) #t)))
+          '("Parser" "Renamer/typechecker" "Desugar" "Simplifier" "CodeGen")))
+       s0-progs)
+      (for-each
+       (lambda (p)
+         (check! (string-append "step0 smoke: " p " has systool:linker")
+                 (and (member "systool:linker" (tl-labels tsv p)) #t)))
+       '("hello" "cabal-hello"))
+      (check-equal! "step0 smoke: cabal-hello has 2 units" 2
+                    (length (tl-units tsv "cabal-hello")))
+      (check-equal! "step0 smoke: hello's unit is -" '("-") (tl-units tsv "hello")))
+    (check! "step0 smoke: fixture dirs as they were"
+            (and (= 0 (system (string-append "diff -r " original " " hello)))
+                 (= 0 (system (string-append "diff -r " co-fixture " " co-dir)))
+                 (= 0 (system (string-append "diff -r bench/smoke/cabal-hello " cabal-hello)))))
+    (check-equal! "step0 smoke: co-gen dir as it was" "SOURCE\ncompile-only\ngen.sh\n"
+                  (listing co-gen))
+    (let-values ([(st found e) (run-capture (string-append "find bench " work
+                                                           "/root -name '*.dump-*'"))])
+      (check-equal! "step0 smoke: no dump files in bench or the program dirs" "" found))
+    (check-equal! "step0 smoke: TMPDIR left empty" "" (listing s0-tmp))
+    (check! "step0 smoke: smoke.tsv as it was"
+            (and (not (string=? "" group-before))
+                 (string=? group-before (slurp-or-empty group-file))))
+    (check! "step0 smoke: hello's program file as it was"
+            (and (not (string=? "" hello-before))
+                 (string=? hello-before (slurp-or-empty hello-file))))))
+
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "step0 smoke, then run: status 0" 0 status)
+  (check! "step0 smoke, then run: ok" (contains? err "smoke/hello: ok")))
+
 ;;; A group b project: hb, with upstream foo-1.0 (a library of ours in
 ;;; a tarball in the cache) in packages:. Build, record, run, and
 ;;; upstream/ is left as it was.

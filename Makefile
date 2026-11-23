@@ -228,7 +228,9 @@ bench-core: build
 # BENCH_JOBS=N also times each build with -jN. BENCH_RUNS and
 # BENCH_TIMEOUT are bench-check's (above). Here BENCH_TIMEOUT caps each
 # build or run of one program. BENCH_MODE empty: each program's measured
-# mode (the first line of its args).
+# mode (the first line of its args). bench-step0: timing builds with
+# -ddump-timings, in their own build root and output dir (step0/), never
+# a B row (bench/README.md, "Step 0").
 GROUP ?=
 PROGS ?=
 BENCH_HC ?= $(GHC)
@@ -238,7 +240,6 @@ BENCH_MODE ?=
 BENCH_OUT ?= build/bench/out
 BENCH_CABAL_DIR ?= $(CURDIR)/build/bench/cabal
 BENCH_RUN_PREFIX ?=
-BENCH_TIMINGS ?=
 BENCH_REF ?=
 BENCH_OFFLINE ?=
 BENCH_JOBS ?=
@@ -249,7 +250,7 @@ $(BENCH_TARGETS):
 	  BENCH_BUILD_RUNS='$(BENCH_BUILD_RUNS)' BENCH_RUNS='$(BENCH_RUNS)' \
 	  BENCH_MODE='$(BENCH_MODE)' BENCH_TIMEOUT='$(BENCH_TIMEOUT)' \
 	  BENCH_OUT='$(BENCH_OUT)' BENCH_CABAL_DIR='$(BENCH_CABAL_DIR)' \
-	  BENCH_RUN_PREFIX='$(BENCH_RUN_PREFIX)' BENCH_TIMINGS='$(BENCH_TIMINGS)' \
+	  BENCH_RUN_PREFIX='$(BENCH_RUN_PREFIX)' \
 	  BENCH_REF='$(BENCH_REF)' BENCH_OFFLINE='$(BENCH_OFFLINE)' \
 	  BENCH_JOBS='$(BENCH_JOBS)' BENCH_FETCH_TIMEOUT='$(BENCH_FETCH_TIMEOUT)' \
 	  GHC='$(GHC)' CABAL='$(CABAL)' BENCH_TIMEOUT_CMD='$(TIMEOUT)' \

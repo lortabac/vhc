@@ -93,7 +93,7 @@
    (let-values ([(status out err)
                  (bench-suite "" (string-append "build " group))])
      (check-equal! (string-append "reserved " group ": status 2") 2 status)))
- '("out" "cabal" "obj" "results" "nofib" "import"))
+ '("out" "cabal" "obj" "results" "nofib" "import" "step0"))
 
 (let-values ([(status out err) (bench-suite "" "list nofib")])
   (check-equal! "list nofib: status 2" 2 status)
@@ -150,20 +150,19 @@
               (bench-suite (string-append root " LC_ALL=en_US.UTF-8") "list order")])
   (check-equal! "order: C order, entries skipped" "a-b\na_b\np10\np2\n" out))
 
-;;; Verbs not done yet
+;;; step0 refusals. BENCH_TIMINGS is gone: the runner ignores it.
 
-(for-each
- (lambda (verb)
-   (let-values ([(status out err) (bench-suite root (string-append verb " group"))])
-     (check-equal! (string-append verb " group: status 2") 2 status)
-     (check! (string-append verb " group: not implemented")
-             (contains? err "not implemented yet"))))
- '("step0"))
+(let-values ([(status out err) (bench-suite "BENCH_HC=/bin/true" "step0 none")])
+  (check-equal! "step0, BENCH_HC not GHC: status 2" 2 status)
+  (check! "step0, BENCH_HC not GHC: message"
+          (contains? err "step0: BENCH_HC (/bin/true) is not GHC")))
 
-;; BENCH_TIMINGS is for step 0 (S05), even with no programs.
+(let-values ([(status out err) (bench-suite "" "step0 step0")])
+  (check-equal! "step0 step0: status 2" 2 status)
+  (check! "step0 step0: message" (contains? err "step0 is not a group name")))
+
 (let-values ([(status out err) (bench-suite "BENCH_TIMINGS=1" "build none")])
-  (check-equal! "BENCH_TIMINGS=1: status 2" 2 status)
-  (check! "BENCH_TIMINGS=1: says S05" (contains? err "BENCH_TIMINGS: S05")))
+  (check-equal! "BENCH_TIMINGS=1: status 0" 0 status))
 
 ;; GROUP=all is for report only.
 (for-each
@@ -217,6 +216,9 @@
 ;; STUB_FETCH=none. The deps step logs if upstream/foo-1.0 is there.
 ;; STUB_ONLINE=update: the online deps step fails until an update ran
 ;; (update touches work/updated); fail: it always fails; sleep: it hangs.
+;; A build with -ddump-timings in its args writes dumps in cabal's
+;; layout under the build dir: a lib and an exe component. STUB_DUMP=orphan:
+;; also one outside them.
 (define cabal-log (string-append work "/cabal.log"))
 (define stub (string-append (current-directory) "/" work "/stub-cabal"))
 (define abs-work (string-append (current-directory) "/" work))
@@ -231,13 +233,14 @@
      (string-append
       "#!/bin/sh\n"
       "echo \"$CABAL_DIR ${CABAL_CONFIG-unset} $*\" >> " abs-work "/cabal.log\n"
-      "deps= offline= dry= bd=\n"
+      "deps= offline= dry= bd= dump=\n"
       "for a; do\n"
       "  case $a in\n"
       "    --only-dependencies) deps=1 ;;\n"
       "    --offline) offline=1 ;;\n"
       "    --dry-run) dry=1 ;;\n"
       "    --builddir=*) bd=${a#--builddir=} ;;\n"
+      "    *-ddump-timings*) dump=1 ;;\n"
       "  esac\n"
       "done\n"
       "case $1 in\n"
@@ -264,6 +267,18 @@
       "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
       "      [ -z \"${STUB_DB-}\" ] ||\n"
       "        mkdir -p \"$CABAL_DIR/store/ghc-x/package.db\" \"$CABAL_DIR/store/ghc-x/incoming\"\n"
+      "      if [ -n \"$dump\" ]; then\n"
+      "        u=$bd/build/x86_64-linux/ghc-9.14.1/p-0.1\n"
+      "        e=$u/x/p/build/p/p-tmp\n"
+      "        mkdir -p \"$u/build/src\" \"$e/app\" || exit 1\n"
+      "        echo 'Chasing dependencies: alloc=1 time=0.100'"
+      " > \"$u/build/non-module.dump-timings\"\n"
+      "        echo 'Parser [Lib]: alloc=1 time=0.200' > \"$u/build/src/Lib.dump-timings\"\n"
+      "        echo 'systool:linker: alloc=1 time=0.300' > \"$e/non-module.dump-timings\"\n"
+      "        echo 'Parser [Main]: alloc=1 time=0.400' > \"$e/app/Main.dump-timings\"\n"
+      "        [ \"${STUB_DUMP-}\" != orphan ] ||\n"
+      "          echo 'Parser [X]: alloc=1 time=0.500' > \"$bd/x.dump-timings\"\n"
+      "      fi\n"
       "    fi ;;\n"
       "  update) : > " abs-work "/updated ;;\n"
       "  fetch)\n"
@@ -628,6 +643,10 @@
   (check! "make bench-build GROUP=none: says no programs"
           (contains? err "no programs")))
 
+(let-values ([(status out err) (make "bench-step0 GROUP=none")])
+  (check-equal! "make bench-step0 GROUP=none: status 0" 0 status)
+  (check! "make bench-step0 GROUP=none: says no programs" (contains? err "no programs")))
+
 (let-values ([(status out err) (make "bench-run")])
   (check! "make bench-run without GROUP: fails" (not (= 0 status)))
   (check! "make bench-run without GROUP: message" (contains? err "GROUP is needed")))
@@ -969,9 +988,35 @@
 (define co-env
   (string-append "BENCH_ROOT=" co " BENCH_BUILD_DIR=" co-build " BENCH_OUT=" co-out
                  " BENCH_HC=" hc-stub " GHC=" hc-stub " BENCH_BUILD_RUNS=1"))
+;; With -ddump-timings and -outputdir D, the stub writes D/Main and
+;; D/non-module dumps, and a probe dump in $TMPDIR (as cabal's configure
+;; probe does). Root Bad.hs: also a dump with a bad line 2. Root
+;; Leak.hs: also a dump in its cwd. Root Fail.hs: then exit 1. Root
+;; Slow.hs: then sleep 3 s.
 (put! hc-stub
-      (string-append "#!/bin/sh\necho \"$PWD|$*\" >> " abs-work "/hc.log\n"
-                     "[ \"$1\" != --numeric-version ] || echo 9.14.1\nexit 0\n"))
+      (string-append
+       "#!/bin/sh\necho \"$PWD|$*\" >> " abs-work "/hc.log\n"
+       "[ \"$1\" != --numeric-version ] || echo 9.14.1\n"
+       "dump= od= root= prev=\n"
+       "for a; do\n"
+       "  case $prev in -outputdir) od=$a ;; --make) root=$a ;; esac\n"
+       "  [ \"$a\" != -ddump-timings ] || dump=1\n"
+       "  prev=$a\n"
+       "done\n"
+       "[ -n \"$dump\" ] && [ -n \"$od\" ] || exit 0\n"
+       "mkdir -p \"$od\" || exit 1\n"
+       "printf 'Parser [Main]: alloc=100 time=1.500\\nCodeGen [Main]: alloc=200 time=2.250\\n'"
+       " > \"$od/Main.dump-timings\"\n"
+       "echo 'Chasing dependencies: alloc=10 time=0.100' > \"$od/non-module.dump-timings\"\n"
+       "echo 'systool:cc: alloc=1 time=0.001' > \"$TMPDIR/probe.dump-timings\"\n"
+       "case $root in\n"
+       "  Bad.hs) printf 'Parser [Bad]: alloc=1 time=1.000\\nnot a timing line\\n'"
+       " > \"$od/Bad.dump-timings\" ;;\n"
+       "  Leak.hs) echo 'Parser [Leak]: alloc=1 time=1.000' > Leak.dump-timings ;;\n"
+       "  Fail.hs) exit 1 ;;\n"
+       "  Slow.hs) sleep 3 ;;\n"
+       "esac\n"
+       "exit 0\n"))
 (setup! (string-append "chmod +x " hc-stub))
 
 ;; A compile-only program dir: SOURCE, the marker with root, then the
@@ -1169,3 +1214,205 @@
   (unless (no-setup? err)
     (check-equal! "co gen differs: status 1" 1 status)
     (check! "co gen differs: says so" (contains? err "gen.sh output differs between rounds"))))
+
+;;; The dump parser (tools/bench-dump.awk) on tests/unit/data/bench-step0/:
+;;; the label shapes, a non-module file, a bad line, an empty label, a
+;;; missing file.
+
+(define s0-data (string-append (current-directory) "/tests/unit/data/bench-step0"))
+
+;; Runs the parser on a list file with these lines.
+(define (dump-parse lines)
+  (let ([lst (string-append work "/dumps.tsv")])
+    (put! lst (apply string-append (map (lambda (l) (string-append l "\n")) lines)))
+    (run-capture (string-append "awk -v g=g -v p=p -v i=2 -f tools/bench-dump.awk " lst))))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tMain\t" s0-data "/obj/Main.dump-timings")
+                                (string-append "u/x\tnon-module\t" s0-data
+                                               "/obj/non-module.dump-timings")))])
+  (check-equal! "bench-dump: status 0" 0 status)
+  (check-equal! "bench-dump: golden" (slurp (string-append s0-data "/expected.tsv")) out))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tbad\t" s0-data "/bad.dump-timings")))])
+  (check-equal! "bench-dump, bad line: status 1" 1 status)
+  (check! "bench-dump, bad line: file and line"
+          (contains? err (string-append "bench-dump: " s0-data "/bad.dump-timings:2: bad line: "
+                                        "Parser [Bad] alloc=1 time=1.000"))))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tx\t" s0-data "/empty-label.dump-timings")))])
+  (check-equal! "bench-dump, empty label: status 1" 1 status)
+  (check! "bench-dump, empty label: file and line"
+          (contains? err "/empty-label.dump-timings:1: bad line: : alloc=1 time=1.000")))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tx\t" s0-data "/none.dump-timings")))])
+  (check-equal! "bench-dump, no file: status 1" 1 status)
+  (check! "bench-dump, no file: says so" (contains? err "/none.dump-timings: cannot read")))
+
+;;; step0 with the stub hc: rounds, TB and TL rows, the TMPDIR scratch,
+;;; and the normal build files left alone. s0/bad writes a bad dump
+;;; line, s0/leak a dump in its program dir.
+
+(define s0-out (string-append co-out "/step0"))
+(define s0-tmp (string-append abs-work "/tmp"))
+(setup! (string-append "rm -rf " s0-tmp " && mkdir -p " s0-tmp))
+
+;; co-run with TMPDIR set to s0-tmp.
+(define (s0-run env args)
+  (co-run (string-append "TMPDIR=" s0-tmp " " env) args))
+
+;; LC_ALL=C ls -A of dir.
+(define (listing dir)
+  (let-values ([(status out err) (run-capture (string-append "LC_ALL=C ls -A " dir))])
+    out))
+
+;; The non-I tags of tsv, in order.
+(define (row-tags tsv)
+  (filter (lambda (t) (not (string=? t "I")))
+          (map (lambda (l) (car (split-tabs l))) (split-lines tsv))))
+
+;; Normal build files of c/ok. Sentinels, so any rewrite shows.
+(define co-normal (list co-group-file co-ok-file (string-append co-ok-bd "/build.tsv")))
+(for-each (lambda (f) (put! f (string-append "sentinel " f "\n"))) co-normal)
+
+(let-values ([(status out err) (s0-run "BENCH_BUILD_RUNS=2" "step0 c ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 c ok: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 c ok stderr:\n~a" err))
+    (let ([lines (split-lines out)])
+      (check-equal! "step0 c ok: stdout is the 2 TB rows"
+                    '(("TB" "c" "ok" "1") ("TB" "c" "ok" "2"))
+                    (map (lambda (l) (list-head (split-tabs l) 4)) lines)))
+    (check! "step0 c ok: normal build files as they were"
+            (for-all (lambda (f)
+                       (string=? (string-append "sentinel " f "\n") (slurp-or-empty f)))
+                     co-normal))
+    (check! "step0 c ok: no mode file"
+            (not (file-exists? (string-append co-out "/c.norm.tsv"))))
+    (let ([builds (hc-builds)])
+      (check-equal! "step0 c ok: two hc calls" 2 (length builds))
+      (check! "step0 c ok: dump flags after the program's"
+              (for-all (lambda (b)
+                         (contains? b (string-append " -O1 -j1 -O0 -ddump-timings -ddump-to-file"
+                                                     " --make Top.hs ")))
+                       builds)))
+    (check-equal! "step0 c ok: caller's TMPDIR left empty" "" (listing s0-tmp))
+    (let ([tsv (slurp-or-empty (string-append s0-out "/c.tsv"))])
+      (check! "step0 c ok: program file" (file-exists? (string-append s0-out "/c/ok.tsv")))
+      (check-equal! "step0 c ok: group file is the program file" tsv
+                    (slurp-or-empty (string-append s0-out "/c/ok.tsv")))
+      (for-each
+       (lambda (kv)
+         (check! (string-append "step0 c ok: I " (car kv))
+                 (contains? tsv (string-append "I\tc\tok\t" (car kv) "\t" (cdr kv)))))
+       (list (cons "step0" "yes\n") (cons "jobs" "-\n") (cons "rts_way" "-\n")
+             (cons "shape" "compile-only\n") (cons "build_runs" "2\n")
+             (cons "date" "") (cons "git" "") (cons "host" "") (cons "cpus_all" "")
+             (cons "build_affinity" "")))
+      (check-equal! "step0 c ok: TB then its TL rows, per round"
+                    '("TB" "TL" "TL" "TL" "TB" "TL" "TL" "TL") (row-tags tsv))
+      (check! "step0 c ok: TB has 8 fields, numbers"
+              (for-all (lambda (f)
+                         (and (= 8 (length f))
+                              (for-all (lambda (x) (number? (string->number x)))
+                                       (list-tail f 4))))
+                       (tagged tsv "TB")))
+      (check-equal! "step0 c ok: TL rows"
+                    (apply append
+                           (map (lambda (i)
+                                  (list (list "TL" "c" "ok" i "-" "Main" "Parser" "100" "1.500")
+                                        (list "TL" "c" "ok" i "-" "Main" "CodeGen" "200" "2.250")
+                                        (list "TL" "c" "ok" i "-" "non-module"
+                                              "Chasing dependencies" "10" "0.100")))
+                                '("1" "2")))
+                    (tagged tsv "TL")))))
+
+;; The step0 group file takes only the files of this hc_opts: ok's
+;; (-O1) is left out after gen's step0 with -O2.
+(let-values ([(status out err) (s0-run "BENCH_HC_OPTS=-O2" "step0 c gen")])
+  (unless (no-setup? err)
+    (check-equal! "step0 c gen -O2: status 0" 0 status)
+    (let ([tsv (slurp-or-empty (string-append s0-out "/c.tsv"))])
+      (check! "step0 c gen -O2: gen in the group file" (contains? tsv "TB\tc\tgen\t"))
+      (check! "step0 c gen -O2: ok left out" (not (contains? tsv "\tok\t"))))
+    (check! "step0 c gen -O2: says so"
+            (contains? err (string-append s0-out "/c/ok.tsv: another hc, hc_version or hc_opts")))))
+
+(co-prog! (string-append co "/s0/ok") "Top.hs" (list (cons "Top.hs" top-hs)))
+(co-prog! (string-append co "/s0/bad") "Bad.hs" (list (cons "Bad.hs" top-hs)))
+(co-prog! (string-append co "/s0/leak") "Leak.hs" (list (cons "Leak.hs" top-hs)))
+(co-prog! (string-append co "/s0/leak-gen") "Leak.hs"
+          (list (cons "gen.sh" (string-append "printf 'module Leak where\\n' > Leak.hs\n"))))
+(co-prog! (string-append co "/s0/fail") "Fail.hs" (list (cons "Fail.hs" top-hs)))
+(let-values ([(status out err) (s0-run "" "step0 s0")])
+  (unless (no-setup? err)
+    (check-equal! "step0 s0: status 1" 1 status)
+    (check! "step0 s0: bad fails, names the line"
+            (and (contains? err "s0/bad: FAIL (bad dump line")
+                 (contains? err "/Bad.dump-timings:2: bad line: not a timing line")))
+    (check! "step0 s0: leak fails" (contains? err "s0/leak: FAIL (dump files in "))
+    (check! "step0 s0: leak-gen fails"
+            (contains? err "s0/leak-gen: FAIL (dump outside the dump dirs: "))
+    (check! "step0 s0: fail fails" (contains? err "s0/fail: FAIL (timing build failed"))
+    (check-equal! "step0 s0: caller's TMPDIR left empty" "" (listing s0-tmp))
+    (check-equal! "step0 s0: no rows files left" ""
+                  (listing (string-append co-build "/step0/s0/*.rows 2>/dev/null")))
+    (check! "step0 s0: ok's TB row" (contains? out "TB\ts0\tok\t1\t"))
+    (let ([tsv (slurp-or-empty (string-append s0-out "/s0.tsv"))])
+      (check! "step0 s0: ok in the group file" (contains? tsv "TB\ts0\tok\t"))
+      (check! "step0 s0: not the failed ones"
+              (not (exists (lambda (p) (contains? tsv (string-append "\t" p "\t")))
+                           '("bad" "leak" "leak-gen" "fail")))))
+    (check! "step0 s0: no program file for bad"
+            (not (file-exists? (string-append s0-out "/s0/bad.tsv"))))))
+
+;; A TERM to the runner during the timed build: the trap removes the
+;; scratch dir (after the build's child exits), then the runner dies of
+;; TERM (143).
+(co-prog! (string-append co "/s0-slow/p") "Slow.hs" (list (cons "Slow.hs" top-hs)))
+(setup! (string-append "rm -f " hc-log))
+(let-values ([(status out err)
+              (run-capture
+               (string-append
+                bench-clean-env " " co-env " TMPDIR=" s0-tmp
+                " sh tools/bench-suite.sh step0 s0-slow & pid=$!; n=0;"
+                " until ls " s0-tmp "/vhc-step0.*/probe.dump-timings >/dev/null 2>&1"
+                " || [ $n -ge 100 ]; do sleep 0.1; n=$((n + 1)); done;"
+                " kill -TERM $pid; wait $pid; echo \"status $?\""))])
+  (check! "step0 TERM: runner killed by TERM" (contains? out "status 143"))
+  (check-equal! "step0 TERM: caller's TMPDIR left empty" "" (listing s0-tmp)))
+(setup! (string-append "rm -rf " s0-tmp "/*"))
+
+;;; step0 with the stub cabal: units and files from cabal's layout.
+
+(define s0c-out (string-append work "/s0-cabal-out"))
+(define s0c-env (string-append "GHC=/bin/true BENCH_BUILD_RUNS=1 BENCH_OUT=" s0c-out))
+(let-values ([(status out err) (stub-run s0c-env "step0 cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "step0 cabal: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 cabal stderr:\n~a" err))
+    (let ([builds (cabal-calls "build")] [timed (timed-builds)])
+      (check-equal! "step0 cabal: deps step and one build" 2 (length builds))
+      (check-equal! "step0 cabal: one timed build" 1 (length timed))
+      (when (= 1 (length timed))
+        (check! "step0 cabal: dump flags in the timed build"
+                (contains? (car timed) " --ghc-options=-ddump-timings -ddump-to-file exe:p ")))
+      (check! "step0 cabal: no dump flags in the deps step"
+              (for-all (lambda (b) (not (contains? b "-ddump-timings")))
+                       (filter (lambda (b) (contains? b " --only-dependencies ")) builds))))
+    (let ([tsv (slurp-or-empty (string-append s0c-out "/step0/cabal-group.tsv"))])
+      (check-equal! "step0 cabal: TL units and files"
+                    '(("p-0.1/build" "non-module") ("p-0.1/build" "src/Lib")
+                      ("p-0.1/x/p/build/p/p-tmp" "app/Main")
+                      ("p-0.1/x/p/build/p/p-tmp" "non-module"))
+                    (map (lambda (f) (list (list-ref f 4) (list-ref f 5))) (tagged tsv "TL")))
+      (check! "step0 cabal: I cabal" (contains? tsv (string-append "\tcabal\t" stub "\n"))))))
+
+(let-values ([(status out err) (stub-run (string-append s0c-env " STUB_DUMP=orphan")
+                                         "step0 cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "step0 cabal orphan: status 1" 1 status)
+    (check! "step0 cabal orphan: says so" (contains? err "dump outside the dump dirs"))))
