@@ -57,6 +57,10 @@
 # child tool times, from the wrappers in .wrap (tools/bench-wrap.sh).
 # Then prints the phase table and writes BENCH_OUT/step0/<group>.phases.tsv
 # (tools/bench-step0.awk, with the labels in tools/bench-phases.tsv).
+# build, cabal shape: every cabal call gets --with-compiler=<build
+# root>/.hc/ghc, a shim of the real compiler (tools/bench-hc.sh). The
+# -j1 build logs each compiler call to $bd/hc.log: the B row's hc_s,
+# cabal_s and probe_s (D190).
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -78,6 +82,8 @@ case $verb in
   list|fetch|build|run|record|step0|report|lint) ;;
   *) die "unknown verb: $verb" ;;
 esac
+# The hc shims' marker and log (bench-hc.sh): never inherited.
+unset VHC_HC_IN VHC_HC_LOG
 # fetch is the only step that uses the network.
 if [ "$verb" = fetch ] && [ "${BENCH_OFFLINE-}" = 1 ]; then
   die "fetch: BENCH_OFFLINE=1: the coordinator runs bench-fetch"
@@ -431,6 +437,74 @@ if [ "$verb" = fetch ] || [ "$verb" = build ] || [ "$verb" = step0 ]; then
   done
 fi
 
+# hc_near T P: the first of cabal's guesses for tool T near compiler P
+# that is a file: D/T-ghcSUF, D/TSUF, D/T. SUF is the [0-9.-] end of
+# P's name; without one, only D/T. Fails if none.
+hc_near() {
+  d=${2%/*}
+  n=${2##*/}
+  suf=${n##*[!0-9.-]}
+  if [ -n "$suf" ]; then
+    for g in "$d/$1-ghc$suf" "$d/$1$suf"; do
+      [ ! -f "$g" ] || { printf '%s\n' "$g"; return 0; }
+    done
+  fi
+  [ -f "$d/$1" ] && printf '%s\n' "$d/$1"
+}
+
+# hc_guess T: tool T as cabal finds it near $hc (guessToolFromGhcPath):
+# near $hc's canonical path first (if it differs), then near $hc, then
+# on PATH. Fails if none.
+hc_guess() {
+  rp=$(readlink -f -- "$hc") || rp=$hc
+  { [ "$rp" != "$hc" ] && hc_near "$1" "$rp"; } || hc_near "$1" "$hc" ||
+    command -v "$1"
+}
+
+# hc_shim TOOL REAL FILE: writes the shim FILE for REAL. TOOL is ghc or
+# pkg. Without VHC_HC_LOG, or inside a logged call, it just execs REAL.
+# REAL can't be a shim: no loop.
+hc_shim() {
+  case $2 in
+    *"'"*) die "build: a ' in $2" ;;
+    /*) ;;
+    *) die "build: $2 is not an absolute path" ;;
+  esac
+  ! grep -qF bench-hc.sh "$2" 2>/dev/null || die "build: $2 is an hc wrapper"
+  printf '%s\n' '#!/bin/sh' \
+    "[ -n \"\${VHC_HC_LOG-}\" ] && [ -z \"\${VHC_HC_IN-}\" ] || exec '$2' \"\$@\"" \
+    "tool=$1 real='$2'" ". '$here/bench-hc.sh'" > "$3" && chmod +x "$3" ||
+    die "cannot write $3"
+}
+
+# The hc shims (D190): build only, with a cabal program. cabal_run
+# passes $hcw. The dir has ghc and ghc-pkg (timed shims) and links to
+# hsc2hs, haddock, hpc and runghc: what cabal would find near $hc. cabal
+# finds them next to the shim by the same rule. hcpkg: the real
+# ghc-pkg, - if none.
+hcw=$hc
+hcpkg=-
+if [ "$verb" = build ] && [ -n "$cabal" ]; then
+  hcdir=$broot/.hc
+  case $hc in
+    "$hcdir"/*) die "build: $hc is an hc wrapper (in $hcdir)" ;;
+  esac
+  case $here$hcdir in *"'"*) die "build: a ' in $here or $hcdir" ;; esac
+  rm -rf "$hcdir" && mkdir -p "$hcdir" || die "cannot make $hcdir"
+  hc_shim ghc "$hc" "$hcdir/ghc"
+  if p=$(hc_guess ghc-pkg); then
+    hcpkg=$p
+    hc_shim pkg "$p" "$hcdir/ghc-pkg"
+  fi
+  for t in hsc2hs haddock hpc runghc; do
+    p=$(hc_guess $t) || continue
+    case $p in
+      /*) ln -s "$p" "$hcdir/$t" || die "cannot write $hcdir/$t" ;;
+    esac
+  done
+  hcw=$hcdir/ghc
+fi
+
 # fail PROG REASON: says why the program failed; returns 1.
 fail() {
   echo "$group/$1: FAIL ($2)" >&2
@@ -473,7 +547,8 @@ measured_mode() {
 # GHC), the build dir $bd/dist, one way (static, no shared libs).
 # Under timed TIMEFILE, or without one, under the timeout CAP.
 # These flags reach the project's own packages only, not the store
-# (except --with-compiler, which all packages need).
+# (except --with-compiler, which all packages need). The compiler is
+# $hcw: the shim in build, else $hc.
 cabal_run() {
   ct=$1
   cap=$2
@@ -485,7 +560,7 @@ cabal_run() {
   else
     set -- "$@" "-j$jobs" "--ghc-options=-j$jobs"
   fi
-  set -- "$@" --with-compiler="$hc" --builddir="$bd/dist" --disable-shared \
+  set -- "$@" --with-compiler="$hcw" --builddir="$bd/dist" --disable-shared \
     --disable-executable-dynamic --ghc-options=-rtsopts
   [ -z "$BENCH_HC_OPTS" ] || set -- "$@" --ghc-options="$BENCH_HC_OPTS"
   if [ -n "$ct" ]; then
@@ -575,6 +650,53 @@ deps_build() {
 # store. Returns cabal's status.
 cabal_deps() {
   deps_build --offline < /dev/null > "$bd/deps.log" 2>&1
+}
+
+# hc_build: the timed -j1 cabal build, with the shims logging to
+# $bd/hc.log (new each round). A subshell: POSIX leaves "VAR=x func"
+# unspecified.
+hc_build() {
+  : > "$bd/hc.log" || { fail "$prog" "cannot write $bd/hc.log"; return 1; }
+  (
+    VHC_HC_LOG=$bd/hc.log
+    export VHC_HC_LOG
+    step "$bd/build.log" build cabal_build 1
+  )
+}
+
+# hc_sums WALL: "hc cabal probe" of the round, from $bd/hc.log. hc: the
+# sum of the logged walls; cabal: WALL - hc (not clamped); probe: the
+# probe and pkg part of hc. At -j1 calls never overlap: an overlap or a
+# bad line fails the program. So does an empty log: cabal always calls
+# the compiler, so the shim was bypassed.
+hc_sums() {
+  [ -s "$bd/hc.log" ] ||
+    { fail "$prog" "no compiler call in $bd/hc.log: the hc shim was bypassed"; return 1; }
+  awk -F '\t' -v w="$1" -v f="$bd/hc.log" '
+    function num(s) { gsub(",", ".", s); return s + 0 }
+    function t(s) { return s ~ /^[0-9]+([.,][0-9]+)?$/ }
+    NF != 3 || $1 !~ /^(make|probe|pkg)$/ || !t($2) || !t($3) || num($3) < num($2) {
+      print "bench-suite: " f ":" FNR ": bad line: " $0 > "/dev/stderr"; bad = 1; exit 1 }
+    { n++; a[n] = num($2); b[n] = num($3); p[n] = $1 != "make" }
+    END {
+      if (bad) exit 1
+      for (i = 2; i <= n; i++)
+        for (j = i; j > 1 && a[j] < a[j - 1]; j--) {
+          x = a[j]; a[j] = a[j - 1]; a[j - 1] = x
+          x = b[j]; b[j] = b[j - 1]; b[j - 1] = x
+          x = p[j]; p[j] = p[j - 1]; p[j - 1] = x
+        }
+      for (i = 1; i <= n; i++) {
+        if (i > 1 && a[i] < e) {
+          print "bench-suite: " f ": compiler calls overlap (not -j1?)" > "/dev/stderr"
+          exit 1
+        }
+        if (i == 1 || b[i] > e) e = b[i]
+        h += b[i] - a[i]
+        if (p[i]) pr += b[i] - a[i]
+      }
+      printf "%.3f %.3f %.3f\n", h, w - h, pr
+    }' "$bd/hc.log" || { fail "$prog" "bad compiler calls, see $bd/hc.log"; return 1; }
 }
 
 # untimed_out STATUS: did a command under the timeout alone time out?
@@ -713,6 +835,7 @@ build_info() {
   if [ $shape = cabal ]; then
     info cabal "$cabal"
     info cabal_version "$cabalv"
+    [ "$verb" != build ] || info hc_pkg "$hcpkg"
   fi
   info rts_way "$1"
   info build_runs "$BENCH_BUILD_RUNS"
@@ -739,6 +862,8 @@ build_info() {
 # comes last, so its executable is kept.
 # A compile-only program: co_prep before each timed step, no executable
 # and no rts_way probe. It also writes $out/$group/$prog.build.tsv.
+# A cabal project's -j1 build also gives hc, cabal and probe (hc_build,
+# hc_sums); else they are -.
 do_build() {
   prog=$1
   pdir=$groot/$prog
@@ -766,8 +891,16 @@ do_build() {
       plan=$wall
     fi
     "$prep" || return 1
-    step "$bd/build.log" build "$builder" 1 || return 1
+    if [ $shape = cabal ]; then
+      hc_build || return 1
+    else
+      step "$bd/build.log" build "$builder" 1 || return 1
+    fi
     main_t=$(tail -n 1 "$bd/build.time")
+    hcs='- - -'
+    if [ $shape = cabal ]; then
+      hcs=$(hc_sums "${main_t%% *}") || return 1
+    fi
     if [ $shape = cabal ]; then
       step "$bd/noop.log" "no-op build" cabal_build 1 || return 1
       noop=$wall
@@ -775,7 +908,7 @@ do_build() {
       fail "$prog" "no executable, see $bd/build.log"
       return 1
     fi
-    samples="$samples$main_t $noop $plan $jn
+    samples="$samples$main_t $noop $plan $jn $hcs
 "
   done
   if [ $shape = cabal ]; then

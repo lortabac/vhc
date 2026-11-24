@@ -102,6 +102,13 @@ Same rules as above (clean checkout, idle machine, same pinning, one
 - The deps in the store are not counted in `compile_s`: `bench-fetch`
   built them. Only the upstream packages built in place, our packages
   and the workload count.
+- Cabal's own cost (D190): every `B` and `BS` row of the reference
+  `b.tsv` must have `hc_s cabal_s probe_s` (12 and 14 fields). The
+  build does it, nothing extra to run. Check that `cabal_s` is about
+  0 or more (a few ms below 0 is the timer step) and `probe_s` <=
+  `hc_s`. A `b.tsv` from before D190 has no S in the report, only
+  `S_with_cabal`. `build/bench/b/.hc/` (the shims) must not be on
+  `PATH`.
 - Pin as for group a:
 
       taskset -c 0-3 make bench-build GROUP=b BENCH_JOBS=4 BENCH_OUT=OUT

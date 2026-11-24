@@ -89,17 +89,18 @@
     (unless (= 0 status) (printf "build stderr:\n~a" err))
     (let* ([lines (split-lines out)]
            [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-      (check-equal! "build: one B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "build: one B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check-equal! "build: B smoke hello" '("B" "smoke" "hello") (list-head fields 3))
         (check! "build: compile_s > 0" (> (field-number fields 3) 0))
         (check! "build: cpu and rss are numbers"
                 (and (>= (field-number fields 4) 0) (> (field-number fields 5) 0)))
-        (check-equal! "build: no noop_s, plan_s, compile_jn_s" '("-" "-" "-")
+        (check-equal! "build: no noop_s, plan_s, compile_jn_s, hc_s, cabal_s, probe_s"
+                      '("-" "-" "-" "-" "-" "-")
                       (list-tail fields 6)))
       (check! "build: the executable"
               (file-exists? (string-append work "/build/smoke/hello/hello")))
-      (if (= 9 (length fields)) (list-ref fields 3) "none"))))
+      (if (= 12 (length fields)) (list-ref fields 3) "none"))))
 
 ;;; Run, in the measured mode (norm, the first args line)
 
@@ -174,7 +175,7 @@
                       (median-odd (map (lambda (f) (field-number f 7)) counted))
                       (field-number (car r) 8))))
     ;; One build round: B is that BS row.
-    (when (and (= 1 (length b)) (= 1 (length bs)) (= 11 (length (car bs))))
+    (when (and (= 1 (length b)) (= 1 (length bs)) (= 14 (length (car bs))))
       (let ([b (car b)] [bs (car bs)])
         (check! "samples: compile_s is BS wall"
                 (close? (field-number b 3) (field-number bs 4)))
@@ -506,7 +507,7 @@
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
     (check! "BENCH_JOBS: compile_jn_s > 0"
-            (and (= 9 (length fields)) (> (field-number fields 8) 0))))
+            (and (= 12 (length fields)) (> (field-number fields 8) 0))))
   (check! "BENCH_JOBS: I jobs"
           (contains? (slurp-or-empty (string-append work "/build/smoke/hello/build.tsv"))
                      "\tjobs\t2\n")))
@@ -526,15 +527,26 @@
   (unless (= 0 status) (printf "cabal build stderr:\n~a" err))
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-    (check-equal! "cabal build: one B row" 9 (length fields))
-    (when (= 9 (length fields))
+    (check-equal! "cabal build: one B row" 12 (length fields))
+    (when (= 12 (length fields))
       (let ([build-s (field-number fields 3)]
             [noop-s (field-number fields 6)]
-            [plan-s (field-number fields 7)])
+            [plan-s (field-number fields 7)]
+            [hc-s (field-number fields 9)]
+            [cabal-s (field-number fields 10)]
+            [probe-s (field-number fields 11)])
         (check! "cabal build: compile_s > 0" (> build-s 0))
         (check! "cabal build: noop_s and plan_s" (and (>= noop-s 0) (>= plan-s 0)))
         (check! "cabal build: noop_s < compile_s" (< noop-s build-s))
-        (check-equal! "cabal build: no compile_jn_s" "-" (list-ref fields 8)))))
+        (check-equal! "cabal build: no compile_jn_s" "-" (list-ref fields 8))
+        ;; D190: the compiler's part and cabal's own.
+        (check! "cabal build: hc_s > 0, cabal_s > 0" (and (> hc-s 0) (> cabal-s 0)))
+        (check! "cabal build: hc_s < compile_s" (< hc-s build-s))
+        (check! "cabal build: 0 <= probe_s <= hc_s" (and (>= probe-s 0) (<= probe-s hc-s))))))
+  (let ([roles (map (lambda (l) (car (split-tabs l)))
+                    (split-lines (slurp-or-empty (string-append cabal-build "/hc.log"))))])
+    (check! "cabal build: hc.log has make and pkg lines"
+            (and (member "make" roles) (member "pkg" roles) #t)))
   (check! "cabal build: the executable"
           (file-exists? (string-append cabal-build "/cabal-hello")))
   (check! "cabal build: dist" (file-directory? (string-append cabal-build "/dist")))
@@ -544,7 +556,11 @@
   (let ([tsv (slurp-or-empty (string-append cabal-build "/build.tsv"))])
     (check! "cabal build: I shape" (contains? tsv "\tshape\tcabal\n"))
     (check! "cabal build: I rts_way" (contains? tsv "\trts_way\trts_v\n"))
-    (check! "cabal build: I cabal_version" (contains? tsv "\tcabal_version\t")))
+    (check! "cabal build: I cabal_version" (contains? tsv "\tcabal_version\t"))
+    (check! "cabal build: I hc_pkg is a ghc-pkg"
+            (exists (lambda (f) (and (= 5 (length f)) (string=? "hc_pkg" (list-ref f 3))
+                                     (contains? (list-ref f 4) "/ghc-pkg")))
+                    (tagged tsv "I"))))
   (let ([ldd-out (string-append work "/ldd.txt")])
     (check! "cabal build: ldd runs"
             (= 0 (system (string-append "ldd " cabal-build "/cabal-hello > " ldd-out))))
@@ -621,7 +637,7 @@
   (unless (= 0 status) (printf "co build stderr:\n~a" err))
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-    (check-equal! "co build: one B row" 9 (length fields))
+    (check-equal! "co build: one B row" 12 (length fields))
     (check! "co build: B row in smoke.tsv"
             (and (= 1 (length lines))
                  (starts-with? (car lines) "B\tsmoke\tcompile-only\t")

@@ -221,6 +221,10 @@
 ;; also one outside them.
 ;; STUB_TOOLS: each call logs `command -v gcc` in cabal-tools.log, and a
 ;; build runs gcc -c (a probe of cabal's: not GHC's) and ar.
+;; STUB_HC: a build sleeps 0.2 s itself, then runs the --with-compiler
+;; hc: --numeric-version, @x.rsp (two at once with STUB_PAR), and the
+;; ghc-pkg next to it, if there. Without STUB_HC a build makes one cheap
+;; call, hc --numeric-version, unless STUB_NOHC (the shim bypassed).
 (define cabal-log (string-append work "/cabal.log"))
 (define stub (string-append (current-directory) "/" work "/stub-cabal"))
 (define abs-work (string-append (current-directory) "/" work))
@@ -235,13 +239,14 @@
      (string-append
       "#!/bin/sh\n"
       "echo \"$CABAL_DIR ${CABAL_CONFIG-unset} $*\" >> " abs-work "/cabal.log\n"
-      "deps= offline= dry= bd= dump=\n"
+      "deps= offline= dry= bd= dump= hc=\n"
       "for a; do\n"
       "  case $a in\n"
       "    --only-dependencies) deps=1 ;;\n"
       "    --offline) offline=1 ;;\n"
       "    --dry-run) dry=1 ;;\n"
       "    --builddir=*) bd=${a#--builddir=} ;;\n"
+      "    --with-compiler=*) hc=${a#--with-compiler=} ;;\n"
       "    *-ddump-timings*) dump=1 ;;\n"
       "  esac\n"
       "done\n"
@@ -269,6 +274,19 @@
       "    elif [ -z \"$dry\" ]; then\n"
       "      mkdir -p \"$bd/x\" && cp /bin/true \"$bd/x/exe\" || exit 1\n"
       "      [ -z \"${STUB_TOOLS-}\" ] || { gcc -c y.c -o y.o && ar -r libx.a y.o; } || exit 1\n"
+      "      if [ -z \"${STUB_HC-}\" ]; then\n"
+      "        [ -n \"${STUB_NOHC-}\" ] || \"$hc\" --numeric-version > /dev/null || exit 1\n"
+      "      else\n"
+      "        sleep 0.2\n"
+      "        \"$hc\" --numeric-version > /dev/null || exit 1\n"
+      "        if [ -n \"${STUB_PAR-}\" ]; then\n"
+      "          \"$hc\" @x.rsp & \"$hc\" @x.rsp & wait\n"
+      "        else\n"
+      "          \"$hc\" @x.rsp || exit 1\n"
+      "        fi\n"
+      "        p=$(dirname \"$hc\")/ghc-pkg\n"
+      "        [ ! -x \"$p\" ] || \"$p\" || exit 1\n"
+      "      fi\n"
       "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
       "      [ -z \"${STUB_DB-}\" ] ||\n"
       "        mkdir -p \"$CABAL_DIR/store/ghc-x/package.db\" \"$CABAL_DIR/store/ghc-x/incoming\"\n"
@@ -394,14 +412,16 @@
   (check! "offline fetch cabal: cabal not run" (not (file-exists? cabal-log))))
 
 ;; build, one round: the deps step, the dry run, the build, the no-op.
+;; Each cabal call gets the hc shim (D190), whose real is BENCH_HC.
 (define stub-build (string-append abs-work "/build/cabal-group/p"))
+(define stub-shim (string-append abs-work "/build/cabal-group/.hc/ghc"))
 (let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1" "build cabal-group")])
   (unless (no-setup? err)
     (check-equal! "build cabal stub: status 0" 0 status)
     (unless (= 0 status) (printf "build cabal stub stderr:\n~a" err))
     (let ([fields (b-fields out)])
-      (check-equal! "build cabal stub: a B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "build cabal stub: a B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check! "build cabal stub: noop_s and plan_s are numbers"
                 (and (number? (string->number (list-ref fields 6)))
                      (number? (string->number (list-ref fields 7)))))
@@ -412,10 +432,19 @@
               (for-all (lambda (b) (contains? b " --offline ")) builds))
       (check! "build cabal stub: compiler and build dir"
               (for-all (lambda (b)
-                         (and (contains? b " --with-compiler=/bin/true ")
+                         (and (contains? b (string-append " --with-compiler=" stub-shim " "))
                               (contains? b (string-append " --builddir=" stub-build
                                                           "/dist "))))
                        builds))
+      (check-equal! "build cabal stub: list-bin too" 1 (length (cabal-calls "list-bin")))
+      (let ([calls (append builds (cabal-calls "list-bin"))])
+        (check! "build cabal stub: the shim in every call"
+                (and (= 5 (length calls))
+                     (for-all (lambda (l)
+                                (contains? l (string-append " --with-compiler=" stub-shim " ")))
+                              calls))))
+      (check! "build cabal stub: the shim's real is BENCH_HC"
+              (contains? (slurp-or-empty stub-shim) "real='/bin/true'"))
       ;; The deps step targets all, so local libs are left out.
       (let ([deps (filter (lambda (b) (contains? b " --only-dependencies ")) builds)])
         (check-equal! "build cabal stub: one deps step" 1 (length deps))
@@ -443,7 +472,7 @@
     (check-equal! "cabal BENCH_JOBS: status 0" 0 status)
     (let ([fields (b-fields out)])
       (check! "cabal BENCH_JOBS: compile_jn_s is a number"
-              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+              (and (= 12 (length fields)) (number? (string->number (list-ref fields 8))))))
     (check! "cabal BENCH_JOBS: a -j2 build"
             (exists (lambda (b) (contains? b " -j2 --ghc-options=-j2 "))
                     (timed-builds)))))
@@ -571,12 +600,23 @@
   (check-equal! "R medians" "0.600\t0.250\t0.450\t7500\n" out))
 
 (let-values ([(status out err)
-              (rows "B" "3.0 1.0 0.5 900 0.2 1 2\\n1.0 0.2 0.1 10000 0.4 3 4\\n")])
-  (check-equal! "B medians" "2.000\t0.900\t5450\t0.300\t2.000\t3.000\n" out))
+              (rows "B" "3.0 1.0 0.5 900 0.2 1 2 1 2 0.5\\n1.0 0.2 0.1 10000 0.4 3 4 1 0 0.5\\n")])
+  (check-equal! "B medians" "2.000\t0.900\t5450\t0.300\t2.000\t3.000\t1.000\t1.000\t0.500\n"
+                out))
 
 (let-values ([(status out err)
-              (rows "B" "3.0 1.0 0.5 900 - 1 -\\n1.0 0.2 0.1 10000 0.4 3 -\\n")])
-  (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\n" out))
+              (rows "B" "3.0 1.0 0.5 900 - 1 - - - -\\n1.0 0.2 0.1 10000 0.4 3 - - - -\\n")])
+  (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\t-\t-\t-\n" out))
+
+;; hc, cabal and probe: each a median of the rounds' values. Rounds
+;; (wall, hc, cabal): (3, 1, 2), (1, 0.8, 0.2), (2, 1.9, 0.1). cabal_s
+;; is 0.2, not compile_s - hc_s (2 - 1).
+(let-values ([(status out err)
+              (rows "B" (string-append "3.0 1.0 0.5 900 0.2 1 - 1 2 0.5\\n"
+                                       "1.0 0.2 0.1 10000 0.4 3 - 0.8 0.2 0.1\\n"
+                                       "2.0 0.3 0.1 5000 0.3 2 - 1.9 0.1 0.3\\n"))])
+  (check-equal! "B medians of hc, cabal, probe"
+                "2.000\t0.400\t5000\t0.300\t2.000\t-\t1.000\t0.200\t0.300\n" out))
 
 ;;; The single samples: BS rows and build_affinity (stub cabal)
 
@@ -593,18 +633,18 @@
               (stub-run "BENCH_BUILD_RUNS=3 BENCH_JOBS=2" "build cabal-group")])
   (unless (no-setup? err)
     (check-equal! "BS: status 0" 0 status)
-    (check-equal! "BS: one B row on stdout" 9 (length (b-fields out)))
+    (check-equal! "BS: one B row on stdout" 12 (length (b-fields out)))
     (let* ([tsv (slurp-or-empty (string-append stub-build "/build.tsv"))]
            [bs-rows (tagged tsv "BS")]
            [b (tagged tsv "B")])
       (check-equal! "BS: three rows" 3 (length bs-rows))
-      (check! "BS: 11 fields each" (for-all (lambda (f) (= 11 (length f))) bs-rows))
+      (check! "BS: 14 fields each" (for-all (lambda (f) (= 14 (length f))) bs-rows))
       (check-equal! "BS: group, prog, i"
                     '(("BS" "cabal-group" "p" "1") ("BS" "cabal-group" "p" "2")
                       ("BS" "cabal-group" "p" "3"))
                     (map (lambda (f) (list-head f 4)) bs-rows))
       (when (and (= 1 (length b)) (= 3 (length bs-rows))
-                 (for-all (lambda (f) (= 11 (length f))) bs-rows))
+                 (for-all (lambda (f) (= 14 (length f))) bs-rows))
         (let-values ([(st medians e)
                       (rows "B" (join-with (map (lambda (f) (join-with (list-tail f 4) " "))
                                                 bs-rows)
@@ -630,6 +670,151 @@
       (check! "taskset: build_affinity 0"
               (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
                          "\tbuild_affinity\t0\n")))))
+
+;;; cabal's own cost (D190): the hc shims, hc_s, cabal_s, probe_s
+
+;; A fake compiler: --numeric-version prints 9.9 after 0.1 s; --make
+;; and @file take 0.3 s, and with STUB_NEST also run $STUB_WRAP
+;; --numeric-version (that never nests: no loop). ghc-pkg takes 0.1 s.
+(define hc-bin (string-append abs-work "/stub-bin"))
+(define hc-fake (string-append hc-bin "/ghc"))
+(define (put-exe! path text)
+  (call-with-output-file path (lambda (p) (put-string p text)) 'replace)
+  (setup! (string-append "chmod +x " path)))
+(setup! (string-append "mkdir -p " hc-bin))
+(put-exe! hc-fake
+          (string-append
+           "#!/bin/sh\n"
+           "case $1 in\n"
+           "  --numeric-version) sleep 0.1; echo 9.9 ;;\n"
+           "  --make|@*)\n"
+           "    sleep 0.3\n"
+           "    [ -z \"${STUB_NEST-}\" ] || \"$STUB_WRAP\" --numeric-version > /dev/null ;;\n"
+           "esac\n"
+           "exit 0\n"))
+(put-exe! (string-append hc-bin "/ghc-pkg") "#!/bin/sh\nsleep 0.1\n")
+
+;; Runs build cabal-group, one round, with the fake compiler and STUB_HC.
+(define (hc-run env)
+  (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_HC=1 BENCH_HC=" hc-fake " " env)
+            "build cabal-group"))
+
+;; hc_s cabal_s probe_s of a B row as numbers (#f if not).
+(define (hc-cols fields)
+  (if (= 12 (length fields))
+      (map string->number (list-tail fields 9))
+      '(#f #f #f)))
+(define (in? v lo hi) (and v (<= lo v) (<= v hi)))
+
+;; Logged: --numeric-version 0.1 (probe), @x.rsp 0.3 (make), ghc-pkg
+;; 0.1 (pkg); the stub's own 0.2 s is cabal's.
+(let-values ([(status out err) (hc-run "")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim: status 0" 0 status)
+    (unless (= 0 status) (printf "hc shim stderr:\n~a" err))
+    (let* ([fields (b-fields out)]
+           [c (and (= 12 (length fields)) (string->number (list-ref fields 3)))])
+      (apply
+       (lambda (hc cabal probe)
+         (check! "hc shim: hc_s in [0.5, 0.75]" (in? hc 0.5 0.75))
+         (check! "hc shim: probe_s in [0.2, 0.35]" (in? probe 0.2 0.35))
+         (check! "hc shim: cabal_s >= 0.15" (in? cabal 0.15 1e9))
+         (check! "hc shim: compile_s = hc_s + cabal_s"
+                 (and c hc cabal (<= (abs (- c hc cabal)) 0.02))))
+       (hc-cols fields)))
+    (let ([log (slurp-or-empty (string-append stub-build "/hc.log"))])
+      (check-equal! "hc shim: hc.log roles" '("probe" "make" "pkg")
+                    (map (lambda (l) (car (split-tabs l))) (split-lines log))))
+    (check! "hc shim: I hc_pkg"
+            (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
+                       (string-append "\thc_pkg\t" hc-bin "/ghc-pkg\n")))))
+
+;; A nested call (the compiler runs the shim) is not counted again.
+(let-values ([(status out err) (hc-run (string-append "STUB_NEST=1 STUB_WRAP=" stub-shim))])
+  (unless (no-setup? err)
+    (check-equal! "hc nested: status 0" 0 status)
+    (apply (lambda (hc cabal probe)
+             (check! "hc nested: hc_s in [0.5, 0.75]" (in? hc 0.5 0.75))
+             (check! "hc nested: probe_s in [0.2, 0.35]" (in? probe 0.2 0.35)))
+           (hc-cols (b-fields out)))))
+
+;; Two compiler calls at once: the program fails.
+(let-values ([(status out err) (hc-run "STUB_PAR=1")])
+  (unless (no-setup? err)
+    (check-equal! "hc overlap: status 1" 1 status)
+    (check! "hc overlap: says so"
+            (and (contains? err "overlap") (contains? err "hc.log")))))
+
+;; The caller's VHC_HC_IN and VHC_HC_LOG are dropped.
+(define hc-x (string-append abs-work "/hc-x.log"))
+(setup! (string-append "rm -f " hc-x))
+(let-values ([(status out err) (hc-run (string-append "VHC_HC_IN=1 VHC_HC_LOG=" hc-x))])
+  (unless (no-setup? err)
+    (check-equal! "hc env: status 0" 0 status)
+    (check! "hc env: hc_s > 0" (in? (car (hc-cols (b-fields out))) 0.01 1e9))
+    (check! "hc env: the caller's log not written" (not (file-exists? hc-x)))))
+
+;; A BENCH_HC that is a shim (a copy, outside .hc; its real is the fake
+;; compiler, so no loop) is refused.
+(define hc-copy (string-append abs-work "/stub-copy/ghc"))
+;; A shim from .hc as BENCH_HC: refused before .hc is made again. Short
+;; timeouts: without the refusal the shim's real would be itself.
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_TIMEOUT=10"
+                                       " BENCH_FETCH_TIMEOUT=10 BENCH_HC=" stub-shim)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim in .hc as BENCH_HC: status 2" 2 status)
+    (check! "hc shim in .hc as BENCH_HC: says so"
+            (contains? err (string-append "(in " abs-work "/build/cabal-group/.hc)")))))
+(setup! (string-append "mkdir -p " abs-work "/stub-copy && cp " stub-shim " " hc-copy))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_HC=" hc-copy)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim as BENCH_HC: status 2" 2 status)
+    (check! "hc shim as BENCH_HC: says so" (contains? err "hc wrapper"))))
+
+;; No compiler call logged (the shim bypassed): the program fails.
+(let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1 STUB_NOHC=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc log empty: status 1" 1 status)
+    (check! "hc log empty: says so" (contains? err "no compiler call in"))))
+
+;; A ' in BENCH_HC's path is refused (the shim quotes it).
+(define hc-quote-dir (string-append abs-work "/stub-q'x"))
+(setup! (string-append "rm -rf \"" hc-quote-dir "\" && mkdir -p \"" hc-quote-dir
+                       "\" && cp " hc-fake " \"" hc-quote-dir "/ghc\""))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_HC=\"" hc-quote-dir "/ghc\"")
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc quote: status 2" 2 status)
+    (check! "hc quote: says so" (contains? err "build: a ' in "))))
+
+;; cabal's guess near the compiler: the canonical dir first. stub-bin2/ghc
+;; links to stub-real/ghc-9.9: stub-real/ghc-pkg-9.9 wins over
+;; stub-bin2/ghc-pkg.
+(define hc-real (string-append abs-work "/stub-real"))
+(define hc-bin2 (string-append abs-work "/stub-bin2"))
+(setup! (string-append "rm -rf " hc-real " " hc-bin2 " && mkdir -p " hc-real " " hc-bin2
+                       " && cp " hc-fake " " hc-real "/ghc-9.9"
+                       " && ln -s " hc-real "/ghc-9.9 " hc-bin2 "/ghc"))
+(put-exe! (string-append hc-real "/ghc-pkg-9.9") "#!/bin/sh\nsleep 0.1\n")
+(put-exe! (string-append hc-bin2 "/ghc-pkg") "#!/bin/sh\nsleep 0.1\n")
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_HC=1 BENCH_HC=" hc-bin2 "/ghc")
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc guess: status 0" 0 status)
+    (check! "hc guess: ghc-pkg from the canonical dir"
+            (contains? (slurp-or-empty (string-append abs-work "/build/cabal-group/.hc/ghc-pkg"))
+                       (string-append "real='" hc-real "/ghc-pkg-9.9'")))
+    (check! "hc guess: the ghc shim's real is BENCH_HC"
+            (contains? (slurp-or-empty stub-shim) (string-append "real='" hc-bin2 "/ghc'")))
+    (check! "hc guess: I hc_pkg"
+            (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
+                       (string-append "\thc_pkg\t" hc-real "/ghc-pkg-9.9\n")))))
 
 ;;; Settings are checked before the empty-group exit
 
@@ -728,7 +913,7 @@
   (unless (no-setup? err)
     (check-equal! "b build: status 0" 0 status)
     (unless (= 0 status) (printf "b build stderr:\n~a" err))
-    (check-equal! "b build: a B row" 9 (length (b-fields out)))
+    (check-equal! "b build: a B row" 12 (length (b-fields out)))
     (let ([tsv (slurp-or-empty (string-append work "/build/b/ok/build.tsv"))])
       (check! "b build: I index_state" (contains? tsv (string-append "\tindex_state\t" bs "\n")))
       (check! "b build: I freeze_index_state"
@@ -1162,8 +1347,8 @@
     (check-equal! "co build: status 0" 0 status)
     (unless (= 0 status) (printf "co build stderr:\n~a" err))
     (let ([fields (b-fields out)])
-      (check-equal! "co build: one B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "co build: one B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check-equal! "co build: B c ok" '("B" "c" "ok") (list-head fields 3))))
     (let ([builds (hc-builds)])
       (check-equal! "co build: one hc call" 1 (length builds))
@@ -1200,7 +1385,7 @@
     (check-equal! "co BENCH_JOBS: status 0" 0 status)
     (let ([fields (b-fields out)])
       (check! "co BENCH_JOBS: compile_jn_s is a number"
-              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+              (and (= 12 (length fields)) (number? (string->number (list-ref fields 8))))))
     (check! "co BENCH_JOBS: a -j2 call"
             (exists (lambda (b) (contains? b " -O1 -j2 -O0 ")) (hc-builds)))))
 

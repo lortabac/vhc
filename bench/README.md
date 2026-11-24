@@ -129,9 +129,10 @@ imports at once: there is no lock. A re-import discards outputs recorded in `ben
 the executable `<prog>`, `build.log`, `build.time` (the last timed
 step's `/usr/bin/time` output), `build.tsv` (with a `BS` row per
 round), `run/` with the last run's stdout, stderr, `+RTS -s` file and `time`, and `obj/` (`ghc --make`) or
-`dist/` (cabal's `--builddir`), `noop.log` and `list-bin.out` and
-`list-bin.log` (cabal), `src/` (the sources `gen.sh` made) and `gen.log`
-(its output). `build.time` and `run/` keep only the last
+`dist/` (cabal's `--builddir`), `noop.log`, `hc.log` (the last -j1
+build's compiler calls), `list-bin.out` and `list-bin.log` (cabal),
+`src/` (the sources `gen.sh` made) and `gen.log` (its output).
+`build/bench/<group>/.hc/` holds the hc shims (below). `build.time` and `run/` keep only the last
 step: every sample is in the `BS` and `RS` rows. A failed step leaves its log: `deps.log`,
 `plan.log` or `build-jn.log`. It is removed before each build. TSV
 files go to `BENCH_OUT`. `bench-step0` has its own build root,
@@ -220,12 +221,30 @@ nothing checks it). A failing `gen.sh` fails that program only.
 
 A cabal project (a dir with `cabal.project`) is built in its dir with
 
-    cabal build --offline --with-compiler=$BENCH_HC --builddir=<build>/dist \
+    cabal build --offline --with-compiler=<build root>/.hc/ghc --builddir=<build>/dist \
       -j1 --ghc-options=-j1 --disable-shared --disable-executable-dynamic \
       --ghc-options=-rtsopts --ghc-options="$BENCH_HC_OPTS" exe:<prog>
 
 (`--ghc-options="$BENCH_HC_OPTS"` only when it is not empty.) These
 flags reach the project's own packages only, except `--with-compiler`.
+
+`<build root>` is `build/bench/<group>`. `.hc/ghc` is a shim of the
+real `BENCH_HC` (D190), written by `bench-build` for every cabal call
+of the verb (deps step, dry run, builds, no-op, `list-bin`): the same
+compiler path each time, so the no-op sees no change. Next to it:
+`ghc-pkg` (also a shim) and links to `hsc2hs`, `haddock`, `hpc` and
+`runghc`. Each is the tool cabal would find near the real `BENCH_HC`
+(its rule: near the canonical path first, then near the given one,
+names `T-ghc<ver>`, `T<ver>`, `T`, else `PATH`). cabal finds them next
+to the shim by the same rule. In the timed `-j1` build only, each shim
+call adds a line `role t0 t1` to `<build>/hc.log` (`tools/bench-hc.sh`):
+role `make` (an arg is `--make` or `@file`), `probe` (any other ghc
+call) or `pkg` (ghc-pkg). Else the shim just `exec`s the real tool
+(about 1 ms). Calls made inside a logged call are not logged again. At
+`-j1` calls never overlap: an overlap, or a bad line, fails the
+program, and so does an empty `hc.log` (the shim was bypassed).
+`bench-step0` and `bench-fetch` don't use the shims. A
+`BENCH_HC` that is a shim, or a `'` in a path, is exit 2.
 The dependencies come from the store of `BENCH_CABAL_DIR`, which a
 build never removes. First, not timed, the runner runs the deps step:
 the build command with `--only-dependencies`, `-j`, no
@@ -296,11 +315,11 @@ TSV rows, tab separated, the tag first:
 
 | Tag | Columns |
 |---|---|
-| `B` | `group prog compile_s compile_cpu_s compile_rss_kb noop_s plan_s compile_jn_s` |
+| `B` | `group prog compile_s compile_cpu_s compile_rss_kb noop_s plan_s compile_jn_s hc_s cabal_s probe_s` |
 | `R` | `group prog mode compile_s run_s init_s run_minus_init_s rss_kb` |
-| `BS` | `group prog i wall_s user_s sys_s rss_kb noop_s plan_s compile_jn_s`: build round i (1 to `build_runs`) |
+| `BS` | `group prog i wall_s user_s sys_s rss_kb noop_s plan_s compile_jn_s hc_s cabal_s probe_s`: build round i (1 to `build_runs`) |
 | `RS` | `group prog mode i wall_s init_s rss_kb`: run i, 0 the warm-up (not counted), then 1 to `runs` |
-| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `shape` (`ghc`, `cabal` or `compile-only`), `cabal` and `cabal_version` (cabal only), `root`, `gen` (`yes` or `no`) and `inputs_sha256` (compile-only only), `rts_way`, `build_runs`, `jobs` (N or `-`), and for group b `index_state` (S), `freeze_index_state` (T) and `upstream` (`pkg-ver` per hackage row, `name@commit` per git row, `-` without `upstream.tsv`) and `upstream_digest` (the marker's digest, or `-`), then `build_affinity`, then `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host`, `cpus_all`, `run_affinity` |
+| `I` | `group prog key value`: `hc`, `hc_version`, `hc_opts`, `prog_hc_opts`, `shape` (`ghc`, `cabal` or `compile-only`), `cabal`, `cabal_version` and (`bench-build`) `hc_pkg`, the real ghc-pkg or `-` (cabal only), `root`, `gen` (`yes` or `no`) and `inputs_sha256` (compile-only only), `rts_way`, `build_runs`, `jobs` (N or `-`), and for group b `index_state` (S), `freeze_index_state` (T) and `upstream` (`pkg-ver` per hackage row, `name@commit` per git row, `-` without `upstream.tsv`) and `upstream_digest` (the marker's digest, or `-`), then `build_affinity`, then `runs`, `mode`, `args`, `run_prefix`, `date`, `git`, `host`, `cpus_all`, `run_affinity` |
 
 `B` and `R` values are medians (below). `BS` and `RS` are the single
 samples they come from, raw as `/usr/bin/time` and `+RTS -s` print
@@ -329,14 +348,21 @@ The medians:
 - `rss_kb`: max RSS from `/usr/bin/time` (not GHC's "maximum
   residency");
 - `noop_s`: a cabal project's build with nothing to do, right after a
-  build (cabal's own cost, D178 (4));
+  build: a floor of cabal's own cost, information (D178 (4));
 - `plan_s`: a cabal project's `--dry-run` from clean (reading the
   index and solving; part of `compile_s`);
 - `compile_jn_s`: build wall time with `-jN`, N the `jobs` I row
-  (cabal: `-jN --ghc-options=-jN`).
+  (cabal: `-jN --ghc-options=-jN`);
+- `hc_s`: a cabal project's `-j1` build, the sum of the walls in
+  `hc.log`: the time cabal waits on the compiler (D190);
+- `cabal_s`: per round, `compile_s` − `hc_s`: cabal's own cost. The
+  median of the rounds, so not `compile_s` − `hc_s` of the B row. Not
+  clamped: a few ms below 0 is the 0.01 s step of `/usr/bin/time`;
+- `probe_s`: the `probe` and `pkg` part of `hc_s`.
 
-`-` is "not measured" (`noop_s` and `plan_s` for `ghc --make`,
-`compile_jn_s` without `BENCH_JOBS`). The report skips it.
+`-` is "not measured" (`noop_s`, `plan_s`, `hc_s`, `cabal_s` and
+`probe_s` for `ghc --make` and compile only, `compile_jn_s` without
+`BENCH_JOBS`). The report skips it.
 
 `rts_way` is the executable's "RTS way" from `+RTS --info` (`rts_v`:
 the plain non-threaded runtime), or `unknown`; `-` for compile-only. Wall times have
@@ -581,7 +607,9 @@ Uncovered = TB CPU - top-level labels - TT CPU, per round. It holds:
 
 - cabal's own CPU (solver, configure, `ghc --info`, `ghc-pkg`): on a
   cabal program, most of Uncovered is this, not GHC. Cabal's gcc
-  probes are role other, so they land in Other (driver);
+  probes are role other, so they land in Other (driver). Step 0
+  doesn't wrap ghc, so `ghc --info` and `ghc-pkg` stay in Uncovered
+  here, while S counts them as the compiler's (D190);
 - GHC's start-up and RTS init (one per GHC process: cabal runs
   several), and its glue between labels;
 - the cabal exe's lost driver labels (above);
@@ -631,7 +659,8 @@ with no `B` or `R` row is exit 1 ("no rows in FILE"). It prints
 Markdown. Per group, a table with a row per program that has an `R`
 row: `compile_s`, `noop_s`, `plan_s`, `compile_jn_s`, `run_s`,
 `init_s`, `run_minus_init_s`, `rss_kb` (seconds with 3 decimals, `-`
-as `-`). `noop_s` and `plan_s` are information: never added to or
+as `-`), then `hc_s`, `cabal_s`, `probe_s` if a program of the group
+has a `hc_s`. `noop_s` and `plan_s` are information: never added to or
 taken off `compile_s`. A program with a `B` row and no `R` row is
 compile only (group c, smoke's `compile-only`): it goes in a second
 table, "Compile only", with `compile_s`, `compile_cpu_s`,
@@ -641,9 +670,14 @@ has no program.
 With `BENCH_REF=DIR` it also reads `DIR/<same file name>` and prints,
 per program (matched by group, program and mode):
 
-- `S` = ref `compile_s` / `compile_s`;
+- `S` = ref time / time. The time is `hc_s` if it is a number, else
+  `compile_s` if the row is not a cabal build (`noop_s` is `-`), else
+  none: a cabal row from before D190 has S `n/a`, with a note "cabal
+  build without hc_s (file from before D190)";
 - `R` = `run_minus_init_s` / ref `run_minus_init_s`;
-- a flag `R > 5` (spec §1.1: R <= 5 per program).
+- a flag `R > 5` (spec §1.1: R <= 5 per program);
+- `S_with_cabal` = ref `compile_s` / `compile_s` (S before D190),
+  information, if the group has a cabal build.
 
 Compile-only programs get their own ratio table, `| prog | S | flag |`,
 with no R. A ref with an `R` row for one is "missing". The flag is
@@ -661,7 +695,9 @@ either side is `n/a`. Both are named in a note and left out of the
 means (no log of 0, no division by 0). Then a summary (spec §1.1, D117):
 
 - S: the geometric mean over group b only. Group a's S is "fixed costs
-  (H10)", not in the target. Group c's S is information;
+  (H10)", not in the target. Group c's S is information. With cabal
+  rows in group b, also "S with cabal's own cost (before D190)", the
+  mean of `S_with_cabal`, information;
 - R: the geometric mean of group a's and group b's geometric means (if
   only one has R ratios, it says so, and whether the other is not there
   or has no R ratios, and gives that one);
@@ -678,7 +714,8 @@ not starting with `-`): others are skipped with a warning. `PROGS` must
 be empty for `report`. A bad row in a new or ref file is exit 1, naming
 the file and line. `BS` and `RS` rows are skipped, but their field
 count is checked. An older report (before P/S03.T14) can't read new
-files: it calls them bad rows. Older files read as before.
+files: it calls them bad rows. Older files read as before, but a cabal
+row from before D190 (9 fields) has S n/a.
 
 The spread of the counted runs (min and max `wall_s`) per program:
 
