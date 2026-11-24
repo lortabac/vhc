@@ -72,7 +72,7 @@ and `run` are not program names.
 | `bench-build` | removes the program's TSV files, builds it from clean `BENCH_BUILD_RUNS` times, prints a `B` row |
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok`. A compile-only program: "compile only, nothing to run" (plus "(not built: make bench-build)" without its `<prog>.build.tsv`), not a failure |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/` (compile-only: "compile only, nothing to run"). Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
-| `bench-step0` | timing builds: builds each program `-j1` with `-ddump-timings`, `BENCH_BUILD_RUNS` times, in its own build root, and keeps GHC's phase times as `TB` and `TL` rows (see "Step 0"). Needs `BENCH_HC` = `GHC`. Never a `B` row |
+| `bench-step0` | timing builds: builds each program `-j1` with `-ddump-timings`, `BENCH_BUILD_RUNS` times, in its own build root, and keeps GHC's phase times and its tools' times as `TB`, `TL` and `TT` rows (see "Step 0"). Needs `BENCH_HC` = `GHC`. Never a `B` row |
 | `bench-import` | makes `bench/a` from the nofib checkout in `NOFIB_DIR` and `bench/nofib/` (see "Group A"), or the `upstream/` dirs of group b (see "Group B"). Offline: agents may run it. `GROUP=a` or `GROUP=b` (`PROGS` picks programs, b only) |
 | `bench-report` | Markdown tables, and with `BENCH_REF` ratios and geometric means, from the group files (see "Report"). `GROUP=all` reports every group file there is (the other targets refuse `all`). It reads no program dir: a group file is enough |
 
@@ -306,7 +306,7 @@ samples they come from, raw as `/usr/bin/time` and `+RTS -s` print
 them (`-`: not measured). `B` is the median of the `BS` rows, `R` of
 the `RS` rows with i > 0 (`tools/bench-rows.awk`). `BS` rows follow
 the `B` row, `RS` rows the `R` row. New fields go at a row's end.
-`bench-step0`'s `TB` and `TL` rows are only in its own files (see
+`bench-step0`'s `TB`, `TL` and `TT` rows are only in its own files (see
 "Step 0").
 
 CPU rows: `host` is `uname -m` and `nproc` (under `taskset`, the pin
@@ -387,8 +387,8 @@ rounds. A round is:
   --make` and compile-only the flags come after `BENCH_HC_OPTS` and
   `hc-opts`. For cabal: `--ghc-options='-ddump-timings
   -ddump-to-file'`, on the timed build only;
-- its `TB` row, then its `TL` rows from the dump files, before the
-  next fresh.
+- its `TB` row, then its `TL` rows from the dump files, then its `TT`
+  rows from the tool log (below), before the next fresh.
 
 `BENCH_JOBS` is ignored. No `-jN` build, plan, no-op, `list-bin` or
 `rts_way` probe. A timing build is never a `compile_s`: forcing each
@@ -401,9 +401,12 @@ Files:
 - build root `build/bench/step0/<group>/<prog>/` (so `step0` is not a
   group name): `obj/` or `dist/` with the last round's dumps,
   `build.log`, `build.time`, `dumps.list` and `dumps.tsv` (the last
-  round's dump files, with unit and file);
+  round's dump files, with unit and file), `tools.log` (the last
+  round's tool calls);
+- `build/bench/step0/<group>/.wrap/`: the tool wrappers (below), made
+  again by each step0 run;
 - `$BENCH_OUT/step0/<group>/<prog>.tsv`: the I rows, then per round a
-  `TB` row and its `TL` rows. A failed program has none. While it
+  `TB` row, its `TL` rows and its `TT` rows. A failed program has none. While it
   runs, the rows go to `build/bench/step0/<group>/<prog>.rows`,
   removed at the end;
 - `$BENCH_OUT/step0/<group>.tsv`: those files of the group's programs,
@@ -414,9 +417,10 @@ The TB rows go to stdout.
 
 | Tag | Columns |
 |---|---|
-| `I` | as `bench-build` (`rts_way -`, `jobs -`), plus `step0 yes`, `date`, `git`, `host`, `cpus_all` |
+| `I` | as `bench-build` (`rts_way -`, `jobs -`), plus `step0 yes`, `tools` (`gcc=PATH ld=PATH ar=PATH`, the real tools), `date`, `git`, `host`, `cpus_all` |
 | `TB` | `group prog i wall_s user_s sys_s rss_kb`: the timing build of round i (`/usr/bin/time`) |
 | `TL` | `group prog i unit file label alloc ms`: one line of a dump file of round i |
+| `TT` | `group prog i role calls wall_s user_s sys_s`: the tool calls of round i with that role (in the order cpp, as, cc, link-cc, ld, merge, ar, other), and their summed times (s, 3 decimals) |
 
 A dump line is `<label>: alloc=N time=T`: T is GHC's own CPU time in
 ms, N the bytes it allocated (`tools/bench-dump.awk` reads them). Any
@@ -462,9 +466,77 @@ What is lost:
   (`initializing unit database`, `Chasing dependencies`) are lost. The
   module files stay;
 - the configure probes' dumps (above; only `systool:cc`, about 0 ms);
-- the tools' time: `systool:*` labels (as, linker, cc, cpp) are GHC's
-  own CPU only, about 0 ms, as the tool is a child process. No row has
-  the tools' own time yet (T01b).
+- the tools' time in the dumps: `systool:*` labels (as, linker, cc,
+  cpp) are GHC's own CPU only, about 0 ms, as the tool is a child
+  process. The `TT` rows have it (below).
+
+### Tool times
+
+GHC runs gcc for cpp, as, cc and the link, and ld for merging
+objects. Cabal runs ar for libraries. To time them, the timed build
+(only that one, only in step0) has `build/bench/step0/<group>/.wrap`
+first on `PATH`, with a wrapper for each of `gcc`, `ld` and `ar`. The
+deps step, `bench-build` and the rest never see it.
+
+The runner finds the real tool with `command -v` on the caller's
+`PATH` and writes it, with the `.wrap` dir, in a small script in
+`.wrap`, which sources `tools/bench-wrap.sh`. A real tool that is in
+`.wrap`, a script naming `bench-wrap.sh` (a stale `.wrap` on `PATH`),
+or a path that is not absolute is exit 2. So is a `'` or `:` in the
+`.wrap` path. The wrapper runs the real tool with the same args and
+exit code, with `.wrap` taken off its `PATH` (so a tool that looks for
+the next `gcc` on `PATH`, like ccache, never finds a wrapper), and
+adds a line to `tools.log`. A wrapper whose real tool is itself, or
+with no log or `.wrap` dir set, is exit 127.
+
+Roles, from the args, `@file` args read too (GHC passes most args in
+response files). First match wins:
+
+- gcc: `-E` cpp; `-x assembler*` as; `-c` link-cc if a source is in
+  GHC's temp dir (`$TMPDIR/ghc*_*/`), else cc; `-o` ld; else other.
+  link-cc is GHC's link-time stubs (`gcc -c X.c` and `gcc -c X.s`, 2
+  per exe link; GHC calls them `systool:cc`). A module's
+  `foreign export` stub is also a temp file, so it is link-cc too. A
+  gcc call with a source right in `$TMPDIR` (not in a subdir) is
+  other: that is cabal's `ghc -c` probe (one per configure);
+- ld: `-r` merge (GHC's merge objects, only for modules with foreign
+  stubs); `-o` ld; else other;
+- ar: ar.
+
+Caller rule: a gcc or ld call whose parent (`/proc/$PPID/comm`) does
+not start with `ghc` is other. So cabal's probes (`gcc -dumpversion`,
+`ld -r` on a temp file, its `checkForeignDeps` link test) don't count
+as GHC's ld. If `/proc` can't be read, the call counts as GHC's. A
+`BENCH_HC` with another name makes all its calls other. ar keeps its
+role.
+
+Nesting: the real tool never sees `.wrap` on `PATH`, so gcc's own
+`collect2` and `ld` are part of gcc's link time, not a second ld. As a
+backup, the wrapper sets `VHC_STEP0_IN` for the tool it runs: a
+wrapper that sees it runs the real tool at once, without a log line.
+
+A round with a `systool:linker` TL row but no TT ld row fails the
+program: GHC ran a linker that is not wrapped (a full path in its
+settings), and the TT rows would be quietly wrong.
+
+Timing: wall from `EPOCHREALTIME` (bash; else `date +%s.%N`), CPU from
+the `times` builtin before and after the tool (the children's user
+and sys). `times` has 1 ms steps, so about ±1 ms per call. The log
+reader takes `,` as a decimal point too (some locales).
+
+Cost: about 1.6 ms per call (measured on a wrapper around
+`/bin/true`). It goes into the TB time; T03 measures it on the suite.
+
+step0 is `-j1` only: GHC runs one tool at a time and cabal builds one
+package at a time. The wrapper's `times` scratch file is per process
+(`tools.log.times.<pid>`, removed after), and the log lines are small
+appends.
+
+Not wrapped: `as` and `collect2` (only gcc runs them), `unlit` (GHC
+runs it by its full path), `g++`, `strip`, `ranlib`, `pkg-config`
+(cabal's plan step). Cabal's configure probes are counted, as other:
+its own gcc and ld calls by the caller rule, its `ghc -c` probe by
+the `$TMPDIR` rule.
 
 ## Report
 

@@ -680,6 +680,21 @@
 (define (tl-of tsv prog)
   (filter (lambda (f) (and (= 9 (length f)) (string=? prog (list-ref f 2)))) (tagged tsv "TL")))
 (define (tl-labels tsv prog) (map (lambda (f) (list-ref f 6)) (tl-of tsv prog)))
+;; The calls of role in prog's TT rows, 0 if none.
+(define (tt-calls tsv prog role)
+  (fold-left (lambda (acc f)
+               (if (and (= 9 (length f)) (string=? prog (list-ref f 2))
+                        (string=? role (list-ref f 4)))
+                   (+ acc (or (string->number (list-ref f 5)) 0))
+                   acc))
+             0 (tagged tsv "TT")))
+;; Field k (0-based) of prog's first row with tag as a number, #f if
+;; none. For TT rows, only those of role.
+(define (field-of tsv tag prog role k)
+  (let ([r (find (lambda (f) (and (> (length f) k) (string=? prog (list-ref f 2))
+                                  (or (not role) (string=? role (list-ref f 4)))))
+                 (tagged tsv tag))])
+    (and r (string->number (list-ref r k)))))
 (define (tl-units tsv prog)
   (fold-left (lambda (acc f) (if (member (list-ref f 4) acc) acc (cons (list-ref f 4) acc)))
              '() (tl-of tsv prog)))
@@ -711,7 +726,20 @@
        '("hello" "cabal-hello"))
       (check-equal! "step0 smoke: cabal-hello has 2 units" 2
                     (length (tl-units tsv "cabal-hello")))
-      (check-equal! "step0 smoke: hello's unit is -" '("-") (tl-units tsv "hello")))
+      (check-equal! "step0 smoke: hello's unit is -" '("-") (tl-units tsv "hello"))
+      (check! "step0 smoke: hello has as" (>= (tt-calls tsv "hello" "as") 1))
+      (check-equal! "step0 smoke: hello has one ld" 1 (tt-calls tsv "hello" "ld"))
+      (check-equal! "step0 smoke: cabal-hello has one ar" 1 (tt-calls tsv "cabal-hello" "ar"))
+      (check-equal! "step0 smoke: cabal-hello has one ld" 1 (tt-calls tsv "cabal-hello" "ld"))
+      (check! "step0 smoke: hello has link-cc" (>= (tt-calls tsv "hello" "link-cc") 1))
+      (check-equal! "step0 smoke: cabal-hello has no cc (cabal's ghc -c probes are other)" 0
+                    (tt-calls tsv "cabal-hello" "cc"))
+      (let ([ld-user (field-of tsv "TT" "hello" "ld" 7)] [tb-user (field-of tsv "TB" "hello" #f 5)])
+        (check! "step0 smoke: hello's ld user_s >= 0.05 and <= TB user"
+                (and ld-user tb-user (>= ld-user 0.05) (<= ld-user tb-user))))
+      (unless (and (>= (tt-calls tsv "hello" "as") 1) (= 1 (tt-calls tsv "cabal-hello" "ld"))
+                   (= 0 (tt-calls tsv "cabal-hello" "cc")))
+        (printf "step0 smoke TT rows:\n~s\n" (tagged tsv "TT"))))
     (check! "step0 smoke: fixture dirs as they were"
             (and (= 0 (system (string-append "diff -r " original " " hello)))
                  (= 0 (system (string-append "diff -r " co-fixture " " co-dir)))
@@ -728,6 +756,14 @@
     (check! "step0 smoke: hello's program file as it was"
             (and (not (string=? "" hello-before))
                  (string=? hello-before (slurp-or-empty hello-file))))))
+
+;; The step0 executable works.
+(let-values ([(status out err)
+              (run-capture (string-append "timeout 60 " work "/build/step0/smoke/hello/hello 1000 < "
+                                          hello "/stdin"))])
+  (check-equal! "step0 smoke: hello's step0 exe: status 0" 0 status)
+  (check-equal! "step0 smoke: hello's step0 exe: stdout"
+                (slurp (string-append hello "/expected/norm/stdout")) out))
 
 (let-values ([(status out err) (bench-suite "" "run smoke hello")])
   (check-equal! "step0 smoke, then run: status 0" 0 status)

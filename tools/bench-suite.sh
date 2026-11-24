@@ -52,8 +52,9 @@
 # markers, no cabal, no network), then exit. For tests.
 # step0: timing builds (-j1, -ddump-timings), BENCH_BUILD_RUNS rounds,
 # in their own build root BENCH_BUILD_DIR/step0/<group>/<prog>. Writes
-# I, TB and TL rows to BENCH_OUT/step0/<group>/<prog>.tsv and
-# BENCH_OUT/step0/<group>.tsv, never B rows or the normal files.
+# I, TB, TL and TT rows to BENCH_OUT/step0/<group>/<prog>.tsv and
+# BENCH_OUT/step0/<group>.tsv, never B rows or the normal files. TT:
+# child tool times, from the wrappers in .wrap (tools/bench-wrap.sh).
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -1117,14 +1118,18 @@ do_record() {
 
 # s0_build: the timed -j1 build, with TMPDIR set to a new dir, removed
 # after. Cabal's configure probes compile there, and they get the dump
-# flags too: their dumps (only systool:cc, about 0 ms) are dropped. A
-# subshell: POSIX leaves "VAR=x func" unspecified.
+# flags too: their dumps (only systool:cc, about 0 ms) are dropped. The
+# tool wrappers are first on PATH and log to $bd/tools.log, only here.
+# A subshell: POSIX leaves "VAR=x func" unspecified.
 s0_build() {
   s0tmp=$(mktemp -d "${TMPDIR:-/tmp}/vhc-step0.XXXXXX") ||
     { fail "$prog" "cannot make a temp dir"; return 1; }
+  : > "$bd/tools.log" || { fail "$prog" "cannot write $bd/tools.log"; return 1; }
   (
     TMPDIR=$s0tmp
-    export TMPDIR
+    PATH=$wrapdir:$PATH
+    VHC_STEP0_LOG=$bd/tools.log
+    export TMPDIR PATH VHC_STEP0_LOG
     step "$bd/build.log" "timing build" "$builder" 1
   )
   st=$?
@@ -1222,14 +1227,43 @@ s0_rounds() {
     tail -n 1 "$bd/build.time" | awk -v OFS="$tab" -v g="$group" -v p="$prog" -v i=$i \
       '{ print "TB", g, p, i, $1, $2, $3, $4 }' >> "$rows"
     s0_dumps || return 1
+    s0_tools || return 1
   done
   {
     build_info - -
     info step0 yes
+    info tools "$s0tools"
     when_rows
     cat "$rows"
   } > "$sfile.tmp" && mv "$sfile.tmp" "$sfile" ||
     { fail "$prog" "cannot write $sfile"; return 1; }
+}
+
+# s0_tools: the round's TT rows from $bd/tools.log, added to $rows: per
+# role, calls and the sums of wall, user and sys (s). Roles in the order
+# cpp as cc link-cc ld merge ar other, only those seen. A bad line fails
+# the program. `times` gives XmY.YYYs; a decimal comma is read as a dot.
+# A round with a systool:linker TL row and no TT ld row fails too: GHC
+# then ran a linker we didn't wrap (a full path in its settings).
+s0_tools() {
+  awk -F '\t' -v OFS="$tab" -v g="$group" -v p="$prog" -v i="$i" '
+    function num(s) { gsub(",", ".", s); return s + 0 }
+    function cpu(s) { sub("s$", "", s); split(s, a, "m"); return num(a[1]) * 60 + num(a[2]) }
+    BEGIN { nr = split("cpp as cc link-cc ld merge ar other", order, " ")
+            for (k in order) known[order[k]] = 1 }
+    NF != 5 || !($1 in known) || split($4, b, " ") != 2 || split($5, e, " ") != 2 {
+      print "bench-suite: " FILENAME ":" FNR ": bad line: " $0 > "/dev/stderr"; bad = 1; exit 1 }
+    { n[$1]++; w[$1] += num($3) - num($2)
+      u[$1] += cpu(e[1]) - cpu(b[1]); s[$1] += cpu(e[2]) - cpu(b[2]) }
+    END { if (bad) exit 1
+          for (k = 1; k <= nr; k++) { r = order[k]
+            if (r in n) printf "TT%s%s%s%s%s%s%s%s%s%d%s%.3f%s%.3f%s%.3f\n", OFS, g, OFS, p, OFS, i,
+              OFS, r, OFS, n[r], OFS, w[r], OFS, u[r], OFS, s[r] } }' "$bd/tools.log" \
+    >> "$rows" || { fail "$prog" "bad tool log line"; return 1; }
+  awk -F '\t' -v i="$i" '$4 == i && $1 == "TL" && $7 == "systool:linker" { l = 1 }
+    $4 == i && $1 == "TT" && $5 == "ld" { d = 1 }
+    END { exit l && !d }' "$rows" ||
+    { fail "$prog" "systool:linker in the dumps, but no ld call logged"; return 1; }
 }
 
 # s0_group_file: $out/step0/<group>.tsv, the step0 program files of the
@@ -1291,6 +1325,30 @@ if [ "$verb" = step0 ]; then
   mkdir -p "$s0root" "$s0out" || die "cannot make $s0root and $s0out"
   s0opts='-ddump-timings -ddump-to-file'
   unset VHC_STEP0_IN
+  # The tool wrappers: a script per tool, which sources bench-wrap.sh
+  # with the real program, found on the caller's PATH, and the wrap
+  # dir. A tool that is already a wrapper (a stale dir on PATH), or not
+  # an absolute path, is refused.
+  wrapdir=$s0root/.wrap
+  case $here in *"'"*) die "step0: a ' in $here" ;; esac
+  case $wrapdir in *"'"* | *:*) die "step0: a ' or : in $wrapdir" ;; esac
+  rm -rf "$wrapdir" && mkdir "$wrapdir" || die "cannot make $wrapdir"
+  s0tools=
+  for t in gcc ld ar; do
+    real=$(command -v $t) || die "step0: no $t"
+    case $real in
+      "$wrapdir"/*) die "step0: $real is a step0 tool wrapper" ;;
+      *"'"*) die "step0: a ' in $real" ;;
+      /*) ;;
+      *) die "step0: $t is $real, not an absolute path" ;;
+    esac
+    ! grep -q bench-wrap.sh "$real" 2>/dev/null || die "step0: $real is a step0 tool wrapper"
+    s0tools="$s0tools${s0tools:+ }$t=$real"
+    printf '%s\n' '#!/bin/sh' \
+      "[ -z \"\${VHC_STEP0_IN-}\" ] || exec '$real' \"\$@\"" \
+      "tool=$t real='$real' wrap='$wrapdir'" ". '$here/bench-wrap.sh'" > "$wrapdir/$t" &&
+      chmod +x "$wrapdir/$t" || die "cannot write $wrapdir/$t"
+  done
   # On exit or a signal, remove the timed build's scratch dir. INT and
   # TERM then die of the same signal, so the exit code doesn't change.
   s0tmp=
