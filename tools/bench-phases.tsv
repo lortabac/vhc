@@ -1,0 +1,136 @@
+# step0's label table (bench/README.md, "Step 0"): each label GHC 9.14.1
+# can print in a -ddump-timings file, and each tool role of
+# tools/bench-wrap.sh, mapped to a phase. tools/bench-step0.awk reads it.
+#
+# One tab between fields. Lines starting with # are comments. The first
+# other line is the header. Columns:
+#   match   exact: the whole label; prefix: the label starts with it;
+#           role: a TT role; silent: withTimingSilent, never printed
+#           (phase and nested are -; one in a dump is an error)
+#   label   the label as in TL rows: the last " [..]" is gone, but
+#           " [expr]" and " [source]" stay
+#   phase   Parse, Rename+typecheck, Desugar, Simplifier, Other Core
+#           passes, Code generation, Link, Other (driver)
+#   nested  yes: inside another printed label in our builds (--make,
+#           NCG, -j1). Shown, never summed. When unsure, yes: then the
+#           time goes to Uncovered, where we see it, and is not counted
+#           twice
+#   source  where GHC 9.14.1 prints it (under compiler/), or the role's
+#           line in tools/bench-wrap.sh
+# Exact rows win over prefix rows. The prefixes don't overlap.
+# Nesting: from the source and a -v2 probe of hello and a TH module
+# (P/S05.T02). A label nested in our builds can sit in another dump
+# file than its parent (the preprocessors run in the downsweep).
+match	label	phase	nested	source
+#
+# Driver
+exact	initializing unit database	Other (driver)	no	GHC/Unit/State.hs:646
+exact	Chasing dependencies	Other (driver)	no	GHC/Driver/Make.hs:227
+exact	WriteIface	Other (driver)	no	GHC/Driver/Main.hs:1385
+exact	systool:cc	Other (driver)	no	GHC/SysTools/Tasks.hs:212
+exact	systool:emcc	Other (driver)	no	GHC/SysTools/Tasks.hs:295
+exact	systool:windres	Other (driver)	no	GHC/SysTools/Tasks.hs:398
+#
+# Parse. unlit, hs-cpp and pp run inside Chasing dependencies under
+# --make (Downsweep.hs:1535); top-level only in one-shot mode.
+# cpp, cmm-cpp and js-cpp: all from Tasks.hs:156 (the name at :187-190).
+exact	Parser	Parse	no	GHC/Driver/Main.hs:491
+exact	Parser [source]	Parse	yes	GHC/Driver/Main.hs:2645
+exact	ParseCmm	Parse	no	GHC/Driver/Main.hs:2212
+exact	systool:unlit	Parse	yes	GHC/SysTools/Tasks.hs:69
+exact	systool:hs-cpp	Parse	yes	GHC/SysTools/Tasks.hs:156
+exact	systool:pp	Parse	yes	GHC/SysTools/Tasks.hs:205
+exact	systool:cpp	Parse	no	GHC/SysTools/Tasks.hs:156
+exact	systool:cmm-cpp	Parse	no	GHC/SysTools/Tasks.hs:156
+exact	systool:js-cpp	Parse	no	GHC/SysTools/Tasks.hs:156
+#
+# Rename+typecheck. The TH labels (Simplify [expr], CorePrep [expr],
+# GHC.StgToByteCode) run inside Renamer/typechecker.
+exact	Renamer/typechecker	Rename+typecheck	no	GHC/Tc/Module.hs:211
+exact	ConsistencyCheck	Rename+typecheck	yes	GHC/Tc/Module.hs:539
+prefix	Check unit id	Rename+typecheck	no	GHC/Tc/Utils/Backpack.hs:343
+exact	Signature merging	Rename+typecheck	no	GHC/Tc/Utils/Backpack.hs:364
+exact	Signature instantiation	Rename+typecheck	no	GHC/Tc/Utils/Backpack.hs:905
+exact	Simplify [expr]	Rename+typecheck	yes	GHC/Core/Opt/Simplify.hs:71
+exact	CorePrep [expr]	Rename+typecheck	yes	GHC/CoreToStg/Prep.hs:260
+exact	GHC.StgToByteCode	Rename+typecheck	yes	GHC/StgToByteCode.hs:115
+#
+exact	Desugar	Desugar	no	GHC/HsToCore.hs:149
+#
+# Core passes: all timed at GHC/Core/Opt/Pipeline.hs:451; the source is
+# the pass name. RuleCheck runs inside Rule check (Pipeline.hs:532).
+exact	Simplifier	Simplifier	no	GHC/Core/Opt/Pipeline/Types.hs:70
+prefix	Core plugin:	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:71
+exact	Float inwards	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:72
+prefix	Float out(	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:73
+exact	Liberate case	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:74
+exact	Static argument	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:75
+exact	Called arity analysis	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:76
+exact	Exitification transformation	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:77
+exact	Demand analysis (including Boxity)	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:78
+exact	Demand analysis	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:79
+exact	Constructed Product Result analysis	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:80
+exact	Worker Wrapper binds	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:81
+exact	Specialise	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:82
+exact	SpecConstr	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:83
+exact	Common sub-expression	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:84
+exact	Add caller cost-centres	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:88
+exact	Add late core cost-centres	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:89
+exact	Print core	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:91
+exact	Rule check	Other Core passes	no	GHC/Core/Opt/Pipeline/Types.hs:92
+exact	RuleCheck	Other Core passes	yes	GHC/Core/Opt/Pipeline.hs:560
+# CoreTidy: also Iface/Tidy.hs:181 (boot files).
+exact	CoreTidy	Other Core passes	no	GHC/Driver/Main.hs:2669
+exact	LatePlugins	Other Core passes	no	GHC/Driver/Main.hs:1989
+exact	LateTopLevelCCs	Other Core passes	no	GHC/Core/LateCC.hs:44
+exact	LateOverloadedCallsCCs	Other Core passes	no	GHC/Core/LateCC.hs:60
+#
+# Code generation. CorePrep and CoreToStg: "PREPARE FOR CODE GENERATION"
+# (Main.hs:2009). STG -> Cmm, the Cmm passes and NCG are silent, inside
+# CodeGen. With -dynamic-too (TH deps, GHC is dynamic) the backend runs
+# twice: a second dump file M.dyn, counted here too.
+exact	CorePrep	Code generation	no	GHC/CoreToStg/Prep.hs:242
+exact	CoreToStg	Code generation	no	GHC/Driver/Main.hs:2020
+exact	CodeGen	Code generation	no	GHC/Driver/Main.hs:2045
+exact	C codegen	Code generation	yes	GHC/Driver/CodeOutput.hs:175
+exact	LLVM CodeGen	Code generation	yes	GHC/CmmToLlvm.hs:54
+exact	systool:as	Code generation	no	GHC/SysTools/Tasks.hs:263
+exact	systool:opt	Code generation	no	GHC/SysTools/Tasks.hs:272
+exact	systool:llc	Code generation	no	GHC/SysTools/Tasks.hs:281
+exact	systool:llvm-as	Code generation	no	GHC/SysTools/Tasks.hs:288
+#
+# Link. systool:linker: also Linker/External.hs:18. Under TH it is
+# nested (the .so load), about 0.5 ms a call: counted twice, a little.
+exact	systool:linker	Link	no	GHC/SysTools/Tasks.hs:254
+exact	systool:merge-objects	Link	no	GHC/SysTools/Tasks.hs:362
+exact	systool:ar	Link	no	GHC/SysTools/Tasks.hs:377
+exact	systool:ranlib	Link	no	GHC/SysTools/Tasks.hs:393
+#
+# Never printed. NCG is also the per-proc label (CmmToAsm.hs:230, :312).
+# The pass names runCorePasses never times: Types.hs:85-87, :93 (skipped
+# at Pipeline.hs:447), :94 (Pipeline.hs:448).
+silent	STG -> Cmm	-	-	GHC/StgToCmm.hs:92
+silent	Cmm pipeline	-	-	GHC/Cmm/Pipeline.hs:54
+silent	Cmm -> Raw Cmm	-	-	GHC/Cmm/Info.hs:73
+silent	NCG	-	-	GHC/CmmToAsm.hs:296
+silent	CmmLint	-	-	GHC/Driver/CodeOutput.hs:108
+silent	loading interface	-	-	GHC/Iface/Load.hs:438
+silent	Desugar (before optimization)	-	-	GHC/Core/Opt/Pipeline/Types.hs:85
+silent	Desugar (after optimization)	-	-	GHC/Core/Opt/Pipeline/Types.hs:86
+silent	Tidy Core	-	-	GHC/Core/Opt/Pipeline/Types.hs:87
+silent	CoreDoNothing	-	-	GHC/Core/Opt/Pipeline/Types.hs:93
+silent	CoreDoPasses	-	-	GHC/Core/Opt/Pipeline/Types.hs:94
+#
+# Tool roles (TT rows): child CPU, never inside a label's time.
+# link-cc: GHC's link-time stubs, and a module's foreign export stub.
+# ld-shared: TH's .so links (the loader), so Rename+typecheck.
+# cc: C sources of modules and cabal's cbits.
+role	cpp	Parse	no	tools/bench-wrap.sh:62
+role	as	Code generation	no	tools/bench-wrap.sh:63
+role	link-cc	Link	no	tools/bench-wrap.sh:64
+role	cc	Other (driver)	no	tools/bench-wrap.sh:65
+role	ld-shared	Rename+typecheck	no	tools/bench-wrap.sh:66
+role	ld	Link	no	tools/bench-wrap.sh:67
+role	merge	Link	no	tools/bench-wrap.sh:70
+role	ar	Link	no	tools/bench-wrap.sh:73
+role	other	Other (driver)	no	tools/bench-wrap.sh:59

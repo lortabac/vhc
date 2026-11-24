@@ -1001,12 +1001,13 @@
 ;; only the tool calls of a parent named ghc*. STUB_TOOLS=1 (with -outputdir
 ;; D): it first runs gcc and ld as GHC would (cc; as from D/a.rsp; link;
 ;; merge from D/b.rsp; cpp; a cc with -o in $TMPDIR; a link-time stub
-;; in $TMPDIR/ghc1_2; cabal's probe right in $TMPDIR; a plain ld -o),
-;; logs `command -v gcc` and each status in hc-tools.log, and fails if
-;; one failed. Its dump has systool:linker. STUB_TOOLS=log: it writes
-;; fixed lines into $VHC_STEP0_LOG instead (one with decimal commas);
-;; badlog: a bad line; linker: no tool call, but systool:linker in the
-;; dump.
+;; in $TMPDIR/ghc1_2; cabal's probe right in $TMPDIR; a plain ld -o;
+;; TH's .so link, gcc -shared), logs `command -v gcc` and each status in
+;; hc-tools.log, and fails if one failed. Its dump has systool:linker.
+;; STUB_TOOLS=log: it writes fixed lines into $VHC_STEP0_LOG instead (one
+;; with decimal commas); badlog: a bad line; linker: no tool call, but
+;; systool:linker in the dump; shared: only the .so link, and
+;; systool:linker; mystery: a label the table doesn't know.
 (define hc-tools-log (string-append abs-work "/hc-tools.log"))
 (put! hc-stub
       (string-append
@@ -1036,6 +1037,9 @@
        "    t gcc -c \"$TMPDIR/ghc1_2/ghc_3.c\" -o \"$TMPDIR/ghc1_2/ghc_4.o\"\n"
        "    t gcc -x c -c \"$TMPDIR/9-7.c\" -o \"$TMPDIR/9-8.o\"\n"
        "    t ld -o y x.o\n"
+       "    t gcc -shared -o \"$TMPDIR/ghc1_2/lib.so\" x.dyn_o\n"
+       "    [ $bad -eq 0 ] || exit 1 ;;\n"
+       "  shared) bad=0; t gcc -shared -o \"$TMPDIR/ghc1_2/lib.so\" x.dyn_o\n"
        "    [ $bad -eq 0 ] || exit 1 ;;\n"
        "  log)\n"
        "    printf 'cpp\\t10.000\\t10.500\\t0m0.000s 0m0.000s\\t0m0.250s 0m0.125s\\n'"
@@ -1050,8 +1054,10 @@
        "printf 'Parser [Main]: alloc=100 time=1.500\\nCodeGen [Main]: alloc=200 time=2.250\\n'"
        " > \"$od/Main.dump-timings\"\n"
        "echo 'Chasing dependencies: alloc=10 time=0.100' > \"$od/non-module.dump-timings\"\n"
-       "case ${STUB_TOOLS-} in 1 | linker)\n"
-       "  echo 'systool:linker: alloc=1 time=0.010' >> \"$od/non-module.dump-timings\" ;;\n"
+       "case ${STUB_TOOLS-} in\n"
+       "  1 | linker | shared)\n"
+       "    echo 'systool:linker: alloc=1 time=0.010' >> \"$od/non-module.dump-timings\" ;;\n"
+       "  mystery) echo 'Mystery pass [Main]: alloc=1 time=0.500' >> \"$od/Main.dump-timings\" ;;\n"
        "esac\n"
        "echo 'systool:cc: alloc=1 time=0.001' > \"$TMPDIR/probe.dump-timings\"\n"
        "case $root in\n"
@@ -1297,6 +1303,85 @@
   (check-equal! "bench-dump, no file: status 1" 1 status)
   (check! "bench-dump, no file: says so" (contains? err "/none.dump-timings: cannot read")))
 
+;;; The aggregator (tools/bench-step0.awk) with the real label table, on
+;;; tests/unit/data/bench-step0/agg/: g.tsv is hand-made, and so are its
+;;; goldens (expected.out, Markdown; expected.phases.tsv). p: cabal-like,
+;;; two units, 3 rounds; q: unit -. They check the prefix match, nested
+;;; labels not summed, medians per phase and of the per-round %, the
+;;; units, tools in the phases and in Uncovered, and both group rows.
+;;; Then the errors (nothing printed, no TSV), a negative Uncovered (a
+;;; warning) and a 0 CPU (% cells -).
+
+(define agg-data (string-append s0-data "/agg"))
+(define agg-tsv (string-append work "/agg.phases.tsv"))
+
+;; Runs the aggregator on file (in agg-data) with table, on a fresh TSV.
+(define (agg file table)
+  (setup! (string-append "rm -f " agg-tsv))
+  (run-capture (string-append "LC_ALL=C.UTF-8 timeout 60 awk -v table=" table " -v tsv=" agg-tsv
+                              " -f tools/bench-stats.awk -f tools/bench-step0.awk "
+                              agg-data "/" file)))
+
+(let-values ([(status out err) (agg "g.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk: status 0" 0 status)
+  (check-equal! "bench-step0 awk: stderr empty" "" err)
+  (check-equal! "bench-step0 awk: Markdown golden" (slurp (string-append agg-data "/expected.out")) out)
+  (check-equal! "bench-step0 awk: TSV golden" (slurp (string-append agg-data "/expected.phases.tsv"))
+                (slurp-or-empty agg-tsv)))
+
+;; Each: file, table, what stderr has.
+(for-each
+ (lambda (c)
+   (let-values ([(status out err) (agg (car c) (cadr c))])
+     (check-equal! (string-append "bench-step0 awk, " (car c) ": status 1") 1 status)
+     (check! (string-append "bench-step0 awk, " (car c) ": says so") (contains? err (caddr c)))
+     (check-equal! (string-append "bench-step0 awk, " (car c) ": nothing on stdout") "" out)
+     (check! (string-append "bench-step0 awk, " (car c) ": no TSV") (not (file-exists? agg-tsv)))))
+ (list (list "unknown-label.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/unknown-label.tsv:5: unknown label"
+                            " \"Mystery pass\" (g/p, unit -, file Main): add it to"
+                            " tools/bench-phases.tsv\n"))
+       (list "unknown-role.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/unknown-role.tsv:5: unknown role"
+                            " \"mystery\" (g/p): add it to tools/bench-phases.tsv\n"))
+       (list "silent-label.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/silent-label.tsv:5: label \"NCG\" is"
+                            " \"never printed\" in tools/bench-phases.tsv:"))
+       (list "g.tsv" (string-append agg-data "/bad-table.tsv")
+             (string-append "bench-step0: " agg-data "/bad-table.tsv:4: bad phase \"Desugaring\"\n"))))
+
+;; A table that isn't there.
+(let-values ([(status out err) (agg "g.tsv" "/nonexistent/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, no table: status 1" 1 status)
+  (check-equal! "bench-step0 awk, no table: says so"
+                "bench-step0: /nonexistent/bench-phases.tsv:0: cannot read\n" err)
+  (check-equal! "bench-step0 awk, no table: nothing on stdout" "" out)
+  (check! "bench-step0 awk, no table: no TSV" (not (file-exists? agg-tsv))))
+
+;; bad-table.tsv: only the table's error, no row read.
+(let-values ([(status out err) (agg "g.tsv" (string-append agg-data "/bad-table.tsv"))])
+  (check-equal! "bench-step0 awk, bad table: one message" 1 (length (split-lines err))))
+
+(let-values ([(status out err) (agg "negative.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, negative: status 0" 0 status)
+  (check-equal! "bench-step0 awk, negative: a warning"
+                (string-append "bench-step0: g/n: round 1: uncovered -0.100 s: labels and tools"
+                               " over the build's CPU (a nested label marked no?)\n")
+                err)
+  (check! "bench-step0 awk, negative: shown in the table"
+          (and (contains? out "| n | 0.100 | 0.200 | 150.0 | 0.0 | 0.0 | 0.0 | 0.0 | 50.0 | 0.0 | 0.0 | -100.0 |\n")
+               (contains? out " | -0.100 |\n"))))
+
+(let-values ([(status out err) (agg "zero-cpu.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, zero cpu: status 0" 0 status)
+  (check-equal! "bench-step0 awk, zero cpu: stderr empty" "" err)
+  (check! "bench-step0 awk, zero cpu: % cells are -"
+          (for-all (lambda (r)
+                     (contains? out (string-append "| " r " | 0.000 | 0.000 | - | - | - | - | - | - | - | - | - |\n")))
+                   '("z" "all, time-weighted" "all, mean of programs")))
+  (check! "bench-step0 awk, zero cpu: seconds still there"
+          (contains? out "| z | 0.000 | 0.000 | 0.002 | 0.000 | ")))
+
 ;; fake-bin holds "real" gcc, ld and ar for step0: they log their args
 ;; in fake.log, one per line, then --, and their PATH in fake-path.log,
 ;; and exit $FAKE_EXIT (ar: 0). gcc with -o first (a link) also runs ld
@@ -1364,10 +1449,16 @@
   (unless (no-setup? err)
     (check-equal! "step0 c ok: status 0" 0 status)
     (unless (= 0 status) (printf "step0 c ok stderr:\n~a" err))
-    (let ([lines (split-lines out)])
-      (check-equal! "step0 c ok: stdout is the 2 TB rows"
-                    '(("TB" "c" "ok" "1") ("TB" "c" "ok" "2"))
-                    (map (lambda (l) (list-head (split-tabs l) 4)) lines)))
+    (check! "step0 c ok: stdout is the phase table, with an ok row"
+            (and (starts-with? out "### Step 0, group c\n") (contains? out "\n| ok | ")))
+    (check! "step0 c ok: no TB row on stdout"
+            (not (exists (lambda (l) (starts-with? l "TB\t")) (split-lines out))))
+    (check! "step0 c ok: progress on stderr" (contains? err "c/ok: step0 ok (2 rounds)\n"))
+    (let ([pm (tagged (slurp-or-empty (string-append s0-out "/c.phases.tsv")) "PM")])
+      (check-equal! "step0 c ok: c.phases.tsv has the PM rows"
+                    '(("PM" "c" "ok" "-" "Main" "Parse") ("PM" "c" "ok" "-" "Main" "Code generation")
+                      ("PM" "c" "ok" "-" "non-module" "Other (driver)"))
+                    (map (lambda (f) (list-head f 6)) pm)))
     (check! "step0 c ok: normal build files as they were"
             (for-all (lambda (f)
                        (string=? (string-append "sentinel " f "\n") (slurp-or-empty f)))
@@ -1442,7 +1533,10 @@
     (check-equal! "step0 s0: caller's TMPDIR left empty" "" (listing s0-tmp))
     (check-equal! "step0 s0: no rows files left" ""
                   (listing (string-append co-build "/step0/s0/*.rows 2>/dev/null")))
-    (check! "step0 s0: ok's TB row" (contains? out "TB\ts0\tok\t1\t"))
+    (check! "step0 s0: ok's row in the phase table" (contains? out "\n| ok | "))
+    (check! "step0 s0: only ok in the phase table"
+            (not (exists (lambda (p) (contains? out (string-append "\n| " p " | ")))
+                         '("bad" "leak" "leak-gen" "fail"))))
     (let ([tsv (slurp-or-empty (string-append s0-out "/s0.tsv"))])
       (check! "step0 s0: ok in the group file" (contains? tsv "TB\ts0\tok\t"))
       (check! "step0 s0: not the failed ones"
@@ -1547,10 +1641,10 @@
       (check! "step0 tt: the nested ld ran" (contains? fake "ld\n--version\n--\n"))
       (check-equal! "step0 tt: the hc saw the wrapper, and status 0 each"
                     (apply string-append "gcc=" tt-wrap "/gcc\n"
-                           (map (lambda (k) "status 0\n") (iota 9)))
+                           (map (lambda (k) "status 0\n") (iota 10)))
                     hc-tools))
     (let ([paths (split-lines (slurp-or-empty fake-path-log))])
-      (check-equal! "step0 tt: each real tool call logged its PATH" 11 (length paths))
+      (check-equal! "step0 tt: each real tool call logged its PATH" 12 (length paths))
       (check! "step0 tt: no real tool saw the wrap dir on PATH"
               (for-all (lambda (l) (not (contains? l "/.wrap"))) paths)))
     (check! "step0 tt: no times file left"
@@ -1558,8 +1652,8 @@
                      (split-lines (listing tt-ok-bd))))
     (let ([tsv (slurp-or-empty tt-file)])
       (check-equal! "step0 tt: TT roles and calls, nested ld not counted"
-                    '(("cpp" "1") ("as" "1") ("cc" "2") ("link-cc" "1") ("ld" "2") ("merge" "1")
-                      ("other" "1"))
+                    '(("cpp" "1") ("as" "1") ("cc" "2") ("link-cc" "1") ("ld" "2") ("ld-shared" "1")
+                      ("merge" "1") ("other" "1"))
                     (tt-roles tsv))
       (check! "step0 tt: TT times are numbers" (tt-numbers? tsv))
       (let ([ld (tt-row tsv "ld")])
@@ -1568,7 +1662,10 @@
         (check! "step0 tt: ld wall_s >= user_s" (and ld (>= (cadr ld) (caddr ld))))
         (unless (and ld (>= (caddr ld) 0.05)) (printf "step0 tt TT rows:\n~s\n" (tagged tsv "TT"))))
       (check-equal! "step0 tt: TB, TL then TT rows"
-                    '("TB" "TL" "TL" "TL" "TL" "TT" "TT" "TT" "TT" "TT" "TT" "TT") (row-tags tsv))
+                    '("TB" "TL" "TL" "TL" "TL" "TT" "TT" "TT" "TT" "TT" "TT" "TT" "TT")
+                    (row-tags tsv))
+      (check! "step0 tt: every role is in the table: a phase table on stdout"
+              (contains? out "\n| ok | "))
       (check! "step0 tt: I tools"
               (contains? tsv (string-append "I\ttt\tok\ttools\tgcc=" fake-bin "/gcc ld="
                                             fake-bin "/ld ar=" fake-bin "/ar\n"))))))
@@ -1613,6 +1710,32 @@
     (check-equal! "step0 tt badlog: status 1" 1 status)
     (check! "step0 tt badlog: says so"
             (contains? err "tt/ok: FAIL (bad tool log line"))))
+
+;; TH's .so link only (a compile-only TH build): systool:linker with
+;; ld-shared and no ld is fine.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=shared" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt shared: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 tt shared stderr:\n~a" err))
+    (check-equal! "step0 tt shared: TT ld-shared" '(("ld-shared" "1"))
+                  (tt-roles (slurp-or-empty tt-file)))))
+
+;; A label the table doesn't know: the aggregator fails, exit 1, and the
+;; group file stays for a re-run by hand.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=mystery" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt mystery: status 1" 1 status)
+    (check! "step0 tt mystery: names the label"
+            (contains? err "unknown label \"Mystery pass\" (tt/ok, unit -, file Main)"))
+    (check! "step0 tt mystery: says how to re-run"
+            (contains? err (string-append "bench-suite: step0: no phase table (see above); the rows"
+                                          " are kept in " (current-directory) "/" tt-file ";")))
+    (check! "step0 tt mystery: group file kept"
+            (contains? (slurp-or-empty tt-file) "\tMystery pass\t"))
+    (check! "step0 tt mystery: no phases file, no tmp"
+            (not (or (file-exists? (string-append s0-out "/tt.phases.tsv"))
+                     (file-exists? (string-append s0-out "/tt.phases.tsv.tmp")))))
+    (check-equal! "step0 tt mystery: nothing on stdout" "" out)))
 
 ;; systool:linker in the dump, but no ld logged (GHC ran a linker we
 ;; didn't wrap): the program fails.

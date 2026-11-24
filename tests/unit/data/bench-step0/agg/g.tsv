@@ -1,0 +1,67 @@
+I	g	p	hc	/usr/bin/ghc
+I	g	p	hc_version	9.14.1
+I	g	p	hc_opts	-O1
+I	g	p	build_runs	3
+I	g	p	prog_hc_opts	
+I	g	p	step0	yes
+I	g	q	hc	/usr/bin/ghc
+I	g	q	hc_version	9.14.1
+I	g	q	hc_opts	-O1
+I	g	q	build_runs	3
+I	g	q	prog_hc_opts	
+I	g	q	step0	yes
+TB	g	p	1	0.96	0.60	0.20	180000
+TL	g	p	1	p-0.1/build	non-module	Chasing dependencies	100	5.000
+TL	g	p	1	p-0.1/build	src/Lib	Parser	100	11.000
+TL	g	p	1	p-0.1/build	src/Lib	Renamer/typechecker	100	100.000
+TL	g	p	1	p-0.1/build	src/Lib	ConsistencyCheck	100	50.000
+TL	g	p	1	p-0.1/build	src/Lib	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	100	35.000
+TL	g	p	1	p-0.1/build	src/Lib	Simplifier	100	150.000
+TL	g	p	1	p-0.1/build	src/Lib	Simplifier	100	50.000
+TL	g	p	1	p-0.1/x/p/build/p/p-tmp	app/Main	CodeGen	100	61.000
+TL	g	p	1	p-0.1/x/p/build/p/p-tmp	non-module	systool:linker	100	1.000
+TT	g	p	1	as	2	0.040	0.020	0.010
+TT	g	p	1	ld	1	0.250	0.150	0.050
+TB	g	p	2	0.71	0.50	0.10	180000
+TL	g	p	2	p-0.1/build	non-module	Chasing dependencies	100	5.000
+TL	g	p	2	p-0.1/build	src/Lib	Parser	100	40.000
+TL	g	p	2	p-0.1/build	src/Lib	Renamer/typechecker	100	100.000
+TL	g	p	2	p-0.1/build	src/Lib	ConsistencyCheck	100	50.000
+TL	g	p	2	p-0.1/build	src/Lib	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	100	35.000
+TL	g	p	2	p-0.1/build	src/Lib	Simplifier	100	100.000
+TL	g	p	2	p-0.1/x/p/build/p/p-tmp	app/Main	CodeGen	100	61.000
+TL	g	p	2	p-0.1/x/p/build/p/p-tmp	non-module	systool:linker	100	1.000
+TT	g	p	2	as	2	0.040	0.020	0.010
+TT	g	p	2	ld	1	0.250	0.150	0.050
+TB	g	p	3	1.13	0.75	0.25	180000
+TL	g	p	3	p-0.1/build	non-module	Chasing dependencies	100	5.000
+TL	g	p	3	p-0.1/build	src/Lib	Parser	100	20.000
+TL	g	p	3	p-0.1/build	src/Lib	Renamer/typechecker	100	100.000
+TL	g	p	3	p-0.1/build	src/Lib	ConsistencyCheck	100	50.000
+TL	g	p	3	p-0.1/build	src/Lib	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	100	35.000
+TL	g	p	3	p-0.1/build	src/Lib	Simplifier	100	300.000
+TL	g	p	3	p-0.1/x/p/build/p/p-tmp	app/Main	CodeGen	100	61.000
+TL	g	p	3	p-0.1/x/p/build/p/p-tmp	non-module	systool:linker	100	1.000
+TT	g	p	3	as	2	0.040	0.020	0.010
+TT	g	p	3	ld	1	0.250	0.150	0.050
+TB	g	q	1	0.28	0.18	0.05	170000
+TL	g	q	1	-	Main	Parser	10	20.000
+TL	g	q	1	-	Main	Renamer/typechecker	10	30.000
+TL	g	q	1	-	Main	ConsistencyCheck	10	3.000
+TL	g	q	1	-	Main	CodeGen	10	100.000
+TL	g	q	1	-	non-module	Chasing dependencies	10	11.000
+TT	g	q	1	ld	1	0.060	0.040	0.010
+TB	g	q	2	0.30	0.20	0.05	170000
+TL	g	q	2	-	Main	Parser	10	20.000
+TL	g	q	2	-	Main	Renamer/typechecker	10	30.000
+TL	g	q	2	-	Main	ConsistencyCheck	10	3.000
+TL	g	q	2	-	Main	CodeGen	10	100.000
+TL	g	q	2	-	non-module	Chasing dependencies	10	11.000
+TT	g	q	2	ld	1	0.060	0.040	0.010
+TB	g	q	3	0.27	0.17	0.05	170000
+TL	g	q	3	-	Main	Parser	10	20.000
+TL	g	q	3	-	Main	Renamer/typechecker	10	30.000
+TL	g	q	3	-	Main	ConsistencyCheck	10	3.000
+TL	g	q	3	-	Main	CodeGen	10	100.000
+TL	g	q	3	-	non-module	Chasing dependencies	10	11.000
+TT	g	q	3	ld	1	0.060	0.040	0.010

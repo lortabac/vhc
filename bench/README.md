@@ -72,7 +72,7 @@ and `run` are not program names.
 | `bench-build` | removes the program's TSV files, builds it from clean `BENCH_BUILD_RUNS` times, prints a `B` row |
 | `bench-run` | runs each built program, checks every run's output, prints an `R` row and `ok`. A compile-only program: "compile only, nothing to run" (plus "(not built: make bench-build)" without its `<prog>.build.tsv`), not a failure |
 | `bench-record` | runs each built program once and writes its `expected/<mode>/` (compile-only: "compile only, nothing to run"). Only GHC's build: it refuses if `BENCH_RUN_PREFIX` is set or `BENCH_HC` is not `GHC`. It warns if the exit code is not 0 |
-| `bench-step0` | timing builds: builds each program `-j1` with `-ddump-timings`, `BENCH_BUILD_RUNS` times, in its own build root, and keeps GHC's phase times and its tools' times as `TB`, `TL` and `TT` rows (see "Step 0"). Needs `BENCH_HC` = `GHC`. Never a `B` row |
+| `bench-step0` | timing builds: builds each program `-j1` with `-ddump-timings`, `BENCH_BUILD_RUNS` times, in its own build root, and keeps GHC's phase times and its tools' times as `TB`, `TL` and `TT` rows, then prints the phase table (see "Step 0"). Needs `BENCH_HC` = `GHC`. Never a `B` row |
 | `bench-import` | makes `bench/a` from the nofib checkout in `NOFIB_DIR` and `bench/nofib/` (see "Group A"), or the `upstream/` dirs of group b (see "Group B"). Offline: agents may run it. `GROUP=a` or `GROUP=b` (`PROGS` picks programs, b only) |
 | `bench-report` | Markdown tables, and with `BENCH_REF` ratios and geometric means, from the group files (see "Report"). `GROUP=all` reports every group file there is (the other targets refuse `all`). It reads no program dir: a group file is enough |
 
@@ -136,7 +136,8 @@ step: every sample is in the `BS` and `RS` rows. A failed step leaves its log: `
 `plan.log` or `build-jn.log`. It is removed before each build. TSV
 files go to `BENCH_OUT`. `bench-step0` has its own build root,
 `build/bench/step0/<group>/<prog>/`, and output dir,
-`$BENCH_OUT/step0/` (see "Step 0"). cabal never reads or writes `~/.cabal` or the
+`$BENCH_OUT/step0/` (`<group>.tsv`, `<group>.phases.tsv` and
+`<group>/<prog>.tsv`; see "Step 0"). cabal never reads or writes `~/.cabal` or the
 caller's `CABAL_DIR`: the runner sets `CABAL_DIR=$BENCH_CABAL_DIR` and
 unsets `CABAL_CONFIG`, as `make plugin` does. `make clean` removes all
 of `build/`. A toolchain change removes `build/` except `build/boot`,
@@ -411,16 +412,19 @@ Files:
   removed at the end;
 - `$BENCH_OUT/step0/<group>.tsv`: those files of the group's programs,
   in name order, with the group files' filter (same `hc`,
-  `hc_version`, `hc_opts`).
+  `hc_version`, `hc_opts`);
+- `$BENCH_OUT/step0/<group>.phases.tsv`: the phase rows (see
+  "Phases").
 
-The TB rows go to stdout.
+stderr says `<group>/<prog>: step0 ok (N rounds)` per program. stdout
+is the phase table.
 
 | Tag | Columns |
 |---|---|
 | `I` | as `bench-build` (`rts_way -`, `jobs -`), plus `step0 yes`, `tools` (`gcc=PATH ld=PATH ar=PATH`, the real tools), `date`, `git`, `host`, `cpus_all` |
 | `TB` | `group prog i wall_s user_s sys_s rss_kb`: the timing build of round i (`/usr/bin/time`) |
 | `TL` | `group prog i unit file label alloc ms`: one line of a dump file of round i |
-| `TT` | `group prog i role calls wall_s user_s sys_s`: the tool calls of round i with that role (in the order cpp, as, cc, link-cc, ld, merge, ar, other), and their summed times (s, 3 decimals) |
+| `TT` | `group prog i role calls wall_s user_s sys_s`: the tool calls of round i with that role (in the order cpp, as, cc, link-cc, ld, ld-shared, merge, ar, other), and their summed times (s, 3 decimals) |
 
 A dump line is `<label>: alloc=N time=T`: T is GHC's own CPU time in
 ms, N the bytes it allocated (`tools/bench-dump.awk` reads them). Any
@@ -498,7 +502,9 @@ response files). First match wins:
   per exe link; GHC calls them `systool:cc`). A module's
   `foreign export` stub is also a temp file, so it is link-cc too. A
   gcc call with a source right in `$TMPDIR` (not in a subdir) is
-  other: that is cabal's `ghc -c` probe (one per configure);
+  other: that is cabal's `ghc -c` probe (one per configure). `-o`
+  with `-shared` is ld-shared: TH's loader links the TH deps into a
+  `.so` (step0 builds have no shared libs, so only TH does that);
 - ld: `-r` merge (GHC's merge objects, only for modules with foreign
   stubs); `-o` ld; else other;
 - ar: ar.
@@ -515,8 +521,8 @@ Nesting: the real tool never sees `.wrap` on `PATH`, so gcc's own
 backup, the wrapper sets `VHC_STEP0_IN` for the tool it runs: a
 wrapper that sees it runs the real tool at once, without a log line.
 
-A round with a `systool:linker` TL row but no TT ld row fails the
-program: GHC ran a linker that is not wrapped (a full path in its
+A round with a `systool:linker` TL row but no TT ld or ld-shared row
+fails the program: GHC ran a linker that is not wrapped (a full path in its
 settings), and the TT rows would be quietly wrong.
 
 Timing: wall from `EPOCHREALTIME` (bash; else `date +%s.%N`), CPU from
@@ -537,6 +543,84 @@ runs it by its full path), `g++`, `strip`, `ranlib`, `pkg-config`
 (cabal's plan step). Cabal's configure probes are counted, as other:
 its own gcc and ld calls by the caller rule, its `ghc -c` probe by
 the `$TMPDIR` rule.
+
+### Phases
+
+At the end, step0 runs `tools/bench-step0.awk` on
+`$BENCH_OUT/step0/<group>.tsv`. It prints a Markdown table per group
+on stdout and writes `$BENCH_OUT/step0/<group>.phases.tsv`.
+
+Each TL label and TT role gets a phase from `tools/bench-phases.tsv`:
+Parse, Rename+typecheck, Desugar, Simplifier, Other Core passes, Code
+generation, Link, Other (driver). Its columns: `match` (`exact`,
+`prefix`, `role`, or `silent` for labels GHC never prints), `label`,
+`phase`, `nested`, `source` (where GHC 9.14.1 prints it). The file's
+comments say why each label goes where it goes.
+
+An unknown label or role, a silent label or a bad table line is exit
+1, with nothing printed. The rows stay in `<group>.tsv`: add the
+label to the table and run the awk again, as the message says:
+
+    LC_ALL=C.UTF-8 awk -v table=tools/bench-phases.tsv \
+      -v tsv=OUT/step0/g.phases.tsv -f tools/bench-stats.awk \
+      -f tools/bench-step0.awk OUT/step0/g.tsv
+
+What % means: CPU time of GHC and its tools, at `-j1`, over the timed
+build's CPU (TB `user_s + sys_s`, children included: GHC, cabal, gcc,
+ld). Labels are GHC's own CPU (`getCPUTime`, the whole process, no
+children); TT rows are the tools' CPU.
+
+Nested labels (`nested yes`) run inside another label, so their time
+is already in it. They get their own table and `PN` rows, and are never
+summed. A nested label can sit in another dump file than its parent:
+under `--make`, `systool:hs-cpp` runs inside `Chasing dependencies`
+but goes to the module's file. When unsure, the table says `yes`: then
+the time lands in Uncovered, where we see it, and is not counted twice.
+
+Uncovered = TB CPU - top-level labels - TT CPU, per round. It holds:
+
+- cabal's own CPU (solver, configure, `ghc --info`, `ghc-pkg`): on a
+  cabal program, most of Uncovered is this, not GHC. Cabal's gcc
+  probes are role other, so they land in Other (driver);
+- GHC's start-up and RTS init (one per GHC process: cabal runs
+  several), and its glue between labels;
+- the cabal exe's lost driver labels (above);
+- the wrapper shells (~1.6 ms a call) and tools we don't time
+  (`unlit`, `opt`, `llc`).
+
+ It can be a bit negative from
+rounding (TB has 2 decimals, `times` 1 ms steps). Under -(20 ms + 1% of
+the CPU), stderr warns: then a label marked `no` is likely nested.
+
+Each cell is the median over the rounds, each phase by itself, so a
+row need not add up to 100%. The % is the median of the per-round %
+(a round with 0 CPU is left out; with none left, `-`). Per group, two
+rows: time-weighted (100 * sum of medians / sum of CPU medians) and the mean of
+the programs' %. Units (cabal components) get their own table, with
+% of the unit's labels only: TB and TT are per program.
+
+TH: GHC is dynamic, so code that TH loads is built `-dynamic-too`: the
+backend runs twice (a second dump file, `M.dyn`), all in Code
+generation. Under `ghc --make` that is only the modules TH needs. Under
+cabal, a library that uses TH is built so as a whole (b-lens,
+b-generic-aeson): Code generation then holds about a second full
+backend. The `PM` rows whose file ends in `.dyn` give that share (the
+`as` role can't be split). TH's `.so` links (role ld-shared) go to
+Rename+typecheck. `systool:linker` is nested under TH, but the table
+has it as `no`, so the exe link is not lost: about 4 calls x ~0.5 ms
+per TH module are counted twice.
+
+Rows of `<group>.phases.tsv` (s with 3 decimals, % with 1), after the
+group's I rows:
+
+| Tag | Columns |
+|---|---|
+| `PB` | `group prog rounds cpu_s wall_s` |
+| `PP` | `group prog phase s pct`: the 8 phases and `Uncovered` |
+| `PU` | `group prog unit phase s pct`: pct of the unit's labels |
+| `PM` | `group prog unit file phase s`: per module, top-level labels only, phases with 0 in every round left out |
+| `PL` | `group prog label phase s`: per top-level label, summed over the units (to regroup the phases without the raw rows) |
+| `PN` | `group prog label phase s`: nested labels |
 
 ## Report
 

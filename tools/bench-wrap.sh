@@ -18,10 +18,10 @@ export VHC_STEP0_IN
 # The role, from the args, with @file args read (one arg per line, in
 # quotes, as GHC writes them). First match wins. gcc: -E cpp, -x
 # assembler* as, -c cc (link-cc if a source is in GHC's temp dir
-# $TMPDIR/ghc*_*/: its link-time stubs), -o ld; ld: -r merge, -o ld;
-# ar: ar; else other. A gcc call with a source right in $TMPDIR is
+# $TMPDIR/ghc*_*/: its link-time stubs), -o with -shared ld-shared (TH's
+# .so), -o ld; ld: -r merge, -o ld; ar: ar; else other. A gcc call with a source right in $TMPDIR is
 # cabal's probe (via ghc -c): other.
-e= x= c= o= r= g= pb= prev=
+e= x= c= o= r= s= g= pb= prev=
 tmp=${TMPDIR%/}
 s0_arg() {
   case $1 in
@@ -29,6 +29,7 @@ s0_arg() {
     -c) c=1 ;;
     -o*) o=1 ;;
     -r|--relocatable) r=1 ;;
+    -shared) s=1 ;;
     -xassembler*) x=1 ;;
     assembler*) [ "$prev" != -x ] || x=1 ;;
   esac
@@ -62,6 +63,7 @@ case $tool in
     elif [ -n "$x" ]; then role=as
     elif [ -n "$c" ] && [ -n "$g" ]; then role=link-cc
     elif [ -n "$c" ]; then role=cc
+    elif [ -n "$o" ] && [ -n "$s" ]; then role=ld-shared
     elif [ -n "$o" ]; then role=ld
     fi ;;
   ld)

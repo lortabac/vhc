@@ -670,10 +670,12 @@
 
 ;;; step0 on hello, compile-only, co-gen and cabal-hello: TL rows of
 ;;; the main phases, nothing left in the program dirs or TMPDIR, the
-;;; normal build files as they were.
+;;; normal build files as they were. The phase table: status 0 means
+;;; every real label is in tools/bench-phases.tsv.
 
 (define s0-tmp (string-append (current-directory) "/" work "/tmp"))
 (define s0-file (string-append out-dir "/step0/smoke.tsv"))
+(define s0-phases (string-append out-dir "/step0/smoke.phases.tsv"))
 (setup! (string-append "rm -rf " s0-tmp " && mkdir -p " s0-tmp))
 
 ;; The TL labels of prog in tsv, and its units.
@@ -707,9 +709,20 @@
                              "step0 smoke 'hello compile-only co-gen cabal-hello'")])
     (check-equal! "step0 smoke: status 0" 0 status)
     (unless (= 0 status) (printf "step0 smoke stderr:\n~a" err))
-    (check-equal! "step0 smoke: 4 TB rows on stdout" (map (lambda (p) (list "TB" "smoke" p "1"))
-                                                         s0-progs)
-                  (map (lambda (l) (list-head (split-tabs l) 4)) (split-lines out)))
+    (check! "step0 smoke: the phase table has the 4 programs"
+            (for-all (lambda (p) (contains? out (string-append "\n| " p " | "))) s0-progs))
+    (check-equal! "step0 smoke: cabal-hello has 2 rows in the unit table" 2
+                  (length (filter (lambda (l) (starts-with? l "| cabal-hello | cabal-hello-0.1/"))
+                                  (split-lines out))))
+    (let* ([pp (tagged (slurp-or-empty s0-phases) "PP")]
+           [unc (find (lambda (f) (and (= 6 (length f)) (string=? "hello" (list-ref f 2))
+                                       (string=? "Uncovered" (list-ref f 3))))
+                      pp)])
+      (check! "step0 smoke: smoke.phases.tsv exists" (file-exists? s0-phases))
+      (check! "step0 smoke: hello's Uncovered >= -0.02 s (nothing counted twice)"
+              (and unc (>= (string->number (list-ref unc 4)) -0.02)))
+      (unless (and unc (>= (string->number (list-ref unc 4)) -0.02))
+        (printf "step0 smoke phase table:\n~a" out)))
     (let ([tsv (slurp-or-empty s0-file)])
       (for-each
        (lambda (p)

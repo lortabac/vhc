@@ -1,0 +1,80 @@
+I	g	p	hc	/usr/bin/ghc
+I	g	p	hc_version	9.14.1
+I	g	p	hc_opts	-O1
+I	g	p	build_runs	3
+I	g	p	prog_hc_opts	
+I	g	p	step0	yes
+I	g	q	hc	/usr/bin/ghc
+I	g	q	hc_version	9.14.1
+I	g	q	hc_opts	-O1
+I	g	q	build_runs	3
+I	g	q	prog_hc_opts	
+I	g	q	step0	yes
+PB	g	p	3	0.800	0.960
+PP	g	p	Parse	0.020	2.0
+PP	g	p	Rename+typecheck	0.100	12.5
+PP	g	p	Desugar	0.000	0.0
+PP	g	p	Simplifier	0.200	25.0
+PP	g	p	Other Core passes	0.035	4.4
+PP	g	p	Code generation	0.091	11.4
+PP	g	p	Link	0.201	25.1
+PP	g	p	Other (driver)	0.005	0.6
+PP	g	p	Uncovered	0.157	19.6
+PU	g	p	p-0.1/build	Parse	0.020	4.3
+PU	g	p	p-0.1/build	Rename+typecheck	0.100	28.5
+PU	g	p	p-0.1/build	Desugar	0.000	0.0
+PU	g	p	p-0.1/build	Simplifier	0.200	57.0
+PU	g	p	p-0.1/build	Other Core passes	0.035	10.0
+PU	g	p	p-0.1/build	Code generation	0.000	0.0
+PU	g	p	p-0.1/build	Link	0.000	0.0
+PU	g	p	p-0.1/build	Other (driver)	0.005	1.4
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Parse	0.000	0.0
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Rename+typecheck	0.000	0.0
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Desugar	0.000	0.0
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Simplifier	0.000	0.0
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Other Core passes	0.000	0.0
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Code generation	0.061	98.4
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Link	0.001	1.6
+PU	g	p	p-0.1/x/p/build/p/p-tmp	Other (driver)	0.000	0.0
+PM	g	p	p-0.1/build	non-module	Other (driver)	0.005
+PM	g	p	p-0.1/build	src/Lib	Parse	0.020
+PM	g	p	p-0.1/build	src/Lib	Rename+typecheck	0.100
+PM	g	p	p-0.1/build	src/Lib	Simplifier	0.200
+PM	g	p	p-0.1/build	src/Lib	Other Core passes	0.035
+PM	g	p	p-0.1/x/p/build/p/p-tmp	app/Main	Code generation	0.061
+PM	g	p	p-0.1/x/p/build/p/p-tmp	non-module	Link	0.001
+PL	g	p	Chasing dependencies	Other (driver)	0.005
+PL	g	p	Parser	Parse	0.020
+PL	g	p	Renamer/typechecker	Rename+typecheck	0.100
+PL	g	p	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.035
+PL	g	p	Simplifier	Simplifier	0.200
+PL	g	p	CodeGen	Code generation	0.061
+PL	g	p	systool:linker	Link	0.001
+PN	g	p	ConsistencyCheck	Rename+typecheck	0.050
+PB	g	q	3	0.230	0.280
+PP	g	q	Parse	0.020	8.7
+PP	g	q	Rename+typecheck	0.030	13.0
+PP	g	q	Desugar	0.000	0.0
+PP	g	q	Simplifier	0.000	0.0
+PP	g	q	Other Core passes	0.000	0.0
+PP	g	q	Code generation	0.100	43.5
+PP	g	q	Link	0.050	21.7
+PP	g	q	Other (driver)	0.011	4.8
+PP	g	q	Uncovered	0.019	8.3
+PU	g	q	-	Parse	0.020	12.4
+PU	g	q	-	Rename+typecheck	0.030	18.6
+PU	g	q	-	Desugar	0.000	0.0
+PU	g	q	-	Simplifier	0.000	0.0
+PU	g	q	-	Other Core passes	0.000	0.0
+PU	g	q	-	Code generation	0.100	62.1
+PU	g	q	-	Link	0.000	0.0
+PU	g	q	-	Other (driver)	0.011	6.8
+PM	g	q	-	Main	Parse	0.020
+PM	g	q	-	Main	Rename+typecheck	0.030
+PM	g	q	-	Main	Code generation	0.100
+PM	g	q	-	non-module	Other (driver)	0.011
+PL	g	q	Parser	Parse	0.020
+PL	g	q	Renamer/typechecker	Rename+typecheck	0.030
+PL	g	q	CodeGen	Code generation	0.100
+PL	g	q	Chasing dependencies	Other (driver)	0.011
+PN	g	q	ConsistencyCheck	Rename+typecheck	0.003

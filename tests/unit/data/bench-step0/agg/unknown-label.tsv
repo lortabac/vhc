@@ -1,0 +1,5 @@
+I	g	p	hc_version	9.14.1
+I	g	p	hc_opts	-O1
+TB	g	p	1	0.50	0.30	0.10	1000
+TL	g	p	1	-	Main	Parser	10	5.000
+TL	g	p	1	-	Main	Mystery pass	10	1.000

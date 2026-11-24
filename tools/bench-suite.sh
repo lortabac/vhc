@@ -55,6 +55,8 @@
 # I, TB, TL and TT rows to BENCH_OUT/step0/<group>/<prog>.tsv and
 # BENCH_OUT/step0/<group>.tsv, never B rows or the normal files. TT:
 # child tool times, from the wrappers in .wrap (tools/bench-wrap.sh).
+# Then prints the phase table and writes BENCH_OUT/step0/<group>.phases.tsv
+# (tools/bench-step0.awk, with the labels in tools/bench-phases.tsv).
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -1197,8 +1199,8 @@ s0_dumps() {
 # do_step0 PROG: BENCH_BUILD_RUNS timing builds of PROG. Each round:
 # the shape's prep as in build (fresh, gen.sh, the cabal deps were done
 # by prog_setup), one -j1 build with the dump flags, its TB row, then
-# its TL rows, before the next fresh. Writes $s0out/$prog.tsv and
-# prints the TB rows. No B row, no -jN build, plan, no-op, list-bin or
+# its TL rows, before the next fresh. Writes $s0out/$prog.tsv and says
+# ok on stderr. No B row, no -jN build, plan, no-op, list-bin or
 # rts probe: I rows rts_way - and jobs -.
 do_step0() {
   prog=$1
@@ -1213,7 +1215,7 @@ do_step0() {
   s0_rounds || st=1
   rm -f "$rows"
   [ $st -eq 0 ] || return 1
-  grep "^TB$tab" "$sfile"
+  echo "$group/$prog: step0 ok ($BENCH_BUILD_RUNS rounds)" >&2
 }
 
 # s0_rounds: do_step0's rounds, then $sfile from the I rows and $rows.
@@ -1241,15 +1243,17 @@ s0_rounds() {
 
 # s0_tools: the round's TT rows from $bd/tools.log, added to $rows: per
 # role, calls and the sums of wall, user and sys (s). Roles in the order
-# cpp as cc link-cc ld merge ar other, only those seen. A bad line fails
-# the program. `times` gives XmY.YYYs; a decimal comma is read as a dot.
-# A round with a systool:linker TL row and no TT ld row fails too: GHC
-# then ran a linker we didn't wrap (a full path in its settings).
+# cpp as cc link-cc ld ld-shared merge ar other, only those seen. A bad
+# line fails the program. `times` gives XmY.YYYs; a decimal comma is
+# read as a dot. A round with a systool:linker TL row and no TT ld or
+# ld-shared row fails too: GHC then ran a linker we didn't wrap (a full
+# path in its settings). TH's .so links are ld-shared, with no ld in a
+# compile-only build.
 s0_tools() {
   awk -F '\t' -v OFS="$tab" -v g="$group" -v p="$prog" -v i="$i" '
     function num(s) { gsub(",", ".", s); return s + 0 }
     function cpu(s) { sub("s$", "", s); split(s, a, "m"); return num(a[1]) * 60 + num(a[2]) }
-    BEGIN { nr = split("cpp as cc link-cc ld merge ar other", order, " ")
+    BEGIN { nr = split("cpp as cc link-cc ld ld-shared merge ar other", order, " ")
             for (k in order) known[order[k]] = 1 }
     NF != 5 || !($1 in known) || split($4, b, " ") != 2 || split($5, e, " ") != 2 {
       print "bench-suite: " FILENAME ":" FNR ": bad line: " $0 > "/dev/stderr"; bad = 1; exit 1 }
@@ -1261,9 +1265,30 @@ s0_tools() {
               OFS, r, OFS, n[r], OFS, w[r], OFS, u[r], OFS, s[r] } }' "$bd/tools.log" \
     >> "$rows" || { fail "$prog" "bad tool log line"; return 1; }
   awk -F '\t' -v i="$i" '$4 == i && $1 == "TL" && $7 == "systool:linker" { l = 1 }
-    $4 == i && $1 == "TT" && $5 == "ld" { d = 1 }
+    $4 == i && $1 == "TT" && ($5 == "ld" || $5 == "ld-shared") { d = 1 }
     END { exit l && !d }' "$rows" ||
     { fail "$prog" "systool:linker in the dumps, but no ld call logged"; return 1; }
+}
+
+# gf_add F: adds program file F to $gfile.tmp if it is of this hc,
+# hc_version and hc_opts, else says so. Compared in sh: awk -v would
+# read backslashes in the values.
+gf_add() {
+  if [ "$(stamp "$1" hc)" = "$hc" ] && [ "$(stamp "$1" hc_version)" = "$hcv" ] &&
+       [ "$(stamp "$1" hc_opts)" = "$BENCH_HC_OPTS" ]; then
+    cat "$1" >> "$gfile.tmp"
+  else
+    echo "bench-suite: $1: another hc, hc_version or hc_opts, not in $gfile" >&2
+  fi
+}
+
+# gf_done: $gfile.tmp becomes $gfile, or both go if it is empty.
+gf_done() {
+  if [ -s "$gfile.tmp" ]; then
+    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  else
+    rm -f "$gfile.tmp" "$gfile"
+  fi
 }
 
 # s0_group_file: $out/step0/<group>.tsv, the step0 program files of the
@@ -1273,19 +1298,28 @@ s0_group_file() {
   gfile=$out/step0/$group.tsv
   : > "$gfile.tmp" || die "cannot write $gfile"
   for p in $(programs); do
-    f=$s0out/$p.tsv
-    [ -f "$f" ] || continue
-    if [ "$(stamp "$f" hc)" = "$hc" ] && [ "$(stamp "$f" hc_version)" = "$hcv" ] &&
-         [ "$(stamp "$f" hc_opts)" = "$BENCH_HC_OPTS" ]; then
-      cat "$f" >> "$gfile.tmp"
-    else
-      echo "bench-suite: $f: another hc, hc_version or hc_opts, not in $gfile" >&2
-    fi
+    [ ! -f "$s0out/$p.tsv" ] || gf_add "$s0out/$p.tsv"
   done
-  if [ -s "$gfile.tmp" ]; then
-    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  gf_done
+}
+
+# s0_phases: the phase table of $gfile on stdout, and its rows in
+# $out/step0/<group>.phases.tsv (tools/bench-step0.awk). None without
+# a group file. If the awk fails (an unknown label, say), $gfile stays:
+# fix tools/bench-phases.tsv and run the awk again by hand.
+s0_phases() {
+  ptsv=$out/step0/$group.phases.tsv
+  rm -f "$ptsv" "$ptsv.tmp"
+  [ -f "$gfile" ] || return 0
+  if awk -v table="$here/bench-phases.tsv" -v tsv="$ptsv.tmp" -f "$here/bench-stats.awk" \
+       -f "$here/bench-step0.awk" "$gfile"; then
+    mv "$ptsv.tmp" "$ptsv" || die "cannot write $ptsv"
   else
-    rm -f "$gfile.tmp" "$gfile"
+    rm -f "$ptsv.tmp"
+    echo "bench-suite: step0: no phase table (see above); the rows are kept in $gfile;" \
+      "after fixing tools/bench-phases.tsv: LC_ALL=C.UTF-8 awk -v table=tools/bench-phases.tsv" \
+      "-v tsv=$ptsv -f tools/bench-stats.awk -f tools/bench-step0.awk $gfile" >&2
+    return 1
   fi
 }
 
@@ -1300,21 +1334,9 @@ group_file() {
   for p in $(programs); do
     m=$1
     [ -n "$m" ] || m=$(measured_mode "$groot/$p")
-    f=$out/$group/$p.$m.tsv
-    [ -f "$f" ] || continue
-    # Compared in sh: awk -v would read backslashes in the values.
-    if [ "$(stamp "$f" hc)" = "$hc" ] && [ "$(stamp "$f" hc_version)" = "$hcv" ] &&
-         [ "$(stamp "$f" hc_opts)" = "$BENCH_HC_OPTS" ]; then
-      cat "$f" >> "$gfile.tmp"
-    else
-      echo "bench-suite: $f: another hc, hc_version or hc_opts, not in $gfile" >&2
-    fi
+    [ ! -f "$out/$group/$p.$m.tsv" ] || gf_add "$out/$group/$p.$m.tsv"
   done
-  if [ -s "$gfile.tmp" ]; then
-    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
-  else
-    rm -f "$gfile.tmp" "$gfile"
-  fi
+  gf_done
 }
 
 # step0: its own build root and output dir, and the dump flags.
@@ -1378,5 +1400,5 @@ if [ "$verb" = build ] || [ "$verb" = run ]; then
     fi
   done
 fi
-[ "$verb" != step0 ] || s0_group_file
+[ "$verb" != step0 ] || { s0_group_file; s0_phases || failed=1; }
 exit $failed
