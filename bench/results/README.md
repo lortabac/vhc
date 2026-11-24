@@ -169,7 +169,9 @@ is under 1 (`uptime`). One command at a time.
 
 - Leave `BENCH_BUILD_RUNS` at 3. With 5, b-generic-aeson's file is over
   5 MB.
-- stderr must say `step0 ok (3 rounds)` for each program, nothing else.
+- stderr must say `step0 ok (3 rounds)` for each program. It can also
+  have a warning (a negative Uncovered, an hc mismatch): copy it to
+  MACHINE.md.
 - `bench-step0` builds in its own dirs: it doesn't touch the normal
   runs' files.
 

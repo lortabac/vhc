@@ -82,8 +82,9 @@ case $verb in
   list|fetch|build|run|record|step0|report|lint) ;;
   *) die "unknown verb: $verb" ;;
 esac
-# The hc shims' marker and log (bench-hc.sh): never inherited.
-unset VHC_HC_IN VHC_HC_LOG
+# The wrappers' markers and logs (bench-hc.sh, bench-wrap.sh): never
+# inherited.
+unset VHC_HC_IN VHC_HC_LOG VHC_STEP0_IN VHC_STEP0_LOG
 # fetch is the only step that uses the network.
 if [ "$verb" = fetch ] && [ "${BENCH_OFFLINE-}" = 1 ]; then
   die "fetch: BENCH_OFFLINE=1: the coordinator runs bench-fetch"
@@ -401,6 +402,8 @@ LC_ALL=C.UTF-8
 export LC_ALL
 unset GHCRTS
 hc=$(command -v "$BENCH_HC") || die "no compiler: $BENCH_HC"
+# An hc shim (bench-hc.sh) as BENCH_HC: refused for every verb.
+! grep -qF bench-hc.sh "$hc" 2>/dev/null || die "$verb: $hc is an hc wrapper"
 hcv=$($BENCH_TIMEOUT_CMD 60 "$hc" --numeric-version 2>/dev/null) || hcv=unknown
 groot=$(abs "$BENCH_ROOT")/$group
 broot=$(abs "$BENCH_BUILD_DIR")/$group
@@ -1473,13 +1476,11 @@ group_file() {
 }
 
 # step0: its own build root and output dir, and the dump flags.
-# VHC_STEP0_IN is the tool wrapper's marker (T01b): never inherited.
 if [ "$verb" = step0 ]; then
   s0root=$(abs "$BENCH_BUILD_DIR")/step0/$group
   s0out=$out/step0/$group
   mkdir -p "$s0root" "$s0out" || die "cannot make $s0root and $s0out"
   s0opts='-ddump-timings -ddump-to-file'
-  unset VHC_STEP0_IN
   # The tool wrappers: a script per tool, which sources bench-wrap.sh
   # with the real program, found on the caller's PATH, and the wrap
   # dir. A tool that is already a wrapper (a stale dir on PATH), or not

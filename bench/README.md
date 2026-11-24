@@ -107,7 +107,7 @@ stderr; the other programs still go, and the exit is 1.
 | `BENCH_JOBS` | empty | N: each build also runs with `-jN` (`compile_jn_s`); empty: not measured (`-`). The reference run sets it to the cores in the pin set (§1.1) |
 | `BENCH_FETCH_TIMEOUT` | 3600 | seconds, cap on each step of `bench-fetch`, and on the deps step of `bench-build` |
 | `CABAL` | `cabal` | cabal-install, for cabal projects |
-| `GHC` | `ghc` | GHC's build: the default `BENCH_HC`, and the only compiler `bench-record` takes |
+| `GHC` | `ghc` | GHC's build: the default `BENCH_HC`, and the only compiler `bench-record` and `bench-step0` take |
 | `TIMEOUT` | `timeout -k 10` | make's timeout command; the runner gets it as `BENCH_TIMEOUT_CMD` |
 | `BENCH_CABAL_DIR` | `$(CURDIR)/build/bench/cabal` | cabal's dir for every cabal project (config, index, tarballs, store). `bench-import` reads group b's tarballs there (`packages/hackage.haskell.org/<p>/<v>/<p>-<v>.tar.gz`). A worktree can share the main checkout's: `BENCH_CABAL_DIR=/abs/path/of/main/build/bench/cabal`. Only the coordinator shares it: builds write logs and locks there |
 | `BENCH_RUN_PREFIX` | empty | words put before the executable in each run, not in builds, split on white space (another compiler's launcher, M5) |
@@ -645,6 +645,7 @@ group's I rows:
 |---|---|
 | `PB` | `group prog rounds cpu_s wall_s` |
 | `PP` | `group prog phase s pct`: the 8 phases and `Uncovered` |
+| `PT` | `group prog role s`: per tool role, the median over the rounds of the TT rows' `user_s + sys_s` (0 in a round with no call). Role `other` is what the driver budget takes out (spec §2.2, D190) |
 | `PU` | `group prog unit phase s pct`: pct of the unit's labels |
 | `PM` | `group prog unit file phase s`: per module, top-level labels only, phases with 0 in every round left out |
 | `PL` | `group prog label phase s`: per top-level label, summed over the units (to regroup the phases without the raw rows) |

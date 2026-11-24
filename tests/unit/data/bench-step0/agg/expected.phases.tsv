@@ -20,6 +20,8 @@ PP	g	p	Code generation	0.091	11.4
 PP	g	p	Link	0.201	25.1
 PP	g	p	Other (driver)	0.005	0.6
 PP	g	p	Uncovered	0.157	19.6
+PT	g	p	as	0.030
+PT	g	p	ld	0.200
 PU	g	p	p-0.1/build	Parse	0.020	4.3
 PU	g	p	p-0.1/build	Rename+typecheck	0.100	28.5
 PU	g	p	p-0.1/build	Desugar	0.000	0.0
@@ -61,6 +63,7 @@ PP	g	q	Code generation	0.100	43.5
 PP	g	q	Link	0.050	21.7
 PP	g	q	Other (driver)	0.011	4.8
 PP	g	q	Uncovered	0.019	8.3
+PT	g	q	ld	0.050
 PU	g	q	-	Parse	0.020	12.4
 PU	g	q	-	Rename+typecheck	0.030	18.6
 PU	g	q	-	Desugar	0.000	0.0

@@ -3,7 +3,7 @@
 #        -f bench-step0.awk GROUP.tsv...
 # Reads step0's I, TB, TL and TT rows. Each TL label and TT role gets
 # its phase from the table. Prints Markdown per group; with tsv, writes
-# the I rows and the PB, PP, PU, PM, PL and PN rows there.
+# the I rows and the PB, PP, PT, PU, PM, PL and PN rows there.
 # Rows are tab separated, with a fixed field count: I 5, TB 8, TL 9,
 # TT 9. Anything else is a bad row (so an I value can't hold a tab).
 # Any error (a bad table line, a bad row, an unknown label or role, a
@@ -149,6 +149,8 @@ $1 == "TT" && NF == 9 {
   ms = ($8 + $9) * 1000
   ph[g, p, i, tph[rl[$5]]] += ms
   tool[g, p, i] += ms
+  if (!((g, p, $5) in rk)) { rk[g, p, $5] = 1; rname[g, p, ++nro[g, p]] = $5 }
+  ro[g, p, $5, i] += ms
   next
 }
 { rbad("bad row: " $1 " with " NF " fields") }
@@ -332,6 +334,12 @@ function rows(g,    k, n, j, p, u, f, x, a, i, m) {
     printf "PB\t%s\t%s\t%d\t%s\t%s\n", g, p, nr[g, p], f3(mcpu[g, p]), f3(mwall[g, p]) > tsv
     for (j = 1; j <= nph + 1; j++)
       printf "PP\t%s\t%s\t%s\t%s\t%s\n", g, p, PH[j], f3(mms[g, p, j]), f1(mpc[g, p, j]) > tsv
+    # Per tool role: the median over the rounds of its CPU (a round
+    # with no call has 0). Role other is mostly cabal's, D190 (6).
+    for (n = 1; n <= nro[g, p]; n++) {
+      K = rname[g, p, n]
+      printf "PT\t%s\t%s\t%s\t%s\n", g, p, K, f3(rmed(g, p, ro)) > tsv
+    }
     for (n = 1; n <= nu[g, p]; n++) {
       u = uname[g, p, n]
       unit(g, p, u)

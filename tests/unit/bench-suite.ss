@@ -757,8 +757,9 @@
 ;; A BENCH_HC that is a shim (a copy, outside .hc; its real is the fake
 ;; compiler, so no loop) is refused.
 (define hc-copy (string-append abs-work "/stub-copy/ghc"))
-;; A shim from .hc as BENCH_HC: refused before .hc is made again. Short
-;; timeouts: without the refusal the shim's real would be itself.
+;; A shim from .hc as BENCH_HC: refused before .hc is made again (by the
+;; marker grep, before the .hc dir check). Short timeouts: without the
+;; refusal the shim's real would be itself.
 (let-values ([(status out err)
               (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_TIMEOUT=10"
                                        " BENCH_FETCH_TIMEOUT=10 BENCH_HC=" stub-shim)
@@ -766,7 +767,7 @@
   (unless (no-setup? err)
     (check-equal! "hc shim in .hc as BENCH_HC: status 2" 2 status)
     (check! "hc shim in .hc as BENCH_HC: says so"
-            (contains? err (string-append "(in " abs-work "/build/cabal-group/.hc)")))))
+            (contains? err (string-append "build: " stub-shim " is an hc wrapper")))))
 (setup! (string-append "mkdir -p " abs-work "/stub-copy && cp " stub-shim " " hc-copy))
 (let-values ([(status out err)
               (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_HC=" hc-copy)
@@ -774,6 +775,20 @@
   (unless (no-setup? err)
     (check-equal! "hc shim as BENCH_HC: status 2" 2 status)
     (check! "hc shim as BENCH_HC: says so" (contains? err "hc wrapper"))))
+;; The same for step0 and run: refused right after the setup. The
+;; copy's real is the fake compiler, so even without the refusal no
+;; loop.
+(for-each
+ (lambda (verb)
+   (let-values ([(status out err)
+                 (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_TIMEOUT=10 BENCH_FETCH_TIMEOUT=10"
+                                          " BENCH_HC=" hc-copy " GHC=" hc-copy)
+                           (string-append verb " cabal-group"))])
+     (unless (no-setup? err)
+       (check-equal! (string-append "hc shim as BENCH_HC, " verb ": status 2") 2 status)
+       (check! (string-append "hc shim as BENCH_HC, " verb ": says so")
+               (contains? err (string-append verb ": " hc-copy " is an hc wrapper"))))))
+ '("step0" "run"))
 
 ;; No compiler call logged (the shim bypassed): the program fails.
 (let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1 STUB_NOHC=1" "build cabal-group")])
@@ -1557,6 +1572,14 @@
           (and (contains? out "| n | 0.100 | 0.200 | 150.0 | 0.0 | 0.0 | 0.0 | 0.0 | 50.0 | 0.0 | 0.0 | -100.0 |\n")
                (contains? out " | -0.100 |\n"))))
 
+;; roles.tsv: PT rows, the median over rounds per role. other is
+;; missing in round 3, so 0 there: median of 0.120, 0.400, 0.
+(let-values ([(status out err) (agg "roles.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, roles: status 0" 0 status)
+  (check-equal! "bench-step0 awk, roles: PT rows"
+                '(("PT" "g" "r" "other" "0.120") ("PT" "g" "r" "as" "0.020"))
+                (tagged (slurp-or-empty agg-tsv) "PT")))
+
 (let-values ([(status out err) (agg "zero-cpu.tsv" "tools/bench-phases.tsv")])
   (check-equal! "bench-step0 awk, zero cpu: status 0" 0 status)
   (check-equal! "bench-step0 awk, zero cpu: stderr empty" "" err)
@@ -2019,4 +2042,29 @@
               (and (member (string-append "build deps= gcc=" abs-work
                                           "/build/step0/cabal-group/.wrap/gcc")
                            lines)
-                   #t)))))
+                   #t)))
+    ;; step0 gets no hc shim: its cabal calls get the real hc.
+    (let ([calls (append (cabal-calls "build") (cabal-calls "list-bin"))])
+      (check! "step0 cabal tools: cabal gets the real hc, not a shim"
+              (and (pair? calls)
+                   (for-all (lambda (l)
+                              (and (contains? l " --with-compiler=/bin/true ")
+                                   (not (contains? l "/.hc/"))))
+                            calls))))))
+
+;; And build never sees the step0 wrappers, though .wrap is still there
+;; from the run above.
+(setup! (string-append "rm -f " cabal-tools-log))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_TOOLS=1 " tools-path)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "build cabal tools: status 0" 0 status)
+    (let ([lines (split-lines (slurp-or-empty cabal-tools-log))])
+      (check! "build cabal tools: no call saw .wrap"
+              (and (pair? lines)
+                   (file-exists? (string-append abs-work "/build/step0/cabal-group/.wrap/gcc"))
+                   (for-all (lambda (l)
+                              (and (contains? l (string-append " gcc=" fake-bin "/gcc"))
+                                   (not (contains? l "/.wrap/"))))
+                            lines))))))
