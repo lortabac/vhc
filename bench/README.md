@@ -733,6 +733,97 @@ bench/nofib/README.md says. The steps below are for the other groups.
    `expected/<mode>/` by hand.
 5. `make bench-run GROUP=<group> PROGS=<prog>` prints an `R` row and `ok`.
 
+## For M2 (S2, S3, S6)
+
+What P gives the M2 spikes (spec §13). Run times are the sandbox's or
+the human's (D117): only the files in `bench/results/` count.
+
+The pinned Chez: version in `tools/chez-version` (10.4.1, threaded),
+installed by `tools/install-chez.sh VERSION PREFIX` (D179). Put it in
+`SCHEME` (`make ci SCHEME=<prefix>/bin/scheme`). `tools/check-tools.sh`
+refuses any other version. Scheme code and spikes run on it.
+
+Group A, built and run with `-O1` (the default `BENCH_HC_OPTS`, kept in
+each build's `I` rows and checked by `bench-run`): the GHC side of R.
+The 30 programs are listed in `bench/nofib/programs.tsv`. A run gives
+`R` and `RS` rows (`run_s`, `init_s`, `rss_kb`; "Output"); the human's
+reference rows are in `bench/results/2026-11-20/a.tsv`. Allocation is
+not in the rows: it is in the last run's `+RTS -s` file,
+`build/bench/a/<prog>/run/stats`. Each program has `expected/<mode>/`,
+from nofib or made by `bench-record` from GHC's build.
+
+- S2 (eval/apply, `case` on many constructors, cross-module calls): the
+  interpreters `anna`, `infer`, `lambda`, `prolog`, `rewrite`,
+  `veritas`.
+- S3, the fast path (a nofib-like loop). `Integer`: `integer`,
+  `gcd`, `primetest`, `rsa`, `exact-reals`. `Double`: `fft2`, `mandel`,
+  `sphere`, and `hartel-fft`, `hartel-genfft` (Double and Int). `Int`
+  loops: `treejoin`, `compress2`, `knights`, and `life` (weak: 0/1
+  cells in `[[Int]]`); S3 reads the source and picks. `sorting` is
+  not one (it sorts Strings). `puzzle`, `cryptarithm1`
+  and `queens` are not in group A.
+- S3, the slow path (hash mixing, splitmix, SWAR): the code that runs
+  is `bench/b/b-vector/gen/src/VGen.hs` (`mix64`, splitmix64's
+  finaliser; FNV-1a hashes), and `text` and `bytestring` in
+  `b-aeson-generic`. The freezes of both projects also pin `hashable`
+  and `splitmix`, but only to read: `b-vector`'s workload does not
+  link `splitmix`, and `b-aeson-generic` has `aeson +ordered-keymap`,
+  so its hash mixing likely never runs. After `make bench-fetch
+  GROUP=b` the package sources are the tarballs in `BENCH_CABAL_DIR`
+  (`packages/hackage.haskell.org/`). There is no committed `b.tsv` yet:
+  GHC's numbers are the `R` rows of a group b run.
+
+`BENCH_HC` and `BENCH_RUN_PREFIX` ("Targets"). Each run is
+`$BENCH_RUN_PREFIX <build>/<prog> +RTS -s<stats> -RTS <args> < stdin`,
+the output checked against `expected/`. The executable is the one
+`BENCH_HC` built, with GHC's recipe (`-package-env -`, `-rtsopts`,
+`--make`; `BENCH_HC` should be named `ghc`). So another compiler's
+executable runs only if `BENCH_HC` is a GHC-flag-compatible wrapper
+whose executable takes and drops `+RTS ... -RTS` (or the prefix is a
+launcher that does). Without a stats file `init_s` is empty. A `vhc`
+build shape is not there yet.
+
+- `BENCH_HC` is the compiler used to build. A relative path with a `/`
+  is from the repo root. The runner stamps it and its version in the
+  `I` rows, and `bench-run` refuses a build made with another
+  `BENCH_HC` or `BENCH_HC_OPTS`.
+- `BENCH_RUN_PREFIX` is put before the executable in each run, not in
+  builds. It is `run_prefix` in the rows.
+- `bench-record` takes only GHC's build (`BENCH_HC` is `GHC`, the
+  prefix is empty): `expected/` is GHC's output.
+
+For S6 (Chez compile time on generated code, with and without `cp0`;
+H3):
+
+- GHC's side: `bench-step0` on group b gives per-module rows
+  in `$BENCH_OUT/step0/b.phases.tsv`: `PM group prog unit file phase
+  s`, with phase `Code generation` (the labels CorePrep, CoreToStg,
+  CodeGen and `systool:as`; D187 (6), "Step 0"). PM has label time
+  only: tool times (TT rows) and Uncovered are not per module. Total
+  label time per module is the sum of its PM rows. Files ending in `.dyn` are the `-dynamic-too` backend: leave
+  them out (D187 (5), D188 (3)). The tool is `tools/bench-step0.awk`.
+  Run it on the human's machine; the sandbox gives only relative
+  numbers.
+- Harness: `spikes/chez-pin/gen-program.ss LIBS FUNS DIR` writes a
+  synthetic program and one `module.ss` (`gen-program.ss 0 FUNS DIR`).
+  `spikes/chez-pin/threads.ss` compiles it in a loop (`run`, `prof`
+  modes, see its header). It runs with `optimize-level 3`,
+  `generate-inspector-information #f`, and sets `collect-trip-bytes`
+  from an argument. It has no `cp0` switch: S6 adds one. Method and numbers: `spikes/chez-pin/README.md`.
+- The profile (D182 (1), spec §10.7): threads compile 1.64x faster
+  than one thread, 4 processes 2x. The cause is the stop-the-world
+  collection of one shared nursery (GC is 54% of the 4-thread run, 31%
+  of the sequential one). Locks, caches and global state are not it.
+  So for a compile worker: processes, not threads (D39 stands), and
+  a bigger `collect-trip-bytes` helps a bit but does not close the gap.
+- Budgets: spec §2.2 "Phase budgets" (D188). Our Chez compile may take
+  at most half of GHC's Code generation without the `.dyn` files (H3),
+  inside Rem; assembly and link at most GHC's Link (H7). The cap is on
+  group B's sum (sandbox: 26.92 s at S* = 2), not per module or per
+  project. A run must pass D189's gate first (D189, to come in T05). M2 adds per-phase timers
+  and reports them. The backend gates start at M5; before that the
+  fractions are a guide. Over budget: stop and ask.
+
 ## Other benchmarks
 
 `make bench-check` (the Scheme-checker against Chez, H5) and
