@@ -1,10 +1,15 @@
 # Markdown report of bench-suite.sh's group files (bench/README.md "Report").
 # Use: awk [-v refdir=DIR] -f bench-report.awk GROUP.tsv...
 # Reads B, R and I rows (blank lines are skipped, other lines are an
-# error, and so is a file with no B or R row). BS (11 fields) and RS
-# (8 fields) rows, the single samples, are checked and skipped. With refdir, the same
-# file names are read from DIR for the ratios S (ref compile_s /
-# compile_s) and R (run_minus_init_s / ref's).
+# error, and so is a file with no B or R row). B has 9 fields, or 12
+# with hc_s cabal_s probe_s (D190). BS (11 or 14 fields) and RS (8
+# fields) rows, the single samples, are checked and skipped. With
+# refdir, the same file names are read from DIR for the ratios S (ref
+# time / time) and R (run_minus_init_s / ref's). The time: hc_s if it
+# is a number, else compile_s if not a cabal build (noop_s -), else
+# none: a cabal row from before D190 has S n/a. A group with cabal
+# builds also gets S_with_cabal (ref compile_s / compile_s, S before
+# D190), information.
 # A program with a B row and no R row is compile only (group c, smoke's
 # compile-only): it goes in a second table, "Compile only", with S and
 # no R. Its S goes in group c's S mean only.
@@ -26,13 +31,17 @@ function add(side, line, file, n,    f, nf, g, p) {
     if (nf == 5 && !((side, f[2], f[4]) in info)) info[side, f[2], f[4]] = f[5]
     return
   }
-  if ((f[1] == "BS" && nf == 11) || (f[1] == "RS" && nf == 8)) return
-  if ((f[1] == "B" || f[1] == "R") && nf == 9 && side == "n") rows[file] = 1
-  if (f[1] == "B" && nf == 9) {
+  if ((f[1] == "BS" && (nf == 11 || nf == 14)) || (f[1] == "RS" && nf == 8)) return
+  if (((f[1] == "B" && (nf == 9 || nf == 12)) || (f[1] == "R" && nf == 9)) && side == "n")
+    rows[file] = 1
+  if (f[1] == "B" && (nf == 9 || nf == 12)) {
     g = f[2]; p = f[3]
     bc[side, g, p] = f[4]; bcpu[side, g, p] = f[5]; brss[side, g, p] = f[6]
     noop[side, g, p] = f[7]
     plan[side, g, p] = f[8]; jn[side, g, p] = f[9]
+    hcs[side, g, p] = f[10]; cabs[side, g, p] = f[11]; prs[side, g, p] = f[12]
+    if (side == "n" && isnum(f[10])) hashc[g] = 1
+    if (side == "n" && f[7] != "-") hascab[g] = 1
     seen(side, g, p)
   } else if (f[1] == "R" && nf == 9) {
     g = f[2]; p = f[3]
@@ -54,6 +63,13 @@ function seen(side, g, p,    k) {
   if (!(g in gi)) { gi[g] = ++ng; gname[ng] = g }
   np[g]++
   pname[g, np[g]] = p
+}
+# stime SIDE G P: the time S uses (see the top), "" if none.
+function stime(side, g, p) {
+  if (isnum(hcs[side, g, p])) return hcs[side, g, p]
+  if (!((side, g, p) in bc)) return rc[side, g, p]
+  if (noop[side, g, p] == "-") return bc[side, g, p]
+  return ""
 }
 function base(path,    n, a) { n = split(path, a, "/"); return a[n] }
 # load FILE: reads the ref file; 0 if it can't be read.
@@ -116,18 +132,22 @@ END {
     for (j = 1; j <= np[g]; j++)
       if (("n", g, pname[g, j]) in hasr) nrun++; else nco++
     if (nrun > 0) {
-      print "| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s |" \
-        " init_s | run_minus_init_s | rss_kb |"
-      print "|---|---|---|---|---|---|---|---|---|---|"
+      # hc_s cabal_s probe_s only if the group has them.
+      printf "| prog | mode | compile_s | noop_s | plan_s | compile_jn_s | run_s |" \
+        " init_s | run_minus_init_s | rss_kb |%s\n", hashc[g] ? " hc_s | cabal_s | probe_s |" : ""
+      print "|---|---|---|---|---|---|---|---|---|---|" (hashc[g] ? "---|---|---|" : "")
       for (j = 1; j <= np[g]; j++) {
         p = pname[g, j]
         if (!(("n", g, p) in hasr)) continue
         c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
         m = mode["n", g, p]
-        printf "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", p,
+        printf "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", p,
           m == "" ? "-" : m, fs(c), fs(noop["n", g, p]), fs(plan["n", g, p]),
           fs(jn["n", g, p]), fs(run["n", g, p]), fs(init["n", g, p]),
           fs(rmi["n", g, p]), (rss["n", g, p] == "" ? "-" : rss["n", g, p])
+        if (hashc[g])
+          printf " %s | %s | %s |", fs(hcs["n", g, p]), fs(cabs["n", g, p]), fs(prs["n", g, p])
+        printf "\n"
       }
       print ""
     }
@@ -147,30 +167,39 @@ END {
     if (refdir == "") continue
     printf "Ratios of %s (ref %s):\n\n", g, refdir
     sides(g)
-    na = ""; miss = ""
+    na = ""; miss = ""; old = ""
     if (nrun > 0) {
-      print "| prog | mode | S | R | flag |"
-      print "|---|---|---|---|---|"
+      print "| prog | mode | S | R | flag |" (hascab[g] ? " S_with_cabal |" : "")
+      print "|---|---|---|---|---|" (hascab[g] ? "---|" : "")
       for (j = 1; j <= np[g]; j++) {
         p = pname[g, j]
         if (!(("n", g, p) in hasr)) continue
         m = mode["n", g, p]
         k = g SUBSEP p
         if (!(k in rk) || mode["r", g, p] != m) {
-          printf "| %s | %s | missing | missing |  |\n", p, m == "" ? "-" : m
+          printf "| %s | %s | missing | missing |  |%s\n", p, m == "" ? "-" : m,
+            hascab[g] ? " missing |" : ""
           miss = join(miss, g "/" p)
           continue
         }
         c = (("n", g, p) in bc) ? bc["n", g, p] : rc["n", g, p]
         rcv = (("r", g, p) in bc) ? bc["r", g, p] : rc["r", g, p]
-        s = ratio(rcv, c)
+        tn = stime("n", g, p); tr = stime("r", g, p)
+        s = ratio(tr, tn)
+        if (tn == "" || tr == "") old = join(old, g "/" p)
         r = ratio(rmi["n", g, p], rmi["r", g, p])
         flag = (r != "n/a" && r > 5) ? "R > 5" : ""
         if (flag != "" && (g == "a" || g == "b")) over = join(over, g "/" p)
         if (s == "n/a") na = join(na, g "/" p " (S)")
         if (r == "n/a") na = join(na, g "/" p " (R)")
         acc(g, "S", s); acc(g, "R", r)
-        printf "| %s | %s | %s | %s | %s |\n", p, m == "" ? "-" : m, f2(s), f2(r), flag
+        printf "| %s | %s | %s | %s | %s |", p, m == "" ? "-" : m, f2(s), f2(r), flag
+        if (hascab[g]) {
+          sw = ratio(rcv, c)
+          acc(g, "SW", sw)
+          printf " %s |", f2(sw)
+        }
+        printf "\n"
       }
       print ""
     }
@@ -203,6 +232,8 @@ END {
       split(k, kk, SUBSEP)
       if (kk[1] == g && !(k in nk)) miss = join(miss, g "/" kk[2])
     }
+    if (old != "")
+      printf "S n/a, cabal build without hc_s (file from before D190): %s\n\n", old
     if (na != "") printf "Left out of the means (n/a): %s\n\n", na
     if (miss != "") printf "Missing on one side, left out of the means: %s\n\n", miss
   }
@@ -213,6 +244,8 @@ END {
   if (cnt["b", "S"] > 0) {
     S = gmean("b", "S"); printf "- S (geometric mean over group b): %.2f\n", S
   } else print "- S: n/a (no group b ratios)"
+  if (hascab["b"] && cnt["b", "SW"] > 0)
+    printf "- S with cabal's own cost (before D190), information: %.2f\n", gmean("b", "SW")
   if (cnt["a", "S"] > 0)
     printf "- Group a S, fixed costs (H10), not in the target: %.2f\n", gmean("a", "S")
   if (cnt["c", "S"] > 0)

@@ -1,0 +1,36 @@
+### Step 0, group g
+
+GHC 9.14.1, hc_opts `-O1`, 3 rounds, 2 programs.
+
+% of the build's CPU:
+
+| Program | CPU s | Wall s | Parse | Rename+typecheck | Desugar | Simplifier | Other Core passes | Code generation | Link | Other (driver) | Uncovered |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| p | 0.800 | 0.960 | 2.0 | 12.5 | 0.0 | 25.0 | 4.4 | 11.4 | 25.1 | 0.6 | 19.6 |
+| q | 0.230 | 0.280 | 8.7 | 13.0 | 0.0 | 0.0 | 0.0 | 43.5 | 21.7 | 4.8 | 8.3 |
+| all, time-weighted | 1.030 | 1.240 | 3.9 | 12.6 | 0.0 | 19.4 | 3.4 | 18.5 | 24.4 | 1.6 | 17.1 |
+| all, mean of programs | 0.515 | 0.620 | 5.3 | 12.8 | 0.0 | 12.5 | 2.2 | 27.4 | 23.4 | 2.7 | 13.9 |
+
+Seconds:
+
+| Program | CPU s | Wall s | Parse | Rename+typecheck | Desugar | Simplifier | Other Core passes | Code generation | Link | Other (driver) | Uncovered |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| p | 0.800 | 0.960 | 0.020 | 0.100 | 0.000 | 0.200 | 0.035 | 0.091 | 0.201 | 0.005 | 0.157 |
+| q | 0.230 | 0.280 | 0.020 | 0.030 | 0.000 | 0.000 | 0.000 | 0.100 | 0.050 | 0.011 | 0.019 |
+| all (sum) | 1.030 | 1.240 | 0.040 | 0.130 | 0.000 | 0.200 | 0.035 | 0.191 | 0.251 | 0.016 | 0.176 |
+
+Units, % of the unit's labels:
+
+| Program | Unit | Labels s | Parse | Rename+typecheck | Desugar | Simplifier | Other Core passes | Code generation | Link | Other (driver) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| p | p-0.1/build | 0.351 | 4.3 | 28.5 | 0.0 | 57.0 | 10.0 | 0.0 | 0.0 | 1.4 |
+| p | p-0.1/x/p/build/p/p-tmp | 0.062 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 98.4 | 1.6 | 0.0 |
+
+Nested labels (in the rows above, not summed):
+
+| Label | Phase | Programs | s | % of CPU |
+|---|---|---|---|---|
+| ConsistencyCheck | Rename+typecheck | 2 | 0.053 | 5.1 |
+
+Medians per cell over 3 rounds, so a row need not add up to 100%.
+

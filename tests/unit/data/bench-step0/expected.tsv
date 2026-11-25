@@ -1,0 +1,13 @@
+TL	g	p	2	-	Main	Parser	585864	0.437
+TL	g	p	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1200	3.010
+TL	g	p	2	-	Main	Core plugin: x	64	0.002
+TL	g	p	2	-	Main	WriteIface	4096	0.120
+TL	g	p	2	-	Main	Check unit id p-0.1-inplace	10	0.001
+TL	g	p	2	-	Main	Simplify [expr]	300	0.050
+TL	g	p	2	-	Main	Parser [source]	7	0.009
+TL	g	p	2	-	Main	CorePrep [expr]	20	0.004
+TL	g	p	2	-	Main	CorePrep	9000	1.500
+TL	g	p	2	-	Main	systool:as	-16	0.300
+TL	g	p	2	u/x	non-module	initializing unit database	2389872	0.328
+TL	g	p	2	u/x	non-module	Chasing dependencies	70928	20.215
+TL	g	p	2	u/x	non-module	systool:linker	449080	1.624

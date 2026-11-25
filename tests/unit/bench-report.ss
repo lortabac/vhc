@@ -3,8 +3,8 @@
 ;;; the R > 5 flag, the target line and why it fails, n/a and missing, the
 ;;; hc lines and warnings, GROUP=all and the errors (missing group file or
 ;;; ref dir, a bad row in a new or ref file, PROGS), the BS and RS rows
-;;; (skipped), the compile-only table and its S with the small flag, and
-;;; the committed 2026-11-20 files (byte for byte, tests/unit/data/
+;;; (skipped), the compile-only table and its S with the small flag,
+;;; hc_s and S_with_cabal (D190), and the committed 2026-11-20 files (byte for byte, tests/unit/data/
 ;;; bench-report/ has the output of the report before P/S04.T02).
 ;;; Hand-written TSV files with known numbers.
 (import (chezscheme) (tests harness) (tests unit-util))
@@ -381,6 +381,85 @@
           (contains? out "| anna | slow | 1.00 | 1.00 |  |"))
   (check-equal! "2026-11-20 as ref: same as before T02"
                 (golden "2026-11-20-a-ref.out") (strip-ref out)))
+
+;;; cabal's own cost out of S (D190)
+
+;; A 12-field B row: hc_s cabal_s probe_s at the end.
+(define (b-row12 group prog compile noop hc cabal probe)
+  (tab-join (list "B" group prog compile "1.000" "1000" noop "0.100" "-" hc cabal probe)))
+;; A cabal program: its 12-field B row and its norm R row.
+(define (cab-rows group prog compile hc rmi)
+  (list (b-row12 group prog compile "0.500" hc
+                 (number->string (- (string->number compile) (string->number hc))) "0.100")
+        (r-row group prog "norm" compile rmi)))
+
+;; b1: S 4 (hc 4/1), S_with_cabal 3 (6/2); b2: S 2 (4/2), S_with_cabal
+;; 2 (6/3). S 2.83, S with cabal 2.45. R 1: target met.
+(reset!)
+(write-both! "b.tsv"
+             (append (cab-rows "b" "b1" "2.000" "1.000" "1.000")
+                     (cab-rows "b" "b2" "3.000" "2.000" "1.000"))
+             (append (cab-rows "b" "b1" "6.000" "4.000" "1.000")
+                     (cab-rows "b" "b2" "6.000" "4.000" "1.000")))
+(let-values ([(status out err) (report env-ref "b")])
+  (check-equal! "hc_s: status 0" 0 status)
+  (check! "hc_s: run table columns"
+          (contains? out (string-append "| rss_kb | hc_s | cabal_s | probe_s |\n"
+                                        "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")))
+  (check! "hc_s: b1 row"
+          (contains? out "| 5000 | 1.000 | 1.000 | 0.100 |\n"))
+  (check! "hc_s: ratio header" (contains? out "| prog | mode | S | R | flag | S_with_cabal |\n"))
+  (check! "hc_s: b1 S from hc_s" (contains? out "| b1 | norm | 4.00 | 1.00 |  | 3.00 |\n"))
+  (check! "hc_s: b2 S from hc_s" (contains? out "| b2 | norm | 2.00 | 1.00 |  | 2.00 |\n"))
+  (check! "hc_s: S line" (contains? out "- S (geometric mean over group b): 2.83\n"))
+  (check! "hc_s: S with cabal line"
+          (contains? out "- S with cabal's own cost (before D190), information: 2.45\n"))
+  (check! "hc_s: target from S" (contains? out "per program): met (S 2.83, R 1.00)")))
+
+;; b3 only on the new side: its missing row has the S_with_cabal cell.
+(write-rows! (string-append out-dir "/b.tsv")
+             (append (cab-rows "b" "b1" "2.000" "1.000" "1.000")
+                     (cab-rows "b" "b2" "3.000" "2.000" "1.000")
+                     (cab-rows "b" "b3" "3.000" "2.000" "1.000")))
+(let-values ([(status out err) (report env-ref "b")])
+  (check! "hc_s: missing row, 6 cells"
+          (contains? out "| b3 | norm | missing | missing |  | missing |\n")))
+(write-rows! (string-append out-dir "/b.tsv")
+             (append (cab-rows "b" "b1" "2.000" "1.000" "1.000")
+                     (cab-rows "b" "b2" "3.000" "2.000" "1.000")))
+
+;; A new row against a ref from before D190 (9 fields, a cabal build):
+;; S n/a with a note, S_with_cabal still there.
+(write-rows! (string-append ref-dir "/b.tsv")
+             (list (b-row "b" "b1" "6.000" "0.500" "0.100" "-")
+                   (r-row "b" "b1" "norm" "6.000" "1.000")))
+(let-values ([(status out err) (report env-ref "b")])
+  (check-equal! "old ref: status 0" 0 status)
+  (check! "old ref: no bad row" (not (contains? err "bad row")))
+  (check! "old ref: S n/a, S_with_cabal" (contains? out "| b1 | norm | n/a | 1.00 |  | 3.00 |\n"))
+  (check! "old ref: the note"
+          (contains? out "cabal build without hc_s (file from before D190): b/b1\n"))
+  (check! "old ref: no S" (contains? out "- S: n/a (no group b ratios)\n"))
+  (check! "old ref: S with cabal line"
+          (contains? out "- S with cabal's own cost (before D190), information: 3.00\n")))
+
+;; Not cabal builds: 12-field rows with - (and 14-field BS rows) give
+;; the same report as the 9-field ones.
+(define (dash12 row) (string-append row "\t-\t-\t-"))
+(define a9 (append (prog-rows "a" "a1" "1.000" "2.000") (prog-rows "a" "a2" "2.000" "8.000")))
+(define a9-ref (append (prog-rows "a" "a1" "2.000" "1.000") (prog-rows "a" "a2" "2.000" "1.000")))
+(define (to12 rows)
+  (map (lambda (r) (if (starts-with? r "B\t") (dash12 r) r)) rows))
+(reset!)
+(write-both! "a.tsv" a9 a9-ref)
+(define a9-out (let-values ([(status out err) (report env-ref "a")]) out))
+(write-both! "a.tsv"
+             (append (to12 a9) (list (dash12 (bs-row "a" "a1" "1"))))
+             (to12 a9-ref))
+(let-values ([(status out err) (report env-ref "a")])
+  (check-equal! "12 fields, not cabal: status 0" 0 status)
+  (check-equal! "12 fields, not cabal: same report" a9-out out)
+  (check! "12 fields, not cabal: no hc_s columns" (not (contains? out "hc_s"))))
 
 ;;; Compile only (group c, and smoke's compile-only program)
 

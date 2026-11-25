@@ -89,17 +89,18 @@
     (unless (= 0 status) (printf "build stderr:\n~a" err))
     (let* ([lines (split-lines out)]
            [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-      (check-equal! "build: one B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "build: one B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check-equal! "build: B smoke hello" '("B" "smoke" "hello") (list-head fields 3))
         (check! "build: compile_s > 0" (> (field-number fields 3) 0))
         (check! "build: cpu and rss are numbers"
                 (and (>= (field-number fields 4) 0) (> (field-number fields 5) 0)))
-        (check-equal! "build: no noop_s, plan_s, compile_jn_s" '("-" "-" "-")
+        (check-equal! "build: no noop_s, plan_s, compile_jn_s, hc_s, cabal_s, probe_s"
+                      '("-" "-" "-" "-" "-" "-")
                       (list-tail fields 6)))
       (check! "build: the executable"
               (file-exists? (string-append work "/build/smoke/hello/hello")))
-      (if (= 9 (length fields)) (list-ref fields 3) "none"))))
+      (if (= 12 (length fields)) (list-ref fields 3) "none"))))
 
 ;;; Run, in the measured mode (norm, the first args line)
 
@@ -174,7 +175,7 @@
                       (median-odd (map (lambda (f) (field-number f 7)) counted))
                       (field-number (car r) 8))))
     ;; One build round: B is that BS row.
-    (when (and (= 1 (length b)) (= 1 (length bs)) (= 11 (length (car bs))))
+    (when (and (= 1 (length b)) (= 1 (length bs)) (= 14 (length (car bs))))
       (let ([b (car b)] [bs (car bs)])
         (check! "samples: compile_s is BS wall"
                 (close? (field-number b 3) (field-number bs 4)))
@@ -506,7 +507,7 @@
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
     (check! "BENCH_JOBS: compile_jn_s > 0"
-            (and (= 9 (length fields)) (> (field-number fields 8) 0))))
+            (and (= 12 (length fields)) (> (field-number fields 8) 0))))
   (check! "BENCH_JOBS: I jobs"
           (contains? (slurp-or-empty (string-append work "/build/smoke/hello/build.tsv"))
                      "\tjobs\t2\n")))
@@ -526,15 +527,26 @@
   (unless (= 0 status) (printf "cabal build stderr:\n~a" err))
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-    (check-equal! "cabal build: one B row" 9 (length fields))
-    (when (= 9 (length fields))
+    (check-equal! "cabal build: one B row" 12 (length fields))
+    (when (= 12 (length fields))
       (let ([build-s (field-number fields 3)]
             [noop-s (field-number fields 6)]
-            [plan-s (field-number fields 7)])
+            [plan-s (field-number fields 7)]
+            [hc-s (field-number fields 9)]
+            [cabal-s (field-number fields 10)]
+            [probe-s (field-number fields 11)])
         (check! "cabal build: compile_s > 0" (> build-s 0))
         (check! "cabal build: noop_s and plan_s" (and (>= noop-s 0) (>= plan-s 0)))
         (check! "cabal build: noop_s < compile_s" (< noop-s build-s))
-        (check-equal! "cabal build: no compile_jn_s" "-" (list-ref fields 8)))))
+        (check-equal! "cabal build: no compile_jn_s" "-" (list-ref fields 8))
+        ;; D190: the compiler's part and cabal's own.
+        (check! "cabal build: hc_s > 0, cabal_s > 0" (and (> hc-s 0) (> cabal-s 0)))
+        (check! "cabal build: hc_s < compile_s" (< hc-s build-s))
+        (check! "cabal build: 0 <= probe_s <= hc_s" (and (>= probe-s 0) (<= probe-s hc-s))))))
+  (let ([roles (map (lambda (l) (car (split-tabs l)))
+                    (split-lines (slurp-or-empty (string-append cabal-build "/hc.log"))))])
+    (check! "cabal build: hc.log has make and pkg lines"
+            (and (member "make" roles) (member "pkg" roles) #t)))
   (check! "cabal build: the executable"
           (file-exists? (string-append cabal-build "/cabal-hello")))
   (check! "cabal build: dist" (file-directory? (string-append cabal-build "/dist")))
@@ -544,7 +556,11 @@
   (let ([tsv (slurp-or-empty (string-append cabal-build "/build.tsv"))])
     (check! "cabal build: I shape" (contains? tsv "\tshape\tcabal\n"))
     (check! "cabal build: I rts_way" (contains? tsv "\trts_way\trts_v\n"))
-    (check! "cabal build: I cabal_version" (contains? tsv "\tcabal_version\t")))
+    (check! "cabal build: I cabal_version" (contains? tsv "\tcabal_version\t"))
+    (check! "cabal build: I hc_pkg is a ghc-pkg"
+            (exists (lambda (f) (and (= 5 (length f)) (string=? "hc_pkg" (list-ref f 3))
+                                     (contains? (list-ref f 4) "/ghc-pkg")))
+                    (tagged tsv "I"))))
   (let ([ldd-out (string-append work "/ldd.txt")])
     (check! "cabal build: ldd runs"
             (= 0 (system (string-append "ldd " cabal-build "/cabal-hello > " ldd-out))))
@@ -621,7 +637,7 @@
   (unless (= 0 status) (printf "co build stderr:\n~a" err))
   (let* ([lines (split-lines out)]
          [fields (if (= 1 (length lines)) (split-tabs (car lines)) '())])
-    (check-equal! "co build: one B row" 9 (length fields))
+    (check-equal! "co build: one B row" 12 (length fields))
     (check! "co build: B row in smoke.tsv"
             (and (= 1 (length lines))
                  (starts-with? (car lines) "B\tsmoke\tcompile-only\t")
@@ -667,6 +683,120 @@
   (check-equal! "co report ref: status 0" 0 status)
   (unless (= 0 status) (printf "co report ref stderr:\n~a" err))
   (check! "co report ref: compile-only, S 1.00" (contains? out "| compile-only | 1.00 |")))
+
+;;; step0 on hello, compile-only, co-gen and cabal-hello: TL rows of
+;;; the main phases, nothing left in the program dirs or TMPDIR, the
+;;; normal build files as they were. The phase table: status 0 means
+;;; every real label is in tools/bench-phases.tsv.
+
+(define s0-tmp (string-append (current-directory) "/" work "/tmp"))
+(define s0-file (string-append out-dir "/step0/smoke.tsv"))
+(define s0-phases (string-append out-dir "/step0/smoke.phases.tsv"))
+(setup! (string-append "rm -rf " s0-tmp " && mkdir -p " s0-tmp))
+
+;; The TL labels of prog in tsv, and its units.
+(define (tl-of tsv prog)
+  (filter (lambda (f) (and (= 9 (length f)) (string=? prog (list-ref f 2)))) (tagged tsv "TL")))
+(define (tl-labels tsv prog) (map (lambda (f) (list-ref f 6)) (tl-of tsv prog)))
+;; The calls of role in prog's TT rows, 0 if none.
+(define (tt-calls tsv prog role)
+  (fold-left (lambda (acc f)
+               (if (and (= 9 (length f)) (string=? prog (list-ref f 2))
+                        (string=? role (list-ref f 4)))
+                   (+ acc (or (string->number (list-ref f 5)) 0))
+                   acc))
+             0 (tagged tsv "TT")))
+;; Field k (0-based) of prog's first row with tag as a number, #f if
+;; none. For TT rows, only those of role.
+(define (field-of tsv tag prog role k)
+  (let ([r (find (lambda (f) (and (> (length f) k) (string=? prog (list-ref f 2))
+                                  (or (not role) (string=? role (list-ref f 4)))))
+                 (tagged tsv tag))])
+    (and r (string->number (list-ref r k)))))
+(define (tl-units tsv prog)
+  (fold-left (lambda (acc f) (if (member (list-ref f 4) acc) acc (cons (list-ref f 4) acc)))
+             '() (tl-of tsv prog)))
+
+(let ([group-before (slurp-or-empty group-file)]
+      [hello-before (slurp-or-empty hello-file)]
+      [s0-progs '("hello" "compile-only" "co-gen" "cabal-hello")])
+  (let-values ([(status out err)
+                (bench-suite (string-append "TMPDIR=" s0-tmp)
+                             "step0 smoke 'hello compile-only co-gen cabal-hello'")])
+    (check-equal! "step0 smoke: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 smoke stderr:\n~a" err))
+    (check! "step0 smoke: the phase table has the 4 programs"
+            (for-all (lambda (p) (contains? out (string-append "\n| " p " | "))) s0-progs))
+    (check-equal! "step0 smoke: cabal-hello has 2 rows in the unit table" 2
+                  (length (filter (lambda (l) (starts-with? l "| cabal-hello | cabal-hello-0.1/"))
+                                  (split-lines out))))
+    (let* ([pp (tagged (slurp-or-empty s0-phases) "PP")]
+           [unc (find (lambda (f) (and (= 6 (length f)) (string=? "hello" (list-ref f 2))
+                                       (string=? "Uncovered" (list-ref f 3))))
+                      pp)])
+      (check! "step0 smoke: smoke.phases.tsv exists" (file-exists? s0-phases))
+      (check! "step0 smoke: hello's Uncovered >= -0.02 s (nothing counted twice)"
+              (and unc (>= (string->number (list-ref unc 4)) -0.02)))
+      (unless (and unc (>= (string->number (list-ref unc 4)) -0.02))
+        (printf "step0 smoke phase table:\n~a" out)))
+    (let ([tsv (slurp-or-empty s0-file)])
+      (for-each
+       (lambda (p)
+         (for-each
+          (lambda (l)
+            (check! (string-append "step0 smoke: " p " has " l)
+                    (and (member l (tl-labels tsv p)) #t)))
+          '("Parser" "Renamer/typechecker" "Desugar" "Simplifier" "CodeGen")))
+       s0-progs)
+      (for-each
+       (lambda (p)
+         (check! (string-append "step0 smoke: " p " has systool:linker")
+                 (and (member "systool:linker" (tl-labels tsv p)) #t)))
+       '("hello" "cabal-hello"))
+      (check-equal! "step0 smoke: cabal-hello has 2 units" 2
+                    (length (tl-units tsv "cabal-hello")))
+      (check-equal! "step0 smoke: hello's unit is -" '("-") (tl-units tsv "hello"))
+      (check! "step0 smoke: hello has as" (>= (tt-calls tsv "hello" "as") 1))
+      (check-equal! "step0 smoke: hello has one ld" 1 (tt-calls tsv "hello" "ld"))
+      (check-equal! "step0 smoke: cabal-hello has one ar" 1 (tt-calls tsv "cabal-hello" "ar"))
+      (check-equal! "step0 smoke: cabal-hello has one ld" 1 (tt-calls tsv "cabal-hello" "ld"))
+      (check! "step0 smoke: hello has link-cc" (>= (tt-calls tsv "hello" "link-cc") 1))
+      (check-equal! "step0 smoke: cabal-hello has no cc (cabal's ghc -c probes are other)" 0
+                    (tt-calls tsv "cabal-hello" "cc"))
+      (let ([ld-user (field-of tsv "TT" "hello" "ld" 7)] [tb-user (field-of tsv "TB" "hello" #f 5)])
+        (check! "step0 smoke: hello's ld user_s >= 0.05 and <= TB user"
+                (and ld-user tb-user (>= ld-user 0.05) (<= ld-user tb-user))))
+      (unless (and (>= (tt-calls tsv "hello" "as") 1) (= 1 (tt-calls tsv "cabal-hello" "ld"))
+                   (= 0 (tt-calls tsv "cabal-hello" "cc")))
+        (printf "step0 smoke TT rows:\n~s\n" (tagged tsv "TT"))))
+    (check! "step0 smoke: fixture dirs as they were"
+            (and (= 0 (system (string-append "diff -r " original " " hello)))
+                 (= 0 (system (string-append "diff -r " co-fixture " " co-dir)))
+                 (= 0 (system (string-append "diff -r bench/smoke/cabal-hello " cabal-hello)))))
+    (check-equal! "step0 smoke: co-gen dir as it was" "SOURCE\ncompile-only\ngen.sh\n"
+                  (listing co-gen))
+    (let-values ([(st found e) (run-capture (string-append "find bench " work
+                                                           "/root -name '*.dump-*'"))])
+      (check-equal! "step0 smoke: no dump files in bench or the program dirs" "" found))
+    (check-equal! "step0 smoke: TMPDIR left empty" "" (listing s0-tmp))
+    (check! "step0 smoke: smoke.tsv as it was"
+            (and (not (string=? "" group-before))
+                 (string=? group-before (slurp-or-empty group-file))))
+    (check! "step0 smoke: hello's program file as it was"
+            (and (not (string=? "" hello-before))
+                 (string=? hello-before (slurp-or-empty hello-file))))))
+
+;; The step0 executable works.
+(let-values ([(status out err)
+              (run-capture (string-append "timeout 60 " work "/build/step0/smoke/hello/hello 1000 < "
+                                          hello "/stdin"))])
+  (check-equal! "step0 smoke: hello's step0 exe: status 0" 0 status)
+  (check-equal! "step0 smoke: hello's step0 exe: stdout"
+                (slurp (string-append hello "/expected/norm/stdout")) out))
+
+(let-values ([(status out err) (bench-suite "" "run smoke hello")])
+  (check-equal! "step0 smoke, then run: status 0" 0 status)
+  (check! "step0 smoke, then run: ok" (contains? err "smoke/hello: ok")))
 
 ;;; A group b project: hb, with upstream foo-1.0 (a library of ours in
 ;;; a tarball in the cache) in packages:. Build, record, run, and

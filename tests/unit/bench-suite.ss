@@ -93,7 +93,7 @@
    (let-values ([(status out err)
                  (bench-suite "" (string-append "build " group))])
      (check-equal! (string-append "reserved " group ": status 2") 2 status)))
- '("out" "cabal" "obj" "results" "nofib" "import"))
+ '("out" "cabal" "obj" "results" "nofib" "import" "step0"))
 
 (let-values ([(status out err) (bench-suite "" "list nofib")])
   (check-equal! "list nofib: status 2" 2 status)
@@ -150,20 +150,19 @@
               (bench-suite (string-append root " LC_ALL=en_US.UTF-8") "list order")])
   (check-equal! "order: C order, entries skipped" "a-b\na_b\np10\np2\n" out))
 
-;;; Verbs not done yet
+;;; step0 refusals. BENCH_TIMINGS is gone: the runner ignores it.
 
-(for-each
- (lambda (verb)
-   (let-values ([(status out err) (bench-suite root (string-append verb " group"))])
-     (check-equal! (string-append verb " group: status 2") 2 status)
-     (check! (string-append verb " group: not implemented")
-             (contains? err "not implemented yet"))))
- '("step0"))
+(let-values ([(status out err) (bench-suite "BENCH_HC=/bin/true" "step0 none")])
+  (check-equal! "step0, BENCH_HC not GHC: status 2" 2 status)
+  (check! "step0, BENCH_HC not GHC: message"
+          (contains? err "step0: BENCH_HC (/bin/true) is not GHC")))
 
-;; BENCH_TIMINGS is for step 0 (S05), even with no programs.
+(let-values ([(status out err) (bench-suite "" "step0 step0")])
+  (check-equal! "step0 step0: status 2" 2 status)
+  (check! "step0 step0: message" (contains? err "step0 is not a group name")))
+
 (let-values ([(status out err) (bench-suite "BENCH_TIMINGS=1" "build none")])
-  (check-equal! "BENCH_TIMINGS=1: status 2" 2 status)
-  (check! "BENCH_TIMINGS=1: says S05" (contains? err "BENCH_TIMINGS: S05")))
+  (check-equal! "BENCH_TIMINGS=1: status 0" 0 status))
 
 ;; GROUP=all is for report only.
 (for-each
@@ -217,6 +216,15 @@
 ;; STUB_FETCH=none. The deps step logs if upstream/foo-1.0 is there.
 ;; STUB_ONLINE=update: the online deps step fails until an update ran
 ;; (update touches work/updated); fail: it always fails; sleep: it hangs.
+;; A build with -ddump-timings in its args writes dumps in cabal's
+;; layout under the build dir: a lib and an exe component. STUB_DUMP=orphan:
+;; also one outside them.
+;; STUB_TOOLS: each call logs `command -v gcc` in cabal-tools.log, and a
+;; build runs gcc -c (a probe of cabal's: not GHC's) and ar.
+;; STUB_HC: a build sleeps 0.2 s itself, then runs the --with-compiler
+;; hc: --numeric-version, @x.rsp (two at once with STUB_PAR), and the
+;; ghc-pkg next to it, if there. Without STUB_HC a build makes one cheap
+;; call, hc --numeric-version, unless STUB_NOHC (the shim bypassed).
 (define cabal-log (string-append work "/cabal.log"))
 (define stub (string-append (current-directory) "/" work "/stub-cabal"))
 (define abs-work (string-append (current-directory) "/" work))
@@ -231,15 +239,19 @@
      (string-append
       "#!/bin/sh\n"
       "echo \"$CABAL_DIR ${CABAL_CONFIG-unset} $*\" >> " abs-work "/cabal.log\n"
-      "deps= offline= dry= bd=\n"
+      "deps= offline= dry= bd= dump= hc=\n"
       "for a; do\n"
       "  case $a in\n"
       "    --only-dependencies) deps=1 ;;\n"
       "    --offline) offline=1 ;;\n"
       "    --dry-run) dry=1 ;;\n"
       "    --builddir=*) bd=${a#--builddir=} ;;\n"
+      "    --with-compiler=*) hc=${a#--with-compiler=} ;;\n"
+      "    *-ddump-timings*) dump=1 ;;\n"
       "  esac\n"
       "done\n"
+      "[ -z \"${STUB_TOOLS-}\" ] ||\n"
+      "  echo \"$1 deps=$deps gcc=$(command -v gcc)\" >> " abs-work "/cabal-tools.log\n"
       "case $1 in\n"
       "  list-bin)\n"
       "    if [ -n \"${STUB_OUTSIDE-}\" ]; then echo /bin/true\n"
@@ -261,9 +273,35 @@
       "      fi\n"
       "    elif [ -z \"$dry\" ]; then\n"
       "      mkdir -p \"$bd/x\" && cp /bin/true \"$bd/x/exe\" || exit 1\n"
+      "      [ -z \"${STUB_TOOLS-}\" ] || { gcc -c y.c -o y.o && ar -r libx.a y.o; } || exit 1\n"
+      "      if [ -z \"${STUB_HC-}\" ]; then\n"
+      "        [ -n \"${STUB_NOHC-}\" ] || \"$hc\" --numeric-version > /dev/null || exit 1\n"
+      "      else\n"
+      "        sleep 0.2\n"
+      "        \"$hc\" --numeric-version > /dev/null || exit 1\n"
+      "        if [ -n \"${STUB_PAR-}\" ]; then\n"
+      "          \"$hc\" @x.rsp & \"$hc\" @x.rsp & wait\n"
+      "        else\n"
+      "          \"$hc\" @x.rsp || exit 1\n"
+      "        fi\n"
+      "        p=$(dirname \"$hc\")/ghc-pkg\n"
+      "        [ ! -x \"$p\" ] || \"$p\" || exit 1\n"
+      "      fi\n"
       "      [ -z \"${STUB_GROW-}\" ] || mkdir -p \"$CABAL_DIR/store/ghc-x/new$$\"\n"
       "      [ -z \"${STUB_DB-}\" ] ||\n"
       "        mkdir -p \"$CABAL_DIR/store/ghc-x/package.db\" \"$CABAL_DIR/store/ghc-x/incoming\"\n"
+      "      if [ -n \"$dump\" ]; then\n"
+      "        u=$bd/build/x86_64-linux/ghc-9.14.1/p-0.1\n"
+      "        e=$u/x/p/build/p/p-tmp\n"
+      "        mkdir -p \"$u/build/src\" \"$e/app\" || exit 1\n"
+      "        echo 'Chasing dependencies: alloc=1 time=0.100'"
+      " > \"$u/build/non-module.dump-timings\"\n"
+      "        echo 'Parser [Lib]: alloc=1 time=0.200' > \"$u/build/src/Lib.dump-timings\"\n"
+      "        echo 'systool:as: alloc=1 time=0.300' > \"$e/non-module.dump-timings\"\n"
+      "        echo 'Parser [Main]: alloc=1 time=0.400' > \"$e/app/Main.dump-timings\"\n"
+      "        [ \"${STUB_DUMP-}\" != orphan ] ||\n"
+      "          echo 'Parser [X]: alloc=1 time=0.500' > \"$bd/x.dump-timings\"\n"
+      "      fi\n"
       "    fi ;;\n"
       "  update) : > " abs-work "/updated ;;\n"
       "  fetch)\n"
@@ -374,14 +412,16 @@
   (check! "offline fetch cabal: cabal not run" (not (file-exists? cabal-log))))
 
 ;; build, one round: the deps step, the dry run, the build, the no-op.
+;; Each cabal call gets the hc shim (D190), whose real is BENCH_HC.
 (define stub-build (string-append abs-work "/build/cabal-group/p"))
+(define stub-shim (string-append abs-work "/build/cabal-group/.hc/ghc"))
 (let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1" "build cabal-group")])
   (unless (no-setup? err)
     (check-equal! "build cabal stub: status 0" 0 status)
     (unless (= 0 status) (printf "build cabal stub stderr:\n~a" err))
     (let ([fields (b-fields out)])
-      (check-equal! "build cabal stub: a B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "build cabal stub: a B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check! "build cabal stub: noop_s and plan_s are numbers"
                 (and (number? (string->number (list-ref fields 6)))
                      (number? (string->number (list-ref fields 7)))))
@@ -392,10 +432,19 @@
               (for-all (lambda (b) (contains? b " --offline ")) builds))
       (check! "build cabal stub: compiler and build dir"
               (for-all (lambda (b)
-                         (and (contains? b " --with-compiler=/bin/true ")
+                         (and (contains? b (string-append " --with-compiler=" stub-shim " "))
                               (contains? b (string-append " --builddir=" stub-build
                                                           "/dist "))))
                        builds))
+      (check-equal! "build cabal stub: list-bin too" 1 (length (cabal-calls "list-bin")))
+      (let ([calls (append builds (cabal-calls "list-bin"))])
+        (check! "build cabal stub: the shim in every call"
+                (and (= 5 (length calls))
+                     (for-all (lambda (l)
+                                (contains? l (string-append " --with-compiler=" stub-shim " ")))
+                              calls))))
+      (check! "build cabal stub: the shim's real is BENCH_HC"
+              (contains? (slurp-or-empty stub-shim) "real='/bin/true'"))
       ;; The deps step targets all, so local libs are left out.
       (let ([deps (filter (lambda (b) (contains? b " --only-dependencies ")) builds)])
         (check-equal! "build cabal stub: one deps step" 1 (length deps))
@@ -423,7 +472,7 @@
     (check-equal! "cabal BENCH_JOBS: status 0" 0 status)
     (let ([fields (b-fields out)])
       (check! "cabal BENCH_JOBS: compile_jn_s is a number"
-              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+              (and (= 12 (length fields)) (number? (string->number (list-ref fields 8))))))
     (check! "cabal BENCH_JOBS: a -j2 build"
             (exists (lambda (b) (contains? b " -j2 --ghc-options=-j2 "))
                     (timed-builds)))))
@@ -551,12 +600,23 @@
   (check-equal! "R medians" "0.600\t0.250\t0.450\t7500\n" out))
 
 (let-values ([(status out err)
-              (rows "B" "3.0 1.0 0.5 900 0.2 1 2\\n1.0 0.2 0.1 10000 0.4 3 4\\n")])
-  (check-equal! "B medians" "2.000\t0.900\t5450\t0.300\t2.000\t3.000\n" out))
+              (rows "B" "3.0 1.0 0.5 900 0.2 1 2 1 2 0.5\\n1.0 0.2 0.1 10000 0.4 3 4 1 0 0.5\\n")])
+  (check-equal! "B medians" "2.000\t0.900\t5450\t0.300\t2.000\t3.000\t1.000\t1.000\t0.500\n"
+                out))
 
 (let-values ([(status out err)
-              (rows "B" "3.0 1.0 0.5 900 - 1 -\\n1.0 0.2 0.1 10000 0.4 3 -\\n")])
-  (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\n" out))
+              (rows "B" "3.0 1.0 0.5 900 - 1 - - - -\\n1.0 0.2 0.1 10000 0.4 3 - - - -\\n")])
+  (check-equal! "B medians with -" "2.000\t0.900\t5450\t-\t2.000\t-\t-\t-\t-\n" out))
+
+;; hc, cabal and probe: each a median of the rounds' values. Rounds
+;; (wall, hc, cabal): (3, 1, 2), (1, 0.8, 0.2), (2, 1.9, 0.1). cabal_s
+;; is 0.2, not compile_s - hc_s (2 - 1).
+(let-values ([(status out err)
+              (rows "B" (string-append "3.0 1.0 0.5 900 0.2 1 - 1 2 0.5\\n"
+                                       "1.0 0.2 0.1 10000 0.4 3 - 0.8 0.2 0.1\\n"
+                                       "2.0 0.3 0.1 5000 0.3 2 - 1.9 0.1 0.3\\n"))])
+  (check-equal! "B medians of hc, cabal, probe"
+                "2.000\t0.400\t5000\t0.300\t2.000\t-\t1.000\t0.200\t0.300\n" out))
 
 ;;; The single samples: BS rows and build_affinity (stub cabal)
 
@@ -573,18 +633,18 @@
               (stub-run "BENCH_BUILD_RUNS=3 BENCH_JOBS=2" "build cabal-group")])
   (unless (no-setup? err)
     (check-equal! "BS: status 0" 0 status)
-    (check-equal! "BS: one B row on stdout" 9 (length (b-fields out)))
+    (check-equal! "BS: one B row on stdout" 12 (length (b-fields out)))
     (let* ([tsv (slurp-or-empty (string-append stub-build "/build.tsv"))]
            [bs-rows (tagged tsv "BS")]
            [b (tagged tsv "B")])
       (check-equal! "BS: three rows" 3 (length bs-rows))
-      (check! "BS: 11 fields each" (for-all (lambda (f) (= 11 (length f))) bs-rows))
+      (check! "BS: 14 fields each" (for-all (lambda (f) (= 14 (length f))) bs-rows))
       (check-equal! "BS: group, prog, i"
                     '(("BS" "cabal-group" "p" "1") ("BS" "cabal-group" "p" "2")
                       ("BS" "cabal-group" "p" "3"))
                     (map (lambda (f) (list-head f 4)) bs-rows))
       (when (and (= 1 (length b)) (= 3 (length bs-rows))
-                 (for-all (lambda (f) (= 11 (length f))) bs-rows))
+                 (for-all (lambda (f) (= 14 (length f))) bs-rows))
         (let-values ([(st medians e)
                       (rows "B" (join-with (map (lambda (f) (join-with (list-tail f 4) " "))
                                                 bs-rows)
@@ -611,6 +671,166 @@
               (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
                          "\tbuild_affinity\t0\n")))))
 
+;;; cabal's own cost (D190): the hc shims, hc_s, cabal_s, probe_s
+
+;; A fake compiler: --numeric-version prints 9.9 after 0.1 s; --make
+;; and @file take 0.3 s, and with STUB_NEST also run $STUB_WRAP
+;; --numeric-version (that never nests: no loop). ghc-pkg takes 0.1 s.
+(define hc-bin (string-append abs-work "/stub-bin"))
+(define hc-fake (string-append hc-bin "/ghc"))
+(define (put-exe! path text)
+  (call-with-output-file path (lambda (p) (put-string p text)) 'replace)
+  (setup! (string-append "chmod +x " path)))
+(setup! (string-append "mkdir -p " hc-bin))
+(put-exe! hc-fake
+          (string-append
+           "#!/bin/sh\n"
+           "case $1 in\n"
+           "  --numeric-version) sleep 0.1; echo 9.9 ;;\n"
+           "  --make|@*)\n"
+           "    sleep 0.3\n"
+           "    [ -z \"${STUB_NEST-}\" ] || \"$STUB_WRAP\" --numeric-version > /dev/null ;;\n"
+           "esac\n"
+           "exit 0\n"))
+(put-exe! (string-append hc-bin "/ghc-pkg") "#!/bin/sh\nsleep 0.1\n")
+
+;; Runs build cabal-group, one round, with the fake compiler and STUB_HC.
+(define (hc-run env)
+  (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_HC=1 BENCH_HC=" hc-fake " " env)
+            "build cabal-group"))
+
+;; hc_s cabal_s probe_s of a B row as numbers (#f if not).
+(define (hc-cols fields)
+  (if (= 12 (length fields))
+      (map string->number (list-tail fields 9))
+      '(#f #f #f)))
+(define (in? v lo hi) (and v (<= lo v) (<= v hi)))
+
+;; Logged: --numeric-version 0.1 (probe), @x.rsp 0.3 (make), ghc-pkg
+;; 0.1 (pkg); the stub's own 0.2 s is cabal's.
+(let-values ([(status out err) (hc-run "")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim: status 0" 0 status)
+    (unless (= 0 status) (printf "hc shim stderr:\n~a" err))
+    (let* ([fields (b-fields out)]
+           [c (and (= 12 (length fields)) (string->number (list-ref fields 3)))])
+      (apply
+       (lambda (hc cabal probe)
+         (check! "hc shim: hc_s in [0.5, 0.75]" (in? hc 0.5 0.75))
+         (check! "hc shim: probe_s in [0.2, 0.35]" (in? probe 0.2 0.35))
+         (check! "hc shim: cabal_s >= 0.15" (in? cabal 0.15 1e9))
+         (check! "hc shim: compile_s = hc_s + cabal_s"
+                 (and c hc cabal (<= (abs (- c hc cabal)) 0.02))))
+       (hc-cols fields)))
+    (let ([log (slurp-or-empty (string-append stub-build "/hc.log"))])
+      (check-equal! "hc shim: hc.log roles" '("probe" "make" "pkg")
+                    (map (lambda (l) (car (split-tabs l))) (split-lines log))))
+    (check! "hc shim: I hc_pkg"
+            (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
+                       (string-append "\thc_pkg\t" hc-bin "/ghc-pkg\n")))))
+
+;; A nested call (the compiler runs the shim) is not counted again.
+(let-values ([(status out err) (hc-run (string-append "STUB_NEST=1 STUB_WRAP=" stub-shim))])
+  (unless (no-setup? err)
+    (check-equal! "hc nested: status 0" 0 status)
+    (apply (lambda (hc cabal probe)
+             (check! "hc nested: hc_s in [0.5, 0.75]" (in? hc 0.5 0.75))
+             (check! "hc nested: probe_s in [0.2, 0.35]" (in? probe 0.2 0.35)))
+           (hc-cols (b-fields out)))))
+
+;; Two compiler calls at once: the program fails.
+(let-values ([(status out err) (hc-run "STUB_PAR=1")])
+  (unless (no-setup? err)
+    (check-equal! "hc overlap: status 1" 1 status)
+    (check! "hc overlap: says so"
+            (and (contains? err "overlap") (contains? err "hc.log")))))
+
+;; The caller's VHC_HC_IN and VHC_HC_LOG are dropped.
+(define hc-x (string-append abs-work "/hc-x.log"))
+(setup! (string-append "rm -f " hc-x))
+(let-values ([(status out err) (hc-run (string-append "VHC_HC_IN=1 VHC_HC_LOG=" hc-x))])
+  (unless (no-setup? err)
+    (check-equal! "hc env: status 0" 0 status)
+    (check! "hc env: hc_s > 0" (in? (car (hc-cols (b-fields out))) 0.01 1e9))
+    (check! "hc env: the caller's log not written" (not (file-exists? hc-x)))))
+
+;; A BENCH_HC that is a shim (a copy, outside .hc; its real is the fake
+;; compiler, so no loop) is refused.
+(define hc-copy (string-append abs-work "/stub-copy/ghc"))
+;; A shim from .hc as BENCH_HC: refused before .hc is made again (by the
+;; marker grep, before the .hc dir check). Short timeouts: without the
+;; refusal the shim's real would be itself.
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_TIMEOUT=10"
+                                       " BENCH_FETCH_TIMEOUT=10 BENCH_HC=" stub-shim)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim in .hc as BENCH_HC: status 2" 2 status)
+    (check! "hc shim in .hc as BENCH_HC: says so"
+            (contains? err (string-append "build: " stub-shim " is an hc wrapper")))))
+(setup! (string-append "mkdir -p " abs-work "/stub-copy && cp " stub-shim " " hc-copy))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_HC=" hc-copy)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc shim as BENCH_HC: status 2" 2 status)
+    (check! "hc shim as BENCH_HC: says so" (contains? err "hc wrapper"))))
+;; The same for step0 and run: refused right after the setup. The
+;; copy's real is the fake compiler, so even without the refusal no
+;; loop.
+(for-each
+ (lambda (verb)
+   (let-values ([(status out err)
+                 (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_TIMEOUT=10 BENCH_FETCH_TIMEOUT=10"
+                                          " BENCH_HC=" hc-copy " GHC=" hc-copy)
+                           (string-append verb " cabal-group"))])
+     (unless (no-setup? err)
+       (check-equal! (string-append "hc shim as BENCH_HC, " verb ": status 2") 2 status)
+       (check! (string-append "hc shim as BENCH_HC, " verb ": says so")
+               (contains? err (string-append verb ": " hc-copy " is an hc wrapper"))))))
+ '("step0" "run"))
+
+;; No compiler call logged (the shim bypassed): the program fails.
+(let-values ([(status out err) (stub-run "BENCH_BUILD_RUNS=1 STUB_NOHC=1" "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc log empty: status 1" 1 status)
+    (check! "hc log empty: says so" (contains? err "no compiler call in"))))
+
+;; A ' in BENCH_HC's path is refused (the shim quotes it).
+(define hc-quote-dir (string-append abs-work "/stub-q'x"))
+(setup! (string-append "rm -rf \"" hc-quote-dir "\" && mkdir -p \"" hc-quote-dir
+                       "\" && cp " hc-fake " \"" hc-quote-dir "/ghc\""))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 BENCH_HC=\"" hc-quote-dir "/ghc\"")
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc quote: status 2" 2 status)
+    (check! "hc quote: says so" (contains? err "build: a ' in "))))
+
+;; cabal's guess near the compiler: the canonical dir first. stub-bin2/ghc
+;; links to stub-real/ghc-9.9: stub-real/ghc-pkg-9.9 wins over
+;; stub-bin2/ghc-pkg.
+(define hc-real (string-append abs-work "/stub-real"))
+(define hc-bin2 (string-append abs-work "/stub-bin2"))
+(setup! (string-append "rm -rf " hc-real " " hc-bin2 " && mkdir -p " hc-real " " hc-bin2
+                       " && cp " hc-fake " " hc-real "/ghc-9.9"
+                       " && ln -s " hc-real "/ghc-9.9 " hc-bin2 "/ghc"))
+(put-exe! (string-append hc-real "/ghc-pkg-9.9") "#!/bin/sh\nsleep 0.1\n")
+(put-exe! (string-append hc-bin2 "/ghc-pkg") "#!/bin/sh\nsleep 0.1\n")
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_HC=1 BENCH_HC=" hc-bin2 "/ghc")
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "hc guess: status 0" 0 status)
+    (check! "hc guess: ghc-pkg from the canonical dir"
+            (contains? (slurp-or-empty (string-append abs-work "/build/cabal-group/.hc/ghc-pkg"))
+                       (string-append "real='" hc-real "/ghc-pkg-9.9'")))
+    (check! "hc guess: the ghc shim's real is BENCH_HC"
+            (contains? (slurp-or-empty stub-shim) (string-append "real='" hc-bin2 "/ghc'")))
+    (check! "hc guess: I hc_pkg"
+            (contains? (slurp-or-empty (string-append stub-build "/build.tsv"))
+                       (string-append "\thc_pkg\t" hc-real "/ghc-pkg-9.9\n")))))
+
 ;;; Settings are checked before the empty-group exit
 
 (for-each
@@ -627,6 +847,10 @@
   (check-equal! "make bench-build GROUP=none: status 0" 0 status)
   (check! "make bench-build GROUP=none: says no programs"
           (contains? err "no programs")))
+
+(let-values ([(status out err) (make "bench-step0 GROUP=none")])
+  (check-equal! "make bench-step0 GROUP=none: status 0" 0 status)
+  (check! "make bench-step0 GROUP=none: says no programs" (contains? err "no programs")))
 
 (let-values ([(status out err) (make "bench-run")])
   (check! "make bench-run without GROUP: fails" (not (= 0 status)))
@@ -704,7 +928,7 @@
   (unless (no-setup? err)
     (check-equal! "b build: status 0" 0 status)
     (unless (= 0 status) (printf "b build stderr:\n~a" err))
-    (check-equal! "b build: a B row" 9 (length (b-fields out)))
+    (check-equal! "b build: a B row" 12 (length (b-fields out)))
     (let ([tsv (slurp-or-empty (string-append work "/build/b/ok/build.tsv"))])
       (check! "b build: I index_state" (contains? tsv (string-append "\tindex_state\t" bs "\n")))
       (check! "b build: I freeze_index_state"
@@ -965,13 +1189,85 @@
 (define co-build (string-append abs-work "/co-build"))
 (define co-out (string-append work "/co-out"))
 (define hc-log (string-append work "/hc.log"))
-(define hc-stub (string-append abs-work "/stub-hc"))
+(define hc-stub (string-append abs-work "/stub/ghc"))
 (define co-env
   (string-append "BENCH_ROOT=" co " BENCH_BUILD_DIR=" co-build " BENCH_OUT=" co-out
                  " BENCH_HC=" hc-stub " GHC=" hc-stub " BENCH_BUILD_RUNS=1"))
+;; With -ddump-timings and -outputdir D, the stub writes D/Main and
+;; D/non-module dumps, and a probe dump in $TMPDIR (as cabal's configure
+;; probe does). Root Bad.hs: also a dump with a bad line 2. Root
+;; Leak.hs: also a dump in its cwd. Root Fail.hs: then exit 1. Root
+;; Slow.hs: then sleep 3 s. It is named ghc: the tool wrapper counts
+;; only the tool calls of a parent named ghc*. STUB_TOOLS=1 (with -outputdir
+;; D): it first runs gcc and ld as GHC would (cc; as from D/a.rsp; link;
+;; merge from D/b.rsp; cpp; a cc with -o in $TMPDIR; a link-time stub
+;; in $TMPDIR/ghc1_2; cabal's probe right in $TMPDIR; a plain ld -o;
+;; TH's .so link, gcc -shared), logs `command -v gcc` and each status in
+;; hc-tools.log, and fails if one failed. Its dump has systool:linker.
+;; STUB_TOOLS=log: it writes fixed lines into $VHC_STEP0_LOG instead (one
+;; with decimal commas); badlog: a bad line; linker: no tool call, but
+;; systool:linker in the dump; shared: only the .so link, and
+;; systool:linker; mystery: a label the table doesn't know.
+(define hc-tools-log (string-append abs-work "/hc-tools.log"))
 (put! hc-stub
-      (string-append "#!/bin/sh\necho \"$PWD|$*\" >> " abs-work "/hc.log\n"
-                     "[ \"$1\" != --numeric-version ] || echo 9.14.1\nexit 0\n"))
+      (string-append
+       "#!/bin/sh\necho \"$PWD|$*\" >> " abs-work "/hc.log\n"
+       "[ \"$1\" != --numeric-version ] || echo 9.14.1\n"
+       "dump= od= root= prev=\n"
+       "for a; do\n"
+       "  case $prev in -outputdir) od=$a ;; --make) root=$a ;; esac\n"
+       "  [ \"$a\" != -ddump-timings ] || dump=1\n"
+       "  prev=$a\n"
+       "done\n"
+       "tl=" hc-tools-log "\n"
+       "t() { \"$@\"; s=$?; echo \"status $s\" >> \"$tl\"; [ $s -eq 0 ] || bad=1; }\n"
+       "case ${od:+${STUB_TOOLS-}} in\n"
+       "  1)\n"
+       "    echo \"gcc=$(command -v gcc)\" >> \"$tl\"\n"
+       "    mkdir -p \"$od\" || exit 1\n"
+       "    printf '\"-x\"\\n\"assembler\"\\n\"-c\"\\n\"x.s\"\\n' > \"$od/a.rsp\"\n"
+       "    printf '\"-r\"\\n\"-o\"\\n\"m.o\"\\n\"x.o\"\\n' > \"$od/b.rsp\"\n"
+       "    bad=0\n"
+       "    t gcc -c 'a b.c' -o x.o\n"
+       "    t gcc \"@$od/a.rsp\"\n"
+       "    t gcc -o prog x.o\n"
+       "    t ld \"@$od/b.rsp\"\n"
+       "    t gcc -E -x assembler-with-cpp in -o out\n"
+       "    t gcc -c z.c -o \"$TMPDIR/z.o\"\n"
+       "    t gcc -c \"$TMPDIR/ghc1_2/ghc_3.c\" -o \"$TMPDIR/ghc1_2/ghc_4.o\"\n"
+       "    t gcc -x c -c \"$TMPDIR/9-7.c\" -o \"$TMPDIR/9-8.o\"\n"
+       "    t ld -o y x.o\n"
+       "    t gcc -shared -o \"$TMPDIR/ghc1_2/lib.so\" x.dyn_o\n"
+       "    [ $bad -eq 0 ] || exit 1 ;;\n"
+       "  shared) bad=0; t gcc -shared -o \"$TMPDIR/ghc1_2/lib.so\" x.dyn_o\n"
+       "    [ $bad -eq 0 ] || exit 1 ;;\n"
+       "  log)\n"
+       "    printf 'cpp\\t10.000\\t10.500\\t0m0.000s 0m0.000s\\t0m0.250s 0m0.125s\\n'"
+       " >> \"$VHC_STEP0_LOG\"\n"
+       "    printf 'cpp\\t1,000\\t1,250\\t0m1,000s 0m0,000s\\t1m1,500s 0m0,000s\\n'"
+       " >> \"$VHC_STEP0_LOG\" ;;\n"
+       "  badlog) printf 'zz\\t1\\t2\\t0m0.000s 0m0.000s\\t0m0.000s 0m0.000s\\n'"
+       " >> \"$VHC_STEP0_LOG\" ;;\n"
+       "esac\n"
+       "[ -n \"$dump\" ] && [ -n \"$od\" ] || exit 0\n"
+       "mkdir -p \"$od\" || exit 1\n"
+       "printf 'Parser [Main]: alloc=100 time=1.500\\nCodeGen [Main]: alloc=200 time=2.250\\n'"
+       " > \"$od/Main.dump-timings\"\n"
+       "echo 'Chasing dependencies: alloc=10 time=0.100' > \"$od/non-module.dump-timings\"\n"
+       "case ${STUB_TOOLS-} in\n"
+       "  1 | linker | shared)\n"
+       "    echo 'systool:linker: alloc=1 time=0.010' >> \"$od/non-module.dump-timings\" ;;\n"
+       "  mystery) echo 'Mystery pass [Main]: alloc=1 time=0.500' >> \"$od/Main.dump-timings\" ;;\n"
+       "esac\n"
+       "echo 'systool:cc: alloc=1 time=0.001' > \"$TMPDIR/probe.dump-timings\"\n"
+       "case $root in\n"
+       "  Bad.hs) printf 'Parser [Bad]: alloc=1 time=1.000\\nnot a timing line\\n'"
+       " > \"$od/Bad.dump-timings\" ;;\n"
+       "  Leak.hs) echo 'Parser [Leak]: alloc=1 time=1.000' > Leak.dump-timings ;;\n"
+       "  Fail.hs) exit 1 ;;\n"
+       "  Slow.hs) sleep 3 ;;\n"
+       "esac\n"
+       "exit 0\n"))
 (setup! (string-append "chmod +x " hc-stub))
 
 ;; A compile-only program dir: SOURCE, the marker with root, then the
@@ -1066,8 +1362,8 @@
     (check-equal! "co build: status 0" 0 status)
     (unless (= 0 status) (printf "co build stderr:\n~a" err))
     (let ([fields (b-fields out)])
-      (check-equal! "co build: one B row" 9 (length fields))
-      (when (= 9 (length fields))
+      (check-equal! "co build: one B row" 12 (length fields))
+      (when (= 12 (length fields))
         (check-equal! "co build: B c ok" '("B" "c" "ok") (list-head fields 3))))
     (let ([builds (hc-builds)])
       (check-equal! "co build: one hc call" 1 (length builds))
@@ -1104,7 +1400,7 @@
     (check-equal! "co BENCH_JOBS: status 0" 0 status)
     (let ([fields (b-fields out)])
       (check! "co BENCH_JOBS: compile_jn_s is a number"
-              (and (= 9 (length fields)) (number? (string->number (list-ref fields 8))))))
+              (and (= 12 (length fields)) (number? (string->number (list-ref fields 8))))))
     (check! "co BENCH_JOBS: a -j2 call"
             (exists (lambda (b) (contains? b " -O1 -j2 -O0 ")) (hc-builds)))))
 
@@ -1169,3 +1465,606 @@
   (unless (no-setup? err)
     (check-equal! "co gen differs: status 1" 1 status)
     (check! "co gen differs: says so" (contains? err "gen.sh output differs between rounds"))))
+
+;;; The dump parser (tools/bench-dump.awk) on tests/unit/data/bench-step0/:
+;;; the label shapes, a non-module file, a bad line, an empty label, a
+;;; missing file.
+
+(define s0-data (string-append (current-directory) "/tests/unit/data/bench-step0"))
+
+;; Runs the parser on a list file with these lines.
+(define (dump-parse lines)
+  (let ([lst (string-append work "/dumps.tsv")])
+    (put! lst (apply string-append (map (lambda (l) (string-append l "\n")) lines)))
+    (run-capture (string-append "awk -v g=g -v p=p -v i=2 -f tools/bench-dump.awk " lst))))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tMain\t" s0-data "/obj/Main.dump-timings")
+                                (string-append "u/x\tnon-module\t" s0-data
+                                               "/obj/non-module.dump-timings")))])
+  (check-equal! "bench-dump: status 0" 0 status)
+  (check-equal! "bench-dump: golden" (slurp (string-append s0-data "/expected.tsv")) out))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tbad\t" s0-data "/bad.dump-timings")))])
+  (check-equal! "bench-dump, bad line: status 1" 1 status)
+  (check! "bench-dump, bad line: file and line"
+          (contains? err (string-append "bench-dump: " s0-data "/bad.dump-timings:2: bad line: "
+                                        "Parser [Bad] alloc=1 time=1.000"))))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tx\t" s0-data "/empty-label.dump-timings")))])
+  (check-equal! "bench-dump, empty label: status 1" 1 status)
+  (check! "bench-dump, empty label: file and line"
+          (contains? err "/empty-label.dump-timings:1: bad line: : alloc=1 time=1.000")))
+
+(let-values ([(status out err)
+              (dump-parse (list (string-append "-\tx\t" s0-data "/none.dump-timings")))])
+  (check-equal! "bench-dump, no file: status 1" 1 status)
+  (check! "bench-dump, no file: says so" (contains? err "/none.dump-timings: cannot read")))
+
+;;; The aggregator (tools/bench-step0.awk) with the real label table, on
+;;; tests/unit/data/bench-step0/agg/: g.tsv is hand-made, and so are its
+;;; goldens (expected.out, Markdown; expected.phases.tsv). p: cabal-like,
+;;; two units, 3 rounds; q: unit -. They check the prefix match, nested
+;;; labels not summed, medians per phase and of the per-round %, the
+;;; units, tools in the phases and in Uncovered, and both group rows.
+;;; Then the errors (nothing printed, no TSV), a negative Uncovered (a
+;;; warning) and a 0 CPU (% cells -).
+
+(define agg-data (string-append s0-data "/agg"))
+(define agg-tsv (string-append work "/agg.phases.tsv"))
+
+;; Runs the aggregator on file (in agg-data) with table, on a fresh TSV.
+(define (agg file table)
+  (setup! (string-append "rm -f " agg-tsv))
+  (run-capture (string-append "LC_ALL=C.UTF-8 timeout 60 awk -v table=" table " -v tsv=" agg-tsv
+                              " -f tools/bench-stats.awk -f tools/bench-step0.awk "
+                              agg-data "/" file)))
+
+(let-values ([(status out err) (agg "g.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk: status 0" 0 status)
+  (check-equal! "bench-step0 awk: stderr empty" "" err)
+  (check-equal! "bench-step0 awk: Markdown golden" (slurp (string-append agg-data "/expected.out")) out)
+  (check-equal! "bench-step0 awk: TSV golden" (slurp (string-append agg-data "/expected.phases.tsv"))
+                (slurp-or-empty agg-tsv)))
+
+;; Each: file, table, what stderr has.
+(for-each
+ (lambda (c)
+   (let-values ([(status out err) (agg (car c) (cadr c))])
+     (check-equal! (string-append "bench-step0 awk, " (car c) ": status 1") 1 status)
+     (check! (string-append "bench-step0 awk, " (car c) ": says so") (contains? err (caddr c)))
+     (check-equal! (string-append "bench-step0 awk, " (car c) ": nothing on stdout") "" out)
+     (check! (string-append "bench-step0 awk, " (car c) ": no TSV") (not (file-exists? agg-tsv)))))
+ (list (list "unknown-label.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/unknown-label.tsv:5: unknown label"
+                            " \"Mystery pass\" (g/p, unit -, file Main): add it to"
+                            " tools/bench-phases.tsv\n"))
+       (list "unknown-role.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/unknown-role.tsv:5: unknown role"
+                            " \"mystery\" (g/p): add it to tools/bench-phases.tsv\n"))
+       (list "silent-label.tsv" "tools/bench-phases.tsv"
+             (string-append "bench-step0: " agg-data "/silent-label.tsv:5: label \"NCG\" is"
+                            " \"never printed\" in tools/bench-phases.tsv:"))
+       (list "g.tsv" (string-append agg-data "/bad-table.tsv")
+             (string-append "bench-step0: " agg-data "/bad-table.tsv:4: bad phase \"Desugaring\"\n"))))
+
+;; A table that isn't there.
+(let-values ([(status out err) (agg "g.tsv" "/nonexistent/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, no table: status 1" 1 status)
+  (check-equal! "bench-step0 awk, no table: says so"
+                "bench-step0: /nonexistent/bench-phases.tsv:0: cannot read\n" err)
+  (check-equal! "bench-step0 awk, no table: nothing on stdout" "" out)
+  (check! "bench-step0 awk, no table: no TSV" (not (file-exists? agg-tsv))))
+
+;; bad-table.tsv: only the table's error, no row read.
+(let-values ([(status out err) (agg "g.tsv" (string-append agg-data "/bad-table.tsv"))])
+  (check-equal! "bench-step0 awk, bad table: one message" 1 (length (split-lines err))))
+
+(let-values ([(status out err) (agg "negative.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, negative: status 0" 0 status)
+  (check-equal! "bench-step0 awk, negative: a warning"
+                (string-append "bench-step0: g/n: round 1: uncovered -0.100 s: labels and tools"
+                               " over the build's CPU (a nested label marked no?)\n")
+                err)
+  (check! "bench-step0 awk, negative: shown in the table"
+          (and (contains? out "| n | 0.100 | 0.200 | 150.0 | 0.0 | 0.0 | 0.0 | 0.0 | 50.0 | 0.0 | 0.0 | -100.0 |\n")
+               (contains? out " | -0.100 |\n"))))
+
+;; roles.tsv: PT rows, the median over rounds per role. other is
+;; missing in round 3, so 0 there: median of 0.120, 0.400, 0.
+(let-values ([(status out err) (agg "roles.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, roles: status 0" 0 status)
+  (check-equal! "bench-step0 awk, roles: PT rows"
+                '(("PT" "g" "r" "other" "0.120") ("PT" "g" "r" "as" "0.020"))
+                (tagged (slurp-or-empty agg-tsv) "PT")))
+
+(let-values ([(status out err) (agg "zero-cpu.tsv" "tools/bench-phases.tsv")])
+  (check-equal! "bench-step0 awk, zero cpu: status 0" 0 status)
+  (check-equal! "bench-step0 awk, zero cpu: stderr empty" "" err)
+  (check! "bench-step0 awk, zero cpu: % cells are -"
+          (for-all (lambda (r)
+                     (contains? out (string-append "| " r " | 0.000 | 0.000 | - | - | - | - | - | - | - | - | - |\n")))
+                   '("z" "all, time-weighted" "all, mean of programs")))
+  (check! "bench-step0 awk, zero cpu: seconds still there"
+          (contains? out "| z | 0.000 | 0.000 | 0.002 | 0.000 | ")))
+
+;; fake-bin holds "real" gcc, ld and ar for step0: they log their args
+;; in fake.log, one per line, then --, and their PATH in fake-path.log,
+;; and exit $FAKE_EXIT (ar: 0). gcc with -o first (a link) also runs ld
+;; --version, as gcc runs collect2 and ld, and $FAKE_LD --version if set
+;; (a tool that finds the wrapper anyway). Then it burns 0.1 s of CPU
+;; (its own user time from `times`; at most 5000 steps). On PATH for
+;; every step0 test: the runner wraps them.
+(define fake-bin (string-append abs-work "/fake-bin"))
+(define fake-log (string-append abs-work "/fake.log"))
+(define fake-path-log (string-append abs-work "/fake-path.log"))
+(define fake-burn
+  (string-append
+   "  f=" abs-work "/fake-times.$$ n=0\n"
+   "  while [ $n -lt 5000 ]; do\n"
+   "    times > \"$f\"; read -r u x < \"$f\"\n"
+   "    case $u in 0m0[.,]0*) ;; *) break ;; esac\n"
+   "    i=0; while [ $i -lt 1000 ]; do i=$((i + 1)); done\n"
+   "    n=$((n + 1))\n"
+   "  done\n"
+   "  rm -f \"$f\"\n"))
+(for-each
+ (lambda (t)
+   (put! (string-append fake-bin "/" t)
+         (string-append "#!/bin/sh\n{ echo " t "; printf '%s\\n' \"$@\"; echo --; } >> "
+                        fake-log "\necho \"$PATH\" >> " fake-path-log "\n"
+                        (if (string=? t "gcc")
+                            (string-append
+                             "if [ \"${1-}\" = -o ]; then\n"
+                             "  ld --version > /dev/null\n"
+                             "  [ -z \"${FAKE_LD-}\" ] || \"$FAKE_LD\" --version > /dev/null\n"
+                             fake-burn "fi\n")
+                            "")
+                        (if (string=? t "ar") "exit 0\n" "exit ${FAKE_EXIT:-0}\n"))))
+ '("gcc" "ld" "ar"))
+(setup! (string-append "chmod +x " fake-bin "/gcc " fake-bin "/ld " fake-bin "/ar"))
+(define tools-path (string-append "PATH=" fake-bin ":$PATH"))
+
+;;; step0 with the stub hc: rounds, TB and TL rows, the TMPDIR scratch,
+;;; and the normal build files left alone. s0/bad writes a bad dump
+;;; line, s0/leak a dump in its program dir.
+
+(define s0-out (string-append co-out "/step0"))
+(define s0-tmp (string-append abs-work "/tmp"))
+(setup! (string-append "rm -rf " s0-tmp " && mkdir -p " s0-tmp))
+
+;; co-run with TMPDIR set to s0-tmp and fake-bin on PATH.
+(define (s0-run env args)
+  (co-run (string-append "TMPDIR=" s0-tmp " " tools-path " " env) args))
+
+;; LC_ALL=C ls -A of dir.
+(define (listing dir)
+  (let-values ([(status out err) (run-capture (string-append "LC_ALL=C ls -A " dir))])
+    out))
+
+;; The non-I tags of tsv, in order.
+(define (row-tags tsv)
+  (filter (lambda (t) (not (string=? t "I")))
+          (map (lambda (l) (car (split-tabs l))) (split-lines tsv))))
+
+;; Normal build files of c/ok. Sentinels, so any rewrite shows.
+(define co-normal (list co-group-file co-ok-file (string-append co-ok-bd "/build.tsv")))
+(for-each (lambda (f) (put! f (string-append "sentinel " f "\n"))) co-normal)
+
+(let-values ([(status out err) (s0-run "BENCH_BUILD_RUNS=2" "step0 c ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 c ok: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 c ok stderr:\n~a" err))
+    (check! "step0 c ok: stdout is the phase table, with an ok row"
+            (and (starts-with? out "### Step 0, group c\n") (contains? out "\n| ok | ")))
+    (check! "step0 c ok: no TB row on stdout"
+            (not (exists (lambda (l) (starts-with? l "TB\t")) (split-lines out))))
+    (check! "step0 c ok: progress on stderr" (contains? err "c/ok: step0 ok (2 rounds)\n"))
+    (let ([pm (tagged (slurp-or-empty (string-append s0-out "/c.phases.tsv")) "PM")])
+      (check-equal! "step0 c ok: c.phases.tsv has the PM rows"
+                    '(("PM" "c" "ok" "-" "Main" "Parse") ("PM" "c" "ok" "-" "Main" "Code generation")
+                      ("PM" "c" "ok" "-" "non-module" "Other (driver)"))
+                    (map (lambda (f) (list-head f 6)) pm)))
+    (check! "step0 c ok: normal build files as they were"
+            (for-all (lambda (f)
+                       (string=? (string-append "sentinel " f "\n") (slurp-or-empty f)))
+                     co-normal))
+    (check! "step0 c ok: no mode file"
+            (not (file-exists? (string-append co-out "/c.norm.tsv"))))
+    (let ([builds (hc-builds)])
+      (check-equal! "step0 c ok: two hc calls" 2 (length builds))
+      (check! "step0 c ok: dump flags after the program's"
+              (for-all (lambda (b)
+                         (contains? b (string-append " -O1 -j1 -O0 -ddump-timings -ddump-to-file"
+                                                     " --make Top.hs ")))
+                       builds)))
+    (check-equal! "step0 c ok: caller's TMPDIR left empty" "" (listing s0-tmp))
+    (let ([tsv (slurp-or-empty (string-append s0-out "/c.tsv"))])
+      (check! "step0 c ok: program file" (file-exists? (string-append s0-out "/c/ok.tsv")))
+      (check-equal! "step0 c ok: group file is the program file" tsv
+                    (slurp-or-empty (string-append s0-out "/c/ok.tsv")))
+      (for-each
+       (lambda (kv)
+         (check! (string-append "step0 c ok: I " (car kv))
+                 (contains? tsv (string-append "I\tc\tok\t" (car kv) "\t" (cdr kv)))))
+       (list (cons "step0" "yes\n") (cons "jobs" "-\n") (cons "rts_way" "-\n")
+             (cons "shape" "compile-only\n") (cons "build_runs" "2\n")
+             (cons "date" "") (cons "git" "") (cons "host" "") (cons "cpus_all" "")
+             (cons "build_affinity" "")))
+      (check-equal! "step0 c ok: TB then its TL rows, per round"
+                    '("TB" "TL" "TL" "TL" "TB" "TL" "TL" "TL") (row-tags tsv))
+      (check! "step0 c ok: TB has 8 fields, numbers"
+              (for-all (lambda (f)
+                         (and (= 8 (length f))
+                              (for-all (lambda (x) (number? (string->number x)))
+                                       (list-tail f 4))))
+                       (tagged tsv "TB")))
+      (check-equal! "step0 c ok: TL rows"
+                    (apply append
+                           (map (lambda (i)
+                                  (list (list "TL" "c" "ok" i "-" "Main" "Parser" "100" "1.500")
+                                        (list "TL" "c" "ok" i "-" "Main" "CodeGen" "200" "2.250")
+                                        (list "TL" "c" "ok" i "-" "non-module"
+                                              "Chasing dependencies" "10" "0.100")))
+                                '("1" "2")))
+                    (tagged tsv "TL")))))
+
+;; The step0 group file takes only the files of this hc_opts: ok's
+;; (-O1) is left out after gen's step0 with -O2.
+(let-values ([(status out err) (s0-run "BENCH_HC_OPTS=-O2" "step0 c gen")])
+  (unless (no-setup? err)
+    (check-equal! "step0 c gen -O2: status 0" 0 status)
+    (let ([tsv (slurp-or-empty (string-append s0-out "/c.tsv"))])
+      (check! "step0 c gen -O2: gen in the group file" (contains? tsv "TB\tc\tgen\t"))
+      (check! "step0 c gen -O2: ok left out" (not (contains? tsv "\tok\t"))))
+    (check! "step0 c gen -O2: says so"
+            (contains? err (string-append s0-out "/c/ok.tsv: another hc, hc_version or hc_opts")))))
+
+(co-prog! (string-append co "/s0/ok") "Top.hs" (list (cons "Top.hs" top-hs)))
+(co-prog! (string-append co "/s0/bad") "Bad.hs" (list (cons "Bad.hs" top-hs)))
+(co-prog! (string-append co "/s0/leak") "Leak.hs" (list (cons "Leak.hs" top-hs)))
+(co-prog! (string-append co "/s0/leak-gen") "Leak.hs"
+          (list (cons "gen.sh" (string-append "printf 'module Leak where\\n' > Leak.hs\n"))))
+(co-prog! (string-append co "/s0/fail") "Fail.hs" (list (cons "Fail.hs" top-hs)))
+(let-values ([(status out err) (s0-run "" "step0 s0")])
+  (unless (no-setup? err)
+    (check-equal! "step0 s0: status 1" 1 status)
+    (check! "step0 s0: bad fails, names the line"
+            (and (contains? err "s0/bad: FAIL (bad dump line")
+                 (contains? err "/Bad.dump-timings:2: bad line: not a timing line")))
+    (check! "step0 s0: leak fails" (contains? err "s0/leak: FAIL (dump files in "))
+    (check! "step0 s0: leak-gen fails"
+            (contains? err "s0/leak-gen: FAIL (dump outside the dump dirs: "))
+    (check! "step0 s0: fail fails" (contains? err "s0/fail: FAIL (timing build failed"))
+    (check-equal! "step0 s0: caller's TMPDIR left empty" "" (listing s0-tmp))
+    (check-equal! "step0 s0: no rows files left" ""
+                  (listing (string-append co-build "/step0/s0/*.rows 2>/dev/null")))
+    (check! "step0 s0: ok's row in the phase table" (contains? out "\n| ok | "))
+    (check! "step0 s0: only ok in the phase table"
+            (not (exists (lambda (p) (contains? out (string-append "\n| " p " | ")))
+                         '("bad" "leak" "leak-gen" "fail"))))
+    (let ([tsv (slurp-or-empty (string-append s0-out "/s0.tsv"))])
+      (check! "step0 s0: ok in the group file" (contains? tsv "TB\ts0\tok\t"))
+      (check! "step0 s0: not the failed ones"
+              (not (exists (lambda (p) (contains? tsv (string-append "\t" p "\t")))
+                           '("bad" "leak" "leak-gen" "fail")))))
+    (check! "step0 s0: no program file for bad"
+            (not (file-exists? (string-append s0-out "/s0/bad.tsv"))))))
+
+;; A TERM to the runner during the timed build: the trap removes the
+;; scratch dir (after the build's child exits), then the runner dies of
+;; TERM (143).
+(co-prog! (string-append co "/s0-slow/p") "Slow.hs" (list (cons "Slow.hs" top-hs)))
+(setup! (string-append "rm -f " hc-log))
+(let-values ([(status out err)
+              (run-capture
+               (string-append
+                bench-clean-env " " co-env " TMPDIR=" s0-tmp " " tools-path
+                " sh tools/bench-suite.sh step0 s0-slow & pid=$!; n=0;"
+                " until ls " s0-tmp "/vhc-step0.*/probe.dump-timings >/dev/null 2>&1"
+                " || [ $n -ge 100 ]; do sleep 0.1; n=$((n + 1)); done;"
+                " kill -TERM $pid; wait $pid; echo \"status $?\""))])
+  (check! "step0 TERM: runner killed by TERM" (contains? out "status 143"))
+  (check-equal! "step0 TERM: caller's TMPDIR left empty" "" (listing s0-tmp)))
+(setup! (string-append "rm -rf " s0-tmp "/*"))
+
+;;; step0 with the stub cabal: units and files from cabal's layout.
+
+(define s0c-out (string-append work "/s0-cabal-out"))
+(define s0c-env (string-append "GHC=/bin/true BENCH_BUILD_RUNS=1 BENCH_OUT=" s0c-out
+                               " " tools-path))
+(let-values ([(status out err) (stub-run s0c-env "step0 cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "step0 cabal: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 cabal stderr:\n~a" err))
+    (let ([builds (cabal-calls "build")] [timed (timed-builds)])
+      (check-equal! "step0 cabal: deps step and one build" 2 (length builds))
+      (check-equal! "step0 cabal: one timed build" 1 (length timed))
+      (when (= 1 (length timed))
+        (check! "step0 cabal: dump flags in the timed build"
+                (contains? (car timed) " --ghc-options=-ddump-timings -ddump-to-file exe:p ")))
+      (check! "step0 cabal: no dump flags in the deps step"
+              (for-all (lambda (b) (not (contains? b "-ddump-timings")))
+                       (filter (lambda (b) (contains? b " --only-dependencies ")) builds))))
+    (let ([tsv (slurp-or-empty (string-append s0c-out "/step0/cabal-group.tsv"))])
+      (check-equal! "step0 cabal: TL units and files"
+                    '(("p-0.1/build" "non-module") ("p-0.1/build" "src/Lib")
+                      ("p-0.1/x/p/build/p/p-tmp" "app/Main")
+                      ("p-0.1/x/p/build/p/p-tmp" "non-module"))
+                    (map (lambda (f) (list (list-ref f 4) (list-ref f 5))) (tagged tsv "TL")))
+      (check! "step0 cabal: I cabal" (contains? tsv (string-append "\tcabal\t" stub "\n"))))))
+
+(let-values ([(status out err) (stub-run (string-append s0c-env " STUB_DUMP=orphan")
+                                         "step0 cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "step0 cabal orphan: status 1" 1 status)
+    (check! "step0 cabal orphan: says so" (contains? err "dump outside the dump dirs"))))
+;;; step0's tool wrapper (tools/bench-wrap.sh), with fake-bin's tools
+;;; and the stub hc's STUB_TOOLS. tt/ok: the stub hc runs cc, as (from
+;;; an @file), a link (gcc runs ld --version in it, and the ld wrapper
+;;; by its path) and a merge (ld, from an @file), and the other calls
+;;; of STUB_TOOLS=1.
+
+(co-prog! (string-append co "/tt/ok") "Top.hs" (list (cons "Top.hs" top-hs)))
+(define tt-wrap (string-append co-build "/step0/tt/.wrap"))
+(define tt-file (string-append s0-out "/tt.tsv"))
+(define tt-ok-bd (string-append co-build "/step0/tt/ok"))
+
+;; The TT rows of tsv as (role calls).
+(define (tt-roles tsv)
+  (map (lambda (f) (if (> (length f) 5) (list (list-ref f 4) (list-ref f 5)) f))
+       (tagged tsv "TT")))
+
+;; Do the TT rows have 9 fields, with numbers >= 0 from calls on?
+(define (tt-numbers? tsv)
+  (for-all (lambda (f)
+             (and (= 9 (length f))
+                  (for-all (lambda (x) (let ([n (string->number x)]) (and n (>= n 0))))
+                           (list-tail f 5))))
+           (tagged tsv "TT")))
+
+;; The TT row of role in tsv as numbers (calls wall user sys), #f if
+;; none.
+(define (tt-row tsv role)
+  (let ([r (find (lambda (f) (and (= 9 (length f)) (string=? role (list-ref f 4))))
+                 (tagged tsv "TT"))])
+    (and r (map string->number (list-tail r 5)))))
+
+;; s0-run with STUB_TOOLS=1 and env, on fresh tool logs.
+(define (tt-run env args)
+  (setup! (string-append "rm -f " fake-log " " hc-tools-log " " fake-path-log))
+  (s0-run (string-append "STUB_TOOLS=1 FAKE_LD=" tt-wrap "/ld " env) args))
+
+(let-values ([(status out err) (tt-run "" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 tt stderr:\n~a" err))
+    (let ([fake (slurp-or-empty fake-log)] [hc-tools (slurp-or-empty hc-tools-log)])
+      (check! "step0 tt: args pass through, the space too"
+              (contains? fake "gcc\n-c\na b.c\n-o\nx.o\n--\n"))
+      (check! "step0 tt: @file passed as it is"
+              (contains? fake (string-append "gcc\n@" co-build "/step0/tt/ok/obj/a.rsp\n--\n")))
+      (check! "step0 tt: the nested ld ran" (contains? fake "ld\n--version\n--\n"))
+      (check-equal! "step0 tt: the hc saw the wrapper, and status 0 each"
+                    (apply string-append "gcc=" tt-wrap "/gcc\n"
+                           (map (lambda (k) "status 0\n") (iota 10)))
+                    hc-tools))
+    (let ([paths (split-lines (slurp-or-empty fake-path-log))])
+      (check-equal! "step0 tt: each real tool call logged its PATH" 12 (length paths))
+      (check! "step0 tt: no real tool saw the wrap dir on PATH"
+              (for-all (lambda (l) (not (contains? l "/.wrap"))) paths)))
+    (check! "step0 tt: no times file left"
+            (for-all (lambda (f) (not (starts-with? f "tools.log.times")))
+                     (split-lines (listing tt-ok-bd))))
+    (let ([tsv (slurp-or-empty tt-file)])
+      (check-equal! "step0 tt: TT roles and calls, nested ld not counted"
+                    '(("cpp" "1") ("as" "1") ("cc" "2") ("link-cc" "1") ("ld" "2") ("ld-shared" "1")
+                      ("merge" "1") ("other" "1"))
+                    (tt-roles tsv))
+      (check! "step0 tt: TT times are numbers" (tt-numbers? tsv))
+      (let ([ld (tt-row tsv "ld")])
+        (check! "step0 tt: ld user_s >= 0.05 (the link burns 0.1 s)"
+                (and ld (>= (caddr ld) 0.05)))
+        (check! "step0 tt: ld wall_s >= user_s" (and ld (>= (cadr ld) (caddr ld))))
+        (unless (and ld (>= (caddr ld) 0.05)) (printf "step0 tt TT rows:\n~s\n" (tagged tsv "TT"))))
+      (check-equal! "step0 tt: TB, TL then TT rows"
+                    '("TB" "TL" "TL" "TL" "TL" "TT" "TT" "TT" "TT" "TT" "TT" "TT" "TT")
+                    (row-tags tsv))
+      (check! "step0 tt: every role is in the table: a phase table on stdout"
+              (contains? out "\n| ok | "))
+      (check! "step0 tt: I tools"
+              (contains? tsv (string-append "I\ttt\tok\ttools\tgcc=" fake-bin "/gcc ld="
+                                            fake-bin "/ld ar=" fake-bin "/ar\n"))))))
+
+(let-values ([(status out err) (tt-run "FAKE_EXIT=3" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt FAKE_EXIT=3: status 1" 1 status)
+    (check! "step0 tt FAKE_EXIT=3: the hc got 3"
+            (contains? (slurp-or-empty hc-tools-log) "\nstatus 3\n"))
+    (check! "step0 tt FAKE_EXIT=3: the program fails"
+            (contains? err "tt/ok: FAIL (timing build failed"))))
+
+;; A normal build sees no wrapper.
+(setup! (string-append "rm -f " hc-tools-log))
+(let-values ([(status out err) (co-run (string-append tools-path " STUB_TOOLS=1") "build tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "build tt: status 0" 0 status)
+    (check! "build tt: the hc saw the real gcc"
+            (starts-with? (slurp-or-empty hc-tools-log) (string-append "gcc=" fake-bin "/gcc\n")))))
+
+;; A wrapper first on PATH (from a stale dir): exit 2, before any build.
+(define stale (string-append abs-work "/stale"))
+(put! (string-append stale "/gcc") "#!/bin/sh\n. '/x/tools/bench-wrap.sh'\n")
+(setup! (string-append "chmod +x " stale "/gcc"))
+(let-values ([(status out err) (tt-run (string-append "PATH=" stale ":" fake-bin ":$PATH")
+                                       "step0 tt ok")])
+  (check-equal! "step0 stale wrapper: status 2" 2 status)
+  (check! "step0 stale wrapper: says so"
+          (contains? err (string-append stale "/gcc is a step0 tool wrapper")))
+  (check! "step0 stale wrapper: hc not run" (null? (hc-builds))))
+
+;; The log to TT rows: sums, a decimal comma, minutes in `times`.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=log" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt log: status 0" 0 status)
+    (check-equal! "step0 tt log: the TT row"
+                  '(("TT" "tt" "ok" "1" "cpp" "2" "0.750" "60.750" "0.125"))
+                  (tagged (slurp-or-empty tt-file) "TT"))))
+
+(let-values ([(status out err) (s0-run "STUB_TOOLS=badlog" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt badlog: status 1" 1 status)
+    (check! "step0 tt badlog: says so"
+            (contains? err "tt/ok: FAIL (bad tool log line"))))
+
+;; TH's .so link only (a compile-only TH build): systool:linker with
+;; ld-shared and no ld is fine.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=shared" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt shared: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 tt shared stderr:\n~a" err))
+    (check-equal! "step0 tt shared: TT ld-shared" '(("ld-shared" "1"))
+                  (tt-roles (slurp-or-empty tt-file)))))
+
+;; A label the table doesn't know: the aggregator fails, exit 1, and the
+;; group file stays for a re-run by hand.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=mystery" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt mystery: status 1" 1 status)
+    (check! "step0 tt mystery: names the label"
+            (contains? err "unknown label \"Mystery pass\" (tt/ok, unit -, file Main)"))
+    (check! "step0 tt mystery: says how to re-run"
+            (contains? err (string-append "bench-suite: step0: no phase table (see above); the rows"
+                                          " are kept in " (current-directory) "/" tt-file ";")))
+    (check! "step0 tt mystery: group file kept"
+            (contains? (slurp-or-empty tt-file) "\tMystery pass\t"))
+    (check! "step0 tt mystery: no phases file, no tmp"
+            (not (or (file-exists? (string-append s0-out "/tt.phases.tsv"))
+                     (file-exists? (string-append s0-out "/tt.phases.tsv.tmp")))))
+    (check-equal! "step0 tt mystery: nothing on stdout" "" out)))
+
+;; systool:linker in the dump, but no ld logged (GHC ran a linker we
+;; didn't wrap): the program fails.
+(let-values ([(status out err) (s0-run "STUB_TOOLS=linker" "step0 tt ok")])
+  (unless (no-setup? err)
+    (check-equal! "step0 tt linker: status 1" 1 status)
+    (check! "step0 tt linker: says so"
+            (contains? err "tt/ok: FAIL (systool:linker in the dumps, but no ld call logged"))))
+
+;; A gcc that `command -v` doesn't give as an absolute path: exit 2,
+;; before any build. bash gives relative PATH entries as absolute paths,
+;; so this uses an exported bash function. Skipped if sh doesn't take it.
+(define fn-env "'BASH_FUNC_gcc%%=() { :; }'")
+(let-values ([(st o e) (run-capture (string-append "env " fn-env " sh -c 'command -v gcc'"))])
+  (when (string=? o "gcc\n")
+    (let-values ([(status out err) (tt-run fn-env "step0 tt ok")])
+      (check-equal! "step0 non-absolute real: status 2" 2 status)
+      (check! "step0 non-absolute real: says so"
+              (contains? err "step0: gcc is gcc, not an absolute path"))
+      (check! "step0 non-absolute real: hc not run" (null? (hc-builds))))))
+
+;; A : in the wrap dir (from the repo root's path; BENCH_BUILD_DIR
+;; can't have one) would split PATH: exit 2. colon/c:o/tools links to
+;; tools.
+(define colon-root (string-append abs-work "/colon/c:o"))
+(setup! (string-append "rm -rf " abs-work "/colon && mkdir -p '" colon-root "' && ln -s "
+                       (current-directory) "/tools '" colon-root "/tools'"))
+(setup! (string-append "rm -f " hc-log))
+(let-values ([(status out err)
+              (run-capture
+               (string-append bench-clean-env " " co-env " " tools-path " STUB_TOOLS=1"
+                              " BENCH_ROOT=" abs-work "/co BENCH_OUT=" abs-work "/colon-out"
+                              " BENCH_BUILD_DIR=b BENCH_CABAL_DIR=" abs-work "/colon-cabal"
+                              " sh '" colon-root "/tools/bench-suite.sh' step0 tt ok"))])
+  (check-equal! "step0 colon: status 2" 2 status)
+  (check! "step0 colon: says so"
+          (contains? err (string-append "step0: a ' or : in " colon-root "/b/step0/tt/.wrap")))
+  (check! "step0 colon: hc not run" (null? (hc-builds))))
+
+;; The wrapper's guards: real is the wrapper itself, no log, or no wrap
+;; dir: 127. A good one runs (parent sh: role other).
+;; The first line is the one the runner writes. It also keeps this test
+;; safe if the self guard is gone: the wrapper's child then execs
+;; itself in a loop (one process, killed by the timeout below) instead
+;; of starting a new process each time (that took the machine down).
+(define (wrapper! dir real wrap)
+  (put! (string-append dir "/gcc")
+        (string-append "#!/bin/sh\n[ -z \"${VHC_STEP0_IN-}\" ] || exec '" real "' \"$@\"\n"
+                       "tool=gcc real='" real "' wrap='" wrap "'\n. '" (current-directory)
+                       "/tools/bench-wrap.sh'\n"))
+  (setup! (string-append "chmod +x " dir "/gcc")))
+(define w-log (string-append abs-work "/w.log"))
+(wrapper! (string-append abs-work "/selfwrap") (string-append abs-work "/selfwrap/gcc")
+          (string-append abs-work "/selfwrap"))
+(wrapper! (string-append abs-work "/okwrap") (string-append fake-bin "/gcc")
+          (string-append abs-work "/okwrap"))
+(wrapper! (string-append abs-work "/nowrap") (string-append fake-bin "/gcc") "")
+(setup! (string-append "rm -f " w-log))
+(let-values ([(status out err)
+              (run-capture (string-append "VHC_STEP0_LOG=" w-log " timeout 10 " abs-work "/selfwrap/gcc -c x.c"))])
+  (check-equal! "wrapper, real is itself: status 127" 127 status)
+  (check! "wrapper, real is itself: says so" (contains? err "bench-wrap: gcc: "))
+  (check! "wrapper, real is itself: no log" (not (file-exists? w-log))))
+(let-values ([(status out err)
+              (run-capture (string-append "env -u VHC_STEP0_LOG " abs-work "/okwrap/gcc -c x.c"))])
+  (check-equal! "wrapper, no log: status 127" 127 status))
+(let-values ([(status out err)
+              (run-capture (string-append "VHC_STEP0_LOG=" w-log " " abs-work "/nowrap/gcc -c x.c"))])
+  (check-equal! "wrapper, no wrap dir: status 127" 127 status)
+  (check! "wrapper, no wrap dir: no log" (not (file-exists? w-log))))
+(let-values ([(status out err)
+              (run-capture (string-append "VHC_STEP0_LOG=" w-log " " abs-work "/okwrap/gcc -c x.c"))])
+  (check-equal! "wrapper, good: status 0" 0 status)
+  (let ([lines (split-lines (slurp-or-empty w-log))])
+    (check! "wrapper, good: one other line, 5 fields"
+            (and (= 1 (length lines))
+                 (= 5 (length (split-tabs (car lines))))
+                 (string=? "other" (car (split-tabs (car lines))))))))
+
+;; With the stub cabal: its own gcc call is other, ar is ar, and the
+;; deps step sees no wrapper.
+(define cabal-tools-log (string-append abs-work "/cabal-tools.log"))
+(setup! (string-append "rm -f " cabal-tools-log))
+(let-values ([(status out err) (stub-run (string-append s0c-env " STUB_TOOLS=1")
+                                         "step0 cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "step0 cabal tools: status 0" 0 status)
+    (unless (= 0 status) (printf "step0 cabal tools stderr:\n~a" err))
+    (check-equal! "step0 cabal tools: TT roles"
+                  '(("ar" "1") ("other" "1"))
+                  (tt-roles (slurp-or-empty (string-append s0c-out "/step0/cabal-group.tsv"))))
+    (let ([lines (split-lines (slurp-or-empty cabal-tools-log))])
+      (check! "step0 cabal tools: the deps step saw the real gcc"
+              (and (member (string-append "build deps=1 gcc=" fake-bin "/gcc") lines) #t))
+      (check! "step0 cabal tools: the timed build saw the wrapper"
+              (and (member (string-append "build deps= gcc=" abs-work
+                                          "/build/step0/cabal-group/.wrap/gcc")
+                           lines)
+                   #t)))
+    ;; step0 gets no hc shim: its cabal calls get the real hc.
+    (let ([calls (append (cabal-calls "build") (cabal-calls "list-bin"))])
+      (check! "step0 cabal tools: cabal gets the real hc, not a shim"
+              (and (pair? calls)
+                   (for-all (lambda (l)
+                              (and (contains? l " --with-compiler=/bin/true ")
+                                   (not (contains? l "/.hc/"))))
+                            calls))))))
+
+;; And build never sees the step0 wrappers, though .wrap is still there
+;; from the run above.
+(setup! (string-append "rm -f " cabal-tools-log))
+(let-values ([(status out err)
+              (stub-run (string-append "BENCH_BUILD_RUNS=1 STUB_TOOLS=1 " tools-path)
+                        "build cabal-group")])
+  (unless (no-setup? err)
+    (check-equal! "build cabal tools: status 0" 0 status)
+    (let ([lines (split-lines (slurp-or-empty cabal-tools-log))])
+      (check! "build cabal tools: no call saw .wrap"
+              (and (pair? lines)
+                   (file-exists? (string-append abs-work "/build/step0/cabal-group/.wrap/gcc"))
+                   (for-all (lambda (l)
+                              (and (contains? l (string-append " gcc=" fake-bin "/gcc"))
+                                   (not (contains? l "/.wrap/"))))
+                            lines))))))

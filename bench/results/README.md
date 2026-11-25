@@ -14,6 +14,7 @@ per-module tables, and links to this dir.
         MACHINE.md           the machine and the exact commands
         a.tsv                group A, as `BENCH_OUT` names it
         b.tsv, c.tsv         the other groups, when they were run
+        step0/               step 0, when it was run ("Step 0" below)
 
 The files are the group files that `bench-run` writes (group c:
 `bench-build`), copied as they are. Don't edit them. So `BENCH_REF=bench/results/<date>` works with
@@ -101,6 +102,13 @@ Same rules as above (clean checkout, idle machine, same pinning, one
 - The deps in the store are not counted in `compile_s`: `bench-fetch`
   built them. Only the upstream packages built in place, our packages
   and the workload count.
+- Cabal's own cost (D190): every `B` and `BS` row of the reference
+  `b.tsv` must have `hc_s cabal_s probe_s` (12 and 14 fields). The
+  build does it, nothing extra to run. Check that `cabal_s` is about
+  0 or more (a few ms below 0 is the timer step) and `probe_s` <=
+  `hc_s`. A `b.tsv` from before D190 has no S in the report, only
+  `S_with_cabal`. `build/bench/b/.hc/` (the shims) must not be on
+  `PATH`.
 - Pin as for group a:
 
       taskset -c 0-3 make bench-build GROUP=b BENCH_JOBS=4 BENCH_OUT=OUT
@@ -139,6 +147,49 @@ machine, same pinning, one `bench-build`), with these changes:
 - The report (S, flag `small`) is information only: group c never counts
   (spec D186). The `host` row says `4 cpus` (`nproc` under the pin set);
   `cpus_all` has the machine's count.
+
+## Step 0
+
+GHC's phase profile (spec §2.2, bench/README.md "Step 0"). Same rules
+as above: clean checkout, idle machine, same pin set. The phase shares
+need a quiet machine too: start each command only when the 1-min load
+is under 1 (`uptime`). One command at a time.
+
+1. The normal runs first, if not done yet: "Group b" and "Group c"
+   above, with their report and copy steps.
+2. Then step 0. Group b's deps must be in the store (`bench-fetch`, as
+   for the normal run). Keep each stdout, it is the phase table:
+
+       make bench-import GROUP=a          # NOFIB_DIR=... in a worktree
+       taskset -c 0-3 make bench-step0 GROUP=a BENCH_OUT=OUT > OUT/step0-a.md
+       taskset -c 0-3 make bench-step0 GROUP=b BENCH_OUT=OUT > OUT/step0-b.md
+       taskset -c 0-3 make bench-step0 GROUP=c BENCH_OUT=OUT > OUT/step0-c.md
+
+   In the sandbox: a takes about 1.5 min, b about 20 min, c under 1 min.
+
+- Leave `BENCH_BUILD_RUNS` at 3. With 5, b-generic-aeson's file is over
+  5 MB.
+- stderr must say `step0 ok (3 rounds)` for each program. It can also
+  have a warning (a negative Uncovered, an hc mismatch): copy it to
+  MACHINE.md.
+- `bench-step0` builds in its own dirs: it doesn't touch the normal
+  runs' files.
+
+Copy the raw per-program files (each under 5 MB), the phase rows and
+the tables. Not `OUT/step0/<g>.tsv`: it is just the program files one
+after the other.
+
+    mkdir -p bench/results/<date>/step0
+    cp -r OUT/step0/a OUT/step0/b OUT/step0/c bench/results/<date>/step0/
+    cp OUT/step0/*.phases.tsv OUT/step0-?.md bench/results/<date>/step0/
+
+To print a table again, from the repo root:
+
+    LC_ALL=C.UTF-8 awk -v table=tools/bench-phases.tsv \
+      -f tools/bench-stats.awk -f tools/bench-step0.awk \
+      bench/results/<date>/step0/b/*.tsv
+
+In MACHINE.md, note the step 0 commands and the load before each one.
 
 ## After the run
 

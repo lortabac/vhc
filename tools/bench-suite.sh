@@ -25,9 +25,9 @@
 #   BENCH_OFFLINE     1: fetch refuses to run; else empty (empty)
 #   BENCH_REF         report: a dir with reference group files (empty)
 #   BENCH_RUN_PREFIX  see the README
-#   BENCH_TIMINGS     must be empty (S05)
 #   CABAL             cabal-install, for cabal projects (cabal)
-#   GHC               GHC's build (ghc): record refuses another BENCH_HC
+#   GHC               GHC's build (ghc): record and step0 refuse another
+#                     BENCH_HC
 #   BENCH_TIMEOUT_CMD the timeout command (timeout -k 10)
 #   BENCH_ROOT        the dir that holds the groups (bench). For tests
 #                     only. Not BENCH_DIR: bench-check uses that name.
@@ -40,8 +40,8 @@
 # them). The file's one line is the root source file. gen.sh, if there,
 # makes all the sources in the build dir. check_shapes refuses a bad
 # one (exit 2). build writes <prog>.build.tsv; run and record skip it.
-# fetch, build, run and record set LC_ALL=C.UTF-8 and unset GHCRTS, for
-# themselves and for the compiler and the programs.
+# fetch, build, run, record and step0 set LC_ALL=C.UTF-8 and unset
+# GHCRTS, for themselves and for the compiler and the programs.
 # A group with no programs says so on stderr and exits 0.
 # An imported group (a) is checked first by bench-import.sh check:
 # missing, not imported or stale is exit 2 (not for report).
@@ -50,6 +50,17 @@
 # tarballs and imports them.
 # lint b [PROG...]: check_b's pins and the upstream.tsv rows only (no
 # markers, no cabal, no network), then exit. For tests.
+# step0: timing builds (-j1, -ddump-timings), BENCH_BUILD_RUNS rounds,
+# in their own build root BENCH_BUILD_DIR/step0/<group>/<prog>. Writes
+# I, TB, TL and TT rows to BENCH_OUT/step0/<group>/<prog>.tsv and
+# BENCH_OUT/step0/<group>.tsv, never B rows or the normal files. TT:
+# child tool times, from the wrappers in .wrap (tools/bench-wrap.sh).
+# Then prints the phase table and writes BENCH_OUT/step0/<group>.phases.tsv
+# (tools/bench-step0.awk, with the labels in tools/bench-phases.tsv).
+# build, cabal shape: every cabal call gets --with-compiler=<build
+# root>/.hc/ghc, a shim of the real compiler (tools/bench-hc.sh). The
+# -j1 build logs each compiler call to $bd/hc.log: the B row's hc_s,
+# cabal_s and probe_s (D190).
 # Exit codes: 0 ok, 1 a program failed, 2 usage or setup error.
 set -u
 set -f # no globbing of PROGS; names have no glob characters
@@ -71,6 +82,9 @@ case $verb in
   list|fetch|build|run|record|step0|report|lint) ;;
   *) die "unknown verb: $verb" ;;
 esac
+# The wrappers' markers and logs (bench-hc.sh, bench-wrap.sh): never
+# inherited.
+unset VHC_HC_IN VHC_HC_LOG VHC_STEP0_IN VHC_STEP0_LOG
 # fetch is the only step that uses the network.
 if [ "$verb" = fetch ] && [ "${BENCH_OFFLINE-}" = 1 ]; then
   die "fetch: BENCH_OFFLINE=1: the coordinator runs bench-fetch"
@@ -88,7 +102,7 @@ if [ -z "$group" ]; then
 fi
 check_name group "$group"
 case $group in
-  out|cabal|obj|results|nofib|import) die "$group is not a group name" ;;
+  out|cabal|obj|results|nofib|import|step0) die "$group is not a group name" ;;
 esac
 [ "$group" != all ] || [ "$verb" = report ] || die "$verb: all is for report only"
 [ "$verb" != lint ] || [ "$group" = b ] || die "lint: group b only"
@@ -161,14 +175,15 @@ check_dir() {
 check_dir BENCH_OUT "$BENCH_OUT"
 check_dir BENCH_CABAL_DIR "$BENCH_CABAL_DIR"
 check_dir BENCH_BUILD_DIR "$BENCH_BUILD_DIR"
-[ -z "${BENCH_TIMINGS-}" ] || die "BENCH_TIMINGS: S05, not implemented yet"
 
-# expected/ comes from GHC's build only.
+# expected/ comes from GHC's build only. step0 times GHC's phases.
 if [ "$verb" = record ]; then
   [ -z "$BENCH_RUN_PREFIX" ] ||
     die "record: BENCH_RUN_PREFIX must be empty (expected/ is GHC's output)"
+fi
+if [ "$verb" = record ] || [ "$verb" = step0 ]; then
   [ "$(command -v "$BENCH_HC")" = "$(command -v "$GHC")" ] ||
-    die "record: BENCH_HC ($BENCH_HC) is not GHC ($GHC)"
+    die "$verb: BENCH_HC ($BENCH_HC) is not GHC ($GHC)"
 fi
 
 # check_prog NAME: a program name. dist, obj and run would clash with
@@ -266,7 +281,6 @@ fi
 
 case $verb in
   list) printf '%s\n' $progs; exit 0 ;;
-  step0) die "$verb: not implemented yet" ;;
 esac
 
 # freeze_t FILE: T of the freeze's one line
@@ -380,7 +394,7 @@ b_pins() {
     END { if (s == "") printf "-" }' "$u")
 }
 
-# Setup for fetch, build, run and record.
+# Setup for fetch, build, run, record and step0.
 [ -x /usr/bin/time ] || die "no /usr/bin/time (install the time package)"
 [ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" = UTF-8 ] ||
   die "no C.UTF-8 locale"
@@ -388,6 +402,8 @@ LC_ALL=C.UTF-8
 export LC_ALL
 unset GHCRTS
 hc=$(command -v "$BENCH_HC") || die "no compiler: $BENCH_HC"
+# An hc shim (bench-hc.sh) as BENCH_HC: refused for every verb.
+! grep -qF bench-hc.sh "$hc" 2>/dev/null || die "$verb: $hc is an hc wrapper"
 hcv=$($BENCH_TIMEOUT_CMD 60 "$hc" --numeric-version 2>/dev/null) || hcv=unknown
 groot=$(abs "$BENCH_ROOT")/$group
 broot=$(abs "$BENCH_BUILD_DIR")/$group
@@ -412,7 +428,9 @@ CABAL_DIR=$BENCH_CABAL_DIR
 export CABAL_DIR
 cabal=
 updated=
-if [ "$verb" = fetch ] || [ "$verb" = build ]; then
+# step0's dump flags, for the timed build only. Empty for build.
+s0opts=
+if [ "$verb" = fetch ] || [ "$verb" = build ] || [ "$verb" = step0 ]; then
   for p in $progs; do
     [ -f "$groot/$p/cabal.project" ] || continue
     cabal=$(command -v "$CABAL") || die "no cabal: $CABAL"
@@ -420,6 +438,74 @@ if [ "$verb" = fetch ] || [ "$verb" = build ]; then
       cabalv=unknown
     break
   done
+fi
+
+# hc_near T P: the first of cabal's guesses for tool T near compiler P
+# that is a file: D/T-ghcSUF, D/TSUF, D/T. SUF is the [0-9.-] end of
+# P's name; without one, only D/T. Fails if none.
+hc_near() {
+  d=${2%/*}
+  n=${2##*/}
+  suf=${n##*[!0-9.-]}
+  if [ -n "$suf" ]; then
+    for g in "$d/$1-ghc$suf" "$d/$1$suf"; do
+      [ ! -f "$g" ] || { printf '%s\n' "$g"; return 0; }
+    done
+  fi
+  [ -f "$d/$1" ] && printf '%s\n' "$d/$1"
+}
+
+# hc_guess T: tool T as cabal finds it near $hc (guessToolFromGhcPath):
+# near $hc's canonical path first (if it differs), then near $hc, then
+# on PATH. Fails if none.
+hc_guess() {
+  rp=$(readlink -f -- "$hc") || rp=$hc
+  { [ "$rp" != "$hc" ] && hc_near "$1" "$rp"; } || hc_near "$1" "$hc" ||
+    command -v "$1"
+}
+
+# hc_shim TOOL REAL FILE: writes the shim FILE for REAL. TOOL is ghc or
+# pkg. Without VHC_HC_LOG, or inside a logged call, it just execs REAL.
+# REAL can't be a shim: no loop.
+hc_shim() {
+  case $2 in
+    *"'"*) die "build: a ' in $2" ;;
+    /*) ;;
+    *) die "build: $2 is not an absolute path" ;;
+  esac
+  ! grep -qF bench-hc.sh "$2" 2>/dev/null || die "build: $2 is an hc wrapper"
+  printf '%s\n' '#!/bin/sh' \
+    "[ -n \"\${VHC_HC_LOG-}\" ] && [ -z \"\${VHC_HC_IN-}\" ] || exec '$2' \"\$@\"" \
+    "tool=$1 real='$2'" ". '$here/bench-hc.sh'" > "$3" && chmod +x "$3" ||
+    die "cannot write $3"
+}
+
+# The hc shims (D190): build only, with a cabal program. cabal_run
+# passes $hcw. The dir has ghc and ghc-pkg (timed shims) and links to
+# hsc2hs, haddock, hpc and runghc: what cabal would find near $hc. cabal
+# finds them next to the shim by the same rule. hcpkg: the real
+# ghc-pkg, - if none.
+hcw=$hc
+hcpkg=-
+if [ "$verb" = build ] && [ -n "$cabal" ]; then
+  hcdir=$broot/.hc
+  case $hc in
+    "$hcdir"/*) die "build: $hc is an hc wrapper (in $hcdir)" ;;
+  esac
+  case $here$hcdir in *"'"*) die "build: a ' in $here or $hcdir" ;; esac
+  rm -rf "$hcdir" && mkdir -p "$hcdir" || die "cannot make $hcdir"
+  hc_shim ghc "$hc" "$hcdir/ghc"
+  if p=$(hc_guess ghc-pkg); then
+    hcpkg=$p
+    hc_shim pkg "$p" "$hcdir/ghc-pkg"
+  fi
+  for t in hsc2hs haddock hpc runghc; do
+    p=$(hc_guess $t) || continue
+    case $p in
+      /*) ln -s "$p" "$hcdir/$t" || die "cannot write $hcdir/$t" ;;
+    esac
+  done
+  hcw=$hcdir/ghc
 fi
 
 # fail PROG REASON: says why the program failed; returns 1.
@@ -464,7 +550,8 @@ measured_mode() {
 # GHC), the build dir $bd/dist, one way (static, no shared libs).
 # Under timed TIMEFILE, or without one, under the timeout CAP.
 # These flags reach the project's own packages only, not the store
-# (except --with-compiler, which all packages need).
+# (except --with-compiler, which all packages need). The compiler is
+# $hcw: the shim in build, else $hc.
 cabal_run() {
   ct=$1
   cap=$2
@@ -476,7 +563,7 @@ cabal_run() {
   else
     set -- "$@" "-j$jobs" "--ghc-options=-j$jobs"
   fi
-  set -- "$@" --with-compiler="$hc" --builddir="$bd/dist" --disable-shared \
+  set -- "$@" --with-compiler="$hcw" --builddir="$bd/dist" --disable-shared \
     --disable-executable-dynamic --ghc-options=-rtsopts
   [ -z "$BENCH_HC_OPTS" ] || set -- "$@" --ghc-options="$BENCH_HC_OPTS"
   if [ -n "$ct" ]; then
@@ -490,13 +577,14 @@ cabal_run() {
 cabal_build() {
   j=$1
   shift
-  cabal_run "$bd/build.time" "" build "$j" --offline "$@" "exe:$prog"
+  cabal_run "$bd/build.time" "" build "$j" --offline "$@" ${s0opts:+"--ghc-options=$s0opts"} \
+    "exe:$prog"
 }
 
 # ghc_build JOBS: a timed ghc --make of the program, -jJOBS.
 ghc_build() {
   (cd "$pdir" && timed "$bd/build.time" "$hc" -package-env - $BENCH_HC_OPTS "-j$1" \
-     -rtsopts $popts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
+     -rtsopts $popts $s0opts --make "$main" -outputdir "$bd/obj" -o "$bd/$prog")
 }
 
 # co_build JOBS: a timed ghc --make of a compile-only program in $cwd,
@@ -504,7 +592,7 @@ ghc_build() {
 # -outputdir: GHC's files go to $bd/obj. No -o, no -rtsopts.
 co_build() {
   (cd "$cwd" && timed "$bd/build.time" "$hc" -package-env - $BENCH_HC_OPTS "-j$1" \
-     $popts --make "$croot" -no-link -outputdir "$bd/obj")
+     $popts $s0opts --make "$croot" -no-link -outputdir "$bd/obj")
 }
 
 # inputs_sum DIR: sha256 of the sha256sum lines of DIR's sources, in C
@@ -565,6 +653,53 @@ deps_build() {
 # store. Returns cabal's status.
 cabal_deps() {
   deps_build --offline < /dev/null > "$bd/deps.log" 2>&1
+}
+
+# hc_build: the timed -j1 cabal build, with the shims logging to
+# $bd/hc.log (new each round). A subshell: POSIX leaves "VAR=x func"
+# unspecified.
+hc_build() {
+  : > "$bd/hc.log" || { fail "$prog" "cannot write $bd/hc.log"; return 1; }
+  (
+    VHC_HC_LOG=$bd/hc.log
+    export VHC_HC_LOG
+    step "$bd/build.log" build cabal_build 1
+  )
+}
+
+# hc_sums WALL: "hc cabal probe" of the round, from $bd/hc.log. hc: the
+# sum of the logged walls; cabal: WALL - hc (not clamped); probe: the
+# probe and pkg part of hc. At -j1 calls never overlap: an overlap or a
+# bad line fails the program. So does an empty log: cabal always calls
+# the compiler, so the shim was bypassed.
+hc_sums() {
+  [ -s "$bd/hc.log" ] ||
+    { fail "$prog" "no compiler call in $bd/hc.log: the hc shim was bypassed"; return 1; }
+  awk -F '\t' -v w="$1" -v f="$bd/hc.log" '
+    function num(s) { gsub(",", ".", s); return s + 0 }
+    function t(s) { return s ~ /^[0-9]+([.,][0-9]+)?$/ }
+    NF != 3 || $1 !~ /^(make|probe|pkg)$/ || !t($2) || !t($3) || num($3) < num($2) {
+      print "bench-suite: " f ":" FNR ": bad line: " $0 > "/dev/stderr"; bad = 1; exit 1 }
+    { n++; a[n] = num($2); b[n] = num($3); p[n] = $1 != "make" }
+    END {
+      if (bad) exit 1
+      for (i = 2; i <= n; i++)
+        for (j = i; j > 1 && a[j] < a[j - 1]; j--) {
+          x = a[j]; a[j] = a[j - 1]; a[j - 1] = x
+          x = b[j]; b[j] = b[j - 1]; b[j - 1] = x
+          x = p[j]; p[j] = p[j - 1]; p[j - 1] = x
+        }
+      for (i = 1; i <= n; i++) {
+        if (i > 1 && a[i] < e) {
+          print "bench-suite: " f ": compiler calls overlap (not -j1?)" > "/dev/stderr"
+          exit 1
+        }
+        if (i == 1 || b[i] > e) e = b[i]
+        h += b[i] - a[i]
+        if (p[i]) pr += b[i] - a[i]
+      }
+      printf "%.3f %.3f %.3f\n", h, w - h, pr
+    }' "$bd/hc.log" || { fail "$prog" "bad compiler calls, see $bd/hc.log"; return 1; }
 }
 
 # untimed_out STATUS: did a command under the timeout alone time out?
@@ -640,25 +775,10 @@ step() {
   wall=$(tail -n 1 "$bd/build.time" | cut -d ' ' -f 1)
 }
 
-# do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
-# the stamp build.tsv and prints the B row. build.tsv also has a BS row
-# per round, after B: the raw values the medians come from. Its old TSV files and
-# build dir go first, so a failed build leaves nothing to run.
-# A cabal project: first, not timed, the deps step (cabal_deps). It
-# fails offline unless the store already has them all: cabal 3.16
-# --offline refuses any Hackage package to build, even a cached one. Each
-# round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
-# build, the no-op build; all but the no-op from clean. The -j1 build
-# comes last, so its executable is kept.
-# A compile-only program: co_prep before each timed step, no executable
-# and no rts_way probe. It also writes $out/$group/$prog.build.tsv.
-do_build() {
-  prog=$1
-  pdir=$groot/$prog
-  bd=$broot/$prog
-  set +f
-  rm -f "${out:?}/${group:?}/${prog:?}".*.tsv
-  set -f
+# prog_setup: $bd removed, then the shape's settings: popts, prep,
+# shape, builder; compile-only: croot, gen, cwd, isum. A cabal project
+# also gets its deps step (fresh $bd) and $store. For build and step0.
+prog_setup() {
   rm -rf "${bd:?}"
   popts=
   prep=fresh
@@ -701,6 +821,60 @@ do_build() {
     [ ! -f "$pdir/hc-opts" ] || set -- $(cat "$pdir/hc-opts")
     popts="$*"
   fi
+}
+
+# build_info WAY JOBS: the I rows of a build, rts_way WAY and jobs JOBS.
+build_info() {
+  info hc "$hc"
+  info hc_version "$hcv"
+  info hc_opts "$BENCH_HC_OPTS"
+  info prog_hc_opts "$popts"
+  info shape "$shape"
+  if [ $shape = compile-only ]; then
+    info root "$croot"
+    info gen "$gen"
+    info inputs_sha256 "$isum"
+  fi
+  if [ $shape = cabal ]; then
+    info cabal "$cabal"
+    info cabal_version "$cabalv"
+    [ "$verb" != build ] || info hc_pkg "$hcpkg"
+  fi
+  info rts_way "$1"
+  info build_runs "$BENCH_BUILD_RUNS"
+  info jobs "$2"
+  if [ "$group" = b ]; then
+    b_pins
+    info index_state "$pin_s"
+    info freeze_index_state "$pin_t"
+    info upstream "$pin_up"
+    info upstream_digest "$pin_dg"
+  fi
+  info build_affinity "$aff"
+}
+
+# do_build PROG: builds PROG from clean BENCH_BUILD_RUNS times. Writes
+# the stamp build.tsv and prints the B row. build.tsv also has a BS row
+# per round, after B: the raw values the medians come from. Its old TSV files and
+# build dir go first, so a failed build leaves nothing to run.
+# A cabal project: first, not timed, the deps step (cabal_deps). It
+# fails offline unless the store already has them all: cabal 3.16
+# --offline refuses any Hackage package to build, even a cached one. Each
+# round: the -jN build (BENCH_JOBS), the --dry-run (plan), the -j1
+# build, the no-op build; all but the no-op from clean. The -j1 build
+# comes last, so its executable is kept.
+# A compile-only program: co_prep before each timed step, no executable
+# and no rts_way probe. It also writes $out/$group/$prog.build.tsv.
+# A cabal project's -j1 build also gives hc, cabal and probe (hc_build,
+# hc_sums); else they are -.
+do_build() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$broot/$prog
+  set +f
+  rm -f "${out:?}/${group:?}/${prog:?}".*.tsv
+  set -f
+  prog_setup || return 1
   samples=
   i=0
   while [ $i -lt "$BENCH_BUILD_RUNS" ]; do
@@ -720,8 +894,16 @@ do_build() {
       plan=$wall
     fi
     "$prep" || return 1
-    step "$bd/build.log" build "$builder" 1 || return 1
+    if [ $shape = cabal ]; then
+      hc_build || return 1
+    else
+      step "$bd/build.log" build "$builder" 1 || return 1
+    fi
     main_t=$(tail -n 1 "$bd/build.time")
+    hcs='- - -'
+    if [ $shape = cabal ]; then
+      hcs=$(hc_sums "${main_t%% *}") || return 1
+    fi
     if [ $shape = cabal ]; then
       step "$bd/noop.log" "no-op build" cabal_build 1 || return 1
       noop=$wall
@@ -729,7 +911,7 @@ do_build() {
       fail "$prog" "no executable, see $bd/build.log"
       return 1
     fi
-    samples="$samples$main_t $noop $plan $jn
+    samples="$samples$main_t $noop $plan $jn $hcs
 "
   done
   if [ $shape = cabal ]; then
@@ -754,31 +936,7 @@ do_build() {
     way=$($BENCH_TIMEOUT_CMD 60 "$bd/$prog" +RTS --info -RTS < /dev/null 2>/dev/null |
             sed -n 's/^ *[[,] *("RTS way", *"\([^"]*\)").*/\1/p')
   {
-    info hc "$hc"
-    info hc_version "$hcv"
-    info hc_opts "$BENCH_HC_OPTS"
-    info prog_hc_opts "$popts"
-    info shape "$shape"
-    if [ $shape = compile-only ]; then
-      info root "$croot"
-      info gen "$gen"
-      info inputs_sha256 "$isum"
-    fi
-    if [ $shape = cabal ]; then
-      info cabal "$cabal"
-      info cabal_version "$cabalv"
-    fi
-    info rts_way "${way:-unknown}"
-    info build_runs "$BENCH_BUILD_RUNS"
-    info jobs "${BENCH_JOBS:--}"
-    if [ "$group" = b ]; then
-      b_pins
-      info index_state "$pin_s"
-      info freeze_index_state "$pin_t"
-      info upstream "$pin_up"
-      info upstream_digest "$pin_dg"
-    fi
-    info build_affinity "$aff"
+    build_info "${way:-unknown}" "${BENCH_JOBS:--}"
     printf 'B\t%s\t%s\t%s\n' "$group" "$prog" "$b"
     printf '%s' "$samples" | awk -v OFS="$tab" -v g="$group" -v p="$prog" \
       'NF { $1 = $1; print "BS", g, p, ++i, $0 }'
@@ -1096,6 +1254,211 @@ do_record() {
   echo "$group/$prog: recorded $mode (exit $st, $((bytes)) bytes)" >&2
 }
 
+# s0_build: the timed -j1 build, with TMPDIR set to a new dir, removed
+# after. Cabal's configure probes compile there, and they get the dump
+# flags too: their dumps (only systool:cc, about 0 ms) are dropped. The
+# tool wrappers are first on PATH and log to $bd/tools.log, only here.
+# A subshell: POSIX leaves "VAR=x func" unspecified.
+s0_build() {
+  s0tmp=$(mktemp -d "${TMPDIR:-/tmp}/vhc-step0.XXXXXX") ||
+    { fail "$prog" "cannot make a temp dir"; return 1; }
+  : > "$bd/tools.log" || { fail "$prog" "cannot write $bd/tools.log"; return 1; }
+  (
+    TMPDIR=$s0tmp
+    PATH=$wrapdir:$PATH
+    VHC_STEP0_LOG=$bd/tools.log
+    export TMPDIR PATH VHC_STEP0_LOG
+    step "$bd/build.log" "timing build" "$builder" 1
+  )
+  st=$?
+  s0_clean
+  return $st
+}
+
+# s0_clean: removes the timed build's scratch dir, if any (the traps).
+s0_clean() {
+  [ -z "${s0tmp:-}" ] || rm -rf "$s0tmp"
+  s0tmp=
+}
+
+# s0_dumps: TL rows of this round's dumps, added to $rows. A dump in
+# $pdir, no dump at all, one outside the dump dirs or a bad line fail
+# the program. The dump dir is $bd/obj (ghc, compile-only), or for
+# cabal the nearest dir above the dump, under $bd/dist/build/<arch>/
+# <compiler>/, with a non-module.dump-timings (each component has one).
+# unit: that dir without $bd/dist/build/<arch>/<compiler>/, or - (not
+# cabal). file: the dump's path in its dump dir, without .dump-timings.
+s0_dumps() {
+  f=$(find "$pdir" -name '*.dump-*' | head -n 1)
+  [ -z "$f" ] || { fail "$prog" "dump files in $pdir, like $f"; return 1; }
+  find "$bd" -name '*.dump-timings' | LC_ALL=C sort > "$bd/dumps.list"
+  [ -s "$bd/dumps.list" ] || { fail "$prog" "no dump files in $bd"; return 1; }
+  : > "$bd/dumps.tsv"
+  while IFS= read -r f; do
+    d=
+    u=-
+    if [ "$shape" = cabal ]; then
+      x=${f%/*}
+      while :; do
+        case $x in
+          "$bd/dist/build"/*/*/*) ;;
+          *) break ;;
+        esac
+        if [ -f "$x/non-module.dump-timings" ]; then
+          d=$x
+          u=${x#"$bd/dist/build/"}
+          u=${u#*/}
+          u=${u#*/}
+          break
+        fi
+        x=${x%/*}
+      done
+    else
+      d=$bd/obj
+    fi
+    # An empty d would match any path.
+    if [ -z "$d" ]; then
+      fail "$prog" "dump outside the dump dirs: $f"
+      return 1
+    fi
+    case $f in
+      "$d"/*) ;;
+      *) fail "$prog" "dump outside the dump dirs: $f"; return 1 ;;
+    esac
+    file=${f#"$d/"}
+    printf '%s\t%s\t%s\n' "$u" "${file%.dump-timings}" "$f" >> "$bd/dumps.tsv"
+  done < "$bd/dumps.list"
+  awk -v g="$group" -v p="$prog" -v i="$i" -f "$here/bench-dump.awk" "$bd/dumps.tsv" \
+    >> "$rows" || { fail "$prog" "bad dump line"; return 1; }
+}
+
+# do_step0 PROG: BENCH_BUILD_RUNS timing builds of PROG. Each round:
+# the shape's prep as in build (fresh, gen.sh, the cabal deps were done
+# by prog_setup), one -j1 build with the dump flags, its TB row, then
+# its TL rows, before the next fresh. Writes $s0out/$prog.tsv and says
+# ok on stderr. No B row, no -jN build, plan, no-op, list-bin or
+# rts probe: I rows rts_way - and jobs -.
+do_step0() {
+  prog=$1
+  pdir=$groot/$prog
+  bd=$s0root/$prog
+  sfile=$s0out/$prog.tsv
+  # Outside $bd: fresh wipes it.
+  rows=$s0root/$prog.rows
+  rm -f "$sfile" "$rows"
+  prog_setup || return 1
+  st=0
+  s0_rounds || st=1
+  rm -f "$rows"
+  [ $st -eq 0 ] || return 1
+  echo "$group/$prog: step0 ok ($BENCH_BUILD_RUNS rounds)" >&2
+}
+
+# s0_rounds: do_step0's rounds, then $sfile from the I rows and $rows.
+s0_rounds() {
+  : > "$rows" || { fail "$prog" "cannot write $rows"; return 1; }
+  i=0
+  while [ $i -lt "$BENCH_BUILD_RUNS" ]; do
+    i=$((i + 1))
+    "$prep" || return 1
+    s0_build || return 1
+    tail -n 1 "$bd/build.time" | awk -v OFS="$tab" -v g="$group" -v p="$prog" -v i=$i \
+      '{ print "TB", g, p, i, $1, $2, $3, $4 }' >> "$rows"
+    s0_dumps || return 1
+    s0_tools || return 1
+  done
+  {
+    build_info - -
+    info step0 yes
+    info tools "$s0tools"
+    when_rows
+    cat "$rows"
+  } > "$sfile.tmp" && mv "$sfile.tmp" "$sfile" ||
+    { fail "$prog" "cannot write $sfile"; return 1; }
+}
+
+# s0_tools: the round's TT rows from $bd/tools.log, added to $rows: per
+# role, calls and the sums of wall, user and sys (s). Roles in the order
+# cpp as cc link-cc ld ld-shared merge ar other, only those seen. A bad
+# line fails the program. `times` gives XmY.YYYs; a decimal comma is
+# read as a dot. A round with a systool:linker TL row and no TT ld or
+# ld-shared row fails too: GHC then ran a linker we didn't wrap (a full
+# path in its settings). TH's .so links are ld-shared, with no ld in a
+# compile-only build.
+s0_tools() {
+  awk -F '\t' -v OFS="$tab" -v g="$group" -v p="$prog" -v i="$i" '
+    function num(s) { gsub(",", ".", s); return s + 0 }
+    function cpu(s) { sub("s$", "", s); split(s, a, "m"); return num(a[1]) * 60 + num(a[2]) }
+    BEGIN { nr = split("cpp as cc link-cc ld ld-shared merge ar other", order, " ")
+            for (k in order) known[order[k]] = 1 }
+    NF != 5 || !($1 in known) || split($4, b, " ") != 2 || split($5, e, " ") != 2 {
+      print "bench-suite: " FILENAME ":" FNR ": bad line: " $0 > "/dev/stderr"; bad = 1; exit 1 }
+    { n[$1]++; w[$1] += num($3) - num($2)
+      u[$1] += cpu(e[1]) - cpu(b[1]); s[$1] += cpu(e[2]) - cpu(b[2]) }
+    END { if (bad) exit 1
+          for (k = 1; k <= nr; k++) { r = order[k]
+            if (r in n) printf "TT%s%s%s%s%s%s%s%s%s%d%s%.3f%s%.3f%s%.3f\n", OFS, g, OFS, p, OFS, i,
+              OFS, r, OFS, n[r], OFS, w[r], OFS, u[r], OFS, s[r] } }' "$bd/tools.log" \
+    >> "$rows" || { fail "$prog" "bad tool log line"; return 1; }
+  awk -F '\t' -v i="$i" '$4 == i && $1 == "TL" && $7 == "systool:linker" { l = 1 }
+    $4 == i && $1 == "TT" && ($5 == "ld" || $5 == "ld-shared") { d = 1 }
+    END { exit l && !d }' "$rows" ||
+    { fail "$prog" "systool:linker in the dumps, but no ld call logged"; return 1; }
+}
+
+# gf_add F: adds program file F to $gfile.tmp if it is of this hc,
+# hc_version and hc_opts, else says so. Compared in sh: awk -v would
+# read backslashes in the values.
+gf_add() {
+  if [ "$(stamp "$1" hc)" = "$hc" ] && [ "$(stamp "$1" hc_version)" = "$hcv" ] &&
+       [ "$(stamp "$1" hc_opts)" = "$BENCH_HC_OPTS" ]; then
+    cat "$1" >> "$gfile.tmp"
+  else
+    echo "bench-suite: $1: another hc, hc_version or hc_opts, not in $gfile" >&2
+  fi
+}
+
+# gf_done: $gfile.tmp becomes $gfile, or both go if it is empty.
+gf_done() {
+  if [ -s "$gfile.tmp" ]; then
+    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
+  else
+    rm -f "$gfile.tmp" "$gfile"
+  fi
+}
+
+# s0_group_file: $out/step0/<group>.tsv, the step0 program files of the
+# group in name order, only those of this hc, hc_version and hc_opts
+# (as group_file). Removed if there is none.
+s0_group_file() {
+  gfile=$out/step0/$group.tsv
+  : > "$gfile.tmp" || die "cannot write $gfile"
+  for p in $(programs); do
+    [ ! -f "$s0out/$p.tsv" ] || gf_add "$s0out/$p.tsv"
+  done
+  gf_done
+}
+
+# s0_phases: the phase table of $gfile on stdout, and its rows in
+# $out/step0/<group>.phases.tsv (tools/bench-step0.awk). None without
+# a group file. If the awk fails (an unknown label, say), $gfile stays:
+# fix tools/bench-phases.tsv and run the awk again by hand.
+s0_phases() {
+  ptsv=$out/step0/$group.phases.tsv
+  rm -f "$ptsv" "$ptsv.tmp"
+  [ -f "$gfile" ] || return 0
+  if awk -v table="$here/bench-phases.tsv" -v tsv="$ptsv.tmp" -f "$here/bench-stats.awk" \
+       -f "$here/bench-step0.awk" "$gfile"; then
+    mv "$ptsv.tmp" "$ptsv" || die "cannot write $ptsv"
+  else
+    rm -f "$ptsv.tmp"
+    echo "bench-suite: step0: no phase table (see above); the rows are kept in $gfile;" \
+      "after fixing tools/bench-phases.tsv: LC_ALL=C.UTF-8 awk -v table=tools/bench-phases.tsv" \
+      "-v tsv=$ptsv -f tools/bench-stats.awk -f tools/bench-step0.awk $gfile" >&2
+    return 1
+  fi
+}
+
 # group_file MODE: rebuilds a group file. MODE norm or slow:
 # <group>.<mode>.tsv; empty: <group>.tsv, with each program's measured
 # mode. It takes the program files of the whole group, in name order,
@@ -1107,22 +1470,48 @@ group_file() {
   for p in $(programs); do
     m=$1
     [ -n "$m" ] || m=$(measured_mode "$groot/$p")
-    f=$out/$group/$p.$m.tsv
-    [ -f "$f" ] || continue
-    # Compared in sh: awk -v would read backslashes in the values.
-    if [ "$(stamp "$f" hc)" = "$hc" ] && [ "$(stamp "$f" hc_version)" = "$hcv" ] &&
-         [ "$(stamp "$f" hc_opts)" = "$BENCH_HC_OPTS" ]; then
-      cat "$f" >> "$gfile.tmp"
-    else
-      echo "bench-suite: $f: another hc, hc_version or hc_opts, not in $gfile" >&2
-    fi
+    [ ! -f "$out/$group/$p.$m.tsv" ] || gf_add "$out/$group/$p.$m.tsv"
   done
-  if [ -s "$gfile.tmp" ]; then
-    mv "$gfile.tmp" "$gfile" || die "cannot write $gfile"
-  else
-    rm -f "$gfile.tmp" "$gfile"
-  fi
+  gf_done
 }
+
+# step0: its own build root and output dir, and the dump flags.
+if [ "$verb" = step0 ]; then
+  s0root=$(abs "$BENCH_BUILD_DIR")/step0/$group
+  s0out=$out/step0/$group
+  mkdir -p "$s0root" "$s0out" || die "cannot make $s0root and $s0out"
+  s0opts='-ddump-timings -ddump-to-file'
+  # The tool wrappers: a script per tool, which sources bench-wrap.sh
+  # with the real program, found on the caller's PATH, and the wrap
+  # dir. A tool that is already a wrapper (a stale dir on PATH), or not
+  # an absolute path, is refused.
+  wrapdir=$s0root/.wrap
+  case $here in *"'"*) die "step0: a ' in $here" ;; esac
+  case $wrapdir in *"'"* | *:*) die "step0: a ' or : in $wrapdir" ;; esac
+  rm -rf "$wrapdir" && mkdir "$wrapdir" || die "cannot make $wrapdir"
+  s0tools=
+  for t in gcc ld ar; do
+    real=$(command -v $t) || die "step0: no $t"
+    case $real in
+      "$wrapdir"/*) die "step0: $real is a step0 tool wrapper" ;;
+      *"'"*) die "step0: a ' in $real" ;;
+      /*) ;;
+      *) die "step0: $t is $real, not an absolute path" ;;
+    esac
+    ! grep -q bench-wrap.sh "$real" 2>/dev/null || die "step0: $real is a step0 tool wrapper"
+    s0tools="$s0tools${s0tools:+ }$t=$real"
+    printf '%s\n' '#!/bin/sh' \
+      "[ -z \"\${VHC_STEP0_IN-}\" ] || exec '$real' \"\$@\"" \
+      "tool=$t real='$real' wrap='$wrapdir'" ". '$here/bench-wrap.sh'" > "$wrapdir/$t" &&
+      chmod +x "$wrapdir/$t" || die "cannot write $wrapdir/$t"
+  done
+  # On exit or a signal, remove the timed build's scratch dir. INT and
+  # TERM then die of the same signal, so the exit code doesn't change.
+  s0tmp=
+  trap s0_clean EXIT
+  trap 's0_clean; trap - INT; kill -INT $$' INT
+  trap 's0_clean; trap - TERM; kill -TERM $$' TERM
+fi
 
 failed=0
 co_built=
@@ -1145,4 +1534,5 @@ if [ "$verb" = build ] || [ "$verb" = run ]; then
     fi
   done
 fi
+[ "$verb" != step0 ] || { s0_group_file; s0_phases || failed=1; }
 exit $failed

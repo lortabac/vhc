@@ -1,0 +1,4 @@
+# A table with a bad phase (line 4).
+match	label	phase	nested	source
+exact	Parser	Parse	no	GHC/Driver/Main.hs:491
+exact	Desugar	Desugaring	no	GHC/HsToCore.hs:149

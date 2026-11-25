@@ -1,0 +1,3 @@
+initializing unit database: alloc=2389872 time=0.328
+Chasing dependencies: alloc=70928 time=20.215
+systool:linker: alloc=449080 time=1.624
