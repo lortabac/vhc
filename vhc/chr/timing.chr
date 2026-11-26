@@ -1,0 +1,9 @@
+% The phases of a compile run that the per-phase timers know (spec
+% §2.2, "How each side is measured"). They are the rows of the budgets.
+:- module(timing, [type(phase/0)]).
+:- use_module(scheme).
+
+% PHASE: what a timer row counts. read: the Core reader. lower: Core to
+% IR. codegen: IR to Scheme. chez: Chez's compile. iface: building and
+% writing the .vbi. driver: the rest of the module's time.
+:- chr_type phase ---> read ; lower ; codegen ; chez ; iface ; driver.

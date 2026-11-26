@@ -385,7 +385,6 @@
 (check-exit-2! "--dump-ir" (compile-args "--dump-ir" exprs) "--dump-ir: not yet")
 (check-exit-2! "--dump-scheme" (compile-args "--dump-scheme" exprs)
                "--dump-scheme: not yet")
-(check-exit-2! "--timings" (compile-args "--timings" exprs) "--timings: not yet")
 (check-exit-2! "missing file" "compile build/no-such-file.vcore"
                "build/no-such-file.vcore: no such file or directory")
 (check-exit-2! "directory" "compile tests/core/sexp" "tests/core/sexp: is a directory")
@@ -428,3 +427,71 @@
         (begin (vhc-backend (compile-args "--out" (string-append work "/dump")
                                           "--dump-ir" exprs))
                (not (file-exists? (string-append work "/dump")))))
+
+;; The words of a line, split on spaces.
+(define (split-words line)
+  (let loop ([cs (string->list line)] [cur '()] [acc '()])
+    (cond
+      [(null? cs) (reverse (cons (list->string (reverse cur)) acc))]
+      [(char=? (car cs) #\space)
+       (loop (cdr cs) '() (cons (list->string (reverse cur)) acc))]
+      [else (loop (cdr cs) (cons (car cs) cur) acc)])))
+
+;; Is s a number of ms with 3 decimals, like "1.234"?
+(define (ms? s)
+  (let ([n (string-length s)])
+    (and (> n 4)
+         (char=? (string-ref s (- n 4)) #\.)
+         (string->number s)
+         #t)))
+
+;; --timings: one line per module and phase, then the totals. Only the
+;; format is checked, not the values.
+(define (timings-run args)
+  (let-values ([(status o e)
+                (vhc-backend (compile-args "--out" (string-append work "/timings")
+                                           "--timings" args))])
+    (values status (map split-words (split-lines o)) e)))
+
+(define (check-ms-fields! name lines)
+  (check! name (for-all (lambda (l) (ms? (car (reverse l)))) lines)))
+
+(let-values ([(status lines e) (timings-run (string-append exprs " " (pass-file "full")))])
+  (check-equal! "--timings: status 0" 0 status)
+  (check-equal! "--timings: no stderr" "" e)
+  (check-equal! "--timings: 3 lines per module (2 modules), then 3 totals" 9
+                (length lines))
+  (check-equal! "--timings: module lines"
+                '(("timing" "main" "Exprs" "read") ("timing" "main" "Exprs" "iface")
+                  ("timing" "main" "Exprs" "driver")
+                  ("timing" "main" "Full" "read") ("timing" "main" "Full" "iface")
+                  ("timing" "main" "Full" "driver"))
+                (map (lambda (l) (list-head l 4)) (list-head lines 6)))
+  (check-equal! "--timings: total lines"
+                '(("timing-total" "read") ("timing-total" "iface")
+                  ("timing-total" "driver"))
+                (map (lambda (l) (list-head l 2)) (list-tail lines 6)))
+  (check-ms-fields! "--timings: MS has 3 decimals" lines))
+
+;; The same module twice: lines for each, totals once.
+(let-values ([(status lines e) (timings-run (string-append exprs " " exprs))])
+  (check-equal! "--timings twice: status 0" 0 status)
+  (check-equal! "--timings twice: 3 + 3 + 3 lines" 9 (length lines)))
+
+;; A file with a diag (status 1): no module lines, the totals are there.
+(let-values ([(status lines e)
+              (timings-run "tests/core/sexp/fail/version.vcore")])
+  (check-equal! "--timings, diag: status 1" 1 status)
+  (check-equal! "--timings, diag: only totals"
+                '(("timing-total" "read") ("timing-total" "driver"))
+                (map (lambda (l) (list-head l 2)) lines))
+  (check-ms-fields! "--timings, diag: MS" lines))
+
+;; No externals (status 2): no totals.
+(let-values ([(status lines e) (timings-run (pass-file "header"))])
+  (check-equal! "--timings, no externals: status 2" 2 status)
+  (check-equal! "--timings, no externals: no lines" '() lines))
+
+;; --timings doesn't make --dump-ir work.
+(check-exit-2! "--timings --dump-ir" (compile-args "--timings --dump-ir" exprs)
+               "--dump-ir: not yet")

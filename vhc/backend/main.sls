@@ -18,6 +18,8 @@
           (vhc backend iface)
           (vhc backend names)
           (vhc backend core-iface)
+          (prefix (vhc backend timing) tm:)
+          (prefix (ychr ground-types timing) timing:)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:))
 
@@ -66,36 +68,41 @@
   ;; The options of compile. out: where the files go (made if
   ;; missing). iface-dirs: where the .vbi of imports are, each an
   ;; existing dir. level: Chez's optimize-level for the generated code,
-  ;; 2 or 3 (§9.1). iface-dirs and level are not used yet.
+  ;; 2 or 3 (§9.1). iface-dirs and level are not used yet. timings:
+  ;; print the timing lines (--timings).
   (define-record-type options
-    (fields out iface-dirs level)
+    (fields out iface-dirs level timings?)
     (sealed #t))
 
-  ;; compile [OPTION…] FILE…: the options come first. --dump-ir,
-  ;; --dump-scheme and --timings exit 2 for now, before any work.
+  ;; compile [OPTION…] FILE…: the options come first. --dump-ir and
+  ;; --dump-scheme exit 2 for now, before any work. --timings prints
+  ;; "timing UNIT MODULE PHASE MS" lines on stdout after each module and
+  ;; "timing-total PHASE MS" lines at the end (CPU ms, 3 decimals).
   (define (compile-command! args)
-    (let loop ([args args] [out "."] [dirs '()] [level 3])
+    (let loop ([args args] [out "."] [dirs '()] [level 3] [timings? #f])
       (cond
         [(null? args) (usage! "no FILE given")]
         [(string=? (car args) "--out")
          (if (dir-arg? (cdr args))
-             (loop (cddr args) (cadr args) dirs level)
+             (loop (cddr args) (cadr args) dirs level timings?)
              (usage! "--out needs a DIR"))]
         [(string=? (car args) "--iface-dir")
          (if (dir-arg? (cdr args))
-             (loop (cddr args) out (cons (cadr args) dirs) level)
+             (loop (cddr args) out (cons (cadr args) dirs) level timings?)
              (usage! "--iface-dir needs a DIR"))]
         [(string=? (car args) "--level")
          (let ([n (and (pair? (cdr args)) (string->number (cadr args)))])
            (if (and n (or (= n 2) (= n 3)) (exact? n))
-               (loop (cddr args) out dirs n)
+               (loop (cddr args) out dirs n timings?)
                (usage! "--level needs 2 or 3")))]
+        [(string=? (car args) "--timings")
+         (loop (cdr args) out dirs level #t)]
         [(some? (memp (lambda (o) (string=? o (car args)))
-                      '("--dump-ir" "--dump-scheme" "--timings")))
+                      '("--dump-ir" "--dump-scheme")))
          (say! (string-append (car args) ": not yet"))
          2]
         [(option-arg? (car args)) (usage! (string-append "unknown option " (car args)))]
-        [else (compile-files! (make-options out (reverse dirs) level) args)])))
+        [else (compile-files! (make-options out (reverse dirs) level timings?) args)])))
 
   ;; Do the args start with a DIR? An empty one is no DIR (--out ""
   ;; would write under /), nor an option (a dir -x is given as ./-x).
@@ -120,7 +127,12 @@
              [(pair? bad)
               (for-each say! bad)
               2]
-             [else (run! paths (lambda (path text) (compile-file! opts path text)))]))])))
+             [else
+              (let* ([timer (tm:make-cpu-timer)]
+                     [status (run! paths (lambda (path) (compile-file! opts timer path)))])
+                (when (and (options-timings? opts) (not (= status 2)))
+                  (print-lines! (tm:total-lines timer)))
+                status)]))])))
 
   ;; What compile-file! gives for one file: its diags, and a problem
   ;; that is no diag (an opt string, "PATH: …", for exit 2).
@@ -128,11 +140,28 @@
     (fields diags problem)
     (sealed #t))
 
-  ;; Compiles the file path, of text. Writes <out>/<unit>/<Module>.vbi,
-  ;; named by the header, not by path. A file with no externals is a
-  ;; problem: lowering needs the extids.
-  (define (compile-file! opts path text)
-    (let-values ([(v diags) (read-core-text path text)])
+  ;; Compiles the file path. Writes <out>/<unit>/<Module>.vbi, named by
+  ;; the header, not by path. A file with no externals is a problem:
+  ;; lowering needs the extids. The whole file is one module span of the
+  ;; timer (Note [Timer clock] in (vhc backend timing)); its lines are
+  ;; printed at the end with --timings.
+  (define (compile-file! opts timer path)
+    (let* ([r (tm:with-module! timer (lambda () (compile-body! opts timer path)))]
+           [outcome (snd r)])
+      (when (options-timings? opts)
+        (print-lines! (fst r)))
+      outcome))
+
+  ;; Reads the file and parses it: (value . diags).
+  (define (read-core path)
+    (let-values ([(v diags) (read-core-text path (read-file->string path))])
+      (pair v diags)))
+
+  (define (compile-body! opts timer path)
+    ;; r: (value . diags) of the reader.
+    (let* ([r (tm:with-phase! timer timing:read (lambda () (read-core path)))]
+           [v (fst r)]
+           [diags (snd r)])
       (cond
         [(not v) (make-outcome diags none)]
         [(not (vcore-externals? v))
@@ -142,13 +171,19 @@
         [else
          (let* ([h (cf:vcore-header v)]
                 [unit (core:header-unit h)]
-                [mname (core:header-module h)]
-                [x (vcore->iface v (fnv1a-64 (read-file->bytevector path)))])
-           (ensure-directory! (unit-dir (options-out opts) unit))
-           (write-iface! (iface-path (options-out opts) unit mname) x)
+                [mname (core:header-module h)])
+           (tm:set-module! timer unit mname)
+           (tm:with-phase! timer timing:iface
+                           (lambda () (write-module-iface! opts path v unit mname)))
            (make-outcome diags none))])))
 
-  ;; Runs run-file! on each file in order, as run! in (vhc core main).
+  ;; Builds the .vbi of v (the Core of the file path) and writes it.
+  (define (write-module-iface! opts path v unit mname)
+    (let ([x (vcore->iface v (fnv1a-64 (read-file->bytevector path)))])
+      (ensure-directory! (unit-dir (options-out opts) unit))
+      (write-iface! (iface-path (options-out opts) unit mname) x)))
+
+  ;; Runs run-file! (path to outcome) on each file in order, as run! in (vhc core main).
   ;; All files but the first are read once up front, so a bad file
   ;; stops us before any output. Returns the exit status: 2 if some
   ;; file had a problem, else 1 if there was a diag, else 0. The guard
@@ -167,7 +202,7 @@
       (let ([diags? (box #f)]
             [problem? (box #f)])
         (for-each (lambda (path)
-                    (let ([o (run-file! path (read-file->string path))])
+                    (let ([o (run-file! path)])
                       (print-diags! (outcome-diags o))
                       (when (pair? (outcome-diags o))
                         (set-box! diags? #t))
@@ -229,6 +264,11 @@
   ;; Writes "vhc-backend: msg" to stderr.
   (define (say! msg)
     (display (string-append "vhc-backend: " msg "\n") (current-error-port)))
+
+  ;; Writes the lines to stdout.
+  (define (print-lines! lines)
+    (for-each (lambda (l) (display (string-append l "\n"))) lines)
+    (flush-output-port (current-output-port)))
 
   ;; Writes the diags to stderr, one line each.
   (define (print-diags! diags)
