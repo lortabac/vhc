@@ -1,0 +1,15 @@
+% What lowering (vhc backend lower) knows about a variable in scope,
+% beyond its IR var record (spec §7.3). See (vhc backend lower-env).
+:- module(lower, [type(how/0)]).
+:- use_module(scheme).
+:- use_module(ir, [type(atom/0)]).
+
+% How a variable is bound. unknown: a lambda, case, alt, eval or thunk
+% binder, an imported id, a CAF. known_fun: a let, letrec or
+% top-level lambda, arity its parameter count (imported ones: Note
+% [Imported functions are unknown until S04] in (vhc backend
+% lower-env)). alias: let x = y or let x = lit, substituted by the
+% atom.
+:- chr_type how ---> unknown
+                   ; known_fun(arity :: int)
+                   ; alias(atom :: atom).
