@@ -17,6 +17,8 @@
     ;; Ports
     get-char-opt lookahead-char-opt get-line-opt get-u8-opt
     get-datum/eof eof-datum? get-annotated-datum-opt read-file->string
+    read-file->bytevector call-with-binary-input-file
+    call-with-binary-output-file
     ;; Source positions
     lexical-error-position path->sfd)
   (import (chezscheme))
@@ -161,6 +163,34 @@
         (let ([s (get-string-all p)])
           (close-port p)
           (if (eof-object? s) "" s)))))
+
+  ;; read-file->bytevector : string → bytevector. The whole file. An
+  ;; empty file gives #vu8(). Raises an i/o condition on a missing file.
+  (define (read-file->bytevector path)
+    (call-with-binary-input-file path
+      (lambda (p)
+        (let ([bv (get-bytevector-all p)])
+          (if (eof-object? bv) (bytevector) bv)))))
+
+  ;; call-with-binary-input-file : string (fun (binary_port) α) → α.
+  ;; Opens the file for binary reading, calls f, closes the port. On an
+  ;; error the port is closed too and the condition raised again.
+  (define (call-with-binary-input-file path f)
+    (let ([p (open-file-input-port path (file-options) (buffer-mode block))])
+      (guard (c [else (close-port p) (raise c)])
+        (let ([x (f p)])
+          (close-port p)
+          x))))
+
+  ;; call-with-binary-output-file : string (fun (binary_port) α) → α.
+  ;; As call-with-binary-input-file, for writing. An existing file is
+  ;; replaced.
+  (define (call-with-binary-output-file path f)
+    (let ([p (open-file-output-port path (file-options no-fail) (buffer-mode block))])
+      (guard (c [else (close-port p) (raise c)])
+        (let ([x (f p)])
+          (close-port p)
+          x))))
 
   ;;; Source positions
 

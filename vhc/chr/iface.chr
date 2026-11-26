@@ -1,0 +1,160 @@
+% The backend interface (spec §9.2, backend half; §4 "backend
+% interface"): what codegen needs to compile a module against another
+% module, written by vhc-backend as <out>/<unit>/<Module>.vbi (D191 (1)).
+% The file is two fasl objects: a format record, then an iface
+% (Note [Two fasl objects]). (vhc backend iface) writes and reads it.
+%
+% Note [Two fasl objects]
+% Each constructor's record type is sealed and nongenerative, with a
+% uid made of the module, the constructor and its arity. So a change
+% of arity gives a new record type, but a change of a field's type or
+% of the field order at the same arity does not: a reader could take
+% an old body for a new one and read wrong fields. So the format
+% record comes first, as Core's format line does: the reader checks
+% its constructor and its version before it reads the body. A version
+% mismatch is an error naming the file and both versions. Any change
+% here, or to Core's name, rep or dep (the body holds them), means a
+% new version: the predicates check only the head.
+%
+% Note [Own names are occs]
+% A binder, a tycon and a constructor of the module are named by their
+% occ: the iface's unit and module are theirs, so an e name would
+% repeat them in every entry, and an l name or another module's name
+% could not appear. A consumer looks a (e UNIT MODULE OCC) up as the
+% iface of (UNIT, MODULE), then OCC. What may name another module is a
+% Core name (static_con's con) or a Core dep (refs). Lists keyed by
+% occ are sorted with string<?.
+%
+% Note [Binder kinds]
+% As GHC's LambdaFormInfo (GHC.StgToCmm.Types, IfaceLFInfo): an
+% importer must know what a top-level variable holds.
+% - fun: a procedure of this arity, after flattening (D89). A
+%   reference to it is a value.
+% - caf: a thunk. A use forces it.
+% - static_con: static data of this constructor. A use is
+%   known-evaluated. Never an erased constructor: such a binder is
+%   what it aliases, and takes that kind (a unary-class instance may be
+%   a CAF). A box constructor is fine: its value is evaluated.
+% - static_pap: a procedure with this many parameters left.
+% - unlifted: a top-level Addr# string (D192 (3)). Never forced.
+% There is no "unknown": a module with no interface is an error (D191
+% (7)). No known_calls: #f on every top-level function (D192 (7),
+% D53). No param reps: a call site flattens by its own Core types
+% (D89), and the cross-check (§14 item 25) compares the arity with the
+% extid's TYPE.
+%
+% Note [Representation facts]
+% One tycon per data, newtype and class declaration of the module, and
+% per prim declaration (GHC.Internal.Types' unboxed tuples, D165; the
+% built-in GHC.Internal.Prim iface): a prim has no constructors.
+% family, abstract and axiom have no representation and are not here.
+% A dcon's fields are the worker's arguments: one cfield per Core
+% REPARG, with its rep and strict mark (D166). A rep may be a tuple or
+% a sum (an unpacked sum field, §8.1). So the cross-check compares
+% counts and marks 1:1 with the extdecl. The Chez record has one field
+% per flattened slot: codegen computes that width from the reps. A
+% strict field is known-evaluated (§8.1). tag is Core's, 1-based
+% (dcTag); codegen's fixnum is tag - 1 (§8.1: False = 0). The tag
+% table of a type is its cons list: codegen builds the rtd-to-tag
+% table for dataToTag# from it.
+% UNARY is not stored: a unary class is class with an erased
+% constructor. Class-op selectors are not marked: a consumer finds the
+% class from the extid's TYPE.
+%
+% Note [Representation classes]
+% §8.1's cases, one per constructor:
+% - tag: no REPARG, or only zero ones: the value is the fixnum (the
+%   worker still takes the dummies).
+% - record: a Chez record with no tag field. uid is the nongenerative
+%   uid (D102), made by con-uid in (vhc backend iface) from the Core
+%   con. It can't be computed from the iface, so it is stored.
+% - box: the single constructor of a type, with a single REPARG of a
+%   scalar non-lifted rep: not tuple, sum or zero (I#, C#, D#). The
+%   value is the field.
+% - pair, nil: GHC.Internal.Types.List's (:) and [].
+% - erased: the constructor of a newtype or of a unary class (GHC's
+%   Note [Unary class magic], §6.1). The value is its field.
+% The writer decides the class from the Core decl; the reader only
+% reads it.
+%
+% Note [Static refs]
+% refs lists the other modules the object refers to (D99). static is
+% #t when static data of the object (a top-level con or pap, built at
+% load) refers to that module. This includes the module that defines
+% the constructor of a static con: its record type is needed to build
+% the value, and a placeholder can't help there.
+% The loader orders modules by the static refs only: hs-boot edges are
+% recorded nowhere. A cycle of static refs is "cycle with static data"
+% in M2. A ref that is not static is resolved when the code runs: it
+% only gives the closure of modules to load.
+%
+% Note [Core hash]
+% core_hash is the 64-bit FNV-1a of the bytes of the module's .vcore
+% (D82: a module's own input is the hash of its exported Core). The
+% recompilation check of M6 uses it. The field is an int: a wider hash
+% fits later.
+:- module(iface, [
+    type(format/0), type(iface/0), type(binder/0), type(kind/0),
+    type(tycon/0), type(dkind/0), type(dcon/0), type(cfield/0),
+    type(repr/0), type(ref/0)
+]).
+:- use_module(scheme).
+:- use_module(core, [type(name/0), type(rep/0), type(dep/0)]).
+
+%%% File
+
+% FORMAT: the first fasl object, (vhc-iface N) (Note [Two fasl objects]).
+:- chr_type format ---> 'vhc-iface'(version :: int).
+
+% IFACE: the body. level is the Core header's optimization level.
+% refs: sorted by (unit, module), GHC.Internal.Prim never among them
+% (D99; lowering leaves no reference to it). Note [Static refs].
+:- chr_type iface ---> iface(unit :: string, module :: string, level :: int,
+                             core_hash :: int, binders :: list(binder),
+                             tycons :: list(tycon), refs :: list(ref)).
+
+%%% Binders
+
+% BINDER: a top-level binding, exported or not (§14 item 11), sorted
+% by occ. rep is Core's: lifted but for an unlifted binder.
+:- chr_type binder ---> binder(occ :: string, kind :: kind, rep :: rep,
+                               exported :: bool).
+
+% KIND of a binder (Note [Binder kinds]). fun is quoted: a YCHR prefix
+% operator (as ir.chr).
+:- chr_type kind ---> 'fun'(arity :: int)
+                    ; caf
+                    ; static_con(con :: name)
+                    ; static_pap(arity :: int)
+                    ; unlifted.
+
+%%% Types
+
+% TYCON: a declaration with representation facts, sorted by occ
+% (Note [Representation facts]). cons in tag order.
+:- chr_type tycon ---> tycon(occ :: string, dkind :: dkind,
+                             cons :: list(dcon)).
+
+% DKIND: which declaration form. class is quoted (a YCHR operator).
+:- chr_type dkind ---> data ; newtype ; 'class' ; prim.
+
+% DCON: a constructor, also its worker (one name, §6.1).
+:- chr_type dcon ---> dcon(occ :: string, tag :: int, fields :: list(cfield),
+                           repr :: repr).
+
+% CFIELD: one worker argument, a Core REPARG's rep and strict mark.
+:- chr_type cfield ---> cfield(rep :: rep, strict :: bool).
+
+% REPR: how a value of the constructor is represented
+% (Note [Representation classes]).
+:- chr_type repr ---> tag
+                    ; record(uid :: string)
+                    ; box
+                    ; pair
+                    ; nil
+                    ; erased.
+
+%%% References
+
+% REF: another module the object refers to (Note [Static refs]).
+:- chr_type ref ---> ref(dep :: dep, static :: bool).

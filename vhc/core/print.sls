@@ -6,7 +6,8 @@
     print-vcore for-each-vcore-line vcore->string
     ;; Fragments
     print-fragment
-    ;; Test hooks: one printer per schema type
+    ;; One printer per schema type: test hooks, and the uid text of
+    ;; (vhc backend iface)
     print-format print-header print-flags print-dep print-export print-ns
     print-name print-rep print-bndr print-ty print-fun-flag print-mult print-vis
     print-co print-role print-extid print-idkind

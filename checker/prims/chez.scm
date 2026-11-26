@@ -111,6 +111,7 @@
   (numerator (number) -> number)               ; of an exact rational
   (denominator (number) -> number)             ; > 0; 1 for an integer
   (bitwise-xor (number *) -> number)           ; exact integers; for hash functions
+  (bitwise-and (number *) -> number)           ; exact integers; for hash functions
   (number->string (number) -> string
                   (number number) -> string)
   (string->number (string) -> (opt number)     ; #f when not a number
@@ -179,6 +180,7 @@
   (bytevector-u8-ref (bytevector number) -> number)
   (u8-list->bytevector ((list number)) -> bytevector)
   (bytevector->u8-list (bytevector) -> (list number))
+  (string->utf8 (string) -> bytevector)
 
   ;; Boxes
   (box (a) -> (box a))
@@ -238,6 +240,10 @@
                      (textual_port) -> void)
   (port-position (textual_port) -> number)
   (port-name (textual_port) -> string)         ; Chez: any value; a string for ours
+  ;; fasl on a binary port. Open the port with (vhc std)'s wrappers.
+  ;; fasl-read gives an untyped value, or the EOF object at the end.
+  (fasl-write (a binary_port) -> void)
+  (fasl-read (binary_port) -> any)
 
   ;; Files and paths
   (file-exists? (string) -> bool
@@ -248,6 +254,7 @@
                  (string bool) -> bool)
   (directory-list (string) -> (list string))
   (delete-file (string) -> bool)               ; #f when it fails
+  (rename-file (string string) -> void)        ; replaces the target
   (current-directory : (parameter string))
   (path-extension (string) -> string)
   (path-parent (string) -> string)

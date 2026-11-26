@@ -17,7 +17,9 @@
                   datum-vector datum-annotation datum-null? datum-true?
                   datum-false? get-char-opt lookahead-char-opt get-line-opt
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
-                  read-file->string lexical-error-position path->sfd))
+                  read-file->string read-file->bytevector
+                  call-with-binary-input-file call-with-binary-output-file
+                  lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -204,6 +206,30 @@
               (lambda () (read-file->string "tests/unit/data/no-such-file")))
 (check-error! "read-file->string bad UTF-8"
               (lambda () (read-file->string "tests/unit/data/bad-utf8.txt")))
+
+(check-equal! "read-file->bytevector" #vu8(#xef #xbb #xbf #x61 #x62)
+              (read-file->bytevector "tests/unit/data/bom.txt"))
+(check-equal! "read-file->bytevector empty" #vu8()
+              (read-file->bytevector "tests/unit/data/empty.txt"))
+(check-error! "read-file->bytevector missing"
+              (lambda () (read-file->bytevector "tests/unit/data/no-such-file")))
+
+;; Binary files: a write and a read back, an existing file replaced,
+;; and a raise from f passes through.
+(let ([file "build/test-std-binary.bin"])
+  (check-equal! "call-with-binary-output-file result" 7
+                (call-with-binary-output-file file
+                  (lambda (p) (put-bytevector p #vu8(1 2 3)) 7)))
+  (call-with-binary-output-file file (lambda (p) (put-bytevector p #vu8(4 5))))
+  (check-equal! "call-with-binary-output-file replaces" #vu8(4 5)
+                (read-file->bytevector file))
+  (check-equal! "call-with-binary-input-file" '(4 5)
+                (call-with-binary-input-file file
+                  (lambda (p) (bytevector->u8-list (get-bytevector-all p)))))
+  (check-equal! "call-with-binary-input-file raises again" "boom"
+                (guard (c [(message-condition? c) (condition-message c)])
+                  (call-with-binary-input-file file (lambda (p) (error 'f "boom")))))
+  (delete-file file))
 
 ;;; Source positions
 
