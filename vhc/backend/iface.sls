@@ -10,6 +10,7 @@
           (vhc std)
           (vhc match)
           (only (vhc core print) print-name print-reparg)
+          (only (vhc backend names) rtd-symbol)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:))
 
@@ -95,10 +96,11 @@
   #| Note [Record uids]
 
   D102: a constructor's record type has a nongenerative uid,
-  UNIT:MODULE.OCC%rtd%HASH. The same data type gives the same uid on a
-  reload, a changed one a new uid. So HASH covers what makes the
-  record: the con's name and, for each worker argument (REPARG), its
-  TYPE, REP and STRICT mark. A change from Int to Bool keeps the reps
+  RTD%HASH, where RTD is the con's rtd-symbol (U:M.C%rtd, see Note
+  [Mangled names] in (vhc backend names)). The same data type gives
+  the same uid on a reload, a changed one a new uid. So HASH covers
+  what makes the record: the con's name and, for each worker argument
+  (REPARG), its TYPE, REP and STRICT mark. A change from Int to Bool keeps the reps
   but changes the uid. The tag is not in it: a reordered constructor
   keeps its record type, and the tag table maps it to the new tag.
 
@@ -117,8 +119,8 @@
       (when (null? args)
         (error 'con-uid "nullary constructor has no record" name))
       (match name
-        [(core:e unit module occ)
-         (string-append unit ":" module "." occ "%rtd%"
+        [(core:e _ _ _)
+         (string-append (symbol->string (rtd-symbol name)) "%"
                         (hash-hex (fnv1a-64 (string->utf8 (con-text name args)))))]
         [(core:l _ _) (error 'con-uid "local constructor name" name)])))
 

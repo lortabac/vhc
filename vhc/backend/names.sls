@@ -1,0 +1,322 @@
+;;; Names in generated code and where compiled files go (spec §9.1,
+;;; D78, D191 (1), D195).
+(library (vhc backend names)
+  (export
+    ;; Symbols
+    top-symbol rtd-symbol thunk-code-symbol local-symbol
+    ;; Decoders
+    decode-top decode-rtd decode-thunk-code decode-local
+    ;; Layout
+    unit-dir iface-path object-path)
+  (import (chezscheme)
+          (vhc std)
+          (vhc match)
+          (prefix (ychr ground-types core) core:))
+
+  #| Note [Mangled names]
+
+  A top-level binding of module M in unit U is the Chez top-level
+  variable U:M.OCC (D78). Plain text is not injective: occs can have
+  `.`, `%` and `:` in them (`.`, `%`, `C:Eq`, and TH's mkName takes
+  any string), and modules have `.`. Module A with occ B.c and module
+  A.B with occ c would clash. So each part escapes the characters
+  that could end it, with `%` as the escape character:
+
+  - the unit escapes `%` as `%%` and `:` as `%:`;
+  - the module escapes `%` as `%%` (its `.` and the `:` of `:Main`
+    stay raw);
+  - the occ escapes `%` as `%%` and `.` as `%.`.
+
+  The forms:
+
+    top          U:M.OCC        a top-level binding
+    rtd          U:M.OCC%rtd    a constructor's record type
+    thunk code   U:M.OCC%tK     the K-th thunk code of a binder, K from 0
+    local        OCC%N          an l name, serial N; the occ also
+                                escapes `:` as `%:`
+
+  Common names read plainly: `ghc-internal:GHC.Internal.Base.map`,
+  `C:Eq`, `$fld:T:x`, `main::Main.main`. Only occs with `.` or `%`
+  change: `(.)` is `GHC.Internal.Base.%.`.
+
+  Why it is injective: every `%` starts a two-char pair, so reading
+  left to right is deterministic. The unit has no raw `:`, so the
+  first raw `:` ends it. The occ and the suffix have no raw `.`, so
+  the last raw `.` ends the module. The first pair after that which
+  is not `%%` or `%.` starts the suffix. So the decoders give back
+  the parts, for any strings. They accept only what the encoders
+  write, so encode after decode gives the same symbol too.
+
+  The forms don't overlap: top, rtd and thunk code have a raw `:`,
+  locals have none, and the suffixes differ in their first char
+  after `%` (none, `r`, `t`, a digit).
+
+  Chez names: no symbol of (scheme-environment) has `%` in it, and the
+  ones with `:` (r6rs:*, csv7:*) have no `.` after it, so none
+  decodes (tests/unit/names.ss checks it). (vhc runtime) exports
+  must keep it so: no `%`, and no `:` followed later by a `.`.
+
+  Reserved: a symbol that starts with `%` and a lower-case letter
+  (`%v1`) is a codegen temporary. No encoder writes one: a local's
+  occ escapes `%`.
+
+  A new suffix is a new letter after `%` (not `r`, `t` or a digit),
+  with its encoder and decoder here. A module-level helper gets a new
+  suffix letter too, e.g. `U:M.%lits`.
+
+  Chez writes these symbols with no bars and with `\x5B;`-style
+  escapes (`u:M.\x5B;\x5D;` for `[]`). They read back the same.
+  |#
+
+  #| Note [Object layout]
+
+  A compiled module is <out>/<unit>/<Module>.so (the Chez object) and
+  <Module>.vbi (the backend interface), D191 (1). The same tree as the
+  Core store. Unit and module go into the path as they are, so they
+  must be one path component: not empty, not `.` or `..`, no `/`.
+  Anything else raises: it is a bug in whoever made the name.
+  |#
+
+  ;;; Symbols
+
+  (define unit-specials '(#\% #\:))
+  (define module-specials '(#\%))
+  (define occ-specials '(#\% #\.))
+  (define local-specials '(#\% #\. #\:))
+
+  ;; str with a `%` before each char of specials. str itself when
+  ;; nothing needs it: codegen calls this per reference.
+  (define (escape str specials)
+    (if (needs-escape? str specials)
+        (call-with-string-output-port
+         (lambda (out)
+           (string-for-each
+            (lambda (c)
+              (when (some? (memv c specials)) (put-char out #\%))
+              (put-char out c))
+            str)))
+        str))
+
+  ;; Does str have a char of specials?
+  (define (needs-escape? str specials)
+    (let ([n (string-length str)])
+      (let loop ([i 0])
+        (cond
+          [(= i n) #f]
+          [(some? (memv (string-ref str i) specials)) #t]
+          [else (loop (+ i 1))]))))
+
+  ;; The text U:M.OCC of an e name. who names the caller.
+  (define (top-text who name)
+    (match name
+      [(core:e unit module occ)
+       (string-append (escape unit unit-specials) ":"
+                      (escape module module-specials) "."
+                      (escape occ occ-specials))]
+      [(core:l _ _) (error who "local name" name)]))
+
+  ;; Raises unless n is an exact integer >= 0.
+  (define (check-index who n)
+    (unless (and (integer? n) (exact? n) (>= n 0))
+      (error who "not an index" n)))
+
+  ;; The variable of a top-level binding: U:M.OCC. name is an e name.
+  ;; See Note [Mangled names].
+  (define (top-symbol name)
+    (string->symbol (top-text 'top-symbol name)))
+
+  ;; The variable holding a constructor's record type: U:M.C%rtd. con
+  ;; is the con's e name.
+  (define (rtd-symbol con)
+    (string->symbol (string-append (top-text 'rtd-symbol con) "%rtd")))
+
+  ;; The k-th thunk code of top-level binder name: U:M.OCC%tK. k counts
+  ;; from 0 per binder.
+  (define (thunk-code-symbol name k)
+    (check-index 'thunk-code-symbol k)
+    (string->symbol
+     (string-append (top-text 'thunk-code-symbol name) "%t" (number->string k))))
+
+  ;; The variable of an l name in generated code: OCC%N. Unique within
+  ;; its entry, as the serial is.
+  (define (local-symbol name)
+    (match name
+      [(core:l occ serial)
+       (check-index 'local-symbol serial)
+       (string->symbol
+        (string-append (escape occ local-specials) "%" (number->string serial)))]
+      [(core:e _ _ _) (error 'local-symbol "external name" name)]))
+
+  ;;; Decoders
+  ;;; Each one gives back the name its encoder took, or none when the
+  ;;; symbol is not of its form.
+
+  ;; Text read up to end: the unescaped text and where reading stopped.
+  (define-record-type cut
+    (fields text end)
+    (sealed #t))
+
+  ;; Reads s from i up to to. Takes `%c` with c in allowed as c, and any
+  ;; other char raw. Stops at to, at a raw char where stop? holds, and at
+  ;; a `%` that is not followed by a char of allowed.
+  (define (scan s i to allowed stop?)
+    (let-values ([(out get) (open-string-output-port)])
+      (let loop ([i i])
+        (cond
+          [(= i to) (make-cut (get) i)]
+          [else
+           (let ([c (string-ref s i)])
+             (cond
+               [(char=? c #\%)
+                (cond
+                  [(and (< (+ i 1) to) (some? (memv (string-ref s (+ i 1)) allowed)))
+                   (put-char out (string-ref s (+ i 1)))
+                   (loop (+ i 2))]
+                  [else (make-cut (get) i)])]
+               [(stop? c) (make-cut (get) i)]
+               [else
+                (put-char out c)
+                (loop (+ i 1))]))]))))
+
+  ;; The index of the last raw `.` in s from i, or none. Also none when
+  ;; a `%` ends s.
+  (define (last-raw-dot s i)
+    (let ([n (string-length s)])
+      (let loop ([i i] [dot none])
+        (cond
+          [(= i n) dot]
+          [(char=? (string-ref s i) #\%)
+           (if (< (+ i 1) n) (loop (+ i 2) dot) none)]
+          [(char=? (string-ref s i) #\.) (loop (+ i 1) (some i))]
+          [else (loop (+ i 1) dot)]))))
+
+  (define (never c) #f)
+
+  (define (colon? c) (char=? c #\:))
+
+  ;; A top-level form, read: the e name and the suffix (the text after
+  ;; its `%`), none when there is none.
+  (define-record-type top-parts
+    (fields name suffix)
+    (sealed #t))
+
+  ;; Reads U:M.OCC with an optional suffix. none when sym is not of
+  ;; that shape. See Note [Mangled names].
+  (define (parse-top sym)
+    (let* ([s (symbol->string sym)]
+           [n (string-length s)]
+           [u (scan s 0 n unit-specials colon?)]
+           [j (+ (cut-end u) 1)])
+      (cond
+        [(or (= (cut-end u) n) (not (colon? (string-ref s (cut-end u))))) none]
+        [(last-raw-dot s j)
+         => (lambda (dot)
+              (let* ([m (scan s j dot module-specials never)]
+                     [o (scan s (+ dot 1) n occ-specials never)]
+                     [name (core:make-e (cut-text u) (cut-text m) (cut-text o))])
+                (cond
+                  [(not (= (cut-end m) dot)) none]
+                  [(= (cut-end o) n) (some (make-top-parts name none))]
+                  [else
+                   (let ([suffix (substring s (+ (cut-end o) 1) n)])
+                     (if (string-has-char? suffix #\%)
+                         none
+                         (some (make-top-parts name (some suffix)))))])))]
+        [else none])))
+
+  ;; Does str have c in it?
+  (define (string-has-char? str c)
+    (needs-escape? str (list c)))
+
+  ;; Is str a number as number->string writes it: digits, no leading 0?
+  (define (index-text? str)
+    (let ([n (string-length str)])
+      (and (> n 0)
+           (or (= n 1) (not (char=? (string-ref str 0) #\0)))
+           (not (exists (lambda (c) (not (char<=? #\0 c #\9))) (string->list str))))))
+
+  ;; The e name of a top symbol (top-symbol), or none.
+  (define (decode-top sym)
+    (let ([p (parse-top sym)])
+      (cond
+        [(not p) none]
+        [(top-parts-suffix p) none]
+        [else (some (top-parts-name p))])))
+
+  ;; The con name of a record type symbol (rtd-symbol), or none.
+  (define (decode-rtd sym)
+    (let ([p (parse-top sym)])
+      (cond
+        [(not p) none]
+        [(rtd-suffix? (top-parts-suffix p)) (some (top-parts-name p))]
+        [else none])))
+
+  ;; Is suffix (an opt) the text "rtd"?
+  (define (rtd-suffix? suffix)
+    (and suffix (string=? suffix "rtd")))
+
+  ;; The binder name and k of a thunk code symbol
+  ;; (thunk-code-symbol), or none.
+  (define (decode-thunk-code sym)
+    (let ([p (parse-top sym)])
+      (cond
+        [(not p) none]
+        [(thunk-suffix-k (top-parts-suffix p))
+         => (lambda (k) (some (pair (top-parts-name p) k)))]
+        [else none])))
+
+  ;; K when suffix (an opt) is tK, else none.
+  (define (thunk-suffix-k suffix)
+    (cond
+      [(not suffix) none]
+      [(and (> (string-length suffix) 1) (char=? (string-ref suffix 0) #\t))
+       (let ([k (substring suffix 1 (string-length suffix))])
+         (if (index-text? k) (some (index-text->number k)) none))]
+      [else none]))
+
+  ;; The number of an index-text? string.
+  (define (index-text->number str)
+    (let ([k (string->number str)])
+      (assert k)
+      k))
+
+  ;; The l name of a local symbol (local-symbol), or none.
+  (define (decode-local sym)
+    (let* ([s (symbol->string sym)]
+           [n (string-length s)]
+           [o (scan s 0 n local-specials
+                    (lambda (c) (or (char=? c #\.) (char=? c #\:))))]
+           [i (cut-end o)]
+           [serial (substring s (min (+ i 1) n) n)])
+      (cond
+        [(not (< i n)) none]
+        [(not (char=? (string-ref s i) #\%)) none]
+        [(index-text? serial)
+         (some (core:make-l (cut-text o) (index-text->number serial)))]
+        [else none])))
+
+  ;;; Layout
+  ;;; See Note [Object layout].
+
+  ;; Raises unless part (a unit or a module) is one path component.
+  (define (check-part who part)
+    (when (or (string=? part "") (string=? part ".") (string=? part "..")
+              (string-has-char? part #\/))
+      (error who "not a path component" part)))
+
+  ;; The directory of unit's compiled modules: <out>/<unit>.
+  (define (unit-dir out unit)
+    (check-part 'unit-dir unit)
+    (string-append out "/" unit))
+
+  ;; The backend interface of a module: <out>/<unit>/<module>.vbi.
+  (define (iface-path out unit module)
+    (check-part 'iface-path unit)
+    (check-part 'iface-path module)
+    (string-append out "/" unit "/" module ".vbi"))
+
+  ;; The Chez object of a module: <out>/<unit>/<module>.so.
+  (define (object-path out unit module)
+    (check-part 'object-path unit)
+    (check-part 'object-path module)
+    (string-append out "/" unit "/" module ".so")))

@@ -146,6 +146,17 @@
 (check-equal! "con-uid is pure"
               (con-uid-text "Just" (list lazy-int))
               (con-uid-text "Just" (list (core:make-reparg int-ty core:lifted #f))))
+;; The uid starts with the rtd symbol, so an occ with `.` is escaped.
+(check-equal! "con-uid escapes the occ"
+              (string-append "main:M.:%.%rtd%"
+                             (hash-hex
+                              (fnv1a-64
+                               (string->utf8
+                                (string-append
+                                 "(e \"main\" \"M\" \":.\")"
+                                 " (reparg (tcon (e \"ghc-internal\""
+                                 " \"GHC.Internal.Types\" \"Int\")) lifted #f)")))))
+              (con-uid-text ":." (list lazy-int)))
 (check-error! "con-uid nullary" (lambda () (con-uid-text "Nothing" '())))
 (check-equal! "con-uid local name" "local constructor name"
               (guard (c [(message-condition? c) (condition-message c)])
