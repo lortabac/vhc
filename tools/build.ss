@@ -56,8 +56,17 @@
 (parameterize ([generate-inspector-information #f])
   (for-each build-arg! (cdr (command-line))))
 
+;; Our object root: VHC_OBJ_DIR, or build/obj. It must hold the .so
+;; files of the sources in ".", with the same layout. No trailing /.
+(define obj-dir
+  (let ([d (getenv "VHC_OBJ_DIR")])
+    (cond
+      [(or (not d) (= (string-length d) 0)) "build/obj"]
+      [(ends-with? d "/") (substring d 0 (- (string-length d) 1))]
+      [else d])))
+
 ;; Object files with no source (the source was deleted or renamed) would
-;; still be loaded. Delete them. Only build/obj: the other roots are not
+;; still be loaded. Delete them. Only obj-dir: the other roots are not
 ;; ours to prune.
 (define (remove-orphans! dir)
   (for-each
@@ -67,7 +76,7 @@
          [(file-directory? path) (remove-orphans! path)]
          [(ends-with? name ".so")
           (let ([src (string-append
-                      (substring path (string-length "build/obj/")
+                      (substring path (+ (string-length obj-dir) 1)
                                  (- (string-length path) 3))
                       ".sls")])
             (unless (file-exists? src)
@@ -76,5 +85,5 @@
          [else (void)])))
    (directory-list dir)))
 
-(when (file-directory? "build/obj")
-  (remove-orphans! "build/obj"))
+(when (file-directory? obj-dir)
+  (remove-orphans! obj-dir))

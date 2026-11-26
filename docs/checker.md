@@ -159,6 +159,10 @@ the targets and variables.
 - `make test UPDATE_GOLDEN=1`: rewrites the Core goldens in
   `tests/core/golden` (use it with `TESTS=tests/unit/export.ss`). The
   fixture output is written to `build/test-core/out/<Fixture>/`.
+- `make test` runs the `tests/unit/rt-*.ss` files twice: against the
+  runtime variant of the build, then against the portable one, in
+  `build/portable/`. `VHC_PORTABLE_RTS=1` builds the portable
+  variant (then there is one pass). See `docs/runtime.md`.
 - `bin/vhc-core check [--lint]|lint|print FILE...`: the Core reader,
   Lint and printer CLI (a launcher like `bin/vhc-check`, needs `make
   build`; its code, `(vhc core main)`, is in the checked set). See

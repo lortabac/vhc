@@ -91,6 +91,16 @@ endef
 LIBDIRS := .::build/obj:build/gen:$(YCHR_DIR)/scheme::build/ychr-rt
 CHEZ := $(SCHEME) --libdirs '$(LIBDIRS)' --libexts .sls
 
+# The variant of (vhc runtime prims) (docs/runtime.md): empty or 0 is
+# internal, 1 is portable. The build writes it to
+# build/gen/vhc/runtime/config.sls (tools/rts-config.sh). A flip
+# recompiles prims and its users.
+VHC_PORTABLE_RTS ?=
+ifneq ($(filter-out 0 1,$(VHC_PORTABLE_RTS))$(word 2,$(VHC_PORTABLE_RTS)),)
+$(error VHC_PORTABLE_RTS must be empty, 0 or 1: $(VHC_PORTABLE_RTS))
+endif
+RTS_VARIANT := $(if $(filter 1,$(VHC_PORTABLE_RTS)),portable,internal)
+
 # GNU make has no **, so use find.
 SLS := $(sort $(shell find vhc checker tests/sample -name '*.sls' 2>/dev/null)) \
        $(wildcard tests/*.sls)
@@ -146,11 +156,12 @@ toolchain: tools
 # Chez only compiles what is stale, so this runs every time.
 build: toolchain
 	@mkdir -p build/obj build/gen build/ychr-rt
+	@sh tools/rts-config.sh $(RTS_VARIANT) build/gen/vhc/runtime/config.sls
 	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
 	  sh tools/gen-types.sh --program $(CHR_PROG) \
 	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
 	  build/gen chr $(CHR_GROUPS)
-	$(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
+	VHC_OBJ_DIR= $(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
 	  --optimize-level 2 --program tools/build.ss $(SLS) '(ychr runtime)' $(GEN_LIBS) \
 	  $(GEN_PROGS)
 
@@ -181,13 +192,36 @@ plugin: toolchain
 # make test TESTS=tests/unit/export.ss UPDATE_GOLDEN=1
 # Not ?=, so the environment can't turn on update mode by accident.
 UPDATE_GOLDEN =
+# The tests/unit/rt-*.ss files run twice: against the variant of the
+# build, then (when that is internal) against portable. The second
+# pass has its own trees, build/portable/obj and build/portable/gen,
+# so it never writes over build/obj. Both passes always run.
+# The portable pass has no build/gen: --compile-imported-libraries
+# could rebuild a .so there against build/portable/obj.
+RT_TESTS = $(if $(TESTS),$(filter tests/unit/rt-%,$(patsubst ./%,%,$(TESTS))),$(sort $(wildcard tests/unit/rt-*.ss)))
+LIBDIRS_PORTABLE := .::build/portable/obj:build/portable/gen:$(YCHR_DIR)/scheme::build/ychr-rt
+TEST_ENV = SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' \
+  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
+  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+  VHC_PRIMOPS_TXT='$(PRIMOPS_TXT)'
 test: build plugin
-	SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
-	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
-	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
-	  VHC_PRIMOPS_TXT='$(PRIMOPS_TXT)' \
+	st=0; \
+	$(TEST_ENV) VHC_LIBDIRS='$(LIBDIRS)' VHC_RTS_VARIANT='$(RTS_VARIANT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
-	  --program tests/run.ss $(TESTS)
+	  --program tests/run.ss $(TESTS) || st=1; \
+	$(if $(and $(filter internal,$(RTS_VARIANT)),$(RT_TESTS)), \
+	echo "-- portable pass: $(RT_TESTS)"; \
+	echo "-- libdirs: $(LIBDIRS_PORTABLE)"; \
+	mkdir -p build/portable/obj && \
+	sh tools/rts-config.sh portable build/portable/gen/vhc/runtime/config.sls && \
+	VHC_OBJ_DIR=build/portable/obj $(TIMEOUT) $(BUILD_TIMEOUT) \
+	  $(SCHEME) --libdirs '$(LIBDIRS_PORTABLE)' --libexts .sls \
+	  --compile-imported-libraries --optimize-level 2 --program tools/build.ss \
+	  $(filter vhc/runtime%,$(SLS)) tests/harness.sls tests/unit-util.sls && \
+	$(TEST_ENV) VHC_LIBDIRS='$(LIBDIRS_PORTABLE)' VHC_RTS_VARIANT=portable \
+	  $(TIMEOUT) $(TEST_TIMEOUT) $(SCHEME) --libdirs '$(LIBDIRS_PORTABLE)' --libexts .sls \
+	  --program tests/run.ss $(RT_TESTS) || st=1;) \
+	exit $$st
 
 # Extra flags for vhc-check, e.g. CHECK_FLAGS=--no-types.
 CHECK_FLAGS ?=
