@@ -1,0 +1,80 @@
+% The primop table (spec §7.3 "Primop table"): GHC's primops,
+% pseudoops and primtypes, read from primops.txt by
+% tools/gen-primops.ss. The data is in (vhc backend primop-table),
+% the lookups in (vhc backend primops).
+%
+% Note [Canonical prep]
+% A prep is the rep of an argument or a result. mono holds any rep
+% with no polymorphic part, tuples included. utup is used only when
+% some part is levpoly or reppoly. So one rep has one spelling, and
+% lowering copies mono-rep as is in the common case.
+%
+% Note [Poly variables]
+% a_levpoly and b_levpoly are levity polymorphic: lifted or unlifted
+% at each use. a_reppoly and b_reppoly can have any rep. The table
+% keeps the variable's letter ("a", "b"). Lowering takes the rep at a
+% use from the Core atoms and binders, not from here. The plain
+% variables a, b, c, s have kind Type, so they are lifted.
+%
+% Note [Primop arity]
+% arity is GHC's: the number of arrows of the type, State# arguments
+% and the Coercible constraint of coerce included (D29). No argument is
+% an unboxed tuple with parts (the generator checks), so it is also
+% the arity after flattening, except a reppoly argument, which may be
+% instantiated at an unboxed tuple (only seq's). It is the length of
+% args.
+%
+% Note [Pseudoop reps]
+% A pseudoop's reps come from its type in primops.txt, which is only
+% documentation. GHC's real types are in MkId (GHC.Types.Id.Make).
+% They differ for coerce only: coerceId is forall {r} (a b :: TYPE r).
+% Coercible a b => a -> b, so the table has (lifted a-reppoly) ->
+% a-reppoly (the dictionary is lifted). tools/gen-primops.ss lists
+% the override. seq, realWorld#, void#, nullAddr# and proxy# match
+% MkId.
+%
+% Note [No vector primops]
+% The SIMD primops (a non-empty vector option) are skipped: their reps
+% are VecRep, which VHC doesn't support (D162). The VECTOR primtype is
+% kept, with no rep.
+%
+% Note [No has_side_effects]
+% GHC 9.14.1 has no has_side_effects attribute. The effect is enough:
+% (vhc backend primops) derives ok-to-discard and ok-for-speculation
+% from it, as GHC's Note [Implementation: how PrimOpEffect affects
+% transformations] says.
+%
+% Note [con]
+% con is GHC's PrimOp constructor (IntAddOp for +#). It lets a test
+% match the table against genprimopcode's output, and points at
+% GHC's StgToCmm code for the op.
+:- module(primops, [
+    type(prep/0), type(primop/0), type(pseudoop/0), type(primtype/0)
+]).
+:- use_module(scheme).
+:- use_module(core, [type(rep/0)]).
+:- use_module(ir, [type(effect/0)]).
+
+% PREP: the rep of an argument or a result (Note [Canonical prep]).
+% levpoly and reppoly hold the variable's letter (Note [Poly variables]).
+:- chr_type prep ---> mono(rep :: rep)
+                    ; levpoly(tv :: string)
+                    ; reppoly(tv :: string)
+                    ; utup(parts :: list(prep)).
+
+% PRIMOP: occ is the name in Haskell ("+#"), con GHC's constructor
+% (Note [con]). The flags are GHC's attributes of the same name.
+:- chr_type primop ---> primop(occ :: string, con :: string, arity :: int,
+                               args :: list(prep), res :: prep,
+                               effect :: effect, out_of_line :: bool,
+                               commutable :: bool, div_like :: bool).
+
+% PSEUDOOP: seq, coerce, realWorld# and friends. A value (nullAddr#)
+% has arity 0, no args and its rep as res.
+:- chr_type pseudoop ---> pseudoop(occ :: string, arity :: int,
+                                   args :: list(prep), res :: prep).
+
+% PRIMTYPE: a primitive type constructor with its parameter names and
+% its rep. FUN's rep is lifted, as GHC's. VECTOR has none.
+:- chr_type primtype ---> primtype(name :: string, params :: list(string),
+                                   rep :: opt(rep)).
