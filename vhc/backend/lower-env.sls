@@ -9,11 +9,14 @@
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var
     ;; Locals of the current entry
-    begin-entry! bind-local! unbind-local! var-of how-of fresh!
+    begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
+    param-reps-of fresh! bind-tyvars! unbind-tyvars!
+    ;; Reps from Core types
+    type-of type-reps type-rep
     ;; Core helpers
     peel value-bndr? bndr-name max-bndr-serial
-    ;; For T01b and T01c (workers, known calls); the tests use them now
-    conref-con conref-decl con-arity con-strict? con-arg-reps
+    ;; Constructors and own tops (bind-local-fun! is for T01c)
+    conref-con conref-decl con-arity con-strict? con-arg-reps con-rep
     topinfo-how topinfo-param-reps)
   (import (chezscheme)
           (vhc std)
@@ -33,8 +36,28 @@
   when lifted. So dumps look pessimistic for now.
 
   imported-arity is the hook: S04.T06 fills it, and how-of and var-of
-  then answer known_fun and evaluated for those names. Nothing else
-  has to change. An imported CAF stays unknown and not evaluated.
+  then answer known_fun and evaluated for those names. It must give
+  their param reps too: param-reps-of raises on them until then. An
+  imported CAF stays unknown and not evaluated.
+  |#
+
+  #| Note [Reps from types]
+
+  Erased Core has no rep on an arg, only on binders. When the callee
+  is not a known fun, the reps of its params come from its TYPE: a
+  local id's, an own top's or an extid's. type-reps walks the spine
+  (foralls, arrows) and type-rep takes the rep of each param type
+  from its kind (TYPE or CONSTRAINT of a RuntimeRep, as kind-rep in
+  (vhc core lint)):
+  - an arrow is lifted; a forall over a type binder has its body's
+    rep, a forall over a coercion binder is lifted (a function of a
+    zero-width arg: GHC's Note [Weird typing rule for ForAllTy]);
+  - a tcon has its decl's kind (tycons, by name);
+  - a tv has its binder's kind: a forall on the way, or a type lam
+    around the code (bind-tyvars!);
+  - a tapp has the result of its fn's kind.
+  No substitution: a rep that depends on a type arg (a levity var, a
+  type family of kind TYPE r, an unboxed tuple) is none, unknown.
   |#
 
   #| Note [Fresh names]
@@ -58,9 +81,16 @@
   ;; functions are unknown until S04]. scope: the l binders in scope,
   ;; a vector by serial of opt(local). serial: the next fresh serial
   ;; (Note [Fresh names]).
+  ;; tycons: the tycon decls by symbol (tycon). tyvars: the type lam
+  ;; binders in scope, by serial (Note [Reps from types]).
   (define-record-type env
-    (fields unit module cons exts tops imported-arity
-            (mutable scope) (mutable serial))
+    (fields unit module cons exts tops imported-arity tycons
+            (mutable scope) (mutable serial) (mutable tyvars))
+    (sealed #t))
+
+  ;; A tycon: how many binders it has, and its kind after them.
+  (define-record-type tycon
+    (fields arity kind)
     (sealed #t))
 
   ;; A constructor: the con and its decl.
@@ -68,20 +98,22 @@
     (fields con decl)
     (sealed #t))
 
-  ;; An extid: the var of a use and its kind.
+  ;; An extid: the var of a use, its kind and its TYPE.
   (define-record-type extinfo
-    (fields var kind)
+    (fields var kind type)
     (sealed #t))
 
   ;; An own top-level binder: the var of a use, how it is bound, and
-  ;; the reps of its value parameters when it is a lambda ('() if not).
+  ;; the reps of its value parameters when it is a lambda ('() if not),
+  ;; and its TYPE.
   (define-record-type topinfo
-    (fields var how param-reps)
+    (fields var how param-reps type)
     (sealed #t))
 
-  ;; An l binder in scope.
+  ;; An l binder in scope. param-reps: as in topinfo. type: the id's
+  ;; TYPE, when known.
   (define-record-type local
-    (fields var how)
+    (fields var how param-reps type)
     (sealed #t))
 
   ;; The env of the module v.
@@ -89,14 +121,34 @@
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
-                          (make-eq-hashtable) (make-vector 0 none) 0)])
-      (for-each (lambda (d) (add-cons! env d)) (cf:vcore-decls v))
-      (for-each (lambda (x) (add-cons! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
+                          (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
+                          (make-eqv-hashtable))])
+      (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
+      (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
       (for-each (lambda (b) (add-tops! env b)) (cf:vcore-binds v))
       env))
 
-  ;;; Constructors
+  ;;; Constructors and tycons
+
+  (define (add-decl! env d)
+    (add-cons! env d)
+    (let ([t (decl-tycon d)])
+      (when t
+        (hashtable-set! (env-tycons env) (top-symbol (fst t)) (snd t)))))
+
+  ;; The name and tycon of a decl that has a kind.
+  (define (decl-tycon d)
+    (let ([mk (lambda (name tcbs kind)
+                (some (pair name (make-tycon (length tcbs) kind))))])
+      (match d
+        [(core:data name tcbs kind _) (mk name tcbs kind)]
+        [(core:newtype name tcbs kind _ _) (mk name tcbs kind)]
+        [(core:class name tcbs kind _ _ _) (mk name tcbs kind)]
+        [(core:prim name tcbs kind) (mk name tcbs kind)]
+        [(core:family name tcbs kind) (mk name tcbs kind)]
+        [(core:abstract name tcbs kind) (mk name tcbs kind)]
+        [(core:axiom _ _ _ _) none])))
 
   (define (add-cons! env d)
     (for-each (lambda (c)
@@ -117,6 +169,18 @@
       [(core:family _ _ _) '()]
       [(core:abstract _ _ _) '()]
       [(core:axiom _ _ _ _) '()]))
+
+  ;; The rep of a saturated con of cr: from its decl's kind (lifted,
+  ;; or unlifted for an UnliftedDatatypes type), none when unknown.
+  (define (con-rep cr)
+    (match (conref-decl cr)
+      [(core:data _ _ kind _) (kind-rep kind)]
+      [(core:newtype _ _ kind _ _) (kind-rep kind)]
+      [(core:class _ _ kind _ _ _) (kind-rep kind)]
+      [(core:prim _ _ _) none]
+      [(core:family _ _ _) none]
+      [(core:abstract _ _ _) none]
+      [(core:axiom _ _ _ _) none]))
 
   ;; The constructor whose worker is name, or none.
   (define (lookup-con env name)
@@ -143,7 +207,8 @@
       (hashtable-set! (env-exts env) (top-symbol (core:extid-name x))
                       (make-extinfo (ir:make-var (core:extid-name x) rep
                                                  (not (core:lifted? rep)))
-                                    (core:extid-kind x)))))
+                                    (core:extid-kind x)
+                                    (core:extid-type x)))))
 
   ;; The extid called name, or none.
   (define (lookup-ext env name)
@@ -166,14 +231,14 @@
   ;; lifted.
   (define (add-top! env bndr rhs)
     (match bndr
-      [(core:id name _ rep _)
+      [(core:id name ty rep _)
        (let-values ([(bndrs body) (peel rhs)])
          (let* ([params (filter value-bndr? bndrs)]
                 [fun? (pair? params)]
                 [how (if fun? (lower:make-known_fun (length params)) lower:unknown)]
                 [v (ir:make-var name rep (or fun? (not (core:lifted? rep))))])
            (hashtable-set! (env-tops env) (top-symbol name)
-                           (make-topinfo v how (map bndr-rep params)))))]
+                           (make-topinfo v how (map bndr-rep params) ty))))]
       [(core:tybndr name _) (error 'add-top! "top-level type binder" name)]
       [(core:cobndr name _) (error 'add-top! "top-level coercion binder" name)]))
 
@@ -202,15 +267,34 @@
                              -1
                              defs)])])
       (env-scope-set! env (make-vector (+ top 1) none))
+      (env-tyvars-set! env (make-eqv-hashtable))
       (env-serial-set! env (+ top 1))))
 
   ;; Puts the l var v in scope, bound as how.
   (define (bind-local! env v how)
-    (let ([serial (local-serial (ir:var-name v))])
+    (put-local! env (make-local v how '() none)))
+
+  ;; Puts v, the var of the value binder b, in scope as how. An id
+  ;; keeps its TYPE (Note [Reps from types]).
+  (define (bind-id! env b v how)
+    (let ([ty (match b
+                [(core:id _ ty _ _) (some ty)]
+                [(core:cobndr _ _) none]
+                [(core:tybndr name _) (error 'bind-id! "type binder" name)])])
+      (put-local! env (make-local v how '() ty))))
+
+  ;; Puts the l var v in scope, a local lambda whose value params have
+  ;; the reps reps.
+  (define (bind-local-fun! env v reps)
+    (put-local! env (make-local v (lower:make-known_fun (length reps)) reps none)))
+
+  (define (put-local! env x)
+    (let* ([v (local-var x)]
+           [serial (local-serial (ir:var-name v))])
       (ensure-room! env serial)
       (when (some? (vector-ref (env-scope env) serial))
-        (error 'bind-local! "serial already bound" v))
-      (vector-set! (env-scope env) serial (some (make-local v how)))))
+        (error 'put-local! "serial already bound" v))
+      (vector-set! (env-scope env) serial (some x))))
 
   ;; Takes the l var v out of scope.
   (define (unbind-local! env v)
@@ -283,6 +367,189 @@
                  [n (lower:make-known_fun n)]
                  [(lookup-ext env name) lower:unknown]
                  [else (error 'how-of "unknown external name" name)]))))]))
+
+  ;; The TYPE of the value name, when known.
+  (define (type-of env name)
+    (match name
+      [(core:l _ _) (local-type (local-of env name))]
+      [(core:e _ _ _)
+       (let ([t (lookup-top env name)])
+         (if t
+             (some (topinfo-type t))
+             (let ([x (lookup-ext env name)])
+               (if x
+                   (some (extinfo-type x))
+                   (error 'type-of "unknown external name" name)))))]))
+
+  ;;; Type binders and reps from types (Note [Reps from types])
+
+  ;; Puts the type binders among bs in scope, or takes them out.
+  (define (bind-tyvars! env bs)
+    (for-each-tybndr (lambda (b serial) (hashtable-set! (env-tyvars env) serial b)) bs))
+
+  (define (unbind-tyvars! env bs)
+    (for-each-tybndr (lambda (b serial) (hashtable-delete! (env-tyvars env) serial)) bs))
+
+  ;; Calls f on each type binder of bs and its serial.
+  (define (for-each-tybndr f bs)
+    (for-each (lambda (b)
+                (match b
+                  [(core:tybndr name _) (f b (name-serial name))]
+                  [(core:id _ _ _ _) (void)]
+                  [(core:cobndr _ _) (void)]))
+              bs))
+
+  (define (name-serial name)
+    (match name
+      [(core:l _ serial) serial]
+      [(core:e _ _ _) -1]))
+
+  ;; The reps of the first n value params of a callee of TYPE ty, then
+  ;; the rep of what is left: n+1 opt reps, none where unknown.
+  (define (type-reps env ty n)
+    (let loop ([ty ty] [tvs '()] [n n])
+      (cond
+        [(= n 0) (list (type-rep env tvs ty))]
+        [else
+         (match ty
+           [(core:forall b _ body)
+            (match b
+              [(core:tybndr _ _) (loop body (cons b tvs) n)]
+              [(core:cobndr _ _) (cons (some core:zero) (loop body tvs (- n 1)))]
+              [(core:id name _ _ _) (error 'type-reps "id in a forall" name)])]
+           [(core:arrow _ _ arg res) (cons (type-rep env tvs arg) (loop res tvs (- n 1)))]
+           ;; Else the spine ends (a tv, a tcon, …): the rest is unknown.
+           [else (make-list (+ n 1) none)])])))
+
+  ;; The rep of a value of type ty, or none. tvs: the forall binders
+  ;; around ty.
+  (define (type-rep env tvs ty)
+    (match ty
+      [(core:arrow _ _ _ _) (some core:lifted)]
+      [(core:forall b _ body)
+       (match b
+         [(core:tybndr _ _) (type-rep env (cons b tvs) body)]
+         [(core:cobndr _ _) (some core:lifted)]
+         [(core:id name _ _ _) (error 'type-rep "id in a forall" name)])]
+      [else (let ([k (kind-of env tvs ty)]) (and k (kind-rep k)))]))
+
+  ;; The kind of ty, for a tv, tcon or tapp. Else none.
+  (define (kind-of env tvs ty)
+    (match ty
+      [(core:tv name) (tyvar-kind env tvs name)]
+      [(core:tapp fn _) (let ([k (kind-of env tvs fn)]) (and k (kind-result k)))]
+      [(core:tcon name args)
+       (let ([t (hashtable-lookup (env-tycons env) (top-symbol name))]
+             [n (length args)])
+         (and t (<= (tycon-arity t) n)
+              (kind-apply (tycon-kind t) (- n (tycon-arity t)))))]
+      [else none]))
+
+  ;; The kind k after n more args.
+  (define (kind-apply k n)
+    (cond
+      [(= n 0) (some k)]
+      [else (let ([r (kind-result k)]) (and r (kind-apply r (- n 1))))]))
+
+  ;; What the arrow kind k gives, or none (a forall kind too).
+  (define (kind-result k)
+    (match k
+      [(core:arrow _ _ _ res) (some res)]
+      [else none]))
+
+  ;; The kind of the type var name: a binder in tvs, or a type lam
+  ;; binder in scope.
+  (define (tyvar-kind env tvs name)
+    (let ([b (or (find (lambda (b) (same-name? (bndr-name b) name)) tvs)
+                 (hashtable-lookup (env-tyvars env) (name-serial name)))])
+      (cond
+        [(not b) none]
+        [(not (same-name? (bndr-name b) name)) none]
+        [else
+         (match b
+           [(core:tybndr _ kind) (some kind)]
+           [(core:id _ _ _ _) none]
+           [(core:cobndr _ _) none])])))
+
+  (define (same-name? a b)
+    (match a
+      [(core:l occ serial)
+       (match b
+         [(core:l occ2 serial2) (and (= serial serial2) (string=? occ occ2))]
+         [(core:e _ _ _) #f])]
+      [(core:e _ _ _) #f]))
+
+  ;; The rep of a value whose kind is k: TYPE or CONSTRAINT of a
+  ;; RuntimeRep. Else none.
+  (define (kind-rep k)
+    (match k
+      [(core:tcon name (cons rr ()))
+       (if (or (ghc-name? name "GHC.Internal.Prim" "TYPE")
+               (ghc-name? name "GHC.Internal.Prim" "CONSTRAINT"))
+           (runtime-rep rr)
+           none)]
+      [else none]))
+
+  ;; The rep a RuntimeRep type stands for, or none.
+  (define (runtime-rep rr)
+    (match rr
+      [(core:tprom name args)
+       (cond
+         [(types-name? name "BoxedRep")
+          (match args
+            [(cons (core:tprom l ()) ())
+             (cond
+               [(types-name? l "Lifted") (some core:lifted)]
+               [(types-name? l "Unlifted") (some core:unlifted)]
+               [else none])]
+            [else none])]
+         [(types-name? name "TupleRep")
+          (match args
+            [(cons (core:tprom nil _) ())
+             (if (types-name? nil "[]") (some core:zero) none)]
+            [else none])]
+         [(null? args) (scalar-rep name)]
+         [else none])]
+      ;; Synonyms (LiftedRep, …) are expanded in Core (spec §6.1).
+      [else none]))
+
+  ;; The rep of a nullary RuntimeRep con: IntRep and friends.
+  (define (scalar-rep name)
+    (match name
+      [(core:e u m occ)
+       (let ([r (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Types")
+                     (assoc occ (scalar-reps)))])
+         (if r (some (snd r)) none))]
+      [(core:l _ _) none]))
+
+  (define (scalar-reps)
+    (list (pair "IntRep" core:int) (pair "Int8Rep" core:int8) (pair "Int16Rep" core:int16)
+          (pair "Int32Rep" core:int32) (pair "Int64Rep" core:int64)
+          (pair "WordRep" core:word) (pair "Word8Rep" core:word8)
+          (pair "Word16Rep" core:word16) (pair "Word32Rep" core:word32)
+          (pair "Word64Rep" core:word64) (pair "AddrRep" core:addr)
+          (pair "FloatRep" core:float) (pair "DoubleRep" core:double)))
+
+  (define (types-name? name occ) (ghc-name? name "GHC.Internal.Types" occ))
+
+  ;; Is name (e "ghc-internal" module occ)?
+  (define (ghc-name? name module occ)
+    (match name
+      [(core:e u m o)
+       (and (string=? o occ) (string=? m module) (string=? u "ghc-internal"))]
+      [(core:l _ _) #f]))
+
+  ;; The reps of the value params of name, a known_fun: an own top or
+  ;; a local lambda. An imported one raises: Note [Imported functions
+  ;; are unknown until S04].
+  (define (param-reps-of env name)
+    (match name
+      [(core:l _ _) (local-param-reps (local-of env name))]
+      [(core:e _ _ _)
+       (let ([t (lookup-top env name)])
+         (if t
+             (topinfo-param-reps t)
+             (error 'param-reps-of "imported fun: S04.T06 gives its param reps" name)))]))
 
   ;; A new var occ%N of rep, N the next fresh serial (Note [Fresh
   ;; names]).

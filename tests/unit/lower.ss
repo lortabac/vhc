@@ -1,8 +1,9 @@
 ;;; Tests for (vhc backend lower-env) and (vhc backend lower), in
 ;;; process: the env on tests/core/sexp/pass/exprs.vcore, and the
 ;;; lowering of the fixtures under tests/lower, compared as datums.
-;;; Each fixture must read and lint clean first. Constructs that later
-;;; tasks lower raise "unsupported until S03.T0N".
+;;; Each fixture must read and lint clean first, and its IR passes a
+;;; small scope walk (scope-problems). Constructs that later tasks
+;;; lower raise "unsupported until S03.T0N".
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
@@ -171,18 +172,210 @@
     (bind-local! env z (lower:make-known_fun 1))
     (check-equal! "local: grown" 1
                   (lower:known_fun-arity (how-of env (core:make-l "z" 40))))
-    (unbind-local! env z)))
+    (unbind-local! env z))
+  ;; A local lambda: its param reps.
+  (let ([g (ir:make-var (core:make-l "g" 5) core:lifted #t)])
+    (bind-local-fun! env g (list core:int core:lifted))
+    (check-equal! "local fun: arity" 2
+                  (lower:known_fun-arity (how-of env (core:make-l "g" 5))))
+    (check-equal! "local fun: param reps" '(int lifted)
+                  (ir->datum (param-reps-of env (core:make-l "g" 5))))
+    (unbind-local! env g)))
+;; type-rep of a forall: a type binder's has the body's rep, a coercion
+;; binder's is lifted (a function of a zero-width arg).
+(let* ([renv (make-lower-env (read-ok "tests/lower/reps.vcore"))]
+       [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
+       [ty-kind (core:make-tcon (ghc "GHC.Internal.Prim" "TYPE") '())]
+       [over (lambda (b) (ir->datum (type-rep renv '() (core:make-forall b core:specified
+                                                                        int-hash))))])
+  (check-equal! "type-rep: forall of a tybndr" '(some int)
+                (list 'some (over (core:make-tybndr (core:make-l "a" 0) ty-kind))))
+  (check-equal! "type-rep: forall of a cobndr" '(some lifted)
+                (list 'some (over (core:make-cobndr (core:make-l "c" 0) int-hash)))))
+(check-equal! "param-reps-of: own top" '(zero lifted)
+              (ir->datum (param-reps-of env (e-name "Exprs" "castTo"))))
+
+;;; The scope walk
+
+;; The vars a use may name outside its entry, as (name . var) datums:
+;; the own tops, and the extids that are not workers (a worker is a
+;; con rhs, never a use).
+(define (global-vars v m)
+  (append
+   (map (lambda (t) (let ([b (cadr t)]) (cons (cadr b) b)))
+        (map ir->datum (ir:module-binds m)))
+   (map (lambda (x)
+          (let ([n (ir->datum (core:extid-name x))]
+                [rep (core:extid-rep x)])
+            (cons n (list 'var n (ir->datum rep) (not (core:lifted? rep))))))
+        (filter (lambda (x) (not (core:worker? (core:extid-kind x))))
+                (cf:vcore-extids v)))))
+
+;; The arity of each own fun top, as (name . n) datums.
+(define (top-arities m)
+  (fold-left (lambda (acc t)
+               (let ([rhs (caddr t)])
+                 (if (eq? (car rhs) 'fun)
+                     (cons (cons (cadr (cadr t)) (length (cadr rhs))) acc)
+                     acc)))
+             '()
+             (map ir->datum (ir:module-binds m))))
+
+;; The REPARG count of each con of v (own and imported decls), as
+;; (name . n) datums.
+(define (con-arities v)
+  (let ([cons-of (lambda (d)
+                   (match d
+                     [(core:data _ _ _ cs) cs]
+                     [(core:newtype _ _ _ c _) (list c)]
+                     [(core:class _ _ _ _ c _) (list c)]
+                     [else '()]))])
+    (map (lambda (c) (cons (ir->datum (core:con-name c)) (length (core:con-repargs c))))
+         (apply append
+                (map cons-of (append (cf:vcore-decls v)
+                                     (map core:extdecl-decl (cf:vcore-extdecls v))))))))
+
+;; The problems of the IR module m of v, as (what datum) lists:
+;; - a use (or a call, apply or pap fn) whose record is not its
+;;   binding's, or that names nothing in scope;
+;; - an l name bound twice on one path;
+;; - an apply of a fn that is not evaluated;
+;; - an atom in tail position that may be a thunk (D123);
+;; - a binder with the wrong evaluated flag: #t for eval binders and
+;;   lets of a fun, con or pap, #f for lets of a thunk, #t for every
+;;   var that is not lifted;
+;; - a call of an own top, or a con, with a wrong arg count.
+;; A small lint, until T07 has the real one.
+(define (scope-problems v m)
+  (define globals (global-vars v m))
+  (define arities (top-arities m))
+  (define con-counts (con-arities v))
+  (define problems '())
+  (define (bad! what x) (set! problems (cons (list what x) problems)))
+  (define (flag! x want)
+    (unless (eq? (list-ref x 3) want) (bad! "wrong evaluated flag" x)))
+  (define (rep-flag! x)
+    (unless (eq? (list-ref x 2) 'lifted) (flag! x #t)))
+  (define (check-var! scope x)
+    (rep-flag! x)
+    (let ([b (or (assoc (cadr x) scope) (assoc (cadr x) globals))])
+      (cond
+        [(not b) (bad! "not in scope" x)]
+        [(not (equal? (cdr b) x)) (bad! "not the binding's record" x)])))
+  (define (bind scope x)
+    (rep-flag! x)
+    (when (assoc (cadr x) scope) (bad! "bound twice" x))
+    (cons (cons (cadr x) x) scope))
+  (define (atom! scope a)
+    (when (and (pair? a) (eq? (car a) 'use)) (check-var! scope (cadr a))))
+  (define (atoms! scope as) (for-each (lambda (a) (atom! scope a)) as))
+  (define (unforced? a)
+    (and (pair? a) (eq? (car a) 'use)
+         (eq? (list-ref (cadr a) 2) 'lifted) (not (list-ref (cadr a) 3))))
+  (define (rhs! scope r)
+    (case (car r)
+      [(fun) (expr! (fold-left bind scope (cadr r)) (caddr r) #t)]
+      [(thunk) (expr! scope (cadr r) #t)]
+      [(con)
+       (let ([n (assoc (cadr r) con-counts)])
+         (unless (and n (= (cdr n) (length (caddr r)))) (bad! "con arg count" r)))
+       (atoms! scope (caddr r))]
+      [(pap) (check-var! scope (cadr r)) (atoms! scope (caddr r))]
+      [else (bad! "unknown rhs" r)]))
+  (define (expr! scope e tail?)
+    (case (car e)
+      [(atom)
+       (atom! scope (cadr e))
+       (when (and tail? (unforced? (cadr e))) (bad! "tail atom may be a thunk" e))]
+      [(call)
+       (check-var! scope (cadr e))
+       (let ([n (assoc (cadr (cadr e)) arities)])
+         (when (and n (not (= (cdr n) (length (caddr e))))) (bad! "call arg count" e)))
+       (atoms! scope (caddr e))]
+      [(apply)
+       (check-var! scope (cadr e))
+       (unless (list-ref (cadr e) 3) (bad! "apply of a fn not evaluated" e))
+       (atoms! scope (caddr e))]
+      [(let)
+       (flag! (cadr e) (not (eq? (car (caddr e)) 'thunk)))
+       (rhs! scope (caddr e))
+       (expr! (bind scope (cadr e)) (cadddr e) tail?)]
+      [(letrec)
+       (let ([s (fold-left (lambda (s b) (bind s (cadr b))) scope (cadr e))])
+         (for-each (lambda (b) (rhs! s (caddr b))) (cadr e))
+         (expr! s (caddr e) tail?))]
+      [(eval)
+       (flag! (cadr e) #t)
+       (expr! scope (caddr e) #f)
+       (expr! (bind scope (cadr e)) (cadddr e) tail?)]
+      [(case)
+       (atom! scope (cadr e))
+       (for-each (lambda (alt)
+                   (expr! (fold-left bind scope (caddr alt)) (cadddr alt) tail?))
+                 (caddr e))]
+      [else (bad! "unknown expr" e)]))
+  (for-each (lambda (t) (rhs! '() (caddr t))) (map ir->datum (ir:module-binds m)))
+  (reverse problems))
+
+;; The walk finds what it should.
+(let* ([plus (ir:make-var (e-name "Exprs" "plus") core:lifted #t)]
+       [m (lambda (rhs)
+            (ir:make-module "main" "Exprs" 1 '() '() (list (ir:make-top plus rhs)) '()))]
+       [problems
+        (lambda (rhs) (map car (scope-problems exprs (m rhs))))]
+       [xv (ir:make-var (core:make-l "x" 0) core:lifted #f)]
+       [xv-ev (ir:make-var (core:make-l "x" 0) core:lifted #t)]
+       [yv (ir:make-var (core:make-l "y" 1) core:lifted #t)])
+  (check-equal! "scope walk: fine" '()
+                (problems (ir:make-fun (list xv)
+                                       (ir:make-eval yv (ir:make-atom (ir:make-use xv))
+                                                     (ir:make-atom (ir:make-use yv)))
+                                       #f)))
+  (check-equal! "scope walk: unbound" '("not in scope")
+                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use yv)) #f)))
+  (check-equal! "scope walk: not the binding's record" '("not the binding's record")
+                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use xv-ev)) #f)))
+  (check-equal! "scope walk: tail atom" '("tail atom may be a thunk")
+                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use xv)) #f)))
+  (check-equal! "scope walk: apply" '("apply of a fn not evaluated")
+                (problems (ir:make-fun (list xv) (ir:make-apply xv '()) #f)))
+  (check-equal! "scope walk: a let is not in scope in its rhs" '("not in scope")
+                (problems (ir:make-fun (list xv)
+                                       (ir:make-let yv (ir:make-pap yv '())
+                                                    (ir:make-atom (ir:make-use yv)))
+                                       #f)))
+  (check-equal! "scope walk: evaluated flags"
+                '("wrong evaluated flag" "wrong evaluated flag" "wrong evaluated flag")
+                (problems (ir:make-fun
+                           (list (ir:make-var (core:make-l "n" 0) core:int #f))
+                           (ir:make-let xv (ir:make-pap plus '())
+                                        (let ([body (ir:make-atom ir:void)])
+                                          (ir:make-let yv (ir:make-thunk body) body)))
+                           #f)))
+  (check-equal! "scope walk: call arg count" '("call arg count")
+                (problems (ir:make-fun (list xv) (ir:make-call plus '()) #f)))
+  (check-equal! "scope walk: con arg count" '("con arg count")
+                (problems (ir:make-fun
+                           (list xv)
+                           (ir:make-let yv
+                                        (ir:make-con (ghc "GHC.Internal.Types" "I#") '())
+                                        (ir:make-atom (ir:make-use yv)))
+                           #f)))
+  (check-equal! "scope walk: bound twice" '("bound twice")
+                (problems (ir:make-fun (list xv xv) (ir:make-atom ir:void) #f))))
 
 ;;; Fixtures
 
 ;; The tops of a lowered fixture, as datums. Also checks that the
-;; module has no strings and the fixture's decls as they are.
+;; module has no strings, the fixture's decls as they are, and no
+;; scope problems.
 (define (lowered path)
   (let* ([v (read-clean path)]
          [m (lower-vcore v)])
     (check-equal! (string-append path ": strings") '() (ir:module-strings m))
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
+    (check-equal! (string-append path ": scope") '() (scope-problems v m))
     (map ir->datum (ir:module-binds m))))
 
 (define (var-l occ n rep ev) (list 'var (list 'l occ n) rep ev))
@@ -282,6 +475,240 @@
 (let ([decls (lowered "tests/lower/decls.vcore")])
   (check-equal! "decls: one top" 1 (length decls)))
 
+;;; Applications, ANF, constructors
+
+(define (fun ps body) (list 'fun ps body #f))
+(define (call f . as) (list 'call f as))
+(define (apply-ir f . as) (list 'apply f as))
+(define (let-in x rhs body) (list 'let x rhs body))
+(define (eval-in x rhs body) (list 'eval x rhs body))
+(define (thunk body) (list 'thunk body))
+(define (con-ir name . as) (list 'con name as))
+(define (pap-ir f . as) (list 'pap f as))
+(define (u x) (list 'use x))
+(define one-lit '(lit (num int 1)))
+
+;; Checks that the i-th top of tops is the fun top occ of m with rhs.
+(define (check-top! tops m i occ rhs)
+  (check-equal! (string-append m ": " occ)
+                (list 'top (top m occ #t) rhs)
+                (list-ref tops i)))
+
+;; Vars: lx lifted and not evaluated, lt lifted and evaluated, ix int.
+;; u is an atom use.
+(define (lx occ n) (var-l occ n 'lifted #f))
+(define (lt occ n) (var-l occ n 'lifted #t))
+(define (ix occ n) (var-l occ n 'int #t))
+
+(define calls (lowered "tests/lower/calls.vcore"))
+(let ([two (top "Calls" "two" #t)]
+      [x0 (lx "x" 0)])
+  (check-top! calls "Calls" 0 "two"
+              (fun (list x0 (lx "y" 1)) (tail-force x0 (lt "y" 2))))
+  (check-top! calls "Calls" 1 "sat" (fun (list x0) (call two (u x0) (u x0))))
+  (check-top! calls "Calls" 2 "under"
+              (fun (list x0) (let-in (lt "p" 1) (pap-ir two (u x0)) (use (lt "p" 1)))))
+  (check-top! calls "Calls" 4 "over"
+              (fun (list (lx "g" 0) (lx "x" 1))
+                   (eval-in (lt "r" 2) (call (top "Calls" "idf" #t) (u (lx "g" 0)))
+                            (apply-ir (lt "r" 2) (u (lx "x" 1))))))
+  (check-top! calls "Calls" 5 "unk"
+              (fun (list (lx "f" 0) (lx "x" 1))
+                   (eval-in (lt "h" 2) (use (lx "f" 0))
+                            (apply-ir (lt "h" 2) (u (lx "x" 1))))))
+  (check-top! calls "Calls" 6 "ext"
+              (fun (list x0)
+                   (eval-in (lt "h" 1) (use id-var) (apply-ir (lt "h" 1) (u x0)))))
+  (check-top! calls "Calls" 7 "beta"
+              (fun (list x0)
+                   (eval-in (lt "h" 4)
+                            (let-in (lt "f" 2)
+                                    (fun (list (lx "y" 1))
+                                         (tail-force (lx "y" 1) (lt "y" 3)))
+                                    (use (lt "f" 2)))
+                            (apply-ir (lt "h" 4) (u x0)))))
+  (check-top! calls "Calls" 9 "useCo"
+              (fun (list x0) (call (top "Calls" "cto" #t) 'void (u x0))))
+  (check-top! calls "Calls" 10 "castHead" (fun (list x0) (call two (u x0) (u x0))))
+  (check-top! calls "Calls" 11 "tyHead" (fun (list x0) (call two (u x0) (u x0))))
+  (check-equal! "Calls: twelve tops" 12 (length calls)))
+
+(define anf (lowered "tests/lower/anf.vcore"))
+(let ([two (top "Anf" "two" #t)]
+      [x0 (lx "x" 0)]
+      [id-apply (lambda (h x) (eval-in h (use id-var) (apply-ir h (u x))))])
+  (check-top! anf "Anf" 1 "nested"
+              (fun (list x0)
+                   (let-in (lx "a" 1) (thunk (call two (u x0) (u x0)))
+                           (call two (u (lx "a" 1)) (u x0)))))
+  (check-top! anf "Anf" 2 "order"
+              (fun (list x0)
+                   (let-in (lx "a" 1) (thunk (call two (u x0) (u x0)))
+                           (let-in (lx "a" 3) (thunk (id-apply (lt "h" 2) x0))
+                                   (call two (u (lx "a" 1)) (u (lx "a" 3)))))))
+  (check-top! anf "Anf" 3 "lamArg"
+              (fun (list (lx "f" 0))
+                   (eval-in (lt "h" 2) (use (lx "f" 0))
+                            (let-in (lt "a" 4)
+                                    (fun (list (lx "y" 1))
+                                         (tail-force (lx "y" 1) (lt "y" 3)))
+                                    (apply-ir (lt "h" 2) (u (lt "a" 4)))))))
+  (check-top! anf "Anf" 5 "papArg"
+              (fun (list x0)
+                   (let-in (lt "a" 1) (pap-ir two (u x0))
+                           (call (top "Anf" "app1" #t) (u (lt "a" 1)) (u x0)))))
+  (check-top! anf "Anf" 8 "unl"
+              (fun (list x0)
+                   (eval-in (ix "a" 1) (call (top "Anf" "mk" #t) (u x0))
+                            (call (top "Anf" "inc" #t) (u (ix "a" 1))))))
+  (check-top! anf "Anf" 9 "castArg" (fun (list x0) (call two (u x0) (u x0))))
+  (check-top! anf "Anf" 10 "deep"
+              (fun (list x0)
+                   (let-in (lx "a" 2) (thunk (id-apply (lt "h" 1) x0))
+                           (call two (u (lx "a" 2)) (u x0)))))
+  (let ([mk (top "Anf" "mk" #t)]
+        [x1 (lx "x" 1)]
+        [box-u '(var (e "ghc-internal" "GHC.Internal.Base" "boxU") lifted #f)])
+    (check-top! anf "Anf" 11 "unkU"
+                (fun (list (lx "f" 0) x1)
+                     (eval-in (lt "h" 2) (use (lx "f" 0))
+                              (eval-in (ix "a" 3) (call mk (u x1))
+                                       (apply-ir (lt "h" 2) (u (ix "a" 3)))))))
+    (check-top! anf "Anf" 12 "extU"
+                (fun (list x0)
+                     (eval-in (lt "h" 1) (use box-u)
+                              (eval-in (ix "a" 2) (call mk (u x0))
+                                       (apply-ir (lt "h" 1) (u (ix "a" 2)))))))
+    (check-top! anf "Anf" 14 "overU"
+                (fun (list (lx "g" 0) x1)
+                     (eval-in (lt "r" 2) (call (top "Anf" "pick" #t) (u (lx "g" 0)))
+                              (eval-in (ix "a" 3) (call mk (u x1))
+                                       (apply-ir (lt "r" 2) (u (ix "a" 3)))))))
+    (check-top! anf "Anf" 15 "tyVar"
+                (fun (list (lx "f" 2) (lx "g" 3) (lx "y" 4))
+                     (eval-in (lt "h" 5) (use (lx "f" 2))
+                              (let-in (lx "a" 7)
+                                      (thunk (eval-in (lt "h" 6) (use (lx "g" 3))
+                                                      (apply-ir (lt "h" 6)
+                                                                (u (lx "y" 4)))))
+                                      (apply-ir (lt "h" 5) (u (lx "a" 7))))))))
+  (check-equal! "Anf: sixteen tops" 16 (length anf)))
+
+(define cons-tops (lowered "tests/lower/cons.vcore"))
+(let* ([x0 (lx "x" 0)]
+       [y0 (lx "y" 0)]
+       [y1 (lx "y" 1)]
+       [con-name (lambda (occ) (list 'e "main" "Cons" occ))]
+       [a-con (con-name "A")]
+       [b-con (con-name "B")]
+       [p-con (con-name "P")]
+       [ihash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [mk (top "Cons" "mk" #t)]
+       [idT (top "Cons" "idT" #t)]
+       [result (lambda (r rhs) (let-in r rhs (use r)))])
+  (check-top! cons-tops "Cons" 3 "nullary"
+              (fun (list (lx "u" 0)) (result (lt "r" 1) (con-ir a-con))))
+  (check-top! cons-tops "Cons" 4 "lazyCon"
+              (fun (list x0) (result (lt "r" 1) (con-ir b-con (u x0)))))
+  (check-top! cons-tops "Cons" 5 "strictVar"
+              (fun (list x0 y1)
+                   (eval-in (lt "a" 2) (use x0)
+                            (result (lt "r" 3) (con-ir p-con (u (lt "a" 2)) (u y1))))))
+  (check-top! cons-tops "Cons" 6 "strictVal"
+              (fun (list y0)
+                   (let-in (lt "a" 1) (con-ir ihash one-lit)
+                           (result (lt "r" 2) (con-ir p-con (u (lt "a" 1)) (u y0))))))
+  (check-top! cons-tops "Cons" 7 "etaLazy"
+              (fun (list (lx "u" 0))
+                   (result (lt "f" 3)
+                           (fun (list (lx "eta" 1))
+                                (result (lt "r" 2) (con-ir b-con (u (lx "eta" 1))))))))
+  (check-top! cons-tops "Cons" 8 "etaStrict"
+              (fun (list x0)
+                   (result (lt "f" 4)
+                           (fun (list (lx "eta" 1))
+                                (eval-in (lt "a" 2) (use x0)
+                                         (result (lt "r" 3)
+                                                 (con-ir p-con (u (lt "a" 2))
+                                                         (u (lx "eta" 1)))))))))
+  (check-top! cons-tops "Cons" 9 "boxed"
+              (fun (list (ix "n" 0)) (result (lt "r" 1) (con-ir ihash (u (ix "n" 0))))))
+  (check-top! cons-tops "Cons" 10 "boxCall"
+              (fun (list x0)
+                   (eval-in (ix "a" 1) (call mk (u x0))
+                            (result (lt "r" 2) (con-ir ihash (u (ix "a" 1)))))))
+  (check-top! cons-tops "Cons" 11 "conArg"
+              (fun (list x0)
+                   (let-in (lt "a" 1) (con-ir b-con (u x0)) (call idT (u (lt "a" 1))))))
+  (check-top! cons-tops "Cons" 12 "strictArg"
+              (fun (list x0 y1)
+                   (let-in (lx "a" 4)
+                           (thunk (eval-in (lt "a" 2) (use x0)
+                                           (result (lt "r" 3)
+                                                   (con-ir p-con (u (lt "a" 2)) (u y1)))))
+                           (call idT (u (lx "a" 4))))))
+  (check-top! cons-tops "Cons" 13 "strictNested"
+              (fun (list y0)
+                   (let-in (lt "a" 1) (con-ir ihash one-lit)
+                           (let-in (lt "a" 2) (con-ir p-con (u (lt "a" 1)) (u y0))
+                                   (call idT (u (lt "a" 2)))))))
+  (check-top! cons-tops "Cons" 14 "etaArg"
+              (fun (list x0)
+                   (let-in (lt "a" 3)
+                           (fun (list (lx "eta" 1))
+                                (result (lt "r" 2) (con-ir b-con (u (lx "eta" 1)))))
+                           (call (top "Cons" "apT" #t) (u (lt "a" 3)) (u x0)))))
+  (check-top! cons-tops "Cons" 15 "boxArg"
+              (fun (list x0)
+                   (eval-in (lt "h" 1) (use id-var)
+                            (let-in (lx "a" 4)
+                                    (thunk (eval-in (ix "a" 2) (call mk (u x0))
+                                                    (result
+                                                     (lt "r" 3)
+                                                     (con-ir ihash (u (ix "a" 2))))))
+                                    (apply-ir (lt "h" 1) (u (lx "a" 4)))))))
+  (check-top! cons-tops "Cons" 16 "nullArg"
+              (fun (list (lx "u" 0))
+                   (let-in (lt "a" 1) (con-ir a-con) (call idT (u (lt "a" 1))))))
+  (check-equal! "Cons: seventeen tops" 17 (length cons-tops)))
+
+;; Reps from types and decls.
+(define reps (lowered "tests/lower/reps.vcore"))
+(let* ([ux (lambda (occ n) (var-l occ n 'unlifted #t))]
+       [mk-u '(e "main" "Reps" "MkU")])
+  (check-top! reps "Reps" 0 "useSt"
+              (fun (list (lx "k" 2) (lx "g" 3) (var-l "t" 4 'zero #t))
+                   (eval-in (lt "h" 5) (use (lx "k" 2))
+                            (eval-in (var-l "a" 7 'zero #t)
+                                     (eval-in (lt "h" 6) (use (lx "g" 3))
+                                              (apply-ir (lt "h" 6)
+                                                        (u (var-l "t" 4 'zero #t))))
+                                     (apply-ir (lt "h" 5) (u (var-l "a" 7 'zero #t)))))))
+  (check-top! reps "Reps" 1 "fam"
+              (fun (list (lx "k" 0) (lx "m" 1) (lx "x" 2))
+                   (eval-in (lt "h" 3) (use (lx "k" 0))
+                            (let-in (lx "a" 5)
+                                    (thunk (eval-in (lt "h" 4) (use (lx "m" 1))
+                                                    (apply-ir (lt "h" 4) (u (lx "x" 2)))))
+                                    (apply-ir (lt "h" 3) (u (lx "a" 5)))))))
+  (check-top! reps "Reps" 2 "unl"
+              (fun (list (lx "k" 0) (lx "x" 1))
+                   (eval-in (lt "h" 2) (use (lx "k" 0))
+                            (eval-in (ux "a" 4)
+                                     (let-in (ux "r" 3) (con-ir mk-u (u (lx "x" 1)))
+                                             (use (ux "r" 3)))
+                                     (apply-ir (lt "h" 2) (u (ux "a" 4)))))))
+  (check-top! reps "Reps" 3 "unlB"
+              (fun (list (lx "x" 0))
+                   (eval-in (lt "h" 3)
+                            (let-in (lt "f" 2) (fun (list (ux "z" 1)) (use (ux "z" 1)))
+                                    (use (lt "f" 2)))
+                            (eval-in (ux "a" 5)
+                                     (let-in (ux "r" 4) (con-ir mk-u (u (lx "x" 0)))
+                                             (use (ux "r" 4)))
+                                     (apply-ir (lt "h" 3) (u (ux "a" 5)))))))
+  (check-equal! "Reps: four tops" 4 (length reps)))
+
 ;;; Unsupported until
 
 ;; exprs.vcore with binds instead of its own.
@@ -305,14 +732,32 @@
 
 (unsupported! "plus (a case)" "T01c"
               (lower-message (with-binds (list (entry-of "plus")))))
-(unsupported! "app" "T01b"
-              (lam-message (core:make-app (core:make-var (e-name "Exprs" "plus"))
-                                          (list x-var x-var))))
-(unsupported! "worker app" "T01b"
+;; f :: b, b of no known kind: f (f x) has no rep for its arg.
+(let* ([f (core:make-l "f" 1)]
+       [b (core:make-tv (core:make-l "b" 9))]
+       [body (core:make-app (core:make-var f)
+                            (list (core:make-app (core:make-var f) (list x-var))))]
+       [t (core:make-nonrec
+           (core:make-id (e-name "Exprs" "t") int-ty core:lifted #f)
+           (core:make-lam (list (int-id (core:make-l "x" 0))
+                                (core:make-id f b core:lifted #f))
+                          body))])
+  (unsupported! "arg of unknown rep" "T03" (lower-message (with-binds (list t)))))
+(check-equal! "worker applied to too many args" "worker applied to too many args"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Types" "I#")
-                                          (list (core:make-lit
-                                                 (core:make-num core:int 1))))))
-(unsupported! "nullary worker use" "T01b" (lam-message (ghc-var "GHC.Internal.Types" "I#")))
+                                          (list x-var x-var))))
+;; newtype N = MkN Int: its worker is erased (T02).
+(let* ([n (e-name "Exprs" "N")]
+       [mk (e-name "Exprs" "MkN")]
+       [c (core:make-con mk 1 '() '() '() int-ty mk
+                         (list (core:make-reparg int-ty core:lifted #f)) #f)]
+       [d (core:make-newtype n '() int-ty c (e-name "Exprs" "N:N"))]
+       [v (cf:vcore-with-decls exprs (list d))])
+  (unsupported! "newtype worker" "T02"
+                (lower-message
+                 (cf:vcore-with-binds
+                  v (list (lam-top (core:make-app (core:make-var mk) (list x-var))
+                                   core:lifted))))))
 ;; (##): a worker extid with no con in the tables.
 (let* ([name (ghc "GHC.Internal.Types" "(##)")]
        [x (core:make-extid name int-ty (core:make-tuple '()) core:worker)]
