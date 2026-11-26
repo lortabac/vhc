@@ -5,13 +5,14 @@
   (export
     ;; The iface of a module
     vcore->iface
-    ;; Its parts, for tests. S04.T06 builds the final iface from them.
-    decl->tycon rep-width)
+    ;; Its part, for tests. S04.T06 builds the final iface from it.
+    decl->tycon)
   (import (chezscheme)
           (vhc std)
           (vhc match)
           (only (vhc backend iface) con-uid)
           (only (vhc backend names) top-symbol)
+          (vhc backend rep)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:))
@@ -27,7 +28,7 @@
     GHC's manifestArity):
     - fun N: a lam with a value binder (an id or a cobndr). N is the
       arity after flattening: a tybndr counts 0, a cobndr 1, an id
-      its rep-width.
+      its rep-width (Note [One rule for both sides] in (vhc backend rep)).
     - unlifted: an addr binder bound to a string literal. Any other
       non-lifted top-level binder is a bug: GHC allows only these.
     - static_con C: (var C) or (app (var C) args), C a constructor
@@ -296,14 +297,6 @@
       [(core:cast inner _) (atom-arg? inner)]
       [else #f]))
 
-  ;; How many parameters a value of rep is after flattening (D89): a
-  ;; zero is one dummy, a tuple its parts, a sum its slots.
-  (define (rep-width rep)
-    (match rep
-      [(core:tuple reps) (fold-left (lambda (n r) (+ n (rep-width r))) 0 reps)]
-      [(core:sum reps) (length reps)]
-      [else 1]))
-
   ;;; Constructors
 
   ;; The constructors of v's decls and extdecls, by worker symbol: the
@@ -394,28 +387,6 @@
        (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Types")
             (string=? name "List") (string=? (e-occ (core:con-name c)) occ))]
       [else #f]))
-
-  ;; A scalar non-lifted rep: not lifted, zero, tuple or sum.
-  (define (box-rep? rep)
-    (match rep
-      [(core:lifted) #f]
-      [(core:unlifted) #t]
-      [(core:int) #t]
-      [(core:int8) #t]
-      [(core:int16) #t]
-      [(core:int32) #t]
-      [(core:int64) #t]
-      [(core:word) #t]
-      [(core:word8) #t]
-      [(core:word16) #t]
-      [(core:word32) #t]
-      [(core:word64) #t]
-      [(core:addr) #t]
-      [(core:float) #t]
-      [(core:double) #t]
-      [(core:zero) #f]
-      [(core:tuple _) #f]
-      [(core:sum _) #f]))
 
   ;; The occ of an e name.
   (define (e-occ name)

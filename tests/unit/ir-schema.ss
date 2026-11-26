@@ -90,7 +90,7 @@
     (jbind (label core:name) (params (list ir:var)) (rhs ir:expr))
     (alt (con core:altcon) (bndrs (list ir:var)) (rhs ir:expr))
     (top (bndr ir:var) (rhs ir:rhs))
-    (module (unit string) (module string) (level int) (exports (list core:name))
+    (module (unit string) (module string) (level int) (exports (list core:export))
             (decls (list core:decl)) (binds (list ir:top))
             (strings (list scheme:bytevector)))))
 
@@ -128,7 +128,7 @@
 (define tname (core:make-e "main" "M" "T"))
 (define m
   (ir:make-module
-   "main" "M" 1 (list (ir:var-name fvar))
+   "main" "M" 1 (list (core:make-export core:nsvar (ir:var-name fvar)))
    (list (core:make-data tname '() (core:make-tv tname) '()))
    (list (ir:make-top fvar
                       (ir:make-fun (list xvar) (ir:make-atom (ir:make-use xvar)) #f))
@@ -167,6 +167,7 @@
        [op (ir:prim-op p)])
   (check! "fasl module?" (ir:module? m2))
   (check-equal! "fasl module-unit" "main" (ir:module-unit m2))
+  (check! "fasl export ns" (core:nsvar? (core:export-ns (car (ir:module-exports m2)))))
   (check! "fasl fun?" (ir:fun? rhs))
   (check! "fasl var rep" (core:lifted? (ir:var-rep (car (ir:fun-params rhs)))))
   (check-equal! "fasl l-occ" "x"

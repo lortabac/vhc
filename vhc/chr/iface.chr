@@ -40,10 +40,13 @@
 %   a CAF). A box constructor is fine: its value is evaluated.
 % - static_pap: a procedure with this many parameters left.
 % - unlifted: a top-level Addr# string (D192 (3)). Never forced.
+%   Its rep is addr: kind unlifted and rep addr say the same thing.
+%   The kind is the one consumers read.
 % exported: the module's export list names the binder (nsvar,
-% nsfield, own names only). It is not about visibility: every
-% top-level binder can be used by other modules (dfuns, $W…, $p…,
-% $tc…, $trModule are, and are not exported). No consumer may drop,
+% nsfield, own names only). The IR keeps the exports with their
+% namespaces for this rule (Note [Module] in ir.chr). It is not about
+% visibility: every top-level binder can be used by other modules
+% (dfuns, $W…, $p…, $tc…, $trModule are, and are not exported). No consumer may drop,
 % hide or rename a binder because exported is #f. The flag is for
 % M5's choice of unfoldings (D195).
 % There is no "unknown": a module with no interface is an error (D191

@@ -18,7 +18,7 @@
     get-char-opt lookahead-char-opt get-line-opt get-u8-opt
     get-datum/eof eof-datum? get-annotated-datum-opt read-file->string
     read-file->bytevector call-with-binary-input-file
-    call-with-binary-output-file
+    call-with-binary-output-file bytevector->string/strict
     ;; Files
     ensure-directory!
     ;; Source positions
@@ -173,6 +173,20 @@
       (lambda (p)
         (let ([bv (get-bytevector-all p)])
           (if (eof-object? bv) (bytevector) bv)))))
+
+  ;; bytevector->string/strict : bytevector string → string. The bytes
+  ;; read as UTF-8, as read-file->string reads a file: line ends kept,
+  ;; a leading BOM dropped. On bad UTF-8 raises an i/o decoding
+  ;; condition whose port is named name (say, the file the bytes came
+  ;; from), as read-file->string's. utf8->string would replace bad
+  ;; bytes silently.
+  (define (bytevector->string/strict bv name)
+    (let ([p (open-bytevector-input-port bv
+                                         (make-transcoder (utf-8-codec) (eol-style none)
+                                                          (error-handling-mode raise)))])
+      (set-port-name! p name)
+      (let ([s (get-string-all p)])
+        (if (eof-object? s) "" s))))
 
   ;; call-with-binary-input-file : string (fun (binary_port) α) → α.
   ;; Opens the file for binary reading, calls f, closes the port. On an

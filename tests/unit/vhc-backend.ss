@@ -412,6 +412,22 @@
 (check-exit-2! "--iface-dir --out" (compile-args "--iface-dir --out x" exprs)
                "--iface-dir needs a DIR")
 
+;; A file that isn't UTF-8 between two good ones: exit 2 at its turn.
+;; The file before it keeps its .vbi, the one after is not compiled
+;; (Note [One read per file]).
+(let* ([dir (string-append work "/utf8")]
+       [bad "tests/unit/data/bad-utf8.txt"])
+  (let-values ([(status o e)
+                (vhc-backend (compile-args "--out" dir exprs bad (pass-file "full")))])
+    (check-equal! "bad UTF-8: status 2" 2 status)
+    (check-equal! "bad UTF-8: no stdout" "" o)
+    (check-equal! "bad UTF-8: message"
+                  (string-append "vhc-backend: " bad ": not valid UTF-8\n") e)
+    (check! "bad UTF-8: the file before it is done"
+            (file-exists? (string-append dir "/main/Exprs.vbi")))
+    (check! "bad UTF-8: the file after it is not"
+            (not (file-exists? (string-append dir "/main/Full.vbi"))))))
+
 ;; A .vbi cut short: a bad file, not an internal error.
 (let ([cut (string-append work "/cut.vbi")]
       [bytes (bytevector->u8-list (read-file->bytevector (vbi "Exprs")))])

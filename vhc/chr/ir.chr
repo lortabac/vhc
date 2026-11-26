@@ -3,11 +3,11 @@
 % vhc-backend prints a term as its head symbol and fields, as Core does.
 %
 % Note [Core types reused]
-% Names, reps, literals, alternative constructors, declarations and
-% the foreign-call enums are Core's (core.chr). The IR adds nothing to
-% them. Also, a nullary constructor is a module-mangled symbol, so a
-% `lifted` declared here would be a different value from Core's. The
-% import list is narrowed: Core's expr, bind and alt would collide
+% Names, exports, reps, literals, alternative constructors,
+% declarations and the foreign-call enums are Core's (core.chr). The
+% IR adds nothing to them. Also, a nullary constructor is a
+% module-mangled symbol, so a `lifted` declared here would be a
+% different value from Core's. The import list is narrowed: Core's expr, bind and alt would collide
 % with ours (YCHR-20018).
 %
 % Note [Reps after flattening]
@@ -91,8 +91,12 @@
 % decls are the module's own data, newtype and class declarations.
 % Codegen defines their record types and tag tables, and reads the
 % erasure facts of its own types. Imported types come from
-% interfaces. level is the header's. exports lets codegen and the
-% interface writer tell an exported binder (D53) without the vcore.
+% interfaces. level is the header's. exports is the header's export
+% list, namespaces kept, so codegen and the interface writer can tell
+% an exported binder (D53) without the vcore. An exported binder is a
+% value export (nsvar, nsfield) of this module: Note [Binder kinds] in
+% iface.chr. The namespace matters: a module may export type (+) and
+% define a function (+) it does not export.
 % The modules the object refers to (D99) are computed from the e
 % names, not stored.
 %
@@ -107,9 +111,9 @@
     type(module/0)
 ]).
 :- use_module(scheme).
-:- use_module(core, [type(name/0), type(rep/0), type(literal/0),
-                     type(altcon/0), type(decl/0), type(conv/0),
-                     type(safety/0), type(target/0)]).
+:- use_module(core, [type(name/0), type(export/0), type(rep/0),
+                     type(literal/0), type(altcon/0), type(decl/0),
+                     type(conv/0), type(safety/0), type(target/0)]).
 
 %%% Variables and atoms
 
@@ -188,5 +192,5 @@
 
 % MODULE (Note [Module]).
 :- chr_type module ---> module(unit :: string, module :: string, level :: int,
-                               exports :: list(name), decls :: list(decl),
+                               exports :: list(export), decls :: list(decl),
                                binds :: list(top), strings :: list(bytevector)).

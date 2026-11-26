@@ -19,7 +19,7 @@
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
                   read-file->string read-file->bytevector
                   call-with-binary-input-file call-with-binary-output-file
-                  ensure-directory! lexical-error-position path->sfd))
+                  bytevector->string/strict ensure-directory! lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -213,6 +213,26 @@
               (read-file->bytevector "tests/unit/data/empty.txt"))
 (check-error! "read-file->bytevector missing"
               (lambda () (read-file->bytevector "tests/unit/data/no-such-file")))
+
+(check-equal! "bytevector->string/strict" "λ one\ntwo"
+              (bytevector->string/strict
+               (read-file->bytevector "tests/unit/data/std-text.txt") "x"))
+(check-equal! "bytevector->string/strict empty" ""
+              (bytevector->string/strict #vu8() "x"))
+(check-equal! "bytevector->string/strict keeps CRLF" "a\r\nb"
+              (bytevector->string/strict #vu8(#x61 #x0d #x0a #x62) "x"))
+(check-equal! "bytevector->string/strict drops a BOM" "ab"
+              (bytevector->string/strict #vu8(#xef #xbb #xbf #x61 #x62) "x"))
+;; The decoding error names the port as asked.
+(check-equal! "bytevector->string/strict bad UTF-8" "data/bad-utf8.txt"
+              (guard (c [(i/o-decoding-error? c) (port-name (i/o-error-port c))])
+                (bytevector->string/strict
+                 (read-file->bytevector "tests/unit/data/bad-utf8.txt")
+                 "data/bad-utf8.txt")))
+(check! "bytevector->string/strict cut UTF-8"
+        (guard (c [(i/o-decoding-error? c) #t])
+          (bytevector->string/strict #vu8(#x61 #xe2 #x82) "x")
+          #f))
 
 ;; Binary files: a write and a read back, an existing file replaced,
 ;; and a raise from f passes through.

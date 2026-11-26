@@ -5,9 +5,10 @@
 ;;; For now compile only writes the .vbi, built from Core (Note
 ;;; [Provisional interface] in (vhc backend core-iface)): no .so yet.
 ;;;
-;;; say!, print-diags!, path-problems, option-arg?, condition->string
-;;; and run! are copies of (vhc core main)'s. A shared library is not
-;;; worth it for two tools.
+;;; say!, print-diags!, path-problems, option-arg? and
+;;; condition->string are copies of (vhc core main)'s. run! is too, but
+;;; with no up-front read (Note [One read per file]). Keep them in
+;;; sync. A shared CLI library is S05's.
 (library (vhc backend main)
   (export main)
   (import (chezscheme)
@@ -68,7 +69,8 @@
   ;; The options of compile. out: where the files go (made if
   ;; missing). iface-dirs: where the .vbi of imports are, each an
   ;; existing dir. level: Chez's optimize-level for the generated code,
-  ;; 2 or 3 (§9.1). iface-dirs and level are not used yet. timings:
+  ;; 2 or 3 (§9.1), not the Core header level the iface records.
+  ;; iface-dirs and level are not used yet. timings:
   ;; print the timing lines (--timings).
   (define-record-type options
     (fields out iface-dirs level timings?)
@@ -152,16 +154,27 @@
         (print-lines! (fst r)))
       outcome))
 
-  ;; Reads the file and parses it: (value . diags).
+  ;; What the read phase gives for a file: the hash of its bytes
+  ;; (core_hash), and the reader's value and diags.
+  (define-record-type input
+    (fields hash value diags)
+    (sealed #t))
+
+  ;; Reads the file once: hashes the bytes, decodes them and parses the
+  ;; text. The hash comes first, so the bytes can go once decoded. Bad
+  ;; UTF-8 raises, with the port named path: run!'s guard prints it
+  ;; and stops (Note [One read per file]).
   (define (read-core path)
-    (let-values ([(v diags) (read-core-text path (read-file->string path))])
-      (pair v diags)))
+    (let* ([bv (read-file->bytevector path)]
+           [hash (fnv1a-64 bv)]
+           [text (bytevector->string/strict bv path)])
+      (let-values ([(v diags) (read-core-text path text)])
+        (make-input hash v diags))))
 
   (define (compile-body! opts timer path)
-    ;; r: (value . diags) of the reader.
-    (let* ([r (tm:with-phase! timer timing:read (lambda () (read-core path)))]
-           [v (fst r)]
-           [diags (snd r)])
+    (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
+           [v (input-value in)]
+           [diags (input-diags in)])
       (cond
         [(not v) (make-outcome diags none)]
         [(not (vcore-externals? v))
@@ -174,31 +187,36 @@
                 [mname (core:header-module h)])
            (tm:set-module! timer unit mname)
            (tm:with-phase! timer timing:iface
-                           (lambda () (write-module-iface! opts path v unit mname)))
+                           (lambda ()
+                             (write-module-iface! opts (input-hash in) v unit mname)))
            (make-outcome diags none))])))
 
-  ;; Builds the .vbi of v (the Core of the file path) and writes it.
-  (define (write-module-iface! opts path v unit mname)
-    (let ([x (vcore->iface v (fnv1a-64 (read-file->bytevector path)))])
+  ;; Builds the .vbi of v, whose .vcore has the hash core-hash, and
+  ;; writes it.
+  (define (write-module-iface! opts core-hash v unit mname)
+    (let ([x (vcore->iface v core-hash)])
       (ensure-directory! (unit-dir (options-out opts) unit))
       (write-iface! (iface-path (options-out opts) unit mname) x)))
 
-  ;; Runs run-file! (path to outcome) on each file in order, as run! in (vhc core main).
-  ;; All files but the first are read once up front, so a bad file
-  ;; stops us before any output. Returns the exit status: 2 if some
-  ;; file had a problem, else 1 if there was a diag, else 0. The guard
-  ;; gives 2, after what was already written: this is the tool's edge.
+  ;; Runs run-file! (path to outcome) on each file in order, as run!
+  ;; in (vhc core main), but with no up-front read: see Note [One read
+  ;; per file]. stdout and stderr are flushed after each file, so they
+  ;; come in file order. Returns the exit status: 2 if some file had a
+  ;; problem, else 1 if there was a diag, else 0. The guard gives 2,
+  ;; after what was already written: this is the tool's edge.
   (define (run! paths run-file!)
     (guard (c [(i/o-decoding-error? c)
+               (flush-output-port (current-output-port))
                (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
                2]
               [(i/o-error? c)
+               (flush-output-port (current-output-port))
                (say! (string-append "i/o error: " (condition->string c)))
                2]
               [else
+               (flush-output-port (current-output-port))
                (say! (string-append "internal error: " (condition->string c)))
                2])
-      (for-each read-file->string (cdr paths))
       (let ([diags? (box #f)]
             [problem? (box #f)])
         (for-each (lambda (path)
@@ -212,12 +230,27 @@
                               (say! p)
                               (set-box! problem? #t))]
                         [else (void)])
+                      (flush-output-port (current-output-port))
                       (flush-output-port (current-error-port))))
                   paths)
         (cond
           [(unbox problem?) 2]
           [(unbox diags?) 1]
           [else 0]))))
+
+  #| Note [One read per file]
+
+  compile reads each .vcore once, in its read phase: the bytes, hashed
+  for core_hash, then decoded and parsed. vhc-core reads files 2..n up
+  front too, so a bad file stops it before any output (D135). Here
+  that would read every file twice, and Classes is 104 MB (§14 item
+  10). So the only up-front check is path-problems (missing file,
+  directory). The files go in order. A file that can't be read or
+  isn't UTF-8 stops the run at its turn with exit 2: run!'s guard
+  prints it, and no later file is compiled. The files before it keep
+  their output: diags, .vbi, timing lines. D195 (4) narrows D135 so
+  for vhc-backend.
+  |#
 
   ;;; iface
 

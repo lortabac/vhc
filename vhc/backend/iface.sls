@@ -218,7 +218,7 @@
   s-expression per line, Chez can read each one:
 
     (vhc-iface 1)
-    (iface "main" "M" 1 #x84222325cbf29ce4)    ; unit module level core_hash
+    (iface "main" "M" 1 #xaf63dc4c8601ec8c)    ; unit module level core_hash
     (binder "f" (fun 2) lifted #t)
     (tycon "T" data ((dcon "A" 1 () tag) (dcon "B" 2 ((cfield lifted #t)) (record "…"))))
     (ref (dep "ghc-internal" "GHC.Internal.Base") #t)

@@ -35,6 +35,7 @@
   (read-file->bytevector (string) -> bytevector)
   (call-with-binary-input-file (string (fun (binary_port) a)) -> a)
   (call-with-binary-output-file (string (fun (binary_port) a)) -> a)
+  (bytevector->string/strict (bytevector string) -> string)
   ;; Files
   (ensure-directory! (string) -> void)
   ;; Source positions

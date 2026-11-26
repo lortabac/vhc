@@ -46,8 +46,11 @@
   checker's subset leaves it out (chez.scm). Nothing needs it today:
   run! catches everything.
 
-  The time of the first reads of run! (files 2..n, a check of UTF-8) is
-  in no span.
+  compile reads each file once, inside its span: the read phase covers
+  the bytes, their hash, the UTF-8 decode and the parse. A file that
+  can't be read or isn't UTF-8 raises there and stops the run (status
+  2, no totals); the modules before it keep their lines (Note [One
+  read per file] in (vhc backend main)).
   |#
 
   ;; The time of one phase, in ns.

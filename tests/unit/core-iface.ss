@@ -1,30 +1,11 @@
-;;; (vhc backend core-iface)'s parts: rep-width and decl->tycon's
-;;; repr classes. The binder kinds are tested through bin/vhc-backend
-;;; in vhc-backend.ss.
+;;; (vhc backend core-iface)'s decl->tycon and its repr classes. The
+;;; binder kinds are tested through bin/vhc-backend in vhc-backend.ss.
+;;; rep-width and box-rep? are in rep.ss.
 (import (chezscheme) (tests harness)
         (vhc backend core-iface)
         (vhc backend iface)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types iface) iface:))
-
-;;; rep-width
-
-(check-equal! "width lifted" 1 (rep-width core:lifted))
-(check-equal! "width int" 1 (rep-width core:int))
-(check-equal! "width double" 1 (rep-width core:double))
-(check-equal! "width zero" 1 (rep-width core:zero))
-(check-equal! "width tuple" 2 (rep-width (core:make-tuple (list core:int core:lifted))))
-(check-equal! "width tuple with zero" 3
-              (rep-width (core:make-tuple (list core:zero core:int core:lifted))))
-(check-equal! "width nested tuple" 3
-              (rep-width (core:make-tuple
-                          (list core:int (core:make-tuple (list core:word core:double))))))
-(check-equal! "width sum: its slots" 3
-              (rep-width (core:make-sum (list core:word core:lifted core:int))))
-(check-equal! "width tuple of a sum" 4
-              (rep-width (core:make-tuple
-                          (list core:lifted
-                                (core:make-sum (list core:word core:lifted core:int))))))
 
 ;;; decl->tycon
 
