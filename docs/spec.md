@@ -122,7 +122,7 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > (phase budgets, §2.2 "Phase budgets", D188; D178 (1) detailed),
 > 2026-11-24 (cabal's own cost out of S, D190; §1.1 and D178 (4)
 > amended), 2026-11-26 (step 0 reference run, §2.2 rewritten, D189;
-> H1, D188's values, D190 (6)).
+> H1, D188's values, D190 (6); §4 P done).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -1516,6 +1516,48 @@ dependencies) and D178 (protocol details).
 Done when the suite builds and runs under GHC with its outputs
 recorded (they are the reference for every later run), and the phase
 budgets and the Chez version are written in this document.
+
+**Done** (2026-11-26). What was delivered, and where:
+
+- the suite, in `bench/`: group A (`bench/nofib/`), group B
+  (`bench/b/`), group C (`bench/c/`) and the smoke set (`bench/smoke/`),
+  with the runner behind `make bench-*` (D181, D184, D186).
+  `bench/README.md` is the guide; there is no `docs/bench.md`. Group B
+  runs on one capability (D178 (13));
+- the pins: nofib's commit, `bench/nofib/commit` (D180); the index-state,
+  the freezes and YCHR's commit (D183, D184); the GHC testsuite commit
+  of group C (D186 (1));
+- the recorded runs, in `bench/results/` (its README says how to read
+  them): `2026-11-20/` (group A) and `2026-11-25/` (groups B and C, and
+  step 0 on A, B and C in `step0/`), each with its `MACHINE.md`. The
+  runs of 2026-11-26 are filed under `2026-11-25/` too (D189 (1));
+- step 0 and the budgets: the `bench-step0` verb and its method (D187),
+  §2.2 "Phase budgets" (D188), cabal's cost out of S (D190), and the
+  reference run that sets the values (D189);
+- the Chez pin: `tools/chez-version` (10.4.1) and the tools around it
+  (D179);
+- the Chez measurements redone on 10.4.1: `spikes/chez-pin/` (scripts,
+  `reference.tsv`, its README), D182.
+
+The profile of the threaded compile (§10.7) found the cause of its poor
+scaling: the stop-the-world collections of one shared nursery (D182 (1);
+answers D119).
+
+The "done when" items:
+
+- *The suite builds and runs under GHC with its outputs recorded.* The
+  30 programs of group A and the 8 projects of group B build and run
+  under GHC 9.14.1 with their outputs checked. The 21 cases of group C
+  only build (compile only, D186 (3)). The times are in
+  `bench/results/2026-11-20/` and `bench/results/2026-11-25/`. Expected
+  outputs: `bench/nofib/expected.tsv` (sums of nofib's files, equal to
+  GHC's output) plus our own files for 5 programs in
+  `bench/nofib/expected/` (D181 (2)); group B in
+  `bench/b/<proj>/expected/`; group C has none.
+- *The phase budgets are written in this document.* §2.2 "Phase
+  budgets" gives the rule and, as examples, the reference values; the
+  rule is D188 and the run is D189.
+- *The Chez version is written in this document.* 10.4.1 (§8.8, D179).
 
 ### Trunk (M1–M6)
 
