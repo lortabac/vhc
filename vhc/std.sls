@@ -17,6 +17,10 @@
     ;; Ports
     get-char-opt lookahead-char-opt get-line-opt get-u8-opt
     get-datum/eof eof-datum? get-annotated-datum-opt read-file->string
+    read-file->bytevector call-with-binary-input-file
+    call-with-binary-output-file bytevector->string/strict
+    ;; Files
+    ensure-directory!
     ;; Source positions
     lexical-error-position path->sfd)
   (import (chezscheme))
@@ -161,6 +165,63 @@
         (let ([s (get-string-all p)])
           (close-port p)
           (if (eof-object? s) "" s)))))
+
+  ;; read-file->bytevector : string → bytevector. The whole file. An
+  ;; empty file gives #vu8(). Raises an i/o condition on a missing file.
+  (define (read-file->bytevector path)
+    (call-with-binary-input-file path
+      (lambda (p)
+        (let ([bv (get-bytevector-all p)])
+          (if (eof-object? bv) (bytevector) bv)))))
+
+  ;; bytevector->string/strict : bytevector string → string. The bytes
+  ;; read as UTF-8, as read-file->string reads a file: line ends kept,
+  ;; a leading BOM dropped. On bad UTF-8 raises an i/o decoding
+  ;; condition whose port is named name (say, the file the bytes came
+  ;; from), as read-file->string's. utf8->string would replace bad
+  ;; bytes silently.
+  (define (bytevector->string/strict bv name)
+    (let ([p (open-bytevector-input-port bv
+                                         (make-transcoder (utf-8-codec) (eol-style none)
+                                                          (error-handling-mode raise)))])
+      (set-port-name! p name)
+      (let ([s (get-string-all p)])
+        (if (eof-object? s) "" s))))
+
+  ;; call-with-binary-input-file : string (fun (binary_port) α) → α.
+  ;; Opens the file for binary reading, calls f, closes the port. On an
+  ;; error the port is closed too and the condition raised again.
+  (define (call-with-binary-input-file path f)
+    (let ([p (open-file-input-port path (file-options) (buffer-mode block))])
+      (guard (c [else (close-port p) (raise c)])
+        (let ([x (f p)])
+          (close-port p)
+          x))))
+
+  ;; call-with-binary-output-file : string (fun (binary_port) α) → α.
+  ;; As call-with-binary-input-file, for writing. An existing file is
+  ;; replaced.
+  (define (call-with-binary-output-file path f)
+    (let ([p (open-file-output-port path (file-options no-fail) (buffer-mode block))])
+      (guard (c [else (close-port p) (raise c)])
+        (let ([x (f p)])
+          (close-port p)
+          x))))
+
+  ;;; Files
+
+  ;; ensure-directory! : string → void. Makes the directory path and
+  ;; its missing parents, as mkdir -p. Does nothing if it is already a
+  ;; directory. Raises if it can't, say when a file is in the way. If
+  ;; mkdir fails because another process made the directory meanwhile,
+  ;; that is fine too.
+  (define (ensure-directory! path)
+    (unless (or (string=? path "") (file-directory? path))
+      (let ([parent (path-parent path)])
+        (unless (string=? parent path)
+          (ensure-directory! parent)))
+      (guard (c [(file-directory? path) (void)])
+        (mkdir path))))
 
   ;;; Source positions
 

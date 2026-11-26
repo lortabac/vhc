@@ -17,7 +17,9 @@
                   datum-vector datum-annotation datum-null? datum-true?
                   datum-false? get-char-opt lookahead-char-opt get-line-opt
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
-                  read-file->string lexical-error-position path->sfd))
+                  read-file->string read-file->bytevector
+                  call-with-binary-input-file call-with-binary-output-file
+                  bytevector->string/strict ensure-directory! lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -204,6 +206,74 @@
               (lambda () (read-file->string "tests/unit/data/no-such-file")))
 (check-error! "read-file->string bad UTF-8"
               (lambda () (read-file->string "tests/unit/data/bad-utf8.txt")))
+
+(check-equal! "read-file->bytevector" #vu8(#xef #xbb #xbf #x61 #x62)
+              (read-file->bytevector "tests/unit/data/bom.txt"))
+(check-equal! "read-file->bytevector empty" #vu8()
+              (read-file->bytevector "tests/unit/data/empty.txt"))
+(check-error! "read-file->bytevector missing"
+              (lambda () (read-file->bytevector "tests/unit/data/no-such-file")))
+
+(check-equal! "bytevector->string/strict" "λ one\ntwo"
+              (bytevector->string/strict
+               (read-file->bytevector "tests/unit/data/std-text.txt") "x"))
+(check-equal! "bytevector->string/strict empty" ""
+              (bytevector->string/strict #vu8() "x"))
+(check-equal! "bytevector->string/strict keeps CRLF" "a\r\nb"
+              (bytevector->string/strict #vu8(#x61 #x0d #x0a #x62) "x"))
+(check-equal! "bytevector->string/strict drops a BOM" "ab"
+              (bytevector->string/strict #vu8(#xef #xbb #xbf #x61 #x62) "x"))
+;; The decoding error names the port as asked.
+(check-equal! "bytevector->string/strict bad UTF-8" "data/bad-utf8.txt"
+              (guard (c [(i/o-decoding-error? c) (port-name (i/o-error-port c))])
+                (bytevector->string/strict
+                 (read-file->bytevector "tests/unit/data/bad-utf8.txt")
+                 "data/bad-utf8.txt")))
+(check! "bytevector->string/strict cut UTF-8"
+        (guard (c [(i/o-decoding-error? c) #t])
+          (bytevector->string/strict #vu8(#x61 #xe2 #x82) "x")
+          #f))
+
+;; Binary files: a write and a read back, an existing file replaced,
+;; and a raise from f passes through.
+(let ([file "build/test-std-binary.bin"])
+  (check-equal! "call-with-binary-output-file result" 7
+                (call-with-binary-output-file file
+                  (lambda (p) (put-bytevector p #vu8(1 2 3)) 7)))
+  (call-with-binary-output-file file (lambda (p) (put-bytevector p #vu8(4 5))))
+  (check-equal! "call-with-binary-output-file replaces" #vu8(4 5)
+                (read-file->bytevector file))
+  (check-equal! "call-with-binary-input-file" '(4 5)
+                (call-with-binary-input-file file
+                  (lambda (p) (bytevector->u8-list (get-bytevector-all p)))))
+  (check-equal! "call-with-binary-input-file raises again" "boom"
+                (guard (c [(message-condition? c) (condition-message c)])
+                  (call-with-binary-input-file file (lambda (p) (error 'f "boom")))))
+  (delete-file file))
+
+;;; Files
+
+;; ensure-directory!: makes the missing parents, is fine on an existing
+;; dir, raises when a file is in the way.
+(let ([dir "build/test-std-dir"])
+  (system (string-append "rm -rf " dir))
+  (ensure-directory! (string-append dir "/a/b/c"))
+  (check! "ensure-directory! makes parents" (file-directory? (string-append dir "/a/b/c")))
+  (ensure-directory! (string-append dir "/a/b/c"))
+  (check! "ensure-directory! again" (file-directory? (string-append dir "/a/b/c")))
+  (ensure-directory! (string-append dir "/a/b/"))
+  (check! "ensure-directory! trailing slash" (file-directory? (string-append dir "/a/b")))
+  (ensure-directory! (string-append dir "/new/d/"))
+  (check! "ensure-directory! new dir with a trailing slash"
+          (file-directory? (string-append dir "/new/d")))
+  (ensure-directory! "")
+  (ensure-directory! ".")
+  (call-with-output-file (string-append dir "/f") (lambda (p) (display "x" p)))
+  (check-error! "ensure-directory! file in the way"
+                (lambda () (ensure-directory! (string-append dir "/f"))))
+  (check-error! "ensure-directory! file in the way of a parent"
+                (lambda () (ensure-directory! (string-append dir "/f/g"))))
+  (system (string-append "rm -rf " dir)))
 
 ;;; Source positions
 

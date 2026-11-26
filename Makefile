@@ -66,6 +66,10 @@ export VHC_GHC_SRC
 #                     what it needs. Logs in $(BOOT_DIR)/logs. GHC_PKG
 #                     must be $(GHC)'s. Not in ci.
 BOOT_DIR ?= $(CURDIR)/build/boot
+# GHC's preprocessed primops.txt, from the boot export's genprim step.
+# make gen-primops reads it; tests/unit/primop-table.ss uses it when it
+# exists (VHC_PRIMOPS_TXT).
+PRIMOPS_TXT ?= $(BOOT_DIR)/gen/primops.txt
 define BOOT_DIR_CHECK
 case '$(BOOT_DIR)' in \
   /*) ;; \
@@ -105,7 +109,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export gen-primops
 
 all: build
 
@@ -181,18 +185,37 @@ test: build plugin
 	SCHEME='$(SCHEME)' GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' CABAL='$(CABAL)' UPDATE_GOLDEN='$(UPDATE_GOLDEN)' VHC_LIBDIRS='$(LIBDIRS)' \
 	  YCHR_DIR='$(YCHR_DIR)' YCHR='$(YCHR)' \
 	  TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+	  VHC_PRIMOPS_TXT='$(PRIMOPS_TXT)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) \
 	  --program tests/run.ss $(TESTS)
 
 # Extra flags for vhc-check, e.g. CHECK_FLAGS=--no-types.
 CHECK_FLAGS ?=
 
-# Runs the checker on the checked set, typed (spec §2.3, The driver).
-# It is the required check: make ci runs it. Calls $(SCHEME), not the
-# shebang, so make SCHEME=... works.
+# Runs the checker (spec §2.3, The driver). It is the required check:
+# make ci runs it. Calls $(SCHEME), not the shebang, so make SCHEME=...
+# works.
+# Two runs. The typed list is explicit: a new typed dir or file must be
+# added to CHECK_TYPED here (tests/unit/self-typing.ss fails if a .sls
+# is in neither list). vhc/runtime is checked with --no-types: lifted
+# Haskell values are untyped there. vhc/runtime/prims.sls (Chez
+# internals) is left out of the run; spec §2.3 says how it becomes
+# trusted. CHECK_FLAGS goes to the typed run only: the runtime run
+# already has --no-types.
+CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls
+CHECK_RUNTIME := $(filter-out vhc/runtime/prims.sls,$(sort $(shell find vhc/runtime -name '.*' -prune -o -name '*.sls' -print 2>/dev/null)))
+
 check: build
 	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \
-	  checker tests/sample vhc
+	  $(CHECK_TYPED)
+	$(if $(CHECK_RUNTIME),$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check --no-types \
+	  $(CHECK_RUNTIME))
+
+# For the tests: the two lists, one per line.
+print-check-typed:
+	@printf '%s\n' $(CHECK_TYPED)
+print-check-runtime:
+	@printf '%s\n' $(CHECK_RUNTIME)
 
 ci: build plugin test check
 
@@ -200,7 +223,7 @@ ci: build plugin test check
 # H5; D155). Not in ci: it is slow and its numbers need an idle
 # machine. Prints a report on stdout; scratch in build/bench.
 BENCH_RUNS ?= 5
-BENCH_PATHS ?= checker tests/sample vhc
+BENCH_PATHS ?= $(CHECK_TYPED)
 BENCH_COMPILE ?= 1
 BENCH_TIMEOUT ?= 900
 bench-check: build
@@ -302,6 +325,14 @@ boot-export: plugin boot-source
 	GHC='$(GHC)' GHC_PKG='$(GHC_PKG)' BOOT_DIR='$(BOOT_DIR)' BOOT_JOBS='$(BOOT_JOBS)' \
 	  VHC_PLUGIN='$(CURDIR)/build/plugin/libvhc-export.so' \
 	  $(TIMEOUT) $(BOOT_EXPORT_TIMEOUT) sh tools/boot-export.sh '$(BOOT_STEP)'
+
+# Writes vhc/backend/primop-table.sls from $(PRIMOPS_TXT)
+# (tools/gen-primops.ss, spec §7.3 "Primop table"). Not in ci: ci has
+# no boot store, so the table is committed. No build first: the tool
+# imports only (chezscheme), so a broken table can't stop it.
+gen-primops:
+	$(TIMEOUT) $(GEN_TIMEOUT) $(SCHEME) --program tools/gen-primops.ss \
+	  '$(PRIMOPS_TXT)' vhc/backend/primop-table.sls
 
 clean:
 	rm -rf build

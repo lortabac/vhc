@@ -1,0 +1,258 @@
+;;; (vhc backend names): mangled names and the object layout (spec
+;;; §9.1, D195). See Note [Mangled names] in (vhc backend names).
+(import (chezscheme)
+        (tests harness)
+        (vhc std)
+        (vhc backend names)
+        (vhc core read)
+        (only (tests core-util) term->datum vcore-files golden-dir)
+        (prefix (ychr ground-types core) core:))
+
+(define (e u m o) (core:make-e u m o))
+(define (l o n) (core:make-l o n))
+
+;; A name as a list, to compare.
+(define (name->list x)
+  (if (core:e? x)
+      (list 'e (core:e-unit x) (core:e-module x) (core:e-occ x))
+      (list 'l (core:l-occ x) (core:l-serial x))))
+
+(define (opt-name->list x)
+  (if x (name->list x) 'none))
+
+(define (opt-thunk->list x)
+  (if x (list (name->list (fst x)) (snd x)) 'none))
+
+;;; Exact spellings
+
+(define base "GHC.Internal.Base")
+(define types "GHC.Internal.Types")
+
+(define (top-text u m o) (symbol->string (top-symbol (e u m o))))
+
+(check-equal! "map" "ghc-internal:GHC.Internal.Base.map"
+              (top-text "ghc-internal" base "map"))
+(check-equal! "cons" "ghc-internal:GHC.Internal.Types.:"
+              (top-text "ghc-internal" types ":"))
+(check-equal! "nil" "ghc-internal:GHC.Internal.Types.[]"
+              (top-text "ghc-internal" types "[]"))
+(check-equal! "dfun" "main:M.$fEq" (top-text "main" "M" "$fEq"))
+(check-equal! "class con" "main:M.C:Eq" (top-text "main" "M" "C:Eq"))
+(check-equal! "field" "main:M.$fld:T:x" (top-text "main" "M" "$fld:T:x"))
+(check-equal! "dot occ" "ghc-internal:GHC.Internal.Base.%."
+              (top-text "ghc-internal" base "."))
+(check-equal! "percent occ" "ghc-internal:GHC.Internal.Real.%%"
+              (top-text "ghc-internal" "GHC.Internal.Real" "%"))
+(check-equal! ":Main" "main::Main.main" (top-text "main" ":Main" "main"))
+(check-equal! "unit escapes" "a%:b%%:M.x" (top-text "a:b%" "M" "x"))
+(check-equal! "module escapes %" "u:A%%B.x" (top-text "u" "A%B" "x"))
+(check-equal! "rtd" "u:M.Just%rtd" (symbol->string (rtd-symbol (e "u" "M" "Just"))))
+(check-equal! "thunk code 0" "u:M.f%t0"
+              (symbol->string (thunk-code-symbol (e "u" "M" "f") 0)))
+(check-equal! "thunk code 12" "u:M.f%t12"
+              (symbol->string (thunk-code-symbol (e "u" "M" "f") 12)))
+(check-equal! "local" "x%3" (symbol->string (local-symbol (l "x" 3))))
+(check-equal! "local escapes" "a%.b%:c%%%1"
+              (symbol->string (local-symbol (l "a.b:c%" 1))))
+(check-error! "top-symbol of l" (lambda () (top-symbol (l "x" 1))))
+(check-error! "rtd-symbol of l" (lambda () (rtd-symbol (l "x" 1))))
+(check-error! "local-symbol of e" (lambda () (local-symbol (e "u" "M" "x"))))
+(check-error! "thunk code -1" (lambda () (thunk-code-symbol (e "u" "M" "f") -1)))
+(check-error! "thunk code 1.5" (lambda () (thunk-code-symbol (e "u" "M" "f") 1.5)))
+(check-error! "local serial -1" (lambda () (local-symbol (l "x" -1))))
+
+;;; Round trip and disjointness
+
+(define units '("base" "ghc-internal" "main" "base-4.22.0.0-2cc2" "" "a:b" "a%b" "a.b"
+                "%" "a%"))
+(define modules '("GHC.Internal.Base" ":Main" "A" "A." ".A" "%" "" "A:B" "A%.B" "%:"))
+(define occs '("" "." ".." "%" "%%" "%t0" "%rtd" "a%t1" ":" "::" "[]" "(#,#)" "$fEq"
+               "C:Eq" "$fld:T:x" "|" "a|b" "B.c" "λ" "x y" "\\" "\"" "1" "%." "%:"))
+
+;; (kind expected symbol): kind is top, rtd, thunk or local.
+(define (case-of kind expected sym) (list kind expected sym))
+
+;; The top, rtd and thunk code cases of e name n.
+(define (e-cases n)
+  (cons* (case-of 'top (name->list n) (top-symbol n))
+         (case-of 'rtd (name->list n) (rtd-symbol n))
+         (map (lambda (k)
+                (case-of 'thunk (list (name->list n) k) (thunk-code-symbol n k)))
+              '(0 1 10))))
+
+;; The local cases of occ o.
+(define (l-cases o)
+  (map (lambda (k)
+         (let ([n (l o k)])
+           (case-of 'local (name->list n) (local-symbol n))))
+       '(0 7)))
+
+(define e-names
+  (apply append
+         (map (lambda (u)
+                (apply append
+                       (map (lambda (m) (map (lambda (o) (e u m o)) occs))
+                            modules)))
+              units)))
+
+(define cases
+  (append (apply append (map e-cases e-names))
+          (apply append (map l-cases occs))))
+
+;; What each decoder gives on sym, as lists.
+(define (decodes sym)
+  (list (pair 'top (opt-name->list (decode-top sym)))
+        (pair 'rtd (opt-name->list (decode-rtd sym)))
+        (pair 'thunk (opt-thunk->list (decode-thunk-code sym)))
+        (pair 'local (opt-name->list (decode-local sym)))))
+
+(define bad-cases
+  (filter
+   (lambda (c)
+     (let ([kind (car c)] [expected (cadr c)] [sym (caddr c)])
+       (not (equal? (decodes sym)
+                    (map (lambda (k) (pair k (if (eq? k kind) expected 'none)))
+                         '(top rtd thunk local))))))
+   cases))
+
+(check-equal! "round trip, other decoders none" '() (map caddr bad-cases))
+
+(let ([h (make-eq-hashtable)])
+  (for-each (lambda (c) (hashtable-set! h (caddr c) #t)) cases)
+  (check-equal! "all symbols differ" (length cases) (hashtable-size h)))
+
+;; Symbols no encoder writes.
+(define (decodes-to-nothing? sym)
+  (for-all (lambda (p) (eq? (snd p) 'none)) (decodes sym)))
+
+(check-equal! "not canonical" '()
+              (filter (lambda (s) (not (decodes-to-nothing? s)))
+                      (map string->symbol
+                           '("u:M.f%t01" "u:M.f%t" "u:M.f%t-1" "u:M.a%" "u:M.a%x"
+                             "u:M.f%rtd%%" "u:M.f%rtdx" "x%" "x%03" "x%3a" "x.y%1" "x:y%1"
+                             "u%.:M.x" "u:A%.b.c" "u:M" "u" "map" "x" "a.b" "%v1" ""))))
+
+;; Every symbol of up to 4 chars over a small alphabet: a decoder that
+;; accepts it re-encodes it to the same symbol, and at most one does.
+(define alphabet '(#\% #\. #\: #\t #\r #\0 #\a))
+
+;; The strings of n chars over alphabet.
+(define (strings-of n)
+  (if (= n 0)
+      '("")
+      (apply append
+             (map (lambda (s) (map (lambda (c) (string-append s (string c))) alphabet))
+                  (strings-of (- n 1))))))
+
+;; The symbols the decoders of sym re-encode to, one per decoder that
+;; accepts it.
+(define (re-encodings sym)
+  (let ([top (decode-top sym)]
+        [rtd (decode-rtd sym)]
+        [thunk (decode-thunk-code sym)]
+        [local (decode-local sym)])
+    (append (if top (list (top-symbol top)) '())
+            (if rtd (list (rtd-symbol rtd)) '())
+            (if thunk (list (thunk-code-symbol (fst thunk) (snd thunk))) '())
+            (if local (list (local-symbol local)) '()))))
+
+(define short-symbols
+  (map string->symbol (apply append (map strings-of '(0 1 2 3 4)))))
+
+(check-equal! "short strings: count" 2801 (length short-symbols))
+(check! "short strings: some decode"
+        (> (length (filter (lambda (s) (pair? (re-encodings s))) short-symbols)) 100))
+(check-equal! "short strings: canonical and one form" '()
+              (filter (lambda (s)
+                        (let ([r (re-encodings s)])
+                          (not (or (null? r)
+                                   (and (null? (cdr r)) (eq? (car r) s))))))
+                      short-symbols))
+
+;;; Names in the in-repo Core
+
+;; Every (e U M O) and (l O N) in a datum.
+(define (datum-names d acc)
+  (cond
+    [(and (pair? d) (eq? (car d) 'e) (= (length d) 4)
+          (for-all string? (cdr d)))
+     (cons (core:make-e (cadr d) (caddr d) (cadddr d)) acc)]
+    [(and (pair? d) (eq? (car d) 'l) (= (length d) 3)
+          (string? (cadr d)) (fixnum? (caddr d)))
+     (cons (core:make-l (cadr d) (caddr d)) acc)]
+    [(list? d) (fold-left (lambda (acc x) (datum-names x acc)) acc d)]
+    [else acc]))
+
+(define core-dirs (list golden-dir "tests/core/sexp/pass"))
+
+(define core-paths
+  (apply append
+         (map (lambda (dir)
+                (map (lambda (rel) (string-append dir "/" rel)) (vcore-files dir)))
+              core-dirs)))
+
+;; Each path with its Core, or #f when it didn't read.
+(define core-files
+  (map (lambda (path)
+         (let-values ([(v diags) (read-core-file path)])
+           (pair path v)))
+       core-paths))
+
+(check! "in-repo Core: 40 files or more" (>= (length core-files) 40))
+(check-equal! "in-repo Core reads" '()
+              (map fst (filter (lambda (f) (not (snd f))) core-files)))
+
+(define core-names
+  (apply append
+         (map (lambda (f) (if (snd f) (datum-names (term->datum (snd f)) '()) '()))
+              core-files)))
+
+(check! "in-repo Core has e names" (exists core:e? core-names))
+(check! "in-repo Core has l names" (exists core:l? core-names))
+
+(check-equal! "in-repo Core names round trip" '()
+              (map name->list
+                   (filter
+                    (lambda (n)
+                      (if (core:e? n)
+                          (not (and (equal? (opt-name->list (decode-top (top-symbol n)))
+                                            (name->list n))
+                                    (equal? (opt-name->list (decode-rtd (rtd-symbol n)))
+                                            (name->list n))
+                                    (equal? (opt-thunk->list
+                                             (decode-thunk-code (thunk-code-symbol n 3)))
+                                            (list (name->list n) 3))))
+                          (not (equal? (opt-name->list (decode-local (local-symbol n)))
+                                       (name->list n)))))
+                    core-names)))
+
+;;; Chez names
+
+(check-equal! "no Chez name has %" '()
+              (filter (lambda (s) (memv #\% (string->list (symbol->string s))))
+                      (environment-symbols (scheme-environment))))
+
+(check-equal! "no Chez name decodes" '()
+              (filter (lambda (s) (not (decodes-to-nothing? s)))
+                      (environment-symbols (scheme-environment))))
+
+;;; Layout
+
+(check-equal! "unit-dir" "out/main" (unit-dir "out" "main"))
+(check-equal! "iface-path" "out/main/Decls.vbi" (iface-path "out" "main" "Decls"))
+(check-equal! "object-path" "out/ghc-internal/GHC.Internal.Base.so"
+              (object-path "out" "ghc-internal" "GHC.Internal.Base"))
+(check-equal! ":Main path" "o/main/:Main.so" (object-path "o" "main" ":Main"))
+
+(for-each
+ (lambda (bad)
+   (check-error! (format "unit-dir ~s" bad) (lambda () (unit-dir "out" bad)))
+   (check-error! (format "iface-path unit ~s" bad)
+                 (lambda () (iface-path "out" bad "M")))
+   (check-error! (format "iface-path module ~s" bad)
+                 (lambda () (iface-path "out" "u" bad)))
+   (check-error! (format "object-path unit ~s" bad)
+                 (lambda () (object-path "out" bad "M")))
+   (check-error! (format "object-path module ~s" bad)
+                 (lambda () (object-path "out" "u" bad))))
+ '("" "." ".." "a/b" "/"))

@@ -1,0 +1,196 @@
+% The Lower IR (spec §7.3): untyped, ANF, explicit thunks and forcing.
+% One constructor per production of §7.3. The --dump-ir of
+% vhc-backend prints a term as its head symbol and fields, as Core does.
+%
+% Note [Core types reused]
+% Names, exports, reps, literals, alternative constructors,
+% declarations and the foreign-call enums are Core's (core.chr). The
+% IR adds nothing to them. Also, a nullary constructor is a
+% module-mangled symbol, so a `lifted` declared here would be a
+% different value from Core's. The import list is narrowed: Core's expr, bind and alt would collide
+% with ours (YCHR-20018).
+%
+% Note [Reps after flattening]
+% A var's rep is a Core REP (§6.1). After flattening, no variable has
+% a tuple or sum rep. This is a lint rule, not a type. So the IR may
+% still hold one between lowering steps. The reps of a foreign op are
+% a signature, not variables: zero and tuple stay there. Codegen
+% erases State# and splits the result.
+%
+% Note [Var records at uses]
+% A use carries the var record of its binding (name, rep, evaluated),
+% as GHC's Stg carries the Id. So codegen reads the rep and the flag
+% at the use without a lookup. It still keeps a small environment for
+% what a var does not say: a callee's known_calls and arity, a join
+% label's params. Lint checks that use and binding are equal.
+% evaluated is #t for every variable that is not lifted. For a lifted
+% one it is the known-evaluated flag of §7.3.
+%
+% Note [Tail force]
+% §7.3 (D123): a lifted variable in tail position that is not
+% known-evaluated is forced there. Lowering writes the force out:
+% eval y = (atom x) in (atom y), y evaluated. There is no force node.
+% An (atom x) in tail position with x lifted and not evaluated is a
+% lint error.
+%
+% Note [eval of an atom]
+% eval y = (atom x) forces x only when x is lifted and not evaluated.
+% Otherwise it is a plain bind of y to x. Lowering uses that alias
+% form where a binder stands for another variable: a transparent box
+% field, newtype and unary-class erasure, a sum slot bound to a
+% binder of another rep.
+%
+% Note [Strings]
+% A string literal is an index into the module's strings table. The
+% table has one bytevector per distinct literal, indexed from 0. The
+% string table pass builds it. Codegen gives each entry a top-level
+% immobile bytevector (§8.3). lit never holds a string. A top-level
+% Addr# binding is the rhs string(index), as GHC's StgTopStringLit: it
+% binds the var to the address of that entry. Lint allows string only
+% in a top. A string alit is unsupported in M2 and lint rejects it.
+% GHC's desugarer does not make one, and GHC would compare addresses,
+% not bytes.
+%
+% Note [void]
+% void is the zero-width dummy, as GHC's voidPrimId. Lowering uses it
+% for a coarg used as a value and for realWorld#, void# and proxy#.
+%
+% Note [Empty case]
+% case x of [] (no alts) is the unreachable form: EmptyCase. Lint and
+% codegen both take it as such; codegen makes it an error.
+%
+% Note [joinrec]
+% §7.3's grammar has join. D91 and the join-point pass need recursive
+% groups: a local loop, mutually tail-recursive functions. joinrec is
+% the group form. join is the non-recursive one: its label is not in
+% scope in its own rhs. A label is a name, not a var: it is no value.
+%
+% Note [prim]
+% op says what is called. A primop is named by its occ name ("+#");
+% the primop table gives its arity, reps and attributes. A foreign
+% call has the fcall's conv, safety and target. It also has the reps
+% of the fcall's TYPE, since it has no table entry. effect and
+% out_of_line are on the node, as §7.3 and D33 say. A foreign call
+% has read_write_effect and out_of_line #t. The rep unlifted can't
+% tell ByteArray# from other unlifted args (UnliftedFFITypes). Fine
+% for M2; to revisit before M4.
+%
+% Note [known_calls]
+% fun's flag of D101: every call of the function is known and
+% saturated, so codegen may drop its zero-width parameters (D53). The
+% IR keeps them. The join-point pass sets it. It is #f on every
+% top-level function (D53: top level only at -O2 whole-program,
+% later).
+%
+% Note [No back-patch marks]
+% §7.3 Recursive data. Codegen back-patches every forward reference
+% inside a letrec group: con args, thunk free variables, pap fn and
+% args. It finds them itself, so the IR carries no mark.
+%
+% Note [Module]
+% decls are the module's own data, newtype and class declarations.
+% Codegen defines their record types and tag tables, and reads the
+% erasure facts of its own types. Imported types come from
+% interfaces. level is the header's. exports is the header's export
+% list, namespaces kept, so codegen and the interface writer can tell
+% an exported binder (D53) without the vcore. An exported binder is a
+% value export (nsvar, nsfield) of this module: Note [Binder kinds] in
+% iface.chr. The namespace matters: a module may export type (+) and
+% define a function (+) it does not export.
+% The modules the object refers to (D99) are computed from the e
+% names, not stored.
+%
+% Note [Names]
+% fun and let-values are quoted: fun is a YCHR prefix operator, and -
+% is an operator. The generated names are fun and let-values. A
+% variable atom is use, since var is the record's constructor and a
+% module's constructor names are unique (YCHR-50006).
+:- module(ir, [
+    type(var/0), type(atom/0), type(rhs/0), type(effect/0), type(op/0),
+    type(expr/0), type(bind/0), type(jbind/0), type(alt/0), type(top/0),
+    type(module/0)
+]).
+:- use_module(scheme).
+:- use_module(core, [type(name/0), type(export/0), type(rep/0),
+                     type(literal/0), type(altcon/0), type(decl/0),
+                     type(conv/0), type(safety/0), type(target/0)]).
+
+%%% Variables and atoms
+
+% VAR: a variable, at its binding and at each use (Note [Var records at uses]).
+:- chr_type var ---> var(name :: name, rep :: rep, evaluated :: bool).
+
+% ATOM. str: a strings table index (Note [Strings]). void: the dummy
+% (Note [void]).
+:- chr_type atom ---> use(var :: var)
+                    ; lit(lit :: literal)
+                    ; str(index :: int)
+                    ; void.
+
+%%% Right-hand sides
+
+% RHS: what a let, a letrec or a top-level binding allocates. A con is
+% never a thunk (§7.4 item 1). con: the data constructor's name, as
+% in Core's con (also its worker's name). pap: a known function and
+% too few args. string: a top-level Addr# string (Note [Strings]).
+:- chr_type rhs ---> 'fun'(params :: list(var), body :: expr,
+                           known_calls :: bool)
+                   ; thunk(body :: expr)
+                   ; con(con :: name, args :: list(atom))
+                   ; pap(fn :: var, args :: list(atom))
+                   ; string(index :: int).
+
+%%% Expressions
+
+% EFFECT: GHC's primop effect (see Note [Classifying primop effects]
+% in GHC.Builtin.PrimOps).
+:- chr_type effect ---> no_effect ; can_fail ; throws_exception
+                      ; read_write_effect.
+
+% OP of a prim (Note [prim]).
+:- chr_type op ---> primop(name :: string)
+                  ; foreign(conv :: conv, safety :: safety,
+                            target :: target, args :: list(rep),
+                            res :: rep).
+
+% EXPR. call: a known function, saturated. apply: eval/apply (§8.5).
+% eval of an atom: Note [eval of an atom]. case: the scrutinee is in
+% WHNF (bound by eval); no alts: Note [Empty case]. join: label not in
+% scope in rhs; joinrec: labels in scope in every rhs (Note [joinrec]).
+:- chr_type expr ---> atom(atom :: atom)
+                    ; call(fn :: var, args :: list(atom))
+                    ; apply(fn :: var, args :: list(atom))
+                    ; prim(op :: op, args :: list(atom), effect :: effect,
+                           out_of_line :: bool)
+                    ; let(bndr :: var, rhs :: rhs, body :: expr)
+                    ; letrec(binds :: list(bind), body :: expr)
+                    ; eval(bndr :: var, rhs :: expr, body :: expr)
+                    ; case(scrut :: atom, alts :: list(alt))
+                    ; join(label :: name, params :: list(var), rhs :: expr,
+                           body :: expr)
+                    ; joinrec(joins :: list(jbind), body :: expr)
+                    ; jump(label :: name, args :: list(atom))
+                    ; values(atoms :: list(atom))
+                    ; 'let-values'(bndrs :: list(var), rhs :: expr,
+                                   body :: expr).
+
+% One binding of a letrec.
+:- chr_type bind ---> bind(bndr :: var, rhs :: rhs).
+
+% One join point of a joinrec.
+:- chr_type jbind ---> jbind(label :: name, params :: list(var), rhs :: expr).
+
+% ALT: Core's order kept, default first. bndrs: the fields; a strict
+% field's binder is evaluated (§8.1).
+:- chr_type alt ---> alt(con :: altcon, bndrs :: list(var), rhs :: expr).
+
+%%% Modules
+
+% TOP: a top-level binding. thunk is a CAF; con and pap are static data;
+% string is an Addr# literal.
+:- chr_type top ---> top(bndr :: var, rhs :: rhs).
+
+% MODULE (Note [Module]).
+:- chr_type module ---> module(unit :: string, module :: string, level :: int,
+                               exports :: list(export), decls :: list(decl),
+                               binds :: list(top), strings :: list(bytevector)).

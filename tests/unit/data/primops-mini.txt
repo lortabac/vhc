@@ -1,0 +1,106 @@
+-- A small primops.txt for tests/unit/primop-table.ss. It uses every
+-- form of utils/genprimopcode/Parser.y at least once.
+defaults
+   effect           = NoEffect -- a comment after an option
+   can_fail_warning = WarnIfEffectIsCanFail
+   out_of_line      = False
+   commutable       = False
+   code_size        = { primOpCodeSizeDefault }
+   strictness       = { \ arity -> mkClosedDmdSig (replicate arity topDmd) topDiv }
+   fixity           = Nothing
+   vector           = []
+   deprecated_msg   = {}
+   div_like         = False
+   defined_bits     = Nothing
+
+primop NotOp "not#" GenPrimOp Int# -> Int#
+
+section "Basics"
+   {Text -- not a comment, {nested {twice}} braces.}
+
+primtype Int#
+primtype Char#
+primtype State# s
+primtype RealWorld
+primtype MutableByteArray# s
+primtype Array# a
+primtype Proxy# a
+primtype VECTOR
+   with vector = [<Int8,Int8#,16>,<Int16,Int16#,8>]
+
+primop IntAddOp "+#" GenPrimOp
+   Int# -> Int# -> Int#
+   with commutable = True
+        fixity = infixl 6
+
+primop IntGtOp ">#" Compare Int# -> Int# -> Int#
+   with fixity = infix 4
+
+primop IntQuotRemOp "quotRemInt#" GenPrimOp
+   Int# -> Int# -> (# Int#, Int# #)
+   {Quot and rem.}
+   with effect = CanFail
+        div_like = True
+        code_size = { 2 }   -- a comment
+        strictness = { \ _ -> mkClosedDmdSig [{-x-}topDmd] topDiv }
+
+primop NegOp "negateInt#" GenPrimOp (Int#) -> Int#
+   with fixity = infixr 9
+        defined_bits = 16
+        code_size = -1
+        can_fail_warning = DoNotWarnCanFail
+
+primop NewByteArrayOp_Char "newByteArray#" GenPrimOp
+   Int# -> State# s -> (# State# s, MutableByteArray# s #)
+   with out_of_line = True
+        effect = ReadWriteEffect
+        can_fail_warning = YesWarnCanFail
+
+primop RaiseOp "raise#" GenPrimOp a_levpoly -> b_reppoly
+   with effect = ThrowsException
+        out_of_line = True
+
+primop RaiseDivZeroOp "raiseDivZero#" GenPrimOp (# #) -> b_reppoly
+   with effect = ThrowsException
+
+primop CatchOp "catch#" GenPrimOp
+          (State# RealWorld -> (# State# RealWorld, a_reppoly #) )
+       -> (b_levpoly -> State# RealWorld -> (# State# RealWorld, a_reppoly #) )
+       -> State# RealWorld
+       -> (# State# RealWorld, a_reppoly #)
+   with effect = ReadWriteEffect
+        out_of_line = True
+
+primop ReadArrayOp "readArray#" GenPrimOp
+   Array# a_levpoly -> Int# -> State# s -> (# State# s, a_levpoly #)
+   with effect = ReadWriteEffect
+
+primop KeepOp "keep#" GenPrimOp a -> b -> c -> (# a #)
+
+primop UnitOp "unit#" GenPrimOp ()
+
+primop VecBroadcastOp "broadcast#" GenPrimOp
+   SCALAR -> VECTOR
+   with vector = [<Int8,Int8#,16>,]
+
+primop VecPackOp "pack#" GenPrimOp
+   VECTUPLE -> INTVECTUPLE -> VECTOR
+   with vector = [<Int8,Int8#,16>,<Int16,Int16#,8>]
+
+section "Pseudoops"
+
+pseudoop "seq" a -> b_reppoly -> b_reppoly
+pseudoop "coerce" Coercible a b => a -> b
+pseudoop "realWorld#" State# RealWorld
+pseudoop "void#" (# #)
+   with deprecated_msg = { Use (# #) }
+pseudoop "proxyFun#" Proxy# (->)
+
+section "Addr#"
+
+primtype Addr#
+primtype StablePtr# a
+
+addr_access_ops
+
+thats_all_folks

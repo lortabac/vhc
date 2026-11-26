@@ -629,9 +629,23 @@
 
 ;;; The checked set
 
-(let-values ([(status out err) (vhc-check "--no-types checker tests/sample vhc")])
+(define (make-lines target)
+  (let-values ([(status out err)
+                (run-capture (string-append "make -s --no-print-directory " target))])
+    (split-lines out)))
+
+;; What make check runs: the typed list, then the runtime files with
+;; --no-types.
+(let-values ([(status out err)
+              (vhc-check (join-with (make-lines "print-check-typed") " "))])
   (check-equal! "checked set: status 0" 0 status)
   (check-equal! "checked set: no output" "" (string-append out err)))
+
+(let-values ([(status out err)
+              (vhc-check (string-append "--no-types "
+                                        (join-with (make-lines "print-check-runtime") " ")))])
+  (check-equal! "runtime: status 0" 0 status)
+  (check-equal! "runtime: no output" "" (string-append out err)))
 
 ;; From another dir: the launcher finds the root by its own path, so
 ;; the paths start with ../.

@@ -130,9 +130,15 @@
 
 ;;; The checked set
 
+;; The lines printed by a make target (print-check-typed, print-check-runtime).
+(define (make-lines target)
+  (let-values ([(status out err)
+                (run-capture (string-append "make -s --no-print-directory " target))])
+    (split-lines out)))
+
 (let-values ([(status out err)
-              (run-capture (string-append (scheme-bin) " --script bin/vhc-check"
-                                          " checker tests/sample vhc"))])
+              (run-capture (string-append (scheme-bin) " --script bin/vhc-check "
+                                          (join-with (make-lines "print-check-typed") " ")))])
   (check-equal! "self-typing: status 0" 0 status)
   (check-equal! "self-typing: no stdout" "" out)
   (check-equal! "self-typing: no diag" "" err))
@@ -142,6 +148,22 @@
   (let-values ([(status out err)
                 (run-capture (string-append "find " dir " -name '*.sls'"))])
     (split-lines out)))
+
+;; Every .sls under vhc/, checker/ and tests/sample/ is in the typed
+;; list (equal to an entry, or under an entry that is a dir) or in the
+;; runtime list; prims.sls is the only one in neither.
+(let ([typed (make-lines "print-check-typed")]
+      [runtime (make-lines "print-check-runtime")])
+  (define (under? file entry)
+    (or (string=? file entry)
+        (starts-with? file (string-append entry "/"))))
+  (for-each
+   (lambda (file)
+     (check! (string-append "self-typing: " file " is in a check list")
+             (or (exists (lambda (e) (under? file e)) typed)
+                 (and (member file runtime) #t)
+                 (string=? file "vhc/runtime/prims.sls"))))
+   (append (sls-files "vhc") (sls-files "checker") (sls-files "tests/sample"))))
 
 ;; Does l start with "library ("?
 (define (library-line? l)

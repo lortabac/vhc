@@ -32,6 +32,12 @@
   (eof-datum? (datum) -> bool)
   (get-annotated-datum-opt (textual_port sfd number) -> (values (opt annotation) number))
   (read-file->string (string) -> string)
+  (read-file->bytevector (string) -> bytevector)
+  (call-with-binary-input-file (string (fun (binary_port) a)) -> a)
+  (call-with-binary-output-file (string (fun (binary_port) a)) -> a)
+  (bytevector->string/strict (bytevector string) -> string)
+  ;; Files
+  (ensure-directory! (string) -> void)
   ;; Source positions
   (lexical-error-position (condition) -> (opt number))
   (path->sfd (string) -> sfd))
