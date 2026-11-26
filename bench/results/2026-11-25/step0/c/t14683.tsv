@@ -1,0 +1,66 @@
+I	c	t14683	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t14683	hc_version	9.14.1
+I	c	t14683	hc_opts	-O1
+I	c	t14683	prog_hc_opts	-O0 -hide-all-packages -package base -package array
+I	c	t14683	shape	compile-only
+I	c	t14683	root	T14683.hs
+I	c	t14683	gen	no
+I	c	t14683	inputs_sha256	1e97e80e79a6f73ab312ee0ef48d169a777d6bf44b33609a97e772d0495059fd
+I	c	t14683	rts_way	-
+I	c	t14683	build_runs	3
+I	c	t14683	jobs	-
+I	c	t14683	build_affinity	0-3
+I	c	t14683	step0	yes
+I	c	t14683	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t14683	date	2026-11-26T07:34:13Z
+I	c	t14683	git	3479ab1
+I	c	t14683	host	x86_64, 4 cpus
+I	c	t14683	cpus_all	24
+TB	c	t14683	1	1.76	1.68	0.07	389280
+TL	c	t14683	1	-	T14683	Parser	182269536	55.674
+TL	c	t14683	1	-	T14683	ConsistencyCheck	10192936	28.647
+TL	c	t14683	1	-	T14683	Renamer/typechecker	1009232992	542.924
+TL	c	t14683	1	-	T14683	Desugar	27351968	27.811
+TL	c	t14683	1	-	T14683	Simplifier	696966432	445.761
+TL	c	t14683	1	-	T14683	CoreTidy	290907792	152.606
+TL	c	t14683	1	-	T14683	LatePlugins	792	0.004
+TL	c	t14683	1	-	T14683	CorePrep	35597248	32.248
+TL	c	t14683	1	-	T14683	CoreToStg	54057896	81.383
+TL	c	t14683	1	-	T14683	CodeGen	422795040	148.693
+TL	c	t14683	1	-	T14683	WriteIface	1116008	0.255
+TL	c	t14683	1	-	T14683	systool:as	81152	0.283
+TL	c	t14683	1	-	non-module	initializing unit database	2381152	0.226
+TL	c	t14683	1	-	non-module	Chasing dependencies	64000	1.387
+TT	c	t14683	1	as	1	0.027	0.024	0.002
+TB	c	t14683	2	1.76	1.69	0.06	389432
+TL	c	t14683	2	-	T14683	Parser	182269536	54.168
+TL	c	t14683	2	-	T14683	ConsistencyCheck	10192936	27.892
+TL	c	t14683	2	-	T14683	Renamer/typechecker	1009234224	545.428
+TL	c	t14683	2	-	T14683	Desugar	27351968	28.367
+TL	c	t14683	2	-	T14683	Simplifier	696933664	456.298
+TL	c	t14683	2	-	T14683	CoreTidy	290907792	151.344
+TL	c	t14683	2	-	T14683	LatePlugins	792	0.004
+TL	c	t14683	2	-	T14683	CorePrep	35597248	30.935
+TL	c	t14683	2	-	T14683	CoreToStg	54090664	80.811
+TL	c	t14683	2	-	T14683	CodeGen	422795040	143.674
+TL	c	t14683	2	-	T14683	WriteIface	1116008	0.244
+TL	c	t14683	2	-	T14683	systool:as	81152	0.328
+TL	c	t14683	2	-	non-module	initializing unit database	2381152	0.218
+TL	c	t14683	2	-	non-module	Chasing dependencies	64000	1.534
+TT	c	t14683	2	as	1	0.027	0.025	0.001
+TB	c	t14683	3	1.75	1.68	0.07	389512
+TL	c	t14683	3	-	T14683	Parser	182269536	53.573
+TL	c	t14683	3	-	T14683	ConsistencyCheck	10192936	28.503
+TL	c	t14683	3	-	T14683	Renamer/typechecker	1009232888	549.272
+TL	c	t14683	3	-	T14683	Desugar	27351968	29.869
+TL	c	t14683	3	-	T14683	Simplifier	696966432	452.341
+TL	c	t14683	3	-	T14683	CoreTidy	290907792	147.956
+TL	c	t14683	3	-	T14683	LatePlugins	792	0.004
+TL	c	t14683	3	-	T14683	CorePrep	35597248	33.263
+TL	c	t14683	3	-	T14683	CoreToStg	54090664	80.411
+TL	c	t14683	3	-	T14683	CodeGen	422795040	141.449
+TL	c	t14683	3	-	T14683	WriteIface	1116008	0.253
+TL	c	t14683	3	-	T14683	systool:as	81152	0.338
+TL	c	t14683	3	-	non-module	initializing unit database	2381152	0.302
+TL	c	t14683	3	-	non-module	Chasing dependencies	64000	1.385
+TT	c	t14683	3	as	1	0.028	0.026	0.002

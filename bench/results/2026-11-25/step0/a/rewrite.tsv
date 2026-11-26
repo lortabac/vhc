@@ -1,0 +1,135 @@
+I	a	rewrite	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	rewrite	hc_version	9.14.1
+I	a	rewrite	hc_opts	-O1
+I	a	rewrite	prog_hc_opts	-hide-all-packages -package base
+I	a	rewrite	shape	ghc
+I	a	rewrite	rts_way	-
+I	a	rewrite	build_runs	3
+I	a	rewrite	jobs	-
+I	a	rewrite	build_affinity	0-3
+I	a	rewrite	step0	yes
+I	a	rewrite	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	rewrite	date	2026-11-26T06:35:58Z
+I	a	rewrite	git	3479ab1
+I	a	rewrite	host	x86_64, 4 cpus
+I	a	rewrite	cpus_all	24
+TB	a	rewrite	1	0.70	0.61	0.09	213616
+TL	a	rewrite	1	-	Main	systool:unlit	75912	0.198
+TL	a	rewrite	1	-	Main	Parser	16918288	15.208
+TL	a	rewrite	1	-	Main	ConsistencyCheck	6488	0.007
+TL	a	rewrite	1	-	Main	Renamer/typechecker	64110008	53.076
+TL	a	rewrite	1	-	Main	Desugar	8506488	5.612
+TL	a	rewrite	1	-	Main	Simplifier	82453448	58.199
+TL	a	rewrite	1	-	Main	Specialise	6400016	1.906
+TL	a	rewrite	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7604000	3.927
+TL	a	rewrite	1	-	Main	Simplifier	65968104	26.490
+TL	a	rewrite	1	-	Main	Simplifier	53211280	42.637
+TL	a	rewrite	1	-	Main	Simplifier	35513824	11.814
+TL	a	rewrite	1	-	Main	Float inwards	5104	0.007
+TL	a	rewrite	1	-	Main	Called arity analysis	5152	0.003
+TL	a	rewrite	1	-	Main	Simplifier	36906728	13.166
+TL	a	rewrite	1	-	Main	Demand analysis (including Boxity)	8113520	3.378
+TL	a	rewrite	1	-	Main	Constructed Product Result analysis	2353384	0.576
+TL	a	rewrite	1	-	Main	Worker Wrapper binds	839584	0.221
+TL	a	rewrite	1	-	Main	Simplifier	45142984	16.429
+TL	a	rewrite	1	-	Main	Exitification transformation	5096	0.007
+TL	a	rewrite	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7625472	2.167
+TL	a	rewrite	1	-	Main	Common sub-expression	5224	0.008
+TL	a	rewrite	1	-	Main	Float inwards	5104	0.002
+TL	a	rewrite	1	-	Main	Simplifier	38573040	16.481
+TL	a	rewrite	1	-	Main	Demand analysis	8998288	3.789
+TL	a	rewrite	1	-	Main	CoreTidy	4305376	1.302
+TL	a	rewrite	1	-	Main	LatePlugins	792	0.002
+TL	a	rewrite	1	-	Main	CorePrep	2630152	0.720
+TL	a	rewrite	1	-	Main	CoreToStg	11434568	7.328
+TL	a	rewrite	1	-	Main	CodeGen	179436256	67.489
+TL	a	rewrite	1	-	Main	WriteIface	1116200	0.139
+TL	a	rewrite	1	-	Main	systool:as	79808	0.202
+TL	a	rewrite	1	-	non-module	initializing unit database	2368320	0.231
+TL	a	rewrite	1	-	non-module	Chasing dependencies	52840	12.225
+TL	a	rewrite	1	-	non-module	systool:cc	145584	0.183
+TL	a	rewrite	1	-	non-module	systool:cc	122256	0.142
+TL	a	rewrite	1	-	non-module	systool:linker	284280	0.515
+TT	a	rewrite	1	as	1	0.011	0.006	0.005
+TT	a	rewrite	1	link-cc	2	0.030	0.025	0.005
+TT	a	rewrite	1	ld	1	0.235	0.187	0.046
+TB	a	rewrite	2	0.70	0.60	0.10	212332
+TL	a	rewrite	2	-	Main	systool:unlit	75912	0.214
+TL	a	rewrite	2	-	Main	Parser	16918288	15.255
+TL	a	rewrite	2	-	Main	ConsistencyCheck	6488	0.007
+TL	a	rewrite	2	-	Main	Renamer/typechecker	64107856	50.615
+TL	a	rewrite	2	-	Main	Desugar	8506488	4.989
+TL	a	rewrite	2	-	Main	Simplifier	82453448	57.276
+TL	a	rewrite	2	-	Main	Specialise	6400016	1.787
+TL	a	rewrite	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7604000	3.813
+TL	a	rewrite	2	-	Main	Simplifier	65968104	26.640
+TL	a	rewrite	2	-	Main	Simplifier	53211280	41.351
+TL	a	rewrite	2	-	Main	Simplifier	35513824	12.921
+TL	a	rewrite	2	-	Main	Float inwards	5104	0.007
+TL	a	rewrite	2	-	Main	Called arity analysis	5152	0.003
+TL	a	rewrite	2	-	Main	Simplifier	36906728	13.250
+TL	a	rewrite	2	-	Main	Demand analysis (including Boxity)	8113520	2.281
+TL	a	rewrite	2	-	Main	Constructed Product Result analysis	2353384	0.609
+TL	a	rewrite	2	-	Main	Worker Wrapper binds	839584	0.236
+TL	a	rewrite	2	-	Main	Simplifier	45142984	16.215
+TL	a	rewrite	2	-	Main	Exitification transformation	5096	0.007
+TL	a	rewrite	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7625472	3.288
+TL	a	rewrite	2	-	Main	Common sub-expression	5224	0.010
+TL	a	rewrite	2	-	Main	Float inwards	5104	0.002
+TL	a	rewrite	2	-	Main	Simplifier	38573040	15.699
+TL	a	rewrite	2	-	Main	Demand analysis	8998288	2.704
+TL	a	rewrite	2	-	Main	CoreTidy	4305376	3.022
+TL	a	rewrite	2	-	Main	LatePlugins	792	0.003
+TL	a	rewrite	2	-	Main	CorePrep	2630152	0.708
+TL	a	rewrite	2	-	Main	CoreToStg	11434568	3.239
+TL	a	rewrite	2	-	Main	CodeGen	179436256	72.958
+TL	a	rewrite	2	-	Main	WriteIface	1116200	0.162
+TL	a	rewrite	2	-	Main	systool:as	79808	0.255
+TL	a	rewrite	2	-	non-module	initializing unit database	2368320	0.214
+TL	a	rewrite	2	-	non-module	Chasing dependencies	52840	12.371
+TL	a	rewrite	2	-	non-module	systool:cc	145584	0.213
+TL	a	rewrite	2	-	non-module	systool:cc	122256	0.127
+TL	a	rewrite	2	-	non-module	systool:linker	284280	0.551
+TT	a	rewrite	2	as	1	0.011	0.006	0.004
+TT	a	rewrite	2	link-cc	2	0.030	0.022	0.008
+TT	a	rewrite	2	ld	1	0.241	0.188	0.051
+TB	a	rewrite	3	0.69	0.60	0.09	213800
+TL	a	rewrite	3	-	Main	systool:unlit	75912	0.185
+TL	a	rewrite	3	-	Main	Parser	16918288	15.365
+TL	a	rewrite	3	-	Main	ConsistencyCheck	6488	0.006
+TL	a	rewrite	3	-	Main	Renamer/typechecker	64107952	51.048
+TL	a	rewrite	3	-	Main	Desugar	8506488	4.985
+TL	a	rewrite	3	-	Main	Simplifier	82453448	56.888
+TL	a	rewrite	3	-	Main	Specialise	6400016	1.778
+TL	a	rewrite	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7604000	3.822
+TL	a	rewrite	3	-	Main	Simplifier	65968104	26.878
+TL	a	rewrite	3	-	Main	Simplifier	53211280	41.864
+TL	a	rewrite	3	-	Main	Simplifier	35513824	12.963
+TL	a	rewrite	3	-	Main	Float inwards	5104	0.007
+TL	a	rewrite	3	-	Main	Called arity analysis	5152	0.003
+TL	a	rewrite	3	-	Main	Simplifier	36906728	13.516
+TL	a	rewrite	3	-	Main	Demand analysis (including Boxity)	8113520	2.336
+TL	a	rewrite	3	-	Main	Constructed Product Result analysis	2353384	0.614
+TL	a	rewrite	3	-	Main	Worker Wrapper binds	839584	0.237
+TL	a	rewrite	3	-	Main	Simplifier	45142984	17.219
+TL	a	rewrite	3	-	Main	Exitification transformation	5096	0.008
+TL	a	rewrite	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7625472	3.637
+TL	a	rewrite	3	-	Main	Common sub-expression	5224	0.010
+TL	a	rewrite	3	-	Main	Float inwards	5104	0.002
+TL	a	rewrite	3	-	Main	Simplifier	38573040	16.245
+TL	a	rewrite	3	-	Main	Demand analysis	8998288	2.719
+TL	a	rewrite	3	-	Main	CoreTidy	4305376	3.316
+TL	a	rewrite	3	-	Main	LatePlugins	792	0.002
+TL	a	rewrite	3	-	Main	CorePrep	2630152	0.801
+TL	a	rewrite	3	-	Main	CoreToStg	11434568	3.972
+TL	a	rewrite	3	-	Main	CodeGen	179436256	71.766
+TL	a	rewrite	3	-	Main	WriteIface	1116200	0.163
+TL	a	rewrite	3	-	Main	systool:as	79808	0.238
+TL	a	rewrite	3	-	non-module	initializing unit database	2368320	0.218
+TL	a	rewrite	3	-	non-module	Chasing dependencies	52840	12.033
+TL	a	rewrite	3	-	non-module	systool:cc	145584	0.299
+TL	a	rewrite	3	-	non-module	systool:cc	122256	0.123
+TL	a	rewrite	3	-	non-module	systool:linker	284280	0.510
+TT	a	rewrite	3	as	1	0.010	0.009	0.001
+TT	a	rewrite	3	link-cc	2	0.029	0.024	0.004
+TT	a	rewrite	3	ld	1	0.231	0.185	0.046

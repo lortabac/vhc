@@ -1,0 +1,210 @@
+I	c	t9630	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9630	hc_version	9.14.1
+I	c	t9630	hc_opts	-O1
+I	c	t9630	prog_hc_opts	-O -hide-all-packages -package base -package bytestring
+I	c	t9630	shape	compile-only
+I	c	t9630	root	T9630.hs
+I	c	t9630	gen	no
+I	c	t9630	inputs_sha256	5c18464320aafe7b563bafeaf8dafdefc29fead35169f23fd53936132b815804
+I	c	t9630	rts_way	-
+I	c	t9630	build_runs	3
+I	c	t9630	jobs	-
+I	c	t9630	build_affinity	0-3
+I	c	t9630	step0	yes
+I	c	t9630	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t9630	date	2026-11-26T07:34:22Z
+I	c	t9630	git	3479ab1
+I	c	t9630	host	x86_64, 4 cpus
+I	c	t9630	cpus_all	24
+TB	c	t9630	1	0.48	0.44	0.03	249228
+TL	c	t9630	1	-	T9630	Parser	1138648	0.277
+TL	c	t9630	1	-	T9630	ConsistencyCheck	15536	0.013
+TL	c	t9630	1	-	T9630	Renamer/typechecker	90686744	63.912
+TL	c	t9630	1	-	T9630	Desugar	3537824	0.838
+TL	c	t9630	1	-	T9630	Simplifier	72392672	23.384
+TL	c	t9630	1	-	T9630	Specialise	1844560	0.713
+TL	c	t9630	1	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4206688	2.751
+TL	c	t9630	1	-	T9630	Simplifier	143005616	54.931
+TL	c	t9630	1	-	T9630	Simplifier	70570072	22.206
+TL	c	t9630	1	-	T9630	Simplifier	18345744	4.822
+TL	c	t9630	1	-	T9630	Float inwards	5104	0.012
+TL	c	t9630	1	-	T9630	Called arity analysis	5152	0.006
+TL	c	t9630	1	-	T9630	Simplifier	21060880	5.744
+TL	c	t9630	1	-	T9630	Demand analysis (including Boxity)	5642392	1.915
+TL	c	t9630	1	-	T9630	Constructed Product Result analysis	802320	0.437
+TL	c	t9630	1	-	T9630	Worker Wrapper binds	279576	0.093
+TL	c	t9630	1	-	T9630	Simplifier	37997576	10.531
+TL	c	t9630	1	-	T9630	Exitification transformation	5096	0.004
+TL	c	t9630	1	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5498704	1.395
+TL	c	t9630	1	-	T9630	Common sub-expression	5224	0.004
+TL	c	t9630	1	-	T9630	Float inwards	5104	0.002
+TL	c	t9630	1	-	T9630	Simplifier	22355912	6.722
+TL	c	t9630	1	-	T9630	Demand analysis	5817944	2.306
+TL	c	t9630	1	-	T9630	CoreTidy	6961920	3.206
+TL	c	t9630	1	-	T9630	LatePlugins	784	0.003
+TL	c	t9630	1	-	T9630	CorePrep	2251344	0.766
+TL	c	t9630	1	-	T9630	CoreToStg	9046424	8.605
+TL	c	t9630	1	-	T9630	CodeGen	137639848	32.226
+TL	c	t9630	1	-	T9630	WriteIface	1115728	0.206
+TL	c	t9630	1	-	T9630	systool:as	77464	0.225
+TL	c	t9630	1	-	T9630a	Parser	2396744	1.645
+TL	c	t9630	1	-	T9630a	ConsistencyCheck	16200	0.012
+TL	c	t9630	1	-	T9630a	Renamer/typechecker	37385848	33.434
+TL	c	t9630	1	-	T9630a	Desugar	3113040	18.848
+TL	c	t9630	1	-	T9630a	Simplifier	13178760	5.583
+TL	c	t9630	1	-	T9630a	Specialise	676808	0.182
+TL	c	t9630	1	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1895696	0.543
+TL	c	t9630	1	-	T9630a	Simplifier	9320128	3.165
+TL	c	t9630	1	-	T9630a	Simplifier	6460584	2.108
+TL	c	t9630	1	-	T9630a	Simplifier	3105568	0.771
+TL	c	t9630	1	-	T9630a	Float inwards	5104	0.003
+TL	c	t9630	1	-	T9630a	Called arity analysis	5152	0.003
+TL	c	t9630	1	-	T9630a	Simplifier	7662896	1.882
+TL	c	t9630	1	-	T9630a	Demand analysis (including Boxity)	1686728	1.253
+TL	c	t9630	1	-	T9630a	Constructed Product Result analysis	253776	0.104
+TL	c	t9630	1	-	T9630a	Worker Wrapper binds	507944	0.140
+TL	c	t9630	1	-	T9630a	Simplifier	10977656	2.839
+TL	c	t9630	1	-	T9630a	Exitification transformation	5096	0.004
+TL	c	t9630	1	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2231480	1.218
+TL	c	t9630	1	-	T9630a	Common sub-expression	5224	0.005
+TL	c	t9630	1	-	T9630a	Float inwards	5104	0.002
+TL	c	t9630	1	-	T9630a	Simplifier	5369120	1.566
+TL	c	t9630	1	-	T9630a	Demand analysis	1504576	0.623
+TL	c	t9630	1	-	T9630a	CoreTidy	2024520	0.808
+TL	c	t9630	1	-	T9630a	LatePlugins	784	0.002
+TL	c	t9630	1	-	T9630a	CorePrep	1029400	0.303
+TL	c	t9630	1	-	T9630a	CoreToStg	2660248	0.757
+TL	c	t9630	1	-	T9630a	CodeGen	43603920	19.716
+TL	c	t9630	1	-	T9630a	WriteIface	1115776	0.217
+TL	c	t9630	1	-	T9630a	systool:as	81072	0.222
+TL	c	t9630	1	-	non-module	initializing unit database	2384304	0.237
+TL	c	t9630	1	-	non-module	Chasing dependencies	1521424	12.841
+TT	c	t9630	1	as	2	0.012	0.009	0.001
+TB	c	t9630	2	0.48	0.44	0.04	248292
+TL	c	t9630	2	-	T9630	Parser	1138648	0.379
+TL	c	t9630	2	-	T9630	ConsistencyCheck	15536	0.012
+TL	c	t9630	2	-	T9630	Renamer/typechecker	90688488	61.740
+TL	c	t9630	2	-	T9630	Desugar	3537824	0.811
+TL	c	t9630	2	-	T9630	Simplifier	72392672	23.753
+TL	c	t9630	2	-	T9630	Specialise	1844560	1.234
+TL	c	t9630	2	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4206688	2.851
+TL	c	t9630	2	-	T9630	Simplifier	143005616	56.164
+TL	c	t9630	2	-	T9630	Simplifier	70570072	22.839
+TL	c	t9630	2	-	T9630	Simplifier	18345744	5.855
+TL	c	t9630	2	-	T9630	Float inwards	5104	0.006
+TL	c	t9630	2	-	T9630	Called arity analysis	5152	0.005
+TL	c	t9630	2	-	T9630	Simplifier	21060880	5.826
+TL	c	t9630	2	-	T9630	Demand analysis (including Boxity)	5642392	2.114
+TL	c	t9630	2	-	T9630	Constructed Product Result analysis	802320	0.437
+TL	c	t9630	2	-	T9630	Worker Wrapper binds	279576	0.088
+TL	c	t9630	2	-	T9630	Simplifier	37997576	10.582
+TL	c	t9630	2	-	T9630	Exitification transformation	5096	0.005
+TL	c	t9630	2	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5498704	1.422
+TL	c	t9630	2	-	T9630	Common sub-expression	5224	0.004
+TL	c	t9630	2	-	T9630	Float inwards	5104	0.004
+TL	c	t9630	2	-	T9630	Simplifier	22355912	6.595
+TL	c	t9630	2	-	T9630	Demand analysis	5817944	2.299
+TL	c	t9630	2	-	T9630	CoreTidy	6961920	4.756
+TL	c	t9630	2	-	T9630	LatePlugins	784	0.003
+TL	c	t9630	2	-	T9630	CorePrep	2251344	0.757
+TL	c	t9630	2	-	T9630	CoreToStg	9046424	8.981
+TL	c	t9630	2	-	T9630	CodeGen	137639848	30.886
+TL	c	t9630	2	-	T9630	WriteIface	1115728	0.205
+TL	c	t9630	2	-	T9630	systool:as	77464	0.189
+TL	c	t9630	2	-	T9630a	Parser	2396744	1.336
+TL	c	t9630	2	-	T9630a	ConsistencyCheck	16200	0.013
+TL	c	t9630	2	-	T9630a	Renamer/typechecker	37384080	32.455
+TL	c	t9630	2	-	T9630a	Desugar	3113040	19.146
+TL	c	t9630	2	-	T9630a	Simplifier	13178760	5.555
+TL	c	t9630	2	-	T9630a	Specialise	676808	0.223
+TL	c	t9630	2	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1895696	0.602
+TL	c	t9630	2	-	T9630a	Simplifier	9320128	3.498
+TL	c	t9630	2	-	T9630a	Simplifier	6460584	2.897
+TL	c	t9630	2	-	T9630a	Simplifier	3105568	0.778
+TL	c	t9630	2	-	T9630a	Float inwards	5104	0.003
+TL	c	t9630	2	-	T9630a	Called arity analysis	5152	0.005
+TL	c	t9630	2	-	T9630a	Simplifier	7662896	1.909
+TL	c	t9630	2	-	T9630a	Demand analysis (including Boxity)	1686728	1.281
+TL	c	t9630	2	-	T9630a	Constructed Product Result analysis	253776	0.104
+TL	c	t9630	2	-	T9630a	Worker Wrapper binds	507944	0.132
+TL	c	t9630	2	-	T9630a	Simplifier	10977656	2.892
+TL	c	t9630	2	-	T9630a	Exitification transformation	5096	0.005
+TL	c	t9630	2	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2231480	1.214
+TL	c	t9630	2	-	T9630a	Common sub-expression	5224	0.003
+TL	c	t9630	2	-	T9630a	Float inwards	5104	0.005
+TL	c	t9630	2	-	T9630a	Simplifier	5369120	1.446
+TL	c	t9630	2	-	T9630a	Demand analysis	1504576	0.532
+TL	c	t9630	2	-	T9630a	CoreTidy	2024520	0.752
+TL	c	t9630	2	-	T9630a	LatePlugins	784	0.002
+TL	c	t9630	2	-	T9630a	CorePrep	1029400	0.302
+TL	c	t9630	2	-	T9630a	CoreToStg	2660248	0.750
+TL	c	t9630	2	-	T9630a	CodeGen	43603920	19.494
+TL	c	t9630	2	-	T9630a	WriteIface	1115776	0.195
+TL	c	t9630	2	-	T9630a	systool:as	81072	0.275
+TL	c	t9630	2	-	non-module	initializing unit database	2384304	0.230
+TL	c	t9630	2	-	non-module	Chasing dependencies	1521424	12.271
+TT	c	t9630	2	as	2	0.014	0.010	0.002
+TB	c	t9630	3	0.49	0.44	0.04	250144
+TL	c	t9630	3	-	T9630	Parser	1138648	0.316
+TL	c	t9630	3	-	T9630	ConsistencyCheck	15536	0.012
+TL	c	t9630	3	-	T9630	Renamer/typechecker	90688512	62.597
+TL	c	t9630	3	-	T9630	Desugar	3537824	0.830
+TL	c	t9630	3	-	T9630	Simplifier	72392672	23.621
+TL	c	t9630	3	-	T9630	Specialise	1844560	0.716
+TL	c	t9630	3	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4206688	2.883
+TL	c	t9630	3	-	T9630	Simplifier	143005616	54.775
+TL	c	t9630	3	-	T9630	Simplifier	70570072	26.906
+TL	c	t9630	3	-	T9630	Simplifier	18345744	5.688
+TL	c	t9630	3	-	T9630	Float inwards	5104	0.008
+TL	c	t9630	3	-	T9630	Called arity analysis	5152	0.003
+TL	c	t9630	3	-	T9630	Simplifier	21060880	6.500
+TL	c	t9630	3	-	T9630	Demand analysis (including Boxity)	5642392	2.249
+TL	c	t9630	3	-	T9630	Constructed Product Result analysis	802320	0.514
+TL	c	t9630	3	-	T9630	Worker Wrapper binds	279576	0.095
+TL	c	t9630	3	-	T9630	Simplifier	37997576	10.904
+TL	c	t9630	3	-	T9630	Exitification transformation	5096	0.007
+TL	c	t9630	3	-	T9630	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5498704	1.874
+TL	c	t9630	3	-	T9630	Common sub-expression	5224	0.006
+TL	c	t9630	3	-	T9630	Float inwards	5104	0.002
+TL	c	t9630	3	-	T9630	Simplifier	22355912	6.830
+TL	c	t9630	3	-	T9630	Demand analysis	5817944	2.476
+TL	c	t9630	3	-	T9630	CoreTidy	6961920	3.347
+TL	c	t9630	3	-	T9630	LatePlugins	784	0.003
+TL	c	t9630	3	-	T9630	CorePrep	2251344	0.749
+TL	c	t9630	3	-	T9630	CoreToStg	9046424	8.365
+TL	c	t9630	3	-	T9630	CodeGen	137639848	32.483
+TL	c	t9630	3	-	T9630	WriteIface	1115728	0.186
+TL	c	t9630	3	-	T9630	systool:as	77464	0.230
+TL	c	t9630	3	-	T9630a	Parser	2396744	1.369
+TL	c	t9630	3	-	T9630a	ConsistencyCheck	16200	0.013
+TL	c	t9630	3	-	T9630a	Renamer/typechecker	37384080	33.079
+TL	c	t9630	3	-	T9630a	Desugar	3113040	19.540
+TL	c	t9630	3	-	T9630a	Simplifier	13178760	5.924
+TL	c	t9630	3	-	T9630a	Specialise	676808	0.183
+TL	c	t9630	3	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1895696	0.544
+TL	c	t9630	3	-	T9630a	Simplifier	9320128	3.151
+TL	c	t9630	3	-	T9630a	Simplifier	6460584	2.104
+TL	c	t9630	3	-	T9630a	Simplifier	3105568	0.775
+TL	c	t9630	3	-	T9630a	Float inwards	5104	0.003
+TL	c	t9630	3	-	T9630a	Called arity analysis	5152	0.003
+TL	c	t9630	3	-	T9630a	Simplifier	7662896	1.900
+TL	c	t9630	3	-	T9630a	Demand analysis (including Boxity)	1686728	1.282
+TL	c	t9630	3	-	T9630a	Constructed Product Result analysis	253776	0.105
+TL	c	t9630	3	-	T9630a	Worker Wrapper binds	507944	0.134
+TL	c	t9630	3	-	T9630a	Simplifier	10977656	2.817
+TL	c	t9630	3	-	T9630a	Exitification transformation	5096	0.004
+TL	c	t9630	3	-	T9630a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2231480	1.167
+TL	c	t9630	3	-	T9630a	Common sub-expression	5224	0.004
+TL	c	t9630	3	-	T9630a	Float inwards	5104	0.002
+TL	c	t9630	3	-	T9630a	Simplifier	5369120	1.407
+TL	c	t9630	3	-	T9630a	Demand analysis	1504576	0.533
+TL	c	t9630	3	-	T9630a	CoreTidy	2024520	0.754
+TL	c	t9630	3	-	T9630a	LatePlugins	784	0.002
+TL	c	t9630	3	-	T9630a	CorePrep	1029400	0.298
+TL	c	t9630	3	-	T9630a	CoreToStg	2660248	0.730
+TL	c	t9630	3	-	T9630a	CodeGen	43603920	19.358
+TL	c	t9630	3	-	T9630a	WriteIface	1115776	0.200
+TL	c	t9630	3	-	T9630a	systool:as	81072	0.244
+TL	c	t9630	3	-	non-module	initializing unit database	2384304	0.261
+TL	c	t9630	3	-	non-module	Chasing dependencies	1521424	12.366
+TT	c	t9630	3	as	2	0.014	0.009	0.004

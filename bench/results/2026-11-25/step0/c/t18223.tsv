@@ -1,0 +1,120 @@
+I	c	t18223	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t18223	hc_version	9.14.1
+I	c	t18223	hc_opts	-O1
+I	c	t18223	prog_hc_opts	-O -hide-all-packages -package base -package mtl
+I	c	t18223	shape	compile-only
+I	c	t18223	root	T18223.hs
+I	c	t18223	gen	no
+I	c	t18223	inputs_sha256	22f0b327cb965b9331e32177e1c5670a1cb7e9b5c41133a0033149bca0356338
+I	c	t18223	rts_way	-
+I	c	t18223	build_runs	3
+I	c	t18223	jobs	-
+I	c	t18223	build_affinity	0-3
+I	c	t18223	step0	yes
+I	c	t18223	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t18223	date	2026-11-26T07:34:16Z
+I	c	t18223	git	3479ab1
+I	c	t18223	host	x86_64, 4 cpus
+I	c	t18223	cpus_all	24
+TB	c	t18223	1	0.21	0.19	0.02	205084
+TL	c	t18223	1	-	T18223	Parser	1523128	0.259
+TL	c	t18223	1	-	T18223	ConsistencyCheck	14712	0.009
+TL	c	t18223	1	-	T18223	Renamer/typechecker	40977176	44.681
+TL	c	t18223	1	-	T18223	Desugar	649856	0.367
+TL	c	t18223	1	-	T18223	Simplifier	316293952	117.129
+TL	c	t18223	1	-	T18223	Specialise	25288	0.034
+TL	c	t18223	1	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	30192	0.046
+TL	c	t18223	1	-	T18223	Simplifier	97384	0.051
+TL	c	t18223	1	-	T18223	Simplifier	91936	0.026
+TL	c	t18223	1	-	T18223	Simplifier	91936	0.020
+TL	c	t18223	1	-	T18223	Float inwards	5104	0.002
+TL	c	t18223	1	-	T18223	Called arity analysis	5152	0.003
+TL	c	t18223	1	-	T18223	Simplifier	124800	0.051
+TL	c	t18223	1	-	T18223	Demand analysis (including Boxity)	37744	0.038
+TL	c	t18223	1	-	T18223	Constructed Product Result analysis	12856	0.010
+TL	c	t18223	1	-	T18223	Worker Wrapper binds	12384	0.014
+TL	c	t18223	1	-	T18223	Simplifier	94792	0.030
+TL	c	t18223	1	-	T18223	Exitification transformation	5096	0.002
+TL	c	t18223	1	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29896	0.019
+TL	c	t18223	1	-	T18223	Common sub-expression	5224	0.002
+TL	c	t18223	1	-	T18223	Float inwards	5104	0.001
+TL	c	t18223	1	-	T18223	Simplifier	216568	0.810
+TL	c	t18223	1	-	T18223	Demand analysis	38480	0.031
+TL	c	t18223	1	-	T18223	CoreTidy	65408	0.057
+TL	c	t18223	1	-	T18223	LatePlugins	792	0.002
+TL	c	t18223	1	-	T18223	CorePrep	27112	0.032
+TL	c	t18223	1	-	T18223	CoreToStg	62872	0.071
+TL	c	t18223	1	-	T18223	CodeGen	930528	0.738
+TL	c	t18223	1	-	T18223	WriteIface	1115912	0.098
+TL	c	t18223	1	-	T18223	systool:as	80960	0.223
+TL	c	t18223	1	-	non-module	initializing unit database	2381080	0.229
+TL	c	t18223	1	-	non-module	Chasing dependencies	59656	11.667
+TT	c	t18223	1	as	1	0.003	0.002	0.001
+TB	c	t18223	2	0.22	0.19	0.02	204996
+TL	c	t18223	2	-	T18223	Parser	1523128	0.261
+TL	c	t18223	2	-	T18223	ConsistencyCheck	14712	0.009
+TL	c	t18223	2	-	T18223	Renamer/typechecker	40975512	45.873
+TL	c	t18223	2	-	T18223	Desugar	649856	0.394
+TL	c	t18223	2	-	T18223	Simplifier	316293952	117.992
+TL	c	t18223	2	-	T18223	Specialise	25288	0.061
+TL	c	t18223	2	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	30192	0.080
+TL	c	t18223	2	-	T18223	Simplifier	97384	0.168
+TL	c	t18223	2	-	T18223	Simplifier	91936	0.078
+TL	c	t18223	2	-	T18223	Simplifier	91936	0.056
+TL	c	t18223	2	-	T18223	Float inwards	5104	0.008
+TL	c	t18223	2	-	T18223	Called arity analysis	5152	0.005
+TL	c	t18223	2	-	T18223	Simplifier	124800	0.126
+TL	c	t18223	2	-	T18223	Demand analysis (including Boxity)	37744	0.076
+TL	c	t18223	2	-	T18223	Constructed Product Result analysis	12856	0.010
+TL	c	t18223	2	-	T18223	Worker Wrapper binds	12384	0.014
+TL	c	t18223	2	-	T18223	Simplifier	94792	0.030
+TL	c	t18223	2	-	T18223	Exitification transformation	5096	0.002
+TL	c	t18223	2	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29896	0.014
+TL	c	t18223	2	-	T18223	Common sub-expression	5224	0.002
+TL	c	t18223	2	-	T18223	Float inwards	5104	0.001
+TL	c	t18223	2	-	T18223	Simplifier	216568	0.878
+TL	c	t18223	2	-	T18223	Demand analysis	38480	0.026
+TL	c	t18223	2	-	T18223	CoreTidy	65408	0.059
+TL	c	t18223	2	-	T18223	LatePlugins	792	0.002
+TL	c	t18223	2	-	T18223	CorePrep	27112	0.031
+TL	c	t18223	2	-	T18223	CoreToStg	62872	0.069
+TL	c	t18223	2	-	T18223	CodeGen	930528	0.677
+TL	c	t18223	2	-	T18223	WriteIface	1115912	0.100
+TL	c	t18223	2	-	T18223	systool:as	80960	0.263
+TL	c	t18223	2	-	non-module	initializing unit database	2381080	0.218
+TL	c	t18223	2	-	non-module	Chasing dependencies	59656	11.757
+TT	c	t18223	2	as	1	0.004	0.003	0.001
+TB	c	t18223	3	0.22	0.18	0.03	204840
+TL	c	t18223	3	-	T18223	Parser	1523128	0.355
+TL	c	t18223	3	-	T18223	ConsistencyCheck	14712	0.009
+TL	c	t18223	3	-	T18223	Renamer/typechecker	40977264	44.837
+TL	c	t18223	3	-	T18223	Desugar	649856	0.373
+TL	c	t18223	3	-	T18223	Simplifier	316293952	119.116
+TL	c	t18223	3	-	T18223	Specialise	25288	0.034
+TL	c	t18223	3	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	30192	0.052
+TL	c	t18223	3	-	T18223	Simplifier	97384	0.049
+TL	c	t18223	3	-	T18223	Simplifier	91936	0.030
+TL	c	t18223	3	-	T18223	Simplifier	91936	0.023
+TL	c	t18223	3	-	T18223	Float inwards	5104	0.002
+TL	c	t18223	3	-	T18223	Called arity analysis	5152	0.005
+TL	c	t18223	3	-	T18223	Simplifier	124800	0.054
+TL	c	t18223	3	-	T18223	Demand analysis (including Boxity)	37744	0.039
+TL	c	t18223	3	-	T18223	Constructed Product Result analysis	12856	0.012
+TL	c	t18223	3	-	T18223	Worker Wrapper binds	12384	0.017
+TL	c	t18223	3	-	T18223	Simplifier	94792	0.033
+TL	c	t18223	3	-	T18223	Exitification transformation	5096	0.005
+TL	c	t18223	3	-	T18223	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29896	0.016
+TL	c	t18223	3	-	T18223	Common sub-expression	5224	0.005
+TL	c	t18223	3	-	T18223	Float inwards	5104	0.004
+TL	c	t18223	3	-	T18223	Simplifier	216568	0.798
+TL	c	t18223	3	-	T18223	Demand analysis	38480	0.020
+TL	c	t18223	3	-	T18223	CoreTidy	65408	0.065
+TL	c	t18223	3	-	T18223	LatePlugins	792	0.002
+TL	c	t18223	3	-	T18223	CorePrep	27112	0.031
+TL	c	t18223	3	-	T18223	CoreToStg	62872	0.070
+TL	c	t18223	3	-	T18223	CodeGen	930528	0.690
+TL	c	t18223	3	-	T18223	WriteIface	1115912	0.089
+TL	c	t18223	3	-	T18223	systool:as	80960	0.254
+TL	c	t18223	3	-	non-module	initializing unit database	2381080	0.232
+TL	c	t18223	3	-	non-module	Chasing dependencies	59656	11.774
+TT	c	t18223	3	as	1	0.004	0.002	0.001

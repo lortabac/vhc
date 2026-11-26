@@ -1,0 +1,1308 @@
+I	a	infer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	infer	hc_version	9.14.1
+I	a	infer	hc_opts	-O1
+I	a	infer	prog_hc_opts	-hide-all-packages -package base
+I	a	infer	shape	ghc
+I	a	infer	rts_way	-
+I	a	infer	build_runs	3
+I	a	infer	jobs	-
+I	a	infer	build_affinity	0-3
+I	a	infer	step0	yes
+I	a	infer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	infer	date	2026-11-26T06:35:36Z
+I	a	infer	git	3479ab1
+I	a	infer	host	x86_64, 4 cpus
+I	a	infer	cpus_all	24
+TB	a	infer	1	0.90	0.76	0.14	197892
+TL	a	infer	1	-	Environment	Parser	1573368	0.445
+TL	a	infer	1	-	Environment	ConsistencyCheck	12264	0.011
+TL	a	infer	1	-	Environment	Renamer/typechecker	3606616	1.821
+TL	a	infer	1	-	Environment	Desugar	512088	0.227
+TL	a	infer	1	-	Environment	Simplifier	6850224	2.484
+TL	a	infer	1	-	Environment	Specialise	804904	0.974
+TL	a	infer	1	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	854016	0.315
+TL	a	infer	1	-	Environment	Simplifier	7693928	2.215
+TL	a	infer	1	-	Environment	Simplifier	4340368	1.267
+TL	a	infer	1	-	Environment	Simplifier	4484872	1.789
+TL	a	infer	1	-	Environment	Float inwards	5104	0.003
+TL	a	infer	1	-	Environment	Called arity analysis	5152	0.002
+TL	a	infer	1	-	Environment	Simplifier	6676256	1.877
+TL	a	infer	1	-	Environment	Demand analysis (including Boxity)	763728	0.303
+TL	a	infer	1	-	Environment	Constructed Product Result analysis	263448	0.100
+TL	a	infer	1	-	Environment	Worker Wrapper binds	205024	0.083
+TL	a	infer	1	-	Environment	Simplifier	3851920	1.220
+TL	a	infer	1	-	Environment	Exitification transformation	5096	0.004
+TL	a	infer	1	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	988240	0.347
+TL	a	infer	1	-	Environment	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Environment	Float inwards	5104	0.002
+TL	a	infer	1	-	Environment	Simplifier	2840456	1.357
+TL	a	infer	1	-	Environment	Demand analysis	911840	0.341
+TL	a	infer	1	-	Environment	CoreTidy	871352	0.365
+TL	a	infer	1	-	Environment	LatePlugins	792	0.002
+TL	a	infer	1	-	Environment	CorePrep	489544	0.171
+TL	a	infer	1	-	Environment	CoreToStg	1677688	0.568
+TL	a	infer	1	-	Environment	CodeGen	28439848	13.360
+TL	a	infer	1	-	Environment	WriteIface	1115912	0.112
+TL	a	infer	1	-	Environment	systool:as	77800	0.219
+TL	a	infer	1	-	FiniteMap	Parser	1790400	0.381
+TL	a	infer	1	-	FiniteMap	ConsistencyCheck	4600	0.005
+TL	a	infer	1	-	FiniteMap	Renamer/typechecker	24360680	24.314
+TL	a	infer	1	-	FiniteMap	Desugar	596672	0.358
+TL	a	infer	1	-	FiniteMap	Simplifier	8928880	4.150
+TL	a	infer	1	-	FiniteMap	Specialise	828256	0.198
+TL	a	infer	1	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	959960	0.752
+TL	a	infer	1	-	FiniteMap	Simplifier	2955600	0.809
+TL	a	infer	1	-	FiniteMap	Simplifier	3823344	15.863
+TL	a	infer	1	-	FiniteMap	Simplifier	3428528	1.060
+TL	a	infer	1	-	FiniteMap	Float inwards	5104	0.005
+TL	a	infer	1	-	FiniteMap	Called arity analysis	5152	0.002
+TL	a	infer	1	-	FiniteMap	Simplifier	2610704	0.859
+TL	a	infer	1	-	FiniteMap	Demand analysis (including Boxity)	534496	0.234
+TL	a	infer	1	-	FiniteMap	Constructed Product Result analysis	178032	0.071
+TL	a	infer	1	-	FiniteMap	Worker Wrapper binds	238824	0.089
+TL	a	infer	1	-	FiniteMap	Simplifier	6458512	2.335
+TL	a	infer	1	-	FiniteMap	Exitification transformation	5096	0.005
+TL	a	infer	1	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1393256	0.440
+TL	a	infer	1	-	FiniteMap	Common sub-expression	5224	0.004
+TL	a	infer	1	-	FiniteMap	Float inwards	5104	0.002
+TL	a	infer	1	-	FiniteMap	Simplifier	4820320	1.770
+TL	a	infer	1	-	FiniteMap	Demand analysis	797248	0.345
+TL	a	infer	1	-	FiniteMap	CoreTidy	629336	0.298
+TL	a	infer	1	-	FiniteMap	LatePlugins	784	0.002
+TL	a	infer	1	-	FiniteMap	CorePrep	326128	0.129
+TL	a	infer	1	-	FiniteMap	CoreToStg	1112512	0.429
+TL	a	infer	1	-	FiniteMap	CodeGen	18303824	9.344
+TL	a	infer	1	-	FiniteMap	WriteIface	1115832	0.183
+TL	a	infer	1	-	FiniteMap	systool:as	79992	0.188
+TL	a	infer	1	-	Infer	Parser	1871344	0.793
+TL	a	infer	1	-	Infer	ConsistencyCheck	15616	0.013
+TL	a	infer	1	-	Infer	Renamer/typechecker	3743368	1.746
+TL	a	infer	1	-	Infer	Desugar	649200	0.297
+TL	a	infer	1	-	Infer	Simplifier	2374344	1.707
+TL	a	infer	1	-	Infer	Specialise	392192	0.130
+TL	a	infer	1	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577400	0.238
+TL	a	infer	1	-	Infer	Simplifier	4465256	1.478
+TL	a	infer	1	-	Infer	Simplifier	2703440	0.831
+TL	a	infer	1	-	Infer	Simplifier	3586760	1.073
+TL	a	infer	1	-	Infer	Float inwards	5104	0.003
+TL	a	infer	1	-	Infer	Called arity analysis	5152	0.003
+TL	a	infer	1	-	Infer	Simplifier	2022672	0.632
+TL	a	infer	1	-	Infer	Demand analysis (including Boxity)	1388784	1.028
+TL	a	infer	1	-	Infer	Constructed Product Result analysis	356712	0.131
+TL	a	infer	1	-	Infer	Worker Wrapper binds	89712	0.050
+TL	a	infer	1	-	Infer	Simplifier	4080232	1.319
+TL	a	infer	1	-	Infer	Exitification transformation	5096	0.004
+TL	a	infer	1	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1201512	0.407
+TL	a	infer	1	-	Infer	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Infer	Float inwards	5104	0.002
+TL	a	infer	1	-	Infer	Simplifier	3601600	1.149
+TL	a	infer	1	-	Infer	Demand analysis	1445704	0.485
+TL	a	infer	1	-	Infer	CoreTidy	447208	0.211
+TL	a	infer	1	-	Infer	LatePlugins	792	0.002
+TL	a	infer	1	-	Infer	CorePrep	518728	0.195
+TL	a	infer	1	-	Infer	CoreToStg	1990880	1.332
+TL	a	infer	1	-	Infer	CodeGen	30033056	10.906
+TL	a	infer	1	-	Infer	WriteIface	1115720	0.098
+TL	a	infer	1	-	Infer	systool:as	77432	0.225
+TL	a	infer	1	-	InferMonad	Parser	2140816	0.681
+TL	a	infer	1	-	InferMonad	ConsistencyCheck	11008	0.010
+TL	a	infer	1	-	InferMonad	Renamer/typechecker	4633648	2.652
+TL	a	infer	1	-	InferMonad	Desugar	578184	0.258
+TL	a	infer	1	-	InferMonad	Simplifier	7366232	3.187
+TL	a	infer	1	-	InferMonad	Specialise	492336	0.124
+TL	a	infer	1	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1083600	0.656
+TL	a	infer	1	-	InferMonad	Simplifier	7157664	2.246
+TL	a	infer	1	-	InferMonad	Simplifier	2568400	0.775
+TL	a	infer	1	-	InferMonad	Simplifier	1238256	0.294
+TL	a	infer	1	-	InferMonad	Float inwards	5104	0.003
+TL	a	infer	1	-	InferMonad	Called arity analysis	5152	0.002
+TL	a	infer	1	-	InferMonad	Simplifier	3230504	0.932
+TL	a	infer	1	-	InferMonad	Demand analysis (including Boxity)	566688	0.230
+TL	a	infer	1	-	InferMonad	Constructed Product Result analysis	202656	0.102
+TL	a	infer	1	-	InferMonad	Worker Wrapper binds	186256	0.082
+TL	a	infer	1	-	InferMonad	Simplifier	6385840	2.228
+TL	a	infer	1	-	InferMonad	Exitification transformation	5096	0.003
+TL	a	infer	1	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	994800	0.293
+TL	a	infer	1	-	InferMonad	Common sub-expression	5224	0.003
+TL	a	infer	1	-	InferMonad	Float inwards	5104	0.001
+TL	a	infer	1	-	InferMonad	Simplifier	4126032	1.436
+TL	a	infer	1	-	InferMonad	Demand analysis	674840	0.256
+TL	a	infer	1	-	InferMonad	CoreTidy	788856	0.601
+TL	a	infer	1	-	InferMonad	LatePlugins	792	0.002
+TL	a	infer	1	-	InferMonad	CorePrep	507504	0.169
+TL	a	infer	1	-	InferMonad	CoreToStg	1455520	0.465
+TL	a	infer	1	-	InferMonad	CodeGen	22047400	28.853
+TL	a	infer	1	-	InferMonad	WriteIface	1115880	0.110
+TL	a	infer	1	-	InferMonad	systool:as	77744	0.194
+TL	a	infer	1	-	Main	Parser	719840	0.544
+TL	a	infer	1	-	Main	ConsistencyCheck	20224	0.019
+TL	a	infer	1	-	Main	Renamer/typechecker	3338504	2.046
+TL	a	infer	1	-	Main	Desugar	310088	0.143
+TL	a	infer	1	-	Main	Simplifier	21930936	12.428
+TL	a	infer	1	-	Main	Specialise	503688	0.159
+TL	a	infer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	697256	0.306
+TL	a	infer	1	-	Main	Simplifier	6395752	4.117
+TL	a	infer	1	-	Main	Simplifier	3025608	1.467
+TL	a	infer	1	-	Main	Simplifier	3802240	1.192
+TL	a	infer	1	-	Main	Float inwards	5104	0.003
+TL	a	infer	1	-	Main	Called arity analysis	5152	0.003
+TL	a	infer	1	-	Main	Simplifier	4108856	1.579
+TL	a	infer	1	-	Main	Demand analysis (including Boxity)	1993552	0.897
+TL	a	infer	1	-	Main	Constructed Product Result analysis	309912	0.103
+TL	a	infer	1	-	Main	Worker Wrapper binds	124232	0.053
+TL	a	infer	1	-	Main	Simplifier	4374744	1.939
+TL	a	infer	1	-	Main	Exitification transformation	5096	0.003
+TL	a	infer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1104960	0.394
+TL	a	infer	1	-	Main	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Main	Float inwards	5104	0.002
+TL	a	infer	1	-	Main	Simplifier	3332040	1.149
+TL	a	infer	1	-	Main	Demand analysis	892240	0.334
+TL	a	infer	1	-	Main	CoreTidy	647080	0.281
+TL	a	infer	1	-	Main	LatePlugins	792	0.002
+TL	a	infer	1	-	Main	CorePrep	376384	0.151
+TL	a	infer	1	-	Main	CoreToStg	1450616	1.312
+TL	a	infer	1	-	Main	CodeGen	19137264	8.863
+TL	a	infer	1	-	Main	WriteIface	1115696	0.108
+TL	a	infer	1	-	Main	systool:as	77360	0.222
+TL	a	infer	1	-	MaybeM	Parser	1089760	0.315
+TL	a	infer	1	-	MaybeM	ConsistencyCheck	4600	0.010
+TL	a	infer	1	-	MaybeM	Renamer/typechecker	2348160	1.326
+TL	a	infer	1	-	MaybeM	Desugar	381744	0.227
+TL	a	infer	1	-	MaybeM	Simplifier	581672	0.307
+TL	a	infer	1	-	MaybeM	Specialise	84232	0.041
+TL	a	infer	1	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	172456	0.086
+TL	a	infer	1	-	MaybeM	Simplifier	511128	0.160
+TL	a	infer	1	-	MaybeM	Simplifier	247720	0.069
+TL	a	infer	1	-	MaybeM	Simplifier	247720	0.063
+TL	a	infer	1	-	MaybeM	Float inwards	5104	0.002
+TL	a	infer	1	-	MaybeM	Called arity analysis	5152	0.003
+TL	a	infer	1	-	MaybeM	Simplifier	365784	0.116
+TL	a	infer	1	-	MaybeM	Demand analysis (including Boxity)	113184	0.064
+TL	a	infer	1	-	MaybeM	Constructed Product Result analysis	43104	0.027
+TL	a	infer	1	-	MaybeM	Worker Wrapper binds	72384	0.037
+TL	a	infer	1	-	MaybeM	Simplifier	264968	0.081
+TL	a	infer	1	-	MaybeM	Exitification transformation	5096	0.003
+TL	a	infer	1	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	175720	0.059
+TL	a	infer	1	-	MaybeM	Common sub-expression	5224	0.002
+TL	a	infer	1	-	MaybeM	Float inwards	5104	0.001
+TL	a	infer	1	-	MaybeM	Simplifier	704904	0.227
+TL	a	infer	1	-	MaybeM	Demand analysis	119360	0.047
+TL	a	infer	1	-	MaybeM	CoreTidy	180104	0.102
+TL	a	infer	1	-	MaybeM	LatePlugins	784	0.001
+TL	a	infer	1	-	MaybeM	CorePrep	79296	0.040
+TL	a	infer	1	-	MaybeM	CoreToStg	227992	0.127
+TL	a	infer	1	-	MaybeM	CodeGen	5799136	4.102
+TL	a	infer	1	-	MaybeM	WriteIface	1115768	0.085
+TL	a	infer	1	-	MaybeM	systool:as	77496	0.199
+TL	a	infer	1	-	MyList	Parser	306168	0.351
+TL	a	infer	1	-	MyList	ConsistencyCheck	4600	0.009
+TL	a	infer	1	-	MyList	Renamer/typechecker	1031536	1.310
+TL	a	infer	1	-	MyList	Desugar	129008	0.178
+TL	a	infer	1	-	MyList	Simplifier	464088	0.338
+TL	a	infer	1	-	MyList	Specialise	99200	0.050
+TL	a	infer	1	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	119432	0.073
+TL	a	infer	1	-	MyList	Simplifier	196056	0.088
+TL	a	infer	1	-	MyList	Simplifier	190752	0.063
+TL	a	infer	1	-	MyList	Simplifier	537272	0.178
+TL	a	infer	1	-	MyList	Float inwards	5104	0.003
+TL	a	infer	1	-	MyList	Called arity analysis	5152	0.002
+TL	a	infer	1	-	MyList	Simplifier	240104	0.111
+TL	a	infer	1	-	MyList	Demand analysis (including Boxity)	148464	0.094
+TL	a	infer	1	-	MyList	Constructed Product Result analysis	37024	0.025
+TL	a	infer	1	-	MyList	Worker Wrapper binds	32672	0.022
+TL	a	infer	1	-	MyList	Simplifier	163480	0.073
+TL	a	infer	1	-	MyList	Exitification transformation	5096	0.006
+TL	a	infer	1	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	159104	0.074
+TL	a	infer	1	-	MyList	Common sub-expression	5224	0.003
+TL	a	infer	1	-	MyList	Float inwards	5104	0.001
+TL	a	infer	1	-	MyList	Simplifier	394904	0.188
+TL	a	infer	1	-	MyList	Demand analysis	152160	0.070
+TL	a	infer	1	-	MyList	CoreTidy	94112	0.082
+TL	a	infer	1	-	MyList	LatePlugins	792	0.001
+TL	a	infer	1	-	MyList	CorePrep	44320	0.037
+TL	a	infer	1	-	MyList	CoreToStg	160456	0.142
+TL	a	infer	1	-	MyList	CodeGen	2838728	1.574
+TL	a	infer	1	-	MyList	WriteIface	1115760	0.073
+TL	a	infer	1	-	MyList	systool:as	77496	0.133
+TL	a	infer	1	-	NofibUtils	systool:hs-cpp	137608	0.200
+TL	a	infer	1	-	NofibUtils	Parser	1030688	0.329
+TL	a	infer	1	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	infer	1	-	NofibUtils	Renamer/typechecker	1571312	1.311
+TL	a	infer	1	-	NofibUtils	Desugar	216424	0.142
+TL	a	infer	1	-	NofibUtils	Simplifier	1608544	0.700
+TL	a	infer	1	-	NofibUtils	Specialise	89496	0.043
+TL	a	infer	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61792	0.056
+TL	a	infer	1	-	NofibUtils	Simplifier	287256	0.104
+TL	a	infer	1	-	NofibUtils	Simplifier	281912	0.077
+TL	a	infer	1	-	NofibUtils	Simplifier	832336	0.862
+TL	a	infer	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	infer	1	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	infer	1	-	NofibUtils	Simplifier	304928	0.146
+TL	a	infer	1	-	NofibUtils	Demand analysis (including Boxity)	90760	0.086
+TL	a	infer	1	-	NofibUtils	Constructed Product Result analysis	26288	0.020
+TL	a	infer	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	infer	1	-	NofibUtils	Simplifier	556272	0.226
+TL	a	infer	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	infer	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73760	0.051
+TL	a	infer	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	infer	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	infer	1	-	NofibUtils	Simplifier	273896	0.129
+TL	a	infer	1	-	NofibUtils	Demand analysis	83344	0.054
+TL	a	infer	1	-	NofibUtils	CoreTidy	65448	0.062
+TL	a	infer	1	-	NofibUtils	LatePlugins	792	0.001
+TL	a	infer	1	-	NofibUtils	CorePrep	38576	0.046
+TL	a	infer	1	-	NofibUtils	CoreToStg	125944	0.116
+TL	a	infer	1	-	NofibUtils	CodeGen	2022176	1.328
+TL	a	infer	1	-	NofibUtils	WriteIface	1115880	0.077
+TL	a	infer	1	-	NofibUtils	systool:as	77744	0.133
+TL	a	infer	1	-	Parse	Parser	3831984	0.865
+TL	a	infer	1	-	Parse	ConsistencyCheck	5488	0.005
+TL	a	infer	1	-	Parse	Renamer/typechecker	7773432	3.696
+TL	a	infer	1	-	Parse	Desugar	1316992	0.434
+TL	a	infer	1	-	Parse	Simplifier	13779536	4.698
+TL	a	infer	1	-	Parse	Specialise	2868120	0.583
+TL	a	infer	1	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2911344	0.766
+TL	a	infer	1	-	Parse	Simplifier	21361928	7.559
+TL	a	infer	1	-	Parse	Simplifier	11620936	3.404
+TL	a	infer	1	-	Parse	Simplifier	6375384	2.075
+TL	a	infer	1	-	Parse	Float inwards	5104	0.004
+TL	a	infer	1	-	Parse	Called arity analysis	5152	0.003
+TL	a	infer	1	-	Parse	Simplifier	7467088	1.929
+TL	a	infer	1	-	Parse	Demand analysis (including Boxity)	1923624	0.805
+TL	a	infer	1	-	Parse	Constructed Product Result analysis	574648	0.144
+TL	a	infer	1	-	Parse	Worker Wrapper binds	387176	0.112
+TL	a	infer	1	-	Parse	Simplifier	2805560	0.790
+TL	a	infer	1	-	Parse	Exitification transformation	5096	0.003
+TL	a	infer	1	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2719656	0.718
+TL	a	infer	1	-	Parse	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Parse	Float inwards	5104	0.002
+TL	a	infer	1	-	Parse	Simplifier	10503952	3.611
+TL	a	infer	1	-	Parse	Demand analysis	1913240	0.858
+TL	a	infer	1	-	Parse	CoreTidy	1610440	0.598
+TL	a	infer	1	-	Parse	LatePlugins	792	0.002
+TL	a	infer	1	-	Parse	CorePrep	937568	0.267
+TL	a	infer	1	-	Parse	CoreToStg	3581016	1.008
+TL	a	infer	1	-	Parse	CodeGen	51436328	22.810
+TL	a	infer	1	-	Parse	WriteIface	1115728	0.128
+TL	a	infer	1	-	Parse	systool:as	77432	0.213
+TL	a	infer	1	-	Shows	Parser	1039528	1.134
+TL	a	infer	1	-	Shows	ConsistencyCheck	4600	0.005
+TL	a	infer	1	-	Shows	Renamer/typechecker	3246864	1.689
+TL	a	infer	1	-	Shows	Desugar	277000	0.205
+TL	a	infer	1	-	Shows	Simplifier	3509944	1.102
+TL	a	infer	1	-	Shows	Specialise	892376	0.193
+TL	a	infer	1	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	459472	1.053
+TL	a	infer	1	-	Shows	Simplifier	2312440	0.640
+TL	a	infer	1	-	Shows	Simplifier	2193408	0.626
+TL	a	infer	1	-	Shows	Simplifier	1782128	0.527
+TL	a	infer	1	-	Shows	Float inwards	5104	0.003
+TL	a	infer	1	-	Shows	Called arity analysis	5152	0.002
+TL	a	infer	1	-	Shows	Simplifier	765472	0.667
+TL	a	infer	1	-	Shows	Demand analysis (including Boxity)	263584	0.123
+TL	a	infer	1	-	Shows	Constructed Product Result analysis	81560	0.038
+TL	a	infer	1	-	Shows	Worker Wrapper binds	93728	0.036
+TL	a	infer	1	-	Shows	Simplifier	520944	0.194
+TL	a	infer	1	-	Shows	Exitification transformation	5096	0.003
+TL	a	infer	1	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	326840	0.134
+TL	a	infer	1	-	Shows	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Shows	Float inwards	5104	0.001
+TL	a	infer	1	-	Shows	Simplifier	1871128	0.605
+TL	a	infer	1	-	Shows	Demand analysis	270392	0.104
+TL	a	infer	1	-	Shows	CoreTidy	306368	0.167
+TL	a	infer	1	-	Shows	LatePlugins	792	0.002
+TL	a	infer	1	-	Shows	CorePrep	157848	0.077
+TL	a	infer	1	-	Shows	CoreToStg	508448	0.226
+TL	a	infer	1	-	Shows	CodeGen	12308368	5.870
+TL	a	infer	1	-	Shows	WriteIface	1115720	0.099
+TL	a	infer	1	-	Shows	systool:as	77432	0.164
+TL	a	infer	1	-	StateX	Parser	674392	0.272
+TL	a	infer	1	-	StateX	ConsistencyCheck	4600	0.005
+TL	a	infer	1	-	StateX	Renamer/typechecker	1699688	1.130
+TL	a	infer	1	-	StateX	Desugar	382520	0.180
+TL	a	infer	1	-	StateX	Simplifier	997792	0.366
+TL	a	infer	1	-	StateX	Specialise	142976	0.051
+TL	a	infer	1	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	427008	0.153
+TL	a	infer	1	-	StateX	Simplifier	481752	0.156
+TL	a	infer	1	-	StateX	Simplifier	447512	0.540
+TL	a	infer	1	-	StateX	Simplifier	447512	0.113
+TL	a	infer	1	-	StateX	Float inwards	5104	0.002
+TL	a	infer	1	-	StateX	Called arity analysis	5152	0.002
+TL	a	infer	1	-	StateX	Simplifier	1115040	0.278
+TL	a	infer	1	-	StateX	Demand analysis (including Boxity)	191984	0.095
+TL	a	infer	1	-	StateX	Constructed Product Result analysis	45304	0.026
+TL	a	infer	1	-	StateX	Worker Wrapper binds	145736	0.059
+TL	a	infer	1	-	StateX	Simplifier	1609248	0.450
+TL	a	infer	1	-	StateX	Exitification transformation	5096	0.003
+TL	a	infer	1	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	448328	0.141
+TL	a	infer	1	-	StateX	Common sub-expression	5224	0.003
+TL	a	infer	1	-	StateX	Float inwards	5104	0.001
+TL	a	infer	1	-	StateX	Simplifier	917840	0.261
+TL	a	infer	1	-	StateX	Demand analysis	249040	0.101
+TL	a	infer	1	-	StateX	CoreTidy	285864	0.142
+TL	a	infer	1	-	StateX	LatePlugins	792	0.001
+TL	a	infer	1	-	StateX	CorePrep	181880	0.086
+TL	a	infer	1	-	StateX	CoreToStg	436568	0.182
+TL	a	infer	1	-	StateX	CodeGen	8199984	4.395
+TL	a	infer	1	-	StateX	WriteIface	1115768	0.081
+TL	a	infer	1	-	StateX	systool:as	77504	0.139
+TL	a	infer	1	-	Substitution	Parser	1883640	1.161
+TL	a	infer	1	-	Substitution	ConsistencyCheck	9832	0.009
+TL	a	infer	1	-	Substitution	Renamer/typechecker	3537768	2.290
+TL	a	infer	1	-	Substitution	Desugar	681680	0.365
+TL	a	infer	1	-	Substitution	Simplifier	3778560	1.749
+TL	a	infer	1	-	Substitution	Specialise	416568	0.133
+TL	a	infer	1	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	596048	0.243
+TL	a	infer	1	-	Substitution	Simplifier	3758136	1.399
+TL	a	infer	1	-	Substitution	Simplifier	2481296	0.887
+TL	a	infer	1	-	Substitution	Simplifier	1026536	0.292
+TL	a	infer	1	-	Substitution	Float inwards	5104	0.003
+TL	a	infer	1	-	Substitution	Called arity analysis	5152	0.002
+TL	a	infer	1	-	Substitution	Simplifier	1589864	0.476
+TL	a	infer	1	-	Substitution	Demand analysis (including Boxity)	871792	0.302
+TL	a	infer	1	-	Substitution	Constructed Product Result analysis	223312	0.206
+TL	a	infer	1	-	Substitution	Worker Wrapper binds	120832	0.054
+TL	a	infer	1	-	Substitution	Simplifier	2791224	0.863
+TL	a	infer	1	-	Substitution	Exitification transformation	5096	0.003
+TL	a	infer	1	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	810976	0.259
+TL	a	infer	1	-	Substitution	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Substitution	Float inwards	5104	0.001
+TL	a	infer	1	-	Substitution	Simplifier	3277456	1.186
+TL	a	infer	1	-	Substitution	Demand analysis	1024448	0.504
+TL	a	infer	1	-	Substitution	CoreTidy	483288	0.204
+TL	a	infer	1	-	Substitution	LatePlugins	792	0.001
+TL	a	infer	1	-	Substitution	CorePrep	344536	0.128
+TL	a	infer	1	-	Substitution	CoreToStg	1404464	0.497
+TL	a	infer	1	-	Substitution	CodeGen	21128480	10.106
+TL	a	infer	1	-	Substitution	WriteIface	1115920	0.133
+TL	a	infer	1	-	Substitution	systool:as	77856	0.206
+TL	a	infer	1	-	Term	Parser	1776216	0.483
+TL	a	infer	1	-	Term	ConsistencyCheck	8288	0.008
+TL	a	infer	1	-	Term	Renamer/typechecker	7488056	5.091
+TL	a	infer	1	-	Term	Desugar	704856	0.298
+TL	a	infer	1	-	Term	Simplifier	21451584	7.838
+TL	a	infer	1	-	Term	Specialise	2592320	0.813
+TL	a	infer	1	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2300408	0.612
+TL	a	infer	1	-	Term	Simplifier	13535248	3.860
+TL	a	infer	1	-	Term	Simplifier	10010376	2.972
+TL	a	infer	1	-	Term	Simplifier	8712856	2.728
+TL	a	infer	1	-	Term	Float inwards	5104	0.003
+TL	a	infer	1	-	Term	Called arity analysis	5152	0.002
+TL	a	infer	1	-	Term	Simplifier	4512528	1.565
+TL	a	infer	1	-	Term	Demand analysis (including Boxity)	2722360	0.649
+TL	a	infer	1	-	Term	Constructed Product Result analysis	791536	0.157
+TL	a	infer	1	-	Term	Worker Wrapper binds	224584	0.067
+TL	a	infer	1	-	Term	Simplifier	2989376	0.848
+TL	a	infer	1	-	Term	Exitification transformation	5096	0.003
+TL	a	infer	1	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1744696	0.462
+TL	a	infer	1	-	Term	Common sub-expression	5224	0.004
+TL	a	infer	1	-	Term	Float inwards	5104	0.002
+TL	a	infer	1	-	Term	Simplifier	7470640	2.918
+TL	a	infer	1	-	Term	Demand analysis	2694760	0.631
+TL	a	infer	1	-	Term	CoreTidy	1138000	0.633
+TL	a	infer	1	-	Term	LatePlugins	792	0.002
+TL	a	infer	1	-	Term	CorePrep	804616	0.229
+TL	a	infer	1	-	Term	CoreToStg	3558480	1.728
+TL	a	infer	1	-	Term	CodeGen	54634416	21.198
+TL	a	infer	1	-	Term	WriteIface	1115696	0.257
+TL	a	infer	1	-	Term	systool:as	77360	0.217
+TL	a	infer	1	-	Type	Parser	2191064	0.626
+TL	a	infer	1	-	Type	ConsistencyCheck	10592	0.010
+TL	a	infer	1	-	Type	Renamer/typechecker	6209512	4.330
+TL	a	infer	1	-	Type	Desugar	1016448	0.397
+TL	a	infer	1	-	Type	Simplifier	14230432	5.162
+TL	a	infer	1	-	Type	Specialise	1748112	0.588
+TL	a	infer	1	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1748896	0.538
+TL	a	infer	1	-	Type	Simplifier	14448528	5.073
+TL	a	infer	1	-	Type	Simplifier	14241120	5.072
+TL	a	infer	1	-	Type	Simplifier	5758816	2.219
+TL	a	infer	1	-	Type	Float inwards	5104	0.003
+TL	a	infer	1	-	Type	Called arity analysis	5152	0.002
+TL	a	infer	1	-	Type	Simplifier	4436248	1.594
+TL	a	infer	1	-	Type	Demand analysis (including Boxity)	2226360	0.632
+TL	a	infer	1	-	Type	Constructed Product Result analysis	682160	0.164
+TL	a	infer	1	-	Type	Worker Wrapper binds	256192	0.297
+TL	a	infer	1	-	Type	Simplifier	6269904	2.248
+TL	a	infer	1	-	Type	Exitification transformation	5096	0.004
+TL	a	infer	1	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1731424	0.502
+TL	a	infer	1	-	Type	Common sub-expression	5224	0.003
+TL	a	infer	1	-	Type	Float inwards	5104	0.002
+TL	a	infer	1	-	Type	Simplifier	10334344	3.813
+TL	a	infer	1	-	Type	Demand analysis	1998872	0.584
+TL	a	infer	1	-	Type	CoreTidy	1185712	0.477
+TL	a	infer	1	-	Type	LatePlugins	792	0.002
+TL	a	infer	1	-	Type	CorePrep	771568	0.253
+TL	a	infer	1	-	Type	CoreToStg	3057992	1.648
+TL	a	infer	1	-	Type	CodeGen	45794456	19.400
+TL	a	infer	1	-	Type	WriteIface	1115704	0.209
+TL	a	infer	1	-	Type	systool:as	77360	0.250
+TL	a	infer	1	-	non-module	initializing unit database	2368328	0.210
+TL	a	infer	1	-	non-module	Chasing dependencies	9551968	15.057
+TL	a	infer	1	-	non-module	systool:cc	145216	0.294
+TL	a	infer	1	-	non-module	systool:cc	121888	0.133
+TL	a	infer	1	-	non-module	systool:linker	391768	0.552
+TT	a	infer	1	cpp	1	0.003	0.002	0.001
+TT	a	infer	1	as	14	0.054	0.032	0.017
+TT	a	infer	1	link-cc	2	0.031	0.024	0.005
+TT	a	infer	1	ld	1	0.240	0.181	0.058
+TB	a	infer	2	0.92	0.77	0.14	198092
+TL	a	infer	2	-	Environment	Parser	1573368	0.995
+TL	a	infer	2	-	Environment	ConsistencyCheck	12264	0.021
+TL	a	infer	2	-	Environment	Renamer/typechecker	3606520	2.837
+TL	a	infer	2	-	Environment	Desugar	512088	0.227
+TL	a	infer	2	-	Environment	Simplifier	6850224	2.355
+TL	a	infer	2	-	Environment	Specialise	804904	0.192
+TL	a	infer	2	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	854016	0.329
+TL	a	infer	2	-	Environment	Simplifier	7693928	3.038
+TL	a	infer	2	-	Environment	Simplifier	4340368	1.264
+TL	a	infer	2	-	Environment	Simplifier	4484872	1.360
+TL	a	infer	2	-	Environment	Float inwards	5104	0.003
+TL	a	infer	2	-	Environment	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Environment	Simplifier	6676256	2.337
+TL	a	infer	2	-	Environment	Demand analysis (including Boxity)	763728	0.302
+TL	a	infer	2	-	Environment	Constructed Product Result analysis	263448	0.098
+TL	a	infer	2	-	Environment	Worker Wrapper binds	205024	0.083
+TL	a	infer	2	-	Environment	Simplifier	3851920	1.160
+TL	a	infer	2	-	Environment	Exitification transformation	5096	0.004
+TL	a	infer	2	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	988240	0.349
+TL	a	infer	2	-	Environment	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Environment	Float inwards	5104	0.002
+TL	a	infer	2	-	Environment	Simplifier	2840456	0.941
+TL	a	infer	2	-	Environment	Demand analysis	911840	0.352
+TL	a	infer	2	-	Environment	CoreTidy	871352	0.377
+TL	a	infer	2	-	Environment	LatePlugins	792	0.002
+TL	a	infer	2	-	Environment	CorePrep	489544	0.166
+TL	a	infer	2	-	Environment	CoreToStg	1677688	0.565
+TL	a	infer	2	-	Environment	CodeGen	28439848	13.198
+TL	a	infer	2	-	Environment	WriteIface	1115912	0.116
+TL	a	infer	2	-	Environment	systool:as	77800	0.240
+TL	a	infer	2	-	FiniteMap	Parser	1790400	0.381
+TL	a	infer	2	-	FiniteMap	ConsistencyCheck	4600	0.006
+TL	a	infer	2	-	FiniteMap	Renamer/typechecker	24362240	25.713
+TL	a	infer	2	-	FiniteMap	Desugar	596672	0.347
+TL	a	infer	2	-	FiniteMap	Simplifier	8928880	4.126
+TL	a	infer	2	-	FiniteMap	Specialise	828256	0.190
+TL	a	infer	2	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	959960	0.739
+TL	a	infer	2	-	FiniteMap	Simplifier	2955600	0.786
+TL	a	infer	2	-	FiniteMap	Simplifier	3823344	16.282
+TL	a	infer	2	-	FiniteMap	Simplifier	3428528	0.970
+TL	a	infer	2	-	FiniteMap	Float inwards	5104	0.004
+TL	a	infer	2	-	FiniteMap	Called arity analysis	5152	0.003
+TL	a	infer	2	-	FiniteMap	Simplifier	2610704	0.836
+TL	a	infer	2	-	FiniteMap	Demand analysis (including Boxity)	534496	0.224
+TL	a	infer	2	-	FiniteMap	Constructed Product Result analysis	178032	0.071
+TL	a	infer	2	-	FiniteMap	Worker Wrapper binds	238824	0.081
+TL	a	infer	2	-	FiniteMap	Simplifier	6458512	2.246
+TL	a	infer	2	-	FiniteMap	Exitification transformation	5096	0.004
+TL	a	infer	2	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1393256	0.415
+TL	a	infer	2	-	FiniteMap	Common sub-expression	5224	0.003
+TL	a	infer	2	-	FiniteMap	Float inwards	5104	0.002
+TL	a	infer	2	-	FiniteMap	Simplifier	4820320	1.717
+TL	a	infer	2	-	FiniteMap	Demand analysis	797248	0.321
+TL	a	infer	2	-	FiniteMap	CoreTidy	629336	0.292
+TL	a	infer	2	-	FiniteMap	LatePlugins	784	0.002
+TL	a	infer	2	-	FiniteMap	CorePrep	326128	0.121
+TL	a	infer	2	-	FiniteMap	CoreToStg	1112512	0.416
+TL	a	infer	2	-	FiniteMap	CodeGen	18303824	9.434
+TL	a	infer	2	-	FiniteMap	WriteIface	1115832	0.188
+TL	a	infer	2	-	FiniteMap	systool:as	79992	0.217
+TL	a	infer	2	-	Infer	Parser	1871344	0.705
+TL	a	infer	2	-	Infer	ConsistencyCheck	15616	0.013
+TL	a	infer	2	-	Infer	Renamer/typechecker	3741720	1.670
+TL	a	infer	2	-	Infer	Desugar	649200	0.280
+TL	a	infer	2	-	Infer	Simplifier	2374344	1.079
+TL	a	infer	2	-	Infer	Specialise	392192	0.136
+TL	a	infer	2	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577400	0.249
+TL	a	infer	2	-	Infer	Simplifier	4465256	2.294
+TL	a	infer	2	-	Infer	Simplifier	2703440	0.835
+TL	a	infer	2	-	Infer	Simplifier	3586760	1.043
+TL	a	infer	2	-	Infer	Float inwards	5104	0.003
+TL	a	infer	2	-	Infer	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Infer	Simplifier	2022672	0.631
+TL	a	infer	2	-	Infer	Demand analysis (including Boxity)	1388784	0.460
+TL	a	infer	2	-	Infer	Constructed Product Result analysis	356712	0.132
+TL	a	infer	2	-	Infer	Worker Wrapper binds	89712	0.045
+TL	a	infer	2	-	Infer	Simplifier	4080232	1.947
+TL	a	infer	2	-	Infer	Exitification transformation	5096	0.003
+TL	a	infer	2	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1201512	0.409
+TL	a	infer	2	-	Infer	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Infer	Float inwards	5104	0.002
+TL	a	infer	2	-	Infer	Simplifier	3601600	1.132
+TL	a	infer	2	-	Infer	Demand analysis	1445704	0.473
+TL	a	infer	2	-	Infer	CoreTidy	447208	0.205
+TL	a	infer	2	-	Infer	LatePlugins	792	0.002
+TL	a	infer	2	-	Infer	CorePrep	518728	0.190
+TL	a	infer	2	-	Infer	CoreToStg	1990880	0.649
+TL	a	infer	2	-	Infer	CodeGen	30033056	11.690
+TL	a	infer	2	-	Infer	WriteIface	1115720	0.098
+TL	a	infer	2	-	Infer	systool:as	77432	0.212
+TL	a	infer	2	-	InferMonad	Parser	2140816	0.941
+TL	a	infer	2	-	InferMonad	ConsistencyCheck	11008	0.009
+TL	a	infer	2	-	InferMonad	Renamer/typechecker	4633672	2.654
+TL	a	infer	2	-	InferMonad	Desugar	578184	0.259
+TL	a	infer	2	-	InferMonad	Simplifier	7366232	3.077
+TL	a	infer	2	-	InferMonad	Specialise	492336	0.123
+TL	a	infer	2	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1083600	0.346
+TL	a	infer	2	-	InferMonad	Simplifier	7157664	2.235
+TL	a	infer	2	-	InferMonad	Simplifier	2568400	0.779
+TL	a	infer	2	-	InferMonad	Simplifier	1238256	0.296
+TL	a	infer	2	-	InferMonad	Float inwards	5104	0.002
+TL	a	infer	2	-	InferMonad	Called arity analysis	5152	0.003
+TL	a	infer	2	-	InferMonad	Simplifier	3230504	19.014
+TL	a	infer	2	-	InferMonad	Demand analysis (including Boxity)	566688	0.247
+TL	a	infer	2	-	InferMonad	Constructed Product Result analysis	202656	0.100
+TL	a	infer	2	-	InferMonad	Worker Wrapper binds	186256	0.084
+TL	a	infer	2	-	InferMonad	Simplifier	6385840	1.805
+TL	a	infer	2	-	InferMonad	Exitification transformation	5096	0.003
+TL	a	infer	2	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	994800	0.322
+TL	a	infer	2	-	InferMonad	Common sub-expression	5224	0.003
+TL	a	infer	2	-	InferMonad	Float inwards	5104	0.002
+TL	a	infer	2	-	InferMonad	Simplifier	4126032	1.207
+TL	a	infer	2	-	InferMonad	Demand analysis	674840	0.276
+TL	a	infer	2	-	InferMonad	CoreTidy	788856	0.745
+TL	a	infer	2	-	InferMonad	LatePlugins	792	0.002
+TL	a	infer	2	-	InferMonad	CorePrep	507504	0.169
+TL	a	infer	2	-	InferMonad	CoreToStg	1455520	0.459
+TL	a	infer	2	-	InferMonad	CodeGen	22047400	9.978
+TL	a	infer	2	-	InferMonad	WriteIface	1115880	0.105
+TL	a	infer	2	-	InferMonad	systool:as	77744	0.215
+TL	a	infer	2	-	Main	Parser	719840	0.449
+TL	a	infer	2	-	Main	ConsistencyCheck	20224	0.015
+TL	a	infer	2	-	Main	Renamer/typechecker	3340424	2.070
+TL	a	infer	2	-	Main	Desugar	310088	0.150
+TL	a	infer	2	-	Main	Simplifier	21930936	12.195
+TL	a	infer	2	-	Main	Specialise	503688	0.159
+TL	a	infer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	697256	0.318
+TL	a	infer	2	-	Main	Simplifier	6395752	2.996
+TL	a	infer	2	-	Main	Simplifier	3025608	0.980
+TL	a	infer	2	-	Main	Simplifier	3802240	1.530
+TL	a	infer	2	-	Main	Float inwards	5104	0.003
+TL	a	infer	2	-	Main	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Main	Simplifier	4108856	1.332
+TL	a	infer	2	-	Main	Demand analysis (including Boxity)	1993552	0.884
+TL	a	infer	2	-	Main	Constructed Product Result analysis	309912	0.102
+TL	a	infer	2	-	Main	Worker Wrapper binds	124232	0.052
+TL	a	infer	2	-	Main	Simplifier	4374744	2.036
+TL	a	infer	2	-	Main	Exitification transformation	5096	0.004
+TL	a	infer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1104960	0.399
+TL	a	infer	2	-	Main	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Main	Float inwards	5104	0.002
+TL	a	infer	2	-	Main	Simplifier	3332040	1.151
+TL	a	infer	2	-	Main	Demand analysis	892240	0.610
+TL	a	infer	2	-	Main	CoreTidy	647080	0.285
+TL	a	infer	2	-	Main	LatePlugins	792	0.002
+TL	a	infer	2	-	Main	CorePrep	376384	0.149
+TL	a	infer	2	-	Main	CoreToStg	1450616	0.556
+TL	a	infer	2	-	Main	CodeGen	19137264	9.265
+TL	a	infer	2	-	Main	WriteIface	1115696	0.122
+TL	a	infer	2	-	Main	systool:as	77360	0.161
+TL	a	infer	2	-	MaybeM	Parser	1089760	0.586
+TL	a	infer	2	-	MaybeM	ConsistencyCheck	4600	0.005
+TL	a	infer	2	-	MaybeM	Renamer/typechecker	2348264	1.206
+TL	a	infer	2	-	MaybeM	Desugar	381744	0.226
+TL	a	infer	2	-	MaybeM	Simplifier	581672	0.310
+TL	a	infer	2	-	MaybeM	Specialise	84232	0.036
+TL	a	infer	2	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	172456	0.087
+TL	a	infer	2	-	MaybeM	Simplifier	511128	0.156
+TL	a	infer	2	-	MaybeM	Simplifier	247720	0.068
+TL	a	infer	2	-	MaybeM	Simplifier	247720	0.063
+TL	a	infer	2	-	MaybeM	Float inwards	5104	0.002
+TL	a	infer	2	-	MaybeM	Called arity analysis	5152	0.002
+TL	a	infer	2	-	MaybeM	Simplifier	365784	0.116
+TL	a	infer	2	-	MaybeM	Demand analysis (including Boxity)	113184	0.064
+TL	a	infer	2	-	MaybeM	Constructed Product Result analysis	43104	0.027
+TL	a	infer	2	-	MaybeM	Worker Wrapper binds	72384	0.036
+TL	a	infer	2	-	MaybeM	Simplifier	264968	0.084
+TL	a	infer	2	-	MaybeM	Exitification transformation	5096	0.003
+TL	a	infer	2	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	175720	0.058
+TL	a	infer	2	-	MaybeM	Common sub-expression	5224	0.002
+TL	a	infer	2	-	MaybeM	Float inwards	5104	0.001
+TL	a	infer	2	-	MaybeM	Simplifier	704904	0.230
+TL	a	infer	2	-	MaybeM	Demand analysis	119360	0.049
+TL	a	infer	2	-	MaybeM	CoreTidy	180104	0.099
+TL	a	infer	2	-	MaybeM	LatePlugins	784	0.001
+TL	a	infer	2	-	MaybeM	CorePrep	79296	0.041
+TL	a	infer	2	-	MaybeM	CoreToStg	227992	0.128
+TL	a	infer	2	-	MaybeM	CodeGen	5799136	4.262
+TL	a	infer	2	-	MaybeM	WriteIface	1115768	0.081
+TL	a	infer	2	-	MaybeM	systool:as	77496	0.136
+TL	a	infer	2	-	MyList	Parser	306168	0.210
+TL	a	infer	2	-	MyList	ConsistencyCheck	4600	0.005
+TL	a	infer	2	-	MyList	Renamer/typechecker	1033480	0.997
+TL	a	infer	2	-	MyList	Desugar	129008	0.195
+TL	a	infer	2	-	MyList	Simplifier	464088	0.337
+TL	a	infer	2	-	MyList	Specialise	99200	0.054
+TL	a	infer	2	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	119432	0.078
+TL	a	infer	2	-	MyList	Simplifier	196056	0.112
+TL	a	infer	2	-	MyList	Simplifier	190752	0.072
+TL	a	infer	2	-	MyList	Simplifier	537272	0.189
+TL	a	infer	2	-	MyList	Float inwards	5104	0.003
+TL	a	infer	2	-	MyList	Called arity analysis	5152	0.003
+TL	a	infer	2	-	MyList	Simplifier	240104	0.117
+TL	a	infer	2	-	MyList	Demand analysis (including Boxity)	148464	0.097
+TL	a	infer	2	-	MyList	Constructed Product Result analysis	37024	0.026
+TL	a	infer	2	-	MyList	Worker Wrapper binds	32672	0.025
+TL	a	infer	2	-	MyList	Simplifier	163480	0.076
+TL	a	infer	2	-	MyList	Exitification transformation	5096	0.006
+TL	a	infer	2	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	159104	0.593
+TL	a	infer	2	-	MyList	Common sub-expression	5224	0.003
+TL	a	infer	2	-	MyList	Float inwards	5104	0.002
+TL	a	infer	2	-	MyList	Simplifier	394904	0.198
+TL	a	infer	2	-	MyList	Demand analysis	152160	0.089
+TL	a	infer	2	-	MyList	CoreTidy	94112	0.088
+TL	a	infer	2	-	MyList	LatePlugins	792	0.001
+TL	a	infer	2	-	MyList	CorePrep	44320	0.039
+TL	a	infer	2	-	MyList	CoreToStg	160456	0.148
+TL	a	infer	2	-	MyList	CodeGen	2838728	1.722
+TL	a	infer	2	-	MyList	WriteIface	1115760	0.068
+TL	a	infer	2	-	MyList	systool:as	77496	0.123
+TL	a	infer	2	-	NofibUtils	systool:hs-cpp	137608	0.182
+TL	a	infer	2	-	NofibUtils	Parser	1030688	0.332
+TL	a	infer	2	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	infer	2	-	NofibUtils	Renamer/typechecker	1571216	1.244
+TL	a	infer	2	-	NofibUtils	Desugar	216424	0.150
+TL	a	infer	2	-	NofibUtils	Simplifier	1608544	0.700
+TL	a	infer	2	-	NofibUtils	Specialise	89496	0.044
+TL	a	infer	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61792	0.054
+TL	a	infer	2	-	NofibUtils	Simplifier	287256	0.115
+TL	a	infer	2	-	NofibUtils	Simplifier	281912	0.083
+TL	a	infer	2	-	NofibUtils	Simplifier	832336	0.930
+TL	a	infer	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	infer	2	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	infer	2	-	NofibUtils	Simplifier	304928	0.148
+TL	a	infer	2	-	NofibUtils	Demand analysis (including Boxity)	90760	0.088
+TL	a	infer	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	infer	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	infer	2	-	NofibUtils	Simplifier	556272	0.232
+TL	a	infer	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	infer	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73760	0.051
+TL	a	infer	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	infer	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	infer	2	-	NofibUtils	Simplifier	273896	0.133
+TL	a	infer	2	-	NofibUtils	Demand analysis	83344	0.058
+TL	a	infer	2	-	NofibUtils	CoreTidy	65448	0.056
+TL	a	infer	2	-	NofibUtils	LatePlugins	792	0.001
+TL	a	infer	2	-	NofibUtils	CorePrep	38576	0.048
+TL	a	infer	2	-	NofibUtils	CoreToStg	125944	0.117
+TL	a	infer	2	-	NofibUtils	CodeGen	2022176	1.315
+TL	a	infer	2	-	NofibUtils	WriteIface	1115880	0.071
+TL	a	infer	2	-	NofibUtils	systool:as	77744	0.107
+TL	a	infer	2	-	Parse	Parser	3831984	0.862
+TL	a	infer	2	-	Parse	ConsistencyCheck	5488	0.005
+TL	a	infer	2	-	Parse	Renamer/typechecker	7775592	3.842
+TL	a	infer	2	-	Parse	Desugar	1316992	0.453
+TL	a	infer	2	-	Parse	Simplifier	13779536	4.867
+TL	a	infer	2	-	Parse	Specialise	2868120	0.594
+TL	a	infer	2	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2911344	0.789
+TL	a	infer	2	-	Parse	Simplifier	21361928	7.734
+TL	a	infer	2	-	Parse	Simplifier	11620936	3.386
+TL	a	infer	2	-	Parse	Simplifier	6375384	2.079
+TL	a	infer	2	-	Parse	Float inwards	5104	0.004
+TL	a	infer	2	-	Parse	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Parse	Simplifier	7467088	1.953
+TL	a	infer	2	-	Parse	Demand analysis (including Boxity)	1923624	0.811
+TL	a	infer	2	-	Parse	Constructed Product Result analysis	574648	0.145
+TL	a	infer	2	-	Parse	Worker Wrapper binds	387176	0.100
+TL	a	infer	2	-	Parse	Simplifier	2805560	0.791
+TL	a	infer	2	-	Parse	Exitification transformation	5096	0.003
+TL	a	infer	2	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2719656	0.704
+TL	a	infer	2	-	Parse	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Parse	Float inwards	5104	0.002
+TL	a	infer	2	-	Parse	Simplifier	10503952	4.001
+TL	a	infer	2	-	Parse	Demand analysis	1913240	0.532
+TL	a	infer	2	-	Parse	CoreTidy	1610440	0.580
+TL	a	infer	2	-	Parse	LatePlugins	792	0.002
+TL	a	infer	2	-	Parse	CorePrep	937568	0.263
+TL	a	infer	2	-	Parse	CoreToStg	3581016	2.146
+TL	a	infer	2	-	Parse	CodeGen	51436328	22.394
+TL	a	infer	2	-	Parse	WriteIface	1115728	0.154
+TL	a	infer	2	-	Parse	systool:as	77432	0.218
+TL	a	infer	2	-	Shows	Parser	1039528	0.680
+TL	a	infer	2	-	Shows	ConsistencyCheck	4600	0.005
+TL	a	infer	2	-	Shows	Renamer/typechecker	3247064	1.717
+TL	a	infer	2	-	Shows	Desugar	277000	0.212
+TL	a	infer	2	-	Shows	Simplifier	3509944	1.102
+TL	a	infer	2	-	Shows	Specialise	892376	1.088
+TL	a	infer	2	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	459472	0.188
+TL	a	infer	2	-	Shows	Simplifier	2312440	0.629
+TL	a	infer	2	-	Shows	Simplifier	2193408	0.613
+TL	a	infer	2	-	Shows	Simplifier	1782128	1.028
+TL	a	infer	2	-	Shows	Float inwards	5104	0.003
+TL	a	infer	2	-	Shows	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Shows	Simplifier	765472	0.287
+TL	a	infer	2	-	Shows	Demand analysis (including Boxity)	263584	0.120
+TL	a	infer	2	-	Shows	Constructed Product Result analysis	81560	0.038
+TL	a	infer	2	-	Shows	Worker Wrapper binds	93728	0.036
+TL	a	infer	2	-	Shows	Simplifier	520944	0.189
+TL	a	infer	2	-	Shows	Exitification transformation	5096	0.003
+TL	a	infer	2	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	326840	0.131
+TL	a	infer	2	-	Shows	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Shows	Float inwards	5104	0.001
+TL	a	infer	2	-	Shows	Simplifier	1871128	0.610
+TL	a	infer	2	-	Shows	Demand analysis	270392	0.101
+TL	a	infer	2	-	Shows	CoreTidy	306368	0.167
+TL	a	infer	2	-	Shows	LatePlugins	792	0.002
+TL	a	infer	2	-	Shows	CorePrep	157848	0.075
+TL	a	infer	2	-	Shows	CoreToStg	508448	0.219
+TL	a	infer	2	-	Shows	CodeGen	12308368	5.885
+TL	a	infer	2	-	Shows	WriteIface	1115720	0.090
+TL	a	infer	2	-	Shows	systool:as	77432	0.201
+TL	a	infer	2	-	StateX	Parser	674392	0.528
+TL	a	infer	2	-	StateX	ConsistencyCheck	4600	0.009
+TL	a	infer	2	-	StateX	Renamer/typechecker	1699712	1.339
+TL	a	infer	2	-	StateX	Desugar	382520	0.172
+TL	a	infer	2	-	StateX	Simplifier	997792	0.765
+TL	a	infer	2	-	StateX	Specialise	142976	0.048
+TL	a	infer	2	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	427008	0.160
+TL	a	infer	2	-	StateX	Simplifier	481752	0.166
+TL	a	infer	2	-	StateX	Simplifier	447512	0.107
+TL	a	infer	2	-	StateX	Simplifier	447512	0.095
+TL	a	infer	2	-	StateX	Float inwards	5104	0.002
+TL	a	infer	2	-	StateX	Called arity analysis	5152	0.002
+TL	a	infer	2	-	StateX	Simplifier	1115040	0.281
+TL	a	infer	2	-	StateX	Demand analysis (including Boxity)	191984	0.095
+TL	a	infer	2	-	StateX	Constructed Product Result analysis	45304	0.027
+TL	a	infer	2	-	StateX	Worker Wrapper binds	145736	0.060
+TL	a	infer	2	-	StateX	Simplifier	1609248	0.452
+TL	a	infer	2	-	StateX	Exitification transformation	5096	0.003
+TL	a	infer	2	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	448328	0.138
+TL	a	infer	2	-	StateX	Common sub-expression	5224	0.003
+TL	a	infer	2	-	StateX	Float inwards	5104	0.001
+TL	a	infer	2	-	StateX	Simplifier	917840	0.259
+TL	a	infer	2	-	StateX	Demand analysis	249040	0.105
+TL	a	infer	2	-	StateX	CoreTidy	285864	0.457
+TL	a	infer	2	-	StateX	LatePlugins	792	0.001
+TL	a	infer	2	-	StateX	CorePrep	181880	0.083
+TL	a	infer	2	-	StateX	CoreToStg	436568	0.207
+TL	a	infer	2	-	StateX	CodeGen	8199984	4.207
+TL	a	infer	2	-	StateX	WriteIface	1115768	0.086
+TL	a	infer	2	-	StateX	systool:as	77504	0.194
+TL	a	infer	2	-	Substitution	Parser	1883640	1.418
+TL	a	infer	2	-	Substitution	ConsistencyCheck	9832	0.009
+TL	a	infer	2	-	Substitution	Renamer/typechecker	3537920	1.734
+TL	a	infer	2	-	Substitution	Desugar	681680	0.946
+TL	a	infer	2	-	Substitution	Simplifier	3778560	1.741
+TL	a	infer	2	-	Substitution	Specialise	416568	0.136
+TL	a	infer	2	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	596048	0.245
+TL	a	infer	2	-	Substitution	Simplifier	3758136	1.416
+TL	a	infer	2	-	Substitution	Simplifier	2481296	0.748
+TL	a	infer	2	-	Substitution	Simplifier	1026536	0.411
+TL	a	infer	2	-	Substitution	Float inwards	5104	0.003
+TL	a	infer	2	-	Substitution	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Substitution	Simplifier	1589864	0.479
+TL	a	infer	2	-	Substitution	Demand analysis (including Boxity)	871792	0.299
+TL	a	infer	2	-	Substitution	Constructed Product Result analysis	223312	0.083
+TL	a	infer	2	-	Substitution	Worker Wrapper binds	120832	0.052
+TL	a	infer	2	-	Substitution	Simplifier	2791224	1.049
+TL	a	infer	2	-	Substitution	Exitification transformation	5096	0.003
+TL	a	infer	2	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	810976	0.261
+TL	a	infer	2	-	Substitution	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Substitution	Float inwards	5104	0.002
+TL	a	infer	2	-	Substitution	Simplifier	3277456	1.279
+TL	a	infer	2	-	Substitution	Demand analysis	1024448	0.341
+TL	a	infer	2	-	Substitution	CoreTidy	483288	0.439
+TL	a	infer	2	-	Substitution	LatePlugins	792	0.002
+TL	a	infer	2	-	Substitution	CorePrep	344536	0.132
+TL	a	infer	2	-	Substitution	CoreToStg	1404464	0.502
+TL	a	infer	2	-	Substitution	CodeGen	21128480	9.119
+TL	a	infer	2	-	Substitution	WriteIface	1115920	0.124
+TL	a	infer	2	-	Substitution	systool:as	77856	0.202
+TL	a	infer	2	-	Term	Parser	1776216	0.639
+TL	a	infer	2	-	Term	ConsistencyCheck	8288	0.008
+TL	a	infer	2	-	Term	Renamer/typechecker	7488232	4.097
+TL	a	infer	2	-	Term	Desugar	704856	0.302
+TL	a	infer	2	-	Term	Simplifier	21451584	7.779
+TL	a	infer	2	-	Term	Specialise	2592320	0.840
+TL	a	infer	2	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2300408	0.625
+TL	a	infer	2	-	Term	Simplifier	13535248	4.285
+TL	a	infer	2	-	Term	Simplifier	10010376	3.072
+TL	a	infer	2	-	Term	Simplifier	8712856	2.532
+TL	a	infer	2	-	Term	Float inwards	5104	0.003
+TL	a	infer	2	-	Term	Called arity analysis	5152	0.003
+TL	a	infer	2	-	Term	Simplifier	4512528	1.527
+TL	a	infer	2	-	Term	Demand analysis (including Boxity)	2722360	0.889
+TL	a	infer	2	-	Term	Constructed Product Result analysis	791536	0.170
+TL	a	infer	2	-	Term	Worker Wrapper binds	224584	0.066
+TL	a	infer	2	-	Term	Simplifier	2989376	1.137
+TL	a	infer	2	-	Term	Exitification transformation	5096	0.003
+TL	a	infer	2	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1744696	0.464
+TL	a	infer	2	-	Term	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Term	Float inwards	5104	0.002
+TL	a	infer	2	-	Term	Simplifier	7470640	2.513
+TL	a	infer	2	-	Term	Demand analysis	2694760	0.858
+TL	a	infer	2	-	Term	CoreTidy	1138000	0.382
+TL	a	infer	2	-	Term	LatePlugins	792	0.002
+TL	a	infer	2	-	Term	CorePrep	804616	0.727
+TL	a	infer	2	-	Term	CoreToStg	3558480	0.923
+TL	a	infer	2	-	Term	CodeGen	54634416	21.665
+TL	a	infer	2	-	Term	WriteIface	1115696	0.155
+TL	a	infer	2	-	Term	systool:as	77360	0.300
+TL	a	infer	2	-	Type	Parser	2191064	1.110
+TL	a	infer	2	-	Type	ConsistencyCheck	10592	0.010
+TL	a	infer	2	-	Type	Renamer/typechecker	6207536	3.340
+TL	a	infer	2	-	Type	Desugar	1016448	1.049
+TL	a	infer	2	-	Type	Simplifier	14230432	5.169
+TL	a	infer	2	-	Type	Specialise	1748112	0.678
+TL	a	infer	2	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1748896	0.552
+TL	a	infer	2	-	Type	Simplifier	14448528	5.085
+TL	a	infer	2	-	Type	Simplifier	14241120	5.014
+TL	a	infer	2	-	Type	Simplifier	5758816	2.146
+TL	a	infer	2	-	Type	Float inwards	5104	0.003
+TL	a	infer	2	-	Type	Called arity analysis	5152	0.002
+TL	a	infer	2	-	Type	Simplifier	4436248	1.581
+TL	a	infer	2	-	Type	Demand analysis (including Boxity)	2226360	0.610
+TL	a	infer	2	-	Type	Constructed Product Result analysis	682160	0.180
+TL	a	infer	2	-	Type	Worker Wrapper binds	256192	0.082
+TL	a	infer	2	-	Type	Simplifier	6269904	2.511
+TL	a	infer	2	-	Type	Exitification transformation	5096	0.004
+TL	a	infer	2	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1731424	0.499
+TL	a	infer	2	-	Type	Common sub-expression	5224	0.003
+TL	a	infer	2	-	Type	Float inwards	5104	0.002
+TL	a	infer	2	-	Type	Simplifier	10334344	3.957
+TL	a	infer	2	-	Type	Demand analysis	1998872	0.598
+TL	a	infer	2	-	Type	CoreTidy	1185712	0.745
+TL	a	infer	2	-	Type	LatePlugins	792	0.003
+TL	a	infer	2	-	Type	CorePrep	771568	0.299
+TL	a	infer	2	-	Type	CoreToStg	3057992	1.707
+TL	a	infer	2	-	Type	CodeGen	45794456	19.373
+TL	a	infer	2	-	Type	WriteIface	1115704	0.162
+TL	a	infer	2	-	Type	systool:as	77360	0.225
+TL	a	infer	2	-	non-module	initializing unit database	2368328	0.260
+TL	a	infer	2	-	non-module	Chasing dependencies	9552144	14.819
+TL	a	infer	2	-	non-module	systool:cc	145216	0.214
+TL	a	infer	2	-	non-module	systool:cc	121888	0.211
+TL	a	infer	2	-	non-module	systool:linker	391768	0.623
+TT	a	infer	2	cpp	1	0.003	0.002	0.002
+TT	a	infer	2	as	14	0.054	0.030	0.018
+TT	a	infer	2	link-cc	2	0.031	0.024	0.006
+TT	a	infer	2	ld	1	0.241	0.191	0.049
+TB	a	infer	3	0.91	0.76	0.14	197860
+TL	a	infer	3	-	Environment	Parser	1573368	0.833
+TL	a	infer	3	-	Environment	ConsistencyCheck	12264	0.010
+TL	a	infer	3	-	Environment	Renamer/typechecker	3606584	1.816
+TL	a	infer	3	-	Environment	Desugar	512088	0.231
+TL	a	infer	3	-	Environment	Simplifier	6850224	2.455
+TL	a	infer	3	-	Environment	Specialise	804904	0.213
+TL	a	infer	3	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	854016	0.331
+TL	a	infer	3	-	Environment	Simplifier	7693928	3.039
+TL	a	infer	3	-	Environment	Simplifier	4340368	1.239
+TL	a	infer	3	-	Environment	Simplifier	4484872	1.301
+TL	a	infer	3	-	Environment	Float inwards	5104	0.003
+TL	a	infer	3	-	Environment	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Environment	Simplifier	6676256	2.200
+TL	a	infer	3	-	Environment	Demand analysis (including Boxity)	763728	0.307
+TL	a	infer	3	-	Environment	Constructed Product Result analysis	263448	0.100
+TL	a	infer	3	-	Environment	Worker Wrapper binds	205024	0.082
+TL	a	infer	3	-	Environment	Simplifier	3851920	1.186
+TL	a	infer	3	-	Environment	Exitification transformation	5096	0.004
+TL	a	infer	3	-	Environment	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	988240	0.357
+TL	a	infer	3	-	Environment	Common sub-expression	5224	0.004
+TL	a	infer	3	-	Environment	Float inwards	5104	0.002
+TL	a	infer	3	-	Environment	Simplifier	2840456	1.497
+TL	a	infer	3	-	Environment	Demand analysis	911840	0.339
+TL	a	infer	3	-	Environment	CoreTidy	871352	0.359
+TL	a	infer	3	-	Environment	LatePlugins	792	0.002
+TL	a	infer	3	-	Environment	CorePrep	489544	0.172
+TL	a	infer	3	-	Environment	CoreToStg	1677688	0.563
+TL	a	infer	3	-	Environment	CodeGen	28439848	13.512
+TL	a	infer	3	-	Environment	WriteIface	1115912	0.116
+TL	a	infer	3	-	Environment	systool:as	77800	0.228
+TL	a	infer	3	-	FiniteMap	Parser	1790400	0.383
+TL	a	infer	3	-	FiniteMap	ConsistencyCheck	4600	0.005
+TL	a	infer	3	-	FiniteMap	Renamer/typechecker	24360832	23.930
+TL	a	infer	3	-	FiniteMap	Desugar	596672	0.346
+TL	a	infer	3	-	FiniteMap	Simplifier	8928880	4.123
+TL	a	infer	3	-	FiniteMap	Specialise	828256	0.190
+TL	a	infer	3	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	959960	0.724
+TL	a	infer	3	-	FiniteMap	Simplifier	2955600	0.780
+TL	a	infer	3	-	FiniteMap	Simplifier	3823344	16.105
+TL	a	infer	3	-	FiniteMap	Simplifier	3428528	0.984
+TL	a	infer	3	-	FiniteMap	Float inwards	5104	0.004
+TL	a	infer	3	-	FiniteMap	Called arity analysis	5152	0.002
+TL	a	infer	3	-	FiniteMap	Simplifier	2610704	0.859
+TL	a	infer	3	-	FiniteMap	Demand analysis (including Boxity)	534496	0.240
+TL	a	infer	3	-	FiniteMap	Constructed Product Result analysis	178032	0.072
+TL	a	infer	3	-	FiniteMap	Worker Wrapper binds	238824	0.084
+TL	a	infer	3	-	FiniteMap	Simplifier	6458512	2.356
+TL	a	infer	3	-	FiniteMap	Exitification transformation	5096	0.006
+TL	a	infer	3	-	FiniteMap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1393256	0.425
+TL	a	infer	3	-	FiniteMap	Common sub-expression	5224	0.004
+TL	a	infer	3	-	FiniteMap	Float inwards	5104	0.002
+TL	a	infer	3	-	FiniteMap	Simplifier	4820320	1.770
+TL	a	infer	3	-	FiniteMap	Demand analysis	797248	0.323
+TL	a	infer	3	-	FiniteMap	CoreTidy	629336	0.297
+TL	a	infer	3	-	FiniteMap	LatePlugins	784	0.002
+TL	a	infer	3	-	FiniteMap	CorePrep	326128	0.123
+TL	a	infer	3	-	FiniteMap	CoreToStg	1112512	0.428
+TL	a	infer	3	-	FiniteMap	CodeGen	18303824	9.280
+TL	a	infer	3	-	FiniteMap	WriteIface	1115832	0.165
+TL	a	infer	3	-	FiniteMap	systool:as	79992	0.182
+TL	a	infer	3	-	Infer	Parser	1871344	0.725
+TL	a	infer	3	-	Infer	ConsistencyCheck	15616	0.013
+TL	a	infer	3	-	Infer	Renamer/typechecker	3743392	2.365
+TL	a	infer	3	-	Infer	Desugar	649200	0.297
+TL	a	infer	3	-	Infer	Simplifier	2374344	1.054
+TL	a	infer	3	-	Infer	Specialise	392192	0.131
+TL	a	infer	3	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577400	0.931
+TL	a	infer	3	-	Infer	Simplifier	4465256	1.477
+TL	a	infer	3	-	Infer	Simplifier	2703440	0.830
+TL	a	infer	3	-	Infer	Simplifier	3586760	1.091
+TL	a	infer	3	-	Infer	Float inwards	5104	0.003
+TL	a	infer	3	-	Infer	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Infer	Simplifier	2022672	0.632
+TL	a	infer	3	-	Infer	Demand analysis (including Boxity)	1388784	1.045
+TL	a	infer	3	-	Infer	Constructed Product Result analysis	356712	0.136
+TL	a	infer	3	-	Infer	Worker Wrapper binds	89712	0.046
+TL	a	infer	3	-	Infer	Simplifier	4080232	1.313
+TL	a	infer	3	-	Infer	Exitification transformation	5096	0.004
+TL	a	infer	3	-	Infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1201512	0.406
+TL	a	infer	3	-	Infer	Common sub-expression	5224	0.004
+TL	a	infer	3	-	Infer	Float inwards	5104	0.002
+TL	a	infer	3	-	Infer	Simplifier	3601600	1.152
+TL	a	infer	3	-	Infer	Demand analysis	1445704	0.489
+TL	a	infer	3	-	Infer	CoreTidy	447208	0.209
+TL	a	infer	3	-	Infer	LatePlugins	792	0.002
+TL	a	infer	3	-	Infer	CorePrep	518728	0.199
+TL	a	infer	3	-	Infer	CoreToStg	1990880	1.313
+TL	a	infer	3	-	Infer	CodeGen	30033056	10.997
+TL	a	infer	3	-	Infer	WriteIface	1115720	0.105
+TL	a	infer	3	-	Infer	systool:as	77432	0.203
+TL	a	infer	3	-	InferMonad	Parser	2140816	0.768
+TL	a	infer	3	-	InferMonad	ConsistencyCheck	11008	0.009
+TL	a	infer	3	-	InferMonad	Renamer/typechecker	4631936	2.614
+TL	a	infer	3	-	InferMonad	Desugar	578184	0.263
+TL	a	infer	3	-	InferMonad	Simplifier	7366232	3.172
+TL	a	infer	3	-	InferMonad	Specialise	492336	0.125
+TL	a	infer	3	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1083600	0.698
+TL	a	infer	3	-	InferMonad	Simplifier	7157664	2.346
+TL	a	infer	3	-	InferMonad	Simplifier	2568400	0.776
+TL	a	infer	3	-	InferMonad	Simplifier	1238256	0.291
+TL	a	infer	3	-	InferMonad	Float inwards	5104	0.002
+TL	a	infer	3	-	InferMonad	Called arity analysis	5152	0.002
+TL	a	infer	3	-	InferMonad	Simplifier	3230504	0.962
+TL	a	infer	3	-	InferMonad	Demand analysis (including Boxity)	566688	0.234
+TL	a	infer	3	-	InferMonad	Constructed Product Result analysis	202656	0.102
+TL	a	infer	3	-	InferMonad	Worker Wrapper binds	186256	0.087
+TL	a	infer	3	-	InferMonad	Simplifier	6385840	2.257
+TL	a	infer	3	-	InferMonad	Exitification transformation	5096	0.005
+TL	a	infer	3	-	InferMonad	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	994800	0.301
+TL	a	infer	3	-	InferMonad	Common sub-expression	5224	0.003
+TL	a	infer	3	-	InferMonad	Float inwards	5104	0.001
+TL	a	infer	3	-	InferMonad	Simplifier	4126032	19.640
+TL	a	infer	3	-	InferMonad	Demand analysis	674840	0.302
+TL	a	infer	3	-	InferMonad	CoreTidy	788856	0.340
+TL	a	infer	3	-	InferMonad	LatePlugins	792	0.002
+TL	a	infer	3	-	InferMonad	CorePrep	507504	0.172
+TL	a	infer	3	-	InferMonad	CoreToStg	1455520	0.472
+TL	a	infer	3	-	InferMonad	CodeGen	22047400	10.314
+TL	a	infer	3	-	InferMonad	WriteIface	1115880	0.122
+TL	a	infer	3	-	InferMonad	systool:as	77744	0.215
+TL	a	infer	3	-	Main	Parser	719840	0.557
+TL	a	infer	3	-	Main	ConsistencyCheck	20224	0.016
+TL	a	infer	3	-	Main	Renamer/typechecker	3338384	2.051
+TL	a	infer	3	-	Main	Desugar	310088	0.144
+TL	a	infer	3	-	Main	Simplifier	21930936	13.161
+TL	a	infer	3	-	Main	Specialise	503688	0.162
+TL	a	infer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	697256	0.309
+TL	a	infer	3	-	Main	Simplifier	6395752	4.934
+TL	a	infer	3	-	Main	Simplifier	3025608	1.011
+TL	a	infer	3	-	Main	Simplifier	3802240	1.514
+TL	a	infer	3	-	Main	Float inwards	5104	0.003
+TL	a	infer	3	-	Main	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Main	Simplifier	4108856	1.348
+TL	a	infer	3	-	Main	Demand analysis (including Boxity)	1993552	0.898
+TL	a	infer	3	-	Main	Constructed Product Result analysis	309912	0.103
+TL	a	infer	3	-	Main	Worker Wrapper binds	124232	0.054
+TL	a	infer	3	-	Main	Simplifier	4374744	2.066
+TL	a	infer	3	-	Main	Exitification transformation	5096	0.004
+TL	a	infer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1104960	0.408
+TL	a	infer	3	-	Main	Common sub-expression	5224	0.003
+TL	a	infer	3	-	Main	Float inwards	5104	0.002
+TL	a	infer	3	-	Main	Simplifier	3332040	1.175
+TL	a	infer	3	-	Main	Demand analysis	892240	0.642
+TL	a	infer	3	-	Main	CoreTidy	647080	0.293
+TL	a	infer	3	-	Main	LatePlugins	792	0.004
+TL	a	infer	3	-	Main	CorePrep	376384	0.153
+TL	a	infer	3	-	Main	CoreToStg	1450616	0.565
+TL	a	infer	3	-	Main	CodeGen	19137264	9.440
+TL	a	infer	3	-	Main	WriteIface	1115696	0.109
+TL	a	infer	3	-	Main	systool:as	77360	0.240
+TL	a	infer	3	-	MaybeM	Parser	1089760	0.302
+TL	a	infer	3	-	MaybeM	ConsistencyCheck	4600	0.004
+TL	a	infer	3	-	MaybeM	Renamer/typechecker	2348360	1.253
+TL	a	infer	3	-	MaybeM	Desugar	381744	0.229
+TL	a	infer	3	-	MaybeM	Simplifier	581672	0.312
+TL	a	infer	3	-	MaybeM	Specialise	84232	0.039
+TL	a	infer	3	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	172456	0.088
+TL	a	infer	3	-	MaybeM	Simplifier	511128	0.160
+TL	a	infer	3	-	MaybeM	Simplifier	247720	0.070
+TL	a	infer	3	-	MaybeM	Simplifier	247720	0.065
+TL	a	infer	3	-	MaybeM	Float inwards	5104	0.002
+TL	a	infer	3	-	MaybeM	Called arity analysis	5152	0.002
+TL	a	infer	3	-	MaybeM	Simplifier	365784	0.115
+TL	a	infer	3	-	MaybeM	Demand analysis (including Boxity)	113184	0.064
+TL	a	infer	3	-	MaybeM	Constructed Product Result analysis	43104	0.027
+TL	a	infer	3	-	MaybeM	Worker Wrapper binds	72384	0.036
+TL	a	infer	3	-	MaybeM	Simplifier	264968	0.083
+TL	a	infer	3	-	MaybeM	Exitification transformation	5096	0.003
+TL	a	infer	3	-	MaybeM	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	175720	0.060
+TL	a	infer	3	-	MaybeM	Common sub-expression	5224	0.002
+TL	a	infer	3	-	MaybeM	Float inwards	5104	0.001
+TL	a	infer	3	-	MaybeM	Simplifier	704904	0.229
+TL	a	infer	3	-	MaybeM	Demand analysis	119360	0.048
+TL	a	infer	3	-	MaybeM	CoreTidy	180104	0.102
+TL	a	infer	3	-	MaybeM	LatePlugins	784	0.002
+TL	a	infer	3	-	MaybeM	CorePrep	79296	0.042
+TL	a	infer	3	-	MaybeM	CoreToStg	227992	0.131
+TL	a	infer	3	-	MaybeM	CodeGen	5799136	4.121
+TL	a	infer	3	-	MaybeM	WriteIface	1115768	0.084
+TL	a	infer	3	-	MaybeM	systool:as	77496	0.186
+TL	a	infer	3	-	MyList	Parser	306168	0.323
+TL	a	infer	3	-	MyList	ConsistencyCheck	4600	0.004
+TL	a	infer	3	-	MyList	Renamer/typechecker	1031544	0.917
+TL	a	infer	3	-	MyList	Desugar	129008	0.172
+TL	a	infer	3	-	MyList	Simplifier	464088	0.340
+TL	a	infer	3	-	MyList	Specialise	99200	0.060
+TL	a	infer	3	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	119432	0.084
+TL	a	infer	3	-	MyList	Simplifier	196056	0.093
+TL	a	infer	3	-	MyList	Simplifier	190752	0.063
+TL	a	infer	3	-	MyList	Simplifier	537272	0.176
+TL	a	infer	3	-	MyList	Float inwards	5104	0.002
+TL	a	infer	3	-	MyList	Called arity analysis	5152	0.003
+TL	a	infer	3	-	MyList	Simplifier	240104	0.111
+TL	a	infer	3	-	MyList	Demand analysis (including Boxity)	148464	0.095
+TL	a	infer	3	-	MyList	Constructed Product Result analysis	37024	0.026
+TL	a	infer	3	-	MyList	Worker Wrapper binds	32672	0.022
+TL	a	infer	3	-	MyList	Simplifier	163480	0.079
+TL	a	infer	3	-	MyList	Exitification transformation	5096	0.006
+TL	a	infer	3	-	MyList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	159104	0.559
+TL	a	infer	3	-	MyList	Common sub-expression	5224	0.003
+TL	a	infer	3	-	MyList	Float inwards	5104	0.001
+TL	a	infer	3	-	MyList	Simplifier	394904	0.188
+TL	a	infer	3	-	MyList	Demand analysis	152160	0.070
+TL	a	infer	3	-	MyList	CoreTidy	94112	0.083
+TL	a	infer	3	-	MyList	LatePlugins	792	0.001
+TL	a	infer	3	-	MyList	CorePrep	44320	0.036
+TL	a	infer	3	-	MyList	CoreToStg	160456	0.148
+TL	a	infer	3	-	MyList	CodeGen	2838728	1.563
+TL	a	infer	3	-	MyList	WriteIface	1115760	0.070
+TL	a	infer	3	-	MyList	systool:as	77496	0.133
+TL	a	infer	3	-	NofibUtils	systool:hs-cpp	137608	0.197
+TL	a	infer	3	-	NofibUtils	Parser	1030688	0.333
+TL	a	infer	3	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	infer	3	-	NofibUtils	Renamer/typechecker	1571392	1.236
+TL	a	infer	3	-	NofibUtils	Desugar	216424	0.140
+TL	a	infer	3	-	NofibUtils	Simplifier	1608544	0.701
+TL	a	infer	3	-	NofibUtils	Specialise	89496	0.044
+TL	a	infer	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61792	0.058
+TL	a	infer	3	-	NofibUtils	Simplifier	287256	0.106
+TL	a	infer	3	-	NofibUtils	Simplifier	281912	0.075
+TL	a	infer	3	-	NofibUtils	Simplifier	832336	0.883
+TL	a	infer	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	infer	3	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	infer	3	-	NofibUtils	Simplifier	304928	0.141
+TL	a	infer	3	-	NofibUtils	Demand analysis (including Boxity)	90760	0.088
+TL	a	infer	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	infer	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	infer	3	-	NofibUtils	Simplifier	556272	0.231
+TL	a	infer	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	infer	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73760	0.051
+TL	a	infer	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	infer	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	infer	3	-	NofibUtils	Simplifier	273896	0.130
+TL	a	infer	3	-	NofibUtils	Demand analysis	83344	0.054
+TL	a	infer	3	-	NofibUtils	CoreTidy	65448	0.056
+TL	a	infer	3	-	NofibUtils	LatePlugins	792	0.001
+TL	a	infer	3	-	NofibUtils	CorePrep	38576	0.045
+TL	a	infer	3	-	NofibUtils	CoreToStg	125944	0.115
+TL	a	infer	3	-	NofibUtils	CodeGen	2022176	1.337
+TL	a	infer	3	-	NofibUtils	WriteIface	1115880	0.074
+TL	a	infer	3	-	NofibUtils	systool:as	77744	0.139
+TL	a	infer	3	-	Parse	Parser	3831984	0.836
+TL	a	infer	3	-	Parse	ConsistencyCheck	5488	0.005
+TL	a	infer	3	-	Parse	Renamer/typechecker	7773624	3.698
+TL	a	infer	3	-	Parse	Desugar	1316992	0.433
+TL	a	infer	3	-	Parse	Simplifier	13779536	4.693
+TL	a	infer	3	-	Parse	Specialise	2868120	0.580
+TL	a	infer	3	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2911344	0.776
+TL	a	infer	3	-	Parse	Simplifier	21361928	7.496
+TL	a	infer	3	-	Parse	Simplifier	11620936	3.503
+TL	a	infer	3	-	Parse	Simplifier	6375384	2.135
+TL	a	infer	3	-	Parse	Float inwards	5104	0.004
+TL	a	infer	3	-	Parse	Called arity analysis	5152	0.003
+TL	a	infer	3	-	Parse	Simplifier	7467088	1.944
+TL	a	infer	3	-	Parse	Demand analysis (including Boxity)	1923624	0.821
+TL	a	infer	3	-	Parse	Constructed Product Result analysis	574648	0.147
+TL	a	infer	3	-	Parse	Worker Wrapper binds	387176	0.102
+TL	a	infer	3	-	Parse	Simplifier	2805560	0.798
+TL	a	infer	3	-	Parse	Exitification transformation	5096	0.003
+TL	a	infer	3	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2719656	0.720
+TL	a	infer	3	-	Parse	Common sub-expression	5224	0.003
+TL	a	infer	3	-	Parse	Float inwards	5104	0.002
+TL	a	infer	3	-	Parse	Simplifier	10503952	4.032
+TL	a	infer	3	-	Parse	Demand analysis	1913240	0.540
+TL	a	infer	3	-	Parse	CoreTidy	1610440	0.603
+TL	a	infer	3	-	Parse	LatePlugins	792	0.002
+TL	a	infer	3	-	Parse	CorePrep	937568	0.266
+TL	a	infer	3	-	Parse	CoreToStg	3581016	2.158
+TL	a	infer	3	-	Parse	CodeGen	51436328	22.033
+TL	a	infer	3	-	Parse	WriteIface	1115728	0.129
+TL	a	infer	3	-	Parse	systool:as	77432	0.227
+TL	a	infer	3	-	Shows	Parser	1039528	0.620
+TL	a	infer	3	-	Shows	ConsistencyCheck	4600	0.005
+TL	a	infer	3	-	Shows	Renamer/typechecker	3247064	1.676
+TL	a	infer	3	-	Shows	Desugar	277000	0.211
+TL	a	infer	3	-	Shows	Simplifier	3509944	1.089
+TL	a	infer	3	-	Shows	Specialise	892376	1.044
+TL	a	infer	3	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	459472	0.197
+TL	a	infer	3	-	Shows	Simplifier	2312440	0.630
+TL	a	infer	3	-	Shows	Simplifier	2193408	0.614
+TL	a	infer	3	-	Shows	Simplifier	1782128	0.529
+TL	a	infer	3	-	Shows	Float inwards	5104	0.003
+TL	a	infer	3	-	Shows	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Shows	Simplifier	765472	0.676
+TL	a	infer	3	-	Shows	Demand analysis (including Boxity)	263584	0.121
+TL	a	infer	3	-	Shows	Constructed Product Result analysis	81560	0.038
+TL	a	infer	3	-	Shows	Worker Wrapper binds	93728	0.035
+TL	a	infer	3	-	Shows	Simplifier	520944	0.192
+TL	a	infer	3	-	Shows	Exitification transformation	5096	0.003
+TL	a	infer	3	-	Shows	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	326840	0.132
+TL	a	infer	3	-	Shows	Common sub-expression	5224	0.003
+TL	a	infer	3	-	Shows	Float inwards	5104	0.001
+TL	a	infer	3	-	Shows	Simplifier	1871128	0.612
+TL	a	infer	3	-	Shows	Demand analysis	270392	0.103
+TL	a	infer	3	-	Shows	CoreTidy	306368	0.167
+TL	a	infer	3	-	Shows	LatePlugins	792	0.002
+TL	a	infer	3	-	Shows	CorePrep	157848	0.076
+TL	a	infer	3	-	Shows	CoreToStg	508448	0.219
+TL	a	infer	3	-	Shows	CodeGen	12308368	5.903
+TL	a	infer	3	-	Shows	WriteIface	1115720	0.205
+TL	a	infer	3	-	Shows	systool:as	77432	0.233
+TL	a	infer	3	-	StateX	Parser	674392	0.280
+TL	a	infer	3	-	StateX	ConsistencyCheck	4600	0.005
+TL	a	infer	3	-	StateX	Renamer/typechecker	1701432	1.122
+TL	a	infer	3	-	StateX	Desugar	382520	0.176
+TL	a	infer	3	-	StateX	Simplifier	997792	0.365
+TL	a	infer	3	-	StateX	Specialise	142976	0.051
+TL	a	infer	3	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	427008	0.598
+TL	a	infer	3	-	StateX	Simplifier	481752	0.165
+TL	a	infer	3	-	StateX	Simplifier	447512	0.110
+TL	a	infer	3	-	StateX	Simplifier	447512	0.094
+TL	a	infer	3	-	StateX	Float inwards	5104	0.003
+TL	a	infer	3	-	StateX	Called arity analysis	5152	0.002
+TL	a	infer	3	-	StateX	Simplifier	1115040	0.280
+TL	a	infer	3	-	StateX	Demand analysis (including Boxity)	191984	0.096
+TL	a	infer	3	-	StateX	Constructed Product Result analysis	45304	0.026
+TL	a	infer	3	-	StateX	Worker Wrapper binds	145736	0.061
+TL	a	infer	3	-	StateX	Simplifier	1609248	0.451
+TL	a	infer	3	-	StateX	Exitification transformation	5096	0.003
+TL	a	infer	3	-	StateX	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	448328	0.139
+TL	a	infer	3	-	StateX	Common sub-expression	5224	0.003
+TL	a	infer	3	-	StateX	Float inwards	5104	0.001
+TL	a	infer	3	-	StateX	Simplifier	917840	0.259
+TL	a	infer	3	-	StateX	Demand analysis	249040	0.101
+TL	a	infer	3	-	StateX	CoreTidy	285864	0.145
+TL	a	infer	3	-	StateX	LatePlugins	792	0.001
+TL	a	infer	3	-	StateX	CorePrep	181880	0.084
+TL	a	infer	3	-	StateX	CoreToStg	436568	0.186
+TL	a	infer	3	-	StateX	CodeGen	8199984	4.147
+TL	a	infer	3	-	StateX	WriteIface	1115768	0.078
+TL	a	infer	3	-	StateX	systool:as	77504	0.148
+TL	a	infer	3	-	Substitution	Parser	1883640	0.954
+TL	a	infer	3	-	Substitution	ConsistencyCheck	9832	0.009
+TL	a	infer	3	-	Substitution	Renamer/typechecker	3537840	2.444
+TL	a	infer	3	-	Substitution	Desugar	681680	0.373
+TL	a	infer	3	-	Substitution	Simplifier	3778560	1.716
+TL	a	infer	3	-	Substitution	Specialise	416568	0.134
+TL	a	infer	3	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	596048	0.244
+TL	a	infer	3	-	Substitution	Simplifier	3758136	1.404
+TL	a	infer	3	-	Substitution	Simplifier	2481296	0.745
+TL	a	infer	3	-	Substitution	Simplifier	1026536	0.288
+TL	a	infer	3	-	Substitution	Float inwards	5104	0.003
+TL	a	infer	3	-	Substitution	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Substitution	Simplifier	1589864	0.475
+TL	a	infer	3	-	Substitution	Demand analysis (including Boxity)	871792	0.301
+TL	a	infer	3	-	Substitution	Constructed Product Result analysis	223312	0.085
+TL	a	infer	3	-	Substitution	Worker Wrapper binds	120832	0.053
+TL	a	infer	3	-	Substitution	Simplifier	2791224	1.005
+TL	a	infer	3	-	Substitution	Exitification transformation	5096	0.004
+TL	a	infer	3	-	Substitution	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	810976	0.255
+TL	a	infer	3	-	Substitution	Common sub-expression	5224	0.003
+TL	a	infer	3	-	Substitution	Float inwards	5104	0.002
+TL	a	infer	3	-	Substitution	Simplifier	3277456	1.270
+TL	a	infer	3	-	Substitution	Demand analysis	1024448	0.343
+TL	a	infer	3	-	Substitution	CoreTidy	483288	0.381
+TL	a	infer	3	-	Substitution	LatePlugins	792	0.002
+TL	a	infer	3	-	Substitution	CorePrep	344536	0.131
+TL	a	infer	3	-	Substitution	CoreToStg	1404464	0.498
+TL	a	infer	3	-	Substitution	CodeGen	21128480	9.198
+TL	a	infer	3	-	Substitution	WriteIface	1115920	0.119
+TL	a	infer	3	-	Substitution	systool:as	77856	0.155
+TL	a	infer	3	-	Term	Parser	1776216	0.485
+TL	a	infer	3	-	Term	ConsistencyCheck	8288	0.008
+TL	a	infer	3	-	Term	Renamer/typechecker	7488224	5.148
+TL	a	infer	3	-	Term	Desugar	704856	0.296
+TL	a	infer	3	-	Term	Simplifier	21451584	7.986
+TL	a	infer	3	-	Term	Specialise	2592320	0.823
+TL	a	infer	3	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2300408	0.623
+TL	a	infer	3	-	Term	Simplifier	13535248	4.166
+TL	a	infer	3	-	Term	Simplifier	10010376	2.759
+TL	a	infer	3	-	Term	Simplifier	8712856	2.647
+TL	a	infer	3	-	Term	Float inwards	5104	0.004
+TL	a	infer	3	-	Term	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Term	Simplifier	4512528	1.574
+TL	a	infer	3	-	Term	Demand analysis (including Boxity)	2722360	0.660
+TL	a	infer	3	-	Term	Constructed Product Result analysis	791536	0.169
+TL	a	infer	3	-	Term	Worker Wrapper binds	224584	0.285
+TL	a	infer	3	-	Term	Simplifier	2989376	0.836
+TL	a	infer	3	-	Term	Exitification transformation	5096	0.003
+TL	a	infer	3	-	Term	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1744696	0.472
+TL	a	infer	3	-	Term	Common sub-expression	5224	0.003
+TL	a	infer	3	-	Term	Float inwards	5104	0.002
+TL	a	infer	3	-	Term	Simplifier	7470640	2.852
+TL	a	infer	3	-	Term	Demand analysis	2694760	0.639
+TL	a	infer	3	-	Term	CoreTidy	1138000	0.649
+TL	a	infer	3	-	Term	LatePlugins	792	0.002
+TL	a	infer	3	-	Term	CorePrep	804616	0.254
+TL	a	infer	3	-	Term	CoreToStg	3558480	1.763
+TL	a	infer	3	-	Term	CodeGen	54634416	21.217
+TL	a	infer	3	-	Term	WriteIface	1115696	0.108
+TL	a	infer	3	-	Term	systool:as	77360	0.222
+TL	a	infer	3	-	Type	Parser	2191064	0.925
+TL	a	infer	3	-	Type	ConsistencyCheck	10592	0.010
+TL	a	infer	3	-	Type	Renamer/typechecker	6209432	3.340
+TL	a	infer	3	-	Type	Desugar	1016448	0.416
+TL	a	infer	3	-	Type	Simplifier	14230432	5.162
+TL	a	infer	3	-	Type	Specialise	1748112	0.651
+TL	a	infer	3	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1748896	0.548
+TL	a	infer	3	-	Type	Simplifier	14448528	5.067
+TL	a	infer	3	-	Type	Simplifier	14241120	4.954
+TL	a	infer	3	-	Type	Simplifier	5758816	2.178
+TL	a	infer	3	-	Type	Float inwards	5104	0.003
+TL	a	infer	3	-	Type	Called arity analysis	5152	0.002
+TL	a	infer	3	-	Type	Simplifier	4436248	1.615
+TL	a	infer	3	-	Type	Demand analysis (including Boxity)	2226360	0.642
+TL	a	infer	3	-	Type	Constructed Product Result analysis	682160	0.166
+TL	a	infer	3	-	Type	Worker Wrapper binds	256192	0.085
+TL	a	infer	3	-	Type	Simplifier	6269904	2.483
+TL	a	infer	3	-	Type	Exitification transformation	5096	0.005
+TL	a	infer	3	-	Type	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1731424	0.506
+TL	a	infer	3	-	Type	Common sub-expression	5224	0.004
+TL	a	infer	3	-	Type	Float inwards	5104	0.002
+TL	a	infer	3	-	Type	Simplifier	10334344	4.267
+TL	a	infer	3	-	Type	Demand analysis	1998872	0.593
+TL	a	infer	3	-	Type	CoreTidy	1185712	0.739
+TL	a	infer	3	-	Type	LatePlugins	792	0.002
+TL	a	infer	3	-	Type	CorePrep	771568	0.244
+TL	a	infer	3	-	Type	CoreToStg	3057992	1.620
+TL	a	infer	3	-	Type	CodeGen	45794456	19.481
+TL	a	infer	3	-	Type	WriteIface	1115704	0.220
+TL	a	infer	3	-	Type	systool:as	77360	0.245
+TL	a	infer	3	-	non-module	initializing unit database	2368328	0.228
+TL	a	infer	3	-	non-module	Chasing dependencies	9553600	15.225
+TL	a	infer	3	-	non-module	systool:cc	145216	0.247
+TL	a	infer	3	-	non-module	systool:cc	121888	0.124
+TL	a	infer	3	-	non-module	systool:linker	391768	0.655
+TT	a	infer	3	cpp	1	0.004	0.003	0.001
+TT	a	infer	3	as	14	0.055	0.026	0.021
+TT	a	infer	3	link-cc	2	0.030	0.023	0.007
+TT	a	infer	3	ld	1	0.240	0.187	0.052

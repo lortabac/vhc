@@ -1,0 +1,138 @@
+I	a	hartel-genfft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-genfft	hc_version	9.14.1
+I	a	hartel-genfft	hc_opts	-O1
+I	a	hartel-genfft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-genfft	shape	ghc
+I	a	hartel-genfft	rts_way	-
+I	a	hartel-genfft	build_runs	3
+I	a	hartel-genfft	jobs	-
+I	a	hartel-genfft	build_affinity	0-3
+I	a	hartel-genfft	step0	yes
+I	a	hartel-genfft	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hartel-genfft	date	2026-11-26T06:35:30Z
+I	a	hartel-genfft	git	3479ab1
+I	a	hartel-genfft	host	x86_64, 4 cpus
+I	a	hartel-genfft	cpus_all	24
+TB	a	hartel-genfft	1	0.53	0.42	0.10	197808
+TL	a	hartel-genfft	1	-	Main	systool:hs-cpp	137808	0.193
+TL	a	hartel-genfft	1	-	Main	Parser	25443544	16.573
+TL	a	hartel-genfft	1	-	Main	ConsistencyCheck	12456	0.010
+TL	a	hartel-genfft	1	-	Main	Renamer/typechecker	89849360	58.514
+TL	a	hartel-genfft	1	-	Main	Desugar	7154408	4.416
+TL	a	hartel-genfft	1	-	Main	Simplifier	44707704	39.452
+TL	a	hartel-genfft	1	-	Main	Specialise	2240488	0.478
+TL	a	hartel-genfft	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3230632	1.711
+TL	a	hartel-genfft	1	-	Main	Simplifier	18795808	7.089
+TL	a	hartel-genfft	1	-	Main	Simplifier	21680112	7.996
+TL	a	hartel-genfft	1	-	Main	Simplifier	13383704	4.976
+TL	a	hartel-genfft	1	-	Main	Float inwards	5104	0.005
+TL	a	hartel-genfft	1	-	Main	Called arity analysis	5152	0.003
+TL	a	hartel-genfft	1	-	Main	Simplifier	10893440	3.181
+TL	a	hartel-genfft	1	-	Main	Demand analysis (including Boxity)	3275640	1.078
+TL	a	hartel-genfft	1	-	Main	Constructed Product Result analysis	919952	0.190
+TL	a	hartel-genfft	1	-	Main	Worker Wrapper binds	294864	0.102
+TL	a	hartel-genfft	1	-	Main	Simplifier	13373752	4.805
+TL	a	hartel-genfft	1	-	Main	Exitification transformation	5096	0.005
+TL	a	hartel-genfft	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2820744	0.779
+TL	a	hartel-genfft	1	-	Main	Common sub-expression	5224	0.004
+TL	a	hartel-genfft	1	-	Main	Float inwards	5104	0.002
+TL	a	hartel-genfft	1	-	Main	Simplifier	10729800	4.009
+TL	a	hartel-genfft	1	-	Main	Demand analysis	3125336	0.770
+TL	a	hartel-genfft	1	-	Main	CoreTidy	1515704	0.507
+TL	a	hartel-genfft	1	-	Main	LatePlugins	792	0.003
+TL	a	hartel-genfft	1	-	Main	CorePrep	1503112	0.418
+TL	a	hartel-genfft	1	-	Main	CoreToStg	5001472	2.278
+TL	a	hartel-genfft	1	-	Main	CodeGen	56760256	24.225
+TL	a	hartel-genfft	1	-	Main	WriteIface	1117904	0.119
+TL	a	hartel-genfft	1	-	Main	systool:as	80168	0.237
+TL	a	hartel-genfft	1	-	non-module	initializing unit database	2402128	0.217
+TL	a	hartel-genfft	1	-	non-module	Chasing dependencies	69128	2.465
+TL	a	hartel-genfft	1	-	non-module	systool:cc	145576	0.210
+TL	a	hartel-genfft	1	-	non-module	systool:cc	122256	0.246
+TL	a	hartel-genfft	1	-	non-module	systool:linker	314912	0.650
+TT	a	hartel-genfft	1	cpp	1	0.004	0.002	0.001
+TT	a	hartel-genfft	1	as	1	0.006	0.003	0.002
+TT	a	hartel-genfft	1	link-cc	2	0.029	0.019	0.009
+TT	a	hartel-genfft	1	ld	1	0.238	0.176	0.060
+TB	a	hartel-genfft	2	0.52	0.43	0.09	198052
+TL	a	hartel-genfft	2	-	Main	systool:hs-cpp	137808	0.197
+TL	a	hartel-genfft	2	-	Main	Parser	25443544	16.493
+TL	a	hartel-genfft	2	-	Main	ConsistencyCheck	12456	0.010
+TL	a	hartel-genfft	2	-	Main	Renamer/typechecker	89849472	58.678
+TL	a	hartel-genfft	2	-	Main	Desugar	7154408	4.405
+TL	a	hartel-genfft	2	-	Main	Simplifier	44707704	40.343
+TL	a	hartel-genfft	2	-	Main	Specialise	2240488	0.472
+TL	a	hartel-genfft	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3230632	1.702
+TL	a	hartel-genfft	2	-	Main	Simplifier	18795808	7.791
+TL	a	hartel-genfft	2	-	Main	Simplifier	21680112	7.012
+TL	a	hartel-genfft	2	-	Main	Simplifier	13383704	4.951
+TL	a	hartel-genfft	2	-	Main	Float inwards	5104	0.005
+TL	a	hartel-genfft	2	-	Main	Called arity analysis	5152	0.003
+TL	a	hartel-genfft	2	-	Main	Simplifier	10893440	4.101
+TL	a	hartel-genfft	2	-	Main	Demand analysis (including Boxity)	3275640	0.840
+TL	a	hartel-genfft	2	-	Main	Constructed Product Result analysis	919952	0.197
+TL	a	hartel-genfft	2	-	Main	Worker Wrapper binds	294864	0.097
+TL	a	hartel-genfft	2	-	Main	Simplifier	13373752	4.631
+TL	a	hartel-genfft	2	-	Main	Exitification transformation	5096	0.005
+TL	a	hartel-genfft	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2820744	0.788
+TL	a	hartel-genfft	2	-	Main	Common sub-expression	5224	0.004
+TL	a	hartel-genfft	2	-	Main	Float inwards	5104	0.002
+TL	a	hartel-genfft	2	-	Main	Simplifier	10729800	4.504
+TL	a	hartel-genfft	2	-	Main	Demand analysis	3125336	0.847
+TL	a	hartel-genfft	2	-	Main	CoreTidy	1515704	0.535
+TL	a	hartel-genfft	2	-	Main	LatePlugins	792	0.002
+TL	a	hartel-genfft	2	-	Main	CorePrep	1503112	0.447
+TL	a	hartel-genfft	2	-	Main	CoreToStg	5001472	2.522
+TL	a	hartel-genfft	2	-	Main	CodeGen	56760256	23.969
+TL	a	hartel-genfft	2	-	Main	WriteIface	1117904	0.141
+TL	a	hartel-genfft	2	-	Main	systool:as	80168	0.173
+TL	a	hartel-genfft	2	-	non-module	initializing unit database	2402128	0.223
+TL	a	hartel-genfft	2	-	non-module	Chasing dependencies	69128	2.489
+TL	a	hartel-genfft	2	-	non-module	systool:cc	145576	0.189
+TL	a	hartel-genfft	2	-	non-module	systool:cc	122256	0.225
+TL	a	hartel-genfft	2	-	non-module	systool:linker	314912	0.485
+TT	a	hartel-genfft	2	cpp	1	0.004	0.002	0.002
+TT	a	hartel-genfft	2	as	1	0.006	0.005	0.001
+TT	a	hartel-genfft	2	link-cc	2	0.028	0.021	0.007
+TT	a	hartel-genfft	2	ld	1	0.230	0.183	0.046
+TB	a	hartel-genfft	3	0.53	0.44	0.09	198880
+TL	a	hartel-genfft	3	-	Main	systool:hs-cpp	137808	0.185
+TL	a	hartel-genfft	3	-	Main	Parser	25443544	16.997
+TL	a	hartel-genfft	3	-	Main	ConsistencyCheck	12456	0.011
+TL	a	hartel-genfft	3	-	Main	Renamer/typechecker	89849168	62.098
+TL	a	hartel-genfft	3	-	Main	Desugar	7154408	3.101
+TL	a	hartel-genfft	3	-	Main	Simplifier	44707704	22.889
+TL	a	hartel-genfft	3	-	Main	Specialise	2240488	0.474
+TL	a	hartel-genfft	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3230632	1.624
+TL	a	hartel-genfft	3	-	Main	Simplifier	18795808	7.261
+TL	a	hartel-genfft	3	-	Main	Simplifier	21680112	6.529
+TL	a	hartel-genfft	3	-	Main	Simplifier	13383704	5.169
+TL	a	hartel-genfft	3	-	Main	Float inwards	5104	0.005
+TL	a	hartel-genfft	3	-	Main	Called arity analysis	5152	0.006
+TL	a	hartel-genfft	3	-	Main	Simplifier	10893440	3.436
+TL	a	hartel-genfft	3	-	Main	Demand analysis (including Boxity)	3275640	1.185
+TL	a	hartel-genfft	3	-	Main	Constructed Product Result analysis	919952	0.198
+TL	a	hartel-genfft	3	-	Main	Worker Wrapper binds	294864	0.097
+TL	a	hartel-genfft	3	-	Main	Simplifier	13373752	4.233
+TL	a	hartel-genfft	3	-	Main	Exitification transformation	5096	0.005
+TL	a	hartel-genfft	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2820744	1.101
+TL	a	hartel-genfft	3	-	Main	Common sub-expression	5224	0.004
+TL	a	hartel-genfft	3	-	Main	Float inwards	5104	0.002
+TL	a	hartel-genfft	3	-	Main	Simplifier	10729800	3.641
+TL	a	hartel-genfft	3	-	Main	Demand analysis	3125336	1.143
+TL	a	hartel-genfft	3	-	Main	CoreTidy	1515704	0.513
+TL	a	hartel-genfft	3	-	Main	LatePlugins	792	0.002
+TL	a	hartel-genfft	3	-	Main	CorePrep	1503112	1.555
+TL	a	hartel-genfft	3	-	Main	CoreToStg	5001472	2.174
+TL	a	hartel-genfft	3	-	Main	CodeGen	56760256	23.565
+TL	a	hartel-genfft	3	-	Main	WriteIface	1117904	0.158
+TL	a	hartel-genfft	3	-	Main	systool:as	80168	0.346
+TL	a	hartel-genfft	3	-	non-module	initializing unit database	2402128	0.226
+TL	a	hartel-genfft	3	-	non-module	Chasing dependencies	69128	2.421
+TL	a	hartel-genfft	3	-	non-module	systool:cc	145576	0.320
+TL	a	hartel-genfft	3	-	non-module	systool:cc	122256	0.215
+TL	a	hartel-genfft	3	-	non-module	systool:linker	314912	0.490
+TT	a	hartel-genfft	3	cpp	1	0.004	0.003	0.001
+TT	a	hartel-genfft	3	as	1	0.006	0.004	0.002
+TT	a	hartel-genfft	3	link-cc	2	0.030	0.024	0.006
+TT	a	hartel-genfft	3	ld	1	0.231	0.182	0.047

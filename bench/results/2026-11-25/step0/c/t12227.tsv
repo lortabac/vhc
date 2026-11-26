@@ -1,0 +1,138 @@
+I	c	t12227	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t12227	hc_version	9.14.1
+I	c	t12227	hc_opts	-O1
+I	c	t12227	prog_hc_opts	-O2 -hide-all-packages -package base
+I	c	t12227	shape	compile-only
+I	c	t12227	root	T12227.hs
+I	c	t12227	gen	no
+I	c	t12227	inputs_sha256	6202a1a664844af09c3f544a570ddd9c3951780f7256de010f9f2b892fbc2e20
+I	c	t12227	rts_way	-
+I	c	t12227	build_runs	3
+I	c	t12227	jobs	-
+I	c	t12227	build_affinity	0-3
+I	c	t12227	step0	yes
+I	c	t12227	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t12227	date	2026-11-26T07:34:06Z
+I	c	t12227	git	3479ab1
+I	c	t12227	host	x86_64, 4 cpus
+I	c	t12227	cpus_all	24
+TB	c	t12227	1	0.16	0.14	0.02	186044
+TL	c	t12227	1	-	T12227	Parser	4071992	1.364
+TL	c	t12227	1	-	T12227	ConsistencyCheck	11648	0.009
+TL	c	t12227	1	-	T12227	Renamer/typechecker	51410896	54.600
+TL	c	t12227	1	-	T12227	Desugar	4089632	2.546
+TL	c	t12227	1	-	T12227	Simplifier	28603288	12.410
+TL	c	t12227	1	-	T12227	Specialise	595704	0.113
+TL	c	t12227	1	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1239712	0.304
+TL	c	t12227	1	-	T12227	Simplifier	4020608	0.946
+TL	c	t12227	1	-	T12227	Simplifier	3756576	1.113
+TL	c	t12227	1	-	T12227	Simplifier	3756576	1.112
+TL	c	t12227	1	-	T12227	Float inwards	5104	0.003
+TL	c	t12227	1	-	T12227	Called arity analysis	5152	0.003
+TL	c	t12227	1	-	T12227	Simplifier	8462872	2.032
+TL	c	t12227	1	-	T12227	Demand analysis (including Boxity)	1234736	0.440
+TL	c	t12227	1	-	T12227	Constructed Product Result analysis	273680	0.122
+TL	c	t12227	1	-	T12227	Worker Wrapper binds	88728	0.044
+TL	c	t12227	1	-	T12227	Simplifier	3730992	1.119
+TL	c	t12227	1	-	T12227	Exitification transformation	5096	0.003
+TL	c	t12227	1	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1206824	0.254
+TL	c	t12227	1	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	1	-	T12227	Float inwards	5104	0.002
+TL	c	t12227	1	-	T12227	Simplifier	5258816	1.595
+TL	c	t12227	1	-	T12227	Liberate case	5112	0.003
+TL	c	t12227	1	-	T12227	Simplifier	3879552	1.149
+TL	c	t12227	1	-	T12227	SpecConstr	593872	0.099
+TL	c	t12227	1	-	T12227	Simplifier	3765248	1.167
+TL	c	t12227	1	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	1	-	T12227	Simplifier	4625768	1.009
+TL	c	t12227	1	-	T12227	Demand analysis	1285080	0.703
+TL	c	t12227	1	-	T12227	CoreTidy	2101016	0.636
+TL	c	t12227	1	-	T12227	LatePlugins	792	0.003
+TL	c	t12227	1	-	T12227	CorePrep	784848	0.201
+TL	c	t12227	1	-	T12227	CoreToStg	3159312	1.558
+TL	c	t12227	1	-	T12227	CodeGen	21580136	9.457
+TL	c	t12227	1	-	T12227	WriteIface	1115968	0.177
+TL	c	t12227	1	-	T12227	systool:as	81040	0.268
+TL	c	t12227	1	-	non-module	initializing unit database	2368320	0.229
+TL	c	t12227	1	-	non-module	Chasing dependencies	59192	12.382
+TT	c	t12227	1	as	1	0.004	0.004	0.000
+TB	c	t12227	2	0.16	0.13	0.02	186176
+TL	c	t12227	2	-	T12227	Parser	4071992	1.353
+TL	c	t12227	2	-	T12227	ConsistencyCheck	11648	0.009
+TL	c	t12227	2	-	T12227	Renamer/typechecker	51410920	53.660
+TL	c	t12227	2	-	T12227	Desugar	4089632	2.585
+TL	c	t12227	2	-	T12227	Simplifier	28603288	12.671
+TL	c	t12227	2	-	T12227	Specialise	595704	0.122
+TL	c	t12227	2	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1239712	0.310
+TL	c	t12227	2	-	T12227	Simplifier	4020608	1.363
+TL	c	t12227	2	-	T12227	Simplifier	3756576	0.836
+TL	c	t12227	2	-	T12227	Simplifier	3756576	1.098
+TL	c	t12227	2	-	T12227	Float inwards	5104	0.003
+TL	c	t12227	2	-	T12227	Called arity analysis	5152	0.003
+TL	c	t12227	2	-	T12227	Simplifier	8462872	2.164
+TL	c	t12227	2	-	T12227	Demand analysis (including Boxity)	1234736	0.673
+TL	c	t12227	2	-	T12227	Constructed Product Result analysis	273680	0.119
+TL	c	t12227	2	-	T12227	Worker Wrapper binds	88728	0.044
+TL	c	t12227	2	-	T12227	Simplifier	3730992	0.815
+TL	c	t12227	2	-	T12227	Exitification transformation	5096	0.003
+TL	c	t12227	2	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1206824	0.608
+TL	c	t12227	2	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	2	-	T12227	Float inwards	5104	0.002
+TL	c	t12227	2	-	T12227	Simplifier	5258816	1.450
+TL	c	t12227	2	-	T12227	Liberate case	5112	0.004
+TL	c	t12227	2	-	T12227	Simplifier	3879552	0.836
+TL	c	t12227	2	-	T12227	SpecConstr	593872	0.103
+TL	c	t12227	2	-	T12227	Simplifier	3765248	1.205
+TL	c	t12227	2	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	2	-	T12227	Simplifier	4625768	1.383
+TL	c	t12227	2	-	T12227	Demand analysis	1285080	0.438
+TL	c	t12227	2	-	T12227	CoreTidy	2101016	1.160
+TL	c	t12227	2	-	T12227	LatePlugins	792	0.002
+TL	c	t12227	2	-	T12227	CorePrep	784848	1.158
+TL	c	t12227	2	-	T12227	CoreToStg	3159312	0.694
+TL	c	t12227	2	-	T12227	CodeGen	21580136	10.377
+TL	c	t12227	2	-	T12227	WriteIface	1115968	0.180
+TL	c	t12227	2	-	T12227	systool:as	81040	0.243
+TL	c	t12227	2	-	non-module	initializing unit database	2368320	0.226
+TL	c	t12227	2	-	non-module	Chasing dependencies	59192	12.318
+TT	c	t12227	2	as	1	0.004	0.002	0.001
+TB	c	t12227	3	0.16	0.13	0.02	186440
+TL	c	t12227	3	-	T12227	Parser	4071992	1.326
+TL	c	t12227	3	-	T12227	ConsistencyCheck	11648	0.010
+TL	c	t12227	3	-	T12227	Renamer/typechecker	51411040	53.533
+TL	c	t12227	3	-	T12227	Desugar	4089632	2.515
+TL	c	t12227	3	-	T12227	Simplifier	28603288	12.827
+TL	c	t12227	3	-	T12227	Specialise	595704	0.119
+TL	c	t12227	3	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1239712	0.314
+TL	c	t12227	3	-	T12227	Simplifier	4020608	1.325
+TL	c	t12227	3	-	T12227	Simplifier	3756576	1.077
+TL	c	t12227	3	-	T12227	Simplifier	3756576	0.809
+TL	c	t12227	3	-	T12227	Float inwards	5104	0.003
+TL	c	t12227	3	-	T12227	Called arity analysis	5152	0.006
+TL	c	t12227	3	-	T12227	Simplifier	8462872	2.385
+TL	c	t12227	3	-	T12227	Demand analysis (including Boxity)	1234736	0.425
+TL	c	t12227	3	-	T12227	Constructed Product Result analysis	273680	0.119
+TL	c	t12227	3	-	T12227	Worker Wrapper binds	88728	0.038
+TL	c	t12227	3	-	T12227	Simplifier	3730992	1.141
+TL	c	t12227	3	-	T12227	Exitification transformation	5096	0.003
+TL	c	t12227	3	-	T12227	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1206824	0.248
+TL	c	t12227	3	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	3	-	T12227	Float inwards	5104	0.002
+TL	c	t12227	3	-	T12227	Simplifier	5258816	1.581
+TL	c	t12227	3	-	T12227	Liberate case	5112	0.003
+TL	c	t12227	3	-	T12227	Simplifier	3879552	0.878
+TL	c	t12227	3	-	T12227	SpecConstr	593872	0.410
+TL	c	t12227	3	-	T12227	Simplifier	3765248	0.874
+TL	c	t12227	3	-	T12227	Common sub-expression	5224	0.003
+TL	c	t12227	3	-	T12227	Simplifier	4625768	1.394
+TL	c	t12227	3	-	T12227	Demand analysis	1285080	0.447
+TL	c	t12227	3	-	T12227	CoreTidy	2101016	0.929
+TL	c	t12227	3	-	T12227	LatePlugins	792	0.002
+TL	c	t12227	3	-	T12227	CorePrep	784848	1.096
+TL	c	t12227	3	-	T12227	CoreToStg	3159312	0.697
+TL	c	t12227	3	-	T12227	CodeGen	21580136	10.213
+TL	c	t12227	3	-	T12227	WriteIface	1115968	0.175
+TL	c	t12227	3	-	T12227	systool:as	81040	0.272
+TL	c	t12227	3	-	non-module	initializing unit database	2368320	0.229
+TL	c	t12227	3	-	non-module	Chasing dependencies	59192	12.189
+TT	c	t12227	3	as	1	0.004	0.002	0.001

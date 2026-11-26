@@ -1,0 +1,135 @@
+I	a	boyer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	boyer	hc_version	9.14.1
+I	a	boyer	hc_opts	-O1
+I	a	boyer	prog_hc_opts	-hide-all-packages -package base
+I	a	boyer	shape	ghc
+I	a	boyer	rts_way	-
+I	a	boyer	build_runs	3
+I	a	boyer	jobs	-
+I	a	boyer	build_affinity	0-3
+I	a	boyer	step0	yes
+I	a	boyer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	boyer	date	2026-11-26T06:35:07Z
+I	a	boyer	git	3479ab1
+I	a	boyer	host	x86_64, 4 cpus
+I	a	boyer	cpus_all	24
+TB	a	boyer	1	0.58	0.49	0.09	207072
+TL	a	boyer	1	-	Main	systool:unlit	75920	0.222
+TL	a	boyer	1	-	Main	Parser	10051544	2.849
+TL	a	boyer	1	-	Main	ConsistencyCheck	7456	0.011
+TL	a	boyer	1	-	Main	Renamer/typechecker	42719304	48.901
+TL	a	boyer	1	-	Main	Desugar	4346288	3.393
+TL	a	boyer	1	-	Main	Simplifier	45009672	22.186
+TL	a	boyer	1	-	Main	Specialise	2460896	1.005
+TL	a	boyer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8581768	3.290
+TL	a	boyer	1	-	Main	Simplifier	50493840	38.173
+TL	a	boyer	1	-	Main	Simplifier	65061904	18.936
+TL	a	boyer	1	-	Main	Simplifier	54550416	18.252
+TL	a	boyer	1	-	Main	Float inwards	5104	0.006
+TL	a	boyer	1	-	Main	Called arity analysis	5152	0.003
+TL	a	boyer	1	-	Main	Simplifier	43645400	14.713
+TL	a	boyer	1	-	Main	Demand analysis (including Boxity)	7388016	1.804
+TL	a	boyer	1	-	Main	Constructed Product Result analysis	1264200	0.397
+TL	a	boyer	1	-	Main	Worker Wrapper binds	634672	1.140
+TL	a	boyer	1	-	Main	Simplifier	54766568	16.786
+TL	a	boyer	1	-	Main	Exitification transformation	5096	0.008
+TL	a	boyer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5967384	2.829
+TL	a	boyer	1	-	Main	Common sub-expression	5224	0.006
+TL	a	boyer	1	-	Main	Float inwards	5104	0.003
+TL	a	boyer	1	-	Main	Simplifier	47815264	16.052
+TL	a	boyer	1	-	Main	Demand analysis	5737464	1.362
+TL	a	boyer	1	-	Main	CoreTidy	5541472	2.667
+TL	a	boyer	1	-	Main	LatePlugins	792	0.002
+TL	a	boyer	1	-	Main	CorePrep	2938576	0.660
+TL	a	boyer	1	-	Main	CoreToStg	8855160	4.802
+TL	a	boyer	1	-	Main	CodeGen	67493272	23.619
+TL	a	boyer	1	-	Main	WriteIface	1115696	0.133
+TL	a	boyer	1	-	Main	systool:as	79672	0.198
+TL	a	boyer	1	-	non-module	initializing unit database	2368328	0.211
+TL	a	boyer	1	-	non-module	Chasing dependencies	55120	12.638
+TL	a	boyer	1	-	non-module	systool:cc	145584	0.186
+TL	a	boyer	1	-	non-module	systool:cc	122256	0.150
+TL	a	boyer	1	-	non-module	systool:linker	283664	0.503
+TT	a	boyer	1	as	1	0.006	0.004	0.001
+TT	a	boyer	1	link-cc	2	0.030	0.023	0.006
+TT	a	boyer	1	ld	1	0.237	0.190	0.046
+TB	a	boyer	2	0.58	0.48	0.09	206896
+TL	a	boyer	2	-	Main	systool:unlit	75920	0.211
+TL	a	boyer	2	-	Main	Parser	10051544	2.970
+TL	a	boyer	2	-	Main	ConsistencyCheck	7456	0.011
+TL	a	boyer	2	-	Main	Renamer/typechecker	42719304	48.217
+TL	a	boyer	2	-	Main	Desugar	4346288	3.365
+TL	a	boyer	2	-	Main	Simplifier	45009672	21.683
+TL	a	boyer	2	-	Main	Specialise	2460896	0.964
+TL	a	boyer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8581768	3.189
+TL	a	boyer	2	-	Main	Simplifier	50493840	37.784
+TL	a	boyer	2	-	Main	Simplifier	65061904	19.582
+TL	a	boyer	2	-	Main	Simplifier	54583184	16.653
+TL	a	boyer	2	-	Main	Float inwards	5104	0.007
+TL	a	boyer	2	-	Main	Called arity analysis	5152	0.003
+TL	a	boyer	2	-	Main	Simplifier	43645400	12.685
+TL	a	boyer	2	-	Main	Demand analysis (including Boxity)	7388016	2.756
+TL	a	boyer	2	-	Main	Constructed Product Result analysis	1264200	0.303
+TL	a	boyer	2	-	Main	Worker Wrapper binds	634672	0.154
+TL	a	boyer	2	-	Main	Simplifier	54766568	16.714
+TL	a	boyer	2	-	Main	Exitification transformation	5096	0.008
+TL	a	boyer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5967384	1.045
+TL	a	boyer	2	-	Main	Common sub-expression	5224	0.004
+TL	a	boyer	2	-	Main	Float inwards	5104	0.002
+TL	a	boyer	2	-	Main	Simplifier	47815264	14.860
+TL	a	boyer	2	-	Main	Demand analysis	5737464	1.237
+TL	a	boyer	2	-	Main	CoreTidy	5541472	2.058
+TL	a	boyer	2	-	Main	LatePlugins	792	0.002
+TL	a	boyer	2	-	Main	CorePrep	2938576	0.575
+TL	a	boyer	2	-	Main	CoreToStg	8855160	3.842
+TL	a	boyer	2	-	Main	CodeGen	67493272	23.061
+TL	a	boyer	2	-	Main	WriteIface	1115696	0.132
+TL	a	boyer	2	-	Main	systool:as	79672	0.221
+TL	a	boyer	2	-	non-module	initializing unit database	2368328	0.209
+TL	a	boyer	2	-	non-module	Chasing dependencies	55120	12.641
+TL	a	boyer	2	-	non-module	systool:cc	145584	0.340
+TL	a	boyer	2	-	non-module	systool:cc	122256	0.207
+TL	a	boyer	2	-	non-module	systool:linker	283664	0.541
+TT	a	boyer	2	as	1	0.006	0.002	0.004
+TT	a	boyer	2	link-cc	2	0.030	0.024	0.005
+TT	a	boyer	2	ld	1	0.240	0.186	0.053
+TB	a	boyer	3	0.58	0.48	0.09	207028
+TL	a	boyer	3	-	Main	systool:unlit	75920	0.162
+TL	a	boyer	3	-	Main	Parser	10051544	2.826
+TL	a	boyer	3	-	Main	ConsistencyCheck	7456	0.011
+TL	a	boyer	3	-	Main	Renamer/typechecker	42719304	50.520
+TL	a	boyer	3	-	Main	Desugar	4346288	4.721
+TL	a	boyer	3	-	Main	Simplifier	45009672	22.674
+TL	a	boyer	3	-	Main	Specialise	2460896	0.966
+TL	a	boyer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8581768	3.206
+TL	a	boyer	3	-	Main	Simplifier	50493840	37.682
+TL	a	boyer	3	-	Main	Simplifier	65061904	18.683
+TL	a	boyer	3	-	Main	Simplifier	54583184	17.276
+TL	a	boyer	3	-	Main	Float inwards	5104	0.006
+TL	a	boyer	3	-	Main	Called arity analysis	5152	0.003
+TL	a	boyer	3	-	Main	Simplifier	43645400	14.523
+TL	a	boyer	3	-	Main	Demand analysis (including Boxity)	7388016	1.744
+TL	a	boyer	3	-	Main	Constructed Product Result analysis	1264200	0.401
+TL	a	boyer	3	-	Main	Worker Wrapper binds	634672	1.117
+TL	a	boyer	3	-	Main	Simplifier	54766568	16.636
+TL	a	boyer	3	-	Main	Exitification transformation	5096	0.007
+TL	a	boyer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5967384	2.798
+TL	a	boyer	3	-	Main	Common sub-expression	5224	0.005
+TL	a	boyer	3	-	Main	Float inwards	5104	0.002
+TL	a	boyer	3	-	Main	Simplifier	47815264	14.673
+TL	a	boyer	3	-	Main	Demand analysis	5737464	1.340
+TL	a	boyer	3	-	Main	CoreTidy	5541472	2.317
+TL	a	boyer	3	-	Main	LatePlugins	792	0.002
+TL	a	boyer	3	-	Main	CorePrep	2938576	0.638
+TL	a	boyer	3	-	Main	CoreToStg	8855160	4.709
+TL	a	boyer	3	-	Main	CodeGen	67493272	23.537
+TL	a	boyer	3	-	Main	WriteIface	1115696	0.127
+TL	a	boyer	3	-	Main	systool:as	79672	0.250
+TL	a	boyer	3	-	non-module	initializing unit database	2368328	0.220
+TL	a	boyer	3	-	non-module	Chasing dependencies	55120	11.956
+TL	a	boyer	3	-	non-module	systool:cc	145584	0.199
+TL	a	boyer	3	-	non-module	systool:cc	122256	0.118
+TL	a	boyer	3	-	non-module	systool:linker	283664	0.529
+TT	a	boyer	3	as	1	0.006	0.004	0.001
+TT	a	boyer	3	link-cc	2	0.032	0.022	0.009
+TT	a	boyer	3	ld	1	0.231	0.181	0.048

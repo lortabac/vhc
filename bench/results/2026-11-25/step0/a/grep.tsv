@@ -1,0 +1,321 @@
+I	a	grep	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	grep	hc_version	9.14.1
+I	a	grep	hc_opts	-O1
+I	a	grep	prog_hc_opts	-hide-all-packages -package base
+I	a	grep	shape	ghc
+I	a	grep	rts_way	-
+I	a	grep	build_runs	3
+I	a	grep	jobs	-
+I	a	grep	build_affinity	0-3
+I	a	grep	step0	yes
+I	a	grep	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	grep	date	2026-11-26T06:35:26Z
+I	a	grep	git	3479ab1
+I	a	grep	host	x86_64, 4 cpus
+I	a	grep	cpus_all	24
+TB	a	grep	1	0.59	0.49	0.10	208592
+TL	a	grep	1	-	Main	systool:unlit	75920	0.184
+TL	a	grep	1	-	Main	Parser	3724904	16.588
+TL	a	grep	1	-	Main	ConsistencyCheck	11552	0.022
+TL	a	grep	1	-	Main	Renamer/typechecker	24087832	15.877
+TL	a	grep	1	-	Main	Desugar	2401896	1.959
+TL	a	grep	1	-	Main	Simplifier	68600552	52.116
+TL	a	grep	1	-	Main	Specialise	4718080	1.096
+TL	a	grep	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4106200	1.233
+TL	a	grep	1	-	Main	Simplifier	25281808	10.160
+TL	a	grep	1	-	Main	Simplifier	22382288	7.521
+TL	a	grep	1	-	Main	Simplifier	21979616	7.170
+TL	a	grep	1	-	Main	Float inwards	5104	0.021
+TL	a	grep	1	-	Main	Called arity analysis	5152	0.003
+TL	a	grep	1	-	Main	Simplifier	13350736	3.931
+TL	a	grep	1	-	Main	Demand analysis (including Boxity)	3998568	1.631
+TL	a	grep	1	-	Main	Constructed Product Result analysis	1017736	0.295
+TL	a	grep	1	-	Main	Worker Wrapper binds	417848	1.185
+TL	a	grep	1	-	Main	Simplifier	11018976	4.304
+TL	a	grep	1	-	Main	Exitification transformation	5096	0.005
+TL	a	grep	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3640104	1.064
+TL	a	grep	1	-	Main	Common sub-expression	5224	0.003
+TL	a	grep	1	-	Main	Float inwards	5104	0.004
+TL	a	grep	1	-	Main	Simplifier	13817968	5.945
+TL	a	grep	1	-	Main	Demand analysis	3457504	1.063
+TL	a	grep	1	-	Main	CoreTidy	2624616	0.978
+TL	a	grep	1	-	Main	LatePlugins	792	0.002
+TL	a	grep	1	-	Main	CorePrep	1485056	0.466
+TL	a	grep	1	-	Main	CoreToStg	5885792	3.895
+TL	a	grep	1	-	Main	CodeGen	91359240	37.797
+TL	a	grep	1	-	Main	WriteIface	1115448	0.134
+TL	a	grep	1	-	Main	systool:as	77304	0.230
+TL	a	grep	1	-	NofibUtils	systool:hs-cpp	136384	0.126
+TL	a	grep	1	-	NofibUtils	Parser	1051096	0.266
+TL	a	grep	1	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	grep	1	-	NofibUtils	Renamer/typechecker	16454112	17.808
+TL	a	grep	1	-	NofibUtils	Desugar	216640	1.588
+TL	a	grep	1	-	NofibUtils	Simplifier	5778288	2.866
+TL	a	grep	1	-	NofibUtils	Specialise	89296	0.043
+TL	a	grep	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.062
+TL	a	grep	1	-	NofibUtils	Simplifier	287176	0.110
+TL	a	grep	1	-	NofibUtils	Simplifier	283936	0.075
+TL	a	grep	1	-	NofibUtils	Simplifier	885696	0.289
+TL	a	grep	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	grep	1	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	grep	1	-	NofibUtils	Simplifier	305144	0.140
+TL	a	grep	1	-	NofibUtils	Demand analysis (including Boxity)	90800	0.086
+TL	a	grep	1	-	NofibUtils	Constructed Product Result analysis	26288	0.020
+TL	a	grep	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	grep	1	-	NofibUtils	Simplifier	556384	0.932
+TL	a	grep	1	-	NofibUtils	Exitification transformation	5096	0.006
+TL	a	grep	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.052
+TL	a	grep	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	grep	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	grep	1	-	NofibUtils	Simplifier	274208	0.133
+TL	a	grep	1	-	NofibUtils	Demand analysis	83384	0.057
+TL	a	grep	1	-	NofibUtils	CoreTidy	64608	0.057
+TL	a	grep	1	-	NofibUtils	LatePlugins	792	0.001
+TL	a	grep	1	-	NofibUtils	CorePrep	38456	0.047
+TL	a	grep	1	-	NofibUtils	CoreToStg	125512	0.117
+TL	a	grep	1	-	NofibUtils	CodeGen	2047376	1.416
+TL	a	grep	1	-	NofibUtils	WriteIface	1115592	0.102
+TL	a	grep	1	-	NofibUtils	systool:as	79984	0.144
+TL	a	grep	1	-	Parsers	Parser	2130688	0.472
+TL	a	grep	1	-	Parsers	ConsistencyCheck	4600	0.004
+TL	a	grep	1	-	Parsers	Renamer/typechecker	5779672	4.115
+TL	a	grep	1	-	Parsers	Desugar	708760	0.326
+TL	a	grep	1	-	Parsers	Simplifier	9412336	3.296
+TL	a	grep	1	-	Parsers	Specialise	1461536	0.413
+TL	a	grep	1	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1434944	0.385
+TL	a	grep	1	-	Parsers	Simplifier	2086768	0.529
+TL	a	grep	1	-	Parsers	Simplifier	6455376	2.256
+TL	a	grep	1	-	Parsers	Simplifier	3731376	1.258
+TL	a	grep	1	-	Parsers	Float inwards	5104	0.003
+TL	a	grep	1	-	Parsers	Called arity analysis	5152	0.003
+TL	a	grep	1	-	Parsers	Simplifier	1549432	0.466
+TL	a	grep	1	-	Parsers	Demand analysis (including Boxity)	642304	0.224
+TL	a	grep	1	-	Parsers	Constructed Product Result analysis	168768	0.068
+TL	a	grep	1	-	Parsers	Worker Wrapper binds	210136	0.179
+TL	a	grep	1	-	Parsers	Simplifier	1043176	0.353
+TL	a	grep	1	-	Parsers	Exitification transformation	5096	0.003
+TL	a	grep	1	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1184736	0.314
+TL	a	grep	1	-	Parsers	Common sub-expression	5224	0.003
+TL	a	grep	1	-	Parsers	Float inwards	5104	0.002
+TL	a	grep	1	-	Parsers	Simplifier	2647312	1.065
+TL	a	grep	1	-	Parsers	Demand analysis	646080	0.206
+TL	a	grep	1	-	Parsers	CoreTidy	595056	0.243
+TL	a	grep	1	-	Parsers	LatePlugins	792	0.002
+TL	a	grep	1	-	Parsers	CorePrep	322704	0.120
+TL	a	grep	1	-	Parsers	CoreToStg	1126808	0.815
+TL	a	grep	1	-	Parsers	CodeGen	19620448	9.039
+TL	a	grep	1	-	Parsers	WriteIface	1115528	0.129
+TL	a	grep	1	-	Parsers	systool:as	77504	0.193
+TL	a	grep	1	-	non-module	initializing unit database	2368328	0.208
+TL	a	grep	1	-	non-module	Chasing dependencies	3816296	13.694
+TL	a	grep	1	-	non-module	systool:cc	145984	0.332
+TL	a	grep	1	-	non-module	systool:cc	122656	0.215
+TL	a	grep	1	-	non-module	systool:linker	300232	0.662
+TT	a	grep	1	cpp	1	0.003	0.002	0.001
+TT	a	grep	1	as	3	0.014	0.010	0.002
+TT	a	grep	1	link-cc	2	0.031	0.020	0.010
+TT	a	grep	1	ld	1	0.237	0.183	0.052
+TB	a	grep	2	0.60	0.47	0.12	208956
+TL	a	grep	2	-	Main	systool:unlit	75920	0.184
+TL	a	grep	2	-	Main	Parser	3724904	16.679
+TL	a	grep	2	-	Main	ConsistencyCheck	11552	0.010
+TL	a	grep	2	-	Main	Renamer/typechecker	24087952	15.316
+TL	a	grep	2	-	Main	Desugar	2401896	1.927
+TL	a	grep	2	-	Main	Simplifier	68600552	51.138
+TL	a	grep	2	-	Main	Specialise	4718080	1.144
+TL	a	grep	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4106200	1.297
+TL	a	grep	2	-	Main	Simplifier	25281808	10.320
+TL	a	grep	2	-	Main	Simplifier	22382288	7.615
+TL	a	grep	2	-	Main	Simplifier	21979616	7.335
+TL	a	grep	2	-	Main	Float inwards	5104	0.019
+TL	a	grep	2	-	Main	Called arity analysis	5152	0.003
+TL	a	grep	2	-	Main	Simplifier	13350736	4.220
+TL	a	grep	2	-	Main	Demand analysis (including Boxity)	3998568	1.678
+TL	a	grep	2	-	Main	Constructed Product Result analysis	1017736	0.303
+TL	a	grep	2	-	Main	Worker Wrapper binds	417848	0.931
+TL	a	grep	2	-	Main	Simplifier	11018976	3.697
+TL	a	grep	2	-	Main	Exitification transformation	5096	0.009
+TL	a	grep	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3640104	1.177
+TL	a	grep	2	-	Main	Common sub-expression	5224	0.004
+TL	a	grep	2	-	Main	Float inwards	5104	0.002
+TL	a	grep	2	-	Main	Simplifier	13817968	6.610
+TL	a	grep	2	-	Main	Demand analysis	3457504	1.074
+TL	a	grep	2	-	Main	CoreTidy	2624616	0.964
+TL	a	grep	2	-	Main	LatePlugins	792	0.002
+TL	a	grep	2	-	Main	CorePrep	1485056	0.452
+TL	a	grep	2	-	Main	CoreToStg	5885792	4.443
+TL	a	grep	2	-	Main	CodeGen	91359240	37.769
+TL	a	grep	2	-	Main	WriteIface	1115448	0.146
+TL	a	grep	2	-	Main	systool:as	77304	0.240
+TL	a	grep	2	-	NofibUtils	systool:hs-cpp	136384	0.146
+TL	a	grep	2	-	NofibUtils	Parser	1051096	0.263
+TL	a	grep	2	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	grep	2	-	NofibUtils	Renamer/typechecker	16454216	18.200
+TL	a	grep	2	-	NofibUtils	Desugar	216640	1.612
+TL	a	grep	2	-	NofibUtils	Simplifier	5778288	3.605
+TL	a	grep	2	-	NofibUtils	Specialise	89296	0.053
+TL	a	grep	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.074
+TL	a	grep	2	-	NofibUtils	Simplifier	287176	0.140
+TL	a	grep	2	-	NofibUtils	Simplifier	283936	0.107
+TL	a	grep	2	-	NofibUtils	Simplifier	885696	0.309
+TL	a	grep	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	grep	2	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	grep	2	-	NofibUtils	Simplifier	305144	0.135
+TL	a	grep	2	-	NofibUtils	Demand analysis (including Boxity)	90800	0.089
+TL	a	grep	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	grep	2	-	NofibUtils	Worker Wrapper binds	18096	0.020
+TL	a	grep	2	-	NofibUtils	Simplifier	556384	1.137
+TL	a	grep	2	-	NofibUtils	Exitification transformation	5096	0.007
+TL	a	grep	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.058
+TL	a	grep	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	grep	2	-	NofibUtils	Float inwards	5104	0.002
+TL	a	grep	2	-	NofibUtils	Simplifier	274208	0.137
+TL	a	grep	2	-	NofibUtils	Demand analysis	83384	0.058
+TL	a	grep	2	-	NofibUtils	CoreTidy	64608	0.062
+TL	a	grep	2	-	NofibUtils	LatePlugins	792	0.001
+TL	a	grep	2	-	NofibUtils	CorePrep	38456	0.047
+TL	a	grep	2	-	NofibUtils	CoreToStg	125512	0.122
+TL	a	grep	2	-	NofibUtils	CodeGen	2047376	1.419
+TL	a	grep	2	-	NofibUtils	WriteIface	1115592	0.102
+TL	a	grep	2	-	NofibUtils	systool:as	79984	0.149
+TL	a	grep	2	-	Parsers	Parser	2130688	0.489
+TL	a	grep	2	-	Parsers	ConsistencyCheck	4600	0.004
+TL	a	grep	2	-	Parsers	Renamer/typechecker	5777904	3.709
+TL	a	grep	2	-	Parsers	Desugar	708760	0.326
+TL	a	grep	2	-	Parsers	Simplifier	9412336	3.100
+TL	a	grep	2	-	Parsers	Specialise	1461536	0.412
+TL	a	grep	2	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1434944	0.390
+TL	a	grep	2	-	Parsers	Simplifier	2086768	0.515
+TL	a	grep	2	-	Parsers	Simplifier	6455376	2.284
+TL	a	grep	2	-	Parsers	Simplifier	3731376	1.283
+TL	a	grep	2	-	Parsers	Float inwards	5104	0.003
+TL	a	grep	2	-	Parsers	Called arity analysis	5152	0.002
+TL	a	grep	2	-	Parsers	Simplifier	1549432	0.484
+TL	a	grep	2	-	Parsers	Demand analysis (including Boxity)	642304	0.227
+TL	a	grep	2	-	Parsers	Constructed Product Result analysis	168768	0.070
+TL	a	grep	2	-	Parsers	Worker Wrapper binds	210136	0.183
+TL	a	grep	2	-	Parsers	Simplifier	1043176	0.373
+TL	a	grep	2	-	Parsers	Exitification transformation	5096	0.004
+TL	a	grep	2	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1184736	0.389
+TL	a	grep	2	-	Parsers	Common sub-expression	5224	0.004
+TL	a	grep	2	-	Parsers	Float inwards	5104	0.002
+TL	a	grep	2	-	Parsers	Simplifier	2647312	1.204
+TL	a	grep	2	-	Parsers	Demand analysis	646080	0.224
+TL	a	grep	2	-	Parsers	CoreTidy	595056	0.269
+TL	a	grep	2	-	Parsers	LatePlugins	792	0.002
+TL	a	grep	2	-	Parsers	CorePrep	322704	0.119
+TL	a	grep	2	-	Parsers	CoreToStg	1126808	0.855
+TL	a	grep	2	-	Parsers	CodeGen	19620448	9.190
+TL	a	grep	2	-	Parsers	WriteIface	1115528	0.102
+TL	a	grep	2	-	Parsers	systool:as	77504	0.181
+TL	a	grep	2	-	non-module	initializing unit database	2368328	0.214
+TL	a	grep	2	-	non-module	Chasing dependencies	3816272	14.215
+TL	a	grep	2	-	non-module	systool:cc	145984	0.329
+TL	a	grep	2	-	non-module	systool:cc	122656	0.212
+TL	a	grep	2	-	non-module	systool:linker	300232	0.530
+TT	a	grep	2	cpp	1	0.004	0.002	0.001
+TT	a	grep	2	as	3	0.013	0.006	0.005
+TT	a	grep	2	link-cc	2	0.030	0.019	0.010
+TT	a	grep	2	ld	1	0.240	0.180	0.059
+TB	a	grep	3	0.59	0.47	0.11	208548
+TL	a	grep	3	-	Main	systool:unlit	75920	0.197
+TL	a	grep	3	-	Main	Parser	3724904	16.921
+TL	a	grep	3	-	Main	ConsistencyCheck	11552	0.009
+TL	a	grep	3	-	Main	Renamer/typechecker	24087816	15.154
+TL	a	grep	3	-	Main	Desugar	2401896	1.923
+TL	a	grep	3	-	Main	Simplifier	68600552	53.095
+TL	a	grep	3	-	Main	Specialise	4718080	1.105
+TL	a	grep	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4106200	1.254
+TL	a	grep	3	-	Main	Simplifier	25281808	10.149
+TL	a	grep	3	-	Main	Simplifier	22382288	8.183
+TL	a	grep	3	-	Main	Simplifier	21979616	7.195
+TL	a	grep	3	-	Main	Float inwards	5104	0.020
+TL	a	grep	3	-	Main	Called arity analysis	5152	0.003
+TL	a	grep	3	-	Main	Simplifier	13350736	3.948
+TL	a	grep	3	-	Main	Demand analysis (including Boxity)	3998568	1.618
+TL	a	grep	3	-	Main	Constructed Product Result analysis	1017736	1.043
+TL	a	grep	3	-	Main	Worker Wrapper binds	417848	0.118
+TL	a	grep	3	-	Main	Simplifier	11018976	3.378
+TL	a	grep	3	-	Main	Exitification transformation	5096	0.005
+TL	a	grep	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3640104	1.058
+TL	a	grep	3	-	Main	Common sub-expression	5224	0.003
+TL	a	grep	3	-	Main	Float inwards	5104	0.002
+TL	a	grep	3	-	Main	Simplifier	13817968	5.779
+TL	a	grep	3	-	Main	Demand analysis	3457504	1.049
+TL	a	grep	3	-	Main	CoreTidy	2624616	0.973
+TL	a	grep	3	-	Main	LatePlugins	792	0.002
+TL	a	grep	3	-	Main	CorePrep	1485056	0.480
+TL	a	grep	3	-	Main	CoreToStg	5885792	3.888
+TL	a	grep	3	-	Main	CodeGen	91359240	37.708
+TL	a	grep	3	-	Main	WriteIface	1115448	0.141
+TL	a	grep	3	-	Main	systool:as	77304	0.222
+TL	a	grep	3	-	NofibUtils	systool:hs-cpp	136384	0.116
+TL	a	grep	3	-	NofibUtils	Parser	1051096	0.264
+TL	a	grep	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	grep	3	-	NofibUtils	Renamer/typechecker	16454112	18.254
+TL	a	grep	3	-	NofibUtils	Desugar	216640	1.607
+TL	a	grep	3	-	NofibUtils	Simplifier	5778288	2.956
+TL	a	grep	3	-	NofibUtils	Specialise	89296	0.044
+TL	a	grep	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.062
+TL	a	grep	3	-	NofibUtils	Simplifier	287176	0.112
+TL	a	grep	3	-	NofibUtils	Simplifier	283936	0.076
+TL	a	grep	3	-	NofibUtils	Simplifier	885696	0.306
+TL	a	grep	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	grep	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	grep	3	-	NofibUtils	Simplifier	305144	0.136
+TL	a	grep	3	-	NofibUtils	Demand analysis (including Boxity)	90800	0.088
+TL	a	grep	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	grep	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	grep	3	-	NofibUtils	Simplifier	556384	0.983
+TL	a	grep	3	-	NofibUtils	Exitification transformation	5096	0.007
+TL	a	grep	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.059
+TL	a	grep	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	grep	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	grep	3	-	NofibUtils	Simplifier	274208	0.135
+TL	a	grep	3	-	NofibUtils	Demand analysis	83384	0.059
+TL	a	grep	3	-	NofibUtils	CoreTidy	64608	0.060
+TL	a	grep	3	-	NofibUtils	LatePlugins	792	0.002
+TL	a	grep	3	-	NofibUtils	CorePrep	38456	0.048
+TL	a	grep	3	-	NofibUtils	CoreToStg	125512	0.125
+TL	a	grep	3	-	NofibUtils	CodeGen	2047376	1.436
+TL	a	grep	3	-	NofibUtils	WriteIface	1115592	0.104
+TL	a	grep	3	-	NofibUtils	systool:as	79984	0.201
+TL	a	grep	3	-	Parsers	Parser	2130688	0.489
+TL	a	grep	3	-	Parsers	ConsistencyCheck	4600	0.004
+TL	a	grep	3	-	Parsers	Renamer/typechecker	5779672	3.710
+TL	a	grep	3	-	Parsers	Desugar	708760	0.325
+TL	a	grep	3	-	Parsers	Simplifier	9412336	3.151
+TL	a	grep	3	-	Parsers	Specialise	1461536	0.425
+TL	a	grep	3	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1434944	0.388
+TL	a	grep	3	-	Parsers	Simplifier	2086768	0.506
+TL	a	grep	3	-	Parsers	Simplifier	6455376	2.288
+TL	a	grep	3	-	Parsers	Simplifier	3731376	1.279
+TL	a	grep	3	-	Parsers	Float inwards	5104	0.003
+TL	a	grep	3	-	Parsers	Called arity analysis	5152	0.005
+TL	a	grep	3	-	Parsers	Simplifier	1549432	0.478
+TL	a	grep	3	-	Parsers	Demand analysis (including Boxity)	642304	0.227
+TL	a	grep	3	-	Parsers	Constructed Product Result analysis	168768	0.070
+TL	a	grep	3	-	Parsers	Worker Wrapper binds	210136	0.180
+TL	a	grep	3	-	Parsers	Simplifier	1043176	0.364
+TL	a	grep	3	-	Parsers	Exitification transformation	5096	0.003
+TL	a	grep	3	-	Parsers	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1184736	0.319
+TL	a	grep	3	-	Parsers	Common sub-expression	5224	0.003
+TL	a	grep	3	-	Parsers	Float inwards	5104	0.001
+TL	a	grep	3	-	Parsers	Simplifier	2647312	1.079
+TL	a	grep	3	-	Parsers	Demand analysis	646080	0.208
+TL	a	grep	3	-	Parsers	CoreTidy	595056	0.250
+TL	a	grep	3	-	Parsers	LatePlugins	792	0.002
+TL	a	grep	3	-	Parsers	CorePrep	322704	0.119
+TL	a	grep	3	-	Parsers	CoreToStg	1126808	0.815
+TL	a	grep	3	-	Parsers	CodeGen	19620448	9.187
+TL	a	grep	3	-	Parsers	WriteIface	1115528	0.119
+TL	a	grep	3	-	Parsers	systool:as	77504	0.158
+TL	a	grep	3	-	non-module	initializing unit database	2368328	0.231
+TL	a	grep	3	-	non-module	Chasing dependencies	3814800	13.648
+TL	a	grep	3	-	non-module	systool:cc	145984	0.322
+TL	a	grep	3	-	non-module	systool:cc	122656	0.221
+TL	a	grep	3	-	non-module	systool:linker	300232	0.516
+TT	a	grep	3	cpp	1	0.003	0.002	0.001
+TT	a	grep	3	as	3	0.013	0.006	0.007
+TT	a	grep	3	link-cc	2	0.030	0.020	0.010
+TT	a	grep	3	ld	1	0.235	0.182	0.052

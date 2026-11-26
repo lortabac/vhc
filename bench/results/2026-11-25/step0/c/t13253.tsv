@@ -1,0 +1,126 @@
+I	c	t13253	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t13253	hc_version	9.14.1
+I	c	t13253	hc_opts	-O1
+I	c	t13253	prog_hc_opts	-O -hide-all-packages -package base -package transformers -package bytestring
+I	c	t13253	shape	compile-only
+I	c	t13253	root	T13253.hs
+I	c	t13253	gen	no
+I	c	t13253	inputs_sha256	d3832e2096c206108cad4e1fdb5ec28051c87d0e905f5e12b086326fbfa157f3
+I	c	t13253	rts_way	-
+I	c	t13253	build_runs	3
+I	c	t13253	jobs	-
+I	c	t13253	build_affinity	0-3
+I	c	t13253	step0	yes
+I	c	t13253	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t13253	date	2026-11-26T07:34:07Z
+I	c	t13253	git	3479ab1
+I	c	t13253	host	x86_64, 4 cpus
+I	c	t13253	cpus_all	24
+TB	c	t13253	1	0.27	0.23	0.03	220344
+TL	c	t13253	1	-	T13253	systool:hs-cpp	151512	0.197
+TL	c	t13253	1	-	T13253	Parser	3084224	0.617
+TL	c	t13253	1	-	T13253	ConsistencyCheck	35974144	43.914
+TL	c	t13253	1	-	T13253	Renamer/typechecker	81015616	74.282
+TL	c	t13253	1	-	T13253	Desugar	1934704	0.834
+TL	c	t13253	1	-	T13253	Simplifier	25216384	10.813
+TL	c	t13253	1	-	T13253	Specialise	2114272	0.569
+TL	c	t13253	1	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4528640	1.729
+TL	c	t13253	1	-	T13253	Simplifier	30098072	12.075
+TL	c	t13253	1	-	T13253	Simplifier	21541568	8.754
+TL	c	t13253	1	-	T13253	Simplifier	12693152	4.771
+TL	c	t13253	1	-	T13253	Float inwards	5104	0.004
+TL	c	t13253	1	-	T13253	Called arity analysis	5152	0.003
+TL	c	t13253	1	-	T13253	Simplifier	16394632	31.829
+TL	c	t13253	1	-	T13253	Demand analysis (including Boxity)	2771784	1.065
+TL	c	t13253	1	-	T13253	Constructed Product Result analysis	688120	0.300
+TL	c	t13253	1	-	T13253	Worker Wrapper binds	702912	0.213
+TL	c	t13253	1	-	T13253	Simplifier	23521272	8.055
+TL	c	t13253	1	-	T13253	Exitification transformation	5096	0.008
+TL	c	t13253	1	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4673496	1.234
+TL	c	t13253	1	-	T13253	Common sub-expression	5224	0.010
+TL	c	t13253	1	-	T13253	Float inwards	5104	0.003
+TL	c	t13253	1	-	T13253	Simplifier	15541784	5.837
+TL	c	t13253	1	-	T13253	Demand analysis	2513696	0.888
+TL	c	t13253	1	-	T13253	CoreTidy	2328432	0.883
+TL	c	t13253	1	-	T13253	LatePlugins	784	0.003
+TL	c	t13253	1	-	T13253	CorePrep	1409688	0.420
+TL	c	t13253	1	-	T13253	CoreToStg	4985144	1.449
+TL	c	t13253	1	-	T13253	CodeGen	87141744	33.628
+TL	c	t13253	1	-	T13253	WriteIface	1115992	0.126
+TL	c	t13253	1	-	T13253	systool:as	79880	0.210
+TL	c	t13253	1	-	non-module	initializing unit database	2399432	0.235
+TL	c	t13253	1	-	non-module	Chasing dependencies	100392	2.341
+TT	c	t13253	1	cpp	1	0.003	0.002	0.001
+TT	c	t13253	1	as	1	0.007	0.004	0.003
+TB	c	t13253	2	0.28	0.24	0.03	220696
+TL	c	t13253	2	-	T13253	systool:hs-cpp	151512	0.195
+TL	c	t13253	2	-	T13253	Parser	3084224	0.635
+TL	c	t13253	2	-	T13253	ConsistencyCheck	35974144	44.399
+TL	c	t13253	2	-	T13253	Renamer/typechecker	81014304	74.965
+TL	c	t13253	2	-	T13253	Desugar	1934704	0.895
+TL	c	t13253	2	-	T13253	Simplifier	25216384	10.699
+TL	c	t13253	2	-	T13253	Specialise	2114272	0.543
+TL	c	t13253	2	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4528640	1.696
+TL	c	t13253	2	-	T13253	Simplifier	30098072	12.149
+TL	c	t13253	2	-	T13253	Simplifier	21541568	8.951
+TL	c	t13253	2	-	T13253	Simplifier	12693152	33.125
+TL	c	t13253	2	-	T13253	Float inwards	5104	0.007
+TL	c	t13253	2	-	T13253	Called arity analysis	5152	0.003
+TL	c	t13253	2	-	T13253	Simplifier	16394632	5.521
+TL	c	t13253	2	-	T13253	Demand analysis (including Boxity)	2771784	0.997
+TL	c	t13253	2	-	T13253	Constructed Product Result analysis	688120	0.396
+TL	c	t13253	2	-	T13253	Worker Wrapper binds	702912	0.222
+TL	c	t13253	2	-	T13253	Simplifier	23521272	9.916
+TL	c	t13253	2	-	T13253	Exitification transformation	5096	0.009
+TL	c	t13253	2	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4673496	3.366
+TL	c	t13253	2	-	T13253	Common sub-expression	5224	0.009
+TL	c	t13253	2	-	T13253	Float inwards	5104	0.002
+TL	c	t13253	2	-	T13253	Simplifier	15541784	4.141
+TL	c	t13253	2	-	T13253	Demand analysis	2513696	0.897
+TL	c	t13253	2	-	T13253	CoreTidy	2328432	0.993
+TL	c	t13253	2	-	T13253	LatePlugins	784	0.002
+TL	c	t13253	2	-	T13253	CorePrep	1409688	0.438
+TL	c	t13253	2	-	T13253	CoreToStg	4985144	2.784
+TL	c	t13253	2	-	T13253	CodeGen	87141744	31.398
+TL	c	t13253	2	-	T13253	WriteIface	1115992	0.117
+TL	c	t13253	2	-	T13253	systool:as	79880	0.245
+TL	c	t13253	2	-	non-module	initializing unit database	2399432	0.236
+TL	c	t13253	2	-	non-module	Chasing dependencies	100392	2.318
+TT	c	t13253	2	cpp	1	0.003	0.001	0.002
+TT	c	t13253	2	as	1	0.007	0.004	0.003
+TB	c	t13253	3	0.27	0.24	0.02	219680
+TL	c	t13253	3	-	T13253	systool:hs-cpp	151512	0.191
+TL	c	t13253	3	-	T13253	Parser	3084224	0.644
+TL	c	t13253	3	-	T13253	ConsistencyCheck	35974144	45.289
+TL	c	t13253	3	-	T13253	Renamer/typechecker	81015640	73.927
+TL	c	t13253	3	-	T13253	Desugar	1934704	1.794
+TL	c	t13253	3	-	T13253	Simplifier	25216384	10.383
+TL	c	t13253	3	-	T13253	Specialise	2114272	1.057
+TL	c	t13253	3	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4528640	1.838
+TL	c	t13253	3	-	T13253	Simplifier	30098072	11.361
+TL	c	t13253	3	-	T13253	Simplifier	21541568	8.969
+TL	c	t13253	3	-	T13253	Simplifier	12693152	33.258
+TL	c	t13253	3	-	T13253	Float inwards	5104	0.006
+TL	c	t13253	3	-	T13253	Called arity analysis	5152	0.003
+TL	c	t13253	3	-	T13253	Simplifier	16394632	4.304
+TL	c	t13253	3	-	T13253	Demand analysis (including Boxity)	2771784	1.502
+TL	c	t13253	3	-	T13253	Constructed Product Result analysis	688120	0.262
+TL	c	t13253	3	-	T13253	Worker Wrapper binds	702912	0.169
+TL	c	t13253	3	-	T13253	Simplifier	23521272	7.617
+TL	c	t13253	3	-	T13253	Exitification transformation	5096	0.007
+TL	c	t13253	3	-	T13253	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4673496	1.109
+TL	c	t13253	3	-	T13253	Common sub-expression	5224	0.008
+TL	c	t13253	3	-	T13253	Float inwards	5104	0.002
+TL	c	t13253	3	-	T13253	Simplifier	15541784	4.223
+TL	c	t13253	3	-	T13253	Demand analysis	2513696	0.955
+TL	c	t13253	3	-	T13253	CoreTidy	2328432	0.907
+TL	c	t13253	3	-	T13253	LatePlugins	784	0.002
+TL	c	t13253	3	-	T13253	CorePrep	1409688	0.381
+TL	c	t13253	3	-	T13253	CoreToStg	4985144	1.324
+TL	c	t13253	3	-	T13253	CodeGen	87141744	33.124
+TL	c	t13253	3	-	T13253	WriteIface	1115992	0.127
+TL	c	t13253	3	-	T13253	systool:as	79880	0.255
+TL	c	t13253	3	-	non-module	initializing unit database	2399432	0.231
+TL	c	t13253	3	-	non-module	Chasing dependencies	100392	2.296
+TT	c	t13253	3	cpp	1	0.004	0.003	0.000
+TT	c	t13253	3	as	1	0.007	0.005	0.001

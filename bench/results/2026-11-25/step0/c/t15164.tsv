@@ -1,0 +1,120 @@
+I	c	t15164	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t15164	hc_version	9.14.1
+I	c	t15164	hc_opts	-O1
+I	c	t15164	prog_hc_opts	-O -hide-all-packages -package base
+I	c	t15164	shape	compile-only
+I	c	t15164	root	T15164.hs
+I	c	t15164	gen	no
+I	c	t15164	inputs_sha256	1b1b47f0d0893b79cf793ef4f78823a78ab3e5ea16799ddf62e62093fce54029
+I	c	t15164	rts_way	-
+I	c	t15164	build_runs	3
+I	c	t15164	jobs	-
+I	c	t15164	build_affinity	0-3
+I	c	t15164	step0	yes
+I	c	t15164	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t15164	date	2026-11-26T07:34:15Z
+I	c	t15164	git	3479ab1
+I	c	t15164	host	x86_64, 4 cpus
+I	c	t15164	cpus_all	24
+TB	c	t15164	1	0.59	0.55	0.03	199588
+TL	c	t15164	1	-	T15164	Parser	12328872	3.328
+TL	c	t15164	1	-	T15164	ConsistencyCheck	4600	0.006
+TL	c	t15164	1	-	T15164	Renamer/typechecker	65779200	55.629
+TL	c	t15164	1	-	T15164	Desugar	8428312	4.383
+TL	c	t15164	1	-	T15164	Simplifier	150275032	69.611
+TL	c	t15164	1	-	T15164	Specialise	14727176	4.508
+TL	c	t15164	1	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	28194056	25.377
+TL	c	t15164	1	-	T15164	Simplifier	122377088	57.184
+TL	c	t15164	1	-	T15164	Simplifier	82450280	27.841
+TL	c	t15164	1	-	T15164	Simplifier	40307184	29.029
+TL	c	t15164	1	-	T15164	Float inwards	5104	0.008
+TL	c	t15164	1	-	T15164	Called arity analysis	5152	0.003
+TL	c	t15164	1	-	T15164	Simplifier	128364104	81.595
+TL	c	t15164	1	-	T15164	Demand analysis (including Boxity)	30408472	10.408
+TL	c	t15164	1	-	T15164	Constructed Product Result analysis	6339032	1.413
+TL	c	t15164	1	-	T15164	Worker Wrapper binds	1874184	1.067
+TL	c	t15164	1	-	T15164	Simplifier	40730992	12.516
+TL	c	t15164	1	-	T15164	Exitification transformation	5096	0.006
+TL	c	t15164	1	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	10326672	2.968
+TL	c	t15164	1	-	T15164	Common sub-expression	5224	0.005
+TL	c	t15164	1	-	T15164	Float inwards	5104	0.002
+TL	c	t15164	1	-	T15164	Simplifier	43711624	13.172
+TL	c	t15164	1	-	T15164	Demand analysis	14686720	4.765
+TL	c	t15164	1	-	T15164	CoreTidy	9354680	3.496
+TL	c	t15164	1	-	T15164	LatePlugins	792	0.002
+TL	c	t15164	1	-	T15164	CorePrep	5689480	16.299
+TL	c	t15164	1	-	T15164	CoreToStg	14169944	5.654
+TL	c	t15164	1	-	T15164	CodeGen	215530168	76.876
+TL	c	t15164	1	-	T15164	WriteIface	1115992	0.177
+TL	c	t15164	1	-	T15164	systool:as	81096	0.297
+TL	c	t15164	1	-	non-module	initializing unit database	2368320	0.225
+TL	c	t15164	1	-	non-module	Chasing dependencies	59560	12.012
+TT	c	t15164	1	as	1	0.014	0.012	0.001
+TB	c	t15164	2	0.58	0.56	0.02	199420
+TL	c	t15164	2	-	T15164	Parser	12328872	3.514
+TL	c	t15164	2	-	T15164	ConsistencyCheck	4600	0.006
+TL	c	t15164	2	-	T15164	Renamer/typechecker	65779232	56.129
+TL	c	t15164	2	-	T15164	Desugar	8428312	4.260
+TL	c	t15164	2	-	T15164	Simplifier	150275032	69.493
+TL	c	t15164	2	-	T15164	Specialise	14727176	4.571
+TL	c	t15164	2	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	28194056	25.360
+TL	c	t15164	2	-	T15164	Simplifier	122377088	56.941
+TL	c	t15164	2	-	T15164	Simplifier	82450280	28.783
+TL	c	t15164	2	-	T15164	Simplifier	40307184	28.069
+TL	c	t15164	2	-	T15164	Float inwards	5104	0.006
+TL	c	t15164	2	-	T15164	Called arity analysis	5152	0.003
+TL	c	t15164	2	-	T15164	Simplifier	128364104	64.765
+TL	c	t15164	2	-	T15164	Demand analysis (including Boxity)	30408472	23.908
+TL	c	t15164	2	-	T15164	Constructed Product Result analysis	6339032	1.368
+TL	c	t15164	2	-	T15164	Worker Wrapper binds	1874184	1.015
+TL	c	t15164	2	-	T15164	Simplifier	40730992	12.746
+TL	c	t15164	2	-	T15164	Exitification transformation	5096	0.006
+TL	c	t15164	2	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	10326672	2.820
+TL	c	t15164	2	-	T15164	Common sub-expression	5224	0.004
+TL	c	t15164	2	-	T15164	Float inwards	5104	0.002
+TL	c	t15164	2	-	T15164	Simplifier	43711624	13.711
+TL	c	t15164	2	-	T15164	Demand analysis	14686720	4.503
+TL	c	t15164	2	-	T15164	CoreTidy	9354680	17.207
+TL	c	t15164	2	-	T15164	LatePlugins	792	0.002
+TL	c	t15164	2	-	T15164	CorePrep	5689480	3.065
+TL	c	t15164	2	-	T15164	CoreToStg	14169944	4.401
+TL	c	t15164	2	-	T15164	CodeGen	215530168	77.755
+TL	c	t15164	2	-	T15164	WriteIface	1115992	0.154
+TL	c	t15164	2	-	T15164	systool:as	81096	0.231
+TL	c	t15164	2	-	non-module	initializing unit database	2368320	0.233
+TL	c	t15164	2	-	non-module	Chasing dependencies	59560	12.859
+TT	c	t15164	2	as	1	0.014	0.009	0.004
+TB	c	t15164	3	0.59	0.55	0.03	199892
+TL	c	t15164	3	-	T15164	Parser	12328872	3.292
+TL	c	t15164	3	-	T15164	ConsistencyCheck	4600	0.006
+TL	c	t15164	3	-	T15164	Renamer/typechecker	65779328	54.517
+TL	c	t15164	3	-	T15164	Desugar	8428312	4.339
+TL	c	t15164	3	-	T15164	Simplifier	150275032	68.640
+TL	c	t15164	3	-	T15164	Specialise	14727176	4.893
+TL	c	t15164	3	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	28194056	25.641
+TL	c	t15164	3	-	T15164	Simplifier	122377088	58.604
+TL	c	t15164	3	-	T15164	Simplifier	82450280	26.923
+TL	c	t15164	3	-	T15164	Simplifier	40307184	28.847
+TL	c	t15164	3	-	T15164	Float inwards	5104	0.006
+TL	c	t15164	3	-	T15164	Called arity analysis	5152	0.003
+TL	c	t15164	3	-	T15164	Simplifier	128364104	65.157
+TL	c	t15164	3	-	T15164	Demand analysis (including Boxity)	30408472	25.036
+TL	c	t15164	3	-	T15164	Constructed Product Result analysis	6339032	2.007
+TL	c	t15164	3	-	T15164	Worker Wrapper binds	1874184	0.440
+TL	c	t15164	3	-	T15164	Simplifier	40730992	12.200
+TL	c	t15164	3	-	T15164	Exitification transformation	5096	0.005
+TL	c	t15164	3	-	T15164	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	10326672	2.931
+TL	c	t15164	3	-	T15164	Common sub-expression	5224	0.004
+TL	c	t15164	3	-	T15164	Float inwards	5104	0.002
+TL	c	t15164	3	-	T15164	Simplifier	43711624	13.174
+TL	c	t15164	3	-	T15164	Demand analysis	14686720	4.926
+TL	c	t15164	3	-	T15164	CoreTidy	9354680	3.415
+TL	c	t15164	3	-	T15164	LatePlugins	792	0.002
+TL	c	t15164	3	-	T15164	CorePrep	5689480	16.374
+TL	c	t15164	3	-	T15164	CoreToStg	14169944	5.650
+TL	c	t15164	3	-	T15164	CodeGen	215530168	78.457
+TL	c	t15164	3	-	T15164	WriteIface	1115992	0.157
+TL	c	t15164	3	-	T15164	systool:as	81096	0.315
+TL	c	t15164	3	-	non-module	initializing unit database	2368320	0.224
+TL	c	t15164	3	-	non-module	Chasing dependencies	59560	13.134
+TT	c	t15164	3	as	1	0.013	0.010	0.003

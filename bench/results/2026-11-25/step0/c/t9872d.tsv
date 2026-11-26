@@ -1,0 +1,66 @@
+I	c	t9872d	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9872d	hc_version	9.14.1
+I	c	t9872d	hc_opts	-O1
+I	c	t9872d	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t9872d	shape	compile-only
+I	c	t9872d	root	T9872d.hs
+I	c	t9872d	gen	no
+I	c	t9872d	inputs_sha256	380f11c7dcedafb0aad9e999e3bc919f03b46beed4e4f474c45da4de4501f43d
+I	c	t9872d	rts_way	-
+I	c	t9872d	build_runs	3
+I	c	t9872d	jobs	-
+I	c	t9872d	build_affinity	0-3
+I	c	t9872d	step0	yes
+I	c	t9872d	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t9872d	date	2026-11-26T07:34:23Z
+I	c	t9872d	git	3479ab1
+I	c	t9872d	host	x86_64, 4 cpus
+I	c	t9872d	cpus_all	24
+TB	c	t9872d	1	0.34	0.29	0.05	294240
+TL	c	t9872d	1	-	T9872d	Parser	8499256	2.208
+TL	c	t9872d	1	-	T9872d	ConsistencyCheck	7456	0.007
+TL	c	t9872d	1	-	T9872d	Renamer/typechecker	342629856	273.272
+TL	c	t9872d	1	-	T9872d	Desugar	488128	0.227
+TL	c	t9872d	1	-	T9872d	Simplifier	5242936	1.058
+TL	c	t9872d	1	-	T9872d	CoreTidy	1796832	0.412
+TL	c	t9872d	1	-	T9872d	LatePlugins	792	0.002
+TL	c	t9872d	1	-	T9872d	CorePrep	869152	0.195
+TL	c	t9872d	1	-	T9872d	CoreToStg	1865824	0.375
+TL	c	t9872d	1	-	T9872d	CodeGen	14104616	6.196
+TL	c	t9872d	1	-	T9872d	WriteIface	1115984	0.140
+TL	c	t9872d	1	-	T9872d	systool:as	81096	0.222
+TL	c	t9872d	1	-	non-module	initializing unit database	2368320	0.210
+TL	c	t9872d	1	-	non-module	Chasing dependencies	52568	1.054
+TT	c	t9872d	1	as	1	0.004	0.003	0.001
+TB	c	t9872d	2	0.34	0.30	0.04	294192
+TL	c	t9872d	2	-	T9872d	Parser	8499256	2.561
+TL	c	t9872d	2	-	T9872d	ConsistencyCheck	7456	0.008
+TL	c	t9872d	2	-	T9872d	Renamer/typechecker	342631592	271.418
+TL	c	t9872d	2	-	T9872d	Desugar	488128	0.223
+TL	c	t9872d	2	-	T9872d	Simplifier	5242936	1.034
+TL	c	t9872d	2	-	T9872d	CoreTidy	1796832	0.408
+TL	c	t9872d	2	-	T9872d	LatePlugins	792	0.005
+TL	c	t9872d	2	-	T9872d	CorePrep	869152	0.473
+TL	c	t9872d	2	-	T9872d	CoreToStg	1865824	0.579
+TL	c	t9872d	2	-	T9872d	CodeGen	14104616	6.196
+TL	c	t9872d	2	-	T9872d	WriteIface	1115984	0.111
+TL	c	t9872d	2	-	T9872d	systool:as	81096	0.226
+TL	c	t9872d	2	-	non-module	initializing unit database	2368320	0.248
+TL	c	t9872d	2	-	non-module	Chasing dependencies	52568	1.274
+TT	c	t9872d	2	as	1	0.003	0.002	0.001
+TB	c	t9872d	3	0.34	0.29	0.05	294440
+TL	c	t9872d	3	-	T9872d	Parser	8499256	2.146
+TL	c	t9872d	3	-	T9872d	ConsistencyCheck	7456	0.007
+TL	c	t9872d	3	-	T9872d	Renamer/typechecker	342629760	271.231
+TL	c	t9872d	3	-	T9872d	Desugar	488128	0.274
+TL	c	t9872d	3	-	T9872d	Simplifier	5242936	1.246
+TL	c	t9872d	3	-	T9872d	CoreTidy	1796832	0.433
+TL	c	t9872d	3	-	T9872d	LatePlugins	792	0.002
+TL	c	t9872d	3	-	T9872d	CorePrep	869152	0.207
+TL	c	t9872d	3	-	T9872d	CoreToStg	1865824	0.387
+TL	c	t9872d	3	-	T9872d	CodeGen	14104616	6.396
+TL	c	t9872d	3	-	T9872d	WriteIface	1115984	0.134
+TL	c	t9872d	3	-	T9872d	systool:as	81096	0.269
+TL	c	t9872d	3	-	non-module	initializing unit database	2368320	0.210
+TL	c	t9872d	3	-	non-module	Chasing dependencies	52568	1.091
+TT	c	t9872d	3	as	1	0.004	0.002	0.001

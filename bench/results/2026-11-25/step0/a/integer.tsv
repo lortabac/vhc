@@ -1,0 +1,132 @@
+I	a	integer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	integer	hc_version	9.14.1
+I	a	integer	hc_opts	-O1
+I	a	integer	prog_hc_opts	-hide-all-packages -package base
+I	a	integer	shape	ghc
+I	a	integer	rts_way	-
+I	a	integer	build_runs	3
+I	a	integer	jobs	-
+I	a	integer	build_affinity	0-3
+I	a	integer	step0	yes
+I	a	integer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	integer	date	2026-11-26T06:35:37Z
+I	a	integer	git	3479ab1
+I	a	integer	host	x86_64, 4 cpus
+I	a	integer	cpus_all	24
+TB	a	integer	1	0.44	0.35	0.09	187632
+TL	a	integer	1	-	Main	Parser	2105480	0.425
+TL	a	integer	1	-	Main	ConsistencyCheck	6488	0.006
+TL	a	integer	1	-	Main	Renamer/typechecker	32949632	43.320
+TL	a	integer	1	-	Main	Desugar	799560	0.550
+TL	a	integer	1	-	Main	Simplifier	29025632	15.659
+TL	a	integer	1	-	Main	Specialise	2148080	1.164
+TL	a	integer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2725384	1.275
+TL	a	integer	1	-	Main	Simplifier	13624848	5.421
+TL	a	integer	1	-	Main	Simplifier	7214344	2.320
+TL	a	integer	1	-	Main	Simplifier	7927256	2.720
+TL	a	integer	1	-	Main	Float inwards	5104	0.003
+TL	a	integer	1	-	Main	Called arity analysis	5152	0.003
+TL	a	integer	1	-	Main	Simplifier	9618152	3.324
+TL	a	integer	1	-	Main	Demand analysis (including Boxity)	1674640	0.488
+TL	a	integer	1	-	Main	Constructed Product Result analysis	575408	0.141
+TL	a	integer	1	-	Main	Worker Wrapper binds	268368	0.079
+TL	a	integer	1	-	Main	Simplifier	13307760	4.856
+TL	a	integer	1	-	Main	Exitification transformation	5096	0.003
+TL	a	integer	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3149048	0.957
+TL	a	integer	1	-	Main	Common sub-expression	5224	0.003
+TL	a	integer	1	-	Main	Float inwards	5104	0.002
+TL	a	integer	1	-	Main	Simplifier	10611432	4.023
+TL	a	integer	1	-	Main	Demand analysis	1785936	0.470
+TL	a	integer	1	-	Main	CoreTidy	1225216	0.765
+TL	a	integer	1	-	Main	LatePlugins	792	0.002
+TL	a	integer	1	-	Main	CorePrep	985808	0.284
+TL	a	integer	1	-	Main	CoreToStg	4031928	1.891
+TL	a	integer	1	-	Main	CodeGen	62284160	22.333
+TL	a	integer	1	-	Main	WriteIface	1116192	0.111
+TL	a	integer	1	-	Main	systool:as	81032	0.259
+TL	a	integer	1	-	non-module	initializing unit database	2368320	0.213
+TL	a	integer	1	-	non-module	Chasing dependencies	52856	11.513
+TL	a	integer	1	-	non-module	systool:cc	145584	0.306
+TL	a	integer	1	-	non-module	systool:cc	122256	0.228
+TL	a	integer	1	-	non-module	systool:linker	284288	0.599
+TT	a	integer	1	as	1	0.006	0.006	0.000
+TT	a	integer	1	link-cc	2	0.031	0.024	0.005
+TT	a	integer	1	ld	1	0.236	0.179	0.056
+TB	a	integer	2	0.45	0.36	0.09	187932
+TL	a	integer	2	-	Main	Parser	2105480	0.419
+TL	a	integer	2	-	Main	ConsistencyCheck	6488	0.007
+TL	a	integer	2	-	Main	Renamer/typechecker	32951688	42.912
+TL	a	integer	2	-	Main	Desugar	799560	0.565
+TL	a	integer	2	-	Main	Simplifier	29025632	15.799
+TL	a	integer	2	-	Main	Specialise	2148080	1.192
+TL	a	integer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2725384	1.244
+TL	a	integer	2	-	Main	Simplifier	13624848	5.374
+TL	a	integer	2	-	Main	Simplifier	7214344	2.291
+TL	a	integer	2	-	Main	Simplifier	7927256	2.715
+TL	a	integer	2	-	Main	Float inwards	5104	0.004
+TL	a	integer	2	-	Main	Called arity analysis	5152	0.002
+TL	a	integer	2	-	Main	Simplifier	9618152	3.354
+TL	a	integer	2	-	Main	Demand analysis (including Boxity)	1674640	0.480
+TL	a	integer	2	-	Main	Constructed Product Result analysis	575408	0.149
+TL	a	integer	2	-	Main	Worker Wrapper binds	268368	0.078
+TL	a	integer	2	-	Main	Simplifier	13307760	4.897
+TL	a	integer	2	-	Main	Exitification transformation	5096	0.003
+TL	a	integer	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3149048	0.961
+TL	a	integer	2	-	Main	Common sub-expression	5224	0.004
+TL	a	integer	2	-	Main	Float inwards	5104	0.002
+TL	a	integer	2	-	Main	Simplifier	10611432	4.076
+TL	a	integer	2	-	Main	Demand analysis	1785936	0.470
+TL	a	integer	2	-	Main	CoreTidy	1225216	0.764
+TL	a	integer	2	-	Main	LatePlugins	792	0.002
+TL	a	integer	2	-	Main	CorePrep	985808	0.253
+TL	a	integer	2	-	Main	CoreToStg	4031928	1.953
+TL	a	integer	2	-	Main	CodeGen	62284160	22.444
+TL	a	integer	2	-	Main	WriteIface	1116192	0.138
+TL	a	integer	2	-	Main	systool:as	81032	0.333
+TL	a	integer	2	-	non-module	initializing unit database	2368320	0.212
+TL	a	integer	2	-	non-module	Chasing dependencies	52856	11.746
+TL	a	integer	2	-	non-module	systool:cc	145584	0.325
+TL	a	integer	2	-	non-module	systool:cc	122256	0.218
+TL	a	integer	2	-	non-module	systool:linker	284288	0.543
+TT	a	integer	2	as	1	0.006	0.005	0.001
+TT	a	integer	2	link-cc	2	0.032	0.022	0.009
+TT	a	integer	2	ld	1	0.245	0.185	0.059
+TB	a	integer	3	0.45	0.37	0.08	187896
+TL	a	integer	3	-	Main	Parser	2105480	0.440
+TL	a	integer	3	-	Main	ConsistencyCheck	6488	0.007
+TL	a	integer	3	-	Main	Renamer/typechecker	32951680	44.510
+TL	a	integer	3	-	Main	Desugar	799560	0.584
+TL	a	integer	3	-	Main	Simplifier	29025632	15.944
+TL	a	integer	3	-	Main	Specialise	2148080	1.203
+TL	a	integer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2725384	1.228
+TL	a	integer	3	-	Main	Simplifier	13624848	5.379
+TL	a	integer	3	-	Main	Simplifier	7214344	2.538
+TL	a	integer	3	-	Main	Simplifier	7927256	2.935
+TL	a	integer	3	-	Main	Float inwards	5104	0.004
+TL	a	integer	3	-	Main	Called arity analysis	5152	0.003
+TL	a	integer	3	-	Main	Simplifier	9618152	3.111
+TL	a	integer	3	-	Main	Demand analysis (including Boxity)	1674640	0.500
+TL	a	integer	3	-	Main	Constructed Product Result analysis	575408	0.147
+TL	a	integer	3	-	Main	Worker Wrapper binds	268368	0.085
+TL	a	integer	3	-	Main	Simplifier	13307760	5.129
+TL	a	integer	3	-	Main	Exitification transformation	5096	0.004
+TL	a	integer	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3149048	0.777
+TL	a	integer	3	-	Main	Common sub-expression	5224	0.003
+TL	a	integer	3	-	Main	Float inwards	5104	0.002
+TL	a	integer	3	-	Main	Simplifier	10611432	4.101
+TL	a	integer	3	-	Main	Demand analysis	1785936	0.476
+TL	a	integer	3	-	Main	CoreTidy	1225216	0.627
+TL	a	integer	3	-	Main	LatePlugins	792	0.002
+TL	a	integer	3	-	Main	CorePrep	985808	0.246
+TL	a	integer	3	-	Main	CoreToStg	4031928	1.861
+TL	a	integer	3	-	Main	CodeGen	62284160	22.038
+TL	a	integer	3	-	Main	WriteIface	1116192	0.105
+TL	a	integer	3	-	Main	systool:as	81032	0.274
+TL	a	integer	3	-	non-module	initializing unit database	2368320	0.238
+TL	a	integer	3	-	non-module	Chasing dependencies	52856	11.704
+TL	a	integer	3	-	non-module	systool:cc	145584	0.265
+TL	a	integer	3	-	non-module	systool:cc	122256	0.132
+TL	a	integer	3	-	non-module	systool:linker	284288	0.546
+TT	a	integer	3	as	1	0.006	0.004	0.002
+TT	a	integer	3	link-cc	2	0.031	0.025	0.005
+TT	a	integer	3	ld	1	0.238	0.191	0.046

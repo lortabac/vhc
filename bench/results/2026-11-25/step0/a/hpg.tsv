@@ -1,0 +1,882 @@
+I	a	hpg	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hpg	hc_version	9.14.1
+I	a	hpg	hc_opts	-O1
+I	a	hpg	prog_hc_opts	-hide-all-packages -package base
+I	a	hpg	shape	ghc
+I	a	hpg	rts_way	-
+I	a	hpg	build_runs	3
+I	a	hpg	jobs	-
+I	a	hpg	build_affinity	0-3
+I	a	hpg	step0	yes
+I	a	hpg	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hpg	date	2026-11-26T06:35:33Z
+I	a	hpg	git	3479ab1
+I	a	hpg	host	x86_64, 4 cpus
+I	a	hpg	cpus_all	24
+TB	a	hpg	1	0.99	0.87	0.12	205516
+TL	a	hpg	1	-	Config	systool:unlit	69808	0.062
+TL	a	hpg	1	-	Config	Parser	2746304	0.392
+TL	a	hpg	1	-	Config	ConsistencyCheck	4600	0.005
+TL	a	hpg	1	-	Config	Renamer/typechecker	16700472	18.407
+TL	a	hpg	1	-	Config	Desugar	1091728	0.268
+TL	a	hpg	1	-	Config	Simplifier	3179104	1.336
+TL	a	hpg	1	-	Config	Specialise	628512	0.116
+TL	a	hpg	1	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	645328	0.376
+TL	a	hpg	1	-	Config	Simplifier	3346112	0.570
+TL	a	hpg	1	-	Config	Simplifier	4258152	0.867
+TL	a	hpg	1	-	Config	Simplifier	969016	0.241
+TL	a	hpg	1	-	Config	Float inwards	5104	0.003
+TL	a	hpg	1	-	Config	Called arity analysis	5152	0.002
+TL	a	hpg	1	-	Config	Simplifier	1336832	0.212
+TL	a	hpg	1	-	Config	Demand analysis (including Boxity)	318432	0.075
+TL	a	hpg	1	-	Config	Constructed Product Result analysis	94864	0.026
+TL	a	hpg	1	-	Config	Worker Wrapper binds	86704	0.026
+TL	a	hpg	1	-	Config	Simplifier	998536	0.154
+TL	a	hpg	1	-	Config	Exitification transformation	5096	0.003
+TL	a	hpg	1	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	272816	0.133
+TL	a	hpg	1	-	Config	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	Config	Float inwards	5104	0.003
+TL	a	hpg	1	-	Config	Simplifier	1382088	0.255
+TL	a	hpg	1	-	Config	Demand analysis	322528	0.065
+TL	a	hpg	1	-	Config	CoreTidy	706864	0.210
+TL	a	hpg	1	-	Config	LatePlugins	784	0.001
+TL	a	hpg	1	-	Config	CorePrep	285536	0.067
+TL	a	hpg	1	-	Config	CoreToStg	621480	0.338
+TL	a	hpg	1	-	Config	CodeGen	8727704	3.603
+TL	a	hpg	1	-	Config	WriteIface	1115200	0.114
+TL	a	hpg	1	-	Config	systool:as	79680	0.153
+TL	a	hpg	1	-	Env	systool:unlit	69648	0.064
+TL	a	hpg	1	-	Env	Parser	4637024	1.073
+TL	a	hpg	1	-	Env	ConsistencyCheck	9416	0.009
+TL	a	hpg	1	-	Env	Renamer/typechecker	12728688	6.764
+TL	a	hpg	1	-	Env	Desugar	1804976	2.211
+TL	a	hpg	1	-	Env	Simplifier	17664744	7.788
+TL	a	hpg	1	-	Env	Specialise	1586936	0.353
+TL	a	hpg	1	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2147752	0.608
+TL	a	hpg	1	-	Env	Simplifier	11294296	3.262
+TL	a	hpg	1	-	Env	Simplifier	7362360	2.369
+TL	a	hpg	1	-	Env	Simplifier	8636888	2.612
+TL	a	hpg	1	-	Env	Float inwards	5104	0.004
+TL	a	hpg	1	-	Env	Called arity analysis	5152	0.002
+TL	a	hpg	1	-	Env	Simplifier	6683560	1.689
+TL	a	hpg	1	-	Env	Demand analysis (including Boxity)	1532968	0.908
+TL	a	hpg	1	-	Env	Constructed Product Result analysis	377088	0.121
+TL	a	hpg	1	-	Env	Worker Wrapper binds	389096	0.120
+TL	a	hpg	1	-	Env	Simplifier	9715040	3.201
+TL	a	hpg	1	-	Env	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2479264	0.670
+TL	a	hpg	1	-	Env	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	Env	Float inwards	5104	0.002
+TL	a	hpg	1	-	Env	Simplifier	10544872	3.602
+TL	a	hpg	1	-	Env	Demand analysis	1934456	0.581
+TL	a	hpg	1	-	Env	CoreTidy	1919200	1.226
+TL	a	hpg	1	-	Env	LatePlugins	784	0.002
+TL	a	hpg	1	-	Env	CorePrep	1213904	0.315
+TL	a	hpg	1	-	Env	CoreToStg	3848840	1.010
+TL	a	hpg	1	-	Env	CodeGen	46080008	20.992
+TL	a	hpg	1	-	Env	WriteIface	1115104	0.138
+TL	a	hpg	1	-	Env	systool:as	77208	0.210
+TL	a	hpg	1	-	GenExp	systool:unlit	69816	0.109
+TL	a	hpg	1	-	GenExp	Parser	6016336	2.213
+TL	a	hpg	1	-	GenExp	ConsistencyCheck	12264	0.011
+TL	a	hpg	1	-	GenExp	Renamer/typechecker	11172016	4.953
+TL	a	hpg	1	-	GenExp	Desugar	2261104	0.635
+TL	a	hpg	1	-	GenExp	Simplifier	14810816	4.929
+TL	a	hpg	1	-	GenExp	Specialise	1518000	0.622
+TL	a	hpg	1	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2940096	0.816
+TL	a	hpg	1	-	GenExp	Simplifier	16906040	5.601
+TL	a	hpg	1	-	GenExp	Simplifier	9341120	3.426
+TL	a	hpg	1	-	GenExp	Simplifier	8914896	2.847
+TL	a	hpg	1	-	GenExp	Float inwards	5104	0.003
+TL	a	hpg	1	-	GenExp	Called arity analysis	5152	0.002
+TL	a	hpg	1	-	GenExp	Simplifier	6750416	1.900
+TL	a	hpg	1	-	GenExp	Demand analysis (including Boxity)	6174896	1.978
+TL	a	hpg	1	-	GenExp	Constructed Product Result analysis	1203272	0.245
+TL	a	hpg	1	-	GenExp	Worker Wrapper binds	371264	0.108
+TL	a	hpg	1	-	GenExp	Simplifier	10859560	3.922
+TL	a	hpg	1	-	GenExp	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2411408	1.056
+TL	a	hpg	1	-	GenExp	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	GenExp	Float inwards	5104	0.002
+TL	a	hpg	1	-	GenExp	Simplifier	11463024	3.954
+TL	a	hpg	1	-	GenExp	Demand analysis	7653336	2.406
+TL	a	hpg	1	-	GenExp	CoreTidy	1445112	0.796
+TL	a	hpg	1	-	GenExp	LatePlugins	784	0.002
+TL	a	hpg	1	-	GenExp	CorePrep	1153176	0.335
+TL	a	hpg	1	-	GenExp	CoreToStg	5340824	2.038
+TL	a	hpg	1	-	GenExp	CodeGen	50727296	38.397
+TL	a	hpg	1	-	GenExp	WriteIface	1115192	0.109
+TL	a	hpg	1	-	GenExp	systool:as	77376	0.225
+TL	a	hpg	1	-	GenType	systool:unlit	69880	0.070
+TL	a	hpg	1	-	GenType	Parser	1949728	1.006
+TL	a	hpg	1	-	GenType	ConsistencyCheck	11008	0.010
+TL	a	hpg	1	-	GenType	Renamer/typechecker	4189240	2.126
+TL	a	hpg	1	-	GenType	Desugar	629320	0.265
+TL	a	hpg	1	-	GenType	Simplifier	2691512	1.330
+TL	a	hpg	1	-	GenType	Specialise	547160	0.173
+TL	a	hpg	1	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	873680	0.302
+TL	a	hpg	1	-	GenType	Simplifier	12207016	4.420
+TL	a	hpg	1	-	GenType	Simplifier	8976496	3.023
+TL	a	hpg	1	-	GenType	Simplifier	2699536	1.020
+TL	a	hpg	1	-	GenType	Float inwards	5104	0.003
+TL	a	hpg	1	-	GenType	Called arity analysis	5152	0.002
+TL	a	hpg	1	-	GenType	Simplifier	7469760	2.389
+TL	a	hpg	1	-	GenType	Demand analysis (including Boxity)	1550808	0.495
+TL	a	hpg	1	-	GenType	Constructed Product Result analysis	467816	0.369
+TL	a	hpg	1	-	GenType	Worker Wrapper binds	245088	0.087
+TL	a	hpg	1	-	GenType	Simplifier	9524624	3.140
+TL	a	hpg	1	-	GenType	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2414224	1.123
+TL	a	hpg	1	-	GenType	Common sub-expression	5224	0.004
+TL	a	hpg	1	-	GenType	Float inwards	5104	0.002
+TL	a	hpg	1	-	GenType	Simplifier	7601816	2.756
+TL	a	hpg	1	-	GenType	Demand analysis	1662712	0.502
+TL	a	hpg	1	-	GenType	CoreTidy	796160	0.297
+TL	a	hpg	1	-	GenType	LatePlugins	784	0.002
+TL	a	hpg	1	-	GenType	CorePrep	969208	0.287
+TL	a	hpg	1	-	GenType	CoreToStg	3635176	1.597
+TL	a	hpg	1	-	GenType	CodeGen	40645856	16.665
+TL	a	hpg	1	-	GenType	WriteIface	1115216	0.107
+TL	a	hpg	1	-	GenType	systool:as	77448	0.215
+TL	a	hpg	1	-	GenVal	systool:unlit	69816	0.066
+TL	a	hpg	1	-	GenVal	Parser	1928656	0.949
+TL	a	hpg	1	-	GenVal	ConsistencyCheck	11008	0.009
+TL	a	hpg	1	-	GenVal	Renamer/typechecker	4528312	2.803
+TL	a	hpg	1	-	GenVal	Desugar	953912	0.449
+TL	a	hpg	1	-	GenVal	Simplifier	7531232	3.064
+TL	a	hpg	1	-	GenVal	Specialise	1002696	0.249
+TL	a	hpg	1	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1358176	0.442
+TL	a	hpg	1	-	GenVal	Simplifier	16443880	5.801
+TL	a	hpg	1	-	GenVal	Simplifier	11785856	4.139
+TL	a	hpg	1	-	GenVal	Simplifier	10115712	3.053
+TL	a	hpg	1	-	GenVal	Float inwards	5104	0.004
+TL	a	hpg	1	-	GenVal	Called arity analysis	5152	0.002
+TL	a	hpg	1	-	GenVal	Simplifier	8684328	2.704
+TL	a	hpg	1	-	GenVal	Demand analysis (including Boxity)	2040232	0.832
+TL	a	hpg	1	-	GenVal	Constructed Product Result analysis	718200	0.177
+TL	a	hpg	1	-	GenVal	Worker Wrapper binds	248232	0.093
+TL	a	hpg	1	-	GenVal	Simplifier	10898672	3.628
+TL	a	hpg	1	-	GenVal	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2764120	1.309
+TL	a	hpg	1	-	GenVal	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	GenVal	Float inwards	5104	0.002
+TL	a	hpg	1	-	GenVal	Simplifier	9216120	3.257
+TL	a	hpg	1	-	GenVal	Demand analysis	2230048	0.669
+TL	a	hpg	1	-	GenVal	CoreTidy	1088352	0.770
+TL	a	hpg	1	-	GenVal	LatePlugins	784	0.002
+TL	a	hpg	1	-	GenVal	CorePrep	1075392	0.309
+TL	a	hpg	1	-	GenVal	CoreToStg	4428472	1.229
+TL	a	hpg	1	-	GenVal	CodeGen	50929808	20.531
+TL	a	hpg	1	-	GenVal	WriteIface	1115192	0.101
+TL	a	hpg	1	-	GenVal	systool:as	77376	0.210
+TL	a	hpg	1	-	Main	systool:unlit	75920	0.200
+TL	a	hpg	1	-	Main	Parser	4301656	1.227
+TL	a	hpg	1	-	Main	ConsistencyCheck	17832	0.016
+TL	a	hpg	1	-	Main	Renamer/typechecker	14493256	7.140
+TL	a	hpg	1	-	Main	Desugar	3147416	3.403
+TL	a	hpg	1	-	Main	Simplifier	43241536	16.970
+TL	a	hpg	1	-	Main	Specialise	2443480	2.259
+TL	a	hpg	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2808400	0.795
+TL	a	hpg	1	-	Main	Simplifier	26174976	10.629
+TL	a	hpg	1	-	Main	Simplifier	17458232	5.513
+TL	a	hpg	1	-	Main	Simplifier	6999872	2.290
+TL	a	hpg	1	-	Main	Float inwards	5104	0.004
+TL	a	hpg	1	-	Main	Called arity analysis	5152	0.006
+TL	a	hpg	1	-	Main	Simplifier	13040832	4.490
+TL	a	hpg	1	-	Main	Demand analysis (including Boxity)	1897848	0.595
+TL	a	hpg	1	-	Main	Constructed Product Result analysis	562976	0.151
+TL	a	hpg	1	-	Main	Worker Wrapper binds	227264	0.089
+TL	a	hpg	1	-	Main	Simplifier	12460648	3.849
+TL	a	hpg	1	-	Main	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3115432	1.318
+TL	a	hpg	1	-	Main	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	Main	Float inwards	5104	0.002
+TL	a	hpg	1	-	Main	Simplifier	10109872	2.928
+TL	a	hpg	1	-	Main	Demand analysis	2145840	0.613
+TL	a	hpg	1	-	Main	CoreTidy	1421440	0.477
+TL	a	hpg	1	-	Main	LatePlugins	784	0.002
+TL	a	hpg	1	-	Main	CorePrep	1183264	0.317
+TL	a	hpg	1	-	Main	CoreToStg	3966128	1.074
+TL	a	hpg	1	-	Main	CodeGen	67481664	25.917
+TL	a	hpg	1	-	Main	WriteIface	1115144	0.165
+TL	a	hpg	1	-	Main	systool:as	77264	0.276
+TL	a	hpg	1	-	NofibUtils	systool:hs-cpp	136384	0.108
+TL	a	hpg	1	-	NofibUtils	Parser	1033256	0.741
+TL	a	hpg	1	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	hpg	1	-	NofibUtils	Renamer/typechecker	5102120	3.111
+TL	a	hpg	1	-	NofibUtils	Desugar	216600	0.133
+TL	a	hpg	1	-	NofibUtils	Simplifier	5651144	2.979
+TL	a	hpg	1	-	NofibUtils	Specialise	89096	0.044
+TL	a	hpg	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.058
+TL	a	hpg	1	-	NofibUtils	Simplifier	286936	0.113
+TL	a	hpg	1	-	NofibUtils	Simplifier	283696	0.082
+TL	a	hpg	1	-	NofibUtils	Simplifier	885632	0.289
+TL	a	hpg	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	hpg	1	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	hpg	1	-	NofibUtils	Simplifier	305528	0.867
+TL	a	hpg	1	-	NofibUtils	Demand analysis (including Boxity)	90760	0.090
+TL	a	hpg	1	-	NofibUtils	Constructed Product Result analysis	26368	0.020
+TL	a	hpg	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	hpg	1	-	NofibUtils	Simplifier	556664	0.244
+TL	a	hpg	1	-	NofibUtils	Exitification transformation	5096	0.006
+TL	a	hpg	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	74064	0.065
+TL	a	hpg	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	hpg	1	-	NofibUtils	Simplifier	274328	0.139
+TL	a	hpg	1	-	NofibUtils	Demand analysis	83344	0.066
+TL	a	hpg	1	-	NofibUtils	CoreTidy	65088	0.058
+TL	a	hpg	1	-	NofibUtils	LatePlugins	784	0.001
+TL	a	hpg	1	-	NofibUtils	CorePrep	38656	0.047
+TL	a	hpg	1	-	NofibUtils	CoreToStg	125632	0.123
+TL	a	hpg	1	-	NofibUtils	CodeGen	2018944	15.734
+TL	a	hpg	1	-	NofibUtils	WriteIface	1115304	0.115
+TL	a	hpg	1	-	NofibUtils	systool:as	77624	0.180
+TL	a	hpg	1	-	Types	systool:unlit	69768	0.059
+TL	a	hpg	1	-	Types	Parser	4873232	1.029
+TL	a	hpg	1	-	Types	ConsistencyCheck	7872	0.008
+TL	a	hpg	1	-	Types	Renamer/typechecker	21156864	13.164
+TL	a	hpg	1	-	Types	Desugar	2794896	2.094
+TL	a	hpg	1	-	Types	Simplifier	32998888	12.798
+TL	a	hpg	1	-	Types	Specialise	3724488	0.743
+TL	a	hpg	1	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4177040	1.380
+TL	a	hpg	1	-	Types	Simplifier	27080832	9.088
+TL	a	hpg	1	-	Types	Simplifier	18002952	6.475
+TL	a	hpg	1	-	Types	Simplifier	14818984	5.042
+TL	a	hpg	1	-	Types	Float inwards	5104	0.004
+TL	a	hpg	1	-	Types	Called arity analysis	5152	0.004
+TL	a	hpg	1	-	Types	Simplifier	17958024	6.323
+TL	a	hpg	1	-	Types	Demand analysis (including Boxity)	4170464	1.514
+TL	a	hpg	1	-	Types	Constructed Product Result analysis	1251720	0.274
+TL	a	hpg	1	-	Types	Worker Wrapper binds	501800	0.134
+TL	a	hpg	1	-	Types	Simplifier	15015952	5.700
+TL	a	hpg	1	-	Types	Exitification transformation	5096	0.004
+TL	a	hpg	1	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4008648	1.661
+TL	a	hpg	1	-	Types	Common sub-expression	5224	0.004
+TL	a	hpg	1	-	Types	Float inwards	5104	0.002
+TL	a	hpg	1	-	Types	Simplifier	17947264	24.302
+TL	a	hpg	1	-	Types	Demand analysis	4126736	1.144
+TL	a	hpg	1	-	Types	CoreTidy	3113504	1.020
+TL	a	hpg	1	-	Types	LatePlugins	784	0.002
+TL	a	hpg	1	-	Types	CorePrep	1979736	0.508
+TL	a	hpg	1	-	Types	CoreToStg	6850192	2.951
+TL	a	hpg	1	-	Types	CodeGen	110991544	42.497
+TL	a	hpg	1	-	Types	WriteIface	1115184	0.134
+TL	a	hpg	1	-	Types	systool:as	77320	0.247
+TL	a	hpg	1	-	Utils	systool:unlit	69760	0.062
+TL	a	hpg	1	-	Utils	Parser	1109656	0.608
+TL	a	hpg	1	-	Utils	ConsistencyCheck	11848	0.009
+TL	a	hpg	1	-	Utils	Renamer/typechecker	2690016	1.700
+TL	a	hpg	1	-	Utils	Desugar	522768	0.342
+TL	a	hpg	1	-	Utils	Simplifier	3431240	2.188
+TL	a	hpg	1	-	Utils	Specialise	367872	0.111
+TL	a	hpg	1	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	448792	0.201
+TL	a	hpg	1	-	Utils	Simplifier	1950264	0.738
+TL	a	hpg	1	-	Utils	Simplifier	3050760	0.967
+TL	a	hpg	1	-	Utils	Simplifier	2007096	0.633
+TL	a	hpg	1	-	Utils	Float inwards	5104	0.003
+TL	a	hpg	1	-	Utils	Called arity analysis	5152	0.003
+TL	a	hpg	1	-	Utils	Simplifier	1573136	0.585
+TL	a	hpg	1	-	Utils	Demand analysis (including Boxity)	445448	0.231
+TL	a	hpg	1	-	Utils	Constructed Product Result analysis	142264	0.068
+TL	a	hpg	1	-	Utils	Worker Wrapper binds	101176	0.055
+TL	a	hpg	1	-	Utils	Simplifier	2633992	1.029
+TL	a	hpg	1	-	Utils	Exitification transformation	5096	0.003
+TL	a	hpg	1	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	480232	0.205
+TL	a	hpg	1	-	Utils	Common sub-expression	5224	0.003
+TL	a	hpg	1	-	Utils	Float inwards	5104	0.001
+TL	a	hpg	1	-	Utils	Simplifier	1732968	0.653
+TL	a	hpg	1	-	Utils	Demand analysis	468368	0.210
+TL	a	hpg	1	-	Utils	CoreTidy	289200	0.165
+TL	a	hpg	1	-	Utils	LatePlugins	784	0.002
+TL	a	hpg	1	-	Utils	CorePrep	195520	0.097
+TL	a	hpg	1	-	Utils	CoreToStg	742344	0.350
+TL	a	hpg	1	-	Utils	CodeGen	10085056	5.358
+TL	a	hpg	1	-	Utils	WriteIface	1115176	0.094
+TL	a	hpg	1	-	Utils	systool:as	77320	0.203
+TL	a	hpg	1	-	non-module	initializing unit database	2368328	0.233
+TL	a	hpg	1	-	non-module	Chasing dependencies	9005216	16.831
+TL	a	hpg	1	-	non-module	systool:cc	145984	0.280
+TL	a	hpg	1	-	non-module	systool:cc	122664	0.221
+TL	a	hpg	1	-	non-module	systool:linker	347256	0.542
+TT	a	hpg	1	cpp	1	0.003	0.001	0.002
+TT	a	hpg	1	as	9	0.044	0.030	0.008
+TT	a	hpg	1	link-cc	2	0.032	0.019	0.012
+TT	a	hpg	1	ld	1	0.247	0.196	0.050
+TB	a	hpg	2	1.00	0.85	0.14	205308
+TL	a	hpg	2	-	Config	systool:unlit	69808	0.068
+TL	a	hpg	2	-	Config	Parser	2746304	0.375
+TL	a	hpg	2	-	Config	ConsistencyCheck	4600	0.004
+TL	a	hpg	2	-	Config	Renamer/typechecker	16698592	17.772
+TL	a	hpg	2	-	Config	Desugar	1091728	0.254
+TL	a	hpg	2	-	Config	Simplifier	3179104	1.270
+TL	a	hpg	2	-	Config	Specialise	628512	0.106
+TL	a	hpg	2	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	645328	0.354
+TL	a	hpg	2	-	Config	Simplifier	3346112	0.547
+TL	a	hpg	2	-	Config	Simplifier	4258152	0.845
+TL	a	hpg	2	-	Config	Simplifier	969016	0.239
+TL	a	hpg	2	-	Config	Float inwards	5104	0.002
+TL	a	hpg	2	-	Config	Called arity analysis	5152	0.002
+TL	a	hpg	2	-	Config	Simplifier	1336832	0.216
+TL	a	hpg	2	-	Config	Demand analysis (including Boxity)	318432	0.072
+TL	a	hpg	2	-	Config	Constructed Product Result analysis	94864	0.022
+TL	a	hpg	2	-	Config	Worker Wrapper binds	86704	0.024
+TL	a	hpg	2	-	Config	Simplifier	998536	0.155
+TL	a	hpg	2	-	Config	Exitification transformation	5096	0.003
+TL	a	hpg	2	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	272816	0.129
+TL	a	hpg	2	-	Config	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	Config	Float inwards	5104	0.002
+TL	a	hpg	2	-	Config	Simplifier	1382088	0.255
+TL	a	hpg	2	-	Config	Demand analysis	322528	0.062
+TL	a	hpg	2	-	Config	CoreTidy	706864	0.202
+TL	a	hpg	2	-	Config	LatePlugins	784	0.001
+TL	a	hpg	2	-	Config	CorePrep	285536	0.068
+TL	a	hpg	2	-	Config	CoreToStg	621480	0.483
+TL	a	hpg	2	-	Config	CodeGen	8727704	3.983
+TL	a	hpg	2	-	Config	WriteIface	1115200	0.108
+TL	a	hpg	2	-	Config	systool:as	79680	0.149
+TL	a	hpg	2	-	Env	systool:unlit	69648	0.064
+TL	a	hpg	2	-	Env	Parser	4637024	1.040
+TL	a	hpg	2	-	Env	ConsistencyCheck	9416	0.009
+TL	a	hpg	2	-	Env	Renamer/typechecker	12728752	6.932
+TL	a	hpg	2	-	Env	Desugar	1804976	2.158
+TL	a	hpg	2	-	Env	Simplifier	17664744	7.638
+TL	a	hpg	2	-	Env	Specialise	1586936	0.349
+TL	a	hpg	2	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2147752	0.608
+TL	a	hpg	2	-	Env	Simplifier	11294296	3.327
+TL	a	hpg	2	-	Env	Simplifier	7362360	2.344
+TL	a	hpg	2	-	Env	Simplifier	8636888	2.610
+TL	a	hpg	2	-	Env	Float inwards	5104	0.005
+TL	a	hpg	2	-	Env	Called arity analysis	5152	0.003
+TL	a	hpg	2	-	Env	Simplifier	6683560	1.691
+TL	a	hpg	2	-	Env	Demand analysis (including Boxity)	1532968	0.895
+TL	a	hpg	2	-	Env	Constructed Product Result analysis	377088	0.127
+TL	a	hpg	2	-	Env	Worker Wrapper binds	389096	0.128
+TL	a	hpg	2	-	Env	Simplifier	9715040	3.253
+TL	a	hpg	2	-	Env	Exitification transformation	5096	0.005
+TL	a	hpg	2	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2479264	0.670
+TL	a	hpg	2	-	Env	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	Env	Float inwards	5104	0.002
+TL	a	hpg	2	-	Env	Simplifier	10544872	3.630
+TL	a	hpg	2	-	Env	Demand analysis	1934456	0.578
+TL	a	hpg	2	-	Env	CoreTidy	1919200	1.233
+TL	a	hpg	2	-	Env	LatePlugins	784	0.002
+TL	a	hpg	2	-	Env	CorePrep	1213904	0.310
+TL	a	hpg	2	-	Env	CoreToStg	3848840	1.003
+TL	a	hpg	2	-	Env	CodeGen	46080008	21.090
+TL	a	hpg	2	-	Env	WriteIface	1115104	0.164
+TL	a	hpg	2	-	Env	systool:as	77208	0.162
+TL	a	hpg	2	-	GenExp	systool:unlit	69816	0.084
+TL	a	hpg	2	-	GenExp	Parser	6016336	1.953
+TL	a	hpg	2	-	GenExp	ConsistencyCheck	12264	0.011
+TL	a	hpg	2	-	GenExp	Renamer/typechecker	11172176	5.029
+TL	a	hpg	2	-	GenExp	Desugar	2261104	0.638
+TL	a	hpg	2	-	GenExp	Simplifier	14810816	4.928
+TL	a	hpg	2	-	GenExp	Specialise	1518000	0.552
+TL	a	hpg	2	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2940096	0.814
+TL	a	hpg	2	-	GenExp	Simplifier	16906040	5.444
+TL	a	hpg	2	-	GenExp	Simplifier	9341120	3.344
+TL	a	hpg	2	-	GenExp	Simplifier	8914896	2.855
+TL	a	hpg	2	-	GenExp	Float inwards	5104	0.003
+TL	a	hpg	2	-	GenExp	Called arity analysis	5152	0.003
+TL	a	hpg	2	-	GenExp	Simplifier	6750416	1.954
+TL	a	hpg	2	-	GenExp	Demand analysis (including Boxity)	6174896	1.977
+TL	a	hpg	2	-	GenExp	Constructed Product Result analysis	1203272	0.248
+TL	a	hpg	2	-	GenExp	Worker Wrapper binds	371264	0.106
+TL	a	hpg	2	-	GenExp	Simplifier	10859560	3.995
+TL	a	hpg	2	-	GenExp	Exitification transformation	5096	0.005
+TL	a	hpg	2	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2411408	0.616
+TL	a	hpg	2	-	GenExp	Common sub-expression	5224	0.005
+TL	a	hpg	2	-	GenExp	Float inwards	5104	0.002
+TL	a	hpg	2	-	GenExp	Simplifier	11463024	3.899
+TL	a	hpg	2	-	GenExp	Demand analysis	7653336	2.461
+TL	a	hpg	2	-	GenExp	CoreTidy	1445112	0.499
+TL	a	hpg	2	-	GenExp	LatePlugins	784	0.002
+TL	a	hpg	2	-	GenExp	CorePrep	1153176	0.298
+TL	a	hpg	2	-	GenExp	CoreToStg	5340824	2.001
+TL	a	hpg	2	-	GenExp	CodeGen	50727296	38.548
+TL	a	hpg	2	-	GenExp	WriteIface	1115192	0.107
+TL	a	hpg	2	-	GenExp	systool:as	77376	0.228
+TL	a	hpg	2	-	GenType	systool:unlit	69880	0.061
+TL	a	hpg	2	-	GenType	Parser	1949728	0.709
+TL	a	hpg	2	-	GenType	ConsistencyCheck	11008	0.010
+TL	a	hpg	2	-	GenType	Renamer/typechecker	4189328	2.085
+TL	a	hpg	2	-	GenType	Desugar	629320	0.261
+TL	a	hpg	2	-	GenType	Simplifier	2691512	1.332
+TL	a	hpg	2	-	GenType	Specialise	547160	0.154
+TL	a	hpg	2	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	873680	0.308
+TL	a	hpg	2	-	GenType	Simplifier	12207016	4.441
+TL	a	hpg	2	-	GenType	Simplifier	8976496	3.094
+TL	a	hpg	2	-	GenType	Simplifier	2699536	1.058
+TL	a	hpg	2	-	GenType	Float inwards	5104	0.003
+TL	a	hpg	2	-	GenType	Called arity analysis	5152	0.002
+TL	a	hpg	2	-	GenType	Simplifier	7469760	2.469
+TL	a	hpg	2	-	GenType	Demand analysis (including Boxity)	1550808	0.511
+TL	a	hpg	2	-	GenType	Constructed Product Result analysis	467816	0.432
+TL	a	hpg	2	-	GenType	Worker Wrapper binds	245088	0.093
+TL	a	hpg	2	-	GenType	Simplifier	9524624	3.216
+TL	a	hpg	2	-	GenType	Exitification transformation	5096	0.004
+TL	a	hpg	2	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2414224	1.087
+TL	a	hpg	2	-	GenType	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	GenType	Float inwards	5104	0.002
+TL	a	hpg	2	-	GenType	Simplifier	7601816	2.591
+TL	a	hpg	2	-	GenType	Demand analysis	1662712	0.772
+TL	a	hpg	2	-	GenType	CoreTidy	796160	0.292
+TL	a	hpg	2	-	GenType	LatePlugins	784	0.002
+TL	a	hpg	2	-	GenType	CorePrep	969208	0.291
+TL	a	hpg	2	-	GenType	CoreToStg	3635176	1.624
+TL	a	hpg	2	-	GenType	CodeGen	40645856	16.618
+TL	a	hpg	2	-	GenType	WriteIface	1115216	0.110
+TL	a	hpg	2	-	GenType	systool:as	77448	0.219
+TL	a	hpg	2	-	GenVal	systool:unlit	69816	0.091
+TL	a	hpg	2	-	GenVal	Parser	1928656	1.096
+TL	a	hpg	2	-	GenVal	ConsistencyCheck	11008	0.010
+TL	a	hpg	2	-	GenVal	Renamer/typechecker	4528200	2.808
+TL	a	hpg	2	-	GenVal	Desugar	953912	0.439
+TL	a	hpg	2	-	GenVal	Simplifier	7531232	3.062
+TL	a	hpg	2	-	GenVal	Specialise	1002696	0.251
+TL	a	hpg	2	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1358176	0.439
+TL	a	hpg	2	-	GenVal	Simplifier	16443880	5.702
+TL	a	hpg	2	-	GenVal	Simplifier	11785856	4.058
+TL	a	hpg	2	-	GenVal	Simplifier	10115712	3.049
+TL	a	hpg	2	-	GenVal	Float inwards	5104	0.004
+TL	a	hpg	2	-	GenVal	Called arity analysis	5152	0.002
+TL	a	hpg	2	-	GenVal	Simplifier	8684328	2.739
+TL	a	hpg	2	-	GenVal	Demand analysis (including Boxity)	2040232	0.835
+TL	a	hpg	2	-	GenVal	Constructed Product Result analysis	718200	0.174
+TL	a	hpg	2	-	GenVal	Worker Wrapper binds	248232	0.087
+TL	a	hpg	2	-	GenVal	Simplifier	10898672	3.646
+TL	a	hpg	2	-	GenVal	Exitification transformation	5096	0.005
+TL	a	hpg	2	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2764120	1.299
+TL	a	hpg	2	-	GenVal	Common sub-expression	5224	0.004
+TL	a	hpg	2	-	GenVal	Float inwards	5104	0.005
+TL	a	hpg	2	-	GenVal	Simplifier	9216120	3.266
+TL	a	hpg	2	-	GenVal	Demand analysis	2230048	0.655
+TL	a	hpg	2	-	GenVal	CoreTidy	1088352	0.754
+TL	a	hpg	2	-	GenVal	LatePlugins	784	0.001
+TL	a	hpg	2	-	GenVal	CorePrep	1075392	0.310
+TL	a	hpg	2	-	GenVal	CoreToStg	4428472	1.222
+TL	a	hpg	2	-	GenVal	CodeGen	50929808	20.428
+TL	a	hpg	2	-	GenVal	WriteIface	1115192	0.094
+TL	a	hpg	2	-	GenVal	systool:as	77376	0.219
+TL	a	hpg	2	-	Main	systool:unlit	75920	0.235
+TL	a	hpg	2	-	Main	Parser	4301656	1.238
+TL	a	hpg	2	-	Main	ConsistencyCheck	17832	0.015
+TL	a	hpg	2	-	Main	Renamer/typechecker	14493576	7.290
+TL	a	hpg	2	-	Main	Desugar	3147416	3.112
+TL	a	hpg	2	-	Main	Simplifier	43241536	16.869
+TL	a	hpg	2	-	Main	Specialise	2443480	2.326
+TL	a	hpg	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2808400	0.798
+TL	a	hpg	2	-	Main	Simplifier	26174976	10.851
+TL	a	hpg	2	-	Main	Simplifier	17458232	5.644
+TL	a	hpg	2	-	Main	Simplifier	6999872	2.185
+TL	a	hpg	2	-	Main	Float inwards	5104	0.004
+TL	a	hpg	2	-	Main	Called arity analysis	5152	0.003
+TL	a	hpg	2	-	Main	Simplifier	13040832	4.146
+TL	a	hpg	2	-	Main	Demand analysis (including Boxity)	1897848	0.639
+TL	a	hpg	2	-	Main	Constructed Product Result analysis	562976	0.153
+TL	a	hpg	2	-	Main	Worker Wrapper binds	227264	0.083
+TL	a	hpg	2	-	Main	Simplifier	12460648	4.372
+TL	a	hpg	2	-	Main	Exitification transformation	5096	0.005
+TL	a	hpg	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3115432	0.775
+TL	a	hpg	2	-	Main	Common sub-expression	5224	0.004
+TL	a	hpg	2	-	Main	Float inwards	5104	0.002
+TL	a	hpg	2	-	Main	Simplifier	10109872	3.279
+TL	a	hpg	2	-	Main	Demand analysis	2145840	0.925
+TL	a	hpg	2	-	Main	CoreTidy	1421440	0.456
+TL	a	hpg	2	-	Main	LatePlugins	784	0.002
+TL	a	hpg	2	-	Main	CorePrep	1183264	0.320
+TL	a	hpg	2	-	Main	CoreToStg	3966128	2.107
+TL	a	hpg	2	-	Main	CodeGen	67481664	26.601
+TL	a	hpg	2	-	Main	WriteIface	1115144	0.130
+TL	a	hpg	2	-	Main	systool:as	77264	0.227
+TL	a	hpg	2	-	NofibUtils	systool:hs-cpp	136384	0.100
+TL	a	hpg	2	-	NofibUtils	Parser	1033256	0.740
+TL	a	hpg	2	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	hpg	2	-	NofibUtils	Renamer/typechecker	5102232	2.947
+TL	a	hpg	2	-	NofibUtils	Desugar	216600	0.131
+TL	a	hpg	2	-	NofibUtils	Simplifier	5651144	2.884
+TL	a	hpg	2	-	NofibUtils	Specialise	89096	0.044
+TL	a	hpg	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.058
+TL	a	hpg	2	-	NofibUtils	Simplifier	286936	0.108
+TL	a	hpg	2	-	NofibUtils	Simplifier	283696	0.078
+TL	a	hpg	2	-	NofibUtils	Simplifier	885632	0.289
+TL	a	hpg	2	-	NofibUtils	Float inwards	5104	0.002
+TL	a	hpg	2	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	hpg	2	-	NofibUtils	Simplifier	305528	0.857
+TL	a	hpg	2	-	NofibUtils	Demand analysis (including Boxity)	90760	0.090
+TL	a	hpg	2	-	NofibUtils	Constructed Product Result analysis	26368	0.021
+TL	a	hpg	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	hpg	2	-	NofibUtils	Simplifier	556664	0.242
+TL	a	hpg	2	-	NofibUtils	Exitification transformation	5096	0.007
+TL	a	hpg	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	74064	0.052
+TL	a	hpg	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	hpg	2	-	NofibUtils	Simplifier	274328	0.136
+TL	a	hpg	2	-	NofibUtils	Demand analysis	83344	0.056
+TL	a	hpg	2	-	NofibUtils	CoreTidy	65088	0.056
+TL	a	hpg	2	-	NofibUtils	LatePlugins	784	0.001
+TL	a	hpg	2	-	NofibUtils	CorePrep	38656	0.047
+TL	a	hpg	2	-	NofibUtils	CoreToStg	125632	0.121
+TL	a	hpg	2	-	NofibUtils	CodeGen	2018944	15.442
+TL	a	hpg	2	-	NofibUtils	WriteIface	1115304	0.095
+TL	a	hpg	2	-	NofibUtils	systool:as	77624	0.140
+TL	a	hpg	2	-	Types	systool:unlit	69768	0.107
+TL	a	hpg	2	-	Types	Parser	4873232	0.988
+TL	a	hpg	2	-	Types	ConsistencyCheck	7872	0.007
+TL	a	hpg	2	-	Types	Renamer/typechecker	21159024	13.241
+TL	a	hpg	2	-	Types	Desugar	2794896	2.160
+TL	a	hpg	2	-	Types	Simplifier	32998888	12.175
+TL	a	hpg	2	-	Types	Specialise	3724488	0.760
+TL	a	hpg	2	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4177040	1.405
+TL	a	hpg	2	-	Types	Simplifier	27080832	9.158
+TL	a	hpg	2	-	Types	Simplifier	18002952	6.535
+TL	a	hpg	2	-	Types	Simplifier	14818984	5.096
+TL	a	hpg	2	-	Types	Float inwards	5104	0.004
+TL	a	hpg	2	-	Types	Called arity analysis	5152	0.007
+TL	a	hpg	2	-	Types	Simplifier	17958024	6.417
+TL	a	hpg	2	-	Types	Demand analysis (including Boxity)	4170464	1.563
+TL	a	hpg	2	-	Types	Constructed Product Result analysis	1251720	0.271
+TL	a	hpg	2	-	Types	Worker Wrapper binds	501800	0.136
+TL	a	hpg	2	-	Types	Simplifier	15015952	5.735
+TL	a	hpg	2	-	Types	Exitification transformation	5096	0.004
+TL	a	hpg	2	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4008648	1.607
+TL	a	hpg	2	-	Types	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	Types	Float inwards	5104	0.005
+TL	a	hpg	2	-	Types	Simplifier	17947264	24.284
+TL	a	hpg	2	-	Types	Demand analysis	4126736	1.182
+TL	a	hpg	2	-	Types	CoreTidy	3113504	1.051
+TL	a	hpg	2	-	Types	LatePlugins	784	0.002
+TL	a	hpg	2	-	Types	CorePrep	1979736	0.502
+TL	a	hpg	2	-	Types	CoreToStg	6850192	3.018
+TL	a	hpg	2	-	Types	CodeGen	110991544	42.595
+TL	a	hpg	2	-	Types	WriteIface	1115184	0.131
+TL	a	hpg	2	-	Types	systool:as	77320	0.239
+TL	a	hpg	2	-	Utils	systool:unlit	69760	0.058
+TL	a	hpg	2	-	Utils	Parser	1109656	0.454
+TL	a	hpg	2	-	Utils	ConsistencyCheck	11848	0.010
+TL	a	hpg	2	-	Utils	Renamer/typechecker	2691800	1.695
+TL	a	hpg	2	-	Utils	Desugar	522768	0.340
+TL	a	hpg	2	-	Utils	Simplifier	3431240	2.217
+TL	a	hpg	2	-	Utils	Specialise	367872	0.115
+TL	a	hpg	2	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	448792	0.200
+TL	a	hpg	2	-	Utils	Simplifier	1950264	0.749
+TL	a	hpg	2	-	Utils	Simplifier	3050760	0.977
+TL	a	hpg	2	-	Utils	Simplifier	2007096	1.080
+TL	a	hpg	2	-	Utils	Float inwards	5104	0.003
+TL	a	hpg	2	-	Utils	Called arity analysis	5152	0.003
+TL	a	hpg	2	-	Utils	Simplifier	1573136	0.581
+TL	a	hpg	2	-	Utils	Demand analysis (including Boxity)	445448	0.236
+TL	a	hpg	2	-	Utils	Constructed Product Result analysis	142264	0.071
+TL	a	hpg	2	-	Utils	Worker Wrapper binds	101176	0.056
+TL	a	hpg	2	-	Utils	Simplifier	2633992	1.050
+TL	a	hpg	2	-	Utils	Exitification transformation	5096	0.003
+TL	a	hpg	2	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	480232	0.209
+TL	a	hpg	2	-	Utils	Common sub-expression	5224	0.003
+TL	a	hpg	2	-	Utils	Float inwards	5104	0.001
+TL	a	hpg	2	-	Utils	Simplifier	1732968	0.656
+TL	a	hpg	2	-	Utils	Demand analysis	468368	0.215
+TL	a	hpg	2	-	Utils	CoreTidy	289200	0.170
+TL	a	hpg	2	-	Utils	LatePlugins	784	0.002
+TL	a	hpg	2	-	Utils	CorePrep	195520	0.100
+TL	a	hpg	2	-	Utils	CoreToStg	742344	0.363
+TL	a	hpg	2	-	Utils	CodeGen	10085056	5.541
+TL	a	hpg	2	-	Utils	WriteIface	1115176	0.094
+TL	a	hpg	2	-	Utils	systool:as	77320	0.202
+TL	a	hpg	2	-	non-module	initializing unit database	2368328	0.243
+TL	a	hpg	2	-	non-module	Chasing dependencies	9005288	17.394
+TL	a	hpg	2	-	non-module	systool:cc	145984	0.348
+TL	a	hpg	2	-	non-module	systool:cc	122664	0.287
+TL	a	hpg	2	-	non-module	systool:linker	347256	0.741
+TT	a	hpg	2	cpp	1	0.003	0.001	0.002
+TT	a	hpg	2	as	9	0.046	0.028	0.014
+TT	a	hpg	2	link-cc	2	0.031	0.021	0.008
+TT	a	hpg	2	ld	1	0.249	0.184	0.063
+TB	a	hpg	3	1.00	0.85	0.14	205260
+TL	a	hpg	3	-	Config	systool:unlit	69808	0.058
+TL	a	hpg	3	-	Config	Parser	2746304	0.392
+TL	a	hpg	3	-	Config	ConsistencyCheck	4600	0.005
+TL	a	hpg	3	-	Config	Renamer/typechecker	16698688	17.989
+TL	a	hpg	3	-	Config	Desugar	1091728	0.246
+TL	a	hpg	3	-	Config	Simplifier	3179104	1.258
+TL	a	hpg	3	-	Config	Specialise	628512	0.111
+TL	a	hpg	3	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	645328	0.347
+TL	a	hpg	3	-	Config	Simplifier	3346112	0.551
+TL	a	hpg	3	-	Config	Simplifier	4258152	0.853
+TL	a	hpg	3	-	Config	Simplifier	969016	0.238
+TL	a	hpg	3	-	Config	Float inwards	5104	0.002
+TL	a	hpg	3	-	Config	Called arity analysis	5152	0.002
+TL	a	hpg	3	-	Config	Simplifier	1336832	0.213
+TL	a	hpg	3	-	Config	Demand analysis (including Boxity)	318432	0.072
+TL	a	hpg	3	-	Config	Constructed Product Result analysis	94864	0.021
+TL	a	hpg	3	-	Config	Worker Wrapper binds	86704	0.025
+TL	a	hpg	3	-	Config	Simplifier	998536	0.154
+TL	a	hpg	3	-	Config	Exitification transformation	5096	0.003
+TL	a	hpg	3	-	Config	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	272816	0.127
+TL	a	hpg	3	-	Config	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	Config	Float inwards	5104	0.001
+TL	a	hpg	3	-	Config	Simplifier	1382088	0.255
+TL	a	hpg	3	-	Config	Demand analysis	322528	0.061
+TL	a	hpg	3	-	Config	CoreTidy	706864	0.207
+TL	a	hpg	3	-	Config	LatePlugins	784	0.001
+TL	a	hpg	3	-	Config	CorePrep	285536	0.068
+TL	a	hpg	3	-	Config	CoreToStg	621480	0.342
+TL	a	hpg	3	-	Config	CodeGen	8727704	3.539
+TL	a	hpg	3	-	Config	WriteIface	1115200	0.105
+TL	a	hpg	3	-	Config	systool:as	79680	0.151
+TL	a	hpg	3	-	Env	systool:unlit	69648	0.067
+TL	a	hpg	3	-	Env	Parser	4637024	1.368
+TL	a	hpg	3	-	Env	ConsistencyCheck	9416	0.010
+TL	a	hpg	3	-	Env	Renamer/typechecker	12727168	6.869
+TL	a	hpg	3	-	Env	Desugar	1804976	2.236
+TL	a	hpg	3	-	Env	Simplifier	17664744	7.637
+TL	a	hpg	3	-	Env	Specialise	1586936	0.353
+TL	a	hpg	3	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2147752	0.613
+TL	a	hpg	3	-	Env	Simplifier	11294296	3.295
+TL	a	hpg	3	-	Env	Simplifier	7362360	2.381
+TL	a	hpg	3	-	Env	Simplifier	8636888	2.698
+TL	a	hpg	3	-	Env	Float inwards	5104	0.004
+TL	a	hpg	3	-	Env	Called arity analysis	5152	0.005
+TL	a	hpg	3	-	Env	Simplifier	6683560	1.707
+TL	a	hpg	3	-	Env	Demand analysis (including Boxity)	1532968	0.857
+TL	a	hpg	3	-	Env	Constructed Product Result analysis	377088	0.118
+TL	a	hpg	3	-	Env	Worker Wrapper binds	389096	0.115
+TL	a	hpg	3	-	Env	Simplifier	9715040	3.203
+TL	a	hpg	3	-	Env	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	Env	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2479264	0.674
+TL	a	hpg	3	-	Env	Common sub-expression	5224	0.004
+TL	a	hpg	3	-	Env	Float inwards	5104	0.004
+TL	a	hpg	3	-	Env	Simplifier	10544872	3.644
+TL	a	hpg	3	-	Env	Demand analysis	1934456	0.572
+TL	a	hpg	3	-	Env	CoreTidy	1919200	1.049
+TL	a	hpg	3	-	Env	LatePlugins	784	0.002
+TL	a	hpg	3	-	Env	CorePrep	1213904	0.323
+TL	a	hpg	3	-	Env	CoreToStg	3848840	1.019
+TL	a	hpg	3	-	Env	CodeGen	46080008	21.355
+TL	a	hpg	3	-	Env	WriteIface	1115104	0.118
+TL	a	hpg	3	-	Env	systool:as	77208	0.235
+TL	a	hpg	3	-	GenExp	systool:unlit	69816	0.108
+TL	a	hpg	3	-	GenExp	Parser	6016336	2.279
+TL	a	hpg	3	-	GenExp	ConsistencyCheck	12264	0.010
+TL	a	hpg	3	-	GenExp	Renamer/typechecker	11173752	4.944
+TL	a	hpg	3	-	GenExp	Desugar	2261104	0.633
+TL	a	hpg	3	-	GenExp	Simplifier	14810816	4.888
+TL	a	hpg	3	-	GenExp	Specialise	1518000	0.306
+TL	a	hpg	3	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2940096	0.812
+TL	a	hpg	3	-	GenExp	Simplifier	16906040	5.378
+TL	a	hpg	3	-	GenExp	Simplifier	9341120	3.359
+TL	a	hpg	3	-	GenExp	Simplifier	8914896	2.837
+TL	a	hpg	3	-	GenExp	Float inwards	5104	0.003
+TL	a	hpg	3	-	GenExp	Called arity analysis	5152	0.003
+TL	a	hpg	3	-	GenExp	Simplifier	6750416	1.949
+TL	a	hpg	3	-	GenExp	Demand analysis (including Boxity)	6174896	1.956
+TL	a	hpg	3	-	GenExp	Constructed Product Result analysis	1203272	0.234
+TL	a	hpg	3	-	GenExp	Worker Wrapper binds	371264	0.097
+TL	a	hpg	3	-	GenExp	Simplifier	10859560	3.969
+TL	a	hpg	3	-	GenExp	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	GenExp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2411408	0.610
+TL	a	hpg	3	-	GenExp	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	GenExp	Float inwards	5104	0.002
+TL	a	hpg	3	-	GenExp	Simplifier	11463024	4.278
+TL	a	hpg	3	-	GenExp	Demand analysis	7653336	2.449
+TL	a	hpg	3	-	GenExp	CoreTidy	1445112	0.577
+TL	a	hpg	3	-	GenExp	LatePlugins	784	0.003
+TL	a	hpg	3	-	GenExp	CorePrep	1153176	0.331
+TL	a	hpg	3	-	GenExp	CoreToStg	5340824	2.114
+TL	a	hpg	3	-	GenExp	CodeGen	50727296	38.826
+TL	a	hpg	3	-	GenExp	WriteIface	1115192	0.106
+TL	a	hpg	3	-	GenExp	systool:as	77376	0.187
+TL	a	hpg	3	-	GenType	systool:unlit	69880	0.064
+TL	a	hpg	3	-	GenType	Parser	1949728	0.825
+TL	a	hpg	3	-	GenType	ConsistencyCheck	11008	0.010
+TL	a	hpg	3	-	GenType	Renamer/typechecker	4191152	2.034
+TL	a	hpg	3	-	GenType	Desugar	629320	0.264
+TL	a	hpg	3	-	GenType	Simplifier	2691512	1.326
+TL	a	hpg	3	-	GenType	Specialise	547160	0.203
+TL	a	hpg	3	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	873680	0.394
+TL	a	hpg	3	-	GenType	Simplifier	12207016	5.316
+TL	a	hpg	3	-	GenType	Simplifier	8976496	3.123
+TL	a	hpg	3	-	GenType	Simplifier	2699536	1.054
+TL	a	hpg	3	-	GenType	Float inwards	5104	0.003
+TL	a	hpg	3	-	GenType	Called arity analysis	5152	0.003
+TL	a	hpg	3	-	GenType	Simplifier	7469760	2.389
+TL	a	hpg	3	-	GenType	Demand analysis (including Boxity)	1550808	0.496
+TL	a	hpg	3	-	GenType	Constructed Product Result analysis	467816	0.380
+TL	a	hpg	3	-	GenType	Worker Wrapper binds	245088	0.090
+TL	a	hpg	3	-	GenType	Simplifier	9524624	3.165
+TL	a	hpg	3	-	GenType	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	GenType	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2414224	1.088
+TL	a	hpg	3	-	GenType	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	GenType	Float inwards	5104	0.002
+TL	a	hpg	3	-	GenType	Simplifier	7601816	2.587
+TL	a	hpg	3	-	GenType	Demand analysis	1662712	0.778
+TL	a	hpg	3	-	GenType	CoreTidy	796160	0.298
+TL	a	hpg	3	-	GenType	LatePlugins	784	0.002
+TL	a	hpg	3	-	GenType	CorePrep	969208	0.289
+TL	a	hpg	3	-	GenType	CoreToStg	3635176	1.591
+TL	a	hpg	3	-	GenType	CodeGen	40645856	16.759
+TL	a	hpg	3	-	GenType	WriteIface	1115216	0.148
+TL	a	hpg	3	-	GenType	systool:as	77448	0.291
+TL	a	hpg	3	-	GenVal	systool:unlit	69816	0.186
+TL	a	hpg	3	-	GenVal	Parser	1928656	0.895
+TL	a	hpg	3	-	GenVal	ConsistencyCheck	11008	0.010
+TL	a	hpg	3	-	GenVal	Renamer/typechecker	4530048	2.745
+TL	a	hpg	3	-	GenVal	Desugar	953912	0.444
+TL	a	hpg	3	-	GenVal	Simplifier	7531232	3.057
+TL	a	hpg	3	-	GenVal	Specialise	1002696	0.253
+TL	a	hpg	3	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1358176	0.451
+TL	a	hpg	3	-	GenVal	Simplifier	16443880	5.597
+TL	a	hpg	3	-	GenVal	Simplifier	11785856	3.964
+TL	a	hpg	3	-	GenVal	Simplifier	10115712	3.031
+TL	a	hpg	3	-	GenVal	Float inwards	5104	0.003
+TL	a	hpg	3	-	GenVal	Called arity analysis	5152	0.003
+TL	a	hpg	3	-	GenVal	Simplifier	8684328	2.676
+TL	a	hpg	3	-	GenVal	Demand analysis (including Boxity)	2040232	0.816
+TL	a	hpg	3	-	GenVal	Constructed Product Result analysis	718200	0.174
+TL	a	hpg	3	-	GenVal	Worker Wrapper binds	248232	0.087
+TL	a	hpg	3	-	GenVal	Simplifier	10898672	3.672
+TL	a	hpg	3	-	GenVal	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	GenVal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2764120	1.313
+TL	a	hpg	3	-	GenVal	Common sub-expression	5224	0.004
+TL	a	hpg	3	-	GenVal	Float inwards	5104	0.002
+TL	a	hpg	3	-	GenVal	Simplifier	9216120	3.259
+TL	a	hpg	3	-	GenVal	Demand analysis	2230048	0.660
+TL	a	hpg	3	-	GenVal	CoreTidy	1088352	0.716
+TL	a	hpg	3	-	GenVal	LatePlugins	784	0.002
+TL	a	hpg	3	-	GenVal	CorePrep	1075392	0.313
+TL	a	hpg	3	-	GenVal	CoreToStg	4428472	1.216
+TL	a	hpg	3	-	GenVal	CodeGen	50929808	20.700
+TL	a	hpg	3	-	GenVal	WriteIface	1115192	0.097
+TL	a	hpg	3	-	GenVal	systool:as	77376	0.235
+TL	a	hpg	3	-	Main	systool:unlit	75920	0.207
+TL	a	hpg	3	-	Main	Parser	4301656	1.627
+TL	a	hpg	3	-	Main	ConsistencyCheck	17832	0.016
+TL	a	hpg	3	-	Main	Renamer/typechecker	14492840	7.420
+TL	a	hpg	3	-	Main	Desugar	3147416	3.126
+TL	a	hpg	3	-	Main	Simplifier	43241536	17.168
+TL	a	hpg	3	-	Main	Specialise	2443480	2.234
+TL	a	hpg	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2808400	0.807
+TL	a	hpg	3	-	Main	Simplifier	26174976	10.896
+TL	a	hpg	3	-	Main	Simplifier	17458232	5.541
+TL	a	hpg	3	-	Main	Simplifier	6999872	2.305
+TL	a	hpg	3	-	Main	Float inwards	5104	0.004
+TL	a	hpg	3	-	Main	Called arity analysis	5152	0.006
+TL	a	hpg	3	-	Main	Simplifier	13040832	4.374
+TL	a	hpg	3	-	Main	Demand analysis (including Boxity)	1897848	0.602
+TL	a	hpg	3	-	Main	Constructed Product Result analysis	562976	0.149
+TL	a	hpg	3	-	Main	Worker Wrapper binds	227264	0.084
+TL	a	hpg	3	-	Main	Simplifier	12460648	3.826
+TL	a	hpg	3	-	Main	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3115432	1.290
+TL	a	hpg	3	-	Main	Common sub-expression	5224	0.004
+TL	a	hpg	3	-	Main	Float inwards	5104	0.002
+TL	a	hpg	3	-	Main	Simplifier	10109872	2.938
+TL	a	hpg	3	-	Main	Demand analysis	2145840	0.622
+TL	a	hpg	3	-	Main	CoreTidy	1421440	0.483
+TL	a	hpg	3	-	Main	LatePlugins	784	0.002
+TL	a	hpg	3	-	Main	CorePrep	1183264	1.140
+TL	a	hpg	3	-	Main	CoreToStg	3966128	1.113
+TL	a	hpg	3	-	Main	CodeGen	67481664	26.237
+TL	a	hpg	3	-	Main	WriteIface	1115144	0.136
+TL	a	hpg	3	-	Main	systool:as	77264	0.218
+TL	a	hpg	3	-	NofibUtils	systool:hs-cpp	136384	0.103
+TL	a	hpg	3	-	NofibUtils	Parser	1033256	0.795
+TL	a	hpg	3	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	hpg	3	-	NofibUtils	Renamer/typechecker	5100448	3.012
+TL	a	hpg	3	-	NofibUtils	Desugar	216600	0.132
+TL	a	hpg	3	-	NofibUtils	Simplifier	5651144	2.981
+TL	a	hpg	3	-	NofibUtils	Specialise	89096	0.044
+TL	a	hpg	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.058
+TL	a	hpg	3	-	NofibUtils	Simplifier	286936	0.108
+TL	a	hpg	3	-	NofibUtils	Simplifier	283696	0.077
+TL	a	hpg	3	-	NofibUtils	Simplifier	885632	0.292
+TL	a	hpg	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	hpg	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	hpg	3	-	NofibUtils	Simplifier	305528	0.873
+TL	a	hpg	3	-	NofibUtils	Demand analysis (including Boxity)	90760	0.089
+TL	a	hpg	3	-	NofibUtils	Constructed Product Result analysis	26368	0.021
+TL	a	hpg	3	-	NofibUtils	Worker Wrapper binds	18096	0.020
+TL	a	hpg	3	-	NofibUtils	Simplifier	556664	0.242
+TL	a	hpg	3	-	NofibUtils	Exitification transformation	5096	0.006
+TL	a	hpg	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	74064	0.051
+TL	a	hpg	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	hpg	3	-	NofibUtils	Simplifier	274328	0.134
+TL	a	hpg	3	-	NofibUtils	Demand analysis	83344	0.055
+TL	a	hpg	3	-	NofibUtils	CoreTidy	65088	0.056
+TL	a	hpg	3	-	NofibUtils	LatePlugins	784	0.001
+TL	a	hpg	3	-	NofibUtils	CorePrep	38656	0.046
+TL	a	hpg	3	-	NofibUtils	CoreToStg	125632	0.118
+TL	a	hpg	3	-	NofibUtils	CodeGen	2018944	15.909
+TL	a	hpg	3	-	NofibUtils	WriteIface	1115304	0.089
+TL	a	hpg	3	-	NofibUtils	systool:as	77624	0.171
+TL	a	hpg	3	-	Types	systool:unlit	69768	0.058
+TL	a	hpg	3	-	Types	Parser	4873232	1.881
+TL	a	hpg	3	-	Types	ConsistencyCheck	7872	0.008
+TL	a	hpg	3	-	Types	Renamer/typechecker	21158624	13.249
+TL	a	hpg	3	-	Types	Desugar	2794896	2.067
+TL	a	hpg	3	-	Types	Simplifier	32998888	11.943
+TL	a	hpg	3	-	Types	Specialise	3724488	0.749
+TL	a	hpg	3	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4177040	1.451
+TL	a	hpg	3	-	Types	Simplifier	27080832	9.183
+TL	a	hpg	3	-	Types	Simplifier	18002952	6.586
+TL	a	hpg	3	-	Types	Simplifier	14818984	4.967
+TL	a	hpg	3	-	Types	Float inwards	5104	0.004
+TL	a	hpg	3	-	Types	Called arity analysis	5152	0.003
+TL	a	hpg	3	-	Types	Simplifier	17958024	6.455
+TL	a	hpg	3	-	Types	Demand analysis (including Boxity)	4170464	1.509
+TL	a	hpg	3	-	Types	Constructed Product Result analysis	1251720	0.279
+TL	a	hpg	3	-	Types	Worker Wrapper binds	501800	0.147
+TL	a	hpg	3	-	Types	Simplifier	15015952	5.803
+TL	a	hpg	3	-	Types	Exitification transformation	5096	0.004
+TL	a	hpg	3	-	Types	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4008648	1.599
+TL	a	hpg	3	-	Types	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	Types	Float inwards	5104	0.002
+TL	a	hpg	3	-	Types	Simplifier	17947264	24.080
+TL	a	hpg	3	-	Types	Demand analysis	4126736	1.152
+TL	a	hpg	3	-	Types	CoreTidy	3113504	0.993
+TL	a	hpg	3	-	Types	LatePlugins	784	0.002
+TL	a	hpg	3	-	Types	CorePrep	1979736	0.500
+TL	a	hpg	3	-	Types	CoreToStg	6850192	2.926
+TL	a	hpg	3	-	Types	CodeGen	110991544	42.268
+TL	a	hpg	3	-	Types	WriteIface	1115184	0.149
+TL	a	hpg	3	-	Types	systool:as	77320	0.258
+TL	a	hpg	3	-	Utils	systool:unlit	69760	0.058
+TL	a	hpg	3	-	Utils	Parser	1109656	0.771
+TL	a	hpg	3	-	Utils	ConsistencyCheck	11848	0.010
+TL	a	hpg	3	-	Utils	Renamer/typechecker	2691816	1.712
+TL	a	hpg	3	-	Utils	Desugar	522768	0.339
+TL	a	hpg	3	-	Utils	Simplifier	3431240	2.205
+TL	a	hpg	3	-	Utils	Specialise	367872	0.111
+TL	a	hpg	3	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	448792	0.201
+TL	a	hpg	3	-	Utils	Simplifier	1950264	0.742
+TL	a	hpg	3	-	Utils	Simplifier	3050760	0.967
+TL	a	hpg	3	-	Utils	Simplifier	2007096	1.101
+TL	a	hpg	3	-	Utils	Float inwards	5104	0.003
+TL	a	hpg	3	-	Utils	Called arity analysis	5152	0.002
+TL	a	hpg	3	-	Utils	Simplifier	1573136	0.552
+TL	a	hpg	3	-	Utils	Demand analysis (including Boxity)	445448	0.230
+TL	a	hpg	3	-	Utils	Constructed Product Result analysis	142264	0.072
+TL	a	hpg	3	-	Utils	Worker Wrapper binds	101176	0.055
+TL	a	hpg	3	-	Utils	Simplifier	2633992	1.033
+TL	a	hpg	3	-	Utils	Exitification transformation	5096	0.003
+TL	a	hpg	3	-	Utils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	480232	0.200
+TL	a	hpg	3	-	Utils	Common sub-expression	5224	0.003
+TL	a	hpg	3	-	Utils	Float inwards	5104	0.001
+TL	a	hpg	3	-	Utils	Simplifier	1732968	0.643
+TL	a	hpg	3	-	Utils	Demand analysis	468368	0.392
+TL	a	hpg	3	-	Utils	CoreTidy	289200	0.164
+TL	a	hpg	3	-	Utils	LatePlugins	784	0.002
+TL	a	hpg	3	-	Utils	CorePrep	195520	0.102
+TL	a	hpg	3	-	Utils	CoreToStg	742344	0.345
+TL	a	hpg	3	-	Utils	CodeGen	10085056	5.539
+TL	a	hpg	3	-	Utils	WriteIface	1115176	0.096
+TL	a	hpg	3	-	Utils	systool:as	77320	0.199
+TL	a	hpg	3	-	non-module	initializing unit database	2368328	0.216
+TL	a	hpg	3	-	non-module	Chasing dependencies	9004656	17.079
+TL	a	hpg	3	-	non-module	systool:cc	145984	0.328
+TL	a	hpg	3	-	non-module	systool:cc	122664	0.200
+TL	a	hpg	3	-	non-module	systool:linker	347256	0.571
+TT	a	hpg	3	cpp	1	0.003	0.003	0.000
+TT	a	hpg	3	as	9	0.044	0.022	0.018
+TT	a	hpg	3	link-cc	2	0.030	0.018	0.012
+TT	a	hpg	3	ld	1	0.253	0.189	0.063

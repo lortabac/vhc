@@ -1,0 +1,420 @@
+I	c	coopt_singletons	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	coopt_singletons	hc_version	9.14.1
+I	c	coopt_singletons	hc_opts	-O1
+I	c	coopt_singletons	prog_hc_opts	-O -hide-all-packages -package base
+I	c	coopt_singletons	shape	compile-only
+I	c	coopt_singletons	root	CoOpt_Singletons.hs
+I	c	coopt_singletons	gen	no
+I	c	coopt_singletons	inputs_sha256	672584add3322a2b1f85800adb4bb4f0198dc74877168af38145b0f04a6d4262
+I	c	coopt_singletons	rts_way	-
+I	c	coopt_singletons	build_runs	3
+I	c	coopt_singletons	jobs	4
+I	c	coopt_singletons	build_affinity	0-3
+B	c	coopt_singletons	0.450	0.450	209016	-	-	0.410	-	-	-
+BS	c	coopt_singletons	1	0.54	0.50	0.03	209016	-	-	0.54	-	-	-
+BS	c	coopt_singletons	2	0.45	0.42	0.02	209036	-	-	0.41	-	-	-
+BS	c	coopt_singletons	3	0.45	0.42	0.03	206924	-	-	0.40	-	-	-
+I	c	coopt_singletons	date	2026-11-25T20:09:26Z
+I	c	coopt_singletons	git	3479ab1
+I	c	coopt_singletons	host	x86_64, 4 cpus
+I	c	coopt_singletons	cpus_all	24
+I	c	largerecord	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	largerecord	hc_version	9.14.1
+I	c	largerecord	hc_opts	-O1
+I	c	largerecord	prog_hc_opts	-O -hide-all-packages -package base
+I	c	largerecord	shape	compile-only
+I	c	largerecord	root	LargeRecord.hs
+I	c	largerecord	gen	no
+I	c	largerecord	inputs_sha256	8cb9588b113b2d9ad9bdbe3e017c4ed2d214d6f0993e9ff1e7025016ad52250a
+I	c	largerecord	rts_way	-
+I	c	largerecord	build_runs	3
+I	c	largerecord	jobs	4
+I	c	largerecord	build_affinity	0-3
+B	c	largerecord	0.860	0.850	282728	-	-	0.770	-	-	-
+BS	c	largerecord	1	0.86	0.80	0.05	282512	-	-	0.77	-	-	-
+BS	c	largerecord	2	0.86	0.81	0.04	283296	-	-	0.78	-	-	-
+BS	c	largerecord	3	0.86	0.80	0.05	282728	-	-	0.77	-	-	-
+I	c	largerecord	date	2026-11-25T20:09:30Z
+I	c	largerecord	git	3479ab1
+I	c	largerecord	host	x86_64, 4 cpus
+I	c	largerecord	cpus_all	24
+I	c	manyalternatives	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	manyalternatives	hc_version	9.14.1
+I	c	manyalternatives	hc_opts	-O1
+I	c	manyalternatives	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	manyalternatives	shape	compile-only
+I	c	manyalternatives	root	ManyAlternatives.hs
+I	c	manyalternatives	gen	yes
+I	c	manyalternatives	inputs_sha256	4da0e2251c28db4fabca646b54be7375419921f8cae1b65632a40f53a59fdfab
+I	c	manyalternatives	rts_way	-
+I	c	manyalternatives	build_runs	3
+I	c	manyalternatives	jobs	4
+I	c	manyalternatives	build_affinity	0-3
+B	c	manyalternatives	0.330	0.330	212580	-	-	0.290	-	-	-
+BS	c	manyalternatives	1	0.32	0.29	0.03	212632	-	-	0.29	-	-	-
+BS	c	manyalternatives	2	0.33	0.30	0.03	212336	-	-	0.29	-	-	-
+BS	c	manyalternatives	3	0.33	0.31	0.02	212580	-	-	0.30	-	-	-
+I	c	manyalternatives	date	2026-11-25T20:09:32Z
+I	c	manyalternatives	git	3479ab1
+I	c	manyalternatives	host	x86_64, 4 cpus
+I	c	manyalternatives	cpus_all	24
+I	c	manyconstructors	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	manyconstructors	hc_version	9.14.1
+I	c	manyconstructors	hc_opts	-O1
+I	c	manyconstructors	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	manyconstructors	shape	compile-only
+I	c	manyconstructors	root	ManyConstructors.hs
+I	c	manyconstructors	gen	yes
+I	c	manyconstructors	inputs_sha256	94555aef43ccdcc616f2d7d339678ded16f31ebea3f2300d9f6ca498d3154443
+I	c	manyconstructors	rts_way	-
+I	c	manyconstructors	build_runs	3
+I	c	manyconstructors	jobs	4
+I	c	manyconstructors	build_affinity	0-3
+B	c	manyconstructors	2.290	2.280	409840	-	-	1.830	-	-	-
+BS	c	manyconstructors	1	2.29	2.19	0.09	409840	-	-	1.83	-	-	-
+BS	c	manyconstructors	2	2.29	2.19	0.09	385016	-	-	1.82	-	-	-
+BS	c	manyconstructors	3	2.29	2.18	0.10	421332	-	-	1.84	-	-	-
+I	c	manyconstructors	date	2026-11-25T20:09:45Z
+I	c	manyconstructors	git	3479ab1
+I	c	manyconstructors	host	x86_64, 4 cpus
+I	c	manyconstructors	cpus_all	24
+I	c	multilayermodules	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	multilayermodules	hc_version	9.14.1
+I	c	multilayermodules	hc_opts	-O1
+I	c	multilayermodules	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	multilayermodules	shape	compile-only
+I	c	multilayermodules	root	MultiLayerModules.hs
+I	c	multilayermodules	gen	yes
+I	c	multilayermodules	inputs_sha256	60fa32072babd319ee0ced0297bb71b1515ef3a844369199e71b583541a97e63
+I	c	multilayermodules	rts_way	-
+I	c	multilayermodules	build_runs	3
+I	c	multilayermodules	jobs	4
+I	c	multilayermodules	build_affinity	0-3
+B	c	multilayermodules	1.960	1.970	276280	-	-	0.910	-	-	-
+BS	c	multilayermodules	1	1.96	1.60	0.37	276280	-	-	0.91	-	-	-
+BS	c	multilayermodules	2	1.93	1.58	0.37	231904	-	-	0.91	-	-	-
+BS	c	multilayermodules	3	1.96	1.61	0.36	276372	-	-	0.92	-	-	-
+I	c	multilayermodules	date	2026-11-25T20:09:56Z
+I	c	multilayermodules	git	3479ab1
+I	c	multilayermodules	host	x86_64, 4 cpus
+I	c	multilayermodules	cpus_all	24
+I	c	recordupdperf	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	recordupdperf	hc_version	9.14.1
+I	c	recordupdperf	hc_opts	-O1
+I	c	recordupdperf	prog_hc_opts	-O0 -fno-code -hide-all-packages -package base
+I	c	recordupdperf	shape	compile-only
+I	c	recordupdperf	root	RecordUpdPerf.hs
+I	c	recordupdperf	gen	yes
+I	c	recordupdperf	inputs_sha256	8cd9b5399aaeed956531b8166473b0d788355ce90f24bcb67ccdff8a529f5aca
+I	c	recordupdperf	rts_way	-
+I	c	recordupdperf	build_runs	3
+I	c	recordupdperf	jobs	4
+I	c	recordupdperf	build_affinity	0-3
+B	c	recordupdperf	0.300	0.300	250668	-	-	0.230	-	-	-
+BS	c	recordupdperf	1	0.30	0.27	0.03	250668	-	-	0.23	-	-	-
+BS	c	recordupdperf	2	0.30	0.27	0.03	250448	-	-	0.24	-	-	-
+BS	c	recordupdperf	3	0.30	0.27	0.03	250680	-	-	0.23	-	-	-
+I	c	recordupdperf	date	2026-11-25T20:09:58Z
+I	c	recordupdperf	git	3479ab1
+I	c	recordupdperf	host	x86_64, 4 cpus
+I	c	recordupdperf	cpus_all	24
+I	c	t12227	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t12227	hc_version	9.14.1
+I	c	t12227	hc_opts	-O1
+I	c	t12227	prog_hc_opts	-O2 -hide-all-packages -package base
+I	c	t12227	shape	compile-only
+I	c	t12227	root	T12227.hs
+I	c	t12227	gen	no
+I	c	t12227	inputs_sha256	6202a1a664844af09c3f544a570ddd9c3951780f7256de010f9f2b892fbc2e20
+I	c	t12227	rts_way	-
+I	c	t12227	build_runs	3
+I	c	t12227	jobs	4
+I	c	t12227	build_affinity	0-3
+B	c	t12227	0.150	0.150	186164	-	-	0.140	-	-	-
+BS	c	t12227	1	0.15	0.12	0.02	186164	-	-	0.15	-	-	-
+BS	c	t12227	2	0.15	0.13	0.02	185788	-	-	0.14	-	-	-
+BS	c	t12227	3	0.15	0.13	0.02	188148	-	-	0.14	-	-	-
+I	c	t12227	date	2026-11-25T20:09:59Z
+I	c	t12227	git	3479ab1
+I	c	t12227	host	x86_64, 4 cpus
+I	c	t12227	cpus_all	24
+I	c	t13056	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t13056	hc_version	9.14.1
+I	c	t13056	hc_opts	-O1
+I	c	t13056	prog_hc_opts	-O1 -hide-all-packages -package base
+I	c	t13056	shape	compile-only
+I	c	t13056	root	T13056.hs
+I	c	t13056	gen	no
+I	c	t13056	inputs_sha256	454e1df1328dfe35b5a7ccf56ee9c7a3ab93f9a210282604a068f76dcce02db8
+I	c	t13056	rts_way	-
+I	c	t13056	build_runs	3
+I	c	t13056	jobs	4
+I	c	t13056	build_affinity	0-3
+B	c	t13056	0.190	0.190	183304	-	-	0.180	-	-	-
+BS	c	t13056	1	0.19	0.16	0.02	183304	-	-	0.19	-	-	-
+BS	c	t13056	2	0.19	0.17	0.02	183504	-	-	0.18	-	-	-
+BS	c	t13056	3	0.19	0.17	0.02	183288	-	-	0.18	-	-	-
+I	c	t13056	date	2026-11-25T20:10:00Z
+I	c	t13056	git	3479ab1
+I	c	t13056	host	x86_64, 4 cpus
+I	c	t13056	cpus_all	24
+I	c	t13253	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t13253	hc_version	9.14.1
+I	c	t13253	hc_opts	-O1
+I	c	t13253	prog_hc_opts	-O -hide-all-packages -package base -package transformers -package bytestring
+I	c	t13253	shape	compile-only
+I	c	t13253	root	T13253.hs
+I	c	t13253	gen	no
+I	c	t13253	inputs_sha256	d3832e2096c206108cad4e1fdb5ec28051c87d0e905f5e12b086326fbfa157f3
+I	c	t13253	rts_way	-
+I	c	t13253	build_runs	3
+I	c	t13253	jobs	4
+I	c	t13253	build_affinity	0-3
+B	c	t13253	0.250	0.250	213832	-	-	0.230	-	-	-
+BS	c	t13253	1	0.25	0.23	0.02	213832	-	-	0.23	-	-	-
+BS	c	t13253	2	0.25	0.21	0.03	214324	-	-	0.23	-	-	-
+BS	c	t13253	3	0.25	0.22	0.03	213692	-	-	0.24	-	-	-
+I	c	t13253	date	2026-11-25T20:10:01Z
+I	c	t13253	git	3479ab1
+I	c	t13253	host	x86_64, 4 cpus
+I	c	t13253	cpus_all	24
+I	c	t13379	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t13379	hc_version	9.14.1
+I	c	t13379	hc_opts	-O1
+I	c	t13379	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t13379	shape	compile-only
+I	c	t13379	root	T13379.hs
+I	c	t13379	gen	no
+I	c	t13379	inputs_sha256	d9ebe43115ed658b29b6b5cc30982c354d0796010579ec16b79076348397e2cf
+I	c	t13379	rts_way	-
+I	c	t13379	build_runs	3
+I	c	t13379	jobs	4
+I	c	t13379	build_affinity	0-3
+B	c	t13379	0.170	0.170	190192	-	-	0.170	-	-	-
+BS	c	t13379	1	0.18	0.15	0.02	190208	-	-	0.17	-	-	-
+BS	c	t13379	2	0.17	0.15	0.02	190168	-	-	0.17	-	-	-
+BS	c	t13379	3	0.17	0.15	0.02	190192	-	-	0.17	-	-	-
+I	c	t13379	date	2026-11-25T20:10:03Z
+I	c	t13379	git	3479ab1
+I	c	t13379	host	x86_64, 4 cpus
+I	c	t13379	cpus_all	24
+I	c	t14683	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t14683	hc_version	9.14.1
+I	c	t14683	hc_opts	-O1
+I	c	t14683	prog_hc_opts	-O0 -hide-all-packages -package base -package array
+I	c	t14683	shape	compile-only
+I	c	t14683	root	T14683.hs
+I	c	t14683	gen	no
+I	c	t14683	inputs_sha256	1e97e80e79a6f73ab312ee0ef48d169a777d6bf44b33609a97e772d0495059fd
+I	c	t14683	rts_way	-
+I	c	t14683	build_runs	3
+I	c	t14683	jobs	4
+I	c	t14683	build_affinity	0-3
+B	c	t14683	1.740	1.740	389056	-	-	1.480	-	-	-
+BS	c	t14683	1	1.74	1.65	0.08	389020	-	-	1.48	-	-	-
+BS	c	t14683	2	1.74	1.67	0.07	389056	-	-	1.49	-	-	-
+BS	c	t14683	3	1.75	1.67	0.07	389088	-	-	1.48	-	-	-
+I	c	t14683	date	2026-11-25T20:10:12Z
+I	c	t14683	git	3479ab1
+I	c	t14683	host	x86_64, 4 cpus
+I	c	t14683	cpus_all	24
+I	c	t15164	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t15164	hc_version	9.14.1
+I	c	t15164	hc_opts	-O1
+I	c	t15164	prog_hc_opts	-O -hide-all-packages -package base
+I	c	t15164	shape	compile-only
+I	c	t15164	root	T15164.hs
+I	c	t15164	gen	no
+I	c	t15164	inputs_sha256	1b1b47f0d0893b79cf793ef4f78823a78ab3e5ea16799ddf62e62093fce54029
+I	c	t15164	rts_way	-
+I	c	t15164	build_runs	3
+I	c	t15164	jobs	4
+I	c	t15164	build_affinity	0-3
+B	c	t15164	0.590	0.590	200704	-	-	0.530	-	-	-
+BS	c	t15164	1	0.60	0.57	0.02	200704	-	-	0.53	-	-	-
+BS	c	t15164	2	0.58	0.56	0.02	200620	-	-	0.53	-	-	-
+BS	c	t15164	3	0.59	0.56	0.03	200860	-	-	0.53	-	-	-
+I	c	t15164	date	2026-11-25T20:10:16Z
+I	c	t15164	git	3479ab1
+I	c	t15164	host	x86_64, 4 cpus
+I	c	t15164	cpus_all	24
+I	c	t18140	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t18140	hc_version	9.14.1
+I	c	t18140	hc_opts	-O1
+I	c	t18140	prog_hc_opts	-O -hide-all-packages -package base
+I	c	t18140	shape	compile-only
+I	c	t18140	root	T18140.hs
+I	c	t18140	gen	no
+I	c	t18140	inputs_sha256	f8bb0685d64b4ebc334ed6dbe9ee977724e6305eda5849e7dd2a4f27ac2f8407
+I	c	t18140	rts_way	-
+I	c	t18140	build_runs	3
+I	c	t18140	jobs	4
+I	c	t18140	build_affinity	0-3
+B	c	t18140	0.070	0.070	171736	-	-	0.060	-	-	-
+BS	c	t18140	1	0.07	0.05	0.02	171736	-	-	0.06	-	-	-
+BS	c	t18140	2	0.07	0.05	0.01	171624	-	-	0.06	-	-	-
+BS	c	t18140	3	0.07	0.05	0.02	171856	-	-	0.06	-	-	-
+I	c	t18140	date	2026-11-25T20:10:16Z
+I	c	t18140	git	3479ab1
+I	c	t18140	host	x86_64, 4 cpus
+I	c	t18140	cpus_all	24
+I	c	t18223	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t18223	hc_version	9.14.1
+I	c	t18223	hc_opts	-O1
+I	c	t18223	prog_hc_opts	-O -hide-all-packages -package base -package mtl
+I	c	t18223	shape	compile-only
+I	c	t18223	root	T18223.hs
+I	c	t18223	gen	no
+I	c	t18223	inputs_sha256	22f0b327cb965b9331e32177e1c5670a1cb7e9b5c41133a0033149bca0356338
+I	c	t18223	rts_way	-
+I	c	t18223	build_runs	3
+I	c	t18223	jobs	4
+I	c	t18223	build_affinity	0-3
+B	c	t18223	0.210	0.200	204756	-	-	0.180	-	-	-
+BS	c	t18223	1	0.21	0.19	0.02	204608	-	-	0.18	-	-	-
+BS	c	t18223	2	0.21	0.18	0.02	205096	-	-	0.18	-	-	-
+BS	c	t18223	3	0.21	0.17	0.03	204756	-	-	0.18	-	-	-
+I	c	t18223	date	2026-11-25T20:10:17Z
+I	c	t18223	git	3479ab1
+I	c	t18223	host	x86_64, 4 cpus
+I	c	t18223	cpus_all	24
+I	c	t5030	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5030	hc_version	9.14.1
+I	c	t5030	hc_opts	-O1
+I	c	t5030	prog_hc_opts	-O0 -freduction-depth=300 -hide-all-packages -package base
+I	c	t5030	shape	compile-only
+I	c	t5030	root	T5030.hs
+I	c	t5030	gen	no
+I	c	t5030	inputs_sha256	8bbd841f7d80351cae07ad9b2355804fa0bd9d39d6ce862a472287571e533d38
+I	c	t5030	rts_way	-
+I	c	t5030	build_runs	3
+I	c	t5030	jobs	4
+I	c	t5030	build_affinity	0-3
+B	c	t5030	0.150	0.150	189400	-	-	0.140	-	-	-
+BS	c	t5030	1	0.15	0.13	0.01	189640	-	-	0.14	-	-	-
+BS	c	t5030	2	0.15	0.13	0.02	187656	-	-	0.13	-	-	-
+BS	c	t5030	3	0.15	0.13	0.02	189400	-	-	0.14	-	-	-
+I	c	t5030	date	2026-11-25T20:10:18Z
+I	c	t5030	git	3479ab1
+I	c	t5030	host	x86_64, 4 cpus
+I	c	t5030	cpus_all	24
+I	c	t5321fd	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5321fd	hc_version	9.14.1
+I	c	t5321fd	hc_opts	-O1
+I	c	t5321fd	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t5321fd	shape	compile-only
+I	c	t5321fd	root	T5321FD.hs
+I	c	t5321fd	gen	no
+I	c	t5321fd	inputs_sha256	8b70d8046085bda3165c01cee6897513fff04fade023f63ef8f6cfc88e9a873d
+I	c	t5321fd	rts_way	-
+I	c	t5321fd	build_runs	3
+I	c	t5321fd	jobs	4
+I	c	t5321fd	build_affinity	0-3
+B	c	t5321fd	0.160	0.160	185748	-	-	0.150	-	-	-
+BS	c	t5321fd	1	0.16	0.14	0.02	185748	-	-	0.15	-	-	-
+BS	c	t5321fd	2	0.16	0.13	0.02	185768	-	-	0.15	-	-	-
+BS	c	t5321fd	3	0.16	0.13	0.03	185620	-	-	0.15	-	-	-
+I	c	t5321fd	date	2026-11-25T20:10:19Z
+I	c	t5321fd	git	3479ab1
+I	c	t5321fd	host	x86_64, 4 cpus
+I	c	t5321fd	cpus_all	24
+I	c	t5321fun	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5321fun	hc_version	9.14.1
+I	c	t5321fun	hc_opts	-O1
+I	c	t5321fun	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t5321fun	shape	compile-only
+I	c	t5321fun	root	T5321Fun.hs
+I	c	t5321fun	gen	no
+I	c	t5321fun	inputs_sha256	b80e20122da0ccdae8d3371afa6e6df2b1f7b0c33a7da54c14e47ea86b536742
+I	c	t5321fun	rts_way	-
+I	c	t5321fun	build_runs	3
+I	c	t5321fun	jobs	4
+I	c	t5321fun	build_affinity	0-3
+B	c	t5321fun	0.230	0.220	206360	-	-	0.190	-	-	-
+BS	c	t5321fun	1	0.23	0.20	0.02	206172	-	-	0.19	-	-	-
+BS	c	t5321fun	2	0.22	0.20	0.02	206360	-	-	0.19	-	-	-
+BS	c	t5321fun	3	0.23	0.18	0.04	206384	-	-	0.21	-	-	-
+I	c	t5321fun	date	2026-11-25T20:10:21Z
+I	c	t5321fun	git	3479ab1
+I	c	t5321fun	host	x86_64, 4 cpus
+I	c	t5321fun	cpus_all	24
+I	c	t5642	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5642	hc_version	9.14.1
+I	c	t5642	hc_opts	-O1
+I	c	t5642	prog_hc_opts	-O -hide-all-packages -package base
+I	c	t5642	shape	compile-only
+I	c	t5642	root	T5642.hs
+I	c	t5642	gen	no
+I	c	t5642	inputs_sha256	7e61db2afd4d0570b874c3049c14fa95faf29343eaa1700af633d13c8ea6992d
+I	c	t5642	rts_way	-
+I	c	t5642	build_runs	3
+I	c	t5642	jobs	4
+I	c	t5642	build_affinity	0-3
+B	c	t5642	0.360	0.350	246516	-	-	0.290	-	-	-
+BS	c	t5642	1	0.36	0.31	0.04	246748	-	-	0.29	-	-	-
+BS	c	t5642	2	0.36	0.32	0.03	246244	-	-	0.28	-	-	-
+BS	c	t5642	3	0.36	0.32	0.03	246516	-	-	0.29	-	-	-
+I	c	t5642	date	2026-11-25T20:10:23Z
+I	c	t5642	git	3479ab1
+I	c	t5642	host	x86_64, 4 cpus
+I	c	t5642	cpus_all	24
+I	c	t9233	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9233	hc_version	9.14.1
+I	c	t9233	hc_opts	-O1
+I	c	t9233	prog_hc_opts	-O2 -fno-spec-constr -hide-all-packages -package base
+I	c	t9233	shape	compile-only
+I	c	t9233	root	T9233.hs
+I	c	t9233	gen	no
+I	c	t9233	inputs_sha256	5bac99ffca50fa42f49eaeb1cbda8f72bb4782c3c8977db96478bdc56263b4c6
+I	c	t9233	rts_way	-
+I	c	t9233	build_runs	3
+I	c	t9233	jobs	4
+I	c	t9233	build_affinity	0-3
+B	c	t9233	0.350	0.340	207452	-	-	0.290	-	-	-
+BS	c	t9233	1	0.35	0.32	0.02	207480	-	-	0.29	-	-	-
+BS	c	t9233	2	0.35	0.32	0.02	207452	-	-	0.29	-	-	-
+BS	c	t9233	3	0.35	0.31	0.03	207196	-	-	0.29	-	-	-
+I	c	t9233	date	2026-11-25T20:10:25Z
+I	c	t9233	git	3479ab1
+I	c	t9233	host	x86_64, 4 cpus
+I	c	t9233	cpus_all	24
+I	c	t9630	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9630	hc_version	9.14.1
+I	c	t9630	hc_opts	-O1
+I	c	t9630	prog_hc_opts	-O -hide-all-packages -package base -package bytestring
+I	c	t9630	shape	compile-only
+I	c	t9630	root	T9630.hs
+I	c	t9630	gen	no
+I	c	t9630	inputs_sha256	5c18464320aafe7b563bafeaf8dafdefc29fead35169f23fd53936132b815804
+I	c	t9630	rts_way	-
+I	c	t9630	build_runs	3
+I	c	t9630	jobs	4
+I	c	t9630	build_affinity	0-3
+B	c	t9630	0.470	0.470	241932	-	-	0.410	-	-	-
+BS	c	t9630	1	0.47	0.43	0.04	241908	-	-	0.41	-	-	-
+BS	c	t9630	2	0.47	0.43	0.04	242008	-	-	0.41	-	-	-
+BS	c	t9630	3	0.47	0.43	0.04	241932	-	-	0.40	-	-	-
+I	c	t9630	date	2026-11-25T20:10:27Z
+I	c	t9630	git	3479ab1
+I	c	t9630	host	x86_64, 4 cpus
+I	c	t9630	cpus_all	24
+I	c	t9872d	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9872d	hc_version	9.14.1
+I	c	t9872d	hc_opts	-O1
+I	c	t9872d	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t9872d	shape	compile-only
+I	c	t9872d	root	T9872d.hs
+I	c	t9872d	gen	no
+I	c	t9872d	inputs_sha256	380f11c7dcedafb0aad9e999e3bc919f03b46beed4e4f474c45da4de4501f43d
+I	c	t9872d	rts_way	-
+I	c	t9872d	build_runs	3
+I	c	t9872d	jobs	4
+I	c	t9872d	build_affinity	0-3
+B	c	t9872d	0.340	0.340	292984	-	-	0.260	-	-	-
+BS	c	t9872d	1	0.34	0.30	0.04	292984	-	-	0.26	-	-	-
+BS	c	t9872d	2	0.34	0.30	0.04	293200	-	-	0.26	-	-	-
+BS	c	t9872d	3	0.35	0.30	0.04	292948	-	-	0.26	-	-	-
+I	c	t9872d	date	2026-11-25T20:10:29Z
+I	c	t9872d	git	3479ab1
+I	c	t9872d	host	x86_64, 4 cpus
+I	c	t9872d	cpus_all	24

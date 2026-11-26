@@ -1,0 +1,132 @@
+I	a	lambda	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	lambda	hc_version	9.14.1
+I	a	lambda	hc_opts	-O1
+I	a	lambda	prog_hc_opts	-hide-all-packages -package base -package transformers
+I	a	lambda	shape	ghc
+I	a	lambda	rts_way	-
+I	a	lambda	build_runs	3
+I	a	lambda	jobs	-
+I	a	lambda	build_affinity	0-3
+I	a	lambda	step0	yes
+I	a	lambda	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	lambda	date	2026-11-26T06:35:41Z
+I	a	lambda	git	3479ab1
+I	a	lambda	host	x86_64, 4 cpus
+I	a	lambda	cpus_all	24
+TB	a	lambda	1	0.61	0.49	0.11	207812
+TL	a	lambda	1	-	Main	Parser	6224560	2.308
+TL	a	lambda	1	-	Main	ConsistencyCheck	12344	0.011
+TL	a	lambda	1	-	Main	Renamer/typechecker	52210640	58.804
+TL	a	lambda	1	-	Main	Desugar	3582456	1.221
+TL	a	lambda	1	-	Main	Simplifier	70277600	31.579
+TL	a	lambda	1	-	Main	Specialise	4823024	3.093
+TL	a	lambda	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5740256	2.208
+TL	a	lambda	1	-	Main	Simplifier	40550784	17.422
+TL	a	lambda	1	-	Main	Simplifier	34273816	34.196
+TL	a	lambda	1	-	Main	Simplifier	17065000	5.468
+TL	a	lambda	1	-	Main	Float inwards	5104	0.006
+TL	a	lambda	1	-	Main	Called arity analysis	5152	0.003
+TL	a	lambda	1	-	Main	Simplifier	21397368	6.552
+TL	a	lambda	1	-	Main	Demand analysis (including Boxity)	4558968	2.215
+TL	a	lambda	1	-	Main	Constructed Product Result analysis	1276808	0.325
+TL	a	lambda	1	-	Main	Worker Wrapper binds	478968	0.148
+TL	a	lambda	1	-	Main	Simplifier	26151520	8.486
+TL	a	lambda	1	-	Main	Exitification transformation	5096	0.007
+TL	a	lambda	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4812392	1.324
+TL	a	lambda	1	-	Main	Common sub-expression	5224	0.006
+TL	a	lambda	1	-	Main	Float inwards	5104	0.004
+TL	a	lambda	1	-	Main	Simplifier	20026248	7.617
+TL	a	lambda	1	-	Main	Demand analysis	4414400	2.333
+TL	a	lambda	1	-	Main	CoreTidy	2752552	0.935
+TL	a	lambda	1	-	Main	LatePlugins	792	0.002
+TL	a	lambda	1	-	Main	CorePrep	2132128	0.570
+TL	a	lambda	1	-	Main	CoreToStg	6793344	1.810
+TL	a	lambda	1	-	Main	CodeGen	107008824	43.600
+TL	a	lambda	1	-	Main	WriteIface	1115920	0.130
+TL	a	lambda	1	-	Main	systool:as	80968	0.293
+TL	a	lambda	1	-	non-module	initializing unit database	2383520	0.215
+TL	a	lambda	1	-	non-module	Chasing dependencies	64320	11.996
+TL	a	lambda	1	-	non-module	systool:cc	145584	0.333
+TL	a	lambda	1	-	non-module	systool:cc	122256	0.242
+TL	a	lambda	1	-	non-module	systool:linker	315848	0.648
+TT	a	lambda	1	as	1	0.008	0.004	0.003
+TT	a	lambda	1	link-cc	2	0.032	0.019	0.012
+TT	a	lambda	1	ld	1	0.271	0.198	0.072
+TB	a	lambda	2	0.60	0.50	0.10	207744
+TL	a	lambda	2	-	Main	Parser	6224560	2.266
+TL	a	lambda	2	-	Main	ConsistencyCheck	12344	0.010
+TL	a	lambda	2	-	Main	Renamer/typechecker	52212544	58.091
+TL	a	lambda	2	-	Main	Desugar	3582456	1.220
+TL	a	lambda	2	-	Main	Simplifier	70277600	32.314
+TL	a	lambda	2	-	Main	Specialise	4823024	2.182
+TL	a	lambda	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5740256	2.218
+TL	a	lambda	2	-	Main	Simplifier	40550784	17.268
+TL	a	lambda	2	-	Main	Simplifier	34273816	34.285
+TL	a	lambda	2	-	Main	Simplifier	17065000	5.599
+TL	a	lambda	2	-	Main	Float inwards	5104	0.006
+TL	a	lambda	2	-	Main	Called arity analysis	5152	0.003
+TL	a	lambda	2	-	Main	Simplifier	21397368	6.583
+TL	a	lambda	2	-	Main	Demand analysis (including Boxity)	4558968	2.217
+TL	a	lambda	2	-	Main	Constructed Product Result analysis	1276808	0.327
+TL	a	lambda	2	-	Main	Worker Wrapper binds	478968	0.151
+TL	a	lambda	2	-	Main	Simplifier	26151520	8.759
+TL	a	lambda	2	-	Main	Exitification transformation	5096	0.008
+TL	a	lambda	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4812392	1.409
+TL	a	lambda	2	-	Main	Common sub-expression	5224	0.007
+TL	a	lambda	2	-	Main	Float inwards	5104	0.003
+TL	a	lambda	2	-	Main	Simplifier	20026248	7.611
+TL	a	lambda	2	-	Main	Demand analysis	4414400	2.136
+TL	a	lambda	2	-	Main	CoreTidy	2752552	0.930
+TL	a	lambda	2	-	Main	LatePlugins	792	0.002
+TL	a	lambda	2	-	Main	CorePrep	2132128	0.573
+TL	a	lambda	2	-	Main	CoreToStg	6793344	1.757
+TL	a	lambda	2	-	Main	CodeGen	107008824	42.213
+TL	a	lambda	2	-	Main	WriteIface	1115920	0.156
+TL	a	lambda	2	-	Main	systool:as	80968	0.327
+TL	a	lambda	2	-	non-module	initializing unit database	2383520	0.213
+TL	a	lambda	2	-	non-module	Chasing dependencies	64320	12.031
+TL	a	lambda	2	-	non-module	systool:cc	145584	0.273
+TL	a	lambda	2	-	non-module	systool:cc	122256	0.131
+TL	a	lambda	2	-	non-module	systool:linker	315848	0.581
+TT	a	lambda	2	as	1	0.009	0.007	0.001
+TT	a	lambda	2	link-cc	2	0.031	0.019	0.011
+TT	a	lambda	2	ld	1	0.264	0.206	0.056
+TB	a	lambda	3	0.60	0.50	0.09	207380
+TL	a	lambda	3	-	Main	Parser	6224560	2.880
+TL	a	lambda	3	-	Main	ConsistencyCheck	12344	0.010
+TL	a	lambda	3	-	Main	Renamer/typechecker	52210744	58.474
+TL	a	lambda	3	-	Main	Desugar	3582456	1.205
+TL	a	lambda	3	-	Main	Simplifier	70277600	31.982
+TL	a	lambda	3	-	Main	Specialise	4823024	2.171
+TL	a	lambda	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5740256	2.245
+TL	a	lambda	3	-	Main	Simplifier	40550784	17.656
+TL	a	lambda	3	-	Main	Simplifier	34273816	33.854
+TL	a	lambda	3	-	Main	Simplifier	17065000	5.686
+TL	a	lambda	3	-	Main	Float inwards	5104	0.006
+TL	a	lambda	3	-	Main	Called arity analysis	5152	0.003
+TL	a	lambda	3	-	Main	Simplifier	21397368	6.681
+TL	a	lambda	3	-	Main	Demand analysis (including Boxity)	4558968	2.236
+TL	a	lambda	3	-	Main	Constructed Product Result analysis	1276808	0.342
+TL	a	lambda	3	-	Main	Worker Wrapper binds	478968	0.151
+TL	a	lambda	3	-	Main	Simplifier	26151520	8.715
+TL	a	lambda	3	-	Main	Exitification transformation	5096	0.007
+TL	a	lambda	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4812392	1.322
+TL	a	lambda	3	-	Main	Common sub-expression	5224	0.004
+TL	a	lambda	3	-	Main	Float inwards	5104	0.002
+TL	a	lambda	3	-	Main	Simplifier	20026248	7.582
+TL	a	lambda	3	-	Main	Demand analysis	4414400	2.137
+TL	a	lambda	3	-	Main	CoreTidy	2752552	0.949
+TL	a	lambda	3	-	Main	LatePlugins	792	0.002
+TL	a	lambda	3	-	Main	CorePrep	2132128	0.590
+TL	a	lambda	3	-	Main	CoreToStg	6793344	1.824
+TL	a	lambda	3	-	Main	CodeGen	107008824	43.007
+TL	a	lambda	3	-	Main	WriteIface	1115920	0.130
+TL	a	lambda	3	-	Main	systool:as	80968	0.296
+TL	a	lambda	3	-	non-module	initializing unit database	2383520	0.214
+TL	a	lambda	3	-	non-module	Chasing dependencies	64320	12.742
+TL	a	lambda	3	-	non-module	systool:cc	145584	0.355
+TL	a	lambda	3	-	non-module	systool:cc	122256	0.233
+TL	a	lambda	3	-	non-module	systool:linker	315848	0.610
+TT	a	lambda	3	as	1	0.008	0.005	0.003
+TT	a	lambda	3	link-cc	2	0.032	0.021	0.011
+TT	a	lambda	3	ld	1	0.258	0.207	0.049

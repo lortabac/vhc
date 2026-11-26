@@ -1,0 +1,132 @@
+I	a	treejoin	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	treejoin	hc_version	9.14.1
+I	a	treejoin	hc_opts	-O1
+I	a	treejoin	prog_hc_opts	-hide-all-packages -package base
+I	a	treejoin	shape	ghc
+I	a	treejoin	rts_way	-
+I	a	treejoin	build_runs	3
+I	a	treejoin	jobs	-
+I	a	treejoin	build_affinity	0-3
+I	a	treejoin	step0	yes
+I	a	treejoin	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	treejoin	date	2026-11-26T06:36:04Z
+I	a	treejoin	git	3479ab1
+I	a	treejoin	host	x86_64, 4 cpus
+I	a	treejoin	cpus_all	24
+TB	a	treejoin	1	0.42	0.31	0.11	185216
+TL	a	treejoin	1	-	Main	Parser	2345296	0.563
+TL	a	treejoin	1	-	Main	ConsistencyCheck	8584	0.008
+TL	a	treejoin	1	-	Main	Renamer/typechecker	32795744	46.245
+TL	a	treejoin	1	-	Main	Desugar	1525816	0.771
+TL	a	treejoin	1	-	Main	Simplifier	23031768	13.139
+TL	a	treejoin	1	-	Main	Specialise	650712	0.197
+TL	a	treejoin	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1419272	0.481
+TL	a	treejoin	1	-	Main	Simplifier	10545640	4.983
+TL	a	treejoin	1	-	Main	Simplifier	7225728	2.691
+TL	a	treejoin	1	-	Main	Simplifier	2004032	0.740
+TL	a	treejoin	1	-	Main	Float inwards	5104	0.003
+TL	a	treejoin	1	-	Main	Called arity analysis	5152	0.003
+TL	a	treejoin	1	-	Main	Simplifier	5073720	1.620
+TL	a	treejoin	1	-	Main	Demand analysis (including Boxity)	1416224	0.459
+TL	a	treejoin	1	-	Main	Constructed Product Result analysis	399936	0.124
+TL	a	treejoin	1	-	Main	Worker Wrapper binds	200672	0.075
+TL	a	treejoin	1	-	Main	Simplifier	6612288	2.263
+TL	a	treejoin	1	-	Main	Exitification transformation	5096	0.004
+TL	a	treejoin	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1361616	0.386
+TL	a	treejoin	1	-	Main	Common sub-expression	5224	0.003
+TL	a	treejoin	1	-	Main	Float inwards	5104	0.002
+TL	a	treejoin	1	-	Main	Simplifier	5025936	1.961
+TL	a	treejoin	1	-	Main	Demand analysis	1363704	0.437
+TL	a	treejoin	1	-	Main	CoreTidy	834536	0.603
+TL	a	treejoin	1	-	Main	LatePlugins	792	0.002
+TL	a	treejoin	1	-	Main	CorePrep	600232	0.211
+TL	a	treejoin	1	-	Main	CoreToStg	2165448	0.701
+TL	a	treejoin	1	-	Main	CodeGen	32019448	13.845
+TL	a	treejoin	1	-	Main	WriteIface	1116480	0.118
+TL	a	treejoin	1	-	Main	systool:as	81096	0.256
+TL	a	treejoin	1	-	non-module	initializing unit database	2368320	0.218
+TL	a	treejoin	1	-	non-module	Chasing dependencies	57200	11.806
+TL	a	treejoin	1	-	non-module	systool:cc	145584	0.295
+TL	a	treejoin	1	-	non-module	systool:cc	122256	0.165
+TL	a	treejoin	1	-	non-module	systool:linker	284600	0.472
+TT	a	treejoin	1	as	1	0.005	0.001	0.004
+TT	a	treejoin	1	link-cc	2	0.031	0.019	0.012
+TT	a	treejoin	1	ld	1	0.230	0.170	0.058
+TB	a	treejoin	2	0.42	0.34	0.08	185020
+TL	a	treejoin	2	-	Main	Parser	2345296	0.596
+TL	a	treejoin	2	-	Main	ConsistencyCheck	8584	0.008
+TL	a	treejoin	2	-	Main	Renamer/typechecker	32796000	45.192
+TL	a	treejoin	2	-	Main	Desugar	1525816	0.806
+TL	a	treejoin	2	-	Main	Simplifier	23031768	14.051
+TL	a	treejoin	2	-	Main	Specialise	650712	0.218
+TL	a	treejoin	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1419272	0.486
+TL	a	treejoin	2	-	Main	Simplifier	10545640	4.982
+TL	a	treejoin	2	-	Main	Simplifier	7225728	2.724
+TL	a	treejoin	2	-	Main	Simplifier	2004032	0.773
+TL	a	treejoin	2	-	Main	Float inwards	5104	0.003
+TL	a	treejoin	2	-	Main	Called arity analysis	5152	0.003
+TL	a	treejoin	2	-	Main	Simplifier	5073720	1.641
+TL	a	treejoin	2	-	Main	Demand analysis (including Boxity)	1416224	0.453
+TL	a	treejoin	2	-	Main	Constructed Product Result analysis	399936	0.123
+TL	a	treejoin	2	-	Main	Worker Wrapper binds	200672	0.077
+TL	a	treejoin	2	-	Main	Simplifier	6612288	2.289
+TL	a	treejoin	2	-	Main	Exitification transformation	5096	0.004
+TL	a	treejoin	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1361616	0.399
+TL	a	treejoin	2	-	Main	Common sub-expression	5224	0.003
+TL	a	treejoin	2	-	Main	Float inwards	5104	0.002
+TL	a	treejoin	2	-	Main	Simplifier	5025936	1.917
+TL	a	treejoin	2	-	Main	Demand analysis	1363704	0.446
+TL	a	treejoin	2	-	Main	CoreTidy	834536	0.314
+TL	a	treejoin	2	-	Main	LatePlugins	792	0.001
+TL	a	treejoin	2	-	Main	CorePrep	600232	0.199
+TL	a	treejoin	2	-	Main	CoreToStg	2165448	0.713
+TL	a	treejoin	2	-	Main	CodeGen	32019448	13.740
+TL	a	treejoin	2	-	Main	WriteIface	1116480	0.158
+TL	a	treejoin	2	-	Main	systool:as	81096	0.256
+TL	a	treejoin	2	-	non-module	initializing unit database	2368320	0.266
+TL	a	treejoin	2	-	non-module	Chasing dependencies	57200	11.825
+TL	a	treejoin	2	-	non-module	systool:cc	145584	0.329
+TL	a	treejoin	2	-	non-module	systool:cc	122256	0.211
+TL	a	treejoin	2	-	non-module	systool:linker	284600	0.499
+TT	a	treejoin	2	as	1	0.004	0.003	0.001
+TT	a	treejoin	2	link-cc	2	0.032	0.022	0.010
+TT	a	treejoin	2	ld	1	0.233	0.183	0.049
+TB	a	treejoin	3	0.42	0.33	0.09	185564
+TL	a	treejoin	3	-	Main	Parser	2345296	0.555
+TL	a	treejoin	3	-	Main	ConsistencyCheck	8584	0.008
+TL	a	treejoin	3	-	Main	Renamer/typechecker	32793992	43.923
+TL	a	treejoin	3	-	Main	Desugar	1525816	0.781
+TL	a	treejoin	3	-	Main	Simplifier	23031768	13.303
+TL	a	treejoin	3	-	Main	Specialise	650712	0.203
+TL	a	treejoin	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1419272	0.491
+TL	a	treejoin	3	-	Main	Simplifier	10545640	5.663
+TL	a	treejoin	3	-	Main	Simplifier	7225728	2.724
+TL	a	treejoin	3	-	Main	Simplifier	2004032	0.746
+TL	a	treejoin	3	-	Main	Float inwards	5104	0.004
+TL	a	treejoin	3	-	Main	Called arity analysis	5152	0.006
+TL	a	treejoin	3	-	Main	Simplifier	5073720	1.634
+TL	a	treejoin	3	-	Main	Demand analysis (including Boxity)	1416224	0.465
+TL	a	treejoin	3	-	Main	Constructed Product Result analysis	399936	0.130
+TL	a	treejoin	3	-	Main	Worker Wrapper binds	200672	0.078
+TL	a	treejoin	3	-	Main	Simplifier	6612288	2.314
+TL	a	treejoin	3	-	Main	Exitification transformation	5096	0.004
+TL	a	treejoin	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1361616	0.399
+TL	a	treejoin	3	-	Main	Common sub-expression	5224	0.004
+TL	a	treejoin	3	-	Main	Float inwards	5104	0.002
+TL	a	treejoin	3	-	Main	Simplifier	5025936	1.958
+TL	a	treejoin	3	-	Main	Demand analysis	1363704	0.445
+TL	a	treejoin	3	-	Main	CoreTidy	834536	0.582
+TL	a	treejoin	3	-	Main	LatePlugins	792	0.002
+TL	a	treejoin	3	-	Main	CorePrep	600232	0.209
+TL	a	treejoin	3	-	Main	CoreToStg	2165448	0.722
+TL	a	treejoin	3	-	Main	CodeGen	32019448	14.079
+TL	a	treejoin	3	-	Main	WriteIface	1116480	0.124
+TL	a	treejoin	3	-	Main	systool:as	81096	0.245
+TL	a	treejoin	3	-	non-module	initializing unit database	2368320	0.228
+TL	a	treejoin	3	-	non-module	Chasing dependencies	57200	11.502
+TL	a	treejoin	3	-	non-module	systool:cc	145584	0.312
+TL	a	treejoin	3	-	non-module	systool:cc	122256	0.122
+TL	a	treejoin	3	-	non-module	systool:linker	284600	0.505
+TT	a	treejoin	3	as	1	0.005	0.001	0.004
+TT	a	treejoin	3	link-cc	2	0.032	0.024	0.007
+TT	a	treejoin	3	ld	1	0.236	0.186	0.049

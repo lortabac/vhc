@@ -1,0 +1,66 @@
+I	c	t5030	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5030	hc_version	9.14.1
+I	c	t5030	hc_opts	-O1
+I	c	t5030	prog_hc_opts	-O0 -freduction-depth=300 -hide-all-packages -package base
+I	c	t5030	shape	compile-only
+I	c	t5030	root	T5030.hs
+I	c	t5030	gen	no
+I	c	t5030	inputs_sha256	8bbd841f7d80351cae07ad9b2355804fa0bd9d39d6ce862a472287571e533d38
+I	c	t5030	rts_way	-
+I	c	t5030	build_runs	3
+I	c	t5030	jobs	-
+I	c	t5030	build_affinity	0-3
+I	c	t5030	step0	yes
+I	c	t5030	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t5030	date	2026-11-26T07:34:17Z
+I	c	t5030	git	3479ab1
+I	c	t5030	host	x86_64, 4 cpus
+I	c	t5030	cpus_all	24
+TB	c	t5030	1	0.16	0.14	0.01	189444
+TL	c	t5030	1	-	T5030	Parser	5537088	1.767
+TL	c	t5030	1	-	T5030	ConsistencyCheck	7456	0.008
+TL	c	t5030	1	-	T5030	Renamer/typechecker	36158768	30.523
+TL	c	t5030	1	-	T5030	Desugar	1157792	0.465
+TL	c	t5030	1	-	T5030	Simplifier	74454720	45.831
+TL	c	t5030	1	-	T5030	CoreTidy	6117720	4.693
+TL	c	t5030	1	-	T5030	LatePlugins	792	0.002
+TL	c	t5030	1	-	T5030	CorePrep	1321104	2.914
+TL	c	t5030	1	-	T5030	CoreToStg	2709984	1.300
+TL	c	t5030	1	-	T5030	CodeGen	32016400	11.432
+TL	c	t5030	1	-	T5030	WriteIface	1115816	0.136
+TL	c	t5030	1	-	T5030	systool:as	81152	0.285
+TL	c	t5030	1	-	non-module	initializing unit database	2368320	0.229
+TL	c	t5030	1	-	non-module	Chasing dependencies	52456	0.814
+TT	c	t5030	1	as	1	0.006	0.004	0.001
+TB	c	t5030	2	0.16	0.13	0.02	187364
+TL	c	t5030	2	-	T5030	Parser	5537088	1.779
+TL	c	t5030	2	-	T5030	ConsistencyCheck	7456	0.007
+TL	c	t5030	2	-	T5030	Renamer/typechecker	36160600	30.142
+TL	c	t5030	2	-	T5030	Desugar	1157792	0.483
+TL	c	t5030	2	-	T5030	Simplifier	74454720	43.691
+TL	c	t5030	2	-	T5030	CoreTidy	6117720	5.130
+TL	c	t5030	2	-	T5030	LatePlugins	792	0.002
+TL	c	t5030	2	-	T5030	CorePrep	1321104	2.785
+TL	c	t5030	2	-	T5030	CoreToStg	2709984	1.246
+TL	c	t5030	2	-	T5030	CodeGen	32016400	11.406
+TL	c	t5030	2	-	T5030	WriteIface	1115816	0.165
+TL	c	t5030	2	-	T5030	systool:as	81152	0.251
+TL	c	t5030	2	-	non-module	initializing unit database	2368320	0.311
+TL	c	t5030	2	-	non-module	Chasing dependencies	52456	0.835
+TT	c	t5030	2	as	1	0.004	0.003	0.001
+TB	c	t5030	3	0.16	0.13	0.02	187396
+TL	c	t5030	3	-	T5030	Parser	5537088	1.717
+TL	c	t5030	3	-	T5030	ConsistencyCheck	7456	0.007
+TL	c	t5030	3	-	T5030	Renamer/typechecker	36158832	30.681
+TL	c	t5030	3	-	T5030	Desugar	1157792	0.477
+TL	c	t5030	3	-	T5030	Simplifier	74454720	43.863
+TL	c	t5030	3	-	T5030	CoreTidy	6117720	4.677
+TL	c	t5030	3	-	T5030	LatePlugins	792	0.002
+TL	c	t5030	3	-	T5030	CorePrep	1321104	3.022
+TL	c	t5030	3	-	T5030	CoreToStg	2709984	1.283
+TL	c	t5030	3	-	T5030	CodeGen	32016400	11.304
+TL	c	t5030	3	-	T5030	WriteIface	1115816	0.161
+TL	c	t5030	3	-	T5030	systool:as	81152	0.314
+TL	c	t5030	3	-	non-module	initializing unit database	2368320	0.213
+TL	c	t5030	3	-	non-module	Chasing dependencies	52456	0.768
+TT	c	t5030	3	as	1	0.006	0.003	0.003

@@ -1,0 +1,42 @@
+I	c	recordupdperf	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	recordupdperf	hc_version	9.14.1
+I	c	recordupdperf	hc_opts	-O1
+I	c	recordupdperf	prog_hc_opts	-O0 -fno-code -hide-all-packages -package base
+I	c	recordupdperf	shape	compile-only
+I	c	recordupdperf	root	RecordUpdPerf.hs
+I	c	recordupdperf	gen	yes
+I	c	recordupdperf	inputs_sha256	8cd9b5399aaeed956531b8166473b0d788355ce90f24bcb67ccdff8a529f5aca
+I	c	recordupdperf	rts_way	-
+I	c	recordupdperf	build_runs	3
+I	c	recordupdperf	jobs	-
+I	c	recordupdperf	build_affinity	0-3
+I	c	recordupdperf	step0	yes
+I	c	recordupdperf	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	recordupdperf	date	2026-11-26T07:34:05Z
+I	c	recordupdperf	git	3479ab1
+I	c	recordupdperf	host	x86_64, 4 cpus
+I	c	recordupdperf	cpus_all	24
+TB	c	recordupdperf	1	0.33	0.29	0.04	256180
+TL	c	recordupdperf	1	-	RecordUpdPerf	Parser	50599072	19.537
+TL	c	recordupdperf	1	-	RecordUpdPerf	ConsistencyCheck	4600	0.005
+TL	c	recordupdperf	1	-	RecordUpdPerf	Renamer/typechecker	344981128	224.899
+TL	c	recordupdperf	1	-	RecordUpdPerf	Desugar	43500656	28.062
+TL	c	recordupdperf	1	-	RecordUpdPerf	CoreTidy	1161872	0.283
+TL	c	recordupdperf	1	-	non-module	initializing unit database	2368320	0.235
+TL	c	recordupdperf	1	-	non-module	Chasing dependencies	49024	0.726
+TB	c	recordupdperf	2	0.34	0.29	0.04	256476
+TL	c	recordupdperf	2	-	RecordUpdPerf	Parser	50599072	19.508
+TL	c	recordupdperf	2	-	RecordUpdPerf	ConsistencyCheck	4600	0.005
+TL	c	recordupdperf	2	-	RecordUpdPerf	Renamer/typechecker	344982768	234.435
+TL	c	recordupdperf	2	-	RecordUpdPerf	Desugar	43500656	28.171
+TL	c	recordupdperf	2	-	RecordUpdPerf	CoreTidy	1161872	0.310
+TL	c	recordupdperf	2	-	non-module	initializing unit database	2368320	0.231
+TL	c	recordupdperf	2	-	non-module	Chasing dependencies	49024	0.755
+TB	c	recordupdperf	3	0.32	0.28	0.04	256492
+TL	c	recordupdperf	3	-	RecordUpdPerf	Parser	50599072	19.809
+TL	c	recordupdperf	3	-	RecordUpdPerf	ConsistencyCheck	4600	0.005
+TL	c	recordupdperf	3	-	RecordUpdPerf	Renamer/typechecker	344981136	219.675
+TL	c	recordupdperf	3	-	RecordUpdPerf	Desugar	43500656	28.921
+TL	c	recordupdperf	3	-	RecordUpdPerf	CoreTidy	1161872	0.263
+TL	c	recordupdperf	3	-	non-module	initializing unit database	2368320	0.230
+TL	c	recordupdperf	3	-	non-module	Chasing dependencies	49024	0.736

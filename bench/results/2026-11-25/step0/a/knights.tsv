@@ -1,0 +1,513 @@
+I	a	knights	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	knights	hc_version	9.14.1
+I	a	knights	hc_opts	-O1
+I	a	knights	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	knights	shape	ghc
+I	a	knights	rts_way	-
+I	a	knights	build_runs	3
+I	a	knights	jobs	-
+I	a	knights	build_affinity	0-3
+I	a	knights	step0	yes
+I	a	knights	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	knights	date	2026-11-26T06:35:39Z
+I	a	knights	git	3479ab1
+I	a	knights	host	x86_64, 4 cpus
+I	a	knights	cpus_all	24
+TB	a	knights	1	0.64	0.54	0.10	208616
+TL	a	knights	1	-	ChessSetList	systool:unlit	70144	0.066
+TL	a	knights	1	-	ChessSetList	Parser	2505808	0.837
+TL	a	knights	1	-	ChessSetList	ConsistencyCheck	6904	0.007
+TL	a	knights	1	-	ChessSetList	Renamer/typechecker	13774128	7.132
+TL	a	knights	1	-	ChessSetList	Desugar	1878680	0.747
+TL	a	knights	1	-	ChessSetList	Simplifier	10766584	5.284
+TL	a	knights	1	-	ChessSetList	Specialise	2532080	0.784
+TL	a	knights	1	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2916568	0.806
+TL	a	knights	1	-	ChessSetList	Simplifier	18527072	6.978
+TL	a	knights	1	-	ChessSetList	Simplifier	14756768	4.885
+TL	a	knights	1	-	ChessSetList	Simplifier	13621160	4.290
+TL	a	knights	1	-	ChessSetList	Float inwards	5104	0.004
+TL	a	knights	1	-	ChessSetList	Called arity analysis	5152	0.003
+TL	a	knights	1	-	ChessSetList	Simplifier	8366528	2.505
+TL	a	knights	1	-	ChessSetList	Demand analysis (including Boxity)	1820552	0.844
+TL	a	knights	1	-	ChessSetList	Constructed Product Result analysis	610616	0.175
+TL	a	knights	1	-	ChessSetList	Worker Wrapper binds	403440	0.115
+TL	a	knights	1	-	ChessSetList	Simplifier	13355184	4.483
+TL	a	knights	1	-	ChessSetList	Exitification transformation	5096	0.008
+TL	a	knights	1	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2157672	0.571
+TL	a	knights	1	-	ChessSetList	Common sub-expression	5224	0.003
+TL	a	knights	1	-	ChessSetList	Float inwards	5104	0.002
+TL	a	knights	1	-	ChessSetList	Simplifier	14071056	4.787
+TL	a	knights	1	-	ChessSetList	Demand analysis	1958872	0.618
+TL	a	knights	1	-	ChessSetList	CoreTidy	1319016	0.461
+TL	a	knights	1	-	ChessSetList	LatePlugins	784	0.002
+TL	a	knights	1	-	ChessSetList	CorePrep	1072976	0.286
+TL	a	knights	1	-	ChessSetList	CoreToStg	3735104	0.971
+TL	a	knights	1	-	ChessSetList	CodeGen	44488976	19.410
+TL	a	knights	1	-	ChessSetList	WriteIface	1116424	0.129
+TL	a	knights	1	-	ChessSetList	systool:as	78000	0.217
+TL	a	knights	1	-	KnightHeuristic	systool:unlit	70328	0.064
+TL	a	knights	1	-	KnightHeuristic	Parser	2229232	1.270
+TL	a	knights	1	-	KnightHeuristic	ConsistencyCheck	8288	0.007
+TL	a	knights	1	-	KnightHeuristic	Renamer/typechecker	4810352	2.160
+TL	a	knights	1	-	KnightHeuristic	Desugar	954080	0.427
+TL	a	knights	1	-	KnightHeuristic	Simplifier	5179040	1.639
+TL	a	knights	1	-	KnightHeuristic	Specialise	866968	0.260
+TL	a	knights	1	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1115576	0.329
+TL	a	knights	1	-	KnightHeuristic	Simplifier	9681120	3.204
+TL	a	knights	1	-	KnightHeuristic	Simplifier	9486752	2.653
+TL	a	knights	1	-	KnightHeuristic	Simplifier	7864896	2.063
+TL	a	knights	1	-	KnightHeuristic	Float inwards	5104	0.003
+TL	a	knights	1	-	KnightHeuristic	Called arity analysis	5152	0.003
+TL	a	knights	1	-	KnightHeuristic	Simplifier	6140672	1.628
+TL	a	knights	1	-	KnightHeuristic	Demand analysis (including Boxity)	1007560	0.315
+TL	a	knights	1	-	KnightHeuristic	Constructed Product Result analysis	351632	0.100
+TL	a	knights	1	-	KnightHeuristic	Worker Wrapper binds	146480	0.063
+TL	a	knights	1	-	KnightHeuristic	Simplifier	14610056	4.352
+TL	a	knights	1	-	KnightHeuristic	Exitification transformation	5096	0.007
+TL	a	knights	1	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2246192	0.564
+TL	a	knights	1	-	KnightHeuristic	Common sub-expression	5224	0.004
+TL	a	knights	1	-	KnightHeuristic	Float inwards	5104	0.002
+TL	a	knights	1	-	KnightHeuristic	Simplifier	16913392	4.962
+TL	a	knights	1	-	KnightHeuristic	Demand analysis	1169352	0.577
+TL	a	knights	1	-	KnightHeuristic	CoreTidy	1178952	0.376
+TL	a	knights	1	-	KnightHeuristic	LatePlugins	784	0.002
+TL	a	knights	1	-	KnightHeuristic	CorePrep	907624	0.233
+TL	a	knights	1	-	KnightHeuristic	CoreToStg	3247184	0.788
+TL	a	knights	1	-	KnightHeuristic	CodeGen	50479008	18.276
+TL	a	knights	1	-	KnightHeuristic	WriteIface	1116496	0.161
+TL	a	knights	1	-	KnightHeuristic	systool:as	78184	0.224
+TL	a	knights	1	-	Main	systool:unlit	75912	0.156
+TL	a	knights	1	-	Main	systool:hs-cpp	136752	0.115
+TL	a	knights	1	-	Main	Parser	2134920	1.134
+TL	a	knights	1	-	Main	ConsistencyCheck	12552	0.010
+TL	a	knights	1	-	Main	Renamer/typechecker	15256928	9.696
+TL	a	knights	1	-	Main	Desugar	1499616	0.638
+TL	a	knights	1	-	Main	Simplifier	27817616	35.371
+TL	a	knights	1	-	Main	Specialise	1465864	0.436
+TL	a	knights	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1404640	0.463
+TL	a	knights	1	-	Main	Simplifier	9027768	3.419
+TL	a	knights	1	-	Main	Simplifier	6523096	3.039
+TL	a	knights	1	-	Main	Simplifier	4221888	1.542
+TL	a	knights	1	-	Main	Float inwards	5104	0.003
+TL	a	knights	1	-	Main	Called arity analysis	5152	0.003
+TL	a	knights	1	-	Main	Simplifier	4617544	1.571
+TL	a	knights	1	-	Main	Demand analysis (including Boxity)	1117960	0.408
+TL	a	knights	1	-	Main	Constructed Product Result analysis	348200	0.113
+TL	a	knights	1	-	Main	Worker Wrapper binds	125232	0.061
+TL	a	knights	1	-	Main	Simplifier	4581608	1.771
+TL	a	knights	1	-	Main	Exitification transformation	5096	0.004
+TL	a	knights	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1125312	0.423
+TL	a	knights	1	-	Main	Common sub-expression	5224	0.003
+TL	a	knights	1	-	Main	Float inwards	5104	0.002
+TL	a	knights	1	-	Main	Simplifier	5339896	2.511
+TL	a	knights	1	-	Main	Demand analysis	1176720	0.428
+TL	a	knights	1	-	Main	CoreTidy	535224	0.257
+TL	a	knights	1	-	Main	LatePlugins	784	0.002
+TL	a	knights	1	-	Main	CorePrep	416040	0.174
+TL	a	knights	1	-	Main	CoreToStg	1630456	0.611
+TL	a	knights	1	-	Main	CodeGen	23894576	10.656
+TL	a	knights	1	-	Main	WriteIface	1116192	0.101
+TL	a	knights	1	-	Main	systool:as	77520	0.190
+TL	a	knights	1	-	Queue	systool:unlit	69768	0.083
+TL	a	knights	1	-	Queue	Parser	1183944	0.298
+TL	a	knights	1	-	Queue	ConsistencyCheck	4600	0.004
+TL	a	knights	1	-	Queue	Renamer/typechecker	20866640	21.580
+TL	a	knights	1	-	Queue	Desugar	453544	0.266
+TL	a	knights	1	-	Queue	Simplifier	3444080	1.966
+TL	a	knights	1	-	Queue	Specialise	428384	0.108
+TL	a	knights	1	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	576264	0.183
+TL	a	knights	1	-	Queue	Simplifier	2419208	0.836
+TL	a	knights	1	-	Queue	Simplifier	2248784	0.558
+TL	a	knights	1	-	Queue	Simplifier	416240	0.096
+TL	a	knights	1	-	Queue	Float inwards	5104	0.002
+TL	a	knights	1	-	Queue	Called arity analysis	5152	0.002
+TL	a	knights	1	-	Queue	Simplifier	1163288	0.415
+TL	a	knights	1	-	Queue	Demand analysis (including Boxity)	193704	0.098
+TL	a	knights	1	-	Queue	Constructed Product Result analysis	67256	0.033
+TL	a	knights	1	-	Queue	Worker Wrapper binds	66304	0.031
+TL	a	knights	1	-	Queue	Simplifier	402600	0.126
+TL	a	knights	1	-	Queue	Exitification transformation	5096	0.003
+TL	a	knights	1	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	376064	0.102
+TL	a	knights	1	-	Queue	Common sub-expression	5224	0.003
+TL	a	knights	1	-	Queue	Float inwards	5104	0.001
+TL	a	knights	1	-	Queue	Simplifier	1512136	0.437
+TL	a	knights	1	-	Queue	Demand analysis	228040	0.080
+TL	a	knights	1	-	Queue	CoreTidy	297656	0.261
+TL	a	knights	1	-	Queue	LatePlugins	792	0.001
+TL	a	knights	1	-	Queue	CorePrep	161336	0.072
+TL	a	knights	1	-	Queue	CoreToStg	424336	0.192
+TL	a	knights	1	-	Queue	CodeGen	6946520	3.978
+TL	a	knights	1	-	Queue	WriteIface	1116208	0.105
+TL	a	knights	1	-	Queue	systool:as	79864	0.194
+TL	a	knights	1	-	Sort	systool:unlit	69704	0.064
+TL	a	knights	1	-	Sort	Parser	3369832	1.452
+TL	a	knights	1	-	Sort	ConsistencyCheck	4600	0.005
+TL	a	knights	1	-	Sort	Renamer/typechecker	10369960	6.187
+TL	a	knights	1	-	Sort	Desugar	1496696	16.913
+TL	a	knights	1	-	Sort	Simplifier	6701616	2.274
+TL	a	knights	1	-	Sort	Specialise	731232	0.184
+TL	a	knights	1	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1306304	0.899
+TL	a	knights	1	-	Sort	Simplifier	3206936	0.957
+TL	a	knights	1	-	Sort	Simplifier	4715536	1.304
+TL	a	knights	1	-	Sort	Simplifier	2362224	0.624
+TL	a	knights	1	-	Sort	Float inwards	5104	0.003
+TL	a	knights	1	-	Sort	Called arity analysis	5152	0.002
+TL	a	knights	1	-	Sort	Simplifier	1659616	0.718
+TL	a	knights	1	-	Sort	Demand analysis (including Boxity)	1331496	0.360
+TL	a	knights	1	-	Sort	Constructed Product Result analysis	273032	0.074
+TL	a	knights	1	-	Sort	Worker Wrapper binds	122736	0.043
+TL	a	knights	1	-	Sort	Simplifier	2183800	0.662
+TL	a	knights	1	-	Sort	Exitification transformation	5096	0.003
+TL	a	knights	1	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1177736	0.327
+TL	a	knights	1	-	Sort	Common sub-expression	5224	0.003
+TL	a	knights	1	-	Sort	Float inwards	5104	0.002
+TL	a	knights	1	-	Sort	Simplifier	2891264	0.858
+TL	a	knights	1	-	Sort	Demand analysis	1305072	0.341
+TL	a	knights	1	-	Sort	CoreTidy	354384	0.189
+TL	a	knights	1	-	Sort	LatePlugins	784	0.002
+TL	a	knights	1	-	Sort	CorePrep	271992	0.095
+TL	a	knights	1	-	Sort	CoreToStg	1285264	0.803
+TL	a	knights	1	-	Sort	CodeGen	21619128	8.702
+TL	a	knights	1	-	Sort	WriteIface	1116184	0.142
+TL	a	knights	1	-	Sort	systool:as	77520	0.161
+TL	a	knights	1	-	non-module	initializing unit database	2381152	0.231
+TL	a	knights	1	-	non-module	Chasing dependencies	2671736	14.508
+TL	a	knights	1	-	non-module	systool:cc	145976	0.238
+TL	a	knights	1	-	non-module	systool:cc	122656	0.205
+TL	a	knights	1	-	non-module	systool:linker	348480	0.557
+TT	a	knights	1	cpp	1	0.003	0.001	0.002
+TT	a	knights	1	as	5	0.021	0.011	0.008
+TT	a	knights	1	link-cc	2	0.031	0.025	0.005
+TT	a	knights	1	ld	1	0.233	0.183	0.048
+TB	a	knights	2	0.65	0.54	0.10	208488
+TL	a	knights	2	-	ChessSetList	systool:unlit	70144	0.073
+TL	a	knights	2	-	ChessSetList	Parser	2505808	0.913
+TL	a	knights	2	-	ChessSetList	ConsistencyCheck	6904	0.007
+TL	a	knights	2	-	ChessSetList	Renamer/typechecker	13773808	6.919
+TL	a	knights	2	-	ChessSetList	Desugar	1878680	0.722
+TL	a	knights	2	-	ChessSetList	Simplifier	10766584	5.287
+TL	a	knights	2	-	ChessSetList	Specialise	2532080	0.774
+TL	a	knights	2	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2916568	0.816
+TL	a	knights	2	-	ChessSetList	Simplifier	18527072	6.940
+TL	a	knights	2	-	ChessSetList	Simplifier	14756768	4.814
+TL	a	knights	2	-	ChessSetList	Simplifier	13621160	4.257
+TL	a	knights	2	-	ChessSetList	Float inwards	5104	0.004
+TL	a	knights	2	-	ChessSetList	Called arity analysis	5152	0.002
+TL	a	knights	2	-	ChessSetList	Simplifier	8366528	2.519
+TL	a	knights	2	-	ChessSetList	Demand analysis (including Boxity)	1820552	0.871
+TL	a	knights	2	-	ChessSetList	Constructed Product Result analysis	610616	0.174
+TL	a	knights	2	-	ChessSetList	Worker Wrapper binds	403440	0.118
+TL	a	knights	2	-	ChessSetList	Simplifier	13355184	4.473
+TL	a	knights	2	-	ChessSetList	Exitification transformation	5096	0.004
+TL	a	knights	2	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2157672	0.571
+TL	a	knights	2	-	ChessSetList	Common sub-expression	5224	0.003
+TL	a	knights	2	-	ChessSetList	Float inwards	5104	0.002
+TL	a	knights	2	-	ChessSetList	Simplifier	14071056	4.765
+TL	a	knights	2	-	ChessSetList	Demand analysis	1958872	0.619
+TL	a	knights	2	-	ChessSetList	CoreTidy	1319016	0.455
+TL	a	knights	2	-	ChessSetList	LatePlugins	784	0.002
+TL	a	knights	2	-	ChessSetList	CorePrep	1072976	0.281
+TL	a	knights	2	-	ChessSetList	CoreToStg	3735104	0.954
+TL	a	knights	2	-	ChessSetList	CodeGen	44488976	19.195
+TL	a	knights	2	-	ChessSetList	WriteIface	1116424	0.129
+TL	a	knights	2	-	ChessSetList	systool:as	78000	0.238
+TL	a	knights	2	-	KnightHeuristic	systool:unlit	70328	0.142
+TL	a	knights	2	-	KnightHeuristic	Parser	2229232	0.658
+TL	a	knights	2	-	KnightHeuristic	ConsistencyCheck	8288	0.008
+TL	a	knights	2	-	KnightHeuristic	Renamer/typechecker	4810416	2.131
+TL	a	knights	2	-	KnightHeuristic	Desugar	954080	0.428
+TL	a	knights	2	-	KnightHeuristic	Simplifier	5179040	1.629
+TL	a	knights	2	-	KnightHeuristic	Specialise	866968	0.238
+TL	a	knights	2	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1115576	0.325
+TL	a	knights	2	-	KnightHeuristic	Simplifier	9681120	3.206
+TL	a	knights	2	-	KnightHeuristic	Simplifier	9486752	2.633
+TL	a	knights	2	-	KnightHeuristic	Simplifier	7864896	2.045
+TL	a	knights	2	-	KnightHeuristic	Float inwards	5104	0.004
+TL	a	knights	2	-	KnightHeuristic	Called arity analysis	5152	0.004
+TL	a	knights	2	-	KnightHeuristic	Simplifier	6140672	1.602
+TL	a	knights	2	-	KnightHeuristic	Demand analysis (including Boxity)	1007560	0.309
+TL	a	knights	2	-	KnightHeuristic	Constructed Product Result analysis	351632	0.093
+TL	a	knights	2	-	KnightHeuristic	Worker Wrapper binds	146480	0.064
+TL	a	knights	2	-	KnightHeuristic	Simplifier	14610056	4.177
+TL	a	knights	2	-	KnightHeuristic	Exitification transformation	5096	0.004
+TL	a	knights	2	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2246192	0.500
+TL	a	knights	2	-	KnightHeuristic	Common sub-expression	5224	0.003
+TL	a	knights	2	-	KnightHeuristic	Float inwards	5104	0.002
+TL	a	knights	2	-	KnightHeuristic	Simplifier	16913392	4.814
+TL	a	knights	2	-	KnightHeuristic	Demand analysis	1169352	0.564
+TL	a	knights	2	-	KnightHeuristic	CoreTidy	1178952	0.352
+TL	a	knights	2	-	KnightHeuristic	LatePlugins	784	0.002
+TL	a	knights	2	-	KnightHeuristic	CorePrep	907624	0.228
+TL	a	knights	2	-	KnightHeuristic	CoreToStg	3247184	0.777
+TL	a	knights	2	-	KnightHeuristic	CodeGen	50479008	19.398
+TL	a	knights	2	-	KnightHeuristic	WriteIface	1116496	0.170
+TL	a	knights	2	-	KnightHeuristic	systool:as	78184	0.212
+TL	a	knights	2	-	Main	systool:unlit	75912	0.201
+TL	a	knights	2	-	Main	systool:hs-cpp	136752	0.129
+TL	a	knights	2	-	Main	Parser	2134920	0.897
+TL	a	knights	2	-	Main	ConsistencyCheck	12552	0.010
+TL	a	knights	2	-	Main	Renamer/typechecker	15258648	9.675
+TL	a	knights	2	-	Main	Desugar	1499616	0.648
+TL	a	knights	2	-	Main	Simplifier	27817616	35.528
+TL	a	knights	2	-	Main	Specialise	1465864	0.448
+TL	a	knights	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1404640	0.464
+TL	a	knights	2	-	Main	Simplifier	9027768	3.451
+TL	a	knights	2	-	Main	Simplifier	6523096	3.056
+TL	a	knights	2	-	Main	Simplifier	4221888	1.517
+TL	a	knights	2	-	Main	Float inwards	5104	0.003
+TL	a	knights	2	-	Main	Called arity analysis	5152	0.003
+TL	a	knights	2	-	Main	Simplifier	4617544	1.526
+TL	a	knights	2	-	Main	Demand analysis (including Boxity)	1117960	0.400
+TL	a	knights	2	-	Main	Constructed Product Result analysis	348200	0.116
+TL	a	knights	2	-	Main	Worker Wrapper binds	125232	0.061
+TL	a	knights	2	-	Main	Simplifier	4581608	1.739
+TL	a	knights	2	-	Main	Exitification transformation	5096	0.004
+TL	a	knights	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1125312	0.409
+TL	a	knights	2	-	Main	Common sub-expression	5224	0.003
+TL	a	knights	2	-	Main	Float inwards	5104	0.002
+TL	a	knights	2	-	Main	Simplifier	5339896	2.484
+TL	a	knights	2	-	Main	Demand analysis	1176720	0.414
+TL	a	knights	2	-	Main	CoreTidy	535224	0.251
+TL	a	knights	2	-	Main	LatePlugins	784	0.002
+TL	a	knights	2	-	Main	CorePrep	416040	0.170
+TL	a	knights	2	-	Main	CoreToStg	1630456	0.608
+TL	a	knights	2	-	Main	CodeGen	23894576	10.456
+TL	a	knights	2	-	Main	WriteIface	1116192	0.103
+TL	a	knights	2	-	Main	systool:as	77520	0.236
+TL	a	knights	2	-	Queue	systool:unlit	69768	0.176
+TL	a	knights	2	-	Queue	Parser	1183944	0.294
+TL	a	knights	2	-	Queue	ConsistencyCheck	4600	0.004
+TL	a	knights	2	-	Queue	Renamer/typechecker	20864712	21.069
+TL	a	knights	2	-	Queue	Desugar	453544	0.265
+TL	a	knights	2	-	Queue	Simplifier	3444080	1.980
+TL	a	knights	2	-	Queue	Specialise	428384	0.109
+TL	a	knights	2	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	576264	0.183
+TL	a	knights	2	-	Queue	Simplifier	2419208	0.833
+TL	a	knights	2	-	Queue	Simplifier	2248784	0.555
+TL	a	knights	2	-	Queue	Simplifier	416240	0.094
+TL	a	knights	2	-	Queue	Float inwards	5104	0.002
+TL	a	knights	2	-	Queue	Called arity analysis	5152	0.002
+TL	a	knights	2	-	Queue	Simplifier	1163288	0.423
+TL	a	knights	2	-	Queue	Demand analysis (including Boxity)	193704	0.097
+TL	a	knights	2	-	Queue	Constructed Product Result analysis	67256	0.032
+TL	a	knights	2	-	Queue	Worker Wrapper binds	66304	0.033
+TL	a	knights	2	-	Queue	Simplifier	402600	0.125
+TL	a	knights	2	-	Queue	Exitification transformation	5096	0.002
+TL	a	knights	2	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	376064	0.102
+TL	a	knights	2	-	Queue	Common sub-expression	5224	0.003
+TL	a	knights	2	-	Queue	Float inwards	5104	0.001
+TL	a	knights	2	-	Queue	Simplifier	1512136	0.434
+TL	a	knights	2	-	Queue	Demand analysis	228040	0.081
+TL	a	knights	2	-	Queue	CoreTidy	297656	0.260
+TL	a	knights	2	-	Queue	LatePlugins	792	0.001
+TL	a	knights	2	-	Queue	CorePrep	161336	0.073
+TL	a	knights	2	-	Queue	CoreToStg	424336	0.190
+TL	a	knights	2	-	Queue	CodeGen	6946520	4.201
+TL	a	knights	2	-	Queue	WriteIface	1116208	0.112
+TL	a	knights	2	-	Queue	systool:as	79864	0.171
+TL	a	knights	2	-	Sort	systool:unlit	69704	0.062
+TL	a	knights	2	-	Sort	Parser	3369832	1.646
+TL	a	knights	2	-	Sort	ConsistencyCheck	4600	0.004
+TL	a	knights	2	-	Sort	Renamer/typechecker	10367776	5.719
+TL	a	knights	2	-	Sort	Desugar	1496696	15.823
+TL	a	knights	2	-	Sort	Simplifier	6701616	2.243
+TL	a	knights	2	-	Sort	Specialise	731232	0.182
+TL	a	knights	2	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1306304	0.892
+TL	a	knights	2	-	Sort	Simplifier	3206936	0.963
+TL	a	knights	2	-	Sort	Simplifier	4715536	1.304
+TL	a	knights	2	-	Sort	Simplifier	2362224	0.627
+TL	a	knights	2	-	Sort	Float inwards	5104	0.003
+TL	a	knights	2	-	Sort	Called arity analysis	5152	0.002
+TL	a	knights	2	-	Sort	Simplifier	1659616	0.717
+TL	a	knights	2	-	Sort	Demand analysis (including Boxity)	1331496	0.363
+TL	a	knights	2	-	Sort	Constructed Product Result analysis	273032	0.073
+TL	a	knights	2	-	Sort	Worker Wrapper binds	122736	0.043
+TL	a	knights	2	-	Sort	Simplifier	2183800	0.670
+TL	a	knights	2	-	Sort	Exitification transformation	5096	0.003
+TL	a	knights	2	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1177736	0.317
+TL	a	knights	2	-	Sort	Common sub-expression	5224	0.003
+TL	a	knights	2	-	Sort	Float inwards	5104	0.002
+TL	a	knights	2	-	Sort	Simplifier	2891264	0.862
+TL	a	knights	2	-	Sort	Demand analysis	1305072	0.344
+TL	a	knights	2	-	Sort	CoreTidy	354384	0.187
+TL	a	knights	2	-	Sort	LatePlugins	784	0.002
+TL	a	knights	2	-	Sort	CorePrep	271992	0.095
+TL	a	knights	2	-	Sort	CoreToStg	1285264	0.803
+TL	a	knights	2	-	Sort	CodeGen	21619128	8.683
+TL	a	knights	2	-	Sort	WriteIface	1116184	0.121
+TL	a	knights	2	-	Sort	systool:as	77520	0.206
+TL	a	knights	2	-	non-module	initializing unit database	2381152	0.216
+TL	a	knights	2	-	non-module	Chasing dependencies	2673576	15.906
+TL	a	knights	2	-	non-module	systool:cc	145976	0.288
+TL	a	knights	2	-	non-module	systool:cc	122656	0.169
+TL	a	knights	2	-	non-module	systool:linker	348480	0.632
+TT	a	knights	2	cpp	1	0.004	0.003	0.001
+TT	a	knights	2	as	5	0.021	0.014	0.005
+TT	a	knights	2	link-cc	2	0.031	0.023	0.007
+TT	a	knights	2	ld	1	0.236	0.180	0.055
+TB	a	knights	3	0.64	0.53	0.11	208656
+TL	a	knights	3	-	ChessSetList	systool:unlit	70144	0.066
+TL	a	knights	3	-	ChessSetList	Parser	2505808	0.860
+TL	a	knights	3	-	ChessSetList	ConsistencyCheck	6904	0.007
+TL	a	knights	3	-	ChessSetList	Renamer/typechecker	13772256	6.945
+TL	a	knights	3	-	ChessSetList	Desugar	1878680	0.729
+TL	a	knights	3	-	ChessSetList	Simplifier	10766584	5.280
+TL	a	knights	3	-	ChessSetList	Specialise	2532080	0.774
+TL	a	knights	3	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2916568	0.803
+TL	a	knights	3	-	ChessSetList	Simplifier	18527072	6.818
+TL	a	knights	3	-	ChessSetList	Simplifier	14756768	4.807
+TL	a	knights	3	-	ChessSetList	Simplifier	13621160	4.228
+TL	a	knights	3	-	ChessSetList	Float inwards	5104	0.004
+TL	a	knights	3	-	ChessSetList	Called arity analysis	5152	0.003
+TL	a	knights	3	-	ChessSetList	Simplifier	8366528	2.488
+TL	a	knights	3	-	ChessSetList	Demand analysis (including Boxity)	1820552	0.854
+TL	a	knights	3	-	ChessSetList	Constructed Product Result analysis	610616	0.169
+TL	a	knights	3	-	ChessSetList	Worker Wrapper binds	403440	0.113
+TL	a	knights	3	-	ChessSetList	Simplifier	13355184	4.412
+TL	a	knights	3	-	ChessSetList	Exitification transformation	5096	0.004
+TL	a	knights	3	-	ChessSetList	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2157672	0.552
+TL	a	knights	3	-	ChessSetList	Common sub-expression	5224	0.003
+TL	a	knights	3	-	ChessSetList	Float inwards	5104	0.002
+TL	a	knights	3	-	ChessSetList	Simplifier	14071056	4.719
+TL	a	knights	3	-	ChessSetList	Demand analysis	1958872	0.609
+TL	a	knights	3	-	ChessSetList	CoreTidy	1319016	0.457
+TL	a	knights	3	-	ChessSetList	LatePlugins	784	0.002
+TL	a	knights	3	-	ChessSetList	CorePrep	1072976	0.271
+TL	a	knights	3	-	ChessSetList	CoreToStg	3735104	0.937
+TL	a	knights	3	-	ChessSetList	CodeGen	44488976	18.919
+TL	a	knights	3	-	ChessSetList	WriteIface	1116424	0.130
+TL	a	knights	3	-	ChessSetList	systool:as	78000	0.212
+TL	a	knights	3	-	KnightHeuristic	systool:unlit	70328	0.063
+TL	a	knights	3	-	KnightHeuristic	Parser	2229232	1.256
+TL	a	knights	3	-	KnightHeuristic	ConsistencyCheck	8288	0.008
+TL	a	knights	3	-	KnightHeuristic	Renamer/typechecker	4812200	2.219
+TL	a	knights	3	-	KnightHeuristic	Desugar	954080	0.427
+TL	a	knights	3	-	KnightHeuristic	Simplifier	5179040	1.630
+TL	a	knights	3	-	KnightHeuristic	Specialise	866968	0.242
+TL	a	knights	3	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1115576	0.322
+TL	a	knights	3	-	KnightHeuristic	Simplifier	9681120	3.202
+TL	a	knights	3	-	KnightHeuristic	Simplifier	9486752	2.668
+TL	a	knights	3	-	KnightHeuristic	Simplifier	7864896	2.071
+TL	a	knights	3	-	KnightHeuristic	Float inwards	5104	0.004
+TL	a	knights	3	-	KnightHeuristic	Called arity analysis	5152	0.003
+TL	a	knights	3	-	KnightHeuristic	Simplifier	6140672	2.498
+TL	a	knights	3	-	KnightHeuristic	Demand analysis (including Boxity)	1007560	0.308
+TL	a	knights	3	-	KnightHeuristic	Constructed Product Result analysis	351632	0.093
+TL	a	knights	3	-	KnightHeuristic	Worker Wrapper binds	146480	0.069
+TL	a	knights	3	-	KnightHeuristic	Simplifier	14610056	4.188
+TL	a	knights	3	-	KnightHeuristic	Exitification transformation	5096	0.004
+TL	a	knights	3	-	KnightHeuristic	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2246192	0.491
+TL	a	knights	3	-	KnightHeuristic	Common sub-expression	5224	0.003
+TL	a	knights	3	-	KnightHeuristic	Float inwards	5104	0.002
+TL	a	knights	3	-	KnightHeuristic	Simplifier	16913392	4.590
+TL	a	knights	3	-	KnightHeuristic	Demand analysis	1169352	0.565
+TL	a	knights	3	-	KnightHeuristic	CoreTidy	1178952	0.355
+TL	a	knights	3	-	KnightHeuristic	LatePlugins	784	0.002
+TL	a	knights	3	-	KnightHeuristic	CorePrep	907624	0.223
+TL	a	knights	3	-	KnightHeuristic	CoreToStg	3247184	0.764
+TL	a	knights	3	-	KnightHeuristic	CodeGen	50479008	18.065
+TL	a	knights	3	-	KnightHeuristic	WriteIface	1116496	0.105
+TL	a	knights	3	-	KnightHeuristic	systool:as	78184	0.229
+TL	a	knights	3	-	Main	systool:unlit	75912	0.148
+TL	a	knights	3	-	Main	systool:hs-cpp	136752	0.115
+TL	a	knights	3	-	Main	Parser	2134920	1.072
+TL	a	knights	3	-	Main	ConsistencyCheck	12552	0.010
+TL	a	knights	3	-	Main	Renamer/typechecker	15257000	8.528
+TL	a	knights	3	-	Main	Desugar	1499616	0.645
+TL	a	knights	3	-	Main	Simplifier	27817616	13.487
+TL	a	knights	3	-	Main	Specialise	1465864	21.922
+TL	a	knights	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1404640	0.493
+TL	a	knights	3	-	Main	Simplifier	9027768	3.501
+TL	a	knights	3	-	Main	Simplifier	6523096	2.823
+TL	a	knights	3	-	Main	Simplifier	4221888	1.529
+TL	a	knights	3	-	Main	Float inwards	5104	0.004
+TL	a	knights	3	-	Main	Called arity analysis	5152	0.003
+TL	a	knights	3	-	Main	Simplifier	4617544	1.519
+TL	a	knights	3	-	Main	Demand analysis (including Boxity)	1117960	0.398
+TL	a	knights	3	-	Main	Constructed Product Result analysis	348200	0.109
+TL	a	knights	3	-	Main	Worker Wrapper binds	125232	0.060
+TL	a	knights	3	-	Main	Simplifier	4581608	1.727
+TL	a	knights	3	-	Main	Exitification transformation	5096	0.004
+TL	a	knights	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1125312	0.409
+TL	a	knights	3	-	Main	Common sub-expression	5224	0.004
+TL	a	knights	3	-	Main	Float inwards	5104	0.002
+TL	a	knights	3	-	Main	Simplifier	5339896	2.364
+TL	a	knights	3	-	Main	Demand analysis	1176720	0.410
+TL	a	knights	3	-	Main	CoreTidy	535224	0.250
+TL	a	knights	3	-	Main	LatePlugins	784	0.002
+TL	a	knights	3	-	Main	CorePrep	416040	0.173
+TL	a	knights	3	-	Main	CoreToStg	1630456	0.606
+TL	a	knights	3	-	Main	CodeGen	23894576	10.576
+TL	a	knights	3	-	Main	WriteIface	1116192	0.104
+TL	a	knights	3	-	Main	systool:as	77520	0.186
+TL	a	knights	3	-	Queue	systool:unlit	69768	0.081
+TL	a	knights	3	-	Queue	Parser	1183944	0.296
+TL	a	knights	3	-	Queue	ConsistencyCheck	4600	0.004
+TL	a	knights	3	-	Queue	Renamer/typechecker	20864496	21.050
+TL	a	knights	3	-	Queue	Desugar	453544	0.261
+TL	a	knights	3	-	Queue	Simplifier	3444080	2.017
+TL	a	knights	3	-	Queue	Specialise	428384	0.107
+TL	a	knights	3	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	576264	0.182
+TL	a	knights	3	-	Queue	Simplifier	2419208	0.838
+TL	a	knights	3	-	Queue	Simplifier	2248784	0.566
+TL	a	knights	3	-	Queue	Simplifier	416240	0.097
+TL	a	knights	3	-	Queue	Float inwards	5104	0.002
+TL	a	knights	3	-	Queue	Called arity analysis	5152	0.002
+TL	a	knights	3	-	Queue	Simplifier	1163288	0.410
+TL	a	knights	3	-	Queue	Demand analysis (including Boxity)	193704	0.098
+TL	a	knights	3	-	Queue	Constructed Product Result analysis	67256	0.032
+TL	a	knights	3	-	Queue	Worker Wrapper binds	66304	0.032
+TL	a	knights	3	-	Queue	Simplifier	402600	0.128
+TL	a	knights	3	-	Queue	Exitification transformation	5096	0.003
+TL	a	knights	3	-	Queue	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	376064	0.104
+TL	a	knights	3	-	Queue	Common sub-expression	5224	0.002
+TL	a	knights	3	-	Queue	Float inwards	5104	0.001
+TL	a	knights	3	-	Queue	Simplifier	1512136	0.435
+TL	a	knights	3	-	Queue	Demand analysis	228040	0.087
+TL	a	knights	3	-	Queue	CoreTidy	297656	0.264
+TL	a	knights	3	-	Queue	LatePlugins	792	0.002
+TL	a	knights	3	-	Queue	CorePrep	161336	0.073
+TL	a	knights	3	-	Queue	CoreToStg	424336	0.191
+TL	a	knights	3	-	Queue	CodeGen	6946520	3.966
+TL	a	knights	3	-	Queue	WriteIface	1116208	0.102
+TL	a	knights	3	-	Queue	systool:as	79864	0.147
+TL	a	knights	3	-	Sort	systool:unlit	69704	0.058
+TL	a	knights	3	-	Sort	Parser	3369832	1.331
+TL	a	knights	3	-	Sort	ConsistencyCheck	4600	0.005
+TL	a	knights	3	-	Sort	Renamer/typechecker	10367864	5.736
+TL	a	knights	3	-	Sort	Desugar	1496696	16.441
+TL	a	knights	3	-	Sort	Simplifier	6701616	2.321
+TL	a	knights	3	-	Sort	Specialise	731232	0.232
+TL	a	knights	3	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1306304	1.417
+TL	a	knights	3	-	Sort	Simplifier	3206936	0.997
+TL	a	knights	3	-	Sort	Simplifier	4715536	1.353
+TL	a	knights	3	-	Sort	Simplifier	2362224	0.630
+TL	a	knights	3	-	Sort	Float inwards	5104	0.003
+TL	a	knights	3	-	Sort	Called arity analysis	5152	0.002
+TL	a	knights	3	-	Sort	Simplifier	1659616	0.733
+TL	a	knights	3	-	Sort	Demand analysis (including Boxity)	1331496	0.357
+TL	a	knights	3	-	Sort	Constructed Product Result analysis	273032	0.072
+TL	a	knights	3	-	Sort	Worker Wrapper binds	122736	0.044
+TL	a	knights	3	-	Sort	Simplifier	2183800	0.675
+TL	a	knights	3	-	Sort	Exitification transformation	5096	0.003
+TL	a	knights	3	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1177736	0.315
+TL	a	knights	3	-	Sort	Common sub-expression	5224	0.003
+TL	a	knights	3	-	Sort	Float inwards	5104	0.002
+TL	a	knights	3	-	Sort	Simplifier	2891264	0.859
+TL	a	knights	3	-	Sort	Demand analysis	1305072	0.341
+TL	a	knights	3	-	Sort	CoreTidy	354384	0.208
+TL	a	knights	3	-	Sort	LatePlugins	784	0.002
+TL	a	knights	3	-	Sort	CorePrep	271992	0.093
+TL	a	knights	3	-	Sort	CoreToStg	1285264	0.814
+TL	a	knights	3	-	Sort	CodeGen	21619128	8.656
+TL	a	knights	3	-	Sort	WriteIface	1116184	0.127
+TL	a	knights	3	-	Sort	systool:as	77520	0.188
+TL	a	knights	3	-	non-module	initializing unit database	2381152	0.213
+TL	a	knights	3	-	non-module	Chasing dependencies	2671864	14.653
+TL	a	knights	3	-	non-module	systool:cc	145976	0.231
+TL	a	knights	3	-	non-module	systool:cc	122656	0.120
+TL	a	knights	3	-	non-module	systool:linker	348480	0.583
+TT	a	knights	3	cpp	1	0.003	0.002	0.001
+TT	a	knights	3	as	5	0.021	0.010	0.009
+TT	a	knights	3	link-cc	2	0.032	0.021	0.009
+TT	a	knights	3	ld	1	0.233	0.190	0.042

@@ -1,0 +1,768 @@
+I	a	prolog	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	prolog	hc_version	9.14.1
+I	a	prolog	hc_opts	-O1
+I	a	prolog	prog_hc_opts	-hide-all-packages -package base
+I	a	prolog	shape	ghc
+I	a	prolog	rts_way	-
+I	a	prolog	build_runs	3
+I	a	prolog	jobs	-
+I	a	prolog	build_affinity	0-3
+I	a	prolog	step0	yes
+I	a	prolog	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	prolog	date	2026-11-26T06:35:55Z
+I	a	prolog	git	3479ab1
+I	a	prolog	host	x86_64, 4 cpus
+I	a	prolog	cpus_all	24
+TB	a	prolog	1	0.70	0.58	0.11	209444
+TL	a	prolog	1	-	Engine	Parser	1376904	0.725
+TL	a	prolog	1	-	Engine	ConsistencyCheck	8288	0.008
+TL	a	prolog	1	-	Engine	Renamer/typechecker	2540328	1.407
+TL	a	prolog	1	-	Engine	Desugar	471400	0.305
+TL	a	prolog	1	-	Engine	Simplifier	1419600	1.104
+TL	a	prolog	1	-	Engine	Specialise	231888	0.089
+TL	a	prolog	1	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	388784	0.174
+TL	a	prolog	1	-	Engine	Simplifier	1103560	0.390
+TL	a	prolog	1	-	Engine	Simplifier	1209104	0.382
+TL	a	prolog	1	-	Engine	Simplifier	1045712	0.297
+TL	a	prolog	1	-	Engine	Float inwards	5104	0.003
+TL	a	prolog	1	-	Engine	Called arity analysis	5152	0.002
+TL	a	prolog	1	-	Engine	Simplifier	752560	0.261
+TL	a	prolog	1	-	Engine	Demand analysis (including Boxity)	685552	0.239
+TL	a	prolog	1	-	Engine	Constructed Product Result analysis	225592	0.068
+TL	a	prolog	1	-	Engine	Worker Wrapper binds	54560	0.026
+TL	a	prolog	1	-	Engine	Simplifier	513760	0.191
+TL	a	prolog	1	-	Engine	Exitification transformation	5096	0.003
+TL	a	prolog	1	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	389408	0.137
+TL	a	prolog	1	-	Engine	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	Engine	Float inwards	5104	0.002
+TL	a	prolog	1	-	Engine	Simplifier	1292976	0.799
+TL	a	prolog	1	-	Engine	Demand analysis	696208	0.213
+TL	a	prolog	1	-	Engine	CoreTidy	206064	0.112
+TL	a	prolog	1	-	Engine	LatePlugins	792	0.002
+TL	a	prolog	1	-	Engine	CorePrep	145440	0.070
+TL	a	prolog	1	-	Engine	CoreToStg	820816	0.349
+TL	a	prolog	1	-	Engine	CodeGen	10147744	3.973
+TL	a	prolog	1	-	Engine	WriteIface	1115984	0.088
+TL	a	prolog	1	-	Engine	systool:as	77552	0.201
+TL	a	prolog	1	-	Interact	Parser	1661040	0.676
+TL	a	prolog	1	-	Interact	ConsistencyCheck	4600	0.005
+TL	a	prolog	1	-	Interact	Renamer/typechecker	20775312	22.270
+TL	a	prolog	1	-	Interact	Desugar	637160	0.395
+TL	a	prolog	1	-	Interact	Simplifier	5087064	2.476
+TL	a	prolog	1	-	Interact	Specialise	521560	0.142
+TL	a	prolog	1	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	547264	0.217
+TL	a	prolog	1	-	Interact	Simplifier	3502768	1.332
+TL	a	prolog	1	-	Interact	Simplifier	4922560	1.720
+TL	a	prolog	1	-	Interact	Simplifier	673200	0.193
+TL	a	prolog	1	-	Interact	Float inwards	5104	0.003
+TL	a	prolog	1	-	Interact	Called arity analysis	5152	0.002
+TL	a	prolog	1	-	Interact	Simplifier	1772592	0.672
+TL	a	prolog	1	-	Interact	Demand analysis (including Boxity)	329640	0.160
+TL	a	prolog	1	-	Interact	Constructed Product Result analysis	117080	0.045
+TL	a	prolog	1	-	Interact	Worker Wrapper binds	67824	0.035
+TL	a	prolog	1	-	Interact	Simplifier	653496	0.238
+TL	a	prolog	1	-	Interact	Exitification transformation	5096	0.003
+TL	a	prolog	1	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	444864	0.159
+TL	a	prolog	1	-	Interact	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	Interact	Float inwards	5104	0.002
+TL	a	prolog	1	-	Interact	Simplifier	1809048	0.685
+TL	a	prolog	1	-	Interact	Demand analysis	346944	0.144
+TL	a	prolog	1	-	Interact	CoreTidy	293104	0.136
+TL	a	prolog	1	-	Interact	LatePlugins	784	0.001
+TL	a	prolog	1	-	Interact	CorePrep	214328	0.097
+TL	a	prolog	1	-	Interact	CoreToStg	718280	0.283
+TL	a	prolog	1	-	Interact	CodeGen	12963160	6.104
+TL	a	prolog	1	-	Interact	WriteIface	1116024	0.132
+TL	a	prolog	1	-	Interact	systool:as	79992	0.158
+TL	a	prolog	1	-	Main	Parser	2417576	0.896
+TL	a	prolog	1	-	Main	ConsistencyCheck	18792	0.015
+TL	a	prolog	1	-	Main	Renamer/typechecker	15745296	9.418
+TL	a	prolog	1	-	Main	Desugar	1016040	0.460
+TL	a	prolog	1	-	Main	Simplifier	43660136	42.980
+TL	a	prolog	1	-	Main	Specialise	2451328	0.521
+TL	a	prolog	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2512824	0.763
+TL	a	prolog	1	-	Main	Simplifier	16946208	5.154
+TL	a	prolog	1	-	Main	Simplifier	13786184	4.193
+TL	a	prolog	1	-	Main	Simplifier	11127912	3.187
+TL	a	prolog	1	-	Main	Float inwards	5104	0.008
+TL	a	prolog	1	-	Main	Called arity analysis	5152	0.006
+TL	a	prolog	1	-	Main	Simplifier	6789560	2.500
+TL	a	prolog	1	-	Main	Demand analysis (including Boxity)	2356432	1.119
+TL	a	prolog	1	-	Main	Constructed Product Result analysis	512672	0.145
+TL	a	prolog	1	-	Main	Worker Wrapper binds	184920	0.073
+TL	a	prolog	1	-	Main	Simplifier	8852992	2.793
+TL	a	prolog	1	-	Main	Exitification transformation	5096	0.004
+TL	a	prolog	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1953776	0.612
+TL	a	prolog	1	-	Main	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	Main	Float inwards	5104	0.002
+TL	a	prolog	1	-	Main	Simplifier	7416432	2.317
+TL	a	prolog	1	-	Main	Demand analysis	1506696	1.320
+TL	a	prolog	1	-	Main	CoreTidy	1287816	0.478
+TL	a	prolog	1	-	Main	LatePlugins	792	0.002
+TL	a	prolog	1	-	Main	CorePrep	813736	0.295
+TL	a	prolog	1	-	Main	CoreToStg	2995064	0.967
+TL	a	prolog	1	-	Main	CodeGen	47006272	20.859
+TL	a	prolog	1	-	Main	WriteIface	1115920	0.156
+TL	a	prolog	1	-	Main	systool:as	77432	0.263
+TL	a	prolog	1	-	NofibUtils	systool:hs-cpp	137608	0.192
+TL	a	prolog	1	-	NofibUtils	Parser	1030968	0.391
+TL	a	prolog	1	-	NofibUtils	ConsistencyCheck	8584	0.017
+TL	a	prolog	1	-	NofibUtils	Renamer/typechecker	3611784	2.936
+TL	a	prolog	1	-	NofibUtils	Desugar	216424	0.130
+TL	a	prolog	1	-	NofibUtils	Simplifier	1825560	0.775
+TL	a	prolog	1	-	NofibUtils	Specialise	89176	0.043
+TL	a	prolog	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61976	0.058
+TL	a	prolog	1	-	NofibUtils	Simplifier	286816	0.105
+TL	a	prolog	1	-	NofibUtils	Simplifier	281472	0.114
+TL	a	prolog	1	-	NofibUtils	Simplifier	884920	0.307
+TL	a	prolog	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	prolog	1	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	prolog	1	-	NofibUtils	Simplifier	305008	0.136
+TL	a	prolog	1	-	NofibUtils	Demand analysis (including Boxity)	90840	0.092
+TL	a	prolog	1	-	NofibUtils	Constructed Product Result analysis	26288	0.020
+TL	a	prolog	1	-	NofibUtils	Worker Wrapper binds	18096	0.018
+TL	a	prolog	1	-	NofibUtils	Simplifier	556544	0.233
+TL	a	prolog	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	prolog	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.051
+TL	a	prolog	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	prolog	1	-	NofibUtils	Simplifier	274128	0.129
+TL	a	prolog	1	-	NofibUtils	Demand analysis	83424	0.055
+TL	a	prolog	1	-	NofibUtils	CoreTidy	65088	0.056
+TL	a	prolog	1	-	NofibUtils	LatePlugins	784	0.001
+TL	a	prolog	1	-	NofibUtils	CorePrep	38656	0.046
+TL	a	prolog	1	-	NofibUtils	CoreToStg	126144	0.115
+TL	a	prolog	1	-	NofibUtils	CodeGen	2017216	1.591
+TL	a	prolog	1	-	NofibUtils	WriteIface	1116096	0.086
+TL	a	prolog	1	-	NofibUtils	systool:as	77792	0.141
+TL	a	prolog	1	-	Parse	Parser	2363120	0.802
+TL	a	prolog	1	-	Parse	ConsistencyCheck	4600	0.004
+TL	a	prolog	1	-	Parse	Renamer/typechecker	5433904	2.990
+TL	a	prolog	1	-	Parse	Desugar	560896	0.318
+TL	a	prolog	1	-	Parse	Simplifier	7588152	2.873
+TL	a	prolog	1	-	Parse	Specialise	933288	0.203
+TL	a	prolog	1	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	949120	0.323
+TL	a	prolog	1	-	Parse	Simplifier	1522792	0.613
+TL	a	prolog	1	-	Parse	Simplifier	4854432	1.668
+TL	a	prolog	1	-	Parse	Simplifier	3637136	1.331
+TL	a	prolog	1	-	Parse	Float inwards	5104	0.003
+TL	a	prolog	1	-	Parse	Called arity analysis	5152	0.002
+TL	a	prolog	1	-	Parse	Simplifier	1770160	0.569
+TL	a	prolog	1	-	Parse	Demand analysis (including Boxity)	698664	0.248
+TL	a	prolog	1	-	Parse	Constructed Product Result analysis	216024	0.212
+TL	a	prolog	1	-	Parse	Worker Wrapper binds	172872	0.071
+TL	a	prolog	1	-	Parse	Simplifier	2173776	0.745
+TL	a	prolog	1	-	Parse	Exitification transformation	5096	0.003
+TL	a	prolog	1	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1033736	0.325
+TL	a	prolog	1	-	Parse	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	Parse	Float inwards	5104	0.002
+TL	a	prolog	1	-	Parse	Simplifier	2714728	1.116
+TL	a	prolog	1	-	Parse	Demand analysis	699896	0.236
+TL	a	prolog	1	-	Parse	CoreTidy	571160	0.248
+TL	a	prolog	1	-	Parse	LatePlugins	792	0.002
+TL	a	prolog	1	-	Parse	CorePrep	351608	0.134
+TL	a	prolog	1	-	Parse	CoreToStg	1275576	0.468
+TL	a	prolog	1	-	Parse	CodeGen	20769592	26.445
+TL	a	prolog	1	-	Parse	WriteIface	1115960	0.107
+TL	a	prolog	1	-	Parse	systool:as	77504	0.157
+TL	a	prolog	1	-	PrologData	Parser	3441256	1.288
+TL	a	prolog	1	-	PrologData	ConsistencyCheck	9000	0.009
+TL	a	prolog	1	-	PrologData	Renamer/typechecker	10676360	6.653
+TL	a	prolog	1	-	PrologData	Desugar	1656272	0.743
+TL	a	prolog	1	-	PrologData	Simplifier	17873336	7.094
+TL	a	prolog	1	-	PrologData	Specialise	2312992	0.558
+TL	a	prolog	1	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2358376	0.718
+TL	a	prolog	1	-	PrologData	Simplifier	19916720	6.864
+TL	a	prolog	1	-	PrologData	Simplifier	13636664	4.671
+TL	a	prolog	1	-	PrologData	Simplifier	7728976	2.145
+TL	a	prolog	1	-	PrologData	Float inwards	5104	0.004
+TL	a	prolog	1	-	PrologData	Called arity analysis	5152	0.003
+TL	a	prolog	1	-	PrologData	Simplifier	9452768	3.002
+TL	a	prolog	1	-	PrologData	Demand analysis (including Boxity)	2012984	0.622
+TL	a	prolog	1	-	PrologData	Constructed Product Result analysis	623312	0.182
+TL	a	prolog	1	-	PrologData	Worker Wrapper binds	326872	0.423
+TL	a	prolog	1	-	PrologData	Simplifier	8347608	2.492
+TL	a	prolog	1	-	PrologData	Exitification transformation	5096	0.004
+TL	a	prolog	1	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2332488	1.288
+TL	a	prolog	1	-	PrologData	Common sub-expression	5224	0.004
+TL	a	prolog	1	-	PrologData	Float inwards	5104	0.002
+TL	a	prolog	1	-	PrologData	Simplifier	13923328	4.396
+TL	a	prolog	1	-	PrologData	Demand analysis	2083272	0.671
+TL	a	prolog	1	-	PrologData	CoreTidy	2005672	0.707
+TL	a	prolog	1	-	PrologData	LatePlugins	792	0.002
+TL	a	prolog	1	-	PrologData	CorePrep	1115752	0.309
+TL	a	prolog	1	-	PrologData	CoreToStg	3992864	1.147
+TL	a	prolog	1	-	PrologData	CodeGen	62539392	27.964
+TL	a	prolog	1	-	PrologData	WriteIface	1116104	0.127
+TL	a	prolog	1	-	PrologData	systool:as	77800	0.227
+TL	a	prolog	1	-	Subst	Parser	1439832	0.418
+TL	a	prolog	1	-	Subst	ConsistencyCheck	6904	0.007
+TL	a	prolog	1	-	Subst	Renamer/typechecker	2268488	1.329
+TL	a	prolog	1	-	Subst	Desugar	482936	0.319
+TL	a	prolog	1	-	Subst	Simplifier	2737520	1.904
+TL	a	prolog	1	-	Subst	Specialise	631600	0.173
+TL	a	prolog	1	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	571576	0.213
+TL	a	prolog	1	-	Subst	Simplifier	3689784	1.031
+TL	a	prolog	1	-	Subst	Simplifier	2476928	0.714
+TL	a	prolog	1	-	Subst	Simplifier	1772632	0.942
+TL	a	prolog	1	-	Subst	Float inwards	5104	0.003
+TL	a	prolog	1	-	Subst	Called arity analysis	5152	0.003
+TL	a	prolog	1	-	Subst	Simplifier	1886920	0.605
+TL	a	prolog	1	-	Subst	Demand analysis (including Boxity)	524720	0.215
+TL	a	prolog	1	-	Subst	Constructed Product Result analysis	184800	0.068
+TL	a	prolog	1	-	Subst	Worker Wrapper binds	72864	0.037
+TL	a	prolog	1	-	Subst	Simplifier	2042352	0.646
+TL	a	prolog	1	-	Subst	Exitification transformation	5096	0.003
+TL	a	prolog	1	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	612032	0.197
+TL	a	prolog	1	-	Subst	Common sub-expression	5224	0.003
+TL	a	prolog	1	-	Subst	Float inwards	5104	0.002
+TL	a	prolog	1	-	Subst	Simplifier	2502544	0.969
+TL	a	prolog	1	-	Subst	Demand analysis	630664	0.217
+TL	a	prolog	1	-	Subst	CoreTidy	314352	0.147
+TL	a	prolog	1	-	Subst	LatePlugins	792	0.002
+TL	a	prolog	1	-	Subst	CorePrep	221432	0.093
+TL	a	prolog	1	-	Subst	CoreToStg	1065616	0.387
+TL	a	prolog	1	-	Subst	CodeGen	18011280	7.137
+TL	a	prolog	1	-	Subst	WriteIface	1115960	0.093
+TL	a	prolog	1	-	Subst	systool:as	77496	0.212
+TL	a	prolog	1	-	Version	Parser	43904	0.127
+TL	a	prolog	1	-	Version	ConsistencyCheck	4600	0.009
+TL	a	prolog	1	-	Version	Renamer/typechecker	373200	0.550
+TL	a	prolog	1	-	Version	Desugar	28272	0.060
+TL	a	prolog	1	-	Version	Simplifier	108688	0.141
+TL	a	prolog	1	-	Version	Specialise	22576	0.025
+TL	a	prolog	1	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	26120	0.033
+TL	a	prolog	1	-	Version	Simplifier	123128	0.044
+TL	a	prolog	1	-	Version	Simplifier	157496	0.060
+TL	a	prolog	1	-	Version	Simplifier	60912	0.012
+TL	a	prolog	1	-	Version	Float inwards	5104	0.002
+TL	a	prolog	1	-	Version	Called arity analysis	5152	0.002
+TL	a	prolog	1	-	Version	Simplifier	76800	0.024
+TL	a	prolog	1	-	Version	Demand analysis (including Boxity)	21632	0.023
+TL	a	prolog	1	-	Version	Constructed Product Result analysis	8632	0.006
+TL	a	prolog	1	-	Version	Worker Wrapper binds	8616	0.008
+TL	a	prolog	1	-	Version	Simplifier	62936	0.016
+TL	a	prolog	1	-	Version	Exitification transformation	5096	0.002
+TL	a	prolog	1	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	17504	0.006
+TL	a	prolog	1	-	Version	Common sub-expression	5224	0.002
+TL	a	prolog	1	-	Version	Float inwards	5104	0.001
+TL	a	prolog	1	-	Version	Simplifier	83192	0.033
+TL	a	prolog	1	-	Version	Demand analysis	21800	0.008
+TL	a	prolog	1	-	Version	CoreTidy	47760	0.041
+TL	a	prolog	1	-	Version	LatePlugins	792	0.001
+TL	a	prolog	1	-	Version	CorePrep	16584	0.019
+TL	a	prolog	1	-	Version	CoreToStg	33728	0.043
+TL	a	prolog	1	-	Version	CodeGen	424704	0.253
+TL	a	prolog	1	-	Version	WriteIface	1116000	0.295
+TL	a	prolog	1	-	Version	systool:as	77616	0.143
+TL	a	prolog	1	-	non-module	initializing unit database	2368320	0.232
+TL	a	prolog	1	-	non-module	Chasing dependencies	6752192	14.705
+TL	a	prolog	1	-	non-module	systool:cc	145216	0.341
+TL	a	prolog	1	-	non-module	systool:cc	121888	0.260
+TL	a	prolog	1	-	non-module	systool:linker	342472	0.578
+TT	a	prolog	1	cpp	1	0.003	0.002	0.002
+TT	a	prolog	1	as	8	0.029	0.017	0.010
+TT	a	prolog	1	link-cc	2	0.030	0.020	0.009
+TT	a	prolog	1	ld	1	0.237	0.190	0.046
+TB	a	prolog	2	0.69	0.57	0.12	209420
+TL	a	prolog	2	-	Engine	Parser	1376904	0.820
+TL	a	prolog	2	-	Engine	ConsistencyCheck	8288	0.008
+TL	a	prolog	2	-	Engine	Renamer/typechecker	2540008	1.425
+TL	a	prolog	2	-	Engine	Desugar	471400	0.309
+TL	a	prolog	2	-	Engine	Simplifier	1419600	1.113
+TL	a	prolog	2	-	Engine	Specialise	231888	0.094
+TL	a	prolog	2	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	388784	0.173
+TL	a	prolog	2	-	Engine	Simplifier	1103560	0.391
+TL	a	prolog	2	-	Engine	Simplifier	1209104	0.378
+TL	a	prolog	2	-	Engine	Simplifier	1045712	0.297
+TL	a	prolog	2	-	Engine	Float inwards	5104	0.003
+TL	a	prolog	2	-	Engine	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	Engine	Simplifier	752560	0.258
+TL	a	prolog	2	-	Engine	Demand analysis (including Boxity)	685552	0.240
+TL	a	prolog	2	-	Engine	Constructed Product Result analysis	225592	0.060
+TL	a	prolog	2	-	Engine	Worker Wrapper binds	54560	0.026
+TL	a	prolog	2	-	Engine	Simplifier	513760	0.194
+TL	a	prolog	2	-	Engine	Exitification transformation	5096	0.003
+TL	a	prolog	2	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	389408	0.137
+TL	a	prolog	2	-	Engine	Common sub-expression	5224	0.003
+TL	a	prolog	2	-	Engine	Float inwards	5104	0.001
+TL	a	prolog	2	-	Engine	Simplifier	1292976	0.815
+TL	a	prolog	2	-	Engine	Demand analysis	696208	0.211
+TL	a	prolog	2	-	Engine	CoreTidy	206064	0.111
+TL	a	prolog	2	-	Engine	LatePlugins	792	0.001
+TL	a	prolog	2	-	Engine	CorePrep	145440	0.070
+TL	a	prolog	2	-	Engine	CoreToStg	820816	0.348
+TL	a	prolog	2	-	Engine	CodeGen	10147744	4.013
+TL	a	prolog	2	-	Engine	WriteIface	1115984	0.082
+TL	a	prolog	2	-	Engine	systool:as	77552	0.191
+TL	a	prolog	2	-	Interact	Parser	1661040	0.614
+TL	a	prolog	2	-	Interact	ConsistencyCheck	4600	0.004
+TL	a	prolog	2	-	Interact	Renamer/typechecker	20775552	22.040
+TL	a	prolog	2	-	Interact	Desugar	637160	0.403
+TL	a	prolog	2	-	Interact	Simplifier	5087064	2.464
+TL	a	prolog	2	-	Interact	Specialise	521560	0.138
+TL	a	prolog	2	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	547264	0.213
+TL	a	prolog	2	-	Interact	Simplifier	3502768	1.316
+TL	a	prolog	2	-	Interact	Simplifier	4922560	1.730
+TL	a	prolog	2	-	Interact	Simplifier	673200	0.193
+TL	a	prolog	2	-	Interact	Float inwards	5104	0.003
+TL	a	prolog	2	-	Interact	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	Interact	Simplifier	1772592	0.672
+TL	a	prolog	2	-	Interact	Demand analysis (including Boxity)	329640	0.157
+TL	a	prolog	2	-	Interact	Constructed Product Result analysis	117080	0.044
+TL	a	prolog	2	-	Interact	Worker Wrapper binds	67824	0.034
+TL	a	prolog	2	-	Interact	Simplifier	653496	0.236
+TL	a	prolog	2	-	Interact	Exitification transformation	5096	0.003
+TL	a	prolog	2	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	444864	0.148
+TL	a	prolog	2	-	Interact	Common sub-expression	5224	0.002
+TL	a	prolog	2	-	Interact	Float inwards	5104	0.001
+TL	a	prolog	2	-	Interact	Simplifier	1809048	0.681
+TL	a	prolog	2	-	Interact	Demand analysis	346944	0.134
+TL	a	prolog	2	-	Interact	CoreTidy	293104	0.140
+TL	a	prolog	2	-	Interact	LatePlugins	784	0.002
+TL	a	prolog	2	-	Interact	CorePrep	214328	0.096
+TL	a	prolog	2	-	Interact	CoreToStg	718280	0.281
+TL	a	prolog	2	-	Interact	CodeGen	12963160	5.921
+TL	a	prolog	2	-	Interact	WriteIface	1116024	0.109
+TL	a	prolog	2	-	Interact	systool:as	79992	0.151
+TL	a	prolog	2	-	Main	Parser	2417576	0.648
+TL	a	prolog	2	-	Main	ConsistencyCheck	18792	0.014
+TL	a	prolog	2	-	Main	Renamer/typechecker	15746920	9.430
+TL	a	prolog	2	-	Main	Desugar	1016040	0.460
+TL	a	prolog	2	-	Main	Simplifier	43660136	44.267
+TL	a	prolog	2	-	Main	Specialise	2451328	0.534
+TL	a	prolog	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2512824	0.773
+TL	a	prolog	2	-	Main	Simplifier	16946208	5.267
+TL	a	prolog	2	-	Main	Simplifier	13786184	4.308
+TL	a	prolog	2	-	Main	Simplifier	11127912	3.217
+TL	a	prolog	2	-	Main	Float inwards	5104	0.010
+TL	a	prolog	2	-	Main	Called arity analysis	5152	0.003
+TL	a	prolog	2	-	Main	Simplifier	6789560	2.538
+TL	a	prolog	2	-	Main	Demand analysis (including Boxity)	2356432	1.170
+TL	a	prolog	2	-	Main	Constructed Product Result analysis	512672	0.152
+TL	a	prolog	2	-	Main	Worker Wrapper binds	184920	0.075
+TL	a	prolog	2	-	Main	Simplifier	8852992	2.860
+TL	a	prolog	2	-	Main	Exitification transformation	5096	0.004
+TL	a	prolog	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1953776	1.093
+TL	a	prolog	2	-	Main	Common sub-expression	5224	0.004
+TL	a	prolog	2	-	Main	Float inwards	5104	0.002
+TL	a	prolog	2	-	Main	Simplifier	7416432	2.363
+TL	a	prolog	2	-	Main	Demand analysis	1506696	1.274
+TL	a	prolog	2	-	Main	CoreTidy	1287816	0.466
+TL	a	prolog	2	-	Main	LatePlugins	792	0.002
+TL	a	prolog	2	-	Main	CorePrep	813736	0.255
+TL	a	prolog	2	-	Main	CoreToStg	2995064	0.896
+TL	a	prolog	2	-	Main	CodeGen	47006272	20.437
+TL	a	prolog	2	-	Main	WriteIface	1115920	0.207
+TL	a	prolog	2	-	Main	systool:as	77432	0.204
+TL	a	prolog	2	-	NofibUtils	systool:hs-cpp	137608	0.229
+TL	a	prolog	2	-	NofibUtils	Parser	1030968	0.321
+TL	a	prolog	2	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	prolog	2	-	NofibUtils	Renamer/typechecker	3611640	2.345
+TL	a	prolog	2	-	NofibUtils	Desugar	216424	0.150
+TL	a	prolog	2	-	NofibUtils	Simplifier	1825560	0.780
+TL	a	prolog	2	-	NofibUtils	Specialise	89176	0.043
+TL	a	prolog	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61976	0.058
+TL	a	prolog	2	-	NofibUtils	Simplifier	286816	0.108
+TL	a	prolog	2	-	NofibUtils	Simplifier	281472	0.093
+TL	a	prolog	2	-	NofibUtils	Simplifier	884920	0.298
+TL	a	prolog	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	prolog	2	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	NofibUtils	Simplifier	305008	0.132
+TL	a	prolog	2	-	NofibUtils	Demand analysis (including Boxity)	90840	0.086
+TL	a	prolog	2	-	NofibUtils	Constructed Product Result analysis	26288	0.020
+TL	a	prolog	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	prolog	2	-	NofibUtils	Simplifier	556544	0.233
+TL	a	prolog	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	prolog	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.051
+TL	a	prolog	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	prolog	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	prolog	2	-	NofibUtils	Simplifier	274128	0.132
+TL	a	prolog	2	-	NofibUtils	Demand analysis	83424	0.055
+TL	a	prolog	2	-	NofibUtils	CoreTidy	65088	0.055
+TL	a	prolog	2	-	NofibUtils	LatePlugins	784	0.001
+TL	a	prolog	2	-	NofibUtils	CorePrep	38656	0.046
+TL	a	prolog	2	-	NofibUtils	CoreToStg	126144	0.117
+TL	a	prolog	2	-	NofibUtils	CodeGen	2017216	1.637
+TL	a	prolog	2	-	NofibUtils	WriteIface	1116096	0.071
+TL	a	prolog	2	-	NofibUtils	systool:as	77792	0.133
+TL	a	prolog	2	-	Parse	Parser	2363120	0.796
+TL	a	prolog	2	-	Parse	ConsistencyCheck	4600	0.004
+TL	a	prolog	2	-	Parse	Renamer/typechecker	5431912	2.880
+TL	a	prolog	2	-	Parse	Desugar	560896	0.312
+TL	a	prolog	2	-	Parse	Simplifier	7588152	2.841
+TL	a	prolog	2	-	Parse	Specialise	933288	0.196
+TL	a	prolog	2	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	949120	0.316
+TL	a	prolog	2	-	Parse	Simplifier	1522792	0.612
+TL	a	prolog	2	-	Parse	Simplifier	4854432	1.652
+TL	a	prolog	2	-	Parse	Simplifier	3637136	1.230
+TL	a	prolog	2	-	Parse	Float inwards	5104	0.003
+TL	a	prolog	2	-	Parse	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	Parse	Simplifier	1770160	0.570
+TL	a	prolog	2	-	Parse	Demand analysis (including Boxity)	698664	0.253
+TL	a	prolog	2	-	Parse	Constructed Product Result analysis	216024	0.207
+TL	a	prolog	2	-	Parse	Worker Wrapper binds	172872	0.064
+TL	a	prolog	2	-	Parse	Simplifier	2173776	0.748
+TL	a	prolog	2	-	Parse	Exitification transformation	5096	0.003
+TL	a	prolog	2	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1033736	0.320
+TL	a	prolog	2	-	Parse	Common sub-expression	5224	0.003
+TL	a	prolog	2	-	Parse	Float inwards	5104	0.002
+TL	a	prolog	2	-	Parse	Simplifier	2714728	1.139
+TL	a	prolog	2	-	Parse	Demand analysis	699896	0.231
+TL	a	prolog	2	-	Parse	CoreTidy	571160	0.249
+TL	a	prolog	2	-	Parse	LatePlugins	792	0.001
+TL	a	prolog	2	-	Parse	CorePrep	351608	0.136
+TL	a	prolog	2	-	Parse	CoreToStg	1275576	0.471
+TL	a	prolog	2	-	Parse	CodeGen	20769592	25.562
+TL	a	prolog	2	-	Parse	WriteIface	1115960	0.112
+TL	a	prolog	2	-	Parse	systool:as	77504	0.213
+TL	a	prolog	2	-	PrologData	Parser	3441256	1.745
+TL	a	prolog	2	-	PrologData	ConsistencyCheck	9000	0.008
+TL	a	prolog	2	-	PrologData	Renamer/typechecker	10676360	6.297
+TL	a	prolog	2	-	PrologData	Desugar	1656272	0.692
+TL	a	prolog	2	-	PrologData	Simplifier	17873336	7.076
+TL	a	prolog	2	-	PrologData	Specialise	2312992	0.563
+TL	a	prolog	2	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2358376	0.720
+TL	a	prolog	2	-	PrologData	Simplifier	19916720	6.975
+TL	a	prolog	2	-	PrologData	Simplifier	13636664	4.743
+TL	a	prolog	2	-	PrologData	Simplifier	7728976	2.137
+TL	a	prolog	2	-	PrologData	Float inwards	5104	0.004
+TL	a	prolog	2	-	PrologData	Called arity analysis	5152	0.004
+TL	a	prolog	2	-	PrologData	Simplifier	9452768	2.979
+TL	a	prolog	2	-	PrologData	Demand analysis (including Boxity)	2012984	0.611
+TL	a	prolog	2	-	PrologData	Constructed Product Result analysis	623312	0.181
+TL	a	prolog	2	-	PrologData	Worker Wrapper binds	326872	0.444
+TL	a	prolog	2	-	PrologData	Simplifier	8347608	2.452
+TL	a	prolog	2	-	PrologData	Exitification transformation	5096	0.004
+TL	a	prolog	2	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2332488	1.250
+TL	a	prolog	2	-	PrologData	Common sub-expression	5224	0.003
+TL	a	prolog	2	-	PrologData	Float inwards	5104	0.002
+TL	a	prolog	2	-	PrologData	Simplifier	13923328	4.368
+TL	a	prolog	2	-	PrologData	Demand analysis	2083272	0.661
+TL	a	prolog	2	-	PrologData	CoreTidy	2005672	0.702
+TL	a	prolog	2	-	PrologData	LatePlugins	792	0.002
+TL	a	prolog	2	-	PrologData	CorePrep	1115752	0.310
+TL	a	prolog	2	-	PrologData	CoreToStg	3992864	1.144
+TL	a	prolog	2	-	PrologData	CodeGen	62539392	27.744
+TL	a	prolog	2	-	PrologData	WriteIface	1116104	0.152
+TL	a	prolog	2	-	PrologData	systool:as	77800	0.204
+TL	a	prolog	2	-	Subst	Parser	1439832	0.796
+TL	a	prolog	2	-	Subst	ConsistencyCheck	6904	0.007
+TL	a	prolog	2	-	Subst	Renamer/typechecker	2268488	1.312
+TL	a	prolog	2	-	Subst	Desugar	482936	0.317
+TL	a	prolog	2	-	Subst	Simplifier	2737520	1.810
+TL	a	prolog	2	-	Subst	Specialise	631600	0.173
+TL	a	prolog	2	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	571576	0.212
+TL	a	prolog	2	-	Subst	Simplifier	3689784	1.021
+TL	a	prolog	2	-	Subst	Simplifier	2476928	0.703
+TL	a	prolog	2	-	Subst	Simplifier	1772632	0.912
+TL	a	prolog	2	-	Subst	Float inwards	5104	0.003
+TL	a	prolog	2	-	Subst	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	Subst	Simplifier	1886920	0.598
+TL	a	prolog	2	-	Subst	Demand analysis (including Boxity)	524720	0.213
+TL	a	prolog	2	-	Subst	Constructed Product Result analysis	184800	0.069
+TL	a	prolog	2	-	Subst	Worker Wrapper binds	72864	0.037
+TL	a	prolog	2	-	Subst	Simplifier	2042352	0.630
+TL	a	prolog	2	-	Subst	Exitification transformation	5096	0.003
+TL	a	prolog	2	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	612032	0.192
+TL	a	prolog	2	-	Subst	Common sub-expression	5224	0.003
+TL	a	prolog	2	-	Subst	Float inwards	5104	0.002
+TL	a	prolog	2	-	Subst	Simplifier	2502544	0.945
+TL	a	prolog	2	-	Subst	Demand analysis	630664	0.211
+TL	a	prolog	2	-	Subst	CoreTidy	314352	0.142
+TL	a	prolog	2	-	Subst	LatePlugins	792	0.002
+TL	a	prolog	2	-	Subst	CorePrep	221432	0.091
+TL	a	prolog	2	-	Subst	CoreToStg	1065616	0.383
+TL	a	prolog	2	-	Subst	CodeGen	18011280	7.209
+TL	a	prolog	2	-	Subst	WriteIface	1115960	0.096
+TL	a	prolog	2	-	Subst	systool:as	77496	0.195
+TL	a	prolog	2	-	Version	Parser	43904	0.126
+TL	a	prolog	2	-	Version	ConsistencyCheck	4600	0.009
+TL	a	prolog	2	-	Version	Renamer/typechecker	373280	0.605
+TL	a	prolog	2	-	Version	Desugar	28272	0.100
+TL	a	prolog	2	-	Version	Simplifier	108688	0.145
+TL	a	prolog	2	-	Version	Specialise	22576	0.024
+TL	a	prolog	2	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	26120	0.032
+TL	a	prolog	2	-	Version	Simplifier	123128	0.046
+TL	a	prolog	2	-	Version	Simplifier	157496	0.061
+TL	a	prolog	2	-	Version	Simplifier	60912	0.013
+TL	a	prolog	2	-	Version	Float inwards	5104	0.002
+TL	a	prolog	2	-	Version	Called arity analysis	5152	0.002
+TL	a	prolog	2	-	Version	Simplifier	76800	0.023
+TL	a	prolog	2	-	Version	Demand analysis (including Boxity)	21632	0.023
+TL	a	prolog	2	-	Version	Constructed Product Result analysis	8632	0.006
+TL	a	prolog	2	-	Version	Worker Wrapper binds	8616	0.008
+TL	a	prolog	2	-	Version	Simplifier	62936	0.015
+TL	a	prolog	2	-	Version	Exitification transformation	5096	0.002
+TL	a	prolog	2	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	17504	0.006
+TL	a	prolog	2	-	Version	Common sub-expression	5224	0.002
+TL	a	prolog	2	-	Version	Float inwards	5104	0.001
+TL	a	prolog	2	-	Version	Simplifier	83192	0.032
+TL	a	prolog	2	-	Version	Demand analysis	21800	0.008
+TL	a	prolog	2	-	Version	CoreTidy	47760	0.040
+TL	a	prolog	2	-	Version	LatePlugins	792	0.001
+TL	a	prolog	2	-	Version	CorePrep	16584	0.020
+TL	a	prolog	2	-	Version	CoreToStg	33728	0.044
+TL	a	prolog	2	-	Version	CodeGen	424704	0.250
+TL	a	prolog	2	-	Version	WriteIface	1116000	0.286
+TL	a	prolog	2	-	Version	systool:as	77616	0.099
+TL	a	prolog	2	-	non-module	initializing unit database	2368320	0.211
+TL	a	prolog	2	-	non-module	Chasing dependencies	6752216	14.305
+TL	a	prolog	2	-	non-module	systool:cc	145216	0.283
+TL	a	prolog	2	-	non-module	systool:cc	121888	0.137
+TL	a	prolog	2	-	non-module	systool:linker	342472	0.511
+TT	a	prolog	2	cpp	1	0.004	0.002	0.002
+TT	a	prolog	2	as	8	0.031	0.018	0.009
+TT	a	prolog	2	link-cc	2	0.029	0.024	0.004
+TT	a	prolog	2	ld	1	0.233	0.186	0.046
+TB	a	prolog	3	0.69	0.58	0.11	209236
+TL	a	prolog	3	-	Engine	Parser	1376904	0.839
+TL	a	prolog	3	-	Engine	ConsistencyCheck	8288	0.008
+TL	a	prolog	3	-	Engine	Renamer/typechecker	2539912	1.479
+TL	a	prolog	3	-	Engine	Desugar	471400	0.311
+TL	a	prolog	3	-	Engine	Simplifier	1419600	1.120
+TL	a	prolog	3	-	Engine	Specialise	231888	0.088
+TL	a	prolog	3	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	388784	0.175
+TL	a	prolog	3	-	Engine	Simplifier	1103560	0.405
+TL	a	prolog	3	-	Engine	Simplifier	1209104	0.386
+TL	a	prolog	3	-	Engine	Simplifier	1045712	0.293
+TL	a	prolog	3	-	Engine	Float inwards	5104	0.003
+TL	a	prolog	3	-	Engine	Called arity analysis	5152	0.002
+TL	a	prolog	3	-	Engine	Simplifier	752560	0.261
+TL	a	prolog	3	-	Engine	Demand analysis (including Boxity)	685552	0.242
+TL	a	prolog	3	-	Engine	Constructed Product Result analysis	225592	0.059
+TL	a	prolog	3	-	Engine	Worker Wrapper binds	54560	0.026
+TL	a	prolog	3	-	Engine	Simplifier	513760	0.193
+TL	a	prolog	3	-	Engine	Exitification transformation	5096	0.003
+TL	a	prolog	3	-	Engine	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	389408	0.137
+TL	a	prolog	3	-	Engine	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	Engine	Float inwards	5104	0.001
+TL	a	prolog	3	-	Engine	Simplifier	1292976	0.833
+TL	a	prolog	3	-	Engine	Demand analysis	696208	0.209
+TL	a	prolog	3	-	Engine	CoreTidy	206064	0.113
+TL	a	prolog	3	-	Engine	LatePlugins	792	0.001
+TL	a	prolog	3	-	Engine	CorePrep	145440	0.072
+TL	a	prolog	3	-	Engine	CoreToStg	820816	0.361
+TL	a	prolog	3	-	Engine	CodeGen	10147744	4.029
+TL	a	prolog	3	-	Engine	WriteIface	1115984	0.081
+TL	a	prolog	3	-	Engine	systool:as	77552	0.196
+TL	a	prolog	3	-	Interact	Parser	1661040	0.612
+TL	a	prolog	3	-	Interact	ConsistencyCheck	4600	0.005
+TL	a	prolog	3	-	Interact	Renamer/typechecker	20775664	21.676
+TL	a	prolog	3	-	Interact	Desugar	637160	0.401
+TL	a	prolog	3	-	Interact	Simplifier	5087064	2.457
+TL	a	prolog	3	-	Interact	Specialise	521560	0.138
+TL	a	prolog	3	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	547264	0.215
+TL	a	prolog	3	-	Interact	Simplifier	3502768	1.314
+TL	a	prolog	3	-	Interact	Simplifier	4922560	1.749
+TL	a	prolog	3	-	Interact	Simplifier	673200	0.193
+TL	a	prolog	3	-	Interact	Float inwards	5104	0.003
+TL	a	prolog	3	-	Interact	Called arity analysis	5152	0.003
+TL	a	prolog	3	-	Interact	Simplifier	1772592	0.683
+TL	a	prolog	3	-	Interact	Demand analysis (including Boxity)	329640	0.160
+TL	a	prolog	3	-	Interact	Constructed Product Result analysis	117080	0.046
+TL	a	prolog	3	-	Interact	Worker Wrapper binds	67824	0.034
+TL	a	prolog	3	-	Interact	Simplifier	653496	0.239
+TL	a	prolog	3	-	Interact	Exitification transformation	5096	0.003
+TL	a	prolog	3	-	Interact	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	444864	0.150
+TL	a	prolog	3	-	Interact	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	Interact	Float inwards	5104	0.001
+TL	a	prolog	3	-	Interact	Simplifier	1809048	0.682
+TL	a	prolog	3	-	Interact	Demand analysis	346944	0.136
+TL	a	prolog	3	-	Interact	CoreTidy	293104	0.141
+TL	a	prolog	3	-	Interact	LatePlugins	784	0.002
+TL	a	prolog	3	-	Interact	CorePrep	214328	0.097
+TL	a	prolog	3	-	Interact	CoreToStg	718280	0.286
+TL	a	prolog	3	-	Interact	CodeGen	12963160	5.968
+TL	a	prolog	3	-	Interact	WriteIface	1116024	0.113
+TL	a	prolog	3	-	Interact	systool:as	79992	0.160
+TL	a	prolog	3	-	Main	Parser	2417576	0.641
+TL	a	prolog	3	-	Main	ConsistencyCheck	18792	0.014
+TL	a	prolog	3	-	Main	Renamer/typechecker	15745096	9.637
+TL	a	prolog	3	-	Main	Desugar	1016040	0.459
+TL	a	prolog	3	-	Main	Simplifier	43660136	42.094
+TL	a	prolog	3	-	Main	Specialise	2451328	0.519
+TL	a	prolog	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2512824	0.756
+TL	a	prolog	3	-	Main	Simplifier	16946208	5.153
+TL	a	prolog	3	-	Main	Simplifier	13786184	4.290
+TL	a	prolog	3	-	Main	Simplifier	11127912	3.234
+TL	a	prolog	3	-	Main	Float inwards	5104	0.006
+TL	a	prolog	3	-	Main	Called arity analysis	5152	0.006
+TL	a	prolog	3	-	Main	Simplifier	6789560	2.531
+TL	a	prolog	3	-	Main	Demand analysis (including Boxity)	2356432	1.143
+TL	a	prolog	3	-	Main	Constructed Product Result analysis	512672	0.150
+TL	a	prolog	3	-	Main	Worker Wrapper binds	184920	0.075
+TL	a	prolog	3	-	Main	Simplifier	8852992	2.853
+TL	a	prolog	3	-	Main	Exitification transformation	5096	0.004
+TL	a	prolog	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1953776	0.643
+TL	a	prolog	3	-	Main	Common sub-expression	5224	0.004
+TL	a	prolog	3	-	Main	Float inwards	5104	0.002
+TL	a	prolog	3	-	Main	Simplifier	7416432	2.377
+TL	a	prolog	3	-	Main	Demand analysis	1506696	1.279
+TL	a	prolog	3	-	Main	CoreTidy	1287816	0.478
+TL	a	prolog	3	-	Main	LatePlugins	792	0.002
+TL	a	prolog	3	-	Main	CorePrep	813736	0.269
+TL	a	prolog	3	-	Main	CoreToStg	2995064	0.923
+TL	a	prolog	3	-	Main	CodeGen	47006272	21.025
+TL	a	prolog	3	-	Main	WriteIface	1115920	0.156
+TL	a	prolog	3	-	Main	systool:as	77432	0.162
+TL	a	prolog	3	-	NofibUtils	systool:hs-cpp	137608	0.212
+TL	a	prolog	3	-	NofibUtils	Parser	1030968	0.320
+TL	a	prolog	3	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	prolog	3	-	NofibUtils	Renamer/typechecker	3611656	2.442
+TL	a	prolog	3	-	NofibUtils	Desugar	216424	0.134
+TL	a	prolog	3	-	NofibUtils	Simplifier	1825560	0.796
+TL	a	prolog	3	-	NofibUtils	Specialise	89176	0.043
+TL	a	prolog	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61976	0.057
+TL	a	prolog	3	-	NofibUtils	Simplifier	286816	0.107
+TL	a	prolog	3	-	NofibUtils	Simplifier	281472	0.094
+TL	a	prolog	3	-	NofibUtils	Simplifier	884920	0.296
+TL	a	prolog	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	prolog	3	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	prolog	3	-	NofibUtils	Simplifier	305008	0.133
+TL	a	prolog	3	-	NofibUtils	Demand analysis (including Boxity)	90840	0.087
+TL	a	prolog	3	-	NofibUtils	Constructed Product Result analysis	26288	0.020
+TL	a	prolog	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	prolog	3	-	NofibUtils	Simplifier	556544	0.230
+TL	a	prolog	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	prolog	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.051
+TL	a	prolog	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	prolog	3	-	NofibUtils	Simplifier	274128	0.152
+TL	a	prolog	3	-	NofibUtils	Demand analysis	83424	0.054
+TL	a	prolog	3	-	NofibUtils	CoreTidy	65088	0.056
+TL	a	prolog	3	-	NofibUtils	LatePlugins	784	0.001
+TL	a	prolog	3	-	NofibUtils	CorePrep	38656	0.044
+TL	a	prolog	3	-	NofibUtils	CoreToStg	126144	0.115
+TL	a	prolog	3	-	NofibUtils	CodeGen	2017216	1.741
+TL	a	prolog	3	-	NofibUtils	WriteIface	1116096	0.083
+TL	a	prolog	3	-	NofibUtils	systool:as	77792	0.147
+TL	a	prolog	3	-	Parse	Parser	2363120	0.811
+TL	a	prolog	3	-	Parse	ConsistencyCheck	4600	0.004
+TL	a	prolog	3	-	Parse	Renamer/typechecker	5431896	2.887
+TL	a	prolog	3	-	Parse	Desugar	560896	0.310
+TL	a	prolog	3	-	Parse	Simplifier	7588152	2.889
+TL	a	prolog	3	-	Parse	Specialise	933288	0.198
+TL	a	prolog	3	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	949120	0.317
+TL	a	prolog	3	-	Parse	Simplifier	1522792	0.609
+TL	a	prolog	3	-	Parse	Simplifier	4854432	1.652
+TL	a	prolog	3	-	Parse	Simplifier	3637136	1.235
+TL	a	prolog	3	-	Parse	Float inwards	5104	0.004
+TL	a	prolog	3	-	Parse	Called arity analysis	5152	0.002
+TL	a	prolog	3	-	Parse	Simplifier	1770160	0.563
+TL	a	prolog	3	-	Parse	Demand analysis (including Boxity)	698664	0.247
+TL	a	prolog	3	-	Parse	Constructed Product Result analysis	216024	0.198
+TL	a	prolog	3	-	Parse	Worker Wrapper binds	172872	0.062
+TL	a	prolog	3	-	Parse	Simplifier	2173776	0.751
+TL	a	prolog	3	-	Parse	Exitification transformation	5096	0.003
+TL	a	prolog	3	-	Parse	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1033736	0.319
+TL	a	prolog	3	-	Parse	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	Parse	Float inwards	5104	0.002
+TL	a	prolog	3	-	Parse	Simplifier	2714728	1.143
+TL	a	prolog	3	-	Parse	Demand analysis	699896	0.228
+TL	a	prolog	3	-	Parse	CoreTidy	571160	0.249
+TL	a	prolog	3	-	Parse	LatePlugins	792	0.001
+TL	a	prolog	3	-	Parse	CorePrep	351608	0.135
+TL	a	prolog	3	-	Parse	CoreToStg	1275576	0.473
+TL	a	prolog	3	-	Parse	CodeGen	20769592	25.285
+TL	a	prolog	3	-	Parse	WriteIface	1115960	0.104
+TL	a	prolog	3	-	Parse	systool:as	77504	0.158
+TL	a	prolog	3	-	PrologData	Parser	3441256	1.254
+TL	a	prolog	3	-	PrologData	ConsistencyCheck	9000	0.008
+TL	a	prolog	3	-	PrologData	Renamer/typechecker	10676384	6.570
+TL	a	prolog	3	-	PrologData	Desugar	1656272	0.687
+TL	a	prolog	3	-	PrologData	Simplifier	17873336	7.012
+TL	a	prolog	3	-	PrologData	Specialise	2312992	0.560
+TL	a	prolog	3	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2358376	0.717
+TL	a	prolog	3	-	PrologData	Simplifier	19916720	7.021
+TL	a	prolog	3	-	PrologData	Simplifier	13636664	4.705
+TL	a	prolog	3	-	PrologData	Simplifier	7728976	2.142
+TL	a	prolog	3	-	PrologData	Float inwards	5104	0.004
+TL	a	prolog	3	-	PrologData	Called arity analysis	5152	0.003
+TL	a	prolog	3	-	PrologData	Simplifier	9452768	3.027
+TL	a	prolog	3	-	PrologData	Demand analysis (including Boxity)	2012984	0.628
+TL	a	prolog	3	-	PrologData	Constructed Product Result analysis	623312	0.183
+TL	a	prolog	3	-	PrologData	Worker Wrapper binds	326872	0.451
+TL	a	prolog	3	-	PrologData	Simplifier	8347608	2.461
+TL	a	prolog	3	-	PrologData	Exitification transformation	5096	0.004
+TL	a	prolog	3	-	PrologData	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2332488	1.279
+TL	a	prolog	3	-	PrologData	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	PrologData	Float inwards	5104	0.002
+TL	a	prolog	3	-	PrologData	Simplifier	13923328	4.459
+TL	a	prolog	3	-	PrologData	Demand analysis	2083272	0.670
+TL	a	prolog	3	-	PrologData	CoreTidy	2005672	0.707
+TL	a	prolog	3	-	PrologData	LatePlugins	792	0.002
+TL	a	prolog	3	-	PrologData	CorePrep	1115752	0.314
+TL	a	prolog	3	-	PrologData	CoreToStg	3992864	1.135
+TL	a	prolog	3	-	PrologData	CodeGen	62539392	28.258
+TL	a	prolog	3	-	PrologData	WriteIface	1116104	0.159
+TL	a	prolog	3	-	PrologData	systool:as	77800	0.202
+TL	a	prolog	3	-	Subst	Parser	1439832	0.417
+TL	a	prolog	3	-	Subst	ConsistencyCheck	6904	0.007
+TL	a	prolog	3	-	Subst	Renamer/typechecker	2268568	1.299
+TL	a	prolog	3	-	Subst	Desugar	482936	0.307
+TL	a	prolog	3	-	Subst	Simplifier	2737520	1.808
+TL	a	prolog	3	-	Subst	Specialise	631600	0.191
+TL	a	prolog	3	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	571576	0.206
+TL	a	prolog	3	-	Subst	Simplifier	3689784	1.025
+TL	a	prolog	3	-	Subst	Simplifier	2476928	0.714
+TL	a	prolog	3	-	Subst	Simplifier	1772632	0.908
+TL	a	prolog	3	-	Subst	Float inwards	5104	0.003
+TL	a	prolog	3	-	Subst	Called arity analysis	5152	0.003
+TL	a	prolog	3	-	Subst	Simplifier	1886920	0.608
+TL	a	prolog	3	-	Subst	Demand analysis (including Boxity)	524720	0.213
+TL	a	prolog	3	-	Subst	Constructed Product Result analysis	184800	0.069
+TL	a	prolog	3	-	Subst	Worker Wrapper binds	72864	0.036
+TL	a	prolog	3	-	Subst	Simplifier	2042352	0.638
+TL	a	prolog	3	-	Subst	Exitification transformation	5096	0.003
+TL	a	prolog	3	-	Subst	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	612032	0.192
+TL	a	prolog	3	-	Subst	Common sub-expression	5224	0.003
+TL	a	prolog	3	-	Subst	Float inwards	5104	0.002
+TL	a	prolog	3	-	Subst	Simplifier	2502544	0.944
+TL	a	prolog	3	-	Subst	Demand analysis	630664	0.213
+TL	a	prolog	3	-	Subst	CoreTidy	314352	0.146
+TL	a	prolog	3	-	Subst	LatePlugins	792	0.002
+TL	a	prolog	3	-	Subst	CorePrep	221432	0.091
+TL	a	prolog	3	-	Subst	CoreToStg	1065616	0.389
+TL	a	prolog	3	-	Subst	CodeGen	18011280	7.210
+TL	a	prolog	3	-	Subst	WriteIface	1115960	0.096
+TL	a	prolog	3	-	Subst	systool:as	77496	0.222
+TL	a	prolog	3	-	Version	Parser	43904	0.088
+TL	a	prolog	3	-	Version	ConsistencyCheck	4600	0.004
+TL	a	prolog	3	-	Version	Renamer/typechecker	373376	0.359
+TL	a	prolog	3	-	Version	Desugar	28272	0.060
+TL	a	prolog	3	-	Version	Simplifier	108688	0.138
+TL	a	prolog	3	-	Version	Specialise	22576	0.028
+TL	a	prolog	3	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	26120	0.033
+TL	a	prolog	3	-	Version	Simplifier	123128	0.048
+TL	a	prolog	3	-	Version	Simplifier	157496	0.064
+TL	a	prolog	3	-	Version	Simplifier	60912	0.012
+TL	a	prolog	3	-	Version	Float inwards	5104	0.002
+TL	a	prolog	3	-	Version	Called arity analysis	5152	0.003
+TL	a	prolog	3	-	Version	Simplifier	76800	0.023
+TL	a	prolog	3	-	Version	Demand analysis (including Boxity)	21632	0.024
+TL	a	prolog	3	-	Version	Constructed Product Result analysis	8632	0.006
+TL	a	prolog	3	-	Version	Worker Wrapper binds	8616	0.008
+TL	a	prolog	3	-	Version	Simplifier	62936	0.016
+TL	a	prolog	3	-	Version	Exitification transformation	5096	0.002
+TL	a	prolog	3	-	Version	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	17504	0.006
+TL	a	prolog	3	-	Version	Common sub-expression	5224	0.002
+TL	a	prolog	3	-	Version	Float inwards	5104	0.001
+TL	a	prolog	3	-	Version	Simplifier	83192	0.034
+TL	a	prolog	3	-	Version	Demand analysis	21800	0.008
+TL	a	prolog	3	-	Version	CoreTidy	47760	0.041
+TL	a	prolog	3	-	Version	LatePlugins	792	0.001
+TL	a	prolog	3	-	Version	CorePrep	16584	0.020
+TL	a	prolog	3	-	Version	CoreToStg	33728	0.042
+TL	a	prolog	3	-	Version	CodeGen	424704	0.246
+TL	a	prolog	3	-	Version	WriteIface	1116000	0.285
+TL	a	prolog	3	-	Version	systool:as	77616	0.102
+TL	a	prolog	3	-	non-module	initializing unit database	2368320	0.212
+TL	a	prolog	3	-	non-module	Chasing dependencies	6750616	14.537
+TL	a	prolog	3	-	non-module	systool:cc	145216	0.179
+TL	a	prolog	3	-	non-module	systool:cc	121888	0.122
+TL	a	prolog	3	-	non-module	systool:linker	342472	0.562
+TT	a	prolog	3	cpp	1	0.004	0.001	0.003
+TT	a	prolog	3	as	8	0.029	0.013	0.012
+TT	a	prolog	3	link-cc	2	0.030	0.018	0.011
+TT	a	prolog	3	ld	1	0.235	0.190	0.044
