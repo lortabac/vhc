@@ -21,7 +21,8 @@ The files are the group files that `bench-run` writes (group c:
 `make bench-report`.
 
 A new run gets a new dir. Never overwrite an old one. Two runs on the
-same day: `<date>-2`.
+same day: `<date>-2`. A run that spans two days goes under the day it
+started.
 
 ## The machine
 

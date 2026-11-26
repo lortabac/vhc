@@ -808,8 +808,8 @@ from nofib or made by `bench-record` from GHC's build.
   link `splitmix`, and `b-aeson-generic` has `aeson +ordered-keymap`,
   so its hash mixing likely never runs. After `make bench-fetch
   GROUP=b` the package sources are the tarballs in `BENCH_CABAL_DIR`
-  (`packages/hackage.haskell.org/`). There is no committed `b.tsv` yet:
-  GHC's numbers are the `R` rows of a group b run.
+  (`packages/hackage.haskell.org/`). GHC's numbers are the `R` rows
+  of the reference `bench/results/2026-11-25/b.tsv`.
 
 `BENCH_HC` and `BENCH_RUN_PREFIX` ("Targets"). Each run is
 `$BENCH_RUN_PREFIX <build>/<prog> +RTS -s<stats> -RTS <args> < stdin`,
@@ -841,7 +841,8 @@ H3):
   label time per module is the sum of its PM rows. Files ending in `.dyn` are the `-dynamic-too` backend: leave
   them out (D187 (5), D188 (3)). The tool is `tools/bench-step0.awk`.
   Run it on the human's machine; the sandbox gives only relative
-  numbers.
+  numbers. The reference rows: `bench/results/2026-11-25/step0/b.phases.tsv`
+  (D189).
 - Harness: `spikes/chez-pin/gen-program.ss LIBS FUNS DIR` writes a
   synthetic program and one `module.ss` (`gen-program.ss 0 FUNS DIR`).
   `spikes/chez-pin/threads.ss` compiles it in a loop (`run`, `prof`
@@ -857,8 +858,8 @@ H3):
 - Budgets: spec §2.2 "Phase budgets" (D188). Our Chez compile may take
   at most half of GHC's Code generation without the `.dyn` files (H3),
   inside Rem; assembly and link at most GHC's Link (H7). The cap is on
-  group B's sum (sandbox: 26.92 s at S* = 2), not per module or per
-  project. A run must pass D189's gate first (D189, to come in T05). M2 adds per-phase timers
+  group B's sum (reference run: 26.71 s at S* = 2), not per module or
+  per project. A run must pass D189's gate first. M2 adds per-phase timers
   and reports them. The backend gates start at M5; before that the
   fractions are a guide. Over budget: stop and ask.
 

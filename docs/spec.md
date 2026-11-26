@@ -121,7 +121,8 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > (step 0 method, D187; D178 (2)'s table in tools/, not bench/), 2026-11-24
 > (phase budgets, §2.2 "Phase budgets", D188; D178 (1) detailed),
 > 2026-11-24 (cabal's own cost out of S, D190; §1.1 and D178 (4)
-> amended).
+> amended), 2026-11-26 (step 0 reference run, §2.2 rewritten, D189;
+> H1, D188's values, D190 (6); §4 P done).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -179,6 +180,10 @@ must be at least twice the runtime degradation; if our runtime is
 faster than GHC's, compilation must still be at least 2× faster.
 Examples: R = 0.8 → S ≥ 2; R = 1.5 → S ≥ 3; R = 3 → S ≥ 6; R = 5 →
 S ≥ 10.
+
+**S\*** = 2 · max(R, 1), the S the target asks for at a given R. It goes
+from S* = 2 (R ≤ 1) to S* = 10 (R = 5). The phase budgets (§2.2) use
+both ends.
 
 If the feasibility checkpoint (§4, F) shows the target is unreachable,
 the target is relaxed rather than the approach changed (D32).
@@ -305,7 +310,7 @@ has a way to be measured and a fallback if it turns out false.
 
 | Id | Hypothesis | Measured by | Fallback |
 |---|---|---|---|
-| H1 | At `-O1`, GHC spends most of its time in the Core passes and code generation, not in the frontend (step 0: 69–96% on three code bases) | Step 0 on the benchmark suite | — (defines the phase budgets) |
+| H1 | At `-O1`, GHC spends most of its time in the Core passes and code generation, not in the frontend (step 0, D189, from the seconds: 67.5–98.7% of the labels on the three 2026 code bases, `.dyn` files out; 85.5% of group B's build CPU) | Step 0 on the benchmark suite | — (defines the phase budgets) |
 | H2 | A simplifier-lite with a fixed number of passes does far less work than GHC's simplifier | Our optimizer's time vs GHC's simplifier time on the suite | Lower the per-pass budget |
 | H3 | Chez compiles our generated Scheme much faster than GHC goes from Core to assembly | Spike S6 | Skip `cp0`; reduce generated code size |
 | H4 | Our frontend runs at GHC's speed on application code, and faster on type-level code | Spike S1; servant-server as a frontend benchmark | A typechecker in plain Scheme (decided at F); otherwise the target is relaxed (D32) |
@@ -319,38 +324,96 @@ has a way to be measured and a fallback if it turns out false.
 
 ### 2.2 Step 0: GHC phase profile
 
-In the preparation step (P, §4), GHC is profiled phase by phase (`-ddump-timings`) on the
-benchmark suite, and every phase of our compiler gets a time budget
-derived from it. First data points (GHC 9.14.1, `-O1`, `-j1`,
-dependencies prebuilt, one way only although cabal also builds a
-dynamic version):
+In the preparation step (P, §4), GHC is profiled phase by phase
+(`-ddump-timings`, `make bench-step0`, D187) on the benchmark suite,
+and every phase of our compiler gets a time budget derived from it
+("Phase budgets" below). The reference run (D189): GHC 9.14.1, `-O1`,
+`-j1`, dependencies prebuilt, 3 rounds, medians, on the reference
+machine (`bench/results/2026-11-25/MACHINE.md`).
 
-| Phase | telegram-bot-api (10k lines, servant-client, `Generic` + aeson) | servant-server (3.6k lines, type-level implementation) | YCHR (39k lines, monomorphic) |
+% of the build's CPU per group: time-weighted (the programs' seconds
+summed), the mean of the programs' % in brackets. Totals from the B
+rows of the normal runs (sum of the programs' medians):
+
+| Phase | Group A (30 programs) | Group B (8 projects) | Group C (21 cases) |
 |---|---|---|---|
-| Parse | 0.1% | 1% | 1% |
-| Rename + typecheck | 3% | 25% | 5% |
-| Desugar | 0.4% | 2% | 1% |
-| Simplifier | 83% | 32% | 56% |
-| Other Core passes | 7% | 13% | 8% |
-| Code generation | 6% | 24% | 29% |
-| Other (phases not listed above) | 0.5% | 3% | — |
-| **Total** | **31.5 s** | **3.8 s** | **32.5 s** |
+| Parse | 1.3 (1.2) | 0.3 (0.4) | 2.3 (1.6) |
+| Rename + typecheck | 7.1 (7.5) | 3.0 (4.8) | 19.2 (24.2) |
+| Desugar | 0.9 (0.7) | 0.5 (0.6) | 2.4 (2.6) |
+| Simplifier | 25.4 (20.2) | 63.6 (47.7) | 18.5 (22.3) |
+| Other Core passes | 3.5 (2.5) | 5.7 (5.3) | 4.6 (4.0) |
+| Code generation | 19.9 (13.7) | 16.2 (17.2) | 26.1 (21.0) |
+| Link | 30.7 (41.8) | 1.7 (4.1) | — (`-no-link`) |
+| Other (driver) | 1.7 (2.1) | 0.5 (0.8) | 3.0 (3.1) |
+| Uncovered | 9.7 (10.3) | 8.6 (18.9) | 24.0 (21.1) |
+| Step 0 build CPU | 26.46 s | 397.88 s | 13.38 s |
+| `compile_s` (B rows) | 25.69 s | 390.59 s | 11.62 s |
+| `hc_s` (B rows, D190) | — | 376.25 s | — |
 
-Percentages are rounded. The frontend bounds below were computed from
-the raw `-ddump-timings` data, not from this table (the raw data is no
-longer available; step 0 is re-run on the suite in the preparation
-step, §2.4).
+- Medians per cell, so a column need not add up to 100%.
+- Uncovered is GHC's start-up, step 0's own cost (tool wrappers,
+  dumps) and, in group B, cabal's own CPU (D187 (3)).
+- In group A, link is the largest phase (small programs). Group C is stress cases:
+  frontend and code generation. Group B, the one that counts (D117):
+  mostly the simplifier.
+- Step 0's CPU is above the plain build's (`compile_cpu_s`: 25.43,
+  389.97, 11.57 s) by 4%, 2% and 16% (group C: multilayermodules'
+  641 `as` calls through the wrapper, T03).
+- Files: `bench/results/2026-11-25/step0/`: per program
+  `{a,b,c}/<prog>.tsv` (raw TB, TL, TT rows), `<g>.phases.tsv` (PB,
+  PP, PU, PM, PL, PN, PT rows), `step0-<g>.md` (per-program and
+  per-unit tables). The B rows: `bench/results/2026-11-25/b.tsv`,
+  `c.tsv`, and `bench/results/2026-11-20/a.tsv` (group A was not run
+  again). To print a table again: bench/results/README.md "Step 0".
+
+The 2026 data points against the same units in group B (D178 (15)).
+2026: GHC 9.14.1, `-O1`, `-j1`, one way only. The 2026 raw data is
+lost.
+
+Ours: % of the unit's labels (no Uncovered, no tools). Cabal builds
+telegram-bot-api `-dynamic-too` (TH, D187 (5)). Its column leaves out
+the `.dyn` files; with them in brackets.
+
+| Phase | telegram-bot-api 2026 (10k lines, servant-client, `Generic` + aeson) | b-generic-aeson | servant-server 2026 (3.6k lines, type-level) | b-servant | YCHR 2026 (39k lines, monomorphic) | b-monomorphic |
+|---|---|---|---|---|---|---|
+| Parse | 0.1 | 0.0 (0.1) | 1 | 1.6 | 1 | 0.7 |
+| Rename + typecheck | 3 | 1.1 (1.0) | 25 | 27.7 | 5 | 4.1 |
+| Desugar | 0.4 | 0.1 (0.1) | 2 | 1.1 | 1 | 1.1 |
+| Simplifier | 83 | 87.9 (83.8) | 32 | 36.6 | 56 | 57.0 |
+| Other Core passes | 7 | 6.1 (5.7) | 13 | 7.2 | 8 | 7.9 |
+| Code generation | 6 | 4.7 (9.0) | 24 | 23.7 | 29 | 29.0 |
+| Other (Link, Other (driver)) | 0.5 | 0.1 (0.1) | 3 | 2.1 | — | 0.2 |
+| **Labels** | **31.5 s** | **174.7 s** (183.2) | **3.8 s** | **1.86 s** | **32.5 s** | **29.3 s** |
+
+The time ratios below assume the 2026 total was also the sum of the
+labels.
+
+- telegram-bot-api: same shape (Simplifier +4.9 points, the rest
+  within 2), but 5.5× the 2026 time on the same code size. Not
+  explained: other dependency versions (aeson's `Generic` code) or
+  other flags in 2026.
+- servant-server: Rename + typecheck 28% (2026: 25%). Other Core
+  passes −5.8 points, Simplifier +4.6. 0.49× the 2026 time. Not
+  explained either (other versions).
+- YCHR: within 1 point everywhere, 0.90× the 2026 time.
 
 Consequences:
 
 - The simplifier is the main cost, and also where R is most at risk:
-  `Generic` code is extremely slow without heavy inlining (H6).
-- The frontend's share depends on the kind of code. On application
-  code a frontend slower than GHC's still fits the budget; on type-level
-  code it must be faster than GHC's (H4).
+  `Generic` code is extremely slow without heavy inlining (H6). It is
+  64% of group B's build CPU, 88% of telegram-bot-api's labels
+  (`.dyn` files out).
+- The frontend's share depends on the kind of code: 1% of the labels
+  on telegram-bot-api, 6% on YCHR, 30% on servant-server; 3.7% of
+  group B's build CPU. The budget gives our frontend GHC's time
+  ("Phase budgets"). On type-level code ours must be faster than
+  GHC's (H4): at S* = 10, b-lens and b-servant need it even with a
+  zero-time backend.
 - With GHC's frontend (the parked GHC path, Appendix A), S would be
-  bounded by GHC's frontend time: about 26× on telegram-bot-api, 14× on YCHR, but **3.2× on
-  servant-server**, which would require R ≤ 1.6.
+  bounded by GHC's frontend time (the unit's labels / its frontend
+  labels; telegram-bot-api without `.dyn`): about 81× on
+  telegram-bot-api, 17× on YCHR, but **about 3.3× on
+  servant-server**, which would require R ≤ about 1.65.
 
 #### Phase budgets (D188)
 
@@ -362,13 +425,14 @@ time-weighted. The mean of the projects' fractions is printed next to
 it as a check, never as the gate. Budgets come from the seconds, not
 the percentages. A sandbox run checks a budget against GHC's step 0 on
 the same machine. Two columns: S* = 2 (R ≤ 1) and S* = 10 (R = 5),
-D178 (1). Group A and C step 0 rows are reported; they set no budget.
+D178 (1); S* is the target's S (§1.1). Group A and C step 0 rows are
+reported; they set no budget.
 
 The rule (GHC's side, group B, seconds):
 
 - G' = build CPU (PB `cpu_s`) − Uncovered − Code generation of the
-  `.dyn` files (PM rows). This is GHC's own compile work, one
-  backend, no cabal.
+  `.dyn` files (PM rows) − role other (PT `other` rows, D189). This
+  is GHC's own compile work, one backend, no cabal.
 - B = G' / S*: our whole budget.
 - Frontend (parse, rename, typecheck, desugar) = GHC's Parse +
   Rename+typecheck + Desugar, fraction 1.0. On type-level code ours
@@ -396,83 +460,81 @@ The rule (GHC's side, group B, seconds):
 Bk below is GHC's backend + link: Simplifier + Other Core passes +
 Code generation' + Link.
 
-| Our phase | GHC phase(s) compared | Budget, S* = 2 | Budget, S* = 10 | Measured by (ours / GHC) | GHC s, sandbox (D117) |
+| Our phase | GHC phase(s) compared | Budget, S* = 2 | Budget, S* = 10 | Measured by (ours / GHC) | GHC s, reference (D189) |
 |---|---|---|---|---|---|
-| parse | Parse (`Parser`, `ParseCmm`, role cpp) | frontend: 1.0 of GHC's frontend (14.95 s), on the sum | same as S* = 2 | parse timer / PP Parse | 1.132 |
-| rename | Rename+typecheck, shared with typecheck | frontend, on the sum; rename + typecheck vs GHC's one phase | same | rename timer / PP Rename+typecheck | 11.867 (shared) |
-| typecheck | Rename+typecheck (TH labels and role ld-shared inside) | as rename | same | typecheck timer, TH splices inside from M9 / PP Rename+typecheck | 11.867 (shared) |
-| desugar | Desugar | frontend, on the sum | same | desugar timer / PP Desugar | 1.948 |
-| simplifier-lite | Simplifier, plus Other Core passes minus the strictness labels (Specialise, SpecConstr, Float in/out, CSE, Called arity, Exitification, CoreTidy, Late*) | Rem (all five backend rows) = 0.475 of Bk (160.2 s); H2: far less than GHC's | Rem (all five backend rows) = 0.055 of Bk (18.5 s) | simplifier-lite timer / PP Simplifier, Other Core passes, PL | 253.247 + 13.812 |
-| strictness / W-W / eagerness | PL labels `Demand analysis`, `Demand analysis (including Boxity)`, `Constructed Product Result analysis`, `Worker Wrapper binds` | share of Rem | share of Rem | strictness timer (§7.1, third arrow) / PL rows | 9.563 |
-| lowering (and our codegen to Scheme) | Code generation': `CorePrep`, `CoreToStg`, `CodeGen`, role as, minus `.dyn` | share of Rem; the GHC column is for comparison only | share of Rem | lowering timer / PP Code generation − PM `.dyn` | 53.844 (with Chez compile) |
-| Chez compile | Code generation' (same bucket as lowering) | ≤ 0.5 of Code generation' (26.92 s), inside Rem | ≤ 26.92 s, but Rem (18.5 s) is smaller | timer around Chez's `compile` / as lowering | 53.844 (with lowering) |
-| assembly / link | Link (roles ld, ar, link-cc, merge; `systool:linker`) | ≤ 1.0 of Link (6.97 s), inside Rem | same | timer on concatenation, §5.5 shared-library link and archive / PP Link | 6.965 |
-| driver and start-up | Other (driver) (`initializing unit database`, `Chasing dependencies`, `WriteIface`, `systool:cc`, role other). GHC's start-up is in Uncovered: out | driver ≤ 1.0 of Other (driver) minus role other (2.031 − 1.065 = 0.966 s, D190); start-up: H10's rule | same | driver timer (module graph, interfaces, object writes); start-up per process / PP Other (driver) − PT other | 2.031 |
+| parse | Parse (`Parser`, `ParseCmm`, role cpp) | frontend: 1.0 of GHC's frontend (14.90 s), on the sum | same as S* = 2 | parse timer / PP Parse | 1.128 |
+| rename | Rename+typecheck, shared with typecheck | frontend, on the sum; rename + typecheck vs GHC's one phase | same | rename timer / PP Rename+typecheck | 11.879 (shared) |
+| typecheck | Rename+typecheck (TH labels and role ld-shared inside) | as rename | same | typecheck timer, TH splices inside from M9 / PP Rename+typecheck | 11.879 (shared) |
+| desugar | Desugar | frontend, on the sum | same | desugar timer / PP Desugar | 1.897 |
+| simplifier-lite | Simplifier, plus Other Core passes minus the strictness labels (Specialise, SpecConstr, Float in/out, CSE, Called arity, Exitification, CoreTidy, Late*) | Rem (all five backend rows) = 0.476 of Bk (159.9 s); H2: far less than GHC's | Rem (all five backend rows) = 0.057 of Bk (19.3 s) | simplifier-lite timer / PP Simplifier, Other Core passes, PL | 253.005 + 12.723 |
+| strictness / W-W / eagerness | PL labels `Demand analysis`, `Demand analysis (including Boxity)`, `Constructed Product Result analysis`, `Worker Wrapper binds` | share of Rem | share of Rem | strictness timer (§7.1, third arrow) / PL rows | 9.851 |
+| lowering (and our codegen to Scheme) | Code generation': `CorePrep`, `CoreToStg`, `CodeGen`, role as, minus `.dyn` | share of Rem; the GHC column is for comparison only | share of Rem | lowering timer / PP Code generation − PM `.dyn` | 53.428 (with Chez compile) |
+| Chez compile | Code generation' (same bucket as lowering) | ≤ 0.5 of Code generation' (26.71 s), inside Rem | ≤ 26.71 s, but Rem (19.3 s) is smaller | timer around Chez's `compile` / as lowering | 53.428 (with lowering) |
+| assembly / link | Link (roles ld, ar, link-cc, merge; `systool:linker`) | ≤ 1.0 of Link (6.91 s), inside Rem | same | timer on concatenation, §5.5 shared-library link and archive / PP Link | 6.907 |
+| driver and start-up | Other (driver) (`initializing unit database`, `Chasing dependencies`, `WriteIface`, `systool:cc`, role other). GHC's start-up is in Uncovered: out | driver ≤ 1.0 of Other (driver) minus role other (2.023 − 1.064 = 0.959 s, D190); start-up: H10's rule | same | driver timer (module graph, interfaces, object writes); start-up per process / PP Other (driver) − PT other | 2.023 |
 
-The example column is T03's sandbox run (D117, pass 2, quiet machine).
-The reference run replaces it (D189, to come in T05).
+The example column is the reference run (D189), from
+`bench/results/2026-11-25/step0/b.phases.tsv`.
 
-The arithmetic (group B, seconds, sandbox (D117), pass 2 of T03;
-pass 1 in brackets):
+The arithmetic (group B, seconds, reference run, D189):
 
 | Item | Value |
 |---|---|
-| Build CPU (PB) | 399.78 [404.50] |
-| Uncovered | 34.347 [34.822] |
-| `.dyn` Code generation | 11.068 [11.100]: b-generic-aeson 8.244, b-lens 2.824 |
-| G' | **354.37** [358.58] |
-| Frontend = 1.132 + 11.867 + 1.948 | 14.947 [15.229] |
-| Driver | 2.031 [2.064] |
-| Simplifier | 253.247 |
-| Other Core passes | 23.375 (strictness labels 9.563: Demand analysis 4.091, with Boxity 4.120, CPR 0.976, Worker Wrapper binds 0.376) |
-| Code generation' = 64.912 − 11.068 | 53.844 |
-| Link | 6.965 |
-| Bk | 337.43 |
-| B at S* = 2 / 10 | 177.18 / 35.44 |
-| Rem at S* = 2 | **160.21** [162.00] = 0.475 of Bk |
-| Rem at S* = 10 | **18.46** [18.57] = 0.055 of Bk |
-| Chez compile cap = Code generation' / 2 | 26.92 (binds at S* = 2 only) |
-| Left at S* = 2 for simplifier-lite, strictness and lowering if Chez compile and link take their caps | 126.3 = 0.46 of GHC's Simplifier + Other Core passes (276.6) |
+| Build CPU (PB) | 397.88 |
+| Uncovered | 34.240 |
+| `.dyn` Code generation | 11.026: b-generic-aeson 8.204, b-lens 2.822 |
+| Role other (PT) | 1.064 |
+| G' | **351.55** |
+| Frontend = 1.128 + 11.879 + 1.897 | 14.904 |
+| Driver = Other (driver) − PT other = 2.023 − 1.064 | 0.959 |
+| Simplifier | 253.005 |
+| Other Core passes | 22.574 (strictness labels 9.851: Demand analysis 4.197, with Boxity 4.242, CPR 1.072, Worker Wrapper binds 0.340) |
+| Code generation' = 64.454 − 11.026 | 53.428 |
+| Link | 6.907 |
+| Bk | 335.91 |
+| B at S* = 2 / 10 | 175.78 / 35.16 |
+| Rem at S* = 2 | **159.91** = 0.476 of Bk |
+| Rem at S* = 10 | **19.29** = 0.057 of Bk |
+| Chez compile cap = Code generation' / 2 | 26.71 (binds at S* = 2 only) |
+| Left at S* = 2 for simplifier-lite, strictness and lowering if Chez compile and link take their caps | 126.3 = 0.46 of GHC's Simplifier + Other Core passes (275.6) |
 
-These rows predate D190: they use the whole Other (driver), 2.031 s.
-With the driver budget at 0.966 s, B − frontend − driver is 1.065 s
-larger at both S*. T05's reference run recomputes them.
+Frontend + driver + Bk = 351.78, not 351.55: each phase is a median
+over the rounds, so they don't add up exactly. The sandbox (D117, T03
+pass 2, same rule) gave G' 353.30, Rem 160.74 at S* = 2 and 19.41 at
+S* = 10: the reference is 0.5–0.6% lower.
 
-Frontend + driver + Bk = 354.41, not 354.37: each phase is a median
-over the rounds, so they don't add up exactly. Pass to pass, G' moves
-by 1.2%, Rem at S* = 2 by 1.1%, at S* = 10 by 0.6%.
-
-Per project (pass 2, sandbox (D117), seconds):
+Per project (reference run, seconds):
 
 | Project | G' | Frontend | Driver | Rem, S* = 2 | Rem, S* = 10 | Rem (S* = 2) / Bk |
 |---|---|---|---|---|---|---|
-| b-aeson-generic | 29.603 | 0.620 | 0.088 | 14.094 | 2.252 | 0.488 |
-| b-generic-aeson | 182.293 | 2.974 | 0.845 | 87.328 | 14.410 | 0.490 |
-| b-lens | 13.687 | 2.417 | 0.225 | 4.202 | **−1.273** | 0.382 |
-| b-modules | 76.865 | 5.121 | 0.376 | 32.935 | 2.189 | 0.460 |
-| b-monomorphic | 31.432 | 1.776 | 0.127 | 13.813 | 1.240 | 0.467 |
-| b-mtl | 11.062 | 0.771 | 0.135 | 4.625 | 0.200 | 0.456 |
-| b-servant | 5.550 | 1.132 | 0.154 | 1.489 | **−0.731** | 0.350 |
-| b-vector | 3.873 | 0.136 | 0.081 | 1.720 | 0.170 | 0.470 |
+| b-aeson-generic | 29.101 | 0.590 | 0.037 | 13.924 | 2.283 | 0.489 |
+| b-generic-aeson | 180.883 | 2.961 | 0.241 | 87.239 | 14.886 | 0.491 |
+| b-lens | 13.506 | 2.558 | 0.146 | 4.049 | **−1.353** | 0.375 |
+| b-modules | 76.611 | 4.908 | 0.295 | 33.102 | 2.458 | 0.462 |
+| b-monomorphic | 31.300 | 1.841 | 0.076 | 13.733 | 1.213 | 0.466 |
+| b-mtl | 10.943 | 0.805 | 0.060 | 4.607 | 0.229 | 0.457 |
+| b-servant | 5.404 | 1.113 | 0.072 | 1.517 | **−0.645** | 0.359 |
+| b-vector | 3.802 | 0.128 | 0.032 | 1.741 | 0.220 | 0.483 |
 
-The mean of the last column is 0.445, against 0.475 time-weighted:
+The mean of the last column is 0.448, against 0.476 time-weighted:
 the frontend-heavy projects (b-servant, b-lens) pull it down.
 Per-project rows are not gated.
 
 Negative remainders. At S* = 10, Rem is negative on two projects. There
 the column means: with a zero-time backend, our frontend must be N×
 faster than GHC's, N = frontend / (G'/10 − driver). b-lens: 2.1×.
-b-servant: 2.8×. The servant-server unit alone (labels 1.912 s,
-frontend 0.589 s, driver 0.041 s): 3.9×, or 3.1× with a zero-time
-driver too (= 10 / 3.2, the 3.2× above). This is H4 and §4 F item 4 per
+b-servant: 2.4× (2.8× in the sandbox, with the whole Other (driver)
+before D190, and role other in G'). The servant-server unit alone (labels 1.864 s, frontend
+0.563 s, driver 0.039 s): 3.8×, or 3.0× with a zero-time driver too
+(= 10 / 3.3, the about 3.3× above). This is H4 and §4 F item 4 per
 project. At S* = 2 every project is positive (smallest: b-servant,
-1.489 s). The group rows stay positive at both S*, so the group budgets
+1.517 s). The group rows stay positive at both S*, so the group budgets
 hold as written.
 
 Left out, on both sides:
 
 - Uncovered: cabal's own CPU, GHC's start-up (about 0.045 s per
-  process, an estimate) and step 0's own overhead (D187 (3)). None is a
+  process, an estimate, sandbox) and step 0's own overhead (D187 (3)). None is a
   phase of either compiler, and only estimates split it. Our phase
   timers don't see our start-up or cabal either. Start-up is gated by
   H10's rule only.
@@ -483,15 +545,14 @@ Left out, on both sides:
 - Role cc: both compilers call the same system cc (§5.5). Group B has
   none today; if one shows up, its time leaves GHC's Other (driver) and
   our C-compile time.
-
 - Role other (D187 (4)): gcc and ld that cabal runs, plus the gcc
   under cabal's `ghc -c` probe. Since D190 the first part is cabal's
   own cost. Step 0's tables keep it in Other (driver); the driver
-  budget takes all of it out (the PT `other` rows): 2.031 − 1.065 =
-  0.966 s per round
-  (sandbox (D117), T03 pass 2). That is slightly tight: the gcc under
-  `ghc -c` is the compiler's by D190 (1), but the TT rows don't record
-  the parent, so it can't be split (about 0.08 s per round on b-mtl).
+  budget takes all of it out (the PT `other` rows): 2.023 − 1.064 =
+  0.959 s per round (reference run). That is slightly tight: the gcc
+  under `ghc -c` is the compiler's by D190 (1), but the TT rows don't
+  record the parent, so it can't be split (about 0.08 s per round on
+  b-mtl, sandbox, T07).
 
 Template Haskell stays inside Rename+typecheck on both sides: GHC's
 splice evaluation (its labels, the `.so` links of role ld-shared) is in
@@ -516,8 +577,10 @@ When the checks run. M2 adds the per-phase timers and reports them.
 The backend, link and driver gates start at M5, when group B builds on
 the trunk; before M5 the fractions are a guide on what builds, never a
 gate. Frontend rows: at F (estimated from S1) and M7. Start-up: H10's
-rule at M3 and M8. A run must pass D189's gate (to come in T05) before
-its numbers set or check a budget.
+rule at M3 and M8. A run must pass D189's gate before its numbers set
+or check a budget: every program ok, no unknown label, Uncovered never
+negative, and the 3 rounds within 10% on every program of 1 s CPU or
+more (with two passes, also pass to pass); only group B's gate counts.
 
 Since D190, S (§1.1) leaves out cabal's own cost on both sides, as the
 budgets do.
@@ -1262,12 +1325,12 @@ Rules:
   GHC checks the list. nofib's RTS flags are dropped for both
   compilers. Five programs have a digest patch to make their output
   worth checking. The reference numbers are in
-  `bench/results/<date>/a.tsv` (filled after the human's run).
+  `bench/results/2026-11-20/a.tsv`.
 - Group B is the eight projects of `bench/b/` (`bench/b/README.md` has the
   conventions, each project's `SOURCE` the details; D184). Each is a cabal
   project, with its workload as the executable `<prog>`. Upstream code is
   imported from pinned tarballs and a YCHR commit, not copied (D183). The reference numbers are in
-  `bench/results/<date>/b.tsv` (filled after the human's run). Own code (what the
+  `bench/results/2026-11-25/b.tsv`. Own code (what the
   compile time counts) is the upstream packages built in place, our
   packages and the workload; the rest comes prebuilt from the store.
 
@@ -1306,7 +1369,7 @@ Rules:
   `t5321fd`, `t5030`, `coopt_singletons`. Many modules:
   `multilayermodules`. Each is built with `--make <root> -no-link`
   and only the compile time is measured. The reference numbers are in
-  `bench/results/<date>/c.tsv` (filled after the human's run). Group C
+  `bench/results/2026-11-25/c.tsv`. Group C
   never counts in the target.
 - Output is deterministic and identical to GHC's, checked on every run:
   stdout bytes and exit code; stderr must be empty unless the program
@@ -1314,8 +1377,8 @@ Rules:
 - The target (§1.1) uses S over group B and R over groups A and B
   (the mean of the two groups' means, D117), with R ≤ 5 per program;
   group C never counts.
-- Step 0 (§2.2) is re-run on the whole suite in the preparation step
-  (P, §4) to set the phase budgets.
+- Step 0 (§2.2) was re-run on the whole suite in the preparation step
+  (P, §4) to set the phase budgets (D189).
 - Group B projects must **run on one capability**: `-threaded` comes
   after F (M12, D77). Workloads are single-threaded, on the non-threaded
   runtime, with no sockets: a server is driven in process, through its
@@ -1459,6 +1522,48 @@ Done when the suite builds and runs under GHC with its outputs
 recorded (they are the reference for every later run), and the phase
 budgets and the Chez version are written in this document.
 
+**Done** (2026-11-26). What was delivered, and where:
+
+- the suite, in `bench/`: group A (`bench/nofib/`), group B
+  (`bench/b/`), group C (`bench/c/`) and the smoke set (`bench/smoke/`),
+  with the runner behind `make bench-*` (D181, D184, D186).
+  `bench/README.md` is the guide; there is no `docs/bench.md`. Group B
+  runs on one capability (D178 (13));
+- the pins: nofib's commit, `bench/nofib/commit` (D180); the index-state,
+  the freezes and YCHR's commit (D183, D184); the GHC testsuite commit
+  of group C (D186 (1));
+- the recorded runs, in `bench/results/` (its README says how to read
+  them): `2026-11-20/` (group A) and `2026-11-25/` (groups B and C, and
+  step 0 on A, B and C in `step0/`), each with its `MACHINE.md`. The
+  runs of 2026-11-26 are filed under `2026-11-25/` too (D189 (1));
+- step 0 and the budgets: the `bench-step0` verb and its method (D187),
+  §2.2 "Phase budgets" (D188), cabal's cost out of S (D190), and the
+  reference run that sets the values (D189);
+- the Chez pin: `tools/chez-version` (10.4.1) and the tools around it
+  (D179);
+- the Chez measurements redone on 10.4.1: `spikes/chez-pin/` (scripts,
+  `reference.tsv`, its README), D182.
+
+The profile of the threaded compile (§10.7) found the cause of its poor
+scaling: the stop-the-world collections of one shared nursery (D182 (1);
+answers D119).
+
+The "done when" items:
+
+- *The suite builds and runs under GHC with its outputs recorded.* The
+  30 programs of group A and the 8 projects of group B build and run
+  under GHC 9.14.1 with their outputs checked. The 21 cases of group C
+  only build (compile only, D186 (3)). The times are in
+  `bench/results/2026-11-20/` and `bench/results/2026-11-25/`. Expected
+  outputs: `bench/nofib/expected.tsv` (sums of nofib's files, equal to
+  GHC's output) plus our own files for 5 programs in
+  `bench/nofib/expected/` (D181 (2)); group B in
+  `bench/b/<proj>/expected/`; group C has none.
+- *The phase budgets are written in this document.* §2.2 "Phase
+  budgets" gives the rule and, as examples, the reference values; the
+  rule is D188 and the run is D189.
+- *The Chez version is written in this document.* 10.4.1 (§8.8, D179).
+
 ### Trunk (M1–M6)
 
 | | Content | Done when |
@@ -1595,7 +1700,7 @@ The "done when" items. The evidence is the branch's boot run
 
 The numbers are in D176: sandbox numbers, relative only
 (D117), and the human's reference run, made on master after
-the merge. Step P is not done: M1 did not need it, and it
+the merge. Step P is not done (done since 2026-11-26, §4 P): M1 did not need it, and it
 must finish before M2 (D156). What M1 leaves open is in §14, each item
 closed, carried to a named milestone, or open with no milestone
 (checker work).
@@ -4882,7 +4987,7 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
 | S3 | Cost of exact 64-bit arithmetic vs plain `fx` arithmetic on a nofib-like loop (fast path), and on code that lives on the slow path: 64-bit hash mixing (`hashable`), a splitmix generator, SWAR loops as in `text`/`bytestring` | M2 | Int representation tuning. Inputs from P: group A's `Integer`, `Double` and `Int` programs and group B's `b-aeson-generic` and `b-vector` (the code that runs is b-vector's `VGen.hs`; `hashable` and `splitmix` only to read), as listed in `bench/README.md`, "For M2". |
 | S4 | Cost of an armed timer (§8.6, D93) on programs that never fork; fallback: do not arm it until a second thread exists, with another trigger for the stack-limit check of D125, which runs at timer expiry (D126). Cost of summing a continuation's stack segments at each expiry, and whether a one-shot continuation's chain may be walked (D125). Also: that a `collect` issued from inside the `collect-request-handler` behaves normally and reports threads registered again with their guardian (D108) | M4 | Scheduler design |
 | S5 | Overwriting constructor fields reached through evaluated thunks (write barrier vs indirection cost); cost and frequency of the selector-thunk sweep (§8.2) | M5 | Indirection policy |
-| S6 | Chez compile time on generated code, with and without `cp0` | M2 | Development-mode settings; H3. Inputs from P: step 0's per-module Code generation rows, `spikes/chez-pin/gen-program.ss` and `threads.ss`, D182's profile, the pinned Chez and the phase budgets (§2.2, D188), as listed in `bench/README.md`, "For M2". |
+| S6 | Chez compile time on generated code, with and without `cp0` | M2 | Development-mode settings; H3. Inputs from P: step 0's per-module Code generation rows (reference: `bench/results/2026-11-25/step0/b.phases.tsv`, D189), `spikes/chez-pin/gen-program.ss` and `threads.ss`, D182's profile, the pinned Chez and the phase budgets (§2.2, D188), as listed in `bench/README.md`, "For M2". |
 | S7 | aeson encode/decode on `Generic`-derived instances: R, and our optimizer's time, with and without a targeted `Generic` optimization | M5 | H6; need for a targeted `Generic` optimization |
 | S8 | **Cabal integration**: prototype `vhc` command line and `vhc-pkg`, plus the minimal ELF / Mach-O object writer, on cabal-install 3.16. Builds a package with dependencies in the store, a package with cbits, with `library-stripping` on (the default) and `library-for-ghci` on. Checks that the VHC section survives `strip --strip-unneeded`, `ld -r` and macOS `ar -s`, that only the static way is built, and that building the same project alternately with GHC and `vhc` never reuses the other's artifacts (store and build directory); that C objects are compiled with `-fPIC` and linked into the executable's shared library; and that a TH splice can call a dependency's cbits through the lazily built per-package shared library (symbol resolution across packages); and that a development executable (one file with a `#!` header, referring to the shared library in VHC's cache, D86) works with `cabal run`, `cabal test` and `cabal install` (symlink and copy methods), on Linux and macOS (`#!` line limits); with `executable-stripping` on, where Cabal runs `strip` on the executable and aborts if it fails, so the `#!` file must survive it or the option be handled; counts Cabal's calls to `vhc` per package, compiling or not (H10, D99) | Before M8 | D47, D60 |
 | S9 | **Code replacement in Chez** for `:reload` and live reloading: confirm that reassigning a module's top-level variables replaces it for every other module and that the old code is collected (D78); that nongenerative constructor record types (D102) are kept across a reload when the data type is unchanged and replaced when its representation changed. Cost of unknown calls through mutable top-level variables at `-O0` vs direct calls; time to apply a reload at a safe point | Before M9 (code replacement); before M11 (indirection cost, reload time) | D49, D50 |
@@ -5308,7 +5413,7 @@ milestones' "decided in Mx" items remain.
 | D175 | The unfolding of a `RepPolyId` (M1/S07.T02a). Human's decision (2026-11-19, S07 Q1 = A). Amends §6.1's "never silently dropped" and D40's unfolding mapping for one IdDetails. A binder whose `idDetails` is `RepPolyId` and whose unfolding is compulsory gets `nounf`; its pragma, type, rep and right-hand side are exported as usual. GHC 9.14.1 binds one, `unsafeCoerce#` (`magicDefns`, `HsToCore.hs:712`; `patchMagicDefns`, `HsToCore.hs:686-787`). Its right-hand side is the stub `error "…not unfolded"`; its compulsory unfolding binds `v :: a` with `a :: TYPE r1`, which REP can't say. The other rep-polymorphic magic Ids are wired in and have no binding. No use site changes: no other module's Core uses it (boot export: 3 `(export nsvar …)` in base `GHC.Exts`, base `Unsafe.Coerce`, ghc-internal `GHC.Internal.Exts`; no `var`, `extid` or `extdecl`). GHC inlines it at each use, since the occurrence carries the compulsory unfolding (`SimpleOpt.hs:368-374`; `T16650a.hs`, -O0 and -O1). This is not a general property of compulsory unfoldings: default methods stay as vars in their own module. A reference that is left calls the stub, as in GHC. M2 never lowers a reference to `unsafeCoerce#` (none exists). Every other unknown-rep binder stays a plugin error (D162). No schema, reader, printer or Lint change. M7's desugarer must inline it (§14 item 21; §8.3 calls it the identity). Rejected: B, a REP for a rep variable (a schema change through the plugin, reader, printers, Lint rep rules, goldens and M2, for one unused unfolding; would also serve §14 item 16 later); C, dropping the binding (the name is still exported); D, a made-up rep (wrong Core) |
 | D176 | M1 measurements (M1/S07.T03). Human's decision (2026-11-19, S07 Q2 = A, Q4 = A). All numbers but the reference run at the end are sandbox numbers (24 cores, 62 GB), relative only (D117); medians of 3, method and tables in `spikes/boot-export/README.md`. Boot export, `-j8`: genprim 2.0 s, ghc-internal configure 18.9 s, ghc-internal build with the plugin 158 s (peak RSS 3.0 GB), ghc-prim 3.8 s, base 12.6 s; all steps 195 s; the no-op rerun 0.4 s. The plugin's cost (same `Setup build`, without its two options): ghc-internal 2.06 times the wall and 1.96 times the CPU (about 2.0, plus or minus 7% over sessions; 2 CPU-minutes more; RSS 3.1 GB against 0.9 GB), base 1.38 and 1.35 times. The Core: 358 MB, 79,911 entries (lines) in 508 files (ghc-internal 327 MB, base 31 MB, ghc-prim 14 KB); `nonrec` and `rec` entries are 87.6% of the bytes, externals 9.9%, the name prefixes 56.3%; `GHC.Internal.Classes` is 104 MB (29%) and the biggest entry (`$cfrom`, `LanguageExtensions`) is 34 MB. `boot-check` over 3 runs: 12.9 s wall, 1.87 GB peak RSS, read 13.8, print 10.9 and lint 4.3 ms per MB (read plus print 24.6, about the synthetic 22 of `spikes/core-size`), 130 ms per 1000 lines (a line is an entry, 4.5 KB on average); the slowest module is `GHC.Internal.Classes` (read 1.7 s, print 1.0 s, lint 0.6 s). Reference probe (M1/S02, 300 MB synthetic file): check 7.07 s, 5.01 times its baseline, text 1.14 GB, retained 714 MB, peak RSS 8.2 GB; the real Core needs less memory because `boot-check` reads one file at a time. Nothing is over 2 times its budget estimate (made before the measuring: genprim under 1 min and 1 GB; ghc-internal 5-20 min, 4-10 GB, dist 0.5-1 GB; ghc-prim and base 2-8 min, 3-6 GB; boot-check under 1 min and 2 GB; Core 50 to 250 MB); only the Core is outside the range (359 MB on disk against 50 to 250 MB: 1.4 times the top). Carries §14 item 10 to M2 (Q2 = A: no format change in M1; the name prefix, 4.9 million names, is the cost) and adds item 22 (repeated type arguments, M2). Reference run (the human's, one run, master 0e4e18c, 2026-11-19, `make boot-export && make boot-check`): genprim 3.6 s, ghc-internal configure 26.8 s, ghc-internal 262.4 s (peak RSS 3.06 GB), ghc-prim 5.5 s, base 18.7 s, 317 s in all; `boot-check` status 0 on 508 files, read 8.6 s, print 6.2 s, lint 2.3 s (24.0, 17.4 and 6.5 ms per MB), peak RSS 1.83 GB. It is 1.4 to 1.8 times the sandbox medians in time (about 1.6 in all), with about the same memory |
 | D177 | (Amended by D180: (5) nofib is imported, not copied, and has no BSD-3 licence. Detailed by D183: (5) group B's tarballs and YCHR are imported, not copied; by D184: (2) group B selected; by D186: (4) group C selected.) P's plan (P/S01.T01). Human's decision (2026-11-19: the plan approved, every recommendation of P's breakdown accepted). P finishes before M2 (D156 stands). (1) Chez **10.4.1**, the latest release (recommended). D58's CAS is not upstream, so there is no reason to wait. The human builds it from the release tarball into a private prefix (on the reference machine `~/.local/share/chez/10.4.1`) and gives its sha256; CI builds the same tarball. §8.8 names it when the pin is in place (P/S06). Rejected: 10.4.0 (nothing gained); a 10.5 pre-release commit (no tarball, a moving target, against D64's released version). (2) Group B candidates, one per category, versions from the Hackage index of 2026-11-04: telegram-bot-api 7.4.5; servant-server 0.20.3.0 with an example API; YCHR's library; diagrams-lib 1.5 with diagrams-svg; Cabal and Cabal-syntax 3.16; aeson's benchmark types, `Generic`-derived; megaparsec 9.7; vector's benchmark kernels. A project that does not build on GHC 9.14.1 after one `allow-newer` try is a question for the human, with its fallback where P's breakdown names one. (3) Group A is chosen after a probe that builds and times every nofib `spectral` and `real` program at `-O1` (P/S01). (4) Group C: the list in P's breakdown, from GHC 9.14.1's `testsuite/tests/perf/compiler` (large records, deriving, large modules, deep type-level, many modules), with the flags of `all.T`. (5) New dependencies: nofib (commit `d475074`) and GHC testsuite files (commit `902339d3`), copied with their licence (BSD-3); group B's Hackage tarballs, fetched once by `make bench-fetch`, the only step that uses the network; `perf`, optional, for the §10.7 profile. The runner is POSIX sh and awk over `/usr/bin/time` and `+RTS -s`, so both compilers are measured the same way (§1.1). Rejected: criterion, tasty-bench, python; nofib's own harness (it measures `-O2`, does not read `INIT`, and needs `make boot` or Hackage); git submodules. (6) Order: the harness (P/S01) first, the Chez pin (P/S06) after the human's install, one hand-off. The defaults of the spec gaps are D178 |
-| D178 | (Amended by D180: (8) covers copied files only; nofib is imported; by D190: (4) cabal's own cost is out of S. Detailed by D181: (3) slow first when both modes fit; by D186: (7) group C's flags; by D188: (1) the rule.) The benchmark protocol's details (P/S01.T01). Human's decision (2026-11-19: spec gaps 1 to 15 of P's breakdown, the defaults as proposed). Details D44 and D117; §1.1 and §2.4 follow. (1) Phase budgets (§2.2, written in P/S05): a budget is a fraction of GHC's time in the same phase on the same group, so a sandbox run checks it against GHC on the same machine. Our total compile time is at most GHC's divided by S*, shown for S* = 2 (R ≤ 1) and S* = 10 (R = 5). The frontend (parse, rename, typecheck, desugar) gets GHC's frontend time at S* = 2 (H4) and must take less on type-level code; the backend gets the rest; Chez's compile at most half of GHC's code generation (H3); driver and start-up at most GHC's "Other" plus H10's rule. (2) A table in `bench/` maps GHC's `-ddump-timings` labels to the §2.2 phases; an unknown label is an error; link time is its own row (H7). (3) Group A's 1–10 s are at `ghc -O1`, in the program's `norm` or `slow` mode, whichever lands in the range, else with nofib's argument scaled (noted in the program's `SOURCE`). (4) A group B project's compile time is the wall time of `cabal build` of its workload executable, `-j1` and `--ghc-options=-j1`, after its build dir is removed, with the dependencies in the store, one way only (`shared: False`), link included; cabal's cost alone (a build with nothing to do) is reported apart (and, since D190, out of S). (5) Output is stdout bytes and exit code; stderr must be empty unless the program has an expected stderr. (6) Builds 3 times, runs 5 times, medians; one warm-up run of each executable first, not counted; the reference run adds a `MACHINE.md` (the machine and its state). (7) Group C uses the flags of `all.T` (`-O`, `-O2` where given) and never counts. (8) One `index-state` for the suite (`2026-11-04T00:00:00Z`, the local index), a freeze file per group B project, `allow-newer` lines listed per project; copied files keep their commit and licence. (9) The human's reference TSVs are committed in `bench/results/`; the spec gives summaries, never per-module tables. (10) `docs/feasibility-check.md` (Chez 10.3.0) is not redone; it gets a dated note. (11) Once Chez is pinned, any other version is an error, with no way around it (M2 needs `__errno`). (12) If the §10.7 profile finds no cause, §10.7 says what was ruled out, D39 stands and §11 keeps "unmeasured". (13) Group B workloads are single-threaded: non-threaded runtime, no sockets. (14) Group A's S is reported per program and as a geometric mean, never in the target. (15) Step 0's 2026 data points (telegram-bot-api, servant-server, YCHR) are measured again on group B; if a project is not in group B, the old table stays as history with its date |
+| D178 | (Amended by D180: (8) covers copied files only; nofib is imported; by D190: (4) cabal's own cost is out of S. Detailed by D181: (3) slow first when both modes fit; by D186: (7) group C's flags; by D188: (1) the rule; by D189: (15) the 2026 points compared.) The benchmark protocol's details (P/S01.T01). Human's decision (2026-11-19: spec gaps 1 to 15 of P's breakdown, the defaults as proposed). Details D44 and D117; §1.1 and §2.4 follow. (1) Phase budgets (§2.2, written in P/S05): a budget is a fraction of GHC's time in the same phase on the same group, so a sandbox run checks it against GHC on the same machine. Our total compile time is at most GHC's divided by S*, shown for S* = 2 (R ≤ 1) and S* = 10 (R = 5). The frontend (parse, rename, typecheck, desugar) gets GHC's frontend time at S* = 2 (H4) and must take less on type-level code; the backend gets the rest; Chez's compile at most half of GHC's code generation (H3); driver and start-up at most GHC's "Other" plus H10's rule. (2) A table in `bench/` maps GHC's `-ddump-timings` labels to the §2.2 phases; an unknown label is an error; link time is its own row (H7). (3) Group A's 1–10 s are at `ghc -O1`, in the program's `norm` or `slow` mode, whichever lands in the range, else with nofib's argument scaled (noted in the program's `SOURCE`). (4) A group B project's compile time is the wall time of `cabal build` of its workload executable, `-j1` and `--ghc-options=-j1`, after its build dir is removed, with the dependencies in the store, one way only (`shared: False`), link included; cabal's cost alone (a build with nothing to do) is reported apart (and, since D190, out of S). (5) Output is stdout bytes and exit code; stderr must be empty unless the program has an expected stderr. (6) Builds 3 times, runs 5 times, medians; one warm-up run of each executable first, not counted; the reference run adds a `MACHINE.md` (the machine and its state). (7) Group C uses the flags of `all.T` (`-O`, `-O2` where given) and never counts. (8) One `index-state` for the suite (`2026-11-04T00:00:00Z`, the local index), a freeze file per group B project, `allow-newer` lines listed per project; copied files keep their commit and licence. (9) The human's reference TSVs are committed in `bench/results/`; the spec gives summaries, never per-module tables. (10) `docs/feasibility-check.md` (Chez 10.3.0) is not redone; it gets a dated note. (11) Once Chez is pinned, any other version is an error, with no way around it (M2 needs `__errno`). (12) If the §10.7 profile finds no cause, §10.7 says what was ruled out, D39 stands and §11 keeps "unmeasured". (13) Group B workloads are single-threaded: non-threaded runtime, no sockets. (14) Group A's S is reported per program and as a geometric mean, never in the target. (15) Step 0's 2026 data points (telegram-bot-api, servant-server, YCHR) are measured again on group B; if a project is not in group B, the old table stays as history with its date |
 | D179 | The pinned Chez is in place (P/S06.T02–T05). 10.4.1, as the human chose (D177, 2026-11-19): the latest release, and D58's CAS is not upstream, so no reason to wait. It fills in D64's pin and meets D115's minimum. Files: `tools/chez-version` (10.4.1), `tools/chez-sha256`, `tools/install-chez.sh VERSION PREFIX` (release tarball, sha256, `--threads`, `make -j`, `make install`). `tools/check-tools.sh` refuses any other Chez version, with no escape hatch. CI builds Chez from the tarball and caches it. It needs the X11 headers, because `c/expeditor.c` includes them when `LIBX11` is defined (the default on `ta6le`); the library itself is loaded at run time. CI installs the headers rather than building with `--disable-x11`, so CI's Chez is the same build as the human's (coordinator's call). The primitive tables are unchanged (§14 item 6, closed in P/S06.T04). The Chez measurements of this document are redone on 10.4.1 in P/S07; the build time of §8.8 stays as measured on 10.3.0 until then (the human's `make` of 10.4.1 took 197.65 s wall and 196.03 s user, so most likely serial; not comparable with 179 s on 24 cores). The sha256 is the one from the human's download (2026-11-19); nothing else checks it |
 | D180 | nofib is imported, not copied (P/S02.T01). Human's decision (2026-11-20). nofib has no licence we can rely on: most of its 95 programs have no notice, some (`hpg`, `anna`, `mkhprog`, `multiplier`) carry copyrights with no grant, nofib has no top-level licence (only `shake/LICENSE`; `nofib-common.cabal` says `license: NONE`), and GHC's LICENSE cannot cover it. So the repository does not hold nofib files. nofib is imported from a pinned upstream clone (gitlab.haskell.org/ghc/nofib, commit `d4750745a96ee293612cef0fedd8ed2c9ae8d1a0`) in `REPO/deps/nofib`, which is gitignored (`/deps/`). The clone is made by hand once (the human or the coordinator); no make target clones or fetches nofib, and `make bench-import` is offline. The repository holds the commit, the list of programs with their mode and arg changes, our patches, our own digest outputs, and the size and sha256 of each expected output. An import step (`make bench-import`) converts the programs, applies the patches and checks the sums into an untracked `bench/a/`. Amends D177 (5) (nofib is not copied, no "(BSD-3)"; the GHC testsuite part is unchanged) and D178 (8) ("copied files keep their commit and licence" now covers only copied files; nofib is imported). Rejected: copying all of nofib (licence risk); copying only the 4 programs with a permissive notice (too few); asking upstream for a licence (slow); a git submodule (D177 (5)) |
 | D181 | Group A selected (P/S02.T04–T08). Human's decision (2026-11-20: the answers (a) to (d) to S01's hand-off questions; the import is D180). Details D44 and D178 (3). (1) The 30 programs of `bench/nofib/README.md`, from the S01 probe; the mode rule is D178 (3), not a change: `slow` when it fits 1–10 s, else `norm`; all 30 run in `slow`; `rewrite`'s slow arg is scaled (1200000 to 3000000) to land in the range. (2) Five programs (`integer`, `fft2`, `mandel`, `fem`, `fibheaps`) have no usable nofib output, so each gets a patch that prints a digest of the result it already computes. Our own expected files hold GHC's output; they are committed in `bench/nofib/expected/` (coordinator's call). Sandbox A/B, patched against unpatched, pinned to one core: within -2% to +2% at the same allocation, except `fft2` at -4%, probably code layout. (3) nofib's RTS flags are dropped for both compilers (noted in SOURCE). (4) `maillist` is excluded (it writes files); `banner` and `awards` are excluded (outputs of 236 MB and 35 MB). A reserve is kept. (5) Packages (coordinator's call): each program is built with `-hide-all-packages` and explicit `-package` flags (`base` plus the program's own list), so GHC checks the list, and the list is what VHC must provide. (6) Sandbox spread (two passes): pass 2 over pass 1 R geometric mean 0.97, range 0.82 to 1.03; three programs differ by over 10% (`treejoin`, `infer`, `hpg`), each faster in the quieter pass; slow `run_s` is 1.56 to 7.42 s (pass 2); `treejoin` is the slowest, 7.4 s in pass 2 and 9.0 s in the loaded pass 1, under the 10 s top. Unpinned noise on the reference machine is up to about 50%, so the reference run is pinned (coordinator's call; `bench/results/README.md`). (7) Results layout (coordinator's call): `bench/results/<date>/`. The reference numbers are in `bench/results/<date>/a.tsv` (filled after the human's run). Rejected, with the cost stated to the human: the 30 with the weak 5 only marked (a wrong result in them goes unseen); the 25 with `ok` output only (loses `fibheaps`, fewer Integer and Double programs); 40 or more programs with reserve kinds (a longer reference run, more data); `norm` first (8 programs at 1.0 to 1.5 s, at risk); RTS flags to GHC only (unfair, breaks the same-args rule); excluding `circsim`, `hidden` and `symalg` (`circsim` is in the kind list); patching `maillist` to write to stdout (a source change); `norm` only for `banner` and `awards` (40 MB and 6 MB are still big, `norm` runs under 1 s); a hash at record time for them (the runner and `bench-record` need a hash mode); for packages (coordinator's call): `-package X` without `-hide-all-packages` (documented, never checked) and `-hide-all-packages` for the whole runner (changes smoke and group C) |
@@ -5318,8 +5423,9 @@ milestones' "decided in Mx" items remain.
 | D185 | H11's cause corrected (P/S03.T11). Human's decision (2026-11-23). H11 said the fused loop keeps a `Step` per element because the simplifier-lite has no case-of-case. Not so: `ghc -O1` (which does case-of-case) still allocates per element (49.1 GB, T11), and SpecConstr alone closes the gap (`-O1 -fspec-constr` gives `-O2`'s 5.3 GB). The `-O1` Core of Rootfix and ListRank has no `Step` left: what is allocated is the boxed loop state (`I#`, `Just`, `Right (Just (I# …))`), gone with `-fspec-constr`. So the bar, `ghc -O1`, has that allocation, and whether the simplifier-lite needs case-of-case to match it is open. D104 stands. Stays: S13 (with and without case-of-case), group B category 8, and the fallback: case-of-case if S13 shows we fall short of `-O1`'s allocation, then relaxing the target (D32). Rejected: keeping the old cause (contradicts T11) |
 | D186 | Group C selected (P/S04.T01–T05). Human's decision (2026-11-19: D177 (4); 2026-11-23: S04's questions Q1 to Q4, all recommendations accepted). Details D44, D177 (4) and D178 (7). (1) The 21 cases of §2.4, from GHC 9.14.1's `testsuite/tests/perf/compiler` (commit `902339d3`, = `ghc --info` Project Git commit id), in `bench/c/`; `bench/c/README.md` has the list, the flag rules and the all.T flags; each `SOURCE` the all.T entry and the details. Dropped, with reasons: T9872a, T9872b, T9872c (expected to fail, ~0.55 GB each); T10547 (expected to fail, it tests an error message); T16875 (needs `-package ghc`, 0.08 s); T9872b_defer (5.7 s, 1.75 GB, unsure how much is error text). Added, for the deep type-level kind (it lost five): T5321Fun, T5321FD, T5030, CoOpt_Singletons. (2) Flag rules: the optimisation level is explicit, first in `hc-opts` (after `BENCH_HC_OPTS`, so it wins) (`-O0` where `all.T` has none: that is its default, and at `-O1` some cases take 1.5 to 3 times as long); `-v0`, `+RTS ... -RTS` and `-ddump-*` flags are dropped; `-hide-all-packages -package base` plus the boot packages the case imports, as D181 (5); the runner adds `-no-link` (else GHC links a headerless `main` next to the source) and `-outputdir`; a generator keeps the size that `all.T`'s own script has. (3) Compile only: no run, no R, no output check. `bench-build` runs the generator (not timed), then `ghc --make <root> -no-link`, writes B and BS rows and `c.tsv`; group C's S is information only and never counts. (4) Copied, not imported: BSD-3 (`bench/c/LICENSE`, verbatim; T9630a keeps its cereal notice), ~490 KB, no network needed. Files are byte for byte, with `files.sha256` equal to the pinned tree. Dir names are lowercase (the runner's rule for program names; coordinator's call); root files keep the upstream names. (5) (Coordinator's call.) `-ddump-timings` is not recorded in S04: timing mode forces each phase's result and writes dumps, which changes `compile_s`, and a plain total without D178 (2)'s label table is about `compile_cpu_s`, already in B. It comes in S05 (BENCH_TIMINGS=1 must cover compile-only). GHC's `+RTS -t` allocation is not proposed (GHC only, §1.1). (6) Small cases stay and the report flags them `small` (`compile_s` under 0.5 s on either side): 16 of the 21 in the quiet re-run (14 in T04's busy one), because fixed cost and the 0.01 s timer tick weigh a lot, not because they are noisier; cases near 0.5 s flip with the machine's state (`t5642`, `t9233` in T04; `t9630`, `coopt_singletons` now). (7) T04, sandbox (D117, so relative only): GHC 9.14.1, `BENCH_HC_OPTS` `-O1` (each case's level in `hc-opts` comes after it and wins), build pinned to CPUs 0-3 with `BENCH_JOBS=4`, 3 builds per case, git `968b373`, load 2.8 at pass 1 and 6.6 at pass 2, so not quiet. All 21 build in two passes in 0.09 s (`t18140`) to 2.7 s (`manyconstructors`), with equal `inputs_sha256`. Pass 2 over pass 1, S 0.80 to 1.35, group mean 1.04; 6 of 21 are over 10% (3 small, 3 not). `compile_cpu_s` is within 0.01 s of `compile_s`, so the slow samples ran slower, not on shared CPUs; the cause is not measured. RSS is stable (within 0.5%, `manyconstructors` 1.7%), 168 MiB (`t18140`) to ~407 MiB (`manyconstructors`). `multilayermodules` is 2.2 to 2.3 times faster with `-j4`; single-module cases are about 0.8 to 1.0 with `-j4` (GHC sets 4 capabilities, probably parallel GC; not checked). So per-case S under ~2 s is not reliable from that run. Quiet re-run (2026-11-23, git `247514f`): same setup with 5 builds per case, after `make ci`, with the 1-min load already under 1 (no wait; 0.8 to 1.8 during the builds, which use 4 CPUs; CPUs 0-3 at a median 5.0 GHz). All 21 build in 0.07 s (`t18140`) to 2.25 s (`manyconstructors`), the numbers in `bench/c/README.md`. Pass 2 over pass 1: S 0.97 (`manyalternatives`, small) to 1.00, group mean 1.00, the 5 non-small cases within 1%; a single build is at most 11% over its case's fastest (`t13056`, 0.18 to 0.20 s), most within 5%, the rest one 0.01 s tick on a small case. RSS medians within 1.7% (`t9872d`). `multilayermodules` with `-j4`: 2.2 times faster; single-module cases 0.76 to 1.00. So on a quiet machine group C's S repeats within 1% for the non-small cases and within a timer tick for the small ones, back to back; not a bound on day-to-day noise. The first 3 builds of each pass alone give S 0.97 to 1.02, so 3 builds are enough (D178 (6) stands). The T04 spread likely came with the busy machine (not proven). Rejected: for Q1, dropping the 5 and adding the 4 plus T9872b_defer (22 cases); keeping the failing cases with an "expected exit 1" marker; dropping the 5 and adding none (17); for Q2, the `all.T` flags byte for byte (keeping `-v0`, RTS options, dump flags); the explicit level without `-hide-all-packages`; for Q3, dropping the cases under 0.2 s (T18140, T12227, T5321FD, T5030); scaling the generators up; for Q4, importing like group B (a sha-pinned testsuite tarball with one network fetch, or the THC submodule; ~200 lines of import code, a new import path, the network or a repo not ours; D180's problem was nofib's missing licence, the testsuite is BSD-3, so copying is fine); for timings (coordinator's call), recording `-ddump-timings` now (changes `compile_s`) |
 | D187 | (Detailed by D190: (3), (4) role other; (7) cabal's cost from `cabal_s`.) Step 0 method (P/S05.T01a–T02). Coordinator's calls (2026-11-23, 2026-11-24). Details in bench/README.md "Step 0". (1) A verb, `bench-step0`, not a `BENCH_TIMINGS` variable: its own build root (`build/bench/step0/<group>/<prog>/`) and output (`$BENCH_OUT/step0/`), no B rows (D186 (5): timing mode changes `compile_s`), `-j1` only, `BENCH_BUILD_RUNS` rounds, each with the shape's prep. (2) The dump dirs come from `-outputdir`; we pass no `-dumpdir` (via `--ghc-options` it would merge cabal's components). Cabal has one dump dir per component (the unit). Lost: the cabal exe's compile-process driver labels (its link process empties that file), and the configure probes' dumps (they land in a scratch `TMPDIR`, dropped). (3) Labels are GHC's process CPU (`getCPUTime`, all threads, no children), sound at `-j1` (one capability, sequential GC). A % is of the timed build's CPU (TB `user_s + sys_s`, children included). On cabal programs that CPU includes cabal's own (solver, configure, probes), so Uncovered there is mostly cabal, not GHC's start-up, and role other is mostly cabal's own gcc and ld (D190 (6)). (4) Tool times: wrappers for `gcc`, `ld` and `ar` first on `PATH`, for the timed build only; roles from the args (cpp, as, cc, link-cc, ld, ld-shared, merge, ar, other); only calls from a `ghc*` parent count, cabal's own calls are other (cabal's cost, D190 (6)); never `-pgm*` (it drops GHC's default args, and `-pgml` stops `-no-pie`); about ±1 ms and ~1.6 ms of cost per call. (5) Nested labels (inside another printed label in our builds: `--make`, NCG, `-j1`), from GHC's source and a `-v2` probe of hello and a TH module: `ConsistencyCheck`, `RuleCheck` (in `Rule check`), `Parser [source]`, `C codegen`, `LLVM CodeGen`, the preprocessors `systool:unlit`, `systool:hs-cpp`, `systool:pp` (in `Chasing dependencies`, but in the module's dump file), and TH's `Simplify [expr]`, `CorePrep [expr]`, `GHC.StgToByteCode`. Shown, never summed. When unsure, nested: the time goes to Uncovered rather than being counted twice. `systool:linker` is nested under TH but kept top-level (about 4 calls x ~0.5 ms per TH module counted twice), so the exe link is not lost. Code that TH loads is built `-dynamic-too` (GHC is dynamic), so its backend runs twice: under `ghc --make` only the modules TH needs, under cabal a TH library as a whole (b-lens, b-generic-aeson). (6) Phases: the table is `tools/bench-phases.tsv` (this amends D178 (2)'s "in `bench/`": dirs under bench/ are groups), columns match (exact, prefix, role, silent), label, phase, nested, source. Phases Parse, Rename+typecheck, Desugar, Simplifier, Other Core passes, Code generation, Link (its own row, H7), Other (driver), and Uncovered = TB CPU − top-level labels − TT CPU. Judgement calls: `CorePrep`, `CoreToStg` and role as → Code generation; `CoreTidy` and the Late* labels → Other Core passes; link-cc, merge, ld, ar → Link; TH's `.so` links (ld-shared) and TH's labels → Rename+typecheck; `WriteIface`, `systool:cc`, roles cc and other → Other (driver); `ParseCmm`, `systool:cmm-cpp` and role cpp → Parse; the `-dynamic-too` second backend stays in Code generation (VHC won't pay it; the `PM` rows of `.dyn` files give its share; T04 decides). An unknown label or role, or a silent label in a dump, is exit 1; the rows are kept for a re-run. (7) Aggregation (`tools/bench-step0.awk`): per program, the median over rounds of each phase's ms and of its per-round %; per unit (labels only); per group both the time-weighted % and the mean of the programs' %; negative Uncovered shown, never clamped, with a warning under −(20 ms + 1%); Uncovered mixes GHC's start-up with cabal's own CPU, which T03 tells apart (start-up from the smallest group C cases, cabal from the B rows' no-op, D178 (4); since D190 from `cabal_s`); `$BENCH_OUT/step0/<group>.phases.tsv` has PB, PP, PU, PM (per module, for S6), PL (per label, so T04 can regroup) and PN rows. Rejected: `-dumpdir`; `-pgm*`; `BENCH_TIMINGS`; the round with the median total (rows add up, but every phase is tied to one noisy round); clamping Uncovered at 0; counting `systool:*` label time as tool time (it is GHC's own CPU, ~0 ms). |
-| D188 | (Amended by D190: (1) the driver budget and (3) role other.) Phase budgets (P/S05.T04). Coordinator's calls (2026-11-24) on the planner's draft; Q2 answered by the human (2026-11-23): D178 (1) as written, a negative remainder shown as the frontend speed-up it needs. Details §2.2 "Phase budgets". (1) The rule, GHC's side: G' = build CPU − Uncovered − Code generation of the `.dyn` files; B = G'/S*, for S* = 2 and S* = 10; frontend (parse, rename, typecheck, desugar) = GHC's Parse + Rename+typecheck + Desugar; driver = GHC's Other (driver) (minus role other since D190); Rem = B − frontend − driver, shared by the backend rows; inside Rem, Chez compile ≤ half of Code generation without `.dyn` (H3) and assembly/link ≤ GHC's Link (H7); our frontend under GHC's on type-level code (H4); start-up gated by H10's rule only. (2) Group B only, seconds (PP and PL rows, not %), summed over the projects (time-weighted); the mean of the projects' fractions is printed as a check. (3) Left out on both sides: Uncovered (cabal's own CPU, GHC's start-up about 0.045 s per process, step 0's overhead); the `-dynamic-too` `.dyn` files' Code generation labels (11.1 s of 64.9 s in T03; their `as` share stays, about 2 s loose); role cc. Role other (about 1.06 s of GHC's 2.03 s Other (driver)) is left out of the driver budget since D190 (6). Template Haskell stays in Rename+typecheck on both sides. (4) Rename and typecheck share GHC's one phase; the frontend gate is on the sum of the four phases. (5) At S* = 10, Rem is negative on b-lens and b-servant: the column shows the frontend speed-up needed with a zero-time backend (2.1×, 2.8×; the servant-server unit 3.9×, 3.1× = 10 / 3.2 with a zero-time driver too), §4 F item 4. (6) Ours measured by per-phase CPU timers that M2 adds; GHC's by `bench-step0` and `tools/bench-step0.awk` (PP, PL, PM rows; PT `other` for the driver since D190). (7) Over budget = stop and ask; the coordinator and reviewers never raise a budget. M2 adds the timers and reports them; the backend, link and driver gates start at M5, when group B builds; before that the fractions are a guide, never a gate. Per-project rows are not gated. Start-up is outside the budgets, so all rows passing does not mean S ≥ S*. (8) A run must pass D189's gate (to come in T05: pass to pass, rounds) before it sets or checks a budget. (9) Sandbox (D117) example values from T03 pass 2: G' 354.4 s, Rem 160.2 s at S* = 2 (0.475 of GHC's backend + link), 18.5 s at S* = 10 (0.055); mean of projects 0.445; replaced by T05's reference run. (10) S (§1.1) counted cabal's own cost, the budgets do not. With a zero-time compiler, S per project was at most about build CPU / Uncovered: 2.5 (b-servant) to 26.5 (b-generic-aeson), geometric mean about 7 (sandbox (D117), T03 pass 2), so S* = 10 could not be reached on small projects by construction. Human's decision (2026-11-24): cabal's own cost is measured and subtracted from both sides of S. The method and the change to §1.1 and D178 (4) come in P/S05.T07 (D190), before the reference run. Done in D190. Rejected: scaling every phase by 1/S* (Q2 (b)); S* = 2 only (Q2 (c)); the mean of projects as the aggregate; counting Uncovered as GHC's start-up; keeping the `.dyn` backend; estimates in a gate (the `.dyn` `as` share, start-up); a Link fraction under 1 |
-| D190 | Cabal's own cost out of S (P/S05.T07). Human's decision (2026-11-24: option (b) of T04's question, D188 (10)); method on the planner's draft, coordinator's calls (2026-11-24). Amends §1.1, D178 (4), and D188 (1) and (3). (1) For a cabal build, S = GHC's `hc_s` / ours. `hc_s` is the wall time cabal waits on the compiler's processes in the `-j1` build: each call of the compiler and of the package tool it finds next to it, children included, cabal's probes (`--info`, `--numeric-version`, `--abi-hash`, `ghc-pkg`, a `ghc -c` probe) too. The compiler must answer them, and their cost is its start-up (H10). (2) `cabal_s` = build wall − `hc_s` per round: the solver, configure, register logic, the `ar`, `ld -r` and gcc that cabal runs itself, and the wrapper's cost (about 1 ms a call; it adds the same to `compile_s` on both sides, not to `hc_s`). `probe_s` is the probe part of `hc_s`. All three are reported. (3) The runner passes `--with-compiler=<group build dir>/.hc/ghc`, a shim of the real `BENCH_HC`, with `ghc-pkg` (timed) and `hsc2hs`, `haddock`, `hpc`, `runghc` (links) next to it: the ones cabal would pick near the real compiler. Only the `-j1` build logs. Nested calls are not counted. Overlapping calls fail the program. (4) B and BS rows get `hc_s cabal_s probe_s` (`-` without cabal). The report gives S from `hc_s` and `S_with_cabal` next to it. A cabal row without `hc_s` (an older file) has S n/a. Groups a and c are unchanged. (5) VHC's side (M5) is timed the same way. (6) Step 0's role other (D187 (4)) is gcc and ld that cabal runs, plus the gcc under cabal's `ghc -c` probe. The driver budget is GHC's Other (driver) minus all of role other, read from the PT `other` rows of `<g>.phases.tsv` (sandbox (D117), T03 pass 2: 2.031 − 1.065 = 0.966 s per round; 1.065 is the mean of the rounds' sums, the PT rows give 1.061, a median per program). Slightly tight: the gcc under `ghc -c` is the compiler's by (1), but the TT rows don't record the parent (about 0.08 s per round on b-mtl). A gcc run by hsc2hs (parent hsc2hs) is role other, so cabal's; a `build-type: Custom` Setup build (`ghc --make Setup.hs`) is the hc shim's role make, so `hc_s`. Group B has neither today. Coordinator's call. Step 0's tables don't change; `.phases.tsv` gets the PT rows. Rejected: a timed no-op build (a floor; `noop_s` stays as information); counting cabal's probes as cabal's (VHC must answer them; `probe_s` keeps the split); CPU (S is wall); the wrapper in step0 (T03's data stays comparable; step0's Uncovered keeps cabal, D187 (3)) |
+| D188 | (Amended by D190: (1) the driver budget and (3) role other; by D189: (1) role other out of G' too. Detailed by D189: (8) the gate; (9) reference values.) Phase budgets (P/S05.T04). Coordinator's calls (2026-11-24) on the planner's draft; Q2 answered by the human (2026-11-23): D178 (1) as written, a negative remainder shown as the frontend speed-up it needs. Details §2.2 "Phase budgets". (1) The rule, GHC's side: G' = build CPU − Uncovered − Code generation of the `.dyn` files (− role other since D189); B = G'/S*, for S* = 2 and S* = 10; frontend (parse, rename, typecheck, desugar) = GHC's Parse + Rename+typecheck + Desugar; driver = GHC's Other (driver) (minus role other since D190); Rem = B − frontend − driver, shared by the backend rows; inside Rem, Chez compile ≤ half of Code generation without `.dyn` (H3) and assembly/link ≤ GHC's Link (H7); our frontend under GHC's on type-level code (H4); start-up gated by H10's rule only. (2) Group B only, seconds (PP and PL rows, not %), summed over the projects (time-weighted); the mean of the projects' fractions is printed as a check. (3) Left out on both sides: Uncovered (cabal's own CPU, GHC's start-up about 0.045 s per process (sandbox), step 0's overhead); the `-dynamic-too` `.dyn` files' Code generation labels (11.0 s of 64.5 s in the reference run; their `as` share stays, about 2 s loose); role cc. Role other (about 1.06 s of GHC's 2.02 s Other (driver)) is left out of the driver budget since D190 (6). Template Haskell stays in Rename+typecheck on both sides. (4) Rename and typecheck share GHC's one phase; the frontend gate is on the sum of the four phases. (5) At S* = 10, Rem is negative on b-lens and b-servant: the column shows the frontend speed-up needed with a zero-time backend (2.1×, 2.4×; the servant-server unit 3.8×, 3.0× = 10 / 3.3 with a zero-time driver too; reference values, D189; b-servant was 2.8× in the sandbox, before D190's driver and D189's G'), §4 F item 4. (6) Ours measured by per-phase CPU timers that M2 adds; GHC's by `bench-step0` and `tools/bench-step0.awk` (PP, PL, PM rows; PT `other` for the driver since D190). (7) Over budget = stop and ask; the coordinator and reviewers never raise a budget. M2 adds the timers and reports them; the backend, link and driver gates start at M5, when group B builds; before that the fractions are a guide, never a gate. Per-project rows are not gated. Start-up is outside the budgets, so all rows passing does not mean S ≥ S*. (8) A run must pass D189's gate (rounds; pass to pass when there are two) before it sets or checks a budget. (9) Example values from the reference run (D189): G' 351.6 s, Rem 159.9 s at S* = 2 (0.476 of GHC's backend + link), 19.3 s at S* = 10 (0.057); mean of projects 0.448. Sandbox (D117, T03 pass 2, before D190's driver and D189's G'): 354.4 s, 160.2 s, 18.5 s, 0.445. (10) S (§1.1) counted cabal's own cost, the budgets do not. With a zero-time compiler, S per project was at most about build CPU / Uncovered: 2.5 (b-servant) to 26.5 (b-generic-aeson), geometric mean about 7 (sandbox (D117), T03 pass 2), so S* = 10 could not be reached on small projects by construction. Human's decision (2026-11-24): cabal's own cost is measured and subtracted from both sides of S. The method and the change to §1.1 and D178 (4) come in P/S05.T07 (D190), before the reference run. Done in D190. Rejected: scaling every phase by 1/S* (Q2 (b)); S* = 2 only (Q2 (c)); the mean of projects as the aggregate; counting Uncovered as GHC's start-up; keeping the `.dyn` backend; estimates in a gate (the `.dyn` `as` share, start-up); a Link fraction under 1 |
+| D189 | Step 0 re-run on the suite (P/S05.T05). Coordinator's calls (2026-11-24, on T03 and T04's plan; 2026-11-26). Amends D188 (1). Details §2.2. (1) The run: the human's reference run, 2026-11-25 (normal group C) and 2026-11-26 (normal group B, then step 0 on groups A, B, C), filed under the day it started, on the reference machine, pinned to CPUs 0-3, VHC commit 3479ab1, GHC 9.14.1 `-O1`, 3 rounds; machine, commands and conditions in `bench/results/2026-11-25/MACHINE.md` (load not noted; the build rounds are close). Group A's totals come from `bench/results/2026-11-20/a.tsv` (no new run). (2) The gate a run must pass before its numbers set or check a budget (D188 (8)): every program ok, no unknown label, Uncovered never negative in any round; every program with 1 s CPU or more has its 3 rounds within 10% (TB `user_s + sys_s`, (max − min) / min), else its pass is re-run. With two passes (as in the sandbox, T03), also: every group row within 1 point (time-weighted and mean), and those programs within 2 points per phase. Only group B's gate counts for the budgets; group A and C failures are reported. (3) Result: group B passes: 8 of 8 ok, no warning, Uncovered at least 2.3 s in every round, rounds within 1.6% (b-aeson-generic; the others 0.9% or less). Group A: 30 of 30 ok; anna fails the round rule (12.5%: 4.31 s, then 3.85 and 3.83 s), the 4 other gated programs are within 2.4%. Group C: 21 of 21 ok, the 3 gated programs within 6.6%. One pass, so no pass-to-pass check. (4) G' also leaves out role other (the PT `other` rows, 1.064 s): D190 takes cabal's cost out on both sides, and role other is mostly cabal's gcc and ld (D190 (6)). Without it, that cost moved from the driver budget into Rem. Coordinator's call (2026-11-26, T05 review); it makes the budgets a bit tighter, never looser. Against the sandbox (T03 pass 2, same rule): G' 351.55 s (−0.5%), Rem 159.91 s at S* = 2 (−0.5%), 19.29 s at S* = 10 (−0.6%); group B's % rows within 0.3 points. The budgets' example values are now the reference ones (D188 (9)). (5) The 2026 points (D178 (15)): the three units are in group B, so §2.2's 2026 table is now a comparison per unit. Shapes match within 3 points (YCHR within 1), except servant-server's Other Core passes (−5.8) and Simplifier (+4.6), and telegram-bot-api's Simplifier (+4.9). Totals: telegram-bot-api 5.5× and servant-server 0.49× the 2026 times, not explained; YCHR 0.90×. H1's range is now 67.5–98.7% (seconds, `.dyn` files out); the GHC-frontend bounds are about 81×, 17× and 3.3× (was 26×, 14×, 3.2×). (6) Files: `bench/results/2026-11-25/step0/`: `{a,b,c}/<prog>.tsv` (raw), `<g>.phases.tsv`, `step0-<g>.md`; `bench/results/2026-11-25/b.tsv` and `c.tsv`. Not `<g>.tsv`, the cat of the program files. Rejected: gating groups A and C (sub-second programs: 10 ms TB steps and label jitter, T03); the pass-to-pass bar on a one-pass run; re-running anna's pass (group A sets no budget) |
+| D190 | Cabal's own cost out of S (P/S05.T07). Human's decision (2026-11-24: option (b) of T04's question, D188 (10)); method on the planner's draft, coordinator's calls (2026-11-24). Amends §1.1, D178 (4), and D188 (1) and (3). (1) For a cabal build, S = GHC's `hc_s` / ours. `hc_s` is the wall time cabal waits on the compiler's processes in the `-j1` build: each call of the compiler and of the package tool it finds next to it, children included, cabal's probes (`--info`, `--numeric-version`, `--abi-hash`, `ghc-pkg`, a `ghc -c` probe) too. The compiler must answer them, and their cost is its start-up (H10). (2) `cabal_s` = build wall − `hc_s` per round: the solver, configure, register logic, the `ar`, `ld -r` and gcc that cabal runs itself, and the wrapper's cost (about 1 ms a call; it adds the same to `compile_s` on both sides, not to `hc_s`). `probe_s` is the probe part of `hc_s`. All three are reported. (3) The runner passes `--with-compiler=<group build dir>/.hc/ghc`, a shim of the real `BENCH_HC`, with `ghc-pkg` (timed) and `hsc2hs`, `haddock`, `hpc`, `runghc` (links) next to it: the ones cabal would pick near the real compiler. Only the `-j1` build logs. Nested calls are not counted. Overlapping calls fail the program. (4) B and BS rows get `hc_s cabal_s probe_s` (`-` without cabal). The report gives S from `hc_s` and `S_with_cabal` next to it. A cabal row without `hc_s` (an older file) has S n/a. Groups a and c are unchanged. (5) VHC's side (M5) is timed the same way. (6) Step 0's role other (D187 (4)) is gcc and ld that cabal runs, plus the gcc under cabal's `ghc -c` probe. The driver budget is GHC's Other (driver) minus all of role other, read from the PT `other` rows of `<g>.phases.tsv` (reference run, D189: 2.023 − 1.064 = 0.959 s per round; the sandbox's 0.966 s, T03 pass 2, took 1.065, the mean of the rounds' sums; its PT rows give 1.061). Slightly tight: the gcc under `ghc -c` is the compiler's by (1), but the TT rows don't record the parent (about 0.08 s per round on b-mtl, sandbox). A gcc run by hsc2hs (parent hsc2hs) is role other, so cabal's; a `build-type: Custom` Setup build (`ghc --make Setup.hs`) is the hc shim's role make, so `hc_s`. Group B has neither today. Coordinator's call. Step 0's tables don't change; `.phases.tsv` gets the PT rows. Rejected: a timed no-op build (a floor; `noop_s` stays as information); counting cabal's probes as cabal's (VHC must answer them; `probe_s` keeps the split); CPU (S is wall); the wrapper in step0 (T03's data stays comparable; step0's Uncovered keeps cabal, D187 (3)) |
 
 
 ## Appendix A. Parked: the GHC path
