@@ -214,13 +214,16 @@
             (string-append "(cast " (app-close i-hash lit0)
                            " (co representational " int-ty " " int-ty "))"))
       ;; Strict field: a caf there makes a caf, a value a static_con.
+      ;; A con arg (s3, sc) makes a caf: in the IR it needs a binding.
+      ;; A string literal arg (sstr) too: it is no IR atom.
       (bind "s1" (app-close (stat-var "P") lit0 (stat-var "nested")))
       (bind "s2" (app-close (stat-var "P") lit0 (stat-var "int0")))
       (bind "s3" (app-close (stat-var "P") lit0 (stat-var "P2")))
       (bind "s4" (app-close (stat-var "P") lit0 imported))
       (bind "s5" (app-close (stat-var "P") lit0 (stat-var "s2")))
-      ;; An own fun, a cast of a value, an erased con's binder, a
-      ;; forward reference: values. A self-reference and a strict rec
+      (bind "sstr" (app-close i-hash "(lit (string #vu8(104 105)))"))
+      ;; An own fun, an erased con's binder, a forward reference:
+      ;; values. A cast of a con, a self-reference and a strict rec
       ;; cycle: cafs.
       (bind "f" (string-append "(lam ((id (l \"x\" 0) " int-ty " lifted #f))"
                                " (var (l \"x\" 0)))"))
@@ -260,14 +263,15 @@
                 (binder "rb" caf lifted #f)
                 (binder "s1" caf lifted #f)
                 (binder "s2" (static_con ,p-con) lifted #f)
-                (binder "s3" (static_con ,p-con) lifted #f)
+                (binder "s3" caf lifted #f)
                 (binder "s4" caf lifted #f)
                 (binder "s5" (static_con ,p-con) lifted #f)
                 (binder "sa" (static_con ,p-con) lifted #f)
-                (binder "sc" (static_con ,p-con) lifted #f)
+                (binder "sc" caf lifted #f)
                 (binder "self" caf lifted #f)
                 (binder "sf" (static_con ,p-con) lifted #f)
                 (binder "sl" (static_con ,p-con) lifted #f)
+                (binder "sstr" caf lifted #f)
                 (binder "unsat" caf lifted #f))
               (binder-lines "Stat"))
 (check-equal! "Stat level" 2

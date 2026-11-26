@@ -4,8 +4,8 @@ Hand-written Core for tests/unit/lower.ss. Each file reads and lints
 clean; the test lowers it, compares each top with a datum, checks
 that the module's decls are the file's, and runs a small scope walk
 on the IR (every use carries its binding's record, evaluated flags of
-binders, call and con arg counts, apply takes an evaluated fn,
-tail atoms are in WHNF). Entries are one line each
+binders, call, con and acon arg counts, apply takes an evaluated fn,
+case takes a value, tail atoms are in WHNF). Entries are one line each
 (the canonical text, D163).
 
 - erasure.vcore: casts, type args and type binders go; a cobndr is a
@@ -30,3 +30,17 @@ tail atoms are in WHNF). Entries are one line each
 - reps.vcore: reps from types and decls: a State# param (zero), a
   type family param (lifted), an unlifted datatype (its con's var is
   unlifted, from the decl's kind).
+- bindings.vcore: lets: an alias (of a known fun too: still a call or
+  a pap), an unlifted let (eval), a let of a fun, a con (its floats
+  outside), a pap, a thunk (a con with a strict field to force too), a
+  let as an arg, an over-applied local fun (slots from its TYPE). Tops:
+  a CAF and its tail force (D123), static cons (a forward ref in a
+  strict field), a CAF in a strict field and a con arg (thunks), a pap,
+  a use of a static top (not forced).
+- letrec.vcore: a local rec of lambdas is a letrec of funs: self and
+  mutual calls, a pap of one, the binder as a value.
+- case.vcore: the generic case: the scrutinee is eval-bound, the case
+  binder evaluated, an alias when the scrutinee is in WHNF (a literal,
+  an unlifted or evaluated var), field binders (strict ones evaluated),
+  alits, an empty case, an unlifted scrutinee, an existential (its kind
+  gives a slot rep).

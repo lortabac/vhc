@@ -34,9 +34,12 @@
     - static_con C: (var C) or (app (var C) args), C a constructor
       of an own decl or of an extdecl, saturated (as many value args
       as REPARGs), each value arg an atom (var, lit, coarg, or a cast
-      of one). An arg in a strict field must also be a value: a lit,
-      a coarg, a cast of a value, a non-lifted var, a nullary con, or
-      an own binder that is a static_con, a fun, a static_pap or
+      of one) but not a con, nor a string, label or bignat literal:
+      in the IR these are no atoms, lowering binds them, and a top
+      has no place for that (Note [Static tops] in (vhc backend
+      lower-env)). An arg in a strict field must also
+      be a value: a lit, a coarg, a cast of a value, a non-lifted var,
+      or an own binder that is a static_con, a fun, a static_pap or
       unlifted. A saturated worker evaluates its strict args (GHC's
       Note [Strict fields in Core]), so with a thunk there the binder
       is a caf. A binder on a strict cycle (itself included) is a caf.
@@ -243,6 +246,7 @@
         [(not (= (length vals) (length (core:con-repargs (fst c))))) iface:caf]
         [(not (for-all atom-arg? vals)) iface:caf]
         [(iface:erased? (snd c)) (expr-kind env (car vals))]
+        [(exists (lambda (a) (con-arg? env a)) vals) iface:caf]
         [(not (strict-args-ok? env vals (core:con-repargs (fst c)))) iface:caf]
         [else (iface:make-static_con name)])))
 
@@ -257,9 +261,9 @@
   ;; Is the atom e a value, so it can go in a strict field as it is? A
   ;; saturated worker evaluates its strict args (GHC's Note [Strict
   ;; fields in Core]), so a thunk there makes the binder a caf. A value
-  ;; is a lit, a coarg, a cast of a value, a non-lifted var, a nullary
-  ;; con, or an own binder that is a static_con, a fun, a static_pap or
-  ;; unlifted. An imported lifted var is not known.
+  ;; is a lit, a coarg, a cast of a value, a non-lifted var, or an own
+  ;; binder that is a static_con, a fun, a static_pap or unlifted. An
+  ;; imported lifted var is not known.
   (define (whnf-arg? env e)
     (match e
       [(core:lit _) #t]
@@ -278,7 +282,7 @@
            [(and rep (not (core:lifted? rep))) #t]
            [(and t (not (hashtable-contains? (env-busy env) sym)))
             (value-kind? (top-kind env t))]
-           [else (iface:static_con? (con-kind env name '()))]))]
+           [else #f]))]
       [(core:l _ _) #f]))
 
   (define (value-kind? k)
@@ -289,12 +293,31 @@
       [(iface:static_pap _) #t]
       [(iface:unlifted) #t]))
 
+  ;; A literal is an atom only when the IR has it as one (not a string,
+  ;; a label or a bignat), as in lowering.
   (define (atom-arg? e)
     (match e
       [(core:var _) #t]
-      [(core:lit _) #t]
+      [(core:lit l) (atom-lit? l)]
       [(core:coarg _) #t]
       [(core:cast inner _) (atom-arg? inner)]
+      [else #f]))
+
+  (define (atom-lit? l)
+    (match l
+      [(core:num _ _) #t]
+      [(core:bignat _) #f]
+      [(core:char _) #t]
+      [(core:string _) #f]
+      [(core:nulladdr) #t]
+      [(core:label _ _) #f]))
+
+  ;; Is the atom e a con, or a cast of one? Such an arg makes a caf
+  ;; (Note [Provisional interface]).
+  (define (con-arg? env e)
+    (match e
+      [(core:var name) (some? (lookup-con (env-known env) name))]
+      [(core:cast inner _) (con-arg? env inner)]
       [else #f]))
 
   ;;; Constructors

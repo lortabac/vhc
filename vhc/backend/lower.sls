@@ -32,7 +32,8 @@
     let f = fun … in f.
   - lower-app: applications (Note [Applications]). Args are atoms
     (Note [ANF and floats]).
-  - lower-top: a lambda (after peel) is a fun top.
+  - lower-let and lower-case: Note [Lets], Note [Case].
+  - lower-top: Note [Tops].
   |#
 
   #| Note [ANF and floats]
@@ -62,9 +63,9 @@
   (expr-rep). If neither tells, lowering raises: guessing lifted
   would thunk an Int#.
 
-  lower-value is also the let rhs case (T01c). Its floats go outside
-  the rhs, so they must be cheap and safe to do early: thunks and
-  values only. A rhs with a strict field that needs a force, or with
+  lower-value is also the let rhs case (Note [Lets]). Its floats go
+  outside the rhs, so they must be cheap and safe to do early: thunks
+  and values only. A rhs with a strict field that needs a force, or with
   a non-trivial unlifted arg (an eval, which may not be
   ok-for-speculation), is not a value: it is a thunk with every float
   inside (value? decides before anything is lowered, so no work is
@@ -92,6 +93,51 @@
   - a coarg arg is void, so it fills the cobndr param (D29).
   A newtype or unary class worker is erased (T02); an unboxed one is
   T04's; primops and foreign calls are T03's.
+  |#
+
+  #| Note [Lets]
+
+  let b = rhs in body, by the first rule that fits:
+  - b is not lifted: eval b = rhs. Core allows such a let only when
+    rhs is ok-for-speculation, so doing it now is safe.
+  - rhs is trivial: b is an alias of its atom, and no IR binding. An
+    alias acts as its target (alias-target): applied, a known fun is
+    still called, and its slots come from b's own TYPE.
+  - rhs is a value (lower-value): let b = fun, con or pap, b
+    evaluated; the floats of its args go outside. A fun is a known
+    fun in body.
+  - else let b = thunk rhs, b not evaluated.
+  b is in scope in body only. A local rec of lambdas is a letrec of
+  funs, every binder a known fun in every rhs and in body. A rec with
+  any other rhs is T06's (rec data).
+  |#
+
+  #| Note [Case]
+
+  case scrut of b { alts }, the generic form (T02 adds the special
+  ones):
+  - scrut is an atom in WHNF (a literal, void, a var that is not
+    lifted or is known-evaluated): b is an alias of it, case atom of.
+  - else eval b = scrut in case b of, b evaluated.
+  An alt keeps its altcon. An acon's binders: the con's existentials
+  first (type binders, in scope for kinds), then one per REPARG. A
+  field binder is evaluated when it is not lifted or its REPARG is
+  strict (§8.1). Alt rhss are tail positions. No alts is EmptyCase,
+  with the eval kept.
+  |#
+
+  #| Note [Tops]
+
+  A top bndr = rhs, after peel:
+  - a lambda is a fun (known_calls #f, D192);
+  - a static con (Note [Static tops] in (vhc backend lower-env)) is a
+    con, and its var is evaluated;
+  - a known fun applied to fewer atoms than its arity is a pap. Its
+    var stays not evaluated: the provisional iface says caf, and a
+    force of a pap is a no-op;
+  - anything else is a thunk (a CAF): a con whose args need bindings
+    too, since a top has no place for them.
+  A top rec is lambdas only; rec data is T06's.
   |#
 
   #| Note [Unsupported until]
@@ -133,29 +179,80 @@
   (define (lower-bind env b)
     (begin-entry! env b)
     (match b
-      [(core:nonrec bndr rhs)
-       (list (lower-top env bndr rhs "T01c" "top-level binding that is not a lambda"))]
+      [(core:nonrec bndr rhs) (list (lower-top env bndr rhs))]
       [(core:rec defs) (lower-defs env defs)]))
 
+  ;; The tops of a top rec: lambdas only (rec data is T06's).
   (define (lower-defs env defs)
     (cond
       [(null? defs) '()]
       [else
        (let* ([d (car defs)]
-              [t (lower-top env (core:def-bndr d) (core:def-rhs d)
-                            "T06" "top-level rec with a non-lambda")]
+              [t (top-info env (core:def-bndr d))]
+              [rhs (let-values ([(bndrs body) (peel (core:def-rhs d))])
+                     (if (exists value-bndr? bndrs)
+                         (lower-fun env bndrs body)
+                         (unsupported "T06" "top-level rec with a non-lambda" d)))]
               [rest (lower-defs env (cdr defs))])
-         (cons t rest))]))
+         (cons (ir:make-top (topinfo-var t) rhs) rest))]))
 
-  ;; The top bndr = rhs. Only lambdas so far: anything else is task's
-  ;; (Note [Unsupported until]), what says what it is.
-  (define (lower-top env bndr rhs task what)
-    (let ([t (or (lookup-top env (bndr-name bndr))
-                 (error 'lower-top "top-level binder not in the env" bndr))])
+  ;; The top bndr = rhs. See Note [Tops].
+  (define (lower-top env bndr rhs)
+    (let ([t (top-info env bndr)])
       (let-values ([(bndrs body) (peel rhs)])
-        (if (exists value-bndr? bndrs)
-            (ir:make-top (topinfo-var t) (lower-fun env bndrs body))
-            (unsupported task what bndr)))))
+        (ir:make-top
+         (topinfo-var t)
+         (cond
+           [(exists value-bndr? bndrs) (lower-fun env bndrs body)]
+           [(topinfo-static? t)
+            (bind-tyvars! env bndrs)
+            (let ([c (static-con env body)])
+              (unbind-tyvars! env bndrs)
+              c)]
+           [else (or (static-pap env body) (ir:make-thunk (lower-tail env rhs)))])))))
+
+  (define (top-info env bndr)
+    (or (lookup-top env (bndr-name bndr))
+        (error 'top-info "top-level binder not in the env" bndr)))
+
+  ;; The con of a static top's body (Note [Static tops] in (vhc backend
+  ;; lower-env) says why its args are atoms and its strict ones values).
+  (define (static-con env body)
+    (let-values ([(head args) (collect-app body)])
+      (let* ([name (or (head-name head) (error 'static-con "no var head" body))]
+             [cr (or (lookup-con env name) (error 'static-con "no con" name))]
+             [atoms (or (trivial-args env args) (error 'static-con "no atom" body))])
+        (unless (args-fit? env args (con-slots cr))
+          (error 'static-con "strict arg that is not a value" body))
+        (ir:make-con (cr-name cr) atoms))))
+
+  ;; The pap of a top's body: a known fun under-applied to atoms. Else
+  ;; none.
+  (define (static-pap env body)
+    (let-values ([(head args) (collect-app body)])
+      (let ([name (head-name head)])
+        (cond
+          [(not name) none]
+          [(some? (lookup-con env name)) none]
+          [(prim-module? name) none]
+          [else
+           (let ([atoms (trivial-args env args)])
+             (match (how-of env name)
+               [(lower:known_fun n)
+                (if (and atoms (< 0 (length args) n))
+                    (some (ir:make-pap (var-of env name) atoms))
+                    none)]
+               [(lower:alias _) none]
+               [(lower:unknown) none]))]))))
+
+  ;; The atoms of args when each one is trivial, else none.
+  (define (trivial-args env args)
+    (cond
+      [(null? args) (some '())]
+      [else
+       (let ([a (trivial env (car args))]
+             [rest (trivial-args env (cdr args))])
+         (and a rest (some (cons a rest))))]))
 
   ;;; Errors
 
@@ -234,8 +331,8 @@
             [(core:lit l) (lower-lit l)]
             [(core:app _ _) (lower-app env e)]
             [(core:lam _ _) (lower-lam env e)]
-            [(core:let _ _) (unsupported "T01c" "let" e)]
-            [(core:case _ _ _ _) (unsupported "T01c" "case" e)]
+            [(core:let b body) (lower-let env b body)]
+            [(core:case scrut b _ alts) (lower-case env scrut b alts)]
             [(core:cast inner _) (lower-expr env inner)]
             [(core:tyarg _) (error 'lower-expr "tyarg outside an argument position" e)]
             [(core:coarg _) (error 'lower-expr "coarg that is not an atom" e)]
@@ -283,12 +380,14 @@
         [(prim-module? name) (unsupported "T03" "GHC.Internal.Prim id" e)]
         [(and x (core:primop? (extinfo-kind x))) (unsupported "T03" "primop" e)]
         [else
-         (match (how-of env name)
-           [(lower:alias a) (lower-apply env (atom-var a) (unknown-slots args) args)]
-           [(lower:known_fun n) (lower-known env name n args)]
-           [(lower:unknown)
-            (lower-apply env (var-of env name) (callee-slots env name (length args))
-                         args)])])))
+         ;; An alias acts as its target. Its slots come from its own TYPE.
+         (let ([target (alias-target env name)])
+           (match (how-of env target)
+             [(lower:alias _) (error 'lower-var-app "alias of a literal applied" e)]
+             [(lower:known_fun n) (lower-known env target name n args)]
+             [(lower:unknown)
+              (lower-apply env (var-of env target) (callee-slots env name (length args))
+                           args)]))])))
 
   ;; The worker of cr applied to args. Its rhs goes to build: a con
   ;; when saturated, an eta-expanded fun when not.
@@ -328,8 +427,9 @@
          (cons p rest))]))
 
   ;; name, a known fun of arity n, applied to args: a call, a pap, or
-  ;; a call then an apply of the rest (slots from name's TYPE).
-  (define (lower-known env name n args)
+  ;; a call then an apply of the rest. The rest's slots come from the
+  ;; TYPE of head, the name that is applied (name, or an alias of it).
+  (define (lower-known env name head n args)
     (let ([f (var-of env name)]
           [slots (map lazy-slot (param-reps-of env name))]
           [m (length args)])
@@ -338,7 +438,7 @@
                             (lambda (rhs) (bind-result env rhs)))]
         [(= m n) (lower-args env args slots (lambda (as) (ir:make-call f as)))]
         [else
-         (let ([more (list-tail (callee-slots env name m) n)])
+         (let ([more (list-tail (callee-slots env head m) n)])
            (lower-args env (list-head args n) slots
                        (lambda (as)
                          (let ([r (fresh! env "r" core:lifted #t)])
@@ -368,6 +468,158 @@
       (ir:make-eval h x
                     (lower-args env args (unknown-slots args)
                                 (lambda (as) (ir:make-apply h as))))))
+
+  ;;; Lets
+
+  ;; let b in body. See Note [Lets].
+  (define (lower-let env b body)
+    (match b
+      [(core:nonrec bndr rhs) (lower-nonrec env bndr rhs body)]
+      [(core:rec defs) (lower-letrec env defs body)]))
+
+  (define (lower-nonrec env b rhs body)
+    (let ([v (bndr->var b)])
+      (cond
+        [(not (core:lifted? (ir:var-rep v)))
+         (let ([x (lower-expr env rhs)])
+           (ir:make-eval v x (lower-body env b v lower:unknown body)))]
+        [(trivial env rhs)
+         => (lambda (a) (lower-body env b v (lower:make-alias a) body))]
+        [else
+         (or (lower-value env rhs (lambda (r) (let-value env b v r body)))
+             (let* ([x (lower-tail env rhs)]
+                    [body2 (lower-body env b v lower:unknown body)])
+               (ir:make-let v (ir:make-thunk x) body2)))])))
+
+  ;; let v = rhs in body, rhs a value (fun, con or pap): v is evaluated.
+  ;; A fun is a known fun in body.
+  (define (let-value env b v rhs body)
+    (let ([v2 (ir:var-with-evaluated v #t)])
+      (match rhs
+        [(ir:fun params _ _) (bind-local-fun! env b v2 (map ir:var-rep params))]
+        [(ir:thunk _) (error 'let-value "thunk" b)]
+        [(ir:con _ _) (bind-id! env b v2 lower:unknown)]
+        [(ir:pap _ _) (bind-id! env b v2 lower:unknown)]
+        [(ir:string _) (error 'let-value "string" b)])
+      (let ([body2 (lower-tail env body)])
+        (unbind-local! env v2)
+        (ir:make-let v2 rhs body2))))
+
+  ;; body in tail position, with the binder b in scope as v, bound as
+  ;; how.
+  (define (lower-body env b v how body)
+    (bind-id! env b v how)
+    (let ([body2 (lower-tail env body)])
+      (unbind-local! env v)
+      body2))
+
+  ;; A local rec: lambdas only, a letrec of funs (rec data is T06's).
+  ;; Every binder is a known fun in every rhs and in body.
+  (define (lower-letrec env defs body)
+    (let ([vs (map (lambda (d) (ir:var-with-evaluated (bndr->var (core:def-bndr d)) #t))
+                   defs)])
+      (unless (for-all lambda-def? defs)
+        (unsupported "T06" "local rec with a non-lambda" defs))
+      (bind-defs! env defs vs)
+      (let* ([binds (lower-rec-binds env defs vs)]
+             [body2 (lower-tail env body)])
+        (for-each (lambda (v) (unbind-local! env v)) vs)
+        (ir:make-letrec binds body2))))
+
+  (define (lambda-def? d)
+    (let-values ([(bndrs body) (peel (core:def-rhs d))])
+      (exists value-bndr? bndrs)))
+
+  ;; Binds each def's binder (in defs) to its var (in vs) as a known fun.
+  (define (bind-defs! env defs vs)
+    (for-each (lambda (d v)
+                (let-values ([(bndrs body) (peel (core:def-rhs d))])
+                  (bind-local-fun! env (core:def-bndr d) v
+                                   (map (lambda (b) (ir:var-rep (bndr->var b)))
+                                        (filter value-bndr? bndrs)))))
+              defs vs))
+
+  ;; The binds of defs, in order. vs are their vars.
+  (define (lower-rec-binds env defs vs)
+    (cond
+      [(null? defs) '()]
+      [else
+       (let-values ([(bndrs body) (peel (core:def-rhs (car defs)))])
+         (let* ([b (ir:make-bind (car vs) (lower-fun env bndrs body))]
+                [rest (lower-rec-binds env (cdr defs) (cdr vs))])
+           (cons b rest)))]))
+
+  ;;; Case
+
+  ;; case scrut of b { alts }. See Note [Case].
+  (define (lower-case env scrut b alts)
+    (let ([a (trivial env scrut)])
+      (cond
+        [(and a (not (atom-unforced? a)))
+         (let ([v (bndr->var b)])
+           (bind-id! env b v (lower:make-alias a))
+           (let ([alts2 (lower-alts env alts)])
+             (unbind-local! env v)
+             (ir:make-case a alts2)))]
+        [else
+         (let* ([x (lower-expr env scrut)]
+                [v (ir:var-with-evaluated (bndr->var b) #t)])
+           (bind-id! env b v lower:unknown)
+           (let ([alts2 (lower-alts env alts)])
+             (unbind-local! env v)
+             (ir:make-eval v x (ir:make-case (ir:make-use v) alts2))))])))
+
+  ;; The alts, in Core's order.
+  (define (lower-alts env alts)
+    (cond
+      [(null? alts) '()]
+      [else
+       (let* ([a (lower-alt env (car alts))]
+              [rest (lower-alts env (cdr alts))])
+         (cons a rest))]))
+
+  (define (lower-alt env alt)
+    (match alt
+      [(core:alt con bndrs rhs)
+       (match con
+         [(core:default) (ir:make-alt con '() (lower-tail env rhs))]
+         [(core:alit l)
+          (if (core:string? l)
+              (unsupported "T02" "string alit" l)
+              (ir:make-alt con '() (lower-tail env rhs)))]
+         [(core:acon name) (lower-acon env con name bndrs rhs)])]))
+
+  ;; The alt of the con name. Its binders: the con's existentials (type
+  ;; binders: in scope for kinds only), then one per REPARG.
+  (define (lower-acon env con name bndrs rhs)
+    (let ([cr (or (lookup-con env name) (unsupported "T04" "acon with no con" name))])
+      (when (erased-con? cr)
+        (unsupported "T02" "case of a newtype or unary class" name))
+      (let* ([n-ex (length (core:con-ex (conref-con cr)))]
+             [ex (list-head bndrs n-ex)]
+             [field-bndrs (list-tail bndrs n-ex)]
+             [vs (field-vars field-bndrs (core:con-repargs (conref-con cr)))])
+        (unless (for-all core:tybndr? ex)
+          (unsupported "T02" "existential that is no type binder" name))
+        (bind-tyvars! env ex)
+        (bind-fields! env field-bndrs vs)
+        (let ([rhs2 (lower-tail env rhs)])
+          (for-each (lambda (v) (unbind-local! env v)) vs)
+          (unbind-tyvars! env ex)
+          (ir:make-alt con vs rhs2)))))
+
+  ;; The vars of an alt's field binders: a strict field's is evaluated
+  ;; (§8.1).
+  (define (field-vars bndrs repargs)
+    (cond
+      [(null? bndrs) '()]
+      [else
+       (let ([v (bndr->var (car bndrs))])
+         (cons (if (core:reparg-strict (car repargs)) (ir:var-with-evaluated v #t) v)
+               (field-vars (cdr bndrs) (cdr repargs))))]))
+
+  (define (bind-fields! env bndrs vs)
+    (for-each (lambda (b v) (bind-id! env b v lower:unknown)) bndrs vs))
 
   ;;; Args
 
@@ -497,15 +749,26 @@
   ;; lower-value once value? holds.
   (define (lower-value-of env e build)
     (let-values ([(bndrs body) (peel e)])
-      (if (exists value-bndr? bndrs)
-          (build (lower-fun env bndrs body))
-          (let-values ([(head args) (collect-app body)])
-            (let* ([name (or (head-name head) (error 'lower-value-of "no var head" e))]
-                   [cr (lookup-con env name)])
-              (if cr
-                  (lower-con env cr args build)
-                  (lower-pap env (var-of env name) (known-slots env name (length args))
-                             args build)))))))
+      (cond
+        [(exists value-bndr? bndrs) (build (lower-fun env bndrs body))]
+        [else
+         ;; The peeled type binders are in scope for the args' kinds,
+         ;; as in lower-lam.
+         (bind-tyvars! env bndrs)
+         (let ([x (lower-value-app env body build)])
+           (unbind-tyvars! env bndrs)
+           x)])))
+
+  ;; lower-value-of of an app body: a con or a pap.
+  (define (lower-value-app env body build)
+    (let-values ([(head args) (collect-app body)])
+      (let* ([name (or (head-name head) (error 'lower-value-app "no var head" body))]
+             [cr (lookup-con env name)])
+        (if cr
+            (lower-con env cr args build)
+            (let ([f (alias-target env name)])
+              (lower-pap env (var-of env f) (known-slots env f (length args))
+                         args build))))))
 
   ;; Does e lower to a fun, con or pap rhs with nothing forced or
   ;; evaluated first? A lam; a worker app or an under-applied known fun
@@ -532,12 +795,13 @@
              [else #f]))]
         [(prim-module? name) #f]
         [else
-         (match (how-of env name)
-           [(lower:known_fun arity)
-            (and (< 0 n arity)
-                 (args-fit? env args (known-slots env name n)))]
-           [(lower:alias _) #f]
-           [(lower:unknown) #f])])))
+         (let ([f (alias-target env name)])
+           (match (how-of env f)
+             [(lower:known_fun arity)
+              (and (< 0 n arity)
+                   (args-fit? env args (known-slots env f n)))]
+             [(lower:alias _) #f]
+             [(lower:unknown) #f]))])))
 
   (define (args-fit? env args slots)
     (cond
@@ -595,13 +859,19 @@
       [(core:coarg _) none]
       [(core:fcall _ _ _ _ _) none]))
 
-  ;; The var of an alias atom that is applied.
-  (define (atom-var a)
-    (match a
-      [(ir:use v) v]
-      [(ir:lit _) (error 'atom-var "literal applied" a)]
-      [(ir:str _) (error 'atom-var "string applied" a)]
-      [(ir:void) (error 'atom-var "void applied" a)]))
+  ;; The name an alias of a var stands for, else name itself. An alias
+  ;; acts as its target: a known fun stays one (Note [Lets]). The atom
+  ;; of an alias is never an alias: trivial gives the target's atom.
+  (define (alias-target env name)
+    (match (how-of env name)
+      [(lower:alias a)
+       (match a
+         [(ir:use v) (ir:var-name v)]
+         [(ir:lit _) name]
+         [(ir:str _) name]
+         [(ir:void) name])]
+      [(lower:known_fun _) name]
+      [(lower:unknown) name]))
 
   ;; Is v lifted and not known-evaluated, so maybe a thunk?
   (define (unforced? v)
@@ -646,17 +916,6 @@
 
   (define (cr-name cr)
     (core:con-name (conref-con cr)))
-
-  ;; Is cr's worker erased: a newtype's, or a unary class's (T02)?
-  (define (erased-con? cr)
-    (match (conref-decl cr)
-      [(core:data _ _ _ _) #f]
-      [(core:newtype _ _ _ _ _) #t]
-      [(core:class _ _ _ _ _ unary) unary]
-      [(core:prim _ _ _) #f]
-      [(core:family _ _ _) #f]
-      [(core:abstract _ _ _) #f]
-      [(core:axiom _ _ _ _) #f]))
 
   ;; rep, when it is no tuple or sum (T04). x says where.
   (define (flat-rep rep x)

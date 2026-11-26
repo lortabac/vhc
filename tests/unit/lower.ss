@@ -12,6 +12,8 @@
         (only (vhc core text) diag->line)
         (vhc backend lower-env)
         (vhc backend lower)
+        (only (vhc backend core-iface) vcore->iface)
+        (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
         (prefix (ychr ground-types ir) ir:)
@@ -175,11 +177,13 @@
     (unbind-local! env z))
   ;; A local lambda: its param reps.
   (let ([g (ir:make-var (core:make-l "g" 5) core:lifted #t)])
-    (bind-local-fun! env g (list core:int core:lifted))
+    (bind-local-fun! env (int-id (core:make-l "g" 5)) g (list core:int core:lifted))
     (check-equal! "local fun: arity" 2
                   (lower:known_fun-arity (how-of env (core:make-l "g" 5))))
     (check-equal! "local fun: param reps" '(int lifted)
                   (ir->datum (param-reps-of env (core:make-l "g" 5))))
+    (check-equal! "local fun: its TYPE" (ir->datum int-ty)
+                  (ir->datum (type-of env (core:make-l "g" 5))))
     (unbind-local! env g)))
 ;; type-rep of a forall: a type binder's has the body's rep, a coercion
 ;; binder's is lifted (a function of a zero-width arg).
@@ -221,16 +225,17 @@
              '()
              (map ir->datum (ir:module-binds m))))
 
-;; The REPARG count of each con of v (own and imported decls), as
-;; (name . n) datums.
-(define (con-arities v)
+;; The REPARG strict marks of each con of v (own and imported decls),
+;; as (name . marks) datums. The count is the con's arity.
+(define (con-stricts v)
   (let ([cons-of (lambda (d)
                    (match d
                      [(core:data _ _ _ cs) cs]
                      [(core:newtype _ _ _ c _) (list c)]
                      [(core:class _ _ _ _ c _) (list c)]
                      [else '()]))])
-    (map (lambda (c) (cons (ir->datum (core:con-name c)) (length (core:con-repargs c))))
+    (map (lambda (c) (cons (ir->datum (core:con-name c))
+                           (map core:reparg-strict (core:con-repargs c))))
          (apply append
                 (map cons-of (append (cf:vcore-decls v)
                                      (map core:extdecl-decl (cf:vcore-extdecls v))))))))
@@ -241,15 +246,18 @@
 ;; - an l name bound twice on one path;
 ;; - an apply of a fn that is not evaluated;
 ;; - an atom in tail position that may be a thunk (D123);
-;; - a binder with the wrong evaluated flag: #t for eval binders and
-;;   lets of a fun, con or pap, #f for lets of a thunk, #t for every
-;;   var that is not lifted;
-;; - a call of an own top, or a con, with a wrong arg count.
+;; - a binder with the wrong evaluated flag: #t for eval binders,
+;;   lets and letrecs of a fun, con or pap, fun and con tops, alt
+;;   binders of strict fields; #f for lets and tops of a thunk; #t for
+;;   every var that is not lifted;
+;; - a call of an own top, a con, or an acon alt with a wrong arg
+;;   count;
+;; - a case of an atom that may be a thunk.
 ;; A small lint, until T07 has the real one.
 (define (scope-problems v m)
   (define globals (global-vars v m))
   (define arities (top-arities m))
-  (define con-counts (con-arities v))
+  (define con-marks (con-stricts v))
   (define problems '())
   (define (bad! what x) (set! problems (cons (list what x) problems)))
   (define (flag! x want)
@@ -277,8 +285,9 @@
       [(fun) (expr! (fold-left bind scope (cadr r)) (caddr r) #t)]
       [(thunk) (expr! scope (cadr r) #t)]
       [(con)
-       (let ([n (assoc (cadr r) con-counts)])
-         (unless (and n (= (cdr n) (length (caddr r)))) (bad! "con arg count" r)))
+       (let ([n (assoc (cadr r) con-marks)])
+         (unless (and n (= (length (cdr n)) (length (caddr r))))
+           (bad! "con arg count" r)))
        (atoms! scope (caddr r))]
       [(pap) (check-var! scope (cadr r)) (atoms! scope (caddr r))]
       [else (bad! "unknown rhs" r)]))
@@ -301,6 +310,8 @@
        (rhs! scope (caddr e))
        (expr! (bind scope (cadr e)) (cadddr e) tail?)]
       [(letrec)
+       (for-each (lambda (b) (flag! (cadr b) (not (eq? (car (caddr b)) 'thunk))))
+                 (cadr e))
        (let ([s (fold-left (lambda (s b) (bind s (cadr b))) scope (cadr e))])
          (for-each (lambda (b) (rhs! s (caddr b))) (cadr e))
          (expr! s (caddr e) tail?))]
@@ -310,11 +321,25 @@
        (expr! (bind scope (cadr e)) (cadddr e) tail?)]
       [(case)
        (atom! scope (cadr e))
-       (for-each (lambda (alt)
-                   (expr! (fold-left bind scope (caddr alt)) (cadddr alt) tail?))
-                 (caddr e))]
+       (when (unforced? (cadr e)) (bad! "case of an atom that may be a thunk" e))
+       (for-each (lambda (alt) (alt! scope alt tail?)) (caddr e))]
       [else (bad! "unknown expr" e)]))
-  (for-each (lambda (t) (rhs! '() (caddr t))) (map ir->datum (ir:module-binds m)))
+  (define (alt! scope alt tail?)
+    (let ([con (cadr alt)]
+          [bs (caddr alt)])
+      (when (and (pair? con) (eq? (car con) 'acon))
+        (let ([n (assoc (cadr con) con-marks)])
+          (cond
+            [(not (and n (= (length (cdr n)) (length bs)))) (bad! "alt binder count" alt)]
+            [else
+             (for-each (lambda (b strict?) (when strict? (flag! b #t))) bs (cdr n))])))
+      (expr! (fold-left bind scope bs) (cadddr alt) tail?)))
+  (for-each (lambda (t)
+              (let ([kind (car (caddr t))])
+                (when (memq kind '(fun con)) (flag! (cadr t) #t))
+                (when (eq? kind 'thunk) (flag! (cadr t) #f)))
+              (rhs! '() (caddr t)))
+            (map ir->datum (ir:module-binds m)))
   (reverse problems))
 
 ;; The walk finds what it should.
@@ -362,7 +387,28 @@
                                         (ir:make-atom (ir:make-use yv)))
                            #f)))
   (check-equal! "scope walk: bound twice" '("bound twice")
-                (problems (ir:make-fun (list xv xv) (ir:make-atom ir:void) #f))))
+                (problems (ir:make-fun (list xv xv) (ir:make-atom ir:void) #f)))
+  (check-equal! "scope walk: case of a thunk" '("case of an atom that may be a thunk")
+                (problems (ir:make-fun (list xv)
+                                       (ir:make-case (ir:make-use xv) '())
+                                       #f)))
+  (let ([i-alt (lambda (bs)
+                 (ir:make-alt (core:make-acon (ghc "GHC.Internal.Types" "I#")) bs
+                              (ir:make-atom ir:void)))])
+    (check-equal! "scope walk: alt binder count" '("alt binder count")
+                  (problems (ir:make-fun
+                             (list xv-ev)
+                             (ir:make-case (ir:make-use xv-ev) (list (i-alt '())))
+                             #f))))
+  (check-equal! "scope walk: letrec flag" '("wrong evaluated flag")
+                (let ([g (ir:make-var (core:make-l "g" 1) core:lifted #f)]
+                      [f (ir:make-fun '() (ir:make-atom ir:void) #f)])
+                  (problems (ir:make-fun (list xv)
+                                         (ir:make-letrec (list (ir:make-bind g f))
+                                                         (ir:make-atom ir:void))
+                                         #f))))
+  (check-equal! "scope walk: thunk top flag" '("wrong evaluated flag")
+                (problems (ir:make-thunk (ir:make-atom ir:void)))))
 
 ;;; Fixtures
 
@@ -730,7 +776,7 @@
   (check! (string-append name ": " msg)
           (starts-with? msg (string-append "unsupported until S03." task ":"))))
 
-(unsupported! "plus (a case)" "T01c"
+(unsupported! "plus (a primop in a case)" "T03"
               (lower-message (with-binds (list (entry-of "plus")))))
 ;; f :: b, b of no known kind: f (f x) has no rep for its arg.
 (let* ([f (core:make-l "f" 1)]
@@ -766,15 +812,23 @@
                 (lower-message
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-var name) core:lifted))))))
-(unsupported! "let" "T01c"
+(unsupported! "local rec with a non-lambda" "T06"
               (lam-message (core:make-let
-                            (core:make-nonrec (int-id (core:make-l "y" 1))
-                                              x-var)
+                            (core:make-rec
+                             (list (core:make-def (int-id (core:make-l "y" 1))
+                                                  (core:make-var (core:make-l "y" 1)))))
                             x-var)))
-(unsupported! "case" "T01c"
-              (lam-message (core:make-case x-var
-                                           (int-id (core:make-l "w" 1))
-                                           int-ty '())))
+;; case x of w { alt }, w an Int.
+(define (case-message alt)
+  (lam-message (core:make-case x-var (int-id (core:make-l "w" 1)) int-ty (list alt))))
+(unsupported! "string alit" "T02"
+              (case-message (core:make-alt (core:make-alit
+                                            (core:make-string (string->utf8 "hi")))
+                                           '() x-var)))
+(unsupported! "acon with no con" "T04"
+              (case-message
+               (core:make-alt (core:make-acon (ghc "GHC.Internal.Types" "(##)"))
+                              '() x-var)))
 (unsupported! "primop use" "T03" (lam-message (ghc-var "GHC.Internal.Prim" "+#")))
 (unsupported! "primop app" "T03"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Prim" "+#")
@@ -790,13 +844,255 @@
 (unsupported! "tuple binder" "T04"
               (lower-message
                (with-binds (list (lam-top x-var (core:make-tuple (list core:int)))))))
-(unsupported! "non-lambda top" "T01c"
-              (lower-message (with-binds (list (entry-of "seven")))))
 (unsupported! "rec with a non-lambda" "T06"
               (lower-message
                (with-binds
                 (list (core:make-rec
                        (list (core:make-def (int-id (e-name "Exprs" "t"))
                                             (core:make-var (e-name "Exprs" "t")))))))))
-(unsupported! "spin (a local rec)" "T01c"
-              (lower-message (with-binds (list (entry-of "spin")))))
+
+;;; Lets, letrec, case, tops
+
+(define bindings (lowered "tests/lower/bindings.vcore"))
+(let* ([m "Bindings"]
+       [two (top m "two" #t)]
+       [x0 (lx "x" 0)]
+       [con-name (lambda (occ) (list 'e "main" m occ))]
+       [ihash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [caf (top m "caf" #f)]
+       [static (lambda (occ rhs) (list 'top (top m occ #t) rhs))])
+  (check-top! bindings m 2 "alias" (fun (list x0) (tail-force x0 (lt "y" 2))))
+  (check-top! bindings m 3 "unlEval"
+              (fun (list x0)
+                   (eval-in (ix "n" 1) (call (top m "mk" #t) (u x0))
+                            (let-in (lt "r" 2) (con-ir ihash (u (ix "n" 1)))
+                                    (use (lt "r" 2))))))
+  (check-top! bindings m 4 "aliasFun" (fun (list x0) (call two (u x0) (u x0))))
+  (check-top! bindings m 5 "aliasPap"
+              (fun (list x0) (let-in (lt "h" 2) (pap-ir two (u x0)) (use (lt "h" 2)))))
+  (check-top! bindings m 6 "letFun"
+              (fun (list x0)
+                   (let-in (lt "f" 1)
+                           (fun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
+                           (call (lt "f" 1) (u x0)))))
+  (check-top! bindings m 7 "letCon"
+              (fun (list x0)
+                   (let-in (lt "c" 1) (con-ir (con-name "B") (u x0)) (use (lt "c" 1)))))
+  (check-top! bindings m 8 "letFloat"
+              (fun (list x0)
+                   (let-in (lt "a" 2) (con-ir ihash one-lit)
+                           (let-in (lt "c" 1)
+                                   (con-ir (con-name "P") (u (lt "a" 2)) (u x0))
+                                   (use (lt "c" 1))))))
+  (check-top! bindings m 9 "letStrict"
+              (fun (list x0 (lx "y" 1))
+                   (let-in (lx "c" 2)
+                           (thunk (eval-in (lt "a" 3) (use x0)
+                                           (let-in (lt "r" 4)
+                                                   (con-ir (con-name "P") (u (lt "a" 3))
+                                                           (u (lx "y" 1)))
+                                                   (use (lt "r" 4)))))
+                           (tail-force (lx "c" 2) (lt "y" 5)))))
+  (check-top! bindings m 10 "letPap"
+              (fun (list x0) (let-in (lt "p" 1) (pap-ir two (u x0)) (use (lt "p" 1)))))
+  (check-top! bindings m 11 "letThunk"
+              (fun (list x0)
+                   (let-in (lx "t" 1) (thunk (call two (u x0) (u x0)))
+                           (tail-force (lx "t" 1) (lt "y" 2)))))
+  (check-top! bindings m 12 "letArg"
+              (fun (list x0)
+                   (let-in (lx "a" 3) (thunk (tail-force x0 (lt "y" 2)))
+                           (call two (u (lx "a" 3)) (u x0)))))
+  (check-top! bindings m 14 "letOver"
+              (fun (list x0)
+                   (let-in (lt "f" 1)
+                           (fun (list (lx "g" 2)) (tail-force (lx "g" 2) (lt "y" 4)))
+                           (eval-in (lt "r" 5) (call (lt "f" 1) (u (top m "box" #t)))
+                                    (eval-in (ix "a" 8)
+                                             (eval-in (lt "h" 7)
+                                                      (let-in (lt "f" 6)
+                                                              (fun (list (lx "z" 3))
+                                                                   (list 'atom one-lit))
+                                                              (use (lt "f" 6)))
+                                                      (apply-ir (lt "h" 7) (u x0)))
+                                             (apply-ir (lt "r" 5) (u (ix "a" 8))))))))
+  (check-equal! "Bindings: caf"
+                (list 'top caf
+                      (thunk (let-in (lt "a" 0) (con-ir ihash one-lit)
+                                     (let-in (lt "a" 1) (con-ir ihash one-lit)
+                                             (call two (u (lt "a" 0)) (u (lt "a" 1)))))))
+                (list-ref bindings 15))
+  ;; D123 on an own CAF.
+  (check-top! bindings m 16 "useCaf" (fun (list (lx "u" 0)) (tail-force caf (lt "y" 1))))
+  (check-equal! "Bindings: sFwd (a static top later in the file)"
+                (static "sFwd" (con-ir (con-name "P") (u (top m "sI" #t)) (u caf)))
+                (list-ref bindings 17))
+  (check-equal! "Bindings: sI" (static "sI" (con-ir ihash one-lit))
+                (list-ref bindings 18))
+  (check-equal! "Bindings: sA" (static "sA" (con-ir (con-name "A")))
+                (list-ref bindings 19))
+  (check-equal! "Bindings: sB" (static "sB" (con-ir (con-name "B") (u caf)))
+                (list-ref bindings 20))
+  (check-equal! "Bindings: sCaf (a CAF in a strict field)"
+                (list 'top (top m "sCaf" #f)
+                      (thunk (eval-in (lt "a" 0) (use caf)
+                                      (let-in (lt "r" 1)
+                                              (con-ir (con-name "P")
+                                                      (u (lt "a" 0)) (u caf))
+                                              (use (lt "r" 1))))))
+                (list-ref bindings 21))
+  (check-equal! "Bindings: sNull (a con arg)"
+                (list 'top (top m "sNull" #f)
+                      (thunk (let-in (lt "a" 0) (con-ir (con-name "A"))
+                                     (let-in (lt "r" 1)
+                                             (con-ir (con-name "B") (u (lt "a" 0)))
+                                             (use (lt "r" 1))))))
+                (list-ref bindings 22))
+  (check-equal! "Bindings: sPap" (list 'top (top m "sPap" #f) (pap-ir two (u caf)))
+                (list-ref bindings 23))
+  (check-top! bindings m 24 "useS" (fun (list (lx "u" 0)) (use (top m "sFwd" #t))))
+  (check-equal! "Bindings: 25 tops" 25 (length bindings)))
+
+(define letrec-tops (lowered "tests/lower/letrec.vcore"))
+(let* ([m "Letrec"]
+       [x0 (lx "x" 0)]
+       [rec-in (lambda (binds body) (list 'letrec binds body))]
+       [bind (lambda (x rhs) (list 'bind x rhs))]
+       ;; \p -> f p, f a known fun.
+       [call-fun (lambda (p f) (fun (list p) (call f (u p))))]
+       [go (lt "go" 1)]
+       [f1 (lt "f" 1)]
+       [g3 (lt "g" 3)]
+       [h1 (lt "h" 1)])
+  (check-top! letrec-tops m 0 "loop"
+              (fun (list x0)
+                   (rec-in (list (bind go (call-fun (lx "n" 2) go))) (call go (u x0)))))
+  (check-top! letrec-tops m 1 "mutual"
+              (fun (list x0)
+                   (rec-in (list (bind f1 (call-fun (lx "y" 2) g3))
+                                 (bind g3 (call-fun (lx "z" 4) f1)))
+                           (call f1 (u x0)))))
+  (check-top! letrec-tops m 2 "recPap"
+              (fun (list x0)
+                   (rec-in (list (bind h1 (fun (list (lx "y" 2) (lx "z" 3))
+                                               (call h1 (u (lx "y" 2)) (u (lx "z" 3))))))
+                           (let-in (lt "p" 4) (pap-ir h1 (u x0)) (use (lt "p" 4))))))
+  (check-top! letrec-tops m 3 "recVal"
+              (fun (list (lx "u" 0))
+                   (rec-in (list (bind go (fun (list (lx "y" 2))
+                                               (tail-force (lx "y" 2) (lt "y" 3)))))
+                           (use go))))
+  (check-equal! "Letrec: four tops" 4 (length letrec-tops)))
+
+(define case-tops (lowered "tests/lower/case.vcore"))
+(let* ([m "Case"]
+       [x0 (lx "x" 0)]
+       [t0 (lx "t" 0)]
+       [w1 (lt "w" 1)]
+       [acon (lambda (occ) (list 'acon (list 'e "main" m occ)))]
+       [case-of (lambda (a alts) (list 'case a alts))]
+       [alt (lambda (c bs rhs) (list 'alt c bs rhs))]
+       [dflt (lambda (rhs) (list 'alt 'default '() rhs))]
+       ;; eval w1 = t0 in case w1 of alts
+       [case-t (lambda (alts) (eval-in w1 (use t0) (case-of (u w1) alts)))]
+       [ihash '(e "ghc-internal" "GHC.Internal.Types" "I#")])
+  (check-top! case-tops m 2 "fields"
+              (fun (list t0 (lx "x" 1))
+                   (eval-in (lt "w" 2) (use t0)
+                            (case-of (u (lt "w" 2))
+                                     (list (dflt (tail-force (lx "x" 1) (lt "y" 6)))
+                                           (alt (acon "B") (list (lx "y" 3))
+                                                (tail-force (lx "y" 3) (lt "y" 7)))
+                                           (alt (acon "P") (list (lt "s" 4) (lx "l" 5))
+                                                (use (lt "s" 4))))))))
+  (check-top! case-tops m 3 "lits"
+              (fun (list (ix "n" 0))
+                   (case-of (u (ix "n" 0))
+                            (list (dflt '(atom (lit (num int 0))))
+                                  (alt '(alit (num int 1)) '() (list 'atom one-lit))))))
+  (check-top! case-tops m 4 "bndr" (fun (list t0) (case-t (list (dflt (use w1))))))
+  ;; w is evaluated, so the inner case binder v is an alias of w.
+  (check-top! case-tops m 5 "nested"
+              (fun (list t0)
+                   (case-t (list (dflt (case-of (u w1)
+                                                (list (dflt (use w1))
+                                                      (alt (acon "B") (list (lx "y" 3))
+                                                           (use w1)))))))))
+  (check-top! case-tops m 6 "scrutApp"
+              (fun (list x0)
+                   (eval-in w1 (call (top m "two" #t) (u x0) (u x0))
+                            (case-of (u w1) (list (dflt (use w1)))))))
+  (check-top! case-tops m 7 "empty" (fun (list t0) (case-t '())))
+  (check-top! case-tops m 8 "unl"
+              (fun (list x0)
+                   (eval-in (ix "n" 1) (call (top m "mk" #t) (u x0))
+                            (case-of (u (ix "n" 1))
+                                     (list (dflt (let-in (lt "r" 2)
+                                                         (con-ir ihash (u (ix "n" 1)))
+                                                         (use (lt "r" 2)))))))))
+  ;; k's param rep comes from the kind of the existential a.
+  (let* ([g-x (eval-in (lt "h" 7) (use (lx "g" 4)) (apply-ir (lt "h" 7) (u (lx "x" 3))))]
+         [rhs (eval-in (lt "h" 6) (use (lx "k" 5))
+                       (let-in (lx "a" 8) (thunk g-x)
+                               (apply-ir (lt "h" 6) (u (lx "a" 8)))))])
+    (check-top! case-tops m 9 "exist"
+                (fun (list (lx "e" 0))
+                     (eval-in w1 (use (lx "e" 0))
+                              (case-of (u w1)
+                                       (list (alt (acon "MkE")
+                                                  (list (lx "x" 3) (lx "g" 4) (lx "k" 5))
+                                                  rhs)))))))
+  (check-equal! "Case: ten tops" 10 (length case-tops)))
+
+;; The tops and the provisional iface agree (Note [Static tops] in
+;; lower-env): a fun top is a fun binder, a con top a static_con, a
+;; thunk or a pap a caf.
+(let* ([v (read-clean "tests/lower/bindings.vcore")]
+       [kind-of (lambda (b)
+                  (let ([k (iface:binder-kind b)])
+                    (cond
+                      [(iface:fun? k) 'fun]
+                      [(iface:static_con? k) 'con]
+                      [(iface:caf? k) 'caf]
+                      [else 'other])))]
+       [binders (map (lambda (b) (cons (iface:binder-occ b) (kind-of b)))
+                     (iface:iface-binders (vcore->iface v 0)))]
+       [tops (map (lambda (t)
+                    (let ([d (ir->datum t)])
+                      (cons (list-ref (cadr (cadr d)) 3)
+                            (case (car (caddr d))
+                              [(fun) 'fun]
+                              [(con) 'con]
+                              [else 'caf]))))
+                  (ir:module-binds (lower-vcore v)))])
+  (check-equal! "Bindings: tops agree with the iface"
+                (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
+                binders))
+
+;; exprs.vcore: spin's local rec is a letrec.
+(let ([tops (map ir->datum
+                 (ir:module-binds (lower-vcore (with-binds (list (entry-of "spin"))))))]
+      [x0 (lx "x" 0)])
+  (check-equal! "Exprs: spin"
+                (list (list 'top (top "Exprs" "spin" #t)
+                            (fun (list x0)
+                                 (list 'letrec
+                                       (list (list 'bind (lt "go" 1)
+                                                   (fun (list (lx "z" 2))
+                                                        (call (lt "go" 1)
+                                                              (u (lx "z" 2))))))
+                                       (call (lt "go" 1) (u x0))))))
+                tops))
+
+;; Every reader fixture lowers, or raises an unsupported-until error.
+;; They are not all lint-clean (externals cut short), so some raise a
+;; later task's error for a reason that is the fixture's.
+(for-each
+ (lambda (f)
+   (let* ([path (string-append "tests/core/sexp/pass/" f)]
+          [msg (lower-message (read-ok path))])
+     (check! (string-append path ": lowers or is unsupported (" msg ")")
+             (or (string=? msg "no error")
+                 (starts-with? msg "unsupported until S03.T0")))))
+ (filter (lambda (f) (string=? (path-extension f) "vcore"))
+         (list-sort string<? (directory-list "tests/core/sexp/pass"))))
