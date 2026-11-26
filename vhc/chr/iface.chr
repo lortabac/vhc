@@ -24,6 +24,9 @@
 % iface of (UNIT, MODULE), then OCC. What may name another module is a
 % Core name (static_con's con) or a Core dep (refs). Lists keyed by
 % occ are sorted with string<?.
+% GHC's root main, :Main.main, is not a binder of Main's iface: its occ
+% would clash with the user's main. No module imports :Main, and the
+% runner finds it by its symbol, main::Main.main (D195).
 %
 % Note [Binder kinds]
 % As GHC's LambdaFormInfo (GHC.StgToCmm.Types, IfaceLFInfo): an
@@ -37,6 +40,12 @@
 %   a CAF). A box constructor is fine: its value is evaluated.
 % - static_pap: a procedure with this many parameters left.
 % - unlifted: a top-level Addr# string (D192 (3)). Never forced.
+% exported: the module's export list names the binder (nsvar,
+% nsfield, own names only). It is not about visibility: every
+% top-level binder can be used by other modules (dfuns, $W…, $p…,
+% $tc…, $trModule are, and are not exported). No consumer may drop,
+% hide or rename a binder because exported is #f. The flag is for
+% M5's choice of unfoldings (D195).
 % There is no "unknown": a module with no interface is an error (D191
 % (7)). No known_calls: #f on every top-level function (D192 (7),
 % D53). No param reps: a call site flattens by its own Core types

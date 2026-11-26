@@ -19,7 +19,7 @@
                   get-u8-opt get-datum/eof eof-datum? get-annotated-datum-opt
                   read-file->string read-file->bytevector
                   call-with-binary-input-file call-with-binary-output-file
-                  lexical-error-position path->sfd))
+                  ensure-directory! lexical-error-position path->sfd))
               (sort-symbols (environment-symbols (environment '(vhc std)))))
 
 ;;; Pairs
@@ -230,6 +230,30 @@
                 (guard (c [(message-condition? c) (condition-message c)])
                   (call-with-binary-input-file file (lambda (p) (error 'f "boom")))))
   (delete-file file))
+
+;;; Files
+
+;; ensure-directory!: makes the missing parents, is fine on an existing
+;; dir, raises when a file is in the way.
+(let ([dir "build/test-std-dir"])
+  (system (string-append "rm -rf " dir))
+  (ensure-directory! (string-append dir "/a/b/c"))
+  (check! "ensure-directory! makes parents" (file-directory? (string-append dir "/a/b/c")))
+  (ensure-directory! (string-append dir "/a/b/c"))
+  (check! "ensure-directory! again" (file-directory? (string-append dir "/a/b/c")))
+  (ensure-directory! (string-append dir "/a/b/"))
+  (check! "ensure-directory! trailing slash" (file-directory? (string-append dir "/a/b")))
+  (ensure-directory! (string-append dir "/new/d/"))
+  (check! "ensure-directory! new dir with a trailing slash"
+          (file-directory? (string-append dir "/new/d")))
+  (ensure-directory! "")
+  (ensure-directory! ".")
+  (call-with-output-file (string-append dir "/f") (lambda (p) (display "x" p)))
+  (check-error! "ensure-directory! file in the way"
+                (lambda () (ensure-directory! (string-append dir "/f"))))
+  (check-error! "ensure-directory! file in the way of a parent"
+                (lambda () (ensure-directory! (string-append dir "/f/g"))))
+  (system (string-append "rm -rf " dir)))
 
 ;;; Source positions
 

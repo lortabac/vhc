@@ -291,6 +291,65 @@
 (check-equal! "failed write: old file kept" 1
               (iface:iface-level (read-iface path "main" "M")))
 
+;;; read-iface-file: any module, whatever the file is called
+
+(let ([other (string-append work "/Other.vbi")])
+  (write-iface! other m)
+  (check-equal! "read-iface-file ignores the name" "M"
+                (iface:iface-module (read-iface-file other))))
+
+;;; print-iface
+
+(define m-text
+  (call-with-string-output-port (lambda (out) (print-iface out m))))
+
+(check-equal! "print-iface"
+              (string-append
+               "(vhc-iface 1)\n"
+               "(iface \"main\" \"M\" 1 #x" (hash-hex (iface:iface-core_hash m)) ")\n"
+               "(binder \"f\" (fun 2) lifted #t)\n"
+               "(binder \"g\" (static_pap 1) lifted #f)\n"
+               "(binder \"n\" caf lifted #f)\n"
+               "(binder \"nothing\" (static_con (e \"ghc-internal\" \"GHC.Internal.Maybe\""
+               " \"Nothing\")) lifted #f)\n"
+               "(binder \"s\" unlifted addr #f)\n"
+               "(tycon \"C\" class ((dcon \"C:C\" 1 ((cfield lifted #f)) erased)))\n"
+               "(tycon \"L\" data ((dcon \"Nil\" 1 () nil)"
+               " (dcon \"Cons\" 2 ((cfield lifted #f) (cfield lifted #f)) pair)))\n"
+               "(tycon \"N\" newtype ((dcon \"MkN\" 1 ((cfield lifted #f)) erased)))\n"
+               "(tycon \"T\" data ((dcon \"A\" 1 () tag)"
+               " (dcon \"B\" 2 ((cfield lifted #t) (cfield int #f))"
+               " (record \"" b-uid "\"))))\n"
+               "(tycon \"Tuple2#\" prim ())\n"
+               "(tycon \"U\" data ((dcon \"U\" 1 ((cfield (sum int lifted) #t)"
+               " (cfield (tuple int double) #f)) (record \"" u-uid "\"))))\n"
+               "(ref (dep \"ghc-internal\" \"GHC.Internal.Maybe\") #t)\n"
+               "(ref (dep \"ghc-internal\" \"GHC.Internal.Show\") #f)\n")
+              m-text)
+
+;; Each line is one datum Chez can read; the hash reads as the number.
+(let ([lines (map (lambda (l) (read (open-string-input-port l))) (split-lines m-text))])
+  (check-equal! "print-iface lines read" 15 (length lines))
+  (check-equal! "print-iface hash reads back" (iface:iface-core_hash m)
+                (list-ref (cadr lines) 4)))
+
+;; A box and a string that needs escapes.
+(check-equal! "print-iface box and escapes"
+              (string-append
+               "(vhc-iface 1)\n"
+               "(iface \"a\\\"b\" \"M\" 0 #x00000000000000ff)\n"
+               "(tycon \"I\" data ((dcon \"I#\" 1 ((cfield int #f)) box)))\n")
+              (call-with-string-output-port
+               (lambda (out)
+                 (print-iface out
+                              (iface:make-iface
+                               "a\"b" "M" 0 255 '()
+                               (list (iface:make-tycon
+                                      "I" iface:data
+                                      (list (iface:make-dcon "I#" 1 (list int-field)
+                                                             iface:box))))
+                               '())))))
+
 ;;; Bad files
 
 (define (write-fasls! file xs)
@@ -340,7 +399,30 @@
 (check-error! "empty file" (lambda () (read-iface empty "main" "M")))
 (check-equal! "empty file reads as #vu8()" #vu8() (read-file->bytevector empty))
 
-(check-error! "text file" (lambda () (read-iface "Makefile" "main" "M")))
+;; Bad fasl data after a good header: still a bad file, not a Chez
+;; error.
+(let* ([bytes (read-file->bytevector path)]
+       [cut (string-append work "/cut.vbi")]
+       [junk (string-append work "/junk.vbi")]
+       [head-only (string-append work "/head.vbi")])
+  (define (write-bytes! file bv)
+    (call-with-binary-output-file file (lambda (p) (put-bytevector p bv))))
+  (define (prefix n)
+    (u8-list->bytevector (list-head (bytevector->u8-list bytes) n)))
+  (write-bytes! cut (prefix (quotient (bytevector-length bytes) 2)))
+  (write-bytes! junk (u8-list->bytevector
+                      (append (bytevector->u8-list (prefix 8))
+                              (bytevector->u8-list (string->utf8 "junk junk junk")))))
+  (write-bytes! head-only (prefix 8))
+  (for-each
+   (lambda (file)
+     (let ([msg (read-message file "main" "M")])
+       (check! (string-append file ": not a backend interface")
+               (starts-with? msg (string-append file ": not a backend interface")))))
+   (list cut junk head-only)))
+
+(check-equal! "text file" "Makefile: not a backend interface"
+              (read-message "Makefile" "main" "M"))
 (check-error! "missing file"
               (lambda () (read-iface (string-append work "/none.vbi") "main" "M")))
 

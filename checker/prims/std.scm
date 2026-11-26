@@ -35,6 +35,8 @@
   (read-file->bytevector (string) -> bytevector)
   (call-with-binary-input-file (string (fun (binary_port) a)) -> a)
   (call-with-binary-output-file (string (fun (binary_port) a)) -> a)
+  ;; Files
+  (ensure-directory! (string) -> void)
   ;; Source positions
   (lexical-error-position (condition) -> (opt number))
   (path->sfd (string) -> sfd))

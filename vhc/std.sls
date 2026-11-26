@@ -19,6 +19,8 @@
     get-datum/eof eof-datum? get-annotated-datum-opt read-file->string
     read-file->bytevector call-with-binary-input-file
     call-with-binary-output-file
+    ;; Files
+    ensure-directory!
     ;; Source positions
     lexical-error-position path->sfd)
   (import (chezscheme))
@@ -191,6 +193,21 @@
         (let ([x (f p)])
           (close-port p)
           x))))
+
+  ;;; Files
+
+  ;; ensure-directory! : string → void. Makes the directory path and
+  ;; its missing parents, as mkdir -p. Does nothing if it is already a
+  ;; directory. Raises if it can't, say when a file is in the way. If
+  ;; mkdir fails because another process made the directory meanwhile,
+  ;; that is fine too.
+  (define (ensure-directory! path)
+    (unless (or (string=? path "") (file-directory? path))
+      (let ([parent (path-parent path)])
+        (unless (string=? parent path)
+          (ensure-directory! parent)))
+      (guard (c [(file-directory? path) (void)])
+        (mkdir path))))
 
   ;;; Source positions
 
