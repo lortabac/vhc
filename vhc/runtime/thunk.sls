@@ -40,7 +40,8 @@
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; checker-only STYLE rules, and does:
 ;;; - records with a parent (the spec's layout);
-;;; - a top-level variable that is set! (the update-list head, D38);
+;;; - top-level variables that are set! (the update-list head, D38, and
+;;;   in-window?, in the window test's copy);
 ;;; - fields that hold several kinds of value (code, s1, above);
 ;;; - procedure?, which has no checker type.
 (library (vhc runtime thunk)
@@ -77,7 +78,9 @@
           ;; Forcing
           force-thunk whnf
           ;; Inspection and the update list
-          thunk-state update-list-head set-update-list-head!)
+          thunk-state update-list-head set-update-list-head!
+          ;; The window test
+          window-open?)
   (import (chezscheme) (vhc runtime exception))
 
   ;;; Records
@@ -208,26 +211,53 @@
   in the window. M12's CAS claim adds one: then every arm after the
   claim must make a call.
 
-  The window test will put marker writes under the constant
-  window-debug?. The markers must be bare set!s, never calls.
+  Two finer points:
+
+  - A call to a leaf procedure (one with no check of its own) doesn't
+    put a check in a window: its request moves up above the claim.
+    What polls is the callee's own entry check.
+  - A conditional after the claim needs its own check only if some
+    path through it reaches no later call.
+
+  The rule stays "no call in a window": a leaf call is harmless today,
+  but a callee can stop being a leaf.
+
+  The window test (tests/unit/rt-window.ss) compiles a copy of this
+  file in memory with window-debug? set to #t. Then marker writes set
+  in-window? around each window, and a timer handler that fires at
+  every check counts the fires that see it set. The markers are bare
+  set!s under the constant, never calls. They sit outside the windows,
+  so the test can only report too much, never miss a check on a path
+  it runs. A path it never runs goes unseen: M12's CAS failure arm
+  will need the test to drive it, or a trace.
   |#
 
-  ;; A placeholder for the window test: unused for now. See Note [No
-  ;; interrupt check in the windows].
+  ;; #t only in the window test's copy. Keep it #f: cp0 folds the
+  ;; markers away, so they cost nothing.
   (define window-debug? #f)
+
+  ;; #t while force-thunk is in a window. Written only when
+  ;; window-debug?.
+  (define in-window? #f)
+
+  ;; For the window test. Always #f in production.
+  (define (window-open?) in-window?)
 
   ;; Forces thunk t: its value, in WHNF.
   (define (force-thunk t)
     (let ([code (thunk-code t)])
       (cond
         [(procedure? code)
+         (when window-debug? (set! in-window? #t))
          ;; Claim.
          (thunk-code-set! t the-blackhole)
          (let ([fv1 (thunk-s1 t)])
            ;; Link.
            (thunk-s1-set! t head)
            (set! head t)
+           (when window-debug? (set! in-window? #f))
            (let ([v (code t fv1)])
+             (when window-debug? (set! in-window? #t))
              ;; Update: pop, store the value, clear code. Test the old
              ;; state after the writes. The pop is by link (head := s1),
              ;; not head := head's link: a raise caught inside an
@@ -236,6 +266,7 @@
                (set! head (thunk-s1 t))
                (thunk-s1-set! t v)
                (thunk-code-set! t #f)
+               (when window-debug? (set! in-window? #f))
                (if (eq? state the-blackhole) v (update-slow t state v)))))]
         [(not code) (thunk-s1 t)]
         [else (force-slow t code)])))

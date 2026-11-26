@@ -92,6 +92,7 @@ Exports:
 | `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
 | `(thunk-state t)` | `'unevaluated`, `'evaluating` or `'evaluated`. Raises on any other `code` |
 | `(update-list-head)`, `(set-update-list-head! t)` | read and write the update-list head |
+| `(window-open?)` | is `force-thunk` in a window? For the window test. Always `#f` in production |
 
 The parent `thunk` is not sealed and never built directly. The
 children are sealed. All are nongenerative, uid `vhc:thunk`,
@@ -147,9 +148,43 @@ call a C helper there; that is not an interrupt check. Chez puts the interrupt c
 the start of the arm that claims, before the claim. Keep it so: no
 call, no `if` whose arm calls, no loop in a window. The portable prims
 record ops are calls, so the windows use the thunk accessors. See
-Note [No interrupt check in the windows] in `thunk.sls`. The constant
-`window-debug?` is a placeholder for the window test (unused for
-now).
+Note [No interrupt check in the windows] in `thunk.sls`.
+
+Two finer points (seen with the tracer and probes):
+
+- a call to a leaf procedure (one with no check of its own) doesn't
+  put a check in a window: its request moves up above the claim. What
+  polls is the callee's own entry check;
+- a conditional after the claim needs its own check only if some path
+  through it reaches no later call. M12's CAS claim is such an `if`.
+
+The rule stays "no call in a window": a callee can stop being a leaf.
+
+### The window test (D109)
+
+`thunk.sls` has the constant `window-debug?`, `#f`. When it is `#t`,
+bare `set!`s of `in-window?` bracket each window: `#t` before the claim,
+`#f` after the link, `#t` right after the call returns, `#f` after the
+last write. `(window-open?)` reads it. With `#f`, cp0 folds the
+markers away: no cost.
+
+`tests/unit/rt-window.ss` (both variants) reads `thunk.sls`, sets the
+flag to `#t`, renames the library and compiles it in memory at level
+2, like the build. Nothing goes to disk. Then it forces 10^6 thunks
+with `(set-timer 1)`: the handler runs at every check, counts the
+fires that see `(window-open?)`, and re-arms. It must count 0. The
+timer is reset in a `dynamic-wind`.
+
+To show the test can fail, it builds three broken copies from the
+same source: a call to a non-leaf procedure right after the claim, the
+same call right after the pop, and the CAS-shaped `if` after the
+claim. Each trips on every claim. Some forces go through `whnf`.
+
+The test sees a check only on a path it runs. M12's CAS failure arm
+will need the test to drive it, or a trace. It also
+checks that the production source has the flag `#f`, that cp0 drops
+the markers there, and that production `force-thunk` runs fine under
+the timer.
 
 `force-thunk` is never inlined into the caller (D77): the test
 `rt-thunk.ss` checks it.

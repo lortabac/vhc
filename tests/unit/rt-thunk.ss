@@ -31,7 +31,8 @@
                   make-thunkv thunkv? thunkv-fvs thunkv-fvs-set!
                   blackhole? the-blackhole
                   force-thunk whnf
-                  thunk-state update-list-head set-update-list-head!)
+                  thunk-state update-list-head set-update-list-head!
+                  window-open?)
                 (apply append (map child-names '(2 3 4 5 6 7 8)))))
               (sort-symbols exports))
 
