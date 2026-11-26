@@ -181,6 +181,10 @@ faster than GHC's, compilation must still be at least 2× faster.
 Examples: R = 0.8 → S ≥ 2; R = 1.5 → S ≥ 3; R = 3 → S ≥ 6; R = 5 →
 S ≥ 10.
 
+**S\*** = 2 · max(R, 1), the S the target asks for at a given R. It goes
+from S* = 2 (R ≤ 1) to S* = 10 (R = 5). The phase budgets (§2.2) use
+both ends.
+
 If the feasibility checkpoint (§4, F) shows the target is unreachable,
 the target is relaxed rather than the approach changed (D32).
 
@@ -421,7 +425,8 @@ time-weighted. The mean of the projects' fractions is printed next to
 it as a check, never as the gate. Budgets come from the seconds, not
 the percentages. A sandbox run checks a budget against GHC's step 0 on
 the same machine. Two columns: S* = 2 (R ≤ 1) and S* = 10 (R = 5),
-D178 (1). Group A and C step 0 rows are reported; they set no budget.
+D178 (1); S* is the target's S (§1.1). Group A and C step 0 rows are
+reported; they set no budget.
 
 The rule (GHC's side, group B, seconds):
 
