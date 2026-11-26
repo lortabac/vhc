@@ -164,9 +164,16 @@
     [(eq? o 'o_primitive) sx:o_primitive]
     [(eq? o 'o_std) sx:o_std]
     [(and (list? o) (= (length o) 2) (eq? (car o) 'o_library)
-          (list? (cadr o)) (pair? (cadr o)) (eq? (car (cadr o)) 'ychr))
+          (list? (cadr o)) (pair? (cadr o))
+          (or (eq? (car (cadr o)) 'ychr)
+              (equal? (cadr o) '(vhc runtime prims))))
      (sx:make-o_library (cadr o))]
     [else #f]))
+
+(check! "datum->origin: runtime prims"
+        (sx:o_library? (datum->origin '(o_library (vhc runtime prims)))))
+(check-equal! "datum->origin: a project library" #f
+              (datum->origin '(o_library (vhc runtime thunk))))
 
 ;; The (origin . name) of every trusted ref_global in the datum d.
 (define (refs d)

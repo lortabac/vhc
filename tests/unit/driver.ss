@@ -427,6 +427,28 @@
                 (list (string-append rt ":3:14: error: no type for chr-atom?"))
                 (typed-lines (list rt))))
 
+;; (vhc runtime prims) is trusted: a library can import it, and its
+;; names have the types of checker/prims/vhc-runtime-prims.scm.
+(let ([ok (ty-lib! "prims-ok" "(chezscheme) (vhc runtime prims)" ""
+                   (string-append
+                    "(define (a) (arity-mask car))"
+                    " (define (b) (symbol->string prims-variant))"
+                    " (define (c r) (record-ref/unchecked r 0))"
+                    " (define (d r) (record-set!/unchecked r 0 1))"
+                    " (define (e r) (record-cas!/unchecked r 0 1 2))"
+                    " (define (f) (make-pinned-bytevector 8))"
+                    " (define (g) (make-pinned-bytevector 8 0))"
+                    " (define (h) (+ 1 (pinned-bytevector-address (f))))"))])
+  (check-equal! "type-units: every runtime prims export" '()
+                (typed-lines (list ok))))
+
+(let ([bad (ty-lib! "prims-bad" "(chezscheme) (vhc runtime prims)" ""
+                    "(define (bad bv) (string-length (pinned-bytevector-address bv)))")])
+  (check-equal! "type-units: a runtime prims type"
+                (list (string-append bad ":3:33: error: this expression has type number,"
+                                     " but string was expected"))
+                (typed-lines (list bad))))
+
 ;; A schema with a type_name field: one diag in each library that
 ;; imports it, with or without the other.
 (let* ([import "(chezscheme) (prefix (ychr ground-types sig_shapes) ss:)"]

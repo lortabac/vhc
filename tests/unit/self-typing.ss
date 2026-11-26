@@ -151,7 +151,7 @@
 
 ;; Every .sls under vhc/, checker/ and tests/sample/ is in the typed
 ;; list (equal to an entry, or under an entry that is a dir) or in the
-;; runtime list; prims.sls is the only one in neither.
+;; runtime list.
 (let ([typed (make-lines "print-check-typed")]
       [runtime (make-lines "print-check-runtime")])
   (define (under? file entry)
@@ -161,8 +161,7 @@
    (lambda (file)
      (check! (string-append "self-typing: " file " is in a check list")
              (or (exists (lambda (e) (under? file e)) typed)
-                 (and (member file runtime) #t)
-                 (string=? file "vhc/runtime/prims.sls"))))
+                 (and (member file runtime) #t))))
    (append (sls-files "vhc") (sls-files "checker") (sls-files "tests/sample"))))
 
 ;; Does l start with "library ("?

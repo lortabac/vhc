@@ -62,7 +62,8 @@
   can't be opaque names.
 
   LIBRARY is one that checked code may import and that is not checked:
-  (chezscheme), (vhc std), (ychr runtime) or (ychr generated X).
+  (chezscheme), (vhc std), (ychr runtime), (ychr generated X) or
+  (vhc runtime prims).
   (rnrs ...) names are r6rs:X in the (chezscheme) table (Note [r6rs
   names] in (checker scope)), (vhc match) has only a form, and project
   libraries get their types from their source.
@@ -172,11 +173,13 @@
       [(scope:k_ground _) (no-table path lib-s lib)]
       [(scope:k_project) (no-table path lib-s lib)]))
 
-  ;; Is lib (ychr runtime) or (ychr generated X)? The other (ychr ...)
-  ;; libraries can't be imported by checked code (D132).
+  ;; Is lib (ychr runtime), (ychr generated X) or (vhc runtime prims)?
+  ;; The other (ychr ...) libraries can't be imported by checked code
+  ;; (D132).
   (define (importable-trusted? lib)
     ;; equal? is fine on a library name: a short list of symbols.
     (or (equal? lib '(ychr runtime))
+        (equal? lib '(vhc runtime prims))
         (and (= (length lib) 3)
              (eq? (car lib) 'ychr)
              (eq? (cadr lib) 'generated))))

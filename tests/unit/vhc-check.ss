@@ -647,6 +647,18 @@
   (check-equal! "runtime: status 0" 0 status)
   (check-equal! "runtime: no output" "" (string-append out err)))
 
+;; (vhc runtime prims) is trusted: an importer passes --no-types, and
+;; the file itself is dropped from a typed run.
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/pass/runtime-prims.sls")])
+  (check-equal! "runtime prims importer, --no-types: status 0" 0 status)
+  (check-equal! "runtime prims importer, --no-types: no output" ""
+                (string-append out err)))
+
+(let-values ([(status out err) (vhc-check "vhc/runtime/prims.sls")])
+  (check-equal! "runtime prims, typed: status 0" 0 status)
+  (check-equal! "runtime prims, typed: no output" "" (string-append out err)))
+
 ;; From another dir: the launcher finds the root by its own path, so
 ;; the paths start with ../.
 (define (add-dotdot text)

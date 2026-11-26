@@ -124,12 +124,16 @@ hides behind `unsafe-cast`.
 `tests/sample/`, `vhc/chr/`, `vhc/core/`, `vhc/backend/`,
 `vhc/std.sls` and `vhc/match.sls`. The list is `CHECK_TYPED` in the
 Makefile: a new typed dir must be added there. The second one runs
-`--no-types` on `vhc/runtime/`, without `prims.sls` (Chez internals,
-never checked). In the typed list, `std.sls` and `match.sls` are read,
-not checked. Like `(chezscheme)` and the `(ychr ...)` libraries they
-are trusted: their types come from the signature tables (`(vhc match)`
-is a form with its own rule, `(ychr ground-types X)` comes from the
-schema).
+`--no-types` on `vhc/runtime/`. In the typed list, `std.sls` and
+`match.sls` are read, not checked. Like `(chezscheme)` and the
+`(ychr ...)` libraries they are trusted: their types come from the
+signature tables (`(vhc match)` is a form with its own rule,
+`(ychr ground-types X)` comes from the schema). `(vhc runtime prims)`
+(`vhc/runtime/prims.sls`, Chez internals) is trusted too: the checker
+reads its header for the exports, never its body, and types them from
+`checker/prims/vhc-runtime-prims.scm`. So runtime files can import it.
+It is in the runtime list, and the checker drops it there, like
+`std.sls` in the typed one.
 
 ## CI and make targets
 
@@ -138,7 +142,8 @@ are explained in `docs/core.md`, the guide. The list below only names
 the targets and variables.
 
 - `make check`: the typed checker on `CHECK_TYPED`, then `--no-types`
-  on `vhc/runtime/`. It must print nothing. `CHECK_FLAGS` goes to the
+  on `vhc/runtime/` (`CHECK_RUNTIME`; the trusted `prims.sls` is
+  dropped). It must print nothing. `CHECK_FLAGS` goes to the
   typed run only.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
   plugin) with cabal, offline, into `build/plugin/`, and puts the
@@ -293,7 +298,8 @@ being typed.
 
 - **A primitive.** Add a signature to the table of its library:
   `checker/prims/chez.scm` for `(chezscheme)`, `std.scm` for
-  `(vhc std)`, `ychr-runtime.scm`, `ychr-generated-checker.scm`. The
+  `(vhc std)`, `ychr-runtime.scm`, `ychr-generated-checker.scm`,
+  `vhc-runtime-prims.scm` for `(vhc runtime prims)`. The
   format is in the Note at the top of `checker/sigs.sls` and in spec
   D137: `(NAME (PARAM ...) -> RESULT)`, `T *` for a rest argument,
   `a`...`z` for type variables, `(opaque NAME)` for a type with no

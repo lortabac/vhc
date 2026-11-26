@@ -146,6 +146,7 @@ rules that only accept are listed too, with `pass:`.
 | `for` only at the top of an import | syntax-import-forms |
 | An export is a plain name defined here: no `rename`, no re-export, not twice | syntax-header, syntax-export |
 | Of `(ychr ...)`, only ground-types, runtime and generated | syntax-import |
+| `(vhc runtime prims)` is trusted | pass: runtime-prims.sls; unit: driver.ss |
 | `r6rs:X` has its own, often fewer, argument counts | type-r6rs-count |
 | `(rnrs)` forms like `case` have the same syntax | pass: rnrs-case.sls |
 | `(chezscheme)` and `(rnrs)` whole is a duplicate import | syntax-import-both |
