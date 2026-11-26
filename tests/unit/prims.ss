@@ -145,12 +145,26 @@
 ;;; Coverage: every trusted name of the checked set has a type
 
 (define roots (map car (library-directories)))
-;; In vhc, vhc/core is checked; (vhc std) and (vhc match) are not.
+;; All of vhc: the typed part and the runtime (checked --no-types,
+;; below).
 (define dirs '("checker" "tests/sample" "vhc" "tests/checker/pass"))
 
-(define-values (units diags)
+(define files (apply append (map driver:sls-files-under dirs)))
+
+;; The runtime is checked --no-types, as make check does: it may use
+;; parent (Note [Record clauses] in (checker ast)).
+(define (runtime-file? path) (starts-with? path "vhc/runtime/"))
+
+(define-values (typed-units typed-diags)
   (driver:front-end roots "build/gen"
-                    (apply append (map driver:sls-files-under dirs))))
+                    (filter (lambda (p) (not (runtime-file? p))) files)))
+
+(define-values (runtime-units runtime-diags)
+  (driver:front-end/stats roots "build/gen" (filter runtime-file? files)
+                          #t none))   ; untyped?, no stats
+
+(define units (append typed-units runtime-units))
+(define diags (append typed-diags runtime-diags))
 
 (check-equal! "coverage: no error diags" '()
               (diag-lines (filter driver:error-diag? diags)))
@@ -210,8 +224,10 @@
         (> (apply + (map (lambda (u) (length (refs (library->datum (driver:unit-lib u)))))
                          units))
            100))
+;; Typed units only: --no-types does not look up types, so the runtime
+;; may use names with none (procedure?).
 (check-equal! "coverage: every trusted name has a type" '()
               (dedupe (list-sort string<?
                                  (apply append
                                         (map (lambda (u) (missing-in (driver:unit-lib u)))
-                                             units)))))
+                                             typed-units)))))

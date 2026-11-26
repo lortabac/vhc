@@ -62,6 +62,115 @@ In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
 panic. M3 replaces them by `base`'s exception values. The message is
 what `display-condition` prints, e.g. `Exception: <<loop>>`.
 
+## (vhc runtime thunk)
+
+`vhc/runtime/thunk.sls` holds the thunk records, `force-thunk` and the
+update list (spec §8.2). It uses nothing from prims, so it is the same
+in both variants. The checker checks it (`--no-types`).
+
+A thunk is a record with fields `code` and `s1`, and slots for the
+other free variables. `code` is the state:
+
+| `code` | State | `s1` |
+|---|---|---|
+| a procedure | unevaluated | fv1 |
+| `the-blackhole` | evaluating | the update-list link |
+| `#f` | evaluated | the value |
+| anything else | frozen or resumed (M4): an error for now | |
+
+Exports:
+
+| Export | What it does |
+|---|---|
+| `(thunk? x)` | is `x` a thunk? Inlined (`record?` on the parent) |
+| `thunk-code`, `thunk-code-set!`, `thunk-s1`, `thunk-s1-set!` | the parent's fields |
+| `(make-thunk1 code fv1)`, `thunk1?` | one free variable (or none: fv1 is `0`) |
+| `(make-thunkK code fv1 … fvK)`, `thunkK?`, `thunkK-sJ`, `thunkK-sJ-set!` | K = 2…8 free variables, slot J = 2…K |
+| `(make-thunkv code fv1 fvs)`, `thunkv?`, `thunkv-fvs`, `thunkv-fvs-set!` | more than 8: `fvs` is a vector of fv2…fvK |
+| `blackhole?`, `the-blackhole` | what `code` holds while the thunk runs. M2 has one thread, so one blackhole (owner `main`) |
+| `(force-thunk t)` | the value of thunk `t`. Runs the code once |
+| `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
+| `(thunk-state t)` | `'unevaluated`, `'evaluating` or `'evaluated`. Raises on any other `code` |
+| `(update-list-head)`, `(set-update-list-head! t)` | read and write the update-list head |
+
+The parent `thunk` is not sealed and never built directly. The
+children are sealed. All are nongenerative, uid `vhc:thunk`,
+`vhc:thunk1`, …, `vhc:thunkv`. Sizes: 32 32 48 48 64 64 80 80 bytes
+for 1…8 free variables; a `thunkv` is 32 plus its vector.
+
+### The code procedure
+
+What codegen emits for a thunk site, here with 3 free variables:
+
+```scheme
+(define |U:M.f%t3|
+  (lambda (t fv1)
+    (let ([fv2 (thunk3-s2 t)] [fv3 (thunk3-s3 t)])
+      (thunk3-s2-set! t 0)
+      (thunk3-s3-set! t 0)
+      body)))
+```
+
+- Two parameters: the thunk and the value of slot 1.
+- Copy slots 2…K into locals, then clear them with the fixnum `0`,
+  before any call. A literal immediate skips the write barrier; we
+  use `0`.
+- Never read or write `s1` (it is the link while the code runs) or
+  `code`.
+- `thunkv`: read `fvs`, clear it with one write, then read the vector.
+  `thunk1`: nothing to clear.
+- `body` gives a value in WHNF, never a thunk. `force-thunk` doesn't
+  check.
+
+Allocation is `(make-thunk3 code fv1 fv2 fv3)`. `letrec` back-patches
+slots with `thunk-s1-set!` and `thunkK-sJ-set!` before the first
+force. A CAF is a thunk in a top-level variable:
+`(define |U:M.x| (make-thunk1 |U:M.x%t0| 0))`.
+
+### force-thunk and the windows
+
+`force-thunk` on an unevaluated thunk:
+
+1. claim: `code := the-blackhole`;
+2. read fv1, link: `s1 := head`, `head := t`;
+3. call `(code t fv1)`;
+4. update: `head := s1` (the pop is by link), `s1 := v`,
+   `code := #f`, then test the old `code` (still the blackhole, else
+   an M4 error).
+
+On a blackhole it raises `&haskell-exception` `NonTermination` with
+message `<<loop>>`.
+
+Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
+so no GC) can fire there. Only the write barrier's slow path may
+call a C helper there; that is not an interrupt check. Chez puts the interrupt check of the call at
+the start of the arm that claims, before the claim. Keep it so: no
+call, no `if` whose arm calls, no loop in a window. The portable prims
+record ops are calls, so the windows use the thunk accessors. See
+Note [No interrupt check in the windows] in `thunk.sls`. The constant
+`window-debug?` is a placeholder for the window test (unused for
+now).
+
+`force-thunk` is never inlined into the caller (D77): the test
+`rt-thunk.ss` checks it.
+
+### The update-list head
+
+The head is a top-level variable of the library: one capability (D38).
+Chez can't export a variable that is `set!`, so it is read and written
+with `update-list-head` and `set-update-list-head!`. `catch#` (M3) and
+the tests use them.
+
+A Scheme raise out of a thunk leaves it blackholed, with its link,
+and forcing it again says `<<loop>>`. M3 fixes this with the re-raise
+update. The pop is by link (`head := t.s1`), so:
+
+- a raise caught inside an enclosing thunk is healed when that thunk
+  updates: the head goes back to the right value. The inner thunk stays
+  blackholed, with a dangling link;
+- a raise caught outside every thunk leaves the head at the thunk
+  that raised. Code that catches there must restore the head itself.
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from
