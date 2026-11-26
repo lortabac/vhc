@@ -35,9 +35,9 @@
 %   lists;
 % - k_std is (vhc std), k_match is (vhc match): their source headers;
 % - k_ground is (ychr ground-types module): the schema;
-% - k_trusted is (ychr runtime), (ychr generated X) or (vhc runtime
-%   prims), k_project any other library: their source headers. Only
-%   k_project is checked.
+% - k_trusted is (ychr runtime), (ychr generated X), (vhc runtime
+%   prims) or (vhc runtime exception), k_project any other library:
+%   their source headers. Only k_project is checked.
 :- chr_type lib_kind ---> k_chez
                         ; k_rnrs
                         ; k_std

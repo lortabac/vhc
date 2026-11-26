@@ -42,6 +42,26 @@ Contracts:
 - Not here yet: `$continuation-link` and `$continuation-stack-length`
   (M4, D125/D126).
 
+## (vhc runtime exception)
+
+`vhc/runtime/exception.sls` holds the condition type the runtime
+raises for Haskell exceptions. It is trusted like prims
+(`define-condition-type` is not in the checked subset): its types are
+in `checker/prims/vhc-runtime-exception.scm`. It uses nothing from
+prims, so it is the same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(make-haskell-exception payload)` | a `&haskell-exception` condition. Its parent is `&serious` |
+| `(haskell-exception? c)` | is `c` one? |
+| `(haskell-exception-payload c)` | its payload |
+| `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
+
+In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
+`divZero`, `overflow`, `underflow` for arithmetic, a string for a
+panic. M3 replaces them by `base`'s exception values. The message is
+what `display-condition` prints, e.g. `Exception: <<loop>>`.
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from

@@ -68,8 +68,8 @@
 % from (chezscheme) or (rnrs ...). o_std is (vhc std), o_match is
 % (vhc match). o_schema is (ychr ground-types X): its names come from
 % X's schema. o_library is any other library, read from source:
-% (ychr runtime), (ychr generated X), (vhc runtime prims) and the
-% project's own.
+% (ychr runtime), (ychr generated X), (vhc runtime prims), (vhc
+% runtime exception) and the project's own.
 :- chr_type origin ---> o_primitive
                       ; o_std
                       ; o_match

@@ -1,6 +1,7 @@
 ;;; Private records, in the shape of tests/sample/rename.sls: an
 ;;; exported record whose fields hold a private one, mutable fields,
-;;; names given in the form, names as values.
+;;; names given in the form, names as values, nongenerative with and
+;;; without a uid.
 (library (tests checker pass records)
   (export new-session session? session-counter session-table bump!
           add-diag! add-bound! bound-names find-bound use!
@@ -10,10 +11,12 @@
   ;; The table is fixed by add-bound!, the diags by add-diag!.
   (define-record-type session
     (fields (mutable counter) table (mutable diags))
-    (sealed #t))
+    (sealed #t)
+    (nongenerative tests:session))
 
   ;; Private: only in the type of exported names.
   (define-record-type bound
+    (nongenerative)
     (fields name (mutable uses bound-uses bound-uses-set!))
     (sealed #t))
 

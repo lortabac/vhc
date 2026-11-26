@@ -69,17 +69,19 @@
   ;; Raises when a file can't be read (bad UTF-8): the caller catches
   ;; it. See Note [The pipeline].
   (define (front-end roots schema-dir paths)
-    (front-end/stats roots schema-dir paths none))
+    (front-end/stats roots schema-dir paths #f none))
 
   ;; front-end, and the times of each unit go in st, when it is not
-  ;; none (Note [Stats windows] in (checker stats)).
-  (define (front-end/stats roots schema-dir paths st)
+  ;; none (Note [Stats windows] in (checker stats)). untyped? is #t
+  ;; with --no-types (Note [Record clauses] in (checker ast)).
+  (define (front-end/stats roots schema-dir paths untyped? st)
     (let*-values ([(files) (unique-sorted (map normalize-path paths))]
                   [(given given-diags) (read-given files st)]
                   [(ordered order-diags) (library-order roots given)]
                   [(env) (new-library-env roots schema-dir
                                           (append (non-project given) ordered))]
-                  [(units unit-diags) (check-all! env (path-set files) ordered st)])
+                  [(units unit-diags)
+                   (check-all! env (path-set files) ordered untyped? st)])
       (values units
               (sort-diags (hide-unbound (append given-diags order-diags unit-diags))))))
 
@@ -131,15 +133,16 @@
       t))
 
   ;; The units of headers, in order, and their scope and AST diags.
-  ;; given-paths: the set of given paths. Fills the cache of env.
-  (define (check-all! env given-paths headers st)
+  ;; given-paths: the set of given paths. untyped?: as front-end/stats.
+  ;; Fills the cache of env.
+  (define (check-all! env given-paths headers untyped? st)
     (let loop ([headers headers] [units '()] [diags '()])
       (match headers
         [() (values (reverse units) (reverse diags))]
         [(cons h rest)
          (let*-values ([(m) (stats-mark st)]
                        [(sc scope-diags) (library-scope! env h)]
-                       [(lib ast-diags) (header->library h sc)])
+                       [(lib ast-diags) (header->library h sc untyped?)])
            (stats-front! m (scope:header-file h))
            (loop rest
                  (cons (make-unit h sc lib

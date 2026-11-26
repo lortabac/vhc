@@ -30,8 +30,9 @@
     ROOT/a/b/c.sls under the roots. We don't load the library, so the
     build doesn't need to be current.
 
-  (vhc runtime prims) is trusted. It is runtime code that will use Chez
-  internals, so it is never checked. Runtime files import it.
+  (vhc runtime prims) and (vhc runtime exception) are trusted. prims
+  uses Chez internals, exception uses define-condition-type (not in
+  the subset). They are never checked. Runtime files import them.
 
   A checked library can't re-export: each of its exports is defined
   there (the AST pass checks it). So all its names have the library
@@ -122,6 +123,7 @@
        (scope:make-k_ground (caddr name))]
       [(eq? (car name) 'ychr) scope:k_trusted]
       [(equal? name '(vhc runtime prims)) scope:k_trusted]
+      [(equal? name '(vhc runtime exception)) scope:k_trusted]
       [else scope:k_project]))
 
   ;; A new env. roots: the dirs to look for library sources in (main

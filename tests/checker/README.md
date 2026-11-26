@@ -106,7 +106,8 @@ rules that only accept are listed too, with `pass:`.
 | Every field has a concrete type at the end of the library | type-record-field-free |
 | Field conflicts, reported per field | type-record-field-conflict, type-record-mutator |
 | Only at the top level of a library | syntax-record |
-| Only the `fields` and `sealed` clauses (no `protocol`, no `parent`) | syntax-record |
+| Only the `fields`, `sealed`, `nongenerative` and `parent` clauses (no `protocol`) | syntax-record; pass: records.sls |
+| `parent` only with `--no-types`, a record of this library defined above | syntax-record; unit: driver.ss, vhc-check.ss |
 | An importer knows a record by library and name | type-record-cross |
 | A record type name is not a value (another library) | type-record-name-value |
 
@@ -147,6 +148,7 @@ rules that only accept are listed too, with `pass:`.
 | An export is a plain name defined here: no `rename`, no re-export, not twice | syntax-header, syntax-export |
 | Of `(ychr ...)`, only ground-types, runtime and generated | syntax-import |
 | `(vhc runtime prims)` is trusted | pass: runtime-prims.sls; unit: driver.ss |
+| `(vhc runtime exception)` is trusted | pass: runtime-exception.sls; unit: driver.ss |
 | `r6rs:X` has its own, often fewer, argument counts | type-r6rs-count |
 | `(rnrs)` forms like `case` have the same syntax | pass: rnrs-case.sls |
 | `(chezscheme)` and `(rnrs)` whole is a duplicate import | syntax-import-both |
@@ -190,7 +192,7 @@ rules that only accept are listed too, with `pass:`.
 | `case` keys are a list | syntax-case |
 | Quasiquote: no vector in a template, no `,@x` as the whole template | syntax-quasiquote |
 | `quote` in a quasiquote is plain data | pass: quote.sls |
-| `define-record-type`: name spec, field specs, `fields` and `sealed` once, a field twice | syntax-record |
+| `define-record-type`: name spec, field specs, each clause once, `(sealed BOOLEAN)`, `(nongenerative [UID])`, a field twice | syntax-record |
 | `(begin)`, a `begin` with definitions | syntax-begin |
 | `(case-lambda)` | syntax-shapes |
 | `(define x)` | syntax-define |

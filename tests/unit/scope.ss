@@ -238,6 +238,12 @@
                   "value prims-variant library (vhc runtime prims) prims-variant")
                 (scope->lines sc)))
 
+(check-equal! "runtime exception, through only"
+              '((library (vhc runtime exception) haskell-exception? 31))
+              (refs-ok! "runtime exception"
+                        "(only (vhc runtime exception) haskell-exception?)"
+                        '(haskell-exception?)))
+
 ;; A header given to the env is used, with no file.
 (let* ([h (parse "(library (tests unit data scope given) (export z) (import))")]
        [env (new-library-env roots "build/gen" (list h))]
@@ -417,7 +423,7 @@
 ;;; library-kind
 
 (check-equal! "library kinds"
-              '(#t #t #t #t #t #t #t #t #t #t)
+              '(#t #t #t #t #t #t #t #t #t #t #t)
               (list (scope:k_chez? (library-kind '(chezscheme)))
                     (scope:k_rnrs? (library-kind '(rnrs lists)))
                     (scope:k_std? (library-kind '(vhc std)))
@@ -427,6 +433,7 @@
                     (scope:k_trusted? (library-kind '(ychr runtime)))
                     (scope:k_trusted? (library-kind '(ychr generated checker)))
                     (scope:k_trusted? (library-kind '(vhc runtime prims)))
+                    (scope:k_trusted? (library-kind '(vhc runtime exception)))
                     (scope:k_project? (library-kind '(vhc runtime thunk)))
                     (scope:k_project? (library-kind '(checker read)))))
 

@@ -1,6 +1,7 @@
-;;; define-record-type: only at the top level, only fields and sealed,
-;;; once each, (sealed BOOLEAN), good field and name specs, no field
-;;; twice. A record name is not a value.
+;;; define-record-type: only at the top level, only fields, sealed,
+;;; nongenerative and parent, once each, (sealed BOOLEAN),
+;;; (nongenerative [UID]), no parent in a typed check, good field and
+;;; name specs, no field twice. A record name is not a value.
 (library (tests checker fail syntax-record)
   (export make-point make-node make-twice make-dup inner name-value make-sealed2
           make-sealed-num make-bad-field)
@@ -40,4 +41,17 @@
     (fields (mutable a b) (other c) 1))
 
   (define-record-type (bad-name make-bad-name)
-    (fields a)))
+    (fields a))
+
+  (define-record-type nongen-twice
+    (fields a)
+    (nongenerative)
+    (nongenerative u))
+
+  (define-record-type nongen-bad
+    (fields a)
+    (nongenerative "u"))
+
+  (define-record-type nongen-two
+    (fields a)
+    (nongenerative u v)))

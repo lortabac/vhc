@@ -19,8 +19,8 @@
   library-order takes the headers the driver parsed and:
 
   - keeps the project libraries only. (vhc std), (vhc match), the
-    trusted (ychr ...) libraries, (vhc runtime prims) and the
-    built-ins are never checked,
+    trusted (ychr ...) libraries, (vhc runtime prims), (vhc runtime
+    exception) and the built-ins are never checked,
     and neither is a library named like one of them ((rnrs mine));
   - reports a name that doesn't follow the path (library_path). The
     library is still checked. It is a suffix rule: a/b/c.sls or

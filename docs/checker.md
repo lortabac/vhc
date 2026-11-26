@@ -106,9 +106,12 @@ Spec §2.3 has the rules. In short:
 - **Records.** Schema types come from `.chr` files: constructors,
   accessors (`C-field` and `C-with-field` for types with one
   constructor only), `C?` and `T-type?`. A `define-record-type` is a
-  private record (top level, `fields` and `sealed` only): its field
-  types come from how it is used in the library, and every record is
-  in the library's interface.
+  private record (top level; `fields`, `sealed` and `nongenerative`
+  only, each once): its field types come from how it is used in the
+  library, and every record is in the library's interface. `parent` is
+  only allowed with `--no-types` (no subtyping in the types): the
+  parent must be a record of the same library, defined above. The
+  runtime needs it for its thunk records.
 - **`match` exhaustiveness.** `match` on a schema type, a list or a
   pair is checked for missing cases (the error shows an example of the
   missing value) and for redundant clauses and a redundant `else`.
@@ -132,8 +135,11 @@ signature tables (`(vhc match)` is a form with its own rule,
 (`vhc/runtime/prims.sls`, Chez internals) is trusted too: the checker
 reads its header for the exports, never its body, and types them from
 `checker/prims/vhc-runtime-prims.scm`. So runtime files can import it.
-It is in the runtime list, and the checker drops it there, like
-`std.sls` in the typed one.
+`(vhc runtime exception)` (`vhc/runtime/exception.sls`) is trusted the
+same way, with `checker/prims/vhc-runtime-exception.scm`: it uses
+`define-condition-type`, which is not in the subset. Both are in the
+runtime list, and the checker drops them there, like `std.sls` in the
+typed one.
 
 ## CI and make targets
 
@@ -142,9 +148,9 @@ are explained in `docs/core.md`, the guide. The list below only names
 the targets and variables.
 
 - `make check`: the typed checker on `CHECK_TYPED`, then `--no-types`
-  on `vhc/runtime/` (`CHECK_RUNTIME`; the trusted `prims.sls` is
-  dropped). It must print nothing. `CHECK_FLAGS` goes to the
-  typed run only.
+  on `vhc/runtime/` (`CHECK_RUNTIME`; the trusted `prims.sls` and
+  `exception.sls` are dropped). It must print nothing. `CHECK_FLAGS`
+  goes to the typed run only.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
   plugin) with cabal, offline, into `build/plugin/`, and puts the
   library at `build/plugin/libvhc-export.so`. Needs GHC 9.14.1 and
@@ -303,7 +309,8 @@ being typed.
 - **A primitive.** Add a signature to the table of its library:
   `checker/prims/chez.scm` for `(chezscheme)`, `std.scm` for
   `(vhc std)`, `ychr-runtime.scm`, `ychr-generated-checker.scm`,
-  `vhc-runtime-prims.scm` for `(vhc runtime prims)`. The
+  `vhc-runtime-prims.scm` for `(vhc runtime prims)`,
+  `vhc-runtime-exception.scm` for `(vhc runtime exception)`. The
   format is in the Note at the top of `checker/sigs.sls` and in spec
   D137: `(NAME (PARAM ...) -> RESULT)`, `T *` for a rest argument,
   `a`...`z` for type variables, `(opaque NAME)` for a type with no

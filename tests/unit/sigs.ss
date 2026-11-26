@@ -12,8 +12,9 @@
         (only (ychr generated checker) checker
               sigs:tell_sigs/1 checker:ty_text_of/2
               checker:sig_of/3 checker:con_sig_of/3)
-        ;; Loads it, for library-exports.
-        (only (vhc runtime prims) prims-variant))
+        ;; Load them, for library-exports.
+        (only (vhc runtime prims) prims-variant)
+        (only (vhc runtime exception) haskell-exception?))
 
 ;;; Helpers
 
@@ -321,6 +322,10 @@
               (sorted (library-exports '(vhc runtime prims)))
               (sorted (sig-table-names (real-table '(vhc runtime prims)))))
 
+(check-equal! "runtime exception: every export has an entry, and nothing else"
+              (sorted (library-exports '(vhc runtime exception)))
+              (sorted (sig-table-names (real-table '(vhc runtime exception)))))
+
 ;; Are all the names and specials of lib's table exports of lib?
 (define (all-exports? lib)
   (let ([exports (library-exports lib)]
@@ -337,7 +342,8 @@
               (sig-table-specials (real-table '(chezscheme))))
 
 (check-equal! "origins"
-              (list "o_primitive" "o_std" "(ychr runtime)" "(vhc runtime prims)")
+              (list "o_primitive" "o_std" "(ychr runtime)" "(vhc runtime prims)"
+                    "(vhc runtime exception)")
               (list (if (sx:o_primitive? (sig-table-origin (real-table '(chezscheme))))
                         "o_primitive" "other")
                     (if (sx:o_std? (sig-table-origin (real-table '(vhc std))))
@@ -345,7 +351,10 @@
                     (format "~s" (sx:o_library-name
                                   (sig-table-origin (real-table '(ychr runtime)))))
                     (format "~s" (sx:o_library-name
-                                  (sig-table-origin (real-table '(vhc runtime prims)))))))
+                                  (sig-table-origin (real-table '(vhc runtime prims)))))
+                    (format "~s" (sx:o_library-name
+                                  (sig-table-origin
+                                   (real-table '(vhc runtime exception)))))))
 
 ;; Every t_con of t, as (module name arg-count).
 (define (cons-in t)
@@ -373,7 +382,7 @@
 (define real-cons
   (apply append (map (lambda (lib) (table-cons (real-table lib)))
                      '((chezscheme) (vhc std) (ychr runtime) (ychr generated checker)
-                       (vhc runtime prims)))))
+                       (vhc runtime prims) (vhc runtime exception)))))
 
 (check! "some M:T in the tables" (pair? real-cons))
 
@@ -416,6 +425,8 @@
               (real-text '(vhc runtime prims) 'make-pinned-bytevector))
 (check-equal! "runtime prims: arity-mask" '("α → number")
               (real-text '(vhc runtime prims) 'arity-mask))
+(check-equal! "runtime exception: raise-haskell-exception" '("α string → β")
+              (real-text '(vhc runtime exception) 'raise-haskell-exception))
 (check-equal! "generated checker: check_library"
               '("session sx:library list(sx:group) var var → void")
               (real-text '(ychr generated checker) 'checker:check_library/4))

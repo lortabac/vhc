@@ -166,12 +166,15 @@
     [(and (list? o) (= (length o) 2) (eq? (car o) 'o_library)
           (list? (cadr o)) (pair? (cadr o))
           (or (eq? (car (cadr o)) 'ychr)
-              (equal? (cadr o) '(vhc runtime prims))))
+              (equal? (cadr o) '(vhc runtime prims))
+              (equal? (cadr o) '(vhc runtime exception))))
      (sx:make-o_library (cadr o))]
     [else #f]))
 
 (check! "datum->origin: runtime prims"
         (sx:o_library? (datum->origin '(o_library (vhc runtime prims)))))
+(check! "datum->origin: runtime exception"
+        (sx:o_library? (datum->origin '(o_library (vhc runtime exception)))))
 (check-equal! "datum->origin: a project library" #f
               (datum->origin '(o_library (vhc runtime thunk))))
 
