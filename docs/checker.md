@@ -8,7 +8,7 @@ guide: how to run it, what it says, where the tests are.
 ## Run it
 
     make build            # first, or after any edit
-    make check            # the checked set, typed
+    make check            # the checked set: typed list, then vhc/runtime untyped
     bin/vhc-check [OPTION...] PATH...
 
 `bin/vhc-check` loads the objects in `build/` and never compiles to
@@ -120,11 +120,15 @@ out of range), the kinds of number, the trusted parts (the signature
 tables, the `match` rule, schemas, CHR terms), the runtime, and what
 hides behind `unsafe-cast`.
 
-The checked set is `checker/`, `tests/sample/` and `vhc/`. In `vhc/`,
-`vhc/core/` is checked; `std.sls` and `match.sls` are read, not
-checked. Like `(chezscheme)` and the `(ychr ...)` libraries they are
-trusted: their types come from the signature tables (`(vhc match)` is
-a form with its own rule, `(ychr ground-types X)` comes from the
+`make check` runs two checks. The typed one covers `checker/`,
+`tests/sample/`, `vhc/chr/`, `vhc/core/`, `vhc/backend/`,
+`vhc/std.sls` and `vhc/match.sls`. The list is `CHECK_TYPED` in the
+Makefile: a new typed dir must be added there. The second one runs
+`--no-types` on `vhc/runtime/`, without `prims.sls` (Chez internals,
+never checked). In the typed list, `std.sls` and `match.sls` are read,
+not checked. Like `(chezscheme)` and the `(ychr ...)` libraries they
+are trusted: their types come from the signature tables (`(vhc match)`
+is a form with its own rule, `(ychr ground-types X)` comes from the
 schema).
 
 ## CI and make targets
@@ -133,8 +137,9 @@ The Core targets (the exporter plugin, `bin/vhc-core`, the boot export)
 are explained in `docs/core.md`, the guide. The list below only names
 the targets and variables.
 
-- `make check`: the typed checker on the checked set. It must print
-  nothing.
+- `make check`: the typed checker on `CHECK_TYPED`, then `--no-types`
+  on `vhc/runtime/`. It must print nothing. `CHECK_FLAGS` goes to the
+  typed run only.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
   plugin) with cabal, offline, into `build/plugin/`, and puts the
   library at `build/plugin/libvhc-export.so`. Needs GHC 9.14.1 and
@@ -251,7 +256,7 @@ the targets and variables.
 - `make bench-check`: times the typed checker against Chez compiling
   the same files. It is not in `make ci`: it is slow, and its numbers
   need an idle machine. It prints a report on stdout. Variables:
-  `BENCH_RUNS` (default 5), `BENCH_PATHS`, `BENCH_COMPILE=0` to skip
+  `BENCH_RUNS` (default 5), `BENCH_PATHS` (default `CHECK_TYPED`), `BENCH_COMPILE=0` to skip
   the Chez compile. Scratch is in `build/bench`.
 - `spikes/h5-checker/` is the scale spike: synthetic libraries of
   1k to 20k lines in six shapes, one process per file. It answers if

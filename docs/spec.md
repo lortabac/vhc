@@ -948,7 +948,7 @@ is an option, so a path `-x` is given as `./-x`:
   error. A dump doesn't change it.
 
 The checked set is `checker/`, `tests/sample/` and `vhc/`: `make check`
-runs the driver on them, typed; `make ci` runs build, test and check,
+runs the driver on them, typed (`vhc/runtime/` untyped, §2.3 Scope); `make ci` runs build, test and check,
 and the GitHub workflow runs `make ci` on a push to `master` and on
 every pull request (D153). `vhc/std.sls` and `vhc/match.sls` are read but
 not checked (Library order).
@@ -1293,9 +1293,16 @@ each file in `#!r6rs` mode, like `compile-library`, so Chez-only
 notation (`#n=`, `#!eof`, `1+`) is a read error there too.
 
 **Scope:** the whole compiler (driver, parser, renamer, desugarer,
-backend). The runtime is excluded or opt-in: from Scheme's point of view
-lifted Haskell values are untyped (a thunk or anything else), so it
-would be `any` almost everywhere.
+backend). The runtime (`vhc/runtime/`) is checked with `--no-types`
+only: from Scheme's point of view lifted Haskell values are untyped (a
+thunk or anything else), so it would be `any` almost everywhere.
+`vhc/runtime/prims.sls` (Chez internals, §8.8) is not checked at all:
+`make check` leaves it out, and S02.T01 makes `(vhc runtime prims)` a
+trusted library like `(vhc std)` (read, not checked; its exports typed
+by a signature table), since the checker reads the source of an
+imported project library. `make check` lists the typed paths
+explicitly, so a new typed dir must be added to the Makefile
+(D191 (7) 14).
 
 **When it runs:** a `make` target and a required CI check, never part
 of the build. `make ci` runs `make check`, and the GitHub workflow
@@ -5187,11 +5194,11 @@ milestones' "decided in Mx" items remain.
    for it; M1 did not need it. Open: the file format, and what
    invalidates an interface. Open, no milestone: checker work, done
    when `make check` gets too slow.
-5. **Dirs of the runtime in the check.** The scope of the check (§2.3)
-   says the runtime is excluded or opt-in, since lifted Haskell values
-   are untyped there. Open: which dirs of the runtime are excluded and
-   which are opt-in, when the runtime exists. Carried to M2, where the
-   runtime starts.
+5. **Dirs of the runtime in the check.** Decided (D191 (7) 14,
+   M2/S01.T05): `vhc/runtime/` is checked with `--no-types`, and
+   `vhc/runtime/prims.sls` is not checked at all. The Makefile rule is
+   in (§2.3, Scope). Open until S02.T01: `(vhc runtime prims)` as a
+   trusted library, so that a runtime file importing it can be checked.
 6. **The primitive table on the pinned Chez.** Closed (P/S06.T04): on
    Chez 10.4.1 `(chezscheme)` adds `char-indic-break-property`,
    `cost-center-name` and `current-errno-source`, and removes nothing;
