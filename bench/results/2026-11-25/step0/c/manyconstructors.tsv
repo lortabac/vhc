@@ -1,0 +1,66 @@
+I	c	manyconstructors	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	manyconstructors	hc_version	9.14.1
+I	c	manyconstructors	hc_opts	-O1
+I	c	manyconstructors	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	manyconstructors	shape	compile-only
+I	c	manyconstructors	root	ManyConstructors.hs
+I	c	manyconstructors	gen	yes
+I	c	manyconstructors	inputs_sha256	94555aef43ccdcc616f2d7d339678ded16f31ebea3f2300d9f6ca498d3154443
+I	c	manyconstructors	rts_way	-
+I	c	manyconstructors	build_runs	3
+I	c	manyconstructors	jobs	-
+I	c	manyconstructors	build_affinity	0-3
+I	c	manyconstructors	step0	yes
+I	c	manyconstructors	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	manyconstructors	date	2026-11-26T07:33:53Z
+I	c	manyconstructors	git	3479ab1
+I	c	manyconstructors	host	x86_64, 4 cpus
+I	c	manyconstructors	cpus_all	24
+TB	c	manyconstructors	1	2.42	2.28	0.13	384800
+TL	c	manyconstructors	1	-	ManyConstructors	Parser	159764416	84.792
+TL	c	manyconstructors	1	-	ManyConstructors	ConsistencyCheck	4600	0.006
+TL	c	manyconstructors	1	-	ManyConstructors	Renamer/typechecker	312470600	234.445
+TL	c	manyconstructors	1	-	ManyConstructors	Desugar	59798008	30.595
+TL	c	manyconstructors	1	-	ManyConstructors	Simplifier	671245968	412.050
+TL	c	manyconstructors	1	-	ManyConstructors	CoreTidy	221639376	187.884
+TL	c	manyconstructors	1	-	ManyConstructors	LatePlugins	792	0.003
+TL	c	manyconstructors	1	-	ManyConstructors	CorePrep	140082528	138.599
+TL	c	manyconstructors	1	-	ManyConstructors	CoreToStg	288488504	258.109
+TL	c	manyconstructors	1	-	ManyConstructors	CodeGen	2465640240	719.418
+TL	c	manyconstructors	1	-	ManyConstructors	WriteIface	1119024	0.330
+TL	c	manyconstructors	1	-	ManyConstructors	systool:as	82320	0.449
+TL	c	manyconstructors	1	-	non-module	initializing unit database	2368320	0.232
+TL	c	manyconstructors	1	-	non-module	Chasing dependencies	49352	0.691
+TT	c	manyconstructors	1	as	1	0.121	0.107	0.013
+TB	c	manyconstructors	2	2.41	2.29	0.12	386896
+TL	c	manyconstructors	2	-	ManyConstructors	Parser	159764416	84.307
+TL	c	manyconstructors	2	-	ManyConstructors	ConsistencyCheck	4600	0.005
+TL	c	manyconstructors	2	-	ManyConstructors	Renamer/typechecker	312468752	238.950
+TL	c	manyconstructors	2	-	ManyConstructors	Desugar	59798008	30.610
+TL	c	manyconstructors	2	-	ManyConstructors	Simplifier	671245968	401.518
+TL	c	manyconstructors	2	-	ManyConstructors	CoreTidy	221639376	187.380
+TL	c	manyconstructors	2	-	ManyConstructors	LatePlugins	792	0.003
+TL	c	manyconstructors	2	-	ManyConstructors	CorePrep	140082528	141.044
+TL	c	manyconstructors	2	-	ManyConstructors	CoreToStg	288488504	250.989
+TL	c	manyconstructors	2	-	ManyConstructors	CodeGen	2465640240	705.657
+TL	c	manyconstructors	2	-	ManyConstructors	WriteIface	1119024	0.293
+TL	c	manyconstructors	2	-	ManyConstructors	systool:as	82320	0.410
+TL	c	manyconstructors	2	-	non-module	initializing unit database	2368320	0.211
+TL	c	manyconstructors	2	-	non-module	Chasing dependencies	49352	0.683
+TT	c	manyconstructors	2	as	1	0.131	0.118	0.013
+TB	c	manyconstructors	3	2.57	2.44	0.13	386680
+TL	c	manyconstructors	3	-	ManyConstructors	Parser	159764416	92.377
+TL	c	manyconstructors	3	-	ManyConstructors	ConsistencyCheck	4600	0.008
+TL	c	manyconstructors	3	-	ManyConstructors	Renamer/typechecker	312470664	253.268
+TL	c	manyconstructors	3	-	ManyConstructors	Desugar	59798008	32.027
+TL	c	manyconstructors	3	-	ManyConstructors	Simplifier	671245968	425.966
+TL	c	manyconstructors	3	-	ManyConstructors	CoreTidy	221639376	204.959
+TL	c	manyconstructors	3	-	ManyConstructors	LatePlugins	792	0.004
+TL	c	manyconstructors	3	-	ManyConstructors	CorePrep	140082528	149.311
+TL	c	manyconstructors	3	-	ManyConstructors	CoreToStg	288488504	267.216
+TL	c	manyconstructors	3	-	ManyConstructors	CodeGen	2465640240	770.566
+TL	c	manyconstructors	3	-	ManyConstructors	WriteIface	1119024	0.286
+TL	c	manyconstructors	3	-	ManyConstructors	systool:as	82320	0.320
+TL	c	manyconstructors	3	-	non-module	initializing unit database	2368320	0.235
+TL	c	manyconstructors	3	-	non-module	Chasing dependencies	49352	0.783
+TT	c	manyconstructors	3	as	1	0.125	0.113	0.012

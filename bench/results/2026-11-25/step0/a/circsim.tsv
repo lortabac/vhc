@@ -1,0 +1,135 @@
+I	a	circsim	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	circsim	hc_version	9.14.1
+I	a	circsim	hc_opts	-O1
+I	a	circsim	prog_hc_opts	-hide-all-packages -package base
+I	a	circsim	shape	ghc
+I	a	circsim	rts_way	-
+I	a	circsim	build_runs	3
+I	a	circsim	jobs	-
+I	a	circsim	build_affinity	0-3
+I	a	circsim	step0	yes
+I	a	circsim	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	circsim	date	2026-11-26T06:35:10Z
+I	a	circsim	git	3479ab1
+I	a	circsim	host	x86_64, 4 cpus
+I	a	circsim	cpus_all	24
+TB	a	circsim	1	0.72	0.60	0.11	213052
+TL	a	circsim	1	-	Main	systool:unlit	75912	0.175
+TL	a	circsim	1	-	Main	Parser	14079392	4.228
+TL	a	circsim	1	-	Main	ConsistencyCheck	8584	0.007
+TL	a	circsim	1	-	Main	Renamer/typechecker	73155832	66.681
+TL	a	circsim	1	-	Main	Desugar	7736672	5.006
+TL	a	circsim	1	-	Main	Simplifier	95534128	61.104
+TL	a	circsim	1	-	Main	Specialise	7729640	2.713
+TL	a	circsim	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9865744	4.596
+TL	a	circsim	1	-	Main	Simplifier	65148392	25.870
+TL	a	circsim	1	-	Main	Simplifier	61847584	44.045
+TL	a	circsim	1	-	Main	Simplifier	48391736	19.294
+TL	a	circsim	1	-	Main	Float inwards	5104	0.007
+TL	a	circsim	1	-	Main	Called arity analysis	5152	0.003
+TL	a	circsim	1	-	Main	Simplifier	40260176	14.028
+TL	a	circsim	1	-	Main	Demand analysis (including Boxity)	8377152	2.237
+TL	a	circsim	1	-	Main	Constructed Product Result analysis	2726680	0.669
+TL	a	circsim	1	-	Main	Worker Wrapper binds	867696	0.269
+TL	a	circsim	1	-	Main	Simplifier	53763960	21.044
+TL	a	circsim	1	-	Main	Exitification transformation	5096	0.009
+TL	a	circsim	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	9247016	3.791
+TL	a	circsim	1	-	Main	Common sub-expression	5224	0.009
+TL	a	circsim	1	-	Main	Float inwards	5104	0.002
+TL	a	circsim	1	-	Main	Simplifier	44657216	17.018
+TL	a	circsim	1	-	Main	Demand analysis	7884648	3.489
+TL	a	circsim	1	-	Main	CoreTidy	5257208	1.620
+TL	a	circsim	1	-	Main	LatePlugins	792	0.002
+TL	a	circsim	1	-	Main	CorePrep	3460432	1.012
+TL	a	circsim	1	-	Main	CoreToStg	12850704	6.540
+TL	a	circsim	1	-	Main	CodeGen	168183760	69.157
+TL	a	circsim	1	-	Main	WriteIface	1116200	0.241
+TL	a	circsim	1	-	Main	systool:as	79808	0.254
+TL	a	circsim	1	-	non-module	initializing unit database	2368320	0.217
+TL	a	circsim	1	-	non-module	Chasing dependencies	57256	12.110
+TL	a	circsim	1	-	non-module	systool:cc	145584	0.193
+TL	a	circsim	1	-	non-module	systool:cc	122256	0.213
+TL	a	circsim	1	-	non-module	systool:linker	284288	0.422
+TT	a	circsim	1	as	1	0.010	0.007	0.002
+TT	a	circsim	1	link-cc	2	0.028	0.021	0.006
+TT	a	circsim	1	ld	1	0.239	0.179	0.058
+TB	a	circsim	2	0.72	0.63	0.08	213600
+TL	a	circsim	2	-	Main	systool:unlit	75912	0.160
+TL	a	circsim	2	-	Main	Parser	14079392	4.190
+TL	a	circsim	2	-	Main	ConsistencyCheck	8584	0.007
+TL	a	circsim	2	-	Main	Renamer/typechecker	73155752	68.013
+TL	a	circsim	2	-	Main	Desugar	7736672	4.867
+TL	a	circsim	2	-	Main	Simplifier	95534128	61.007
+TL	a	circsim	2	-	Main	Specialise	7729640	2.712
+TL	a	circsim	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9865744	4.592
+TL	a	circsim	2	-	Main	Simplifier	65148392	25.765
+TL	a	circsim	2	-	Main	Simplifier	61847584	44.495
+TL	a	circsim	2	-	Main	Simplifier	48391736	18.119
+TL	a	circsim	2	-	Main	Float inwards	5104	0.007
+TL	a	circsim	2	-	Main	Called arity analysis	5152	0.003
+TL	a	circsim	2	-	Main	Simplifier	40260176	14.213
+TL	a	circsim	2	-	Main	Demand analysis (including Boxity)	8377152	3.197
+TL	a	circsim	2	-	Main	Constructed Product Result analysis	2726680	0.609
+TL	a	circsim	2	-	Main	Worker Wrapper binds	867696	0.240
+TL	a	circsim	2	-	Main	Simplifier	53763960	20.813
+TL	a	circsim	2	-	Main	Exitification transformation	5096	0.008
+TL	a	circsim	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	9247016	2.521
+TL	a	circsim	2	-	Main	Common sub-expression	5224	0.008
+TL	a	circsim	2	-	Main	Float inwards	5104	0.002
+TL	a	circsim	2	-	Main	Simplifier	44657216	19.098
+TL	a	circsim	2	-	Main	Demand analysis	7884648	3.670
+TL	a	circsim	2	-	Main	CoreTidy	5257208	1.573
+TL	a	circsim	2	-	Main	LatePlugins	792	0.003
+TL	a	circsim	2	-	Main	CorePrep	3460432	0.948
+TL	a	circsim	2	-	Main	CoreToStg	12850704	7.482
+TL	a	circsim	2	-	Main	CodeGen	168183760	68.107
+TL	a	circsim	2	-	Main	WriteIface	1116200	0.156
+TL	a	circsim	2	-	Main	systool:as	79808	0.258
+TL	a	circsim	2	-	non-module	initializing unit database	2368320	0.229
+TL	a	circsim	2	-	non-module	Chasing dependencies	57256	12.104
+TL	a	circsim	2	-	non-module	systool:cc	145584	0.298
+TL	a	circsim	2	-	non-module	systool:cc	122256	0.127
+TL	a	circsim	2	-	non-module	systool:linker	284288	0.511
+TT	a	circsim	2	as	1	0.011	0.008	0.002
+TT	a	circsim	2	link-cc	2	0.030	0.023	0.007
+TT	a	circsim	2	ld	1	0.236	0.193	0.041
+TB	a	circsim	3	0.73	0.62	0.10	212280
+TL	a	circsim	3	-	Main	systool:unlit	75912	0.166
+TL	a	circsim	3	-	Main	Parser	14079392	4.239
+TL	a	circsim	3	-	Main	ConsistencyCheck	8584	0.009
+TL	a	circsim	3	-	Main	Renamer/typechecker	73155744	68.119
+TL	a	circsim	3	-	Main	Desugar	7736672	4.902
+TL	a	circsim	3	-	Main	Simplifier	95534128	62.153
+TL	a	circsim	3	-	Main	Specialise	7729640	2.710
+TL	a	circsim	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9865744	5.139
+TL	a	circsim	3	-	Main	Simplifier	65148392	28.681
+TL	a	circsim	3	-	Main	Simplifier	61847584	43.737
+TL	a	circsim	3	-	Main	Simplifier	48391736	19.115
+TL	a	circsim	3	-	Main	Float inwards	5104	0.007
+TL	a	circsim	3	-	Main	Called arity analysis	5152	0.003
+TL	a	circsim	3	-	Main	Simplifier	40260176	14.161
+TL	a	circsim	3	-	Main	Demand analysis (including Boxity)	8377152	2.278
+TL	a	circsim	3	-	Main	Constructed Product Result analysis	2726680	0.682
+TL	a	circsim	3	-	Main	Worker Wrapper binds	867696	0.258
+TL	a	circsim	3	-	Main	Simplifier	53763960	21.051
+TL	a	circsim	3	-	Main	Exitification transformation	5096	0.023
+TL	a	circsim	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	9247016	3.742
+TL	a	circsim	3	-	Main	Common sub-expression	5224	0.007
+TL	a	circsim	3	-	Main	Float inwards	5104	0.003
+TL	a	circsim	3	-	Main	Simplifier	44657216	17.096
+TL	a	circsim	3	-	Main	Demand analysis	7884648	3.512
+TL	a	circsim	3	-	Main	CoreTidy	5257208	1.599
+TL	a	circsim	3	-	Main	LatePlugins	792	0.002
+TL	a	circsim	3	-	Main	CorePrep	3460432	1.028
+TL	a	circsim	3	-	Main	CoreToStg	12850704	6.243
+TL	a	circsim	3	-	Main	CodeGen	168183760	71.009
+TL	a	circsim	3	-	Main	WriteIface	1116200	0.133
+TL	a	circsim	3	-	Main	systool:as	79808	0.295
+TL	a	circsim	3	-	non-module	initializing unit database	2368320	0.230
+TL	a	circsim	3	-	non-module	Chasing dependencies	57256	11.850
+TL	a	circsim	3	-	non-module	systool:cc	145584	0.243
+TL	a	circsim	3	-	non-module	systool:cc	122256	0.214
+TL	a	circsim	3	-	non-module	systool:linker	284288	0.413
+TT	a	circsim	3	as	1	0.011	0.008	0.002
+TT	a	circsim	3	link-cc	2	0.030	0.019	0.010
+TT	a	circsim	3	ld	1	0.235	0.186	0.048

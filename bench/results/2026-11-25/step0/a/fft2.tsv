@@ -1,0 +1,417 @@
+I	a	fft2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fft2	hc_version	9.14.1
+I	a	fft2	hc_opts	-O1
+I	a	fft2	prog_hc_opts	-hide-all-packages -package base
+I	a	fft2	shape	ghc
+I	a	fft2	rts_way	-
+I	a	fft2	build_runs	3
+I	a	fft2	jobs	-
+I	a	fft2	build_affinity	0-3
+I	a	fft2	step0	yes
+I	a	fft2	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	fft2	date	2026-11-26T06:35:19Z
+I	a	fft2	git	3479ab1
+I	a	fft2	host	x86_64, 4 cpus
+I	a	fft2	cpus_all	24
+TB	a	fft2	1	0.57	0.46	0.10	188620
+TL	a	fft2	1	-	Complex_Vectors	systool:unlit	70336	0.070
+TL	a	fft2	1	-	Complex_Vectors	Parser	666888	0.241
+TL	a	fft2	1	-	Complex_Vectors	ConsistencyCheck	7096	0.007
+TL	a	fft2	1	-	Complex_Vectors	Renamer/typechecker	24864408	24.848
+TL	a	fft2	1	-	Complex_Vectors	Desugar	228968	0.187
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	6330800	2.991
+TL	a	fft2	1	-	Complex_Vectors	Specialise	539384	0.134
+TL	a	fft2	1	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	404288	0.183
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	2096352	0.900
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	1634560	0.500
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	3292616	1.228
+TL	a	fft2	1	-	Complex_Vectors	Float inwards	5104	0.003
+TL	a	fft2	1	-	Complex_Vectors	Called arity analysis	5152	0.003
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	1444128	0.507
+TL	a	fft2	1	-	Complex_Vectors	Demand analysis (including Boxity)	355688	0.278
+TL	a	fft2	1	-	Complex_Vectors	Constructed Product Result analysis	120600	0.048
+TL	a	fft2	1	-	Complex_Vectors	Worker Wrapper binds	92976	0.047
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	2487112	0.878
+TL	a	fft2	1	-	Complex_Vectors	Exitification transformation	5096	0.003
+TL	a	fft2	1	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	536328	0.212
+TL	a	fft2	1	-	Complex_Vectors	Common sub-expression	5224	0.003
+TL	a	fft2	1	-	Complex_Vectors	Float inwards	5104	0.002
+TL	a	fft2	1	-	Complex_Vectors	Simplifier	1713744	0.834
+TL	a	fft2	1	-	Complex_Vectors	Demand analysis	373784	0.151
+TL	a	fft2	1	-	Complex_Vectors	CoreTidy	258816	0.130
+TL	a	fft2	1	-	Complex_Vectors	LatePlugins	792	0.002
+TL	a	fft2	1	-	Complex_Vectors	CorePrep	189760	0.090
+TL	a	fft2	1	-	Complex_Vectors	CoreToStg	684320	0.280
+TL	a	fft2	1	-	Complex_Vectors	CodeGen	10634080	5.991
+TL	a	fft2	1	-	Complex_Vectors	WriteIface	1115752	0.108
+TL	a	fft2	1	-	Complex_Vectors	systool:as	80288	0.190
+TL	a	fft2	1	-	Fourier	systool:unlit	69880	0.062
+TL	a	fft2	1	-	Fourier	Parser	3015440	1.501
+TL	a	fft2	1	-	Fourier	ConsistencyCheck	9688	0.008
+TL	a	fft2	1	-	Fourier	Renamer/typechecker	9809232	19.929
+TL	a	fft2	1	-	Fourier	Desugar	1894584	0.728
+TL	a	fft2	1	-	Fourier	Simplifier	21809808	7.226
+TL	a	fft2	1	-	Fourier	Specialise	2771096	0.651
+TL	a	fft2	1	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2798128	0.831
+TL	a	fft2	1	-	Fourier	Simplifier	17562312	6.165
+TL	a	fft2	1	-	Fourier	Simplifier	19711000	6.260
+TL	a	fft2	1	-	Fourier	Simplifier	14760072	5.411
+TL	a	fft2	1	-	Fourier	Float inwards	5104	0.004
+TL	a	fft2	1	-	Fourier	Called arity analysis	5152	0.006
+TL	a	fft2	1	-	Fourier	Simplifier	11098856	3.563
+TL	a	fft2	1	-	Fourier	Demand analysis (including Boxity)	3144544	0.906
+TL	a	fft2	1	-	Fourier	Constructed Product Result analysis	1046256	0.254
+TL	a	fft2	1	-	Fourier	Worker Wrapper binds	354112	0.111
+TL	a	fft2	1	-	Fourier	Simplifier	14053064	5.622
+TL	a	fft2	1	-	Fourier	Exitification transformation	5096	0.015
+TL	a	fft2	1	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3096496	0.924
+TL	a	fft2	1	-	Fourier	Common sub-expression	5224	0.003
+TL	a	fft2	1	-	Fourier	Float inwards	5104	0.002
+TL	a	fft2	1	-	Fourier	Simplifier	14606632	5.215
+TL	a	fft2	1	-	Fourier	Demand analysis	2523008	1.182
+TL	a	fft2	1	-	Fourier	CoreTidy	1410320	0.523
+TL	a	fft2	1	-	Fourier	LatePlugins	784	0.002
+TL	a	fft2	1	-	Fourier	CorePrep	1289840	0.368
+TL	a	fft2	1	-	Fourier	CoreToStg	4916144	2.619
+TL	a	fft2	1	-	Fourier	CodeGen	72116032	30.039
+TL	a	fft2	1	-	Fourier	WriteIface	1115528	0.112
+TL	a	fft2	1	-	Fourier	systool:as	77520	0.197
+TL	a	fft2	1	-	Main	systool:unlit	75920	0.190
+TL	a	fft2	1	-	Main	Parser	1120016	0.399
+TL	a	fft2	1	-	Main	ConsistencyCheck	14712	0.013
+TL	a	fft2	1	-	Main	Renamer/typechecker	9798112	5.497
+TL	a	fft2	1	-	Main	Desugar	642624	0.269
+TL	a	fft2	1	-	Main	Simplifier	26455104	13.473
+TL	a	fft2	1	-	Main	Specialise	417336	0.153
+TL	a	fft2	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	678176	1.266
+TL	a	fft2	1	-	Main	Simplifier	6246216	2.917
+TL	a	fft2	1	-	Main	Simplifier	3413008	1.437
+TL	a	fft2	1	-	Main	Simplifier	3680696	1.437
+TL	a	fft2	1	-	Main	Float inwards	5104	0.003
+TL	a	fft2	1	-	Main	Called arity analysis	5152	0.002
+TL	a	fft2	1	-	Main	Simplifier	2877160	1.003
+TL	a	fft2	1	-	Main	Demand analysis (including Boxity)	668640	0.430
+TL	a	fft2	1	-	Main	Constructed Product Result analysis	250160	0.087
+TL	a	fft2	1	-	Main	Worker Wrapper binds	102072	0.055
+TL	a	fft2	1	-	Main	Simplifier	3684208	1.539
+TL	a	fft2	1	-	Main	Exitification transformation	5096	0.004
+TL	a	fft2	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873512	0.315
+TL	a	fft2	1	-	Main	Common sub-expression	5224	0.003
+TL	a	fft2	1	-	Main	Float inwards	5104	0.001
+TL	a	fft2	1	-	Main	Simplifier	2824704	1.166
+TL	a	fft2	1	-	Main	Demand analysis	591776	0.229
+TL	a	fft2	1	-	Main	CoreTidy	421128	0.183
+TL	a	fft2	1	-	Main	LatePlugins	784	0.002
+TL	a	fft2	1	-	Main	CorePrep	338016	0.146
+TL	a	fft2	1	-	Main	CoreToStg	1111304	0.431
+TL	a	fft2	1	-	Main	CodeGen	16585376	7.883
+TL	a	fft2	1	-	Main	WriteIface	1115440	0.137
+TL	a	fft2	1	-	Main	systool:as	77320	0.201
+TL	a	fft2	1	-	NofibUtils	systool:hs-cpp	136384	0.128
+TL	a	fft2	1	-	NofibUtils	Parser	1032712	0.334
+TL	a	fft2	1	-	NofibUtils	ConsistencyCheck	8584	0.017
+TL	a	fft2	1	-	NofibUtils	Renamer/typechecker	1359488	1.656
+TL	a	fft2	1	-	NofibUtils	Desugar	216624	0.143
+TL	a	fft2	1	-	NofibUtils	Simplifier	1483296	0.715
+TL	a	fft2	1	-	NofibUtils	Specialise	89848	0.043
+TL	a	fft2	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61752	0.058
+TL	a	fft2	1	-	NofibUtils	Simplifier	287880	0.105
+TL	a	fft2	1	-	NofibUtils	Simplifier	282536	0.075
+TL	a	fft2	1	-	NofibUtils	Simplifier	833424	0.261
+TL	a	fft2	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	fft2	1	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fft2	1	-	NofibUtils	Simplifier	305360	0.133
+TL	a	fft2	1	-	NofibUtils	Demand analysis (including Boxity)	90680	0.089
+TL	a	fft2	1	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	fft2	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	fft2	1	-	NofibUtils	Simplifier	557256	1.050
+TL	a	fft2	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fft2	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73880	0.054
+TL	a	fft2	1	-	NofibUtils	Common sub-expression	5224	0.008
+TL	a	fft2	1	-	NofibUtils	Float inwards	5104	0.004
+TL	a	fft2	1	-	NofibUtils	Simplifier	274328	0.139
+TL	a	fft2	1	-	NofibUtils	Demand analysis	83264	0.058
+TL	a	fft2	1	-	NofibUtils	CoreTidy	65448	0.055
+TL	a	fft2	1	-	NofibUtils	LatePlugins	784	0.001
+TL	a	fft2	1	-	NofibUtils	CorePrep	38616	0.047
+TL	a	fft2	1	-	NofibUtils	CoreToStg	126064	0.119
+TL	a	fft2	1	-	NofibUtils	CodeGen	2012920	1.346
+TL	a	fft2	1	-	NofibUtils	WriteIface	1115592	0.079
+TL	a	fft2	1	-	NofibUtils	systool:as	77696	0.146
+TL	a	fft2	1	-	non-module	initializing unit database	2368328	0.214
+TL	a	fft2	1	-	non-module	Chasing dependencies	4566184	14.404
+TL	a	fft2	1	-	non-module	systool:cc	145984	0.324
+TL	a	fft2	1	-	non-module	systool:cc	122656	0.143
+TL	a	fft2	1	-	non-module	systool:linker	309424	0.538
+TT	a	fft2	1	cpp	1	0.003	0.003	0.000
+TT	a	fft2	1	as	4	0.015	0.008	0.006
+TT	a	fft2	1	link-cc	2	0.029	0.020	0.008
+TT	a	fft2	1	ld	1	0.247	0.190	0.055
+TB	a	fft2	2	0.57	0.45	0.11	188652
+TL	a	fft2	2	-	Complex_Vectors	systool:unlit	70336	0.072
+TL	a	fft2	2	-	Complex_Vectors	Parser	666888	0.253
+TL	a	fft2	2	-	Complex_Vectors	ConsistencyCheck	7096	0.007
+TL	a	fft2	2	-	Complex_Vectors	Renamer/typechecker	24864488	23.310
+TL	a	fft2	2	-	Complex_Vectors	Desugar	228968	0.182
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	6330800	2.880
+TL	a	fft2	2	-	Complex_Vectors	Specialise	539384	0.131
+TL	a	fft2	2	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	404288	0.182
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	2096352	0.875
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	1634560	0.508
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	3292616	1.212
+TL	a	fft2	2	-	Complex_Vectors	Float inwards	5104	0.004
+TL	a	fft2	2	-	Complex_Vectors	Called arity analysis	5152	0.002
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	1444128	0.507
+TL	a	fft2	2	-	Complex_Vectors	Demand analysis (including Boxity)	355688	0.267
+TL	a	fft2	2	-	Complex_Vectors	Constructed Product Result analysis	120600	0.047
+TL	a	fft2	2	-	Complex_Vectors	Worker Wrapper binds	92976	0.048
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	2487112	0.869
+TL	a	fft2	2	-	Complex_Vectors	Exitification transformation	5096	0.003
+TL	a	fft2	2	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	536328	0.202
+TL	a	fft2	2	-	Complex_Vectors	Common sub-expression	5224	0.003
+TL	a	fft2	2	-	Complex_Vectors	Float inwards	5104	0.001
+TL	a	fft2	2	-	Complex_Vectors	Simplifier	1713744	0.820
+TL	a	fft2	2	-	Complex_Vectors	Demand analysis	373784	0.144
+TL	a	fft2	2	-	Complex_Vectors	CoreTidy	258816	0.129
+TL	a	fft2	2	-	Complex_Vectors	LatePlugins	792	0.002
+TL	a	fft2	2	-	Complex_Vectors	CorePrep	189760	0.088
+TL	a	fft2	2	-	Complex_Vectors	CoreToStg	684320	0.278
+TL	a	fft2	2	-	Complex_Vectors	CodeGen	10634080	5.768
+TL	a	fft2	2	-	Complex_Vectors	WriteIface	1115752	0.096
+TL	a	fft2	2	-	Complex_Vectors	systool:as	80288	0.156
+TL	a	fft2	2	-	Fourier	systool:unlit	69880	0.067
+TL	a	fft2	2	-	Fourier	Parser	3015440	1.167
+TL	a	fft2	2	-	Fourier	ConsistencyCheck	9688	0.009
+TL	a	fft2	2	-	Fourier	Renamer/typechecker	9809232	19.851
+TL	a	fft2	2	-	Fourier	Desugar	1894584	0.720
+TL	a	fft2	2	-	Fourier	Simplifier	21809808	7.226
+TL	a	fft2	2	-	Fourier	Specialise	2771096	1.029
+TL	a	fft2	2	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2798128	0.838
+TL	a	fft2	2	-	Fourier	Simplifier	17562312	5.984
+TL	a	fft2	2	-	Fourier	Simplifier	19711000	6.150
+TL	a	fft2	2	-	Fourier	Simplifier	14760072	5.403
+TL	a	fft2	2	-	Fourier	Float inwards	5104	0.004
+TL	a	fft2	2	-	Fourier	Called arity analysis	5152	0.002
+TL	a	fft2	2	-	Fourier	Simplifier	11098856	3.631
+TL	a	fft2	2	-	Fourier	Demand analysis (including Boxity)	3144544	0.896
+TL	a	fft2	2	-	Fourier	Constructed Product Result analysis	1046256	0.260
+TL	a	fft2	2	-	Fourier	Worker Wrapper binds	354112	0.120
+TL	a	fft2	2	-	Fourier	Simplifier	14053064	5.727
+TL	a	fft2	2	-	Fourier	Exitification transformation	5096	0.017
+TL	a	fft2	2	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3096496	0.928
+TL	a	fft2	2	-	Fourier	Common sub-expression	5224	0.003
+TL	a	fft2	2	-	Fourier	Float inwards	5104	0.002
+TL	a	fft2	2	-	Fourier	Simplifier	14606632	5.265
+TL	a	fft2	2	-	Fourier	Demand analysis	2523008	1.206
+TL	a	fft2	2	-	Fourier	CoreTidy	1410320	0.526
+TL	a	fft2	2	-	Fourier	LatePlugins	784	0.002
+TL	a	fft2	2	-	Fourier	CorePrep	1289840	0.366
+TL	a	fft2	2	-	Fourier	CoreToStg	4916144	1.345
+TL	a	fft2	2	-	Fourier	CodeGen	72116032	31.269
+TL	a	fft2	2	-	Fourier	WriteIface	1115528	0.140
+TL	a	fft2	2	-	Fourier	systool:as	77520	0.175
+TL	a	fft2	2	-	Main	systool:unlit	75920	0.182
+TL	a	fft2	2	-	Main	Parser	1120016	0.760
+TL	a	fft2	2	-	Main	ConsistencyCheck	14712	0.013
+TL	a	fft2	2	-	Main	Renamer/typechecker	9796368	5.770
+TL	a	fft2	2	-	Main	Desugar	642624	0.269
+TL	a	fft2	2	-	Main	Simplifier	26455104	13.198
+TL	a	fft2	2	-	Main	Specialise	417336	0.156
+TL	a	fft2	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	678176	0.260
+TL	a	fft2	2	-	Main	Simplifier	6246216	4.037
+TL	a	fft2	2	-	Main	Simplifier	3413008	1.419
+TL	a	fft2	2	-	Main	Simplifier	3680696	1.464
+TL	a	fft2	2	-	Main	Float inwards	5104	0.004
+TL	a	fft2	2	-	Main	Called arity analysis	5152	0.003
+TL	a	fft2	2	-	Main	Simplifier	2877160	1.014
+TL	a	fft2	2	-	Main	Demand analysis (including Boxity)	668640	0.448
+TL	a	fft2	2	-	Main	Constructed Product Result analysis	250160	0.090
+TL	a	fft2	2	-	Main	Worker Wrapper binds	102072	0.050
+TL	a	fft2	2	-	Main	Simplifier	3684208	1.526
+TL	a	fft2	2	-	Main	Exitification transformation	5096	0.004
+TL	a	fft2	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873512	0.317
+TL	a	fft2	2	-	Main	Common sub-expression	5224	0.003
+TL	a	fft2	2	-	Main	Float inwards	5104	0.001
+TL	a	fft2	2	-	Main	Simplifier	2824704	1.007
+TL	a	fft2	2	-	Main	Demand analysis	591776	0.337
+TL	a	fft2	2	-	Main	CoreTidy	421128	0.192
+TL	a	fft2	2	-	Main	LatePlugins	784	0.002
+TL	a	fft2	2	-	Main	CorePrep	338016	0.147
+TL	a	fft2	2	-	Main	CoreToStg	1111304	0.435
+TL	a	fft2	2	-	Main	CodeGen	16585376	7.917
+TL	a	fft2	2	-	Main	WriteIface	1115440	0.123
+TL	a	fft2	2	-	Main	systool:as	77320	0.196
+TL	a	fft2	2	-	NofibUtils	systool:hs-cpp	136384	0.131
+TL	a	fft2	2	-	NofibUtils	Parser	1032712	0.338
+TL	a	fft2	2	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	fft2	2	-	NofibUtils	Renamer/typechecker	1359440	1.152
+TL	a	fft2	2	-	NofibUtils	Desugar	216624	0.140
+TL	a	fft2	2	-	NofibUtils	Simplifier	1483296	0.731
+TL	a	fft2	2	-	NofibUtils	Specialise	89848	0.047
+TL	a	fft2	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61752	0.059
+TL	a	fft2	2	-	NofibUtils	Simplifier	287880	0.107
+TL	a	fft2	2	-	NofibUtils	Simplifier	282536	0.075
+TL	a	fft2	2	-	NofibUtils	Simplifier	833424	0.258
+TL	a	fft2	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	fft2	2	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fft2	2	-	NofibUtils	Simplifier	305360	0.134
+TL	a	fft2	2	-	NofibUtils	Demand analysis (including Boxity)	90680	0.089
+TL	a	fft2	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	fft2	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	fft2	2	-	NofibUtils	Simplifier	557256	0.235
+TL	a	fft2	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fft2	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73880	0.808
+TL	a	fft2	2	-	NofibUtils	Common sub-expression	5224	0.004
+TL	a	fft2	2	-	NofibUtils	Float inwards	5104	0.002
+TL	a	fft2	2	-	NofibUtils	Simplifier	274328	0.147
+TL	a	fft2	2	-	NofibUtils	Demand analysis	83264	0.057
+TL	a	fft2	2	-	NofibUtils	CoreTidy	65448	0.057
+TL	a	fft2	2	-	NofibUtils	LatePlugins	784	0.001
+TL	a	fft2	2	-	NofibUtils	CorePrep	38616	0.046
+TL	a	fft2	2	-	NofibUtils	CoreToStg	126064	0.116
+TL	a	fft2	2	-	NofibUtils	CodeGen	2012920	1.341
+TL	a	fft2	2	-	NofibUtils	WriteIface	1115592	0.082
+TL	a	fft2	2	-	NofibUtils	systool:as	77696	0.203
+TL	a	fft2	2	-	non-module	initializing unit database	2368328	0.214
+TL	a	fft2	2	-	non-module	Chasing dependencies	4566232	14.299
+TL	a	fft2	2	-	non-module	systool:cc	145984	0.187
+TL	a	fft2	2	-	non-module	systool:cc	122656	0.119
+TL	a	fft2	2	-	non-module	systool:linker	309424	0.924
+TT	a	fft2	2	cpp	1	0.003	0.002	0.001
+TT	a	fft2	2	as	4	0.017	0.009	0.006
+TT	a	fft2	2	link-cc	2	0.029	0.016	0.012
+TT	a	fft2	2	ld	1	0.252	0.189	0.061
+TB	a	fft2	3	0.57	0.46	0.10	189140
+TL	a	fft2	3	-	Complex_Vectors	systool:unlit	70336	0.081
+TL	a	fft2	3	-	Complex_Vectors	Parser	666888	0.248
+TL	a	fft2	3	-	Complex_Vectors	ConsistencyCheck	7096	0.007
+TL	a	fft2	3	-	Complex_Vectors	Renamer/typechecker	24862672	23.139
+TL	a	fft2	3	-	Complex_Vectors	Desugar	228968	0.186
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	6330800	2.921
+TL	a	fft2	3	-	Complex_Vectors	Specialise	539384	0.130
+TL	a	fft2	3	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	404288	0.187
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	2096352	0.873
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	1634560	0.504
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	3292616	1.211
+TL	a	fft2	3	-	Complex_Vectors	Float inwards	5104	0.003
+TL	a	fft2	3	-	Complex_Vectors	Called arity analysis	5152	0.002
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	1444128	0.508
+TL	a	fft2	3	-	Complex_Vectors	Demand analysis (including Boxity)	355688	0.266
+TL	a	fft2	3	-	Complex_Vectors	Constructed Product Result analysis	120600	0.047
+TL	a	fft2	3	-	Complex_Vectors	Worker Wrapper binds	92976	0.047
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	2487112	0.868
+TL	a	fft2	3	-	Complex_Vectors	Exitification transformation	5096	0.003
+TL	a	fft2	3	-	Complex_Vectors	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	536328	0.202
+TL	a	fft2	3	-	Complex_Vectors	Common sub-expression	5224	0.003
+TL	a	fft2	3	-	Complex_Vectors	Float inwards	5104	0.004
+TL	a	fft2	3	-	Complex_Vectors	Simplifier	1713744	0.814
+TL	a	fft2	3	-	Complex_Vectors	Demand analysis	373784	0.147
+TL	a	fft2	3	-	Complex_Vectors	CoreTidy	258816	0.130
+TL	a	fft2	3	-	Complex_Vectors	LatePlugins	792	0.002
+TL	a	fft2	3	-	Complex_Vectors	CorePrep	189760	0.089
+TL	a	fft2	3	-	Complex_Vectors	CoreToStg	684320	0.278
+TL	a	fft2	3	-	Complex_Vectors	CodeGen	10634080	5.767
+TL	a	fft2	3	-	Complex_Vectors	WriteIface	1115752	0.098
+TL	a	fft2	3	-	Complex_Vectors	systool:as	80288	0.155
+TL	a	fft2	3	-	Fourier	systool:unlit	69880	0.060
+TL	a	fft2	3	-	Fourier	Parser	3015440	1.176
+TL	a	fft2	3	-	Fourier	ConsistencyCheck	9688	0.009
+TL	a	fft2	3	-	Fourier	Renamer/typechecker	9807400	19.911
+TL	a	fft2	3	-	Fourier	Desugar	1894584	0.722
+TL	a	fft2	3	-	Fourier	Simplifier	21809808	7.207
+TL	a	fft2	3	-	Fourier	Specialise	2771096	0.655
+TL	a	fft2	3	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2798128	0.823
+TL	a	fft2	3	-	Fourier	Simplifier	17562312	5.979
+TL	a	fft2	3	-	Fourier	Simplifier	19711000	6.204
+TL	a	fft2	3	-	Fourier	Simplifier	14760072	5.465
+TL	a	fft2	3	-	Fourier	Float inwards	5104	0.004
+TL	a	fft2	3	-	Fourier	Called arity analysis	5152	0.008
+TL	a	fft2	3	-	Fourier	Simplifier	11098856	3.597
+TL	a	fft2	3	-	Fourier	Demand analysis (including Boxity)	3144544	0.899
+TL	a	fft2	3	-	Fourier	Constructed Product Result analysis	1046256	0.256
+TL	a	fft2	3	-	Fourier	Worker Wrapper binds	354112	0.111
+TL	a	fft2	3	-	Fourier	Simplifier	14053064	5.684
+TL	a	fft2	3	-	Fourier	Exitification transformation	5096	0.014
+TL	a	fft2	3	-	Fourier	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3096496	0.921
+TL	a	fft2	3	-	Fourier	Common sub-expression	5224	0.003
+TL	a	fft2	3	-	Fourier	Float inwards	5104	0.002
+TL	a	fft2	3	-	Fourier	Simplifier	14606632	5.286
+TL	a	fft2	3	-	Fourier	Demand analysis	2523008	1.231
+TL	a	fft2	3	-	Fourier	CoreTidy	1410320	0.530
+TL	a	fft2	3	-	Fourier	LatePlugins	784	0.002
+TL	a	fft2	3	-	Fourier	CorePrep	1289840	0.366
+TL	a	fft2	3	-	Fourier	CoreToStg	4916144	2.733
+TL	a	fft2	3	-	Fourier	CodeGen	72116032	30.285
+TL	a	fft2	3	-	Fourier	WriteIface	1115528	0.138
+TL	a	fft2	3	-	Fourier	systool:as	77520	0.171
+TL	a	fft2	3	-	Main	systool:unlit	75920	0.183
+TL	a	fft2	3	-	Main	Parser	1120016	0.408
+TL	a	fft2	3	-	Main	ConsistencyCheck	14712	0.013
+TL	a	fft2	3	-	Main	Renamer/typechecker	9796472	5.347
+TL	a	fft2	3	-	Main	Desugar	642624	0.263
+TL	a	fft2	3	-	Main	Simplifier	26455104	13.539
+TL	a	fft2	3	-	Main	Specialise	417336	0.157
+TL	a	fft2	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	678176	1.250
+TL	a	fft2	3	-	Main	Simplifier	6246216	2.931
+TL	a	fft2	3	-	Main	Simplifier	3413008	1.430
+TL	a	fft2	3	-	Main	Simplifier	3680696	1.396
+TL	a	fft2	3	-	Main	Float inwards	5104	0.004
+TL	a	fft2	3	-	Main	Called arity analysis	5152	0.003
+TL	a	fft2	3	-	Main	Simplifier	2877160	1.018
+TL	a	fft2	3	-	Main	Demand analysis (including Boxity)	668640	0.415
+TL	a	fft2	3	-	Main	Constructed Product Result analysis	250160	0.089
+TL	a	fft2	3	-	Main	Worker Wrapper binds	102072	0.048
+TL	a	fft2	3	-	Main	Simplifier	3684208	1.540
+TL	a	fft2	3	-	Main	Exitification transformation	5096	0.004
+TL	a	fft2	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873512	0.319
+TL	a	fft2	3	-	Main	Common sub-expression	5224	0.003
+TL	a	fft2	3	-	Main	Float inwards	5104	0.002
+TL	a	fft2	3	-	Main	Simplifier	2824704	1.194
+TL	a	fft2	3	-	Main	Demand analysis	591776	0.236
+TL	a	fft2	3	-	Main	CoreTidy	421128	0.185
+TL	a	fft2	3	-	Main	LatePlugins	784	0.001
+TL	a	fft2	3	-	Main	CorePrep	338016	0.148
+TL	a	fft2	3	-	Main	CoreToStg	1111304	0.438
+TL	a	fft2	3	-	Main	CodeGen	16585376	8.078
+TL	a	fft2	3	-	Main	WriteIface	1115440	0.133
+TL	a	fft2	3	-	Main	systool:as	77320	0.189
+TL	a	fft2	3	-	NofibUtils	systool:hs-cpp	136384	0.113
+TL	a	fft2	3	-	NofibUtils	Parser	1032712	0.334
+TL	a	fft2	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	fft2	3	-	NofibUtils	Renamer/typechecker	1359288	1.159
+TL	a	fft2	3	-	NofibUtils	Desugar	216624	0.142
+TL	a	fft2	3	-	NofibUtils	Simplifier	1483296	0.731
+TL	a	fft2	3	-	NofibUtils	Specialise	89848	0.045
+TL	a	fft2	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61752	0.059
+TL	a	fft2	3	-	NofibUtils	Simplifier	287880	0.111
+TL	a	fft2	3	-	NofibUtils	Simplifier	282536	0.077
+TL	a	fft2	3	-	NofibUtils	Simplifier	833424	0.256
+TL	a	fft2	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	fft2	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fft2	3	-	NofibUtils	Simplifier	305360	0.134
+TL	a	fft2	3	-	NofibUtils	Demand analysis (including Boxity)	90680	0.088
+TL	a	fft2	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	fft2	3	-	NofibUtils	Worker Wrapper binds	18096	0.020
+TL	a	fft2	3	-	NofibUtils	Simplifier	557256	0.249
+TL	a	fft2	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fft2	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73880	0.052
+TL	a	fft2	3	-	NofibUtils	Common sub-expression	5224	0.004
+TL	a	fft2	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	fft2	3	-	NofibUtils	Simplifier	274328	0.133
+TL	a	fft2	3	-	NofibUtils	Demand analysis	83264	0.056
+TL	a	fft2	3	-	NofibUtils	CoreTidy	65448	0.056
+TL	a	fft2	3	-	NofibUtils	LatePlugins	784	0.001
+TL	a	fft2	3	-	NofibUtils	CorePrep	38616	0.046
+TL	a	fft2	3	-	NofibUtils	CoreToStg	126064	0.117
+TL	a	fft2	3	-	NofibUtils	CodeGen	2012920	1.360
+TL	a	fft2	3	-	NofibUtils	WriteIface	1115592	0.082
+TL	a	fft2	3	-	NofibUtils	systool:as	77696	0.151
+TL	a	fft2	3	-	non-module	initializing unit database	2368328	0.211
+TL	a	fft2	3	-	non-module	Chasing dependencies	4566328	14.135
+TL	a	fft2	3	-	non-module	systool:cc	145984	0.173
+TL	a	fft2	3	-	non-module	systool:cc	122656	0.123
+TL	a	fft2	3	-	non-module	systool:linker	309424	0.502
+TT	a	fft2	3	cpp	1	0.003	0.001	0.002
+TT	a	fft2	3	as	4	0.016	0.010	0.005
+TT	a	fft2	3	link-cc	2	0.030	0.023	0.007
+TT	a	fft2	3	ld	1	0.251	0.191	0.059

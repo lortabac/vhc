@@ -1,0 +1,234 @@
+I	c	t9233	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t9233	hc_version	9.14.1
+I	c	t9233	hc_opts	-O1
+I	c	t9233	prog_hc_opts	-O2 -fno-spec-constr -hide-all-packages -package base
+I	c	t9233	shape	compile-only
+I	c	t9233	root	T9233.hs
+I	c	t9233	gen	no
+I	c	t9233	inputs_sha256	5bac99ffca50fa42f49eaeb1cbda8f72bb4782c3c8977db96478bdc56263b4c6
+I	c	t9233	rts_way	-
+I	c	t9233	build_runs	3
+I	c	t9233	jobs	-
+I	c	t9233	build_affinity	0-3
+I	c	t9233	step0	yes
+I	c	t9233	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t9233	date	2026-11-26T07:34:20Z
+I	c	t9233	git	3479ab1
+I	c	t9233	host	x86_64, 4 cpus
+I	c	t9233	cpus_all	24
+TB	c	t9233	1	0.35	0.31	0.04	205964
+TL	c	t9233	1	-	T9233	Parser	291920	0.224
+TL	c	t9233	1	-	T9233	ConsistencyCheck	7872	0.007
+TL	c	t9233	1	-	T9233	Renamer/typechecker	7513304	3.763
+TL	c	t9233	1	-	T9233	Desugar	410312	0.187
+TL	c	t9233	1	-	T9233	Simplifier	4709640	1.772
+TL	c	t9233	1	-	T9233	Specialise	666304	0.220
+TL	c	t9233	1	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1288000	0.277
+TL	c	t9233	1	-	T9233	Simplifier	2923288	14.748
+TL	c	t9233	1	-	T9233	Simplifier	3024736	0.670
+TL	c	t9233	1	-	T9233	Simplifier	1228352	0.247
+TL	c	t9233	1	-	T9233	Float inwards	5104	0.003
+TL	c	t9233	1	-	T9233	Called arity analysis	5152	0.003
+TL	c	t9233	1	-	T9233	Simplifier	2923056	0.830
+TL	c	t9233	1	-	T9233	Demand analysis (including Boxity)	1437432	0.266
+TL	c	t9233	1	-	T9233	Constructed Product Result analysis	110384	0.034
+TL	c	t9233	1	-	T9233	Worker Wrapper binds	38688	0.031
+TL	c	t9233	1	-	T9233	Simplifier	2527504	0.483
+TL	c	t9233	1	-	T9233	Exitification transformation	5096	0.003
+TL	c	t9233	1	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	934896	0.200
+TL	c	t9233	1	-	T9233	Common sub-expression	5224	0.003
+TL	c	t9233	1	-	T9233	Float inwards	5104	0.001
+TL	c	t9233	1	-	T9233	Simplifier	2100896	0.461
+TL	c	t9233	1	-	T9233	Liberate case	5112	0.002
+TL	c	t9233	1	-	T9233	Simplifier	1485288	0.280
+TL	c	t9233	1	-	T9233	Common sub-expression	5224	0.002
+TL	c	t9233	1	-	T9233	Simplifier	1768872	0.324
+TL	c	t9233	1	-	T9233	Demand analysis	1571112	0.428
+TL	c	t9233	1	-	T9233	CoreTidy	990568	0.276
+TL	c	t9233	1	-	T9233	LatePlugins	792	0.002
+TL	c	t9233	1	-	T9233	CorePrep	308416	0.090
+TL	c	t9233	1	-	T9233	CoreToStg	1142336	0.304
+TL	c	t9233	1	-	T9233	CodeGen	10085152	3.711
+TL	c	t9233	1	-	T9233	WriteIface	1115720	0.093
+TL	c	t9233	1	-	T9233	systool:as	77432	0.225
+TL	c	t9233	1	-	T9233a	Parser	2602896	0.421
+TL	c	t9233	1	-	T9233a	ConsistencyCheck	4600	0.004
+TL	c	t9233	1	-	T9233a	Renamer/typechecker	32604504	22.291
+TL	c	t9233	1	-	T9233a	Desugar	3294416	1.046
+TL	c	t9233	1	-	T9233a	Simplifier	46322112	24.584
+TL	c	t9233	1	-	T9233a	Specialise	7078464	2.141
+TL	c	t9233	1	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6064352	1.332
+TL	c	t9233	1	-	T9233a	Simplifier	43143160	28.176
+TL	c	t9233	1	-	T9233a	Simplifier	37073288	7.060
+TL	c	t9233	1	-	T9233a	Simplifier	18457904	16.922
+TL	c	t9233	1	-	T9233a	Float inwards	5104	0.007
+TL	c	t9233	1	-	T9233a	Called arity analysis	5152	0.003
+TL	c	t9233	1	-	T9233a	Simplifier	19889840	4.187
+TL	c	t9233	1	-	T9233a	Demand analysis (including Boxity)	11815296	4.101
+TL	c	t9233	1	-	T9233a	Constructed Product Result analysis	2659016	0.848
+TL	c	t9233	1	-	T9233a	Worker Wrapper binds	149416	0.069
+TL	c	t9233	1	-	T9233a	Simplifier	40164496	21.400
+TL	c	t9233	1	-	T9233a	Exitification transformation	5096	0.007
+TL	c	t9233	1	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6100672	2.456
+TL	c	t9233	1	-	T9233a	Common sub-expression	5224	0.008
+TL	c	t9233	1	-	T9233a	Float inwards	5104	0.002
+TL	c	t9233	1	-	T9233a	Simplifier	39311584	9.138
+TL	c	t9233	1	-	T9233a	Liberate case	5112	0.006
+TL	c	t9233	1	-	T9233a	Simplifier	18845496	16.599
+TL	c	t9233	1	-	T9233a	Common sub-expression	5224	0.007
+TL	c	t9233	1	-	T9233a	Simplifier	32756880	7.004
+TL	c	t9233	1	-	T9233a	Demand analysis	13252856	3.961
+TL	c	t9233	1	-	T9233a	CoreTidy	30227184	23.402
+TL	c	t9233	1	-	T9233a	LatePlugins	792	0.002
+TL	c	t9233	1	-	T9233a	CorePrep	7961568	5.794
+TL	c	t9233	1	-	T9233a	CoreToStg	37888480	10.336
+TL	c	t9233	1	-	T9233a	CodeGen	96399168	33.412
+TL	c	t9233	1	-	T9233a	WriteIface	1115776	0.140
+TL	c	t9233	1	-	T9233a	systool:as	81040	0.221
+TL	c	t9233	1	-	non-module	initializing unit database	2368320	0.213
+TL	c	t9233	1	-	non-module	Chasing dependencies	273648	0.642
+TT	c	t9233	1	as	2	0.009	0.006	0.003
+TB	c	t9233	2	0.35	0.30	0.04	205836
+TL	c	t9233	2	-	T9233	Parser	291920	0.377
+TL	c	t9233	2	-	T9233	ConsistencyCheck	7872	0.008
+TL	c	t9233	2	-	T9233	Renamer/typechecker	7513400	3.705
+TL	c	t9233	2	-	T9233	Desugar	410312	0.186
+TL	c	t9233	2	-	T9233	Simplifier	4709640	1.765
+TL	c	t9233	2	-	T9233	Specialise	666304	0.223
+TL	c	t9233	2	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1288000	0.293
+TL	c	t9233	2	-	T9233	Simplifier	2923288	14.574
+TL	c	t9233	2	-	T9233	Simplifier	3024736	0.676
+TL	c	t9233	2	-	T9233	Simplifier	1228352	0.251
+TL	c	t9233	2	-	T9233	Float inwards	5104	0.003
+TL	c	t9233	2	-	T9233	Called arity analysis	5152	0.002
+TL	c	t9233	2	-	T9233	Simplifier	2923056	0.786
+TL	c	t9233	2	-	T9233	Demand analysis (including Boxity)	1437432	0.234
+TL	c	t9233	2	-	T9233	Constructed Product Result analysis	110384	0.032
+TL	c	t9233	2	-	T9233	Worker Wrapper binds	38688	0.032
+TL	c	t9233	2	-	T9233	Simplifier	2527504	0.474
+TL	c	t9233	2	-	T9233	Exitification transformation	5096	0.003
+TL	c	t9233	2	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	934896	0.201
+TL	c	t9233	2	-	T9233	Common sub-expression	5224	0.003
+TL	c	t9233	2	-	T9233	Float inwards	5104	0.001
+TL	c	t9233	2	-	T9233	Simplifier	2100896	0.460
+TL	c	t9233	2	-	T9233	Liberate case	5112	0.003
+TL	c	t9233	2	-	T9233	Simplifier	1485288	0.276
+TL	c	t9233	2	-	T9233	Common sub-expression	5224	0.002
+TL	c	t9233	2	-	T9233	Simplifier	1768872	0.333
+TL	c	t9233	2	-	T9233	Demand analysis	1571112	0.458
+TL	c	t9233	2	-	T9233	CoreTidy	990568	0.268
+TL	c	t9233	2	-	T9233	LatePlugins	792	0.002
+TL	c	t9233	2	-	T9233	CorePrep	308416	0.087
+TL	c	t9233	2	-	T9233	CoreToStg	1142336	0.297
+TL	c	t9233	2	-	T9233	CodeGen	10085152	3.702
+TL	c	t9233	2	-	T9233	WriteIface	1115720	0.093
+TL	c	t9233	2	-	T9233	systool:as	77432	0.178
+TL	c	t9233	2	-	T9233a	Parser	2602896	0.417
+TL	c	t9233	2	-	T9233a	ConsistencyCheck	4600	0.005
+TL	c	t9233	2	-	T9233a	Renamer/typechecker	32604672	22.332
+TL	c	t9233	2	-	T9233a	Desugar	3294416	0.992
+TL	c	t9233	2	-	T9233a	Simplifier	46322112	24.374
+TL	c	t9233	2	-	T9233a	Specialise	7078464	2.038
+TL	c	t9233	2	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6064352	1.338
+TL	c	t9233	2	-	T9233a	Simplifier	43143160	27.906
+TL	c	t9233	2	-	T9233a	Simplifier	37073288	6.908
+TL	c	t9233	2	-	T9233a	Simplifier	18457904	17.124
+TL	c	t9233	2	-	T9233a	Float inwards	5104	0.007
+TL	c	t9233	2	-	T9233a	Called arity analysis	5152	0.002
+TL	c	t9233	2	-	T9233a	Simplifier	19889840	4.323
+TL	c	t9233	2	-	T9233a	Demand analysis (including Boxity)	11815296	3.782
+TL	c	t9233	2	-	T9233a	Constructed Product Result analysis	2659016	0.605
+TL	c	t9233	2	-	T9233a	Worker Wrapper binds	149416	0.057
+TL	c	t9233	2	-	T9233a	Simplifier	40164496	21.317
+TL	c	t9233	2	-	T9233a	Exitification transformation	5096	0.007
+TL	c	t9233	2	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6100672	2.451
+TL	c	t9233	2	-	T9233a	Common sub-expression	5224	0.010
+TL	c	t9233	2	-	T9233a	Float inwards	5104	0.002
+TL	c	t9233	2	-	T9233a	Simplifier	39311584	8.929
+TL	c	t9233	2	-	T9233a	Liberate case	5112	0.006
+TL	c	t9233	2	-	T9233a	Simplifier	18845496	16.558
+TL	c	t9233	2	-	T9233a	Common sub-expression	5224	0.008
+TL	c	t9233	2	-	T9233a	Simplifier	32756880	6.877
+TL	c	t9233	2	-	T9233a	Demand analysis	13252856	3.814
+TL	c	t9233	2	-	T9233a	CoreTidy	30227184	23.259
+TL	c	t9233	2	-	T9233a	LatePlugins	792	0.004
+TL	c	t9233	2	-	T9233a	CorePrep	7961568	5.921
+TL	c	t9233	2	-	T9233a	CoreToStg	37888480	11.182
+TL	c	t9233	2	-	T9233a	CodeGen	96399168	33.564
+TL	c	t9233	2	-	T9233a	WriteIface	1115776	0.142
+TL	c	t9233	2	-	T9233a	systool:as	81040	0.247
+TL	c	t9233	2	-	non-module	initializing unit database	2368320	0.230
+TL	c	t9233	2	-	non-module	Chasing dependencies	273648	0.638
+TT	c	t9233	2	as	2	0.008	0.005	0.003
+TB	c	t9233	3	0.35	0.32	0.03	204500
+TL	c	t9233	3	-	T9233	Parser	291920	0.227
+TL	c	t9233	3	-	T9233	ConsistencyCheck	7872	0.008
+TL	c	t9233	3	-	T9233	Renamer/typechecker	7513168	4.578
+TL	c	t9233	3	-	T9233	Desugar	410312	0.182
+TL	c	t9233	3	-	T9233	Simplifier	4709640	15.519
+TL	c	t9233	3	-	T9233	Specialise	666304	0.317
+TL	c	t9233	3	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1288000	0.332
+TL	c	t9233	3	-	T9233	Simplifier	2923288	0.715
+TL	c	t9233	3	-	T9233	Simplifier	3024736	0.687
+TL	c	t9233	3	-	T9233	Simplifier	1228352	0.449
+TL	c	t9233	3	-	T9233	Float inwards	5104	0.003
+TL	c	t9233	3	-	T9233	Called arity analysis	5152	0.002
+TL	c	t9233	3	-	T9233	Simplifier	2923056	0.545
+TL	c	t9233	3	-	T9233	Demand analysis (including Boxity)	1437432	0.232
+TL	c	t9233	3	-	T9233	Constructed Product Result analysis	110384	0.032
+TL	c	t9233	3	-	T9233	Worker Wrapper binds	38688	0.029
+TL	c	t9233	3	-	T9233	Simplifier	2527504	0.494
+TL	c	t9233	3	-	T9233	Exitification transformation	5096	0.003
+TL	c	t9233	3	-	T9233	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	934896	0.200
+TL	c	t9233	3	-	T9233	Common sub-expression	5224	0.003
+TL	c	t9233	3	-	T9233	Float inwards	5104	0.001
+TL	c	t9233	3	-	T9233	Simplifier	2100896	0.451
+TL	c	t9233	3	-	T9233	Liberate case	5112	0.003
+TL	c	t9233	3	-	T9233	Simplifier	1485288	0.270
+TL	c	t9233	3	-	T9233	Common sub-expression	5224	0.002
+TL	c	t9233	3	-	T9233	Simplifier	1768872	0.317
+TL	c	t9233	3	-	T9233	Demand analysis	1571112	0.231
+TL	c	t9233	3	-	T9233	CoreTidy	990568	0.272
+TL	c	t9233	3	-	T9233	LatePlugins	792	0.002
+TL	c	t9233	3	-	T9233	CorePrep	308416	0.087
+TL	c	t9233	3	-	T9233	CoreToStg	1142336	0.312
+TL	c	t9233	3	-	T9233	CodeGen	10085152	3.479
+TL	c	t9233	3	-	T9233	WriteIface	1115720	0.094
+TL	c	t9233	3	-	T9233	systool:as	77432	0.201
+TL	c	t9233	3	-	T9233a	Parser	2602896	0.439
+TL	c	t9233	3	-	T9233a	ConsistencyCheck	4600	0.004
+TL	c	t9233	3	-	T9233a	Renamer/typechecker	32604672	23.261
+TL	c	t9233	3	-	T9233a	Desugar	3294416	0.989
+TL	c	t9233	3	-	T9233a	Simplifier	46322112	24.536
+TL	c	t9233	3	-	T9233a	Specialise	7078464	2.149
+TL	c	t9233	3	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6064352	1.310
+TL	c	t9233	3	-	T9233a	Simplifier	43143160	28.316
+TL	c	t9233	3	-	T9233a	Simplifier	37073288	6.833
+TL	c	t9233	3	-	T9233a	Simplifier	18457904	17.109
+TL	c	t9233	3	-	T9233a	Float inwards	5104	0.006
+TL	c	t9233	3	-	T9233a	Called arity analysis	5152	0.003
+TL	c	t9233	3	-	T9233a	Simplifier	19889840	4.018
+TL	c	t9233	3	-	T9233a	Demand analysis (including Boxity)	11815296	3.845
+TL	c	t9233	3	-	T9233a	Constructed Product Result analysis	2659016	0.626
+TL	c	t9233	3	-	T9233a	Worker Wrapper binds	149416	0.055
+TL	c	t9233	3	-	T9233a	Simplifier	40164496	21.569
+TL	c	t9233	3	-	T9233a	Exitification transformation	5096	0.008
+TL	c	t9233	3	-	T9233a	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6100672	2.553
+TL	c	t9233	3	-	T9233a	Common sub-expression	5224	0.008
+TL	c	t9233	3	-	T9233a	Float inwards	5104	0.002
+TL	c	t9233	3	-	T9233a	Simplifier	39311584	8.826
+TL	c	t9233	3	-	T9233a	Liberate case	5112	0.008
+TL	c	t9233	3	-	T9233a	Simplifier	18845496	16.341
+TL	c	t9233	3	-	T9233a	Common sub-expression	5224	0.007
+TL	c	t9233	3	-	T9233a	Simplifier	32756880	6.959
+TL	c	t9233	3	-	T9233a	Demand analysis	13252856	3.758
+TL	c	t9233	3	-	T9233a	CoreTidy	30227184	23.467
+TL	c	t9233	3	-	T9233a	LatePlugins	792	0.003
+TL	c	t9233	3	-	T9233a	CorePrep	7961568	6.390
+TL	c	t9233	3	-	T9233a	CoreToStg	37888480	11.728
+TL	c	t9233	3	-	T9233a	CodeGen	96399168	33.514
+TL	c	t9233	3	-	T9233a	WriteIface	1115776	0.166
+TL	c	t9233	3	-	T9233a	systool:as	81040	0.215
+TL	c	t9233	3	-	non-module	initializing unit database	2368320	0.213
+TL	c	t9233	3	-	non-module	Chasing dependencies	273648	0.875
+TT	c	t9233	3	as	2	0.008	0.007	0.001

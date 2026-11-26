@@ -1,0 +1,138 @@
+I	a	hartel-fft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-fft	hc_version	9.14.1
+I	a	hartel-fft	hc_opts	-O1
+I	a	hartel-fft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-fft	shape	ghc
+I	a	hartel-fft	rts_way	-
+I	a	hartel-fft	build_runs	3
+I	a	hartel-fft	jobs	-
+I	a	hartel-fft	build_affinity	0-3
+I	a	hartel-fft	step0	yes
+I	a	hartel-fft	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hartel-fft	date	2026-11-26T06:35:28Z
+I	a	hartel-fft	git	3479ab1
+I	a	hartel-fft	host	x86_64, 4 cpus
+I	a	hartel-fft	cpus_all	24
+TB	a	hartel-fft	1	0.58	0.47	0.10	198612
+TL	a	hartel-fft	1	-	Main	systool:hs-cpp	137776	0.198
+TL	a	hartel-fft	1	-	Main	Parser	20628504	16.328
+TL	a	hartel-fft	1	-	Main	ConsistencyCheck	12456	0.011
+TL	a	hartel-fft	1	-	Main	Renamer/typechecker	79363856	57.939
+TL	a	hartel-fft	1	-	Main	Desugar	6187616	2.735
+TL	a	hartel-fft	1	-	Main	Simplifier	56571360	50.176
+TL	a	hartel-fft	1	-	Main	Specialise	3375560	0.778
+TL	a	hartel-fft	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4924392	2.537
+TL	a	hartel-fft	1	-	Main	Simplifier	33732416	14.536
+TL	a	hartel-fft	1	-	Main	Simplifier	28694280	10.866
+TL	a	hartel-fft	1	-	Main	Simplifier	17838024	9.517
+TL	a	hartel-fft	1	-	Main	Float inwards	5104	0.005
+TL	a	hartel-fft	1	-	Main	Called arity analysis	5152	0.003
+TL	a	hartel-fft	1	-	Main	Simplifier	20011184	7.821
+TL	a	hartel-fft	1	-	Main	Demand analysis (including Boxity)	4628840	1.282
+TL	a	hartel-fft	1	-	Main	Constructed Product Result analysis	1227040	0.307
+TL	a	hartel-fft	1	-	Main	Worker Wrapper binds	397104	0.126
+TL	a	hartel-fft	1	-	Main	Simplifier	17706248	7.452
+TL	a	hartel-fft	1	-	Main	Exitification transformation	5096	0.004
+TL	a	hartel-fft	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4388352	2.069
+TL	a	hartel-fft	1	-	Main	Common sub-expression	5224	0.004
+TL	a	hartel-fft	1	-	Main	Float inwards	5104	0.005
+TL	a	hartel-fft	1	-	Main	Simplifier	14457560	5.918
+TL	a	hartel-fft	1	-	Main	Demand analysis	4163632	1.552
+TL	a	hartel-fft	1	-	Main	CoreTidy	1849744	0.658
+TL	a	hartel-fft	1	-	Main	LatePlugins	792	0.002
+TL	a	hartel-fft	1	-	Main	CorePrep	1548048	0.464
+TL	a	hartel-fft	1	-	Main	CoreToStg	6216032	2.694
+TL	a	hartel-fft	1	-	Main	CodeGen	68627232	28.986
+TL	a	hartel-fft	1	-	Main	WriteIface	1117032	0.133
+TL	a	hartel-fft	1	-	Main	systool:as	80000	0.256
+TL	a	hartel-fft	1	-	non-module	initializing unit database	2402128	0.256
+TL	a	hartel-fft	1	-	non-module	Chasing dependencies	69128	2.418
+TL	a	hartel-fft	1	-	non-module	systool:cc	145584	0.253
+TL	a	hartel-fft	1	-	non-module	systool:cc	122256	0.232
+TL	a	hartel-fft	1	-	non-module	systool:linker	313976	0.556
+TT	a	hartel-fft	1	cpp	1	0.004	0.003	0.001
+TT	a	hartel-fft	1	as	1	0.006	0.003	0.003
+TT	a	hartel-fft	1	link-cc	2	0.031	0.020	0.010
+TT	a	hartel-fft	1	ld	1	0.243	0.183	0.059
+TB	a	hartel-fft	2	0.58	0.48	0.10	198176
+TL	a	hartel-fft	2	-	Main	systool:hs-cpp	137776	0.195
+TL	a	hartel-fft	2	-	Main	Parser	20628504	15.974
+TL	a	hartel-fft	2	-	Main	ConsistencyCheck	12456	0.010
+TL	a	hartel-fft	2	-	Main	Renamer/typechecker	79363712	56.052
+TL	a	hartel-fft	2	-	Main	Desugar	6187616	2.887
+TL	a	hartel-fft	2	-	Main	Simplifier	56571360	49.407
+TL	a	hartel-fft	2	-	Main	Specialise	3375560	0.751
+TL	a	hartel-fft	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4924392	1.380
+TL	a	hartel-fft	2	-	Main	Simplifier	33732416	14.324
+TL	a	hartel-fft	2	-	Main	Simplifier	28694280	10.708
+TL	a	hartel-fft	2	-	Main	Simplifier	17838024	8.040
+TL	a	hartel-fft	2	-	Main	Float inwards	5104	0.004
+TL	a	hartel-fft	2	-	Main	Called arity analysis	5152	0.005
+TL	a	hartel-fft	2	-	Main	Simplifier	20011184	7.765
+TL	a	hartel-fft	2	-	Main	Demand analysis (including Boxity)	4628840	1.286
+TL	a	hartel-fft	2	-	Main	Constructed Product Result analysis	1227040	0.309
+TL	a	hartel-fft	2	-	Main	Worker Wrapper binds	397104	0.132
+TL	a	hartel-fft	2	-	Main	Simplifier	17706248	7.410
+TL	a	hartel-fft	2	-	Main	Exitification transformation	5096	0.005
+TL	a	hartel-fft	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4388352	2.064
+TL	a	hartel-fft	2	-	Main	Common sub-expression	5224	0.004
+TL	a	hartel-fft	2	-	Main	Float inwards	5104	0.004
+TL	a	hartel-fft	2	-	Main	Simplifier	14457560	5.942
+TL	a	hartel-fft	2	-	Main	Demand analysis	4163632	1.557
+TL	a	hartel-fft	2	-	Main	CoreTidy	1849744	0.656
+TL	a	hartel-fft	2	-	Main	LatePlugins	792	0.002
+TL	a	hartel-fft	2	-	Main	CorePrep	1548048	0.470
+TL	a	hartel-fft	2	-	Main	CoreToStg	6216032	2.772
+TL	a	hartel-fft	2	-	Main	CodeGen	68627232	28.898
+TL	a	hartel-fft	2	-	Main	WriteIface	1117032	0.109
+TL	a	hartel-fft	2	-	Main	systool:as	80000	0.245
+TL	a	hartel-fft	2	-	non-module	initializing unit database	2402128	0.218
+TL	a	hartel-fft	2	-	non-module	Chasing dependencies	69128	2.384
+TL	a	hartel-fft	2	-	non-module	systool:cc	145584	0.284
+TL	a	hartel-fft	2	-	non-module	systool:cc	122256	0.212
+TL	a	hartel-fft	2	-	non-module	systool:linker	313976	1.261
+TT	a	hartel-fft	2	cpp	1	0.004	0.004	0.000
+TT	a	hartel-fft	2	as	1	0.007	0.006	0.001
+TT	a	hartel-fft	2	link-cc	2	0.030	0.020	0.009
+TT	a	hartel-fft	2	ld	1	0.255	0.195	0.059
+TB	a	hartel-fft	3	0.58	0.48	0.09	199372
+TL	a	hartel-fft	3	-	Main	systool:hs-cpp	137776	0.196
+TL	a	hartel-fft	3	-	Main	Parser	20628504	15.736
+TL	a	hartel-fft	3	-	Main	ConsistencyCheck	12456	0.010
+TL	a	hartel-fft	3	-	Main	Renamer/typechecker	79365664	55.439
+TL	a	hartel-fft	3	-	Main	Desugar	6187616	2.831
+TL	a	hartel-fft	3	-	Main	Simplifier	56571360	48.625
+TL	a	hartel-fft	3	-	Main	Specialise	3375560	0.776
+TL	a	hartel-fft	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4924392	2.535
+TL	a	hartel-fft	3	-	Main	Simplifier	33732416	14.315
+TL	a	hartel-fft	3	-	Main	Simplifier	28694280	10.646
+TL	a	hartel-fft	3	-	Main	Simplifier	17838024	7.923
+TL	a	hartel-fft	3	-	Main	Float inwards	5104	0.005
+TL	a	hartel-fft	3	-	Main	Called arity analysis	5152	0.003
+TL	a	hartel-fft	3	-	Main	Simplifier	20011184	7.813
+TL	a	hartel-fft	3	-	Main	Demand analysis (including Boxity)	4628840	1.274
+TL	a	hartel-fft	3	-	Main	Constructed Product Result analysis	1227040	0.700
+TL	a	hartel-fft	3	-	Main	Worker Wrapper binds	397104	0.127
+TL	a	hartel-fft	3	-	Main	Simplifier	17706248	7.115
+TL	a	hartel-fft	3	-	Main	Exitification transformation	5096	0.007
+TL	a	hartel-fft	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4388352	1.948
+TL	a	hartel-fft	3	-	Main	Common sub-expression	5224	0.003
+TL	a	hartel-fft	3	-	Main	Float inwards	5104	0.002
+TL	a	hartel-fft	3	-	Main	Simplifier	14457560	5.942
+TL	a	hartel-fft	3	-	Main	Demand analysis	4163632	1.561
+TL	a	hartel-fft	3	-	Main	CoreTidy	1849744	0.658
+TL	a	hartel-fft	3	-	Main	LatePlugins	792	0.002
+TL	a	hartel-fft	3	-	Main	CorePrep	1548048	0.455
+TL	a	hartel-fft	3	-	Main	CoreToStg	6216032	2.787
+TL	a	hartel-fft	3	-	Main	CodeGen	68627232	29.409
+TL	a	hartel-fft	3	-	Main	WriteIface	1117032	0.117
+TL	a	hartel-fft	3	-	Main	systool:as	80000	0.198
+TL	a	hartel-fft	3	-	non-module	initializing unit database	2402128	0.215
+TL	a	hartel-fft	3	-	non-module	Chasing dependencies	69128	2.440
+TL	a	hartel-fft	3	-	non-module	systool:cc	145584	0.225
+TL	a	hartel-fft	3	-	non-module	systool:cc	122256	0.200
+TL	a	hartel-fft	3	-	non-module	systool:linker	313976	0.539
+TT	a	hartel-fft	3	cpp	1	0.003	0.001	0.002
+TT	a	hartel-fft	3	as	1	0.006	0.004	0.001
+TT	a	hartel-fft	3	link-cc	2	0.032	0.024	0.007
+TT	a	hartel-fft	3	ld	1	0.251	0.193	0.056

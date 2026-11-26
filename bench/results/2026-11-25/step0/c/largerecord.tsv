@@ -1,0 +1,210 @@
+I	c	largerecord	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	largerecord	hc_version	9.14.1
+I	c	largerecord	hc_opts	-O1
+I	c	largerecord	prog_hc_opts	-O -hide-all-packages -package base
+I	c	largerecord	shape	compile-only
+I	c	largerecord	root	LargeRecord.hs
+I	c	largerecord	gen	no
+I	c	largerecord	inputs_sha256	8cb9588b113b2d9ad9bdbe3e017c4ed2d214d6f0993e9ff1e7025016ad52250a
+I	c	largerecord	rts_way	-
+I	c	largerecord	build_runs	3
+I	c	largerecord	jobs	-
+I	c	largerecord	build_affinity	0-3
+I	c	largerecord	step0	yes
+I	c	largerecord	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	largerecord	date	2026-11-26T07:33:44Z
+I	c	largerecord	git	3479ab1
+I	c	largerecord	host	x86_64, 4 cpus
+I	c	largerecord	cpus_all	24
+TB	c	largerecord	1	0.88	0.82	0.06	280160
+TL	c	largerecord	1	-	LargeRecord	Parser	1578624	0.658
+TL	c	largerecord	1	-	LargeRecord	ConsistencyCheck	8104	0.007
+TL	c	largerecord	1	-	LargeRecord	Renamer/typechecker	216182424	127.638
+TL	c	largerecord	1	-	LargeRecord	Desugar	11724480	82.960
+TL	c	largerecord	1	-	LargeRecord	Simplifier	246423000	149.936
+TL	c	largerecord	1	-	LargeRecord	Specialise	1974896	0.481
+TL	c	largerecord	1	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5969408	2.045
+TL	c	largerecord	1	-	LargeRecord	Simplifier	14250656	4.765
+TL	c	largerecord	1	-	LargeRecord	Simplifier	14638376	5.330
+TL	c	largerecord	1	-	LargeRecord	Simplifier	5579880	1.441
+TL	c	largerecord	1	-	LargeRecord	Float inwards	5104	0.003
+TL	c	largerecord	1	-	LargeRecord	Called arity analysis	5152	0.004
+TL	c	largerecord	1	-	LargeRecord	Simplifier	15163200	3.407
+TL	c	largerecord	1	-	LargeRecord	Demand analysis (including Boxity)	1423216	0.600
+TL	c	largerecord	1	-	LargeRecord	Constructed Product Result analysis	646584	0.282
+TL	c	largerecord	1	-	LargeRecord	Worker Wrapper binds	153680	0.058
+TL	c	largerecord	1	-	LargeRecord	Simplifier	5686568	1.570
+TL	c	largerecord	1	-	LargeRecord	Exitification transformation	5096	0.003
+TL	c	largerecord	1	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5153912	2.035
+TL	c	largerecord	1	-	LargeRecord	Common sub-expression	5224	0.004
+TL	c	largerecord	1	-	LargeRecord	Float inwards	5104	0.005
+TL	c	largerecord	1	-	LargeRecord	Simplifier	12115248	3.230
+TL	c	largerecord	1	-	LargeRecord	Demand analysis	1602256	0.656
+TL	c	largerecord	1	-	LargeRecord	CoreTidy	4800600	1.464
+TL	c	largerecord	1	-	LargeRecord	LatePlugins	792	0.002
+TL	c	largerecord	1	-	LargeRecord	CorePrep	1566960	0.312
+TL	c	largerecord	1	-	LargeRecord	CoreToStg	5133104	1.258
+TL	c	largerecord	1	-	LargeRecord	CodeGen	98871136	48.976
+TL	c	largerecord	1	-	LargeRecord	WriteIface	1117504	0.134
+TL	c	largerecord	1	-	LargeRecord	systool:as	78104	0.214
+TL	c	largerecord	1	-	SuperRecord	Parser	18757224	14.570
+TL	c	largerecord	1	-	SuperRecord	ConsistencyCheck	16208	0.014
+TL	c	largerecord	1	-	SuperRecord	Renamer/typechecker	96287168	67.959
+TL	c	largerecord	1	-	SuperRecord	Desugar	8569224	30.389
+TL	c	largerecord	1	-	SuperRecord	Simplifier	61962008	29.765
+TL	c	largerecord	1	-	SuperRecord	Specialise	3262480	0.914
+TL	c	largerecord	1	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7695464	2.124
+TL	c	largerecord	1	-	SuperRecord	Simplifier	42726056	19.255
+TL	c	largerecord	1	-	SuperRecord	Simplifier	29115200	10.876
+TL	c	largerecord	1	-	SuperRecord	Simplifier	12176328	5.622
+TL	c	largerecord	1	-	SuperRecord	Float inwards	5104	0.006
+TL	c	largerecord	1	-	SuperRecord	Called arity analysis	5152	0.006
+TL	c	largerecord	1	-	SuperRecord	Simplifier	29554920	12.634
+TL	c	largerecord	1	-	SuperRecord	Demand analysis (including Boxity)	4370320	2.095
+TL	c	largerecord	1	-	SuperRecord	Constructed Product Result analysis	784056	0.421
+TL	c	largerecord	1	-	SuperRecord	Worker Wrapper binds	851408	0.299
+TL	c	largerecord	1	-	SuperRecord	Simplifier	27496800	12.472
+TL	c	largerecord	1	-	SuperRecord	Exitification transformation	5096	0.007
+TL	c	largerecord	1	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7420912	2.078
+TL	c	largerecord	1	-	SuperRecord	Common sub-expression	5224	0.007
+TL	c	largerecord	1	-	SuperRecord	Float inwards	5104	0.002
+TL	c	largerecord	1	-	SuperRecord	Simplifier	45962992	23.102
+TL	c	largerecord	1	-	SuperRecord	Demand analysis	4757872	4.033
+TL	c	largerecord	1	-	SuperRecord	CoreTidy	4730048	2.049
+TL	c	largerecord	1	-	SuperRecord	LatePlugins	792	0.002
+TL	c	largerecord	1	-	SuperRecord	CorePrep	2653152	0.970
+TL	c	largerecord	1	-	SuperRecord	CoreToStg	6774168	2.357
+TL	c	largerecord	1	-	SuperRecord	CodeGen	96402496	46.365
+TL	c	largerecord	1	-	SuperRecord	WriteIface	1117544	0.173
+TL	c	largerecord	1	-	SuperRecord	systool:as	81720	0.302
+TL	c	largerecord	1	-	non-module	initializing unit database	2368320	0.228
+TL	c	largerecord	1	-	non-module	Chasing dependencies	5176976	14.025
+TT	c	largerecord	1	as	2	0.017	0.008	0.008
+TB	c	largerecord	2	0.87	0.81	0.05	283348
+TL	c	largerecord	2	-	LargeRecord	Parser	1578624	0.581
+TL	c	largerecord	2	-	LargeRecord	ConsistencyCheck	8104	0.008
+TL	c	largerecord	2	-	LargeRecord	Renamer/typechecker	216180512	129.763
+TL	c	largerecord	2	-	LargeRecord	Desugar	11724480	38.635
+TL	c	largerecord	2	-	LargeRecord	Simplifier	246423000	145.038
+TL	c	largerecord	2	-	LargeRecord	Specialise	1974896	0.432
+TL	c	largerecord	2	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5969408	1.761
+TL	c	largerecord	2	-	LargeRecord	Simplifier	14250656	4.191
+TL	c	largerecord	2	-	LargeRecord	Simplifier	14638376	4.990
+TL	c	largerecord	2	-	LargeRecord	Simplifier	5579880	1.426
+TL	c	largerecord	2	-	LargeRecord	Float inwards	5104	0.004
+TL	c	largerecord	2	-	LargeRecord	Called arity analysis	5152	0.003
+TL	c	largerecord	2	-	LargeRecord	Simplifier	15163200	3.707
+TL	c	largerecord	2	-	LargeRecord	Demand analysis (including Boxity)	1423216	0.620
+TL	c	largerecord	2	-	LargeRecord	Constructed Product Result analysis	646584	0.288
+TL	c	largerecord	2	-	LargeRecord	Worker Wrapper binds	153680	0.058
+TL	c	largerecord	2	-	LargeRecord	Simplifier	5686568	1.362
+TL	c	largerecord	2	-	LargeRecord	Exitification transformation	5096	0.004
+TL	c	largerecord	2	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5153912	1.332
+TL	c	largerecord	2	-	LargeRecord	Common sub-expression	5224	0.003
+TL	c	largerecord	2	-	LargeRecord	Float inwards	5104	0.002
+TL	c	largerecord	2	-	LargeRecord	Simplifier	12115248	4.713
+TL	c	largerecord	2	-	LargeRecord	Demand analysis	1602256	0.645
+TL	c	largerecord	2	-	LargeRecord	CoreTidy	4800600	1.361
+TL	c	largerecord	2	-	LargeRecord	LatePlugins	792	0.002
+TL	c	largerecord	2	-	LargeRecord	CorePrep	1566960	0.282
+TL	c	largerecord	2	-	LargeRecord	CoreToStg	5133104	1.034
+TL	c	largerecord	2	-	LargeRecord	CodeGen	98871136	48.764
+TL	c	largerecord	2	-	LargeRecord	WriteIface	1117504	0.192
+TL	c	largerecord	2	-	LargeRecord	systool:as	78104	0.223
+TL	c	largerecord	2	-	SuperRecord	Parser	18757224	14.808
+TL	c	largerecord	2	-	SuperRecord	ConsistencyCheck	16208	0.014
+TL	c	largerecord	2	-	SuperRecord	Renamer/typechecker	96285320	65.974
+TL	c	largerecord	2	-	SuperRecord	Desugar	8569224	29.685
+TL	c	largerecord	2	-	SuperRecord	Simplifier	61962008	29.653
+TL	c	largerecord	2	-	SuperRecord	Specialise	3262480	1.064
+TL	c	largerecord	2	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7695464	2.269
+TL	c	largerecord	2	-	SuperRecord	Simplifier	42726056	19.160
+TL	c	largerecord	2	-	SuperRecord	Simplifier	29115200	10.880
+TL	c	largerecord	2	-	SuperRecord	Simplifier	12176328	5.712
+TL	c	largerecord	2	-	SuperRecord	Float inwards	5104	0.006
+TL	c	largerecord	2	-	SuperRecord	Called arity analysis	5152	0.003
+TL	c	largerecord	2	-	SuperRecord	Simplifier	29554920	12.329
+TL	c	largerecord	2	-	SuperRecord	Demand analysis (including Boxity)	4370320	1.962
+TL	c	largerecord	2	-	SuperRecord	Constructed Product Result analysis	784056	0.339
+TL	c	largerecord	2	-	SuperRecord	Worker Wrapper binds	851408	0.246
+TL	c	largerecord	2	-	SuperRecord	Simplifier	27496800	12.284
+TL	c	largerecord	2	-	SuperRecord	Exitification transformation	5096	0.007
+TL	c	largerecord	2	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7420912	2.079
+TL	c	largerecord	2	-	SuperRecord	Common sub-expression	5224	0.005
+TL	c	largerecord	2	-	SuperRecord	Float inwards	5104	0.002
+TL	c	largerecord	2	-	SuperRecord	Simplifier	45962992	20.794
+TL	c	largerecord	2	-	SuperRecord	Demand analysis	4757872	3.765
+TL	c	largerecord	2	-	SuperRecord	CoreTidy	4730048	2.066
+TL	c	largerecord	2	-	SuperRecord	LatePlugins	792	0.002
+TL	c	largerecord	2	-	SuperRecord	CorePrep	2653152	0.886
+TL	c	largerecord	2	-	SuperRecord	CoreToStg	6774168	2.090
+TL	c	largerecord	2	-	SuperRecord	CodeGen	96402496	46.545
+TL	c	largerecord	2	-	SuperRecord	WriteIface	1117544	0.157
+TL	c	largerecord	2	-	SuperRecord	systool:as	81720	0.266
+TL	c	largerecord	2	-	non-module	initializing unit database	2368320	0.225
+TL	c	largerecord	2	-	non-module	Chasing dependencies	5176976	14.090
+TT	c	largerecord	2	as	2	0.014	0.009	0.004
+TB	c	largerecord	3	0.87	0.82	0.05	283264
+TL	c	largerecord	3	-	LargeRecord	Parser	1578624	0.754
+TL	c	largerecord	3	-	LargeRecord	ConsistencyCheck	8104	0.007
+TL	c	largerecord	3	-	LargeRecord	Renamer/typechecker	216182344	127.439
+TL	c	largerecord	3	-	LargeRecord	Desugar	11724480	39.322
+TL	c	largerecord	3	-	LargeRecord	Simplifier	246423000	144.922
+TL	c	largerecord	3	-	LargeRecord	Specialise	1974896	0.332
+TL	c	largerecord	3	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5969408	1.505
+TL	c	largerecord	3	-	LargeRecord	Simplifier	14250656	3.920
+TL	c	largerecord	3	-	LargeRecord	Simplifier	14638376	4.745
+TL	c	largerecord	3	-	LargeRecord	Simplifier	5579880	1.479
+TL	c	largerecord	3	-	LargeRecord	Float inwards	5104	0.005
+TL	c	largerecord	3	-	LargeRecord	Called arity analysis	5152	0.006
+TL	c	largerecord	3	-	LargeRecord	Simplifier	15163200	3.410
+TL	c	largerecord	3	-	LargeRecord	Demand analysis (including Boxity)	1423216	0.590
+TL	c	largerecord	3	-	LargeRecord	Constructed Product Result analysis	646584	0.270
+TL	c	largerecord	3	-	LargeRecord	Worker Wrapper binds	153680	0.057
+TL	c	largerecord	3	-	LargeRecord	Simplifier	5686568	1.344
+TL	c	largerecord	3	-	LargeRecord	Exitification transformation	5096	0.004
+TL	c	largerecord	3	-	LargeRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5153912	1.320
+TL	c	largerecord	3	-	LargeRecord	Common sub-expression	5224	0.003
+TL	c	largerecord	3	-	LargeRecord	Float inwards	5104	0.002
+TL	c	largerecord	3	-	LargeRecord	Simplifier	12115248	4.838
+TL	c	largerecord	3	-	LargeRecord	Demand analysis	1602256	0.662
+TL	c	largerecord	3	-	LargeRecord	CoreTidy	4800600	1.374
+TL	c	largerecord	3	-	LargeRecord	LatePlugins	792	0.002
+TL	c	largerecord	3	-	LargeRecord	CorePrep	1566960	0.295
+TL	c	largerecord	3	-	LargeRecord	CoreToStg	5133104	1.064
+TL	c	largerecord	3	-	LargeRecord	CodeGen	98871136	49.329
+TL	c	largerecord	3	-	LargeRecord	WriteIface	1117504	0.149
+TL	c	largerecord	3	-	LargeRecord	systool:as	78104	0.183
+TL	c	largerecord	3	-	SuperRecord	Parser	18757224	14.168
+TL	c	largerecord	3	-	SuperRecord	ConsistencyCheck	16208	0.013
+TL	c	largerecord	3	-	SuperRecord	Renamer/typechecker	96287064	67.463
+TL	c	largerecord	3	-	SuperRecord	Desugar	8569224	30.925
+TL	c	largerecord	3	-	SuperRecord	Simplifier	61962008	28.706
+TL	c	largerecord	3	-	SuperRecord	Specialise	3262480	0.872
+TL	c	largerecord	3	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7695464	2.098
+TL	c	largerecord	3	-	SuperRecord	Simplifier	42726056	18.585
+TL	c	largerecord	3	-	SuperRecord	Simplifier	29115200	11.319
+TL	c	largerecord	3	-	SuperRecord	Simplifier	12176328	5.244
+TL	c	largerecord	3	-	SuperRecord	Float inwards	5104	0.005
+TL	c	largerecord	3	-	SuperRecord	Called arity analysis	5152	0.003
+TL	c	largerecord	3	-	SuperRecord	Simplifier	29554920	12.156
+TL	c	largerecord	3	-	SuperRecord	Demand analysis (including Boxity)	4370320	1.913
+TL	c	largerecord	3	-	SuperRecord	Constructed Product Result analysis	784056	0.319
+TL	c	largerecord	3	-	SuperRecord	Worker Wrapper binds	851408	0.248
+TL	c	largerecord	3	-	SuperRecord	Simplifier	27496800	12.485
+TL	c	largerecord	3	-	SuperRecord	Exitification transformation	5096	0.007
+TL	c	largerecord	3	-	SuperRecord	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7420912	2.282
+TL	c	largerecord	3	-	SuperRecord	Common sub-expression	5224	0.004
+TL	c	largerecord	3	-	SuperRecord	Float inwards	5104	0.002
+TL	c	largerecord	3	-	SuperRecord	Simplifier	45962992	21.903
+TL	c	largerecord	3	-	SuperRecord	Demand analysis	4757872	3.783
+TL	c	largerecord	3	-	SuperRecord	CoreTidy	4730048	1.872
+TL	c	largerecord	3	-	SuperRecord	LatePlugins	792	0.002
+TL	c	largerecord	3	-	SuperRecord	CorePrep	2653152	0.974
+TL	c	largerecord	3	-	SuperRecord	CoreToStg	6774168	2.255
+TL	c	largerecord	3	-	SuperRecord	CodeGen	96402496	47.132
+TL	c	largerecord	3	-	SuperRecord	WriteIface	1117544	0.164
+TL	c	largerecord	3	-	SuperRecord	systool:as	81720	0.261
+TL	c	largerecord	3	-	non-module	initializing unit database	2368320	0.212
+TL	c	largerecord	3	-	non-module	Chasing dependencies	5176976	13.926
+TT	c	largerecord	3	as	2	0.016	0.010	0.004

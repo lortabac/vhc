@@ -1,0 +1,1230 @@
+I	b	b-vector	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-vector	hc_version	9.14.1
+I	b	b-vector	hc_opts	-O1
+I	b	b-vector	prog_hc_opts	
+I	b	b-vector	shape	cabal
+I	b	b-vector	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-vector	cabal_version	3.16.1.0
+I	b	b-vector	rts_way	-
+I	b	b-vector	build_runs	3
+I	b	b-vector	jobs	-
+I	b	b-vector	index_state	2026-11-04T00:00:00Z
+I	b	b-vector	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-vector	upstream	vector-0.13.2.0
+I	b	b-vector	upstream_digest	8fb3327d22bedd8b9ebf0b909b26689fc60e3351e0667f69b1d7688c1cd9c962
+I	b	b-vector	build_affinity	0-3
+I	b	b-vector	step0	yes
+I	b	b-vector	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	b	b-vector	date	2026-11-26T06:59:44Z
+I	b	b-vector	git	3479ab1
+I	b	b-vector	host	x86_64, 4 cpus
+I	b	b-vector	cpus_all	24
+TB	b	b-vector	1	6.16	5.47	0.71	274516
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	initializing unit database	5606088	1.447
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	Chasing dependencies	368552	14.910
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	148664	0.315
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	123032	0.199
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:linker	970408	1.061
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Parser	1169520	0.286
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	ConsistencyCheck	21064	0.012
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Renamer/typechecker	31441776	30.737
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Desugar	891368	0.437
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	67163872	27.411
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Specialise	19242568	34.080
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	18054208	9.647
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	142095448	70.685
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	235509592	153.071
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	147495432	75.252
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	72515416	56.848
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis (including Boxity)	13618896	7.266
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Constructed Product Result analysis	2921960	0.883
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Worker Wrapper binds	1262128	0.406
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	78929800	38.951
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Exitification transformation	5096	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18848056	10.276
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Common sub-expression	5224	0.009
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	51674856	24.674
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis	9961704	5.815
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreTidy	2533984	1.035
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CorePrep	1651736	0.459
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreToStg	6762976	3.096
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CodeGen	53804984	20.380
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	WriteIface	1209448	0.137
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	systool:as	87408	0.326
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Parser	1101792	0.630
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	ConsistencyCheck	22032	0.017
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Renamer/typechecker	2843640	1.789
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Desugar	278488	0.254
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	2626320	1.223
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Specialise	1842896	2.427
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1272064	0.503
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	9537584	3.451
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	12491264	4.616
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	7671296	2.683
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5681328	1.751
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis (including Boxity)	1170944	0.527
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Constructed Product Result analysis	243656	0.113
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Worker Wrapper binds	140288	0.065
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5612464	2.299
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Exitification transformation	5096	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1287472	0.456
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Common sub-expression	5224	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	6069552	1.993
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis	1234128	1.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreTidy	293232	0.176
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CorePrep	179024	0.086
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreToStg	755104	0.346
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CodeGen	10941080	5.104
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	WriteIface	1209576	0.125
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	systool:as	84112	0.217
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Parser	1201016	0.800
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	ConsistencyCheck	21064	0.014
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Renamer/typechecker	7169784	3.597
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Desugar	1136688	0.581
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	33148568	12.981
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Specialise	11228456	6.405
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16554928	8.109
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	147971864	93.216
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	213319032	118.098
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	149972624	105.326
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	128809288	63.800
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis (including Boxity)	20320736	11.192
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Constructed Product Result analysis	3864144	1.037
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Worker Wrapper binds	1359400	0.385
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	113219032	57.784
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Exitification transformation	5096	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18251080	9.248
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Common sub-expression	5224	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	59436080	52.622
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis	17320576	9.336
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreTidy	2788464	1.178
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CorePrep	1618992	0.545
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreToStg	7121104	4.273
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CodeGen	49436784	18.338
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	WriteIface	1209400	0.125
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	systool:as	83816	0.233
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Parser	485448	0.265
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	ConsistencyCheck	21064	0.015
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Renamer/typechecker	3019872	1.583
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Desugar	381056	0.236
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	9650224	2.995
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Specialise	4660776	1.773
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5923496	3.400
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46689008	19.646
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	66008896	28.346
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46240632	19.513
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	22275192	8.955
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis (including Boxity)	4387256	1.894
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Constructed Product Result analysis	857088	0.303
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Worker Wrapper binds	418272	0.134
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	27164616	12.116
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Exitification transformation	5096	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5449560	1.650
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Common sub-expression	5224	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	20138488	8.397
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis	3920856	1.765
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreTidy	947488	0.430
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CorePrep	563376	0.168
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreToStg	2024944	0.633
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CodeGen	15366344	5.381
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	WriteIface	1209472	0.109
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	systool:as	83944	0.243
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Parser	536512	0.511
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	ConsistencyCheck	21064	0.014
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Renamer/typechecker	2397624	1.551
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Desugar	541440	0.377
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	6148160	2.426
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Specialise	3721600	1.322
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6106640	1.844
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	47303136	18.551
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	75896400	37.503
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	56649952	26.477
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.006
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	40444736	15.921
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis (including Boxity)	5998144	2.338
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Constructed Product Result analysis	1295632	0.408
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Worker Wrapper binds	529240	0.161
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	33595400	13.694
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Exitification transformation	5096	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7322040	2.185
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Common sub-expression	5224	0.006
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	25143120	11.990
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis	5413640	2.049
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreTidy	1216472	0.526
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CorePrep	762272	0.233
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreToStg	2922352	0.906
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CodeGen	23732608	8.906
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	WriteIface	1209488	0.170
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	systool:as	84000	0.229
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Parser	683584	0.803
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	ConsistencyCheck	19008	0.010
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Renamer/typechecker	2106176	1.532
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Desugar	232584	0.162
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	5167512	2.317
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Specialise	263776	0.087
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	687192	0.239
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2289704	0.695
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3879976	1.005
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	1035592	0.263
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Called arity analysis	5152	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2417760	0.739
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis (including Boxity)	519488	0.237
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Constructed Product Result analysis	155216	0.062
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Worker Wrapper binds	80648	0.044
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3146808	2.273
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Exitification transformation	5096	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	687432	0.249
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Common sub-expression	5224	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2207976	0.710
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis	494584	0.195
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreTidy	326720	0.160
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CorePrep	208344	0.083
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreToStg	747160	0.308
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CodeGen	5430840	2.515
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	WriteIface	1209576	0.103
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	systool:as	84112	0.218
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Parser	885936	0.664
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	ConsistencyCheck	21064	0.030
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Renamer/typechecker	5078904	2.890
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Desugar	801712	1.634
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	7717464	2.581
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Specialise	7534624	2.590
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8709104	4.941
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	79739096	37.303
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	122418696	61.151
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	85857616	64.985
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	61721872	27.073
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis (including Boxity)	12288856	6.726
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Constructed Product Result analysis	2338256	0.618
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Worker Wrapper binds	758832	0.202
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	68605144	31.915
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Exitification transformation	5096	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11824408	7.411
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Common sub-expression	5224	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	54155656	25.374
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis	9850752	6.235
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreTidy	1832224	0.877
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CorePrep	1116776	0.400
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreToStg	4974880	1.794
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CodeGen	37576000	16.259
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	WriteIface	1209536	0.142
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	systool:as	84056	0.187
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Parser	479904	0.291
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	ConsistencyCheck	21064	0.033
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Renamer/typechecker	3002968	1.888
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Desugar	379640	0.248
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	12106120	4.243
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Specialise	3302304	1.392
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5965800	4.059
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48378400	21.353
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	74410760	34.234
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48053768	20.642
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	22765856	8.258
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis (including Boxity)	4588008	1.806
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Constructed Product Result analysis	923640	0.301
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Worker Wrapper binds	440008	0.125
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	27528368	12.236
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Exitification transformation	5096	0.009
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5896712	1.766
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Common sub-expression	5224	0.006
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	21045112	8.656
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis	4124064	1.851
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreTidy	1056640	0.475
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CorePrep	627936	0.182
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreToStg	2343872	0.725
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CodeGen	16176944	6.543
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	WriteIface	1209472	0.115
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	systool:as	83944	0.235
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Parser	563976	0.451
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	ConsistencyCheck	22032	0.017
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Renamer/typechecker	3963720	2.326
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Desugar	449360	0.280
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	3465272	1.519
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Specialise	1905200	1.957
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3299880	1.154
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	31910864	12.808
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	35574352	13.585
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	29412584	12.164
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14670568	4.556
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis (including Boxity)	3384520	2.065
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Constructed Product Result analysis	581960	0.214
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Worker Wrapper binds	249280	0.096
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	18660936	6.190
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Exitification transformation	5096	0.006
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3322112	2.043
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Common sub-expression	5224	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14897392	4.988
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis	3060088	2.023
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreTidy	583248	0.295
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CorePrep	323496	0.122
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreToStg	1024232	0.384
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CodeGen	7905744	3.487
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	WriteIface	1209488	0.112
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	systool:as	84000	0.231
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Parser	587120	0.301
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	ConsistencyCheck	21064	0.017
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Renamer/typechecker	2101080	1.402
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Desugar	279632	0.216
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	2334944	0.972
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Specialise	3786352	2.429
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4608256	1.702
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	53178360	24.864
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	54686448	24.101
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	40890976	19.903
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	35938784	14.293
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis (including Boxity)	6271432	2.457
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Constructed Product Result analysis	1105856	1.362
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Worker Wrapper binds	401032	0.139
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	31871968	13.793
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Exitification transformation	5096	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7074824	1.934
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Common sub-expression	5224	0.005
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	26172408	11.533
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis	5812784	2.230
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreTidy	784936	0.417
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CorePrep	443104	0.166
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreToStg	1769160	0.595
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CodeGen	15526112	6.138
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	WriteIface	1209472	0.122
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	systool:as	83944	0.263
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Parser	578880	0.370
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	ConsistencyCheck	21064	0.016
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Renamer/typechecker	5617744	2.796
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Desugar	584840	0.413
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	3259408	1.297
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Specialise	1748112	0.774
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2110400	0.845
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	18638688	10.042
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	22192112	8.189
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	19115928	7.702
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.005
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9552072	2.991
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis (including Boxity)	2359168	1.470
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Constructed Product Result analysis	461952	0.164
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Worker Wrapper binds	229192	0.087
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	13770344	5.134
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Exitification transformation	5096	0.005
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2582752	0.782
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Common sub-expression	5224	0.004
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9568592	3.191
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis	2185656	1.384
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreTidy	432480	0.222
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CorePrep	311808	0.122
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreToStg	1149912	0.450
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CodeGen	12118792	5.316
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	WriteIface	1210608	0.091
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	systool:as	84296	0.182
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Parser	6043448	2.478
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	ConsistencyCheck	49480	0.089
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Renamer/typechecker	30666584	21.696
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Desugar	3800136	1.235
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	65409520	31.203
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Specialise	9253200	4.153
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	14959536	37.359
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	117188896	58.226
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	137738480	67.972
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	114154408	62.357
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	118655016	56.801
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis (including Boxity)	16406360	7.706
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Constructed Product Result analysis	4063176	2.218
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Worker Wrapper binds	1165432	0.329
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	76692776	39.333
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Exitification transformation	5096	0.008
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	21182968	9.481
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Common sub-expression	5224	0.009
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	62165632	29.513
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis	15418424	39.259
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreTidy	6806256	2.088
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CorePrep	4433288	1.454
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreToStg	19599088	12.488
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CodeGen	164488464	63.692
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	WriteIface	1186168	0.136
+TL	b	b-vector	1	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	systool:as	82664	0.186
+TL	b	b-vector	1	b-vector-gen-0.1/build	non-module	initializing unit database	5503064	1.479
+TL	b	b-vector	1	b-vector-gen-0.1/build	non-module	Chasing dependencies	119008	11.933
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Parser	2150248	0.555
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	ConsistencyCheck	27584	0.018
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Renamer/typechecker	41362664	38.530
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Desugar	1072960	1.734
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	32751488	17.028
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Specialise	19229104	10.222
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16476232	37.249
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	150338432	82.278
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	154641328	110.727
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	126077424	69.731
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.007
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Called arity analysis	5152	0.003
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	91057608	47.974
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Demand analysis (including Boxity)	13808440	7.646
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Constructed Product Result analysis	2605952	2.380
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Worker Wrapper binds	1286032	0.381
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	83199888	43.344
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Exitification transformation	5096	0.007
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15508072	7.853
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Common sub-expression	5224	0.006
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.002
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Simplifier	60091192	55.665
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	Demand analysis	12252160	5.321
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	CoreTidy	2783608	1.357
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	LatePlugins	784	0.003
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	CorePrep	1643456	0.536
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	CoreToStg	6000368	4.721
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	CodeGen	45430544	20.252
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	WriteIface	1154984	0.134
+TL	b	b-vector	1	b-vector-gen-0.1/build	src/VGen	systool:as	84432	0.225
+TT	b	b-vector	1	as	13	0.061	0.036	0.019
+TT	b	b-vector	1	link-cc	2	0.031	0.023	0.007
+TT	b	b-vector	1	ld	1	0.400	0.307	0.091
+TT	b	b-vector	1	ar	1	0.008	0.005	0.003
+TT	b	b-vector	1	other	10	0.052	0.037	0.012
+TB	b	b-vector	2	6.14	5.39	0.75	265800
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	initializing unit database	5606088	1.469
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	Chasing dependencies	368552	14.269
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	148664	0.378
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	123032	0.205
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:linker	970408	1.102
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Parser	1169520	0.285
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	ConsistencyCheck	21064	0.012
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Renamer/typechecker	31441600	31.070
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Desugar	891368	0.437
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	67163872	27.402
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Specialise	19242568	33.677
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	18054208	9.643
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	142095448	72.225
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	235509592	152.950
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	147495432	76.013
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	72515416	56.687
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis (including Boxity)	13618896	5.060
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Constructed Product Result analysis	2921960	0.882
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Worker Wrapper binds	1262128	2.458
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	78929800	37.711
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18848056	8.316
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Common sub-expression	5224	0.009
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	51674856	27.100
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis	9961704	3.753
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreTidy	2533984	2.867
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CorePrep	1651736	0.486
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreToStg	6762976	2.057
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CodeGen	53804984	21.457
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	WriteIface	1209448	0.133
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	systool:as	87408	0.272
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Parser	1101792	0.441
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	ConsistencyCheck	22032	0.017
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Renamer/typechecker	2845360	1.817
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Desugar	278488	0.239
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	2626320	2.354
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Specialise	1842896	0.768
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1272064	0.502
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	9537584	5.586
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	12491264	4.430
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	7671296	2.215
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.004
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5681328	2.215
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis (including Boxity)	1170944	0.521
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Constructed Product Result analysis	243656	0.110
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Worker Wrapper binds	140288	0.056
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5612464	1.816
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Exitification transformation	5096	0.004
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1287472	0.470
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Common sub-expression	5224	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	6069552	2.486
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis	1234128	0.526
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreTidy	293232	0.170
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CorePrep	179024	0.086
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreToStg	755104	0.348
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CodeGen	10941080	5.719
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	WriteIface	1209576	0.117
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	systool:as	84112	0.174
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Parser	1201016	0.499
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	ConsistencyCheck	21064	0.039
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Renamer/typechecker	7168016	3.792
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Desugar	1136688	2.458
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	33148568	12.509
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Specialise	11228456	5.530
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16554928	8.588
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	147971864	90.157
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	213319032	118.685
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	149972624	100.983
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	128809288	65.142
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis (including Boxity)	20320736	9.135
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Constructed Product Result analysis	3864144	1.179
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Worker Wrapper binds	1359400	0.469
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	113219032	59.235
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18251080	8.231
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Common sub-expression	5224	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.004
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	59436080	28.656
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis	17320576	29.989
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreTidy	2788464	1.263
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	LatePlugins	784	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CorePrep	1618992	0.456
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreToStg	7121104	3.616
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CodeGen	49436784	18.027
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	WriteIface	1209400	0.151
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	systool:as	83816	0.213
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Parser	485448	0.270
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	ConsistencyCheck	21064	0.018
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Renamer/typechecker	3017928	1.587
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Desugar	381056	0.244
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	9650224	3.131
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Specialise	4660776	2.775
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5923496	1.879
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46689008	19.667
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	66008896	28.526
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46240632	19.373
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	22275192	8.070
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis (including Boxity)	4387256	1.796
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Constructed Product Result analysis	857088	0.331
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Worker Wrapper binds	418272	0.141
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	27164616	11.693
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5449560	1.552
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Common sub-expression	5224	0.005
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	20138488	8.246
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis	3920856	1.620
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreTidy	947488	0.424
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CorePrep	563376	0.167
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreToStg	2024944	0.650
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CodeGen	15366344	6.304
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	WriteIface	1209472	0.120
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	systool:as	83944	0.216
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Parser	536512	0.520
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	ConsistencyCheck	21064	0.016
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Renamer/typechecker	2399352	1.503
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Desugar	541440	0.742
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	6148160	2.514
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Specialise	3721600	2.375
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6106640	1.877
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	47303136	19.118
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	75896400	31.955
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	56649952	24.413
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	40444736	16.214
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis (including Boxity)	5998144	3.646
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Constructed Product Result analysis	1295632	0.387
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Worker Wrapper binds	529240	0.149
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	33595400	13.812
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7322040	2.015
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Common sub-expression	5224	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	25143120	11.570
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis	5413640	1.886
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreTidy	1216472	0.503
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CorePrep	762272	0.228
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreToStg	2922352	0.864
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CodeGen	23732608	9.282
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	WriteIface	1209488	0.133
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	systool:as	84000	0.234
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Parser	683584	0.866
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	ConsistencyCheck	19008	0.010
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Renamer/typechecker	2107904	1.567
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Desugar	232584	0.163
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	5167512	2.309
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Specialise	263776	0.088
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	687192	0.235
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2289704	0.698
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3879976	0.999
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	1035592	0.289
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2417760	0.728
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis (including Boxity)	519488	0.220
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Constructed Product Result analysis	155216	0.059
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Worker Wrapper binds	80648	0.044
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3146808	2.203
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Exitification transformation	5096	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	687432	0.242
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Common sub-expression	5224	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2207976	0.730
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis	494584	0.202
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreTidy	326720	0.164
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CorePrep	208344	0.090
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreToStg	747160	0.315
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CodeGen	5430840	2.516
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	WriteIface	1209576	0.107
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	systool:as	84112	0.182
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Parser	885936	0.612
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	ConsistencyCheck	21064	0.032
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Renamer/typechecker	5078800	3.812
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Desugar	801712	0.434
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	7717464	2.600
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Specialise	7534624	4.385
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8709104	2.707
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	79739096	40.182
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	122418696	60.986
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	85857616	68.441
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	61721872	28.705
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis (including Boxity)	12288856	4.811
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Constructed Product Result analysis	2338256	0.726
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Worker Wrapper binds	758832	2.142
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	68605144	30.117
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11824408	6.369
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Common sub-expression	5224	0.009
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	54155656	25.165
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis	9850752	5.644
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreTidy	1832224	0.783
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CorePrep	1116776	0.294
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreToStg	4974880	1.303
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CodeGen	37576000	14.960
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	WriteIface	1209536	0.142
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	systool:as	84056	0.230
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Parser	479904	0.463
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	ConsistencyCheck	21064	0.015
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Renamer/typechecker	3002960	1.582
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Desugar	379640	0.242
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	12106120	4.728
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Specialise	3302304	1.219
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5965800	1.888
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48378400	20.664
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	74410760	35.255
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48053768	19.599
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Called arity analysis	5152	0.015
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	22765856	8.292
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis (including Boxity)	4588008	1.926
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Constructed Product Result analysis	923640	0.343
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Worker Wrapper binds	440008	0.134
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	27528368	11.708
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5896712	1.756
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Common sub-expression	5224	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	21045112	8.788
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis	4124064	1.693
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreTidy	1056640	0.480
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CorePrep	627936	0.200
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreToStg	2343872	0.732
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CodeGen	16176944	6.479
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	WriteIface	1209472	0.121
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	systool:as	83944	0.260
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Parser	563976	0.506
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	ConsistencyCheck	22032	0.016
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Renamer/typechecker	3963432	2.388
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Desugar	449360	0.269
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	3465272	2.273
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Specialise	1905200	0.891
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3299880	1.139
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	31910864	12.842
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	35574352	13.747
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	29412584	11.778
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14670568	4.571
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis (including Boxity)	3384520	2.158
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Constructed Product Result analysis	581960	0.217
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Worker Wrapper binds	249280	0.089
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	18660936	6.299
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Exitification transformation	5096	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3322112	2.079
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Common sub-expression	5224	0.004
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14897392	5.415
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis	3060088	2.400
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreTidy	583248	0.299
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CorePrep	323496	0.131
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreToStg	1024232	0.385
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CodeGen	7905744	3.462
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	WriteIface	1209488	0.115
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	systool:as	84000	0.179
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Parser	587120	0.297
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	ConsistencyCheck	21064	0.014
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Renamer/typechecker	2101096	1.372
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Desugar	279632	0.233
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	2334944	1.013
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Specialise	3786352	2.624
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4608256	1.632
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	53178360	24.627
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	54686448	22.986
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	40890976	18.338
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	35938784	14.698
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis (including Boxity)	6271432	3.663
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Constructed Product Result analysis	1105856	0.351
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Worker Wrapper binds	401032	0.126
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	31871968	13.586
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Exitification transformation	5096	0.008
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7074824	2.095
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Common sub-expression	5224	0.005
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	26172408	11.895
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis	5812784	3.243
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreTidy	784936	0.379
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CorePrep	443104	0.155
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreToStg	1769160	0.576
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CodeGen	15526112	6.526
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	WriteIface	1209472	0.122
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	systool:as	83944	0.266
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Parser	578880	0.369
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	ConsistencyCheck	21064	0.015
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Renamer/typechecker	5618040	2.828
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Desugar	584840	0.433
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	3259408	1.363
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Specialise	1748112	2.460
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2110400	0.776
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	18638688	8.161
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	22192112	8.877
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	19115928	7.290
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9552072	3.788
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis (including Boxity)	2359168	0.909
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Constructed Product Result analysis	461952	0.163
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Worker Wrapper binds	229192	0.090
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	13770344	5.357
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Exitification transformation	5096	0.006
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2582752	0.792
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Common sub-expression	5224	0.004
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9568592	3.975
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis	2185656	0.859
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreTidy	432480	0.227
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CorePrep	311808	0.125
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreToStg	1149912	0.455
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CodeGen	12118792	5.368
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	WriteIface	1210608	0.094
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	systool:as	84296	0.237
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Parser	6043448	1.777
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	ConsistencyCheck	49480	0.080
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Renamer/typechecker	30664840	19.922
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Desugar	3800136	1.455
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	65409520	31.534
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Specialise	9253200	5.027
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	14959536	7.209
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	117188896	88.942
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	137738480	68.440
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	114154408	61.268
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	118655016	56.199
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis (including Boxity)	16406360	8.382
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Constructed Product Result analysis	4063176	1.220
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Worker Wrapper binds	1165432	2.351
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	76692776	37.538
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Exitification transformation	5096	0.007
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	21182968	12.774
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Common sub-expression	5224	0.010
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.003
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	62165632	33.617
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis	15418424	7.099
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreTidy	6806256	2.030
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CorePrep	4433288	3.945
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreToStg	19599088	8.767
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CodeGen	164488464	62.450
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	WriteIface	1186168	0.151
+TL	b	b-vector	2	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	systool:as	82664	0.219
+TL	b	b-vector	2	b-vector-gen-0.1/build	non-module	initializing unit database	5503064	1.482
+TL	b	b-vector	2	b-vector-gen-0.1/build	non-module	Chasing dependencies	119008	12.299
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Parser	2150248	0.546
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	ConsistencyCheck	27584	0.018
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Renamer/typechecker	41362664	39.357
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Desugar	1072960	1.799
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	32751488	17.639
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Specialise	19229104	10.297
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16476232	37.719
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	150338432	83.568
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	154641328	110.582
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	126077424	71.439
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.007
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Called arity analysis	5152	0.003
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	91057608	47.749
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Demand analysis (including Boxity)	13808440	7.843
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Constructed Product Result analysis	2605952	0.859
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Worker Wrapper binds	1286032	1.786
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	83199888	43.061
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Exitification transformation	5096	0.007
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15508072	7.563
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Common sub-expression	5224	0.007
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.003
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Simplifier	60091192	56.336
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	Demand analysis	12252160	5.599
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	CoreTidy	2783608	1.546
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	LatePlugins	784	0.002
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	CorePrep	1643456	0.462
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	CoreToStg	6000368	1.556
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	CodeGen	45430544	20.446
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	WriteIface	1154984	0.134
+TL	b	b-vector	2	b-vector-gen-0.1/build	src/VGen	systool:as	84432	0.275
+TT	b	b-vector	2	as	13	0.061	0.033	0.020
+TT	b	b-vector	2	link-cc	2	0.033	0.020	0.013
+TT	b	b-vector	2	ld	1	0.405	0.311	0.092
+TT	b	b-vector	2	ar	1	0.008	0.004	0.003
+TT	b	b-vector	2	other	10	0.051	0.038	0.010
+TB	b	b-vector	3	6.16	5.41	0.77	273504
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	initializing unit database	5606088	1.469
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	Chasing dependencies	368552	15.128
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	148664	0.309
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:cc	123032	0.145
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	non-module	systool:linker	970408	0.799
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Parser	1169520	0.301
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	ConsistencyCheck	21064	0.012
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Renamer/typechecker	31443408	31.442
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Desugar	891368	0.463
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	67163872	27.715
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Specialise	19242568	32.331
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	18054208	11.484
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	142095448	69.527
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	235509592	153.869
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	147528200	98.769
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	72515416	32.969
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis (including Boxity)	13618896	8.073
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Constructed Product Result analysis	2921960	0.826
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Worker Wrapper binds	1262128	0.423
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	78929800	39.660
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Exitification transformation	5096	0.009
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18848056	11.349
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Common sub-expression	5224	0.010
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Simplifier	51674856	25.095
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	Demand analysis	9961704	5.466
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreTidy	2533984	0.959
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CorePrep	1651736	0.468
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CoreToStg	6762976	3.722
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	CodeGen	53804984	20.638
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	WriteIface	1209448	0.147
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/AwShCC	systool:as	87408	0.263
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Parser	1101792	0.407
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	ConsistencyCheck	22032	0.018
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Renamer/typechecker	2843616	1.785
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Desugar	278488	0.244
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	2626320	1.174
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Specialise	1842896	0.776
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1272064	0.542
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	9537584	5.121
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	12491264	4.681
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	7671296	2.239
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5681328	2.151
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis (including Boxity)	1170944	0.525
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Constructed Product Result analysis	243656	0.110
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Worker Wrapper binds	140288	0.058
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	5612464	1.871
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Exitification transformation	5096	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1287472	0.455
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Common sub-expression	5224	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Float inwards	5104	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Simplifier	6069552	1.916
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	Demand analysis	1234128	0.527
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreTidy	293232	0.172
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CorePrep	179024	0.086
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CoreToStg	755104	0.350
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	CodeGen	10941080	5.731
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	WriteIface	1209576	0.115
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/FindIndexR	systool:as	84112	0.204
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Parser	1201016	0.784
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	ConsistencyCheck	21064	0.016
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Renamer/typechecker	7167872	5.026
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Desugar	1136688	0.562
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	33148568	12.095
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Specialise	11228456	5.288
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16554928	8.846
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	147971864	90.819
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	213319032	120.270
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	149972624	101.154
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	128809288	68.775
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis (including Boxity)	20320736	9.213
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Constructed Product Result analysis	3864144	2.146
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Worker Wrapper binds	1359400	0.366
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	113219032	59.095
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	18251080	7.846
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Common sub-expression	5224	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Float inwards	5104	0.006
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Simplifier	59436080	54.334
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	Demand analysis	17320576	6.179
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreTidy	2788464	3.865
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CorePrep	1618992	0.402
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CoreToStg	7121104	1.917
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	CodeGen	49436784	19.058
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	WriteIface	1209400	0.118
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/HybCC	systool:as	83816	0.253
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Parser	485448	0.373
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	ConsistencyCheck	21064	0.017
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Renamer/typechecker	3017928	1.600
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Desugar	381056	0.243
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	9650224	4.048
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Specialise	4660776	1.697
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5923496	1.888
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46689008	19.759
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	66008896	27.114
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	46240632	19.286
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	22275192	7.998
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis (including Boxity)	4387256	1.916
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Constructed Product Result analysis	857088	0.372
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Worker Wrapper binds	418272	0.139
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	27164616	11.708
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5449560	1.564
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Common sub-expression	5224	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Simplifier	20138488	8.314
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	Demand analysis	3920856	1.632
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreTidy	947488	0.414
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CorePrep	563376	0.165
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CoreToStg	2024944	0.628
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	CodeGen	15366344	6.264
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	WriteIface	1209472	0.119
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Leaffix	systool:as	83944	0.217
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Parser	536512	0.536
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	ConsistencyCheck	21064	0.032
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Renamer/typechecker	2397464	1.788
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Desugar	541440	0.350
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	6148160	1.913
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Specialise	3721600	2.456
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6106640	1.812
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	47303136	18.976
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	75896400	32.547
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	56649952	24.424
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	40444736	16.421
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis (including Boxity)	5998144	3.781
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Constructed Product Result analysis	1295632	0.369
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Worker Wrapper binds	529240	0.151
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	33595400	12.639
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Exitification transformation	5096	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7322040	3.938
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Common sub-expression	5224	0.006
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Float inwards	5104	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Simplifier	25143120	10.378
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	Demand analysis	5413640	3.510
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreTidy	1216472	0.487
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CorePrep	762272	0.215
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CoreToStg	2922352	0.893
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	CodeGen	23732608	9.229
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	WriteIface	1209488	0.126
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/ListRank	systool:as	84000	0.218
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Parser	683584	0.327
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	ConsistencyCheck	19008	0.011
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Renamer/typechecker	2106176	1.652
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Desugar	232584	0.179
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	5167512	3.352
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Specialise	263776	0.088
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	687192	0.240
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2289704	0.706
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3879976	0.988
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	1035592	0.253
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2417760	0.674
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis (including Boxity)	519488	0.218
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Constructed Product Result analysis	155216	0.058
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Worker Wrapper binds	80648	0.043
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	3146808	1.055
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Exitification transformation	5096	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	687432	0.243
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Common sub-expression	5224	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Float inwards	5104	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Simplifier	2207976	1.550
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	Demand analysis	494584	0.192
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreTidy	326720	0.160
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CorePrep	208344	0.084
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CoreToStg	747160	0.311
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	CodeGen	5430840	2.495
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	WriteIface	1209576	0.099
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/MutableSet	systool:as	84112	0.149
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Parser	885936	0.349
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	ConsistencyCheck	21064	0.018
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Renamer/typechecker	5078920	2.599
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Desugar	801712	0.461
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	7717464	3.319
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Specialise	7534624	2.660
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8709104	5.228
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	79739096	37.565
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	122418696	60.684
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	85857616	64.897
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	61721872	29.876
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis (including Boxity)	12288856	4.369
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Constructed Product Result analysis	2338256	0.804
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Worker Wrapper binds	758832	0.231
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	68605144	33.047
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11824408	5.870
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Common sub-expression	5224	0.009
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Simplifier	54155656	27.069
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	Demand analysis	9850752	3.402
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreTidy	1832224	0.775
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CorePrep	1116776	0.296
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CoreToStg	4974880	1.442
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	CodeGen	37576000	14.530
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	WriteIface	1209536	0.133
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Quickhull	systool:as	84056	0.234
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Parser	479904	0.336
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	ConsistencyCheck	21064	0.016
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Renamer/typechecker	3000952	1.903
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Desugar	379640	0.259
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	12106120	4.463
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Specialise	3302304	1.202
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5965800	1.916
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48378400	21.922
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	74410760	34.251
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	48053768	19.300
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	22765856	8.117
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis (including Boxity)	4588008	2.948
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Constructed Product Result analysis	923640	0.297
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Worker Wrapper binds	440008	0.133
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	27528368	10.448
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Exitification transformation	5096	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5896712	3.438
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Common sub-expression	5224	0.010
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Float inwards	5104	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Simplifier	21045112	8.533
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	Demand analysis	4124064	1.704
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreTidy	1056640	0.469
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CorePrep	627936	0.185
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CoreToStg	2343872	0.705
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	CodeGen	16176944	6.639
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	WriteIface	1209472	0.129
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Rootfix	systool:as	83944	0.218
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Parser	563976	0.529
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	ConsistencyCheck	22032	0.033
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Renamer/typechecker	3963720	2.657
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Desugar	449360	0.286
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	3465272	1.546
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Specialise	1905200	1.913
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3299880	1.148
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	31910864	14.191
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	35574352	14.247
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	29412584	11.124
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14670568	5.718
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis (including Boxity)	3384520	1.433
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Constructed Product Result analysis	581960	0.224
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Worker Wrapper binds	249280	0.098
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	18660936	7.321
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3322112	2.115
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Common sub-expression	5224	0.005
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Float inwards	5104	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Simplifier	14897392	5.052
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	Demand analysis	3060088	2.059
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreTidy	583248	0.296
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CorePrep	323496	0.119
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CoreToStg	1024232	0.386
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	CodeGen	7905744	3.540
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	WriteIface	1209488	0.121
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Spectral	systool:as	84000	0.223
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Parser	587120	0.567
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	ConsistencyCheck	21064	0.016
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Renamer/typechecker	2100936	1.732
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Desugar	279632	0.211
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	2334944	0.952
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Specialise	3786352	1.619
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4608256	1.677
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	53178360	24.223
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	54686448	23.847
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	40890976	18.585
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	35938784	14.254
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis (including Boxity)	6271432	3.672
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Constructed Product Result analysis	1105856	0.357
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Worker Wrapper binds	401032	0.126
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	31871968	13.450
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7074824	3.617
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Common sub-expression	5224	0.010
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Float inwards	5104	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Simplifier	26172408	11.318
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	Demand analysis	5812784	2.300
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreTidy	784936	0.419
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CorePrep	443104	0.156
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CoreToStg	1769160	0.626
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	CodeGen	15526112	6.513
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	WriteIface	1209472	0.138
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/Algo/Tridiag	systool:as	83944	0.234
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Parser	578880	0.554
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	ConsistencyCheck	21064	0.016
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Renamer/typechecker	5615832	2.863
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Desugar	584840	0.431
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	3259408	2.812
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Specialise	1748112	0.768
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2110400	0.767
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	18638688	8.628
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	22192112	8.058
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	19115928	7.586
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9552072	3.586
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis (including Boxity)	2359168	0.908
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Constructed Product Result analysis	461952	0.159
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Worker Wrapper binds	229192	0.089
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	13770344	5.130
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Exitification transformation	5096	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2582752	1.424
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Common sub-expression	5224	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Float inwards	5104	0.004
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Simplifier	9568592	3.103
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	Demand analysis	2185656	1.247
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreTidy	432480	0.217
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	LatePlugins	784	0.002
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CorePrep	311808	0.122
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CoreToStg	1149912	0.447
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	CodeGen	12118792	5.294
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	WriteIface	1210608	0.089
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	upstream/vector-0.13.2.0/benchlib/Bench/Vector/TestData/ParenTree	systool:as	84296	0.258
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Parser	6043448	1.650
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	ConsistencyCheck	49480	0.088
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Renamer/typechecker	30665024	21.189
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Desugar	3800136	2.279
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	65409520	60.657
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Specialise	9253200	3.035
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	14959536	9.848
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	117188896	56.995
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	137738480	71.062
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	114154408	60.606
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	118655016	59.152
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis (including Boxity)	16406360	6.476
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Constructed Product Result analysis	4063176	1.576
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Worker Wrapper binds	1165432	0.278
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	76692776	69.666
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Exitification transformation	5096	0.007
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	21182968	11.582
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Common sub-expression	5224	0.009
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Simplifier	62165632	30.164
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	Demand analysis	15418424	5.171
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreTidy	6806256	2.292
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	LatePlugins	784	0.003
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CorePrep	4433288	4.736
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CoreToStg	19599088	5.265
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	CodeGen	164488464	68.225
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	WriteIface	1186168	0.153
+TL	b	b-vector	3	b-vector-0.1/x/b-vector/build/b-vector/b-vector-tmp	workload/Main	systool:as	82664	0.265
+TL	b	b-vector	3	b-vector-gen-0.1/build	non-module	initializing unit database	5503064	1.575
+TL	b	b-vector	3	b-vector-gen-0.1/build	non-module	Chasing dependencies	119008	11.717
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Parser	2150248	0.537
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	ConsistencyCheck	27584	0.017
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Renamer/typechecker	41362664	39.929
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Desugar	1072960	1.839
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	32751488	17.473
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Specialise	19229104	10.314
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	16476232	36.781
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	150338432	83.519
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	154641328	112.526
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	126077424	70.608
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.007
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Called arity analysis	5152	0.003
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	91057608	47.858
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Demand analysis (including Boxity)	13808440	7.712
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Constructed Product Result analysis	2605952	2.438
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Worker Wrapper binds	1286032	0.388
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	83199888	44.695
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Exitification transformation	5096	0.008
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15508072	7.688
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Common sub-expression	5224	0.006
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Float inwards	5104	0.003
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Simplifier	60091192	57.306
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	Demand analysis	12252160	5.704
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	CoreTidy	2783608	1.710
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	LatePlugins	784	0.003
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	CorePrep	1643456	0.567
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	CoreToStg	6000368	4.516
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	CodeGen	45430544	19.943
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	WriteIface	1154984	0.139
+TL	b	b-vector	3	b-vector-gen-0.1/build	src/VGen	systool:as	84432	0.262
+TT	b	b-vector	3	as	13	0.057	0.029	0.022
+TT	b	b-vector	3	link-cc	2	0.032	0.019	0.013
+TT	b	b-vector	3	ld	1	0.391	0.304	0.084
+TT	b	b-vector	3	ar	1	0.007	0.005	0.002
+TT	b	b-vector	3	other	10	0.052	0.032	0.017

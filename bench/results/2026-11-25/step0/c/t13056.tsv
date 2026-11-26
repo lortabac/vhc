@@ -1,0 +1,120 @@
+I	c	t13056	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t13056	hc_version	9.14.1
+I	c	t13056	hc_opts	-O1
+I	c	t13056	prog_hc_opts	-O1 -hide-all-packages -package base
+I	c	t13056	shape	compile-only
+I	c	t13056	root	T13056.hs
+I	c	t13056	gen	no
+I	c	t13056	inputs_sha256	454e1df1328dfe35b5a7ccf56ee9c7a3ab93f9a210282604a068f76dcce02db8
+I	c	t13056	rts_way	-
+I	c	t13056	build_runs	3
+I	c	t13056	jobs	-
+I	c	t13056	build_affinity	0-3
+I	c	t13056	step0	yes
+I	c	t13056	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t13056	date	2026-11-26T07:34:06Z
+I	c	t13056	git	3479ab1
+I	c	t13056	host	x86_64, 4 cpus
+I	c	t13056	cpus_all	24
+TB	c	t13056	1	0.20	0.17	0.02	184264
+TL	c	t13056	1	-	T13056	Parser	994432	0.255
+TL	c	t13056	1	-	T13056	ConsistencyCheck	8880	0.008
+TL	c	t13056	1	-	T13056	Renamer/typechecker	27036232	25.558
+TL	c	t13056	1	-	T13056	Desugar	1398480	1.458
+TL	c	t13056	1	-	T13056	Simplifier	29594752	27.777
+TL	c	t13056	1	-	T13056	Specialise	2054368	0.542
+TL	c	t13056	1	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4217712	1.132
+TL	c	t13056	1	-	T13056	Simplifier	17551520	6.269
+TL	c	t13056	1	-	T13056	Simplifier	26153336	8.935
+TL	c	t13056	1	-	T13056	Simplifier	18714440	6.265
+TL	c	t13056	1	-	T13056	Float inwards	5104	0.009
+TL	c	t13056	1	-	T13056	Called arity analysis	5152	0.003
+TL	c	t13056	1	-	T13056	Simplifier	14903624	5.115
+TL	c	t13056	1	-	T13056	Demand analysis (including Boxity)	3075176	1.630
+TL	c	t13056	1	-	T13056	Constructed Product Result analysis	666136	0.204
+TL	c	t13056	1	-	T13056	Worker Wrapper binds	787880	0.172
+TL	c	t13056	1	-	T13056	Simplifier	6215928	1.770
+TL	c	t13056	1	-	T13056	Exitification transformation	5096	0.004
+TL	c	t13056	1	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4956136	2.004
+TL	c	t13056	1	-	T13056	Common sub-expression	5224	0.004
+TL	c	t13056	1	-	T13056	Float inwards	5104	0.002
+TL	c	t13056	1	-	T13056	Simplifier	14979152	5.859
+TL	c	t13056	1	-	T13056	Demand analysis	2975160	0.959
+TL	c	t13056	1	-	T13056	CoreTidy	2849584	1.421
+TL	c	t13056	1	-	T13056	LatePlugins	792	0.002
+TL	c	t13056	1	-	T13056	CorePrep	1328104	0.367
+TL	c	t13056	1	-	T13056	CoreToStg	3969616	2.500
+TL	c	t13056	1	-	T13056	CodeGen	74799496	35.471
+TL	c	t13056	1	-	T13056	WriteIface	1115896	0.183
+TL	c	t13056	1	-	T13056	systool:as	80896	0.236
+TL	c	t13056	1	-	non-module	initializing unit database	2368320	0.234
+TL	c	t13056	1	-	non-module	Chasing dependencies	54768	12.563
+TT	c	t13056	1	as	1	0.007	0.006	0.001
+TB	c	t13056	2	0.19	0.17	0.02	186368
+TL	c	t13056	2	-	T13056	Parser	994432	0.549
+TL	c	t13056	2	-	T13056	ConsistencyCheck	8880	0.008
+TL	c	t13056	2	-	T13056	Renamer/typechecker	27036208	24.904
+TL	c	t13056	2	-	T13056	Desugar	1398480	1.486
+TL	c	t13056	2	-	T13056	Simplifier	29594752	27.655
+TL	c	t13056	2	-	T13056	Specialise	2054368	0.528
+TL	c	t13056	2	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4217712	1.078
+TL	c	t13056	2	-	T13056	Simplifier	17551520	6.071
+TL	c	t13056	2	-	T13056	Simplifier	26153336	9.128
+TL	c	t13056	2	-	T13056	Simplifier	18714440	6.461
+TL	c	t13056	2	-	T13056	Float inwards	5104	0.005
+TL	c	t13056	2	-	T13056	Called arity analysis	5152	0.003
+TL	c	t13056	2	-	T13056	Simplifier	14903624	5.139
+TL	c	t13056	2	-	T13056	Demand analysis (including Boxity)	3075176	1.440
+TL	c	t13056	2	-	T13056	Constructed Product Result analysis	666136	0.207
+TL	c	t13056	2	-	T13056	Worker Wrapper binds	787880	0.175
+TL	c	t13056	2	-	T13056	Simplifier	6215928	1.707
+TL	c	t13056	2	-	T13056	Exitification transformation	5096	0.004
+TL	c	t13056	2	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4956136	1.909
+TL	c	t13056	2	-	T13056	Common sub-expression	5224	0.004
+TL	c	t13056	2	-	T13056	Float inwards	5104	0.002
+TL	c	t13056	2	-	T13056	Simplifier	14979152	5.485
+TL	c	t13056	2	-	T13056	Demand analysis	2975160	0.928
+TL	c	t13056	2	-	T13056	CoreTidy	2849584	1.377
+TL	c	t13056	2	-	T13056	LatePlugins	792	0.002
+TL	c	t13056	2	-	T13056	CorePrep	1328104	0.375
+TL	c	t13056	2	-	T13056	CoreToStg	3969616	2.478
+TL	c	t13056	2	-	T13056	CodeGen	74799496	34.529
+TL	c	t13056	2	-	T13056	WriteIface	1115896	0.126
+TL	c	t13056	2	-	T13056	systool:as	80896	0.236
+TL	c	t13056	2	-	non-module	initializing unit database	2368320	0.229
+TL	c	t13056	2	-	non-module	Chasing dependencies	54768	12.221
+TT	c	t13056	2	as	1	0.006	0.005	0.001
+TB	c	t13056	3	0.20	0.18	0.01	184308
+TL	c	t13056	3	-	T13056	Parser	994432	0.240
+TL	c	t13056	3	-	T13056	ConsistencyCheck	8880	0.008
+TL	c	t13056	3	-	T13056	Renamer/typechecker	27036464	25.473
+TL	c	t13056	3	-	T13056	Desugar	1398480	1.488
+TL	c	t13056	3	-	T13056	Simplifier	29594752	27.845
+TL	c	t13056	3	-	T13056	Specialise	2054368	0.541
+TL	c	t13056	3	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4217712	1.107
+TL	c	t13056	3	-	T13056	Simplifier	17551520	6.160
+TL	c	t13056	3	-	T13056	Simplifier	26153336	8.962
+TL	c	t13056	3	-	T13056	Simplifier	18714440	6.211
+TL	c	t13056	3	-	T13056	Float inwards	5104	0.005
+TL	c	t13056	3	-	T13056	Called arity analysis	5152	0.003
+TL	c	t13056	3	-	T13056	Simplifier	14903624	5.080
+TL	c	t13056	3	-	T13056	Demand analysis (including Boxity)	3075176	1.530
+TL	c	t13056	3	-	T13056	Constructed Product Result analysis	666136	0.204
+TL	c	t13056	3	-	T13056	Worker Wrapper binds	787880	0.170
+TL	c	t13056	3	-	T13056	Simplifier	6215928	1.720
+TL	c	t13056	3	-	T13056	Exitification transformation	5096	0.004
+TL	c	t13056	3	-	T13056	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4956136	1.922
+TL	c	t13056	3	-	T13056	Common sub-expression	5224	0.009
+TL	c	t13056	3	-	T13056	Float inwards	5104	0.002
+TL	c	t13056	3	-	T13056	Simplifier	14979152	6.081
+TL	c	t13056	3	-	T13056	Demand analysis	2975160	1.391
+TL	c	t13056	3	-	T13056	CoreTidy	2849584	0.954
+TL	c	t13056	3	-	T13056	LatePlugins	792	0.003
+TL	c	t13056	3	-	T13056	CorePrep	1328104	0.367
+TL	c	t13056	3	-	T13056	CoreToStg	3969616	2.500
+TL	c	t13056	3	-	T13056	CodeGen	74799496	34.520
+TL	c	t13056	3	-	T13056	WriteIface	1115896	0.172
+TL	c	t13056	3	-	T13056	systool:as	80896	0.244
+TL	c	t13056	3	-	non-module	initializing unit database	2368320	0.231
+TL	c	t13056	3	-	non-module	Chasing dependencies	54768	12.121
+TT	c	t13056	3	as	1	0.007	0.007	0.000

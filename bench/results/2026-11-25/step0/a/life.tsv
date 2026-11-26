@@ -1,0 +1,132 @@
+I	a	life	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	life	hc_version	9.14.1
+I	a	life	hc_opts	-O1
+I	a	life	prog_hc_opts	-hide-all-packages -package base
+I	a	life	shape	ghc
+I	a	life	rts_way	-
+I	a	life	build_runs	3
+I	a	life	jobs	-
+I	a	life	build_affinity	0-3
+I	a	life	step0	yes
+I	a	life	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	life	date	2026-11-26T06:35:42Z
+I	a	life	git	3479ab1
+I	a	life	host	x86_64, 4 cpus
+I	a	life	cpus_all	24
+TB	a	life	1	0.45	0.36	0.09	185452
+TL	a	life	1	-	Main	Parser	1421656	0.352
+TL	a	life	1	-	Main	ConsistencyCheck	7456	0.008
+TL	a	life	1	-	Main	Renamer/typechecker	32227616	29.765
+TL	a	life	1	-	Main	Desugar	1056984	0.508
+TL	a	life	1	-	Main	Simplifier	52221880	37.995
+TL	a	life	1	-	Main	Specialise	2317648	0.825
+TL	a	life	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2311736	0.663
+TL	a	life	1	-	Main	Simplifier	13779256	6.473
+TL	a	life	1	-	Main	Simplifier	16790264	5.217
+TL	a	life	1	-	Main	Simplifier	13234880	4.676
+TL	a	life	1	-	Main	Float inwards	5104	0.003
+TL	a	life	1	-	Main	Called arity analysis	5152	0.003
+TL	a	life	1	-	Main	Simplifier	12424744	4.891
+TL	a	life	1	-	Main	Demand analysis (including Boxity)	1581128	0.727
+TL	a	life	1	-	Main	Constructed Product Result analysis	508808	0.130
+TL	a	life	1	-	Main	Worker Wrapper binds	184640	0.081
+TL	a	life	1	-	Main	Simplifier	11036456	3.656
+TL	a	life	1	-	Main	Exitification transformation	5096	0.004
+TL	a	life	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1924912	0.837
+TL	a	life	1	-	Main	Common sub-expression	5224	0.003
+TL	a	life	1	-	Main	Float inwards	5104	0.004
+TL	a	life	1	-	Main	Simplifier	12217528	3.969
+TL	a	life	1	-	Main	Demand analysis	1348040	0.649
+TL	a	life	1	-	Main	CoreTidy	1006496	0.392
+TL	a	life	1	-	Main	LatePlugins	792	0.003
+TL	a	life	1	-	Main	CorePrep	851848	0.248
+TL	a	life	1	-	Main	CoreToStg	2741864	1.465
+TL	a	life	1	-	Main	CodeGen	44447880	18.510
+TL	a	life	1	-	Main	WriteIface	1115432	0.128
+TL	a	life	1	-	Main	systool:as	80832	0.269
+TL	a	life	1	-	non-module	initializing unit database	2368328	0.211
+TL	a	life	1	-	non-module	Chasing dependencies	54992	11.717
+TL	a	life	1	-	non-module	systool:cc	145584	0.296
+TL	a	life	1	-	non-module	systool:cc	122256	0.113
+TL	a	life	1	-	non-module	systool:linker	283352	0.505
+TT	a	life	1	as	1	0.005	0.002	0.003
+TT	a	life	1	link-cc	2	0.030	0.021	0.008
+TT	a	life	1	ld	1	0.233	0.179	0.053
+TB	a	life	2	0.44	0.35	0.09	185676
+TL	a	life	2	-	Main	Parser	1421656	0.359
+TL	a	life	2	-	Main	ConsistencyCheck	7456	0.008
+TL	a	life	2	-	Main	Renamer/typechecker	32229448	29.268
+TL	a	life	2	-	Main	Desugar	1056984	0.532
+TL	a	life	2	-	Main	Simplifier	52221880	38.417
+TL	a	life	2	-	Main	Specialise	2317648	0.866
+TL	a	life	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2311736	0.679
+TL	a	life	2	-	Main	Simplifier	13779256	5.526
+TL	a	life	2	-	Main	Simplifier	16790264	5.359
+TL	a	life	2	-	Main	Simplifier	13234880	4.797
+TL	a	life	2	-	Main	Float inwards	5104	0.004
+TL	a	life	2	-	Main	Called arity analysis	5152	0.003
+TL	a	life	2	-	Main	Simplifier	12424744	3.978
+TL	a	life	2	-	Main	Demand analysis (including Boxity)	1581128	0.754
+TL	a	life	2	-	Main	Constructed Product Result analysis	508808	0.153
+TL	a	life	2	-	Main	Worker Wrapper binds	184640	0.080
+TL	a	life	2	-	Main	Simplifier	11036456	3.741
+TL	a	life	2	-	Main	Exitification transformation	5096	0.004
+TL	a	life	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1924912	0.872
+TL	a	life	2	-	Main	Common sub-expression	5224	0.004
+TL	a	life	2	-	Main	Float inwards	5104	0.002
+TL	a	life	2	-	Main	Simplifier	12217528	4.009
+TL	a	life	2	-	Main	Demand analysis	1348040	0.648
+TL	a	life	2	-	Main	CoreTidy	1006496	0.385
+TL	a	life	2	-	Main	LatePlugins	792	0.002
+TL	a	life	2	-	Main	CorePrep	851848	0.248
+TL	a	life	2	-	Main	CoreToStg	2741864	1.446
+TL	a	life	2	-	Main	CodeGen	44447880	18.901
+TL	a	life	2	-	Main	WriteIface	1115432	0.115
+TL	a	life	2	-	Main	systool:as	80832	0.262
+TL	a	life	2	-	non-module	initializing unit database	2368328	0.213
+TL	a	life	2	-	non-module	Chasing dependencies	54992	11.712
+TL	a	life	2	-	non-module	systool:cc	145584	0.329
+TL	a	life	2	-	non-module	systool:cc	122256	0.224
+TL	a	life	2	-	non-module	systool:linker	283352	0.570
+TT	a	life	2	as	1	0.006	0.002	0.003
+TT	a	life	2	link-cc	2	0.030	0.018	0.011
+TT	a	life	2	ld	1	0.228	0.174	0.053
+TB	a	life	3	0.45	0.35	0.10	185364
+TL	a	life	3	-	Main	Parser	1421656	0.355
+TL	a	life	3	-	Main	ConsistencyCheck	7456	0.010
+TL	a	life	3	-	Main	Renamer/typechecker	32227616	30.944
+TL	a	life	3	-	Main	Desugar	1056984	0.519
+TL	a	life	3	-	Main	Simplifier	52221880	38.359
+TL	a	life	3	-	Main	Specialise	2317648	0.842
+TL	a	life	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2311736	0.667
+TL	a	life	3	-	Main	Simplifier	13779256	5.459
+TL	a	life	3	-	Main	Simplifier	16790264	5.368
+TL	a	life	3	-	Main	Simplifier	13234880	4.791
+TL	a	life	3	-	Main	Float inwards	5104	0.004
+TL	a	life	3	-	Main	Called arity analysis	5152	0.003
+TL	a	life	3	-	Main	Simplifier	12424744	3.912
+TL	a	life	3	-	Main	Demand analysis (including Boxity)	1581128	0.742
+TL	a	life	3	-	Main	Constructed Product Result analysis	508808	0.136
+TL	a	life	3	-	Main	Worker Wrapper binds	184640	0.082
+TL	a	life	3	-	Main	Simplifier	11036456	3.659
+TL	a	life	3	-	Main	Exitification transformation	5096	0.025
+TL	a	life	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1924912	0.864
+TL	a	life	3	-	Main	Common sub-expression	5224	0.003
+TL	a	life	3	-	Main	Float inwards	5104	0.002
+TL	a	life	3	-	Main	Simplifier	12217528	4.013
+TL	a	life	3	-	Main	Demand analysis	1348040	0.663
+TL	a	life	3	-	Main	CoreTidy	1006496	0.386
+TL	a	life	3	-	Main	LatePlugins	792	0.002
+TL	a	life	3	-	Main	CorePrep	851848	0.252
+TL	a	life	3	-	Main	CoreToStg	2741864	1.477
+TL	a	life	3	-	Main	CodeGen	44447880	18.868
+TL	a	life	3	-	Main	WriteIface	1115432	0.128
+TL	a	life	3	-	Main	systool:as	80832	0.303
+TL	a	life	3	-	non-module	initializing unit database	2368328	0.210
+TL	a	life	3	-	non-module	Chasing dependencies	54992	11.402
+TL	a	life	3	-	non-module	systool:cc	145584	0.231
+TL	a	life	3	-	non-module	systool:cc	122256	0.176
+TL	a	life	3	-	non-module	systool:linker	283352	0.702
+TT	a	life	3	as	1	0.005	0.003	0.002
+TT	a	life	3	link-cc	2	0.032	0.023	0.008
+TT	a	life	3	ld	1	0.233	0.174	0.057

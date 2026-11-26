@@ -1,0 +1,135 @@
+I	a	sphere	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sphere	hc_version	9.14.1
+I	a	sphere	hc_opts	-O1
+I	a	sphere	prog_hc_opts	-hide-all-packages -package base
+I	a	sphere	shape	ghc
+I	a	sphere	rts_way	-
+I	a	sphere	build_runs	3
+I	a	sphere	jobs	-
+I	a	sphere	build_affinity	0-3
+I	a	sphere	step0	yes
+I	a	sphere	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	sphere	date	2026-11-26T06:36:03Z
+I	a	sphere	git	3479ab1
+I	a	sphere	host	x86_64, 4 cpus
+I	a	sphere	cpus_all	24
+TB	a	sphere	1	0.71	0.60	0.10	221160
+TL	a	sphere	1	-	Main	systool:unlit	75920	0.179
+TL	a	sphere	1	-	Main	Parser	11060048	3.191
+TL	a	sphere	1	-	Main	ConsistencyCheck	7456	0.011
+TL	a	sphere	1	-	Main	Renamer/typechecker	49362896	52.810
+TL	a	sphere	1	-	Main	Desugar	5435512	2.851
+TL	a	sphere	1	-	Main	Simplifier	56623504	46.325
+TL	a	sphere	1	-	Main	Specialise	3309416	0.713
+TL	a	sphere	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6530336	1.743
+TL	a	sphere	1	-	Main	Simplifier	53179032	21.081
+TL	a	sphere	1	-	Main	Simplifier	27622344	9.134
+TL	a	sphere	1	-	Main	Simplifier	39269504	11.611
+TL	a	sphere	1	-	Main	Float inwards	5104	0.006
+TL	a	sphere	1	-	Main	Called arity analysis	5152	0.003
+TL	a	sphere	1	-	Main	Simplifier	44577072	15.087
+TL	a	sphere	1	-	Main	Demand analysis (including Boxity)	7730664	1.981
+TL	a	sphere	1	-	Main	Constructed Product Result analysis	2186696	1.612
+TL	a	sphere	1	-	Main	Worker Wrapper binds	1110520	0.318
+TL	a	sphere	1	-	Main	Simplifier	78740592	28.760
+TL	a	sphere	1	-	Main	Exitification transformation	5096	0.007
+TL	a	sphere	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11323112	5.026
+TL	a	sphere	1	-	Main	Common sub-expression	5224	0.007
+TL	a	sphere	1	-	Main	Float inwards	5104	0.002
+TL	a	sphere	1	-	Main	Simplifier	61749728	23.906
+TL	a	sphere	1	-	Main	Demand analysis	9855072	3.595
+TL	a	sphere	1	-	Main	CoreTidy	7978016	2.963
+TL	a	sphere	1	-	Main	LatePlugins	792	0.002
+TL	a	sphere	1	-	Main	CorePrep	4575600	25.001
+TL	a	sphere	1	-	Main	CoreToStg	19030984	8.309
+TL	a	sphere	1	-	Main	CodeGen	233817112	86.134
+TL	a	sphere	1	-	Main	WriteIface	1115920	0.130
+TL	a	sphere	1	-	Main	systool:as	79736	0.195
+TL	a	sphere	1	-	non-module	initializing unit database	2368320	0.215
+TL	a	sphere	1	-	non-module	Chasing dependencies	55120	12.168
+TL	a	sphere	1	-	non-module	systool:cc	145584	0.269
+TL	a	sphere	1	-	non-module	systool:cc	122248	0.290
+TL	a	sphere	1	-	non-module	systool:linker	283976	0.638
+TT	a	sphere	1	as	1	0.013	0.009	0.004
+TT	a	sphere	1	link-cc	2	0.031	0.026	0.004
+TT	a	sphere	1	ld	1	0.245	0.195	0.049
+TB	a	sphere	2	0.70	0.58	0.11	218828
+TL	a	sphere	2	-	Main	systool:unlit	75920	0.183
+TL	a	sphere	2	-	Main	Parser	11060048	3.141
+TL	a	sphere	2	-	Main	ConsistencyCheck	7456	0.011
+TL	a	sphere	2	-	Main	Renamer/typechecker	49364616	52.551
+TL	a	sphere	2	-	Main	Desugar	5435512	2.777
+TL	a	sphere	2	-	Main	Simplifier	56623504	45.662
+TL	a	sphere	2	-	Main	Specialise	3309416	0.699
+TL	a	sphere	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6530336	1.720
+TL	a	sphere	2	-	Main	Simplifier	53179032	20.643
+TL	a	sphere	2	-	Main	Simplifier	27622344	9.210
+TL	a	sphere	2	-	Main	Simplifier	39269504	11.661
+TL	a	sphere	2	-	Main	Float inwards	5104	0.008
+TL	a	sphere	2	-	Main	Called arity analysis	5152	0.003
+TL	a	sphere	2	-	Main	Simplifier	44577072	14.908
+TL	a	sphere	2	-	Main	Demand analysis (including Boxity)	7730664	1.919
+TL	a	sphere	2	-	Main	Constructed Product Result analysis	2186696	1.511
+TL	a	sphere	2	-	Main	Worker Wrapper binds	1110520	0.248
+TL	a	sphere	2	-	Main	Simplifier	78740592	30.148
+TL	a	sphere	2	-	Main	Exitification transformation	5096	0.008
+TL	a	sphere	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11323112	5.112
+TL	a	sphere	2	-	Main	Common sub-expression	5224	0.007
+TL	a	sphere	2	-	Main	Float inwards	5104	0.008
+TL	a	sphere	2	-	Main	Simplifier	61749728	23.529
+TL	a	sphere	2	-	Main	Demand analysis	9855072	3.660
+TL	a	sphere	2	-	Main	CoreTidy	7978016	3.160
+TL	a	sphere	2	-	Main	LatePlugins	792	0.002
+TL	a	sphere	2	-	Main	CorePrep	4575600	24.567
+TL	a	sphere	2	-	Main	CoreToStg	19030984	8.295
+TL	a	sphere	2	-	Main	CodeGen	233817240	88.053
+TL	a	sphere	2	-	Main	WriteIface	1115920	0.168
+TL	a	sphere	2	-	Main	systool:as	79736	0.227
+TL	a	sphere	2	-	non-module	initializing unit database	2368320	0.239
+TL	a	sphere	2	-	non-module	Chasing dependencies	55120	12.067
+TL	a	sphere	2	-	non-module	systool:cc	145584	0.299
+TL	a	sphere	2	-	non-module	systool:cc	122248	0.209
+TL	a	sphere	2	-	non-module	systool:linker	283976	0.571
+TT	a	sphere	2	as	1	0.013	0.010	0.002
+TT	a	sphere	2	link-cc	2	0.029	0.019	0.010
+TT	a	sphere	2	ld	1	0.237	0.183	0.053
+TB	a	sphere	3	0.71	0.61	0.09	222884
+TL	a	sphere	3	-	Main	systool:unlit	75920	0.178
+TL	a	sphere	3	-	Main	Parser	11060048	3.180
+TL	a	sphere	3	-	Main	ConsistencyCheck	7456	0.010
+TL	a	sphere	3	-	Main	Renamer/typechecker	49362768	51.920
+TL	a	sphere	3	-	Main	Desugar	5435512	2.801
+TL	a	sphere	3	-	Main	Simplifier	56623504	46.335
+TL	a	sphere	3	-	Main	Specialise	3309416	0.737
+TL	a	sphere	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6530336	1.757
+TL	a	sphere	3	-	Main	Simplifier	53179032	21.243
+TL	a	sphere	3	-	Main	Simplifier	27622344	9.389
+TL	a	sphere	3	-	Main	Simplifier	39269504	11.168
+TL	a	sphere	3	-	Main	Float inwards	5104	0.008
+TL	a	sphere	3	-	Main	Called arity analysis	5152	0.003
+TL	a	sphere	3	-	Main	Simplifier	44577072	13.539
+TL	a	sphere	3	-	Main	Demand analysis (including Boxity)	7730664	3.287
+TL	a	sphere	3	-	Main	Constructed Product Result analysis	2186696	0.593
+TL	a	sphere	3	-	Main	Worker Wrapper binds	1110520	0.272
+TL	a	sphere	3	-	Main	Simplifier	78740592	30.464
+TL	a	sphere	3	-	Main	Exitification transformation	5096	0.007
+TL	a	sphere	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11323112	4.135
+TL	a	sphere	3	-	Main	Common sub-expression	5224	0.007
+TL	a	sphere	3	-	Main	Float inwards	5104	0.003
+TL	a	sphere	3	-	Main	Simplifier	61749728	23.704
+TL	a	sphere	3	-	Main	Demand analysis	9855072	3.885
+TL	a	sphere	3	-	Main	CoreTidy	7978016	2.537
+TL	a	sphere	3	-	Main	LatePlugins	792	0.002
+TL	a	sphere	3	-	Main	CorePrep	4575600	1.718
+TL	a	sphere	3	-	Main	CoreToStg	19030984	32.010
+TL	a	sphere	3	-	Main	CodeGen	233817112	87.589
+TL	a	sphere	3	-	Main	WriteIface	1115920	0.164
+TL	a	sphere	3	-	Main	systool:as	79736	0.228
+TL	a	sphere	3	-	non-module	initializing unit database	2368320	0.214
+TL	a	sphere	3	-	non-module	Chasing dependencies	55120	11.988
+TL	a	sphere	3	-	non-module	systool:cc	145584	0.327
+TL	a	sphere	3	-	non-module	systool:cc	122248	0.220
+TL	a	sphere	3	-	non-module	systool:linker	283976	0.508
+TT	a	sphere	3	as	1	0.012	0.011	0.001
+TT	a	sphere	3	link-cc	2	0.031	0.021	0.009
+TT	a	sphere	3	ld	1	0.244	0.187	0.055

@@ -1,0 +1,120 @@
+I	c	t5642	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5642	hc_version	9.14.1
+I	c	t5642	hc_opts	-O1
+I	c	t5642	prog_hc_opts	-O -hide-all-packages -package base
+I	c	t5642	shape	compile-only
+I	c	t5642	root	T5642.hs
+I	c	t5642	gen	no
+I	c	t5642	inputs_sha256	7e61db2afd4d0570b874c3049c14fa95faf29343eaa1700af633d13c8ea6992d
+I	c	t5642	rts_way	-
+I	c	t5642	build_runs	3
+I	c	t5642	jobs	-
+I	c	t5642	build_affinity	0-3
+I	c	t5642	step0	yes
+I	c	t5642	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t5642	date	2026-11-26T07:34:19Z
+I	c	t5642	git	3479ab1
+I	c	t5642	host	x86_64, 4 cpus
+I	c	t5642	cpus_all	24
+TB	c	t5642	1	0.36	0.31	0.04	247968
+TL	c	t5642	1	-	T5642	Parser	1472456	0.244
+TL	c	t5642	1	-	T5642	ConsistencyCheck	6488	0.007
+TL	c	t5642	1	-	T5642	Renamer/typechecker	75269776	102.275
+TL	c	t5642	1	-	T5642	Desugar	4026064	1.168
+TL	c	t5642	1	-	T5642	Simplifier	26698640	15.899
+TL	c	t5642	1	-	T5642	Specialise	2389904	0.346
+TL	c	t5642	1	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9672800	5.331
+TL	c	t5642	1	-	T5642	Simplifier	17395960	9.610
+TL	c	t5642	1	-	T5642	Simplifier	15860608	8.150
+TL	c	t5642	1	-	T5642	Simplifier	15860608	8.003
+TL	c	t5642	1	-	T5642	Float inwards	5104	0.006
+TL	c	t5642	1	-	T5642	Called arity analysis	5152	0.003
+TL	c	t5642	1	-	T5642	Simplifier	24505000	11.492
+TL	c	t5642	1	-	T5642	Demand analysis (including Boxity)	3703280	3.138
+TL	c	t5642	1	-	T5642	Constructed Product Result analysis	1976784	3.051
+TL	c	t5642	1	-	T5642	Worker Wrapper binds	693080	0.204
+TL	c	t5642	1	-	T5642	Simplifier	16290296	7.790
+TL	c	t5642	1	-	T5642	Exitification transformation	5096	0.008
+TL	c	t5642	1	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7549816	1.910
+TL	c	t5642	1	-	T5642	Common sub-expression	5224	0.005
+TL	c	t5642	1	-	T5642	Float inwards	5104	0.002
+TL	c	t5642	1	-	T5642	Simplifier	28410560	14.822
+TL	c	t5642	1	-	T5642	Demand analysis	3731968	4.098
+TL	c	t5642	1	-	T5642	CoreTidy	26904064	17.479
+TL	c	t5642	1	-	T5642	LatePlugins	792	0.002
+TL	c	t5642	1	-	T5642	CorePrep	4570312	29.796
+TL	c	t5642	1	-	T5642	CoreToStg	11640544	7.068
+TL	c	t5642	1	-	T5642	CodeGen	115711728	29.940
+TL	c	t5642	1	-	T5642	WriteIface	1115912	0.128
+TL	c	t5642	1	-	T5642	systool:as	81328	0.272
+TL	c	t5642	1	-	non-module	initializing unit database	2368320	0.221
+TL	c	t5642	1	-	non-module	Chasing dependencies	50248	11.868
+TT	c	t5642	1	as	1	0.007	0.004	0.003
+TB	c	t5642	2	0.37	0.32	0.04	247692
+TL	c	t5642	2	-	T5642	Parser	1472456	0.225
+TL	c	t5642	2	-	T5642	ConsistencyCheck	6488	0.006
+TL	c	t5642	2	-	T5642	Renamer/typechecker	75269584	102.035
+TL	c	t5642	2	-	T5642	Desugar	4026064	1.157
+TL	c	t5642	2	-	T5642	Simplifier	26698640	16.732
+TL	c	t5642	2	-	T5642	Specialise	2389904	0.348
+TL	c	t5642	2	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9672800	7.034
+TL	c	t5642	2	-	T5642	Simplifier	17395960	12.266
+TL	c	t5642	2	-	T5642	Simplifier	15860608	9.017
+TL	c	t5642	2	-	T5642	Simplifier	15860608	8.088
+TL	c	t5642	2	-	T5642	Float inwards	5104	0.008
+TL	c	t5642	2	-	T5642	Called arity analysis	5152	0.003
+TL	c	t5642	2	-	T5642	Simplifier	24505000	11.447
+TL	c	t5642	2	-	T5642	Demand analysis (including Boxity)	3703280	3.159
+TL	c	t5642	2	-	T5642	Constructed Product Result analysis	1976784	3.296
+TL	c	t5642	2	-	T5642	Worker Wrapper binds	693080	0.210
+TL	c	t5642	2	-	T5642	Simplifier	16290296	7.796
+TL	c	t5642	2	-	T5642	Exitification transformation	5096	0.006
+TL	c	t5642	2	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7549816	1.880
+TL	c	t5642	2	-	T5642	Common sub-expression	5224	0.005
+TL	c	t5642	2	-	T5642	Float inwards	5104	0.002
+TL	c	t5642	2	-	T5642	Simplifier	28410560	14.286
+TL	c	t5642	2	-	T5642	Demand analysis	3731968	3.913
+TL	c	t5642	2	-	T5642	CoreTidy	26904064	18.120
+TL	c	t5642	2	-	T5642	LatePlugins	792	0.002
+TL	c	t5642	2	-	T5642	CorePrep	4570312	32.482
+TL	c	t5642	2	-	T5642	CoreToStg	11640544	6.657
+TL	c	t5642	2	-	T5642	CodeGen	115711728	29.436
+TL	c	t5642	2	-	T5642	WriteIface	1115912	0.211
+TL	c	t5642	2	-	T5642	systool:as	81328	0.216
+TL	c	t5642	2	-	non-module	initializing unit database	2368320	0.216
+TL	c	t5642	2	-	non-module	Chasing dependencies	50248	12.127
+TT	c	t5642	2	as	1	0.008	0.005	0.002
+TB	c	t5642	3	0.36	0.32	0.04	247956
+TL	c	t5642	3	-	T5642	Parser	1472456	0.246
+TL	c	t5642	3	-	T5642	ConsistencyCheck	6488	0.006
+TL	c	t5642	3	-	T5642	Renamer/typechecker	75269664	102.542
+TL	c	t5642	3	-	T5642	Desugar	4026064	1.161
+TL	c	t5642	3	-	T5642	Simplifier	26698640	16.415
+TL	c	t5642	3	-	T5642	Specialise	2389904	0.351
+TL	c	t5642	3	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9672800	5.571
+TL	c	t5642	3	-	T5642	Simplifier	17395960	9.358
+TL	c	t5642	3	-	T5642	Simplifier	15860608	8.146
+TL	c	t5642	3	-	T5642	Simplifier	15860608	7.897
+TL	c	t5642	3	-	T5642	Float inwards	5104	0.006
+TL	c	t5642	3	-	T5642	Called arity analysis	5152	0.003
+TL	c	t5642	3	-	T5642	Simplifier	24505000	11.720
+TL	c	t5642	3	-	T5642	Demand analysis (including Boxity)	3703280	3.167
+TL	c	t5642	3	-	T5642	Constructed Product Result analysis	1976784	3.406
+TL	c	t5642	3	-	T5642	Worker Wrapper binds	693080	0.218
+TL	c	t5642	3	-	T5642	Simplifier	16290296	7.795
+TL	c	t5642	3	-	T5642	Exitification transformation	5096	0.009
+TL	c	t5642	3	-	T5642	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7549816	1.936
+TL	c	t5642	3	-	T5642	Common sub-expression	5224	0.010
+TL	c	t5642	3	-	T5642	Float inwards	5104	0.003
+TL	c	t5642	3	-	T5642	Simplifier	28410560	14.525
+TL	c	t5642	3	-	T5642	Demand analysis	3731968	4.252
+TL	c	t5642	3	-	T5642	CoreTidy	26904064	17.924
+TL	c	t5642	3	-	T5642	LatePlugins	792	0.003
+TL	c	t5642	3	-	T5642	CorePrep	4570312	30.635
+TL	c	t5642	3	-	T5642	CoreToStg	11640544	6.908
+TL	c	t5642	3	-	T5642	CodeGen	115711728	29.585
+TL	c	t5642	3	-	T5642	WriteIface	1115912	0.169
+TL	c	t5642	3	-	T5642	systool:as	81328	0.284
+TL	c	t5642	3	-	non-module	initializing unit database	2368320	0.228
+TL	c	t5642	3	-	non-module	Chasing dependencies	50248	11.830
+TT	c	t5642	3	as	1	0.006	0.003	0.003

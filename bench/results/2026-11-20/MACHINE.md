@@ -1,8 +1,5 @@
 # Machine for the run of 2026-11-20
 
-Copy this file to `bench/results/<date>/MACHINE.md`. Fill every field.
-Write `unknown` if you can't find a value (a missing file is `unknown`).
-
 ## Machine
 
 - CPU model: AMD Ryzen AI 9 HX 370

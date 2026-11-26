@@ -1,0 +1,408 @@
+I	a	compress2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	compress2	hc_version	9.14.1
+I	a	compress2	hc_opts	-O1
+I	a	compress2	prog_hc_opts	-hide-all-packages -package base
+I	a	compress2	shape	ghc
+I	a	compress2	rts_way	-
+I	a	compress2	build_runs	3
+I	a	compress2	jobs	-
+I	a	compress2	build_affinity	0-3
+I	a	compress2	step0	yes
+I	a	compress2	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	compress2	date	2026-11-26T06:35:11Z
+I	a	compress2	git	3479ab1
+I	a	compress2	host	x86_64, 4 cpus
+I	a	compress2	cpus_all	24
+TB	a	compress2	1	0.52	0.42	0.09	189332
+TL	a	compress2	1	-	Encode	Parser	3014360	0.609
+TL	a	compress2	1	-	Encode	ConsistencyCheck	4600	0.004
+TL	a	compress2	1	-	Encode	Renamer/typechecker	28753400	27.568
+TL	a	compress2	1	-	Encode	Desugar	1547824	0.709
+TL	a	compress2	1	-	Encode	Simplifier	10155624	4.043
+TL	a	compress2	1	-	Encode	Specialise	2072864	1.080
+TL	a	compress2	1	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1889576	0.536
+TL	a	compress2	1	-	Encode	Simplifier	18479184	7.308
+TL	a	compress2	1	-	Encode	Simplifier	15203424	5.059
+TL	a	compress2	1	-	Encode	Simplifier	6531800	2.383
+TL	a	compress2	1	-	Encode	Float inwards	5104	0.003
+TL	a	compress2	1	-	Encode	Called arity analysis	5152	0.003
+TL	a	compress2	1	-	Encode	Simplifier	11717928	3.898
+TL	a	compress2	1	-	Encode	Demand analysis (including Boxity)	2358048	0.670
+TL	a	compress2	1	-	Encode	Constructed Product Result analysis	516104	0.144
+TL	a	compress2	1	-	Encode	Worker Wrapper binds	197176	0.070
+TL	a	compress2	1	-	Encode	Simplifier	11840744	4.264
+TL	a	compress2	1	-	Encode	Exitification transformation	5096	0.007
+TL	a	compress2	1	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2128352	0.917
+TL	a	compress2	1	-	Encode	Common sub-expression	5224	0.004
+TL	a	compress2	1	-	Encode	Float inwards	5104	0.004
+TL	a	compress2	1	-	Encode	Simplifier	8392800	3.142
+TL	a	compress2	1	-	Encode	Demand analysis	2363832	0.653
+TL	a	compress2	1	-	Encode	CoreTidy	1208592	0.742
+TL	a	compress2	1	-	Encode	LatePlugins	784	0.003
+TL	a	compress2	1	-	Encode	CorePrep	861856	0.246
+TL	a	compress2	1	-	Encode	CoreToStg	3382784	1.560
+TL	a	compress2	1	-	Encode	CodeGen	42661832	32.643
+TL	a	compress2	1	-	Encode	WriteIface	1116840	0.167
+TL	a	compress2	1	-	Encode	systool:as	80048	0.259
+TL	a	compress2	1	-	Main	Parser	777352	0.505
+TL	a	compress2	1	-	Main	ConsistencyCheck	12808	0.011
+TL	a	compress2	1	-	Main	Renamer/typechecker	4747136	3.389
+TL	a	compress2	1	-	Main	Desugar	397672	0.252
+TL	a	compress2	1	-	Main	Simplifier	17697816	10.552
+TL	a	compress2	1	-	Main	Specialise	367448	0.148
+TL	a	compress2	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	364888	0.186
+TL	a	compress2	1	-	Main	Simplifier	2689760	2.190
+TL	a	compress2	1	-	Main	Simplifier	2261704	0.836
+TL	a	compress2	1	-	Main	Simplifier	2303048	1.344
+TL	a	compress2	1	-	Main	Float inwards	5104	0.003
+TL	a	compress2	1	-	Main	Called arity analysis	5152	0.003
+TL	a	compress2	1	-	Main	Simplifier	978768	0.391
+TL	a	compress2	1	-	Main	Demand analysis (including Boxity)	1476728	0.923
+TL	a	compress2	1	-	Main	Constructed Product Result analysis	140104	0.065
+TL	a	compress2	1	-	Main	Worker Wrapper binds	54184	0.037
+TL	a	compress2	1	-	Main	Simplifier	2351616	0.923
+TL	a	compress2	1	-	Main	Exitification transformation	5096	0.004
+TL	a	compress2	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	630464	0.256
+TL	a	compress2	1	-	Main	Common sub-expression	5224	0.005
+TL	a	compress2	1	-	Main	Float inwards	5104	0.002
+TL	a	compress2	1	-	Main	Simplifier	1869216	1.130
+TL	a	compress2	1	-	Main	Demand analysis	398888	0.192
+TL	a	compress2	1	-	Main	CoreTidy	368600	0.182
+TL	a	compress2	1	-	Main	LatePlugins	792	0.002
+TL	a	compress2	1	-	Main	CorePrep	220472	0.106
+TL	a	compress2	1	-	Main	CoreToStg	808120	0.800
+TL	a	compress2	1	-	Main	CodeGen	10634512	5.132
+TL	a	compress2	1	-	Main	WriteIface	1116768	0.095
+TL	a	compress2	1	-	Main	systool:as	77616	0.203
+TL	a	compress2	1	-	NofibUtils	systool:hs-cpp	137664	0.205
+TL	a	compress2	1	-	NofibUtils	Parser	1030896	0.412
+TL	a	compress2	1	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	compress2	1	-	NofibUtils	Renamer/typechecker	3610016	1.800
+TL	a	compress2	1	-	NofibUtils	Desugar	216384	0.146
+TL	a	compress2	1	-	NofibUtils	Simplifier	2396640	1.054
+TL	a	compress2	1	-	NofibUtils	Specialise	89496	0.047
+TL	a	compress2	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61776	0.061
+TL	a	compress2	1	-	NofibUtils	Simplifier	287256	0.121
+TL	a	compress2	1	-	NofibUtils	Simplifier	283880	0.089
+TL	a	compress2	1	-	NofibUtils	Simplifier	885480	0.298
+TL	a	compress2	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	compress2	1	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	compress2	1	-	NofibUtils	Simplifier	305128	0.133
+TL	a	compress2	1	-	NofibUtils	Demand analysis (including Boxity)	90760	0.087
+TL	a	compress2	1	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	compress2	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	compress2	1	-	NofibUtils	Simplifier	556712	0.236
+TL	a	compress2	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	compress2	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.051
+TL	a	compress2	1	-	NofibUtils	Common sub-expression	5224	0.002
+TL	a	compress2	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	compress2	1	-	NofibUtils	Simplifier	273976	0.132
+TL	a	compress2	1	-	NofibUtils	Demand analysis	83344	0.055
+TL	a	compress2	1	-	NofibUtils	CoreTidy	65256	0.056
+TL	a	compress2	1	-	NofibUtils	LatePlugins	784	0.001
+TL	a	compress2	1	-	NofibUtils	CorePrep	38696	0.055
+TL	a	compress2	1	-	NofibUtils	CoreToStg	125424	0.125
+TL	a	compress2	1	-	NofibUtils	CodeGen	2023696	2.046
+TL	a	compress2	1	-	NofibUtils	WriteIface	1116952	0.085
+TL	a	compress2	1	-	NofibUtils	systool:as	77976	0.146
+TL	a	compress2	1	-	WriteRoutines	Parser	1882104	0.518
+TL	a	compress2	1	-	WriteRoutines	ConsistencyCheck	7872	0.008
+TL	a	compress2	1	-	WriteRoutines	Renamer/typechecker	6809952	5.529
+TL	a	compress2	1	-	WriteRoutines	Desugar	1179640	0.480
+TL	a	compress2	1	-	WriteRoutines	Simplifier	4734240	2.471
+TL	a	compress2	1	-	WriteRoutines	Specialise	607856	0.169
+TL	a	compress2	1	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	967080	0.313
+TL	a	compress2	1	-	WriteRoutines	Simplifier	3371112	0.952
+TL	a	compress2	1	-	WriteRoutines	Simplifier	4922336	1.963
+TL	a	compress2	1	-	WriteRoutines	Simplifier	2229128	0.585
+TL	a	compress2	1	-	WriteRoutines	Float inwards	5104	0.003
+TL	a	compress2	1	-	WriteRoutines	Called arity analysis	5152	0.002
+TL	a	compress2	1	-	WriteRoutines	Simplifier	2789680	0.750
+TL	a	compress2	1	-	WriteRoutines	Demand analysis (including Boxity)	507680	0.200
+TL	a	compress2	1	-	WriteRoutines	Constructed Product Result analysis	185320	0.068
+TL	a	compress2	1	-	WriteRoutines	Worker Wrapper binds	66976	0.039
+TL	a	compress2	1	-	WriteRoutines	Simplifier	4448584	1.687
+TL	a	compress2	1	-	WriteRoutines	Exitification transformation	5096	0.004
+TL	a	compress2	1	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	819768	0.253
+TL	a	compress2	1	-	WriteRoutines	Common sub-expression	5224	0.003
+TL	a	compress2	1	-	WriteRoutines	Float inwards	5104	0.002
+TL	a	compress2	1	-	WriteRoutines	Simplifier	2877408	0.886
+TL	a	compress2	1	-	WriteRoutines	Demand analysis	520888	0.195
+TL	a	compress2	1	-	WriteRoutines	CoreTidy	382536	0.163
+TL	a	compress2	1	-	WriteRoutines	LatePlugins	792	0.002
+TL	a	compress2	1	-	WriteRoutines	CorePrep	443048	0.162
+TL	a	compress2	1	-	WriteRoutines	CoreToStg	1563552	0.493
+TL	a	compress2	1	-	WriteRoutines	CodeGen	17209824	7.713
+TL	a	compress2	1	-	WriteRoutines	WriteIface	1117032	0.097
+TL	a	compress2	1	-	WriteRoutines	systool:as	78168	0.195
+TL	a	compress2	1	-	non-module	initializing unit database	2368320	0.210
+TL	a	compress2	1	-	non-module	Chasing dependencies	4572560	14.033
+TL	a	compress2	1	-	non-module	systool:cc	145216	0.337
+TL	a	compress2	1	-	non-module	systool:cc	121888	0.173
+TL	a	compress2	1	-	non-module	systool:linker	311488	0.566
+TT	a	compress2	1	cpp	1	0.004	0.004	0.000
+TT	a	compress2	1	as	4	0.016	0.009	0.005
+TT	a	compress2	1	link-cc	2	0.032	0.024	0.007
+TT	a	compress2	1	ld	1	0.225	0.179	0.045
+TB	a	compress2	2	0.52	0.41	0.11	188676
+TL	a	compress2	2	-	Encode	Parser	3014360	0.600
+TL	a	compress2	2	-	Encode	ConsistencyCheck	4600	0.005
+TL	a	compress2	2	-	Encode	Renamer/typechecker	28753344	27.418
+TL	a	compress2	2	-	Encode	Desugar	1547824	0.715
+TL	a	compress2	2	-	Encode	Simplifier	10155624	4.089
+TL	a	compress2	2	-	Encode	Specialise	2072864	1.120
+TL	a	compress2	2	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1889576	0.533
+TL	a	compress2	2	-	Encode	Simplifier	18479184	7.280
+TL	a	compress2	2	-	Encode	Simplifier	15203424	5.035
+TL	a	compress2	2	-	Encode	Simplifier	6531800	2.372
+TL	a	compress2	2	-	Encode	Float inwards	5104	0.003
+TL	a	compress2	2	-	Encode	Called arity analysis	5152	0.003
+TL	a	compress2	2	-	Encode	Simplifier	11717928	3.985
+TL	a	compress2	2	-	Encode	Demand analysis (including Boxity)	2358048	0.660
+TL	a	compress2	2	-	Encode	Constructed Product Result analysis	516104	0.145
+TL	a	compress2	2	-	Encode	Worker Wrapper binds	197176	0.069
+TL	a	compress2	2	-	Encode	Simplifier	11840744	4.305
+TL	a	compress2	2	-	Encode	Exitification transformation	5096	0.005
+TL	a	compress2	2	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2128352	0.912
+TL	a	compress2	2	-	Encode	Common sub-expression	5224	0.004
+TL	a	compress2	2	-	Encode	Float inwards	5104	0.002
+TL	a	compress2	2	-	Encode	Simplifier	8392800	3.166
+TL	a	compress2	2	-	Encode	Demand analysis	2363832	0.635
+TL	a	compress2	2	-	Encode	CoreTidy	1208592	0.740
+TL	a	compress2	2	-	Encode	LatePlugins	784	0.002
+TL	a	compress2	2	-	Encode	CorePrep	861856	0.248
+TL	a	compress2	2	-	Encode	CoreToStg	3382784	1.593
+TL	a	compress2	2	-	Encode	CodeGen	42661832	33.045
+TL	a	compress2	2	-	Encode	WriteIface	1116840	0.216
+TL	a	compress2	2	-	Encode	systool:as	80048	0.180
+TL	a	compress2	2	-	Main	Parser	777352	0.570
+TL	a	compress2	2	-	Main	ConsistencyCheck	12808	0.011
+TL	a	compress2	2	-	Main	Renamer/typechecker	4749096	3.447
+TL	a	compress2	2	-	Main	Desugar	397672	0.246
+TL	a	compress2	2	-	Main	Simplifier	17697816	11.378
+TL	a	compress2	2	-	Main	Specialise	367448	0.142
+TL	a	compress2	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	364888	0.180
+TL	a	compress2	2	-	Main	Simplifier	2689760	2.190
+TL	a	compress2	2	-	Main	Simplifier	2261704	0.823
+TL	a	compress2	2	-	Main	Simplifier	2303048	1.355
+TL	a	compress2	2	-	Main	Float inwards	5104	0.003
+TL	a	compress2	2	-	Main	Called arity analysis	5152	0.002
+TL	a	compress2	2	-	Main	Simplifier	978768	0.379
+TL	a	compress2	2	-	Main	Demand analysis (including Boxity)	1476728	0.912
+TL	a	compress2	2	-	Main	Constructed Product Result analysis	140104	0.060
+TL	a	compress2	2	-	Main	Worker Wrapper binds	54184	0.034
+TL	a	compress2	2	-	Main	Simplifier	2351616	0.891
+TL	a	compress2	2	-	Main	Exitification transformation	5096	0.003
+TL	a	compress2	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	630464	0.241
+TL	a	compress2	2	-	Main	Common sub-expression	5224	0.003
+TL	a	compress2	2	-	Main	Float inwards	5104	0.002
+TL	a	compress2	2	-	Main	Simplifier	1869216	1.076
+TL	a	compress2	2	-	Main	Demand analysis	398888	0.185
+TL	a	compress2	2	-	Main	CoreTidy	368600	0.178
+TL	a	compress2	2	-	Main	LatePlugins	792	0.001
+TL	a	compress2	2	-	Main	CorePrep	220472	0.103
+TL	a	compress2	2	-	Main	CoreToStg	808120	0.795
+TL	a	compress2	2	-	Main	CodeGen	10634512	5.043
+TL	a	compress2	2	-	Main	WriteIface	1116768	0.092
+TL	a	compress2	2	-	Main	systool:as	77616	0.163
+TL	a	compress2	2	-	NofibUtils	systool:hs-cpp	137664	0.198
+TL	a	compress2	2	-	NofibUtils	Parser	1030896	0.661
+TL	a	compress2	2	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	compress2	2	-	NofibUtils	Renamer/typechecker	3610000	1.861
+TL	a	compress2	2	-	NofibUtils	Desugar	216384	0.148
+TL	a	compress2	2	-	NofibUtils	Simplifier	2396640	1.026
+TL	a	compress2	2	-	NofibUtils	Specialise	89496	0.044
+TL	a	compress2	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61776	0.064
+TL	a	compress2	2	-	NofibUtils	Simplifier	287256	0.123
+TL	a	compress2	2	-	NofibUtils	Simplifier	283880	0.090
+TL	a	compress2	2	-	NofibUtils	Simplifier	885480	0.313
+TL	a	compress2	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	compress2	2	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	compress2	2	-	NofibUtils	Simplifier	305128	0.134
+TL	a	compress2	2	-	NofibUtils	Demand analysis (including Boxity)	90760	0.088
+TL	a	compress2	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	compress2	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	compress2	2	-	NofibUtils	Simplifier	556712	0.229
+TL	a	compress2	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	compress2	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.052
+TL	a	compress2	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	compress2	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	compress2	2	-	NofibUtils	Simplifier	273976	0.131
+TL	a	compress2	2	-	NofibUtils	Demand analysis	83344	0.056
+TL	a	compress2	2	-	NofibUtils	CoreTidy	65256	0.057
+TL	a	compress2	2	-	NofibUtils	LatePlugins	784	0.001
+TL	a	compress2	2	-	NofibUtils	CorePrep	38696	0.046
+TL	a	compress2	2	-	NofibUtils	CoreToStg	125424	0.117
+TL	a	compress2	2	-	NofibUtils	CodeGen	2023696	2.906
+TL	a	compress2	2	-	NofibUtils	WriteIface	1116952	0.100
+TL	a	compress2	2	-	NofibUtils	systool:as	77976	0.165
+TL	a	compress2	2	-	WriteRoutines	Parser	1882104	0.500
+TL	a	compress2	2	-	WriteRoutines	ConsistencyCheck	7872	0.007
+TL	a	compress2	2	-	WriteRoutines	Renamer/typechecker	6810272	5.647
+TL	a	compress2	2	-	WriteRoutines	Desugar	1179640	0.483
+TL	a	compress2	2	-	WriteRoutines	Simplifier	4734240	2.429
+TL	a	compress2	2	-	WriteRoutines	Specialise	607856	0.174
+TL	a	compress2	2	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	967080	0.316
+TL	a	compress2	2	-	WriteRoutines	Simplifier	3371112	0.954
+TL	a	compress2	2	-	WriteRoutines	Simplifier	4922336	1.949
+TL	a	compress2	2	-	WriteRoutines	Simplifier	2229128	0.591
+TL	a	compress2	2	-	WriteRoutines	Float inwards	5104	0.003
+TL	a	compress2	2	-	WriteRoutines	Called arity analysis	5152	0.002
+TL	a	compress2	2	-	WriteRoutines	Simplifier	2789680	0.747
+TL	a	compress2	2	-	WriteRoutines	Demand analysis (including Boxity)	507680	0.201
+TL	a	compress2	2	-	WriteRoutines	Constructed Product Result analysis	185320	0.067
+TL	a	compress2	2	-	WriteRoutines	Worker Wrapper binds	66976	0.039
+TL	a	compress2	2	-	WriteRoutines	Simplifier	4448584	1.673
+TL	a	compress2	2	-	WriteRoutines	Exitification transformation	5096	0.004
+TL	a	compress2	2	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	819768	0.249
+TL	a	compress2	2	-	WriteRoutines	Common sub-expression	5224	0.003
+TL	a	compress2	2	-	WriteRoutines	Float inwards	5104	0.002
+TL	a	compress2	2	-	WriteRoutines	Simplifier	2877408	0.898
+TL	a	compress2	2	-	WriteRoutines	Demand analysis	520888	0.197
+TL	a	compress2	2	-	WriteRoutines	CoreTidy	382536	0.160
+TL	a	compress2	2	-	WriteRoutines	LatePlugins	792	0.002
+TL	a	compress2	2	-	WriteRoutines	CorePrep	443048	0.163
+TL	a	compress2	2	-	WriteRoutines	CoreToStg	1563552	0.487
+TL	a	compress2	2	-	WriteRoutines	CodeGen	17209824	7.753
+TL	a	compress2	2	-	WriteRoutines	WriteIface	1117032	0.095
+TL	a	compress2	2	-	WriteRoutines	systool:as	78168	0.215
+TL	a	compress2	2	-	non-module	initializing unit database	2368320	0.211
+TL	a	compress2	2	-	non-module	Chasing dependencies	4572560	13.964
+TL	a	compress2	2	-	non-module	systool:cc	145216	0.245
+TL	a	compress2	2	-	non-module	systool:cc	121888	0.193
+TL	a	compress2	2	-	non-module	systool:linker	311488	0.533
+TT	a	compress2	2	cpp	1	0.004	0.002	0.002
+TT	a	compress2	2	as	4	0.016	0.009	0.005
+TT	a	compress2	2	link-cc	2	0.030	0.015	0.015
+TT	a	compress2	2	ld	1	0.226	0.172	0.054
+TB	a	compress2	3	0.51	0.43	0.08	189044
+TL	a	compress2	3	-	Encode	Parser	3014360	0.603
+TL	a	compress2	3	-	Encode	ConsistencyCheck	4600	0.004
+TL	a	compress2	3	-	Encode	Renamer/typechecker	28753216	27.291
+TL	a	compress2	3	-	Encode	Desugar	1547824	0.723
+TL	a	compress2	3	-	Encode	Simplifier	10155624	4.097
+TL	a	compress2	3	-	Encode	Specialise	2072864	1.083
+TL	a	compress2	3	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1889576	0.533
+TL	a	compress2	3	-	Encode	Simplifier	18479184	7.453
+TL	a	compress2	3	-	Encode	Simplifier	15203424	5.052
+TL	a	compress2	3	-	Encode	Simplifier	6531800	2.388
+TL	a	compress2	3	-	Encode	Float inwards	5104	0.003
+TL	a	compress2	3	-	Encode	Called arity analysis	5152	0.005
+TL	a	compress2	3	-	Encode	Simplifier	11717928	3.900
+TL	a	compress2	3	-	Encode	Demand analysis (including Boxity)	2358048	0.655
+TL	a	compress2	3	-	Encode	Constructed Product Result analysis	516104	0.146
+TL	a	compress2	3	-	Encode	Worker Wrapper binds	197176	0.071
+TL	a	compress2	3	-	Encode	Simplifier	11840744	4.290
+TL	a	compress2	3	-	Encode	Exitification transformation	5096	0.005
+TL	a	compress2	3	-	Encode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2128352	0.920
+TL	a	compress2	3	-	Encode	Common sub-expression	5224	0.005
+TL	a	compress2	3	-	Encode	Float inwards	5104	0.004
+TL	a	compress2	3	-	Encode	Simplifier	8392800	3.154
+TL	a	compress2	3	-	Encode	Demand analysis	2363832	0.642
+TL	a	compress2	3	-	Encode	CoreTidy	1208592	0.751
+TL	a	compress2	3	-	Encode	LatePlugins	784	0.002
+TL	a	compress2	3	-	Encode	CorePrep	861856	0.264
+TL	a	compress2	3	-	Encode	CoreToStg	3382784	1.603
+TL	a	compress2	3	-	Encode	CodeGen	42661832	33.184
+TL	a	compress2	3	-	Encode	WriteIface	1116840	0.175
+TL	a	compress2	3	-	Encode	systool:as	80048	0.217
+TL	a	compress2	3	-	Main	Parser	777352	0.318
+TL	a	compress2	3	-	Main	ConsistencyCheck	12808	0.010
+TL	a	compress2	3	-	Main	Renamer/typechecker	4747048	3.403
+TL	a	compress2	3	-	Main	Desugar	397672	0.244
+TL	a	compress2	3	-	Main	Simplifier	17697816	10.460
+TL	a	compress2	3	-	Main	Specialise	367448	0.141
+TL	a	compress2	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	364888	0.180
+TL	a	compress2	3	-	Main	Simplifier	2689760	2.207
+TL	a	compress2	3	-	Main	Simplifier	2261704	0.823
+TL	a	compress2	3	-	Main	Simplifier	2303048	1.366
+TL	a	compress2	3	-	Main	Float inwards	5104	0.004
+TL	a	compress2	3	-	Main	Called arity analysis	5152	0.002
+TL	a	compress2	3	-	Main	Simplifier	978768	0.390
+TL	a	compress2	3	-	Main	Demand analysis (including Boxity)	1476728	0.950
+TL	a	compress2	3	-	Main	Constructed Product Result analysis	140104	0.063
+TL	a	compress2	3	-	Main	Worker Wrapper binds	54184	0.035
+TL	a	compress2	3	-	Main	Simplifier	2351616	0.899
+TL	a	compress2	3	-	Main	Exitification transformation	5096	0.003
+TL	a	compress2	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	630464	0.243
+TL	a	compress2	3	-	Main	Common sub-expression	5224	0.003
+TL	a	compress2	3	-	Main	Float inwards	5104	0.001
+TL	a	compress2	3	-	Main	Simplifier	1869216	1.069
+TL	a	compress2	3	-	Main	Demand analysis	398888	0.188
+TL	a	compress2	3	-	Main	CoreTidy	368600	0.178
+TL	a	compress2	3	-	Main	LatePlugins	792	0.002
+TL	a	compress2	3	-	Main	CorePrep	220472	0.104
+TL	a	compress2	3	-	Main	CoreToStg	808120	0.348
+TL	a	compress2	3	-	Main	CodeGen	10634512	5.143
+TL	a	compress2	3	-	Main	WriteIface	1116768	0.094
+TL	a	compress2	3	-	Main	systool:as	77616	0.156
+TL	a	compress2	3	-	NofibUtils	systool:hs-cpp	137664	0.203
+TL	a	compress2	3	-	NofibUtils	Parser	1030896	0.647
+TL	a	compress2	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	compress2	3	-	NofibUtils	Renamer/typechecker	3607936	1.865
+TL	a	compress2	3	-	NofibUtils	Desugar	216384	0.147
+TL	a	compress2	3	-	NofibUtils	Simplifier	2396640	1.035
+TL	a	compress2	3	-	NofibUtils	Specialise	89496	0.043
+TL	a	compress2	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61776	0.058
+TL	a	compress2	3	-	NofibUtils	Simplifier	287256	0.114
+TL	a	compress2	3	-	NofibUtils	Simplifier	283880	0.090
+TL	a	compress2	3	-	NofibUtils	Simplifier	885480	0.322
+TL	a	compress2	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	compress2	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	compress2	3	-	NofibUtils	Simplifier	305128	0.130
+TL	a	compress2	3	-	NofibUtils	Demand analysis (including Boxity)	90760	0.087
+TL	a	compress2	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	compress2	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	compress2	3	-	NofibUtils	Simplifier	556712	0.230
+TL	a	compress2	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	compress2	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73824	0.051
+TL	a	compress2	3	-	NofibUtils	Common sub-expression	5224	0.002
+TL	a	compress2	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	compress2	3	-	NofibUtils	Simplifier	273976	0.137
+TL	a	compress2	3	-	NofibUtils	Demand analysis	83344	0.056
+TL	a	compress2	3	-	NofibUtils	CoreTidy	65256	0.056
+TL	a	compress2	3	-	NofibUtils	LatePlugins	784	0.001
+TL	a	compress2	3	-	NofibUtils	CorePrep	38696	0.045
+TL	a	compress2	3	-	NofibUtils	CoreToStg	125424	0.117
+TL	a	compress2	3	-	NofibUtils	CodeGen	2023696	2.901
+TL	a	compress2	3	-	NofibUtils	WriteIface	1116952	0.098
+TL	a	compress2	3	-	NofibUtils	systool:as	77976	0.215
+TL	a	compress2	3	-	WriteRoutines	Parser	1882104	0.508
+TL	a	compress2	3	-	WriteRoutines	ConsistencyCheck	7872	0.008
+TL	a	compress2	3	-	WriteRoutines	Renamer/typechecker	6808024	5.780
+TL	a	compress2	3	-	WriteRoutines	Desugar	1179640	0.480
+TL	a	compress2	3	-	WriteRoutines	Simplifier	4734240	2.453
+TL	a	compress2	3	-	WriteRoutines	Specialise	607856	0.174
+TL	a	compress2	3	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	967080	0.322
+TL	a	compress2	3	-	WriteRoutines	Simplifier	3371112	0.965
+TL	a	compress2	3	-	WriteRoutines	Simplifier	4922336	2.029
+TL	a	compress2	3	-	WriteRoutines	Simplifier	2229128	0.595
+TL	a	compress2	3	-	WriteRoutines	Float inwards	5104	0.003
+TL	a	compress2	3	-	WriteRoutines	Called arity analysis	5152	0.002
+TL	a	compress2	3	-	WriteRoutines	Simplifier	2789680	0.743
+TL	a	compress2	3	-	WriteRoutines	Demand analysis (including Boxity)	507680	0.198
+TL	a	compress2	3	-	WriteRoutines	Constructed Product Result analysis	185320	0.067
+TL	a	compress2	3	-	WriteRoutines	Worker Wrapper binds	66976	0.040
+TL	a	compress2	3	-	WriteRoutines	Simplifier	4448584	1.721
+TL	a	compress2	3	-	WriteRoutines	Exitification transformation	5096	0.005
+TL	a	compress2	3	-	WriteRoutines	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	819768	0.251
+TL	a	compress2	3	-	WriteRoutines	Common sub-expression	5224	0.003
+TL	a	compress2	3	-	WriteRoutines	Float inwards	5104	0.002
+TL	a	compress2	3	-	WriteRoutines	Simplifier	2877408	0.883
+TL	a	compress2	3	-	WriteRoutines	Demand analysis	520888	0.464
+TL	a	compress2	3	-	WriteRoutines	CoreTidy	382536	0.405
+TL	a	compress2	3	-	WriteRoutines	LatePlugins	792	0.002
+TL	a	compress2	3	-	WriteRoutines	CorePrep	443048	0.163
+TL	a	compress2	3	-	WriteRoutines	CoreToStg	1563552	0.476
+TL	a	compress2	3	-	WriteRoutines	CodeGen	17209824	7.572
+TL	a	compress2	3	-	WriteRoutines	WriteIface	1117032	0.098
+TL	a	compress2	3	-	WriteRoutines	systool:as	78168	0.166
+TL	a	compress2	3	-	non-module	initializing unit database	2368320	0.211
+TL	a	compress2	3	-	non-module	Chasing dependencies	4572560	13.755
+TL	a	compress2	3	-	non-module	systool:cc	145216	0.192
+TL	a	compress2	3	-	non-module	systool:cc	121888	0.129
+TL	a	compress2	3	-	non-module	systool:linker	311488	0.532
+TT	a	compress2	3	cpp	1	0.004	0.001	0.003
+TT	a	compress2	3	as	4	0.014	0.008	0.006
+TT	a	compress2	3	link-cc	2	0.028	0.022	0.006
+TT	a	compress2	3	ld	1	0.228	0.183	0.043

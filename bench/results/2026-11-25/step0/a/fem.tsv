@@ -1,0 +1,1668 @@
+I	a	fem	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fem	hc_version	9.14.1
+I	a	fem	hc_opts	-O1
+I	a	fem	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	fem	shape	ghc
+I	a	fem	rts_way	-
+I	a	fem	build_runs	3
+I	a	fem	jobs	-
+I	a	fem	build_affinity	0-3
+I	a	fem	step0	yes
+I	a	fem	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	fem	date	2026-11-26T06:35:17Z
+I	a	fem	git	3479ab1
+I	a	fem	host	x86_64, 4 cpus
+I	a	fem	cpus_all	24
+TB	a	fem	1	1.16	0.98	0.17	200576
+TL	a	fem	1	-	Assemble_loadvec	Parser	704344	0.560
+TL	a	fem	1	-	Assemble_loadvec	ConsistencyCheck	11008	0.009
+TL	a	fem	1	-	Assemble_loadvec	Renamer/typechecker	1942632	1.423
+TL	a	fem	1	-	Assemble_loadvec	Desugar	506496	0.354
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	1688504	0.670
+TL	a	fem	1	-	Assemble_loadvec	Specialise	214688	0.091
+TL	a	fem	1	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	200128	0.110
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	1856584	0.663
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	1167296	0.415
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	963480	0.303
+TL	a	fem	1	-	Assemble_loadvec	Float inwards	5104	0.003
+TL	a	fem	1	-	Assemble_loadvec	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	733696	0.279
+TL	a	fem	1	-	Assemble_loadvec	Demand analysis (including Boxity)	242872	0.144
+TL	a	fem	1	-	Assemble_loadvec	Constructed Product Result analysis	80728	0.044
+TL	a	fem	1	-	Assemble_loadvec	Worker Wrapper binds	60232	0.047
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	1191072	0.445
+TL	a	fem	1	-	Assemble_loadvec	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	397088	0.156
+TL	a	fem	1	-	Assemble_loadvec	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Assemble_loadvec	Float inwards	5104	0.001
+TL	a	fem	1	-	Assemble_loadvec	Simplifier	937880	0.371
+TL	a	fem	1	-	Assemble_loadvec	Demand analysis	285200	0.135
+TL	a	fem	1	-	Assemble_loadvec	CoreTidy	351336	0.170
+TL	a	fem	1	-	Assemble_loadvec	LatePlugins	792	0.001
+TL	a	fem	1	-	Assemble_loadvec	CorePrep	179920	0.088
+TL	a	fem	1	-	Assemble_loadvec	CoreToStg	654768	0.289
+TL	a	fem	1	-	Assemble_loadvec	CodeGen	6800096	3.609
+TL	a	fem	1	-	Assemble_loadvec	WriteIface	1115488	0.099
+TL	a	fem	1	-	Assemble_loadvec	systool:as	77984	0.178
+TL	a	fem	1	-	Assemble_stiffness	Parser	1089264	0.701
+TL	a	fem	1	-	Assemble_stiffness	ConsistencyCheck	16032	0.013
+TL	a	fem	1	-	Assemble_stiffness	Renamer/typechecker	3216704	1.885
+TL	a	fem	1	-	Assemble_stiffness	Desugar	752088	0.431
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	5635888	1.769
+TL	a	fem	1	-	Assemble_stiffness	Specialise	652128	0.180
+TL	a	fem	1	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	888608	0.797
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	5943872	1.749
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	5083944	1.787
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	4752392	1.377
+TL	a	fem	1	-	Assemble_stiffness	Float inwards	5104	0.003
+TL	a	fem	1	-	Assemble_stiffness	Called arity analysis	5152	0.002
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	3588616	0.989
+TL	a	fem	1	-	Assemble_stiffness	Demand analysis (including Boxity)	957696	0.319
+TL	a	fem	1	-	Assemble_stiffness	Constructed Product Result analysis	333416	0.092
+TL	a	fem	1	-	Assemble_stiffness	Worker Wrapper binds	109784	0.057
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	2828712	1.210
+TL	a	fem	1	-	Assemble_stiffness	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1088864	0.336
+TL	a	fem	1	-	Assemble_stiffness	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Assemble_stiffness	Float inwards	5104	0.002
+TL	a	fem	1	-	Assemble_stiffness	Simplifier	3255480	1.061
+TL	a	fem	1	-	Assemble_stiffness	Demand analysis	902776	0.302
+TL	a	fem	1	-	Assemble_stiffness	CoreTidy	460696	0.214
+TL	a	fem	1	-	Assemble_stiffness	LatePlugins	792	0.002
+TL	a	fem	1	-	Assemble_stiffness	CorePrep	339744	0.134
+TL	a	fem	1	-	Assemble_stiffness	CoreToStg	1439064	0.497
+TL	a	fem	1	-	Assemble_stiffness	CodeGen	15024208	6.607
+TL	a	fem	1	-	Assemble_stiffness	WriteIface	1115528	0.124
+TL	a	fem	1	-	Assemble_stiffness	systool:as	78096	0.202
+TL	a	fem	1	-	Basics	Parser	871808	0.267
+TL	a	fem	1	-	Basics	ConsistencyCheck	6488	0.007
+TL	a	fem	1	-	Basics	Renamer/typechecker	24327896	22.996
+TL	a	fem	1	-	Basics	Desugar	1982864	1.887
+TL	a	fem	1	-	Basics	Simplifier	3455152	1.953
+TL	a	fem	1	-	Basics	Specialise	505480	0.134
+TL	a	fem	1	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	400488	0.186
+TL	a	fem	1	-	Basics	Simplifier	1712280	0.480
+TL	a	fem	1	-	Basics	Simplifier	2530448	1.230
+TL	a	fem	1	-	Basics	Simplifier	411928	0.126
+TL	a	fem	1	-	Basics	Float inwards	5104	0.002
+TL	a	fem	1	-	Basics	Called arity analysis	5152	0.002
+TL	a	fem	1	-	Basics	Simplifier	637408	0.217
+TL	a	fem	1	-	Basics	Demand analysis (including Boxity)	207032	0.120
+TL	a	fem	1	-	Basics	Constructed Product Result analysis	67440	0.033
+TL	a	fem	1	-	Basics	Worker Wrapper binds	63376	0.039
+TL	a	fem	1	-	Basics	Simplifier	1602056	0.806
+TL	a	fem	1	-	Basics	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	346952	0.137
+TL	a	fem	1	-	Basics	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Basics	Float inwards	5104	0.001
+TL	a	fem	1	-	Basics	Simplifier	1130144	0.454
+TL	a	fem	1	-	Basics	Demand analysis	216424	0.113
+TL	a	fem	1	-	Basics	CoreTidy	208232	0.129
+TL	a	fem	1	-	Basics	LatePlugins	784	0.001
+TL	a	fem	1	-	Basics	CorePrep	123472	0.079
+TL	a	fem	1	-	Basics	CoreToStg	376568	0.209
+TL	a	fem	1	-	Basics	CodeGen	6355728	3.818
+TL	a	fem	1	-	Basics	WriteIface	1115192	0.306
+TL	a	fem	1	-	Basics	systool:as	79664	0.225
+TL	a	fem	1	-	DB_interface	Parser	1905880	1.134
+TL	a	fem	1	-	DB_interface	ConsistencyCheck	7872	0.008
+TL	a	fem	1	-	DB_interface	Renamer/typechecker	5269944	1.845
+TL	a	fem	1	-	DB_interface	Desugar	1209208	0.460
+TL	a	fem	1	-	DB_interface	Simplifier	7247552	2.631
+TL	a	fem	1	-	DB_interface	Specialise	995904	0.281
+TL	a	fem	1	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2119832	0.567
+TL	a	fem	1	-	DB_interface	Simplifier	9196896	3.261
+TL	a	fem	1	-	DB_interface	Simplifier	5970888	1.839
+TL	a	fem	1	-	DB_interface	Simplifier	2620296	0.629
+TL	a	fem	1	-	DB_interface	Float inwards	5104	0.003
+TL	a	fem	1	-	DB_interface	Called arity analysis	5152	0.003
+TL	a	fem	1	-	DB_interface	Simplifier	6762368	2.097
+TL	a	fem	1	-	DB_interface	Demand analysis (including Boxity)	915408	0.297
+TL	a	fem	1	-	DB_interface	Constructed Product Result analysis	348736	0.099
+TL	a	fem	1	-	DB_interface	Worker Wrapper binds	332496	0.107
+TL	a	fem	1	-	DB_interface	Simplifier	14108520	3.960
+TL	a	fem	1	-	DB_interface	Exitification transformation	5096	0.008
+TL	a	fem	1	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2363256	0.653
+TL	a	fem	1	-	DB_interface	Common sub-expression	5224	0.004
+TL	a	fem	1	-	DB_interface	Float inwards	5104	0.002
+TL	a	fem	1	-	DB_interface	Simplifier	5931528	2.379
+TL	a	fem	1	-	DB_interface	Demand analysis	1332120	0.426
+TL	a	fem	1	-	DB_interface	CoreTidy	1440160	0.431
+TL	a	fem	1	-	DB_interface	LatePlugins	792	0.002
+TL	a	fem	1	-	DB_interface	CorePrep	764632	0.175
+TL	a	fem	1	-	DB_interface	CoreToStg	3164368	0.747
+TL	a	fem	1	-	DB_interface	CodeGen	29157640	13.035
+TL	a	fem	1	-	DB_interface	WriteIface	1115368	0.101
+TL	a	fem	1	-	DB_interface	systool:as	77744	0.161
+TL	a	fem	1	-	Database	Parser	2563224	0.632
+TL	a	fem	1	-	Database	ConsistencyCheck	7456	0.007
+TL	a	fem	1	-	Database	Renamer/typechecker	8954720	4.819
+TL	a	fem	1	-	Database	Desugar	1057496	0.487
+TL	a	fem	1	-	Database	Simplifier	8094424	2.935
+TL	a	fem	1	-	Database	Specialise	858912	0.232
+TL	a	fem	1	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1355368	1.514
+TL	a	fem	1	-	Database	Simplifier	6876904	1.897
+TL	a	fem	1	-	Database	Simplifier	8374784	2.897
+TL	a	fem	1	-	Database	Simplifier	4523936	1.409
+TL	a	fem	1	-	Database	Float inwards	5104	0.004
+TL	a	fem	1	-	Database	Called arity analysis	5152	0.009
+TL	a	fem	1	-	Database	Simplifier	5577488	2.006
+TL	a	fem	1	-	Database	Demand analysis (including Boxity)	710744	0.283
+TL	a	fem	1	-	Database	Constructed Product Result analysis	298208	0.112
+TL	a	fem	1	-	Database	Worker Wrapper binds	151136	0.073
+TL	a	fem	1	-	Database	Simplifier	6144456	2.404
+TL	a	fem	1	-	Database	Exitification transformation	5096	0.004
+TL	a	fem	1	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1340688	0.425
+TL	a	fem	1	-	Database	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Database	Float inwards	5104	0.002
+TL	a	fem	1	-	Database	Simplifier	4255912	1.345
+TL	a	fem	1	-	Database	Demand analysis	721264	0.272
+TL	a	fem	1	-	Database	CoreTidy	600920	0.263
+TL	a	fem	1	-	Database	LatePlugins	792	0.002
+TL	a	fem	1	-	Database	CorePrep	400680	0.145
+TL	a	fem	1	-	Database	CoreToStg	1577096	0.551
+TL	a	fem	1	-	Database	CodeGen	21026592	9.354
+TL	a	fem	1	-	Database	WriteIface	1115264	0.105
+TL	a	fem	1	-	Database	systool:as	77504	0.214
+TL	a	fem	1	-	Degrees	Parser	1845680	0.524
+TL	a	fem	1	-	Degrees	ConsistencyCheck	10592	0.009
+TL	a	fem	1	-	Degrees	Renamer/typechecker	6176920	3.820
+TL	a	fem	1	-	Degrees	Desugar	1143168	0.571
+TL	a	fem	1	-	Degrees	Simplifier	20490656	6.644
+TL	a	fem	1	-	Degrees	Specialise	1122160	0.716
+TL	a	fem	1	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1712104	0.534
+TL	a	fem	1	-	Degrees	Simplifier	14042520	4.615
+TL	a	fem	1	-	Degrees	Simplifier	15019000	4.517
+TL	a	fem	1	-	Degrees	Simplifier	12253496	4.223
+TL	a	fem	1	-	Degrees	Float inwards	5104	0.005
+TL	a	fem	1	-	Degrees	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Degrees	Simplifier	10314200	3.404
+TL	a	fem	1	-	Degrees	Demand analysis (including Boxity)	1374256	0.482
+TL	a	fem	1	-	Degrees	Constructed Product Result analysis	519024	0.161
+TL	a	fem	1	-	Degrees	Worker Wrapper binds	208728	0.079
+TL	a	fem	1	-	Degrees	Simplifier	13496840	4.550
+TL	a	fem	1	-	Degrees	Exitification transformation	5096	0.005
+TL	a	fem	1	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2485672	1.289
+TL	a	fem	1	-	Degrees	Common sub-expression	5224	0.004
+TL	a	fem	1	-	Degrees	Float inwards	5104	0.002
+TL	a	fem	1	-	Degrees	Simplifier	8059184	2.453
+TL	a	fem	1	-	Degrees	Demand analysis	1475168	0.523
+TL	a	fem	1	-	Degrees	CoreTidy	977800	0.364
+TL	a	fem	1	-	Degrees	LatePlugins	792	0.002
+TL	a	fem	1	-	Degrees	CorePrep	864496	0.928
+TL	a	fem	1	-	Degrees	CoreToStg	3223808	0.937
+TL	a	fem	1	-	Degrees	CodeGen	35973016	14.468
+TL	a	fem	1	-	Degrees	WriteIface	1115216	0.101
+TL	a	fem	1	-	Degrees	systool:as	77432	0.217
+TL	a	fem	1	-	Displacement	Parser	1053880	0.384
+TL	a	fem	1	-	Displacement	ConsistencyCheck	18544	0.013
+TL	a	fem	1	-	Displacement	Renamer/typechecker	3237312	1.792
+TL	a	fem	1	-	Displacement	Desugar	665688	0.331
+TL	a	fem	1	-	Displacement	Simplifier	2168512	1.341
+TL	a	fem	1	-	Displacement	Specialise	297176	0.103
+TL	a	fem	1	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	342584	0.153
+TL	a	fem	1	-	Displacement	Simplifier	3833832	1.253
+TL	a	fem	1	-	Displacement	Simplifier	2194392	0.691
+TL	a	fem	1	-	Displacement	Simplifier	3826472	1.448
+TL	a	fem	1	-	Displacement	Float inwards	5104	0.003
+TL	a	fem	1	-	Displacement	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Displacement	Simplifier	1461352	0.475
+TL	a	fem	1	-	Displacement	Demand analysis (including Boxity)	418768	0.190
+TL	a	fem	1	-	Displacement	Constructed Product Result analysis	141800	0.054
+TL	a	fem	1	-	Displacement	Worker Wrapper binds	91384	0.056
+TL	a	fem	1	-	Displacement	Simplifier	2602248	0.821
+TL	a	fem	1	-	Displacement	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	799592	0.267
+TL	a	fem	1	-	Displacement	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Displacement	Float inwards	5104	0.002
+TL	a	fem	1	-	Displacement	Simplifier	1828056	0.627
+TL	a	fem	1	-	Displacement	Demand analysis	482344	0.200
+TL	a	fem	1	-	Displacement	CoreTidy	462664	0.195
+TL	a	fem	1	-	Displacement	LatePlugins	792	0.002
+TL	a	fem	1	-	Displacement	CorePrep	315288	0.495
+TL	a	fem	1	-	Displacement	CoreToStg	1256032	0.432
+TL	a	fem	1	-	Displacement	CodeGen	13331128	5.674
+TL	a	fem	1	-	Displacement	WriteIface	1115376	0.103
+TL	a	fem	1	-	Displacement	systool:as	77744	0.212
+TL	a	fem	1	-	Elemforce	Parser	992776	0.336
+TL	a	fem	1	-	Elemforce	ConsistencyCheck	11008	0.010
+TL	a	fem	1	-	Elemforce	Renamer/typechecker	2572384	1.376
+TL	a	fem	1	-	Elemforce	Desugar	678960	0.335
+TL	a	fem	1	-	Elemforce	Simplifier	1829192	1.005
+TL	a	fem	1	-	Elemforce	Specialise	147128	0.057
+TL	a	fem	1	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	329480	0.124
+TL	a	fem	1	-	Elemforce	Simplifier	2871952	0.904
+TL	a	fem	1	-	Elemforce	Simplifier	566792	0.148
+TL	a	fem	1	-	Elemforce	Simplifier	566792	0.134
+TL	a	fem	1	-	Elemforce	Float inwards	5104	0.003
+TL	a	fem	1	-	Elemforce	Called arity analysis	5152	0.002
+TL	a	fem	1	-	Elemforce	Simplifier	1459576	0.431
+TL	a	fem	1	-	Elemforce	Demand analysis (including Boxity)	216920	0.124
+TL	a	fem	1	-	Elemforce	Constructed Product Result analysis	70864	0.032
+TL	a	fem	1	-	Elemforce	Worker Wrapper binds	74936	0.048
+TL	a	fem	1	-	Elemforce	Simplifier	1338912	0.439
+TL	a	fem	1	-	Elemforce	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	450200	0.154
+TL	a	fem	1	-	Elemforce	Common sub-expression	5224	0.004
+TL	a	fem	1	-	Elemforce	Float inwards	5104	0.002
+TL	a	fem	1	-	Elemforce	Simplifier	1053592	0.367
+TL	a	fem	1	-	Elemforce	Demand analysis	254344	0.116
+TL	a	fem	1	-	Elemforce	CoreTidy	358128	0.529
+TL	a	fem	1	-	Elemforce	LatePlugins	792	0.002
+TL	a	fem	1	-	Elemforce	CorePrep	216520	0.086
+TL	a	fem	1	-	Elemforce	CoreToStg	693440	0.249
+TL	a	fem	1	-	Elemforce	CodeGen	7145848	3.089
+TL	a	fem	1	-	Elemforce	WriteIface	1115288	0.097
+TL	a	fem	1	-	Elemforce	systool:as	77560	0.158
+TL	a	fem	1	-	Elemstif	Parser	1517416	0.474
+TL	a	fem	1	-	Elemstif	ConsistencyCheck	11008	0.009
+TL	a	fem	1	-	Elemstif	Renamer/typechecker	4426344	2.352
+TL	a	fem	1	-	Elemstif	Desugar	818504	0.348
+TL	a	fem	1	-	Elemstif	Simplifier	2168400	0.631
+TL	a	fem	1	-	Elemstif	Specialise	297736	0.072
+TL	a	fem	1	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	775640	0.201
+TL	a	fem	1	-	Elemstif	Simplifier	3698784	1.005
+TL	a	fem	1	-	Elemstif	Simplifier	7752688	2.215
+TL	a	fem	1	-	Elemstif	Simplifier	2601344	0.504
+TL	a	fem	1	-	Elemstif	Float inwards	5104	0.003
+TL	a	fem	1	-	Elemstif	Called arity analysis	5152	0.002
+TL	a	fem	1	-	Elemstif	Simplifier	3214584	0.703
+TL	a	fem	1	-	Elemstif	Demand analysis (including Boxity)	387672	0.147
+TL	a	fem	1	-	Elemstif	Constructed Product Result analysis	180184	0.061
+TL	a	fem	1	-	Elemstif	Worker Wrapper binds	96616	0.050
+TL	a	fem	1	-	Elemstif	Simplifier	2759040	0.980
+TL	a	fem	1	-	Elemstif	Exitification transformation	5096	0.004
+TL	a	fem	1	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873384	0.211
+TL	a	fem	1	-	Elemstif	Common sub-expression	5224	0.004
+TL	a	fem	1	-	Elemstif	Float inwards	5104	0.002
+TL	a	fem	1	-	Elemstif	Simplifier	2324000	0.580
+TL	a	fem	1	-	Elemstif	Demand analysis	415888	0.154
+TL	a	fem	1	-	Elemstif	CoreTidy	425528	0.151
+TL	a	fem	1	-	Elemstif	LatePlugins	792	0.002
+TL	a	fem	1	-	Elemstif	CorePrep	292544	0.089
+TL	a	fem	1	-	Elemstif	CoreToStg	1491736	0.393
+TL	a	fem	1	-	Elemstif	CodeGen	22319056	7.875
+TL	a	fem	1	-	Elemstif	WriteIface	1115256	0.098
+TL	a	fem	1	-	Elemstif	systool:as	77496	0.216
+TL	a	fem	1	-	Main	Parser	669944	0.309
+TL	a	fem	1	-	Main	ConsistencyCheck	17296	0.013
+TL	a	fem	1	-	Main	Renamer/typechecker	6546480	3.244
+TL	a	fem	1	-	Main	Desugar	445472	0.288
+TL	a	fem	1	-	Main	Simplifier	23441728	14.714
+TL	a	fem	1	-	Main	Specialise	209344	0.088
+TL	a	fem	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	452112	0.205
+TL	a	fem	1	-	Main	Simplifier	6044888	3.559
+TL	a	fem	1	-	Main	Simplifier	2546256	0.859
+TL	a	fem	1	-	Main	Simplifier	2807792	1.122
+TL	a	fem	1	-	Main	Float inwards	5104	0.003
+TL	a	fem	1	-	Main	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Main	Simplifier	2442776	0.980
+TL	a	fem	1	-	Main	Demand analysis (including Boxity)	1429112	0.615
+TL	a	fem	1	-	Main	Constructed Product Result analysis	209784	0.076
+TL	a	fem	1	-	Main	Worker Wrapper binds	82520	0.038
+TL	a	fem	1	-	Main	Simplifier	2205112	0.851
+TL	a	fem	1	-	Main	Exitification transformation	5096	0.004
+TL	a	fem	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	919752	0.311
+TL	a	fem	1	-	Main	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Main	Float inwards	5104	0.002
+TL	a	fem	1	-	Main	Simplifier	2621576	0.914
+TL	a	fem	1	-	Main	Demand analysis	617024	0.440
+TL	a	fem	1	-	Main	CoreTidy	415624	0.181
+TL	a	fem	1	-	Main	LatePlugins	792	0.001
+TL	a	fem	1	-	Main	CorePrep	302176	0.126
+TL	a	fem	1	-	Main	CoreToStg	1229832	0.477
+TL	a	fem	1	-	Main	CodeGen	14925344	6.410
+TL	a	fem	1	-	Main	WriteIface	1115152	0.100
+TL	a	fem	1	-	Main	systool:as	77248	0.171
+TL	a	fem	1	-	Matrix	Parser	3216256	0.801
+TL	a	fem	1	-	Matrix	ConsistencyCheck	9416	0.009
+TL	a	fem	1	-	Matrix	Renamer/typechecker	6526424	3.423
+TL	a	fem	1	-	Matrix	Desugar	1482712	2.187
+TL	a	fem	1	-	Matrix	Simplifier	11097512	3.231
+TL	a	fem	1	-	Matrix	Specialise	1014544	0.248
+TL	a	fem	1	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1863016	1.219
+TL	a	fem	1	-	Matrix	Simplifier	11235936	3.061
+TL	a	fem	1	-	Matrix	Simplifier	6486080	2.736
+TL	a	fem	1	-	Matrix	Simplifier	8369160	2.255
+TL	a	fem	1	-	Matrix	Float inwards	5104	0.003
+TL	a	fem	1	-	Matrix	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Matrix	Simplifier	12243984	3.561
+TL	a	fem	1	-	Matrix	Demand analysis (including Boxity)	1405896	0.498
+TL	a	fem	1	-	Matrix	Constructed Product Result analysis	378152	0.137
+TL	a	fem	1	-	Matrix	Worker Wrapper binds	373280	0.137
+TL	a	fem	1	-	Matrix	Simplifier	22398432	6.994
+TL	a	fem	1	-	Matrix	Exitification transformation	5096	0.006
+TL	a	fem	1	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4212352	1.086
+TL	a	fem	1	-	Matrix	Common sub-expression	5224	0.004
+TL	a	fem	1	-	Matrix	Float inwards	5104	0.002
+TL	a	fem	1	-	Matrix	Simplifier	8499288	3.416
+TL	a	fem	1	-	Matrix	Demand analysis	2502720	0.781
+TL	a	fem	1	-	Matrix	CoreTidy	3044168	0.901
+TL	a	fem	1	-	Matrix	LatePlugins	792	0.002
+TL	a	fem	1	-	Matrix	CorePrep	1432024	1.322
+TL	a	fem	1	-	Matrix	CoreToStg	5105488	1.290
+TL	a	fem	1	-	Matrix	CodeGen	68176128	26.079
+TL	a	fem	1	-	Matrix	WriteIface	1115200	0.124
+TL	a	fem	1	-	Matrix	systool:as	77360	0.258
+TL	a	fem	1	-	NofibUtils	systool:hs-cpp	137688	0.193
+TL	a	fem	1	-	NofibUtils	Parser	1034368	0.357
+TL	a	fem	1	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	fem	1	-	NofibUtils	Renamer/typechecker	1323656	1.211
+TL	a	fem	1	-	NofibUtils	Desugar	216464	0.136
+TL	a	fem	1	-	NofibUtils	Simplifier	1434104	0.653
+TL	a	fem	1	-	NofibUtils	Specialise	89328	0.043
+TL	a	fem	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.057
+TL	a	fem	1	-	NofibUtils	Simplifier	287040	0.108
+TL	a	fem	1	-	NofibUtils	Simplifier	281696	0.650
+TL	a	fem	1	-	NofibUtils	Simplifier	833320	0.283
+TL	a	fem	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	fem	1	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fem	1	-	NofibUtils	Simplifier	305160	0.132
+TL	a	fem	1	-	NofibUtils	Demand analysis (including Boxity)	90760	0.089
+TL	a	fem	1	-	NofibUtils	Constructed Product Result analysis	26448	0.021
+TL	a	fem	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	fem	1	-	NofibUtils	Simplifier	556456	0.229
+TL	a	fem	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fem	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73800	0.051
+TL	a	fem	1	-	NofibUtils	Common sub-expression	5224	0.002
+TL	a	fem	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	fem	1	-	NofibUtils	Simplifier	274008	0.127
+TL	a	fem	1	-	NofibUtils	Demand analysis	83344	0.054
+TL	a	fem	1	-	NofibUtils	CoreTidy	64456	0.055
+TL	a	fem	1	-	NofibUtils	LatePlugins	792	0.001
+TL	a	fem	1	-	NofibUtils	CorePrep	38656	0.046
+TL	a	fem	1	-	NofibUtils	CoreToStg	126128	0.115
+TL	a	fem	1	-	NofibUtils	CodeGen	2020928	1.341
+TL	a	fem	1	-	NofibUtils	WriteIface	1115304	0.074
+TL	a	fem	1	-	NofibUtils	systool:as	77608	0.128
+TL	a	fem	1	-	Pre_assemble	Parser	1003032	0.465
+TL	a	fem	1	-	Pre_assemble	ConsistencyCheck	11008	0.010
+TL	a	fem	1	-	Pre_assemble	Renamer/typechecker	2672144	1.669
+TL	a	fem	1	-	Pre_assemble	Desugar	519320	0.308
+TL	a	fem	1	-	Pre_assemble	Simplifier	3996512	1.831
+TL	a	fem	1	-	Pre_assemble	Specialise	604864	0.221
+TL	a	fem	1	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	502344	0.212
+TL	a	fem	1	-	Pre_assemble	Simplifier	5064552	1.712
+TL	a	fem	1	-	Pre_assemble	Simplifier	3717240	1.626
+TL	a	fem	1	-	Pre_assemble	Simplifier	3412312	1.061
+TL	a	fem	1	-	Pre_assemble	Float inwards	5104	0.003
+TL	a	fem	1	-	Pre_assemble	Called arity analysis	5152	0.005
+TL	a	fem	1	-	Pre_assemble	Simplifier	2685376	0.867
+TL	a	fem	1	-	Pre_assemble	Demand analysis (including Boxity)	693224	0.723
+TL	a	fem	1	-	Pre_assemble	Constructed Product Result analysis	258424	0.216
+TL	a	fem	1	-	Pre_assemble	Worker Wrapper binds	65560	0.094
+TL	a	fem	1	-	Pre_assemble	Simplifier	2318000	1.315
+TL	a	fem	1	-	Pre_assemble	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	759328	0.254
+TL	a	fem	1	-	Pre_assemble	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Pre_assemble	Float inwards	5104	0.002
+TL	a	fem	1	-	Pre_assemble	Simplifier	3057344	1.365
+TL	a	fem	1	-	Pre_assemble	Demand analysis	747448	0.269
+TL	a	fem	1	-	Pre_assemble	CoreTidy	445096	0.198
+TL	a	fem	1	-	Pre_assemble	LatePlugins	792	0.002
+TL	a	fem	1	-	Pre_assemble	CorePrep	317232	0.134
+TL	a	fem	1	-	Pre_assemble	CoreToStg	1360672	0.471
+TL	a	fem	1	-	Pre_assemble	CodeGen	14775272	6.544
+TL	a	fem	1	-	Pre_assemble	WriteIface	1115376	0.102
+TL	a	fem	1	-	Pre_assemble	systool:as	77744	0.229
+TL	a	fem	1	-	PrintSource	Parser	1837776	0.454
+TL	a	fem	1	-	PrintSource	ConsistencyCheck	9832	0.009
+TL	a	fem	1	-	PrintSource	Renamer/typechecker	6369248	3.179
+TL	a	fem	1	-	PrintSource	Desugar	771088	0.350
+TL	a	fem	1	-	PrintSource	Simplifier	38920056	8.856
+TL	a	fem	1	-	PrintSource	Specialise	1058592	0.245
+TL	a	fem	1	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	980424	0.229
+TL	a	fem	1	-	PrintSource	Simplifier	15834304	4.599
+TL	a	fem	1	-	PrintSource	Simplifier	21570456	5.292
+TL	a	fem	1	-	PrintSource	Simplifier	6589720	1.901
+TL	a	fem	1	-	PrintSource	Float inwards	5104	0.004
+TL	a	fem	1	-	PrintSource	Called arity analysis	5152	0.003
+TL	a	fem	1	-	PrintSource	Simplifier	3253624	0.846
+TL	a	fem	1	-	PrintSource	Demand analysis (including Boxity)	843872	0.287
+TL	a	fem	1	-	PrintSource	Constructed Product Result analysis	279760	0.070
+TL	a	fem	1	-	PrintSource	Worker Wrapper binds	90048	0.034
+TL	a	fem	1	-	PrintSource	Simplifier	2167672	0.757
+TL	a	fem	1	-	PrintSource	Exitification transformation	5096	0.003
+TL	a	fem	1	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1526800	0.413
+TL	a	fem	1	-	PrintSource	Common sub-expression	5224	0.003
+TL	a	fem	1	-	PrintSource	Float inwards	5104	0.002
+TL	a	fem	1	-	PrintSource	Simplifier	3497872	0.974
+TL	a	fem	1	-	PrintSource	Demand analysis	853560	0.272
+TL	a	fem	1	-	PrintSource	CoreTidy	671272	0.476
+TL	a	fem	1	-	PrintSource	LatePlugins	792	0.002
+TL	a	fem	1	-	PrintSource	CorePrep	718576	0.206
+TL	a	fem	1	-	PrintSource	CoreToStg	2361760	0.624
+TL	a	fem	1	-	PrintSource	CodeGen	32138248	12.426
+TL	a	fem	1	-	PrintSource	WriteIface	1115328	0.097
+TL	a	fem	1	-	PrintSource	systool:as	77680	0.165
+TL	a	fem	1	-	Printuvwforce	Parser	1137848	0.748
+TL	a	fem	1	-	Printuvwforce	ConsistencyCheck	12264	0.009
+TL	a	fem	1	-	Printuvwforce	Renamer/typechecker	2847936	1.413
+TL	a	fem	1	-	Printuvwforce	Desugar	497360	0.289
+TL	a	fem	1	-	Printuvwforce	Simplifier	12319024	3.069
+TL	a	fem	1	-	Printuvwforce	Specialise	508024	0.143
+TL	a	fem	1	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	485648	0.172
+TL	a	fem	1	-	Printuvwforce	Simplifier	5487152	1.800
+TL	a	fem	1	-	Printuvwforce	Simplifier	4734808	1.165
+TL	a	fem	1	-	Printuvwforce	Simplifier	2835568	0.767
+TL	a	fem	1	-	Printuvwforce	Float inwards	5104	0.003
+TL	a	fem	1	-	Printuvwforce	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Printuvwforce	Simplifier	1475920	0.670
+TL	a	fem	1	-	Printuvwforce	Demand analysis (including Boxity)	486664	0.214
+TL	a	fem	1	-	Printuvwforce	Constructed Product Result analysis	155968	0.051
+TL	a	fem	1	-	Printuvwforce	Worker Wrapper binds	51648	0.029
+TL	a	fem	1	-	Printuvwforce	Simplifier	929176	0.299
+TL	a	fem	1	-	Printuvwforce	Exitification transformation	5096	0.003
+TL	a	fem	1	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	720376	0.231
+TL	a	fem	1	-	Printuvwforce	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Printuvwforce	Float inwards	5104	0.001
+TL	a	fem	1	-	Printuvwforce	Simplifier	1653640	0.572
+TL	a	fem	1	-	Printuvwforce	Demand analysis	518240	0.192
+TL	a	fem	1	-	Printuvwforce	CoreTidy	380216	0.180
+TL	a	fem	1	-	Printuvwforce	LatePlugins	792	0.001
+TL	a	fem	1	-	Printuvwforce	CorePrep	345432	0.134
+TL	a	fem	1	-	Printuvwforce	CoreToStg	1192256	0.407
+TL	a	fem	1	-	Printuvwforce	CodeGen	13854536	6.064
+TL	a	fem	1	-	Printuvwforce	WriteIface	1115392	0.098
+TL	a	fem	1	-	Printuvwforce	systool:as	77800	0.155
+TL	a	fem	1	-	VBlldecomp	Parser	1801120	0.938
+TL	a	fem	1	-	VBlldecomp	ConsistencyCheck	9832	0.015
+TL	a	fem	1	-	VBlldecomp	Renamer/typechecker	4465808	3.447
+TL	a	fem	1	-	VBlldecomp	Desugar	712000	0.370
+TL	a	fem	1	-	VBlldecomp	Simplifier	6322672	2.488
+TL	a	fem	1	-	VBlldecomp	Specialise	1093752	0.490
+TL	a	fem	1	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1444440	0.464
+TL	a	fem	1	-	VBlldecomp	Simplifier	24696568	8.860
+TL	a	fem	1	-	VBlldecomp	Simplifier	9740776	3.410
+TL	a	fem	1	-	VBlldecomp	Simplifier	15341096	5.665
+TL	a	fem	1	-	VBlldecomp	Float inwards	5104	0.004
+TL	a	fem	1	-	VBlldecomp	Called arity analysis	5152	0.002
+TL	a	fem	1	-	VBlldecomp	Simplifier	12641464	4.449
+TL	a	fem	1	-	VBlldecomp	Demand analysis (including Boxity)	4794968	1.472
+TL	a	fem	1	-	VBlldecomp	Constructed Product Result analysis	1474656	0.562
+TL	a	fem	1	-	VBlldecomp	Worker Wrapper binds	245264	0.082
+TL	a	fem	1	-	VBlldecomp	Simplifier	15688072	5.858
+TL	a	fem	1	-	VBlldecomp	Exitification transformation	5096	0.003
+TL	a	fem	1	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5201504	1.919
+TL	a	fem	1	-	VBlldecomp	Common sub-expression	5224	0.004
+TL	a	fem	1	-	VBlldecomp	Float inwards	5104	0.002
+TL	a	fem	1	-	VBlldecomp	Simplifier	18397432	25.367
+TL	a	fem	1	-	VBlldecomp	Demand analysis	5094752	1.777
+TL	a	fem	1	-	VBlldecomp	CoreTidy	1864344	0.511
+TL	a	fem	1	-	VBlldecomp	LatePlugins	792	0.002
+TL	a	fem	1	-	VBlldecomp	CorePrep	1178760	0.276
+TL	a	fem	1	-	VBlldecomp	CoreToStg	6564824	2.418
+TL	a	fem	1	-	VBlldecomp	CodeGen	48948712	19.345
+TL	a	fem	1	-	VBlldecomp	WriteIface	1115304	0.106
+TL	a	fem	1	-	VBlldecomp	systool:as	77616	0.158
+TL	a	fem	1	-	VBmatrix	Parser	2968368	1.830
+TL	a	fem	1	-	VBmatrix	ConsistencyCheck	8288	0.008
+TL	a	fem	1	-	VBmatrix	Renamer/typechecker	6737664	4.042
+TL	a	fem	1	-	VBmatrix	Desugar	1543648	0.639
+TL	a	fem	1	-	VBmatrix	Simplifier	12004056	3.895
+TL	a	fem	1	-	VBmatrix	Specialise	1179664	0.270
+TL	a	fem	1	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1500592	0.440
+TL	a	fem	1	-	VBmatrix	Simplifier	18039112	6.446
+TL	a	fem	1	-	VBmatrix	Simplifier	12379584	3.973
+TL	a	fem	1	-	VBmatrix	Simplifier	10065920	3.197
+TL	a	fem	1	-	VBmatrix	Float inwards	5104	0.004
+TL	a	fem	1	-	VBmatrix	Called arity analysis	5152	0.002
+TL	a	fem	1	-	VBmatrix	Simplifier	8386576	2.803
+TL	a	fem	1	-	VBmatrix	Demand analysis (including Boxity)	1640312	0.541
+TL	a	fem	1	-	VBmatrix	Constructed Product Result analysis	557288	0.153
+TL	a	fem	1	-	VBmatrix	Worker Wrapper binds	383688	0.130
+TL	a	fem	1	-	VBmatrix	Simplifier	14737568	5.608
+TL	a	fem	1	-	VBmatrix	Exitification transformation	5096	0.004
+TL	a	fem	1	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2881664	0.776
+TL	a	fem	1	-	VBmatrix	Common sub-expression	5224	0.004
+TL	a	fem	1	-	VBmatrix	Float inwards	5104	0.002
+TL	a	fem	1	-	VBmatrix	Simplifier	6443608	3.053
+TL	a	fem	1	-	VBmatrix	Demand analysis	1967704	0.611
+TL	a	fem	1	-	VBmatrix	CoreTidy	1974080	1.003
+TL	a	fem	1	-	VBmatrix	LatePlugins	792	0.002
+TL	a	fem	1	-	VBmatrix	CorePrep	988672	0.301
+TL	a	fem	1	-	VBmatrix	CoreToStg	3857904	1.849
+TL	a	fem	1	-	VBmatrix	CodeGen	42918192	18.379
+TL	a	fem	1	-	VBmatrix	WriteIface	1115272	0.147
+TL	a	fem	1	-	VBmatrix	systool:as	77504	0.298
+TL	a	fem	1	-	Vector	Parser	2035080	0.689
+TL	a	fem	1	-	Vector	ConsistencyCheck	7872	0.017
+TL	a	fem	1	-	Vector	Renamer/typechecker	3263504	2.417
+TL	a	fem	1	-	Vector	Desugar	497792	0.319
+TL	a	fem	1	-	Vector	Simplifier	9688928	3.709
+TL	a	fem	1	-	Vector	Specialise	991040	0.658
+TL	a	fem	1	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1929416	0.588
+TL	a	fem	1	-	Vector	Simplifier	7197448	2.643
+TL	a	fem	1	-	Vector	Simplifier	9371808	2.992
+TL	a	fem	1	-	Vector	Simplifier	7714296	2.592
+TL	a	fem	1	-	Vector	Float inwards	5104	0.004
+TL	a	fem	1	-	Vector	Called arity analysis	5152	0.003
+TL	a	fem	1	-	Vector	Simplifier	8934872	3.042
+TL	a	fem	1	-	Vector	Demand analysis (including Boxity)	1372336	0.472
+TL	a	fem	1	-	Vector	Constructed Product Result analysis	436024	0.130
+TL	a	fem	1	-	Vector	Worker Wrapper binds	330808	0.120
+TL	a	fem	1	-	Vector	Simplifier	8167424	2.810
+TL	a	fem	1	-	Vector	Exitification transformation	5096	0.004
+TL	a	fem	1	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3186440	1.391
+TL	a	fem	1	-	Vector	Common sub-expression	5224	0.003
+TL	a	fem	1	-	Vector	Float inwards	5104	0.002
+TL	a	fem	1	-	Vector	Simplifier	7964280	2.652
+TL	a	fem	1	-	Vector	Demand analysis	1732392	0.571
+TL	a	fem	1	-	Vector	CoreTidy	1620952	0.612
+TL	a	fem	1	-	Vector	LatePlugins	792	0.002
+TL	a	fem	1	-	Vector	CorePrep	692896	0.815
+TL	a	fem	1	-	Vector	CoreToStg	2779512	0.848
+TL	a	fem	1	-	Vector	CodeGen	30938520	13.729
+TL	a	fem	1	-	Vector	WriteIface	1115192	0.107
+TL	a	fem	1	-	Vector	systool:as	77360	0.202
+TL	a	fem	1	-	non-module	initializing unit database	2381160	0.211
+TL	a	fem	1	-	non-module	Chasing dependencies	17235768	15.797
+TL	a	fem	1	-	non-module	systool:cc	145224	0.165
+TL	a	fem	1	-	non-module	systool:cc	121896	0.124
+TL	a	fem	1	-	non-module	systool:linker	455008	0.602
+TT	a	fem	1	cpp	1	0.003	0.002	0.001
+TT	a	fem	1	as	18	0.069	0.044	0.021
+TT	a	fem	1	link-cc	2	0.029	0.020	0.008
+TT	a	fem	1	ld	1	0.253	0.194	0.057
+TB	a	fem	2	1.15	1.00	0.15	200540
+TL	a	fem	2	-	Assemble_loadvec	Parser	704344	0.493
+TL	a	fem	2	-	Assemble_loadvec	ConsistencyCheck	11008	0.009
+TL	a	fem	2	-	Assemble_loadvec	Renamer/typechecker	1940888	1.389
+TL	a	fem	2	-	Assemble_loadvec	Desugar	506496	0.366
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	1688504	0.657
+TL	a	fem	2	-	Assemble_loadvec	Specialise	214688	0.087
+TL	a	fem	2	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	200128	0.110
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	1856584	1.041
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	1167296	0.390
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	963480	0.302
+TL	a	fem	2	-	Assemble_loadvec	Float inwards	5104	0.003
+TL	a	fem	2	-	Assemble_loadvec	Called arity analysis	5152	0.003
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	733696	0.281
+TL	a	fem	2	-	Assemble_loadvec	Demand analysis (including Boxity)	242872	0.142
+TL	a	fem	2	-	Assemble_loadvec	Constructed Product Result analysis	80728	0.043
+TL	a	fem	2	-	Assemble_loadvec	Worker Wrapper binds	60232	0.047
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	1191072	0.447
+TL	a	fem	2	-	Assemble_loadvec	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	397088	0.155
+TL	a	fem	2	-	Assemble_loadvec	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Assemble_loadvec	Float inwards	5104	0.001
+TL	a	fem	2	-	Assemble_loadvec	Simplifier	937880	0.371
+TL	a	fem	2	-	Assemble_loadvec	Demand analysis	285200	0.136
+TL	a	fem	2	-	Assemble_loadvec	CoreTidy	351336	0.174
+TL	a	fem	2	-	Assemble_loadvec	LatePlugins	792	0.001
+TL	a	fem	2	-	Assemble_loadvec	CorePrep	179920	0.087
+TL	a	fem	2	-	Assemble_loadvec	CoreToStg	654768	0.289
+TL	a	fem	2	-	Assemble_loadvec	CodeGen	6800096	3.630
+TL	a	fem	2	-	Assemble_loadvec	WriteIface	1115488	0.104
+TL	a	fem	2	-	Assemble_loadvec	systool:as	77984	0.209
+TL	a	fem	2	-	Assemble_stiffness	Parser	1089264	0.754
+TL	a	fem	2	-	Assemble_stiffness	ConsistencyCheck	16032	0.012
+TL	a	fem	2	-	Assemble_stiffness	Renamer/typechecker	3218352	2.378
+TL	a	fem	2	-	Assemble_stiffness	Desugar	752088	0.429
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	5635888	1.730
+TL	a	fem	2	-	Assemble_stiffness	Specialise	652128	0.175
+TL	a	fem	2	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	888608	0.283
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	5943872	2.205
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	5083944	1.340
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	4752392	1.645
+TL	a	fem	2	-	Assemble_stiffness	Float inwards	5104	0.003
+TL	a	fem	2	-	Assemble_stiffness	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	3588616	0.975
+TL	a	fem	2	-	Assemble_stiffness	Demand analysis (including Boxity)	957696	0.314
+TL	a	fem	2	-	Assemble_stiffness	Constructed Product Result analysis	333416	0.092
+TL	a	fem	2	-	Assemble_stiffness	Worker Wrapper binds	109784	0.056
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	2828712	1.070
+TL	a	fem	2	-	Assemble_stiffness	Exitification transformation	5096	0.004
+TL	a	fem	2	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1088864	0.328
+TL	a	fem	2	-	Assemble_stiffness	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Assemble_stiffness	Float inwards	5104	0.002
+TL	a	fem	2	-	Assemble_stiffness	Simplifier	3255480	1.020
+TL	a	fem	2	-	Assemble_stiffness	Demand analysis	902776	0.296
+TL	a	fem	2	-	Assemble_stiffness	CoreTidy	460696	0.212
+TL	a	fem	2	-	Assemble_stiffness	LatePlugins	792	0.001
+TL	a	fem	2	-	Assemble_stiffness	CorePrep	339744	0.134
+TL	a	fem	2	-	Assemble_stiffness	CoreToStg	1439064	0.506
+TL	a	fem	2	-	Assemble_stiffness	CodeGen	15024208	6.504
+TL	a	fem	2	-	Assemble_stiffness	WriteIface	1115528	0.102
+TL	a	fem	2	-	Assemble_stiffness	systool:as	78096	0.191
+TL	a	fem	2	-	Basics	Parser	871808	0.257
+TL	a	fem	2	-	Basics	ConsistencyCheck	6488	0.007
+TL	a	fem	2	-	Basics	Renamer/typechecker	24329984	23.765
+TL	a	fem	2	-	Basics	Desugar	1982864	1.932
+TL	a	fem	2	-	Basics	Simplifier	3455152	1.976
+TL	a	fem	2	-	Basics	Specialise	505480	0.140
+TL	a	fem	2	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	400488	0.187
+TL	a	fem	2	-	Basics	Simplifier	1712280	0.483
+TL	a	fem	2	-	Basics	Simplifier	2530448	1.196
+TL	a	fem	2	-	Basics	Simplifier	411928	0.123
+TL	a	fem	2	-	Basics	Float inwards	5104	0.002
+TL	a	fem	2	-	Basics	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Basics	Simplifier	637408	0.214
+TL	a	fem	2	-	Basics	Demand analysis (including Boxity)	207032	0.123
+TL	a	fem	2	-	Basics	Constructed Product Result analysis	67440	0.033
+TL	a	fem	2	-	Basics	Worker Wrapper binds	63376	0.040
+TL	a	fem	2	-	Basics	Simplifier	1602056	0.814
+TL	a	fem	2	-	Basics	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	346952	0.140
+TL	a	fem	2	-	Basics	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Basics	Float inwards	5104	0.001
+TL	a	fem	2	-	Basics	Simplifier	1130144	0.456
+TL	a	fem	2	-	Basics	Demand analysis	216424	0.113
+TL	a	fem	2	-	Basics	CoreTidy	208232	0.125
+TL	a	fem	2	-	Basics	LatePlugins	784	0.001
+TL	a	fem	2	-	Basics	CorePrep	123472	0.079
+TL	a	fem	2	-	Basics	CoreToStg	376568	0.209
+TL	a	fem	2	-	Basics	CodeGen	6355728	3.789
+TL	a	fem	2	-	Basics	WriteIface	1115192	0.099
+TL	a	fem	2	-	Basics	systool:as	79664	0.169
+TL	a	fem	2	-	DB_interface	Parser	1905880	0.920
+TL	a	fem	2	-	DB_interface	ConsistencyCheck	7872	0.008
+TL	a	fem	2	-	DB_interface	Renamer/typechecker	5268096	1.863
+TL	a	fem	2	-	DB_interface	Desugar	1209208	0.447
+TL	a	fem	2	-	DB_interface	Simplifier	7247552	2.658
+TL	a	fem	2	-	DB_interface	Specialise	995904	0.284
+TL	a	fem	2	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2119832	0.545
+TL	a	fem	2	-	DB_interface	Simplifier	9196896	3.253
+TL	a	fem	2	-	DB_interface	Simplifier	5970888	1.823
+TL	a	fem	2	-	DB_interface	Simplifier	2620296	0.618
+TL	a	fem	2	-	DB_interface	Float inwards	5104	0.003
+TL	a	fem	2	-	DB_interface	Called arity analysis	5152	0.002
+TL	a	fem	2	-	DB_interface	Simplifier	6762368	1.946
+TL	a	fem	2	-	DB_interface	Demand analysis (including Boxity)	915408	0.293
+TL	a	fem	2	-	DB_interface	Constructed Product Result analysis	348736	0.095
+TL	a	fem	2	-	DB_interface	Worker Wrapper binds	332496	0.104
+TL	a	fem	2	-	DB_interface	Simplifier	14108520	3.941
+TL	a	fem	2	-	DB_interface	Exitification transformation	5096	0.006
+TL	a	fem	2	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2363256	1.159
+TL	a	fem	2	-	DB_interface	Common sub-expression	5224	0.003
+TL	a	fem	2	-	DB_interface	Float inwards	5104	0.002
+TL	a	fem	2	-	DB_interface	Simplifier	5931528	1.567
+TL	a	fem	2	-	DB_interface	Demand analysis	1332120	0.396
+TL	a	fem	2	-	DB_interface	CoreTidy	1440160	0.874
+TL	a	fem	2	-	DB_interface	LatePlugins	792	0.002
+TL	a	fem	2	-	DB_interface	CorePrep	764632	0.181
+TL	a	fem	2	-	DB_interface	CoreToStg	3164368	0.746
+TL	a	fem	2	-	DB_interface	CodeGen	29157640	13.726
+TL	a	fem	2	-	DB_interface	WriteIface	1115368	0.112
+TL	a	fem	2	-	DB_interface	systool:as	77744	0.219
+TL	a	fem	2	-	Database	Parser	2563224	0.674
+TL	a	fem	2	-	Database	ConsistencyCheck	7456	0.007
+TL	a	fem	2	-	Database	Renamer/typechecker	8954832	3.904
+TL	a	fem	2	-	Database	Desugar	1057496	0.480
+TL	a	fem	2	-	Database	Simplifier	8094424	2.891
+TL	a	fem	2	-	Database	Specialise	858912	0.233
+TL	a	fem	2	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1355368	1.509
+TL	a	fem	2	-	Database	Simplifier	6876904	1.895
+TL	a	fem	2	-	Database	Simplifier	8374784	2.867
+TL	a	fem	2	-	Database	Simplifier	4523936	1.382
+TL	a	fem	2	-	Database	Float inwards	5104	0.003
+TL	a	fem	2	-	Database	Called arity analysis	5152	0.007
+TL	a	fem	2	-	Database	Simplifier	5577488	1.967
+TL	a	fem	2	-	Database	Demand analysis (including Boxity)	710744	0.277
+TL	a	fem	2	-	Database	Constructed Product Result analysis	298208	0.108
+TL	a	fem	2	-	Database	Worker Wrapper binds	151136	0.071
+TL	a	fem	2	-	Database	Simplifier	6144456	2.261
+TL	a	fem	2	-	Database	Exitification transformation	5096	0.004
+TL	a	fem	2	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1340688	0.411
+TL	a	fem	2	-	Database	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Database	Float inwards	5104	0.002
+TL	a	fem	2	-	Database	Simplifier	4255912	1.304
+TL	a	fem	2	-	Database	Demand analysis	721264	0.267
+TL	a	fem	2	-	Database	CoreTidy	600920	0.253
+TL	a	fem	2	-	Database	LatePlugins	792	0.002
+TL	a	fem	2	-	Database	CorePrep	400680	0.145
+TL	a	fem	2	-	Database	CoreToStg	1577096	0.530
+TL	a	fem	2	-	Database	CodeGen	21026592	8.648
+TL	a	fem	2	-	Database	WriteIface	1115264	0.117
+TL	a	fem	2	-	Database	systool:as	77504	0.246
+TL	a	fem	2	-	Degrees	Parser	1845680	0.906
+TL	a	fem	2	-	Degrees	ConsistencyCheck	10592	0.011
+TL	a	fem	2	-	Degrees	Renamer/typechecker	6176912	2.896
+TL	a	fem	2	-	Degrees	Desugar	1143168	0.585
+TL	a	fem	2	-	Degrees	Simplifier	20490656	7.148
+TL	a	fem	2	-	Degrees	Specialise	1122160	0.293
+TL	a	fem	2	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1712104	0.541
+TL	a	fem	2	-	Degrees	Simplifier	14042520	4.696
+TL	a	fem	2	-	Degrees	Simplifier	15019000	4.949
+TL	a	fem	2	-	Degrees	Simplifier	12253496	4.130
+TL	a	fem	2	-	Degrees	Float inwards	5104	0.010
+TL	a	fem	2	-	Degrees	Called arity analysis	5152	0.004
+TL	a	fem	2	-	Degrees	Simplifier	10314200	3.387
+TL	a	fem	2	-	Degrees	Demand analysis (including Boxity)	1374256	0.466
+TL	a	fem	2	-	Degrees	Constructed Product Result analysis	519024	0.154
+TL	a	fem	2	-	Degrees	Worker Wrapper binds	208728	0.076
+TL	a	fem	2	-	Degrees	Simplifier	13496840	4.533
+TL	a	fem	2	-	Degrees	Exitification transformation	5096	0.006
+TL	a	fem	2	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2485672	0.761
+TL	a	fem	2	-	Degrees	Common sub-expression	5224	0.004
+TL	a	fem	2	-	Degrees	Float inwards	5104	0.002
+TL	a	fem	2	-	Degrees	Simplifier	8059184	3.121
+TL	a	fem	2	-	Degrees	Demand analysis	1475168	0.525
+TL	a	fem	2	-	Degrees	CoreTidy	977800	0.453
+TL	a	fem	2	-	Degrees	LatePlugins	792	0.002
+TL	a	fem	2	-	Degrees	CorePrep	864496	0.286
+TL	a	fem	2	-	Degrees	CoreToStg	3223808	0.991
+TL	a	fem	2	-	Degrees	CodeGen	35973016	14.546
+TL	a	fem	2	-	Degrees	WriteIface	1115216	0.104
+TL	a	fem	2	-	Degrees	systool:as	77432	0.224
+TL	a	fem	2	-	Displacement	Parser	1053880	0.728
+TL	a	fem	2	-	Displacement	ConsistencyCheck	18544	0.014
+TL	a	fem	2	-	Displacement	Renamer/typechecker	3237312	1.782
+TL	a	fem	2	-	Displacement	Desugar	665688	0.952
+TL	a	fem	2	-	Displacement	Simplifier	2168512	0.824
+TL	a	fem	2	-	Displacement	Specialise	297176	0.104
+TL	a	fem	2	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	342584	0.155
+TL	a	fem	2	-	Displacement	Simplifier	3833832	1.264
+TL	a	fem	2	-	Displacement	Simplifier	2194392	0.667
+TL	a	fem	2	-	Displacement	Simplifier	3826472	1.452
+TL	a	fem	2	-	Displacement	Float inwards	5104	0.003
+TL	a	fem	2	-	Displacement	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Displacement	Simplifier	1461352	0.472
+TL	a	fem	2	-	Displacement	Demand analysis (including Boxity)	418768	0.190
+TL	a	fem	2	-	Displacement	Constructed Product Result analysis	141800	0.054
+TL	a	fem	2	-	Displacement	Worker Wrapper binds	91384	0.055
+TL	a	fem	2	-	Displacement	Simplifier	2602248	0.820
+TL	a	fem	2	-	Displacement	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	799592	0.263
+TL	a	fem	2	-	Displacement	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Displacement	Float inwards	5104	0.002
+TL	a	fem	2	-	Displacement	Simplifier	1828056	0.986
+TL	a	fem	2	-	Displacement	Demand analysis	482344	0.199
+TL	a	fem	2	-	Displacement	CoreTidy	462664	0.192
+TL	a	fem	2	-	Displacement	LatePlugins	792	0.002
+TL	a	fem	2	-	Displacement	CorePrep	315288	0.116
+TL	a	fem	2	-	Displacement	CoreToStg	1256032	0.434
+TL	a	fem	2	-	Displacement	CodeGen	13331128	5.886
+TL	a	fem	2	-	Displacement	WriteIface	1115376	0.096
+TL	a	fem	2	-	Displacement	systool:as	77744	0.180
+TL	a	fem	2	-	Elemforce	Parser	992776	0.343
+TL	a	fem	2	-	Elemforce	ConsistencyCheck	11008	0.009
+TL	a	fem	2	-	Elemforce	Renamer/typechecker	2572320	1.740
+TL	a	fem	2	-	Elemforce	Desugar	678960	0.319
+TL	a	fem	2	-	Elemforce	Simplifier	1829192	0.627
+TL	a	fem	2	-	Elemforce	Specialise	147128	0.057
+TL	a	fem	2	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	329480	0.125
+TL	a	fem	2	-	Elemforce	Simplifier	2871952	0.960
+TL	a	fem	2	-	Elemforce	Simplifier	566792	0.144
+TL	a	fem	2	-	Elemforce	Simplifier	566792	0.133
+TL	a	fem	2	-	Elemforce	Float inwards	5104	0.003
+TL	a	fem	2	-	Elemforce	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Elemforce	Simplifier	1459576	0.800
+TL	a	fem	2	-	Elemforce	Demand analysis (including Boxity)	216920	0.123
+TL	a	fem	2	-	Elemforce	Constructed Product Result analysis	70864	0.029
+TL	a	fem	2	-	Elemforce	Worker Wrapper binds	74936	0.047
+TL	a	fem	2	-	Elemforce	Simplifier	1338912	0.426
+TL	a	fem	2	-	Elemforce	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	450200	0.147
+TL	a	fem	2	-	Elemforce	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Elemforce	Float inwards	5104	0.001
+TL	a	fem	2	-	Elemforce	Simplifier	1053592	0.359
+TL	a	fem	2	-	Elemforce	Demand analysis	254344	0.110
+TL	a	fem	2	-	Elemforce	CoreTidy	358128	0.160
+TL	a	fem	2	-	Elemforce	LatePlugins	792	0.001
+TL	a	fem	2	-	Elemforce	CorePrep	216520	0.087
+TL	a	fem	2	-	Elemforce	CoreToStg	693440	0.258
+TL	a	fem	2	-	Elemforce	CodeGen	7145848	3.299
+TL	a	fem	2	-	Elemforce	WriteIface	1115288	0.099
+TL	a	fem	2	-	Elemforce	systool:as	77560	0.137
+TL	a	fem	2	-	Elemstif	Parser	1517416	0.716
+TL	a	fem	2	-	Elemstif	ConsistencyCheck	11008	0.010
+TL	a	fem	2	-	Elemstif	Renamer/typechecker	4426424	1.645
+TL	a	fem	2	-	Elemstif	Desugar	818504	0.383
+TL	a	fem	2	-	Elemstif	Simplifier	2168400	0.666
+TL	a	fem	2	-	Elemstif	Specialise	297736	0.076
+TL	a	fem	2	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	775640	0.206
+TL	a	fem	2	-	Elemstif	Simplifier	3698784	0.953
+TL	a	fem	2	-	Elemstif	Simplifier	7752688	1.629
+TL	a	fem	2	-	Elemstif	Simplifier	2601344	0.996
+TL	a	fem	2	-	Elemstif	Float inwards	5104	0.003
+TL	a	fem	2	-	Elemstif	Called arity analysis	5152	0.004
+TL	a	fem	2	-	Elemstif	Simplifier	3214584	0.681
+TL	a	fem	2	-	Elemstif	Demand analysis (including Boxity)	387672	0.154
+TL	a	fem	2	-	Elemstif	Constructed Product Result analysis	180184	0.061
+TL	a	fem	2	-	Elemstif	Worker Wrapper binds	96616	0.052
+TL	a	fem	2	-	Elemstif	Simplifier	2759040	0.664
+TL	a	fem	2	-	Elemstif	Exitification transformation	5096	0.005
+TL	a	fem	2	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873384	0.217
+TL	a	fem	2	-	Elemstif	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Elemstif	Float inwards	5104	0.005
+TL	a	fem	2	-	Elemstif	Simplifier	2324000	0.582
+TL	a	fem	2	-	Elemstif	Demand analysis	415888	0.140
+TL	a	fem	2	-	Elemstif	CoreTidy	425528	0.150
+TL	a	fem	2	-	Elemstif	LatePlugins	792	0.002
+TL	a	fem	2	-	Elemstif	CorePrep	292544	0.084
+TL	a	fem	2	-	Elemstif	CoreToStg	1491736	0.379
+TL	a	fem	2	-	Elemstif	CodeGen	22319056	7.221
+TL	a	fem	2	-	Elemstif	WriteIface	1115256	0.100
+TL	a	fem	2	-	Elemstif	systool:as	77496	0.211
+TL	a	fem	2	-	Main	Parser	669944	0.528
+TL	a	fem	2	-	Main	ConsistencyCheck	17296	0.017
+TL	a	fem	2	-	Main	Renamer/typechecker	6544744	3.143
+TL	a	fem	2	-	Main	Desugar	445472	0.341
+TL	a	fem	2	-	Main	Simplifier	23441728	15.574
+TL	a	fem	2	-	Main	Specialise	209344	0.089
+TL	a	fem	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	452112	0.203
+TL	a	fem	2	-	Main	Simplifier	6044888	3.024
+TL	a	fem	2	-	Main	Simplifier	2546256	1.202
+TL	a	fem	2	-	Main	Simplifier	2807792	1.098
+TL	a	fem	2	-	Main	Float inwards	5104	0.004
+TL	a	fem	2	-	Main	Called arity analysis	5152	0.003
+TL	a	fem	2	-	Main	Simplifier	2442776	0.848
+TL	a	fem	2	-	Main	Demand analysis (including Boxity)	1429112	0.750
+TL	a	fem	2	-	Main	Constructed Product Result analysis	209784	0.078
+TL	a	fem	2	-	Main	Worker Wrapper binds	82520	0.038
+TL	a	fem	2	-	Main	Simplifier	2205112	0.822
+TL	a	fem	2	-	Main	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	919752	0.656
+TL	a	fem	2	-	Main	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Main	Float inwards	5104	0.002
+TL	a	fem	2	-	Main	Simplifier	2621576	0.938
+TL	a	fem	2	-	Main	Demand analysis	617024	0.254
+TL	a	fem	2	-	Main	CoreTidy	415624	0.177
+TL	a	fem	2	-	Main	LatePlugins	792	0.001
+TL	a	fem	2	-	Main	CorePrep	302176	0.125
+TL	a	fem	2	-	Main	CoreToStg	1229832	0.487
+TL	a	fem	2	-	Main	CodeGen	14925344	6.533
+TL	a	fem	2	-	Main	WriteIface	1115152	0.097
+TL	a	fem	2	-	Main	systool:as	77248	0.188
+TL	a	fem	2	-	Matrix	Parser	3216256	1.352
+TL	a	fem	2	-	Matrix	ConsistencyCheck	9416	0.010
+TL	a	fem	2	-	Matrix	Renamer/typechecker	6526408	3.788
+TL	a	fem	2	-	Matrix	Desugar	1482712	0.584
+TL	a	fem	2	-	Matrix	Simplifier	11097512	4.048
+TL	a	fem	2	-	Matrix	Specialise	1014544	0.238
+TL	a	fem	2	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1863016	0.532
+TL	a	fem	2	-	Matrix	Simplifier	11235936	3.493
+TL	a	fem	2	-	Matrix	Simplifier	6486080	1.784
+TL	a	fem	2	-	Matrix	Simplifier	8369160	2.690
+TL	a	fem	2	-	Matrix	Float inwards	5104	0.004
+TL	a	fem	2	-	Matrix	Called arity analysis	5152	0.003
+TL	a	fem	2	-	Matrix	Simplifier	12243984	3.618
+TL	a	fem	2	-	Matrix	Demand analysis (including Boxity)	1405896	0.490
+TL	a	fem	2	-	Matrix	Constructed Product Result analysis	378152	0.131
+TL	a	fem	2	-	Matrix	Worker Wrapper binds	373280	0.138
+TL	a	fem	2	-	Matrix	Simplifier	22398432	6.367
+TL	a	fem	2	-	Matrix	Exitification transformation	5096	0.007
+TL	a	fem	2	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4212352	1.959
+TL	a	fem	2	-	Matrix	Common sub-expression	5224	0.005
+TL	a	fem	2	-	Matrix	Float inwards	5104	0.002
+TL	a	fem	2	-	Matrix	Simplifier	8499288	2.254
+TL	a	fem	2	-	Matrix	Demand analysis	2502720	0.791
+TL	a	fem	2	-	Matrix	CoreTidy	3044168	1.438
+TL	a	fem	2	-	Matrix	LatePlugins	792	0.002
+TL	a	fem	2	-	Matrix	CorePrep	1432024	0.360
+TL	a	fem	2	-	Matrix	CoreToStg	5105488	1.309
+TL	a	fem	2	-	Matrix	CodeGen	68176128	27.236
+TL	a	fem	2	-	Matrix	WriteIface	1115200	0.120
+TL	a	fem	2	-	Matrix	systool:as	77360	0.225
+TL	a	fem	2	-	NofibUtils	systool:hs-cpp	137688	0.274
+TL	a	fem	2	-	NofibUtils	Parser	1034368	0.735
+TL	a	fem	2	-	NofibUtils	ConsistencyCheck	8584	0.007
+TL	a	fem	2	-	NofibUtils	Renamer/typechecker	1325488	1.212
+TL	a	fem	2	-	NofibUtils	Desugar	216464	0.671
+TL	a	fem	2	-	NofibUtils	Simplifier	1434104	0.647
+TL	a	fem	2	-	NofibUtils	Specialise	89328	0.044
+TL	a	fem	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.057
+TL	a	fem	2	-	NofibUtils	Simplifier	287040	0.104
+TL	a	fem	2	-	NofibUtils	Simplifier	281696	0.073
+TL	a	fem	2	-	NofibUtils	Simplifier	833320	0.260
+TL	a	fem	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	fem	2	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fem	2	-	NofibUtils	Simplifier	305160	0.128
+TL	a	fem	2	-	NofibUtils	Demand analysis (including Boxity)	90760	0.087
+TL	a	fem	2	-	NofibUtils	Constructed Product Result analysis	26448	0.021
+TL	a	fem	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	fem	2	-	NofibUtils	Simplifier	556456	0.229
+TL	a	fem	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fem	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73800	0.051
+TL	a	fem	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	fem	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	fem	2	-	NofibUtils	Simplifier	274008	0.135
+TL	a	fem	2	-	NofibUtils	Demand analysis	83344	0.055
+TL	a	fem	2	-	NofibUtils	CoreTidy	64456	0.058
+TL	a	fem	2	-	NofibUtils	LatePlugins	792	0.001
+TL	a	fem	2	-	NofibUtils	CorePrep	38656	0.046
+TL	a	fem	2	-	NofibUtils	CoreToStg	126128	0.119
+TL	a	fem	2	-	NofibUtils	CodeGen	2020928	1.344
+TL	a	fem	2	-	NofibUtils	WriteIface	1115304	0.074
+TL	a	fem	2	-	NofibUtils	systool:as	77608	0.157
+TL	a	fem	2	-	Pre_assemble	Parser	1003032	0.677
+TL	a	fem	2	-	Pre_assemble	ConsistencyCheck	11008	0.021
+TL	a	fem	2	-	Pre_assemble	Renamer/typechecker	2672080	1.710
+TL	a	fem	2	-	Pre_assemble	Desugar	519320	0.314
+TL	a	fem	2	-	Pre_assemble	Simplifier	3996512	1.484
+TL	a	fem	2	-	Pre_assemble	Specialise	604864	0.661
+TL	a	fem	2	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	502344	0.227
+TL	a	fem	2	-	Pre_assemble	Simplifier	5064552	1.664
+TL	a	fem	2	-	Pre_assemble	Simplifier	3717240	1.220
+TL	a	fem	2	-	Pre_assemble	Simplifier	3412312	1.529
+TL	a	fem	2	-	Pre_assemble	Float inwards	5104	0.003
+TL	a	fem	2	-	Pre_assemble	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Pre_assemble	Simplifier	2685376	0.858
+TL	a	fem	2	-	Pre_assemble	Demand analysis (including Boxity)	693224	0.276
+TL	a	fem	2	-	Pre_assemble	Constructed Product Result analysis	258424	0.077
+TL	a	fem	2	-	Pre_assemble	Worker Wrapper binds	65560	0.040
+TL	a	fem	2	-	Pre_assemble	Simplifier	2318000	0.796
+TL	a	fem	2	-	Pre_assemble	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	759328	0.264
+TL	a	fem	2	-	Pre_assemble	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Pre_assemble	Float inwards	5104	0.002
+TL	a	fem	2	-	Pre_assemble	Simplifier	3057344	1.353
+TL	a	fem	2	-	Pre_assemble	Demand analysis	747448	0.275
+TL	a	fem	2	-	Pre_assemble	CoreTidy	445096	0.201
+TL	a	fem	2	-	Pre_assemble	LatePlugins	792	0.001
+TL	a	fem	2	-	Pre_assemble	CorePrep	317232	0.134
+TL	a	fem	2	-	Pre_assemble	CoreToStg	1360672	0.479
+TL	a	fem	2	-	Pre_assemble	CodeGen	14775272	6.329
+TL	a	fem	2	-	Pre_assemble	WriteIface	1115376	0.097
+TL	a	fem	2	-	Pre_assemble	systool:as	77744	0.215
+TL	a	fem	2	-	PrintSource	Parser	1837776	1.225
+TL	a	fem	2	-	PrintSource	ConsistencyCheck	9832	0.019
+TL	a	fem	2	-	PrintSource	Renamer/typechecker	6369192	2.764
+TL	a	fem	2	-	PrintSource	Desugar	771088	0.346
+TL	a	fem	2	-	PrintSource	Simplifier	38920056	9.024
+TL	a	fem	2	-	PrintSource	Specialise	1058592	0.254
+TL	a	fem	2	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	980424	0.239
+TL	a	fem	2	-	PrintSource	Simplifier	15834304	4.598
+TL	a	fem	2	-	PrintSource	Simplifier	21570456	5.547
+TL	a	fem	2	-	PrintSource	Simplifier	6589720	1.660
+TL	a	fem	2	-	PrintSource	Float inwards	5104	0.004
+TL	a	fem	2	-	PrintSource	Called arity analysis	5152	0.003
+TL	a	fem	2	-	PrintSource	Simplifier	3253624	1.096
+TL	a	fem	2	-	PrintSource	Demand analysis (including Boxity)	843872	0.289
+TL	a	fem	2	-	PrintSource	Constructed Product Result analysis	279760	0.069
+TL	a	fem	2	-	PrintSource	Worker Wrapper binds	90048	0.036
+TL	a	fem	2	-	PrintSource	Simplifier	2167672	0.581
+TL	a	fem	2	-	PrintSource	Exitification transformation	5096	0.003
+TL	a	fem	2	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1526800	0.412
+TL	a	fem	2	-	PrintSource	Common sub-expression	5224	0.003
+TL	a	fem	2	-	PrintSource	Float inwards	5104	0.002
+TL	a	fem	2	-	PrintSource	Simplifier	3497872	1.392
+TL	a	fem	2	-	PrintSource	Demand analysis	853560	0.270
+TL	a	fem	2	-	PrintSource	CoreTidy	671272	0.240
+TL	a	fem	2	-	PrintSource	LatePlugins	792	0.001
+TL	a	fem	2	-	PrintSource	CorePrep	718576	0.210
+TL	a	fem	2	-	PrintSource	CoreToStg	2361760	1.263
+TL	a	fem	2	-	PrintSource	CodeGen	32138248	12.034
+TL	a	fem	2	-	PrintSource	WriteIface	1115328	0.094
+TL	a	fem	2	-	PrintSource	systool:as	77680	0.205
+TL	a	fem	2	-	Printuvwforce	Parser	1137848	0.345
+TL	a	fem	2	-	Printuvwforce	ConsistencyCheck	12264	0.010
+TL	a	fem	2	-	Printuvwforce	Renamer/typechecker	2849776	1.483
+TL	a	fem	2	-	Printuvwforce	Desugar	497360	0.295
+TL	a	fem	2	-	Printuvwforce	Simplifier	12319024	3.304
+TL	a	fem	2	-	Printuvwforce	Specialise	508024	0.140
+TL	a	fem	2	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	485648	0.166
+TL	a	fem	2	-	Printuvwforce	Simplifier	5487152	1.527
+TL	a	fem	2	-	Printuvwforce	Simplifier	4734808	1.403
+TL	a	fem	2	-	Printuvwforce	Simplifier	2835568	0.766
+TL	a	fem	2	-	Printuvwforce	Float inwards	5104	0.003
+TL	a	fem	2	-	Printuvwforce	Called arity analysis	5152	0.002
+TL	a	fem	2	-	Printuvwforce	Simplifier	1475920	0.492
+TL	a	fem	2	-	Printuvwforce	Demand analysis (including Boxity)	486664	0.211
+TL	a	fem	2	-	Printuvwforce	Constructed Product Result analysis	155968	0.051
+TL	a	fem	2	-	Printuvwforce	Worker Wrapper binds	51648	0.030
+TL	a	fem	2	-	Printuvwforce	Simplifier	929176	0.298
+TL	a	fem	2	-	Printuvwforce	Exitification transformation	5096	0.003
+TL	a	fem	2	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	720376	0.243
+TL	a	fem	2	-	Printuvwforce	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Printuvwforce	Float inwards	5104	0.002
+TL	a	fem	2	-	Printuvwforce	Simplifier	1653640	0.938
+TL	a	fem	2	-	Printuvwforce	Demand analysis	518240	0.205
+TL	a	fem	2	-	Printuvwforce	CoreTidy	380216	0.181
+TL	a	fem	2	-	Printuvwforce	LatePlugins	792	0.001
+TL	a	fem	2	-	Printuvwforce	CorePrep	345432	0.128
+TL	a	fem	2	-	Printuvwforce	CoreToStg	1192256	0.404
+TL	a	fem	2	-	Printuvwforce	CodeGen	13854536	5.866
+TL	a	fem	2	-	Printuvwforce	WriteIface	1115392	0.096
+TL	a	fem	2	-	Printuvwforce	systool:as	77800	0.161
+TL	a	fem	2	-	VBlldecomp	Parser	1801120	0.600
+TL	a	fem	2	-	VBlldecomp	ConsistencyCheck	9832	0.009
+TL	a	fem	2	-	VBlldecomp	Renamer/typechecker	4463848	2.755
+TL	a	fem	2	-	VBlldecomp	Desugar	712000	0.372
+TL	a	fem	2	-	VBlldecomp	Simplifier	6322672	2.512
+TL	a	fem	2	-	VBlldecomp	Specialise	1093752	0.318
+TL	a	fem	2	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1444440	0.729
+TL	a	fem	2	-	VBlldecomp	Simplifier	24696568	8.771
+TL	a	fem	2	-	VBlldecomp	Simplifier	9740776	3.340
+TL	a	fem	2	-	VBlldecomp	Simplifier	15341096	5.555
+TL	a	fem	2	-	VBlldecomp	Float inwards	5104	0.004
+TL	a	fem	2	-	VBlldecomp	Called arity analysis	5152	0.003
+TL	a	fem	2	-	VBlldecomp	Simplifier	12641464	4.297
+TL	a	fem	2	-	VBlldecomp	Demand analysis (including Boxity)	4794968	1.500
+TL	a	fem	2	-	VBlldecomp	Constructed Product Result analysis	1474656	0.281
+TL	a	fem	2	-	VBlldecomp	Worker Wrapper binds	245264	0.075
+TL	a	fem	2	-	VBlldecomp	Simplifier	15688072	23.957
+TL	a	fem	2	-	VBlldecomp	Exitification transformation	5096	0.007
+TL	a	fem	2	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5201504	1.308
+TL	a	fem	2	-	VBlldecomp	Common sub-expression	5224	0.004
+TL	a	fem	2	-	VBlldecomp	Float inwards	5104	0.002
+TL	a	fem	2	-	VBlldecomp	Simplifier	18397432	6.302
+TL	a	fem	2	-	VBlldecomp	Demand analysis	5094752	1.310
+TL	a	fem	2	-	VBlldecomp	CoreTidy	1864344	0.532
+TL	a	fem	2	-	VBlldecomp	LatePlugins	792	0.002
+TL	a	fem	2	-	VBlldecomp	CorePrep	1178760	0.293
+TL	a	fem	2	-	VBlldecomp	CoreToStg	6564824	3.508
+TL	a	fem	2	-	VBlldecomp	CodeGen	48948712	17.353
+TL	a	fem	2	-	VBlldecomp	WriteIface	1115304	0.104
+TL	a	fem	2	-	VBlldecomp	systool:as	77616	0.243
+TL	a	fem	2	-	VBmatrix	Parser	2968368	1.195
+TL	a	fem	2	-	VBmatrix	ConsistencyCheck	8288	0.008
+TL	a	fem	2	-	VBmatrix	Renamer/typechecker	6735824	3.943
+TL	a	fem	2	-	VBmatrix	Desugar	1543648	0.642
+TL	a	fem	2	-	VBmatrix	Simplifier	12004056	3.712
+TL	a	fem	2	-	VBmatrix	Specialise	1179664	0.276
+TL	a	fem	2	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1500592	0.442
+TL	a	fem	2	-	VBmatrix	Simplifier	18039112	6.393
+TL	a	fem	2	-	VBmatrix	Simplifier	12379584	4.274
+TL	a	fem	2	-	VBmatrix	Simplifier	10065920	3.195
+TL	a	fem	2	-	VBmatrix	Float inwards	5104	0.004
+TL	a	fem	2	-	VBmatrix	Called arity analysis	5152	0.003
+TL	a	fem	2	-	VBmatrix	Simplifier	8386576	2.864
+TL	a	fem	2	-	VBmatrix	Demand analysis (including Boxity)	1640312	0.518
+TL	a	fem	2	-	VBmatrix	Constructed Product Result analysis	557288	0.411
+TL	a	fem	2	-	VBmatrix	Worker Wrapper binds	383688	0.126
+TL	a	fem	2	-	VBmatrix	Simplifier	14737568	5.305
+TL	a	fem	2	-	VBmatrix	Exitification transformation	5096	0.006
+TL	a	fem	2	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2881664	1.221
+TL	a	fem	2	-	VBmatrix	Common sub-expression	5224	0.004
+TL	a	fem	2	-	VBmatrix	Float inwards	5104	0.002
+TL	a	fem	2	-	VBmatrix	Simplifier	6443608	2.785
+TL	a	fem	2	-	VBmatrix	Demand analysis	1967704	0.619
+TL	a	fem	2	-	VBmatrix	CoreTidy	1974080	0.694
+TL	a	fem	2	-	VBmatrix	LatePlugins	792	0.002
+TL	a	fem	2	-	VBmatrix	CorePrep	988672	0.274
+TL	a	fem	2	-	VBmatrix	CoreToStg	3857904	2.049
+TL	a	fem	2	-	VBmatrix	CodeGen	42918192	17.671
+TL	a	fem	2	-	VBmatrix	WriteIface	1115272	0.265
+TL	a	fem	2	-	VBmatrix	systool:as	77504	0.206
+TL	a	fem	2	-	Vector	Parser	2035080	0.670
+TL	a	fem	2	-	Vector	ConsistencyCheck	7872	0.008
+TL	a	fem	2	-	Vector	Renamer/typechecker	3263688	2.681
+TL	a	fem	2	-	Vector	Desugar	497792	0.406
+TL	a	fem	2	-	Vector	Simplifier	9688928	4.335
+TL	a	fem	2	-	Vector	Specialise	991040	0.655
+TL	a	fem	2	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1929416	0.592
+TL	a	fem	2	-	Vector	Simplifier	7197448	2.597
+TL	a	fem	2	-	Vector	Simplifier	9371808	2.941
+TL	a	fem	2	-	Vector	Simplifier	7714296	2.547
+TL	a	fem	2	-	Vector	Float inwards	5104	0.003
+TL	a	fem	2	-	Vector	Called arity analysis	5152	0.003
+TL	a	fem	2	-	Vector	Simplifier	8934872	4.006
+TL	a	fem	2	-	Vector	Demand analysis (including Boxity)	1372336	0.636
+TL	a	fem	2	-	Vector	Constructed Product Result analysis	436024	0.134
+TL	a	fem	2	-	Vector	Worker Wrapper binds	330808	0.129
+TL	a	fem	2	-	Vector	Simplifier	8167424	3.406
+TL	a	fem	2	-	Vector	Exitification transformation	5096	0.004
+TL	a	fem	2	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3186440	1.257
+TL	a	fem	2	-	Vector	Common sub-expression	5224	0.003
+TL	a	fem	2	-	Vector	Float inwards	5104	0.002
+TL	a	fem	2	-	Vector	Simplifier	7964280	2.954
+TL	a	fem	2	-	Vector	Demand analysis	1732392	0.707
+TL	a	fem	2	-	Vector	CoreTidy	1620952	0.935
+TL	a	fem	2	-	Vector	LatePlugins	792	0.003
+TL	a	fem	2	-	Vector	CorePrep	692896	0.262
+TL	a	fem	2	-	Vector	CoreToStg	2779512	0.992
+TL	a	fem	2	-	Vector	CodeGen	30938520	13.329
+TL	a	fem	2	-	Vector	WriteIface	1115192	0.131
+TL	a	fem	2	-	Vector	systool:as	77360	0.157
+TL	a	fem	2	-	non-module	initializing unit database	2381160	0.215
+TL	a	fem	2	-	non-module	Chasing dependencies	17237496	16.148
+TL	a	fem	2	-	non-module	systool:cc	145224	0.285
+TL	a	fem	2	-	non-module	systool:cc	121896	0.129
+TL	a	fem	2	-	non-module	systool:linker	455008	0.647
+TT	a	fem	2	cpp	1	0.004	0.002	0.002
+TT	a	fem	2	as	18	0.069	0.038	0.024
+TT	a	fem	2	link-cc	2	0.028	0.025	0.002
+TT	a	fem	2	ld	1	0.247	0.186	0.059
+TB	a	fem	3	1.14	0.99	0.14	201436
+TL	a	fem	3	-	Assemble_loadvec	Parser	704344	0.347
+TL	a	fem	3	-	Assemble_loadvec	ConsistencyCheck	11008	0.010
+TL	a	fem	3	-	Assemble_loadvec	Renamer/typechecker	1941000	1.445
+TL	a	fem	3	-	Assemble_loadvec	Desugar	506496	0.349
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	1688504	0.997
+TL	a	fem	3	-	Assemble_loadvec	Specialise	214688	0.089
+TL	a	fem	3	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	200128	0.112
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	1856584	0.674
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	1167296	0.378
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	963480	0.318
+TL	a	fem	3	-	Assemble_loadvec	Float inwards	5104	0.003
+TL	a	fem	3	-	Assemble_loadvec	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	733696	0.297
+TL	a	fem	3	-	Assemble_loadvec	Demand analysis (including Boxity)	242872	0.149
+TL	a	fem	3	-	Assemble_loadvec	Constructed Product Result analysis	80728	0.045
+TL	a	fem	3	-	Assemble_loadvec	Worker Wrapper binds	60232	0.048
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	1191072	0.465
+TL	a	fem	3	-	Assemble_loadvec	Exitification transformation	5096	0.004
+TL	a	fem	3	-	Assemble_loadvec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	397088	0.160
+TL	a	fem	3	-	Assemble_loadvec	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Assemble_loadvec	Float inwards	5104	0.002
+TL	a	fem	3	-	Assemble_loadvec	Simplifier	937880	0.381
+TL	a	fem	3	-	Assemble_loadvec	Demand analysis	285200	0.138
+TL	a	fem	3	-	Assemble_loadvec	CoreTidy	351336	0.176
+TL	a	fem	3	-	Assemble_loadvec	LatePlugins	792	0.001
+TL	a	fem	3	-	Assemble_loadvec	CorePrep	179920	0.087
+TL	a	fem	3	-	Assemble_loadvec	CoreToStg	654768	0.287
+TL	a	fem	3	-	Assemble_loadvec	CodeGen	6800096	3.189
+TL	a	fem	3	-	Assemble_loadvec	WriteIface	1115488	0.103
+TL	a	fem	3	-	Assemble_loadvec	systool:as	77984	0.146
+TL	a	fem	3	-	Assemble_stiffness	Parser	1089264	0.421
+TL	a	fem	3	-	Assemble_stiffness	ConsistencyCheck	16032	0.013
+TL	a	fem	3	-	Assemble_stiffness	Renamer/typechecker	3216704	1.912
+TL	a	fem	3	-	Assemble_stiffness	Desugar	752088	0.446
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	5635888	1.873
+TL	a	fem	3	-	Assemble_stiffness	Specialise	652128	0.177
+TL	a	fem	3	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	888608	0.285
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	5943872	2.259
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	5083944	1.338
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	4752392	1.594
+TL	a	fem	3	-	Assemble_stiffness	Float inwards	5104	0.003
+TL	a	fem	3	-	Assemble_stiffness	Called arity analysis	5152	0.002
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	3588616	0.978
+TL	a	fem	3	-	Assemble_stiffness	Demand analysis (including Boxity)	957696	0.320
+TL	a	fem	3	-	Assemble_stiffness	Constructed Product Result analysis	333416	0.092
+TL	a	fem	3	-	Assemble_stiffness	Worker Wrapper binds	109784	0.057
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	2828712	1.204
+TL	a	fem	3	-	Assemble_stiffness	Exitification transformation	5096	0.004
+TL	a	fem	3	-	Assemble_stiffness	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1088864	0.349
+TL	a	fem	3	-	Assemble_stiffness	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Assemble_stiffness	Float inwards	5104	0.002
+TL	a	fem	3	-	Assemble_stiffness	Simplifier	3255480	1.090
+TL	a	fem	3	-	Assemble_stiffness	Demand analysis	902776	0.319
+TL	a	fem	3	-	Assemble_stiffness	CoreTidy	460696	0.216
+TL	a	fem	3	-	Assemble_stiffness	LatePlugins	792	0.002
+TL	a	fem	3	-	Assemble_stiffness	CorePrep	339744	0.139
+TL	a	fem	3	-	Assemble_stiffness	CoreToStg	1439064	0.514
+TL	a	fem	3	-	Assemble_stiffness	CodeGen	15024208	6.194
+TL	a	fem	3	-	Assemble_stiffness	WriteIface	1115528	0.098
+TL	a	fem	3	-	Assemble_stiffness	systool:as	78096	0.163
+TL	a	fem	3	-	Basics	Parser	871808	0.264
+TL	a	fem	3	-	Basics	ConsistencyCheck	6488	0.007
+TL	a	fem	3	-	Basics	Renamer/typechecker	24327864	23.866
+TL	a	fem	3	-	Basics	Desugar	1982864	1.960
+TL	a	fem	3	-	Basics	Simplifier	3455152	1.976
+TL	a	fem	3	-	Basics	Specialise	505480	0.133
+TL	a	fem	3	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	400488	0.186
+TL	a	fem	3	-	Basics	Simplifier	1712280	0.485
+TL	a	fem	3	-	Basics	Simplifier	2530448	1.241
+TL	a	fem	3	-	Basics	Simplifier	411928	0.123
+TL	a	fem	3	-	Basics	Float inwards	5104	0.002
+TL	a	fem	3	-	Basics	Called arity analysis	5152	0.002
+TL	a	fem	3	-	Basics	Simplifier	637408	0.220
+TL	a	fem	3	-	Basics	Demand analysis (including Boxity)	207032	0.122
+TL	a	fem	3	-	Basics	Constructed Product Result analysis	67440	0.033
+TL	a	fem	3	-	Basics	Worker Wrapper binds	63376	0.039
+TL	a	fem	3	-	Basics	Simplifier	1602056	0.822
+TL	a	fem	3	-	Basics	Exitification transformation	5096	0.004
+TL	a	fem	3	-	Basics	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	346952	0.138
+TL	a	fem	3	-	Basics	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Basics	Float inwards	5104	0.003
+TL	a	fem	3	-	Basics	Simplifier	1130144	0.457
+TL	a	fem	3	-	Basics	Demand analysis	216424	0.114
+TL	a	fem	3	-	Basics	CoreTidy	208232	0.131
+TL	a	fem	3	-	Basics	LatePlugins	784	0.002
+TL	a	fem	3	-	Basics	CorePrep	123472	0.081
+TL	a	fem	3	-	Basics	CoreToStg	376568	0.207
+TL	a	fem	3	-	Basics	CodeGen	6355728	19.867
+TL	a	fem	3	-	Basics	WriteIface	1115192	0.124
+TL	a	fem	3	-	Basics	systool:as	79664	0.198
+TL	a	fem	3	-	DB_interface	Parser	1905880	0.795
+TL	a	fem	3	-	DB_interface	ConsistencyCheck	7872	0.008
+TL	a	fem	3	-	DB_interface	Renamer/typechecker	5268064	2.371
+TL	a	fem	3	-	DB_interface	Desugar	1209208	0.449
+TL	a	fem	3	-	DB_interface	Simplifier	7247552	2.591
+TL	a	fem	3	-	DB_interface	Specialise	995904	0.273
+TL	a	fem	3	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2119832	0.540
+TL	a	fem	3	-	DB_interface	Simplifier	9196896	3.179
+TL	a	fem	3	-	DB_interface	Simplifier	5970888	1.848
+TL	a	fem	3	-	DB_interface	Simplifier	2620296	0.609
+TL	a	fem	3	-	DB_interface	Float inwards	5104	0.003
+TL	a	fem	3	-	DB_interface	Called arity analysis	5152	0.002
+TL	a	fem	3	-	DB_interface	Simplifier	6762368	1.957
+TL	a	fem	3	-	DB_interface	Demand analysis (including Boxity)	915408	0.289
+TL	a	fem	3	-	DB_interface	Constructed Product Result analysis	348736	0.097
+TL	a	fem	3	-	DB_interface	Worker Wrapper binds	332496	0.104
+TL	a	fem	3	-	DB_interface	Simplifier	14108520	4.386
+TL	a	fem	3	-	DB_interface	Exitification transformation	5096	0.005
+TL	a	fem	3	-	DB_interface	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2363256	0.590
+TL	a	fem	3	-	DB_interface	Common sub-expression	5224	0.003
+TL	a	fem	3	-	DB_interface	Float inwards	5104	0.002
+TL	a	fem	3	-	DB_interface	Simplifier	5931528	2.230
+TL	a	fem	3	-	DB_interface	Demand analysis	1332120	0.402
+TL	a	fem	3	-	DB_interface	CoreTidy	1440160	0.420
+TL	a	fem	3	-	DB_interface	LatePlugins	792	0.002
+TL	a	fem	3	-	DB_interface	CorePrep	764632	0.182
+TL	a	fem	3	-	DB_interface	CoreToStg	3164368	1.765
+TL	a	fem	3	-	DB_interface	CodeGen	29157640	12.897
+TL	a	fem	3	-	DB_interface	WriteIface	1115368	0.104
+TL	a	fem	3	-	DB_interface	systool:as	77744	0.206
+TL	a	fem	3	-	Database	Parser	2563224	0.816
+TL	a	fem	3	-	Database	ConsistencyCheck	7456	0.008
+TL	a	fem	3	-	Database	Renamer/typechecker	8956648	6.233
+TL	a	fem	3	-	Database	Desugar	1057496	0.473
+TL	a	fem	3	-	Database	Simplifier	8094424	4.061
+TL	a	fem	3	-	Database	Specialise	858912	0.237
+TL	a	fem	3	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1355368	0.433
+TL	a	fem	3	-	Database	Simplifier	6876904	2.303
+TL	a	fem	3	-	Database	Simplifier	8374784	3.023
+TL	a	fem	3	-	Database	Simplifier	4523936	1.441
+TL	a	fem	3	-	Database	Float inwards	5104	0.004
+TL	a	fem	3	-	Database	Called arity analysis	5152	0.007
+TL	a	fem	3	-	Database	Simplifier	5577488	2.092
+TL	a	fem	3	-	Database	Demand analysis (including Boxity)	710744	0.286
+TL	a	fem	3	-	Database	Constructed Product Result analysis	298208	0.119
+TL	a	fem	3	-	Database	Worker Wrapper binds	151136	0.075
+TL	a	fem	3	-	Database	Simplifier	6144456	2.094
+TL	a	fem	3	-	Database	Exitification transformation	5096	0.005
+TL	a	fem	3	-	Database	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1340688	0.434
+TL	a	fem	3	-	Database	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Database	Float inwards	5104	0.002
+TL	a	fem	3	-	Database	Simplifier	4255912	1.910
+TL	a	fem	3	-	Database	Demand analysis	721264	0.283
+TL	a	fem	3	-	Database	CoreTidy	600920	0.269
+TL	a	fem	3	-	Database	LatePlugins	792	0.003
+TL	a	fem	3	-	Database	CorePrep	400680	0.153
+TL	a	fem	3	-	Database	CoreToStg	1577096	0.571
+TL	a	fem	3	-	Database	CodeGen	21026592	9.489
+TL	a	fem	3	-	Database	WriteIface	1115264	0.103
+TL	a	fem	3	-	Database	systool:as	77504	0.179
+TL	a	fem	3	-	Degrees	Parser	1845680	1.466
+TL	a	fem	3	-	Degrees	ConsistencyCheck	10592	0.010
+TL	a	fem	3	-	Degrees	Renamer/typechecker	6178696	2.804
+TL	a	fem	3	-	Degrees	Desugar	1143168	0.589
+TL	a	fem	3	-	Degrees	Simplifier	20490656	7.254
+TL	a	fem	3	-	Degrees	Specialise	1122160	0.297
+TL	a	fem	3	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1712104	0.547
+TL	a	fem	3	-	Degrees	Simplifier	14042520	5.153
+TL	a	fem	3	-	Degrees	Simplifier	15019000	4.572
+TL	a	fem	3	-	Degrees	Simplifier	12253496	4.103
+TL	a	fem	3	-	Degrees	Float inwards	5104	0.005
+TL	a	fem	3	-	Degrees	Called arity analysis	5152	0.002
+TL	a	fem	3	-	Degrees	Simplifier	10314200	3.424
+TL	a	fem	3	-	Degrees	Demand analysis (including Boxity)	1374256	0.477
+TL	a	fem	3	-	Degrees	Constructed Product Result analysis	519024	0.156
+TL	a	fem	3	-	Degrees	Worker Wrapper binds	208728	0.077
+TL	a	fem	3	-	Degrees	Simplifier	13496840	4.604
+TL	a	fem	3	-	Degrees	Exitification transformation	5096	0.010
+TL	a	fem	3	-	Degrees	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2485672	0.757
+TL	a	fem	3	-	Degrees	Common sub-expression	5224	0.004
+TL	a	fem	3	-	Degrees	Float inwards	5104	0.004
+TL	a	fem	3	-	Degrees	Simplifier	8059184	3.032
+TL	a	fem	3	-	Degrees	Demand analysis	1475168	0.525
+TL	a	fem	3	-	Degrees	CoreTidy	977800	0.392
+TL	a	fem	3	-	Degrees	LatePlugins	792	0.001
+TL	a	fem	3	-	Degrees	CorePrep	864496	0.256
+TL	a	fem	3	-	Degrees	CoreToStg	3223808	0.930
+TL	a	fem	3	-	Degrees	CodeGen	35973016	16.026
+TL	a	fem	3	-	Degrees	WriteIface	1115216	0.102
+TL	a	fem	3	-	Degrees	systool:as	77432	0.180
+TL	a	fem	3	-	Displacement	Parser	1053880	0.784
+TL	a	fem	3	-	Displacement	ConsistencyCheck	18544	0.012
+TL	a	fem	3	-	Displacement	Renamer/typechecker	3237312	1.707
+TL	a	fem	3	-	Displacement	Desugar	665688	0.325
+TL	a	fem	3	-	Displacement	Simplifier	2168512	0.869
+TL	a	fem	3	-	Displacement	Specialise	297176	0.110
+TL	a	fem	3	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	342584	0.160
+TL	a	fem	3	-	Displacement	Simplifier	3833832	1.735
+TL	a	fem	3	-	Displacement	Simplifier	2194392	0.689
+TL	a	fem	3	-	Displacement	Simplifier	3826472	1.033
+TL	a	fem	3	-	Displacement	Float inwards	5104	0.003
+TL	a	fem	3	-	Displacement	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Displacement	Simplifier	1461352	0.472
+TL	a	fem	3	-	Displacement	Demand analysis (including Boxity)	418768	0.190
+TL	a	fem	3	-	Displacement	Constructed Product Result analysis	141800	0.053
+TL	a	fem	3	-	Displacement	Worker Wrapper binds	91384	0.062
+TL	a	fem	3	-	Displacement	Simplifier	2602248	0.824
+TL	a	fem	3	-	Displacement	Exitification transformation	5096	0.003
+TL	a	fem	3	-	Displacement	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	799592	0.259
+TL	a	fem	3	-	Displacement	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Displacement	Float inwards	5104	0.001
+TL	a	fem	3	-	Displacement	Simplifier	1828056	0.618
+TL	a	fem	3	-	Displacement	Demand analysis	482344	0.197
+TL	a	fem	3	-	Displacement	CoreTidy	462664	0.201
+TL	a	fem	3	-	Displacement	LatePlugins	792	0.002
+TL	a	fem	3	-	Displacement	CorePrep	315288	0.120
+TL	a	fem	3	-	Displacement	CoreToStg	1256032	0.426
+TL	a	fem	3	-	Displacement	CodeGen	13331128	6.193
+TL	a	fem	3	-	Displacement	WriteIface	1115376	0.096
+TL	a	fem	3	-	Displacement	systool:as	77744	0.152
+TL	a	fem	3	-	Elemforce	Parser	992776	0.328
+TL	a	fem	3	-	Elemforce	ConsistencyCheck	11008	0.019
+TL	a	fem	3	-	Elemforce	Renamer/typechecker	2572416	1.868
+TL	a	fem	3	-	Elemforce	Desugar	678960	0.334
+TL	a	fem	3	-	Elemforce	Simplifier	1829192	1.043
+TL	a	fem	3	-	Elemforce	Specialise	147128	0.055
+TL	a	fem	3	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	329480	0.127
+TL	a	fem	3	-	Elemforce	Simplifier	2871952	0.916
+TL	a	fem	3	-	Elemforce	Simplifier	566792	0.144
+TL	a	fem	3	-	Elemforce	Simplifier	566792	0.140
+TL	a	fem	3	-	Elemforce	Float inwards	5104	0.002
+TL	a	fem	3	-	Elemforce	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Elemforce	Simplifier	1459576	0.444
+TL	a	fem	3	-	Elemforce	Demand analysis (including Boxity)	216920	0.125
+TL	a	fem	3	-	Elemforce	Constructed Product Result analysis	70864	0.031
+TL	a	fem	3	-	Elemforce	Worker Wrapper binds	74936	0.047
+TL	a	fem	3	-	Elemforce	Simplifier	1338912	0.448
+TL	a	fem	3	-	Elemforce	Exitification transformation	5096	0.003
+TL	a	fem	3	-	Elemforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	450200	0.509
+TL	a	fem	3	-	Elemforce	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Elemforce	Float inwards	5104	0.001
+TL	a	fem	3	-	Elemforce	Simplifier	1053592	0.372
+TL	a	fem	3	-	Elemforce	Demand analysis	254344	0.114
+TL	a	fem	3	-	Elemforce	CoreTidy	358128	0.162
+TL	a	fem	3	-	Elemforce	LatePlugins	792	0.001
+TL	a	fem	3	-	Elemforce	CorePrep	216520	0.088
+TL	a	fem	3	-	Elemforce	CoreToStg	693440	0.249
+TL	a	fem	3	-	Elemforce	CodeGen	7145848	3.341
+TL	a	fem	3	-	Elemforce	WriteIface	1115288	0.094
+TL	a	fem	3	-	Elemforce	systool:as	77560	0.134
+TL	a	fem	3	-	Elemstif	Parser	1517416	0.404
+TL	a	fem	3	-	Elemstif	ConsistencyCheck	11008	0.010
+TL	a	fem	3	-	Elemstif	Renamer/typechecker	4426328	1.611
+TL	a	fem	3	-	Elemstif	Desugar	818504	0.349
+TL	a	fem	3	-	Elemstif	Simplifier	2168400	0.707
+TL	a	fem	3	-	Elemstif	Specialise	297736	0.077
+TL	a	fem	3	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	775640	0.222
+TL	a	fem	3	-	Elemstif	Simplifier	3698784	1.613
+TL	a	fem	3	-	Elemstif	Simplifier	7752688	1.615
+TL	a	fem	3	-	Elemstif	Simplifier	2601344	0.865
+TL	a	fem	3	-	Elemstif	Float inwards	5104	0.003
+TL	a	fem	3	-	Elemstif	Called arity analysis	5152	0.004
+TL	a	fem	3	-	Elemstif	Simplifier	3214584	0.695
+TL	a	fem	3	-	Elemstif	Demand analysis (including Boxity)	387672	0.149
+TL	a	fem	3	-	Elemstif	Constructed Product Result analysis	180184	0.059
+TL	a	fem	3	-	Elemstif	Worker Wrapper binds	96616	0.052
+TL	a	fem	3	-	Elemstif	Simplifier	2759040	0.656
+TL	a	fem	3	-	Elemstif	Exitification transformation	5096	0.003
+TL	a	fem	3	-	Elemstif	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	873384	0.212
+TL	a	fem	3	-	Elemstif	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Elemstif	Float inwards	5104	0.002
+TL	a	fem	3	-	Elemstif	Simplifier	2324000	0.591
+TL	a	fem	3	-	Elemstif	Demand analysis	415888	0.143
+TL	a	fem	3	-	Elemstif	CoreTidy	425528	0.159
+TL	a	fem	3	-	Elemstif	LatePlugins	792	0.002
+TL	a	fem	3	-	Elemstif	CorePrep	292544	0.090
+TL	a	fem	3	-	Elemstif	CoreToStg	1491736	0.776
+TL	a	fem	3	-	Elemstif	CodeGen	22319056	7.092
+TL	a	fem	3	-	Elemstif	WriteIface	1115256	0.099
+TL	a	fem	3	-	Elemstif	systool:as	77496	0.167
+TL	a	fem	3	-	Main	Parser	669944	0.317
+TL	a	fem	3	-	Main	ConsistencyCheck	17296	0.014
+TL	a	fem	3	-	Main	Renamer/typechecker	6546400	4.628
+TL	a	fem	3	-	Main	Desugar	445472	0.280
+TL	a	fem	3	-	Main	Simplifier	23441728	13.707
+TL	a	fem	3	-	Main	Specialise	209344	0.090
+TL	a	fem	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	452112	0.202
+TL	a	fem	3	-	Main	Simplifier	6044888	3.088
+TL	a	fem	3	-	Main	Simplifier	2546256	1.248
+TL	a	fem	3	-	Main	Simplifier	2807792	1.052
+TL	a	fem	3	-	Main	Float inwards	5104	0.003
+TL	a	fem	3	-	Main	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Main	Simplifier	2442776	0.826
+TL	a	fem	3	-	Main	Demand analysis (including Boxity)	1429112	0.817
+TL	a	fem	3	-	Main	Constructed Product Result analysis	209784	0.077
+TL	a	fem	3	-	Main	Worker Wrapper binds	82520	0.039
+TL	a	fem	3	-	Main	Simplifier	2205112	0.838
+TL	a	fem	3	-	Main	Exitification transformation	5096	0.004
+TL	a	fem	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	919752	0.323
+TL	a	fem	3	-	Main	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Main	Float inwards	5104	0.283
+TL	a	fem	3	-	Main	Simplifier	2621576	0.937
+TL	a	fem	3	-	Main	Demand analysis	617024	0.248
+TL	a	fem	3	-	Main	CoreTidy	415624	0.183
+TL	a	fem	3	-	Main	LatePlugins	792	0.001
+TL	a	fem	3	-	Main	CorePrep	302176	0.125
+TL	a	fem	3	-	Main	CoreToStg	1229832	0.491
+TL	a	fem	3	-	Main	CodeGen	14925344	6.381
+TL	a	fem	3	-	Main	WriteIface	1115152	0.099
+TL	a	fem	3	-	Main	systool:as	77248	0.174
+TL	a	fem	3	-	Matrix	Parser	3216256	0.702
+TL	a	fem	3	-	Matrix	ConsistencyCheck	9416	0.009
+TL	a	fem	3	-	Matrix	Renamer/typechecker	6526264	2.966
+TL	a	fem	3	-	Matrix	Desugar	1482712	0.629
+TL	a	fem	3	-	Matrix	Simplifier	11097512	3.991
+TL	a	fem	3	-	Matrix	Specialise	1014544	0.255
+TL	a	fem	3	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1863016	0.551
+TL	a	fem	3	-	Matrix	Simplifier	11235936	3.894
+TL	a	fem	3	-	Matrix	Simplifier	6486080	2.238
+TL	a	fem	3	-	Matrix	Simplifier	8369160	2.225
+TL	a	fem	3	-	Matrix	Float inwards	5104	0.004
+TL	a	fem	3	-	Matrix	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Matrix	Simplifier	12243984	3.608
+TL	a	fem	3	-	Matrix	Demand analysis (including Boxity)	1405896	0.500
+TL	a	fem	3	-	Matrix	Constructed Product Result analysis	378152	0.136
+TL	a	fem	3	-	Matrix	Worker Wrapper binds	373280	0.139
+TL	a	fem	3	-	Matrix	Simplifier	22398432	6.825
+TL	a	fem	3	-	Matrix	Exitification transformation	5096	0.006
+TL	a	fem	3	-	Matrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4212352	1.080
+TL	a	fem	3	-	Matrix	Common sub-expression	5224	0.004
+TL	a	fem	3	-	Matrix	Float inwards	5104	0.002
+TL	a	fem	3	-	Matrix	Simplifier	8499288	3.668
+TL	a	fem	3	-	Matrix	Demand analysis	2502720	0.794
+TL	a	fem	3	-	Matrix	CoreTidy	3044168	0.994
+TL	a	fem	3	-	Matrix	LatePlugins	792	0.002
+TL	a	fem	3	-	Matrix	CorePrep	1432024	1.264
+TL	a	fem	3	-	Matrix	CoreToStg	5105488	1.310
+TL	a	fem	3	-	Matrix	CodeGen	68176128	26.330
+TL	a	fem	3	-	Matrix	WriteIface	1115200	0.372
+TL	a	fem	3	-	Matrix	systool:as	77360	0.227
+TL	a	fem	3	-	NofibUtils	systool:hs-cpp	137688	0.194
+TL	a	fem	3	-	NofibUtils	Parser	1034368	0.513
+TL	a	fem	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	fem	3	-	NofibUtils	Renamer/typechecker	1325584	1.198
+TL	a	fem	3	-	NofibUtils	Desugar	216464	0.137
+TL	a	fem	3	-	NofibUtils	Simplifier	1434104	1.229
+TL	a	fem	3	-	NofibUtils	Specialise	89328	0.044
+TL	a	fem	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61696	0.059
+TL	a	fem	3	-	NofibUtils	Simplifier	287040	0.112
+TL	a	fem	3	-	NofibUtils	Simplifier	281696	0.080
+TL	a	fem	3	-	NofibUtils	Simplifier	833320	0.263
+TL	a	fem	3	-	NofibUtils	Float inwards	5104	0.002
+TL	a	fem	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	fem	3	-	NofibUtils	Simplifier	305160	0.128
+TL	a	fem	3	-	NofibUtils	Demand analysis (including Boxity)	90760	0.085
+TL	a	fem	3	-	NofibUtils	Constructed Product Result analysis	26448	0.021
+TL	a	fem	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	fem	3	-	NofibUtils	Simplifier	556456	0.228
+TL	a	fem	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	fem	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73800	0.052
+TL	a	fem	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	fem	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	fem	3	-	NofibUtils	Simplifier	274008	0.131
+TL	a	fem	3	-	NofibUtils	Demand analysis	83344	0.054
+TL	a	fem	3	-	NofibUtils	CoreTidy	64456	0.056
+TL	a	fem	3	-	NofibUtils	LatePlugins	792	0.001
+TL	a	fem	3	-	NofibUtils	CorePrep	38656	0.046
+TL	a	fem	3	-	NofibUtils	CoreToStg	126128	0.117
+TL	a	fem	3	-	NofibUtils	CodeGen	2020928	1.367
+TL	a	fem	3	-	NofibUtils	WriteIface	1115304	0.079
+TL	a	fem	3	-	NofibUtils	systool:as	77608	0.162
+TL	a	fem	3	-	Pre_assemble	Parser	1003032	0.384
+TL	a	fem	3	-	Pre_assemble	ConsistencyCheck	11008	0.010
+TL	a	fem	3	-	Pre_assemble	Renamer/typechecker	2672200	1.991
+TL	a	fem	3	-	Pre_assemble	Desugar	519320	0.309
+TL	a	fem	3	-	Pre_assemble	Simplifier	3996512	1.407
+TL	a	fem	3	-	Pre_assemble	Specialise	604864	0.228
+TL	a	fem	3	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	502344	0.222
+TL	a	fem	3	-	Pre_assemble	Simplifier	5064552	2.085
+TL	a	fem	3	-	Pre_assemble	Simplifier	3717240	1.183
+TL	a	fem	3	-	Pre_assemble	Simplifier	3412312	1.053
+TL	a	fem	3	-	Pre_assemble	Float inwards	5104	0.003
+TL	a	fem	3	-	Pre_assemble	Called arity analysis	5152	0.002
+TL	a	fem	3	-	Pre_assemble	Simplifier	2685376	1.159
+TL	a	fem	3	-	Pre_assemble	Demand analysis (including Boxity)	693224	0.268
+TL	a	fem	3	-	Pre_assemble	Constructed Product Result analysis	258424	0.078
+TL	a	fem	3	-	Pre_assemble	Worker Wrapper binds	65560	0.041
+TL	a	fem	3	-	Pre_assemble	Simplifier	2318000	0.794
+TL	a	fem	3	-	Pre_assemble	Exitification transformation	5096	0.003
+TL	a	fem	3	-	Pre_assemble	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	759328	0.254
+TL	a	fem	3	-	Pre_assemble	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Pre_assemble	Float inwards	5104	0.002
+TL	a	fem	3	-	Pre_assemble	Simplifier	3057344	1.034
+TL	a	fem	3	-	Pre_assemble	Demand analysis	747448	0.268
+TL	a	fem	3	-	Pre_assemble	CoreTidy	445096	0.203
+TL	a	fem	3	-	Pre_assemble	LatePlugins	792	0.002
+TL	a	fem	3	-	Pre_assemble	CorePrep	317232	0.445
+TL	a	fem	3	-	Pre_assemble	CoreToStg	1360672	0.470
+TL	a	fem	3	-	Pre_assemble	CodeGen	14775272	6.244
+TL	a	fem	3	-	Pre_assemble	WriteIface	1115376	0.095
+TL	a	fem	3	-	Pre_assemble	systool:as	77744	0.180
+TL	a	fem	3	-	PrintSource	Parser	1837776	0.905
+TL	a	fem	3	-	PrintSource	ConsistencyCheck	9832	0.008
+TL	a	fem	3	-	PrintSource	Renamer/typechecker	6369072	2.605
+TL	a	fem	3	-	PrintSource	Desugar	771088	0.346
+TL	a	fem	3	-	PrintSource	Simplifier	38920056	8.932
+TL	a	fem	3	-	PrintSource	Specialise	1058592	0.250
+TL	a	fem	3	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	980424	0.427
+TL	a	fem	3	-	PrintSource	Simplifier	15834304	4.633
+TL	a	fem	3	-	PrintSource	Simplifier	21570456	5.584
+TL	a	fem	3	-	PrintSource	Simplifier	6589720	1.672
+TL	a	fem	3	-	PrintSource	Float inwards	5104	0.003
+TL	a	fem	3	-	PrintSource	Called arity analysis	5152	0.003
+TL	a	fem	3	-	PrintSource	Simplifier	3253624	0.835
+TL	a	fem	3	-	PrintSource	Demand analysis (including Boxity)	843872	0.287
+TL	a	fem	3	-	PrintSource	Constructed Product Result analysis	279760	0.069
+TL	a	fem	3	-	PrintSource	Worker Wrapper binds	90048	0.036
+TL	a	fem	3	-	PrintSource	Simplifier	2167672	0.578
+TL	a	fem	3	-	PrintSource	Exitification transformation	5096	0.003
+TL	a	fem	3	-	PrintSource	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1526800	0.674
+TL	a	fem	3	-	PrintSource	Common sub-expression	5224	0.003
+TL	a	fem	3	-	PrintSource	Float inwards	5104	0.002
+TL	a	fem	3	-	PrintSource	Simplifier	3497872	0.974
+TL	a	fem	3	-	PrintSource	Demand analysis	853560	0.273
+TL	a	fem	3	-	PrintSource	CoreTidy	671272	0.235
+TL	a	fem	3	-	PrintSource	LatePlugins	792	0.002
+TL	a	fem	3	-	PrintSource	CorePrep	718576	0.525
+TL	a	fem	3	-	PrintSource	CoreToStg	2361760	0.620
+TL	a	fem	3	-	PrintSource	CodeGen	32138248	12.228
+TL	a	fem	3	-	PrintSource	WriteIface	1115328	0.089
+TL	a	fem	3	-	PrintSource	systool:as	77680	0.163
+TL	a	fem	3	-	Printuvwforce	Parser	1137848	0.341
+TL	a	fem	3	-	Printuvwforce	ConsistencyCheck	12264	0.011
+TL	a	fem	3	-	Printuvwforce	Renamer/typechecker	2849800	1.460
+TL	a	fem	3	-	Printuvwforce	Desugar	497360	0.306
+TL	a	fem	3	-	Printuvwforce	Simplifier	12319024	3.370
+TL	a	fem	3	-	Printuvwforce	Specialise	508024	0.139
+TL	a	fem	3	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	485648	0.170
+TL	a	fem	3	-	Printuvwforce	Simplifier	5487152	1.545
+TL	a	fem	3	-	Printuvwforce	Simplifier	4734808	1.378
+TL	a	fem	3	-	Printuvwforce	Simplifier	2835568	0.771
+TL	a	fem	3	-	Printuvwforce	Float inwards	5104	0.003
+TL	a	fem	3	-	Printuvwforce	Called arity analysis	5152	0.002
+TL	a	fem	3	-	Printuvwforce	Simplifier	1475920	0.475
+TL	a	fem	3	-	Printuvwforce	Demand analysis (including Boxity)	486664	0.211
+TL	a	fem	3	-	Printuvwforce	Constructed Product Result analysis	155968	0.052
+TL	a	fem	3	-	Printuvwforce	Worker Wrapper binds	51648	0.029
+TL	a	fem	3	-	Printuvwforce	Simplifier	929176	0.509
+TL	a	fem	3	-	Printuvwforce	Exitification transformation	5096	0.003
+TL	a	fem	3	-	Printuvwforce	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	720376	0.238
+TL	a	fem	3	-	Printuvwforce	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Printuvwforce	Float inwards	5104	0.002
+TL	a	fem	3	-	Printuvwforce	Simplifier	1653640	0.571
+TL	a	fem	3	-	Printuvwforce	Demand analysis	518240	0.193
+TL	a	fem	3	-	Printuvwforce	CoreTidy	380216	0.173
+TL	a	fem	3	-	Printuvwforce	LatePlugins	792	0.001
+TL	a	fem	3	-	Printuvwforce	CorePrep	345432	0.130
+TL	a	fem	3	-	Printuvwforce	CoreToStg	1192256	0.417
+TL	a	fem	3	-	Printuvwforce	CodeGen	13854536	5.961
+TL	a	fem	3	-	Printuvwforce	WriteIface	1115392	0.094
+TL	a	fem	3	-	Printuvwforce	systool:as	77800	0.190
+TL	a	fem	3	-	VBlldecomp	Parser	1801120	0.658
+TL	a	fem	3	-	VBlldecomp	ConsistencyCheck	9832	0.009
+TL	a	fem	3	-	VBlldecomp	Renamer/typechecker	4463872	2.914
+TL	a	fem	3	-	VBlldecomp	Desugar	712000	0.382
+TL	a	fem	3	-	VBlldecomp	Simplifier	6322672	2.542
+TL	a	fem	3	-	VBlldecomp	Specialise	1093752	0.490
+TL	a	fem	3	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1444440	0.459
+TL	a	fem	3	-	VBlldecomp	Simplifier	24696568	8.977
+TL	a	fem	3	-	VBlldecomp	Simplifier	9740776	3.474
+TL	a	fem	3	-	VBlldecomp	Simplifier	15341096	23.101
+TL	a	fem	3	-	VBlldecomp	Float inwards	5104	0.006
+TL	a	fem	3	-	VBlldecomp	Called arity analysis	5152	0.003
+TL	a	fem	3	-	VBlldecomp	Simplifier	12641464	3.873
+TL	a	fem	3	-	VBlldecomp	Demand analysis (including Boxity)	4794968	1.184
+TL	a	fem	3	-	VBlldecomp	Constructed Product Result analysis	1474656	0.316
+TL	a	fem	3	-	VBlldecomp	Worker Wrapper binds	245264	0.078
+TL	a	fem	3	-	VBlldecomp	Simplifier	15688072	5.185
+TL	a	fem	3	-	VBlldecomp	Exitification transformation	5096	0.005
+TL	a	fem	3	-	VBlldecomp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5201504	1.905
+TL	a	fem	3	-	VBlldecomp	Common sub-expression	5224	0.005
+TL	a	fem	3	-	VBlldecomp	Float inwards	5104	0.002
+TL	a	fem	3	-	VBlldecomp	Simplifier	18397432	5.639
+TL	a	fem	3	-	VBlldecomp	Demand analysis	5094752	1.316
+TL	a	fem	3	-	VBlldecomp	CoreTidy	1864344	0.535
+TL	a	fem	3	-	VBlldecomp	LatePlugins	792	0.002
+TL	a	fem	3	-	VBlldecomp	CorePrep	1178760	1.034
+TL	a	fem	3	-	VBlldecomp	CoreToStg	6564824	1.573
+TL	a	fem	3	-	VBlldecomp	CodeGen	48948712	17.325
+TL	a	fem	3	-	VBlldecomp	WriteIface	1115304	0.104
+TL	a	fem	3	-	VBlldecomp	systool:as	77616	0.174
+TL	a	fem	3	-	VBmatrix	Parser	2968368	1.655
+TL	a	fem	3	-	VBmatrix	ConsistencyCheck	8288	0.007
+TL	a	fem	3	-	VBmatrix	Renamer/typechecker	6735736	4.509
+TL	a	fem	3	-	VBmatrix	Desugar	1543648	0.621
+TL	a	fem	3	-	VBmatrix	Simplifier	12004056	3.905
+TL	a	fem	3	-	VBmatrix	Specialise	1179664	0.270
+TL	a	fem	3	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1500592	0.762
+TL	a	fem	3	-	VBmatrix	Simplifier	18039112	6.424
+TL	a	fem	3	-	VBmatrix	Simplifier	12379584	4.265
+TL	a	fem	3	-	VBmatrix	Simplifier	10065920	3.221
+TL	a	fem	3	-	VBmatrix	Float inwards	5104	0.003
+TL	a	fem	3	-	VBmatrix	Called arity analysis	5152	0.003
+TL	a	fem	3	-	VBmatrix	Simplifier	8386576	2.787
+TL	a	fem	3	-	VBmatrix	Demand analysis (including Boxity)	1640312	0.768
+TL	a	fem	3	-	VBmatrix	Constructed Product Result analysis	557288	0.156
+TL	a	fem	3	-	VBmatrix	Worker Wrapper binds	383688	0.134
+TL	a	fem	3	-	VBmatrix	Simplifier	14737568	5.408
+TL	a	fem	3	-	VBmatrix	Exitification transformation	5096	0.004
+TL	a	fem	3	-	VBmatrix	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2881664	0.774
+TL	a	fem	3	-	VBmatrix	Common sub-expression	5224	0.005
+TL	a	fem	3	-	VBmatrix	Float inwards	5104	0.002
+TL	a	fem	3	-	VBmatrix	Simplifier	6443608	3.054
+TL	a	fem	3	-	VBmatrix	Demand analysis	1967704	0.641
+TL	a	fem	3	-	VBmatrix	CoreTidy	1974080	0.989
+TL	a	fem	3	-	VBmatrix	LatePlugins	792	0.002
+TL	a	fem	3	-	VBmatrix	CorePrep	988672	0.276
+TL	a	fem	3	-	VBmatrix	CoreToStg	3857904	1.832
+TL	a	fem	3	-	VBmatrix	CodeGen	42918192	18.180
+TL	a	fem	3	-	VBmatrix	WriteIface	1115272	0.200
+TL	a	fem	3	-	VBmatrix	systool:as	77504	0.258
+TL	a	fem	3	-	Vector	Parser	2035080	0.532
+TL	a	fem	3	-	Vector	ConsistencyCheck	7872	0.008
+TL	a	fem	3	-	Vector	Renamer/typechecker	3261856	2.798
+TL	a	fem	3	-	Vector	Desugar	497792	0.313
+TL	a	fem	3	-	Vector	Simplifier	9688928	3.624
+TL	a	fem	3	-	Vector	Specialise	991040	0.256
+TL	a	fem	3	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1929416	0.588
+TL	a	fem	3	-	Vector	Simplifier	7197448	2.538
+TL	a	fem	3	-	Vector	Simplifier	9371808	3.222
+TL	a	fem	3	-	Vector	Simplifier	7714296	2.697
+TL	a	fem	3	-	Vector	Float inwards	5104	0.004
+TL	a	fem	3	-	Vector	Called arity analysis	5152	0.003
+TL	a	fem	3	-	Vector	Simplifier	8934872	4.516
+TL	a	fem	3	-	Vector	Demand analysis (including Boxity)	1372336	0.461
+TL	a	fem	3	-	Vector	Constructed Product Result analysis	436024	0.130
+TL	a	fem	3	-	Vector	Worker Wrapper binds	330808	0.121
+TL	a	fem	3	-	Vector	Simplifier	8167424	2.848
+TL	a	fem	3	-	Vector	Exitification transformation	5096	0.004
+TL	a	fem	3	-	Vector	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3186440	1.160
+TL	a	fem	3	-	Vector	Common sub-expression	5224	0.003
+TL	a	fem	3	-	Vector	Float inwards	5104	0.002
+TL	a	fem	3	-	Vector	Simplifier	7964280	2.885
+TL	a	fem	3	-	Vector	Demand analysis	1732392	0.775
+TL	a	fem	3	-	Vector	CoreTidy	1620952	0.582
+TL	a	fem	3	-	Vector	LatePlugins	792	0.002
+TL	a	fem	3	-	Vector	CorePrep	692896	0.197
+TL	a	fem	3	-	Vector	CoreToStg	2779512	1.592
+TL	a	fem	3	-	Vector	CodeGen	30938520	13.977
+TL	a	fem	3	-	Vector	WriteIface	1115192	0.115
+TL	a	fem	3	-	Vector	systool:as	77360	0.221
+TL	a	fem	3	-	non-module	initializing unit database	2381160	0.215
+TL	a	fem	3	-	non-module	Chasing dependencies	17235768	15.927
+TL	a	fem	3	-	non-module	systool:cc	145224	0.195
+TL	a	fem	3	-	non-module	systool:cc	121896	0.209
+TL	a	fem	3	-	non-module	systool:linker	455008	0.604
+TT	a	fem	3	cpp	1	0.004	0.001	0.002
+TT	a	fem	3	as	18	0.066	0.040	0.021
+TT	a	fem	3	link-cc	2	0.031	0.023	0.007
+TT	a	fem	3	ld	1	0.246	0.196	0.049

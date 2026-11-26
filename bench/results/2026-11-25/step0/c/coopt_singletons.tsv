@@ -1,0 +1,120 @@
+I	c	coopt_singletons	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	coopt_singletons	hc_version	9.14.1
+I	c	coopt_singletons	hc_opts	-O1
+I	c	coopt_singletons	prog_hc_opts	-O -hide-all-packages -package base
+I	c	coopt_singletons	shape	compile-only
+I	c	coopt_singletons	root	CoOpt_Singletons.hs
+I	c	coopt_singletons	gen	no
+I	c	coopt_singletons	inputs_sha256	672584add3322a2b1f85800adb4bb4f0198dc74877168af38145b0f04a6d4262
+I	c	coopt_singletons	rts_way	-
+I	c	coopt_singletons	build_runs	3
+I	c	coopt_singletons	jobs	-
+I	c	coopt_singletons	build_affinity	0-3
+I	c	coopt_singletons	step0	yes
+I	c	coopt_singletons	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	coopt_singletons	date	2026-11-26T07:33:41Z
+I	c	coopt_singletons	git	3479ab1
+I	c	coopt_singletons	host	x86_64, 4 cpus
+I	c	coopt_singletons	cpus_all	24
+TB	c	coopt_singletons	1	0.62	0.58	0.04	209288
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Parser	44372552	24.271
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	ConsistencyCheck	5488	0.007
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Renamer/typechecker	112636720	96.360
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Desugar	4946312	6.025
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	89092808	75.122
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Specialise	4104880	1.385
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7866528	4.823
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	52775792	56.299
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	23582072	16.067
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	23582072	13.715
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Float inwards	5104	0.007
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Called arity analysis	5152	0.006
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	58234432	53.264
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Demand analysis (including Boxity)	9006200	4.222
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Constructed Product Result analysis	664608	0.492
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Worker Wrapper binds	1407568	0.454
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	28064224	19.616
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Exitification transformation	5096	0.008
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6261424	2.437
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Common sub-expression	5224	0.007
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Float inwards	5104	0.005
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Simplifier	32952416	23.596
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	Demand analysis	8148464	25.850
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	CoreTidy	14169072	6.780
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	LatePlugins	792	0.003
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	CorePrep	5833288	4.212
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	CoreToStg	11591416	6.558
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	CodeGen	113225424	54.514
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	WriteIface	1119016	1.272
+TL	c	coopt_singletons	1	-	CoOpt_Singletons	systool:as	82320	0.298
+TL	c	coopt_singletons	1	-	non-module	initializing unit database	2368320	0.321
+TL	c	coopt_singletons	1	-	non-module	Chasing dependencies	51520	16.089
+TT	c	coopt_singletons	1	as	1	0.011	0.008	0.003
+TB	c	coopt_singletons	2	0.54	0.50	0.03	209224
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Parser	44372552	24.261
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	ConsistencyCheck	5488	0.007
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Renamer/typechecker	112636832	95.542
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Desugar	4946312	5.949
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	89092808	74.701
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Specialise	4104880	1.633
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7866528	4.592
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	52775792	53.623
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	23582072	14.521
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	23582072	11.324
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Float inwards	5104	0.008
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Called arity analysis	5152	0.003
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	58234432	42.529
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Demand analysis (including Boxity)	9006200	3.273
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Constructed Product Result analysis	664608	0.348
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Worker Wrapper binds	1407568	0.335
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	28064224	14.496
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Exitification transformation	5096	0.007
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6261424	1.701
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Common sub-expression	5224	0.005
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Float inwards	5104	0.002
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Simplifier	32952416	16.222
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	Demand analysis	8148464	20.522
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	CoreTidy	14169072	4.988
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	LatePlugins	792	0.003
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	CorePrep	5833288	3.018
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	CoreToStg	11591416	4.518
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	CodeGen	113225424	37.463
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	WriteIface	1119016	0.919
+TL	c	coopt_singletons	2	-	CoOpt_Singletons	systool:as	82320	0.325
+TL	c	coopt_singletons	2	-	non-module	initializing unit database	2368320	0.320
+TL	c	coopt_singletons	2	-	non-module	Chasing dependencies	51520	16.076
+TT	c	coopt_singletons	2	as	1	0.008	0.007	0.001
+TB	c	coopt_singletons	3	0.46	0.42	0.04	209480
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Parser	44372552	18.403
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	ConsistencyCheck	5488	0.005
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Renamer/typechecker	112634688	69.650
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Desugar	4946312	5.238
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	89092808	55.742
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Specialise	4104880	1.280
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7866528	3.298
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	52775792	44.110
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	23582072	10.724
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	23582072	10.455
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Float inwards	5104	0.009
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Called arity analysis	5152	0.003
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	58234432	40.607
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Demand analysis (including Boxity)	9006200	4.085
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Constructed Product Result analysis	664608	0.333
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Worker Wrapper binds	1407568	0.327
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	28064224	14.837
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Exitification transformation	5096	0.007
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6261424	1.490
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Common sub-expression	5224	0.004
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Float inwards	5104	0.002
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Simplifier	32952416	15.771
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	Demand analysis	8148464	20.460
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	CoreTidy	14169072	5.167
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	LatePlugins	792	0.003
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	CorePrep	5833288	1.593
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	CoreToStg	11591416	4.606
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	CodeGen	113225424	37.654
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	WriteIface	1119016	0.188
+TL	c	coopt_singletons	3	-	CoOpt_Singletons	systool:as	82320	0.292
+TL	c	coopt_singletons	3	-	non-module	initializing unit database	2368320	0.214
+TL	c	coopt_singletons	3	-	non-module	Chasing dependencies	51520	14.811
+TT	c	coopt_singletons	3	as	1	0.009	0.005	0.004

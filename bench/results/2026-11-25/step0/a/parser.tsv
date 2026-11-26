@@ -1,0 +1,228 @@
+I	a	parser	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	parser	hc_version	9.14.1
+I	a	parser	hc_opts	-O1
+I	a	parser	prog_hc_opts	-hide-all-packages -package base
+I	a	parser	shape	ghc
+I	a	parser	rts_way	-
+I	a	parser	build_runs	3
+I	a	parser	jobs	-
+I	a	parser	build_affinity	0-3
+I	a	parser	step0	yes
+I	a	parser	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	parser	date	2026-11-26T06:35:52Z
+I	a	parser	git	3479ab1
+I	a	parser	host	x86_64, 4 cpus
+I	a	parser	cpus_all	24
+TB	a	parser	1	1.26	1.16	0.10	229700
+TL	a	parser	1	-	Main	Parser	24877448	7.063
+TL	a	parser	1	-	Main	ConsistencyCheck	10040	0.008
+TL	a	parser	1	-	Main	Renamer/typechecker	56606744	48.473
+TL	a	parser	1	-	Main	Desugar	17286536	8.784
+TL	a	parser	1	-	Main	Simplifier	132663152	101.564
+TL	a	parser	1	-	Main	Specialise	13047832	3.665
+TL	a	parser	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	24811632	15.935
+TL	a	parser	1	-	Main	Simplifier	180433928	100.393
+TL	a	parser	1	-	Main	Simplifier	162143808	70.865
+TL	a	parser	1	-	Main	Simplifier	100621856	57.468
+TL	a	parser	1	-	Main	Float inwards	5104	0.008
+TL	a	parser	1	-	Main	Called arity analysis	5152	0.003
+TL	a	parser	1	-	Main	Simplifier	90511008	38.377
+TL	a	parser	1	-	Main	Demand analysis (including Boxity)	21575968	9.871
+TL	a	parser	1	-	Main	Constructed Product Result analysis	5636136	1.522
+TL	a	parser	1	-	Main	Worker Wrapper binds	2375232	1.489
+TL	a	parser	1	-	Main	Simplifier	112238928	68.121
+TL	a	parser	1	-	Main	Exitification transformation	5096	0.008
+TL	a	parser	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	23389280	13.270
+TL	a	parser	1	-	Main	Common sub-expression	5224	0.009
+TL	a	parser	1	-	Main	Float inwards	5104	0.002
+TL	a	parser	1	-	Main	Simplifier	122739728	61.908
+TL	a	parser	1	-	Main	Demand analysis	20065472	7.597
+TL	a	parser	1	-	Main	CoreTidy	18029128	28.922
+TL	a	parser	1	-	Main	LatePlugins	784	0.003
+TL	a	parser	1	-	Main	CorePrep	9285928	7.509
+TL	a	parser	1	-	Main	CoreToStg	34002264	22.762
+TL	a	parser	1	-	Main	CodeGen	491035888	177.335
+TL	a	parser	1	-	Main	WriteIface	1115920	0.180
+TL	a	parser	1	-	Main	systool:as	77432	0.270
+TL	a	parser	1	-	NofibUtils	systool:hs-cpp	137608	0.202
+TL	a	parser	1	-	NofibUtils	Parser	1049200	0.970
+TL	a	parser	1	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	parser	1	-	NofibUtils	Renamer/typechecker	16450848	18.215
+TL	a	parser	1	-	NofibUtils	Desugar	216640	0.136
+TL	a	parser	1	-	NofibUtils	Simplifier	5778024	4.179
+TL	a	parser	1	-	NofibUtils	Specialise	89296	0.045
+TL	a	parser	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.065
+TL	a	parser	1	-	NofibUtils	Simplifier	287176	0.110
+TL	a	parser	1	-	NofibUtils	Simplifier	283936	0.078
+TL	a	parser	1	-	NofibUtils	Simplifier	885656	0.289
+TL	a	parser	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	parser	1	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	parser	1	-	NofibUtils	Simplifier	305144	0.136
+TL	a	parser	1	-	NofibUtils	Demand analysis (including Boxity)	90800	0.088
+TL	a	parser	1	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	parser	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	parser	1	-	NofibUtils	Simplifier	556384	0.249
+TL	a	parser	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	parser	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.651
+TL	a	parser	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	parser	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	parser	1	-	NofibUtils	Simplifier	274208	0.144
+TL	a	parser	1	-	NofibUtils	Demand analysis	83384	0.059
+TL	a	parser	1	-	NofibUtils	CoreTidy	64568	0.057
+TL	a	parser	1	-	NofibUtils	LatePlugins	784	0.001
+TL	a	parser	1	-	NofibUtils	CorePrep	38456	0.047
+TL	a	parser	1	-	NofibUtils	CoreToStg	125512	0.122
+TL	a	parser	1	-	NofibUtils	CodeGen	2047696	1.423
+TL	a	parser	1	-	NofibUtils	WriteIface	1116096	0.107
+TL	a	parser	1	-	NofibUtils	systool:as	80096	0.151
+TL	a	parser	1	-	non-module	initializing unit database	2368320	0.212
+TL	a	parser	1	-	non-module	Chasing dependencies	3344096	13.044
+TL	a	parser	1	-	non-module	systool:cc	145216	0.249
+TL	a	parser	1	-	non-module	systool:cc	121888	0.148
+TL	a	parser	1	-	non-module	systool:linker	292216	0.451
+TT	a	parser	1	cpp	1	0.003	0.002	0.001
+TT	a	parser	1	as	2	0.026	0.021	0.004
+TT	a	parser	1	link-cc	2	0.030	0.024	0.005
+TT	a	parser	1	ld	1	0.236	0.189	0.046
+TB	a	parser	2	1.28	1.18	0.09	229952
+TL	a	parser	2	-	Main	Parser	24877448	7.545
+TL	a	parser	2	-	Main	ConsistencyCheck	10040	0.009
+TL	a	parser	2	-	Main	Renamer/typechecker	56606896	50.262
+TL	a	parser	2	-	Main	Desugar	17286536	7.295
+TL	a	parser	2	-	Main	Simplifier	132663152	79.799
+TL	a	parser	2	-	Main	Specialise	13047832	26.852
+TL	a	parser	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	24811632	15.648
+TL	a	parser	2	-	Main	Simplifier	180401160	76.974
+TL	a	parser	2	-	Main	Simplifier	162143808	91.432
+TL	a	parser	2	-	Main	Simplifier	100621856	65.398
+TL	a	parser	2	-	Main	Float inwards	5104	0.008
+TL	a	parser	2	-	Main	Called arity analysis	5152	0.003
+TL	a	parser	2	-	Main	Simplifier	90511008	39.074
+TL	a	parser	2	-	Main	Demand analysis (including Boxity)	21575968	9.514
+TL	a	parser	2	-	Main	Constructed Product Result analysis	5636136	1.731
+TL	a	parser	2	-	Main	Worker Wrapper binds	2375232	0.708
+TL	a	parser	2	-	Main	Simplifier	112238928	74.484
+TL	a	parser	2	-	Main	Exitification transformation	5096	0.008
+TL	a	parser	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	23389280	10.444
+TL	a	parser	2	-	Main	Common sub-expression	5224	0.009
+TL	a	parser	2	-	Main	Float inwards	5104	0.003
+TL	a	parser	2	-	Main	Simplifier	122706960	61.614
+TL	a	parser	2	-	Main	Demand analysis	20065472	8.018
+TL	a	parser	2	-	Main	CoreTidy	18029128	8.203
+TL	a	parser	2	-	Main	LatePlugins	784	0.003
+TL	a	parser	2	-	Main	CorePrep	9285928	2.652
+TL	a	parser	2	-	Main	CoreToStg	34002264	25.250
+TL	a	parser	2	-	Main	CodeGen	491035888	181.403
+TL	a	parser	2	-	Main	WriteIface	1115920	0.194
+TL	a	parser	2	-	Main	systool:as	77432	0.258
+TL	a	parser	2	-	NofibUtils	systool:hs-cpp	137608	0.192
+TL	a	parser	2	-	NofibUtils	Parser	1049200	0.979
+TL	a	parser	2	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	parser	2	-	NofibUtils	Renamer/typechecker	16450848	18.135
+TL	a	parser	2	-	NofibUtils	Desugar	216640	0.136
+TL	a	parser	2	-	NofibUtils	Simplifier	5778024	4.277
+TL	a	parser	2	-	NofibUtils	Specialise	89296	0.045
+TL	a	parser	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.065
+TL	a	parser	2	-	NofibUtils	Simplifier	287176	0.109
+TL	a	parser	2	-	NofibUtils	Simplifier	283936	0.089
+TL	a	parser	2	-	NofibUtils	Simplifier	885656	0.293
+TL	a	parser	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	parser	2	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	parser	2	-	NofibUtils	Simplifier	305144	0.136
+TL	a	parser	2	-	NofibUtils	Demand analysis (including Boxity)	90800	0.087
+TL	a	parser	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	parser	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	parser	2	-	NofibUtils	Simplifier	556384	0.231
+TL	a	parser	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	parser	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.655
+TL	a	parser	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	parser	2	-	NofibUtils	Float inwards	5104	0.002
+TL	a	parser	2	-	NofibUtils	Simplifier	274208	0.141
+TL	a	parser	2	-	NofibUtils	Demand analysis	83384	0.057
+TL	a	parser	2	-	NofibUtils	CoreTidy	64568	0.059
+TL	a	parser	2	-	NofibUtils	LatePlugins	784	0.001
+TL	a	parser	2	-	NofibUtils	CorePrep	38456	0.049
+TL	a	parser	2	-	NofibUtils	CoreToStg	125512	0.119
+TL	a	parser	2	-	NofibUtils	CodeGen	2047696	1.420
+TL	a	parser	2	-	NofibUtils	WriteIface	1116096	0.105
+TL	a	parser	2	-	NofibUtils	systool:as	80096	0.150
+TL	a	parser	2	-	non-module	initializing unit database	2368320	0.212
+TL	a	parser	2	-	non-module	Chasing dependencies	3344096	12.902
+TL	a	parser	2	-	non-module	systool:cc	145216	0.273
+TL	a	parser	2	-	non-module	systool:cc	121888	0.227
+TL	a	parser	2	-	non-module	systool:linker	292216	0.557
+TT	a	parser	2	cpp	1	0.003	0.001	0.002
+TT	a	parser	2	as	2	0.027	0.024	0.002
+TT	a	parser	2	link-cc	2	0.030	0.021	0.008
+TT	a	parser	2	ld	1	0.234	0.186	0.047
+TB	a	parser	3	1.28	1.16	0.11	229780
+TL	a	parser	3	-	Main	Parser	24877448	6.771
+TL	a	parser	3	-	Main	ConsistencyCheck	10040	0.009
+TL	a	parser	3	-	Main	Renamer/typechecker	56606968	49.891
+TL	a	parser	3	-	Main	Desugar	17286536	7.146
+TL	a	parser	3	-	Main	Simplifier	132663152	80.302
+TL	a	parser	3	-	Main	Specialise	13047832	26.793
+TL	a	parser	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	24811632	15.597
+TL	a	parser	3	-	Main	Simplifier	180401160	76.754
+TL	a	parser	3	-	Main	Simplifier	162143808	90.010
+TL	a	parser	3	-	Main	Simplifier	100621856	63.408
+TL	a	parser	3	-	Main	Float inwards	5104	0.007
+TL	a	parser	3	-	Main	Called arity analysis	5152	0.003
+TL	a	parser	3	-	Main	Simplifier	90511008	39.862
+TL	a	parser	3	-	Main	Demand analysis (including Boxity)	21575968	9.340
+TL	a	parser	3	-	Main	Constructed Product Result analysis	5636136	1.610
+TL	a	parser	3	-	Main	Worker Wrapper binds	2375232	0.707
+TL	a	parser	3	-	Main	Simplifier	112238928	74.310
+TL	a	parser	3	-	Main	Exitification transformation	5096	0.008
+TL	a	parser	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	23389280	10.378
+TL	a	parser	3	-	Main	Common sub-expression	5224	0.010
+TL	a	parser	3	-	Main	Float inwards	5104	0.003
+TL	a	parser	3	-	Main	Simplifier	122706960	61.272
+TL	a	parser	3	-	Main	Demand analysis	20065472	7.679
+TL	a	parser	3	-	Main	CoreTidy	18029128	7.908
+TL	a	parser	3	-	Main	LatePlugins	784	0.003
+TL	a	parser	3	-	Main	CorePrep	9285928	2.459
+TL	a	parser	3	-	Main	CoreToStg	34002264	24.922
+TL	a	parser	3	-	Main	CodeGen	491035888	180.283
+TL	a	parser	3	-	Main	WriteIface	1115920	0.207
+TL	a	parser	3	-	Main	systool:as	77432	0.264
+TL	a	parser	3	-	NofibUtils	systool:hs-cpp	137608	0.190
+TL	a	parser	3	-	NofibUtils	Parser	1049200	0.963
+TL	a	parser	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	parser	3	-	NofibUtils	Renamer/typechecker	16452856	18.479
+TL	a	parser	3	-	NofibUtils	Desugar	216640	0.142
+TL	a	parser	3	-	NofibUtils	Simplifier	5778024	4.299
+TL	a	parser	3	-	NofibUtils	Specialise	89296	0.046
+TL	a	parser	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.064
+TL	a	parser	3	-	NofibUtils	Simplifier	287176	0.109
+TL	a	parser	3	-	NofibUtils	Simplifier	283936	0.082
+TL	a	parser	3	-	NofibUtils	Simplifier	885656	0.296
+TL	a	parser	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	parser	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	parser	3	-	NofibUtils	Simplifier	305144	0.131
+TL	a	parser	3	-	NofibUtils	Demand analysis (including Boxity)	90800	0.087
+TL	a	parser	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	parser	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	parser	3	-	NofibUtils	Simplifier	556384	0.232
+TL	a	parser	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	parser	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.676
+TL	a	parser	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	parser	3	-	NofibUtils	Float inwards	5104	0.002
+TL	a	parser	3	-	NofibUtils	Simplifier	274208	0.143
+TL	a	parser	3	-	NofibUtils	Demand analysis	83384	0.058
+TL	a	parser	3	-	NofibUtils	CoreTidy	64568	0.057
+TL	a	parser	3	-	NofibUtils	LatePlugins	784	0.001
+TL	a	parser	3	-	NofibUtils	CorePrep	38456	0.049
+TL	a	parser	3	-	NofibUtils	CoreToStg	125512	0.124
+TL	a	parser	3	-	NofibUtils	CodeGen	2047696	1.461
+TL	a	parser	3	-	NofibUtils	WriteIface	1116096	0.142
+TL	a	parser	3	-	NofibUtils	systool:as	80096	0.197
+TL	a	parser	3	-	non-module	initializing unit database	2368320	0.212
+TL	a	parser	3	-	non-module	Chasing dependencies	3342456	12.787
+TL	a	parser	3	-	non-module	systool:cc	145216	0.228
+TL	a	parser	3	-	non-module	systool:cc	121888	0.139
+TL	a	parser	3	-	non-module	systool:linker	292216	0.470
+TT	a	parser	3	cpp	1	0.003	0.000	0.003
+TT	a	parser	3	as	2	0.026	0.023	0.002
+TT	a	parser	3	link-cc	2	0.032	0.021	0.009
+TT	a	parser	3	ld	1	0.237	0.189	0.047

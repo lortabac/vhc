@@ -1,0 +1,1986 @@
+I	b	b-mtl	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-mtl	hc_version	9.14.1
+I	b	b-mtl	hc_opts	-O1
+I	b	b-mtl	prog_hc_opts	
+I	b	b-mtl	shape	cabal
+I	b	b-mtl	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-mtl	cabal_version	3.16.1.0
+I	b	b-mtl	rts_way	-
+I	b	b-mtl	build_runs	3
+I	b	b-mtl	jobs	-
+I	b	b-mtl	index_state	2026-11-04T00:00:00Z
+I	b	b-mtl	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-mtl	upstream	megaparsec-9.7.1
+I	b	b-mtl	upstream_digest	b344d4386fee78de28a940b166726678f3295dc775442c3c6348eba85df58bf8
+I	b	b-mtl	build_affinity	0-3
+I	b	b-mtl	step0	yes
+I	b	b-mtl	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	b	b-mtl	date	2026-11-26T06:58:55Z
+I	b	b-mtl	git	3479ab1
+I	b	b-mtl	host	x86_64, 4 cpus
+I	b	b-mtl	cpus_all	24
+TB	b	b-mtl	1	14.08	12.91	1.18	376180
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	initializing unit database	5641272	1.528
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	Chasing dependencies	250024	13.289
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	148656	0.370
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	123032	0.237
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:linker	1153848	0.911
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Parser	4407360	1.391
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	ConsistencyCheck	42344	0.030
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Renamer/typechecker	62502776	53.323
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Desugar	5048864	2.555
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	47167672	53.552
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Specialise	98574432	48.253
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	43023416	27.210
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	910502624	627.058
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	600808304	431.115
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	659248880	502.077
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	800842000	536.354
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis (including Boxity)	152540208	72.705
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Constructed Product Result analysis	34208032	18.053
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Worker Wrapper binds	11712008	8.048
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	689764464	556.941
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	146474080	114.676
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Common sub-expression	5224	0.010
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.002
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	590873432	440.363
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis	147315232	64.463
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreTidy	53495080	43.400
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	LatePlugins	784	0.003
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CorePrep	47829760	76.654
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreToStg	183816912	161.881
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CodeGen	2284412672	914.019
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	WriteIface	1181592	0.231
+TL	b	b-mtl	1	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	systool:as	85280	0.464
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	non-module	initializing unit database	5634024	1.471
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	non-module	Chasing dependencies	283816	14.498
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Parser	6609152	2.042
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	ConsistencyCheck	64040744	71.287
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Renamer/typechecker	117422232	107.535
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Desugar	5954832	5.179
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	67986072	30.695
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Specialise	5183832	2.640
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8604296	2.913
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	73372440	35.410
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	96360512	85.505
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	121272168	58.070
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.007
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	132350464	58.033
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis (including Boxity)	16004696	5.148
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Constructed Product Result analysis	4679904	1.395
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Worker Wrapper binds	1465176	0.515
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	137720376	66.159
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	26993120	14.579
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Common sub-expression	5224	0.009
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	113168040	56.274
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis	18686440	9.302
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	CoreTidy	10904648	3.546
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	LatePlugins	784	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	CorePrep	8657216	2.952
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	CoreToStg	33120392	25.070
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	CodeGen	345499968	142.314
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	WriteIface	1160304	0.106
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Gen	systool:as	84360	0.335
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Parser	8557992	1.894
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	ConsistencyCheck	38728	0.031
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Renamer/typechecker	54327120	30.196
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Desugar	8430128	4.726
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	79277936	35.166
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Specialise	6060040	2.573
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	12388352	49.445
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	92259336	40.330
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	99872576	40.316
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	72137856	29.293
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.006
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60677192	23.664
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis (including Boxity)	27650704	15.122
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Constructed Product Result analysis	2132568	0.648
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Worker Wrapper binds	1050896	0.447
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	48196464	20.635
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Exitification transformation	5096	0.007
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	12166480	9.059
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Common sub-expression	5224	0.010
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.002
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60180192	23.965
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis	22611888	11.654
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	CoreTidy	4006840	1.946
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	LatePlugins	784	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	CorePrep	4073584	1.470
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	CoreToStg	12898376	4.874
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	CodeGen	269432336	111.305
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	WriteIface	1160392	0.176
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Parser	systool:as	81008	0.235
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Parser	1537688	0.649
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	ConsistencyCheck	26424	0.016
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Renamer/typechecker	15301632	11.452
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Desugar	1704456	0.557
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	27352792	10.917
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Specialise	1981096	0.531
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3910632	0.917
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24163536	8.186
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24492760	6.911
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25023768	7.192
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.006
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21614024	6.746
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis (including Boxity)	4820160	1.167
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Constructed Product Result analysis	1404360	0.283
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Worker Wrapper binds	421960	0.116
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25663544	8.459
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5718328	1.538
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Common sub-expression	5224	0.004
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.002
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21671328	7.837
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis	4739944	1.320
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreTidy	3240720	1.930
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	LatePlugins	784	0.002
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	CorePrep	3104560	0.738
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreToStg	10294400	5.935
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	CodeGen	138414424	52.678
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	WriteIface	1160392	0.136
+TL	b	b-mtl	1	b-mtl-lang-0.1/build	src/Mini/Syntax	systool:as	81008	0.199
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Parser	12044104	3.766
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	ConsistencyCheck	37552	0.053
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Renamer/typechecker	28632472	13.867
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Desugar	4595328	2.314
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	22610320	9.612
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Specialise	1503632	0.462
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4425520	2.336
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19478392	6.220
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12864976	4.642
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12535312	3.890
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.005
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Called arity analysis	5152	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	15895424	4.739
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis (including Boxity)	2886064	1.146
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Constructed Product Result analysis	456792	0.202
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Worker Wrapper binds	380880	0.783
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19619240	6.959
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Exitification transformation	5096	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5050952	2.214
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Common sub-expression	5224	0.005
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	16068072	5.183
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis	2964856	1.797
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	CoreTidy	1872408	0.797
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	CorePrep	1533160	0.470
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	CoreToStg	4071376	3.035
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	CodeGen	70754176	29.564
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	WriteIface	1161040	0.140
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec	systool:as	81368	0.218
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Parser	7105896	1.240
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	ConsistencyCheck	32728	0.032
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Renamer/typechecker	24298544	9.569
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Desugar	4007512	1.069
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21768656	5.928
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Specialise	1100904	0.296
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3081840	0.849
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	20929376	6.344
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21546472	7.850
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6505488	1.755
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15794912	4.278
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis (including Boxity)	2317632	0.799
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Constructed Product Result analysis	423976	0.130
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Worker Wrapper binds	130824	0.047
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6007680	1.544
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Exitification transformation	5096	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3579312	0.896
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Common sub-expression	5224	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15563552	5.949
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis	2354616	0.826
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreTidy	1171776	0.534
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CorePrep	1187320	0.342
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreToStg	3163016	0.746
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CodeGen	50492672	20.098
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	WriteIface	1169440	0.172
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte	systool:as	81688	0.246
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Parser	5095376	1.332
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	ConsistencyCheck	28944	0.028
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Renamer/typechecker	14828584	5.335
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Desugar	2842424	0.683
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	19796272	8.938
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Specialise	1228928	0.287
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3100640	0.888
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	13256312	3.366
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	16253104	4.022
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	4788216	1.118
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	11164872	2.680
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis (including Boxity)	2348784	0.728
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Constructed Product Result analysis	344352	0.106
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Worker Wrapper binds	170856	0.064
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	9696640	2.651
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Exitification transformation	5096	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2550280	2.452
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Common sub-expression	5224	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	6321296	1.676
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis	2753584	0.825
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreTidy	1263168	0.525
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CorePrep	953368	0.278
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreToStg	2590888	0.703
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CodeGen	37002728	15.503
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	WriteIface	1176976	0.128
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	systool:as	82112	0.205
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Parser	6932904	1.860
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	ConsistencyCheck	162952	0.107
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Renamer/typechecker	27885376	10.746
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Desugar	4061288	1.386
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	47089888	18.500
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Specialise	2834144	0.954
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6389080	1.729
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	44480760	13.340
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	41149560	13.745
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	39540624	13.441
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	32255448	9.428
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis (including Boxity)	5603488	2.210
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Constructed Product Result analysis	731128	0.231
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Worker Wrapper binds	688088	0.252
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30599656	11.789
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Exitification transformation	5096	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6656520	1.847
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Common sub-expression	5224	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30427336	9.406
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis	5605096	2.215
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreTidy	1731032	0.870
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CorePrep	2005712	0.677
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreToStg	5542232	1.823
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CodeGen	105163408	41.700
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	WriteIface	1176944	0.133
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	systool:as	82040	0.235
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Parser	8609560	1.946
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	ConsistencyCheck	31768	0.030
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Renamer/typechecker	28654640	11.291
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Desugar	4892160	1.904
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	21278688	7.495
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Specialise	1301224	0.918
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3713152	0.858
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	24791568	9.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	31761448	11.687
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	7292344	2.847
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Called arity analysis	5152	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	18093064	6.446
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis (including Boxity)	2720848	1.338
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Constructed Product Result analysis	507264	0.127
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Worker Wrapper binds	190912	0.060
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	6885200	2.694
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Exitification transformation	5096	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4204488	64.342
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Common sub-expression	5224	0.010
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	17627728	4.916
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis	2802488	0.969
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreTidy	1938152	0.718
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	CorePrep	1521816	0.393
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreToStg	3933664	0.882
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	CodeGen	65904600	28.856
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	WriteIface	1169432	0.140
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char	systool:as	81680	0.232
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Parser	11537896	2.307
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	ConsistencyCheck	1834712	0.911
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Renamer/typechecker	37693040	19.550
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Desugar	5683080	1.938
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	65904064	26.042
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Specialise	4160616	1.339
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	10410144	2.970
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	43989448	14.737
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	84709896	33.897
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	82922128	28.466
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	51327472	16.381
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis (including Boxity)	8895800	6.207
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Constructed Product Result analysis	1193704	0.349
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Worker Wrapper binds	1107768	0.372
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	46304008	15.553
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11004000	3.349
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Common sub-expression	5224	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	48193224	19.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis	8793104	3.671
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreTidy	3134672	1.536
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CorePrep	3313512	1.162
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreToStg	9169320	2.556
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CodeGen	181031336	70.619
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	WriteIface	1176936	0.129
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	systool:as	82040	0.262
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Parser	10922808	2.281
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	ConsistencyCheck	42936	0.034
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Renamer/typechecker	78064704	33.394
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Desugar	19142440	10.418
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	50594912	18.851
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Specialise	3779128	0.865
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	15456128	8.401
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	12091320	3.425
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.149
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.173
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.005
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	33923840	10.864
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis (including Boxity)	9516872	2.985
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Constructed Product Result analysis	903864	0.367
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Worker Wrapper binds	2563528	0.537
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	24761008	9.600
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	16453128	4.019
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Common sub-expression	5224	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	35816584	14.753
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis	10314160	3.514
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreTidy	6510472	2.552
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	CorePrep	5173696	1.288
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreToStg	11587136	2.837
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	CodeGen	214641344	92.551
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	WriteIface	1169464	0.151
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Class	systool:as	81744	0.256
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Parser	796064	0.549
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	ConsistencyCheck	3955552	3.275
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Renamer/typechecker	7783656	5.727
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Desugar	285720	0.153
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	840112	0.436
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Specialise	65416	0.045
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	150384	0.084
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	702008	0.265
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	0.092
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	0.085
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Called arity analysis	5152	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	779040	1.651
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis (including Boxity)	157576	0.096
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Constructed Product Result analysis	20680	0.019
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Worker Wrapper binds	13688	0.011
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	320600	0.102
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Exitification transformation	5096	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	163832	0.066
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Common sub-expression	5224	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	787640	0.253
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis	168512	0.069
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreTidy	79128	0.063
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	CorePrep	65696	0.055
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreToStg	150088	0.106
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	CodeGen	3086584	1.680
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	WriteIface	1169488	0.105
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Common	systool:as	81792	0.157
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Parser	6584296	2.915
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	ConsistencyCheck	46848	0.056
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Renamer/typechecker	47758752	23.904
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Desugar	4607784	1.601
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	27250784	12.311
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Specialise	2971008	0.762
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5343792	1.569
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	19060968	7.405
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13583800	3.841
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	8871080	3.024
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	16742352	5.816
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis (including Boxity)	3180800	1.184
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Constructed Product Result analysis	375520	0.179
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Worker Wrapper binds	660088	0.209
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	10860136	4.145
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Exitification transformation	5096	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4823176	1.282
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Common sub-expression	5224	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13436160	5.304
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis	3411104	1.960
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreTidy	2353808	0.918
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CorePrep	1526904	0.500
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreToStg	3893616	1.136
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CodeGen	69645464	32.151
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	WriteIface	1169464	0.138
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Debug	systool:as	81744	0.220
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	249480	0.203
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	4600	0.017
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	541640	0.869
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	5080	0.012
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169600	0.084
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	10856216	1.903
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	15087576	9.087
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	142182568	71.451
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Desugar	14587152	11.781
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	116713768	58.318
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Specialise	13806752	11.463
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	23280568	13.448
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136166448	71.976
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	131379608	70.040
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	88045768	47.151
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	113090344	110.213
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis (including Boxity)	15482696	6.426
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Constructed Product Result analysis	3601480	1.212
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Worker Wrapper binds	3054648	0.811
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136226648	64.775
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29245560	18.332
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Common sub-expression	5224	0.010
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	84961424	36.308
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis	16553704	8.776
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	14172704	7.043
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	CorePrep	8514312	2.685
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreToStg	26166256	10.040
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	CodeGen	477724696	189.267
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169472	0.205
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error	systool:as	81744	0.192
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Parser	3736960	1.209
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	ConsistencyCheck	32576	0.024
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Renamer/typechecker	37318392	12.618
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Desugar	4555312	1.463
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	30907784	15.255
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Specialise	3570208	1.093
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7461976	2.028
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	27334200	11.937
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	18381736	5.376
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	16932592	5.053
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	23313168	8.160
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis (including Boxity)	4752712	1.639
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Constructed Product Result analysis	883224	0.390
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Worker Wrapper binds	1135696	0.294
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	21276440	6.740
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8944232	5.395
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Common sub-expression	5224	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	25949704	8.001
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis	5132520	1.962
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreTidy	4172640	1.689
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CorePrep	2581784	0.838
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreToStg	7080696	2.094
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CodeGen	138037560	60.898
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	WriteIface	1177224	0.137
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	systool:as	82224	0.277
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	186616	0.185
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	4600	0.005
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	555928	0.424
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	10632	0.013
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169696	0.990
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	20356904	4.207
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	50240	0.045
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	73765600	51.118
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Desugar	12331416	4.363
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	100861600	51.492
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Specialise	4850768	1.508
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	19902048	10.680
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	86256576	41.943
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	62892544	27.167
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	61312768	27.188
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	76431920	36.037
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis (including Boxity)	11349120	4.426
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Constructed Product Result analysis	1590944	0.626
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Worker Wrapper binds	1592512	0.509
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	94196736	47.844
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22670624	10.106
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Common sub-expression	5224	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	59377328	26.937
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis	11791648	9.336
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	8127912	3.204
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CorePrep	5427360	8.978
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreToStg	15101192	12.061
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CodeGen	248260976	95.738
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169552	0.162
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Internal	systool:as	81928	0.194
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Parser	2112480	0.482
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	ConsistencyCheck	28592	0.024
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Renamer/typechecker	4254544	2.729
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Desugar	524496	0.226
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	3813968	1.906
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Specialise	181712	0.093
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	529608	0.193
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2040688	0.604
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.266
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.268
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Called arity analysis	5152	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2497296	0.678
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis (including Boxity)	736656	0.283
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Constructed Product Result analysis	67432	0.036
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Worker Wrapper binds	113800	0.052
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	937576	0.271
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Exitification transformation	5096	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	555968	0.159
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Common sub-expression	5224	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.001
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2471352	0.919
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis	737672	0.242
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreTidy	148656	0.095
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CorePrep	200024	0.102
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreToStg	485648	0.198
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CodeGen	10949232	4.765
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	WriteIface	1169456	0.104
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	systool:as	81736	0.161
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Parser	2397792	0.737
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	ConsistencyCheck	14736	0.012
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Renamer/typechecker	92934912	98.344
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Desugar	2955296	1.282
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	56982640	29.552
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Specialise	5357184	1.631
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6367872	3.906
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	34702360	13.879
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	45009192	17.204
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	19286392	6.821
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.005
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	25233872	9.281
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis (including Boxity)	4477200	1.789
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Constructed Product Result analysis	1038104	0.375
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Worker Wrapper binds	1302064	1.332
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	38978768	15.098
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Exitification transformation	5096	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6965096	3.415
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Common sub-expression	5224	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	28653312	11.845
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis	4867264	2.800
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreTidy	5035320	1.783
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CorePrep	2753408	0.815
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreToStg	7869776	4.988
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CodeGen	149238968	65.626
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	WriteIface	1169400	0.214
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Pos	systool:as	85168	0.290
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Parser	2204944	0.507
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	ConsistencyCheck	17120	0.014
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Renamer/typechecker	55280312	31.016
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Desugar	2950088	44.505
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	41045600	14.774
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Specialise	4982304	1.430
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7969680	2.289
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	38336032	13.749
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	36671848	11.966
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	8200528	2.489
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.006
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	21489560	7.394
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis (including Boxity)	3939344	1.357
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Constructed Product Result analysis	795160	0.367
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Worker Wrapper binds	1126016	0.286
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	37593208	13.902
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8482520	2.151
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Common sub-expression	5224	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	29094176	8.933
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis	5255248	3.896
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreTidy	5309800	1.911
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	LatePlugins	784	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	CorePrep	3126704	0.960
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreToStg	8459032	2.260
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	CodeGen	157493800	68.139
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	WriteIface	1169464	0.137
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/State	systool:as	81744	0.189
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Parser	17906648	3.807
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	ConsistencyCheck	17858280	5.687
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Renamer/typechecker	75694624	52.620
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Desugar	9839992	3.051
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	95206136	50.837
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Specialise	6978296	2.207
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	11778416	6.569
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	99163632	52.547
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	101105648	51.439
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	124888056	61.068
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.007
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	142056840	111.903
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis (including Boxity)	16872528	6.872
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Constructed Product Result analysis	5397832	1.609
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Worker Wrapper binds	3211328	0.989
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	158301704	75.195
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Exitification transformation	5096	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	24813040	12.040
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Common sub-expression	5224	0.009
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	122144152	56.813
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis	17148544	12.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreTidy	12824288	5.444
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CorePrep	9741296	2.661
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreToStg	34462048	28.422
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CodeGen	343025592	140.775
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	WriteIface	1169496	0.197
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Stream	systool:as	81800	0.214
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Parser	3705496	0.978
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	ConsistencyCheck	7456	0.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Renamer/typechecker	7908944	6.756
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Desugar	680072	0.366
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6261344	4.519
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Specialise	735632	1.051
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2813976	0.529
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6767568	1.860
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4430176	1.100
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4136264	1.110
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Called arity analysis	5152	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	7399688	1.866
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis (including Boxity)	830616	0.286
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Constructed Product Result analysis	259936	0.077
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Worker Wrapper binds	89000	0.045
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4140416	1.031
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Exitification transformation	5096	0.004
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2993504	1.008
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Common sub-expression	5224	0.003
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	20184912	4.852
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis	1893544	0.375
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreTidy	3098552	0.996
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	LatePlugins	784	0.002
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CorePrep	1525928	0.777
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreToStg	4332528	0.810
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CodeGen	26082448	8.245
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	WriteIface	1169512	0.107
+TL	b	b-mtl	1	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	systool:as	81864	0.240
+TL	b	b-mtl	1	megaparsec-9.7.1/build	non-module	initializing unit database	5526104	1.431
+TL	b	b-mtl	1	megaparsec-9.7.1/build	non-module	Chasing dependencies	2471696	24.185
+TT	b	b-mtl	1	as	21	0.323	0.261	0.050
+TT	b	b-mtl	1	link-cc	2	0.030	0.021	0.008
+TT	b	b-mtl	1	ld	1	0.510	0.389	0.119
+TT	b	b-mtl	1	ar	2	0.026	0.007	0.014
+TT	b	b-mtl	1	other	15	0.078	0.051	0.024
+TB	b	b-mtl	2	14.07	13.02	1.07	378040
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	initializing unit database	5641272	1.659
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	Chasing dependencies	250024	12.375
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	148656	0.349
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	123032	0.209
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:linker	1153848	0.957
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Parser	4407360	1.350
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	ConsistencyCheck	42344	0.033
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Renamer/typechecker	62501032	52.567
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Desugar	5048864	2.611
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	47167672	53.394
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Specialise	98574432	48.301
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	43023416	27.279
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	910535392	627.287
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	600808304	431.439
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	659248880	501.201
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	800842000	529.249
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis (including Boxity)	152540208	72.020
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Constructed Product Result analysis	34208032	17.514
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Worker Wrapper binds	11712008	7.936
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	689764464	551.811
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	146474080	115.014
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Common sub-expression	5224	0.011
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.003
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	590873432	437.939
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis	147315232	67.189
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreTidy	53495080	46.700
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CorePrep	47829760	77.906
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreToStg	183849680	164.037
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CodeGen	2284412672	909.505
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	WriteIface	1181592	0.171
+TL	b	b-mtl	2	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	systool:as	85280	0.624
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	non-module	initializing unit database	5634024	1.532
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	non-module	Chasing dependencies	283816	13.798
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Parser	6609152	2.108
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	ConsistencyCheck	64040744	72.148
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Renamer/typechecker	117422232	108.306
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Desugar	5954832	5.096
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	67986072	30.731
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Specialise	5183832	2.551
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8604296	2.613
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	73372440	31.797
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	96360512	81.908
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	121272168	57.048
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.007
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	132350464	60.216
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis (including Boxity)	16004696	5.480
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Constructed Product Result analysis	4679904	1.517
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Worker Wrapper binds	1465176	0.677
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	137720376	67.463
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	26993120	14.880
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Common sub-expression	5224	0.009
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	113168040	59.451
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis	18686440	9.075
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	CoreTidy	10904648	3.404
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	LatePlugins	784	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	CorePrep	8657216	2.921
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	CoreToStg	33120392	19.207
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	CodeGen	345499968	144.425
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	WriteIface	1160304	0.109
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Gen	systool:as	84360	0.348
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Parser	8557992	1.889
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	ConsistencyCheck	38728	0.033
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Renamer/typechecker	54327248	30.116
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Desugar	8430128	4.600
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	79277936	34.740
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Specialise	6060040	2.532
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	12388352	5.880
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	92259336	81.810
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	99872576	39.362
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	72137856	29.583
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.007
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60677192	22.768
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis (including Boxity)	27650704	14.817
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Constructed Product Result analysis	2132568	0.662
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Worker Wrapper binds	1050896	0.433
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	48196464	20.413
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Exitification transformation	5096	0.007
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	12166480	4.158
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Common sub-expression	5224	0.009
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60180192	28.219
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis	22611888	11.213
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	CoreTidy	4006840	1.769
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	LatePlugins	784	0.002
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	CorePrep	4073584	1.392
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	CoreToStg	12898376	4.792
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	CodeGen	269432336	110.104
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	WriteIface	1160392	0.140
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Parser	systool:as	81008	0.297
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Parser	1537688	0.519
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	ConsistencyCheck	26424	0.017
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Renamer/typechecker	15299864	11.767
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Desugar	1704456	0.559
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	27352792	11.001
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Specialise	1981096	0.538
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3910632	0.945
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24163536	8.358
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24492760	7.394
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25023768	7.870
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.007
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21614024	7.863
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis (including Boxity)	4820160	1.137
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Constructed Product Result analysis	1404360	0.286
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Worker Wrapper binds	421960	0.112
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25663544	7.486
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Exitification transformation	5096	0.007
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5718328	2.827
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Common sub-expression	5224	0.020
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.004
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21671328	7.813
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis	4739944	1.302
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreTidy	3240720	1.905
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	LatePlugins	784	0.002
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	CorePrep	3104560	0.689
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreToStg	10294400	5.663
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	CodeGen	138414424	51.520
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	WriteIface	1160392	0.140
+TL	b	b-mtl	2	b-mtl-lang-0.1/build	src/Mini/Syntax	systool:as	81008	0.208
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Parser	12044104	3.445
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	ConsistencyCheck	37552	0.052
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Renamer/typechecker	28632496	12.093
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Desugar	4595328	3.124
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	22610320	9.209
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Specialise	1503632	1.796
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4425520	1.139
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19478392	6.541
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12864976	4.304
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12535312	4.091
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.005
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	15895424	4.968
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis (including Boxity)	2886064	1.154
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Constructed Product Result analysis	456792	0.204
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Worker Wrapper binds	380880	0.166
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19619240	6.549
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5050952	2.472
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Common sub-expression	5224	0.009
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	16068072	5.424
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis	2964856	1.187
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	CoreTidy	1872408	0.831
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	CorePrep	1533160	0.509
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	CoreToStg	4071376	3.140
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	CodeGen	70754176	30.355
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	WriteIface	1161040	0.140
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec	systool:as	81368	0.242
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Parser	7105896	1.455
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	ConsistencyCheck	32728	0.033
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Renamer/typechecker	24298688	7.950
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Desugar	4007512	3.417
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21768656	5.876
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Specialise	1100904	0.311
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3081840	0.849
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	20929376	5.877
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21546472	7.999
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6505488	1.684
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15794912	4.148
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis (including Boxity)	2317632	0.861
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Constructed Product Result analysis	423976	0.133
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Worker Wrapper binds	130824	0.047
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6007680	1.576
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Exitification transformation	5096	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3579312	0.905
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Common sub-expression	5224	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15563552	4.415
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis	2354616	0.888
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreTidy	1171776	0.524
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CorePrep	1187320	0.353
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreToStg	3163016	0.767
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CodeGen	50492672	22.952
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	WriteIface	1169440	0.131
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte	systool:as	81688	0.246
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Parser	5095376	0.993
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	ConsistencyCheck	28944	0.027
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Renamer/typechecker	14828584	5.243
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Desugar	2842424	0.655
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	19796272	5.618
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Specialise	1228928	3.313
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3100640	0.795
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	13256312	3.215
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	16253104	3.925
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	4788216	1.116
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	11164872	2.636
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis (including Boxity)	2348784	0.739
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Constructed Product Result analysis	344352	0.109
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Worker Wrapper binds	170856	0.063
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	9696640	2.436
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Exitification transformation	5096	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2550280	0.653
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Common sub-expression	5224	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	6321296	1.873
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis	2753584	0.971
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreTidy	1263168	2.199
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CorePrep	953368	0.282
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreToStg	2590888	0.742
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CodeGen	37002728	15.845
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	WriteIface	1176976	0.129
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	systool:as	82112	0.267
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Parser	6932904	1.513
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	ConsistencyCheck	162952	0.104
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Renamer/typechecker	27885376	9.957
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Desugar	4061288	4.027
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	47089888	14.216
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Specialise	2834144	0.967
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6389080	1.852
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	44480760	15.514
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	41149560	14.166
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	39540624	11.640
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	32255448	11.813
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis (including Boxity)	5603488	2.023
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Constructed Product Result analysis	731128	0.216
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Worker Wrapper binds	688088	0.241
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30599656	9.646
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6656520	1.859
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Common sub-expression	5224	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30427336	11.502
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis	5605096	2.021
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreTidy	1731032	0.835
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CorePrep	2005712	0.648
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreToStg	5542232	1.457
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CodeGen	105163408	40.777
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	WriteIface	1176944	0.141
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	systool:as	82040	0.277
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Parser	8609560	2.384
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	ConsistencyCheck	31768	0.029
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Renamer/typechecker	28652888	11.946
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Desugar	4892160	1.212
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	21278688	10.044
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Specialise	1301224	0.277
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3713152	0.896
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	24791568	8.329
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	31761448	9.799
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	7292344	2.470
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	18093064	5.843
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis (including Boxity)	2720848	1.544
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Constructed Product Result analysis	507264	0.123
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Worker Wrapper binds	190912	0.067
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	6885200	2.561
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Exitification transformation	5096	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4204488	0.882
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Common sub-expression	5224	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	17627728	5.971
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis	2802488	2.594
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreTidy	1938152	0.696
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	CorePrep	1521816	1.548
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreToStg	3933664	0.865
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	CodeGen	65904600	28.663
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	WriteIface	1169432	0.130
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char	systool:as	81680	0.261
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Parser	11537896	4.088
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	ConsistencyCheck	1834712	0.903
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Renamer/typechecker	37691576	19.053
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Desugar	5683080	2.701
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	65904064	91.069
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Specialise	4160616	1.504
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	10410144	2.971
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	43989448	17.548
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	84709896	31.522
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	82922128	28.902
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	51327472	19.762
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis (including Boxity)	8895800	3.515
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Constructed Product Result analysis	1193704	0.391
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Worker Wrapper binds	1107768	0.423
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	46304008	16.043
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Exitification transformation	5096	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11004000	3.580
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Common sub-expression	5224	0.009
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	48193224	20.712
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis	8793104	3.824
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreTidy	3134672	1.574
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CorePrep	3313512	1.152
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreToStg	9169320	2.794
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CodeGen	181031336	72.594
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	WriteIface	1176936	0.138
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	systool:as	82040	0.237
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Parser	10922808	1.656
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	ConsistencyCheck	42936	0.037
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Renamer/typechecker	78062960	32.849
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Desugar	19142440	10.348
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	50594912	18.170
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Specialise	3779128	0.865
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	15456128	8.560
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	12091320	3.411
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.154
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.140
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.005
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	33923840	11.312
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis (including Boxity)	9516872	3.035
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Constructed Product Result analysis	903864	0.371
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Worker Wrapper binds	2563528	0.533
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	24761008	9.312
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	16453128	3.713
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Common sub-expression	5224	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	35816584	14.466
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis	10314160	3.450
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreTidy	6510472	2.530
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	LatePlugins	784	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	CorePrep	5173696	1.282
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreToStg	11587136	2.983
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	CodeGen	214641344	92.924
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	WriteIface	1169464	0.151
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Class	systool:as	81744	0.276
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Parser	796064	0.550
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	ConsistencyCheck	3955552	1.735
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Renamer/typechecker	7783680	4.055
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Desugar	285720	0.162
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	840112	0.459
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Specialise	65416	0.047
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	150384	0.086
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	702008	0.278
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	0.101
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	0.092
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	779040	2.342
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis (including Boxity)	157576	0.091
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Constructed Product Result analysis	20680	0.018
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Worker Wrapper binds	13688	0.014
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	320600	0.102
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Exitification transformation	5096	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	163832	0.063
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Common sub-expression	5224	0.005
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	787640	0.251
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis	168512	0.066
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreTidy	79128	0.062
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	LatePlugins	784	0.001
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	CorePrep	65696	0.056
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreToStg	150088	0.102
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	CodeGen	3086584	1.677
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	WriteIface	1169488	0.099
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Common	systool:as	81792	0.215
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Parser	6584296	1.348
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	ConsistencyCheck	46848	0.059
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Renamer/typechecker	47758752	24.445
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Desugar	4607784	3.907
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	27250784	9.180
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Specialise	2971008	0.781
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5343792	2.998
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	19060968	6.231
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13583800	3.829
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	8871080	3.737
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.006
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	16742352	6.174
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis (including Boxity)	3180800	1.542
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Constructed Product Result analysis	375520	0.166
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Worker Wrapper binds	660088	0.192
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	10860136	3.345
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Exitification transformation	5096	0.005
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4823176	2.600
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Common sub-expression	5224	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13436160	3.830
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis	3411104	2.129
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreTidy	2353808	0.908
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CorePrep	1526904	0.503
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreToStg	3893616	1.108
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CodeGen	69645464	32.101
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	WriteIface	1169464	0.137
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Debug	systool:as	81744	0.240
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	249480	0.165
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	4600	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	541592	0.434
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	5080	0.012
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169600	0.453
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	10856216	2.370
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	15087576	9.426
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	142182568	72.444
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Desugar	14587152	11.634
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	116713768	58.045
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Specialise	13806752	11.399
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	23280568	13.507
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136166448	71.351
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	131379608	70.310
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	88045768	49.106
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	113090344	106.520
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis (including Boxity)	15482696	6.813
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Constructed Product Result analysis	3601480	1.396
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Worker Wrapper binds	3054648	0.891
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136226648	67.410
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29245560	16.570
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Common sub-expression	5224	0.011
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	84961424	40.020
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis	16553704	13.814
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	14172704	5.770
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	LatePlugins	784	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	CorePrep	8514312	3.137
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreToStg	26166256	27.681
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	CodeGen	477724696	183.412
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169472	0.167
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error	systool:as	81744	0.312
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Parser	3736960	1.142
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	ConsistencyCheck	32576	0.027
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Renamer/typechecker	37318544	17.921
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Desugar	4555312	1.392
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	30907784	14.185
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Specialise	3570208	1.114
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7461976	2.023
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	27334200	8.645
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	18381736	7.400
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	16932592	5.092
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	23313168	6.848
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis (including Boxity)	4752712	2.770
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Constructed Product Result analysis	883224	0.360
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Worker Wrapper binds	1135696	0.302
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	21276440	6.842
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Exitification transformation	5096	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8944232	2.596
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Common sub-expression	5224	0.006
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	25949704	10.514
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis	5132520	1.919
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreTidy	4172640	1.675
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CorePrep	2581784	0.790
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreToStg	7080696	1.979
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CodeGen	138037560	61.939
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	WriteIface	1177224	0.141
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	systool:as	82224	0.255
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	186616	0.159
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	4600	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	554160	0.430
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	10632	0.014
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169696	0.936
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	20356904	3.978
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	50240	0.061
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	73763936	49.251
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Desugar	12331416	3.804
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	100861600	48.895
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Specialise	4850768	7.043
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	19902048	5.679
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	86256576	40.969
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	62892544	28.026
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	61312768	27.692
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	76431920	32.896
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis (including Boxity)	11349120	8.183
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Constructed Product Result analysis	1590944	0.648
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Worker Wrapper binds	1592512	0.545
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	94196736	44.720
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22670624	11.566
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Common sub-expression	5224	0.010
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	59377328	28.069
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis	11791648	8.429
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	8127912	3.506
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	LatePlugins	784	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CorePrep	5427360	2.074
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreToStg	15101192	14.059
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CodeGen	248260976	103.402
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169552	0.208
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Internal	systool:as	81928	0.243
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Parser	2112480	0.838
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	ConsistencyCheck	28592	0.024
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Renamer/typechecker	4254544	3.630
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Desugar	524496	0.215
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	3813968	1.390
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Specialise	181712	0.094
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	529608	0.197
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2040688	0.626
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.911
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.270
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2497296	0.689
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis (including Boxity)	736656	0.278
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Constructed Product Result analysis	67432	0.034
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Worker Wrapper binds	113800	0.052
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	937576	0.269
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Exitification transformation	5096	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	555968	0.166
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Common sub-expression	5224	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.001
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2471352	0.708
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis	737672	0.249
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreTidy	148656	0.101
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CorePrep	200024	0.107
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreToStg	485648	0.208
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CodeGen	10949232	4.955
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	WriteIface	1169456	0.107
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	systool:as	81736	0.218
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Parser	2397792	0.717
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	ConsistencyCheck	14736	0.013
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Renamer/typechecker	92933264	98.728
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Desugar	2955296	1.196
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	56982640	30.661
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Specialise	5357184	1.608
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6367872	4.036
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	34702360	13.884
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	45009192	17.794
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	19286392	7.082
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.006
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	25233872	10.237
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis (including Boxity)	4477200	1.865
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Constructed Product Result analysis	1038104	0.374
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Worker Wrapper binds	1302064	1.357
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	38978768	15.073
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Exitification transformation	5096	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6965096	3.463
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Common sub-expression	5224	0.010
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	28653312	11.996
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis	4867264	2.996
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreTidy	5035320	1.790
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CorePrep	2753408	0.837
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreToStg	7869776	4.894
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CodeGen	149238968	65.739
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	WriteIface	1169400	0.189
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Pos	systool:as	85168	0.227
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Parser	2204944	0.479
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	ConsistencyCheck	17120	0.014
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Renamer/typechecker	55280312	73.897
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Desugar	2950088	1.291
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	41045600	15.439
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Specialise	4982304	1.438
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7969680	2.189
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	38336032	13.682
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	36671848	12.337
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	8200528	2.375
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.006
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	21489560	7.263
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis (including Boxity)	3939344	1.428
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Constructed Product Result analysis	795160	0.373
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Worker Wrapper binds	1126016	0.289
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	37593208	14.296
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8482520	2.226
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Common sub-expression	5224	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	29094176	8.974
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis	5255248	3.749
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreTidy	5309800	1.903
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	CorePrep	3126704	0.959
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreToStg	8459032	2.355
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	CodeGen	157493800	66.229
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	WriteIface	1169464	0.139
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/State	systool:as	81744	0.229
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Parser	17906648	3.748
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	ConsistencyCheck	17858280	5.650
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Renamer/typechecker	75695928	57.000
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Desugar	9839992	3.084
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	95206136	51.726
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Specialise	6978296	5.000
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	11778416	3.993
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	99163632	50.399
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	101138416	51.624
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	124888056	60.414
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.007
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	142056840	112.987
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis (including Boxity)	16872528	6.434
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Constructed Product Result analysis	5397832	1.741
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Worker Wrapper binds	3211328	0.939
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	158301704	75.243
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Exitification transformation	5096	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	24813040	12.239
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Common sub-expression	5224	0.011
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	122144152	58.218
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis	17148544	11.827
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreTidy	12824288	4.476
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	LatePlugins	784	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CorePrep	9741296	2.709
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreToStg	34462048	28.174
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CodeGen	343025592	143.512
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	WriteIface	1169496	0.241
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Stream	systool:as	81800	0.258
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Parser	3705496	3.831
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	ConsistencyCheck	7456	0.008
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Renamer/typechecker	7908944	4.408
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Desugar	680072	3.555
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6261344	3.490
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Specialise	735632	0.181
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2813976	0.592
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6767568	2.050
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4430176	1.310
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4136264	0.937
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Called arity analysis	5152	0.003
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	7399688	1.878
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis (including Boxity)	830616	0.293
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Constructed Product Result analysis	259936	0.084
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Worker Wrapper binds	89000	0.047
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4140416	1.324
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Exitification transformation	5096	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2993504	0.559
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Common sub-expression	5224	0.004
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	20184912	4.882
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis	1893544	0.395
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreTidy	3098552	1.278
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	LatePlugins	784	0.002
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CorePrep	1525928	0.287
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreToStg	4332528	1.558
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CodeGen	26082448	8.016
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	WriteIface	1169512	0.119
+TL	b	b-mtl	2	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	systool:as	81864	0.208
+TL	b	b-mtl	2	megaparsec-9.7.1/build	non-module	initializing unit database	5526104	1.574
+TL	b	b-mtl	2	megaparsec-9.7.1/build	non-module	Chasing dependencies	2471696	24.464
+TT	b	b-mtl	2	as	21	0.324	0.267	0.048
+TT	b	b-mtl	2	link-cc	2	0.031	0.021	0.009
+TT	b	b-mtl	2	ld	1	0.501	0.393	0.107
+TT	b	b-mtl	2	ar	2	0.022	0.009	0.009
+TT	b	b-mtl	2	other	15	0.078	0.044	0.029
+TB	b	b-mtl	3	14.07	12.83	1.25	375972
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	initializing unit database	5641272	1.481
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	Chasing dependencies	250024	12.616
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	148656	0.389
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:cc	123032	0.227
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	non-module	systool:linker	1153848	0.935
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Parser	4407360	1.337
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	ConsistencyCheck	42344	0.028
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Renamer/typechecker	62502800	52.832
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Desugar	5048864	2.582
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	47167672	52.717
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Specialise	98574432	48.365
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	43023416	27.308
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	910502624	629.173
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	600841072	431.055
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	659347184	498.639
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	800678160	538.126
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis (including Boxity)	152540208	72.149
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Constructed Product Result analysis	34208032	17.386
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Worker Wrapper binds	11712008	8.113
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	689731696	554.703
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	146474080	112.943
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Common sub-expression	5224	0.010
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Float inwards	5104	0.003
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Simplifier	590873432	447.790
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	Demand analysis	147315232	64.008
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreTidy	53495080	41.821
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CorePrep	47829760	74.987
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CoreToStg	183816912	167.647
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	CodeGen	2284412672	905.879
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	WriteIface	1181592	0.190
+TL	b	b-mtl	3	b-mtl-0.1/x/b-mtl/build/b-mtl/b-mtl-tmp	workload/Main	systool:as	85280	0.386
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	non-module	initializing unit database	5634024	1.539
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	non-module	Chasing dependencies	283816	14.019
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Parser	6609152	2.087
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	ConsistencyCheck	64040744	74.540
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Renamer/typechecker	117422216	111.451
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Desugar	5954832	5.275
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	67986072	32.062
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Specialise	5183832	2.502
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	8604296	2.567
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	73372440	31.994
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	96360512	83.625
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	121272168	56.865
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.007
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	132350464	59.472
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis (including Boxity)	16004696	5.319
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Constructed Product Result analysis	4679904	1.986
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Worker Wrapper binds	1465176	0.628
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	137720376	65.786
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	26993120	14.494
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Common sub-expression	5224	0.009
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Float inwards	5104	0.003
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Simplifier	113168040	56.555
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	Demand analysis	18686440	9.449
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	CoreTidy	10904648	3.408
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	LatePlugins	784	0.002
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	CorePrep	8657216	2.936
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	CoreToStg	33120392	24.584
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	CodeGen	345499968	142.747
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	WriteIface	1160304	0.109
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Gen	systool:as	84360	0.355
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Parser	8557992	1.970
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	ConsistencyCheck	38728	0.034
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Renamer/typechecker	54325504	30.062
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Desugar	8430128	4.680
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	79277936	35.294
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Specialise	6060040	2.532
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	12388352	5.827
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	92259336	80.590
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	99872576	38.974
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	72137856	30.422
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.007
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60677192	23.100
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis (including Boxity)	27650704	14.825
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Constructed Product Result analysis	2132568	0.733
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Worker Wrapper binds	1050896	0.500
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	48196464	20.332
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	12166480	4.079
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Common sub-expression	5224	0.008
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Float inwards	5104	0.002
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Simplifier	60180192	27.479
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	Demand analysis	22611888	12.004
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	CoreTidy	4006840	1.848
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	LatePlugins	784	0.002
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	CorePrep	4073584	1.500
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	CoreToStg	12898376	4.698
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	CodeGen	269432336	111.097
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	WriteIface	1160392	0.147
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Parser	systool:as	81008	0.257
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Parser	1537688	0.486
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	ConsistencyCheck	26424	0.016
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Renamer/typechecker	15299888	11.609
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Desugar	1704456	0.551
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	27352792	10.836
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Specialise	1981096	0.532
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3910632	0.900
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24163536	8.897
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	24492760	6.830
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25023768	7.439
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.007
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21614024	6.826
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis (including Boxity)	4820160	1.165
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Constructed Product Result analysis	1404360	0.292
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Worker Wrapper binds	421960	0.114
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	25663544	7.349
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Exitification transformation	5096	0.006
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5718328	2.050
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Common sub-expression	5224	0.005
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Float inwards	5104	0.002
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Simplifier	21671328	7.430
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	Demand analysis	4739944	1.254
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreTidy	3240720	1.868
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	LatePlugins	784	0.002
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	CorePrep	3104560	1.571
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	CoreToStg	10294400	6.135
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	CodeGen	138414424	52.769
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	WriteIface	1160392	0.140
+TL	b	b-mtl	3	b-mtl-lang-0.1/build	src/Mini/Syntax	systool:as	81008	0.242
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Parser	12044104	3.390
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	ConsistencyCheck	37552	0.061
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Renamer/typechecker	28632472	13.595
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Desugar	4595328	2.873
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	22610320	9.544
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Specialise	1503632	0.475
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	4425520	2.028
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19478392	7.233
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12864976	4.726
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	12535312	4.094
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.009
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	15895424	5.428
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis (including Boxity)	2886064	1.123
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Constructed Product Result analysis	456792	0.206
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Worker Wrapper binds	380880	0.165
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	19619240	7.552
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Exitification transformation	5096	0.006
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	5050952	1.265
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Common sub-expression	5224	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Simplifier	16068072	5.896
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	Demand analysis	2964856	1.121
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	CoreTidy	1872408	0.861
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	CorePrep	1533160	0.497
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	CoreToStg	4071376	1.270
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	CodeGen	70754176	31.121
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	WriteIface	1161040	0.158
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec	systool:as	81368	0.258
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Parser	7105896	1.299
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	ConsistencyCheck	32728	0.034
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Renamer/typechecker	24300432	7.656
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Desugar	4007512	1.092
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21768656	8.338
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Specialise	1100904	0.318
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3081840	0.841
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	20929376	5.849
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	21546472	6.032
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6505488	1.788
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15794912	6.173
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis (including Boxity)	2317632	0.823
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Constructed Product Result analysis	423976	0.130
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Worker Wrapper binds	130824	0.044
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	6007680	1.529
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Exitification transformation	5096	0.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	3579312	0.890
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Common sub-expression	5224	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Simplifier	15563552	4.447
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	Demand analysis	2354616	0.870
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreTidy	1171776	0.533
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CorePrep	1187320	0.342
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CoreToStg	3163016	0.749
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	CodeGen	50492672	22.586
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	WriteIface	1169440	0.127
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte	systool:as	81688	0.228
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Parser	5095376	1.991
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	ConsistencyCheck	28944	0.030
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Renamer/typechecker	14828544	6.292
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Desugar	2842424	0.667
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	19796272	5.280
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Specialise	1228928	0.285
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3100640	0.779
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	13256312	3.292
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	16253104	6.612
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	4788216	1.128
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	11164872	2.592
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis (including Boxity)	2348784	0.700
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Constructed Product Result analysis	344352	0.101
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Worker Wrapper binds	170856	0.062
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	9696640	2.380
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Exitification transformation	5096	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2550280	0.636
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Common sub-expression	5224	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Simplifier	6321296	1.657
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	Demand analysis	2753584	0.837
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreTidy	1263168	0.541
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CorePrep	953368	0.280
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CoreToStg	2590888	0.718
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	CodeGen	37002728	17.695
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	WriteIface	1176976	0.181
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Binary	systool:as	82112	0.205
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Parser	6932904	1.932
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	ConsistencyCheck	162952	0.100
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Renamer/typechecker	27885312	9.787
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Desugar	4061288	1.510
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	47089888	14.206
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Specialise	2834144	0.942
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6389080	1.825
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	44480760	15.734
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	41149560	14.071
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	39540624	11.633
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	32255448	11.149
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis (including Boxity)	5603488	2.212
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Constructed Product Result analysis	731128	0.225
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Worker Wrapper binds	688088	0.252
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30599656	9.838
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6656520	1.964
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Common sub-expression	5224	0.006
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Simplifier	30427336	11.858
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	Demand analysis	5605096	2.220
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreTidy	1731032	0.870
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CorePrep	2005712	0.686
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CoreToStg	5542232	1.475
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	CodeGen	105163408	40.826
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	WriteIface	1176944	0.170
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Byte/Lexer	systool:as	82040	0.242
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Parser	8609560	1.954
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	ConsistencyCheck	31768	0.033
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Renamer/typechecker	28652888	10.940
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Desugar	4892160	2.290
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	21278688	8.189
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Specialise	1301224	0.967
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	3713152	1.467
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	24791568	8.523
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	31761448	11.713
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	7292344	64.411
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	18093064	4.930
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis (including Boxity)	2720848	0.972
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Constructed Product Result analysis	507264	0.150
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Worker Wrapper binds	190912	0.063
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	6885200	1.813
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Exitification transformation	5096	0.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4204488	1.514
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Common sub-expression	5224	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Simplifier	17627728	5.354
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	Demand analysis	2802488	1.082
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreTidy	1938152	0.745
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	CorePrep	1521816	0.461
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	CoreToStg	3933664	0.975
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	CodeGen	65904600	27.117
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	WriteIface	1169432	0.130
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char	systool:as	81680	0.176
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Parser	11537896	3.738
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	ConsistencyCheck	1834712	0.910
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Renamer/typechecker	37693040	14.084
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Desugar	5683080	1.950
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	65904064	26.703
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Specialise	4160616	1.490
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	10410144	3.049
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	43989448	19.163
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	84709896	30.116
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	82922128	29.476
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	51327472	19.209
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis (including Boxity)	8895800	4.042
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Constructed Product Result analysis	1193704	0.429
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Worker Wrapper binds	1107768	0.525
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	46304008	18.979
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	11004000	3.148
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Common sub-expression	5224	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Simplifier	48193224	19.922
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	Demand analysis	8793104	3.177
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreTidy	3134672	1.448
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CorePrep	3313512	1.085
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CoreToStg	9169320	2.471
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	CodeGen	181031336	71.443
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	WriteIface	1176936	0.145
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Char/Lexer	systool:as	82040	0.236
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Parser	10922808	1.637
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	ConsistencyCheck	42936	0.040
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Renamer/typechecker	78062968	33.145
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Desugar	19142440	10.175
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	50594912	18.545
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Specialise	3779128	0.843
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	15456128	8.293
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	12091320	3.415
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.182
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	11810880	3.195
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	33923840	10.949
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis (including Boxity)	9516872	3.175
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Constructed Product Result analysis	903864	0.403
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Worker Wrapper binds	2563528	0.580
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	24761008	9.920
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	16453128	3.783
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Common sub-expression	5224	0.009
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Float inwards	5104	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Simplifier	35816584	15.852
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	Demand analysis	10314160	3.588
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreTidy	6510472	2.555
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	CorePrep	5173696	1.212
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	CoreToStg	11587136	2.809
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	CodeGen	214641344	91.451
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	WriteIface	1169464	0.149
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Class	systool:as	81744	0.206
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Parser	796064	0.437
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	ConsistencyCheck	3955552	1.829
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Renamer/typechecker	7782200	5.893
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Desugar	285720	0.154
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	840112	0.433
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Specialise	65416	0.045
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	150384	0.081
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	702008	0.262
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	0.090
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	335720	1.257
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Called arity analysis	5152	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	779040	0.237
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis (including Boxity)	157576	0.092
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Constructed Product Result analysis	20680	0.014
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Worker Wrapper binds	13688	0.009
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	320600	0.098
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Exitification transformation	5096	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	163832	0.059
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Common sub-expression	5224	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Float inwards	5104	0.001
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Simplifier	787640	0.240
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	Demand analysis	168512	0.065
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreTidy	79128	0.062
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	LatePlugins	784	0.001
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	CorePrep	65696	0.056
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	CoreToStg	150088	0.103
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	CodeGen	3086584	1.974
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	WriteIface	1169488	0.096
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Common	systool:as	81792	0.223
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Parser	6584296	2.866
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	ConsistencyCheck	46848	0.069
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Renamer/typechecker	47758752	24.684
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Desugar	4607784	1.590
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	27250784	10.904
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Specialise	2971008	0.785
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	5343792	3.024
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	19060968	6.617
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13583800	4.961
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	8871080	2.688
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	16742352	6.236
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis (including Boxity)	3180800	1.183
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Constructed Product Result analysis	375520	0.175
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Worker Wrapper binds	660088	0.203
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	10860136	4.520
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	4823176	1.307
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Common sub-expression	5224	0.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Simplifier	13436160	5.090
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	Demand analysis	3411104	1.284
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreTidy	2353808	0.996
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CorePrep	1526904	0.557
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CoreToStg	3893616	3.023
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	CodeGen	69645464	29.697
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	WriteIface	1169464	0.143
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Debug	systool:as	81744	0.203
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	249480	0.167
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	4600	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	543872	0.834
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	5080	0.012
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169600	0.066
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Parser	10856216	1.905
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	ConsistencyCheck	15087576	11.097
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Renamer/typechecker	142181928	73.846
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Desugar	14587152	12.892
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	116713768	58.545
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Specialise	13806752	5.095
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	23280568	13.555
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136166448	78.282
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	131379608	71.045
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	88045768	47.138
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	113090344	52.278
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis (including Boxity)	15482696	65.754
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Constructed Product Result analysis	3601480	1.157
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Worker Wrapper binds	3054648	0.770
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	136226648	65.056
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	29245560	19.066
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Common sub-expression	5224	0.010
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Float inwards	5104	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Simplifier	84961424	36.438
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	Demand analysis	16553704	8.332
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreTidy	14172704	7.374
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	CorePrep	8514312	2.758
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	CoreToStg	26166256	10.221
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	CodeGen	477724696	189.524
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	WriteIface	1169472	0.221
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error	systool:as	81744	0.287
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Parser	3736960	1.327
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	ConsistencyCheck	32576	0.038
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Renamer/typechecker	37318392	12.565
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Desugar	4555312	1.476
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	30907784	14.318
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Specialise	3570208	1.108
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7461976	2.221
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	27334200	12.157
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	18381736	5.446
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	16932592	5.168
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	23313168	8.341
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis (including Boxity)	4752712	1.623
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Constructed Product Result analysis	883224	0.394
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Worker Wrapper binds	1135696	0.304
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	21276440	6.761
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8944232	5.524
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Common sub-expression	5224	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Simplifier	25949704	9.128
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	Demand analysis	5132520	2.022
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreTidy	4172640	1.673
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CorePrep	2581784	0.787
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CoreToStg	7080696	2.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	CodeGen	138037560	60.695
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	WriteIface	1177224	0.134
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Error/Builder	systool:as	82224	0.293
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	186616	0.248
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	4600	0.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	554160	0.423
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	10632	0.014
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169696	1.004
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Parser	20356904	4.143
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	ConsistencyCheck	50240	0.055
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Renamer/typechecker	73763832	50.443
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Desugar	12331416	3.775
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	100861600	52.849
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Specialise	4850768	1.685
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	19902048	6.229
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	86256576	43.310
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	62892544	32.741
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	61312768	27.549
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	76431920	33.683
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis (including Boxity)	11349120	8.062
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Constructed Product Result analysis	1590944	0.585
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Worker Wrapper binds	1592512	0.440
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	94196736	45.607
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22670624	10.260
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Common sub-expression	5224	0.010
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Float inwards	5104	0.006
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Simplifier	59377328	31.592
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	Demand analysis	11791648	8.065
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreTidy	8127912	3.809
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CorePrep	5427360	2.073
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CoreToStg	15101192	13.747
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	CodeGen	248260976	101.797
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	WriteIface	1169552	0.190
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Internal	systool:as	81928	0.209
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Parser	2112480	0.747
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	ConsistencyCheck	28592	0.020
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Renamer/typechecker	4256440	2.546
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Desugar	524496	0.222
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	3813968	1.850
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Specialise	181712	0.090
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	529608	0.182
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2040688	0.590
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.256
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	1026560	0.245
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Called arity analysis	5152	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2497296	0.868
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis (including Boxity)	736656	0.276
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Constructed Product Result analysis	67432	0.033
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Worker Wrapper binds	113800	0.051
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	937576	0.270
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Exitification transformation	5096	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	555968	0.159
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Common sub-expression	5224	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Simplifier	2471352	0.861
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	Demand analysis	737672	0.244
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreTidy	148656	0.096
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CorePrep	200024	0.103
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CoreToStg	485648	0.202
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	CodeGen	10949232	4.887
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	WriteIface	1169456	0.100
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Lexer	systool:as	81736	0.170
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Parser	2397792	0.977
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	ConsistencyCheck	14736	0.012
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Renamer/typechecker	92933240	96.473
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Desugar	2955296	1.249
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	56982640	30.256
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Specialise	5357184	1.636
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	6367872	4.012
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	34702360	13.912
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	45009192	17.384
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	19286392	7.242
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	25233872	9.570
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis (including Boxity)	4477200	1.841
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Constructed Product Result analysis	1038104	0.390
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Worker Wrapper binds	1302064	1.370
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	38978768	15.107
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	6965096	3.574
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Common sub-expression	5224	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Simplifier	28653312	12.160
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	Demand analysis	4867264	2.917
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreTidy	5035320	1.853
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CorePrep	2753408	0.842
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CoreToStg	7869776	5.321
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	CodeGen	149238968	65.892
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	WriteIface	1169400	0.216
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Pos	systool:as	85168	0.239
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Parser	2204944	0.497
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	ConsistencyCheck	17120	0.015
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Renamer/typechecker	55280592	30.679
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Desugar	2950088	45.878
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	41045600	15.248
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Specialise	4982304	1.457
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7969680	2.225
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	38336032	13.851
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	36671848	12.232
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	8200528	2.405
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.005
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	21489560	7.482
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis (including Boxity)	3939344	1.402
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Constructed Product Result analysis	795160	0.362
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Worker Wrapper binds	1126016	0.287
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	37593208	14.108
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Exitification transformation	5096	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	8482520	2.190
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Common sub-expression	5224	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Simplifier	29094176	8.877
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	Demand analysis	5255248	4.085
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreTidy	5309800	1.895
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	CorePrep	3126704	0.970
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	CoreToStg	8459032	2.340
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	CodeGen	157493800	68.359
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	WriteIface	1169464	0.155
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/State	systool:as	81744	0.238
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Parser	17906648	3.234
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	ConsistencyCheck	17858280	5.707
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Renamer/typechecker	75694624	52.197
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Desugar	9839992	7.540
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	95206136	51.136
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Specialise	6978296	2.272
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	11778416	6.757
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	99163632	51.195
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	101138416	50.977
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	124855288	117.141
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.007
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Called arity analysis	5152	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	142056840	57.466
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis (including Boxity)	16872528	6.501
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Constructed Product Result analysis	5397832	1.951
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Worker Wrapper binds	3211328	4.961
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	158301704	70.999
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Exitification transformation	5096	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	24813040	12.153
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Common sub-expression	5224	0.010
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Simplifier	122144152	57.484
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	Demand analysis	17148544	11.725
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreTidy	12824288	4.556
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	LatePlugins	784	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CorePrep	9741296	2.978
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CoreToStg	34462048	29.455
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	CodeGen	343025592	143.819
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	WriteIface	1169496	0.176
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Stream	systool:as	81800	0.270
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Parser	3705496	0.920
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	ConsistencyCheck	7456	0.008
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Renamer/typechecker	7909024	6.868
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Desugar	680072	0.362
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6261344	3.898
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Specialise	735632	0.185
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2813976	1.260
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	6767568	2.577
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4430176	1.117
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4136264	1.166
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Called arity analysis	5152	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	7399688	1.871
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis (including Boxity)	830616	0.276
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Constructed Product Result analysis	259936	0.077
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Worker Wrapper binds	89000	0.047
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	4140416	1.023
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Exitification transformation	5096	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2993504	0.991
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Common sub-expression	5224	0.003
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Float inwards	5104	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Simplifier	20184912	4.869
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	Demand analysis	1893544	0.378
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreTidy	3098552	0.987
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	LatePlugins	784	0.002
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CorePrep	1525928	0.781
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CoreToStg	4332528	0.821
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	CodeGen	26082448	8.091
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	WriteIface	1169512	0.105
+TL	b	b-mtl	3	megaparsec-9.7.1/build	Text/Megaparsec/Unicode	systool:as	81864	0.207
+TL	b	b-mtl	3	megaparsec-9.7.1/build	non-module	initializing unit database	5526104	1.434
+TL	b	b-mtl	3	megaparsec-9.7.1/build	non-module	Chasing dependencies	2471696	24.504
+TT	b	b-mtl	3	as	21	0.319	0.263	0.045
+TT	b	b-mtl	3	link-cc	2	0.033	0.027	0.005
+TT	b	b-mtl	3	ld	1	0.495	0.387	0.106
+TT	b	b-mtl	3	ar	2	0.020	0.010	0.007
+TT	b	b-mtl	3	other	15	0.078	0.045	0.028

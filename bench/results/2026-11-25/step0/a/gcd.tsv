@@ -1,0 +1,132 @@
+I	a	gcd	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	gcd	hc_version	9.14.1
+I	a	gcd	hc_opts	-O1
+I	a	gcd	prog_hc_opts	-hide-all-packages -package base
+I	a	gcd	shape	ghc
+I	a	gcd	rts_way	-
+I	a	gcd	build_runs	3
+I	a	gcd	jobs	-
+I	a	gcd	build_affinity	0-3
+I	a	gcd	step0	yes
+I	a	gcd	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	gcd	date	2026-11-26T06:35:25Z
+I	a	gcd	git	3479ab1
+I	a	gcd	host	x86_64, 4 cpus
+I	a	gcd	cpus_all	24
+TB	a	gcd	1	0.40	0.31	0.09	184684
+TL	a	gcd	1	-	Main	Parser	1183216	0.355
+TL	a	gcd	1	-	Main	ConsistencyCheck	6488	0.007
+TL	a	gcd	1	-	Main	Renamer/typechecker	29572928	27.573
+TL	a	gcd	1	-	Main	Desugar	915224	0.479
+TL	a	gcd	1	-	Main	Simplifier	25109776	28.750
+TL	a	gcd	1	-	Main	Specialise	342160	0.125
+TL	a	gcd	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	630904	0.257
+TL	a	gcd	1	-	Main	Simplifier	5777176	3.223
+TL	a	gcd	1	-	Main	Simplifier	2607368	1.344
+TL	a	gcd	1	-	Main	Simplifier	3043104	1.244
+TL	a	gcd	1	-	Main	Float inwards	5104	0.003
+TL	a	gcd	1	-	Main	Called arity analysis	5152	0.003
+TL	a	gcd	1	-	Main	Simplifier	2430816	0.815
+TL	a	gcd	1	-	Main	Demand analysis (including Boxity)	702016	0.268
+TL	a	gcd	1	-	Main	Constructed Product Result analysis	208840	0.068
+TL	a	gcd	1	-	Main	Worker Wrapper binds	73736	0.037
+TL	a	gcd	1	-	Main	Simplifier	3125552	1.343
+TL	a	gcd	1	-	Main	Exitification transformation	5096	0.004
+TL	a	gcd	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	746760	0.252
+TL	a	gcd	1	-	Main	Common sub-expression	5224	0.003
+TL	a	gcd	1	-	Main	Float inwards	5104	0.002
+TL	a	gcd	1	-	Main	Simplifier	2726592	0.921
+TL	a	gcd	1	-	Main	Demand analysis	678688	0.220
+TL	a	gcd	1	-	Main	CoreTidy	385696	0.351
+TL	a	gcd	1	-	Main	LatePlugins	792	0.001
+TL	a	gcd	1	-	Main	CorePrep	266088	0.119
+TL	a	gcd	1	-	Main	CoreToStg	1060512	0.435
+TL	a	gcd	1	-	Main	CodeGen	16998592	7.886
+TL	a	gcd	1	-	Main	WriteIface	1115152	0.101
+TL	a	gcd	1	-	Main	systool:as	80792	0.272
+TL	a	gcd	1	-	non-module	initializing unit database	2368328	0.208
+TL	a	gcd	1	-	non-module	Chasing dependencies	52784	11.795
+TL	a	gcd	1	-	non-module	systool:cc	145584	0.215
+TL	a	gcd	1	-	non-module	systool:cc	122248	0.281
+TL	a	gcd	1	-	non-module	systool:linker	283040	0.677
+TT	a	gcd	1	as	1	0.004	0.002	0.002
+TT	a	gcd	1	link-cc	2	0.028	0.018	0.009
+TT	a	gcd	1	ld	1	0.237	0.182	0.054
+TB	a	gcd	2	0.41	0.31	0.09	184268
+TL	a	gcd	2	-	Main	Parser	1183216	0.385
+TL	a	gcd	2	-	Main	ConsistencyCheck	6488	0.008
+TL	a	gcd	2	-	Main	Renamer/typechecker	29573008	28.806
+TL	a	gcd	2	-	Main	Desugar	915224	0.500
+TL	a	gcd	2	-	Main	Simplifier	25109776	29.544
+TL	a	gcd	2	-	Main	Specialise	342160	0.126
+TL	a	gcd	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	630904	0.257
+TL	a	gcd	2	-	Main	Simplifier	5777176	3.287
+TL	a	gcd	2	-	Main	Simplifier	2607368	1.356
+TL	a	gcd	2	-	Main	Simplifier	3043104	1.347
+TL	a	gcd	2	-	Main	Float inwards	5104	0.003
+TL	a	gcd	2	-	Main	Called arity analysis	5152	0.003
+TL	a	gcd	2	-	Main	Simplifier	2430816	0.828
+TL	a	gcd	2	-	Main	Demand analysis (including Boxity)	702016	0.267
+TL	a	gcd	2	-	Main	Constructed Product Result analysis	208840	0.068
+TL	a	gcd	2	-	Main	Worker Wrapper binds	73736	0.038
+TL	a	gcd	2	-	Main	Simplifier	3125552	1.336
+TL	a	gcd	2	-	Main	Exitification transformation	5096	0.004
+TL	a	gcd	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	746760	0.263
+TL	a	gcd	2	-	Main	Common sub-expression	5224	0.003
+TL	a	gcd	2	-	Main	Float inwards	5104	0.002
+TL	a	gcd	2	-	Main	Simplifier	2726592	0.927
+TL	a	gcd	2	-	Main	Demand analysis	678688	0.224
+TL	a	gcd	2	-	Main	CoreTidy	385696	0.329
+TL	a	gcd	2	-	Main	LatePlugins	792	0.002
+TL	a	gcd	2	-	Main	CorePrep	266088	0.120
+TL	a	gcd	2	-	Main	CoreToStg	1060512	0.439
+TL	a	gcd	2	-	Main	CodeGen	16998592	7.501
+TL	a	gcd	2	-	Main	WriteIface	1115152	0.100
+TL	a	gcd	2	-	Main	systool:as	80792	0.242
+TL	a	gcd	2	-	non-module	initializing unit database	2368328	0.212
+TL	a	gcd	2	-	non-module	Chasing dependencies	52784	11.971
+TL	a	gcd	2	-	non-module	systool:cc	145584	0.328
+TL	a	gcd	2	-	non-module	systool:cc	122248	0.240
+TL	a	gcd	2	-	non-module	systool:linker	283040	0.497
+TT	a	gcd	2	as	1	0.004	0.001	0.002
+TT	a	gcd	2	link-cc	2	0.032	0.021	0.010
+TT	a	gcd	2	ld	1	0.240	0.183	0.056
+TB	a	gcd	3	0.41	0.31	0.09	184300
+TL	a	gcd	3	-	Main	Parser	1183216	0.371
+TL	a	gcd	3	-	Main	ConsistencyCheck	6488	0.006
+TL	a	gcd	3	-	Main	Renamer/typechecker	29572832	28.026
+TL	a	gcd	3	-	Main	Desugar	915224	0.493
+TL	a	gcd	3	-	Main	Simplifier	25109776	29.120
+TL	a	gcd	3	-	Main	Specialise	342160	0.128
+TL	a	gcd	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	630904	0.262
+TL	a	gcd	3	-	Main	Simplifier	5777176	3.293
+TL	a	gcd	3	-	Main	Simplifier	2607368	1.353
+TL	a	gcd	3	-	Main	Simplifier	3043104	1.340
+TL	a	gcd	3	-	Main	Float inwards	5104	0.003
+TL	a	gcd	3	-	Main	Called arity analysis	5152	0.007
+TL	a	gcd	3	-	Main	Simplifier	2430816	0.826
+TL	a	gcd	3	-	Main	Demand analysis (including Boxity)	702016	0.271
+TL	a	gcd	3	-	Main	Constructed Product Result analysis	208840	0.068
+TL	a	gcd	3	-	Main	Worker Wrapper binds	73736	0.037
+TL	a	gcd	3	-	Main	Simplifier	3125552	1.338
+TL	a	gcd	3	-	Main	Exitification transformation	5096	0.004
+TL	a	gcd	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	746760	0.273
+TL	a	gcd	3	-	Main	Common sub-expression	5224	0.003
+TL	a	gcd	3	-	Main	Float inwards	5104	0.002
+TL	a	gcd	3	-	Main	Simplifier	2726592	0.934
+TL	a	gcd	3	-	Main	Demand analysis	678688	0.236
+TL	a	gcd	3	-	Main	CoreTidy	385696	0.333
+TL	a	gcd	3	-	Main	LatePlugins	792	0.002
+TL	a	gcd	3	-	Main	CorePrep	266088	0.127
+TL	a	gcd	3	-	Main	CoreToStg	1060512	0.466
+TL	a	gcd	3	-	Main	CodeGen	16998592	7.976
+TL	a	gcd	3	-	Main	WriteIface	1115152	0.102
+TL	a	gcd	3	-	Main	systool:as	80792	0.189
+TL	a	gcd	3	-	non-module	initializing unit database	2368328	0.222
+TL	a	gcd	3	-	non-module	Chasing dependencies	52784	11.756
+TL	a	gcd	3	-	non-module	systool:cc	145584	0.183
+TL	a	gcd	3	-	non-module	systool:cc	122248	0.121
+TL	a	gcd	3	-	non-module	systool:linker	283040	0.504
+TT	a	gcd	3	as	1	0.004	0.001	0.002
+TT	a	gcd	3	link-cc	2	0.030	0.020	0.009
+TT	a	gcd	3	ld	1	0.238	0.184	0.053

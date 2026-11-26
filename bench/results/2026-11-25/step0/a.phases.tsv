@@ -1,0 +1,3303 @@
+I	a	anna	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	anna	hc_version	9.14.1
+I	a	anna	hc_opts	-O1
+I	a	anna	prog_hc_opts	-hide-all-packages -package base
+I	a	anna	shape	ghc
+I	a	anna	rts_way	-
+I	a	anna	build_runs	3
+I	a	anna	jobs	-
+I	a	anna	build_affinity	0-3
+I	a	anna	step0	yes
+I	a	anna	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	anna	date	2026-11-26T06:35:06Z
+I	a	anna	git	3479ab1
+I	a	anna	host	x86_64, 4 cpus
+I	a	anna	cpus_all	24
+I	a	boyer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	boyer	hc_version	9.14.1
+I	a	boyer	hc_opts	-O1
+I	a	boyer	prog_hc_opts	-hide-all-packages -package base
+I	a	boyer	shape	ghc
+I	a	boyer	rts_way	-
+I	a	boyer	build_runs	3
+I	a	boyer	jobs	-
+I	a	boyer	build_affinity	0-3
+I	a	boyer	step0	yes
+I	a	boyer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	boyer	date	2026-11-26T06:35:07Z
+I	a	boyer	git	3479ab1
+I	a	boyer	host	x86_64, 4 cpus
+I	a	boyer	cpus_all	24
+I	a	circsim	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	circsim	hc_version	9.14.1
+I	a	circsim	hc_opts	-O1
+I	a	circsim	prog_hc_opts	-hide-all-packages -package base
+I	a	circsim	shape	ghc
+I	a	circsim	rts_way	-
+I	a	circsim	build_runs	3
+I	a	circsim	jobs	-
+I	a	circsim	build_affinity	0-3
+I	a	circsim	step0	yes
+I	a	circsim	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	circsim	date	2026-11-26T06:35:10Z
+I	a	circsim	git	3479ab1
+I	a	circsim	host	x86_64, 4 cpus
+I	a	circsim	cpus_all	24
+I	a	compress2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	compress2	hc_version	9.14.1
+I	a	compress2	hc_opts	-O1
+I	a	compress2	prog_hc_opts	-hide-all-packages -package base
+I	a	compress2	shape	ghc
+I	a	compress2	rts_way	-
+I	a	compress2	build_runs	3
+I	a	compress2	jobs	-
+I	a	compress2	build_affinity	0-3
+I	a	compress2	step0	yes
+I	a	compress2	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	compress2	date	2026-11-26T06:35:11Z
+I	a	compress2	git	3479ab1
+I	a	compress2	host	x86_64, 4 cpus
+I	a	compress2	cpus_all	24
+I	a	exact-reals	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	exact-reals	hc_version	9.14.1
+I	a	exact-reals	hc_opts	-O1
+I	a	exact-reals	prog_hc_opts	-hide-all-packages -package base
+I	a	exact-reals	shape	ghc
+I	a	exact-reals	rts_way	-
+I	a	exact-reals	build_runs	3
+I	a	exact-reals	jobs	-
+I	a	exact-reals	build_affinity	0-3
+I	a	exact-reals	step0	yes
+I	a	exact-reals	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	exact-reals	date	2026-11-26T06:35:14Z
+I	a	exact-reals	git	3479ab1
+I	a	exact-reals	host	x86_64, 4 cpus
+I	a	exact-reals	cpus_all	24
+I	a	fem	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fem	hc_version	9.14.1
+I	a	fem	hc_opts	-O1
+I	a	fem	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	fem	shape	ghc
+I	a	fem	rts_way	-
+I	a	fem	build_runs	3
+I	a	fem	jobs	-
+I	a	fem	build_affinity	0-3
+I	a	fem	step0	yes
+I	a	fem	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	fem	date	2026-11-26T06:35:17Z
+I	a	fem	git	3479ab1
+I	a	fem	host	x86_64, 4 cpus
+I	a	fem	cpus_all	24
+I	a	fft2	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fft2	hc_version	9.14.1
+I	a	fft2	hc_opts	-O1
+I	a	fft2	prog_hc_opts	-hide-all-packages -package base
+I	a	fft2	shape	ghc
+I	a	fft2	rts_way	-
+I	a	fft2	build_runs	3
+I	a	fft2	jobs	-
+I	a	fft2	build_affinity	0-3
+I	a	fft2	step0	yes
+I	a	fft2	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	fft2	date	2026-11-26T06:35:19Z
+I	a	fft2	git	3479ab1
+I	a	fft2	host	x86_64, 4 cpus
+I	a	fft2	cpus_all	24
+I	a	fibheaps	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	fibheaps	hc_version	9.14.1
+I	a	fibheaps	hc_opts	-O1
+I	a	fibheaps	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	fibheaps	shape	ghc
+I	a	fibheaps	rts_way	-
+I	a	fibheaps	build_runs	3
+I	a	fibheaps	jobs	-
+I	a	fibheaps	build_affinity	0-3
+I	a	fibheaps	step0	yes
+I	a	fibheaps	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	fibheaps	date	2026-11-26T06:35:21Z
+I	a	fibheaps	git	3479ab1
+I	a	fibheaps	host	x86_64, 4 cpus
+I	a	fibheaps	cpus_all	24
+I	a	gamteb	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	gamteb	hc_version	9.14.1
+I	a	gamteb	hc_opts	-O1
+I	a	gamteb	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	gamteb	shape	ghc
+I	a	gamteb	rts_way	-
+I	a	gamteb	build_runs	3
+I	a	gamteb	jobs	-
+I	a	gamteb	build_affinity	0-3
+I	a	gamteb	step0	yes
+I	a	gamteb	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	gamteb	date	2026-11-26T06:35:23Z
+I	a	gamteb	git	3479ab1
+I	a	gamteb	host	x86_64, 4 cpus
+I	a	gamteb	cpus_all	24
+I	a	gcd	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	gcd	hc_version	9.14.1
+I	a	gcd	hc_opts	-O1
+I	a	gcd	prog_hc_opts	-hide-all-packages -package base
+I	a	gcd	shape	ghc
+I	a	gcd	rts_way	-
+I	a	gcd	build_runs	3
+I	a	gcd	jobs	-
+I	a	gcd	build_affinity	0-3
+I	a	gcd	step0	yes
+I	a	gcd	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	gcd	date	2026-11-26T06:35:25Z
+I	a	gcd	git	3479ab1
+I	a	gcd	host	x86_64, 4 cpus
+I	a	gcd	cpus_all	24
+I	a	grep	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	grep	hc_version	9.14.1
+I	a	grep	hc_opts	-O1
+I	a	grep	prog_hc_opts	-hide-all-packages -package base
+I	a	grep	shape	ghc
+I	a	grep	rts_way	-
+I	a	grep	build_runs	3
+I	a	grep	jobs	-
+I	a	grep	build_affinity	0-3
+I	a	grep	step0	yes
+I	a	grep	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	grep	date	2026-11-26T06:35:26Z
+I	a	grep	git	3479ab1
+I	a	grep	host	x86_64, 4 cpus
+I	a	grep	cpus_all	24
+I	a	hartel-fft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-fft	hc_version	9.14.1
+I	a	hartel-fft	hc_opts	-O1
+I	a	hartel-fft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-fft	shape	ghc
+I	a	hartel-fft	rts_way	-
+I	a	hartel-fft	build_runs	3
+I	a	hartel-fft	jobs	-
+I	a	hartel-fft	build_affinity	0-3
+I	a	hartel-fft	step0	yes
+I	a	hartel-fft	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hartel-fft	date	2026-11-26T06:35:28Z
+I	a	hartel-fft	git	3479ab1
+I	a	hartel-fft	host	x86_64, 4 cpus
+I	a	hartel-fft	cpus_all	24
+I	a	hartel-genfft	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hartel-genfft	hc_version	9.14.1
+I	a	hartel-genfft	hc_opts	-O1
+I	a	hartel-genfft	prog_hc_opts	-hide-all-packages -package base -package array -package ghc-prim
+I	a	hartel-genfft	shape	ghc
+I	a	hartel-genfft	rts_way	-
+I	a	hartel-genfft	build_runs	3
+I	a	hartel-genfft	jobs	-
+I	a	hartel-genfft	build_affinity	0-3
+I	a	hartel-genfft	step0	yes
+I	a	hartel-genfft	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hartel-genfft	date	2026-11-26T06:35:30Z
+I	a	hartel-genfft	git	3479ab1
+I	a	hartel-genfft	host	x86_64, 4 cpus
+I	a	hartel-genfft	cpus_all	24
+I	a	hpg	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	hpg	hc_version	9.14.1
+I	a	hpg	hc_opts	-O1
+I	a	hpg	prog_hc_opts	-hide-all-packages -package base
+I	a	hpg	shape	ghc
+I	a	hpg	rts_way	-
+I	a	hpg	build_runs	3
+I	a	hpg	jobs	-
+I	a	hpg	build_affinity	0-3
+I	a	hpg	step0	yes
+I	a	hpg	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	hpg	date	2026-11-26T06:35:33Z
+I	a	hpg	git	3479ab1
+I	a	hpg	host	x86_64, 4 cpus
+I	a	hpg	cpus_all	24
+I	a	infer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	infer	hc_version	9.14.1
+I	a	infer	hc_opts	-O1
+I	a	infer	prog_hc_opts	-hide-all-packages -package base
+I	a	infer	shape	ghc
+I	a	infer	rts_way	-
+I	a	infer	build_runs	3
+I	a	infer	jobs	-
+I	a	infer	build_affinity	0-3
+I	a	infer	step0	yes
+I	a	infer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	infer	date	2026-11-26T06:35:36Z
+I	a	infer	git	3479ab1
+I	a	infer	host	x86_64, 4 cpus
+I	a	infer	cpus_all	24
+I	a	integer	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	integer	hc_version	9.14.1
+I	a	integer	hc_opts	-O1
+I	a	integer	prog_hc_opts	-hide-all-packages -package base
+I	a	integer	shape	ghc
+I	a	integer	rts_way	-
+I	a	integer	build_runs	3
+I	a	integer	jobs	-
+I	a	integer	build_affinity	0-3
+I	a	integer	step0	yes
+I	a	integer	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	integer	date	2026-11-26T06:35:37Z
+I	a	integer	git	3479ab1
+I	a	integer	host	x86_64, 4 cpus
+I	a	integer	cpus_all	24
+I	a	knights	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	knights	hc_version	9.14.1
+I	a	knights	hc_opts	-O1
+I	a	knights	prog_hc_opts	-hide-all-packages -package base -package array
+I	a	knights	shape	ghc
+I	a	knights	rts_way	-
+I	a	knights	build_runs	3
+I	a	knights	jobs	-
+I	a	knights	build_affinity	0-3
+I	a	knights	step0	yes
+I	a	knights	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	knights	date	2026-11-26T06:35:39Z
+I	a	knights	git	3479ab1
+I	a	knights	host	x86_64, 4 cpus
+I	a	knights	cpus_all	24
+I	a	lambda	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	lambda	hc_version	9.14.1
+I	a	lambda	hc_opts	-O1
+I	a	lambda	prog_hc_opts	-hide-all-packages -package base -package transformers
+I	a	lambda	shape	ghc
+I	a	lambda	rts_way	-
+I	a	lambda	build_runs	3
+I	a	lambda	jobs	-
+I	a	lambda	build_affinity	0-3
+I	a	lambda	step0	yes
+I	a	lambda	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	lambda	date	2026-11-26T06:35:41Z
+I	a	lambda	git	3479ab1
+I	a	lambda	host	x86_64, 4 cpus
+I	a	lambda	cpus_all	24
+I	a	life	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	life	hc_version	9.14.1
+I	a	life	hc_opts	-O1
+I	a	life	prog_hc_opts	-hide-all-packages -package base
+I	a	life	shape	ghc
+I	a	life	rts_way	-
+I	a	life	build_runs	3
+I	a	life	jobs	-
+I	a	life	build_affinity	0-3
+I	a	life	step0	yes
+I	a	life	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	life	date	2026-11-26T06:35:42Z
+I	a	life	git	3479ab1
+I	a	life	host	x86_64, 4 cpus
+I	a	life	cpus_all	24
+I	a	linear	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	linear	hc_version	9.14.1
+I	a	linear	hc_opts	-O1
+I	a	linear	prog_hc_opts	-hide-all-packages -package base
+I	a	linear	shape	ghc
+I	a	linear	rts_way	-
+I	a	linear	build_runs	3
+I	a	linear	jobs	-
+I	a	linear	build_affinity	0-3
+I	a	linear	step0	yes
+I	a	linear	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	linear	date	2026-11-26T06:35:46Z
+I	a	linear	git	3479ab1
+I	a	linear	host	x86_64, 4 cpus
+I	a	linear	cpus_all	24
+I	a	mandel	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	mandel	hc_version	9.14.1
+I	a	mandel	hc_opts	-O1
+I	a	mandel	prog_hc_opts	-hide-all-packages -package base
+I	a	mandel	shape	ghc
+I	a	mandel	rts_way	-
+I	a	mandel	build_runs	3
+I	a	mandel	jobs	-
+I	a	mandel	build_affinity	0-3
+I	a	mandel	step0	yes
+I	a	mandel	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	mandel	date	2026-11-26T06:35:48Z
+I	a	mandel	git	3479ab1
+I	a	mandel	host	x86_64, 4 cpus
+I	a	mandel	cpus_all	24
+I	a	parser	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	parser	hc_version	9.14.1
+I	a	parser	hc_opts	-O1
+I	a	parser	prog_hc_opts	-hide-all-packages -package base
+I	a	parser	shape	ghc
+I	a	parser	rts_way	-
+I	a	parser	build_runs	3
+I	a	parser	jobs	-
+I	a	parser	build_affinity	0-3
+I	a	parser	step0	yes
+I	a	parser	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	parser	date	2026-11-26T06:35:52Z
+I	a	parser	git	3479ab1
+I	a	parser	host	x86_64, 4 cpus
+I	a	parser	cpus_all	24
+I	a	primetest	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	primetest	hc_version	9.14.1
+I	a	primetest	hc_opts	-O1
+I	a	primetest	prog_hc_opts	-hide-all-packages -package base
+I	a	primetest	shape	ghc
+I	a	primetest	rts_way	-
+I	a	primetest	build_runs	3
+I	a	primetest	jobs	-
+I	a	primetest	build_affinity	0-3
+I	a	primetest	step0	yes
+I	a	primetest	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	primetest	date	2026-11-26T06:35:53Z
+I	a	primetest	git	3479ab1
+I	a	primetest	host	x86_64, 4 cpus
+I	a	primetest	cpus_all	24
+I	a	prolog	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	prolog	hc_version	9.14.1
+I	a	prolog	hc_opts	-O1
+I	a	prolog	prog_hc_opts	-hide-all-packages -package base
+I	a	prolog	shape	ghc
+I	a	prolog	rts_way	-
+I	a	prolog	build_runs	3
+I	a	prolog	jobs	-
+I	a	prolog	build_affinity	0-3
+I	a	prolog	step0	yes
+I	a	prolog	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	prolog	date	2026-11-26T06:35:55Z
+I	a	prolog	git	3479ab1
+I	a	prolog	host	x86_64, 4 cpus
+I	a	prolog	cpus_all	24
+I	a	rewrite	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	rewrite	hc_version	9.14.1
+I	a	rewrite	hc_opts	-O1
+I	a	rewrite	prog_hc_opts	-hide-all-packages -package base
+I	a	rewrite	shape	ghc
+I	a	rewrite	rts_way	-
+I	a	rewrite	build_runs	3
+I	a	rewrite	jobs	-
+I	a	rewrite	build_affinity	0-3
+I	a	rewrite	step0	yes
+I	a	rewrite	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	rewrite	date	2026-11-26T06:35:58Z
+I	a	rewrite	git	3479ab1
+I	a	rewrite	host	x86_64, 4 cpus
+I	a	rewrite	cpus_all	24
+I	a	rsa	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	rsa	hc_version	9.14.1
+I	a	rsa	hc_opts	-O1
+I	a	rsa	prog_hc_opts	-hide-all-packages -package base
+I	a	rsa	shape	ghc
+I	a	rsa	rts_way	-
+I	a	rsa	build_runs	3
+I	a	rsa	jobs	-
+I	a	rsa	build_affinity	0-3
+I	a	rsa	step0	yes
+I	a	rsa	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	rsa	date	2026-11-26T06:35:59Z
+I	a	rsa	git	3479ab1
+I	a	rsa	host	x86_64, 4 cpus
+I	a	rsa	cpus_all	24
+I	a	sorting	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sorting	hc_version	9.14.1
+I	a	sorting	hc_opts	-O1
+I	a	sorting	prog_hc_opts	-hide-all-packages -package base
+I	a	sorting	shape	ghc
+I	a	sorting	rts_way	-
+I	a	sorting	build_runs	3
+I	a	sorting	jobs	-
+I	a	sorting	build_affinity	0-3
+I	a	sorting	step0	yes
+I	a	sorting	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	sorting	date	2026-11-26T06:36:01Z
+I	a	sorting	git	3479ab1
+I	a	sorting	host	x86_64, 4 cpus
+I	a	sorting	cpus_all	24
+I	a	sphere	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sphere	hc_version	9.14.1
+I	a	sphere	hc_opts	-O1
+I	a	sphere	prog_hc_opts	-hide-all-packages -package base
+I	a	sphere	shape	ghc
+I	a	sphere	rts_way	-
+I	a	sphere	build_runs	3
+I	a	sphere	jobs	-
+I	a	sphere	build_affinity	0-3
+I	a	sphere	step0	yes
+I	a	sphere	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	sphere	date	2026-11-26T06:36:03Z
+I	a	sphere	git	3479ab1
+I	a	sphere	host	x86_64, 4 cpus
+I	a	sphere	cpus_all	24
+I	a	treejoin	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	treejoin	hc_version	9.14.1
+I	a	treejoin	hc_opts	-O1
+I	a	treejoin	prog_hc_opts	-hide-all-packages -package base
+I	a	treejoin	shape	ghc
+I	a	treejoin	rts_way	-
+I	a	treejoin	build_runs	3
+I	a	treejoin	jobs	-
+I	a	treejoin	build_affinity	0-3
+I	a	treejoin	step0	yes
+I	a	treejoin	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	treejoin	date	2026-11-26T06:36:04Z
+I	a	treejoin	git	3479ab1
+I	a	treejoin	host	x86_64, 4 cpus
+I	a	treejoin	cpus_all	24
+I	a	veritas	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	veritas	hc_version	9.14.1
+I	a	veritas	hc_opts	-O1
+I	a	veritas	prog_hc_opts	-hide-all-packages -package base
+I	a	veritas	shape	ghc
+I	a	veritas	rts_way	-
+I	a	veritas	build_runs	3
+I	a	veritas	jobs	-
+I	a	veritas	build_affinity	0-3
+I	a	veritas	step0	yes
+I	a	veritas	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	veritas	date	2026-11-26T06:36:16Z
+I	a	veritas	git	3479ab1
+I	a	veritas	host	x86_64, 4 cpus
+I	a	veritas	cpus_all	24
+PB	a	anna	3	3.850	3.860
+PP	a	anna	Parse	0.061	1.6
+PP	a	anna	Rename+typecheck	0.262	6.2
+PP	a	anna	Desugar	0.058	1.3
+PP	a	anna	Simplifier	1.388	35.8
+PP	a	anna	Other Core passes	0.216	5.6
+PP	a	anna	Code generation	1.288	33.5
+PP	a	anna	Link	0.279	7.1
+PP	a	anna	Other (driver)	0.023	0.6
+PP	a	anna	Uncovered	0.308	8.0
+PT	a	anna	cpp	0.004
+PT	a	anna	as	0.191
+PT	a	anna	link-cc	0.029
+PT	a	anna	ld	0.249
+PU	a	anna	-	Parse	0.057	1.8
+PU	a	anna	-	Rename+typecheck	0.262	7.7
+PU	a	anna	-	Desugar	0.058	1.7
+PU	a	anna	-	Simplifier	1.388	44.8
+PU	a	anna	-	Other Core passes	0.216	7.0
+PU	a	anna	-	Code generation	1.097	35.7
+PU	a	anna	-	Link	0.001	0.0
+PU	a	anna	-	Other (driver)	0.023	0.7
+PM	a	anna	-	AbsConc3	Parse	0.002
+PM	a	anna	-	AbsConc3	Rename+typecheck	0.006
+PM	a	anna	-	AbsConc3	Desugar	0.001
+PM	a	anna	-	AbsConc3	Simplifier	0.033
+PM	a	anna	-	AbsConc3	Other Core passes	0.006
+PM	a	anna	-	AbsConc3	Code generation	0.036
+PM	a	anna	-	AbsConc3	Other (driver)	0.000
+PM	a	anna	-	AbstractEval2	Parse	0.001
+PM	a	anna	-	AbstractEval2	Rename+typecheck	0.002
+PM	a	anna	-	AbstractEval2	Desugar	0.000
+PM	a	anna	-	AbstractEval2	Simplifier	0.004
+PM	a	anna	-	AbstractEval2	Other Core passes	0.001
+PM	a	anna	-	AbstractEval2	Code generation	0.009
+PM	a	anna	-	AbstractEval2	Other (driver)	0.000
+PM	a	anna	-	AbstractMisc	Parse	0.001
+PM	a	anna	-	AbstractMisc	Rename+typecheck	0.002
+PM	a	anna	-	AbstractMisc	Desugar	0.001
+PM	a	anna	-	AbstractMisc	Simplifier	0.009
+PM	a	anna	-	AbstractMisc	Other Core passes	0.002
+PM	a	anna	-	AbstractMisc	Code generation	0.015
+PM	a	anna	-	AbstractMisc	Other (driver)	0.000
+PM	a	anna	-	AbstractVals2	Parse	0.003
+PM	a	anna	-	AbstractVals2	Rename+typecheck	0.006
+PM	a	anna	-	AbstractVals2	Desugar	0.003
+PM	a	anna	-	AbstractVals2	Simplifier	0.022
+PM	a	anna	-	AbstractVals2	Other Core passes	0.006
+PM	a	anna	-	AbstractVals2	Code generation	0.040
+PM	a	anna	-	AbstractVals2	Other (driver)	0.000
+PM	a	anna	-	Apply	Parse	0.001
+PM	a	anna	-	Apply	Rename+typecheck	0.002
+PM	a	anna	-	Apply	Desugar	0.000
+PM	a	anna	-	Apply	Simplifier	0.008
+PM	a	anna	-	Apply	Other Core passes	0.002
+PM	a	anna	-	Apply	Code generation	0.012
+PM	a	anna	-	Apply	Other (driver)	0.000
+PM	a	anna	-	BarakiConc3	Parse	0.002
+PM	a	anna	-	BarakiConc3	Rename+typecheck	0.004
+PM	a	anna	-	BarakiConc3	Desugar	0.001
+PM	a	anna	-	BarakiConc3	Simplifier	0.024
+PM	a	anna	-	BarakiConc3	Other Core passes	0.004
+PM	a	anna	-	BarakiConc3	Code generation	0.024
+PM	a	anna	-	BarakiConc3	Other (driver)	0.000
+PM	a	anna	-	BarakiMeet	Parse	0.001
+PM	a	anna	-	BarakiMeet	Rename+typecheck	0.003
+PM	a	anna	-	BarakiMeet	Desugar	0.001
+PM	a	anna	-	BarakiMeet	Simplifier	0.008
+PM	a	anna	-	BarakiMeet	Other Core passes	0.002
+PM	a	anna	-	BarakiMeet	Code generation	0.016
+PM	a	anna	-	BarakiMeet	Other (driver)	0.000
+PM	a	anna	-	BaseDefs	Parse	0.002
+PM	a	anna	-	BaseDefs	Rename+typecheck	0.063
+PM	a	anna	-	BaseDefs	Desugar	0.003
+PM	a	anna	-	BaseDefs	Simplifier	0.219
+PM	a	anna	-	BaseDefs	Other Core passes	0.029
+PM	a	anna	-	BaseDefs	Code generation	0.117
+PM	a	anna	-	BaseDefs	Other (driver)	0.000
+PM	a	anna	-	Constructors	Parse	0.001
+PM	a	anna	-	Constructors	Rename+typecheck	0.003
+PM	a	anna	-	Constructors	Desugar	0.001
+PM	a	anna	-	Constructors	Simplifier	0.022
+PM	a	anna	-	Constructors	Other Core passes	0.005
+PM	a	anna	-	Constructors	Code generation	0.022
+PM	a	anna	-	Constructors	Other (driver)	0.000
+PM	a	anna	-	Dependancy	Parse	0.001
+PM	a	anna	-	Dependancy	Rename+typecheck	0.005
+PM	a	anna	-	Dependancy	Desugar	0.001
+PM	a	anna	-	Dependancy	Simplifier	0.035
+PM	a	anna	-	Dependancy	Other Core passes	0.009
+PM	a	anna	-	Dependancy	Code generation	0.044
+PM	a	anna	-	Dependancy	Other (driver)	0.000
+PM	a	anna	-	DomainExpr	Parse	0.001
+PM	a	anna	-	DomainExpr	Rename+typecheck	0.003
+PM	a	anna	-	DomainExpr	Desugar	0.001
+PM	a	anna	-	DomainExpr	Simplifier	0.011
+PM	a	anna	-	DomainExpr	Other Core passes	0.003
+PM	a	anna	-	DomainExpr	Code generation	0.018
+PM	a	anna	-	DomainExpr	Other (driver)	0.000
+PM	a	anna	-	EtaAbstract	Parse	0.001
+PM	a	anna	-	EtaAbstract	Rename+typecheck	0.003
+PM	a	anna	-	EtaAbstract	Desugar	0.001
+PM	a	anna	-	EtaAbstract	Simplifier	0.016
+PM	a	anna	-	EtaAbstract	Other Core passes	0.003
+PM	a	anna	-	EtaAbstract	Code generation	0.018
+PM	a	anna	-	EtaAbstract	Other (driver)	0.000
+PM	a	anna	-	FrontierDATAFN2	Parse	0.001
+PM	a	anna	-	FrontierDATAFN2	Rename+typecheck	0.005
+PM	a	anna	-	FrontierDATAFN2	Desugar	0.001
+PM	a	anna	-	FrontierDATAFN2	Simplifier	0.024
+PM	a	anna	-	FrontierDATAFN2	Other Core passes	0.004
+PM	a	anna	-	FrontierDATAFN2	Code generation	0.031
+PM	a	anna	-	FrontierDATAFN2	Other (driver)	0.000
+PM	a	anna	-	FrontierGENERIC2	Parse	0.002
+PM	a	anna	-	FrontierGENERIC2	Rename+typecheck	0.003
+PM	a	anna	-	FrontierGENERIC2	Desugar	0.001
+PM	a	anna	-	FrontierGENERIC2	Simplifier	0.016
+PM	a	anna	-	FrontierGENERIC2	Other Core passes	0.003
+PM	a	anna	-	FrontierGENERIC2	Code generation	0.024
+PM	a	anna	-	FrontierGENERIC2	Other (driver)	0.000
+PM	a	anna	-	FrontierMisc2	Parse	0.001
+PM	a	anna	-	FrontierMisc2	Rename+typecheck	0.002
+PM	a	anna	-	FrontierMisc2	Desugar	0.000
+PM	a	anna	-	FrontierMisc2	Simplifier	0.010
+PM	a	anna	-	FrontierMisc2	Other Core passes	0.002
+PM	a	anna	-	FrontierMisc2	Code generation	0.012
+PM	a	anna	-	FrontierMisc2	Other (driver)	0.000
+PM	a	anna	-	Inverse	Parse	0.001
+PM	a	anna	-	Inverse	Rename+typecheck	0.003
+PM	a	anna	-	Inverse	Desugar	0.001
+PM	a	anna	-	Inverse	Simplifier	0.018
+PM	a	anna	-	Inverse	Other Core passes	0.004
+PM	a	anna	-	Inverse	Code generation	0.022
+PM	a	anna	-	Inverse	Other (driver)	0.000
+PM	a	anna	-	LambdaLift5	Parse	0.003
+PM	a	anna	-	LambdaLift5	Rename+typecheck	0.011
+PM	a	anna	-	LambdaLift5	Desugar	0.004
+PM	a	anna	-	LambdaLift5	Simplifier	0.073
+PM	a	anna	-	LambdaLift5	Other Core passes	0.013
+PM	a	anna	-	LambdaLift5	Code generation	0.064
+PM	a	anna	-	LambdaLift5	Other (driver)	0.000
+PM	a	anna	-	Main	Parse	0.001
+PM	a	anna	-	Main	Rename+typecheck	0.005
+PM	a	anna	-	Main	Desugar	0.005
+PM	a	anna	-	Main	Simplifier	0.055
+PM	a	anna	-	Main	Other Core passes	0.006
+PM	a	anna	-	Main	Code generation	0.024
+PM	a	anna	-	Main	Other (driver)	0.000
+PM	a	anna	-	MakeDomains	Parse	0.001
+PM	a	anna	-	MakeDomains	Rename+typecheck	0.002
+PM	a	anna	-	MakeDomains	Desugar	0.001
+PM	a	anna	-	MakeDomains	Simplifier	0.010
+PM	a	anna	-	MakeDomains	Other Core passes	0.002
+PM	a	anna	-	MakeDomains	Code generation	0.011
+PM	a	anna	-	MakeDomains	Other (driver)	0.000
+PM	a	anna	-	MyUtils	Parse	0.002
+PM	a	anna	-	MyUtils	Rename+typecheck	0.005
+PM	a	anna	-	MyUtils	Desugar	0.002
+PM	a	anna	-	MyUtils	Simplifier	0.014
+PM	a	anna	-	MyUtils	Other Core passes	0.003
+PM	a	anna	-	MyUtils	Code generation	0.017
+PM	a	anna	-	MyUtils	Other (driver)	0.000
+PM	a	anna	-	NofibUtils	Parse	0.001
+PM	a	anna	-	NofibUtils	Rename+typecheck	0.002
+PM	a	anna	-	NofibUtils	Desugar	0.000
+PM	a	anna	-	NofibUtils	Simplifier	0.002
+PM	a	anna	-	NofibUtils	Other Core passes	0.000
+PM	a	anna	-	NofibUtils	Code generation	0.002
+PM	a	anna	-	NofibUtils	Other (driver)	0.000
+PM	a	anna	-	Parser2	Parse	0.003
+PM	a	anna	-	Parser2	Rename+typecheck	0.014
+PM	a	anna	-	Parser2	Desugar	0.004
+PM	a	anna	-	Parser2	Simplifier	0.156
+PM	a	anna	-	Parser2	Other Core passes	0.019
+PM	a	anna	-	Parser2	Code generation	0.084
+PM	a	anna	-	Parser2	Other (driver)	0.000
+PM	a	anna	-	PrettyPrint	Parse	0.001
+PM	a	anna	-	PrettyPrint	Rename+typecheck	0.003
+PM	a	anna	-	PrettyPrint	Desugar	0.000
+PM	a	anna	-	PrettyPrint	Simplifier	0.014
+PM	a	anna	-	PrettyPrint	Other Core passes	0.003
+PM	a	anna	-	PrettyPrint	Code generation	0.020
+PM	a	anna	-	PrettyPrint	Other (driver)	0.000
+PM	a	anna	-	PrintResults	Parse	0.002
+PM	a	anna	-	PrintResults	Rename+typecheck	0.005
+PM	a	anna	-	PrintResults	Desugar	0.001
+PM	a	anna	-	PrintResults	Simplifier	0.044
+PM	a	anna	-	PrintResults	Other Core passes	0.005
+PM	a	anna	-	PrintResults	Code generation	0.027
+PM	a	anna	-	PrintResults	Other (driver)	0.000
+PM	a	anna	-	ReadTable	Parse	0.001
+PM	a	anna	-	ReadTable	Rename+typecheck	0.002
+PM	a	anna	-	ReadTable	Desugar	0.001
+PM	a	anna	-	ReadTable	Simplifier	0.019
+PM	a	anna	-	ReadTable	Other Core passes	0.003
+PM	a	anna	-	ReadTable	Code generation	0.020
+PM	a	anna	-	ReadTable	Other (driver)	0.000
+PM	a	anna	-	Simplify	Parse	0.001
+PM	a	anna	-	Simplify	Rename+typecheck	0.002
+PM	a	anna	-	Simplify	Desugar	0.000
+PM	a	anna	-	Simplify	Simplifier	0.008
+PM	a	anna	-	Simplify	Other Core passes	0.002
+PM	a	anna	-	Simplify	Code generation	0.013
+PM	a	anna	-	Simplify	Other (driver)	0.000
+PM	a	anna	-	SmallerLattice	Parse	0.002
+PM	a	anna	-	SmallerLattice	Rename+typecheck	0.007
+PM	a	anna	-	SmallerLattice	Desugar	0.001
+PM	a	anna	-	SmallerLattice	Simplifier	0.076
+PM	a	anna	-	SmallerLattice	Other Core passes	0.012
+PM	a	anna	-	SmallerLattice	Code generation	0.056
+PM	a	anna	-	SmallerLattice	Other (driver)	0.000
+PM	a	anna	-	StrictAn6	Parse	0.006
+PM	a	anna	-	StrictAn6	Rename+typecheck	0.016
+PM	a	anna	-	StrictAn6	Desugar	0.004
+PM	a	anna	-	StrictAn6	Simplifier	0.150
+PM	a	anna	-	StrictAn6	Other Core passes	0.018
+PM	a	anna	-	StrictAn6	Code generation	0.089
+PM	a	anna	-	StrictAn6	Other (driver)	0.000
+PM	a	anna	-	SuccsAndPreds2	Parse	0.002
+PM	a	anna	-	SuccsAndPreds2	Rename+typecheck	0.006
+PM	a	anna	-	SuccsAndPreds2	Desugar	0.002
+PM	a	anna	-	SuccsAndPreds2	Simplifier	0.029
+PM	a	anna	-	SuccsAndPreds2	Other Core passes	0.006
+PM	a	anna	-	SuccsAndPreds2	Code generation	0.036
+PM	a	anna	-	SuccsAndPreds2	Other (driver)	0.000
+PM	a	anna	-	TExpr2DExpr	Parse	0.001
+PM	a	anna	-	TExpr2DExpr	Rename+typecheck	0.002
+PM	a	anna	-	TExpr2DExpr	Desugar	0.001
+PM	a	anna	-	TExpr2DExpr	Simplifier	0.012
+PM	a	anna	-	TExpr2DExpr	Other Core passes	0.002
+PM	a	anna	-	TExpr2DExpr	Code generation	0.014
+PM	a	anna	-	TExpr2DExpr	Other (driver)	0.000
+PM	a	anna	-	TypeCheck5	Parse	0.006
+PM	a	anna	-	TypeCheck5	Rename+typecheck	0.021
+PM	a	anna	-	TypeCheck5	Desugar	0.006
+PM	a	anna	-	TypeCheck5	Simplifier	0.187
+PM	a	anna	-	TypeCheck5	Other Core passes	0.029
+PM	a	anna	-	TypeCheck5	Code generation	0.108
+PM	a	anna	-	TypeCheck5	Other (driver)	0.000
+PM	a	anna	-	Utils	Parse	0.004
+PM	a	anna	-	Utils	Rename+typecheck	0.017
+PM	a	anna	-	Utils	Desugar	0.004
+PM	a	anna	-	Utils	Simplifier	0.047
+PM	a	anna	-	Utils	Other Core passes	0.008
+PM	a	anna	-	Utils	Code generation	0.046
+PM	a	anna	-	Utils	Other (driver)	0.000
+PM	a	anna	-	non-module	Link	0.001
+PM	a	anna	-	non-module	Other (driver)	0.019
+PL	a	anna	Parser	Parse	0.057
+PL	a	anna	Renamer/typechecker	Rename+typecheck	0.262
+PL	a	anna	Desugar	Desugar	0.058
+PL	a	anna	Simplifier	Simplifier	1.388
+PL	a	anna	Specialise	Other Core passes	0.029
+PL	a	anna	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.039
+PL	a	anna	Float inwards	Other Core passes	0.000
+PL	a	anna	Called arity analysis	Other Core passes	0.000
+PL	a	anna	Demand analysis (including Boxity)	Other Core passes	0.035
+PL	a	anna	Constructed Product Result analysis	Other Core passes	0.010
+PL	a	anna	Worker Wrapper binds	Other Core passes	0.004
+PL	a	anna	Exitification transformation	Other Core passes	0.000
+PL	a	anna	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.037
+PL	a	anna	Common sub-expression	Other Core passes	0.000
+PL	a	anna	Demand analysis	Other Core passes	0.040
+PL	a	anna	CoreTidy	Other Core passes	0.026
+PL	a	anna	LatePlugins	Other Core passes	0.000
+PL	a	anna	CorePrep	Code generation	0.016
+PL	a	anna	CoreToStg	Code generation	0.072
+PL	a	anna	CodeGen	Code generation	1.003
+PL	a	anna	WriteIface	Other (driver)	0.004
+PL	a	anna	systool:as	Code generation	0.007
+PL	a	anna	initializing unit database	Other (driver)	0.000
+PL	a	anna	Chasing dependencies	Other (driver)	0.018
+PL	a	anna	systool:cc	Other (driver)	0.001
+PL	a	anna	systool:linker	Link	0.001
+PN	a	anna	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	anna	systool:hs-cpp	Parse	0.000
+PB	a	boyer	3	0.570	0.580
+PP	a	boyer	Parse	0.003	0.5
+PP	a	boyer	Rename+typecheck	0.049	8.5
+PP	a	boyer	Desugar	0.003	0.6
+PP	a	boyer	Simplifier	0.142	24.9
+PP	a	boyer	Other Core passes	0.014	2.4
+PP	a	boyer	Code generation	0.034	5.9
+PP	a	boyer	Link	0.266	45.8
+PP	a	boyer	Other (driver)	0.013	2.3
+PP	a	boyer	Uncovered	0.049	8.5
+PT	a	boyer	as	0.005
+PT	a	boyer	link-cc	0.029
+PT	a	boyer	ld	0.236
+PU	a	boyer	-	Parse	0.003	1.1
+PU	a	boyer	-	Rename+typecheck	0.049	19.4
+PU	a	boyer	-	Desugar	0.003	1.4
+PU	a	boyer	-	Simplifier	0.142	56.3
+PU	a	boyer	-	Other Core passes	0.014	5.4
+PU	a	boyer	-	Code generation	0.029	11.4
+PU	a	boyer	-	Link	0.001	0.2
+PU	a	boyer	-	Other (driver)	0.013	5.2
+PM	a	boyer	-	Main	Parse	0.003
+PM	a	boyer	-	Main	Rename+typecheck	0.049
+PM	a	boyer	-	Main	Desugar	0.003
+PM	a	boyer	-	Main	Simplifier	0.142
+PM	a	boyer	-	Main	Other Core passes	0.014
+PM	a	boyer	-	Main	Code generation	0.029
+PM	a	boyer	-	Main	Other (driver)	0.000
+PM	a	boyer	-	non-module	Link	0.001
+PM	a	boyer	-	non-module	Other (driver)	0.013
+PL	a	boyer	Parser	Parse	0.003
+PL	a	boyer	Renamer/typechecker	Rename+typecheck	0.049
+PL	a	boyer	Desugar	Desugar	0.003
+PL	a	boyer	Simplifier	Simplifier	0.142
+PL	a	boyer	Specialise	Other Core passes	0.001
+PL	a	boyer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.003
+PL	a	boyer	Float inwards	Other Core passes	0.000
+PL	a	boyer	Called arity analysis	Other Core passes	0.000
+PL	a	boyer	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	boyer	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	boyer	Worker Wrapper binds	Other Core passes	0.001
+PL	a	boyer	Exitification transformation	Other Core passes	0.000
+PL	a	boyer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.003
+PL	a	boyer	Common sub-expression	Other Core passes	0.000
+PL	a	boyer	Demand analysis	Other Core passes	0.001
+PL	a	boyer	CoreTidy	Other Core passes	0.002
+PL	a	boyer	LatePlugins	Other Core passes	0.000
+PL	a	boyer	CorePrep	Code generation	0.001
+PL	a	boyer	CoreToStg	Code generation	0.005
+PL	a	boyer	CodeGen	Code generation	0.024
+PL	a	boyer	WriteIface	Other (driver)	0.000
+PL	a	boyer	systool:as	Code generation	0.000
+PL	a	boyer	initializing unit database	Other (driver)	0.000
+PL	a	boyer	Chasing dependencies	Other (driver)	0.013
+PL	a	boyer	systool:cc	Other (driver)	0.000
+PL	a	boyer	systool:linker	Link	0.001
+PN	a	boyer	systool:unlit	Parse	0.000
+PN	a	boyer	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	circsim	3	0.710	0.720
+PP	a	circsim	Parse	0.004	0.6
+PP	a	circsim	Rename+typecheck	0.068	9.5
+PP	a	circsim	Desugar	0.005	0.7
+PP	a	circsim	Simplifier	0.204	28.6
+PP	a	circsim	Other Core passes	0.019	2.7
+PP	a	circsim	Code generation	0.087	12.2
+PP	a	circsim	Link	0.264	37.2
+PP	a	circsim	Other (driver)	0.013	1.8
+PP	a	circsim	Uncovered	0.049	6.9
+PT	a	circsim	as	0.010
+PT	a	circsim	link-cc	0.029
+PT	a	circsim	ld	0.234
+PU	a	circsim	-	Parse	0.004	1.1
+PU	a	circsim	-	Rename+typecheck	0.068	17.3
+PU	a	circsim	-	Desugar	0.005	1.2
+PU	a	circsim	-	Simplifier	0.204	52.2
+PU	a	circsim	-	Other Core passes	0.019	5.0
+PU	a	circsim	-	Code generation	0.077	19.8
+PU	a	circsim	-	Link	0.000	0.1
+PU	a	circsim	-	Other (driver)	0.013	3.3
+PM	a	circsim	-	Main	Parse	0.004
+PM	a	circsim	-	Main	Rename+typecheck	0.068
+PM	a	circsim	-	Main	Desugar	0.005
+PM	a	circsim	-	Main	Simplifier	0.204
+PM	a	circsim	-	Main	Other Core passes	0.019
+PM	a	circsim	-	Main	Code generation	0.077
+PM	a	circsim	-	Main	Other (driver)	0.000
+PM	a	circsim	-	non-module	Link	0.000
+PM	a	circsim	-	non-module	Other (driver)	0.013
+PL	a	circsim	Parser	Parse	0.004
+PL	a	circsim	Renamer/typechecker	Rename+typecheck	0.068
+PL	a	circsim	Desugar	Desugar	0.005
+PL	a	circsim	Simplifier	Simplifier	0.204
+PL	a	circsim	Specialise	Other Core passes	0.003
+PL	a	circsim	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.005
+PL	a	circsim	Float inwards	Other Core passes	0.000
+PL	a	circsim	Called arity analysis	Other Core passes	0.000
+PL	a	circsim	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	circsim	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	circsim	Worker Wrapper binds	Other Core passes	0.000
+PL	a	circsim	Exitification transformation	Other Core passes	0.000
+PL	a	circsim	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.004
+PL	a	circsim	Common sub-expression	Other Core passes	0.000
+PL	a	circsim	Demand analysis	Other Core passes	0.004
+PL	a	circsim	CoreTidy	Other Core passes	0.002
+PL	a	circsim	LatePlugins	Other Core passes	0.000
+PL	a	circsim	CorePrep	Code generation	0.001
+PL	a	circsim	CoreToStg	Code generation	0.007
+PL	a	circsim	CodeGen	Code generation	0.069
+PL	a	circsim	WriteIface	Other (driver)	0.000
+PL	a	circsim	systool:as	Code generation	0.000
+PL	a	circsim	initializing unit database	Other (driver)	0.000
+PL	a	circsim	Chasing dependencies	Other (driver)	0.012
+PL	a	circsim	systool:cc	Other (driver)	0.000
+PL	a	circsim	systool:linker	Link	0.000
+PN	a	circsim	systool:unlit	Parse	0.000
+PN	a	circsim	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	compress2	3	0.510	0.520
+PP	a	compress2	Parse	0.006	1.2
+PP	a	compress2	Rename+typecheck	0.038	7.5
+PP	a	compress2	Desugar	0.002	0.3
+PP	a	compress2	Simplifier	0.059	11.5
+PP	a	compress2	Other Core passes	0.009	1.7
+PP	a	compress2	Code generation	0.067	12.9
+PP	a	compress2	Link	0.256	49.9
+PP	a	compress2	Other (driver)	0.015	2.9
+PP	a	compress2	Uncovered	0.060	11.8
+PT	a	compress2	cpp	0.004
+PT	a	compress2	as	0.014
+PT	a	compress2	link-cc	0.030
+PT	a	compress2	ld	0.226
+PU	a	compress2	-	Parse	0.002	1.2
+PU	a	compress2	-	Rename+typecheck	0.038	21.5
+PU	a	compress2	-	Desugar	0.002	0.9
+PU	a	compress2	-	Simplifier	0.059	33.2
+PU	a	compress2	-	Other Core passes	0.009	4.9
+PU	a	compress2	-	Code generation	0.053	29.6
+PU	a	compress2	-	Link	0.001	0.3
+PU	a	compress2	-	Other (driver)	0.015	8.4
+PM	a	compress2	-	Encode	Parse	0.001
+PM	a	compress2	-	Encode	Rename+typecheck	0.027
+PM	a	compress2	-	Encode	Desugar	0.001
+PM	a	compress2	-	Encode	Simplifier	0.030
+PM	a	compress2	-	Encode	Other Core passes	0.005
+PM	a	compress2	-	Encode	Code generation	0.035
+PM	a	compress2	-	Encode	Other (driver)	0.000
+PM	a	compress2	-	Main	Parse	0.001
+PM	a	compress2	-	Main	Rename+typecheck	0.003
+PM	a	compress2	-	Main	Desugar	0.000
+PM	a	compress2	-	Main	Simplifier	0.017
+PM	a	compress2	-	Main	Other Core passes	0.002
+PM	a	compress2	-	Main	Code generation	0.006
+PM	a	compress2	-	Main	Other (driver)	0.000
+PM	a	compress2	-	NofibUtils	Parse	0.001
+PM	a	compress2	-	NofibUtils	Rename+typecheck	0.002
+PM	a	compress2	-	NofibUtils	Desugar	0.000
+PM	a	compress2	-	NofibUtils	Simplifier	0.002
+PM	a	compress2	-	NofibUtils	Other Core passes	0.000
+PM	a	compress2	-	NofibUtils	Code generation	0.003
+PM	a	compress2	-	NofibUtils	Other (driver)	0.000
+PM	a	compress2	-	WriteRoutines	Parse	0.001
+PM	a	compress2	-	WriteRoutines	Rename+typecheck	0.006
+PM	a	compress2	-	WriteRoutines	Desugar	0.000
+PM	a	compress2	-	WriteRoutines	Simplifier	0.009
+PM	a	compress2	-	WriteRoutines	Other Core passes	0.001
+PM	a	compress2	-	WriteRoutines	Code generation	0.009
+PM	a	compress2	-	WriteRoutines	Other (driver)	0.000
+PM	a	compress2	-	non-module	Link	0.001
+PM	a	compress2	-	non-module	Other (driver)	0.015
+PL	a	compress2	Parser	Parse	0.002
+PL	a	compress2	Renamer/typechecker	Rename+typecheck	0.038
+PL	a	compress2	Desugar	Desugar	0.002
+PL	a	compress2	Simplifier	Simplifier	0.059
+PL	a	compress2	Specialise	Other Core passes	0.001
+PL	a	compress2	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	compress2	Float inwards	Other Core passes	0.000
+PL	a	compress2	Called arity analysis	Other Core passes	0.000
+PL	a	compress2	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	compress2	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	compress2	Worker Wrapper binds	Other Core passes	0.000
+PL	a	compress2	Exitification transformation	Other Core passes	0.000
+PL	a	compress2	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	compress2	Common sub-expression	Other Core passes	0.000
+PL	a	compress2	Demand analysis	Other Core passes	0.001
+PL	a	compress2	CoreTidy	Other Core passes	0.001
+PL	a	compress2	LatePlugins	Other Core passes	0.000
+PL	a	compress2	CorePrep	Code generation	0.001
+PL	a	compress2	CoreToStg	Code generation	0.003
+PL	a	compress2	CodeGen	Code generation	0.049
+PL	a	compress2	WriteIface	Other (driver)	0.000
+PL	a	compress2	systool:as	Code generation	0.001
+PL	a	compress2	initializing unit database	Other (driver)	0.000
+PL	a	compress2	Chasing dependencies	Other (driver)	0.014
+PL	a	compress2	systool:cc	Other (driver)	0.000
+PL	a	compress2	systool:linker	Link	0.001
+PN	a	compress2	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	compress2	systool:hs-cpp	Parse	0.000
+PB	a	exact-reals	3	0.850	0.860
+PP	a	exact-reals	Parse	0.003	0.4
+PP	a	exact-reals	Rename+typecheck	0.059	7.0
+PP	a	exact-reals	Desugar	0.003	0.4
+PP	a	exact-reals	Simplifier	0.276	32.4
+PP	a	exact-reals	Other Core passes	0.029	3.4
+PP	a	exact-reals	Code generation	0.140	16.5
+PP	a	exact-reals	Link	0.267	31.5
+PP	a	exact-reals	Other (driver)	0.013	1.5
+PP	a	exact-reals	Uncovered	0.058	6.8
+PT	a	exact-reals	as	0.014
+PT	a	exact-reals	link-cc	0.029
+PT	a	exact-reals	ld	0.238
+PU	a	exact-reals	-	Parse	0.003	0.6
+PU	a	exact-reals	-	Rename+typecheck	0.059	11.6
+PU	a	exact-reals	-	Desugar	0.003	0.7
+PU	a	exact-reals	-	Simplifier	0.276	54.0
+PU	a	exact-reals	-	Other Core passes	0.029	5.6
+PU	a	exact-reals	-	Code generation	0.126	24.8
+PU	a	exact-reals	-	Link	0.001	0.1
+PU	a	exact-reals	-	Other (driver)	0.013	2.5
+PM	a	exact-reals	-	Main	Parse	0.003
+PM	a	exact-reals	-	Main	Rename+typecheck	0.059
+PM	a	exact-reals	-	Main	Desugar	0.003
+PM	a	exact-reals	-	Main	Simplifier	0.276
+PM	a	exact-reals	-	Main	Other Core passes	0.029
+PM	a	exact-reals	-	Main	Code generation	0.126
+PM	a	exact-reals	-	Main	Other (driver)	0.000
+PM	a	exact-reals	-	non-module	Link	0.001
+PM	a	exact-reals	-	non-module	Other (driver)	0.013
+PL	a	exact-reals	Parser	Parse	0.003
+PL	a	exact-reals	Renamer/typechecker	Rename+typecheck	0.059
+PL	a	exact-reals	Desugar	Desugar	0.003
+PL	a	exact-reals	Simplifier	Simplifier	0.276
+PL	a	exact-reals	Specialise	Other Core passes	0.002
+PL	a	exact-reals	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.005
+PL	a	exact-reals	Float inwards	Other Core passes	0.000
+PL	a	exact-reals	Called arity analysis	Other Core passes	0.000
+PL	a	exact-reals	Demand analysis (including Boxity)	Other Core passes	0.003
+PL	a	exact-reals	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	exact-reals	Worker Wrapper binds	Other Core passes	0.001
+PL	a	exact-reals	Exitification transformation	Other Core passes	0.000
+PL	a	exact-reals	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.009
+PL	a	exact-reals	Common sub-expression	Other Core passes	0.000
+PL	a	exact-reals	Demand analysis	Other Core passes	0.003
+PL	a	exact-reals	CoreTidy	Other Core passes	0.005
+PL	a	exact-reals	LatePlugins	Other Core passes	0.000
+PL	a	exact-reals	CorePrep	Code generation	0.001
+PL	a	exact-reals	CoreToStg	Code generation	0.013
+PL	a	exact-reals	CodeGen	Code generation	0.112
+PL	a	exact-reals	WriteIface	Other (driver)	0.000
+PL	a	exact-reals	systool:as	Code generation	0.000
+PL	a	exact-reals	initializing unit database	Other (driver)	0.000
+PL	a	exact-reals	Chasing dependencies	Other (driver)	0.012
+PL	a	exact-reals	systool:cc	Other (driver)	0.000
+PL	a	exact-reals	systool:linker	Link	0.001
+PN	a	exact-reals	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	fem	3	1.150	1.150
+PP	a	fem	Parse	0.015	1.3
+PP	a	fem	Rename+typecheck	0.066	5.8
+PP	a	fem	Desugar	0.010	0.9
+PP	a	fem	Simplifier	0.294	25.6
+PP	a	fem	Other Core passes	0.046	4.0
+PP	a	fem	Code generation	0.265	23.0
+PP	a	fem	Link	0.276	24.3
+PP	a	fem	Other (driver)	0.019	1.6
+PP	a	fem	Uncovered	0.155	13.5
+PT	a	fem	cpp	0.003
+PT	a	fem	as	0.062
+PT	a	fem	link-cc	0.028
+PT	a	fem	ld	0.245
+PU	a	fem	-	Parse	0.012	1.8
+PU	a	fem	-	Rename+typecheck	0.066	10.2
+PU	a	fem	-	Desugar	0.010	1.5
+PU	a	fem	-	Simplifier	0.294	45.5
+PU	a	fem	-	Other Core passes	0.046	7.1
+PU	a	fem	-	Code generation	0.200	30.8
+PU	a	fem	-	Link	0.001	0.1
+PU	a	fem	-	Other (driver)	0.019	2.8
+PM	a	fem	-	Assemble_loadvec	Parse	0.000
+PM	a	fem	-	Assemble_loadvec	Rename+typecheck	0.001
+PM	a	fem	-	Assemble_loadvec	Desugar	0.000
+PM	a	fem	-	Assemble_loadvec	Simplifier	0.003
+PM	a	fem	-	Assemble_loadvec	Other Core passes	0.001
+PM	a	fem	-	Assemble_loadvec	Code generation	0.004
+PM	a	fem	-	Assemble_loadvec	Other (driver)	0.000
+PM	a	fem	-	Assemble_stiffness	Parse	0.001
+PM	a	fem	-	Assemble_stiffness	Rename+typecheck	0.002
+PM	a	fem	-	Assemble_stiffness	Desugar	0.000
+PM	a	fem	-	Assemble_stiffness	Simplifier	0.010
+PM	a	fem	-	Assemble_stiffness	Other Core passes	0.002
+PM	a	fem	-	Assemble_stiffness	Code generation	0.007
+PM	a	fem	-	Assemble_stiffness	Other (driver)	0.000
+PM	a	fem	-	Basics	Parse	0.000
+PM	a	fem	-	Basics	Rename+typecheck	0.024
+PM	a	fem	-	Basics	Desugar	0.002
+PM	a	fem	-	Basics	Simplifier	0.005
+PM	a	fem	-	Basics	Other Core passes	0.001
+PM	a	fem	-	Basics	Code generation	0.004
+PM	a	fem	-	Basics	Other (driver)	0.000
+PM	a	fem	-	DB_interface	Parse	0.001
+PM	a	fem	-	DB_interface	Rename+typecheck	0.002
+PM	a	fem	-	DB_interface	Desugar	0.000
+PM	a	fem	-	DB_interface	Simplifier	0.017
+PM	a	fem	-	DB_interface	Other Core passes	0.003
+PM	a	fem	-	DB_interface	Code generation	0.015
+PM	a	fem	-	DB_interface	Other (driver)	0.000
+PM	a	fem	-	Database	Parse	0.001
+PM	a	fem	-	Database	Rename+typecheck	0.005
+PM	a	fem	-	Database	Desugar	0.000
+PM	a	fem	-	Database	Simplifier	0.015
+PM	a	fem	-	Database	Other Core passes	0.003
+PM	a	fem	-	Database	Code generation	0.010
+PM	a	fem	-	Database	Other (driver)	0.000
+PM	a	fem	-	Degrees	Parse	0.001
+PM	a	fem	-	Degrees	Rename+typecheck	0.003
+PM	a	fem	-	Degrees	Desugar	0.001
+PM	a	fem	-	Degrees	Simplifier	0.032
+PM	a	fem	-	Degrees	Other Core passes	0.003
+PM	a	fem	-	Degrees	Code generation	0.017
+PM	a	fem	-	Degrees	Other (driver)	0.000
+PM	a	fem	-	Displacement	Parse	0.001
+PM	a	fem	-	Displacement	Rename+typecheck	0.002
+PM	a	fem	-	Displacement	Desugar	0.000
+PM	a	fem	-	Displacement	Simplifier	0.006
+PM	a	fem	-	Displacement	Other Core passes	0.001
+PM	a	fem	-	Displacement	Code generation	0.007
+PM	a	fem	-	Displacement	Other (driver)	0.000
+PM	a	fem	-	Elemforce	Parse	0.000
+PM	a	fem	-	Elemforce	Rename+typecheck	0.002
+PM	a	fem	-	Elemforce	Desugar	0.000
+PM	a	fem	-	Elemforce	Simplifier	0.003
+PM	a	fem	-	Elemforce	Other Core passes	0.001
+PM	a	fem	-	Elemforce	Code generation	0.004
+PM	a	fem	-	Elemforce	Other (driver)	0.000
+PM	a	fem	-	Elemstif	Parse	0.000
+PM	a	fem	-	Elemstif	Rename+typecheck	0.002
+PM	a	fem	-	Elemstif	Desugar	0.000
+PM	a	fem	-	Elemstif	Simplifier	0.007
+PM	a	fem	-	Elemstif	Other Core passes	0.001
+PM	a	fem	-	Elemstif	Code generation	0.008
+PM	a	fem	-	Elemstif	Other (driver)	0.000
+PM	a	fem	-	Main	Parse	0.000
+PM	a	fem	-	Main	Rename+typecheck	0.003
+PM	a	fem	-	Main	Desugar	0.000
+PM	a	fem	-	Main	Simplifier	0.023
+PM	a	fem	-	Main	Other Core passes	0.002
+PM	a	fem	-	Main	Code generation	0.007
+PM	a	fem	-	Main	Other (driver)	0.000
+PM	a	fem	-	Matrix	Parse	0.001
+PM	a	fem	-	Matrix	Rename+typecheck	0.003
+PM	a	fem	-	Matrix	Desugar	0.001
+PM	a	fem	-	Matrix	Simplifier	0.025
+PM	a	fem	-	Matrix	Other Core passes	0.005
+PM	a	fem	-	Matrix	Code generation	0.029
+PM	a	fem	-	Matrix	Other (driver)	0.000
+PM	a	fem	-	NofibUtils	Parse	0.001
+PM	a	fem	-	NofibUtils	Rename+typecheck	0.001
+PM	a	fem	-	NofibUtils	Desugar	0.000
+PM	a	fem	-	NofibUtils	Simplifier	0.002
+PM	a	fem	-	NofibUtils	Other Core passes	0.000
+PM	a	fem	-	NofibUtils	Code generation	0.002
+PM	a	fem	-	NofibUtils	Other (driver)	0.000
+PM	a	fem	-	Pre_assemble	Parse	0.000
+PM	a	fem	-	Pre_assemble	Rename+typecheck	0.002
+PM	a	fem	-	Pre_assemble	Desugar	0.000
+PM	a	fem	-	Pre_assemble	Simplifier	0.009
+PM	a	fem	-	Pre_assemble	Other Core passes	0.002
+PM	a	fem	-	Pre_assemble	Code generation	0.007
+PM	a	fem	-	Pre_assemble	Other (driver)	0.000
+PM	a	fem	-	PrintSource	Parse	0.001
+PM	a	fem	-	PrintSource	Rename+typecheck	0.003
+PM	a	fem	-	PrintSource	Desugar	0.000
+PM	a	fem	-	PrintSource	Simplifier	0.023
+PM	a	fem	-	PrintSource	Other Core passes	0.002
+PM	a	fem	-	PrintSource	Code generation	0.014
+PM	a	fem	-	PrintSource	Other (driver)	0.000
+PM	a	fem	-	Printuvwforce	Parse	0.000
+PM	a	fem	-	Printuvwforce	Rename+typecheck	0.001
+PM	a	fem	-	Printuvwforce	Desugar	0.000
+PM	a	fem	-	Printuvwforce	Simplifier	0.009
+PM	a	fem	-	Printuvwforce	Other Core passes	0.001
+PM	a	fem	-	Printuvwforce	Code generation	0.007
+PM	a	fem	-	Printuvwforce	Other (driver)	0.000
+PM	a	fem	-	VBlldecomp	Parse	0.001
+PM	a	fem	-	VBlldecomp	Rename+typecheck	0.003
+PM	a	fem	-	VBlldecomp	Desugar	0.000
+PM	a	fem	-	VBlldecomp	Simplifier	0.055
+PM	a	fem	-	VBlldecomp	Other Core passes	0.006
+PM	a	fem	-	VBlldecomp	Code generation	0.021
+PM	a	fem	-	VBlldecomp	Other (driver)	0.000
+PM	a	fem	-	VBmatrix	Parse	0.002
+PM	a	fem	-	VBmatrix	Rename+typecheck	0.004
+PM	a	fem	-	VBmatrix	Desugar	0.001
+PM	a	fem	-	VBmatrix	Simplifier	0.029
+PM	a	fem	-	VBmatrix	Other Core passes	0.004
+PM	a	fem	-	VBmatrix	Code generation	0.021
+PM	a	fem	-	VBmatrix	Other (driver)	0.000
+PM	a	fem	-	Vector	Parse	0.001
+PM	a	fem	-	Vector	Rename+typecheck	0.003
+PM	a	fem	-	Vector	Desugar	0.000
+PM	a	fem	-	Vector	Simplifier	0.022
+PM	a	fem	-	Vector	Other Core passes	0.005
+PM	a	fem	-	Vector	Code generation	0.016
+PM	a	fem	-	Vector	Other (driver)	0.000
+PM	a	fem	-	non-module	Link	0.001
+PM	a	fem	-	non-module	Other (driver)	0.017
+PL	a	fem	Parser	Parse	0.012
+PL	a	fem	Renamer/typechecker	Rename+typecheck	0.066
+PL	a	fem	Desugar	Desugar	0.010
+PL	a	fem	Simplifier	Simplifier	0.294
+PL	a	fem	Specialise	Other Core passes	0.004
+PL	a	fem	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.007
+PL	a	fem	Float inwards	Other Core passes	0.000
+PL	a	fem	Called arity analysis	Other Core passes	0.000
+PL	a	fem	Demand analysis (including Boxity)	Other Core passes	0.007
+PL	a	fem	Constructed Product Result analysis	Other Core passes	0.002
+PL	a	fem	Worker Wrapper binds	Other Core passes	0.001
+PL	a	fem	Exitification transformation	Other Core passes	0.000
+PL	a	fem	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.010
+PL	a	fem	Common sub-expression	Other Core passes	0.000
+PL	a	fem	Demand analysis	Other Core passes	0.007
+PL	a	fem	CoreTidy	Other Core passes	0.007
+PL	a	fem	LatePlugins	Other Core passes	0.000
+PL	a	fem	CorePrep	Code generation	0.005
+PL	a	fem	CoreToStg	Code generation	0.014
+PL	a	fem	CodeGen	Code generation	0.178
+PL	a	fem	WriteIface	Other (driver)	0.002
+PL	a	fem	systool:as	Code generation	0.004
+PL	a	fem	initializing unit database	Other (driver)	0.000
+PL	a	fem	Chasing dependencies	Other (driver)	0.016
+PL	a	fem	systool:cc	Other (driver)	0.000
+PL	a	fem	systool:linker	Link	0.001
+PN	a	fem	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	fem	systool:hs-cpp	Parse	0.000
+PB	a	fft2	3	0.560	0.570
+PP	a	fft2	Parse	0.005	1.0
+PP	a	fft2	Rename+typecheck	0.050	8.9
+PP	a	fft2	Desugar	0.001	0.2
+PP	a	fft2	Simplifier	0.072	12.9
+PP	a	fft2	Other Core passes	0.010	1.7
+PP	a	fft2	Code generation	0.065	11.6
+PP	a	fft2	Link	0.279	49.8
+PP	a	fft2	Other (driver)	0.015	2.7
+PP	a	fft2	Uncovered	0.062	11.0
+PT	a	fft2	cpp	0.003
+PT	a	fft2	as	0.015
+PT	a	fft2	link-cc	0.028
+PT	a	fft2	ld	0.250
+PU	a	fft2	-	Parse	0.002	1.2
+PU	a	fft2	-	Rename+typecheck	0.050	24.7
+PU	a	fft2	-	Desugar	0.001	0.6
+PU	a	fft2	-	Simplifier	0.072	35.8
+PU	a	fft2	-	Other Core passes	0.010	4.9
+PU	a	fft2	-	Code generation	0.050	24.6
+PU	a	fft2	-	Link	0.001	0.3
+PU	a	fft2	-	Other (driver)	0.015	7.5
+PM	a	fft2	-	Complex_Vectors	Parse	0.000
+PM	a	fft2	-	Complex_Vectors	Rename+typecheck	0.023
+PM	a	fft2	-	Complex_Vectors	Desugar	0.000
+PM	a	fft2	-	Complex_Vectors	Simplifier	0.008
+PM	a	fft2	-	Complex_Vectors	Other Core passes	0.001
+PM	a	fft2	-	Complex_Vectors	Code generation	0.006
+PM	a	fft2	-	Complex_Vectors	Other (driver)	0.000
+PM	a	fft2	-	Fourier	Parse	0.001
+PM	a	fft2	-	Fourier	Rename+typecheck	0.020
+PM	a	fft2	-	Fourier	Desugar	0.001
+PM	a	fft2	-	Fourier	Simplifier	0.039
+PM	a	fft2	-	Fourier	Other Core passes	0.005
+PM	a	fft2	-	Fourier	Code generation	0.033
+PM	a	fft2	-	Fourier	Other (driver)	0.000
+PM	a	fft2	-	Main	Parse	0.000
+PM	a	fft2	-	Main	Rename+typecheck	0.005
+PM	a	fft2	-	Main	Desugar	0.000
+PM	a	fft2	-	Main	Simplifier	0.023
+PM	a	fft2	-	Main	Other Core passes	0.003
+PM	a	fft2	-	Main	Code generation	0.009
+PM	a	fft2	-	Main	Other (driver)	0.000
+PM	a	fft2	-	NofibUtils	Parse	0.000
+PM	a	fft2	-	NofibUtils	Rename+typecheck	0.001
+PM	a	fft2	-	NofibUtils	Desugar	0.000
+PM	a	fft2	-	NofibUtils	Simplifier	0.002
+PM	a	fft2	-	NofibUtils	Other Core passes	0.000
+PM	a	fft2	-	NofibUtils	Code generation	0.002
+PM	a	fft2	-	NofibUtils	Other (driver)	0.000
+PM	a	fft2	-	non-module	Link	0.001
+PM	a	fft2	-	non-module	Other (driver)	0.015
+PL	a	fft2	Parser	Parse	0.002
+PL	a	fft2	Renamer/typechecker	Rename+typecheck	0.050
+PL	a	fft2	Desugar	Desugar	0.001
+PL	a	fft2	Simplifier	Simplifier	0.072
+PL	a	fft2	Specialise	Other Core passes	0.001
+PL	a	fft2	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	fft2	Float inwards	Other Core passes	0.000
+PL	a	fft2	Called arity analysis	Other Core passes	0.000
+PL	a	fft2	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	fft2	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	fft2	Worker Wrapper binds	Other Core passes	0.000
+PL	a	fft2	Exitification transformation	Other Core passes	0.000
+PL	a	fft2	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.002
+PL	a	fft2	Common sub-expression	Other Core passes	0.000
+PL	a	fft2	Demand analysis	Other Core passes	0.002
+PL	a	fft2	CoreTidy	Other Core passes	0.001
+PL	a	fft2	LatePlugins	Other Core passes	0.000
+PL	a	fft2	CorePrep	Code generation	0.001
+PL	a	fft2	CoreToStg	Code generation	0.003
+PL	a	fft2	CodeGen	Code generation	0.045
+PL	a	fft2	WriteIface	Other (driver)	0.000
+PL	a	fft2	systool:as	Code generation	0.001
+PL	a	fft2	initializing unit database	Other (driver)	0.000
+PL	a	fft2	Chasing dependencies	Other (driver)	0.014
+PL	a	fft2	systool:cc	Other (driver)	0.000
+PL	a	fft2	systool:linker	Link	0.001
+PN	a	fft2	systool:unlit	Parse	0.000
+PN	a	fft2	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	fft2	systool:hs-cpp	Parse	0.000
+PB	a	fibheaps	3	0.580	0.590
+PP	a	fibheaps	Parse	0.005	0.9
+PP	a	fibheaps	Rename+typecheck	0.056	9.6
+PP	a	fibheaps	Desugar	0.003	0.5
+PP	a	fibheaps	Simplifier	0.121	20.8
+PP	a	fibheaps	Other Core passes	0.015	2.6
+PP	a	fibheaps	Code generation	0.045	7.7
+PP	a	fibheaps	Link	0.269	46.3
+PP	a	fibheaps	Other (driver)	0.015	2.6
+PP	a	fibheaps	Uncovered	0.052	8.9
+PT	a	fibheaps	cpp	0.003
+PT	a	fibheaps	as	0.008
+PT	a	fibheaps	link-cc	0.030
+PT	a	fibheaps	ld	0.238
+PU	a	fibheaps	-	Parse	0.002	0.8
+PU	a	fibheaps	-	Rename+typecheck	0.056	22.2
+PU	a	fibheaps	-	Desugar	0.003	1.2
+PU	a	fibheaps	-	Simplifier	0.121	48.5
+PU	a	fibheaps	-	Other Core passes	0.015	6.2
+PU	a	fibheaps	-	Code generation	0.037	14.8
+PU	a	fibheaps	-	Link	0.001	0.3
+PU	a	fibheaps	-	Other (driver)	0.015	6.1
+PM	a	fibheaps	-	Main	Parse	0.002
+PM	a	fibheaps	-	Main	Rename+typecheck	0.036
+PM	a	fibheaps	-	Main	Desugar	0.003
+PM	a	fibheaps	-	Main	Simplifier	0.116
+PM	a	fibheaps	-	Main	Other Core passes	0.015
+PM	a	fibheaps	-	Main	Code generation	0.035
+PM	a	fibheaps	-	Main	Other (driver)	0.000
+PM	a	fibheaps	-	NofibUtils	Parse	0.000
+PM	a	fibheaps	-	NofibUtils	Rename+typecheck	0.019
+PM	a	fibheaps	-	NofibUtils	Desugar	0.000
+PM	a	fibheaps	-	NofibUtils	Simplifier	0.005
+PM	a	fibheaps	-	NofibUtils	Other Core passes	0.000
+PM	a	fibheaps	-	NofibUtils	Code generation	0.002
+PM	a	fibheaps	-	NofibUtils	Other (driver)	0.000
+PM	a	fibheaps	-	non-module	Link	0.001
+PM	a	fibheaps	-	non-module	Other (driver)	0.015
+PL	a	fibheaps	Parser	Parse	0.002
+PL	a	fibheaps	Renamer/typechecker	Rename+typecheck	0.056
+PL	a	fibheaps	Desugar	Desugar	0.003
+PL	a	fibheaps	Simplifier	Simplifier	0.121
+PL	a	fibheaps	Specialise	Other Core passes	0.002
+PL	a	fibheaps	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.006
+PL	a	fibheaps	Float inwards	Other Core passes	0.000
+PL	a	fibheaps	Called arity analysis	Other Core passes	0.000
+PL	a	fibheaps	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	fibheaps	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	fibheaps	Worker Wrapper binds	Other Core passes	0.001
+PL	a	fibheaps	Exitification transformation	Other Core passes	0.000
+PL	a	fibheaps	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.002
+PL	a	fibheaps	Common sub-expression	Other Core passes	0.000
+PL	a	fibheaps	Demand analysis	Other Core passes	0.002
+PL	a	fibheaps	CoreTidy	Other Core passes	0.001
+PL	a	fibheaps	LatePlugins	Other Core passes	0.000
+PL	a	fibheaps	CorePrep	Code generation	0.001
+PL	a	fibheaps	CoreToStg	Code generation	0.002
+PL	a	fibheaps	CodeGen	Code generation	0.034
+PL	a	fibheaps	WriteIface	Other (driver)	0.000
+PL	a	fibheaps	systool:as	Code generation	0.000
+PL	a	fibheaps	initializing unit database	Other (driver)	0.000
+PL	a	fibheaps	Chasing dependencies	Other (driver)	0.014
+PL	a	fibheaps	systool:cc	Other (driver)	0.001
+PL	a	fibheaps	systool:linker	Link	0.001
+PN	a	fibheaps	systool:unlit	Parse	0.000
+PN	a	fibheaps	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	fibheaps	systool:hs-cpp	Parse	0.000
+PB	a	gamteb	3	0.780	0.790
+PP	a	gamteb	Parse	0.012	1.5
+PP	a	gamteb	Rename+typecheck	0.051	6.5
+PP	a	gamteb	Desugar	0.008	1.0
+PP	a	gamteb	Simplifier	0.164	21.0
+PP	a	gamteb	Other Core passes	0.021	2.7
+PP	a	gamteb	Code generation	0.126	16.2
+PP	a	gamteb	Link	0.279	35.8
+PP	a	gamteb	Other (driver)	0.017	2.2
+PP	a	gamteb	Uncovered	0.104	13.3
+PT	a	gamteb	cpp	0.004
+PT	a	gamteb	as	0.042
+PT	a	gamteb	link-cc	0.029
+PT	a	gamteb	ld	0.249
+PU	a	gamteb	-	Parse	0.008	2.1
+PU	a	gamteb	-	Rename+typecheck	0.051	14.5
+PU	a	gamteb	-	Desugar	0.008	2.2
+PU	a	gamteb	-	Simplifier	0.164	46.4
+PU	a	gamteb	-	Other Core passes	0.021	5.8
+PU	a	gamteb	-	Code generation	0.084	23.6
+PU	a	gamteb	-	Link	0.002	0.5
+PU	a	gamteb	-	Other (driver)	0.017	4.8
+PM	a	gamteb	-	Compton	Parse	0.001
+PM	a	gamteb	-	Compton	Rename+typecheck	0.004
+PM	a	gamteb	-	Compton	Desugar	0.001
+PM	a	gamteb	-	Compton	Simplifier	0.011
+PM	a	gamteb	-	Compton	Other Core passes	0.002
+PM	a	gamteb	-	Compton	Code generation	0.008
+PM	a	gamteb	-	Compton	Other (driver)	0.000
+PM	a	gamteb	-	Consts	Parse	0.000
+PM	a	gamteb	-	Consts	Rename+typecheck	0.018
+PM	a	gamteb	-	Consts	Desugar	0.001
+PM	a	gamteb	-	Consts	Simplifier	0.001
+PM	a	gamteb	-	Consts	Other Core passes	0.000
+PM	a	gamteb	-	Consts	Code generation	0.001
+PM	a	gamteb	-	Consts	Other (driver)	0.000
+PM	a	gamteb	-	Distance	Parse	0.001
+PM	a	gamteb	-	Distance	Rename+typecheck	0.005
+PM	a	gamteb	-	Distance	Desugar	0.000
+PM	a	gamteb	-	Distance	Simplifier	0.009
+PM	a	gamteb	-	Distance	Other Core passes	0.002
+PM	a	gamteb	-	Distance	Code generation	0.007
+PM	a	gamteb	-	Distance	Other (driver)	0.000
+PM	a	gamteb	-	GamtebMain	Parse	0.001
+PM	a	gamteb	-	GamtebMain	Rename+typecheck	0.001
+PM	a	gamteb	-	GamtebMain	Desugar	0.000
+PM	a	gamteb	-	GamtebMain	Simplifier	0.004
+PM	a	gamteb	-	GamtebMain	Other Core passes	0.001
+PM	a	gamteb	-	GamtebMain	Code generation	0.003
+PM	a	gamteb	-	GamtebMain	Other (driver)	0.000
+PM	a	gamteb	-	GamtebType	Parse	0.000
+PM	a	gamteb	-	GamtebType	Rename+typecheck	0.002
+PM	a	gamteb	-	GamtebType	Desugar	0.000
+PM	a	gamteb	-	GamtebType	Simplifier	0.001
+PM	a	gamteb	-	GamtebType	Other Core passes	0.000
+PM	a	gamteb	-	GamtebType	Code generation	0.001
+PM	a	gamteb	-	GamtebType	Other (driver)	0.000
+PM	a	gamteb	-	InitTable	Parse	0.001
+PM	a	gamteb	-	InitTable	Rename+typecheck	0.004
+PM	a	gamteb	-	InitTable	Desugar	0.002
+PM	a	gamteb	-	InitTable	Simplifier	0.031
+PM	a	gamteb	-	InitTable	Other Core passes	0.003
+PM	a	gamteb	-	InitTable	Code generation	0.012
+PM	a	gamteb	-	InitTable	Other (driver)	0.000
+PM	a	gamteb	-	Main	Parse	0.000
+PM	a	gamteb	-	Main	Rename+typecheck	0.003
+PM	a	gamteb	-	Main	Desugar	0.000
+PM	a	gamteb	-	Main	Simplifier	0.039
+PM	a	gamteb	-	Main	Other Core passes	0.001
+PM	a	gamteb	-	Main	Code generation	0.005
+PM	a	gamteb	-	Main	Other (driver)	0.000
+PM	a	gamteb	-	NofibUtils	Parse	0.001
+PM	a	gamteb	-	NofibUtils	Rename+typecheck	0.002
+PM	a	gamteb	-	NofibUtils	Desugar	0.000
+PM	a	gamteb	-	NofibUtils	Simplifier	0.002
+PM	a	gamteb	-	NofibUtils	Other Core passes	0.000
+PM	a	gamteb	-	NofibUtils	Code generation	0.002
+PM	a	gamteb	-	NofibUtils	Other (driver)	0.000
+PM	a	gamteb	-	Output	Parse	0.000
+PM	a	gamteb	-	Output	Rename+typecheck	0.002
+PM	a	gamteb	-	Output	Desugar	0.000
+PM	a	gamteb	-	Output	Simplifier	0.026
+PM	a	gamteb	-	Output	Other Core passes	0.003
+PM	a	gamteb	-	Output	Code generation	0.012
+PM	a	gamteb	-	Output	Other (driver)	0.000
+PM	a	gamteb	-	Pair	Parse	0.000
+PM	a	gamteb	-	Pair	Rename+typecheck	0.002
+PM	a	gamteb	-	Pair	Desugar	0.000
+PM	a	gamteb	-	Pair	Simplifier	0.004
+PM	a	gamteb	-	Pair	Other Core passes	0.001
+PM	a	gamteb	-	Pair	Code generation	0.005
+PM	a	gamteb	-	Pair	Other (driver)	0.000
+PM	a	gamteb	-	PhotoElec	Parse	0.000
+PM	a	gamteb	-	PhotoElec	Rename+typecheck	0.001
+PM	a	gamteb	-	PhotoElec	Desugar	0.000
+PM	a	gamteb	-	PhotoElec	Simplifier	0.003
+PM	a	gamteb	-	PhotoElec	Other Core passes	0.001
+PM	a	gamteb	-	PhotoElec	Code generation	0.003
+PM	a	gamteb	-	PhotoElec	Other (driver)	0.000
+PM	a	gamteb	-	RoulSplit	Parse	0.001
+PM	a	gamteb	-	RoulSplit	Rename+typecheck	0.002
+PM	a	gamteb	-	RoulSplit	Desugar	0.000
+PM	a	gamteb	-	RoulSplit	Simplifier	0.003
+PM	a	gamteb	-	RoulSplit	Other Core passes	0.001
+PM	a	gamteb	-	RoulSplit	Code generation	0.004
+PM	a	gamteb	-	RoulSplit	Other (driver)	0.000
+PM	a	gamteb	-	TransPort	Parse	0.001
+PM	a	gamteb	-	TransPort	Rename+typecheck	0.003
+PM	a	gamteb	-	TransPort	Desugar	0.001
+PM	a	gamteb	-	TransPort	Simplifier	0.013
+PM	a	gamteb	-	TransPort	Other Core passes	0.002
+PM	a	gamteb	-	TransPort	Code generation	0.012
+PM	a	gamteb	-	TransPort	Other (driver)	0.000
+PM	a	gamteb	-	Utils	Parse	0.000
+PM	a	gamteb	-	Utils	Rename+typecheck	0.004
+PM	a	gamteb	-	Utils	Desugar	0.000
+PM	a	gamteb	-	Utils	Simplifier	0.017
+PM	a	gamteb	-	Utils	Other Core passes	0.003
+PM	a	gamteb	-	Utils	Code generation	0.009
+PM	a	gamteb	-	Utils	Other (driver)	0.000
+PM	a	gamteb	-	non-module	Link	0.002
+PM	a	gamteb	-	non-module	Other (driver)	0.016
+PL	a	gamteb	Parser	Parse	0.008
+PL	a	gamteb	Renamer/typechecker	Rename+typecheck	0.051
+PL	a	gamteb	Desugar	Desugar	0.008
+PL	a	gamteb	Simplifier	Simplifier	0.164
+PL	a	gamteb	Specialise	Other Core passes	0.002
+PL	a	gamteb	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.005
+PL	a	gamteb	Float inwards	Other Core passes	0.000
+PL	a	gamteb	Called arity analysis	Other Core passes	0.000
+PL	a	gamteb	Demand analysis (including Boxity)	Other Core passes	0.003
+PL	a	gamteb	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	gamteb	Worker Wrapper binds	Other Core passes	0.001
+PL	a	gamteb	Exitification transformation	Other Core passes	0.000
+PL	a	gamteb	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.004
+PL	a	gamteb	Common sub-expression	Other Core passes	0.000
+PL	a	gamteb	Demand analysis	Other Core passes	0.002
+PL	a	gamteb	CoreTidy	Other Core passes	0.003
+PL	a	gamteb	LatePlugins	Other Core passes	0.000
+PL	a	gamteb	CorePrep	Code generation	0.002
+PL	a	gamteb	CoreToStg	Code generation	0.007
+PL	a	gamteb	CodeGen	Code generation	0.072
+PL	a	gamteb	WriteIface	Other (driver)	0.001
+PL	a	gamteb	systool:as	Code generation	0.002
+PL	a	gamteb	initializing unit database	Other (driver)	0.000
+PL	a	gamteb	Chasing dependencies	Other (driver)	0.015
+PL	a	gamteb	systool:cc	Other (driver)	0.001
+PL	a	gamteb	systool:linker	Link	0.002
+PN	a	gamteb	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	gamteb	systool:hs-cpp	Parse	0.000
+PB	a	gcd	3	0.400	0.410
+PP	a	gcd	Parse	0.000	0.1
+PP	a	gcd	Rename+typecheck	0.028	7.0
+PP	a	gcd	Desugar	0.000	0.1
+PP	a	gcd	Simplifier	0.038	9.6
+PP	a	gcd	Other Core passes	0.002	0.4
+PP	a	gcd	Code generation	0.012	2.9
+PP	a	gcd	Link	0.267	66.6
+PP	a	gcd	Other (driver)	0.013	3.1
+PP	a	gcd	Uncovered	0.041	10.2
+PT	a	gcd	as	0.003
+PT	a	gcd	link-cc	0.029
+PT	a	gcd	ld	0.237
+PU	a	gcd	-	Parse	0.000	0.4
+PU	a	gcd	-	Rename+typecheck	0.028	31.0
+PU	a	gcd	-	Desugar	0.000	0.5
+PU	a	gcd	-	Simplifier	0.038	42.2
+PU	a	gcd	-	Other Core passes	0.002	1.8
+PU	a	gcd	-	Code generation	0.009	9.7
+PU	a	gcd	-	Link	0.001	0.6
+PU	a	gcd	-	Other (driver)	0.013	14.0
+PM	a	gcd	-	Main	Parse	0.000
+PM	a	gcd	-	Main	Rename+typecheck	0.028
+PM	a	gcd	-	Main	Desugar	0.000
+PM	a	gcd	-	Main	Simplifier	0.038
+PM	a	gcd	-	Main	Other Core passes	0.002
+PM	a	gcd	-	Main	Code generation	0.009
+PM	a	gcd	-	Main	Other (driver)	0.000
+PM	a	gcd	-	non-module	Link	0.001
+PM	a	gcd	-	non-module	Other (driver)	0.012
+PL	a	gcd	Parser	Parse	0.000
+PL	a	gcd	Renamer/typechecker	Rename+typecheck	0.028
+PL	a	gcd	Desugar	Desugar	0.000
+PL	a	gcd	Simplifier	Simplifier	0.038
+PL	a	gcd	Specialise	Other Core passes	0.000
+PL	a	gcd	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.000
+PL	a	gcd	Float inwards	Other Core passes	0.000
+PL	a	gcd	Called arity analysis	Other Core passes	0.000
+PL	a	gcd	Demand analysis (including Boxity)	Other Core passes	0.000
+PL	a	gcd	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	gcd	Worker Wrapper binds	Other Core passes	0.000
+PL	a	gcd	Exitification transformation	Other Core passes	0.000
+PL	a	gcd	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.000
+PL	a	gcd	Common sub-expression	Other Core passes	0.000
+PL	a	gcd	Demand analysis	Other Core passes	0.000
+PL	a	gcd	CoreTidy	Other Core passes	0.000
+PL	a	gcd	LatePlugins	Other Core passes	0.000
+PL	a	gcd	CorePrep	Code generation	0.000
+PL	a	gcd	CoreToStg	Code generation	0.000
+PL	a	gcd	CodeGen	Code generation	0.008
+PL	a	gcd	WriteIface	Other (driver)	0.000
+PL	a	gcd	systool:as	Code generation	0.000
+PL	a	gcd	initializing unit database	Other (driver)	0.000
+PL	a	gcd	Chasing dependencies	Other (driver)	0.012
+PL	a	gcd	systool:cc	Other (driver)	0.000
+PL	a	gcd	systool:linker	Link	0.001
+PN	a	gcd	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	grep	3	0.590	0.590
+PP	a	grep	Parse	0.020	3.5
+PP	a	grep	Rename+typecheck	0.037	6.4
+PP	a	grep	Desugar	0.004	0.7
+PP	a	grep	Simplifier	0.106	17.9
+PP	a	grep	Other Core passes	0.011	1.9
+PP	a	grep	Code generation	0.066	11.2
+PP	a	grep	Link	0.266	45.5
+PP	a	grep	Other (driver)	0.015	2.5
+PP	a	grep	Uncovered	0.062	10.4
+PT	a	grep	cpp	0.003
+PT	a	grep	as	0.012
+PT	a	grep	link-cc	0.030
+PT	a	grep	ld	0.235
+PU	a	grep	-	Parse	0.017	7.1
+PU	a	grep	-	Rename+typecheck	0.037	15.2
+PU	a	grep	-	Desugar	0.004	1.6
+PU	a	grep	-	Simplifier	0.106	42.9
+PU	a	grep	-	Other Core passes	0.011	4.5
+PU	a	grep	-	Code generation	0.054	22.2
+PU	a	grep	-	Link	0.001	0.2
+PU	a	grep	-	Other (driver)	0.015	6.1
+PM	a	grep	-	Main	Parse	0.017
+PM	a	grep	-	Main	Rename+typecheck	0.015
+PM	a	grep	-	Main	Desugar	0.002
+PM	a	grep	-	Main	Simplifier	0.091
+PM	a	grep	-	Main	Other Core passes	0.009
+PM	a	grep	-	Main	Code generation	0.042
+PM	a	grep	-	Main	Other (driver)	0.000
+PM	a	grep	-	NofibUtils	Parse	0.000
+PM	a	grep	-	NofibUtils	Rename+typecheck	0.018
+PM	a	grep	-	NofibUtils	Desugar	0.002
+PM	a	grep	-	NofibUtils	Simplifier	0.005
+PM	a	grep	-	NofibUtils	Other Core passes	0.000
+PM	a	grep	-	NofibUtils	Code generation	0.002
+PM	a	grep	-	NofibUtils	Other (driver)	0.000
+PM	a	grep	-	Parsers	Parse	0.000
+PM	a	grep	-	Parsers	Rename+typecheck	0.004
+PM	a	grep	-	Parsers	Desugar	0.000
+PM	a	grep	-	Parsers	Simplifier	0.009
+PM	a	grep	-	Parsers	Other Core passes	0.002
+PM	a	grep	-	Parsers	Code generation	0.010
+PM	a	grep	-	Parsers	Other (driver)	0.000
+PM	a	grep	-	non-module	Link	0.001
+PM	a	grep	-	non-module	Other (driver)	0.014
+PL	a	grep	Parser	Parse	0.017
+PL	a	grep	Renamer/typechecker	Rename+typecheck	0.037
+PL	a	grep	Desugar	Desugar	0.004
+PL	a	grep	Simplifier	Simplifier	0.106
+PL	a	grep	Specialise	Other Core passes	0.002
+PL	a	grep	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	grep	Float inwards	Other Core passes	0.000
+PL	a	grep	Called arity analysis	Other Core passes	0.000
+PL	a	grep	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	grep	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	grep	Worker Wrapper binds	Other Core passes	0.001
+PL	a	grep	Exitification transformation	Other Core passes	0.000
+PL	a	grep	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	grep	Common sub-expression	Other Core passes	0.000
+PL	a	grep	Demand analysis	Other Core passes	0.001
+PL	a	grep	CoreTidy	Other Core passes	0.001
+PL	a	grep	LatePlugins	Other Core passes	0.000
+PL	a	grep	CorePrep	Code generation	0.001
+PL	a	grep	CoreToStg	Code generation	0.005
+PL	a	grep	CodeGen	Code generation	0.048
+PL	a	grep	WriteIface	Other (driver)	0.000
+PL	a	grep	systool:as	Code generation	0.001
+PL	a	grep	initializing unit database	Other (driver)	0.000
+PL	a	grep	Chasing dependencies	Other (driver)	0.014
+PL	a	grep	systool:cc	Other (driver)	0.001
+PL	a	grep	systool:linker	Link	0.001
+PN	a	grep	systool:unlit	Parse	0.000
+PN	a	grep	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	grep	systool:hs-cpp	Parse	0.000
+PB	a	hartel-fft	3	0.570	0.580
+PP	a	hartel-fft	Parse	0.020	3.4
+PP	a	hartel-fft	Rename+typecheck	0.056	9.7
+PP	a	hartel-fft	Desugar	0.003	0.5
+PP	a	hartel-fft	Simplifier	0.104	18.0
+PP	a	hartel-fft	Other Core passes	0.009	1.6
+PP	a	hartel-fft	Code generation	0.038	6.7
+PP	a	hartel-fft	Link	0.281	49.0
+PP	a	hartel-fft	Other (driver)	0.003	0.6
+PP	a	hartel-fft	Uncovered	0.059	10.4
+PT	a	hartel-fft	cpp	0.004
+PT	a	hartel-fft	as	0.006
+PT	a	hartel-fft	link-cc	0.030
+PT	a	hartel-fft	ld	0.249
+PU	a	hartel-fft	-	Parse	0.016	7.1
+PU	a	hartel-fft	-	Rename+typecheck	0.056	25.1
+PU	a	hartel-fft	-	Desugar	0.003	1.3
+PU	a	hartel-fft	-	Simplifier	0.104	46.3
+PU	a	hartel-fft	-	Other Core passes	0.009	4.1
+PU	a	hartel-fft	-	Code generation	0.032	14.5
+PU	a	hartel-fft	-	Link	0.001	0.2
+PU	a	hartel-fft	-	Other (driver)	0.003	1.4
+PM	a	hartel-fft	-	Main	Parse	0.016
+PM	a	hartel-fft	-	Main	Rename+typecheck	0.056
+PM	a	hartel-fft	-	Main	Desugar	0.003
+PM	a	hartel-fft	-	Main	Simplifier	0.104
+PM	a	hartel-fft	-	Main	Other Core passes	0.009
+PM	a	hartel-fft	-	Main	Code generation	0.032
+PM	a	hartel-fft	-	Main	Other (driver)	0.000
+PM	a	hartel-fft	-	non-module	Link	0.001
+PM	a	hartel-fft	-	non-module	Other (driver)	0.003
+PL	a	hartel-fft	Parser	Parse	0.016
+PL	a	hartel-fft	Renamer/typechecker	Rename+typecheck	0.056
+PL	a	hartel-fft	Desugar	Desugar	0.003
+PL	a	hartel-fft	Simplifier	Simplifier	0.104
+PL	a	hartel-fft	Specialise	Other Core passes	0.001
+PL	a	hartel-fft	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.003
+PL	a	hartel-fft	Float inwards	Other Core passes	0.000
+PL	a	hartel-fft	Called arity analysis	Other Core passes	0.000
+PL	a	hartel-fft	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	hartel-fft	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	hartel-fft	Worker Wrapper binds	Other Core passes	0.000
+PL	a	hartel-fft	Exitification transformation	Other Core passes	0.000
+PL	a	hartel-fft	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.002
+PL	a	hartel-fft	Common sub-expression	Other Core passes	0.000
+PL	a	hartel-fft	Demand analysis	Other Core passes	0.002
+PL	a	hartel-fft	CoreTidy	Other Core passes	0.001
+PL	a	hartel-fft	LatePlugins	Other Core passes	0.000
+PL	a	hartel-fft	CorePrep	Code generation	0.000
+PL	a	hartel-fft	CoreToStg	Code generation	0.003
+PL	a	hartel-fft	CodeGen	Code generation	0.029
+PL	a	hartel-fft	WriteIface	Other (driver)	0.000
+PL	a	hartel-fft	systool:as	Code generation	0.000
+PL	a	hartel-fft	initializing unit database	Other (driver)	0.000
+PL	a	hartel-fft	Chasing dependencies	Other (driver)	0.002
+PL	a	hartel-fft	systool:cc	Other (driver)	0.000
+PL	a	hartel-fft	systool:linker	Link	0.001
+PN	a	hartel-fft	systool:hs-cpp	Parse	0.000
+PN	a	hartel-fft	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	hartel-genfft	3	0.520	0.530
+PP	a	hartel-genfft	Parse	0.020	3.9
+PP	a	hartel-genfft	Rename+typecheck	0.059	11.3
+PP	a	hartel-genfft	Desugar	0.004	0.8
+PP	a	hartel-genfft	Simplifier	0.072	13.8
+PP	a	hartel-genfft	Other Core passes	0.006	1.1
+PP	a	hartel-genfft	Code generation	0.033	6.3
+PP	a	hartel-genfft	Link	0.259	49.5
+PP	a	hartel-genfft	Other (driver)	0.003	0.6
+PP	a	hartel-genfft	Uncovered	0.064	12.3
+PT	a	hartel-genfft	cpp	0.004
+PT	a	hartel-genfft	as	0.006
+PT	a	hartel-genfft	link-cc	0.028
+PT	a	hartel-genfft	ld	0.229
+PU	a	hartel-genfft	-	Parse	0.017	8.8
+PU	a	hartel-genfft	-	Rename+typecheck	0.059	31.2
+PU	a	hartel-genfft	-	Desugar	0.004	2.3
+PU	a	hartel-genfft	-	Simplifier	0.072	38.1
+PU	a	hartel-genfft	-	Other Core passes	0.006	3.0
+PU	a	hartel-genfft	-	Code generation	0.027	14.5
+PU	a	hartel-genfft	-	Link	0.000	0.3
+PU	a	hartel-genfft	-	Other (driver)	0.003	1.7
+PM	a	hartel-genfft	-	Main	Parse	0.017
+PM	a	hartel-genfft	-	Main	Rename+typecheck	0.059
+PM	a	hartel-genfft	-	Main	Desugar	0.004
+PM	a	hartel-genfft	-	Main	Simplifier	0.072
+PM	a	hartel-genfft	-	Main	Other Core passes	0.006
+PM	a	hartel-genfft	-	Main	Code generation	0.027
+PM	a	hartel-genfft	-	Main	Other (driver)	0.000
+PM	a	hartel-genfft	-	non-module	Link	0.000
+PM	a	hartel-genfft	-	non-module	Other (driver)	0.003
+PL	a	hartel-genfft	Parser	Parse	0.017
+PL	a	hartel-genfft	Renamer/typechecker	Rename+typecheck	0.059
+PL	a	hartel-genfft	Desugar	Desugar	0.004
+PL	a	hartel-genfft	Simplifier	Simplifier	0.072
+PL	a	hartel-genfft	Specialise	Other Core passes	0.000
+PL	a	hartel-genfft	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	hartel-genfft	Float inwards	Other Core passes	0.000
+PL	a	hartel-genfft	Called arity analysis	Other Core passes	0.000
+PL	a	hartel-genfft	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	hartel-genfft	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	hartel-genfft	Worker Wrapper binds	Other Core passes	0.000
+PL	a	hartel-genfft	Exitification transformation	Other Core passes	0.000
+PL	a	hartel-genfft	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	hartel-genfft	Common sub-expression	Other Core passes	0.000
+PL	a	hartel-genfft	Demand analysis	Other Core passes	0.001
+PL	a	hartel-genfft	CoreTidy	Other Core passes	0.001
+PL	a	hartel-genfft	LatePlugins	Other Core passes	0.000
+PL	a	hartel-genfft	CorePrep	Code generation	0.000
+PL	a	hartel-genfft	CoreToStg	Code generation	0.002
+PL	a	hartel-genfft	CodeGen	Code generation	0.024
+PL	a	hartel-genfft	WriteIface	Other (driver)	0.000
+PL	a	hartel-genfft	systool:as	Code generation	0.000
+PL	a	hartel-genfft	initializing unit database	Other (driver)	0.000
+PL	a	hartel-genfft	Chasing dependencies	Other (driver)	0.002
+PL	a	hartel-genfft	systool:cc	Other (driver)	0.000
+PL	a	hartel-genfft	systool:linker	Link	0.000
+PN	a	hartel-genfft	systool:hs-cpp	Parse	0.000
+PN	a	hartel-genfft	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	hpg	3	0.990	1.000
+PP	a	hpg	Parse	0.012	1.2
+PP	a	hpg	Rename+typecheck	0.060	6.1
+PP	a	hpg	Desugar	0.009	1.0
+PP	a	hpg	Simplifier	0.227	22.9
+PP	a	hpg	Other Core passes	0.037	3.7
+PP	a	hpg	Code generation	0.247	24.9
+PP	a	hpg	Link	0.278	28.0
+PP	a	hpg	Other (driver)	0.019	1.9
+PP	a	hpg	Uncovered	0.100	10.2
+PT	a	hpg	cpp	0.003
+PT	a	hpg	as	0.040
+PT	a	hpg	link-cc	0.030
+PT	a	hpg	ld	0.247
+PU	a	hpg	-	Parse	0.009	1.6
+PU	a	hpg	-	Rename+typecheck	0.060	10.5
+PU	a	hpg	-	Desugar	0.009	1.7
+PU	a	hpg	-	Simplifier	0.227	39.9
+PU	a	hpg	-	Other Core passes	0.037	6.5
+PU	a	hpg	-	Code generation	0.207	36.3
+PU	a	hpg	-	Link	0.001	0.1
+PU	a	hpg	-	Other (driver)	0.019	3.3
+PM	a	hpg	-	Config	Parse	0.000
+PM	a	hpg	-	Config	Rename+typecheck	0.018
+PM	a	hpg	-	Config	Desugar	0.000
+PM	a	hpg	-	Config	Simplifier	0.004
+PM	a	hpg	-	Config	Other Core passes	0.001
+PM	a	hpg	-	Config	Code generation	0.004
+PM	a	hpg	-	Config	Other (driver)	0.000
+PM	a	hpg	-	Env	Parse	0.001
+PM	a	hpg	-	Env	Rename+typecheck	0.007
+PM	a	hpg	-	Env	Desugar	0.002
+PM	a	hpg	-	Env	Simplifier	0.025
+PM	a	hpg	-	Env	Other Core passes	0.005
+PM	a	hpg	-	Env	Code generation	0.023
+PM	a	hpg	-	Env	Other (driver)	0.000
+PM	a	hpg	-	GenExp	Parse	0.002
+PM	a	hpg	-	GenExp	Rename+typecheck	0.005
+PM	a	hpg	-	GenExp	Desugar	0.001
+PM	a	hpg	-	GenExp	Simplifier	0.027
+PM	a	hpg	-	GenExp	Other Core passes	0.007
+PM	a	hpg	-	GenExp	Code generation	0.041
+PM	a	hpg	-	GenExp	Other (driver)	0.000
+PM	a	hpg	-	GenType	Parse	0.001
+PM	a	hpg	-	GenType	Rename+typecheck	0.002
+PM	a	hpg	-	GenType	Desugar	0.000
+PM	a	hpg	-	GenType	Simplifier	0.018
+PM	a	hpg	-	GenType	Other Core passes	0.004
+PM	a	hpg	-	GenType	Code generation	0.019
+PM	a	hpg	-	GenType	Other (driver)	0.000
+PM	a	hpg	-	GenVal	Parse	0.001
+PM	a	hpg	-	GenVal	Rename+typecheck	0.003
+PM	a	hpg	-	GenVal	Desugar	0.000
+PM	a	hpg	-	GenVal	Simplifier	0.026
+PM	a	hpg	-	GenVal	Other Core passes	0.005
+PM	a	hpg	-	GenVal	Code generation	0.022
+PM	a	hpg	-	GenVal	Other (driver)	0.000
+PM	a	hpg	-	Main	Parse	0.001
+PM	a	hpg	-	Main	Rename+typecheck	0.007
+PM	a	hpg	-	Main	Desugar	0.003
+PM	a	hpg	-	Main	Simplifier	0.047
+PM	a	hpg	-	Main	Other Core passes	0.006
+PM	a	hpg	-	Main	Code generation	0.029
+PM	a	hpg	-	Main	Other (driver)	0.000
+PM	a	hpg	-	NofibUtils	Parse	0.001
+PM	a	hpg	-	NofibUtils	Rename+typecheck	0.003
+PM	a	hpg	-	NofibUtils	Desugar	0.000
+PM	a	hpg	-	NofibUtils	Simplifier	0.005
+PM	a	hpg	-	NofibUtils	Other Core passes	0.000
+PM	a	hpg	-	NofibUtils	Code generation	0.016
+PM	a	hpg	-	NofibUtils	Other (driver)	0.000
+PM	a	hpg	-	Types	Parse	0.001
+PM	a	hpg	-	Types	Rename+typecheck	0.013
+PM	a	hpg	-	Types	Desugar	0.002
+PM	a	hpg	-	Types	Simplifier	0.069
+PM	a	hpg	-	Types	Other Core passes	0.008
+PM	a	hpg	-	Types	Code generation	0.046
+PM	a	hpg	-	Types	Other (driver)	0.000
+PM	a	hpg	-	Utils	Parse	0.001
+PM	a	hpg	-	Utils	Rename+typecheck	0.002
+PM	a	hpg	-	Utils	Desugar	0.000
+PM	a	hpg	-	Utils	Simplifier	0.007
+PM	a	hpg	-	Utils	Other Core passes	0.001
+PM	a	hpg	-	Utils	Code generation	0.006
+PM	a	hpg	-	Utils	Other (driver)	0.000
+PM	a	hpg	-	non-module	Link	0.001
+PM	a	hpg	-	non-module	Other (driver)	0.018
+PL	a	hpg	Parser	Parse	0.009
+PL	a	hpg	Renamer/typechecker	Rename+typecheck	0.060
+PL	a	hpg	Desugar	Desugar	0.009
+PL	a	hpg	Simplifier	Simplifier	0.227
+PL	a	hpg	Specialise	Other Core passes	0.005
+PL	a	hpg	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.005
+PL	a	hpg	Float inwards	Other Core passes	0.000
+PL	a	hpg	Called arity analysis	Other Core passes	0.000
+PL	a	hpg	Demand analysis (including Boxity)	Other Core passes	0.007
+PL	a	hpg	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	hpg	Worker Wrapper binds	Other Core passes	0.001
+PL	a	hpg	Exitification transformation	Other Core passes	0.000
+PL	a	hpg	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.007
+PL	a	hpg	Common sub-expression	Other Core passes	0.000
+PL	a	hpg	Demand analysis	Other Core passes	0.007
+PL	a	hpg	CoreTidy	Other Core passes	0.005
+PL	a	hpg	LatePlugins	Other Core passes	0.000
+PL	a	hpg	CorePrep	Code generation	0.002
+PL	a	hpg	CoreToStg	Code generation	0.011
+PL	a	hpg	CodeGen	Code generation	0.191
+PL	a	hpg	WriteIface	Other (driver)	0.001
+PL	a	hpg	systool:as	Code generation	0.002
+PL	a	hpg	initializing unit database	Other (driver)	0.000
+PL	a	hpg	Chasing dependencies	Other (driver)	0.017
+PL	a	hpg	systool:cc	Other (driver)	0.001
+PL	a	hpg	systool:linker	Link	0.001
+PN	a	hpg	systool:unlit	Parse	0.001
+PN	a	hpg	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	hpg	systool:hs-cpp	Parse	0.000
+PB	a	infer	3	0.900	0.910
+PP	a	infer	Parse	0.012	1.4
+PP	a	infer	Rename+typecheck	0.054	6.0
+PP	a	infer	Desugar	0.004	0.4
+PP	a	infer	Simplifier	0.190	20.9
+PP	a	infer	Other Core passes	0.031	3.5
+PP	a	infer	Code generation	0.206	22.7
+PP	a	infer	Link	0.270	29.8
+PP	a	infer	Other (driver)	0.017	1.9
+PP	a	infer	Uncovered	0.115	12.8
+PT	a	infer	cpp	0.004
+PT	a	infer	as	0.048
+PT	a	infer	link-cc	0.030
+PT	a	infer	ld	0.239
+PU	a	infer	-	Parse	0.008	1.8
+PU	a	infer	-	Rename+typecheck	0.054	11.7
+PU	a	infer	-	Desugar	0.004	0.8
+PU	a	infer	-	Simplifier	0.190	40.9
+PU	a	infer	-	Other Core passes	0.031	6.7
+PU	a	infer	-	Code generation	0.158	33.8
+PU	a	infer	-	Link	0.001	0.1
+PU	a	infer	-	Other (driver)	0.017	3.8
+PM	a	infer	-	Environment	Parse	0.001
+PM	a	infer	-	Environment	Rename+typecheck	0.002
+PM	a	infer	-	Environment	Desugar	0.000
+PM	a	infer	-	Environment	Simplifier	0.012
+PM	a	infer	-	Environment	Other Core passes	0.002
+PM	a	infer	-	Environment	Code generation	0.014
+PM	a	infer	-	Environment	Other (driver)	0.000
+PM	a	infer	-	FiniteMap	Parse	0.000
+PM	a	infer	-	FiniteMap	Rename+typecheck	0.024
+PM	a	infer	-	FiniteMap	Desugar	0.000
+PM	a	infer	-	FiniteMap	Simplifier	0.027
+PM	a	infer	-	FiniteMap	Other Core passes	0.002
+PM	a	infer	-	FiniteMap	Code generation	0.010
+PM	a	infer	-	FiniteMap	Other (driver)	0.000
+PM	a	infer	-	Infer	Parse	0.001
+PM	a	infer	-	Infer	Rename+typecheck	0.002
+PM	a	infer	-	Infer	Desugar	0.000
+PM	a	infer	-	Infer	Simplifier	0.008
+PM	a	infer	-	Infer	Other Core passes	0.003
+PM	a	infer	-	Infer	Code generation	0.013
+PM	a	infer	-	Infer	Other (driver)	0.000
+PM	a	infer	-	InferMonad	Parse	0.001
+PM	a	infer	-	InferMonad	Rename+typecheck	0.003
+PM	a	infer	-	InferMonad	Desugar	0.000
+PM	a	infer	-	InferMonad	Simplifier	0.028
+PM	a	infer	-	InferMonad	Other Core passes	0.002
+PM	a	infer	-	InferMonad	Code generation	0.011
+PM	a	infer	-	InferMonad	Other (driver)	0.000
+PM	a	infer	-	Main	Parse	0.001
+PM	a	infer	-	Main	Rename+typecheck	0.002
+PM	a	infer	-	Main	Desugar	0.000
+PM	a	infer	-	Main	Simplifier	0.024
+PM	a	infer	-	Main	Other Core passes	0.003
+PM	a	infer	-	Main	Code generation	0.010
+PM	a	infer	-	Main	Other (driver)	0.000
+PM	a	infer	-	MaybeM	Parse	0.000
+PM	a	infer	-	MaybeM	Rename+typecheck	0.001
+PM	a	infer	-	MaybeM	Desugar	0.000
+PM	a	infer	-	MaybeM	Simplifier	0.001
+PM	a	infer	-	MaybeM	Other Core passes	0.000
+PM	a	infer	-	MaybeM	Code generation	0.004
+PM	a	infer	-	MaybeM	Other (driver)	0.000
+PM	a	infer	-	MyList	Parse	0.000
+PM	a	infer	-	MyList	Rename+typecheck	0.001
+PM	a	infer	-	MyList	Desugar	0.000
+PM	a	infer	-	MyList	Simplifier	0.001
+PM	a	infer	-	MyList	Other Core passes	0.001
+PM	a	infer	-	MyList	Code generation	0.002
+PM	a	infer	-	MyList	Other (driver)	0.000
+PM	a	infer	-	NofibUtils	Parse	0.000
+PM	a	infer	-	NofibUtils	Rename+typecheck	0.001
+PM	a	infer	-	NofibUtils	Desugar	0.000
+PM	a	infer	-	NofibUtils	Simplifier	0.002
+PM	a	infer	-	NofibUtils	Other Core passes	0.000
+PM	a	infer	-	NofibUtils	Code generation	0.002
+PM	a	infer	-	NofibUtils	Other (driver)	0.000
+PM	a	infer	-	Parse	Parse	0.001
+PM	a	infer	-	Parse	Rename+typecheck	0.004
+PM	a	infer	-	Parse	Desugar	0.000
+PM	a	infer	-	Parse	Simplifier	0.025
+PM	a	infer	-	Parse	Other Core passes	0.004
+PM	a	infer	-	Parse	Code generation	0.025
+PM	a	infer	-	Parse	Other (driver)	0.000
+PM	a	infer	-	Shows	Parse	0.001
+PM	a	infer	-	Shows	Rename+typecheck	0.002
+PM	a	infer	-	Shows	Desugar	0.000
+PM	a	infer	-	Shows	Simplifier	0.004
+PM	a	infer	-	Shows	Other Core passes	0.002
+PM	a	infer	-	Shows	Code generation	0.006
+PM	a	infer	-	Shows	Other (driver)	0.000
+PM	a	infer	-	StateX	Parse	0.000
+PM	a	infer	-	StateX	Rename+typecheck	0.001
+PM	a	infer	-	StateX	Desugar	0.000
+PM	a	infer	-	StateX	Simplifier	0.002
+PM	a	infer	-	StateX	Other Core passes	0.001
+PM	a	infer	-	StateX	Code generation	0.005
+PM	a	infer	-	StateX	Other (driver)	0.000
+PM	a	infer	-	Substitution	Parse	0.001
+PM	a	infer	-	Substitution	Rename+typecheck	0.002
+PM	a	infer	-	Substitution	Desugar	0.000
+PM	a	infer	-	Substitution	Simplifier	0.007
+PM	a	infer	-	Substitution	Other Core passes	0.002
+PM	a	infer	-	Substitution	Code generation	0.010
+PM	a	infer	-	Substitution	Other (driver)	0.000
+PM	a	infer	-	Term	Parse	0.000
+PM	a	infer	-	Term	Rename+typecheck	0.005
+PM	a	infer	-	Term	Desugar	0.000
+PM	a	infer	-	Term	Simplifier	0.023
+PM	a	infer	-	Term	Other Core passes	0.004
+PM	a	infer	-	Term	Code generation	0.023
+PM	a	infer	-	Term	Other (driver)	0.000
+PM	a	infer	-	Type	Parse	0.001
+PM	a	infer	-	Type	Rename+typecheck	0.003
+PM	a	infer	-	Type	Desugar	0.000
+PM	a	infer	-	Type	Simplifier	0.025
+PM	a	infer	-	Type	Other Core passes	0.004
+PM	a	infer	-	Type	Code generation	0.022
+PM	a	infer	-	Type	Other (driver)	0.000
+PM	a	infer	-	non-module	Link	0.001
+PM	a	infer	-	non-module	Other (driver)	0.016
+PL	a	infer	Parser	Parse	0.008
+PL	a	infer	Renamer/typechecker	Rename+typecheck	0.054
+PL	a	infer	Desugar	Desugar	0.004
+PL	a	infer	Simplifier	Simplifier	0.190
+PL	a	infer	Specialise	Other Core passes	0.004
+PL	a	infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.006
+PL	a	infer	Float inwards	Other Core passes	0.000
+PL	a	infer	Called arity analysis	Other Core passes	0.000
+PL	a	infer	Demand analysis (including Boxity)	Other Core passes	0.006
+PL	a	infer	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	infer	Worker Wrapper binds	Other Core passes	0.001
+PL	a	infer	Exitification transformation	Other Core passes	0.000
+PL	a	infer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.005
+PL	a	infer	Common sub-expression	Other Core passes	0.000
+PL	a	infer	Demand analysis	Other Core passes	0.005
+PL	a	infer	CoreTidy	Other Core passes	0.004
+PL	a	infer	LatePlugins	Other Core passes	0.000
+PL	a	infer	CorePrep	Code generation	0.002
+PL	a	infer	CoreToStg	Code generation	0.010
+PL	a	infer	CodeGen	Code generation	0.144
+PL	a	infer	WriteIface	Other (driver)	0.002
+PL	a	infer	systool:as	Code generation	0.003
+PL	a	infer	initializing unit database	Other (driver)	0.000
+PL	a	infer	Chasing dependencies	Other (driver)	0.015
+PL	a	infer	systool:cc	Other (driver)	0.000
+PL	a	infer	systool:linker	Link	0.001
+PN	a	infer	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	infer	systool:hs-cpp	Parse	0.000
+PB	a	integer	3	0.450	0.450
+PP	a	integer	Parse	0.000	0.1
+PP	a	integer	Rename+typecheck	0.043	9.8
+PP	a	integer	Desugar	0.001	0.1
+PP	a	integer	Simplifier	0.039	8.7
+PP	a	integer	Other Core passes	0.005	1.2
+PP	a	integer	Code generation	0.031	6.9
+PP	a	integer	Link	0.268	60.1
+PP	a	integer	Other (driver)	0.012	2.8
+PP	a	integer	Uncovered	0.044	10.1
+PT	a	integer	as	0.006
+PT	a	integer	link-cc	0.030
+PT	a	integer	ld	0.237
+PU	a	integer	-	Parse	0.000	0.3
+PU	a	integer	-	Rename+typecheck	0.043	34.5
+PU	a	integer	-	Desugar	0.001	0.4
+PU	a	integer	-	Simplifier	0.039	30.6
+PU	a	integer	-	Other Core passes	0.005	4.3
+PU	a	integer	-	Code generation	0.025	19.7
+PU	a	integer	-	Link	0.001	0.4
+PU	a	integer	-	Other (driver)	0.012	9.8
+PM	a	integer	-	Main	Parse	0.000
+PM	a	integer	-	Main	Rename+typecheck	0.043
+PM	a	integer	-	Main	Desugar	0.001
+PM	a	integer	-	Main	Simplifier	0.039
+PM	a	integer	-	Main	Other Core passes	0.005
+PM	a	integer	-	Main	Code generation	0.025
+PM	a	integer	-	Main	Other (driver)	0.000
+PM	a	integer	-	non-module	Link	0.001
+PM	a	integer	-	non-module	Other (driver)	0.012
+PL	a	integer	Parser	Parse	0.000
+PL	a	integer	Renamer/typechecker	Rename+typecheck	0.043
+PL	a	integer	Desugar	Desugar	0.001
+PL	a	integer	Simplifier	Simplifier	0.039
+PL	a	integer	Specialise	Other Core passes	0.001
+PL	a	integer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	integer	Float inwards	Other Core passes	0.000
+PL	a	integer	Called arity analysis	Other Core passes	0.000
+PL	a	integer	Demand analysis (including Boxity)	Other Core passes	0.000
+PL	a	integer	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	integer	Worker Wrapper binds	Other Core passes	0.000
+PL	a	integer	Exitification transformation	Other Core passes	0.000
+PL	a	integer	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	integer	Common sub-expression	Other Core passes	0.000
+PL	a	integer	Demand analysis	Other Core passes	0.000
+PL	a	integer	CoreTidy	Other Core passes	0.001
+PL	a	integer	LatePlugins	Other Core passes	0.000
+PL	a	integer	CorePrep	Code generation	0.000
+PL	a	integer	CoreToStg	Code generation	0.002
+PL	a	integer	CodeGen	Code generation	0.022
+PL	a	integer	WriteIface	Other (driver)	0.000
+PL	a	integer	systool:as	Code generation	0.000
+PL	a	integer	initializing unit database	Other (driver)	0.000
+PL	a	integer	Chasing dependencies	Other (driver)	0.012
+PL	a	integer	systool:cc	Other (driver)	0.001
+PL	a	integer	systool:linker	Link	0.001
+PN	a	integer	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	knights	3	0.640	0.640
+PP	a	knights	Parse	0.008	1.2
+PP	a	knights	Rename+typecheck	0.046	7.1
+PP	a	knights	Desugar	0.019	2.9
+PP	a	knights	Simplifier	0.114	17.9
+PP	a	knights	Other Core passes	0.013	2.0
+PP	a	knights	Code generation	0.085	13.3
+PP	a	knights	Link	0.263	41.0
+PP	a	knights	Other (driver)	0.016	2.5
+PP	a	knights	Uncovered	0.076	11.9
+PT	a	knights	cpp	0.003
+PT	a	knights	as	0.019
+PT	a	knights	link-cc	0.030
+PT	a	knights	ld	0.232
+PU	a	knights	-	Parse	0.005	1.7
+PU	a	knights	-	Rename+typecheck	0.046	16.3
+PU	a	knights	-	Desugar	0.019	6.7
+PU	a	knights	-	Simplifier	0.114	40.8
+PU	a	knights	-	Other Core passes	0.013	4.6
+PU	a	knights	-	Code generation	0.066	23.6
+PU	a	knights	-	Link	0.001	0.2
+PU	a	knights	-	Other (driver)	0.016	5.7
+PM	a	knights	-	ChessSetList	Parse	0.001
+PM	a	knights	-	ChessSetList	Rename+typecheck	0.007
+PM	a	knights	-	ChessSetList	Desugar	0.001
+PM	a	knights	-	ChessSetList	Simplifier	0.033
+PM	a	knights	-	ChessSetList	Other Core passes	0.004
+PM	a	knights	-	ChessSetList	Code generation	0.021
+PM	a	knights	-	ChessSetList	Other (driver)	0.000
+PM	a	knights	-	KnightHeuristic	Parse	0.001
+PM	a	knights	-	KnightHeuristic	Rename+typecheck	0.002
+PM	a	knights	-	KnightHeuristic	Desugar	0.000
+PM	a	knights	-	KnightHeuristic	Simplifier	0.021
+PM	a	knights	-	KnightHeuristic	Other Core passes	0.002
+PM	a	knights	-	KnightHeuristic	Code generation	0.020
+PM	a	knights	-	KnightHeuristic	Other (driver)	0.000
+PM	a	knights	-	Main	Parse	0.001
+PM	a	knights	-	Main	Rename+typecheck	0.010
+PM	a	knights	-	Main	Desugar	0.001
+PM	a	knights	-	Main	Simplifier	0.049
+PM	a	knights	-	Main	Other Core passes	0.003
+PM	a	knights	-	Main	Code generation	0.012
+PM	a	knights	-	Main	Other (driver)	0.000
+PM	a	knights	-	Queue	Parse	0.000
+PM	a	knights	-	Queue	Rename+typecheck	0.021
+PM	a	knights	-	Queue	Desugar	0.000
+PM	a	knights	-	Queue	Simplifier	0.004
+PM	a	knights	-	Queue	Other Core passes	0.001
+PM	a	knights	-	Queue	Code generation	0.004
+PM	a	knights	-	Queue	Other (driver)	0.000
+PM	a	knights	-	Sort	Parse	0.001
+PM	a	knights	-	Sort	Rename+typecheck	0.006
+PM	a	knights	-	Sort	Desugar	0.016
+PM	a	knights	-	Sort	Simplifier	0.007
+PM	a	knights	-	Sort	Other Core passes	0.002
+PM	a	knights	-	Sort	Code generation	0.010
+PM	a	knights	-	Sort	Other (driver)	0.000
+PM	a	knights	-	non-module	Link	0.001
+PM	a	knights	-	non-module	Other (driver)	0.015
+PL	a	knights	Parser	Parse	0.005
+PL	a	knights	Renamer/typechecker	Rename+typecheck	0.046
+PL	a	knights	Desugar	Desugar	0.019
+PL	a	knights	Simplifier	Simplifier	0.114
+PL	a	knights	Specialise	Other Core passes	0.002
+PL	a	knights	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.003
+PL	a	knights	Float inwards	Other Core passes	0.000
+PL	a	knights	Called arity analysis	Other Core passes	0.000
+PL	a	knights	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	knights	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	knights	Worker Wrapper binds	Other Core passes	0.000
+PL	a	knights	Exitification transformation	Other Core passes	0.000
+PL	a	knights	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.002
+PL	a	knights	Common sub-expression	Other Core passes	0.000
+PL	a	knights	Demand analysis	Other Core passes	0.002
+PL	a	knights	CoreTidy	Other Core passes	0.002
+PL	a	knights	LatePlugins	Other Core passes	0.000
+PL	a	knights	CorePrep	Code generation	0.001
+PL	a	knights	CoreToStg	Code generation	0.003
+PL	a	knights	CodeGen	Code generation	0.061
+PL	a	knights	WriteIface	Other (driver)	0.001
+PL	a	knights	systool:as	Code generation	0.001
+PL	a	knights	initializing unit database	Other (driver)	0.000
+PL	a	knights	Chasing dependencies	Other (driver)	0.015
+PL	a	knights	systool:cc	Other (driver)	0.000
+PL	a	knights	systool:linker	Link	0.001
+PN	a	knights	systool:unlit	Parse	0.000
+PN	a	knights	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	knights	systool:hs-cpp	Parse	0.000
+PB	a	lambda	3	0.600	0.600
+PP	a	lambda	Parse	0.002	0.4
+PP	a	lambda	Rename+typecheck	0.058	9.8
+PP	a	lambda	Desugar	0.001	0.2
+PP	a	lambda	Simplifier	0.112	18.7
+PP	a	lambda	Other Core passes	0.012	2.0
+PP	a	lambda	Code generation	0.053	8.9
+PP	a	lambda	Link	0.293	48.9
+PP	a	lambda	Other (driver)	0.013	2.2
+PP	a	lambda	Uncovered	0.048	8.1
+PT	a	lambda	as	0.008
+PT	a	lambda	link-cc	0.031
+PT	a	lambda	ld	0.262
+PU	a	lambda	-	Parse	0.002	0.9
+PU	a	lambda	-	Rename+typecheck	0.058	23.8
+PU	a	lambda	-	Desugar	0.001	0.5
+PU	a	lambda	-	Simplifier	0.112	45.5
+PU	a	lambda	-	Other Core passes	0.012	4.8
+PU	a	lambda	-	Code generation	0.046	18.6
+PU	a	lambda	-	Link	0.001	0.2
+PU	a	lambda	-	Other (driver)	0.013	5.3
+PM	a	lambda	-	Main	Parse	0.002
+PM	a	lambda	-	Main	Rename+typecheck	0.058
+PM	a	lambda	-	Main	Desugar	0.001
+PM	a	lambda	-	Main	Simplifier	0.112
+PM	a	lambda	-	Main	Other Core passes	0.012
+PM	a	lambda	-	Main	Code generation	0.046
+PM	a	lambda	-	Main	Other (driver)	0.000
+PM	a	lambda	-	non-module	Link	0.001
+PM	a	lambda	-	non-module	Other (driver)	0.013
+PL	a	lambda	Parser	Parse	0.002
+PL	a	lambda	Renamer/typechecker	Rename+typecheck	0.058
+PL	a	lambda	Desugar	Desugar	0.001
+PL	a	lambda	Simplifier	Simplifier	0.112
+PL	a	lambda	Specialise	Other Core passes	0.002
+PL	a	lambda	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	lambda	Float inwards	Other Core passes	0.000
+PL	a	lambda	Called arity analysis	Other Core passes	0.000
+PL	a	lambda	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	lambda	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	lambda	Worker Wrapper binds	Other Core passes	0.000
+PL	a	lambda	Exitification transformation	Other Core passes	0.000
+PL	a	lambda	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	lambda	Common sub-expression	Other Core passes	0.000
+PL	a	lambda	Demand analysis	Other Core passes	0.002
+PL	a	lambda	CoreTidy	Other Core passes	0.001
+PL	a	lambda	LatePlugins	Other Core passes	0.000
+PL	a	lambda	CorePrep	Code generation	0.001
+PL	a	lambda	CoreToStg	Code generation	0.002
+PL	a	lambda	CodeGen	Code generation	0.043
+PL	a	lambda	WriteIface	Other (driver)	0.000
+PL	a	lambda	systool:as	Code generation	0.000
+PL	a	lambda	initializing unit database	Other (driver)	0.000
+PL	a	lambda	Chasing dependencies	Other (driver)	0.012
+PL	a	lambda	systool:cc	Other (driver)	0.001
+PL	a	lambda	systool:linker	Link	0.001
+PN	a	lambda	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	life	3	0.450	0.450
+PP	a	life	Parse	0.000	0.1
+PP	a	life	Rename+typecheck	0.030	6.7
+PP	a	life	Desugar	0.001	0.1
+PP	a	life	Simplifier	0.066	14.9
+PP	a	life	Other Core passes	0.004	1.0
+PP	a	life	Code generation	0.026	5.8
+PP	a	life	Link	0.262	58.3
+PP	a	life	Other (driver)	0.012	2.8
+PP	a	life	Uncovered	0.047	10.5
+PT	a	life	as	0.005
+PT	a	life	link-cc	0.029
+PT	a	life	ld	0.231
+PU	a	life	-	Parse	0.000	0.3
+PU	a	life	-	Rename+typecheck	0.030	22.0
+PU	a	life	-	Desugar	0.001	0.4
+PU	a	life	-	Simplifier	0.066	49.0
+PU	a	life	-	Other Core passes	0.004	3.3
+PU	a	life	-	Code generation	0.021	15.4
+PU	a	life	-	Link	0.001	0.4
+PU	a	life	-	Other (driver)	0.012	9.2
+PM	a	life	-	Main	Parse	0.000
+PM	a	life	-	Main	Rename+typecheck	0.030
+PM	a	life	-	Main	Desugar	0.001
+PM	a	life	-	Main	Simplifier	0.066
+PM	a	life	-	Main	Other Core passes	0.004
+PM	a	life	-	Main	Code generation	0.021
+PM	a	life	-	Main	Other (driver)	0.000
+PM	a	life	-	non-module	Link	0.001
+PM	a	life	-	non-module	Other (driver)	0.012
+PL	a	life	Parser	Parse	0.000
+PL	a	life	Renamer/typechecker	Rename+typecheck	0.030
+PL	a	life	Desugar	Desugar	0.001
+PL	a	life	Simplifier	Simplifier	0.066
+PL	a	life	Specialise	Other Core passes	0.001
+PL	a	life	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	life	Float inwards	Other Core passes	0.000
+PL	a	life	Called arity analysis	Other Core passes	0.000
+PL	a	life	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	life	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	life	Worker Wrapper binds	Other Core passes	0.000
+PL	a	life	Exitification transformation	Other Core passes	0.000
+PL	a	life	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	life	Common sub-expression	Other Core passes	0.000
+PL	a	life	Demand analysis	Other Core passes	0.001
+PL	a	life	CoreTidy	Other Core passes	0.000
+PL	a	life	LatePlugins	Other Core passes	0.000
+PL	a	life	CorePrep	Code generation	0.000
+PL	a	life	CoreToStg	Code generation	0.001
+PL	a	life	CodeGen	Code generation	0.019
+PL	a	life	WriteIface	Other (driver)	0.000
+PL	a	life	systool:as	Code generation	0.000
+PL	a	life	initializing unit database	Other (driver)	0.000
+PL	a	life	Chasing dependencies	Other (driver)	0.012
+PL	a	life	systool:cc	Other (driver)	0.000
+PL	a	life	systool:linker	Link	0.001
+PN	a	life	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	linear	3	1.230	1.240
+PP	a	linear	Parse	0.016	1.3
+PP	a	linear	Rename+typecheck	0.075	6.2
+PP	a	linear	Desugar	0.010	0.8
+PP	a	linear	Simplifier	0.409	33.3
+PP	a	linear	Other Core passes	0.048	3.9
+PP	a	linear	Code generation	0.255	20.8
+PP	a	linear	Link	0.278	22.6
+PP	a	linear	Other (driver)	0.019	1.6
+PP	a	linear	Uncovered	0.117	9.6
+PT	a	linear	cpp	0.003
+PT	a	linear	as	0.049
+PT	a	linear	link-cc	0.030
+PT	a	linear	ld	0.246
+PU	a	linear	-	Parse	0.012	1.5
+PU	a	linear	-	Rename+typecheck	0.075	9.7
+PU	a	linear	-	Desugar	0.010	1.3
+PU	a	linear	-	Simplifier	0.409	52.4
+PU	a	linear	-	Other Core passes	0.048	6.1
+PU	a	linear	-	Code generation	0.206	26.4
+PU	a	linear	-	Link	0.001	0.1
+PU	a	linear	-	Other (driver)	0.019	2.5
+PM	a	linear	-	AbsCg	Parse	0.000
+PM	a	linear	-	AbsCg	Rename+typecheck	0.001
+PM	a	linear	-	AbsCg	Desugar	0.000
+PM	a	linear	-	AbsCg	Simplifier	0.000
+PM	a	linear	-	AbsCg	Other Core passes	0.000
+PM	a	linear	-	AbsCg	Code generation	0.001
+PM	a	linear	-	AbsCg	Other (driver)	0.000
+PM	a	linear	-	AbsDensematrix	Parse	0.001
+PM	a	linear	-	AbsDensematrix	Rename+typecheck	0.001
+PM	a	linear	-	AbsDensematrix	Desugar	0.000
+PM	a	linear	-	AbsDensematrix	Simplifier	0.002
+PM	a	linear	-	AbsDensematrix	Other Core passes	0.000
+PM	a	linear	-	AbsDensematrix	Code generation	0.002
+PM	a	linear	-	AbsDensematrix	Other (driver)	0.000
+PM	a	linear	-	Absmatlib	Parse	0.000
+PM	a	linear	-	Absmatlib	Rename+typecheck	0.001
+PM	a	linear	-	Absmatlib	Desugar	0.000
+PM	a	linear	-	Absmatlib	Simplifier	0.000
+PM	a	linear	-	Absmatlib	Other Core passes	0.000
+PM	a	linear	-	Absmatlib	Code generation	0.001
+PM	a	linear	-	Absmatlib	Other (driver)	0.001
+PM	a	linear	-	Cg	Parse	0.000
+PM	a	linear	-	Cg	Rename+typecheck	0.002
+PM	a	linear	-	Cg	Desugar	0.000
+PM	a	linear	-	Cg	Simplifier	0.008
+PM	a	linear	-	Cg	Other Core passes	0.002
+PM	a	linear	-	Cg	Code generation	0.009
+PM	a	linear	-	Cg	Other (driver)	0.000
+PM	a	linear	-	Densematrix	Parse	0.002
+PM	a	linear	-	Densematrix	Rename+typecheck	0.010
+PM	a	linear	-	Densematrix	Desugar	0.002
+PM	a	linear	-	Densematrix	Simplifier	0.112
+PM	a	linear	-	Densematrix	Other Core passes	0.009
+PM	a	linear	-	Densematrix	Code generation	0.050
+PM	a	linear	-	Densematrix	Other (driver)	0.000
+PM	a	linear	-	Input	Parse	0.002
+PM	a	linear	-	Input	Rename+typecheck	0.015
+PM	a	linear	-	Input	Desugar	0.003
+PM	a	linear	-	Input	Simplifier	0.125
+PM	a	linear	-	Input	Other Core passes	0.013
+PM	a	linear	-	Input	Code generation	0.057
+PM	a	linear	-	Input	Other (driver)	0.000
+PM	a	linear	-	Main	Parse	0.001
+PM	a	linear	-	Main	Rename+typecheck	0.003
+PM	a	linear	-	Main	Desugar	0.001
+PM	a	linear	-	Main	Simplifier	0.025
+PM	a	linear	-	Main	Other Core passes	0.004
+PM	a	linear	-	Main	Code generation	0.008
+PM	a	linear	-	Main	Other (driver)	0.000
+PM	a	linear	-	Matlib	Parse	0.002
+PM	a	linear	-	Matlib	Rename+typecheck	0.014
+PM	a	linear	-	Matlib	Desugar	0.002
+PM	a	linear	-	Matlib	Simplifier	0.072
+PM	a	linear	-	Matlib	Other Core passes	0.008
+PM	a	linear	-	Matlib	Code generation	0.039
+PM	a	linear	-	Matlib	Other (driver)	0.000
+PM	a	linear	-	Matrix	Parse	0.002
+PM	a	linear	-	Matrix	Rename+typecheck	0.003
+PM	a	linear	-	Matrix	Desugar	0.002
+PM	a	linear	-	Matrix	Simplifier	0.042
+PM	a	linear	-	Matrix	Other Core passes	0.005
+PM	a	linear	-	Matrix	Code generation	0.029
+PM	a	linear	-	Matrix	Other (driver)	0.000
+PM	a	linear	-	Misc	Parse	0.000
+PM	a	linear	-	Misc	Rename+typecheck	0.021
+PM	a	linear	-	Misc	Desugar	0.000
+PM	a	linear	-	Misc	Simplifier	0.003
+PM	a	linear	-	Misc	Other Core passes	0.002
+PM	a	linear	-	Misc	Code generation	0.004
+PM	a	linear	-	Misc	Other (driver)	0.000
+PM	a	linear	-	NofibUtils	Parse	0.001
+PM	a	linear	-	NofibUtils	Rename+typecheck	0.002
+PM	a	linear	-	NofibUtils	Desugar	0.000
+PM	a	linear	-	NofibUtils	Simplifier	0.003
+PM	a	linear	-	NofibUtils	Other Core passes	0.000
+PM	a	linear	-	NofibUtils	Code generation	0.002
+PM	a	linear	-	NofibUtils	Other (driver)	0.000
+PM	a	linear	-	Utils	Parse	0.000
+PM	a	linear	-	Utils	Rename+typecheck	0.001
+PM	a	linear	-	Utils	Desugar	0.000
+PM	a	linear	-	Utils	Simplifier	0.018
+PM	a	linear	-	Utils	Other Core passes	0.001
+PM	a	linear	-	Utils	Code generation	0.005
+PM	a	linear	-	Utils	Other (driver)	0.000
+PM	a	linear	-	non-module	Link	0.001
+PM	a	linear	-	non-module	Other (driver)	0.018
+PL	a	linear	Parser	Parse	0.012
+PL	a	linear	Renamer/typechecker	Rename+typecheck	0.075
+PL	a	linear	Desugar	Desugar	0.010
+PL	a	linear	Simplifier	Simplifier	0.409
+PL	a	linear	Specialise	Other Core passes	0.008
+PL	a	linear	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.011
+PL	a	linear	Float inwards	Other Core passes	0.000
+PL	a	linear	Called arity analysis	Other Core passes	0.000
+PL	a	linear	Demand analysis (including Boxity)	Other Core passes	0.005
+PL	a	linear	Constructed Product Result analysis	Other Core passes	0.002
+PL	a	linear	Worker Wrapper binds	Other Core passes	0.001
+PL	a	linear	Exitification transformation	Other Core passes	0.000
+PL	a	linear	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.009
+PL	a	linear	Common sub-expression	Other Core passes	0.000
+PL	a	linear	Demand analysis	Other Core passes	0.005
+PL	a	linear	CoreTidy	Other Core passes	0.004
+PL	a	linear	LatePlugins	Other Core passes	0.000
+PL	a	linear	CorePrep	Code generation	0.003
+PL	a	linear	CoreToStg	Code generation	0.009
+PL	a	linear	CodeGen	Code generation	0.190
+PL	a	linear	WriteIface	Other (driver)	0.002
+PL	a	linear	systool:as	Code generation	0.002
+PL	a	linear	initializing unit database	Other (driver)	0.000
+PL	a	linear	Chasing dependencies	Other (driver)	0.017
+PL	a	linear	systool:cc	Other (driver)	0.000
+PL	a	linear	systool:linker	Link	0.001
+PN	a	linear	systool:unlit	Parse	0.001
+PN	a	linear	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	linear	systool:hs-cpp	Parse	0.000
+PB	a	mandel	3	0.510	0.520
+PP	a	mandel	Parse	0.005	1.1
+PP	a	mandel	Rename+typecheck	0.034	6.5
+PP	a	mandel	Desugar	0.001	0.2
+PP	a	mandel	Simplifier	0.070	13.7
+PP	a	mandel	Other Core passes	0.006	1.1
+PP	a	mandel	Code generation	0.043	8.5
+PP	a	mandel	Link	0.279	54.4
+PP	a	mandel	Other (driver)	0.015	3.0
+PP	a	mandel	Uncovered	0.058	11.4
+PT	a	mandel	cpp	0.004
+PT	a	mandel	as	0.011
+PT	a	mandel	link-cc	0.029
+PT	a	mandel	ld	0.250
+PU	a	mandel	-	Parse	0.001	0.9
+PU	a	mandel	-	Rename+typecheck	0.034	21.0
+PU	a	mandel	-	Desugar	0.001	0.8
+PU	a	mandel	-	Simplifier	0.070	43.7
+PU	a	mandel	-	Other Core passes	0.006	3.5
+PU	a	mandel	-	Code generation	0.032	20.2
+PU	a	mandel	-	Link	0.001	0.4
+PU	a	mandel	-	Other (driver)	0.015	9.5
+PM	a	mandel	-	Main	Parse	0.000
+PM	a	mandel	-	Main	Rename+typecheck	0.006
+PM	a	mandel	-	Main	Desugar	0.000
+PM	a	mandel	-	Main	Simplifier	0.031
+PM	a	mandel	-	Main	Other Core passes	0.002
+PM	a	mandel	-	Main	Code generation	0.014
+PM	a	mandel	-	Main	Other (driver)	0.000
+PM	a	mandel	-	Mandel	Parse	0.000
+PM	a	mandel	-	Mandel	Rename+typecheck	0.003
+PM	a	mandel	-	Mandel	Desugar	0.000
+PM	a	mandel	-	Mandel	Simplifier	0.012
+PM	a	mandel	-	Mandel	Other Core passes	0.002
+PM	a	mandel	-	Mandel	Code generation	0.009
+PM	a	mandel	-	Mandel	Other (driver)	0.000
+PM	a	mandel	-	NofibUtils	Parse	0.000
+PM	a	mandel	-	NofibUtils	Rename+typecheck	0.020
+PM	a	mandel	-	NofibUtils	Desugar	0.000
+PM	a	mandel	-	NofibUtils	Simplifier	0.004
+PM	a	mandel	-	NofibUtils	Other Core passes	0.000
+PM	a	mandel	-	NofibUtils	Code generation	0.002
+PM	a	mandel	-	NofibUtils	Other (driver)	0.000
+PM	a	mandel	-	PortablePixmap	Parse	0.000
+PM	a	mandel	-	PortablePixmap	Rename+typecheck	0.004
+PM	a	mandel	-	PortablePixmap	Desugar	0.000
+PM	a	mandel	-	PortablePixmap	Simplifier	0.023
+PM	a	mandel	-	PortablePixmap	Other Core passes	0.001
+PM	a	mandel	-	PortablePixmap	Code generation	0.007
+PM	a	mandel	-	PortablePixmap	Other (driver)	0.000
+PM	a	mandel	-	non-module	Link	0.001
+PM	a	mandel	-	non-module	Other (driver)	0.015
+PL	a	mandel	Parser	Parse	0.001
+PL	a	mandel	Renamer/typechecker	Rename+typecheck	0.034
+PL	a	mandel	Desugar	Desugar	0.001
+PL	a	mandel	Simplifier	Simplifier	0.070
+PL	a	mandel	Specialise	Other Core passes	0.001
+PL	a	mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	mandel	Float inwards	Other Core passes	0.000
+PL	a	mandel	Called arity analysis	Other Core passes	0.000
+PL	a	mandel	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	mandel	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	mandel	Worker Wrapper binds	Other Core passes	0.000
+PL	a	mandel	Exitification transformation	Other Core passes	0.000
+PL	a	mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	mandel	Common sub-expression	Other Core passes	0.000
+PL	a	mandel	Demand analysis	Other Core passes	0.001
+PL	a	mandel	CoreTidy	Other Core passes	0.001
+PL	a	mandel	LatePlugins	Other Core passes	0.000
+PL	a	mandel	CorePrep	Code generation	0.001
+PL	a	mandel	CoreToStg	Code generation	0.002
+PL	a	mandel	CodeGen	Code generation	0.029
+PL	a	mandel	WriteIface	Other (driver)	0.001
+PL	a	mandel	systool:as	Code generation	0.001
+PL	a	mandel	initializing unit database	Other (driver)	0.000
+PL	a	mandel	Chasing dependencies	Other (driver)	0.014
+PL	a	mandel	systool:cc	Other (driver)	0.000
+PL	a	mandel	systool:linker	Link	0.001
+PN	a	mandel	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	mandel	systool:unlit	Parse	0.000
+PN	a	mandel	systool:hs-cpp	Parse	0.000
+PB	a	parser	3	1.270	1.280
+PP	a	parser	Parse	0.011	0.9
+PP	a	parser	Rename+typecheck	0.068	5.4
+PP	a	parser	Desugar	0.007	0.6
+PP	a	parser	Simplifier	0.494	38.9
+PP	a	parser	Other Core passes	0.082	6.5
+PP	a	parser	Code generation	0.235	18.6
+PP	a	parser	Link	0.264	21.0
+PP	a	parser	Other (driver)	0.014	1.1
+PP	a	parser	Uncovered	0.093	7.3
+PT	a	parser	cpp	0.003
+PT	a	parser	as	0.025
+PT	a	parser	link-cc	0.029
+PT	a	parser	ld	0.235
+PU	a	parser	-	Parse	0.008	0.9
+PU	a	parser	-	Rename+typecheck	0.068	7.7
+PU	a	parser	-	Desugar	0.007	0.8
+PU	a	parser	-	Simplifier	0.494	55.8
+PU	a	parser	-	Other Core passes	0.082	9.3
+PU	a	parser	-	Code generation	0.210	23.8
+PU	a	parser	-	Link	0.000	0.1
+PU	a	parser	-	Other (driver)	0.014	1.6
+PM	a	parser	-	Main	Parse	0.007
+PM	a	parser	-	Main	Rename+typecheck	0.050
+PM	a	parser	-	Main	Desugar	0.007
+PM	a	parser	-	Main	Simplifier	0.489
+PM	a	parser	-	Main	Other Core passes	0.081
+PM	a	parser	-	Main	Code generation	0.208
+PM	a	parser	-	Main	Other (driver)	0.000
+PM	a	parser	-	NofibUtils	Parse	0.001
+PM	a	parser	-	NofibUtils	Rename+typecheck	0.018
+PM	a	parser	-	NofibUtils	Desugar	0.000
+PM	a	parser	-	NofibUtils	Simplifier	0.005
+PM	a	parser	-	NofibUtils	Other Core passes	0.001
+PM	a	parser	-	NofibUtils	Code generation	0.002
+PM	a	parser	-	NofibUtils	Other (driver)	0.000
+PM	a	parser	-	non-module	Link	0.000
+PM	a	parser	-	non-module	Other (driver)	0.014
+PL	a	parser	Parser	Parse	0.008
+PL	a	parser	Renamer/typechecker	Rename+typecheck	0.068
+PL	a	parser	Desugar	Desugar	0.007
+PL	a	parser	Simplifier	Simplifier	0.494
+PL	a	parser	Specialise	Other Core passes	0.027
+PL	a	parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.016
+PL	a	parser	Float inwards	Other Core passes	0.000
+PL	a	parser	Called arity analysis	Other Core passes	0.000
+PL	a	parser	Demand analysis (including Boxity)	Other Core passes	0.010
+PL	a	parser	Constructed Product Result analysis	Other Core passes	0.002
+PL	a	parser	Worker Wrapper binds	Other Core passes	0.001
+PL	a	parser	Exitification transformation	Other Core passes	0.000
+PL	a	parser	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.011
+PL	a	parser	Common sub-expression	Other Core passes	0.000
+PL	a	parser	Demand analysis	Other Core passes	0.008
+PL	a	parser	CoreTidy	Other Core passes	0.008
+PL	a	parser	LatePlugins	Other Core passes	0.000
+PL	a	parser	CorePrep	Code generation	0.003
+PL	a	parser	CoreToStg	Code generation	0.025
+PL	a	parser	CodeGen	Code generation	0.182
+PL	a	parser	WriteIface	Other (driver)	0.000
+PL	a	parser	systool:as	Code generation	0.000
+PL	a	parser	initializing unit database	Other (driver)	0.000
+PL	a	parser	Chasing dependencies	Other (driver)	0.013
+PL	a	parser	systool:cc	Other (driver)	0.000
+PL	a	parser	systool:linker	Link	0.000
+PN	a	parser	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	parser	systool:hs-cpp	Parse	0.000
+PB	a	primetest	3	0.500	0.500
+PP	a	primetest	Parse	0.002	0.4
+PP	a	primetest	Rename+typecheck	0.036	7.2
+PP	a	primetest	Desugar	0.001	0.3
+PP	a	primetest	Simplifier	0.067	13.3
+PP	a	primetest	Other Core passes	0.006	1.3
+PP	a	primetest	Code generation	0.044	9.0
+PP	a	primetest	Link	0.266	53.3
+PP	a	primetest	Other (driver)	0.014	2.8
+PP	a	primetest	Uncovered	0.061	12.4
+PT	a	primetest	as	0.013
+PT	a	primetest	link-cc	0.028
+PT	a	primetest	ld	0.237
+PU	a	primetest	-	Parse	0.002	1.3
+PU	a	primetest	-	Rename+typecheck	0.036	22.5
+PU	a	primetest	-	Desugar	0.001	0.9
+PU	a	primetest	-	Simplifier	0.067	42.0
+PU	a	primetest	-	Other Core passes	0.006	4.1
+PU	a	primetest	-	Code generation	0.031	19.5
+PU	a	primetest	-	Link	0.001	0.3
+PU	a	primetest	-	Other (driver)	0.014	8.9
+PM	a	primetest	-	IntLib	Parse	0.000
+PM	a	primetest	-	IntLib	Rename+typecheck	0.029
+PM	a	primetest	-	IntLib	Desugar	0.001
+PM	a	primetest	-	IntLib	Simplifier	0.030
+PM	a	primetest	-	IntLib	Other Core passes	0.002
+PM	a	primetest	-	IntLib	Code generation	0.010
+PM	a	primetest	-	IntLib	Other (driver)	0.000
+PM	a	primetest	-	Main	Parse	0.000
+PM	a	primetest	-	Main	Rename+typecheck	0.002
+PM	a	primetest	-	Main	Desugar	0.000
+PM	a	primetest	-	Main	Simplifier	0.015
+PM	a	primetest	-	Main	Other Core passes	0.001
+PM	a	primetest	-	Main	Code generation	0.005
+PM	a	primetest	-	Main	Other (driver)	0.000
+PM	a	primetest	-	MyRandom	Parse	0.001
+PM	a	primetest	-	MyRandom	Rename+typecheck	0.001
+PM	a	primetest	-	MyRandom	Desugar	0.000
+PM	a	primetest	-	MyRandom	Simplifier	0.006
+PM	a	primetest	-	MyRandom	Other Core passes	0.001
+PM	a	primetest	-	MyRandom	Code generation	0.003
+PM	a	primetest	-	MyRandom	Other (driver)	0.000
+PM	a	primetest	-	Prime	Parse	0.001
+PM	a	primetest	-	Prime	Rename+typecheck	0.004
+PM	a	primetest	-	Prime	Desugar	0.001
+PM	a	primetest	-	Prime	Simplifier	0.015
+PM	a	primetest	-	Prime	Other Core passes	0.002
+PM	a	primetest	-	Prime	Code generation	0.012
+PM	a	primetest	-	Prime	Other (driver)	0.000
+PM	a	primetest	-	non-module	Link	0.001
+PM	a	primetest	-	non-module	Other (driver)	0.014
+PL	a	primetest	Parser	Parse	0.002
+PL	a	primetest	Renamer/typechecker	Rename+typecheck	0.036
+PL	a	primetest	Desugar	Desugar	0.001
+PL	a	primetest	Simplifier	Simplifier	0.067
+PL	a	primetest	Specialise	Other Core passes	0.001
+PL	a	primetest	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	primetest	Float inwards	Other Core passes	0.000
+PL	a	primetest	Called arity analysis	Other Core passes	0.000
+PL	a	primetest	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	primetest	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	primetest	Worker Wrapper binds	Other Core passes	0.000
+PL	a	primetest	Exitification transformation	Other Core passes	0.000
+PL	a	primetest	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	primetest	Common sub-expression	Other Core passes	0.000
+PL	a	primetest	Demand analysis	Other Core passes	0.001
+PL	a	primetest	CoreTidy	Other Core passes	0.001
+PL	a	primetest	LatePlugins	Other Core passes	0.000
+PL	a	primetest	CorePrep	Code generation	0.000
+PL	a	primetest	CoreToStg	Code generation	0.002
+PL	a	primetest	CodeGen	Code generation	0.028
+PL	a	primetest	WriteIface	Other (driver)	0.000
+PL	a	primetest	systool:as	Code generation	0.001
+PL	a	primetest	initializing unit database	Other (driver)	0.000
+PL	a	primetest	Chasing dependencies	Other (driver)	0.013
+PL	a	primetest	systool:cc	Other (driver)	0.000
+PL	a	primetest	systool:linker	Link	0.001
+PN	a	primetest	systool:unlit	Parse	0.000
+PN	a	primetest	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	prolog	3	0.690	0.690
+PP	a	prolog	Parse	0.009	1.4
+PP	a	prolog	Rename+typecheck	0.046	6.7
+PP	a	prolog	Desugar	0.003	0.4
+PP	a	prolog	Simplifier	0.122	17.7
+PP	a	prolog	Other Core passes	0.016	2.3
+PP	a	prolog	Code generation	0.126	18.2
+PP	a	prolog	Link	0.264	38.2
+PP	a	prolog	Other (driver)	0.016	2.3
+PP	a	prolog	Uncovered	0.088	12.8
+PT	a	prolog	cpp	0.004
+PT	a	prolog	as	0.027
+PT	a	prolog	link-cc	0.029
+PT	a	prolog	ld	0.234
+PU	a	prolog	-	Parse	0.005	1.7
+PU	a	prolog	-	Rename+typecheck	0.046	15.0
+PU	a	prolog	-	Desugar	0.003	0.9
+PU	a	prolog	-	Simplifier	0.122	39.5
+PU	a	prolog	-	Other Core passes	0.016	5.2
+PU	a	prolog	-	Code generation	0.100	32.3
+PU	a	prolog	-	Link	0.001	0.2
+PU	a	prolog	-	Other (driver)	0.016	5.2
+PM	a	prolog	-	Engine	Parse	0.001
+PM	a	prolog	-	Engine	Rename+typecheck	0.001
+PM	a	prolog	-	Engine	Desugar	0.000
+PM	a	prolog	-	Engine	Simplifier	0.003
+PM	a	prolog	-	Engine	Other Core passes	0.001
+PM	a	prolog	-	Engine	Code generation	0.005
+PM	a	prolog	-	Engine	Other (driver)	0.000
+PM	a	prolog	-	Interact	Parse	0.001
+PM	a	prolog	-	Interact	Rename+typecheck	0.022
+PM	a	prolog	-	Interact	Desugar	0.000
+PM	a	prolog	-	Interact	Simplifier	0.007
+PM	a	prolog	-	Interact	Other Core passes	0.001
+PM	a	prolog	-	Interact	Code generation	0.007
+PM	a	prolog	-	Interact	Other (driver)	0.000
+PM	a	prolog	-	Main	Parse	0.001
+PM	a	prolog	-	Main	Rename+typecheck	0.009
+PM	a	prolog	-	Main	Desugar	0.000
+PM	a	prolog	-	Main	Simplifier	0.063
+PM	a	prolog	-	Main	Other Core passes	0.005
+PM	a	prolog	-	Main	Code generation	0.022
+PM	a	prolog	-	Main	Other (driver)	0.000
+PM	a	prolog	-	NofibUtils	Parse	0.000
+PM	a	prolog	-	NofibUtils	Rename+typecheck	0.002
+PM	a	prolog	-	NofibUtils	Desugar	0.000
+PM	a	prolog	-	NofibUtils	Simplifier	0.002
+PM	a	prolog	-	NofibUtils	Other Core passes	0.000
+PM	a	prolog	-	NofibUtils	Code generation	0.002
+PM	a	prolog	-	NofibUtils	Other (driver)	0.000
+PM	a	prolog	-	Parse	Parse	0.001
+PM	a	prolog	-	Parse	Rename+typecheck	0.003
+PM	a	prolog	-	Parse	Desugar	0.000
+PM	a	prolog	-	Parse	Simplifier	0.009
+PM	a	prolog	-	Parse	Other Core passes	0.002
+PM	a	prolog	-	Parse	Code generation	0.026
+PM	a	prolog	-	Parse	Other (driver)	0.000
+PM	a	prolog	-	PrologData	Parse	0.001
+PM	a	prolog	-	PrologData	Rename+typecheck	0.007
+PM	a	prolog	-	PrologData	Desugar	0.001
+PM	a	prolog	-	PrologData	Simplifier	0.031
+PM	a	prolog	-	PrologData	Other Core passes	0.005
+PM	a	prolog	-	PrologData	Code generation	0.030
+PM	a	prolog	-	PrologData	Other (driver)	0.000
+PM	a	prolog	-	Subst	Parse	0.000
+PM	a	prolog	-	Subst	Rename+typecheck	0.001
+PM	a	prolog	-	Subst	Desugar	0.000
+PM	a	prolog	-	Subst	Simplifier	0.007
+PM	a	prolog	-	Subst	Other Core passes	0.001
+PM	a	prolog	-	Subst	Code generation	0.008
+PM	a	prolog	-	Subst	Other (driver)	0.000
+PM	a	prolog	-	Version	Parse	0.000
+PM	a	prolog	-	Version	Rename+typecheck	0.001
+PM	a	prolog	-	Version	Desugar	0.000
+PM	a	prolog	-	Version	Simplifier	0.000
+PM	a	prolog	-	Version	Other Core passes	0.000
+PM	a	prolog	-	Version	Code generation	0.000
+PM	a	prolog	-	Version	Other (driver)	0.000
+PM	a	prolog	-	non-module	Link	0.001
+PM	a	prolog	-	non-module	Other (driver)	0.015
+PL	a	prolog	Parser	Parse	0.005
+PL	a	prolog	Renamer/typechecker	Rename+typecheck	0.046
+PL	a	prolog	Desugar	Desugar	0.003
+PL	a	prolog	Simplifier	Simplifier	0.122
+PL	a	prolog	Specialise	Other Core passes	0.002
+PL	a	prolog	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	prolog	Float inwards	Other Core passes	0.000
+PL	a	prolog	Called arity analysis	Other Core passes	0.000
+PL	a	prolog	Demand analysis (including Boxity)	Other Core passes	0.003
+PL	a	prolog	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	prolog	Worker Wrapper binds	Other Core passes	0.001
+PL	a	prolog	Exitification transformation	Other Core passes	0.000
+PL	a	prolog	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.003
+PL	a	prolog	Common sub-expression	Other Core passes	0.000
+PL	a	prolog	Demand analysis	Other Core passes	0.003
+PL	a	prolog	CoreTidy	Other Core passes	0.002
+PL	a	prolog	LatePlugins	Other Core passes	0.000
+PL	a	prolog	CorePrep	Code generation	0.001
+PL	a	prolog	CoreToStg	Code generation	0.004
+PL	a	prolog	CodeGen	Code generation	0.094
+PL	a	prolog	WriteIface	Other (driver)	0.001
+PL	a	prolog	systool:as	Code generation	0.001
+PL	a	prolog	initializing unit database	Other (driver)	0.000
+PL	a	prolog	Chasing dependencies	Other (driver)	0.015
+PL	a	prolog	systool:cc	Other (driver)	0.000
+PL	a	prolog	systool:linker	Link	0.001
+PN	a	prolog	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	prolog	systool:hs-cpp	Parse	0.000
+PB	a	rewrite	3	0.700	0.700
+PP	a	rewrite	Parse	0.015	2.2
+PP	a	rewrite	Rename+typecheck	0.051	7.4
+PP	a	rewrite	Desugar	0.005	0.7
+PP	a	rewrite	Simplifier	0.185	26.5
+PP	a	rewrite	Other Core passes	0.018	2.5
+PP	a	rewrite	Code generation	0.087	12.5
+PP	a	rewrite	Link	0.264	37.6
+PP	a	rewrite	Other (driver)	0.013	1.9
+PP	a	rewrite	Uncovered	0.058	8.3
+PT	a	rewrite	as	0.010
+PT	a	rewrite	link-cc	0.030
+PT	a	rewrite	ld	0.233
+PU	a	rewrite	-	Parse	0.015	4.2
+PU	a	rewrite	-	Rename+typecheck	0.051	14.0
+PU	a	rewrite	-	Desugar	0.005	1.4
+PU	a	rewrite	-	Simplifier	0.185	50.7
+PU	a	rewrite	-	Other Core passes	0.018	4.9
+PU	a	rewrite	-	Code generation	0.077	21.0
+PU	a	rewrite	-	Link	0.001	0.1
+PU	a	rewrite	-	Other (driver)	0.013	3.5
+PM	a	rewrite	-	Main	Parse	0.015
+PM	a	rewrite	-	Main	Rename+typecheck	0.051
+PM	a	rewrite	-	Main	Desugar	0.005
+PM	a	rewrite	-	Main	Simplifier	0.185
+PM	a	rewrite	-	Main	Other Core passes	0.018
+PM	a	rewrite	-	Main	Code generation	0.077
+PM	a	rewrite	-	Main	Other (driver)	0.000
+PM	a	rewrite	-	non-module	Link	0.001
+PM	a	rewrite	-	non-module	Other (driver)	0.013
+PL	a	rewrite	Parser	Parse	0.015
+PL	a	rewrite	Renamer/typechecker	Rename+typecheck	0.051
+PL	a	rewrite	Desugar	Desugar	0.005
+PL	a	rewrite	Simplifier	Simplifier	0.185
+PL	a	rewrite	Specialise	Other Core passes	0.002
+PL	a	rewrite	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.004
+PL	a	rewrite	Float inwards	Other Core passes	0.000
+PL	a	rewrite	Called arity analysis	Other Core passes	0.000
+PL	a	rewrite	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	rewrite	Constructed Product Result analysis	Other Core passes	0.001
+PL	a	rewrite	Worker Wrapper binds	Other Core passes	0.000
+PL	a	rewrite	Exitification transformation	Other Core passes	0.000
+PL	a	rewrite	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.003
+PL	a	rewrite	Common sub-expression	Other Core passes	0.000
+PL	a	rewrite	Demand analysis	Other Core passes	0.003
+PL	a	rewrite	CoreTidy	Other Core passes	0.003
+PL	a	rewrite	LatePlugins	Other Core passes	0.000
+PL	a	rewrite	CorePrep	Code generation	0.001
+PL	a	rewrite	CoreToStg	Code generation	0.004
+PL	a	rewrite	CodeGen	Code generation	0.072
+PL	a	rewrite	WriteIface	Other (driver)	0.000
+PL	a	rewrite	systool:as	Code generation	0.000
+PL	a	rewrite	initializing unit database	Other (driver)	0.000
+PL	a	rewrite	Chasing dependencies	Other (driver)	0.012
+PL	a	rewrite	systool:cc	Other (driver)	0.000
+PL	a	rewrite	systool:linker	Link	0.001
+PN	a	rewrite	systool:unlit	Parse	0.000
+PN	a	rewrite	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	rsa	3	0.470	0.470
+PP	a	rsa	Parse	0.005	1.0
+PP	a	rsa	Rename+typecheck	0.028	5.9
+PP	a	rsa	Desugar	0.017	3.6
+PP	a	rsa	Simplifier	0.045	9.5
+PP	a	rsa	Other Core passes	0.005	1.0
+PP	a	rsa	Code generation	0.029	6.0
+PP	a	rsa	Link	0.268	57.2
+PP	a	rsa	Other (driver)	0.014	3.0
+PP	a	rsa	Uncovered	0.061	12.9
+PT	a	rsa	cpp	0.003
+PT	a	rsa	as	0.009
+PT	a	rsa	link-cc	0.028
+PT	a	rsa	ld	0.239
+PU	a	rsa	-	Parse	0.002	1.4
+PU	a	rsa	-	Rename+typecheck	0.028	21.5
+PU	a	rsa	-	Desugar	0.017	13.0
+PU	a	rsa	-	Simplifier	0.045	34.2
+PU	a	rsa	-	Other Core passes	0.005	3.8
+PU	a	rsa	-	Code generation	0.020	15.2
+PU	a	rsa	-	Link	0.001	0.4
+PU	a	rsa	-	Other (driver)	0.014	10.7
+PM	a	rsa	-	Main	Parse	0.000
+PM	a	rsa	-	Main	Rename+typecheck	0.002
+PM	a	rsa	-	Main	Desugar	0.000
+PM	a	rsa	-	Main	Simplifier	0.020
+PM	a	rsa	-	Main	Other Core passes	0.001
+PM	a	rsa	-	Main	Code generation	0.006
+PM	a	rsa	-	Main	Other (driver)	0.000
+PM	a	rsa	-	NofibUtils	Parse	0.001
+PM	a	rsa	-	NofibUtils	Rename+typecheck	0.018
+PM	a	rsa	-	NofibUtils	Desugar	0.000
+PM	a	rsa	-	NofibUtils	Simplifier	0.005
+PM	a	rsa	-	NofibUtils	Other Core passes	0.001
+PM	a	rsa	-	NofibUtils	Code generation	0.002
+PM	a	rsa	-	NofibUtils	Other (driver)	0.000
+PM	a	rsa	-	Rsa	Parse	0.000
+PM	a	rsa	-	Rsa	Rename+typecheck	0.008
+PM	a	rsa	-	Rsa	Desugar	0.017
+PM	a	rsa	-	Rsa	Simplifier	0.020
+PM	a	rsa	-	Rsa	Other Core passes	0.002
+PM	a	rsa	-	Rsa	Code generation	0.013
+PM	a	rsa	-	Rsa	Other (driver)	0.000
+PM	a	rsa	-	non-module	Link	0.001
+PM	a	rsa	-	non-module	Other (driver)	0.014
+PL	a	rsa	Parser	Parse	0.002
+PL	a	rsa	Renamer/typechecker	Rename+typecheck	0.028
+PL	a	rsa	Desugar	Desugar	0.017
+PL	a	rsa	Simplifier	Simplifier	0.045
+PL	a	rsa	Specialise	Other Core passes	0.000
+PL	a	rsa	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	rsa	Float inwards	Other Core passes	0.000
+PL	a	rsa	Called arity analysis	Other Core passes	0.000
+PL	a	rsa	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	rsa	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	rsa	Worker Wrapper binds	Other Core passes	0.000
+PL	a	rsa	Exitification transformation	Other Core passes	0.000
+PL	a	rsa	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	rsa	Common sub-expression	Other Core passes	0.000
+PL	a	rsa	Demand analysis	Other Core passes	0.001
+PL	a	rsa	CoreTidy	Other Core passes	0.001
+PL	a	rsa	LatePlugins	Other Core passes	0.000
+PL	a	rsa	CorePrep	Code generation	0.000
+PL	a	rsa	CoreToStg	Code generation	0.001
+PL	a	rsa	CodeGen	Code generation	0.018
+PL	a	rsa	WriteIface	Other (driver)	0.000
+PL	a	rsa	systool:as	Code generation	0.001
+PL	a	rsa	initializing unit database	Other (driver)	0.000
+PL	a	rsa	Chasing dependencies	Other (driver)	0.013
+PL	a	rsa	systool:cc	Other (driver)	0.001
+PL	a	rsa	systool:linker	Link	0.001
+PN	a	rsa	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	rsa	systool:hs-cpp	Parse	0.000
+PB	a	sorting	3	0.490	0.490
+PP	a	sorting	Parse	0.006	1.2
+PP	a	sorting	Rename+typecheck	0.032	6.5
+PP	a	sorting	Desugar	0.002	0.5
+PP	a	sorting	Simplifier	0.060	12.1
+PP	a	sorting	Other Core passes	0.006	1.2
+PP	a	sorting	Code generation	0.041	8.4
+PP	a	sorting	Link	0.271	55.2
+PP	a	sorting	Other (driver)	0.014	2.9
+PP	a	sorting	Uncovered	0.059	12.0
+PT	a	sorting	cpp	0.003
+PT	a	sorting	as	0.010
+PT	a	sorting	link-cc	0.029
+PT	a	sorting	ld	0.240
+PU	a	sorting	-	Parse	0.003	1.9
+PU	a	sorting	-	Rename+typecheck	0.032	21.4
+PU	a	sorting	-	Desugar	0.002	1.6
+PU	a	sorting	-	Simplifier	0.060	40.2
+PU	a	sorting	-	Other Core passes	0.006	4.0
+PU	a	sorting	-	Code generation	0.031	21.0
+PU	a	sorting	-	Link	0.001	0.3
+PU	a	sorting	-	Other (driver)	0.014	9.6
+PM	a	sorting	-	Main	Parse	0.000
+PM	a	sorting	-	Main	Rename+typecheck	0.005
+PM	a	sorting	-	Main	Desugar	0.000
+PM	a	sorting	-	Main	Simplifier	0.021
+PM	a	sorting	-	Main	Other Core passes	0.002
+PM	a	sorting	-	Main	Code generation	0.008
+PM	a	sorting	-	Main	Other (driver)	0.000
+PM	a	sorting	-	NofibUtils	Parse	0.001
+PM	a	sorting	-	NofibUtils	Rename+typecheck	0.018
+PM	a	sorting	-	NofibUtils	Desugar	0.000
+PM	a	sorting	-	NofibUtils	Simplifier	0.004
+PM	a	sorting	-	NofibUtils	Other Core passes	0.000
+PM	a	sorting	-	NofibUtils	Code generation	0.002
+PM	a	sorting	-	NofibUtils	Other (driver)	0.000
+PM	a	sorting	-	Sort	Parse	0.001
+PM	a	sorting	-	Sort	Rename+typecheck	0.008
+PM	a	sorting	-	Sort	Desugar	0.002
+PM	a	sorting	-	Sort	Simplifier	0.034
+PM	a	sorting	-	Sort	Other Core passes	0.004
+PM	a	sorting	-	Sort	Code generation	0.021
+PM	a	sorting	-	Sort	Other (driver)	0.000
+PM	a	sorting	-	non-module	Link	0.001
+PM	a	sorting	-	non-module	Other (driver)	0.014
+PL	a	sorting	Parser	Parse	0.003
+PL	a	sorting	Renamer/typechecker	Rename+typecheck	0.032
+PL	a	sorting	Desugar	Desugar	0.002
+PL	a	sorting	Simplifier	Simplifier	0.060
+PL	a	sorting	Specialise	Other Core passes	0.001
+PL	a	sorting	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.001
+PL	a	sorting	Float inwards	Other Core passes	0.000
+PL	a	sorting	Called arity analysis	Other Core passes	0.000
+PL	a	sorting	Demand analysis (including Boxity)	Other Core passes	0.001
+PL	a	sorting	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	sorting	Worker Wrapper binds	Other Core passes	0.000
+PL	a	sorting	Exitification transformation	Other Core passes	0.000
+PL	a	sorting	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.001
+PL	a	sorting	Common sub-expression	Other Core passes	0.000
+PL	a	sorting	Demand analysis	Other Core passes	0.001
+PL	a	sorting	CoreTidy	Other Core passes	0.001
+PL	a	sorting	LatePlugins	Other Core passes	0.000
+PL	a	sorting	CorePrep	Code generation	0.000
+PL	a	sorting	CoreToStg	Code generation	0.002
+PL	a	sorting	CodeGen	Code generation	0.028
+PL	a	sorting	WriteIface	Other (driver)	0.000
+PL	a	sorting	systool:as	Code generation	0.001
+PL	a	sorting	initializing unit database	Other (driver)	0.000
+PL	a	sorting	Chasing dependencies	Other (driver)	0.013
+PL	a	sorting	systool:cc	Other (driver)	0.001
+PL	a	sorting	systool:linker	Link	0.001
+PN	a	sorting	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	sorting	systool:hs-cpp	Parse	0.000
+PB	a	sphere	3	0.700	0.710
+PP	a	sphere	Parse	0.003	0.5
+PP	a	sphere	Rename+typecheck	0.053	7.5
+PP	a	sphere	Desugar	0.003	0.4
+PP	a	sphere	Simplifier	0.156	22.3
+PP	a	sphere	Other Core passes	0.018	2.6
+PP	a	sphere	Code generation	0.133	19.1
+PP	a	sphere	Link	0.273	38.9
+PP	a	sphere	Other (driver)	0.013	1.9
+PP	a	sphere	Uncovered	0.047	6.7
+PT	a	sphere	as	0.012
+PT	a	sphere	link-cc	0.030
+PT	a	sphere	ld	0.242
+PU	a	sphere	-	Parse	0.003	0.9
+PU	a	sphere	-	Rename+typecheck	0.053	14.3
+PU	a	sphere	-	Desugar	0.003	0.8
+PU	a	sphere	-	Simplifier	0.156	42.6
+PU	a	sphere	-	Other Core passes	0.018	4.9
+PU	a	sphere	-	Code generation	0.121	33.0
+PU	a	sphere	-	Link	0.001	0.2
+PU	a	sphere	-	Other (driver)	0.013	3.5
+PM	a	sphere	-	Main	Parse	0.003
+PM	a	sphere	-	Main	Rename+typecheck	0.053
+PM	a	sphere	-	Main	Desugar	0.003
+PM	a	sphere	-	Main	Simplifier	0.156
+PM	a	sphere	-	Main	Other Core passes	0.018
+PM	a	sphere	-	Main	Code generation	0.121
+PM	a	sphere	-	Main	Other (driver)	0.000
+PM	a	sphere	-	non-module	Link	0.001
+PM	a	sphere	-	non-module	Other (driver)	0.013
+PL	a	sphere	Parser	Parse	0.003
+PL	a	sphere	Renamer/typechecker	Rename+typecheck	0.053
+PL	a	sphere	Desugar	Desugar	0.003
+PL	a	sphere	Simplifier	Simplifier	0.156
+PL	a	sphere	Specialise	Other Core passes	0.001
+PL	a	sphere	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.002
+PL	a	sphere	Float inwards	Other Core passes	0.000
+PL	a	sphere	Called arity analysis	Other Core passes	0.000
+PL	a	sphere	Demand analysis (including Boxity)	Other Core passes	0.002
+PL	a	sphere	Constructed Product Result analysis	Other Core passes	0.002
+PL	a	sphere	Worker Wrapper binds	Other Core passes	0.000
+PL	a	sphere	Exitification transformation	Other Core passes	0.000
+PL	a	sphere	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.005
+PL	a	sphere	Common sub-expression	Other Core passes	0.000
+PL	a	sphere	Demand analysis	Other Core passes	0.004
+PL	a	sphere	CoreTidy	Other Core passes	0.003
+PL	a	sphere	LatePlugins	Other Core passes	0.000
+PL	a	sphere	CorePrep	Code generation	0.025
+PL	a	sphere	CoreToStg	Code generation	0.008
+PL	a	sphere	CodeGen	Code generation	0.088
+PL	a	sphere	WriteIface	Other (driver)	0.000
+PL	a	sphere	systool:as	Code generation	0.000
+PL	a	sphere	initializing unit database	Other (driver)	0.000
+PL	a	sphere	Chasing dependencies	Other (driver)	0.012
+PL	a	sphere	systool:cc	Other (driver)	0.001
+PL	a	sphere	systool:linker	Link	0.001
+PN	a	sphere	systool:unlit	Parse	0.000
+PN	a	sphere	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	treejoin	3	0.420	0.420
+PP	a	treejoin	Parse	0.001	0.1
+PP	a	treejoin	Rename+typecheck	0.045	10.8
+PP	a	treejoin	Desugar	0.001	0.2
+PP	a	treejoin	Simplifier	0.028	6.7
+PP	a	treejoin	Other Core passes	0.003	0.7
+PP	a	treejoin	Code generation	0.020	4.8
+PP	a	treejoin	Link	0.264	63.0
+PP	a	treejoin	Other (driver)	0.013	3.0
+PP	a	treejoin	Uncovered	0.046	11.0
+PT	a	treejoin	as	0.005
+PT	a	treejoin	link-cc	0.031
+PT	a	treejoin	ld	0.232
+PU	a	treejoin	-	Parse	0.001	0.5
+PU	a	treejoin	-	Rename+typecheck	0.045	42.8
+PU	a	treejoin	-	Desugar	0.001	0.7
+PU	a	treejoin	-	Simplifier	0.028	26.8
+PU	a	treejoin	-	Other Core passes	0.003	2.6
+PU	a	treejoin	-	Code generation	0.015	14.2
+PU	a	treejoin	-	Link	0.000	0.5
+PU	a	treejoin	-	Other (driver)	0.013	11.9
+PM	a	treejoin	-	Main	Parse	0.001
+PM	a	treejoin	-	Main	Rename+typecheck	0.045
+PM	a	treejoin	-	Main	Desugar	0.001
+PM	a	treejoin	-	Main	Simplifier	0.028
+PM	a	treejoin	-	Main	Other Core passes	0.003
+PM	a	treejoin	-	Main	Code generation	0.015
+PM	a	treejoin	-	Main	Other (driver)	0.000
+PM	a	treejoin	-	non-module	Link	0.000
+PM	a	treejoin	-	non-module	Other (driver)	0.012
+PL	a	treejoin	Parser	Parse	0.001
+PL	a	treejoin	Renamer/typechecker	Rename+typecheck	0.045
+PL	a	treejoin	Desugar	Desugar	0.001
+PL	a	treejoin	Simplifier	Simplifier	0.028
+PL	a	treejoin	Specialise	Other Core passes	0.000
+PL	a	treejoin	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.000
+PL	a	treejoin	Float inwards	Other Core passes	0.000
+PL	a	treejoin	Called arity analysis	Other Core passes	0.000
+PL	a	treejoin	Demand analysis (including Boxity)	Other Core passes	0.000
+PL	a	treejoin	Constructed Product Result analysis	Other Core passes	0.000
+PL	a	treejoin	Worker Wrapper binds	Other Core passes	0.000
+PL	a	treejoin	Exitification transformation	Other Core passes	0.000
+PL	a	treejoin	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.000
+PL	a	treejoin	Common sub-expression	Other Core passes	0.000
+PL	a	treejoin	Demand analysis	Other Core passes	0.000
+PL	a	treejoin	CoreTidy	Other Core passes	0.001
+PL	a	treejoin	LatePlugins	Other Core passes	0.000
+PL	a	treejoin	CorePrep	Code generation	0.000
+PL	a	treejoin	CoreToStg	Code generation	0.001
+PL	a	treejoin	CodeGen	Code generation	0.014
+PL	a	treejoin	WriteIface	Other (driver)	0.000
+PL	a	treejoin	systool:as	Code generation	0.000
+PL	a	treejoin	initializing unit database	Other (driver)	0.000
+PL	a	treejoin	Chasing dependencies	Other (driver)	0.012
+PL	a	treejoin	systool:cc	Other (driver)	0.000
+PL	a	treejoin	systool:linker	Link	0.000
+PN	a	treejoin	ConsistencyCheck	Rename+typecheck	0.000
+PB	a	veritas	3	3.810	3.810
+PP	a	veritas	Parse	0.053	1.4
+PP	a	veritas	Rename+typecheck	0.230	6.0
+PP	a	veritas	Desugar	0.059	1.5
+PP	a	veritas	Simplifier	1.299	34.1
+PP	a	veritas	Other Core passes	0.212	5.6
+PP	a	veritas	Code generation	1.329	35.2
+PP	a	veritas	Link	0.287	7.5
+PP	a	veritas	Other (driver)	0.024	0.6
+PP	a	veritas	Uncovered	0.314	8.2
+PT	a	veritas	cpp	0.003
+PT	a	veritas	as	0.189
+PT	a	veritas	link-cc	0.029
+PT	a	veritas	ld	0.258
+PU	a	veritas	-	Parse	0.050	1.6
+PU	a	veritas	-	Rename+typecheck	0.230	7.6
+PU	a	veritas	-	Desugar	0.059	1.9
+PU	a	veritas	-	Simplifier	1.299	42.9
+PU	a	veritas	-	Other Core passes	0.212	7.1
+PU	a	veritas	-	Code generation	1.143	38.0
+PU	a	veritas	-	Link	0.001	0.0
+PU	a	veritas	-	Other (driver)	0.024	0.8
+PM	a	veritas	-	Attributes	Parse	0.000
+PM	a	veritas	-	Attributes	Rename+typecheck	0.002
+PM	a	veritas	-	Attributes	Desugar	0.000
+PM	a	veritas	-	Attributes	Simplifier	0.002
+PM	a	veritas	-	Attributes	Other Core passes	0.001
+PM	a	veritas	-	Attributes	Code generation	0.003
+PM	a	veritas	-	Attributes	Other (driver)	0.000
+PM	a	veritas	-	Auto	Parse	0.001
+PM	a	veritas	-	Auto	Rename+typecheck	0.001
+PM	a	veritas	-	Auto	Desugar	0.000
+PM	a	veritas	-	Auto	Simplifier	0.002
+PM	a	veritas	-	Auto	Other Core passes	0.001
+PM	a	veritas	-	Auto	Code generation	0.006
+PM	a	veritas	-	Auto	Other (driver)	0.000
+PM	a	veritas	-	Build_Tm	Parse	0.001
+PM	a	veritas	-	Build_Tm	Rename+typecheck	0.004
+PM	a	veritas	-	Build_Tm	Desugar	0.001
+PM	a	veritas	-	Build_Tm	Simplifier	0.017
+PM	a	veritas	-	Build_Tm	Other Core passes	0.003
+PM	a	veritas	-	Build_Tm	Code generation	0.019
+PM	a	veritas	-	Build_Tm	Other (driver)	0.000
+PM	a	veritas	-	Build_itrm	Parse	0.002
+PM	a	veritas	-	Build_itrm	Rename+typecheck	0.009
+PM	a	veritas	-	Build_itrm	Desugar	0.005
+PM	a	veritas	-	Build_itrm	Simplifier	0.036
+PM	a	veritas	-	Build_itrm	Other Core passes	0.007
+PM	a	veritas	-	Build_itrm	Code generation	0.043
+PM	a	veritas	-	Build_itrm	Other (driver)	0.000
+PM	a	veritas	-	Core_database	Parse	0.002
+PM	a	veritas	-	Core_database	Rename+typecheck	0.009
+PM	a	veritas	-	Core_database	Desugar	0.002
+PM	a	veritas	-	Core_database	Simplifier	0.117
+PM	a	veritas	-	Core_database	Other Core passes	0.017
+PM	a	veritas	-	Core_database	Code generation	0.122
+PM	a	veritas	-	Core_database	Other (driver)	0.000
+PM	a	veritas	-	Core_datatype	Parse	0.001
+PM	a	veritas	-	Core_datatype	Rename+typecheck	0.039
+PM	a	veritas	-	Core_datatype	Desugar	0.000
+PM	a	veritas	-	Core_datatype	Simplifier	0.023
+PM	a	veritas	-	Core_datatype	Other Core passes	0.005
+PM	a	veritas	-	Core_datatype	Code generation	0.028
+PM	a	veritas	-	Core_datatype	Other (driver)	0.000
+PM	a	veritas	-	Dcore	Parse	0.001
+PM	a	veritas	-	Dcore	Rename+typecheck	0.002
+PM	a	veritas	-	Dcore	Desugar	0.000
+PM	a	veritas	-	Dcore	Simplifier	0.007
+PM	a	veritas	-	Dcore	Other Core passes	0.002
+PM	a	veritas	-	Dcore	Code generation	0.008
+PM	a	veritas	-	Dcore	Other (driver)	0.000
+PM	a	veritas	-	DerivedRules	Parse	0.001
+PM	a	veritas	-	DerivedRules	Rename+typecheck	0.003
+PM	a	veritas	-	DerivedRules	Desugar	0.001
+PM	a	veritas	-	DerivedRules	Simplifier	0.014
+PM	a	veritas	-	DerivedRules	Other Core passes	0.003
+PM	a	veritas	-	DerivedRules	Code generation	0.016
+PM	a	veritas	-	DerivedRules	Other (driver)	0.000
+PM	a	veritas	-	Display	Parse	0.002
+PM	a	veritas	-	Display	Rename+typecheck	0.007
+PM	a	veritas	-	Display	Desugar	0.001
+PM	a	veritas	-	Display	Simplifier	0.040
+PM	a	veritas	-	Display	Other Core passes	0.007
+PM	a	veritas	-	Display	Code generation	0.036
+PM	a	veritas	-	Display	Other (driver)	0.000
+PM	a	veritas	-	Editor	Parse	0.001
+PM	a	veritas	-	Editor	Rename+typecheck	0.002
+PM	a	veritas	-	Editor	Desugar	0.000
+PM	a	veritas	-	Editor	Simplifier	0.009
+PM	a	veritas	-	Editor	Other Core passes	0.002
+PM	a	veritas	-	Editor	Code generation	0.009
+PM	a	veritas	-	Editor	Other (driver)	0.000
+PM	a	veritas	-	Edlib	Parse	0.001
+PM	a	veritas	-	Edlib	Rename+typecheck	0.003
+PM	a	veritas	-	Edlib	Desugar	0.001
+PM	a	veritas	-	Edlib	Simplifier	0.014
+PM	a	veritas	-	Edlib	Other Core passes	0.003
+PM	a	veritas	-	Edlib	Code generation	0.018
+PM	a	veritas	-	Edlib	Other (driver)	0.000
+PM	a	veritas	-	Getops	Parse	0.001
+PM	a	veritas	-	Getops	Rename+typecheck	0.002
+PM	a	veritas	-	Getops	Desugar	0.000
+PM	a	veritas	-	Getops	Simplifier	0.004
+PM	a	veritas	-	Getops	Other Core passes	0.001
+PM	a	veritas	-	Getops	Code generation	0.006
+PM	a	veritas	-	Getops	Other (driver)	0.000
+PM	a	veritas	-	Globals	Parse	0.000
+PM	a	veritas	-	Globals	Rename+typecheck	0.001
+PM	a	veritas	-	Globals	Desugar	0.000
+PM	a	veritas	-	Globals	Simplifier	0.001
+PM	a	veritas	-	Globals	Other Core passes	0.000
+PM	a	veritas	-	Globals	Code generation	0.002
+PM	a	veritas	-	Globals	Other (driver)	0.000
+PM	a	veritas	-	Goals	Parse	0.001
+PM	a	veritas	-	Goals	Rename+typecheck	0.006
+PM	a	veritas	-	Goals	Desugar	0.001
+PM	a	veritas	-	Goals	Simplifier	0.045
+PM	a	veritas	-	Goals	Other Core passes	0.007
+PM	a	veritas	-	Goals	Code generation	0.040
+PM	a	veritas	-	Goals	Other (driver)	0.000
+PM	a	veritas	-	Kernel	Parse	0.005
+PM	a	veritas	-	Kernel	Rename+typecheck	0.017
+PM	a	veritas	-	Kernel	Desugar	0.005
+PM	a	veritas	-	Kernel	Simplifier	0.137
+PM	a	veritas	-	Kernel	Other Core passes	0.018
+PM	a	veritas	-	Kernel	Code generation	0.103
+PM	a	veritas	-	Kernel	Other (driver)	0.000
+PM	a	veritas	-	Lookup	Parse	0.000
+PM	a	veritas	-	Lookup	Rename+typecheck	0.001
+PM	a	veritas	-	Lookup	Desugar	0.000
+PM	a	veritas	-	Lookup	Simplifier	0.000
+PM	a	veritas	-	Lookup	Other Core passes	0.000
+PM	a	veritas	-	Lookup	Code generation	0.000
+PM	a	veritas	-	Lookup	Other (driver)	0.000
+PM	a	veritas	-	Main	Parse	0.001
+PM	a	veritas	-	Main	Rename+typecheck	0.008
+PM	a	veritas	-	Main	Desugar	0.001
+PM	a	veritas	-	Main	Simplifier	0.053
+PM	a	veritas	-	Main	Other Core passes	0.006
+PM	a	veritas	-	Main	Code generation	0.030
+PM	a	veritas	-	Main	Other (driver)	0.000
+PM	a	veritas	-	NofibUtils	Parse	0.000
+PM	a	veritas	-	NofibUtils	Rename+typecheck	0.003
+PM	a	veritas	-	NofibUtils	Desugar	0.000
+PM	a	veritas	-	NofibUtils	Simplifier	0.003
+PM	a	veritas	-	NofibUtils	Other Core passes	0.000
+PM	a	veritas	-	NofibUtils	Code generation	0.018
+PM	a	veritas	-	NofibUtils	Other (driver)	0.000
+PM	a	veritas	-	Parse	Parse	0.006
+PM	a	veritas	-	Parse	Rename+typecheck	0.016
+PM	a	veritas	-	Parse	Desugar	0.013
+PM	a	veritas	-	Parse	Simplifier	0.212
+PM	a	veritas	-	Parse	Other Core passes	0.029
+PM	a	veritas	-	Parse	Code generation	0.163
+PM	a	veritas	-	Parse	Other (driver)	0.000
+PM	a	veritas	-	Sub_Core1	Parse	0.001
+PM	a	veritas	-	Sub_Core1	Rename+typecheck	0.012
+PM	a	veritas	-	Sub_Core1	Desugar	0.002
+PM	a	veritas	-	Sub_Core1	Simplifier	0.035
+PM	a	veritas	-	Sub_Core1	Other Core passes	0.006
+PM	a	veritas	-	Sub_Core1	Code generation	0.039
+PM	a	veritas	-	Sub_Core1	Other (driver)	0.000
+PM	a	veritas	-	Sub_Core2	Parse	0.002
+PM	a	veritas	-	Sub_Core2	Rename+typecheck	0.007
+PM	a	veritas	-	Sub_Core2	Desugar	0.002
+PM	a	veritas	-	Sub_Core2	Simplifier	0.029
+PM	a	veritas	-	Sub_Core2	Other Core passes	0.006
+PM	a	veritas	-	Sub_Core2	Code generation	0.038
+PM	a	veritas	-	Sub_Core2	Other (driver)	0.000
+PM	a	veritas	-	Sub_Core3	Parse	0.003
+PM	a	veritas	-	Sub_Core3	Rename+typecheck	0.006
+PM	a	veritas	-	Sub_Core3	Desugar	0.002
+PM	a	veritas	-	Sub_Core3	Simplifier	0.048
+PM	a	veritas	-	Sub_Core3	Other Core passes	0.009
+PM	a	veritas	-	Sub_Core3	Code generation	0.047
+PM	a	veritas	-	Sub_Core3	Other (driver)	0.000
+PM	a	veritas	-	Sub_Core4	Parse	0.002
+PM	a	veritas	-	Sub_Core4	Rename+typecheck	0.010
+PM	a	veritas	-	Sub_Core4	Desugar	0.003
+PM	a	veritas	-	Sub_Core4	Simplifier	0.048
+PM	a	veritas	-	Sub_Core4	Other Core passes	0.009
+PM	a	veritas	-	Sub_Core4	Code generation	0.051
+PM	a	veritas	-	Sub_Core4	Other (driver)	0.000
+PM	a	veritas	-	Tacticals	Parse	0.000
+PM	a	veritas	-	Tacticals	Rename+typecheck	0.002
+PM	a	veritas	-	Tacticals	Desugar	0.000
+PM	a	veritas	-	Tacticals	Simplifier	0.010
+PM	a	veritas	-	Tacticals	Other Core passes	0.002
+PM	a	veritas	-	Tacticals	Code generation	0.012
+PM	a	veritas	-	Tacticals	Other (driver)	0.000
+PM	a	veritas	-	Tactics	Parse	0.002
+PM	a	veritas	-	Tactics	Rename+typecheck	0.004
+PM	a	veritas	-	Tactics	Desugar	0.001
+PM	a	veritas	-	Tactics	Simplifier	0.031
+PM	a	veritas	-	Tactics	Other Core passes	0.005
+PM	a	veritas	-	Tactics	Code generation	0.028
+PM	a	veritas	-	Tactics	Other (driver)	0.000
+PM	a	veritas	-	Tags	Parse	0.000
+PM	a	veritas	-	Tags	Rename+typecheck	0.001
+PM	a	veritas	-	Tags	Desugar	0.000
+PM	a	veritas	-	Tags	Simplifier	0.005
+PM	a	veritas	-	Tags	Other Core passes	0.001
+PM	a	veritas	-	Tags	Code generation	0.008
+PM	a	veritas	-	Tags	Other (driver)	0.000
+PM	a	veritas	-	ThmTactics	Parse	0.003
+PM	a	veritas	-	ThmTactics	Rename+typecheck	0.017
+PM	a	veritas	-	ThmTactics	Desugar	0.006
+PM	a	veritas	-	ThmTactics	Simplifier	0.135
+PM	a	veritas	-	ThmTactics	Other Core passes	0.017
+PM	a	veritas	-	ThmTactics	Code generation	0.091
+PM	a	veritas	-	ThmTactics	Other (driver)	0.000
+PM	a	veritas	-	Token	Parse	0.001
+PM	a	veritas	-	Token	Rename+typecheck	0.002
+PM	a	veritas	-	Token	Desugar	0.001
+PM	a	veritas	-	Token	Simplifier	0.017
+PM	a	veritas	-	Token	Other Core passes	0.003
+PM	a	veritas	-	Token	Code generation	0.013
+PM	a	veritas	-	Token	Other (driver)	0.000
+PM	a	veritas	-	Tree	Parse	0.001
+PM	a	veritas	-	Tree	Rename+typecheck	0.005
+PM	a	veritas	-	Tree	Desugar	0.001
+PM	a	veritas	-	Tree	Simplifier	0.023
+PM	a	veritas	-	Tree	Other Core passes	0.005
+PM	a	veritas	-	Tree	Code generation	0.027
+PM	a	veritas	-	Tree	Other (driver)	0.000
+PM	a	veritas	-	Type_defs	Parse	0.000
+PM	a	veritas	-	Type_defs	Rename+typecheck	0.004
+PM	a	veritas	-	Type_defs	Desugar	0.000
+PM	a	veritas	-	Type_defs	Simplifier	0.007
+PM	a	veritas	-	Type_defs	Other Core passes	0.001
+PM	a	veritas	-	Type_defs	Code generation	0.007
+PM	a	veritas	-	Type_defs	Other (driver)	0.000
+PM	a	veritas	-	Unparse	Parse	0.001
+PM	a	veritas	-	Unparse	Rename+typecheck	0.009
+PM	a	veritas	-	Unparse	Desugar	0.003
+PM	a	veritas	-	Unparse	Simplifier	0.061
+PM	a	veritas	-	Unparse	Other Core passes	0.011
+PM	a	veritas	-	Unparse	Code generation	0.047
+PM	a	veritas	-	Unparse	Other (driver)	0.000
+PM	a	veritas	-	Vtslib	Parse	0.000
+PM	a	veritas	-	Vtslib	Rename+typecheck	0.002
+PM	a	veritas	-	Vtslib	Desugar	0.000
+PM	a	veritas	-	Vtslib	Simplifier	0.005
+PM	a	veritas	-	Vtslib	Other Core passes	0.002
+PM	a	veritas	-	Vtslib	Code generation	0.006
+PM	a	veritas	-	Vtslib	Other (driver)	0.000
+PM	a	veritas	-	X_interface	Parse	0.002
+PM	a	veritas	-	X_interface	Rename+typecheck	0.014
+PM	a	veritas	-	X_interface	Desugar	0.003
+PM	a	veritas	-	X_interface	Simplifier	0.108
+PM	a	veritas	-	X_interface	Other Core passes	0.011
+PM	a	veritas	-	X_interface	Code generation	0.068
+PM	a	veritas	-	X_interface	Other (driver)	0.000
+PM	a	veritas	-	non-module	Link	0.001
+PM	a	veritas	-	non-module	Other (driver)	0.020
+PL	a	veritas	Parser	Parse	0.050
+PL	a	veritas	Renamer/typechecker	Rename+typecheck	0.230
+PL	a	veritas	Desugar	Desugar	0.059
+PL	a	veritas	Simplifier	Simplifier	1.299
+PL	a	veritas	Specialise	Other Core passes	0.021
+PL	a	veritas	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	Other Core passes	0.043
+PL	a	veritas	Float inwards	Other Core passes	0.000
+PL	a	veritas	Called arity analysis	Other Core passes	0.000
+PL	a	veritas	Demand analysis (including Boxity)	Other Core passes	0.028
+PL	a	veritas	Constructed Product Result analysis	Other Core passes	0.010
+PL	a	veritas	Worker Wrapper binds	Other Core passes	0.004
+PL	a	veritas	Exitification transformation	Other Core passes	0.000
+PL	a	veritas	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	Other Core passes	0.035
+PL	a	veritas	Common sub-expression	Other Core passes	0.000
+PL	a	veritas	Demand analysis	Other Core passes	0.033
+PL	a	veritas	CoreTidy	Other Core passes	0.029
+PL	a	veritas	LatePlugins	Other Core passes	0.000
+PL	a	veritas	CorePrep	Code generation	0.041
+PL	a	veritas	CoreToStg	Code generation	0.086
+PL	a	veritas	CodeGen	Code generation	1.027
+PL	a	veritas	WriteIface	Other (driver)	0.004
+PL	a	veritas	systool:as	Code generation	0.007
+PL	a	veritas	initializing unit database	Other (driver)	0.000
+PL	a	veritas	Chasing dependencies	Other (driver)	0.019
+PL	a	veritas	systool:cc	Other (driver)	0.000
+PL	a	veritas	systool:linker	Link	0.001
+PN	a	veritas	systool:unlit	Parse	0.001
+PN	a	veritas	ConsistencyCheck	Rename+typecheck	0.000
+PN	a	veritas	systool:hs-cpp	Parse	0.000

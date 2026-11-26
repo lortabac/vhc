@@ -1,0 +1,288 @@
+I	b	b-aeson-generic	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-aeson-generic	hc_version	9.14.1
+I	b	b-aeson-generic	hc_opts	-O1
+I	b	b-aeson-generic	prog_hc_opts	
+I	b	b-aeson-generic	shape	cabal
+I	b	b-aeson-generic	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-aeson-generic	cabal_version	3.16.1.0
+I	b	b-aeson-generic	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-aeson-generic	rts_way	rts_v
+I	b	b-aeson-generic	build_runs	3
+I	b	b-aeson-generic	jobs	4
+I	b	b-aeson-generic	index_state	2026-11-04T00:00:00Z
+I	b	b-aeson-generic	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-aeson-generic	upstream	aeson-2.3.2.0
+I	b	b-aeson-generic	upstream_digest	a9e2c0ed483b908a83381385ba7b6cf06d25b58bd3f2dcba897175169f9c0f3a
+I	b	b-aeson-generic	build_affinity	0-3
+B	b	b-aeson-generic	31.810	31.750	650884	0.050	1.150	19.820	30.258	1.551	0.600
+BS	b	b-aeson-generic	1	31.81	30.89	0.87	636824	0.05	1.14	19.82	30.291	1.519	0.592
+BS	b	b-aeson-generic	2	31.72	30.77	0.89	650884	0.05	1.15	19.89	30.169	1.551	0.605
+BS	b	b-aeson-generic	3	31.81	30.87	0.88	657864	0.05	1.16	19.68	30.258	1.552	0.600
+I	b	b-aeson-generic	mode	norm
+I	b	b-aeson-generic	args	250
+I	b	b-aeson-generic	runs	5
+I	b	b-aeson-generic	run_prefix	
+I	b	b-aeson-generic	date	2026-11-26T05:45:10Z
+I	b	b-aeson-generic	git	3479ab1
+I	b	b-aeson-generic	host	x86_64, 1 cpus
+I	b	b-aeson-generic	cpus_all	24
+I	b	b-aeson-generic	run_affinity	0
+R	b	b-aeson-generic	norm	31.810	3.370	0.000	3.370	18504
+RS	b	b-aeson-generic	norm	0	3.09	0.000	18312
+RS	b	b-aeson-generic	norm	1	3.08	0.000	18612
+RS	b	b-aeson-generic	norm	2	3.24	0.000	18640
+RS	b	b-aeson-generic	norm	3	3.37	0.000	18504
+RS	b	b-aeson-generic	norm	4	3.38	0.000	18444
+RS	b	b-aeson-generic	norm	5	3.38	0.000	18308
+I	b	b-generic-aeson	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-generic-aeson	hc_version	9.14.1
+I	b	b-generic-aeson	hc_opts	-O1
+I	b	b-generic-aeson	prog_hc_opts	
+I	b	b-generic-aeson	shape	cabal
+I	b	b-generic-aeson	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-generic-aeson	cabal_version	3.16.1.0
+I	b	b-generic-aeson	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-generic-aeson	rts_way	rts_v
+I	b	b-generic-aeson	build_runs	3
+I	b	b-generic-aeson	jobs	4
+I	b	b-generic-aeson	index_state	2026-11-04T00:00:00Z
+I	b	b-generic-aeson	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-generic-aeson	upstream	telegram-bot-api-7.4.5
+I	b	b-generic-aeson	upstream_digest	6441f24f457f30fd2cce1297d0758e4405f40bc42684944a83c0fc4d5b9c7738
+I	b	b-generic-aeson	build_affinity	0-3
+B	b	b-generic-aeson	194.560	194.210	1043160	0.140	1.530	113.160	192.479	2.103	0.609
+BS	b	b-generic-aeson	1	194.56	183.90	10.31	1051532	0.14	1.53	113.82	192.420	2.140	0.608
+BS	b	b-generic-aeson	2	194.83	191.82	2.60	1043160	0.14	1.53	113.16	192.727	2.103	0.609
+BS	b	b-generic-aeson	3	194.56	191.54	2.64	1039936	0.14	1.53	112.33	192.479	2.081	0.609
+I	b	b-generic-aeson	mode	norm
+I	b	b-generic-aeson	args	12 2000
+I	b	b-generic-aeson	runs	5
+I	b	b-generic-aeson	run_prefix	
+I	b	b-generic-aeson	date	2026-11-26T05:45:25Z
+I	b	b-generic-aeson	git	3479ab1
+I	b	b-generic-aeson	host	x86_64, 1 cpus
+I	b	b-generic-aeson	cpus_all	24
+I	b	b-generic-aeson	run_affinity	0
+R	b	b-generic-aeson	norm	194.560	2.450	0.000	2.450	69772
+RS	b	b-generic-aeson	norm	0	2.45	0.000	71436
+RS	b	b-generic-aeson	norm	1	2.44	0.000	69772
+RS	b	b-generic-aeson	norm	2	2.45	0.000	69696
+RS	b	b-generic-aeson	norm	3	2.45	0.000	69840
+RS	b	b-generic-aeson	norm	4	2.45	0.000	69720
+RS	b	b-generic-aeson	norm	5	2.44	0.000	69772
+I	b	b-lens	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-lens	hc_version	9.14.1
+I	b	b-lens	hc_opts	-O1
+I	b	b-lens	prog_hc_opts	
+I	b	b-lens	shape	cabal
+I	b	b-lens	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-lens	cabal_version	3.16.1.0
+I	b	b-lens	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-lens	rts_way	rts_v
+I	b	b-lens	build_runs	3
+I	b	b-lens	jobs	4
+I	b	b-lens	index_state	2026-11-04T00:00:00Z
+I	b	b-lens	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-lens	upstream	diagrams-lib-1.6 diagrams-svg-1.5.1
+I	b	b-lens	upstream_digest	74a3215a698498b646cef94221b8431cffa6b0afb08dc352f99d8c2967f9a69d
+I	b	b-lens	build_affinity	0-3
+B	b	b-lens	19.860	19.850	620360	0.070	1.210	13.850	17.915	1.945	0.850
+BS	b	b-lens	1	19.85	18.29	1.56	620360	0.07	1.21	13.90	17.907	1.943	0.850
+BS	b	b-lens	2	19.91	18.34	1.56	621528	0.07	1.20	13.85	17.963	1.947	0.853
+BS	b	b-lens	3	19.86	18.34	1.51	619568	0.07	1.22	13.76	17.915	1.945	0.846
+I	b	b-lens	mode	norm
+I	b	b-lens	args	20 300
+I	b	b-lens	runs	5
+I	b	b-lens	run_prefix	
+I	b	b-lens	date	2026-11-26T05:45:52Z
+I	b	b-lens	git	3479ab1
+I	b	b-lens	host	x86_64, 1 cpus
+I	b	b-lens	cpus_all	24
+I	b	b-lens	run_affinity	0
+R	b	b-lens	norm	19.860	4.410	0.000	4.410	52692
+RS	b	b-lens	norm	0	4.50	0.000	52620
+RS	b	b-lens	norm	1	4.41	0.000	52440
+RS	b	b-lens	norm	2	4.38	0.000	52692
+RS	b	b-lens	norm	3	4.44	0.000	52792
+RS	b	b-lens	norm	4	4.37	0.000	52692
+RS	b	b-lens	norm	5	4.66	0.000	52836
+I	b	b-modules	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-modules	hc_version	9.14.1
+I	b	b-modules	hc_opts	-O1
+I	b	b-modules	prog_hc_opts	
+I	b	b-modules	shape	cabal
+I	b	b-modules	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-modules	cabal_version	3.16.1.0
+I	b	b-modules	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-modules	rts_way	rts_v
+I	b	b-modules	build_runs	3
+I	b	b-modules	jobs	4
+I	b	b-modules	index_state	2026-11-04T00:00:00Z
+I	b	b-modules	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-modules	upstream	Cabal-syntax-3.16.1.0 Cabal-3.16.1.0 HUnit-1.6.2.0 JuicyPixels-3.3.9 OneTuple-0.4.3 QuickCheck-2.18.0.0 StateVar-1.2.2 active-0.2.1.1 adjunctions-4.4.4 aeson-2.3.2.0 aeson-pretty-0.8.11 alex-3.5.4.2 ansi-terminal-1.1.5 ansi-terminal-types-1.1.3 appar-0.1.8 asn1-encoding-0.9.6 asn1-parse-0.9.5 asn1-types-0.3.4 assoc-1.1.1 async-2.2.6 attoparsec-0.14.4 attoparsec-aeson-2.2.2.0 auto-update-0.2.8 base-compat-0.15.0 base-orphans-0.9.4 base16-1.0 base64-2.1 base64-bytestring-1.2.1.0 basement-0.0.16 bifunctors-5.6.3 binary-orphans-1.0.6 blaze-builder-0.4.4.1 blaze-html-0.9.2.0 blaze-markup-0.8.3.0 boring-0.2.2.1 bsb-http-chunked-0.0.0.4 byteorder-1.0.4 bytes-0.17.5 call-stack-0.4.0 case-insensitive-1.2.1.0 cereal-0.5.8.3 character-ps-0.1 cmdargs-0.10.22 colour-2.3.7 comonad-5.0.10 constraints-0.14.4 contravariant-1.5.6 cookie-0.5.1 cryptohash-md5-0.11.101.0 crypton-1.0.6 crypton-2.2.6 crypton-asn1-encoding-0.10.0 crypton-asn1-parse-0.10.0 crypton-asn1-types-0.4.1 crypton-connection-0.4.5 crypton-pem-0.3.0 crypton-socks-0.6.2 crypton-x509-1.10.1 crypton-x509-1.7.7 crypton-x509-store-1.6.14 crypton-x509-system-1.6.8 crypton-x509-validation-1.6.14 data-default-0.8.0.2 data-default-class-0.2.0.0 data-fix-0.3.4 dec-0.0.6 diagrams-core-1.5.1.2 diagrams-lib-1.6 diagrams-solve-0.3 diagrams-svg-1.5.1 distributive-0.6.3 dlist-1.0 dual-tree-0.2.3.4 easy-file-0.2.6 fast-logger-3.2.9 file-embed-0.0.16.0 filepath-1.5.4.0 fingertree-0.1.6.3 free-5.2 generics-sop-0.5.1.4 groups-0.5.3 hashable-1.5.1.0 hourglass-0.2.12 hsc2hs-0.68.10 http-api-data-0.7 http-client-0.7.19 http-client-tls-0.3.6.4 http-date-0.0.12 http-media-0.8.1.1 http-semantics-0.4.2 http-types-0.12.6 http2-5.4.12 indexed-traversable-0.1.5 indexed-traversable-instances-0.1.2.1 integer-conversion-0.1.1 integer-logarithms-1.0.5 intervals-0.9.3 invariant-0.6.5 iproute-1.7.15 kan-extensions-5.2.8 lens-5.3.6 linear-1.23.3 memory-0.18.0 mime-types-0.1.2.2 mmorph-1.2.2 monad-control-1.0.3.1 monoid-extras-0.7.0.2 mtl-2.3.1 network-3.2.11.0 network-byte-order-0.1.9 network-control-0.1.7 network-uri-2.6.4.2 old-locale-1.0.0.7 optparse-applicative-0.19.0.0 parallel-3.3.0.0 parsec-3.1.18.0 pem-0.2.4 prettyprinter-1.7.2 prettyprinter-ansi-terminal-1.1.4 primitive-0.9.1.0 process-1.6.26.1 profunctors-5.6.3 psqueues-0.2.8.3 ram-0.22.1 random-1.3.1 recv-0.1.3 reflection-2.1.9 resourcet-1.3.0 safe-0.3.21 scientific-0.3.10.0 semialign-1.4 semigroupoids-6.0.2 servant-0.20.3.0 servant-client-0.20.3.0 servant-client-core-0.20.3.0 servant-docs-0.13.1 servant-foreign-0.16.1 servant-multipart-0.13.0 servant-multipart-api-0.13.0 servant-multipart-client-0.13.0 servant-server-0.20.3.0 simple-sendfile-0.2.32 singleton-bool-0.1.8 some-1.1 sop-core-0.5.0.2 split-0.2.5.1 splitmix-0.1.3.2 streaming-commons-0.2.3.1 strict-0.5.1 string-conversions-0.4.0.1 svg-builder-0.1.1 tagged-0.8.11 tasty-1.5.5 telegram-bot-api-7.4.5 terminal-size-0.3.4 text-2.1.3 text-iso8601-0.1.1.2 text-short-0.1.6.1 th-abstraction-0.7.2.0 th-compat-0.1.7 these-1.2.1 time-compat-1.9.9 time-hourglass-0.3.0 time-manager-0.5.2 tls-1.9.0 transformers-base-0.4.6.1 transformers-compat-0.7.2 transformers-compat-0.8 universe-base-1.1.4 unix-2.8.8.0 unix-compat-0.7.4.1 unix-time-0.5.1 unliftio-core-0.2.1.0 unordered-containers-0.2.21 utf8-string-1.0.2 uuid-types-1.0.6.1 vault-0.3.2.0 vector-0.13.2.0 vector-stream-0.1.0.1 wai-3.2.5 wai-app-static-3.2.1 wai-extra-3.1.18 wai-logger-2.5.1 warp-3.4.20 witherable-0.5 word8-0.1.4 zlib-0.7.1.1
+I	b	b-modules	upstream_digest	9e9bf62f9fa43c7b9c0a023ced087924df6b3773d9c3a7b4ddfe7e9df54c25bc
+I	b	b-modules	build_affinity	0-3
+B	b	b-modules	81.570	81.380	782544	0.050	1.070	54.160	79.701	1.847	0.861
+BS	b	b-modules	1	81.50	79.16	2.14	779712	0.05	1.07	54.10	79.653	1.847	0.862
+BS	b	b-modules	2	81.76	79.39	2.18	797480	0.05	1.08	54.22	79.924	1.836	0.861
+BS	b	b-modules	3	81.57	79.22	2.16	782544	0.05	1.06	54.16	79.701	1.869	0.860
+I	b	b-modules	mode	norm
+I	b	b-modules	args	6
+I	b	b-modules	runs	5
+I	b	b-modules	run_prefix	
+I	b	b-modules	date	2026-11-26T05:46:17Z
+I	b	b-modules	git	3479ab1
+I	b	b-modules	host	x86_64, 1 cpus
+I	b	b-modules	cpus_all	24
+I	b	b-modules	run_affinity	0
+R	b	b-modules	norm	81.570	4.050	0.000	4.050	28844
+RS	b	b-modules	norm	0	4.09	0.000	28876
+RS	b	b-modules	norm	1	4.07	0.000	28844
+RS	b	b-modules	norm	2	4.05	0.000	28940
+RS	b	b-modules	norm	3	4.04	0.000	28744
+RS	b	b-modules	norm	4	4.05	0.000	28948
+RS	b	b-modules	norm	5	4.03	0.000	28816
+I	b	b-monomorphic	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-monomorphic	hc_version	9.14.1
+I	b	b-monomorphic	hc_opts	-O1
+I	b	b-monomorphic	prog_hc_opts	
+I	b	b-monomorphic	shape	cabal
+I	b	b-monomorphic	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-monomorphic	cabal_version	3.16.1.0
+I	b	b-monomorphic	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-monomorphic	rts_way	rts_v
+I	b	b-monomorphic	build_runs	3
+I	b	b-monomorphic	jobs	4
+I	b	b-monomorphic	index_state	2026-11-04T00:00:00Z
+I	b	b-monomorphic	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-monomorphic	upstream	ychr@7670ffa28ecbb7c9c16e6d8edd84c260fb219200
+I	b	b-monomorphic	upstream_digest	d282db2e6506d9b13d2063451d35f98fe7123992f70f5f3aa755e64b1e60c5f9
+I	b	b-monomorphic	build_affinity	0-3
+B	b	b-monomorphic	34.050	33.980	501688	0.040	1.120	24.480	32.521	1.515	0.605
+BS	b	b-monomorphic	1	34.05	32.94	1.04	501688	0.04	1.11	24.41	32.535	1.515	0.598
+BS	b	b-monomorphic	2	33.76	32.66	1.05	482156	0.04	1.12	24.59	32.252	1.508	0.605
+BS	b	b-monomorphic	3	34.06	32.97	1.02	505076	0.04	1.12	24.48	32.521	1.539	0.605
+I	b	b-monomorphic	mode	norm
+I	b	b-monomorphic	args	1 5
+I	b	b-monomorphic	runs	5
+I	b	b-monomorphic	run_prefix	
+I	b	b-monomorphic	date	2026-11-26T05:46:47Z
+I	b	b-monomorphic	git	3479ab1
+I	b	b-monomorphic	host	x86_64, 1 cpus
+I	b	b-monomorphic	cpus_all	24
+I	b	b-monomorphic	run_affinity	0
+R	b	b-monomorphic	norm	34.050	5.120	0.000	5.120	160952
+RS	b	b-monomorphic	norm	0	5.13	0.000	160924
+RS	b	b-monomorphic	norm	1	5.12	0.000	160964
+RS	b	b-monomorphic	norm	2	5.12	0.000	160840
+RS	b	b-monomorphic	norm	3	5.13	0.000	160788
+RS	b	b-monomorphic	norm	4	5.13	0.000	160952
+RS	b	b-monomorphic	norm	5	5.11	0.000	161008
+I	b	b-mtl	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-mtl	hc_version	9.14.1
+I	b	b-mtl	hc_opts	-O1
+I	b	b-mtl	prog_hc_opts	
+I	b	b-mtl	shape	cabal
+I	b	b-mtl	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-mtl	cabal_version	3.16.1.0
+I	b	b-mtl	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-mtl	rts_way	rts_v
+I	b	b-mtl	build_runs	3
+I	b	b-mtl	jobs	4
+I	b	b-mtl	index_state	2026-11-04T00:00:00Z
+I	b	b-mtl	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-mtl	upstream	megaparsec-9.7.1
+I	b	b-mtl	upstream_digest	b344d4386fee78de28a940b166726678f3295dc775442c3c6348eba85df58bf8
+I	b	b-mtl	build_affinity	0-3
+B	b	b-mtl	13.870	13.880	371612	0.030	1.090	12.330	12.204	1.690	0.844
+BS	b	b-mtl	1	13.87	12.85	1.03	371612	0.03	1.09	12.33	12.211	1.659	0.844
+BS	b	b-mtl	2	13.82	12.75	1.08	373800	0.03	1.10	12.38	12.130	1.690	0.849
+BS	b	b-mtl	3	13.90	12.89	1.01	371524	0.03	1.09	12.32	12.204	1.696	0.843
+I	b	b-mtl	mode	norm
+I	b	b-mtl	args	200 6
+I	b	b-mtl	runs	5
+I	b	b-mtl	run_prefix	
+I	b	b-mtl	date	2026-11-26T05:47:12Z
+I	b	b-mtl	git	3479ab1
+I	b	b-mtl	host	x86_64, 1 cpus
+I	b	b-mtl	cpus_all	24
+I	b	b-mtl	run_affinity	0
+R	b	b-mtl	norm	13.870	4.150	0.000	4.150	15492
+RS	b	b-mtl	norm	0	4.17	0.000	15252
+RS	b	b-mtl	norm	1	4.16	0.000	15380
+RS	b	b-mtl	norm	2	4.16	0.000	15136
+RS	b	b-mtl	norm	3	4.15	0.000	15492
+RS	b	b-mtl	norm	4	4.15	0.000	15512
+RS	b	b-mtl	norm	5	4.14	0.000	15568
+I	b	b-servant	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-servant	hc_version	9.14.1
+I	b	b-servant	hc_opts	-O1
+I	b	b-servant	prog_hc_opts	
+I	b	b-servant	shape	cabal
+I	b	b-servant	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-servant	cabal_version	3.16.1.0
+I	b	b-servant	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-servant	rts_way	rts_v
+I	b	b-servant	build_runs	3
+I	b	b-servant	jobs	4
+I	b	b-servant	index_state	2026-11-04T00:00:00Z
+I	b	b-servant	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-servant	upstream	servant-server-0.20.3.0
+I	b	b-servant	upstream_digest	a561f421d2150e51dc737a47698b60b4bece322b6f4b81fc1c470b89f23de6d1
+I	b	b-servant	build_affinity	0-3
+B	b	b-servant	8.790	8.840	374068	0.110	1.470	8.380	6.555	2.235	0.841
+BS	b	b-servant	1	8.79	7.64	1.20	374068	0.12	1.46	8.46	6.555	2.235	0.841
+BS	b	b-servant	2	8.76	7.67	1.15	374140	0.11	1.49	8.36	6.543	2.217	0.839
+BS	b	b-servant	3	8.83	7.70	1.19	373644	0.11	1.47	8.38	6.595	2.235	0.844
+I	b	b-servant	mode	norm
+I	b	b-servant	args	60 10000
+I	b	b-servant	runs	5
+I	b	b-servant	run_prefix	
+I	b	b-servant	date	2026-11-26T05:47:28Z
+I	b	b-servant	git	3479ab1
+I	b	b-servant	host	x86_64, 1 cpus
+I	b	b-servant	cpus_all	24
+I	b	b-servant	run_affinity	0
+R	b	b-servant	norm	8.790	2.620	0.000	2.620	23168
+RS	b	b-servant	norm	0	2.63	0.000	23120
+RS	b	b-servant	norm	1	2.64	0.000	23244
+RS	b	b-servant	norm	2	2.62	0.000	23168
+RS	b	b-servant	norm	3	2.62	0.000	23268
+RS	b	b-servant	norm	4	2.63	0.000	23144
+RS	b	b-servant	norm	5	2.62	0.000	23136
+I	b	b-vector	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-vector	hc_version	9.14.1
+I	b	b-vector	hc_opts	-O1
+I	b	b-vector	prog_hc_opts	
+I	b	b-vector	shape	cabal
+I	b	b-vector	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-vector	cabal_version	3.16.1.0
+I	b	b-vector	hc_pkg	/home/lorenzo/.ghcup/ghc/9.14.1/bin/ghc-pkg-9.14.1
+I	b	b-vector	rts_way	rts_v
+I	b	b-vector	build_runs	3
+I	b	b-vector	jobs	4
+I	b	b-vector	index_state	2026-11-04T00:00:00Z
+I	b	b-vector	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-vector	upstream	vector-0.13.2.0
+I	b	b-vector	upstream_digest	8fb3327d22bedd8b9ebf0b909b26689fc60e3351e0667f69b1d7688c1cd9c962
+I	b	b-vector	build_affinity	0-3
+B	b	b-vector	6.080	6.080	273976	0.030	1.110	4.820	4.620	1.461	0.597
+BS	b	b-vector	1	6.08	5.38	0.70	275660	0.03	1.10	4.80	4.626	1.454	0.597
+BS	b	b-vector	2	6.08	5.34	0.74	265912	0.03	1.11	4.82	4.619	1.461	0.599
+BS	b	b-vector	3	6.09	5.38	0.72	273976	0.03	1.11	4.90	4.620	1.470	0.596
+I	b	b-vector	mode	norm
+I	b	b-vector	args	1000000 4
+I	b	b-vector	runs	5
+I	b	b-vector	run_prefix	
+I	b	b-vector	date	2026-11-26T05:47:51Z
+I	b	b-vector	git	3479ab1
+I	b	b-vector	host	x86_64, 1 cpus
+I	b	b-vector	cpus_all	24
+I	b	b-vector	run_affinity	0
+R	b	b-vector	norm	6.080	3.770	0.000	3.770	305772
+RS	b	b-vector	norm	0	3.85	0.000	305708
+RS	b	b-vector	norm	1	3.74	0.000	305684
+RS	b	b-vector	norm	2	3.81	0.000	305992
+RS	b	b-vector	norm	3	3.77	0.000	305684
+RS	b	b-vector	norm	4	3.80	0.000	305772
+RS	b	b-vector	norm	5	3.77	0.000	305920

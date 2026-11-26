@@ -1,0 +1,690 @@
+I	b	b-aeson-generic	hc	/home/lorenzo/.ghcup/bin/ghc
+I	b	b-aeson-generic	hc_version	9.14.1
+I	b	b-aeson-generic	hc_opts	-O1
+I	b	b-aeson-generic	prog_hc_opts	
+I	b	b-aeson-generic	shape	cabal
+I	b	b-aeson-generic	cabal	/home/lorenzo/.ghcup/bin/cabal
+I	b	b-aeson-generic	cabal_version	3.16.1.0
+I	b	b-aeson-generic	rts_way	-
+I	b	b-aeson-generic	build_runs	3
+I	b	b-aeson-generic	jobs	-
+I	b	b-aeson-generic	index_state	2026-11-04T00:00:00Z
+I	b	b-aeson-generic	freeze_index_state	2026-11-03T23:49:00Z
+I	b	b-aeson-generic	upstream	aeson-2.3.2.0
+I	b	b-aeson-generic	upstream_digest	a9e2c0ed483b908a83381385ba7b6cf06d25b58bd3f2dcba897175169f9c0f3a
+I	b	b-aeson-generic	build_affinity	0-3
+I	b	b-aeson-generic	step0	yes
+I	b	b-aeson-generic	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	b	b-aeson-generic	date	2026-11-26T06:41:14Z
+I	b	b-aeson-generic	git	3479ab1
+I	b	b-aeson-generic	host	x86_64, 4 cpus
+I	b	b-aeson-generic	cpus_all	24
+TB	b	b-aeson-generic	1	31.52	30.59	0.88	636412
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	initializing unit database	5647880	1.468
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	Chasing dependencies	512208	13.181
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	148664	0.331
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	123032	0.167
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:linker	2992664	1.493
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Parser	4422016	1.180
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	ConsistencyCheck	17116144	13.456
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Renamer/typechecker	185598760	208.313
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Desugar	6200160	2.337
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50369344	37.302
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Specialise	10603264	4.456
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7388904	2.886
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	47508216	29.802
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	62944440	28.679
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50176096	22.754
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.006
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	40022560	15.663
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis (including Boxity)	8014616	3.459
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Constructed Product Result analysis	1607552	0.476
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Worker Wrapper binds	738736	0.191
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	37767368	15.730
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Exitification transformation	5096	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7469928	2.409
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Common sub-expression	5224	0.005
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.002
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	27651352	12.764
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis	8283568	3.075
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreTidy	2377032	1.008
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CorePrep	1668352	0.620
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreToStg	6050936	3.770
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CodeGen	73688912	30.138
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	WriteIface	1196744	0.215
+TL	b	b-aeson-generic	1	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	systool:as	88328	0.251
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	non-module	initializing unit database	5541304	1.443
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	non-module	Chasing dependencies	586608	13.921
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Parser	792408	0.466
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	ConsistencyCheck	45736	0.020
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Renamer/typechecker	193569792	185.017
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Desugar	4243728	1.680
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	89598144	53.865
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Specialise	37829080	17.099
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	25320072	10.194
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	814063080	496.108
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	847876832	439.163
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	722765888	430.820
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	577877288	298.015
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis (including Boxity)	40750728	30.566
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Constructed Product Result analysis	7648264	8.122
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Worker Wrapper binds	2912984	1.450
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	710142856	420.563
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	57751864	30.510
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Common sub-expression	5224	0.009
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	408128256	237.130
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis	43440888	34.572
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreTidy	13245248	10.483
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	LatePlugins	784	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CorePrep	7318056	3.965
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreToStg	22727000	11.810
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CodeGen	371594672	189.117
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	WriteIface	1169536	3.384
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	systool:as	86432	0.328
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Parser	3413336	0.827
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	ConsistencyCheck	51648	0.031
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Renamer/typechecker	204828416	68.474
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Desugar	17325760	25.370
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	981712656	556.073
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Specialise	256585560	87.838
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	154985008	124.961
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4129786624	2204.902
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4128583048	2129.865
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3512509856	2003.221
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.008
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2851749408	1511.915
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis (including Boxity)	198716920	206.174
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Constructed Product Result analysis	30638728	42.212
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Worker Wrapper binds	14035248	9.241
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2519097928	1435.418
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	279003344	190.273
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3670956472	2094.838
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis	190301112	148.753
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreTidy	52945584	34.712
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	LatePlugins	784	0.004
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CorePrep	20315568	21.315
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreToStg	62018992	62.298
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CodeGen	911107736	356.241
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	WriteIface	1169488	0.243
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	systool:as	82776	0.273
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Parser	626400	0.346
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	ConsistencyCheck	45736	0.048
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Renamer/typechecker	3301112	2.243
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Desugar	2023672	1.071
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1199456	0.674
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Specialise	112520	0.059
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	231312	0.127
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	880200	0.311
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1009544	0.314
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	443696	0.114
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.002
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Called arity analysis	5152	0.002
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	698008	0.245
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis (including Boxity)	192920	0.120
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Constructed Product Result analysis	79984	0.049
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Worker Wrapper binds	96000	0.061
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1966696	0.699
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Exitification transformation	5096	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	360216	0.136
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Common sub-expression	5224	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.001
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	2036888	0.633
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis	210560	0.102
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreTidy	269656	0.146
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	LatePlugins	784	0.001
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CorePrep	162680	0.082
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreToStg	481848	0.233
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CodeGen	7965352	3.722
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	WriteIface	1169504	0.102
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	systool:as	82848	0.226
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Parser	1770408	0.532
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	ConsistencyCheck	50568	0.068
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Renamer/typechecker	81587864	32.600
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Desugar	7284104	3.840
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	362424000	230.244
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Specialise	62969464	23.650
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	57959240	34.917
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1405332576	712.372
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1454443432	752.458
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1245557424	629.135
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1006144832	545.349
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis (including Boxity)	72402360	44.752
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Constructed Product Result analysis	11625424	14.669
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Worker Wrapper binds	4835400	2.309
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	891426048	497.303
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	97567976	48.680
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Common sub-expression	5224	0.011
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1266161152	710.354
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis	68372848	50.590
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreTidy	20612160	9.907
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	LatePlugins	784	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CorePrep	8285992	2.841
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreToStg	26977328	10.648
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CodeGen	389661224	157.317
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	WriteIface	1169488	0.204
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	systool:as	82768	0.264
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Parser	2159576	0.700
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	ConsistencyCheck	50472	0.041
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Renamer/typechecker	93379064	30.989
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Desugar	8444448	2.804
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	474534256	236.276
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Specialise	96421240	38.397
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	76590808	44.534
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1872751048	970.519
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1960428112	1023.962
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1688280376	920.581
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1365074120	741.142
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis (including Boxity)	94353944	63.228
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Constructed Product Result analysis	15714008	14.225
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Worker Wrapper binds	7410128	4.170
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	804176136	471.291
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Exitification transformation	5096	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	133797904	99.618
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Common sub-expression	5224	0.009
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.002
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1728771240	971.995
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis	92148664	72.551
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreTidy	25696928	17.967
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	LatePlugins	784	0.004
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CorePrep	11160904	10.335
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreToStg	34270760	22.554
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CodeGen	514894912	257.520
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	WriteIface	1169504	0.212
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	systool:as	82840	0.306
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Parser	1401680	0.799
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	ConsistencyCheck	50472	0.067
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Renamer/typechecker	40679960	16.702
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Desugar	4191944	1.237
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	109897744	48.355
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Specialise	13957456	3.966
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	17549664	6.469
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	213680280	96.520
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	220750248	99.901
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	181746032	92.900
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	140114744	63.675
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis (including Boxity)	15695384	8.007
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Constructed Product Result analysis	3524632	1.745
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Worker Wrapper binds	1629584	0.745
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	175963104	86.771
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22144968	8.395
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Common sub-expression	5224	0.009
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	139460464	75.782
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis	13866272	6.599
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreTidy	9146624	3.731
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	LatePlugins	784	0.003
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CorePrep	5592768	1.969
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreToStg	18205104	6.541
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CodeGen	270664504	116.422
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	WriteIface	1169488	0.178
+TL	b	b-aeson-generic	1	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	systool:as	82768	0.257
+TT	b	b-aeson-generic	1	as	7	0.143	0.125	0.012
+TT	b	b-aeson-generic	1	link-cc	2	0.031	0.022	0.008
+TT	b	b-aeson-generic	1	ld	1	0.768	0.596	0.169
+TT	b	b-aeson-generic	1	ar	1	0.012	0.006	0.005
+TT	b	b-aeson-generic	1	other	10	0.052	0.029	0.019
+TB	b	b-aeson-generic	2	31.71	30.79	0.88	636888
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	initializing unit database	5647880	1.472
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	Chasing dependencies	512208	14.202
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	148664	0.289
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	123032	0.160
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:linker	2992664	1.445
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Parser	4422016	1.289
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	ConsistencyCheck	17116144	8.656
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Renamer/typechecker	185598064	208.333
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Desugar	6200160	2.451
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50369344	37.763
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Specialise	10603264	4.434
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7388904	3.179
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	47508216	31.072
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	62944440	27.139
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50176096	23.071
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	40022560	16.471
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis (including Boxity)	8014616	3.446
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Constructed Product Result analysis	1607552	0.502
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Worker Wrapper binds	738736	0.203
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	37767368	16.534
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7469928	2.307
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Common sub-expression	5224	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	27651352	13.393
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis	8283568	3.127
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreTidy	2377032	1.002
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	LatePlugins	784	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CorePrep	1668352	0.625
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreToStg	6050936	3.787
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CodeGen	73688912	30.422
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	WriteIface	1196744	0.164
+TL	b	b-aeson-generic	2	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	systool:as	88328	0.236
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	non-module	initializing unit database	5541304	1.460
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	non-module	Chasing dependencies	586608	14.209
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Parser	792408	0.461
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	ConsistencyCheck	45736	0.022
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Renamer/typechecker	193571576	192.054
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Desugar	4243728	1.854
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	89598144	55.333
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Specialise	37829080	18.416
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	25320072	9.866
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	814063080	503.143
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	847876832	440.166
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	722765888	451.906
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	577877288	298.445
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis (including Boxity)	40750728	29.532
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Constructed Product Result analysis	7648264	8.529
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Worker Wrapper binds	2912984	1.514
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	710142856	422.559
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	57751864	30.948
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	408128256	238.248
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis	43440888	34.225
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreTidy	13245248	10.677
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	LatePlugins	784	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CorePrep	7318056	4.121
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreToStg	22727000	12.427
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CodeGen	371594672	188.748
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	WriteIface	1169536	3.424
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	systool:as	86432	0.332
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Parser	3413336	0.997
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	ConsistencyCheck	51648	0.032
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Renamer/typechecker	204828296	68.060
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Desugar	17325760	27.611
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	981712656	556.126
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Specialise	256585560	90.514
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	154985008	124.382
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4129786624	2242.198
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4128583048	2147.460
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3512509856	2016.727
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.009
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2851749408	1488.871
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis (including Boxity)	198716920	205.822
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Constructed Product Result analysis	30638728	40.856
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Worker Wrapper binds	14035248	8.471
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2519097928	1423.639
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	279003344	190.124
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3670956472	2098.548
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis	190301112	147.909
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreTidy	52945584	34.332
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	LatePlugins	784	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CorePrep	20315568	22.047
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreToStg	62018992	63.642
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CodeGen	911107736	356.090
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	WriteIface	1169488	0.231
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	systool:as	82776	0.319
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Parser	626400	0.433
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	ConsistencyCheck	45736	0.022
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Renamer/typechecker	3301008	1.824
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Desugar	2023672	1.120
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1199456	0.713
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Specialise	112520	0.060
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	231312	0.128
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	880200	0.313
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1009544	0.318
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	443696	0.115
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Called arity analysis	5152	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	698008	0.249
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis (including Boxity)	192920	0.114
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Constructed Product Result analysis	79984	0.049
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Worker Wrapper binds	96000	0.051
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1966696	0.713
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Exitification transformation	5096	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	360216	0.135
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Common sub-expression	5224	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	2036888	0.638
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis	210560	0.103
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreTidy	269656	0.139
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	LatePlugins	784	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CorePrep	162680	0.083
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreToStg	481848	0.240
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CodeGen	7965352	3.690
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	WriteIface	1169504	0.104
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	systool:as	82848	0.218
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Parser	1770408	0.600
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	ConsistencyCheck	50568	0.054
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Renamer/typechecker	81587864	30.167
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Desugar	7284104	3.595
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	362424000	228.481
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Specialise	62969464	23.774
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	57959240	37.096
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1405332576	710.353
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1454443432	750.780
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1245557424	626.592
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.007
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1006144832	539.219
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis (including Boxity)	72402360	44.990
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Constructed Product Result analysis	11625424	14.144
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Worker Wrapper binds	4835400	2.518
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	891426048	499.284
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	97567976	47.709
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Common sub-expression	5224	0.009
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1266161152	696.506
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis	68372848	47.063
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreTidy	20612160	11.958
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	LatePlugins	784	0.004
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CorePrep	8285992	2.930
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreToStg	26977328	25.644
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CodeGen	389661224	144.266
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	WriteIface	1169488	0.208
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	systool:as	82768	0.240
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Parser	2159576	0.944
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	ConsistencyCheck	50472	0.040
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Renamer/typechecker	93379064	29.833
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Desugar	8444448	3.005
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	474534256	240.226
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Specialise	96421240	32.705
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	76590808	58.559
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1872751048	978.364
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1960428112	1062.334
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1688280376	943.930
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1365074120	749.983
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis (including Boxity)	94353944	71.128
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Constructed Product Result analysis	15714008	10.189
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Worker Wrapper binds	7410128	4.672
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	804176136	502.929
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	133797904	90.469
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Common sub-expression	5224	0.011
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1728771240	974.284
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis	92148664	65.724
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreTidy	25696928	31.538
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	LatePlugins	784	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CorePrep	11160904	3.945
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreToStg	34237992	16.313
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CodeGen	514894912	218.693
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	WriteIface	1169504	0.272
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	systool:as	82840	0.272
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Parser	1401680	0.464
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	ConsistencyCheck	50472	0.052
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Renamer/typechecker	40679960	16.789
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Desugar	4191944	1.469
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	109897744	49.518
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Specialise	13957456	4.076
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	17549664	6.650
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	213680280	97.630
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	220750248	103.676
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	181746032	94.617
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.007
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	140114744	69.343
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis (including Boxity)	15695384	11.753
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Constructed Product Result analysis	3524632	1.352
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Worker Wrapper binds	1629584	0.702
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	175963104	88.154
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Exitification transformation	5096	0.009
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22144968	7.715
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Common sub-expression	5224	0.009
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.003
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	139460464	69.818
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis	13866272	13.042
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreTidy	9146624	3.751
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	LatePlugins	784	0.002
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CorePrep	5592768	2.049
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreToStg	18205104	7.763
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CodeGen	270664504	118.481
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	WriteIface	1169488	0.137
+TL	b	b-aeson-generic	2	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	systool:as	82768	0.230
+TT	b	b-aeson-generic	2	as	7	0.146	0.124	0.017
+TT	b	b-aeson-generic	2	link-cc	2	0.032	0.022	0.008
+TT	b	b-aeson-generic	2	ld	1	0.788	0.622	0.163
+TT	b	b-aeson-generic	2	ar	1	0.010	0.002	0.007
+TT	b	b-aeson-generic	2	other	10	0.056	0.030	0.022
+TB	b	b-aeson-generic	3	31.99	31.10	0.87	642048
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	initializing unit database	5647880	1.492
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	Chasing dependencies	512208	14.307
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	148664	0.357
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:cc	123032	0.182
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	non-module	systool:linker	2992664	1.541
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Parser	4422016	1.237
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	ConsistencyCheck	17116144	10.210
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Renamer/typechecker	185600016	203.595
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Desugar	6200160	2.366
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50369344	37.458
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Specialise	10603264	4.390
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	7388904	2.842
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	47508216	31.110
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	62944440	29.168
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	50176096	23.193
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	40022560	15.935
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis (including Boxity)	8014616	3.355
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Constructed Product Result analysis	1607552	0.497
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Worker Wrapper binds	738736	0.206
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	37767368	15.780
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Exitification transformation	5096	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	7469928	2.267
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Common sub-expression	5224	0.005
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Float inwards	5104	0.002
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Simplifier	27651352	12.356
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	Demand analysis	8283568	3.057
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreTidy	2377032	0.981
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	LatePlugins	784	0.002
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CorePrep	1668352	0.627
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CoreToStg	6050936	4.011
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	CodeGen	73688912	29.546
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	WriteIface	1196744	0.175
+TL	b	b-aeson-generic	3	b-aeson-generic-0.1/x/b-aeson-generic/build/b-aeson-generic/b-aeson-generic-tmp	workload/Main	systool:as	88328	0.265
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	non-module	initializing unit database	5541304	1.462
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	non-module	Chasing dependencies	586608	14.248
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Parser	792408	0.468
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	ConsistencyCheck	45736	0.022
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Renamer/typechecker	193569832	198.005
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Desugar	4243728	1.551
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	89598144	52.736
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Specialise	37829080	15.327
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	25320072	20.320
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	814063080	500.319
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	847876832	461.044
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	722765888	445.890
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	577877288	306.392
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis (including Boxity)	40750728	30.690
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Constructed Product Result analysis	7648264	8.173
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Worker Wrapper binds	2912984	1.500
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	710142856	446.481
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Exitification transformation	5096	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	57751864	34.154
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Float inwards	5104	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Simplifier	408128256	229.920
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	Demand analysis	43440888	31.382
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreTidy	13245248	11.072
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	LatePlugins	784	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CorePrep	7318056	3.377
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CoreToStg	22727000	14.194
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	CodeGen	371594672	195.680
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	WriteIface	1169536	3.229
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Geometry	systool:as	86432	0.313
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Parser	3413336	0.782
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	ConsistencyCheck	51648	0.040
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Renamer/typechecker	204830160	89.344
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Desugar	17325760	8.910
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	981712656	579.750
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Specialise	256585560	91.835
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	154985008	124.529
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4129786624	2244.060
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	4128583048	2164.585
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3512509856	2009.243
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2851749408	1531.905
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis (including Boxity)	198716920	218.407
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Constructed Product Result analysis	30638728	23.529
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Worker Wrapper binds	14035248	9.199
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	2519097928	1436.372
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Exitification transformation	5096	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	279003344	180.426
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Float inwards	5104	0.002
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Simplifier	3670956472	2148.377
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	Demand analysis	190301112	150.335
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreTidy	52945584	40.019
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	LatePlugins	784	0.004
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CorePrep	20315568	27.505
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CoreToStg	62018992	51.578
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	CodeGen	911107736	359.323
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	WriteIface	1169488	0.209
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/GitHub	systool:as	82776	0.539
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Parser	626400	0.398
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	ConsistencyCheck	45736	0.028
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Renamer/typechecker	3301008	1.926
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Desugar	2023672	1.204
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1199456	0.668
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Specialise	112520	0.061
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	231312	0.130
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	880200	0.329
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1009544	0.319
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	443696	0.117
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	698008	0.249
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis (including Boxity)	192920	0.116
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Constructed Product Result analysis	79984	0.051
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Worker Wrapper binds	96000	0.051
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	1966696	0.729
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Exitification transformation	5096	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	360216	0.137
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Common sub-expression	5224	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Float inwards	5104	0.001
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Simplifier	2036888	0.640
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	Demand analysis	210560	0.102
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreTidy	269656	0.152
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	LatePlugins	784	0.001
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CorePrep	162680	0.084
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CoreToStg	481848	0.242
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	CodeGen	7965352	3.779
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	WriteIface	1169504	0.114
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Options	systool:as	82848	0.195
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Parser	1770408	0.570
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	ConsistencyCheck	50568	0.045
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Renamer/typechecker	81589632	29.615
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Desugar	7284104	10.169
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	362424000	175.984
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Specialise	62969464	74.327
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	57959240	28.878
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1405332576	722.827
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1454443432	758.738
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1245557424	630.036
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.008
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1006144832	540.600
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis (including Boxity)	72402360	46.558
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Constructed Product Result analysis	11625424	16.772
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Worker Wrapper binds	4835400	2.609
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	891426048	517.588
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	97567976	54.008
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Common sub-expression	5224	0.011
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Float inwards	5104	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Simplifier	1266161152	642.293
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	Demand analysis	68372848	41.615
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreTidy	20612160	79.146
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	LatePlugins	784	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CorePrep	8285992	2.875
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CoreToStg	26977328	10.894
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	CodeGen	389661224	156.180
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	WriteIface	1169488	0.208
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/People	systool:as	82768	0.259
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Parser	2159576	0.957
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	ConsistencyCheck	50472	0.042
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Renamer/typechecker	93378776	30.523
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Desugar	8444448	2.929
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	474534256	242.069
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Specialise	96421240	38.410
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	76590808	61.849
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1872751048	992.270
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1960428112	1041.897
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1688280376	926.146
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1365074120	746.954
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis (including Boxity)	94353944	73.159
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Constructed Product Result analysis	15714008	11.490
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Worker Wrapper binds	7410128	10.131
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	804176136	482.545
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	133797904	86.610
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Float inwards	5104	0.002
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Simplifier	1728771240	978.071
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	Demand analysis	92148664	70.117
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreTidy	25696928	14.602
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	LatePlugins	784	0.004
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CorePrep	11160904	3.550
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CoreToStg	34237992	27.650
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	CodeGen	514894912	204.049
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	WriteIface	1169504	0.473
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/Twitter	systool:as	82840	0.307
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Parser	1401680	0.663
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	ConsistencyCheck	50472	0.061
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Renamer/typechecker	40681704	19.588
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Desugar	4191944	1.396
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	109897744	49.164
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Specialise	13957456	8.247
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	17549664	6.255
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	213680280	108.959
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	220750248	114.196
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	181746032	143.652
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.007
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Called arity analysis	5152	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	140114744	68.653
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis (including Boxity)	15695384	7.415
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Constructed Product Result analysis	3524632	2.197
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Worker Wrapper binds	1629584	0.669
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	175963104	85.236
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Exitification transformation	5096	0.008
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	22144968	17.685
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Common sub-expression	5224	0.010
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Float inwards	5104	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Simplifier	139460464	70.223
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	Demand analysis	13866272	6.918
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreTidy	9146624	4.486
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	LatePlugins	784	0.003
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CorePrep	5592768	2.004
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CoreToStg	18205104	6.250
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	CodeGen	270664504	115.962
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	WriteIface	1169488	0.174
+TL	b	b-aeson-generic	3	b-aeson-generic-types-0.1/build	src/AesonGeneric/WebApp	systool:as	82768	0.254
+TT	b	b-aeson-generic	3	as	7	0.146	0.125	0.016
+TT	b	b-aeson-generic	3	link-cc	2	0.033	0.024	0.008
+TT	b	b-aeson-generic	3	ld	1	0.772	0.613	0.156
+TT	b	b-aeson-generic	3	ar	1	0.010	0.004	0.005
+TT	b	b-aeson-generic	3	other	10	0.055	0.026	0.025

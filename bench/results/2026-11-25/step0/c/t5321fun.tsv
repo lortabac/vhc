@@ -1,0 +1,66 @@
+I	c	t5321fun	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5321fun	hc_version	9.14.1
+I	c	t5321fun	hc_opts	-O1
+I	c	t5321fun	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t5321fun	shape	compile-only
+I	c	t5321fun	root	T5321Fun.hs
+I	c	t5321fun	gen	no
+I	c	t5321fun	inputs_sha256	b80e20122da0ccdae8d3371afa6e6df2b1f7b0c33a7da54c14e47ea86b536742
+I	c	t5321fun	rts_way	-
+I	c	t5321fun	build_runs	3
+I	c	t5321fun	jobs	-
+I	c	t5321fun	build_affinity	0-3
+I	c	t5321fun	step0	yes
+I	c	t5321fun	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t5321fun	date	2026-11-26T07:34:18Z
+I	c	t5321fun	git	3479ab1
+I	c	t5321fun	host	x86_64, 4 cpus
+I	c	t5321fun	cpus_all	24
+TB	c	t5321fun	1	0.21	0.18	0.03	196392
+TL	c	t5321fun	1	-	T5321Fun	Parser	2262776	1.313
+TL	c	t5321fun	1	-	T5321Fun	ConsistencyCheck	4600	0.004
+TL	c	t5321fun	1	-	T5321Fun	Renamer/typechecker	66050240	37.094
+TL	c	t5321fun	1	-	T5321Fun	Desugar	2893688	23.476
+TL	c	t5321fun	1	-	T5321Fun	Simplifier	39956824	33.815
+TL	c	t5321fun	1	-	T5321Fun	CoreTidy	9915552	7.205
+TL	c	t5321fun	1	-	T5321Fun	LatePlugins	792	0.002
+TL	c	t5321fun	1	-	T5321Fun	CorePrep	2120680	1.109
+TL	c	t5321fun	1	-	T5321Fun	CoreToStg	7781304	5.410
+TL	c	t5321fun	1	-	T5321Fun	CodeGen	114356240	33.834
+TL	c	t5321fun	1	-	T5321Fun	WriteIface	1116592	0.121
+TL	c	t5321fun	1	-	T5321Fun	systool:as	81336	0.322
+TL	c	t5321fun	1	-	non-module	initializing unit database	2368320	0.229
+TL	c	t5321fun	1	-	non-module	Chasing dependencies	48448	0.921
+TT	c	t5321fun	1	as	1	0.010	0.008	0.001
+TB	c	t5321fun	2	0.21	0.18	0.03	196696
+TL	c	t5321fun	2	-	T5321Fun	Parser	2262776	1.526
+TL	c	t5321fun	2	-	T5321Fun	ConsistencyCheck	4600	0.004
+TL	c	t5321fun	2	-	T5321Fun	Renamer/typechecker	66050328	37.536
+TL	c	t5321fun	2	-	T5321Fun	Desugar	2893688	24.612
+TL	c	t5321fun	2	-	T5321Fun	Simplifier	39956824	29.782
+TL	c	t5321fun	2	-	T5321Fun	CoreTidy	9915552	7.744
+TL	c	t5321fun	2	-	T5321Fun	LatePlugins	792	0.002
+TL	c	t5321fun	2	-	T5321Fun	CorePrep	2120680	1.240
+TL	c	t5321fun	2	-	T5321Fun	CoreToStg	7781304	4.936
+TL	c	t5321fun	2	-	T5321Fun	CodeGen	114356368	33.419
+TL	c	t5321fun	2	-	T5321Fun	WriteIface	1116592	0.119
+TL	c	t5321fun	2	-	T5321Fun	systool:as	81336	0.266
+TL	c	t5321fun	2	-	non-module	initializing unit database	2368320	0.236
+TL	c	t5321fun	2	-	non-module	Chasing dependencies	48448	1.171
+TT	c	t5321fun	2	as	1	0.011	0.009	0.001
+TB	c	t5321fun	3	0.20	0.18	0.02	196820
+TL	c	t5321fun	3	-	T5321Fun	Parser	2262776	1.301
+TL	c	t5321fun	3	-	T5321Fun	ConsistencyCheck	4600	0.004
+TL	c	t5321fun	3	-	T5321Fun	Renamer/typechecker	66050320	36.344
+TL	c	t5321fun	3	-	T5321Fun	Desugar	2893688	22.355
+TL	c	t5321fun	3	-	T5321Fun	Simplifier	39956824	28.122
+TL	c	t5321fun	3	-	T5321Fun	CoreTidy	9915552	7.329
+TL	c	t5321fun	3	-	T5321Fun	LatePlugins	792	0.003
+TL	c	t5321fun	3	-	T5321Fun	CorePrep	2120680	1.030
+TL	c	t5321fun	3	-	T5321Fun	CoreToStg	7781304	4.996
+TL	c	t5321fun	3	-	T5321Fun	CodeGen	114356240	33.626
+TL	c	t5321fun	3	-	T5321Fun	WriteIface	1116592	0.116
+TL	c	t5321fun	3	-	T5321Fun	systool:as	81336	0.256
+TL	c	t5321fun	3	-	non-module	initializing unit database	2368320	0.214
+TL	c	t5321fun	3	-	non-module	Chasing dependencies	48448	0.935
+TT	c	t5321fun	3	as	1	0.010	0.008	0.002

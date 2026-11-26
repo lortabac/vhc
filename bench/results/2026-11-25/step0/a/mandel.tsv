@@ -1,0 +1,414 @@
+I	a	mandel	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	mandel	hc_version	9.14.1
+I	a	mandel	hc_opts	-O1
+I	a	mandel	prog_hc_opts	-hide-all-packages -package base
+I	a	mandel	shape	ghc
+I	a	mandel	rts_way	-
+I	a	mandel	build_runs	3
+I	a	mandel	jobs	-
+I	a	mandel	build_affinity	0-3
+I	a	mandel	step0	yes
+I	a	mandel	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	mandel	date	2026-11-26T06:35:48Z
+I	a	mandel	git	3479ab1
+I	a	mandel	host	x86_64, 4 cpus
+I	a	mandel	cpus_all	24
+TB	a	mandel	1	0.52	0.42	0.09	189324
+TL	a	mandel	1	-	Main	Parser	959896	0.744
+TL	a	mandel	1	-	Main	ConsistencyCheck	13776	0.012
+TL	a	mandel	1	-	Main	Renamer/typechecker	8903176	6.389
+TL	a	mandel	1	-	Main	Desugar	886360	0.361
+TL	a	mandel	1	-	Main	Simplifier	27743136	15.637
+TL	a	mandel	1	-	Main	Specialise	967176	0.223
+TL	a	mandel	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1367448	0.394
+TL	a	mandel	1	-	Main	Simplifier	10087312	4.383
+TL	a	mandel	1	-	Main	Simplifier	5157920	1.592
+TL	a	mandel	1	-	Main	Simplifier	6692968	2.446
+TL	a	mandel	1	-	Main	Float inwards	5104	0.003
+TL	a	mandel	1	-	Main	Called arity analysis	5152	0.003
+TL	a	mandel	1	-	Main	Simplifier	5434232	1.770
+TL	a	mandel	1	-	Main	Demand analysis (including Boxity)	1137264	0.404
+TL	a	mandel	1	-	Main	Constructed Product Result analysis	387528	0.110
+TL	a	mandel	1	-	Main	Worker Wrapper binds	146056	0.061
+TL	a	mandel	1	-	Main	Simplifier	6963216	2.563
+TL	a	mandel	1	-	Main	Exitification transformation	5096	0.004
+TL	a	mandel	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1549584	0.430
+TL	a	mandel	1	-	Main	Common sub-expression	5224	0.004
+TL	a	mandel	1	-	Main	Float inwards	5104	0.002
+TL	a	mandel	1	-	Main	Simplifier	6188528	2.367
+TL	a	mandel	1	-	Main	Demand analysis	1189544	0.371
+TL	a	mandel	1	-	Main	CoreTidy	988720	0.359
+TL	a	mandel	1	-	Main	LatePlugins	792	0.001
+TL	a	mandel	1	-	Main	CorePrep	522320	0.156
+TL	a	mandel	1	-	Main	CoreToStg	1983592	0.602
+TL	a	mandel	1	-	Main	CodeGen	31316992	13.277
+TL	a	mandel	1	-	Main	WriteIface	1115912	0.181
+TL	a	mandel	1	-	Main	systool:as	77432	0.186
+TL	a	mandel	1	-	Mandel	systool:unlit	69792	0.057
+TL	a	mandel	1	-	Mandel	Parser	1478704	0.912
+TL	a	mandel	1	-	Mandel	ConsistencyCheck	8480	0.008
+TL	a	mandel	1	-	Mandel	Renamer/typechecker	6153488	3.280
+TL	a	mandel	1	-	Mandel	Desugar	657184	0.462
+TL	a	mandel	1	-	Mandel	Simplifier	5384768	3.618
+TL	a	mandel	1	-	Mandel	Specialise	684680	0.222
+TL	a	mandel	1	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	656712	0.262
+TL	a	mandel	1	-	Mandel	Simplifier	4536272	1.501
+TL	a	mandel	1	-	Mandel	Simplifier	2922288	1.952
+TL	a	mandel	1	-	Mandel	Simplifier	3374792	1.319
+TL	a	mandel	1	-	Mandel	Float inwards	5104	0.003
+TL	a	mandel	1	-	Mandel	Called arity analysis	5152	0.003
+TL	a	mandel	1	-	Mandel	Simplifier	1736384	0.606
+TL	a	mandel	1	-	Mandel	Demand analysis (including Boxity)	621744	0.243
+TL	a	mandel	1	-	Mandel	Constructed Product Result analysis	220456	0.082
+TL	a	mandel	1	-	Mandel	Worker Wrapper binds	128640	0.063
+TL	a	mandel	1	-	Mandel	Simplifier	5034736	2.182
+TL	a	mandel	1	-	Mandel	Exitification transformation	5096	0.004
+TL	a	mandel	1	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	855584	0.296
+TL	a	mandel	1	-	Mandel	Common sub-expression	5224	0.003
+TL	a	mandel	1	-	Mandel	Float inwards	5104	0.006
+TL	a	mandel	1	-	Mandel	Simplifier	3303952	1.083
+TL	a	mandel	1	-	Mandel	Demand analysis	707224	0.256
+TL	a	mandel	1	-	Mandel	CoreTidy	476536	0.222
+TL	a	mandel	1	-	Mandel	LatePlugins	792	0.002
+TL	a	mandel	1	-	Mandel	CorePrep	339600	0.664
+TL	a	mandel	1	-	Mandel	CoreToStg	1359264	0.478
+TL	a	mandel	1	-	Mandel	CodeGen	18907616	7.831
+TL	a	mandel	1	-	Mandel	WriteIface	1115984	0.098
+TL	a	mandel	1	-	Mandel	systool:as	77560	0.162
+TL	a	mandel	1	-	NofibUtils	systool:hs-cpp	137608	0.210
+TL	a	mandel	1	-	NofibUtils	Parser	1048400	0.254
+TL	a	mandel	1	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	mandel	1	-	NofibUtils	Renamer/typechecker	16440136	20.008
+TL	a	mandel	1	-	NofibUtils	Desugar	216640	0.141
+TL	a	mandel	1	-	NofibUtils	Simplifier	5780296	2.930
+TL	a	mandel	1	-	NofibUtils	Specialise	89296	0.047
+TL	a	mandel	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.064
+TL	a	mandel	1	-	NofibUtils	Simplifier	287176	0.109
+TL	a	mandel	1	-	NofibUtils	Simplifier	283936	0.078
+TL	a	mandel	1	-	NofibUtils	Simplifier	885696	0.295
+TL	a	mandel	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	mandel	1	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	mandel	1	-	NofibUtils	Simplifier	305144	0.135
+TL	a	mandel	1	-	NofibUtils	Demand analysis (including Boxity)	90800	0.086
+TL	a	mandel	1	-	NofibUtils	Constructed Product Result analysis	26288	0.022
+TL	a	mandel	1	-	NofibUtils	Worker Wrapper binds	18096	0.020
+TL	a	mandel	1	-	NofibUtils	Simplifier	556384	0.248
+TL	a	mandel	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	mandel	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.052
+TL	a	mandel	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	mandel	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	mandel	1	-	NofibUtils	Simplifier	274208	0.134
+TL	a	mandel	1	-	NofibUtils	Demand analysis	83384	0.056
+TL	a	mandel	1	-	NofibUtils	CoreTidy	64528	0.055
+TL	a	mandel	1	-	NofibUtils	LatePlugins	792	0.001
+TL	a	mandel	1	-	NofibUtils	CorePrep	38456	0.047
+TL	a	mandel	1	-	NofibUtils	CoreToStg	125512	0.119
+TL	a	mandel	1	-	NofibUtils	CodeGen	2047872	1.600
+TL	a	mandel	1	-	NofibUtils	WriteIface	1116096	0.122
+TL	a	mandel	1	-	NofibUtils	systool:as	80096	0.148
+TL	a	mandel	1	-	PortablePixmap	systool:unlit	75376	0.082
+TL	a	mandel	1	-	PortablePixmap	Parser	888432	0.319
+TL	a	mandel	1	-	PortablePixmap	ConsistencyCheck	4600	0.004
+TL	a	mandel	1	-	PortablePixmap	Renamer/typechecker	6622592	4.104
+TL	a	mandel	1	-	PortablePixmap	Desugar	456056	0.286
+TL	a	mandel	1	-	PortablePixmap	Simplifier	5141568	2.403
+TL	a	mandel	1	-	PortablePixmap	Specialise	536544	0.127
+TL	a	mandel	1	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577552	0.205
+TL	a	mandel	1	-	PortablePixmap	Simplifier	5293232	16.887
+TL	a	mandel	1	-	PortablePixmap	Simplifier	5225312	1.422
+TL	a	mandel	1	-	PortablePixmap	Simplifier	769888	0.538
+TL	a	mandel	1	-	PortablePixmap	Float inwards	5104	0.003
+TL	a	mandel	1	-	PortablePixmap	Called arity analysis	5152	0.002
+TL	a	mandel	1	-	PortablePixmap	Simplifier	1184376	0.295
+TL	a	mandel	1	-	PortablePixmap	Demand analysis (including Boxity)	367744	0.155
+TL	a	mandel	1	-	PortablePixmap	Constructed Product Result analysis	91648	0.040
+TL	a	mandel	1	-	PortablePixmap	Worker Wrapper binds	105784	0.041
+TL	a	mandel	1	-	PortablePixmap	Simplifier	2078328	0.551
+TL	a	mandel	1	-	PortablePixmap	Exitification transformation	5096	0.003
+TL	a	mandel	1	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	570424	0.187
+TL	a	mandel	1	-	PortablePixmap	Common sub-expression	5224	0.003
+TL	a	mandel	1	-	PortablePixmap	Float inwards	5104	0.002
+TL	a	mandel	1	-	PortablePixmap	Simplifier	2344336	0.599
+TL	a	mandel	1	-	PortablePixmap	Demand analysis	441184	0.152
+TL	a	mandel	1	-	PortablePixmap	CoreTidy	466768	0.198
+TL	a	mandel	1	-	PortablePixmap	LatePlugins	792	0.002
+TL	a	mandel	1	-	PortablePixmap	CorePrep	313720	0.116
+TL	a	mandel	1	-	PortablePixmap	CoreToStg	879688	0.309
+TL	a	mandel	1	-	PortablePixmap	CodeGen	14225768	6.515
+TL	a	mandel	1	-	PortablePixmap	WriteIface	1116208	0.145
+TL	a	mandel	1	-	PortablePixmap	systool:as	78040	0.191
+TL	a	mandel	1	-	non-module	initializing unit database	2368320	0.210
+TL	a	mandel	1	-	non-module	Chasing dependencies	4567720	14.221
+TL	a	mandel	1	-	non-module	systool:cc	145216	0.200
+TL	a	mandel	1	-	non-module	systool:cc	121888	0.129
+TL	a	mandel	1	-	non-module	systool:linker	309672	0.566
+TT	a	mandel	1	cpp	1	0.003	0.001	0.002
+TT	a	mandel	1	as	4	0.012	0.005	0.006
+TT	a	mandel	1	link-cc	2	0.029	0.022	0.006
+TT	a	mandel	1	ld	1	0.252	0.201	0.049
+TB	a	mandel	2	0.51	0.42	0.09	189072
+TL	a	mandel	2	-	Main	Parser	959896	0.388
+TL	a	mandel	2	-	Main	ConsistencyCheck	13776	0.012
+TL	a	mandel	2	-	Main	Renamer/typechecker	8903000	6.311
+TL	a	mandel	2	-	Main	Desugar	886360	0.359
+TL	a	mandel	2	-	Main	Simplifier	27743136	16.116
+TL	a	mandel	2	-	Main	Specialise	967176	0.222
+TL	a	mandel	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1367448	0.454
+TL	a	mandel	2	-	Main	Simplifier	10087312	4.510
+TL	a	mandel	2	-	Main	Simplifier	5157920	1.553
+TL	a	mandel	2	-	Main	Simplifier	6692968	2.500
+TL	a	mandel	2	-	Main	Float inwards	5104	0.004
+TL	a	mandel	2	-	Main	Called arity analysis	5152	0.003
+TL	a	mandel	2	-	Main	Simplifier	5434232	1.754
+TL	a	mandel	2	-	Main	Demand analysis (including Boxity)	1137264	0.391
+TL	a	mandel	2	-	Main	Constructed Product Result analysis	387528	0.108
+TL	a	mandel	2	-	Main	Worker Wrapper binds	146056	0.058
+TL	a	mandel	2	-	Main	Simplifier	6963216	2.537
+TL	a	mandel	2	-	Main	Exitification transformation	5096	0.004
+TL	a	mandel	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1549584	0.422
+TL	a	mandel	2	-	Main	Common sub-expression	5224	0.003
+TL	a	mandel	2	-	Main	Float inwards	5104	0.002
+TL	a	mandel	2	-	Main	Simplifier	6188528	2.320
+TL	a	mandel	2	-	Main	Demand analysis	1189544	0.365
+TL	a	mandel	2	-	Main	CoreTidy	988720	0.338
+TL	a	mandel	2	-	Main	LatePlugins	792	0.002
+TL	a	mandel	2	-	Main	CorePrep	522320	0.157
+TL	a	mandel	2	-	Main	CoreToStg	1983592	0.607
+TL	a	mandel	2	-	Main	CodeGen	31316992	13.335
+TL	a	mandel	2	-	Main	WriteIface	1115912	0.186
+TL	a	mandel	2	-	Main	systool:as	77432	0.250
+TL	a	mandel	2	-	Mandel	systool:unlit	69792	0.151
+TL	a	mandel	2	-	Mandel	Parser	1478704	0.463
+TL	a	mandel	2	-	Mandel	ConsistencyCheck	8480	0.008
+TL	a	mandel	2	-	Mandel	Renamer/typechecker	6153712	3.010
+TL	a	mandel	2	-	Mandel	Desugar	657184	0.459
+TL	a	mandel	2	-	Mandel	Simplifier	5384768	3.653
+TL	a	mandel	2	-	Mandel	Specialise	684680	0.218
+TL	a	mandel	2	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	656712	0.262
+TL	a	mandel	2	-	Mandel	Simplifier	4536272	1.499
+TL	a	mandel	2	-	Mandel	Simplifier	2922288	1.940
+TL	a	mandel	2	-	Mandel	Simplifier	3374792	1.300
+TL	a	mandel	2	-	Mandel	Float inwards	5104	0.003
+TL	a	mandel	2	-	Mandel	Called arity analysis	5152	0.003
+TL	a	mandel	2	-	Mandel	Simplifier	1736384	0.598
+TL	a	mandel	2	-	Mandel	Demand analysis (including Boxity)	621744	0.244
+TL	a	mandel	2	-	Mandel	Constructed Product Result analysis	220456	0.082
+TL	a	mandel	2	-	Mandel	Worker Wrapper binds	128640	0.061
+TL	a	mandel	2	-	Mandel	Simplifier	5034736	2.196
+TL	a	mandel	2	-	Mandel	Exitification transformation	5096	0.004
+TL	a	mandel	2	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	855584	0.292
+TL	a	mandel	2	-	Mandel	Common sub-expression	5224	0.003
+TL	a	mandel	2	-	Mandel	Float inwards	5104	0.005
+TL	a	mandel	2	-	Mandel	Simplifier	3303952	1.069
+TL	a	mandel	2	-	Mandel	Demand analysis	707224	0.254
+TL	a	mandel	2	-	Mandel	CoreTidy	476536	0.218
+TL	a	mandel	2	-	Mandel	LatePlugins	792	0.002
+TL	a	mandel	2	-	Mandel	CorePrep	339600	0.692
+TL	a	mandel	2	-	Mandel	CoreToStg	1359264	0.481
+TL	a	mandel	2	-	Mandel	CodeGen	18907616	7.869
+TL	a	mandel	2	-	Mandel	WriteIface	1115984	0.100
+TL	a	mandel	2	-	Mandel	systool:as	77560	0.166
+TL	a	mandel	2	-	NofibUtils	systool:hs-cpp	137608	0.340
+TL	a	mandel	2	-	NofibUtils	Parser	1048400	0.255
+TL	a	mandel	2	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	mandel	2	-	NofibUtils	Renamer/typechecker	16442320	19.669
+TL	a	mandel	2	-	NofibUtils	Desugar	216640	0.137
+TL	a	mandel	2	-	NofibUtils	Simplifier	5780296	3.114
+TL	a	mandel	2	-	NofibUtils	Specialise	89296	0.043
+TL	a	mandel	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.064
+TL	a	mandel	2	-	NofibUtils	Simplifier	287176	0.112
+TL	a	mandel	2	-	NofibUtils	Simplifier	283936	0.078
+TL	a	mandel	2	-	NofibUtils	Simplifier	885696	0.292
+TL	a	mandel	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	mandel	2	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	mandel	2	-	NofibUtils	Simplifier	305144	0.133
+TL	a	mandel	2	-	NofibUtils	Demand analysis (including Boxity)	90800	0.086
+TL	a	mandel	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	mandel	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	mandel	2	-	NofibUtils	Simplifier	556384	0.249
+TL	a	mandel	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	mandel	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.052
+TL	a	mandel	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	mandel	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	mandel	2	-	NofibUtils	Simplifier	274208	0.135
+TL	a	mandel	2	-	NofibUtils	Demand analysis	83384	0.056
+TL	a	mandel	2	-	NofibUtils	CoreTidy	64528	0.057
+TL	a	mandel	2	-	NofibUtils	LatePlugins	792	0.001
+TL	a	mandel	2	-	NofibUtils	CorePrep	38456	0.046
+TL	a	mandel	2	-	NofibUtils	CoreToStg	125512	0.119
+TL	a	mandel	2	-	NofibUtils	CodeGen	2047872	1.612
+TL	a	mandel	2	-	NofibUtils	WriteIface	1116096	0.096
+TL	a	mandel	2	-	NofibUtils	systool:as	80096	0.165
+TL	a	mandel	2	-	PortablePixmap	systool:unlit	75376	0.087
+TL	a	mandel	2	-	PortablePixmap	Parser	888432	0.325
+TL	a	mandel	2	-	PortablePixmap	ConsistencyCheck	4600	0.005
+TL	a	mandel	2	-	PortablePixmap	Renamer/typechecker	6622560	4.195
+TL	a	mandel	2	-	PortablePixmap	Desugar	456056	0.288
+TL	a	mandel	2	-	PortablePixmap	Simplifier	5141568	2.412
+TL	a	mandel	2	-	PortablePixmap	Specialise	536544	0.127
+TL	a	mandel	2	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577552	0.205
+TL	a	mandel	2	-	PortablePixmap	Simplifier	5293232	16.869
+TL	a	mandel	2	-	PortablePixmap	Simplifier	5225312	1.419
+TL	a	mandel	2	-	PortablePixmap	Simplifier	769888	0.528
+TL	a	mandel	2	-	PortablePixmap	Float inwards	5104	0.003
+TL	a	mandel	2	-	PortablePixmap	Called arity analysis	5152	0.003
+TL	a	mandel	2	-	PortablePixmap	Simplifier	1184376	0.295
+TL	a	mandel	2	-	PortablePixmap	Demand analysis (including Boxity)	367744	0.156
+TL	a	mandel	2	-	PortablePixmap	Constructed Product Result analysis	91648	0.039
+TL	a	mandel	2	-	PortablePixmap	Worker Wrapper binds	105784	0.041
+TL	a	mandel	2	-	PortablePixmap	Simplifier	2078328	0.567
+TL	a	mandel	2	-	PortablePixmap	Exitification transformation	5096	0.003
+TL	a	mandel	2	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	570424	0.185
+TL	a	mandel	2	-	PortablePixmap	Common sub-expression	5224	0.003
+TL	a	mandel	2	-	PortablePixmap	Float inwards	5104	0.002
+TL	a	mandel	2	-	PortablePixmap	Simplifier	2344336	0.601
+TL	a	mandel	2	-	PortablePixmap	Demand analysis	441184	0.151
+TL	a	mandel	2	-	PortablePixmap	CoreTidy	466768	0.196
+TL	a	mandel	2	-	PortablePixmap	LatePlugins	792	0.002
+TL	a	mandel	2	-	PortablePixmap	CorePrep	313720	0.115
+TL	a	mandel	2	-	PortablePixmap	CoreToStg	879688	0.306
+TL	a	mandel	2	-	PortablePixmap	CodeGen	14225768	6.456
+TL	a	mandel	2	-	PortablePixmap	WriteIface	1116208	0.132
+TL	a	mandel	2	-	PortablePixmap	systool:as	78040	0.153
+TL	a	mandel	2	-	non-module	initializing unit database	2368320	0.210
+TL	a	mandel	2	-	non-module	Chasing dependencies	4564392	15.047
+TL	a	mandel	2	-	non-module	systool:cc	145216	0.220
+TL	a	mandel	2	-	non-module	systool:cc	121888	0.117
+TL	a	mandel	2	-	non-module	systool:linker	309672	0.477
+TT	a	mandel	2	cpp	1	0.004	0.002	0.002
+TT	a	mandel	2	as	4	0.012	0.005	0.005
+TT	a	mandel	2	link-cc	2	0.030	0.025	0.004
+TT	a	mandel	2	ld	1	0.249	0.195	0.053
+TB	a	mandel	3	0.53	0.43	0.10	189260
+TL	a	mandel	3	-	Main	Parser	959896	0.392
+TL	a	mandel	3	-	Main	ConsistencyCheck	13776	0.011
+TL	a	mandel	3	-	Main	Renamer/typechecker	8904968	6.452
+TL	a	mandel	3	-	Main	Desugar	886360	0.366
+TL	a	mandel	3	-	Main	Simplifier	27743136	15.929
+TL	a	mandel	3	-	Main	Specialise	967176	0.219
+TL	a	mandel	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	1367448	0.399
+TL	a	mandel	3	-	Main	Simplifier	10087312	4.661
+TL	a	mandel	3	-	Main	Simplifier	5157920	1.629
+TL	a	mandel	3	-	Main	Simplifier	6692968	2.524
+TL	a	mandel	3	-	Main	Float inwards	5104	0.004
+TL	a	mandel	3	-	Main	Called arity analysis	5152	0.005
+TL	a	mandel	3	-	Main	Simplifier	5434232	1.799
+TL	a	mandel	3	-	Main	Demand analysis (including Boxity)	1137264	0.398
+TL	a	mandel	3	-	Main	Constructed Product Result analysis	387528	0.110
+TL	a	mandel	3	-	Main	Worker Wrapper binds	146056	0.061
+TL	a	mandel	3	-	Main	Simplifier	6963216	2.590
+TL	a	mandel	3	-	Main	Exitification transformation	5096	0.005
+TL	a	mandel	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	1549584	0.437
+TL	a	mandel	3	-	Main	Common sub-expression	5224	0.003
+TL	a	mandel	3	-	Main	Float inwards	5104	0.002
+TL	a	mandel	3	-	Main	Simplifier	6188528	2.342
+TL	a	mandel	3	-	Main	Demand analysis	1189544	0.370
+TL	a	mandel	3	-	Main	CoreTidy	988720	0.369
+TL	a	mandel	3	-	Main	LatePlugins	792	0.001
+TL	a	mandel	3	-	Main	CorePrep	522320	0.156
+TL	a	mandel	3	-	Main	CoreToStg	1983592	0.595
+TL	a	mandel	3	-	Main	CodeGen	31316992	13.132
+TL	a	mandel	3	-	Main	WriteIface	1115912	0.141
+TL	a	mandel	3	-	Main	systool:as	77432	0.165
+TL	a	mandel	3	-	Mandel	systool:unlit	69792	0.061
+TL	a	mandel	3	-	Mandel	Parser	1478704	0.458
+TL	a	mandel	3	-	Mandel	ConsistencyCheck	8480	0.007
+TL	a	mandel	3	-	Mandel	Renamer/typechecker	6153760	3.542
+TL	a	mandel	3	-	Mandel	Desugar	657184	0.467
+TL	a	mandel	3	-	Mandel	Simplifier	5384768	3.688
+TL	a	mandel	3	-	Mandel	Specialise	684680	0.226
+TL	a	mandel	3	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	656712	0.262
+TL	a	mandel	3	-	Mandel	Simplifier	4536272	1.509
+TL	a	mandel	3	-	Mandel	Simplifier	2922288	1.911
+TL	a	mandel	3	-	Mandel	Simplifier	3374792	1.318
+TL	a	mandel	3	-	Mandel	Float inwards	5104	0.003
+TL	a	mandel	3	-	Mandel	Called arity analysis	5152	0.002
+TL	a	mandel	3	-	Mandel	Simplifier	1736384	0.601
+TL	a	mandel	3	-	Mandel	Demand analysis (including Boxity)	621744	0.243
+TL	a	mandel	3	-	Mandel	Constructed Product Result analysis	220456	0.082
+TL	a	mandel	3	-	Mandel	Worker Wrapper binds	128640	0.062
+TL	a	mandel	3	-	Mandel	Simplifier	5034736	2.149
+TL	a	mandel	3	-	Mandel	Exitification transformation	5096	0.004
+TL	a	mandel	3	-	Mandel	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	855584	0.298
+TL	a	mandel	3	-	Mandel	Common sub-expression	5224	0.003
+TL	a	mandel	3	-	Mandel	Float inwards	5104	0.006
+TL	a	mandel	3	-	Mandel	Simplifier	3303952	1.071
+TL	a	mandel	3	-	Mandel	Demand analysis	707224	0.249
+TL	a	mandel	3	-	Mandel	CoreTidy	476536	0.218
+TL	a	mandel	3	-	Mandel	LatePlugins	792	0.002
+TL	a	mandel	3	-	Mandel	CorePrep	339600	0.691
+TL	a	mandel	3	-	Mandel	CoreToStg	1359264	0.470
+TL	a	mandel	3	-	Mandel	CodeGen	18907616	7.901
+TL	a	mandel	3	-	Mandel	WriteIface	1115984	0.104
+TL	a	mandel	3	-	Mandel	systool:as	77560	0.187
+TL	a	mandel	3	-	NofibUtils	systool:hs-cpp	137608	0.216
+TL	a	mandel	3	-	NofibUtils	Parser	1048400	0.251
+TL	a	mandel	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	mandel	3	-	NofibUtils	Renamer/typechecker	16442440	20.017
+TL	a	mandel	3	-	NofibUtils	Desugar	216640	0.142
+TL	a	mandel	3	-	NofibUtils	Simplifier	5780296	2.911
+TL	a	mandel	3	-	NofibUtils	Specialise	89296	0.045
+TL	a	mandel	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.065
+TL	a	mandel	3	-	NofibUtils	Simplifier	287176	0.110
+TL	a	mandel	3	-	NofibUtils	Simplifier	283936	0.078
+TL	a	mandel	3	-	NofibUtils	Simplifier	885696	0.292
+TL	a	mandel	3	-	NofibUtils	Float inwards	5104	0.003
+TL	a	mandel	3	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	mandel	3	-	NofibUtils	Simplifier	305144	0.134
+TL	a	mandel	3	-	NofibUtils	Demand analysis (including Boxity)	90800	0.089
+TL	a	mandel	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	mandel	3	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	mandel	3	-	NofibUtils	Simplifier	556384	0.250
+TL	a	mandel	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	mandel	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.052
+TL	a	mandel	3	-	NofibUtils	Common sub-expression	5224	0.004
+TL	a	mandel	3	-	NofibUtils	Float inwards	5104	0.001
+TL	a	mandel	3	-	NofibUtils	Simplifier	274208	0.136
+TL	a	mandel	3	-	NofibUtils	Demand analysis	83384	0.058
+TL	a	mandel	3	-	NofibUtils	CoreTidy	64528	0.058
+TL	a	mandel	3	-	NofibUtils	LatePlugins	792	0.001
+TL	a	mandel	3	-	NofibUtils	CorePrep	38456	0.046
+TL	a	mandel	3	-	NofibUtils	CoreToStg	125512	0.119
+TL	a	mandel	3	-	NofibUtils	CodeGen	2047872	1.616
+TL	a	mandel	3	-	NofibUtils	WriteIface	1116096	0.100
+TL	a	mandel	3	-	NofibUtils	systool:as	80096	0.156
+TL	a	mandel	3	-	PortablePixmap	systool:unlit	75376	0.075
+TL	a	mandel	3	-	PortablePixmap	Parser	888432	0.320
+TL	a	mandel	3	-	PortablePixmap	ConsistencyCheck	4600	0.004
+TL	a	mandel	3	-	PortablePixmap	Renamer/typechecker	6622480	4.154
+TL	a	mandel	3	-	PortablePixmap	Desugar	456056	0.298
+TL	a	mandel	3	-	PortablePixmap	Simplifier	5141568	2.454
+TL	a	mandel	3	-	PortablePixmap	Specialise	536544	0.169
+TL	a	mandel	3	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	577552	0.255
+TL	a	mandel	3	-	PortablePixmap	Simplifier	5293232	17.119
+TL	a	mandel	3	-	PortablePixmap	Simplifier	5225312	1.451
+TL	a	mandel	3	-	PortablePixmap	Simplifier	769888	0.574
+TL	a	mandel	3	-	PortablePixmap	Float inwards	5104	0.005
+TL	a	mandel	3	-	PortablePixmap	Called arity analysis	5152	0.002
+TL	a	mandel	3	-	PortablePixmap	Simplifier	1184376	0.300
+TL	a	mandel	3	-	PortablePixmap	Demand analysis (including Boxity)	367744	0.160
+TL	a	mandel	3	-	PortablePixmap	Constructed Product Result analysis	91648	0.041
+TL	a	mandel	3	-	PortablePixmap	Worker Wrapper binds	105784	0.044
+TL	a	mandel	3	-	PortablePixmap	Simplifier	2078328	0.556
+TL	a	mandel	3	-	PortablePixmap	Exitification transformation	5096	0.003
+TL	a	mandel	3	-	PortablePixmap	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	570424	0.189
+TL	a	mandel	3	-	PortablePixmap	Common sub-expression	5224	0.003
+TL	a	mandel	3	-	PortablePixmap	Float inwards	5104	0.002
+TL	a	mandel	3	-	PortablePixmap	Simplifier	2344336	0.602
+TL	a	mandel	3	-	PortablePixmap	Demand analysis	441184	0.171
+TL	a	mandel	3	-	PortablePixmap	CoreTidy	466768	0.207
+TL	a	mandel	3	-	PortablePixmap	LatePlugins	792	0.002
+TL	a	mandel	3	-	PortablePixmap	CorePrep	313720	0.118
+TL	a	mandel	3	-	PortablePixmap	CoreToStg	879688	0.306
+TL	a	mandel	3	-	PortablePixmap	CodeGen	14225768	6.564
+TL	a	mandel	3	-	PortablePixmap	WriteIface	1116208	0.161
+TL	a	mandel	3	-	PortablePixmap	systool:as	78040	0.161
+TL	a	mandel	3	-	non-module	initializing unit database	2368320	0.230
+TL	a	mandel	3	-	non-module	Chasing dependencies	4567760	14.178
+TL	a	mandel	3	-	non-module	systool:cc	145216	0.230
+TL	a	mandel	3	-	non-module	systool:cc	121888	0.252
+TL	a	mandel	3	-	non-module	systool:linker	309672	0.658
+TT	a	mandel	3	cpp	1	0.005	0.004	0.001
+TT	a	mandel	3	as	4	0.015	0.008	0.006
+TT	a	mandel	3	link-cc	2	0.030	0.021	0.008
+TT	a	mandel	3	ld	1	0.255	0.202	0.052

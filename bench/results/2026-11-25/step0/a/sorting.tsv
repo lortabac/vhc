@@ -1,0 +1,318 @@
+I	a	sorting	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	sorting	hc_version	9.14.1
+I	a	sorting	hc_opts	-O1
+I	a	sorting	prog_hc_opts	-hide-all-packages -package base
+I	a	sorting	shape	ghc
+I	a	sorting	rts_way	-
+I	a	sorting	build_runs	3
+I	a	sorting	jobs	-
+I	a	sorting	build_affinity	0-3
+I	a	sorting	step0	yes
+I	a	sorting	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	sorting	date	2026-11-26T06:36:01Z
+I	a	sorting	git	3479ab1
+I	a	sorting	host	x86_64, 4 cpus
+I	a	sorting	cpus_all	24
+TB	a	sorting	1	0.50	0.38	0.11	189012
+TL	a	sorting	1	-	Main	Parser	476952	0.252
+TL	a	sorting	1	-	Main	ConsistencyCheck	11016	0.009
+TL	a	sorting	1	-	Main	Renamer/typechecker	7637976	5.762
+TL	a	sorting	1	-	Main	Desugar	386352	0.269
+TL	a	sorting	1	-	Main	Simplifier	21993112	12.699
+TL	a	sorting	1	-	Main	Specialise	703904	0.260
+TL	a	sorting	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	673864	0.271
+TL	a	sorting	1	-	Main	Simplifier	5215640	3.498
+TL	a	sorting	1	-	Main	Simplifier	2215232	0.757
+TL	a	sorting	1	-	Main	Simplifier	2436696	1.177
+TL	a	sorting	1	-	Main	Float inwards	5104	0.003
+TL	a	sorting	1	-	Main	Called arity analysis	5152	0.003
+TL	a	sorting	1	-	Main	Simplifier	2001544	0.719
+TL	a	sorting	1	-	Main	Demand analysis (including Boxity)	438400	0.225
+TL	a	sorting	1	-	Main	Constructed Product Result analysis	158264	0.066
+TL	a	sorting	1	-	Main	Worker Wrapper binds	75984	0.042
+TL	a	sorting	1	-	Main	Simplifier	2543040	1.171
+TL	a	sorting	1	-	Main	Exitification transformation	5096	0.003
+TL	a	sorting	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	656984	0.242
+TL	a	sorting	1	-	Main	Common sub-expression	5224	0.003
+TL	a	sorting	1	-	Main	Float inwards	5104	0.002
+TL	a	sorting	1	-	Main	Simplifier	2617536	1.099
+TL	a	sorting	1	-	Main	Demand analysis	460008	0.181
+TL	a	sorting	1	-	Main	CoreTidy	568448	0.221
+TL	a	sorting	1	-	Main	LatePlugins	792	0.002
+TL	a	sorting	1	-	Main	CorePrep	288384	0.113
+TL	a	sorting	1	-	Main	CoreToStg	894304	0.881
+TL	a	sorting	1	-	Main	CodeGen	13070048	7.402
+TL	a	sorting	1	-	Main	WriteIface	1116192	0.104
+TL	a	sorting	1	-	Main	systool:as	77504	0.198
+TL	a	sorting	1	-	NofibUtils	systool:hs-cpp	137608	0.194
+TL	a	sorting	1	-	NofibUtils	Parser	1049192	0.993
+TL	a	sorting	1	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	sorting	1	-	NofibUtils	Renamer/typechecker	16451368	18.199
+TL	a	sorting	1	-	NofibUtils	Desugar	216640	0.146
+TL	a	sorting	1	-	NofibUtils	Simplifier	5778424	2.898
+TL	a	sorting	1	-	NofibUtils	Specialise	89296	0.045
+TL	a	sorting	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.066
+TL	a	sorting	1	-	NofibUtils	Simplifier	287176	0.111
+TL	a	sorting	1	-	NofibUtils	Simplifier	283936	0.078
+TL	a	sorting	1	-	NofibUtils	Simplifier	885696	0.290
+TL	a	sorting	1	-	NofibUtils	Float inwards	5104	0.003
+TL	a	sorting	1	-	NofibUtils	Called arity analysis	5152	0.002
+TL	a	sorting	1	-	NofibUtils	Simplifier	305144	0.133
+TL	a	sorting	1	-	NofibUtils	Demand analysis (including Boxity)	90800	0.087
+TL	a	sorting	1	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	sorting	1	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	sorting	1	-	NofibUtils	Simplifier	556384	0.847
+TL	a	sorting	1	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	sorting	1	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.053
+TL	a	sorting	1	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	sorting	1	-	NofibUtils	Float inwards	5104	0.001
+TL	a	sorting	1	-	NofibUtils	Simplifier	274208	0.142
+TL	a	sorting	1	-	NofibUtils	Demand analysis	83384	0.059
+TL	a	sorting	1	-	NofibUtils	CoreTidy	64728	0.056
+TL	a	sorting	1	-	NofibUtils	LatePlugins	784	0.002
+TL	a	sorting	1	-	NofibUtils	CorePrep	38456	0.047
+TL	a	sorting	1	-	NofibUtils	CoreToStg	125512	0.121
+TL	a	sorting	1	-	NofibUtils	CodeGen	2048048	1.443
+TL	a	sorting	1	-	NofibUtils	WriteIface	1116344	0.105
+TL	a	sorting	1	-	NofibUtils	systool:as	80152	0.143
+TL	a	sorting	1	-	Sort	Parser	4344032	1.476
+TL	a	sorting	1	-	Sort	ConsistencyCheck	6488	0.007
+TL	a	sorting	1	-	Sort	Renamer/typechecker	13964728	8.395
+TL	a	sorting	1	-	Sort	Desugar	2703224	2.224
+TL	a	sorting	1	-	Sort	Simplifier	12134152	19.850
+TL	a	sorting	1	-	Sort	Specialise	1369216	0.343
+TL	a	sorting	1	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2812456	0.711
+TL	a	sorting	1	-	Sort	Simplifier	12933392	3.467
+TL	a	sorting	1	-	Sort	Simplifier	10004616	3.074
+TL	a	sorting	1	-	Sort	Simplifier	5099888	1.208
+TL	a	sorting	1	-	Sort	Float inwards	5104	0.003
+TL	a	sorting	1	-	Sort	Called arity analysis	5152	0.003
+TL	a	sorting	1	-	Sort	Simplifier	6201760	1.759
+TL	a	sorting	1	-	Sort	Demand analysis (including Boxity)	2927496	0.748
+TL	a	sorting	1	-	Sort	Constructed Product Result analysis	569592	0.151
+TL	a	sorting	1	-	Sort	Worker Wrapper binds	274376	0.084
+TL	a	sorting	1	-	Sort	Simplifier	7476272	2.430
+TL	a	sorting	1	-	Sort	Exitification transformation	5096	0.004
+TL	a	sorting	1	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2525888	0.637
+TL	a	sorting	1	-	Sort	Common sub-expression	5224	0.003
+TL	a	sorting	1	-	Sort	Float inwards	5104	0.002
+TL	a	sorting	1	-	Sort	Simplifier	6465936	2.027
+TL	a	sorting	1	-	Sort	Demand analysis	2862264	0.754
+TL	a	sorting	1	-	Sort	CoreTidy	1000176	0.387
+TL	a	sorting	1	-	Sort	LatePlugins	784	0.002
+TL	a	sorting	1	-	Sort	CorePrep	754856	0.218
+TL	a	sorting	1	-	Sort	CoreToStg	3060488	0.953
+TL	a	sorting	1	-	Sort	CodeGen	48047176	19.987
+TL	a	sorting	1	-	Sort	WriteIface	1116192	0.140
+TL	a	sorting	1	-	Sort	systool:as	77504	0.147
+TL	a	sorting	1	-	non-module	initializing unit database	2368320	0.219
+TL	a	sorting	1	-	non-module	Chasing dependencies	3629104	12.861
+TL	a	sorting	1	-	non-module	systool:cc	145216	0.325
+TL	a	sorting	1	-	non-module	systool:cc	121896	0.185
+TL	a	sorting	1	-	non-module	systool:linker	300720	0.470
+TT	a	sorting	1	cpp	1	0.003	0.001	0.002
+TT	a	sorting	1	as	3	0.011	0.007	0.003
+TT	a	sorting	1	link-cc	2	0.030	0.025	0.004
+TT	a	sorting	1	ld	1	0.244	0.178	0.064
+TB	a	sorting	2	0.49	0.40	0.09	189252
+TL	a	sorting	2	-	Main	Parser	476952	0.451
+TL	a	sorting	2	-	Main	ConsistencyCheck	11016	0.009
+TL	a	sorting	2	-	Main	Renamer/typechecker	7638152	5.248
+TL	a	sorting	2	-	Main	Desugar	386352	0.268
+TL	a	sorting	2	-	Main	Simplifier	21993112	12.815
+TL	a	sorting	2	-	Main	Specialise	703904	0.315
+TL	a	sorting	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	673864	0.264
+TL	a	sorting	2	-	Main	Simplifier	5215640	3.480
+TL	a	sorting	2	-	Main	Simplifier	2215232	0.742
+TL	a	sorting	2	-	Main	Simplifier	2436696	1.164
+TL	a	sorting	2	-	Main	Float inwards	5104	0.003
+TL	a	sorting	2	-	Main	Called arity analysis	5152	0.003
+TL	a	sorting	2	-	Main	Simplifier	2001544	0.714
+TL	a	sorting	2	-	Main	Demand analysis (including Boxity)	438400	0.224
+TL	a	sorting	2	-	Main	Constructed Product Result analysis	158264	0.065
+TL	a	sorting	2	-	Main	Worker Wrapper binds	75984	0.044
+TL	a	sorting	2	-	Main	Simplifier	2543040	1.166
+TL	a	sorting	2	-	Main	Exitification transformation	5096	0.003
+TL	a	sorting	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	656984	0.241
+TL	a	sorting	2	-	Main	Common sub-expression	5224	0.003
+TL	a	sorting	2	-	Main	Float inwards	5104	0.002
+TL	a	sorting	2	-	Main	Simplifier	2617536	1.100
+TL	a	sorting	2	-	Main	Demand analysis	460008	0.182
+TL	a	sorting	2	-	Main	CoreTidy	568448	0.213
+TL	a	sorting	2	-	Main	LatePlugins	792	0.001
+TL	a	sorting	2	-	Main	CorePrep	288384	0.110
+TL	a	sorting	2	-	Main	CoreToStg	894304	0.780
+TL	a	sorting	2	-	Main	CodeGen	13070048	6.767
+TL	a	sorting	2	-	Main	WriteIface	1116192	0.094
+TL	a	sorting	2	-	Main	systool:as	77504	0.213
+TL	a	sorting	2	-	NofibUtils	systool:hs-cpp	137608	0.204
+TL	a	sorting	2	-	NofibUtils	Parser	1049192	0.997
+TL	a	sorting	2	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	sorting	2	-	NofibUtils	Renamer/typechecker	16451368	18.281
+TL	a	sorting	2	-	NofibUtils	Desugar	216640	0.144
+TL	a	sorting	2	-	NofibUtils	Simplifier	5778424	2.880
+TL	a	sorting	2	-	NofibUtils	Specialise	89296	0.047
+TL	a	sorting	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.067
+TL	a	sorting	2	-	NofibUtils	Simplifier	287176	0.111
+TL	a	sorting	2	-	NofibUtils	Simplifier	283936	0.075
+TL	a	sorting	2	-	NofibUtils	Simplifier	885696	0.289
+TL	a	sorting	2	-	NofibUtils	Float inwards	5104	0.003
+TL	a	sorting	2	-	NofibUtils	Called arity analysis	5152	0.003
+TL	a	sorting	2	-	NofibUtils	Simplifier	305144	0.138
+TL	a	sorting	2	-	NofibUtils	Demand analysis (including Boxity)	90800	0.089
+TL	a	sorting	2	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	sorting	2	-	NofibUtils	Worker Wrapper binds	18096	0.019
+TL	a	sorting	2	-	NofibUtils	Simplifier	556384	0.850
+TL	a	sorting	2	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	sorting	2	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.054
+TL	a	sorting	2	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	sorting	2	-	NofibUtils	Float inwards	5104	0.001
+TL	a	sorting	2	-	NofibUtils	Simplifier	274208	0.143
+TL	a	sorting	2	-	NofibUtils	Demand analysis	83384	0.058
+TL	a	sorting	2	-	NofibUtils	CoreTidy	64728	0.057
+TL	a	sorting	2	-	NofibUtils	LatePlugins	784	0.002
+TL	a	sorting	2	-	NofibUtils	CorePrep	38456	0.047
+TL	a	sorting	2	-	NofibUtils	CoreToStg	125512	0.119
+TL	a	sorting	2	-	NofibUtils	CodeGen	2048048	1.426
+TL	a	sorting	2	-	NofibUtils	WriteIface	1116344	0.103
+TL	a	sorting	2	-	NofibUtils	systool:as	80152	0.150
+TL	a	sorting	2	-	Sort	Parser	4344032	1.491
+TL	a	sorting	2	-	Sort	ConsistencyCheck	6488	0.006
+TL	a	sorting	2	-	Sort	Renamer/typechecker	13964824	8.120
+TL	a	sorting	2	-	Sort	Desugar	2703224	1.913
+TL	a	sorting	2	-	Sort	Simplifier	12134152	19.845
+TL	a	sorting	2	-	Sort	Specialise	1369216	0.413
+TL	a	sorting	2	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2812456	0.712
+TL	a	sorting	2	-	Sort	Simplifier	12933392	3.503
+TL	a	sorting	2	-	Sort	Simplifier	10004616	3.084
+TL	a	sorting	2	-	Sort	Simplifier	5099888	1.201
+TL	a	sorting	2	-	Sort	Float inwards	5104	0.003
+TL	a	sorting	2	-	Sort	Called arity analysis	5152	0.003
+TL	a	sorting	2	-	Sort	Simplifier	6201760	1.766
+TL	a	sorting	2	-	Sort	Demand analysis (including Boxity)	2927496	0.745
+TL	a	sorting	2	-	Sort	Constructed Product Result analysis	569592	0.152
+TL	a	sorting	2	-	Sort	Worker Wrapper binds	274376	0.083
+TL	a	sorting	2	-	Sort	Simplifier	7476272	2.398
+TL	a	sorting	2	-	Sort	Exitification transformation	5096	0.004
+TL	a	sorting	2	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2525888	0.637
+TL	a	sorting	2	-	Sort	Common sub-expression	5224	0.003
+TL	a	sorting	2	-	Sort	Float inwards	5104	0.002
+TL	a	sorting	2	-	Sort	Simplifier	6465936	2.036
+TL	a	sorting	2	-	Sort	Demand analysis	2862264	0.761
+TL	a	sorting	2	-	Sort	CoreTidy	1000176	0.389
+TL	a	sorting	2	-	Sort	LatePlugins	784	0.002
+TL	a	sorting	2	-	Sort	CorePrep	754856	0.223
+TL	a	sorting	2	-	Sort	CoreToStg	3060488	0.946
+TL	a	sorting	2	-	Sort	CodeGen	48047176	20.063
+TL	a	sorting	2	-	Sort	WriteIface	1116192	0.141
+TL	a	sorting	2	-	Sort	systool:as	77504	0.200
+TL	a	sorting	2	-	non-module	initializing unit database	2368320	0.213
+TL	a	sorting	2	-	non-module	Chasing dependencies	3629104	13.012
+TL	a	sorting	2	-	non-module	systool:cc	145216	0.326
+TL	a	sorting	2	-	non-module	systool:cc	121896	0.270
+TL	a	sorting	2	-	non-module	systool:linker	300720	0.550
+TT	a	sorting	2	cpp	1	0.003	0.002	0.001
+TT	a	sorting	2	as	3	0.010	0.008	0.002
+TT	a	sorting	2	link-cc	2	0.030	0.024	0.006
+TT	a	sorting	2	ld	1	0.242	0.189	0.051
+TB	a	sorting	3	0.49	0.40	0.09	188804
+TL	a	sorting	3	-	Main	Parser	476952	0.454
+TL	a	sorting	3	-	Main	ConsistencyCheck	11016	0.010
+TL	a	sorting	3	-	Main	Renamer/typechecker	7637992	5.273
+TL	a	sorting	3	-	Main	Desugar	386352	0.265
+TL	a	sorting	3	-	Main	Simplifier	21993112	12.879
+TL	a	sorting	3	-	Main	Specialise	703904	0.261
+TL	a	sorting	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	673864	0.268
+TL	a	sorting	3	-	Main	Simplifier	5215640	3.414
+TL	a	sorting	3	-	Main	Simplifier	2215232	0.740
+TL	a	sorting	3	-	Main	Simplifier	2436696	1.146
+TL	a	sorting	3	-	Main	Float inwards	5104	0.003
+TL	a	sorting	3	-	Main	Called arity analysis	5152	0.002
+TL	a	sorting	3	-	Main	Simplifier	2001544	0.714
+TL	a	sorting	3	-	Main	Demand analysis (including Boxity)	438400	0.224
+TL	a	sorting	3	-	Main	Constructed Product Result analysis	158264	0.064
+TL	a	sorting	3	-	Main	Worker Wrapper binds	75984	0.044
+TL	a	sorting	3	-	Main	Simplifier	2543040	1.161
+TL	a	sorting	3	-	Main	Exitification transformation	5096	0.003
+TL	a	sorting	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	656984	0.239
+TL	a	sorting	3	-	Main	Common sub-expression	5224	0.003
+TL	a	sorting	3	-	Main	Float inwards	5104	0.002
+TL	a	sorting	3	-	Main	Simplifier	2617536	1.090
+TL	a	sorting	3	-	Main	Demand analysis	460008	0.181
+TL	a	sorting	3	-	Main	CoreTidy	568448	0.217
+TL	a	sorting	3	-	Main	LatePlugins	792	0.001
+TL	a	sorting	3	-	Main	CorePrep	288384	0.111
+TL	a	sorting	3	-	Main	CoreToStg	894304	0.756
+TL	a	sorting	3	-	Main	CodeGen	13070048	6.747
+TL	a	sorting	3	-	Main	WriteIface	1116192	0.095
+TL	a	sorting	3	-	Main	systool:as	77504	0.160
+TL	a	sorting	3	-	NofibUtils	systool:hs-cpp	137608	0.287
+TL	a	sorting	3	-	NofibUtils	Parser	1049192	0.964
+TL	a	sorting	3	-	NofibUtils	ConsistencyCheck	8584	0.008
+TL	a	sorting	3	-	NofibUtils	Renamer/typechecker	16451128	18.323
+TL	a	sorting	3	-	NofibUtils	Desugar	216640	0.152
+TL	a	sorting	3	-	NofibUtils	Simplifier	5778424	2.837
+TL	a	sorting	3	-	NofibUtils	Specialise	89296	0.044
+TL	a	sorting	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	61832	0.065
+TL	a	sorting	3	-	NofibUtils	Simplifier	287176	0.109
+TL	a	sorting	3	-	NofibUtils	Simplifier	283936	0.077
+TL	a	sorting	3	-	NofibUtils	Simplifier	885696	0.397
+TL	a	sorting	3	-	NofibUtils	Float inwards	5104	0.004
+TL	a	sorting	3	-	NofibUtils	Called arity analysis	5152	0.004
+TL	a	sorting	3	-	NofibUtils	Simplifier	305144	0.164
+TL	a	sorting	3	-	NofibUtils	Demand analysis (including Boxity)	90800	0.087
+TL	a	sorting	3	-	NofibUtils	Constructed Product Result analysis	26288	0.021
+TL	a	sorting	3	-	NofibUtils	Worker Wrapper binds	18096	0.020
+TL	a	sorting	3	-	NofibUtils	Simplifier	556384	0.907
+TL	a	sorting	3	-	NofibUtils	Exitification transformation	5096	0.003
+TL	a	sorting	3	-	NofibUtils	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	73864	0.054
+TL	a	sorting	3	-	NofibUtils	Common sub-expression	5224	0.003
+TL	a	sorting	3	-	NofibUtils	Float inwards	5104	0.002
+TL	a	sorting	3	-	NofibUtils	Simplifier	274208	0.145
+TL	a	sorting	3	-	NofibUtils	Demand analysis	83384	0.056
+TL	a	sorting	3	-	NofibUtils	CoreTidy	64728	0.058
+TL	a	sorting	3	-	NofibUtils	LatePlugins	784	0.002
+TL	a	sorting	3	-	NofibUtils	CorePrep	38456	0.046
+TL	a	sorting	3	-	NofibUtils	CoreToStg	125512	0.121
+TL	a	sorting	3	-	NofibUtils	CodeGen	2048048	1.442
+TL	a	sorting	3	-	NofibUtils	WriteIface	1116344	0.104
+TL	a	sorting	3	-	NofibUtils	systool:as	80152	0.164
+TL	a	sorting	3	-	Sort	Parser	4344032	1.449
+TL	a	sorting	3	-	Sort	ConsistencyCheck	6488	0.006
+TL	a	sorting	3	-	Sort	Renamer/typechecker	13964856	7.923
+TL	a	sorting	3	-	Sort	Desugar	2703224	1.944
+TL	a	sorting	3	-	Sort	Simplifier	12134152	19.933
+TL	a	sorting	3	-	Sort	Specialise	1369216	0.410
+TL	a	sorting	3	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	2812456	0.737
+TL	a	sorting	3	-	Sort	Simplifier	12933392	3.511
+TL	a	sorting	3	-	Sort	Simplifier	10004616	3.142
+TL	a	sorting	3	-	Sort	Simplifier	5099888	1.227
+TL	a	sorting	3	-	Sort	Float inwards	5104	0.004
+TL	a	sorting	3	-	Sort	Called arity analysis	5152	0.003
+TL	a	sorting	3	-	Sort	Simplifier	6201760	1.840
+TL	a	sorting	3	-	Sort	Demand analysis (including Boxity)	2927496	0.762
+TL	a	sorting	3	-	Sort	Constructed Product Result analysis	569592	0.159
+TL	a	sorting	3	-	Sort	Worker Wrapper binds	274376	0.085
+TL	a	sorting	3	-	Sort	Simplifier	7476272	2.412
+TL	a	sorting	3	-	Sort	Exitification transformation	5096	0.004
+TL	a	sorting	3	-	Sort	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	2525888	0.664
+TL	a	sorting	3	-	Sort	Common sub-expression	5224	0.003
+TL	a	sorting	3	-	Sort	Float inwards	5104	0.002
+TL	a	sorting	3	-	Sort	Simplifier	6465936	2.050
+TL	a	sorting	3	-	Sort	Demand analysis	2862264	0.781
+TL	a	sorting	3	-	Sort	CoreTidy	1000176	0.397
+TL	a	sorting	3	-	Sort	LatePlugins	784	0.002
+TL	a	sorting	3	-	Sort	CorePrep	754856	0.224
+TL	a	sorting	3	-	Sort	CoreToStg	3060488	0.968
+TL	a	sorting	3	-	Sort	CodeGen	48047176	20.227
+TL	a	sorting	3	-	Sort	WriteIface	1116192	0.141
+TL	a	sorting	3	-	Sort	systool:as	77504	0.219
+TL	a	sorting	3	-	non-module	initializing unit database	2368320	0.209
+TL	a	sorting	3	-	non-module	Chasing dependencies	3629232	13.912
+TL	a	sorting	3	-	non-module	systool:cc	145216	0.139
+TL	a	sorting	3	-	non-module	systool:cc	121896	0.096
+TL	a	sorting	3	-	non-module	systool:linker	300720	0.511
+TT	a	sorting	3	cpp	1	0.004	0.002	0.002
+TT	a	sorting	3	as	3	0.012	0.007	0.003
+TT	a	sorting	3	link-cc	2	0.029	0.025	0.003
+TT	a	sorting	3	ld	1	0.240	0.187	0.052

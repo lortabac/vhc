@@ -1,0 +1,132 @@
+I	a	exact-reals	hc	/home/lorenzo/.ghcup/bin/ghc
+I	a	exact-reals	hc_version	9.14.1
+I	a	exact-reals	hc_opts	-O1
+I	a	exact-reals	prog_hc_opts	-hide-all-packages -package base
+I	a	exact-reals	shape	ghc
+I	a	exact-reals	rts_way	-
+I	a	exact-reals	build_runs	3
+I	a	exact-reals	jobs	-
+I	a	exact-reals	build_affinity	0-3
+I	a	exact-reals	step0	yes
+I	a	exact-reals	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	a	exact-reals	date	2026-11-26T06:35:14Z
+I	a	exact-reals	git	3479ab1
+I	a	exact-reals	host	x86_64, 4 cpus
+I	a	exact-reals	cpus_all	24
+TB	a	exact-reals	1	0.86	0.76	0.09	224856
+TL	a	exact-reals	1	-	Main	Parser	7575200	3.198
+TL	a	exact-reals	1	-	Main	ConsistencyCheck	8584	0.008
+TL	a	exact-reals	1	-	Main	Renamer/typechecker	56179608	60.214
+TL	a	exact-reals	1	-	Main	Desugar	5982368	4.544
+TL	a	exact-reals	1	-	Main	Simplifier	80185672	58.616
+TL	a	exact-reals	1	-	Main	Specialise	7934520	2.249
+TL	a	exact-reals	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9038320	4.635
+TL	a	exact-reals	1	-	Main	Simplifier	86236376	34.353
+TL	a	exact-reals	1	-	Main	Simplifier	81574528	33.106
+TL	a	exact-reals	1	-	Main	Simplifier	57706336	24.231
+TL	a	exact-reals	1	-	Main	Float inwards	5104	0.008
+TL	a	exact-reals	1	-	Main	Called arity analysis	5152	0.003
+TL	a	exact-reals	1	-	Main	Simplifier	51477248	19.871
+TL	a	exact-reals	1	-	Main	Demand analysis (including Boxity)	7759336	3.121
+TL	a	exact-reals	1	-	Main	Constructed Product Result analysis	2454384	0.606
+TL	a	exact-reals	1	-	Main	Worker Wrapper binds	1480832	0.976
+TL	a	exact-reals	1	-	Main	Simplifier	103665272	67.070
+TL	a	exact-reals	1	-	Main	Exitification transformation	5096	0.008
+TL	a	exact-reals	1	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15585200	9.323
+TL	a	exact-reals	1	-	Main	Common sub-expression	5224	0.009
+TL	a	exact-reals	1	-	Main	Float inwards	5104	0.004
+TL	a	exact-reals	1	-	Main	Simplifier	74576776	36.226
+TL	a	exact-reals	1	-	Main	Demand analysis	8800360	2.618
+TL	a	exact-reals	1	-	Main	CoreTidy	7860192	5.137
+TL	a	exact-reals	1	-	Main	LatePlugins	792	0.003
+TL	a	exact-reals	1	-	Main	CorePrep	4412496	1.143
+TL	a	exact-reals	1	-	Main	CoreToStg	17128336	12.582
+TL	a	exact-reals	1	-	Main	CodeGen	273658408	112.483
+TL	a	exact-reals	1	-	Main	WriteIface	1117344	0.189
+TL	a	exact-reals	1	-	Main	systool:as	81288	0.288
+TL	a	exact-reals	1	-	non-module	initializing unit database	2368320	0.216
+TL	a	exact-reals	1	-	non-module	Chasing dependencies	57280	11.994
+TL	a	exact-reals	1	-	non-module	systool:cc	145584	0.236
+TL	a	exact-reals	1	-	non-module	systool:cc	122256	0.163
+TL	a	exact-reals	1	-	non-module	systool:linker	285536	0.479
+TT	a	exact-reals	1	as	1	0.015	0.014	0.000
+TT	a	exact-reals	1	link-cc	2	0.029	0.021	0.008
+TT	a	exact-reals	1	ld	1	0.239	0.187	0.051
+TB	a	exact-reals	2	0.85	0.74	0.11	224840
+TL	a	exact-reals	2	-	Main	Parser	7575200	3.020
+TL	a	exact-reals	2	-	Main	ConsistencyCheck	8584	0.008
+TL	a	exact-reals	2	-	Main	Renamer/typechecker	56179744	57.339
+TL	a	exact-reals	2	-	Main	Desugar	5982368	3.461
+TL	a	exact-reals	2	-	Main	Simplifier	80185672	59.265
+TL	a	exact-reals	2	-	Main	Specialise	7934520	2.230
+TL	a	exact-reals	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9038320	4.606
+TL	a	exact-reals	2	-	Main	Simplifier	86236376	38.032
+TL	a	exact-reals	2	-	Main	Simplifier	81574528	37.291
+TL	a	exact-reals	2	-	Main	Simplifier	57706336	23.832
+TL	a	exact-reals	2	-	Main	Float inwards	5104	0.006
+TL	a	exact-reals	2	-	Main	Called arity analysis	5152	0.003
+TL	a	exact-reals	2	-	Main	Simplifier	51477248	19.174
+TL	a	exact-reals	2	-	Main	Demand analysis (including Boxity)	7759336	3.126
+TL	a	exact-reals	2	-	Main	Constructed Product Result analysis	2454384	0.590
+TL	a	exact-reals	2	-	Main	Worker Wrapper binds	1480832	0.991
+TL	a	exact-reals	2	-	Main	Simplifier	103665272	66.885
+TL	a	exact-reals	2	-	Main	Exitification transformation	5096	0.007
+TL	a	exact-reals	2	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15585200	8.719
+TL	a	exact-reals	2	-	Main	Common sub-expression	5224	0.009
+TL	a	exact-reals	2	-	Main	Float inwards	5104	0.002
+TL	a	exact-reals	2	-	Main	Simplifier	74576776	36.596
+TL	a	exact-reals	2	-	Main	Demand analysis	8800360	2.760
+TL	a	exact-reals	2	-	Main	CoreTidy	7860192	5.374
+TL	a	exact-reals	2	-	Main	LatePlugins	792	0.003
+TL	a	exact-reals	2	-	Main	CorePrep	4412496	1.240
+TL	a	exact-reals	2	-	Main	CoreToStg	17128336	12.784
+TL	a	exact-reals	2	-	Main	CodeGen	273658408	112.071
+TL	a	exact-reals	2	-	Main	WriteIface	1117344	0.192
+TL	a	exact-reals	2	-	Main	systool:as	81288	0.266
+TL	a	exact-reals	2	-	non-module	initializing unit database	2368320	0.217
+TL	a	exact-reals	2	-	non-module	Chasing dependencies	57280	11.921
+TL	a	exact-reals	2	-	non-module	systool:cc	145584	0.342
+TL	a	exact-reals	2	-	non-module	systool:cc	122256	0.117
+TL	a	exact-reals	2	-	non-module	systool:linker	285536	0.507
+TT	a	exact-reals	2	as	1	0.014	0.012	0.002
+TT	a	exact-reals	2	link-cc	2	0.031	0.023	0.007
+TT	a	exact-reals	2	ld	1	0.236	0.181	0.054
+TB	a	exact-reals	3	0.86	0.76	0.09	224740
+TL	a	exact-reals	3	-	Main	Parser	7575200	2.982
+TL	a	exact-reals	3	-	Main	ConsistencyCheck	8584	0.007
+TL	a	exact-reals	3	-	Main	Renamer/typechecker	56181896	59.194
+TL	a	exact-reals	3	-	Main	Desugar	5982368	3.446
+TL	a	exact-reals	3	-	Main	Simplifier	80185672	59.591
+TL	a	exact-reals	3	-	Main	Specialise	7934520	2.193
+TL	a	exact-reals	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = False, OverSatApps = False})	9038320	4.500
+TL	a	exact-reals	3	-	Main	Simplifier	86236376	34.186
+TL	a	exact-reals	3	-	Main	Simplifier	81574528	32.619
+TL	a	exact-reals	3	-	Main	Simplifier	57706336	25.083
+TL	a	exact-reals	3	-	Main	Float inwards	5104	0.006
+TL	a	exact-reals	3	-	Main	Called arity analysis	5152	0.003
+TL	a	exact-reals	3	-	Main	Simplifier	51444480	18.173
+TL	a	exact-reals	3	-	Main	Demand analysis (including Boxity)	7759336	3.559
+TL	a	exact-reals	3	-	Main	Constructed Product Result analysis	2454384	0.586
+TL	a	exact-reals	3	-	Main	Worker Wrapper binds	1480832	0.330
+TL	a	exact-reals	3	-	Main	Simplifier	103632504	67.523
+TL	a	exact-reals	3	-	Main	Exitification transformation	5096	0.009
+TL	a	exact-reals	3	-	Main	Float out(FOS {Lam = Just 0, Consts = True, JoinsToTop = True, OverSatApps = True})	15585200	10.174
+TL	a	exact-reals	3	-	Main	Common sub-expression	5224	0.010
+TL	a	exact-reals	3	-	Main	Float inwards	5104	0.003
+TL	a	exact-reals	3	-	Main	Simplifier	74576776	38.370
+TL	a	exact-reals	3	-	Main	Demand analysis	8800360	2.834
+TL	a	exact-reals	3	-	Main	CoreTidy	7860192	5.252
+TL	a	exact-reals	3	-	Main	LatePlugins	792	0.002
+TL	a	exact-reals	3	-	Main	CorePrep	4412496	1.199
+TL	a	exact-reals	3	-	Main	CoreToStg	17128336	13.139
+TL	a	exact-reals	3	-	Main	CodeGen	273658408	112.198
+TL	a	exact-reals	3	-	Main	WriteIface	1117344	0.150
+TL	a	exact-reals	3	-	Main	systool:as	81288	0.298
+TL	a	exact-reals	3	-	non-module	initializing unit database	2368320	0.259
+TL	a	exact-reals	3	-	non-module	Chasing dependencies	57280	11.758
+TL	a	exact-reals	3	-	non-module	systool:cc	145584	0.239
+TL	a	exact-reals	3	-	non-module	systool:cc	122256	0.225
+TL	a	exact-reals	3	-	non-module	systool:linker	285536	0.536
+TT	a	exact-reals	3	as	1	0.016	0.014	0.002
+TT	a	exact-reals	3	link-cc	2	0.031	0.023	0.006
+TT	a	exact-reals	3	ld	1	0.242	0.193	0.047

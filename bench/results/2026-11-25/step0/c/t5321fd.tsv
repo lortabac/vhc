@@ -1,0 +1,66 @@
+I	c	t5321fd	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	t5321fd	hc_version	9.14.1
+I	c	t5321fd	hc_opts	-O1
+I	c	t5321fd	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	t5321fd	shape	compile-only
+I	c	t5321fd	root	T5321FD.hs
+I	c	t5321fd	gen	no
+I	c	t5321fd	inputs_sha256	8b70d8046085bda3165c01cee6897513fff04fade023f63ef8f6cfc88e9a873d
+I	c	t5321fd	rts_way	-
+I	c	t5321fd	build_runs	3
+I	c	t5321fd	jobs	-
+I	c	t5321fd	build_affinity	0-3
+I	c	t5321fd	step0	yes
+I	c	t5321fd	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	t5321fd	date	2026-11-26T07:34:17Z
+I	c	t5321fd	git	3479ab1
+I	c	t5321fd	host	x86_64, 4 cpus
+I	c	t5321fd	cpus_all	24
+TB	c	t5321fd	1	0.17	0.14	0.03	186068
+TL	c	t5321fd	1	-	T5321FD	Parser	1922304	0.432
+TL	c	t5321fd	1	-	T5321FD	ConsistencyCheck	4600	0.004
+TL	c	t5321fd	1	-	T5321FD	Renamer/typechecker	49724392	31.458
+TL	c	t5321fd	1	-	T5321FD	Desugar	2462320	2.737
+TL	c	t5321fd	1	-	T5321FD	Simplifier	29901808	27.469
+TL	c	t5321fd	1	-	T5321FD	CoreTidy	5960648	2.100
+TL	c	t5321fd	1	-	T5321FD	LatePlugins	792	0.002
+TL	c	t5321fd	1	-	T5321FD	CorePrep	2256992	0.557
+TL	c	t5321fd	1	-	T5321FD	CoreToStg	7976608	4.557
+TL	c	t5321fd	1	-	T5321FD	CodeGen	115402688	34.753
+TL	c	t5321fd	1	-	T5321FD	WriteIface	1116256	0.128
+TL	c	t5321fd	1	-	T5321FD	systool:as	81224	0.271
+TL	c	t5321fd	1	-	non-module	initializing unit database	2368320	0.229
+TL	c	t5321fd	1	-	non-module	Chasing dependencies	48320	0.946
+TT	c	t5321fd	1	as	1	0.010	0.007	0.003
+TB	c	t5321fd	2	0.17	0.14	0.03	186180
+TL	c	t5321fd	2	-	T5321FD	Parser	1922304	0.430
+TL	c	t5321fd	2	-	T5321FD	ConsistencyCheck	4600	0.005
+TL	c	t5321fd	2	-	T5321FD	Renamer/typechecker	49723672	31.646
+TL	c	t5321fd	2	-	T5321FD	Desugar	2462320	2.767
+TL	c	t5321fd	2	-	T5321FD	Simplifier	29901808	28.321
+TL	c	t5321fd	2	-	T5321FD	CoreTidy	5960648	2.354
+TL	c	t5321fd	2	-	T5321FD	LatePlugins	792	0.003
+TL	c	t5321fd	2	-	T5321FD	CorePrep	2256992	0.560
+TL	c	t5321fd	2	-	T5321FD	CoreToStg	7976608	4.875
+TL	c	t5321fd	2	-	T5321FD	CodeGen	115402688	34.539
+TL	c	t5321fd	2	-	T5321FD	WriteIface	1116256	0.157
+TL	c	t5321fd	2	-	T5321FD	systool:as	81224	0.303
+TL	c	t5321fd	2	-	non-module	initializing unit database	2368320	0.228
+TL	c	t5321fd	2	-	non-module	Chasing dependencies	48320	0.895
+TT	c	t5321fd	2	as	1	0.011	0.007	0.003
+TB	c	t5321fd	3	0.17	0.13	0.03	186092
+TL	c	t5321fd	3	-	T5321FD	Parser	1922304	0.425
+TL	c	t5321fd	3	-	T5321FD	ConsistencyCheck	4600	0.004
+TL	c	t5321fd	3	-	T5321FD	Renamer/typechecker	49724328	31.198
+TL	c	t5321fd	3	-	T5321FD	Desugar	2462320	2.774
+TL	c	t5321fd	3	-	T5321FD	Simplifier	29901808	28.088
+TL	c	t5321fd	3	-	T5321FD	CoreTidy	5960648	2.132
+TL	c	t5321fd	3	-	T5321FD	LatePlugins	792	0.002
+TL	c	t5321fd	3	-	T5321FD	CorePrep	2256992	0.554
+TL	c	t5321fd	3	-	T5321FD	CoreToStg	7976608	4.740
+TL	c	t5321fd	3	-	T5321FD	CodeGen	115402688	33.738
+TL	c	t5321fd	3	-	T5321FD	WriteIface	1116256	0.136
+TL	c	t5321fd	3	-	T5321FD	systool:as	81224	0.303
+TL	c	t5321fd	3	-	non-module	initializing unit database	2368320	0.211
+TL	c	t5321fd	3	-	non-module	Chasing dependencies	48320	0.895
+TT	c	t5321fd	3	as	1	0.010	0.005	0.005

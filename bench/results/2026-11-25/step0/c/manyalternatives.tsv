@@ -1,0 +1,66 @@
+I	c	manyalternatives	hc	/home/lorenzo/.ghcup/bin/ghc
+I	c	manyalternatives	hc_version	9.14.1
+I	c	manyalternatives	hc_opts	-O1
+I	c	manyalternatives	prog_hc_opts	-O0 -hide-all-packages -package base
+I	c	manyalternatives	shape	compile-only
+I	c	manyalternatives	root	ManyAlternatives.hs
+I	c	manyalternatives	gen	yes
+I	c	manyalternatives	inputs_sha256	4da0e2251c28db4fabca646b54be7375419921f8cae1b65632a40f53a59fdfab
+I	c	manyalternatives	rts_way	-
+I	c	manyalternatives	build_runs	3
+I	c	manyalternatives	jobs	-
+I	c	manyalternatives	build_affinity	0-3
+I	c	manyalternatives	step0	yes
+I	c	manyalternatives	tools	gcc=/usr/bin/gcc ld=/usr/bin/ld ar=/usr/bin/ar
+I	c	manyalternatives	date	2026-11-26T07:33:45Z
+I	c	manyalternatives	git	3479ab1
+I	c	manyalternatives	host	x86_64, 4 cpus
+I	c	manyalternatives	cpus_all	24
+TB	c	manyalternatives	1	0.35	0.31	0.03	212468
+TL	c	manyalternatives	1	-	ManyAlternatives	Parser	35707864	18.403
+TL	c	manyalternatives	1	-	ManyAlternatives	ConsistencyCheck	4600	0.005
+TL	c	manyalternatives	1	-	ManyAlternatives	Renamer/typechecker	52967616	34.174
+TL	c	manyalternatives	1	-	ManyAlternatives	Desugar	72109264	29.153
+TL	c	manyalternatives	1	-	ManyAlternatives	Simplifier	74206144	18.588
+TL	c	manyalternatives	1	-	ManyAlternatives	CoreTidy	21020368	6.721
+TL	c	manyalternatives	1	-	ManyAlternatives	LatePlugins	792	0.002
+TL	c	manyalternatives	1	-	ManyAlternatives	CorePrep	14390296	4.084
+TL	c	manyalternatives	1	-	ManyAlternatives	CoreToStg	30810392	29.913
+TL	c	manyalternatives	1	-	ManyAlternatives	CodeGen	414032752	124.862
+TL	c	manyalternatives	1	-	ManyAlternatives	WriteIface	1119024	0.179
+TL	c	manyalternatives	1	-	ManyAlternatives	systool:as	82320	0.299
+TL	c	manyalternatives	1	-	non-module	initializing unit database	2368320	0.231
+TL	c	manyalternatives	1	-	non-module	Chasing dependencies	49352	0.537
+TT	c	manyalternatives	1	as	1	0.020	0.015	0.004
+TB	c	manyalternatives	2	0.35	0.30	0.04	212932
+TL	c	manyalternatives	2	-	ManyAlternatives	Parser	35707864	16.647
+TL	c	manyalternatives	2	-	ManyAlternatives	ConsistencyCheck	4600	0.005
+TL	c	manyalternatives	2	-	ManyAlternatives	Renamer/typechecker	52967616	33.161
+TL	c	manyalternatives	2	-	ManyAlternatives	Desugar	72109264	30.549
+TL	c	manyalternatives	2	-	ManyAlternatives	Simplifier	74206144	19.195
+TL	c	manyalternatives	2	-	ManyAlternatives	CoreTidy	21020368	6.675
+TL	c	manyalternatives	2	-	ManyAlternatives	LatePlugins	792	0.002
+TL	c	manyalternatives	2	-	ManyAlternatives	CorePrep	14390296	4.166
+TL	c	manyalternatives	2	-	ManyAlternatives	CoreToStg	30810392	29.844
+TL	c	manyalternatives	2	-	ManyAlternatives	CodeGen	414032752	125.281
+TL	c	manyalternatives	2	-	ManyAlternatives	WriteIface	1119024	0.171
+TL	c	manyalternatives	2	-	ManyAlternatives	systool:as	82320	0.348
+TL	c	manyalternatives	2	-	non-module	initializing unit database	2368320	0.213
+TL	c	manyalternatives	2	-	non-module	Chasing dependencies	49352	0.491
+TT	c	manyalternatives	2	as	1	0.021	0.018	0.003
+TB	c	manyalternatives	3	0.35	0.31	0.03	212632
+TL	c	manyalternatives	3	-	ManyAlternatives	Parser	35707864	17.262
+TL	c	manyalternatives	3	-	ManyAlternatives	ConsistencyCheck	4600	0.005
+TL	c	manyalternatives	3	-	ManyAlternatives	Renamer/typechecker	52967632	33.008
+TL	c	manyalternatives	3	-	ManyAlternatives	Desugar	72109264	30.688
+TL	c	manyalternatives	3	-	ManyAlternatives	Simplifier	74206144	18.771
+TL	c	manyalternatives	3	-	ManyAlternatives	CoreTidy	21020368	7.185
+TL	c	manyalternatives	3	-	ManyAlternatives	LatePlugins	792	0.003
+TL	c	manyalternatives	3	-	ManyAlternatives	CorePrep	14390296	4.110
+TL	c	manyalternatives	3	-	ManyAlternatives	CoreToStg	30810392	29.210
+TL	c	manyalternatives	3	-	ManyAlternatives	CodeGen	414032752	125.022
+TL	c	manyalternatives	3	-	ManyAlternatives	WriteIface	1119024	0.186
+TL	c	manyalternatives	3	-	ManyAlternatives	systool:as	82320	0.311
+TL	c	manyalternatives	3	-	non-module	initializing unit database	2368320	0.209
+TL	c	manyalternatives	3	-	non-module	Chasing dependencies	49352	0.525
+TT	c	manyalternatives	3	as	1	0.020	0.016	0.004
