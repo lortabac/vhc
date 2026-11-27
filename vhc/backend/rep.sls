@@ -2,7 +2,7 @@
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
   (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
-          ex-co-count no-atom-var? rep=?)
+          ex-co-count no-atom-var? atom-lit? rep=?)
   (import (chezscheme)
           (only (vhc std) some none some?)
           (vhc match)
@@ -31,6 +31,9 @@
     Lowering builds something for it, so as a con arg it needs a
     binding: the iface's static_con test and lowering's static tops
     say caf for such a con (D195).
+  - atom-lit?: a literal that is an IR atom. The iface's static_con
+    test and lowering's static tops use it; lowering's lit-atom must
+    agree.
 
   Don't copy them.
   |#
@@ -236,6 +239,18 @@
                     (and (string=? m "GHC.Internal.Unsafe.Coerce")
                          (string=? occ "unsafeCoerce#"))))]
           [(core:l _ _) #f])))
+
+  ;; Is the literal l an IR atom? A string is a str atom (an index in
+  ;; the module's strings), a bignat stays a lit. A label is not: it
+  ;; is unsupported in M2.
+  (define (atom-lit? l)
+    (match l
+      [(core:num _ _) #t]
+      [(core:bignat _) #t]
+      [(core:char _) #t]
+      [(core:string _) #t]
+      [(core:nulladdr) #t]
+      [(core:label _ _) #f]))
 
   ;; Are the reps a and b the same? (vhc core lint) has its own copy:
   ;; vhc/core can't import the backend.

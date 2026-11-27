@@ -7,8 +7,9 @@ on the IR (every use carries its binding's record, evaluated flags of
 binders, call, con and acon arg counts, apply takes an evaluated fn,
 case takes a value, tail atoms are in WHNF; jumps name a join
 label in scope (tail positions only) with as many args as params; a
-known_calls fun is only called; no top has known_calls). Entries are
-one line each (the canonical text, D163).
+known_calls fun is only called; no top has known_calls; str atoms
+and string tops index the module's strings; a string rhs is only a
+top's). Entries are one line each (the canonical text, D163).
 
 - erasure.vcore: casts, type args and type binders go; a cobndr is a
   zero-width param; a coarg body is void; a lam in expression position
@@ -128,3 +129,10 @@ one line each (the canonical text, D163).
   extra-lambda case (a pap: no join); known_calls #t (a call in a
   thunk, a scrutinee, an over-application, some tail calls, dead)
   and #f (a pap, an arg); exported and local tops stay #f.
+- strings.vcore: string literals (D192 (3)): str atoms in a fun
+  body, a CAF, a thunk arg, a local Addr# let and a scrutinee; the
+  same bytes share one index; Addr# tops (string INDEX), one sharing
+  an atom's index, and a use of one; an empty string; TrNameS of a
+  string (static con) and the $trModule shape (CAF, no hoisting);
+  exact float and double literals and a bignat in static cons. The
+  module's strings are checked in order.

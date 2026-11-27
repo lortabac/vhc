@@ -25,9 +25,11 @@
     zero-width parameter, so arities agree with the iface (D29). A
     lam with only type binders is its body; an app with only type
     args is its head.
-  - Atoms (trivial): a var, a literal (not a string, a label or a
-    bignat), a coarg, and a cast, a type app or a type lam of one
-    (as GHC's exprIsTrivial).
+  - Atoms (trivial): a var, a literal (not a label), a coarg, and a
+    cast, a type app or a type lam of one (as GHC's exprIsTrivial). A
+    string literal is a str atom, its index in the module's strings
+    (Note [String table] in (vhc backend lower-env)). A bignat stays a
+    lit atom.
   - lower-tail: an expr in tail position is in WHNF (D123). See Note
     [Tail force] in ir.chr. lower-tail only looks at the node it
     gets, so every tail position is lowered with lower-tail: fun and
@@ -271,7 +273,7 @@
   - else let b = thunk rhs, b not evaluated.
   b is in scope in body only. A local rec of lambdas is a letrec of
   funs, every binder a known fun in every rhs and in body. A rec with
-  any other rhs is T06's (rec data). A b of tuple rep: Note [Unboxed
+  any other rhs is S03.T06c's (rec data). A b of tuple rep: Note [Unboxed
   tuples].
   A known fun's arity and param reps count Core params, a tuple one
   as one. They come from the Core lam binders, never from the IR
@@ -342,7 +344,13 @@
     force of a pap is a no-op;
   - anything else is a thunk (a CAF): a con whose args need bindings
     too, since a top has no place for them.
-  A top rec is lambdas only; rec data is T06's.
+  That is for a lifted top. A top of rep addr whose rhs is exactly a
+  string literal is the rhs string of its index (ir.chr Note
+  [Strings]). It shares the index with the str atoms of the same
+  bytes. Any other
+  non-lifted top is a bug: GHC allows only these (Note [Core
+  top-level string literals]).
+  A top rec is lambdas only; rec data is S03.T06b's.
   |#
 
   #| Note [Unboxed tuples]
@@ -425,7 +433,8 @@
   #| Note [Unsupported until]
 
   Lowering is built in steps. A construct that a later task handles
-  raises (error 'lower "unsupported until S03.T0N: …" x), N the task.
+  raises (error 'lower "unsupported until S03.T0N: …" x), N the task
+  (with its letter when it is split: S03.T06b).
   These are internal errors, not diags: Lint-clean Core is the
   input, and nothing here is the user's fault. What no M2 task lowers
   raises "unsupported in M2: …" (unsupported-m2 in (vhc backend
@@ -451,7 +460,7 @@
                        (core:header-exports h)
                        (cf:vcore-decls v)
                        tops
-                       '()))))
+                       (collected-strings env)))))
 
   ;; The tops of the entries bs, in order. let* keeps the effects
   ;; (fresh serials, errors) in entry order.
@@ -470,7 +479,7 @@
       [(core:nonrec bndr rhs) (list (lower-top env bndr rhs))]
       [(core:rec defs) (lower-defs env defs)]))
 
-  ;; The tops of a top rec: lambdas only (rec data is T06's).
+  ;; The tops of a top rec: lambdas only (rec data is S03.T06b's).
   (define (lower-defs env defs)
     (cond
       [(null? defs) '()]
@@ -480,27 +489,42 @@
               [rhs (let-values ([(bndrs body) (peel (core:def-rhs d))])
                      (if (exists value-bndr? bndrs)
                          (lower-fun env bndrs body)
-                         (unsupported "T06" "top-level rec with a non-lambda" d)))]
+                         (unsupported "T06b" "top-level rec with a non-lambda" d)))]
               [rest (lower-defs env (cdr defs))])
          (cons (ir:make-top (topinfo-var t) rhs) rest))]))
 
   ;; The top bndr = rhs. See Note [Tops].
   (define (lower-top env bndr rhs)
     (let ([t (top-info env bndr)])
-      (let-values ([(bndrs body) (peel rhs)])
-        (when (and (self-call? (bndr-name bndr) bndrs body)
-                   (not (unary-op? env (bndr-name bndr))))
-          (error 'lower-top "selector without a dictsel mark" (bndr-name bndr)))
-        (ir:make-top
-         (topinfo-var t)
-         (cond
-           [(exists value-bndr? bndrs) (lower-fun env bndrs body)]
-           [(topinfo-static? t)
-            (bind-tyvars! env bndrs)
-            (let ([c (static-con env (ucm-strip env body))])
-              (unbind-tyvars! env bndrs)
-              c)]
-           [else (or (static-pap env body) (ir:make-thunk (lower-tail env rhs)))])))))
+      (if (core:lifted? (bndr-rep bndr))
+          (lower-lifted-top env t bndr rhs)
+          (ir:make-top (topinfo-var t) (string-top env bndr rhs)))))
+
+  ;; The string rhs of the non-lifted top bndr = rhs (Note [Tops]).
+  (define (string-top env bndr rhs)
+    (match rhs
+      [(core:lit (core:string bv))
+       (if (core:addr? (bndr-rep bndr))
+           (ir:make-string (string-index env bv))
+           (error 'string-top "string top that is not addr" (bndr-name bndr)))]
+      [else (error 'string-top "non-lifted top that is not a string" (bndr-name bndr))]))
+
+  ;; The lifted top bndr = rhs, t its topinfo.
+  (define (lower-lifted-top env t bndr rhs)
+    (let-values ([(bndrs body) (peel rhs)])
+      (when (and (self-call? (bndr-name bndr) bndrs body)
+                 (not (unary-op? env (bndr-name bndr))))
+        (error 'lower-lifted-top "selector without a dictsel mark" (bndr-name bndr)))
+      (ir:make-top
+       (topinfo-var t)
+       (cond
+         [(exists value-bndr? bndrs) (lower-fun env bndrs body)]
+         [(topinfo-static? t)
+          (bind-tyvars! env bndrs)
+          (let ([c (static-con env (ucm-strip env body))])
+            (unbind-tyvars! env bndrs)
+            c)]
+         [else (or (static-pap env body) (ir:make-thunk (lower-tail env rhs)))]))))
 
   ;; Is body (after peel, bndrs its lam binders) a call of name with
   ;; exactly its own value params, in order? For a nonrec top that is
@@ -708,9 +732,9 @@
   (define (lower-lit env l)
     (match l
       [(core:num _ _) (error 'lower-lit "literal that should be an atom" l)]
-      [(core:bignat _) (unsupported "T06" "bignat literal" l)]
+      [(core:bignat _) (error 'lower-lit "literal that should be an atom" l)]
       [(core:char _) (error 'lower-lit "literal that should be an atom" l)]
-      [(core:string _) (unsupported "T06" "string literal" l)]
+      [(core:string _) (error 'lower-lit "literal that should be an atom" l)]
       [(core:nulladdr) (error 'lower-lit "literal that should be an atom" l)]
       [(core:label name _)
        (if (fwrapper-label? env name)
@@ -1366,13 +1390,14 @@
       (unbind-local! env v)
       body2))
 
-  ;; A local rec: lambdas only, a letrec of funs (rec data is T06's).
+  ;; A local rec: lambdas only, a letrec of funs (rec data is
+  ;; S03.T06c's).
   ;; Every binder is a known fun in every rhs and in body.
   (define (lower-letrec env defs body)
     (let ([vs (map (lambda (d) (ir:var-with-evaluated (bndr->var (core:def-bndr d)) #t))
                    defs)])
       (unless (for-all lambda-def? defs)
-        (unsupported "T06" "local rec with a non-lambda" defs))
+        (unsupported "T06c" "local rec with a non-lambda" defs))
       (bind-defs! env defs vs)
       (let* ([binds (lower-rec-binds env defs vs)]
              [body2 (lower-tail env body)])
@@ -2499,12 +2524,12 @@
   ;;; Atoms
 
   ;; The atom of e when e is trivial: a var (not a worker), a literal
-  ;; (not a string, a label or a bignat), a coarg, a cast, a type app
-  ;; or a type lam of one. Else none.
+  ;; (not a label), a coarg, a cast, a type app or a type lam of one.
+  ;; Else none.
   (define (trivial env e)
     (match e
       [(core:var name) (var-atom env name)]
-      [(core:lit l) (lit-atom l)]
+      [(core:lit l) (lit-atom env l)]
       [(core:app fn args)
        (if (for-all core:tyarg? args)
            (trivial env fn)
@@ -2575,11 +2600,14 @@
       [(core:e u m _) (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim"))]
       [(core:l _ _) #f]))
 
-  (define (lit-atom l)
+  ;; The atom of the literal l. It must agree with atom-lit? in (vhc
+  ;; backend rep). A string is a str of its index (Note [String table] in (vhc
+  ;; backend lower-env)). A label is none.
+  (define (lit-atom env l)
     (match l
       [(core:num _ _) (some (ir:make-lit l))]
-      [(core:bignat _) none]
+      [(core:bignat _) (some (ir:make-lit l))]
       [(core:char _) (some (ir:make-lit l))]
-      [(core:string _) none]
+      [(core:string bv) (some (ir:make-str (string-index env bv)))]
       [(core:nulladdr) (some (ir:make-lit l))]
       [(core:label _ _) none])))

@@ -9,6 +9,8 @@
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
     lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
+    ;; Strings (Note [String table])
+    string-index collected-strings
     ;; Errors
     unsupported-m2
     ;; Locals of the current entry
@@ -26,7 +28,7 @@
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) box-con? ex-co-count no-atom-var? flat-reps
+          (only (vhc backend rep) box-con? ex-co-count no-atom-var? atom-lit? flat-reps
                 sum-slot-reps)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (prefix (ychr ground-types core) core:)
@@ -120,11 +122,13 @@
   ;; the class of each own class-op selector, by symbol (its dictsel
   ;; mark). classes: the UNARY flag of each class decl, by symbol.
   ;; decls: the decl of each tycon, by symbol. wrappers: the labels of
-  ;; the fwrapper entries.
+  ;; the fwrapper entries. strings: the index of each string literal, by
+  ;; its bytes; string-list: the literals, last first (Note [String
+  ;; table]).
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
-            decls wrappers)
+            decls wrappers strings (mutable string-list))
     (sealed #t))
 
   ;; A tycon: its TCBs, and its kind after them.
@@ -163,7 +167,8 @@
                           (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable)
-                          (map core:fwrapper-label (cf:vcore-fwrappers v)))])
+                          (map core:fwrapper-label (cf:vcore-fwrappers v))
+                          (make-hashtable equal-hash equal?) '())])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
@@ -171,6 +176,7 @@
       (let ([rhss (make-eq-hashtable)])
         (for-each (lambda (b) (add-tops! env rhss b)) (cf:vcore-binds v))
         (mark-static-tops! env rhss))
+      (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
       env))
 
   ;;; Constructors and tycons
@@ -458,7 +464,7 @@
       [else none]))
 
   ;; rhss: the rhs of each own top, by symbol, for mark-static-tops!.
-  ;; Only nonrec tops go there: a top rec of non-lambdas is T06's.
+  ;; Only nonrec tops go there: a top rec of non-lambdas is S03.T06b's.
   (define (add-tops! env rhss b)
     (match b
       [(core:nonrec bndr rhs)
@@ -513,15 +519,17 @@
     con of no args, as in core-iface's con-kind. So x = N A is con A.
   - else as many value args as REPARGs, each an atom: a var that is
     an IR atom (not no-atom-var? of (vhc backend rep): no worker,
-    primop, …), a literal that is an IR atom, a coarg, a cast of one;
+    primop, …), a literal that is an IR atom (atom-lit? there; only
+    a label is not), a coarg, a cast of one;
   - an atom in a strict field is a value: a literal, a coarg, a
     non-lifted var, an own fun or static top. A top on a strict cycle
     (itself included) is not static.
   A nullary con is no atom in the IR (no use names a worker), nor is
   a primop (an eta fun), so as an arg it needs a binding, and a top
   has no place for one. So a con with such an arg is a thunk, and
-  core-iface says caf too. T06 may hoist such args to tops of their
-  own.
+  core-iface says caf too. No hoisting of such args to tops of their
+  own (GHC's wantFloatTop is not ported). So n = TrNameS "x"# is a
+  con, but $trModule = Module (TrNameS "m"#) (TrNameS "M"#) is a CAF.
   (##) is a worker too, so it is no atom here, though lowering makes
   it the atom void elsewhere. So x = K (##) is a caf on both sides.
   |#
@@ -612,7 +620,7 @@
   (define (static-atom? env e)
     (match e
       [(core:var name) (not (no-atom-name? env name))]
-      [(core:lit l) (ir-lit? l)]
+      [(core:lit l) (atom-lit? l)]
       [(core:coarg _) #t]
       [(core:cast inner _) (static-atom? env inner)]
       [else #f]))
@@ -660,17 +668,6 @@
     (let ([x (lookup-ext env name)])
       (no-atom-var? name (some? (lookup-con env name)) (and x (some (extinfo-kind x))))))
 
-  ;; Is l a literal the IR has as an atom (not a string, a label or a
-  ;; bignat)?
-  (define (ir-lit? l)
-    (match l
-      [(core:num _ _) #t]
-      [(core:bignat _) #f]
-      [(core:char _) #t]
-      [(core:string _) #f]
-      [(core:nulladdr) #t]
-      [(core:label _ _) #f]))
-
   ;; How many value args of cr's worker fill the cobndrs among its
   ;; existentials (ex-co-count in (vhc backend rep)).
   (define (con-ex-cos cr)
@@ -690,6 +687,68 @@
       [(core:family _ _ _) #f]
       [(core:abstract _ _ _) #f]
       [(core:axiom _ _ _ _) #f]))
+
+  ;;; Strings
+
+  #| Note [String table]
+
+  The module's strings (ir.chr Note [Strings]) are built here, once,
+  before any entry is lowered. intern-bind! walks each entry in file
+  order, each expr in pre-order, left to right, and gives each new
+  bytevector the next index. Same bytes, same index. So the order is
+  Core's and does not depend on the order lowering looks at things.
+  Types, binder infos (unfoldings) and alits are not walked: they
+  never reach the IR (a string alit is unsupported in M2).
+
+  Lowering may drop dead code (a default next to a box acon), so an
+  entry may be unused. That is fine.
+  |#
+
+  (define (intern-bind! env b)
+    (match b
+      [(core:nonrec _ rhs) (intern-expr! env rhs)]
+      [(core:rec defs) (for-each (lambda (d) (intern-expr! env (core:def-rhs d))) defs)]))
+
+  (define (intern-expr! env e)
+    (match e
+      [(core:var _) (void)]
+      [(core:lit l) (intern-lit! env l)]
+      [(core:app fn args)
+       (intern-expr! env fn)
+       (for-each (lambda (a) (intern-expr! env a)) args)]
+      [(core:lam _ body) (intern-expr! env body)]
+      [(core:let b body)
+       (intern-bind! env b)
+       (intern-expr! env body)]
+      [(core:case scrut _ _ alts)
+       (intern-expr! env scrut)
+       (for-each (lambda (a) (intern-expr! env (core:alt-rhs a))) alts)]
+      [(core:cast inner _) (intern-expr! env inner)]
+      [(core:tyarg _) (void)]
+      [(core:coarg _) (void)]
+      [(core:fcall _ _ _ _ _) (void)]))
+
+  (define (intern-lit! env l)
+    (match l
+      [(core:string bv)
+       (let ([t (env-strings env)])
+         (unless (hashtable-contains? t bv)
+           (hashtable-set! t bv (hashtable-size t))
+           (env-string-list-set! env (cons bv (env-string-list env)))))]
+      [(core:num _ _) (void)]
+      [(core:bignat _) (void)]
+      [(core:char _) (void)]
+      [(core:nulladdr) (void)]
+      [(core:label _ _) (void)]))
+
+  ;; The index of the string literal bv in the module's strings.
+  (define (string-index env bv)
+    (or (hashtable-lookup (env-strings env) bv)
+        (error 'string-index "string literal not in the table" bv)))
+
+  ;; The module's strings, in index order.
+  (define (collected-strings env)
+    (reverse (env-string-list env)))
 
   ;;; Locals of the current entry
 

@@ -56,8 +56,11 @@
 %
 % Note [Strings]
 % A string literal is an index into the module's strings table. The
-% table has one bytevector per distinct literal, indexed from 0. The
-% string table pass builds it. Codegen gives each entry a top-level
+% table has one bytevector per distinct literal, indexed from 0.
+% Lowering builds it, in Core order (first use), with the same bytes
+% at the same index. A str atom may appear anywhere, and a top-level
+% string shares its index with them. An entry may be unused (dead code
+% that lowering drops). Codegen gives each entry a top-level
 % immobile bytevector (§8.3). lit never holds a string. A top-level
 % Addr# binding is the rhs string(index), as GHC's StgTopStringLit: it
 % binds the var to the address of that entry. Lint allows string only
@@ -144,8 +147,11 @@
 % VAR: a variable, at its binding and at each use (Note [Var records at uses]).
 :- chr_type var ---> var(name :: name, rep :: rep, evaluated :: bool).
 
-% ATOM. str: a strings table index (Note [Strings]). void: the dummy
-% (Note [void]).
+% ATOM. str: a strings table index (Note [Strings]). lit: never a
+% string or a label. A bignat lit is a BigNat# (unlifted): codegen
+% makes one constant byte array of its 64-bit limbs, lowest first,
+% native endian, no zero top limb (0 is empty). void: the dummy (Note
+% [void]).
 :- chr_type atom ---> use(var :: var)
                     ; lit(lit :: literal)
                     ; str(index :: int)

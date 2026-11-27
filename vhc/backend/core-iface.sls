@@ -35,11 +35,12 @@
       of an own decl or of an extdecl, saturated (as many value args
       as REPARGs), each value arg an atom (var, lit, coarg, or a cast
       of one) but not a con or another var that is no IR atom
-      (no-atom-var? in (vhc backend rep): a primop, …), nor a string,
-      label or bignat literal:
-      in the IR these are no atoms, lowering binds them, and a top
-      has no place for that (Note [Static tops] in (vhc backend
-      lower-env)). An arg in a strict field must also
+      (no-atom-var? in (vhc backend rep): a primop, …): in the IR
+      these are no atoms, lowering binds them, and a top has no
+      place for that (Note [Static tops] in (vhc backend
+      lower-env)). A literal is an atom unless it is a label
+      (atom-lit? there), which is unsupported in M2. An arg in a
+      strict field must also
       be a value: a lit, a coarg, a cast of a value, a non-lifted var,
       or an own binder that is a static_con, a fun, a static_pap or
       unlifted. A saturated worker evaluates its strict args (GHC's
@@ -305,8 +306,8 @@
       [(iface:static_pap _) #t]
       [(iface:unlifted) #t]))
 
-  ;; A literal is an atom only when the IR has it as one (not a string,
-  ;; a label or a bignat), as in lowering.
+  ;; A literal is an atom only when the IR has it as one (atom-lit?),
+  ;; as in lowering.
   (define (atom-arg? e)
     (match e
       [(core:var _) #t]
@@ -314,15 +315,6 @@
       [(core:coarg _) #t]
       [(core:cast inner _) (atom-arg? inner)]
       [else #f]))
-
-  (define (atom-lit? l)
-    (match l
-      [(core:num _ _) #t]
-      [(core:bignat _) #f]
-      [(core:char _) #t]
-      [(core:string _) #f]
-      [(core:nulladdr) #t]
-      [(core:label _ _) #f]))
 
   ;; The kind of the extid name, or none.
   (define (extid-kind env name)

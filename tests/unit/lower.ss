@@ -285,13 +285,16 @@
 ;;   a let-values rhs. A join's label is not in its own rhs; a
 ;;   joinrec's are in every rhs (ir.chr Note [Join scope]);
 ;; - a fun with known_calls #t used other than as a call's fn, and a
-;;   top with known_calls #t.
+;;   top with known_calls #t;
+;; - a str atom or a string top whose index is not in the module's
+;;   strings, and a string rhs that is not a top's.
 ;; A prim's atoms are checked as uses. A small lint, until T07 has the
 ;; real one.
 (define (scope-problems v m)
   (define globals (global-vars v m))
   (define arities (top-arities m))
   (define con-marks (con-stricts v))
+  (define n-strings (length (ir:module-strings m)))
   (define problems '())
   ;; The names of the known_calls funs of the current top.
   (define known '())
@@ -316,10 +319,14 @@
     (rep-flag! x)
     (when (assoc (cadr x) scope) (bad! "bound twice" x))
     (cons (cons (cadr x) x) scope))
+  (define (index! x i)
+    (unless (< -1 i n-strings) (bad! "string index out of range" x)))
   (define (atom! scope a)
     (when (and (pair? a) (eq? (car a) 'use))
       (check-var! scope (cadr a))
-      (value-use! (cadr a))))
+      (value-use! (cadr a)))
+    (when (and (pair? a) (eq? (car a) 'str))
+      (index! a (cadr a))))
   (define (atoms! scope as) (for-each (lambda (a) (atom! scope a)) as))
   (define (unforced? a)
     (and (pair? a) (eq? (car a) 'use)
@@ -338,6 +345,7 @@
            (bad! "con arg count" r)))
        (atoms! scope (caddr r))]
       [(pap) (check-var! scope (cadr r)) (value-use! (cadr r)) (atoms! scope (caddr r))]
+      [(string) (bad! "string rhs not in a top" r)]
       [else (bad! "unknown rhs" r)]))
   ;; labels: the labels in scope, as (label . param count).
   (define (expr! scope labels e tail?)
@@ -418,10 +426,12 @@
                 (when (memq kind '(fun con)) (flag! (cadr t) #t))
                 (when (eq? kind 'thunk) (flag! (cadr t) #f))
                 (when (and (eq? kind 'fun) (cadddr (caddr t)))
-                  (bad! "known_calls on a top" (cadr t))))
-              (set! known '())
-              (set! local-arities '())
-              (rhs! '() (cadr t) (caddr t)))
+                  (bad! "known_calls on a top" (cadr t)))
+                (set! known '())
+                (set! local-arities '())
+                (if (eq? kind 'string)
+                    (begin (rep-flag! (cadr t)) (index! t (cadr (caddr t))))
+                    (rhs! '() (cadr t) (caddr t)))))
             (map ir->datum (ir:module-binds m)))
   (reverse problems))
 
@@ -553,7 +563,31 @@
                   (in-let (ir:make-let yv (ir:make-pap f '())
                                        (ir:make-atom (ir:make-use yv)))))
     (check-equal! "scope walk: known_calls on a top" '("known_calls on a top")
-                  (problems (ir:make-fun (list xv) (ir:make-atom ir:void) #t)))))
+                  (problems (ir:make-fun (list xv) (ir:make-atom ir:void) #t))))
+  ;; Strings: the module m has none.
+  (check-equal! "scope walk: str index out of range" '("string index out of range")
+                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-str 0)) #f)))
+  (check-equal! "scope walk: string top index out of range" '("string index out of range")
+                (let ([sv (ir:make-var (e-name "Exprs" "s") core:addr #t)])
+                  (map car (scope-problems
+                            exprs
+                            (ir:make-module "main" "Exprs" 1 '() '()
+                                            (list (ir:make-top sv (ir:make-string 0)))
+                                            '())))))
+  (check-equal! "scope walk: string rhs in a let" '("string rhs not in a top")
+                (problems (ir:make-fun (list xv)
+                                       (ir:make-let (ir:make-var (core:make-l "s" 1)
+                                                                 core:addr #t)
+                                                    (ir:make-string 0)
+                                                    (ir:make-atom ir:void))
+                                       #f)))
+  (check-equal! "scope walk: str in range" '()
+                (let ([f (ir:make-fun (list xv) (ir:make-atom (ir:make-str 0)) #f)])
+                  (map car (scope-problems
+                            exprs
+                            (ir:make-module "main" "Exprs" 1 '() '()
+                                            (list (ir:make-top plus f))
+                                            (list (string->utf8 "a"))))))))
 
 ;;; Fixtures
 
@@ -563,17 +597,21 @@
                 (ir->datum (ir:module-binds m))
                 (ir->datum (ir:module-binds (join-points m)))))
 
-;; The tops of a lowered fixture, as datums. Also checks that the
-;; module has no strings, the fixture's decls as they are, no scope
-;; problems, and that join-points is idempotent on it.
-(define (lowered path)
+;; The IR module of a fixture. Also checks the fixture's decls as they
+;; are, no scope problems, and that join-points is idempotent on it.
+(define (lowered-module path)
   (let* ([v (read-clean path)]
          [m (lower-vcore v)])
-    (check-equal! (string-append path ": strings") '() (ir:module-strings m))
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
     (check-equal! (string-append path ": scope") '() (scope-problems v m))
     (idempotent! path m)
+    m))
+
+;; The tops of a lowered fixture with no strings, as datums.
+(define (lowered path)
+  (let ([m (lowered-module path)])
+    (check-equal! (string-append path ": strings") '() (ir:module-strings m))
     (map ir->datum (ir:module-binds m))))
 
 (define (var-l occ n rep ev) (list 'var (list 'l occ n) rep ev))
@@ -1046,7 +1084,7 @@
                 (lower-message
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-var name) core:lifted))))))
-(unsupported! "local rec with a non-lambda" "T06"
+(unsupported! "local rec with a non-lambda" "T06c"
               (lam-message (core:make-let
                             (core:make-rec
                              (list (core:make-def (int-id (core:make-l "y" 1))
@@ -1071,11 +1109,37 @@
 (check-equal! "Prim id" "no error"
               (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
 (check-equal! "fcall" "no error" (lower-message (with-binds (list (entry-of "sinD")))))
-(unsupported! "string literal" "T06"
-              (lam-message (core:make-lit (core:make-string (string->utf8 "hi")))))
+;; \x -> "hi"#: a str atom, and the module's strings.
+(let ([m (lower-vcore (with-binds (list (lam-top (core:make-lit
+                                                  (core:make-string (string->utf8 "hi")))
+                                                 core:lifted))))])
+  (check-equal! "string literal"
+                (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
+                            (fun1 (var-l "x" 0 'lifted #f) '(atom (str 0)))))
+                (map ir->datum (ir:module-binds m)))
+  (check-equal! "string literal: strings" (list (string->utf8 "hi"))
+                (ir:module-strings m)))
 (check-equal! "label literal" "unsupported in M2: label literal foo"
               (lam-message (core:make-lit (core:make-label "foo" core:isfunction))))
-(unsupported! "bignat literal" "T06" (lam-message (core:make-lit (core:make-bignat 5))))
+;; \x -> 5 (a bignat): a lit atom.
+(check-equal! "bignat literal"
+              (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
+                          (fun1 (var-l "x" 0 'lifted #f) '(atom (lit (bignat 5))))))
+              (map ir->datum
+                   (ir:module-binds
+                    (lower-vcore (with-binds (list (lam-top (core:make-lit
+                                                             (core:make-bignat 5))
+                                                            core:lifted)))))))
+;; A non-lifted top that is not a string literal is a bug.
+(let ([int-top (lambda (lit)
+                 (with-binds
+                  (list (core:make-nonrec
+                         (core:make-id (e-name "Exprs" "t") int-ty core:int #f)
+                         (core:make-lit lit)))))])
+  (check-equal! "int top" "non-lifted top that is not a string"
+                (lower-message (int-top (core:make-num core:int 0))))
+  (check-equal! "string top of rep int" "string top that is not addr"
+                (lower-message (int-top (core:make-string (string->utf8 "a"))))))
 ;; \(x :: (# Int# #)) -> x: a param per leaf, x returned as values.
 (check-equal! "tuple binder"
               (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
@@ -1098,7 +1162,7 @@
                      (with-binds
                       (list (lam-top x-var
                                      (core:make-sum (list core:word core:lifted)))))))))
-(unsupported! "rec with a non-lambda" "T06"
+(unsupported! "rec with a non-lambda" "T06b"
               (lower-message
                (with-binds
                 (list (core:make-rec
@@ -1922,7 +1986,7 @@
                                                      zero))))))))))))
 
 ;; The kind of each binder of v's provisional iface, as (occ . kind):
-;; (fun N), con, caf.
+;; (fun N), con, caf, unlifted.
 (define (iface-kinds v)
   (map (lambda (b)
          (cons (iface:binder-occ b)
@@ -1931,6 +1995,7 @@
                    [(iface:fun? k) (list 'fun (iface:fun-arity k))]
                    [(iface:static_con? k) 'con]
                    [(iface:caf? k) 'caf]
+                   [(iface:unlifted? k) 'unlifted]
                    [else 'other]))))
        (iface:iface-binders (vcore->iface v 0))))
 
@@ -1940,12 +2005,13 @@
     (case (car rhs)
       [(fun) (list 'fun (length (cadr rhs)))]
       [(con) 'con]
+      [(string) 'unlifted]
       [else 'caf])))
 
 ;; The tops of the fixture at path and the provisional iface agree
 ;; (Note [Static tops] in lower-env): a fun top is a fun binder of as
 ;; many params (both flattened), a con top a static_con, a thunk or a
-;; pap a caf.
+;; pap a caf, a string top unlifted.
 (define (agree! path)
   (let* ([v (read-clean path)]
          [binders (iface-kinds v)]
@@ -1998,13 +2064,16 @@
 ;;; Per-binding lowering
 
 ;; The top bind b (a nonrec) with its rhs made a lam of the same
-;; binders over 0#: it lowers, and callers see the same arity.
+;; binders over 0#: it lowers, and callers see the same arity. A
+;; non-lifted top (an Addr# string) stays as it is.
 (define (stub b)
   (match b
     [(core:nonrec bndr rhs)
-     (let-values ([(bndrs body) (peel rhs)])
-       (let ([z (core:make-lit (core:make-num core:int 0))])
-         (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))]
+     (if (core:lifted? (core:id-rep bndr))
+         (let-values ([(bndrs body) (peel rhs)])
+           (let ([z (core:make-lit (core:make-num core:int 0))])
+             (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))
+         b)]
     [(core:rec _) (error 'stub "rec" b)]))
 
 ;; The occ of the top bind b (a nonrec).
@@ -2241,8 +2310,8 @@
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); capi, labels,
 ;; the wrapper and dynamic are unsupported in M2; the rest lowers (the
-;; c_* wrappers bind the (# State#, a #) result with let-values), or
-;; waits for T06 (strings).
+;; c_* wrappers bind the (# State#, a #) result with let-values).
+;; $trModule is a CAF: TrNameS of a str is no atom (no hoisting).
 (let* ([v (read-ok "tests/core/golden/main/FFI.vcore")]
        [res (lower-each v)]
        [wc (lambda (occ rep safety name)
@@ -2301,7 +2370,17 @@
                                                         (u (lt "a" 22)))))))
                         (use (lt "f" 20)))))))))]
        [expect
-        (list (cons "$trModule" "unsupported until S03.T06: string literal")
+        (list (cons "$trModule"
+                    (let ([a0 (lt "a" 0)]
+                          [a1 (lt "a" 1)]
+                          [r2 (lt "r" 2)]
+                          [trn (ghc-e "GHC.Internal.Types" "TrNameS")]
+                          [mdl (ghc-e "GHC.Internal.Types" "Module")])
+                      (list 'top (top "FFI" "$trModule" #f)
+                            (thunk (let-in a0 (con-ir trn '(str 0))
+                                           (let-in a1 (con-ir trn '(str 1))
+                                                   (let-in r2 (con-ir mdl (u a0) (u a1))
+                                                           (use r2))))))))
               (cons "$wccall" (wc "$wccall" 'double 'unsafe "sin"))
               (cons "c_sin" c-sin)
               (cons "$wccall_1" (wc "$wccall_1" 'double 'safe "cos"))
@@ -3177,3 +3256,131 @@
                                    (cdr (assoc (car r) kinds)) (top-kind d)))))
                (lower-each v))))
  '("Reps" "Join" "Case" "FFI" "FFIUse" "Ext" "Decls"))
+
+;;; Literals (Note [String table] in lower-env)
+
+;; eval h = unpackCString# in h a.
+(define (unpack-ir h a)
+  (eval-in h (use (list 'var (ghc-e "GHC.Internal.CString" "unpackCString#") 'lifted #f))
+           (apply-ir h a)))
+
+;; strings.vcore: str atoms anywhere, Addr# tops, one entry per bytes
+;; in Core order, static cons of a str, a float, a double, a bignat.
+(let* ([m (lowered-module "tests/lower/strings.vcore")]
+       [tops (map ir->datum (ir:module-binds m))]
+       [check! (lambda (i occ ev rhs)
+                 (check-equal! (string-append "Strings: " occ)
+                               (list 'top (top "Strings" occ ev) rhs)
+                               (list-ref tops i)))]
+       [addr-top! (lambda (i occ k)
+                   (check-equal! (string-append "Strings: " occ)
+                                 (list 'top (list 'var (top-e "Strings" occ) 'addr #t)
+                                       (list 'string k))
+                                 (list-ref tops i)))]
+       [x0 (lx "x" 0)]
+       [trn (ghc-e "GHC.Internal.Types" "TrNameS")])
+  (check-equal! "Strings: strings in Core order, one per bytes"
+                (append (map string->utf8 '("foo" "bar"))
+                        (list #vu8(104 101 108 108 111 0 255))
+                        (map string->utf8
+                             '("baz" "loc" "scr" "" "Shape" "main" "Strings")))
+                (ir:module-strings m))
+  (check! 0 "foo1" #t (fun (list x0) (unpack-ir (lt "h" 1) '(str 0))))
+  (check! 1 "foo2" #f (thunk (unpack-ir (lt "h" 0) '(str 0))))
+  (check! 2 "bar" #f (thunk (unpack-ir (lt "h" 0) '(str 1))))
+  (addr-top! 3 "hello" 2)
+  (check! 4 "useHello" #f
+          (thunk (unpack-ir (lt "h" 0)
+                            (u (list 'var (top-e "Strings" "hello") 'addr #t)))))
+  ;; The bytes of foo1's string: the same index.
+  (addr-top! 5 "fooTop" 0)
+  (check! 7 "inThunk" #t
+          (fun (list x0)
+               (let-in (lx "a" 2) (thunk (unpack-ir (lt "h" 1) '(str 3)))
+                       (call (top "Strings" "idS" #t) (u (lx "a" 2))))))
+  (check! 8 "localLet" #t
+          (fun (list x0)
+               (eval-in (var-l "s" 1 'addr #t) '(atom (str 4))
+                        (unpack-ir (lt "h" 2) (u (var-l "s" 1 'addr #t))))))
+  ;; s is an alias of the str: a case of it, default only.
+  (check! 9 "scrut" #t
+          (fun (list x0)
+               (list 'case '(str 5)
+                     (list (list 'alt 'default '() (unpack-ir (lt "h" 2) '(str 5)))))))
+  (check! 10 "empty" #f (thunk (unpack-ir (lt "h" 0) '(str 6))))
+  (check! 11 "name" #t (con-ir trn '(str 7)))
+  ;; TrNameS of a str is no atom: no hoisting, so a CAF.
+  (check! 12 "mod" #f
+          (thunk (let-in (lt "a" 0) (con-ir trn '(str 8))
+                         (let-in (lt "a" 1) (con-ir trn '(str 9))
+                                 (let-in (lt "r" 2)
+                                         (con-ir (ghc-e "GHC.Internal.Types" "Module")
+                                                 (u (lt "a" 0)) (u (lt "a" 1)))
+                                         (use (lt "r" 2)))))))
+  ;; Float literals stay exact.
+  (check! 13 "dbl" #t (con-ir (ghc-e "GHC.Internal.Types" "D#") '(lit (num double 1/10))))
+  (check! 14 "flt" #t (con-ir (ghc-e "GHC.Internal.Types" "F#") '(lit (num float -3/2))))
+  (check! 15 "big" #t (con-ir (ghc-e "GHC.Internal.Bignum.Integer" "IP")
+                              '(lit (bignat 18446744073709551616))))
+  (check-equal! "Strings: 16 tops" 16 (length tops)))
+
+;; Lits.vcore, real GHC output, binding by binding: every entry lowers.
+;; Float and double literals are exact, bignats are lit atoms, strings
+;; str atoms. $dKnownNat is a CAF: its arg is a cast of a con app.
+(let* ([v (read-ok "tests/core/golden/main/Lits.vcore")]
+       [res (lower-each v)]
+       [has! (lambda (occ x)
+               (check! (format "Lits: ~a has ~s" occ x)
+                       (has-datum? (lookup-occ occ res) x)))]
+       [ig (lambda (occ) (ghc-e "GHC.Internal.Bignum.Integer" occ))]
+       [two-64 18446744073709551616])
+  (for-each (lambda (r)
+              (check! (string-append "Lits: " (car r) " lowers") (pair? (cdr r))))
+            res)
+  (has! "floats" '(lit (num float -3/2)))
+  (has! "floats" (list 'lit (list 'num 'float (expt 10 40))))
+  (has! "doubles" '(lit (num double 1/10)))
+  (has! "doubles" (list 'lit (list 'num 'double (expt 10 300))))
+  (has! "doubles" (list 'lit (list 'num 'double (/ 1 (expt 10 300)))))
+  (has! "naturals" (con-ir (ig "IP") (list 'lit (list 'bignat two-64))))
+  (let ([big (list 'lit (list 'bignat two-64))]
+        [tup (ghc-e "GHC.Internal.Tuple" "(,,)")]
+        [a0 (lt "a" 0)]
+        [a1 (lt "a" 1)]
+        [a2 (lt "a" 2)]
+        [r3 (lt "r" 3)])
+    (check-equal! "Lits: integers"
+                  (list 'top (top "Lits" "integers" #f)
+                        (thunk
+                         (let-in a0 (con-ir (ig "IS") '(lit (num int 5)))
+                                 (let-in a1 (con-ir (ig "IP") big)
+                                         (let-in a2 (con-ir (ig "IN") big)
+                                                 (let-in r3
+                                                         (con-ir tup (u a0) (u a1) (u a2))
+                                                         (use r3)))))))
+                  (lookup-occ "integers" res)))
+  (check-equal! "Lits: $dKnownNat"
+                (list 'top (top "Lits" "$dKnownNat" #f)
+                      (thunk (let-in (lt "r" 0)
+                                     (con-ir (ghc-e "GHC.Internal.Bignum.Natural" "NB")
+                                             (list 'lit (list 'bignat two-64)))
+                                     (use (lt "r" 0)))))
+                (lookup-occ "$dKnownNat" res))
+  (has! "addrs" (con-ir (ghc-e "GHC.Internal.Ptr" "Ptr") '(str 0)))
+  (has! "addrs" (con-ir (ghc-e "GHC.Internal.Ptr" "Ptr") '(str 1)))
+  ;; The whole module: its strings.
+  (check-equal! "Lits: strings"
+                (list #vu8(97 0 233 255) #vu8() #vu8(97 192 128 195 169)
+                      (string->utf8 "main") (string->utf8 "Lits"))
+                (ir:module-strings (lower-vcore v))))
+(agree! "tests/lower/strings.vcore")
+(agree! "tests/core/golden/main/Lits.vcore")
+;; lower-each keeps the Addr# tops: hello and fooTop are the only
+;; strings left, in that order.
+(let ([res (lower-each (read-ok "tests/lower/strings.vcore"))])
+  (check-equal! "Strings, each: hello"
+                (list 'top (list 'var (top-e "Strings" "hello") 'addr #t) '(string 0))
+                (lookup-occ "hello" res))
+  (check-equal! "Strings, each: fooTop"
+                (list 'top (list 'var (top-e "Strings" "fooTop") 'addr #t) '(string 1))
+                (lookup-occ "fooTop" res)))

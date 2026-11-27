@@ -185,6 +185,19 @@
 
 (define stat-path (string-append work "/Stat.vcore"))
 
+;; data N = N Addr# Int#.
+(define n-decl
+  (let ([prim (lambda (occ)
+                (string-append "(tcon " (gi-name "GHC.Internal.Prim" occ) ")"))]
+        [n (stat "N")])
+    (string-append
+     "(data " n " () (tcon " (gi-name "GHC.Internal.Types" "Type") ") "
+     "((con " n " 1 () () ("
+     "(field many " (prim "Addr#") " addr (srcbang unpnone strnone) lazy #f) "
+     "(field many " (prim "Int#") " int (srcbang unpnone strnone) lazy #f)) "
+     "(tcon " n ") " n " ((reparg " (prim "Addr#") " addr #f) "
+     "(reparg " (prim "Int#") " int #f)) #f)))")))
+
 ;; The header exports int0, and Other's alias (a re-export): Stat's own
 ;; alias is not exported.
 (define stat-header
@@ -199,6 +212,8 @@
      (list
       "(vhc-core 2)"
       stat-header
+      ;; N: an Addr# field and an Int# field (as TrNameS, but no box).
+      n-decl
       ;; P: an Int# field and a strict lifted field.
       (moved "decls" "Decls" "(data (e \"main\" \"Decls\" \"P\")")
       (moved "decls" "Decls" "(data (e \"main\" \"Decls\" \"Proxy2\")")
@@ -220,13 +235,17 @@
                            " (co representational " int-ty " " int-ty "))"))
       ;; Strict field: a caf there makes a caf, a value a static_con.
       ;; A con arg (s3, sc) makes a caf: in the IR it needs a binding.
-      ;; A string literal arg (sstr) too: it is no IR atom.
+      ;; A string literal arg (sstr) is an atom (str), so a static_con.
       (bind "s1" (app-close (stat-var "P") lit0 (stat-var "nested")))
       (bind "s2" (app-close (stat-var "P") lit0 (stat-var "int0")))
       (bind "s3" (app-close (stat-var "P") lit0 (stat-var "P2")))
       (bind "s4" (app-close (stat-var "P") lit0 imported))
       (bind "s5" (app-close (stat-var "P") lit0 (stat-var "s2")))
-      (bind "sstr" (app-close i-hash "(lit (string #vu8(104 105)))"))
+      (bind "sstr" (app-close (stat-var "N") "(lit (string #vu8(104 105)))" lit0))
+      ;; An Addr# top bound to a string literal: unlifted.
+      (string-append "(nonrec (id " (stat "hello") " (tcon "
+                     (gi-name "GHC.Internal.Prim" "Addr#") ") addr #f)"
+                     " (lit (string #vu8(104 105))))")
       ;; An own fun, an erased con's binder, a forward reference:
       ;; values. A cast of a con, a self-reference and a strict rec
       ;; cycle: cafs.
@@ -260,6 +279,7 @@
                 (binder "alias" caf lifted #f)
                 (binder "casted" (static_con ,i-hash-con) lifted #f)
                 (binder "f" (fun 1) lifted #f)
+                (binder "hello" unlifted addr #f)
                 (binder "int0" (static_con ,i-hash-con) lifted #t)
                 (binder "later" (static_con (e "main" "Stat" "P2")) lifted #f)
                 (binder "nested" caf lifted #f)
@@ -276,7 +296,7 @@
                 (binder "self" caf lifted #f)
                 (binder "sf" (static_con ,p-con) lifted #f)
                 (binder "sl" (static_con ,p-con) lifted #f)
-                (binder "sstr" caf lifted #f)
+                (binder "sstr" (static_con (e "main" "Stat" "N")) lifted #f)
                 (binder "unsat" caf lifted #f))
               (binder-lines "Stat"))
 (check-equal! "Stat level" 2
