@@ -8,7 +8,7 @@
     make-lower-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
-    lookup-prim-head tycon-decl no-atom-name? fwrapper-label?
+    lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
     ;; Errors
     unsupported-m2
     ;; Locals of the current entry
@@ -17,7 +17,7 @@
     ;; Reps from Core types
     type-of inst-reps type-rep
     ;; Core helpers
-    peel value-bndr? bndr-name max-bndr-serial
+    peel value-bndr? bndr-name bndr-rep max-bndr-serial
     ;; Constructors and own tops
     conref-con conref-decl con-arity con-strict? con-arg-reps con-rep erased-con?
     con-box? con-ex-cos unary-op?
@@ -45,6 +45,13 @@
   then answer known_fun and evaluated for those names. It must give
   their param reps too: param-reps-of raises on them until then. An
   imported CAF stays unknown and not evaluated.
+
+  known_fun counts Core params, one rep each (a tuple param is one),
+  as own tops and local lambdas do. The iface's fun N counts flattened
+  params (rep-width). So the hook turns N into Core params: walk the
+  TYPE's arrows, summing the rep-width of each, until the sum is N.
+  core-param-reps in (vhc backend lower) does this walk for let-bound
+  eta funs.
   |#
 
   #| Note [Reps from types]
@@ -81,8 +88,8 @@
   of a levity-polymorphic data type stays unsupported in M2.
 
   TupleRep of a list is a tuple, '[] is zero (spec §6.1). Still none:
-  SumRep (T04), a type family of kind TYPE r, a type var of no known
-  kind.
+  SumRep (S03.T04b), a type family of kind TYPE r, a type var of no
+  known kind.
   |#
 
   #| Note [Fresh names]
@@ -304,6 +311,57 @@
       [(core:e _ _ _) (hashtable-lookup (env-dictsels env) (top-symbol name))]
       [(core:l _ _) none]))
 
+  ;; The ubx of name when it is an unboxed worker: an extid of kind
+  ;; worker with no con, whose TYPE's result (after the foralls and
+  ;; arrows) is a tcon with a prim decl. Its kind tells a tuple
+  ;; (TupleRep) from a sum (SumRep). Else none. (##) is a tuple of
+  ;; arity 0.
+  (define (unboxed-worker env name)
+    (let ([x (lookup-ext env name)])
+      (if (and x (core:worker? (extinfo-kind x)) (not (lookup-con env name)))
+          (let-values ([(n res) (spine (extinfo-type x))])
+            (match res
+              [(core:tcon tc _)
+               (cond
+                 [(tycon-decl env tc) => (lambda (d) (prim-ubx d n))]
+                 [else none])]
+              [else none]))
+          none)))
+
+  ;; The ubx of a worker of arity n whose result tycon has the decl d.
+  (define (prim-ubx d n)
+    (match d
+      [(core:prim _ _ kind)
+       (cond
+         [(kind-rep-name kind)
+          => (lambda (rr)
+               (cond
+                 [(string=? rr "TupleRep") (some (lower:make-utuple n))]
+                 [(string=? rr "SumRep") (some lower:usum)]
+                 [else none]))]
+         [else none])]
+      [else none]))
+
+  ;; How many arrows ty has after its foralls, and the type they give.
+  (define (spine ty)
+    (match ty
+      [(core:forall _ _ body) (spine body)]
+      [(core:arrow _ _ _ res)
+       (let-values ([(n r) (spine res)])
+         (values (+ n 1) r))]
+      [else (values 0 ty)]))
+
+  ;; The occ of the RuntimeRep con of a kind TYPE (tprom C …), or none.
+  (define (kind-rep-name kind)
+    (match kind
+      [(core:tcon k (cons (core:tprom c _) ()))
+       (if (ghc-name? k "GHC.Internal.Prim" "TYPE")
+           (match c
+             [(core:e _ _ occ) (some occ)]
+             [(core:l _ _) none])
+           none)]
+      [else none]))
+
   ;;; Unary class ops (Note [Unary class ops])
 
   #| Note [Unary class ops]
@@ -422,6 +480,8 @@
   has no place for one. So a con with such an arg is a thunk, and
   core-iface says caf too. T06 may hoist such args to tops of their
   own.
+  (##) is a worker too, so it is no atom here, though lowering makes
+  it the atom void elsewhere. So x = K (##) is a caf on both sides.
   |#
 
   ;; Finding the static tops: the rhss by symbol, the answers so far,
@@ -946,7 +1006,7 @@
 
   ;; The rep a RuntimeRep type (written in scope) stands for, or none.
   ;; TupleRep of a promoted list is a tuple, zero parts kept, '[] is
-  ;; zero (spec §6.1). SumRep is none: T04.
+  ;; zero (spec §6.1). SumRep is none: S03.T04b.
   (define (runtime-rep scope rr)
     (let* ([r (resolve scope rr)]
            [s (snd r)])

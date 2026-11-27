@@ -13,6 +13,7 @@
         (only (vhc core text) diag->line)
         (vhc backend lower-env)
         (vhc backend lower)
+        (only (vhc backend rep) rep-width)
         (only (vhc backend core-iface) vcore->iface)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
@@ -239,8 +240,10 @@
              '()
              (map ir->datum (ir:module-binds m))))
 
-;; The REPARG strict marks of each con of v (own and imported decls),
-;; as (name . marks) datums. The count is the con's arity.
+;; The strict marks of each con of v (own and imported decls), one
+;; per field atom, as (name . marks) datums: a REPARG's mark, #f for
+;; each leaf of a tuple REPARG (its leaves are lazy). The count is the
+;; con's arity after flattening.
 (define (con-stricts v)
   (let ([cons-of (lambda (d)
                    (match d
@@ -249,10 +252,17 @@
                      [(core:class _ _ _ _ c _) (list c)]
                      [else '()]))])
     (map (lambda (c) (cons (ir->datum (core:con-name c))
-                           (map core:reparg-strict (core:con-repargs c))))
+                           (apply append (map reparg-marks (core:con-repargs c)))))
          (apply append
                 (map cons-of (append (cf:vcore-decls v)
                                      (map core:extdecl-decl (cf:vcore-extdecls v))))))))
+
+;; The marks of the atoms of a REPARG r (con-stricts).
+(define (reparg-marks r)
+  (let ([rep (core:reparg-rep r)])
+    (if (core:tuple? rep)
+        (make-list (rep-width rep) #f)
+        (list (core:reparg-strict r)))))
 
 ;; The problems of the IR module m of v, as (what datum) lists:
 ;; - a use (or a call, apply or pap fn) whose record is not its
@@ -263,9 +273,10 @@
 ;; - a binder with the wrong evaluated flag: #t for eval binders,
 ;;   lets and letrecs of a fun, con or pap, fun and con tops, alt
 ;;   binders of strict fields; #f for lets and tops of a thunk; #t for
-;;   every var that is not lifted;
+;;   every var that is not lifted; #f for a lifted let-values binder;
+;; - a var of tuple or sum rep (flattening leaves none);
 ;; - a call of an own top, a con, or an acon alt with a wrong arg
-;;   count;
+;;   count (after flattening);
 ;; - a case of an atom that may be a thunk.
 ;; A prim's atoms are checked as uses. A small lint, until T07 has the
 ;; real one.
@@ -278,7 +289,9 @@
   (define (flag! x want)
     (unless (eq? (list-ref x 3) want) (bad! "wrong evaluated flag" x)))
   (define (rep-flag! x)
-    (unless (eq? (list-ref x 2) 'lifted) (flag! x #t)))
+    (let ([rep (list-ref x 2)])
+      (when (and (pair? rep) (memq (car rep) '(tuple sum))) (bad! "tuple or sum var" x))
+      (unless (eq? rep 'lifted) (flag! x #t))))
   (define (check-var! scope x)
     (rep-flag! x)
     (let ([b (or (assoc (cadr x) scope) (assoc (cadr x) globals))])
@@ -321,6 +334,11 @@
        (unless (list-ref (cadr e) 3) (bad! "apply of a fn not evaluated" e))
        (atoms! scope (caddr e))]
       [(prim) (atoms! scope (caddr e))]
+      [(values) (atoms! scope (cadr e))]
+      [(let-values)
+       (for-each (lambda (x) (when (eq? (list-ref x 2) 'lifted) (flag! x #f))) (cadr e))
+       (expr! scope (caddr e) #f)
+       (expr! (fold-left bind scope (cadr e)) (cadddr e) tail?)]
       [(let)
        (flag! (cadr e) (not (eq? (car (caddr e)) 'thunk)))
        (rhs! scope (caddr e))
@@ -891,11 +909,12 @@
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-app (core:make-var op) (list x-var))
                                    core:lifted))))))
-;; (##): a worker extid with no con in the tables.
+;; A worker extid with no con whose result tycon is no prim decl (Int):
+;; no unboxed worker either, a bug.
 (let* ([name (ghc "GHC.Internal.Types" "(##)")]
-       [x (core:make-extid name int-ty (core:make-tuple '()) core:worker)]
+       [x (core:make-extid name int-ty core:zero core:worker)]
        [v (cf:vcore-with-extids exprs (cons x (cf:vcore-extids exprs)))])
-  (unsupported! "worker with no con" "T04"
+  (check-equal! "worker with no con" "worker with no constructor"
                 (lower-message
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-var name) core:lifted))))))
@@ -913,7 +932,7 @@
               (case-message (core:make-alt (core:make-alit
                                             (core:make-string (string->utf8 "hi")))
                                            '() x-var)))
-(unsupported! "acon with no con" "T04"
+(check-equal! "acon with no con" "acon with no con"
               (case-message
                (core:make-alt (core:make-acon (ghc "GHC.Internal.Types" "(##)"))
                               '() x-var)))
@@ -929,9 +948,20 @@
 (check-equal! "label literal" "unsupported in M2: label literal foo"
               (lam-message (core:make-lit (core:make-label "foo" core:isfunction))))
 (unsupported! "bignat literal" "T06" (lam-message (core:make-lit (core:make-bignat 5))))
-(unsupported! "tuple binder" "T04"
+;; \(x :: (# Int# #)) -> x: a param per leaf, x returned as values.
+(check-equal! "tuple binder"
+              (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
+                          (fun1 (var-l "x" 1 'int #t)
+                                (list 'values (list (u (var-l "x" 1 'int #t)))))))
+              (map ir->datum
+                   (ir:module-binds
+                    (lower-vcore
+                     (with-binds
+                      (list (lam-top x-var (core:make-tuple (list core:int)))))))))
+(unsupported! "sum binder" "T04b"
               (lower-message
-               (with-binds (list (lam-top x-var (core:make-tuple (list core:int)))))))
+               (with-binds
+                (list (lam-top x-var (core:make-sum (list core:word core:int)))))))
 (unsupported! "rec with a non-lambda" "T06"
               (lower-message
                (with-binds
@@ -1748,27 +1778,37 @@
                                                (list (core:make-var (core:make-l "y" 1))
                                                      zero))))))))))))
 
+;; The kind of each binder of v's provisional iface, as (occ . kind):
+;; (fun N), con, caf.
+(define (iface-kinds v)
+  (map (lambda (b)
+         (cons (iface:binder-occ b)
+               (let ([k (iface:binder-kind b)])
+                 (cond
+                   [(iface:fun? k) (list 'fun (iface:fun-arity k))]
+                   [(iface:static_con? k) 'con]
+                   [(iface:caf? k) 'caf]
+                   [else 'other]))))
+       (iface:iface-binders (vcore->iface v 0))))
+
+;; The kind of the IR top d (a datum), as iface-kinds says it.
+(define (top-kind d)
+  (let ([rhs (caddr d)])
+    (case (car rhs)
+      [(fun) (list 'fun (length (cadr rhs)))]
+      [(con) 'con]
+      [else 'caf])))
+
 ;; The tops of the fixture at path and the provisional iface agree
-;; (Note [Static tops] in lower-env): a fun top is a fun binder, a con
-;; top a static_con, a thunk or a pap a caf.
+;; (Note [Static tops] in lower-env): a fun top is a fun binder of as
+;; many params (both flattened), a con top a static_con, a thunk or a
+;; pap a caf.
 (define (agree! path)
   (let* ([v (read-clean path)]
-         [kind-of (lambda (b)
-                    (let ([k (iface:binder-kind b)])
-                      (cond
-                        [(iface:fun? k) 'fun]
-                        [(iface:static_con? k) 'con]
-                        [(iface:caf? k) 'caf]
-                        [else 'other])))]
-         [binders (map (lambda (b) (cons (iface:binder-occ b) (kind-of b)))
-                       (iface:iface-binders (vcore->iface v 0)))]
+         [binders (iface-kinds v)]
          [tops (map (lambda (t)
                       (let ([d (ir->datum t)])
-                        (cons (list-ref (cadr (cadr d)) 3)
-                              (case (car (caddr d))
-                                [(fun) 'fun]
-                                [(con) 'con]
-                                [else 'caf]))))
+                        (cons (list-ref (cadr (cadr d)) 3) (top-kind d))))
                     (ir:module-binds (lower-vcore v)))])
     (check-equal! (string-append path ": tops agree with the iface")
                   (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
@@ -1776,7 +1816,7 @@
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
-                   "tests/lower/magic.vcore"))
+                   "tests/lower/magic.vcore" "tests/lower/tuples.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum
@@ -1796,29 +1836,50 @@
 ;; Every reader fixture lowers, or raises an unsupported-until or an
 ;; unsupported-in-M2 error. They are not all lint-clean (externals cut
 ;; short), so some raise for a reason that is the fixture's (an Int
-;; decl of kind Type, a synonym).
+;; decl of kind Type, a synonym). fixture-errors lists the internal
+;; errors a fixture causes: literals.vcore has I# and friends as
+;; worker extids with no decl.
+(define fixture-errors '(("literals.vcore" . "worker with no constructor")))
 (for-each
  (lambda (f)
    (let* ([path (string-append "tests/core/sexp/pass/" f)]
-          [msg (lower-message (read-ok path))])
+          [msg (lower-message (read-ok path))]
+          [known (assoc f fixture-errors)])
      (check! (string-append path ": lowers or is unsupported (" msg ")")
              (or (string=? msg "no error")
                  (starts-with? msg "unsupported until S03.T0")
-                 (starts-with? msg "unsupported in M2: ")))))
+                 (starts-with? msg "unsupported in M2: ")
+                 (and known (string=? msg (cdr known)))))))
  (filter (lambda (f) (string=? (path-extension f) "vcore"))
          (list-sort string<? (directory-list "tests/core/sexp/pass"))))
 
 ;;; Per-binding lowering
 
 ;; The top bind b (a nonrec) with its rhs made a lam of the same
-;; binders over 0#: it lowers, and callers see the same arity.
+;; binders over 0#: it lowers, and callers see the same arity. A
+;; binder of sum rep becomes zero (sums are S03.T04b's), so the others
+;; lower.
 (define (stub b)
   (match b
     [(core:nonrec bndr rhs)
      (let-values ([(bndrs body) (peel rhs)])
        (let ([z (core:make-lit (core:make-num core:int 0))])
-         (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))]
+         (core:make-nonrec bndr
+                           (if (null? bndrs) z (core:make-lam (map unsum bndrs) z)))))]
     [(core:rec _) (error 'stub "rec" b)]))
+
+;; b, with a zero rep when it is an id of sum rep, or of a tuple rep
+;; with a sum in it.
+(define (unsum b)
+  (match b
+    [(core:id _ _ rep _) (if (has-sum? rep) (core:id-with-rep b core:zero) b)]
+    [else b]))
+
+(define (has-sum? rep)
+  (match rep
+    [(core:tuple reps) (exists has-sum? reps)]
+    [(core:sum _) #t]
+    [else #f]))
 
 ;; The occ of the top bind b (a nonrec).
 (define (bind-occ b)
@@ -2046,35 +2107,79 @@
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); capi, labels,
-;; the wrapper and dynamic are unsupported in M2; the rest lowers, or waits
-;; for T04 (unboxed tuples) and T06 (strings).
+;; the wrapper and dynamic are unsupported in M2; the rest lowers (the
+;; c_* wrappers bind the (# State#, a #) result with let-values), or
+;; waits for T06 (strings).
 (let* ([v (read-ok "tests/core/golden/main/FFI.vcore")]
        [res (lower-each v)]
        [wc (lambda (occ rep safety name)
              (wccall-top "FFI" occ rep
                          (foreign-op 'ccall safety name (list rep 'zero)
                                      (list 'tuple (list 'zero rep)))))]
-       [t04 "unsupported until S03.T04: binder of tuple rep"]
        [m2 (lambda (what) (string-append "unsupported in M2: " what))]
-       [rest '("twice" "$fstableZC1ZCmainZCFFIZCtwice" "neg"
+       [rest '("c_cos" "c_sleep" "c_stdcos" "c_tan" "c_labs"
+               "twice" "$fstableZC1ZCmainZCFFIZCtwice" "neg"
                "$fstableZC0ZCmainZCFFIZCneg")]
+       [ds (lambda (n rep) (var-l "ds" n rep #t))]
+       ;; c_sin: D# ds8 = ds; let-values (ds10 ds11) = $wccall ds8
+       ;; realWorld# (over-applied: $wccall has one param); D# ds11.
+       [c-sin
+        (list 'top (top "FFI" "c_sin" #t)
+              (fun1 (lx "ds" 6)
+                    (eval-in (lt "ds" 7) (use (lx "ds" 6))
+                             (eval-in (ds 8 'double) (use (lt "ds" 7))
+                                      (list 'let-values
+                                            (list (ds 10 'zero) (ds 11 'double))
+                                            (eval-in (lt "r" 12)
+                                                     (call (top "FFI" "$wccall" #t)
+                                                           (u (ds 8 'double)))
+                                                     (apply-ir (lt "r" 12) 'void))
+                                            (let-in (lt "r" 13)
+                                                    (con-ir
+                                                     (ghc-e "GHC.Internal.Types" "D#")
+                                                     (u (ds 11 'double)))
+                                                    (use (lt "r" 13))))))))]
+       ;; callCb: an IO fun of ds16 (State#) returns values of the
+       ;; zero leaf and an I32#.
+       [call-cb
+        (list 'top (top "FFI" "callCb" #t)
+              (fun (list (lx "ds" 10) (lx "ds" 11))
+                   (eval-in
+                    (lt "ds" 12) (use (lx "ds" 10))
+                    (eval-in
+                     (ds 13 'addr) (use (lt "ds" 12))
+                     (eval-in
+                      (lt "ds" 14) (use (lx "ds" 11))
+                      (eval-in
+                       (ds 15 'int32) (use (lt "ds" 14))
+                       (let-in
+                        (lt "f" 20)
+                        (fun1 (ds 16 'zero)
+                              (list 'let-values (list (ds 18 'zero) (ds 19 'int32))
+                                    (eval-in (lt "r" 21)
+                                             (call (top "FFI" "$wccall_5" #t)
+                                                   (u (ds 13 'addr)) (u (ds 15 'int32)))
+                                             (apply-ir (lt "r" 21) (u (ds 16 'zero))))
+                                    (let-in (lt "a" 22)
+                                            (con-ir (ghc-e "GHC.Internal.Int" "I32#")
+                                                    (u (ds 19 'int32)))
+                                            (list 'values
+                                                  (list (u (ds 18 'zero))
+                                                        (u (lt "a" 22)))))))
+                        (use (lt "f" 20)))))))))]
        [expect
         (list (cons "$trModule" "unsupported until S03.T06: string literal")
               (cons "$wccall" (wc "$wccall" 'double 'unsafe "sin"))
-              (cons "c_sin" t04)
+              (cons "c_sin" c-sin)
               (cons "$wccall_1" (wc "$wccall_1" 'double 'safe "cos"))
-              (cons "c_cos" t04)
               (cons "$wccall_2" (wc "$wccall_2" 'word32 'interruptible "sleep"))
-              (cons "c_sleep" t04)
               (cons "$wccall_3" (wc "$wccall_3" 'double 'safe "cos"))
-              (cons "c_stdcos" t04)
               (cons "$wccall_4" (m2 "capi foreign call tan"))
-              (cons "c_tan" t04)
               (cons "c_intMax" (m2 "capi foreign call INT_MAX"))
               (cons "p_free" (m2 "label literal free"))
               (cons "p_environ" (m2 "label literal environ"))
               (cons "$wccall_5" (m2 "dynamic foreign call"))
-              (cons "callCb" t04)
+              (cons "callCb" call-cb)
               (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))
               (cons "c_prim"
                     (let ([ds (var-l "ds" 0 'int #t)])
@@ -2083,12 +2188,237 @@
                                        (foreign-op 'primcall 'safe "stg_vhcProbe"
                                                    '(int) 'int)
                                        (list (u ds))))))
-              (cons "$wccall_6" (wc "$wccall_6" 'int 'unsafe "labs"))
-              (cons "c_labs" t04))])
-  (check-equal! "FFI: the tops" (append (map car expect) rest) (map car res))
+              (cons "$wccall_6" (wc "$wccall_6" 'int 'unsafe "labs")))])
+  (check-equal! "FFI: the tops" (list-sort string<? (append (map car expect) rest))
+                (list-sort string<? (map car res)))
   (for-each (lambda (e) (check-equal! (string-append "FFI: " (car e)) (cdr e)
                                       (lookup-occ (car e) res)))
             expect)
   (for-each (lambda (occ) (check! (string-append "FFI: " occ " lowers")
                                   (pair? (lookup-occ occ res))))
             rest))
+
+;;; Unboxed tuples (Note [Unboxed tuples])
+
+(define (vals . as) (list 'values as))
+(define (lv bs rhs body) (list 'let-values bs rhs body))
+(define (prim-ir name as effect) (list 'prim (list 'primop name) as effect #f))
+(define i-hash-e (ghc-e "GHC.Internal.Types" "I#"))
+;; An own e name of the module m, as a datum.
+(define (top-e m occ) (list 'e "main" m occ))
+;; Does the datum d have x in it?
+(define (has-datum? d x)
+  (or (equal? d x)
+      (and (pair? d) (exists (lambda (y) (has-datum? y x)) d))))
+
+;; let r = con I# (a) in r.
+(define (box-int r a) (let-in r (con-ir i-hash-e a) (use r)))
+
+;; tuples.vcore: binders, params, args, lets and cases of tuple rep,
+;; (##), a con with a tuple field.
+(define tuples-tops (lowered "tests/lower/tuples.vcore"))
+(let* ([m "Tuples"]
+       [check! (lambda (i occ rhs) (check-top! tuples-tops m i occ rhs))]
+       [tt (lambda (occ) (top m occ #t))]
+       [x0 (ix "x" 0)]
+       [y1 (ix "y" 1)]
+       [z (lambda (occ n) (var-l occ n 'zero #t))]
+       [d (lambda (occ n) (var-l occ n 'double #t))])
+  (check! 0 "qr"
+          (fun (list x0 y1)
+               (lv (list (ix "q" 3) (ix "r" 4))
+                   (prim-ir "quotRemInt#" (list (u x0) (u y1)) 'can_fail)
+                   (eval-in (ix "a" 5) (prim-ir "+#" (list (u (ix "q" 3)) (u (ix "r" 4)))
+                                                'no_effect)
+                            (box-int (lt "r" 6) (u (ix "a" 5)))))))
+  (check! 1 "qrt"
+          (fun (list x0 y1) (prim-ir "quotRemInt#" (list (u x0) (u y1)) 'can_fail)))
+  ;; IO's return: x is not forced.
+  (check! 2 "ret" (fun (list (lx "x" 0) (z "s" 1)) (vals (u (z "s" 1)) (u (lx "x" 0)))))
+  ;; IO's bind: a let-values from an apply, a lifted and lazy.
+  (check! 3 "bnd"
+          (fun (list (lx "m" 0) (lx "k" 1) (z "s" 2))
+               (lv (list (z "s" 4) (lx "x" 5))
+                   (eval-in (lt "h" 6) (use (lx "m" 0))
+                            (apply-ir (lt "h" 6) (u (z "s" 2))))
+                   (eval-in (lt "h" 7) (use (lx "k" 1))
+                            (apply-ir (lt "h" 7) (u (lx "x" 5)) (u (z "s" 4)))))))
+  ;; A known call's lifted leaf, returned alone: forced.
+  (check! 4 "kc"
+          (fun (list (lx "x" 0) (z "s" 1))
+               (lv (list (z "s" 3) (lx "x" 4))
+                   (call (tt "ret") (u (lx "x" 0)) (u (z "s" 1)))
+                   (tail-force (lx "x" 4) (lt "y" 5)))))
+  ;; A tuple param is two params; b is an alias of the second.
+  (check! 5 "tp" (fun (list (ix "t" 4) (lx "t" 5)) (tail-force (lx "t" 5) (lt "y" 6))))
+  (check! 6 "pass" (fun (list (ix "t" 1) (lx "t" 2))
+                        (call (tt "tp") (u (ix "t" 1)) (u (lx "t" 2)))))
+  (check! 7 "inl" (fun (list x0 (lx "x" 1)) (call (tt "tp") (u x0) (u (lx "x" 1)))))
+  (check! 8 "gx"
+          (fun (list (lx "g" 0) (lx "x" 1))
+               (lv (list (ix "a" 3) (lx "a" 4))
+                   (eval-in (lt "h" 2) (use (lx "g" 0))
+                            (apply-ir (lt "h" 2) (u (lx "x" 1))))
+                   (call (tt "tp") (u (ix "a" 3)) (u (lx "a" 4))))))
+  (check! 9 "unk"
+          (fun (list (lx "f" 0) (ix "t" 2) (lx "t" 3))
+               (eval-in (lt "h" 4) (use (lx "f" 0))
+                        (apply-ir (lt "h" 4) (u (ix "t" 2)) (u (lx "t" 3))))))
+  (check! 10 "unkn"
+          (fun (list (lx "f" 0) (ix "n" 2) (z "n" 3) (d "n" 4))
+               (eval-in (lt "h" 5) (use (lx "f" 0))
+                        (apply-ir (lt "h" 5)
+                                  (u (ix "n" 2)) (u (z "n" 3)) (u (d "n" 4))))))
+  (check! 11 "tp2" (fun (list (ix "t" 2) (lx "t" 3) (lx "x" 1))
+                        (tail-force (lx "x" 1) (lt "y" 4))))
+  ;; A pap of the tuple's two atoms.
+  (check! 12 "pp" (fun (list x0 (lx "x" 1))
+                       (let-in (lt "p" 2) (pap-ir (tt "tp2") (u x0) (u (lx "x" 1)))
+                               (use (lt "p" 2)))))
+  ;; Over-applied: the call takes the tuple's atoms, the apply the rest.
+  (check! 14 "ov"
+          (fun (list x0 (lx "x" 1) (lx "x" 2))
+               (eval-in (lt "r" 3) (call (tt "tpf") (u x0) (u (lx "x" 1)))
+                        (apply-ir (lt "r" 3) (u (lx "x" 2))))))
+  (check! 15 "nmk" (fun (list (ix "i" 0) (z "s" 1) (d "d" 2))
+                        (vals (u (ix "i" 0)) (u (z "s" 1)) (u (d "d" 2)))))
+  (check! 16 "nds" (fun (list (ix "n" 7) (z "n" 8) (d "n" 9))
+                        (let-in (lt "r" 10) (con-ir (ghc-e "GHC.Internal.Types" "D#")
+                                                    (u (d "n" 9)))
+                                (use (lt "r" 10)))))
+  ;; The case binder used whole: its three atoms.
+  (check! 17 "nwh" (fun (list (ix "n" 4) (z "n" 5) (d "n" 6))
+                        (call (tt "nds") (u (ix "n" 4)) (u (z "n" 5)) (u (d "n" 6)))))
+  (check! 18 "one" (fun1 (lx "x" 0) (vals (u (lx "x" 0)))))
+  (check! 19 "un1" (fun1 (lx "o" 3) (tail-force (lx "o" 3) (lt "y" 4))))
+  (check! 20 "zz" (fun (list (z "s" 0) (z "s" 1)) (vals (u (z "s" 0)) (u (z "s" 1)))))
+  (check! 21 "uarg" (fun1 (lx "f" 0) (eval-in (lt "h" 1) (use (lx "f" 0))
+                                              (apply-ir (lt "h" 1) 'void))))
+  (check! 22 "uret" (fun1 (lx "x" 0) '(atom void)))
+  (check! 23 "ucase" (fun (list (z "u" 0) (lx "x" 1)) (tail-force (lx "x" 1) (lt "y" 3))))
+  (check! 24 "lt1" (fun (list x0 (lx "x" 1)) (call (tt "tp") (u x0) (u (lx "x" 1)))))
+  (check! 25 "lt2"
+          (fun1 x0 (lv (list (ix "t" 5) (ix "t" 6))
+                       (prim-ir "quotRemInt#" (list (u x0) '(lit (num int 3))) 'can_fail)
+                       (box-int (lt "r" 7) (u (ix "t" 5))))))
+  ;; A let-bound lambda returning a tuple: a known call, let-values.
+  (check! 26 "lb"
+          (fun1 x0 (let-in (lt "f" 1)
+                           (fun1 (ix "y" 2) (vals (u (ix "y" 2)) (u (ix "y" 2))))
+                           (lv (list (ix "a" 4) (ix "b" 5)) (call (lt "f" 1) (u x0))
+                               (box-int (lt "r" 6) (u (ix "a" 4)))))))
+  ;; An under-applied unboxed worker: an eta fun, known by g's TYPE.
+  (check! 27 "ue"
+          (fun (list x0 y1)
+               (let-in (lt "g" 2) (fun1 (ix "eta" 6) (vals (u x0) (u (ix "eta" 6))))
+                       (lv (list (ix "a" 4) (ix "b" 5)) (call (lt "g" 2) (u y1))
+                           (box-int (lt "r" 7) (u (ix "b" 5)))))))
+  ;; A strict tuple field: its lifted leaf is not forced, nor evaluated.
+  (check! 28 "mkp" (fun (list x0 (lx "x" 1))
+                        (let-in (lt "r" 2) (con-ir (top-e m "P") (u x0) (u (lx "x" 1)))
+                                (use (lt "r" 2)))))
+  (check! 29 "getp"
+          (fun1 (lx "p" 0)
+                (eval-in (lt "w" 1) (use (lx "p" 0))
+                         (list 'case (u (lt "w" 1))
+                               (list (list 'alt (list 'acon (top-e m "P"))
+                                           (list (ix "t" 6) (lx "t" 7))
+                                           (tail-force (lx "t" 7) (lt "y" 8)))))))))
+
+;; An apply's atom count is the width of the callee's param type: 2
+;; for (# Int#, Int #), 3 for (# Int#, (# State#, Double# #) #).
+(for-each
+ (lambda (i n)
+   (let ([body (caddr (caddr (list-ref tuples-tops i)))])
+     (check-equal! (string-append "apply width " (number->string n))
+                   n (length (caddr (cadddr body))))))
+ '(9 10) '(2 3))
+
+;; Golden fixtures, binding by binding (lower-each).
+(let* ([reps (lower-each (read-ok "tests/core/golden/main/Reps.vcore"))]
+       [tt (lambda (occ) (top "Reps" occ #t))]
+       [z (lambda (occ n) (var-l occ n 'zero #t))])
+  (check-equal! "Reps: readMV"
+                (list 'top (tt "readMV")
+                      (fun (list (var-l "v" 4 'unlifted #t) (z "s" 5))
+                           (lv (list (z "ds" 10) (lx "ds" 11))
+                               (list 'prim '(primop "readMutVar#")
+                                     (list (u (var-l "v" 4 'unlifted #t)) (u (z "s" 5)))
+                                     'read_write_effect #f)
+                               (vals (u (z "ds" 10)) (u (lx "ds" 11))))))
+                (lookup-occ "readMV" reps))
+  (check-equal! "Reps: zeros"
+                (list 'top (tt "zeros")
+                      (fun (list (z "ds" 0) (z "ds" 1) (z "ds" 2))
+                           (box-int (lt "r" 3) '(lit (num int 0)))))
+                (lookup-occ "zeros" reps))
+  (check-equal! "Reps: nested"
+                (list 'top (tt "nested")
+                      (fun (list (ix "ds" 7) (z "ds" 8) (var-l "ds" 9 'double #t))
+                           (eval-in (ix "a" 11)
+                                    (eval-in (ix "a" 10)
+                                             (prim-ir "double2Int#"
+                                                      (list (u (var-l "ds" 9 'double #t)))
+                                                      'no_effect)
+                                             (prim-ir "+#" (list (u (ix "ds" 7))
+                                                                 (u (ix "a" 10)))
+                                                      'no_effect))
+                                    (box-int (lt "r" 12) (u (ix "a" 11))))))
+                (lookup-occ "nested" reps))
+  (check-equal! "Reps: one"
+                (list 'top (tt "one")
+                      (fun1 (ix "ds" 3) (box-int (lt "r" 4) (u (ix "ds" 3)))))
+                (lookup-occ "one" reps))
+  (for-each (lambda (occ)
+              (check-equal! (string-append "Reps: " occ)
+                            "unsupported until S03.T04b: sum rep"
+                            (lookup-occ occ reps)))
+            '("sumA" "sumB")))
+
+;; Join.vcore pair: y = (# n, n #) has no IR binding; each y is values.
+(let* ([join (lower-each (read-ok "tests/core/golden/main/Join.vcore"))]
+       [n2 (ix "n" 2)]
+       [nn (vals (u n2) (u n2))]
+       [con-alt (lambda (occ rhs)
+                  (list 'alt (list 'acon (ghc-e "GHC.Internal.Types" occ)) '() rhs))]
+       [true-alt (lambda (rhs) (con-alt "True" rhs))]
+       [false-alt (lambda (rhs) (con-alt "False" rhs))]
+       [zeros (vals '(lit (num int 0)) '(lit (num int 0)))])
+  (check-equal! "Join: pair"
+                (list 'top (top "Join" "pair" #t)
+                      (fun (list (lx "b" 0) (lx "c" 1) n2)
+                           (eval-in (lt "wild" 4) (use (lx "b" 0))
+                                    (list 'case (u (lt "wild" 4))
+                                          (list (false-alt
+                                                 (eval-in (lt "wild" 5) (use (lx "c" 1))
+                                                          (list 'case (u (lt "wild" 5))
+                                                                (list (false-alt zeros)
+                                                                      (true-alt nn)))))
+                                                (true-alt nn))))))
+                (lookup-occ "pair" join))
+  ;; classify's shared failure branch: fail (##) is call fail (void).
+  (check! "Join: classify calls fail with void"
+          (has-datum? (lookup-occ "classify" join) (call (lt "fail" 2) 'void))))
+
+(let ([case-res (lower-each (read-ok "tests/core/golden/main/Case.vcore"))]
+      [ffi-use (lower-each (read-ok "tests/core/golden/main/FFIUse.vcore"))])
+  (check! "Case: nested calls fail with void"
+          (has-datum? (lookup-occ "nested" case-res) (call (lt "fail" 1) 'void)))
+  (check! "FFIUse: c_cbrt lowers (a let-values of the IO result)"
+          (has-datum? (lookup-occ "c_cbrt" ffi-use)
+                     (list (var-l "ds" 10 'zero #t) (var-l "ds" 11 'double #t)))))
+
+;; Arity agreement: each fun top of a golden that lowers (lower-each)
+;; has as many IR params as the iface's fun N (both flattened).
+(for-each
+ (lambda (f)
+   (let* ([path (string-append "tests/core/golden/main/" f ".vcore")]
+          [v (read-ok path)]
+          [kinds (iface-kinds v)])
+     (for-each (lambda (r)
+                 (let ([d (cdr r)])
+                   (when (and (pair? d) (eq? (car (caddr d)) 'fun))
+                     (check-equal! (string-append f ": " (car r) " arity agrees")
+                                   (cdr (assoc (car r) kinds)) (top-kind d)))))
+               (lower-each v))))
+ '("Reps" "Join" "Case" "FFI" "FFIUse" "Ext" "Decls"))

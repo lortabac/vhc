@@ -6,7 +6,7 @@
           (vhc std)
           (vhc match)
           (vhc backend lower-env)
-          (only (vhc backend rep) box-con? rep=?)
+          (only (vhc backend rep) box-con? rep=? flat-reps rep-width)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -37,16 +37,18 @@
     (Note [ANF and floats]). Primops: Note [Primops]. seq, coerce and
     friends: Note [Magic ids]. Foreign calls: Note [Foreign calls].
   - lower-let and lower-case: Note [Lets], Note [Case].
+  - Unboxed tuples: Note [Unboxed tuples].
   - lower-top: Note [Tops].
   |#
 
   #| Note [ANF and floats]
 
-  An arg of the IR is an atom. lower-arg turns a Core arg into one
-  and hands it to a continuation k (atom -> expr). The bindings it
-  makes (the floats) wrap what k returns, so they sit outside the
-  app, in arg order. lower-args does a list of args, left to right.
-  No float lists: the continuation is the list.
+  An arg of the IR is an atom. lower-arg turns a Core arg into its
+  atoms (one, or one per leaf of an unboxed tuple: Note [Unboxed
+  tuples]) and hands them to a continuation k. The bindings it makes
+  (the floats) wrap what k returns, so they sit outside the app, in
+  arg order. lower-args does a list of args, left to right, and
+  appends the atoms. No float lists: the continuation is the list.
 
   Where an arg goes is a slot: the param's rep and whether it is a
   strict field. A non-trivial arg is bound:
@@ -111,7 +113,9 @@
     class magic].
   - a primop: Note [Primops]. Another GHC.Internal.Prim id or
     unsafeCoerce#: Note [Magic ids]. An fcall: Note [Foreign calls].
-  An unboxed worker is T04's.
+  - an unboxed worker: Note [Unboxed tuples].
+  Arities count Core args: a tuple arg is one arg of several atoms.
+  So an over-application splits by Core args, never inside a tuple.
   |#
 
   #| Note [Primops]
@@ -143,8 +147,8 @@
     fun. So raise# e (quotInt# y 0#) raises divZero, as in GHC
     (CorePrep also binds every arg first, but right to left).
   - An unboxed tuple result: in tail position the prim stays as it is
-    (the runtime returns values). Bound anywhere else, T04's raises
-    fire.
+    (the runtime returns values). Bound, it is a let-values (Note
+    [Unboxed tuples]).
   - tagToEnum# @T x is eval r = (atom x) in (atom r), r lifted: the
     rep-changing eval of ir.chr Note [eval of an atom]. T must be an
     enumeration: a data decl whose cons have no REPARG and no
@@ -262,7 +266,12 @@
   - else let b = thunk rhs, b not evaluated.
   b is in scope in body only. A local rec of lambdas is a letrec of
   funs, every binder a known fun in every rhs and in body. A rec with
-  any other rhs is T06's (rec data).
+  any other rhs is T06's (rec data). A b of tuple rep: Note [Unboxed
+  tuples].
+  A known fun's arity and param reps count Core params, a tuple one
+  as one. They come from the Core lam binders, never from the IR
+  fun's params (flattened). An eta fun has no lam binders: its Core
+  params come from b's TYPE (core-param-reps), else b is unknown.
   |#
 
   #| Note [Case]
@@ -282,8 +291,11 @@
   for kinds, a cobndr just goes. A REPARG's binder is a field var: a
   cobndr there (a GADT equality) is a zero-width one (D29). A field
   var is evaluated when it is not lifted or its REPARG is strict
-  (§8.1). Alt rhss are tail positions. No alts is EmptyCase: the eval
-  stays, then case s of [] (ir.chr Note [Empty case]).
+  (§8.1). A tuple REPARG's binder is a var per leaf, a lifted one not
+  evaluated even when strict. Alt rhss are tail positions. No alts is
+  EmptyCase: the eval stays, then case s of [] (ir.chr Note [Empty
+  case]). A case on an unboxed tuple, or on (##), has no case node:
+  Note [Unboxed tuples].
 
   An erased con (newtype, unary class) has no cell to look at. A case
   whose alts are [acon C] or [default, acon C], C erased, is
@@ -324,6 +336,42 @@
   - anything else is a thunk (a CAF): a con whose args need bindings
     too, since a top has no place for them.
   A top rec is lambdas only; rec data is T06's.
+  |#
+
+  #| Note [Unboxed tuples]
+
+  Lowering flattens unboxed tuples by type (D89, GHC's Unarise). No IR
+  var has a tuple rep:
+  - A Core binder of tuple rep has a var per leaf (flat-reps in (vhc
+    backend rep)), zero leaves too (zero-width vars, D33): its how is
+    multi, the leaves' atoms. A fun param is as many params, so the IR
+    arity is the rep-width sum the iface's fun N has. A leaf is
+    evaluated only when not lifted: tuple parts are lazy (IO's return,
+    readMutVar#).
+  - An arg of tuple rep (from the slot, or expr-rep) is its atoms: a
+    multi var's, a saturated unboxed worker's args, else let-values
+    (fresh leaves) = arg in the app. A tuple slot ignores strict.
+  - A saturated unboxed worker is values of its args' atoms. Fewer
+    args: an eta fun (GHC's CorePrep). A multi var used alone is values
+    of its atoms. values atoms are never forced.
+  - (##) is the atom void (zero, not values ()). Static tops still
+    take it as no atom (Note [Static tops] in lower-env).
+  - let b = rhs, b of tuple rep: b is bound to the atoms, the same
+    three ways. No IR binding but the let-values.
+  - case scrut of b { (# x, y #) -> rhs } has no case node (GHC's
+    elimCase): b is bound to scrut's atoms, each alt binder to its
+    slice (an alias, or a multi); a let-values binds the alt binders'
+    own vars. A default-only alt binds b alone. case u of (##) -> rhs
+    is the scrut's eval, then rhs.
+  - A con with a tuple REPARG has the leaves as atoms, its acon a var
+    per leaf.
+  A let-values binder is evaluated only when not lifted, from a call
+  or a prim alike (D123 amended). The return convention is codegen's
+  (ir.chr Note [Multiple values]); lowering writes every leaf.
+  Differences from GHC: GHC drops zero leaves in tuples, and keeps one
+  void for an all-zero binder. Sums are S03.T04b's: a sum binder, a
+  sum worker, a sum case raise "unsupported until S03.T04b". For reps
+  the raise is in tuple-rep?, which every binder and slot asks first.
   |#
 
   #| Note [Unsupported until]
@@ -471,6 +519,7 @@
                     (some (ir:make-pap (var-of env name) atoms))
                     none)]
                [(lower:alias _) none]
+               [(lower:multi _) none]
                [(lower:unknown) none]))]))))
 
   ;; The atoms of args when each one is trivial, else none.
@@ -493,19 +542,52 @@
 
   ;; The fun of the lam binders bndrs over body (after peel). Type
   ;; binders go (they stay in scope for their kinds); the params are
-  ;; in scope in the body only.
+  ;; in scope in the body only. A tuple param is a param per leaf (Note
+  ;; [Unboxed tuples]).
   (define (lower-fun env bndrs body)
     (let* ([vbs (filter value-bndr? bndrs)]
-           [params (map bndr->var vbs)])
-      (for-each (lambda (b) (bind-id! env b (bndr->var b) lower:unknown)) vbs)
+           [groups (bind-params! env vbs)])
       (bind-tyvars! env bndrs)
       (let ([body2 (lower-tail env body)])
         (unbind-tyvars! env bndrs)
-        (for-each (lambda (p) (unbind-local! env p)) params)
-        (ir:make-fun params body2 #f))))
+        (for-each (lambda (b vs) (unbind-param! env b vs)) vbs groups)
+        (ir:make-fun (concat groups) body2 #f))))
 
-  ;; The var of a value binder: evaluated when not lifted. A cobndr is
-  ;; zero-width (D29).
+  ;; The IR params of each value binder of vbs, in order, each one
+  ;; bound unknown (bind-param!).
+  (define (bind-params! env vbs)
+    (cond
+      [(null? vbs) '()]
+      [else
+       (let* ([vs (bind-param! env (car vbs))]
+              [rest (bind-params! env (cdr vbs))])
+         (cons vs rest))]))
+
+  ;; The IR params of the value binder b, bound unknown: its var, or a
+  ;; fresh leaf per component when b is a tuple, b bound multi.
+  (define (bind-param! env b)
+    (let ([rep (bndr-rep b)])
+      (if (tuple-rep? rep b)
+          (let ([vs (fresh-leaves env (head-occ (bndr-name b)) rep)])
+            (bind-leaves! env b vs)
+            vs)
+          (let ([v (bndr->var b)])
+            (bind-id! env b v lower:unknown)
+            (list v)))))
+
+  ;; Takes the value binder b out of scope, vs its IR params.
+  (define (unbind-param! env b vs)
+    (for-each (lambda (v) (unbind-local! env v)) vs)
+    (when (tuple-rep? (bndr-rep b) b)
+      (unbind-local! env (multi-var b))))
+
+  ;; The lists xss appended.
+  (define (concat xss)
+    (fold-right append '() xss))
+
+  ;; The var of a scalar value binder: evaluated when not lifted. A
+  ;; cobndr is zero-width (D29). A tuple or sum binder has none (Note
+  ;; [Unboxed tuples]).
   (define (bndr->var b)
     (match b
       [(core:id name _ rep _)
@@ -527,8 +609,8 @@
            [(core:float) (scalar)]
            [(core:double) (scalar)]
            [(core:zero) (scalar)]
-           [(core:tuple _) (unsupported "T04" "binder of tuple rep" b)]
-           [(core:sum _) (unsupported "T04" "binder of sum rep" b)]))]
+           [(core:tuple _) (error 'bndr->var "scalar binder of tuple rep" b)]
+           [(core:sum _) (error 'bndr->var "scalar binder of sum rep" b)]))]
       [(core:cobndr name _) (ir:make-var name core:zero #t)]
       [(core:tybndr name _) (error 'bndr->var "type binder" name)]))
 
@@ -616,8 +698,11 @@
          ;; Note [Unary class magic]. The worker has no TYPE for slots.
          (lower-ucm-app env (car args) (cdr args) (unknown-slots (cdr args)))]
         [cr (lower-con env cr args (lambda (rhs) (bind-result env rhs)))]
+        [(unboxed-worker env name)
+         => (lambda (w)
+              (lower-ubx-worker env e name w args (lambda (rhs) (bind-result env rhs))))]
         [(and x (core:worker? (extinfo-kind x)))
-         (unsupported "T04" "worker with no constructor" e)]
+         (error 'lower-var-app "worker with no constructor" e)]
         [(lookup-prim-head env name)
          => (lambda (h)
               (lower-prim-app env e h name args (lambda (rhs) (bind-result env rhs))))]
@@ -635,6 +720,10 @@
              [else
               (match (how-of env target)
                 [(lower:alias _) (error 'lower-var-app "alias of a literal applied" e)]
+                [(lower:multi atoms)
+                 (if (= n 0)
+                     (ir:make-values atoms)
+                     (error 'lower-var-app "unboxed tuple applied" e))]
                 [(lower:known_fun k) (lower-known env target name full k args)]
                 [(lower:unknown)
                  (lower-apply env (var-of env target) (callee-slots env name full n)
@@ -669,6 +758,7 @@
               (match (how-of env f)
                 [(lower:known_fun k) (lower-known env f f rest k rest)]
                 [(lower:alias _) (error 'lower-ucm-app "alias atom" d)]
+                [(lower:multi _) (error 'lower-ucm-app "unboxed tuple applied" d)]
                 [(lower:unknown) (lower-apply env v slots rest)]))]
            [else
             (let ([h (fresh! env "h" core:lifted #t)])
@@ -692,7 +782,7 @@
                      (lambda (atoms) (build (ir:make-con (cr-name cr) atoms))))]
         [(< n m)
          (lower-args env vals (given-slots cr n)
-                     (lambda (atoms) (build (eta-fun env cr atoms))))]
+                     (lambda (atoms) (build (eta-fun env cr n atoms))))]
         [else (error 'lower-con "worker applied to too many args" (cr-name cr))])))
 
   ;; The value args of cr's worker without the coargs of the con's
@@ -704,32 +794,34 @@
           (error 'worker-args "worker short of its existential coargs" (cr-name cr))
           (list-tail args k))))
 
-  ;; The fun of an under-applied worker: a param per missing arg, the
-  ;; con in the body. atoms are the given args. Strict fields are
-  ;; forced in the body, when the fun is called.
-  (define (eta-fun env cr atoms)
-    (let* ([params (fresh-params env (list-tail (con-arg-reps cr) (length atoms)))]
+  ;; The fun of an under-applied worker: a param per missing arg (a
+  ;; leaf per component of a tuple), the con in the body. atoms are
+  ;; the given args, n of them in Core. Strict fields are forced in the
+  ;; body, when the fun is called; a tuple field's leaves are not.
+  (define (eta-fun env cr n atoms)
+    (let* ([params (fresh-params env (list-tail (con-arg-reps cr) n))]
            [body (force-atoms env (append atoms (map ir:make-use params))
-                              (map slot-strict? (con-slots cr))
+                              (flat-stricts cr)
                               (lambda (as)
                                 (bind-result env (ir:make-con (cr-name cr) as))))])
       (ir:make-fun params body #f)))
 
+  ;; The strict flag of each leaf of cr's REPARGs: a scalar REPARG's
+  ;; own, #f for each leaf of a tuple one.
+  (define (flat-stricts cr)
+    (concat (map (lambda (r)
+                   (let ([rep (core:reparg-rep r)])
+                     (if (tuple-rep? rep (cr-name cr))
+                         (make-list (rep-width rep) #f)
+                         (list (core:reparg-strict r)))))
+                 (core:con-repargs (conref-con cr)))))
+
   ;; A bare erased worker: fun (eta) eta, the identity, with the tail
   ;; force (Note [Unary class magic]).
   (define (erased-eta env cr)
-    (let ([params (fresh-params env (con-arg-reps cr))])
-      (ir:make-fun params (tail-force env (ir:make-atom (ir:make-use (car params)))) #f)))
-
-  ;; Fresh eta params of reps, in order.
-  (define (fresh-params env reps)
-    (cond
-      [(null? reps) '()]
-      [else
-       (let* ([rep (flat-rep (car reps) "eta param")]
-              [p (fresh! env "eta" rep (not (core:lifted? rep)))]
-              [rest (fresh-params env (cdr reps))])
-         (cons p rest))]))
+    (let* ([rep (car (con-arg-reps cr))]
+           [g (car (fresh-groups env (list rep)))])
+      (ir:make-fun g (group-expr env rep (map ir:make-use g)) #f)))
 
   ;; name, a known fun of arity n, applied to args: a call, a pap, or
   ;; a call then an apply of the rest. The rest's slots come from the
@@ -744,11 +836,14 @@
                             (lambda (rhs) (bind-result env rhs)))]
         [(= m n) (lower-args env args slots (lambda (as) (ir:make-call f as)))]
         [else
+         ;; Split by Core args: a tuple arg has several atoms.
          (let ([more (list-tail (callee-slots env head full m) n)])
-           (lower-args env args (append slots more)
+           (lower-args env (list-head args n) slots
                        (lambda (as)
-                         (apply-result env (ir:make-call f (list-head as n))
-                                       (list-tail as n)))))])))
+                         (lower-args env (list-tail args n) more
+                                     (lambda (rest)
+                                       (apply-result env (ir:make-call f as)
+                                                     rest))))))])))
 
   ;; eval r = x in apply r rest: the value of x, a call or a prim,
   ;; applied to the extra atoms of an over-application. Every arg is
@@ -831,10 +926,13 @@
          (lower-args env args slots
                      (lambda (as) (build (prim-eta env op full as (list-tail reps n)))))]
         [else
-         (lower-args env args slots
+         ;; Split by Core args, as in lower-known.
+         (lower-args env (list-head args m) (list-head slots m)
                      (lambda (as)
-                       (apply-result env (prim-build env op full (list-head as m))
-                                     (list-tail as m))))])))
+                       (lower-args env (list-tail args m) (list-tail slots m)
+                                   (lambda (rest)
+                                     (apply-result env (prim-build env op full as)
+                                                   rest)))))])))
 
   ;; The fun of an under-applied primop: a param per missing arg (reps,
   ;; which must be known), the prim of atoms and the params in its body.
@@ -986,15 +1084,18 @@
                  [y (fresh! env "y" core:lifted #t)])
             (ir:make-eval y e (k))))))
 
-  ;; The eta fun of seq on the given atoms: params of reps for the
-  ;; others, the body forces the first and returns the second.
+  ;; The eta fun of seq on the given atoms (of a, lifted: at most one):
+  ;; params of reps for the others, the body forces the first and
+  ;; returns the second, maybe a tuple.
   (define (seq-eta env atoms reps)
-    (let* ([params (fresh-params env reps)]
-           [all (append atoms (map ir:make-use params))]
+    (let* ([groups (fresh-groups env reps)]
+           [all (append (map list atoms)
+                        (map (lambda (g) (map ir:make-use g)) groups))]
+           [b-rep (car (reverse reps))]
            ;; The forced atom is not needed: only the second is returned.
-           [body (force-atom env (car all)
-                             (lambda (a) (tail-force env (ir:make-atom (cadr all)))))])
-      (ir:make-fun params body #f)))
+           [body (force-atom env (car (car all))
+                             (lambda (a) (group-expr env b-rep (cadr all))))])
+      (ir:make-fun (concat groups) body #f)))
 
   ;; An identity head of arity k applied to args: its last param is the
   ;; result, the others are evidence and go (coerce d x is x,
@@ -1010,9 +1111,11 @@
         [else
          (let* ([reps (head-reps env '() occ name full k)]
                 [more (known-reps (list-tail reps n) eta-unknown occ)]
-                [params (fresh-params env more)]
-                [x (ir:make-atom (ir:make-use (car (reverse params))))])
-           (build (ir:make-fun params (tail-force env x) #f)))])))
+                [groups (fresh-groups env more)])
+           (build (ir:make-fun (concat groups)
+                               (group-expr env (car (reverse more))
+                                           (map ir:make-use (car (reverse groups))))
+                               #f)))])))
 
   ;; The occ of name, an e or l name.
   (define (head-occ name)
@@ -1135,6 +1238,27 @@
       [(core:rec defs) (lower-letrec env defs body)]))
 
   (define (lower-nonrec env b rhs body)
+    (if (tuple-rep? (bndr-rep b) b)
+        (lower-tuple-let env b rhs body)
+        (lower-scalar-let env b rhs body)))
+
+  ;; let b = rhs in body, b of tuple rep: b is bound to rhs's atoms
+  ;; (lower-ubx), with no IR binding but a let-values.
+  (define (lower-tuple-let env b rhs body)
+    (let ([rep (bndr-rep b)])
+      (lower-ubx env rhs rep (lambda () (fresh-leaves env (head-occ (bndr-name b)) rep))
+                 (lambda (atoms)
+                   (bind-slice! env b atoms)
+                   (let ([x (lower-tail env body)])
+                     (unbind-slice! env b)
+                     x))
+                 (lambda (vs)
+                   (bind-own! env b vs)
+                   (let ([x (lower-tail env body)])
+                     (unbind-own! env b vs)
+                     x)))))
+
+  (define (lower-scalar-let env b rhs body)
     (let ([v (bndr->var b)])
       (cond
         [(not (core:lifted? (ir:var-rep v)))
@@ -1143,17 +1267,23 @@
         [(trivial env rhs)
          => (lambda (a) (lower-body env b v (lower:make-alias a) body))]
         [else
-         (or (lower-value env rhs (lambda (r) (let-value env b v r body)))
+         (or (lower-value env rhs (lambda (r) (let-value env b v rhs r body)))
              (let* ([x (lower-tail env rhs)]
                     [body2 (lower-body env b v lower:unknown body)])
                (ir:make-let v (ir:make-thunk x) body2)))])))
 
-  ;; let v = rhs in body, rhs a value (fun, con or pap): v is evaluated.
-  ;; A fun is a known fun in body.
-  (define (let-value env b v rhs body)
+  ;; let v = rhs in body, rhs a value (fun, con or pap) lowered from
+  ;; e: v is evaluated. A fun is a known fun in body when its Core
+  ;; param reps are known (fun-param-reps), else unknown: an apply is
+  ;; always right.
+  (define (let-value env b v e rhs body)
     (let ([v2 (ir:var-with-evaluated v #t)])
       (match rhs
-        [(ir:fun params _ _) (bind-local-fun! env b v2 (map ir:var-rep params))]
+        [(ir:fun params _ _)
+         (cond
+           [(fun-param-reps env b e (length params))
+            => (lambda (reps) (bind-local-fun! env b v2 reps))]
+           [else (bind-id! env b v2 lower:unknown)])]
         [(ir:thunk _) (error 'let-value "thunk" b)]
         [(ir:con _ _) (bind-id! env b v2 lower:unknown)]
         [(ir:pap _ _) (bind-id! env b v2 lower:unknown)]
@@ -1161,6 +1291,20 @@
       (let ([body2 (lower-tail env body)])
         (unbind-local! env v2)
         (ir:make-let v2 rhs body2))))
+
+  ;; The Core param reps of the fun rhs lowered from e for b, with n
+  ;; IR params: e's lam binders' reps, or for an eta fun (an
+  ;; under-applied worker, primop, …) the arrows of b's TYPE
+  ;; (core-param-reps). Never the IR params' reps: they are flattened.
+  (define (fun-param-reps env b e n)
+    (let-values ([(bndrs body) (peel (ucm-strip env e))])
+      (let ([vbs (filter value-bndr? bndrs)])
+        (if (pair? vbs)
+            (some (map bndr-rep vbs))
+            (match b
+              [(core:id _ ty _ _) (core-param-reps env ty n)]
+              [(core:cobndr _ _) none]
+              [(core:tybndr _ _) none])))))
 
   ;; body in tail position, with the binder b in scope as v, bound as
   ;; how.
@@ -1192,8 +1336,7 @@
     (for-each (lambda (d v)
                 (let-values ([(bndrs body) (peel (core:def-rhs d))])
                   (bind-local-fun! env (core:def-bndr d) v
-                                   (map (lambda (b) (ir:var-rep (bndr->var b)))
-                                        (filter value-bndr? bndrs)))))
+                                   (map bndr-rep (filter value-bndr? bndrs)))))
               defs vs))
 
   ;; The binds of defs, in order. vs are their vars.
@@ -1216,6 +1359,10 @@
       (cond
         [proof (lower-proof-case env scrut b proof)]
         [erased (lower-erased-case env scrut b (fst erased) (snd erased))]
+        [(tuple-rep? (bndr-rep b) b) (lower-tuple-case env scrut b alts)]
+        [(unit-alt env b alts)
+         => (lambda (alt)
+              (with-scrut env scrut b (lambda (s) (lower-tail env (core:alt-rhs alt)))))]
         [else
          (with-scrut env scrut b
                      (lambda (s)
@@ -1306,18 +1453,17 @@
   ;; The alt of the con name. Its binders: the con's existentials (no
   ;; IR binders), then one per REPARG.
   (define (lower-acon env con name bndrs rhs)
-    (let ([cr (or (lookup-con env name) (unsupported "T04" "acon with no con" name))])
+    (let ([cr (or (lookup-con env name) (error 'lower-acon "acon with no con" name))])
       (when (erased-con? cr)
         (error 'lower-acon "erased con among other acons" name))
       (let* ([ex (acon-ex cr bndrs)]
-             [field-bndrs (list-tail bndrs (length ex))]
-             [vs (field-vars field-bndrs (core:con-repargs (conref-con cr)))])
+             [field-bndrs (list-tail bndrs (length ex))])
         (bind-tyvars! env ex)
-        (bind-fields! env field-bndrs vs)
-        (let ([rhs2 (lower-tail env rhs)])
-          (for-each (lambda (v) (unbind-local! env v)) vs)
+        (let* ([groups (bind-fields! env field-bndrs (core:con-repargs (conref-con cr)))]
+               [rhs2 (lower-tail env rhs)])
+          (for-each (lambda (b vs) (unbind-param! env b vs)) field-bndrs groups)
           (unbind-tyvars! env ex)
-          (ir:make-alt con vs rhs2)))))
+          (ir:make-alt con (concat groups) rhs2)))))
 
   ;; The binders of an acon alt of cr for the con's existentials: type
   ;; binders (in scope for kinds) and cobndrs (no IR binders, Note
@@ -1332,50 +1478,341 @@
           (error 'acon-ex "id among the existentials" (cr-name cr)))
         ex)))
 
-  ;; The vars of an alt's field binders: a strict field's is evaluated
-  ;; (§8.1).
-  (define (field-vars bndrs repargs)
+  ;; The IR binders of an alt's field binders, one group each, which
+  ;; it binds: a strict field's var is evaluated (§8.1). A tuple field
+  ;; is a leaf per component, b bound multi, and a lifted leaf is not
+  ;; evaluated even when the field is strict: it may be a thunk (GHC's
+  ;; dataConRuntimeRepStrictness).
+  (define (bind-fields! env bndrs repargs)
     (cond
       [(null? bndrs) '()]
       [else
-       (let ([v (bndr->var (car bndrs))])
-         (cons (if (core:reparg-strict (car repargs)) (ir:var-with-evaluated v #t) v)
-               (field-vars (cdr bndrs) (cdr repargs))))]))
+       (let* ([b (car bndrs)]
+              [vs (if (tuple-rep? (bndr-rep b) b)
+                      (bind-param! env b)
+                      (let* ([v (bndr->var b)]
+                             [v2 (if (core:reparg-strict (car repargs))
+                                     (ir:var-with-evaluated v #t)
+                                     v)])
+                        (bind-id! env b v2 lower:unknown)
+                        (list v2)))]
+              [rest (bind-fields! env (cdr bndrs) (cdr repargs))])
+         (cons vs rest))]))
 
-  (define (bind-fields! env bndrs vs)
-    (for-each (lambda (b v) (bind-id! env b v lower:unknown)) bndrs vs))
+  ;;; Unboxed tuples (Note [Unboxed tuples])
+
+  ;; Is rep a tuple? A sum, or a tuple with a sum in it, is S03.T04b's:
+  ;; it raises. Every binder, slot and eta param of lowering asks here
+  ;; first, so this is the one place a sum rep raises. x says where.
+  (define (tuple-rep? rep x)
+    (if (has-sum? rep)
+        (unsupported "T04b" "sum rep" x)
+        (core:tuple? rep)))
+
+  (define (has-sum? rep)
+    (match rep
+      [(core:tuple reps) (exists has-sum? reps)]
+      [(core:sum _) #t]
+      [else #f]))
+
+  ;; The dummy var of a binder bound multi: the scope needs a var, but
+  ;; no IR names it.
+  (define (multi-var b)
+    (ir:make-var (bndr-name b) (bndr-rep b) #t))
+
+  ;; A fresh var occ%N per leaf of rep (flat-reps), in order, evaluated
+  ;; when not lifted.
+  (define (fresh-leaves env occ rep)
+    (let loop ([reps (flat-reps rep)])
+      (cond
+        [(null? reps) '()]
+        [else
+         (let* ([r (car reps)]
+                [v (fresh! env occ r (not (core:lifted? r)))]
+                [rest (loop (cdr reps))])
+           (cons v rest))])))
+
+  ;; The tuple binder b bound multi to its own leaves vs, each one a
+  ;; local (an alias may name it), or taken out of scope.
+  (define (bind-leaves! env b vs)
+    (for-each (lambda (v) (bind-local! env v lower:unknown)) vs)
+    (bind-id! env b (multi-var b) (lower:make-multi (map ir:make-use vs))))
+
+  (define (unbind-leaves! env b vs)
+    (for-each (lambda (v) (unbind-local! env v)) vs)
+    (unbind-local! env (multi-var b)))
+
+  ;; The value binder b bound to atoms, its leaves' atoms (made by
+  ;; someone else): a scalar b is an alias of the atom, a tuple b is
+  ;; multi. Or taken out of scope.
+  (define (bind-slice! env b atoms)
+    (if (tuple-rep? (bndr-rep b) b)
+        (bind-id! env b (multi-var b) (lower:make-multi atoms))
+        (bind-id! env b (bndr->var b) (lower:make-alias (car atoms)))))
+
+  (define (unbind-slice! env b)
+    (unbind-local! env (if (tuple-rep? (bndr-rep b) b) (multi-var b) (bndr->var b))))
+
+  ;; The value binder b bound to vs, its own vars (a let-values'
+  ;; binders): a scalar b is its var, a tuple b is multi of its
+  ;; leaves. Or taken out of scope.
+  (define (bind-own! env b vs)
+    (if (tuple-rep? (bndr-rep b) b)
+        (bind-leaves! env b vs)
+        (bind-id! env b (car vs) lower:unknown)))
+
+  (define (unbind-own! env b vs)
+    (if (tuple-rep? (bndr-rep b) b)
+        (unbind-leaves! env b vs)
+        (unbind-local! env (car vs))))
+
+  ;; The atoms of e when it is a var bound multi (through casts, type
+  ;; args and type lams). Else none. Only l names can be: a multi is a
+  ;; local binder, and how-of raises on a worker name.
+  (define (multi-atoms env e)
+    (match e
+      [(core:var name)
+       (match name
+         [(core:l _ _)
+          (match (how-of env name)
+            [(lower:multi atoms) (some atoms)]
+            [(lower:alias _) none]
+            [(lower:known_fun _) none]
+            [(lower:unknown) none])]
+         [(core:e _ _ _) none])]
+      [(core:cast inner _) (multi-atoms env inner)]
+      [(core:app fn args) (if (for-all core:tyarg? args) (multi-atoms env fn) none)]
+      [(core:lam bndrs body) (if (exists value-bndr? bndrs) none (multi-atoms env body))]
+      [else none]))
+
+  ;; The atoms of e, a Core expr of the tuple rep rep, given to
+  ;; on-atoms, or its let-values binders to on-leaves:
+  ;; - a var bound multi: its atoms;
+  ;; - a saturated unboxed worker app: its args' atoms (the floats wrap
+  ;;   what on-atoms returns);
+  ;; - else let-values (vs) = e in on-leaves vs, vs from leaves (a
+  ;;   thunk: its serials come after e's).
+  (define (lower-ubx env e rep leaves on-atoms on-leaves)
+    (let ([ms (multi-atoms env e)])
+      (if ms
+          (on-atoms ms)
+          (let-values ([(head args) (collect-app e)])
+            (cond
+              [(ubx-head env head)
+               => (lambda (w)
+                    (match w
+                      [(lower:utuple n)
+                       (unless (= n (length args))
+                         (error 'lower-ubx "unboxed worker not saturated" e))
+                       (lower-args env args (worker-slots env e n) on-atoms)]
+                      [(lower:usum) (unsupported "T04b" "unboxed sum worker" e)]))]
+              [else
+               (let* ([x (lower-expr env e)]
+                      [vs (leaves)])
+                 (unless (= (length vs) (rep-width rep))
+                   (error 'lower-ubx "leaves of the wrong count" e))
+                 (ir:make-let-values vs x (on-leaves vs)))])))))
+
+  ;; The ubx of head when it is a var naming an unboxed worker, else
+  ;; none.
+  (define (ubx-head env head)
+    (let ([name (head-name head)])
+      (and name (unboxed-worker env name))))
+
+  ;; The slots of the first n args of the unboxed worker app e, from
+  ;; the worker's TYPE.
+  (define (worker-slots env e n)
+    (let-values ([(head args) (collect-app e)])
+      (callee-slots env (or (head-name head) (error 'worker-slots "no var head" e))
+                    (full-args e) n)))
+
+  ;; name, an unboxed worker (ubx w), applied to args (e the app):
+  ;; saturated, values of the args' atoms; fewer args, an eta fun given
+  ;; to build. A sum is S03.T04b's.
+  (define (lower-ubx-worker env e name w args build)
+    (match w
+      [(lower:utuple n)
+       (let ([m (length args)]
+             [slots (worker-slots env e n)])
+         (cond
+           [(= m n) (lower-args env args slots ir:make-values)]
+           [(< m n)
+            (let ([reps (known-reps (map slot-rep (list-tail slots m)) eta-unknown name)])
+              (lower-args env args (list-head slots m)
+                          (lambda (as) (build (ubx-eta env as reps)))))]
+           [else (error 'lower-ubx-worker "unboxed worker applied to too many args" e)]))]
+      [(lower:usum) (unsupported "T04b" "unboxed sum worker" e)]))
+
+  ;; The eta fun of an under-applied unboxed tuple worker: params of
+  ;; reps for the missing args, values of atoms and the params.
+  (define (ubx-eta env atoms reps)
+    (let ([params (fresh-params env reps)])
+      (ir:make-fun params (ir:make-values (append atoms (map ir:make-use params))) #f)))
+
+  ;; case scrut of b { alt }, b of tuple rep: no case node. The atoms
+  ;; of scrut (lower-ubx) are b's; the acon's binders take their slices.
+  ;; A let-values binds the acon's own vars.
+  (define (lower-tuple-case env scrut b alts)
+    (let* ([alt (tuple-alt alts b)]
+           [bs (match (core:alt-con alt)
+                 [(core:acon _) (core:alt-bndrs alt)]
+                 [(core:alit _) '()]
+                 [(core:default) '()])]
+           [rep (bndr-rep b)]
+           [rhs (lambda () (lower-tail env (core:alt-rhs alt)))])
+      (lower-ubx env scrut rep
+                 (lambda ()
+                   (if (null? bs)
+                       (fresh-leaves env (head-occ (bndr-name b)) rep)
+                       (alt-leaves env bs)))
+                 (lambda (atoms)
+                   (let ([parts (slices atoms bs)])
+                     (bind-slice! env b atoms)
+                     (for-each (lambda (x p) (bind-slice! env x p)) bs parts)
+                     (let ([x (rhs)])
+                       (for-each (lambda (y) (unbind-slice! env y)) bs)
+                       (unbind-slice! env b)
+                       x)))
+                 (lambda (vs)
+                   (if (null? bs)
+                       ;; A default alt: the leaves are b's own.
+                       (begin
+                         (bind-own! env b vs)
+                         (let ([x (rhs)])
+                           (unbind-own! env b vs)
+                           x))
+                       ;; The leaves are the acon binders'.
+                       (let ([parts (slices vs bs)])
+                         (bind-slice! env b (map ir:make-use vs))
+                         (for-each (lambda (y p) (bind-own! env y p)) bs parts)
+                         (let ([x (rhs)])
+                           (for-each (lambda (y p) (unbind-own! env y p)) bs parts)
+                           (unbind-slice! env b)
+                           x)))))))
+
+  ;; The alt of a case on a tuple: its acon, else its default. None is
+  ;; ill-formed: no Core has an empty case on a tuple.
+  (define (tuple-alt alts b)
+    (let ([acons (filter (lambda (a) (core:acon? (core:alt-con a))) alts)])
+      (cond
+        [(pair? acons) (car acons)]
+        [(pair? alts) (car alts)]
+        [else (error 'tuple-alt "empty case on a tuple" b)])))
+
+  ;; The vars of the acon binders bs in a let-values: a scalar one's
+  ;; own, a fresh leaf per component of a tuple one.
+  (define (alt-leaves env bs)
+    (cond
+      [(null? bs) '()]
+      [else
+       (let* ([b (car bs)]
+              [rep (bndr-rep b)]
+              [vs (if (tuple-rep? rep b)
+                      (fresh-leaves env (head-occ (bndr-name b)) rep)
+                      (list (bndr->var b)))]
+              [rest (alt-leaves env (cdr bs))])
+         (append vs rest))]))
+
+  ;; xs (atoms or vars) cut into one slice per binder of bs, by
+  ;; rep-width.
+  (define (slices xs bs)
+    (cond
+      [(null? bs) '()]
+      [else
+       (let ([n (rep-width (bndr-rep (car bs)))])
+         (cons (list-head xs n) (slices (list-tail xs n) (cdr bs))))]))
+
+  ;; The alt of case … of b { (##) -> rhs }, b zero: the acon of an
+  ;; unboxed worker of arity 0, alone or beside a default. Else none.
+  (define (unit-alt env b alts)
+    (let ([acons (filter (lambda (a) (core:acon? (core:alt-con a))) alts)])
+      (if (and (core:zero? (bndr-rep b)) (= (length acons) 1) (<= (length alts) 2))
+          (match (core:alt-con (car acons))
+            [(core:acon name) (if (unit-worker? env name) (some (car acons)) none)]
+            [else none])
+          none)))
+
+  ;; Fresh eta params of reps, one group per rep: a var, or a leaf per
+  ;; component of a tuple.
+  (define (fresh-groups env reps)
+    (cond
+      [(null? reps) '()]
+      [else
+       (let* ([r (car reps)]
+              [g (if (tuple-rep? r "eta param")
+                     (fresh-leaves env "eta" r)
+                     (list (fresh! env "eta" r (not (core:lifted? r)))))]
+              [rest (fresh-groups env (cdr reps))])
+         (cons g rest))]))
+
+  ;; Fresh eta params of reps, flattened.
+  (define (fresh-params env reps)
+    (concat (fresh-groups env reps)))
+
+  ;; The atoms of one value of rep returned: values of a tuple's
+  ;; leaves, else the atom with the tail force.
+  (define (group-expr env rep atoms)
+    (if (tuple-rep? rep atoms)
+        (ir:make-values atoms)
+        (tail-force env (ir:make-atom (car atoms)))))
+
+  ;; The Core param reps of a fun of TYPE ty with n IR params: the
+  ;; reps of ty's first arrows, as many as their rep-widths sum to n
+  ;; (Note [Imported functions are unknown until S04] in lower-env).
+  ;; none when a rep is unknown or the widths miss n.
+  (define (core-param-reps env ty n)
+    (let loop ([k 1])
+      (if (> k n)
+          none
+          (let ([reps (list-head (inst-reps env ty '() k) k)])
+            (if (for-all some? reps)
+                (let* ([rs (known-reps reps "core-param-reps" ty)]
+                       [w (fold-left (lambda (acc r) (+ acc (rep-width r))) 0 rs)])
+                  (cond
+                    [(= w n) (some rs)]
+                    [(> w n) none]
+                    [else (loop (+ k 1))]))
+                none)))))
 
   ;;; Args
 
-  ;; The atoms of args in slots, left to right, given to k. See Note
-  ;; [ANF and floats].
+  ;; The atoms of args in slots, left to right, given to k: one per
+  ;; arg, a tuple arg one per leaf. See Note [ANF and floats].
   (define (lower-args env args slots k)
     (cond
       [(null? args) (k '())]
       [else
        (lower-arg env (car args) (car slots)
-                  (lambda (a)
+                  (lambda (as)
                     (lower-args env (cdr args) (cdr slots)
-                                (lambda (as) (k (cons a as))))))]))
+                                (lambda (rest) (k (append as rest))))))]))
 
-  ;; The atom of the arg e in slot s, given to k. The bindings it
-  ;; needs wrap what k returns.
+  ;; The atoms of the arg e in slot s, given to k: one, or one per leaf
+  ;; of a tuple (Note [Unboxed tuples]). The bindings it needs wrap
+  ;; what k returns.
   (define (lower-arg env e s k)
-    (let ([a (trivial env e)])
+    (let ([ms (multi-atoms env e)]
+          [a (trivial env e)])
       (cond
-        [a (if (slot-strict? s) (force-atom env a k) (k a))]
+        [ms (k ms)]
+        [a (if (slot-strict? s)
+               (force-atom env a (lambda (x) (k (list x))))
+               (k (list a)))]
         [else
          (let ([rep (or (slot-rep s) (expr-rep env e)
                         (error 'lower-arg "arg of unknown rep" e))])
-           (lower-arg-of env e rep (slot-strict? s) k))])))
+           (if (tuple-rep? rep e)
+               (lower-ubx env e rep (lambda () (fresh-leaves env "a" rep))
+                          k (lambda (vs) (k (map ir:make-use vs))))
+               (lower-arg-of env e rep (slot-strict? s) (lambda (x) (k (list x))))))])))
 
-  ;; lower-arg of a non-trivial e of rep.
+  ;; lower-arg of a non-trivial e of rep, a scalar.
   (define (lower-arg-of env e rep strict? k)
     (or (and (core:lifted? rep)
              (lower-value env e (lambda (rhs) (bind-arg env rhs k))))
         (if (or strict? (not (core:lifted? rep)))
             (let* ([x (lower-expr env e)]
-                   [v (fresh! env "a" (flat-rep rep e) #t)])
+                   [v (fresh! env "a" rep #t)])
               (ir:make-eval v x (k (ir:make-use v))))
             (let* ([x (lower-tail env e)]
                    [v (fresh! env "a" core:lifted #f)])
@@ -1496,6 +1933,8 @@
              [cr (lookup-con env name)])
         (cond
           [cr (lower-con env cr args build)]
+          [(unboxed-worker env name)
+           => (lambda (w) (lower-ubx-worker env body name w args build))]
           [(lookup-prim-head env name)
            => (lambda (h) (lower-prim-app env body h name args build))]
           [else
@@ -1530,6 +1969,13 @@
              [(= k m) (args-fit? env vals (con-slots cr))]
              [(< k m) (args-fit? env vals (given-slots cr k))]
              [else #f]))]
+        ;; An unboxed worker under-applied is an eta fun.
+        [(unboxed-worker env name)
+         => (lambda (w)
+              (match w
+                [(lower:utuple k)
+                 (and (< n k) (args-fit? env args (callee-slots env name full n)))]
+                [(lower:usum) (unsupported "T04b" "unboxed sum worker" name)]))]
         [(lookup-prim-head env name)
          => (lambda (h)
               (match h
@@ -1555,6 +2001,7 @@
               (and (< 0 n arity)
                    (args-fit? env args (known-slots env f n)))]
              [(lower:alias _) #f]
+             [(lower:multi _) #f]
              [(lower:unknown) #f]))])))
 
   (define (args-fit? env args slots)
@@ -1582,9 +2029,9 @@
     (match e
       [(core:var _)
        (let ([a (trivial env e)])
-         (and a (not (atom-lifted? a))))]
+         (or (and a (not (atom-lifted? a))) (some? (multi-atoms env e))))]
       [(core:lit _) #t]
-      [(core:app _ _) (prim-ok-for-spec? env e)]
+      [(core:app _ _) (or (prim-ok-for-spec? env e) (ubx-ok-for-spec? env e))]
       [(core:lam bndrs body) (or (exists value-bndr? bndrs) (ok-for-spec? env body))]
       [(core:let _ _) #f]
       [(core:case _ _ _ _) #f]
@@ -1606,6 +2053,25 @@
                   [(lower:pseudo _) #f]
                   [(lower:unsafe_coerce) #f]))]
           [else #f]))))
+
+  ;; ok-for-spec? of an app: a saturated unboxed tuple worker whose args
+  ;; that are not lifted are ok (GHC: a con app is ok). A lifted one is
+  ;; a thunk or a value, cheap to make early.
+  (define (ubx-ok-for-spec? env e)
+    (let-values ([(head args) (collect-app e)])
+      (cond
+        [(ubx-head env head)
+         => (lambda (w)
+              (match w
+                [(lower:utuple n)
+                 (and (= n (length args))
+                      (for-all (lambda (s a)
+                                 (let ([r (slot-rep s)])
+                                   (or (and r (core:lifted? r)) (ok-for-spec? env a))))
+                               (worker-slots env e n)
+                               args))]
+                [(lower:usum) #f]))]
+        [else #f])))
 
   ;; The primop op (its extid name) applied to full: saturated, and
   ;; GHC's div rule, or an op that is ok and its unlifted args too.
@@ -1705,6 +2171,7 @@
          [(ir:str _) name]
          [(ir:void) name])]
       [(lower:known_fun _) name]
+      [(lower:multi _) name]
       [(lower:unknown) name]))
 
   ;; Is v lifted and not known-evaluated, so maybe a thunk?
@@ -1757,28 +2224,6 @@
 
   (define (cr-name cr)
     (core:con-name (conref-con cr)))
-
-  ;; rep, when it is no tuple or sum (T04). x says where.
-  (define (flat-rep rep x)
-    (match rep
-      [(core:tuple _) (unsupported "T04" "tuple rep" x)]
-      [(core:sum _) (unsupported "T04" "sum rep" x)]
-      [(core:lifted) rep]
-      [(core:unlifted) rep]
-      [(core:int) rep]
-      [(core:int8) rep]
-      [(core:int16) rep]
-      [(core:int32) rep]
-      [(core:int64) rep]
-      [(core:word) rep]
-      [(core:word8) rep]
-      [(core:word16) rep]
-      [(core:word32) rep]
-      [(core:word64) rep]
-      [(core:addr) rep]
-      [(core:float) rep]
-      [(core:double) rep]
-      [(core:zero) rep]))
 
   ;; A lam not at the top of a let or top-level rhs. With value
   ;; binders: let f = fun … in f. With type binders only: its body.
@@ -1840,6 +2285,8 @@
   ;; primop, …: no-atom-name?). A local alias is its atom.
   (define (var-atom env name)
     (cond
+      ;; (##): a worker, but zero-width (Note [Unboxed tuples]).
+      [(unit-worker? env name) (some ir:void)]
       [(no-atom-name? env name) none]
       ;; The Prim ids that are atoms (Note [Magic ids]).
       [(prim-module? name)
@@ -1850,8 +2297,19 @@
       [else
        (match (how-of env name)
          [(lower:alias a) (some a)]
+         [(lower:multi _) none]
          [(lower:known_fun _) (some (ir:make-use (var-of env name)))]
          [(lower:unknown) (some (ir:make-use (var-of env name)))])]))
+
+  ;; Is name (##), the unboxed worker of arity 0?
+  (define (unit-worker? env name)
+    (cond
+      [(unboxed-worker env name)
+       => (lambda (w)
+            (match w
+              [(lower:utuple n) (= n 0)]
+              [(lower:usum) #f]))]
+      [else #f]))
 
   ;; Is name in ghc-internal's GHC.Internal.Prim?
   (define (prim-module? name)

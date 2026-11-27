@@ -1,7 +1,7 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export rep-width box-rep? box-con? ex-co-count no-atom-var? rep=?)
+  (export flat-reps rep-width box-rep? box-con? ex-co-count no-atom-var? rep=?)
   (import (chezscheme)
           (vhc match)
           (prefix (ychr ground-types core) core:))
@@ -13,8 +13,9 @@
   with it, or the cross-check of §14 item 25 fails. So the rules live
   here, once:
 
-  - rep-width: how many parameters a rep is after flattening (D89).
-    The iface's fun arity uses it. Lowering's flattening must too.
+  - flat-reps, rep-width: the leaves of a rep after flattening
+    (D89), and how many. The iface's fun arity uses rep-width.
+    Lowering flattens binders and args by flat-reps.
   - box-rep?: the field rep of a box constructor (D194 (4)).
   - box-con?: is a constructor a box. The iface's repr class uses
     it, and so does lowering's box case. Codegen's box test must too.
@@ -29,13 +30,20 @@
   Don't copy them.
   |#
 
-  ;; How many parameters a value of rep is after flattening (D89): a
-  ;; zero is one dummy, a tuple its parts, a sum its slots.
-  (define (rep-width rep)
+  ;; The reps of a value of rep after flattening (D89), in order: a
+  ;; tuple's leaves (nested ones too), a sum's slots, else rep. A zero
+  ;; leaf stays: it is a zero-width variable until codegen.
+  (define (flat-reps rep)
     (match rep
-      [(core:tuple reps) (fold-left (lambda (n r) (+ n (rep-width r))) 0 reps)]
-      [(core:sum reps) (length reps)]
-      [else 1]))
+      [(core:tuple reps)
+       (fold-right (lambda (r acc) (append (flat-reps r) acc)) '() reps)]
+      [(core:sum reps) reps]
+      [else (list rep)]))
+
+  ;; How many parameters a value of rep is after flattening: its
+  ;; flat-reps. A zero is one dummy.
+  (define (rep-width rep)
+    (length (flat-reps rep)))
 
   ;; A scalar non-lifted rep: not lifted, zero, tuple or sum.
   (define (box-rep? rep)

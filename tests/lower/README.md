@@ -92,3 +92,15 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
   primcall); unsupported in M2, one top each: capi, dynamic, a static
   value, &free, a foreign import wrapper label.
+- tuples.vcore: unboxed tuples: quotRemInt# bound (let-values) and
+  in tail (the prim stays); IO-style ret (values, x lazy), bind (a
+  let-values from an apply), a known call's lifted leaf forced; a
+  tuple param (two params), passed on, inline (# x, y #), from a call
+  (let-values), to an unknown callee (atoms from its TYPE, nested
+  too); a pap and an over-application of a fun with a tuple param
+  (split after the tuple); nested construction, destructuring, the
+  case binder used whole; a 1-tuple; all-zero (# State#, State# #);
+  (##) as an arg, a result and a case; unlifted lets (no binding;
+  let-values of a prim); a let-bound lambda returning a tuple; an
+  under-applied unboxed worker (eta fun, known by its TYPE); a con
+  with a strict tuple field (atoms flattened, leaves lazy).

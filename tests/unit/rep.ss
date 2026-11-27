@@ -1,4 +1,4 @@
-;;; (vhc backend rep): rep-width and box-rep?.
+;;; (vhc backend rep): flat-reps, rep-width and box-rep?.
 (import (chezscheme) (tests harness)
         (vhc backend rep)
         (prefix (ychr ground-types core) core:))
@@ -21,6 +21,21 @@
               (rep-width (core:make-tuple
                           (list core:lifted
                                 (core:make-sum (list core:word core:lifted core:int))))))
+
+;;; flat-reps
+
+(check-equal! "flat lifted" (list core:lifted) (flat-reps core:lifted))
+(check-equal! "flat zero" (list core:zero) (flat-reps core:zero))
+(check-equal! "flat tuple, zero kept" (list core:zero core:lifted)
+              (flat-reps (core:make-tuple (list core:zero core:lifted))))
+(check-equal! "flat nested tuple" (list core:int core:zero core:double)
+              (flat-reps (core:make-tuple
+                          (list core:int
+                                (core:make-tuple (list core:zero core:double))))))
+(check-equal! "flat all-zero tuple" (list core:zero core:zero)
+              (flat-reps (core:make-tuple (list core:zero core:zero))))
+(check-equal! "flat sum: its slots" (list core:word core:lifted)
+              (flat-reps (core:make-sum (list core:word core:lifted))))
 
 ;;; box-rep?
 

@@ -1,6 +1,6 @@
 % What lowering (vhc backend lower) knows about a variable in scope,
 % beyond its IR var record (spec §7.3). See (vhc backend lower-env).
-:- module(lower, [type(how/0), type(head/0)]).
+:- module(lower, [type(how/0), type(head/0), type(ubx/0)]).
 :- use_module(scheme).
 :- use_module(ir, [type(atom/0)]).
 :- use_module(primops, [type(primop/0), type(pseudoop/0)]).
@@ -10,10 +10,13 @@
 % top-level lambda, arity its parameter count (imported ones: Note
 % [Imported functions are unknown until S04] in (vhc backend
 % lower-env)). alias: let x = y or let x = lit, substituted by the
-% atom.
+% atom. multi: a binder of tuple rep, its atoms one per leaf (Note
+% [Unboxed tuples] in (vhc backend lower)). An alias and a multi have
+% no IR var: the scope holds a dummy.
 :- chr_type how ---> unknown
                    ; known_fun(arity :: int)
-                   ; alias(atom :: atom).
+                   ; alias(atom :: atom)
+                   ; multi(atoms :: list(atom)).
 
 % A head that lowering builds itself, not a call (lookup-prim-head in
 % (vhc backend lower-env)). primop: a table primop (tagToEnum# and
@@ -22,3 +25,10 @@
 :- chr_type head ---> primop(op :: primop)
                     ; pseudo(op :: pseudoop)
                     ; unsafe_coerce.
+
+% An unboxed worker (unboxed-worker in (vhc backend lower-env)): an
+% extid of kind worker with no con, whose result tycon is prim. utuple:
+% (#,#) and friends, arity its value args. usum: a sum alternative
+% (S03.T04b).
+:- chr_type ubx ---> utuple(arity :: int)
+                   ; usum.
