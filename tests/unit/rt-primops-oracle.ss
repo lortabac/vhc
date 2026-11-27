@@ -6,12 +6,27 @@
 ;;; exit: the runner would count it as a crash).
 ;;; An rt- test: it runs against both variants. The second build is a
 ;;; no-op for GHC.
+;;;
+;;; Memory lines (Oracle.hs's memory section) have arg tokens L (the
+;;; literal P), A (a fresh pinned copy of P, by its address) and B (a
+;;; fresh bytevector copy), and end with x:HEX64, the buffer after the
+;;; call. A write gives _, one value we don't look at.
 (import (chezscheme) (tests harness)
-        (only (tests unit-util) ghc-bin slurp-or-empty split-tabs))
+        (only (tests unit-util) ghc-bin slurp-or-empty split-tabs)
+        (vhc runtime prims)
+        (vhc runtime ffi))
 
 ;; The libraries under test. A new primop library goes here.
 (define libraries
-  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)))
+  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
+    (vhc runtime primops-addr) (vhc runtime primops-bytearray)))
+
+;; The exports the oracle can't check: they allocate or give an
+;; address, which differ from GHC's. rt-primops-mem.ss tests them.
+(define unoracled
+  '(prim:newByteArray^ prim:newPinnedByteArray^ prim:byteArrayContents^
+    prim:mutableByteArrayContents^ prim:unsafeFreezeByteArray^
+    prim:unsafeThawByteArray^))
 
 (define dir "build/oracle")
 
@@ -93,8 +108,34 @@
        [(nan? v) "f:nan"]
        [(not (fl= v (flsingle v))) (format "not binary32: ~s" v)]
        [else (string-append "f:" (flonum->hex v 8))])]
+    [(string=? want "_") "_"]
     [(and (integer? v) (exact? v)) (number->string v)]
     [else (format "not an exact integer: ~s" v)]))
+
+;;; Memory
+
+;; P, the pattern of Oracle.hs. Its first line must match.
+(define pattern-hex
+  "00017f80fffe41e9000000000000f83f0000c03f00000080ffffffffffffff7f")
+
+;; The bytes of hex, two digits each.
+(define (hex->bytes hex)
+  (u8-list->bytevector
+   (map (lambda (i) (string->number (substring hex (* 2 i) (+ (* 2 i) 2)) 16))
+        (iota (quotient (string-length hex) 2)))))
+
+;; bv as hex, two lower case digits a byte.
+(define (bytes->hex bv)
+  (apply string-append
+         (map (lambda (b)
+                (let ([h (number->string b 16)])
+                  (string-downcase (if (< b 16) (string-append "0" h) h))))
+              (bytevector->u8-list bv))))
+
+(define pattern (hex->bytes pattern-hex))
+
+;; The literal P: what codegen would make of Oracle.hs's "..."#.
+(define pattern-literal (make-string-literal pattern))
 
 ;;; Running GHC
 
@@ -139,12 +180,16 @@
 
 (define env (apply environment libraries))
 
-;; The procedure named by occ, or #f.
-(define (lookup occ)
-  (let ([v (guard (e [else #f]) (eval (occ->symbol occ) env))])
+;; The procedure named sym, or #f.
+(define (lookup-symbol sym)
+  (let ([v (guard (e [else #f]) (eval sym env))])
     (and (procedure? v) v)))
 
-;; Our result tokens for args, in the kinds of want.
+;; The procedure named by occ, or #f.
+(define (lookup occ) (lookup-symbol (occ->symbol occ)))
+
+;; Our result tokens for args, in the kinds of want. _ is any one
+;; value.
 (define (our-tokens proc args want)
   (guard (e [else (list (string-append "raised: " (raised->text e)))])
     (let ([vs (call-with-values (lambda () (apply proc args)) list)])
@@ -153,8 +198,31 @@
           (list (format "~a values: ~s" (length vs) vs))))))
 
 ;; #f when proc on args (tokens) gives want, else (args want ours).
+;; An A or B arg is a fresh copy of P, and ours then ends with x: and
+;; that buffer after the call. The buffer is used after the call, so
+;; it is alive during it. A line has at most one A or B arg, so the
+;; order map runs in doesn't matter for the set! of buffer.
 (define (mismatch proc args want)
-  (let ([ours (our-tokens proc (map token->value args) want)])
+  (let* ([buffer #f]
+         [vals (map (lambda (tok)
+                      (cond
+                        [(string=? tok "L") (string-literal-address pattern-literal)]
+                        [(string=? tok "A")
+                         (let ([b (make-pinned-bytevector 32)])
+                           (bytevector-copy! pattern 0 b 0 32)
+                           (set! buffer b)
+                           (pinned-bytevector-address b))]
+                        [(string=? tok "B")
+                         (let ([b (bytevector-copy pattern)])
+                           (set! buffer b)
+                           b)]
+                        [else (token->value tok)]))
+                    args)]
+         [want-vals (filter (lambda (tok) (not (prefixed? tok "x:"))) want)]
+         [ours (our-tokens proc vals want-vals)]
+         [ours (if buffer
+                   (append ours (list (string-append "x:" (bytes->hex buffer))))
+                   ours)])
     (if (equal? ours want) #f (list args want ours))))
 
 ;; The mismatch of one line of Oracle.hs.
@@ -211,9 +279,11 @@
        occs)
       (check-equal! "oracle: every occ is an export" '()
                     (filter (lambda (occ) (not (hashtable-ref procs occ #f))) occs))
+      (check-equal! "oracle: every unoracled name is an export" '()
+                    (filter (lambda (s) (not (procedure? (lookup-symbol s)))) unoracled))
       (let ([seen (map occ->symbol occs)])
         (check-equal! "oracle: every export is in the output" '()
-                      (filter (lambda (s) (not (memq s seen)))
+                      (filter (lambda (s) (not (or (memq s seen) (memq s unoracled))))
                               (apply append
                                      (map (lambda (lib)
                                             (environment-symbols (environment lib)))
@@ -248,6 +318,26 @@
         (not (string=? "f:3dcccccd" (value->token 0.1 "f:3dcccccd"))))
 (check-equal! "oracle: a binary32 float" "f:3dcccccd"
               (value->token (flsingle 0.1) "f:3dcccccd"))
+(check-equal! "oracle: P round trips" pattern-hex (bytes->hex pattern))
+(check! "oracle: a right literal line passes"
+        (not (line-mismatch "indexCharOffAddr#\tL\t6\t=\t65")))
+(check! "oracle: the literal's NUL"
+        (not (line-mismatch "indexCharOffAddr#\tL\t32\t=\t0")))
+(check! "oracle: a right write line passes"
+        (not (line-mismatch
+              (string-append "writeCharArray#\tB\t0\t65\t=\t_\tx:41"
+                             (substring pattern-hex 2 64)))))
+(check! "oracle: a wrong buffer is caught"
+        (pair? (line-mismatch
+                (string-append "writeCharArray#\tB\t0\t65\t=\t_\tx:" pattern-hex))))
+(check! "oracle: an A write shows in x:"
+        (not (line-mismatch
+              (string-append "writeWord8OffAddr#\tA\t1\t255\t=\t_\tx:00ff"
+                             (substring pattern-hex 4 64)))))
+(check! "oracle: a wrong write is caught"
+        (pair? (line-mismatch
+                (string-append "writeWord8OffAddr#\tA\t1\t1\t=\t_\tx:00ff"
+                               (substring pattern-hex 4 64)))))
 
 (define version (ghc-version))
 
@@ -270,9 +360,13 @@
           (check-equal! "oracle: runs" 0 ran)
           (when (= ran 0)
             (let* ([t1 (real-time)]
-                   [lines (file-lines (string-append dir "/oracle.txt"))]
-                   [n (compare! lines)])
-              (check! "oracle: 300 lines or more" (>= (length lines) 300))
-              (printf "rt-primops-oracle: ~a lines, ~a primops, GHC ~a ms, ~a"
-                      (length lines) n (- t1 t0)
-                      (format "compare ~a ms\n" (- (real-time) t1))))))]))])
+                   [all (file-lines (string-append dir "/oracle.txt"))]
+                   [lines (filter (lambda (l) (not (prefixed? l "pattern\t"))) all)])
+              (check-equal! "oracle: GHC's P is ours"
+                            (list (string-append "pattern\t" pattern-hex))
+                            (filter (lambda (l) (prefixed? l "pattern\t")) all))
+              (let ([n (compare! lines)])
+                (check! "oracle: 300 lines or more" (>= (length lines) 300))
+                (printf "rt-primops-oracle: ~a lines, ~a primops, GHC ~a ms, ~a"
+                        (length lines) n (- t1 t0)
+                        (format "compare ~a ms\n" (- (real-time) t1)))))))]))])

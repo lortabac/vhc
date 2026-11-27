@@ -1,19 +1,22 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
-;;; backend names), with the table's arity and result count. Not an
-;;; rt- test: it needs the backend, which the portable pass can't
-;;; load.
+;;; backend names), with the table's arity (State# args dropped) and
+;;; result count. Not an rt- test: it needs the backend, which the
+;;; portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
         (vhc match)
         (vhc backend names)
         (vhc backend primops)
+        (vhc runtime prims)
+        (vhc runtime exception)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types primops) p:))
 
 ;; The libraries under test. A new primop library goes here.
 (define libraries
-  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)))
+  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
+    (vhc runtime primops-addr) (vhc runtime primops-bytearray)))
 
 (define env (apply environment libraries))
 
@@ -36,8 +39,21 @@
          [op (and occ (lookup-primop occ))])
     (or op (error 'entry "not a primop" sym))))
 
-;; A sample argument of the rep of prep p: 1 for the integer reps,
-;; 1.0 for Double# and Float#. A new rep needs a case here.
+;; Is prep p the zero rep (State#, (# #))? Codegen drops those args:
+;; State# is erased (docs/runtime.md, The contract).
+(define (zero-prep? p)
+  (match p
+    [(p:mono r) (core:zero? r)]
+    [else #f]))
+
+;; A 64-byte buffer the GC never moves: addr args point into it.
+(define buffer (make-pinned-bytevector 64 0))
+
+;; A sample argument of prep p: 1 for the integer reps, 1.0 for
+;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
+;; buffer's address for Addr#, 0 for a levity-polymorphic arg. Index
+;; 1 of any element type is inside 64 bytes. A new rep needs a case
+;; here.
 (define (sample-arg p)
   (match p
     [(p:mono r)
@@ -47,26 +63,50 @@
             (core:word32? r) (core:word64? r))
         1]
        [(or (core:double? r) (core:float? r)) 1.0]
+       [(core:unlifted? r) (make-bytevector 64 0)]
+       [(core:addr? r) (pinned-bytevector-address buffer)]
        [else (error 'sample-arg "no sample for rep" r)])]
-    [else (error 'sample-arg "not a mono rep" p)]))
+    [(p:levpoly _) 0]
+    [else (error 'sample-arg "no sample for prep" p)]))
 
-;; The number of values of a primop's result: a tuple's size, else 1.
+;; The number of values of a primop's result: the tuple's non-zero
+;; parts, else 1. With no non-zero part it is still 1: one
+;; unspecified value, never zero values.
 (define (result-count op)
   (match (p:primop-res op)
-    [(p:mono r) (if (core:tuple? r) (length (core:tuple-reps r)) 1)]
+    [(p:mono r)
+     (if (core:tuple? r)
+         (max 1 (length (filter (lambda (x) (not (core:zero? x))) (core:tuple-reps r))))
+         1)]
     [else 1]))
+
+;; Does the primop never return? A rep-polymorphic result (raise#,
+;; raiseDivZero#, ...) has no value to give: it must raise.
+(define (raises? op)
+  (match (p:primop-res op)
+    [(p:reppoly _) #t]
+    [else #f]))
 
 (for-each
  (lambda (sym)
    (when (decode-primop sym)
      (let* ([op (entry sym)]
             [f (eval sym env)]
-            [args (map sample-arg (p:primop-args op))])
-       (check-equal! (format "~a: arity" sym) (expt 2 (p:primop-arity op))
+            [args (map sample-arg (filter (lambda (p) (not (zero-prep? p)))
+                                          (p:primop-args op)))])
+       (check-equal! (format "~a: arity" sym) (expt 2 (length args))
                      (procedure-arity-mask f))
-       (check-equal! (format "~a: result count" sym) (result-count op)
-                     (length (call-with-values (lambda () (apply f args)) list))))))
+       (if (raises? op)
+           (check! (format "~a: raises" sym)
+                   (guard (c [(haskell-exception? c) #t] [else #f])
+                     (apply f args)
+                     #f))
+           (check-equal! (format "~a: result count" sym) (result-count op)
+                         (length (call-with-values (lambda () (apply f args)) list)))))))
  exports)
+
+;; Addr# sample args point into buffer: keep it alive until here.
+(keep-live buffer)
 
 ;;; The exports
 
@@ -139,19 +179,48 @@
 (check-equal! "34 float primops" 34
               (length (append double-occs float-occs conversion-occs)))
 
+;; The element types of the index, read and write families.
+(define elem-types
+  '("Char" "WideChar" "Int" "Word" "Addr" "Float" "Double" "Int8" "Word8"
+    "Int16" "Word16" "Int32" "Word32" "Int64" "Word64"))
+
+;; The index, read and write occs of each element type: format f
+;; with the op and the type gives the occ.
+(define (elem-occs f)
+  (apply append
+         (map (lambda (op) (map (lambda (t) (format f op t)) elem-types))
+              '("index" "read" "write"))))
+
+(define addr-occs
+  (append '("plusAddr#" "minusAddr#" "remAddr#" "addr2Int#" "int2Addr#"
+            "gtAddr#" "geAddr#" "eqAddr#" "neAddr#" "ltAddr#" "leAddr#")
+          (elem-occs "~a~aOffAddr#")))
+
+(define bytearray-occs
+  (append '("newByteArray#" "newPinnedByteArray#" "byteArrayContents#"
+            "mutableByteArrayContents#" "unsafeFreezeByteArray#"
+            "unsafeThawByteArray#" "sizeofByteArray#" "sizeofMutableByteArray#"
+            "getSizeofMutableByteArray#")
+          (elem-occs "~a~aArray#")))
+
+(check-equal! "56 Addr# primops" 56 (length addr-occs))
+(check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
+
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
-          sized-occs double-occs float-occs conversion-occs))
+          sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs))
 
-(check-equal! "246 expected primops" 246 (length expected))
+(check-equal! "356 expected primops" 356 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
                (map (lambda (s) (or (decode-primop s) "?")) exports)))
 
-;; The integer and char primops that test programs use first.
+;; The primops that test programs use first.
 (define first-names
-  '("+#" "-#" "<#" "<=#" "==#" "/=#" ">#" ">=#" "quotInt#" "remInt#" "quotRemInt#"
+  '("indexCharOffAddr#" "plusAddr#" "minusAddr#" "eqAddr#" "newByteArray#"
+    "writeCharArray#" "readCharArray#" "sizeofByteArray#" "indexCharArray#"
+    "+#" "-#" "<#" "<=#" "==#" "/=#" ">#" ">=#" "quotInt#" "remInt#" "quotRemInt#"
     "andI#" "orI#" "notI#" "uncheckedIShiftL#" "eqWord#" "neWord#" "ltWord#"
     "leWord#" "gtWord#" "geWord#" "and#" "or#" "xor#" "int2Word#" "word2Int#"
     "chr#" "ord#" "eqChar#" "neChar#" "ltChar#" "leChar#" "gtChar#" "geChar#"))

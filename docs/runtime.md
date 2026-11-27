@@ -400,12 +400,23 @@ the rule. See Note [Primop names] there.
 
 ### The contract
 
-- Each procedure takes exactly the table's arity. No `State#`
-  argument: none of these primops has one.
+This holds for every primop library.
+
+- `State#` is erased. A procedure takes only the args whose rep is
+  not `zero` (`State#`, `(# #)`): codegen drops those. So
+  `newByteArray# n s` is `(prim:newByteArray^ n)`, and
+  `writeCharArray#` takes 3 args. Without a `zero` arg it takes
+  exactly the table's arity.
+- An unboxed tuple result is `(values …)` of its non-zero parts.
+  `newByteArray#` and `readCharArray#` give one value.
+  `quotRemInt#` and `quotRemWord#` give two.
+- A result with no non-zero part (`State#`, `(# State# #)`, a write)
+  is exactly one unspecified value, never zero values. Codegen never
+  reads it: it puts its dummy there. One value keeps a stray `let`
+  binding safe.
 - Arguments are in the representation below. They are never checked:
   a bad one is undefined (at level 2 it usually raises a Chez error).
 - Comparisons give the fixnum `0` or `1`.
-- `quotRemInt#` and `quotRemWord#` give two values (`values`).
 
 | Type | Value |
 |---|---|
@@ -465,8 +476,12 @@ only needs to open-code what stays a call, if anything.
 - `tests/unit/rt-primops.ss`: the undefined cases, canonical results,
   quotRem values, the inlining check.
 - `tests/unit/primops-contract.ss` (not rt-, it needs the backend):
-  each export is a table primop with the table's arity and result
-  count, and the list of exports.
+  each export is a table primop, its arity is the number of non-zero
+  args, its result count the number of non-zero parts (at least 1),
+  and the list of exports. A primop with a rep-polymorphic result
+  (`raise#`…) must raise a `&haskell-exception` instead. Sample args:
+  1, 1.0, a 64-byte bytevector for `unlifted`, the address of a
+  pinned 64-byte buffer for `addr`, 0 for a levity-polymorphic arg.
 
 A new primop library adds a section to `Oracle.hs`, a token kind if
 its values are not integers (in `token->value` and `value->token`),
@@ -571,6 +586,139 @@ ints and words of the form 2^k+2^(k−24)+1 for the conversions.
 
 Left for M3: transcendentals and `**##`/`powerFloat#`, `decode*`,
 `cast*`, `min`/`max` (−0.0 and NaN rules to check), the fma ops.
+
+## (vhc runtime ffi): string literals
+
+`vhc/runtime/ffi.sls` makes string literals. It imports prims, and
+the source is the same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(make-string-literal bv)` | a fresh immobile bytevector: the bytes of `bv`, then a 0. `bv` is Core's literal, without the NUL. Never freed |
+| `(string-literal-address lit)` | its `Addr#`: the address of the data (`pinned-bytevector-address`) |
+
+- Embedded NULs are kept: `"a\0b"#` is `61 00 62 00`.
+- Literals are immortal, as GHC's `.rodata` ones are. Each one goes
+  into a runtime-wide strong list (Note [Literal registry]). So an
+  `Addr#` into a literal, even one moved by `plusAddr#`, is valid
+  forever.
+- Why not "kept alive by the module's variable": cp0 drops a
+  variable that only feeds an address, and then nothing holds the
+  bytevector. With the registry, liveness doesn't depend on codegen.
+  Codegen may keep the bytevector too (an `unpackCString#` fast path
+  later), and may compute the address once at module load.
+- The cost: literals are never freed, and live reload adds them
+  again. The registry is a top-level mutable: M12 needs a lock.
+- A write into a literal changes it silently (GHC would segfault:
+  `.rodata`).
+
+## (vhc runtime primops-addr)
+
+`vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
+arithmetic and comparison ops, and index, read and write of 15
+element types, 56 in all. Names and the contract are as for
+primops-int. It imports only exception, and the source is the same
+in both variants.
+
+| Type | Value |
+|---|---|
+| `Addr#` | an exact integer in [0, 2^64), like `Word#`. A fixnum in practice (Chez addresses are below 2^47) |
+
+- `nullAddr#` has no procedure: lowering makes it `(lit nulladdr)`,
+  which codegen prints as 0.
+- Arithmetic as GHC's StgToCmm: `plusAddr#` wraps mod 2^64,
+  `minusAddr#` wraps to an `Int#`, the comparisons are unsigned,
+  `remAddr#` is the unsigned rem of the two words (by 0 raises
+  divZero, as `remWord#`), `addr2Int#`/`int2Addr#` keep all 64 bits.
+- `index<T>OffAddr# a i` is `(foreign-ref 'TYPE a (* i SIZE))`: the
+  offset is in elements, as in primops.txt. A write is
+  `foreign-set!`. A read is the index op (an alias), with `State#`
+  erased.
+
+| T | Chez type | Size |
+|---|---|---|
+| `Char` | `unsigned-8` | 1 |
+| `WideChar` | `unsigned-32` | 4 |
+| `Int`, `Int64` | `integer-64` | 8 |
+| `Word`, `Word64` | `unsigned-64` | 8 |
+| `Addr` | `uptr` | 8 |
+| `Float` | `float` | 4 |
+| `Double` | `double` | 8 |
+| `IntN` | `integer-N` | N/8 |
+| `WordN` | `unsigned-N` | N/8 |
+
+- Char and WideChar reads zero-extend. A write keeps the low 8 or 32
+  bits (GHC's `MO_WordTo8`, `MO_WordTo32`): `writeCharOffAddr#` of
+  `'\x141'` writes `0x41`, as compiled GHC does. The other values
+  are canonical, so they fit.
+- Nothing is checked. A bad address is undefined behaviour, and a
+  `foreign-ref` on one can kill the process. Tests never try one.
+- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`).
+  The hot set has `indexCharOffAddr# plusAddr# minusAddr# eqAddr#
+  neAddr#`.
+
+## (vhc runtime primops-bytearray)
+
+`vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
+`MutableByteArray#` primops: new, newPinned, the two contents ops,
+freeze, thaw, the three sizeof ops, and index, read and write of the
+same 15 element types, 54 in all. It imports prims (the pinned
+procedures, the same in both variants).
+
+| Type | Value |
+|---|---|
+| `ByteArray#`, `MutableByteArray#` | a bytevector. A pinned one is immobile |
+
+- `newByteArray#` is `make-bytevector`: the contents are garbage, as
+  in GHC. `newPinnedByteArray#` is `make-pinned-bytevector`.
+- `unsafeFreezeByteArray#` and `unsafeThawByteArray#` are the
+  identity. The three sizeof ops are `bytevector-length`.
+- `byteArrayContents#` and `mutableByteArrayContents#` are
+  `pinned-bytevector-address`. On a pinned array the address is
+  valid while the array lives; on an unpinned one, until the next
+  collection (GHC's rule). Chez's liveness is precise, so M3's
+  `touch#`/`keepAlive#` must really keep the array alive
+  (`keep-live`).
+- Element access: `bytevector-u8-ref`/`s8`, the `…-native-ref/set!`
+  ops for sizes 2, 4 and 8, `bytevector-ieee-single/double-native-…`
+  for Float and Double. The byte index is i times the size, so an
+  access is always aligned. Char and WideChar as for `Addr#`.
+- The bytevector ops check the index at level 2: out of range raises
+  a Chez error, where GHC would corrupt memory.
+- Inlining: all inline. The hot set has `indexCharArray#
+  readCharArray# writeCharArray# sizeofByteArray#`.
+
+### Tests
+
+- `tests/unit/rt-primops-mem.ss`: an `unpackCString#`-style loop on
+  literals (bytes ≥ 128, empty, embedded NUL), the trailing NUL, a
+  literal that survives a full collection (checked by a weak pair,
+  never by reading freed memory), a pinned array that doesn't move,
+  `Addr#` wrap, Char and WideChar write masks, the `State#`-erased
+  arities and results, ByteArray# bounds.
+- The oracle's memory mode. `Oracle.hs` has a 32-byte pattern P
+  (00/01/7f/80/ff, sign bits at each width, 1.5 as a double and a
+  float, `Int32` minBound, `Int64` maxBound). Its first line is
+  `pattern<TAB>HEX64`, which the .ss checks against its own copy.
+  New arg tokens: `L` is the literal P (ours via
+  `make-string-literal`), `A` the address of a fresh pinned copy of P
+  (GHC: `allocaBytes`), `B` a fresh bytevector copy (GHC:
+  `newByteArray#`). A line with an `A` or `B` arg ends with
+  `x:HEX64`, the buffer after the call: reads show they don't write,
+  writes show their bytes. A write's result is `_`, any one value.
+  Every index in [0, 32/size), plus the NUL at 32 for 1-byte types on
+  `L`; write values are each type's edges (NaN left out, its bits are
+  not promised). `Addr#` tokens are decimal, so the arithmetic is
+  checked too.
+- Not in the oracle (the `unoracled` list): the two allocators, the
+  two contents ops, freeze and thaw. Their results are fresh objects
+  or addresses.
+
+Left for M3: the StablePtr element ops, the `Word8As*` ops,
+`newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
+`is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
+ops, `setByteArray#`, the atomic, CAS and fetch ops, `touch#`,
+`keepAlive#`, `anyToAddr#`/`addrToAny#`.
 
 ## Variants
 
