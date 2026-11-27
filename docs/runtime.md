@@ -477,6 +477,44 @@ Left for M3: the carry and double-word ops (`addIntC#`,
 `timesWord2#`, …), bit counts (`popCnt#`, `clz#`, `ctz#`, `pdep#`,
 `pext#`, `byteSwap#`, `bitReverse#`) and `mulIntMayOflo#`.
 
+## (vhc runtime primops-narrow)
+
+`vhc/runtime/primops-narrow.sls` holds the `Int8#`, `Int16#`,
+`Int32#`, `Word8#`, `Word16#` and `Word32#` primops: 19 per `IntN#`
+and 21 per `WordN#`, 120 in all. Names, the contract and the tests
+are as for primops-int above. It imports only exception, and the
+source is the same in both variants.
+
+| Type | Value |
+|---|---|
+| `IntN#` | a fixnum in [−2^(N−1), 2^(N−1)), sign-extended |
+| `WordN#` | a fixnum in [0, 2^N), zero-extended |
+
+Each value has one form, and every result is made so
+(Note [Narrow values]). For `IntN#`: take the low N bits, then
+subtract 2^N when they are ≥ 2^(N−1). The arithmetic is fx: `fx+` and
+`fx-` can't overflow on these values. The 32-bit products and left
+shifts can, so they use `fx*/wraparound` and `fxsll/wraparound` (only
+the low 32 bits are kept). `intToIntN#` and `wordToWordN#` use generic
+`logand`, since an `Int#` or `Word#` can be a bignum.
+
+Undefined cases: as for `Int#`, at width N. quot or rem by 0 raises
+divZero, `minBound` quot −1 gives `minBound` (rem gives 0), and a shift
+count < 0 or ≥ N gives 0 (GHC's constant folding uses the width of the
+type). See Note [Undefined narrow primops].
+
+Inlining: the hot set of `rt-primops.ss` also has the add and sub of
+every width (`plusInt8#`, `subWord32#`, …). The ones that stay calls
+are quot, rem and quotRem, and `uncheckedShiftLIntN#` and
+`uncheckedShiftRLIntN#`.
+
+The oracle inputs are the edges of N bits: both bounds, 2^(N−1) and
+their neighbours, one mixed-bit word, pairs of them for binary ops,
+and shift counts in [0, N), some mid-range. `intToIntN#` and `wordToWordN#` get the `Int#` and `Word#`
+inputs, which hold 2^(N−1) and 2^N for each N. `Oracle.hs` runs each
+op through `intToIntN#`/`intNToInt#` (or the word ones), so it reuses
+the `Int#` and `Word#` helpers.
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from

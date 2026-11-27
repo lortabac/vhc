@@ -12,7 +12,7 @@
         (prefix (ychr ground-types primops) p:))
 
 ;; The libraries under test. A new primop library goes here.
-(define libraries '((vhc runtime primops-int)))
+(define libraries '((vhc runtime primops-int) (vhc runtime primops-narrow)))
 
 (define env (apply environment libraries))
 
@@ -97,10 +97,37 @@
     "uncheckedShiftL64#" "uncheckedShiftRL64#" "word64ToInt64#" "eqWord64#"
     "geWord64#" "gtWord64#" "leWord64#" "ltWord64#" "neWord64#"))
 
-(define expected
-  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs))
+;; The IntN# and WordN# occs of width n (8, 16 or 32).
+(define (intn-occs n)
+  (map (lambda (f) (format f n))
+       '("int~aToInt#" "intToInt~a#" "negateInt~a#" "plusInt~a#" "subInt~a#"
+         "timesInt~a#" "quotInt~a#" "remInt~a#" "quotRemInt~a#"
+         "uncheckedShiftLInt~a#" "uncheckedShiftRAInt~a#" "uncheckedShiftRLInt~a#"
+         "eqInt~a#" "geInt~a#" "gtInt~a#" "leInt~a#" "ltInt~a#" "neInt~a#")))
 
-(check-equal! "92 expected primops" 92 (length expected))
+(define (wordn-occs n)
+  (map (lambda (f) (format f n))
+       '("word~aToWord#" "wordToWord~a#" "plusWord~a#" "subWord~a#" "timesWord~a#"
+         "quotWord~a#" "remWord~a#" "quotRemWord~a#" "andWord~a#" "orWord~a#"
+         "xorWord~a#" "notWord~a#" "uncheckedShiftLWord~a#" "uncheckedShiftRLWord~a#"
+         "eqWord~a#" "geWord~a#" "gtWord~a#" "leWord~a#" "ltWord~a#" "neWord~a#")))
+
+;; The two conversions between IntN# and WordN#.
+(define (int-word-occs n)
+  (list (format "int~aToWord~a#" n n) (format "word~aToInt~a#" n n)))
+
+(define sized-occs
+  (apply append
+         (map (lambda (n) (append (intn-occs n) (wordn-occs n) (int-word-occs n)))
+              '(8 16 32))))
+
+(check-equal! "120 IntN# and WordN# primops" 120 (length sized-occs))
+
+(define expected
+  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
+          sized-occs))
+
+(check-equal! "212 expected primops" 212 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

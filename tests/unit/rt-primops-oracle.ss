@@ -10,7 +10,7 @@
         (only (tests unit-util) ghc-bin slurp-or-empty split-tabs))
 
 ;; The libraries under test. A new primop library goes here.
-(define libraries '((vhc runtime primops-int)))
+(define libraries '((vhc runtime primops-int) (vhc runtime primops-narrow)))
 
 (define dir "build/oracle")
 

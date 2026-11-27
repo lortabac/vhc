@@ -10,7 +10,8 @@
 -- Built with -O0, and the inputs are NOINLINE, so GHC folds nothing:
 -- each result comes from the primop at run time. Inputs that GHC
 -- leaves undefined are filtered out (Note [Undefined primops] in
--- vhc/runtime/primops-int.sls); rt-primops.ss tests those.
+-- vhc/runtime/primops-int.sls, Note [Undefined narrow primops] in
+-- primops-narrow.sls); rt-primops.ss tests those.
 --
 -- One section per family. A new family is a new section and an entry
 -- in main.
@@ -29,7 +30,9 @@ row occ args res = intercalate "\t" (occ : args ++ "=" : res)
 main :: IO ()
 main =
   mapM_ putStrLn
-    (concat [intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows])
+    (concat
+       [ intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows
+       , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows ])
 
 -- Inputs ---------------------------------------------------------------
 
@@ -42,10 +45,11 @@ pw n = 2 ^ n
 {-# NOINLINE ints #-}
 ints :: [Int]
 ints =
-  [ minBound, minBound + 1, -p 62, -p 60 - 1, -p 60, -p 31 - 1, -p 31
-  , -p 16 - 1, -p 16, -p 15 - 1, -p 15, -129, -128, -1, 0, 1, 2, 7, 127
-  , 128, 255, p 15 - 1, p 15, p 16 - 1, p 16, p 31 - 1, p 32, p 53 + 1
-  , p 60 - 1, p 60, p 60 + 1, p 62, maxBound ]
+  [ minBound, minBound + 1, -p 62, -p 60 - 1, -p 60, -p 32, -p 31 - 1, -p 31
+  , -p 16 - 1, -p 16, -p 15 - 1, -p 15, -256, -129, -128, -1, 0, 1, 2, 7
+  , 127, 128, 255, 256, p 8 + p 7, p 15 - 1, p 15, p 16 - 1, p 16
+  , p 16 + p 15, p 31 - 1, p 31, p 32, p 32 + p 31, p 53 + 1, p 60 - 1, p 60
+  , p 60 + 1, p 62, maxBound ]
 
 -- The ints for binary ops: each pair is one line.
 {-# NOINLINE ints2 #-}
@@ -57,7 +61,8 @@ ints2 =
 {-# NOINLINE wordList #-}
 wordList :: [Word]
 wordList =
-  [ 0, 1, 2, 7, 255, 256, pw 16 - 1, pw 16, pw 31, pw 32 - 1, pw 32
+  [ 0, 1, 2, 7, 127, 128, 255, 256, pw 15 - 1, pw 15, pw 16 - 1, pw 16
+  , pw 31 - 1, pw 31, pw 32 - 1, pw 32
   , pw 53 + 1, pw 60 - 1, pw 60, pw 60 + 1, pw 62, pw 63 - 1, pw 63
   , pw 63 + 1, maxBound - 1, maxBound ]
 
@@ -339,3 +344,336 @@ word64Rows =
     , vv_i "ltWord64#" ltWord64#
     , vv_i "neWord64#" neWord64#
     ]
+
+-- IntN# and WordN# -----------------------------------------------------
+
+-- The narrow ops go through Int# and Word#: the args are turned into
+-- IntN#/WordN# with intToIntN#/wordToWordN#, and the result back with
+-- intNToInt#/wordNToWord#. So the Int# and Word# helpers above do the
+-- rest. Inputs are the edges of N bits: both bounds, 2^(N-1) (the sign
+-- bit of a word) and their neighbours. Words also get one value with
+-- mixed bits, for and/or/xor.
+--
+-- Keep these in range: the lifts would wrap a value that isn't, and
+-- our side would get it raw.
+
+narrowInts :: Int -> [Int]
+narrowInts n = [-h, -h + 1, -(h `div` 2), -2, -1, 0, 1, 2, h `div` 2, h - 2, h - 1]
+  where h = p (n - 1)
+
+narrowWords :: Int -> [Word]
+narrowWords n = [0, 1, 2, h - 1, h, h + 1, 0xA55AC33C `mod` m, m - 2, m - 1]
+  where
+    h = pw (n - 1)
+    m = pw n
+
+-- No division by 0, no minBound quot -1.
+narrowIntDivs :: [Int] -> [(Int, Int)]
+narrowIntDivs xs = [(a, b) | (a, b) <- pairs xs, b /= 0, not (a == minimum xs && b == -1)]
+
+narrowWordDivs :: [Word] -> [(Word, Word)]
+narrowWordDivs xs = [(a, b) | (a, b) <- pairs xs, b /= 0]
+
+-- Shift counts in [0, N). Other counts are undefined.
+narrowCounts :: Int -> [Int]
+narrowCounts n = filter (< n) [0, 1, 2, 3, 5, 7, 8, 9, 13, 15, 16, 17, 29, 30, 31]
+
+-- Int8# and Word8#
+
+{-# NOINLINE int8s #-}
+int8s :: [Int]
+int8s = narrowInts 8
+
+{-# NOINLINE word8s #-}
+word8s :: [Word]
+word8s = narrowWords 8
+
+-- Int8# ops as Int# ops: binary, quotRem, compare, unary, shift.
+bI8 :: (Int8# -> Int8# -> Int8#) -> Int# -> Int# -> Int#
+bI8 f x y = int8ToInt# (f (intToInt8# x) (intToInt8# y))
+
+qI8 :: (Int8# -> Int8# -> (# Int8#, Int8# #)) -> Int# -> Int# -> (# Int#, Int# #)
+qI8 f x y =
+  case f (intToInt8# x) (intToInt8# y) of
+    (# q, r #) -> (# int8ToInt# q, int8ToInt# r #)
+
+cI8 :: (Int8# -> Int8# -> Int#) -> Int# -> Int# -> Int#
+cI8 f x y = f (intToInt8# x) (intToInt8# y)
+
+uI8 :: (Int8# -> Int8#) -> Int# -> Int#
+uI8 f x = int8ToInt# (f (intToInt8# x))
+
+sI8 :: (Int8# -> Int# -> Int8#) -> Int# -> Int# -> Int#
+sI8 f x k = int8ToInt# (f (intToInt8# x) k)
+
+-- Word8# ops as Word# ops, the same way.
+bW8 :: (Word8# -> Word8# -> Word8#) -> Word# -> Word# -> Word#
+bW8 f x y = word8ToWord# (f (wordToWord8# x) (wordToWord8# y))
+
+qW8
+  :: (Word8# -> Word8# -> (# Word8#, Word8# #))
+  -> Word# -> Word# -> (# Word#, Word# #)
+qW8 f x y =
+  case f (wordToWord8# x) (wordToWord8# y) of
+    (# q, r #) -> (# word8ToWord# q, word8ToWord# r #)
+
+cW8 :: (Word8# -> Word8# -> Int#) -> Word# -> Word# -> Int#
+cW8 f x y = f (wordToWord8# x) (wordToWord8# y)
+
+uW8 :: (Word8# -> Word8#) -> Word# -> Word#
+uW8 f x = word8ToWord# (f (wordToWord8# x))
+
+sW8 :: (Word8# -> Int# -> Word8#) -> Word# -> Int# -> Word#
+sW8 f x k = word8ToWord# (f (wordToWord8# x) k)
+
+int8Rows :: [String]
+int8Rows =
+  concat
+    [ i_i "int8ToInt#" (\x -> int8ToInt# (intToInt8# x)) int8s
+    , i_i "intToInt8#" (\x -> int8ToInt# (intToInt8# x)) ints
+    , i_i "negateInt8#" (uI8 negateInt8#) int8s
+    , ii_i "plusInt8#" (bI8 plusInt8#) (pairs int8s)
+    , ii_i "subInt8#" (bI8 subInt8#) (pairs int8s)
+    , ii_i "timesInt8#" (bI8 timesInt8#) (pairs int8s)
+    , ii_i "quotInt8#" (bI8 quotInt8#) (narrowIntDivs int8s)
+    , ii_i "remInt8#" (bI8 remInt8#) (narrowIntDivs int8s)
+    , ii_ii "quotRemInt8#" (qI8 quotRemInt8#) (narrowIntDivs int8s)
+    , ii_i "uncheckedShiftLInt8#" (sI8 uncheckedShiftLInt8#) shifts
+    , ii_i "uncheckedShiftRAInt8#" (sI8 uncheckedShiftRAInt8#) shifts
+    , ii_i "uncheckedShiftRLInt8#" (sI8 uncheckedShiftRLInt8#) shifts
+    , i_w "int8ToWord8#" (\x -> word8ToWord# (int8ToWord8# (intToInt8# x))) int8s
+    , ii_i "eqInt8#" (cI8 eqInt8#) (pairs int8s)
+    , ii_i "geInt8#" (cI8 geInt8#) (pairs int8s)
+    , ii_i "gtInt8#" (cI8 gtInt8#) (pairs int8s)
+    , ii_i "leInt8#" (cI8 leInt8#) (pairs int8s)
+    , ii_i "ltInt8#" (cI8 ltInt8#) (pairs int8s)
+    , ii_i "neInt8#" (cI8 neInt8#) (pairs int8s)
+    ]
+  where shifts = [(a, k) | a <- int8s, k <- narrowCounts 8]
+
+word8Rows :: [String]
+word8Rows =
+  concat
+    [ w_w "word8ToWord#" (\x -> word8ToWord# (wordToWord8# x)) word8s
+    , w_w "wordToWord8#" (\x -> word8ToWord# (wordToWord8# x)) wordList
+    , ww_w "plusWord8#" (bW8 plusWord8#) (pairs word8s)
+    , ww_w "subWord8#" (bW8 subWord8#) (pairs word8s)
+    , ww_w "timesWord8#" (bW8 timesWord8#) (pairs word8s)
+    , ww_w "quotWord8#" (bW8 quotWord8#) (narrowWordDivs word8s)
+    , ww_w "remWord8#" (bW8 remWord8#) (narrowWordDivs word8s)
+    , ww_ww "quotRemWord8#" (qW8 quotRemWord8#) (narrowWordDivs word8s)
+    , ww_w "andWord8#" (bW8 andWord8#) (pairs word8s)
+    , ww_w "orWord8#" (bW8 orWord8#) (pairs word8s)
+    , ww_w "xorWord8#" (bW8 xorWord8#) (pairs word8s)
+    , w_w "notWord8#" (uW8 notWord8#) word8s
+    , wi_w "uncheckedShiftLWord8#" (sW8 uncheckedShiftLWord8#) shifts
+    , wi_w "uncheckedShiftRLWord8#" (sW8 uncheckedShiftRLWord8#) shifts
+    , w_i "word8ToInt8#" (\x -> int8ToInt# (word8ToInt8# (wordToWord8# x))) word8s
+    , ww_i "eqWord8#" (cW8 eqWord8#) (pairs word8s)
+    , ww_i "geWord8#" (cW8 geWord8#) (pairs word8s)
+    , ww_i "gtWord8#" (cW8 gtWord8#) (pairs word8s)
+    , ww_i "leWord8#" (cW8 leWord8#) (pairs word8s)
+    , ww_i "ltWord8#" (cW8 ltWord8#) (pairs word8s)
+    , ww_i "neWord8#" (cW8 neWord8#) (pairs word8s)
+    ]
+  where shifts = [(a, k) | a <- word8s, k <- narrowCounts 8]
+
+-- Int16# and Word16#
+
+{-# NOINLINE int16s #-}
+int16s :: [Int]
+int16s = narrowInts 16
+
+{-# NOINLINE word16s #-}
+word16s :: [Word]
+word16s = narrowWords 16
+
+-- Int16# ops as Int# ops: binary, quotRem, compare, unary, shift.
+bI16 :: (Int16# -> Int16# -> Int16#) -> Int# -> Int# -> Int#
+bI16 f x y = int16ToInt# (f (intToInt16# x) (intToInt16# y))
+
+qI16 :: (Int16# -> Int16# -> (# Int16#, Int16# #)) -> Int# -> Int# -> (# Int#, Int# #)
+qI16 f x y =
+  case f (intToInt16# x) (intToInt16# y) of
+    (# q, r #) -> (# int16ToInt# q, int16ToInt# r #)
+
+cI16 :: (Int16# -> Int16# -> Int#) -> Int# -> Int# -> Int#
+cI16 f x y = f (intToInt16# x) (intToInt16# y)
+
+uI16 :: (Int16# -> Int16#) -> Int# -> Int#
+uI16 f x = int16ToInt# (f (intToInt16# x))
+
+sI16 :: (Int16# -> Int# -> Int16#) -> Int# -> Int# -> Int#
+sI16 f x k = int16ToInt# (f (intToInt16# x) k)
+
+-- Word16# ops as Word# ops, the same way.
+bW16 :: (Word16# -> Word16# -> Word16#) -> Word# -> Word# -> Word#
+bW16 f x y = word16ToWord# (f (wordToWord16# x) (wordToWord16# y))
+
+qW16
+  :: (Word16# -> Word16# -> (# Word16#, Word16# #))
+  -> Word# -> Word# -> (# Word#, Word# #)
+qW16 f x y =
+  case f (wordToWord16# x) (wordToWord16# y) of
+    (# q, r #) -> (# word16ToWord# q, word16ToWord# r #)
+
+cW16 :: (Word16# -> Word16# -> Int#) -> Word# -> Word# -> Int#
+cW16 f x y = f (wordToWord16# x) (wordToWord16# y)
+
+uW16 :: (Word16# -> Word16#) -> Word# -> Word#
+uW16 f x = word16ToWord# (f (wordToWord16# x))
+
+sW16 :: (Word16# -> Int# -> Word16#) -> Word# -> Int# -> Word#
+sW16 f x k = word16ToWord# (f (wordToWord16# x) k)
+
+int16Rows :: [String]
+int16Rows =
+  concat
+    [ i_i "int16ToInt#" (\x -> int16ToInt# (intToInt16# x)) int16s
+    , i_i "intToInt16#" (\x -> int16ToInt# (intToInt16# x)) ints
+    , i_i "negateInt16#" (uI16 negateInt16#) int16s
+    , ii_i "plusInt16#" (bI16 plusInt16#) (pairs int16s)
+    , ii_i "subInt16#" (bI16 subInt16#) (pairs int16s)
+    , ii_i "timesInt16#" (bI16 timesInt16#) (pairs int16s)
+    , ii_i "quotInt16#" (bI16 quotInt16#) (narrowIntDivs int16s)
+    , ii_i "remInt16#" (bI16 remInt16#) (narrowIntDivs int16s)
+    , ii_ii "quotRemInt16#" (qI16 quotRemInt16#) (narrowIntDivs int16s)
+    , ii_i "uncheckedShiftLInt16#" (sI16 uncheckedShiftLInt16#) shifts
+    , ii_i "uncheckedShiftRAInt16#" (sI16 uncheckedShiftRAInt16#) shifts
+    , ii_i "uncheckedShiftRLInt16#" (sI16 uncheckedShiftRLInt16#) shifts
+    , i_w "int16ToWord16#" (\x -> word16ToWord# (int16ToWord16# (intToInt16# x))) int16s
+    , ii_i "eqInt16#" (cI16 eqInt16#) (pairs int16s)
+    , ii_i "geInt16#" (cI16 geInt16#) (pairs int16s)
+    , ii_i "gtInt16#" (cI16 gtInt16#) (pairs int16s)
+    , ii_i "leInt16#" (cI16 leInt16#) (pairs int16s)
+    , ii_i "ltInt16#" (cI16 ltInt16#) (pairs int16s)
+    , ii_i "neInt16#" (cI16 neInt16#) (pairs int16s)
+    ]
+  where shifts = [(a, k) | a <- int16s, k <- narrowCounts 16]
+
+word16Rows :: [String]
+word16Rows =
+  concat
+    [ w_w "word16ToWord#" (\x -> word16ToWord# (wordToWord16# x)) word16s
+    , w_w "wordToWord16#" (\x -> word16ToWord# (wordToWord16# x)) wordList
+    , ww_w "plusWord16#" (bW16 plusWord16#) (pairs word16s)
+    , ww_w "subWord16#" (bW16 subWord16#) (pairs word16s)
+    , ww_w "timesWord16#" (bW16 timesWord16#) (pairs word16s)
+    , ww_w "quotWord16#" (bW16 quotWord16#) (narrowWordDivs word16s)
+    , ww_w "remWord16#" (bW16 remWord16#) (narrowWordDivs word16s)
+    , ww_ww "quotRemWord16#" (qW16 quotRemWord16#) (narrowWordDivs word16s)
+    , ww_w "andWord16#" (bW16 andWord16#) (pairs word16s)
+    , ww_w "orWord16#" (bW16 orWord16#) (pairs word16s)
+    , ww_w "xorWord16#" (bW16 xorWord16#) (pairs word16s)
+    , w_w "notWord16#" (uW16 notWord16#) word16s
+    , wi_w "uncheckedShiftLWord16#" (sW16 uncheckedShiftLWord16#) shifts
+    , wi_w "uncheckedShiftRLWord16#" (sW16 uncheckedShiftRLWord16#) shifts
+    , w_i "word16ToInt16#" (\x -> int16ToInt# (word16ToInt16# (wordToWord16# x))) word16s
+    , ww_i "eqWord16#" (cW16 eqWord16#) (pairs word16s)
+    , ww_i "geWord16#" (cW16 geWord16#) (pairs word16s)
+    , ww_i "gtWord16#" (cW16 gtWord16#) (pairs word16s)
+    , ww_i "leWord16#" (cW16 leWord16#) (pairs word16s)
+    , ww_i "ltWord16#" (cW16 ltWord16#) (pairs word16s)
+    , ww_i "neWord16#" (cW16 neWord16#) (pairs word16s)
+    ]
+  where shifts = [(a, k) | a <- word16s, k <- narrowCounts 16]
+
+-- Int32# and Word32#
+
+{-# NOINLINE int32s #-}
+int32s :: [Int]
+int32s = narrowInts 32
+
+{-# NOINLINE word32s #-}
+word32s :: [Word]
+word32s = narrowWords 32
+
+-- Int32# ops as Int# ops: binary, quotRem, compare, unary, shift.
+bI32 :: (Int32# -> Int32# -> Int32#) -> Int# -> Int# -> Int#
+bI32 f x y = int32ToInt# (f (intToInt32# x) (intToInt32# y))
+
+qI32 :: (Int32# -> Int32# -> (# Int32#, Int32# #)) -> Int# -> Int# -> (# Int#, Int# #)
+qI32 f x y =
+  case f (intToInt32# x) (intToInt32# y) of
+    (# q, r #) -> (# int32ToInt# q, int32ToInt# r #)
+
+cI32 :: (Int32# -> Int32# -> Int#) -> Int# -> Int# -> Int#
+cI32 f x y = f (intToInt32# x) (intToInt32# y)
+
+uI32 :: (Int32# -> Int32#) -> Int# -> Int#
+uI32 f x = int32ToInt# (f (intToInt32# x))
+
+sI32 :: (Int32# -> Int# -> Int32#) -> Int# -> Int# -> Int#
+sI32 f x k = int32ToInt# (f (intToInt32# x) k)
+
+-- Word32# ops as Word# ops, the same way.
+bW32 :: (Word32# -> Word32# -> Word32#) -> Word# -> Word# -> Word#
+bW32 f x y = word32ToWord# (f (wordToWord32# x) (wordToWord32# y))
+
+qW32
+  :: (Word32# -> Word32# -> (# Word32#, Word32# #))
+  -> Word# -> Word# -> (# Word#, Word# #)
+qW32 f x y =
+  case f (wordToWord32# x) (wordToWord32# y) of
+    (# q, r #) -> (# word32ToWord# q, word32ToWord# r #)
+
+cW32 :: (Word32# -> Word32# -> Int#) -> Word# -> Word# -> Int#
+cW32 f x y = f (wordToWord32# x) (wordToWord32# y)
+
+uW32 :: (Word32# -> Word32#) -> Word# -> Word#
+uW32 f x = word32ToWord# (f (wordToWord32# x))
+
+sW32 :: (Word32# -> Int# -> Word32#) -> Word# -> Int# -> Word#
+sW32 f x k = word32ToWord# (f (wordToWord32# x) k)
+
+int32Rows :: [String]
+int32Rows =
+  concat
+    [ i_i "int32ToInt#" (\x -> int32ToInt# (intToInt32# x)) int32s
+    , i_i "intToInt32#" (\x -> int32ToInt# (intToInt32# x)) ints
+    , i_i "negateInt32#" (uI32 negateInt32#) int32s
+    , ii_i "plusInt32#" (bI32 plusInt32#) (pairs int32s)
+    , ii_i "subInt32#" (bI32 subInt32#) (pairs int32s)
+    , ii_i "timesInt32#" (bI32 timesInt32#) (pairs int32s)
+    , ii_i "quotInt32#" (bI32 quotInt32#) (narrowIntDivs int32s)
+    , ii_i "remInt32#" (bI32 remInt32#) (narrowIntDivs int32s)
+    , ii_ii "quotRemInt32#" (qI32 quotRemInt32#) (narrowIntDivs int32s)
+    , ii_i "uncheckedShiftLInt32#" (sI32 uncheckedShiftLInt32#) shifts
+    , ii_i "uncheckedShiftRAInt32#" (sI32 uncheckedShiftRAInt32#) shifts
+    , ii_i "uncheckedShiftRLInt32#" (sI32 uncheckedShiftRLInt32#) shifts
+    , i_w "int32ToWord32#" (\x -> word32ToWord# (int32ToWord32# (intToInt32# x))) int32s
+    , ii_i "eqInt32#" (cI32 eqInt32#) (pairs int32s)
+    , ii_i "geInt32#" (cI32 geInt32#) (pairs int32s)
+    , ii_i "gtInt32#" (cI32 gtInt32#) (pairs int32s)
+    , ii_i "leInt32#" (cI32 leInt32#) (pairs int32s)
+    , ii_i "ltInt32#" (cI32 ltInt32#) (pairs int32s)
+    , ii_i "neInt32#" (cI32 neInt32#) (pairs int32s)
+    ]
+  where shifts = [(a, k) | a <- int32s, k <- narrowCounts 32]
+
+word32Rows :: [String]
+word32Rows =
+  concat
+    [ w_w "word32ToWord#" (\x -> word32ToWord# (wordToWord32# x)) word32s
+    , w_w "wordToWord32#" (\x -> word32ToWord# (wordToWord32# x)) wordList
+    , ww_w "plusWord32#" (bW32 plusWord32#) (pairs word32s)
+    , ww_w "subWord32#" (bW32 subWord32#) (pairs word32s)
+    , ww_w "timesWord32#" (bW32 timesWord32#) (pairs word32s)
+    , ww_w "quotWord32#" (bW32 quotWord32#) (narrowWordDivs word32s)
+    , ww_w "remWord32#" (bW32 remWord32#) (narrowWordDivs word32s)
+    , ww_ww "quotRemWord32#" (qW32 quotRemWord32#) (narrowWordDivs word32s)
+    , ww_w "andWord32#" (bW32 andWord32#) (pairs word32s)
+    , ww_w "orWord32#" (bW32 orWord32#) (pairs word32s)
+    , ww_w "xorWord32#" (bW32 xorWord32#) (pairs word32s)
+    , w_w "notWord32#" (uW32 notWord32#) word32s
+    , wi_w "uncheckedShiftLWord32#" (sW32 uncheckedShiftLWord32#) shifts
+    , wi_w "uncheckedShiftRLWord32#" (sW32 uncheckedShiftRLWord32#) shifts
+    , w_i "word32ToInt32#" (\x -> int32ToInt# (word32ToInt32# (wordToWord32# x))) word32s
+    , ww_i "eqWord32#" (cW32 eqWord32#) (pairs word32s)
+    , ww_i "geWord32#" (cW32 geWord32#) (pairs word32s)
+    , ww_i "gtWord32#" (cW32 gtWord32#) (pairs word32s)
+    , ww_i "leWord32#" (cW32 leWord32#) (pairs word32s)
+    , ww_i "ltWord32#" (cW32 ltWord32#) (pairs word32s)
+    , ww_i "neWord32#" (cW32 neWord32#) (pairs word32s)
+    ]
+  where shifts = [(a, k) | a <- word32s, k <- narrowCounts 32]
