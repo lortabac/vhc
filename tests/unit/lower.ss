@@ -2248,54 +2248,47 @@
                (let-in (lt "f" 2) (fcall-fun (list eta) op (list (u ds) (u eta)))
                        (use (lt "f" 2)))))))
 
-;; foreign.vcore: the calls M2 lowers, and the unsupported ones (each
-;; lowered with the others stubbed).
-(let* ([v (read-clean "tests/lower/foreign.vcore")]
-       [res (lower-each v)]
-       [ds (var-l "ds" 0 'double #t)]
+;; foreign.vcore: the calls M2 lowers, as a whole.
+(let* ([ds (var-l "ds" 0 'double #t)]
        [s1 (var-l "s" 1 'zero #t)]
-       [d-res '(tuple (zero double))]
-       [expect
-        (list
-         (cons "fsin" (wccall-top "Foreign" "fsin" 'double
-                                  (foreign-op 'ccall 'unsafe "sin" '(double zero) d-res)))
-         (cons "fcos"
-               (list 'top (top "Foreign" "fcos" #t)
-                     (fcall-fun (list ds s1)
-                                (foreign-op 'ccall 'safe "cos" '(double zero) d-res)
-                                (list (u ds) (u s1)))))
-         (cons "fpan"
-               (let ([a (var-l "a" 0 'addr #t)])
-                 (list 'top (top "Foreign" "fpan" #t)
-                       (fcall-fun (list a s1)
-                                  (foreign-op 'primcall 'safe "stg_paniczh" '(addr zero)
-                                              '(tuple (zero zero)))
-                                  (list (u a) (u s1))))))
-         (cons "fprc"
-               (let ([x (var-l "x" 0 'int #t)])
-                 (list 'top (top "Foreign" "fprc" #t)
-                       (fcall-fun (list x)
-                                  (foreign-op 'primcall 'safe "stg_vhcProbe" '(int) 'int)
-                                  (list (u x))))))
-         (cons "fcap" "unsupported in M2: capi foreign call tan")
-         (cons "fdyn" "unsupported in M2: dynamic foreign call")
-         (cons "fval" "unsupported in M2: foreign import of the value errno")
-         (cons "flbl" "unsupported in M2: label literal free")
-         (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
-                                     "zdmainzdForeignzdForeignzumkCb")))])
-  (check-equal! "Foreign: the tops" (map car expect) (map car res))
+       [d-res '(tuple (zero double))])
+  (check-equal! "Foreign"
+                (list
+                 (wccall-top "Foreign" "fsin" 'double
+                             (foreign-op 'ccall 'unsafe "sin" '(double zero) d-res))
+                 (list 'top (top "Foreign" "fcos" #t)
+                       (fcall-fun (list ds s1)
+                                  (foreign-op 'ccall 'safe "cos" '(double zero) d-res)
+                                  (list (u ds) (u s1))))
+                 (let ([a (var-l "a" 0 'addr #t)])
+                   (list 'top (top "Foreign" "fpan" #t)
+                         (fcall-fun (list a s1)
+                                    (foreign-op 'primcall 'safe "stg_paniczh" '(addr zero)
+                                                '(tuple (zero zero)))
+                                    (list (u a) (u s1)))))
+                 (let ([x (var-l "x" 0 'int #t)])
+                   (list 'top (top "Foreign" "fprc" #t)
+                         (fcall-fun (list x)
+                                    (foreign-op 'primcall 'safe "stg_vhcProbe"
+                                                '(int) 'int)
+                                    (list (u x))))))
+                (lowered "tests/lower/foreign.vcore")))
+
+;; unsupported.vcore: one unsupported construct per top, each lowered
+;; with the others stubbed.
+(let ([res (lower-each (read-clean "tests/lower/unsupported.vcore"))]
+      [expect
+       (list
+        (cons "fcap" "unsupported in M2: capi foreign call tan")
+        (cons "fdyn" "unsupported in M2: dynamic foreign call")
+        (cons "fval" "unsupported in M2: foreign import of the value errno")
+        (cons "flbl" "unsupported in M2: label literal free")
+        (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
+                                    "zdmainzdForeignzdForeignzumkCb")))])
+  (check-equal! "Unsupported: the tops" (map car expect) (map car res))
   (for-each (lambda (e r)
-              (check-equal! (string-append "Foreign: " (car e)) (cdr e) (cdr r)))
-            expect res)
-  ;; The IR lint, the unsupported tops stubbed.
-  (let ([w (cf:vcore-with-binds
-            v (map (lambda (b)
-                     (if (exists (lambda (o) (string=? o (bind-occ b)))
-                                 '("fsin" "fcos" "fpan" "fprc"))
-                         b
-                         (stub b)))
-                   (cf:vcore-binds v)))])
-    (lints-clean! "Foreign" w (lower-vcore w))))
+              (check-equal! (string-append "Unsupported: " (car e)) (cdr e) (cdr r)))
+            expect res))
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); capi, labels,
@@ -3597,9 +3590,9 @@
                (list-sort string<? (directory-list dir)))))
 
 ;; Every golden that lowers as a whole passes the lint and prints
-;; back. With the tests/lower fixtures (lowered-module) and foreign's
-;; entries, the corpus has every IR constructor, all four effects, and
-;; known_calls #t and #f. module is the container, so not counted.
+;; back. With the tests/lower fixtures (lowered-module), the corpus
+;; has every IR constructor, all four effects, and known_calls #t and
+;; #f. module is the container, so not counted.
 (let ([heads (make-eq-hashtable)]
       [flags (make-eqv-hashtable)]
       [whole 0])
@@ -3614,10 +3607,6 @@
            (lints-clean! path v m))
          (note-heads! heads flags (ir:module-binds m)))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
-  (each-entry (read-ok "tests/lower/foreign.vcore")
-              (lambda (b w m)
-                (unless (string? m) (note-heads! heads flags (ir:module-binds m)))
-                '()))
   (check-equal! "goldens: 31 lower as a whole" 31 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
          [tagged? (lambda (tag) (lambda (x) (and (pair? x) (eq? (car x) tag))))]

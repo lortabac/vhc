@@ -1,15 +1,11 @@
 # Lowering fixtures
 
 Hand-written Core for tests/unit/lower.ss. Each file reads and lints
-clean; the test lowers it, compares each top with a datum, checks
-that the module's decls are the file's, and runs a small scope walk
-on the IR (every use carries its binding's record, evaluated flags of
-binders, call, con and acon arg counts, apply takes an evaluated fn,
-case takes a value, tail atoms are in WHNF; jumps name a join
-label in scope (tail positions only) with as many args as params; a
-known_calls fun is only called; no top has known_calls; str atoms
-and string tops index the module's strings; a string rhs is only a
-top's). Entries are one line each (the canonical text, D163).
+clean. The test lowers it, compares each top with a datum, checks
+that the module's decls are the file's, and runs the IR lint on the
+IR ((vhc backend ir-lint)). Every file lowers as a whole except
+unsupported.vcore: its entries are lowered one at a time. Entries
+are one line each (the canonical text, D163).
 
 - erasure.vcore: casts, type args and type binders go; a cobndr is a
   zero-width param; a coarg body is void; a lam in expression position
@@ -105,8 +101,12 @@ top's). Entries are one line each (the canonical text, D163).
 - foreign.vcore: foreign calls: ccall unsafe sin under-applied (eta
   fun, as GHC's $wccall), ccall safe cos (safe kept), primcall
   stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
-  primcall); unsupported in M2, one top each: capi, dynamic, a static
-  value, &free, a foreign import wrapper label.
+  primcall). Lowers as a whole.
+- unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
+  each: capi, dynamic, a static value, &free, a foreign import
+  wrapper label. Each is lowered with the others stubbed and gives
+  its "unsupported in M2: …" message. Same header and extdecls as
+  foreign.vcore (module Foreign).
 - tuples.vcore: unboxed tuples: quotRemInt# bound (let-values) and
   in tail (the prim stays); IO-style ret (values, x lazy), bind (a
   let-values from an apply), a known call's lifted leaf forced; a
@@ -157,3 +157,102 @@ top's). Entries are one line each (the canonical text, D163).
   a str atom), a static cycle through a strict field and a pap arg
   (s1 = S 0# pz; pz = f3 s1), and CAFs: a pap of (##), an imported
   head, a bare fun.
+
+## Where each construct is used
+
+`file:N` is line N of `tests/lower/file`: the Core entry whose IR
+has the construct. Lines are for the current fixtures. The coverage
+test in tests/unit/lower.ss checks that the corpus has every
+constructor of `vhc/chr/ir.chr` (module aside: it is the container)
+and known_calls #t and #f.
+
+### IR constructors (vhc/chr/ir.chr)
+
+| Type | Constructor | Where |
+|---|---|---|
+| var | `var` | everywhere; tail.vcore:15 |
+| atom | `use` | tail.vcore:15 |
+| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44 |
+| atom | `str` | strings.vcore:29, statics.vcore:28 |
+| atom | `void` | erasure.vcore:19, magic.vcore:52, sums.vcore:34 |
+| rhs | `fun` | tail.vcore:15 |
+| rhs | `thunk` | anf.vcore:17, letrec.vcore:33 |
+| rhs | `con` | cons.vcore:21, letrec.vcore:32 |
+| rhs | `pap` | calls.vcore:17, statics.vcore:43 |
+| rhs | `string` | strings.vcore:32, strings.vcore:34 |
+| effect | `no_effect` | prims.vcore:39 |
+| effect | `can_fail` | prims.vcore:50, joins.vcore:35 |
+| effect | `throws_exception` | prims.vcore:45 |
+| effect | `read_write_effect` | prims.vcore:46, foreign.vcore:20 |
+| op | `primop` | prims.vcore:39 |
+| op | `foreign` | foreign.vcore:20, foreign.vcore:22 |
+| expr | `atom` | tail.vcore:15 |
+| expr | `call` | calls.vcore:16 |
+| expr | `apply` | calls.vcore:20, calls.vcore:21 |
+| expr | `prim` | prims.vcore:39, foreign.vcore:21 |
+| expr | `let` | bindings.vcore:24 |
+| expr | `letrec` | letrec.vcore:32, joins.vcore:30 |
+| expr | `eval` | tail.vcore:15 (tail force), anf.vcore:24 |
+| expr | `case` | case.vcore:20; empty case.vcore:25 |
+| expr | `join` | joins.vcore:26 |
+| expr | `joinrec` | joins.vcore:28, letrec.vcore:27 |
+| expr | `jump` | joins.vcore:26 |
+| expr | `values` | tuples.vcore:29, sums.vcore:34 |
+| expr | `let-values` | tuples.vcore:30, sums.vcore:48 |
+| bind | `bind` | letrec.vcore:32 |
+| jbind | `jbind` | joins.vcore:28 |
+| alt | `alt` | case.vcore:20 |
+| top | `top` | every entry |
+| module | `module` | every file (the container) |
+| fun flag | known_calls `#t`, `#f` | joins.vcore:39, tail.vcore:15 |
+
+### Lowering rules (spec §7.3)
+
+| Rule | Where |
+|---|---|
+| Results in WHNF: the tail force (D123) | tail.vcore:15 (param), tail.vcore:17 (imported), bindings.vcore:32 (CAF); not forced: tail.vcore:16, tail.vcore:18 |
+| Zero-width params kept (D29) | erasure.vcore:19 (cobndr), reps.vcore:18 (State#), prims.vcore:44 (eta) |
+| known_calls (D53, D101) | #t joins.vcore:39, letrec.vcore:34; #f joins.vcore:44 (pap), joins.vcore:54 (tops) |
+| State tokens and effects (D33) | prims.vcore:46 (newMutVar#), prims.vcore:47 (writeMutVar#); foreign calls read_write_effect foreign.vcore:20 |
+| Unboxed tuples flattened (D89) | tuples.vcore:27, tuples.vcore:32 (param), tuples.vcore:30 (let-values), tuples.vcore:47 (all zero) |
+| Unboxed sums: tag and slots (D89) | sums.vcore:34 (build), sums.vcore:36 (case), sums.vcore:57 (nested) |
+| Join points: a fun (D91) | joins.vcore:26, joins.vcore:27 |
+| Join points: joinrec | joins.vcore:28, joins.vcore:29, letrec.vcore:27 |
+| Join points: nullary | joins.vcore:31, joins.vcore:32 (Int#) |
+| Saturated primops (eta) | prims.vcore:43, prims.vcore:44, foreign.vcore:20 |
+| Recursive data in letrec | letrec.vcore:32 (xs = 1 : xs), letrec.vcore:34; tops statics.vcore:32, statics.vcore:53 |
+| Strings: str atoms, string tops | strings.vcore:29, strings.vcore:34 |
+| EmptyCase | case.vcore:25, case.vcore:28, sums.vcore:63 |
+| Static forms (D124) | none: M3 |
+
+Other lowering topics (Notes in (vhc backend lower)):
+
+| Topic | Where |
+|---|---|
+| Erasure: casts, types, coercions | erasure.vcore:15, erasure.vcore:18 |
+| Calls: known, pap, over, unknown | calls.vcore:16, calls.vcore:17, calls.vcore:19, calls.vcore:20 |
+| ANF of args | anf.vcore:18 |
+| Workers and strict fields | cons.vcore:22, cons.vcore:29 |
+| Tops and statics (Note [Top kinds]) | statics.vcore:27, statics.vcore:43 |
+| Magic ids | magic.vcore:41 (seq), magic.vcore:48 (coerce), magic.vcore:59 (unsafeEqualityProof) |
+| Foreign calls | foreign.vcore:20 |
+| Unary classes | unary.vcore:28, unary.vcore:33 |
+| Transparent boxes | box.vcore:23 |
+| List names | list.vcore:18 |
+| GADT and cobndrs | gadt.vcore:19, gadt.vcore:21 |
+
+### Unsupported in M2 (D191 (7) 6)
+
+| Construct | Message | Where |
+|---|---|---|
+| capi call | `capi foreign call tan` | unsupported.vcore:20; FFI:76 |
+| dynamic ccall | `dynamic foreign call` | unsupported.vcore:21; FFI:81 |
+| ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
+| `&sym` label | `label literal free` | unsupported.vcore:23; FFI:79 |
+| wrapper | `foreign import wrapper …` | unsupported.vcore:24; FFI:83 |
+| dynamic capi, dynamic primcall | `capi foreign call`, `dynamic primcall` | none |
+
+`FFI:N` is a line of tests/core/golden/main/FFI.vcore, lowered
+entry by entry in lower.ss. Also unsupported, built in lower.ss
+with no fixture: a string alit, a vector primop (D162), a con of
+a type whose kind gives no rep, unsafeCoerce# across reps.

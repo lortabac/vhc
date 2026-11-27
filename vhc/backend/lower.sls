@@ -224,7 +224,7 @@
   arrows. Fewer args give an eta fun (GHC's desugarer often leaves
   State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
   is Core's: M2's codegen runs every call as unsafe, M4 needs the
-  real one (D191 (6)).
+  real one (D191 (7) 6).
   M2 lowers a ccall of a static function and any static primcall. The
   runtime has entries for the two panics (stg_paniczh,
   stg_absentErrorzh); for another label codegen makes a procedure
@@ -479,7 +479,7 @@
   primop, a con of a type whose kind gives no rep (a
   levity-polymorphic data type), and the foreign calls and labels of
   Note [Foreign calls]. Those are the user's code, so a diag (exit 1,
-  D191 (6)). Every other raise is an internal error (exit 2):
+  D191 (7) 6). Every other raise is an internal error (exit 2):
   Lint-clean Core is the input, so it is a bug.
 
   These are raised, not returned as diags: they are found deep in the
