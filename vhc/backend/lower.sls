@@ -91,8 +91,35 @@
     cpe_app). The head comes first, then the args' bindings; an
     over-application calls first, then binds the rest.
   - a coarg arg is void, so it fills the cobndr param (D29).
-  A newtype or unary class worker is erased (T02b); an unboxed one is
-  T04's; primops and foreign calls are T03's.
+  - a newtype or unary class worker, or a unary class op: Note [Unary
+    class magic].
+  An unboxed worker is T04's; primops and foreign calls are T03's.
+  |#
+
+  #| Note [Unary class magic]
+
+  GHC's Note [Unary class magic] (UCM1, UCM4). A newtype or a class
+  with UNARY #t has no cell: its value is its one field. So:
+  - its worker applied to x is x. Bare, it is fun (eta) eta, the
+    identity, with the tail force;
+  - a unary class op (Note [Unary class ops] in (vhc backend
+    lower-env)) applied to a dictionary d is d. More args apply d's
+    value to them, with slots from the op's own TYPE. The op is never
+    called: an own selector is a fun whose body is this same app, so
+    a call would loop. Bare, it is a use of the op's top;
+  - ucm-strip takes these away. trivial, value?, lower-value-of and
+    static tops use it, so op @t d and MkUC @t x are atoms when d and
+    x are (UCM4).
+  An applied d that is a known fun is called, as in lower-var-app.
+  So an own selector \@a d -> op @a d is fun (d) d, and a dfun
+  C:UC @Int $cop is a thunk of $cop. A dfun call stays a call.
+  expr-rep does not strip: types don't change under erasure, and the
+  dictionary's TYPE has no arrows for the args.
+  A nonrec top whose rhs calls itself with its own params is a
+  selector with no dictsel mark: lowering it would loop at run time,
+  so it raises (a nonrec binder can't name itself in valid Core).
+  A case with an acon of an erased con is lazy, as a newtype
+  pattern: Note [Case].
   |#
 
   #| Note [Lets]
@@ -130,8 +157,20 @@
   cobndr there (a GADT equality) is a zero-width one (D29). A field
   var is evaluated when it is not lifted or its REPARG is strict
   (§8.1). Alt rhss are tail positions. No alts is EmptyCase: the eval
-  stays, then case s of [] (ir.chr Note [Empty case]). An acon of an
-  erased con (newtype, unary class) is T02b's.
+  stays, then case s of [] (ir.chr Note [Empty case]).
+
+  An erased con (newtype, unary class) has no cell to look at. A case
+  whose alts are [acon C] or [default, acon C], C erased, is
+    let b = scrut in let m = b in rhs
+  m the field binder, and the default goes. It goes through the let
+  rules (Note [Lets]): an alias, a value, an eval when b is not
+  lifted, else a thunk. So it is lazy, as a newtype pattern. GHC
+  never makes such a case (Lint rejects a newtype acon, and a unary
+  selector is sel d, not a case). A data case would force the
+  dictionary to C:UC and bind the method lazily; forcing the erased
+  value would force the method, which may be bottom. Lazy is closer.
+  m keeps its own TYPE, for the slots of its args. A [default]-only
+  case on such a type stays generic, so it forces, as GHC's STG does.
   |#
 
   #| Note [Transparent boxes]
@@ -222,16 +261,52 @@
   (define (lower-top env bndr rhs)
     (let ([t (top-info env bndr)])
       (let-values ([(bndrs body) (peel rhs)])
+        (when (and (self-call? (bndr-name bndr) bndrs body)
+                   (not (unary-op? env (bndr-name bndr))))
+          (error 'lower-top "selector without a dictsel mark" (bndr-name bndr)))
         (ir:make-top
          (topinfo-var t)
          (cond
            [(exists value-bndr? bndrs) (lower-fun env bndrs body)]
            [(topinfo-static? t)
             (bind-tyvars! env bndrs)
-            (let ([c (static-con env body)])
+            (let ([c (static-con env (ucm-strip env body))])
               (unbind-tyvars! env bndrs)
               c)]
            [else (or (static-pap env body) (ir:make-thunk (lower-tail env rhs)))])))))
+
+  ;; Is body (after peel, bndrs its lam binders) a call of name with
+  ;; exactly its own value params, in order? For a nonrec top that is
+  ;; a selector with no mark (Note [Unary class magic]).
+  (define (self-call? name bndrs body)
+    (let-values ([(head args) (collect-app body)])
+      (let ([h (head-name head)]
+            [ps (map bndr-name (filter value-bndr? bndrs))])
+        (and h
+             (same-e? h name)
+             (pair? ps)
+             (= (length args) (length ps))
+             (for-all (lambda (a p)
+                        (match a
+                          [(core:var n) (same-l? n p)]
+                          [else #f]))
+                      args ps)))))
+
+  (define (same-e? a b)
+    (match a
+      [(core:e u m o)
+       (match b
+         [(core:e u2 m2 o2) (and (string=? o o2) (string=? m m2) (string=? u u2))]
+         [(core:l _ _) #f])]
+      [(core:l _ _) #f]))
+
+  (define (same-l? a b)
+    (match a
+      [(core:l o n)
+       (match b
+         [(core:l o2 n2) (and (= n n2) (string=? o o2))]
+         [(core:e _ _ _) #f])]
+      [(core:e _ _ _) #f]))
 
   (define (top-info env bndr)
     (or (lookup-top env (bndr-name bndr))
@@ -335,14 +410,18 @@
   ;; every tail position with lower-tail, never lower-expr: fun and
   ;; thunk bodies, let, letrec and eval bodies, alt rhss.
   (define (lower-tail env e)
-    (let ([x (lower-expr env e)])
-      (match x
-        [(ir:atom (ir:use v))
-         (if (unforced? v)
-             (let ([y (fresh! env "y" core:lifted #t)])
-               (ir:make-eval y x (ir:make-atom (ir:make-use y))))
-             x)]
-        [else x])))
+    (tail-force env (lower-expr env e)))
+
+  ;; The IR expr x in tail position: forced when it is a use of a var
+  ;; that may be a thunk.
+  (define (tail-force env x)
+    (match x
+      [(ir:atom (ir:use v))
+       (if (unforced? v)
+           (let ([y (fresh! env "y" core:lifted #t)])
+             (ir:make-eval y x (ir:make-atom (ir:make-use y))))
+           x)]
+      [else x]))
 
   ;; e anywhere. Its value may be a thunk.
   (define (lower-expr env e)
@@ -397,6 +476,9 @@
     (let ([cr (lookup-con env name)]
           [x (lookup-ext env name)])
       (cond
+        [(and cr (erased-con? cr) (pair? args))
+         ;; Note [Unary class magic]. The worker has no TYPE for slots.
+         (lower-ucm-app env (car args) (cdr args) (unknown-slots (cdr args)))]
         [cr (lower-con env cr args (lambda (rhs) (bind-result env rhs)))]
         [(and x (core:worker? (extinfo-kind x)))
          (unsupported "T04" "worker with no constructor" e)]
@@ -404,13 +486,41 @@
         [(and x (core:primop? (extinfo-kind x))) (unsupported "T03" "primop" e)]
         [else
          ;; An alias acts as its target. Its slots come from its own TYPE.
-         (let ([target (alias-target env name)])
-           (match (how-of env target)
-             [(lower:alias _) (error 'lower-var-app "alias of a literal applied" e)]
-             [(lower:known_fun n) (lower-known env target name n args)]
-             [(lower:unknown)
-              (lower-apply env (var-of env target) (callee-slots env name (length args))
-                           args)]))])))
+         (let ([target (alias-target env name)]
+               [n (length args)])
+           (cond
+             ;; Before the how-of dispatch: an own selector is a known
+             ;; fun, and a call of it loops (Note [Unary class magic]).
+             [(and (> n 0) (unary-op? env target))
+              (lower-ucm-app env (car args) (cdr args) (cdr (callee-slots env name n)))]
+             [else
+              (match (how-of env target)
+                [(lower:alias _) (error 'lower-var-app "alias of a literal applied" e)]
+                [(lower:known_fun k) (lower-known env target name k args)]
+                [(lower:unknown)
+                 (lower-apply env (var-of env target) (callee-slots env name n)
+                              args)])]))])))
+
+  ;; d, the field of an erased con or a unary dictionary, applied to
+  ;; rest in slots (Note [Unary class magic]): d itself when rest is
+  ;; empty, else a call of d when it is a known fun, else an apply of
+  ;; d's value.
+  (define (lower-ucm-app env d rest slots)
+    (let ([x (lower-expr env d)])
+      (cond
+        [(null? rest) x]
+        [else
+         (match x
+           [(ir:atom (ir:use v))
+            (let ([f (ir:var-name v)])
+              (match (how-of env f)
+                [(lower:known_fun k) (lower-known env f f k rest)]
+                [(lower:alias _) (error 'lower-ucm-app "alias atom" d)]
+                [(lower:unknown) (lower-apply env v slots rest)]))]
+           [else
+            (let ([h (fresh! env "h" core:lifted #t)])
+              (ir:make-eval h x (lower-args env rest slots
+                                            (lambda (as) (ir:make-apply h as)))))])])))
 
   ;; The worker of cr applied to args. Its rhs goes to build: a con
   ;; when saturated, an eta-expanded fun when not.
@@ -418,9 +528,12 @@
     (let* ([vals (worker-args cr args)]
            [n (length vals)]
            [m (con-arity cr)])
-      (when (erased-con? cr)
-        (unsupported "T02b" "newtype or unary class worker" (cr-name cr)))
       (cond
+        [(erased-con? cr)
+         ;; Applied, it is its arg: lower-var-app, ucm-strip.
+         (if (= n 0)
+             (build (erased-eta env cr))
+             (error 'lower-con "erased worker applied" (cr-name cr)))]
         [(= n m)
          (lower-args env vals (con-slots cr)
                      (lambda (atoms) (build (ir:make-con (cr-name cr) atoms))))]
@@ -448,6 +561,12 @@
                               (lambda (as)
                                 (bind-result env (ir:make-con (cr-name cr) as))))])
       (ir:make-fun params body #f)))
+
+  ;; A bare erased worker: fun (eta) eta, the identity, with the tail
+  ;; force (Note [Unary class magic]).
+  (define (erased-eta env cr)
+    (let ([params (fresh-params env (con-arg-reps cr))])
+      (ir:make-fun params (tail-force env (ir:make-atom (ir:make-use (car params)))) #f)))
 
   ;; Fresh eta params of reps, in order.
   (define (fresh-params env reps)
@@ -586,12 +705,27 @@
 
   ;; case scrut of b { alts }. See Note [Case].
   (define (lower-case env scrut b alts)
-    (let ([box (box-alt env alts)])
-      (with-scrut env scrut b
-                  (lambda (s)
-                    (if box
-                        (lower-box-alt env s (fst box) (snd box))
-                        (ir:make-case s (lower-alts env alts)))))))
+    (let ([erased (sole-acon env alts erased-con?)]
+          [box (sole-acon env alts con-box?)])
+      (if erased
+          (lower-erased-case env scrut b (fst erased) (snd erased))
+          (with-scrut env scrut b
+                      (lambda (s)
+                        (if box
+                            (lower-box-alt env s (fst box) (snd box))
+                            (ir:make-case s (lower-alts env alts))))))))
+
+  ;; case scrut of b { C m -> rhs }, C erased: let b = scrut in let m
+  ;; = b in rhs (Note [Case]).
+  (define (lower-erased-case env scrut b cr alt)
+    (let* ([bndrs (core:alt-bndrs alt)]
+           [ex (acon-ex cr bndrs)]
+           [m (list-ref bndrs (length ex))])
+      (unless (null? ex)
+        (error 'lower-erased-case "erased con with existentials" (cr-name cr)))
+      (lower-nonrec env b scrut
+                    (core:make-let (core:make-nonrec m (core:make-var (bndr-name b)))
+                                   (core:alt-rhs alt)))))
 
   ;; Calls k on the scrutinee's atom, with b in scope (Note [Case]).
   ;; An eval of scrut wraps it, unless scrut is an atom in WHNF.
@@ -612,9 +746,10 @@
              (unbind-local! env v)
              (ir:make-eval v x body)))])))
 
-  ;; The con and the acon alt of a box case: alts are [acon C] or
-  ;; [default, acon C], C a box (Note [Transparent boxes]). Else none.
-  (define (box-alt env alts)
+  ;; The con and the acon alt when alts are [acon C] or [default, acon
+  ;; C] and ok? holds on C: a box (Note [Transparent boxes]) or an
+  ;; erased con (Note [Case]). Else none.
+  (define (sole-acon env alts ok?)
     (let ([acons (filter (lambda (a) (not (core:default? (core:alt-con a)))) alts)])
       (cond
         [(not (and (= (length acons) 1) (<= (length alts) 2))) none]
@@ -622,7 +757,7 @@
          (match (core:alt-con (car acons))
            [(core:acon name)
             (let ([cr (lookup-con env name)])
-              (if (and cr (con-box? cr)) (some (pair cr (car acons))) none))]
+              (if (and cr (ok? cr)) (some (pair cr (car acons))) none))]
            [(core:alit _) none]
            [(core:default) none])])))
 
@@ -665,7 +800,7 @@
   (define (lower-acon env con name bndrs rhs)
     (let ([cr (or (lookup-con env name) (unsupported "T04" "acon with no con" name))])
       (when (erased-con? cr)
-        (unsupported "T02b" "case of a newtype or unary class" name))
+        (error 'lower-acon "erased con among other acons" name))
       (let* ([ex (acon-ex cr bndrs)]
              [field-bndrs (list-tail bndrs (length ex))]
              [vs (field-vars field-bndrs (core:con-repargs (conref-con cr)))])
@@ -831,7 +966,7 @@
 
   ;; lower-value once value? holds.
   (define (lower-value-of env e build)
-    (let-values ([(bndrs body) (peel e)])
+    (let-values ([(bndrs body) (peel (ucm-strip env e))])
       (cond
         [(exists value-bndr? bndrs) (build (lower-fun env bndrs body))]
         [else
@@ -857,7 +992,7 @@
   ;; evaluated first? A lam; a worker app or an under-applied known fun
   ;; whose args fit their slots. Lowers nothing.
   (define (value? env e)
-    (let-values ([(bndrs body) (peel e)])
+    (let-values ([(bndrs body) (peel (ucm-strip env e))])
       (or (exists value-bndr? bndrs)
           (let-values ([(head args) (collect-app body)])
             (let ([name (head-name head)])
@@ -874,7 +1009,8 @@
                 [k (length vals)]
                 [m (con-arity cr)])
            (cond
-             [(erased-con? cr) #f]
+             ;; Applied, ucm-strip took it away. Bare, it is erased-eta.
+             [(erased-con? cr) (= k 0)]
              [(= k m) (args-fit? env vals (con-slots cr))]
              [(< k m) (args-fit? env vals (given-slots cr k))]
              [else #f]))]
@@ -1046,7 +1182,11 @@
     (match e
       [(core:var name) (var-atom env name)]
       [(core:lit l) (lit-atom l)]
-      [(core:app fn args) (if (for-all core:tyarg? args) (trivial env fn) none)]
+      [(core:app fn args)
+       (if (for-all core:tyarg? args)
+           (trivial env fn)
+           (let ([s (ucm-strip env e)])
+             (if (eq? s e) none (trivial env s))))]
       [(core:lam bndrs body) (if (exists value-bndr? bndrs) none (trivial env body))]
       [(core:let _ _) none]
       [(core:case _ _ _ _) none]
@@ -1054,6 +1194,22 @@
       [(core:tyarg _) none]
       [(core:coarg _) (some ir:void)]
       [(core:fcall _ _ _ _ _) none]))
+
+  ;; e without the erased workers and unary class ops at its head:
+  ;; MkN @t x is x, op @t d is d (Note [Unary class magic]). Else e
+  ;; itself (eq?), with more args too: those are applies.
+  (define (ucm-strip env e)
+    (let-values ([(head args) (collect-app e)])
+      (let ([name (head-name head)])
+        (cond
+          [(not name) e]
+          [(not (= (length args) 1)) e]
+          ;; lookup-con first: how-of raises on a worker name.
+          [(lookup-con env name)
+           => (lambda (cr) (if (erased-con? cr) (ucm-strip env (car args)) e))]
+          [(prim-module? name) e]
+          [(unary-op? env (alias-target env name)) (ucm-strip env (car args))]
+          [else e]))))
 
   ;; The atom of a use of name, or none for a worker. A local alias is
   ;; its atom.

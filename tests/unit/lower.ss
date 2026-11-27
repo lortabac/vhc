@@ -805,17 +805,82 @@
 (check-equal! "worker applied to too many args" "worker applied to too many args"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Types" "I#")
                                           (list x-var x-var))))
-;; newtype N = MkN Int: its worker is erased (T02b).
+;; newtype N = MkN Int and data T = A: Lint rejects newtype workers
+;; and acons, but lowering erases them like a unary class's
+;; (Note [Unary class magic]).
 (let* ([n (e-name "Exprs" "N")]
        [mk (e-name "Exprs" "MkN")]
+       [a (e-name "Exprs" "A")]
+       [kind (core:make-tcon (ghc "GHC.Internal.Prim" "TYPE")
+                             (list (core:make-tprom
+                                    (ghc "GHC.Internal.Types" "BoxedRep")
+                                    (list (core:make-tprom
+                                           (ghc "GHC.Internal.Types" "Lifted") '())))))]
+       [t-ty (core:make-tcon (e-name "Exprs" "T") '())]
        [c (core:make-con mk 1 '() '() '() int-ty mk
                          (list (core:make-reparg int-ty core:lifted #f)) #f)]
-       [d (core:make-newtype n '() int-ty c (e-name "Exprs" "N:N"))]
-       [v (cf:vcore-with-decls exprs (list d))])
-  (unsupported! "newtype worker" "T02b"
+       [d (core:make-newtype n '() kind c (e-name "Exprs" "N:N"))]
+       [t (core:make-data (e-name "Exprs" "T") '() kind
+                          (list (core:make-con a 1 '() '() '() t-ty a '() #f)))]
+       [v (cf:vcore-with-decls exprs (list d t))]
+       [x0 (var-l "x" 0 'lifted #f)]
+       [tops (lambda (binds)
+               (map ir->datum
+                    (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds)))))]
+       [t-top (lambda (rhs)
+                (list (list 'top '(var (e "main" "Exprs" "t") lifted #t) rhs)))])
+  (check-equal! "newtype worker: its arg"
+                (t-top (list 'fun (list x0) (tail-force x0 (var-l "y" 1 'lifted #t)) #f))
+                (tops (list (lam-top (core:make-app (core:make-var mk) (list x-var))
+                                     core:lifted))))
+  ;; case x of w { MkN y -> y }: w and y are aliases of x.
+  (check-equal! "newtype acon: lazy, no case"
+                (t-top (list 'fun (list x0) (tail-force x0 (var-l "y" 3 'lifted #t)) #f))
+                (tops (list (lam-top
+                             (core:make-case
+                              x-var (int-id (core:make-l "w" 1)) int-ty
+                              (list (core:make-alt (core:make-acon mk)
+                                                   (list (int-id (core:make-l "y" 2)))
+                                                   (core:make-var (core:make-l "y" 2)))))
+                             core:lifted))))
+  ;; x = MkN A: a static top con A, and static_con A in the iface
+  ;; (core-iface's erased rule).
+  (let* ([x (core:make-nonrec (core:make-id (e-name "Exprs" "x") int-ty core:lifted #f)
+                              (core:make-app (core:make-var mk)
+                                             (list (core:make-var a))))]
+         [w (cf:vcore-with-binds v (list x))])
+    (check-equal! "newtype static top: con A"
+                  (list (list 'top '(var (e "main" "Exprs" "x") lifted #t)
+                              '(con (e "main" "Exprs" "A") ())))
+                  (tops (list x)))
+    (check-equal! "newtype static top: static_con A in the iface"
+                  '(static_con (e "main" "Exprs" "A"))
+                  (ir->datum (iface:binder-kind
+                              (car (iface:iface-binders (vcore->iface w 0))))))))
+;; A nonrec top t = \x -> t x is a selector with no dictsel mark: it
+;; would loop, so it raises. A rec one is a user's loop, as in GHC.
+(let ([self (core:make-app (core:make-var (e-name "Exprs" "t")) (list x-var))])
+  (check-equal! "nonrec self call" "selector without a dictsel mark" (lam-message self))
+  (check-equal! "rec self call" "no error"
+                (lower-message
+                 (with-binds
+                  (list (core:make-rec
+                         (list (core:make-def
+                                (int-id (e-name "Exprs" "t"))
+                                (core:make-lam (list (int-id (core:make-l "x" 0)))
+                                               self)))))))))
+;; A class op extid whose class has no decl raises when applied.
+(let* ([op (ghc "GHC.Internal.Base" "orph")]
+       [ty (core:make-arrow core:ct core:many
+                            (core:make-tcon (ghc "GHC.Internal.Base" "Orph")
+                                            (list int-ty))
+                            int-ty)]
+       [x (core:make-extid op ty core:lifted core:classop)]
+       [v (cf:vcore-with-extids exprs (cons x (cf:vcore-extids exprs)))])
+  (check-equal! "orphan class op applied" "class op of a class with no decl"
                 (lower-message
                  (cf:vcore-with-binds
-                  v (list (lam-top (core:make-app (core:make-var mk) (list x-var))
+                  v (list (lam-top (core:make-app (core:make-var op) (list x-var))
                                    core:lifted))))))
 ;; (##): a worker extid with no con in the tables.
 (let* ([name (ghc "GHC.Internal.Types" "(##)")]
@@ -1189,6 +1254,154 @@
                 (list-ref gadt-tops 4))
   (check-equal! "Gadt: five tops" 5 (length gadt-tops)))
 
+;;; Unary classes and newtypes
+
+;; Note [Unary class magic]: unary workers and ops are erased, the
+;; own selectors are identity funs, an erased acon case is lazy.
+(define unary-tops (lowered "tests/lower/unary.vcore"))
+(let* ([m "Unary"]
+       [d2 (lx "d" 2)]
+       [x3 (lx "x" 3)]
+       [x0 (lx "x" 0)]
+       [d0 (lx "d" 0)]
+       [f0 (lx "f" 0)]
+       [op (top m "op" #t)]
+       [fuc-int (top m "$fUCInt" #f)]
+       [base (lambda (occ) (list 'e "ghc-internal" "GHC.Internal.Base" occ))]
+       [sel (lambda () (fun (list d2) (tail-force d2 (lt "y" 3))))]
+       ;; eval h = f in apply h [a]
+       [app-of (lambda (f h a) (eval-in h (use f) (list 'apply h (list a))))])
+  (check-top! unary-tops m 0 "op" (sel))
+  (check-top! unary-tops m 1 "$p1V" (sel))
+  (check-top! unary-tops m 2 "kv" (sel))
+  ;; Two is not unary: its selector is a case.
+  (check-top! unary-tops m 3 "t1"
+              (fun (list d2)
+                   (eval-in (lt "w" 3) (use d2)
+                            (list 'case (u (lt "w" 3))
+                                  (list (list 'alt (list 'acon (list 'e "main" m "C:Two"))
+                                              (list (lx "x" 4) (lx "y" 5))
+                                              (tail-force (lx "x" 4) (lt "y" 6))))))))
+  (check-equal! "Unary: $fUCInt (a thunk of $cop)"
+                (list 'top fuc-int (thunk (use (top m "$cop" #t))))
+                (list-ref unary-tops 5))
+  (check-top! unary-tops m 7 "$fUCList"
+              (fun (list d2)
+                   (let-in (lt "p" 3) (pap-ir (top m "$cop2" #t) (u d2))
+                           (use (lt "p" 3)))))
+  ;; The inner arg's slot rep comes from op's TYPE.
+  (check-top! unary-tops m 8 "g"
+              (fun (list d2 x3)
+                   (eval-in (lt "h" 4) (use d2)
+                            (let-in (lx "a" 6) (thunk (app-of d2 (lt "h" 5) (u x3)))
+                                    (apply-ir (lt "h" 4) (u (lx "a" 6)))))))
+  (check-equal! "Unary: h (a CAF of $fUCInt)"
+                (list 'top (top m "h" #f) (thunk (tail-force fuc-int (lt "y" 0))))
+                (list-ref unary-tops 9))
+  (check-top! unary-tops m 10 "k" (fun (list x0) (app-of fuc-int (lt "h" 1) (u x0))))
+  (check-top! unary-tops m 11 "al" (fun (list d2 x3) (app-of d2 (lt "h" 5) (u x3))))
+  ;; A bare C:UC is the identity fun.
+  (check-top! unary-tops m 12 "bareCon"
+              (fun (list f0)
+                   (eval-in (lt "h" 1) (use f0)
+                            (let-in (lt "a" 4)
+                                    (fun (list (lx "eta" 2))
+                                         (tail-force (lx "eta" 2) (lt "y" 3)))
+                                    (apply-ir (lt "h" 1) (u (lt "a" 4)))))))
+  (check-top! unary-tops m 13 "bareOp" (fun (list f0) (app-of f0 (lt "h" 1) (u op))))
+  (check-top! unary-tops m 14 "ext1" (fun (list d0) (tail-force d0 (lt "y" 1))))
+  (check-top! unary-tops m 15 "ext2"
+              (fun (list d0 (lx "x" 1)) (app-of d0 (lt "h" 2) (u (lx "x" 1)))))
+  (check-top! unary-tops m 16 "ext3"
+              (fun (list d0)
+                   (app-of (list 'var (base "en1") 'lifted #f) (lt "h" 1) (u d0))))
+  (check-top! unary-tops m 17 "dcall" (fun (list d2) (call (top m "$fUCList" #t) (u d2))))
+  ;; Erased acon cases: w and m are aliases of d, or w is a thunk.
+  (check-top! unary-tops m 18 "ec1" (fun (list d2 x3) (app-of d2 (lt "h" 6) (u x3))))
+  (check-top! unary-tops m 19 "ec2"
+              (fun (list (lx "xs" 0))
+                   (let-in (lx "w" 1)
+                           (thunk (call (top m "$fUCList" #t) (u fuc-int)))
+                           (app-of (lx "w" 1) (lt "h" 3) (u (lx "xs" 0))))))
+  (check-top! unary-tops m 20 "ec3" (fun (list d2 x3) (app-of d2 (lt "h" 6) (u x3))))
+  ;; A default-only case is generic: it forces d.
+  (check-top! unary-tops m 21 "ecD"
+              (fun (list d2)
+                   (eval-in (lt "w" 3) (use d2)
+                            (list 'case (u (lt "w" 3))
+                                  (list (list 'alt 'default '() (use (lt "w" 3))))))))
+  (check-equal! "Unary: sx = C:K @T A is con A"
+                (list 'top (top m "sx" #t) (con-ir (list 'e "main" m "A")))
+                (list-ref unary-tops 22))
+  (check-equal! "Unary: sy, sx in a strict field"
+                (list 'top (top m "sy" #t)
+                      (con-ir (list 'e "main" m "Q") (u (top m "sx" #t))))
+                (list-ref unary-tops 23))
+  ;; d is a known fun: a call.
+  (check-top! unary-tops m 24 "kc"
+              (fun (list x0)
+                   (let-in (lt "f" 1)
+                           (fun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
+                           (call (lt "f" 1) (u x0)))))
+  ;; A dict that is no atom, applied to more args.
+  (check-top! unary-tops m 25 "dl"
+              (fun (list d0 (lx "xs" 1))
+                   (eval-in (lt "h" 2) (call (top m "$fUCList" #t) (u d0))
+                            (apply-ir (lt "h" 2) (u (lx "xs" 1))))))
+  ;; A worker with more args, through a cast.
+  (check-top! unary-tops m 26 "wc"
+              (fun (list f0 (lx "x" 1)) (app-of f0 (lt "h" 2) (u (lx "x" 1)))))
+  ;; Casts around the op head, around the dict; nested workers.
+  (check-top! unary-tops m 27 "ch" (fun (list d0) (tail-force d0 (lt "y" 1))))
+  (check-top! unary-tops m 28 "ca" (fun (list d0) (tail-force d0 (lt "y" 1))))
+  (check-top! unary-tops m 29 "nv" (fun (list f0) (tail-force f0 (lt "y" 1))))
+  (check-equal! "Unary: 30 tops" 30 (length unary-tops)))
+
+;; unary-op?: own ops by their dictsel mark, imported ones by the
+;; classop kind and the class's UNARY.
+(let ([uenv (make-lower-env (read-clean "tests/lower/unary.vcore"))]
+      [denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+  (check-equal! "unary-op?: Unary"
+                '(#t #t #t #f #f #t #f #f)
+                (map (lambda (n) (unary-op? uenv n))
+                     (list (e-name "Unary" "op") (e-name "Unary" "$p1V")
+                           (e-name "Unary" "kv") (e-name "Unary" "t1")
+                           (e-name "Unary" "g")
+                           (ghc "GHC.Internal.Base" "eop") (ghc "GHC.Internal.Base" "en1")
+                           (core:make-l "d" 2))))
+  (check-equal! "unary-op?: Decls"
+                '(#t #t #f #f #f)
+                (map (lambda (occ) (unary-op? denv (e-name "Decls" occ)))
+                     '("u" "$p1V" "$p1Sh" "area" "nm"))))
+
+;; The golden Decls: u and $p1V are identity funs, $p1Sh (Sh is not
+;; unary) a case on C:Sh.
+(let* ([v (read-ok "tests/core/golden/main/Decls.vcore")]
+       [want '("$p1V" "u" "$p1Sh")]
+       [binds (filter (lambda (b)
+                        (match b
+                          [(core:nonrec bndr _)
+                           (match (bndr-name bndr)
+                             [(core:e _ _ occ)
+                              (pair? (memp (lambda (w) (string=? w occ)) want))]
+                             [else #f])]
+                          [else #f]))
+                      (cf:vcore-binds v))]
+       [tops (map ir->datum
+                  (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds))))]
+       [rhs-of (lambda (occ)
+                 (caddr (find (lambda (t) (string=? (list-ref (cadr (cadr t)) 3) occ))
+                              tops)))]
+       ;; fun (d) (eval y = d in y), y the next serial after d's.
+       [ident (lambda (rhs)
+                (let ([p (car (cadr rhs))])
+                  (fun (list p)
+                       (tail-force p (var-l "y" (+ 1 (caddr (cadr p))) 'lifted #t)))))])
+  (check-equal! "Decls: three selectors" 3 (length tops))
+  (check-equal! "Decls: $p1V is fun (d) d" (ident (rhs-of "$p1V")) (rhs-of "$p1V"))
+  (check-equal! "Decls: u is fun (d) d" (ident (rhs-of "u")) (rhs-of "u"))
+  (check-equal! "Decls: $p1Sh is a case on C:Sh" 'eval (car (caddr (rhs-of "$p1Sh")))))
+
 ;; The tops of the fixture at path and the provisional iface agree
 ;; (Note [Static tops] in lower-env): a fun top is a fun binder, a con
 ;; top a static_con, a thunk or a pap a caf.
@@ -1215,7 +1428,8 @@
                   (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
                   binders)))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
-                   "tests/lower/list.vcore" "tests/lower/gadt.vcore"))
+                   "tests/lower/list.vcore" "tests/lower/gadt.vcore"
+                   "tests/lower/unary.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum

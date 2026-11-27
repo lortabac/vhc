@@ -17,7 +17,7 @@
     peel value-bndr? bndr-name max-bndr-serial
     ;; Constructors and own tops
     conref-con conref-decl con-arity con-strict? con-arg-reps con-rep erased-con?
-    con-box? con-ex-cos
+    con-box? con-ex-cos unary-op?
     topinfo-how topinfo-param-reps topinfo-static?)
   (import (chezscheme)
           (vhc std)
@@ -86,10 +86,10 @@
   ;; tycons: the tycon decls by symbol (tycon). tyvars: the type lam
   ;; binders in scope, by serial (Note [Reps from types]). dictsels:
   ;; the class of each own class-op selector, by symbol (its dictsel
-  ;; mark).
+  ;; mark). classes: the UNARY flag of each class decl, by symbol.
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
-            (mutable scope) (mutable serial) (mutable tyvars) dictsels)
+            (mutable scope) (mutable serial) (mutable tyvars) dictsels classes)
     (sealed #t))
 
   ;; A tycon: how many binders it has, and its kind after them.
@@ -126,7 +126,7 @@
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
-                          (make-eqv-hashtable) (make-eq-hashtable))])
+                          (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable))])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
@@ -140,6 +140,10 @@
 
   (define (add-decl! env d)
     (add-cons! env d)
+    (match d
+      [(core:class name _ _ _ _ unary)
+       (hashtable-set! (env-classes env) (top-symbol name) unary)]
+      [else (void)])
     (let ([t (decl-tycon d)])
       (when t
         (hashtable-set! (env-tycons env) (top-symbol (fst t)) (snd t)))))
@@ -235,6 +239,59 @@
       [(core:e _ _ _) (hashtable-lookup (env-dictsels env) (top-symbol name))]
       [(core:l _ _) none]))
 
+  ;;; Unary class ops (Note [Unary class ops])
+
+  #| Note [Unary class ops]
+
+  A class op of a unary class (UNARY #t) is erased with the class's
+  worker (GHC's UCM1): applied to a dictionary it is the dictionary.
+  So lowering must know these ops:
+  - an own op has a dictsel mark (selector-class), and its class is
+    an own class decl;
+  - an imported op is an extid of kind classop. Its class is the tcon
+    of the first arrow's arg in its TYPE, after the foralls (a ct
+    arrow for a method, cc for a superclass). Its decl is an extdecl.
+  An imported op whose class has no decl raises, but only when it is
+  asked about (an applied op): a reader fixture may list such an
+  extid and never use it.
+  |#
+
+  ;; Is name a class op of a unary class? Raises for a class op whose
+  ;; class is not known.
+  (define (unary-op? env name)
+    (let ([own (selector-class env name)]
+          [x (lookup-ext env name)])
+      (cond
+        [own (class-unary? env own name)]
+        [(not x) #f]
+        [(not (core:classop? (extinfo-kind x))) #f]
+        [else
+         (let ([c (op-class (extinfo-type x))])
+           (if c
+               (class-unary? env c name)
+               (error 'unary-op? "class op with no class in its TYPE" name)))])))
+
+  ;; The UNARY flag of the class cls, op one of its ops.
+  (define (class-unary? env cls op)
+    (let ([t (env-classes env)]
+          [sym (top-symbol cls)])
+      ;; hashtable-ref, not hashtable-lookup: the values are bools.
+      (if (hashtable-contains? t sym)
+          (hashtable-ref t sym #f)
+          (error 'class-unary? "class op of a class with no decl" op))))
+
+  ;; The class of a class op of TYPE ty: the tcon its first arrow
+  ;; takes, after the foralls. Else none.
+  (define (op-class ty)
+    (match ty
+      [(core:forall b _ body)
+       (match b
+         [(core:tybndr _ _) (op-class body)]
+         [(core:cobndr _ _) none]
+         [(core:id _ _ _ _) none])]
+      [(core:arrow _ _ (core:tcon c _) _) (some c)]
+      [else none]))
+
   ;; rhss: the rhs of each own top, by symbol, for mark-static-tops!.
   ;; Only nonrec tops go there: a top rec of non-lambdas is T06's.
   (define (add-tops! env rhss b)
@@ -286,8 +343,10 @@
   and its var is evaluated. The rule is D195's, as (vhc backend
   core-iface) has it, so the IR and the provisional iface agree. The
   rhs after peel is (var C) or (app (var C) args):
-  - C is a con, not erased (a newtype or unary class worker is T02b's);
-  - as many value args as REPARGs, each an atom: a var that is no
+  - C is a con. An erased one (newtype, unary class) has one arg, a
+    var or a cast of one, and the top is what that var is: a static
+    con of no args, as in core-iface's con-kind. So x = N A is con A.
+  - else as many value args as REPARGs, each an atom: a var that is no
     worker, a literal that is an IR atom, a coarg, a cast of one;
   - an atom in a strict field is a value: a literal, a coarg, a
     non-lifted var, an own fun or static top. A top on a strict cycle
@@ -357,10 +416,22 @@
   (define (static-con-app? env st name args)
     (let ([cr (lookup-con env name)]
           [all (filter (lambda (a) (not (core:tyarg? a))) args)])
-      (and cr
-           (not (erased-con? cr))
-           (>= (length all) (con-ex-cos cr))
-           (static-con-vals? env st cr (list-tail all (con-ex-cos cr))))))
+      (cond
+        [(not cr) #f]
+        [(erased-con? cr)
+         (and (= (length all) 1)
+              (match (uncast (car all))
+                [(core:var n) (static-con-app? env st n '())]
+                [else #f]))]
+        [else
+         (and (>= (length all) (con-ex-cos cr))
+              (static-con-vals? env st cr (list-tail all (con-ex-cos cr))))])))
+
+  ;; e without the casts around it.
+  (define (uncast e)
+    (match e
+      [(core:cast inner _) (uncast inner)]
+      [else e]))
 
   ;; static-con-app? of cr applied to the value args vals, its ex
   ;; coargs gone.
@@ -430,7 +501,7 @@
   (define (con-box? cr)
     (box-con? (conref-decl cr) (conref-con cr)))
 
-  ;; Is cr's worker erased: a newtype's, or a unary class's (T02b)?
+  ;; Is cr's worker erased: a newtype's, or a unary class's?
   (define (erased-con? cr)
     (match (conref-decl cr)
       [(core:data _ _ _ _) #f]

@@ -55,3 +55,16 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
 - gadt.vcore: a GADT equality REPARG binder is a zero-width field
   var; a cobndr among a con's existentials is no IR binder, and its
   coarg in a worker app fills no field (con MkX [x], a static top).
+- unary.vcore: unary classes (UCM1): own selectors (method, superclass,
+  a field of type a) are fun (d) d; a non-unary selector is a case;
+  a dfun C:UC @Int $cop is a thunk of $cop, one with a dict arg a fun
+  of a pap; an op applied to more args is an apply of the dict (slots
+  from the op's TYPE, through an alias too), or a call when the dict
+  is a known fun, or an eval then an apply when it is no atom; a
+  worker with more args through a cast applies its field; casts
+  around the op or the dict, and nested workers, go; a bare C:UC is
+  the identity fun, a bare op a use; imported ops (unary: d; not
+  unary: an apply); a dfun call is a call; an erased acon case is
+  lazy (case binder and field are aliases, or a thunk; a default
+  beside it goes; a default-only case forces); x = C:K @T A is con A,
+  and is a value in a strict field.

@@ -98,7 +98,8 @@
               (binder-lines "Foreign"))
 
 ;; Tycons: family and axiom are left out, cons in tag order. The one
-;; binder is the selector insert.
+;; binder is the selector insert. Coll is unary, so lowering makes it
+;; fun (d) d: still fun 1, as here.
 (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi "Decls")))])
   (let* ([lines (read-lines o)]
          [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
