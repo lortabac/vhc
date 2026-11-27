@@ -5,8 +5,10 @@ clean; the test lowers it, compares each top with a datum, checks
 that the module's decls are the file's, and runs a small scope walk
 on the IR (every use carries its binding's record, evaluated flags of
 binders, call, con and acon arg counts, apply takes an evaluated fn,
-case takes a value, tail atoms are in WHNF). Entries are one line each
-(the canonical text, D163).
+case takes a value, tail atoms are in WHNF; jumps name a join
+label in scope (tail positions only) with as many args as params; a
+known_calls fun is only called; no top has known_calls). Entries are
+one line each (the canonical text, D163).
 
 - erasure.vcore: casts, type args and type binders go; a cobndr is a
   zero-width param; a coarg body is void; a lam in expression position
@@ -115,3 +117,14 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   used whole; a let of a sum (no binding); a bare sum worker (eta
   fun); a con with a strict sum REPARG (lifted slot lazy), built and
   scrutinized; EmptyCase on a sum and on a tuple.
+- joins.vcore: join points (D91): a shared fail (# #) and nested
+  fails (the outer jumped to from the inner's rhs); a local loop and
+  even/odd (joinrecs); a letrec with an escaping binder (letrec,
+  per-binder known_calls); nullary joins of a thunk and of Int#
+  (also a nested ok-for-spec eval); evals that stay (a call, a
+  can_fail quotInt#); thunks that stay (forced in a scrutinee, an arg
+  in one alt, captured by a thunk); joins in an eval rhs, after seq,
+  through an alias, with a tuple param and a tuple result; the
+  extra-lambda case (a pap: no join); known_calls #t (a call in a
+  thunk, a scrutinee, an over-application, some tail calls, dead)
+  and #f (a pap, an arg); exported and local tops stay #f.

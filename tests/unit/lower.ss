@@ -13,6 +13,7 @@
         (only (vhc core text) diag->line)
         (vhc backend lower-env)
         (vhc backend lower)
+        (vhc backend join-points)
         (only (vhc backend rep) rep-width)
         (only (vhc backend core-iface) vcore->iface)
         (prefix (ychr ground-types iface) iface:)
@@ -275,9 +276,16 @@
 ;;   binders of strict fields; #f for lets and tops of a thunk; #t for
 ;;   every var that is not lifted; #f for a lifted let-values binder;
 ;; - a var of tuple or sum rep (flattening leaves none);
-;; - a call of an own top, a con, or an acon alt with a wrong arg
-;;   count (after flattening);
-;; - a case of an atom that may be a thunk.
+;; - a call of an own top or a local fun, a con, or an acon alt with
+;;   a wrong arg count (after flattening);
+;; - a case of an atom that may be a thunk;
+;; - a jump to a label not in scope, or with a wrong arg count; a
+;;   join label that is already in scope. Labels are in scope through
+;;   tail positions only: none in a fun or thunk body, an eval rhs or
+;;   a let-values rhs. A join's label is not in its own rhs; a
+;;   joinrec's are in every rhs (ir.chr Note [Join scope]);
+;; - a fun with known_calls #t used other than as a call's fn, and a
+;;   top with known_calls #t.
 ;; A prim's atoms are checked as uses. A small lint, until T07 has the
 ;; real one.
 (define (scope-problems v m)
@@ -285,7 +293,13 @@
   (define arities (top-arities m))
   (define con-marks (con-stricts v))
   (define problems '())
+  ;; The names of the known_calls funs of the current top.
+  (define known '())
+  ;; The local funs of the current top, as (name . param count).
+  (define local-arities '())
   (define (bad! what x) (set! problems (cons (list what x) problems)))
+  (define (value-use! x)
+    (when (member (cadr x) known) (bad! "known_calls fun used as a value" x)))
   (define (flag! x want)
     (unless (eq? (list-ref x 3) want) (bad! "wrong evaluated flag" x)))
   (define (rep-flag! x)
@@ -303,62 +317,93 @@
     (when (assoc (cadr x) scope) (bad! "bound twice" x))
     (cons (cons (cadr x) x) scope))
   (define (atom! scope a)
-    (when (and (pair? a) (eq? (car a) 'use)) (check-var! scope (cadr a))))
+    (when (and (pair? a) (eq? (car a) 'use))
+      (check-var! scope (cadr a))
+      (value-use! (cadr a))))
   (define (atoms! scope as) (for-each (lambda (a) (atom! scope a)) as))
   (define (unforced? a)
     (and (pair? a) (eq? (car a) 'use)
          (eq? (list-ref (cadr a) 2) 'lifted) (not (list-ref (cadr a) 3))))
-  (define (rhs! scope r)
+  ;; x is r's binder, for its known_calls.
+  (define (rhs! scope x r)
     (case (car r)
-      [(fun) (expr! (fold-left bind scope (cadr r)) (caddr r) #t)]
-      [(thunk) (expr! scope (cadr r) #t)]
+      [(fun)
+       (when (cadddr r) (set! known (cons (cadr x) known)))
+       (set! local-arities (cons (cons (cadr x) (length (cadr r))) local-arities))
+       (expr! (fold-left bind scope (cadr r)) '() (caddr r) #t)]
+      [(thunk) (expr! scope '() (cadr r) #t)]
       [(con)
        (let ([n (assoc (cadr r) con-marks)])
          (unless (and n (= (length (cdr n)) (length (caddr r))))
            (bad! "con arg count" r)))
        (atoms! scope (caddr r))]
-      [(pap) (check-var! scope (cadr r)) (atoms! scope (caddr r))]
+      [(pap) (check-var! scope (cadr r)) (value-use! (cadr r)) (atoms! scope (caddr r))]
       [else (bad! "unknown rhs" r)]))
-  (define (expr! scope e tail?)
+  ;; labels: the labels in scope, as (label . param count).
+  (define (expr! scope labels e tail?)
     (case (car e)
       [(atom)
        (atom! scope (cadr e))
        (when (and tail? (unforced? (cadr e))) (bad! "tail atom may be a thunk" e))]
       [(call)
        (check-var! scope (cadr e))
-       (let ([n (assoc (cadr (cadr e)) arities)])
+       (let ([n (or (assoc (cadr (cadr e)) arities)
+                    (assoc (cadr (cadr e)) local-arities))])
          (when (and n (not (= (cdr n) (length (caddr e))))) (bad! "call arg count" e)))
        (atoms! scope (caddr e))]
       [(apply)
        (check-var! scope (cadr e))
+       (value-use! (cadr e))
        (unless (list-ref (cadr e) 3) (bad! "apply of a fn not evaluated" e))
        (atoms! scope (caddr e))]
       [(prim) (atoms! scope (caddr e))]
       [(values) (atoms! scope (cadr e))]
       [(let-values)
        (for-each (lambda (x) (when (eq? (list-ref x 2) 'lifted) (flag! x #f))) (cadr e))
-       (expr! scope (caddr e) #f)
-       (expr! (fold-left bind scope (cadr e)) (cadddr e) tail?)]
+       (expr! scope '() (caddr e) #f)
+       (expr! (fold-left bind scope (cadr e)) labels (cadddr e) tail?)]
       [(let)
        (flag! (cadr e) (not (eq? (car (caddr e)) 'thunk)))
-       (rhs! scope (caddr e))
-       (expr! (bind scope (cadr e)) (cadddr e) tail?)]
+       (rhs! scope (cadr e) (caddr e))
+       (expr! (bind scope (cadr e)) labels (cadddr e) tail?)]
       [(letrec)
        (for-each (lambda (b) (flag! (cadr b) (not (eq? (car (caddr b)) 'thunk))))
                  (cadr e))
        (let ([s (fold-left (lambda (s b) (bind s (cadr b))) scope (cadr e))])
-         (for-each (lambda (b) (rhs! s (caddr b))) (cadr e))
-         (expr! s (caddr e) tail?))]
+         (for-each (lambda (b) (rhs! s (cadr b) (caddr b))) (cadr e))
+         (expr! s labels (caddr e) tail?))]
       [(eval)
        (flag! (cadr e) #t)
-       (expr! scope (caddr e) #f)
-       (expr! (bind scope (cadr e)) (cadddr e) tail?)]
+       (expr! scope '() (caddr e) #f)
+       (expr! (bind scope (cadr e)) labels (cadddr e) tail?)]
       [(case)
        (atom! scope (cadr e))
        (when (unforced? (cadr e)) (bad! "case of an atom that may be a thunk" e))
-       (for-each (lambda (alt) (alt! scope alt tail?)) (caddr e))]
+       (for-each (lambda (alt) (alt! scope labels alt tail?)) (caddr e))]
+      [(join)
+       (let ([l (cadr e)]
+             [ps (caddr e)])
+         (when (assoc l labels) (bad! "label already in scope" e))
+         (expr! (fold-left bind scope ps) labels (cadddr e) tail?)
+         (expr! scope (cons (cons l (length ps)) labels) (list-ref e 4) tail?))]
+      [(joinrec)
+       (let ([ls (append (map (lambda (j) (cons (cadr j) (length (caddr j)))) (cadr e))
+                         labels)])
+         (for-each (lambda (j)
+                     (when (assoc (cadr j) labels) (bad! "label already in scope" j)))
+                   (cadr e))
+         (for-each (lambda (j)
+                     (expr! (fold-left bind scope (caddr j)) ls (cadddr j) tail?))
+                   (cadr e))
+         (expr! scope ls (caddr e) tail?))]
+      [(jump)
+       (let ([l (assoc (cadr e) labels)])
+         (cond
+           [(not l) (bad! "jump to a label not in scope" e)]
+           [(not (= (cdr l) (length (caddr e)))) (bad! "jump arg count" e)]))
+       (atoms! scope (caddr e))]
       [else (bad! "unknown expr" e)]))
-  (define (alt! scope alt tail?)
+  (define (alt! scope labels alt tail?)
     (let ([con (cadr alt)]
           [bs (caddr alt)])
       (when (and (pair? con) (eq? (car con) 'acon))
@@ -367,12 +412,16 @@
             [(not (and n (= (length (cdr n)) (length bs)))) (bad! "alt binder count" alt)]
             [else
              (for-each (lambda (b strict?) (when strict? (flag! b #t))) bs (cdr n))])))
-      (expr! (fold-left bind scope bs) (cadddr alt) tail?)))
+      (expr! (fold-left bind scope bs) labels (cadddr alt) tail?)))
   (for-each (lambda (t)
               (let ([kind (car (caddr t))])
                 (when (memq kind '(fun con)) (flag! (cadr t) #t))
-                (when (eq? kind 'thunk) (flag! (cadr t) #f)))
-              (rhs! '() (caddr t)))
+                (when (eq? kind 'thunk) (flag! (cadr t) #f))
+                (when (and (eq? kind 'fun) (cadddr (caddr t)))
+                  (bad! "known_calls on a top" (cadr t))))
+              (set! known '())
+              (set! local-arities '())
+              (rhs! '() (cadr t) (caddr t)))
             (map ir->datum (ir:module-binds m)))
   (reverse problems))
 
@@ -442,13 +491,81 @@
                                                          (ir:make-atom ir:void))
                                          #f))))
   (check-equal! "scope walk: thunk top flag" '("wrong evaluated flag")
-                (problems (ir:make-thunk (ir:make-atom ir:void)))))
+                (problems (ir:make-thunk (ir:make-atom ir:void))))
+  ;; Joins (ir.chr Note [Join scope]).
+  (let* ([k (core:make-l "k" 2)]
+         [z (ir:make-var (core:make-l "z" 3) core:lifted #f)]
+         [vd (ir:make-atom ir:void)]
+         [w4 (ir:make-var (core:make-l "w" 4) core:lifted #f)]
+         [jmp (lambda as (ir:make-jump k as))]
+         [join-k (lambda (body) (ir:make-join k (list z) vd body))]
+         [in-fun (lambda (body) (problems (ir:make-fun (list xv-ev) body #f)))])
+    (check-equal! "scope walk: join and jump" '() (in-fun (join-k (jmp ir:void))))
+    (check-equal! "scope walk: joinrec" '()
+                  (in-fun (ir:make-joinrec
+                           (list (ir:make-jbind k (list z) (jmp (ir:make-use z))))
+                           (jmp ir:void))))
+    (check-equal! "scope walk: jump with no join" '("jump to a label not in scope")
+                  (in-fun (jmp ir:void)))
+    (check-equal! "scope walk: jump arg count" '("jump arg count")
+                  (in-fun (join-k (jmp))))
+    (check-equal! "scope walk: a join's label is not in its own rhs"
+                  '("jump to a label not in scope")
+                  (in-fun (ir:make-join k (list z) (jmp ir:void) (jmp ir:void))))
+    (check-equal! "scope walk: jump inside a thunk" '("jump to a label not in scope")
+                  (in-fun (join-k (ir:make-let w4 (ir:make-thunk (jmp ir:void)) vd))))
+    (check-equal! "scope walk: jump inside a fun" '("jump to a label not in scope")
+                  (in-fun (join-k (ir:make-let yv (ir:make-fun (list z) (jmp ir:void) #f)
+                                               vd))))
+    (check-equal! "scope walk: jump in an eval rhs" '("jump to a label not in scope")
+                  (in-fun (join-k (ir:make-eval yv (jmp ir:void) vd))))
+    (check-equal! "scope walk: jump in a let-values rhs" '("jump to a label not in scope")
+                  (in-fun (join-k (ir:make-let-values '() (jmp ir:void) vd))))
+    (check-equal! "scope walk: a join label already in scope" '("label already in scope")
+                  (in-fun (join-k (join-k (jmp ir:void)))))
+    (check-equal! "scope walk: local call arg count" '("call arg count")
+                  (in-fun (ir:make-let yv (ir:make-fun (list z) vd #f)
+                                       (ir:make-call yv '()))))
+    (check-equal! "scope walk: jump in an alt" '()
+                  (in-fun (join-k (ir:make-case (ir:make-use xv-ev)
+                                                (list (ir:make-alt core:default '()
+                                                                   (jmp ir:void)))))))
+    (check-equal! "scope walk: join params are bound" '()
+                  (in-fun (ir:make-join k (list z)
+                                        (ir:make-eval yv (ir:make-atom (ir:make-use z))
+                                                      (ir:make-atom (ir:make-use yv)))
+                                        (jmp ir:void)))))
+  ;; known_calls.
+  (let* ([f (ir:make-var (core:make-l "f" 2) core:lifted #t)]
+         [kf (ir:make-fun (list (ir:make-var (core:make-l "p" 3) core:lifted #f))
+                          (ir:make-atom ir:void)
+                          #t)]
+         [value-use '("known_calls fun used as a value")]
+         [in-let (lambda (body)
+                   (problems (ir:make-fun (list xv-ev) (ir:make-let f kf body) #f)))])
+    (check-equal! "scope walk: a known_calls fun called" '()
+                  (in-let (ir:make-call f (list ir:void))))
+    (check-equal! "scope walk: apply of a known_calls fun" value-use
+                  (in-let (ir:make-apply f (list ir:void))))
+    (check-equal! "scope walk: a known_calls fun as an arg" value-use
+                  (in-let (ir:make-call f (list (ir:make-use f)))))
+    (check-equal! "scope walk: a pap of a known_calls fun" value-use
+                  (in-let (ir:make-let yv (ir:make-pap f '())
+                                       (ir:make-atom (ir:make-use yv)))))
+    (check-equal! "scope walk: known_calls on a top" '("known_calls on a top")
+                  (problems (ir:make-fun (list xv) (ir:make-atom ir:void) #t)))))
 
 ;;; Fixtures
 
+;; join-points on its own output changes nothing.
+(define (idempotent! what m)
+  (check-equal! (string-append what ": join-points again")
+                (ir->datum (ir:module-binds m))
+                (ir->datum (ir:module-binds (join-points m)))))
+
 ;; The tops of a lowered fixture, as datums. Also checks that the
-;; module has no strings, the fixture's decls as they are, and no
-;; scope problems.
+;; module has no strings, the fixture's decls as they are, no scope
+;; problems, and that join-points is idempotent on it.
 (define (lowered path)
   (let* ([v (read-clean path)]
          [m (lower-vcore v)])
@@ -456,6 +573,7 @@
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
     (check-equal! (string-append path ": scope") '() (scope-problems v m))
+    (idempotent! path m)
     (map ir->datum (ir:module-binds m))))
 
 (define (var-l occ n rep ev) (list 'var (list 'l occ n) rep ev))
@@ -558,6 +676,14 @@
 ;;; Applications, ANF, constructors
 
 (define (fun ps body) (list 'fun ps body #f))
+;; A fun with known_calls #t (Note [Known calls] in (vhc backend
+;; join-points)).
+(define (kfun ps body) (list 'fun ps body #t))
+;; Joins: the label of the var x is its name.
+(define (join-in x ps rhs body) (list 'join (cadr x) ps rhs body))
+(define (joinrec-in jbs body) (list 'joinrec jbs body))
+(define (jbind x ps rhs) (list 'jbind (cadr x) ps rhs))
+(define (jump x . as) (list 'jump (cadr x) as))
 (define (call f . as) (list 'call f as))
 (define (apply-ir f . as) (list 'apply f as))
 (define (let-in x rhs body) (list 'let x rhs body))
@@ -567,6 +693,8 @@
 (define (pap-ir f . as) (list 'pap f as))
 (define (u x) (list 'use x))
 (define one-lit '(lit (num int 1)))
+;; The Int# literal n.
+(define (lit n) (list 'lit (list 'num 'int n)))
 
 ;; Checks that the i-th top of tops is the fun top occ of m with rhs.
 (define (check-top! tops m i occ rhs)
@@ -996,11 +1124,12 @@
   (check-top! bindings m 4 "aliasFun" (fun (list x0) (call two (u x0) (u x0))))
   (check-top! bindings m 5 "aliasPap"
               (fun (list x0) (let-in (lt "h" 2) (pap-ir two (u x0)) (use (lt "h" 2)))))
+  ;; f is only tail-called: a join.
   (check-top! bindings m 6 "letFun"
               (fun (list x0)
-                   (let-in (lt "f" 1)
-                           (fun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
-                           (call (lt "f" 1) (u x0)))))
+                   (join-in (lt "f" 1) (list (lx "y" 2))
+                            (tail-force (lx "y" 2) (lt "y" 3))
+                            (jump (lt "f" 1) (u x0)))))
   (check-top! bindings m 7 "letCon"
               (fun (list x0)
                    (let-in (lt "c" 1) (con-ir (con-name "B") (u x0)) (use (lt "c" 1)))))
@@ -1010,29 +1139,30 @@
                            (let-in (lt "c" 1)
                                    (con-ir (con-name "P") (u (lt "a" 2)) (u x0))
                                    (use (lt "c" 1))))))
+  ;; c's thunk is only forced in tail: a nullary join.
   (check-top! bindings m 9 "letStrict"
               (fun (list x0 (lx "y" 1))
-                   (let-in (lx "c" 2)
-                           (thunk (eval-in (lt "a" 3) (use x0)
-                                           (let-in (lt "r" 4)
-                                                   (con-ir (con-name "P") (u (lt "a" 3))
-                                                           (u (lx "y" 1)))
-                                                   (use (lt "r" 4)))))
-                           (tail-force (lx "c" 2) (lt "y" 5)))))
+                   (join-in (lx "c" 2) '()
+                            (eval-in (lt "a" 3) (use x0)
+                                     (let-in (lt "r" 4)
+                                             (con-ir (con-name "P") (u (lt "a" 3))
+                                                     (u (lx "y" 1)))
+                                             (use (lt "r" 4))))
+                            (jump (lx "c" 2)))))
   (check-top! bindings m 10 "letPap"
               (fun (list x0) (let-in (lt "p" 1) (pap-ir two (u x0)) (use (lt "p" 1)))))
   (check-top! bindings m 11 "letThunk"
               (fun (list x0)
-                   (let-in (lx "t" 1) (thunk (call two (u x0) (u x0)))
-                           (tail-force (lx "t" 1) (lt "y" 2)))))
+                   (join-in (lx "t" 1) '() (call two (u x0) (u x0)) (jump (lx "t" 1)))))
   (check-top! bindings m 12 "letArg"
               (fun (list x0)
                    (let-in (lx "a" 3) (thunk (tail-force x0 (lt "y" 2)))
                            (call two (u (lx "a" 3)) (u x0)))))
+  ;; f's only use is the over-applied call: known_calls #t.
   (check-top! bindings m 14 "letOver"
               (fun (list x0)
                    (let-in (lt "f" 1)
-                           (fun (list (lx "g" 2)) (tail-force (lx "g" 2) (lt "y" 4)))
+                           (kfun (list (lx "g" 2)) (tail-force (lx "g" 2) (lt "y" 4)))
                            (eval-in (ix "a" 7)
                                     (eval-in (lt "h" 6)
                                              (let-in (lt "f" 5)
@@ -1091,14 +1221,19 @@
        [f1 (lt "f" 1)]
        [g3 (lt "g" 3)]
        [h1 (lt "h" 1)])
+  ;; Only tail calls: joinrecs.
   (check-top! letrec-tops m 0 "loop"
               (fun (list x0)
-                   (rec-in (list (bind go (call-fun (lx "n" 2) go))) (call go (u x0)))))
+                   (joinrec-in (list (jbind go (list (lx "n" 2))
+                                            (jump go (u (lx "n" 2)))))
+                               (jump go (u x0)))))
   (check-top! letrec-tops m 1 "mutual"
               (fun (list x0)
-                   (rec-in (list (bind f1 (call-fun (lx "y" 2) g3))
-                                 (bind g3 (call-fun (lx "z" 4) f1)))
-                           (call f1 (u x0)))))
+                   (joinrec-in (list (jbind f1 (list (lx "y" 2))
+                                            (jump g3 (u (lx "y" 2))))
+                                     (jbind g3 (list (lx "z" 4))
+                                            (jump f1 (u (lx "z" 4)))))
+                               (jump f1 (u x0)))))
   (check-top! letrec-tops m 2 "recPap"
               (fun (list x0)
                    (rec-in (list (bind h1 (fun (list (lx "y" 2) (lx "z" 3))
@@ -1385,12 +1520,12 @@
                 (list 'top (top m "sy" #t)
                       (con-ir (list 'e "main" m "Q") (u (top m "sx" #t))))
                 (list-ref unary-tops 23))
-  ;; d is a known fun: a call.
+  ;; d is a known fun: a call, in tail, so f is a join.
   (check-top! unary-tops m 24 "kc"
               (fun (list x0)
-                   (let-in (lt "f" 1)
-                           (fun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
-                           (call (lt "f" 1) (u x0)))))
+                   (join-in (lt "f" 1) (list (lx "y" 2))
+                            (tail-force (lx "y" 2) (lt "y" 3))
+                            (jump (lt "f" 1) (u x0)))))
   ;; A dict that is no atom, applied to more args.
   (check-top! unary-tops m 25 "dl"
               (fun (list d0 (lx "xs" 1))
@@ -1514,7 +1649,6 @@
        [x0 (ix "x" 0)]
        [y1 (ix "y" 1)]
        [zv (lambda (occ n) (var-l occ n 'zero #t))]
-       [lit (lambda (n) (list 'lit (list 'num 'int n)))]
        [i-hash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
        [zero-lit (list 'atom (lit 0))]
        [g-apply (lambda (a f)
@@ -1585,26 +1719,27 @@
                         (prim-ir "+#" (list (u (ix "y" 0)) (lit 1)) 'no_effect #f)
                         (let-in (lt "x" 1) (con-ir i-hash (u (ix "a" 2)))
                                 (use (lt "x" 1))))))
-  ;; quotInt# y z and quotInt# y 0# can fail: thunks.
+  ;; quotInt# y z and quotInt# y 0# can fail: no float, the eval
+  ;; stays in the rhs (a thunk, then a nullary join: x is only
+  ;; returned).
   (check! 10 "fl2"
           (fun (list (ix "y" 0) (ix "z" 1))
-               (let-in (lx "x" 2)
-                       (thunk (eval-in (ix "a" 3)
-                                       (prim-ir "quotInt#"
-                                                (list (u (ix "y" 0)) (u (ix "z" 1)))
-                                                'can_fail #f)
-                                       (let-in (lt "r" 4) (con-ir i-hash (u (ix "a" 3)))
-                                               (use (lt "r" 4)))))
-                       (tail-force (lx "x" 2) (lt "y" 5)))))
+               (join-in (lx "x" 2) '()
+                        (eval-in (ix "a" 3)
+                                 (prim-ir "quotInt#" (list (u (ix "y" 0)) (u (ix "z" 1)))
+                                          'can_fail #f)
+                                 (let-in (lt "r" 4) (con-ir i-hash (u (ix "a" 3)))
+                                         (use (lt "r" 4))))
+                        (jump (lx "x" 2)))))
   (check! 11 "fl3"
           (fun (list (ix "y" 0))
-               (let-in (lx "x" 1)
-                       (thunk (eval-in (ix "a" 2)
-                                       (prim-ir "quotInt#" (list (u (ix "y" 0)) (lit 0))
-                                                'can_fail #f)
-                                       (let-in (lt "r" 3) (con-ir i-hash (u (ix "a" 2)))
-                                               (use (lt "r" 3)))))
-                       (tail-force (lx "x" 1) (lt "y" 4)))))
+               (join-in (lx "x" 1) '()
+                        (eval-in (ix "a" 2)
+                                 (prim-ir "quotInt#" (list (u (ix "y" 0)) (lit 0))
+                                          'can_fail #f)
+                                 (let-in (lt "r" 3) (con-ir i-hash (u (ix "a" 2)))
+                                         (use (lt "r" 3))))
+                        (jump (lx "x" 1)))))
   ;; quotInt# y 3#: GHC's div rule, a value.
   (check! 12 "fl4"
           (fun (list (ix "y" 0))
@@ -1825,21 +1960,19 @@
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
                    "tests/lower/magic.vcore" "tests/lower/tuples.vcore"
-                   "tests/lower/sums.vcore"))
+                   "tests/lower/sums.vcore" "tests/lower/joins.vcore"))
 
-;; exprs.vcore: spin's local rec is a letrec.
+;; exprs.vcore: spin's local rec is a joinrec (only tail calls).
 (let ([tops (map ir->datum
                  (ir:module-binds (lower-vcore (with-binds (list (entry-of "spin"))))))]
       [x0 (lx "x" 0)])
   (check-equal! "Exprs: spin"
                 (list (list 'top (top "Exprs" "spin" #t)
                             (fun (list x0)
-                                 (list 'letrec
-                                       (list (list 'bind (lt "go" 1)
-                                                   (fun (list (lx "z" 2))
-                                                        (call (lt "go" 1)
-                                                              (u (lx "z" 2))))))
-                                       (call (lt "go" 1) (u x0))))))
+                                 (joinrec-in
+                                  (list (jbind (lt "go" 1) (list (lx "z" 2))
+                                               (jump (lt "go" 1) (u (lx "z" 2)))))
+                                  (jump (lt "go" 1) (u x0))))))
                 tops))
 
 ;; Every reader fixture lowers, or raises an unsupported-until or an
@@ -1885,7 +2018,9 @@
   (cdr (find (lambda (x) (string=? (car x) occ)) al)))
 
 ;; Each top of v (nonrecs only) lowered with every other top stubbed:
-;; its occ and its IR top as a datum, or the message it raises.
+;; its occ and its IR top as a datum, or the message it raises. A
+;; module that lowers must pass the scope walk, and join-points is
+;; idempotent on it.
 (define (lower-each v)
   (let ([bs (cf:vcore-binds v)])
     (let loop ([rest bs] [i 0])
@@ -1894,8 +2029,13 @@
           (let* ([b (car rest)]
                  [w (cf:vcore-with-binds
                      v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
-                 [r (guard (c [(message-condition? c) (condition-message c)])
-                      (ir->datum (list-ref (ir:module-binds (lower-vcore w)) i)))])
+                 [m (guard (c [(message-condition? c) (condition-message c)])
+                      (lower-vcore w))]
+                 [r (if (string? m) m (ir->datum (list-ref (ir:module-binds m) i)))])
+            (unless (string? m)
+              (check-equal! (string-append (bind-occ b) ": scope") '()
+                            (scope-problems w m))
+              (idempotent! (bind-occ b) m))
             (cons (cons (bind-occ b) r)
                   (loop (cdr rest) (+ i 1))))))))
 
@@ -2295,15 +2435,17 @@
                        (prim-ir "quotRemInt#" (list (u x0) '(lit (num int 3))) 'can_fail)
                        (box-int (lt "r" 7) (u (ix "t" 5))))))
   ;; A let-bound lambda returning a tuple: a known call, let-values.
+  ;; The call is no tail: known_calls #t.
   (check! 26 "lb"
           (fun1 x0 (let-in (lt "f" 1)
-                           (fun1 (ix "y" 2) (vals (u (ix "y" 2)) (u (ix "y" 2))))
+                           (kfun (list (ix "y" 2)) (vals (u (ix "y" 2)) (u (ix "y" 2))))
                            (lv (list (ix "a" 4) (ix "b" 5)) (call (lt "f" 1) (u x0))
                                (box-int (lt "r" 6) (u (ix "a" 4)))))))
   ;; An under-applied unboxed worker: an eta fun, known by g's TYPE.
   (check! 27 "ue"
           (fun (list x0 y1)
-               (let-in (lt "g" 2) (fun1 (ix "eta" 6) (vals (u x0) (u (ix "eta" 6))))
+               (let-in (lt "g" 2)
+                       (kfun (list (ix "eta" 6)) (vals (u x0) (u (ix "eta" 6))))
                        (lv (list (ix "a" 4) (ix "b" 5)) (call (lt "g" 2) (u y1))
                            (box-int (lt "r" 7) (u (ix "b" 5)))))))
   ;; A strict tuple field: its lifted leaf is not forced, nor evaluated.
@@ -2505,6 +2647,214 @@
 ;; An apply's atom count is the width of the callee's param type: 3
 ;; for (# Int | ByteArray# #), the tag and two slots.
 (check-equal! "apply width of a sum" 3 (length (apply-atoms (list-ref sums-tops 22))))
+
+;;; Join points (Note [Join points] in (vhc backend join-points))
+
+;; joins.vcore: fun joins (failure branches, nested, in an eval rhs,
+;; after seq, through an alias, tuple params and results), joinrecs,
+;; nullary joins (a thunk, Int#), what stays (a call or can_fail rhs,
+;; a forced or captured thunk, a pap), and known_calls.
+(define joins-tops (lowered "tests/lower/joins.vcore"))
+(let* ([m "Joins"]
+       [check! (lambda (i occ rhs) (check-top! joins-tops m i occ rhs))]
+       [b0 (lx "b" 0)]
+       [x0 (lx "x" 0)]
+       [x1 (lx "x" 1)]
+       [inc (top m "inc" #t)]
+       [ty-con (lambda (occ . as) (list 'con (ghc-e "GHC.Internal.Types" occ) as))]
+       [b-alt (lambda (occ rhs)
+                (list 'alt (list 'acon (ghc-e "GHC.Internal.Types" occ)) '() rhs))]
+       ;; eval w = (atom b) in case w of { False -> f; True -> t }
+       [if-b (lambda (b w f t)
+               (eval-in w (use b)
+                        (case-ir (u w) (list (b-alt "False" f) (b-alt "True" t)))))]
+       [i-box (lambda (r n) (let-in r (ty-con "I#" (lit n)) (use r)))]
+       [d-alt (lambda (rhs) (list 'alt 'default '() rhs))]
+       [zero-ds (lambda (n) (var-l "ds" n 'zero #t))]
+       [c1 (lx "c" 1)]
+       [fail2 (lt "fail" 2)]
+       [f1 (lt "f" 1)]
+       [k2 (lt "k" 2)]
+       [k3 (lt "k" 3)]
+       [n1 (ix "n" 1)]
+       [plus (lambda (a b) (prim-ir "+#" (list a b) 'no_effect))])
+  ;; fail (##) in two alts: a join, jumps with void.
+  (check! 3 "shared"
+          (fun (list b0 c1)
+               (join-in fail2 (list (zero-ds 3)) (i-box (lt "r" 6) 0)
+                        (if-b b0 (lt "w" 4) (jump fail2 'void)
+                              (if-b c1 (lt "w" 5) (jump fail2 'void)
+                                    (i-box (lt "r" 7) 1))))))
+  ;; The outer fail is called from the inner fail's rhs: both are
+  ;; joins (bottom-up), the outer jump sits in the inner join's rhs.
+  (check! 4 "nested"
+          (fun (list b0 c1)
+               (join-in fail2 (list (zero-ds 3)) (i-box (lt "r" 9) 0)
+                        (if-b b0 (lt "w" 4) (jump fail2 'void)
+                              (join-in (lt "fail" 5) (list (zero-ds 6))
+                                       (if-b c1 (lt "w" 7) (jump fail2 'void)
+                                             (i-box (lt "r" 10) 1))
+                                       (if-b c1 (lt "w" 8) (jump (lt "fail" 5) 'void)
+                                             (i-box (lt "r" 11) 2)))))))
+  (check! 5 "loop"
+          (fun (list x0)
+               (joinrec-in (list (jbind (lt "go" 1) (list (lx "n" 2))
+                                        (if-b (lx "n" 2) (lt "w" 3)
+                                              (let-in (lt "a" 4) (ty-con "True")
+                                                      (jump (lt "go" 1) (u (lt "a" 4))))
+                                              (use (lt "w" 3)))))
+                           (jump (lt "go" 1) (u x0)))))
+  (check! 6 "evenOdd"
+          (fun (list x0)
+               (joinrec-in
+                (list (jbind (lt "ev" 1) (list (lx "n" 2))
+                             (if-b (lx "n" 2) (lt "w" 3)
+                                   (let-in (lt "r" 7) (ty-con "True") (use (lt "r" 7)))
+                                   (let-in (lt "a" 8) (ty-con "False")
+                                           (jump (lt "od" 4) (u (lt "a" 8))))))
+                      (jbind (lt "od" 4) (list (lx "m" 5))
+                             (if-b (lx "m" 5) (lt "w" 6)
+                                   (let-in (lt "r" 9) (ty-con "False") (use (lt "r" 9)))
+                                   (let-in (lt "a" 10) (ty-con "False")
+                                           (jump (lt "ev" 1) (u (lt "a" 10)))))))
+                (jump (lt "ev" 1) (u x0)))))
+  ;; e escapes: no joinrec. f's uses are calls: #t; e: #f.
+  (check! 7 "mixed"
+          (fun (list x0)
+               (list 'letrec
+                     (list (list 'bind f1
+                                 (kfun (list (lx "y" 2)) (call f1 (u (lx "y" 2)))))
+                           (list 'bind (lt "e" 3)
+                                 (fun (list (lx "z" 4)) (call f1 (u (lx "z" 4))))))
+                     (use (lt "e" 3)))))
+  ;; A thunk forced only in tail: a nullary join, no thunk.
+  (check! 8 "lazyRet"
+          (fun (list b0 x1)
+               (join-in (lx "y" 2) '() (call inc (u x1))
+                        (if-b b0 (lt "w" 3) (jump (lx "y" 2)) (jump (lx "y" 2))))))
+  (check! 9 "intHash"
+          (fun (list b0 n1)
+               (join-in (ix "y" 2) '() (plus (u n1) (lit 2))
+                        (if-b b0 (lt "w" 3) (jump (ix "y" 2)) (list 'atom (lit 0))))))
+  (check! 10 "intHash2"
+          (fun (list b0 n1)
+               (join-in (ix "y" 2) '()
+                        (eval-in (ix "a" 4) (plus (u n1) (lit 1))
+                                 (plus (u (ix "a" 4)) (lit 2)))
+                        (if-b b0 (lt "w" 3) (jump (ix "y" 2)) (list 'atom (lit 0))))))
+  ;; Not ok for speculation: the eval stays.
+  (check! 11 "callLet"
+          (fun (list b0 x1)
+               (eval-in (ix "y" 2) (call (top m "mk" #t) (u x1))
+                        (if-b b0 (lt "w" 3) (use (ix "y" 2)) (list 'atom (lit 0))))))
+  (check! 12 "quot3"
+          (fun (list b0 (ix "y" 1))
+               (eval-in (ix "x" 2)
+                        (prim-ir "quotInt#" (list (u (ix "y" 1)) (lit 3)) 'can_fail)
+                        (if-b b0 (lt "w" 3) (use (ix "x" 2)) (list 'atom (lit 0))))))
+  ;; Thunks that stay: forced in a scrutinee, an arg in one alt.
+  (check! 13 "scrutThunk"
+          (fun (list x0)
+               (let-in (lx "y" 1) (thunk (call inc (u x0)))
+                       (eval-in (lt "w" 2) (use (lx "y" 1))
+                                (case-ir (u (lt "w" 2))
+                                         (list (d-alt (call inc (u (lt "w" 2))))))))))
+  (check! 14 "mixedUse"
+          (fun (list b0 x1)
+               (let-in (lx "y" 2) (thunk (call inc (u x1)))
+                       (if-b b0 (lt "w" 3) (tail-force (lx "y" 2) (lt "y" 4))
+                             (call inc (u (lx "y" 2)))))))
+  ;; y is captured by z's rhs: a thunk; z is only returned: a join.
+  (check! 15 "captured"
+          (fun (list x0)
+               (let-in (lx "y" 1) (thunk (call inc (u x0)))
+                       (join-in (lx "z" 2) '() (call inc (u (lx "y" 1)))
+                                (jump (lx "z" 2))))))
+  ;; Only calls, not all in tail: known_calls #t.
+  (check! 16 "inThunk"
+          (fun (list x0)
+               (let-in f1 (kfun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
+                       (let-in (lx "a" 4) (thunk (call (lt "f" 1) (u x0)))
+                               (call inc (u (lx "a" 4)))))))
+  (check! 17 "inScrut"
+          (fun (list x0)
+               (let-in f1 (kfun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 4)))
+                       (eval-in (lt "w" 3) (call (lt "f" 1) (u x0))
+                                (case-ir (u (lt "w" 3))
+                                         (list (d-alt (call inc (u (lt "w" 3))))))))))
+  (check! 18 "overApp"
+          (fun (list x0)
+               (let-in (lt "f" 1) (kfun (list (lx "y" 2)) (use inc))
+                       (eval-in (lt "r" 3) (call (lt "f" 1) (u x0))
+                                (apply-ir (lt "r" 3) (u x0))))))
+  (check! 19 "someTail"
+          (fun (list x0)
+               (let-in f1 (kfun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 4)))
+                       (eval-in (lt "w" 3) (call (lt "f" 1) (u x0))
+                                (case-ir (u (lt "w" 3))
+                                         (list (d-alt (call f1 (u (lt "w" 3))))))))))
+  ;; Dead: no use, vacuously #t.
+  (check! 20 "dead"
+          (fun (list x0)
+               (let-in f1 (kfun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
+                       (tail-force x0 (lt "y" 4)))))
+  ;; A pap, an arg: #f.
+  (check! 21 "papRet"
+          (fun (list x0)
+               (let-in (lt "f" 1)
+                       (fun (list (lx "y" 2) (lx "z" 3))
+                            (tail-force (lx "y" 2) (lt "y" 4)))
+                       (let-in (lt "p" 5) (pap-ir (lt "f" 1) (u x0)) (use (lt "p" 5))))))
+  (check! 22 "asArg"
+          (fun (list x0)
+               (let-in f1 (fun (list (lx "y" 2)) (tail-force (lx "y" 2) (lt "y" 3)))
+                       (call (top m "ap" #t) (u (lt "f" 1)) (u x0)))))
+  ;; A join inside an eval rhs: its jumps are tails of the rhs.
+  (check! 23 "inEval"
+          (fun (list b0 x1 (lx "y" 2))
+               (eval-in (lt "w" 6)
+                        (join-in k3 (list (lx "m" 4)) (tail-force (lx "m" 4) (lt "y" 7))
+                                 (if-b b0 (lt "w" 5) (jump k3 (u x1))
+                                       (jump k3 (u (lx "y" 2)))))
+                        (case-ir (u (lt "w" 6))
+                                 (list (d-alt (call inc (u (lt "w" 6)))))))))
+  ;; seq a (k x): the call is an IR tail.
+  (check! 24 "seqJoin"
+          (fun (list (lx "a" 0) x1)
+               (join-in (lt "k" 2) (list (lx "m" 3)) (tail-force (lx "m" 3) (lt "y" 4))
+                        (eval-in (lt "a" 5) (use (lx "a" 0)) (jump (lt "k" 2) (u x1))))))
+  ;; g = k is an alias: the calls name k.
+  (check! 25 "alias"
+          (fun (list b0 x1 (lx "y" 2))
+               (join-in (lt "k" 3) (list (lx "m" 4)) (tail-force (lx "m" 4) (lt "y" 7))
+                        (if-b b0 (lt "w" 6) (jump (lt "k" 3) (u x1))
+                              (jump (lt "k" 3) (u (lx "y" 2)))))))
+  ;; A tuple param: two join params, two jump args.
+  (check! 26 "tupParam"
+          (fun (list b0 x1)
+               (join-in k2 (list (ix "t" 8) (lx "t" 9))
+                        (tail-force (lx "t" 9) (lt "y" 10))
+                        (if-b b0 (lt "w" 7) (jump k2 (lit 1) (u x1))
+                              (jump k2 (lit 2) (u x1))))))
+  (check! 27 "tupRet"
+          (fun (list b0 x1)
+               (join-in k2 (list (lx "m" 3)) (vals (lit 1) (u (lx "m" 3)))
+                        (if-b b0 (lt "w" 4) (jump k2 (u x1)) (jump k2 (u x1))))))
+  ;; k m = \n -> m, called k x: lowering's arity is 2, so a pap. No
+  ;; join and known_calls #f: a join whose rhs has more lambdas than
+  ;; its jumps' args is not found.
+  (check! 28 "lamRet"
+          (fun (list b0 x1)
+               (let-in (lt "k" 2)
+                       (fun (list (lx "m" 3) (lx "n" 4))
+                            (tail-force (lx "m" 3) (lt "y" 6)))
+                       (if-b b0 (lt "w" 5)
+                             (let-in (lt "p" 7) (pap-ir k2 (u x1)) (use (lt "p" 7)))
+                             (let-in (lt "p" 8) (pap-ir k2 (u x1)) (use (lt "p" 8)))))))
+  ;; Tops never get known_calls, exported or not.
+  (check! 29 "expF" (fun (list x0) (tail-force x0 (lt "y" 1))))
+  (check! 30 "locF" (fun (list x0) (tail-force x0 (lt "y" 1))))
+  (check-equal! "Joins: 32 tops" 32 (length joins-tops)))
 
 ;; Golden fixtures, binding by binding (lower-each).
 (let* ([reps (lower-each (read-ok "tests/core/golden/main/Reps.vcore"))]
@@ -2711,6 +3061,34 @@
                                        (case-ir (u (lt "wild" 1)) (list alt)))))
                   (lookup-occ "maybeU" decls))))
 
+;; The labels of the joins and jbinds in the datum d, in order.
+(define (join-labels d)
+  (cond
+    [(not (pair? d)) '()]
+    [(memq (car d) '(join jbind))
+     (cons (cadr d) (apply append (map join-labels (cddr d))))]
+    [else (apply append (map join-labels d))]))
+
+;; The join of label l in d, or #f.
+(define (find-join l d)
+  (cond
+    [(not (pair? d)) #f]
+    [(and (eq? (car d) 'join) (equal? (cadr d) l)) d]
+    [else (exists (lambda (x) (find-join l x)) d)]))
+
+;; Does d have a call of a local fn?
+(define (has-local-call? d)
+  (cond
+    [(not (pair? d)) #f]
+    [(and (eq? (car d) 'call) (pair? (cdr d)) (pair? (cadr d)) (eq? (car (cadr d)) 'var)
+          (eq? (car (cadr (cadr d))) 'l))
+     #t]
+    [else (exists has-local-call? d)]))
+
+;; Does d have a node with head h?
+(define (has-head? h d)
+  (and (pair? d) (or (eq? (car d) h) (exists (lambda (x) (has-head? h x)) d))))
+
 ;; Join.vcore pair: y = (# n, n #) has no IR binding; each y is values.
 (let* ([join (lower-each (read-ok "tests/core/golden/main/Join.vcore"))]
        [n2 (ix "n" 2)]
@@ -2732,14 +3110,55 @@
                                                                       (true-alt nn)))))
                                                 (true-alt nn))))))
                 (lookup-occ "pair" join))
-  ;; classify's shared failure branch: fail (##) is call fail (void).
-  (check! "Join: classify calls fail with void"
-          (has-datum? (lookup-occ "classify" join) (call (lt "fail" 2) 'void))))
+  ;; classify's shared failure branch: fail (##) is jump fail (void).
+  (check! "Join: classify jumps to fail with void"
+          (has-datum? (lookup-occ "classify" join) (jump (lt "fail" 2) 'void)))
+  ;; Both fails are joins; fail_2 is jumped to from fail_6's rhs.
+  (check-equal! "Join: classify joins" '((l "fail" 2) (l "fail" 6))
+                (join-labels (lookup-occ "classify" join)))
+  (check! "Join: classify jumps to fail_2 from fail_6's rhs"
+          (let ([j6 (find-join '(l "fail" 6) (lookup-occ "classify" join))])
+            (and j6 (has-datum? (cadddr j6) (jump (lt "fail" 2) 'void)))))
+  (check! "Join: no local call left"
+          (for-all (lambda (occ) (not (has-local-call? (lookup-occ occ join))))
+                   '("classify" "pick" "either2" "sumTo" "unlifted")))
+  (check-equal! "Join: pick joins" '((l "k" 2)) (join-labels (lookup-occ "pick" join)))
+  ;; either2's y: a nullary join, no thunk.
+  (check-equal! "Join: either2 joins" '((l "y" 3))
+                (join-labels (lookup-occ "either2" join)))
+  (check! "Join: either2 jumps to y"
+          (has-datum? (lookup-occ "either2" join) (jump (lx "y" 3))))
+  (check! "Join: either2 has no thunk"
+          (not (has-head? 'thunk (lookup-occ "either2" join))))
+  (check-equal! "Join: sumTo joinrec" '((l "go" 1))
+                (join-labels (lookup-occ "sumTo" join)))
+  (check! "Join: sumTo is a joinrec" (has-head? 'joinrec (lookup-occ "sumTo" join)))
+  (check-equal! "Join: unlifted"
+                (let* ([y3 (ix "y" 3)]
+                       [inner (eval-in (lt "wild" 5) (use (lx "c" 1))
+                                       (list 'case (u (lt "wild" 5))
+                                             (list (false-alt '(atom (lit (num int 0))))
+                                                   (true-alt (jump y3)))))])
+                  (list 'top (top "Join" "unlifted" #t)
+                        (fun (list (lx "b" 0) (lx "c" 1) n2)
+                             (join-in y3 '()
+                                      (prim-ir "+#" (list (u n2) '(lit (num int 2)))
+                                               'no_effect)
+                                      (eval-in (lt "wild" 4) (use (lx "b" 0))
+                                               (list 'case (u (lt "wild" 4))
+                                                     (list (false-alt inner)
+                                                           (true-alt (jump y3)))))))))
+                (lookup-occ "unlifted" join))
+  ;; GHC demotes 7; pair's has no IR binding, the other 6 are joins.
+  (check-equal! "Join: 6 joins" 6
+                (apply + (map (lambda (r)
+                                (if (pair? (cdr r)) (length (join-labels (cdr r))) 0))
+                              join))))
 
 (let ([case-res (lower-each (read-ok "tests/core/golden/main/Case.vcore"))]
       [ffi-use (lower-each (read-ok "tests/core/golden/main/FFIUse.vcore"))])
-  (check! "Case: nested calls fail with void"
-          (has-datum? (lookup-occ "nested" case-res) (call (lt "fail" 1) 'void)))
+  (check! "Case: nested jumps to fail with void"
+          (has-datum? (lookup-occ "nested" case-res) (jump (lt "fail" 1) 'void)))
   (check! "FFIUse: c_cbrt lowers (a let-values of the IO result)"
           (has-datum? (lookup-occ "c_cbrt" ffi-use)
                      (list (var-l "ds" 10 'zero #t) (var-l "ds" 11 'double #t)))))

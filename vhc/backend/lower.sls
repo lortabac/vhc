@@ -6,6 +6,7 @@
           (vhc std)
           (vhc match)
           (vhc backend lower-env)
+          (only (vhc backend join-points) join-points)
           (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
           (prefix (ychr ground-types core) core:)
@@ -40,6 +41,9 @@
   - Unboxed tuples and sums: Note [Unboxed tuples], Note [Unboxed
     sums].
   - lower-top: Note [Tops].
+  - Then join-points finds the join points and marks the local funs
+    whose calls are all known (Note [Join points] in (vhc backend
+    join-points)).
   |#
 
   #| Note [ANF and floats]
@@ -329,7 +333,8 @@
   #| Note [Tops]
 
   A top bndr = rhs, after peel:
-  - a lambda is a fun (known_calls #f, D192);
+  - a lambda is a fun (known_calls #f, D192; local funs: Note [Known
+    calls] in (vhc backend join-points));
   - a static con (Note [Static tops] in (vhc backend lower-env)) is a
     con, and its var is evaluated;
   - a known fun applied to fewer atoms than its arity is a pap. Its
@@ -440,12 +445,13 @@
     (let* ([env (make-lower-env v)]
            [h (cf:vcore-header v)]
            [tops (lower-binds env (cf:vcore-binds v))])
-      (ir:make-module (core:header-unit h) (core:header-module h)
-                      (core:flags-level (core:header-flags h))
-                      (core:header-exports h)
-                      (cf:vcore-decls v)
-                      tops
-                      '())))
+      (join-points
+       (ir:make-module (core:header-unit h) (core:header-module h)
+                       (core:flags-level (core:header-flags h))
+                       (core:header-exports h)
+                       (cf:vcore-decls v)
+                       tops
+                       '()))))
 
   ;; The tops of the entries bs, in order. let* keeps the effects
   ;; (fresh serials, errors) in entry order.

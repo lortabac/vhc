@@ -1,6 +1,6 @@
 % What lowering (vhc backend lower) knows about a variable in scope,
 % beyond its IR var record (spec §7.3). See (vhc backend lower-env).
-:- module(lower, [type(how/0), type(head/0), type(ubx/0)]).
+:- module(lower, [type(how/0), type(head/0), type(ubx/0), type(occ/0)]).
 :- use_module(scheme).
 :- use_module(ir, [type(atom/0)]).
 :- use_module(primops, [type(primop/0), type(pseudoop/0)]).
@@ -33,3 +33,9 @@
 % alternative, tag its alternative's number (from 1).
 :- chr_type ubx ---> utuple(arity :: int)
                    ; usum(tag :: int).
+
+% How a local is used, for the join-point pass (Note [Join points] in
+% (vhc backend join-points)). tail_call: only saturated calls in tail
+% position. known_call: only calls, some not in tail. tail_return:
+% only returned in tail. escapes: anything else.
+:- chr_type occ ---> tail_call ; known_call ; tail_return ; escapes.

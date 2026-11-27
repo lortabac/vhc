@@ -89,12 +89,22 @@
 % tell ByteArray# from other unlifted args (UnliftedFFITypes). Fine
 % for M2; to revisit before M4.
 %
+% Note [Join scope]
+% join and joinrec come from the join-point pass: Note [Join points]
+% in (vhc backend join-points) has the rules. Tail positions: the expr
+% itself; the body of let, letrec, eval and let-values; alt rhss; the
+% rhs and body of join and joinrec. A label is in scope through tail
+% positions only: not in a fun or thunk body, an eval rhs or a
+% let-values rhs. A jump has as many args as the join's params.
+%
 % Note [known_calls]
-% fun's flag of D101: every call of the function is known and
-% saturated, so codegen may drop its zero-width parameters (D53). The
-% IR keeps them. The join-point pass sets it. It is #f on every
-% top-level function (D53: top level only at -O2 whole-program,
-% later).
+% fun's flag of D101: every use of the function is a saturated call
+% (or it has none), so codegen may drop its zero-width parameters
+% (D53). The IR keeps them. It is set on local funs only, #f on every
+% top (D53: top level only at -O2 whole-program, later). A join has no
+% flag: every jump is known, so codegen may drop all of a join's
+% zero-width params. The rule: Note [Known calls] in (vhc backend
+% join-points).
 %
 % Note [No back-patch marks]
 % §7.3 Recursive data. Codegen back-patches every forward reference
