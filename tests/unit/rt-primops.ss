@@ -1,12 +1,15 @@
 ;;; Tests for the primop libraries (docs/runtime.md): the cases the
 ;;; oracle leaves out (Note [Undefined primops] in primops-int.sls,
-;;; Note [Undefined narrow primops] in primops-narrow.sls),
-;;; canonical results, the values of quotRem, and which procedures
-;;; Chez inlines. An rt- test: it runs against both variants.
+;;; Note [Undefined narrow primops] in primops-narrow.sls, Note
+;;; [Undefined float primops] in primops-float.sls), canonical
+;;; results, the values of quotRem, NaN and -0.0, the int2Float#
+;;; rounding, and which procedures Chez inlines. An rt- test: it runs
+;;; against both variants.
 (import (chezscheme) (tests harness)
         (vhc runtime exception)
         (vhc runtime primops-int)
-        (vhc runtime primops-narrow))
+        (vhc runtime primops-narrow)
+        (vhc runtime primops-float))
 
 (define int-min (- (expt 2 63)))
 (define int-max (- (expt 2 63) 1))
@@ -23,12 +26,18 @@
 (define narrow-exports
   (environment-symbols (environment '(vhc runtime primops-narrow))))
 
+(define float-exports
+  (environment-symbols (environment '(vhc runtime primops-float))))
+
 (check-equal! "primops-int: 92 exports" 92 (length int-exports))
 (check-equal! "primops-narrow: 120 exports" 120 (length narrow-exports))
+(check-equal! "primops-float: 34 exports" 34 (length float-exports))
 
-(define env (environment '(vhc runtime primops-int) '(vhc runtime primops-narrow)))
+(define env
+  (environment '(vhc runtime primops-int) '(vhc runtime primops-narrow)
+               '(vhc runtime primops-float)))
 
-(define exports (append int-exports narrow-exports))
+(define exports (append int-exports narrow-exports float-exports))
 
 (check-equal! "every export starts with prim:" '()
               (filter (lambda (x)
@@ -297,6 +306,148 @@
    (check-misc n))
  widths)
 
+;;; Double# and Float#
+
+;; The raw bits of a double, so -0.0 and 0.0 differ.
+(define (bits x)
+  (let ([b (make-bytevector 8)])
+    (bytevector-ieee-double-set! b 0 x (endianness little))
+    (bytevector-u64-ref b 0 (endianness little))))
+
+(define (same-double? x y) (= (bits x) (bits y)))
+
+;; NaN from two origins: their bits differ (FFF8... and 7FF8...).
+(define nans (list +nan.0 (fl/ 0.0 0.0)))
+
+;; NaN compares false, but /= is 1, with NaN on either side.
+(for-each
+ (lambda (name+want)
+   (let ([op (eval (car name+want) env)] [want (cdr name+want)])
+     (for-each
+      (lambda (nan)
+        (for-each
+         (lambda (x)
+           (check-equal! (format "~a NaN ~a" (car name+want) x) want (op nan x))
+           (check-equal! (format "~a ~a NaN" (car name+want) x) want (op x nan)))
+         (list nan 0.0 1.0 +inf.0 -inf.0)))
+      nans)))
+ '((prim:==^^ . 0) (prim:/=^^ . 1) (prim:<^^ . 0) (prim:<=^^ . 0) (prim:>^^ . 0)
+   (prim:>=^^ . 0) (prim:eqFloat^ . 0) (prim:neFloat^ . 1) (prim:ltFloat^ . 0)
+   (prim:leFloat^ . 0) (prim:gtFloat^ . 0) (prim:geFloat^ . 0)))
+
+;; -0.0
+(check! "negateDouble# 0.0 is -0.0" (same-double? -0.0 (prim:negateDouble^ 0.0)))
+(check! "negateDouble# -0.0 is 0.0" (same-double? 0.0 (prim:negateDouble^ -0.0)))
+(check! "negateFloat# 0.0 is -0.0" (same-double? -0.0 (prim:negateFloat^ 0.0)))
+(check! "fabsDouble# -0.0 is 0.0" (same-double? 0.0 (prim:fabsDouble^ -0.0)))
+(check! "fabsFloat# -0.0 is 0.0" (same-double? 0.0 (prim:fabsFloat^ -0.0)))
+(check! "-0.0 +## -0.0 is -0.0" (same-double? -0.0 (prim:+^^ -0.0 -0.0)))
+(check! "-0.0 plusFloat# -0.0 is -0.0" (same-double? -0.0 (prim:plusFloat^ -0.0 -0.0)))
+(check! "0.0 -## 0.0 is 0.0" (same-double? 0.0 (prim:-^^ 0.0 0.0)))
+(check! "sqrtDouble# -0.0 is -0.0" (same-double? -0.0 (prim:sqrtDouble^ -0.0)))
+(check-equal! "0.0 ==## -0.0" 1 (prim:==^^ 0.0 -0.0))
+(check-equal! "0.0 <## -0.0" 0 (prim:<^^ 0.0 -0.0))
+(check-equal! "double2Int# -0.0" 0 (prim:double2Int^ -0.0))
+(check! "int2Double# 0 is 0.0" (same-double? 0.0 (prim:int2Double^ 0)))
+(check! "1 /## -0.0 is -inf" (same-double? -inf.0 (prim:/^^ 1.0 -0.0)))
+(check! "sqrtDouble# -1.0 is NaN" (nan? (prim:sqrtDouble^ -1.0)))
+
+;; int2Float# and word2Float# round once (Note [Float#]). Naively
+;; (flsingle (inexact x)) gives 2^k for x = 2^k + 2^(k-24) + 1.
+(for-each
+ (lambda (k)
+   (let ([x (+ (expt 2 k) (expt 2 (- k 24)) 1)]
+         [want (+ (expt 2 k) (expt 2 (- k 23)))])
+     (when (< x (expt 2 63))
+       (check-equal! (format "int2Float# 2^~a+2^~a+1" k (- k 24)) want
+                     (exact (prim:int2Float^ x)))
+       (check-equal! (format "int2Float# -(2^~a+2^~a+1)" k (- k 24)) (- want)
+                     (exact (prim:int2Float^ (- x)))))
+     (check-equal! (format "word2Float# 2^~a+2^~a+1" k (- k 24)) want
+                   (exact (prim:word2Float^ x)))
+     (check! (format "naive rounding is wrong at 2^~a" k)
+             (not (= want (exact (flsingle (inexact x))))))))
+ '(54 55 60 62 63))
+
+(check-equal! "int2Float# minBound" (- (expt 2 63)) (exact (prim:int2Float^ int-min)))
+(check-equal! "int2Float# maxBound" (expt 2 63) (exact (prim:int2Float^ int-max)))
+(check-equal! "word2Float# maxBound" (expt 2 64) (exact (prim:word2Float^ word-max)))
+(check-equal! "int2Float# 2^24+1 (a tie)" (expt 2 24)
+              (exact (prim:int2Float^ (+ (expt 2 24) 1))))
+(check-equal! "int2Float# 2^60+2^36 (a tie)" (expt 2 60)
+              (exact (prim:int2Float^ (+ (expt 2 60) (expt 2 36)))))
+(check-equal! "int2Double# 2^53+1" (expt 2 53)
+              (exact (prim:int2Double^ (+ (expt 2 53) 1))))
+(check-equal! "word2Double# maxBound" (expt 2 64) (exact (prim:word2Double^ word-max)))
+
+;; double2Int# truncates; NaN, +-inf and out of range give minBound.
+(for-each
+ (lambda (name+proc)
+   (let ([f (cdr name+proc)] [name (car name+proc)])
+     (for-each
+      (lambda (x)
+        (check-equal! (format "~a ~a is minBound" name x) int-min (f x)))
+      (list +nan.0 (fl/ 0.0 0.0) +inf.0 -inf.0 9223372036854775808.0
+            -9223372036854777856.0 1e300 -1e300))
+     (check-equal! (format "~a -2^63" name) int-min (f -9223372036854775808.0))
+     (check-equal! (format "~a 2.7" name) 2 (f 2.7))
+     (check-equal! (format "~a -2.7" name) -2 (f -2.7))
+     (check-equal! (format "~a -0.5" name) 0 (f -0.5))
+     (check! (format "~a 1e18 is a fixnum" name) (fixnum? (f 1e18)))))
+ (list (cons "double2Int#" prim:double2Int^) (cons "float2Int#" prim:float2Int^)))
+
+(check-equal! "double2Int# 2^63-1024" (- (expt 2 63) 1024)
+              (prim:double2Int^ 9223372036854774784.0))
+(check-equal! "double2Int# 2^60" (expt 2 60) (prim:double2Int^ 1152921504606846976.0))
+(check-equal! "double2Int# -2^60" (- (expt 2 60))
+              (prim:double2Int^ -1152921504606846976.0))
+
+;; Float# results hold a binary32 value (or NaN).
+(define (binary32? x) (and (flonum? x) (or (nan? x) (fl= x (flsingle x)))))
+
+(define float-args
+  (map flsingle (list 0.0 -0.0 1.0 -1.0 0.1 (/ 1.0 3.0) 16777216.0 3.4028234663852886e38
+                      1.401298464324817e-45 +inf.0 -inf.0 +nan.0 3.0 7.0)))
+
+(for-each
+ (lambda (name+proc)
+   (for-each
+    (lambda (a)
+      (for-each
+       (lambda (b)
+         (check! (format "~a ~a ~a: binary32" (car name+proc) a b)
+                 (binary32? ((cdr name+proc) a b))))
+       float-args))
+    float-args))
+ (list (cons "plusFloat#" prim:plusFloat^) (cons "minusFloat#" prim:minusFloat^)
+       (cons "timesFloat#" prim:timesFloat^) (cons "divideFloat#" prim:divideFloat^)))
+
+(for-each
+ (lambda (x)
+   (check! (format "sqrtFloat# ~a: binary32" x) (binary32? (prim:sqrtFloat^ x)))
+   (check! (format "negateFloat# ~a: binary32" x) (binary32? (prim:negateFloat^ x))))
+ float-args)
+
+(for-each
+ (lambda (x)
+   (check! (format "double2Float# ~a: binary32" x) (binary32? (prim:double2Float^ x))))
+ (list 0.1 1e308 5e-324 (/ 1.0 3.0) 16777217.0 3.4028235677973366e38 +nan.0))
+
+(for-each
+ (lambda (x)
+   (check! (format "int2Float# ~a: binary32" x) (binary32? (prim:int2Float^ x))))
+ (list 0 1 -1 (+ (expt 2 24) 1) (+ (expt 2 53) 1) (+ (expt 2 60) 1) int-min int-max))
+
+(for-each
+ (lambda (x)
+   (check! (format "word2Float# ~a: binary32" x) (binary32? (prim:word2Float^ x))))
+ (list 0 1 (+ (expt 2 24) 1) (+ (expt 2 53) 1) (+ (expt 2 63) 1) word-max))
+
+(check! "0.1 plusFloat# 0.2 is not the double sum"
+        (not (fl= (prim:plusFloat^ (flsingle 0.1) (flsingle 0.2))
+                  (fl+ (flsingle 0.1) (flsingle 0.2)))))
+(check-equal! "2^24 plusFloat# 1 rounds" 16777216.0 (prim:plusFloat^ 16777216.0 1.0))
+
 ;;; Inlining (both variants): a hard check on a hot set
 
 ;; Does the s-expression x hold a symbol whose name starts with
@@ -322,7 +473,8 @@
          [code (parameterize ([optimize-level n])
                  (expand/optimize
                   `(lambda ,args
-                     (import (vhc runtime primops-int) (vhc runtime primops-narrow))
+                     (import (vhc runtime primops-int) (vhc runtime primops-narrow)
+                             (vhc runtime primops-float))
                      (,sym ,@args))))])
     (not (holds-prim? code))))
 
@@ -336,7 +488,11 @@
     prim:gtChar^ prim:geChar^ prim:eqChar^ prim:neChar^ prim:ltChar^ prim:leChar^
     prim:plusInt8^ prim:subInt8^ prim:plusWord8^ prim:subWord8^
     prim:plusInt16^ prim:subInt16^ prim:plusWord16^ prim:subWord16^
-    prim:plusInt32^ prim:subInt32^ prim:plusWord32^ prim:subWord32^))
+    prim:plusInt32^ prim:subInt32^ prim:plusWord32^ prim:subWord32^
+    prim:==^^ prim:/=^^ prim:<^^ prim:<=^^ prim:>^^ prim:>=^^
+    prim:+^^ prim:-^^ prim:*^^ prim:/^^
+    prim:eqFloat^ prim:neFloat^ prim:ltFloat^ prim:leFloat^ prim:gtFloat^ prim:geFloat^
+    prim:plusFloat^ prim:minusFloat^ prim:timesFloat^ prim:divideFloat^))
 
 (for-each
  (lambda (n)

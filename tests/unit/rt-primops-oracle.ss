@@ -10,7 +10,8 @@
         (only (tests unit-util) ghc-bin slurp-or-empty split-tabs))
 
 ;; The libraries under test. A new primop library goes here.
-(define libraries '((vhc runtime primops-int) (vhc runtime primops-narrow)))
+(define libraries
+  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)))
 
 (define dir "build/oracle")
 
@@ -25,21 +26,75 @@
                   (list->string
                    (map (lambda (c) (if (char=? c #\#) #\^ c)) (string->list occ))))))
 
-;; A token of Oracle.hs as a value. Decimal is an exact integer: Int#,
-;; Word#, Char# (the code point), IntN#, WordN#. A new token kind is a
-;; new case here and in value->token.
-(define (token->value tok)
-  (let ([n (string->number tok 10)])
-    (if (and n (exact? n) (integer? n))
-        n
-        (error 'token->value "unknown token" tok))))
+;; The flonum with the raw bits of hex: 16 digits for a double, 8
+;; for a binary32.
+(define (hex->flonum hex)
+  (let ([n (string->number hex 16)] [b (make-bytevector 8)])
+    (unless (and n (exact? n) (integer? n) (>= n 0))
+      (error 'hex->flonum "bad hex" hex))
+    (cond
+      [(= (string-length hex) 16)
+       (bytevector-u64-set! b 0 n (endianness little))
+       (bytevector-ieee-double-ref b 0 (endianness little))]
+      [(= (string-length hex) 8)
+       (bytevector-u32-set! b 0 n (endianness little))
+       (bytevector-ieee-single-ref b 0 (endianness little))]
+      [else (error 'hex->flonum "not 8 or 16 digits" hex)])))
 
-;; Our value v as a token of the kind of want, GHC's token. There is
-;; one kind for now, so want is not read yet: a new kind tests it.
+;; The raw bits of flonum x in n hex digits (16 or 8), lower case.
+(define (flonum->hex x n)
+  (let ([b (make-bytevector 8)])
+    (cond
+      [(= n 16) (bytevector-ieee-double-set! b 0 x (endianness little))]
+      [(= n 8) (bytevector-ieee-single-set! b 0 x (endianness little))]
+      [else (error 'flonum->hex "not 8 or 16 digits" n)])
+    (let ([h (string-downcase
+              (number->string
+               (if (= n 16)
+                   (bytevector-u64-ref b 0 (endianness little))
+                   (bytevector-u32-ref b 0 (endianness little)))
+               16))])
+      (string-append (make-string (- n (string-length h)) #\0) h))))
+
+;; Does tok start with prefix?
+(define (prefixed? tok prefix)
+  (and (>= (string-length tok) (string-length prefix))
+       (string=? (substring tok 0 (string-length prefix)) prefix)))
+
+;; A token of Oracle.hs as a value. Decimal is an exact integer: Int#,
+;; Word#, Char# (the code point), IntN#, WordN#. d:HEX16 is a Double#
+;; and f:HEX8 a Float#, by their raw bits. A new token kind is a new
+;; case here and in value->token.
+(define (token->value tok)
+  (cond
+    [(and (prefixed? tok "d:") (= (string-length tok) 18))
+     (hex->flonum (substring tok 2 18))]
+    [(and (prefixed? tok "f:") (= (string-length tok) 10))
+     (hex->flonum (substring tok 2 10))]
+    [else
+     (let ([n (string->number tok 10)])
+       (if (and n (exact? n) (integer? n))
+           n
+           (error 'token->value "unknown token" tok)))]))
+
+;; Our value v as a token of the kind of want, GHC's token. All NaNs
+;; are d:nan (f:nan): their bits are not promised. A Float# must hold
+;; a binary32 value.
 (define (value->token v want)
-  (if (and (integer? v) (exact? v))
-      (number->string v)
-      (format "not an exact integer: ~s" v)))
+  (cond
+    [(prefixed? want "d:")
+     (cond
+       [(not (flonum? v)) (format "not a flonum: ~s" v)]
+       [(nan? v) "d:nan"]
+       [else (string-append "d:" (flonum->hex v 16))])]
+    [(prefixed? want "f:")
+     (cond
+       [(not (flonum? v)) (format "not a flonum: ~s" v)]
+       [(nan? v) "f:nan"]
+       [(not (fl= v (flsingle v))) (format "not binary32: ~s" v)]
+       [else (string-append "f:" (flonum->hex v 8))])]
+    [(and (integer? v) (exact? v)) (number->string v)]
+    [else (format "not an exact integer: ~s" v)]))
 
 ;;; Running GHC
 
@@ -176,6 +231,23 @@
 (check! "oracle: a raise is caught" (pair? (line-mismatch "quotInt#\t7\t0\t=\t0")))
 (check! "oracle: a bad token raises"
         (guard (e [else #t]) (line-mismatch "+#\t1\td:0\t=\t1") #f))
+(check! "oracle: a right double line passes"
+        (not (line-mismatch
+              "+##\td:3ff0000000000000\td:3ff0000000000000\t=\td:4000000000000000")))
+(check! "oracle: a wrong double is caught"
+        (pair? (line-mismatch
+                "+##\td:3ff0000000000000\td:3ff0000000000000\t=\td:4000000000000001")))
+(check! "oracle: -0.0 is not 0.0"
+        (pair? (line-mismatch
+                "negateDouble#\td:0000000000000000\t=\td:0000000000000000")))
+(check! "oracle: a right float line passes"
+        (not (line-mismatch "plusFloat#\tf:3f800000\tf:3f800000\t=\tf:40000000")))
+(check-equal! "oracle: any NaN is d:nan" "d:nan" (value->token (fl/ 0.0 0.0) "d:nan"))
+(check-equal! "oracle: +nan.0 is d:nan" "d:nan" (value->token +nan.0 "d:nan"))
+(check! "oracle: a float that is not binary32 is caught"
+        (not (string=? "f:3dcccccd" (value->token 0.1 "f:3dcccccd"))))
+(check-equal! "oracle: a binary32 float" "f:3dcccccd"
+              (value->token (flsingle 0.1) "f:3dcccccd"))
 
 (define version (ghc-version))
 

@@ -5,13 +5,17 @@
 --   OCC  arg ...  =  result ...
 --
 -- Tokens: an Int#, Word#, Char# (its code point) or IntN#/WordN# is
--- decimal. A new kind of token needs a case in the .ss file too.
+-- decimal. A Double# is d:HEX16 and a Float# f:HEX8, the raw bits in
+-- lower case hex. A NaN result is d:nan or f:nan, since NaN bits are
+-- not promised (args keep their bits). A new kind of token needs a
+-- case in the .ss file too.
 --
 -- Built with -O0, and the inputs are NOINLINE, so GHC folds nothing:
 -- each result comes from the primop at run time. Inputs that GHC
 -- leaves undefined are filtered out (Note [Undefined primops] in
 -- vhc/runtime/primops-int.sls, Note [Undefined narrow primops] in
--- primops-narrow.sls); rt-primops.ss tests those.
+-- primops-narrow.sls, Note [Undefined float primops] in
+-- primops-float.sls); rt-primops.ss tests those.
 --
 -- One section per family. A new family is a new section and an entry
 -- in main.
@@ -20,8 +24,10 @@ module Main (main) where
 import Data.Char (ord)
 import Data.List (intercalate)
 import GHC.Exts
+import GHC.Float (castDoubleToWord64, castFloatToWord32)
 import GHC.Int (Int64 (..))
 import GHC.Word (Word64 (..))
+import Numeric (showHex)
 
 -- One output line.
 row :: String -> [String] -> [String] -> String
@@ -32,7 +38,8 @@ main =
   mapM_ putStrLn
     (concat
        [ intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows
-       , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows ])
+       , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows
+       , doubleRows, floatRows, convRows ])
 
 -- Inputs ---------------------------------------------------------------
 
@@ -677,3 +684,179 @@ word32Rows =
     , ww_i "neWord32#" (cW32 neWord32#) (pairs word32s)
     ]
   where shifts = [(a, k) | a <- word32s, k <- narrowCounts 32]
+
+-- Double# and Float# ---------------------------------------------------
+
+-- x as n hex digits, lower case.
+hexN :: Integral a => Int -> a -> String
+hexN n x = replicate (n - length h) '0' ++ h
+  where h = showHex (toInteger x) ""
+
+-- Args keep their bits; a NaN result is just nan (NaN bits differ by
+-- origin, Note [Undefined float primops]).
+argD :: Double -> String
+argD d = "d:" ++ hexN 16 (castDoubleToWord64 d)
+
+argF :: Float -> String
+argF f = "f:" ++ hexN 8 (castFloatToWord32 f)
+
+showD :: Double# -> String
+showD x = if isNaN (D# x) then "d:nan" else argD (D# x)
+
+showF :: Float# -> String
+showF x = if isNaN (F# x) then "f:nan" else argF (F# x)
+
+pd :: Int -> Double
+pd n = 2 ^ n
+
+pf :: Int -> Float
+pf n = 2 ^ n
+
+nan, inf :: Double
+nan = 0 / 0
+inf = 1 / 0
+
+nanF, infF :: Float
+nanF = 0 / 0
+infF = 1 / 0
+
+-- Signed zeros, ties for truncation, the edges of the Int# range,
+-- the largest and smallest doubles, infinities and NaN.
+{-# NOINLINE doubles #-}
+doubles :: [Double]
+doubles =
+  [ 0, negate 0, 1, -1, 0.5, -0.5, 1.5, -1.5, 2.5, -2.75, 1.7, -1.7, 0.1, 1 / 3
+  , pd 52 + 0.5, pd 53, pd 53 + 2, pd 60 - 128, pd 60, negate (pd 60)
+  , negate (pd 60) - 256, pd 62, pd 63 - 1024, negate (pd 63), pd 63
+  , negate (pd 63) - 2048, 1e19, 1e308, 1.7976931348623157e308, 2.2250738585072014e-308
+  , 5e-324, inf, negate inf, nan ]
+
+-- The doubles for binary ops: each pair is one line.
+{-# NOINLINE doubles2 #-}
+doubles2 :: [Double]
+doubles2 =
+  [ 0, negate 0, 1, -1, 0.5, -1.5, 0.1, 1 / 3, 3, pd 53, 1e308, 5e-324, inf
+  , negate inf, nan ]
+
+-- Doubles that round in binary32: ties (also between subnormals), the
+-- edges of its range.
+{-# NOINLINE toFloats #-}
+toFloats :: [Double]
+toFloats =
+  doubles
+    ++ [ pd 24 + 1, pd 24 + 3, 1 + 1 / pd 24, 1 + 1 / pd 24 + 1 / pd 52
+       , 3.4028235677973366e38, 3.4028235677973362e38, 3.402823669209385e38
+       , 1.401298464324817e-45, 7.006492321624085e-46, 7.006492321624087e-46
+       , 1e-46, 1.1754942e-38, 3 / pd 150, 5 / pd 150 ]
+
+{-# NOINLINE floats #-}
+floats :: [Float]
+floats =
+  [ 0, negate 0, 1, -1, 0.5, -0.5, 1.5, -1.5, 2.5, -2.75, 1.7, -1.7, 0.1, 1 / 3
+  , pf 23 + 0.5, pf 24, pf 24 + 2, pf 31, pf 60, negate (pf 60), pf 63 - pf 39
+  , negate (pf 63), pf 63, 1e10, 3.4028235e38, 1.17549435e-38, 1.4e-45, infF
+  , negate infF, nanF ]
+
+{-# NOINLINE floats2 #-}
+floats2 :: [Float]
+floats2 =
+  [ 0, negate 0, 1, -1, 0.5, -1.5, 0.1, 1 / 3, 3, pf 24, 3.4028235e38, 1.4e-45
+  , infF, negate infF, nanF ]
+
+-- double2Int# of NaN, +-inf and out of [-2^63, 2^63) is undefined.
+toIntD :: [Double]
+toIntD = filter (\d -> d >= negate (pd 63) && d < pd 63) doubles
+
+toIntF :: [Float]
+toIntF = filter (\f -> f >= negate (pf 63) && f < pf 63) floats
+
+dd_d :: String -> (Double# -> Double# -> Double#) -> [String]
+dd_d occ f =
+  [row occ [argD a, argD b] [showD (f x y)] | (a@(D# x), b@(D# y)) <- pairs doubles2]
+
+dd_i :: String -> (Double# -> Double# -> Int#) -> [String]
+dd_i occ f =
+  [row occ [argD a, argD b] [showI (f x y)] | (a@(D# x), b@(D# y)) <- pairs doubles2]
+
+d_d :: String -> (Double# -> Double#) -> [String]
+d_d occ f = [row occ [argD a] [showD (f x)] | a@(D# x) <- doubles]
+
+ff_f :: String -> (Float# -> Float# -> Float#) -> [String]
+ff_f occ f =
+  [row occ [argF a, argF b] [showF (f x y)] | (a@(F# x), b@(F# y)) <- pairs floats2]
+
+ff_i :: String -> (Float# -> Float# -> Int#) -> [String]
+ff_i occ f =
+  [row occ [argF a, argF b] [showI (f x y)] | (a@(F# x), b@(F# y)) <- pairs floats2]
+
+f_f :: String -> (Float# -> Float#) -> [String]
+f_f occ f = [row occ [argF a] [showF (f x)] | a@(F# x) <- floats]
+
+doubleRows :: [String]
+doubleRows =
+  concat
+    [ dd_i "==##" (==##)
+    , dd_i "/=##" (/=##)
+    , dd_i "<##" (<##)
+    , dd_i "<=##" (<=##)
+    , dd_i ">##" (>##)
+    , dd_i ">=##" (>=##)
+    , dd_d "+##" (+##)
+    , dd_d "-##" (-##)
+    , dd_d "*##" (*##)
+    , dd_d "/##" (/##)
+    , d_d "negateDouble#" negateDouble#
+    , d_d "fabsDouble#" fabsDouble#
+    , d_d "sqrtDouble#" sqrtDouble#
+    , [row "double2Int#" [argD a] [showI (double2Int# x)] | a@(D# x) <- toIntD]
+    , [row "double2Float#" [argD a] [showF (double2Float# x)] | a@(D# x) <- toFloats]
+    ]
+
+floatRows :: [String]
+floatRows =
+  concat
+    [ ff_i "eqFloat#" eqFloat#
+    , ff_i "neFloat#" neFloat#
+    , ff_i "ltFloat#" ltFloat#
+    , ff_i "leFloat#" leFloat#
+    , ff_i "gtFloat#" gtFloat#
+    , ff_i "geFloat#" geFloat#
+    , ff_f "plusFloat#" plusFloat#
+    , ff_f "minusFloat#" minusFloat#
+    , ff_f "timesFloat#" timesFloat#
+    , ff_f "divideFloat#" divideFloat#
+    , f_f "negateFloat#" negateFloat#
+    , f_f "fabsFloat#" fabsFloat#
+    , f_f "sqrtFloat#" sqrtFloat#
+    , [row "float2Int#" [argF a] [showI (float2Int# x)] | a@(F# x) <- toIntF]
+    , [row "float2Double#" [argF a] [showD (float2Double# x)] | a@(F# x) <- floats]
+    ]
+
+-- Conversions ----------------------------------------------------------
+
+-- Ints and words that round twice if done naively (Note [Float#] in
+-- primops-float.sls): x = 2^k + 2^(k-24) + 1 is just above a binary32
+-- tie, but its double is the tie. Plus odd values above 2^53.
+{-# NOINLINE convInts #-}
+convInts :: [Int]
+convInts =
+  ints
+    ++ [ p 24 + 1, p 24 + 3, p 53 + 3, p 55 + p 31 + 1, negate (p 55 + p 31 + 1)
+       , p 60 + p 36 + 1, negate (p 60 + p 36 + 1), p 62 + p 38 + 1, p 60 + p 36
+       , p 60 + p 37 ]
+
+{-# NOINLINE convWords #-}
+convWords :: [Word]
+convWords =
+  wordList
+    ++ [ pw 24 + 1, pw 53 + 3, pw 55 + pw 31 + 1, pw 60 + pw 36 + 1
+       , pw 63 + pw 39 + 1, pw 63 + pw 39, maxBound - pw 39 ]
+
+convRows :: [String]
+convRows =
+  concat
+    [ [row "int2Double#" [show a] [showD (int2Double# x)] | a@(I# x) <- convInts]
+    , [row "int2Float#" [show a] [showF (int2Float# x)] | a@(I# x) <- convInts]
+    , [row "word2Double#" [show a] [showD (word2Double# x)] | a@(W# x) <- convWords]
+    , [row "word2Float#" [show a] [showF (word2Float# x)] | a@(W# x) <- convWords]
+    ]

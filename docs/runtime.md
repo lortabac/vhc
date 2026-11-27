@@ -515,6 +515,63 @@ inputs, which hold 2^(N−1) and 2^N for each N. `Oracle.hs` runs each
 op through `intToIntN#`/`intNToInt#` (or the word ones), so it reuses
 the `Int#` and `Word#` helpers.
 
+## (vhc runtime primops-float)
+
+`vhc/runtime/primops-float.sls` holds the `Double#` and `Float#`
+primops and the conversions from `Int#` and `Word#`: 15 for
+`Double#`, 15 for `Float#` and 4 conversions, 34 in all. Names, the
+contract and the tests are as for primops-int above. It imports only
+`(chezscheme)`, and the source is the same in both variants.
+
+| Type | Value |
+|---|---|
+| `Double#` | a flonum |
+| `Float#` | a flonum that holds a binary32 value: `(fl= x (flsingle x))`, or NaN |
+
+- Comparisons are `fl=`, `fl<`, … and give 0 or 1. NaN compares
+  false, but `/=##` and `neFloat#` give 1, as in IEEE and GHC.
+- `negateDouble#` is `(fl- x)`, so it keeps −0.0. `fabsDouble#` is
+  `flabs`.
+- A `Float#` op is the `Double#` op, then `flsingle`. For + − × ÷ and
+  sqrt that is exact: 53 ≥ 2·24 + 2, so rounding twice does no harm.
+  negate, fabs and the comparisons need no `flsingle`, so they are
+  aliases of the `Double#` ones. `float2Double#` is the identity,
+  `double2Float#` is `flsingle`.
+- `int2Double#` and `word2Double#` are `fixnum->flonum` or `inexact`.
+  Both round right.
+- `int2Float#` and `word2Float#` can't be `(flsingle (inexact x))`:
+  that rounds twice. 2^60+2^36+1 would give 2^60, but GHC gives
+  2^60+2^37. Up to 2^53 the double is exact, so one `flsingle` is
+  fine. Above, x is cut to 53 bits by hand with a sticky bit, then
+  `flsingle` rounds once (Note [Float#]).
+- `double2Int#` and `float2Int#` truncate: `flonum->fixnum` below
+  2^60, else `exact` (the value is already an integer).
+
+Undefined cases (Note [Undefined float primops]):
+
+| Case | GHC | Ours |
+|---|---|---|
+| `double2Int#`/`float2Int#` of NaN, ±inf, or out of [−2^63, 2^63) | undefined; x86_64 `cvttsd2si` gives `minBound` | `minBound` (aarch64 would saturate) |
+| NaN sign and payload | not promised | not promised: `(fl/ 0.0 0.0)` is `FFF8…`, `+nan.0` is `7FF8…` |
+
+Inlining: the hot set of `rt-primops.ss` also has the six comparisons
+of each type, `+## -## *## /##` and `plus/minus/times/divideFloat#`.
+`double2Int#`, `float2Int#`, `int2Float#` and `word2Float#` stay
+calls.
+
+Oracle tokens: a `Double#` is `d:` and 16 hex digits, a `Float#` `f:`
+and 8, the raw bits (`castDoubleToWord64`, `castFloatToWord32`). A
+NaN result is `d:nan` or `f:nan`, so all NaNs are equal; args keep
+their bits. A `Float#` result must also be binary32, or it is a
+mismatch. Inputs: ±0, ties for truncation, the edges of the `Int#`
+range as doubles, the largest and smallest values, ±inf, NaN, pairs
+of a subset for binary ops, doubles that round in binary32, and
+ints and words of the form 2^k+2^(k−24)+1 for the conversions.
+`double2Int#` gets only inputs in [−2^63, 2^63).
+
+Left for M3: transcendentals and `**##`/`powerFloat#`, `decode*`,
+`cast*`, `min`/`max` (−0.0 and NaN rules to check), the fma ops.
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from

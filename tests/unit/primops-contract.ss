@@ -12,7 +12,8 @@
         (prefix (ychr ground-types primops) p:))
 
 ;; The libraries under test. A new primop library goes here.
-(define libraries '((vhc runtime primops-int) (vhc runtime primops-narrow)))
+(define libraries
+  '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)))
 
 (define env (apply environment libraries))
 
@@ -35,8 +36,8 @@
          [op (and occ (lookup-primop occ))])
     (or op (error 'entry "not a primop" sym))))
 
-;; A sample argument of the rep of prep p: 1 for the integer reps.
-;; A new rep needs a case here.
+;; A sample argument of the rep of prep p: 1 for the integer reps,
+;; 1.0 for Double# and Float#. A new rep needs a case here.
 (define (sample-arg p)
   (match p
     [(p:mono r)
@@ -45,6 +46,7 @@
             (core:int64? r) (core:word? r) (core:word8? r) (core:word16? r)
             (core:word32? r) (core:word64? r))
         1]
+       [(or (core:double? r) (core:float? r)) 1.0]
        [else (error 'sample-arg "no sample for rep" r)])]
     [else (error 'sample-arg "not a mono rep" p)]))
 
@@ -123,11 +125,25 @@
 
 (check-equal! "120 IntN# and WordN# primops" 120 (length sized-occs))
 
+(define double-occs
+  '("==##" "/=##" "<##" "<=##" ">##" ">=##" "+##" "-##" "*##" "/##"
+    "negateDouble#" "fabsDouble#" "sqrtDouble#" "double2Int#" "double2Float#"))
+
+(define float-occs
+  '("eqFloat#" "neFloat#" "ltFloat#" "leFloat#" "gtFloat#" "geFloat#"
+    "plusFloat#" "minusFloat#" "timesFloat#" "divideFloat#" "negateFloat#"
+    "fabsFloat#" "sqrtFloat#" "float2Int#" "float2Double#"))
+
+(define conversion-occs '("int2Double#" "int2Float#" "word2Double#" "word2Float#"))
+
+(check-equal! "34 float primops" 34
+              (length (append double-occs float-occs conversion-occs)))
+
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
-          sized-occs))
+          sized-occs double-occs float-occs conversion-occs))
 
-(check-equal! "212 expected primops" 212 (length expected))
+(check-equal! "246 expected primops" 246 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings
