@@ -1,8 +1,9 @@
 % What lowering (vhc backend lower) knows about a variable in scope,
 % beyond its IR var record (spec §7.3). See (vhc backend lower-env).
-:- module(lower, [type(how/0)]).
+:- module(lower, [type(how/0), type(head/0)]).
 :- use_module(scheme).
 :- use_module(ir, [type(atom/0)]).
+:- use_module(primops, [type(primop/0), type(pseudoop/0)]).
 
 % How a variable is bound. unknown: a lambda, case, alt, eval or thunk
 % binder, an imported id, a CAF. known_fun: a let, letrec or
@@ -13,3 +14,11 @@
 :- chr_type how ---> unknown
                    ; known_fun(arity :: int)
                    ; alias(atom :: atom).
+
+% A head that lowering builds itself, not a call (lookup-prim-head in
+% (vhc backend lower-env)). primop: a table primop (tagToEnum# and
+% dataToTag*# too). pseudo: a GHC.Internal.Prim id with a pseudoop
+% entry (seq, realWorld#, …). unsafe_coerce: unsafeCoerce#.
+:- chr_type head ---> primop(op :: primop)
+                    ; pseudo(op :: pseudoop)
+                    ; unsafe_coerce.

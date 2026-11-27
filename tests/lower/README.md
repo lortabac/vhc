@@ -68,3 +68,13 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   lazy (case binder and field are aliases, or a thunk; a default
   beside it goes; a default-only case forces); x = C:K @T A is con A,
   and is a value in a strict field.
+- prims.vcore: table primops: +# in tail, two unlifted args in ANF
+  order, an unlifted arg to an unknown callee, a prim scrutinee, a
+  bare negateInt# (eta fun), a partial maskAsyncExceptions# (a zero
+  eta param), an over-applied raise#, newMutVar# (a lazy arg, a
+  State# token, a tuple result in tail), writeMutVar# (zero result by
+  eval), the ok-for-spec floats (I# (y +# 1#) and I# (quotInt# y 3#)
+  are values, quotInt# y z and y 0# thunks), x = K negateInt# and
+  f = negateInt# (CAFs), tagToEnum# @Bool (tail, partial), dataToTag
+  at Int and Double (box: 0), Bool, a 3-con type, Large, partial, and
+  on an evaluated arg.

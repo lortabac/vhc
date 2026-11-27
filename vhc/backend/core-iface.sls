@@ -34,7 +34,9 @@
     - static_con C: (var C) or (app (var C) args), C a constructor
       of an own decl or of an extdecl, saturated (as many value args
       as REPARGs), each value arg an atom (var, lit, coarg, or a cast
-      of one) but not a con, nor a string, label or bignat literal:
+      of one) but not a con or another var that is no IR atom
+      (no-atom-var? in (vhc backend rep): a primop, …), nor a string,
+      label or bignat literal:
       in the IR these are no atoms, lowering binds them, and a top
       has no place for that (Note [Static tops] in (vhc backend
       lower-env)). An arg in a strict field must also
@@ -70,7 +72,7 @@
            [unit (core:header-unit h)]
            [mname (core:header-module h)]
            [env (make-env (con-table v) (make-eq-hashtable) (make-eq-hashtable)
-                          (make-eq-hashtable) (make-eq-hashtable))]
+                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable))]
            [exported (exported-occs h)]
            [tycons (fold-right (lambda (d acc)
                                  (let ([t (decl->tycon d)])
@@ -79,7 +81,9 @@
                                (cf:vcore-decls v))])
       (for-each (lambda (x)
                   (hashtable-set! (env-reps env) (top-symbol (core:extid-name x))
-                                  (core:extid-rep x)))
+                                  (core:extid-rep x))
+                  (hashtable-set! (env-idkinds env) (top-symbol (core:extid-name x))
+                                  (core:extid-kind x)))
                 (cf:vcore-extids v))
       (let ([tops (fold-right (lambda (b acc) (append (bind-tops unit mname b) acc))
                               '()
@@ -104,9 +108,9 @@
   ;; (con-table). reps: the rep of each own binder and extid, by
   ;; symbol. tops: the own binders, by symbol. kinds: the kinds found
   ;; so far. busy: the binders whose kind is being found (a set), so a
-  ;; cycle stops.
+  ;; cycle stops. idkinds: the kind of each extid, by symbol.
   (define-record-type env
-    (fields known reps tops kinds busy)
+    (fields known reps tops kinds busy idkinds)
     (sealed #t))
 
   ;; An own top-level binder: its name (an e name), occ, rep and rhs.
@@ -254,7 +258,7 @@
       [(not (= (length vals) (length (core:con-repargs (fst c))))) iface:caf]
       [(not (for-all atom-arg? vals)) iface:caf]
       [(iface:erased? (snd c)) (expr-kind env (car vals))]
-      [(exists (lambda (a) (con-arg? env a)) vals) iface:caf]
+      [(exists (lambda (a) (no-atom-arg? env a)) vals) iface:caf]
       [(not (strict-args-ok? env vals (core:con-repargs (fst c)))) iface:caf]
       [else (iface:make-static_con name)]))
 
@@ -320,12 +324,20 @@
       [(core:nulladdr) #t]
       [(core:label _ _) #f]))
 
-  ;; Is the atom e a con, or a cast of one? Such an arg makes a caf
-  ;; (Note [Provisional interface]).
-  (define (con-arg? env e)
+  ;; The kind of the extid name, or none.
+  (define (extid-kind env name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup (env-idkinds env) (top-symbol name))]
+      [(core:l _ _) none]))
+
+  ;; Is the atom e a var that is no IR atom (a con, a primop, …: the
+  ;; shared rule no-atom-var?), or a cast of one? Such an arg makes a
+  ;; caf (Note [Provisional interface]).
+  (define (no-atom-arg? env e)
     (match e
-      [(core:var name) (some? (lookup-con (env-known env) name))]
-      [(core:cast inner _) (con-arg? env inner)]
+      [(core:var name)
+       (no-atom-var? name (some? (lookup-con (env-known env) name)) (extid-kind env name))]
+      [(core:cast inner _) (no-atom-arg? env inner)]
       [else #f]))
 
   ;;; Constructors

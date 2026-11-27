@@ -8,11 +8,12 @@
     make-lower-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
+    lookup-prim-head tycon-decl no-atom-name?
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
     ;; Reps from Core types
-    type-of type-reps type-rep
+    type-of inst-reps type-rep
     ;; Core helpers
     peel value-bndr? bndr-name max-bndr-serial
     ;; Constructors and own tops
@@ -23,7 +24,8 @@
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) box-con? ex-co-count)
+          (only (vhc backend rep) box-con? ex-co-count no-atom-var?)
+          (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
@@ -47,7 +49,7 @@
 
   Erased Core has no rep on an arg, only on binders. When the callee
   is not a known fun, the reps of its params come from its TYPE: a
-  local id's, an own top's or an extid's. type-reps walks the spine
+  local id's, an own top's or an extid's. inst-reps walks the spine
   (foralls, arrows) and type-rep takes the rep of each param type
   from its kind (TYPE or CONSTRAINT of a RuntimeRep, as kind-rep in
   (vhc core lint)):
@@ -57,9 +59,28 @@
   - a tcon has its decl's kind (tycons, by name);
   - a tv has its binder's kind: a forall on the way, or a type lam
     around the code (bind-tyvars!);
-  - a tapp has the result of its fn's kind.
-  No substitution: a rep that depends on a type arg (a levity var, a
-  type family of kind TYPE r, an unboxed tuple) is none, unknown.
+  - a tapp has the result of its fn's kind. A tcon with fewer args
+    than TCBs has an arrow kind: one arrow per missing anon TCB, over
+    the decl's kind (Maybe is Type -> Type). A missing named TCB gives
+    none: the kind may depend on it.
+
+  Substitution: the app's type args instantiate the TYPE's foralls,
+  and a tcon's args its TCB binders. So raise# @l @IntRep @a @Int#
+  has an int result, and Tuple2# of (TupleRep '[]) and BoxedRep
+  Lifted is (tuple zero lifted). No type is rewritten. A scope is a
+  list of entries (tv-entry), innermost first: a binder, maybe with the
+  type it stands for and the scope that type was written in. A tv is
+  looked up there, and its type read in its own scope. Extid TYPEs
+  reuse small serials, so rewriting could capture a type var of the
+  code; lookup can't. '() is the code's scope: there a tv is a type
+  lam binder (env-tyvars).
+
+  con-rep does not use it: it reads the decl's kind alone, so a con
+  of a levity-polymorphic data type stays unsupported in M2.
+
+  TupleRep of a list is a tuple, '[] is zero (spec §6.1). Still none:
+  SumRep (T04), a type family of kind TYPE r, a type var of no known
+  kind.
   |#
 
   #| Note [Fresh names]
@@ -87,14 +108,16 @@
   ;; binders in scope, by serial (Note [Reps from types]). dictsels:
   ;; the class of each own class-op selector, by symbol (its dictsel
   ;; mark). classes: the UNARY flag of each class decl, by symbol.
+  ;; decls: the decl of each tycon, by symbol.
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
-            (mutable scope) (mutable serial) (mutable tyvars) dictsels classes)
+            (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
+            decls)
     (sealed #t))
 
-  ;; A tycon: how many binders it has, and its kind after them.
+  ;; A tycon: its TCBs, and its kind after them.
   (define-record-type tycon
-    (fields arity kind)
+    (fields tcbs kind)
     (sealed #t))
 
   ;; A constructor: the con and its decl.
@@ -126,7 +149,8 @@
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
-                          (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable))])
+                          (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
+                          (make-eq-hashtable))])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
@@ -146,12 +170,13 @@
       [else (void)])
     (let ([t (decl-tycon d)])
       (when t
-        (hashtable-set! (env-tycons env) (top-symbol (fst t)) (snd t)))))
+        (hashtable-set! (env-tycons env) (top-symbol (fst t)) (snd t))
+        (hashtable-set! (env-decls env) (top-symbol (fst t)) d))))
 
   ;; The name and tycon of a decl that has a kind.
   (define (decl-tycon d)
     (let ([mk (lambda (name tcbs kind)
-                (some (pair name (make-tycon (length tcbs) kind))))])
+                (some (pair name (make-tycon tcbs kind))))])
       (match d
         [(core:data name tcbs kind _) (mk name tcbs kind)]
         [(core:newtype name tcbs kind _ _) (mk name tcbs kind)]
@@ -185,13 +210,19 @@
   ;; or unlifted for an UnliftedDatatypes type), none when unknown.
   (define (con-rep cr)
     (match (conref-decl cr)
-      [(core:data _ _ kind _) (kind-rep kind)]
-      [(core:newtype _ _ kind _ _) (kind-rep kind)]
-      [(core:class _ _ kind _ _ _) (kind-rep kind)]
+      [(core:data _ _ kind _) (kind-rep '() kind)]
+      [(core:newtype _ _ kind _ _) (kind-rep '() kind)]
+      [(core:class _ _ kind _ _ _) (kind-rep '() kind)]
       [(core:prim _ _ _) none]
       [(core:family _ _ _) none]
       [(core:abstract _ _ _) none]
       [(core:axiom _ _ _ _) none]))
+
+  ;; The decl of the tycon name, or none.
+  (define (tycon-decl env name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup (env-decls env) (top-symbol name))]
+      [(core:l _ _) none]))
 
   ;; The constructor whose worker is name, or none.
   (define (lookup-con env name)
@@ -231,6 +262,37 @@
     (match x
       [(core:dictsel name cls _)
        (hashtable-set! (env-dictsels env) (top-symbol name) cls)]))
+
+  ;; The lower:head of name, or none. A head is what lowering builds
+  ;; itself instead of a call:
+  ;; - an extid of kind primop: its table entry. One with no entry is
+  ;;   a SIMD op, unsupported in M2 (D162);
+  ;; - another id of ghc-internal's GHC.Internal.Prim: its pseudoop
+  ;;   entry. One with none is a bug (leftSection, rightSection: GHC
+  ;;   inlines them);
+  ;; - unsafeCoerce#.
+  (define (lookup-prim-head env name)
+    (let ([x (lookup-ext env name)])
+      (match name
+        [(core:e u m occ)
+         (cond
+           [(and x (core:primop? (extinfo-kind x)))
+            (let ([op (lookup-primop occ)])
+              (if op
+                  (some (lower:make-primop op))
+                  (error 'lower (string-append "unsupported in M2: vector primop " occ)
+                         name)))]
+           [(not (string=? u "ghc-internal")) none]
+           [(string=? m "GHC.Internal.Prim")
+            (let ([op (lookup-pseudoop occ)])
+              (if op
+                  (some (lower:make-pseudo op))
+                  (error 'lookup-prim-head "GHC.Internal.Prim id with no pseudoop"
+                         name)))]
+           [(and (string=? m "GHC.Internal.Unsafe.Coerce") (string=? occ "unsafeCoerce#"))
+            (some lower:unsafe_coerce)]
+           [else none])]
+        [(core:l _ _) none])))
 
   ;; The class of the own class-op selector name (its dictsel mark), or
   ;; none for any other name.
@@ -346,15 +408,17 @@
   - C is a con. An erased one (newtype, unary class) has one arg, a
     var or a cast of one, and the top is what that var is: a static
     con of no args, as in core-iface's con-kind. So x = N A is con A.
-  - else as many value args as REPARGs, each an atom: a var that is no
-    worker, a literal that is an IR atom, a coarg, a cast of one;
+  - else as many value args as REPARGs, each an atom: a var that is
+    an IR atom (not no-atom-var? of (vhc backend rep): no worker,
+    primop, …), a literal that is an IR atom, a coarg, a cast of one;
   - an atom in a strict field is a value: a literal, a coarg, a
     non-lifted var, an own fun or static top. A top on a strict cycle
     (itself included) is not static.
-  A nullary con is no atom in the IR (no use names a worker), so as
-  an arg it needs a binding, and a top has no place for one. So a con
-  with a con arg is a thunk, and core-iface says caf too. T06 may
-  hoist such args to tops of their own.
+  A nullary con is no atom in the IR (no use names a worker), nor is
+  a primop (an eta fun), so as an arg it needs a binding, and a top
+  has no place for one. So a con with such an arg is a thunk, and
+  core-iface says caf too. T06 may hoist such args to tops of their
+  own.
   |#
 
   ;; Finding the static tops: the rhss by symbol, the answers so far,
@@ -442,7 +506,7 @@
 
   (define (static-atom? env e)
     (match e
-      [(core:var name) (not (worker-name? env name))]
+      [(core:var name) (not (no-atom-name? env name))]
       [(core:lit l) (ir-lit? l)]
       [(core:coarg _) #t]
       [(core:cast inner _) (static-atom? env inner)]
@@ -474,12 +538,11 @@
            [else #f]))]
       [else #f]))
 
-  ;; Is name a worker: of a con in the tables, or an extid of kind
-  ;; worker?
-  (define (worker-name? env name)
+  ;; Is a use of name no IR atom (no-atom-var? in (vhc backend rep):
+  ;; a worker, a primop, …)?
+  (define (no-atom-name? env name)
     (let ([x (lookup-ext env name)])
-      (or (some? (lookup-con env name))
-          (and x (core:worker? (extinfo-kind x))))))
+      (no-atom-var? name (some? (lookup-con env name)) (and x (some (extinfo-kind x))))))
 
   ;; Is l a literal the IR has as an atom (not a string, a label or a
   ;; bignat)?
@@ -666,46 +729,158 @@
       [(core:l _ serial) serial]
       [(core:e _ _ _) -1]))
 
-  ;; The reps of the first n value params of a callee of TYPE ty, then
-  ;; the rep of what is left: n+1 opt reps, none where unknown.
-  (define (type-reps env ty n)
-    (let loop ([ty ty] [tvs '()] [n n])
-      (cond
-        [(= n 0) (list (type-rep env tvs ty))]
+  ;; A type var in scope while reps are read off a type (Note [Reps
+  ;; from types]). bndr: its tybndr. inst: the type it stands for, or
+  ;; none. scope: the entries inst was written in. '() is the scope of
+  ;; the code: there the type lam binders (env-tyvars) are looked at.
+  (define-record-type tv-entry
+    (fields bndr inst scope)
+    (sealed #t))
+
+  ;; The reps of the first n value params of a callee of TYPE ty
+  ;; applied to args (Core args, type args kept, in order), then the
+  ;; rep of what is left: n+1 opt reps, none where unknown. A type arg
+  ;; instantiates the forall it meets. Past the args, foralls stay
+  ;; uninstantiated.
+  (define (inst-reps env ty args n)
+    (let loop ([ty ty] [scope '()] [args args] [n n])
+      (match ty
+        [(core:forall b _ body)
+         (match b
+           [(core:tybndr _ _)
+            (match args
+              [(cons (core:tyarg t) rest)
+               (loop body (cons (make-tv-entry b (some t) '()) scope) rest n)]
+              [else (loop body (cons (make-tv-entry b none '()) scope) args n)])]
+           [(core:cobndr _ _)
+            (if (= n 0)
+                (list (some core:lifted))
+                (cons (some core:zero) (loop body scope (drop-arg args) (- n 1))))]
+           [(core:id name _ _ _) (error 'inst-reps "id in a forall" name)])]
+        [(core:arrow _ _ arg res)
+         (if (= n 0)
+             (list (some core:lifted))
+             (cons (type-rep env scope arg) (loop res scope (drop-arg args) (- n 1))))]
+        [(core:tv name)
+         (let ([i (tv-inst scope name)])
+           (cond
+             [i (loop (fst i) (snd i) args n)]
+             [(= n 0) (list (type-rep env scope ty))]
+             [else (make-list (+ n 1) none)]))]
+        ;; Else the spine ends (a tcon, …): the rest is unknown.
         [else
-         (match ty
-           [(core:forall b _ body)
-            (match b
-              [(core:tybndr _ _) (loop body (cons b tvs) n)]
-              [(core:cobndr _ _) (cons (some core:zero) (loop body tvs (- n 1)))]
-              [(core:id name _ _ _) (error 'type-reps "id in a forall" name)])]
-           [(core:arrow _ _ arg res) (cons (type-rep env tvs arg) (loop res tvs (- n 1)))]
-           ;; Else the spine ends (a tv, a tcon, …): the rest is unknown.
-           [else (make-list (+ n 1) none)])])))
+         (if (= n 0)
+             (list (type-rep env scope ty))
+             (make-list (+ n 1) none))])))
 
-  ;; The rep of a value of type ty, or none. tvs: the forall binders
-  ;; around ty.
-  (define (type-rep env tvs ty)
-    (match ty
-      [(core:arrow _ _ _ _) (some core:lifted)]
-      [(core:forall b _ body)
-       (match b
-         [(core:tybndr _ _) (type-rep env (cons b tvs) body)]
-         [(core:cobndr _ _) (some core:lifted)]
-         [(core:id name _ _ _) (error 'type-rep "id in a forall" name)])]
-      [else (let ([k (kind-of env tvs ty)]) (and k (kind-rep k)))]))
+  ;; args without their first value arg (and the type args before it).
+  (define (drop-arg args)
+    (match args
+      [() '()]
+      [(cons (core:tyarg _) rest) (drop-arg rest)]
+      [(cons _ rest) rest]))
 
-  ;; The kind of ty, for a tv, tcon or tapp. Else none.
-  (define (kind-of env tvs ty)
+  ;; The type the type var name stands for in scope, and the scope it
+  ;; was written in. none when name is not instantiated there.
+  (define (tv-inst scope name)
+    (let ([at (find-tv scope name)])
+      (if at
+          (let ([i (tv-entry-inst (car at))])
+            (if i (some (pair i (tv-entry-scope (car at)))) none))
+          none)))
+
+  ;; scope from the entry of the type var name on: it, then the
+  ;; entries outside it. none when name has no entry.
+  (define (find-tv scope name)
+    (cond
+      [(null? scope) none]
+      [(same-name? (bndr-name (tv-entry-bndr (car scope))) name) (some scope)]
+      [else (find-tv (cdr scope) name)]))
+
+  ;; ty and its scope, through the instances of type vars.
+  (define (resolve scope ty)
     (match ty
-      [(core:tv name) (tyvar-kind env tvs name)]
-      [(core:tapp fn _) (let ([k (kind-of env tvs fn)]) (and k (kind-result k)))]
-      [(core:tcon name args)
-       (let ([t (hashtable-lookup (env-tycons env) (top-symbol name))]
-             [n (length args)])
-         (and t (<= (tycon-arity t) n)
-              (kind-apply (tycon-kind t) (- n (tycon-arity t)))))]
-      [else none]))
+      [(core:tv name)
+       (let ([i (tv-inst scope name)])
+         (if i (resolve (snd i) (fst i)) (pair ty scope)))]
+      [else (pair ty scope)]))
+
+  ;; The rep of a value of type ty, written in scope, or none.
+  (define (type-rep env scope ty)
+    (let* ([r (resolve scope ty)]
+           [t (fst r)]
+           [s (snd r)])
+      (match t
+        [(core:arrow _ _ _ _) (some core:lifted)]
+        [(core:forall b _ body)
+         (match b
+           [(core:tybndr _ _) (type-rep env (cons (make-tv-entry b none '()) s) body)]
+           [(core:cobndr _ _) (some core:lifted)]
+           [(core:id name _ _ _) (error 'type-rep "id in a forall" name)])]
+        [else (let ([k (kind-of env s t)]) (and k (kind-rep (snd k) (fst k))))])))
+
+  ;; The kind of ty (a tv, tcon or tapp) and the scope it is written
+  ;; in. Else none.
+  (define (kind-of env scope ty)
+    (let* ([r (resolve scope ty)]
+           [t (fst r)]
+           [s (snd r)])
+      (match t
+        [(core:tv name) (tyvar-kind env s name)]
+        [(core:tapp fn _)
+         (let ([k (kind-of env s fn)])
+           (and k
+                (let ([res (kind-result (fst k))])
+                  (and res (some (pair res (snd k)))))))]
+        [(core:tcon name args)
+         (let ([tc (hashtable-lookup (env-tycons env) (top-symbol name))])
+           (and tc (tcon-kind tc args s)))]
+        [else none])))
+
+  ;; The kind of the tycon tc applied to args (written in scope), and
+  ;; its scope: the TCBs bound to the args. Fewer args than TCBs: an
+  ;; arrow per missing TCB over the decl's kind, the missing ones
+  ;; uninstantiated. A missing named TCB gives none (Note [Reps from
+  ;; types]).
+  (define (tcon-kind tc args scope)
+    (let* ([tcbs (tycon-tcbs tc)]
+           [n (length tcbs)]
+           [k (length args)])
+      (cond
+        [(<= n k)
+         (let ([kd (kind-apply (tycon-kind tc) (- k n))])
+           (and kd (some (pair kd (tcb-scope (map core:tcb-bndr tcbs) args scope)))))]
+        [else
+         (let* ([missing (list-tail tcbs k)]
+                [given (tcb-scope (map core:tcb-bndr (list-head tcbs k)) args scope)])
+           (if (for-all (lambda (t) (core:anon? (core:tcb-vis t))) missing)
+               (some (pair (fold-right missing-arrow (tycon-kind tc) missing)
+                           (fold-left missing-entry given missing)))
+               none))])))
+
+  ;; The kind k behind an arrow from the kind of the TCB t.
+  (define (missing-arrow t k)
+    (core:make-arrow core:tt core:many (tcb-kind t) k))
+
+  ;; scope with the TCB t's binder in it, not instantiated.
+  (define (missing-entry scope t)
+    (cons (make-tv-entry (core:tcb-bndr t) none '()) scope))
+
+  ;; The kind of the binder of the TCB t.
+  (define (tcb-kind t)
+    (match (core:tcb-bndr t)
+      [(core:tybndr _ kind) kind]
+      [(core:id name _ _ _) (error 'tcb-kind "id in a TCB" name)]
+      [(core:cobndr name _) (error 'tcb-kind "cobndr in a TCB" name)]))
+
+  ;; The entries of the TCB binders bs bound to the first args, which
+  ;; are written in scope. Innermost (the last binder) first.
+  (define (tcb-scope bs args scope)
+    (let loop ([bs bs] [args args] [acc '()])
+      (if (null? bs)
+          acc
+          (loop (cdr bs) (cdr args)
+                (cons (make-tv-entry (car bs) (some (car args)) scope) acc)))))
 
   ;; The kind k after n more args.
   (define (kind-apply k n)
@@ -719,19 +894,21 @@
       [(core:arrow _ _ _ res) (some res)]
       [else none]))
 
-  ;; The kind of the type var name: a binder in tvs, or a type lam
-  ;; binder in scope.
-  (define (tyvar-kind env tvs name)
-    (let ([b (or (find (lambda (b) (same-name? (bndr-name b) name)) tvs)
-                 (hashtable-lookup (env-tyvars env) (name-serial name)))])
-      (cond
-        [(not b) none]
-        [(not (same-name? (bndr-name b) name)) none]
-        [else
-         (match b
-           [(core:tybndr _ kind) (some kind)]
-           [(core:id _ _ _ _) none]
-           [(core:cobndr _ _) none])])))
+  ;; The kind of the type var name and its scope: an uninstantiated
+  ;; entry of scope, or a type lam binder in scope (env-tyvars).
+  (define (tyvar-kind env scope name)
+    (let ([at (find-tv scope name)])
+      (if at
+          (bndr-kind (tv-entry-bndr (car at)) (cdr at))
+          (let ([b (hashtable-lookup (env-tyvars env) (name-serial name))])
+            (if (and b (same-name? (bndr-name b) name)) (bndr-kind b '()) none)))))
+
+  ;; The kind of the type binder b, with scope.
+  (define (bndr-kind b scope)
+    (match b
+      [(core:tybndr _ kind) (some (pair kind scope))]
+      [(core:id _ _ _ _) none]
+      [(core:cobndr _ _) none]))
 
   (define (same-name? a b)
     (match a
@@ -741,39 +918,73 @@
          [(core:e _ _ _) #f])]
       [(core:e _ _ _) #f]))
 
-  ;; The rep of a value whose kind is k: TYPE or CONSTRAINT of a
-  ;; RuntimeRep. Else none.
-  (define (kind-rep k)
-    (match k
-      [(core:tcon name (cons rr ()))
-       (if (or (ghc-name? name "GHC.Internal.Prim" "TYPE")
-               (ghc-name? name "GHC.Internal.Prim" "CONSTRAINT"))
-           (runtime-rep rr)
-           none)]
+  ;; The rep of a value whose kind is k (written in scope): TYPE or
+  ;; CONSTRAINT of a RuntimeRep. Else none.
+  (define (kind-rep scope k)
+    (let ([r (resolve scope k)])
+      (match (fst r)
+        [(core:tcon name (cons rr ()))
+         (if (or (ghc-name? name "GHC.Internal.Prim" "TYPE")
+                 (ghc-name? name "GHC.Internal.Prim" "CONSTRAINT"))
+             (runtime-rep (snd r) rr)
+             none)]
+        [else none])))
+
+  ;; The rep a RuntimeRep type (written in scope) stands for, or none.
+  ;; TupleRep of a promoted list is a tuple, zero parts kept, '[] is
+  ;; zero (spec §6.1). SumRep is none: T04.
+  (define (runtime-rep scope rr)
+    (let* ([r (resolve scope rr)]
+           [s (snd r)])
+      (match (fst r)
+        [(core:tprom name args)
+         (cond
+           [(types-name? name "BoxedRep")
+            (match args
+              [(cons l ()) (levity-rep s l)]
+              [else none])]
+           [(types-name? name "TupleRep")
+            (match args
+              [(cons l ())
+               (let ([reps (rep-list s l)])
+                 (cond
+                   [(not reps) none]
+                   [(null? reps) (some core:zero)]
+                   [else (some (core:make-tuple reps))]))]
+              [else none])]
+           [(null? args) (scalar-rep name)]
+           [else none])]
+        ;; Synonyms (LiftedRep, …) are expanded in Core (spec §6.1).
+        [else none])))
+
+  ;; The rep of a Levity type: Lifted or Unlifted.
+  (define (levity-rep scope l)
+    (match (fst (resolve scope l))
+      [(core:tprom name ())
+       (cond
+         [(types-name? name "Lifted") (some core:lifted)]
+         [(types-name? name "Unlifted") (some core:unlifted)]
+         [else none])]
       [else none]))
 
-  ;; The rep a RuntimeRep type stands for, or none.
-  (define (runtime-rep rr)
-    (match rr
-      [(core:tprom name args)
-       (cond
-         [(types-name? name "BoxedRep")
-          (match args
-            [(cons (core:tprom l ()) ())
-             (cond
-               [(types-name? l "Lifted") (some core:lifted)]
-               [(types-name? l "Unlifted") (some core:unlifted)]
-               [else none])]
-            [else none])]
-         [(types-name? name "TupleRep")
-          (match args
-            [(cons (core:tprom nil _) ())
-             (if (types-name? nil "[]") (some core:zero) none)]
-            [else none])]
-         [(null? args) (scalar-rep name)]
-         [else none])]
-      ;; Synonyms (LiftedRep, …) are expanded in Core (spec §6.1).
-      [else none]))
+  ;; The reps of a promoted list of RuntimeReps: '[] or (': k r rest).
+  ;; none when one is unknown.
+  (define (rep-list scope l)
+    (let* ([r (resolve scope l)]
+           [s (snd r)])
+      (match (fst r)
+        [(core:tprom name args)
+         (cond
+           [(types-name? name "[]") (some '())]
+           [(types-name? name ":")
+            (match args
+              [(cons _ (cons hd (cons tl ())))
+               (let ([h (runtime-rep s hd)]
+                     [rest (rep-list s tl)])
+                 (and h rest (some (cons h rest))))]
+              [else none])]
+           [else none])]
+        [else none])))
 
   ;; The rep of a nullary RuntimeRep con: IntRep and friends.
   (define (scalar-rep name)

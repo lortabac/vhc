@@ -1249,6 +1249,7 @@
 
   ;; See Note [Reps].
 
+  ;; (vhc backend rep) has a copy: vhc/core can't import the backend.
   (define (rep=? a b)
     (match a
       [(core:tuple xs) (match b [(core:tuple ys) (reps=? xs ys)] [else #f])]

@@ -3,7 +3,8 @@
 ;;; lowering of the fixtures under tests/lower, compared as datums.
 ;;; Each fixture must read and lint clean first, and its IR passes a
 ;;; small scope walk (scope-problems). Constructs that later tasks
-;;; lower raise "unsupported until S03.T0N".
+;;; lower raise "unsupported until S03.T0N"; what M2 never lowers
+;;; raises "unsupported in M2: ".
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
@@ -266,7 +267,8 @@
 ;; - a call of an own top, a con, or an acon alt with a wrong arg
 ;;   count;
 ;; - a case of an atom that may be a thunk.
-;; A small lint, until T07 has the real one.
+;; A prim's atoms are checked as uses. A small lint, until T07 has the
+;; real one.
 (define (scope-problems v m)
   (define globals (global-vars v m))
   (define arities (top-arities m))
@@ -318,6 +320,7 @@
        (check-var! scope (cadr e))
        (unless (list-ref (cadr e) 3) (bad! "apply of a fn not evaluated" e))
        (atoms! scope (caddr e))]
+      [(prim) (atoms! scope (caddr e))]
       [(let)
        (flag! (cadr e) (not (eq? (car (caddr e)) 'thunk)))
        (rhs! scope (caddr e))
@@ -639,10 +642,12 @@
                               (eval-in (ix "a" 2) (call mk (u x0))
                                        (apply-ir (lt "h" 1) (u (ix "a" 2)))))))
     (check-top! anf "Anf" 14 "overU"
+                ;; The extra arg is bound before the call.
                 (fun (list (lx "g" 0) x1)
-                     (eval-in (lt "r" 2) (call (top "Anf" "pick" #t) (u (lx "g" 0)))
-                              (eval-in (ix "a" 3) (call mk (u x1))
-                                       (apply-ir (lt "r" 2) (u (ix "a" 3)))))))
+                     (eval-in (ix "a" 2) (call mk (u x1))
+                              (eval-in (lt "r" 3)
+                                       (call (top "Anf" "pick" #t) (u (lx "g" 0)))
+                                       (apply-ir (lt "r" 3) (u (ix "a" 2)))))))
     (check-top! anf "Anf" 15 "tyVar"
                 (fun (list (lx "f" 2) (lx "g" 3) (lx "y" 4))
                      (eval-in (lt "h" 5) (use (lx "f" 2))
@@ -789,7 +794,10 @@
   (check! (string-append name ": " msg)
           (starts-with? msg (string-append "unsupported until S03." task ":"))))
 
-(unsupported! "plus (a primop in a case)" "T03"
+;; plus has a primop in a case, then I# of it. exprs.vcore's Int has
+;; kind Type (a synonym: real Core expands it), so I#'s rep is unknown.
+(check-equal! "plus (I# of a kind that gives no rep)"
+              "unsupported in M2: con of a type whose kind gives no rep"
               (lower-message (with-binds (list (entry-of "plus")))))
 ;; f :: b, b of no known kind: f (f x) has no rep for its arg.
 (let* ([f (core:make-l "f" 1)]
@@ -801,7 +809,8 @@
            (core:make-lam (list (int-id (core:make-l "x" 0))
                                 (core:make-id f b core:lifted #f))
                           body))])
-  (unsupported! "arg of unknown rep" "T03" (lower-message (with-binds (list t)))))
+  (check-equal! "arg of unknown rep" "arg of unknown rep"
+                (lower-message (with-binds (list t)))))
 (check-equal! "worker applied to too many args" "worker applied to too many args"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Types" "I#")
                                           (list x-var x-var))))
@@ -908,16 +917,16 @@
               (case-message
                (core:make-alt (core:make-acon (ghc "GHC.Internal.Types" "(##)"))
                               '() x-var)))
-(unsupported! "primop use" "T03" (lam-message (ghc-var "GHC.Internal.Prim" "+#")))
-(unsupported! "primop app" "T03"
+(check-equal! "primop use" "no error" (lam-message (ghc-var "GHC.Internal.Prim" "+#")))
+(check-equal! "primop app" "no error"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Prim" "+#")
                                           (list x-var x-var))))
-(unsupported! "Prim id" "T03" (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
-(unsupported! "fcall" "T03"
+(unsupported! "Prim id" "T03b" (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
+(unsupported! "fcall" "T03b"
               (lower-message (with-binds (list (entry-of "sinD")))))
 (unsupported! "string literal" "T06"
               (lam-message (core:make-lit (core:make-string (string->utf8 "hi")))))
-(unsupported! "label literal" "T03"
+(unsupported! "label literal" "T03b"
               (lam-message (core:make-lit (core:make-label "foo" core:isfunction))))
 (unsupported! "bignat literal" "T06" (lam-message (core:make-lit (core:make-bignat 5))))
 (unsupported! "tuple binder" "T04"
@@ -986,15 +995,16 @@
               (fun (list x0)
                    (let-in (lt "f" 1)
                            (fun (list (lx "g" 2)) (tail-force (lx "g" 2) (lt "y" 4)))
-                           (eval-in (lt "r" 5) (call (lt "f" 1) (u (top m "box" #t)))
-                                    (eval-in (ix "a" 8)
-                                             (eval-in (lt "h" 7)
-                                                      (let-in (lt "f" 6)
-                                                              (fun (list (lx "z" 3))
-                                                                   (list 'atom one-lit))
-                                                              (use (lt "f" 6)))
-                                                      (apply-ir (lt "h" 7) (u x0)))
-                                             (apply-ir (lt "r" 5) (u (ix "a" 8))))))))
+                           (eval-in (ix "a" 7)
+                                    (eval-in (lt "h" 6)
+                                             (let-in (lt "f" 5)
+                                                     (fun (list (lx "z" 3))
+                                                          (list 'atom one-lit))
+                                                     (use (lt "f" 5)))
+                                             (apply-ir (lt "h" 6) (u x0)))
+                                    (eval-in (lt "r" 8)
+                                             (call (lt "f" 1) (u (top m "box" #t)))
+                                             (apply-ir (lt "r" 8) (u (ix "a" 7))))))))
   (check-equal! "Bindings: caf"
                 (list 'top caf
                       (thunk (let-in (lt "a" 0) (con-ir ihash one-lit)
@@ -1402,6 +1412,342 @@
   (check-equal! "Decls: u is fun (d) d" (ident (rhs-of "u")) (rhs-of "u"))
   (check-equal! "Decls: $p1Sh is a case on C:Sh" 'eval (car (caddr (rhs-of "$p1Sh")))))
 
+;;; Primops (Note [Primops])
+
+;; Reps from types with substitution (Note [Reps from types]), on the
+;; extids and extdecls of prims.vcore.
+(let* ([pv (read-clean "tests/lower/prims.vcore")]
+       [penv (make-lower-env pv)]
+       [types (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Types" occ) args))]
+       [prim-ty (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Prim" occ) args))]
+       [tprom (lambda (occ args) (core:make-tprom (ghc "GHC.Internal.Types" occ) args))]
+       [lifted (tprom "Lifted" '())]
+       [int-hash (prim-ty "Int#" '())]
+       [rw (prim-ty "RealWorld" '())]
+       [opt-datum (lambda (r) (if r (ir->datum r) 'none))]
+       [reps (lambda (occ tys n)
+               (map opt-datum
+                    (inst-reps penv (type-of penv (ghc "GHC.Internal.Prim" occ))
+                               (map core:make-tyarg tys) n)))]
+       [rep-of (lambda (ty) (opt-datum (type-rep penv '() ty)))])
+  (check-equal! "inst-reps: raise# at Int#" '(lifted int)
+                (reps "raise#" (list lifted (tprom "IntRep" '()) int-ty int-hash) 1))
+  (check-equal! "inst-reps: raise# with no type args" '(none none) (reps "raise#" '() 1))
+  (check-equal! "inst-reps: newMutVar# @Lifted" '(lifted zero (tuple (zero unlifted)))
+                (reps "newMutVar#" (list lifted int-ty rw) 2))
+  ;; Only l given: a's rep is from its kind, TYPE (BoxedRep l).
+  (check-equal! "inst-reps: newMutVar# @Unlifted" '(unlifted lifted)
+                (reps "newMutVar#" (list (tprom "Unlifted" '())) 1))
+  (check-equal! "inst-reps: quotRemInt#" '(int int (tuple (int int)))
+                (reps "quotRemInt#" '() 2))
+  ;; raise# at a function type: the spine goes on in b's instance.
+  (check-equal! "inst-reps: raise# over-applied" '(lifted lifted lifted)
+                (reps "raise#" (list lifted (tprom "BoxedRep" (list lifted)) int-ty
+                                     (core:make-arrow core:tt core:many int-ty int-ty))
+                      2))
+  (check-equal! "type-rep: Unit#" 'zero (rep-of (types "Unit#" '())))
+  (check-equal! "type-rep: Solo# of Int#" '(tuple (int))
+                (rep-of (types "Solo#" (list (tprom "IntRep" '()) int-hash))))
+  (check-equal! "type-rep: Tuple2# of State# and Int" '(tuple (zero lifted))
+                (rep-of (types "Tuple2#"
+                               (list (tprom "TupleRep"
+
+ (list (tprom "[]" (list (types "RuntimeRep" '())))))
+                                     (tprom "BoxedRep" (list lifted))
+                                     (prim-ty "State#" (list rw))
+                                     int-ty))))
+  ;; No capture: raise#'s own b is (l "b" 3). A type lam binder of the
+  ;; code with that name, of kind TYPE IntRep, is the type arg.
+  (begin-entry! penv (car (cf:vcore-binds pv)))
+  (let ([b (core:make-tybndr (core:make-l "b" 3)
+                             (prim-ty "TYPE" (list (tprom "IntRep" '()))))])
+    (bind-tyvars! penv (list b))
+    (check-equal! "inst-reps: no capture" '(lifted int)
+                  (reps "raise#" (list lifted (tprom "BoxedRep" (list lifted)) int-ty
+                                       (core:make-tv (core:make-l "b" 3)))
+                        1))
+    (unbind-tyvars! penv (list b))))
+
+;; prims.vcore: saturated, under- and over-applied primops, State#
+;; tokens, the ok-for-speculation floats, tagToEnum# and dataToTag*#.
+(define prims-tops (lowered "tests/lower/prims.vcore"))
+(let* ([m "Prims"]
+       [prim-ir (lambda (occ as eff ool) (list 'prim (list 'primop occ) as eff ool))]
+       [x0 (ix "x" 0)]
+       [y1 (ix "y" 1)]
+       [zv (lambda (occ n) (var-l occ n 'zero #t))]
+       [lit (lambda (n) (list 'lit (list 'num 'int n)))]
+       [i-hash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [zero-lit (list 'atom (lit 0))]
+       [g-apply (lambda (a f)
+                  ;; \g -> g (fun …): eval h = g in let a = f in apply h a
+                  (fun (list (lx "g" 0))
+                       (eval-in (lt "h" 1) (use (lx "g" 0))
+                                (let-in a f (apply-ir (lt "h" 1) (u a))))))]
+       [check! (lambda (i occ rhs) (check-top! prims-tops m i occ rhs))])
+  (check! 0 "plus" (fun (list x0 y1) (prim-ir "+#" (list (u x0) (u y1)) 'no_effect #f)))
+  (check! 1 "two"
+          (fun (list x0 y1 (ix "z" 2))
+               (eval-in (ix "a" 3) (prim-ir "+#" (list (u x0) (u y1)) 'no_effect #f)
+                        (eval-in (ix "a" 4)
+                                 (prim-ir "-#" (list (u y1) (u (ix "z" 2))) 'no_effect #f)
+                                 (prim-ir "*#" (list (u (ix "a" 3)) (u (ix "a" 4)))
+                                          'no_effect #f)))))
+  (check! 2 "unk"
+          (fun (list (lx "f" 0) (ix "x" 1) (ix "y" 2))
+               (eval-in (lt "h" 3) (use (lx "f" 0))
+                        (eval-in (ix "a" 4)
+                                 (prim-ir "+#" (list (u (ix "x" 1)) (u (ix "y" 2)))
+                                          'no_effect #f)
+                                 (apply-ir (lt "h" 3) (u (ix "a" 4)))))))
+  (check! 3 "scrut"
+          (fun (list x0 y1)
+               (eval-in (ix "w" 2) (prim-ir "==#" (list (u x0) (u y1)) 'no_effect #f)
+                        (list 'case (u (ix "w" 2))
+                              (list (list 'alt 'default '() (use y1))
+                                    (list 'alt (list 'alit '(num int 1)) '()
+                                          (use x0)))))))
+  (check! 4 "bare"
+          (g-apply (lt "a" 3)
+                   (fun (list (ix "eta" 2))
+                        (prim-ir "negateInt#" (list (u (ix "eta" 2))) 'no_effect #f))))
+  (check! 5 "mask"
+          (fun (list (lx "act" 0))
+               (let-in (lt "f" 2)
+                       (fun (list (zv "eta" 1))
+                            (prim-ir "maskAsyncExceptions#"
+                                     (list (u (lx "act" 0)) (u (zv "eta" 1)))
+                                     'read_write_effect #t))
+                       (use (lt "f" 2)))))
+  (check! 6 "over"
+          (fun (list (lx "e" 0) (lx "x" 1))
+               (eval-in (lt "r" 2)
+                        (prim-ir "raise#" (list (u (lx "e" 0))) 'throws_exception #t)
+                        (apply-ir (lt "r" 2) (u (lx "x" 1))))))
+  (check! 7 "newmv"
+          (fun (list (lx "f" 0) (lx "x" 1) (zv "s" 2))
+               (let-in (lx "a" 4)
+                       (thunk (eval-in (lt "h" 3) (use (lx "f" 0))
+                                       (apply-ir (lt "h" 3) (u (lx "x" 1)))))
+                       (prim-ir "newMutVar#" (list (u (lx "a" 4)) (u (zv "s" 2)))
+                                'read_write_effect #t))))
+  (check! 8 "wmv"
+          (fun (list (var-l "mv" 0 'unlifted #t) (lx "x" 1) (zv "s" 2))
+               (eval-in (zv "s2" 3)
+                        (prim-ir "writeMutVar#"
+                                 (list (u (var-l "mv" 0 'unlifted #t)) (u (lx "x" 1))
+                                       (u (zv "s" 2)))
+                                 'read_write_effect #f)
+                        (list 'case (u (zv "s2" 3))
+                              (list (list 'alt 'default '() (use (zv "s2" 3))))))))
+  ;; let x = I# (y +# 1#) in x: the eval floats out, x is a con.
+  (check! 9 "fl1"
+          (fun (list (ix "y" 0))
+               (eval-in (ix "a" 2)
+                        (prim-ir "+#" (list (u (ix "y" 0)) (lit 1)) 'no_effect #f)
+                        (let-in (lt "x" 1) (con-ir i-hash (u (ix "a" 2)))
+                                (use (lt "x" 1))))))
+  ;; quotInt# y z and quotInt# y 0# can fail: thunks.
+  (check! 10 "fl2"
+          (fun (list (ix "y" 0) (ix "z" 1))
+               (let-in (lx "x" 2)
+                       (thunk (eval-in (ix "a" 3)
+                                       (prim-ir "quotInt#"
+                                                (list (u (ix "y" 0)) (u (ix "z" 1)))
+                                                'can_fail #f)
+                                       (let-in (lt "r" 4) (con-ir i-hash (u (ix "a" 3)))
+                                               (use (lt "r" 4)))))
+                       (tail-force (lx "x" 2) (lt "y" 5)))))
+  (check! 11 "fl3"
+          (fun (list (ix "y" 0))
+               (let-in (lx "x" 1)
+                       (thunk (eval-in (ix "a" 2)
+                                       (prim-ir "quotInt#" (list (u (ix "y" 0)) (lit 0))
+                                                'can_fail #f)
+                                       (let-in (lt "r" 3) (con-ir i-hash (u (ix "a" 2)))
+                                               (use (lt "r" 3)))))
+                       (tail-force (lx "x" 1) (lt "y" 4)))))
+  ;; quotInt# y 3#: GHC's div rule, a value.
+  (check! 12 "fl4"
+          (fun (list (ix "y" 0))
+               (eval-in (ix "a" 2)
+                        (prim-ir "quotInt#" (list (u (ix "y" 0)) (lit 3)) 'can_fail #f)
+                        (let-in (lt "x" 1) (con-ir i-hash (u (ix "a" 2)))
+                                (use (lt "x" 1))))))
+  (let ([neg (fun (list (ix "eta" 0))
+                  (prim-ir "negateInt#" (list (u (ix "eta" 0))) 'no_effect #f))])
+    (check-equal! "Prims: kneg = K negateInt# is a thunk"
+                  (list 'top (top m "kneg" #f)
+                        (thunk (let-in (lt "a" 1) neg
+                                       (let-in (lt "r" 2) (con-ir '(e "main" "Prims" "K")
+                                                                  (u (lt "a" 1)))
+                                               (use (lt "r" 2))))))
+                  (list-ref prims-tops 13))
+    (check-equal! "Prims: fneg = negateInt# is a CAF"
+                  (list 'top (top m "fneg" #f)
+                        (thunk (let-in (lt "f" 1) neg (use (lt "f" 1)))))
+                  (list-ref prims-tops 14)))
+  (check! 15 "tte"
+          (fun (list x0 y1)
+               (eval-in (ix "a" 2) (prim-ir "==#" (list (u x0) (u y1)) 'no_effect #f)
+                        (eval-in (lt "r" 3) (use (ix "a" 2)) (use (lt "r" 3))))))
+  (check! 16 "ttp"
+          (g-apply (lt "a" 4)
+                   (fun (list (ix "eta" 2))
+                        (eval-in (lt "r" 3) (use (ix "eta" 2)) (use (lt "r" 3))))))
+  (let ([box (fun (list (lx "x" 0)) (eval-in (lt "y" 1) (use (lx "x" 0)) zero-lit))]
+        [dtt (lambda (occ)
+               (fun (list (lx "x" 0))
+                    (prim-ir occ (list (u (lx "x" 0))) 'throws_exception #f)))])
+    (check! 17 "dti" box)
+    (check! 18 "dtd" box)
+    (check! 19 "dtb" (dtt "dataToTagSmall#"))
+    (check! 20 "dt3" (dtt "dataToTagSmall#"))
+    (check! 21 "dtl" (dtt "dataToTagLarge#")))
+  (check! 22 "dtp"
+          (g-apply (lt "a" 4)
+                   (fun (list (lx "eta" 2))
+                        (eval-in (lt "y" 3) (use (lx "eta" 2)) zero-lit))))
+  (check! 23 "dte"
+          (fun (list (lx "x" 0))
+               (eval-in (lt "w" 1) (use (lx "x" 0))
+                        (list 'case (u (lt "w" 1))
+                              (list (list 'alt 'default '() zero-lit))))))
+  (check-equal! "Prims: 24 tops" 24 (length prims-tops)))
+
+;; Errors of the primop builders, on prims.vcore with one more top.
+(let* ([pv (read-clean "tests/lower/prims.vcore")]
+       [prim-var (lambda (occ) (ghc-var "GHC.Internal.Prim" occ))]
+       [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
+       [lifted (core:make-tyarg
+                (core:make-tprom (ghc "GHC.Internal.Types" "Lifted") '()))]
+       [msg (lambda (v body)
+              (lower-message (cf:vcore-with-binds v (list (lam-top body core:int)))))])
+  (check-equal! "tagToEnum# at Maybe Int" "tagToEnum# at a type that is no enumeration"
+                (msg pv (core:make-app
+                         (prim-var "tagToEnum#")
+                         (list (core:make-tyarg
+                                (core:make-tcon (ghc "GHC.Internal.Maybe" "Maybe")
+                                                (list int-ty)))
+                               x-var))))
+  ;; dataToTagSmall# @Lifted @a x, a a type var: no tycon.
+  (check-equal! "dataToTag at a type var" "type arg with no tycon head"
+                (msg pv (core:make-app
+                         (prim-var "dataToTagSmall#")
+                         (list lifted (core:make-tyarg (core:make-tv (core:make-l "a" 9)))
+                               x-var))))
+  ;; A SIMD primop has no table entry (D162).
+  (let* ([name (ghc "GHC.Internal.Prim" "plusInt8X16#")]
+         [x (core:make-extid name (core:make-arrow core:tt core:many int-hash int-hash)
+                             core:lifted core:primop)]
+         [v (cf:vcore-with-extids pv (cons x (cf:vcore-extids pv)))])
+    (check-equal! "vector primop" "unsupported in M2: vector primop plusInt8X16#"
+                  (msg v (core:make-app (core:make-var name) (list x-var)))))
+  ;; The table says negateInt# takes an int: a TYPE of Double# is drift.
+  (let* ([name (ghc "GHC.Internal.Prim" "negateInt#")]
+         [dbl (core:make-tcon (ghc "GHC.Internal.Prim" "Double#") '())]
+         [x (core:make-extid name (core:make-arrow core:tt core:many dbl dbl)
+                             core:lifted core:primop)]
+         [v (cf:vcore-with-extids exprs (cons x (cf:vcore-extids exprs)))])
+    (check-equal! "the table and the TYPE disagree" "the table and the TYPE disagree"
+                  (lower-message
+                   (cf:vcore-with-binds
+                    v (list (lam-top (core:make-app (core:make-var name) (list x-var))
+                                     core:double)))))))
+
+;; A higher-kinded param at an unsaturated tycon, and the order of an
+;; over-applied primop, on prims.vcore.
+(let* ([pv (read-clean "tests/lower/prims.vcore")]
+       [tprom (lambda (occ args) (core:make-tprom (ghc "GHC.Internal.Types" occ) args))]
+       [lifted (tprom "Lifted" '())]
+       [type-l (core:make-tcon (ghc "GHC.Internal.Prim" "TYPE")
+                               (list (tprom "BoxedRep" (list lifted))))]
+       [arrow (lambda (a b) (core:make-arrow core:tt core:many a b))]
+       [tv (lambda (occ n) (core:make-tv (core:make-l occ n)))]
+       [tyb (lambda (occ n kind) (core:make-tybndr (core:make-l occ n) kind))]
+       [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
+       ;; fm :: forall (f :: Type -> Type) a b. (a -> b) -> f a -> f b
+       [fm (ghc "GHC.Internal.Base" "fm")]
+       [fm-ty (core:make-forall
+               (tyb "f" 0 (arrow type-l type-l)) core:specified
+               (core:make-forall
+                (tyb "a" 1 type-l) core:specified
+                (core:make-forall
+                 (tyb "b" 2 type-l) core:specified
+                 (arrow (arrow (tv "a" 1) (tv "b" 2))
+                        (arrow (core:make-tapp (tv "f" 0) (tv "a" 1))
+                               (core:make-tapp (tv "f" 0) (tv "b" 2)))))))]
+       [v (cf:vcore-with-extids
+           pv (cons (core:make-extid fm fm-ty core:lifted core:vanilla)
+                    (cf:vcore-extids pv)))]
+       [fenv (make-lower-env v)]
+       [at (lambda (tc)
+             (map (lambda (r) (if r (ir->datum r) 'none))
+                  (inst-reps fenv fm-ty
+                             (map core:make-tyarg
+                                  (list (core:make-tcon tc '()) int-ty int-ty))
+                             2)))]
+       [g (core:make-id (core:make-l "g" 0) (arrow int-ty int-ty) core:lifted #f)]
+       [y (core:make-id (core:make-l "y" 1) int-hash core:int #f)]
+       [top2 (lambda (body)
+               (core:make-nonrec (core:make-id (e-name "Prims" "t") int-ty core:lifted #f)
+                                 (core:make-lam (list g y) body)))]
+       [i-hash (ghc "GHC.Internal.Types" "I#")]
+       [maybe-ty (core:make-tcon (ghc "GHC.Internal.Maybe" "Maybe") '())]
+       [lrep (tprom "BoxedRep" (list lifted))]
+       [zero (core:make-lit (core:make-num core:int 0))])
+  (check-equal! "inst-reps: f a at Maybe" '(lifted lifted lifted)
+                (at (ghc "GHC.Internal.Maybe" "Maybe")))
+  (check-equal! "inst-reps: f a at List" '(lifted lifted lifted)
+                (at (ghc "GHC.Internal.Types" "List")))
+  ;; fm @Maybe @Int @Int g (let w = I# y in w): the let arg's slot is
+  ;; lifted, from f a.
+  (check-equal! "fm @Maybe with a let arg" "no error"
+                (lower-message
+                 (cf:vcore-with-binds
+                  v (list (top2 (core:make-app
+                                 (core:make-var fm)
+                                 (list (core:make-tyarg maybe-ty)
+                                       (core:make-tyarg int-ty) (core:make-tyarg int-ty)
+                                       (core:make-var (core:make-l "g" 0))
+                                       (core:make-let
+                                        (core:make-nonrec
+                                         (int-id (core:make-l "w" 2))
+                                         (core:make-app (core:make-var i-hash)
+                                                        (list (core:make-var
+                                                               (core:make-l "y" 1)))))
+                                        (core:make-var (core:make-l "w" 2))))))))))
+  ;; raise# … @(Int# -> Int) g (quotInt# y 0#): the extra arg is bound
+  ;; first, so it raises divZero, as GHC.
+  (check-equal! "raise# over-applied: args first"
+                (list (list 'top (top "Prims" "t" #t)
+                            (fun (list (lx "g" 0) (ix "y" 1))
+                                 (eval-in (ix "a" 2)
+                                          (list 'prim '(primop "quotInt#")
+                                                (list (u (ix "y" 1)) '(lit (num int 0)))
+                                                'can_fail #f)
+                                          (eval-in (lt "r" 3)
+                                                   (list 'prim '(primop "raise#")
+                                                         (list (u (lx "g" 0)))
+                                                         'throws_exception #t)
+                                                   (apply-ir (lt "r" 3)
+                                                             (u (ix "a" 2))))))))
+                (map ir->datum
+                     (ir:module-binds
+                      (lower-vcore
+                       (cf:vcore-with-binds
+                        pv (list (top2 (core:make-app
+                                        (ghc-var "GHC.Internal.Prim" "raise#")
+                                        (list (core:make-tyarg lifted)
+                                              (core:make-tyarg lrep)
+                                              (core:make-tyarg int-ty)
+                                              (core:make-tyarg (arrow int-hash int-ty))
+                                              (core:make-var (core:make-l "g" 0))
+                                              (core:make-app
+                                               (ghc-var "GHC.Internal.Prim" "quotInt#")
+                                               (list (core:make-var (core:make-l "y" 1))
+                                                     zero))))))))))))
+
 ;; The tops of the fixture at path and the provisional iface agree
 ;; (Note [Static tops] in lower-env): a fun top is a fun binder, a con
 ;; top a static_con, a thunk or a pap a caf.
@@ -1429,7 +1775,7 @@
                   binders)))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
-                   "tests/lower/unary.vcore"))
+                   "tests/lower/unary.vcore" "tests/lower/prims.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum
@@ -1446,15 +1792,17 @@
                                        (call (lt "go" 1) (u x0))))))
                 tops))
 
-;; Every reader fixture lowers, or raises an unsupported-until error.
-;; They are not all lint-clean (externals cut short), so some raise a
-;; later task's error for a reason that is the fixture's.
+;; Every reader fixture lowers, or raises an unsupported-until or an
+;; unsupported-in-M2 error. They are not all lint-clean (externals cut
+;; short), so some raise for a reason that is the fixture's (an Int
+;; decl of kind Type, a synonym).
 (for-each
  (lambda (f)
    (let* ([path (string-append "tests/core/sexp/pass/" f)]
           [msg (lower-message (read-ok path))])
      (check! (string-append path ": lowers or is unsupported (" msg ")")
              (or (string=? msg "no error")
-                 (starts-with? msg "unsupported until S03.T0")))))
+                 (starts-with? msg "unsupported until S03.T0")
+                 (starts-with? msg "unsupported in M2: ")))))
  (filter (lambda (f) (string=? (path-extension f) "vcore"))
          (list-sort string<? (directory-list "tests/core/sexp/pass"))))

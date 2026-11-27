@@ -6,10 +6,13 @@
           (vhc std)
           (vhc match)
           (vhc backend lower-env)
+          (only (vhc backend rep) box-con? rep=?)
+          (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
-          (prefix (ychr ground-types lower) lower:))
+          (prefix (ychr ground-types lower) lower:)
+          (prefix (ychr ground-types primops) p:))
 
   #| Note [Lowering overview]
 
@@ -31,7 +34,7 @@
   - lower-expr: an expr anywhere. A lam with value binders there is
     let f = fun … in f.
   - lower-app: applications (Note [Applications]). Args are atoms
-    (Note [ANF and floats]).
+    (Note [ANF and floats]). Primops: Note [Primops].
   - lower-let and lower-case: Note [Lets], Note [Case].
   - lower-top: Note [Tops].
   |#
@@ -64,12 +67,24 @@
   would thunk an Int#.
 
   lower-value is also the let rhs case (Note [Lets]). Its floats go
-  outside the rhs, so they must be cheap and safe to do early: thunks
-  and values only. A rhs with a strict field that needs a force, or with
-  a non-trivial unlifted arg (an eval, which may not be
-  ok-for-speculation), is not a value: it is a thunk with every float
-  inside (value? decides before anything is lowered, so no work is
-  thrown away).
+  outside the rhs, so they must be cheap and safe to do early: thunks,
+  values, and evals of an ok-for-speculation rhs (ok-for-spec?). A
+  rhs with a strict field that needs a force, or with a non-trivial
+  unlifted arg that is not ok-for-speculation, is not a value: it is
+  a thunk with every float inside (value? decides before anything is
+  lowered, so no work is thrown away).
+
+  ok-for-spec? is GHC's exprOkForSpeculation, its PrimOpId branch
+  only: a literal, a coarg, an unlifted var, a cast of one, or a
+  saturated primop that is ok-for-speculation in the table (no effect,
+  not out of line) whose unlifted args are ok too. And GHC's div rule:
+  a div_like op whose last arg is a literal that is not zero, the
+  other args ok. Anything else is not: a call, a case, quotInt# y z,
+  tagToEnum# (can_fail), dataToTag*# (throws_exception). So let x =
+  I# (y +# 1#) is eval a = prim +# … in let x = con I# (a), no thunk;
+  I# (quotInt# y z) stays a thunk. No call is ever moved, so GHC's
+  wrinkle of Note [Speculative evaluation] (#20836) can't arise. Its
+  eager evaluation of lazy lifted args is not ported.
   |#
 
   #| Note [Applications]
@@ -85,15 +100,61 @@
     in the fun body.
   - a known fun of arity n (own top, local lambda): n args is a call,
     fewer a pap, more a call then an apply of the rest to its value
-    (a call's value is in WHNF, D123).
+    (a call's value is in WHNF, D123). Every arg is bound before the
+    call, the extra ones too.
   - anything else: apply. Its fn is in WHNF: lowering writes the eval.
     A head that is not a var is lowered and eval-bound (GHC's
-    cpe_app). The head comes first, then the args' bindings; an
-    over-application calls first, then binds the rest.
+    cpe_app). The head comes first, then the args' bindings.
   - a coarg arg is void, so it fills the cobndr param (D29).
   - a newtype or unary class worker, or a unary class op: Note [Unary
     class magic].
-  An unboxed worker is T04's; primops and foreign calls are T03's.
+  - a primop: Note [Primops].
+  An unboxed worker is T04's; the other GHC.Internal.Prim ids,
+  unsafeCoerce# and foreign calls are T03b's.
+  |#
+
+  #| Note [Primops]
+
+  A primop of the table (spec §7.3 "Primop table") is no call. Its
+  extid has kind primop, and lookup-prim-head in (vhc backend
+  lower-env) gives its entry. The table is the authority on arity,
+  effect and out_of_line.
+  - Saturated (as many value args as the arity): prim (primop OCC)
+    atoms effect out_of_line, from the table. State# args stay as
+    atoms (zero vars, void): codegen drops them (D33, D101).
+  - Slots are lazy: a primop never evaluates a lifted arg (catch#,
+    raise#, newMutVar#), so a non-trivial one is a value or a thunk.
+    A non-trivial unlifted one is eval-bound before the prim, left to
+    right (call by value, as Core's App says).
+  - Slot reps: the table's when mono. A levpoly or reppoly one comes
+    from the extid's TYPE, instantiated by the app's type args (Note
+    [Reps from types] in lower-env); else from the arg itself
+    (expr-rep). When the table and the TYPE both tell, they must
+    agree, else it is a bug.
+  - A prim's lifted result is in WHNF, as GHC's: no tail force.
+  - Fewer args: a fun of the missing params, the prim in its body (D29:
+    lowering saturates every primop). It is a value, like an
+    under-applied worker. A zero-width param (State#) is a param too.
+    A bare primop var is no atom: it is that fun with every param.
+    A top f = negateInt# stays a CAF, as core-iface says.
+  - More args: eval r = prim … in apply r rest, rest's slots from the
+    TYPE. All the args are bound first, left to right, as for a known
+    fun. So raise# e (quotInt# y 0#) raises divZero, as in GHC
+    (CorePrep also binds every arg first, but right to left).
+  - An unboxed tuple result: in tail position the prim stays as it is
+    (the runtime returns values). Bound anywhere else, T04's raises
+    fire.
+  - tagToEnum# @T x is eval r = (atom x) in (atom r), r lifted: the
+    rep-changing eval of ir.chr Note [eval of an atom]. T must be an
+    enumeration: a data decl whose cons have no REPARG and no
+    existential (GHC's typechecker checks it).
+  - dataToTagSmall# / dataToTagLarge# @l @T x: when T has one con and
+    it is a box (box-con? in (vhc backend rep)), x is the field
+    itself, with no tag: data->tag would give the field. So it is
+    eval y = (atom x) in 0, no eval when x is no thunk (S02.T05). Else
+    it is the prim, which forces x itself.
+  The op name is always the table's occ. A primop with no entry (a
+  SIMD op) is unsupported in M2 (D162).
   |#
 
   #| Note [Unary class magic]
@@ -206,9 +267,10 @@
   raises (error 'lower "unsupported until S03.T0N: …" x), N the task.
   These are internal errors, not diags: Lint-clean Core is the
   input, and nothing here is the user's fault. What no M2 task lowers
-  (a string alit) raises "unsupported in M2: …". vhc-backend compile
-  does not call lowering yet (T07 wires it), so no check trips on
-  them.
+  (a string alit, a SIMD primop, a con of a type whose kind gives no
+  rep: a levity-polymorphic data type) raises "unsupported in M2: …".
+  vhc-backend compile does not call lowering yet (T07 wires it), so no
+  check trips on them.
   |#
 
   ;;; Modules
@@ -354,7 +416,7 @@
 
   ;;; Errors
 
-  ;; Raises the error of a construct that task (say "T03") lowers.
+  ;; Raises the error of a construct that task (say "T04") lowers.
   ;; See Note [Unsupported until].
   (define (unsupported task what x)
     (error 'lower (string-append "unsupported until S03." task ": " what) x))
@@ -438,7 +500,7 @@
             [(core:cast inner _) (lower-expr env inner)]
             [(core:tyarg _) (error 'lower-expr "tyarg outside an argument position" e)]
             [(core:coarg _) (error 'lower-expr "coarg that is not an atom" e)]
-            [(core:fcall _ _ _ _ _) (unsupported "T03" "foreign call" e)]))))
+            [(core:fcall _ _ _ _ _) (unsupported "T03b" "foreign call" e)]))))
 
   ;; A literal that is not an atom.
   (define (lower-lit l)
@@ -448,7 +510,7 @@
       [(core:char _) (error 'lower-lit "literal that should be an atom" l)]
       [(core:string _) (unsupported "T06" "string literal" l)]
       [(core:nulladdr) (error 'lower-lit "literal that should be an atom" l)]
-      [(core:label _ _) (unsupported "T03" "label literal" l)]))
+      [(core:label _ _) (unsupported "T03b" "label literal" l)]))
 
   ;;; Applications
 
@@ -467,7 +529,7 @@
       (let ([name (head-name head)])
         (cond
           [name (lower-var-app env e name args)]
-          [(core:fcall? head) (unsupported "T03" "foreign call" e)]
+          [(core:fcall? head) (unsupported "T03b" "foreign call" e)]
           [(null? args) (lower-expr env head)]
           [else (lower-head-app env head args)]))))
 
@@ -482,23 +544,26 @@
         [cr (lower-con env cr args (lambda (rhs) (bind-result env rhs)))]
         [(and x (core:worker? (extinfo-kind x)))
          (unsupported "T04" "worker with no constructor" e)]
-        [(prim-module? name) (unsupported "T03" "GHC.Internal.Prim id" e)]
-        [(and x (core:primop? (extinfo-kind x))) (unsupported "T03" "primop" e)]
+        [(lookup-prim-head env name)
+         => (lambda (h)
+              (lower-prim-app env e h name args (lambda (rhs) (bind-result env rhs))))]
         [else
          ;; An alias acts as its target. Its slots come from its own TYPE.
          (let ([target (alias-target env name)]
+               [full (full-args e)]
                [n (length args)])
            (cond
              ;; Before the how-of dispatch: an own selector is a known
              ;; fun, and a call of it loops (Note [Unary class magic]).
              [(and (> n 0) (unary-op? env target))
-              (lower-ucm-app env (car args) (cdr args) (cdr (callee-slots env name n)))]
+              (lower-ucm-app env (car args) (cdr args)
+                             (cdr (callee-slots env name full n)))]
              [else
               (match (how-of env target)
                 [(lower:alias _) (error 'lower-var-app "alias of a literal applied" e)]
-                [(lower:known_fun k) (lower-known env target name k args)]
+                [(lower:known_fun k) (lower-known env target name full k args)]
                 [(lower:unknown)
-                 (lower-apply env (var-of env target) (callee-slots env name n)
+                 (lower-apply env (var-of env target) (callee-slots env name full n)
                               args)])]))])))
 
   ;; d, the field of an erased con or a unary dictionary, applied to
@@ -514,7 +579,7 @@
            [(ir:atom (ir:use v))
             (let ([f (ir:var-name v)])
               (match (how-of env f)
-                [(lower:known_fun k) (lower-known env f f k rest)]
+                [(lower:known_fun k) (lower-known env f f rest k rest)]
                 [(lower:alias _) (error 'lower-ucm-app "alias atom" d)]
                 [(lower:unknown) (lower-apply env v slots rest)]))]
            [else
@@ -580,8 +645,9 @@
 
   ;; name, a known fun of arity n, applied to args: a call, a pap, or
   ;; a call then an apply of the rest. The rest's slots come from the
-  ;; TYPE of head, the name that is applied (name, or an alias of it).
-  (define (lower-known env name head n args)
+  ;; TYPE of head, the name that is applied (name, or an alias of it),
+  ;; and full, the args with the type args.
+  (define (lower-known env name head full n args)
     (let ([f (var-of env name)]
           [slots (map lazy-slot (param-reps-of env name))]
           [m (length args)])
@@ -590,14 +656,18 @@
                             (lambda (rhs) (bind-result env rhs)))]
         [(= m n) (lower-args env args slots (lambda (as) (ir:make-call f as)))]
         [else
-         (let ([more (list-tail (callee-slots env head m) n)])
-           (lower-args env (list-head args n) slots
+         (let ([more (list-tail (callee-slots env head full m) n)])
+           (lower-args env args (append slots more)
                        (lambda (as)
-                         (let ([r (fresh! env "r" core:lifted #t)])
-                           (ir:make-eval r (ir:make-call f as)
-                                         (lower-args env (list-tail args n) more
-                                                     (lambda (bs)
-                                                       (ir:make-apply r bs))))))))])))
+                         (apply-result env (ir:make-call f (list-head as n))
+                                       (list-tail as n)))))])))
+
+  ;; eval r = x in apply r rest: the value of x, a call or a prim,
+  ;; applied to the extra atoms of an over-application. Every arg is
+  ;; bound before x runs, left to right (GHC: right to left).
+  (define (apply-result env x rest)
+    (let ([r (fresh! env "r" core:lifted #t)])
+      (ir:make-eval r x (ir:make-apply r rest))))
 
   ;; The pap of f to args, given to build.
   (define (lower-pap env f slots args build)
@@ -620,6 +690,148 @@
       (ir:make-eval h x
                     (lower-args env args (unknown-slots args)
                                 (lambda (as) (ir:make-apply h as))))))
+
+  ;;; Primops
+
+  ;; name, a head of its own (lookup-prim-head), applied: e is the app,
+  ;; args its value args. A rhs (the eta fun of an under-applied
+  ;; primop) goes to build. See Note [Primops].
+  (define (lower-prim-app env e h name args build)
+    (match h
+      [(lower:primop op) (lower-primop env op name (full-args e) args build)]
+      [(lower:pseudo _) (unsupported "T03b" "GHC.Internal.Prim id" e)]
+      [(lower:unsafe_coerce) (unsupported "T03b" "unsafeCoerce#" e)]))
+
+  ;; The primop op, name its extid, applied to args (full: with the
+  ;; type args): the prim, an eta fun given to build, or the prim then
+  ;; an apply of the rest.
+  (define (lower-primop env op name full args build)
+    (let* ([m (p:primop-arity op)]
+           [n (length args)]
+           [reps (prim-reps env op name full (max m n))]
+           [slots (arg-slots env (list-head reps n) args)])
+      (cond
+        [(= n m) (lower-args env args slots (lambda (as) (prim-build env op full as)))]
+        [(< n m)
+         (lower-args env args slots
+                     (lambda (as) (build (prim-eta env op full as (list-tail reps n)))))]
+        [else
+         (lower-args env args slots
+                     (lambda (as)
+                       (apply-result env (prim-build env op full (list-head as m))
+                                     (list-tail as m))))])))
+
+  ;; The fun of an under-applied primop: a param per missing arg (reps,
+  ;; which must be known), the prim of atoms and the params in its body.
+  (define (prim-eta env op full atoms reps)
+    (let* ([params (fresh-params
+                    env
+                    (map (lambda (r)
+                           (or r (error 'prim-eta "eta param of unknown rep"
+                                        (p:primop-occ op))))
+                         reps))]
+           [body (prim-build env op full (append atoms (map ir:make-use params)))])
+      (ir:make-fun params body #f)))
+
+  ;; Lazy slots of reps, side by side with args. An unknown rep is the
+  ;; arg's own (expr-rep), when it tells.
+  (define (arg-slots env reps args)
+    (map (lambda (r a) (make-slot (or r (expr-rep env a)) #f)) reps args))
+
+  ;; The reps of the first n params of the primop op (name its extid,
+  ;; full the args with the type args), none where unknown: the
+  ;; table's when mono, else the TYPE's, instantiated. When both tell,
+  ;; they must agree (Note [Primops]).
+  (define (prim-reps env op name full n)
+    (let* ([ty (or (type-of env name) (error 'prim-reps "primop with no TYPE" name))]
+           [inst (list-head (inst-reps env ty full n) n)])
+      (let loop ([preps (p:primop-args op)] [inst inst])
+        (cond
+          [(null? inst) '()]
+          [(null? preps) (cons (car inst) (loop '() (cdr inst)))]
+          [else
+           (let ([r (prep-rep (car preps))]
+                 [t (car inst)])
+             (when (and r t (not (rep=? r t)))
+               (error 'prim-reps "the table and the TYPE disagree" (p:primop-occ op)))
+             (cons (or r t) (loop (cdr preps) (cdr inst))))]))))
+
+  ;; The saturated primop op on atoms (full: the app's args with the
+  ;; type args). tagToEnum# and dataToTag*# have their own builders.
+  ;; The table's occs are the names of the ops (Note [Primops]), so the
+  ;; test is on them: a lower:head per op would copy the table.
+  (define (prim-build env op full atoms)
+    (let ([occ (p:primop-occ op)])
+      (cond
+        [(string=? occ "tagToEnum#") (tag-to-enum env op full (car atoms))]
+        [(or (string=? occ "dataToTagSmall#") (string=? occ "dataToTagLarge#"))
+         (data-to-tag env op full (car atoms))]
+        [else (prim-node op atoms)])))
+
+  ;; prim (primop OCC) atoms, with the table's effect and out_of_line.
+  (define (prim-node op atoms)
+    (ir:make-prim (ir:make-primop (p:primop-occ op)) atoms (p:primop-effect op)
+                  (p:primop-out_of_line op)))
+
+  ;; tagToEnum# @T x: eval r = (atom x) in (atom r), r lifted. T must
+  ;; be an enumeration (Note [Primops]).
+  (define (tag-to-enum env op full x)
+    (let ([d (type-arg-decl env full 0 op)])
+      (unless (enum-decl? d)
+        (error 'tag-to-enum "tagToEnum# at a type that is no enumeration"
+               (type-arg full 0 op)))
+      (let ([r (fresh! env "r" core:lifted #t)])
+        (ir:make-eval r (ir:make-atom x) (ir:make-atom (ir:make-use r))))))
+
+  ;; Is d a data decl whose cons (at least one) have no REPARG and no
+  ;; existential (GHC's isEnumerationTyCon)?
+  (define (enum-decl? d)
+    (match d
+      [(core:data _ _ _ cs)
+       (and (pair? cs)
+            (for-all (lambda (c)
+                       (and (null? (core:con-repargs c)) (null? (core:con-ex c))))
+                     cs))]
+      [else #f]))
+
+  ;; dataToTag*# @l @T x: 0 when T's one con is a box (eval x first
+  ;; when it may be a thunk), else the prim (Note [Primops]).
+  (define (data-to-tag env op full x)
+    (let ([d (type-arg-decl env full 1 op)]
+          [zero (ir:make-atom (ir:make-lit (core:make-num core:int 0)))])
+      (if (box-decl? d)
+          (match x
+            [(ir:use v)
+             (if (unforced? v)
+                 (ir:make-eval (fresh! env "y" (ir:var-rep v) #t) (ir:make-atom x) zero)
+                 zero)]
+            [(ir:lit _) zero]
+            [(ir:str _) zero]
+            [(ir:void) zero])
+          (prim-node op (list x)))))
+
+  ;; Is d a data decl with one con, a box (box-con? in (vhc backend rep))?
+  (define (box-decl? d)
+    (match d
+      [(core:data _ _ _ cs) (and (= (length cs) 1) (box-con? d (car cs)))]
+      [else #f]))
+
+  ;; The decl of the tycon at the head of the k-th (from 0) type arg
+  ;; of the primop op among full.
+  (define (type-arg-decl env full k op)
+    (match (type-arg full k op)
+      [(core:tcon name _)
+       (or (tycon-decl env name) (error 'type-arg-decl "tycon with no decl" name))]
+      [else (error 'type-arg-decl "type arg with no tycon head" (p:primop-occ op))]))
+
+  ;; The k-th (from 0) type arg among full, the args of the primop op.
+  (define (type-arg full k op)
+    (let ([ts (filter core:tyarg? full)])
+      (if (< k (length ts))
+          (match (list-ref ts k)
+            [(core:tyarg t) t]
+            [else (error 'type-arg "not a type arg" (p:primop-occ op))])
+          (error 'type-arg "primop short of its type args" (p:primop-occ op)))))
 
   ;;; Lets
 
@@ -858,7 +1070,7 @@
         [a (if (slot-strict? s) (force-atom env a k) (k a))]
         [else
          (let ([rep (or (slot-rep s) (expr-rep env e)
-                        (unsupported "T03" "rep of an arg" e))])
+                        (error 'lower-arg "arg of unknown rep" e))])
            (lower-arg-of env e rep (slot-strict? s) k))])))
 
   ;; lower-arg of a non-trivial e of rep.
@@ -883,8 +1095,9 @@
           (match body
             [(core:case _ _ ty _) (type-rep env '() ty)]
             [else
-             (let-values ([(head args) (collect-app body)])
-               (let* ([name (head-name head)]
+             (let-values ([(head full) (collect-app-args body)])
+               (let* ([args (filter value-arg? full)]
+                      [name (head-name head)]
                       [ty (and name (not (lookup-con env name)) (type-of env name))]
                       [n (length args)])
                  (cond
@@ -894,7 +1107,7 @@
                          (some (if (= (length (worker-args cr args)) (con-arity cr))
                                    (rhs-con-rep cr)
                                    core:lifted)))]
-                   [ty (list-ref (type-reps env ty n) n)]
+                   [ty (list-ref (inst-reps env ty full n) n)]
                    [else none])))]))))
 
   ;; The atom a given to k, forced first when it may be a thunk.
@@ -942,9 +1155,12 @@
       [(ir:pap _ _) core:lifted]
       [(ir:string _) core:addr]))
 
-  ;; con-rep of cr, or the T03 raise when the kind does not tell.
+  ;; con-rep of cr. A decl kind that does not tell is a
+  ;; levity-polymorphic UnliftedDatatypes decl: not in M2.
   (define (rhs-con-rep cr)
-    (or (con-rep cr) (unsupported "T03" "rep of a con" (cr-name cr))))
+    (or (con-rep cr)
+        (error 'lower "unsupported in M2: con of a type whose kind gives no rep"
+               (cr-name cr))))
 
   ;; The occ of a fresh binder for rhs, for readable dumps.
   (define (rhs-occ rhs)
@@ -977,16 +1193,20 @@
            (unbind-tyvars! env bndrs)
            x)])))
 
-  ;; lower-value-of of an app body: a con or a pap.
+  ;; lower-value-of of an app body: a con, an eta fun of a primop, or
+  ;; a pap.
   (define (lower-value-app env body build)
     (let-values ([(head args) (collect-app body)])
       (let* ([name (or (head-name head) (error 'lower-value-app "no var head" body))]
              [cr (lookup-con env name)])
-        (if cr
-            (lower-con env cr args build)
-            (let ([f (alias-target env name)])
-              (lower-pap env (var-of env f) (known-slots env f (length args))
-                         args build))))))
+        (cond
+          [cr (lower-con env cr args build)]
+          [(lookup-prim-head env name)
+           => (lambda (h) (lower-prim-app env body h name args build))]
+          [else
+           (let ([f (alias-target env name)])
+             (lower-pap env (var-of env f) (known-slots env f (length args))
+                        args build))]))))
 
   ;; Does e lower to a fun, con or pap rhs with nothing forced or
   ;; evaluated first? A lam; a worker app or an under-applied known fun
@@ -994,13 +1214,14 @@
   (define (value? env e)
     (let-values ([(bndrs body) (peel (ucm-strip env e))])
       (or (exists value-bndr? bndrs)
-          (let-values ([(head args) (collect-app body)])
+          (let-values ([(head full) (collect-app-args body)])
             (let ([name (head-name head)])
-              (and name (value-app? env name args)))))))
+              (and name (value-app? env name (filter value-arg? full) full)))))))
 
-  ;; value? of an app of name: a worker, or a known fun under-applied,
-  ;; with args that fit. A Prim id is no value (its lowering raises).
-  (define (value-app? env name args)
+  ;; value? of an app of name to args (full: with the type args): a
+  ;; worker, an under-applied primop or known fun, with args that fit.
+  ;; The other prim heads are T03b's.
+  (define (value-app? env name args full)
     (let ([cr (lookup-con env name)]
           [n (length args)])
       (cond
@@ -1014,7 +1235,15 @@
              [(= k m) (args-fit? env vals (con-slots cr))]
              [(< k m) (args-fit? env vals (given-slots cr k))]
              [else #f]))]
-        [(prim-module? name) #f]
+        [(lookup-prim-head env name)
+         => (lambda (h)
+              (match h
+                [(lower:primop op)
+                 (and (< n (p:primop-arity op))
+                      (args-fit? env args
+                                 (arg-slots env (prim-reps env op name full n) args)))]
+                [(lower:pseudo _) #f]
+                [(lower:unsafe_coerce) #f]))]
         [else
          (let ([f (alias-target env name)])
            (match (how-of env f)
@@ -1030,18 +1259,73 @@
       [else (and (fits? env (car args) (car slots))
                  (args-fit? env (cdr args) (cdr slots)))]))
 
-  ;; Does the arg e go into slot s with nothing forced or evaluated? A
-  ;; non-trivial unlifted arg is an eval: no.
-  ;; Slots here are a worker's or a known fun's: their rep is known.
+  ;; Does the arg e go into slot s with nothing forced, and nothing
+  ;; evaluated that is not ok-for-speculation (Note [ANF and floats])?
+  ;; Slots here are a worker's, a known fun's or a primop's: their rep
+  ;; is known.
   (define (fits? env e s)
     (let ([a (trivial env e)]
           [rep (slot-rep s)])
       (cond
         [a (not (and (slot-strict? s) (atom-unforced? a)))]
         [(not rep) (error 'fits? "slot of unknown rep" e)]
-        [(not (core:lifted? rep)) #f]
+        [(not (core:lifted? rep)) (ok-for-spec? env e)]
         [(slot-strict? s) (value? env e)]
         [else #t])))
+
+  ;; Is e ok for speculation? See Note [ANF and floats].
+  (define (ok-for-spec? env e)
+    (match e
+      [(core:var _)
+       (let ([a (trivial env e)])
+         (and a (not (atom-lifted? a))))]
+      [(core:lit _) #t]
+      [(core:app _ _) (prim-ok-for-spec? env e)]
+      [(core:lam bndrs body) (or (exists value-bndr? bndrs) (ok-for-spec? env body))]
+      [(core:let _ _) #f]
+      [(core:case _ _ _ _) #f]
+      [(core:cast inner _) (ok-for-spec? env inner)]
+      [(core:tyarg _) #t]
+      [(core:coarg _) #t]
+      [(core:fcall _ _ _ _ _) #f]))
+
+  ;; ok-for-spec? of an app: a saturated primop only.
+  (define (prim-ok-for-spec? env e)
+    (let-values ([(head full) (collect-app-args e)])
+      (let ([name (head-name head)])
+        (cond
+          [(not name) #f]
+          [(lookup-prim-head env name)
+           => (lambda (h)
+                (match h
+                  [(lower:primop op) (primop-ok-for-spec? env op name full)]
+                  [(lower:pseudo _) #f]
+                  [(lower:unsafe_coerce) #f]))]
+          [else #f]))))
+
+  ;; The primop op (its extid name) applied to full: saturated, and
+  ;; GHC's div rule, or an op that is ok and its unlifted args too.
+  (define (primop-ok-for-spec? env op name full)
+    (let ([args (filter value-arg? full)]
+          [m (p:primop-arity op)])
+      (cond
+        [(not (= (length args) m)) #f]
+        [(and (p:primop-div_like op) (> m 0) (nonzero-lit? (list-ref args (- m 1))))
+         (for-all (lambda (a) (ok-for-spec? env a)) (list-head args (- m 1)))]
+        [(primop-ok-for-speculation? op)
+         (for-all (lambda (r a) (or (and r (core:lifted? r)) (ok-for-spec? env a)))
+                  (prim-reps env op name full m)
+                  args)]
+        [else #f])))
+
+  ;; Is e a number literal that is not zero (GHC's isZeroLit, negated)?
+  (define (nonzero-lit? e)
+    (match e
+      [(core:lit l)
+       (match l
+         [(core:num _ v) (not (= v 0))]
+         [else #f])]
+      [else #f]))
 
   ;;; App helpers
 
@@ -1065,6 +1349,31 @@
 
   (define (value-arg? a)
     (not (core:tyarg? a)))
+
+  ;; collect-app with the type args kept, in order. A type arg outside
+  ;; a type lam on the way is the lam's, not the head's: it goes.
+  (define (collect-app-args e)
+    (let-values ([(head args lam?) (collect-args e)])
+      (values head args)))
+
+  ;; collect-app-args, and whether a type lam was on the way.
+  (define (collect-args e)
+    (match e
+      [(core:app fn args)
+       (let-values ([(head more lam?) (collect-args fn)])
+         (values head (append more (if lam? (filter value-arg? args) args)) lam?))]
+      [(core:cast inner _) (collect-args inner)]
+      [(core:lam bndrs body)
+       (if (exists value-bndr? bndrs)
+           (values e '() #f)
+           (let-values ([(head more lam?) (collect-args body)])
+             (values head more #t)))]
+      [else (values e '() #f)]))
+
+  ;; The args of the app e, type args kept (collect-app-args).
+  (define (full-args e)
+    (let-values ([(head args) (collect-app-args e)])
+      args))
 
   ;; The name of e when it is a var.
   (define (head-name e)
@@ -1098,6 +1407,13 @@
   (define (unforced? v)
     (and (core:lifted? (ir:var-rep v)) (not (ir:var-evaluated v))))
 
+  (define (atom-lifted? a)
+    (match a
+      [(ir:use v) (core:lifted? (ir:var-rep v))]
+      [(ir:lit _) #f]
+      [(ir:str _) #f]
+      [(ir:void) #f]))
+
   (define (atom-unforced? a)
     (match a
       [(ir:use v) (unforced? v)]
@@ -1113,12 +1429,12 @@
   (define (unknown-slots args)
     (map (lambda (a) (make-slot none #f)) args))
 
-  ;; The slots of the first n args of name, from its TYPE (Note [Reps
-  ;; from types]).
-  (define (callee-slots env name n)
+  ;; The slots of the first n args of name, from its TYPE instantiated
+  ;; by full, the args with the type args (Note [Reps from types]).
+  (define (callee-slots env name full n)
     (let ([ty (type-of env name)])
       (if ty
-          (map (lambda (r) (make-slot r #f)) (list-head (type-reps env ty n) n))
+          (map (lambda (r) (make-slot r #f)) (list-head (inst-reps env ty full n) n))
           (make-list n (make-slot none #f)))))
 
   ;; The slots of the first n params of name, a known fun.
@@ -1211,25 +1527,20 @@
           [(unary-op? env (alias-target env name)) (ucm-strip env (car args))]
           [else e]))))
 
-  ;; The atom of a use of name, or none for a worker. A local alias is
-  ;; its atom.
+  ;; The atom of a use of name, or none when it is no atom (a worker, a
+  ;; primop, …: no-atom-name?). A local alias is its atom.
   (define (var-atom env name)
     (cond
-      [(lookup-con env name) none]
-      [(prim-module? name) (unsupported "T03" "GHC.Internal.Prim id" name)]
+      [(no-atom-name? env name) none]
+      [(prim-module? name) (unsupported "T03b" "GHC.Internal.Prim id" name)]
       [else
-       (let ([x (lookup-ext env name)])
-         (cond
-           [(and x (core:worker? (extinfo-kind x))) none]
-           [(and x (core:primop? (extinfo-kind x))) (unsupported "T03" "primop" name)]
-           [else
-            (match (how-of env name)
-              [(lower:alias a) (some a)]
-              [(lower:known_fun _) (some (ir:make-use (var-of env name)))]
-              [(lower:unknown) (some (ir:make-use (var-of env name)))])]))]))
+       (match (how-of env name)
+         [(lower:alias a) (some a)]
+         [(lower:known_fun _) (some (ir:make-use (var-of env name)))]
+         [(lower:unknown) (some (ir:make-use (var-of env name)))])]))
 
-  ;; Is name in ghc-internal's GHC.Internal.Prim? Its ids (seq,
-  ;; coerce, realWorld#, …) are T03's.
+  ;; Is name in ghc-internal's GHC.Internal.Prim? Its ids other than
+  ;; primops (seq, coerce, realWorld#, …) are T03b's.
   (define (prim-module? name)
     (match name
       [(core:e u m _) (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim"))]

@@ -1,7 +1,7 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export rep-width box-rep? box-con? ex-co-count)
+  (export rep-width box-rep? box-con? ex-co-count no-atom-var? rep=?)
   (import (chezscheme)
           (vhc match)
           (prefix (ychr ground-types core) core:))
@@ -21,6 +21,10 @@
   - ex-co-count: how many value args of a worker fill the cobndrs
     among the con's existentials. They come first, and are no field.
     The iface's static_con test and lowering skip them.
+  - no-atom-var?: a var that is no IR atom (a worker, a primop, …).
+    Lowering builds something for it, so as a con arg it needs a
+    binding: the iface's static_con test and lowering's static tops
+    say caf for such a con (D195).
 
   Don't copy them.
   |#
@@ -75,4 +79,58 @@
              [(core:abstract _ _ _) #f]
              [(core:axiom _ _ _ _) #f])
            (= (length args) 1)
-           (box-rep? (core:reparg-rep (car args)))))))
+           (box-rep? (core:reparg-rep (car args))))))
+
+  ;; Is a use of the var name no IR atom? Lowering builds a rhs or a
+  ;; prim for it instead: a worker (con?: name is the worker of a known
+  ;; con; or an extid of kind worker), a primop, a GHC.Internal.Prim id
+  ;; other than the ones that are atoms (realWorld#, void#, proxy#,
+  ;; nullAddr#), and unsafeCoerce#. kind: name's extid kind, or none.
+  (define (no-atom-var? name con? kind)
+    (or con?
+        (and kind (or (core:worker? kind) (core:primop? kind)))
+        (match name
+          [(core:e u m occ)
+           (and (string=? u "ghc-internal")
+                (or (and (string=? m "GHC.Internal.Prim")
+                         (not (exists (lambda (a) (string=? a occ))
+                                      '("realWorld#" "void#" "proxy#" "nullAddr#"))))
+                    (and (string=? m "GHC.Internal.Unsafe.Coerce")
+                         (string=? occ "unsafeCoerce#"))))]
+          [(core:l _ _) #f])))
+
+  ;; Are the reps a and b the same? (vhc core lint) has its own copy:
+  ;; vhc/core can't import the backend.
+  (define (rep=? a b)
+    (match a
+      [(core:tuple xs) (match b [(core:tuple ys) (reps=? xs ys)] [else #f])]
+      [(core:sum xs) (match b [(core:sum ys) (reps=? xs ys)] [else #f])]
+      [else (= (rep-code a) (rep-code b))]))
+
+  (define (reps=? xs ys)
+    (cond
+      [(null? xs) (null? ys)]
+      [(null? ys) #f]
+      [else (and (rep=? (car xs) (car ys)) (reps=? (cdr xs) (cdr ys)))]))
+
+  ;; A number per rep constructor, for rep=?.
+  (define (rep-code rep)
+    (match rep
+      [(core:lifted) 0]
+      [(core:unlifted) 1]
+      [(core:int) 2]
+      [(core:int8) 3]
+      [(core:int16) 4]
+      [(core:int32) 5]
+      [(core:int64) 6]
+      [(core:word) 7]
+      [(core:word8) 8]
+      [(core:word16) 9]
+      [(core:word32) 10]
+      [(core:word64) 11]
+      [(core:addr) 12]
+      [(core:float) 13]
+      [(core:double) 14]
+      [(core:zero) 15]
+      [(core:tuple _) 16]
+      [(core:sum _) 17])))
