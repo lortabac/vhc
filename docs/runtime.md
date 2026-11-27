@@ -259,6 +259,121 @@ never makes one.
 `rt-apply.ss` prints whether cp0 inlines `apply1` into the caller. It
 doesn't, at levels 2 and 3 (S2 may revisit).
 
+## (vhc runtime data)
+
+`vhc/runtime/data.sls` holds the constructor record types, the tag
+tables, `dataToTag#` and field write-back (spec §8.1, §8.2). It
+imports prims (record ops) and thunk. The source is the same in both
+variants. The checker checks it (`--no-types`).
+
+| Export | What it does |
+|---|---|
+| `(make-con-rtd uid name nfields)` | the rtd of a constructor with `nfields` fields. `uid` is the interface's string (D102), `name` a symbol for printing |
+| `(register-tag-table! name entries)` | registers a data type's tags. `entries` is a list of `(key . tag)`, `key` the tag itself (nullary) or the rtd |
+| `(data->tag x)` | the 0-based tag of `x`. Forces `x` first |
+| `(force-field! r i)` | field `i` of `r` in WHNF, written back if it was a thunk |
+| `(force-car! p)`, `(force-cdr! p)` | the same on a pair |
+
+Representation (§8.1):
+
+- a nullary constructor is its tag, a fixnum;
+- a constructor with fields is a record of an rtd from `make-con-rtd`;
+- lists are pairs and `'()`. `(:)` and `[]` never get an rtd or a
+  table.
+
+### Record types
+
+`make-con-rtd` calls `make-record-type-descriptor` with the uid
+symbol: nongenerative, sealed, not opaque, no parent, `nfields`
+anonymous mutable fields, no tag field. Sizes: 16 32 32 48 bytes for
+1…4 fields.
+
+- The same uid gives the same (`eq?`) rtd, also across loads and
+  recompiles. `name` is ignored after the first call.
+- A new hash in the uid gives a new rtd.
+- The same uid with another layout raises: Chez checks the field
+  count, mutability, sealedness and field names. `make-con-rtd` says
+  "record type exists with another layout", and keeps Chez's own
+  text (what differs) in the irritants. Loading an object that
+  quotes such an rtd raises "incompatible record type" too. So it is
+  never silent.
+- So `make-con-rtd` must be the only maker of these rtds: one maker,
+  one layout.
+- Nongenerative rtds are never collected.
+
+### Tags
+
+Tags are 0-based (Core TAG − 1): what codegen puts in a nullary
+constructor's fixnum. One runtime-wide strong `eq?` hashtable maps rtd
+to tag. `register-tag-table!` fills it:
+
+- the tags of n entries are exactly 0…n−1, in any order. This catches
+  a table left 1-based;
+- a fixnum key must equal its tag, and stores nothing;
+- an rtd key (sealed, no parent) is stored. A reload overwrites it, so
+  a reordered type gets its new tags;
+- a tag or an rtd twice, a bad key or a negative tag raise. The checks
+  run first: a bad table stores nothing;
+- an empty list (an empty data type) is fine. `List` never has one.
+
+`data->tag` forces its argument (GHC does too), then: a fixnum is
+itself, `'()` is 0, a pair is 1, a record is its registered tag. A
+record with no table, or anything else, raises. It serves
+`dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`.
+
+`tagToEnum#` has no export: it is the identity, and lowering drops it.
+An out-of-range tag is undefined, as in GHC.
+
+A box type (`Int`, `Char`, `Word`…: one constructor, class `box`) must
+never reach `data->tag`: its value is the number itself, so the answer
+would be wrong. Lowering must turn `dataToTag#` on a type with one
+constructor into the literal `0` after an `eval` (a contract for
+S03, not done yet).
+
+### Write-back
+
+`force-field!` reads the field. If it holds a thunk, it forces it,
+stores the value back in the field and returns it. This is the §8.2
+write-back.
+
+- An evaluated thunk is written back too.
+- A non-thunk is never stored again: no write barrier.
+- If the force raises, nothing is stored.
+- The value is stored as it comes. It is not checked: a thunk's value
+  is in WHNF (D123). A lazy field inside the value is not forced.
+- The store comes after `force-thunk` returned, outside the D109
+  windows. An interrupt before the store leaves an evaluated thunk in
+  the field: still valid. Doing it twice stores the same value.
+
+In the portable variant `force-field!` goes through the prims record
+ops: slow (they build accessors), but it is only for show, tests and
+the REPL.
+
+### What codegen emits (a proposal: S04 decides)
+
+Generated code doesn't call `force-field!` and doesn't use the prims
+record ops. Codegen calls `make-con-rtd` at compile time and puts the
+rtd in the code as a quoted constant. The fasl loader interns it by
+uid (D102). Then the documented record ops on the constant are inline
+in both variants (cp0 makes `$object-ref`, `$object-set!` and
+`$record`; at level 2 the accessors keep their type check):
+
+```scheme
+((record-constructor 'RTD) a b)              ; allocation
+(eq? (record-rtd v) 'RTD)                    ; case dispatch
+((record-mutator 'RTD i) r v)                ; letrec back-patching
+(let ([x ((record-accessor 'RTD i) r)])      ; a lazy field
+  (if (thunk? x)
+      (let ([v (force-thunk x)]) ((record-mutator 'RTD i) r v) v)
+      x))
+```
+
+`'RTD` is the rtd object, not a symbol. A strict field is a plain
+read. For a pair it is the same with `car`/`set-car!`. A
+`(define |U:M.C%rtd| 'RTD)` can stay, for tools and the REPL.
+`rt-data.ss` checks that cp0 inlines the three ops at levels 2 and 3,
+and prints whether `force-field!` is inlined into a caller (it isn't).
+
 ## Variants
 
 One file, two bodies in a `meta-cond` on `rts-variant` from
