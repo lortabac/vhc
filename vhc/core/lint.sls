@@ -4,6 +4,8 @@
   (export
     ;; Linting
     lint-vcore vcore-externals?
+    ;; Shared with the IR lint (vhc backend ir-lint)
+    literal-rep
     ;; Test hooks (tests/unit/core-lint.ss only)
     for-each-place place-line place-text-thunk lint-for-each-name worker-type
     worker-rep)

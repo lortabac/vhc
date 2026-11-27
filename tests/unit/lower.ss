@@ -1,9 +1,9 @@
 ;;; Tests for (vhc backend lower-env) and (vhc backend lower), in
 ;;; process: the env on tests/core/sexp/pass/exprs.vcore, and the
 ;;; lowering of the fixtures under tests/lower, compared as datums.
-;;; Each fixture must read and lint clean first, and its IR passes a
-;;; small scope walk (scope-problems). What M2 never lowers raises
-;;; "unsupported in M2: ".
+;;; Each fixture must read and lint clean first, and its IR passes the
+;;; IR lint (vhc backend ir-lint) and prints back (vhc backend
+;;; ir-print). What M2 never lowers raises "unsupported in M2: ".
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
@@ -13,7 +13,10 @@
         (vhc backend lower-env)
         (vhc backend lower)
         (vhc backend join-points)
-        (only (vhc backend rep) rep-width peel)
+        (only (vhc backend rep) peel)
+        (vhc backend ir-lint)
+        (only (vhc backend ir-print) print-ir-top print-ir-module)
+        (only (vhc core print) print-fragment)
         (only (vhc backend core-iface) vcore->iface)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
@@ -214,380 +217,6 @@
 (check-equal! "param-reps-of: own top" '(zero lifted)
               (ir->datum (param-reps-of env (e-name "Exprs" "castTo"))))
 
-;;; The scope walk
-
-;; The vars a use may name outside its entry, as (name . var) datums:
-;; the own tops, and the extids that are not workers (a worker is a
-;; con rhs, never a use).
-(define (global-vars v m)
-  (append
-   (map (lambda (t) (let ([b (cadr t)]) (cons (cadr b) b)))
-        (map ir->datum (ir:module-binds m)))
-   (map (lambda (x)
-          (let ([n (ir->datum (core:extid-name x))]
-                [rep (core:extid-rep x)])
-            (cons n (list 'var n (ir->datum rep) (not (core:lifted? rep))))))
-        (filter (lambda (x) (not (core:worker? (core:extid-kind x))))
-                (cf:vcore-extids v)))))
-
-;; The arity of each own fun top, as (name . n) datums.
-(define (top-arities m)
-  (fold-left (lambda (acc t)
-               (let ([rhs (caddr t)])
-                 (if (eq? (car rhs) 'fun)
-                     (cons (cons (cadr (cadr t)) (length (cadr rhs))) acc)
-                     acc)))
-             '()
-             (map ir->datum (ir:module-binds m))))
-
-;; The strict marks of each con of v (own and imported decls), one
-;; per field atom, as (name . marks) datums: a REPARG's mark, #f for
-;; each leaf of a tuple or sum REPARG (its leaves are lazy). The count is the
-;; con's arity after flattening.
-(define (con-stricts v)
-  (let ([cons-of (lambda (d)
-                   (match d
-                     [(core:data _ _ _ cs) cs]
-                     [(core:newtype _ _ _ c _) (list c)]
-                     [(core:class _ _ _ _ c _) (list c)]
-                     [else '()]))])
-    (map (lambda (c) (cons (ir->datum (core:con-name c))
-                           (apply append (map reparg-marks (core:con-repargs c)))))
-         (apply append
-                (map cons-of (append (cf:vcore-decls v)
-                                     (map core:extdecl-decl (cf:vcore-extdecls v))))))))
-
-;; The marks of the atoms of a REPARG r (con-stricts).
-(define (reparg-marks r)
-  (let ([rep (core:reparg-rep r)])
-    (if (or (core:tuple? rep) (core:sum? rep))
-        (make-list (rep-width rep) #f)
-        (list (core:reparg-strict r)))))
-
-;; The problems of the IR module m of v, as (what datum) lists:
-;; - a use (or a call, apply or pap fn) whose record is not its
-;;   binding's, or that names nothing in scope;
-;; - an l name bound twice on one path;
-;; - an apply of a fn that is not evaluated;
-;; - an atom in tail position that may be a thunk (D123);
-;; - a binder with the wrong evaluated flag: #t for eval binders,
-;;   lets and letrecs of a fun, con or pap, fun and con tops, alt
-;;   binders of strict fields; #f for lets and tops of a thunk; #t for
-;;   every var that is not lifted; #f for a lifted let-values binder;
-;; - a var of tuple or sum rep (flattening leaves none);
-;; - a call of an own top or a local fun, a con, or an acon alt with
-;;   a wrong arg count (after flattening);
-;; - a case of an atom that may be a thunk;
-;; - a jump to a label not in scope, or with a wrong arg count; a
-;;   join label that is already in scope. Labels are in scope through
-;;   tail positions only: none in a fun or thunk body, an eval rhs or
-;;   a let-values rhs. A join's label is not in its own rhs; a
-;;   joinrec's are in every rhs (ir.chr Note [Join scope]);
-;; - a fun with known_calls #t used other than as a call's fn, and a
-;;   top with known_calls #t;
-;; - a str atom or a string top whose index is not in the module's
-;;   strings, and a string rhs that is not a top's.
-;; A prim's atoms are checked as uses. A small lint, until T07 has the
-;; real one.
-(define (scope-problems v m)
-  (define globals (global-vars v m))
-  (define arities (top-arities m))
-  (define con-marks (con-stricts v))
-  (define n-strings (length (ir:module-strings m)))
-  (define problems '())
-  ;; The names of the known_calls funs of the current top.
-  (define known '())
-  ;; The local funs of the current top, as (name . param count).
-  (define local-arities '())
-  (define (bad! what x) (set! problems (cons (list what x) problems)))
-  (define (value-use! x)
-    (when (member (cadr x) known) (bad! "known_calls fun used as a value" x)))
-  (define (flag! x want)
-    (unless (eq? (list-ref x 3) want) (bad! "wrong evaluated flag" x)))
-  (define (rep-flag! x)
-    (let ([rep (list-ref x 2)])
-      (when (and (pair? rep) (memq (car rep) '(tuple sum))) (bad! "tuple or sum var" x))
-      (unless (eq? rep 'lifted) (flag! x #t))))
-  (define (check-var! scope x)
-    (rep-flag! x)
-    (let ([b (or (assoc (cadr x) scope) (assoc (cadr x) globals))])
-      (cond
-        [(not b) (bad! "not in scope" x)]
-        [(not (equal? (cdr b) x)) (bad! "not the binding's record" x)])))
-  (define (bind scope x)
-    (rep-flag! x)
-    (when (assoc (cadr x) scope) (bad! "bound twice" x))
-    (cons (cons (cadr x) x) scope))
-  (define (index! x i)
-    (unless (< -1 i n-strings) (bad! "string index out of range" x)))
-  (define (atom! scope a)
-    (when (and (pair? a) (eq? (car a) 'use))
-      (check-var! scope (cadr a))
-      (value-use! (cadr a)))
-    (when (and (pair? a) (eq? (car a) 'str))
-      (index! a (cadr a))))
-  (define (atoms! scope as) (for-each (lambda (a) (atom! scope a)) as))
-  (define (unforced? a)
-    (and (pair? a) (eq? (car a) 'use)
-         (eq? (list-ref (cadr a) 2) 'lifted) (not (list-ref (cadr a) 3))))
-  ;; x is r's binder, for its known_calls.
-  (define (rhs! scope x r)
-    (case (car r)
-      [(fun)
-       (when (cadddr r) (set! known (cons (cadr x) known)))
-       (set! local-arities (cons (cons (cadr x) (length (cadr r))) local-arities))
-       (expr! (fold-left bind scope (cadr r)) '() (caddr r) #t)]
-      [(thunk) (expr! scope '() (cadr r) #t)]
-      [(con)
-       (let ([n (assoc (cadr r) con-marks)])
-         (unless (and n (= (length (cdr n)) (length (caddr r))))
-           (bad! "con arg count" r)))
-       (atoms! scope (caddr r))]
-      [(pap) (check-var! scope (cadr r)) (value-use! (cadr r)) (atoms! scope (caddr r))]
-      [(string) (bad! "string rhs not in a top" r)]
-      [else (bad! "unknown rhs" r)]))
-  ;; labels: the labels in scope, as (label . param count).
-  (define (expr! scope labels e tail?)
-    (case (car e)
-      [(atom)
-       (atom! scope (cadr e))
-       (when (and tail? (unforced? (cadr e))) (bad! "tail atom may be a thunk" e))]
-      [(call)
-       (check-var! scope (cadr e))
-       (let ([n (or (assoc (cadr (cadr e)) arities)
-                    (assoc (cadr (cadr e)) local-arities))])
-         (when (and n (not (= (cdr n) (length (caddr e))))) (bad! "call arg count" e)))
-       (atoms! scope (caddr e))]
-      [(apply)
-       (check-var! scope (cadr e))
-       (value-use! (cadr e))
-       (unless (list-ref (cadr e) 3) (bad! "apply of a fn not evaluated" e))
-       (atoms! scope (caddr e))]
-      [(prim) (atoms! scope (caddr e))]
-      [(values) (atoms! scope (cadr e))]
-      [(let-values)
-       (for-each (lambda (x) (when (eq? (list-ref x 2) 'lifted) (flag! x #f))) (cadr e))
-       (expr! scope '() (caddr e) #f)
-       (expr! (fold-left bind scope (cadr e)) labels (cadddr e) tail?)]
-      [(let)
-       (flag! (cadr e) (not (eq? (car (caddr e)) 'thunk)))
-       (rhs! scope (cadr e) (caddr e))
-       (expr! (bind scope (cadr e)) labels (cadddr e) tail?)]
-      [(letrec)
-       (for-each (lambda (b) (flag! (cadr b) (not (eq? (car (caddr b)) 'thunk))))
-                 (cadr e))
-       (let ([s (fold-left (lambda (s b) (bind s (cadr b))) scope (cadr e))])
-         (for-each (lambda (b) (rhs! s (cadr b) (caddr b))) (cadr e))
-         (expr! s labels (caddr e) tail?))]
-      [(eval)
-       (flag! (cadr e) #t)
-       (expr! scope '() (caddr e) #f)
-       (expr! (bind scope (cadr e)) labels (cadddr e) tail?)]
-      [(case)
-       (atom! scope (cadr e))
-       (when (unforced? (cadr e)) (bad! "case of an atom that may be a thunk" e))
-       (for-each (lambda (alt) (alt! scope labels alt tail?)) (caddr e))]
-      [(join)
-       (let ([l (cadr e)]
-             [ps (caddr e)])
-         (when (assoc l labels) (bad! "label already in scope" e))
-         (expr! (fold-left bind scope ps) labels (cadddr e) tail?)
-         (expr! scope (cons (cons l (length ps)) labels) (list-ref e 4) tail?))]
-      [(joinrec)
-       (let ([ls (append (map (lambda (j) (cons (cadr j) (length (caddr j)))) (cadr e))
-                         labels)])
-         (for-each (lambda (j)
-                     (when (assoc (cadr j) labels) (bad! "label already in scope" j)))
-                   (cadr e))
-         (for-each (lambda (j)
-                     (expr! (fold-left bind scope (caddr j)) ls (cadddr j) tail?))
-                   (cadr e))
-         (expr! scope ls (caddr e) tail?))]
-      [(jump)
-       (let ([l (assoc (cadr e) labels)])
-         (cond
-           [(not l) (bad! "jump to a label not in scope" e)]
-           [(not (= (cdr l) (length (caddr e)))) (bad! "jump arg count" e)]))
-       (atoms! scope (caddr e))]
-      [else (bad! "unknown expr" e)]))
-  (define (alt! scope labels alt tail?)
-    (let ([con (cadr alt)]
-          [bs (caddr alt)])
-      (when (and (pair? con) (eq? (car con) 'acon))
-        (let ([n (assoc (cadr con) con-marks)])
-          (cond
-            [(not (and n (= (length (cdr n)) (length bs)))) (bad! "alt binder count" alt)]
-            [else
-             (for-each (lambda (b strict?) (when strict? (flag! b #t))) bs (cdr n))])))
-      (expr! (fold-left bind scope bs) labels (cadddr alt) tail?)))
-  (for-each (lambda (t)
-              (let ([kind (car (caddr t))])
-                (when (memq kind '(fun con)) (flag! (cadr t) #t))
-                (when (eq? kind 'thunk) (flag! (cadr t) #f))
-                (when (and (eq? kind 'fun) (cadddr (caddr t)))
-                  (bad! "known_calls on a top" (cadr t)))
-                (set! known '())
-                (set! local-arities '())
-                (if (eq? kind 'string)
-                    (begin (rep-flag! (cadr t)) (index! t (cadr (caddr t))))
-                    (rhs! '() (cadr t) (caddr t)))))
-            (map ir->datum (ir:module-binds m)))
-  (reverse problems))
-
-;; The walk finds what it should.
-(let* ([plus (ir:make-var (e-name "Exprs" "plus") core:lifted #t)]
-       [m (lambda (rhs)
-            (ir:make-module "main" "Exprs" 1 '() '() (list (ir:make-top plus rhs)) '()))]
-       [problems
-        (lambda (rhs) (map car (scope-problems exprs (m rhs))))]
-       [xv (ir:make-var (core:make-l "x" 0) core:lifted #f)]
-       [xv-ev (ir:make-var (core:make-l "x" 0) core:lifted #t)]
-       [yv (ir:make-var (core:make-l "y" 1) core:lifted #t)])
-  (check-equal! "scope walk: fine" '()
-                (problems (ir:make-fun (list xv)
-                                       (ir:make-eval yv (ir:make-atom (ir:make-use xv))
-                                                     (ir:make-atom (ir:make-use yv)))
-                                       #f)))
-  (check-equal! "scope walk: unbound" '("not in scope")
-                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use yv)) #f)))
-  (check-equal! "scope walk: not the binding's record" '("not the binding's record")
-                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use xv-ev)) #f)))
-  (check-equal! "scope walk: tail atom" '("tail atom may be a thunk")
-                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-use xv)) #f)))
-  (check-equal! "scope walk: apply" '("apply of a fn not evaluated")
-                (problems (ir:make-fun (list xv) (ir:make-apply xv '()) #f)))
-  (check-equal! "scope walk: a let is not in scope in its rhs" '("not in scope")
-                (problems (ir:make-fun (list xv)
-                                       (ir:make-let yv (ir:make-pap yv '())
-                                                    (ir:make-atom (ir:make-use yv)))
-                                       #f)))
-  (check-equal! "scope walk: evaluated flags"
-                '("wrong evaluated flag" "wrong evaluated flag" "wrong evaluated flag")
-                (problems (ir:make-fun
-                           (list (ir:make-var (core:make-l "n" 0) core:int #f))
-                           (ir:make-let xv (ir:make-pap plus '())
-                                        (let ([body (ir:make-atom ir:void)])
-                                          (ir:make-let yv (ir:make-thunk body) body)))
-                           #f)))
-  (check-equal! "scope walk: call arg count" '("call arg count")
-                (problems (ir:make-fun (list xv) (ir:make-call plus '()) #f)))
-  (check-equal! "scope walk: con arg count" '("con arg count")
-                (problems (ir:make-fun
-                           (list xv)
-                           (ir:make-let yv
-                                        (ir:make-con (ghc "GHC.Internal.Types" "I#") '())
-                                        (ir:make-atom (ir:make-use yv)))
-                           #f)))
-  (check-equal! "scope walk: bound twice" '("bound twice")
-                (problems (ir:make-fun (list xv xv) (ir:make-atom ir:void) #f)))
-  (check-equal! "scope walk: case of a thunk" '("case of an atom that may be a thunk")
-                (problems (ir:make-fun (list xv)
-                                       (ir:make-case (ir:make-use xv) '())
-                                       #f)))
-  (let ([i-alt (lambda (bs)
-                 (ir:make-alt (core:make-acon (ghc "GHC.Internal.Types" "I#")) bs
-                              (ir:make-atom ir:void)))])
-    (check-equal! "scope walk: alt binder count" '("alt binder count")
-                  (problems (ir:make-fun
-                             (list xv-ev)
-                             (ir:make-case (ir:make-use xv-ev) (list (i-alt '())))
-                             #f))))
-  (check-equal! "scope walk: letrec flag" '("wrong evaluated flag")
-                (let ([g (ir:make-var (core:make-l "g" 1) core:lifted #f)]
-                      [f (ir:make-fun '() (ir:make-atom ir:void) #f)])
-                  (problems (ir:make-fun (list xv)
-                                         (ir:make-letrec (list (ir:make-bind g f))
-                                                         (ir:make-atom ir:void))
-                                         #f))))
-  (check-equal! "scope walk: thunk top flag" '("wrong evaluated flag")
-                (problems (ir:make-thunk (ir:make-atom ir:void))))
-  ;; Joins (ir.chr Note [Join scope]).
-  (let* ([k (core:make-l "k" 2)]
-         [z (ir:make-var (core:make-l "z" 3) core:lifted #f)]
-         [vd (ir:make-atom ir:void)]
-         [w4 (ir:make-var (core:make-l "w" 4) core:lifted #f)]
-         [jmp (lambda as (ir:make-jump k as))]
-         [join-k (lambda (body) (ir:make-join k (list z) vd body))]
-         [in-fun (lambda (body) (problems (ir:make-fun (list xv-ev) body #f)))])
-    (check-equal! "scope walk: join and jump" '() (in-fun (join-k (jmp ir:void))))
-    (check-equal! "scope walk: joinrec" '()
-                  (in-fun (ir:make-joinrec
-                           (list (ir:make-jbind k (list z) (jmp (ir:make-use z))))
-                           (jmp ir:void))))
-    (check-equal! "scope walk: jump with no join" '("jump to a label not in scope")
-                  (in-fun (jmp ir:void)))
-    (check-equal! "scope walk: jump arg count" '("jump arg count")
-                  (in-fun (join-k (jmp))))
-    (check-equal! "scope walk: a join's label is not in its own rhs"
-                  '("jump to a label not in scope")
-                  (in-fun (ir:make-join k (list z) (jmp ir:void) (jmp ir:void))))
-    (check-equal! "scope walk: jump inside a thunk" '("jump to a label not in scope")
-                  (in-fun (join-k (ir:make-let w4 (ir:make-thunk (jmp ir:void)) vd))))
-    (check-equal! "scope walk: jump inside a fun" '("jump to a label not in scope")
-                  (in-fun (join-k (ir:make-let yv (ir:make-fun (list z) (jmp ir:void) #f)
-                                               vd))))
-    (check-equal! "scope walk: jump in an eval rhs" '("jump to a label not in scope")
-                  (in-fun (join-k (ir:make-eval yv (jmp ir:void) vd))))
-    (check-equal! "scope walk: jump in a let-values rhs" '("jump to a label not in scope")
-                  (in-fun (join-k (ir:make-let-values '() (jmp ir:void) vd))))
-    (check-equal! "scope walk: a join label already in scope" '("label already in scope")
-                  (in-fun (join-k (join-k (jmp ir:void)))))
-    (check-equal! "scope walk: local call arg count" '("call arg count")
-                  (in-fun (ir:make-let yv (ir:make-fun (list z) vd #f)
-                                       (ir:make-call yv '()))))
-    (check-equal! "scope walk: jump in an alt" '()
-                  (in-fun (join-k (ir:make-case (ir:make-use xv-ev)
-                                                (list (ir:make-alt core:default '()
-                                                                   (jmp ir:void)))))))
-    (check-equal! "scope walk: join params are bound" '()
-                  (in-fun (ir:make-join k (list z)
-                                        (ir:make-eval yv (ir:make-atom (ir:make-use z))
-                                                      (ir:make-atom (ir:make-use yv)))
-                                        (jmp ir:void)))))
-  ;; known_calls.
-  (let* ([f (ir:make-var (core:make-l "f" 2) core:lifted #t)]
-         [kf (ir:make-fun (list (ir:make-var (core:make-l "p" 3) core:lifted #f))
-                          (ir:make-atom ir:void)
-                          #t)]
-         [value-use '("known_calls fun used as a value")]
-         [in-let (lambda (body)
-                   (problems (ir:make-fun (list xv-ev) (ir:make-let f kf body) #f)))])
-    (check-equal! "scope walk: a known_calls fun called" '()
-                  (in-let (ir:make-call f (list ir:void))))
-    (check-equal! "scope walk: apply of a known_calls fun" value-use
-                  (in-let (ir:make-apply f (list ir:void))))
-    (check-equal! "scope walk: a known_calls fun as an arg" value-use
-                  (in-let (ir:make-call f (list (ir:make-use f)))))
-    (check-equal! "scope walk: a pap of a known_calls fun" value-use
-                  (in-let (ir:make-let yv (ir:make-pap f '())
-                                       (ir:make-atom (ir:make-use yv)))))
-    (check-equal! "scope walk: known_calls on a top" '("known_calls on a top")
-                  (problems (ir:make-fun (list xv) (ir:make-atom ir:void) #t))))
-  ;; Strings: the module m has none.
-  (check-equal! "scope walk: str index out of range" '("string index out of range")
-                (problems (ir:make-fun (list xv) (ir:make-atom (ir:make-str 0)) #f)))
-  (check-equal! "scope walk: string top index out of range" '("string index out of range")
-                (let ([sv (ir:make-var (e-name "Exprs" "s") core:addr #t)])
-                  (map car (scope-problems
-                            exprs
-                            (ir:make-module "main" "Exprs" 1 '() '()
-                                            (list (ir:make-top sv (ir:make-string 0)))
-                                            '())))))
-  (check-equal! "scope walk: string rhs in a let" '("string rhs not in a top")
-                (problems (ir:make-fun (list xv)
-                                       (ir:make-let (ir:make-var (core:make-l "s" 1)
-                                                                 core:addr #t)
-                                                    (ir:make-string 0)
-                                                    (ir:make-atom ir:void))
-                                       #f)))
-  (check-equal! "scope walk: str in range" '()
-                (let ([f (ir:make-fun (list xv) (ir:make-atom (ir:make-str 0)) #f)])
-                  (map car (scope-problems
-                            exprs
-                            (ir:make-module "main" "Exprs" 1 '() '()
-                                            (list (ir:make-top plus f))
-                                            (list (string->utf8 "a"))))))))
-
 ;;; Fixtures
 
 ;; join-points on its own output changes nothing.
@@ -596,14 +225,44 @@
                 (ir->datum (ir:module-binds m))
                 (ir->datum (ir:module-binds (join-points m)))))
 
+;; The IR lint's problems in the module m of v, as text.
+(define (lint-lines v m)
+  (map lint-problem->string (lint-ir (vcore->lint-env v) m)))
+
+;; A datum of ir->datum with its reps spelled as Core prints them: a
+;; tuple or sum rep is (tuple R …), not (tuple (R …)). No other IR
+;; datum has the head tuple or sum.
+(define (ir-datum->print-datum d)
+  (cond
+    [(and (pair? d) (memq (car d) '(tuple sum)) (pair? (cdr d)) (list? (cadr d))
+          (null? (cddr d)))
+     (cons (car d) (map ir-datum->print-datum (cadr d)))]
+    [(pair? d) (map ir-datum->print-datum d)]
+    [else d]))
+
+;; Each top of m prints as text that reads back as its datum.
+(define (prints-back! what m)
+  (check-equal! (string-append what ": prints back")
+                (map (lambda (t) (ir-datum->print-datum (ir->datum t)))
+                     (ir:module-binds m))
+                (map (lambda (t)
+                       (read (open-string-input-port (print-fragment print-ir-top t))))
+                     (ir:module-binds m))))
+
+;; The lint and printer checks on the module m of v.
+(define (lints-clean! what v m)
+  (check-equal! (string-append what ": IR lint") '() (lint-lines v m))
+  (prints-back! what m))
+
 ;; The IR module of a fixture. Also checks the fixture's decls as they
-;; are, no scope problems, and that join-points is idempotent on it.
+;; are, the IR lint, the printer, and that join-points is idempotent
+;; on it.
 (define (lowered-module path)
   (let* ([v (read-clean path)]
          [m (lower-vcore v)])
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
-    (check-equal! (string-append path ": scope") '() (scope-problems v m))
+    (lints-clean! path v m)
     (idempotent! path m)
     m))
 
@@ -2374,7 +2033,8 @@
 
 ;; Calls (f b w m) for each entry b of v, in order: w is v with every
 ;; other entry stubbed, m its IR module or the message lowering raises.
-;; Returns the results, appended (each a list).
+;; A module that lowers must pass the IR lint and print back. Returns
+;; the results, appended (each a list).
 (define (each-entry v f)
   (let ([bs (cf:vcore-binds v)])
     (let loop ([rest bs])
@@ -2384,15 +2044,16 @@
                  [w (cf:vcore-with-binds
                      v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
                  [m (guard (c [(message-condition? c) (condition-message c)])
-                      (lower-vcore w))]
-                 [r (f b w m)])
-            (append r (loop (cdr rest))))))))
+                      (lower-vcore w))])
+            (unless (string? m) (lints-clean! (car (bind-occs b)) w m))
+            (let ([r (f b w m)])
+              (append r (loop (cdr rest)))))))))
 
 ;; Each top of v lowered with every other entry stubbed: its occ and
 ;; its IR top as a datum, or the message its entry raises. A rec gives
 ;; one per def. The tops of an entry are found by offset: an entry has
-;; as many tops as defs. A module that lowers must pass the scope walk,
-;; and join-points is idempotent on it.
+;; as many tops as defs. A module that lowers must pass the IR lint
+;; (each-entry), and join-points is idempotent on it.
 (define (lower-each v)
   (let ([offset 0])
     (each-entry
@@ -2401,9 +2062,7 @@
        (let* ([occs (bind-occs b)]
               [i offset])
          (set! offset (+ offset (length occs)))
-         (unless (string? m)
-           (check-equal! (string-append (car occs) ": scope") '() (scope-problems w m))
-           (idempotent! (car occs) m))
+         (unless (string? m) (idempotent! (car occs) m))
          (map (lambda (occ k)
                 (cons occ (if (string? m)
                               m
@@ -2599,7 +2258,7 @@
   (for-each (lambda (e r)
               (check-equal! (string-append "Foreign: " (car e)) (cdr e) (cdr r)))
             expect res)
-  ;; The scope walk, the unsupported tops stubbed.
+  ;; The IR lint, the unsupported tops stubbed.
   (let ([w (cf:vcore-with-binds
             v (map (lambda (b)
                      (if (exists (lambda (o) (string=? o (bind-occ b)))
@@ -2607,7 +2266,7 @@
                          b
                          (stub b)))
                    (cf:vcore-binds v)))])
-    (check-equal! "Foreign: scope" '() (scope-problems w (lower-vcore w)))))
+    (lints-clean! "Foreign" w (lower-vcore w))))
 
 ;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
 ;; and the probe primcall are prims (each safety kept); capi, labels,
@@ -3887,3 +3546,81 @@
   (check-equal! "zero-wide pap: iface" 'caf (cdr (assoc "p" (iface-kinds v))))
   (check-equal! "zero-wide pap: a thunk" 'thunk
                 (car (caddr (ir->datum (list-ref (ir:module-binds (lower-vcore v)) 2))))))
+
+;;; The IR lint and printer over the corpus
+
+;; The IR heads (term functors) in x, and the known_calls flags of its
+;; funs, added to the sets heads and flags.
+(define (note-heads! heads flags x)
+  (cond
+    [(compound? x)
+     (hashtable-set! heads (term-functor x) #t)
+     (when (ir:fun? x) (hashtable-set! flags (ir:fun-known_calls x) #t))
+     (vector-for-each (lambda (y) (note-heads! heads flags y)) (term-args x))]
+    [(pair? x) (for-each (lambda (y) (note-heads! heads flags y)) x)]
+    [(symbol? x) (hashtable-set! heads x #t)]
+    [else (void)]))
+
+;; The .vcore files of dir, sorted, with their dir.
+(define (vcores-in dir)
+  (map (lambda (f) (string-append dir "/" f))
+       (filter (lambda (f) (string=? (path-extension f) "vcore"))
+               (list-sort string<? (directory-list dir)))))
+
+;; Every golden that lowers as a whole passes the lint and prints
+;; back. With the tests/lower fixtures (lowered-module) and foreign's
+;; entries, the corpus has every IR constructor, all four effects, and
+;; known_calls #t and #f. module is the container, so not counted.
+(let ([heads (make-eq-hashtable)]
+      [flags (make-eqv-hashtable)]
+      [whole 0])
+  (for-each
+   (lambda (path)
+     (let* ([v (read-ok path)]
+            [m (guard (c [(message-condition? c) (condition-message c)])
+                 (lower-vcore v))])
+       (unless (string? m)
+         (when (starts-with? path "tests/core/golden")
+           (set! whole (+ whole 1))
+           (lints-clean! path v m))
+         (note-heads! heads flags (ir:module-binds m)))))
+   (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
+  (each-entry (read-ok "tests/lower/foreign.vcore")
+              (lambda (b w m)
+                (unless (string? m) (note-heads! heads flags (ir:module-binds m)))
+                '()))
+  (check-equal! "goldens: 31 lower as a whole" 31 whole)
+  (let* ([schema (call-with-input-file ir-schema-path read)]
+         [tagged? (lambda (tag) (lambda (x) (and (pair? x) (eq? (car x) tag))))]
+         [functors (fold-right
+                    (lambda (t acc)
+                      (append (map caddr (filter (tagged? 'constructor) t)) acc))
+                    '()
+                    (filter (tagged? 'type) (cddr schema)))])
+    (check-equal! "corpus: every IR constructor" '()
+                  (filter (lambda (f) (not (or (eq? f 'ir__module)
+                                               (hashtable-contains? heads f))))
+                          functors))
+    (check! "corpus: the schema has constructors" (> (length functors) 30)))
+  (check-equal! "corpus: known_calls #t and #f" '(#t #t)
+                (list (hashtable-contains? flags #t) (hashtable-contains? flags #f))))
+
+;; The module text: a module line, a str line per string, a top line
+;; per top (Note [IR text] in (vhc backend ir-print)).
+(let* ([m (lowered-module "tests/lower/strings.vcore")]
+       [text (call-with-string-output-port (lambda (out) (print-ir-module out m)))]
+       [ds (let ([in (open-string-input-port text)])
+             (let loop ()
+               (let ([d (read in)])
+                 (if (eof-object? d) '() (cons d (loop))))))]
+       [n (length (ir:module-strings m))])
+  (check-equal! "module text: header" '(module "main" "Strings" 1) (car ds))
+  (check-equal! "module text: strings"
+                (map (lambda (bv i) (list 'str i bv)) (ir:module-strings m) (iota n))
+                (list-head (cdr ds) n))
+  (check-equal! "module text: tops"
+                (map (lambda (t) (ir-datum->print-datum (ir->datum t)))
+                     (ir:module-binds m))
+                (list-tail (cdr ds) n))
+  (check-equal! "module text: one line per form" (length ds)
+                (length (filter (lambda (c) (char=? c #\newline)) (string->list text)))))

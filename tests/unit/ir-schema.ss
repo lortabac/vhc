@@ -1,6 +1,7 @@
 ;;; The Lower IR schema (vhc/chr/ir.chr, spec §7.3): its types and
 ;;; constructors, the generated library under a prefix, a fasl round trip.
 (import (chezscheme) (tests harness)
+        (only (tests unit-util) ir-schema-path)
         (only (checker schema) read-schema schema->sigs)
         (prefix (ychr ground-types ir) ir:)
         (prefix (ychr ground-types core) core:))
@@ -8,7 +9,7 @@
 ;;; The schema: its types, constructors and fields.
 
 (define schema
-  (call-with-input-file "build/gen/ychr/ground-types/ir.schema.scm" read))
+  (call-with-input-file ir-schema-path read))
 
 ;; The (type ...) entries.
 (define types
