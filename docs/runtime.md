@@ -14,7 +14,7 @@ Keep the two in step. Exports are procedures or values, never macros.
 | Export | What it does |
 |---|---|
 | `prims-variant` | `'internal` or `'portable` |
-| `(arity-mask f)` | the arity mask of procedure `f`: bit n set if `f` takes n arguments. Same as `procedure-arity-mask`. A 64-parameter lambda gives 2^64, a bignum: test bits with `bitwise-bit-set?` |
+| `(arity-mask f)` | the arity mask of procedure `f`: bit n set if `f` takes n arguments. Same as `procedure-arity-mask`. From 60 parameters it is a bignum (a fixnum has 61 bits: 60 parameters give 2^60): test bits with `bitwise-bit-set?` |
 | `(record-ref/unchecked r i)` | field `i` of record `r` |
 | `(record-set!/unchecked r i v)` | sets field `i` of `r` to `v` |
 | `(record-cas!/unchecked r i old new)` | if field `i` is `eq?` to `old`, sets it to `new`, gives `#t`; else `#f`. May fail spuriously on weak-memory machines: callers retry |
@@ -205,6 +205,59 @@ update. The pop is by link (`head := t.s1`), so:
   blackholed, with a dangling link;
 - a raise caught outside every thunk leaves the head at the thunk
   that raised. Code that catches there must restore the head itself.
+
+## (vhc runtime apply)
+
+`vhc/runtime/apply.sls` applies unknown functions and builds their
+PAPs (spec §8.5). It imports prims (for `arity-mask`) and thunk (for
+an error message). The source is the same in both variants. The
+checker checks it (`--no-types`).
+
+| Export | What it does |
+|---|---|
+| `(apply1 f a1)` … `(apply4 f a1 … a4)` | apply `f` to 1…4 arguments |
+| `(apply-fn f a …)` | the same for any count. Codegen uses it from 5 arguments |
+
+`f` must be a procedure in WHNF. Lowering writes the `eval` out
+(D123), so `apply` never forces `f`. Then, with N arguments:
+
+- exact (the mask has bit N): the call, in tail position;
+- fewer: a PAP, a procedure whose mask is exactly 2^(arity - N).
+  Calling it with the rest calls `f` with all the arguments;
+- more: `f` gets its arity's worth, and the result is applied to the
+  rest the same way. The result is WHNF (D123): no force.
+
+A dummy argument (D29) counts like any other: `(apply1 io 0)` runs an
+`IO` action.
+
+Errors (Chez `error`, not Haskell exceptions: they are compiler bugs):
+
+- `f` not a procedure: "not a function". A thunk gets its own message;
+- arity 0 (mask 1, `(lambda () …)`), mask 0, or a rest lambda in the
+  slow path: "not a Haskell function value".
+
+The fast path of `applyN` is `procedure?`, `arity-mask`, then
+`(fxbit-set? m N)` when the mask is a fixnum. The rest is out of line.
+
+PAPs:
+
+- up to 4 captured arguments and up to 8 parameters in all: a plain
+  lambda from a table, `(lambda (b1 … br) (f a1 … an b1 … br))`;
+- else an arity wrapper procedure (mask 2^r) around a rest lambda that
+  calls `apply` again. Slower, rare. Still a procedure: no record
+  wrapper (D182). Called directly with a wrong count, Chez raises;
+- a PAP of a PAP is a nested closure. GHC flattens it; we don't. The
+  depth is bounded by the arity;
+- PAPs of known functions are lambdas that codegen writes itself. The
+  runtime builds PAPs only for unknown calls.
+
+A function value has a one-bit mask (Note [One-bit masks] in
+`apply.sls`). A mask with several bits (a `case-lambda`) goes through
+when it has bit N, else it is treated as its smallest arity. Codegen
+never makes one.
+
+`rt-apply.ss` prints whether cp0 inlines `apply1` into the caller. It
+doesn't, at levels 2 and 3 (S2 may revisit).
 
 ## Variants
 
