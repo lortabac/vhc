@@ -14,6 +14,7 @@ import GHC.Core
   , bindersOfBinds
   , collectArgs
   )
+import GHC.Core.Class (Class, className)
 import GHC.Data.FastString (unpackFS)
 import GHC.Driver.DynFlags (DynFlags)
 import GHC.Types.Name (isExternalName, nameOccName)
@@ -26,20 +27,29 @@ import GHC.Unit.Module.ModGuts
   )
 
 import VHC.Export.Conv (Result (..), collect)
-import VHC.Export.Core (Entry (..), File (..))
+import VHC.Export.Core (DictSel (..), Entry (..), File (..))
 import VHC.Export.Decl (convertTyCons)
 import VHC.Export.Expr (binderRules, convertBinds, convertRule, convertSpecReq)
 import VHC.Export.Extern (externals)
 import VHC.Export.Foreign (capiTargets, fexportEntries, fwrapperEntries)
 import VHC.Export.Header (moduleHeader)
-import VHC.Export.Implicit (implicitBinds)
-import VHC.Export.Names (moduleKey, specCopyNames, topNames, varOcc)
+import VHC.Export.Implicit (classSelectors, implicitBinds)
+import VHC.Export.Names
+  ( TopNames
+  , externalName
+  , lookupTop
+  , moduleKey
+  , specCopyNames
+  , topNames
+  , varOcc
+  )
 import VHC.Export.Store (ImpSpec (..), TcInfo (..))
 
 -- | The file of a module: the header, the declarations, the axioms,
--- the externals (with ext), the bindings (the implicit ones first),
--- the rules, the spec requests, the fexports and the fwrappers, in
--- spec 6.1's order. Also returns the number of join points demoted.
+-- the externals (with ext), the class-op marks, the bindings (the
+-- implicit ones first), the rules, the spec requests, the fexports and
+-- the fwrappers, in spec 6.1's order. Also returns the number of join
+-- points demoted.
 moduleFile :: Bool -> DynFlags -> TcInfo -> ModGuts -> Either String (File, Int)
 moduleFile ext dflags info guts = do
   let fns = map isFn (tcImpSpecs info)
@@ -52,6 +62,7 @@ moduleFile ext dflags info guts = do
   -- Names before the header, so a duplicate binder is reported before
   -- the export check.
   top <- topNames (mg_module guts) dropped allBinds
+  dictSels <- traverse (dictSel top) (classSelectors (mg_tcs guts))
   header <- moduleHeader ext dflags info guts
   (decls, axioms, declRefs) <- convertTyCons (mg_tcs guts) (mg_fam_insts guts)
   capi <- capiTargets (tcFords info) allBinds
@@ -79,6 +90,7 @@ moduleFile ext dflags info guts = do
           ++ map EDecl axioms
           ++ map EExtId extIds
           ++ map EExtDecl extDecls
+          ++ map EDictSel dictSels
           ++ map EBind (resValue binds)
           ++ map ERule (resValue rules)
           ++ map ESpec (resValue specs)
@@ -86,6 +98,15 @@ moduleFile ext dflags info guts = do
           ++ map EFWrapper (resValue fwraps)
       joins = resJoins binds + resJoins rules + resJoins specs
   pure (File {fileHeader = header, fileEntries = entries}, joins)
+
+-- | The dictsel mark of a selector of class cls, field i.
+dictSel :: TopNames -> (Var, Class, Int) -> Either String DictSel
+dictSel top (v, cls, i) = do
+  n <- case lookupTop top v of
+    Just n -> Right n
+    Nothing -> Left (varOcc v ++ ": internal: a selector with no top-level name")
+  c <- externalName (className cls)
+  pure (DictSel n c i)
 
 -- | GHC's copies for the imported SPECIALISE pragmas (Note
 -- [Specialisation requests] in VHC.Export.Expr), found by shape, not by

@@ -15,7 +15,7 @@
     read-literal read-fod read-expr read-conv read-safety read-target
     read-bind read-def read-alt read-altcon
     read-decl read-tcb read-tcvis read-con read-reparg read-field read-srcbang
-    read-unp read-str read-implbang read-branch read-extdecl
+    read-unp read-str read-implbang read-branch read-extdecl read-dictsel
     read-rule read-spec read-fexport read-fwrapper)
   (import (chezscheme)
           (vhc std)
@@ -120,7 +120,7 @@
   (define-record-type file-acc
     (fields (mutable rank) (mutable header)
             (mutable decls) (mutable extids) (mutable extdecls)
-            (mutable binds) (mutable rules) (mutable specs)
+            (mutable dictsels) (mutable binds) (mutable rules) (mutable specs)
             (mutable fexports) (mutable fwrappers))
     (sealed #t))
 
@@ -1376,6 +1376,24 @@
         [(classop) core:classop]
         [else (fail! cur col (bad-head "an IDKIND" sym))])))
 
+  ;;; Class-op marks
+
+  ;; The reader below: see Note [One reader per schema type].
+
+  (define (read-dictsel rd)
+    (let* ([cur (rd-cur rd)]
+           [col (cursor-col cur)]
+           [head (form-head! cur "a dictsel")])
+      (case head
+        [(dictsel)
+         (let* ([name (e-field rd head "a dictsel NAME must be an e name")]
+                [cls (e-field rd head "a dictsel CLASS must be an e name")]
+                [index (field rd head read-int-atom)])
+           (end! rd head)
+           (when (< index 0) (fail! cur col "a dictsel N must be >= 0"))
+           (core:make-dictsel name cls index))]
+        [else (fail! cur col (bad-head "a dictsel" head))])))
+
   ;;; Rules and spec requests
 
   ;; The readers below: see Note [One reader per schema type].
@@ -1452,7 +1470,8 @@
   ;; The section of an entry head, in §6.1's order, or none for a head
   ;; that is no entry (abstract too: only an extdecl holds one). 0
   ;; format line, 1 header, 2 tycon declarations, 3 axioms, 4 extid, 5
-  ;; extdecl, 6 bindings, 7 rules, 8 spec, 9 fexport, 10 fwrapper.
+  ;; extdecl, 6 dictsel, 7 bindings, 8 rules, 9 spec, 10 fexport, 11
+  ;; fwrapper.
   (define (entry-rank head)
     (case head
       [(vhc-core) (some 0)]
@@ -1461,11 +1480,12 @@
       [(axiom) (some 3)]
       [(extid) (some 4)]
       [(extdecl) (some 5)]
-      [(nonrec rec) (some 6)]
-      [(rule) (some 7)]
-      [(spec) (some 8)]
-      [(fexport) (some 9)]
-      [(fwrapper) (some 10)]
+      [(dictsel) (some 6)]
+      [(nonrec rec) (some 7)]
+      [(rule) (some 8)]
+      [(spec) (some 9)]
+      [(fexport) (some 10)]
+      [(fwrapper) (some 11)]
       [else none]))
 
   ;; The section of rank, for messages.
@@ -1477,11 +1497,12 @@
       [(3) "an axiom"]
       [(4) "an extid"]
       [(5) "an extdecl"]
-      [(6) "a binding"]
-      [(7) "a rule"]
-      [(8) "a spec entry"]
-      [(9) "an fexport"]
-      [(10) "an fwrapper"]
+      [(6) "a dictsel"]
+      [(7) "a binding"]
+      [(8) "a rule"]
+      [(9) "a spec entry"]
+      [(10) "an fexport"]
+      [(11) "an fwrapper"]
       [else (error 'rank-text "no such rank" rank)]))
 
   ;; Reads the entry on line number (2 or more) into acc.
@@ -1526,6 +1547,10 @@
             (let ([x (read-extdecl rd)])
               (expect-end! cur)
               (file-acc-extdecls-set! acc (cons x (file-acc-extdecls acc))))]
+           [(dictsel)
+            (let ([x (read-dictsel rd)])
+              (expect-end! cur)
+              (file-acc-dictsels-set! acc (cons x (file-acc-dictsels acc))))]
            [(nonrec rec)
             (let ([x (read-top-bind rd)])
               (expect-end! cur)
@@ -1560,6 +1585,7 @@
                    (reverse (file-acc-decls acc))
                    (reverse (file-acc-extids acc))
                    (reverse (file-acc-extdecls acc))
+                   (reverse (file-acc-dictsels acc))
                    (reverse (file-acc-binds acc))
                    (reverse (file-acc-rules acc))
                    (reverse (file-acc-specs acc))
@@ -1571,7 +1597,7 @@
   ;; diag (else none), and the diags in line order (at most max-diags).
   (define (read-core-text path text)
     (let ([strings (make-hashtable string-hash string=?)]
-          [acc (make-file-acc 0 none '() '() '() '() '() '() '() '())])
+          [acc (make-file-acc 0 none '() '() '() '() '() '() '() '() '())])
       ;; The diag of a line, or none.
       (define (line-diag line)
         (cond

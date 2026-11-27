@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "PatSyn" (flags 1 ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fignore-asserts" "-fspecialise" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper") ("-fexpose-all-unfoldings" "-fignore-interface-pragmas" "-fomit-interface-pragmas" "-fpedantic-bottoms" "-fspecialise-aggressively" "-funbox-strict-fields")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsdata (e "main" "PatSyn" "P")) (export nstc (e "main" "PatSyn" "T"))) #t)
 (data (e "main" "PatSyn" "T") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))) ((con (e "main" "PatSyn" "MkT") 1 () () ((field one (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted (srcbang unpnone strnone) lazy #f)) (tcon (e "main" "PatSyn" "T")) (e "main" "PatSyn" "MkT") ((reparg (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f)) #f)))
 (extid (e "ghc-internal" "GHC.Internal.Types" "$tcInt") (tcon (e "ghc-internal" "GHC.Internal.Types" "TyCon")) lifted vanilla)

@@ -10,6 +10,7 @@
 :- chr_type vcore ---> vcore(header :: header, decls :: list(decl),
                              extids :: list(extid),
                              extdecls :: list(extdecl),
+                             dictsels :: list(dictsel),
                              binds :: list(bind), rules :: list(rule),
                              specs :: list(spec),
                              fexports :: list(fexport),

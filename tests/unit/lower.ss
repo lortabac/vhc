@@ -185,6 +185,19 @@
     (check-equal! "local fun: its TYPE" (ir->datum int-ty)
                   (ir->datum (type-of env (core:make-l "g" 5))))
     (unbind-local! env g)))
+
+;; selector-class: the class of an own selector, from its dictsel mark
+;; (golden Decls: classes Z, V, U and Sh).
+(let ([denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+  (define (class-of occ)
+    (let ([c (selector-class denv (e-name "Decls" occ))])
+      (if c (ir->datum c) 'none)))
+  (check-equal! "selector-class: u" '(e "main" "Decls" "U") (class-of "u"))
+  (check-equal! "selector-class: $p1Sh" '(e "main" "Decls" "Sh") (class-of "$p1Sh"))
+  (check-equal! "selector-class: $p1V" '(e "main" "Decls" "V") (class-of "$p1V"))
+  (check-equal! "selector-class: a class worker" 'none (class-of "C:U"))
+  (check-equal! "selector-class: an l name" 'none
+                (let ([c (selector-class denv (core:make-l "u" 0))]) (if c c 'none))))
 ;; type-rep of a forall: a type binder's has the body's rep, a coercion
 ;; binder's is lifted (a function of a zero-width arg).
 (let* ([renv (make-lower-env (read-ok "tests/lower/reps.vcore"))]

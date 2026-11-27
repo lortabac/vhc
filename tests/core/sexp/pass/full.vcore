@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Full" (flags 1 () ()) ((dep "ghc-internal" "GHC.Internal.List") (dep "ghc-internal" "GHC.Internal.Ptr")) ((export nsvar (e "main" "Full" "twice"))) #t)
 (newtype (e "main" "Full" "Age") () (tcon (e "ghc-internal" "GHC.Internal.Types" "Type")) (con (e "main" "Full" "Age") 1 () () ((field many (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted (srcbang unpnone strnone) lazy #f)) (tcon (e "main" "Full" "Age")) (e "main" "Full" "Age") ((reparg (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) lifted #f)) #f) (e "main" "Full" "N:Age"))
 (axiom (e "main" "Full" "N:Age") representational (e "main" "Full" "Age") ((branch () () () () (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")) ())))

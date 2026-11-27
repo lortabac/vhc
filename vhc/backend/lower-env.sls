@@ -7,7 +7,7 @@
     ;; The env
     make-lower-env
     ;; Names
-    lookup-con lookup-ext extinfo-kind lookup-top topinfo-var
+    lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
@@ -84,10 +84,12 @@
   ;; a vector by serial of opt(local). serial: the next fresh serial
   ;; (Note [Fresh names]).
   ;; tycons: the tycon decls by symbol (tycon). tyvars: the type lam
-  ;; binders in scope, by serial (Note [Reps from types]).
+  ;; binders in scope, by serial (Note [Reps from types]). dictsels:
+  ;; the class of each own class-op selector, by symbol (its dictsel
+  ;; mark).
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
-            (mutable scope) (mutable serial) (mutable tyvars))
+            (mutable scope) (mutable serial) (mutable tyvars) dictsels)
     (sealed #t))
 
   ;; A tycon: how many binders it has, and its kind after them.
@@ -124,10 +126,11 @@
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
-                          (make-eqv-hashtable))])
+                          (make-eqv-hashtable) (make-eq-hashtable))])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
+      (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
       (let ([rhss (make-eq-hashtable)])
         (for-each (lambda (b) (add-tops! env rhss b)) (cf:vcore-binds v))
         (mark-static-tops! env rhss))
@@ -218,6 +221,18 @@
   (define (lookup-ext env name)
     (match name
       [(core:e _ _ _) (hashtable-lookup (env-exts env) (top-symbol name))]
+      [(core:l _ _) none]))
+
+  (define (add-dictsel! env x)
+    (match x
+      [(core:dictsel name cls _)
+       (hashtable-set! (env-dictsels env) (top-symbol name) cls)]))
+
+  ;; The class of the own class-op selector name (its dictsel mark), or
+  ;; none for any other name.
+  (define (selector-class env name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup (env-dictsels env) (top-symbol name))]
       [(core:l _ _) none]))
 
   ;; rhss: the rhs of each own top, by symbol, for mark-static-tops!.

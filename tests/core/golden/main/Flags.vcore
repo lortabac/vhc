@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Flags" (flags 0 ("-fignore-interface-pragmas" "-fomit-interface-pragmas" "-funbox-strict-fields") ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fexpose-all-unfoldings" "-fignore-asserts" "-fpedantic-bottoms" "-fspecialise" "-fspecialise-aggressively" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsvar (e "main" "Flags" "f"))) #t)
 (extid (e "ghc-internal" "GHC.Internal.Num" "$fNumInt") (tcon (e "ghc-internal" "GHC.Internal.Num" "Num") (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))) lifted vanilla)
 (extid (e "ghc-internal" "GHC.Internal.Num" "+") (forall (tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted"))))) specified (arrow ct many (tcon (e "ghc-internal" "GHC.Internal.Num" "Num") (tv (l "a" 0))) (arrow tt many (tv (l "a" 0)) (arrow tt many (tv (l "a" 0)) (tv (l "a" 0)))))) lifted classop)

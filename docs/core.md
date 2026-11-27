@@ -55,11 +55,12 @@ is the same as the golden `tests/core/golden/main/Hello.vcore`.
 Spec §6.1 has all of it. This is the short version.
 
 A file is a list of entries, one per line, in this order: the format
-line, the header, the type declarations, the externals, the bindings,
-the rules, the `spec` requests, the foreign exports.
+line, the header, the type declarations, the externals, the class-op
+marks, the bindings, the rules, the `spec` requests, the foreign
+exports.
 
-- **`(vhc-core 1)`**: line 1. `1` is the format version. A reader
-  rejects another one.
+- **`(vhc-core 2)`**: line 1. `2` is the format version. A reader
+  rejects another one. Version 1 (M1) had no `dictsel` entries.
 - **`header`**: line 2. Unit, module, the effective flags (`-O` level
   and the flags on and off), the imported modules, the exports, and
   EXTERNALS (`#t` if the file has an externals section).
@@ -71,9 +72,14 @@ the rules, the `spec` requests, the foreign exports.
 - **Externals**: `extid` is the type of an external value, `extdecl`
   is the declaration of an external type. They make the file
   self-contained for Lint.
+- **Class-op marks**: `(dictsel NAME CLASS N)`, one per selector of
+  each class of the module: NAME selects field N of CLASS's
+  constructor (superclasses first, then methods). It is GHC's
+  `ClassOpId`. The backend finds selectors by it, not by the shape of
+  their right-hand side. Imported selectors are `extid ... classop`.
 - **Bindings**: `nonrec` and `rec`. There are no implicit bindings:
   wrappers, class selectors and record selectors are ordinary
-  bindings.
+  bindings. Each class selector also has a `dictsel` mark.
 - **After the bindings**: `rule` (a rewrite rule), `spec` (a request
   from an imported `SPECIALISE`, D114/D168), `fexport` (a foreign
   export) and `fwrapper` (the label of a `wrapper` import).
@@ -102,7 +108,7 @@ Some points that surprise people:
 An excerpt of `tests/core/golden/main/Hello.vcore` (the source is one
 binding, `greeting = "hello"`). Long lines are cut with `...`:
 
-    (vhc-core 1)
+    (vhc-core 2)
     (header "main" "Hello" (flags 1 ("-fcross-module-specialise" ...) ("-fexpose-all-unfoldings" ...)) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsvar (e "main" "Hello" "greeting"))) #t)
     (extid (e "ghc-internal" "GHC.Internal.CString" "unpackCString#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) (tcon (e "ghc-internal" "GHC.Internal.Types" "List") (tcon (e "ghc-internal" "GHC.Internal.Types" "Char")))) lifted vanilla)
     ...
@@ -221,6 +227,8 @@ its externals. In short:
 2. **Scoping.** Every `var` and `tv` is bound, with the scope rules of
    the spec. Every `tcon`, `tprom`, `acon`, `dfun` and axiom names a
    declaration. `fexport` and `fwrapper` name things of the module.
+   `dictsel` names a selector of a class of the module: a top-level
+   binder with a selector type, a field that exists, one mark each.
 3. **Positions.** `tyarg` and `coarg` only as arguments (`coarg` also
    as a body or an alternative's right-hand side, D172). The type and
    value arguments of a call follow its type's `forall`s and `arrow`s.

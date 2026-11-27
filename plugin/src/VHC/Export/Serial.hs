@@ -22,6 +22,7 @@ import VHC.Export.Core
   , Con (..)
   , Decl (..)
   , Def (..)
+  , DictSel (..)
   , Entry (..)
   , Expr (..)
   , ExtId (..)
@@ -82,6 +83,7 @@ entryEvents :: Entry -> [Event] -> [Event]
 entryEvents (EDecl d) = declEvents d
 entryEvents (EExtId (ExtId n t _ _)) = refName n . typeEvents t
 entryEvents (EExtDecl d) = declEvents d
+entryEvents (EDictSel (DictSel n c _)) = refName n . refName c
 entryEvents (EBind b) = bindEvents b
 entryEvents (ERule r) = ruleEvents r
 entryEvents (ESpec r) = specReqEvents r

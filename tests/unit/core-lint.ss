@@ -525,6 +525,64 @@
               (decls-lint (list data-t) (list (g-line "(lit (num int 1))")
                                               (fexport-line (m-name "A")))))
 
+;;; Scoping: class-op marks (S7)
+
+;; tests/core/lint/pass/dictsel.vcore: classes U (unary) and S (a
+;; superclass U and a method), the selectors u, $p1S and m, and one.
+;; Each test drops the fixture's dictsel lines and puts its own there.
+(define dictsel-lines
+  (filter (lambda (l) (not (starts-with? l "(dictsel ")))
+          (split-lines (slurp "tests/core/lint/pass/dictsel.vcore"))))
+
+;; The lines before the bindings.
+(define dictsel-head
+  (let loop ([ls dictsel-lines])
+    (if (starts-with? (car ls) "(nonrec ") '() (cons (car ls) (loop (cdr ls))))))
+
+;; The line of the first mark.
+(define first-mark (+ (length dictsel-head) 1))
+
+(define (dictsel-lint . marks)
+  (lint-lines "t" (apply lines (append dictsel-head marks
+                                       (list-tail dictsel-lines
+                                                  (length dictsel-head))))))
+
+(define (mark occ cls n)
+  (format "(dictsel ~a ~a ~a)" (m-name occ) (m-name cls) n))
+
+;; The diag line at column col of mark line k (0 is the first).
+(define (mark-diag k col text)
+  (format "t:~a:~a: error: ~a" (+ first-mark k) col text))
+
+(define (not-a-class cls)
+  (format "dictsel class ~a is not a class of this module" cls))
+
+(check-equal! "dictsel: the fixture's marks" '()
+              (dictsel-lint (mark "u" "U" 0) (mark "$p1S" "S" 0) (mark "m" "S" 1)))
+(check-equal! "dictsel: no marks" '() (dictsel-lint))
+(check-equal! "dictsel: one per (CLASS, N), two names"
+              (list (mark-diag 1 48 (format "dictsel index 0 of ~a ~a (first on line ~a)"
+                                            (m-name "S") "is marked twice" first-mark)))
+              (dictsel-lint (mark "$p1S" "S" 0) (mark "m" "S" 0)))
+(check-equal! "dictsel: CLASS is a data type, not a class"
+              (list (mark-diag 0 29 (not-a-class (ghc "Types" "Int"))))
+              (dictsel-lint (format "(dictsel ~a ~a 0)" (m-name "u")
+                                    (ghc "Types" "Int"))))
+(check-equal! "dictsel: NAME is a class worker"
+              (list (mark-diag 0 10 (format "dictsel ~a is not a top-level binder"
+                                            (m-name "C:U"))))
+              (dictsel-lint (mark "C:U" "U" 0)))
+(check-equal! "dictsel: NAME and CLASS both wrong: two diags"
+              (list (mark-diag 0 10 (format "dictsel ~a is not a top-level binder"
+                                            (m-name "x")))
+                    (mark-diag 0 29 (not-a-class (m-name "Y"))))
+              (dictsel-lint (mark "x" "Y" 0)))
+(check-equal! "dictsel: the selector of another class"
+              (list (mark-diag 0 10
+                               (format "dictsel ~a does not have a selector type of ~a"
+                                       (m-name "u") (m-name "S"))))
+              (dictsel-lint (mark "u" "S" 1)))
+
 ;;; Scoping: constructors
 
 ;; case g of x { v -> g }: v is a vanilla extid, not a CON.

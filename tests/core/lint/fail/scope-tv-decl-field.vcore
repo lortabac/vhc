@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 1 () ()) () () #t)
 (data (e "main" "M" "E") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))) ((con (e "main" "M" "MkE") 1 ((tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))))) () ((field one (tv (l "a" 1)) lifted (srcbang unpnone strnone) lazy #f)) (tcon (e "main" "M" "E")) (e "main" "M" "MkE") ((reparg (tv (l "a" 0)) lifted #f)) #f) (con (e "main" "M" "NoE") 2 () () () (tcon (e "main" "M" "E")) (e "main" "M" "NoE") () #f)))
 (extid (e "ghc-internal" "GHC.Internal.Base" "id") (forall (tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted"))))) specified (arrow tt many (tv (l "a" 0)) (tv (l "a" 0)))) lifted vanilla)

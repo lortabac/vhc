@@ -27,14 +27,14 @@
     type(tcb/0), type(tcvis/0), type(con/0), type(reparg/0),
     type(field/0), type(srcbang/0), type(unp/0), type(str/0),
     type(implbang/0), type(branch/0), type(extid/0), type(idkind/0),
-    type(extdecl/0), type(rule/0), type(spec/0), type(fexport/0),
-    type(fwrapper/0)
+    type(extdecl/0), type(dictsel/0), type(rule/0), type(spec/0),
+    type(fexport/0), type(fwrapper/0)
 ]).
 :- use_module(scheme).
 
 %%% Files and header
 
-% The format line, (vhc-core 1).
+% The format line, (vhc-core 2).
 :- chr_type format ---> 'vhc-core'(version :: int).
 
 % The header entry.
@@ -257,6 +257,10 @@
 
 % The extdecl entry: an external declaration.
 :- chr_type extdecl ---> extdecl(decl :: decl).
+
+% The dictsel entry: an own class-op selector (spec §6.1, Class-op
+% marks). N (field index) is the field of the class CON it selects.
+:- chr_type dictsel ---> dictsel(name :: name, cls :: name, index :: int).
 
 % The rule entry.
 :- chr_type rule ---> rule(name :: string, act :: activation, head :: name,

@@ -97,31 +97,35 @@
                 (binder "twice" (fun 1) lifted #t))
               (binder-lines "Foreign"))
 
-;; Tycons: family and axiom are left out, cons in tag order.
+;; Tycons: family and axiom are left out, cons in tag order. The one
+;; binder is the selector insert.
 (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi "Decls")))])
-  (let ([lines (read-lines o)])
+  (let* ([lines (read-lines o)]
+         [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
     (check-equal! "iface Decls: status 0" 0 status)
     (check-equal! "iface Decls: no stderr" "" e)
     (check-equal! "iface Decls: format line" '(vhc-iface 1) (car lines))
     (check-equal! "iface Decls: iface line"
                   (list 'iface "main" "Decls" 1 (file-hash (pass-file "decls")))
                   (cadr lines))
+    (check-equal! "iface Decls: binders" '((binder "insert" (fun 1) lifted #f))
+                  (filter (lambda (l) (eq? (car l) 'binder)) (cddr lines)))
     (check-equal! "iface Decls: tycons"
                   '("Coll" "Ex" "G" "Ord2" "P" "Proxy2" "R:DFInt" "Wrap")
-                  (map cadr (cddr lines)))
+                  (map cadr ts))
     (check-equal! "iface Decls: unary class"
                   '(tycon "Coll" class ((dcon "C:Coll" 1 ((cfield lifted #f)) erased)))
-                  (caddr lines))
+                  (list-ref ts 0))
     (check-equal! "iface Decls: zero field is a tag"
                   '(tycon "G" data ((dcon "GInt" 1 ((cfield zero #f)) tag)))
-                  (list-ref lines 4))
+                  (list-ref ts 2))
     (check-equal! "iface Decls: nullary"
                   '(tycon "Proxy2" data ((dcon "P2" 1 () tag)))
-                  (list-ref lines 7))
+                  (list-ref ts 5))
     (check-equal! "iface Decls: newtype"
                   '(tycon "Wrap" newtype ((dcon "Wrap" 1 ((cfield lifted #f)) erased)))
-                  (list-ref lines 9))
-    (let ([dcon (car (list-ref (list-ref lines 6) 3))])
+                  (list-ref ts 7))
+    (let ([dcon (car (list-ref (list-ref ts 4) 3))])
       (check-equal! "iface Decls: record fields"
                     '((cfield int #f) (cfield lifted #t))
                     (list-ref dcon 3))
@@ -192,7 +196,7 @@
     (for-each
      (lambda (l) (display l p) (newline p))
      (list
-      "(vhc-core 1)"
+      "(vhc-core 2)"
       stat-header
       ;; P: an Int# field and a strict lifted field.
       (moved "decls" "Decls" "(data (e \"main\" \"Decls\" \"P\")")

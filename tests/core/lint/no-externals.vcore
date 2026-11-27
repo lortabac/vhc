@@ -1,2 +1,2 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 1 () ()) () () #f)

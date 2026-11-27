@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Box" (flags 1 () ()) ((dep "ghc-internal" "GHC.Internal.Base")) () #t)
 (data (e "main" "Box" "B") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))) ((con (e "main" "Box" "B") 1 () () ((field one (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) int (srcbang unpnone strnone) lazy #f)) (tcon (e "main" "Box" "B")) (e "main" "Box" "B") ((reparg (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) int #f)) #f)))
 (data (e "main" "Box" "BA") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))) ((con (e "main" "Box" "BA") 1 () () ((field one (tcon (e "ghc-internal" "GHC.Internal.Prim" "ByteArray#")) unlifted (srcbang unpnone strnone) lazy #f)) (tcon (e "main" "Box" "BA")) (e "main" "Box" "BA") ((reparg (tcon (e "ghc-internal" "GHC.Internal.Prim" "ByteArray#")) unlifted #f)) #f)))

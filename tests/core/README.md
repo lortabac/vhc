@@ -184,8 +184,8 @@ Helpers:
 ## Where each construct is used
 
 Every construct of the schema (`vhc/chr/core.chr`, spec section 6.1):
-147 of them, one per head symbol or enum symbol. 144 are in a golden,
-and all 147 are in a reader fixture of `sexp/pass/`. Three need
+148 of them, one per head symbol or enum symbol. 145 are in a golden,
+and all 148 are in a reader fixture of `sexp/pass/`. Three need
 Core that source can't give, so only a reader fixture has them: they
 are marked "boot-export grep". The boot-export grep of the boot export (266 + 241 + 1
 modules) found none of the three: `(tco `, `(co phantom` and `nulladdr`
@@ -207,9 +207,10 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `prim` (as an `extdecl`) | Case:23; pass `decls` |
 | `abstract` (only as an `extdecl`) | AbsBoot.Use:19; pass `externals-types` |
 | `extid`, `extdecl` | Case:4, Case:20; pass `externals-types`, `full` |
+| `dictsel` | Decls:90; pass `decls` |
 | `nonrec` | every golden; pass `exprs` |
-| `rec` and `def` | Facts:67, Names:43, Join:43; pass `exprs` |
-| `rule` | Facts:101, ImpSpec:51; pass `rules` |
+| `rec` and `def` | Facts:70, Names:43, Join:43; pass `exprs` |
+| `rule` | Facts:104, ImpSpec:51; pass `rules` |
 | `spec` | ImpSpec:52; pass `rules` |
 | `fexport`, `fwrapper` | FFI:91, FFI:93; pass `foreign` |
 
@@ -240,15 +241,15 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `cobndr` | Types:67; pass `exprs` |
 | `info`, `pragma` | Data:37; pass `info` |
 | spec `inline`, `nopragma` | Decls0:70, Data:37; pass `info` |
-| spec `inlinable`, `noinline`, `opaque` | Facts:69, Facts:96, Facts:95; pass `info` |
-| act `always`, `never` | Facts:64, Data:37; pass `info` |
+| spec `inlinable`, `noinline`, `opaque` | Facts:72, Facts:99, Facts:98; pass `info` |
+| act `always`, `never` | Facts:67, Data:37; pass `info` |
 | act `final` (the wrappers) | Decls0:70; pass `info` |
-| act `before`, `after` | Facts:97, Facts:99; pass `info` |
+| act `before`, `after` | Facts:100, Facts:102; pass `info` |
 | match `conlike`, `funlike` | Decls0:70, Data:37; pass `info` |
 | `nounf` | Data:37; pass `info` |
-| `unfolding` with `srcuser`, `srcsystem`, `srccompulsory` | Facts:68, Decls0:70, Facts:91; pass `info` |
-| `dfun` | Facts:67, Ext.Lib:62; pass `info` |
-| `unfwhen`, `unfifargs` | Decls0:70, Facts:69; pass `info` |
+| `unfolding` with `srcuser`, `srcsystem`, `srccompulsory` | Facts:71, Decls0:70, Facts:94; pass `info` |
+| `dfun` | Facts:70, Ext.Lib:64; pass `info` |
+| `unfwhen`, `unfifargs` | Decls0:70, Facts:72; pass `info` |
 | `unfnever` | Big:27 (the INLINABLE `big`); pass `info` |
 
 `BootUnfolding` is printed as `nounf`, so no golden shows it.
@@ -283,11 +284,11 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `label`, `isfunction`, `isdata` | FFI:79, FFI:80; pass `foreign`, `literals` |
 | `nulladdr` | boot-export grep: 0 in the boot export (desugared Core has `nullAddr#` as a variable, spec 6.1); pass `literals` |
 | `var`, `lit`, `app`, `lam` | everywhere; pass `exprs` |
-| `let` | Case:49, Facts:93; pass `exprs` |
+| `let` | Case:49, Facts:96; pass `exprs` |
 | `case`, `alt`, `acon` | Case:46, Data:45; pass `exprs` |
 | `alit` | Case:46; pass `exprs` |
 | altcon `default` | Case:46; pass `exprs` |
-| `cast` | Decls0:73, Ext.Lib:57; pass `exprs` |
+| `cast` | Decls0:73, Ext.Lib:59; pass `exprs` |
 | `tyarg` | Case:49; pass `exprs` |
 | `coarg` | Types:62; pass `exprs` |
 | `fcall`, `ccall`, `static`, `unsafe` | FFI:68; pass `exprs`, `foreign` |
@@ -505,6 +506,8 @@ Layout:
   the fail files. `scope.vcore` has the tricky scopes,
   `scope-decls.vcore` a newtype, a class, an axiom and a `dfun`,
   `scope-foreign.vcore` an `fcall`, an `fexport` and an `fwrapper`,
+  `dictsel.vcore` the `dictsel` marks of a unary class and of a class
+  with a superclass,
   `coarg.vcore` a `coarg` as a tail: the selector of `~` and two
   nested cases (D172).
 - `fail/NAME.vcore` and `fail/NAME.expected`. Names start with the
@@ -539,6 +542,7 @@ fail fixture says why.
 | S4 | Scopes (the list after "Scopes") | `scope-let-self`, `scope-case-binder-scrut`, `scope-alt-binder-outside`. The rest (`rec`, left to right lists, unfoldings) is in `pass/scope.vcore` and in `core-lint.ss` |
 | S5 | A `worker` `extid` names a `CON` | `scope-worker-extid` |
 | S6 | Foreign entries | `scope-fexport-unbound`, `scope-fwrapper-label`, `scope-fcall-type` (an S2 diag) |
+| S7 | Class-op marks | `scope-dictsel-unbound` (S7a), `scope-dictsel-class` (S7b), `scope-dictsel-index` (S7c), `scope-dictsel-type` (S7d), `scope-dictsel-twice` (S7e, one per NAME). Pass: `dictsel`. One per (CLASS, N) with two names is in `core-lint.ss` |
 | A1 | Arity and positions: the arguments follow the head's type | `arity-value-for-tyarg`, `arity-tyarg-for-value` |
 | A2 | Arity and positions: counted heads | `arity-worker-few-tyargs`, `arity-worker-many-tyargs`, `arity-worker-over`, `arity-primop-over`, `arity-fcall-over`, `arity-dfun-args` |
 | A3 | `tyarg` only as arguments; `coarg` also as a lam/let body or alt rhs (D172) | `arity-tyarg-let`, `arity-coarg-let`. Pass: `coarg`. The other positions are in `core-lint.ss` |

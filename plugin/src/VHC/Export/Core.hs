@@ -52,6 +52,7 @@ module VHC.Export.Core
   , Branch (..)
   , ExtId (..)
   , IdKind (..)
+  , DictSel (..)
   , Rule (..)
   , SpecReq (..)
   , FExport (..)
@@ -67,12 +68,13 @@ data File = File
   }
 
 -- | An entry after the header: a declaration (an axiom too), an
--- external, a top-level binding, a rule, a spec request or a foreign
--- declaration.
+-- external, a class-op mark, a top-level binding, a rule, a spec
+-- request or a foreign declaration.
 data Entry
   = EDecl Decl
   | EExtId ExtId
   | EExtDecl Decl
+  | EDictSel DictSel
   | EBind Bind
   | ERule Rule
   | ESpec SpecReq
@@ -302,6 +304,10 @@ data ExtId = ExtId Name Type Rep IdKind
 
 -- | IDKIND of an extid.
 data IdKind = Vanilla | Worker | PrimOp | ClassOp
+
+-- | (dictsel NAME CLASS N): NAME is an own class-op selector, of field
+-- N of CLASS's constructor.
+data DictSel = DictSel Name Name Int
 
 -- | (rule RNAME ACT HEAD (BNDR …) (EXPR …) EXPR AUTO ORPHAN).
 data Rule = Rule String Act Name [Bndr] [Expr] Expr Bool Bool

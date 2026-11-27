@@ -70,8 +70,8 @@
 % table of a type is its cons list: codegen builds the rtd-to-tag
 % table for dataToTag# from it.
 % UNARY is not stored: a unary class is class with an erased
-% constructor. Class-op selectors are not marked: a consumer finds the
-% class from the extid's TYPE.
+% constructor. Class-op selectors are not marked here: a consumer finds
+% the class from the extid's TYPE, or from the Core dictsel mark.
 %
 % Note [Representation classes]
 % §8.1's cases, one per constructor:

@@ -4,13 +4,14 @@
 -- and their ticks.
 module VHC.Export.Implicit
   ( implicitBinds
+  , classSelectors
   ) where
 
 import Control.Monad (forM_, unless, when)
 import Data.Maybe (mapMaybe)
 
 import GHC.Core (Bind (..), CoreBind, bindersOfBinds)
-import GHC.Core.Class (classAllSelIds)
+import GHC.Core.Class (Class, classAllSelIds)
 import GHC.Core.DataCon (dataConWrapId_maybe)
 import GHC.Core.TyCon
   ( TyCon
@@ -37,7 +38,9 @@ mg_binds doesn't have them. The plugin makes them the same way:
   order. So a data-instance rep tycon comes where mg_tcs has it, not
   after the declarations. The bindings come before mg_binds.
 - For a class: its selectors (classAllSelIds, superclasses then
-  methods), with mkDictSelRhs as the right-hand side.
+  methods), with mkDictSelRhs as the right-hand side. Each selector
+  also gets a dictsel mark (classSelectors), from the same list, so a
+  binding and its mark can't disagree.
 - For a boxed data type (isBoxedDataTyCon): the wrapper of each
   constructor that has one, bound to its unfolding template. A
   wrapper with no template is an internal error (GHC skips it).
@@ -82,10 +85,18 @@ tyConBinds tc = do
       else pure []
   pure (sels ++ wraps)
   where
-    sels = case tyConClass_maybe tc of
-      Just cls ->
-        [NonRec op (mkDictSelRhs cls i) | (op, i) <- zip (classAllSelIds cls) [0 ..]]
-      Nothing -> []
+    sels = [NonRec op (mkDictSelRhs cls i) | (op, cls, i) <- classSelectors [tc]]
+
+-- | The selectors of the classes among the tycons, in the order of
+-- their bindings: each with its class and the index of the field it
+-- selects (mkDictSelRhs's).
+classSelectors :: [TyCon] -> [(Var, Class, Int)]
+classSelectors tcs =
+  [ (op, cls, i)
+  | tc <- filter isAlgTyCon tcs
+  , Just cls <- [tyConClass_maybe tc]
+  , (op, i) <- zip (classAllSelIds cls) [0 ..]
+  ]
 
 -- | A wrapper bound to its unfolding template.
 wrapper :: Var -> Either String CoreBind

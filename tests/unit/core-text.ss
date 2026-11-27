@@ -55,7 +55,8 @@
     (map cadr (cddddr ctor))))
 
 (check-equal! "core_file: vcore fields in order"
-              '(header decls extids extdecls binds rules specs fexports fwrappers)
+              '(header decls extids extdecls dictsels binds rules specs fexports
+                fwrappers)
               (field-labels (schema-of "core_file") 'vcore))
 
 (check-equal! "diag: loc fields" '(path line col) (field-labels (schema-of "diag") 'loc))
@@ -64,7 +65,7 @@
 (define hdr
   (core:make-header "main" "M" (core:make-flags 1 '() '()) '() '() #f))
 
-(define vc (cf:make-vcore hdr '() '() '() '() '() '() '() '()))
+(define vc (cf:make-vcore hdr '() '() '() '() '() '() '() '() '()))
 
 (check! "core_file: vcore keeps its header" (eq? hdr (cf:vcore-header vc)))
 (check-equal! "core_file: header unit" "main" (core:header-unit (cf:vcore-header vc)))
@@ -362,15 +363,17 @@
 
 ;;; Format line
 
-(check-equal! "format line: constants" '(vhc-core 1) (list format-head format-version))
-(check-equal! "format line: (vhc-core 1)" '(ok 1)
-              (run (lambda (c) (core:vhc-core-version (read-format! c))) "(vhc-core 1)"))
+(check-equal! "format line: constants" '(vhc-core 2) (list format-head format-version))
+(check-equal! "format line: (vhc-core 2)" '(ok 2)
+              (run (lambda (c) (core:vhc-core-version (read-format! c))) "(vhc-core 2)"))
 (reject "format line: other head" (lambda (c) (core:vhc-core-version (read-format! c)))
-        "(header 1)" 1 "expected the format line (vhc-core 1)" "(vhc-core 1)" 1)
+        "(header 1)" 1 "expected the format line (vhc-core 2)" "(vhc-core 2)" 2)
 (reject "format line: vhc_core" (lambda (c) (core:vhc-core-version (read-format! c)))
-        "(vhc_core 1)" 5 "unexpected character _" "(vhc-core 1)" 1)
-(reject "format line: version 2" (lambda (c) (core:vhc-core-version (read-format! c)))
-        "(vhc-core 2)" 11 "unsupported format version 2 (expected 1)" "(vhc-core 1)" 1)
+        "(vhc_core 1)" 5 "unexpected character _" "(vhc-core 2)" 2)
+(reject "format line: version 3" (lambda (c) (core:vhc-core-version (read-format! c)))
+        "(vhc-core 3)" 11 "unsupported format version 3 (expected 2)" "(vhc-core 2)" 2)
+(reject "format line: version 1" (lambda (c) (core:vhc-core-version (read-format! c)))
+        "(vhc-core 1)" 11 "unsupported format version 1 (expected 2)" "(vhc-core 2)" 2)
 
 ;;; try-line
 
@@ -513,10 +516,10 @@
 (define (ascii s) (map char->integer (string->list s)))
 
 (define bad-utf8
-  (write-bytes! "bad-utf8.vcore" (append (ascii "(vhc-core 1)\n") '(#xFF #x0A))))
+  (write-bytes! "bad-utf8.vcore" (append (ascii "(vhc-core 2)\n") '(#xFF #x0A))))
 
 (define good-utf8
-  (write-bytes! "good-utf8.vcore" (append (ascii "(vhc-core 1)\n") '(#xC3 #xA9 #x0A))))
+  (write-bytes! "good-utf8.vcore" (append (ascii "(vhc-core 2)\n") '(#xC3 #xA9 #x0A))))
 
 (define (read-outcome path)
   (guard (c [(i/o-decoding-error? c) 'decoding] [else 'other])
@@ -527,9 +530,9 @@
 (check-equal! "good UTF-8: twin" 'returned (read-outcome good-utf8))
 
 (define bom
-  (write-bytes! "bom.vcore" (append '(#xEF #xBB #xBF) (ascii "(vhc-core 1)\n"))))
+  (write-bytes! "bom.vcore" (append '(#xEF #xBB #xBF) (ascii "(vhc-core 2)\n"))))
 
-(check-equal! "BOM: dropped by read-file->string" "(vhc-core 1)\n"
+(check-equal! "BOM: dropped by read-file->string" "(vhc-core 2)\n"
               (read-file->string bom))
 
 ;;; No clash with Chez

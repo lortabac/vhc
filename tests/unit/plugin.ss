@@ -65,7 +65,7 @@
   ;; -c is one-shot mode; export.ss covers the store under --make.
   ;; String is a synonym, so greeting's type is List Char.
   (check-equal! "the whole file"
-                (lines "(vhc-core 1)"
+                (lines "(vhc-core 2)"
                        (string-append
                         "(header \"main\" \"Hello\" " o0-flags " " prelude-deps
                         " ((export nsvar (e \"main\" \"Hello\" \"greeting\"))) #f)")

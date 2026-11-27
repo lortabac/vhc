@@ -26,6 +26,7 @@ import VHC.Export.Core
   , Decl (..)
   , Def (..)
   , Dep (..)
+  , DictSel (..)
   , Entry (..)
   , Export (..)
   , Expr (..)
@@ -88,8 +89,9 @@ form:
   tcb: BNDR, TCVIS;  con: NAME, TAG, ex binders, theta, FIELDs, result,
   WORKER, REPARGs, WRAPPER;  field: MULT, TYPE;  reparg: TYPE;
   axiom: NAME, ROLE, NAME, BRANCHes;  branch: tvs, eta tvs, cvs, lhs,
-  rhs;  extid: NAME, TYPE;  extdecl: as its DECL;  rule: RNAME, ACT,
-  HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs, EXPR, PRAGMA, NAME;
+  rhs;  extid: NAME, TYPE;  extdecl: as its DECL;  dictsel: NAME,
+  CLASS;  rule: RNAME, ACT, HEAD, BNDRs, ARGs, RHS;  spec: HEAD, BNDRs,
+  EXPR, PRAGMA, NAME;
   fcall: TYPE;  fexport: NAME, TYPE;  fwrapper: TYPE.
 
 So a binder counts before the foralls in its own type, as
@@ -105,9 +107,9 @@ printFile f = do
   entries <- traverse printEntry (fileEntries f)
   pure (printFormat : printHeader (fileHeader f) : entries)
 
--- | (vhc-core 1).
+-- | (vhc-core 2).
 printFormat :: Sexp
-printFormat = List [Sym "vhc-core", Int 1]
+printFormat = List [Sym "vhc-core", Int 2]
 
 -- | (header UNIT MODULE FLAGS (DEP …) (EXPORT …) EXTERNALS).
 printHeader :: Header -> Sexp
@@ -155,6 +157,7 @@ printEntry e = do
     EDecl d -> printDecl ss d
     EExtId x -> printExtId ss x
     EExtDecl d -> List [Sym "extdecl", printDecl ss d]
+    EDictSel x -> printDictSel ss x
     EBind b -> printBind ss b
     ERule r -> printRule ss r
     ESpec r -> printSpecReq ss r
@@ -534,6 +537,11 @@ printSpecReq ss (SpecReq hd bs call prag name) =
     , maybe absent printPragma prag
     , printName ss name
     ]
+
+-- | (dictsel NAME CLASS N).
+printDictSel :: Serials -> DictSel -> Sexp
+printDictSel ss (DictSel n c i) =
+  List [Sym "dictsel", printName ss n, printName ss c, Int (fromIntegral i)]
 
 -- | (fexport NAME TYPE CNAME CONV).
 printFExport :: Serials -> FExport -> Sexp

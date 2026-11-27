@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Tail" (flags 1 () ()) ((dep "ghc-internal" "GHC.Internal.Base")) () #t)
 (extid (e "ghc-internal" "GHC.Internal.Base" "id") (forall (tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted"))))) specified (arrow tt many (tv (l "a" 0)) (tv (l "a" 0)))) lifted vanilla)
 (extdecl (prim (e "ghc-internal" "GHC.Internal.Prim" "ByteArray#") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Unlifted"))))))
