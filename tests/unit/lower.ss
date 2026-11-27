@@ -792,14 +792,14 @@
 (check-equal! "worker applied to too many args" "worker applied to too many args"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Types" "I#")
                                           (list x-var x-var))))
-;; newtype N = MkN Int: its worker is erased (T02).
+;; newtype N = MkN Int: its worker is erased (T02b).
 (let* ([n (e-name "Exprs" "N")]
        [mk (e-name "Exprs" "MkN")]
        [c (core:make-con mk 1 '() '() '() int-ty mk
                          (list (core:make-reparg int-ty core:lifted #f)) #f)]
        [d (core:make-newtype n '() int-ty c (e-name "Exprs" "N:N"))]
        [v (cf:vcore-with-decls exprs (list d))])
-  (unsupported! "newtype worker" "T02"
+  (unsupported! "newtype worker" "T02b"
                 (lower-message
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-app (core:make-var mk) (list x-var))
@@ -821,7 +821,8 @@
 ;; case x of w { alt }, w an Int.
 (define (case-message alt)
   (lam-message (core:make-case x-var (int-id (core:make-l "w" 1)) int-ty (list alt))))
-(unsupported! "string alit" "T02"
+;; GHC makes no string alit (D192 (3)): unsupported in M2, no task lowers it.
+(check-equal! "string alit" "unsupported in M2: string alit"
               (case-message (core:make-alt (core:make-alit
                                             (core:make-string (string->utf8 "hi")))
                                            '() x-var)))
@@ -1023,6 +1024,10 @@
                    (eval-in w1 (call (top m "two" #t) (u x0) (u x0))
                             (case-of (u w1) (list (dflt (use w1)))))))
   (check-top! case-tops m 7 "empty" (fun (list t0) (case-t '())))
+  (check-top! case-tops m 10 "emptyApp"
+              (fun (list x0)
+                   (eval-in w1 (call (top m "two" #t) (u x0) (u x0))
+                            (case-of (u w1) '()))))
   (check-top! case-tops m 8 "unl"
               (fun (list x0)
                    (eval-in (ix "n" 1) (call (top m "mk" #t) (u x0))
@@ -1042,32 +1047,162 @@
                                        (list (alt (acon "MkE")
                                                   (list (lx "x" 3) (lx "g" 4) (lx "k" 5))
                                                   rhs)))))))
-  (check-equal! "Case: ten tops" 10 (length case-tops)))
+  (check-equal! "Case: eleven tops" 11 (length case-tops)))
 
-;; The tops and the provisional iface agree (Note [Static tops] in
-;; lower-env): a fun top is a fun binder, a con top a static_con, a
-;; thunk or a pap a caf.
-(let* ([v (read-clean "tests/lower/bindings.vcore")]
-       [kind-of (lambda (b)
-                  (let ([k (iface:binder-kind b)])
-                    (cond
-                      [(iface:fun? k) 'fun]
-                      [(iface:static_con? k) 'con]
-                      [(iface:caf? k) 'caf]
-                      [else 'other])))]
-       [binders (map (lambda (b) (cons (iface:binder-occ b) (kind-of b)))
-                     (iface:iface-binders (vcore->iface v 0)))]
-       [tops (map (lambda (t)
-                    (let ([d (ir->datum t)])
-                      (cons (list-ref (cadr (cadr d)) 3)
-                            (case (car (caddr d))
-                              [(fun) 'fun]
-                              [(con) 'con]
-                              [else 'caf]))))
-                  (ir:module-binds (lower-vcore v)))])
-  (check-equal! "Bindings: tops agree with the iface"
-                (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
-                binders))
+;;; Boxes, List, GADTs (T02a)
+
+(define box-tops (lowered "tests/lower/box.vcore"))
+(let* ([m "Box"]
+       [x0 (lx "x" 0)]
+       [b1 (lt "b" 1)]
+       [acon (lambda (occ) (list 'acon (list 'e "main" m occ)))]
+       [alt (lambda (c bs rhs) (list 'alt c bs rhs))]
+       ;; eval b1 = x0 in body
+       [eval-b (lambda (body) (eval-in b1 (use x0) body))]
+       ;; eval n = b1 in n: a box field, no case node
+       [field (lambda (n) (eval-in n (use b1) (use n)))])
+  (check-top! box-tops m 0 "unI" (fun (list x0) (eval-b (field (ix "n" 2)))))
+  ;; b1 is evaluated, so the inner case binder c is an alias of it.
+  (check-top! box-tops m 1 "again"
+              (fun (list x0) (eval-b (eval-in (ix "n" 2) (use b1) (field (ix "m" 4))))))
+  ;; The default beside a box acon goes.
+  (check-top! box-tops m 2 "dflt"
+              (fun (list x0) (eval-b (field (ix "n" 2)))))
+  ;; No box: onlyDflt (a default only), rec (a lifted field), twoI (two
+  ;; cons) and zcase (a zero field: a tag) are generic.
+  (check-top! box-tops m 3 "onlyDflt"
+              (fun (list x0)
+                   (eval-b (list 'case (u b1) (list (alt 'default '() (use b1)))))))
+  (check-top! box-tops m 4 "own" (fun (list x0) (eval-b (field (ix "n" 2)))))
+  (check-top! box-tops m 5 "unlBox"
+              (fun (list x0) (eval-b (field (var-l "a" 2 'unlifted #t)))))
+  (check-top! box-tops m 6 "exBox" (fun (list x0) (eval-b (field (ix "n" 3)))))
+  (check-top! box-tops m 7 "rec"
+              (fun (list x0)
+                   (eval-b (list 'case (u b1)
+                                 (list (alt (acon "R") (list (lx "y" 2))
+                                            (tail-force (lx "y" 2) (lt "y" 3))))))))
+  (check-top! box-tops m 8 "twoI"
+              (fun (list x0)
+                   (eval-b (list 'case (u b1)
+                                 (list (alt (acon "TA") (list (ix "n" 2))
+                                            (use (ix "n" 2)))
+                                       (alt (acon "TB") (list (ix "m" 3))
+                                            (use (ix "m" 3))))))))
+  (check-top! box-tops m 9 "zcase"
+              (fun (list (lx "x" 2))
+                   (eval-in (lt "b" 3) (use (lx "x" 2))
+                            (list 'case (u (lt "b" 3))
+                                  (list (alt (acon "Z") (list (var-l "co" 4 'zero #t))
+                                             '(atom (lit (num int 0)))))))))
+  (check-equal! "Box: ten tops" 10 (length box-tops)))
+
+;; con-box?: one con, one REPARG of a scalar rep that is not lifted.
+(let ([benv (make-lower-env (read-clean "tests/lower/box.vcore"))])
+  (check-equal! "con-box?"
+                '(#t #t #t #t #f #f #f)
+                (map (lambda (n)
+                       (let ([cr (lookup-con benv n)])
+                         (and cr (con-box? cr))))
+                     (list (ghc "GHC.Internal.Types" "I#") (e-name "Box" "B")
+                           (e-name "Box" "BA") (e-name "Box" "BE") (e-name "Box" "R")
+                           (e-name "Box" "TA") (e-name "Box" "Z")))))
+
+;; List keeps Core's con names; codegen reads pair or nil from the repr.
+(define list-tops (lowered "tests/lower/list.vcore"))
+(let* ([m "List"]
+       [lcon (lambda (occ) (list 'e "ghc-internal" "GHC.Internal.Types" occ))]
+       [acon (lambda (occ) (list 'acon (lcon occ)))]
+       [alt (lambda (c bs rhs) (list 'alt c bs rhs))]
+       [xs0 (lx "xs" 0)])
+  (check-top! list-tops m 0 "hd"
+              (fun (list xs0 (lx "d" 1))
+                   (eval-in (lt "b" 2) (use xs0)
+                            (list 'case (u (lt "b" 2))
+                                  (list (alt (acon "[]") '()
+                                             (tail-force (lx "d" 1) (lt "y" 5)))
+                                        (alt (acon ":") (list (lx "y" 3) (lx "ys" 4))
+                                             (tail-force (lx "y" 3) (lt "y" 6))))))))
+  (check-top! list-tops m 1 "tl"
+              (fun (list xs0)
+                   (eval-in (lt "b" 1) (use xs0)
+                            (list 'case (u (lt "b" 1))
+                                  (list (alt 'default '() (use (lt "b" 1)))
+                                        (alt (acon ":") (list (lx "y" 2) (lx "ys" 3))
+                                             (tail-force (lx "ys" 3) (lt "y" 4))))))))
+  (check-top! list-tops m 2 "push"
+              (fun (list (lx "x" 0) (lx "xs" 1))
+                   (let-in (lt "r" 2) (con-ir (lcon ":") (u (lx "x" 0)) (u (lx "xs" 1)))
+                           (use (lt "r" 2)))))
+  (check-top! list-tops m 3 "single"
+              (fun (list (lx "x" 0))
+                   (let-in (lt "a" 1) (con-ir (lcon "[]"))
+                           (let-in (lt "r" 2)
+                                   (con-ir (lcon ":") (u (lx "x" 0)) (u (lt "a" 1)))
+                                   (use (lt "r" 2))))))
+  (check-equal! "List: nil" (list 'top (top m "nil" #t) (con-ir (lcon "[]")))
+                (list-ref list-tops 4))
+  (check-equal! "List: five tops" 5 (length list-tops)))
+
+;; A GADT equality is a zero-width field; a cobndr among the
+;; existentials is no binder, and its coarg fills no field.
+(define gadt-tops (lowered "tests/lower/gadt.vcore"))
+(let* ([m "Gadt"]
+       [acon (lambda (occ) (list 'acon (list 'e "main" m occ)))]
+       [alt (lambda (c bs rhs) (list 'alt c bs rhs))])
+  (check-top! gadt-tops m 0 "gi"
+              (fun (list (lx "g" 2) (lx "d" 3))
+                   (eval-in (lt "w" 4) (use (lx "g" 2))
+                            (list 'case (u (lt "w" 4))
+                                  (list (alt (acon "GI")
+                                             (list (var-l "co" 5 'zero #t) (lx "n" 6))
+                                             (tail-force (lx "n" 6) (lt "y" 8)))
+                                        (alt (acon "GA") (list (lx "y" 7))
+                                             (tail-force (lx "d" 3) (lt "y" 9))))))))
+  (check-top! gadt-tops m 1 "mkX"
+              (fun (list (lx "x" 0))
+                   (eval-in (lt "w" 1) (use (lx "x" 0))
+                            (list 'case (u (lt "w" 1))
+                                  (list (alt (acon "MkX") (list (lx "n" 3))
+                                             (tail-force (lx "n" 3) (lt "y" 4))))))))
+  ;; The coarg that fills c is skipped: MkX has one field.
+  (check-top! gadt-tops m 2 "buildX"
+              (fun (list (lx "x" 0))
+                   (let-in (lt "r" 1) (con-ir (list 'e "main" m "MkX") (u (lx "x" 0)))
+                           (use (lt "r" 1)))))
+  (check-equal! "Gadt: sX, a static con"
+                (list 'top (top m "sX" #t)
+                      (con-ir (list 'e "main" m "MkX") (u (top m "one" #t))))
+                (list-ref gadt-tops 4))
+  (check-equal! "Gadt: five tops" 5 (length gadt-tops)))
+
+;; The tops of the fixture at path and the provisional iface agree
+;; (Note [Static tops] in lower-env): a fun top is a fun binder, a con
+;; top a static_con, a thunk or a pap a caf.
+(define (agree! path)
+  (let* ([v (read-clean path)]
+         [kind-of (lambda (b)
+                    (let ([k (iface:binder-kind b)])
+                      (cond
+                        [(iface:fun? k) 'fun]
+                        [(iface:static_con? k) 'con]
+                        [(iface:caf? k) 'caf]
+                        [else 'other])))]
+         [binders (map (lambda (b) (cons (iface:binder-occ b) (kind-of b)))
+                       (iface:iface-binders (vcore->iface v 0)))]
+         [tops (map (lambda (t)
+                      (let ([d (ir->datum t)])
+                        (cons (list-ref (cadr (cadr d)) 3)
+                              (case (car (caddr d))
+                                [(fun) 'fun]
+                                [(con) 'con]
+                                [else 'caf]))))
+                    (ir:module-binds (lower-vcore v)))])
+    (check-equal! (string-append path ": tops agree with the iface")
+                  (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
+                  binders)))
+(for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
+                   "tests/lower/list.vcore" "tests/lower/gadt.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum

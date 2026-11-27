@@ -91,7 +91,7 @@
     cpe_app). The head comes first, then the args' bindings; an
     over-application calls first, then binds the rest.
   - a coarg arg is void, so it fills the cobndr param (D29).
-  A newtype or unary class worker is erased (T02); an unboxed one is
+  A newtype or unary class worker is erased (T02b); an unboxed one is
   T04's; primops and foreign calls are T03's.
   |#
 
@@ -114,16 +114,37 @@
 
   #| Note [Case]
 
-  case scrut of b { alts }, the generic form (T02 adds the special
-  ones):
+  case scrut of b { alts }. The scrutinee s first:
   - scrut is an atom in WHNF (a literal, void, a var that is not
-    lifted or is known-evaluated): b is an alias of it, case atom of.
-  - else eval b = scrut in case b of, b evaluated.
-  An alt keeps its altcon. An acon's binders: the con's existentials
-  first (type binders, in scope for kinds), then one per REPARG. A
-  field binder is evaluated when it is not lifted or its REPARG is
-  strict (§8.1). Alt rhss are tail positions. No alts is EmptyCase,
-  with the eval kept.
+    lifted or is known-evaluated): b is an alias of it, s the atom.
+  - else eval b = scrut, b evaluated, s is use b.
+  Then:
+  - a box case has no case node: Note [Transparent boxes].
+  - else case s of alts, in Core's order. An alt keeps its altcon. A
+    List alt too: codegen tells pair from nil by the con's repr. num
+    and char alits stay as they are. A string alit is unsupported in
+    M2: GHC makes none (D192 (3), ir.chr Note [Strings]).
+  An acon's binders: the con's existentials first, then one per
+  REPARG. An existential is no IR binder: a type binder stays in scope
+  for kinds, a cobndr just goes. A REPARG's binder is a field var: a
+  cobndr there (a GADT equality) is a zero-width one (D29). A field
+  var is evaluated when it is not lifted or its REPARG is strict
+  (§8.1). Alt rhss are tail positions. No alts is EmptyCase: the eval
+  stays, then case s of [] (ir.chr Note [Empty case]). An acon of an
+  erased con (newtype, unary class) is T02b's.
+  |#
+
+  #| Note [Transparent boxes]
+
+  A box con (box-con? in (vhc backend rep): one con, one REPARG of a
+  scalar rep that is not lifted, as I#) has no cell of its own: its
+  value is the field (§8.1). So a case whose alts are [acon C] or
+  [default, acon C], C a box, has no case node:
+    eval n = (atom s) in rhs
+  n the field binder, evaluated. The default goes: the type has one
+  con, so it never runs. An eval, not an alias: n's rep (int, …) is
+  not s's, and its uses carry n's (ir.chr Note [eval of an atom]). A
+  [default]-only case stays generic.
   |#
 
   #| Note [Tops]
@@ -145,7 +166,8 @@
   Lowering is built in steps. A construct that a later task handles
   raises (error 'lower "unsupported until S03.T0N: …" x), N the task.
   These are internal errors, not diags: Lint-clean Core is the
-  input, and nothing here is the user's fault. vhc-backend compile
+  input, and nothing here is the user's fault. What no M2 task lowers
+  (a string alit) raises "unsupported in M2: …". vhc-backend compile
   does not call lowering yet (T07 wires it), so no check trips on
   them.
   |#
@@ -221,8 +243,9 @@
     (let-values ([(head args) (collect-app body)])
       (let* ([name (or (head-name head) (error 'static-con "no var head" body))]
              [cr (or (lookup-con env name) (error 'static-con "no con" name))]
-             [atoms (or (trivial-args env args) (error 'static-con "no atom" body))])
-        (unless (args-fit? env args (con-slots cr))
+             [vals (worker-args cr args)]
+             [atoms (or (trivial-args env vals) (error 'static-con "no atom" body))])
+        (unless (args-fit? env vals (con-slots cr))
           (error 'static-con "strict arg that is not a value" body))
         (ir:make-con (cr-name cr) atoms))))
 
@@ -256,7 +279,7 @@
 
   ;;; Errors
 
-  ;; Raises the error of a construct that task (say "T02") lowers.
+  ;; Raises the error of a construct that task (say "T03") lowers.
   ;; See Note [Unsupported until].
   (define (unsupported task what x)
     (error 'lower (string-append "unsupported until S03." task ": " what) x))
@@ -392,18 +415,28 @@
   ;; The worker of cr applied to args. Its rhs goes to build: a con
   ;; when saturated, an eta-expanded fun when not.
   (define (lower-con env cr args build)
-    (let ([n (length args)]
-          [m (con-arity cr)])
+    (let* ([vals (worker-args cr args)]
+           [n (length vals)]
+           [m (con-arity cr)])
       (when (erased-con? cr)
-        (unsupported "T02" "newtype or unary class worker" (cr-name cr)))
+        (unsupported "T02b" "newtype or unary class worker" (cr-name cr)))
       (cond
         [(= n m)
-         (lower-args env args (con-slots cr)
+         (lower-args env vals (con-slots cr)
                      (lambda (atoms) (build (ir:make-con (cr-name cr) atoms))))]
         [(< n m)
-         (lower-args env args (given-slots cr n)
+         (lower-args env vals (given-slots cr n)
                      (lambda (atoms) (build (eta-fun env cr atoms))))]
         [else (error 'lower-con "worker applied to too many args" (cr-name cr))])))
+
+  ;; The value args of cr's worker without the coargs of the con's
+  ;; existential cobndrs (con-ex-cos): they come first and fill no
+  ;; field. Fewer args than those is not lowered.
+  (define (worker-args cr args)
+    (let ([k (con-ex-cos cr)])
+      (if (< (length args) k)
+          (error 'worker-args "worker short of its existential coargs" (cr-name cr))
+          (list-tail args k))))
 
   ;; The fun of an under-applied worker: a param per missing arg, the
   ;; con in the body. atoms are the given args. Strict fields are
@@ -553,21 +586,59 @@
 
   ;; case scrut of b { alts }. See Note [Case].
   (define (lower-case env scrut b alts)
+    (let ([box (box-alt env alts)])
+      (with-scrut env scrut b
+                  (lambda (s)
+                    (if box
+                        (lower-box-alt env s (fst box) (snd box))
+                        (ir:make-case s (lower-alts env alts)))))))
+
+  ;; Calls k on the scrutinee's atom, with b in scope (Note [Case]).
+  ;; An eval of scrut wraps it, unless scrut is an atom in WHNF.
+  (define (with-scrut env scrut b k)
     (let ([a (trivial env scrut)])
       (cond
         [(and a (not (atom-unforced? a)))
          (let ([v (bndr->var b)])
            (bind-id! env b v (lower:make-alias a))
-           (let ([alts2 (lower-alts env alts)])
+           (let ([x (k a)])
              (unbind-local! env v)
-             (ir:make-case a alts2)))]
+             x))]
         [else
          (let* ([x (lower-expr env scrut)]
                 [v (ir:var-with-evaluated (bndr->var b) #t)])
            (bind-id! env b v lower:unknown)
-           (let ([alts2 (lower-alts env alts)])
+           (let ([body (k (ir:make-use v))])
              (unbind-local! env v)
-             (ir:make-eval v x (ir:make-case (ir:make-use v) alts2))))])))
+             (ir:make-eval v x body)))])))
+
+  ;; The con and the acon alt of a box case: alts are [acon C] or
+  ;; [default, acon C], C a box (Note [Transparent boxes]). Else none.
+  (define (box-alt env alts)
+    (let ([acons (filter (lambda (a) (not (core:default? (core:alt-con a)))) alts)])
+      (cond
+        [(not (and (= (length acons) 1) (<= (length alts) 2))) none]
+        [else
+         (match (core:alt-con (car acons))
+           [(core:acon name)
+            (let ([cr (lookup-con env name)])
+              (if (and cr (con-box? cr)) (some (pair cr (car acons))) none))]
+           [(core:alit _) none]
+           [(core:default) none])])))
+
+  ;; The alt of the box con cr on the atom s: eval n = (atom s) in
+  ;; rhs, n its field binder (Note [Transparent boxes]).
+  (define (lower-box-alt env s cr alt)
+    (let* ([bndrs (core:alt-bndrs alt)]
+           [ex (acon-ex cr bndrs)]
+           [b (list-ref bndrs (length ex))]
+           [n (bndr->var b)])
+      (bind-tyvars! env ex)
+      (bind-id! env b n lower:unknown)
+      (let ([rhs2 (lower-tail env (core:alt-rhs alt))])
+        (unbind-local! env n)
+        (unbind-tyvars! env ex)
+        (ir:make-eval n (ir:make-atom s) rhs2))))
 
   ;; The alts, in Core's order.
   (define (lower-alts env alts)
@@ -585,28 +656,38 @@
          [(core:default) (ir:make-alt con '() (lower-tail env rhs))]
          [(core:alit l)
           (if (core:string? l)
-              (unsupported "T02" "string alit" l)
+              (error 'lower "unsupported in M2: string alit" l)
               (ir:make-alt con '() (lower-tail env rhs)))]
          [(core:acon name) (lower-acon env con name bndrs rhs)])]))
 
-  ;; The alt of the con name. Its binders: the con's existentials (type
-  ;; binders: in scope for kinds only), then one per REPARG.
+  ;; The alt of the con name. Its binders: the con's existentials (no
+  ;; IR binders), then one per REPARG.
   (define (lower-acon env con name bndrs rhs)
     (let ([cr (or (lookup-con env name) (unsupported "T04" "acon with no con" name))])
       (when (erased-con? cr)
-        (unsupported "T02" "case of a newtype or unary class" name))
-      (let* ([n-ex (length (core:con-ex (conref-con cr)))]
-             [ex (list-head bndrs n-ex)]
-             [field-bndrs (list-tail bndrs n-ex)]
+        (unsupported "T02b" "case of a newtype or unary class" name))
+      (let* ([ex (acon-ex cr bndrs)]
+             [field-bndrs (list-tail bndrs (length ex))]
              [vs (field-vars field-bndrs (core:con-repargs (conref-con cr)))])
-        (unless (for-all core:tybndr? ex)
-          (unsupported "T02" "existential that is no type binder" name))
         (bind-tyvars! env ex)
         (bind-fields! env field-bndrs vs)
         (let ([rhs2 (lower-tail env rhs)])
           (for-each (lambda (v) (unbind-local! env v)) vs)
           (unbind-tyvars! env ex)
           (ir:make-alt con vs rhs2)))))
+
+  ;; The binders of an acon alt of cr for the con's existentials: type
+  ;; binders (in scope for kinds) and cobndrs (no IR binders, Note
+  ;; [Case]). An id there, or a binder count that is not the
+  ;; existentials' plus the REPARGs', is ill-formed Core.
+  (define (acon-ex cr bndrs)
+    (let ([n-ex (length (core:con-ex (conref-con cr)))])
+      (unless (= (length bndrs) (+ n-ex (con-arity cr)))
+        (error 'acon-ex "acon with a wrong binder count" (cr-name cr)))
+      (let ([ex (list-head bndrs n-ex)])
+        (unless (for-all (lambda (b) (not (core:id? b))) ex)
+          (error 'acon-ex "id among the existentials" (cr-name cr)))
+        ex)))
 
   ;; The vars of an alt's field binders: a strict field's is evaluated
   ;; (§8.1).
@@ -675,7 +756,9 @@
                    [(not name) none]
                    [(lookup-con env name)
                     => (lambda (cr)
-                         (some (if (= n (con-arity cr)) (rhs-con-rep cr) core:lifted)))]
+                         (some (if (= (length (worker-args cr args)) (con-arity cr))
+                                   (rhs-con-rep cr)
+                                   core:lifted)))]
                    [ty (list-ref (type-reps env ty n) n)]
                    [else none])))]))))
 
@@ -787,11 +870,13 @@
           [n (length args)])
       (cond
         [cr
-         (let ([m (con-arity cr)])
+         (let* ([vals (worker-args cr args)]
+                [k (length vals)]
+                [m (con-arity cr)])
            (cond
              [(erased-con? cr) #f]
-             [(= n m) (args-fit? env args (con-slots cr))]
-             [(< n m) (args-fit? env args (given-slots cr n))]
+             [(= k m) (args-fit? env vals (con-slots cr))]
+             [(< k m) (args-fit? env vals (given-slots cr k))]
              [else #f]))]
         [(prim-module? name) #f]
         [else

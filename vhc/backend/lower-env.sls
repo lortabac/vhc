@@ -17,11 +17,13 @@
     peel value-bndr? bndr-name max-bndr-serial
     ;; Constructors and own tops
     conref-con conref-decl con-arity con-strict? con-arg-reps con-rep erased-con?
+    con-box? con-ex-cos
     topinfo-how topinfo-param-reps topinfo-static?)
   (import (chezscheme)
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
+          (only (vhc backend rep) box-con? ex-co-count)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
@@ -269,7 +271,7 @@
   and its var is evaluated. The rule is D195's, as (vhc backend
   core-iface) has it, so the IR and the provisional iface agree. The
   rhs after peel is (var C) or (app (var C) args):
-  - C is a con, not erased (a newtype or unary class worker is T02's);
+  - C is a con, not erased (a newtype or unary class worker is T02b's);
   - as many value args as REPARGs, each an atom: a var that is no
     worker, a literal that is an IR atom, a coarg, a cast of one;
   - an atom in a strict field is a value: a literal, a coarg, a
@@ -335,15 +337,22 @@
                   [(core:app (core:var name) args) (static-con-app? env st name args)]
                   [else #f])))])))
 
-  ;; Is name applied to args a static con?
+  ;; Is name applied to args a static con? The coargs of the con's
+  ;; existential cobndrs come first and are skipped (con-ex-cos).
   (define (static-con-app? env st name args)
     (let ([cr (lookup-con env name)]
-          [vals (filter (lambda (a) (not (core:tyarg? a))) args)])
+          [all (filter (lambda (a) (not (core:tyarg? a))) args)])
       (and cr
            (not (erased-con? cr))
-           (= (length vals) (con-arity cr))
-           (for-all (lambda (a) (static-atom? env a)) vals)
-           (strict-values? env st vals (core:con-repargs (conref-con cr))))))
+           (>= (length all) (con-ex-cos cr))
+           (static-con-vals? env st cr (list-tail all (con-ex-cos cr))))))
+
+  ;; static-con-app? of cr applied to the value args vals, its ex
+  ;; coargs gone.
+  (define (static-con-vals? env st cr vals)
+    (and (= (length vals) (con-arity cr))
+         (for-all (lambda (a) (static-atom? env a)) vals)
+         (strict-values? env st vals (core:con-repargs (conref-con cr)))))
 
   (define (static-atom? env e)
     (match e
@@ -397,7 +406,16 @@
       [(core:nulladdr) #t]
       [(core:label _ _) #f]))
 
-  ;; Is cr's worker erased: a newtype's, or a unary class's (T02)?
+  ;; How many value args of cr's worker fill the cobndrs among its
+  ;; existentials (ex-co-count in (vhc backend rep)).
+  (define (con-ex-cos cr)
+    (ex-co-count (conref-con cr)))
+
+  ;; Is cr a transparent box (box-con? in (vhc backend rep))?
+  (define (con-box? cr)
+    (box-con? (conref-decl cr) (conref-con cr)))
+
+  ;; Is cr's worker erased: a newtype's, or a unary class's (T02b)?
   (define (erased-con? cr)
     (match (conref-decl cr)
       [(core:data _ _ _ _) #f]

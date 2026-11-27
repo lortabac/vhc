@@ -237,18 +237,26 @@
 
   ;; static_con if name is a constructor and args a saturated list of
   ;; atoms, each one in a strict field a value (whnf-arg?), else caf.
-  ;; An erased con is what its arg is.
+  ;; An erased con is what its arg is. The coargs of the con's
+  ;; existential cobndrs come first and are skipped (ex-co-count).
   (define (con-kind env name args)
     (let ([c (lookup-con (env-known env) name)]
-          [vals (filter (lambda (a) (not (core:tyarg? a))) args)])
+          [all (filter (lambda (a) (not (core:tyarg? a))) args)])
       (cond
         [(not c) iface:caf]
-        [(not (= (length vals) (length (core:con-repargs (fst c))))) iface:caf]
-        [(not (for-all atom-arg? vals)) iface:caf]
-        [(iface:erased? (snd c)) (expr-kind env (car vals))]
-        [(exists (lambda (a) (con-arg? env a)) vals) iface:caf]
-        [(not (strict-args-ok? env vals (core:con-repargs (fst c)))) iface:caf]
-        [else (iface:make-static_con name)])))
+        [(< (length all) (ex-co-count (fst c))) iface:caf]
+        [else (con-vals-kind env name c (list-tail all (ex-co-count (fst c))))])))
+
+  ;; con-kind of the con c (with its repr) applied to the value args
+  ;; vals, its ex coargs gone.
+  (define (con-vals-kind env name c vals)
+    (cond
+      [(not (= (length vals) (length (core:con-repargs (fst c))))) iface:caf]
+      [(not (for-all atom-arg? vals)) iface:caf]
+      [(iface:erased? (snd c)) (expr-kind env (car vals))]
+      [(exists (lambda (a) (con-arg? env a)) vals) iface:caf]
+      [(not (strict-args-ok? env vals (core:con-repargs (fst c)))) iface:caf]
+      [else (iface:make-static_con name)]))
 
   ;; Is each arg in a strict field (args and repargs side by side) a
   ;; value?
@@ -397,10 +405,7 @@
         [(list-con? d c ":") iface:pair]
         [(list-con? d c "[]") iface:nil]
         [(for-all (lambda (a) (core:zero? (core:reparg-rep a))) args) iface:tag]
-        [(and (= (length (decl-cons d)) 1)
-              (= (length args) 1)
-              (box-rep? (core:reparg-rep (car args))))
-         iface:box]
+        [(box-con? d c) iface:box]
         [else (iface:make-record (con-uid c))])))
 
   ;; Is c the con occ of GHC.Internal.Types.List?

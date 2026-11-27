@@ -43,4 +43,15 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   binder evaluated, an alias when the scrutinee is in WHNF (a literal,
   an unlifted or evaluated var), field binders (strict ones evaluated),
   alits, an empty case, an unlifted scrutinee, an existential (its kind
-  gives a slot rep).
+  gives a slot rep), an empty case on a lifted non-trivial scrutinee
+  (eval, then case … []).
+- box.vcore: transparent boxes: a case on a box con (I#, an own Int#
+  box, an unlifted ByteArray# box, one with an existential) is eval n
+  = (atom b), no case node; a default beside it goes; on an evaluated
+  scrutinee the case binder is an alias. Generic: a default-only case,
+  a record with one lifted field, two cons, a one-zero-field con (tag).
+- list.vcore: List keeps Core's con names (acon [] and :, con :, con
+  []); a static top nil = con [] [].
+- gadt.vcore: a GADT equality REPARG binder is a zero-width field
+  var; a cobndr among a con's existentials is no IR binder, and its
+  coarg in a worker app fills no field (con MkX [x], a static top).
