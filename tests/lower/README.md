@@ -136,3 +136,12 @@ top's). Entries are one line each (the canonical text, D163).
   string (static con) and the $trModule shape (CAF, no hoisting);
   exact float and double literals and a bignat in static cons. The
   module's strings are checked in order.
+- statics.vcore: top kinds (Note [Top kinds] in (vhc backend rep)),
+  rec defs too: a TyCon-like static con (word64 > 2^63), a nested con
+  (CAF), xs = 1 : xs (CAF) and ys = one : ys (static, self-reference),
+  two CAFs in a rec, a rec of a con, a fun and a CAF, the $fC/$cop
+  rec (CAF alias), the unsafeEqualityProof shape, x = x, static paps
+  (var evaluated, a value in a strict field, not forced on use, one of
+  a str atom), a static cycle through a strict field and a pap arg
+  (s1 = S 0# pz; pz = f3 s1), and CAFs: a pap of (##), an imported
+  head, a bare fun.

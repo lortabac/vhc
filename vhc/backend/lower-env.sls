@@ -19,17 +19,18 @@
     ;; Reps from Core types
     type-of inst-reps type-rep
     ;; Core helpers
-    peel value-bndr? bndr-name bndr-rep max-bndr-serial
+    bndr-name max-bndr-serial
     ;; Constructors and own tops
     conref-con conref-decl con-arity con-strict? con-arg-reps con-rep erased-con?
     con-box? con-ex-cos unary-op?
-    topinfo-how topinfo-param-reps topinfo-static?)
+    topinfo-how topinfo-param-reps topinfo-kind)
   (import (chezscheme)
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) box-con? ex-co-count no-atom-var? atom-lit? flat-reps
-                sum-slot-reps)
+          (only (vhc backend rep) box-con? ex-co-count no-atom-var? erased-decl? flat-reps
+                sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
+                memo-own-kind! param-reps)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -148,9 +149,9 @@
 
   ;; An own top-level binder: the var of a use, how it is bound, the
   ;; reps of its value parameters when it is a lambda ('() if not), its
-  ;; TYPE, and static?: a static con (Note [Static tops]).
+  ;; TYPE, and its kind (Note [Top kinds] in (vhc backend rep)).
   (define-record-type topinfo
-    (fields var how param-reps type static?)
+    (fields var how param-reps type kind)
     (sealed #t))
 
   ;; An l binder in scope. param-reps: as in topinfo. type: the id's
@@ -173,9 +174,7 @@
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
       (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
-      (let ([rhss (make-eq-hashtable)])
-        (for-each (lambda (b) (add-tops! env rhss b)) (cf:vcore-binds v))
-        (mark-static-tops! env rhss))
+      (add-tops! env (cf:vcore-binds v))
       (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
       env))
 
@@ -463,193 +462,94 @@
       [(core:arrow _ _ (core:tcon c _) _) (some c)]
       [else none]))
 
-  ;; rhss: the rhs of each own top, by symbol, for mark-static-tops!.
-  ;; Only nonrec tops go there: a top rec of non-lambdas is S03.T06b's.
-  (define (add-tops! env rhss b)
-    (match b
-      [(core:nonrec bndr rhs)
-       (add-top! env bndr rhs)
-       (hashtable-set! rhss (top-symbol (bndr-name bndr)) rhs)]
-      [(core:rec defs)
-       (for-each (lambda (d)
-                   (match d
-                     [(core:def bndr rhs) (add-top! env bndr rhs)]))
-                 defs)]))
+  ;; Records the own tops of the entries bs, rec defs too, each with
+  ;; its kind (Note [Top kinds] in (vhc backend rep)). The var of a
+  ;; top whose kind is a value is evaluated (value-kind?): funs, static
+  ;; cons and paps, Addr# strings. A lambda, after peel, is a known_fun
+  ;; of its value binders: an id or a cobndr counts 1 (D29).
+  (define (add-tops! env bs)
+    (let ([defs (fold-right (lambda (b acc) (append (bind-defs b) acc)) '() bs)]
+          [p (make-pending (make-eq-hashtable) (new-kind-memo))])
+      (for-each (lambda (d)
+                  (hashtable-set! (pending-defs p)
+                                  (top-symbol (bndr-name (core:def-bndr d))) d))
+                defs)
+      (for-each (lambda (d) (add-top! env p d)) defs)))
 
-  ;; Records bndr = rhs. A lambda, after peel, is a known_fun of its
-  ;; value binders: an id or a cobndr counts 1 (D29). Its var is
-  ;; evaluated. Anything else is unknown, evaluated only when not
-  ;; lifted (mark-static-tops! may set it later).
-  (define (add-top! env bndr rhs)
-    (match bndr
+  ;; The defs of the entry b: a nonrec is one.
+  (define (bind-defs b)
+    (match b
+      [(core:nonrec bndr rhs) (list (core:make-def bndr rhs))]
+      [(core:rec defs) defs]))
+
+  ;; Finding the kinds of the own tops: each top's def by symbol, and
+  ;; their kinds (new-kind-memo in (vhc backend rep)).
+  (define-record-type pending
+    (fields defs memo)
+    (sealed #t))
+
+  (define (add-top! env p d)
+    (match (core:def-bndr d)
       [(core:id name ty rep _)
-       (let-values ([(bndrs body) (peel rhs)])
-         (let* ([params (filter value-bndr? bndrs)]
-                [fun? (pair? params)]
-                [how (if fun? (lower:make-known_fun (length params)) lower:unknown)]
-                [v (ir:make-var name rep (or fun? (not (core:lifted? rep))))])
-           (hashtable-set! (env-tops env) (top-symbol name)
-                           (make-topinfo v how (map bndr-rep params) ty #f))))]
+       (let* ([params (param-reps (core:def-rhs d))]
+              [how (if (pair? params)
+                       (lower:make-known_fun (length params))
+                       lower:unknown)]
+              [kind (def-kind env p d)])
+         (hashtable-set! (env-tops env) (top-symbol name)
+                         (make-topinfo (ir:make-var name rep (value-kind? kind)) how
+                                       params ty kind)))]
       [(core:tybndr name _) (error 'add-top! "top-level type binder" name)]
       [(core:cobndr name _) (error 'add-top! "top-level coercion binder" name)]))
 
-  ;; The rep of a value binder. A cobndr is zero-width.
-  (define (bndr-rep b)
-    (match b
+  ;; The kind of the top d, found once. core-iface's binder-kind does
+  ;; the same for the iface.
+  (define (def-kind env p d)
+    (memo-kind! (pending-memo p) (bndr-name (core:def-bndr d)) (def-rep d)
+                (core:def-rhs d) (lower-facts env p)))
+
+  ;; The rep of the top d's binder.
+  (define (def-rep d)
+    (match (core:def-bndr d)
       [(core:id _ _ rep _) rep]
-      [(core:cobndr _ _) core:zero]
-      [(core:tybndr name _) (error 'bndr-rep "type binder" name)]))
+      [(core:tybndr name _) (error 'def-rep "top-level type binder" name)]
+      [(core:cobndr name _) (error 'def-rep "top-level coercion binder" name)]))
+
+  ;; What top-kind needs, from env and p.
+  (define (lower-facts env p)
+    (make-top-facts (lambda (name)
+                      (let ([cr (lookup-con env name)])
+                        (and cr (some (pair (conref-con cr) (conref-decl cr))))))
+                    (lambda (name)
+                      (let ([x (lookup-ext env name)]) (and x (some (extinfo-kind x)))))
+                    (lambda (name)
+                      (let ([x (lookup-ext env name)])
+                        (and x (some (ir:var-rep (extinfo-var x))))))
+                    (lambda (name) (own-kind env p name))
+                    (lambda (name)
+                      (param-reps
+                       (core:def-rhs (or (pending-def p name)
+                                         (error 'lower-facts "no own top" name)))))))
+
+  ;; The kind of the own top name, or none when it is no own top or its
+  ;; kind is being found.
+  (define (own-kind env p name)
+    (let ([d (pending-def p name)])
+      (if d
+          (memo-own-kind! (pending-memo p) name (def-rep d) (core:def-rhs d)
+                          (lower-facts env p))
+          none)))
+
+  (define (pending-def p name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup (pending-defs p) (top-symbol name))]
+      [(core:l _ _) none]))
 
   ;; The own top-level binder called name, or none.
   (define (lookup-top env name)
     (match name
       [(core:e _ _ _) (hashtable-lookup (env-tops env) (top-symbol name))]
       [(core:l _ _) none]))
-
-  ;;; Static tops (Note [Static tops])
-
-  #| Note [Static tops]
-
-  A top that is a saturated con of atoms is static data: a con top,
-  and its var is evaluated. The rule is D195's, as (vhc backend
-  core-iface) has it, so the IR and the provisional iface agree. The
-  rhs after peel is (var C) or (app (var C) args):
-  - C is a con. An erased one (newtype, unary class) has one arg, a
-    var or a cast of one, and the top is what that var is: a static
-    con of no args, as in core-iface's con-kind. So x = N A is con A.
-  - else as many value args as REPARGs, each an atom: a var that is
-    an IR atom (not no-atom-var? of (vhc backend rep): no worker,
-    primop, …), a literal that is an IR atom (atom-lit? there; only
-    a label is not), a coarg, a cast of one;
-  - an atom in a strict field is a value: a literal, a coarg, a
-    non-lifted var, an own fun or static top. A top on a strict cycle
-    (itself included) is not static.
-  A nullary con is no atom in the IR (no use names a worker), nor is
-  a primop (an eta fun), so as an arg it needs a binding, and a top
-  has no place for one. So a con with such an arg is a thunk, and
-  core-iface says caf too. No hoisting of such args to tops of their
-  own (GHC's wantFloatTop is not ported). So n = TrNameS "x"# is a
-  con, but $trModule = Module (TrNameS "m"#) (TrNameS "M"#) is a CAF.
-  (##) is a worker too, so it is no atom here, though lowering makes
-  it the atom void elsewhere. So x = K (##) is a caf on both sides.
-  |#
-
-  ;; Finding the static tops: the rhss by symbol, the answers so far,
-  ;; and the tops being looked at (so a cycle stops).
-  (define-record-type statics
-    (fields rhss done busy)
-    (sealed #t))
-
-  ;; Marks the own tops that are static cons: static? and evaluated.
-  ;; The answer does not depend on the order the tops are looked at.
-  (define (mark-static-tops! env rhss)
-    (let ([st (make-statics rhss (make-eq-hashtable) (make-eq-hashtable))])
-      (vector-for-each (lambda (sym)
-                         (when (static-top? env st sym)
-                           (set-static-top! env sym)))
-                       (hashtable-keys rhss))))
-
-  ;; Marks the top sym static. static-top? said yes, so it is a top.
-  (define (set-static-top! env sym)
-    (let ([t (hashtable-lookup (env-tops env) sym)])
-      (assert t)
-      (hashtable-set! (env-tops env) sym
-                      (make-topinfo (ir:var-with-evaluated (topinfo-var t) #t)
-                                    (topinfo-how t) (topinfo-param-reps t)
-                                    (topinfo-type t) #t))))
-
-  ;; Is the top sym a static con? Found once. A busy top is on a cycle.
-  (define (static-top? env st sym)
-    (cond
-      ;; hashtable-ref, not hashtable-lookup: the values are bools, and
-      ;; the test above says sym is there.
-      [(hashtable-contains? (statics-done st) sym)
-       (hashtable-ref (statics-done st) sym #f)]
-      [(hashtable-contains? (statics-busy st) sym) #f]
-      [else
-       (hashtable-set! (statics-busy st) sym #t)
-       (let ([s? (static-rhs? env st sym)])
-         (hashtable-delete! (statics-busy st) sym)
-         (hashtable-set! (statics-done st) sym s?)
-         s?)]))
-
-  (define (static-rhs? env st sym)
-    (let ([rhs (hashtable-lookup (statics-rhss st) sym)]
-          [t (hashtable-lookup (env-tops env) sym)])
-      (cond
-        [(not rhs) #f]
-        [(not t) #f]
-        [(not (core:lifted? (ir:var-rep (topinfo-var t)))) #f]
-        [else
-         (let-values ([(bndrs body) (peel rhs)])
-           (and (not (exists value-bndr? bndrs))
-                (match body
-                  [(core:var name) (static-con-app? env st name '())]
-                  [(core:app (core:var name) args) (static-con-app? env st name args)]
-                  [else #f])))])))
-
-  ;; Is name applied to args a static con? The coargs of the con's
-  ;; existential cobndrs come first and are skipped (con-ex-cos).
-  (define (static-con-app? env st name args)
-    (let ([cr (lookup-con env name)]
-          [all (filter (lambda (a) (not (core:tyarg? a))) args)])
-      (cond
-        [(not cr) #f]
-        [(erased-con? cr)
-         (and (= (length all) 1)
-              (match (uncast (car all))
-                [(core:var n) (static-con-app? env st n '())]
-                [else #f]))]
-        [else
-         (and (>= (length all) (con-ex-cos cr))
-              (static-con-vals? env st cr (list-tail all (con-ex-cos cr))))])))
-
-  ;; e without the casts around it.
-  (define (uncast e)
-    (match e
-      [(core:cast inner _) (uncast inner)]
-      [else e]))
-
-  ;; static-con-app? of cr applied to the value args vals, its ex
-  ;; coargs gone.
-  (define (static-con-vals? env st cr vals)
-    (and (= (length vals) (con-arity cr))
-         (for-all (lambda (a) (static-atom? env a)) vals)
-         (strict-values? env st vals (core:con-repargs (conref-con cr)))))
-
-  (define (static-atom? env e)
-    (match e
-      [(core:var name) (not (no-atom-name? env name))]
-      [(core:lit l) (atom-lit? l)]
-      [(core:coarg _) #t]
-      [(core:cast inner _) (static-atom? env inner)]
-      [else #f]))
-
-  ;; Is each arg in a strict field (args and repargs side by side) a
-  ;; value?
-  (define (strict-values? env st args repargs)
-    (cond
-      [(or (null? args) (null? repargs)) #t]
-      [(and (core:reparg-strict (car repargs))
-            (not (static-value? env st (car args))))
-       #f]
-      [else (strict-values? env st (cdr args) (cdr repargs))]))
-
-  (define (static-value? env st e)
-    (match e
-      [(core:lit _) #t]
-      [(core:coarg _) #t]
-      [(core:cast inner _) (static-value? env st inner)]
-      [(core:var name)
-       (let ([t (lookup-top env name)]
-             [x (lookup-ext env name)])
-         (cond
-           [t (or (not (core:lifted? (ir:var-rep (topinfo-var t))))
-                  (lower:known_fun? (topinfo-how t))
-                  (static-top? env st (top-symbol name)))]
-           [x (not (core:lifted? (ir:var-rep (extinfo-var x))))]
-           [else #f]))]
-      [else #f]))
 
   ;; Is label the label of an fwrapper entry (a foreign import
   ;; wrapper's stub)?
@@ -679,14 +579,7 @@
 
   ;; Is cr's worker erased: a newtype's, or a unary class's?
   (define (erased-con? cr)
-    (match (conref-decl cr)
-      [(core:data _ _ _ _) #f]
-      [(core:newtype _ _ _ _ _) #t]
-      [(core:class _ _ _ _ _ unary) unary]
-      [(core:prim _ _ _) #f]
-      [(core:family _ _ _) #f]
-      [(core:abstract _ _ _) #f]
-      [(core:axiom _ _ _ _) #f]))
+    (erased-decl? (conref-decl cr)))
 
   ;;; Strings
 
@@ -1214,23 +1107,6 @@
       (ir:make-var (core:make-l occ serial) rep evaluated?)))
 
   ;;; Core helpers
-
-  ;; The binders of the lams at the top of e, through casts, and what
-  ;; is left (GHC's manifestArity looks through the same).
-  (define (peel e)
-    (match e
-      [(core:lam bndrs body)
-       (let-values ([(more rest) (peel body)])
-         (values (append bndrs more) rest))]
-      [(core:cast inner _) (peel inner)]
-      [else (values '() e)]))
-
-  ;; An id or a cobndr: a binder that is a parameter after erasure.
-  (define (value-bndr? b)
-    (match b
-      [(core:id _ _ _ _) #t]
-      [(core:cobndr _ _) #t]
-      [(core:tybndr _ _) #f]))
 
   ;; The largest serial of an l binder of the expression e (lam, let,
   ;; case and alt binders), or -1. See Note [Fresh names]. -1 is safe

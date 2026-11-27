@@ -14,7 +14,7 @@
         (vhc backend lower-env)
         (vhc backend lower)
         (vhc backend join-points)
-        (only (vhc backend rep) rep-width)
+        (only (vhc backend rep) rep-width peel)
         (only (vhc backend core-iface) vcore->iface)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
@@ -1162,12 +1162,18 @@
                      (with-binds
                       (list (lam-top x-var
                                      (core:make-sum (list core:word core:lifted)))))))))
-(unsupported! "rec with a non-lambda" "T06b"
-              (lower-message
-               (with-binds
-                (list (core:make-rec
-                       (list (core:make-def (int-id (e-name "Exprs" "t"))
-                                            (core:make-var (e-name "Exprs" "t")))))))))
+;; rec t = t: a CAF that forces itself (<<loop>> at run time, as GHC).
+(let ([t (top "Exprs" "t" #f)])
+  (check-equal! "top rec t = t"
+                (list (list 'top t (thunk (tail-force t (lt "y" 0)))))
+                (map ir->datum
+                     (ir:module-binds
+                      (lower-vcore
+                       (with-binds
+                        (list (core:make-rec
+                               (list (core:make-def (int-id (e-name "Exprs" "t"))
+                                                    (core:make-var
+                                                     (e-name "Exprs" "t"))))))))))))
 
 ;;; Lets, letrec, case, tops
 
@@ -1269,7 +1275,8 @@
                                              (con-ir (con-name "B") (u (lt "a" 0)))
                                              (use (lt "r" 1))))))
                 (list-ref bindings 22))
-  (check-equal! "Bindings: sPap" (list 'top (top m "sPap" #f) (pap-ir two (u caf)))
+  ;; A static pap: its var is evaluated.
+  (check-equal! "Bindings: sPap" (list 'top (top m "sPap" #t) (pap-ir two (u caf)))
                 (list-ref bindings 23))
   (check-top! bindings m 24 "useS" (fun (list (lx "u" 0)) (use (top m "sFwd" #t))))
   (check-equal! "Bindings: 25 tops" 25 (length bindings)))
@@ -1986,42 +1993,59 @@
                                                      zero))))))))))))
 
 ;; The kind of each binder of v's provisional iface, as (occ . kind):
-;; (fun N), con, caf, unlifted.
+;; (fun N), (con C), (pap N), caf, unlifted. C is the con's name as a
+;; datum.
 (define (iface-kinds v)
   (map (lambda (b)
          (cons (iface:binder-occ b)
                (let ([k (iface:binder-kind b)])
                  (cond
                    [(iface:fun? k) (list 'fun (iface:fun-arity k))]
-                   [(iface:static_con? k) 'con]
+                   [(iface:static_con? k)
+                    (list 'con (ir->datum (iface:static_con-con k)))]
+                   [(iface:static_pap? k) (list 'pap (iface:static_pap-arity k))]
                    [(iface:caf? k) 'caf]
                    [(iface:unlifted? k) 'unlifted]
                    [else 'other]))))
        (iface:iface-binders (vcore->iface v 0))))
 
-;; The kind of the IR top d (a datum), as iface-kinds says it.
-(define (top-kind d)
+;; The occ and the module of the IR top d (a datum).
+(define (top-occ d) (list-ref (cadr (cadr d)) 3))
+(define (top-module d) (list-ref (cadr (cadr d)) 2))
+
+;; The kind of the IR top d (a datum), as iface-kinds says it. tops:
+;; all the tops of d's module, as datums. A pap's N is the IR params of
+;; its fun less its atoms (both flattened).
+(define (ir-top-kind d tops)
   (let ([rhs (caddr d)])
     (case (car rhs)
       [(fun) (list 'fun (length (cadr rhs)))]
-      [(con) 'con]
+      [(con) (list 'con (cadr rhs))]
+      [(pap)
+       (let* ([f (list-ref (cadr (cadr rhs)) 3)]
+              [ft (find (lambda (t) (string=? (top-occ t) f)) tops)])
+         (list 'pap (- (length (cadr (caddr ft))) (length (caddr rhs)))))]
       [(string) 'unlifted]
       [else 'caf])))
 
+;; The kinds of the tops of the IR module m, as (occ . kind), sorted.
+;; GHC's root main is left out, as the iface does.
+(define (module-kinds m)
+  (let ([tops (filter (lambda (d)
+                        (or (string=? (ir:module-module m) ":Main")
+                            (not (string=? (top-module d) ":Main"))))
+                      (map ir->datum (ir:module-binds m)))])
+    (list-sort (lambda (a b) (string<? (car a) (car b)))
+               (map (lambda (d) (cons (top-occ d) (ir-top-kind d tops))) tops))))
+
 ;; The tops of the fixture at path and the provisional iface agree
-;; (Note [Static tops] in lower-env): a fun top is a fun binder of as
-;; many params (both flattened), a con top a static_con, a thunk or a
-;; pap a caf, a string top unlifted.
+;; (Note [Top kinds] in (vhc backend rep)): the same kind for each
+;; top, a fun's params flattened on both sides.
 (define (agree! path)
-  (let* ([v (read-clean path)]
-         [binders (iface-kinds v)]
-         [tops (map (lambda (t)
-                      (let ([d (ir->datum t)])
-                        (cons (list-ref (cadr (cadr d)) 3) (top-kind d))))
-                    (ir:module-binds (lower-vcore v)))])
+  (let ([v (read-clean path)])
     (check-equal! (string-append path ": tops agree with the iface")
-                  (list-sort (lambda (a b) (string<? (car a) (car b))) tops)
-                  binders)))
+                  (module-kinds (lower-vcore v))
+                  (iface-kinds v))))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
@@ -2063,18 +2087,24 @@
 
 ;;; Per-binding lowering
 
-;; The top bind b (a nonrec) with its rhs made a lam of the same
-;; binders over 0#: it lowers, and callers see the same arity. A
-;; non-lifted top (an Addr# string) stays as it is.
+;; The top bind b with each rhs made a lam of the same binders over
+;; 0#: it lowers, and callers see the same arity. A non-lifted top (an
+;; Addr# string) stays as it is.
 (define (stub b)
   (match b
-    [(core:nonrec bndr rhs)
-     (if (core:lifted? (core:id-rep bndr))
-         (let-values ([(bndrs body) (peel rhs)])
-           (let ([z (core:make-lit (core:make-num core:int 0))])
-             (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))
-         b)]
-    [(core:rec _) (error 'stub "rec" b)]))
+    [(core:nonrec bndr rhs) (core:make-nonrec bndr (stub-rhs bndr rhs))]
+    [(core:rec defs)
+     (core:make-rec (map (lambda (d)
+                           (core:make-def (core:def-bndr d)
+                                          (stub-rhs (core:def-bndr d) (core:def-rhs d))))
+                         defs))]))
+
+(define (stub-rhs bndr rhs)
+  (if (core:lifted? (core:id-rep bndr))
+      (let-values ([(bndrs body) (peel rhs)])
+        (let ([z (core:make-lit (core:make-num core:int 0))])
+          (if (null? bndrs) z (core:make-lam bndrs z))))
+      rhs))
 
 ;; The occ of the top bind b (a nonrec).
 (define (bind-occ b)
@@ -2082,17 +2112,27 @@
     [(core:e _ _ occ) occ]
     [(core:l occ _) occ]))
 
+;; The occs of the tops of the bind b, one per def of a rec.
+(define (bind-occs b)
+  (match b
+    [(core:nonrec _ _) (list (bind-occ b))]
+    [(core:rec defs)
+     (map (lambda (d)
+            (match (core:id-name (core:def-bndr d))
+              [(core:e _ _ occ) occ]
+              [(core:l occ _) occ]))
+          defs)]))
+
 ;; The value of the key occ in the alist al.
 (define (lookup-occ occ al)
   (cdr (find (lambda (x) (string=? (car x) occ)) al)))
 
-;; Each top of v (nonrecs only) lowered with every other top stubbed:
-;; its occ and its IR top as a datum, or the message it raises. A
-;; module that lowers must pass the scope walk, and join-points is
-;; idempotent on it.
-(define (lower-each v)
+;; Calls (f b w m) for each entry b of v, in order: w is v with every
+;; other entry stubbed, m its IR module or the message lowering raises.
+;; Returns the results, appended (each a list).
+(define (each-entry v f)
   (let ([bs (cf:vcore-binds v)])
-    (let loop ([rest bs] [i 0])
+    (let loop ([rest bs])
       (if (null? rest)
           '()
           (let* ([b (car rest)]
@@ -2100,13 +2140,30 @@
                      v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
                  [m (guard (c [(message-condition? c) (condition-message c)])
                       (lower-vcore w))]
-                 [r (if (string? m) m (ir->datum (list-ref (ir:module-binds m) i)))])
-            (unless (string? m)
-              (check-equal! (string-append (bind-occ b) ": scope") '()
-                            (scope-problems w m))
-              (idempotent! (bind-occ b) m))
-            (cons (cons (bind-occ b) r)
-                  (loop (cdr rest) (+ i 1))))))))
+                 [r (f b w m)])
+            (append r (loop (cdr rest))))))))
+
+;; Each top of v lowered with every other entry stubbed: its occ and
+;; its IR top as a datum, or the message its entry raises. A rec gives
+;; one per def. The tops of an entry are found by offset: an entry has
+;; as many tops as defs. A module that lowers must pass the scope walk,
+;; and join-points is idempotent on it.
+(define (lower-each v)
+  (let ([offset 0])
+    (each-entry
+     v
+     (lambda (b w m)
+       (let* ([occs (bind-occs b)]
+              [i offset])
+         (set! offset (+ offset (length occs)))
+         (unless (string? m)
+           (check-equal! (string-append (car occs) ": scope") '() (scope-problems w m))
+           (idempotent! (car occs) m))
+         (map (lambda (occ k)
+                (cons occ (if (string? m)
+                              m
+                              (ir->datum (list-ref (ir:module-binds m) (+ i k))))))
+              occs (iota (length occs))))))))
 
 ;;; Magic ids (Note [Magic ids])
 
@@ -3253,9 +3310,64 @@
                  (let ([d (cdr r)])
                    (when (and (pair? d) (eq? (car (caddr d)) 'fun))
                      (check-equal! (string-append f ": " (car r) " arity agrees")
-                                   (cdr (assoc (car r) kinds)) (top-kind d)))))
+                                   (cdr (assoc (car r) kinds)) (ir-top-kind d '())))))
                (lower-each v))))
  '("Reps" "Join" "Case" "FFI" "FFIUse" "Ext" "Decls"))
+
+;; Kind agreement over every golden, entry by entry (lower-each's
+;; stubs): the kind of each top of the IR is the provisional iface's
+;; (Note [Top kinds] in (vhc backend rep)). An entry that does not
+;; lower raises S03.T06c's error or an unsupported-in-M2 one. Returns
+;; how many entries were checked.
+(define (agree-golden! path)
+  (let ([v (read-ok path)])
+    (length
+     (each-entry
+      v
+      (lambda (b w m)
+        (let ([what (string-append path ": " (car (bind-occs b)))])
+          (cond
+            [(string? m)
+             (check! (string-append what ": unsupported (" m ")")
+                     (or (starts-with? m "unsupported until S03.T06c")
+                         (starts-with? m "unsupported in M2: ")))
+             '()]
+            [else
+             (check-equal! (string-append what ": kinds agree")
+                           (iface-kinds w) (module-kinds m))
+             (list b)])))))))
+;; The .vcore files of tests/core/golden/main, sorted.
+(define (golden-vcores)
+  (filter (lambda (f) (string=? (path-extension f) "vcore"))
+          (list-sort string<? (directory-list "tests/core/golden/main"))))
+(let ([n (fold-left
+          (lambda (n f) (+ n (agree-golden! (string-append "tests/core/golden/main/" f))))
+          0
+          (golden-vcores))])
+  (check! (format "goldens: ~a entries agree" n) (> n 600)))
+;; The goldens' static_pap tops (whole modules). Facts' $cm2 = $dmm2
+;; @T $fTwoT: $dmm2 takes the dict and x.
+(check-equal! "goldens: static_pap tops"
+              '(("Facts.vcore" . "$cm2"))
+              (fold-right
+               (lambda (f acc)
+                 (let ([v (read-ok (string-append "tests/core/golden/main/" f))])
+                   (append (map (lambda (k) (cons f (car k)))
+                                (filter (lambda (k)
+                                          (and (pair? (cdr k)) (eq? (cadr k) 'pap)))
+                                        (iface-kinds v)))
+                           acc)))
+               '()
+               (golden-vcores)))
+;; Facts.vcore, real GHC output: its two top recs, each def by its
+;; kind. $fTwoT's lazy field holds $cm2, a static pap of its own group.
+(let ([res (lower-each (read-ok "tests/core/golden/main/Facts.vcore"))]
+      [shape (lambda (d) (list (car (caddr d)) (list-ref (cadr d) 3)))])
+  (for-each (lambda (occ want)
+              (check-equal! (string-append "Facts: " occ) want
+                            (shape (lookup-occ occ res))))
+            '("$fShowT" "$cshowList" "$fTwoT" "$cm2")
+            '((con #t) (fun #t) (con #t) (pap #t))))
 
 ;;; Literals (Note [String table] in lower-env)
 
@@ -3384,3 +3496,150 @@
   (check-equal! "Strings, each: fooTop"
                 (list 'top (list 'var (top-e "Strings" "fooTop") 'addr #t) '(string 1))
                 (lookup-occ "fooTop" res)))
+
+;;; Tops (Note [Top kinds] in (vhc backend rep))
+
+;; statics.vcore: each top by its kind, rec defs too. A static con or
+;; pap has its var evaluated, so a use is not forced; a CAF is a thunk.
+(let* ([m "Statics"]
+       [mod (lowered-module "tests/lower/statics.vcore")]
+       [tops (map ir->datum (ir:module-binds mod))]
+       [s (lambda (occ) (top m occ #t))]
+       [c (lambda (occ) (top m occ #f))]
+       [own (lambda (occ) (top-e m occ))]
+       [ihash (ghc-e "GHC.Internal.Types" "I#")]
+       [colon (ghc-e "GHC.Internal.Types" ":")]
+       [w1 '(lit (num word64 15249990373676710204))]
+       [w2 '(lit (num word64 13069428008618533387))]
+       [id-fun (lambda (p y) (fun (list p) (tail-force p y)))]
+       [check-top-at! (lambda (i occ ev rhs)
+                 (check-equal! (string-append "Statics: " occ)
+                               (list 'top (top m occ ev) rhs)
+                               (list-ref tops i)))])
+  (check-top-at! 0 "a0" #t (con-ir (own "A")))
+  (check-top-at! 1 "nm" #t (con-ir (own "TNS") '(str 0)))
+  ;; As GHC's $tc records: word64 literals above 2^63, kept exact.
+  (check-top-at! 2 "tc" #t
+          (con-ir (own "TC") w1 w2 (u (s "a0")) (u (s "nm")) (lit 0) (u (s "a0"))))
+  ;; A nested con: a CAF (no hoisting).
+  (check-top-at! 3 "tcS" #f
+          (thunk (let-in (lt "a" 0) (con-ir (own "TNS") '(str 0))
+                         (let-in (lt "r" 1)
+                                 (con-ir (own "TC") w1 w2 (u (s "a0")) (u (lt "a" 0))
+                                         (lit 0) (u (s "a0")))
+                                 (use (lt "r" 1))))))
+  (check-top-at! 4 "one" #t (con-ir ihash (lit 1)))
+  ;; xs = 1 : xs is a CAF: I# 1# is no atom. Its thunk names xs.
+  (check-top-at! 5 "xs" #f
+          (thunk (let-in (lt "a" 0) (con-ir ihash (lit 1))
+                         (let-in (lt "r" 1) (con-ir colon (u (lt "a" 0)) (u (c "xs")))
+                                 (use (lt "r" 1))))))
+  ;; ys = one : ys is static, its lazy field the top itself.
+  (check-top-at! 6 "ys" #t (con-ir colon (u (s "one")) (u (s "ys"))))
+  (check-top-at! 7 "g1" #t (id-fun (lx "t" 0) (lt "y" 1)))
+  ;; Two CAFs of a rec.
+  (check-top-at! 8 "ca" #f (thunk (call (s "g1") (u (c "cb")))))
+  (check-top-at! 9 "cb" #f (thunk (call (s "g1") (u (c "ca")))))
+  ;; A rec of a static con, a fun and a CAF (a con's lazy field).
+  (check-top-at! 10 "dk" #t (con-ir (own "K2") (u (s "m1")) (u (c "m2"))))
+  (check-top-at! 11 "m1" #t (id-fun (lx "t" 0) (lt "y" 1)))
+  (check-top-at! 12 "m2" #f (thunk (call (s "g1") (u (s "dk")))))
+  (check-top-at! 13 "op" #t (id-fun (lx "d" 2) (lt "y" 3)))
+  ;; $fUCT = C:UC @T $cop: a CAF alias, no force ($cop is a fun).
+  (check-top-at! 14 "$fUCT" #f (thunk (use (s "$cop"))))
+  (check-top-at! 15 "$cop" #t
+          (fun (list (lx "x" 0))
+               (eval-in (lt "h" 1) (use (c "$fUCT"))
+                        (apply-ir (lt "h" 1) (u (lx "x" 0))))))
+  (check-top-at! 16 "$WUR" #t (con-ir (own "UR")))
+  ;; As unsafeEqualityProof: a cast of a static top, a CAF alias.
+  (check-top-at! 17 "proof" #f (thunk (use (s "$WUR"))))
+  ;; selfx = selfx: a CAF that forces itself (<<loop>>, as GHC).
+  (check-top-at! 18 "selfx" #f (thunk (tail-force (c "selfx") (lt "y" 0))))
+  (check-top-at! 19 "f2" #t
+          (fun (list (ix "n" 0) (lx "t" 1)) (tail-force (lx "t" 1) (lt "y" 2))))
+  ;; A static pap: its var is evaluated.
+  (check-top-at! 20 "p" #t (pap-ir (s "f2") (lit 3)))
+  ;; A pap is a value: it may go in a strict field.
+  (check-top-at! 21 "sp" #t (con-ir (own "S") (lit 0) (u (s "p"))))
+  ;; A use of a static pap is not forced.
+  (check-top-at! 22 "useP" #t (fun (list (lx "t" 0)) (use (s "p"))))
+  (check-top-at! 23 "f0" #t
+          (fun (list (var-l "u" 0 'zero #t) (lx "t" 1))
+               (tail-force (lx "t" 1) (lt "y" 2))))
+  ;; (##) is no static atom: a CAF.
+  (check-top-at! 24 "p0" #f
+                 (thunk (let-in (lt "p" 0) (pap-ir (s "f0") 'void) (use (lt "p" 0)))))
+  ;; An imported head: a CAF (its arity is not known until S04.T06).
+  (check-top-at! 25 "pe" #f
+          (thunk (eval-in (lt "h" 0)
+                          (use (list 'var (ghc-e "GHC.Internal.Base" "const") 'lifted #f))
+                          (apply-ir (lt "h" 0) (u (s "a0"))))))
+  ;; A bare fun: a CAF alias.
+  (check-top-at! 26 "p2" #f (thunk (use (s "f2"))))
+  (check-top-at! 27 "f2s" #t
+          (fun (list (var-l "a" 0 'addr #t) (lx "t" 1))
+               (tail-force (lx "t" 1) (lt "y" 2))))
+  ;; A static pap of a str atom.
+  (check-top-at! 28 "pp" #t (pap-ir (s "f2s") '(str 1)))
+  (check-top-at! 29 "f3" #t
+                 (fun (list (lx "x" 0) (lx "t" 1)) (tail-force (lx "t" 1) (lt "y" 2))))
+  ;; A cycle through a strict field (s1's) and a pap arg (pz's): both
+  ;; static, codegen patches the pap arg.
+  (check-top-at! 30 "s1" #t (con-ir (own "S") (lit 0) (u (s "pz"))))
+  (check-top-at! 31 "pz" #t (pap-ir (s "f3") (u (s "s1"))))
+  (check-equal! "Statics: 32 tops" 32 (length tops))
+  (check-equal! "Statics: strings" (list (string->utf8 "Shape") (string->utf8 "P"))
+                (ir:module-strings mod)))
+(agree! "tests/lower/statics.vcore")
+;; The kinds, as the iface has them.
+(check-equal! "Statics: iface kinds"
+              (list (cons "p" '(pap 1))
+                    (cons "pp" '(pap 1))
+                    (cons "sp" (list 'con (top-e "Statics" "S")))
+                    (cons "ys" (list 'con (ghc-e "GHC.Internal.Types" ":")))
+                    (cons "xs" 'caf)
+                    (cons "s1" (list 'con (top-e "Statics" "S")))
+                    (cons "pz" '(pap 1)))
+              (let ([kinds (iface-kinds (read-clean "tests/lower/statics.vcore"))])
+                (map (lambda (o) (assoc o kinds)) '("p" "pp" "sp" "ys" "xs" "s1" "pz"))))
+;; lower-each on a module with recs: each def is found by offset.
+(let ([res (lower-each (read-ok "tests/lower/statics.vcore"))])
+  (check-equal! "Statics, each: the occs"
+                '("a0" "nm" "tc" "tcS" "one" "xs" "ys" "g1" "ca" "cb" "dk" "m1" "m2"
+                  "op" "$fUCT" "$cop" "$WUR" "proof" "selfx" "f2" "p" "sp" "useP" "f0"
+                  "p0" "pe" "p2" "f2s" "pp" "f3" "s1" "pz")
+                (map car res))
+  (check-equal! "Statics, each: m2"
+                (list 'top (top "Statics" "m2" #f)
+                      (thunk (call (top "Statics" "g1" #t) (u (top "Statics" "dk" #t)))))
+                (lookup-occ "m2" res)))
+
+;; An Addr# def in a top rec (lint rejects it, but both sides agree):
+;; a string top, unlifted in the iface.
+(let* ([addr-ty (core:make-tcon (ghc "GHC.Internal.Prim" "Addr#") '())]
+       [b (core:make-id (e-name "Exprs" "hs") addr-ty core:addr #f)]
+       [hi (core:make-lit (core:make-string (string->utf8 "hi")))]
+       [v (with-binds (list (core:make-rec (list (core:make-def b hi)))))])
+  (check-equal! "Addr# def in a top rec"
+                (list (list 'top '(var (e "main" "Exprs" "hs") addr #t) '(string 0)))
+                (map ir->datum (ir:module-binds (lower-vcore v))))
+  (check-equal! "Addr# def in a top rec: iface" (list (cons "hs" 'unlifted))
+                (iface-kinds v)))
+
+;; A pap whose params left are all of rep (tuple) (0 wide) would be
+;; saturated: f = \y (u :: (tuple)) -> y; p = f a is a caf on both sides.
+(let* ([y (core:make-id (core:make-l "y" 0) int-ty core:lifted #f)]
+       [ut (core:make-id (core:make-l "u" 1) int-ty (core:make-tuple '()) #f)]
+       [f (core:make-nonrec (int-id (e-name "Exprs" "f"))
+                            (core:make-lam (list y ut)
+                                           (core:make-var (core:make-l "y" 0))))]
+       [a (core:make-nonrec (int-id (e-name "Exprs" "a"))
+                            (core:make-lit (core:make-num core:int 0)))]
+       [p (core:make-nonrec (int-id (e-name "Exprs" "p"))
+                            (core:make-app (core:make-var (e-name "Exprs" "f"))
+                                           (list (core:make-var (e-name "Exprs" "a")))))]
+       [v (with-binds (list f a p))])
+  (check-equal! "zero-wide pap: iface" 'caf (cdr (assoc "p" (iface-kinds v))))
+  (check-equal! "zero-wide pap: a thunk" 'thunk
+                (car (caddr (ir->datum (list-ref (ir:module-binds (lower-vcore v)) 2))))))

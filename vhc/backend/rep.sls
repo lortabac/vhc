@@ -2,11 +2,16 @@
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
   (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
-          ex-co-count no-atom-var? atom-lit? rep=?)
+          ex-co-count no-atom-var? erased-decl? rep=?
+          ;; Top kinds (Note [Top kinds])
+          make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
+          peel value-bndr? param-reps bndr-rep)
   (import (chezscheme)
-          (only (vhc std) some none some?)
+          (only (vhc std) some none some? fst snd hashtable-lookup)
           (vhc match)
-          (prefix (ychr ground-types core) core:))
+          (only (vhc backend names) top-symbol)
+          (prefix (ychr ground-types core) core:)
+          (prefix (ychr ground-types iface) iface:))
 
   #| Note [One rule for both sides]
 
@@ -26,14 +31,18 @@
     it, and so does lowering's box case. Codegen's box test must too.
   - ex-co-count: how many value args of a worker fill the cobndrs
     among the con's existentials. They come first, and are no field.
-    The iface's static_con test and lowering skip them.
+    top-kind and lowering skip them.
   - no-atom-var?: a var that is no IR atom (a worker, a primop, …).
     Lowering builds something for it, so as a con arg it needs a
-    binding: the iface's static_con test and lowering's static tops
-    say caf for such a con (D195).
-  - atom-lit?: a literal that is an IR atom. The iface's static_con
-    test and lowering's static tops use it; lowering's lit-atom must
-    agree.
+    binding: top-kind says caf for such a con (D195).
+  - erased-decl?: is a decl's worker erased (newtype, unary class).
+  - atom-lit?: a literal that is an IR atom. top-kind uses it;
+    lowering's lit-atom must agree.
+  - top-kind: the kind of a top (Note [Top kinds]). The iface's
+    binder kinds come from it, and lowering builds each top by it.
+    Callers reach it through the kind memo (memo-kind!, which calls
+    it once per top). peel, value-bndr?, param-reps and bndr-rep (what
+    a lambda's params are) are shared too.
 
   Don't copy them.
   |#
@@ -251,6 +260,259 @@
       [(core:string _) #t]
       [(core:nulladdr) #t]
       [(core:label _ _) #f]))
+
+  ;; Is the decl d's worker erased: a newtype's, or a unary class's?
+  (define (erased-decl? d)
+    (match d
+      [(core:data _ _ _ _) #f]
+      [(core:newtype _ _ _ _ _) #t]
+      [(core:class _ _ _ _ _ unary) unary]
+      [(core:prim _ _ _) #f]
+      [(core:family _ _ _) #f]
+      [(core:abstract _ _ _) #f]
+      [(core:axiom _ _ _ _) #f]))
+
+  ;;; Top kinds
+
+  #| Note [Top kinds]
+
+  top-kind gives the kind of a top bndr = rhs (Note [Binder kinds] in
+  iface.chr). core-iface writes it in the iface, and lowering builds
+  each top by it, so the two always agree. GHC's rule is
+  mkTopStgRhsCon_maybe (GHC.Stg.Make): a saturated con is static
+  data, a lambda a fun, the rest a CAF. A def of a rec is classified
+  as a nonrec top is. After peel (lams and casts):
+  1. A non-lifted top: rep addr and rhs exactly a string literal is
+     unlifted (lowering: string INDEX). Anything else is a bug: GHC
+     allows only these (Note [Core top-level string literals]).
+  2. A value binder among the peeled ones: fun N, N the arity after
+     flattening (a tybndr counts 0, a cobndr 1, an id its rep-width).
+  3. (var C) or (app (var C) args), C a con, as many value args as
+     REPARGs after the coargs of its existentials (ex-co-count), each
+     a static atom, and each one in a strict field a value:
+     static_con C. Lowering: con C atoms, var evaluated.
+     - An erased C (newtype, unary class) has one arg. When it is a
+       var x, or a cast of one, the top is what (var x) is: x = N A
+       is static_con A. Else a caf.
+     - A field may hold the top itself or another top of its group:
+       ys = x : ys is static.
+  4. (app (var f) args), f an own fun, 0 < k value args < its Core
+     arity, each a static atom: static_pap N, N the rep-width sum of
+     the params left. N = 0 (the params left are all of rep (tuple))
+     is a caf: the pap would be saturated. Lowering: pap f atoms, var
+     evaluated. GHC makes a CAF here. An arg may be a top of the group
+     too. Own funs only: the arity of an imported one is not known
+     until S04.T06, so p = M.g x is a caf.
+  5. Anything else is a caf. Lowering: a thunk, var not evaluated.
+     So are aliases ($fC = C:UC @T $cop, unsafeEqualityProof), x = x,
+     CAFs of a rec, and a con with an arg that is no static atom.
+  Static cycles: every cycle of static tops has a lazy field or a pap
+  arg on it, since a strict field needs a value and a top on a strict
+  cycle is not one (below). A strict field may still be on a cycle:
+  s1 = S 0# pz; pz = f3 s1 (S strict) is a static con and a pap.
+  Codegen builds along strict fields first and patches only lazy
+  fields and pap args at load.
+  A static atom is a var that is an IR atom (not no-atom-var?: any own
+  top, an imported id that is no worker or primop, …), a literal of
+  atom-lit?, a coarg, or a cast of one. Not an app (a nested con, a
+  type app) nor (##) (a worker). In the IR such an arg needs a
+  binding, and a top has no place for one: no hoisting to new tops
+  (GHC's wantFloatTop is not ported). So n = TrNameS "x"# is static,
+  but $trModule = Module (TrNameS "m"#) (TrNameS "M"#) is a CAF, and
+  so is xs = 1 : xs (I# 1# is an app).
+  A value, for a strict field, is a literal, a coarg, a cast of a
+  value, an imported var that is not lifted, or an own top of kind
+  fun, static_con, static_pap or unlifted (value-kind?). An own top
+  whose kind is being found is on a strict cycle: not a value, so all
+  of the cycle are cafs, whichever top is asked first. An imported
+  lifted var is not known until S04.T06.
+  The caller gives the facts (top-facts): the cons, the extids, and
+  the kinds of its own tops, from its kind memo (memo-own-kind!).
+  |#
+
+  ;; What top-kind needs from its caller, as procedures on Core names.
+  ;; con: the con whose worker is the name, and its decl, or none.
+  ;; ext-kind, ext-rep: an extid's kind and rep, or none. own-kind: an
+  ;; own top's kind, or none when the name is no own top or its kind
+  ;; is being found (a cycle). own-params: the reps of an own fun's
+  ;; value params, in order.
+  (define-record-type top-facts
+    (fields con ext-kind ext-rep own-kind own-params)
+    (sealed #t))
+
+  ;; The iface kind of the own top name of rep, bound to rhs (Note [Top
+  ;; kinds]).
+  (define (top-kind name rep rhs facts)
+    (match rep
+      [(core:lifted) (lifted-kind rhs facts)]
+      ;; Every other rep: only an addr string is allowed.
+      [else
+       (match rhs
+         [(core:lit (core:string _))
+          (if (core:addr? rep)
+              iface:unlifted
+              (error 'top-kind "string top that is not addr" name))]
+         [else (error 'top-kind "non-lifted top that is not a string" name)])]))
+
+  (define (lifted-kind rhs facts)
+    (let-values ([(bndrs body) (peel rhs)])
+      (if (exists value-bndr? bndrs)
+          (iface:make-fun (fold-left (lambda (n b) (+ n (bndr-width b))) 0 bndrs))
+          (match body
+            [(core:var name) (head-kind name '() facts)]
+            [(core:app (core:var name) args)
+             (head-kind name (filter (lambda (a) (not (core:tyarg? a))) args) facts)]
+            [else iface:caf]))))
+
+  ;; The kind of name applied to the value args vals.
+  (define (head-kind name vals facts)
+    (let ([c ((top-facts-con facts) name)])
+      (if c
+          (con-kind name (fst c) (snd c) vals facts)
+          (pap-kind name vals facts))))
+
+  ;; The kind of the worker name of the con c (of the decl d) applied
+  ;; to vals. The coargs of c's existential cobndrs come first.
+  (define (con-kind name c d vals facts)
+    (let ([k (ex-co-count c)]
+          [repargs (core:con-repargs c)])
+      (cond
+        [(< (length vals) k) iface:caf]
+        [(erased-decl? d) (erased-kind (list-tail vals k) facts)]
+        [(not (= (length vals) (+ k (length repargs)))) iface:caf]
+        [(not (for-all (lambda (a) (static-atom? a facts)) vals)) iface:caf]
+        [(for-all (lambda (a r) (or (not (core:reparg-strict r)) (static-value? a facts)))
+                  (list-tail vals k) repargs)
+         (iface:make-static_con name)]
+        [else iface:caf])))
+
+  ;; An erased worker applied to vals is its one arg: what (var x) is
+  ;; when that arg is a var x or a cast of one, else a caf.
+  (define (erased-kind vals facts)
+    (if (= (length vals) 1)
+        (match (uncast (car vals))
+          [(core:var x) (head-kind x '() facts)]
+          [else iface:caf])
+        iface:caf))
+
+  ;; The kind of name applied to vals when name is no con: a static
+  ;; pap of an own fun, else a caf.
+  (define (pap-kind name vals facts)
+    (let ([k (if (null? vals) none ((top-facts-own-kind facts) name))])
+      (if (and k (iface:fun? k) (for-all (lambda (a) (static-atom? a facts)) vals))
+          (let ([ps ((top-facts-own-params facts) name)]
+                [n (length vals)])
+            (if (< n (length ps))
+                (let ([w (fold-left (lambda (acc r) (+ acc (rep-width r))) 0
+                                    (list-tail ps n))])
+                  (if (> w 0) (iface:make-static_pap w) iface:caf))
+                iface:caf))
+          iface:caf)))
+
+  (define (static-atom? e facts)
+    (match e
+      [(core:var name)
+       (not (no-atom-var? name (some? ((top-facts-con facts) name))
+                          ((top-facts-ext-kind facts) name)))]
+      [(core:lit l) (atom-lit? l)]
+      [(core:coarg _) #t]
+      [(core:cast inner _) (static-atom? inner facts)]
+      [else #f]))
+
+  ;; Is the atom e a value, so it may go in a strict field?
+  (define (static-value? e facts)
+    (match e
+      [(core:lit _) #t]
+      [(core:coarg _) #t]
+      [(core:cast inner _) (static-value? inner facts)]
+      [(core:var name)
+       (let ([r ((top-facts-ext-rep facts) name)])
+         (if r
+             (not (core:lifted? r))
+             (let ([k ((top-facts-own-kind facts) name)])
+               (and k (value-kind? k)))))]
+      [else #f]))
+
+  ;; Is a top of kind k a value: is its var evaluated in the IR?
+  (define (value-kind? k)
+    (match k
+      [(iface:fun _) #t]
+      [(iface:static_con _) #t]
+      [(iface:caf) #f]
+      [(iface:static_pap _) #t]
+      [(iface:unlifted) #t]))
+
+  ;; The kinds of a caller's own tops, found once: the kinds found so
+  ;; far by symbol, and the tops whose kind is being found (a set, so a
+  ;; cycle stops). core-iface and lower-env keep one each.
+  (define-record-type kind-memo
+    (fields kinds busy)
+    (sealed #t))
+
+  (define (new-kind-memo)
+    (make-kind-memo (make-eq-hashtable) (make-eq-hashtable)))
+
+  ;; top-kind of the own top name, found once.
+  (define (memo-kind! memo name rep rhs facts)
+    (let ([sym (top-symbol name)])
+      (cond
+        [(hashtable-lookup (kind-memo-kinds memo) sym) => (lambda (k) k)]
+        [else
+         (hashtable-set! (kind-memo-busy memo) sym #t)
+         (let ([k (top-kind name rep rhs facts)])
+           (hashtable-delete! (kind-memo-busy memo) sym)
+           (hashtable-set! (kind-memo-kinds memo) sym k)
+           k)])))
+
+  ;; memo-kind!, or none when the kind of name is being found: it is on
+  ;; a cycle (Note [Top kinds]). What a caller's own-kind fact gives.
+  (define (memo-own-kind! memo name rep rhs facts)
+    (if (hashtable-contains? (kind-memo-busy memo) (top-symbol name))
+        none
+        (some (memo-kind! memo name rep rhs facts))))
+
+  ;; The reps of the value params of rhs, a lambda after peel ('() if
+  ;; it is none).
+  (define (param-reps rhs)
+    (let-values ([(bndrs body) (peel rhs)])
+      (map bndr-rep (filter value-bndr? bndrs))))
+
+  ;; The rep of a value binder. A cobndr is zero-width.
+  (define (bndr-rep b)
+    (match b
+      [(core:id _ _ rep _) rep]
+      [(core:cobndr _ _) core:zero]
+      [(core:tybndr name _) (error 'bndr-rep "type binder" name)]))
+
+  ;; The binders of the lams at the top of e, through casts, and what
+  ;; is left (GHC's manifestArity looks through the same).
+  (define (peel e)
+    (match e
+      [(core:lam bndrs body)
+       (let-values ([(more rest) (peel body)])
+         (values (append bndrs more) rest))]
+      [(core:cast inner _) (peel inner)]
+      [else (values '() e)]))
+
+  ;; An id or a cobndr: a binder that is a parameter after erasure.
+  (define (value-bndr? b)
+    (match b
+      [(core:id _ _ _ _) #t]
+      [(core:cobndr _ _) #t]
+      [(core:tybndr _ _) #f]))
+
+  ;; How many parameters b is after flattening.
+  (define (bndr-width b)
+    (match b
+      [(core:id _ _ rep _) (rep-width rep)]
+      [(core:cobndr _ _) 1]
+      [(core:tybndr _ _) 0]))
+
+  ;; e without the casts around it.
+  (define (uncast e)
+    (match e
+      [(core:cast inner _) (uncast inner)]
+      [else e]))
 
   ;; Are the reps a and b the same? (vhc core lint) has its own copy:
   ;; vhc/core can't import the backend.

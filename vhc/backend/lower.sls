@@ -7,10 +7,12 @@
           (vhc match)
           (vhc backend lower-env)
           (only (vhc backend join-points) join-points)
-          (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout)
+          (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout
+                peel value-bndr? bndr-rep)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
+          (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:)
           (prefix (ychr ground-types lower) lower:)
           (prefix (ychr ground-types primops) p:))
@@ -334,23 +336,23 @@
 
   #| Note [Tops]
 
-  A top bndr = rhs, after peel:
-  - a lambda is a fun (known_calls #f, D192; local funs: Note [Known
-    calls] in (vhc backend join-points));
-  - a static con (Note [Static tops] in (vhc backend lower-env)) is a
-    con, and its var is evaluated;
-  - a known fun applied to fewer atoms than its arity is a pap. Its
-    var stays not evaluated: the provisional iface says caf, and a
-    force of a pap is a no-op;
-  - anything else is a thunk (a CAF): a con whose args need bindings
-    too, since a top has no place for them.
-  That is for a lifted top. A top of rep addr whose rhs is exactly a
-  string literal is the rhs string of its index (ir.chr Note
-  [Strings]). It shares the index with the str atoms of the same
-  bytes. Any other
-  non-lifted top is a bug: GHC allows only these (Note [Core
-  top-level string literals]).
-  A top rec is lambdas only; rec data is S03.T06b's.
+  Each top, a rec's defs too, is built by its kind, found once in the
+  env (top-kind in (vhc backend rep), Note [Top kinds] there). The
+  provisional iface has the same kinds:
+  - fun: a fun (known_calls #f, D192; local funs: Note [Known calls]
+    in (vhc backend join-points));
+  - static_con: a con of atoms, its var evaluated;
+  - static_pap: a pap of an own fun, its var evaluated: a use is not
+    forced;
+  - caf: a thunk (a CAF) of the rhs, its var not evaluated;
+  - unlifted: an addr top bound to a string literal is the rhs string
+    of its index (ir.chr Note [Strings]). It shares the index with the
+    str atoms of the same bytes.
+  A rec needs nothing more: tops are globals, so a CAF, a con or a
+  pap names its group's tops by name. Static cycles (ys = x : ys) are
+  codegen's (Note [Top kinds]). A nonrec top whose body is a call of
+  itself on its own params, with no dictsel mark, raises (Note [Unary
+  class magic]).
   |#
 
   #| Note [Unboxed tuples]
@@ -369,8 +371,8 @@
   - A saturated unboxed worker is values of its args' atoms. Fewer
     args: an eta fun (GHC's CorePrep). A multi var used alone is values
     of its atoms. values atoms are never forced.
-  - (##) is the atom void (zero, not values ()). Static tops still
-    take it as no atom (Note [Static tops] in lower-env).
+  - (##) is the atom void (zero, not values ()). Top kinds still
+    take it as no atom (Note [Top kinds] in (vhc backend rep)).
   - let b = rhs, b of tuple rep: b is bound to the atoms, the same
     three ways. No IR binding but the let-values.
   - case scrut of b { (# x, y #) -> rhs } has no case node (GHC's
@@ -479,52 +481,49 @@
       [(core:nonrec bndr rhs) (list (lower-top env bndr rhs))]
       [(core:rec defs) (lower-defs env defs)]))
 
-  ;; The tops of a top rec: lambdas only (rec data is S03.T06b's).
+  ;; The tops of a top rec, one per def, each as a nonrec top is
+  ;; (Note [Tops]).
   (define (lower-defs env defs)
     (cond
       [(null? defs) '()]
       [else
        (let* ([d (car defs)]
               [t (top-info env (core:def-bndr d))]
-              [rhs (let-values ([(bndrs body) (peel (core:def-rhs d))])
-                     (if (exists value-bndr? bndrs)
-                         (lower-fun env bndrs body)
-                         (unsupported "T06b" "top-level rec with a non-lambda" d)))]
+              [top (ir:make-top (topinfo-var t)
+                                (lower-top-rhs env t (core:def-bndr d) (core:def-rhs d)))]
               [rest (lower-defs env (cdr defs))])
-         (cons (ir:make-top (topinfo-var t) rhs) rest))]))
+         (cons top rest))]))
 
-  ;; The top bndr = rhs. See Note [Tops].
+  ;; The nonrec top bndr = rhs. See Note [Tops].
   (define (lower-top env bndr rhs)
-    (let ([t (top-info env bndr)])
-      (if (core:lifted? (bndr-rep bndr))
-          (lower-lifted-top env t bndr rhs)
-          (ir:make-top (topinfo-var t) (string-top env bndr rhs)))))
-
-  ;; The string rhs of the non-lifted top bndr = rhs (Note [Tops]).
-  (define (string-top env bndr rhs)
-    (match rhs
-      [(core:lit (core:string bv))
-       (if (core:addr? (bndr-rep bndr))
-           (ir:make-string (string-index env bv))
-           (error 'string-top "string top that is not addr" (bndr-name bndr)))]
-      [else (error 'string-top "non-lifted top that is not a string" (bndr-name bndr))]))
-
-  ;; The lifted top bndr = rhs, t its topinfo.
-  (define (lower-lifted-top env t bndr rhs)
     (let-values ([(bndrs body) (peel rhs)])
       (when (and (self-call? (bndr-name bndr) bndrs body)
                  (not (unary-op? env (bndr-name bndr))))
-        (error 'lower-lifted-top "selector without a dictsel mark" (bndr-name bndr)))
-      (ir:make-top
-       (topinfo-var t)
-       (cond
-         [(exists value-bndr? bndrs) (lower-fun env bndrs body)]
-         [(topinfo-static? t)
-          (bind-tyvars! env bndrs)
-          (let ([c (static-con env (ucm-strip env body))])
-            (unbind-tyvars! env bndrs)
-            c)]
-         [else (or (static-pap env body) (ir:make-thunk (lower-tail env rhs)))]))))
+        (error 'lower-top "selector without a dictsel mark" (bndr-name bndr)))
+      (let ([t (top-info env bndr)])
+        (ir:make-top (topinfo-var t) (lower-top-rhs env t bndr rhs)))))
+
+  ;; The rhs of the top bndr = rhs, t its topinfo, built by its kind
+  ;; (Note [Top kinds] in (vhc backend rep)).
+  (define (lower-top-rhs env t bndr rhs)
+    (let-values ([(bndrs body) (peel rhs)])
+      (match (topinfo-kind t)
+        [(iface:fun _) (lower-fun env bndrs body)]
+        [(iface:static_con _)
+         (bind-tyvars! env bndrs)
+         (let ([c (static-con env (ucm-strip env body))])
+           (unbind-tyvars! env bndrs)
+           c)]
+        [(iface:static_pap _) (static-pap env body)]
+        [(iface:caf) (ir:make-thunk (lower-tail env rhs))]
+        [(iface:unlifted) (string-top env bndr rhs)])))
+
+  ;; The string rhs of the unlifted top bndr = rhs: top-kind said it is
+  ;; an addr bound to a string literal.
+  (define (string-top env bndr rhs)
+    (match rhs
+      [(core:lit (core:string bv)) (ir:make-string (string-index env bv))]
+      [else (error 'string-top "unlifted top that is not a string" (bndr-name bndr))]))
 
   ;; Is body (after peel, bndrs its lam binders) a call of name with
   ;; exactly its own value params, in order? For a nonrec top that is
@@ -563,8 +562,9 @@
     (or (lookup-top env (bndr-name bndr))
         (error 'top-info "top-level binder not in the env" bndr)))
 
-  ;; The con of a static top's body (Note [Static tops] in (vhc backend
-  ;; lower-env) says why its args are atoms and its strict ones values).
+  ;; The con of a static_con top's body (Note [Top kinds] in (vhc
+  ;; backend rep) says why its args are atoms and its strict ones
+  ;; values).
   (define (static-con env body)
     (let-values ([(head args) (collect-app body)])
       (let* ([name (or (head-name head) (error 'static-con "no var head" body))]
@@ -575,25 +575,20 @@
           (error 'static-con "strict arg that is not a value" body))
         (ir:make-con (cr-name cr) atoms))))
 
-  ;; The pap of a top's body: a known fun under-applied to atoms. Else
-  ;; none.
+  ;; The pap of a static_pap top's body: an own fun under-applied to
+  ;; atoms (Note [Top kinds] in (vhc backend rep)).
   (define (static-pap env body)
     (let-values ([(head args) (collect-app body)])
-      (let ([name (head-name head)])
-        (cond
-          [(not name) none]
-          [(some? (lookup-con env name)) none]
-          [(prim-module? name) none]
-          [else
-           (let ([atoms (trivial-args env args)])
-             (match (how-of env name)
-               [(lower:known_fun n)
-                (if (and atoms (< 0 (length args) n))
-                    (some (ir:make-pap (var-of env name) atoms))
-                    none)]
-               [(lower:alias _) none]
-               [(lower:multi _) none]
-               [(lower:unknown) none]))]))))
+      (let* ([name (or (head-name head) (error 'static-pap "no var head" body))]
+             [atoms (or (trivial-args env args) (error 'static-pap "no atom" body))])
+        (match (how-of env name)
+          [(lower:known_fun n)
+           (if (< 0 (length args) n)
+               (ir:make-pap (var-of env name) atoms)
+               (error 'static-pap "not under-applied" body))]
+          [(lower:alias _) (error 'static-pap "no known fun" name)]
+          [(lower:multi _) (error 'static-pap "no known fun" name)]
+          [(lower:unknown) (error 'static-pap "no known fun" name)]))))
 
   ;; The atoms of args when each one is trivial, else none.
   (define (trivial-args env args)

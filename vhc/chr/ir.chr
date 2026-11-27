@@ -216,8 +216,11 @@
 
 %%% Modules
 
-% TOP: a top-level binding. thunk is a CAF; con and pap are static data;
-% string is an Addr# literal.
+% TOP: a top-level binding. thunk is a CAF; con and pap are static data,
+% their var evaluated (Note [Top kinds] in (vhc backend rep)). Static
+% tops may form cycles (ys = x : ys). Each cycle has a lazy field or a
+% pap arg on it: codegen builds along strict fields first and patches
+% those at load. string is an Addr# literal.
 :- chr_type top ---> top(bndr :: var, rhs :: rhs).
 
 % MODULE (Note [Module]).

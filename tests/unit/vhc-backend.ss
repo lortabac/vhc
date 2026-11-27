@@ -252,6 +252,13 @@
       (bind "f" (string-append "(lam ((id (l \"x\" 0) " int-ty " lifted #f))"
                                " (var (l \"x\" 0)))"))
       (bind "sf" (app-close (stat-var "P") lit0 (stat-var "f")))
+      ;; An own fun of 2 under-applied: a static_pap, a value in a
+      ;; strict field.
+      (bind "g" (string-append "(lam ((id (l \"x\" 0) " int-ty " lifted #f)"
+                               " (id (l \"y\" 1) " int-ty " lifted #f))"
+                               " (var (l \"x\" 0)))"))
+      (bind "pg" (app-close (stat-var "g") (stat-var "int0")))
+      (bind "sp" (app-close (stat-var "P") lit0 (stat-var "pg")))
       (bind "sc" (app-close (stat-var "P") lit0
                             (string-append "(cast " (stat-var "P2")
                                            " (co representational " int-ty " " int-ty "))")))
@@ -279,11 +286,13 @@
                 (binder "alias" caf lifted #f)
                 (binder "casted" (static_con ,i-hash-con) lifted #f)
                 (binder "f" (fun 1) lifted #f)
+                (binder "g" (fun 2) lifted #f)
                 (binder "hello" unlifted addr #f)
                 (binder "int0" (static_con ,i-hash-con) lifted #t)
                 (binder "later" (static_con (e "main" "Stat" "P2")) lifted #f)
                 (binder "nested" caf lifted #f)
                 (binder "p2" (static_con (e "main" "Stat" "P2")) lifted #f)
+                (binder "pg" (static_pap 1) lifted #f)
                 (binder "ra" caf lifted #f)
                 (binder "rb" caf lifted #f)
                 (binder "s1" caf lifted #f)
@@ -296,6 +305,7 @@
                 (binder "self" caf lifted #f)
                 (binder "sf" (static_con ,p-con) lifted #f)
                 (binder "sl" (static_con ,p-con) lifted #f)
+                (binder "sp" (static_con ,p-con) lifted #f)
                 (binder "sstr" (static_con (e "main" "Stat" "N")) lifted #f)
                 (binder "unsat" caf lifted #f))
               (binder-lines "Stat"))
