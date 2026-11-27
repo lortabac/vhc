@@ -242,7 +242,7 @@
 
 ;; The strict marks of each con of v (own and imported decls), one
 ;; per field atom, as (name . marks) datums: a REPARG's mark, #f for
-;; each leaf of a tuple REPARG (its leaves are lazy). The count is the
+;; each leaf of a tuple or sum REPARG (its leaves are lazy). The count is the
 ;; con's arity after flattening.
 (define (con-stricts v)
   (let ([cons-of (lambda (d)
@@ -260,7 +260,7 @@
 ;; The marks of the atoms of a REPARG r (con-stricts).
 (define (reparg-marks r)
   (let ([rep (core:reparg-rep r)])
-    (if (core:tuple? rep)
+    (if (or (core:tuple? rep) (core:sum? rep))
         (make-list (rep-width rep) #f)
         (list (core:reparg-strict r)))))
 
@@ -958,10 +958,18 @@
                     (lower-vcore
                      (with-binds
                       (list (lam-top x-var (core:make-tuple (list core:int)))))))))
-(unsupported! "sum binder" "T04b"
-              (lower-message
-               (with-binds
-                (list (lam-top x-var (core:make-sum (list core:word core:int)))))))
+;; \(x :: (# Int | … #)) -> x: a param per slot, x returned as values.
+(check-equal! "sum binder"
+              (list (list 'top '(var (e "main" "Exprs" "t") lifted #t)
+                          (fun (list (var-l "x" 1 'word #t) (var-l "x" 2 'lifted #f))
+                               (list 'values (list (u (var-l "x" 1 'word #t))
+                                                   (u (var-l "x" 2 'lifted #f)))))))
+              (map ir->datum
+                   (ir:module-binds
+                    (lower-vcore
+                     (with-binds
+                      (list (lam-top x-var
+                                     (core:make-sum (list core:word core:lifted)))))))))
 (unsupported! "rec with a non-lambda" "T06"
               (lower-message
                (with-binds
@@ -1816,7 +1824,8 @@
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
-                   "tests/lower/magic.vcore" "tests/lower/tuples.vcore"))
+                   "tests/lower/magic.vcore" "tests/lower/tuples.vcore"
+                   "tests/lower/sums.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum
@@ -1856,30 +1865,14 @@
 ;;; Per-binding lowering
 
 ;; The top bind b (a nonrec) with its rhs made a lam of the same
-;; binders over 0#: it lowers, and callers see the same arity. A
-;; binder of sum rep becomes zero (sums are S03.T04b's), so the others
-;; lower.
+;; binders over 0#: it lowers, and callers see the same arity.
 (define (stub b)
   (match b
     [(core:nonrec bndr rhs)
      (let-values ([(bndrs body) (peel rhs)])
        (let ([z (core:make-lit (core:make-num core:int 0))])
-         (core:make-nonrec bndr
-                           (if (null? bndrs) z (core:make-lam (map unsum bndrs) z)))))]
+         (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))]
     [(core:rec _) (error 'stub "rec" b)]))
-
-;; b, with a zero rep when it is an id of sum rep, or of a tuple rep
-;; with a sum in it.
-(define (unsum b)
-  (match b
-    [(core:id _ _ rep _) (if (has-sum? rep) (core:id-with-rep b core:zero) b)]
-    [else b]))
-
-(define (has-sum? rep)
-  (match rep
-    [(core:tuple reps) (exists has-sum? reps)]
-    [(core:sum _) #t]
-    [else #f]))
 
 ;; The occ of the top bind b (a nonrec).
 (define (bind-occ b)
@@ -2325,14 +2318,193 @@
                                            (list (ix "t" 6) (lx "t" 7))
                                            (tail-force (lx "t" 7) (lt "y" 8)))))))))
 
+;; The atoms of the apply in the top datum t, a fun whose body is
+;; eval h = f in apply h atoms.
+(define (apply-atoms t)
+  (let* ([fun (list-ref t 2)]
+         [body (list-ref fun 2)]
+         [app (list-ref body 3)])
+    (list-ref app 2)))
+
 ;; An apply's atom count is the width of the callee's param type: 2
 ;; for (# Int#, Int #), 3 for (# Int#, (# State#, Double# #) #).
 (for-each
  (lambda (i n)
-   (let ([body (caddr (caddr (list-ref tuples-tops i)))])
-     (check-equal! (string-append "apply width " (number->string n))
-                   n (length (caddr (cadddr body))))))
+   (check-equal! (string-append "apply width " (number->string n))
+                 n (length (apply-atoms (list-ref tuples-tops i)))))
  '(9 10) '(2 3))
+
+;;; Unboxed sums (Note [Unboxed sums])
+
+(define (wv occ n) (var-l occ n 'word #t))
+(define (wlit k) (list 'lit (list 'num 'word k)))
+(define (tag-alt k rhs) (list 'alt (list 'alit (list 'num 'word k)) '() rhs))
+(define (default-alt rhs) (list 'alt 'default '() rhs))
+(define (case-ir a alts) (list 'case a alts))
+;; eval c = (atom a) in body: a cast.
+(define (cast-in c a body) (eval-in c (list 'atom a) body))
+
+;; sums.vcore: construction (tag, casts, dummies), cases on the tag,
+;; sum params, args, lets and REPARGs.
+(define sums-tops (lowered "tests/lower/sums.vcore"))
+(let* ([m "Sums"]
+       [check! (lambda (i occ rhs) (check-top! sums-tops m i occ rhs))]
+       [tt (lambda (occ) (top m occ #t))]
+       [x0 (lx "x" 0)]
+       [ul (lambda (occ n) (var-l occ n 'unlifted #t))]
+       [i0 (lambda (r) (box-int r '(lit (num int 0))))]
+       [s1 (lambda (n) (list (wv "s" n) (lx "s" (+ n 1)) (ul "s" (+ n 2))))])
+  (check! 0 "mk1a" (fun1 x0 (vals (wlit 1) (u x0) 'void)))
+  (check! 1 "mk1b" (fun1 (ul "b" 0) (vals (wlit 2) 'void (u (ul "b" 0)))))
+  ;; No default: the first alt becomes it.
+  (check! 2 "cs1"
+          (fun (s1 4)
+               (case-ir (u (wv "s" 4))
+                        (list (default-alt (tail-force (lx "s" 5) (lt "y" 7)))
+                              (tag-alt 2 (i0 (lt "r" 8)))))))
+  (check! 3 "mk2"
+          (fun1 (var-l "w" 0 'word8 #t)
+                (cast-in (wv "cast" 1) (u (var-l "w" 0 'word8 #t))
+                         (vals (wlit 2) (u (wv "cast" 1))))))
+  (check! 4 "lit2"
+          (fun1 x0 (cast-in (wv "cast" 1) '(lit (num int 7))
+                            (vals (wlit 1) (u (wv "cast" 1))))))
+  (check! 5 "cs2"
+          (fun (list (wv "s" 3) (wv "s" 4))
+               (case-ir (u (wv "s" 3))
+                        (list (default-alt '(atom (lit (num int 0))))
+                              (tag-alt 1 (cast-in (ix "i" 5) (u (wv "s" 4))
+                                                  (use (ix "i" 5))))))))
+  ;; A lone acon: no tag test.
+  (check! 6 "lone"
+          (fun (list (wv "s" 3) (wv "s" 4))
+               (cast-in (var-l "a" 5 'addr #t) (u (wv "s" 4))
+                        (use (var-l "a" 5 'addr #t)))))
+  ;; x is widened into the word64 slot, y takes the word slot.
+  (check! 7 "mk3"
+          (fun (list (ix "x" 0) (ix "y" 1))
+               (cast-in (var-l "cast" 2 'word64 #t) (u (ix "x" 0))
+                        (cast-in (wv "cast" 3) (u (ix "y" 1))
+                                 (vals (wlit 1) (u (var-l "cast" 2 'word64 #t))
+                                       (u (wv "cast" 3)))))))
+  (check! 8 "mk3b"
+          (fun1 (var-l "n" 0 'int64 #t)
+                (cast-in (var-l "cast" 1 'word64 #t) (u (var-l "n" 0 'int64 #t))
+                         (vals (wlit 2) (u (var-l "cast" 1 'word64 #t)) (wlit 0)))))
+  ;; A tuple field: two casts, then the tuple case has no node.
+  (check! 9 "cs3"
+          (let ([w64 (var-l "s" 8 'word64 #t)])
+            (fun (list (wv "s" 7) w64 (wv "s" 9))
+                 (case-ir (u (wv "s" 7))
+                          (list (default-alt
+                                 (cast-in (ix "t" 10) (u w64)
+                                          (cast-in (ix "t" 11) (u (wv "s" 9))
+                                                   (prim-ir "+#" (list (u (ix "t" 10))
+                                                                       (u (ix "t" 11)))
+                                                            'no_effect))))
+                                (let ([n12 (var-l "n" 12 'int64 #t)])
+                                  (tag-alt 2 (cast-in n12 (u w64)
+                                                      (prim-ir "int64ToInt#"
+                                                               (list (u n12))
+                                                               'no_effect)))))))))
+  (check! 10 "mk4"
+          (fun1 (var-l "f" 0 'float #t)
+                (vals (wlit 1) '(lit (num word64 0)) (u (var-l "f" 0 'float #t))
+                      '(lit (num double 0)))))
+  (check! 11 "cs4"
+          (let ([d6 (var-l "s" 6 'double #t)])
+            (fun (list (wv "s" 3) (var-l "s" 4 'word64 #t) (var-l "s" 5 'float #t) d6)
+                 (case-ir (u (wv "s" 3))
+                          (list (default-alt '(atom (lit (num double 0))))
+                                (tag-alt 2 (use d6)))))))
+  (check! 12 "pass" (fun (s1 1) (apply call (tt "cs1") (map u (s1 1)))))
+  (check! 13 "arg" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  ;; A sum from an apply: a let-values, the lifted slot lazy.
+  (check! 14 "call"
+          (fun (list (lx "g" 0) (lx "x" 1))
+               (lv (list (wv "w" 6) (lx "w" 7) (ul "w" 8))
+                   (eval-in (lt "h" 5) (use (lx "g" 0))
+                            (apply-ir (lt "h" 5) (u (lx "x" 1))))
+                   (case-ir (u (wv "w" 6))
+                            (list (default-alt (tail-force (lx "w" 7) (lt "y" 9)))
+                                  (tag-alt 2 (i0 (lt "r" 10))))))))
+  ;; The case binder used whole: its three atoms.
+  (check! 15 "whole"
+          (fun (s1 3)
+               (case-ir (u (wv "s" 3))
+                        (list (default-alt (apply call (tt "cs1") (map u (s1 3))))
+                              (tag-alt 2 (i0 (lt "r" 6)))))))
+  (check! 16 "lets" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  (check-equal! "Sums: bare"
+                (list 'top (top m "bare" #f)
+                      (thunk (let-in (lt "f" 1)
+                                     (fun1 (lx "eta" 0)
+                                           (vals (wlit 1) (u (lx "eta" 0)) 'void))
+                                     (use (lt "f" 1)))))
+                (list-ref sums-tops 17))
+  ;; A zero field has no slot; its binder is void.
+  (check! 18 "mk5" (fun1 x0 (vals (wlit 1) 'void)))
+  (check! 19 "cs5"
+          (fun (list (lx "f" 0) (wv "s" 5) (lx "s" 6))
+               (case-ir (u (wv "s" 5))
+                        (list (default-alt (eval-in (lt "h" 7) (use (lx "f" 0))
+                                                    (apply-ir (lt "h" 7) 'void)))
+                              (tag-alt 2 (tail-force (lx "s" 6) (lt "y" 8)))))))
+  ;; A strict sum REPARG: its lifted slot is not forced, nor evaluated.
+  (check! 20 "mkq" (fun1 x0 (let-in (lt "r" 1) (con-ir (top-e m "Q") (wlit 2) (u x0))
+                                    (use (lt "r" 1)))))
+  (let ([tag-case (case-ir (u (wv "m" 6))
+                           (list (default-alt (i0 (lt "r" 8)))
+                                 (tag-alt 2 (tail-force (lx "m" 7) (lt "y" 9)))))])
+    (check! 21 "getq"
+            (fun1 (lx "q" 0)
+                  (eval-in (lt "w" 1) (use (lx "q" 0))
+                           (case-ir (u (lt "w" 1))
+                                    (list (list 'alt (list 'acon (top-e m "Q"))
+                                                (list (wv "m" 6) (lx "m" 7))
+                                                tag-case)))))))
+  (check! 22 "unks"
+          (fun (cons (lx "f" 0) (s1 2))
+               (eval-in (lt "h" 5) (use (lx "f" 0))
+                        (apply apply-ir (lt "h" 5) (map u (s1 2))))))
+  ;; A sum in a sum: the inner sum's slots are in the outer's.
+  (check! 23 "nest"
+          (fun1 x0 (vals (wlit 1) (u x0) 'void (wlit 1) '(lit (num double 0)))))
+  (check! 24 "nestd"
+          (fun1 (var-l "d" 0 'double #t)
+                (vals (wlit 2) 'void 'void (wlit 0) (u (var-l "d" 0 'double #t)))))
+  ;; The inner case is on the inner tag, the outer's fourth slot.
+  (let ([inner (case-ir (u (wv "s" 10))
+                        (list (default-alt (tail-force (lx "s" 8) (lt "y" 12)))
+                              (tag-alt 2 (i0 (lt "r" 13)))))])
+    (check! 25 "cn"
+            (fun (list (wv "s" 7) (lx "s" 8) (ul "s" 9) (wv "s" 10)
+                       (var-l "s" 11 'double #t))
+                 (case-ir (u (wv "s" 7))
+                          (list (default-alt inner)
+                                (tag-alt 2 (box-int (lt "r" 14) '(lit (num int 1)))))))))
+  ;; A lone acon on a worker app: the cast in, the cast out, no tag test.
+  (check! 26 "known"
+          (fun1 (ix "x" 0)
+                (cast-in (wv "cast" 3) (u (ix "x" 0))
+                         (cast-in (ix "y" 4) (u (wv "cast" 3)) (use (ix "y" 4))))))
+  (check! 27 "tup" (fun1 x0 (vals '(lit (num int 3)) (wlit 1) (u x0) 'void)))
+  ;; Default and two acons: the default stays first.
+  (check! 28 "three"
+          (fun (list (wv "s" 4) (wv "s" 5))
+               (case-ir (u (wv "s" 4))
+                        (list (default-alt '(atom (lit (num int 0))))
+                              (tag-alt 1 (cast-in (ix "i" 6) (u (wv "s" 5))
+                                                  (use (ix "i" 6))))
+                              (tag-alt 3 (cast-in (var-l "a" 7 'addr #t) (u (wv "s" 5))
+                                                  '(atom (lit (num int 1)))))))))
+  ;; EmptyCase: on the tag for a sum, on void for a tuple.
+  (check! 29 "emps" (fun (s1 2) (case-ir (u (wv "s" 2)) '())))
+  (check! 30 "empt" (fun (list (ix "t" 2) (ix "t" 3)) (case-ir 'void '()))))
+
+;; An apply's atom count is the width of the callee's param type: 3
+;; for (# Int | ByteArray# #), the tag and two slots.
+(check-equal! "apply width of a sum" 3 (length (apply-atoms (list-ref sums-tops 22))))
 
 ;; Golden fixtures, binding by binding (lower-each).
 (let* ([reps (lower-each (read-ok "tests/core/golden/main/Reps.vcore"))]
@@ -2369,11 +2541,175 @@
                 (list 'top (tt "one")
                       (fun1 (ix "ds" 3) (box-int (lt "r" 4) (u (ix "ds" 3)))))
                 (lookup-occ "one" reps))
-  (for-each (lambda (occ)
-              (check-equal! (string-append "Reps: " occ)
-                            "unsupported until S03.T04b: sum rep"
-                            (lookup-occ occ reps)))
-            '("sumA" "sumB")))
+  ;; (sum word lifted word double): the first alt becomes the default.
+  ;; The alts are lowered in Core's order, so their serials go up.
+  (let* ([s7 (wv "s" 7)]
+         [s8 (var-l "s" 8 'double #t)]
+         [w12 (var-l "w" 12 'word8 #t)]
+         [no-eff (lambda (op as) (prim-ir op as 'no_effect))]
+         [alt2 (eval-in (ix "a" 10) (no-eff "double2Int#" (list (u s8)))
+                        (box-int (lt "r" 11) (u (ix "a" 10))))]
+         [w2i (eval-in (wv "a" 13) (no-eff "word8ToWord#" (list (u w12)))
+                       (no-eff "word2Int#" (list (u (wv "a" 13)))))]
+         [alt3 (cast-in w12 (u s7)
+                        (eval-in (ix "a" 14) w2i (box-int (lt "r" 15) (u (ix "a" 14)))))])
+    (check-equal! "Reps: sumA"
+                  (list 'top (tt "sumA")
+                        (fun (list (wv "s" 5) (lx "s" 6) s7 s8)
+                             (case-ir (u (wv "s" 5))
+                                      (list (default-alt
+                                             (tail-force (lx "s" 6) (lt "y" 9)))
+                                            (tag-alt 2 alt2)
+                                            (tag-alt 3 alt3)))))
+                  (lookup-occ "sumA" reps)))
+  ;; (sum word unlifted word64 float): the Int# of the tuple alt is in
+  ;; the word64 slot, the Unit# alt has no field.
+  (let* ([s10 (var-l "s" 10 'unlifted #t)]
+         [s11 (var-l "s" 11 'word64 #t)]
+         [s12 (var-l "s" 12 'float #t)]
+         [n19 (var-l "n" 19 'int64 #t)]
+         [no-eff (lambda (op as) (prim-ir op as 'no_effect))]
+         [sum1 (eval-in (ix "a" 14) (no-eff "sizeofByteArray#" (list (u s10)))
+                        (no-eff "+#" (list (u (ix "ds" 13)) (u (ix "a" 14)))))]
+         [alt1 (cast-in (ix "ds" 13) (u s11)
+                        (eval-in (ix "a" 15) sum1 (box-int (lt "r" 16) (u (ix "a" 15)))))]
+         [alt2 (eval-in (ix "a" 17) (no-eff "float2Int#" (list (u s12)))
+                        (box-int (lt "r" 18) (u (ix "a" 17))))]
+         [alt3 (cast-in n19 (u s11)
+                        (eval-in (ix "a" 20) (no-eff "int64ToInt#" (list (u n19)))
+                                 (box-int (lt "r" 21) (u (ix "a" 20)))))])
+    (check-equal! "Reps: sumB"
+                  (list 'top (tt "sumB")
+                        (fun (list (wv "s" 9) s10 s11 s12)
+                             (case-ir (u (wv "s" 9))
+                                      (list (default-alt alt1)
+                                            (tag-alt 2 alt2)
+                                            (tag-alt 3 alt3)
+                                            (tag-alt 4 (box-int (lt "r" 22)
+                                                                '(lit (num int 0))))))))
+                  (lookup-occ "sumB" reps))))
+
+;; The SumRep port against GHC: in the goldens, each binder and
+;; REPARG of a rep with a sum in it has that rep as its TYPE's rep
+;; (type-rep). The plugin gave the rep.
+(define (has-sum? rep)
+  (match rep
+    [(core:tuple reps) (exists has-sum? reps)]
+    [(core:sum _) #t]
+    [else #f]))
+
+;; The binders of e: lam, let, case and alt binders.
+(define (expr-bndrs e)
+  (match e
+    [(core:app fn args) (apply append (expr-bndrs fn) (map expr-bndrs args))]
+    [(core:lam bs body) (append bs (expr-bndrs body))]
+    [(core:let b body) (append (bind-bndrs b) (expr-bndrs body))]
+    [(core:case scrut b _ alts)
+     (append (expr-bndrs scrut) (list b)
+             (apply append (map (lambda (a) (append (core:alt-bndrs a)
+                                                    (expr-bndrs (core:alt-rhs a))))
+                                alts)))]
+    [(core:cast inner _) (expr-bndrs inner)]
+    [else '()]))
+
+(define (bind-bndrs b)
+  (match b
+    [(core:nonrec x rhs) (cons x (expr-bndrs rhs))]
+    [(core:rec defs)
+     (apply append
+            (map (lambda (d) (cons (core:def-bndr d) (expr-bndrs (core:def-rhs d))))
+                 defs))]))
+
+(for-each
+ (lambda (f)
+   (let* ([v (read-ok (string-append "tests/core/golden/main/" f ".vcore"))]
+          [env (make-lower-env v)]
+          [ids (filter (lambda (b) (and (core:id? b) (has-sum? (core:id-rep b))))
+                       (apply append (map bind-bndrs (cf:vcore-binds v))))]
+          [repargs (filter (lambda (r) (has-sum? (core:reparg-rep r)))
+                           (apply append
+                                  (map (lambda (d)
+                                         (match d
+                                           [(core:data _ _ _ cs)
+                                            (apply append (map core:con-repargs cs))]
+                                           [else '()]))
+                                       (cf:vcore-decls v))))]
+          [pairs (append (map (lambda (b) (cons (core:id-type b) (core:id-rep b))) ids)
+                         (map (lambda (r) (cons (core:reparg-type r) (core:reparg-rep r)))
+                              repargs))])
+     (check! (string-append f ": has sum reps") (pair? pairs))
+     (for-each (lambda (p)
+                 (check-equal! (format "~a: SumRep of ~s" f (ir->datum (cdr p)))
+                               (ir->datum (cdr p))
+                               (ir->datum (type-rep env '() (car p)))))
+               pairs)))
+ '("Reps" "Ext" "Decls"))
+
+;; Ext sumInc and the MaybeU of Decls (an UNPACKed !(Maybe Int): a
+;; sum REPARG (sum word lifted)).
+(let* ([ext (lower-each (read-ok "tests/core/golden/main/Ext.vcore"))]
+       [decls (lower-each (read-ok "tests/core/golden/main/Decls.vcore"))]
+       [maybe-alt (lambda (occ bs rhs)
+                    (list 'alt (list 'acon (ghc-e "GHC.Internal.Maybe" occ)) bs rhs))]
+       [i0 (lambda (r) (box-int r '(lit (num int 0))))])
+  (let* ([unit-alt (list 'alt (list 'acon (ghc-e "GHC.Internal.Tuple" "()")) '()
+                         (i0 (lt "r" 11)))]
+         [inc (eval-in (ix "a" 9)
+                       (prim-ir "+#" (list (u (ix "n" 8)) '(lit (num int 1))) 'no_effect)
+                       (box-int (lt "r" 10) (u (ix "a" 9))))]
+         [alt2 (eval-in (lt "wild" 4) (use (lx "s" 6))
+                        (case-ir (u (lt "wild" 4)) (list unit-alt)))])
+    (check-equal! "Ext: sumInc"
+                  (list 'top (top "Ext" "sumInc" #t)
+                        (fun (list (wv "s" 5) (lx "s" 6) (wv "s" 7))
+                             (case-ir (u (wv "s" 5))
+                                      (list (default-alt
+                                             (cast-in (ix "n" 8) (u (wv "s" 7)) inc))
+                                            (tag-alt 2 alt2)))))
+                  (lookup-occ "sumInc" ext)))
+  ;; The wrapper: a let-values of the case that builds the sum, then
+  ;; the con. The lifted slot is not forced, though the field is strict.
+  (let* ([build (case-ir (u (lt "conrep" 5))
+                         (list (maybe-alt "Nothing" '() (vals (wlit 1) 'void))
+                               (maybe-alt "Just" (list (lx "unbx" 6))
+                                          (vals (wlit 2) (u (lx "unbx" 6))))))]
+         [con (let-in (lt "r" 10)
+                      (con-ir (top-e "Decls" "MaybeU")
+                              (u (wv "unbx" 8)) (u (lx "unbx" 9)))
+                      (use (lt "r" 10)))])
+    (check-equal! "Decls: $WMaybeU"
+                  (list 'top (top "Decls" "$WMaybeU" #t)
+                        (fun1 (lx "conrep" 4)
+                              (lv (list (wv "unbx" 8) (lx "unbx" 9))
+                                  (eval-in (lt "conrep" 5) (use (lx "conrep" 4)) build)
+                                  con)))
+                  (lookup-occ "$WMaybeU" decls)))
+  (check-equal! "Decls: mkMaybeU"
+                (list 'top (top "Decls" "mkMaybeU" #t)
+                      (fun1 (lx "ds" 0)
+                            (call (top "Decls" "$WMaybeU" #t) (u (lx "ds" 0)))))
+                (lookup-occ "mkMaybeU" decls))
+  ;; The field's two atoms, then a case on the tag.
+  (let* ([maybe-con (lambda (r occ . as)
+                      (let-in r (apply con-ir (ghc-e "GHC.Internal.Maybe" occ) as)
+                              (use r)))]
+         [tag-case (case-ir (u (wv "bx" 9))
+                            (list (default-alt (maybe-con (lt "r" 11) "Nothing"))
+                                  (tag-alt 2 (maybe-con (lt "r" 12) "Just"
+                                                        (u (lx "bx" 10))))))]
+         [outer (case-ir (u (lt "wild" 7))
+                         (list (maybe-alt "Nothing" '() (i0 (lt "r" 13)))
+                               (maybe-alt "Just" (list (lx "n" 8))
+                                          (tail-force (lx "n" 8) (lt "y" 14)))))]
+         [alt (list 'alt (list 'acon (top-e "Decls" "MaybeU"))
+                    (list (wv "bx" 9) (lx "bx" 10))
+                    (eval-in (lt "wild" 7) tag-case outer))])
+    (check-equal! "Decls: maybeU"
+                  (list 'top (top "Decls" "maybeU" #t)
+                        (fun1 (lx "ds" 0)
+                              (eval-in (lt "wild" 1) (use (lx "ds" 0))
+                                       (case-ir (u (lt "wild" 1)) (list alt)))))
+                  (lookup-occ "maybeU" decls))))
 
 ;; Join.vcore pair: y = (# n, n #) has no IR binding; each y is values.
 (let* ([join (lower-each (read-ok "tests/core/golden/main/Join.vcore"))]

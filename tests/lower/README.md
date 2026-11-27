@@ -104,3 +104,14 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   let-values of a prim); a let-bound lambda returning a tuple; an
   under-applied unboxed worker (eta fun, known by its TYPE); a con
   with a strict tuple field (atoms flattened, leaves lazy).
+- sums.vcore: unboxed sums: construction of each alt (tag, slot
+  casts of Word8#/Int#/Int64#/a literal, dummies 0 and void, word64
+  and double dummies); cases on the tag (no default: the first alt
+  becomes it; default and one acon; default and two acons; a lone
+  acon with no tag test, also on a worker app; a tuple field; a zero
+  field is void); a sum in a sum (built, and a case on the inner
+  tag); a sum in a tuple; a sum param passed on, inline as an arg,
+  from an apply (let-values), to an unknown callee, the case binder
+  used whole; a let of a sum (no binding); a bare sum worker (eta
+  fun); a con with a strict sum REPARG (lifted slot lazy), built and
+  scrutinized; EmptyCase on a sum and on a tuple.

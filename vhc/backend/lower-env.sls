@@ -26,7 +26,8 @@
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) box-con? ex-co-count no-atom-var?)
+          (only (vhc backend rep) box-con? ex-co-count no-atom-var? flat-reps
+                sum-slot-reps)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -87,9 +88,10 @@
   con-rep does not use it: it reads the decl's kind alone, so a con
   of a levity-polymorphic data type stays unsupported in M2.
 
-  TupleRep of a list is a tuple, '[] is zero (spec §6.1). Still none:
-  SumRep (S03.T04b), a type family of kind TYPE r, a type var of no
-  known kind.
+  TupleRep of a list is a tuple, '[] is zero (spec §6.1). SumRep of a
+  list is a sum: its slots from the alternatives' flat reps
+  (sum-slot-reps in (vhc backend rep), GHC's ubxSumRepType). Still
+  none: a type family of kind TYPE r, a type var of no known kind.
   |#
 
   #| Note [Fresh names]
@@ -321,26 +323,66 @@
       (if (and x (core:worker? (extinfo-kind x)) (not (lookup-con env name)))
           (let-values ([(n res) (spine (extinfo-type x))])
             (match res
-              [(core:tcon tc _)
+              [(core:tcon tc args)
                (cond
-                 [(tycon-decl env tc) => (lambda (d) (prim-ubx d n))]
+                 [(tycon-decl env tc)
+                  => (lambda (d) (prim-ubx d n (extinfo-type x) args))]
                  [else none])]
               [else none]))
           none)))
 
-  ;; The ubx of a worker of arity n whose result tycon has the decl d.
-  (define (prim-ubx d n)
+  ;; The ubx of a worker of arity n and TYPE ty whose result is the
+  ;; tycon of the decl d applied to args.
+  (define (prim-ubx d n ty args)
     (match d
-      [(core:prim _ _ kind)
+      [(core:prim _ tcbs kind)
        (cond
          [(kind-rep-name kind)
           => (lambda (rr)
                (cond
                  [(string=? rr "TupleRep") (some (lower:make-utuple n))]
-                 [(string=? rr "SumRep") (some lower:usum)]
+                 [(string=? rr "SumRep") (some (lower:make-usum (sum-tag ty tcbs args)))]
                  [else none]))]
          [else none])]
       [else none]))
+
+  ;; The tag of a sum worker of TYPE ty (GHC's dataConTag, from 1). Its
+  ;; result tycon, of TCBs tcbs, has args: the reps, then one type per
+  ;; alternative (an anon TCB). The tag is where its arg's type is
+  ;; among those.
+  (define (sum-tag ty tcbs args)
+    (let* ([k (length (filter (lambda (t) (core:anon? (core:tcb-vis t))) tcbs))]
+           [alts (list-tail args (- (length args) k))]
+           [a (first-arg ty)])
+      (let loop ([ts alts] [i 1])
+        (cond
+          [(null? ts) (error 'sum-tag "sum worker whose arg is no alternative" ty)]
+          [(same-tv? a (car ts)) i]
+          [else (loop (cdr ts) (+ i 1))]))))
+
+  ;; The type of the first arrow's arg of ty, after the foralls.
+  (define (first-arg ty)
+    (match ty
+      [(core:forall _ _ body) (first-arg body)]
+      [(core:arrow _ _ arg _) arg]
+      [(core:tv _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tapp _ _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tcon _ _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tprom _ _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tnum _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tstr _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tchar _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tcast _ _) (error 'first-arg "sum worker of no arrow" ty)]
+      [(core:tco _) (error 'first-arg "sum worker of no arrow" ty)]))
+
+  ;; Are a and b the same type var?
+  (define (same-tv? a b)
+    (match a
+      [(core:tv n)
+       (match b
+         [(core:tv m) (same-name? n m)]
+         [else #f])]
+      [else #f]))
 
   ;; How many arrows ty has after its foralls, and the type they give.
   (define (spine ty)
@@ -1006,7 +1048,8 @@
 
   ;; The rep a RuntimeRep type (written in scope) stands for, or none.
   ;; TupleRep of a promoted list is a tuple, zero parts kept, '[] is
-  ;; zero (spec §6.1). SumRep is none: S03.T04b.
+  ;; zero (spec §6.1). SumRep of a list is a sum of the slots of its
+  ;; alternatives (sum-slot-reps).
   (define (runtime-rep scope rr)
     (let* ([r (resolve scope rr)]
            [s (snd r)])
@@ -1025,6 +1068,12 @@
                    [(not reps) none]
                    [(null? reps) (some core:zero)]
                    [else (some (core:make-tuple reps))]))]
+              [else none])]
+           [(types-name? name "SumRep")
+            (match args
+              [(cons l ())
+               (let ([reps (rep-list s l)])
+                 (and reps (some (core:make-sum (sum-slot-reps (map flat-reps reps))))))]
               [else none])]
            [(null? args) (scalar-rep name)]
            [else none])]

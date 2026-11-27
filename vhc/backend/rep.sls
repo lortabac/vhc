@@ -1,8 +1,10 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export flat-reps rep-width box-rep? box-con? ex-co-count no-atom-var? rep=?)
+  (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
+          ex-co-count no-atom-var? rep=?)
   (import (chezscheme)
+          (only (vhc std) some none some?)
           (vhc match)
           (prefix (ychr ground-types core) core:))
 
@@ -16,6 +18,9 @@
   - flat-reps, rep-width: the leaves of a rep after flattening
     (D89), and how many. The iface's fun arity uses rep-width.
     Lowering flattens binders and args by flat-reps.
+  - leaf-slot, sum-slot-reps, sum-layout: the slots of an unboxed
+    sum, and where each field goes (Note [Unboxed sum slots]). A sum
+    REP computed from a TYPE must be the plugin's.
   - box-rep?: the field rep of a box constructor (D194 (4)).
   - box-con?: is a constructor a box. The iface's repr class uses
     it, and so does lowering's box case. Codegen's box test must too.
@@ -44,6 +49,131 @@
   ;; flat-reps. A zero is one dummy.
   (define (rep-width rep)
     (length (flat-reps rep)))
+
+  #| Note [Unboxed sum slots]
+
+  A port of GHC.Types.RepType (GHC 9.14.1): primRepSlot is leaf-slot,
+  ubxSumRepType is sum-slot-reps, layoutUbxSum is sum-layout, fitsIn
+  is fits-in. GHC's SlotTy is a rep here: lifted, unlifted, word,
+  word64, float, double, in that order (slot<?). No vector slots.
+
+  - A leaf's slot: int, int8-32, word, word8-32, addr take a word slot;
+    int64 and word64 a word64 slot; float, double, lifted, unlifted
+    their own. A zero leaf has no slot.
+  - The sum's slots: the tag's word slot, then the alternatives'
+    slots merged. Each alternative's slots are sorted, and merged into
+    the slots so far: a slot that fits is reused (it becomes the
+    bigger of the two), else it goes in at its place in the order.
+    Two slots fit when they are equal, or both word ones (word fits
+    in word64). Lifted and unlifted never share. Fewer than two
+    alternatives give the tag alone.
+  - A field's layout: each of its leaf slots, in order, takes the
+    first unused sum slot (the tag not counted) it fits in exactly.
+  So a sum REP is (sum word …), and lowering lays out a field by it.
+  |#
+
+  ;; GHC's primRepSlot: the sum slot a leaf of rep goes in. none for
+  ;; zero (no slot). A tuple or sum is no leaf.
+  (define (leaf-slot rep)
+    (match rep
+      [(core:lifted) (some core:lifted)]
+      [(core:unlifted) (some core:unlifted)]
+      [(core:int) (some core:word)]
+      [(core:int8) (some core:word)]
+      [(core:int16) (some core:word)]
+      [(core:int32) (some core:word)]
+      [(core:int64) (some core:word64)]
+      [(core:word) (some core:word)]
+      [(core:word8) (some core:word)]
+      [(core:word16) (some core:word)]
+      [(core:word32) (some core:word)]
+      [(core:word64) (some core:word64)]
+      [(core:addr) (some core:word)]
+      [(core:float) (some core:float)]
+      [(core:double) (some core:double)]
+      [(core:zero) none]
+      [(core:tuple _) (error 'leaf-slot "tuple rep" rep)]
+      [(core:sum _) (error 'leaf-slot "sum rep" rep)]))
+
+  ;; GHC's ubxSumRepType: the slots of a sum whose alternatives have
+  ;; the flat reps alts (zero ones too), the tag's word first.
+  (define (sum-slot-reps alts)
+    (if (< (length alts) 2)
+        (list core:word)
+        (cons core:word (fold-left merge-slots '() (map alt-slots alts)))))
+
+  ;; The slots of the leaf reps reps, sorted. Zero leaves have none.
+  (define (alt-slots reps)
+    (list-sort slot<?
+               (fold-right (lambda (r acc)
+                             (let ([s (leaf-slot r)]) (if s (cons s acc) acc)))
+                           '() reps)))
+
+  ;; GHC's merge: the sorted slots es with the sorted slots ss in.
+  (define (merge-slots es ss)
+    (cond
+      [(null? ss) es]
+      [(null? es) ss]
+      [(fits-in (car ss) (car es))
+       => (lambda (s) (cons s (merge-slots (cdr es) (cdr ss))))]
+      [(slot<? (car ss) (car es)) (cons (car ss) (merge-slots es (cdr ss)))]
+      [else (cons (car es) (merge-slots (cdr es) ss))]))
+
+  ;; GHC's layoutUbxSum: the index in slots (the sum's, tag not
+  ;; counted) of each of the field slots args.
+  (define (sum-layout slots args)
+    (let loop ([args args] [used '()])
+      (if (null? args)
+          '()
+          (let ([i (find-slot (car args) slots 0 used)])
+            (cons i (loop (cdr args) (cons i used)))))))
+
+  ;; The index of the first slot of slots, from i, not in used, that
+  ;; arg fits in exactly (fits-in gives that slot).
+  (define (find-slot arg slots i used)
+    (cond
+      [(null? slots) (error 'sum-layout "no slot for a field" arg)]
+      [(and (not (some? (memv i used)))
+            (let ([f (fits-in arg (car slots))])
+              (and f (rep=? f (car slots)))))
+       i]
+      [else (find-slot arg (cdr slots) (+ i 1) used)]))
+
+  ;; GHC's fitsIn: the bigger of the slots a and b when one fits in the
+  ;; other, else none.
+  (define (fits-in a b)
+    (cond
+      [(rep=? a b) (some a)]
+      [(and (word-slot? a) (word-slot? b)) (some (if (slot<? a b) b a))]
+      [else none]))
+
+  (define (word-slot? s)
+    (or (core:word? s) (core:word64? s)))
+
+  ;; GHC's Ord SlotTy.
+  (define (slot<? a b)
+    (< (slot-rank a) (slot-rank b)))
+
+  (define (slot-rank s)
+    (match s
+      [(core:lifted) 0]
+      [(core:unlifted) 1]
+      [(core:word) 2]
+      [(core:word64) 3]
+      [(core:float) 4]
+      [(core:double) 5]
+      [(core:int) (error 'slot-rank "no slot" s)]
+      [(core:int8) (error 'slot-rank "no slot" s)]
+      [(core:int16) (error 'slot-rank "no slot" s)]
+      [(core:int32) (error 'slot-rank "no slot" s)]
+      [(core:int64) (error 'slot-rank "no slot" s)]
+      [(core:word8) (error 'slot-rank "no slot" s)]
+      [(core:word16) (error 'slot-rank "no slot" s)]
+      [(core:word32) (error 'slot-rank "no slot" s)]
+      [(core:addr) (error 'slot-rank "no slot" s)]
+      [(core:zero) (error 'slot-rank "no slot" s)]
+      [(core:tuple _) (error 'slot-rank "no slot" s)]
+      [(core:sum _) (error 'slot-rank "no slot" s)]))
 
   ;; A scalar non-lifted rep: not lifted, zero, tuple or sum.
   (define (box-rep? rep)

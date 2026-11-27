@@ -6,7 +6,7 @@
           (vhc std)
           (vhc match)
           (vhc backend lower-env)
-          (only (vhc backend rep) box-con? rep=? flat-reps rep-width)
+          (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -37,7 +37,8 @@
     (Note [ANF and floats]). Primops: Note [Primops]. seq, coerce and
     friends: Note [Magic ids]. Foreign calls: Note [Foreign calls].
   - lower-let and lower-case: Note [Lets], Note [Case].
-  - Unboxed tuples: Note [Unboxed tuples].
+  - Unboxed tuples and sums: Note [Unboxed tuples], Note [Unboxed
+    sums].
   - lower-top: Note [Tops].
   |#
 
@@ -295,7 +296,8 @@
   evaluated even when strict. Alt rhss are tail positions. No alts is
   EmptyCase: the eval stays, then case s of [] (ir.chr Note [Empty
   case]). A case on an unboxed tuple, or on (##), has no case node:
-  Note [Unboxed tuples].
+  Note [Unboxed tuples]. A case on a sum is a case on its tag: Note
+  [Unboxed sums].
 
   An erased con (newtype, unary class) has no cell to look at. A case
   whose alts are [acon C] or [default, acon C], C erased, is
@@ -361,17 +363,58 @@
   - case scrut of b { (# x, y #) -> rhs } has no case node (GHC's
     elimCase): b is bound to scrut's atoms, each alt binder to its
     slice (an alias, or a multi); a let-values binds the alt binders'
-    own vars. A default-only alt binds b alone. case u of (##) -> rhs
-    is the scrut's eval, then rhs.
+    own vars. A default-only alt binds b alone. No alts is EmptyCase:
+    the scrut's atoms, then case void of []. case u of (##) -> rhs is
+    the scrut's eval, then rhs.
   - A con with a tuple REPARG has the leaves as atoms, its acon a var
     per leaf.
   A let-values binder is evaluated only when not lifted, from a call
   or a prim alike (D123 amended). The return convention is codegen's
   (ir.chr Note [Multiple values]); lowering writes every leaf.
   Differences from GHC: GHC drops zero leaves in tuples, and keeps one
-  void for an all-zero binder. Sums are S03.T04b's: a sum binder, a
-  sum worker, a sum case raise "unsupported until S03.T04b". For reps
-  the raise is in tuple-rep?, which every binder and slot asks first.
+  void for an all-zero binder.
+  A sum is flattened the same way: its leaves are its slots (Note
+  [Unboxed sums]). ubx-rep? says which reps are flattened.
+  |#
+
+  #| Note [Unboxed sums]
+
+  A port of GHC.Stg.Unarise (GHC 9.14.1): mkUbxSum, elimCase,
+  unariseSumAlts, mapSumIdBinders, mkDefaultLitAlt. The slots are
+  GHC's too (Note [Unboxed sum slots] in (vhc backend rep)).
+  - A value of a sum rep (sum word …) is one atom per slot, the tag
+    first. A sum binder is bound multi to them, as a tuple's leaves
+    (Note [Unboxed tuples]): params, args, lets, let-values, a con's
+    sum REPARG (its lifted slots lazy, even when strict).
+  - The worker of alternative K applied to x (mkUbxSum): the tag (num
+    word K), then per slot the leaf of x that sum-layout puts there,
+    or a dummy. A leaf of another rep than its slot's is cast first:
+    eval c = (atom x) in …, c of the slot's rep (ir.chr Note [eval of
+    an atom]). A saturated worker app in tail position is values of
+    these atoms; as an arg or a let rhs it gives the atoms. A bare
+    worker is an eta fun. The sum rep comes from the arg's slot or
+    the let's binder, else from the worker's TYPE.
+  - case s of b { alts }, b of sum rep: b is bound to s's atoms (as
+    for a tuple). No alts is EmptyCase: case tag of [] (Note [Empty
+    case] in ir.chr). A default alone is its rhs. Else case tag of
+    alts: acon K is the alit (num word K), its binder bound to its field's
+    atoms (mapSumIdBinders): per leaf the atom of its slot, cast to
+    the leaf's rep when it differs. A zero leaf, or a zero field, is
+    void. With no default the first alt becomes it (mkDefaultLitAlt).
+  Differences from GHC:
+  - The tag is a word literal (GHC: an Int# literal in a word slot).
+  - A dummy of a pointer slot is void (GHC: absentSumFieldError).
+  - A cast is an eval of an atom, no cast primop: in Scheme every
+    Int, Word and Addr width is an exact integer, so it is the
+    identity. Casts at construction stay, so an atom's rep is its
+    slot's (for the IR lint).
+  - A lone acon alt binds its field by the layout over the slots
+    after the tag, from any scrutinee. GHC does it only when the
+    scrutinee's atoms are known (elimCase), and passes the tag in
+    with the slots there, so a word field would take the tag's
+    slot. Else it makes case tag of default.
+  - A top like foo = D (# | x #) stays a CAF (GHC 9.14 makes a static
+    con after unarisation, #25166). core-iface says caf too.
   |#
 
   #| Note [Unsupported until]
@@ -564,10 +607,11 @@
          (cons vs rest))]))
 
   ;; The IR params of the value binder b, bound unknown: its var, or a
-  ;; fresh leaf per component when b is a tuple, b bound multi.
+  ;; fresh leaf per component when b is a tuple or a sum (its slots),
+  ;; b bound multi.
   (define (bind-param! env b)
     (let ([rep (bndr-rep b)])
-      (if (tuple-rep? rep b)
+      (if (ubx-rep? rep)
           (let ([vs (fresh-leaves env (head-occ (bndr-name b)) rep)])
             (bind-leaves! env b vs)
             vs)
@@ -578,7 +622,7 @@
   ;; Takes the value binder b out of scope, vs its IR params.
   (define (unbind-param! env b vs)
     (for-each (lambda (v) (unbind-local! env v)) vs)
-    (when (tuple-rep? (bndr-rep b) b)
+    (when (ubx-rep? (bndr-rep b))
       (unbind-local! env (multi-var b))))
 
   ;; The lists xss appended.
@@ -795,9 +839,10 @@
           (list-tail args k))))
 
   ;; The fun of an under-applied worker: a param per missing arg (a
-  ;; leaf per component of a tuple), the con in the body. atoms are
-  ;; the given args, n of them in Core. Strict fields are forced in the
-  ;; body, when the fun is called; a tuple field's leaves are not.
+  ;; leaf per component of a tuple or sum), the con in the body. atoms
+  ;; are the given args, n of them in Core. Strict fields are forced in
+  ;; the body, when the fun is called; a tuple or sum field's leaves
+  ;; are not.
   (define (eta-fun env cr n atoms)
     (let* ([params (fresh-params env (list-tail (con-arg-reps cr) n))]
            [body (force-atoms env (append atoms (map ir:make-use params))
@@ -807,11 +852,12 @@
       (ir:make-fun params body #f)))
 
   ;; The strict flag of each leaf of cr's REPARGs: a scalar REPARG's
-  ;; own, #f for each leaf of a tuple one.
+  ;; own, #f for each leaf of a tuple or sum one (its lifted leaves may
+  ;; be thunks).
   (define (flat-stricts cr)
     (concat (map (lambda (r)
                    (let ([rep (core:reparg-rep r)])
-                     (if (tuple-rep? rep (cr-name cr))
+                     (if (ubx-rep? rep)
                          (make-list (rep-width rep) #f)
                          (list (core:reparg-strict r)))))
                  (core:con-repargs (conref-con cr)))))
@@ -1238,7 +1284,7 @@
       [(core:rec defs) (lower-letrec env defs body)]))
 
   (define (lower-nonrec env b rhs body)
-    (if (tuple-rep? (bndr-rep b) b)
+    (if (ubx-rep? (bndr-rep b))
         (lower-tuple-let env b rhs body)
         (lower-scalar-let env b rhs body)))
 
@@ -1359,7 +1405,10 @@
       (cond
         [proof (lower-proof-case env scrut b proof)]
         [erased (lower-erased-case env scrut b (fst erased) (snd erased))]
-        [(tuple-rep? (bndr-rep b) b) (lower-tuple-case env scrut b alts)]
+        [(and (null? alts) (ubx-rep? (bndr-rep b)))
+         (lower-empty-ubx-case env scrut b)]
+        [(core:sum? (bndr-rep b)) (lower-sum-case env scrut b alts)]
+        [(core:tuple? (bndr-rep b)) (lower-tuple-case env scrut b alts)]
         [(unit-alt env b alts)
          => (lambda (alt)
               (with-scrut env scrut b (lambda (s) (lower-tail env (core:alt-rhs alt)))))]
@@ -1488,7 +1537,7 @@
       [(null? bndrs) '()]
       [else
        (let* ([b (car bndrs)]
-              [vs (if (tuple-rep? (bndr-rep b) b)
+              [vs (if (ubx-rep? (bndr-rep b))
                       (bind-param! env b)
                       (let* ([v (bndr->var b)]
                              [v2 (if (core:reparg-strict (car repargs))
@@ -1501,19 +1550,10 @@
 
   ;;; Unboxed tuples (Note [Unboxed tuples])
 
-  ;; Is rep a tuple? A sum, or a tuple with a sum in it, is S03.T04b's:
-  ;; it raises. Every binder, slot and eta param of lowering asks here
-  ;; first, so this is the one place a sum rep raises. x says where.
-  (define (tuple-rep? rep x)
-    (if (has-sum? rep)
-        (unsupported "T04b" "sum rep" x)
-        (core:tuple? rep)))
-
-  (define (has-sum? rep)
-    (match rep
-      [(core:tuple reps) (exists has-sum? reps)]
-      [(core:sum _) #t]
-      [else #f]))
+  ;; Is rep a tuple or a sum? Then a value of it is flattened: its
+  ;; leaves (a sum's slots) are vars or atoms of their own.
+  (define (ubx-rep? rep)
+    (or (core:tuple? rep) (core:sum? rep)))
 
   ;; The dummy var of a binder bound multi: the scope needs a var, but
   ;; no IR names it.
@@ -1532,8 +1572,8 @@
                 [rest (loop (cdr reps))])
            (cons v rest))])))
 
-  ;; The tuple binder b bound multi to its own leaves vs, each one a
-  ;; local (an alias may name it), or taken out of scope.
+  ;; The tuple or sum binder b bound multi to its own leaves vs, each
+  ;; one a local (an alias may name it), or taken out of scope.
   (define (bind-leaves! env b vs)
     (for-each (lambda (v) (bind-local! env v lower:unknown)) vs)
     (bind-id! env b (multi-var b) (lower:make-multi (map ir:make-use vs))))
@@ -1543,26 +1583,26 @@
     (unbind-local! env (multi-var b)))
 
   ;; The value binder b bound to atoms, its leaves' atoms (made by
-  ;; someone else): a scalar b is an alias of the atom, a tuple b is
-  ;; multi. Or taken out of scope.
+  ;; someone else): a scalar b is an alias of the atom, a tuple or sum
+  ;; b is multi. Or taken out of scope.
   (define (bind-slice! env b atoms)
-    (if (tuple-rep? (bndr-rep b) b)
+    (if (ubx-rep? (bndr-rep b))
         (bind-id! env b (multi-var b) (lower:make-multi atoms))
         (bind-id! env b (bndr->var b) (lower:make-alias (car atoms)))))
 
   (define (unbind-slice! env b)
-    (unbind-local! env (if (tuple-rep? (bndr-rep b) b) (multi-var b) (bndr->var b))))
+    (unbind-local! env (if (ubx-rep? (bndr-rep b)) (multi-var b) (bndr->var b))))
 
   ;; The value binder b bound to vs, its own vars (a let-values'
-  ;; binders): a scalar b is its var, a tuple b is multi of its
+  ;; binders): a scalar b is its var, a tuple or sum b is multi of its
   ;; leaves. Or taken out of scope.
   (define (bind-own! env b vs)
-    (if (tuple-rep? (bndr-rep b) b)
+    (if (ubx-rep? (bndr-rep b))
         (bind-leaves! env b vs)
         (bind-id! env b (car vs) lower:unknown)))
 
   (define (unbind-own! env b vs)
-    (if (tuple-rep? (bndr-rep b) b)
+    (if (ubx-rep? (bndr-rep b))
         (unbind-leaves! env b vs)
         (unbind-local! env (car vs))))
 
@@ -1585,11 +1625,11 @@
       [(core:lam bndrs body) (if (exists value-bndr? bndrs) none (multi-atoms env body))]
       [else none]))
 
-  ;; The atoms of e, a Core expr of the tuple rep rep, given to
+  ;; The atoms of e, a Core expr of the tuple or sum rep rep, given to
   ;; on-atoms, or its let-values binders to on-leaves:
   ;; - a var bound multi: its atoms;
-  ;; - a saturated unboxed worker app: its args' atoms (the floats wrap
-  ;;   what on-atoms returns);
+  ;; - a saturated unboxed worker app: a tuple's args' atoms, a sum's
+  ;;   atoms (sum-atoms). The floats wrap what on-atoms returns;
   ;; - else let-values (vs) = e in on-leaves vs, vs from leaves (a
   ;;   thunk: its serials come after e's).
   (define (lower-ubx env e rep leaves on-atoms on-leaves)
@@ -1600,18 +1640,29 @@
             (cond
               [(ubx-head env head)
                => (lambda (w)
+                    (unless (= (ubx-arity w) (length args))
+                      (error 'lower-ubx "unboxed worker not saturated" e))
                     (match w
                       [(lower:utuple n)
-                       (unless (= n (length args))
-                         (error 'lower-ubx "unboxed worker not saturated" e))
                        (lower-args env args (worker-slots env e n) on-atoms)]
-                      [(lower:usum) (unsupported "T04b" "unboxed sum worker" e)]))]
+                      [(lower:usum tag)
+                       (let ([slots (worker-slots env e 1)])
+                         (lower-args env args slots
+                                     (lambda (as)
+                                       (sum-atoms env tag rep (field-rep slots e) as
+                                                  on-atoms))))]))]
               [else
                (let* ([x (lower-expr env e)]
                       [vs (leaves)])
                  (unless (= (length vs) (rep-width rep))
                    (error 'lower-ubx "leaves of the wrong count" e))
                  (ir:make-let-values vs x (on-leaves vs)))])))))
+
+  ;; How many value args the unboxed worker w takes: a sum's one.
+  (define (ubx-arity w)
+    (match w
+      [(lower:utuple n) n]
+      [(lower:usum _) 1]))
 
   ;; The ubx of head when it is a var naming an unboxed worker, else
   ;; none.
@@ -1627,21 +1678,29 @@
                     (full-args e) n)))
 
   ;; name, an unboxed worker (ubx w), applied to args (e the app):
-  ;; saturated, values of the args' atoms; fewer args, an eta fun given
-  ;; to build. A sum is S03.T04b's.
+  ;; saturated, values of the atoms (a tuple's args', a sum's
+  ;; sum-atoms); fewer args, an eta fun given to build.
   (define (lower-ubx-worker env e name w args build)
-    (match w
-      [(lower:utuple n)
-       (let ([m (length args)]
-             [slots (worker-slots env e n)])
-         (cond
-           [(= m n) (lower-args env args slots ir:make-values)]
-           [(< m n)
-            (let ([reps (known-reps (map slot-rep (list-tail slots m)) eta-unknown name)])
-              (lower-args env args (list-head slots m)
-                          (lambda (as) (build (ubx-eta env as reps)))))]
-           [else (error 'lower-ubx-worker "unboxed worker applied to too many args" e)]))]
-      [(lower:usum) (unsupported "T04b" "unboxed sum worker" e)]))
+    (let* ([m (length args)]
+           [n (ubx-arity w)]
+           [slots (worker-slots env e n)])
+      (when (> m n)
+        (error 'lower-ubx-worker "unboxed worker applied to too many args" e))
+      (match w
+        [(lower:utuple _)
+         (if (= m n)
+             (lower-args env args slots ir:make-values)
+             (let ([reps (known-reps (map slot-rep (list-tail slots m))
+                                     eta-unknown name)])
+               (lower-args env args (list-head slots m)
+                           (lambda (as) (build (ubx-eta env as reps))))))]
+        [(lower:usum tag)
+         (let ([rep (sum-rep env e name)]
+               [frep (field-rep slots e)])
+           (if (= m n)
+               (lower-args env args slots
+                           (lambda (as) (sum-atoms env tag rep frep as ir:make-values)))
+               (build (sum-eta env tag rep frep))))])))
 
   ;; The eta fun of an under-applied unboxed tuple worker: params of
   ;; reps for the missing args, values of atoms and the params.
@@ -1690,8 +1749,8 @@
                            (unbind-slice! env b)
                            x)))))))
 
-  ;; The alt of a case on a tuple: its acon, else its default. None is
-  ;; ill-formed: no Core has an empty case on a tuple.
+  ;; The alt of a case on a tuple: its acon, else its default. No alts
+  ;; is lower-empty-ubx-case's.
   (define (tuple-alt alts b)
     (let ([acons (filter (lambda (a) (core:acon? (core:alt-con a))) alts)])
       (cond
@@ -1699,15 +1758,27 @@
         [(pair? alts) (car alts)]
         [else (error 'tuple-alt "empty case on a tuple" b)])))
 
+  ;; case scrut of b {}, b of tuple or sum rep: EmptyCase (ir.chr Note
+  ;; [Empty case]). scrut is evaluated to its atoms, then case of []:
+  ;; on the tag for a sum, on void for a tuple (no leaf stands for the
+  ;; value, and the case never runs).
+  (define (lower-empty-ubx-case env scrut b)
+    (let* ([rep (bndr-rep b)]
+           [empty (lambda (atoms)
+                    (ir:make-case (if (core:sum? rep) (car atoms) ir:void) '()))])
+      (lower-ubx env scrut rep (lambda () (fresh-leaves env (head-occ (bndr-name b)) rep))
+                 empty
+                 (lambda (vs) (empty (map ir:make-use vs))))))
+
   ;; The vars of the acon binders bs in a let-values: a scalar one's
-  ;; own, a fresh leaf per component of a tuple one.
+  ;; own, a fresh leaf per component of a tuple or sum one.
   (define (alt-leaves env bs)
     (cond
       [(null? bs) '()]
       [else
        (let* ([b (car bs)]
               [rep (bndr-rep b)]
-              [vs (if (tuple-rep? rep b)
+              [vs (if (ubx-rep? rep)
                       (fresh-leaves env (head-occ (bndr-name b)) rep)
                       (list (bndr->var b)))]
               [rest (alt-leaves env (cdr bs))])
@@ -1732,14 +1803,199 @@
             [else none])
           none)))
 
+  ;;; Unboxed sums (Note [Unboxed sums])
+
+  ;; The rep of the sum that the sum worker name builds (e the app or
+  ;; the bare worker), from its TYPE: inst-reps of one arg gives the
+  ;; arg's rep, then the result's (index 1).
+  (define (sum-rep env e name)
+    (let ([ty (or (type-of env name) (error 'sum-rep "sum worker with no TYPE" name))])
+      (or (list-ref (inst-reps env ty (full-args e) 1) 1)
+          (error 'sum-rep "sum of unknown rep" e))))
+
+  ;; The rep of a sum worker's field, from its one slot.
+  (define (field-rep slots e)
+    (car (known-reps (map slot-rep slots) "sum field of unknown rep" e)))
+
+  ;; The atoms of the alternative tag of the sum rep rep, given to k
+  ;; (GHC's mkUbxSum). atoms: the field's atoms, of rep frep. The tag
+  ;; (num word tag) comes first, then per slot the field leaf that
+  ;; sum-layout puts there, cast to the slot's rep, or a dummy. A zero
+  ;; leaf has no slot. The casts wrap what k returns. The lists are a
+  ;; few slots long, so list-ref in the loop is fine.
+  (define (sum-atoms env tag rep frep atoms k)
+    (let* ([reps (cdr (flat-reps rep))]
+           [leaves (filter (lambda (p) (not (core:zero? (fst p))))
+                           (map pair (flat-reps frep) atoms))]
+           [layout (sum-layout reps (leaf-slots (map fst leaves) frep))])
+      (let loop ([reps reps] [i 0] [acc '()])
+        (if (null? reps)
+            (k (cons (ir:make-lit (core:make-num core:word tag)) (reverse acc)))
+            (let ([next (lambda (a) (loop (cdr reps) (+ i 1) (cons a acc)))]
+                  [j (index-of i layout)])
+              (if j
+                  (let ([p (list-ref leaves j)])
+                    (cast-atom env "cast" (snd p) (fst p) (car reps) next))
+                  (next (dummy-atom (car reps)))))))))
+
+  ;; The slots of the leaf reps reps, none zero (x says whose).
+  (define (leaf-slots reps x)
+    (known-reps (map leaf-slot reps) "zero leaf in a field" x))
+
+  ;; Where i is in xs, or none.
+  (define (index-of i xs)
+    (let loop ([xs xs] [j 0])
+      (cond
+        [(null? xs) none]
+        [(= (car xs) i) (some j)]
+        [else (loop (cdr xs) (+ j 1))])))
+
+  ;; The atom a, of rep from, as rep to, given to k: a itself when the
+  ;; reps are the same, else eval c = (atom a) in k c, c of rep to
+  ;; (ir.chr Note [eval of an atom]), named occ.
+  (define (cast-atom env occ a from to k)
+    (if (rep=? from to)
+        (k a)
+        (let ([c (fresh! env occ to (not (core:lifted? to)))])
+          (ir:make-eval c (ir:make-atom a) (k (ir:make-use c))))))
+
+  ;; The dummy of an unused slot of rep s: 0 of a word, word64, float
+  ;; or double slot, void for a pointer slot (GHC: absentSumFieldError).
+  (define (dummy-atom s)
+    (let ([zero (lambda () (ir:make-lit (core:make-num s 0)))])
+      (match s
+        [(core:lifted) ir:void]
+        [(core:unlifted) ir:void]
+        [(core:word) (zero)]
+        [(core:word64) (zero)]
+        [(core:float) (zero)]
+        [(core:double) (zero)]
+        [(core:int) (error 'dummy-atom "no slot" s)]
+        [(core:int8) (error 'dummy-atom "no slot" s)]
+        [(core:int16) (error 'dummy-atom "no slot" s)]
+        [(core:int32) (error 'dummy-atom "no slot" s)]
+        [(core:int64) (error 'dummy-atom "no slot" s)]
+        [(core:word8) (error 'dummy-atom "no slot" s)]
+        [(core:word16) (error 'dummy-atom "no slot" s)]
+        [(core:word32) (error 'dummy-atom "no slot" s)]
+        [(core:addr) (error 'dummy-atom "no slot" s)]
+        [(core:zero) (error 'dummy-atom "no slot" s)]
+        [(core:tuple _) (error 'dummy-atom "no slot" s)]
+        [(core:sum _) (error 'dummy-atom "no slot" s)])))
+
+  ;; The eta fun of a bare sum worker: params for its field (frep),
+  ;; values of the sum's atoms.
+  (define (sum-eta env tag rep frep)
+    (let ([g (car (fresh-groups env (list frep)))])
+      (ir:make-fun g (sum-atoms env tag rep frep (map ir:make-use g) ir:make-values) #f)))
+
+  ;; case scrut of b { alts }, b of sum rep: b is bound to the atoms of
+  ;; scrut (lower-ubx), the tag first. Then sum-alts.
+  (define (lower-sum-case env scrut b alts)
+    (let ([rep (bndr-rep b)])
+      (lower-ubx env scrut rep (lambda () (fresh-leaves env (head-occ (bndr-name b)) rep))
+                 (lambda (atoms)
+                   (bind-slice! env b atoms)
+                   (let ([x (sum-alts env b atoms alts)])
+                     (unbind-slice! env b)
+                     x))
+                 (lambda (vs)
+                   (bind-own! env b vs)
+                   (let ([x (sum-alts env b (map ir:make-use vs) alts)])
+                     (unbind-own! env b vs)
+                     x)))))
+
+  ;; The alts of a case on the sum b, whose atoms are atoms: a default
+  ;; alone is its rhs; an acon alone binds its field, with no tag test
+  ;; (GHC's elimCase); else a case on the tag (unariseSumAlts), with a
+  ;; num word alit per acon and GHC's mkDefaultLitAlt.
+  (define (sum-alts env b atoms alts)
+    (let ([reps (cdr (flat-reps (bndr-rep b)))]
+          [slots (cdr atoms)])
+      (match alts
+        [(cons a ())
+         (match (core:alt-con a)
+           [(core:default) (lower-tail env (core:alt-rhs a))]
+           [(core:acon _) (sum-alt-rhs env a reps slots)]
+           [(core:alit _) (error 'sum-alts "alit on a sum" b)])]
+        [else
+         (ir:make-case (car atoms)
+                       (default-lit-alt (sum-alt-list env alts reps slots)))])))
+
+  ;; The IR alts of alts, in Core's order (lowering makes fresh
+  ;; serials, so the order matters).
+  (define (sum-alt-list env alts reps slots)
+    (cond
+      [(null? alts) '()]
+      [else
+       (let* ([a (sum-alt env (car alts) reps slots)]
+              [rest (sum-alt-list env (cdr alts) reps slots)])
+         (cons a rest))]))
+
+  ;; The IR alt of the alt a of a case on a sum (slots and their reps).
+  (define (sum-alt env a reps slots)
+    (match (core:alt-con a)
+      [(core:default) (ir:make-alt core:default '() (lower-tail env (core:alt-rhs a)))]
+      [(core:acon name)
+       (let* ([w (or (unboxed-worker env name) (error 'sum-alt "no sum worker" name))]
+              [tag (match w
+                     [(lower:usum k) k]
+                     [(lower:utuple _) (error 'sum-alt "tuple acon on a sum" name)])])
+         (ir:make-alt (core:make-alit (core:make-num core:word tag)) '()
+                      (sum-alt-rhs env a reps slots)))]
+      [(core:alit _) (error 'sum-alt "alit on a sum" a)]))
+
+  ;; The rhs of the acon alt a on a sum, its one binder bound to its
+  ;; field's atoms (sum-field).
+  (define (sum-alt-rhs env a reps slots)
+    (match (core:alt-bndrs a)
+      [(cons x ())
+       (sum-field env x reps slots
+                  (lambda (atoms)
+                    (bind-slice! env x atoms)
+                    (let ([rhs (lower-tail env (core:alt-rhs a))])
+                      (unbind-slice! env x)
+                      rhs)))]
+      [else (error 'sum-alt-rhs "sum alt with not one binder" a)]))
+
+  ;; The atoms of the field binder x of a sum alt, given to k (GHC's
+  ;; mapSumIdBinders): per leaf of x, the atom of the slot sum-layout
+  ;; gives it, cast to the leaf's rep; void for a zero leaf. reps and
+  ;; slots: the sum's slots (tag not counted) and their atoms. Few
+  ;; slots, so list-ref is fine.
+  (define (sum-field env x reps slots k)
+    (let* ([leaves (flat-reps (bndr-rep x))]
+           [nonzero (filter (lambda (r) (not (core:zero? r))) leaves)]
+           [layout (sum-layout reps (leaf-slots nonzero x))]
+           [occ (head-occ (bndr-name x))])
+      (let loop ([leaves leaves] [layout layout] [acc '()])
+        (cond
+          [(null? leaves) (k (reverse acc))]
+          [(core:zero? (car leaves)) (loop (cdr leaves) layout (cons ir:void acc))]
+          [else
+           (let ([i (car layout)])
+             (cast-atom env occ (list-ref slots i) (list-ref reps i) (car leaves)
+                        (lambda (a) (loop (cdr leaves) (cdr layout) (cons a acc)))))]))))
+
+  ;; GHC's mkDefaultLitAlt: the tag alts are all the alternatives, so
+  ;; with no default the first becomes the default.
+  (define (default-lit-alt alts)
+    (match alts
+      [(cons a rest)
+       (match (ir:alt-con a)
+         [(core:default) alts]
+         [(core:alit _) (cons (ir:alt-with-con a core:default) rest)]
+         [(core:acon _) (error 'default-lit-alt "acon among tag alts" a)])]
+      [() (error 'default-lit-alt "no alts" alts)]))
+
   ;; Fresh eta params of reps, one group per rep: a var, or a leaf per
-  ;; component of a tuple.
+  ;; component of a tuple or sum.
   (define (fresh-groups env reps)
     (cond
       [(null? reps) '()]
       [else
        (let* ([r (car reps)]
-              [g (if (tuple-rep? r "eta param")
+              [g (if (ubx-rep? r)
                      (fresh-leaves env "eta" r)
                      (list (fresh! env "eta" r (not (core:lifted? r)))))]
               [rest (fresh-groups env (cdr reps))])
@@ -1749,10 +2005,10 @@
   (define (fresh-params env reps)
     (concat (fresh-groups env reps)))
 
-  ;; The atoms of one value of rep returned: values of a tuple's
-  ;; leaves, else the atom with the tail force.
+  ;; The atoms of one value of rep returned: values of a tuple's or
+  ;; sum's leaves, else the atom with the tail force.
   (define (group-expr env rep atoms)
-    (if (tuple-rep? rep atoms)
+    (if (ubx-rep? rep)
         (ir:make-values atoms)
         (tail-force env (ir:make-atom (car atoms)))))
 
@@ -1801,7 +2057,7 @@
         [else
          (let ([rep (or (slot-rep s) (expr-rep env e)
                         (error 'lower-arg "arg of unknown rep" e))])
-           (if (tuple-rep? rep e)
+           (if (ubx-rep? rep)
                (lower-ubx env e rep (lambda () (fresh-leaves env "a" rep))
                           k (lambda (vs) (k (map ir:make-use vs))))
                (lower-arg-of env e rep (slot-strict? s) (lambda (x) (k (list x))))))])))
@@ -1972,10 +2228,8 @@
         ;; An unboxed worker under-applied is an eta fun.
         [(unboxed-worker env name)
          => (lambda (w)
-              (match w
-                [(lower:utuple k)
-                 (and (< n k) (args-fit? env args (callee-slots env name full n)))]
-                [(lower:usum) (unsupported "T04b" "unboxed sum worker" name)]))]
+              (and (< n (ubx-arity w))
+                   (args-fit? env args (callee-slots env name full n))))]
         [(lookup-prim-head env name)
          => (lambda (h)
               (match h
@@ -2054,7 +2308,7 @@
                   [(lower:unsafe_coerce) #f]))]
           [else #f]))))
 
-  ;; ok-for-spec? of an app: a saturated unboxed tuple worker whose args
+  ;; ok-for-spec? of an app: a saturated unboxed worker whose args
   ;; that are not lifted are ok (GHC: a con app is ok). A lifted one is
   ;; a thunk or a value, cheap to make early.
   (define (ubx-ok-for-spec? env e)
@@ -2062,15 +2316,13 @@
       (cond
         [(ubx-head env head)
          => (lambda (w)
-              (match w
-                [(lower:utuple n)
-                 (and (= n (length args))
-                      (for-all (lambda (s a)
-                                 (let ([r (slot-rep s)])
-                                   (or (and r (core:lifted? r)) (ok-for-spec? env a))))
-                               (worker-slots env e n)
-                               args))]
-                [(lower:usum) #f]))]
+              (let ([n (ubx-arity w)])
+                (and (= n (length args))
+                     (for-all (lambda (s a)
+                                (let ([r (slot-rep s)])
+                                  (or (and r (core:lifted? r)) (ok-for-spec? env a))))
+                              (worker-slots env e n)
+                              args))))]
         [else #f])))
 
   ;; The primop op (its extid name) applied to full: saturated, and
@@ -2308,7 +2560,7 @@
        => (lambda (w)
             (match w
               [(lower:utuple n) (= n 0)]
-              [(lower:usum) #f]))]
+              [(lower:usum _) #f]))]
       [else #f]))
 
   ;; Is name in ghc-internal's GHC.Internal.Prim?
