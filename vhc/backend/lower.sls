@@ -34,7 +34,8 @@
   - lower-expr: an expr anywhere. A lam with value binders there is
     let f = fun … in f.
   - lower-app: applications (Note [Applications]). Args are atoms
-    (Note [ANF and floats]). Primops: Note [Primops].
+    (Note [ANF and floats]). Primops: Note [Primops]. seq, coerce and
+    friends: Note [Magic ids]. Foreign calls: Note [Foreign calls].
   - lower-let and lower-case: Note [Lets], Note [Case].
   - lower-top: Note [Tops].
   |#
@@ -108,9 +109,9 @@
   - a coarg arg is void, so it fills the cobndr param (D29).
   - a newtype or unary class worker, or a unary class op: Note [Unary
     class magic].
-  - a primop: Note [Primops].
-  An unboxed worker is T04's; the other GHC.Internal.Prim ids,
-  unsafeCoerce# and foreign calls are T03b's.
+  - a primop: Note [Primops]. Another GHC.Internal.Prim id or
+    unsafeCoerce#: Note [Magic ids]. An fcall: Note [Foreign calls].
+  An unboxed worker is T04's.
   |#
 
   #| Note [Primops]
@@ -155,6 +156,70 @@
     it is the prim, which forces x itself.
   The op name is always the table's occ. A primop with no entry (a
   SIMD op) is unsupported in M2 (D162).
+  |#
+
+  #| Note [Magic ids]
+
+  The GHC.Internal.Prim ids that are no primops (the pseudoops of the
+  table), and a few others (GHC's MkId magicIds):
+  - realWorld#, void#, proxy# @k @a are the atom void; nullAddr# is
+    (lit nulladdr). They are atoms (no-atom-var? in (vhc backend
+    rep)).
+  - seq @r @a @b a b: eval y = a in b, b in tail position (an eval
+    body is one). A trivial a is forced only when it may be a thunk.
+    More args go to b. Fewer: an eta fun that forces its first param
+    and returns its second (seq c as an arg, as in
+    GHC.Internal.Numeric).
+  - coerce @r @a @b d x and unsafeCoerce# @r1 @r2 @a @b x are x. d is
+    evidence and can't be bottom, so it goes (GHC's coerceId cases on
+    it; no difference). ucm-strip takes them away, so trivial and
+    value? see through them, as through a cast (GHC desugars coerce to
+    a cast). More args apply x; fewer give the identity fun with the
+    tail force. An unsafeCoerce# whose a and b have different reps is
+    unsupported in M2: x would carry the wrong rep. No Core has one
+    (D175).
+  - The DataToTag merge: dataToTag# is a unary class op, and GHC gives
+    it the dictionary C:DataToTag @l @T (dataToTagSmall# @l @T), a
+    primop (Note [DataToTag overview] in GHC.Tc.Instance.Class). When
+    the stripped dictionary of a unary op app with more args is
+    headed by a prim head, the app lowers as that head applied to the
+    args: a prim of the table, with the box rule of Note [Primops],
+    not an eta fun and an apply. As a value the dictionary is the eta
+    fun.
+  - Over-application of seq, an identity head or the merge passes on
+    the value args only: type args after the head go. No real shape
+    has them (dataToTag# has none after the dict).
+  - case unsafeEqualityProof @k @a @b of b { UnsafeRefl co -> rhs } is
+    rhs (GHC's isUnsafeEqualityCase, CorePrep cpeRhsE). co is an alias
+    of void and b one of the proof's var. GHC wants b dead (#18227);
+    an alias is as good, since the proof is a static value that
+    terminates. Without the drop the own rec top unsafeEqualityProof
+    of GHC.Internal.Unsafe.Coerce would loop.
+  - lazy, inline, noinline, nospec, oneShot and runRW# are plain ids of
+    GHC.Internal.Magic: applies. GHC's CorePrep drops some of them for
+    speed only.
+  A GHC.Internal.Prim id with no pseudoop entry (leftSection,
+  rightSection: GHC inlines them) is a bug.
+  |#
+
+  #| Note [Foreign calls]
+
+  An fcall applied to its args is prim (foreign conv safety target
+  ARG-REPS RES-REP) atoms read_write_effect #t (ir.chr Note [prim]).
+  The reps come from the fcall's TYPE, zero and tuple kept: codegen
+  drops the zero args and splits the result. The arity is the TYPE's
+  arrows. Fewer args give an eta fun (GHC's desugarer often leaves
+  State# out: $wccall = \ds -> fcall ds), more are a bug. The safety
+  is Core's: M2's codegen runs every call as unsafe, M4 needs the
+  real one (D191 (6)).
+  M2 lowers a ccall of a static function and any static primcall. The
+  runtime has entries for the two panics (stg_paniczh,
+  stg_absentErrorzh); for another label codegen makes a procedure
+  that raises when called, so the module still loads (as D116 for a
+  missing C symbol: Prim.Ext has stg_getThreadAllocationCounterzh).
+  Unsupported in M2, at the binding: capi, a dynamic target, a static
+  value (#f), and a label literal (a foreign import wrapper's stub,
+  an fwrapper label, or &sym).
   |#
 
   #| Note [Unary class magic]
@@ -267,10 +332,13 @@
   raises (error 'lower "unsupported until S03.T0N: …" x), N the task.
   These are internal errors, not diags: Lint-clean Core is the
   input, and nothing here is the user's fault. What no M2 task lowers
-  (a string alit, a SIMD primop, a con of a type whose kind gives no
-  rep: a levity-polymorphic data type) raises "unsupported in M2: …".
-  vhc-backend compile does not call lowering yet (T07 wires it), so no
-  check trips on them.
+  raises "unsupported in M2: …" (unsupported-m2 in (vhc backend
+  lower-env)): a string alit, a SIMD primop, a con of a type whose
+  kind gives no rep (a levity-polymorphic data type), and the foreign
+  calls and labels of Note [Foreign calls]. Those are the user's
+  code: they raise, and T07 maps the prefix to a diag (exit 1, D191
+  (6)); the others are internal errors (exit 2). vhc-backend compile does not
+  call lowering yet (T07 wires it), so no check trips on them.
   |#
 
   ;;; Modules
@@ -492,7 +560,7 @@
           (ir:make-atom a)
           (match e
             [(core:var _) (lower-app env e)]
-            [(core:lit l) (lower-lit l)]
+            [(core:lit l) (lower-lit env l)]
             [(core:app _ _) (lower-app env e)]
             [(core:lam _ _) (lower-lam env e)]
             [(core:let b body) (lower-let env b body)]
@@ -500,17 +568,22 @@
             [(core:cast inner _) (lower-expr env inner)]
             [(core:tyarg _) (error 'lower-expr "tyarg outside an argument position" e)]
             [(core:coarg _) (error 'lower-expr "coarg that is not an atom" e)]
-            [(core:fcall _ _ _ _ _) (unsupported "T03b" "foreign call" e)]))))
+            [(core:fcall _ _ _ _ _)
+             (lower-fcall-app env e e '() (lambda (rhs) (bind-result env rhs)))]))))
 
-  ;; A literal that is not an atom.
-  (define (lower-lit l)
+  ;; A literal that is not an atom. A label is unsupported in M2: the
+  ;; stub of an fwrapper entry (a foreign import wrapper) or &sym.
+  (define (lower-lit env l)
     (match l
       [(core:num _ _) (error 'lower-lit "literal that should be an atom" l)]
       [(core:bignat _) (unsupported "T06" "bignat literal" l)]
       [(core:char _) (error 'lower-lit "literal that should be an atom" l)]
       [(core:string _) (unsupported "T06" "string literal" l)]
       [(core:nulladdr) (error 'lower-lit "literal that should be an atom" l)]
-      [(core:label _ _) (unsupported "T03b" "label literal" l)]))
+      [(core:label name _)
+       (if (fwrapper-label? env name)
+           (unsupported-m2 (string-append "foreign import wrapper " name) l)
+           (unsupported-m2 (string-append "label literal " name) l))]))
 
   ;;; Applications
 
@@ -529,7 +602,8 @@
       (let ([name (head-name head)])
         (cond
           [name (lower-var-app env e name args)]
-          [(core:fcall? head) (unsupported "T03b" "foreign call" e)]
+          [(core:fcall? head)
+           (lower-fcall-app env e head args (lambda (rhs) (bind-result env rhs)))]
           [(null? args) (lower-expr env head)]
           [else (lower-head-app env head args)]))))
 
@@ -569,8 +643,22 @@
   ;; d, the field of an erased con or a unary dictionary, applied to
   ;; rest in slots (Note [Unary class magic]): d itself when rest is
   ;; empty, else a call of d when it is a known fun, else an apply of
-  ;; d's value.
+  ;; d's value. A d headed by a prim head is applied to rest (the
+  ;; DataToTag merge, Note [Magic ids]).
   (define (lower-ucm-app env d rest slots)
+    (let ([s (ucm-strip env d)])
+      (if (and (pair? rest) (prim-headed? env s))
+          (lower-app env (core:make-app s rest))
+          (lower-ucm-apply env d rest slots))))
+
+  ;; Is e an app (or a var) whose head is a prim head (lookup-prim-head)?
+  (define (prim-headed? env e)
+    (let-values ([(head args) (collect-app e)])
+      (let ([name (head-name head)])
+        (and name (some? (lookup-prim-head env name))))))
+
+  ;; lower-ucm-app with no merge.
+  (define (lower-ucm-apply env d rest slots)
     (let ([x (lower-expr env d)])
       (cond
         [(null? rest) x]
@@ -699,8 +787,35 @@
   (define (lower-prim-app env e h name args build)
     (match h
       [(lower:primop op) (lower-primop env op name (full-args e) args build)]
-      [(lower:pseudo _) (unsupported "T03b" "GHC.Internal.Prim id" e)]
-      [(lower:unsafe_coerce) (unsupported "T03b" "unsafeCoerce#" e)]))
+      [(lower:pseudo op)
+       (cond
+         [(seq-op? op) (lower-seq env op name (full-args e) args build)]
+         [(coerce-op? op)
+          (lower-identity env name (full-args e) (p:pseudoop-arity op) args build)]
+         [else (error 'lower-prim-app "pseudoop value applied" (p:pseudoop-occ op))])]
+      [(lower:unsafe_coerce)
+       (let ([full (full-args e)])
+         (unless (coerce-reps-agree? env name full)
+           (unsupported-m2 "unsafeCoerce# across reps" e))
+         (lower-identity env name full unsafe-coerce-arity args build))]))
+
+  ;; Is op seq, coerce? A test on occs, not a type: the pseudoops are
+  ;; GHC's list (primop-table.sls), and the others are values
+  ;; (realWorld#, …), atoms in var-atom.
+  (define (seq-op? op) (string=? (p:pseudoop-occ op) "seq"))
+  (define (coerce-op? op) (string=? (p:pseudoop-occ op) "coerce"))
+
+  ;; unsafeCoerce# takes one value arg.
+  (define unsafe-coerce-arity 1)
+
+  ;; Do the a and b of unsafeCoerce# (name) at the type args in full
+  ;; have the same rep? Unknown is no.
+  (define (coerce-reps-agree? env name full)
+    (let* ([ty (or (type-of env name) (error 'coerce-reps-agree? "no TYPE" name))]
+           [rs (inst-reps env ty full 1)]
+           [a (car rs)]
+           [b (cadr rs)])
+      (and a b (rep=? a b))))
 
   ;; The primop op, name its extid, applied to args (full: with the
   ;; type args): the prim, an eta fun given to build, or the prim then
@@ -724,14 +839,22 @@
   ;; The fun of an under-applied primop: a param per missing arg (reps,
   ;; which must be known), the prim of atoms and the params in its body.
   (define (prim-eta env op full atoms reps)
-    (let* ([params (fresh-params
-                    env
-                    (map (lambda (r)
-                           (or r (error 'prim-eta "eta param of unknown rep"
-                                        (p:primop-occ op))))
-                         reps))]
+    (let* ([params (fresh-params env (known-reps reps eta-unknown (p:primop-occ op)))]
            [body (prim-build env op full (append atoms (map ir:make-use params)))])
       (ir:make-fun params body #f)))
+
+  ;; The message of an eta param whose rep is unknown.
+  (define eta-unknown "eta param of unknown rep")
+
+  ;; reps, each one known, else a bug: what says whose, x is the
+  ;; irritant. cond's => and not (or r (error …)): the checker types
+  ;; that or as bool when no context says rep.
+  (define (known-reps reps what x)
+    (map (lambda (r)
+           (cond
+             [r => (lambda (y) y)]
+             [else (error 'known-reps what x)]))
+         reps))
 
   ;; Lazy slots of reps, side by side with args. An unknown rep is the
   ;; arg's own (expr-rep), when it tells.
@@ -743,9 +866,14 @@
   ;; table's when mono, else the TYPE's, instantiated. When both tell,
   ;; they must agree (Note [Primops]).
   (define (prim-reps env op name full n)
-    (let* ([ty (or (type-of env name) (error 'prim-reps "primop with no TYPE" name))]
+    (head-reps env (p:primop-args op) (p:primop-occ op) name full n))
+
+  ;; prim-reps of a head whose table entry (occ) has the param reps
+  ;; preps: '() when it has no entry (unsafeCoerce#).
+  (define (head-reps env preps occ name full n)
+    (let* ([ty (or (type-of env name) (error 'head-reps "prim head with no TYPE" name))]
            [inst (list-head (inst-reps env ty full n) n)])
-      (let loop ([preps (p:primop-args op)] [inst inst])
+      (let loop ([preps preps] [inst inst])
         (cond
           [(null? inst) '()]
           [(null? preps) (cons (car inst) (loop '() (cdr inst)))]
@@ -753,7 +881,7 @@
            (let ([r (prep-rep (car preps))]
                  [t (car inst)])
              (when (and r t (not (rep=? r t)))
-               (error 'prim-reps "the table and the TYPE disagree" (p:primop-occ op)))
+               (error 'head-reps "the table and the TYPE disagree" occ))
              (cons (or r t) (loop (cdr preps) (cdr inst))))]))))
 
   ;; The saturated primop op on atoms (full: the app's args with the
@@ -832,6 +960,171 @@
             [(core:tyarg t) t]
             [else (error 'type-arg "not a type arg" (p:primop-occ op))])
           (error 'type-arg "primop short of its type args" (p:primop-occ op)))))
+
+  ;;; Magic ids (Note [Magic ids])
+
+  ;; seq @r @a @b a b rest: eval y = a in b rest, b in tail position.
+  ;; Fewer args: an eta fun given to build (name: seq's extid; full:
+  ;; with the type args).
+  (define (lower-seq env op name full args build)
+    (let ([n (length args)])
+      (if (>= n 2)
+          (let ([b (if (= n 2) (cadr args) (core:make-app (cadr args) (cddr args)))])
+            (seq-force env (car args) (lambda () (lower-tail env b))))
+          (let* ([reps (head-reps env (p:pseudoop-args op) "seq" name full 2)]
+                 [more (known-reps (list-tail reps n) eta-unknown "seq")])
+            (lower-args env args (arg-slots env (list-head reps n) args)
+                        (lambda (as) (build (seq-eta env as more))))))))
+
+  ;; a, a lifted Core expr, forced, then k's body.
+  (define (seq-force env a k)
+    (let ([x (trivial env a)])
+      (if x
+          ;; k does not need the forced atom.
+          (force-atom env x (lambda (a2) (k)))
+          (let* ([e (lower-expr env a)]
+                 [y (fresh! env "y" core:lifted #t)])
+            (ir:make-eval y e (k))))))
+
+  ;; The eta fun of seq on the given atoms: params of reps for the
+  ;; others, the body forces the first and returns the second.
+  (define (seq-eta env atoms reps)
+    (let* ([params (fresh-params env reps)]
+           [all (append atoms (map ir:make-use params))]
+           ;; The forced atom is not needed: only the second is returned.
+           [body (force-atom env (car all)
+                             (lambda (a) (tail-force env (ir:make-atom (cadr all)))))])
+      (ir:make-fun params body #f)))
+
+  ;; An identity head of arity k applied to args: its last param is the
+  ;; result, the others are evidence and go (coerce d x is x,
+  ;; unsafeCoerce# x is x). More args apply x to them. Fewer: the
+  ;; identity eta fun, given to build.
+  (define (lower-identity env name full k args build)
+    (let ([n (length args)]
+          [occ (head-occ name)])
+      (cond
+        [(= n k) (lower-expr env (list-ref args (- k 1)))]
+        [(> n k)
+         (lower-expr env (core:make-app (list-ref args (- k 1)) (list-tail args k)))]
+        [else
+         (let* ([reps (head-reps env '() occ name full k)]
+                [more (known-reps (list-tail reps n) eta-unknown occ)]
+                [params (fresh-params env more)]
+                [x (ir:make-atom (ir:make-use (car (reverse params))))])
+           (build (ir:make-fun params (tail-force env x) #f)))])))
+
+  ;; The occ of name, an e or l name.
+  (define (head-occ name)
+    (match name
+      [(core:e _ _ occ) occ]
+      [(core:l occ _) occ]))
+
+  ;; The arity of name when it is an identity head (coerce, and
+  ;; unsafeCoerce# at one rep: full has the app's type args), else
+  ;; none.
+  (define (identity-arity env name full)
+    (let ([h (lookup-prim-head env name)])
+      (if h
+          (match h
+            [(lower:primop _) none]
+            [(lower:pseudo op) (if (coerce-op? op) (some (p:pseudoop-arity op)) none)]
+            [(lower:unsafe_coerce)
+             (if (coerce-reps-agree? env name full) (some unsafe-coerce-arity) none)])
+          none)))
+
+  ;; The alt of case scrut of b { alts } when it is GHC's unsafe
+  ;; equality case: scrut is unsafeEqualityProof with no value args,
+  ;; alts one UnsafeRefl alt with its one binder. Else none.
+  (define (proof-alt scrut alts)
+    (let-values ([(head args) (collect-app scrut)])
+      (let ([h (head-name head)])
+        (if (and h (null? args) (= (length alts) 1)
+                 (coerce-name? h "unsafeEqualityProof"))
+            (match (core:alt-con (car alts))
+              [(core:acon c)
+               (if (and (coerce-name? c "UnsafeRefl")
+                        (= (length (core:alt-bndrs (car alts))) 1))
+                   (some (car alts))
+                   none)]
+              [(core:alit _) none]
+              [(core:default) none])
+            none))))
+
+  ;; Is name occ of ghc-internal's GHC.Internal.Unsafe.Coerce?
+  (define (coerce-name? name occ)
+    (match name
+      [(core:e u m o)
+       (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Unsafe.Coerce")
+            (string=? o occ))]
+      [(core:l _ _) #f]))
+
+  ;; The unsafe equality case is its alt's rhs (Note [Magic ids]): the
+  ;; case binder b is an alias of the proof, the coercion one of void.
+  (define (lower-proof-case env scrut b alt)
+    (let* ([co (car (core:alt-bndrs alt))]
+           [bv (bndr->var b)]
+           [cv (bndr->var co)]
+           [proof (or (trivial env scrut) (error 'lower-proof-case "no atom" scrut))])
+      (bind-id! env b bv (lower:make-alias proof))
+      (bind-id! env co cv (lower:make-alias ir:void))
+      (let ([x (lower-tail env (core:alt-rhs alt))])
+        (unbind-local! env cv)
+        (unbind-local! env bv)
+        x)))
+
+  ;;; Foreign calls (Note [Foreign calls])
+
+  ;; The fcall head applied to args (e: the app, or head when bare): the
+  ;; prim, or an eta fun given to build.
+  (define (lower-fcall-app env e head args build)
+    (match head
+      [(core:fcall conv safety target _ ty)
+       (check-fcall conv target)
+       (let* ([m (fcall-arity ty)]
+              [n (length args)]
+              [reps (known-reps (inst-reps env ty (full-args e) m)
+                                "foreign call of unknown rep" target)]
+              [arg-reps (list-head reps m)]
+              [op (ir:make-foreign conv safety target arg-reps (list-ref reps m))]
+              [node (lambda (as) (ir:make-prim op as ir:read_write_effect #t))]
+              [slots (map lazy-slot (list-head arg-reps (min n m)))])
+         (cond
+           [(= n m) (lower-args env args slots node)]
+           [(< n m)
+            (lower-args env args slots
+                        (lambda (as)
+                          (let* ([params (fresh-params env (list-tail arg-reps n))]
+                                 [all (append as (map ir:make-use params))])
+                            (build (ir:make-fun params (node all) #f)))))]
+           [else (error 'lower-fcall-app "foreign call applied to too many args" head)]))]
+      [else (error 'lower-fcall-app "no fcall" head)]))
+
+  ;; Raises unless M2 lowers a call of conv to target: a ccall of a
+  ;; static function, or a static primcall.
+  (define (check-fcall conv target)
+    (match target
+      [(core:dynamic)
+       (match conv
+         [(core:capi) (unsupported-m2 "capi foreign call" target)]
+         [(core:ccall) (unsupported-m2 "dynamic foreign call" target)]
+         [(core:primcall) (unsupported-m2 "dynamic primcall" target)])]
+      [(core:static label fun?)
+       (match conv
+         [(core:capi) (unsupported-m2 (string-append "capi foreign call " label) target)]
+         [(core:ccall)
+          (unless fun?
+            (unsupported-m2 (string-append "foreign import of the value " label) target))]
+         [(core:primcall) (void)])]))
+
+  ;; The arity of a foreign call of TYPE ty: its arrows after the
+  ;; foralls. else: Core types have many constructors, and none of the
+  ;; others takes a value arg.
+  (define (fcall-arity ty)
+    (match ty
+      [(core:forall _ _ body) (fcall-arity body)]
+      [(core:arrow _ _ _ res) (+ 1 (fcall-arity res))]
+      [else 0]))
 
   ;;; Lets
 
@@ -918,14 +1211,17 @@
   ;; case scrut of b { alts }. See Note [Case].
   (define (lower-case env scrut b alts)
     (let ([erased (sole-acon env alts erased-con?)]
-          [box (sole-acon env alts con-box?)])
-      (if erased
-          (lower-erased-case env scrut b (fst erased) (snd erased))
-          (with-scrut env scrut b
-                      (lambda (s)
-                        (if box
-                            (lower-box-alt env s (fst box) (snd box))
-                            (ir:make-case s (lower-alts env alts))))))))
+          [box (sole-acon env alts con-box?)]
+          [proof (proof-alt scrut alts)])
+      (cond
+        [proof (lower-proof-case env scrut b proof)]
+        [erased (lower-erased-case env scrut b (fst erased) (snd erased))]
+        [else
+         (with-scrut env scrut b
+                     (lambda (s)
+                       (if box
+                           (lower-box-alt env s (fst box) (snd box))
+                           (ir:make-case s (lower-alts env alts)))))])))
 
   ;; case scrut of b { C m -> rhs }, C erased: let b = scrut in let m
   ;; = b in rhs (Note [Case]).
@@ -1003,7 +1299,7 @@
          [(core:default) (ir:make-alt con '() (lower-tail env rhs))]
          [(core:alit l)
           (if (core:string? l)
-              (error 'lower "unsupported in M2: string alit" l)
+              (unsupported-m2 "string alit" l)
               (ir:make-alt con '() (lower-tail env rhs)))]
          [(core:acon name) (lower-acon env con name bndrs rhs)])]))
 
@@ -1159,8 +1455,7 @@
   ;; levity-polymorphic UnliftedDatatypes decl: not in M2.
   (define (rhs-con-rep cr)
     (or (con-rep cr)
-        (error 'lower "unsupported in M2: con of a type whose kind gives no rep"
-               (cr-name cr))))
+        (unsupported-m2 "con of a type whose kind gives no rep" (cr-name cr))))
 
   ;; The occ of a fresh binder for rhs, for readable dumps.
   (define (rhs-occ rhs)
@@ -1219,8 +1514,8 @@
               (and name (value-app? env name (filter value-arg? full) full)))))))
 
   ;; value? of an app of name to args (full: with the type args): a
-  ;; worker, an under-applied primop or known fun, with args that fit.
-  ;; The other prim heads are T03b's.
+  ;; worker, an under-applied prim head or known fun, with args that
+  ;; fit.
   (define (value-app? env name args full)
     (let ([cr (lookup-con env name)]
           [n (length args)])
@@ -1242,8 +1537,17 @@
                  (and (< n (p:primop-arity op))
                       (args-fit? env args
                                  (arg-slots env (prim-reps env op name full n) args)))]
-                [(lower:pseudo _) #f]
-                [(lower:unsafe_coerce) #f]))]
+                [(lower:pseudo op)
+                 (let ([k (p:pseudoop-arity op)])
+                   (cond
+                     ;; The given args go, so they always fit.
+                     [(coerce-op? op) (< n k)]
+                     [(seq-op? op)
+                      (let ([reps (head-reps env (p:pseudoop-args op) "seq" name full n)])
+                        (and (< n k) (args-fit? env args (arg-slots env reps args))))]
+                     [else #f]))]
+                [(lower:unsafe_coerce)
+                 (and (= n 0) (coerce-reps-agree? env name full))]))]
         [else
          (let ([f (alias-target env name)])
            (match (how-of env f)
@@ -1511,14 +1815,19 @@
       [(core:coarg _) (some ir:void)]
       [(core:fcall _ _ _ _ _) none]))
 
-  ;; e without the erased workers and unary class ops at its head:
-  ;; MkN @t x is x, op @t d is d (Note [Unary class magic]). Else e
-  ;; itself (eq?), with more args too: those are applies.
+  ;; e without the erased workers, unary class ops and identity heads
+  ;; at its head: MkN @t x is x, op @t d is d (Note [Unary class
+  ;; magic]), coerce @r @a @b d x and unsafeCoerce# … x are x (Note
+  ;; [Magic ids]). Else e itself (eq?), with more args too: those are
+  ;; applies.
   (define (ucm-strip env e)
     (let-values ([(head args) (collect-app e)])
       (let ([name (head-name head)])
         (cond
           [(not name) e]
+          [(identity-arity env name (full-args e))
+           => (lambda (k)
+                (if (= (length args) k) (ucm-strip env (list-ref args (- k 1))) e))]
           [(not (= (length args) 1)) e]
           ;; lookup-con first: how-of raises on a worker name.
           [(lookup-con env name)
@@ -1532,15 +1841,19 @@
   (define (var-atom env name)
     (cond
       [(no-atom-name? env name) none]
-      [(prim-module? name) (unsupported "T03b" "GHC.Internal.Prim id" name)]
+      ;; The Prim ids that are atoms (Note [Magic ids]).
+      [(prim-module? name)
+       (match name
+         [(core:e _ _ occ)
+          (some (if (string=? occ "nullAddr#") (ir:make-lit core:nulladdr) ir:void))]
+         [(core:l _ _) (error 'var-atom "l name" name)])]
       [else
        (match (how-of env name)
          [(lower:alias a) (some a)]
          [(lower:known_fun _) (some (ir:make-use (var-of env name)))]
          [(lower:unknown) (some (ir:make-use (var-of env name)))])]))
 
-  ;; Is name in ghc-internal's GHC.Internal.Prim? Its ids other than
-  ;; primops (seq, coerce, realWorld#, …) are T03b's.
+  ;; Is name in ghc-internal's GHC.Internal.Prim?
   (define (prim-module? name)
     (match name
       [(core:e u m _) (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim"))]

@@ -78,3 +78,17 @@ case takes a value, tail atoms are in WHNF). Entries are one line each
   f = negateInt# (CAFs), tagToEnum# @Bool (tail, partial), dataToTag
   at Int and Double (box: 0), Bool, a 3-con type, Large, partial, and
   on an evaluated arg.
+- magic.vcore: magic ids: seq in tail, in a lazy arg (thunk),
+  partial and bare (eta funs), with a non-trivial first arg,
+  over-applied, at Int#; coerce (trivial, non-trivial, partial: the
+  identity), unsafeCoerce# at one rep; realWorld#, void#, proxy#
+  (void) and nullAddr# (lit nulladdr) as args; the DataToTag merge at
+  Int and Double (box: 0), Bool, a 3-con type, Large, through a cast
+  on the dict, and the dict as a value (eta fun with the box rule);
+  the unsafeEqualityProof case (wild dead, wild used: the proof's
+  var, nested); lazy and runRW# (applies).
+- foreign.vcore: foreign calls: ccall unsafe sin under-applied (eta
+  fun, as GHC's $wccall), ccall safe cos (safe kept), primcall
+  stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
+  primcall); unsupported in M2, one top each: capi, dynamic, a static
+  value, &free, a foreign import wrapper label.

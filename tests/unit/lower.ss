@@ -921,12 +921,12 @@
 (check-equal! "primop app" "no error"
               (lam-message (core:make-app (ghc-var "GHC.Internal.Prim" "+#")
                                           (list x-var x-var))))
-(unsupported! "Prim id" "T03b" (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
-(unsupported! "fcall" "T03b"
-              (lower-message (with-binds (list (entry-of "sinD")))))
+(check-equal! "Prim id" "no error"
+              (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
+(check-equal! "fcall" "no error" (lower-message (with-binds (list (entry-of "sinD")))))
 (unsupported! "string literal" "T06"
               (lam-message (core:make-lit (core:make-string (string->utf8 "hi")))))
-(unsupported! "label literal" "T03b"
+(check-equal! "label literal" "unsupported in M2: label literal foo"
               (lam-message (core:make-lit (core:make-label "foo" core:isfunction))))
 (unsupported! "bignat literal" "T06" (lam-message (core:make-lit (core:make-bignat 5))))
 (unsupported! "tuple binder" "T04"
@@ -1775,7 +1775,8 @@
                   binders)))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
-                   "tests/lower/unary.vcore" "tests/lower/prims.vcore"))
+                   "tests/lower/unary.vcore" "tests/lower/prims.vcore"
+                   "tests/lower/magic.vcore"))
 
 ;; exprs.vcore: spin's local rec is a letrec.
 (let ([tops (map ir->datum
@@ -1806,3 +1807,288 @@
                  (starts-with? msg "unsupported in M2: ")))))
  (filter (lambda (f) (string=? (path-extension f) "vcore"))
          (list-sort string<? (directory-list "tests/core/sexp/pass"))))
+
+;;; Per-binding lowering
+
+;; The top bind b (a nonrec) with its rhs made a lam of the same
+;; binders over 0#: it lowers, and callers see the same arity.
+(define (stub b)
+  (match b
+    [(core:nonrec bndr rhs)
+     (let-values ([(bndrs body) (peel rhs)])
+       (let ([z (core:make-lit (core:make-num core:int 0))])
+         (core:make-nonrec bndr (if (null? bndrs) z (core:make-lam bndrs z)))))]
+    [(core:rec _) (error 'stub "rec" b)]))
+
+;; The occ of the top bind b (a nonrec).
+(define (bind-occ b)
+  (match (core:id-name (core:nonrec-bndr b))
+    [(core:e _ _ occ) occ]
+    [(core:l occ _) occ]))
+
+;; The value of the key occ in the alist al.
+(define (lookup-occ occ al)
+  (cdr (find (lambda (x) (string=? (car x) occ)) al)))
+
+;; Each top of v (nonrecs only) lowered with every other top stubbed:
+;; its occ and its IR top as a datum, or the message it raises.
+(define (lower-each v)
+  (let ([bs (cf:vcore-binds v)])
+    (let loop ([rest bs] [i 0])
+      (if (null? rest)
+          '()
+          (let* ([b (car rest)]
+                 [w (cf:vcore-with-binds
+                     v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
+                 [r (guard (c [(message-condition? c) (condition-message c)])
+                      (ir->datum (list-ref (ir:module-binds (lower-vcore w)) i)))])
+            (cons (cons (bind-occ b) r)
+                  (loop (cdr rest) (+ i 1))))))))
+
+;;; Magic ids (Note [Magic ids])
+
+;; magic.vcore: seq, coerce, unsafeCoerce#, the Prim atoms, the
+;; DataToTag merge, the unsafe equality case, lazy and runRW#.
+(define magic-tops (lowered "tests/lower/magic.vcore"))
+
+;; A ghc-internal e name, as a datum.
+(define (ghc-e m occ) (list 'e "ghc-internal" m occ))
+(let* ([m "Magic"]
+       [check! (lambda (i occ rhs) (check-top! magic-tops m i occ rhs))]
+       [x0 (lx "x" 0)]
+       [d0 (lx "d" 0)]
+       [zero-lit '(atom (lit (num int 0)))]
+       [box (fun (list x0) (eval-in (lt "y" 1) (use x0) zero-lit))]
+       [dtt (lambda (occ)
+              (fun (list x0)
+                   (list 'prim (list 'primop occ) (list (u x0)) 'throws_exception #f)))]
+       ;; \g -> g a, a bound to f first.
+       [g-apply (lambda (h a f)
+                  (fun (list (lx "g" 0))
+                       (eval-in h (use (lx "g" 0)) (let-in a f (apply-ir h (u a))))))])
+  (check! 0 "sq1" (fun (list x0 (lx "y" 1))
+                       (eval-in (lt "a" 2) (use x0) (tail-force (lx "y" 1) (lt "y" 3)))))
+  ;; In a lazy arg: a thunk.
+  (check! 1 "sq2"
+          (fun (list (lx "f" 0) (lx "x" 1) (lx "y" 2))
+               (eval-in (lt "h" 3) (use (lx "f" 0))
+                        (let-in (lx "a" 6)
+                                (thunk (eval-in (lt "a" 4) (use (lx "x" 1))
+                                                (tail-force (lx "y" 2) (lt "y" 5))))
+                                (apply-ir (lt "h" 3) (u (lx "a" 6)))))))
+  ;; seq c: an eta fun.
+  (check! 2 "sq3"
+          (fun (list (lx "g" 0) (lx "c" 1))
+               (eval-in (lt "h" 2) (use (lx "g" 0))
+                        (let-in (lt "a" 6)
+                                (fun (list (lx "eta" 3))
+                                     (eval-in (lt "a" 4) (use (lx "c" 1))
+                                              (tail-force (lx "eta" 3) (lt "y" 5))))
+                                (apply-ir (lt "h" 2) (u (lt "a" 6)))))))
+  (check! 3 "sq4"
+          (fun (list (lx "f" 0) (lx "x" 1))
+               (eval-in (lt "y" 3)
+                        (eval-in (lt "h" 2) (use (lx "f" 0))
+                                 (apply-ir (lt "h" 2) (u (lx "x" 1))))
+                        (tail-force (lx "x" 1) (lt "y" 4)))))
+  (check! 4 "sq5"
+          (fun (list x0 (lx "g" 1) (lx "y" 2))
+               (eval-in (lt "a" 3) (use x0)
+                        (eval-in (lt "h" 4) (use (lx "g" 1))
+                                 (apply-ir (lt "h" 4) (u (lx "y" 2)))))))
+  (check! 5 "sq6"
+          (g-apply (lt "h" 1) (lt "a" 6)
+                   (fun (list (lx "eta" 2) (lx "eta" 3))
+                        (eval-in (lt "a" 4) (use (lx "eta" 2))
+                                 (tail-force (lx "eta" 3) (lt "y" 5))))))
+  (check! 6 "sqi"
+          (fun (list x0 (ix "y" 1)) (eval-in (lt "a" 2) (use x0) (use (ix "y" 1)))))
+  (check! 7 "co1" (fun (list d0 (lx "x" 1)) (tail-force (lx "x" 1) (lt "y" 2))))
+  (check! 8 "co2"
+          (fun (list d0 (lx "f" 1) (lx "x" 2))
+               (eval-in (lt "h" 3) (use (lx "f" 1))
+                        (apply-ir (lt "h" 3) (u (lx "x" 2))))))
+  ;; coerce d: the identity, d goes.
+  (check! 9 "co3"
+          (fun (list d0 (lx "g" 1))
+               (eval-in (lt "h" 2) (use (lx "g" 1))
+                        (let-in (lt "a" 5)
+                                (fun (list (lx "eta" 3))
+                                     (tail-force (lx "eta" 3) (lt "y" 4)))
+                                (apply-ir (lt "h" 2) (u (lt "a" 5)))))))
+  (check! 10 "uc1" (fun (list x0) (tail-force x0 (lt "y" 1))))
+  (check! 11 "rw"
+          (fun (list (lx "g" 0))
+               (eval-in (lt "h" 1) (use (lx "g" 0))
+                        (list 'apply (lt "h" 1) '(void void void (lit nulladdr))))))
+  ;; The DataToTag merge: the box rule, or the prim.
+  (check! 12 "dti" box)
+  (check! 13 "dtd" box)
+  (check! 14 "dtb" (dtt "dataToTagSmall#"))
+  (check! 15 "dt3" (dtt "dataToTagSmall#"))
+  (check! 16 "dtbl" (dtt "dataToTagLarge#"))
+  ;; The dict as a value: the eta fun, with the box rule.
+  (check! 17 "dtv"
+          (g-apply (lt "h" 1) (lt "a" 4)
+                   (fun (list (lx "eta" 2))
+                        (eval-in (lt "y" 3) (use (lx "eta" 2)) zero-lit))))
+  ;; The unsafe equality case is its rhs; wild is the proof's var.
+  (check! 18 "ue1" (fun (list x0) (tail-force x0 (lt "y" 3))))
+  (check! 19 "ue2"
+          (fun (list (lx "g" 0))
+               (eval-in (lt "h" 3) (use (lx "g" 0))
+                        (apply-ir (lt "h" 3)
+                                  (u (list 'var (ghc-e "GHC.Internal.Unsafe.Coerce"
+                                                       "unsafeEqualityProof")
+                                           'lifted #f))))))
+  (let ([magic (lambda (occ)
+                 (list 'var (ghc-e "GHC.Internal.Magic" occ) 'lifted #f))])
+    (check! 20 "lz" (fun (list x0)
+                         (eval-in (lt "h" 1) (use (magic "lazy"))
+                                  (apply-ir (lt "h" 1) (u x0)))))
+    (check! 21 "rr" (fun (list (lx "f" 0))
+                         (eval-in (lt "h" 1) (use (magic "runRW#"))
+                                  (apply-ir (lt "h" 1) (u (lx "f" 0)))))))
+  ;; A cast on the dict: the merge sees through it.
+  (check! 22 "dtc" (dtt "dataToTagSmall#"))
+  ;; Nested unsafe equality cases: both go.
+  (check! 23 "ue3"
+          (fun (list (lx "g" 0))
+               (eval-in (lt "h" 5) (use (lx "g" 0))
+                        (apply-ir (lt "h" 5)
+                                  (u (list 'var (ghc-e "GHC.Internal.Unsafe.Coerce"
+                                                       "unsafeEqualityProof")
+                                           'lifted #f))))))
+  (check-equal! "Magic: 24 tops" 24 (length magic-tops)))
+
+;; unsafeCoerce# from Int to Int#: a rep change, unsupported in M2.
+(let* ([v (read-clean "tests/lower/magic.vcore")]
+       [tprom (lambda (occ args) (core:make-tprom (ghc "GHC.Internal.Types" occ) args))]
+       [lrep (tprom "BoxedRep" (list (tprom "Lifted" '())))]
+       [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
+       [body (core:make-app (ghc-var "GHC.Internal.Unsafe.Coerce" "unsafeCoerce#")
+                            (list (core:make-tyarg lrep)
+                                  (core:make-tyarg (tprom "IntRep" '()))
+                                  (core:make-tyarg int-ty) (core:make-tyarg int-hash)
+                                  x-var))]
+       [v2 (cf:vcore-with-binds v (list (lam-top body core:lifted)))])
+  (check-equal! "unsafeCoerce# across reps" "unsupported in M2: unsafeCoerce# across reps"
+                (lower-message v2)))
+
+;;; Foreign calls (Note [Foreign calls])
+
+;; The foreign op of a prim.
+(define (foreign-op conv safety name reps res)
+  (list 'foreign conv safety (list 'static name #t) reps res))
+
+;; The fun (ps) (prim op atoms read_write_effect #t).
+(define (fcall-fun ps op atoms)
+  (fun ps (list 'prim op atoms 'read_write_effect #t)))
+
+;; The top of the under-applied fcall of GHC's $wccall = \ds -> fcall
+;; ds: fun (ds) (let f = fun (eta) prim … in f). ds of rep.
+(define (wccall-top m occ rep op)
+  (let ([ds (var-l "ds" 0 rep #t)]
+        [eta (var-l "eta" 1 'zero #t)])
+    (list 'top (top m occ #t)
+          (fun (list ds)
+               (let-in (lt "f" 2) (fcall-fun (list eta) op (list (u ds) (u eta)))
+                       (use (lt "f" 2)))))))
+
+;; foreign.vcore: the calls M2 lowers, and the unsupported ones (each
+;; lowered with the others stubbed).
+(let* ([v (read-clean "tests/lower/foreign.vcore")]
+       [res (lower-each v)]
+       [ds (var-l "ds" 0 'double #t)]
+       [s1 (var-l "s" 1 'zero #t)]
+       [d-res '(tuple (zero double))]
+       [expect
+        (list
+         (cons "fsin" (wccall-top "Foreign" "fsin" 'double
+                                  (foreign-op 'ccall 'unsafe "sin" '(double zero) d-res)))
+         (cons "fcos"
+               (list 'top (top "Foreign" "fcos" #t)
+                     (fcall-fun (list ds s1)
+                                (foreign-op 'ccall 'safe "cos" '(double zero) d-res)
+                                (list (u ds) (u s1)))))
+         (cons "fpan"
+               (let ([a (var-l "a" 0 'addr #t)])
+                 (list 'top (top "Foreign" "fpan" #t)
+                       (fcall-fun (list a s1)
+                                  (foreign-op 'primcall 'safe "stg_paniczh" '(addr zero)
+                                              '(tuple (zero zero)))
+                                  (list (u a) (u s1))))))
+         (cons "fprc"
+               (let ([x (var-l "x" 0 'int #t)])
+                 (list 'top (top "Foreign" "fprc" #t)
+                       (fcall-fun (list x)
+                                  (foreign-op 'primcall 'safe "stg_vhcProbe" '(int) 'int)
+                                  (list (u x))))))
+         (cons "fcap" "unsupported in M2: capi foreign call tan")
+         (cons "fdyn" "unsupported in M2: dynamic foreign call")
+         (cons "fval" "unsupported in M2: foreign import of the value errno")
+         (cons "flbl" "unsupported in M2: label literal free")
+         (cons "fwrp" (string-append "unsupported in M2: foreign import wrapper "
+                                     "zdmainzdForeignzdForeignzumkCb")))])
+  (check-equal! "Foreign: the tops" (map car expect) (map car res))
+  (for-each (lambda (e r)
+              (check-equal! (string-append "Foreign: " (car e)) (cdr e) (cdr r)))
+            expect res)
+  ;; The scope walk, the unsupported tops stubbed.
+  (let ([w (cf:vcore-with-binds
+            v (map (lambda (b)
+                     (if (exists (lambda (o) (string=? o (bind-occ b)))
+                                 '("fsin" "fcos" "fpan" "fprc"))
+                         b
+                         (stub b)))
+                   (cf:vcore-binds v)))])
+    (check-equal! "Foreign: scope" '() (scope-problems w (lower-vcore w)))))
+
+;; FFI.vcore, real GHC output, binding by binding: the $wccall workers
+;; and the probe primcall are prims (each safety kept); capi, labels,
+;; the wrapper and dynamic are unsupported in M2; the rest lowers, or waits
+;; for T04 (unboxed tuples) and T06 (strings).
+(let* ([v (read-ok "tests/core/golden/main/FFI.vcore")]
+       [res (lower-each v)]
+       [wc (lambda (occ rep safety name)
+             (wccall-top "FFI" occ rep
+                         (foreign-op 'ccall safety name (list rep 'zero)
+                                     (list 'tuple (list 'zero rep)))))]
+       [t04 "unsupported until S03.T04: binder of tuple rep"]
+       [m2 (lambda (what) (string-append "unsupported in M2: " what))]
+       [rest '("twice" "$fstableZC1ZCmainZCFFIZCtwice" "neg"
+               "$fstableZC0ZCmainZCFFIZCneg")]
+       [expect
+        (list (cons "$trModule" "unsupported until S03.T06: string literal")
+              (cons "$wccall" (wc "$wccall" 'double 'unsafe "sin"))
+              (cons "c_sin" t04)
+              (cons "$wccall_1" (wc "$wccall_1" 'double 'safe "cos"))
+              (cons "c_cos" t04)
+              (cons "$wccall_2" (wc "$wccall_2" 'word32 'interruptible "sleep"))
+              (cons "c_sleep" t04)
+              (cons "$wccall_3" (wc "$wccall_3" 'double 'safe "cos"))
+              (cons "c_stdcos" t04)
+              (cons "$wccall_4" (m2 "capi foreign call tan"))
+              (cons "c_tan" t04)
+              (cons "c_intMax" (m2 "capi foreign call INT_MAX"))
+              (cons "p_free" (m2 "label literal free"))
+              (cons "p_environ" (m2 "label literal environ"))
+              (cons "$wccall_5" (m2 "dynamic foreign call"))
+              (cons "callCb" t04)
+              (cons "mkCb" (m2 "foreign import wrapper zdmainzdFFIzdFFIzumkCb"))
+              (cons "c_prim"
+                    (let ([ds (var-l "ds" 0 'int #t)])
+                      (list 'top (top "FFI" "c_prim" #t)
+                            (fcall-fun (list ds)
+                                       (foreign-op 'primcall 'safe "stg_vhcProbe"
+                                                   '(int) 'int)
+                                       (list (u ds))))))
+              (cons "$wccall_6" (wc "$wccall_6" 'int 'unsafe "labs"))
+              (cons "c_labs" t04))])
+  (check-equal! "FFI: the tops" (append (map car expect) rest) (map car res))
+  (for-each (lambda (e) (check-equal! (string-append "FFI: " (car e)) (cdr e)
+                                      (lookup-occ (car e) res)))
+            expect)
+  (for-each (lambda (occ) (check! (string-append "FFI: " occ " lowers")
+                                  (pair? (lookup-occ occ res))))
+            rest))

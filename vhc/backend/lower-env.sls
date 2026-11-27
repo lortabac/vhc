@@ -8,7 +8,9 @@
     make-lower-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
-    lookup-prim-head tycon-decl no-atom-name?
+    lookup-prim-head tycon-decl no-atom-name? fwrapper-label?
+    ;; Errors
+    unsupported-m2
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
@@ -108,11 +110,12 @@
   ;; binders in scope, by serial (Note [Reps from types]). dictsels:
   ;; the class of each own class-op selector, by symbol (its dictsel
   ;; mark). classes: the UNARY flag of each class decl, by symbol.
-  ;; decls: the decl of each tycon, by symbol.
+  ;; decls: the decl of each tycon, by symbol. wrappers: the labels of
+  ;; the fwrapper entries.
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
-            decls)
+            decls wrappers)
     (sealed #t))
 
   ;; A tycon: its TCBs, and its kind after them.
@@ -150,7 +153,8 @@
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
-                          (make-eq-hashtable))])
+                          (make-eq-hashtable)
+                          (map core:fwrapper-label (cf:vcore-fwrappers v)))])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
@@ -280,8 +284,7 @@
             (let ([op (lookup-primop occ)])
               (if op
                   (some (lower:make-primop op))
-                  (error 'lower (string-append "unsupported in M2: vector primop " occ)
-                         name)))]
+                  (unsupported-m2 (string-append "vector primop " occ) name)))]
            [(not (string=? u "ghc-internal")) none]
            [(string=? m "GHC.Internal.Prim")
             (let ([op (lookup-pseudoop occ)])
@@ -537,6 +540,17 @@
            [x (not (core:lifted? (ir:var-rep (extinfo-var x))))]
            [else #f]))]
       [else #f]))
+
+  ;; Is label the label of an fwrapper entry (a foreign import
+  ;; wrapper's stub)?
+  (define (fwrapper-label? env label)
+    (some? (memp (lambda (w) (string=? w label)) (env-wrappers env))))
+
+  ;; Raises "unsupported in M2: WHAT", x the irritant: what no M2 task
+  ;; lowers (Note [Unsupported until] in (vhc backend lower)). The who
+  ;; is 'lower, as for the other lowering raises.
+  (define (unsupported-m2 what x)
+    (error 'lower (string-append "unsupported in M2: " what) x))
 
   ;; Is a use of name no IR atom (no-atom-var? in (vhc backend rep):
   ;; a worker, a primop, …)?
