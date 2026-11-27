@@ -16,7 +16,7 @@
 (check-equal! "exports"
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
-                 raise-haskell-exception raise-div-zero))
+                 raise-haskell-exception raise-div-zero raise-overflow raise-underflow))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -86,3 +86,15 @@
   (check! "div-zero: haskell-exception?" (haskell-exception? c))
   (check-equal! "div-zero: payload" 'divZero (haskell-exception-payload c))
   (check-equal! "div-zero: message" "divide by zero" (condition-message c)))
+
+;;; raise-overflow, raise-underflow
+
+(let ([c (raised raise-overflow)])
+  (check! "overflow: haskell-exception?" (haskell-exception? c))
+  (check-equal! "overflow: payload" 'overflow (haskell-exception-payload c))
+  (check-equal! "overflow: message" "arithmetic overflow" (condition-message c)))
+
+(let ([c (raised raise-underflow)])
+  (check! "underflow: haskell-exception?" (haskell-exception? c))
+  (check-equal! "underflow: payload" 'underflow (haskell-exception-payload c))
+  (check-equal! "underflow: message" "arithmetic underflow" (condition-message c)))

@@ -13,7 +13,7 @@
 ;;; Keep the two in step. Exports are procedures, never macros.
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
-          raise-haskell-exception raise-div-zero)
+          raise-haskell-exception raise-div-zero raise-overflow raise-underflow)
   (import (chezscheme))
 
   ;; &haskell-exception, a serious condition with a payload:
@@ -32,4 +32,15 @@
   ;; Raises the divide-by-zero exception: payload divZero, message
   ;; "divide by zero". The primops' quot and rem raise it.
   (define (raise-div-zero)
-    (raise-haskell-exception 'divZero "divide by zero")))
+    (raise-haskell-exception 'divZero "divide by zero"))
+
+  ;; Raises the overflow exception: payload overflow, message
+  ;; "arithmetic overflow" (GHC's show of Overflow). raiseOverflow#
+  ;; calls it.
+  (define (raise-overflow)
+    (raise-haskell-exception 'overflow "arithmetic overflow"))
+
+  ;; Raises the underflow exception: payload underflow, message
+  ;; "arithmetic underflow". raiseUnderflow# calls it.
+  (define (raise-underflow)
+    (raise-haskell-exception 'underflow "arithmetic underflow")))

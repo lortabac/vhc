@@ -11,7 +11,8 @@
         (vhc runtime primops-narrow)
         (vhc runtime primops-float)
         (vhc runtime primops-addr)
-        (vhc runtime primops-bytearray))
+        (vhc runtime primops-bytearray)
+        (vhc runtime primops-misc))
 
 (define int-min (- (expt 2 63)))
 (define int-max (- (expt 2 63) 1))
@@ -36,19 +37,23 @@
 (define bytearray-exports
   (environment-symbols (environment '(vhc runtime primops-bytearray))))
 
+(define misc-exports (environment-symbols (environment '(vhc runtime primops-misc))))
+
 (check-equal! "primops-int: 92 exports" 92 (length int-exports))
 (check-equal! "primops-narrow: 120 exports" 120 (length narrow-exports))
 (check-equal! "primops-float: 34 exports" 34 (length float-exports))
 (check-equal! "primops-addr: 56 exports" 56 (length addr-exports))
 (check-equal! "primops-bytearray: 54 exports" 54 (length bytearray-exports))
+(check-equal! "primops-misc: 6 exports" 6 (length misc-exports))
 
 (define env
   (environment '(vhc runtime primops-int) '(vhc runtime primops-narrow)
                '(vhc runtime primops-float) '(vhc runtime primops-addr)
-               '(vhc runtime primops-bytearray)))
+               '(vhc runtime primops-bytearray) '(vhc runtime primops-misc)))
 
 (define exports
-  (append int-exports narrow-exports float-exports addr-exports bytearray-exports))
+  (append int-exports narrow-exports float-exports addr-exports bytearray-exports
+          misc-exports))
 
 (check-equal! "every export starts with prim:" '()
               (filter (lambda (x)
@@ -486,7 +491,7 @@
                   `(lambda ,args
                      (import (vhc runtime primops-int) (vhc runtime primops-narrow)
                              (vhc runtime primops-float) (vhc runtime primops-addr)
-                             (vhc runtime primops-bytearray))
+                             (vhc runtime primops-bytearray) (vhc runtime primops-misc))
                      (,sym ,@args))))])
     (not (holds-prim? code))))
 
@@ -506,7 +511,8 @@
     prim:eqFloat^ prim:neFloat^ prim:ltFloat^ prim:leFloat^ prim:gtFloat^ prim:geFloat^
     prim:plusFloat^ prim:minusFloat^ prim:timesFloat^ prim:divideFloat^
     prim:indexCharOffAddr^ prim:plusAddr^ prim:minusAddr^ prim:eqAddr^ prim:neAddr^
-    prim:indexCharArray^ prim:readCharArray^ prim:writeCharArray^ prim:sizeofByteArray^))
+    prim:indexCharArray^ prim:readCharArray^ prim:writeCharArray^ prim:sizeofByteArray^
+    prim:reallyUnsafePtrEquality^))
 
 (for-each
  (lambda (n)

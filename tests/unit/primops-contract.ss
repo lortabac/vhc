@@ -16,7 +16,8 @@
 ;; The libraries under test. A new primop library goes here.
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
-    (vhc runtime primops-addr) (vhc runtime primops-bytearray)))
+    (vhc runtime primops-addr) (vhc runtime primops-bytearray)
+    (vhc runtime primops-misc)))
 
 (define env (apply environment libraries))
 
@@ -203,14 +204,19 @@
             "getSizeofMutableByteArray#")
           (elem-occs "~a~aArray#")))
 
+(define misc-occs
+  '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
+    "dataToTagSmall#" "dataToTagLarge#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
-          sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs))
+          sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
+          misc-occs))
 
-(check-equal! "356 expected primops" 356 (length expected))
+(check-equal! "362 expected primops" 362 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

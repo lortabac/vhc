@@ -279,6 +279,27 @@
 (check-equal! "no Chez name decodes as a primop" '()
               (filter decode-primop (environment-symbols (scheme-environment))))
 
+;;; RTS entries (Note [RTS names])
+
+(check-equal! "rts stg_paniczh" 'rts:stg_paniczh (rts-symbol "stg_paniczh"))
+(check-equal! "rts stg_absentErrorzh" 'rts:stg_absentErrorzh
+              (rts-symbol "stg_absentErrorzh"))
+(for-each
+ (lambda (bad)
+   (check-error! (format "rts-symbol ~s" bad) (lambda () (rts-symbol bad))))
+ '("" "a.b" "a%" "a:b" "a#" "a b" "λ"))
+(check-equal! "rts symbols decode to nothing" '()
+              (filter (lambda (s) (or (not (decodes-to-nothing? s)) (decode-primop s)))
+                      (map rts-symbol '("stg_paniczh" "stg_absentErrorzh" "x_1"))))
+(check-equal! "no Chez name starts with rts:" '()
+              (filter (lambda (s)
+                        (let ([t (symbol->string s)])
+                          (and (>= (string-length t) 4)
+                               (string=? (substring t 0 4) "rts:"))))
+                      (environment-symbols (scheme-environment))))
+(check-equal! "rts symbols write plainly" "rts:stg_paniczh"
+              (format "~s" (rts-symbol "stg_paniczh")))
+
 ;;; Layout
 
 (check-equal! "unit-dir" "out/main" (unit-dir "out" "main"))

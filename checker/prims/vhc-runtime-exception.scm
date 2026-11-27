@@ -8,4 +8,6 @@
   ;; partial: test haskell-exception? first
   (haskell-exception-payload (condition) -> any)
   (raise-haskell-exception (a string) -> b)
-  (raise-div-zero () -> a))
+  (raise-div-zero () -> a)
+  (raise-overflow () -> a)
+  (raise-underflow () -> a))

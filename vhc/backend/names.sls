@@ -1,5 +1,6 @@
 ;;; Names in generated code and where compiled files go (spec §9.1,
-;;; D78, D191 (1), D195), and the runtime names of primops (§8.3).
+;;; D78, D191 (1), D195), and the runtime names of primops (§8.3) and
+;;; RTS entries (§8.7).
 (library (vhc backend names)
   (export
     ;; Symbols
@@ -8,6 +9,8 @@
     decode-top decode-rtd decode-thunk-code decode-local
     ;; Primops
     primop-symbol decode-primop
+    ;; RTS entries
+    rts-symbol
     ;; Layout
     unit-dir iface-path object-path)
   (import (chezscheme)
@@ -93,6 +96,15 @@
   Occs have only ASCII letters, digits and `# = _ > < * / - +`
   (tests/unit/names.ss checks every occ of the table). primop-symbol
   refuses anything else.
+  |#
+
+  #| Note [RTS names]
+
+  A primcall (`foreign import prim`) of RTS label L calls the runtime
+  procedure `rts:L`: stg_paniczh is rts:stg_paniczh, in (vhc runtime
+  ffi). A label is a C name: ASCII letters, digits and `_`, so the
+  symbol has no `.` and no `%` and no decoder above takes it. No Chez
+  name starts with `rts:` (tests/unit/names.ss checks it).
   |#
 
   #| Note [Object layout]
@@ -354,6 +366,22 @@
                 (some (list->string (map (lambda (c) (if (char=? c #\^) #\# c)) cs)))
                 none))
           none)))
+
+  ;;; RTS entries
+  ;;; See Note [RTS names].
+
+  ;; Is c an ASCII letter or digit, or `_`?
+  (define (label-char? c)
+    (or (char<=? #\a c #\z) (char<=? #\A c #\Z) (char<=? #\0 c #\9) (char=? c #\_)))
+
+  ;; The runtime procedure of the RTS entry with label label
+  ;; ("stg_paniczh"): rts:stg_paniczh. Raises on a label that is empty
+  ;; or has another char.
+  (define (rts-symbol label)
+    (unless (and (> (string-length label) 0)
+                 (for-all label-char? (string->list label)))
+      (error 'rts-symbol "not an RTS label" label))
+    (string->symbol (string-append "rts:" label)))
 
   ;;; Layout
   ;;; See Note [Object layout].

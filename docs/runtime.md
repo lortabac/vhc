@@ -57,6 +57,8 @@ prims, so it is the same in both variants.
 | `(haskell-exception-payload c)` | its payload |
 | `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
 | `(raise-div-zero)` | `(raise-haskell-exception 'divZero "divide by zero")`. The primops' quot and rem use it |
+| `(raise-overflow)` | `(raise-haskell-exception 'overflow "arithmetic overflow")`. `raiseOverflow#` uses it |
+| `(raise-underflow)` | `(raise-haskell-exception 'underflow "arithmetic underflow")`. `raiseUnderflow#` uses it |
 
 In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
 `divZero`, `overflow`, `underflow` for arithmetic, a string for a
@@ -320,7 +322,9 @@ to tag. `register-tag-table!` fills it:
 `data->tag` forces its argument (GHC does too), then: a fixnum is
 itself, `'()` is 0, a pair is 1, a record is its registered tag. A
 record with no table, or anything else, raises. It serves
-`dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`.
+`dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`:
+`prim:dataToTagSmall^` and `prim:dataToTagLarge^` in primops-misc are
+aliases of it.
 
 `tagToEnum#` has no export: it is the identity, and lowering drops it.
 An out-of-range tag is undefined, as in GHC.
@@ -589,8 +593,9 @@ Left for M3: transcendentals and `**##`/`powerFloat#`, `decode*`,
 
 ## (vhc runtime ffi): string literals
 
-`vhc/runtime/ffi.sls` makes string literals. It imports prims, and
-the source is the same in both variants.
+`vhc/runtime/ffi.sls` makes string literals, foreign calls and the
+RTS primcall entries. It imports prims and exception, and the source
+is the same in both variants.
 
 | Export | What it does |
 |---|---|
@@ -611,6 +616,90 @@ the source is the same in both variants.
   again. The registry is a top-level mutable: M12 needs a lock.
 - A write into a literal changes it silently (GHC would segfault:
   `.rodata`).
+
+## (vhc runtime ffi): foreign calls
+
+A `ccall` of a static C function is a procedure from `foreign-call`.
+Codegen binds one per call site, at module load.
+
+| Export | What it does |
+|---|---|
+| `(foreign-call name arg-reps res-rep)` | a procedure that calls C function `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now, `name` is looked up at the first call |
+| `(foreign-procedure-for name arg-reps res-rep)` | the Chez foreign procedure of that signature, made once per process. `foreign-call` uses it |
+
+- `arg-reps` is a list of rep symbols: the args codegen passes, so
+  the `zero` ones (`State#`) are already dropped. `res-rep` is a rep
+  symbol, or `void` when the result tuple has no non-zero part. The
+  procedure takes exactly `(length arg-reps)` args, and a `void` call
+  gives one unspecified value (The contract).
+- The rep map:
+
+| Rep | Chez type |
+|---|---|
+| `int`, `int64` | `integer-64` |
+| `intN` | `integer-N` |
+| `word`, `word64` | `unsigned-64` (so `Char#` too) |
+| `wordN` | `unsigned-N` |
+| `addr` | `uptr` |
+| `float`, `double` | `float`, `double` |
+| `unlifted` (args only) | `u8*`: a bytevector. Anything else raises Chez's type error |
+| `void` (result only) | `void` |
+
+  Any other rep (`zero`, `lifted`, `tuple`, `sum`, an `unlifted`
+  result) raises when the call is made, at module load.
+- Lookup at the first call (D116): a module that imports a symbol
+  this process lacks (`debugLn`, …) still loads. If
+  `(foreign-entry? name)` is false, `(load-shared-object #f)` runs
+  once, so libc's symbols are seen, then it checks again. Still
+  missing: a Chez error "unresolved foreign symbol NAME", not a
+  `&haskell-exception` (a link failure).
+- The procedure is built by `eval` of a `(foreign-procedure …)` form
+  in `(scheme-environment)`. `foreign-procedure` is syntax with
+  literal types; built as data it keeps ffi checkable `--no-types`,
+  and the rep map lives in one place. The first eval of a signature
+  costs about 0.3 ms; calls then run as fast as a compiled one. M3
+  measures the cost with `base`'s imports. A cache keyed by name and
+  Chez types (`equal?`) shares one procedure between sites. Two
+  threads on a first call write the cache at once, and
+  `hashtable-set!` is not thread-safe. M12: lock.
+- `eval` needs the compiler. Under petite the first call raises
+  "compiler is not loaded". M2 always has it (dev packaging, the
+  REPL), but spec §9.1's standalone packaging embeds only
+  `petite.boot`. Before that exists: embed `scheme.boot` too, or let
+  codegen emit a `(lambda () (foreign-procedure …))` maker per site
+  and drop the eval.
+- M2 runs every call as unsafe: `safe` and `interruptible` too. So an
+  unpinned bytevector may go to C: no collection runs until the call
+  returns. C must not keep the pointer. M4's `__collect_safe` calls
+  need GHC's rule (pinned arrays only).
+- `errno` is not virtualized in M2 (§8.7, D115).
+
+## (vhc runtime ffi): RTS entries
+
+A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
+`(rts-symbol label)` in `(vhc backend names)` makes the name (Note
+[RTS names]). M2 has the two panic entries:
+
+| Export | What it does |
+|---|---|
+| `(rts:stg_paniczh addr)` | raises a `&haskell-exception` whose payload and message are the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
+| `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
+
+The reader reads until a NUL, with no bound. Only literals reach it:
+a bad address kills the process, as for `Addr#`.
+
+GHC's `barf` aborts the process and can't be caught (Note [Compiler
+error functions] in GHC.Prim.Panic). Ours can: M3's `catch#` must let
+them through.
+
+### Tests
+
+`tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
+bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
+a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
+called, bad reps, arities 0 to 9, the cache, both panic entries, and
+primops-misc. Only good addresses are passed: literals, or NULL where
+C allows it.
 
 ## (vhc runtime primops-addr)
 
@@ -719,6 +808,31 @@ Left for M3: the StablePtr element ops, the `Word8As*` ops,
 `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
 ops, `setByteArray#`, the atomic, CAS and fetch ops, `touch#`,
 `keepAlive#`, `anyToAddr#`/`addrToAny#`.
+
+## (vhc runtime primops-misc)
+
+`vhc/runtime/primops-misc.sls` holds 6 primops with no other home.
+It imports exception and data. The source is the same in both
+variants.
+
+| Primop | Procedure body |
+|---|---|
+| `raiseDivZero#`, `raiseOverflow#`, `raiseUnderflow#` | `(raise-div-zero)`, `(raise-overflow)`, `(raise-underflow)`: no args (`State#` erased), never return |
+| `reallyUnsafePtrEquality#` | `(if (eq? a b) 1 0)` |
+| `dataToTagSmall#`, `dataToTagLarge#` | aliases of `data->tag` |
+
+- `reallyUnsafePtrEquality#` differs from GHC both ways. Write-back
+  can swap one of two references to a thunk for its value: 0 where
+  GHC might say 1 (GHC allows that). Two equal fixnum values (`I# 5`,
+  `C# 'a'`, a nullary constructor) give 1 where GHC usually says 0:
+  harmless, they are equal immutable values.
+- With the aliases codegen uses the name rule for dataToTag too.
+- Inlining: `reallyUnsafePtrEquality#` inlines (in the hot set). The
+  raises and the aliases stay calls.
+- Not in the oracle. `tests/unit/rt-ffi.ss` tests them.
+
+Left for M3: `raise#`, `raiseIO#`, `catch#` (D191 (7) 5).
+`tagToEnum#` has no procedure: lowering drops it.
 
 ## Variants
 
