@@ -1,10 +1,10 @@
 ;;; The IR printer (spec §7.3): an IR term as text. The IR lint's
-;;; messages and the tests use it. Core fields are written by (vhc
-;;; core print).
+;;; messages, vhc-backend compile --dump-ir and the tests use it. Core
+;;; fields are written by (vhc core print).
 (library (vhc backend ir-print)
   (export
     ;; Modules
-    print-ir-module
+    print-ir-module for-each-ir-line
     ;; One printer per IR type
     print-ir-var print-ir-atom print-ir-rhs print-ir-expr print-ir-alt
     print-ir-jbind print-ir-top)
@@ -28,6 +28,8 @@
   BYTES) per strings entry, then a line per top. Its exports and
   decls are left out: they are the vcore's, unchanged. There is no
   format line: the text is for people, not a stable format.
+  vhc-backend compile --dump-ir prints it, each line laid out by
+  pretty-entry of (vhc core pretty).
 
   The printers write to a port, as print-T in (vhc core print), and
   have no ! for the same reason (Note [One printer per schema type]
@@ -61,24 +63,34 @@
   ;; Writes the IR module m to out, one line per form, each with its LF
   ;; (Note [IR text]).
   (define (print-ir-module out m)
-    (open-form! out "module")
-    (field out put-string-atom! (ir:module-unit m))
-    (field out put-string-atom! (ir:module-module m))
-    (field out put-int! (ir:module-level m))
-    (close! out)
-    (newline out)
+    (for-each-ir-line (lambda (line)
+                        (put-string out line)
+                        (newline out))
+                      m))
+
+  ;; Calls (f line) on each line of the text of the IR module m, in
+  ;; order, with no LF. --dump-ir lays out each one.
+  (define (for-each-ir-line f m)
+    (f (line-text (lambda (out)
+                    (open-form! out "module")
+                    (field out put-string-atom! (ir:module-unit m))
+                    (field out put-string-atom! (ir:module-module m))
+                    (field out put-int! (ir:module-level m))
+                    (close! out))))
     (let loop ([bvs (ir:module-strings m)] [i 0])
       (unless (null? bvs)
-        (open-form! out "str")
-        (field out put-int! i)
-        (field out put-bytes! (car bvs))
-        (close! out)
-        (newline out)
+        (f (line-text (lambda (out)
+                        (open-form! out "str")
+                        (field out put-int! i)
+                        (field out put-bytes! (car bvs))
+                        (close! out))))
         (loop (cdr bvs) (+ i 1))))
-    (for-each (lambda (t)
-                (print-ir-top out t)
-                (newline out))
+    (for-each (lambda (t) (f (line-text (lambda (out) (print-ir-top out t)))))
               (ir:module-binds m)))
+
+  ;; The text that put! writes.
+  (define (line-text put!)
+    (call-with-string-output-port put!))
 
   ;;; Terms
 

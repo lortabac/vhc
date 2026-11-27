@@ -1,7 +1,7 @@
 ;;; Lowering: Core (spec §6.1) to the Lower IR (spec §7.3). The env and
 ;;; its tables are in (vhc backend lower-env).
 (library (vhc backend lower)
-  (export lower-vcore)
+  (export lower-vcore try-lower-vcore)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -478,11 +478,18 @@
   (unsupported-m2 in (vhc backend lower-env)): a string alit, a SIMD
   primop, a con of a type whose kind gives no rep (a
   levity-polymorphic data type), and the foreign calls and labels of
-  Note [Foreign calls]. Those are the user's code: T07 maps the prefix
-  to a diag (exit 1, D191 (6)). Every other raise is an internal
-  error (exit 2): Lint-clean Core is the input, so it is a bug.
-  vhc-backend compile does not call lowering yet (T07 wires it), so
-  no check trips on them.
+  Note [Foreign calls]. Those are the user's code, so a diag (exit 1,
+  D191 (6)). Every other raise is an internal error (exit 2):
+  Lint-clean Core is the input, so it is a bug.
+
+  These are raised, not returned as diags: they are found deep in the
+  lowering of an expr, and passing a result back up every function
+  would cost more than it gives. try-lower-vcore turns the raise into
+  data: the message and the index of the entry, so vhc-backend
+  compile puts the diag at the entry's line. Its guard is lowering's
+  edge. Only the first such
+  construct of a module is reported: an aborted entry leaves its
+  locals in the env, so going on with the next entry is not safe.
   |#
 
   ;;; Modules
@@ -490,9 +497,22 @@
   ;; The IR module of the vcore v. Raises on a construct M2 does not
   ;; lower (Note [Unsupported in M2]).
   (define (lower-vcore v)
-    (let* ([env (make-lower-env v)]
-           [h (cf:vcore-header v)]
-           [tops (lower-binds env (cf:vcore-binds v))])
+    (lower-module! (make-lower-env v) v (box 0)))
+
+  ;; The IR module of the vcore v, or the first construct M2 does not
+  ;; lower (Note [Unsupported in M2]). Other raises go through.
+  (define (try-lower-vcore v)
+    (let ([env (make-lower-env v)]
+          [at (box 0)])
+      (guard (c [(unsupported-m2? c)
+                 (lower:make-unsupported (unbox at) (condition-message c))])
+        (lower:make-lowered (lower-module! env v at)))))
+
+  ;; The IR module of v, env its env. at: set to the index of each
+  ;; entry before it is lowered.
+  (define (lower-module! env v at)
+    (let* ([h (cf:vcore-header v)]
+           [tops (lower-binds! env (cf:vcore-binds v) at 0)])
       (join-points
        (ir:make-module (core:header-unit h) (core:header-module h)
                        (core:flags-level (core:header-flags h))
@@ -501,14 +521,16 @@
                        tops
                        (collected-strings env)))))
 
-  ;; The tops of the entries bs, in order. let* keeps the effects
-  ;; (fresh serials, errors) in entry order.
-  (define (lower-binds env bs)
+  ;; The tops of the entries bs, in order, k the index of the first.
+  ;; at gets the index of the entry being lowered. let* keeps the
+  ;; effects (fresh serials, errors) in entry order.
+  (define (lower-binds! env bs at k)
     (cond
       [(null? bs) '()]
       [else
+       (set-box! at k)
        (let* ([ts (lower-bind env (car bs))]
-              [rest (lower-binds env (cdr bs))])
+              [rest (lower-binds! env (cdr bs) at (+ k 1))])
          (append ts rest))]))
 
   ;; The tops of one entry, in order.

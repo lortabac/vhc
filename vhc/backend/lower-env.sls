@@ -12,7 +12,7 @@
     ;; Strings (Note [String table])
     string-index collected-strings
     ;; Errors
-    unsupported-m2
+    unsupported-m2 unsupported-m2?
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
@@ -560,11 +560,25 @@
   (define (fwrapper-label? env label)
     (some? (memp (lambda (w) (string=? w label)) (env-wrappers env))))
 
+  ;; The message prefix is the tag of an unsupported-m2 raise: the
+  ;; checker has no condition types. Keep unsupported-m2 the only code
+  ;; that makes a message with it: another raise with it would be a
+  ;; diag, not an internal error.
+  (define unsupported-prefix "unsupported in M2: ")
+
   ;; Raises "unsupported in M2: WHAT", x the irritant: what no M2 task
   ;; lowers (Note [Unsupported in M2] in (vhc backend lower)). The who
   ;; is 'lower, as for the other lowering raises.
   (define (unsupported-m2 what x)
-    (error 'lower (string-append "unsupported in M2: " what) x))
+    (error 'lower (string-append unsupported-prefix what) x))
+
+  ;; Did unsupported-m2 raise c? Its message has the prefix.
+  (define (unsupported-m2? c)
+    (and (message-condition? c)
+         (let ([msg (condition-message c)]
+               [n (string-length unsupported-prefix)])
+           (and (>= (string-length msg) n)
+                (string=? (substring msg 0 n) unsupported-prefix)))))
 
   ;; Is a use of name no IR atom (no-atom-var? in (vhc backend rep):
   ;; a worker, a primop, …)?

@@ -30,8 +30,9 @@
   work. The driver phase is what the phases inside it leave: the span's
   time minus their sum. The span learns its unit and module while it
   runs (set-module!, after the read). A span that never learns them
-  (the file has diags, status 1) gives no module lines, but its rows
-  are in the totals. A file that can't be read, or has no externals, is
+  gives no module lines. compile-file! in (vhc backend main) drops
+  the lines of a file with diags (status 1). Either way the rows are
+  in the totals. A file that can't be read, or has no externals, is
   status 2: no totals are printed.
 
   Phases don't nest: with-phase! inside another with-phase! is an

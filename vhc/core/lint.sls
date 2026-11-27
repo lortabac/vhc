@@ -6,6 +6,8 @@
     lint-vcore vcore-externals?
     ;; Shared with the IR lint (vhc backend ir-lint)
     literal-rep
+    ;; Places, for vhc-backend's diags
+    binds-first-line
     ;; Test hooks (tests/unit/core-lint.ss only)
     for-each-place place-line place-text-thunk lint-for-each-name worker-type
     worker-rep)
@@ -326,6 +328,11 @@
               [fe (+ s (length specs))]
               [fw (+ fe (length fexports))])
          (make-starts d i x m b r s fe fw))]))
+
+  ;; The line of v's first binds entry. Entry k of the binds is on
+  ;; line (+ (binds-first-line v) k).
+  (define (binds-first-line v)
+    (starts-binds (section-starts v)))
 
   ;; Calls (f place x) on each x of xs in order, the first on line
   ;; first. print-x prints an x. Gives the line after the last.

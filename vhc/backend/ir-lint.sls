@@ -25,8 +25,11 @@
 
   lint-ir walks every top of a module, pre-order, left to right, and
   gives every problem it finds. A problem is a broken rule, so a bug
-  in lowering: the input is Lint-clean Core. For now only the tests
-  call it (tests/unit/lower.ss, tests/unit/ir-lint.ss).
+  in lowering: the input is Lint-clean Core. vhc-backend compile runs
+  it on every module after lowering and join points. A problem there
+  is an internal error: exit 2, the first problem shown, no .vbi
+  (lint-problem->string gives its text). The tests run it too
+  (tests/unit/lower.ss, tests/unit/ir-lint.ss).
 
   The env is the lint's own, built from the vcore (vcore->lint-env),
   not lowering's: a lowering bug in a table would pass a lint that

@@ -637,6 +637,35 @@
 (check-equal! "plus (I# of a kind that gives no rep)"
               "unsupported in M2: con of a type whose kind gives no rep"
               (lower-message (with-binds (list (entry-of "plus")))))
+;; try-lower-vcore gives the index of the entry it is in, a rec entry
+;; counted once.
+(let* ([id-lam (core:make-lam (list (int-id (core:make-l "x" 0))) x-var)]
+       [ok (lambda (occ) (core:make-nonrec (int-id (e-name "Exprs" occ)) id-lam))]
+       [plus (entry-of "plus")]
+       [plus-def (match plus
+                   [(core:nonrec bndr rhs) (core:make-def bndr rhs)]
+                   [(core:rec defs) (car defs)])]
+       [result (lambda (binds)
+                 (match (try-lower-vcore (with-binds binds))
+                   [(lower:lowered m) (list 'lowered (length (ir:module-binds m)))]
+                   [(lower:unsupported k message) (list 'unsupported k message)]))]
+       [msg "unsupported in M2: con of a type whose kind gives no rep"])
+  (check-equal! "try-lower-vcore: lowered" '(lowered 2) (result (list (ok "a") (ok "b"))))
+  (check-equal! "try-lower-vcore: first entry" (list 'unsupported 0 msg)
+                (result (list plus (ok "a"))))
+  (check-equal! "try-lower-vcore: second entry" (list 'unsupported 1 msg)
+                (result (list (ok "a") plus (ok "b"))))
+  (check-equal! "try-lower-vcore: in a rec entry" (list 'unsupported 2 msg)
+                (result (list (ok "a") (ok "b")
+                              (core:make-rec
+                               (list (core:make-def (int-id (e-name "Exprs" "c")) id-lam)
+                                     plus-def)))))
+  (check-equal! "try-lower-vcore: other raises go through"
+                "worker applied to too many args"
+                (guard (c [(message-condition? c) (condition-message c)])
+                  (let ([i-hash (ghc-var "GHC.Internal.Types" "I#")])
+                    (result (list (lam-top (core:make-app i-hash (list x-var x-var))
+                                           core:lifted)))))))
 ;; f :: b, b of no known kind: f (f x) has no rep for its arg.
 (let* ([f (core:make-l "f" 1)]
        [b (core:make-tv (core:make-l "b" 9))]
