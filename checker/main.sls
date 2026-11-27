@@ -176,7 +176,9 @@
                                   none)]
                     [(files) (expand-paths (options-paths opts))]
                     [(m) (stats-mark st)]
-                    [(units front-diags) (front-end/stats roots schema-dir files st)])
+                    [(untyped?) (not (options-types? opts))]
+                    [(units front-diags)
+                     (front-end/stats roots schema-dir files untyped? st)])
         (stats-window! m)
         (let*-values ([(type-diags ifaces)
                        (if tables

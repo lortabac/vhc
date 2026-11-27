@@ -134,9 +134,11 @@ parameters that is not shared between components:
 
 - Use the short form above, so the names are the standard ones: `make-job`,
   `job?`, `job-id`, `job-state-set!`. The checker only accepts the clauses
-  `fields` and `sealed`.
+  `fields`, `sealed` and `nongenerative`.
 - No `parent`: the checker has no subtyping. `(sealed #t)` then costs
-  nothing and makes `job?` cheaper.
+  nothing and makes `job?` cheaper. The untyped runtime (`--no-types`)
+  may use `parent`, with a parent record defined above in the same
+  library (docs/checker.md).
 - Fields are immutable by default. Mark `mutable` only the ones that need it.
 - Define records at the top level of a library. Inside a function, each call
   would create a new type, and the checker rejects it.

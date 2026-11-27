@@ -41,7 +41,7 @@
                       [(sc diags) (library-scope! env h)])
           (unless (null? diags)
             (error 'ast-of "bad imports" text))
-          (header->library h sc)))))
+          (header->library h sc #f)))))
 
   ;; The diags as lines, as the driver prints them: sorted, notes
   ;; under their diag.

@@ -1,0 +1,897 @@
+# The runtime
+
+The runtime is the `(vhc runtime …)` libraries under `vhc/runtime/`.
+Generated code imports them. The checker runs `--no-types` on them
+(spec §2.3, Scope).
+
+## (vhc runtime prims)
+
+`vhc/runtime/prims.sls` is the only place where the runtime uses Chez
+internals (spec §8.8). It is a trusted library: the checker reads its
+header and types the exports from `checker/prims/vhc-runtime-prims.scm`.
+Keep the two in step. Exports are procedures or values, never macros.
+
+| Export | What it does |
+|---|---|
+| `prims-variant` | `'internal` or `'portable` |
+| `(arity-mask f)` | the arity mask of procedure `f`: bit n set if `f` takes n arguments. Same as `procedure-arity-mask`. From 60 parameters it is a bignum (a fixnum has 61 bits: 60 parameters give 2^60): test bits with `bitwise-bit-set?` |
+| `(record-ref/unchecked r i)` | field `i` of record `r` |
+| `(record-set!/unchecked r i v)` | sets field `i` of `r` to `v` |
+| `(record-cas!/unchecked r i old new)` | if field `i` is `eq?` to `old`, sets it to `new`, gives `#t`; else `#f`. May fail spuriously on weak-memory machines: callers retry |
+| `(make-pinned-bytevector n [fill])` | a bytevector the GC never moves |
+| `(pinned-bytevector-address bv)` | the address of its data |
+
+Contracts:
+
+- Unchecked means unchecked. In the internal variant a bad argument
+  (not a procedure, not a record, bad index) is undefined behaviour.
+- Record indices are flat: the parent's fields come first. In a child
+  with parent fields `a b` and own field `c`, `c` is index 2.
+- The portable record operations need a record that is not opaque,
+  and the field must be mutable for set and CAS. They are calls, not
+  inline code: don't use them inside a D109 window (§8.2). Use the
+  record type's own accessors there.
+- The internal CAS is Chez's `$record-cas!`, like `vector-cas!`: it
+  may fail spuriously on weak-memory machines (not on x86_64), and has
+  no memory ordering. Callers retry.
+- The portable CAS disables interrupts. It is correct with one
+  capability only (M12 revisits it, with memory ordering).
+- The address of a pinned bytevector is valid while the bytevector is
+  alive. The two pinned procedures are documented Chez 10 and the same
+  in both variants.
+- Not here yet: `$continuation-link` and `$continuation-stack-length`
+  (M4, D125/D126).
+
+## (vhc runtime exception)
+
+`vhc/runtime/exception.sls` holds the condition type the runtime
+raises for Haskell exceptions. It is trusted like prims
+(`define-condition-type` is not in the checked subset): its types are
+in `checker/prims/vhc-runtime-exception.scm`. It uses nothing from
+prims, so it is the same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(make-haskell-exception payload)` | a `&haskell-exception` condition. Its parent is `&serious` |
+| `(haskell-exception? c)` | is `c` one? |
+| `(haskell-exception-payload c)` | its payload |
+| `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
+| `(raise-div-zero)` | `(raise-haskell-exception 'divZero "divide by zero")`. The primops' quot and rem use it |
+| `(raise-overflow)` | `(raise-haskell-exception 'overflow "arithmetic overflow")`. `raiseOverflow#` uses it |
+| `(raise-underflow)` | `(raise-haskell-exception 'underflow "arithmetic underflow")`. `raiseUnderflow#` uses it |
+
+In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
+`divZero`, `overflow`, `underflow` for arithmetic, a string for a
+panic. M3 replaces them by `base`'s exception values. The message is
+what `display-condition` prints, e.g. `Exception: <<loop>>`.
+
+## (vhc runtime thunk)
+
+`vhc/runtime/thunk.sls` holds the thunk records, `force-thunk` and the
+update list (spec §8.2). It uses nothing from prims, so it is the same
+in both variants. The checker checks it (`--no-types`).
+
+A thunk is a record with fields `code` and `s1`, and slots for the
+other free variables. `code` is the state:
+
+| `code` | State | `s1` |
+|---|---|---|
+| a procedure | unevaluated | fv1 |
+| `the-blackhole` | evaluating | the update-list link |
+| `#f` | evaluated | the value |
+| anything else | frozen or resumed (M4): an error for now | |
+
+Exports:
+
+| Export | What it does |
+|---|---|
+| `(thunk? x)` | is `x` a thunk? Inlined (`record?` on the parent) |
+| `thunk-code`, `thunk-code-set!`, `thunk-s1`, `thunk-s1-set!` | the parent's fields |
+| `(make-thunk1 code fv1)`, `thunk1?` | one free variable (or none: fv1 is `0`) |
+| `(make-thunkK code fv1 … fvK)`, `thunkK?`, `thunkK-sJ`, `thunkK-sJ-set!` | K = 2…8 free variables, slot J = 2…K |
+| `(make-thunkv code fv1 fvs)`, `thunkv?`, `thunkv-fvs`, `thunkv-fvs-set!` | more than 8: `fvs` is a vector of fv2…fvK |
+| `blackhole?`, `the-blackhole` | what `code` holds while the thunk runs. M2 has one thread, so one blackhole (owner `main`) |
+| `(force-thunk t)` | the value of thunk `t`. Runs the code once |
+| `(whnf v)` | `(if (thunk? v) (force-thunk v) v)`. Not named `force`: that would clash with Chez's `force` in every importer |
+| `(thunk-state t)` | `'unevaluated`, `'evaluating` or `'evaluated`. Raises on any other `code` |
+| `(update-list-head)`, `(set-update-list-head! t)` | read and write the update-list head |
+| `(window-open?)` | is `force-thunk` in a window? For the window test. Always `#f` in production |
+
+The parent `thunk` is not sealed and never built directly. The
+children are sealed. All are nongenerative, uid `vhc:thunk`,
+`vhc:thunk1`, …, `vhc:thunkv`. Sizes: 32 32 48 48 64 64 80 80 bytes
+for 1…8 free variables; a `thunkv` is 32 plus its vector.
+
+### The code procedure
+
+What codegen emits for a thunk site, here with 3 free variables:
+
+```scheme
+(define |U:M.f%t3|
+  (lambda (t fv1)
+    (let ([fv2 (thunk3-s2 t)] [fv3 (thunk3-s3 t)])
+      (thunk3-s2-set! t 0)
+      (thunk3-s3-set! t 0)
+      body)))
+```
+
+- Two parameters: the thunk and the value of slot 1.
+- Copy slots 2…K into locals, then clear them with the fixnum `0`,
+  before any call. A literal immediate skips the write barrier; we
+  use `0`.
+- Never read or write `s1` (it is the link while the code runs) or
+  `code`.
+- `thunkv`: read `fvs`, clear it with one write, then read the vector.
+  `thunk1`: nothing to clear.
+- `body` gives a value in WHNF, never a thunk. `force-thunk` doesn't
+  check.
+
+Allocation is `(make-thunk3 code fv1 fv2 fv3)`. `letrec` back-patches
+slots with `thunk-s1-set!` and `thunkK-sJ-set!` before the first
+force. A CAF is a thunk in a top-level variable:
+`(define |U:M.x| (make-thunk1 |U:M.x%t0| 0))`.
+
+### force-thunk and the windows
+
+`force-thunk` on an unevaluated thunk:
+
+1. claim: `code := the-blackhole`;
+2. read fv1, link: `s1 := head`, `head := t`;
+3. call `(code t fv1)`;
+4. update: `head := s1` (the pop is by link), `s1 := v`,
+   `code := #f`, then test the old `code` (still the blackhole, else
+   an M4 error).
+
+On a blackhole it raises `&haskell-exception` `NonTermination` with
+message `<<loop>>`.
+
+Steps 1-2 and the writes of step 4 are the windows: no interrupt (and
+so no GC) can fire there. Only the write barrier's slow path may
+call a C helper there; that is not an interrupt check. Chez puts the interrupt check of the call at
+the start of the arm that claims, before the claim. Keep it so: no
+call, no `if` whose arm calls, no loop in a window. The portable prims
+record ops are calls, so the windows use the thunk accessors. See
+Note [No interrupt check in the windows] in `thunk.sls`.
+
+Two finer points (seen with the tracer and probes):
+
+- a call to a leaf procedure (one with no check of its own) doesn't
+  put a check in a window: its request moves up above the claim. What
+  polls is the callee's own entry check;
+- a conditional after the claim needs its own check only if some path
+  through it reaches no later call. M12's CAS claim is such an `if`.
+
+The rule stays "no call in a window": a callee can stop being a leaf.
+
+### The window test (D109)
+
+`thunk.sls` has the constant `window-debug?`, `#f`. When it is `#t`,
+bare `set!`s of `in-window?` bracket each window: `#t` before the claim,
+`#f` after the link, `#t` right after the call returns, `#f` after the
+last write. `(window-open?)` reads it. With `#f`, cp0 folds the
+markers away: no cost.
+
+`tests/unit/rt-window.ss` (both variants) reads `thunk.sls`, sets the
+flag to `#t`, renames the library and compiles it in memory at level
+2, like the build. Nothing goes to disk. Then it forces 10^6 thunks
+with `(set-timer 1)`: the handler runs at every check, counts the
+fires that see `(window-open?)`, and re-arms. It must count 0. The
+timer is reset in a `dynamic-wind`.
+
+To show the test can fail, it builds three broken copies from the
+same source: a call to a non-leaf procedure right after the claim, the
+same call right after the pop, and the CAS-shaped `if` after the
+claim. Each trips on every claim. Some forces go through `whnf`.
+
+The test sees a check only on a path it runs. M12's CAS failure arm
+will need the test to drive it, or a trace. It also
+checks that the production source has the flag `#f`, that cp0 drops
+the markers there, and that production `force-thunk` runs fine under
+the timer.
+
+`force-thunk` is never inlined into the caller (D77): the test
+`rt-thunk.ss` checks it.
+
+### The update-list head
+
+The head is a top-level variable of the library: one capability (D38).
+Chez can't export a variable that is `set!`, so it is read and written
+with `update-list-head` and `set-update-list-head!`. `catch#` (M3) and
+the tests use them.
+
+A Scheme raise out of a thunk leaves it blackholed, with its link,
+and forcing it again says `<<loop>>`. M3 fixes this with the re-raise
+update. The pop is by link (`head := t.s1`), so:
+
+- a raise caught inside an enclosing thunk is healed when that thunk
+  updates: the head goes back to the right value. The inner thunk stays
+  blackholed, with a dangling link;
+- a raise caught outside every thunk leaves the head at the thunk
+  that raised. Code that catches there must restore the head itself.
+
+## (vhc runtime apply)
+
+`vhc/runtime/apply.sls` applies unknown functions and builds their
+PAPs (spec §8.5). It imports prims (for `arity-mask`) and thunk (for
+an error message). The source is the same in both variants. The
+checker checks it (`--no-types`).
+
+| Export | What it does |
+|---|---|
+| `(apply1 f a1)` … `(apply4 f a1 … a4)` | apply `f` to 1…4 arguments |
+| `(apply-fn f a …)` | the same for any count. Codegen uses it from 5 arguments |
+
+`f` must be a procedure in WHNF. Lowering writes the `eval` out
+(D123), so `apply` never forces `f`. Then, with N arguments:
+
+- exact (the mask has bit N): the call, in tail position;
+- fewer: a PAP, a procedure whose mask is exactly 2^(arity - N).
+  Calling it with the rest calls `f` with all the arguments;
+- more: `f` gets its arity's worth, and the result is applied to the
+  rest the same way. The result is WHNF (D123): no force.
+
+A dummy argument (D29) counts like any other: `(apply1 io 0)` runs an
+`IO` action.
+
+Errors (Chez `error`, not Haskell exceptions: they are compiler bugs):
+
+- `f` not a procedure: "not a function". A thunk gets its own message;
+- arity 0 (mask 1, `(lambda () …)`), mask 0, or a rest lambda in the
+  slow path: "not a Haskell function value";
+- `apply-fn` with no args: "no arguments". Codegen never applies to
+  nothing.
+
+The fast path of `applyN` is `procedure?`, `arity-mask`, then
+`(fxbit-set? m N)` when the mask is a fixnum. The rest is out of line.
+
+PAPs:
+
+- up to 4 captured arguments and up to 8 parameters in all: a plain
+  lambda from a table, `(lambda (b1 … br) (f a1 … an b1 … br))`;
+- else an arity wrapper procedure (mask 2^r) around a rest lambda that
+  calls `apply` again. Slower, rare. Still a procedure: no record
+  wrapper (D182). Called directly with a wrong count, Chez raises;
+- a PAP of a PAP is a nested closure. GHC flattens it; we don't. The
+  depth is bounded by the arity;
+- PAPs of known functions are lambdas that codegen writes itself. The
+  runtime builds PAPs only for unknown calls.
+
+A function value has a one-bit mask (Note [One-bit masks] in
+`apply.sls`). A mask with several bits (a `case-lambda`) goes through
+when it has bit N, else it is treated as its smallest arity. Codegen
+never makes one.
+
+`rt-apply.ss` prints whether cp0 inlines `apply1` into the caller. It
+doesn't, at levels 2 and 3 (S2 may revisit).
+
+## (vhc runtime data)
+
+`vhc/runtime/data.sls` holds the constructor record types, the tag
+tables, `dataToTag#` and field write-back (spec §8.1, §8.2). It
+imports prims (record ops) and thunk. The source is the same in both
+variants. The checker checks it (`--no-types`).
+
+| Export | What it does |
+|---|---|
+| `(make-con-rtd uid name nfields)` | the rtd of a constructor with `nfields` fields. `uid` is the interface's string (D102), `name` a symbol for printing |
+| `(register-tag-table! name entries)` | registers a data type's tags. `entries` is a list of `(key . tag)`, `key` the tag itself (nullary) or the rtd |
+| `(data->tag x)` | the 0-based tag of `x`. Forces `x` first |
+| `(force-field! r i)` | field `i` of `r` in WHNF, written back if it was a thunk |
+| `(force-car! p)`, `(force-cdr! p)` | the same on a pair |
+
+Representation (§8.1):
+
+- a nullary constructor is its tag, a fixnum;
+- a constructor with fields is a record of an rtd from `make-con-rtd`;
+- lists are pairs and `'()`. `(:)` and `[]` never get an rtd or a
+  table.
+
+### Record types
+
+`make-con-rtd` calls `make-record-type-descriptor` with the uid
+symbol: nongenerative, sealed, not opaque, no parent, `nfields`
+anonymous mutable fields, no tag field. Sizes: 16 32 32 48 bytes for
+1…4 fields.
+
+- The same uid gives the same (`eq?`) rtd, also across loads and
+  recompiles. `name` is ignored after the first call.
+- A new hash in the uid gives a new rtd.
+- The same uid with another layout raises: Chez checks the field
+  count, mutability, sealedness and field names. `make-con-rtd` says
+  "record type exists with another layout", and keeps Chez's own
+  text (what differs) in the irritants. Loading an object that
+  quotes such an rtd raises "incompatible record type" too. So it is
+  never silent.
+- So `make-con-rtd` must be the only maker of these rtds: one maker,
+  one layout.
+- Nongenerative rtds are never collected.
+
+### Tags
+
+Tags are 0-based (Core TAG − 1): what codegen puts in a nullary
+constructor's fixnum. One runtime-wide strong `eq?` hashtable maps rtd
+to tag. `register-tag-table!` fills it:
+
+- the tags of n entries are exactly 0…n−1, in any order. This catches
+  a table left 1-based;
+- a fixnum key must equal its tag, and stores nothing;
+- an rtd key (sealed, no parent) is stored. A reload overwrites it, so
+  a reordered type gets its new tags;
+- a tag or an rtd twice, a bad key or a negative tag raise. The checks
+  run first: a bad table stores nothing;
+- an empty list (an empty data type) is fine. `List` never has one.
+
+`data->tag` forces its argument (GHC does too), then: a fixnum is
+itself, `'()` is 0, a pair is 1, a record is its registered tag. A
+record with no table, or anything else, raises. It serves
+`dataToTag#`, `dataToTagSmall#` and `dataToTagLarge#`:
+`prim:dataToTagSmall^` and `prim:dataToTagLarge^` in primops-misc are
+aliases of it.
+
+`tagToEnum#` has no export: it is the identity, and lowering drops it.
+An out-of-range tag is undefined, as in GHC.
+
+A box type (`Int`, `Char`, `Word`…: one constructor, class `box`) must
+never reach `data->tag`: its value is the number itself, so the answer
+would be wrong. Lowering (S03, `box-con?`) turns `dataToTag#` on a
+type whose one constructor is a box into the literal `0` after an
+`eval`.
+
+- Any other one-constructor type is a record, or a fixnum when it is
+  nullary. It goes to `data->tag`, so it needs its tag table too.
+- Tags are 1-based in the interface and 0-based in
+  `register-tag-table!`: codegen subtracts 1. A forgotten −1 fails
+  loudly, since the table check wants exactly 0…n−1.
+- A constructor whose fields are all zero-width has repr `tag` in the
+  interface: it is a fixnum, like a nullary one. Codegen reads the
+  interface repr, not whether the constructor has fields.
+
+### Write-back
+
+`force-field!` reads the field. If it holds a thunk, it forces it,
+stores the value back in the field and returns it. This is the §8.2
+write-back.
+
+- An evaluated thunk is written back too.
+- A non-thunk is never stored again: no write barrier.
+- If the force raises, nothing is stored.
+- The value is stored as it comes. It is not checked: a thunk's value
+  is in WHNF (D123). A lazy field inside the value is not forced.
+- The store comes after `force-thunk` returned, outside the D109
+  windows. An interrupt before the store leaves an evaluated thunk in
+  the field: still valid. Doing it twice stores the same value.
+
+In the portable variant `force-field!` goes through the prims record
+ops: slow (they build accessors), but it is only for show, tests and
+the REPL.
+
+### What codegen emits (a proposal: S04 decides)
+
+Generated code doesn't call `force-field!` and doesn't use the prims
+record ops. Codegen calls `make-con-rtd` at compile time and puts the
+rtd in the code as a quoted constant. The fasl loader interns it by
+uid (D102). Then the documented record ops on the constant are inline
+in both variants (cp0 makes `$object-ref`, `$object-set!` and
+`$record`; at level 2 the accessors keep their type check):
+
+```scheme
+((record-constructor 'RTD) a b)              ; allocation
+(eq? (record-rtd v) 'RTD)                    ; case dispatch
+((record-mutator 'RTD i) r v)                ; letrec back-patching
+(let ([x ((record-accessor 'RTD i) r)])      ; a lazy field
+  (if (thunk? x)
+      (let ([v (force-thunk x)]) ((record-mutator 'RTD i) r v) v)
+      x))
+```
+
+`'RTD` is the rtd object, not a symbol. A strict field is a plain
+read. For a pair it is the same with `car`/`set-car!`. A
+`(define |U:M.C%rtd| 'RTD)` can stay, for tools and the REPL.
+`rt-data.ss` checks that cp0 inlines the three ops at levels 2 and 3,
+and prints whether `force-field!` is inlined into a caller (it isn't).
+
+## (vhc runtime primops-int)
+
+`vhc/runtime/primops-int.sls` holds the integer primops (spec §8.3):
+`Int#`, `Word#`, `Char#`, `Int64#`, `Word64#` and the narrowings, 92
+in all. It imports only exception. The source is the same in both
+variants. The checker checks it (`--no-types`).
+
+### Names
+
+One exported procedure per primop. Its name is `prim:` then the occ,
+with each `#` written `^`:
+
+| Occ | Procedure |
+|---|---|
+| `+#` | `prim:+^` |
+| `/=##` | `prim:/=^^` |
+| `quotRemInt8#` | `prim:quotRemInt8^` |
+
+`#` can't be in an r6rs identifier, `^` can, and no occ has one.
+`(primop-symbol occ)` in `(vhc backend names)` makes the name and
+`decode-primop` reads it back: codegen calls them, it doesn't copy
+the rule. See Note [Primop names] there.
+
+### The contract
+
+This holds for every primop library.
+
+- `State#` is erased. A procedure takes only the args whose rep is
+  not `zero` (`State#`, `(# #)`): codegen drops those. So
+  `newByteArray# n s` is `(prim:newByteArray^ n)`, and
+  `writeCharArray#` takes 3 args. Without a `zero` arg it takes
+  exactly the table's arity.
+- An unboxed tuple result is `(values …)` of its non-zero parts.
+  `newByteArray#` and `readCharArray#` give one value.
+  `quotRemInt#` and `quotRemWord#` give two.
+- A result with no non-zero part (`State#`, `(# State# #)`, a write)
+  is exactly one unspecified value, never zero values. Codegen never
+  reads it: it puts its dummy there. One value keeps a stray `let`
+  binding safe.
+- Arguments are in the representation below. They are never checked:
+  a bad one is undefined (at level 2 it usually raises a Chez error).
+- Comparisons give the fixnum `0` or `1`.
+
+| Type | Value |
+|---|---|
+| `Int#`, `Int64#` | an exact integer in [−2^63, 2^63) |
+| `Word#`, `Word64#` | an exact integer in [0, 2^64) |
+| `Char#` | a fixnum, the code point (but see `chr#` below) |
+
+Chez makes a value a fixnum whenever it fits. The arithmetic is
+generic `+`, `-`, `*`, then a wrap that is one `fixnum?` test on the
+fast path (Note [Wrapping]). `fx+/wraparound` is no use: it wraps at
+61 bits. The narrowings take the low 8, 16 or 32 bits, sign-extended
+for `narrowNInt#`. `Int64#` ops are aliases of the `Int#` ones, and
+`Word64#` of `Word#`.
+
+### Undefined cases
+
+GHC leaves these undefined. We pick one answer (Note [Undefined
+primops]):
+
+| Case | GHC | Ours |
+|---|---|---|
+| quot or rem by 0 | undefined; native code traps (SIGFPE) | raises `&haskell-exception`, payload `divZero`, message "divide by zero" |
+| `minBound` quot or rem −1 | undefined; `idiv` traps | wraps: quot gives `minBound`, rem gives 0 |
+| shift count < 0 or ≥ 64 | undefined; the NCG masks the count, constant folding gives 0 | 0, for L, RL and RA alike |
+| `chr#` of a bad code point | undefined | the number itself. After that the `Char#` comparisons are signed (GHC compares unsigned), and the value may not be a fixnum. Later uses are undefined |
+
+### Inlining
+
+Most bodies are small and use only Chez primitives and constants, so
+Chez inlines them into an importer. A call to a helper (even one in
+the same library) stops it, so the wrap is written out in each
+procedure. Aliases inline too. The inlined code keeps the runtime's
+build level (2 with the Makefile), so it is `#2%+` even in level 3
+code.
+
+`rt-primops.ss` checks a hot set at levels 2 and 3: `+# -# *#`,
+`andI# orI# xorI# notI#`, and the six comparisons of `Int#`, `Word#`
+and `Char#`. It prints the ones that stay calls: quot, rem and
+quotRem (they call `raise-div-zero`), `uncheckedIShiftL#`,
+`uncheckedIShiftRL#` and their 64 versions (too big). Codegen (S04)
+only needs to open-code what stays a call, if anything.
+
+### Tests
+
+- `tests/unit/rt-primops-oracle.ss` compares us with GHC. It builds
+  `tests/run/oracle/Oracle.hs` with `$(GHC) -O0 -package-env -`, all
+  output under `build/oracle` (`-outputdir`, `-tmpdir`), runs it, and
+  calls our procedure on each line's arguments. A line is
+  `OCC<TAB>args…<TAB>=<TAB>results…`; integers and chars are decimal.
+  Inputs are the edges (bounds, ±1, 0, 2^31, 2^60±1, 2^63…), pairs of
+  them for binary ops, shift counts in [0, 64). The undefined cases
+  are left out. It checks every occ is an export and every export is
+  in the output. Without GHC it prints
+  `rt-primops-oracle: skipped (no GHC: …)` and compares nothing; with
+  a GHC other than 9.14.1 it skips too, with its version. GHC's own
+  up-to-date check makes the second pass cheap.
+- `tests/unit/rt-primops.ss`: the undefined cases, canonical results,
+  quotRem values, the inlining check.
+- `tests/unit/primops-contract.ss` (not rt-, it needs the backend):
+  each export is a table primop, its arity is the number of non-zero
+  args, its result count the number of non-zero parts (at least 1),
+  and the list of exports. A primop with a rep-polymorphic result
+  (`raise#`…) must raise a `&haskell-exception` instead. Sample args:
+  1, 1.0, a 64-byte bytevector for `unlifted`, the address of a
+  pinned 64-byte buffer for `addr`, 0 for a levity-polymorphic arg.
+
+A new primop library adds a section to `Oracle.hs`, a token kind if
+its values are not integers (in `token->value` and `value->token`),
+and its name to the `libraries` lists of the oracle and contract
+tests.
+
+Left for M3: the carry and double-word ops (`addIntC#`,
+`timesWord2#`, …), bit counts (`popCnt#`, `clz#`, `ctz#`, `pdep#`,
+`pext#`, `byteSwap#`, `bitReverse#`) and `mulIntMayOflo#`.
+
+## (vhc runtime primops-narrow)
+
+`vhc/runtime/primops-narrow.sls` holds the `Int8#`, `Int16#`,
+`Int32#`, `Word8#`, `Word16#` and `Word32#` primops: 19 per `IntN#`
+and 21 per `WordN#`, 120 in all. Names, the contract and the tests
+are as for primops-int above. It imports only exception, and the
+source is the same in both variants.
+
+| Type | Value |
+|---|---|
+| `IntN#` | a fixnum in [−2^(N−1), 2^(N−1)), sign-extended |
+| `WordN#` | a fixnum in [0, 2^N), zero-extended |
+
+Each value has one form, and every result is made so
+(Note [Narrow values]). For `IntN#`: take the low N bits, then
+subtract 2^N when they are ≥ 2^(N−1). The arithmetic is fx: `fx+` and
+`fx-` can't overflow on these values. The 32-bit products and left
+shifts can, so they use `fx*/wraparound` and `fxsll/wraparound` (only
+the low 32 bits are kept). `intToIntN#` and `wordToWordN#` use generic
+`logand`, since an `Int#` or `Word#` can be a bignum.
+
+Undefined cases: as for `Int#`, at width N. quot or rem by 0 raises
+divZero, `minBound` quot −1 gives `minBound` (rem gives 0), and a shift
+count < 0 or ≥ N gives 0 (GHC's constant folding uses the width of the
+type). See Note [Undefined narrow primops].
+
+Inlining: the hot set of `rt-primops.ss` also has the add and sub of
+every width (`plusInt8#`, `subWord32#`, …). The ones that stay calls
+are quot, rem and quotRem, and `uncheckedShiftLIntN#` and
+`uncheckedShiftRLIntN#`.
+
+The oracle inputs are the edges of N bits: both bounds, 2^(N−1) and
+their neighbours, one mixed-bit word, pairs of them for binary ops,
+and shift counts in [0, N), some mid-range. `intToIntN#` and `wordToWordN#` get the `Int#` and `Word#`
+inputs, which hold 2^(N−1) and 2^N for each N. `Oracle.hs` runs each
+op through `intToIntN#`/`intNToInt#` (or the word ones), so it reuses
+the `Int#` and `Word#` helpers.
+
+## (vhc runtime primops-float)
+
+`vhc/runtime/primops-float.sls` holds the `Double#` and `Float#`
+primops and the conversions from `Int#` and `Word#`: 15 for
+`Double#`, 15 for `Float#` and 4 conversions, 34 in all. Names, the
+contract and the tests are as for primops-int above. It imports only
+`(chezscheme)`, and the source is the same in both variants.
+
+| Type | Value |
+|---|---|
+| `Double#` | a flonum |
+| `Float#` | a flonum that holds a binary32 value: `(fl= x (flsingle x))`, or NaN |
+
+- Comparisons are `fl=`, `fl<`, … and give 0 or 1. NaN compares
+  false, but `/=##` and `neFloat#` give 1, as in IEEE and GHC.
+- `negateDouble#` is `(fl- x)`, so it keeps −0.0. `fabsDouble#` is
+  `flabs`.
+- A `Float#` op is the `Double#` op, then `flsingle`. For + − × ÷ and
+  sqrt that is exact: 53 ≥ 2·24 + 2, so rounding twice does no harm.
+  negate, fabs and the comparisons need no `flsingle`, so they are
+  aliases of the `Double#` ones. `float2Double#` is the identity,
+  `double2Float#` is `flsingle`.
+- `int2Double#` and `word2Double#` are `fixnum->flonum` or `inexact`.
+  Both round right.
+- `int2Float#` and `word2Float#` can't be `(flsingle (inexact x))`:
+  that rounds twice. 2^60+2^36+1 would give 2^60, but GHC gives
+  2^60+2^37. Up to 2^53 the double is exact, so one `flsingle` is
+  fine. Above, x is cut to 53 bits by hand with a sticky bit, then
+  `flsingle` rounds once (Note [Float#]).
+- `double2Int#` and `float2Int#` truncate: `flonum->fixnum` below
+  2^60, else `exact` (the value is already an integer).
+
+Undefined cases (Note [Undefined float primops]):
+
+| Case | GHC | Ours |
+|---|---|---|
+| `double2Int#`/`float2Int#` of NaN, ±inf, or out of [−2^63, 2^63) | undefined; x86_64 `cvttsd2si` gives `minBound` | `minBound` (aarch64 would saturate) |
+| NaN sign and payload | not promised | not promised: `(fl/ 0.0 0.0)` is `FFF8…`, `+nan.0` is `7FF8…` |
+
+Inlining: the hot set of `rt-primops.ss` also has the six comparisons
+of each type, `+## -## *## /##` and `plus/minus/times/divideFloat#`.
+`double2Int#`, `float2Int#`, `int2Float#` and `word2Float#` stay
+calls.
+
+Oracle tokens: a `Double#` is `d:` and 16 hex digits, a `Float#` `f:`
+and 8, the raw bits (`castDoubleToWord64`, `castFloatToWord32`). A
+NaN result is `d:nan` or `f:nan`, so all NaNs are equal; args keep
+their bits. A `Float#` result must also be binary32, or it is a
+mismatch. Inputs: ±0, ties for truncation, the edges of the `Int#`
+range as doubles, the largest and smallest values, ±inf, NaN, pairs
+of a subset for binary ops, doubles that round in binary32, and
+ints and words of the form 2^k+2^(k−24)+1 for the conversions.
+`double2Int#` gets only inputs in [−2^63, 2^63).
+
+Left for M3: transcendentals and `**##`/`powerFloat#`, `decode*`,
+`cast*`, `min`/`max` (−0.0 and NaN rules to check), the fma ops.
+
+## (vhc runtime ffi): string literals
+
+`vhc/runtime/ffi.sls` makes string literals, foreign calls and the
+RTS primcall entries. It imports prims and exception, and the source
+is the same in both variants.
+
+| Export | What it does |
+|---|---|
+| `(make-string-literal bv)` | a fresh immobile bytevector: the bytes of `bv`, then a 0. `bv` is Core's literal, without the NUL. Never freed |
+| `(string-literal-address lit)` | its `Addr#`: the address of the data (`pinned-bytevector-address`) |
+
+- Embedded NULs are kept: `"a\0b"#` is `61 00 62 00`.
+- Literals are immortal, as GHC's `.rodata` ones are. Each one goes
+  into a runtime-wide strong list (Note [Literal registry]). So an
+  `Addr#` into a literal, even one moved by `plusAddr#`, is valid
+  forever.
+- Why not "kept alive by the module's variable": cp0 drops a
+  variable that only feeds an address, and then nothing holds the
+  bytevector. With the registry, liveness doesn't depend on codegen.
+  Codegen may keep the bytevector too (an `unpackCString#` fast path
+  in M3; M2 reads the bytes through the address), and may compute the
+  address once at module load.
+- The cost: literals are never freed, and live reload adds them
+  again. The registry is a top-level mutable: M12 needs a lock.
+- A write into a literal changes it silently (GHC would segfault:
+  `.rodata`).
+
+## (vhc runtime ffi): foreign calls
+
+A `ccall` of a static C function is a procedure from `foreign-call`.
+Codegen binds one per call site, at module load.
+
+| Export | What it does |
+|---|---|
+| `(foreign-call name arg-reps res-rep)` | a procedure that calls C function `name` (a string): one arg per rep of `arg-reps`, the result as `res-rep`. The reps are checked now, `name` is looked up at the first call |
+| `(foreign-procedure-for name arg-reps res-rep)` | the Chez foreign procedure of that signature, made once per process. `foreign-call` uses it |
+
+- `arg-reps` is a list of rep symbols: the args codegen passes, so
+  the `zero` ones (`State#`) are already dropped. `res-rep` is a rep
+  symbol, or `void` when the result tuple has no non-zero part. The
+  procedure takes exactly `(length arg-reps)` args, and a `void` call
+  gives one unspecified value (The contract).
+- The rep map:
+
+| Rep | Chez type |
+|---|---|
+| `int`, `int64` | `integer-64` |
+| `intN` | `integer-N` |
+| `word`, `word64` | `unsigned-64` (so `Char#` too) |
+| `wordN` | `unsigned-N` |
+| `addr` | `uptr` |
+| `float`, `double` | `float`, `double` |
+| `unlifted` (args only) | `u8*`: a bytevector. Anything else raises Chez's type error |
+| `void` (result only) | `void` |
+
+  Any other rep (`zero`, `lifted`, `tuple`, `sum`, an `unlifted`
+  result) raises when the call is made, at module load.
+- Lookup at the first call (D116): a module that imports a symbol
+  this process lacks (`debugLn`, …) still loads. If
+  `(foreign-entry? name)` is false, `(load-shared-object #f)` runs
+  once, so libc's symbols are seen, then it checks again. Still
+  missing: a Chez error "unresolved foreign symbol NAME", not a
+  `&haskell-exception` (a link failure).
+- The procedure is built by `eval` of a `(foreign-procedure …)` form
+  in `(scheme-environment)`. `foreign-procedure` is syntax with
+  literal types; built as data it keeps ffi checkable `--no-types`,
+  and the rep map lives in one place. The first eval of a signature
+  costs about 0.3 ms; calls then run as fast as a compiled one. M3
+  measures the cost with `base`'s imports. A cache keyed by name and
+  Chez types (`equal?`) shares one procedure between sites. Two
+  threads on a first call write the cache at once, and
+  `hashtable-set!` is not thread-safe. M12: lock.
+- `eval` needs the compiler. Under petite the first call raises
+  "compiler is not loaded". M2 always has it (dev packaging, the
+  REPL), but spec §9.1's standalone packaging embeds only
+  `petite.boot`. Before that exists: embed `scheme.boot` too, or let
+  codegen emit a `(lambda () (foreign-procedure …))` maker per site
+  and drop the eval.
+- M2 runs every call as unsafe: `safe` and `interruptible` too. So an
+  unpinned bytevector may go to C: no collection runs until the call
+  returns. C must not keep the pointer. M4's `__collect_safe` calls
+  need GHC's rule (pinned arrays only).
+- `errno` is not virtualized in M2 (§8.7, D115).
+
+## (vhc runtime ffi): RTS entries
+
+A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
+`(rts-symbol label)` in `(vhc backend names)` makes the name (Note
+[RTS names]). M2 has the two panic entries:
+
+| Export | What it does |
+|---|---|
+| `(rts:stg_paniczh addr)` | raises a `&haskell-exception` whose payload and message are the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
+| `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
+
+The reader reads until a NUL, with no bound. Only literals reach it:
+a bad address kills the process, as for `Addr#`.
+
+GHC's `barf` aborts the process and can't be caught (Note [Compiler
+error functions] in GHC.Prim.Panic). Ours can: M3's `catch#` must let
+them through.
+
+### Tests
+
+`tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
+bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
+a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
+called, bad reps, arities 0 to 9, the cache, both panic entries, and
+primops-misc. Only good addresses are passed: literals, or NULL where
+C allows it.
+
+## (vhc runtime primops-addr)
+
+`vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
+arithmetic and comparison ops, and index, read and write of 15
+element types, 56 in all. Names and the contract are as for
+primops-int. It imports only exception, and the source is the same
+in both variants.
+
+| Type | Value |
+|---|---|
+| `Addr#` | an exact integer in [0, 2^64), like `Word#`. A fixnum in practice (Chez addresses are below 2^47) |
+
+- `nullAddr#` has no procedure: lowering makes it `(lit nulladdr)`,
+  which codegen prints as 0.
+- Arithmetic as GHC's StgToCmm: `plusAddr#` wraps mod 2^64,
+  `minusAddr#` wraps to an `Int#`, the comparisons are unsigned,
+  `remAddr#` is the unsigned rem of the two words (by 0 raises
+  divZero, as `remWord#`), `addr2Int#`/`int2Addr#` keep all 64 bits.
+- `index<T>OffAddr# a i` is `(foreign-ref 'TYPE a (* i SIZE))`: the
+  offset is in elements, as in primops.txt. A write is
+  `foreign-set!`. A read is the index op (an alias), with `State#`
+  erased.
+
+| T | Chez type | Size |
+|---|---|---|
+| `Char` | `unsigned-8` | 1 |
+| `WideChar` | `unsigned-32` | 4 |
+| `Int`, `Int64` | `integer-64` | 8 |
+| `Word`, `Word64` | `unsigned-64` | 8 |
+| `Addr` | `uptr` | 8 |
+| `Float` | `float` | 4 |
+| `Double` | `double` | 8 |
+| `IntN` | `integer-N` | N/8 |
+| `WordN` | `unsigned-N` | N/8 |
+
+- Char and WideChar reads zero-extend. A write keeps the low 8 or 32
+  bits (GHC's `MO_WordTo8`, `MO_WordTo32`): `writeCharOffAddr#` of
+  `'\x141'` writes `0x41`, as compiled GHC does. The other values
+  are canonical, so they fit.
+- Nothing is checked. A bad address is undefined behaviour, and a
+  `foreign-ref` on one can kill the process. Tests never try one.
+- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`).
+  The hot set has `indexCharOffAddr# plusAddr# minusAddr# eqAddr#
+  neAddr#`.
+
+## (vhc runtime primops-bytearray)
+
+`vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
+`MutableByteArray#` primops: new, newPinned, the two contents ops,
+freeze, thaw, the three sizeof ops, and index, read and write of the
+same 15 element types, 54 in all. It imports prims (the pinned
+procedures, the same in both variants).
+
+| Type | Value |
+|---|---|
+| `ByteArray#`, `MutableByteArray#` | a bytevector. A pinned one is immobile |
+
+- `newByteArray#` is `make-bytevector`: the contents are garbage, as
+  in GHC. `newPinnedByteArray#` is `make-pinned-bytevector`.
+- `unsafeFreezeByteArray#` and `unsafeThawByteArray#` are the
+  identity. The three sizeof ops are `bytevector-length`.
+- `byteArrayContents#` and `mutableByteArrayContents#` are
+  `pinned-bytevector-address`. On a pinned array the address is
+  valid while the array lives; on an unpinned one, until the next
+  collection (GHC's rule). Chez's liveness is precise, so M3's
+  `touch#`/`keepAlive#` must really keep the array alive
+  (`keep-live`).
+- Element access: `bytevector-u8-ref`/`s8`, the `…-native-ref/set!`
+  ops for sizes 2, 4 and 8, `bytevector-ieee-single/double-native-…`
+  for Float and Double. The byte index is i times the size, so an
+  access is always aligned. Char and WideChar as for `Addr#`.
+- The bytevector ops check the index at level 2: out of range raises
+  a Chez error, where GHC would corrupt memory.
+- Inlining: all inline. The hot set has `indexCharArray#
+  readCharArray# writeCharArray# sizeofByteArray#`.
+
+### Tests
+
+- `tests/unit/rt-primops-mem.ss`: an `unpackCString#`-style loop on
+  literals (bytes ≥ 128, empty, embedded NUL), the trailing NUL, a
+  literal that survives a full collection (checked by a weak pair,
+  never by reading freed memory), a pinned array that doesn't move,
+  `Addr#` wrap, Char and WideChar write masks, the `State#`-erased
+  arities and results, ByteArray# bounds.
+- The oracle's memory mode. `Oracle.hs` has a 32-byte pattern P
+  (00/01/7f/80/ff, sign bits at each width, 1.5 as a double and a
+  float, `Int32` minBound, `Int64` maxBound). Its first line is
+  `pattern<TAB>HEX64`, which the .ss checks against its own copy.
+  New arg tokens: `L` is the literal P (ours via
+  `make-string-literal`), `A` the address of a fresh pinned copy of P
+  (GHC: `allocaBytes`), `B` a fresh bytevector copy (GHC:
+  `newByteArray#`). A line with an `A` or `B` arg ends with
+  `x:HEX64`, the buffer after the call: reads show they don't write,
+  writes show their bytes. A write's result is `_`, any one value.
+  Every index in [0, 32/size), plus the NUL at 32 for 1-byte types on
+  `L`; write values are each type's edges (NaN left out, its bits are
+  not promised). `Addr#` tokens are decimal, so the arithmetic is
+  checked too.
+- Not in the oracle (the `unoracled` list): the two allocators, the
+  two contents ops, freeze and thaw. Their results are fresh objects
+  or addresses.
+
+Left for M3: the StablePtr element ops, the `Word8As*` ops,
+`newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
+`is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
+ops, `setByteArray#`, the atomic, CAS and fetch ops, `touch#`,
+`keepAlive#`, `anyToAddr#`/`addrToAny#`.
+
+## (vhc runtime primops-misc)
+
+`vhc/runtime/primops-misc.sls` holds 6 primops with no other home.
+It imports exception and data. The source is the same in both
+variants.
+
+| Primop | Procedure body |
+|---|---|
+| `raiseDivZero#`, `raiseOverflow#`, `raiseUnderflow#` | `(raise-div-zero)`, `(raise-overflow)`, `(raise-underflow)`: no args (`State#` erased), never return |
+| `reallyUnsafePtrEquality#` | `(if (eq? a b) 1 0)` |
+| `dataToTagSmall#`, `dataToTagLarge#` | aliases of `data->tag` |
+
+- `reallyUnsafePtrEquality#` differs from GHC both ways. Write-back
+  can swap one of two references to a thunk for its value: 0 where
+  GHC might say 1 (GHC allows that). Two equal fixnum values (`I# 5`,
+  `C# 'a'`, a nullary constructor) give 1 where GHC usually says 0:
+  harmless, they are equal immutable values.
+- With the aliases codegen uses the name rule for dataToTag too.
+- Inlining: `reallyUnsafePtrEquality#` inlines (in the hot set). The
+  raises and the aliases stay calls.
+- Not in the oracle. `tests/unit/rt-ffi.ss` tests them.
+
+Left for M3: `raise#`, `raiseIO#`, `catch#` (D191 (7) 5).
+`tagToEnum#` has no procedure: lowering drops it.
+
+## Variants
+
+One file, two bodies in a `meta-cond` on `rts-variant` from
+`(vhc runtime config)`:
+
+- internal (default): Chez internals, written `($primitive 3 $name)`
+  so the checker's r6rs reader can read the file. Never `#%$name`, no
+  bytevector literals, no datum labels. They inline at the call site.
+- portable: documented Chez only (`procedure-arity-mask`,
+  `record-accessor`/`record-mutator`, `with-interrupts-disabled`).
+
+Only the chosen arm is expanded, so a portable build never sees a `$`
+name.
+
+`(vhc runtime config)` is generated: `make build` runs
+`tools/rts-config.sh` to write `build/gen/vhc/runtime/config.sls`. It
+rewrites the file only when the variant changes. Then Chez recompiles
+`prims` and everything that imports it.
+
+To build and test the portable variant:
+
+    make build test VHC_PORTABLE_RTS=1
+
+`VHC_PORTABLE_RTS` is empty or 0 (internal) or 1 (portable). Anything
+else is an error. A plain `make` afterwards goes back to internal.
+
+## Tests: rt-*.ss run twice
+
+`make test` runs `tests/unit/rt-*.ss` twice:
+
+1. with the rest of the tests, against the variant of the build;
+2. when that is internal, against portable. This pass has its own
+   trees: `build/portable/gen` (the portable config) and
+   `build/portable/obj` (objects, via `VHC_OBJ_DIR` in
+   `tools/build.ss`). It never writes into `build/obj`. Its library
+   path has no `build/gen`, so an rt- test can't use the generated
+   libraries (`(ychr ground-types …)`, …). That way the pass can't
+   recompile one of them against `build/portable/obj`.
+
+Both passes always run, and `make test` fails if either fails.
+`VHC_RTS_VARIANT` tells a test which variant it runs against. With
+`TESTS=…`, the second pass runs the `rt-` files among them only. Name a
+test `rt-…` only if it should run under both variants.
+
+`tests/unit/rt-names.ss` checks that no `(vhc runtime …)` export has a
+`%`, or a `:` followed later by a `.` (Note [Mangled names] in
+`(vhc backend names)`).
+
+`make clean` and a toolchain change remove `build/portable`.

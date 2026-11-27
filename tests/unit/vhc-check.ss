@@ -647,6 +647,47 @@
   (check-equal! "runtime: status 0" 0 status)
   (check-equal! "runtime: no output" "" (string-append out err)))
 
+;; (vhc runtime prims) is trusted: an importer passes --no-types, and
+;; the file itself is dropped from a typed run.
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/pass/runtime-prims.sls")])
+  (check-equal! "runtime prims importer, --no-types: status 0" 0 status)
+  (check-equal! "runtime prims importer, --no-types: no output" ""
+                (string-append out err)))
+
+(let-values ([(status out err) (vhc-check "vhc/runtime/prims.sls")])
+  (check-equal! "runtime prims, typed: status 0" 0 status)
+  (check-equal! "runtime prims, typed: no output" "" (string-append out err)))
+
+;; Same for (vhc runtime exception).
+(let-values ([(status out err)
+              (vhc-check "--no-types tests/checker/pass/runtime-exception.sls")])
+  (check-equal! "runtime exception importer, --no-types: status 0" 0 status)
+  (check-equal! "runtime exception importer, --no-types: no output" ""
+                (string-append out err)))
+
+(let-values ([(status out err) (vhc-check "vhc/runtime/exception.sls")])
+  (check-equal! "runtime exception, typed: status 0" 0 status)
+  (check-equal! "runtime exception, typed: no output" "" (string-append out err)))
+
+;; A record parent passes --no-types, and is an error in a typed run.
+(let ([path (write-test-file!
+             "parent.sls"
+             (string-append
+              "(library (build test-cli parent) (export make-kid kid-s base-code)\n"
+              "  (import (chezscheme))\n"
+              "(define-record-type base (fields (mutable code)))\n"
+              "(define-record-type kid (parent base) (fields s) (sealed #t))\n)\n"))])
+  (let-values ([(status out err) (vhc-check (string-append "--no-types " path))])
+    (check-equal! "parent, --no-types: status 0" 0 status)
+    (check-equal! "parent, --no-types: no output" "" (string-append out err)))
+  (let-values ([(status out err) (vhc-check path)])
+    (check-equal! "parent, typed: status 1" 1 status)
+    (check-equal! "parent, typed: the diag"
+                  (string-append path ":4:25: error: parent is only allowed"
+                                 " in untyped libraries (--no-types)\n")
+                  err)))
+
 ;; From another dir: the launcher finds the root by its own path, so
 ;; the paths start with ../.
 (define (add-dotdot text)

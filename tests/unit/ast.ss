@@ -652,7 +652,7 @@
                 [(env) (new-library-env (map car (library-directories))
                                         "tests/unit/data/scope" '())]
                 [(sc scope-diags) (library-scope! env h)]
-                [(lib diags) (header->library h sc)])
+                [(lib diags) (header->library h sc #f)])
     (map diag->string (append read-diags header-diags scope-diags diags))))
 
 ;; The maker's name is the schema's: YCHR escapes / (names.schema.scm).
@@ -827,12 +827,24 @@
                                              "(define-record-type p (fields a))"))])
   (check-equal! "a record name and its names can be exported" '() diags))
 
+(check-equal! "nongenerative: the same record as without"
+              (bare-body "(rnrs)" "(define-record-type p (fields a))")
+              (bare-body "(rnrs)"
+                         (string-append "(define-record-type p (nongenerative t:p)"
+                                        " (fields a))")))
+
+(check-equal! "nongenerative with no uid" '()
+              (rnrs-diags "(define-record-type p (fields a) (nongenerative))"))
+
 (check-equal! "record errors"
               (list
-               "2:23: bad_record: only the fields and sealed clauses are supported"
+               (string-append "2:23: bad_record: only the fields, sealed, nongenerative"
+                              " and parent clauses are supported")
                "2:47: bad_record: fields comes twice"
                "2:70: bad_record: sealed comes twice"
-               "3:23: bad_record: only the fields and sealed clauses are supported"
+               ;; ast-of is a typed check.
+               (string-append "3:23: bad_record: parent is only allowed"
+                              " in untyped libraries (--no-types)")
                "3:34: bad_record: expected (sealed BOOLEAN)"
                "3:66: duplicate_definition: a is bound twice"
                (string-append "4:31: " field-usage)

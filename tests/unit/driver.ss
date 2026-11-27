@@ -427,6 +427,115 @@
                 (list (string-append rt ":3:14: error: no type for chr-atom?"))
                 (typed-lines (list rt))))
 
+;; (vhc runtime prims) is trusted: a library can import it, and its
+;; names have the types of checker/prims/vhc-runtime-prims.scm.
+(let ([ok (ty-lib! "prims-ok" "(chezscheme) (vhc runtime prims)" ""
+                   (string-append
+                    "(define (a) (arity-mask car))"
+                    " (define (b) (symbol->string prims-variant))"
+                    " (define (c r) (record-ref/unchecked r 0))"
+                    " (define (d r) (record-set!/unchecked r 0 1))"
+                    " (define (e r) (record-cas!/unchecked r 0 1 2))"
+                    " (define (f) (make-pinned-bytevector 8))"
+                    " (define (g) (make-pinned-bytevector 8 0))"
+                    " (define (h) (+ 1 (pinned-bytevector-address (f))))"))])
+  (check-equal! "type-units: every runtime prims export" '()
+                (typed-lines (list ok))))
+
+(let ([bad (ty-lib! "prims-bad" "(chezscheme) (vhc runtime prims)" ""
+                    "(define (bad bv) (string-length (pinned-bytevector-address bv)))")])
+  (check-equal! "type-units: a runtime prims type"
+                (list (string-append bad ":3:33: error: this expression has type number,"
+                                     " but string was expected"))
+                (typed-lines (list bad))))
+
+;; (vhc runtime exception) is trusted too, with the types of
+;; checker/prims/vhc-runtime-exception.scm.
+(let ([ok (ty-lib! "exn-ok" "(chezscheme) (vhc runtime exception)" ""
+                   (string-append
+                    "(define (a) (make-haskell-exception 'NonTermination))"
+                    " (define (b) (haskell-exception? (a)))"
+                    " (define (c) (haskell-exception-payload (a)))"
+                    " (define (d) (+ 1 (raise-haskell-exception 'x \"<<loop>>\")))"))])
+  (check-equal! "type-units: every runtime exception export" '()
+                (typed-lines (list ok))))
+
+(let ([bad (ty-lib! "exn-bad" "(chezscheme) (vhc runtime exception)" ""
+                    "(define (bad) (raise-haskell-exception 'x 1))")])
+  (check-equal! "type-units: a runtime exception type"
+                (list (string-append bad ":3:43: error: this expression has type number,"
+                                     " but string was expected"))
+                (typed-lines (list bad))))
+
+;;; Record clauses in an untyped check (Note [Record clauses] in
+;;; (checker ast))
+
+;; The diag lines of an untyped check (--no-types) of paths.
+(define (untyped-lines paths)
+  (let-values ([(units diags) (front-end/stats roots "build/gen" paths #t none)])
+    (apply append (map diag->lines diags))))
+
+;; A library (build test-cli driver ty NAME) of records, with no
+;; exports.
+(define (record-lib! name body)
+  (ty-lib! name "(chezscheme)" "" body))
+
+(let ([ok (record-lib! "parent-ok"
+                       (string-append
+                        "(define-record-type base (fields (mutable code) (mutable s1))"
+                        " (nongenerative t:base))"
+                        " (define-record-type kid (parent base) (fields (mutable s2))"
+                        " (sealed #t) (nongenerative t:kid))"
+                        " (define (f) (let ([k (make-kid 1 2 3)])"
+                        " (base-code-set! k 0) (+ (base-s1 k) (kid-s2 k))))"))])
+  (check-equal! "untyped: a parent above, the child uses its fields" '()
+                (untyped-lines (list ok)))
+  (check-equal! "typed: the same parent is an error"
+                (list (string-append ok ":3:111: error: parent is only allowed"
+                                     " in untyped libraries (--no-types)"))
+                (lines-of (list ok))))
+
+(let ([below (record-lib! "parent-below"
+                          (string-append
+                           "(define-record-type kid (parent base) (fields s))"
+                           " (define-record-type base (fields c))"))])
+  (check-equal! "untyped: a parent below"
+                (list (string-append below ":3:33: error: parent must be a record"
+                                     " of this library defined above"))
+                (untyped-lines (list below))))
+
+(let ([self (record-lib! "parent-self"
+                         "(define-record-type kid (parent kid) (fields s))")])
+  (check-equal! "untyped: the record is its own parent"
+                (list (string-append self ":3:33: error: parent must be a record"
+                                     " of this library defined above"))
+                (untyped-lines (list self))))
+
+;; A record of another library can't be a parent.
+(let* ([dep (record-lib! "parent-dep" "(define-record-type base (fields c))")]
+       [user (ty-lib! "parent-user"
+                      "(chezscheme) (build test-cli driver ty parent-dep)" ""
+                      "(define-record-type kid (parent base) (fields s))")])
+  (check-equal! "untyped: a parent from another library"
+                (list (string-append user ":3:33: error: parent must be a record"
+                                     " of this library defined above"))
+                (untyped-lines (list user))))
+
+(let ([bad (record-lib! "parent-bad"
+                        (string-append
+                         "(define-record-type base (fields c))"
+                         " (define-record-type a (parent) (fields s))"
+                         " (define-record-type b (parent base base) (fields s))"
+                         " (define-record-type c (parent 1) (fields s))"
+                         " (define-record-type d (parent base) (parent base)"
+                         " (fields s))"))])
+  (check-equal! "untyped: bad parent clauses"
+                (list (string-append bad ":3:60: error: expected (parent NAME)")
+                      (string-append bad ":3:103: error: expected (parent NAME)")
+                      (string-append bad ":3:156: error: expected (parent NAME)")
+                      (string-append bad ":3:215: error: parent comes twice"))
+                (untyped-lines (list bad))))
+
 ;; A schema with a type_name field: one diag in each library that
 ;; imports it, with or without the other.
 (let* ([import "(chezscheme) (prefix (ychr ground-types sig_shapes) ss:)"]
@@ -452,7 +561,7 @@
 ;; units-of, the diag lines, and the stats lines.
 (define (stats-run paths)
   (let*-values ([(st) (start-stats)]
-                [(units diags) (front-end/stats roots "build/gen" paths (some st))]
+                [(units diags) (front-end/stats roots "build/gen" paths #f (some st))]
                 [(type-diags ifaces)
                  (type-units/stats tables units diags default-max-type-diags (some st))])
     (values (map (lambda (u)

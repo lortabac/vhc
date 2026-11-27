@@ -224,6 +224,26 @@
                                       " (only (ychr generated checker) checker)")
                        '(ground? checker)))
 
+;; (vhc runtime prims) is trusted: its names have the library as
+;; origin, read from its header.
+(check-equal! "runtime prims, through only"
+              '((library (vhc runtime prims) arity-mask 31))
+              (refs-ok! "runtime prims" "(only (vhc runtime prims) arity-mask)"
+                        '(arity-mask)))
+
+(let-values ([(sc diags)
+              (scope-of "(only (vhc runtime prims) arity-mask prims-variant)")])
+  (check-equal! "runtime prims: scope->lines"
+                '("value arity-mask library (vhc runtime prims) arity-mask"
+                  "value prims-variant library (vhc runtime prims) prims-variant")
+                (scope->lines sc)))
+
+(check-equal! "runtime exception, through only"
+              '((library (vhc runtime exception) haskell-exception? 31))
+              (refs-ok! "runtime exception"
+                        "(only (vhc runtime exception) haskell-exception?)"
+                        '(haskell-exception?)))
+
 ;; A header given to the env is used, with no file.
 (let* ([h (parse "(library (tests unit data scope given) (export z) (import))")]
        [env (new-library-env roots "build/gen" (list h))]
@@ -403,7 +423,7 @@
 ;;; library-kind
 
 (check-equal! "library kinds"
-              '(#t #t #t #t #t #t #t #t)
+              '(#t #t #t #t #t #t #t #t #t #t #t)
               (list (scope:k_chez? (library-kind '(chezscheme)))
                     (scope:k_rnrs? (library-kind '(rnrs lists)))
                     (scope:k_std? (library-kind '(vhc std)))
@@ -412,6 +432,9 @@
                               (library-kind '(ychr ground-types sx))))
                     (scope:k_trusted? (library-kind '(ychr runtime)))
                     (scope:k_trusted? (library-kind '(ychr generated checker)))
+                    (scope:k_trusted? (library-kind '(vhc runtime prims)))
+                    (scope:k_trusted? (library-kind '(vhc runtime exception)))
+                    (scope:k_project? (library-kind '(vhc runtime thunk)))
                     (scope:k_project? (library-kind '(checker read)))))
 
 ;;; Paths

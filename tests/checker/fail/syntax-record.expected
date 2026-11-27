@@ -1,13 +1,16 @@
-tests/checker/fail/syntax-record.sls:11:5: error: only the fields and sealed clauses are supported
-tests/checker/fail/syntax-record.sls:14:5: error: only the fields and sealed clauses are supported
-tests/checker/fail/syntax-record.sls:19:5: error: fields comes twice
-tests/checker/fail/syntax-record.sls:22:24: error: a is bound twice
-tests/checker/fail/syntax-record.sls:22:13: note: first bound here
-tests/checker/fail/syntax-record.sls:25:5: error: define-record-type is only allowed at the top level of a library
-tests/checker/fail/syntax-record.sls:28:24: error: point is a record name, not a value
-tests/checker/fail/syntax-record.sls:33:5: error: sealed comes twice
-tests/checker/fail/syntax-record.sls:37:5: error: expected (sealed BOOLEAN)
-tests/checker/fail/syntax-record.sls:40:13: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
-tests/checker/fail/syntax-record.sls:40:27: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
-tests/checker/fail/syntax-record.sls:40:37: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
-tests/checker/fail/syntax-record.sls:42:23: error: expected NAME or (NAME CONSTRUCTOR PREDICATE)
+tests/checker/fail/syntax-record.sls:12:5: error: only the fields, sealed, nongenerative and parent clauses are supported
+tests/checker/fail/syntax-record.sls:15:5: error: parent is only allowed in untyped libraries (--no-types)
+tests/checker/fail/syntax-record.sls:20:5: error: fields comes twice
+tests/checker/fail/syntax-record.sls:23:24: error: a is bound twice
+tests/checker/fail/syntax-record.sls:23:13: note: first bound here
+tests/checker/fail/syntax-record.sls:26:5: error: define-record-type is only allowed at the top level of a library
+tests/checker/fail/syntax-record.sls:29:24: error: point is a record name, not a value
+tests/checker/fail/syntax-record.sls:34:5: error: sealed comes twice
+tests/checker/fail/syntax-record.sls:38:5: error: expected (sealed BOOLEAN)
+tests/checker/fail/syntax-record.sls:41:13: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
+tests/checker/fail/syntax-record.sls:41:27: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
+tests/checker/fail/syntax-record.sls:41:37: error: expected NAME, (immutable NAME [ACCESSOR]) or (mutable NAME [ACCESSOR MUTATOR])
+tests/checker/fail/syntax-record.sls:43:23: error: expected NAME or (NAME CONSTRUCTOR PREDICATE)
+tests/checker/fail/syntax-record.sls:49:5: error: nongenerative comes twice
+tests/checker/fail/syntax-record.sls:53:5: error: expected (nongenerative) or (nongenerative UID)
+tests/checker/fail/syntax-record.sls:57:5: error: expected (nongenerative) or (nongenerative UID)

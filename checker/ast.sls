@@ -89,6 +89,21 @@
   there is a diag.
   |#
 
+  #| Note [Record clauses]
+
+  A define-record-type takes fields, sealed, nongenerative and parent,
+  once each. nongenerative changes nothing for scope or types: its UID
+  is not a binder.
+
+  parent is only allowed in an untyped check (--no-types): the types
+  have no subtyping. The runtime needs it for its thunk records. NAME
+  must be a record of this library, defined above: records are parsed
+  in the first pass in source order, so types holds only the records
+  above. A parent from another library is not supported. The parent's
+  fields are not checked: an untyped check counts no arguments of a
+  record's maker.
+  |#
+
   #| Note [Quasiquote]
 
   Each template has one sx form: a part with no unquote in it is a
@@ -105,10 +120,11 @@
   ;; its loc. records: define-record-type syn to its record. made: the
   ;; value names records make, as a set. clashes: names defined here
   ;; that are also imported (an error). keywords: the Chez keywords, as
-  ;; a set. unbound: names already reported as unbound. diags: the
-  ;; diags so far, last first.
+  ;; a set. unbound: names already reported as unbound. untyped?: #t in
+  ;; an untyped check (--no-types). diags: the diags so far, last first.
   (define-record-type ctx
-    (fields self sc tops types records made clashes keywords unbound (mutable diags))
+    (fields self sc tops types records made clashes keywords unbound untyped?
+            (mutable diags))
     (sealed #t))
 
   ;; A binding of a let form. For let, let*, letrec and named let,
@@ -125,11 +141,13 @@
 
   ;; The sx library of h, a checked library with the scope sc. Returns
   ;; the library, or none when there is an error, and the diags in the
-  ;; order found. See Note [AST diags].
-  (define (header->library h sc)
+  ;; order found. untyped? is #t in an untyped check (--no-types): see
+  ;; Note [Record clauses]. See Note [AST diags].
+  (define (header->library h sc untyped?)
     (let ([ctx (make-ctx (sx:at-node (scope:header-name h)) sc (make-eq-hashtable)
                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
-                         (make-eq-hashtable) (keyword-table) (make-eq-hashtable) '())]
+                         (make-eq-hashtable) (keyword-table) (make-eq-hashtable) untyped?
+                         '())]
           [forms (scope:header-body h)])
       (collect-tops! ctx forms)
       (let ([body (parse-each! (lambda (s) (parse-top! ctx s)) forms)])
@@ -1411,35 +1429,82 @@
   (define (affix before name after)
     (string->symbol (string-append before (symbol->string name) after)))
 
-  ;; The fields of the record name, from its clauses: fields and
-  ;; sealed, once each. A repeated field is reported at its name and
-  ;; left out.
+  (define clause-usage
+    "only the fields, sealed, nongenerative and parent clauses are supported")
+
+  (define nongenerative-usage "expected (nongenerative) or (nongenerative UID)")
+
+  (define parent-usage "expected (parent NAME)")
+
+  ;; The fields of the record name, from its clauses: fields, sealed,
+  ;; nongenerative and parent, once each. A repeated field is reported
+  ;; at its name and left out. See Note [Record clauses].
   (define (record-clauses! ctx name clauses)
-    (let loop ([cs clauses] [found '()] [fields? #f] [sealed? #f])
+    ;; seen: the clause keywords so far, for "comes twice".
+    (let loop ([cs clauses] [found '()] [seen '()])
       (match cs
         [() (map snd (check-duplicates! ctx fst found))]
         [(cons c more)
          (let ([loc (syn:syn-loc c)]
                [args (items-after-head c)])
+           ;; Reports kw if it came before. #t then.
+           (define (twice! kw)
+             (cond
+               [(memq kw seen)
+                (record-error! ctx loc (format "~s comes twice" kw))
+                #t]
+               [else #f]))
            (cond
              [(clause-is? ctx '() c 'fields)
-              (when fields? (record-error! ctx loc "fields comes twice"))
-              (loop more (append found (parse-fields! ctx name args)) #t sealed?)]
+              (twice! 'fields)
+              (loop more (append found (parse-fields! ctx name args))
+                    (cons 'fields seen))]
              [(clause-is? ctx '() c 'sealed)
-              (cond
-                [sealed? (record-error! ctx loc "sealed comes twice")]
-                [(not (sealed-arg? args))
-                 (record-error! ctx loc "expected (sealed BOOLEAN)")]
-                [else (void)])
-              (loop more found fields? #t)]
+              (unless (or (twice! 'sealed) (sealed-arg? args))
+                (record-error! ctx loc "expected (sealed BOOLEAN)"))
+              (loop more found (cons 'sealed seen))]
+             [(clause-is? ctx '() c 'nongenerative)
+              (unless (or (twice! 'nongenerative) (nongenerative-arg? args))
+                (record-error! ctx loc nongenerative-usage))
+              (loop more found (cons 'nongenerative seen))]
+             [(clause-is? ctx '() c 'parent)
+              (unless (twice! 'parent)
+                (parent-clause! ctx loc args))
+              (loop more found (cons 'parent seen))]
              [else
-              (record-error! ctx loc "only the fields and sealed clauses are supported")
-              (loop more found fields? sealed?)]))])))
+              (record-error! ctx loc clause-usage)
+              (loop more found seen)]))])))
 
   (define (sealed-arg? args)
     (match args
       [(cons b ()) (syn:s_bool? (syn:syn-form b))]
       [else #f]))
+
+  (define (nongenerative-arg? args)
+    (match args
+      [() #t]
+      [(cons u ()) (syn:s_symbol? (syn:syn-form u))]
+      [else #f]))
+
+  ;; (parent NAME) at loc: see Note [Record clauses].
+  (define (parent-clause! ctx loc args)
+    (cond
+      [(not (ctx-untyped? ctx))
+       (record-error! ctx loc "parent is only allowed in untyped libraries (--no-types)")]
+      [else
+       (match args
+         [(cons p ()) (parent-name! ctx loc p)]
+         [else (record-error! ctx loc parent-usage)])]))
+
+  ;; The NAME p of the parent clause at loc: a record defined above.
+  (define (parent-name! ctx loc p)
+    (let ([name (syn-symbol p)])
+      (cond
+        [(not name) (record-error! ctx loc parent-usage)]
+        [(hashtable-contains? (ctx-types ctx) name) (void)]
+        [else
+         (record-error! ctx (syn:syn-loc p)
+                        "parent must be a record of this library defined above")])))
 
   ;; The good fields of the field specs. Each is a pair: its name at the
   ;; loc of the name, and the field at the loc of the spec.
