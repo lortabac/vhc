@@ -40,8 +40,20 @@ top's). Entries are one line each (the canonical text, D163).
   a CAF and its tail force (D123), static cons (a forward ref in a
   strict field), a CAF in a strict field and a con arg (thunks), a pap,
   a use of a static top (not forced).
-- letrec.vcore: a local rec of lambdas is a letrec of funs: self and
-  mutual calls, a pap of one, the binder as a value.
+- letrec.vcore: local recs (Note [Recursive lets] in (vhc backend
+  lower)): joinrecs of tail-called funs, a letrec with a pap and an
+  escaping fun; mixed groups: xs = 1 : xs (the I# float in the
+  group), two thunks, a con + thunk + fun (no joinrec, known_calls
+  #t from a thunk member), a rec alias, s = s, a thunk float where
+  an eval would be (I# (y +# 1#)), a lambda value whose body keeps
+  the usual floats, a strict field of a group con (a thunk def), a
+  nested con with a strict group field (a thunk float), a group fun
+  as a con arg (known_calls #f); groups nested in a thunk and in a
+  lambda, an inner value holding an outer one in a strict field;
+  tuple and sum vars as args (values) and tuple and sum worker args
+  (thunks); a pap value with a thunk float, a pap of a group fun
+  (known_calls #f); strict fields holding earlier floats; a strict
+  field holding a later group fun.
 - case.vcore: the generic case: the scrutinee is eval-bound, the case
   binder evaluated, an alias when the scrutinee is in WHNF (a literal,
   an unlifted or evaluated var), field binders (strict ones evaluated),

@@ -16,6 +16,8 @@
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
+    ;; The lazy-floats mode (Note [Recursive lets] in (vhc backend lower))
+    lazy-floats? rec-value? lazy-floats-on! lazy-floats-off! restore-lazy-floats!
     ;; Reps from Core types
     type-of inst-reps type-rep
     ;; Core helpers
@@ -125,11 +127,13 @@
   ;; decls: the decl of each tycon, by symbol. wrappers: the labels of
   ;; the fwrapper entries. strings: the index of each string literal, by
   ;; its bytes; string-list: the literals, last first (Note [String
-  ;; table]).
+  ;; table]). lazy: in the lazy-floats mode, the serials of the rec
+  ;; group's value defs, else none (Note [Recursive lets] in (vhc backend
+  ;; lower)).
   (define-record-type env
     (fields unit module cons exts tops imported-arity tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
-            decls wrappers strings (mutable string-list))
+            decls wrappers strings (mutable string-list) (mutable lazy))
     (sealed #t))
 
   ;; A tycon: its TCBs, and its kind after them.
@@ -169,7 +173,7 @@
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable)
                           (map core:fwrapper-label (cf:vcore-fwrappers v))
-                          (make-hashtable equal-hash equal?) '())])
+                          (make-hashtable equal-hash equal?) '() none)])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
@@ -557,7 +561,7 @@
     (some? (memp (lambda (w) (string=? w label)) (env-wrappers env))))
 
   ;; Raises "unsupported in M2: WHAT", x the irritant: what no M2 task
-  ;; lowers (Note [Unsupported until] in (vhc backend lower)). The who
+  ;; lowers (Note [Unsupported in M2] in (vhc backend lower)). The who
   ;; is 'lower, as for the other lowering raises.
   (define (unsupported-m2 what x)
     (error 'lower (string-append "unsupported in M2: " what) x))
@@ -656,7 +660,39 @@
                              defs)])])
       (env-scope-set! env (make-vector (+ top 1) none))
       (env-tyvars-set! env (make-eqv-hashtable))
+      (env-lazy-set! env none)
       (env-serial-set! env (+ top 1))))
+
+  ;;; The lazy-floats mode
+
+  ;; Is the mode on?
+  (define (lazy-floats? env)
+    (some? (env-lazy env)))
+
+  ;; Is the var v a value def of the rec group, the mode on?
+  (define (rec-value? env v)
+    (let ([serials (env-lazy env)])
+      (and serials
+           (match (ir:var-name v)
+             [(core:l _ serial) (some? (memv serial serials))]
+             [(core:e _ _ _) #f]))))
+
+  ;; Turns the mode on. vs: the l vars of the group's value defs.
+  ;; Returns the old mode, for restore-lazy-floats!.
+  (define (lazy-floats-on! env vs)
+    (let ([old (env-lazy env)])
+      (env-lazy-set! env (some (map (lambda (v) (local-serial (ir:var-name v))) vs)))
+      old))
+
+  ;; Turns the mode off. Returns the old mode.
+  (define (lazy-floats-off! env)
+    (let ([old (env-lazy env)])
+      (env-lazy-set! env none)
+      old))
+
+  ;; Puts back the mode old, from lazy-floats-on! or lazy-floats-off!.
+  (define (restore-lazy-floats! env old)
+    (env-lazy-set! env old))
 
   ;; Puts the l var v in scope, bound as how.
   (define (bind-local! env v how)

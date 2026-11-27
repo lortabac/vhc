@@ -273,14 +273,54 @@
     evaluated; the floats of its args go outside. A fun is a known
     fun in body.
   - else let b = thunk rhs, b not evaluated.
-  b is in scope in body only. A local rec of lambdas is a letrec of
-  funs, every binder a known fun in every rhs and in body. A rec with
-  any other rhs is S03.T06c's (rec data). A b of tuple rep: Note [Unboxed
-  tuples].
+  b is in scope in body only. A local rec: Note [Recursive lets]. A b
+  of tuple rep: Note [Unboxed tuples].
   A known fun's arity and param reps count Core params, a tuple one
   as one. They come from the Core lam binders, never from the IR
   fun's params (flattened). An eta fun has no lam binders: its Core
   params come from b's TYPE (core-param-reps), else b is unknown.
+  |#
+
+  #| Note [Recursive lets]
+
+  let rec { b1 = rhs1; … } in body is one letrec. Each def is a fun, a
+  value (con or pap) or a thunk, decided before any rhs is lowered:
+  1. A lambda def is a known fun, evaluated, in every rhs and in body.
+     Every other def is bound unknown and not evaluated, for now.
+  2. A non-lambda def is a value when value? takes it in the
+     lazy-floats mode. In that mode a non-trivial arg that is not
+     lifted never fits (fits?), so no eval or let-values float can
+     come out. A tuple or sum var still fits: its atoms need no
+     float. This is Wrinkle (W1) of GHC's Note [wantFloatLocal] in
+     CorePrep: such a float may name a group binder
+     (reallyUnsafePtrEquality# xs xs is ok for speculation), so it
+     can't go out of the group, and the def must be a thunk.
+  3. The value defs are bound again, evaluated. The rest stay thunks.
+  4. Funs lower with lower-fun, thunks with lower-tail, values with
+     lower-value-of, still in the mode. Its floats are only lets
+     (thunks and values), and they join the group before their def,
+     all of them, as GHC's add_float: let rec xs = 1 : xs in xs is
+       letrec a = con I# [1]; xs = con : [use a, use xs] in xs
+
+  Strict fields. A strict field never holds a non-lambda def of the
+  group, so it never holds a group con, pap or thunk:
+  - in step 2 no such def is evaluated yet, so it does not fit;
+  - in step 4 the value defs are evaluated, but the mode holds their
+    vars and fits? turns them down (placeholder?). A nested arg is
+    decided again here, so this check is needed: in
+    ws = W ws : ws, the inner W ws becomes a thunk float.
+  So the def or arg with that field is a thunk. A strict field may
+  hold an earlier float, or a group fun in any order (a fun is a
+  value).
+
+  lower-tail turns the mode off and puts it back after, so thunk and
+  fun bodies inside a value use the usual rules. The mode is an env
+  field, not a parameter: a parameterize would cost on every body.
+  A trivial def (x = y, x = x) is a thunk of the atom, forced when it
+  may be a thunk; x = x loops (<<loop>> in GHC).
+  There are no back-patch marks (D192 (8)).
+  join-points makes a joinrec only when every def is a fun (Note
+  [Join points] in (vhc backend join-points)).
   |#
 
   #| Note [Case]
@@ -432,26 +472,23 @@
     con after unarisation, #25166). core-iface says caf too.
   |#
 
-  #| Note [Unsupported until]
+  #| Note [Unsupported in M2]
 
-  Lowering is built in steps. A construct that a later task handles
-  raises (error 'lower "unsupported until S03.T0N: …" x), N the task
-  (with its letter when it is split: S03.T06b).
-  These are internal errors, not diags: Lint-clean Core is the
-  input, and nothing here is the user's fault. What no M2 task lowers
-  raises "unsupported in M2: …" (unsupported-m2 in (vhc backend
-  lower-env)): a string alit, a SIMD primop, a con of a type whose
-  kind gives no rep (a levity-polymorphic data type), and the foreign
-  calls and labels of Note [Foreign calls]. Those are the user's
-  code: they raise, and T07 maps the prefix to a diag (exit 1, D191
-  (6)); the others are internal errors (exit 2). vhc-backend compile does not
-  call lowering yet (T07 wires it), so no check trips on them.
+  What no M2 task lowers raises "unsupported in M2: …"
+  (unsupported-m2 in (vhc backend lower-env)): a string alit, a SIMD
+  primop, a con of a type whose kind gives no rep (a
+  levity-polymorphic data type), and the foreign calls and labels of
+  Note [Foreign calls]. Those are the user's code: T07 maps the prefix
+  to a diag (exit 1, D191 (6)). Every other raise is an internal
+  error (exit 2): Lint-clean Core is the input, so it is a bug.
+  vhc-backend compile does not call lowering yet (T07 wires it), so
+  no check trips on them.
   |#
 
   ;;; Modules
 
-  ;; The IR module of the vcore v. Raises on a construct lowering does
-  ;; not do yet (Note [Unsupported until]).
+  ;; The IR module of the vcore v. Raises on a construct M2 does not
+  ;; lower (Note [Unsupported in M2]).
   (define (lower-vcore v)
     (let* ([env (make-lower-env v)]
            [h (cf:vcore-header v)]
@@ -599,13 +636,6 @@
              [rest (trivial-args env (cdr args))])
          (and a rest (some (cons a rest))))]))
 
-  ;;; Errors
-
-  ;; Raises the error of a construct that task (say "T04") lowers.
-  ;; See Note [Unsupported until].
-  (define (unsupported task what x)
-    (error 'lower (string-append "unsupported until S03." task ": " what) x))
-
   ;;; Binders
 
   ;; The fun of the lam binders bndrs over body (after peel). Type
@@ -689,9 +719,13 @@
   ;; that is not known-evaluated is forced: Note [Tail force] in
   ;; ir.chr. Only the node e lowers to is looked at, so callers lower
   ;; every tail position with lower-tail, never lower-expr: fun and
-  ;; thunk bodies, let, letrec and eval bodies, alt rhss.
+  ;; thunk bodies, let, letrec and eval bodies, alt rhss. e lowers
+  ;; with the lazy-floats mode off (Note [Recursive lets]).
   (define (lower-tail env e)
-    (tail-force env (lower-expr env e)))
+    (let* ([old (lazy-floats-off! env)]
+           [x (tail-force env (lower-expr env e))])
+      (restore-lazy-floats! env old)
+      x))
 
   ;; The IR expr x in tail position: forced when it is a use of a var
   ;; that may be a thunk.
@@ -1385,41 +1419,105 @@
       (unbind-local! env v)
       body2))
 
-  ;; A local rec: lambdas only, a letrec of funs (rec data is
-  ;; S03.T06c's).
-  ;; Every binder is a known fun in every rhs and in body.
+  ;; A local rec. See Note [Recursive lets].
   (define (lower-letrec env defs body)
-    (let ([vs (map (lambda (d) (ir:var-with-evaluated (bndr->var (core:def-bndr d)) #t))
-                   defs)])
-      (unless (for-all lambda-def? defs)
-        (unsupported "T06c" "local rec with a non-lambda" defs))
-      (bind-defs! env defs vs)
-      (let* ([binds (lower-rec-binds env defs vs)]
-             [body2 (lower-tail env body)])
-        (for-each (lambda (v) (unbind-local! env v)) vs)
-        (ir:make-letrec binds body2))))
+    (let* ([vs (rec-values! env defs (bind-rec-defs! env defs))]
+           [binds (concat (lower-rec-binds env defs vs (value-def-vars defs vs)))]
+           [body2 (lower-tail env body)])
+      (for-each (lambda (v) (unbind-local! env v)) vs)
+      (ir:make-letrec binds body2)))
 
   (define (lambda-def? d)
     (let-values ([(bndrs body) (peel (core:def-rhs d))])
       (exists value-bndr? bndrs)))
 
-  ;; Binds each def's binder (in defs) to its var (in vs) as a known fun.
-  (define (bind-defs! env defs vs)
-    (for-each (lambda (d v)
-                (let-values ([(bndrs body) (peel (core:def-rhs d))])
-                  (bind-local-fun! env (core:def-bndr d) v
-                                   (map bndr-rep (filter value-bndr? bndrs)))))
-              defs vs))
-
-  ;; The binds of defs, in order. vs are their vars.
-  (define (lower-rec-binds env defs vs)
+  ;; Binds each def's binder to its var, in order: a lambda as a known
+  ;; fun, evaluated; any other def unknown and not evaluated, for now.
+  (define (bind-rec-defs! env defs)
     (cond
       [(null? defs) '()]
       [else
-       (let-values ([(bndrs body) (peel (core:def-rhs (car defs)))])
-         (let* ([b (ir:make-bind (car vs) (lower-fun env bndrs body))]
-                [rest (lower-rec-binds env (cdr defs) (cdr vs))])
-           (cons b rest)))]))
+       (let* ([d (car defs)]
+              [b (core:def-bndr d)]
+              [v (bndr->var b)])
+         (unless (core:lifted? (ir:var-rep v))
+           (error 'bind-rec-defs! "rec binder not lifted" b))
+         (cond
+           [(lambda-def? d)
+            (let-values ([(bndrs body) (peel (core:def-rhs d))])
+              (let ([v2 (ir:var-with-evaluated v #t)])
+                (bind-local-fun! env b v2 (map bndr-rep (filter value-bndr? bndrs)))
+                (cons v2 (bind-rec-defs! env (cdr defs)))))]
+           [else
+            (bind-id! env b v lower:unknown)
+            (cons v (bind-rec-defs! env (cdr defs)))]))]))
+
+  ;; vs, the vars of defs, with each value def's var evaluated and
+  ;; bound again. A value def is not a lambda, and value? takes it in
+  ;; the lazy-floats mode while no non-lambda def is evaluated.
+  (define (rec-values! env defs vs)
+    (let* ([old (lazy-floats-on! env (filter unforced? vs))]
+           [value?s (map (lambda (d)
+                           (and (not (lambda-def? d)) (value? env (core:def-rhs d))))
+                         defs)])
+      (restore-lazy-floats! env old)
+      (rebind-values! env defs vs value?s)))
+
+  ;; vs with each var whose flag in value?s is #t made evaluated, its
+  ;; def's binder bound to it again.
+  (define (rebind-values! env defs vs value?s)
+    (cond
+      [(null? defs) '()]
+      [(car value?s)
+       (let ([v (ir:var-with-evaluated (car vs) #t)])
+         (unbind-local! env (car vs))
+         (bind-id! env (core:def-bndr (car defs)) v lower:unknown)
+         (cons v (rebind-values! env (cdr defs) (cdr vs) (cdr value?s))))]
+      [else (cons (car vs) (rebind-values! env (cdr defs) (cdr vs) (cdr value?s)))]))
+
+  ;; The vars of the value defs among defs, vs their vars.
+  (define (value-def-vars defs vs)
+    (fold-right (lambda (d v acc)
+                  (if (and (not (lambda-def? d)) (ir:var-evaluated v)) (cons v acc) acc))
+                '() defs vs))
+
+  ;; The binds of each def, in order. vs are their vars: a value def's
+  ;; is evaluated, a thunk's not. value-vars: the value defs' vars.
+  (define (lower-rec-binds env defs vs value-vars)
+    (cond
+      [(null? defs) '()]
+      [else
+       (let* ([bs (lower-rec-def env (car defs) (car vs) value-vars)]
+              [rest (lower-rec-binds env (cdr defs) (cdr vs) value-vars)])
+         (cons bs rest))]))
+
+  ;; The binds of the def d, v its var: one for a fun or a thunk; a
+  ;; value's let floats, then the value (Note [Recursive lets]).
+  ;; value-vars: the vars of the group's value defs. build ends the
+  ;; chain with end, a fresh expr: float-binds finds it again by
+  ;; identity (eq?), so no IR expr can be taken for it.
+  (define (lower-rec-def env d v value-vars)
+    (let ([rhs (core:def-rhs d)])
+      (cond
+        [(lambda-def? d)
+         (let-values ([(bndrs body) (peel rhs)])
+           (list (ir:make-bind v (lower-fun env bndrs body))))]
+        [(ir:var-evaluated v)
+         (let* ([end (ir:make-atom ir:void)]
+                [old (lazy-floats-on! env value-vars)]
+                [x (lower-value-of env rhs (lambda (r) (ir:make-let v r end)))])
+           (restore-lazy-floats! env old)
+           (float-binds x end))]
+        [else (list (ir:make-bind v (ir:make-thunk (lower-tail env rhs))))])))
+
+  ;; The binds of x, a chain of lets that ends in end.
+  (define (float-binds x end)
+    (cond
+      [(eq? x end) '()]
+      [else
+       (match x
+         [(ir:let y rhs body) (cons (ir:make-bind y rhs) (float-binds body end))]
+         [else (error 'float-binds "a rec value float that is not a let" x)])]))
 
   ;;; Case
 
@@ -2293,16 +2391,29 @@
   ;; Does the arg e go into slot s with nothing forced, and nothing
   ;; evaluated that is not ok-for-speculation (Note [ANF and floats])?
   ;; Slots here are a worker's, a known fun's or a primop's: their rep
-  ;; is known.
+  ;; is known. In the lazy-floats mode a non-trivial arg that is not
+  ;; lifted fits only when it is a tuple or sum var (its atoms need no
+  ;; float), and a strict field takes no value def of the group (Note
+  ;; [Recursive lets]).
   (define (fits? env e s)
     (let ([a (trivial env e)]
           [rep (slot-rep s)])
       (cond
-        [a (not (and (slot-strict? s) (atom-unforced? a)))]
+        [a (not (and (slot-strict? s) (or (atom-unforced? a) (placeholder? env a))))]
         [(not rep) (error 'fits? "slot of unknown rep" e)]
+        [(and (not (core:lifted? rep)) (lazy-floats? env)) (some? (multi-atoms env e))]
         [(not (core:lifted? rep)) (ok-for-spec? env e)]
         [(slot-strict? s) (value? env e)]
         [else #t])))
+
+  ;; Is the atom a a value def of the rec group, in the lazy-floats
+  ;; mode?
+  (define (placeholder? env a)
+    (match a
+      [(ir:use v) (rec-value? env v)]
+      [(ir:lit _) #f]
+      [(ir:str _) #f]
+      [(ir:void) #f]))
 
   ;; Is e ok for speculation? See Note [ANF and floats].
   (define (ok-for-spec? env e)

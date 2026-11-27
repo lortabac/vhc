@@ -2,9 +2,8 @@
 ;;; process: the env on tests/core/sexp/pass/exprs.vcore, and the
 ;;; lowering of the fixtures under tests/lower, compared as datums.
 ;;; Each fixture must read and lint clean first, and its IR passes a
-;;; small scope walk (scope-problems). Constructs that later tasks
-;;; lower raise "unsupported until S03.T0N"; what M2 never lowers
-;;; raises "unsupported in M2: ".
+;;; small scope walk (scope-problems). What M2 never lowers raises
+;;; "unsupported in M2: ".
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
@@ -957,7 +956,7 @@
                                      (apply-ir (lt "h" 3) (u (ux "a" 5)))))))
   (check-equal! "Reps: four tops" 4 (length reps)))
 
-;;; Unsupported until
+;;; Errors
 
 ;; exprs.vcore with binds instead of its own.
 (define (with-binds binds) (cf:vcore-with-binds exprs binds))
@@ -973,10 +972,6 @@
 
 (define x-var (core:make-var (core:make-l "x" 0)))
 (define (ghc-var m occ) (core:make-var (ghc m occ)))
-
-(define (unsupported! name task msg)
-  (check! (string-append name ": " msg)
-          (starts-with? msg (string-append "unsupported until S03." task ":"))))
 
 ;; plus has a primop in a case, then I# of it. exprs.vcore's Int has
 ;; kind Type (a synonym: real Core expands it), so I#'s rep is unknown.
@@ -1084,7 +1079,9 @@
                 (lower-message
                  (cf:vcore-with-binds
                   v (list (lam-top (core:make-var name) core:lifted))))))
-(unsupported! "local rec with a non-lambda" "T06c"
+;; A local rec of a non-lambda lowers (Note [Recursive lets]): y = y
+;; is a thunk.
+(check-equal! "local rec with a non-lambda" "no error"
               (lam-message (core:make-let
                             (core:make-rec
                              (list (core:make-def (int-id (core:make-l "y" 1))
@@ -1315,7 +1312,255 @@
                    (rec-in (list (bind go (fun (list (lx "y" 2))
                                                (tail-force (lx "y" 2) (lt "y" 3)))))
                            (use go))))
-  (check-equal! "Letrec: four tops" 4 (length letrec-tops)))
+  (check-equal! "Letrec: 27 tops" 27 (length letrec-tops)))
+
+;; Mixed local recs (Note [Recursive lets] in (vhc backend lower)):
+;; values, thunks and funs in one letrec, a value's let floats in the
+;; group; join-points makes no joinrec of them.
+(let* ([m "Letrec"]
+       [x0 (lx "x" 0)]
+       [y0 (ix "y" 0)]
+       [rec-in (lambda (binds body) (list 'letrec binds body))]
+       [bind (lambda (x rhs) (list 'bind x rhs))]
+       [cons-con '(e "ghc-internal" "GHC.Internal.Types" ":")]
+       [ihash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [w-con '(e "main" "Letrec" "W")]
+       ;; eval a = y +# 1# in body
+       [plus1 (lambda (a body)
+                (eval-in a (list 'prim '(primop "+#") (list (u y0) (lit 1)) 'no_effect #f)
+                         body))]
+       [known-fun (lambda (ps body) (list 'fun ps body #t))])
+  ;; let rec xs = 1 : xs in xs: I# 1# is a float of the group.
+  (check-top! letrec-tops m 5 "cyc"
+              (fun (list x0)
+                   (rec-in (list (bind (lt "a" 2) (con-ir ihash (lit 1)))
+                                 (bind (lt "xs" 1)
+                                       (con-ir cons-con (u (lt "a" 2)) (u (lt "xs" 1)))))
+                           (use (lt "xs" 1)))))
+  ;; Two thunks. a is only tail-forced in the body, but a group thunk
+  ;; is no join.
+  (check-top! letrec-tops m 6 "mutT"
+              (fun (list x0)
+                   (rec-in (list (bind (lx "a" 1)
+                                       (thunk (call (top m "idI" #t) (u (lx "b" 2)))))
+                                 (bind (lx "b" 2)
+                                       (thunk (call (top m "idI" #t) (u (lx "a" 1))))))
+                           (tail-force (lx "a" 1) (lt "y" 3)))))
+  ;; A con, a thunk and a fun: no joinrec. g is called only in the
+  ;; thunk t: known_calls #t.
+  (check-top! letrec-tops m 7 "mix"
+              (fun (list x0)
+                   (rec-in (list (bind (lt "ys" 1)
+                                       (con-ir cons-con (u (lx "t" 2)) (u (lt "ys" 1))))
+                                 (bind (lx "t" 2) (thunk (call (lt "g" 3) (u x0))))
+                                 (bind (lt "g" 3)
+                                       (known-fun (list (lx "z" 4))
+                                               (tail-force (lx "t" 2) (lt "y" 5)))))
+                           (use (lt "ys" 1)))))
+  ;; A rec alias: a thunk of b, b evaluated, so no force in it.
+  (check-top! letrec-tops m 8 "ra"
+              (fun (list x0)
+                   (rec-in (list (bind (lx "a" 1) (thunk (use (lt "b" 2))))
+                                 (bind (lt "b" 2)
+                                       (con-ir cons-con (u x0) (u (lx "a" 1)))))
+                           (tail-force (lx "a" 1) (lt "y" 3)))))
+  ;; s = s: a thunk that forces itself (<<loop>>).
+  (check-top! letrec-tops m 9 "self"
+              (fun (list x0)
+                   (rec-in (list (bind (lx "s" 1)
+                                       (thunk (tail-force (lx "s" 1) (lt "y" 2)))))
+                           (tail-force (lx "s" 1) (lt "y" 3)))))
+  ;; The inner I# (y +# 1#) needs an eval: a thunk float, the eval in
+  ;; it. The body's let has the usual rules: an eval float, then a con.
+  (check-top! letrec-tops m 10 "inc1"
+              (fun (list y0)
+                   (rec-in (list (bind (lx "a" 5)
+                                       (thunk (plus1 (ix "a" 3)
+                                                     (let-in (lt "r" 4)
+                                                             (con-ir ihash (u (ix "a" 3)))
+                                                             (use (lt "r" 4))))))
+                                 (bind (lt "xs" 1)
+                                       (con-ir cons-con (u (lx "a" 5)) (u (lt "xs" 1)))))
+                           (plus1 (ix "a" 6)
+                                  (let-in (lt "n" 2) (con-ir ihash (u (ix "a" 6)))
+                                          (let-in (lt "r" 7)
+                                                  (con-ir cons-con (u (lt "n" 2))
+                                                          (u (lt "xs" 1)))
+                                                  (use (lt "r" 7))))))))
+  ;; A lambda in a value def: its body has the usual rules (the mode
+  ;; does not leak), so its let is a con after an eval.
+  (check-top! letrec-tops m 11 "lamv"
+              (fun (list y0)
+                   (rec-in (list (bind (lt "a" 5)
+                                       (fun (list (lx "z" 2))
+                                            (plus1 (ix "a" 4)
+                                                   (let-in (lt "w" 3)
+                                                           (con-ir ihash (u (ix "a" 4)))
+                                                           (use (lt "w" 3))))))
+                                 (bind (lt "fs" 1)
+                                       (con-ir cons-con (u (lt "a" 5)) (u (lt "fs" 1)))))
+                           (use (lt "fs" 1)))))
+  ;; w = W ws, W strict: a strict field takes no group def, so w is a
+  ;; thunk. It is only tail-forced in the body, and stays a thunk.
+  (check-top! letrec-tops m 12 "st"
+              (fun (list x0)
+                   (rec-in (list (bind (lt "ws" 1)
+                                       (con-ir cons-con (u (lx "w" 2)) (u (lt "ws" 1))))
+                                 (bind (lx "w" 2)
+                                       (thunk (let-in (lt "r" 3)
+                                                      (con-ir w-con (u (lt "ws" 1)))
+                                                      (use (lt "r" 3))))))
+                           (tail-force (lx "w" 2) (lt "y" 4)))))
+  ;; ws = W ws : ws: the inner W would hold ws in a strict field, so
+  ;; it is a thunk float, though ws is evaluated when it lowers.
+  (check-top! letrec-tops m 13 "nst"
+              (fun (list x0)
+                   (rec-in (list (bind (lx "a" 3)
+                                       (thunk (let-in (lt "r" 2)
+                                                      (con-ir w-con (u (lt "ws" 1)))
+                                                      (use (lt "r" 2)))))
+                                 (bind (lt "ws" 1)
+                                       (con-ir cons-con (u (lx "a" 3)) (u (lt "ws" 1)))))
+                           (use (lt "ws" 1)))))
+  ;; h is a con arg: it escapes, known_calls #f, no join.
+  (check-top! letrec-tops m 14 "esc"
+              (fun (list x0)
+                   (rec-in (list (bind (lt "h" 1)
+                                       (fun (list (lx "z" 2))
+                                            (call (lt "h" 1) (u (lx "z" 2)))))
+                                 (bind (lt "ps" 3)
+                                       (con-ir cons-con (u (lt "h" 1)) (u (lt "ps" 3)))))
+                           (use (lt "ps" 3)))))
+  ;; From the T06c review's probes.
+  (let* ([nil-con '(e "ghc-internal" "GHC.Internal.Types" "[]")]
+         [r-con '(e "main" "Letrec" "R")]
+         [q-con '(e "main" "Letrec" "Q")]
+         [v-con '(e "main" "Letrec" "V")]
+         [g2 (top m "g2" #t)]
+         [w (lambda (occ n) (var-l occ n 'word #t))]
+         ;; con : [use a, use b]
+         [cons-of (lambda (a b) (con-ir cons-con (u a) (u b)))]
+         ;; letrec ys = con : [use x, use ys] in ys
+         [ys-rec (lambda (x)
+                   (rec-in (list (bind (lt "ys" 3) (cons-of x (lt "ys" 3))))
+                           (use (lt "ys" 3))))])
+    ;; A group in a thunk def: its own letrec in the thunk.
+    (check-top! letrec-tops m 16 "nest"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "a" 4) (con-ir ihash (lit 1)))
+                                   (bind (lt "xs" 1)
+                                         (con-ir cons-con (u (lt "a" 4)) (u (lx "t" 2))))
+                                   (bind (lx "t" 2) (thunk (ys-rec x0))))
+                             (use (lt "xs" 1)))))
+    ;; A group in a lambda in a value def.
+    (check-top! letrec-tops m 17 "nestf"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "a" 4)
+                                         (fun (list (lx "z" 2)) (ys-rec (lx "z" 2))))
+                                   (bind (lt "fs" 1) (cons-of (lt "a" 4) (lt "fs" 1))))
+                             (use (lt "fs" 1)))))
+    ;; An inner value with an outer value in a strict field: fine, the
+    ;; outer group is built before the thunk runs.
+    (check-top! letrec-tops m 18 "nestw"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "ws" 1)
+                                         (con-ir cons-con (u (lx "t" 2)) (u (lt "ws" 1))))
+                                   (bind (lx "t" 2)
+                                         (thunk
+                                          (rec-in (list (bind (lt "u" 3)
+                                                              (con-ir w-con
+                                                                      (u (lt "ws" 1)))))
+                                                  (use (lt "u" 3))))))
+                             (use (lt "ws" 1)))))
+    ;; A tuple var arg fits in the mode: a value.
+    (check-top! letrec-tops m 19 "tupv"
+                (fun (list (ix "p" 2) (lx "p" 3))
+                     (rec-in (list (bind (lt "r" 1)
+                                         (con-ir r-con (u (ix "p" 2)) (u (lx "p" 3))
+                                                 (u (lt "r" 1)))))
+                             (use (lt "r" 1)))))
+    ;; A tuple worker arg does not: a thunk.
+    (check-top! letrec-tops m 20 "tupa"
+                (fun (list y0)
+                     (rec-in (list (bind (lx "r" 1)
+                                         (thunk
+                                          (let-in (lt "r" 2)
+                                                  (con-ir r-con (u y0) (u (lx "r" 1))
+                                                          (u (lx "r" 1)))
+                                                  (use (lt "r" 2))))))
+                             (tail-force (lx "r" 1) (lt "y" 3)))))
+    ;; The same for a sum var and a sum worker.
+    (check-top! letrec-tops m 21 "sumv"
+                (fun (list (w "s" 2) (lx "s" 3))
+                     (rec-in (list (bind (lt "q" 1)
+                                         (con-ir q-con (u (w "s" 2)) (u (lx "s" 3))
+                                                 (u (lt "q" 1)))))
+                             (use (lt "q" 1)))))
+    (check-top! letrec-tops m 22 "suma"
+                (fun (list x0)
+                     (rec-in (list (bind (lx "q" 1)
+                                         (thunk
+                                          (let-in (lt "r" 2)
+                                                  (con-ir q-con (list 'lit '(num word 1))
+                                                          (u x0) (u (lx "q" 1)))
+                                                  (use (lt "r" 2))))))
+                             (tail-force (lx "q" 1) (lt "y" 3)))))
+    ;; A pap value with a thunk float, and a con whose float applies it.
+    (check-top! letrec-tops m 23 "papv"
+                (fun (list x0)
+                     (rec-in (list (bind (lx "a" 3) (thunk (call g2 (u x0) (u x0))))
+                                   (bind (lt "p" 1) (pap-ir g2 (u (lx "a" 3))))
+                                   (bind (lx "a" 4) (thunk (apply-ir (lt "p" 1) (u x0))))
+                                   (bind (lt "xs" 2) (cons-of (lx "a" 4) (lt "xs" 2))))
+                             (use (lt "p" 1)))))
+    ;; A pap of a group fun: the fun escapes (known_calls #f).
+    (check-top! letrec-tops m 24 "papg"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "p" 1) (pap-ir (lt "h" 2) (u x0)))
+                                   (bind (lt "h" 2)
+                                         (fun (list (lx "a" 3) (lx "b" 4))
+                                              (apply-ir (lt "p" 1) (u (lx "b" 4))))))
+                             (use (lt "p" 1)))))
+    ;; Strict fields hold earlier floats, innermost first.
+    (check-top! letrec-tops m 25 "sfl"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "a" 2) (con-ir nil-con))
+                                   (bind (lt "a" 3) (con-ir w-con (u (lt "a" 2))))
+                                   (bind (lt "a" 4) (cons-of (lt "a" 3) (lt "ws" 1)))
+                                   (bind (lt "a" 5) (con-ir w-con (u (lt "a" 4))))
+                                   (bind (lt "ws" 1) (cons-of (lt "a" 5) (lt "ws" 1))))
+                             (use (lt "ws" 1)))))
+    ;; A strict field may hold a later group fun.
+    (check-top! letrec-tops m 26 "sfun2"
+                (fun (list x0)
+                     (rec-in (list (bind (lt "vv" 1)
+                                         (con-ir v-con (u (lt "f" 2)) (u (lt "vv" 1))))
+                                   (bind (lt "f" 2)
+                                         (fun (list (lx "z" 3))
+                                              (call (lt "f" 2) (u (lx "z" 3))))))
+                             (use (lt "vv" 1)))))))
+
+;; The lazy-floats mode: off in a new env and after begin-entry!; on
+;; and off give back the old mode. rec-value? only in the mode.
+(let* ([env (make-lower-env exprs)]
+       [x (ir:make-var (core:make-l "x" 0) core:lifted #t)]
+       [y (ir:make-var (core:make-l "y" 1) core:lifted #t)]
+       [g (ir:make-var (e-name "Exprs" "g") core:lifted #t)])
+  (check-equal! "lazy floats: off at first" #f (lazy-floats? env))
+  (check-equal! "lazy floats: no rec value when off" #f (rec-value? env x))
+  (let ([old (lazy-floats-on! env (list x))])
+    (check-equal! "lazy floats: on" #t (lazy-floats? env))
+    (check-equal! "lazy floats: a rec value" #t (rec-value? env x))
+    (check-equal! "lazy floats: not a rec value" #f (rec-value? env y))
+    (check-equal! "lazy floats: a top is no rec value" #f (rec-value? env g))
+    (let ([on (lazy-floats-off! env)])
+      (check-equal! "lazy floats: off" #f (lazy-floats? env))
+      (restore-lazy-floats! env on)
+      (check-equal! "lazy floats: restored" #t (rec-value? env x)))
+    (begin-entry! env (car (cf:vcore-binds exprs)))
+    (check-equal! "lazy floats: off after begin-entry!" #f (lazy-floats? env))
+    (restore-lazy-floats! env old)
+    (check-equal! "lazy floats: the old mode back" #f (lazy-floats? env))))
 
 (define case-tops (lowered "tests/lower/case.vcore"))
 (let* ([m "Case"]
@@ -2050,7 +2295,8 @@
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
                    "tests/lower/magic.vcore" "tests/lower/tuples.vcore"
-                   "tests/lower/sums.vcore" "tests/lower/joins.vcore"))
+                   "tests/lower/sums.vcore" "tests/lower/joins.vcore"
+                   "tests/lower/letrec.vcore"))
 
 ;; exprs.vcore: spin's local rec is a joinrec (only tail calls).
 (let ([tops (map ir->datum
@@ -2079,7 +2325,6 @@
           [known (assoc f fixture-errors)])
      (check! (string-append path ": lowers or is unsupported (" msg ")")
              (or (string=? msg "no error")
-                 (starts-with? msg "unsupported until S03.T0")
                  (starts-with? msg "unsupported in M2: ")
                  (and known (string=? msg (cdr known)))))))
  (filter (lambda (f) (string=? (path-extension f) "vcore"))
@@ -3317,8 +3562,8 @@
 ;; Kind agreement over every golden, entry by entry (lower-each's
 ;; stubs): the kind of each top of the IR is the provisional iface's
 ;; (Note [Top kinds] in (vhc backend rep)). An entry that does not
-;; lower raises S03.T06c's error or an unsupported-in-M2 one. Returns
-;; how many entries were checked.
+;; lower raises an unsupported-in-M2 error. Returns how many entries
+;; were checked.
 (define (agree-golden! path)
   (let ([v (read-ok path)])
     (length
@@ -3329,8 +3574,7 @@
           (cond
             [(string? m)
              (check! (string-append what ": unsupported (" m ")")
-                     (or (starts-with? m "unsupported until S03.T06c")
-                         (starts-with? m "unsupported in M2: ")))
+                     (starts-with? m "unsupported in M2: "))
              '()]
             [else
              (check-equal! (string-append what ": kinds agree")
