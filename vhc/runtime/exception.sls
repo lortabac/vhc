@@ -13,7 +13,7 @@
 ;;; Keep the two in step. Exports are procedures, never macros.
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
-          raise-haskell-exception)
+          raise-haskell-exception raise-div-zero)
   (import (chezscheme))
 
   ;; &haskell-exception, a serious condition with a payload:
@@ -27,4 +27,9 @@
   ;; message. Never returns.
   (define (raise-haskell-exception payload message)
     (raise (condition (make-haskell-exception payload)
-                      (make-message-condition message)))))
+                      (make-message-condition message))))
+
+  ;; Raises the divide-by-zero exception: payload divZero, message
+  ;; "divide by zero". The primops' quot and rem raise it.
+  (define (raise-div-zero)
+    (raise-haskell-exception 'divZero "divide by zero")))

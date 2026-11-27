@@ -56,6 +56,7 @@ prims, so it is the same in both variants.
 | `(haskell-exception? c)` | is `c` one? |
 | `(haskell-exception-payload c)` | its payload |
 | `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
+| `(raise-div-zero)` | `(raise-haskell-exception 'divZero "divide by zero")`. The primops' quot and rem use it |
 
 In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
 `divZero`, `overflow`, `underflow` for arithmetic, a string for a
@@ -373,6 +374,108 @@ read. For a pair it is the same with `car`/`set-car!`. A
 `(define |U:M.C%rtd| 'RTD)` can stay, for tools and the REPL.
 `rt-data.ss` checks that cp0 inlines the three ops at levels 2 and 3,
 and prints whether `force-field!` is inlined into a caller (it isn't).
+
+## (vhc runtime primops-int)
+
+`vhc/runtime/primops-int.sls` holds the integer primops (spec §8.3):
+`Int#`, `Word#`, `Char#`, `Int64#`, `Word64#` and the narrowings, 92
+in all. It imports only exception. The source is the same in both
+variants. The checker checks it (`--no-types`).
+
+### Names
+
+One exported procedure per primop. Its name is `prim:` then the occ,
+with each `#` written `^`:
+
+| Occ | Procedure |
+|---|---|
+| `+#` | `prim:+^` |
+| `/=##` | `prim:/=^^` |
+| `quotRemInt8#` | `prim:quotRemInt8^` |
+
+`#` can't be in an r6rs identifier, `^` can, and no occ has one.
+`(primop-symbol occ)` in `(vhc backend names)` makes the name and
+`decode-primop` reads it back: codegen calls them, it doesn't copy
+the rule. See Note [Primop names] there.
+
+### The contract
+
+- Each procedure takes exactly the table's arity. No `State#`
+  argument: none of these primops has one.
+- Arguments are in the representation below. They are never checked:
+  a bad one is undefined (at level 2 it usually raises a Chez error).
+- Comparisons give the fixnum `0` or `1`.
+- `quotRemInt#` and `quotRemWord#` give two values (`values`).
+
+| Type | Value |
+|---|---|
+| `Int#`, `Int64#` | an exact integer in [−2^63, 2^63) |
+| `Word#`, `Word64#` | an exact integer in [0, 2^64) |
+| `Char#` | a fixnum, the code point (but see `chr#` below) |
+
+Chez makes a value a fixnum whenever it fits. The arithmetic is
+generic `+`, `-`, `*`, then a wrap that is one `fixnum?` test on the
+fast path (Note [Wrapping]). `fx+/wraparound` is no use: it wraps at
+61 bits. The narrowings take the low 8, 16 or 32 bits, sign-extended
+for `narrowNInt#`. `Int64#` ops are aliases of the `Int#` ones, and
+`Word64#` of `Word#`.
+
+### Undefined cases
+
+GHC leaves these undefined. We pick one answer (Note [Undefined
+primops]):
+
+| Case | GHC | Ours |
+|---|---|---|
+| quot or rem by 0 | undefined; native code traps (SIGFPE) | raises `&haskell-exception`, payload `divZero`, message "divide by zero" |
+| `minBound` quot or rem −1 | undefined; `idiv` traps | wraps: quot gives `minBound`, rem gives 0 |
+| shift count < 0 or ≥ 64 | undefined; the NCG masks the count, constant folding gives 0 | 0, for L, RL and RA alike |
+| `chr#` of a bad code point | undefined | the number itself. After that the `Char#` comparisons are signed (GHC compares unsigned), and the value may not be a fixnum. Later uses are undefined |
+
+### Inlining
+
+Most bodies are small and use only Chez primitives and constants, so
+Chez inlines them into an importer. A call to a helper (even one in
+the same library) stops it, so the wrap is written out in each
+procedure. Aliases inline too. The inlined code keeps the runtime's
+build level (2 with the Makefile), so it is `#2%+` even in level 3
+code.
+
+`rt-primops.ss` checks a hot set at levels 2 and 3: `+# -# *#`,
+`andI# orI# xorI# notI#`, and the six comparisons of `Int#`, `Word#`
+and `Char#`. It prints the ones that stay calls: quot, rem and
+quotRem (they call `raise-div-zero`), `uncheckedIShiftL#`,
+`uncheckedIShiftRL#` and their 64 versions (too big). Codegen (S04)
+only needs to open-code what stays a call, if anything.
+
+### Tests
+
+- `tests/unit/rt-primops-oracle.ss` compares us with GHC. It builds
+  `tests/run/oracle/Oracle.hs` with `$(GHC) -O0 -package-env -`, all
+  output under `build/oracle` (`-outputdir`, `-tmpdir`), runs it, and
+  calls our procedure on each line's arguments. A line is
+  `OCC<TAB>args…<TAB>=<TAB>results…`; integers and chars are decimal.
+  Inputs are the edges (bounds, ±1, 0, 2^31, 2^60±1, 2^63…), pairs of
+  them for binary ops, shift counts in [0, 64). The undefined cases
+  are left out. It checks every occ is an export and every export is
+  in the output. Without GHC it prints
+  `rt-primops-oracle: skipped (no GHC: …)` and compares nothing; with
+  a GHC other than 9.14.1 it skips too, with its version. GHC's own
+  up-to-date check makes the second pass cheap.
+- `tests/unit/rt-primops.ss`: the undefined cases, canonical results,
+  quotRem values, the inlining check.
+- `tests/unit/primops-contract.ss` (not rt-, it needs the backend):
+  each export is a table primop with the table's arity and result
+  count, and the list of exports.
+
+A new primop library adds a section to `Oracle.hs`, a token kind if
+its values are not integers (in `token->value` and `value->token`),
+and its name to the `libraries` lists of the oracle and contract
+tests.
+
+Left for M3: the carry and double-word ops (`addIntC#`,
+`timesWord2#`, …), bit counts (`popCnt#`, `clz#`, `ctz#`, `pdep#`,
+`pext#`, `byteSwap#`, `bitReverse#`) and `mulIntMayOflo#`.
 
 ## Variants
 

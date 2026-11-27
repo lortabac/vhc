@@ -16,7 +16,7 @@
 (check-equal! "exports"
               (sort-symbols
                '(make-haskell-exception haskell-exception? haskell-exception-payload
-                 raise-haskell-exception))
+                 raise-haskell-exception raise-div-zero))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -79,3 +79,10 @@
   (check! "error: not haskell-exception?" (not (haskell-exception? c))))
 
 (check! "a non-condition: not haskell-exception?" (not (haskell-exception? 'x)))
+
+;;; raise-div-zero
+
+(let ([c (raised raise-div-zero)])
+  (check! "div-zero: haskell-exception?" (haskell-exception? c))
+  (check-equal! "div-zero: payload" 'divZero (haskell-exception-payload c))
+  (check-equal! "div-zero: message" "divide by zero" (condition-message c)))

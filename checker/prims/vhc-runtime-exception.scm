@@ -7,4 +7,5 @@
   (haskell-exception? (condition) -> bool)
   ;; partial: test haskell-exception? first
   (haskell-exception-payload (condition) -> any)
-  (raise-haskell-exception (a string) -> b))
+  (raise-haskell-exception (a string) -> b)
+  (raise-div-zero () -> a))

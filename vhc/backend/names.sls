@@ -1,11 +1,13 @@
 ;;; Names in generated code and where compiled files go (spec §9.1,
-;;; D78, D191 (1), D195).
+;;; D78, D191 (1), D195), and the runtime names of primops (§8.3).
 (library (vhc backend names)
   (export
     ;; Symbols
     top-symbol rtd-symbol thunk-code-symbol local-symbol
     ;; Decoders
     decode-top decode-rtd decode-thunk-code decode-local
+    ;; Primops
+    primop-symbol decode-primop
     ;; Layout
     unit-dir iface-path object-path)
   (import (chezscheme)
@@ -60,12 +62,37 @@
   (`%v1`) is a codegen temporary. No encoder writes one: a local's
   occ escapes `%`.
 
+  Primop procedures are `prim:OCC` with `#` as `^` (Note [Primop
+  names]). They have a raw `:` but no `.` and no `%`, so no decoder
+  above takes them.
+
   A new suffix is a new letter after `%` (not `r`, `t` or a digit),
   with its encoder and decoder here. A module-level helper gets a new
   suffix letter too, e.g. `U:M.%lits`.
 
   Chez writes these symbols with no bars and with `\x5B;`-style
   escapes (`u:M.\x5B;\x5D;` for `[]`). They read back the same.
+  |#
+
+  #| Note [Primop names]
+
+  A primop is a procedure of a (vhc runtime primops-…) library. Its
+  name is `prim:` then the occ, with each `#` written `^`:
+
+    +#            prim:+^
+    /=##          prim:/=^^
+    quotRemInt8#  prim:quotRemInt8^
+
+  Why not the occ itself: the runtime is read in r6rs mode. There
+  `+#` reads as `+` and then `#`, and bars around it are an error.
+  `^` is fine in an identifier, and no GHC occ has one, so the rule
+  goes both ways. The prefix makes `+^` an identifier, and keeps
+  primops apart from Chez names (none starts with `prim:`) and from
+  mangled names (above).
+
+  Occs have only ASCII letters, digits and `# = _ > < * / - +`
+  (tests/unit/names.ss checks every occ of the table). primop-symbol
+  refuses anything else.
   |#
 
   #| Note [Object layout]
@@ -294,6 +321,39 @@
         [(index-text? serial)
          (some (core:make-l (cut-text o) (index-text->number serial)))]
         [else none])))
+
+  ;;; Primops
+  ;;; See Note [Primop names].
+
+  (define primop-specials (string->list "=_><*/-+"))
+
+  ;; Is c an ASCII letter or digit, or one of primop-specials?
+  (define (primop-char? c)
+    (or (char<=? #\a c #\z) (char<=? #\A c #\Z) (char<=? #\0 c #\9)
+        (some? (memv c primop-specials))))
+
+  ;; The runtime procedure of the primop with occ occ ("+#"):
+  ;; prim:+^. Raises on an occ that is empty or has another char.
+  (define (primop-symbol occ)
+    (unless (and (> (string-length occ) 0)
+                 (for-all (lambda (c) (or (char=? c #\#) (primop-char? c)))
+                          (string->list occ)))
+      (error 'primop-symbol "not a primop occ" occ))
+    (string->symbol
+     (string-append "prim:"
+                    (list->string
+                     (map (lambda (c) (if (char=? c #\#) #\^ c)) (string->list occ))))))
+
+  ;; The occ of a primop symbol (primop-symbol), or none.
+  (define (decode-primop sym)
+    (let* ([s (symbol->string sym)]
+           [n (string-length s)])
+      (if (and (> n 5) (string=? (substring s 0 5) "prim:"))
+          (let ([cs (string->list (substring s 5 n))])
+            (if (for-all (lambda (c) (or (char=? c #\^) (primop-char? c))) cs)
+                (some (list->string (map (lambda (c) (if (char=? c #\^) #\# c)) cs)))
+                none))
+          none)))
 
   ;;; Layout
   ;;; See Note [Object layout].

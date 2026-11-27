@@ -5,6 +5,8 @@
         (vhc std)
         (vhc backend names)
         (vhc core read)
+        (vhc backend primops)
+        (prefix (ychr ground-types primops) p:)
         (only (tests core-util) term->datum vcore-files golden-dir)
         (prefix (ychr ground-types core) core:))
 
@@ -235,6 +237,47 @@
 (check-equal! "no Chez name decodes" '()
               (filter (lambda (s) (not (decodes-to-nothing? s)))
                       (environment-symbols (scheme-environment))))
+
+;;; Primops (Note [Primop names])
+
+(define (primop-text occ) (symbol->string (primop-symbol occ)))
+
+(check-equal! "primop +#" "prim:+^" (primop-text "+#"))
+(check-equal! "primop /=##" "prim:/=^^" (primop-text "/=##"))
+(check-equal! "primop quotRemInt8#" "prim:quotRemInt8^" (primop-text "quotRemInt8#"))
+(check-equal! "decode prim:+^" "+#" (decode-primop 'prim:+^))
+(check-equal! "decode prim:<=^" "<=#" (decode-primop 'prim:<=^))
+(for-each
+ (lambda (bad)
+   (check-error! (format "primop-symbol ~s" bad) (lambda () (primop-symbol bad))))
+ '("" "a^" "a.b" "a%" "a:b" "λ#" "a b"))
+(check-equal! "not primop symbols" '()
+              (filter decode-primop
+                      (map string->symbol
+                           '("prim:" "prim" "prim:a#" "prim:a.b" "prim:a%" "prim:a:b"
+                             "Prim:a" "u:M.x" "x%1" "+"))))
+
+;; Chez writes them without bars, and they read back.
+(check-equal! "primop symbols write plainly" "prim:/=^^ prim:*^ prim:-^"
+              (format "~s ~s ~s" (primop-symbol "/=##") (primop-symbol "*#")
+                      (primop-symbol "-#")))
+(check-equal! "primop symbols read in r6rs mode" '(prim:/=^^ prim:*^)
+              (let ([p (open-string-input-port "#!r6rs (prim:/=^^ prim:*^)")])
+                (read p)))
+
+(define all-occs (map p:primop-occ all-primops))
+
+(check! "primops: 700 or more" (>= (length all-occs) 700))
+(check-equal! "every occ round trips" '()
+              (filter (lambda (o)
+                        (let ([d (decode-primop (primop-symbol o))])
+                          (not (and d (string=? d o)))))
+                      all-occs))
+(check-equal! "primop symbols are not mangled names" '()
+              (filter (lambda (o) (not (decodes-to-nothing? (primop-symbol o))))
+                      all-occs))
+(check-equal! "no Chez name decodes as a primop" '()
+              (filter decode-primop (environment-symbols (scheme-environment))))
 
 ;;; Layout
 
