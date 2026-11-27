@@ -13,7 +13,8 @@
 ;;;
 ;;; f not a procedure is an error (a thunk gets its own message): a
 ;;; compiler bug, not a Haskell exception. So are arity 0 (mask 1),
-;;; mask 0, and a rest lambda off the fast path.
+;;; mask 0, a rest lambda off the fast path, and apply-fn with no
+;;; args.
 ;;;
 ;;; A PAP is a plain lambda from the table below when it captures up
 ;;; to 4 arguments and f has up to 8 parameters. Else an arity wrapper
@@ -156,8 +157,12 @@
                    (make-pap f args (- a n))))]))
         (not-a-function 'apply-fn f)))
 
-  ;; Applies f to args. For calls with 5 or more arguments.
-  (define (apply-fn f . args) (apply-list f args))
+  ;; Applies f to args. For calls with 5 or more arguments. No args
+  ;; is an error: codegen never applies to nothing.
+  (define (apply-fn f . args)
+    (if (null? args)
+        (error 'apply-fn "no arguments" f)
+        (apply-list f args)))
 
   ;;; The fixed entries
 

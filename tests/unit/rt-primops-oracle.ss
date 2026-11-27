@@ -34,7 +34,7 @@
 
 ;; The runtime name of occ: prim: then occ with # as ^. A copy of
 ;; primop-symbol in (vhc backend names): an rt- test can't import the
-;; backend. primops-contract.ss checks that the two agree.
+;; backend. If it drifts, "every export is in the output" fails.
 (define (occ->symbol occ)
   (string->symbol
    (string-append "prim:"

@@ -150,7 +150,7 @@
   ;; Raises unless name is a non-empty string. who names the caller.
   (define (check-name who name)
     (unless (and (string? name) (> (string-length name) 0))
-      (error who "not a symbol name" name)))
+      (error who "not a string, or empty" name)))
 
   ;; Has (load-shared-object #f) run yet?
   (define libc-loaded? #f)

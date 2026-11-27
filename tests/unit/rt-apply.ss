@@ -283,6 +283,8 @@
 (check! "error: arity 0"
         (error-with? (lambda () (apply1 (lambda () 0) 1))
                      "not a Haskell function"))
+(check! "error: apply-fn with no args"
+        (error-with? (lambda () (apply-fn (lambda (a) a))) "no arguments"))
 (check! "error: arity 0, apply-fn"
         (error-with? (lambda () (apply-fn (lambda () 0) 1 2 3 4 5))
                      "not a Haskell function"))

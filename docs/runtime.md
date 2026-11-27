@@ -237,7 +237,9 @@ Errors (Chez `error`, not Haskell exceptions: they are compiler bugs):
 
 - `f` not a procedure: "not a function". A thunk gets its own message;
 - arity 0 (mask 1, `(lambda () …)`), mask 0, or a rest lambda in the
-  slow path: "not a Haskell function value".
+  slow path: "not a Haskell function value";
+- `apply-fn` with no args: "no arguments". Codegen never applies to
+  nothing.
 
 The fast path of `applyN` is `procedure?`, `arity-mask`, then
 `(fxbit-set? m N)` when the mask is a fixnum. The rest is out of line.
@@ -331,9 +333,18 @@ An out-of-range tag is undefined, as in GHC.
 
 A box type (`Int`, `Char`, `Word`…: one constructor, class `box`) must
 never reach `data->tag`: its value is the number itself, so the answer
-would be wrong. Lowering must turn `dataToTag#` on a type with one
-constructor into the literal `0` after an `eval` (a contract for
-S03, not done yet).
+would be wrong. Lowering (S03, `box-con?`) turns `dataToTag#` on a
+type whose one constructor is a box into the literal `0` after an
+`eval`.
+
+- Any other one-constructor type is a record, or a fixnum when it is
+  nullary. It goes to `data->tag`, so it needs its tag table too.
+- Tags are 1-based in the interface and 0-based in
+  `register-tag-table!`: codegen subtracts 1. A forgotten −1 fails
+  loudly, since the table check wants exactly 0…n−1.
+- A constructor whose fields are all zero-width has repr `tag` in the
+  interface: it is a fixnum, like a nullary one. Codegen reads the
+  interface repr, not whether the constructor has fields.
 
 ### Write-back
 
@@ -611,7 +622,8 @@ is the same in both variants.
   variable that only feeds an address, and then nothing holds the
   bytevector. With the registry, liveness doesn't depend on codegen.
   Codegen may keep the bytevector too (an `unpackCString#` fast path
-  later), and may compute the address once at module load.
+  in M3; M2 reads the bytes through the address), and may compute the
+  address once at module load.
 - The cost: literals are never freed, and live reload adds them
   again. The registry is a top-level mutable: M12 needs a lock.
 - A write into a literal changes it silently (GHC would segfault:

@@ -235,17 +235,8 @@
               (filter (lambda (o) (not (memp (lambda (e) (string=? e o)) expected)))
                       first-names))
 
-;;; The name rule of rt-primops-oracle.ss is primop-symbol
+;;; The oracle's name rule
 
-;; The oracle test's copy of the rule.
-(define (occ->symbol occ)
-  (string->symbol
-   (string-append "prim:"
-                  (list->string
-                   (map (lambda (c) (if (char=? c #\#) #\^ c)) (string->list occ))))))
-
-(check-equal! "the oracle's rule is primop-symbol" '()
-              (filter (lambda (op)
-                        (not (eq? (occ->symbol (p:primop-occ op))
-                                  (primop-symbol (p:primop-occ op)))))
-                      all-primops))
+;; rt-primops-oracle.ss has its own copy of primop-symbol's rule (an
+;; rt- test can't load the backend). No check here: if the copy
+;; drifts, its "every export is in the output" check fails.
