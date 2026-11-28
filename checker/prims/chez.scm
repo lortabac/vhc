@@ -112,6 +112,7 @@
   (denominator (number) -> number)             ; > 0; 1 for an integer
   (bitwise-xor (number *) -> number)           ; exact integers; for hash functions
   (bitwise-and (number *) -> number)           ; exact integers; for hash functions
+  (integer-length (number) -> number)          ; exact integers
   (number->string (number) -> string
                   (number number) -> string)
   (string->number (string) -> (opt number)     ; #f when not a number
@@ -178,6 +179,8 @@
   ;; Bytevectors (Core string literals)
   (bytevector-length (bytevector) -> number)
   (bytevector-u8-ref (bytevector number) -> number)
+  (make-bytevector (number number) -> bytevector)
+  (bytevector-u64-native-set! (bytevector number number) -> void)
   (u8-list->bytevector ((list number)) -> bytevector)
   (bytevector->u8-list (bytevector) -> (list number))
   (string->utf8 (string) -> bytevector)
@@ -319,6 +322,16 @@
   (library-exports ((list symbol)) -> (list symbol))
   (library-list () -> (list (list symbol)))
 
+  ;; Compiling generated code (vhc-backend's driver). compile-to-port
+  ;; only writes an object; it runs nothing. The forms are a top-level
+  ;; program; the port is a fasl object file.
+  (compile-to-port ((list datum) binary_port) -> void)
+  (optimize-level : (parameter number))
+  (generate-inspector-information : (parameter bool))
+  (generate-procedure-source-information : (parameter bool))
+  (pretty-print (datum) -> void
+                (datum textual_port) -> void)
+
   ;; r6rs:X versions (D132), for an X above. R6RS arg counts; the
   ;; parameters are plain procedures.
   (r6rs:= (number number number *) -> bool)
@@ -363,7 +376,8 @@
 ;;   contents.
 ;; call/cc call-with-current-continuation call/1cc dynamic-wind
 ;;   r6rs:dynamic-wind: not in the subset.
-;; eval r6rs:eval interpret compile: code as data.
+;; eval r6rs:eval interpret compile: code as data (compile-to-port is
+;;   in, above).
 ;; with-exception-handler raise-continuable: not in the subset (guard).
 ;; letrec*: a form, not in the subset (use internal defines).
 ;; get-line get-char lookahead-char read-char peek-char get-string-all

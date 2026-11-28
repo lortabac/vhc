@@ -1,0 +1,18 @@
+# Codegen fixtures
+
+Hand-written Core for tests/unit/codegen.ss. Each file reads, lints
+and lowers clean, and its IR lints clean. The test compiles the
+module's code (vhc backend codegen) at levels 3 and 2, loads the .so
+in the test process and calls its tops; then it does the same through
+bin/vhc-backend compile.
+
+Each NAME.vcore is built from src/NAME.ss by `make
+gen-vcore-fixtures` (tools/vcore-build.ss), as in tests/lower. Edit
+the .ss, not the .vcore, then run the target.
+tests/unit/vcore-build.ss builds every source again and compares.
+
+- funs.vcore: functions only, no thunks or data (S04.T01): Int#
+  primops, a recursive fun with a literal case, over-application
+  (apply1, apply2), a pap top, a top with a State# dummy and a call
+  that passes it (0), a local fun with known_calls that drops its
+  State# param, a str atom, a string top, a double literal.

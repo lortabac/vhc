@@ -233,12 +233,13 @@ CHECK_FLAGS ?=
 # added to CHECK_TYPED here (tests/unit/self-typing.ss fails if a .sls
 # is in neither list). vhc/runtime is checked with --no-types: lifted
 # Haskell values are untyped there. vhc/runtime/prims.sls (Chez
-# internals) and vhc/runtime/exception.sls (define-condition-type) are
-# trusted libraries: the checker drops them, like vhc/std.sls in the
-# typed run. CHECK_FLAGS goes to the typed run only: the runtime run
-# already has --no-types.
+# internals), vhc/runtime/exception.sls (define-condition-type) and the
+# umbrella vhc/runtime.sls (re-exports) are trusted libraries: the
+# checker drops them, like vhc/std.sls in the typed run. CHECK_FLAGS
+# goes to the typed run only: the runtime run already has --no-types.
 CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls
-CHECK_RUNTIME := $(sort $(shell find vhc/runtime -name '.*' -prune -o -name '*.sls' -print 2>/dev/null))
+CHECK_RUNTIME := $(sort $(shell find vhc/runtime -name '.*' -prune -o -name '*.sls' -print 2>/dev/null)) \
+                 $(wildcard vhc/runtime.sls)
 
 check: build
 	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(CHECK_FLAGS) \

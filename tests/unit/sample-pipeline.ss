@@ -9,10 +9,6 @@
 
 (define inputs-dir "tests/sample/inputs")
 
-(define (ends-with? str suffix)
-  (let ([n (string-length str)] [m (string-length suffix)])
-    (and (>= n m) (string=? (substring str (- n m) n) suffix))))
-
 (define (input path) (string-append inputs-dir "/" path))
 
 ;; Sorted inputs/*.mini, with the directory.

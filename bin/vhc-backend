@@ -1,7 +1,8 @@
 #!/usr/bin/env -S scheme --script
 ;;; vhc-backend compile [OPTION...] FILE... | vhc-backend iface FILE.vbi:
-;;; compiles .vcore files and prints .vbi files. compile --dump-ir
-;;; also prints the IR. The work is in (vhc backend main).
+;;; compiles .vcore files to .so and .vbi files, and prints .vbi
+;;; files. compile --dump-ir also prints the IR, --dump-scheme the
+;;; Scheme code. The work is in (vhc backend main).
 ;;;
 ;;; This is only a launcher, like bin/vhc-check (see there for why it
 ;;; breaks some STYLE rules, and why it needs make build).

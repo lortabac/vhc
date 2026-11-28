@@ -1,6 +1,10 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
-;;; and lints each externals fixture and writes its provisional .vbi,
-;;; iface prints it, --dump-ir prints the IR, and bad usage exits 2.
+;;; and lints each externals fixture, makes its code and writes its .so
+;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
+;;; bad usage exits 2. Codegen does functions only for now (S04.T01):
+;;; a module with a thunk or a con gives "not yet" (exit 2), and its
+;;; .vbi is built in this process for the iface checks.
+;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
         (only (vhc core read) read-core-file)
@@ -31,6 +35,15 @@
 
 (define (pass-file m) (string-append pass "/" m ".vcore"))
 
+;; A fixture that compiles all the way: functions only.
+(define funs "tests/codegen/funs.vcore")
+
+;; The stderr of a codegen "not yet" for file, raised by function who,
+;; for the form what ("thunk top (S04.T02)").
+(define (not-yet-error file who what)
+  (string-append "vhc-backend: " file ": internal error: Exception in " who
+                 ": not yet: " what "\n"))
+
 ;; A nested --out that doesn't exist yet.
 (define out (string-append work "/out/a/b"))
 
@@ -55,7 +68,8 @@
        (check-equal! (string-append f ": status") status st)
        (check-equal! (string-append f ": no stdout") "" o)
        (check-equal! (string-append f ": stderr") err e))))
- (list (list "decls" 0 "")
+ (list (list "decls" 2 (not-yet-error (pass-file "decls") "eval->datum"
+                                       "eval that forces (S04.T02)"))
        (list "exprs" 1 (unsupported-diag "exprs" 12))
        (list "externals-types" 0 "")
        (list "foreign" 1 (unsupported-diag "foreign" 9))
@@ -72,9 +86,9 @@
                                          ": internal error: Exception in lower-var-app:"
                                          " worker with no constructor"))))
 
-;; The .vbi path comes from the header, not from the file name. A
-;; file with a diag or an internal error gets none.
-(check-equal! "the .vbi files" '("Decls.vbi" "Ext.vbi")
+;; The .so and .vbi paths come from the header, not from the file
+;; name. A file with a diag or an internal error gets none.
+(check-equal! "the compiled files" '("Ext.so" "Ext.vbi")
               (list-sort string<? (directory-list (string-append out "/main"))))
 
 (define (vbi mname) (string-append out "/main/" mname ".vbi"))
@@ -86,12 +100,18 @@
 
 (define (file-hash path) (fnv1a-64 (read-file->bytevector path)))
 
-;; The .vbi that compile would write for the fixture f, built in this
-;; process: compile can't lower f.
-(define (iface-of f)
-  (let-values ([(v diags) (read-core-file (pass-file f))])
-    (unless v (error 'iface-of "does not read" f))
-    (vcore->iface v (file-hash (pass-file f)))))
+;; The .vbi that compile would write for the file path, built in this
+;; process: compile can't lower it or make its code.
+(define (iface-of-path path)
+  (let-values ([(v diags) (read-core-file path)])
+    (unless v (error 'iface-of-path "does not read" path))
+    (vcore->iface v (file-hash path))))
+
+(define (iface-of f) (iface-of-path (pass-file f)))
+
+;; Writes the .vbi of the file path to (vbi mname), as compile would.
+(define (write-vbi! path mname)
+  (write-iface! (vbi mname) (iface-of-path path)))
 
 ;; The binder lines of the iface text of the fixture f, read.
 (define (iface-binder-lines f)
@@ -140,7 +160,9 @@
 
 ;; Tycons: family and axiom are left out, cons in tag order. The one
 ;; binder is the selector insert. Coll is unary, so lowering makes it
-;; fun (d) d: still fun 1, as here.
+;; fun (d) d: still fun 1, as here. Decls has thunks: its .vbi is
+;; built here.
+(write-vbi! (pass-file "decls") "Decls")
 (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi "Decls")))])
   (let* ([lines (read-lines o)]
          [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
@@ -330,10 +352,14 @@
       (string-append "(nonrec (id " (main-name ":Main" "main") " " int-ty " lifted #f) "
                      (stat-var "p2") ")")))))
 
+;; Stat has static cons: codegen can't do them yet, so its .vbi is
+;; built here.
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " out " " stat-path))])
-  (check-equal! "Stat: status" 0 status)
-  (check-equal! "Stat: no stderr" "" e))
+  (check-equal! "Stat: status" 2 status)
+  (check-equal! "Stat: not yet"
+                (not-yet-error stat-path "top->datum" "con top (S04.T03)") e))
+(write-vbi! stat-path "Stat")
 
 (define i-hash-con '(e "ghc-internal" "GHC.Internal.Types" "I#"))
 (define p-con '(e "main" "Stat" "P"))
@@ -387,22 +413,28 @@
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
 
-;; Every file is lowered and linted. The two FFI files get a diag and
-;; no .vbi; the run goes on.
+;; Every file is lowered and linted. The two FFI files get a diag; the
+;; others all get as far as codegen, which can't do their thunks and
+;; cons yet: a "not yet" each (no IR lint problem). The run goes on.
 (let-values ([(status o e)
               (vhc-backend (apply string-append "compile --out " work "/golden"
                                   (map (lambda (f) (string-append " " f)) golden-files)))])
-  (check-equal! "golden: status 1" 1 status)
-  (check-equal! "golden: the FFI diags" (string-append ffi-diag ffi-use-diag) e)
-  (check-equal! "golden: one .vbi each, but FFI and FFIUse" (- (length golden-files) 2)
-                (length (directory-list (string-append work "/golden/main"))))
-  (check! "golden: no FFI.vbi"
-          (not (file-exists? (string-append work "/golden/main/FFI.vbi")))))
+  (let ([lines (map (lambda (l) (string-append l "\n")) (split-lines e))])
+    (check-equal! "golden: status 2" 2 status)
+    (check! "golden: the FFI diags"
+            (and (member ffi-diag lines) (member ffi-use-diag lines) #t))
+    (check-equal! "golden: the rest are codegen's not yet" '()
+                  (filter (lambda (l)
+                            (not (or (string=? l ffi-diag) (string=? l ffi-use-diag)
+                                     (contains? l ": not yet: "))))
+                          lines))
+    (check! "golden: no FFI.vbi"
+            (not (file-exists? (string-append work "/golden/main/FFI.vbi"))))))
 
+;; The binder lines of the .vbi of golden module mname, built here.
 (define (golden-binders mname)
-  (let-values ([(status o e)
-                (vhc-backend (string-append "iface " work "/golden/main/" mname ".vbi"))])
-    (filter (lambda (x) (eq? (car x) 'binder)) (read-lines o))))
+  (write-vbi! (golden-file mname) mname)
+  (binder-lines mname))
 
 ;; :Main.main is left out, the user's main is there.
 (check-equal! "golden Main binders"
@@ -445,10 +477,10 @@
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " work "/mixed"
                                           " tests/core/sexp/fail/version.vcore "
-                                          (pass-file "decls")))])
+                                          funs))])
   (check-equal! "mixed: status 1" 1 status)
   (check! "mixed: good file written"
-          (file-exists? (string-append work "/mixed/main/Decls.vbi"))))
+          (file-exists? (string-append work "/mixed/main/Funs.vbi"))))
 
 ;; A construct M2 does not lower: exit 1, the diag at its entry's line,
 ;; no .vbi.
@@ -467,26 +499,25 @@
 ;; The same, then a good file: exit 1, the good file written.
 (let ([dir (string-append work "/ffi-good")])
   (let-values ([(status o e)
-                (vhc-backend (compile-args "--out" dir (golden-file "FFI")
-                                           (golden-file "Hello")))])
-    (check-equal! "FFI, Hello: status 1" 1 status)
-    (check-equal! "FFI, Hello: the diag" ffi-diag e)
-    (check-equal! "FFI, Hello: only Hello.vbi" '("Hello.vbi")
-                  (directory-list (string-append dir "/main")))))
+                (vhc-backend (compile-args "--out" dir (golden-file "FFI") funs))])
+    (check-equal! "FFI, Funs: status 1" 1 status)
+    (check-equal! "FFI, Funs: the diag" ffi-diag e)
+    (check-equal! "FFI, Funs: only Funs" '("Funs.so" "Funs.vbi")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))))
 
 ;; --out is . by default.
 (let-values ([(status o e)
               (run-capture (string-append "cd " work " && timeout 120 " (scheme-bin)
                                           " --script ../../bin/vhc-backend compile ../../"
-                                          (pass-file "decls")))])
+                                          funs))])
   (check-equal! "default --out: status 0" 0 status)
-  (check! "default --out: in ." (file-exists? (string-append work "/main/Decls.vbi"))))
+  (check! "default --out: in ." (file-exists? (string-append work "/main/Funs.vbi"))))
 
 ;; --iface-dir and --level are accepted.
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " work "/opts --iface-dir " out
                                           " --iface-dir " work " --level 2 "
-                                          (pass-file "decls")))])
+                                          funs))])
   (check-equal! "options: status 0" 0 status)
   (check-equal! "options: no stderr" "" e))
 
@@ -515,8 +546,6 @@
 (check-exit-2! "--out empty" (compile-args "--out ''" exprs) "--out needs a DIR")
 (check-exit-2! "--iface-dir empty" (compile-args "--iface-dir ''" exprs)
                "--iface-dir needs a DIR")
-(check-exit-2! "--dump-scheme" (compile-args "--dump-scheme" exprs)
-               "--dump-scheme: not yet")
 (check-exit-2! "missing file" "compile build/no-such-file.vcore"
                "build/no-such-file.vcore: no such file or directory")
 (check-exit-2! "directory" "compile tests/core/sexp" "tests/core/sexp: is a directory")
@@ -550,14 +579,14 @@
 (let* ([dir (string-append work "/utf8")]
        [bad "tests/unit/data/bad-utf8.txt"])
   (let-values ([(status o e)
-                (vhc-backend (compile-args "--out" dir decls bad
+                (vhc-backend (compile-args "--out" dir funs bad
                                            (pass-file "externals-types")))])
     (check-equal! "bad UTF-8: status 2" 2 status)
     (check-equal! "bad UTF-8: no stdout" "" o)
     (check-equal! "bad UTF-8: message"
                   (string-append "vhc-backend: " bad ": not valid UTF-8\n") e)
     (check! "bad UTF-8: the file before it is done"
-            (file-exists? (string-append dir "/main/Decls.vbi")))
+            (file-exists? (string-append dir "/main/Funs.vbi")))
     (check! "bad UTF-8: the file after it is not"
             (not (file-exists? (string-append dir "/main/Ext.vbi"))))))
 
@@ -601,27 +630,27 @@
 
 (define ext (pass-file "externals-types"))
 
-(let-values ([(status lines e) (timings-run (string-append decls " " ext))])
+(define (phase-rows prefix)
+  (map (lambda (p) (append prefix (list p)))
+       '("read" "lower" "codegen" "chez" "iface" "driver")))
+
+(let-values ([(status lines e) (timings-run (string-append funs " " ext))])
   (check-equal! "--timings: status 0" 0 status)
   (check-equal! "--timings: no stderr" "" e)
-  (check-equal! "--timings: 4 lines per module (2 modules), then 4 totals" 12
+  (check-equal! "--timings: 6 lines per module (2 modules), then 6 totals" 18
                 (length lines))
   (check-equal! "--timings: module lines"
-                '(("timing" "main" "Decls" "read") ("timing" "main" "Decls" "lower")
-                  ("timing" "main" "Decls" "iface") ("timing" "main" "Decls" "driver")
-                  ("timing" "main" "Ext" "read") ("timing" "main" "Ext" "lower")
-                  ("timing" "main" "Ext" "iface") ("timing" "main" "Ext" "driver"))
-                (map (lambda (l) (list-head l 4)) (list-head lines 8)))
-  (check-equal! "--timings: total lines"
-                '(("timing-total" "read") ("timing-total" "lower")
-                  ("timing-total" "iface") ("timing-total" "driver"))
-                (map (lambda (l) (list-head l 2)) (list-tail lines 8)))
+                (append (phase-rows '("timing" "main" "Funs"))
+                        (phase-rows '("timing" "main" "Ext")))
+                (map (lambda (l) (list-head l 4)) (list-head lines 12)))
+  (check-equal! "--timings: total lines" (phase-rows '("timing-total"))
+                (map (lambda (l) (list-head l 2)) (list-tail lines 12)))
   (check-ms-fields! "--timings: MS has 3 decimals" lines))
 
 ;; The same module twice: lines for each, totals once.
-(let-values ([(status lines e) (timings-run (string-append decls " " decls))])
+(let-values ([(status lines e) (timings-run (string-append funs " " funs))])
   (check-equal! "--timings twice: status 0" 0 status)
-  (check-equal! "--timings twice: 4 + 4 + 4 lines" 12 (length lines)))
+  (check-equal! "--timings twice: 6 + 6 + 6 lines" 18 (length lines)))
 
 ;; A file with a diag (status 1): no module lines, the totals are there.
 (let-values ([(status lines e)
@@ -650,13 +679,6 @@
 
 (define tail-file "tests/lower/tail.vcore")
 
-;; Each laid-out datum of text, read.
-(define (read-datums text)
-  (let ([p (open-string-input-port text)])
-    (let loop ([acc '()])
-      (let ([x (read p)])
-        (if (eof-object? x) (reverse acc) (loop (cons x acc)))))))
-
 ;; Each line break of the layout, with its indent, back to one space
 ;; (Note [Pretty layout] in (vhc core pretty)).
 (define (undo-pretty text)
@@ -675,16 +697,18 @@
     (call-with-string-output-port (lambda (p) (print-ir-module p (lower-vcore v))))))
 
 ;; The module line, then the tops (Tail has no strings). The IR is
-;; laid out, so some tops take more than one line. The .vbi is still
-;; written.
+;; laid out, so some tops take more than one line. Tail has forces,
+;; which codegen can't do yet: exit 2, but the IR is printed.
 (let ([dir (string-append work "/dump")])
   (let-values ([(status o e)
                 (vhc-backend (compile-args "--out" dir "--dump-ir" tail-file))])
     (let ([xs (read-datums o)]
           [n-tops (length (filter (lambda (l) (starts-with? l "(top "))
                                   (split-lines tail-ir)))])
-      (check-equal! "--dump-ir: status 0" 0 status)
-      (check-equal! "--dump-ir: no stderr" "" e)
+      (check-equal! "--dump-ir: status 2" 2 status)
+      (check-equal! "--dump-ir: codegen's not yet"
+                    (not-yet-error tail-file "eval->datum" "eval that forces (S04.T02)")
+                    e)
       (check-equal! "--dump-ir: module line" '(module "main" "Tail" 1) (car xs))
       (check-equal! "--dump-ir: the tops" n-tops (length (cdr xs)))
       (check! "--dump-ir: all tops" (for-all (lambda (x) (eq? (car x) 'top)) (cdr xs)))
@@ -699,14 +723,13 @@
       (check! "--dump-ir: some top is laid out on more lines"
               (> (length (split-lines o)) (length xs)))
       (check-equal! "--dump-ir: the IR text, laid out" tail-ir (undo-pretty o))
-      (check! "--dump-ir: .vbi written"
-              (file-exists? (string-append dir "/main/Tail.vbi"))))))
+      (check! "--dump-ir: no .vbi" (not (file-exists? (string-append dir "/main")))))))
 
 ;; Two files: two modules, in order.
 (let-values ([(status o e)
               (vhc-backend (compile-args "--out" (string-append work "/dump2") "--dump-ir"
                                          tail-file decls))])
-  (check-equal! "--dump-ir, two files: status 0" 0 status)
+  (check-equal! "--dump-ir, two files: status 2 (not yet)" 2 status)
   (check-equal! "--dump-ir, two files: module lines"
                 '((module "main" "Tail" 1) (module "main" "Decls" 1))
                 (filter (lambda (x) (eq? (car x) 'module)) (read-datums o))))
@@ -721,30 +744,31 @@
 ;; With --timings, the dump comes before the module's timing lines.
 (let-values ([(status o e)
               (vhc-backend (compile-args "--out" (string-append work "/dump4")
-                                         "--timings --dump-ir" decls))])
+                                         "--timings --dump-ir" funs))])
   (let ([lines (split-lines o)])
     (check-equal! "--timings --dump-ir: status 0" 0 status)
-    (check-equal! "--timings --dump-ir: module line first" "(module \"main\" \"Decls\" 1)"
+    (check-equal! "--timings --dump-ir: module line first" "(module \"main\" \"Funs\" 1)"
                   (car lines))
-    (check-equal! "--timings --dump-ir: 8 timing lines last" 8
+    (check-equal! "--timings --dump-ir: 12 timing lines last" 12
                   (length (filter (lambda (l) (starts-with? l "timing")) lines)))
     (check! "--timings --dump-ir: timing lines after the IR"
             (for-all (lambda (l) (starts-with? l "timing"))
-                     (list-tail lines (- (length lines) 8))))))
+                     (list-tail lines (- (length lines) 12))))))
 
 ;;; Internal errors in a file
 
-;; Hello.vcore with each "Hello" in its first n lines (0: all) made
-;; "He/llo", written to work.
-(define (renamed-hello n)
-  (let ([path (string-append work "/He-llo-" (number->string n) ".vcore")]
-        [lines (split-lines (slurp (golden-file "Hello")))])
+;; The file at src (module m) with each "m" in its first n lines (0:
+;; all) made "m/x", written to work.
+(define (renamed src m n)
+  (let ([path (string-append work "/" m "-x-" (number->string n) ".vcore")]
+        [lines (split-lines (slurp src))])
     (call-with-output-file path
       (lambda (p)
         (let loop ([ls lines] [i 1])
           (unless (null? ls)
             (display (if (or (= n 0) (<= i n))
-                         (replace (car ls) "\"Hello\"" "\"He/llo\"")
+                         (replace (car ls) (string-append "\"" m "\"")
+                                  (string-append "\"" m "/x\""))
                          (car ls))
                      p)
             (newline p)
@@ -753,7 +777,7 @@
 
 ;; Only the header renamed: the tops are of another module, a lint
 ;; problem. Exit 2, no .vbi. With --dump-ir the IR comes first.
-(let ([path (renamed-hello 2)]
+(let ([path (renamed (golden-file "Hello") "Hello" 2)]
       [dir (string-append work "/lint")])
   (let-values ([(status o e) (vhc-backend (compile-args "--out" dir "--dump-ir" path))])
     (check-equal! "lint problem: status 2" 2 status)
@@ -762,23 +786,23 @@
                                            ": internal error: IR lint:"
                                            " (e \"main\" \"Hello\" \"greeting\"):"
                                            " top of another module: ")))
-    (check-equal! "lint problem: the IR is printed" '(module "main" "He/llo" 1)
+    (check-equal! "lint problem: the IR is printed" '(module "main" "Hello/x" 1)
                   (car (read-datums o)))
     (check! "lint problem: no .vbi" (not (file-exists? dir)))))
 
-;; Renamed everywhere: it lints, but "He/llo" is no file name, so
-;; writing the .vbi raises. That names the file, leaves no dir, and
-;; the next file is still compiled.
-(let ([path (renamed-hello 0)]
-      [dir (string-append work "/iface-error")])
+;; Renamed everywhere: it lints and has code, but "Funs/x" is no file
+;; name, so writing the .so raises. That names the file, leaves no
+;; dir, and the next file is still compiled.
+(let ([path (renamed funs "Funs" 0)]
+      [dir (string-append work "/path-error")])
   (let-values ([(status o e) (vhc-backend (compile-args "--out" dir path))])
-    (check-equal! "iface error: status 2" 2 status)
-    (check! "iface error: message"
-            (starts-with? e (string-append "vhc-backend: " path
-                                           ": internal error: Exception in iface-path:")))
-    (check! "iface error: no dir" (not (file-exists? dir))))
+    (check-equal! "path error: status 2" 2 status)
+    (check! "path error: message"
+            (starts-with? e (string-append "vhc-backend: " path ": internal error:"
+                                           " Exception in object-path:")))
+    (check! "path error: no dir" (not (file-exists? dir))))
   (let-values ([(status o e)
-                (vhc-backend (compile-args "--out" dir path (golden-file "Case")))])
-    (check-equal! "iface error, Case: status 2" 2 status)
-    (check-equal! "iface error, Case: Case written" '("Case.vbi")
-                  (directory-list (string-append dir "/main")))))
+                (vhc-backend (compile-args "--out" dir path ext))])
+    (check-equal! "path error, Ext: status 2" 2 status)
+    (check-equal! "path error, Ext: Ext written" '("Ext.so" "Ext.vbi")
+                  (list-sort string<? (directory-list (string-append dir "/main"))))))

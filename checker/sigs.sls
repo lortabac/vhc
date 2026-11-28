@@ -175,7 +175,9 @@
 
   ;; Is lib (ychr runtime), (ychr generated X), (vhc runtime prims) or
   ;; (vhc runtime exception)? The other (ychr ...) libraries can't be
-  ;; imported by checked code (D132).
+  ;; imported by checked code (D132). The umbrella (vhc runtime) is
+  ;; not here: it has no table. Only generated code imports it; in
+  ;; checked code its names have no type.
   (define (importable-trusted? lib)
     ;; equal? is fine on a library name: a short list of symbols.
     (or (equal? lib '(ychr runtime))

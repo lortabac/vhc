@@ -1,8 +1,30 @@
 # The runtime
 
 The runtime is the `(vhc runtime …)` libraries under `vhc/runtime/`.
-Generated code imports them. The checker runs `--no-types` on them
+Generated code imports them, through the umbrella `(vhc runtime)`.
+The checker runs `--no-types` on them
 (spec §2.3, Scope).
+
+## (vhc runtime): the umbrella
+
+`vhc/runtime.sls` is the one library generated code imports: each
+module starts with `(import (vhc runtime))` (spec §9.1). It
+re-exports exception, thunk, apply, data, ffi and every primops-
+library. Not prims (Chez internals, for the runtime only) and not
+version. R6RS has no "export all", so its export list is written
+out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
+of the parts, and that every runtime file but prims and version is a
+part. A new runtime export or library goes in there too.
+
+It is a trusted library for the checker, like prims and exception:
+never checked (a checked library can't re-export), and with no
+signature table: in checked code its names have no type
+(`docs/checker.md`). Runtime libraries must not import it: that is an
+import cycle.
+
+To read `library-exports` of a runtime library, load it first
+(`(environment '(vhc runtime ffi))`): it raises on a library that is
+not loaded.
 
 ## (vhc runtime prims)
 

@@ -105,11 +105,11 @@
      . "bad_or_arg")
     ("this expression has type number, but opt(string) was expected: the result of the or has type string"
      . "bad_or_arg")
-    ("this expression has type number, but unquote takes a datum, symbol, number, string, char or bool"
+    ("this expression has type number, but unquote takes a datum, symbol, number, string, char, bool or bytevector"
      . "bad_unquote")
-    ("this expression has type list(number), but unquote-splicing takes a list of datum, symbol, number, string, char or bool"
+    ("this expression has type list(number), but unquote-splicing takes a list of datum, symbol, number, string, char, bool or bytevector"
      . "bad_unquote")
-    ("this expression has type number, but unquote after a dot takes a datum, symbol, number, string, char or bool, or a list of one of them"
+    ("this expression has type number, but unquote after a dot takes a datum, symbol, number, string, char, bool or bytevector, or a list of one of them"
      . "bad_unquote")
     ("f has several signatures, and this use does not say which: number → number"
      . "bad_value_of")

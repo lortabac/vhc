@@ -162,10 +162,10 @@
 
 ;;; Quotes and quasiquote
 
-;; A bad_unquote diag at pos for type ty: form, then the six types.
-(define unquote-six "datum, symbol, number, string, char or bool")
+;; A bad_unquote diag at pos for type ty: form, then the seven types.
+(define unquote-seven "datum, symbol, number, string, char, bool or bytevector")
 (define (unquote-text pos ty form)
-  (format "~a: this expression has type ~a, but ~a ~a" pos ty form unquote-six))
+  (format "~a: this expression has type ~a, but ~a ~a" pos ty form unquote-seven))
 
 (check-equal! "quote types"
               '("a : list(symbol)" "b : list(pair(symbol, number))"
@@ -218,6 +218,8 @@ expected")
 
 (check-equal! "unquote: a symbol" '("f : symbol → datum")
               (types-of "(define (f x) (symbol->string x) `(a ,x))" '(f)))
+(check-equal! "unquote: a bytevector" '("f : bytevector → datum")
+              (types-of "(define (f bv) (bytevector-length bv) `(quote ,bv))" '(f)))
 (check-equal! "unquote: a list"
               (list (unquote-text "2:18" "list(number)" "unquote takes a"))
               (diags-of "(define (f) `(a ,(list 1 2)))"))
@@ -269,15 +271,15 @@ expected")
                         '(f)))
 (check-equal! "after a dot: a list of lists"
               '("2:20: this expression has type list(list(number)), but unquote after a \
-dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+dot takes a datum, symbol, number, string, char, bool or bytevector, or a list of one of them")
               (diags-of "(define (f) `(a . ,(list (list 1))))"))
 (check-equal! "after a dot: bound to a list of lists later"
               '("2:32: this expression has type list(list(α)), but unquote after a \
-dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+dot takes a datum, symbol, number, string, char, bool or bytevector, or a list of one of them")
               (diags-of "(define (f xs) (let ([d `(a . ,xs)]) (+ 1 (car (car xs))) d))"))
 (check-equal! "after a dot: an opt"
               '("2:22: this expression has type opt(list(symbol)), but unquote after a \
-dot takes a datum, symbol, number, string, char or bool, or a list of one of them")
+dot takes a datum, symbol, number, string, char, bool or bytevector, or a list of one of them")
               (diags-of "(define (f k) `(a . ,(memq k '(a b))))"))
 
 ;; Source order with a test on the same variable.
@@ -1787,7 +1789,7 @@ opt): it has number → number | number number → number")
                    "u : () → datum" "d : () → void" "fcell : box(number number → number)"
                    "sf : () → void" "w : () → number" "i : α → α")
                   ("this expression has type opt(number), but unquote takes a datum, \
-symbol, number, string, char or bool"))
+symbol, number, string, char, bool or bytevector"))
                 expected)
   (check-equal! "four kinds: reversed" expected (texts (reverse defs)))
   (check-equal! "four kinds: the deciders first" expected

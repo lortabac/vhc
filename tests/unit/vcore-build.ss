@@ -14,10 +14,6 @@
 (define (slurp-bytes path)
   (call-with-port (open-file-input-port path) get-bytevector-all))
 
-(define (ends-with? s suffix)
-  (let ([n (string-length s)] [m (string-length suffix)])
-    (and (>= n m) (string=? (substring s (- n m) n) suffix))))
-
 ;; The names of the files in dir that end with ext, ext dropped, sorted.
 (define (names-in dir ext)
   (list-sort string<?

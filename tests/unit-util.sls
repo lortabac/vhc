@@ -1,6 +1,7 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
-  (export slurp slurp-or-empty read-all contains? starts-with? split-lines split-tabs
+  (export slurp slurp-or-empty read-all read-datums contains? starts-with? ends-with?
+          split-lines split-tabs
           tagged join-with ir-schema-path
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env)
   (import (chezscheme))
@@ -28,6 +29,18 @@
             (if (eof-object? d) (reverse acc) (loop (cons d acc))))))))
 
   ;; Does str have sub in it?
+  ;; Each datum of text, read with Chez's read.
+  (define (read-datums text)
+    (let ([p (open-string-input-port text)])
+      (let loop ([acc '()])
+        (let ([x (read p)])
+          (if (eof-object? x) (reverse acc) (loop (cons x acc)))))))
+
+  ;; Does str end with suffix?
+  (define (ends-with? str suffix)
+    (let ([n (string-length str)] [m (string-length suffix)])
+      (and (>= n m) (string=? (substring str (- n m) n) suffix))))
+
   (define (contains? str sub)
     (let ([n (string-length str)] [m (string-length sub)])
       (let loop ([i 0])

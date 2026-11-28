@@ -2,7 +2,7 @@
 (library (tests checker pass quote)
   (export sym nil symbols alist dotted improper numbers strings nested
           gen-ref tagged splice-free splice-syms tail gen-call rest-lambda to-datum
-          empty)
+          empty quote-bytes)
   (import (chezscheme) (vhc std))
 
   ;; Quotes, by shape.
@@ -43,4 +43,7 @@
     `,x)
 
   ;; The empty datum.
-  (define empty `()))
+  (define empty `())
+
+  ;; A bytevector unquoted: a quoted constant.
+  (define (quote-bytes n) `(quote ,(make-bytevector n 0))))
