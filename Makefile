@@ -119,7 +119,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export gen-primops
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -368,6 +368,22 @@ boot-export: plugin boot-source
 gen-primops:
 	$(TIMEOUT) $(GEN_TIMEOUT) $(SCHEME) --program tools/gen-primops.ss \
 	  '$(PRIMOPS_TXT)' vhc/backend/primop-table.sls
+
+# Writes each tests/DIR/NAME.vcore from tests/DIR/src/NAME.ss
+# (tools/vcore-build.ss), for every DIR with a src/. Not in ci:
+# tests/unit/vcore-build.ss builds them again and compares. Goes on
+# after a bad source; fails at the end.
+VCORE_SRC := $(sort $(wildcard tests/*/src/*.ss))
+gen-vcore-fixtures: build
+	@st=0; \
+	for f in $(VCORE_SRC); do \
+	  d=$$(dirname "$$(dirname "$$f")"); \
+	  n=$$(basename "$$f" .ss); \
+	  echo "vcore-build $$f"; \
+	  $(TIMEOUT) $(GEN_TIMEOUT) $(CHEZ) --program tools/vcore-build.ss \
+	    "$$f" "$$d/$$n.vcore" || st=1; \
+	done; \
+	exit $$st
 
 clean:
 	rm -rf build

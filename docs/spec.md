@@ -2486,7 +2486,11 @@ that does not appear here is a plugin error, never silently dropped
   `out/<Fixture>/` below it) and is `$(BOOT_DIR)/core` for the
   boot packages, one dir per unit string: `core/<unitString>/` (D173;
   `BOOT_DIR` is absolute, by default `build/boot` in the checkout).
-  Nothing exported is committed. `hs-boot` files produce no Core and
+  Nothing exported is committed.
+  The tests/lower fixtures are hand-written and committed; each is
+  built from a Scheme source by `tools/vcore-build.ss` (`make
+  gen-vcore-fixtures`), which checks that it is canonical and lints
+  clean. `hs-boot` files produce no Core and
   no file. With
   `keep-going`, a module the plugin rejects gets `<Module.Name>.error`
   (the message) instead of a `.vcore` (D174).
