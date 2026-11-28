@@ -16,7 +16,8 @@
 % zero-width variable, so arities agree with the iface's (rep-width).
 % A sum is its slots, the tag (a word) first (Note [Unboxed sums] in
 % (vhc backend lower)). A slot not used by the value holds a dummy: 0
-% of the slot's rep, or void for a lifted or unlifted slot.
+% of the slot's rep, or for a lifted or unlifted slot a var of the
+% slot's rep bound by eval c = (atom void) (D214).
 % This is a lint rule, not a type. The reps of a foreign op are a
 % signature, not variables: zero and tuple stay there. Codegen erases
 % State# and splits the result.
@@ -28,8 +29,10 @@
 % one a plain value (S02's primop contract). let-values binds the
 % non-zero binders, or takes one value and drops it. So codegen
 % always erases the zero atoms of values and the zero binders of
-% let-values. A lifted let-values binder is not evaluated: tuple
-% parts may be thunks.
+% let-values. void in values is always a zero leaf: a pointer sum
+% dummy is a cast of void (Note [Reps after flattening]). So the
+% atom's rep says what to erase, also in a fun body. A lifted
+% let-values binder is not evaluated: tuple parts may be thunks.
 %
 % Note [Var records at uses]
 % A use carries the var record of its binding (name, rep, evaluated),

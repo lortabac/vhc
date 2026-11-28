@@ -374,7 +374,20 @@
   (check-equal! "ir lint: values in an eval rhs" outside
                 (in-fun (ir:make-eval yv vals vd)))
   (check-equal! "ir lint: values in a let-values rhs" '()
+                (in-fun (ir:make-let-values (list (lvar "s" 3 core:zero #t) b) vals vd)))
+  ;; IR-R5: a values void fits only a zero binder (D214).
+  (check-equal! "ir lint: values void in a lifted binder" '("values rep")
                 (in-fun (ir:make-let-values (list a b) vals vd)))
+  (check-equal! "ir lint: values void in an unlifted binder" '("values rep")
+                (in-fun (ir:make-let-values (list (lvar "s" 3 core:unlifted #t) b)
+                                            vals vd)))
+  ;; A pointer sum dummy: void cast to the slot's rep.
+  (check-equal! "ir lint: values of a cast void in a lifted binder" '()
+                (let ([c (lvar "dummy" 4 core:lifted #t)])
+                  (in-fun (ir:make-let-values
+                           (list a b)
+                           (ir:make-eval c vd (ir:make-values (list (u c) (u ev))))
+                           vd))))
   (check-equal! "ir lint: let-values count" '("let-values count")
                 (in-fun (ir:make-let-values (list a) vals vd)))
   (check-equal! "ir lint: let-values count in an alt" '("let-values count")

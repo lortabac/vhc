@@ -2547,6 +2547,8 @@
 (define (case-ir a alts) (list 'case a alts))
 ;; eval c = (atom a) in body: a cast.
 (define (cast-in c a body) (eval-in c (list 'atom a) body))
+;; A pointer slot's dummy: void cast to the slot's rep (D214).
+(define (dummy-in c body) (cast-in c 'void body))
 
 ;; sums.vcore: construction (tag, casts, dummies), cases on the tag,
 ;; sum params, args, lets and REPARGs.
@@ -2557,9 +2559,12 @@
        [x0 (lx "x" 0)]
        [ul (lambda (occ n) (var-l occ n 'unlifted #t))]
        [i0 (lambda (r) (box-int r '(lit (num int 0))))]
-       [s1 (lambda (n) (list (wv "s" n) (lx "s" (+ n 1)) (ul "s" (+ n 2))))])
-  (check! 0 "mk1a" (fun1 x0 (vals (wlit 1) (u x0) 'void)))
-  (check! 1 "mk1b" (fun1 (ul "b" 0) (vals (wlit 2) 'void (u (ul "b" 0)))))
+       [s1 (lambda (n) (list (wv "s" n) (lx "s" (+ n 1)) (ul "s" (+ n 2))))]
+       [ud (lambda (n) (ul "dummy" n))]
+       [ld (lambda (n) (lt "dummy" n))])
+  (check! 0 "mk1a" (fun1 x0 (dummy-in (ud 1) (vals (wlit 1) (u x0) (u (ud 1))))))
+  (check! 1 "mk1b"
+          (fun1 (ul "b" 0) (dummy-in (ld 1) (vals (wlit 2) (u (ld 1)) (u (ul "b" 0))))))
   ;; No default: the first alt becomes it.
   (check! 2 "cs1"
           (fun (s1 4)
@@ -2622,7 +2627,8 @@
                           (list (default-alt '(atom (lit (num double 0))))
                                 (tag-alt 2 (use d6)))))))
   (check! 12 "pass" (fun (s1 1) (apply call (tt "cs1") (map u (s1 1)))))
-  (check! 13 "arg" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  (check! 13 "arg"
+          (fun1 x0 (dummy-in (ud 1) (call (tt "cs1") (wlit 1) (u x0) (u (ud 1))))))
   ;; A sum from an apply: a let-values, the lifted slot lazy.
   (check! 14 "call"
           (fun (list (lx "g" 0) (lx "x" 1))
@@ -2638,16 +2644,19 @@
                (case-ir (u (wv "s" 3))
                         (list (default-alt (apply call (tt "cs1") (map u (s1 3))))
                               (tag-alt 2 (i0 (lt "r" 6)))))))
-  (check! 16 "lets" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  (check! 16 "lets"
+          (fun1 x0 (dummy-in (ud 2) (call (tt "cs1") (wlit 1) (u x0) (u (ud 2))))))
   (check-equal! "Sums: bare"
                 (list 'top (top m "bare" #f)
-                      (thunk (let-in (lt "f" 1)
+                      (thunk (let-in (lt "f" 2)
                                      (fun1 (lx "eta" 0)
-                                           (vals (wlit 1) (u (lx "eta" 0)) 'void))
-                                     (use (lt "f" 1)))))
+                                           (dummy-in (ud 1)
+                                                     (vals (wlit 1) (u (lx "eta" 0))
+                                                           (u (ud 1)))))
+                                     (use (lt "f" 2)))))
                 (list-ref sums-tops 17))
-  ;; A zero field has no slot; its binder is void.
-  (check! 18 "mk5" (fun1 x0 (vals (wlit 1) 'void)))
+  ;; A zero field has no slot; the lifted slot gets a dummy.
+  (check! 18 "mk5" (fun1 x0 (dummy-in (ld 1) (vals (wlit 1) (u (ld 1))))))
   (check! 19 "cs5"
           (fun (list (lx "f" 0) (wv "s" 5) (lx "s" 6))
                (case-ir (u (wv "s" 5))
@@ -2673,10 +2682,14 @@
                         (apply apply-ir (lt "h" 5) (map u (s1 2))))))
   ;; A sum in a sum: the inner sum's slots are in the outer's.
   (check! 23 "nest"
-          (fun1 x0 (vals (wlit 1) (u x0) 'void (wlit 1) '(lit (num double 0)))))
+          (fun1 x0 (dummy-in (ud 1) (vals (wlit 1) (u x0) (u (ud 1)) (wlit 1)
+                                          '(lit (num double 0))))))
   (check! 24 "nestd"
           (fun1 (var-l "d" 0 'double #t)
-                (vals (wlit 2) 'void 'void (wlit 0) (u (var-l "d" 0 'double #t)))))
+                (dummy-in (ld 1)
+                          (dummy-in (ud 2)
+                                    (vals (wlit 2) (u (ld 1)) (u (ud 2)) (wlit 0)
+                                          (u (var-l "d" 0 'double #t)))))))
   ;; The inner case is on the inner tag, the outer's fourth slot.
   (let ([inner (case-ir (u (wv "s" 10))
                         (list (default-alt (tail-force (lx "s" 8) (lt "y" 12)))
@@ -2692,7 +2705,9 @@
           (fun1 (ix "x" 0)
                 (cast-in (wv "cast" 3) (u (ix "x" 0))
                          (cast-in (ix "y" 4) (u (wv "cast" 3)) (use (ix "y" 4))))))
-  (check! 27 "tup" (fun1 x0 (vals '(lit (num int 3)) (wlit 1) (u x0) 'void)))
+  (check! 27 "tup"
+          (fun1 x0 (dummy-in (ud 1)
+                             (vals '(lit (num int 3)) (wlit 1) (u x0) (u (ud 1))))))
   ;; Default and two acons: the default stays first.
   (check! 28 "three"
           (fun (list (wv "s" 4) (wv "s" 5))
@@ -3082,17 +3097,19 @@
   ;; The wrapper: a let-values of the case that builds the sum, then
   ;; the con. The lifted slot is not forced, though the field is strict.
   (let* ([build (case-ir (u (lt "conrep" 5))
-                         (list (maybe-alt "Nothing" '() (vals (wlit 1) 'void))
+                         (list (maybe-alt "Nothing" '()
+                                          (dummy-in (lt "dummy" 8)
+                                                    (vals (wlit 1) (u (lt "dummy" 8)))))
                                (maybe-alt "Just" (list (lx "unbx" 6))
                                           (vals (wlit 2) (u (lx "unbx" 6))))))]
-         [con (let-in (lt "r" 10)
+         [con (let-in (lt "r" 11)
                       (con-ir (top-e "Decls" "MaybeU")
-                              (u (wv "unbx" 8)) (u (lx "unbx" 9)))
-                      (use (lt "r" 10)))])
+                              (u (wv "unbx" 9)) (u (lx "unbx" 10)))
+                      (use (lt "r" 11)))])
     (check-equal! "Decls: $WMaybeU"
                   (list 'top (top "Decls" "$WMaybeU" #t)
                         (fun1 (lx "conrep" 4)
-                              (lv (list (wv "unbx" 8) (lx "unbx" 9))
+                              (lv (list (wv "unbx" 9) (lx "unbx" 10))
                                   (eval-in (lt "conrep" 5) (use (lx "conrep" 4)) build)
                                   con)))
                   (lookup-occ "$WMaybeU" decls)))

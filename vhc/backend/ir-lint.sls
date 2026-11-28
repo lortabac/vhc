@@ -70,7 +70,10 @@
     or unlifted param (ir.chr Note [void]). Not checked: an eval of an
     atom (ir.chr Note [eval of an atom]), apply args.
   - IR-R5 "values rep": a values atom in a let-values rhs tail has its
-    binder's rep (void as in IR-R4).
+    binder's rep. void fits only a zero binder: a pointer sum dummy is
+    a cast of void (Note [Unboxed sums] in (vhc backend lower), D214).
+    Not checked: a values in a fun body (no result reps). Its void is
+    a zero leaf all the same.
   - IR-R6 "alt binder rep": an acon binder has its field leaf's rep.
 
   Evaluated flags (§7.3 known-evaluated, D123):
@@ -556,6 +559,13 @@
       [(ir:lit _) (rep=? (atom-rep a) rep)]
       [(ir:str _) (rep=? (atom-rep a) rep)]))
 
+  ;; IR-R5: the values atom a fits a binder of rep rep. As fits?, but
+  ;; void only for a zero rep.
+  (define (value-fits? a rep)
+    (match a
+      [(ir:void) (core:zero? rep)]
+      [else (fits? a rep)]))
+
   ;; IR-R4 on the atoms as against the reps of their params, an opt each
   ;; (none: not known). The counts are equal.
   (define (arg-reps! w reps as)
@@ -944,7 +954,7 @@
          [(il:in_lv reps)
           (if (= (length reps) (length as))
               (for-each (lambda (rep a)
-                          (unless (fits? a rep) (bad-atom! w "values rep" a)))
+                          (unless (value-fits? a rep) (bad-atom! w "values rep" a)))
                         reps as)
               (bad-expr! w "let-values count" e))])
        (atoms! w as)]

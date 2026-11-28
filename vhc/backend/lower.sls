@@ -458,7 +458,11 @@
     void. With no default the first alt becomes it (mkDefaultLitAlt).
   Differences from GHC:
   - The tag is a word literal (GHC: an Int# literal in a word slot).
-  - A dummy of a pointer slot is void (GHC: absentSumFieldError).
+  - A dummy of a pointer slot is void cast to the slot's rep: eval
+    c = (atom void) in …, c evaluated (GHC: absentSumFieldError).
+    So void in values is always a zero leaf, and codegen can drop
+    it by its rep, also in a fun body where no binder reps are
+    known (D214).
   - A cast is an eval of an atom, no cast primop: in Scheme every
     Int, Word and Addr width is an exact integer, so it is the
     identity. Casts at construction stay, so an atom's rep is its
@@ -1967,8 +1971,9 @@
   ;; (GHC's mkUbxSum). atoms: the field's atoms, of rep frep. The tag
   ;; (num word tag) comes first, then per slot the field leaf that
   ;; sum-layout puts there, cast to the slot's rep, or a dummy. A zero
-  ;; leaf has no slot. The casts wrap what k returns. The lists are a
-  ;; few slots long, so list-ref in the loop is fine.
+  ;; leaf has no slot. The casts and pointer dummies wrap what k
+  ;; returns. The lists are a few slots long, so list-ref in the loop
+  ;; is fine.
   (define (sum-atoms env tag rep frep atoms k)
     (let* ([reps (cdr (flat-reps rep))]
            [leaves (filter (lambda (p) (not (core:zero? (fst p))))
@@ -1982,7 +1987,7 @@
               (if j
                   (let ([p (list-ref leaves j)])
                     (cast-atom env "cast" (snd p) (fst p) (car reps) next))
-                  (next (dummy-atom (car reps)))))))))
+                  (dummy-atom env (car reps) next)))))))
 
   ;; The slots of the leaf reps reps, none zero (x says whose).
   (define (leaf-slots reps x)
@@ -2005,13 +2010,18 @@
         (let ([c (fresh! env occ to (not (core:lifted? to)))])
           (ir:make-eval c (ir:make-atom a) (k (ir:make-use c))))))
 
-  ;; The dummy of an unused slot of rep s: 0 of a word, word64, float
-  ;; or double slot, void for a pointer slot (GHC: absentSumFieldError).
-  (define (dummy-atom s)
-    (let ([zero (lambda () (ir:make-lit (core:make-num s 0)))])
+  ;; The dummy of an unused slot of rep s, given to k: 0 of a word,
+  ;; word64, float or double slot. For a pointer slot, void cast to s:
+  ;; eval c = (atom void) in k c, c evaluated (GHC:
+  ;; absentSumFieldError). So void in values is always a zero leaf.
+  (define (dummy-atom env s k)
+    (let ([zero (lambda () (k (ir:make-lit (core:make-num s 0))))]
+          [ptr (lambda ()
+                 (let ([c (fresh! env "dummy" s #t)])
+                   (ir:make-eval c (ir:make-atom ir:void) (k (ir:make-use c)))))])
       (match s
-        [(core:lifted) ir:void]
-        [(core:unlifted) ir:void]
+        [(core:lifted) (ptr)]
+        [(core:unlifted) (ptr)]
         [(core:word) (zero)]
         [(core:word64) (zero)]
         [(core:float) (zero)]
