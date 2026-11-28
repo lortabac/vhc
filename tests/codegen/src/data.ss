@@ -1,6 +1,6 @@
 ;;; The source of tests/codegen/data.vcore: make gen-vcore-fixtures
 ;;; builds it with tools/vcore-build.ss. Edit this, not the .vcore.
-;;; Data, no static con tops: tests/unit/codegen.ss compiles it with
+;;; Data and static con tops: tests/unit/codegen.ss compiles it with
 ;;; datalib.vcore, loads both and calls the tops.
 
 (define (prim-name occ) `(e "ghc-internal" "GHC.Internal.Prim" ,occ))
@@ -30,6 +30,7 @@
 (define (boxed n) `(app (var ,(types-name "I#")) ,(int n)))
 (define (top-id occ ty) `(id ,(me occ) ,ty lifted #f))
 (define (fun occ ty params body) `(nonrec ,(top-id occ ty) (lam ,params ,body)))
+(define (top-bind occ ty rhs) `(nonrec ,(top-id occ ty) ,rhs))
 
 ;; A con of a data decl of the module: its fields are (type rep
 ;; strict?), all lifted Int here but Zed's.
@@ -61,7 +62,8 @@
 (define (from k n) (map (lambda (i) (+ k i)) (iota n)))
 
 `((vhc-core 2)
-  (header "main" "Data" (flags 1 () ()) ((dep "main" "DataLib")) () #t)
+  (header "main" "Data" (flags 1 () ())
+          ((dep "main" "DataLib") (dep "main" "Probe")) () #t)
   ;; data Color = Red | Green | Blue: an enum
   ,(data "Color" (list (con "Red" 1 (own "Color") '()) (con "Green" 2 (own "Color") '())
                        (con "Blue" 3 (own "Color") '())))
@@ -101,6 +103,8 @@
       (tcon ,(types-name "List") (tv (l "a" 0))))
     lifted worker)
   (extid ,(lib "P") ,(arrs int-box int-box p-t) lifted worker)
+  ;; A fun of a module that is never loaded: the test defines it.
+  (extid (e "main" "Probe" "tick") ,(arrs state-t int-t int-t) lifted vanilla)
   (extdecl
     (prim
       (e "ghc-internal" "GHC.Internal.Prim" "CONSTRAINT")
@@ -876,4 +880,67 @@
   ,(tag-fun "tagT64" (own "T64"))
   ,(tag-fun "tagList" list-t)
   ,(tag-fun "tagBool" bool-t)
-  ,(tag-fun "tagP" p-t))
+  ,(tag-fun "tagP" p-t)
+
+  ;; Static con tops, built at load (Note [Static cons]).
+  ;; pf = P2 one two: both fields name later con tops, so 0 and patches
+  ,(top-bind "pf" (own "P2") `(app (var ,(me "P2")) ,(top "one") ,(top "two")))
+  ;; sm = M1 two: a strict field, so two is built first
+  ,(top-bind "sm" (own "Mix") `(app (var ,(me "M1")) ,(top "two")))
+  ;; rec { xs = one : xs }: a self-cycle; one comes later, so set-car!
+  ;; and set-cdr! at load
+  (rec (def ,(top-id "xs" list-t) ,(cons-of (top "one") (top "xs"))))
+  ;; two = I# 2#; one = I# 1#: box cons, the fixnums
+  ,(top-bind "two" int-box (boxed 2))
+  ,(top-bind "one" int-box (boxed 1))
+  ;; takeXs = \n -> sumTake n xs: the static cycle consumed
+  ,(fun "takeXs" (arr int-t int-t) (list (int-id "n" 0))
+        `(app ,(top "sumTake") ,(loc "n" 0) ,(top "xs")))
+
+  ;; A long lazy list, for the constant-memory test. Each element
+  ;; calls Probe.tick, which the test defines.
+  ;; from = \i n -> case n of w { 0# -> []; DEFAULT -> I# (tick
+  ;;   realWorld# i) : from (i +# 1#) (n -# 1#) }
+  ,(fun "from" (arrs int-t int-t list-t) (list (int-id "i" 0) (int-id "n" 1))
+        (case-of (loc "n" 1) (int-id "w" 2) list-t
+                 `((alt default ()
+                     ,(cons-of `(app (var ,(types-name "I#"))
+                                     (app (var (e "main" "Probe" "tick"))
+                                          ,(prim "realWorld#") ,(loc "i" 0)))
+                               `(app ,(top "from")
+                                     (app ,(prim "+#") ,(loc "i" 0) ,(int 1))
+                                     (app ,(prim "-#") ,(loc "n" 1) ,(int 1)))))
+                   (alt (alit (num int 0)) () ,nil-of))))
+  ;; go = \acc xs -> case xs of ys { [] -> acc; y : r -> case y of y1
+  ;;   { I# k -> go (acc +# k) r } }: a strict sum, a tail call
+  ,(let* ([y-alt (alt (types-name "I#") (list (int-id "k" 6))
+                      `(app ,(top "go") (app ,(prim "+#") ,(loc "acc" 0) ,(loc "k" 6))
+                            ,(loc "r" 4)))]
+          [cons-alt (alt (types-name ":") (list (box-id "y" 3) (id "r" 4 list-t 'lifted))
+                         (case-of (loc "y" 3) (box-id "y1" 5) int-t (list y-alt)))])
+     (fun "go" (arrs int-t list-t int-t)
+          (list (int-id "acc" 0) (id "xs" 1 list-t 'lifted))
+          (case-of (loc "xs" 1) (id "ys" 2 list-t 'lifted) int-t
+                   `(,(alt (types-name "[]") '() (loc "acc" 0)) ,cons-alt))))
+  ;; sumFrom = \n -> go 0# (from 0# n): the list lives in no variable
+  ,(fun "sumFrom" (arr int-t int-t) (list (int-id "n" 0))
+        `(app ,(top "go") ,(int 0) (app ,(top "from") ,(int 0) ,(loc "n" 0))))
+  ;; keep = \n -> let xs = from 0# n in case go 0# xs of r { DEFAULT ->
+  ;;   go r xs }: xs keeps the head while the first go runs (the
+  ;;   negative control)
+  ,(fun "keep" (arr int-t int-t) (list (int-id "n" 0))
+        `(let (nonrec ,(id "xs" 1 list-t 'lifted)
+                      (app ,(top "from") ,(int 0) ,(loc "n" 0)))
+           ,(case-of `(app ,(top "go") ,(int 0) ,(loc "xs" 1)) (int-id "r" 2) int-t
+                     `((alt default () (app ,(top "go") ,(loc "r" 2) ,(loc "xs" 1)))))))
+  ;; viaThunk = \n -> let xs = from 0# n in let t = I# (go n xs) in
+  ;;   case t of v { I# r -> r }: xs is slot 2 of the thunk t, so only
+  ;;   the slot clear lets go of the head while go runs
+  ,(fun "viaThunk" (arr int-t int-t) (list (int-id "n" 0))
+        `(let (nonrec ,(id "xs" 1 list-t 'lifted)
+                      (app ,(top "from") ,(int 0) ,(loc "n" 0)))
+           (let (nonrec ,(box-id "t" 2)
+                        (app (var ,(types-name "I#"))
+                             (app ,(top "go") ,(loc "n" 0) ,(loc "xs" 1))))
+             ,(case-of (loc "t" 2) (box-id "v" 3) int-t
+                       `(,(alt (types-name "I#") (list (int-id "r" 4)) (loc "r" 4))))))))

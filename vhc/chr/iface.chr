@@ -93,10 +93,13 @@
 %
 % Note [Static refs]
 % refs lists the other modules the object refers to (D99). static is
-% #t when static data of the object (a top-level con or pap, built at
-% load) refers to that module. This includes the module that defines
-% the constructor of a static con: its record type is needed to build
-% the value, and a placeholder can't help there.
+% #t when static data of the object reads a top of that module at
+% load: a field of a top-level con names it (D213). The module that
+% defines a con's type is not a static ref: the code quotes its record
+% type. A top-level pap is not one either: it reads its args only when
+% called. The names of cons (in con and acon) are refs that are not
+% static: the defining module must be loaded, so its tag table is
+% registered.
 % The loader orders modules by the static refs only: hs-boot edges are
 % recorded nowhere. A cycle of static refs is "cycle with static data"
 % in M2. A ref that is not static is resolved when the code runs: it

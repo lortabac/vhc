@@ -414,7 +414,7 @@ check):
   ((record-constructor (%rtd UID NAME 2)) a b)          ; allocation
   (let ([%r (record-rtd v)])                            ; case dispatch
     (cond [(eq? %r (%rtd UID NAME 2)) …] …))
-  ((record-mutator (%rtd UID NAME 2) i) r v)            ; letrec patch
+  ((record-mutator (%rtd UID NAME 2) i) r v)            ; letrec or load patch
   (let ([x ((record-accessor (%rtd UID NAME 2) i) r)])  ; field read
     …
     (if (thunk? x)                                      ; its forcing eval

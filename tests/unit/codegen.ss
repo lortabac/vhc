@@ -1,8 +1,9 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
-;;; S04.T01, T02, T03a): forms of hand-built IR compared as datums,
-;;; slot clearing, then tests/codegen/funs.vcore, thunks.vcore and
+;;; S04.T01 to T03b): forms of hand-built IR compared as datums, slot
+;;; clearing, then tests/codegen/funs.vcore, thunks.vcore and
 ;;; data.vcore (with datalib.vcore) compiled at levels 3 and 2, loaded
-;;; in this process and called, then the same through bin/vhc-backend.
+;;; in this process and called, a lazy list in constant memory, then
+;;; the same through bin/vhc-backend.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc core read)
         (only (vhc core text) diag->line)
@@ -524,8 +525,6 @@
 ;; The text of the error of a module with one top f = fun [x] body.
 (define (not-yet-body body) (not-yet-of (list (top "f" (fun (list x) body)))))
 
-(check-equal! "not yet: con top" "not yet: con top (S04.T03b)"
-              (not-yet-of (list (top "c" (ir:make-con (top-name "C") '())))))
 (check-equal! "not yet: values" "not yet: values (S04.T04)"
               (not-yet-body (ir:make-values (list (use x)))))
 (check-equal! "not yet: join" "not yet: join (S04.T04)"
@@ -832,6 +831,53 @@
                                   (ir:make-bind h (fun (list k) (atom (use v)))))
                             (atom (use v))))))
 
+;;; Static cons (Note [Static cons])
+
+;; The forms after the type defines, for a module with the own types
+;; and the tops.
+(define (static-forms tops)
+  (list-tail (data-forms tops) (length (data-forms '()))))
+
+(define (con-top occ name as) (top occ (ir:make-con name as)))
+(define (top-use occ) (use (top-var occ)))
+(define some-rtd (rtd some-con 1))
+
+(check-equal! "static: other tops first, then cons along strict fields, then patches"
+              `((define main:M.f (lambda (x%0) x%0))
+                (define main:M.q ((record-constructor ,some-rtd) 0))
+                (define main:M.p ((record-constructor ,pt) main:M.q 0))
+                (define main:M.r 0)
+                ((record-mutator ,some-rtd 0) main:M.q main:M.r)
+                ((record-mutator ,pt 1) main:M.p main:M.r))
+              (static-forms
+               (list (con-top "p" (top-name "MkPt") (list (top-use "q") (top-use "r")))
+                     (top "f" (fun (list x) (atom (use x))))
+                     (con-top "q" (top-name "Some") (list (top-use "r")))
+                     (con-top "r" (top-name "Red") '()))))
+(check-equal! "static: xs = one : xs, a self-cycle"
+              '((define main:M.xs (cons 0 0))
+                (define main:M.one 1)
+                (set-car! main:M.xs main:M.one)
+                (set-cdr! main:M.xs main:M.xs))
+              (static-forms
+               (list (con-top "xs" (types-name ":") (list (top-use "one") (top-use "xs")))
+                     (con-top "one" (top-name "MkBox") (list (int 1))))))
+(check-equal! "static: a pap reads a later con when called, no patch"
+              `((define main:M.g (lambda (x%0 n%2) x%0))
+                (define main:M.pg (lambda (%v1) (main:M.g main:M.c %v1)))
+                (define main:M.c ((record-constructor ,some-rtd) main:M.pg)))
+              (static-forms
+               (list (top "g" (fun (list x n2) (atom (use x))))
+                     (top "pg" (ir:make-pap (top-var "g") (list (top-use "c"))))
+                     (con-top "c" (top-name "Some") (list (top-use "pg"))))))
+(check-equal! "static: a strict cycle is an internal error"
+              "static cycle through strict fields"
+              (error-text
+               (lambda ()
+                 (static-forms
+                  (list (con-top "a" (top-name "MkPt") (list (top-use "b") (int 0)))
+                        (con-top "b" (top-name "MkPt") (list (top-use "a") (int 0))))))))
+
 ;;; funs.vcore, compiled and loaded here
 
 (define funs-path "tests/codegen/funs.vcore")
@@ -1078,8 +1124,9 @@
      (check! (string-append path ": loads at level 2") #t)))
  '("tests/lower/anf.vcore" "tests/lower/box.vcore" "tests/lower/calls.vcore"
    "tests/lower/case.vcore" "tests/lower/cons.vcore" "tests/lower/decls.vcore"
-   "tests/lower/erasure.vcore" "tests/lower/magic.vcore" "tests/lower/reps.vcore"
-   "tests/lower/tail.vcore" "tests/core/sexp/pass/decls.vcore"
+   "tests/lower/erasure.vcore" "tests/lower/gadt.vcore" "tests/lower/list.vcore"
+   "tests/lower/magic.vcore" "tests/lower/reps.vcore" "tests/lower/statics.vcore"
+   "tests/lower/strings.vcore" "tests/lower/tail.vcore" "tests/core/sexp/pass/decls.vcore"
    "tests/codegen/thunks.vcore" "tests/codegen/datalib.vcore" "tests/codegen/data.vcore"))
 
 ;;; thunks.vcore, compiled and loaded here
@@ -1232,7 +1279,15 @@
   (let* ([xs (list (thunk-of 8))]
          [v ((f "headForce") xs)])
     (check-equal! (t "write-back: headForce") 8 v)
-    (check-equal! (t "write-back: the car is the value") 8 (car xs))))
+    (check-equal! (t "write-back: the car is the value") 8 (car xs)))
+  ;; Static cons, built at load.
+  (check! (t "static: the cdr of xs is xs") (eq? (cdr (f "xs")) (f "xs")))
+  (check-equal! (t "static: the car of xs, patched") 1 (car (f "xs")))
+  (check-equal! (t "static: takeXs 5") 5 ((f "takeXs") 5))
+  (check-equal! (t "static: pf's fields, patched") '(1 2)
+                (list (field-of 'main:Data.P2%rtd 0 (f "pf"))
+                      (field-of 'main:Data.P2%rtd 1 (f "pf"))))
+  (check-equal! (t "static: sm's strict field") 2 ((f "mix") (f "sm"))))
 
 (let ([lib3 (string-append work "/DataLib-3.so")]
       [lib2 (string-append work "/DataLib-2.so")]
@@ -1246,6 +1301,74 @@
   (compile-forms! lib-forms lib2 2)
   (compile-forms! forms so2 2)
   (check-data! "data, level 2" lib2 so2))
+
+;;; A long lazy list in constant memory (plan §2.9)
+
+;; The live heap: the bytes after a full collection.
+(define (live-bytes)
+  (collect (collect-maximum-generation))
+  (bytes-allocated))
+
+;; How often Probe.tick looks at the live heap, in elements.
+(define tick-every 25000)
+
+;; Calls (main:Data.occ n). Each element of the list calls Probe.tick,
+;; which it defines anew: it looks at the live heap every tick-every
+;; elements. Gives two values: the result, and the growth (the largest
+;; live heap seen, minus the one before the call).
+(define (heap-run! occ n)
+  (let ([count 0]
+        [peak 0])
+    (define-top-level-value 'main:Probe.tick
+      (lambda (s i)
+        (set! count (+ count 1))
+        (when (= 0 (remainder count tick-every))
+          (set! peak (max peak (live-bytes))))
+        i))
+    (let* ([base (live-bytes)]
+           [r ((data-value occ) n)])
+      (values r (- peak base)))))
+
+;; The growth of (main:Data.occ n), after a check of its result.
+(define (growth! occ n expected)
+  (let-values ([(r g) (heap-run! occ n)])
+    (check-equal! (string-append "memory: " occ " " (number->string n)) expected r)
+    g))
+
+;; 0 + 1 + … + (n - 1).
+(define (total n) (quotient (* n (- n 1)) 2))
+
+;; Ten times more elements, from small to big. sumFrom sums a list
+;; that no variable holds (tail calls), viaThunk one that only slot 2
+;; of a thunk holds while it runs (slot clearing): their growth must
+;; not depend on n. The negative controls show the test can catch a
+;; leak: keep holds the head, and viaThunk with no slot clear (the
+;; thunk2-s2-set! forms taken out) keeps it in the slot. Their growth
+;; is more than 5 times larger at big; the others grow by less than a
+;; tenth of keep's growth.
+(let* ([small 50000]
+       [big 500000]
+       [noclear-so (string-append work "/Data-noclear.so")]
+       [run (lambda (occ expected)
+              (let ([g-small (growth! occ small (expected small))]
+                    [g-big (growth! occ big (expected big))])
+                (cons g-small g-big)))]
+       [delta (lambda (g) (- (cdr g) (car g)))])
+  (load (string-append work "/Data-3.so"))
+  (let* ([sum (run "sumFrom" total)]
+         [via (run "viaThunk" (lambda (n) (+ n (total n))))]
+         [keep (run "keep" (lambda (n) (* 2 (total n))))])
+    (compile-forms! (drop-forms 'thunk2-s2-set! (lowered-forms data-path)) noclear-so 3)
+    (load noclear-so)
+    (let ([noclear (run "viaThunk" (lambda (n) (+ n (total n))))])
+      (check! "memory: keep's growth is linear (the negative control)"
+              (> (cdr keep) (* 5 (car keep))))
+      (check! "memory: viaThunk with no slot clear grows too (the negative control)"
+              (> (cdr noclear) (* 5 (max (car noclear) 1))))
+      (check! "memory: sumFrom runs in constant memory"
+              (< (delta sum) (quotient (delta keep) 10)))
+      (check! "memory: viaThunk runs in constant memory"
+              (< (delta via) (quotient (delta keep) 10))))))
 
 ;;; Through bin/vhc-backend
 

@@ -30,11 +30,13 @@
   2. one (define U:M.%sK …) per strings entry K, in table order, used
      or not: the address of the literal (ir.chr Note [Strings]);
   3. [S04.T05: one define per foreign call site, suffix f];
-  4. the tops, in module order. Each top first gets the code
-     procedures of its thunks, in K order (Note [Thunks]), then its
-     own define: a fun is (define U:M.x (lambda …)), a pap is a
-     lambda too, a CAF is a thunk, a string top is an alias of its
-     U:M.%sK. [S04.T03b: static cons.]
+  4. the tops that are not cons, in module order. Each top first
+     gets the code procedures of its thunks, in K order (Note
+     [Thunks]), then its own define: a fun is (define U:M.x (lambda
+     …)), a pap is a lambda too, a CAF is a thunk, a string top is an
+     alias of its U:M.%sK. None of them reads a top at load;
+  5. the con tops, in build order (Note [Static cons]);
+  6. their patches.
 
   vhc-backend compiles the forms as one program (compile-to-port), so
   each define is a Chez top-level variable. A reference to another
@@ -206,6 +208,32 @@
   newtypes, List and box types get none (D205).
   |#
 
+  #| Note [Static cons]
+
+  A con top is built at load, so it reads its atoms then. Funs, paps,
+  CAFs and string tops are defined before it (Note [Module forms]),
+  literals and str atoms are constants, and an imported top is read
+  as is: that module must be loaded first (S05 orders the loads). So
+  only an atom that names another own con top needs care.
+
+  The con tops go in module order, but depth first along strict
+  fields: a con top whose stored strict field names a con top comes
+  after it. A strict field never gets a placeholder. IR-N5 rules out
+  a cycle of strict fields; codegen raises an internal error on one.
+  So a field that names a con top not built yet (itself or a later
+  one) must be lazy. It gets 0, and a patch after all the con
+  defines:
+
+    (define one 1)                  ; xs = one : xs
+    (define xs (cons one 0))
+    (set-cdr! xs xs)
+
+  The patch is the record mutator, set-car! or set-cdr!, as in a
+  local group (Note [Recursive groups]). No Haskell code runs at load,
+  so no one reads the 0. A pap needs no patch: it is a lambda that
+  reads its args when called (§7.3).
+  |#
+
   #| Note [Write-back]
 
   A lazy field is written back when its binder is forced (§8.2, D212
@@ -255,9 +283,11 @@
 
   ;; A con, for codegen (Note [Data]). name: its e name. repr: the
   ;; iface's. slots: per flattened leaf, its field index, none for a
-  ;; zero leaf. nfields: how many fields are stored. tag: 0-based.
+  ;; zero leaf. stricts: per leaf, #t if it is a strict field's only
+  ;; atom; tuple and sum leaves are lazy (IR-N5). nfields: how many
+  ;; fields are stored. tag: 0-based.
   (define-record-type coninfo
-    (fields name repr slots nfields tag)
+    (fields name repr slots stricts nfields tag)
     (sealed #t))
 
   ;; A data type: its e name, its decl kind, and its cons in tag order.
@@ -351,20 +381,28 @@
   ;; The variable of strings entry k.
   (define (string-sym g k) (string-symbol (cg-unit g) (cg-module g) k))
 
-  ;; The defines of the tops of m, in order: per top, its code
-  ;; procedures, then its define. Each top has its own env, filled
-  ;; before its code is made.
+  ;; The defines of the tops of m (Note [Module forms]): the other tops
+  ;; in module order, each after its code procedures, then the con
+  ;; tops and their patches (Note [Static cons]). Each top has its own
+  ;; env, filled before its code is made.
   (define (top-defines m funs data)
-    (fold-right (lambda (t acc)
-                  (let ([g (make-cg (ir:module-unit m) (ir:module-module m) funs data
-                                    (ir:var-name (ir:top-bndr t))
-                                    (make-eqv-hashtable) (make-eqv-hashtable) 0)])
-                    (note-top-locals! g t)
-                    (append (map (lambda (s) (code-define g s)) (top-sites g t))
-                            (cons (top->datum g t) acc))))
-                '()
-                (ir:module-binds m)))
+    (let* ([tops (ir:module-binds m)]
+           [top-cg (lambda (t)
+                     (make-cg (ir:module-unit m) (ir:module-module m) funs data
+                              (ir:var-name (ir:top-bndr t))
+                              (make-eqv-hashtable) (make-eqv-hashtable) 0))])
+      (append (fold-right (lambda (t acc)
+                            (let ([g (top-cg t)])
+                              (note-top-locals! g t)
+                              (append (map (lambda (s) (code-define g s)) (top-sites g t))
+                                      (cons (top->datum g t) acc))))
+                          '()
+                          (filter (lambda (t) (not (con-top? t))) tops))
+              (con-top-defines top-cg (filter con-top? tops)))))
 
+  (define (con-top? t) (ir:con? (ir:top-rhs t)))
+
+  ;; The define of the top t, not a con.
   (define (top->datum g t)
     (let ([x (top-symbol (cg-top g))])
       (match (ir:top-rhs t)
@@ -374,7 +412,117 @@
         [(ir:pap f as) `(define ,x ,(pap->datum g f as))]
         [(ir:string k) `(define ,x ,(string-sym g k))]
         [(ir:thunk _) `(define ,x (make-thunk1 ,(thunk-code-symbol (cg-top g) 0) 0))]
-        [(ir:con _ _) (not-yet 'top->datum "con top" "T03b")])))
+        [(ir:con _ _) (error 'top->datum "con top among the other tops" (cg-top g))])))
+
+  ;;; Static cons
+  ;;; See Note [Static cons].
+
+  ;; The defines of the con tops ts, in build order, then their
+  ;; patches. top-cg gives the env of a top.
+  (define (con-top-defines top-cg ts)
+    (let* ([order (static-order top-cg ts)]
+           [is (iota (length order))]
+           [pos (make-eq-hashtable)])
+      (for-each (lambda (t i) (hashtable-set! pos (top-sym t) i)) order is)
+      (let ([defines (map (lambda (t i)
+                            (match (ir:top-rhs t)
+                              [(ir:con name as)
+                               `(define ,(top-sym t)
+                                  ,(con->datum (top-cg t) name as (top-late pos i)))]
+                              [(ir:fun _ _ _) (error 'con-top-defines "not a con" t)]
+                              [(ir:thunk _) (error 'con-top-defines "not a con" t)]
+                              [(ir:pap _ _) (error 'con-top-defines "not a con" t)]
+                              [(ir:string _) (error 'con-top-defines "not a con" t)]))
+                          order
+                          is)]
+            [patches (fold-right
+                      (lambda (t i acc)
+                        (match (ir:top-rhs t)
+                          [(ir:con name as)
+                           (append (con-patches (top-cg t) `,(top-sym t) name as
+                                                (top-late pos i))
+                                   acc)]
+                          [(ir:fun _ _ _) acc]
+                          [(ir:thunk _) acc]
+                          [(ir:pap _ _) acc]
+                          [(ir:string _) acc]))
+                      '()
+                      order
+                      is)])
+        (append defines patches))))
+
+  ;; The symbol of the top t.
+  (define (top-sym t) (top-symbol (ir:var-name (ir:top-bndr t))))
+
+  ;; The late-atom? of the con top at position i of the build order:
+  ;; does the atom name a con top at i or later? pos: the position of
+  ;; each con top, by symbol.
+  (define (top-late pos i)
+    (lambda (a)
+      (match a
+        [(ir:use v)
+         (match (ir:var-name v)
+           [(core:e _ _ _)
+            (let ([j (hashtable-lookup pos (var-symbol v))])
+              (and j (>= j i)))]
+           [(core:l _ _) #f])]
+        [(ir:lit _) #f]
+        [(ir:str _) #f]
+        [(ir:void) #f])))
+
+  ;; The con tops ts in build order: module order, but each one after
+  ;; the con tops its strict fields name, depth first. IR-N5 rules out
+  ;; a strict cycle; one is an internal error.
+  (define (static-order top-cg ts)
+    (let ([by-sym (make-eq-hashtable)]
+          [open (make-eq-hashtable)]
+          [done (make-eq-hashtable)])
+      ;; acc with t and the tops it needs first, in reverse build order.
+      (define (visit t acc)
+        (let ([s (top-sym t)])
+          (cond
+            [(hashtable-contains? done s) acc]
+            [(hashtable-contains? open s)
+             (error 'static-order "static cycle through strict fields"
+                    (ir:var-name (ir:top-bndr t)))]
+            [else
+             (hashtable-set! open s #t)
+             (let ([acc (fold-left (lambda (acc u) (visit u acc))
+                                   acc
+                                   (strict-tops top-cg by-sym t))])
+               (hashtable-set! done s #t)
+               (cons t acc))])))
+      (for-each (lambda (t) (hashtable-set! by-sym (top-sym t) t)) ts)
+      (reverse (fold-left (lambda (acc t) (visit t acc)) '() ts))))
+
+  ;; The con tops of by-sym that a stored strict field of the con top t
+  ;; names, in field order.
+  (define (strict-tops top-cg by-sym t)
+    (match (ir:top-rhs t)
+      [(ir:con name as)
+       (let ([c (conref-con (lookup-conref (top-cg t) name))])
+         (let loop ([slots (coninfo-slots c)] [stricts (coninfo-stricts c)] [as as])
+           (cond
+             [(null? slots) '()]
+             [else
+              (let ([u (and (car slots) (car stricts) (atom-top by-sym (car as)))]
+                    [rest (loop (cdr slots) (cdr stricts) (cdr as))])
+                (if u (cons u rest) rest))])))]
+      [(ir:fun _ _ _) '()]
+      [(ir:thunk _) '()]
+      [(ir:pap _ _) '()]
+      [(ir:string _) '()]))
+
+  ;; The top of by-sym that the atom a names, or none.
+  (define (atom-top by-sym a)
+    (match a
+      [(ir:use v)
+       (match (ir:var-name v)
+         [(core:e _ _ _) (hashtable-lookup by-sym (var-symbol v))]
+         [(core:l _ _) none])]
+      [(ir:lit _) none]
+      [(ir:str _) none]
+      [(ir:void) none]))
 
   ;; Raises the "not yet" error of a form that a later task adds.
   (define (not-yet who form task)
@@ -397,12 +545,23 @@
   ;; The coninfo of the dcon d of a type of unit and module: a con
   ;; lives in its type's module.
   (define (dcon->coninfo unit module d)
-    (let ([slots (leaf-slots (fold-right (lambda (f acc)
-                                           (append (flat-reps (iface:cfield-rep f)) acc))
-                                         '()
-                                         (iface:dcon-fields d)))])
+    (let* ([leaves (fold-right (lambda (f acc)
+                                 (let ([reps (flat-reps (iface:cfield-rep f))])
+                                   (pair (append reps (fst acc))
+                                         (append (make-list (length reps)
+                                                            (strict-leaf? f))
+                                                 (snd acc)))))
+                               (pair '() '())
+                               (iface:dcon-fields d))]
+           [slots (leaf-slots (fst leaves))])
       (make-coninfo (core:make-e unit module (iface:dcon-occ d)) (iface:dcon-repr d) slots
-                    (length (filter some? slots)) (- (iface:dcon-tag d) 1))))
+                    (snd leaves) (length (filter some? slots)) (- (iface:dcon-tag d) 1))))
+
+  ;; Are the leaves of the field f strict? A tuple or sum field's
+  ;; leaves are lazy.
+  (define (strict-leaf? f)
+    (let ([rep (iface:cfield-rep f)])
+      (and (iface:cfield-strict f) (not (core:tuple? rep)) (not (core:sum? rep)))))
 
   ;; The field index of each leaf of reps: none for a zero leaf, else
   ;; 0, 1, … in order.
@@ -488,11 +647,11 @@
       [(iface:erased) (error 'field-store "erased con" (coninfo-name c))]))
 
   ;; The code of con name as, by its repr (Note [Data]). An atom that
-  ;; names a late? serial gets 0, for a patch (Note [Recursive
-  ;; groups]).
-  (define (con->datum g name as late?)
+  ;; is late-atom? gets 0, for a patch (Note [Recursive groups], Note
+  ;; [Static cons]).
+  (define (con->datum g name as late-atom?)
     (let* ([c (conref-con (lookup-conref g name))]
-           [args (map (lambda (a) (if (late-atom? late? a) `0 (atom->datum g a)))
+           [args (map (lambda (a) (if (late-atom? a) `0 (atom->datum g a)))
                       (stored c as))])
       (match (coninfo-repr c)
         [(iface:tag) `,(coninfo-tag c)]
@@ -502,25 +661,26 @@
         [(iface:nil) `'()]
         [(iface:erased) (error 'con->datum "erased con" name)])))
 
-  ;; Does the atom a name a local whose serial is late?
-  (define (late-atom? late? a)
-    (match a
-      [(ir:use v)
-       (match (ir:var-name v)
-         [(core:l _ serial) (late? serial)]
-         [(core:e _ _ _) #f])]
-      [(ir:lit _) #f]
-      [(ir:str _) #f]
-      [(ir:void) #f]))
+  ;; The late-atom? of a local con: does the atom name a local whose
+  ;; serial is late?
+  (define (local-late late?)
+    (lambda (a)
+      (match a
+        [(ir:use v)
+         (match (ir:var-name v)
+           [(core:l _ serial) (late? serial)]
+           [(core:e _ _ _) #f])]
+        [(ir:lit _) #f]
+        [(ir:str _) #f]
+        [(ir:void) #f])))
 
-  ;; The patches of the con x = con name as: a store per late? field,
-  ;; in field order.
-  (define (con-patches g x name as late?)
+  ;; The patches of the con x = con name as, x the con's variable as a
+  ;; datum: a store per late-atom? field, in field order.
+  (define (con-patches g x name as late-atom?)
     (let ([c (conref-con (lookup-conref g name))])
       (fold-right (lambda (slot a acc)
-                    (if (and slot (late-atom? late? a))
-                        (cons (field-store c slot `,(binder-symbol x) (atom->datum g a))
-                              acc)
+                    (if (and slot (late-atom? a))
+                        (cons (field-store c slot x (atom->datum g a)) acc)
                         acc))
                   '()
                   (coninfo-slots c)
@@ -961,7 +1121,7 @@
             ,(expr->datum g plain-tail '() body)))]
       [(ir:pap f as) (pap->datum g f as)]
       [(ir:thunk _) (thunk-alloc g (thunk-site g x) late?)]
-      [(ir:con name as) (con->datum g name as late?)]
+      [(ir:con name as) (con->datum g name as (local-late late?))]
       [(ir:string _) (error 'local-rhs->datum "string rhs not in a top" x)]))
 
   ;; The code of the rhs of a let: no slot is late.
@@ -1027,7 +1187,7 @@
     (let ([x (ir:bind-bndr b)])
       (match (ir:bind-rhs b)
         [(ir:thunk _) (thunk-patches (thunk-site g x) `,(binder-symbol x) late?)]
-        [(ir:con name as) (con-patches g x name as late?)]
+        [(ir:con name as) (con-patches g `,(binder-symbol x) name as (local-late late?))]
         [(ir:fun _ _ _) (error 'alloc-patches "fun among the allocations" x)]
         [(ir:pap _ _) (error 'alloc-patches "pap among the allocations" x)]
         [(ir:string _) (error 'alloc-patches "string rhs not in a top" x)])))

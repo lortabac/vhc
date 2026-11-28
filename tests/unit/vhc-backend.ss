@@ -1,10 +1,10 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions, thunks and data, not
-;;; static cons yet (S04.T01 to T03a): a module with a con top gives
-;;; "not yet" (exit 2), and its .vbi is built in this process for the
-;;; iface checks.
+;;; bad usage exits 2. Codegen does functions, thunks and data (S04.T01
+;;; to T03b), not joins and tuples yet: a module with them gives "not
+;;; yet" (exit 2), and its .vbi is built in this process for the iface
+;;; checks.
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
@@ -40,7 +40,7 @@
 (define funs "tests/codegen/funs.vcore")
 
 ;; The stderr of a codegen "not yet" for file, raised by function who,
-;; for the form what ("con top (S04.T03b)").
+;; for the form what ("join (S04.T04)").
 (define (not-yet-error file who what)
   (string-append "vhc-backend: " file ": internal error: Exception in " who
                  ": not yet: " what "\n"))
@@ -351,14 +351,12 @@
       (string-append "(nonrec (id " (main-name ":Main" "main") " " int-ty " lifted #f) "
                      (stat-var "p2") ")")))))
 
-;; Stat has con tops: codegen can't do them yet, so its .vbi is built
-;; here.
+;; Stat has con tops: compile writes its .so and .vbi.
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " out " " stat-path))])
-  (check-equal! "Stat: status" 2 status)
-  (check-equal! "Stat: not yet"
-                (not-yet-error stat-path "top->datum" "con top (S04.T03b)") e))
-(write-vbi! stat-path "Stat")
+  (check-equal! "Stat: status" 0 status)
+  (check-equal! "Stat: no stderr" "" e)
+  (check! "Stat: the .so" (file-exists? (string-append out "/main/Stat.so"))))
 
 (define i-hash-con '(e "ghc-internal" "GHC.Internal.Types" "I#"))
 (define p-con '(e "main" "Stat" "P"))
@@ -397,10 +395,14 @@
 
 ;;; compile: the golden Core (real exporter output), in one run
 
+;; The golden file names.
+(define golden-names
+  (filter (lambda (f) (string=? (path-extension f) "vcore"))
+          (list-sort string<? (directory-list "tests/core/golden/main"))))
+
+;; The paths of the golden files.
 (define golden-files
-  (map (lambda (f) (string-append "tests/core/golden/main/" f))
-       (filter (lambda (f) (string=? (path-extension f) "vcore"))
-               (list-sort string<? (directory-list "tests/core/golden/main")))))
+  (map (lambda (f) (string-append "tests/core/golden/main/" f)) golden-names))
 
 (define (golden-file m) (string-append "tests/core/golden/main/" m ".vcore"))
 
@@ -412,10 +414,28 @@
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
 
+;; The goldens that stop at an S04.T04 form, with the function that
+;; raises and the form.
+(define golden-not-yet
+  '(("Case" "expr->datum" "join (S04.T04)")
+    ("Decls" "expr->datum" "let-values (S04.T04)")
+    ("Facts" "expr->datum" "join (S04.T04)")
+    ("Join" "expr->datum" "joinrec (S04.T04)")
+    ("Reps" "expr->datum" "let-values (S04.T04)")))
+
+;; The goldens that compile: all but the FFI files and golden-not-yet.
+(define golden-compiled
+  (let ([out (append '("FFI" "FFIUse") (map car golden-not-yet))])
+    (filter (lambda (m) (not (member m out))) (map path-root golden-names))))
+
+;; The .so of golden module m.
+(define (golden-so m) (string-append work "/golden/main/" m ".so"))
+
 ;; Every file is lowered and linted. The two FFI files get a diag.
-;; Codegen can't do con tops (S04.T03b) and the S04.T04 forms yet,
-;; so the run exits 2, and every other stderr line is a codegen "not
-;; yet" (no IR lint problem). The run goes on after each.
+;; Codegen can't do the S04.T04 forms yet, so the run exits 2, and
+;; every other stderr line is a codegen "not yet" of golden-not-yet
+;; (no IR lint problem). The run goes on after each. Every other file
+;; gets its .so.
 (let-values ([(status o e)
               (vhc-backend (apply string-append "compile --out " work "/golden"
                                   (map (lambda (f) (string-append " " f)) golden-files)))])
@@ -423,13 +443,51 @@
     (check-equal! "golden: status 2" 2 status)
     (check! "golden: the FFI diags"
             (and (member ffi-diag lines) (member ffi-use-diag lines) #t))
-    (check-equal! "golden: the rest are codegen's not yet" '()
-                  (filter (lambda (l)
-                            (not (or (string=? l ffi-diag) (string=? l ffi-use-diag)
-                                     (contains? l ": not yet: "))))
+    (check-equal! "golden: the rest are the S04.T04 not yets"
+                  (map (lambda (x)
+                         (not-yet-error (golden-file (car x)) (cadr x) (caddr x)))
+                       golden-not-yet)
+                  (filter (lambda (l) (not (or (string=? l ffi-diag)
+                                               (string=? l ffi-use-diag))))
                           lines))
+    (check-equal! "golden: a .so for every other file" '()
+                  (filter (lambda (m) (not (file-exists? (golden-so m))))
+                          golden-compiled))
+    (check-equal! "golden: 26 files compile" 26
+                  (length (filter (lambda (f) (string=? (path-extension f) "so"))
+                                  (directory-list (string-append work "/golden/main")))))
     (check! "golden: no FFI.vbi"
             (not (file-exists? (string-append work "/golden/main/FFI.vbi"))))))
+
+;; The main modules that golden module m depends on (its header's
+;; deps) and that compile.
+(define (golden-deps m)
+  (let ([h (read (open-string-input-port (line-of (golden-file m) "(header ")))])
+    (fold-right (lambda (d acc)
+                  (if (and (string=? (cadr d) "main") (member (caddr d) golden-compiled))
+                      (cons (caddr d) acc)
+                      acc))
+                '()
+                (list-ref h 4))))
+
+;; Each compiled golden loads in a fresh process, after the ones it
+;; depends on: loading runs no Haskell, and no static con reads an
+;; imported top (an hs-boot pair loads both ways).
+(for-each
+ (lambda (m)
+   (let ([script (string-append work "/golden-load-" m ".ss")])
+     (call-with-output-file script
+       (lambda (p)
+         (for-each (lambda (d) (write `(load ,(golden-so d)) p) (newline p))
+                   (append (golden-deps m) (list m)))
+         (write '(display "loaded") p)))
+     (let-values ([(status o e)
+                   (run-capture (string-append "timeout 60 " (scheme-command)
+                                               " --script " script))])
+       (check-equal! (string-append "golden " m ": loads in a fresh process")
+                     '(0 "loaded" "")
+                     (list status o e)))))
+ golden-compiled)
 
 ;; The binder lines of the .vbi of golden module mname, built here.
 (define (golden-binders mname)

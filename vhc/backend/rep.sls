@@ -311,7 +311,8 @@
   cycle is not one (below). A strict field may still be on a cycle:
   s1 = S 0# pz; pz = f3 s1 (S strict) is a static con and a pap.
   Codegen builds along strict fields first and patches only lazy
-  fields and pap args at load.
+  fields at load. A pap needs no patch: it reads its args when called
+  (D213 (8)).
   A static atom is a var that is an IR atom (not no-atom-var?: any own
   top, an imported id that is no worker or primop, …), a literal of
   atom-lit?, a coarg, or a cast of one. Not an app (a nested con, a
