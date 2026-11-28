@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-dictsel-index.vcore:14:48: error: dictsel index 2 is out of range for (e "main" "M" "S") (2 fields)

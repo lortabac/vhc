@@ -1,0 +1,50 @@
+% What lowering (vhc backend lower) knows about a variable in scope,
+% beyond its IR var record (spec §7.3), and what it gives for a module.
+% See (vhc backend lower-env).
+:- module(lower, [type(how/0), type(head/0), type(ubx/0), type(occ/0),
+                  type(lowering/0)]).
+:- use_module(scheme).
+:- use_module(ir, [type(atom/0), type(module/0)]).
+:- use_module(primops, [type(primop/0), type(pseudoop/0)]).
+
+% How a variable is bound. unknown: a lambda, case, alt, eval or thunk
+% binder, an imported id, a CAF. known_fun: a let, letrec or
+% top-level lambda, arity its parameter count (imported ones: Note
+% [Imported functions are unknown until S04] in (vhc backend
+% lower-env)). alias: let x = y or let x = lit, substituted by the
+% atom. multi: a binder of tuple or sum rep, its atoms one per leaf
+% or slot (Notes [Unboxed tuples] and [Unboxed sums] in (vhc backend
+% lower)). An alias and a multi have no IR var: the scope holds a
+% dummy.
+:- chr_type how ---> unknown
+                   ; known_fun(arity :: int)
+                   ; alias(atom :: atom)
+                   ; multi(atoms :: list(atom)).
+
+% A head that lowering builds itself, not a call (lookup-prim-head in
+% (vhc backend lower-env)). primop: a table primop (tagToEnum# and
+% dataToTag*# too). pseudo: a GHC.Internal.Prim id with a pseudoop
+% entry (seq, realWorld#, …). unsafe_coerce: unsafeCoerce#.
+:- chr_type head ---> primop(op :: primop)
+                    ; pseudo(op :: pseudoop)
+                    ; unsafe_coerce.
+
+% An unboxed worker (unboxed-worker in (vhc backend lower-env)): an
+% extid of kind worker with no con, whose result tycon is prim. utuple:
+% (#,#) and friends, arity its value args. usum: the worker of a sum
+% alternative, tag its alternative's number (from 1).
+:- chr_type ubx ---> utuple(arity :: int)
+                   ; usum(tag :: int).
+
+% How a local is used, for the join-point pass (Note [Join points] in
+% (vhc backend join-points)). tail_call: only saturated calls in tail
+% position. known_call: only calls, some not in tail. tail_return:
+% only returned in tail. escapes: anything else.
+:- chr_type occ ---> tail_call ; known_call ; tail_return ; escapes.
+
+% What try-lower-vcore in (vhc backend lower) gives. lowered: the IR
+% module. unsupported: the first construct M2 does not lower (Note
+% [Unsupported in M2] there). entry: the index of its entry in the
+% binds, from 0. message: "unsupported in M2: …".
+:- chr_type lowering ---> lowered(ir :: module)
+                        ; unsupported(entry :: int, message :: string).

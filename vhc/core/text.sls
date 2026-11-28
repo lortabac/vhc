@@ -686,9 +686,9 @@
   (define format-head (string->symbol format-head-text))
 
   ;; The format version this reader reads and the printer writes.
-  (define format-version 1)
+  (define format-version 2)
 
-  ;; Reads the format line's form, (vhc-core 1).
+  ;; Reads the format line's form, (vhc-core 2).
   (define (read-format! cur)
     (let* ([col (cursor-col cur)]
            [head (open-head! cur)])
@@ -716,6 +716,6 @@
   (define (put-format! out fmt)
     (put-format-form! out (core:vhc-core-version fmt)))
 
-  ;; Writes the format line of this printer, (vhc-core 1), with no LF.
+  ;; Writes the format line of this printer, (vhc-core 2), with no LF.
   (define (put-format-line! out)
     (put-format-form! out format-version)))

@@ -375,7 +375,7 @@
       (put-string p s)
       (newline p)
       (set! bytes (+ bytes (string-length s) 1)))
-    (line! "(vhc-core 1)")
+    (line! "(vhc-core 2)")
     (line! (header-line))
     (line! age-decl)
     (line! age-axiom)

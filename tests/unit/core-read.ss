@@ -43,7 +43,7 @@
 
 (define (lines . xs) (apply string-append (map (lambda (x) (string-append x "\n")) xs)))
 
-(define format-line "(vhc-core 1)")
+(define format-line "(vhc-core 2)")
 
 (define header-on "(header \"main\" \"M\" (flags 0 () ()) () () #t)")
 
@@ -437,7 +437,7 @@
         "(header \"main\" \"M\" (flags 0 () ()) #f () #t)" 36 "expected ("
         "(header \"main\" \"M\" (flags 0 () ()) () () #t)"
         '(header "main" "M" (flags 0 () ()) () () #t))
-(check-equal! "format" '(ok (vhc-core 1)) (fragment read-format "(vhc-core 1)"))
+(check-equal! "format" '(ok (vhc-core 2)) (fragment read-format "(vhc-core 2)"))
 
 (reject "flags: ON not ascending" read-flags "(flags 0 (\"-fb\" \"-fa\") ())" 17
         "the ON flags must be strictly ascending"
@@ -564,10 +564,10 @@
 (check-equal! "file: no header" '("t:2:1: error: missing the header")
               (file-lines (lines format-line)))
 (check-equal! "file: bad version stops the file"
-              '("t:1:11: error: unsupported format version 2 (expected 1)")
-              (file-lines (lines "(vhc-core 2)" "(foo)" "(bar)")))
+              '("t:1:11: error: unsupported format version 1 (expected 2)")
+              (file-lines (lines "(vhc-core 1)" "(foo)" "(bar)")))
 (check-equal! "file: bad format head stops the file"
-              '("t:1:1: error: expected the format line (vhc-core 1)")
+              '("t:1:1: error: expected the format line (vhc-core 2)")
               (file-lines (lines header-on format-line "(foo)")))
 (check-equal! "file: bad line 1 stops the file" '("t:1:1: error: empty line")
               (file-lines (lines "" format-line "(foo)")))
@@ -1645,6 +1645,8 @@
 
 (define fexport-text (cat "(fexport " (en "f") " (tnum 0) \"c_f\" ccall)"))
 
+(define dictsel-text (cat "(dictsel " (en "u") " " (en "U") " 0)"))
+
 (check-equal! "extdecl"
               (list 'ok (list 'extdecl (list 'prim (en-datum "P#") '() '(tnum 0))))
               (fragment read-extdecl (cat "(extdecl (prim " (en "P#") " () (tnum 0)))")))
@@ -1660,6 +1662,15 @@
         (list 'fexport (en-datum "f") '(tnum 0) "c_f" 'capi))
 (reject-l "e names: an fexport NAME" read-fexport fexport-text "f"
           "an fexport NAME must be an e name")
+(check-equal! "dictsel" (list 'ok (list 'dictsel (en-datum "u") (en-datum "U") 0))
+              (fragment read-dictsel dictsel-text))
+(reject "dictsel: N = -1" read-dictsel (cat "(dictsel " (en "u") " " (en "U") " -1)") 1
+        "a dictsel N must be >= 0" (cat "(dictsel " (en "u") " " (en "U") " 2)")
+        (list 'dictsel (en-datum "u") (en-datum "U") 2))
+(reject-l "e names: a dictsel NAME" read-dictsel dictsel-text "u"
+          "a dictsel NAME must be an e name")
+(reject-l "e names: a dictsel CLASS" read-dictsel dictsel-text "U"
+          "a dictsel CLASS must be an e name")
 (check-equal! "fwrapper" '(ok (fwrapper "w" (tnum 0) capi))
               (fragment read-fwrapper "(fwrapper \"w\" (tnum 0) capi)"))
 (reject "fwrapper: too few fields" read-fwrapper "(fwrapper \"w\" (tnum 0))" 23
@@ -1684,7 +1695,8 @@
 (let-values ([(v d) (read-core-text "t" (lines format-line header-on data-entry
                                                newtype-text axiom-entry axiom-text
                                                (extid "a") extdecl-entry extdecl-entry
-                                               nonrec-entry rule-entry spec-entry
+                                               dictsel-text nonrec-entry rule-entry
+                                               spec-entry
                                                fexport-text fexport-text
                                                fwrapper-entry))])
   (check-equal! "sections: no diags" '() (map diag->line d))
@@ -1693,9 +1705,10 @@
   (check-equal! "sections: the axioms" '("N:N" "D:R:F")
                 (map (lambda (x) (core:e-occ (core:axiom-name x)))
                      (cddr (cf:vcore-decls v))))
-  (check-equal! "sections: counts" '(1 2 1 1 1 2 1)
+  (check-equal! "sections: counts" '(1 2 1 1 1 1 2 1)
                 (map length (list (cf:vcore-extids v) (cf:vcore-extdecls v)
-                                  (cf:vcore-binds v) (cf:vcore-rules v) (cf:vcore-specs v)
+                                  (cf:vcore-dictsels v) (cf:vcore-binds v)
+                                  (cf:vcore-rules v) (cf:vcore-specs v)
                                   (cf:vcore-fexports v) (cf:vcore-fwrappers v)))))
 
 (check-equal! "sections: a decl after a binding"
@@ -1715,6 +1728,14 @@
 (check-equal! "sections: an extdecl after a binding"
               '("t:4:1: error: extdecl entry after a binding (§6.1 order)")
               (file-lines (lines format-line header-on nonrec-entry extdecl-entry)))
+(check-equal! "sections: a dictsel after a binding"
+              '("t:4:1: error: dictsel entry after a binding (§6.1 order)")
+              (file-lines (lines format-line header-off nonrec-entry dictsel-text)))
+(check-equal! "sections: an extdecl after a dictsel"
+              '("t:4:1: error: extdecl entry after a dictsel (§6.1 order)")
+              (file-lines (lines format-line header-on dictsel-text extdecl-entry)))
+(check-equal! "sections: a dictsel with EXTERNALS #f" '(ok)
+              (file-lines (lines format-line header-off dictsel-text nonrec-entry)))
 (check-equal! "sections: an fexport after an fwrapper"
               '("t:4:1: error: fexport entry after an fwrapper (§6.1 order)")
               (file-lines (lines format-line header-off fwrapper-entry fexport-text)))

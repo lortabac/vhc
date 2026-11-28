@@ -301,7 +301,19 @@
           (contains? decls "(pragma inline final #f conlike)"))
   (check! "Decls: u applies itself"
           (contains? (binding-line decls "Decls" "u")
-                     "(app (var (e \"main\" \"Decls\" \"u\")) ")))
+                     "(app (var (e \"main\" \"Decls\" \"u\")) "))
+  ;; One dictsel per selector: Sh has 3 ($p1Sh, area, nm), U 1, V 1,
+  ;; Z none. Superclasses first.
+  (let ([marks (filter (lambda (l) (starts-with? l "(dictsel ")) (split-lines decls))]
+        [mark (lambda (occ cls n)
+                (format "(dictsel (e \"main\" \"Decls\" ~s) (e \"main\" \"Decls\" ~s) ~a)"
+                        occ cls n))])
+    (check-equal! "Decls: five dictsel marks" 5 (length marks))
+    (for-each (lambda (m)
+                (check! (string-append "Decls: has " m)
+                        (exists (lambda (l) (string=? l m)) marks)))
+              (list (mark "u" "U" 0) (mark "$p1V" "V" 0) (mark "$p1Sh" "Sh" 0)
+                    (mark "area" "Sh" 1) (mark "nm" "Sh" 2)))))
 
 ;;; Families
 
@@ -351,6 +363,8 @@
    '("(pragma inline " "(pragma inlinable " "(pragma noinline " "(pragma opaque "
      "(before 2)" "(after 1)" " never " " conlike)" "(unfolding srcuser "
      "(unfolding srcsystem " "(unfolding srccompulsory " "(dfun " "(rule \"USPEC "))
+  (check-equal! "Facts: three dictsel marks" 3
+                (length (filter (lambda (l) (starts-with? l "(dictsel ")) lines)))
   (check! "Facts: an orphan rule"
           (exists (lambda (l) (and (starts-with? l "(rule ") (ends-with? l " #f #t)")))
                   lines))

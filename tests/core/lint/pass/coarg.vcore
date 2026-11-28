@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 1 () ()) () () #t)
 (extid (e "ghc-internal" "GHC.Internal.Types" "I#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))) lifted worker)
 (extdecl (prim (e "ghc-internal" "GHC.Internal.Prim" "CONSTRAINT") ((tcb (tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "RuntimeRep"))) anon)) (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted"))))))

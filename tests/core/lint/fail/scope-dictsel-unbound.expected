@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-dictsel-unbound.vcore:14:10: error: dictsel (e "main" "M" "mm") is not a top-level binder

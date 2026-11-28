@@ -1,2 +1,2 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 0 () ()) () ((export nstc (e "main" "M" "T")) (export nsdata (e "main" "M" "T"))) #f)

@@ -220,14 +220,19 @@
 (same "opt: pragma SAT 0 reads back" read-pragma print-pragma
       "(pragma inline always 0 funlike)")
 
+;;; Class-op marks
+
+(same "dictsel" read-dictsel print-dictsel
+      "(dictsel (e \"u\" \"M\" \"$p1C\") (e \"u\" \"M\" \"C\") 3)")
+
 ;;; Format line
 
-(check-equal! "format line: print-format" "(vhc-core 1)"
-              (again read-format print-format "(vhc-core 1)"))
+(check-equal! "format line: print-format" "(vhc-core 2)"
+              (again read-format print-format "(vhc-core 2)"))
 (check-equal! "format line: as it is" "(vhc-core 7)"
               (print-fragment print-format (core:make-vhc-core 7)))
 (let ([v (let-values ([(v ds) (read-core-file (cat pass-dir "/header.vcore"))]) v)])
-  (check-equal! "format line: first line" "(vhc-core 1)\n"
+  (check-equal! "format line: first line" "(vhc-core 2)\n"
                 (let ([s (if v (vcore->string v) "")])
                   (substring s 0 (min 13 (string-length s))))))
 

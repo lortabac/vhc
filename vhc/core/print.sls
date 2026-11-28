@@ -17,7 +17,7 @@
     print-bind print-def print-alt print-altcon
     print-decl print-tcb print-tcvis print-con print-reparg print-field
     print-srcbang print-unp print-str print-implbang print-branch print-extdecl
-    print-rule print-spec print-fexport print-fwrapper)
+    print-dictsel print-rule print-spec print-fexport print-fwrapper)
   (import (chezscheme)
           (vhc core text)
           (vhc match)
@@ -760,6 +760,19 @@
       [(core:primop) (put-string out "primop")]
       [(core:classop) (put-string out "classop")]))
 
+  ;;; Class-op marks
+
+  ;; The printer below: see Note [One printer per schema type].
+
+  (define (print-dictsel out x)
+    (match x
+      [(core:dictsel name cls index)
+       (open-form! out "dictsel")
+       (field out print-name name)
+       (field out print-name cls)
+       (field out put-int! index)
+       (close! out)]))
+
   ;;; Rules and spec requests
 
   ;; The printers below: see Note [One printer per schema type].
@@ -819,7 +832,8 @@
   ;; each entry.
   (define (print-file out done v)
     (match v
-      [(cf:vcore header decls extids extdecls binds rules specs fexports fwrappers)
+      [(cf:vcore header decls extids extdecls dictsels binds rules specs fexports
+                 fwrappers)
        (put-format-line! out)
        (done)
        (print-header out header)
@@ -827,6 +841,7 @@
        (print-entries out done print-decl decls)
        (print-entries out done print-extid extids)
        (print-entries out done print-extdecl extdecls)
+       (print-entries out done print-dictsel dictsels)
        (print-entries out done print-bind binds)
        (print-entries out done print-rule rules)
        (print-entries out done print-spec specs)

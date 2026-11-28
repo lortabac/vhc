@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-dictsel-class.vcore:14:29: error: dictsel class (e "main" "M" "T") is not a class of this module

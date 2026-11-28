@@ -24,32 +24,12 @@
 
   - level, core_hash and tycons are final: they need only Core.
   - binders are provisional. S04.T06 computes them again from the IR.
-    Here the kind comes from the rhs, after peeling cast and lam (as
-    GHC's manifestArity):
-    - fun N: a lam with a value binder (an id or a cobndr). N is the
-      arity after flattening: a tybndr counts 0, a cobndr 1, an id
-      its rep-width (Note [One rule for both sides] in (vhc backend rep)).
-    - unlifted: an addr binder bound to a string literal. Any other
-      non-lifted top-level binder is a bug: GHC allows only these.
-    - static_con C: (var C) or (app (var C) args), C a constructor
-      of an own decl or of an extdecl, saturated (as many value args
-      as REPARGs), each value arg an atom (var, lit, coarg, or a cast
-      of one). An arg in a strict field must also be a value: a lit,
-      a coarg, a cast of a value, a non-lifted var, a nullary con, or
-      an own binder that is a static_con, a fun, a static_pap or
-      unlifted. A saturated worker evaluates its strict args (GHC's
-      Note [Strict fields in Core]), so with a thunk there the binder
-      is a caf. A binder on a strict cycle (itself included) is a caf.
-      So a static con can need other own static binders: the final
-      builder (S04) must build them in dependency order and never show
-      a placeholder in a strict field. For an erased C the single arg
-      is classified instead (Note [Binder kinds] in iface.chr).
+    The kind is top-kind's in (vhc backend rep) (Note [Top kinds]
+    there): lowering builds each top by the same rule, so the IR and
+    this iface agree.
     - exported: the module's export list names it (nsvar, nsfield,
       with this unit and module). See Note [Binder kinds] in
       iface.chr: it says nothing about who may use the binder.
-    - caf: anything else, aliases included.
-    static_pap is never made here: it needs the arity of imported
-    functions.
   - refs are '(): S04.T06 computes them from the IR. Lowering drops
     some references (seq, coerce, the magic ids) and adds others, so
     refs found in Core would be wrong.
@@ -67,7 +47,7 @@
            [unit (core:header-unit h)]
            [mname (core:header-module h)]
            [env (make-env (con-table v) (make-eq-hashtable) (make-eq-hashtable)
-                          (make-eq-hashtable) (make-eq-hashtable))]
+                          (new-kind-memo) (make-eq-hashtable))]
            [exported (exported-occs h)]
            [tycons (fold-right (lambda (d acc)
                                  (let ([t (decl->tycon d)])
@@ -76,15 +56,15 @@
                                (cf:vcore-decls v))])
       (for-each (lambda (x)
                   (hashtable-set! (env-reps env) (top-symbol (core:extid-name x))
-                                  (core:extid-rep x)))
+                                  (core:extid-rep x))
+                  (hashtable-set! (env-idkinds env) (top-symbol (core:extid-name x))
+                                  (core:extid-kind x)))
                 (cf:vcore-extids v))
       (let ([tops (fold-right (lambda (b acc) (append (bind-tops unit mname b) acc))
                               '()
                               (cf:vcore-binds v))])
         (for-each (lambda (t)
-                    (let ([sym (top-symbol (top-name t))])
-                      (hashtable-set! (env-reps env) sym (top-rep t))
-                      (hashtable-set! (env-tops env) sym t)))
+                    (hashtable-set! (env-tops env) (top-symbol (top-name t)) t))
                   tops)
         (iface:make-iface unit mname (core:flags-level (core:header-flags h)) core-hash
                           (list-sort (lambda (a b) (string<? (iface:binder-occ a)
@@ -98,12 +78,11 @@
   ;;; Binders
 
   ;; What the binder kinds need. known: the cons by worker symbol
-  ;; (con-table). reps: the rep of each own binder and extid, by
-  ;; symbol. tops: the own binders, by symbol. kinds: the kinds found
-  ;; so far. busy: the binders whose kind is being found (a set), so a
-  ;; cycle stops.
+  ;; (con-table). reps: the rep of each extid, by symbol. tops: the
+  ;; own binders, by symbol. memo: their kinds (new-kind-memo in (vhc
+  ;; backend rep)). idkinds: the kind of each extid, by symbol.
   (define-record-type env
-    (fields known reps tops kinds busy)
+    (fields known reps tops memo idkinds)
     (sealed #t))
 
   ;; An own top-level binder: its name (an e name), occ, rep and rhs.
@@ -165,142 +144,49 @@
       [(core:cobndr name _) (error 'bndr->tops "top-level coercion binder" name)]))
 
   (define (top->binder env exported t)
-    (iface:make-binder (top-occ t) (top-kind env t) (top-rep t)
+    (iface:make-binder (top-occ t) (binder-kind env t) (top-rep t)
                        (hashtable-contains? exported (top-occ t))))
 
-  ;; The kind of t, found once.
-  (define (top-kind env t)
-    (let ([sym (top-symbol (top-name t))])
-      (cond
-        [(hashtable-lookup (env-kinds env) sym) => (lambda (k) k)]
-        [else
-         (hashtable-set! (env-busy env) sym #t)
-         (let ([k (binder-kind env (top-name t) (top-rep t) (top-rhs t))])
-           (hashtable-delete! (env-busy env) sym)
-           (hashtable-set! (env-kinds env) sym k)
-           k)])))
+  ;; The kind of t, found once (top-kind in (vhc backend rep)).
+  ;; lower-env's add-top! does the same for lowering.
+  (define (binder-kind env t)
+    (memo-kind! (env-memo env) (top-name t) (top-rep t) (top-rhs t) (iface-facts env)))
 
-  ;; The kind of the top-level binder name, of rep, bound to rhs.
-  (define (binder-kind env name rep rhs)
-    (match rep
-      [(core:lifted) (expr-kind env rhs)]
-      [(core:addr)
-       (if (string-lit? rhs)
-           iface:unlifted
-           (error 'binder-kind "addr top-level binder that is not a string" name))]
-      [else (error 'binder-kind "non-lifted top-level binder that is not a string" name)]))
+  ;; What top-kind needs, from env.
+  (define (iface-facts env)
+    (make-top-facts (lambda (name) (lookup-con (env-known env) name))
+                    (lambda (name) (extid-fact (env-idkinds env) name))
+                    (lambda (name) (extid-fact (env-reps env) name))
+                    (lambda (name) (own-kind env name))
+                    (lambda (name) (param-reps (top-rhs (known-top env name))))))
 
-  (define (string-lit? e)
-    (match e
-      [(core:lit l) (core:string? l)]
-      [else #f]))
+  ;; The kind of the own top name, or none when it is no own top or its
+  ;; kind is being found.
+  (define (own-kind env name)
+    (let ([t (own-top env name)])
+      (if t
+          (memo-own-kind! (env-memo env) name (top-rep t) (top-rhs t) (iface-facts env))
+          none)))
 
-  ;; The kind of a lifted rhs e.
-  (define (expr-kind env e)
-    (let-values ([(bndrs body) (peel e)])
-      (if (exists value-bndr? bndrs)
-          (iface:make-fun (fold-left (lambda (n b) (+ n (bndr-width b))) 0 bndrs))
-          (body-kind env body))))
-
-  ;; The binders of the lams at the top of e, through casts, and what
-  ;; is left.
-  (define (peel e)
-    (match e
-      [(core:lam bndrs body)
-       (let-values ([(more rest) (peel body)])
-         (values (append bndrs more) rest))]
-      [(core:cast inner _) (peel inner)]
-      [else (values '() e)]))
-
-  (define (value-bndr? b)
-    (match b
-      [(core:id _ _ _ _) #t]
-      [(core:cobndr _ _) #t]
-      [(core:tybndr _ _) #f]))
-
-  ;; How many parameters b is after flattening.
-  (define (bndr-width b)
-    (match b
-      [(core:id _ _ rep _) (rep-width rep)]
-      [(core:cobndr _ _) 1]
-      [(core:tybndr _ _) 0]))
-
-  ;; The kind of a body with no lam on top: a static con, or a caf.
-  (define (body-kind env e)
-    (match e
-      [(core:var name) (con-kind env name '())]
-      [(core:app (core:var name) args) (con-kind env name args)]
-      [else iface:caf]))
-
-  ;; static_con if name is a constructor and args a saturated list of
-  ;; atoms, each one in a strict field a value (whnf-arg?), else caf.
-  ;; An erased con is what its arg is.
-  (define (con-kind env name args)
-    (let ([c (lookup-con (env-known env) name)]
-          [vals (filter (lambda (a) (not (core:tyarg? a))) args)])
-      (cond
-        [(not c) iface:caf]
-        [(not (= (length vals) (length (core:con-repargs (fst c))))) iface:caf]
-        [(not (for-all atom-arg? vals)) iface:caf]
-        [(iface:erased? (snd c)) (expr-kind env (car vals))]
-        [(not (strict-args-ok? env vals (core:con-repargs (fst c)))) iface:caf]
-        [else (iface:make-static_con name)])))
-
-  ;; Is each arg in a strict field (args and repargs side by side) a
-  ;; value?
-  (define (strict-args-ok? env args repargs)
-    (cond
-      [(or (null? args) (null? repargs)) #t]
-      [(and (core:reparg-strict (car repargs)) (not (whnf-arg? env (car args)))) #f]
-      [else (strict-args-ok? env (cdr args) (cdr repargs))]))
-
-  ;; Is the atom e a value, so it can go in a strict field as it is? A
-  ;; saturated worker evaluates its strict args (GHC's Note [Strict
-  ;; fields in Core]), so a thunk there makes the binder a caf. A value
-  ;; is a lit, a coarg, a cast of a value, a non-lifted var, a nullary
-  ;; con, or an own binder that is a static_con, a fun, a static_pap or
-  ;; unlifted. An imported lifted var is not known.
-  (define (whnf-arg? env e)
-    (match e
-      [(core:lit _) #t]
-      [(core:coarg _) #t]
-      [(core:cast inner _) (whnf-arg? env inner)]
-      [(core:var name) (whnf-var? env name)]
-      [else #f]))
-
-  (define (whnf-var? env name)
+  (define (own-top env name)
     (match name
-      [(core:e _ _ _)
-       (let* ([sym (top-symbol name)]
-              [rep (hashtable-lookup (env-reps env) sym)]
-              [t (hashtable-lookup (env-tops env) sym)])
-         (cond
-           [(and rep (not (core:lifted? rep))) #t]
-           [(and t (not (hashtable-contains? (env-busy env) sym)))
-            (value-kind? (top-kind env t))]
-           [else (iface:static_con? (con-kind env name '()))]))]
-      [(core:l _ _) #f]))
+      [(core:e _ _ _) (hashtable-lookup (env-tops env) (top-symbol name))]
+      [(core:l _ _) none]))
 
-  (define (value-kind? k)
-    (match k
-      [(iface:fun _) #t]
-      [(iface:static_con _) #t]
-      [(iface:caf) #f]
-      [(iface:static_pap _) #t]
-      [(iface:unlifted) #t]))
+  ;; The own top name, which must be one.
+  (define (known-top env name)
+    (or (own-top env name) (error 'known-top "no own top" name)))
 
-  (define (atom-arg? e)
-    (match e
-      [(core:var _) #t]
-      [(core:lit _) #t]
-      [(core:coarg _) #t]
-      [(core:cast inner _) (atom-arg? inner)]
-      [else #f]))
+  ;; The entry of the extid name in table (its kind or rep), or none.
+  (define (extid-fact table name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup table (top-symbol name))]
+      [(core:l _ _) none]))
 
   ;;; Constructors
 
   ;; The constructors of v's decls and extdecls, by worker symbol: the
-  ;; con and its repr.
+  ;; con and its decl.
   (define (con-table v)
     (let ([t (make-eq-hashtable)])
       (define (add! d)
@@ -308,14 +194,14 @@
                     (match (core:con-worker c)
                       [(core:e _ _ _)
                        (hashtable-set! t (top-symbol (core:con-worker c))
-                                       (pair c (con-repr d c)))]
+                                       (pair c d))]
                       [(core:l _ _) (void)]))
                   (decl-cons d)))
       (for-each add! (cf:vcore-decls v))
       (for-each (lambda (x) (add! (core:extdecl-decl x))) (cf:vcore-extdecls v))
       t))
 
-  ;; The con and repr of the worker name, or none.
+  ;; The con and decl of the worker name, or none.
   (define (lookup-con known name)
     (match name
       [(core:e _ _ _) (hashtable-lookup known (top-symbol name))]
@@ -374,10 +260,7 @@
         [(list-con? d c ":") iface:pair]
         [(list-con? d c "[]") iface:nil]
         [(for-all (lambda (a) (core:zero? (core:reparg-rep a))) args) iface:tag]
-        [(and (= (length (decl-cons d)) 1)
-              (= (length args) 1)
-              (box-rep? (core:reparg-rep (car args))))
-         iface:box]
+        [(box-con? d c) iface:box]
         [else (iface:make-record (con-uid c))])))
 
   ;; Is c the con occ of GHC.Internal.Types.List?

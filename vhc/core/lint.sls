@@ -4,6 +4,10 @@
   (export
     ;; Linting
     lint-vcore vcore-externals?
+    ;; Shared with the IR lint (vhc backend ir-lint)
+    literal-rep
+    ;; Places, for vhc-backend's diags
+    binds-first-line
     ;; Test hooks (tests/unit/core-lint.ss only)
     for-each-place place-line place-text-thunk lint-for-each-name worker-type
     worker-rep)
@@ -187,7 +191,7 @@
 
   ;; The line of the first entry of each section.
   (define-record-type starts
-    (fields decls extids extdecls binds rules specs fexports fwrappers)
+    (fields decls extids extdecls dictsels binds rules specs fexports fwrappers)
     (sealed #t))
 
   ;; What check-alts! knows of the alts so far (Note [Alternatives]).
@@ -210,10 +214,12 @@
   ;; on every NAME the walk meets (a test hook, else a no-op); diags:
   ;; newest first; count: how many; scope and live: the l binders in
   ;; scope and how many (Note [Local scope]); labels: the set of the
-  ;; isfunction label strings met so far.
+  ;; isfunction label strings met so far; marks: dictsel NAME to its
+  ;; line; slots: dictsel CLASS to a table of N (field index) to its
+  ;; line (S7e).
   (define-record-type ctx
     (fields file unit module values tycons cons specs on-name (mutable diags)
-            (mutable count) (mutable scope) (mutable live) labels)
+            (mutable count) (mutable scope) (mutable live) labels marks slots)
     (sealed #t))
 
   ;; A hash of a name. Only e names go in the tables: an l name just
@@ -273,7 +279,8 @@
       (make-ctx path (core:header-unit header) (core:header-module header)
                 (make-name-table) (make-name-table) (make-name-table) (make-name-table)
                 on-name '() 0 (make-vector 256 none) 0
-                (make-hashtable string-hash string=?))))
+                (make-hashtable string-hash string=?) (make-name-table)
+                (make-name-table))))
 
   ;; Is diag a before b, by line then column?
   (define (diag<? a b)
@@ -310,16 +317,22 @@
   ;; order of §6.1 Files (print-file in (vhc core print) prints them).
   (define (section-starts v)
     (match v
-      [(cf:vcore _ decls extids extdecls binds rules specs fexports _)
+      [(cf:vcore _ decls extids extdecls dictsels binds rules specs fexports _)
        (let* ([d 3]
               [i (+ d (length decls))]
               [x (+ i (length extids))]
-              [b (+ x (length extdecls))]
+              [m (+ x (length extdecls))]
+              [b (+ m (length dictsels))]
               [r (+ b (length binds))]
               [s (+ r (length rules))]
               [fe (+ s (length specs))]
               [fw (+ fe (length fexports))])
-         (make-starts d i x b r s fe fw))]))
+         (make-starts d i x m b r s fe fw))]))
+
+  ;; The line of v's first binds entry. Entry k of the binds is on
+  ;; line (+ (binds-first-line v) k).
+  (define (binds-first-line v)
+    (starts-binds (section-starts v)))
 
   ;; Calls (f place x) on each x of xs in order, the first on line
   ;; first. print-x prints an x. Gives the line after the last.
@@ -339,10 +352,12 @@
   (define (for-each-place f v)
     (let ([st (section-starts v)])
       (match v
-        [(cf:vcore _ decls extids extdecls binds rules specs fexports fwrappers)
+        [(cf:vcore _ decls extids extdecls dictsels binds rules specs fexports
+                   fwrappers)
          (places f print-decl (starts-decls st) decls)
          (places f print-extid (starts-extids st) extids)
          (places f print-extdecl (starts-extdecls st) extdecls)
+         (places f print-dictsel (starts-dictsels st) dictsels)
          (places f print-bind (starts-binds st) binds)
          (places f print-rule (starts-rules st) rules)
          (places f print-spec (starts-specs st) specs)
@@ -359,7 +374,7 @@
   ;; See Note [Two passes].
   (define (declare-all! ctx v st)
     (match v
-      [(cf:vcore _ decls extids extdecls binds _ specs _ _)
+      [(cf:vcore _ decls extids extdecls _ binds _ specs _ _)
        (for-each-entry print-decl (starts-decls st) decls
                        (lambda (place d) (declare-own-decl! ctx place d)))
        (for-each-entry print-extdecl (starts-extdecls st) extdecls
@@ -712,7 +727,7 @@
       [(core:l occ2 _) (string=? occ occ2)]
       [(core:e _ _ _) #f]))
 
-  ;;; Scope checks (S1 to S6)
+  ;;; Scope checks (S1 to S7)
 
   ;; S1: a var of an id in scope, or of a value: a top-level binder, an
   ;; extid or an own data or class worker. spec NAMEs are in their own
@@ -844,6 +859,107 @@
                    [else #f]))
       (report! ctx place rpath
                (format "fexport ~a is not a top-level binder" (name-text name)))))
+
+  ;; S7: a dictsel mark at rpath. a: NAME is a top-level binder of the
+  ;; module (as S6). b: CLASS is a class decl of the module. c: N
+  ;; (field index) is below its CON's field count. d: NAME's TYPE,
+  ;; after its foralls, is a ct or cc arrow from (tcon CLASS …):
+  ;; mkDictSelId's sel_ty. d checks the class only, not that the
+  ;; result is field N's type: hand-written Core can get that wrong,
+  ;; the plugin can't (it makes both from one list). e: one mark per
+  ;; NAME and one per (CLASS, N). c is skipped when b failed, d when
+  ;; a or b failed, and the (CLASS, N) check when NAME is marked
+  ;; twice: one mistake, one diag.
+  (define (check-dictsel! ctx place rpath name cls index)
+    (let ([rname (cons 1 rpath)]
+          [rcls (cons 2 rpath)]
+          [rindex (cons 3 rpath)]
+          [value (dictsel-value ctx name)]
+          [con (dictsel-con ctx cls)])
+      (unless value
+        (report! ctx place rname
+                 (format "dictsel ~a is not a top-level binder" (name-text name))))
+      (cond
+        [con
+         => (lambda (c)
+              (let ([k (length (core:con-fields c))])
+                (unless (< index k)
+                  (report! ctx place rindex
+                           (format "dictsel index ~a is out of range for ~a (~a fields)"
+                                   index (name-text cls) k))))
+              (when value
+                (unless (selector-type? (value-type value) cls)
+                  (report! ctx place rname
+                           (format "dictsel ~a does not have a selector type of ~a"
+                                   (name-text name) (name-text cls))))))]
+        [else
+         (report! ctx place rcls
+                  (format "dictsel class ~a is not a class of this module"
+                          (name-text cls)))])
+      (cond
+        [(hashtable-lookup (ctx-marks ctx) name)
+         => (lambda (line)
+              (report! ctx place rname
+                       (string-append "dictsel "
+                                      (twice-text name "is marked twice" line))))]
+        [else
+         (hashtable-set! (ctx-marks ctx) name (place-line place))
+         (check-dictsel-slot! ctx place rindex cls index)])))
+
+  ;; S7e: one mark per (CLASS, N).
+  (define (check-dictsel-slot! ctx place rpath cls index)
+    (let ([seen (or (hashtable-lookup (ctx-slots ctx) cls)
+                    (let ([h (make-eqv-hashtable)])
+                      (hashtable-set! (ctx-slots ctx) cls h)
+                      h))])
+      (cond
+        [(hashtable-lookup seen index)
+         => (lambda (line)
+              (report! ctx place rpath
+                       (format "dictsel index ~a of ~a is marked twice (first on line ~a)"
+                               index (name-text cls) line)))]
+        [else (hashtable-set! seen index (place-line place))])))
+
+  ;; S7a: the value of an own vanilla binder name, or none.
+  (define (dictsel-value ctx name)
+    (cond
+      [(and (own-name? ctx name) (hashtable-lookup (ctx-values ctx) name))
+       => (lambda (x) (if (core:vanilla? (value-kind x)) (some x) none))]
+      [else none]))
+
+  ;; S7b: the CON of the own class decl cls, or none.
+  (define (dictsel-con ctx cls)
+    (cond
+      [(and (own-name? ctx cls) (hashtable-lookup (ctx-tycons ctx) cls))
+       => (lambda (x) (class-con (tycon-decl x)))]
+      [else none]))
+
+  ;; The CON of a class decl, or none.
+  (define (class-con decl)
+    (match decl
+      [(core:data _ _ _ _) none]
+      [(core:newtype _ _ _ _ _) none]
+      [(core:class _ _ _ _ con _) (some con)]
+      [(core:family _ _ _) none]
+      [(core:prim _ _ _) none]
+      [(core:abstract _ _ _) none]
+      [(core:axiom _ _ _ _) none]))
+
+  ;; Is type, after its leading foralls, a ct or cc arrow from
+  ;; (tcon cls …)? (S7d)
+  (define (selector-type? type cls)
+    (match type
+      [(core:forall _ _ body) (selector-type? body cls)]
+      [(core:arrow flag _ arg _)
+       (and (match flag
+              [(core:tt) #f]
+              [(core:tc) #f]
+              [(core:ct) #t]
+              [(core:cc) #t])
+            (match arg
+              [(core:tcon name _) (name=? name cls)]
+              [else #f]))]
+      [else #f]))
 
   ;; S6: remembers the label of a (lit (label S isfunction)).
   (define (add-label! ctx s)
@@ -1142,6 +1258,7 @@
 
   ;; See Note [Reps].
 
+  ;; (vhc backend rep) has a copy: vhc/core can't import the backend.
   (define (rep=? a b)
     (match a
       [(core:tuple xs) (match b [(core:tuple ys) (reps=? xs ys)] [else #f])]
@@ -1542,10 +1659,12 @@
 
   (define (walk-all ctx v st)
     (match v
-      [(cf:vcore _ decls extids extdecls binds rules specs fexports fwrappers)
+      [(cf:vcore _ decls extids extdecls dictsels binds rules specs fexports
+                 fwrappers)
        (walk-entries ctx print-decl (starts-decls st) decls walk-decl)
        (walk-entries ctx print-extid (starts-extids st) extids walk-extid)
        (walk-entries ctx print-extdecl (starts-extdecls st) extdecls walk-extdecl)
+       (walk-entries ctx print-dictsel (starts-dictsels st) dictsels walk-dictsel)
        (walk-entries ctx print-bind (starts-binds st) binds walk-bind)
        (walk-entries ctx print-rule (starts-rules st) rules walk-rule)
        (walk-entries ctx print-spec (starts-specs st) specs walk-spec)
@@ -1906,6 +2025,13 @@
        (walk-name ctx place (cons 1 rpath) name)
        (check-fexport! ctx place (cons 1 rpath) name)
        (walk-ty ctx place (cons 2 rpath) type)]))
+
+  (define (walk-dictsel ctx place rpath x)
+    (match x
+      [(core:dictsel name cls index)
+       (walk-name ctx place (cons 1 rpath) name)
+       (walk-name ctx place (cons 2 rpath) cls)
+       (check-dictsel! ctx place rpath name cls index)]))
 
   (define (walk-fwrapper ctx place rpath x)
     (match x

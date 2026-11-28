@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Info" (flags 1 () ()) ((dep "ghc-internal" "GHC.Internal.Classes") (dep "main" "Info.Util")) () #t)
 (extid (e "ghc-internal" "GHC.Internal.Classes" "C:Eq") (forall (tybndr (l "a" 0) (tcon (e "ghc-internal" "GHC.Internal.Types" "Type"))) specified (arrow tt many (arrow tt many (tv (l "a" 0)) (arrow tt many (tv (l "a" 0)) (tcon (e "ghc-internal" "GHC.Internal.Types" "Bool")))) (arrow tt many (arrow tt many (tv (l "a" 0)) (arrow tt many (tv (l "a" 0)) (tcon (e "ghc-internal" "GHC.Internal.Types" "Bool")))) (tcon (e "ghc-internal" "GHC.Internal.Classes" "Eq") (tv (l "a" 0)))))) lifted worker)
 (extid (e "ghc-internal" "GHC.Internal.Types" "True") (tcon (e "ghc-internal" "GHC.Internal.Types" "Bool")) lifted worker)

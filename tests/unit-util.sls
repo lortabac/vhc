@@ -1,9 +1,12 @@
 ;;; Helpers for tests that run other processes and read their output.
 (library (tests unit-util)
   (export slurp slurp-or-empty read-all contains? starts-with? split-lines split-tabs
-          tagged join-with
+          tagged join-with ir-schema-path
           scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env)
   (import (chezscheme))
+
+  ;; The generated schema of vhc/chr/ir.chr (make build writes it).
+  (define ir-schema-path "build/gen/ychr/ground-types/ir.schema.scm")
 
   ;; The whole text of a file. "" for an empty file.
   (define (slurp path)

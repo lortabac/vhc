@@ -1,2 +1,2 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 0 () ()) ((dep "main" "M.Util") (dep "base" "Prelude")) () #f)

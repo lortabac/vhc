@@ -121,7 +121,7 @@
               (map type-entry-name
                    (filter (lambda (t) (null? (type-entry-cons t))) types)))
 
-(check-equal! "constructor count" 147 (length all-cons))
+(check-equal! "constructor count" 148 (length all-cons))
 
 ;; The con-entry of c.
 (define (con-named c)
@@ -213,7 +213,7 @@ below). These two tables are the only hand-kept parts of the test.
 |#
 
 (define shape-rules
-  `(;; The format line: (vhc-core 1).
+  `(;; The format line: (vhc-core 2).
     (vhc-core version (= ,format-version)
               ("unsupported format version" (version (= ,(+ format-version 1)))))
     ;; LEVEL is 0, 1 or 2.
@@ -301,6 +301,8 @@ below). These two tables are the only hand-kept parts of the test.
     (case bndr (con id) ("a case binder must be an id or a cobndr" (bndr (con tybndr))))
     (nonrec bndr (con id) ("a let binder must be an id" (bndr (con cobndr))))
     (def bndr (con id) ("a let binder must be an id" (bndr (con tybndr))))
+    ;; A dictsel's N is >= 0.
+    (dictsel index default ("a dictsel N must be >= 0" (index (= -1))))
     ;; An fexport's CONV is ccall or capi.
     (fexport conv (= ccall) ("an fexport CONV must be ccall or capi" (conv (= primcall))))
     ;; Names: every local binder is an l name, the k-th has serial k.
@@ -331,6 +333,8 @@ below). These two tables are the only hand-kept parts of the test.
     (spec head default ("the HEAD of a spec must be an e name" (head (l-name))))
     (spec name default ("a spec NAME must be an e name" (name (l-name))))
     (extid name default ("an extid NAME must be an e name" (name (l-name))))
+    (dictsel name default ("a dictsel NAME must be an e name" (name (l-name))))
+    (dictsel cls default ("a dictsel CLASS must be an e name" (cls (l-name))))
     (fexport name default ("an fexport NAME must be an e name" (name (l-name))))))
 
 ;; The rows and BAD rules whose LABEL is no field of their C. A renamed

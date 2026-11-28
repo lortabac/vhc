@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Foreign" (flags 1 () ()) ((dep "ghc-internal" "GHC.Internal.Ptr")) ((export nsvar (e "main" "Foreign" "twice"))) #t)
 (extid (e "ghc-internal" "GHC.Internal.Prim" "+#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")))) lifted primop)
 (extid (e "ghc-internal" "GHC.Internal.Types" "I#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) (tcon (e "ghc-internal" "GHC.Internal.Types" "Int"))) lifted worker)

@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "Main" (flags 1 ("-fcross-module-specialise" "-fenable-rewrite-rules" "-fignore-asserts" "-fspecialise" "-fstrictness" "-funbox-small-strict-fields" "-fworker-wrapper") ("-fexpose-all-unfoldings" "-fignore-interface-pragmas" "-fomit-interface-pragmas" "-fpedantic-bottoms" "-fspecialise-aggressively" "-funbox-strict-fields")) ((dep "base-4.22.0.0-2cc2" "Prelude")) ((export nsvar (e "main" "Main" "main"))) #t)
 (extid (e "ghc-internal" "GHC.Internal.CString" "unpackCString#") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Prim" "Addr#")) (tcon (e "ghc-internal" "GHC.Internal.Types" "List") (tcon (e "ghc-internal" "GHC.Internal.Types" "Char")))) lifted vanilla)
 (extid (e "ghc-internal" "GHC.Internal.System.IO" "putStrLn") (arrow tt many (tcon (e "ghc-internal" "GHC.Internal.Types" "List") (tcon (e "ghc-internal" "GHC.Internal.Types" "Char"))) (tcon (e "ghc-internal" "GHC.Internal.Types" "IO") (tcon (e "ghc-internal" "GHC.Internal.Tuple" "Unit")))) lifted vanilla)

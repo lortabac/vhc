@@ -1,4 +1,4 @@
-(vhc-core 1)
+(vhc-core 2)
 (header "main" "M" (flags 1 () ()) () () #t)
 (data (e "main" "M" "T") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Lifted")))) ((con (e "main" "M" "A") 1 () () () (tcon (e "main" "M" "T")) (e "main" "M" "A") () #f) (con (e "main" "M" "B") 2 () () () (tcon (e "main" "M" "T")) (e "main" "M" "B") () #f)))
 (data (e "main" "M" "U") () (tcon (e "ghc-internal" "GHC.Internal.Prim" "TYPE") (tprom (e "ghc-internal" "GHC.Internal.Types" "BoxedRep") (tprom (e "ghc-internal" "GHC.Internal.Types" "Unlifted")))) ((con (e "main" "M" "UA") 1 () () () (tcon (e "main" "M" "U")) (e "main" "M" "UA") () #f)))

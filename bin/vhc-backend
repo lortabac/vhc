@@ -1,16 +1,17 @@
 #!/usr/bin/env -S scheme --script
 ;;; vhc-backend compile [OPTION...] FILE... | vhc-backend iface FILE.vbi:
-;;; compiles .vcore files and prints .vbi files. The work is in
-;;; (vhc backend main).
+;;; compiles .vcore files and prints .vbi files. compile --dump-ir
+;;; also prints the IR. The work is in (vhc backend main).
 ;;;
 ;;; This is only a launcher, like bin/vhc-check (see there for why it
 ;;; breaks some STYLE rules, and why it needs make build).
 ;;;
-;;; Exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing
-;;; file or a directory, a file that can't be read or isn't UTF-8, a
-;;; file with no externals section, a bad .vbi, no build, or an
-;;; internal error. A broken build (a library not found on import) is an
-;;; uncaught Chez error: 255.
+;;; Exit status: 0 ok, 1 a diag in some file (including a construct M2
+;;; doesn't lower), 2 bad usage, a missing file or a directory, a file
+;;; that can't be read or isn't UTF-8, a file with no externals
+;;; section, a bad .vbi, no build, or an internal error (including an
+;;; IR lint problem). A broken build (a library not found on import) is
+;;; an uncaught Chez error: 255.
 (import (chezscheme))
 
 ;; The repo root: the parent of the script's dir. Same rules as in

@@ -1,0 +1,9 @@
+% What the IR lint (vhc backend ir-lint) knows about where it is.
+:- module(ir_lint, [type(ctx/0)]).
+:- use_module(scheme).
+:- use_module(core, [type(rep/0)]).
+
+% CTX: what an expr is a tail of (Note [Tails] in (vhc backend
+% ir-lint)). in_fun: a fun body, a top's too. in_thunk: a thunk body.
+% in_eval: an eval rhs. in_lv: a let-values rhs, reps its binders'.
+:- chr_type ctx ---> in_fun ; in_thunk ; in_eval ; in_lv(reps :: list(rep)).

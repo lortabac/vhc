@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-dictsel-type.vcore:14:10: error: dictsel (e "main" "M" "one") does not have a selector type of (e "main" "M" "S")

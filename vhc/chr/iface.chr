@@ -35,9 +35,11 @@
 %   reference to it is a value.
 % - caf: a thunk. A use forces it.
 % - static_con: static data of this constructor. A use is
-%   known-evaluated. Never an erased constructor: such a binder is
-%   what it aliases, and takes that kind (a unary-class instance may be
-%   a CAF). A box constructor is fine: its value is evaluated.
+%   known-evaluated. Never an erased constructor: a binder x = N y
+%   has the kind of y alone as a rhs, (var y): static_con when y is a
+%   nullary con, else caf. So x = N f (f a fun) and $fC = C:UC $cop
+%   are cafs (Note [Top kinds] in (vhc backend rep)). A box
+%   constructor is fine: its value is evaluated.
 % - static_pap: a procedure with this many parameters left.
 % - unlifted: a top-level Addr# string (D192 (3)). Never forced.
 %   Its rep is addr: kind unlifted and rep addr say the same thing.
@@ -70,8 +72,8 @@
 % table of a type is its cons list: codegen builds the rtd-to-tag
 % table for dataToTag# from it.
 % UNARY is not stored: a unary class is class with an erased
-% constructor. Class-op selectors are not marked: a consumer finds the
-% class from the extid's TYPE.
+% constructor. Class-op selectors are not marked here: a consumer finds
+% the class from the extid's TYPE, or from the Core dictsel mark.
 %
 % Note [Representation classes]
 % §8.1's cases, one per constructor:

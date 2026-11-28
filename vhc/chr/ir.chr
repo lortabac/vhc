@@ -11,11 +11,25 @@
 % with ours (YCHR-20018).
 %
 % Note [Reps after flattening]
-% A var's rep is a Core REP (§6.1). After flattening, no variable has
-% a tuple or sum rep. This is a lint rule, not a type. So the IR may
-% still hold one between lowering steps. The reps of a foreign op are
-% a signature, not variables: zero and tuple stay there. Codegen
-% erases State# and splits the result.
+% A var's rep is a Core REP (§6.1). Lowering flattens unboxed tuples
+% (D89): no variable has a tuple or sum rep. A zero leaf stays, as a
+% zero-width variable, so arities agree with the iface's (rep-width).
+% A sum is its slots, the tag (a word) first (Note [Unboxed sums] in
+% (vhc backend lower)). A slot not used by the value holds a dummy: 0
+% of the slot's rep, or void for a lifted or unlifted slot.
+% This is a lint rule, not a type. The reps of a foreign op are a
+% signature, not variables: zero and tuple stay there. Codegen erases
+% State# and splits the result.
+%
+% Note [Multiple values]
+% values and let-values carry a tuple's leaves, zero ones too. Every
+% producer of a tuple (call, apply, prim, foreign, values) returns its
+% non-zero leaves as Scheme values: none gives one unspecified value,
+% one a plain value (S02's primop contract). let-values binds the
+% non-zero binders, or takes one value and drops it. So codegen
+% always erases the zero atoms of values and the zero binders of
+% let-values. A lifted let-values binder is not evaluated: tuple
+% parts may be thunks.
 %
 % Note [Var records at uses]
 % A use carries the var record of its binding (name, rep, evaluated),
@@ -42,8 +56,11 @@
 %
 % Note [Strings]
 % A string literal is an index into the module's strings table. The
-% table has one bytevector per distinct literal, indexed from 0. The
-% string table pass builds it. Codegen gives each entry a top-level
+% table has one bytevector per distinct literal, indexed from 0.
+% Lowering builds it, in Core order (first use), with the same bytes
+% at the same index. A str atom may appear anywhere, and a top-level
+% string shares its index with them. An entry may be unused (dead code
+% that lowering drops). Codegen gives each entry a top-level
 % immobile bytevector (§8.3). lit never holds a string. A top-level
 % Addr# binding is the rhs string(index), as GHC's StgTopStringLit: it
 % binds the var to the address of that entry. Lint allows string only
@@ -75,12 +92,22 @@
 % tell ByteArray# from other unlifted args (UnliftedFFITypes). Fine
 % for M2; to revisit before M4.
 %
+% Note [Join scope]
+% join and joinrec come from the join-point pass: Note [Join points]
+% in (vhc backend join-points) has the rules. Tail positions: the expr
+% itself; the body of let, letrec, eval and let-values; alt rhss; the
+% rhs and body of join and joinrec. A label is in scope through tail
+% positions only: not in a fun or thunk body, an eval rhs or a
+% let-values rhs. A jump has as many args as the join's params.
+%
 % Note [known_calls]
-% fun's flag of D101: every call of the function is known and
-% saturated, so codegen may drop its zero-width parameters (D53). The
-% IR keeps them. The join-point pass sets it. It is #f on every
-% top-level function (D53: top level only at -O2 whole-program,
-% later).
+% fun's flag of D101: every use of the function is a saturated call
+% (or it has none), so codegen may drop its zero-width parameters
+% (D53). The IR keeps them. It is set on local funs only, #f on every
+% top (D53: top level only at -O2 whole-program, later). A join has no
+% flag: every jump is known, so codegen may drop all of a join's
+% zero-width params. The rule: Note [Known calls] in (vhc backend
+% join-points).
 %
 % Note [No back-patch marks]
 % §7.3 Recursive data. Codegen back-patches every forward reference
@@ -120,8 +147,11 @@
 % VAR: a variable, at its binding and at each use (Note [Var records at uses]).
 :- chr_type var ---> var(name :: name, rep :: rep, evaluated :: bool).
 
-% ATOM. str: a strings table index (Note [Strings]). void: the dummy
-% (Note [void]).
+% ATOM. str: a strings table index (Note [Strings]). lit: never a
+% string or a label. A bignat lit is a BigNat# (unlifted): codegen
+% makes one constant byte array of its 64-bit limbs, lowest first,
+% native endian, no zero top limb (0 is empty). void: the dummy (Note
+% [void]).
 :- chr_type atom ---> use(var :: var)
                     ; lit(lit :: literal)
                     ; str(index :: int)
@@ -186,8 +216,11 @@
 
 %%% Modules
 
-% TOP: a top-level binding. thunk is a CAF; con and pap are static data;
-% string is an Addr# literal.
+% TOP: a top-level binding. thunk is a CAF; con and pap are static data,
+% their var evaluated (Note [Top kinds] in (vhc backend rep)). Static
+% tops may form cycles (ys = x : ys). Each cycle has a lazy field or a
+% pap arg on it: codegen builds along strict fields first and patches
+% those at load. string is an Addr# literal.
 :- chr_type top ---> top(bndr :: var, rhs :: rhs).
 
 % MODULE (Note [Module]).

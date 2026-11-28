@@ -1,0 +1,258 @@
+# Lowering fixtures
+
+Hand-written Core for tests/unit/lower.ss. Each file reads and lints
+clean. The test lowers it, compares each top with a datum, checks
+that the module's decls are the file's, and runs the IR lint on the
+IR ((vhc backend ir-lint)). Every file lowers as a whole except
+unsupported.vcore: its entries are lowered one at a time. Entries
+are one line each (the canonical text, D163).
+
+- erasure.vcore: casts, type args and type binders go; a cobndr is a
+  zero-width param; a coarg body is void; a lam in expression position
+  is let f = fun … in f.
+- tail.vcore: the tail force (D123): lifted params and imported ids
+  are forced; own funs, unlifted vars (int and unlifted) and literals
+  are not; a top rec of lambdas is one fun per def.
+- decls.vcore: an own data decl goes through to the IR module as is.
+- calls.vcore: known funs (call, pap, over-application), unknown and
+  imported heads (eval then apply), a head that is no var, a coarg
+  arg (void), cast and type-lam heads.
+- anf.vcore: args become atoms left to right: thunks, a lambda arg
+  (fun), an under-applied fun (pap), an unlifted arg (eval); the rep
+  of an unknown callee's param comes from its TYPE (a local fn, an
+  imported fn, the extra arg of an over-application, a type lam's
+  kind).
+
+- cons.vcore: workers: nullary, lazy and strict fields, eta-expansion,
+  I# of an Int# arg, cons as args (con rhs, or a thunk when a strict
+  field needs a force or an unlifted arg needs an eval).
+- reps.vcore: reps from types and decls: a State# param (zero), a
+  type family param (lifted), an unlifted datatype (its con's var is
+  unlifted, from the decl's kind).
+- bindings.vcore: lets: an alias (of a known fun too: still a call or
+  a pap), an unlifted let (eval), a let of a fun, a con (its floats
+  outside), a pap, a thunk (a con with a strict field to force too), a
+  let as an arg, an over-applied local fun (slots from its TYPE). Tops:
+  a CAF and its tail force (D123), static cons (a forward ref in a
+  strict field), a CAF in a strict field and a con arg (thunks), a pap,
+  a use of a static top (not forced).
+- letrec.vcore: local recs (Note [Recursive lets] in (vhc backend
+  lower)): joinrecs of tail-called funs, a letrec with a pap and an
+  escaping fun; mixed groups: xs = 1 : xs (the I# float in the
+  group), two thunks, a con + thunk + fun (no joinrec, known_calls
+  #t from a thunk member), a rec alias, s = s, a thunk float where
+  an eval would be (I# (y +# 1#)), a lambda value whose body keeps
+  the usual floats, a strict field of a group con (a thunk def), a
+  nested con with a strict group field (a thunk float), a group fun
+  as a con arg (known_calls #f); groups nested in a thunk and in a
+  lambda, an inner value holding an outer one in a strict field;
+  tuple and sum vars as args (values) and tuple and sum worker args
+  (thunks); a pap value with a thunk float, a pap of a group fun
+  (known_calls #f); strict fields holding earlier floats; a strict
+  field holding a later group fun.
+- case.vcore: the generic case: the scrutinee is eval-bound, the case
+  binder evaluated, an alias when the scrutinee is in WHNF (a literal,
+  an unlifted or evaluated var), field binders (strict ones evaluated),
+  alits, an empty case, an unlifted scrutinee, an existential (its kind
+  gives a slot rep), an empty case on a lifted non-trivial scrutinee
+  (eval, then case … []).
+- box.vcore: transparent boxes: a case on a box con (I#, an own Int#
+  box, an unlifted ByteArray# box, one with an existential) is eval n
+  = (atom b), no case node; a default beside it goes; on an evaluated
+  scrutinee the case binder is an alias. Generic: a default-only case,
+  a record with one lifted field, two cons, a one-zero-field con (tag).
+- list.vcore: List keeps Core's con names (acon [] and :, con :, con
+  []); a static top nil = con [] [].
+- gadt.vcore: a GADT equality REPARG binder is a zero-width field
+  var; a cobndr among a con's existentials is no IR binder, and its
+  coarg in a worker app fills no field (con MkX [x], a static top).
+- unary.vcore: unary classes (UCM1): own selectors (method, superclass,
+  a field of type a) are fun (d) d; a non-unary selector is a case;
+  a dfun C:UC @Int $cop is a thunk of $cop, one with a dict arg a fun
+  of a pap; an op applied to more args is an apply of the dict (slots
+  from the op's TYPE, through an alias too), or a call when the dict
+  is a known fun, or an eval then an apply when it is no atom; a
+  worker with more args through a cast applies its field; casts
+  around the op or the dict, and nested workers, go; a bare C:UC is
+  the identity fun, a bare op a use; imported ops (unary: d; not
+  unary: an apply); a dfun call is a call; an erased acon case is
+  lazy (case binder and field are aliases, or a thunk; a default
+  beside it goes; a default-only case forces); x = C:K @T A is con A,
+  and is a value in a strict field.
+- prims.vcore: table primops: +# in tail, two unlifted args in ANF
+  order, an unlifted arg to an unknown callee, a prim scrutinee, a
+  bare negateInt# (eta fun), a partial maskAsyncExceptions# (a zero
+  eta param), an over-applied raise#, newMutVar# (a lazy arg, a
+  State# token, a tuple result in tail), writeMutVar# (zero result by
+  eval), the ok-for-spec floats (I# (y +# 1#) and I# (quotInt# y 3#)
+  are values, quotInt# y z and y 0# thunks), x = K negateInt# and
+  f = negateInt# (CAFs), tagToEnum# @Bool (tail, partial), dataToTag
+  at Int and Double (box: 0), Bool, a 3-con type, Large, partial, and
+  on an evaluated arg.
+- magic.vcore: magic ids: seq in tail, in a lazy arg (thunk),
+  partial and bare (eta funs), with a non-trivial first arg,
+  over-applied, at Int#; coerce (trivial, non-trivial, partial: the
+  identity), unsafeCoerce# at one rep; realWorld#, void#, proxy#
+  (void) and nullAddr# (lit nulladdr) as args; the DataToTag merge at
+  Int and Double (box: 0), Bool, a 3-con type, Large, through a cast
+  on the dict, and the dict as a value (eta fun with the box rule);
+  the unsafeEqualityProof case (wild dead, wild used: the proof's
+  var, nested); lazy and runRW# (applies).
+- foreign.vcore: foreign calls: ccall unsafe sin under-applied (eta
+  fun, as GHC's $wccall), ccall safe cos (safe kept), primcall
+  stg_paniczh (res (tuple zero zero)) and stg_vhcProbe (any static
+  primcall). Lowers as a whole.
+- unsupported.vcore: what M2 does not lower (D191 (7) 6), one top
+  each: capi, dynamic, a static value, &free, a foreign import
+  wrapper label. Each is lowered with the others stubbed and gives
+  its "unsupported in M2: …" message. Same header and extdecls as
+  foreign.vcore (module Foreign).
+- tuples.vcore: unboxed tuples: quotRemInt# bound (let-values) and
+  in tail (the prim stays); IO-style ret (values, x lazy), bind (a
+  let-values from an apply), a known call's lifted leaf forced; a
+  tuple param (two params), passed on, inline (# x, y #), from a call
+  (let-values), to an unknown callee (atoms from its TYPE, nested
+  too); a pap and an over-application of a fun with a tuple param
+  (split after the tuple); nested construction, destructuring, the
+  case binder used whole; a 1-tuple; all-zero (# State#, State# #);
+  (##) as an arg, a result and a case; unlifted lets (no binding;
+  let-values of a prim); a let-bound lambda returning a tuple; an
+  under-applied unboxed worker (eta fun, known by its TYPE); a con
+  with a strict tuple field (atoms flattened, leaves lazy).
+- sums.vcore: unboxed sums: construction of each alt (tag, slot
+  casts of Word8#/Int#/Int64#/a literal, dummies 0 and void, word64
+  and double dummies); cases on the tag (no default: the first alt
+  becomes it; default and one acon; default and two acons; a lone
+  acon with no tag test, also on a worker app; a tuple field; a zero
+  field is void); a sum in a sum (built, and a case on the inner
+  tag); a sum in a tuple; a sum param passed on, inline as an arg,
+  from an apply (let-values), to an unknown callee, the case binder
+  used whole; a let of a sum (no binding); a bare sum worker (eta
+  fun); a con with a strict sum REPARG (lifted slot lazy), built and
+  scrutinized; EmptyCase on a sum and on a tuple.
+- joins.vcore: join points (D91): a shared fail (# #) and nested
+  fails (the outer jumped to from the inner's rhs); a local loop and
+  even/odd (joinrecs); a letrec with an escaping binder (letrec,
+  per-binder known_calls); nullary joins of a thunk and of Int#
+  (also a nested ok-for-spec eval); evals that stay (a call, a
+  can_fail quotInt#); thunks that stay (forced in a scrutinee, an arg
+  in one alt, captured by a thunk); joins in an eval rhs, after seq,
+  through an alias, with a tuple param and a tuple result; the
+  extra-lambda case (a pap: no join); known_calls #t (a call in a
+  thunk, a scrutinee, an over-application, some tail calls, dead)
+  and #f (a pap, an arg); exported and local tops stay #f.
+- strings.vcore: string literals (D192 (3)): str atoms in a fun
+  body, a CAF, a thunk arg, a local Addr# let and a scrutinee; the
+  same bytes share one index; Addr# tops (string INDEX), one sharing
+  an atom's index, and a use of one; an empty string; TrNameS of a
+  string (static con) and the $trModule shape (CAF, no hoisting);
+  exact float and double literals and a bignat in static cons. The
+  module's strings are checked in order.
+- statics.vcore: top kinds (Note [Top kinds] in (vhc backend rep)),
+  rec defs too: a TyCon-like static con (word64 > 2^63), a nested con
+  (CAF), xs = 1 : xs (CAF) and ys = one : ys (static, self-reference),
+  two CAFs in a rec, a rec of a con, a fun and a CAF, the $fC/$cop
+  rec (CAF alias), the unsafeEqualityProof shape, x = x, static paps
+  (var evaluated, a value in a strict field, not forced on use, one of
+  a str atom), a static cycle through a strict field and a pap arg
+  (s1 = S 0# pz; pz = f3 s1), and CAFs: a pap of (##), an imported
+  head, a bare fun.
+
+## Where each construct is used
+
+`file:N` is line N of `tests/lower/file`: the Core entry whose IR
+has the construct. Lines are for the current fixtures. The coverage
+test in tests/unit/lower.ss checks that the corpus has every
+constructor of `vhc/chr/ir.chr` (module aside: it is the container)
+and known_calls #t and #f.
+
+### IR constructors (vhc/chr/ir.chr)
+
+| Type | Constructor | Where |
+|---|---|---|
+| var | `var` | everywhere; tail.vcore:15 |
+| atom | `use` | tail.vcore:15 |
+| atom | `lit` | case.vcore:21, anf.vcore:23; bignat strings.vcore:44 |
+| atom | `str` | strings.vcore:29, statics.vcore:28 |
+| atom | `void` | erasure.vcore:19, magic.vcore:52, sums.vcore:34 |
+| rhs | `fun` | tail.vcore:15 |
+| rhs | `thunk` | anf.vcore:17, letrec.vcore:33 |
+| rhs | `con` | cons.vcore:21, letrec.vcore:32 |
+| rhs | `pap` | calls.vcore:17, statics.vcore:43 |
+| rhs | `string` | strings.vcore:32, strings.vcore:34 |
+| effect | `no_effect` | prims.vcore:39 |
+| effect | `can_fail` | prims.vcore:50, joins.vcore:35 |
+| effect | `throws_exception` | prims.vcore:45 |
+| effect | `read_write_effect` | prims.vcore:46, foreign.vcore:20 |
+| op | `primop` | prims.vcore:39 |
+| op | `foreign` | foreign.vcore:20, foreign.vcore:22 |
+| expr | `atom` | tail.vcore:15 |
+| expr | `call` | calls.vcore:16 |
+| expr | `apply` | calls.vcore:20, calls.vcore:21 |
+| expr | `prim` | prims.vcore:39, foreign.vcore:21 |
+| expr | `let` | bindings.vcore:24 |
+| expr | `letrec` | letrec.vcore:32, joins.vcore:30 |
+| expr | `eval` | tail.vcore:15 (tail force), anf.vcore:24 |
+| expr | `case` | case.vcore:20; empty case.vcore:25 |
+| expr | `join` | joins.vcore:26 |
+| expr | `joinrec` | joins.vcore:28, letrec.vcore:27 |
+| expr | `jump` | joins.vcore:26 |
+| expr | `values` | tuples.vcore:29, sums.vcore:34 |
+| expr | `let-values` | tuples.vcore:30, sums.vcore:48 |
+| bind | `bind` | letrec.vcore:32 |
+| jbind | `jbind` | joins.vcore:28 |
+| alt | `alt` | case.vcore:20 |
+| top | `top` | every entry |
+| module | `module` | every file (the container) |
+| fun flag | known_calls `#t`, `#f` | joins.vcore:39, tail.vcore:15 |
+
+### Lowering rules (spec §7.3)
+
+| Rule | Where |
+|---|---|
+| Results in WHNF: the tail force (D123) | tail.vcore:15 (param), tail.vcore:17 (imported), bindings.vcore:32 (CAF); not forced: tail.vcore:16, tail.vcore:18 |
+| Zero-width params kept (D29) | erasure.vcore:19 (cobndr), reps.vcore:18 (State#), prims.vcore:44 (eta) |
+| known_calls (D53, D101) | #t joins.vcore:39, letrec.vcore:34; #f joins.vcore:44 (pap), joins.vcore:54 (tops) |
+| State tokens and effects (D33) | prims.vcore:46 (newMutVar#), prims.vcore:47 (writeMutVar#); foreign calls read_write_effect foreign.vcore:20 |
+| Unboxed tuples flattened (D89) | tuples.vcore:27, tuples.vcore:32 (param), tuples.vcore:30 (let-values), tuples.vcore:47 (all zero) |
+| Unboxed sums: tag and slots (D89) | sums.vcore:34 (build), sums.vcore:36 (case), sums.vcore:57 (nested) |
+| Join points: a fun (D91) | joins.vcore:26, joins.vcore:27 |
+| Join points: joinrec | joins.vcore:28, joins.vcore:29, letrec.vcore:27 |
+| Join points: nullary | joins.vcore:31, joins.vcore:32 (Int#) |
+| Saturated primops (eta) | prims.vcore:43, prims.vcore:44, foreign.vcore:20 |
+| Recursive data in letrec | letrec.vcore:32 (xs = 1 : xs), letrec.vcore:34; tops statics.vcore:32, statics.vcore:53 |
+| Strings: str atoms, string tops | strings.vcore:29, strings.vcore:34 |
+| EmptyCase | case.vcore:25, case.vcore:28, sums.vcore:63 |
+| Static forms (D124) | none: M3 |
+
+Other lowering topics (Notes in (vhc backend lower)):
+
+| Topic | Where |
+|---|---|
+| Erasure: casts, types, coercions | erasure.vcore:15, erasure.vcore:18 |
+| Calls: known, pap, over, unknown | calls.vcore:16, calls.vcore:17, calls.vcore:19, calls.vcore:20 |
+| ANF of args | anf.vcore:18 |
+| Workers and strict fields | cons.vcore:22, cons.vcore:29 |
+| Tops and statics (Note [Top kinds]) | statics.vcore:27, statics.vcore:43 |
+| Magic ids | magic.vcore:41 (seq), magic.vcore:48 (coerce), magic.vcore:59 (unsafeEqualityProof) |
+| Foreign calls | foreign.vcore:20 |
+| Unary classes | unary.vcore:28, unary.vcore:33 |
+| Transparent boxes | box.vcore:23 |
+| List names | list.vcore:18 |
+| GADT and cobndrs | gadt.vcore:19, gadt.vcore:21 |
+
+### Unsupported in M2 (D191 (7) 6)
+
+| Construct | Message | Where |
+|---|---|---|
+| capi call | `capi foreign call tan` | unsupported.vcore:20; FFI:76 |
+| dynamic ccall | `dynamic foreign call` | unsupported.vcore:21; FFI:81 |
+| ccall of a value | `foreign import of the value errno` | unsupported.vcore:22 |
+| `&sym` label | `label literal free` | unsupported.vcore:23; FFI:79 |
+| wrapper | `foreign import wrapper …` | unsupported.vcore:24; FFI:83 |
+| dynamic capi, dynamic primcall | `capi foreign call`, `dynamic primcall` | none |
+
+`FFI:N` is a line of tests/core/golden/main/FFI.vcore, lowered
+entry by entry in lower.ss. Also unsupported, built in lower.ss
+with no fixture: a string alit, a vector primop (D162), a con of
+a type whose kind gives no rep, unsafeCoerce# across reps.

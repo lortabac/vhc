@@ -1,0 +1,1 @@
+tests/core/lint/fail/scope-dictsel-twice.vcore:15:10: error: dictsel (e "main" "M" "m") is marked twice (first on line 14)

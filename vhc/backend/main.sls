@@ -2,8 +2,9 @@
 ;;; and prints .vbi files (spec §9.1, §9.2, D191 (2), D195).
 ;;; bin/vhc-backend sets the library paths and calls main.
 ;;;
-;;; For now compile only writes the .vbi, built from Core (Note
-;;; [Provisional interface] in (vhc backend core-iface)): no .so yet.
+;;; For now compile lowers each module to the IR, lints it and writes
+;;; the .vbi, built from Core (Note [Provisional interface] in (vhc
+;;; backend core-iface)): no .so yet. See Note [Lowering in compile].
 ;;;
 ;;; say!, print-diags!, path-problems, option-arg? and
 ;;; condition->string are copies of (vhc core main)'s. run! is too, but
@@ -14,15 +15,21 @@
   (import (chezscheme)
           (vhc std)
           (vhc core read)
-          (only (vhc core text) diag->line)
-          (only (vhc core lint) vcore-externals?)
+          (vhc match)
+          (only (vhc core text) diag->line diag-at)
+          (only (vhc core lint) vcore-externals? binds-first-line)
+          (only (vhc core pretty) pretty-entry pretty-width)
           (vhc backend iface)
           (vhc backend names)
           (vhc backend core-iface)
+          (only (vhc backend lower) try-lower-vcore)
+          (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
+          (only (vhc backend ir-print) for-each-ir-line)
           (prefix (vhc backend timing) tm:)
           (prefix (ychr ground-types timing) timing:)
           (prefix (ychr ground-types core) core:)
-          (prefix (ychr ground-types core_file) cf:))
+          (prefix (ychr ground-types core_file) cf:)
+          (prefix (ychr ground-types lower) lower:))
 
   (define usage-line
     (string-append "usage: vhc-backend compile [--out DIR] [--iface-dir DIR]..."
@@ -30,10 +37,11 @@
                    " | vhc-backend iface FILE.vbi"))
 
   ;; Runs vhc-backend. args: the command-line arguments. Returns the
-  ;; exit status: 0 ok, 1 a diag in some file, 2 bad usage, a missing
-  ;; file or a directory, a file that can't be read or isn't UTF-8, a
-  ;; file with no externals section, a bad .vbi, or an internal error
-  ;; (D135).
+  ;; exit status: 0 ok, 1 a diag in some file (including a construct M2
+  ;; doesn't lower), 2 bad usage, a missing file or a directory, a file
+  ;; that can't be read or isn't UTF-8, a file with no externals
+  ;; section, a bad .vbi, or an internal error (including an IR lint
+  ;; problem) (D135).
   (define (main args)
     (cond
       [(null? args) (usage! "no command given")]
@@ -70,41 +78,46 @@
   ;; missing). iface-dirs: where the .vbi of imports are, each an
   ;; existing dir. level: Chez's optimize-level for the generated code,
   ;; 2 or 3 (§9.1), not the Core header level the iface records.
-  ;; iface-dirs and level are not used yet. timings:
-  ;; print the timing lines (--timings).
+  ;; iface-dirs and level are not used yet. timings?: print the
+  ;; timing lines (--timings). dump-ir?: print the IR (--dump-ir).
   (define-record-type options
-    (fields out iface-dirs level timings?)
+    (fields out iface-dirs level timings? dump-ir?)
     (sealed #t))
 
-  ;; compile [OPTION…] FILE…: the options come first. --dump-ir and
-  ;; --dump-scheme exit 2 for now, before any work. --timings prints
-  ;; "timing UNIT MODULE PHASE MS" lines on stdout after each module and
+  ;; compile [OPTION…] FILE…: the options come first. --dump-scheme
+  ;; exits 2 for now, before any work. --timings prints "timing UNIT
+  ;; MODULE PHASE MS" lines on stdout after each module and
   ;; "timing-total PHASE MS" lines at the end (CPU ms, 3 decimals).
+  ;; --dump-ir prints each module's IR on stdout (Note [Lowering in
+  ;; compile]).
   (define (compile-command! args)
-    (let loop ([args args] [out "."] [dirs '()] [level 3] [timings? #f])
+    (let loop ([args args] [out "."] [dirs '()] [level 3] [timings? #f] [dump-ir? #f])
       (cond
         [(null? args) (usage! "no FILE given")]
         [(string=? (car args) "--out")
          (if (dir-arg? (cdr args))
-             (loop (cddr args) (cadr args) dirs level timings?)
+             (loop (cddr args) (cadr args) dirs level timings? dump-ir?)
              (usage! "--out needs a DIR"))]
         [(string=? (car args) "--iface-dir")
          (if (dir-arg? (cdr args))
-             (loop (cddr args) out (cons (cadr args) dirs) level timings?)
+             (loop (cddr args) out (cons (cadr args) dirs) level timings? dump-ir?)
              (usage! "--iface-dir needs a DIR"))]
         [(string=? (car args) "--level")
          (let ([n (and (pair? (cdr args)) (string->number (cadr args)))])
            (if (and n (or (= n 2) (= n 3)) (exact? n))
-               (loop (cddr args) out dirs n timings?)
+               (loop (cddr args) out dirs n timings? dump-ir?)
                (usage! "--level needs 2 or 3")))]
         [(string=? (car args) "--timings")
-         (loop (cdr args) out dirs level #t)]
-        [(some? (memp (lambda (o) (string=? o (car args)))
-                      '("--dump-ir" "--dump-scheme")))
-         (say! (string-append (car args) ": not yet"))
+         (loop (cdr args) out dirs level #t dump-ir?)]
+        [(string=? (car args) "--dump-ir")
+         (loop (cdr args) out dirs level timings? #t)]
+        [(string=? (car args) "--dump-scheme")
+         (say! "--dump-scheme: not yet")
          2]
         [(option-arg? (car args)) (usage! (string-append "unknown option " (car args)))]
-        [else (compile-files! (make-options out (reverse dirs) level timings?) args)])))
+        [else
+         (compile-files! (make-options out (reverse dirs) level timings? dump-ir?)
+                         args)])))
 
   ;; Do the args start with a DIR? An empty one is no DIR (--out ""
   ;; would write under /), nor an option (a dir -x is given as ./-x).
@@ -142,15 +155,17 @@
     (fields diags problem)
     (sealed #t))
 
-  ;; Compiles the file path. Writes <out>/<unit>/<Module>.vbi, named by
-  ;; the header, not by path. A file with no externals is a problem:
+  ;; Compiles the file path: read, lower and lint (Note [Lowering in
+  ;; compile]), then write <out>/<unit>/<Module>.vbi, named by the
+  ;; header, not by path. A file with no externals is a problem:
   ;; lowering needs the extids. The whole file is one module span of the
   ;; timer (Note [Timer clock] in (vhc backend timing)); its lines are
-  ;; printed at the end with --timings.
+  ;; printed at the end with --timings, unless the file has diags
+  ;; (spec §2.2).
   (define (compile-file! opts timer path)
     (let* ([r (tm:with-module! timer (lambda () (compile-body! opts timer path)))]
            [outcome (snd r)])
-      (when (options-timings? opts)
+      (when (and (options-timings? opts) (null? (outcome-diags outcome)))
         (print-lines! (fst r)))
       outcome))
 
@@ -186,17 +201,64 @@
                 [unit (core:header-unit h)]
                 [mname (core:header-module h)])
            (tm:set-module! timer unit mname)
-           (tm:with-phase! timer timing:iface
-                           (lambda ()
-                             (write-module-iface! opts (input-hash in) v unit mname)))
-           (make-outcome diags none))])))
+           ;; The file's own guard: Note [Lowering in compile].
+           (guard (c [(i/o-error? c)
+                      (file-problem diags path (string-append "i/o error: "
+                                                              (condition->string c)))]
+                     [else
+                      (file-problem diags path (string-append "internal error: "
+                                                              (condition->string c)))])
+             (cond
+               [(lower-and-lint! opts timer path v)
+                => (lambda (o)
+                     (make-outcome (append diags (outcome-diags o)) (outcome-problem o)))]
+               [else
+                (tm:with-phase!
+                 timer timing:iface
+                 (lambda () (write-module-iface! opts (input-hash in) v unit mname)))
+                (make-outcome diags none)])))])))
+
+  ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
+  ;; it. Gives none if all went well, else what to report (Note
+  ;; [Lowering in compile]). Lowering and the lint are timed as lower,
+  ;; the dump is not.
+  (define (lower-and-lint! opts timer path v)
+    (match (tm:with-phase! timer timing:lower (lambda () (try-lower-vcore v)))
+      [(lower:lowered m)
+       (when (options-dump-ir? opts)
+         (dump-ir! m))
+       (let ([ps (tm:with-phase! timer timing:lower
+                                 (lambda () (lint-ir (vcore->lint-env v) m)))])
+         (if (null? ps)
+             none
+             (some (file-problem '() path
+                                 (string-append "internal error: "
+                                                (lint-problem->string (car ps)))))))]
+      [(lower:unsupported k message)
+       (some (make-outcome (list (diag-at path (+ (binds-first-line v) k) 1 message))
+                           none))]))
+
+  ;; The outcome of the file path with diags and the problem "PATH:
+  ;; message".
+  (define (file-problem diags path message)
+    (make-outcome diags (some (string-append path ": " message))))
+
+  ;; Prints the IR module m on stdout, each line laid out by
+  ;; pretty-entry.
+  (define (dump-ir! m)
+    (for-each-ir-line (lambda (line)
+                        (pretty-entry (current-output-port) line pretty-width))
+                      m))
 
   ;; Builds the .vbi of v, whose .vcore has the hash core-hash, and
-  ;; writes it.
+  ;; writes it. The iface and its path come first, so a raise there
+  ;; leaves no empty dir.
   (define (write-module-iface! opts core-hash v unit mname)
-    (let ([x (vcore->iface v core-hash)])
-      (ensure-directory! (unit-dir (options-out opts) unit))
-      (write-iface! (iface-path (options-out opts) unit mname) x)))
+    (let* ([x (vcore->iface v core-hash)]
+           [path (iface-path (options-out opts) unit mname)]
+           [dir (unit-dir (options-out opts) unit)])
+      (ensure-directory! dir)
+      (write-iface! path x)))
 
   ;; Runs run-file! (path to outcome) on each file in order, as run!
   ;; in (vhc core main), but with no up-front read: see Note [One read
@@ -250,6 +312,40 @@
   prints it, and no later file is compiled. The files before it keep
   their output: diags, .vbi, timing lines. D195 (4) narrows D135 so
   for vhc-backend.
+  |#
+
+  #| Note [Lowering in compile]
+
+  compile lowers each module (try-lower-vcore, with join points) and
+  runs the IR lint on it, both timed as the lower phase. The .vbi is
+  written only if both went well. What can go wrong:
+
+  - a construct M2 does not lower (Note [Unsupported in M2] in (vhc
+    backend lower)): a diag "unsupported in M2: …" at line LINE,
+    column 1, LINE the line of the entry it is in (a rec entry is one
+    line). Exit 1. Only the first one of a module is reported.
+  - a lint problem: "PATH: internal error: IR lint: …", only the first
+    one. Exit 2.
+  - any other raise while the file is lowered or its .vbi written:
+    "PATH: internal error: TEXT" ("PATH: i/o error: TEXT" for an i/o
+    error). Exit 2. compile-body!'s guard catches it.
+
+  In each case the file gets no new .vbi, and the run goes on with the
+  next file: the message names the file, and the files are
+  independent. An older .vbi at its path stays, as GHC keeps an old
+  .hi. Only a file that can't be read or isn't UTF-8 stops the run
+  (Note [One read per file]): that raise is in the read phase, outside
+  the file's guard.
+
+  --dump-ir prints the module's IR on stdout once it is lowered,
+  before the lint, so a lint problem still shows the IR. The dump is
+  not timed as lower: it is in the driver row. The text is ir-print's
+  (Note [IR text] in (vhc backend ir-print)), each line laid out by
+  (vhc core pretty). The layout is quadratic in the nesting (Note
+  [Pretty layout] there): fine for test-sized files. A file with a
+  diag prints no IR. Dumping doesn't stop the .vbi, as with GHC's
+  -ddump-* flags. With --timings the dump of a module comes before its
+  timing lines.
   |#
 
   ;;; iface
