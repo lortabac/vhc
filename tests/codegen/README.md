@@ -16,3 +16,9 @@ tests/unit/vcore-build.ss builds every source again and compares.
   (apply1, apply2), a pap top, a top with a State# dummy and a call
   that passes it (0), a local fun with known_calls that drops its
   State# param, a str atom, a string top, a double literal.
+- thunks.vcore: thunks, CAFs and forces, no data (S04.T02): a thunk
+  with a write in it (forced twice, runs once), a CAF that forces an
+  imported fun (the test defines main:Probe.tick), a CAF before the
+  fun it calls, a CAF and a local thunk that are <<loop>>, thunks
+  inside a thunk, 9 and 8 free vars (thunkv, thunk8), and a letrec of
+  a fun and a thunk (a patch).

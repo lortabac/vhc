@@ -1,9 +1,9 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions only for now (S04.T01):
-;;; a module with a thunk or a con gives "not yet" (exit 2), and its
-;;; .vbi is built in this process for the iface checks.
+;;; bad usage exits 2. Codegen does functions and thunks for now
+;;; (S04.T01, T02): a module with a con gives "not yet" (exit 2), and
+;;; its .vbi is built in this process for the iface checks.
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
@@ -39,7 +39,7 @@
 (define funs "tests/codegen/funs.vcore")
 
 ;; The stderr of a codegen "not yet" for file, raised by function who,
-;; for the form what ("thunk top (S04.T02)").
+;; for the form what ("con (S04.T03)").
 (define (not-yet-error file who what)
   (string-append "vhc-backend: " file ": internal error: Exception in " who
                  ": not yet: " what "\n"))
@@ -68,8 +68,7 @@
        (check-equal! (string-append f ": status") status st)
        (check-equal! (string-append f ": no stdout") "" o)
        (check-equal! (string-append f ": stderr") err e))))
- (list (list "decls" 2 (not-yet-error (pass-file "decls") "eval->datum"
-                                       "eval that forces (S04.T02)"))
+ (list (list "decls" 0 "")
        (list "exprs" 1 (unsupported-diag "exprs" 12))
        (list "externals-types" 0 "")
        (list "foreign" 1 (unsupported-diag "foreign" 9))
@@ -88,7 +87,7 @@
 
 ;; The .so and .vbi paths come from the header, not from the file
 ;; name. A file with a diag or an internal error gets none.
-(check-equal! "the compiled files" '("Ext.so" "Ext.vbi")
+(check-equal! "the compiled files" '("Decls.so" "Decls.vbi" "Ext.so" "Ext.vbi")
               (list-sort string<? (directory-list (string-append out "/main"))))
 
 (define (vbi mname) (string-append out "/main/" mname ".vbi"))
@@ -160,9 +159,8 @@
 
 ;; Tycons: family and axiom are left out, cons in tag order. The one
 ;; binder is the selector insert. Coll is unary, so lowering makes it
-;; fun (d) d: still fun 1, as here. Decls has thunks: its .vbi is
-;; built here.
-(write-vbi! (pass-file "decls") "Decls")
+;; fun (d) d: still fun 1, as here. The .vbi is the one compile
+;; wrote above.
 (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi "Decls")))])
   (let* ([lines (read-lines o)]
          [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
@@ -352,13 +350,13 @@
       (string-append "(nonrec (id " (main-name ":Main" "main") " " int-ty " lifted #f) "
                      (stat-var "p2") ")")))))
 
-;; Stat has static cons: codegen can't do them yet, so its .vbi is
-;; built here.
+;; Stat has cons: codegen can't do them yet, so its .vbi is built
+;; here.
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " out " " stat-path))])
   (check-equal! "Stat: status" 2 status)
   (check-equal! "Stat: not yet"
-                (not-yet-error stat-path "top->datum" "con top (S04.T03)") e))
+                (not-yet-error stat-path "local-rhs->datum" "con (S04.T03)") e))
 (write-vbi! stat-path "Stat")
 
 (define i-hash-con '(e "ghc-internal" "GHC.Internal.Types" "I#"))
@@ -413,9 +411,10 @@
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
 
-;; Every file is lowered and linted. The two FFI files get a diag; the
-;; others all get as far as codegen, which can't do their thunks and
-;; cons yet: a "not yet" each (no IR lint problem). The run goes on.
+;; Every file is lowered and linted. The two FFI files get a diag.
+;; Codegen can't do cons yet, so the run exits 2, and every other
+;; stderr line is a codegen "not yet" (no IR lint problem). The run
+;; goes on after each.
 (let-values ([(status o e)
               (vhc-backend (apply string-append "compile --out " work "/golden"
                                   (map (lambda (f) (string-append " " f)) golden-files)))])
@@ -697,18 +696,16 @@
     (call-with-string-output-port (lambda (p) (print-ir-module p (lower-vcore v))))))
 
 ;; The module line, then the tops (Tail has no strings). The IR is
-;; laid out, so some tops take more than one line. Tail has forces,
-;; which codegen can't do yet: exit 2, but the IR is printed.
+;; laid out, so some tops take more than one line. Then the module is
+;; compiled as usual.
 (let ([dir (string-append work "/dump")])
   (let-values ([(status o e)
                 (vhc-backend (compile-args "--out" dir "--dump-ir" tail-file))])
     (let ([xs (read-datums o)]
           [n-tops (length (filter (lambda (l) (starts-with? l "(top "))
                                   (split-lines tail-ir)))])
-      (check-equal! "--dump-ir: status 2" 2 status)
-      (check-equal! "--dump-ir: codegen's not yet"
-                    (not-yet-error tail-file "eval->datum" "eval that forces (S04.T02)")
-                    e)
+      (check-equal! "--dump-ir: status 0" 0 status)
+      (check-equal! "--dump-ir: no stderr" "" e)
       (check-equal! "--dump-ir: module line" '(module "main" "Tail" 1) (car xs))
       (check-equal! "--dump-ir: the tops" n-tops (length (cdr xs)))
       (check! "--dump-ir: all tops" (for-all (lambda (x) (eq? (car x) 'top)) (cdr xs)))
@@ -723,13 +720,14 @@
       (check! "--dump-ir: some top is laid out on more lines"
               (> (length (split-lines o)) (length xs)))
       (check-equal! "--dump-ir: the IR text, laid out" tail-ir (undo-pretty o))
-      (check! "--dump-ir: no .vbi" (not (file-exists? (string-append dir "/main")))))))
+      (check-equal! "--dump-ir: the .so and .vbi" '("Tail.so" "Tail.vbi")
+                    (list-sort string<? (directory-list (string-append dir "/main")))))))
 
 ;; Two files: two modules, in order.
 (let-values ([(status o e)
               (vhc-backend (compile-args "--out" (string-append work "/dump2") "--dump-ir"
                                          tail-file decls))])
-  (check-equal! "--dump-ir, two files: status 2 (not yet)" 2 status)
+  (check-equal! "--dump-ir, two files: status 0" 0 status)
   (check-equal! "--dump-ir, two files: module lines"
                 '((module "main" "Tail" 1) (module "main" "Decls" 1))
                 (filter (lambda (x) (eq? (car x) 'module)) (read-datums o))))

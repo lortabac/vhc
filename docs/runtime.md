@@ -126,18 +126,25 @@ for 1…8 free variables; a `thunkv` is 32 plus its vector.
 
 ### The code procedure
 
-What codegen emits for a thunk site, here with 3 free variables:
+What codegen emits for a thunk site, here with 3 free variables
+(Note [Thunks] in `(vhc backend codegen)`, spec D212):
 
 ```scheme
 (define |U:M.f%t3|
-  (lambda (t fv1)
-    (let ([fv2 (thunk3-s2 t)] [fv3 (thunk3-s3 t)])
-      (thunk3-s2-set! t 0)
-      (thunk3-s3-set! t 0)
+  (lambda (%t x%1)
+    (let ([y%4 (thunk3-s2 %t)] [z%7 (thunk3-s3 %t)])
+      (thunk3-s2-set! %t 0)
+      (thunk3-s3-set! %t 0)
       body)))
 ```
 
-- Two parameters: the thunk and the value of slot 1.
+- Two parameters: the thunk and the value of slot 1. The thunk is
+  `%t`, a codegen temporary. Slot 1 is the first free variable, under
+  its own local name; with no free variable it is `%n`, and the
+  allocation passes 0.
+- The slots are the free variables in serial order (`x%1`, `y%4`,
+  `z%7`). Each keeps its local name, so the body is the same code as
+  anywhere else. A `thunkv` reads its vector into `%s`.
 - Copy slots 2…K into locals, then clear them with the fixnum `0`,
   before any call. A literal immediate skips the write barrier; we
   use `0`.
@@ -149,9 +156,11 @@ What codegen emits for a thunk site, here with 3 free variables:
   check.
 
 Allocation is `(make-thunk3 code fv1 fv2 fv3)`. `letrec` back-patches
-slots with `thunk-s1-set!` and `thunkK-sJ-set!` before the first
-force. A CAF is a thunk in a top-level variable:
-`(define |U:M.x| (make-thunk1 |U:M.x%t0| 0))`.
+slots with `thunk-s1-set!`, `thunkK-sJ-set!` and, for a `thunkv`,
+`vector-set!` on `thunkv-fvs`, before the first force (Note
+[Recursive groups] in `(vhc backend codegen)`). A CAF is a thunk in a
+top-level variable: `(define |U:M.x| (make-thunk1 |U:M.x%t0| 0))`,
+after its code procedures. Forcing is always `whnf`.
 
 ### force-thunk and the windows
 
@@ -407,7 +416,11 @@ in both variants (cp0 makes `$object-ref`, `$object-set!` and
 ```
 
 `'RTD` is the rtd object, not a symbol. A strict field is a plain
-read. For a pair it is the same with `car`/`set-car!`. A
+read. The lazy-field pattern is not at the read in the `case`
+alternative: it is at the forcing `eval` of the field's binder, in the
+same procedure (spec D212 (6)), so a field the alternative doesn't use
+is not forced. Codegen makes every force in one place, `force-datum`.
+For a pair it is the same with `car`/`set-car!`. A
 `(define |U:M.C%rtd| 'RTD)` can stay, for tools and the REPL.
 `rt-data.ss` checks that cp0 inlines the three ops at levels 2 and 3,
 and prints whether `force-field!` is inlined into a caller (it isn't).
