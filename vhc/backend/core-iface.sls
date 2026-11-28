@@ -6,7 +6,9 @@
     ;; The iface of a module
     vcore->iface
     ;; Its part, for tests. S04.T06 builds the final iface from it.
-    decl->tycon)
+    decl->tycon
+    ;; The tycons of decls, for codegen (S04.T03)
+    named-tycons extdecl-tycons)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -221,6 +223,32 @@
       [(core:family _ _ _) none]
       [(core:abstract _ _ _) none]
       [(core:axiom _ _ _ _) none]))
+
+  ;; The tycons of the decls ds that have one, each with the decl's
+  ;; name: codegen's facts of the cons (S04.T03). The rule is the
+  ;; iface's, so codegen and the .vbi agree.
+  (define (named-tycons ds)
+    (fold-right (lambda (d acc)
+                  (let ([t (decl->tycon d)])
+                    (if t (cons (pair (decl-name d) t) acc) acc)))
+                '()
+                ds))
+
+  ;; The tycons of v's extdecls, as named-tycons gives them. S04.T06
+  ;; reads them from the imports' .vbi instead.
+  (define (extdecl-tycons v)
+    (named-tycons (map core:extdecl-decl (cf:vcore-extdecls v))))
+
+  ;; The name of a decl.
+  (define (decl-name d)
+    (match d
+      [(core:data name _ _ _) name]
+      [(core:newtype name _ _ _ _) name]
+      [(core:class name _ _ _ _ _) name]
+      [(core:prim name _ _) name]
+      [(core:family name _ _) name]
+      [(core:abstract name _ _) name]
+      [(core:axiom name _ _ _) name]))
 
   (define (build-tycon d name dkind cs)
     (iface:make-tycon (e-occ name) dkind

@@ -1,23 +1,33 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
-;;; S04.T01, T02): forms of hand-built IR compared as datums, slot
-;;; clearing, then tests/codegen/funs.vcore and thunks.vcore compiled
-;;; at levels 3 and 2, loaded in this process and called, then the
-;;; same through bin/vhc-backend.
+;;; S04.T01, T02, T03a): forms of hand-built IR compared as datums,
+;;; slot clearing, then tests/codegen/funs.vcore, thunks.vcore and
+;;; data.vcore (with datalib.vcore) compiled at levels 3 and 2, loaded
+;;; in this process and called, then the same through bin/vhc-backend.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc core read)
         (only (vhc core text) diag->line)
         (vhc backend lower)
         (vhc backend ir-lint)
         (vhc backend codegen)
-        (only (vhc backend names) decode-thunk-code decode-local top-symbol)
+        (only (vhc backend core-iface) named-tycons extdecl-tycons)
+        (only (vhc backend names) decode-thunk-code decode-local top-symbol rtd-symbol)
+        (only (vhc backend iface) con-uid)
         (only (vhc runtime apply) apply1)
         (only (vhc runtime thunk) whnf thunk-state update-list-head
-              set-update-list-head!)
+              set-update-list-head! make-thunk1 thunk?)
         (only (vhc runtime exception) haskell-exception? haskell-exception-payload)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types ir) ir:))
 
 (define work "build/test-codegen")
+
+;; The forms of codegen are (import …) then one let-syntax around the
+;; rest (Note [Module forms]). unwrap takes the let-syntax away, so
+;; the tests can compare the forms.
+(define (unwrap forms) (cons (car forms) (cddr (cadr forms))))
+
+;; The unwrapped forms of the IR module m, with no imported types.
+(define (unwrapped-forms m) (unwrap (module->forms m '())))
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
 
@@ -43,7 +53,7 @@
 ;; The forms of a module with a top f, a fun with params and body,
 ;; then a top io that f may call.
 (define (fun-forms params body)
-  (module->forms (module-of (list (top "f" (fun params body)) io-top) '())))
+  (unwrapped-forms (module-of (list (top "f" (fun params body)) io-top) '())))
 
 ;; The define of f in those forms (after its thunk codes), and its
 ;; lambda, and the lambda's body.
@@ -71,7 +81,7 @@
                 (define main:M.%s1 (string-literal-address (make-string-literal '#vu8())))
                 (define main:M.f (lambda (x%0) x%0))
                 (define main:M.h main:M.%s1))
-              (module->forms
+              (unwrapped-forms
                (module-of (list (top "f" (fun (list x) (atom (use x))))
                                 (ir:make-top (ir:make-var (top-name "h") core:addr #t)
                                              (ir:make-string 1)))
@@ -138,7 +148,7 @@
               '((import (vhc runtime))
                 (define main:M.f (lambda (x%0) (main:M.g x%0 0)))
                 (define main:M.g (lambda (x%0 s%1) x%0)))
-              (module->forms
+              (unwrapped-forms
                (module-of
                 (list (top "f" (fun (list x)
                                     (ir:make-call (top-var "g") (list (use x) ir:void))))
@@ -166,7 +176,7 @@
               '((import (vhc runtime))
                 (define main:M.f (lambda (x%0 s%1 y%3) x%0))
                 (define main:M.p (lambda (%v1 %v2) (main:M.f 1 %v1 %v2))))
-              (module->forms
+              (unwrapped-forms
                (module-of (list (top "f" (fun (list x state y) (atom (use x))))
                                 (top "p" (ir:make-pap (top-var "f") (list (int 1)))))
                           '())))
@@ -233,7 +243,7 @@
 
 ;; The forms of a module with the one top f = fun params body.
 (define (forms-of-f params body)
-  (module->forms (module-of (list (top "f" (fun params body))) '())))
+  (unwrapped-forms (module-of (list (top "f" (fun params body))) '())))
 
 ;; v1 … vn, Int# vars with serials 1 … n.
 (define (int-vars n) (map (lambda (i) (int-var "v" (+ i 1))) (iota n)))
@@ -367,7 +377,7 @@
                 (define main:M.k%t1 (lambda (%t %n) (apply1 main:M.g 1)))
                 (define main:M.k (make-thunk1 main:M.k%t0 0)))
               (let ([b (lazy-var "b" 3)])
-                (module->forms
+                (unwrapped-forms
                  (module-of
                   (list (top "k" (thunk (ir:make-let b (thunk (apply-g (list (int 1))))
                                                      (apply-g (list (use b)))))))
@@ -377,7 +387,7 @@
               "a CAF with free vars"
               (error-text
                (lambda ()
-                 (module->forms
+                 (unwrapped-forms
                   (module-of (list (top "k" (thunk (atom (use x))))) '())))))
 
 ;; What is a slot: f = fun [x, s, h0] (let h = fun [y, z] y in let t =
@@ -392,7 +402,7 @@
        [u (int-var "u" 7)]
        [g-args (list (use p) (use u) (use state) (ir:make-str 0) (use (top-var "io"))
                      (use imported))]
-       [forms (module->forms
+       [forms (unwrapped-forms
                (module-of
                 (list io-top
                       (top "f"
@@ -509,18 +519,13 @@
 
 ;;; Not yet
 
-(define (not-yet-of tops) (error-text (lambda () (module->forms (module-of tops '())))))
+(define (not-yet-of tops) (error-text (lambda () (unwrapped-forms (module-of tops '())))))
 
 ;; The text of the error of a module with one top f = fun [x] body.
 (define (not-yet-body body) (not-yet-of (list (top "f" (fun (list x) body)))))
 
-(check-equal! "not yet: con top" "not yet: con top (S04.T03)"
+(check-equal! "not yet: con top" "not yet: con top (S04.T03b)"
               (not-yet-of (list (top "c" (ir:make-con (top-name "C") '())))))
-(check-equal! "not yet: a con in a letrec" "not yet: con (S04.T03)"
-              (let ([c (fun-var "c" 2)])
-                (not-yet-body
-                 (ir:make-letrec (list (ir:make-bind c (ir:make-con (top-name "C") '())))
-                                 (atom (use c))))))
 (check-equal! "not yet: values" "not yet: values (S04.T04)"
               (not-yet-body (ir:make-values (list (use x)))))
 (check-equal! "not yet: join" "not yet: join (S04.T04)"
@@ -531,9 +536,301 @@
                                                            (core:make-static "f" #t)
                                                            (list core:int) core:int)
                                           (list (use x)) ir:read_write_effect #t)))
-(check-equal! "not yet: case on a constructor" "not yet: case on a constructor (S04.T03)"
-              (let ([a (ir:make-alt (core:make-acon (top-name "C")) '() (atom (int 1)))])
-                (not-yet-body (ir:make-case (use x) (list a)))))
+
+;;; Data (Note [Data] and Note [Write-back])
+
+(define (ty occ) (core:make-tcon (top-name occ) '()))
+(define (lazy-arg rep) (core:make-reparg (ty "X") rep #f))
+(define (strict-arg rep) (core:make-reparg (ty "X") rep #t))
+(define (con-of name tag args) (core:make-con name tag '() '() '() (ty "T") name args #f))
+(define (data-of name cons) (core:make-data name '() (ty "K") cons))
+
+;; Own types: Color (enum), Opt (Maybe-like), Mix (3 cons, 2 records,
+;; a strict field), One (one record con), Wide (a record with zero,
+;; tuple and sum leaves, and a tag con with a zero field), Box (a box).
+(define red (con-of (top-name "Red") 1 '()))
+(define green (con-of (top-name "Green") 2 '()))
+(define blue (con-of (top-name "Blue") 3 '()))
+(define none-con (con-of (top-name "None") 1 '()))
+(define some-con (con-of (top-name "Some") 2 (list (lazy-arg core:lifted))))
+(define m0 (con-of (top-name "M0") 1 '()))
+(define m1 (con-of (top-name "M1") 2 (list (strict-arg core:lifted))))
+(define m2
+  (con-of (top-name "M2") 3 (list (lazy-arg core:lifted) (lazy-arg core:lifted))))
+(define mk-one
+  (con-of (top-name "MkOne") 1 (list (lazy-arg core:lifted) (lazy-arg core:int))))
+(define w-con
+  (con-of (top-name "W") 1
+          (list (lazy-arg core:lifted) (lazy-arg core:zero)
+                (lazy-arg (core:make-tuple (list core:int core:zero core:lifted)))
+                (lazy-arg (core:make-sum (list core:word core:lifted))))))
+(define z-con (con-of (top-name "Z") 2 (list (lazy-arg core:zero))))
+(define mk-box (con-of (top-name "MkBox") 1 (list (lazy-arg core:int))))
+(define mk-pt
+  (con-of (top-name "MkPt") 1 (list (strict-arg core:lifted) (lazy-arg core:lifted))))
+
+(define own-decls
+  (list (data-of (top-name "Color") (list red green blue))
+        (data-of (top-name "Opt") (list none-con some-con))
+        (data-of (top-name "Mix") (list m0 m1 m2))
+        (data-of (top-name "One") (list mk-one))
+        (data-of (top-name "Wide") (list w-con z-con))
+        (data-of (top-name "Box") (list mk-box))
+        (data-of (top-name "Pt") (list mk-pt))))
+
+;; List, imported (its decl as an extdecl gives).
+(define (types-name occ) (core:make-e "ghc-internal" "GHC.Internal.Types" occ))
+(define nil-con (con-of (types-name "[]") 1 '()))
+(define cons-con
+  (con-of (types-name ":") 2 (list (lazy-arg core:lifted) (lazy-arg core:lifted))))
+(define list-imports
+  (named-tycons (list (data-of (types-name "List") (list nil-con cons-con)))))
+
+;; The rtd form of the con c with n fields.
+(define (rtd c n) `(%rtd ,(con-uid c) ,(rtd-symbol (core:con-name c)) ,n))
+
+;; The unwrapped forms of a module of the own types and the tops.
+(define (data-forms tops)
+  (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '())
+                         list-imports)))
+
+;; The body of f = fun params body, with the own types.
+(define (data-body params body)
+  (caddr (caddr (find (lambda (f) (eq? (cadr f) 'main:M.f))
+                      (cdr (data-forms (list (top "f" (fun params body)))))))))
+
+(check-equal! "data: rtd defines and tag tables, fixnum-only and box types skipped"
+              `((import (vhc runtime))
+                (define main:M.Some%rtd ,(rtd some-con 1))
+                (register-tag-table! 'main:M.Opt
+                                     (list (cons 0 0) (cons ,(rtd some-con 1) 1)))
+                (define main:M.M1%rtd ,(rtd m1 1))
+                (define main:M.M2%rtd ,(rtd m2 2))
+                (register-tag-table! 'main:M.Mix
+                                     (list (cons 0 0) (cons ,(rtd m1 1) 1)
+                                           (cons ,(rtd m2 2) 2)))
+                (define main:M.MkOne%rtd ,(rtd mk-one 2))
+                (register-tag-table! 'main:M.One (list (cons ,(rtd mk-one 2) 0)))
+                (define main:M.W%rtd ,(rtd w-con 5))
+                (register-tag-table! 'main:M.Wide
+                                     (list (cons ,(rtd w-con 5) 0) (cons 1 1)))
+                (define main:M.MkPt%rtd ,(rtd mk-pt 2))
+                (register-tag-table! 'main:M.Pt (list (cons ,(rtd mk-pt 2) 0))))
+              (data-forms '()))
+
+(define a1 (lazy-var "a" 1))
+(define n2 (int-var "n" 2))
+(define s3 (fun-var "s" 3))
+
+;; let c = con name as in c, in f = fun [a, n].
+(define (con-code name as)
+  (let ([c (fun-var "c" 9)])
+    (data-body (list a1 n2) (ir:make-let c (ir:make-con name as) (atom (use c))))))
+
+(check-equal! "con: a tag con drops its zero atom"
+              '(let ([c%9 1]) c%9)
+              (con-code (top-name "Z") (list ir:void)))
+(check-equal! "con: a record stores the non-zero leaves, a void slot is 0"
+              `(let ([c%9 ((record-constructor ,(rtd w-con 5)) a%1 n%2 a%1 0 a%1)]) c%9)
+              (con-code (top-name "W")
+                        (list (use a1) ir:void (use n2) ir:void (use a1) ir:void
+                              (use a1))))
+(check-equal! "con: a box is its field"
+              '(let ([c%9 n%2]) c%9)
+              (con-code (top-name "MkBox") (list (use n2))))
+(check-equal! "con: (:) is cons, [] is '()"
+              '((let ([c%9 (cons a%1 a%1)]) c%9) (let ([c%9 '()]) c%9))
+              (list (con-code (types-name ":") (list (use a1) (use a1)))
+                    (con-code (types-name "[]") '())))
+
+(define (alt-con name bs rhs) (ir:make-alt (core:make-acon name) bs rhs))
+
+;; case s of alts, in f = fun [a, n, s].
+(define (con-case alts) (data-body (list a1 n2 s3) (ir:make-case (use s3) alts)))
+
+(define x4 (lazy-var "x" 4))
+(define y5 (lazy-var "y" 5))
+(define v6 (fun-var "v" 6))
+
+(check-equal! "case: an enum covered is a fixnum case, the last alt the else"
+              '(case s%3 [(0) 1] [(1) 2] [else 3])
+              (con-case (list (alt-con (top-name "Red") '() (atom (int 1)))
+                              (alt-con (top-name "Green") '() (atom (int 2)))
+                              (alt-con (top-name "Blue") '() (atom (int 3))))))
+(check-equal! "case: an enum with a default"
+              '(case s%3 [(1) 2] [else 0])
+              (con-case (list (alt-default (atom (int 0)))
+                              (alt-con (top-name "Green") '() (atom (int 2))))))
+(check-equal! "case: no default, not covered: unreachable"
+              '(case s%3 [(0) 1] [else (error 'vhc "unreachable")])
+              (con-case (list (alt-con (top-name "Red") '() (atom (int 1))))))
+(check-equal! "case: Maybe-like: fixnum?, then the one record with no test"
+              `(if (fixnum? s%3)
+                   0
+                   (let ([x%4 ((record-accessor ,(rtd some-con 1) 0) s%3)]) x%4))
+              (con-case (list (alt-con (top-name "None") '() (atom (int 0)))
+                              (alt-con (top-name "Some") (list x4) (atom (use x4))))))
+(check-equal! "case: 3 cons, 2 records: an rtd chain"
+              `(if (fixnum? s%3)
+                   0
+                   (let ([%r (record-rtd s%3)])
+                     (cond
+                       [(eq? %r ,(rtd m1 1))
+                        (let ([v%6 ((record-accessor ,(rtd m1 1) 0) s%3)]) 1)]
+                       [else
+                        (let ([x%4 ((record-accessor ,(rtd m2 2) 0) s%3)]
+                              [y%5 ((record-accessor ,(rtd m2 2) 1) s%3)])
+                          2)])))
+              (con-case (list (alt-con (top-name "M0") '() (atom (int 0)))
+                              (alt-con (top-name "M1") (list v6) (atom (int 1)))
+                              (alt-con (top-name "M2") (list x4 y5) (atom (int 2))))))
+(check-equal! "case: both parts need the default: bound once as %d"
+              `(let ([%d (lambda () 9)])
+                 (if (fixnum? s%3)
+                     (%d)
+                     (let ([%r (record-rtd s%3)])
+                       (cond
+                         [(eq? %r ,(rtd m2 2))
+                          (let ([x%4 ((record-accessor ,(rtd m2 2) 0) s%3)]
+                                [y%5 ((record-accessor ,(rtd m2 2) 1) s%3)])
+                            2)]
+                         [else (%d)]))))
+              (con-case (list (alt-default (atom (int 9)))
+                              (alt-con (top-name "M2") (list x4 y5) (atom (int 2))))))
+(check-equal! "case: one part needs the default: no %d"
+              '(if (fixnum? s%3) 0 9)
+              (con-case (list (alt-default (atom (int 9)))
+                              (alt-con (top-name "M0") '() (atom (int 0))))))
+(check-equal! "case: one record con: no test"
+              `(let ([x%4 ((record-accessor ,(rtd mk-one 2) 0) s%3)]
+                     [n%7 ((record-accessor ,(rtd mk-one 2) 1) s%3)])
+                 n%7)
+              (con-case (list (alt-con (top-name "MkOne") (list x4 (int-var "n" 7))
+                                       (atom (use (int-var "n" 7)))))))
+(check-equal! "case: zero binders are not bound"
+              `(if (fixnum? s%3)
+                   0
+                   (let ([p%10 ((record-accessor ,(rtd w-con 5) 0) s%3)]
+                         [q%12 ((record-accessor ,(rtd w-con 5) 1) s%3)]
+                         [r%14 ((record-accessor ,(rtd w-con 5) 2) s%3)]
+                         [t%15 ((record-accessor ,(rtd w-con 5) 3) s%3)]
+                         [u%16 ((record-accessor ,(rtd w-con 5) 4) s%3)])
+                     q%12))
+              (con-case (list (alt-con (top-name "Z") (list (zero-var "z" 20))
+                                       (atom (int 0)))
+                              (alt-con (top-name "W")
+                                       (list (lazy-var "p" 10) (zero-var "z" 11)
+                                             (int-var "q" 12) (zero-var "z" 13)
+                                             (lazy-var "r" 14)
+                                             (local-var "t" 15 core:word #t)
+                                             (lazy-var "u" 16))
+                                       (atom (use (int-var "q" 12)))))))
+(check-equal! "case: List is pair?"
+              '(if (pair? s%3) (let ([x%4 (car s%3)] [y%5 (cdr s%3)]) 1) 0)
+              (con-case (list (alt-con (types-name "[]") '() (atom (int 0)))
+                              (alt-con (types-name ":") (list x4 y5) (atom (int 1))))))
+(check-equal! "case: List, a default for []"
+              '(if (pair? s%3) (let ([x%4 (car s%3)] [y%5 (cdr s%3)]) 1) 9)
+              (con-case (list (alt-default (atom (int 9)))
+                              (alt-con (types-name ":") (list x4 y5) (atom (int 1))))))
+
+;; Write-back, on Pt: MkPt v x, v strict.
+(define r8 (fun-var "r" 8))
+(define pt (rtd mk-pt 2))
+
+;; The write-back of the binder b, with the store store.
+(define (write-back b store)
+  `(if (thunk? ,b) (let ([%w (force-thunk ,b)]) ,store %w) ,b))
+
+;; The alts of case s of MkPt v x -> rhs, and its code.
+(define (pt-alts rhs) (list (alt-con (top-name "MkPt") (list v6 x4) rhs)))
+(define (pt-case rhs) (con-case (pt-alts rhs)))
+
+;; The binds of the MkPt alt.
+(define pt-binds
+  `([v%6 ((record-accessor ,pt 0) s%3)] [x%4 ((record-accessor ,pt 1) s%3)]))
+
+(check-equal! "write-back: eval of a lazy record field"
+              `(let ,pt-binds
+                 (let ([r%8 ,(write-back 'x%4 `((record-mutator ,pt 1) s%3 %w))]) r%8))
+              (pt-case (ir:make-eval r8 (atom (use x4)) (atom (use r8)))))
+(check-equal! "write-back: none for a strict binder"
+              `(let ,pt-binds (let ([r%8 v%6]) r%8))
+              (pt-case (ir:make-eval r8 (atom (use v6)) (atom (use r8)))))
+(check-equal! "write-back: the forcing tail of a bigger rhs"
+              `(let ,pt-binds
+                 (let ([r%8 ,(write-back 'x%4 `((record-mutator ,pt 1) s%3 %w))]) r%8))
+              (pt-case (ir:make-eval r8
+                                     (ir:make-case (use n2)
+                                                   (list (alt-default (atom (use x4)))))
+                                     (atom (use r8)))))
+(check-equal! "write-back: a list tail is set-cdr!"
+              `(if (pair? s%3)
+                   (let ([x%4 (car s%3)] [y%5 (cdr s%3)])
+                     (let ([r%8 ,(write-back 'y%5 '(set-cdr! s%3 %w))]) r%8))
+                   0)
+              (con-case (list (alt-con (types-name "[]") '() (atom (int 0)))
+                              (alt-con (types-name ":") (list x4 y5)
+                                       (ir:make-eval r8 (atom (use y5))
+                                                     (atom (use r8)))))))
+
+(let ([t (lazy-var "t" 7)]
+      [h (fun-var "h" 7)])
+  (check-equal! "write-back: none in a nested thunk"
+                '(define main:M.f%t0 (lambda (%t x%4) (let ([r%8 (whnf x%4)]) r%8)))
+                (find (lambda (f) (eq? (cadr f) 'main:M.f%t0))
+                      (data-forms
+                       (list (top "f" (fun (list s3)
+                                           (ir:make-case
+                                            (use s3)
+                                            (pt-alts
+                                             (ir:make-let
+                                              t (thunk (ir:make-eval r8 (atom (use x4))
+                                                                     (atom (use r8))))
+                                              (atom (use t)))))))))))
+  (check-equal! "write-back: none in a local fun"
+                `(let ,pt-binds
+                   (let ([h%7 (lambda (n%2) (let ([r%8 (whnf x%4)]) r%8))]) h%7))
+                (pt-case (ir:make-let h (fun (list n2) (ir:make-eval r8 (atom (use x4))
+                                                                     (atom (use r8))))
+                                      (atom (use h))))))
+
+;; Cons in recursive groups (Note [Recursive groups]).
+(let ([b (fun-var "b" 5)]
+      [xs (fun-var "xs" 6)])
+  (check-equal! "letrec: xs = b : xs, a cons patched with set-cdr!"
+                '(let* ([b%5 n%2] [xs%6 (cons b%5 0)]) (set-cdr! xs%6 xs%6) xs%6)
+                (data-body (list n2)
+                           (ir:make-letrec
+                            (list (ir:make-bind b (ir:make-con (top-name "MkBox")
+                                                               (list (use n2))))
+                                  (ir:make-bind xs (ir:make-con (types-name ":")
+                                                                (list (use b) (use xs)))))
+                            (atom (use xs))))))
+(let ([o (fun-var "o" 5)])
+  (check-equal! "letrec: a record patched with its mutator"
+                `(let* ([o%5 ((record-constructor ,(rtd mk-one 2)) 0 n%2)])
+                   ((record-mutator ,(rtd mk-one 2) 0) o%5 o%5)
+                   o%5)
+                (data-body (list n2)
+                           (ir:make-letrec
+                            (list (ir:make-bind o (ir:make-con (top-name "MkOne")
+                                                               (list (use o) (use n2)))))
+                            (atom (use o))))))
+(let ([v (fun-var "v" 5)]
+      [h (fun-var "h" 6)]
+      [k (int-var "k" 7)])
+  (check-equal! "letrec: a strict field holding a later group fun: 0, then patched"
+                `(let* ([v%5 ((record-constructor ,(rtd m1 1)) 0)])
+                   (letrec ([h%6 (lambda (k%7) v%5)])
+                     ((record-mutator ,(rtd m1 1) 0) v%5 h%6)
+                     v%5))
+                (data-body (list n2)
+                           (ir:make-letrec
+                            (list (ir:make-bind v (ir:make-con (top-name "M1")
+                                                               (list (use h))))
+                                  (ir:make-bind h (fun (list k) (atom (use v)))))
+                            (atom (use v))))))
 
 ;;; funs.vcore, compiled and loaded here
 
@@ -550,14 +847,17 @@
 (check-equal! "funs: IR lint" '()
               (map lint-problem->string (lint-ir (vcore->lint-env funs-vcore) funs-ir)))
 
-(define funs-forms (module->forms funs-ir))
+(define funs-forms (module->forms funs-ir (extdecl-tycons funs-vcore)))
 
 (check-equal! "funs: import first" '(import (vhc runtime)) (car funs-forms))
+(check-equal! "funs: then the let-syntax of %rtd" '(let-syntax %rtd)
+              (list (car (cadr funs-forms)) (car (car (cadr (cadr funs-forms))))))
 
 ;; The define of main:Funs.occ in the forms.
 (define (define-of occ)
   (let ([sym (string->symbol (string-append "main:Funs." occ))])
-    (find (lambda (f) (and (eq? (car f) 'define) (eq? (cadr f) sym))) funs-forms)))
+    (find (lambda (f) (and (eq? (car f) 'define) (eq? (cadr f) sym)))
+          (unwrap funs-forms))))
 
 (check-equal! "funs: io keeps its dummy" '(define main:Funs.io (lambda (s%0) 42))
               (define-of "io"))
@@ -643,7 +943,8 @@
                      (caller "toTop" pass-to-top)
                      (caller "toApply" pass-to-apply)
                      (caller "tail" (atom (use state4))))
-               '()))
+               '())
+    '())
    so 2)
   (load so)
   (check-equal! "level 2: dropped param passed on"
@@ -674,7 +975,8 @@
                       (ir:make-let
                        t (thunk (ir:make-eval n size (ir:make-apply k (list (use n)))))
                        (ir:make-eval r (atom (use t)) (atom (use r)))))))
-      '()))))
+      '())
+     '())))
 
 ;; The forms with every datum that starts with sym taken out.
 (define (drop-forms sym d)
@@ -754,17 +1056,18 @@
 (check-equal! "unbound-locals finds one" '(y%9)
               (unbound-locals '(define a (lambda (x%1) (let ([z%2 x%1]) (z%2 y%9))))))
 
-(define (lowered-ir path)
+;; The forms of the .vcore at path, its IR linted first.
+(define (lowered-forms path)
   (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'lowered-ir "does not read" path))
+    (unless v (error 'lowered-forms "does not read" path))
     (let ([ir (lower-vcore v)])
       (check-equal! (string-append path ": IR lint") '()
                     (map lint-problem->string (lint-ir (vcore->lint-env v) ir)))
-      ir)))
+      (module->forms ir (extdecl-tycons v)))))
 
 (for-each
  (lambda (path)
-   (let* ([forms (module->forms (lowered-ir path))]
+   (let* ([forms (lowered-forms path)]
           [so (string-append work "/smoke-" (path-root (path-last path)) ".so")])
      (check-equal! (string-append path ": no unbound local") '()
                    (fold-right (lambda (f acc) (append (unbound-locals f) acc))
@@ -773,14 +1076,16 @@
      (compile-forms! forms so 2)
      (load so)
      (check! (string-append path ": loads at level 2") #t)))
- '("tests/lower/anf.vcore" "tests/lower/calls.vcore" "tests/lower/decls.vcore"
-   "tests/lower/erasure.vcore" "tests/lower/magic.vcore" "tests/lower/tail.vcore"
-   "tests/core/sexp/pass/decls.vcore" "tests/codegen/thunks.vcore"))
+ '("tests/lower/anf.vcore" "tests/lower/box.vcore" "tests/lower/calls.vcore"
+   "tests/lower/case.vcore" "tests/lower/cons.vcore" "tests/lower/decls.vcore"
+   "tests/lower/erasure.vcore" "tests/lower/magic.vcore" "tests/lower/reps.vcore"
+   "tests/lower/tail.vcore" "tests/core/sexp/pass/decls.vcore"
+   "tests/codegen/thunks.vcore" "tests/codegen/datalib.vcore" "tests/codegen/data.vcore"))
 
 ;;; thunks.vcore, compiled and loaded here
 
 (define thunks-path "tests/codegen/thunks.vcore")
-(define thunks-forms (module->forms (lowered-ir thunks-path)))
+(define thunks-forms (lowered-forms thunks-path))
 
 (define (thunks-value occ)
   (top-level-value (string->symbol (string-append "main:Thunks." occ))))
@@ -830,7 +1135,7 @@
 ;; The define of main:Thunks.occ in the forms.
 (define (thunks-define occ)
   (let ([sym (string->symbol (string-append "main:Thunks." occ))])
-    (find (lambda (f) (eq? (cadr f) sym)) (cdr thunks-forms))))
+    (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap thunks-forms)))))
 
 (check-equal! "thunks: cafF is a CAF"
               '(define main:Thunks.cafF (make-thunk1 main:Thunks.cafF%t0 0))
@@ -847,6 +1152,100 @@
   (check-thunks! "thunks, level 3" so3)
   (compile-forms! thunks-forms so2 2)
   (check-thunks! "thunks, level 2" so2))
+
+;;; data.vcore and datalib.vcore, compiled and loaded here
+
+(define data-path "tests/codegen/data.vcore")
+(define datalib-path "tests/codegen/datalib.vcore")
+
+(define (data-value occ)
+  (top-level-value (string->symbol (string-append "main:Data." occ))))
+
+;; A thunk that gives v.
+(define (thunk-of v) (make-thunk1 (lambda (t n) v) 0))
+
+;; Field i of the record r, by the rtd in the variable sym.
+(define (field-of sym i r) ((record-accessor (top-level-value sym) i) r))
+
+;; A record of the rtd in the variable sym.
+(define (record-of sym . args) (apply (record-constructor (top-level-value sym)) args))
+
+;; Loads the .so files at lib-path and path and calls their tops.
+;; name says which.
+(define (check-data! name lib-path path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (data-value occ))
+  (load lib-path)
+  (load path)
+  (check-equal! (t "isSome") '(0 1) (map (f "isSome") (list 0 ((f "mkSome") 5))))
+  (check-equal! (t "fromOpt") '(7 9) (map (lambda (o) ((f "fromOpt") 7 o))
+                                          (list 0 ((f "mkSome") 9))))
+  (check-equal! (t "color: an enum") '(10 20 30) (map (f "color") '(0 1 2)))
+  (check-equal! (t "mix: M0 is 0") 0 ((f "mkM0") 0))
+  (check-equal! (t "mix") '(0 5 2)
+                (map (f "mix") (list ((f "mkM0") 0) ((f "mkM1") 5) ((f "mkM2") 1 2))))
+  (check-equal! (t "mkM1: the strict field holds the value") 6
+                (field-of 'main:Data.M1%rtd 0 ((f "mkM1") (thunk-of 6))))
+  (check-equal! (t "mkZed: a con with a zero field is a tag") 0 ((f "mkZed") 0))
+  (check-equal! (t "get0, get63: 64 fields") '(1 2)
+                (let ([r ((f "mk64") 1 2)]) (list ((f "get0") r) ((f "get63") r))))
+  (check-equal! (t "notB: imported Bool") '(1 0) (map (f "notB") '(0 1)))
+  (check-equal! (t "cyc: xs = 1 : xs, then take 5") 5 ((f "cyc") 5))
+  (let ([xs ((f "cycList") 0)])
+    (check! (t "cycList: the cdr is the list") (eq? (cdr xs) xs))
+    (check-equal! (t "cycList: the car") 1 (car xs)))
+  (check-equal! (t "sumTake: lazy cars") 6
+                ((f "sumTake") 3 (list (thunk-of 1) 2 (thunk-of 3) 4)))
+  (check-equal! (t "dataToTag#: enum") 2 ((f "tagColor") 2))
+  (check-equal! (t "dataToTag#: mixed") '(0 1 2)
+                (map (f "tagMix") (list ((f "mkM0") 0) ((f "mkM1") 3) ((f "mkM2") 1 2))))
+  (check-equal! (t "dataToTag#: zero field") 0 ((f "tagZed") ((f "mkZed") 0)))
+  (check-equal! (t "dataToTag#: List") '(0 1) (map (f "tagList") (list '() (list 1))))
+  (check-equal! (t "dataToTag#: Bool") 1 ((f "tagBool") 1))
+  (check-equal! (t "dataToTag#: T64") 0 ((f "tagT64") ((f "mk64") 1 2)))
+  (check-equal! (t "dataToTag#: DataLib's P") 0 ((f "tagP") ((f "mkP") 1 2)))
+  (check-equal! (t "cross-module: DataLib's sumP takes Data's P") 7
+                ((top-level-value 'main:DataLib.sumP) ((f "mkP") 3 4)))
+  (check! (t "cross-module: the same rtd")
+          (eq? (record-rtd ((f "mkP") 1 2)) (top-level-value 'main:DataLib.P%rtd)))
+  ;; Write-back: the field holds the value after the force.
+  (let* ([r (record-of 'main:Data.Some%rtd (thunk-of 42))]
+         [v ((f "forceSome") r)]
+         [field (field-of 'main:Data.Some%rtd 0 r)])
+    (check-equal! (t "write-back: forceSome") 42 v)
+    (check! (t "write-back: the field is the value")
+            (and (not (thunk? field)) (eq? field v))))
+  (let* ([p (record-of 'main:Data.P2%rtd (thunk-of 3) (thunk-of 4))]
+         [v ((f "fstP2") p)])
+    (check-equal! (t "write-back: fstP2") 3 v)
+    (check-equal! (t "write-back: the forced field") 3 (field-of 'main:Data.P2%rtd 0 p))
+    (check-equal! (t "write-back: not the unused one") 'unevaluated
+                  (thunk-state (field-of 'main:Data.P2%rtd 1 p))))
+  (let* ([p (record-of 'main:Data.P2%rtd (thunk-of 3) (thunk-of 4))]
+         [r ((f "lazyFst") p)])
+    (check-equal! (t "no write-back in a thunk: lazyFst") 3
+                  (whnf (field-of 'main:Data.Some%rtd 0 r)))
+    (let ([field (field-of 'main:Data.P2%rtd 0 p)])
+      (check! (t "no write-back in a thunk: the field is still the thunk") (thunk? field))
+      (check-equal! (t "no write-back in a thunk: evaluated") 'evaluated
+                    (thunk-state field))))
+  (let* ([xs (list (thunk-of 8))]
+         [v ((f "headForce") xs)])
+    (check-equal! (t "write-back: headForce") 8 v)
+    (check-equal! (t "write-back: the car is the value") 8 (car xs))))
+
+(let ([lib3 (string-append work "/DataLib-3.so")]
+      [lib2 (string-append work "/DataLib-2.so")]
+      [so3 (string-append work "/Data-3.so")]
+      [so2 (string-append work "/Data-2.so")]
+      [lib-forms (lowered-forms datalib-path)]
+      [forms (lowered-forms data-path)])
+  (compile-forms! lib-forms lib3 3)
+  (compile-forms! forms so3 3)
+  (check-data! "data, level 3" lib3 so3)
+  (compile-forms! lib-forms lib2 2)
+  (compile-forms! forms so2 2)
+  (check-data! "data, level 2" lib2 so2))
 
 ;;; Through bin/vhc-backend
 
@@ -875,6 +1274,15 @@
     (check-funs! "cli --level 2" (string-append out "/main/Funs.so"))
     (check! "cli --level 2: an unbound variable raises" (unbound-checked?))))
 
+(let ([out (string-append work "/cli-data")])
+  (let-values ([(status o e)
+                (vhc-backend (string-append "compile --out " out " " datalib-path " "
+                                            data-path))])
+    (check-equal! "cli data: status 0" 0 status)
+    (check-equal! "cli data: no stderr" "" e)
+    (check-data! "cli data" (string-append out "/main/DataLib.so")
+                 (string-append out "/main/Data.so"))))
+
 (let ([out (string-append work "/cli-thunks")])
   (let-values ([(status o e)
                 (vhc-backend (string-append "compile --out " out " " thunks-path))])
@@ -882,14 +1290,14 @@
     (check-equal! "cli thunks: no stderr" "" e)
     (check-thunks! "cli thunks" (string-append out "/main/Thunks.so"))))
 
-;; Codegen can't do Cons's cons yet: an internal error, no .so.
+;; Codegen can't do Joins's joins yet: an internal error, no .so.
 (let ([out (string-append work "/cli-bad")]
-      [path "tests/lower/cons.vcore"])
+      [path "tests/lower/joins.vcore"])
   (let-values ([(status o e) (vhc-backend (string-append "compile --out " out " " path))])
     (check-equal! "cli, not yet: status 2" 2 status)
     (check-equal! "cli, not yet: message"
                   (string-append "vhc-backend: " path ": internal error: Exception in"
-                                 " local-rhs->datum: not yet: con (S04.T03)\n")
+                                 " expr->datum: not yet: join (S04.T04)\n")
                   e)
     (check! "cli, not yet: no .so"
-            (not (file-exists? (string-append out "/main/Cons.so"))))))
+            (not (file-exists? (string-append out "/main/Joins.so"))))))

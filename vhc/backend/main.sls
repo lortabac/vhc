@@ -222,7 +222,7 @@
                                      (outcome-problem o)))]
                  [m
                   => (lambda (ir)
-                       (compile-module! opts timer ir unit mname)
+                       (compile-module! opts timer ir (extdecl-tycons v) unit mname)
                        (tm:with-phase!
                         timer timing:iface
                         (lambda ()
@@ -253,9 +253,11 @@
          (values none (some (make-outcome (list d) none))))]))
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
-  ;; and compiles it to the .so (Note [Compiling the code]).
-  (define (compile-module! opts timer m unit mname)
-    (let ([forms (tm:with-phase! timer timing:codegen (lambda () (module->forms m)))])
+  ;; and compiles it to the .so (Note [Compiling the code]). imports:
+  ;; the tycons of the imported decls (module->forms).
+  (define (compile-module! opts timer m imports unit mname)
+    (let ([forms (tm:with-phase! timer timing:codegen
+                                 (lambda () (module->forms m imports)))])
       (when (options-dump-scheme? opts)
         (dump-scheme! forms))
       (tm:with-phase! timer timing:chez

@@ -10,25 +10,31 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
+          (only (vhc backend rep) flat-reps)
+          (only (vhc backend core-iface) named-tycons)
           (prefix (ychr ground-types core) core:)
+          (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:)
           (prefix (ychr ground-types primops) p:))
 
   #| Note [Module forms]
 
-  A module is a top-level program (D78), never a library. Its forms,
-  in this order:
+  A module is a top-level program (D78), never a library. It is two
+  forms: (import (vhc runtime)), the umbrella of the runtime, then
+  one (let-syntax ([%rtd …]) FORM …) around all the rest (Note
+  [Data]). The let-syntax splices at top level, so each define in it
+  is still a top-level variable. The FORMs, in this order:
 
-  1. (import (vhc runtime)): the umbrella of the runtime;
-  2. [S04.T03: record types and tag tables];
-  3. one (define U:M.%sK …) per strings entry K, in table order, used
+  1. per own data type, in decl order: one (define U:M.C%rtd …) per
+     record con, then its tag table (Note [Data]);
+  2. one (define U:M.%sK …) per strings entry K, in table order, used
      or not: the address of the literal (ir.chr Note [Strings]);
-  4. [S04.T05: one define per foreign call site, suffix f];
-  5. the tops, in module order. Each top first gets the code
+  3. [S04.T05: one define per foreign call site, suffix f];
+  4. the tops, in module order. Each top first gets the code
      procedures of its thunks, in K order (Note [Thunks]), then its
      own define: a fun is (define U:M.x (lambda …)), a pap is a
      lambda too, a CAF is a thunk, a string top is an alias of its
-     U:M.%sK. [S04.T03: static cons.]
+     U:M.%sK. [S04.T03b: static cons.]
 
   vhc-backend compiles the forms as one program (compile-to-port), so
   each define is a Chez top-level variable. A reference to another
@@ -115,30 +121,114 @@
   take the tail they are in]. Codegen reads only the evaluated flag at
   the use: it adds no facts of its own.
 
-  force-datum is the one place a force is made. [S04.T03: write-back
-  there, D212 (6).]
+  force-datum is the one place a force is made. It also does the
+  write-back (Note [Write-back]).
   |#
 
   #| Note [Recursive groups]
 
   A letrec of funs and paps only is Chez's letrec. Any other group is
 
-    (let* ([ALLOCATIONS, in group order])     ; thunks; cons in S04.T03
+    (let* ([ALLOCATIONS, in group order])     ; thunks and cons
       (letrec ([FUNS AND PAPS, in group order])  ; left out if none
         PATCHES …                             ; group order, slot order
         BODY))
 
-  An allocation fills a slot that names a group binder only when the
-  let* already bound it (an earlier thunk or con). Any other group
-  binder (itself, a later one, a fun or a pap) gets 0 and a patch:
-  (thunk-s1-set! t v), (thunkN-sJ-set! t v), or for a thunkv
-  (vector-set! (thunkv-fvs t) (- J 2) v). The patches run before the
-  body, so before any force. A pap reads its args only when called.
+  An allocation fills a slot or a field that names a group binder
+  only when the let* already bound it (an earlier thunk or con). Any
+  other group binder (itself, a later one, a fun or a pap) gets 0 and
+  a patch: (thunk-s1-set! t v), (thunkN-sJ-set! t v), or for a thunkv
+  (vector-set! (thunkv-fvs t) (- J 2) v); for a con
+  ((record-mutator RTD J) c v), set-car! or set-cdr!. The patches run
+  before the body, so before any force or field read. A pap reads its
+  args only when called.
+
+  A strict field is late only for a group fun (IR-N4): its patch runs
+  before the body too, so no one reads the 0. Box and tag cons hold
+  no lifted var, so they never patch.
 
   Not letrec*: Chez boxes a thunk binder there (set!) and checks it in
   the lambdas. This shape gives plain records and stores.
+  |#
 
-  [S04.T03: cons go in the let* under the same rule, D212 (5).]
+  #| Note [Data]
+
+  Each con's facts come from an iface:tycon (decl->tycon in (vhc
+  backend core-iface), the iface's own rule): own decls from the IR
+  module, imported ones from module->forms' imports. A con's fields
+  are the flattened leaves of its REPARGs (flat-reps), as its IR
+  atoms and alt binders are (D206). A zero leaf is not stored. The
+  others are fields 0, 1, … in order. A void atom in a stored slot
+  is 0. By repr:
+
+    tag      the fixnum TAG - 1
+    record   ((record-constructor RTD) a …)
+    box      the one stored atom (con I# [n] is n)
+    pair     (cons a b)
+    nil      '()
+    erased   never in the IR (IR-N1)
+
+  RTD is (%rtd UID NAME N): UID the record's uid (D102), NAME the
+  con's U:M.C%rtd, N the field count. %rtd is the let-syntax macro
+  around the module (Note [Module forms]). It calls make-con-rtd while
+  Chez expands the code, and gives (quote #<rtd>). So the .so holds
+  the rtd as a constant, the fasl loader interns it by uid, and the
+  record ops on it are inline (docs/runtime.md, "What codegen
+  emits"). The con's module need not be loaded to build or match its
+  values. Codegen itself makes no rtd: it only writes data. Own
+  record cons also get (define U:M.C%rtd RTD), for tools and tests;
+  the code never reads it.
+
+  A case on a data type. The decl is the first acon's (IR-K4). Its
+  cons split in a fixnum part (tag cons) and a record part:
+
+    fixnum part   (case s [(K) RHS] … [else OTHER])
+    record part   one record con: no test;
+                  else (let ([%r (record-rtd s)])
+                         (cond [(eq? %r RTD) RHS] … [else OTHER]))
+    both          (if (fixnum? s) FIXNUM-PART RECORD-PART)
+    List          (if (pair? s) CONS-RHS NIL-RHS)
+
+  When the alts cover every con of a part, the last one is its else.
+  OTHER is the default, or unreachable when there is none. When two
+  parts need the default, it is bound once as (let ([%d (lambda ()
+  DEFAULT)]) …) and each part calls (%d). An alt binds each stored
+  field, (let ([b ((record-accessor RTD j) s)] …) RHS), or car and
+  cdr; a zero binder is not bound (Note [Dummies]). A strict field's
+  binder is evaluated (IR-E1), so it is never forced. %r and %d are
+  codegen temporaries. cp0 inlines a small %d; a big one may be a
+  closure made per dispatch. [S04.T04: treat it with the joins.]
+
+  Tag tables: one (register-tag-table! 'U:M.T (list (cons KEY TAG) …))
+  per own data decl with at least one record con, all its cons in
+  tag order, the key the RTD or the tag itself. A type of tag cons
+  only needs none: data->tag on a fixnum is the fixnum. Classes,
+  newtypes, List and box types get none (D205).
+  |#
+
+  #| Note [Write-back]
+
+  A lazy field is written back when its binder is forced (§8.2, D212
+  (6)): at the forcing eval of the binder, not at the read, so a
+  field the alt doesn't use is not forced. expr->datum takes wb, a
+  table of the lazy field binders of the enclosing acon alts: each
+  one's serial, the scrutinee's code and its field. An alt adds its
+  lifted binders that are not evaluated. A fun body, a thunk's code
+  and a pap start again with '(): the scrutinee is then in another
+  procedure (it would be a free var, and the record may be dead).
+  [S04.T04: a join body also starts with an empty table, for now.]
+  The %d lambda of Note [Data] is no boundary: it runs inside the
+  case, so it keeps the table.
+
+  force-datum of a binder in wb:
+
+    (if (thunk? b)
+        (let ([%w (force-thunk b)]) (STORE s %w) %w)
+        b)
+
+  STORE is ((record-mutator RTD j) s %w), set-car! or set-cdr!. Any
+  other var is (whnf v). A non-thunk is never stored again. %w is a
+  codegen temporary.
   |#
 
   ;; What a call needs to know of its callee: its params' reps and its
@@ -154,12 +244,41 @@
     (sealed #t))
 
   ;; The env of one top. unit and module: the module's. funs: the
-  ;; callee of each own fun top, by symbol. top: the top's e name.
-  ;; locals: the callee of each local fun, by serial. sites: the site
-  ;; of each local thunk, by its binder's serial. next-index: the K of
-  ;; the next site. Serials are unique in a top (IR-S4).
+  ;; callee of each own fun top, by symbol. data: the conref of each
+  ;; con, own or imported, by symbol (Note [Data]). top: the top's e
+  ;; name. locals: the callee of each local fun, by serial. sites: the
+  ;; site of each local thunk, by its binder's serial. next-index: the
+  ;; K of the next site. Serials are unique in a top (IR-S4).
   (define-record-type cg
-    (fields unit module funs top locals sites (mutable next-index))
+    (fields unit module funs data top locals sites (mutable next-index))
+    (sealed #t))
+
+  ;; A con, for codegen (Note [Data]). name: its e name. repr: the
+  ;; iface's. slots: per flattened leaf, its field index, none for a
+  ;; zero leaf. nfields: how many fields are stored. tag: 0-based.
+  (define-record-type coninfo
+    (fields name repr slots nfields tag)
+    (sealed #t))
+
+  ;; A data type: its e name, its decl kind, and its cons in tag order.
+  (define-record-type datatype
+    (fields name dkind cons)
+    (sealed #t))
+
+  ;; A con and its type.
+  (define-record-type conref
+    (fields con type)
+    (sealed #t))
+
+  ;; A lazy field binder of an enclosing acon alt (Note [Write-back]):
+  ;; its serial, the code of the scrutinee, the con and the field.
+  (define-record-type wb-entry
+    (fields serial scrut con index)
+    (sealed #t))
+
+  ;; An acon alt's code, with its con.
+  (define-record-type arm
+    (fields con code)
     (sealed #t))
 
   ;; What the tail of an expr does with a lazy atom: return it, or
@@ -175,14 +294,36 @@
 
   ;;; Modules
 
-  ;; The forms of the IR module m, a list of datums. See Note [Module
+  ;; The forms of the IR module m, a list of datums. imports: the
+  ;; tycons of the imported decls, each with the decl's e name
+  ;; (named-tycons in (vhc backend core-iface)). See Note [Module
   ;; forms].
-  (define (module->forms m)
-    (let ([funs (make-eq-hashtable)])
+  (define (module->forms m imports)
+    (let ([funs (make-eq-hashtable)]
+          [data (make-eq-hashtable)]
+          [own (map named->datatype (named-tycons (ir:module-decls m)))])
       (for-each (lambda (t) (note-top-fun! funs t)) (ir:module-binds m))
-      (cons `(import (vhc runtime))
-            (append (string-defines m)
-                    (top-defines m funs)))))
+      (for-each (lambda (d) (note-datatype! data d)) (map named->datatype imports))
+      (for-each (lambda (d) (note-datatype! data d)) own)
+      (list `(import (vhc runtime))
+            `(let-syntax ([%rtd ,rtd-macro])
+               ,@(append (fold-right (lambda (d acc) (append (type-defines d) acc))
+                                     '()
+                                     own)
+                         (string-defines m)
+                         (top-defines m funs data))))))
+
+  ;; The transformer of %rtd (Note [Data]): (%rtd UID NAME N) is the
+  ;; rtd of make-con-rtd, quoted. It runs while Chez expands the
+  ;; module, in the compiler's process.
+  (define rtd-macro
+    `(lambda (x)
+       (syntax-case x ()
+         [(k uid name n)
+          (datum->syntax (syntax k)
+                         (list 'quote (make-con-rtd (syntax->datum (syntax uid))
+                                                    (syntax->datum (syntax name))
+                                                    (syntax->datum (syntax n)))))])))
 
   ;; Puts the callee of the top t in funs, if it is a fun.
   (define (note-top-fun! funs t)
@@ -213,9 +354,9 @@
   ;; The defines of the tops of m, in order: per top, its code
   ;; procedures, then its define. Each top has its own env, filled
   ;; before its code is made.
-  (define (top-defines m funs)
+  (define (top-defines m funs data)
     (fold-right (lambda (t acc)
-                  (let ([g (make-cg (ir:module-unit m) (ir:module-module m) funs
+                  (let ([g (make-cg (ir:module-unit m) (ir:module-module m) funs data
                                     (ir:var-name (ir:top-bndr t))
                                     (make-eqv-hashtable) (make-eqv-hashtable) 0)])
                     (note-top-locals! g t)
@@ -229,15 +370,161 @@
       (match (ir:top-rhs t)
         [(ir:fun ps body _)
          `(define ,x (lambda (,@(map binder-symbol ps))
-                       ,(expr->datum g plain-tail body)))]
+                       ,(expr->datum g plain-tail '() body)))]
         [(ir:pap f as) `(define ,x ,(pap->datum g f as))]
         [(ir:string k) `(define ,x ,(string-sym g k))]
         [(ir:thunk _) `(define ,x (make-thunk1 ,(thunk-code-symbol (cg-top g) 0) 0))]
-        [(ir:con _ _) (not-yet 'top->datum "con top" "T03")])))
+        [(ir:con _ _) (not-yet 'top->datum "con top" "T03b")])))
 
   ;; Raises the "not yet" error of a form that a later task adds.
   (define (not-yet who form task)
     (error who (string-append "not yet: " form " (S04." task ")")))
+
+  ;;; Data
+  ;;; See Note [Data].
+
+  ;; The datatype of p, a tycon with its decl's e name (named-tycons).
+  (define (named->datatype p)
+    (let ([name (fst p)]
+          [t (snd p)])
+      (match name
+        [(core:e unit module _)
+         (make-datatype name (iface:tycon-dkind t)
+                        (map (lambda (d) (dcon->coninfo unit module d))
+                             (iface:tycon-cons t)))]
+        [(core:l _ _) (error 'named->datatype "tycon with an l name" name)])))
+
+  ;; The coninfo of the dcon d of a type of unit and module: a con
+  ;; lives in its type's module.
+  (define (dcon->coninfo unit module d)
+    (let ([slots (leaf-slots (fold-right (lambda (f acc)
+                                           (append (flat-reps (iface:cfield-rep f)) acc))
+                                         '()
+                                         (iface:dcon-fields d)))])
+      (make-coninfo (core:make-e unit module (iface:dcon-occ d)) (iface:dcon-repr d) slots
+                    (length (filter some? slots)) (- (iface:dcon-tag d) 1))))
+
+  ;; The field index of each leaf of reps: none for a zero leaf, else
+  ;; 0, 1, … in order.
+  (define (leaf-slots reps)
+    (let loop ([reps reps] [i 0])
+      (cond
+        [(null? reps) '()]
+        [(core:zero? (car reps)) (cons none (loop (cdr reps) i))]
+        [else (cons (some i) (loop (cdr reps) (+ i 1)))])))
+
+  ;; Puts the cons of the datatype d in data, by symbol.
+  (define (note-datatype! data d)
+    (for-each (lambda (c)
+                (hashtable-set! data (top-symbol (coninfo-name c)) (make-conref c d)))
+              (datatype-cons d)))
+
+  ;; The conref of the con name.
+  (define (lookup-conref g name)
+    (or (hashtable-lookup (cg-data g) (top-symbol name))
+        (error 'lookup-conref "no con" name)))
+
+  (define (record-con? c) (iface:record? (coninfo-repr c)))
+
+  (define (tag-con? c) (iface:tag? (coninfo-repr c)))
+
+  ;; (%rtd UID NAME N): the rtd of the record con c.
+  (define (rtd-form c)
+    (match (coninfo-repr c)
+      [(iface:record uid)
+       `(%rtd ,uid ,(rtd-symbol (coninfo-name c)) ,(coninfo-nfields c))]
+      [(iface:tag) (error 'rtd-form "not a record con" (coninfo-name c))]
+      [(iface:box) (error 'rtd-form "not a record con" (coninfo-name c))]
+      [(iface:pair) (error 'rtd-form "not a record con" (coninfo-name c))]
+      [(iface:nil) (error 'rtd-form "not a record con" (coninfo-name c))]
+      [(iface:erased) (error 'rtd-form "not a record con" (coninfo-name c))]))
+
+  ;; The defines of the own type d: an rtd per record con, then its tag
+  ;; table, if it needs one.
+  (define (type-defines d)
+    (let ([recs (filter record-con? (datatype-cons d))])
+      (append (map (lambda (c) `(define ,(rtd-symbol (coninfo-name c)) ,(rtd-form c)))
+                   recs)
+              (if (and (iface:data? (datatype-dkind d)) (pair? recs))
+                  (list `(register-tag-table! ',(top-symbol (datatype-name d))
+                                              (list ,@(map tag-entry (datatype-cons d)))))
+                  '()))))
+
+  ;; The (KEY . TAG) of the con c in its type's tag table.
+  (define (tag-entry c)
+    (match (coninfo-repr c)
+      [(iface:tag) `(cons ,(coninfo-tag c) ,(coninfo-tag c))]
+      [(iface:record _) `(cons ,(rtd-form c) ,(coninfo-tag c))]
+      [(iface:box) (error 'tag-entry "box con in a tag table" (coninfo-name c))]
+      [(iface:pair) (error 'tag-entry "list con in a tag table" (coninfo-name c))]
+      [(iface:nil) (error 'tag-entry "list con in a tag table" (coninfo-name c))]
+      [(iface:erased) (error 'tag-entry "erased con in a tag table" (coninfo-name c))]))
+
+  ;; The atoms of as (one per leaf of c) that c stores, in field order.
+  (define (stored c as)
+    (fold-right (lambda (slot a acc) (if slot (cons a acc) acc))
+                '()
+                (coninfo-slots c)
+                as))
+
+  ;; The code of reading field j of s, a value of the con c.
+  (define (field-read c j s)
+    (match (coninfo-repr c)
+      [(iface:record _) `((record-accessor ,(rtd-form c) ,j) ,s)]
+      [(iface:pair) (if (= j 0) `(car ,s) `(cdr ,s))]
+      [(iface:tag) (error 'field-read "con with no fields" (coninfo-name c))]
+      [(iface:box) (error 'field-read "box con" (coninfo-name c))]
+      [(iface:nil) (error 'field-read "con with no fields" (coninfo-name c))]
+      [(iface:erased) (error 'field-read "erased con" (coninfo-name c))]))
+
+  ;; The code of storing v in field j of s, a value of the con c.
+  (define (field-store c j s v)
+    (match (coninfo-repr c)
+      [(iface:record _) `((record-mutator ,(rtd-form c) ,j) ,s ,v)]
+      [(iface:pair) (if (= j 0) `(set-car! ,s ,v) `(set-cdr! ,s ,v))]
+      [(iface:tag) (error 'field-store "con with no fields" (coninfo-name c))]
+      [(iface:box) (error 'field-store "box con" (coninfo-name c))]
+      [(iface:nil) (error 'field-store "con with no fields" (coninfo-name c))]
+      [(iface:erased) (error 'field-store "erased con" (coninfo-name c))]))
+
+  ;; The code of con name as, by its repr (Note [Data]). An atom that
+  ;; names a late? serial gets 0, for a patch (Note [Recursive
+  ;; groups]).
+  (define (con->datum g name as late?)
+    (let* ([c (conref-con (lookup-conref g name))]
+           [args (map (lambda (a) (if (late-atom? late? a) `0 (atom->datum g a)))
+                      (stored c as))])
+      (match (coninfo-repr c)
+        [(iface:tag) `,(coninfo-tag c)]
+        [(iface:record _) `((record-constructor ,(rtd-form c)) ,@args)]
+        [(iface:box) (car args)]
+        [(iface:pair) `(cons ,@args)]
+        [(iface:nil) `'()]
+        [(iface:erased) (error 'con->datum "erased con" name)])))
+
+  ;; Does the atom a name a local whose serial is late?
+  (define (late-atom? late? a)
+    (match a
+      [(ir:use v)
+       (match (ir:var-name v)
+         [(core:l _ serial) (late? serial)]
+         [(core:e _ _ _) #f])]
+      [(ir:lit _) #f]
+      [(ir:str _) #f]
+      [(ir:void) #f]))
+
+  ;; The patches of the con x = con name as: a store per late? field,
+  ;; in field order.
+  (define (con-patches g x name as late?)
+    (let ([c (conref-con (lookup-conref g name))])
+      (fold-right (lambda (slot a acc)
+                    (if (and slot (late-atom? late? a))
+                        (cons (field-store c slot `,(binder-symbol x) (atom->datum g a))
+                              acc)
+                        acc))
+                  '()
+                  (coninfo-slots c)
+                  as)))
 
   ;;; The tables of a top
   ;;; Filled by a walk before the code of a top is made, so making the
@@ -538,7 +825,7 @@
   (define (code-define g s)
     (let* ([fvs (site-fvs s)]
            [n (length fvs)]
-           [body (expr->datum g plain-tail (site-body s))]
+           [body (expr->datum g plain-tail '() (site-body s))]
            [rest (if (null? fvs) '() (cdr fvs))]
            [js (map (lambda (i) (+ i 2)) (iota (length rest)))])
       `(define ,(thunk-code-symbol (cg-top g) (site-index s))
@@ -576,9 +863,24 @@
   (define (never-late? serial) #f)
 
   ;; The forced value of the lifted var v (Note [Thunks]). The one
-  ;; place a force is made. g is unused for now: S04.T03's write-back
-  ;; of a field binder needs it.
-  (define (force-datum g v) `(whnf ,(var-symbol v)))
+  ;; place a force is made. A field binder in wb is written back (Note
+  ;; [Write-back]).
+  (define (force-datum wb v)
+    (let ([b (var-symbol v)]
+          [w (wb-lookup wb v)])
+      (if w
+          `(if (thunk? ,b)
+               (let ([%w (force-thunk ,b)])
+                 ,(field-store (wb-entry-con w) (wb-entry-index w) (wb-entry-scrut w) `%w)
+                 %w)
+               ,b)
+          `(whnf ,b))))
+
+  ;; The entry of the var v in wb, or none.
+  (define (wb-lookup wb v)
+    (match (ir:var-name v)
+      [(core:l _ serial) (find (lambda (w) (= (wb-entry-serial w) serial)) wb)]
+      [(core:e _ _ _) none]))
 
   ;;; Atoms
 
@@ -594,12 +896,12 @@
   (define (lazy-var? v)
     (and (core:lifted? (ir:var-rep v)) (not (ir:var-evaluated v))))
 
-  ;; The code of the atom a in tail position.
-  (define (tail-atom->datum g tail a)
+  ;; The code of the atom a in tail position. wb: Note [Write-back].
+  (define (tail-atom->datum g tail wb a)
     (match a
       [(ir:use v)
        (if (and (tail-mode-forcing? tail) (lazy-var? v))
-           (force-datum g v)
+           (force-datum wb v)
            (atom->datum g a))]
       [(ir:lit _) (atom->datum g a)]
       [(ir:str _) (atom->datum g a)]
@@ -607,19 +909,20 @@
 
   ;;; Expressions
 
-  ;; The code of the expr e, with tail what its tail does.
-  (define (expr->datum g tail e)
+  ;; The code of the expr e, with tail what its tail does. wb: the
+  ;; field binders to write back (Note [Write-back]).
+  (define (expr->datum g tail wb e)
     (match e
-      [(ir:atom a) (tail-atom->datum g tail a)]
+      [(ir:atom a) (tail-atom->datum g tail wb a)]
       [(ir:call f as) (call->datum g f as)]
       [(ir:apply f as) (apply->datum g f as)]
       [(ir:prim op as _ _) (prim->datum g op as)]
       [(ir:let x rhs body)
        `(let ([,(binder-symbol x) ,(local-rhs->datum g x rhs)])
-          ,(expr->datum g tail body))]
-      [(ir:letrec bs body) (letrec->datum g tail bs body)]
-      [(ir:eval x rhs body) (eval->datum g tail x rhs body)]
-      [(ir:case scrut alts) (case->datum g tail scrut alts)]
+          ,(expr->datum g tail wb body))]
+      [(ir:letrec bs body) (letrec->datum g tail wb bs body)]
+      [(ir:eval x rhs body) (eval->datum g tail wb x rhs body)]
+      [(ir:case scrut alts) (case->datum g tail wb scrut alts)]
       [(ir:join _ _ _ _) (not-yet 'expr->datum "join" "T04")]
       [(ir:joinrec _ _) (not-yet 'expr->datum "joinrec" "T04")]
       [(ir:jump _ _) (not-yet 'expr->datum "jump" "T04")]
@@ -648,16 +951,17 @@
 
   ;; The code of a local rhs bound to x by a let or a letrec. A local
   ;; fun drops its dummies when it has known_calls (Note [Dummies]).
-  ;; late?: the slots a thunk leaves for a patch (Note [Recursive
+  ;; late?: the slots and fields left for a patch (Note [Recursive
   ;; groups]).
   (define (local-rhs->datum-late g x rhs late?)
     (match rhs
       [(ir:fun ps body known?)
        (let ([c (make-callee (map ir:var-rep ps) known?)])
-         `(lambda (,@(map binder-symbol (kept c ps))) ,(expr->datum g plain-tail body)))]
+         `(lambda (,@(map binder-symbol (kept c ps)))
+            ,(expr->datum g plain-tail '() body)))]
       [(ir:pap f as) (pap->datum g f as)]
       [(ir:thunk _) (thunk-alloc g (thunk-site g x) late?)]
-      [(ir:con _ _) (not-yet 'local-rhs->datum "con" "T03")]
+      [(ir:con name as) (con->datum g name as late?)]
       [(ir:string _) (error 'local-rhs->datum "string rhs not in a top" x)]))
 
   ;; The code of the rhs of a let: no slot is late.
@@ -678,11 +982,11 @@
       `[,(binder-symbol x) ,(local-rhs->datum-late g x (ir:bind-rhs b) late?)]))
 
   ;; A letrec. See Note [Recursive groups].
-  (define (letrec->datum g tail bs body)
+  (define (letrec->datum g tail wb bs body)
     (let* ([lambdas (filter lambda-bind? bs)]
            [allocs (filter (lambda (b) (not (lambda-bind? b))) bs)]
            [lambda-clauses (map (lambda (b) (bind-clause g b never-late?)) lambdas)]
-           [body-code (expr->datum g tail body)])
+           [body-code (expr->datum g tail wb body)])
       (cond
         [(null? allocs) `(letrec (,@lambda-clauses) ,body-code)]
         [else
@@ -723,7 +1027,7 @@
     (let ([x (ir:bind-bndr b)])
       (match (ir:bind-rhs b)
         [(ir:thunk _) (thunk-patches (thunk-site g x) `,(binder-symbol x) late?)]
-        [(ir:con _ _) (not-yet 'alloc-patches "con" "T03")]
+        [(ir:con name as) (con-patches g x name as late?)]
         [(ir:fun _ _ _) (error 'alloc-patches "fun among the allocations" x)]
         [(ir:pap _ _) (error 'alloc-patches "pap among the allocations" x)]
         [(ir:string _) (error 'alloc-patches "string rhs not in a top" x)])))
@@ -731,37 +1035,44 @@
   ;; eval x = rhs in body: a let of rhs with a forcing tail (Note
   ;; [Thunks]). So an atom rhs that may be a thunk is forced, and any
   ;; other atom is a plain bind (ir.chr Note [eval of an atom]).
-  (define (eval->datum g tail x rhs body)
-    `(let ([,(binder-symbol x) ,(expr->datum g forcing-tail rhs)])
-       ,(expr->datum g tail body)))
+  (define (eval->datum g tail wb x rhs body)
+    `(let ([,(binder-symbol x) ,(expr->datum g forcing-tail wb rhs)])
+       ,(expr->datum g tail wb body)))
 
   ;;; case
 
   ;; A case on an atom in WHNF. No alts is unreachable (ir.chr Note
   ;; [Empty case]). A default alone needs no test: the scrutinee may
-  ;; be zero-width (IR-K2). Integer and char alts are Chez's case: eqv?
-  ;; is right for exact integers, bignums too. Float and double alts
-  ;; compare with fl=, as GHC's == does: -0.0 matches 0.0 (eqv? would
-  ;; not). The default is first in the IR and the else clause in Chez;
-  ;; with no default the else is unreachable. [S04.T03: acon alts.]
-  (define (case->datum g tail scrut alts)
+  ;; be zero-width (IR-K2). Acon alts: Note [Data]. Integer and char
+  ;; alts are Chez's case: eqv? is right for exact integers, bignums
+  ;; too. Float and double alts compare with fl=, as GHC's == does:
+  ;; -0.0 matches 0.0 (eqv? would not). The default is first in the IR
+  ;; and the else clause in Chez; with no default the else is
+  ;; unreachable.
+  (define (case->datum g tail wb scrut alts)
     (match alts
       [() unreachable]
-      [(cons (ir:alt (core:default) _ rhs) ()) (expr->datum g tail rhs)]
+      [(cons (ir:alt (core:default) _ rhs) ()) (expr->datum g tail wb rhs)]
       [else
-       (let-values ([(default-rhs lits) (split-default alts)])
-         (let ([s (atom->datum g scrut)]
-               [otherwise (if default-rhs (expr->datum g tail default-rhs) unreachable)])
-           (if (exists float-alt? lits)
-               `(cond ,@(map (lambda (a) (float-clause g tail s a)) lits)
-                      [else ,otherwise])
-               `(case ,s
-                  ,@(map (lambda (a) (lit-clause g tail a)) lits)
-                  [else ,otherwise]))))]))
+       (let-values ([(default-rhs rest) (split-default alts)])
+         (if (acon-alt? (car rest))
+             (con-case->datum g tail wb scrut default-rhs rest)
+             (let ([s (atom->datum g scrut)]
+                   [otherwise (if default-rhs
+                                  (expr->datum g tail wb default-rhs)
+                                  unreachable)])
+               (if (exists float-alt? rest)
+                   `(cond ,@(map (lambda (a) (float-clause g tail wb s a)) rest)
+                          [else ,otherwise])
+                   `(case ,s
+                      ,@(map (lambda (a) (lit-clause g tail wb a)) rest)
+                      [else ,otherwise])))))]))
 
   ;; The code of a branch that can't be taken: an EmptyCase, or a case
   ;; with no default whose alts all failed.
   (define unreachable `(error 'vhc "unreachable"))
+
+  (define (acon-alt? a) (core:acon? (ir:alt-con a)))
 
   ;; Is a an alt of a float or double literal?
   (define (float-alt? a)
@@ -770,9 +1081,9 @@
       [else #f]))
 
   ;; The clause [(fl= S K) RHS] of a float alt, s the scrutinee's code.
-  (define (float-clause g tail s a)
+  (define (float-clause g tail wb s a)
     (match a
-      [(ir:alt (core:alit l) _ rhs) `[(fl= ,s ,(lit-key l)) ,(expr->datum g tail rhs)]]
+      [(ir:alt (core:alit l) _ rhs) `[(fl= ,s ,(lit-key l)) ,(expr->datum g tail wb rhs)]]
       [(ir:alt (core:acon _) _ _) (error 'float-clause "acon among float alts" a)]
       [(ir:alt (core:default) _ _) (error 'float-clause "default not first" a)]))
 
@@ -783,11 +1094,130 @@
       [else (values none alts)]))
 
   ;; The clause ((K) RHS) of an alit alt.
-  (define (lit-clause g tail a)
+  (define (lit-clause g tail wb a)
     (match a
-      [(ir:alt (core:alit l) _ rhs) `[(,(lit-key l)) ,(expr->datum g tail rhs)]]
-      [(ir:alt (core:acon _) _ _) (not-yet 'lit-clause "case on a constructor" "T03")]
+      [(ir:alt (core:alit l) _ rhs) `[(,(lit-key l)) ,(expr->datum g tail wb rhs)]]
+      [(ir:alt (core:acon _) _ _) (error 'lit-clause "acon among alit alts" a)]
       [(ir:alt (core:default) _ _) (error 'lit-clause "default not first" a)]))
+
+  ;; A case with acon alts (Note [Data]). default-rhs: the default's
+  ;; rhs, an opt. alts: the acon alts.
+  (define (con-case->datum g tail wb scrut default-rhs alts)
+    (let* ([s (atom->datum g scrut)]
+           [type (conref-type (lookup-conref g (alt-con-name (car alts))))]
+           [arms (map (lambda (a) (con-arm g tail wb s a)) alts)]
+           [all (datatype-cons type)]
+           [covered (covered-cons arms)]
+           [default (if (and default-rhs (open-part? all covered))
+                        (expr->datum g tail wb default-rhs)
+                        unreachable)])
+      (cond
+        [(exists (lambda (c) (iface:pair? (coninfo-repr c))) all)
+         (list-dispatch s arms default)]
+        [else
+         (let* ([tags (filter tag-con? all)]
+                [recs (filter record-con? all)]
+                [open-tags? (open-part? tags covered)]
+                [open-recs? (open-part? recs covered)]
+                [shared? (and (some? default-rhs) open-tags? open-recs?)]
+                [otherwise (if shared? `(%d) default)]
+                [fix-part (fixnum-part s (filter-arms tag-con? arms) open-tags?
+                                       otherwise)]
+                [rec-part (record-part s (filter-arms record-con? arms) open-recs?
+                                       otherwise)]
+                [code (cond
+                        [(null? recs) fix-part]
+                        [(null? tags) rec-part]
+                        [else `(if (fixnum? ,s) ,fix-part ,rec-part)])])
+           (if shared?
+               `(let ([%d (lambda () ,default)]) ,code)
+               code))])))
+
+  ;; The con name of an acon alt.
+  (define (alt-con-name a)
+    (match (ir:alt-con a)
+      [(core:acon name) name]
+      [(core:alit _) (error 'alt-con-name "alit among acon alts" a)]
+      [(core:default) (error 'alt-con-name "default not first" a)]))
+
+  ;; The arm of the acon alt a, s the scrutinee's code: the rhs under
+  ;; the binds of its stored fields. Its lazy binders go in wb (Note
+  ;; [Write-back]).
+  (define (con-arm g tail wb s a)
+    (let* ([c (conref-con (lookup-conref g (alt-con-name a)))]
+           [binds (fold-right (lambda (b slot acc)
+                                (if slot (cons (pair b slot) acc) acc))
+                              '()
+                              (ir:alt-bndrs a)
+                              (coninfo-slots c))]
+           [inner (fold-right (lambda (f acc)
+                                (let ([b (fst f)])
+                                  (if (lazy-var? b)
+                                      (cons (make-wb-entry (binder-serial b) s c (snd f))
+                                            acc)
+                                      acc)))
+                              wb
+                              binds)]
+           [rhs (expr->datum g tail inner (ir:alt-rhs a))])
+      (make-arm c
+                (if (null? binds)
+                    rhs
+                    `(let (,@(map (lambda (f)
+                                    `[,(binder-symbol (fst f)) ,(field-read c (snd f) s)])
+                                  binds))
+                       ,rhs)))))
+
+  ;; The cons that have an arm, as a set.
+  (define (covered-cons arms)
+    (let ([t (make-eq-hashtable)])
+      (for-each (lambda (a) (hashtable-set! t (arm-con a) #t)) arms)
+      t))
+
+  ;; Does some con of cs have no arm? covered: covered-cons's.
+  (define (open-part? cs covered)
+    (exists (lambda (c) (not (hashtable-contains? covered c))) cs))
+
+  ;; The arms whose con is in-part?, in alt order.
+  (define (filter-arms in-part? arms)
+    (filter (lambda (a) (in-part? (arm-con a))) arms))
+
+  ;; The arms of a part but the else, and the code of the else: the
+  ;; last arm when the part is not open?, else otherwise.
+  (define (part-arms mine open? otherwise)
+    (if (and (pair? mine) (not open?))
+        (let ([r (reverse mine)])
+          (values (reverse (cdr r)) (arm-code (car r))))
+        (values mine otherwise)))
+
+  ;; The fixnum part: (case s [(K) RHS] … [else OTHER]). arms: the
+  ;; arms of the tag cons.
+  (define (fixnum-part s arms open? otherwise)
+    (let-values ([(mine last) (part-arms arms open? otherwise)])
+      (if (null? mine)
+          last
+          `(case ,s
+             ,@(map (lambda (a) `[(,(coninfo-tag (arm-con a))) ,(arm-code a)]) mine)
+             [else ,last]))))
+
+  ;; The record part: an eq? chain on the rtd of s. arms: the arms of
+  ;; the record cons.
+  (define (record-part s arms open? otherwise)
+    (let-values ([(mine last) (part-arms arms open? otherwise)])
+      (if (null? mine)
+          last
+          `(let ([%r (record-rtd ,s)])
+             (cond
+               ,@(map (lambda (a) `[(eq? %r ,(rtd-form (arm-con a))) ,(arm-code a)]) mine)
+               [else ,last])))))
+
+  ;; A case on a List: (if (pair? s) CONS NIL), a missing alt the
+  ;; default.
+  (define (list-dispatch s arms default)
+    (let ([cons-arm (find (lambda (a) (iface:pair? (coninfo-repr (arm-con a)))) arms)]
+          [nil-arm (find (lambda (a) (iface:nil? (coninfo-repr (arm-con a)))) arms)])
+      `(if (pair? ,s)
+           ,(if cons-arm (arm-code cons-arm) default)
+           ,(if nil-arm (arm-code nil-arm) default))))
 
   ;; The case key of an alit: a number.
   (define (lit-key l)

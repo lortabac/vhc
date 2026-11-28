@@ -396,34 +396,49 @@ In the portable variant `force-field!` goes through the prims record
 ops: slow (they build accessors), but it is only for show, tests and
 the REPL.
 
-### What codegen emits (a proposal: S04 decides)
+### What codegen emits
 
 Generated code doesn't call `force-field!` and doesn't use the prims
-record ops. Codegen calls `make-con-rtd` at compile time and puts the
-rtd in the code as a quoted constant. The fasl loader interns it by
-uid (D102). Then the documented record ops on the constant are inline
-in both variants (cp0 makes `$object-ref`, `$object-set!` and
-`$record`; at level 2 the accessors keep their type check):
+record ops (spec D213, Note [Data] in `(vhc backend codegen)`). Each
+module is `(import (vhc runtime))` then one `let-syntax` around the
+rest. Its macro `%rtd` calls `make-con-rtd` while Chez expands the
+module, so the rtd lands in the code as a quoted constant. The fasl
+loader interns it by uid (D102). Then the documented record ops on the
+constant are inline in both variants (cp0 makes `$object-ref`,
+`$object-set!` and `$record`; at level 2 the accessors keep their type
+check):
 
 ```scheme
-((record-constructor 'RTD) a b)              ; allocation
-(eq? (record-rtd v) 'RTD)                    ; case dispatch
-((record-mutator 'RTD i) r v)                ; letrec back-patching
-(let ([x ((record-accessor 'RTD i) r)])      ; a lazy field
-  (if (thunk? x)
-      (let ([v (force-thunk x)]) ((record-mutator 'RTD i) r v) v)
-      x))
+(let-syntax ([%rtd (lambda (x) …)])          ; once per module
+  …
+  ((record-constructor (%rtd UID NAME 2)) a b)          ; allocation
+  (let ([%r (record-rtd v)])                            ; case dispatch
+    (cond [(eq? %r (%rtd UID NAME 2)) …] …))
+  ((record-mutator (%rtd UID NAME 2) i) r v)            ; letrec patch
+  (let ([x ((record-accessor (%rtd UID NAME 2) i) r)])  ; field read
+    …
+    (if (thunk? x)                                      ; its forcing eval
+        (let ([%w (force-thunk x)]) ((record-mutator (%rtd UID NAME 2) i) r %w) %w)
+        x)))
 ```
 
-`'RTD` is the rtd object, not a symbol. A strict field is a plain
-read. The lazy-field pattern is not at the read in the `case`
-alternative: it is at the forcing `eval` of the field's binder, in the
-same procedure (spec D212 (6)), so a field the alternative doesn't use
-is not forced. Codegen makes every force in one place, `force-datum`.
-For a pair it is the same with `car`/`set-car!`. A
-`(define |U:M.C%rtd| 'RTD)` can stay, for tools and the REPL.
-`rt-data.ss` checks that cp0 inlines the three ops at levels 2 and 3,
-and prints whether `force-field!` is inlined into a caller (it isn't).
+`(%rtd UID NAME N)` expands to the rtd object: UID is the con's
+record uid, NAME its `U:M.C%rtd` symbol, N the field count. A strict
+field is a plain read. The lazy-field pattern is not at the read in
+the `case` alternative: it is at the forcing `eval` of the field's
+binder, in the same procedure (spec D212 (6)), so a field the
+alternative doesn't use is not forced. Codegen makes every force in
+one place, `force-datum`. For a pair it is the same with `car` and
+`set-car!` (or `cdr`). The defining module also has `(define
+|U:M.C%rtd| (%rtd …))`, for tools, the REPL and tests; generated code
+never reads it. `rt-data.ss` checks that cp0 inlines the three ops at
+levels 2 and 3, and prints whether `force-field!` is inlined into a
+caller (it isn't).
+
+Tag tables: the defining module registers one per data type with at
+least one record constructor: `(register-tag-table! 'U:M.T (list
+(cons (%rtd …) 0) (cons 1 1) …))`, every constructor in tag order. A
+type of nullary constructors only needs none.
 
 ## (vhc runtime primops-int)
 

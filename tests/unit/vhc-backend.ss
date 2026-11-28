@@ -1,9 +1,10 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions and thunks for now
-;;; (S04.T01, T02): a module with a con gives "not yet" (exit 2), and
-;;; its .vbi is built in this process for the iface checks.
+;;; bad usage exits 2. Codegen does functions, thunks and data, not
+;;; static cons yet (S04.T01 to T03a): a module with a con top gives
+;;; "not yet" (exit 2), and its .vbi is built in this process for the
+;;; iface checks.
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
@@ -39,7 +40,7 @@
 (define funs "tests/codegen/funs.vcore")
 
 ;; The stderr of a codegen "not yet" for file, raised by function who,
-;; for the form what ("con (S04.T03)").
+;; for the form what ("con top (S04.T03b)").
 (define (not-yet-error file who what)
   (string-append "vhc-backend: " file ": internal error: Exception in " who
                  ": not yet: " what "\n"))
@@ -350,13 +351,13 @@
       (string-append "(nonrec (id " (main-name ":Main" "main") " " int-ty " lifted #f) "
                      (stat-var "p2") ")")))))
 
-;; Stat has cons: codegen can't do them yet, so its .vbi is built
+;; Stat has con tops: codegen can't do them yet, so its .vbi is built
 ;; here.
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " out " " stat-path))])
   (check-equal! "Stat: status" 2 status)
   (check-equal! "Stat: not yet"
-                (not-yet-error stat-path "local-rhs->datum" "con (S04.T03)") e))
+                (not-yet-error stat-path "top->datum" "con top (S04.T03b)") e))
 (write-vbi! stat-path "Stat")
 
 (define i-hash-con '(e "ghc-internal" "GHC.Internal.Types" "I#"))
@@ -412,9 +413,9 @@
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
 
 ;; Every file is lowered and linted. The two FFI files get a diag.
-;; Codegen can't do cons yet, so the run exits 2, and every other
-;; stderr line is a codegen "not yet" (no IR lint problem). The run
-;; goes on after each.
+;; Codegen can't do con tops (S04.T03b) and the S04.T04 forms yet,
+;; so the run exits 2, and every other stderr line is a codegen "not
+;; yet" (no IR lint problem). The run goes on after each.
 (let-values ([(status o e)
               (vhc-backend (apply string-append "compile --out " work "/golden"
                                   (map (lambda (f) (string-append " " f)) golden-files)))])

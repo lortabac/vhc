@@ -22,3 +22,12 @@ tests/unit/vcore-build.ss builds every source again and compares.
   fun it calls, a CAF and a local thunk that are <<loop>>, thunks
   inside a thunk, 9 and 8 free vars (thunkv, thunk8), and a letrec of
   a fun and a thunk (a patch).
+- data.vcore: data, no static con tops (S04.T03a): an enum, a
+  Maybe-like type, a 3-con type with 2 records and a strict field, a
+  con whose only field is zero (a tag), one record con, 64 fields,
+  imported Bool and List, a let rec xs = 1 : xs consumed by sumTake,
+  dataToTagSmall# on each kind, write-back of a record field and a
+  car (and none for an unused field or a force in a thunk), and a
+  con of datalib.vcore's P built through its extdecl.
+- datalib.vcore: the other module of data.vcore: data P = P Int Int
+  and sumP, a case on it.
