@@ -1,10 +1,10 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions, thunks and data (S04.T01
-;;; to T03b), not joins and tuples yet: a module with them gives "not
-;;; yet" (exit 2), and its .vbi is built in this process for the iface
-;;; checks.
+;;; bad usage exits 2. Codegen does functions, thunks, data, joins and
+;;; tuples (S04.T01 to T04b), not foreign calls yet. For a fixture
+;;; that doesn't lower, the iface checks build its iface in this
+;;; process.
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
@@ -39,12 +39,6 @@
 ;; A fixture that compiles all the way: functions only.
 (define funs "tests/codegen/funs.vcore")
 
-;; The stderr of a codegen "not yet" for file, raised by function who,
-;; for the form what ("join (S04.T04)").
-(define (not-yet-error file who what)
-  (string-append "vhc-backend: " file ": internal error: Exception in " who
-                 ": not yet: " what "\n"))
-
 ;; A nested --out that doesn't exist yet.
 (define out (string-append work "/out/a/b"))
 
@@ -58,7 +52,7 @@
 ;; What compile gives for each fixture: (fixture status stderr). Most
 ;; reader fixtures don't lower: their Int has the kind Type (a
 ;; synonym, so no rep), and literals.vcore (below) has I# with no
-;; Int. Their .vbi is built in this process below.
+;; Int. Their iface is built in this process below.
 (for-each
  (lambda (x)
    (let ([f (car x)]
@@ -108,10 +102,6 @@
     (vcore->iface v (file-hash path))))
 
 (define (iface-of f) (iface-of-path (pass-file f)))
-
-;; Writes the .vbi of the file path to (vbi mname), as compile would.
-(define (write-vbi! path mname)
-  (write-iface! (vbi mname) (iface-of-path path)))
 
 ;; The binder lines of the iface text of the fixture f, read.
 (define (iface-binder-lines f)
@@ -414,46 +404,26 @@
   (string-append (golden-file "FFIUse") ":53:1: error: unsupported in M2: foreign import"
                  " wrapper zdmainzdFFIUsezdFFIUsezumkCb\n"))
 
-;; The goldens that stop at an S04.T04 form, with the function that
-;; raises and the form.
-(define golden-not-yet
-  '(("Case" "expr->datum" "join (S04.T04)")
-    ("Decls" "expr->datum" "let-values (S04.T04)")
-    ("Facts" "expr->datum" "join (S04.T04)")
-    ("Join" "expr->datum" "joinrec (S04.T04)")
-    ("Reps" "expr->datum" "let-values (S04.T04)")))
-
-;; The goldens that compile: all but the FFI files and golden-not-yet.
+;; The goldens that compile: all but the FFI files.
 (define golden-compiled
-  (let ([out (append '("FFI" "FFIUse") (map car golden-not-yet))])
-    (filter (lambda (m) (not (member m out))) (map path-root golden-names))))
+  (filter (lambda (m) (not (member m '("FFI" "FFIUse")))) (map path-root golden-names)))
 
 ;; The .so of golden module m.
 (define (golden-so m) (string-append work "/golden/main/" m ".so"))
 
-;; Every file is lowered and linted. The two FFI files get a diag.
-;; Codegen can't do the S04.T04 forms yet, so the run exits 2, and
-;; every other stderr line is a codegen "not yet" of golden-not-yet
-;; (no IR lint problem). The run goes on after each. Every other file
-;; gets its .so.
+;; Every file is lowered and linted. The two FFI files get a diag, so
+;; the run exits 1, and stderr has nothing else (no IR lint problem,
+;; no codegen error). Every other file gets its .so.
 (let-values ([(status o e)
               (vhc-backend (apply string-append "compile --out " work "/golden"
                                   (map (lambda (f) (string-append " " f)) golden-files)))])
   (let ([lines (map (lambda (l) (string-append l "\n")) (split-lines e))])
-    (check-equal! "golden: status 2" 2 status)
-    (check! "golden: the FFI diags"
-            (and (member ffi-diag lines) (member ffi-use-diag lines) #t))
-    (check-equal! "golden: the rest are the S04.T04 not yets"
-                  (map (lambda (x)
-                         (not-yet-error (golden-file (car x)) (cadr x) (caddr x)))
-                       golden-not-yet)
-                  (filter (lambda (l) (not (or (string=? l ffi-diag)
-                                               (string=? l ffi-use-diag))))
-                          lines))
+    (check-equal! "golden: status 1" 1 status)
+    (check-equal! "golden: only the FFI diags" (list ffi-diag ffi-use-diag) lines)
     (check-equal! "golden: a .so for every other file" '()
                   (filter (lambda (m) (not (file-exists? (golden-so m))))
                           golden-compiled))
-    (check-equal! "golden: 26 files compile" 26
+    (check-equal! "golden: 31 files compile" 31
                   (length (filter (lambda (f) (string=? (path-extension f) "so"))
                                   (directory-list (string-append work "/golden/main")))))
     (check! "golden: no FFI.vbi"
@@ -489,10 +459,31 @@
                      (list status o e)))))
  golden-compiled)
 
-;; The binder lines of the .vbi of golden module mname, built here.
+;; Join's unlifted and pair, called from its .so (Bool args are the
+;; fixnums 0 and 1): a nullary join of Int# and one of a tuple.
+(let ([script (string-append work "/golden-run-Join.ss")])
+  (call-with-output-file script
+    (lambda (p)
+      (for-each (lambda (d) (write d p) (newline p))
+                `((load ,(golden-so "Join"))
+                  (write (list (main:Join.unlifted 1 0 5) (main:Join.unlifted 0 1 5)
+                               (main:Join.unlifted 0 0 5)
+                               (call-with-values (lambda () (main:Join.pair 1 0 5)) list)
+                               (call-with-values (lambda () (main:Join.pair 0 0 5))
+                                 list)))))))
+  (let-values ([(status o e)
+                (run-capture (string-append "timeout 60 " (scheme-command)
+                                            " --script " script))])
+    (check-equal! "golden Join: unlifted and pair run"
+                  '(0 "(7 7 0 (5 5) (0 0))" "")
+                  (list status o e))))
+
+;; The binder lines of the .vbi that compile wrote for golden module
+;; mname.
 (define (golden-binders mname)
-  (write-vbi! (golden-file mname) mname)
-  (binder-lines mname))
+  (let-values ([(status o e)
+                (vhc-backend (string-append "iface " work "/golden/main/" mname ".vbi"))])
+    (filter (lambda (x) (eq? (car x) 'binder)) (read-lines o))))
 
 ;; :Main.main is left out, the user's main is there.
 (check-equal! "golden Main binders"

@@ -1,9 +1,9 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
-;;; S04.T01 to T03b): forms of hand-built IR compared as datums, slot
-;;; clearing, then tests/codegen/funs.vcore, thunks.vcore and
-;;; data.vcore (with datalib.vcore) compiled at levels 3 and 2, loaded
-;;; in this process and called, a lazy list in constant memory, then
-;;; the same through bin/vhc-backend.
+;;; S04.T01 to T04b): forms of hand-built IR compared as datums, slot
+;;; clearing, then tests/codegen/funs.vcore, thunks.vcore, data.vcore
+;;; (with datalib.vcore) and tuples.vcore compiled at levels 3 and 2,
+;;; loaded in this process and called, a lazy list in constant memory,
+;;; joins that make no closure, then the same through bin/vhc-backend.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc core read)
         (only (vhc core text) diag->line)
@@ -518,6 +518,90 @@
                                                 (thunk (apply-g (map use (cons t vs))))))
                             (atom (use t))))))
 
+;;; Joins and values (Note [Joins and values])
+
+(define j9 (core:make-l "j" 9))
+(define p10 (int-var "p" 10))
+(define p11 (int-var "p" 11))
+(define s10 (zero-var "s" 10))
+(define q10 (lazy-var "q" 10))
+(define z5 (lazy-var "z" 5))
+
+;; The body of f = fun [x] e.
+(define (x-body e) (body-code (list x) e))
+
+(check-equal! "join: a let of a lambda, a jump a call"
+              '(let ([j%9 (lambda (p%10) p%10)]) (j%9 x%0))
+              (x-body (ir:make-join j9 (list p10) (atom (use p10))
+                                    (ir:make-jump j9 (list (use x))))))
+(check-equal! "join: 0-ary"
+              '(let ([j%9 (lambda () 1)]) (j%9))
+              (x-body (ir:make-join j9 '() (atom (int 1)) (ir:make-jump j9 '()))))
+(check-equal! "join: a zero param goes, and its jump arg"
+              '(let ([j%9 (lambda (p%11) p%11)]) (j%9 x%0))
+              (x-body (ir:make-join j9 (list s10 p11) (atom (use p11))
+                                    (ir:make-jump j9 (list ir:void (use x))))))
+(check-equal! "join: all zero params go"
+              '(let ([j%9 (lambda () 1)]) (j%9))
+              (x-body (ir:make-join j9 (list s10) (atom (int 1))
+                                    (ir:make-jump j9 (list (use state))))))
+(check-equal! "join: void in a lifted param stays, as 0 (by the label's reps)"
+              '(let ([j%9 (lambda (q%10) 1)]) (j%9 0))
+              (x-body (ir:make-join j9 (list q10) (atom (int 1))
+                                    (ir:make-jump j9 (list ir:void)))))
+(check-equal! "joinrec: a letrec of lambdas"
+              '(letrec ([go%9 (lambda (n%10) (go%9 n%10))] [k%11 (lambda () (go%9 x%0))])
+                 (k%11))
+              (let ([go (core:make-l "go" 9)]
+                    [k (core:make-l "k" 11)]
+                    [n (int-var "n" 10)])
+                (x-body (ir:make-joinrec
+                         (list (ir:make-jbind go (list n)
+                                              (ir:make-jump go (list (use n))))
+                               (ir:make-jbind k '() (ir:make-jump go (list (use x)))))
+                         (ir:make-jump k '())))))
+(let ([r (fun-var "r" 12)])
+  (check-equal! "join in an eval rhs: its rhs has a forcing tail"
+                '(let ([r%12 (let ([j%9 (lambda () (whnf z%5))]) (j%9))]) r%12)
+                (body-code (list z5)
+                           (ir:make-eval r (ir:make-join j9 '() (atom (use z5))
+                                                         (ir:make-jump j9 '()))
+                                         (atom (use r))))))
+
+(check-equal! "values: zero atoms go; none is 0, one is plain, more is values"
+              '(0 x%0 (values x%0 5))
+              (map (lambda (as) (body-code (list x state) (ir:make-values as)))
+                   (list (list ir:void (use state))
+                         (list (use state) (use x))
+                         (list (use x) ir:void (int 5)))))
+
+(define a14 (int-var "a" 14))
+(define b15 (int-var "b" 15))
+
+(check-equal! "let-values: no non-zero binder is a let of %u"
+              '(let ([%u (main:M.io 0)]) x%0)
+              (x-body (ir:make-let-values (list (zero-var "s" 13))
+                                          (ir:make-call (top-var "io") (list ir:void))
+                                          (atom (use x)))))
+(check-equal! "let-values: one non-zero binder is a let"
+              '(let ([a%14 x%0]) a%14)
+              (x-body (ir:make-let-values (list (zero-var "s" 13) a14)
+                                          (ir:make-values (list ir:void (use x)))
+                                          (atom (use a14)))))
+(check-equal! "let-values: two are Chez's let-values"
+              '(let-values ([(a%14 b%15) (values x%0 7)]) b%15)
+              (x-body (ir:make-let-values (list a14 b15)
+                                          (ir:make-values (list (use x) (int 7)))
+                                          (atom (use b15)))))
+(let ([r (fun-var "r" 12)]
+      [q (lazy-var "q" 13)])
+  (check-equal! "let-values: the rhs has a plain tail, even in an eval rhs"
+                '(let ([r%12 (let ([q%13 z%5]) (whnf q%13))]) r%12)
+                (body-code (list z5)
+                           (ir:make-eval r (ir:make-let-values (list q) (atom (use z5))
+                                                               (atom (use q)))
+                                         (atom (use r))))))
+
 ;;; Not yet
 
 (define (not-yet-of tops) (error-text (lambda () (unwrapped-forms (module-of tops '())))))
@@ -525,11 +609,6 @@
 ;; The text of the error of a module with one top f = fun [x] body.
 (define (not-yet-body body) (not-yet-of (list (top "f" (fun (list x) body)))))
 
-(check-equal! "not yet: values" "not yet: values (S04.T04)"
-              (not-yet-body (ir:make-values (list (use x)))))
-(check-equal! "not yet: join" "not yet: join (S04.T04)"
-              (not-yet-body (ir:make-join (core:make-l "j" 9) '() (atom (use x))
-                                          (atom (use x)))))
 (check-equal! "not yet: foreign call" "not yet: foreign call (S04.T05)"
               (not-yet-body (ir:make-prim (ir:make-foreign core:ccall core:unsafe
                                                            (core:make-static "f" #t)
@@ -794,6 +873,24 @@
                                                                      (atom (use r8))))
                                       (atom (use h))))))
 
+;; Joins and let-values rhss keep the table (Note [Joins and values]).
+(let* ([j (core:make-l "j" 7)]
+       [q (lazy-var "q" 9)]
+       [force-x (ir:make-eval r8 (atom (use x4)) (atom (use r8)))]
+       [force-x-code `(let ([r%8 ,(write-back 'x%4 `((record-mutator ,pt 1) s%3 %w))])
+                        r%8)])
+  (check-equal! "write-back: kept in a join rhs"
+                `(let ,pt-binds (let ([j%7 (lambda () ,force-x-code)]) (j%7)))
+                (pt-case (ir:make-join j '() force-x (ir:make-jump j '()))))
+  (check-equal! "write-back: kept in a joinrec rhs and a let-values rhs"
+                `(let ,pt-binds
+                   (letrec ([j%7 (lambda () (let ([q%9 ,force-x-code]) (j%7)))]) (j%7)))
+                (pt-case (ir:make-joinrec
+                          (list (ir:make-jbind j '()
+                                               (ir:make-let-values (list q) force-x
+                                                                   (ir:make-jump j '()))))
+                          (ir:make-jump j '())))))
+
 ;; Cons in recursive groups (Note [Recursive groups]).
 (let ([b (fun-var "b" 5)]
       [xs (fun-var "xs" 6)])
@@ -1000,6 +1097,33 @@
                          ((top-level-value sym) 1)))
                      '("toTop" "toApply" "tail"))))
 
+;; let-values with no non-zero binder is a let of %u: one value runs,
+;; and at level 2 two values raise (begin would let them pass).
+(let* ([so (string-append work "/LV-2.so")]
+       [y (int-var "y" 1)]
+       [sv (zero-var "s" 2)]
+       [drop-result (lambda (f)
+                      (fun (list x)
+                           (ir:make-let-values (list sv)
+                                               (ir:make-call (top-var f) (list (use x)))
+                                               (atom (use x)))))])
+  (compile-forms!
+   (module->forms
+    (module-of (list (top "one" (fun (list y) (atom (use y))))
+                     (top "two" (fun (list y) (ir:make-values (list (use y) (use y)))))
+                     (top "useOne" (drop-result "one"))
+                     (top "useTwo" (drop-result "two")))
+               '())
+    '())
+   so 2)
+  (load so)
+  (check-equal! "level 2: let-values of one value into %u" 5
+                ((top-level-value 'main:M.useOne) 5))
+  (check! "level 2: let-values of two values into %u raises"
+          (guard (c [#t #t])
+            ((top-level-value 'main:M.useTwo) 5)
+            #f)))
+
 ;;; Slot clearing (§8.2)
 
 ;; clear = fun [k, big] (let t = thunk (eval n = sizeofByteArray# big
@@ -1074,9 +1198,9 @@
 
 ;;; Every fixture codegen can do so far: compiles at level 2 and loads
 
-;; The local symbols in form that no enclosing lambda, let, let* or
-;; letrec binds. A missed free var would be one: unbound, which only
-;; level 2 checks.
+;; The local symbols in form that no enclosing lambda, let, let*,
+;; letrec or let-values binds. A missed free var would be one:
+;; unbound, which only level 2 checks.
 (define (unbound-locals form)
   (define (walk d env)
     (cond
@@ -1089,6 +1213,9 @@
               [inner (append names env)])
          (append (walk-all (map cadr (cadr d)) (if (eq? (car d) 'let) env inner))
                  (walk-all (cddr d) inner)))]
+      [(eq? (car d) 'let-values)
+       (append (walk-all (map cadr (cadr d)) env)
+               (walk-all (cddr d) (append (apply append (map car (cadr d))) env)))]
       [(eq? (car d) 'let*)
        (let loop ([bs (cadr d)] [env env] [acc '()])
          (if (null? bs)
@@ -1101,6 +1228,8 @@
 
 (check-equal! "unbound-locals finds one" '(y%9)
               (unbound-locals '(define a (lambda (x%1) (let ([z%2 x%1]) (z%2 y%9))))))
+(check-equal! "unbound-locals: let-values binds in its body only" '(b%2)
+              (unbound-locals '(let-values ([(a%1 b%2) (values b%2 0)]) (a%1 b%2))))
 
 ;; The forms of the .vcore at path, its IR linted first.
 (define (lowered-forms path)
@@ -1122,12 +1251,16 @@
      (compile-forms! forms so 2)
      (load so)
      (check! (string-append path ": loads at level 2") #t)))
- '("tests/lower/anf.vcore" "tests/lower/box.vcore" "tests/lower/calls.vcore"
-   "tests/lower/case.vcore" "tests/lower/cons.vcore" "tests/lower/decls.vcore"
-   "tests/lower/erasure.vcore" "tests/lower/gadt.vcore" "tests/lower/list.vcore"
-   "tests/lower/magic.vcore" "tests/lower/reps.vcore" "tests/lower/statics.vcore"
-   "tests/lower/strings.vcore" "tests/lower/tail.vcore" "tests/core/sexp/pass/decls.vcore"
-   "tests/codegen/thunks.vcore" "tests/codegen/datalib.vcore" "tests/codegen/data.vcore"))
+ '("tests/lower/anf.vcore" "tests/lower/bindings.vcore" "tests/lower/box.vcore"
+   "tests/lower/calls.vcore" "tests/lower/case.vcore" "tests/lower/cons.vcore"
+   "tests/lower/decls.vcore" "tests/lower/erasure.vcore" "tests/lower/gadt.vcore"
+   "tests/lower/joins.vcore" "tests/lower/letrec.vcore" "tests/lower/list.vcore"
+   "tests/lower/magic.vcore" "tests/lower/prims.vcore" "tests/lower/reps.vcore"
+   "tests/lower/statics.vcore" "tests/lower/strings.vcore" "tests/lower/sums.vcore"
+   "tests/lower/tail.vcore" "tests/lower/tuples.vcore" "tests/lower/unary.vcore"
+   "tests/core/sexp/pass/decls.vcore"
+   "tests/codegen/thunks.vcore" "tests/codegen/datalib.vcore" "tests/codegen/data.vcore"
+   "tests/codegen/tuples.vcore"))
 
 ;;; thunks.vcore, compiled and loaded here
 
@@ -1370,6 +1503,113 @@
       (check! "memory: viaThunk runs in constant memory"
               (< (delta via) (quotient (delta keep) 10))))))
 
+;;; tuples.vcore, compiled and loaded here (S04.T04)
+
+(define tuples-path "tests/codegen/tuples.vcore")
+(define tuples-forms (lowered-forms tuples-path))
+
+(define (tup-value occ)
+  (top-level-value (string->symbol (string-append "main:Tup." occ))))
+
+;; The values that (run) returns, as a list.
+(define (values-of run) (call-with-values run list))
+
+;; The bytes that (run) allocates, the ones the GC freed too.
+(define (allocated run)
+  (let ([before (+ (bytes-allocated) (bytes-deallocated))])
+    (run)
+    (- (+ (bytes-allocated) (bytes-deallocated)) before)))
+
+;; Calls (run) n times.
+(define (repeat! n run)
+  (let loop ([i 0])
+    (when (< i n)
+      (run)
+      (loop (+ i 1)))))
+
+;; Loads the .so at path and calls its tops. name says which.
+(define (check-tuples! name path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (tup-value occ))
+  (load path)
+  (check-equal! (t "qr: a prim in a fun tail gives 2 values") '(3 2)
+                (values-of (lambda () ((f "qr") 17 5))))
+  (check-equal! (t "useQr: through a call") 302 ((f "useQr") 17 5))
+  (check-equal! (t "inlQr: inline") 302 ((f "inlQr") 17 5))
+  (check-equal! (t "ret: the zero part goes, one value") '(7)
+                (values-of (lambda () ((f "ret") 7 0))))
+  (check-equal! (t "useRet") 8 ((f "useRet") 7))
+  (check-equal! (t "uret: all zero, one value 0") '(0)
+                (values-of (lambda () ((f "uret") 1))))
+  (check-equal! (t "useU") 9 ((f "useU") 9))
+  (check-equal! (t "tailQr: a tail call passes the values on") '(3 2)
+                (values-of (lambda () ((f "tailQr") 17 5))))
+  (check-equal! (t "useTail") 1 ((f "useTail") 17 5))
+  (check-equal! (t "appT: an apply that returns 2 values") 11
+                ((f "appT") (lambda (x) (values x 10)) 1))
+  (check-equal! (t "useApp: through a pap") 5 ((f "useApp") 17 5))
+  (check-equal! (t "mk5: the tag and a pointer dummy, 2 values") '(1 0)
+                (values-of (lambda () ((f "mk5") 0))))
+  (check-equal! (t "rt5: the sum round trip") 42 ((f "rt5") (lambda (u) 42) 7))
+  (check-equal! (t "rtB: the other alt") 7 ((f "rtB") (lambda (u) 42) (thunk-of 7)))
+  (check-equal! (t "shared: failure branches") '(0 0 1)
+                (map (lambda (b c) ((f "shared") b c)) '(0 1 1) '(1 0 1)))
+  (check-equal! (t "tj: a thunk nullary join") '(6 6)
+                (map (lambda (b) ((f "tj") b (thunk-of 5))) '(0 1)))
+  (check-equal! (t "count: a joinrec loop, 1e6 rounds") 2000000 ((f "count") 1000000))
+  (check-equal! (t "inEval: a join in an eval rhs") '(8 10)
+                (map (lambda (b) ((f "inEval") b 3 4)) '(0 1)))
+  (check-equal! (t "inLv: a join in a let-values rhs") '(12 182)
+                (map (lambda (b) ((f "inLv") b 3)) '(0 1)))
+  (let ([p ((f "mkP") (thunk-of 5) (thunk-of 6))])
+    (check-equal! (t "wbJ") 5 ((f "wbJ") 1 p))
+    (check-equal! (t "wbJ: the field forced in the join is written back") 5
+                  (field-of 'main:Tup.P%rtd 0 p))
+    (check! (t "wbJ: the other field is not") (thunk? (field-of 'main:Tup.P%rtd 1 p))))
+  (check-equal! (t "clo") '(15 16) (map (lambda (b) ((f "clo") b 3 4)) '(0 1)))
+  ;; A join with free vars makes no closure. The control: esc's fun
+  ;; escapes, so each call makes one. The bound is loose: less than a
+  ;; byte a call, and a tenth of the control.
+  (let* ([n 100000]
+         [clo (f "clo")]
+         [esc (f "esc")]
+         [clo-bytes (allocated (lambda () (repeat! n (lambda () (clo 1 3 4)))))]
+         [esc-bytes (allocated (lambda () (repeat! n (lambda () (esc 3 4)))))])
+    (check! (t "closures: the control allocates") (> esc-bytes (* 10 n)))
+    (check! (t "closures: a join makes none")
+            (and (< clo-bytes n) (< clo-bytes (quotient esc-bytes 10))))))
+
+;; The define of main:Tup.occ in the forms.
+(define (tuples-define occ)
+  (let ([sym (string->symbol (string-append "main:Tup." occ))])
+    (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap tuples-forms)))))
+
+(check-equal! "tuples: qr returns the prim's values"
+              '(define main:Tup.qr (lambda (x%0 y%1) (prim:quotRemInt^ x%0 y%1)))
+              (tuples-define "qr"))
+(check-equal! "tuples: ret drops its zero part"
+              '(define main:Tup.ret (lambda (n%0 s%1) n%0))
+              (tuples-define "ret"))
+(check-equal! "tuples: mk5 returns the tag and the dummy"
+              '(define main:Tup.mk5 (lambda (x%0) (let ([dummy%1 0]) (values 1 dummy%1))))
+              (tuples-define "mk5"))
+(check! "tuples: useQr binds 2 values"
+        (contains? (format "~s" (tuples-define "useQr"))
+                   "(let-values (((p%3 q%4) (main:Tup.qr x%0 y%1)))"))
+(check! "tuples: shared's failure join drops its zero param"
+        (contains? (format "~s" (tuples-define "shared"))
+                   "(let ((fail%2 (lambda () 0)))"))
+(check! "tuples: count's loop is a letrec"
+        (contains? (format "~s" (tuples-define "count"))
+                   "(letrec ((go%1 (lambda (i%2 acc%3)"))
+
+(let ([so3 (string-append work "/Tup-3.so")]
+      [so2 (string-append work "/Tup-2.so")])
+  (compile-forms! tuples-forms so3 3)
+  (check-tuples! "tuples, level 3" so3)
+  (compile-forms! tuples-forms so2 2)
+  (check-tuples! "tuples, level 2" so2))
+
 ;;; Through bin/vhc-backend
 
 (define (vhc-backend args)
@@ -1406,6 +1646,13 @@
     (check-data! "cli data" (string-append out "/main/DataLib.so")
                  (string-append out "/main/Data.so"))))
 
+(let ([out (string-append work "/cli-tuples")])
+  (let-values ([(status o e)
+                (vhc-backend (string-append "compile --out " out " " tuples-path))])
+    (check-equal! "cli tuples: status 0" 0 status)
+    (check-equal! "cli tuples: no stderr" "" e)
+    (check-tuples! "cli tuples" (string-append out "/main/Tup.so"))))
+
 (let ([out (string-append work "/cli-thunks")])
   (let-values ([(status o e)
                 (vhc-backend (string-append "compile --out " out " " thunks-path))])
@@ -1413,14 +1660,14 @@
     (check-equal! "cli thunks: no stderr" "" e)
     (check-thunks! "cli thunks" (string-append out "/main/Thunks.so"))))
 
-;; Codegen can't do Joins's joins yet: an internal error, no .so.
+;; Codegen can't do foreign calls yet: an internal error, no .so.
 (let ([out (string-append work "/cli-bad")]
-      [path "tests/lower/joins.vcore"])
+      [path "tests/lower/foreign.vcore"])
   (let-values ([(status o e) (vhc-backend (string-append "compile --out " out " " path))])
     (check-equal! "cli, not yet: status 2" 2 status)
     (check-equal! "cli, not yet: message"
                   (string-append "vhc-backend: " path ": internal error: Exception in"
-                                 " expr->datum: not yet: join (S04.T04)\n")
+                                 " prim->datum: not yet: foreign call (S04.T05)\n")
                   e)
     (check! "cli, not yet: no .so"
-            (not (file-exists? (string-append out "/main/Joins.so"))))))
+            (not (file-exists? (string-append out "/main/Foreign.so"))))))

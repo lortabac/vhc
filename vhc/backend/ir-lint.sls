@@ -50,7 +50,9 @@
   - IR-S3 "worker or primop used as a value": an extid of those kinds.
   - IR-S4 "bound twice": a serial bound twice in one top (serials are
     unique in an entry, Note [Fresh names] in (vhc backend
-    lower-env)). "top bound twice" for tops.
+    lower-env)). Join labels share the serial space with the binders:
+    codegen keys labels by serial and names them like vars. "label
+    with an e name". "top bound twice" for tops.
   - IR-S5 "local binder with an e name"; "top of another module": a
     top is an own e name, or GHC's root :Main.main of the own unit;
     "top with an l name".
@@ -423,6 +425,16 @@
            (bad-var! w "bound twice" x)
            (hashtable-set! (walk-seen w) s #t))]
       [(core:e _ _ _) (bad-var! w "local binder with an e name" x)]))
+
+  ;; IR-S4 for the join label l: its serial is in the binders' space.
+  ;; Marks it seen. Gives the problem's message, or none.
+  (define (declare-label! w l)
+    (match l
+      [(core:l _ s)
+       (cond
+         [(hashtable-contains? (walk-seen w) s) (some "bound twice")]
+         [else (hashtable-set! (walk-seen w) s #t) none])]
+      [(core:e _ _ _) (some "label with an e name")]))
 
   ;; Puts x in scope, bound to no fun.
   (define (enter! w x)
@@ -919,17 +931,22 @@
        (leave! w x)]
       [(ir:case a alts) (case! w ctx labels e a alts)]
       [(ir:join l ps r body)
-       (when (label-in? l labels) (bad-expr! w "label already in scope" e))
+       (if (label-in? l labels)
+           (bad-expr! w "label already in scope" e)
+           (let ([msg (declare-label! w l)])
+             (when msg (bad-expr! w msg e))))
        (params! w ps)
        (expr! w ctx labels r)
        (for-each (lambda (p) (leave! w p)) ps)
        (expr! w ctx (cons (make-label l ps) labels) body)]
       [(ir:joinrec js body)
        (let ([ls (fold-left (lambda (ls j)
-                              (let ([l (ir:jbind-label j)])
-                                (when (label-in? l ls)
-                                  (bad! w "label already in scope"
-                                        (print-fragment print-ir-jbind j)))
+                              (let* ([l (ir:jbind-label j)]
+                                     [msg (if (label-in? l ls)
+                                              (some "label already in scope")
+                                              (declare-label! w l))])
+                                (when msg
+                                  (bad! w msg (print-fragment print-ir-jbind j)))
                                 (cons (make-label l (ir:jbind-params j)) ls)))
                             labels js)])
          (for-each (lambda (j)

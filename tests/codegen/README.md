@@ -38,3 +38,14 @@ tests/unit/vcore-build.ss builds every source again and compares.
   keep (holds the head: the negative control).
 - datalib.vcore: the other module of data.vcore: data P = P Int Int
   and sumP, a case on it.
+- tuples.vcore: unboxed tuples and sums, and joins (S04.T04b):
+  quotRemInt# in a fun tail (2 values) and its consumers through a
+  call, inline and a tail call; a State# part dropped (one value); an
+  all-zero return (one value, 0); an apply and a pap that return 2
+  values; the sum round trip mk5/cs5 with a pointer dummy (D214);
+  the desugarer's shared failure branch (an unlifted nullary join with
+  a zero param); a thunk nullary join; a joinrec Int# loop (1e6
+  rounds); a join in an eval rhs and one in a let-values rhs;
+  write-back of a field forced in a join rhs (data P = P Int Int); and
+  clo (a join with free vars and two jumps) with esc (a fun that
+  escapes, the control) for the closure test.

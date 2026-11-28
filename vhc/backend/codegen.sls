@@ -55,17 +55,23 @@
   passes an arg for it (void is the fixnum 0). A fun with known_calls
   drops them (D53), but keeps the first param if all are zero, so it
   is never 0-ary. A call picks its args by the callee's param reps,
-  never by the atoms': a sum's void may fill a non-zero param
-  (S03.T05). So codegen keeps a small env (ir.chr Note [Var records
-  at uses]): the param reps and the flag of each fun a call or a pap
-  can name. That is an own fun top, or a local fun by serial: serials
-  are unique in a top (IR-S4), so one table per top does, filled
-  before the top's code is made.
+  never by the atoms': IR-R4 lets void fill a lifted or unlifted
+  param. Lowering doesn't do that (D214), but the lint allows it.
+  So codegen keeps a small env (ir.chr Note [Var records at uses]):
+  the param reps and the flag of each fun a call or a pap can name.
+  That is an own fun top, or a local fun by serial: serials are
+  unique in a top (IR-S4), so one table per top does, filled before
+  the top's code is made.
 
   A zero-width var is never read: every use of one is the fixnum 0,
   as void is. So the body of a fun that dropped a param may still pass
   it on (\s -> f x s): it passes 0, and the dropped name is never
-  free in the code. Joins (S04.T04) get this for free.
+  free in the code.
+
+  A join drops all its zero params, with no "keep one" rule: a label
+  is never a value, so a 0-ary lambda is fine. A jump picks its args
+  by the label's param reps, from a table of the top's labels (Note
+  [Joins and values]).
 
   apply passes every arg, dummies too: the callee is unknown and
   counts them (§8.5). A primop call drops the args whose table rep is
@@ -119,9 +125,10 @@
   atom]). A call, an apply or a prim gives WHNF (D123): a plain let.
   Lowering never puts a lazy atom in the tail of a bigger eval rhs,
   but the lint allows it, and §7.3 says the rhs is evaluated. Fun and
-  thunk bodies have a plain tail [S04.T04: a let-values rhs too; joins
-  take the tail they are in]. Codegen reads only the evaluated flag at
-  the use: it adds no facts of its own.
+  thunk bodies and let-values rhss have a plain tail (tuple parts may
+  be thunks). A join's rhs and body take the tail the join is in.
+  Codegen reads only the evaluated flag at the use: it adds no facts
+  of its own.
 
   force-datum is the one place a force is made. It also does the
   write-back (Note [Write-back]).
@@ -198,8 +205,10 @@
   field, (let ([b ((record-accessor RTD j) s)] …) RHS), or car and
   cdr; a zero binder is not bound (Note [Dummies]). A strict field's
   binder is evaluated (IR-E1), so it is never forced. %r and %d are
-  codegen temporaries. cp0 inlines a small %d; a big one may be a
-  closure made per dispatch. [S04.T04: treat it with the joins.]
+  codegen temporaries. %d is a nullary join in all but name: it is
+  only called, in tail position of the case. So Chez makes a big one
+  a label, as it does joins (Note [Joins and values]), and cp0
+  inlines a small one.
 
   Tag tables: one (register-tag-table! 'U:M.T (list (cons KEY TAG) …))
   per own data decl with at least one record con, all its cons in
@@ -244,9 +253,9 @@
   lifted binders that are not evaluated. A fun body, a thunk's code
   and a pap start again with '(): the scrutinee is then in another
   procedure (it would be a free var, and the record may be dead).
-  [S04.T04: a join body also starts with an empty table, for now.]
-  The %d lambda of Note [Data] is no boundary: it runs inside the
-  case, so it keeps the table.
+  Joins, let-values rhss and the %d lambda of Note [Data] are no
+  boundary: they are labels or code of the same procedure, so they
+  keep the table (Note [Joins and values]).
 
   force-datum of a binder in wb:
 
@@ -257,6 +266,57 @@
   STORE is ((record-mutator RTD j) s %w), set-car! or set-cdr!. Any
   other var is (whnf v). A non-thunk is never stored again. %w is a
   codegen temporary.
+  |#
+
+  #| Note [Joins and values]
+
+  The forms (D214):
+
+    join l ps = rhs in b     (let ([L (lambda (P …) RHS)]) B)
+    joinrec l ps = rhs; …    (letrec ([L (lambda (P …) RHS)] …) B)
+    jump l as                (L A …)
+    values as                0, A, or (values A …)
+    let-values xs = rhs in b (let ([%u RHS]) B), (let ([X RHS]) B),
+                             or (let-values ([(X …) RHS]) B)
+
+  L is the label's local symbol: serials are unique in a top, so it
+  never clashes with a var. P are the non-zero params, so a join may
+  be 0-ary (Note [Dummies]). A jump's args are picked by the label's
+  param reps, never the atoms': the cg's labels table has them, by
+  serial, filled with the other tables.
+
+  A join's rhs and body take the tail and the write-back table of the
+  join. A jump is in a tail of the same context, so a join in an eval
+  rhs gets a forcing tail in its rhs too. A join may sit in an eval
+  rhs or a let-values rhs: the same form works there.
+
+  No closures: a join's lambda is only called, in tail position of
+  its scope, so Chez's closure optimization makes it a label, free
+  vars and all. Probed at levels 2 and 3 with bytes-allocated: 0
+  bytes for a join with free vars and two jumps, a joinrec loop, and
+  a join in a non-tail position (an escaping lambda as the control
+  allocates). cp0 inlines a small join outright. So there is no
+  lambda lifting, and the joins keep the enclosing write-back table:
+  the scrutinee is in scope where the join is bound, in the same
+  frame. A joinrec forces and stores again on each round; that is
+  as cheap as whnf.
+
+  Multiple values (ir.chr Note [Multiple values]). A tuple producer
+  returns its non-zero leaves: none is one value, the fixnum 0 (as
+  void); one is the plain value. So values drops its zero atoms:
+  void, or a use of a zero var (a pointer sum dummy is a var bound to
+  a cast of void, D214: not a void atom, so it stays). A fun body
+  that is values is a lambda that returns many values, and a tail
+  call passes them through.
+
+  let-values binds the non-zero binders. Its rhs has a plain tail and
+  keeps the write-back table: Chez's let-values is call-with-values
+  with a lambda producer and consumer, so it is the same frame (no
+  allocation, probed). With no non-zero binder the rhs gives one
+  value: (let ([%u RHS]) B) takes it, and level 2 checks the count
+  (begin would not). %u is a codegen temporary, never read. A prim
+  in the rhs returns the runtime's count, which is the same
+  convention.
   |#
 
   ;; What a call needs to know of its callee: its params' reps and its
@@ -275,10 +335,11 @@
   ;; callee of each own fun top, by symbol. data: the conref of each
   ;; con, own or imported, by symbol (Note [Data]). top: the top's e
   ;; name. locals: the callee of each local fun, by serial. sites: the
-  ;; site of each local thunk, by its binder's serial. next-index: the
-  ;; K of the next site. Serials are unique in a top (IR-S4).
+  ;; site of each local thunk, by its binder's serial. labels: the
+  ;; param reps of each join label, by serial. next-index: the K of
+  ;; the next site. Serials are unique in a top (IR-S4).
   (define-record-type cg
-    (fields unit module funs data top locals sites (mutable next-index))
+    (fields unit module funs data top locals sites labels (mutable next-index))
     (sealed #t))
 
   ;; A con, for codegen (Note [Data]). name: its e name. repr: the
@@ -390,7 +451,8 @@
            [top-cg (lambda (t)
                      (make-cg (ir:module-unit m) (ir:module-module m) funs data
                               (ir:var-name (ir:top-bndr t))
-                              (make-eqv-hashtable) (make-eqv-hashtable) 0))])
+                              (make-eqv-hashtable) (make-eqv-hashtable)
+                              (make-eqv-hashtable) 0))])
       (append (fold-right (lambda (t acc)
                             (let ([g (top-cg t)])
                               (note-top-locals! g t)
@@ -702,7 +764,8 @@
       [(ir:pap _ _) (void)]
       [(ir:string _) (void)]))
 
-  ;; Puts every local fun and thunk bound in e into the tables.
+  ;; Puts every local fun, thunk and join label bound in e into the
+  ;; tables.
   (define (note-locals! g e)
     (match e
       [(ir:atom _) (void)]
@@ -720,11 +783,15 @@
        (note-locals! g body)]
       [(ir:case _ alts)
        (for-each (lambda (a) (note-locals! g (ir:alt-rhs a))) alts)]
-      [(ir:join _ _ rhs body)
+      [(ir:join l ps rhs body)
+       (note-label! g l ps)
        (note-locals! g rhs)
        (note-locals! g body)]
       [(ir:joinrec jbs body)
-       (for-each (lambda (j) (note-locals! g (ir:jbind-rhs j))) jbs)
+       (for-each (lambda (j)
+                   (note-label! g (ir:jbind-label j) (ir:jbind-params j))
+                   (note-locals! g (ir:jbind-rhs j)))
+                 jbs)
        (note-locals! g body)]
       [(ir:jump _ _) (void)]
       [(ir:values _) (void)]
@@ -746,6 +813,16 @@
       [(ir:con _ _) (void)]
       [(ir:pap _ _) (void)]
       [(ir:string _) (void)]))
+
+  ;; Puts the param reps of the label l in the labels table.
+  (define (note-label! g l ps)
+    (hashtable-set! (cg-labels g) (label-serial l) (map ir:var-rep ps)))
+
+  ;; The serial of a label: always an l name.
+  (define (label-serial l)
+    (match l
+      [(core:l _ serial) serial]
+      [(core:e _ _ _) (error 'label-serial "label with an e name" l)]))
 
   ;; The K of the next site of g's top; counts up.
   (define (next-index! g)
@@ -1083,11 +1160,69 @@
       [(ir:letrec bs body) (letrec->datum g tail wb bs body)]
       [(ir:eval x rhs body) (eval->datum g tail wb x rhs body)]
       [(ir:case scrut alts) (case->datum g tail wb scrut alts)]
-      [(ir:join _ _ _ _) (not-yet 'expr->datum "join" "T04")]
-      [(ir:joinrec _ _) (not-yet 'expr->datum "joinrec" "T04")]
-      [(ir:jump _ _) (not-yet 'expr->datum "jump" "T04")]
-      [(ir:values _) (not-yet 'expr->datum "values" "T04")]
-      [(ir:let-values _ _ _) (not-yet 'expr->datum "let-values" "T04")]))
+      [(ir:join l ps rhs body)
+       `(let ([,(local-symbol l) ,(join-lambda g tail wb ps rhs)])
+          ,(expr->datum g tail wb body))]
+      [(ir:joinrec jbs body)
+       `(letrec (,@(map (lambda (j) (jbind-clause g tail wb j)) jbs))
+          ,(expr->datum g tail wb body))]
+      [(ir:jump l as) `(,(local-symbol l) ,@(atoms->datums g (label-args g l as)))]
+      [(ir:values as) (values->datum g as)]
+      [(ir:let-values xs rhs body) (let-values->datum g tail wb xs rhs body)]))
+
+  ;;; Joins and values
+  ;;; See Note [Joins and values].
+
+  ;; The lambda of a join: its non-zero params, and rhs with the
+  ;; join's tail and wb.
+  (define (join-lambda g tail wb ps rhs)
+    `(lambda (,@(map binder-symbol (filter nonzero-var? ps)))
+       ,(expr->datum g tail wb rhs)))
+
+  ;; The [L LAMBDA] clause of the joinrec bind j.
+  (define (jbind-clause g tail wb j)
+    `[,(local-symbol (ir:jbind-label j))
+      ,(join-lambda g tail wb (ir:jbind-params j) (ir:jbind-rhs j))])
+
+  (define (nonzero-var? v) (not (core:zero? (ir:var-rep v))))
+
+  ;; The args of a jump to l that its lambda takes: by the label's
+  ;; param reps, not the atoms'.
+  (define (label-args g l as)
+    (let ([reps (or (hashtable-lookup (cg-labels g) (label-serial l))
+                    (error 'label-args "no label" l))])
+      (fold-right (lambda (rep a acc) (if (core:zero? rep) acc (cons a acc)))
+                  '()
+                  reps
+                  as)))
+
+  ;; Is the atom a a zero leaf: void, or a use of a zero var?
+  (define (zero-atom? a)
+    (match a
+      [(ir:use v) (core:zero? (ir:var-rep v))]
+      [(ir:lit _) #f]
+      [(ir:str _) #f]
+      [(ir:void) #t]))
+
+  ;; values: the non-zero atoms. None is one value, 0; one is the
+  ;; plain value.
+  (define (values->datum g as)
+    (let ([ds (atoms->datums g (filter (lambda (a) (not (zero-atom? a))) as))])
+      (cond
+        [(null? ds) `0]
+        [(null? (cdr ds)) (car ds)]
+        [else `(values ,@ds)])))
+
+  ;; let-values xs = rhs in body: binds the non-zero binders. The rhs
+  ;; has a plain tail and keeps wb.
+  (define (let-values->datum g tail wb xs rhs body)
+    (let ([nz (map binder-symbol (filter nonzero-var? xs))]
+          [r (expr->datum g plain-tail wb rhs)]
+          [b (expr->datum g tail wb body)])
+      (cond
+        [(null? nz) `(let ([%u ,r]) ,b)]
+        [(null? (cdr nz)) `(let ([,(car nz) ,r]) ,b)]
+        [else `(let-values ([(,@nz) ,r]) ,b)])))
 
   ;; A primop call: the runtime procedure, with the args whose table
   ;; rep is not zero (Note [Dummies]). [S04.T05: the rest of prim.]
