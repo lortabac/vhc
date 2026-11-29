@@ -521,8 +521,11 @@ code.
 `andI# orI# xorI# notI#`, and the six comparisons of `Int#`, `Word#`
 and `Char#`. It prints the ones that stay calls: quot, rem and
 quotRem (they call `raise-div-zero`), `uncheckedIShiftL#`,
-`uncheckedIShiftRL#` and their 64 versions (too big). Codegen (S04)
-only needs to open-code what stays a call, if anything.
+`uncheckedIShiftRL#` and their 64 versions (too big). Codegen
+open-codes nothing (S04.T05): it calls `prim:OCC`, and Chez inlines
+it through the umbrella `(vhc runtime)` into the module's code. A
+probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
+`if`.
 
 ### Tests
 
@@ -682,7 +685,9 @@ is the same in both variants.
 ## (vhc runtime ffi): foreign calls
 
 A `ccall` of a static C function is a procedure from `foreign-call`.
-Codegen binds one per call site, at module load.
+Codegen binds one per distinct signature (label, arg reps, result
+rep) per module, at module load: `(define U:M.%fK (foreign-call …))`.
+A safe and an unsafe call share one (M2 runs all calls unsafe).
 
 | Export | What it does |
 |---|---|
@@ -708,7 +713,8 @@ Codegen binds one per call site, at module load.
 | `void` (result only) | `void` |
 
   Any other rep (`zero`, `lifted`, `tuple`, `sum`, an `unlifted`
-  result) raises when the call is made, at module load.
+  result) raises when the call is made, at module load. Codegen never
+  emits one: it rejects such a signature at compile time.
 - Lookup at the first call (D116): a module that imports a symbol
   this process lacks (`debugLn`, …) still loads. If
   `(foreign-entry? name)` is false, `(load-shared-object #f)` runs

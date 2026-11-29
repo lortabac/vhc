@@ -148,11 +148,29 @@
               (for-each say! bad)
               2]
              [else
-              (let* ([timer (tm:make-cpu-timer)]
-                     [status (run! paths (lambda (path) (compile-file! opts timer path)))])
-                (when (and (options-timings? opts) (not (= status 2)))
-                  (print-lines! (tm:total-lines timer)))
-                status)]))])))
+              (let ([runtime (guard (c [else
+                                        (say! (string-append "internal error: "
+                                                             (condition->string c)))
+                                        none])
+                               (some (load-runtime-exports!)))])
+                (if runtime
+                    (compile-run! opts runtime paths)
+                    2))]))])))
+
+  ;; Compiles each file of paths, in order. runtime: the names (vhc
+  ;; runtime) exports (load-runtime-exports!).
+  (define (compile-run! opts runtime paths)
+    (let* ([timer (tm:make-cpu-timer)]
+           [status (run! paths (lambda (path) (compile-file! opts timer runtime path)))])
+      (when (and (options-timings? opts) (not (= status 2)))
+        (print-lines! (tm:total-lines timer)))
+      status))
+
+  ;; The names (vhc runtime) exports. library-exports needs the library
+  ;; loaded, so this loads it first (Note [Compiling the code]).
+  (define (load-runtime-exports!)
+    (environment '(vhc runtime))
+    (library-exports '(vhc runtime)))
 
   ;; What compile-file! gives for one file: its diags, and a problem
   ;; that is no diag (an opt string, "PATH: …", for exit 2).
@@ -168,8 +186,8 @@
   ;; is one module span of the timer (Note [Timer clock] in (vhc
   ;; backend timing)); its lines are printed at the end with --timings,
   ;; unless the file has diags (spec §2.2).
-  (define (compile-file! opts timer path)
-    (let* ([r (tm:with-module! timer (lambda () (compile-body! opts timer path)))]
+  (define (compile-file! opts timer runtime path)
+    (let* ([r (tm:with-module! timer (lambda () (compile-body! opts timer runtime path)))]
            [outcome (snd r)])
       (when (and (options-timings? opts) (null? (outcome-diags outcome)))
         (print-lines! (fst r)))
@@ -192,7 +210,7 @@
       (let-values ([(v diags) (read-core-text path text)])
         (make-input hash v diags))))
 
-  (define (compile-body! opts timer path)
+  (define (compile-body! opts timer runtime path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
            [diags (input-diags in)])
@@ -222,7 +240,8 @@
                                      (outcome-problem o)))]
                  [m
                   => (lambda (ir)
-                       (compile-module! opts timer ir (extdecl-tycons v) unit mname)
+                       (compile-module! opts timer runtime ir (extdecl-tycons v) unit
+                                        mname)
                        (tm:with-phase!
                         timer timing:iface
                         (lambda ()
@@ -254,10 +273,11 @@
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
   ;; and compiles it to the .so (Note [Compiling the code]). imports:
-  ;; the tycons of the imported decls (module->forms).
-  (define (compile-module! opts timer m imports unit mname)
+  ;; the tycons of the imported decls; runtime: the runtime's exports
+  ;; (module->forms).
+  (define (compile-module! opts timer runtime m imports unit mname)
     (let ([forms (tm:with-phase! timer timing:codegen
-                                 (lambda () (module->forms m imports)))])
+                                 (lambda () (module->forms m imports runtime)))])
       (when (options-dump-scheme? opts)
         (dump-scheme! forms))
       (tm:with-phase! timer timing:chez
@@ -409,6 +429,14 @@
   (import (vhc runtime)) is resolved at compile time through
   library-directories, which bin/vhc-backend sets; the runtime must
   be built (make build), as compile-imported-libraries is off.
+
+  Codegen needs the names the runtime exports: a primop or an RTS
+  entry it lacks is a stub (Note [Prims] in (vhc backend codegen)).
+  library-exports only works on a loaded library, so compile loads
+  (vhc runtime) once, with environment, before the first file, and
+  passes the names on. The load is before the timer starts, so it is
+  not timed. If the load fails (no runtime built), it is "internal
+  error: …", exit 2, and no file is compiled.
 
   A Chez error here (a bad form: a codegen bug) raises a serious
   condition, not a warning, so the file's guard catches it like any

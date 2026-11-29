@@ -29,7 +29,8 @@
      record con, then its tag table (Note [Data]);
   2. one (define U:M.%sK …) per strings entry K, in table order, used
      or not: the address of the literal (ir.chr Note [Strings]);
-  3. [S04.T05: one define per foreign call site, suffix f];
+  3. one (define U:M.%fK (foreign-call …)) per distinct ccall
+     signature, in first-use order (Note [Prims]);
   4. the tops that are not cons, in module order. Each top first
      gets the code procedures of its thunks, in K order (Note
      [Thunks]), then its own define: a fun is (define U:M.x (lambda
@@ -46,7 +47,8 @@
   (S04.T06).
 
   What is not done yet raises "not yet: FORM (S04.T0N)": an internal
-  error for the task that adds it, not a user diag.
+  error for the task that adds it, not a user diag. Only a call of an
+  imported fun is left (S04.T06).
   |#
 
   #| Note [Dummies]
@@ -75,7 +77,10 @@
 
   apply passes every arg, dummies too: the callee is unknown and
   counts them (§8.5). A primop call drops the args whose table rep is
-  zero: the runtime procedures have no State# param.
+  zero: the runtime procedures have no State# param. A foreign call
+  or a primcall drops the args whose rep in the op's signature is zero
+  (its flat arg reps), again not by the atoms'. A stub takes no args
+  at all (Note [Prims]).
   |#
 
   #| Note [Thunks]
@@ -319,6 +324,62 @@
   convention.
   |#
 
+  #| Note [Prims]
+
+  A prim is saturated (D205) and its args are atoms, so dropping an
+  arg drops no effect.
+
+  A primop OCC is (prim:OCC A …), with the args whose table prep is
+  not a mono zero (Note [Dummies]). A levpoly arg is one value, so it
+  stays. No table primop has a reppoly or utup arg (tests/unit/
+  primop-table.ss checks it). If the runtime has no prim:OCC, the call
+  is a stub:
+
+    (error 'vhc "unsupported primop OCC")
+
+  with no args. A primop is never a value, only a call, so a stub at
+  the site is the same as a procedure that raises when called (D116:
+  the module still loads). It is a Chez error, not a Haskell
+  exception, so catch# won't swallow it. The runtime's names come
+  from module->forms' runtime arg: the names (vhc runtime) exports,
+  read by the driver (Note [Compiling the code] in (vhc backend
+  main)). So the choice is made at compile time: a .so made before
+  the runtime got OCC keeps its stub until it is compiled again.
+  tagToEnum# never gets here (IR-P1): lowering makes it an eval.
+
+  A ccall of static label L, with arg reps ARGS and result RES:
+
+    (define U:M.%fK (foreign-call "L" '(R …) 'RES*))   ; item 3
+    … (U:M.%fK A …) …                                   ; the site
+
+  The kept args are the ones whose leaf of the flat ARGS (as IR-P4
+  counts them) is not zero; R … are their reps, as symbols. RES* is
+  void when the flat RES has no non-zero leaf, else the one leaf. One
+  define per distinct (L, R …, RES*), K from 0 in first-use order:
+  tops in module order, IR field order in a top (as the thunk sites).
+  conv and safety don't count: M2 runs every call unsafe, so a safe
+  and an unsafe cos share one define. A rep that foreign-call would
+  reject when the module loads (lifted, an unlifted result, two
+  non-zero results) is an internal error here, so a .so always loads
+  (D116). A missing C symbol is the runtime's: "unresolved foreign
+  symbol L" at the first call.
+
+  A primcall of label L is (rts:L A …), args dropped as for a ccall,
+  if the runtime has rts:L. Else it is a stub, (error 'vhc
+  "unsupported primcall L"). No define.
+
+  Results are the runtime's (the primop contract): no non-zero part
+  is one unspecified value, one is the plain value, more are values.
+  That fits eval and let-values (Note [Joins and values]). An eval of
+  a prim with a zero result is still a let: codegen never drops one,
+  and cp0 keeps the call. ANF puts one prim per eval, each in its own
+  nested let, so Chez runs them in order.
+
+  No open-coding: Chez inlines the small runtime procedures through
+  the umbrella (probed at level 3: +# then ==# is one inline + and an
+  if).
+  |#
+
   ;; What a call needs to know of its callee: its params' reps and its
   ;; known_calls flag.
   (define-record-type callee
@@ -333,13 +394,22 @@
 
   ;; The env of one top. unit and module: the module's. funs: the
   ;; callee of each own fun top, by symbol. data: the conref of each
-  ;; con, own or imported, by symbol (Note [Data]). top: the top's e
-  ;; name. locals: the callee of each local fun, by serial. sites: the
-  ;; site of each local thunk, by its binder's serial. labels: the
-  ;; param reps of each join label, by serial. next-index: the K of
-  ;; the next site. Serials are unique in a top (IR-S4).
+  ;; con, own or imported, by symbol (Note [Data]). runtime: the
+  ;; runtime's names, as a set. sigs: the module's ccall signatures,
+  ;; in K order (Note [Prims]). top: the top's e name. locals: the
+  ;; callee of each local fun, by serial. sites: the site of each
+  ;; local thunk, by its binder's serial. labels: the param reps of
+  ;; each join label, by serial. next-index: the K of the next site.
+  ;; Serials are unique in a top (IR-S4).
   (define-record-type cg
-    (fields unit module funs data top locals sites labels (mutable next-index))
+    (fields unit module funs data runtime sigs top locals sites labels
+            (mutable next-index))
+    (sealed #t))
+
+  ;; A ccall signature (Note [Prims]): the C label, the reps of the
+  ;; kept args and of the result, as foreign-call takes them.
+  (define-record-type fsig
+    (fields label args res)
     (sealed #t))
 
   ;; A con, for codegen (Note [Data]). name: its e name. repr: the
@@ -387,12 +457,16 @@
 
   ;; The forms of the IR module m, a list of datums. imports: the
   ;; tycons of the imported decls, each with the decl's e name
-  ;; (named-tycons in (vhc backend core-iface)). See Note [Module
+  ;; (named-tycons in (vhc backend core-iface)). runtime-names: the
+  ;; names (vhc runtime) exports (Note [Prims]). See Note [Module
   ;; forms].
-  (define (module->forms m imports)
+  (define (module->forms m imports runtime-names)
     (let ([funs (make-eq-hashtable)]
           [data (make-eq-hashtable)]
+          [runtime (make-eq-hashtable)]
+          [sigs (module-sigs m)]
           [own (map named->datatype (named-tycons (ir:module-decls m)))])
+      (for-each (lambda (s) (hashtable-set! runtime s #t)) runtime-names)
       (for-each (lambda (t) (note-top-fun! funs t)) (ir:module-binds m))
       (for-each (lambda (d) (note-datatype! data d)) (map named->datatype imports))
       (for-each (lambda (d) (note-datatype! data d)) own)
@@ -402,7 +476,8 @@
                                      '()
                                      own)
                          (string-defines m)
-                         (top-defines m funs data))))))
+                         (foreign-defines m sigs)
+                         (top-defines m funs data runtime sigs))))))
 
   ;; The transformer of %rtd (Note [Data]): (%rtd UID NAME N) is the
   ;; rtd of make-con-rtd, quoted. It runs while Chez expands the
@@ -446,11 +521,11 @@
   ;; in module order, each after its code procedures, then the con
   ;; tops and their patches (Note [Static cons]). Each top has its own
   ;; env, filled before its code is made.
-  (define (top-defines m funs data)
+  (define (top-defines m funs data runtime sigs)
     (let* ([tops (ir:module-binds m)]
            [top-cg (lambda (t)
-                     (make-cg (ir:module-unit m) (ir:module-module m) funs data
-                              (ir:var-name (ir:top-bndr t))
+                     (make-cg (ir:module-unit m) (ir:module-module m) funs data runtime
+                              sigs (ir:var-name (ir:top-bndr t))
                               (make-eqv-hashtable) (make-eqv-hashtable)
                               (make-eqv-hashtable) 0))])
       (append (fold-right (lambda (t acc)
@@ -1224,20 +1299,185 @@
         [(null? (cdr nz)) `(let ([,(car nz) ,r]) ,b)]
         [else `(let-values ([(,@nz) ,r]) ,b)])))
 
-  ;; A primop call: the runtime procedure, with the args whose table
-  ;; rep is not zero (Note [Dummies]). [S04.T05: the rest of prim.]
+  ;;; Prims
+  ;;; See Note [Prims].
+
+  ;; The code of a prim: a primop, a ccall or a primcall.
   (define (prim->datum g op as)
     (match op
-      [(ir:primop occ)
-       (let* ([p (or (lookup-primop occ)
-                     (error 'prim->datum "primop not in the table" occ))]
-              [kept-as (fold-right (lambda (prep a acc)
-                                     (if (zero-prep? prep) acc (cons a acc)))
-                                   '()
-                                   (p:primop-args p)
-                                   as)])
-         `(,(primop-symbol occ) ,@(atoms->datums g kept-as)))]
-      [(ir:foreign _ _ _ _ _) (not-yet 'prim->datum "foreign call" "T05")]))
+      [(ir:primop occ) (primop->datum g occ as)]
+      [(ir:foreign conv _ target args res)
+       (let ([kept-as (atoms->datums g (foreign-args args as))])
+         (match conv
+           [(core:ccall) `(,(sig-symbol g (ccall-sig target args res)) ,@kept-as)]
+           [(core:primcall)
+            (let* ([label (static-label target)]
+                   [sym (rts-symbol label)])
+              (if (runtime-name? g sym)
+                  `(,sym ,@kept-as)
+                  (stub "unsupported primcall " label)))]
+           [(core:capi) (error 'prim->datum "capi call" target)]))]))
+
+  ;; A primop call: the runtime procedure, with the args whose table
+  ;; rep is not zero (Note [Dummies]), or a stub.
+  (define (primop->datum g occ as)
+    (let* ([p (or (lookup-primop occ)
+                  (error 'primop->datum "primop not in the table" occ))]
+           [sym (primop-symbol occ)]
+           [kept-as (fold-right (lambda (prep a acc)
+                                  (if (zero-prep? prep) acc (cons a acc)))
+                                '()
+                                (p:primop-args p)
+                                as)])
+      (if (runtime-name? g sym)
+          `(,sym ,@(atoms->datums g kept-as))
+          (stub "unsupported primop " occ))))
+
+  ;; Does the runtime export sym?
+  (define (runtime-name? g sym) (hashtable-contains? (cg-runtime g) sym))
+
+  ;; The code of a stub: raises "WHAT NAME" when it runs.
+  (define (stub what name) `(error 'vhc ,(string-append what name)))
+
+  ;; The atoms of as that a foreign op with arg reps args keeps: the
+  ;; ones whose flat leaf is not zero.
+  (define (foreign-args args as)
+    (fold-right (lambda (rep a acc) (if (core:zero? rep) acc (cons a acc)))
+                '()
+                (flat-args args)
+                as))
+
+  ;; The flat reps of a foreign op's args, as IR-P4 counts them.
+  (define (flat-args args)
+    (fold-right (lambda (r acc) (append (flat-reps r) acc)) '() args))
+
+  ;; The label of a static target.
+  (define (static-label target)
+    (match target
+      [(core:static label _) label]
+      [(core:dynamic) (error 'static-label "dynamic foreign target")]))
+
+  ;; The signature of a ccall. Raises on a lifted arg or result, an
+  ;; unlifted result, or two non-zero results: foreign-call would
+  ;; reject them at load.
+  (define (ccall-sig target args res)
+    (make-fsig (static-label target)
+               (map foreign-rep-symbol (filter (lambda (r) (not (core:zero? r)))
+                                               (flat-args args)))
+               (foreign-result res)))
+
+  ;; foreign-call's name of the non-zero rep r of a foreign arg.
+  (define (foreign-rep-symbol r)
+    (match r
+      [(core:int) 'int]
+      [(core:int8) 'int8]
+      [(core:int16) 'int16]
+      [(core:int32) 'int32]
+      [(core:int64) 'int64]
+      [(core:word) 'word]
+      [(core:word8) 'word8]
+      [(core:word16) 'word16]
+      [(core:word32) 'word32]
+      [(core:word64) 'word64]
+      [(core:addr) 'addr]
+      [(core:float) 'float]
+      [(core:double) 'double]
+      [(core:unlifted) 'unlifted]
+      [(core:lifted) (error 'foreign-rep-symbol "lifted foreign arg or result")]
+      ;; Can't happen: the callers drop zero reps and pass flat reps.
+      [(core:zero) (error 'foreign-rep-symbol "can't happen: a zero rep")]
+      [(core:tuple _) (error 'foreign-rep-symbol "can't happen: a tuple rep" r)]
+      [(core:sum _) (error 'foreign-rep-symbol "can't happen: a sum rep" r)]))
+
+  ;; foreign-call's result rep of a foreign op with result rep res:
+  ;; void, or its one non-zero leaf.
+  (define (foreign-result res)
+    (let ([nz (filter (lambda (r) (not (core:zero? r))) (flat-reps res))])
+      (cond
+        [(null? nz) 'void]
+        [(pair? (cdr nz)) (error 'foreign-result "two non-zero foreign results" res)]
+        [(core:unlifted? (car nz)) (error 'foreign-result "unlifted foreign result")]
+        [else (foreign-rep-symbol (car nz))])))
+
+  (define (same-sig? a b)
+    (and (string=? (fsig-label a) (fsig-label b))
+         (eq? (fsig-res a) (fsig-res b))
+         (= (length (fsig-args a)) (length (fsig-args b)))
+         (for-all eq? (fsig-args a) (fsig-args b))))
+
+  ;; The K of the signature f in sigs, or none. A linear search is
+  ;; fine: sigs has one entry per distinct ccall signature.
+  (define (sig-index sigs f)
+    (let loop ([sigs sigs] [k 0])
+      (cond
+        [(null? sigs) none]
+        [(same-sig? (car sigs) f) (some k)]
+        [else (loop (cdr sigs) (+ k 1))])))
+
+  ;; The variable U:M.%fK of the signature f.
+  (define (sig-symbol g f)
+    (foreign-symbol (cg-unit g) (cg-module g)
+                    (or (sig-index (cg-sigs g) f)
+                        (error 'sig-symbol "ccall signature not in the module"
+                               (fsig-label f)))))
+
+  ;; The defines of the ccall signatures of m, in K order.
+  (define (foreign-defines m sigs)
+    (map (lambda (f k)
+           `(define ,(foreign-symbol (ir:module-unit m) (ir:module-module m) k)
+              (foreign-call ,(fsig-label f) '(,@(fsig-args f)) ',(fsig-res f))))
+         sigs
+         (iota (length sigs))))
+
+  ;; The distinct ccall signatures of m, in first-use order: tops in
+  ;; module order, IR field order in a top.
+  (define (module-sigs m)
+    (reverse (fold-left (lambda (acc t) (rhs-sigs (ir:top-rhs t) acc))
+                        '()
+                        (ir:module-binds m))))
+
+  ;; acc, newest first, with the new signatures of rhs.
+  (define (rhs-sigs rhs acc)
+    (match rhs
+      [(ir:fun _ body _) (expr-sigs body acc)]
+      [(ir:thunk body) (expr-sigs body acc)]
+      [(ir:con _ _) acc]
+      [(ir:pap _ _) acc]
+      [(ir:string _) acc]))
+
+  ;; acc, newest first, with the new signatures of e.
+  (define (expr-sigs e acc)
+    (match e
+      [(ir:atom _) acc]
+      [(ir:call _ _) acc]
+      [(ir:apply _ _) acc]
+      [(ir:prim op _ _ _) (op-sigs op acc)]
+      [(ir:let _ rhs body) (expr-sigs body (rhs-sigs rhs acc))]
+      [(ir:letrec bs body)
+       (expr-sigs body
+                  (fold-left (lambda (acc b) (rhs-sigs (ir:bind-rhs b) acc)) acc bs))]
+      [(ir:eval _ rhs body) (expr-sigs body (expr-sigs rhs acc))]
+      [(ir:case _ alts)
+       (fold-left (lambda (acc a) (expr-sigs (ir:alt-rhs a) acc)) acc alts)]
+      [(ir:join _ _ rhs body) (expr-sigs body (expr-sigs rhs acc))]
+      [(ir:joinrec jbs body)
+       (expr-sigs body
+                  (fold-left (lambda (acc j) (expr-sigs (ir:jbind-rhs j) acc)) acc jbs))]
+      [(ir:jump _ _) acc]
+      [(ir:values _) acc]
+      [(ir:let-values _ rhs body) (expr-sigs body (expr-sigs rhs acc))]))
+
+  ;; acc with the signature of op, if it is a ccall not seen yet.
+  (define (op-sigs op acc)
+    (match op
+      [(ir:primop _) acc]
+      [(ir:foreign conv _ target args res)
+       (match conv
+         [(core:ccall)
+          (let ([f (ccall-sig target args res)])
+            (if (sig-index acc f) acc (cons f acc)))]
+         [(core:primcall) acc]
+         [(core:capi) (error 'op-sigs "capi call" target)])]))
 
   ;; Is the prep a mono zero?
   (define (zero-prep? prep)

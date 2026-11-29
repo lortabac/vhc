@@ -103,7 +103,9 @@
   - IR-C7 "fun with no params": only joins may have none.
 
   prim (ir.chr Note [prim]):
-  - IR-P1 "primop not in the table".
+  - IR-P1 "primop not in the table"; "tagToEnum# in a prim": lowering
+    makes it an eval (Note [Primops] in (vhc backend lower)), and
+    the runtime has no prim:tagToEnum^.
   - IR-P2 "prim arg count".
   - IR-P3 "prim attributes": effect and out_of_line are the table's; a
     foreign call's are read_write_effect and #t.
@@ -1030,6 +1032,7 @@
     (let ([op (lookup-primop name)])
       (cond
         [(not op) (bad-expr! w "primop not in the table" e)]
+        [(string=? name "tagToEnum#") (bad-expr! w "tagToEnum# in a prim" e)]
         [else
          (cond
            [(not (= (p:primop-arity op) (length as))) (bad-expr! w "prim arg count" e)]

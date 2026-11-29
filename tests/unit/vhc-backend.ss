@@ -1,10 +1,10 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions, thunks, data, joins and
-;;; tuples (S04.T01 to T04b), not foreign calls yet. For a fixture
-;;; that doesn't lower, the iface checks build its iface in this
-;;; process.
+;;; bad usage exits 2. Codegen does functions, thunks, data, joins,
+;;; tuples and prims (S04.T01 to T05); only a call of an imported fun
+;;; is not done yet (T06). For a fixture that doesn't lower, the iface
+;;; checks build its iface in this process.
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)

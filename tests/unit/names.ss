@@ -60,6 +60,10 @@
 (check-equal! "string 7, escapes" "a%:b:A%%B.%s7"
               (symbol->string (string-symbol "a:b" "A%B" 7)))
 (check-error! "string -1" (lambda () (string-symbol "u" "M" -1)))
+(check-equal! "foreign 0" "u:M.%f0" (symbol->string (foreign-symbol "u" "M" 0)))
+(check-equal! "foreign 12, escapes" "a%:b:A%%B.%f12"
+              (symbol->string (foreign-symbol "a:b" "A%B" 12)))
+(check-error! "foreign -1" (lambda () (foreign-symbol "u" "M" -1)))
 (check-equal! "local" "x%3" (symbol->string (local-symbol (l "x" 3))))
 (check-equal! "local escapes" "a%.b%:c%%%1"
               (symbol->string (local-symbol (l "a.b:c%" 1))))
@@ -78,7 +82,8 @@
 (define occs '("" "." ".." "%" "%%" "%t0" "%rtd" "a%t1" ":" "::" "[]" "(#,#)" "$fEq"
                "C:Eq" "$fld:T:x" "|" "a|b" "B.c" "λ" "x y" "\\" "\"" "1" "%." "%:"))
 
-;; (kind expected symbol): kind is top, rtd, thunk, string or local.
+;; (kind expected symbol): kind is top, rtd, thunk, string, foreign or
+;; local.
 (define (case-of kind expected sym) (list kind expected sym))
 
 ;; The top, rtd and thunk code cases of e name n.
@@ -104,20 +109,22 @@
                             modules)))
               units)))
 
-(define string-cases
+;; The cases of kind for each unit, module and k, the symbol from
+;; (encode u m k).
+(define (module-entry-cases kind encode)
   (apply append
          (map (lambda (u)
                 (apply append
                        (map (lambda (m)
-                              (map (lambda (k)
-                                     (case-of 'string (list u m k) (string-symbol u m k)))
+                              (map (lambda (k) (case-of kind (list u m k) (encode u m k)))
                                    '(0 3 10)))
                             modules)))
               units)))
 
 (define cases
   (append (apply append (map e-cases e-names))
-          string-cases
+          (module-entry-cases 'string string-symbol)
+          (module-entry-cases 'foreign foreign-symbol)
           (apply append (map l-cases occs))))
 
 ;; What each decoder gives on sym, as lists.
@@ -126,6 +133,7 @@
         (pair 'rtd (opt-name->list (decode-rtd sym)))
         (pair 'thunk (opt-thunk->list (decode-thunk-code sym)))
         (pair 'string (opt-string->list (decode-string sym)))
+        (pair 'foreign (opt-string->list (decode-foreign sym)))
         (pair 'local (opt-name->list (decode-local sym)))))
 
 (define bad-cases
@@ -134,7 +142,7 @@
      (let ([kind (car c)] [expected (cadr c)] [sym (caddr c)])
        (not (equal? (decodes sym)
                     (map (lambda (k) (pair k (if (eq? k kind) expected 'none)))
-                         '(top rtd thunk string local))))))
+                         '(top rtd thunk string foreign local))))))
    cases))
 
 (check-equal! "round trip, other decoders none" '() (map caddr bad-cases))
@@ -153,11 +161,12 @@
                            '("u:M.f%t01" "u:M.f%t" "u:M.f%t-1" "u:M.a%" "u:M.a%x"
                              "u:M.f%rtd%%" "u:M.f%rtdx" "x%" "x%03" "x%3a" "x.y%1" "x:y%1"
                              "u%.:M.x" "u:A%.b.c" "u:M" "u" "map" "x" "a.b" "%v1" ""
-                             "u:M.%s" "u:M.%s01" "u:M.%sx" "u:M.x%s0" "u:M.%s0%%"))))
+                             "u:M.%s" "u:M.%s01" "u:M.%sx" "u:M.x%s0" "u:M.%s0%%"
+                             "u:M.%f" "u:M.%f01" "u:M.%fx" "u:M.x%f0" "u:M.%f0%%"))))
 
 ;; Every symbol of up to 4 chars over a small alphabet: a decoder that
 ;; accepts it re-encodes it to the same symbol, and at most one does.
-(define alphabet '(#\% #\. #\: #\t #\r #\s #\0 #\a))
+(define alphabet '(#\% #\. #\: #\t #\r #\s #\f #\0 #\a))
 
 ;; The strings of n chars over alphabet.
 (define (strings-of n)
@@ -174,6 +183,7 @@
         [rtd (decode-rtd sym)]
         [thunk (decode-thunk-code sym)]
         [str (decode-string sym)]
+        [foreign (decode-foreign sym)]
         [local (decode-local sym)])
     (append (if top (list (top-symbol top)) '())
             (if rtd (list (rtd-symbol rtd)) '())
@@ -182,12 +192,17 @@
                 (list (string-symbol (core:e-unit (fst str)) (core:e-module (fst str))
                                      (snd str)))
                 '())
+            (if foreign
+                (list (foreign-symbol (core:e-unit (fst foreign))
+                                      (core:e-module (fst foreign))
+                                      (snd foreign)))
+                '())
             (if local (list (local-symbol local)) '()))))
 
 (define short-symbols
   (map string->symbol (apply append (map strings-of '(0 1 2 3 4)))))
 
-(check-equal! "short strings: count" 4681 (length short-symbols))
+(check-equal! "short strings: count" 7381 (length short-symbols))
 (check! "short strings: some decode"
         (> (length (filter (lambda (s) (pair? (re-encodings s))) short-symbols)) 100))
 (check-equal! "short strings: canonical and one form" '()

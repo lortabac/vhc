@@ -1,9 +1,10 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
-;;; S04.T01 to T04b): forms of hand-built IR compared as datums, slot
+;;; S04.T01 to T05): forms of hand-built IR compared as datums, slot
 ;;; clearing, then tests/codegen/funs.vcore, thunks.vcore, data.vcore
-;;; (with datalib.vcore) and tuples.vcore compiled at levels 3 and 2,
-;;; loaded in this process and called, a lazy list in constant memory,
-;;; joins that make no closure, then the same through bin/vhc-backend.
+;;; (with datalib.vcore), tuples.vcore and foreign.vcore (with
+;;; tests/lower/foreign.vcore) compiled at levels 3 and 2, loaded in
+;;; this process and called, a lazy list in constant memory, joins that
+;;; make no closure, then the same through bin/vhc-backend.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc core read)
         (only (vhc core text) diag->line)
@@ -17,6 +18,7 @@
         (only (vhc runtime thunk) whnf thunk-state update-list-head
               set-update-list-head! make-thunk1 thunk?)
         (only (vhc runtime exception) haskell-exception? haskell-exception-payload)
+        (only (vhc runtime ffi) make-string-literal string-literal-address)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types ir) ir:))
 
@@ -27,8 +29,17 @@
 ;; the tests can compare the forms.
 (define (unwrap forms) (cons (car forms) (cddr (cadr forms))))
 
+;; The names (vhc runtime) exports, as vhc-backend reads them.
+(define runtime-names
+  (begin
+    (environment '(vhc runtime))
+    (library-exports '(vhc runtime))))
+
 ;; The unwrapped forms of the IR module m, with no imported types.
-(define (unwrapped-forms m) (unwrap (module->forms m '())))
+(define (unwrapped-forms m) (unwrap (module->forms m '() runtime-names)))
+
+;; The same with a made-up runtime that exports names.
+(define (forms-with names m) (unwrap (module->forms m '() names)))
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
 
@@ -194,13 +205,148 @@
                             (ir:make-eval y6 (ir:make-call h (list (use x)))
                                           (atom (use y6)))))))
 
-(let ([array (local-var "a" 7 core:unlifted #t)])
-  (check-equal! "a primop: the zero args go"
-                '(prim:readArray^ a%7 x%0)
+;;; Prims (S04.T05, Note [Prims])
+
+;; The body of f = fun params body, with a runtime that exports names.
+(define (body-with names params body)
+  (caddr (caddr (find (lambda (f) (eq? (cadr f) 'main:M.f))
+                      (cdr (forms-with names
+                                       (module-of (list (top "f" (fun params body)))
+                                                  '())))))))
+
+(define array (local-var "a" 7 core:unlifted #t))
+
+;; The runtime has no readArray# yet, so the test makes one up.
+(check-equal! "a primop: the zero args go"
+              '(prim:readArray^ a%7 x%0)
+              (body-with '(prim:readArray^) (list x array state)
+                         (ir:make-prim (ir:make-primop "readArray#")
+                                       (list (use array) (use x) (use state))
+                                       ir:read_write_effect #f)))
+
+(define plus-x
+  (ir:make-prim (ir:make-primop "+#") (list (use x) (int 1)) ir:no_effect #f))
+
+(check-equal! "a primop the runtime has: a call"
+              '(prim:+^ x%0 1)
+              (body-code (list x) plus-x))
+(check-equal! "a primop the runtime lacks: a stub, no args"
+              '(error 'vhc "unsupported primop +#")
+              (body-with '() (list x) plus-x))
+(check-equal! "a levpoly arg stays"
+              '(prim:raise^ e%9)
+              (let ([e (local-var "e" 9 core:lifted #f)])
+                (body-with '(prim:raise^) (list e)
+                           (ir:make-prim (ir:make-primop "raise#") (list (use e))
+                                         ir:throws_exception #t))))
+(check-equal! "an eval of a zero-result prim stays"
+              '(let ([s%2 (prim:writeCharArray^ a%7 x%0 97)]) x%0)
+              (let ([s2 (zero-var "s" 2)])
                 (body-code (list x array state)
-                           (ir:make-prim (ir:make-primop "readArray#")
-                                         (list (use array) (use x) (use state))
-                                         ir:read_write_effect #f))))
+                           (ir:make-eval
+                            s2
+                            (ir:make-prim (ir:make-primop "writeCharArray#")
+                                          (list (use array) (use x)
+                                                (ir:make-lit (core:make-char 97))
+                                                (use state))
+                                          ir:read_write_effect #f)
+                            (atom (use x))))))
+
+(define d (local-var "d" 3 core:double #t))
+
+;; A ccall of label, with arg reps args and result res.
+(define (ccall label safety args res)
+  (ir:make-foreign core:ccall safety (core:make-static label #t) args res))
+
+;; A primcall of label.
+(define (primcall label args res)
+  (ir:make-foreign core:primcall core:safe (core:make-static label #t) args res))
+
+;; The prim of the foreign op op on the atoms as.
+(define (fprim op as) (ir:make-prim op as ir:read_write_effect #t))
+
+(define double-io (core:make-tuple (list core:zero core:double)))
+
+;; A fun [d, s] that calls label on d and s.
+(define (double-fun label safety)
+  (fun (list d state) (fprim (ccall label safety (list core:double core:zero) double-io)
+                             (list (use d) (use state)))))
+
+(check-equal! "a ccall: a define, the zero arg goes"
+              '((import (vhc runtime))
+                (define main:M.%f0 (foreign-call "sin" '(double) 'double))
+                (define main:M.f (lambda (d%3 s%1) (main:M.%f0 d%3))))
+              (unwrapped-forms (module-of (list (top "f" (double-fun "sin" core:unsafe)))
+                                          '())))
+
+;; The foreign-call of a ccall of "f" with result res, in the forms.
+(define (result-of res)
+  (caddr (cadr (unwrapped-forms
+                (module-of (list (top "f" (fun (list state)
+                                               (fprim (ccall "f" core:unsafe
+                                                             (list core:zero) res)
+                                                      (list (use state))))))
+                           '())))))
+
+(check-equal! "ccall results: one non-zero part, none"
+              '((foreign-call "f" '() 'int) (foreign-call "f" '() 'void))
+              (map result-of (list (core:make-tuple (list core:zero core:int))
+                                   (core:make-tuple (list core:zero core:zero)))))
+
+(check-equal! "ccalls: one define per signature, safety ignored, in pre-order"
+              '((import (vhc runtime))
+                (define main:M.%f0 (foreign-call "cos" '(double) 'double))
+                (define main:M.%f1 (foreign-call "sin" '(double) 'double))
+                (define main:M.f
+                  (lambda (d%3 s%1)
+                    (let ([a%5 (main:M.%f0 d%3)]) (let ([b%6 (main:M.%f1 a%5)]) b%6))))
+                (define main:M.g (lambda (d%3 s%1) (main:M.%f0 d%3))))
+              (let ([a (local-var "a" 5 core:double #t)]
+                    [b (local-var "b" 6 core:double #t)]
+                    [op (lambda (label)
+                          (ccall label core:unsafe (list core:double core:zero)
+                                 double-io))])
+                (unwrapped-forms
+                 (module-of
+                  (list (top "f" (fun (list d state)
+                                      (ir:make-eval
+                                       a (fprim (op "cos") (list (use d) (use state)))
+                                       (ir:make-eval
+                                        b (fprim (op "sin") (list (use a) (use state)))
+                                        (atom (use b))))))
+                        (top "g" (double-fun "cos" core:safe)))
+                  '()))))
+
+(let* ([addr (local-var "p" 8 core:addr #t)]
+       [panic (lambda (label)
+                (fprim (primcall label (list core:addr core:zero)
+                                 (core:make-tuple (list core:zero core:zero)))
+                       (list (use addr) (use state))))])
+  (check-equal! "a primcall the runtime has: rts:L, the zero arg goes"
+                '(rts:stg_paniczh p%8)
+                (body-code (list addr state) (panic "stg_paniczh")))
+  (check-equal! "a primcall the runtime lacks: a stub"
+                '(error 'vhc "unsupported primcall stg_vhcProbe")
+                (body-code (list addr state) (panic "stg_vhcProbe"))))
+
+;; The error of a module with f = fun [x] (a ccall of "f" with arg reps
+;; args and result res on the atoms as).
+(define (bad-ccall args res as)
+  (error-text (lambda ()
+                (unwrapped-forms
+                 (module-of
+                  (list (top "f" (fun (list x)
+                                      (fprim (ccall "f" core:unsafe args res) as))))
+                  '())))))
+
+(check-equal! "a lifted ccall arg: an internal error" "lifted foreign arg or result"
+              (bad-ccall (list core:lifted) core:int (list (use x))))
+(check-equal! "two non-zero ccall results: an internal error"
+              "two non-zero foreign results"
+              (bad-ccall (list core:int) (core:make-tuple (list core:int core:int))
+                         (list (use x))))
+(check-equal! "an unlifted ccall result: an internal error" "unlifted foreign result"
+              (bad-ccall (list core:int) core:unlifted (list (use x))))
 
 ;;; case
 
@@ -602,19 +748,6 @@
                                                                (atom (use q)))
                                          (atom (use r))))))
 
-;;; Not yet
-
-(define (not-yet-of tops) (error-text (lambda () (unwrapped-forms (module-of tops '())))))
-
-;; The text of the error of a module with one top f = fun [x] body.
-(define (not-yet-body body) (not-yet-of (list (top "f" (fun (list x) body)))))
-
-(check-equal! "not yet: foreign call" "not yet: foreign call (S04.T05)"
-              (not-yet-body (ir:make-prim (ir:make-foreign core:ccall core:unsafe
-                                                           (core:make-static "f" #t)
-                                                           (list core:int) core:int)
-                                          (list (use x)) ir:read_write_effect #t)))
-
 ;;; Data (Note [Data] and Note [Write-back])
 
 (define (ty occ) (core:make-tcon (top-name occ) '()))
@@ -670,7 +803,7 @@
 ;; The unwrapped forms of a module of the own types and the tops.
 (define (data-forms tops)
   (unwrap (module->forms (ir:make-module "main" "M" 1 '() own-decls tops '())
-                         list-imports)))
+                         list-imports runtime-names)))
 
 ;; The body of f = fun params body, with the own types.
 (define (data-body params body)
@@ -990,7 +1123,7 @@
 (check-equal! "funs: IR lint" '()
               (map lint-problem->string (lint-ir (vcore->lint-env funs-vcore) funs-ir)))
 
-(define funs-forms (module->forms funs-ir (extdecl-tycons funs-vcore)))
+(define funs-forms (module->forms funs-ir (extdecl-tycons funs-vcore) runtime-names))
 
 (check-equal! "funs: import first" '(import (vhc runtime)) (car funs-forms))
 (check-equal! "funs: then the let-syntax of %rtd" '(let-syntax %rtd)
@@ -1087,7 +1220,8 @@
                      (caller "toApply" pass-to-apply)
                      (caller "tail" (atom (use state4))))
                '())
-    '())
+    '()
+    runtime-names)
    so 2)
   (load so)
   (check-equal! "level 2: dropped param passed on"
@@ -1114,7 +1248,8 @@
                      (top "useOne" (drop-result "one"))
                      (top "useTwo" (drop-result "two")))
                '())
-    '())
+    '()
+    runtime-names)
    so 2)
   (load so)
   (check-equal! "level 2: let-values of one value into %u" 5
@@ -1146,7 +1281,8 @@
                        t (thunk (ir:make-eval n size (ir:make-apply k (list (use n)))))
                        (ir:make-eval r (atom (use t)) (atom (use r)))))))
       '())
-     '())))
+     '()
+     runtime-names)))
 
 ;; The forms with every datum that starts with sym taken out.
 (define (drop-forms sym d)
@@ -1238,7 +1374,7 @@
     (let ([ir (lower-vcore v)])
       (check-equal! (string-append path ": IR lint") '()
                     (map lint-problem->string (lint-ir (vcore->lint-env v) ir)))
-      (module->forms ir (extdecl-tycons v)))))
+      (module->forms ir (extdecl-tycons v) runtime-names))))
 
 (for-each
  (lambda (path)
@@ -1259,8 +1395,9 @@
    "tests/lower/statics.vcore" "tests/lower/strings.vcore" "tests/lower/sums.vcore"
    "tests/lower/tail.vcore" "tests/lower/tuples.vcore" "tests/lower/unary.vcore"
    "tests/core/sexp/pass/decls.vcore"
+   "tests/lower/foreign.vcore"
    "tests/codegen/thunks.vcore" "tests/codegen/datalib.vcore" "tests/codegen/data.vcore"
-   "tests/codegen/tuples.vcore"))
+   "tests/codegen/tuples.vcore" "tests/codegen/foreign.vcore"))
 
 ;;; thunks.vcore, compiled and loaded here
 
@@ -1610,6 +1747,105 @@
   (compile-forms! tuples-forms so2 2)
   (check-tuples! "tuples, level 2" so2))
 
+;;; foreign.vcore (and tests/lower/foreign.vcore), compiled and loaded
+;;; here (S04.T05)
+
+(define ccall-path "tests/codegen/foreign.vcore")
+(define lower-foreign-path "tests/lower/foreign.vcore")
+(define ccall-forms (lowered-forms ccall-path))
+
+(define (ccall-value occ)
+  (top-level-value (string->symbol (string-append "main:Ccall." occ))))
+
+;; What Chez prints for the condition that (run) raises, or "no error".
+(define (error-display run)
+  (guard (c [#t (call-with-string-output-port (lambda (p) (display-condition c p)))])
+    (run)
+    "no error"))
+
+(check! "popCnt# is not in the runtime (else pmiss is no stub: pick another)"
+        (not (memq 'prim:popCnt^ runtime-names)))
+(check! "stg_vhcProbe is not in the runtime" (not (memq 'rts:stg_vhcProbe runtime-names)))
+
+;; Loads the .so at path and calls its tops. name says which.
+(define (check-ccall! name path)
+  (define (t what) (string-append name ": " what))
+  (load path)
+  (check-equal! (t "clen: strlen of a str") 5 ((ccall-value "clen") 0))
+  (check-equal! (t "cabs1: labs") 7 ((ccall-value "cabs1") -7 0))
+  (check-equal! (t "cabs2: labs, safe") 7 ((ccall-value "cabs2") -7 0))
+  (check-equal! (t "cvoid: srand gives one value") 1
+                (length (values-of (lambda () ((ccall-value "cvoid") 1 0)))))
+  (check-equal! (t "cmiss: loads, raises at the call")
+                "Exception in foreign-call: unresolved foreign symbol vhc_no_such_symbol"
+                (error-display (lambda () ((ccall-value "cmiss") 1 0))))
+  (check-equal! (t "csin: the eta fun") (sin 0.5) (((ccall-value "csin") 0.5) 0))
+  (check-equal! (t "cpanic: a Haskell exception") "boom"
+                (payload-of (lambda () ((ccall-value "cpanic") 0))))
+  (check-equal! (t "cprobe: the stub")
+                "Exception in vhc: unsupported primcall stg_vhcProbe"
+                (error-display (lambda () ((ccall-value "cprobe") 1))))
+  (check-equal! (t "cprobe: no Haskell exception") #f
+                (guard (c [#t (haskell-exception? c)]) ((ccall-value "cprobe") 1)))
+  (check-equal! (t "pmiss: the stub") "Exception in vhc: unsupported primop popCnt#"
+                (error-display (lambda () ((ccall-value "pmiss") 1))))
+  (check-equal! (t "order: the second write wins") 98
+                ((ccall-value "order") (make-bytevector 1 0) 0))
+  (check-equal! (t "both: no write dropped") (+ (* 97 256) 98)
+                ((ccall-value "both") (make-bytevector 2 0) 0)))
+
+;; Loads tests/lower/foreign.vcore's .so at path and calls its tops.
+(define (check-lower-foreign! name path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (top-level-value (string->symbol (string-append "main:Foreign." occ))))
+  (load path)
+  (check-equal! (t "fsin") (sin 0.25) (((f "fsin") 0.25) 0))
+  (check-equal! (t "fcos") (cos 0.25) ((f "fcos") 0.25 0))
+  (check-equal! (t "fpan") "oops"
+                (payload-of (lambda ()
+                              ((f "fpan")
+                               (string-literal-address
+                                (make-string-literal (string->utf8 "oops")))
+                               0))))
+  (check-equal! (t "fprc: the stub") "Exception in vhc: unsupported primcall stg_vhcProbe"
+                (error-display (lambda () ((f "fprc") 1)))))
+
+(define (ccall-define occ)
+  (let ([sym (string->symbol (string-append "main:Ccall." occ))])
+    (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap ccall-forms)))))
+
+(check-equal! "foreign: one define per signature, labs once"
+              '((define main:Ccall.%f0 (foreign-call "strlen" '(addr) 'word64))
+                (define main:Ccall.%f1 (foreign-call "labs" '(int) 'int))
+                (define main:Ccall.%f2 (foreign-call "srand" '(word32) 'void))
+                (define main:Ccall.%f3 (foreign-call "vhc_no_such_symbol" '(int) 'int))
+                (define main:Ccall.%f4 (foreign-call "sin" '(double) 'double)))
+              (map ccall-define '("%f0" "%f1" "%f2" "%f3" "%f4")))
+(check-equal! "foreign: cabs2 (safe) shares %f1"
+              '(define main:Ccall.cabs2 (lambda (x%0 s%1) (main:Ccall.%f1 x%0)))
+              (ccall-define "cabs2"))
+(check-equal! "foreign: order's writes are nested lets"
+              '(define main:Ccall.order
+                 (lambda (mba%0 s%1)
+                   (let ([s%2 (prim:writeCharArray^ mba%0 0 97)])
+                     (let ([s%3 (prim:writeCharArray^ mba%0 0 98)])
+                       (prim:readCharArray^ mba%0 0)))))
+              (ccall-define "order"))
+
+(let ([so3 (string-append work "/Ccall-3.so")]
+      [so2 (string-append work "/Ccall-2.so")]
+      [lower-forms (lowered-forms lower-foreign-path)]
+      [lower3 (string-append work "/Foreign-3.so")]
+      [lower2 (string-append work "/Foreign-2.so")])
+  (compile-forms! ccall-forms so3 3)
+  (check-ccall! "foreign, level 3" so3)
+  (compile-forms! ccall-forms so2 2)
+  (check-ccall! "foreign, level 2" so2)
+  (compile-forms! lower-forms lower3 3)
+  (check-lower-foreign! "lower foreign, level 3" lower3)
+  (compile-forms! lower-forms lower2 2)
+  (check-lower-foreign! "lower foreign, level 2" lower2))
+
 ;;; Through bin/vhc-backend
 
 (define (vhc-backend args)
@@ -1660,14 +1896,14 @@
     (check-equal! "cli thunks: no stderr" "" e)
     (check-thunks! "cli thunks" (string-append out "/main/Thunks.so"))))
 
-;; Codegen can't do foreign calls yet: an internal error, no .so.
-(let ([out (string-append work "/cli-bad")]
-      [path "tests/lower/foreign.vcore"])
-  (let-values ([(status o e) (vhc-backend (string-append "compile --out " out " " path))])
-    (check-equal! "cli, not yet: status 2" 2 status)
-    (check-equal! "cli, not yet: message"
-                  (string-append "vhc-backend: " path ": internal error: Exception in"
-                                 " prim->datum: not yet: foreign call (S04.T05)\n")
-                  e)
-    (check! "cli, not yet: no .so"
-            (not (file-exists? (string-append out "/main/Foreign.so"))))))
+(let ([out (string-append work "/cli-foreign")])
+  (let-values ([(status o e)
+                (vhc-backend (string-append "compile --out " out " --dump-scheme "
+                                            ccall-path " " lower-foreign-path))])
+    (check-equal! "cli foreign: status 0" 0 status)
+    (check-equal! "cli foreign: no stderr" "" e)
+    (check-equal! "cli foreign: --dump-scheme prints the forms"
+                  (append ccall-forms (lowered-forms lower-foreign-path))
+                  (read-datums o))
+    (check-ccall! "cli foreign" (string-append out "/main/Ccall.so"))
+    (check-lower-foreign! "cli lower foreign" (string-append out "/main/Foreign.so"))))

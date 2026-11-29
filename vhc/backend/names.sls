@@ -4,9 +4,9 @@
 (library (vhc backend names)
   (export
     ;; Symbols
-    top-symbol rtd-symbol thunk-code-symbol string-symbol local-symbol
+    top-symbol rtd-symbol thunk-code-symbol string-symbol foreign-symbol local-symbol
     ;; Decoders
-    decode-top decode-rtd decode-thunk-code decode-string decode-local
+    decode-top decode-rtd decode-thunk-code decode-string decode-foreign decode-local
     ;; Primops
     primop-symbol decode-primop
     ;; RTS entries
@@ -39,6 +39,8 @@
     thunk code   U:M.OCC%tK     the K-th thunk code of a binder, K from 0
     string       U:M.%sK        entry K of the module's strings table
                                 (its address), K from 0; no occ
+    foreign      U:M.%fK        the K-th foreign-call procedure of the
+                                module, K from 0; no occ
     local        OCC%N          an l name, serial N; the occ also
                                 escapes `:` as `%:`
 
@@ -54,10 +56,11 @@
   the parts, for any strings. They accept only what the encoders
   write, so encode after decode gives the same symbol too.
 
-  The forms don't overlap: top, rtd, thunk code and string have a raw
-  `:`, locals have none, and the suffixes differ in their first char
-  after `%` (none, `r`, `t`, `s`, a digit). A string has an empty
-  occ, but the suffix tells it from a top anyway.
+  The forms don't overlap: top, rtd, thunk code, string and foreign
+  have a raw `:`, locals have none, and the suffixes differ in their
+  first char after `%` (none, `r`, `t`, `s`, `f`, a digit). A string
+  or a foreign has an empty occ, but the suffix tells it from a top
+  anyway.
 
   Chez names: no symbol of (scheme-environment) has `%` in it, and the
   ones with `:` (r6rs:*, csv7:*) have no `.` after it, so none
@@ -72,10 +75,10 @@
   names]). They have a raw `:` but no `.` and no `%`, so no decoder
   above takes them.
 
-  A new suffix is a new letter after `%` (not `r`, `t`, `s` or a
+  A new suffix is a new letter after `%` (not `r`, `t`, `s`, `f` or a
   digit), with its encoder and decoder here. A module-level helper
-  gets a new suffix letter too, as the strings do (`U:M.%s0`). `f` is
-  taken for S04.T05's foreign call sites.
+  gets a new suffix letter too, as the strings and the foreign calls
+  do (`U:M.%s0`, `U:M.%f0`).
 
   Chez writes these symbols with no bars and with `\x5B;`-style
   escapes (`u:M.\x5B;\x5D;` for `[]`). They read back the same.
@@ -184,9 +187,19 @@
   ;; unit unit: U:M.%sK. It holds the entry's address.
   (define (string-symbol unit module k)
     (check-index 'string-symbol k)
+    (module-entry-symbol unit module "%s" k))
+
+  ;; The variable of the k-th foreign-call procedure of module module
+  ;; of unit unit: U:M.%fK.
+  (define (foreign-symbol unit module k)
+    (check-index 'foreign-symbol k)
+    (module-entry-symbol unit module "%f" k))
+
+  ;; U:M.SUFFIXK, a module-level variable with no occ.
+  (define (module-entry-symbol unit module suffix k)
     (string->symbol
      (string-append (escape unit unit-specials) ":" (escape module module-specials)
-                    ".%s" (number->string k))))
+                    "." suffix (number->string k))))
 
   ;; The variable of an l name in generated code: OCC%N. Unique within
   ;; its entry, as the serial is.
@@ -317,10 +330,13 @@
         [else none])))
 
   ;; K when suffix (an opt) is tK, else none.
-  (define (thunk-suffix-k suffix)
+  (define (thunk-suffix-k suffix) (letter-suffix-k suffix #\t))
+
+  ;; K when suffix (an opt) is the char c then K, else none.
+  (define (letter-suffix-k suffix c)
     (cond
       [(not suffix) none]
-      [(and (> (string-length suffix) 1) (char=? (string-ref suffix 0) #\t))
+      [(and (> (string-length suffix) 1) (char=? (string-ref suffix 0) c))
        (let ([k (substring suffix 1 (string-length suffix))])
          (if (index-text? k) (some (index-text->number k)) none))]
       [else none]))
@@ -334,26 +350,24 @@
   ;; The module, as an e name with an empty occ, and k of a string
   ;; symbol (string-symbol), or none. The same shape as
   ;; decode-thunk-code.
-  (define (decode-string sym)
+  (define (decode-string sym) (decode-module-entry sym #\s))
+
+  ;; The module and k of a foreign symbol (foreign-symbol), or none.
+  ;; As decode-string.
+  (define (decode-foreign sym) (decode-module-entry sym #\f))
+
+  ;; The module and k of U:M.%cK (module-entry-symbol), or none.
+  (define (decode-module-entry sym c)
     (let ([p (parse-top sym)])
       (cond
         [(not p) none]
-        [(string-suffix-k (top-parts-suffix p))
+        [(letter-suffix-k (top-parts-suffix p) c)
          => (lambda (k)
               (match (top-parts-name p)
                 [(core:e _ _ occ)
                  (if (string=? occ "") (some (pair (top-parts-name p) k)) none)]
                 [(core:l _ _) none]))]
         [else none])))
-
-  ;; K when suffix (an opt) is sK, else none.
-  (define (string-suffix-k suffix)
-    (cond
-      [(not suffix) none]
-      [(and (> (string-length suffix) 1) (char=? (string-ref suffix 0) #\s))
-       (let ([k (substring suffix 1 (string-length suffix))])
-         (if (index-text? k) (some (index-text->number k)) none))]
-      [else none]))
 
   ;; The l name of a local symbol (local-symbol), or none.
   (define (decode-local sym)

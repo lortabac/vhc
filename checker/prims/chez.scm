@@ -321,6 +321,10 @@
   ;; Libraries (the checker's scope)
   (library-exports ((list symbol)) -> (list symbol))
   (library-list () -> (list (list symbol)))
+  ;; vhc-backend loads (vhc runtime) with it, to read its exports. One
+  ;; library name only; the environment is opaque (no eval).
+  (opaque environment)
+  (environment ((list symbol)) -> environment)
 
   ;; Compiling generated code (vhc-backend's driver). compile-to-port
   ;; only writes an object; it runs nothing. The forms are a top-level

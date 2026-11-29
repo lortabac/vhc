@@ -49,3 +49,13 @@ tests/unit/vcore-build.ss builds every source again and compares.
   write-back of a field forced in a join rhs (data P = P Int Int); and
   clo (a join with free vars and two jumps) with esc (a fun that
   escapes, the control) for the closure test.
+- foreign.vcore: foreign calls and stubs (S04.T05), module Ccall
+  (not Foreign: tests/lower/foreign.vcore is loaded in the same
+  process): strlen of a str (an addr arg, a word64 result), labs
+  called unsafe and safe (one %f define), srand (a void result, one
+  value), a missing C symbol (loads, raises at the call), sin under an
+  eta fun ($wccall), the stg_paniczh primcall (a Haskell exception),
+  the stg_vhcProbe primcall and popCnt# (stubs: the runtime lacks
+  them), and two writeCharArray# at one index then a read (order) or
+  at two (both): the order of effects, and no eval dropped. The test
+  passes the byte array in.
