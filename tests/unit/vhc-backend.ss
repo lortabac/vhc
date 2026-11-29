@@ -1,10 +1,11 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
-;;; and provisional .vbi, iface prints it, --dump-ir prints the IR, and
-;;; bad usage exits 2. Codegen does functions, thunks, data, joins,
+;;; and its .vbi from the IR (D216), iface prints it, --dump-ir prints
+;;; the IR, and bad usage exits 2. Codegen does functions, thunks, data, joins,
 ;;; tuples and prims (S04.T01 to T05); only a call of an imported fun
 ;;; is not done yet (T06). For a fixture that doesn't lower, the iface
-;;; checks build its iface in this process.
+;;; checks build its Core-only iface in this process (the same
+;;; binders and tycons, no refs).
 ;;; tests/unit/codegen.ss checks the .so and --dump-scheme.
 (import (chezscheme) (tests harness) (tests unit-util)
         (vhc std)
@@ -16,6 +17,12 @@
         (prefix (ychr ground-types iface) iface:))
 
 (define work "build/test-backend")
+
+;; The names (vhc runtime) exports, as compile reads them.
+(define runtime-names
+  (begin
+    (environment '(vhc runtime))
+    (library-exports '(vhc runtime))))
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
 
@@ -87,10 +94,12 @@
 
 (define (vbi mname) (string-append out "/main/" mname ".vbi"))
 
-;; The binder lines that iface prints for a .vbi, read.
-(define (binder-lines mname)
+;; The lines with head that iface prints for a .vbi, read.
+(define (vbi-lines head mname)
   (let-values ([(status o e) (vhc-backend (string-append "iface " (vbi mname)))])
-    (filter (lambda (x) (eq? (car x) 'binder)) (read-lines o))))
+    (filter (lambda (x) (eq? (car x) head)) (read-lines o))))
+
+(define (binder-lines mname) (vbi-lines 'binder mname))
 
 (define (file-hash path) (fnv1a-64 (read-file->bytevector path)))
 
@@ -99,7 +108,7 @@
 (define (iface-of-path path)
   (let-values ([(v diags) (read-core-file path)])
     (unless v (error 'iface-of-path "does not read" path))
-    (vcore->iface v (file-hash path))))
+    (vcore->iface v (file-hash path) 0)))
 
 (define (iface-of f) (iface-of-path (pass-file f)))
 
@@ -157,9 +166,10 @@
          [ts (filter (lambda (l) (eq? (car l) 'tycon)) (cddr lines))])
     (check-equal! "iface Decls: status 0" 0 status)
     (check-equal! "iface Decls: no stderr" "" e)
-    (check-equal! "iface Decls: format line" '(vhc-iface 1) (car lines))
+    (check-equal! "iface Decls: format line" '(vhc-iface 2) (car lines))
     (check-equal! "iface Decls: iface line"
-                  (list 'iface "main" "Decls" 1 (file-hash (pass-file "decls")))
+                  (list 'iface "main" "Decls" 1 (file-hash (pass-file "decls"))
+                        (runtime-fingerprint runtime-names))
                   (cadr lines))
     (check-equal! "iface Decls: binders" '((binder "insert" (fun 1) lifted #f))
                   (filter (lambda (l) (eq? (car l) 'binder)) (cddr lines)))
@@ -380,6 +390,12 @@
                 (binder "sstr" (static_con (e "main" "Stat" "N")) lifted #f)
                 (binder "unsat" caf lifted #f))
               (binder-lines "Stat"))
+;; I# is a con name, thing is used in s4's thunk, +# is Prim: no
+;; static ref, no Prim.
+(check-equal! "Stat refs"
+              '((ref (dep "ghc-internal" "GHC.Internal.Base") #f)
+                (ref (dep "ghc-internal" "GHC.Internal.Types") #f))
+              (vbi-lines 'ref "Stat"))
 (check-equal! "Stat level" 2
               (iface:iface-level (read-iface (vbi "Stat") "main" "Stat")))
 
@@ -490,6 +506,17 @@
               '((binder "$trModule" caf lifted #f)
                 (binder "main" caf lifted #t))
               (golden-binders "Main"))
+
+;; The refs that compile wrote: Ext.Lib's $fNamedBool holds Show's
+;; $fShowBool in a field, a static ref (Note [Static refs] in
+;; iface.chr).
+(let-values ([(status o e)
+              (vhc-backend (string-append "iface " work "/golden/main/Ext.Lib.vbi"))])
+  (check-equal! "golden Ext.Lib refs"
+                '((ref (dep "ghc-internal" "GHC.Internal.CString") #f)
+                  (ref (dep "ghc-internal" "GHC.Internal.Show") #t)
+                  (ref (dep "ghc-internal" "GHC.Internal.Types") #t))
+                (filter (lambda (x) (eq? (car x) 'ref)) (read-lines o))))
 
 ;; Arity after flattening: unboxed tuples, sums and zero parts.
 (let ([bs (golden-binders "Reps")])

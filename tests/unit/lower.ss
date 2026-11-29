@@ -18,6 +18,8 @@
         (only (vhc backend ir-print) print-ir-top print-ir-module)
         (only (vhc core print) print-fragment)
         (only (vhc backend core-iface) vcore->iface)
+        (only (vhc backend ir-iface) ir->iface)
+        (only (vhc backend iface) print-iface)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
@@ -732,7 +734,7 @@
     (check-equal! "newtype static top: static_con A in the iface"
                   '(static_con (e "main" "Exprs" "A"))
                   (ir->datum (iface:binder-kind
-                              (car (iface:iface-binders (vcore->iface w 0))))))))
+                              (car (iface:iface-binders (vcore->iface w 0 0))))))))
 ;; A nonrec top t = \x -> t x is a selector with no dictsel mark: it
 ;; would loop, so it raises. A rec one is a user's loop, as in GHC.
 (let ([self (core:make-app (core:make-var (e-name "Exprs" "t")) (list x-var))])
@@ -1925,7 +1927,7 @@
                                                (list (core:make-var (core:make-l "y" 1))
                                                      zero))))))))))))
 
-;; The kind of each binder of v's provisional iface, as (occ . kind):
+;; The kind of each binder of v's Core-only iface, as (occ . kind):
 ;; (fun N), (con C), (pap N), caf, unlifted. C is the con's name as a
 ;; datum.
 (define (iface-kinds v)
@@ -1940,11 +1942,10 @@
                    [(iface:caf? k) 'caf]
                    [(iface:unlifted? k) 'unlifted]
                    [else 'other]))))
-       (iface:iface-binders (vcore->iface v 0))))
+       (iface:iface-binders (vcore->iface v 0 0))))
 
-;; The occ and the module of the IR top d (a datum).
+;; The occ of the IR top d (a datum).
 (define (top-occ d) (list-ref (cadr (cadr d)) 3))
-(define (top-module d) (list-ref (cadr (cadr d)) 2))
 
 ;; The kind of the IR top d (a datum), as iface-kinds says it. tops:
 ;; all the tops of d's module, as datums. A pap's N is the IR params of
@@ -1961,24 +1962,25 @@
       [(string) 'unlifted]
       [else 'caf])))
 
-;; The kinds of the tops of the IR module m, as (occ . kind), sorted.
-;; GHC's root main is left out, as the iface does.
-(define (module-kinds m)
-  (let ([tops (filter (lambda (d)
-                        (or (string=? (ir:module-module m) ":Main")
-                            (not (string=? (top-module d) ":Main"))))
-                      (map ir->datum (ir:module-binds m)))])
-    (list-sort (lambda (a b) (string<? (car a) (car b)))
-               (map (lambda (d) (cons (top-occ d) (ir-top-kind d tops))) tops))))
+;; The binder and tycon lines of the iface x, as print-iface writes
+;; them. Its refs are left out: the Core-only iface has none.
+(define (iface-entries x)
+  (filter (lambda (l) (or (starts-with? l "(binder ") (starts-with? l "(tycon ")))
+          (split-lines (call-with-string-output-port
+                        (lambda (out) (print-iface out x))))))
 
-;; The tops of the fixture at path and the provisional iface agree
-;; (Note [Top kinds] in (vhc backend rep)): the same kind for each
-;; top, a fun's params flattened on both sides.
+;; The iface from the IR m and the Core-only iface of v (m's vcore)
+;; agree: the same binders (kind, rep, exported) and the same tycons
+;; (D216, Note [Top kinds] in (vhc backend rep)).
+(define (ifaces-agree! what v m)
+  (check-equal! (string-append what ": the IR iface is the Core-only one")
+                (iface-entries (vcore->iface v 0 0))
+                (iface-entries (ir->iface m 0 0))))
+
+;; The same for the fixture at path, which must lower whole.
 (define (agree! path)
   (let ([v (read-clean path)])
-    (check-equal! (string-append path ": tops agree with the iface")
-                  (module-kinds (lower-vcore v))
-                  (iface-kinds v))))
+    (ifaces-agree! path v (lower-vcore v))))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
@@ -3257,11 +3259,10 @@
                (lower-each v))))
  '("Reps" "Join" "Case" "FFI" "FFIUse" "Ext" "Decls"))
 
-;; Kind agreement over every golden, entry by entry (lower-each's
-;; stubs): the kind of each top of the IR is the provisional iface's
-;; (Note [Top kinds] in (vhc backend rep)). An entry that does not
-;; lower raises an unsupported-in-M2 error. Returns how many entries
-;; were checked.
+;; Iface agreement over every golden, entry by entry (lower-each's
+;; stubs): ir->iface of the IR gives the Core-only iface's binders and
+;; tycons (ifaces-agree!). An entry that does not lower raises an
+;; unsupported-in-M2 error. Returns how many entries were checked.
 (define (agree-golden! path)
   (let ([v (read-ok path)])
     (length
@@ -3275,8 +3276,7 @@
                      (starts-with? m "unsupported in M2: "))
              '()]
             [else
-             (check-equal! (string-append what ": kinds agree")
-                           (iface-kinds w) (module-kinds m))
+             (ifaces-agree! what w m)
              (list b)])))))))
 ;; The .vcore files of tests/core/golden/main, sorted.
 (define (golden-vcores)
@@ -3512,7 +3512,7 @@
   ;; (##) is no static atom: a CAF.
   (check-top-at! 24 "p0" #f
                  (thunk (let-in (lt "p" 0) (pap-ir (s "f0") 'void) (use (lt "p" 0)))))
-  ;; An imported head: a CAF (its arity is not known until S04.T06).
+  ;; An imported head: a CAF, by design (D216).
   (check-top-at! 25 "pe" #f
           (thunk (eval-in (lt "h" 0)
                           (use (list 'var (ghc-e "GHC.Internal.Base" "const") 'lifted #f))

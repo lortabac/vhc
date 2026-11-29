@@ -378,7 +378,7 @@
 
   Each top, a rec's defs too, is built by its kind, found once in the
   env (top-kind in (vhc backend rep), Note [Top kinds] there). The
-  provisional iface has the same kinds:
+  .vbi (ir->iface) and the Core-only iface have the same kinds:
   - fun: a fun (known_calls #f, D192 (7); local funs: Note [Known calls]
     in (vhc backend join-points));
   - static_con: a con of atoms, its var evaluated;

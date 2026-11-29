@@ -3,9 +3,9 @@
 ;;; bin/vhc-backend sets the library paths and calls main.
 ;;;
 ;;; compile lowers each module to the IR, lints it, makes its Scheme
-;;; code, compiles that to the .so and writes the .vbi, built from Core
-;;; for now (Note [Provisional interface] in (vhc backend core-iface)).
-;;; See Note [Lowering in compile] and Note [Compiling the code].
+;;; code, compiles that to the .so and writes the .vbi, built from the
+;;; IR (Note [Interface from the IR] in (vhc backend ir-iface)). See
+;;; Note [Lowering in compile] and Note [Compiling the code].
 ;;;
 ;;; say!, print-diags!, path-problems, option-arg? and
 ;;; condition->string are copies of (vhc core main)'s. run! is too, but
@@ -22,7 +22,8 @@
           (only (vhc core pretty) pretty-entry pretty-width)
           (vhc backend iface)
           (vhc backend names)
-          (vhc backend core-iface)
+          (only (vhc backend core-iface) extdecl-tycons)
+          (only (vhc backend ir-iface) ir->iface)
           (only (vhc backend lower) try-lower-vcore)
           (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
           (only (vhc backend ir-print) for-each-ir-line)
@@ -158,10 +159,13 @@
                     2))]))])))
 
   ;; Compiles each file of paths, in order. runtime: the names (vhc
-  ;; runtime) exports (load-runtime-exports!).
+  ;; runtime) exports (load-runtime-exports!). Their hash goes in each
+  ;; .vbi (Note [Runtime hash] in iface.chr).
   (define (compile-run! opts runtime paths)
     (let* ([timer (tm:make-cpu-timer)]
-           [status (run! paths (lambda (path) (compile-file! opts timer runtime path)))])
+           [rhash (runtime-fingerprint runtime)]
+           [status (run! paths
+                         (lambda (path) (compile-file! opts timer runtime rhash path)))])
       (when (and (options-timings? opts) (not (= status 2)))
         (print-lines! (tm:total-lines timer)))
       status))
@@ -186,8 +190,9 @@
   ;; is one module span of the timer (Note [Timer clock] in (vhc
   ;; backend timing)); its lines are printed at the end with --timings,
   ;; unless the file has diags (spec §2.2).
-  (define (compile-file! opts timer runtime path)
-    (let* ([r (tm:with-module! timer (lambda () (compile-body! opts timer runtime path)))]
+  (define (compile-file! opts timer runtime rhash path)
+    (let* ([r (tm:with-module! timer
+                               (lambda () (compile-body! opts timer runtime rhash path)))]
            [outcome (snd r)])
       (when (and (options-timings? opts) (null? (outcome-diags outcome)))
         (print-lines! (fst r)))
@@ -210,7 +215,7 @@
       (let-values ([(v diags) (read-core-text path text)])
         (make-input hash v diags))))
 
-  (define (compile-body! opts timer runtime path)
+  (define (compile-body! opts timer runtime rhash path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
            [diags (input-diags in)])
@@ -245,7 +250,8 @@
                        (tm:with-phase!
                         timer timing:iface
                         (lambda ()
-                          (write-module-iface! opts (input-hash in) v unit mname)))
+                          (write-module-iface! opts (ir->iface ir (input-hash in) rhash)
+                                               unit mname)))
                        (make-outcome diags none))]
                  [else (error 'compile-body! "no IR and no problem" path)]))))])))
 
@@ -316,12 +322,10 @@
                         (pretty-entry (current-output-port) line pretty-width))
                       m))
 
-  ;; Builds the .vbi of v, whose .vcore has the hash core-hash, and
-  ;; writes it. The iface and its path come first, so a raise there
-  ;; leaves no empty dir.
-  (define (write-module-iface! opts core-hash v unit mname)
-    (let* ([x (vcore->iface v core-hash)]
-           [path (iface-path (options-out opts) unit mname)]
+  ;; Writes x, the iface of unit:mname, as its .vbi. The path comes
+  ;; first, so a raise there leaves no empty dir.
+  (define (write-module-iface! opts x unit mname)
+    (let* ([path (iface-path (options-out opts) unit mname)]
            [dir (unit-dir (options-out opts) unit)])
       (ensure-directory! dir)
       (write-iface! path x)))

@@ -44,7 +44,7 @@
   module's top is just its symbol: the variable is read when the code
   runs, so that module may be loaded later (§9.1). The modules a
   module refers to (D99) come from the IR's e names, not from here
-  (S04.T06).
+  (Note [Refs from the IR] in (vhc backend ir-iface)).
 
   What is not done yet raises "not yet: FORM (S04.T0N)": an internal
   error for the task that adds it, not a user diag. Only a call of an

@@ -301,8 +301,8 @@
      the params left. N = 0 (the params left are all of rep (tuple))
      is a caf: the pap would be saturated. Lowering: pap f atoms, var
      evaluated. GHC makes a CAF here. An arg may be a top of the group
-     too. Own funs only: the arity of an imported one is not known
-     until S04.T06, so p = M.g x is a caf.
+     too. Own funs only, by design (D216): the rule takes no
+     imported kinds, so p = M.g x is a caf.
   5. Anything else is a caf. Lowering: a thunk, var not evaluated.
      So are aliases ($fC = C:UC @T $cop, unsafeEqualityProof), x = x,
      CAFs of a rec, and a con with an arg that is no static atom.
@@ -326,7 +326,8 @@
   fun, static_con, static_pap or unlifted (value-kind?). An own top
   whose kind is being found is on a strict cycle: not a value, so all
   of the cycle are cafs, whichever top is asked first. An imported
-  lifted var is not known until S04.T06.
+  lifted var is never a value here, by design (D216): with no
+  imported kinds, the Core-only iface gives the same kinds.
   The caller gives the facts (top-facts): the cons, the extids, and
   the kinds of its own tops, from its kind memo (memo-own-kind!).
   |#
