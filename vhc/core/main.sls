@@ -9,7 +9,8 @@
           (vhc core print)
           (vhc core pretty)
           (vhc core lint)
-          (only (vhc core text) diag-at diag->line))
+          (vhc cli)
+          (only (vhc core text) diag-at))
 
   (define usage-line
     (string-append "usage: vhc-core check [--lint] FILE... | vhc-core lint FILE..."
@@ -38,13 +39,7 @@
 
   ;; Prints the problem and the usage. Returns 2.
   (define (usage! problem)
-    (say! problem)
-    (display (string-append usage-line "\n") (current-error-port))
-    2)
-
-  ;; Does arg look like an option? A path -x is given as ./-x.
-  (define (option-arg? arg)
-    (and (> (string-length arg) 1) (char=? (string-ref arg 0) #\-)))
+    (tool-usage! "vhc-core" usage-line problem))
 
   ;; Checks the paths, then runs (run-file! path text) on each file in
   ;; order. run-file! gives the outcome of the file. Its diags and its
@@ -61,19 +56,6 @@
             (for-each say! bad)
             2]
            [else (run! paths run-file!)]))]))
-
-  ;; "PATH: problem" for each path that is missing or a directory, in
-  ;; order.
-  (define (path-problems paths)
-    (fold-right (lambda (path acc)
-                  (cond
-                    [(not (file-exists? path))
-                     (cons (string-append path ": no such file or directory") acc)]
-                    [(file-directory? path)
-                     (cons (string-append path ": is a directory") acc)]
-                    [else acc]))
-                '()
-                paths))
 
   ;; What run-file! gives for one file: its diags, and a problem that is
   ;; no diag (an opt string, "PATH: …", for exit 2).
@@ -95,42 +77,33 @@
   ;; what was already printed.
   ;;
   ;; Returns the exit status: 2 if some file had a problem, else 1 if
-  ;; there was a diag, else 0; or 2 from the guard. This is the edge of
-  ;; the tool, so the guard is here.
+  ;; there was a diag, else 0; or 2 from tool-edge!. This is the edge of
+  ;; the tool, so tool-edge! is called here.
   (define (run! paths run-file!)
-    (guard (c [(i/o-decoding-error? c)
-               (flush-output-port (current-output-port))
-               (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
-               2]
-              [(i/o-error? c)
-               (flush-output-port (current-output-port))
-               (say! (string-append "i/o error: " (condition->string c)))
-               2]
-              [else
-               (flush-output-port (current-output-port))
-               (say! (string-append "internal error: " (condition->string c)))
-               2])
-      (for-each read-file->string (cdr paths))
-      (let ([diags? (box #f)]
-            [problem? (box #f)])
-        (for-each (lambda (path)
-                    (let ([o (run-file! path (read-file->string path))])
-                      (print-diags! (outcome-diags o))
-                      (when (pair? (outcome-diags o))
-                        (set-box! diags? #t))
-                      (cond
-                        [(outcome-problem o)
-                         => (lambda (p)
-                              (say! p)
-                              (set-box! problem? #t))]
-                        [else (void)])
-                      (flush-output-port (current-output-port))
-                      (flush-output-port (current-error-port))))
-                  paths)
-        (cond
-          [(unbox problem?) 2]
-          [(unbox diags?) 1]
-          [else 0]))))
+    (tool-edge!
+     "vhc-core"
+     (lambda ()
+       (for-each read-file->string (cdr paths))
+       (let ([diags? (box #f)]
+             [problem? (box #f)])
+         (for-each (lambda (path)
+                     (let ([o (run-file! path (read-file->string path))])
+                       (print-diags! (outcome-diags o))
+                       (when (pair? (outcome-diags o))
+                         (set-box! diags? #t))
+                       (cond
+                         [(outcome-problem o)
+                          => (lambda (p)
+                               (say! p)
+                               (set-box! problem? #t))]
+                         [else (void)])
+                       (flush-output-port (current-output-port))
+                       (flush-output-port (current-error-port))))
+                   paths)
+         (cond
+           [(unbox problem?) 2]
+           [(unbox diags?) 1]
+           [else 0])))))
 
   ;;; Commands
 
@@ -250,15 +223,4 @@
 
   ;; Writes "vhc-core: msg" to stderr.
   (define (say! msg)
-    (display (string-append "vhc-core: " msg "\n") (current-error-port)))
-
-  ;; Writes the diags to stderr, one line each.
-  (define (print-diags! diags)
-    (for-each (lambda (d)
-                (display (string-append (diag->line d) "\n") (current-error-port)))
-              diags))
-
-  ;; What Chez would print for the condition c.
-  (define (condition->string c)
-    (call-with-string-output-port
-     (lambda (p) (display-condition c p)))))
+    (tool-say! "vhc-core" msg)))

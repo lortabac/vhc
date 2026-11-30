@@ -237,7 +237,8 @@ CHECK_FLAGS ?=
 # umbrella vhc/runtime.sls (re-exports) are trusted libraries: the
 # checker drops them, like vhc/std.sls in the typed run. CHECK_FLAGS
 # goes to the typed run only: the runtime run already has --no-types.
-CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls
+CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls \
+               vhc/cli.sls
 CHECK_RUNTIME := $(sort $(shell find vhc/runtime -name '.*' -prune -o -name '*.sls' -print 2>/dev/null)) \
                  $(wildcard vhc/runtime.sls)
 

@@ -14,7 +14,9 @@ guide: how to run it, what it says, where the tests are.
 `bin/vhc-check` loads the objects in `build/` and never compiles to
 disk (a source newer than its object is loaded in memory). After an
 edit, run `make build`, or it may run old code (an edited `.chr` file
-for sure).
+for sure). The same goes for `bin/vhc-core` and `bin/vhc-backend`:
+the three launchers load `bin/launch.ss`, which sets the library
+paths.
 
 `PATH` is a file or a directory. A directory gives every `*.sls` under
 it. Options may come anywhere. The libraries a checked file imports are
