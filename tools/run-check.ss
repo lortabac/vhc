@@ -32,23 +32,11 @@
 (import (chezscheme)
         (tests unit-util)
         (only (tests core-util) plugin-so)
-        (tests run-hs))
+        (tests run-hs)
+        (only (vhc cli) tool-say! condition->string))
 
 (define (say! msg)
-  (display (string-append "run-check: " msg "\n") (current-error-port)))
-
-(define (pad-left s n)
-  (if (< (string-length s) n)
-      (string-append (make-string (- n (string-length s)) #\space) s)
-      s))
-
-(define (pad-right s n)
-  (if (< (string-length s) n)
-      (string-append s (make-string (- n (string-length s)) #\space))
-      s))
-
-(define (condition->string c)
-  (call-with-string-output-port (lambda (p) (display-condition c p))))
+  (tool-say! "run-check" msg))
 
 ;; ms with no decimals.
 (define (ms-text ms)
@@ -63,14 +51,10 @@
   (let ([d (time-difference (current-time 'time-monotonic) t0)])
     (+ (* (time-second d) 1000) (quotient (time-nanosecond d) 1000000))))
 
-(define (timeout-cmd)
-  (or (getenv "TIMEOUT") "timeout -k 10"))
-
-(define (ghc-cmd)
-  (or (getenv "GHC") "ghc"))
-
 ;; A prefix that records the max RSS (kB) of a command into file, or ""
-;; when there is no /usr/bin/time.
+;; when there is no /usr/bin/time. boot-check reads its own VmHWM
+;; instead: it does the work in its own process, this tool in
+;; subprocesses.
 (define (rss-prefix file)
   (if (file-exists? "/usr/bin/time")
       (string-append "/usr/bin/time -f %M -o " (sh-quote file) " ")
@@ -91,7 +75,7 @@
     (let-values ([(st o e)
                   (run-capture-in
                    dir
-                   (string-append (timeout-cmd) " " (number->string secs) " "
+                   (string-append (timeout-command) " " (number->string secs) " "
                                   (rss-prefix rss) (sh-quote (scheme-bin))
                                   " --script bin/" bin " " args))])
       (values st o e (ms-since t0) (rss-kb rss)))))
@@ -111,8 +95,8 @@
                       " BOOT_DIR=/abs/path")]
       [(not (file-exists? plugin-so))
        (string-append "no plugin " plugin-so ": run make plugin")]
-      [(not (= 0 (system (string-append (ghc-cmd) " --numeric-version >/dev/null 2>&1"))))
-       (string-append "GHC does not run: " (ghc-cmd))]
+      [(not (= 0 (system (string-append (ghc-bin) " --numeric-version >/dev/null 2>&1"))))
+       (string-append "GHC does not run: " (ghc-bin))]
       [else #f])))
 
 ;;; The 11
@@ -279,9 +263,9 @@
                                                         " " (sh-quote got)))])
          (note! (string-append label ": stdout differs\n" d e)))
        (row "diff")]
-      [(not (and (= st (expected-status p)) (string=? e "")))
+      [(not (and (= st (expected-status (expected-lines p))) (string=? e "")))
        (note! (string-append label ": run status " (number->string st) " (expected "
-                             (number->string (expected-status p)) ")\n" e))
+                             (number->string (expected-status (expected-lines p))) ")\n" e))
        (row "run")]
       [else (row "ok")])))
 

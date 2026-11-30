@@ -11,14 +11,14 @@
     ;; Export and the files it writes
     run-capture-in export-program! top-occs closed-set-problems
     ;; Expected output
-    expected-lines expected-status
+    expected-lines expected-status name-of distinct
     ;; The 11 modules' objects: stamp key, staleness
     module-outputs stamp-path stamp-key modules-stale? write-stamp!
     ;; Timing lines and status
     timing-lines make-timing timing-module timing-phase timing-ms phase-names
-    worst-status sh-quote)
+    worst-status sh-quote timeout-command)
   (import (chezscheme) (tests unit-util)
-          (only (tests core-util) fixture-name? ghc-export-command vcore-files)
+          (only (tests core-util) fixture-name? ghc-export-command vcore-files words)
           (only (vhc core read) read-core-file)
           (only (vhc backend imports) needed-modules need-unit need-module)
           (prefix (ychr ground-types core) core:)
@@ -57,15 +57,6 @@
   ;; (build), which is not in the 11 (D220).
   (define run-levels
     '(("O0" "-O0") ("O1" "-O1" "-fno-enable-rewrite-rules")))
-
-  ;; Words of s, split on blanks.
-  (define (words s)
-    (let loop ([cs (string->list s)] [w '()] [ws '()])
-      (define (flush) (if (null? w) ws (cons (list->string (reverse w)) ws)))
-      (cond
-        [(null? cs) (reverse (flush))]
-        [(memv (car cs) '(#\space #\tab)) (loop (cdr cs) '() (flush))]
-        [else (loop (cdr cs) (cons (car cs) w) ws)])))
 
   ;; The NAMEs of a program's first line: "-- vhc-run: n1 n2 ...". No
   ;; such line gives ("result"). Raises on a line that mentions vhc
@@ -121,7 +112,7 @@
     (let* ([dir (string-append work "/" (car level))]
            [out (string-append dir "/out/" p)]
            [cmd (string-append
-                 (or (getenv "TIMEOUT") "timeout -k 10") " 300 "
+                 (timeout-command) " 300 "
                  (ghc-export-command run-dir p out (string-append dir "/ghc/" p)
                                      (cdr level)))])
       (system (string-append "rm -rf " (sh-quote out) " && mkdir -p " (sh-quote out)))
@@ -156,14 +147,8 @@
                         (core:header-deps (cf:vcore-header v)))
                    (map (lambda (n) (cons (need-unit n) (need-module n)))
                         (needed-modules v)))])
-        (let loop ([xs (list-sort string<?
-                                  (map (lambda (m) (string-append (car m) ":" (cdr m)))
-                                       (filter (lambda (m) (not (closed? m))) mods)))]
-                   [acc '()])
-          (cond
-            [(null? xs) (reverse acc)]
-            [(and (pair? acc) (string=? (car xs) (car acc))) (loop (cdr xs) acc)]
-            [else (loop (cdr xs) (cons (car xs) acc))])))))
+        (distinct (map (lambda (m) (string-append (car m) ":" (cdr m)))
+                       (filter (lambda (m) (not (closed? m))) mods))))))
 
   ;; Is (unit . module) one of the 11 or GHC.Internal.Prim?
   (define (closed? m)
@@ -176,9 +161,31 @@
   (define (expected-lines p)
     (split-lines (slurp (string-append run-dir "/" p ".expected"))))
 
-  ;; vhc-run's status for p: 1 if a line has an exception, else 0.
-  (define (expected-status p)
-    (if (exists (lambda (l) (contains? l "*** exception: ")) (expected-lines p)) 1 0))
+  ;; vhc-run's status for the expected lines: 1 if a line has an
+  ;; exception, else 0.
+  (define (expected-status lines)
+    (if (exists (lambda (l) (contains? l "*** exception: ")) lines) 1 0))
+
+  ;; The NAME of an expected line: the text before " = ", or the whole
+  ;; line when it has none (then it matches no NAME, and a check fails).
+  (define (name-of line)
+    (let loop ([i 0])
+      (cond
+        [(> (+ i 3) (string-length line)) line]
+        [(string=? (substring line i (+ i 3)) " = ") (substring line 0 i)]
+        [else (loop (+ i 1))])))
+
+  ;; The strings xs sorted, each once.
+  (define (distinct xs)
+    (let loop ([xs (list-sort string<? xs)] [acc '()])
+      (cond
+        [(null? xs) (reverse acc)]
+        [(and (pair? acc) (string=? (car xs) (car acc))) (loop (cdr xs) acc)]
+        [else (loop (cdr xs) (cons (car xs) acc))])))
+
+  ;; The timeout command: TIMEOUT (make passes it), else timeout -k 10.
+  (define (timeout-command)
+    (or (getenv "TIMEOUT") "timeout -k 10"))
 
   ;;; The 11 modules' objects
 
@@ -249,7 +256,8 @@
 
   ;;; Timing lines and status
 
-  ;; vhc-backend compile --timings's phases.
+  ;; vhc-backend compile --timings's phases: the phase type of
+  ;; vhc/chr/timing.chr, by hand (keep them in step).
   (define phase-names '("read" "lower" "codegen" "chez" "iface" "driver"))
 
   ;; One timing line of vhc-backend compile --timings. module is ""

@@ -1,6 +1,8 @@
-;;; Helpers for the command lines of the tools (vhc-core, vhc-backend):
-;;; messages, usage, argument and path checks, and the guard at the
-;;; tool's edge. tool is the name in front of a message ("vhc-core").
+;;; Helpers for the command lines of the tools: messages, usage,
+;;; argument and path checks, and the guard at the tool's edge. Users:
+;;; (vhc core main), (vhc backend main), (vhc backend run), (vhc
+;;; backend load), tools/boot-check.ss and tools/run-check.ss. tool
+;;; is the name in front of a message ("vhc-core").
 (library (vhc cli)
   (export
     ;; Messages

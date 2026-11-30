@@ -338,11 +338,9 @@
 
   ;; Running generated code (vhc-run). load runs an object file in the
   ;; interaction environment; the top-level-X read its variables.
-  ;; print-graph lets write print a cyclic value.
   (load (string) -> void)
   (top-level-bound? (symbol) -> bool)
   (top-level-value (symbol) -> any)
-  (print-graph : (parameter bool))
 
   ;; r6rs:X versions (D132), for an X above. R6RS arg counts; the
   ;; parameters are plain procedures.

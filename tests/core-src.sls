@@ -9,7 +9,7 @@
     ;; Names
     prim-name types-name tuple-name main-name
     ;; Types
-    tv forall arr arrs prim-t types-t
+    tv forall arr arrs prim-t
     lifted-rr unlifted-rr int-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t
     ;; Binders and exprs

@@ -230,7 +230,8 @@
   A con top is built at load, so it reads its atoms then. Funs, paps,
   CAFs and string tops are defined before it (Note [Module forms]),
   literals and str atoms are constants, and an imported top is read
-  as is: that module must be loaded first (S05 orders the loads). So
+  as is: that module must be loaded first ((vhc backend load) orders
+  the loads). So
   only an atom that names another own con top needs care.
 
   The con tops go in module order, but depth first along strict

@@ -6,7 +6,7 @@
     ;; Paths
     fixture-dir golden-dir export-dir plugin-so plugin-options plugin-flag
     ;; Fixtures and their first line
-    core-fixtures bad-fixture-files fixture-name? fixture-flags
+    core-fixtures bad-fixture-files fixture-name? fixture-flags words
     fixture-command ghc-export-command export-fixture! vcore-files
     make-result result-name result-status result-rels module-owners
     module-conflicts

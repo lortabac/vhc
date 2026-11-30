@@ -12,23 +12,13 @@
 ;;; dir under fail/ runs with no NAME: `expected` is then stderr, and
 ;;; the status 2. On a mismatch the test prints a diff.
 (import (chezscheme) (tests harness) (tests unit-util)
-        (only (vhc core read) read-core-file)
-        (prefix (ychr ground-types core) core:)
-        (prefix (ychr ground-types core_file) cf:))
+        (only (tests core-util) words)
+        (only (tests run-hs) top-occs sh-quote name-of distinct expected-status))
 
 (define work "build/test-run-core")
 (define root "tests/run/core")
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
-
-;; The words of s, split at spaces.
-(define (words s)
-  (let loop ([cs (string->list s)] [word '()] [acc '()])
-    (define (add) (if (null? word) acc (cons (list->string (reverse word)) acc)))
-    (cond
-      [(null? cs) (reverse (add))]
-      [(char=? (car cs) #\space) (loop (cdr cs) '() (add))]
-      [else (loop (cdr cs) (cons (car cs) word) acc)])))
 
 ;; The subdirs of dir that hold an order file, sorted.
 (define (programs-in dir)
@@ -60,44 +50,6 @@
                      (list st e))))
    (split-lines (slurp (string-append dir "/order")))))
 
-;; The NAME of an expected line: the text before " = ".
-(define (name-of line)
-  (let loop ([i 0])
-    (cond
-      [(> (+ i 3) (string-length line)) (error 'name-of "no \" = \"" line)]
-      [(string=? (substring line i (+ i 3)) " = ") (substring line 0 i)]
-      [else (loop (+ i 1))])))
-
-;; s as one shell word: in single quotes, a ' as '\''.
-(define (sh-quote s)
-  (string-append
-   "'"
-   (apply string-append
-          (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s)))
-   "'"))
-
-;; The occs of the top-level binders of the .vcore at path, sorted.
-(define (top-occs path)
-  (let-values ([(v diags) (read-core-file path)])
-    (define (bndr-occ b) (core:e-occ (core:id-name b)))
-    (unless v (error 'top-occs "does not read" path))
-    (list-sort string<?
-               (apply append
-                      (map (lambda (b)
-                             (if (core:nonrec? b)
-                                 (list (bndr-occ (core:nonrec-bndr b)))
-                                 (map (lambda (d) (bndr-occ (core:def-bndr d)))
-                                      (core:rec-defs b))))
-                           (cf:vcore-binds v))))))
-
-;; xs sorted, each once.
-(define (distinct xs)
-  (let loop ([xs (list-sort string<? xs)] [acc '()])
-    (cond
-      [(null? xs) (reverse acc)]
-      [(and (pair? acc) (string=? (car xs) (car acc))) (loop (cdr xs) acc)]
-      [else (loop (cdr xs) (cons (car xs) acc))])))
-
 ;; Checks text against the file expected. On a mismatch, writes text
 ;; next to the work files and prints a diff before the FAIL line.
 (define (check-text! label expected text out)
@@ -124,7 +76,9 @@
           [expected (string-append dir "/expected")]
           [lines (split-lines (slurp expected))]
           [names (map name-of lines)]
-          [status (if (exists (lambda (l) (contains? l "*** exception: ")) lines) 1 0)])
+          [status (expected-status lines)])
+     ;; A NAME may repeat here (not in tests/run/hs): share prints
+     ;; viaCaf twice, to show a CAF runs once.
      (check-equal! (string-append p ": the NAMEs are Main's tops")
                    (top-occs (string-append dir "/main.vcore")) (distinct names))
      (for-each

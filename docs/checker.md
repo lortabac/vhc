@@ -143,7 +143,9 @@ same way, with `checker/prims/vhc-runtime-exception.scm`: it uses
 `(vhc runtime)` (`vhc/runtime.sls`) is trusted too: it only
 re-exports the runtime for generated code, and a checked library
 can't re-export. Its table, `checker/prims/vhc-runtime.scm`, has only
-the names the tools use (`whnf` for `vhc-run`, D218): a checked
+the names the tools use: `whnf`, `data->tag`, `force-field!`,
+`force-car!`, `force-cdr!` and `value->number`, all for `vhc-run`'s
+printer, `(vhc backend show)` (D218, D219): a checked
 library may import it, but any other name is "no type for NAME". All
 three are in the runtime list, and the checker drops them there, like
 `std.sls` in the typed one.

@@ -4,7 +4,7 @@
 (library (vhc backend load)
   (export
     ;; Objects
-    make-obj obj-iface obj-vbi obj-so obj-name make-found find-obj
+    make-obj obj-iface make-found find-obj
     ;; Plans
     plan-objs plan-problem closure-order plan-load
     ;; Loading

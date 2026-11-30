@@ -30,22 +30,6 @@
                     (file-exists? (string-append run-dir "/" p ".expected"))))
           programs)
 
-;; xs sorted, each once.
-(define (distinct xs)
-  (let loop ([xs (list-sort string<? xs)] [acc '()])
-    (cond
-      [(null? xs) (reverse acc)]
-      [(and (pair? acc) (string=? (car xs) (car acc))) (loop (cdr xs) acc)]
-      [else (loop (cdr xs) (cons (car xs) acc))])))
-
-;; The NAME of an expected line: the text before " = ", or the line.
-(define (name-of line)
-  (let loop ([i 0])
-    (cond
-      [(> (+ i 3) (string-length line)) line]
-      [(string=? (substring line i (+ i 3)) " = ") (substring line 0 i)]
-      [else (loop (+ i 1))])))
-
 ;;; Each program, at each level
 
 ;; The checks of program p, whose first line gave names.

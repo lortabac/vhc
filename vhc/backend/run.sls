@@ -3,10 +3,12 @@
 ;;; prints the named binders. bin/vhc-run sets the library paths and
 ;;; calls main.
 ;;;
-;;; The loading is (vhc backend load)'s. This library imports the
-;;; runtime through the umbrella, whose signature table types the
-;;; names used here (checker/prims/vhc-runtime.scm). That import also
-;;; loads the runtime instance the objects link against.
+;;; The loading is (vhc backend load)'s, the printing (vhc backend
+;;; show)'s. This library does not import the runtime itself: show
+;;; uses it through the umbrella's signature table
+;;; (checker/prims/vhc-runtime.scm), and load-runtime-exports! (from
+;;; (vhc backend iface)) loads the runtime instance the objects link
+;;; against.
 (library (vhc backend run)
   (export main)
   (import (chezscheme)
