@@ -284,11 +284,11 @@
 % unquote(Id, A, F, L): ,x with x : A at L (the loc of x, not of the
 % comma), or ,@x with x : list(A). F is the form, for the message.
 % Posted after x is inferred, so A is mostly known. The alternatives
-% datum, symbol, number, string, char and bool (the six) are
-% constants: a bound A is one of them (done) or an error. A variable
+% datum, symbol, number, string, char, bool and bytevector (the
+% seven) are constants: a bound A is one of them (done) or an error. A variable
 % has all its alternatives, so it waits. So a stored unquote holds one
 % free variable, and nothing is ever applied but by the force.
-% ,x after a dot (uq_tail) takes the six too (an atom makes an
+% ,x after a dot (uq_tail) takes the seven too (an atom makes an
 % improper list, like the rest of a lambda list), or a list of them.
 % A bound to list(V) turns into an unquote on V (uq_tail_list, same
 % id): the head matches only a bound A, so nothing binds.
@@ -1179,7 +1179,8 @@ fixed_new @ field_fixed(O, Rec, Fld, L) <=> field_first(O, Rec, Fld, L).
 % end]): '() is generalized, '#() is mono.
 % Every quasiquote is a datum. Each unquote posts an unquote
 % constraint (Note [Deferred constraints]) after its expression is
-% inferred. ,x takes a datum, symbol, number, string, char or bool. ,@x
+% inferred. ,x takes a datum, symbol, number, string, char, bool or
+% bytevector. ,@x
 % wants x : list(A), and posts it on A. ,x after a dot takes one of
 % those or a list of them.
 
@@ -1662,7 +1663,7 @@ oe_or_g @ opt_elem(G, _) \ or_arg(_, A, G, L) <=> test_opt_ok(A, G) |
 oe_or_a @ opt_elem(A, _) \ or_arg(_, A, G, _) <=> test_opt_ok(A, G) | A = t_opt(G).
 
 % unquote's alternatives are constants: datum, symbol, number, string,
-% char, bool. A bound A is one of them or an error. A variable waits.
+% char, bool, bytevector. A bound A is one of them or an error. A variable waits.
 % After a dot, a list: its element is checked instead.
 uq_list_tail @ unquote(Id, t_list(V), uq_tail, L) <=> unquote(Id, V, uq_tail_list, L).
 uq_ok @ unquote(_, A, _, _) <=> nonvar(A), unquote_ok(A) | true.
@@ -2375,13 +2376,16 @@ or_arg_msg(_, [A, G, O]) ->
          " was expected: the result of the or has type ", G]).
 or_arg_msg(_, _) -> panic("infer: or_arg_msg wants three texts").
 
-% Is A one of unquote's six? A is bound.
+% Is A one of unquote's seven? A is bound. A bytevector is a datum too:
+% codegen quotes constant byte strings (D211).
 unquote_ok(t_datum) -> true.
 unquote_ok(t_symbol) -> true.
 unquote_ok(t_number) -> true.
 unquote_ok(t_string) -> true.
 unquote_ok(t_char) -> true.
 unquote_ok(t_bool) -> true.
+unquote_ok(t_opaque(M, N))
+    when symbol_text(M) == "scheme", symbol_text(N) == "bytevector" -> true.
 unquote_ok(_) -> false.
 
 % The text shows the type of x: list(A) for ,@x and a list after a dot.
@@ -2393,13 +2397,14 @@ unquote_diag(L, A, F) -> diag(error, L, bad_unquote, unquote_msg(F, ty_text(A)),
 
 unquote_msg(uq_one, T) ->
     cat(["this expression has type ", T, ", but unquote takes a ",
-         "datum, symbol, number, string, char or bool"]).
+         "datum, symbol, number, string, char, bool or bytevector"]).
 unquote_msg(uq_splice, T) ->
     cat(["this expression has type ", T, ", but unquote-splicing takes a list of ",
-         "datum, symbol, number, string, char or bool"]).
+         "datum, symbol, number, string, char, bool or bytevector"]).
 unquote_msg(uq_tail, T) ->
     cat(["this expression has type ", T, ", but unquote after a dot takes a ",
-         "datum, symbol, number, string, char or bool, or a list of one of them"]).
+         "datum, symbol, number, string, char, bool or bytevector, ",
+         "or a list of one of them"]).
 unquote_msg(_, _) -> panic("infer: unquote_msg of an element form").
 
 % Is T a function with no rest? False on a variable, so this is total.

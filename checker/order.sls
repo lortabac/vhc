@@ -20,7 +20,7 @@
 
   - keeps the project libraries only. (vhc std), (vhc match), the
     trusted (ychr ...) libraries, (vhc runtime prims), (vhc runtime
-    exception) and the built-ins are never checked,
+    exception), (vhc runtime) and the built-ins are never checked,
     and neither is a library named like one of them ((rnrs mine));
   - reports a name that doesn't follow the path (library_path). The
     library is still checked. It is a suffix rule: a/b/c.sls or

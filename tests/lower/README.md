@@ -7,6 +7,15 @@ IR ((vhc backend ir-lint)). Every file lowers as a whole except
 unsupported.vcore: its entries are lowered one at a time. Entries
 are one line each (the canonical text, D163).
 
+Each NAME.vcore is built from src/NAME.ss by `make
+gen-vcore-fixtures` (tools/vcore-build.ss). Edit the .ss, not the
+.vcore, then run the target. A source is Scheme: `;` comments and
+helper defines, then an expression whose value is the list of the
+file's lines as datums, `(vhc-core 2)` first. The tool writes one
+canonical line per datum and checks that it reads back, prints back
+byte for byte and lints clean. tests/unit/vcore-build.ss builds every
+source again and compares it with the committed .vcore.
+
 - erasure.vcore: casts, type args and type binders go; a cobndr is a
   zero-width param; a coarg body is void; a lam in expression position
   is let f = fun … in f.

@@ -4,7 +4,7 @@
 ;;; Each fixture must read and lint clean first, and its IR passes the
 ;;; IR lint (vhc backend ir-lint) and prints back (vhc backend
 ;;; ir-print). What M2 never lowers raises "unsupported in M2: ".
-(import (chezscheme) (tests harness) (tests unit-util)
+(import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
         (vhc core read)
@@ -18,6 +18,8 @@
         (only (vhc backend ir-print) print-ir-top print-ir-module)
         (only (vhc core print) print-fragment)
         (only (vhc backend core-iface) vcore->iface)
+        (only (vhc backend ir-iface) ir->iface)
+        (only (vhc backend iface) print-iface)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
@@ -64,7 +66,7 @@
 ;; The message of the error lowering v raises, or "no error".
 (define (lower-message v)
   (guard (c [(message-condition? c) (condition-message c)])
-    (lower-vcore v)
+    (lower-with-stubs v)
     "no error"))
 
 (define (e-name m occ) (core:make-e "main" m occ))
@@ -79,7 +81,7 @@
 ;;; externals are cut short)
 
 (define exprs (read-ok "tests/core/sexp/pass/exprs.vcore"))
-(define env (make-lower-env exprs))
+(define env (lower-env-with-stubs exprs))
 
 (define (top-of occ)
   (let ([t (lookup-top env (e-name "Exprs" occ))])
@@ -193,7 +195,7 @@
 
 ;; selector-class: the class of an own selector, from its dictsel mark
 ;; (golden Decls: classes Z, V, U and Sh).
-(let ([denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+(let ([denv (lower-env-with-stubs (read-ok "tests/core/golden/main/Decls.vcore"))])
   (define (class-of occ)
     (let ([c (selector-class denv (e-name "Decls" occ))])
       (if c (ir->datum c) 'none)))
@@ -205,7 +207,7 @@
                 (let ([c (selector-class denv (core:make-l "u" 0))]) (if c c 'none))))
 ;; type-rep of a forall: a type binder's has the body's rep, a coercion
 ;; binder's is lifted (a function of a zero-width arg).
-(let* ([renv (make-lower-env (read-ok "tests/lower/reps.vcore"))]
+(let* ([renv (lower-env-with-stubs (read-ok "tests/lower/reps.vcore"))]
        [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
        [ty-kind (core:make-tcon (ghc "GHC.Internal.Prim" "TYPE") '())]
        [over (lambda (b) (ir->datum (type-rep renv '() (core:make-forall b core:specified
@@ -227,7 +229,7 @@
 
 ;; The IR lint's problems in the module m of v, as text.
 (define (lint-lines v m)
-  (map lint-problem->string (lint-ir (vcore->lint-env v) m)))
+  (map lint-problem->string (lint-ir (lint-env-with-stubs v) m)))
 
 ;; A datum of ir->datum with its reps spelled as Core prints them: a
 ;; tuple or sum rep is (tuple R …), not (tuple (R …)). No other IR
@@ -259,7 +261,7 @@
 ;; on it.
 (define (lowered-module path)
   (let* ([v (read-clean path)]
-         [m (lower-vcore v)])
+         [m (lower-with-stubs v)])
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
     (lints-clean! path v m)
@@ -361,7 +363,7 @@
                           (fun1 (var-l "x" 1 'lifted #f) (use (top "Tail" "f" #t)))))
               (list-tail tail 6))
 
-(let ([m (lower-vcore (read-clean "tests/lower/tail.vcore"))])
+(let ([m (lower-with-stubs (read-clean "tests/lower/tail.vcore"))])
   (check-equal! "module header" '("main" "Tail" 1 ())
                 (list (ir:module-unit m) (ir:module-module m) (ir:module-level m)
                       (ir:module-exports m))))
@@ -646,7 +648,7 @@
                    [(core:nonrec bndr rhs) (core:make-def bndr rhs)]
                    [(core:rec defs) (car defs)])]
        [result (lambda (binds)
-                 (match (try-lower-vcore (with-binds binds))
+                 (match (try-lower-with-stubs (with-binds binds))
                    [(lower:lowered m) (list 'lowered (length (ir:module-binds m)))]
                    [(lower:unsupported k message) (list 'unsupported k message)]))]
        [msg "unsupported in M2: con of a type whose kind gives no rep"])
@@ -702,7 +704,7 @@
        [x0 (var-l "x" 0 'lifted #f)]
        [tops (lambda (binds)
                (map ir->datum
-                    (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds)))))]
+                    (ir:module-binds (lower-with-stubs (cf:vcore-with-binds v binds)))))]
        [t-top (lambda (rhs)
                 (list (list 'top '(var (e "main" "Exprs" "t") lifted #t) rhs)))])
   (check-equal! "newtype worker: its arg"
@@ -732,7 +734,7 @@
     (check-equal! "newtype static top: static_con A in the iface"
                   '(static_con (e "main" "Exprs" "A"))
                   (ir->datum (iface:binder-kind
-                              (car (iface:iface-binders (vcore->iface w 0))))))))
+                              (car (iface:iface-binders (vcore->iface w 0 0))))))))
 ;; A nonrec top t = \x -> t x is a selector with no dictsel mark: it
 ;; would loop, so it raises. A rec one is a user's loop, as in GHC.
 (let ([self (core:make-app (core:make-var (e-name "Exprs" "t")) (list x-var))])
@@ -795,7 +797,7 @@
               (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
 (check-equal! "fcall" "no error" (lower-message (with-binds (list (entry-of "sinD")))))
 ;; \x -> "hi"#: a str atom, and the module's strings.
-(let ([m (lower-vcore (with-binds (list (lam-top (core:make-lit
+(let ([m (lower-with-stubs (with-binds (list (lam-top (core:make-lit
                                                   (core:make-string (string->utf8 "hi")))
                                                  core:lifted))))])
   (check-equal! "string literal"
@@ -812,7 +814,7 @@
                           (fun1 (var-l "x" 0 'lifted #f) '(atom (lit (bignat 5))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore (with-binds (list (lam-top (core:make-lit
+                    (lower-with-stubs (with-binds (list (lam-top (core:make-lit
                                                              (core:make-bignat 5))
                                                             core:lifted)))))))
 ;; A non-lifted top that is not a string literal is a bug.
@@ -832,7 +834,7 @@
                                 (list 'values (list (u (var-l "x" 1 'int #t)))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore
+                    (lower-with-stubs
                      (with-binds
                       (list (lam-top x-var (core:make-tuple (list core:int)))))))))
 ;; \(x :: (# Int | … #)) -> x: a param per slot, x returned as values.
@@ -843,7 +845,7 @@
                                                    (u (var-l "x" 2 'lifted #f)))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore
+                    (lower-with-stubs
                      (with-binds
                       (list (lam-top x-var
                                      (core:make-sum (list core:word core:lifted)))))))))
@@ -853,7 +855,7 @@
                 (list (list 'top t (thunk (tail-force t (lt "y" 0)))))
                 (map ir->datum
                      (ir:module-binds
-                      (lower-vcore
+                      (lower-with-stubs
                        (with-binds
                         (list (core:make-rec
                                (list (core:make-def (int-id (e-name "Exprs" "t"))
@@ -1230,7 +1232,7 @@
 
 ;; The lazy-floats mode: off in a new env and after begin-entry!; on
 ;; and off give back the old mode. rec-value? only in the mode.
-(let* ([env (make-lower-env exprs)]
+(let* ([env (lower-env-with-stubs exprs)]
        [x (ir:make-var (core:make-l "x" 0) core:lifted #t)]
        [y (ir:make-var (core:make-l "y" 1) core:lifted #t)]
        [g (ir:make-var (e-name "Exprs" "g") core:lifted #t)])
@@ -1363,7 +1365,7 @@
   (check-equal! "Box: ten tops" 10 (length box-tops)))
 
 ;; con-box?: one con, one REPARG of a scalar rep that is not lifted.
-(let ([benv (make-lower-env (read-clean "tests/lower/box.vcore"))])
+(let ([benv (lower-env-with-stubs (read-clean "tests/lower/box.vcore"))])
   (check-equal! "con-box?"
                 '(#t #t #t #t #f #f #f)
                 (map (lambda (n)
@@ -1546,8 +1548,8 @@
 
 ;; unary-op?: own ops by their dictsel mark, imported ones by the
 ;; classop kind and the class's UNARY.
-(let ([uenv (make-lower-env (read-clean "tests/lower/unary.vcore"))]
-      [denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+(let ([uenv (lower-env-with-stubs (read-clean "tests/lower/unary.vcore"))]
+      [denv (lower-env-with-stubs (read-ok "tests/core/golden/main/Decls.vcore"))])
   (check-equal! "unary-op?: Unary"
                 '(#t #t #t #f #f #t #f #f)
                 (map (lambda (n) (unary-op? uenv n))
@@ -1575,7 +1577,7 @@
                           [else #f]))
                       (cf:vcore-binds v))]
        [tops (map ir->datum
-                  (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds))))]
+                  (ir:module-binds (lower-with-stubs (cf:vcore-with-binds v binds))))]
        [rhs-of (lambda (occ)
                  (caddr (find (lambda (t) (string=? (list-ref (cadr (cadr t)) 3) occ))
                               tops)))]
@@ -1594,7 +1596,7 @@
 ;; Reps from types with substitution (Note [Reps from types]), on the
 ;; extids and extdecls of prims.vcore.
 (let* ([pv (read-clean "tests/lower/prims.vcore")]
-       [penv (make-lower-env pv)]
+       [penv (lower-env-with-stubs pv)]
        [types (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Types" occ) args))]
        [prim-ty (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Prim" occ) args))]
        [tprom (lambda (occ args) (core:make-tprom (ghc "GHC.Internal.Types" occ) args))]
@@ -1857,7 +1859,7 @@
        [v (cf:vcore-with-extids
            pv (cons (core:make-extid fm fm-ty core:lifted core:vanilla)
                     (cf:vcore-extids pv)))]
-       [fenv (make-lower-env v)]
+       [fenv (lower-env-with-stubs v)]
        [at (lambda (tc)
              (map (lambda (r) (if r (ir->datum r) 'none))
                   (inst-reps fenv fm-ty
@@ -1911,7 +1913,7 @@
                                                              (u (ix "a" 2))))))))
                 (map ir->datum
                      (ir:module-binds
-                      (lower-vcore
+                      (lower-with-stubs
                        (cf:vcore-with-binds
                         pv (list (top2 (core:make-app
                                         (ghc-var "GHC.Internal.Prim" "raise#")
@@ -1925,7 +1927,7 @@
                                                (list (core:make-var (core:make-l "y" 1))
                                                      zero))))))))))))
 
-;; The kind of each binder of v's provisional iface, as (occ . kind):
+;; The kind of each binder of v's Core-only iface, as (occ . kind):
 ;; (fun N), (con C), (pap N), caf, unlifted. C is the con's name as a
 ;; datum.
 (define (iface-kinds v)
@@ -1940,11 +1942,10 @@
                    [(iface:caf? k) 'caf]
                    [(iface:unlifted? k) 'unlifted]
                    [else 'other]))))
-       (iface:iface-binders (vcore->iface v 0))))
+       (iface:iface-binders (vcore->iface v 0 0))))
 
-;; The occ and the module of the IR top d (a datum).
+;; The occ of the IR top d (a datum).
 (define (top-occ d) (list-ref (cadr (cadr d)) 3))
-(define (top-module d) (list-ref (cadr (cadr d)) 2))
 
 ;; The kind of the IR top d (a datum), as iface-kinds says it. tops:
 ;; all the tops of d's module, as datums. A pap's N is the IR params of
@@ -1961,24 +1962,25 @@
       [(string) 'unlifted]
       [else 'caf])))
 
-;; The kinds of the tops of the IR module m, as (occ . kind), sorted.
-;; GHC's root main is left out, as the iface does.
-(define (module-kinds m)
-  (let ([tops (filter (lambda (d)
-                        (or (string=? (ir:module-module m) ":Main")
-                            (not (string=? (top-module d) ":Main"))))
-                      (map ir->datum (ir:module-binds m)))])
-    (list-sort (lambda (a b) (string<? (car a) (car b)))
-               (map (lambda (d) (cons (top-occ d) (ir-top-kind d tops))) tops))))
+;; The binder and tycon lines of the iface x, as print-iface writes
+;; them. Its refs are left out: the Core-only iface has none.
+(define (iface-entries x)
+  (filter (lambda (l) (or (starts-with? l "(binder ") (starts-with? l "(tycon ")))
+          (split-lines (call-with-string-output-port
+                        (lambda (out) (print-iface out x))))))
 
-;; The tops of the fixture at path and the provisional iface agree
-;; (Note [Top kinds] in (vhc backend rep)): the same kind for each
-;; top, a fun's params flattened on both sides.
+;; The iface from the IR m and the Core-only iface of v (m's vcore)
+;; agree: the same binders (kind, rep, exported) and the same tycons
+;; (D216, Note [Top kinds] in (vhc backend rep)).
+(define (ifaces-agree! what v m)
+  (check-equal! (string-append what ": the IR iface is the Core-only one")
+                (iface-entries (vcore->iface v 0 0))
+                (iface-entries (ir->iface m 0 0))))
+
+;; The same for the fixture at path, which must lower whole.
 (define (agree! path)
   (let ([v (read-clean path)])
-    (check-equal! (string-append path ": tops agree with the iface")
-                  (module-kinds (lower-vcore v))
-                  (iface-kinds v))))
+    (ifaces-agree! path v (lower-with-stubs v))))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
@@ -1988,7 +1990,8 @@
 
 ;; exprs.vcore: spin's local rec is a joinrec (only tail calls).
 (let ([tops (map ir->datum
-                 (ir:module-binds (lower-vcore (with-binds (list (entry-of "spin"))))))]
+                 (ir:module-binds
+                  (lower-with-stubs (with-binds (list (entry-of "spin"))))))]
       [x0 (lx "x" 0)])
   (check-equal! "Exprs: spin"
                 (list (list 'top (top "Exprs" "spin" #t)
@@ -2073,7 +2076,7 @@
                  [w (cf:vcore-with-binds
                      v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
                  [m (guard (c [(message-condition? c) (condition-message c)])
-                      (lower-vcore w))])
+                      (lower-with-stubs w))])
             (unless (string? m) (lints-clean! (car (bind-occs b)) w m))
             (let ([r (f b w m)])
               (append r (loop (cdr rest)))))))))
@@ -2547,6 +2550,8 @@
 (define (case-ir a alts) (list 'case a alts))
 ;; eval c = (atom a) in body: a cast.
 (define (cast-in c a body) (eval-in c (list 'atom a) body))
+;; A pointer slot's dummy: void cast to the slot's rep (D214).
+(define (dummy-in c body) (cast-in c 'void body))
 
 ;; sums.vcore: construction (tag, casts, dummies), cases on the tag,
 ;; sum params, args, lets and REPARGs.
@@ -2557,9 +2562,12 @@
        [x0 (lx "x" 0)]
        [ul (lambda (occ n) (var-l occ n 'unlifted #t))]
        [i0 (lambda (r) (box-int r '(lit (num int 0))))]
-       [s1 (lambda (n) (list (wv "s" n) (lx "s" (+ n 1)) (ul "s" (+ n 2))))])
-  (check! 0 "mk1a" (fun1 x0 (vals (wlit 1) (u x0) 'void)))
-  (check! 1 "mk1b" (fun1 (ul "b" 0) (vals (wlit 2) 'void (u (ul "b" 0)))))
+       [s1 (lambda (n) (list (wv "s" n) (lx "s" (+ n 1)) (ul "s" (+ n 2))))]
+       [ud (lambda (n) (ul "dummy" n))]
+       [ld (lambda (n) (lt "dummy" n))])
+  (check! 0 "mk1a" (fun1 x0 (dummy-in (ud 1) (vals (wlit 1) (u x0) (u (ud 1))))))
+  (check! 1 "mk1b"
+          (fun1 (ul "b" 0) (dummy-in (ld 1) (vals (wlit 2) (u (ld 1)) (u (ul "b" 0))))))
   ;; No default: the first alt becomes it.
   (check! 2 "cs1"
           (fun (s1 4)
@@ -2622,7 +2630,8 @@
                           (list (default-alt '(atom (lit (num double 0))))
                                 (tag-alt 2 (use d6)))))))
   (check! 12 "pass" (fun (s1 1) (apply call (tt "cs1") (map u (s1 1)))))
-  (check! 13 "arg" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  (check! 13 "arg"
+          (fun1 x0 (dummy-in (ud 1) (call (tt "cs1") (wlit 1) (u x0) (u (ud 1))))))
   ;; A sum from an apply: a let-values, the lifted slot lazy.
   (check! 14 "call"
           (fun (list (lx "g" 0) (lx "x" 1))
@@ -2638,16 +2647,19 @@
                (case-ir (u (wv "s" 3))
                         (list (default-alt (apply call (tt "cs1") (map u (s1 3))))
                               (tag-alt 2 (i0 (lt "r" 6)))))))
-  (check! 16 "lets" (fun1 x0 (call (tt "cs1") (wlit 1) (u x0) 'void)))
+  (check! 16 "lets"
+          (fun1 x0 (dummy-in (ud 2) (call (tt "cs1") (wlit 1) (u x0) (u (ud 2))))))
   (check-equal! "Sums: bare"
                 (list 'top (top m "bare" #f)
-                      (thunk (let-in (lt "f" 1)
+                      (thunk (let-in (lt "f" 2)
                                      (fun1 (lx "eta" 0)
-                                           (vals (wlit 1) (u (lx "eta" 0)) 'void))
-                                     (use (lt "f" 1)))))
+                                           (dummy-in (ud 1)
+                                                     (vals (wlit 1) (u (lx "eta" 0))
+                                                           (u (ud 1)))))
+                                     (use (lt "f" 2)))))
                 (list-ref sums-tops 17))
-  ;; A zero field has no slot; its binder is void.
-  (check! 18 "mk5" (fun1 x0 (vals (wlit 1) 'void)))
+  ;; A zero field has no slot; the lifted slot gets a dummy.
+  (check! 18 "mk5" (fun1 x0 (dummy-in (ld 1) (vals (wlit 1) (u (ld 1))))))
   (check! 19 "cs5"
           (fun (list (lx "f" 0) (wv "s" 5) (lx "s" 6))
                (case-ir (u (wv "s" 5))
@@ -2673,10 +2685,14 @@
                         (apply apply-ir (lt "h" 5) (map u (s1 2))))))
   ;; A sum in a sum: the inner sum's slots are in the outer's.
   (check! 23 "nest"
-          (fun1 x0 (vals (wlit 1) (u x0) 'void (wlit 1) '(lit (num double 0)))))
+          (fun1 x0 (dummy-in (ud 1) (vals (wlit 1) (u x0) (u (ud 1)) (wlit 1)
+                                          '(lit (num double 0))))))
   (check! 24 "nestd"
           (fun1 (var-l "d" 0 'double #t)
-                (vals (wlit 2) 'void 'void (wlit 0) (u (var-l "d" 0 'double #t)))))
+                (dummy-in (ld 1)
+                          (dummy-in (ud 2)
+                                    (vals (wlit 2) (u (ld 1)) (u (ud 2)) (wlit 0)
+                                          (u (var-l "d" 0 'double #t)))))))
   ;; The inner case is on the inner tag, the outer's fourth slot.
   (let ([inner (case-ir (u (wv "s" 10))
                         (list (default-alt (tail-force (lx "s" 8) (lt "y" 12)))
@@ -2692,7 +2708,9 @@
           (fun1 (ix "x" 0)
                 (cast-in (wv "cast" 3) (u (ix "x" 0))
                          (cast-in (ix "y" 4) (u (wv "cast" 3)) (use (ix "y" 4))))))
-  (check! 27 "tup" (fun1 x0 (vals '(lit (num int 3)) (wlit 1) (u x0) 'void)))
+  (check! 27 "tup"
+          (fun1 x0 (dummy-in (ud 1)
+                             (vals '(lit (num int 3)) (wlit 1) (u x0) (u (ud 1))))))
   ;; Default and two acons: the default stays first.
   (check! 28 "three"
           (fun (list (wv "s" 4) (wv "s" 5))
@@ -3035,7 +3053,7 @@
 (for-each
  (lambda (f)
    (let* ([v (read-ok (string-append "tests/core/golden/main/" f ".vcore"))]
-          [env (make-lower-env v)]
+          [env (lower-env-with-stubs v)]
           [ids (filter (lambda (b) (and (core:id? b) (has-sum? (core:id-rep b))))
                        (apply append (map bind-bndrs (cf:vcore-binds v))))]
           [repargs (filter (lambda (r) (has-sum? (core:reparg-rep r)))
@@ -3082,17 +3100,19 @@
   ;; The wrapper: a let-values of the case that builds the sum, then
   ;; the con. The lifted slot is not forced, though the field is strict.
   (let* ([build (case-ir (u (lt "conrep" 5))
-                         (list (maybe-alt "Nothing" '() (vals (wlit 1) 'void))
+                         (list (maybe-alt "Nothing" '()
+                                          (dummy-in (lt "dummy" 8)
+                                                    (vals (wlit 1) (u (lt "dummy" 8)))))
                                (maybe-alt "Just" (list (lx "unbx" 6))
                                           (vals (wlit 2) (u (lx "unbx" 6))))))]
-         [con (let-in (lt "r" 10)
+         [con (let-in (lt "r" 11)
                       (con-ir (top-e "Decls" "MaybeU")
-                              (u (wv "unbx" 8)) (u (lx "unbx" 9)))
-                      (use (lt "r" 10)))])
+                              (u (wv "unbx" 9)) (u (lx "unbx" 10)))
+                      (use (lt "r" 11)))])
     (check-equal! "Decls: $WMaybeU"
                   (list 'top (top "Decls" "$WMaybeU" #t)
                         (fun1 (lx "conrep" 4)
-                              (lv (list (wv "unbx" 8) (lx "unbx" 9))
+                              (lv (list (wv "unbx" 9) (lx "unbx" 10))
                                   (eval-in (lt "conrep" 5) (use (lx "conrep" 4)) build)
                                   con)))
                   (lookup-occ "$WMaybeU" decls)))
@@ -3240,11 +3260,10 @@
                (lower-each v))))
  '("Reps" "Join" "Case" "FFI" "FFIUse" "Ext" "Decls"))
 
-;; Kind agreement over every golden, entry by entry (lower-each's
-;; stubs): the kind of each top of the IR is the provisional iface's
-;; (Note [Top kinds] in (vhc backend rep)). An entry that does not
-;; lower raises an unsupported-in-M2 error. Returns how many entries
-;; were checked.
+;; Iface agreement over every golden, entry by entry (lower-each's
+;; stubs): ir->iface of the IR gives the Core-only iface's binders and
+;; tycons (ifaces-agree!). An entry that does not lower raises an
+;; unsupported-in-M2 error. Returns how many entries were checked.
 (define (agree-golden! path)
   (let ([v (read-ok path)])
     (length
@@ -3258,8 +3277,7 @@
                      (starts-with? m "unsupported in M2: "))
              '()]
             [else
-             (check-equal! (string-append what ": kinds agree")
-                           (iface-kinds w) (module-kinds m))
+             (ifaces-agree! what w m)
              (list b)])))))))
 ;; The .vcore files of tests/core/golden/main, sorted.
 (define (golden-vcores)
@@ -3409,7 +3427,7 @@
   (check-equal! "Lits: strings"
                 (list #vu8(97 0 233 255) #vu8() #vu8(97 192 128 195 169)
                       (string->utf8 "main") (string->utf8 "Lits"))
-                (ir:module-strings (lower-vcore v))))
+                (ir:module-strings (lower-with-stubs v))))
 (agree! "tests/lower/strings.vcore")
 (agree! "tests/core/golden/main/Lits.vcore")
 ;; lower-each keeps the Addr# tops: hello and fooTop are the only
@@ -3495,7 +3513,7 @@
   ;; (##) is no static atom: a CAF.
   (check-top-at! 24 "p0" #f
                  (thunk (let-in (lt "p" 0) (pap-ir (s "f0") 'void) (use (lt "p" 0)))))
-  ;; An imported head: a CAF (its arity is not known until S04.T06).
+  ;; An imported head: a CAF, by design (D216).
   (check-top-at! 25 "pe" #f
           (thunk (eval-in (lt "h" 0)
                           (use (list 'var (ghc-e "GHC.Internal.Base" "const") 'lifted #f))
@@ -3548,7 +3566,7 @@
        [v (with-binds (list (core:make-rec (list (core:make-def b hi)))))])
   (check-equal! "Addr# def in a top rec"
                 (list (list 'top '(var (e "main" "Exprs" "hs") addr #t) '(string 0)))
-                (map ir->datum (ir:module-binds (lower-vcore v))))
+                (map ir->datum (ir:module-binds (lower-with-stubs v))))
   (check-equal! "Addr# def in a top rec: iface" (list (cons "hs" 'unlifted))
                 (iface-kinds v)))
 
@@ -3567,7 +3585,8 @@
        [v (with-binds (list f a p))])
   (check-equal! "zero-wide pap: iface" 'caf (cdr (assoc "p" (iface-kinds v))))
   (check-equal! "zero-wide pap: a thunk" 'thunk
-                (car (caddr (ir->datum (list-ref (ir:module-binds (lower-vcore v)) 2))))))
+                (car (caddr (ir->datum
+                             (list-ref (ir:module-binds (lower-with-stubs v)) 2))))))
 
 ;;; The IR lint and printer over the corpus
 
@@ -3600,7 +3619,7 @@
    (lambda (path)
      (let* ([v (read-ok path)]
             [m (guard (c [(message-condition? c) (condition-message c)])
-                 (lower-vcore v))])
+                 (lower-with-stubs v))])
        (unless (string? m)
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))
@@ -3642,3 +3661,96 @@
                 (list-tail (cdr ds) n))
   (check-equal! "module text: one line per form" (length ds)
                 (length (filter (lambda (c) (char=? c #\newline)) (string->list text)))))
+
+;;; Imported calls (S04.T06c, Note [Imported functions] in lower-env)
+
+;; xcall.vcore against the real iface of xcalllib.vcore (its stubs for
+;; the rest): calls and paps by atoms, and evaluated flags by kind.
+(define xlib-v (read-clean "tests/codegen/xcalllib.vcore"))
+(define xlib-iface (ir->iface (lower-with-stubs xlib-v) 0 0))
+(define xcall-v (read-clean "tests/codegen/xcall.vcore"))
+(define xcall-imports (stub-imports-with xcall-v (list xlib-iface)))
+(define xcall-m (lower-vcore xcall-v xcall-imports))
+(define xcall-tops (map ir->datum (ir:module-binds xcall-m)))
+
+(check-equal! "xlib: the kinds of its iface"
+              '(("add2" fun 2) ("adder" fun 1) ("cafV" caf) ("ioN" fun 2)
+                ("one" static_con (e "ghc-internal" "GHC.Internal.Types" "I#"))
+                ("pairSum" fun 3) ("st" fun 2) ("unitArg" fun 1))
+              (map (lambda (b)
+                     (cons (iface:binder-occ b)
+                           (let ([k (ir->datum (iface:binder-kind b))])
+                             (if (pair? k) k (list k)))))
+                   (iface:iface-binders xlib-iface)))
+(check-equal! "xcall: IR lint" '()
+              (map lint-problem->string
+                   (lint-ir (vcore->lint-env xcall-v xcall-imports) xcall-m)))
+(prints-back! "xcall" xcall-m)
+(idempotent! "xcall" xcall-m)
+
+(let* ([m "XCall"]
+       [check! (lambda (i occ rhs) (check-top! xcall-tops m i occ rhs))]
+       [lib (lambda (occ ev) (list 'var (list 'e "main" "XLib" occ) 'lifted ev))]
+       [x0 (ix "x" 0)])
+  (check! 0 "useAdd" (fun (list x0) (call (lib "add2" #t) (u x0) (lit 10))))
+  (check! 1 "papAdd"
+          (fun (list x0)
+               (let-in (lt "p" 1) (pap-ir (lib "add2" #t) (u x0)) (use (lt "p" 1)))))
+  (check! 2 "useAdder"
+          (fun (list x0 (ix "y" 1))
+               (eval-in (lt "r" 2) (call (lib "adder" #t) (u x0))
+                        (apply-ir (lt "r" 2) (u (ix "y" 1))))))
+  (check! 3 "useSt" (fun (list (ix "n" 0)) (call (lib "st" #t) 'void (u (ix "n" 0)))))
+  (check! 4 "usePair"
+          (fun (list (ix "a" 0) (ix "b" 1))
+               (call (lib "pairSum" #t) (u (ix "a" 0)) (u (ix "b" 1)) (lit 2))))
+  (check! 5 "papPair"
+          (fun (list (ix "a" 0) (ix "b" 1))
+               (let-in (lt "p" 2)
+                       (pap-ir (lib "pairSum" #t) (u (ix "a" 0)) (u (ix "b" 1)))
+                       (use (lt "p" 2)))))
+  (check! 6 "useUnit" (fun (list x0) (call (lib "unitArg" #t) 'void)))
+  ;; A static_con needs no force; a caf does.
+  (check! 8 "useOne"
+          (fun (list x0)
+               (eval-in (ix "n" 2) (use (lib "one" #t))
+                        (prim-ir "+#" (list (u (ix "n" 2)) (u x0)) 'no_effect))))
+  (check! 9 "mkS"
+          (fun (list x0) (let-in (lt "r" 1) (con-ir (top-e m "S") (u (lib "one" #t)))
+                                 (use (lt "r" 1)))))
+  (check! 11 "useCaf"
+          (fun (list x0)
+               (eval-in (lt "w" 1) (use (lib "cafV" #f))
+                        (eval-in (ix "n" 2) (use (lt "w" 1))
+                                 (prim-ir "+#" (list (u (ix "n" 2)) (u x0))
+                                          'no_effect)))))
+  ;; nospec @Int one is one.
+  (check-equal! "XCall: useNospec is useOne" (caddr (list-ref xcall-tops 8))
+                (caddr (list-ref xcall-tops 12)))
+  ;; A pap of an imported fun at the top is a caf (D216).
+  (check-equal! "XCall: papTop"
+                (list 'top (top m "papTop" #f)
+                      (thunk (let-in (lt "p" 0) (pap-ir (lib "add2" #t) (lit 5))
+                                     (use (lt "p" 0)))))
+                (list-ref xcall-tops 13)))
+
+;; useIO: two atoms, a call, though ioN's TYPE has one arrow then IO.
+(check! "XCall: useIO is a call of ioN on n and void"
+        (has-datum? (list-ref xcall-tops 7)
+                    (call (list 'var (list 'e "main" "XLib" "ioN") 'lifted #t)
+                          (u (ix "n" 0)) 'void)))
+
+;; Against all-caf stubs the same calls stay applies, of forced vars.
+(let ([tops (map ir->datum (ir:module-binds (lower-with-stubs xcall-v)))])
+  (check-equal! "XCall with caf stubs: useAdd is an apply"
+                (list 'top (top "XCall" "useAdd" #t)
+                      (fun (list (ix "x" 0))
+                           (eval-in (lt "h" 1)
+                                    (use (list 'var (list 'e "main" "XLib" "add2")
+                                               'lifted #f))
+                                    (apply-ir (lt "h" 1) (u (ix "x" 0)) (lit 10)))))
+                (car tops)))
+
+;; The Core-only iface of xcall is the IR one (D216: no imported
+;; relaxation, so papTop stays a caf).
+(ifaces-agree! "xcall" xcall-v xcall-m)

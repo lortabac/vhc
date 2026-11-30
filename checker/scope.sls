@@ -33,6 +33,10 @@
   (vhc runtime prims) and (vhc runtime exception) are trusted. prims
   uses Chez internals, exception uses define-condition-type (not in
   the subset). They are never checked. Runtime files import them.
+  The umbrella (vhc runtime) is trusted too: it only re-exports the
+  runtime for generated code. It has no signature table, so a checked
+  library that imports it gets "no type for NAME" at each use: never
+  unchecked code.
 
   A checked library can't re-export: each of its exports is defined
   there (the AST pass checks it). So all its names have the library
@@ -124,6 +128,7 @@
       [(eq? (car name) 'ychr) scope:k_trusted]
       [(equal? name '(vhc runtime prims)) scope:k_trusted]
       [(equal? name '(vhc runtime exception)) scope:k_trusted]
+      [(equal? name '(vhc runtime)) scope:k_trusted]
       [else scope:k_project]))
 
   ;; A new env. roots: the dirs to look for library sources in (main

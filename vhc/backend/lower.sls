@@ -10,6 +10,7 @@
           (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout
                 peel value-bndr? bndr-rep)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
+          (only (vhc backend imports) prim-module?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:)
@@ -114,6 +115,9 @@
     fewer a pap, more a call then an apply of the rest to its value
     (a call's value is in WHNF, D123). Every arg is bound before the
     call, the extra ones too.
+  - an imported fun N: the same, but by atoms, not Core args: m atoms
+    are a call when m = N, a pap when m < N, a call then an apply when
+    m > N (Note [Imported functions] in (vhc backend lower-env)).
   - anything else: apply. Its fn is in WHNF: lowering writes the eval.
     A head that is not a var is lowered and eval-bound (GHC's
     cpe_app). The head comes first, then the args' bindings.
@@ -123,8 +127,9 @@
   - a primop: Note [Primops]. Another GHC.Internal.Prim id or
     unsafeCoerce#: Note [Magic ids]. An fcall: Note [Foreign calls].
   - an unboxed worker: Note [Unboxed tuples].
-  Arities count Core args: a tuple arg is one arg of several atoms.
-  So an over-application splits by Core args, never inside a tuple.
+  Arities of own funs count Core args: a tuple arg is one arg of
+  several atoms. So an over-application of one splits by Core args,
+  never inside a tuple. An imported fun's splits by atoms.
   |#
 
   #| Note [Primops]
@@ -208,9 +213,13 @@
     an alias is as good, since the proof is a static value that
     terminates. Without the drop the own rec top unsafeEqualityProof
     of GHC.Internal.Unsafe.Coerce would loop.
-  - lazy, inline, noinline, nospec, oneShot and runRW# are plain ids of
-    GHC.Internal.Magic: applies. GHC's CorePrep drops some of them for
-    speed only.
+  - nospec @a x is x (GHC's Note [nospecId magic]: CorePrep inlines
+    it). It is wired in, with no binder in any module, so it must go.
+    It is an identity head, as coerce: more args apply x, none give
+    the identity fun. The cross-check skips its extid.
+  - lazy, inline, noinline, oneShot and runRW# are plain ids of
+    GHC.Internal.Magic, with binders: calls of imported funs. GHC's
+    CorePrep drops some of them for speed only.
   A GHC.Internal.Prim id with no pseudoop entry (leftSection,
   rightSection: GHC inlines them) is a bug.
   |#
@@ -378,7 +387,7 @@
 
   Each top, a rec's defs too, is built by its kind, found once in the
   env (top-kind in (vhc backend rep), Note [Top kinds] there). The
-  provisional iface has the same kinds:
+  .vbi (ir->iface) and the Core-only iface have the same kinds:
   - fun: a fun (known_calls #f, D192 (7); local funs: Note [Known calls]
     in (vhc backend join-points));
   - static_con: a con of atoms, its var evaluated;
@@ -458,7 +467,11 @@
     void. With no default the first alt becomes it (mkDefaultLitAlt).
   Differences from GHC:
   - The tag is a word literal (GHC: an Int# literal in a word slot).
-  - A dummy of a pointer slot is void (GHC: absentSumFieldError).
+  - A dummy of a pointer slot is void cast to the slot's rep: eval
+    c = (atom void) in …, c evaluated (GHC: absentSumFieldError).
+    So void in values is always a zero leaf, and codegen can drop
+    it by its rep, also in a fun body where no binder reps are
+    known (D214).
   - A cast is an eval of an atom, no cast primop: in Scheme every
     Int, Word and Addr width is an exact integer, so it is the
     identity. Casts at construction stay, so an atom's rep is its
@@ -494,15 +507,16 @@
 
   ;;; Modules
 
-  ;; The IR module of the vcore v. Raises on a construct M2 does not
-  ;; lower (Note [Unsupported in M2]).
-  (define (lower-vcore v)
-    (lower-module! (make-lower-env v) v (box 0)))
+  ;; The IR module of the vcore v, compiled against imports (the
+  ;; ifaces of (vhc backend imports): make-lower-env). Raises on a
+  ;; construct M2 does not lower (Note [Unsupported in M2]).
+  (define (lower-vcore v imports)
+    (lower-module! (make-lower-env v imports) v (box 0)))
 
   ;; The IR module of the vcore v, or the first construct M2 does not
   ;; lower (Note [Unsupported in M2]). Other raises go through.
-  (define (try-lower-vcore v)
-    (let ([env (make-lower-env v)]
+  (define (try-lower-vcore v imports)
+    (let ([env (make-lower-env v imports)]
           [at (box 0)])
       (guard (c [(unsupported-m2? c)
                  (lower:make-unsupported (unbox at) (condition-message c))])
@@ -851,8 +865,11 @@
                      (error 'lower-var-app "unboxed tuple applied" e))]
                 [(lower:known_fun k) (lower-known env target name full k args)]
                 [(lower:unknown)
-                 (lower-apply env (var-of env target) (callee-slots env name full n)
-                              args)])]))])))
+                 (let ([slots (callee-slots env name full n)]
+                       [k (imported-fun-arity env target)])
+                   (if (and k (> n 0))
+                       (lower-imported env target k slots args)
+                       (lower-apply env (var-of env target) slots args)))])]))])))
 
   ;; d, the field of an erased con or a unary dictionary, applied to
   ;; rest in slots (Note [Unary class magic]): d itself when rest is
@@ -884,7 +901,11 @@
                 [(lower:known_fun k) (lower-known env f f rest k rest)]
                 [(lower:alias _) (error 'lower-ucm-app "alias atom" d)]
                 [(lower:multi _) (error 'lower-ucm-app "unboxed tuple applied" d)]
-                [(lower:unknown) (lower-apply env v slots rest)]))]
+                [(lower:unknown)
+                 (let ([k (imported-fun-arity env f)])
+                   (if k
+                       (lower-imported env f k slots rest)
+                       (lower-apply env v slots rest)))]))]
            [else
             (let ([h (fresh! env "h" core:lifted #t)])
               (ir:make-eval h x (lower-args env rest slots
@@ -979,6 +1000,21 @@
     (let ([r (fresh! env "r" core:lifted #t)])
       (ir:make-eval r x (ir:make-apply r rest))))
 
+  ;; f, an imported fun of arity n, applied to args in slots. By the m
+  ;; atoms of the args: a call when m = n, a pap when m < n, else a
+  ;; call of the first n and an apply of the rest (Note [Imported
+  ;; functions] in (vhc backend lower-env)). Every arg is bound first.
+  (define (lower-imported env f n slots args)
+    (let ([v (var-of env f)])
+      (lower-args env args slots
+                  (lambda (as)
+                    (let ([m (length as)])
+                      (cond
+                        [(= m n) (ir:make-call v as)]
+                        [(< m n) (bind-result env (ir:make-pap v as))]
+                        [else (apply-result env (ir:make-call v (list-head as n))
+                                            (list-tail as n))]))))))
+
   ;; The pap of f to args, given to build.
   (define (lower-pap env f slots args build)
     (lower-args env args slots (lambda (as) (build (ir:make-pap f as)))))
@@ -1019,7 +1055,8 @@
        (let ([full (full-args e)])
          (unless (coerce-reps-agree? env name full)
            (unsupported-m2 "unsafeCoerce# across reps" e))
-         (lower-identity env name full unsafe-coerce-arity args build))]))
+         (lower-identity env name full unsafe-coerce-arity args build))]
+      [(lower:nospec) (lower-identity env name (full-args e) nospec-arity args build)]))
 
   ;; Is op seq, coerce? A test on occs, not a type: the pseudoops are
   ;; GHC's list (primop-table.sls), and the others are values
@@ -1027,8 +1064,9 @@
   (define (seq-op? op) (string=? (p:pseudoop-occ op) "seq"))
   (define (coerce-op? op) (string=? (p:pseudoop-occ op) "coerce"))
 
-  ;; unsafeCoerce# takes one value arg.
+  ;; unsafeCoerce# and nospec take one value arg.
   (define unsafe-coerce-arity 1)
+  (define nospec-arity 1)
 
   ;; Do the a and b of unsafeCoerce# (name) at the type args in full
   ;; have the same rep? Unknown is no.
@@ -1250,8 +1288,8 @@
       [(core:e _ _ occ) occ]
       [(core:l occ _) occ]))
 
-  ;; The arity of name when it is an identity head (coerce, and
-  ;; unsafeCoerce# at one rep: full has the app's type args), else
+  ;; The arity of name when it is an identity head (coerce, nospec,
+  ;; and unsafeCoerce# at one rep: full has the app's type args), else
   ;; none.
   (define (identity-arity env name full)
     (let ([h (lookup-prim-head env name)])
@@ -1260,7 +1298,8 @@
             [(lower:primop _) none]
             [(lower:pseudo op) (if (coerce-op? op) (some (p:pseudoop-arity op)) none)]
             [(lower:unsafe_coerce)
-             (if (coerce-reps-agree? env name full) (some unsafe-coerce-arity) none)])
+             (if (coerce-reps-agree? env name full) (some unsafe-coerce-arity) none)]
+            [(lower:nospec) (some nospec-arity)])
           none)))
 
   ;; The alt of case scrut of b { alts } when it is GHC's unsafe
@@ -1967,8 +2006,9 @@
   ;; (GHC's mkUbxSum). atoms: the field's atoms, of rep frep. The tag
   ;; (num word tag) comes first, then per slot the field leaf that
   ;; sum-layout puts there, cast to the slot's rep, or a dummy. A zero
-  ;; leaf has no slot. The casts wrap what k returns. The lists are a
-  ;; few slots long, so list-ref in the loop is fine.
+  ;; leaf has no slot. The casts and pointer dummies wrap what k
+  ;; returns. The lists are a few slots long, so list-ref in the loop
+  ;; is fine.
   (define (sum-atoms env tag rep frep atoms k)
     (let* ([reps (cdr (flat-reps rep))]
            [leaves (filter (lambda (p) (not (core:zero? (fst p))))
@@ -1982,7 +2022,7 @@
               (if j
                   (let ([p (list-ref leaves j)])
                     (cast-atom env "cast" (snd p) (fst p) (car reps) next))
-                  (next (dummy-atom (car reps)))))))))
+                  (dummy-atom env (car reps) next)))))))
 
   ;; The slots of the leaf reps reps, none zero (x says whose).
   (define (leaf-slots reps x)
@@ -2005,13 +2045,18 @@
         (let ([c (fresh! env occ to (not (core:lifted? to)))])
           (ir:make-eval c (ir:make-atom a) (k (ir:make-use c))))))
 
-  ;; The dummy of an unused slot of rep s: 0 of a word, word64, float
-  ;; or double slot, void for a pointer slot (GHC: absentSumFieldError).
-  (define (dummy-atom s)
-    (let ([zero (lambda () (ir:make-lit (core:make-num s 0)))])
+  ;; The dummy of an unused slot of rep s, given to k: 0 of a word,
+  ;; word64, float or double slot. For a pointer slot, void cast to s:
+  ;; eval c = (atom void) in k c, c evaluated (GHC:
+  ;; absentSumFieldError). So void in values is always a zero leaf.
+  (define (dummy-atom env s k)
+    (let ([zero (lambda () (k (ir:make-lit (core:make-num s 0))))]
+          [ptr (lambda ()
+                 (let ([c (fresh! env "dummy" s #t)])
+                   (ir:make-eval c (ir:make-atom ir:void) (k (ir:make-use c)))))])
       (match s
-        [(core:lifted) ir:void]
-        [(core:unlifted) ir:void]
+        [(core:lifted) (ptr)]
+        [(core:unlifted) (ptr)]
         [(core:word) (zero)]
         [(core:word64) (zero)]
         [(core:float) (zero)]
@@ -2160,7 +2205,8 @@
 
   ;; The Core param reps of a fun of TYPE ty with n IR params: the
   ;; reps of ty's first arrows, as many as their rep-widths sum to n
-  ;; (Note [Imported functions are unknown until S04] in lower-env).
+  ;; (own lets only: imported funs are called by atoms, Note [Imported
+  ;; functions] in lower-env).
   ;; none when a rep is unknown or the widths miss n.
   (define (core-param-reps env ty n)
     (let loop ([k 1])
@@ -2393,7 +2439,9 @@
                         (and (< n k) (args-fit? env args (arg-slots env reps args))))]
                      [else #f]))]
                 [(lower:unsafe_coerce)
-                 (and (= n 0) (coerce-reps-agree? env name full))]))]
+                 (and (= n 0) (coerce-reps-agree? env name full))]
+                ;; Bare, it is the identity fun.
+                [(lower:nospec) (= n 0)]))]
         [else
          (let ([f (alias-target env name)])
            (match (how-of env f)
@@ -2464,7 +2512,8 @@
                 (match h
                   [(lower:primop op) (primop-ok-for-spec? env op name full)]
                   [(lower:pseudo _) #f]
-                  [(lower:unsafe_coerce) #f]))]
+                  [(lower:unsafe_coerce) #f]
+                  [(lower:nospec) #f]))]
           [else #f]))))
 
   ;; ok-for-spec? of an app: a saturated unboxed worker whose args
@@ -2688,7 +2737,7 @@
           ;; lookup-con first: how-of raises on a worker name.
           [(lookup-con env name)
            => (lambda (cr) (if (erased-con? cr) (ucm-strip env (car args)) e))]
-          [(prim-module? name) e]
+          [(prim-name? name) e]
           [(unary-op? env (alias-target env name)) (ucm-strip env (car args))]
           [else e]))))
 
@@ -2700,7 +2749,7 @@
       [(unit-worker? env name) (some ir:void)]
       [(no-atom-name? env name) none]
       ;; The Prim ids that are atoms (Note [Magic ids]).
-      [(prim-module? name)
+      [(prim-name? name)
        (match name
          [(core:e _ _ occ)
           (some (if (string=? occ "nullAddr#") (ir:make-lit core:nulladdr) ir:void))]
@@ -2722,10 +2771,11 @@
               [(lower:usum _) #f]))]
       [else #f]))
 
-  ;; Is name in ghc-internal's GHC.Internal.Prim?
-  (define (prim-module? name)
+  ;; Is name in ghc-internal's GHC.Internal.Prim (prim-module? in (vhc
+  ;; backend imports))?
+  (define (prim-name? name)
     (match name
-      [(core:e u m _) (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim"))]
+      [(core:e u m _) (prim-module? u m)]
       [(core:l _ _) #f]))
 
   ;; The atom of the literal l. It must agree with atom-lit? in (vhc

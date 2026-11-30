@@ -137,9 +137,13 @@ reads its header for the exports, never its body, and types them from
 `checker/prims/vhc-runtime-prims.scm`. So runtime files can import it.
 `(vhc runtime exception)` (`vhc/runtime/exception.sls`) is trusted the
 same way, with `checker/prims/vhc-runtime-exception.scm`: it uses
-`define-condition-type`, which is not in the subset. Both are in the
-runtime list, and the checker drops them there, like `std.sls` in the
-typed one.
+`define-condition-type`, which is not in the subset. The umbrella
+`(vhc runtime)` (`vhc/runtime.sls`) is trusted too: it only
+re-exports the runtime for generated code, and a checked library
+can't re-export. It has no signature table: a checked library may
+import it, but each use of its names is "no type for NAME". All
+three are in the runtime list, and the checker drops them there, like
+`std.sls` in the typed one.
 
 ## CI and make targets
 
@@ -148,8 +152,9 @@ are explained in `docs/core.md`, the guide. The list below only names
 the targets and variables.
 
 - `make check`: the typed checker on `CHECK_TYPED`, then `--no-types`
-  on `vhc/runtime/` (`CHECK_RUNTIME`; the trusted `prims.sls` and
-  `exception.sls` are dropped). It must print nothing. `CHECK_FLAGS`
+  on `vhc/runtime/` and `vhc/runtime.sls` (`CHECK_RUNTIME`; the
+  trusted `prims.sls`, `exception.sls` and `runtime.sls` are
+  dropped). It must print nothing. `CHECK_FLAGS`
   goes to the typed run only.
 - `make plugin`: builds the Core exporter plugin (`plugin/`, a GHC
   plugin) with cabal, offline, into `build/plugin/`, and puts the

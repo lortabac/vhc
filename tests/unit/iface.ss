@@ -53,7 +53,8 @@
 (check-equal! "constructors and their fields"
               '((vhc-iface (version int))
                 (iface (unit string) (module string) (level int) (core_hash int)
-                       (binders (list iface:binder)) (tycons (list iface:tycon))
+                       (runtime int) (binders (list iface:binder))
+                       (tycons (list iface:tycon))
                        (refs (list iface:ref)))
                 (binder (occ string) (kind iface:kind) (rep core:rep) (exported bool))
                 (fun (arity int))
@@ -96,6 +97,16 @@
 (check! "fnv1a-64 1 MB" (< (fnv1a-64 (make-bytevector 1000000 255)) (expt 2 64)))
 
 (check-equal! "hash-hex pads" "00000000000000ff" (hash-hex 255))
+
+;; The runtime hash: names sorted, one per line.
+(check-equal! "runtime-fingerprint text"
+              (fnv1a-64 (string->utf8 "a\nb\nprim:+^\n"))
+              (runtime-fingerprint '(prim:+^ b a)))
+(check-equal! "runtime-fingerprint ignores the order"
+              (runtime-fingerprint '(x y z)) (runtime-fingerprint '(z x y)))
+(check! "runtime-fingerprint sees a new name"
+        (not (= (runtime-fingerprint '(x y)) (runtime-fingerprint '(x y z)))))
+(check-equal! "runtime-fingerprint of none" (fnv1a-64 #vu8()) (runtime-fingerprint '()))
 (check-equal! "hash-hex lower case" "cbf29ce484222325" (hash-hex #xcbf29ce484222325))
 
 ;;; con-uid
@@ -178,7 +189,7 @@
 
 (define m
   (iface:make-iface
-   "main" "M" 1 (fnv1a-64 (string->utf8 "(vhc-core 1)\n"))
+   "main" "M" 1 (fnv1a-64 (string->utf8 "(vhc-core 1)\n")) (runtime-fingerprint '(a b))
    (list (iface:make-binder "f" (iface:make-fun 2) core:lifted #t)
          (iface:make-binder "g" (iface:make-static_pap 1) core:lifted #f)
          (iface:make-binder "n" iface:caf core:lifted #f)
@@ -225,6 +236,7 @@
   (check-equal! "read module" "M" (iface:iface-module m2))
   (check-equal! "read level" 1 (iface:iface-level m2))
   (check-equal! "read core_hash" (iface:iface-core_hash m) (iface:iface-core_hash m2))
+  (check-equal! "read runtime" (runtime-fingerprint '(a b)) (iface:iface-runtime m2))
   (check-equal! "read binder occs" '("f" "g" "n" "nothing" "s")
                 (map iface:binder-occ bs))
   (check-equal! "read fun arity" 2 (iface:fun-arity (iface:binder-kind (car bs))))
@@ -305,8 +317,9 @@
 
 (check-equal! "print-iface"
               (string-append
-               "(vhc-iface 1)\n"
-               "(iface \"main\" \"M\" 1 #x" (hash-hex (iface:iface-core_hash m)) ")\n"
+               "(vhc-iface 2)\n"
+               "(iface \"main\" \"M\" 1 #x" (hash-hex (iface:iface-core_hash m))
+               " #x" (hash-hex (runtime-fingerprint '(a b))) ")\n"
                "(binder \"f\" (fun 2) lifted #t)\n"
                "(binder \"g\" (static_pap 1) lifted #f)\n"
                "(binder \"n\" caf lifted #f)\n"
@@ -331,19 +344,21 @@
 (let ([lines (map (lambda (l) (read (open-string-input-port l))) (split-lines m-text))])
   (check-equal! "print-iface lines read" 15 (length lines))
   (check-equal! "print-iface hash reads back" (iface:iface-core_hash m)
-                (list-ref (cadr lines) 4)))
+                (list-ref (cadr lines) 4))
+  (check-equal! "print-iface runtime reads back" (iface:iface-runtime m)
+                (list-ref (cadr lines) 5)))
 
 ;; A box and a string that needs escapes.
 (check-equal! "print-iface box and escapes"
               (string-append
-               "(vhc-iface 1)\n"
-               "(iface \"a\\\"b\" \"M\" 0 #x00000000000000ff)\n"
+               "(vhc-iface 2)\n"
+               "(iface \"a\\\"b\" \"M\" 0 #x00000000000000ff #x0000000000000010)\n"
                "(tycon \"I\" data ((dcon \"I#\" 1 ((cfield int #f)) box)))\n")
               (call-with-string-output-port
                (lambda (out)
                  (print-iface out
                               (iface:make-iface
-                               "a\"b" "M" 0 255 '()
+                               "a\"b" "M" 0 255 16 '()
                                (list (iface:make-tycon
                                       "I" iface:data
                                       (list (iface:make-dcon "I#" 1 (list int-field)
@@ -377,6 +392,17 @@
                                      " reads ~a: compile the module again")
                       old iface-version)
               (read-message old "main" "M"))
+
+(check-equal! "iface-version is 2" 2 iface-version)
+
+;; A version 1 file (no runtime field) is rejected.
+(define v1 (string-append work "/v1.vbi"))
+(write-fasls! v1 (list (iface:make-vhc-iface 1) m))
+(check-equal! "version 1 rejected"
+              (format (string-append "~a: backend interface version 1, this vhc-backend"
+                                     " reads 2: compile the module again")
+                      v1)
+              (read-message v1 "main" "M"))
 
 (define extra (string-append work "/extra.vbi"))
 (write-fasls! extra (list (iface:make-vhc-iface iface-version) m 42))

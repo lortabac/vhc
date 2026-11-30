@@ -1,8 +1,9 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
-          ex-co-count no-atom-var? erased-decl? rep=?
+  (export flat-reps rep-width strict-leaves? leaf-slot sum-slot-reps sum-layout box-rep?
+          box-con?
+          ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
           peel value-bndr? param-reps bndr-rep)
@@ -56,6 +57,12 @@
        (fold-right (lambda (r acc) (append (flat-reps r) acc)) '() reps)]
       [(core:sum reps) reps]
       [else (list rep)]))
+
+  ;; Are the leaves of a field of rep with strict mark strict? strict
+  ;; marks a whole field: a tuple or sum field's leaves are lazy. One
+  ;; rule for codegen and the IR lint.
+  (define (strict-leaves? strict rep)
+    (and strict (not (core:tuple? rep)) (not (core:sum? rep))))
 
   ;; How many parameters a value of rep is after flattening: its
   ;; flat-reps. A zero is one dummy.
@@ -235,10 +242,12 @@
   ;; prim for it instead: a worker (con?: name is the worker of a known
   ;; con; or an extid of kind worker), a primop, a GHC.Internal.Prim id
   ;; other than the ones that are atoms (realWorld#, void#, proxy#,
-  ;; nullAddr#), and unsafeCoerce#. kind: name's extid kind, or none.
+  ;; nullAddr#), unsafeCoerce# and nospec. kind: name's extid kind, or
+  ;; none.
   (define (no-atom-var? name con? kind)
     (or con?
         (and kind (or (core:worker? kind) (core:primop? kind)))
+        (nospec-name? name)
         (match name
           [(core:e u m occ)
            (and (string=? u "ghc-internal")
@@ -248,6 +257,16 @@
                     (and (string=? m "GHC.Internal.Unsafe.Coerce")
                          (string=? occ "unsafeCoerce#"))))]
           [(core:l _ _) #f])))
+
+  ;; Is name GHC.Internal.Magic.nospec? A wired-in id with no binder in
+  ;; any module: lowering takes it as the identity, as GHC's CorePrep
+  ;; (Note [Magic ids] in (vhc backend lower)).
+  (define (nospec-name? name)
+    (match name
+      [(core:e u m occ)
+       (and (string=? occ "nospec") (string=? m "GHC.Internal.Magic")
+            (string=? u "ghc-internal"))]
+      [(core:l _ _) #f]))
 
   ;; Is the literal l an IR atom? A string is a str atom (an index in
   ;; the module's strings), a bignat stays a lit. A label is not: it
@@ -301,8 +320,8 @@
      the params left. N = 0 (the params left are all of rep (tuple))
      is a caf: the pap would be saturated. Lowering: pap f atoms, var
      evaluated. GHC makes a CAF here. An arg may be a top of the group
-     too. Own funs only: the arity of an imported one is not known
-     until S04.T06, so p = M.g x is a caf.
+     too. Own funs only, by design (D216): the rule takes no
+     imported kinds, so p = M.g x is a caf.
   5. Anything else is a caf. Lowering: a thunk, var not evaluated.
      So are aliases ($fC = C:UC @T $cop, unsafeEqualityProof), x = x,
      CAFs of a rec, and a con with an arg that is no static atom.
@@ -311,7 +330,8 @@
   cycle is not one (below). A strict field may still be on a cycle:
   s1 = S 0# pz; pz = f3 s1 (S strict) is a static con and a pap.
   Codegen builds along strict fields first and patches only lazy
-  fields and pap args at load.
+  fields at load. A pap needs no patch: it reads its args when called
+  (D213 (8)).
   A static atom is a var that is an IR atom (not no-atom-var?: any own
   top, an imported id that is no worker or primop, …), a literal of
   atom-lit?, a coarg, or a cast of one. Not an app (a nested con, a
@@ -325,7 +345,8 @@
   fun, static_con, static_pap or unlifted (value-kind?). An own top
   whose kind is being found is on a strict cycle: not a value, so all
   of the cycle are cafs, whichever top is asked first. An imported
-  lifted var is not known until S04.T06.
+  lifted var is never a value here, by design (D216): with no
+  imported kinds, the Core-only iface gives the same kinds.
   The caller gives the facts (top-facts): the cons, the extids, and
   the kinds of its own tops, from its kind memo (memo-own-kind!).
   |#

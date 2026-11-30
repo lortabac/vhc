@@ -1,5 +1,5 @@
-;;; Unquotes of types other than datum, symbol, number, string, char
-;;; and bool.
+;;; Unquotes of types other than datum, symbol, number, string, char,
+;;; bool and bytevector.
 (library (tests checker fail type-unquote)
   (export a-list lists not-a-list tail-lists an-opt gen-ref caller)
   (import (chezscheme) (vhc std))

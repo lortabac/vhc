@@ -71,7 +71,8 @@
   #| Note [Foreign calls]
 
   (foreign-call NAME ARG-REPS RES-REP) is what codegen binds once per
-  ccall site, at module load. It gives a procedure that takes one arg
+  ccall signature of a module, at module load (Note [Prims] in (vhc
+  backend codegen)). It gives a procedure that takes one arg
   per rep. Nothing is looked up yet, so a module with an import that
   this process can't resolve (debugBelch, say) still loads (D116).
 
@@ -94,10 +95,9 @@
   the cache. Two threads that race on the first call write the
   hashtable at once, and hashtable-set! is not thread-safe. M12: lock.
 
-  The compiler is there in M2 (dev packaging, the REPL). Spec §9.1's
-  standalone packaging embeds only petite.boot. Before it exists,
-  either embed scheme.boot too, or let codegen emit a maker
-  (lambda () (foreign-procedure ...)) per site and drop the eval.
+  The compiler is there in M2 (dev packaging, the REPL), and spec
+  §9.1's standalone packaging embeds scheme.boot too (D202), so eval
+  works everywhere.
 
   M2 runs every call as unsafe (no __collect_safe). So a bytevector
   (unlifted) can go to C even if it is not pinned: no collection runs

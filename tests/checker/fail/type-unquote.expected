@@ -1,6 +1,6 @@
-tests/checker/fail/type-unquote.sls:7:25: error: this expression has type list(number), but unquote takes a datum, symbol, number, string, char or bool
-tests/checker/fail/type-unquote.sls:9:25: error: this expression has type list(list(symbol)), but unquote-splicing takes a list of datum, symbol, number, string, char or bool
+tests/checker/fail/type-unquote.sls:7:25: error: this expression has type list(number), but unquote takes a datum, symbol, number, string, char, bool or bytevector
+tests/checker/fail/type-unquote.sls:9:25: error: this expression has type list(list(symbol)), but unquote-splicing takes a list of datum, symbol, number, string, char, bool or bytevector
 tests/checker/fail/type-unquote.sls:11:30: error: this expression has type number, but list(α) was expected
-tests/checker/fail/type-unquote.sls:14:31: error: this expression has type list(list(number)), but unquote after a dot takes a datum, symbol, number, string, char or bool, or a list of one of them
-tests/checker/fail/type-unquote.sls:16:27: error: this expression has type opt(list(symbol)), but unquote takes a datum, symbol, number, string, char or bool
+tests/checker/fail/type-unquote.sls:14:31: error: this expression has type list(list(number)), but unquote after a dot takes a datum, symbol, number, string, char, bool or bytevector, or a list of one of them
+tests/checker/fail/type-unquote.sls:16:27: error: this expression has type opt(list(symbol)), but unquote takes a datum, symbol, number, string, char, bool or bytevector
 tests/checker/fail/type-unquote.sls:20:29: error: this expression has type symbol, but datum was expected

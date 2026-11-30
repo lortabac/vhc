@@ -3,11 +3,11 @@
 (library (vhc backend iface)
   (export
     ;; Files
-    iface-version write-iface! read-iface read-iface-file
+    iface-version write-iface! read-iface read-iface-file bad-iface-error?
     ;; Text, for people and tests
     print-iface
     ;; Uids and hashes
-    con-uid fnv1a-64 hash-hex)
+    con-uid fnv1a-64 hash-hex runtime-fingerprint)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -42,7 +42,8 @@
 
   ;; The version in the format record. Bump it on any change to
   ;; iface.chr, or to Core's name, rep or dep.
-  (define iface-version 1)
+  ;; 2: the runtime field (D216).
+  (define iface-version 2)
 
   ;; Writes x to path: the format record, then x. Goes through
   ;; path.tmp and a rename, so no half file is ever seen at path. On an
@@ -149,6 +150,12 @@
   new reader errors to this shape.
   |#
 
+  ;; Is c the error of a bad .vbi (Note [Bad interface errors]): a
+  ;; message with no irritants?
+  (define (bad-iface-error? c)
+    (and (message-condition? c)
+         (not (and (irritants-condition? c) (pair? (condition-irritants c))))))
+
   ;;; Uids and hashes
 
   #| Note [Record uids]
@@ -205,6 +212,17 @@
                                     #xffffffff)])
              (loop (+ i 1) hi2 (bitwise-and xp #xffffffff)))]))))
 
+  ;; The runtime hash of names, the symbols (vhc runtime) exports
+  ;; (Note [Runtime hash] in iface.chr): FNV-1a of the names, sorted,
+  ;; each followed by a newline. The order of names does not matter.
+  (define (runtime-fingerprint names)
+    (let ([strs (list-sort string<? (map symbol->string names))])
+      (fnv1a-64
+       (string->utf8
+        (call-with-string-output-port
+          (lambda (out)
+            (for-each (lambda (s) (put-string out s) (put-char out #\newline)) strs)))))))
+
   ;; h as 16 lower-case hex digits, zero-padded. h < 2^64.
   (define (hash-hex h)
     (let ([s (string-downcase (number->string h 16))])
@@ -217,8 +235,9 @@
   vhc-backend iface prints a .vbi as text, for people and tests. One
   s-expression per line, Chez can read each one:
 
-    (vhc-iface 1)
-    (iface "main" "M" 1 #xaf63dc4c8601ec8c)    ; unit module level core_hash
+    (vhc-iface 2)
+    (iface "main" "M" 1 #xaf63dc4c8601ec8c #x0123456789abcdef)
+                     ; unit module level core_hash runtime
     (binder "f" (fun 2) lifted #t)
     (tycon "T" data ((dcon "A" 1 () tag) (dcon "B" 2 ((cfield lifted #t)) (record "…"))))
     (ref (dep "ghc-internal" "GHC.Internal.Base") #t)
@@ -237,7 +256,7 @@
     (put-int! out iface-version)
     (put-string out ")\n")
     (match x
-      [(iface:iface unit module level core-hash binders tycons refs)
+      [(iface:iface unit module level core-hash runtime binders tycons refs)
        (put-string out "(iface ")
        (put-string-atom! out unit)
        (put-char out #\space)
@@ -246,6 +265,8 @@
        (put-int! out level)
        (put-string out " #x")
        (put-string out (hash-hex core-hash))
+       (put-string out " #x")
+       (put-string out (hash-hex runtime))
        (put-string out ")\n")
        (for-each (lambda (b) (print-binder out b) (newline out)) binders)
        (for-each (lambda (t) (print-tycon out t) (newline out)) tycons)

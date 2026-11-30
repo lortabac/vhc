@@ -41,9 +41,12 @@
 %   are cafs (Note [Top kinds] in (vhc backend rep)). A box
 %   constructor is fine: its value is evaluated.
 % - static_pap: a procedure with this many parameters left.
-% - unlifted: a top-level Addr# string (D192 (3)). Never forced.
-%   Its rep is addr: kind unlifted and rep addr say the same thing.
-%   The kind is the one consumers read.
+% - unlifted: a non-lifted top-level value, never forced: an Addr#
+%   string (D192 (3)), rep addr, or a value of the built-in
+%   GHC.Internal.Prim iface, rep addr (nullAddr#) or zero
+%   (realWorld#, void#, proxy#). The kind is the one consumers read;
+%   the rep says which. See Note [Built-in Prim interface] in (vhc
+%   backend imports).
 % exported: the module's export list names the binder (nsvar,
 % nsfield, own names only). The IR keeps the exports with their
 % namespaces for this rule (Note [Module] in ir.chr). It is not about
@@ -52,15 +55,17 @@
 % hide or rename a binder because exported is #f. The flag is for
 % M5's choice of unfoldings (D195).
 % There is no "unknown": a module with no interface is an error (D191
-% (7)). No known_calls: #f on every top-level function (D192 (7),
-% D53). No param reps: a call site flattens by its own Core types
-% (D89), and the cross-check (§14 item 25) compares the arity with the
-% extid's TYPE.
+% (7) 7, Note [Interface search] in (vhc backend imports)). No
+% known_calls: #f on every top-level function (D192 (7), D53). No
+% param reps: a call site flattens by its own Core types (D89), and
+% the cross-check compares the arity with the extid's TYPE (Note
+% [Cross-check] in (vhc backend cross-check), §14 item 25).
 %
 % Note [Representation facts]
 % One tycon per data, newtype and class declaration of the module, and
 % per prim declaration (GHC.Internal.Types' unboxed tuples, D165; the
-% built-in GHC.Internal.Prim iface): a prim has no constructors.
+% built-in GHC.Internal.Prim iface, whose tycons are the primtypes and
+% TYPE, CONSTRAINT, ~# and ~R#): a prim has no constructors.
 % family, abstract and axiom have no representation and are not here.
 % A dcon's fields are the worker's arguments: one cfield per Core
 % REPARG, with its rep and strict mark (D166). A rep may be a tuple or
@@ -92,11 +97,18 @@
 % reads it.
 %
 % Note [Static refs]
-% refs lists the other modules the object refers to (D99). static is
-% #t when static data of the object (a top-level con or pap, built at
-% load) refers to that module. This includes the module that defines
-% the constructor of a static con: its record type is needed to build
-% the value, and a placeholder can't help there.
+% refs lists the other modules the object refers to (D99).
+% ir->iface in (vhc backend ir-iface) finds them in the IR: every e
+% name of a use, of a call, apply or pap fn, and of a con or acon,
+% in every top (:Main.main too), minus the module itself and
+% GHC.Internal.Prim (D216). static is
+% #t when static data of the object reads a top of that module at
+% load: a field of a top-level con names it (D213). The module that
+% defines a con's type is not a static ref: the code quotes its record
+% type. A top-level pap is not one either: it reads its args only when
+% called. The names of cons (in con and acon) are refs that are not
+% static: the defining module must be loaded, so its tag table is
+% registered.
 % The loader orders modules by the static refs only: hs-boot edges are
 % recorded nowhere. A cycle of static refs is "cycle with static data"
 % in M2. A ref that is not static is resolved when the code runs: it
@@ -107,6 +119,15 @@
 % (D82: a module's own input is the hash of its exported Core). The
 % recompilation check of M6 uses it. The field is an int: a wider hash
 % fits later.
+%
+% Note [Runtime hash]
+% runtime is the 64-bit FNV-1a of the names (vhc runtime) exports,
+% sorted, one per line (runtime-fingerprint in (vhc backend iface)).
+% Codegen picks a stub for each primop or primcall the runtime lacks,
+% at compile time (D215). So an object is only good with a runtime
+% that exports the same names. S05's loader compares this field with
+% the running runtime's (D216). (vhc runtime version) is not used:
+% nobody bumps it.
 :- module(iface, [
     type(format/0), type(iface/0), type(binder/0), type(kind/0),
     type(tycon/0), type(dkind/0), type(dcon/0), type(cfield/0),
@@ -121,10 +142,12 @@
 :- chr_type format ---> 'vhc-iface'(version :: int).
 
 % IFACE: the body. level is the Core header's optimization level.
+% core_hash: Note [Core hash]. runtime: Note [Runtime hash].
 % refs: sorted by (unit, module), GHC.Internal.Prim never among them
 % (D99; lowering leaves no reference to it). Note [Static refs].
 :- chr_type iface ---> iface(unit :: string, module :: string, level :: int,
-                             core_hash :: int, binders :: list(binder),
+                             core_hash :: int, runtime :: int,
+                             binders :: list(binder),
                              tycons :: list(tycon), refs :: list(ref)).
 
 %%% Binders

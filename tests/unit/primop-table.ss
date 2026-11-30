@@ -162,6 +162,15 @@
                                      (p:primop-args op)))
                            all-primops)))
 
+;; codegen's Note [Prims]: a primop arg is a mono rep or one levpoly
+;; value, so dropping the mono zeros is the whole arg rule.
+(check-equal! "no reppoly or utup arg" '()
+              (map p:primop-occ
+                   (filter (lambda (op)
+                             (exists (lambda (a) (or (p:reppoly? a) (p:utup? a)))
+                                     (p:primop-args op)))
+                           all-primops)))
+
 ;;; Known entries
 
 (check-equal! "+#" '(((int int) int "NoEffect") (#f #t #f))

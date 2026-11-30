@@ -16,3 +16,4 @@ gen-call : datum datum → datum
 rest-lambda : symbol → datum
 to-datum : symbol → datum
 empty : datum
+quote-bytes : number → datum

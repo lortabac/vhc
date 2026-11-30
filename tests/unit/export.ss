@@ -270,11 +270,6 @@
 
 ;;; D89: Decls and Decls0
 
-;; Whether str ends with suffix.
-(define (ends-with? str suffix)
-  (let ([n (string-length str)] [m (string-length suffix)])
-    (and (>= n m) (string=? (substring str (- n m) n) suffix))))
-
 ;; The text without the extdecl lines: base's declarations have
 ;; unpacked fields of their own.
 (define (own-text text)

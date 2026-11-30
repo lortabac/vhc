@@ -1,0 +1,145 @@
+;;; (vhc runtime): the one library generated code imports (spec §9.1).
+;;; It re-exports the runtime libraries that generated code uses. R6RS
+;;; has no "export all", so the list is written out:
+;;; tests/unit/rt-umbrella.ss checks it is exactly the union of their
+;;; exports. A new export there must be added here too.
+;;;
+;;; Not here: (vhc runtime prims) (Chez internals, for the runtime
+;;; only) and (vhc runtime version).
+;;;
+;;; The checker treats it as trusted, like prims and exception: it is
+;;; never checked (re-exports are not in the subset, D132). It has no
+;;; signature table, so its names have no type in checked code
+;;; (docs/checker.md). The runtime libraries must not import it: that
+;;; would be a cycle.
+(library (vhc runtime)
+  (export
+    ;; (vhc runtime exception)
+    haskell-exception-payload haskell-exception? make-haskell-exception raise-div-zero
+    raise-haskell-exception raise-overflow raise-underflow
+    ;; (vhc runtime thunk)
+    blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
+    make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
+    thunk-code thunk-code-set! thunk-s1 thunk-s1-set! thunk-state thunk1? thunk2-s2
+    thunk2-s2-set! thunk2? thunk3-s2 thunk3-s2-set! thunk3-s3 thunk3-s3-set! thunk3?
+    thunk4-s2 thunk4-s2-set! thunk4-s3 thunk4-s3-set! thunk4-s4 thunk4-s4-set! thunk4?
+    thunk5-s2 thunk5-s2-set! thunk5-s3 thunk5-s3-set! thunk5-s4 thunk5-s4-set! thunk5-s5
+    thunk5-s5-set! thunk5? thunk6-s2 thunk6-s2-set! thunk6-s3 thunk6-s3-set! thunk6-s4
+    thunk6-s4-set! thunk6-s5 thunk6-s5-set! thunk6-s6 thunk6-s6-set! thunk6? thunk7-s2
+    thunk7-s2-set! thunk7-s3 thunk7-s3-set! thunk7-s4 thunk7-s4-set! thunk7-s5
+    thunk7-s5-set! thunk7-s6 thunk7-s6-set! thunk7-s7 thunk7-s7-set! thunk7? thunk8-s2
+    thunk8-s2-set! thunk8-s3 thunk8-s3-set! thunk8-s4 thunk8-s4-set! thunk8-s5
+    thunk8-s5-set! thunk8-s6 thunk8-s6-set! thunk8-s7 thunk8-s7-set! thunk8-s8
+    thunk8-s8-set! thunk8? thunk? thunkv-fvs thunkv-fvs-set! thunkv? update-list-head
+    whnf window-open?
+    ;; (vhc runtime apply)
+    apply-fn apply1 apply2 apply3 apply4
+    ;; (vhc runtime data)
+    data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
+    ;; (vhc runtime ffi)
+    foreign-call foreign-procedure-for make-string-literal rts:stg_absentErrorzh
+    rts:stg_paniczh string-literal-address
+    ;; (vhc runtime primops-int)
+    prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
+    prim:and64^ prim:andI^ prim:and^ prim:chr^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
+    prim:eqWord^ prim:geChar^ prim:geInt64^ prim:geWord64^ prim:geWord^ prim:gtChar^
+    prim:gtInt64^ prim:gtWord64^ prim:gtWord^ prim:int2Word^ prim:int64ToInt^
+    prim:int64ToWord64^ prim:intToInt64^ prim:leChar^ prim:leInt64^ prim:leWord64^
+    prim:leWord^ prim:ltChar^ prim:ltInt64^ prim:ltWord64^ prim:ltWord^ prim:minusWord^
+    prim:narrow16Int^ prim:narrow16Word^ prim:narrow32Int^ prim:narrow32Word^
+    prim:narrow8Int^ prim:narrow8Word^ prim:neChar^ prim:neInt64^ prim:neWord64^
+    prim:neWord^ prim:negateInt64^ prim:negateInt^ prim:not64^ prim:notI^ prim:not^
+    prim:or64^ prim:orI^ prim:or^ prim:ord^ prim:plusInt64^ prim:plusWord64^
+    prim:plusWord^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^
+    prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^
+    prim:remWord^ prim:subInt64^ prim:subWord64^ prim:timesInt64^ prim:timesWord64^
+    prim:timesWord^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^
+    prim:uncheckedIShiftRA64^ prim:uncheckedIShiftRA^ prim:uncheckedIShiftRL64^
+    prim:uncheckedIShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftL^
+    prim:uncheckedShiftRL64^ prim:uncheckedShiftRL^ prim:word2Int^ prim:word64ToInt64^
+    prim:word64ToWord^ prim:wordToWord64^ prim:xor64^ prim:xorI^ prim:xor^
+    ;; (vhc runtime primops-narrow)
+    prim:andWord16^ prim:andWord32^ prim:andWord8^ prim:eqInt16^ prim:eqInt32^
+    prim:eqInt8^ prim:eqWord16^ prim:eqWord32^ prim:eqWord8^ prim:geInt16^ prim:geInt32^
+    prim:geInt8^ prim:geWord16^ prim:geWord32^ prim:geWord8^ prim:gtInt16^ prim:gtInt32^
+    prim:gtInt8^ prim:gtWord16^ prim:gtWord32^ prim:gtWord8^ prim:int16ToInt^
+    prim:int16ToWord16^ prim:int32ToInt^ prim:int32ToWord32^ prim:int8ToInt^
+    prim:int8ToWord8^ prim:intToInt16^ prim:intToInt32^ prim:intToInt8^ prim:leInt16^
+    prim:leInt32^ prim:leInt8^ prim:leWord16^ prim:leWord32^ prim:leWord8^ prim:ltInt16^
+    prim:ltInt32^ prim:ltInt8^ prim:ltWord16^ prim:ltWord32^ prim:ltWord8^ prim:neInt16^
+    prim:neInt32^ prim:neInt8^ prim:neWord16^ prim:neWord32^ prim:neWord8^
+    prim:negateInt16^ prim:negateInt32^ prim:negateInt8^ prim:notWord16^ prim:notWord32^
+    prim:notWord8^ prim:orWord16^ prim:orWord32^ prim:orWord8^ prim:plusInt16^
+    prim:plusInt32^ prim:plusInt8^ prim:plusWord16^ prim:plusWord32^ prim:plusWord8^
+    prim:quotInt16^ prim:quotInt32^ prim:quotInt8^ prim:quotRemInt16^ prim:quotRemInt32^
+    prim:quotRemInt8^ prim:quotRemWord16^ prim:quotRemWord32^ prim:quotRemWord8^
+    prim:quotWord16^ prim:quotWord32^ prim:quotWord8^ prim:remInt16^ prim:remInt32^
+    prim:remInt8^ prim:remWord16^ prim:remWord32^ prim:remWord8^ prim:subInt16^
+    prim:subInt32^ prim:subInt8^ prim:subWord16^ prim:subWord32^ prim:subWord8^
+    prim:timesInt16^ prim:timesInt32^ prim:timesInt8^ prim:timesWord16^
+    prim:timesWord32^ prim:timesWord8^ prim:uncheckedShiftLInt16^
+    prim:uncheckedShiftLInt32^ prim:uncheckedShiftLInt8^ prim:uncheckedShiftLWord16^
+    prim:uncheckedShiftLWord32^ prim:uncheckedShiftLWord8^ prim:uncheckedShiftRAInt16^
+    prim:uncheckedShiftRAInt32^ prim:uncheckedShiftRAInt8^ prim:uncheckedShiftRLInt16^
+    prim:uncheckedShiftRLInt32^ prim:uncheckedShiftRLInt8^ prim:uncheckedShiftRLWord16^
+    prim:uncheckedShiftRLWord32^ prim:uncheckedShiftRLWord8^ prim:word16ToInt16^
+    prim:word16ToWord^ prim:word32ToInt32^ prim:word32ToWord^ prim:word8ToInt8^
+    prim:word8ToWord^ prim:wordToWord16^ prim:wordToWord32^ prim:wordToWord8^
+    prim:xorWord16^ prim:xorWord32^ prim:xorWord8^
+    ;; (vhc runtime primops-float)
+    prim:*^^ prim:+^^ prim:-^^ prim:/=^^ prim:/^^ prim:<=^^ prim:<^^ prim:==^^ prim:>=^^
+    prim:>^^ prim:divideFloat^ prim:double2Float^ prim:double2Int^ prim:eqFloat^
+    prim:fabsDouble^ prim:fabsFloat^ prim:float2Double^ prim:float2Int^ prim:geFloat^
+    prim:gtFloat^ prim:int2Double^ prim:int2Float^ prim:leFloat^ prim:ltFloat^
+    prim:minusFloat^ prim:neFloat^ prim:negateDouble^ prim:negateFloat^ prim:plusFloat^
+    prim:sqrtDouble^ prim:sqrtFloat^ prim:timesFloat^ prim:word2Double^ prim:word2Float^
+    ;; (vhc runtime primops-addr)
+    prim:addr2Int^ prim:eqAddr^ prim:geAddr^ prim:gtAddr^ prim:indexAddrOffAddr^
+    prim:indexCharOffAddr^ prim:indexDoubleOffAddr^ prim:indexFloatOffAddr^
+    prim:indexInt16OffAddr^ prim:indexInt32OffAddr^ prim:indexInt64OffAddr^
+    prim:indexInt8OffAddr^ prim:indexIntOffAddr^ prim:indexWideCharOffAddr^
+    prim:indexWord16OffAddr^ prim:indexWord32OffAddr^ prim:indexWord64OffAddr^
+    prim:indexWord8OffAddr^ prim:indexWordOffAddr^ prim:int2Addr^ prim:leAddr^
+    prim:ltAddr^ prim:minusAddr^ prim:neAddr^ prim:plusAddr^ prim:readAddrOffAddr^
+    prim:readCharOffAddr^ prim:readDoubleOffAddr^ prim:readFloatOffAddr^
+    prim:readInt16OffAddr^ prim:readInt32OffAddr^ prim:readInt64OffAddr^
+    prim:readInt8OffAddr^ prim:readIntOffAddr^ prim:readWideCharOffAddr^
+    prim:readWord16OffAddr^ prim:readWord32OffAddr^ prim:readWord64OffAddr^
+    prim:readWord8OffAddr^ prim:readWordOffAddr^ prim:remAddr^ prim:writeAddrOffAddr^
+    prim:writeCharOffAddr^ prim:writeDoubleOffAddr^ prim:writeFloatOffAddr^
+    prim:writeInt16OffAddr^ prim:writeInt32OffAddr^ prim:writeInt64OffAddr^
+    prim:writeInt8OffAddr^ prim:writeIntOffAddr^ prim:writeWideCharOffAddr^
+    prim:writeWord16OffAddr^ prim:writeWord32OffAddr^ prim:writeWord64OffAddr^
+    prim:writeWord8OffAddr^ prim:writeWordOffAddr^
+    ;; (vhc runtime primops-bytearray)
+    prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
+    prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
+    prim:indexInt16Array^ prim:indexInt32Array^ prim:indexInt64Array^
+    prim:indexInt8Array^ prim:indexIntArray^ prim:indexWideCharArray^
+    prim:indexWord16Array^ prim:indexWord32Array^ prim:indexWord64Array^
+    prim:indexWord8Array^ prim:indexWordArray^ prim:mutableByteArrayContents^
+    prim:newByteArray^ prim:newPinnedByteArray^ prim:readAddrArray^ prim:readCharArray^
+    prim:readDoubleArray^ prim:readFloatArray^ prim:readInt16Array^ prim:readInt32Array^
+    prim:readInt64Array^ prim:readInt8Array^ prim:readIntArray^ prim:readWideCharArray^
+    prim:readWord16Array^ prim:readWord32Array^ prim:readWord64Array^
+    prim:readWord8Array^ prim:readWordArray^ prim:sizeofByteArray^
+    prim:sizeofMutableByteArray^ prim:unsafeFreezeByteArray^ prim:unsafeThawByteArray^
+    prim:writeAddrArray^ prim:writeCharArray^ prim:writeDoubleArray^
+    prim:writeFloatArray^ prim:writeInt16Array^ prim:writeInt32Array^
+    prim:writeInt64Array^ prim:writeInt8Array^ prim:writeIntArray^
+    prim:writeWideCharArray^ prim:writeWord16Array^ prim:writeWord32Array^
+    prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
+    ;; (vhc runtime primops-misc)
+    prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
+    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^)
+  (import (vhc runtime exception)
+          (vhc runtime thunk)
+          (vhc runtime apply)
+          (vhc runtime data)
+          (vhc runtime ffi)
+          (vhc runtime primops-int)
+          (vhc runtime primops-narrow)
+          (vhc runtime primops-float)
+          (vhc runtime primops-addr)
+          (vhc runtime primops-bytearray)
+          (vhc runtime primops-misc)))

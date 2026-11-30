@@ -5,7 +5,7 @@
 (library (vhc backend lower-env)
   (export
     ;; The env
-    make-lower-env
+    make-lower-env make-type-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
     lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
@@ -16,10 +16,12 @@
     ;; Locals of the current entry
     begin-entry! bind-local! bind-id! bind-local-fun! unbind-local! var-of how-of
     param-reps-of fresh! bind-tyvars! unbind-tyvars!
+    ;; Imported funs (Note [Imported functions])
+    imported-fun-arity
     ;; The lazy-floats mode (Note [Recursive lets] in (vhc backend lower))
     lazy-floats? rec-value? lazy-floats-on! lazy-floats-off! restore-lazy-floats!
     ;; Reps from Core types
-    type-of inst-reps type-rep
+    type-of inst-reps type-rep arity-mismatch?
     ;; Core helpers
     bndr-name max-bndr-serial
     ;; Constructors and own tops
@@ -30,34 +32,48 @@
           (vhc std)
           (vhc match)
           (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) box-con? ex-co-count no-atom-var? erased-decl? flat-reps
+          (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
+                erased-decl? flat-reps rep-width
                 sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
                 memo-own-kind! param-reps)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
+          (only (vhc backend imports) imports-fun-arity
+                imports-evaluated?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
           (prefix (ychr ground-types lower) lower:))
 
-  #| Note [Imported functions are unknown until S04]
+  #| Note [Imported functions]
 
-  Lowering knows the arity of its own top-level lambdas, not of
-  imported ones: that needs the .vbi of the other module (its fun N
-  binders), and S04.T06 reads them. Until then an imported id is
-  unknown: a call of it is an apply, and its var is not evaluated
-  when lifted. So dumps look pessimistic for now.
+  The kind of an imported value comes from its module's .vbi (the
+  imports, (vhc backend imports)). Its binder kind is GHC's
+  LambdaFormInfo (iface.chr Note [Binder kinds]).
 
-  imported-arity is the hook: S04.T06 fills it, and how-of and var-of
-  then answer known_fun and evaluated for those names. It must give
-  their param reps too: param-reps-of raises on them until then. An
-  imported CAF stays unknown and not evaluated.
+  - how-of says unknown for every imported name. known_fun counts
+    Core params, and fun N counts params after flattening: a tuple
+    param is one per leaf, a zero one (State#, (# #)) one. The TYPE
+    can't turn N into Core params: it stops at a newtype (f :: Int ->
+    IO () is fun 2). So imported calls are decided on atoms, as GHC
+    does after unarise.
+  - imported-fun-arity gives N for an extid of kind fun N. lower-var-app
+    lowers the args to atoms (slots from the TYPE, as for an apply),
+    then m atoms make a call when m = N, a pap when m < N, a call of
+    the first N then an apply of the rest when m > N (lower-imported
+    in (vhc backend lower)). This works because flattening is
+    associative: the atoms of a call line up with the flat params of
+    the definition. A zero arg passes void (D53: tops keep every
+    param).
+  - var-of: an extid's var is evaluated when it is not lifted, or its
+    kind is a value: fun, static_con, static_pap, unlifted
+    (imports-evaluated? in (vhc backend imports)). A caf is not, and
+    neither is a name with no binder.
+  - param-reps-of is never asked for an imported name.
+  - A static_pap is left as an apply of an evaluated var.
 
-  known_fun counts Core params, one rep each (a tuple param is one),
-  as own tops and local lambdas do. The iface's fun N counts flattened
-  params (rep-width). So the hook turns N into Core params: walk the
-  TYPE's arrows, summing the rep-width of each, until the sum is N.
-  core-param-reps in (vhc backend lower) does this walk for let-bound
-  eta funs.
+  The IR lint and codegen read the same kinds. top-kind does not
+  (D216): an imported pap head or lifted var in a strict field still
+  makes a caf, so the Core-only iface gives the same kinds.
   |#
 
   #| Note [Reps from types]
@@ -116,8 +132,8 @@
 
   ;; One per module. cons: the constructors by worker symbol (conref).
   ;; exts: the extids by symbol (extinfo). tops: the own top-level
-  ;; binders by symbol (topinfo). imported-arity: see Note [Imported
-  ;; functions are unknown until S04]. scope: the l binders in scope,
+  ;; binders by symbol (topinfo). imports: the ifaces the module is
+  ;; compiled against (Note [Imported functions]). scope: the l binders in scope,
   ;; a vector by serial of opt(local). serial: the next fresh serial
   ;; (Note [Fresh names]).
   ;; tycons: the tycon decls by symbol (tycon). tyvars: the type lam
@@ -131,7 +147,7 @@
   ;; group's value defs, else none (Note [Recursive lets] in (vhc backend
   ;; lower)).
   (define-record-type env
-    (fields unit module cons exts tops imported-arity tycons
+    (fields unit module cons exts tops imports tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
             decls wrappers strings (mutable string-list) (mutable lazy))
     (sealed #t))
@@ -164,22 +180,36 @@
     (fields var how param-reps type)
     (sealed #t))
 
-  ;; The env of the module v.
-  (define (make-lower-env v)
+  ;; The env of the module v. imports: the ifaces v is compiled
+  ;; against ((vhc backend imports)): the kinds of imported names come
+  ;; from there (Note [Imported functions]).
+  (define (make-lower-env v imports)
+    (let ([env (new-env v imports)])
+      (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
+      (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
+      (add-tops! env (cf:vcore-binds v))
+      (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
+      env))
+
+  ;; An env with only the decls and extdecls of v: enough to read reps
+  ;; off types (type-rep, arity-mismatch?). The cross-check uses it,
+  ;; with the imports it already has: no kind is asked, so any will
+  ;; do, and the built-in Prim iface is not built again.
+  (define (make-type-env v imports)
+    (new-env v imports))
+
+  ;; An env with the decls and extdecls of v, and imports.
+  (define (new-env v imports)
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
-                          (make-eq-hashtable) (make-eq-hashtable) (make-vector 0 none) 0
+                          imports (make-eq-hashtable) (make-vector 0 none) 0
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable)
                           (map core:fwrapper-label (cf:vcore-fwrappers v))
                           (make-hashtable equal-hash equal?) '() none)])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
-      (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
-      (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
-      (add-tops! env (cf:vcore-binds v))
-      (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
       env))
 
   ;;; Constructors and tycons
@@ -292,7 +322,8 @@
   ;; - another id of ghc-internal's GHC.Internal.Prim: its pseudoop
   ;;   entry. One with none is a bug (leftSection, rightSection: GHC
   ;;   inlines them);
-  ;; - unsafeCoerce#.
+  ;; - unsafeCoerce#, and GHC.Internal.Magic.nospec (Note [Magic ids]
+  ;;   in (vhc backend lower)).
   (define (lookup-prim-head env name)
     (let ([x (lookup-ext env name)])
       (match name
@@ -304,6 +335,7 @@
                   (some (lower:make-primop op))
                   (unsupported-m2 (string-append "vector primop " occ) name)))]
            [(not (string=? u "ghc-internal")) none]
+           [(nospec-name? name) (some lower:nospec)]
            [(string=? m "GHC.Internal.Prim")
             (let ([op (lookup-pseudoop occ)])
               (if op
@@ -793,7 +825,9 @@
              (let ([x (lookup-ext env name)])
                (cond
                  [(not x) (error 'var-of "unknown external name" name)]
-                 [(hashtable-contains? (env-imported-arity env) (top-symbol name))
+                 ;; Note [Imported functions].
+                 [(imports-evaluated? (env-imports env) name
+                                       (ir:var-rep (extinfo-var x)))
                   (ir:var-with-evaluated (extinfo-var x) #t)]
                  [else (extinfo-var x)]))))]))
 
@@ -803,13 +837,23 @@
       [(core:l _ _) (local-how (local-of env name))]
       [(core:e _ _ _)
        (let ([t (lookup-top env name)])
-         (if t
-             (topinfo-how t)
-             (let ([n (hashtable-lookup (env-imported-arity env) (top-symbol name))])
-               (cond
-                 [n (lower:make-known_fun n)]
-                 [(lookup-ext env name) lower:unknown]
-                 [else (error 'how-of "unknown external name" name)]))))]))
+         (cond
+           [t (topinfo-how t)]
+           ;; An imported fun too: Note [Imported functions].
+           [(lookup-ext env name) lower:unknown]
+           [else (error 'how-of "unknown external name" name)]))]))
+
+  ;; N when name is an extid of kind vanilla or classop that its iface
+  ;; gives as fun N, else none (Note [Imported functions]).
+  (define (imported-fun-arity env name)
+    (let ([x (lookup-ext env name)])
+      (if x
+          (match (extinfo-kind x)
+            [(core:vanilla) (imports-fun-arity (env-imports env) name)]
+            [(core:classop) (imports-fun-arity (env-imports env) name)]
+            [(core:worker) none]
+            [(core:primop) none])
+          none)))
 
   ;; The TYPE of the value name, when known.
   (define (type-of env name)
@@ -890,6 +934,58 @@
          (if (= n 0)
              (list (type-rep env scope ty))
              (make-list (+ n 1) none))])))
+
+  ;; Is it certain that a function of TYPE ty can't have n params
+  ;; after flattening? Walks the arrows, summing the rep-width of each
+  ;; param (a coercion forall is one zero param). Certain when the sum
+  ;; jumps over n (a tuple param across it), or when the walk ends at
+  ;; a data or prim tycon (not FUN) below n. Else it fits or is not
+  ;; known: a newtype result (IO a hides arrows), a type var, a family,
+  ;; a param of unknown rep (Note [Arity from TYPE] in (vhc backend
+  ;; cross-check)).
+  (define (arity-mismatch? env ty n)
+    (let loop ([ty ty] [scope '()] [sum 0])
+      (if (>= sum n)
+          (> sum n)
+          (match ty
+            [(core:forall b _ body)
+             (match b
+               [(core:tybndr _ _) (loop body (cons (make-tv-entry b none '()) scope) sum)]
+               [(core:cobndr _ _) (loop body scope (+ sum 1))]
+               [(core:id name _ _ _) (error 'arity-mismatch? "id in a forall" name)])]
+            [(core:arrow _ _ arg res)
+             (let ([r (type-rep env scope arg)])
+               (if r (loop res scope (+ sum (rep-width r))) #f))]
+            [(core:tv name)
+             (let ([i (tv-inst scope name)])
+               (if i (loop (fst i) (snd i) sum) #f))]
+            [(core:tcon name _) (no-fun-tycon? env name)]
+            ;; The rest is not known: a type app of a var, a cast.
+            [(core:tapp _ _) #f]
+            [(core:tprom _ _) #f]
+            [(core:tnum _) #f]
+            [(core:tstr _) #f]
+            [(core:tchar _) #f]
+            [(core:tcast _ _) #f]
+            [(core:tco _) #f]))))
+
+  ;; Is the tycon name a data or prim type, so never a function? FUN
+  ;; is a function.
+  (define (no-fun-tycon? env name)
+    (let ([d (tycon-decl env name)])
+      (if d
+          (match d
+            [(core:data _ _ _ _) #t]
+            [(core:prim pname _ _)
+             (match pname
+               [(core:e _ _ occ) (not (string=? occ "FUN"))]
+               [(core:l _ _) #f])]
+            [(core:newtype _ _ _ _ _) #f]
+            [(core:class _ _ _ _ _ _) #f]
+            [(core:family _ _ _) #f]
+            [(core:abstract _ _ _) #f]
+            [(core:axiom _ _ _ _) #f])
+          #f)))
 
   ;; args without their first value arg (and the type args before it).
   (define (drop-arg args)
@@ -1138,8 +1234,7 @@
       [(core:l _ _) #f]))
 
   ;; The reps of the value params of name, a known_fun: an own top or
-  ;; a local lambda. An imported one raises: Note [Imported functions
-  ;; are unknown until S04].
+  ;; a local lambda. Never an imported one: Note [Imported functions].
   (define (param-reps-of env name)
     (match name
       [(core:l _ _) (local-param-reps (local-of env name))]
@@ -1147,7 +1242,7 @@
        (let ([t (lookup-top env name)])
          (if t
              (topinfo-param-reps t)
-             (error 'param-reps-of "imported fun: S04.T06 gives its param reps" name)))]))
+             (error 'param-reps-of "not a known fun" name)))]))
 
   ;; A new var occ%N of rep, N the next fresh serial (Note [Fresh
   ;; names]).

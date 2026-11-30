@@ -1,12 +1,17 @@
-;;; The backend interface of a module, from its Core (spec §9.2,
-;;; D195). vhc-backend compile writes it until lowering exists: see
-;;; Note [Provisional interface].
+;;; The backend interface of a module, from its Core alone (spec
+;;; §9.2, D195, D216). compile writes the .vbi from the IR (vhc
+;;; backend ir-iface); this one is kept: see Note [Core-only
+;;; interface].
 (library (vhc backend core-iface)
   (export
     ;; The iface of a module
     vcore->iface
-    ;; Its part, for tests. S04.T06 builds the final iface from it.
-    decl->tycon)
+    ;; Its parts, for tests and other libraries
+    decl->tycon decl-name e-occ
+    ;; Shared with (vhc backend ir-iface)
+    exported-occs decls->tycons sort-binders
+    ;; The tycons of decls, for codegen (S04.T03)
+    named-tycons extdecl-tycons)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -17,22 +22,30 @@
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:))
 
-  #| Note [Provisional interface]
+  #| Note [Core-only interface]
 
-  vcore->iface builds the .vbi from Core alone. Some parts are final,
-  some are not:
+  vcore->iface builds an iface from Core alone, with no lowering and
+  no imported facts. compile writes the one ir->iface builds from the
+  IR (D216). This one stays for two reasons:
 
-  - level, core_hash and tycons are final: they need only Core.
-  - binders are provisional. S04.T06 computes them again from the IR.
-    The kind is top-kind's in (vhc backend rep) (Note [Top kinds]
-    there): lowering builds each top by the same rule, so the IR and
-    this iface agree.
+  - T07's "interfaces first" pass for hs-boot cycles needs the
+    binder kinds before anything is lowered. Binder kinds need no
+    imported facts (top-kind takes none: D216), so Core is enough.
+  - The tests check that both agree, binder by binder and tycon by
+    tycon (tests/unit/lower.ss).
+
+  What it holds:
+
+  - level, core_hash, runtime and tycons: as ir->iface.
+  - binders: the kind is top-kind's in (vhc backend rep) (Note [Top
+    kinds] there). Lowering builds each top by the same rule, so the
+    IR and this iface agree.
     - exported: the module's export list names it (nsvar, nsfield,
       with this unit and module). See Note [Binder kinds] in
       iface.chr: it says nothing about who may use the binder.
-  - refs are '(): S04.T06 computes them from the IR. Lowering drops
-    some references (seq, coerce, the magic ids) and adds others, so
-    refs found in Core would be wrong.
+  - refs are '(). Lowering drops some references (seq, coerce, the
+    magic ids) and adds others, so refs found in Core would be wrong.
+    Only ir->iface has them.
 
   GHC's root main, :Main.main, is not a binder: its occ main would
   clash with the module's own main (Note [Own names are occs] in
@@ -41,19 +54,15 @@
   |#
 
   ;; The iface of the module v. core-hash is the hash of its .vcore
-  ;; (Note [Core hash] in iface.chr). See Note [Provisional interface].
-  (define (vcore->iface v core-hash)
+  ;; (Note [Core hash] in iface.chr), runtime the runtime's (Note
+  ;; [Runtime hash] there). See Note [Core-only interface].
+  (define (vcore->iface v core-hash runtime)
     (let* ([h (cf:vcore-header v)]
            [unit (core:header-unit h)]
            [mname (core:header-module h)]
            [env (make-env (con-table v) (make-eq-hashtable) (make-eq-hashtable)
                           (new-kind-memo) (make-eq-hashtable))]
-           [exported (exported-occs h)]
-           [tycons (fold-right (lambda (d acc)
-                                 (let ([t (decl->tycon d)])
-                                   (if t (cons t acc) acc)))
-                               '()
-                               (cf:vcore-decls v))])
+           [exported (exported-occs unit mname (core:header-exports h))])
       (for-each (lambda (x)
                   (hashtable-set! (env-reps env) (top-symbol (core:extid-name x))
                                   (core:extid-rep x))
@@ -67,13 +76,24 @@
                     (hashtable-set! (env-tops env) (top-symbol (top-name t)) t))
                   tops)
         (iface:make-iface unit mname (core:flags-level (core:header-flags h)) core-hash
-                          (list-sort (lambda (a b) (string<? (iface:binder-occ a)
-                                                             (iface:binder-occ b)))
-                                     (map (lambda (t) (top->binder env exported t)) tops))
-                          (list-sort (lambda (a b) (string<? (iface:tycon-occ a)
-                                                             (iface:tycon-occ b)))
-                                     tycons)
+                          runtime
+                          (sort-binders
+                           (map (lambda (t) (top->binder env exported t)) tops))
+                          (decls->tycons (cf:vcore-decls v))
                           '()))))
+
+  ;; bs sorted by occ (Note [Own names are occs] in iface.chr).
+  (define (sort-binders bs)
+    (list-sort (lambda (a b) (string<? (iface:binder-occ a) (iface:binder-occ b))) bs))
+
+  ;; The tycons of the decls ds that have one, sorted by occ.
+  (define (decls->tycons ds)
+    (list-sort (lambda (a b) (string<? (iface:tycon-occ a) (iface:tycon-occ b)))
+               (fold-right (lambda (d acc)
+                             (let ([t (decl->tycon d)])
+                               (if t (cons t acc) acc)))
+                           '()
+                           ds)))
 
   ;;; Binders
 
@@ -90,10 +110,10 @@
     (fields name occ rep rhs)
     (sealed #t))
 
-  ;; The occs of this module that the header exports as values (nsvar,
-  ;; nsfield). An export of another module's name (a re-export) is not
-  ;; ours, even with the same occ.
-  (define (exported-occs h)
+  ;; The occs that module unit:mname exports as values (nsvar,
+  ;; nsfield): a set. An export of another module's name (a
+  ;; re-export) is not ours, even with the same occ.
+  (define (exported-occs unit mname exports)
     (let ([occs (make-hashtable string-hash string=?)])
       (for-each (lambda (x)
                   (match x
@@ -101,11 +121,10 @@
                      (when (value-ns? ns)
                        (match name
                          [(core:e u m occ)
-                          (when (and (string=? u (core:header-unit h))
-                                     (string=? m (core:header-module h)))
+                          (when (and (string=? u unit) (string=? m mname))
                             (hashtable-set! occs occ #t))]
                          [(core:l _ _) (void)]))]))
-                (core:header-exports h))
+                exports)
       occs))
 
   (define (value-ns? ns)
@@ -128,7 +147,7 @@
                    defs)]))
 
   ;; bndr = rhs as a list of one top, or none for :Main.main (Note
-  ;; [Provisional interface]).
+  ;; [Core-only interface]).
   (define (bndr->tops unit mname bndr rhs)
     (match bndr
       [(core:id name _ rep _)
@@ -222,6 +241,33 @@
       [(core:abstract _ _ _) none]
       [(core:axiom _ _ _ _) none]))
 
+  ;; The tycons of the decls ds that have one, each with the decl's
+  ;; name: codegen's facts of the cons (S04.T03). The rule is the
+  ;; iface's, so codegen and the .vbi agree.
+  (define (named-tycons ds)
+    (fold-right (lambda (d acc)
+                  (let ([t (decl->tycon d)])
+                    (if t (cons (pair (decl-name d) t) acc) acc)))
+                '()
+                ds))
+
+  ;; The tycons of v's extdecls, as named-tycons gives them: the
+  ;; importer's view. compile reads them from the imports' .vbi
+  ;; (imports-tycons in (vhc backend imports)); this one is for tests.
+  (define (extdecl-tycons v)
+    (named-tycons (map core:extdecl-decl (cf:vcore-extdecls v))))
+
+  ;; The name of a decl.
+  (define (decl-name d)
+    (match d
+      [(core:data name _ _ _) name]
+      [(core:newtype name _ _ _ _) name]
+      [(core:class name _ _ _ _ _) name]
+      [(core:prim name _ _) name]
+      [(core:family name _ _) name]
+      [(core:abstract name _ _) name]
+      [(core:axiom name _ _ _) name]))
+
   (define (build-tycon d name dkind cs)
     (iface:make-tycon (e-occ name) dkind
                       (map (lambda (c) (con->dcon d c))
@@ -275,4 +321,4 @@
   (define (e-occ name)
     (match name
       [(core:e _ _ occ) occ]
-      [(core:l _ _) (error 'e-occ "l name in a decl" name)])))
+      [(core:l _ _) (error 'e-occ "l name" name)])))

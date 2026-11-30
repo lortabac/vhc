@@ -233,7 +233,7 @@ rules that only accept are listed too, with `pass:`.
 |---|---|
 | Elements of different types, at the first that differs | type-quote-mixed |
 | `'()` is a list, never a `datum` | type-quote-mixed |
-| `,x` and `,@x` take a datum, symbol, number, string, char or bool | type-unquote |
+| `,x` and `,@x` take a datum, symbol, number, string, char, bool or bytevector | type-unquote, quote |
 | `,@x` after a dot | syntax-quasiquote |
 | A nested quasiquote, a quasiquoted vector | syntax-quasiquote |
 | `unquote` defaults to `datum` | type-unquote |

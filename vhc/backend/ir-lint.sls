@@ -7,14 +7,17 @@
     ;; Problems
     lint-problem-message lint-problem->string)
   (import (chezscheme)
+          (only (vhc backend core-iface) decl-name)
           (vhc std)
           (vhc match)
           (only (vhc core lint) literal-rep)
           (only (vhc core print) print-name print-literal print-fragment)
           (vhc backend ir-print)
-          (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?)
+          (only (vhc backend names) top-symbol root-main?)
+          (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
+                strict-leaves?)
           (only (vhc backend primops) lookup-primop prep-rep)
+          (only (vhc backend imports) imports-fun-arity imports-evaluated?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
@@ -35,7 +38,9 @@
   not lowering's: a lowering bug in a table would pass a lint that
   reads the same table. The rules it shares with lowering come from
   (vhc backend rep) only: flat-reps, rep-width, box-con?,
-  erased-decl?, rep=?. The own tops come from the IR module.
+  erased-decl?, rep=?. The own tops come from the IR module. The
+  kinds of imported values come from the imports, as lowering's do
+  (imports-fun-arity, imports-evaluated? in (vhc backend imports)).
 
   The rules, by group, with their codes (IR-, not Core Lint's) and
   messages. Comments in the code cite the codes.
@@ -45,12 +50,15 @@
     binder on the path, an own top or an extid. Locals are keyed by
     serial, as in Core Lint's Note [Local scope].
   - IR-S2 "not the binding's record": name, rep and evaluated as
-    bound. An extid's var is (var N REP (not lifted)), until S04.T06
-    gives imported arities.
+    bound. An extid's var is (var N REP E), E #t when REP is not
+    lifted or its iface kind is a value (fun, static_con, static_pap,
+    unlifted), #f for a caf or a name with no binder.
   - IR-S3 "worker or primop used as a value": an extid of those kinds.
   - IR-S4 "bound twice": a serial bound twice in one top (serials are
     unique in an entry, Note [Fresh names] in (vhc backend
-    lower-env)). "top bound twice" for tops.
+    lower-env)). Join labels share the serial space with the binders:
+    codegen keys labels by serial and names them like vars. "label
+    with an e name". "top bound twice" for tops.
   - IR-S5 "local binder with an e name"; "top of another module": a
     top is an own e name, or GHC's root :Main.main of the own unit;
     "top with an l name".
@@ -65,12 +73,16 @@
     a con binder lifted or unlifted. "non-lifted top", "string top not
     addr".
   - IR-R4 "arg rep": an atom has its param's rep, where the param is
-    known: a call's, jump's or pap's callee, a con's REPARG leaves, a
-    primop's mono args, a foreign op's args. void fills a zero, lifted
-    or unlifted param (ir.chr Note [void]). Not checked: an eval of an
-    atom (ir.chr Note [eval of an atom]), apply args.
+    known: a call's, jump's or pap's own callee (an imported fun has
+    no param reps), a con's REPARG leaves, a primop's mono args, a
+    foreign op's args. void fills a zero, lifted or unlifted param
+    (ir.chr Note [void]). Not checked: an eval of an atom (ir.chr Note
+    [eval of an atom]), apply args.
   - IR-R5 "values rep": a values atom in a let-values rhs tail has its
-    binder's rep (void as in IR-R4).
+    binder's rep. void fits only a zero binder: a pointer sum dummy is
+    a cast of void (Note [Unboxed sums] in (vhc backend lower), D214).
+    Not checked: a values in a fun body (no result reps). Its void is
+    a zero leaf all the same.
   - IR-R6 "alt binder rep": an acon binder has its field leaf's rep.
 
   Evaluated flags (§7.3 known-evaluated, D123):
@@ -85,20 +97,23 @@
   - IR-T1 "tail atom may be a thunk": in a tail of a fun or thunk body.
 
   Calls (Note [known_calls] in ir.chr):
-  - IR-C1 "call of no known fun": an own fun top, or a let or letrec
-    fun in scope (until S04.T06: imported funs with an arity too).
-  - IR-C2 "call arg count".
+  - IR-C1 "call of no known fun": an own fun top, a let or letrec fun
+    in scope, or an extid whose iface kind is fun N.
+  - IR-C2 "call arg count": the params, or N atoms.
   - IR-C3 "call of a unary class op": an own selector of a UNARY class
     is never called (Note [Unary class magic] in (vhc backend lower)).
   - IR-C4 "apply of a fn not evaluated", "apply of a non-lifted fn",
     "apply with no args".
-  - IR-C5 "pap of no known fun", "pap arg count" (1 <= args < arity).
+  - IR-C5 "pap of no known fun", "pap arg count" (1 <= args < arity;
+    an imported fun N: 1 <= atoms < N).
   - IR-C6 "known_calls fun used as a value" (an atom, an apply or pap
     fn), "known_calls on a top".
   - IR-C7 "fun with no params": only joins may have none.
 
   prim (ir.chr Note [prim]):
-  - IR-P1 "primop not in the table".
+  - IR-P1 "primop not in the table"; "tagToEnum# in a prim": lowering
+    makes it an eval (Note [Primops] in (vhc backend lower)), and
+    the runtime has no prim:tagToEnum^.
   - IR-P2 "prim arg count".
   - IR-P3 "prim attributes": effect and out_of_line are the table's; a
     foreign call's are read_write_effect and #t.
@@ -178,9 +193,10 @@
 
   ;; One per module. exts: the extids by symbol. cons: the con of each
   ;; constructor name (conref). unary-sels: the own selectors of a
-  ;; UNARY class, by symbol (a set).
+  ;; UNARY class, by symbol (a set). imports: the ifaces the module is
+  ;; compiled against ((vhc backend imports)).
   (define-record-type env
-    (fields unit module exts cons unary-sels)
+    (fields unit module exts cons unary-sels imports)
     (sealed #t))
 
   ;; A constructor and its decl.
@@ -188,11 +204,14 @@
     (fields con decl)
     (sealed #t))
 
-  ;; The env of the vcore v.
-  (define (vcore->lint-env v)
+  ;; The env of the vcore v. imports: the ifaces v is compiled against
+  ;; ((vhc backend imports)): the kinds of imported values (IR-S2,
+  ;; IR-C1, IR-C2, IR-C5).
+  (define (vcore->lint-env v imports)
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
-                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable))]
+                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
+                          imports)]
            [decls (append (cf:vcore-decls v)
                           (map core:extdecl-decl (cf:vcore-extdecls v)))]
            [unary (make-eq-hashtable)])
@@ -237,16 +256,6 @@
       [(core:family _ _ _) #f]
       [(core:abstract _ _ _) #f]
       [(core:axiom _ _ _ _) #f]))
-
-  (define (decl-name d)
-    (match d
-      [(core:data name _ _ _) name]
-      [(core:newtype name _ _ _ _) name]
-      [(core:class name _ _ _ _ _) name]
-      [(core:prim name _ _) name]
-      [(core:family name _ _) name]
-      [(core:abstract name _ _) name]
-      [(core:axiom name _ _ _) name]))
 
   ;; The rep of a value of the decl d, when its kind says: TYPE or
   ;; CONSTRAINT of BoxedRep Lifted or Unlifted (IR-K6).
@@ -379,13 +388,6 @@
 
   (define (lifted? x) (core:lifted? (ir:var-rep x)))
 
-  ;; Is the top name GHC's root main of the own unit (D195)?
-  (define (root-main? env name)
-    (match name
-      [(core:e u m occ)
-       (and (string=? u (env-unit env)) (string=? m ":Main") (string=? occ "main"))]
-      [(core:l _ _) #f]))
-
   ;;; Scope
 
   ;; The local bound at serial s, or none.
@@ -420,6 +422,16 @@
            (bad-var! w "bound twice" x)
            (hashtable-set! (walk-seen w) s #t))]
       [(core:e _ _ _) (bad-var! w "local binder with an e name" x)]))
+
+  ;; IR-S4 for the join label l: its serial is in the binders' space.
+  ;; Marks it seen. Gives the problem's message, or none.
+  (define (declare-label! w l)
+    (match l
+      [(core:l _ s)
+       (cond
+         [(hashtable-contains? (walk-seen w) s) (some "bound twice")]
+         [else (hashtable-set! (walk-seen w) s #t) none])]
+      [(core:e _ _ _) (some "label with an e name")]))
 
   ;; Puts x in scope, bound to no fun.
   (define (enter! w x)
@@ -482,9 +494,31 @@
         [(core:vanilla) (ext-record! w x rep)]
         [(core:classop) (ext-record! w x rep)])))
 
+  ;; IR-S2 on a use x of a vanilla or classop extid of rep.
   (define (ext-record! w x rep)
-    (unless (var=? x (ir:make-var (ir:var-name x) rep (not (core:lifted? rep))))
-      (bad-var! w "not the binding's record" x)))
+    (let ([evaluated? (imports-evaluated? (env-imports (env-of w)) (ir:var-name x) rep)])
+      (unless (var=? x (ir:make-var (ir:var-name x) rep evaluated?))
+        (bad-var! w "not the binding's record" x))))
+
+  ;; N when x is an extid of kind vanilla or classop whose iface kind is
+  ;; fun N, else none.
+  (define (imported-arity w x)
+    (let* ([name (ir:var-name x)]
+           [env (env-of w)]
+           [e (match name
+                [(core:e _ _ _) (hashtable-lookup (env-exts env) (top-symbol name))]
+                [(core:l _ _) none])])
+      (if (and e (value-extid? e))
+          (imports-fun-arity (env-imports env) name)
+          none)))
+
+  ;; Is e an extid of kind vanilla or classop?
+  (define (value-extid? e)
+    (match (core:extid-kind e)
+      [(core:vanilla) #t]
+      [(core:classop) #t]
+      [(core:worker) #f]
+      [(core:primop) #f]))
 
   ;; The params of x when it is a known fun: an own fun top, or a local
   ;; bound to a fun.
@@ -556,6 +590,13 @@
       [(ir:lit _) (rep=? (atom-rep a) rep)]
       [(ir:str _) (rep=? (atom-rep a) rep)]))
 
+  ;; IR-R5: the values atom a fits a binder of rep rep. As fits?, but
+  ;; void only for a zero rep.
+  (define (value-fits? a rep)
+    (match a
+      [(ir:void) (core:zero? rep)]
+      [else (fits? a rep)]))
+
   ;; IR-R4 on the atoms as against the reps of their params, an opt each
   ;; (none: not known). The counts are equal.
   (define (arg-reps! w reps as)
@@ -576,7 +617,7 @@
       (match name
         [(core:e u m _)
          (unless (or (and (string=? u (env-unit env)) (string=? m (env-module env)))
-                     (root-main? env name))
+                     (root-main? (env-unit env) name))
            (bad-top! w "top of another module" t))
          (let ([s (top-symbol name)])
            (if (hashtable-contains? (lint-seen-tops l) s)
@@ -656,11 +697,15 @@
       [(ir:pap f as)
        (use! w f)
        (value-use! w f)
-       (let ([ps (fun-params w f)])
+       (let ([ps (fun-params w f)]
+             [n (imported-arity w f)])
          (cond
-           [(not ps) (bad-rhs! w "pap of no known fun" r)]
-           [(not (< 0 (length as) (length ps))) (bad-rhs! w "pap arg count" r)]
-           [else (arg-reps! w (known-reps (list-head ps (length as))) as)]))
+           [ps
+            (if (< 0 (length as) (length ps))
+                (arg-reps! w (known-reps (list-head ps (length as))) as)
+                (bad-rhs! w "pap arg count" r))]
+           [n (unless (< 0 (length as) n) (bad-rhs! w "pap arg count" r))]
+           [else (bad-rhs! w "pap of no known fun" r)]))
        (atoms! w as)]
       [(ir:string _) (bad-rhs! w "string rhs not in a top" r)]))
 
@@ -819,11 +864,10 @@
   (define (reparg-width r) (rep-width (core:reparg-rep r)))
   (define (flat-reps-of r) (flat-reps (core:reparg-rep r)))
 
-  ;; Is the REPARG r one atom of a strict field? A tuple or sum one's
-  ;; leaves are lazy.
+  ;; Is each atom of the REPARG r strict (strict-leaves? in (vhc
+  ;; backend rep))?
   (define (strict-leaf? r)
-    (let ([rep (core:reparg-rep r)])
-      (and (core:reparg-strict r) (not (core:tuple? rep)) (not (core:sum? rep)))))
+    (strict-leaves? (core:reparg-strict r) (core:reparg-rep r)))
 
   ;; The strict mark of each atom of the REPARGs args.
   (define (leaf-stricts args)
@@ -909,17 +953,22 @@
        (leave! w x)]
       [(ir:case a alts) (case! w ctx labels e a alts)]
       [(ir:join l ps r body)
-       (when (label-in? l labels) (bad-expr! w "label already in scope" e))
+       (if (label-in? l labels)
+           (bad-expr! w "label already in scope" e)
+           (let ([msg (declare-label! w l)])
+             (when msg (bad-expr! w msg e))))
        (params! w ps)
        (expr! w ctx labels r)
        (for-each (lambda (p) (leave! w p)) ps)
        (expr! w ctx (cons (make-label l ps) labels) body)]
       [(ir:joinrec js body)
        (let ([ls (fold-left (lambda (ls j)
-                              (let ([l (ir:jbind-label j)])
-                                (when (label-in? l ls)
-                                  (bad! w "label already in scope"
-                                        (print-fragment print-ir-jbind j)))
+                              (let* ([l (ir:jbind-label j)]
+                                     [msg (if (label-in? l ls)
+                                              (some "label already in scope")
+                                              (declare-label! w l))])
+                                (when msg
+                                  (bad! w msg (print-fragment print-ir-jbind j)))
                                 (cons (make-label l (ir:jbind-params j)) ls)))
                             labels js)])
          (for-each (lambda (j)
@@ -944,7 +993,7 @@
          [(il:in_lv reps)
           (if (= (length reps) (length as))
               (for-each (lambda (rep a)
-                          (unless (fits? a rep) (bad-atom! w "values rep" a)))
+                          (unless (value-fits? a rep) (bad-atom! w "values rep" a)))
                         reps as)
               (bad-expr! w "let-values count" e))])
        (atoms! w as)]
@@ -964,11 +1013,15 @@
   ;; IR-C1, IR-C2, IR-R4, IR-C3.
   (define (call! w e f as)
     (use! w f)
-    (let ([ps (fun-params w f)])
+    (let ([ps (fun-params w f)]
+          [n (imported-arity w f)])
       (cond
-        [(not ps) (bad-expr! w "call of no known fun" e)]
-        [(not (= (length ps) (length as))) (bad-expr! w "call arg count" e)]
-        [else (arg-reps! w (known-reps ps) as)]))
+        [ps
+         (if (= (length ps) (length as))
+             (arg-reps! w (known-reps ps) as)
+             (bad-expr! w "call arg count" e))]
+        [n (unless (= n (length as)) (bad-expr! w "call arg count" e))]
+        [else (bad-expr! w "call of no known fun" e)]))
     (match (ir:var-name f)
       [(core:e _ _ _)
        (when (hashtable-contains? (env-unary-sels (env-of w))
@@ -1003,6 +1056,7 @@
     (let ([op (lookup-primop name)])
       (cond
         [(not op) (bad-expr! w "primop not in the table" e)]
+        [(string=? name "tagToEnum#") (bad-expr! w "tagToEnum# in a prim" e)]
         [else
          (cond
            [(not (= (p:primop-arity op) (length as))) (bad-expr! w "prim arg count" e)]

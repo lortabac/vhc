@@ -2,13 +2,14 @@
 ;;; rule, with the exact messages. The env is golden Decls's: it has
 ;;; I#, Maybe, List, strict fields, a newtype and a unary class. The
 ;;; lowered corpus is linted by tests/unit/lower.ss.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests iface-stubs)
         (vhc core read)
         (only (vhc core text) diag->line)
         (vhc backend ir-lint)
         (only (vhc backend ir-print) print-ir-top)
         (only (vhc core print) print-fragment)
         (prefix (ychr ground-types core) core:)
+        (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types ir) ir:))
 
 ;;; Helpers
@@ -18,7 +19,7 @@
     (check-equal! "Decls: reads" '() (map diag->line diags))
     (unless v (error 'ir-lint "Decls does not read"))
     v))
-(define env (vcore->lint-env v))
+(define env (lint-env-with-stubs v))
 
 (define (e-name occ) (core:make-e "main" "Decls" occ))
 (define (ghc m occ) (core:make-e "ghc-internal" m occ))
@@ -125,6 +126,21 @@
   (check-equal! "ir lint: a joinrec label twice" '("label already in scope")
                 (in-fun (ir:make-joinrec (list (ir:make-jbind k (list z) vd)
                                                (ir:make-jbind k (list z2) vd))
+                                         vd)))
+  ;; IR-S4: labels are in the binders' serial space.
+  (check-equal! "ir lint: a label in its own rhs again" '("bound twice")
+                (in-fun (ir:make-join k (list z)
+                                      (ir:make-join k (list z2) vd (jmp ir:void))
+                                      (jmp ir:void))))
+  (check-equal! "ir lint: a label with a var's serial" '("bound twice")
+                (in-fun (ir:make-join (core:make-l "x" 0) '() vd
+                                      (ir:make-jump (core:make-l "x" 0) '()))))
+  (check-equal! "ir lint: a label with a let's serial" '("bound twice")
+                (in-fun (let-in (lz "w" 2) (ir:make-thunk vd) (join-k (jmp ir:void)))))
+  (check-equal! "ir lint: a joinrec label with a param's serial" '("bound twice")
+                (in-fun (ir:make-joinrec (list (ir:make-jbind k (list z) vd)
+                                               (ir:make-jbind (core:make-l "z" 3)
+                                                              '() vd))
                                          vd)))
   (check-equal! "ir lint: local call arg count" '("call arg count")
                 (in-fun (let-in yv (fun (list z) vd) (ir:make-call yv '()))))
@@ -298,6 +314,43 @@
   (check-equal! "ir lint: pap arg rep" '("arg rep") (pap-of (lit-int 1))))
 (check-equal! "ir lint: fun with no params" '("fun with no params")
               (in-fun (let-in yv (fun '() vd) vd)))
+
+;; Imported funs (S04.T06c): the kinds come from the imports. Here
+;; GHC.Internal.Num's iface says + is fun 3 and $fNumInt a caf.
+(let* ([num (find (lambda (x) (string=? (iface:iface-module x) "GHC.Internal.Num"))
+                  (stub-ifaces (list v)))]
+       [num2 (iface:iface-with-binders
+              num
+              (list (iface:make-binder "$fNumInt" iface:caf core:lifted #t)
+                    (iface:make-binder "+" (iface:make-fun 3) core:lifted #t)))]
+       [env2 (vcore->lint-env v (stub-imports-with v (list num2)))]
+       ;; in-fun against env2.
+       [in-fun2 (lambda (body)
+                  (let ([t (ir:make-top plus
+                                        (fun (list xv) (ir:make-eval ev (use xv) body)))])
+                    (map lint-problem-message (lint-ir env2 (module-of (list t) '())))))]
+       [num-var (lambda (occ ev?)
+                  (ir:make-var (ghc "GHC.Internal.Num" occ) core:lifted ev?))]
+       [op (lambda (ev?) (num-var "+" ev?))]
+       [dict (lambda (ev?) (num-var "$fNumInt" ev?))])
+  (check-equal! "ir lint: a call of an imported fun 3" '()
+                (in-fun2 (ir:make-call (op #t) (list ir:void (u ev) (u ev)))))
+  (check-equal! "ir lint: imported call arg count" '("call arg count")
+                (in-fun2 (ir:make-call (op #t) (list (u ev) (u ev)))))
+  (check-equal! "ir lint: a pap of an imported fun" '()
+                (in-fun2 (let-in yv (ir:make-pap (op #t) (list (u ev) (u ev))) vd)))
+  (check-equal! "ir lint: imported pap arg count" '("pap arg count")
+                (in-fun2 (let-in yv (ir:make-pap (op #t) (list ir:void (u ev) (u ev)))
+                                 vd)))
+  (check-equal! "ir lint: an imported fun's var is evaluated"
+                '("not the binding's record")
+                (in-fun2 (ir:make-call (op #f) (list ir:void (u ev) (u ev)))))
+  (check-equal! "ir lint: an imported caf's var is not" '("not the binding's record")
+                (in-fun2 (ir:make-apply (dict #t) (list (u ev)))))
+  (check-equal! "ir lint: a caf is no known fun" '("call of no known fun")
+                (in-fun2 (ir:make-call (dict #f) (list (u ev)))))
+  (check-equal! "ir lint: with caf stubs, + is no known fun" '("call of no known fun")
+                (in-fun (ir:make-call (op #f) (list ir:void (u ev) (u ev))))))
 (check-equal! "ir lint: top fun with no params" '("fun with no params")
               (problems (fun '() vd)))
 
@@ -327,6 +380,9 @@
   (check-equal! "ir lint: a primop" '() (with-ints (plus-hash ints ir:no_effect)))
   (check-equal! "ir lint: primop not in the table" '("primop not in the table")
                 (with-ints (ir:make-prim (ir:make-primop "seq") ints ir:no_effect #f)))
+  (check-equal! "ir lint: tagToEnum# in a prim" '("tagToEnum# in a prim")
+                (with-ints (ir:make-prim (ir:make-primop "tagToEnum#") (list (u n))
+                                         ir:can_fail #f)))
   (check-equal! "ir lint: prim arg count" '("prim arg count")
                 (with-ints (plus-hash (list (u n)) ir:no_effect)))
   (check-equal! "ir lint: prim attributes" '("prim attributes")
@@ -374,7 +430,20 @@
   (check-equal! "ir lint: values in an eval rhs" outside
                 (in-fun (ir:make-eval yv vals vd)))
   (check-equal! "ir lint: values in a let-values rhs" '()
+                (in-fun (ir:make-let-values (list (lvar "s" 3 core:zero #t) b) vals vd)))
+  ;; IR-R5: a values void fits only a zero binder (D214).
+  (check-equal! "ir lint: values void in a lifted binder" '("values rep")
                 (in-fun (ir:make-let-values (list a b) vals vd)))
+  (check-equal! "ir lint: values void in an unlifted binder" '("values rep")
+                (in-fun (ir:make-let-values (list (lvar "s" 3 core:unlifted #t) b)
+                                            vals vd)))
+  ;; A pointer sum dummy: void cast to the slot's rep.
+  (check-equal! "ir lint: values of a cast void in a lifted binder" '()
+                (let ([c (lvar "dummy" 4 core:lifted #t)])
+                  (in-fun (ir:make-let-values
+                           (list a b)
+                           (ir:make-eval c vd (ir:make-values (list (u c) (u ev))))
+                           vd))))
   (check-equal! "ir lint: let-values count" '("let-values count")
                 (in-fun (ir:make-let-values (list a) vals vd)))
   (check-equal! "ir lint: let-values count in an alt" '("let-values count")
