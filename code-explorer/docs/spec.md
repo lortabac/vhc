@@ -632,7 +632,6 @@ first milestone (X0) does the needed edits in one stage:
 - `checker/prims/chez.scm`: signatures of Chez primitives the
   explorer needs and the table lacks;
 - `.github/workflows/ci.yml`: the second job, with `nodejs`;
-- `WORKFLOW.md` (in `vhc-dev`): the explorer's paths and ids.
 
 After X0, a new primitive signature is the only planned reason to
 touch a VHC file. Anything else is a stop-and-ask.
@@ -642,9 +641,11 @@ check. `make explorer-ci` is then red until the explorer is fixed.
 The stage that made the change fixes it when the fix is small. Else
 it tells the human.
 
-Workflow ids: milestones `X0`, `X1`, ...; goals in
-`vhc-dev/code-explorer/goals/<goal>/`; branches `x1/s02-name`;
-worktrees `.worktrees/x1-s02`; commits `X1/S02.T01: ...`. Decisions
+The explorer has its own workflow, `EXPLORER_WORKFLOW.md` in
+`vhc-dev`. VHC's `WORKFLOW.md` doesn't apply. A goal is one milestone
+(`X0`, `X1`, ...), with tasks and no stages. Goals are in
+`vhc-dev/code-explorer/goals/<goal>/`; branches `x1/name`; worktrees
+`.worktrees/x1`; commits `X1/T01: ...`. Decisions
 are the `D<n>` of this file, not of `docs/spec.md`. Scheme style is
 the repo's `STYLE.md`.
 
@@ -773,7 +774,7 @@ proposes.
 
 | Id | Decision |
 |---|---|
-| D1 | The tool lives in `code-explorer/` in the VHC repo. It is an internal tool, not part of the user installation. Its goals live in `vhc-dev/code-explorer/goals/`. `WORKFLOW.md` is the only file shared with VHC's process |
+| D1 | The tool lives in `code-explorer/` in the VHC repo. It is an internal tool, not part of the user installation. Its goals live in `vhc-dev/code-explorer/goals/`. Its workflow is its own file, `EXPLORER_WORKFLOW.md`: lighter than VHC's, and nothing in `vhc-dev` is shared (2026-11-30; first: a shared `WORKFLOW.md`) |
 | D2 | Only a source view. No docs view, no diff mode, no keyboard shortcuts, no accessibility rules, no user-defined highlighting |
 | D3 | Shallow resolution only. The Scheme-checker and VHC are never run. Simpler, covers unchecked files too, and keeps the tool independent. Costs: no types, and some names stay unresolved |
 | D4 | VHC Core and the IR are not in v1. Rejected for now: reading pre-dumped Core and IR files |
