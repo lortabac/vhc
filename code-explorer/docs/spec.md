@@ -108,6 +108,7 @@ Output layout:
 | Path under `build/explorer/` | What |
 |---|---|
 | `index.html` | Entry page: the full file tree |
+| `tree.html` | The same tree, for the sidebar of every page (§4.1) |
 | `src/<repo path>.html` | The page of a file |
 | `refs/<repo path>.html` | The uses of that file's definitions (§8) |
 | `names.html` | All definitions by name (§8) |
@@ -284,8 +285,9 @@ Rules:
 - A name in an `(export ...)` list is a use of the file's definition.
   A name in an `only`, `except` or `rename` set is a use of the
   imported library's definition.
-- `(ychr ground-types M)` and `(ychr generated M)` are the generated
-  libraries of the YCHR module `M` (§6.4, §6.5).
+- `(ychr ground-types M)` is the generated library of the YCHR module
+  `M` (§6.4). `(ychr generated P)` is the one of the CHR program `P`
+  (§6.5).
 - A library with no file in the repo gives plain names (§4.7).
 
 ### 5.5 Results
@@ -299,8 +301,8 @@ Each identifier in a resolved position is one of:
 - a primitive or external name;
 - unresolved.
 
-A link to a generated name is a guess when its YCHR module name
-matches more than one file (§6.3). A library name can't tie: the
+A link to a generated name is a guess only when the lookup of its
+YCHR module ends at step 3 of §6.3. A library name can't tie: the
 lookup of §5.4 stops at the first file.
 
 ## 6. YCHR
@@ -423,10 +425,12 @@ directory and `chr/`), in this order:
    directory shares the longest prefix with the using file wins, and
    the link is a guess.
 
-For a Scheme file that imports `(ychr ground-types M)` or
-`(ychr generated M)` there is no "own directory" rule that fits (the
-importer is rarely next to the `.chr` file). So: when one `M.chr`
-exists outside test data directories, it wins. Else step 3 (D17).
+For a Scheme file there is no "own directory" rule that fits: the
+importer is rarely next to the `.chr` file. This is the lookup for
+`M` in `(ychr ground-types M)` and for `MOD` in a name of a generated
+program (§6.5): when one such `.chr` file exists outside test data
+directories, it wins, and the link is not a guess. Else step 3
+(D17).
 
 ### 6.4 Generated names: schemas
 
@@ -469,7 +473,8 @@ It exports the session maker `P`, and each exported constraint as
 `(ychr generated checker)`).
 
 - A constraint name links to the `chr_constraint` declaration of
-  `NAME/ARITY` in the module `MOD`, found as in §6.3.
+  `NAME/ARITY` in the module `MOD`. `MOD.chr` is found with the
+  lookup for Scheme files of §6.3.
 - The maker links to `P.chr` when there is one (`checker/checker.chr`),
   else it is plain text.
 - The library also exports a short `NAME/ARITY` for a name that is
@@ -566,7 +571,11 @@ Three steps, like separate compilation (D11):
    and the interfaces, write its page, and produce a record of its
    uses of definitions.
 3. **Link.** Merge the records. Write the references pages, the name
-   index, the search data, the unresolved report and the entry page.
+   index, the search data, the unresolved report, the entry page and
+   the sidebar's tree.
+
+The steps grow with the milestones (§14): X0 has no index and its
+link step writes only the entry page and the tree.
 
 Lookups that need the whole repo (`host:` calls, a Note cited without
 its file) use the interfaces of step 1.
@@ -595,9 +604,10 @@ Layout:
 | `code-explorer/web/` | The style sheet, the script, the script's tests |
 | `code-explorer/tests/` | Scheme tests and fixtures |
 | `code-explorer/docs/` | This file |
+| `code-explorer/ychr-commit` | The YCHR commit the explorer was checked against (§12) |
 
 The language-specific parts (reading, resolving) and the shared parts
-(pages, records, link phase) are kept apart, so another language can
+(pages, records, link step) are kept apart, so another language can
 be added without a redesign (§15).
 
 ## 11. Build, checks and CI
@@ -625,7 +635,7 @@ The explorer is kept out of what VHC ships: it lives outside `vhc/`,
 and no install or packaging step may pick it up.
 
 Shared files. The explorer can't be fully apart from VHC's build. The
-first milestone (X0) does the needed edits in one stage:
+first milestone (X0) does the needed edits in one goal:
 
 - the root `Makefile`: the two targets with their own source lists,
   and `code-explorer/chr` as a `.chr` group;
@@ -633,13 +643,15 @@ first milestone (X0) does the needed edits in one stage:
   explorer needs and the table lacks;
 - `.github/workflows/ci.yml`: the second job, with `nodejs`;
 
-After X0, a new primitive signature is the only planned reason to
-touch a VHC file. Anything else is a stop-and-ask.
+After X0, any goal may edit the explorer's own part of the root
+`Makefile` (its source lists and targets), e.g. to add a source file.
+A new primitive signature is the only other planned reason to touch a
+VHC file. Anything else is a stop-and-ask. A task that edits a VHC
+file must also pass `make ci`.
 
-A VHC stage that changes the checker can break the explorer's typed
-check. `make explorer-ci` is then red until the explorer is fixed.
-The stage that made the change fixes it when the fix is small. Else
-it tells the human.
+A VHC change to the checker can break the explorer's typed check.
+VHC's `make ci` doesn't see it: the explorer's CI job does, or the
+next explorer goal. The human decides who fixes it.
 
 The explorer has its own workflow, `EXPLORER_WORKFLOW.md` in
 `vhc-dev`. VHC's `WORKFLOW.md` doesn't apply. A goal is one milestone
@@ -652,7 +664,7 @@ the repo's `STYLE.md`.
 ## 12. Tests
 
 - **Scheme unit tests** for the readers, the resolvers, the generated
-  names, Note links and the link phase. They compare resolver results
+  names, Note links and the link step. They compare resolver results
   as data, not as HTML.
 - **Fixtures**: small Scheme and `.chr` trees under
   `code-explorer/tests/`, with expected results. The build and the
@@ -661,7 +673,7 @@ the repo's `STYLE.md`.
   and escaping.
 - **Script tests**: `node --test` on the script's logic, and
   `node --check` on the file. No packages, no browser automation
-  (D16). The page glue is tested by hand at each stage hand-off.
+  (D16). The page glue is tested by hand at each goal hand-off.
 - **YCHR pin test**: `code-explorer/ychr-commit` holds the YCHR
   commit that §6 and the lists of built-ins were checked against. A
   test fails when it differs from `tools/ychr-commit`. To fix it:
@@ -693,9 +705,10 @@ Each one ends with a tool the human can run and try.
 
 - The shared-file edits of §11.
 - `make explorer`: a plain-text page for every tracked file, with line
-  numbers and `#L` anchors, stubs for binaries, the
-  sidebar, the entry page.
-- `make explorer-ci`, with the smoke test and its timing.
+  numbers and `#L` anchors, stubs for binaries, the header with
+  breadcrumbs, the sidebar, the entry page.
+- `make explorer-ci`, with the smoke test and its timing, the YCHR
+  pin test and a first golden page test.
 
 Done when: both targets pass from a fresh clone, CI runs the two
 jobs, and every tracked file has a page.
@@ -704,7 +717,9 @@ jobs, and every tracked file has a page.
 
 - The Scheme reader, highlighting and the resolver of §5, without
   generated names.
-- Links, guesses, tooltips, outline, import links.
+- Links, tooltips, outline, import links. The library name next to
+  the file name.
+- `.scm` highlighting. The banner page for a broken file.
 - The unresolved report.
 
 Done when: in `vhc/backend/lower.sls`, the human can follow locals,
@@ -715,7 +730,8 @@ back with Back.
 
 - The YCHR reader and highlighting.
 - The declarations of §6.2, type links, `use_module` links.
-- Generated schema names (§6.4): Scheme links into the schemas.
+- Generated schema names (§6.4): Scheme links into the schemas, with
+  the first guesses.
 
 Done when: `ir:make-top`, a predicate such as `ir:fun?`, a field
 accessor and a `(core:nonrec ...)` pattern each link to `ir.chr` or
@@ -737,7 +753,8 @@ Scheme uses; a `See Note [...]` comment links to the Note.
 - Rules and functions (§6.3), `host:` calls, occurrences of YCHR
   variables.
 - Generated program names (§6.5).
-- References for constraints and functions.
+- References entries for constraints and functions, and their uses
+  in rules and in Scheme.
 
 Done when: in `checker/infer.chr`, a constraint in a rule body links
 to its declaration, and `checker:check_library/4` in Scheme links to
@@ -791,7 +808,7 @@ proposes.
 | D15 | The pages work without scripts. One plain script adds comfort (search box, hover card, occurrences) |
 | D16 | Node is a dev-only dependency, for the script's tests: the built-in test runner, no packages, no browser automation |
 | D17 | Library files are looked up nearest first, so fixtures find their own (default). YCHR module files follow the build's groups: own directory, then `chr/`, then the nearest other file as a guess (changed after review: the nearest-first rule alone picked a fixture's `scheme.chr` for real code) |
-| D18 | Files shown: Scheme and YCHR with links, `.scm` with highlighting, everything else tracked as plain text |
+| D18 | Files shown: Scheme and YCHR with links, `.scm` with highlighting, everything else tracked as plain text (binaries: a stub, D21) |
 | D19 | Features: sidebar, highlighting, go to definition, references, hover, outline, name search, line anchors, Note links, import links, browser history. No text search |
 | D20 | The sidebar shows the full tree (2026-11-30). The tree is one shared copy, not repeated in each page. Rejected: only the file's directory and its parents |
 | D21 | Every text file of an unsupported type is shown as plain text, whatever its size (2026-11-30). Only files that are not UTF-8 get a stub. Rejected: stubs over 1 MiB |
