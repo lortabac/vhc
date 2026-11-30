@@ -1,0 +1,819 @@
+# VHC code explorer: specification
+
+Status: approved (2026-11-30).
+Last change: 2026-11-30 (D1 to D26).
+
+A tool for VHC developers. It turns the repo into a set of static web
+pages where names are links: from a use to its definition, and from a
+definition to its uses. It covers the Scheme dialect VHC is written in
+and the YCHR (`.chr`) files.
+
+It is an internal tool. It is not part of what a VHC user installs.
+
+Contents:
+
+1. Scope
+2. Running it
+3. Files and pages
+4. Page features
+5. Scheme
+6. YCHR
+7. Notes
+8. References and the name index
+9. The script
+10. Architecture
+11. Build, checks and CI
+12. Tests
+13. Performance
+14. Milestones
+15. Later work
+16. Open questions
+17. Decision log
+
+## 1. Scope
+
+In:
+
+- Scheme: `.sls` libraries and `.ss` programs, tests and scripts.
+- YCHR: `.chr` files, both the type declarations (schemas) and the
+  rule programs.
+- Links between the two: a Scheme name that a `.chr` file generates
+  links to its `.chr` declaration, and back.
+- Every other tracked file, as plain text.
+
+Out (see §15 for what may come later):
+
+- VHC Core and the VHC IR.
+- Anything that needs the Scheme-checker, VHC or YCHR to run. The
+  explorer only reads source files (D3).
+- Types.
+- Text search across files.
+- Keyboard shortcuts, accessibility rules, user-defined highlighting.
+- Editing. The explorer never writes outside its output directory.
+
+Prior art: `haskell-reviewer`, for the idea of a source view where
+every name is a link. No code is taken from it (D5).
+
+## 2. Running it
+
+```
+make explorer
+```
+
+- Reads the tracked files of the current checkout or worktree.
+- Writes the pages to `build/explorer/`.
+- Prints the path of the entry page, `build/explorer/index.html`, and
+  the number of unresolved names (§4.7).
+- Does not open the browser and starts no server.
+
+The pages work when opened from disk (`file://`). So the script never
+uses `fetch`: data it needs is loaded with `<script src>`.
+
+A run rewrites the whole output. After a run, `build/explorer/` has no
+page of a file that is gone.
+
+Exit status: 0 when the pages were written, even with unresolved
+names. Not 0 when the generator itself fails.
+
+The file list comes from the Makefile (`git ls-files`), not from the
+generator. The generator gets the root, the file list and the output
+directory, and runs no other program.
+
+Browsers: current Firefox and current Chromium. Nothing older, no
+Safari.
+
+## 3. Files and pages
+
+Every tracked file gets one page. What the page offers depends on the
+file:
+
+| File | Page |
+|---|---|
+| `.sls`, `.ss` | Highlighting and links (§5) |
+| No extension, first line a `scheme --script` shebang (`bin/vhc-check`) | As `.ss` |
+| `.chr` | Highlighting and links (§6) |
+| `.scm` | Scheme highlighting, no links |
+| Other text | Plain text |
+| Not UTF-8 (binaries) | A stub: name, size and why it isn't shown |
+
+A text file is shown in full, whatever its size (D21).
+
+Some test fixtures are broken on purpose. A Scheme or YCHR file gets a
+plain-text page with a banner when the reader can't split it into
+tokens, or when its brackets don't balance (for YCHR: when a clause
+has no end). Anything else is read as far as possible (§5.1).
+
+Output layout:
+
+| Path under `build/explorer/` | What |
+|---|---|
+| `index.html` | Entry page: the full file tree |
+| `tree.html` | The same tree, for the sidebar of every page (§4.1) |
+| `src/<repo path>.html` | The page of a file |
+| `refs/<repo path>.html` | The uses of that file's definitions (§8) |
+| `names.html` | All definitions by name (§8) |
+| `unresolved.html` | The unresolved names, by file (§4.7) |
+| `assets/` | The style sheet, the script and its data |
+
+Every page is one complete HTML document with the whole file in it.
+There is no virtual scrolling. The browser's find, select and copy
+work as on any page. Copying code must not pick up line numbers.
+
+## 4. Page features
+
+### 4.1 Frame
+
+- A header: the path of the file as breadcrumbs, a link to the entry
+  page, a link to `names.html`, and the search box (§9).
+- A sidebar: the full file tree, with directories that open and
+  close (D20). The tree is written once and shared by all pages (e.g.
+  in a frame), not copied into each one: a copy is over 100 KiB, and
+  there are about 1,400 pages. It must work with scripts off. With
+  scripts on, it opens at the current file and marks it.
+- For a `.sls` file, the library name is shown next to the file name.
+- Light or dark follows the OS setting. System fonts. No switch.
+
+### 4.2 Lines
+
+- Line numbers, each with an anchor `#L<n>`.
+- Opening a page at `#L<n>` marks that line (CSS `:target`).
+
+### 4.3 Highlighting
+
+A fixed set of classes, the same for both languages where it makes
+sense:
+
+- comment, string, number or other literal, keyword;
+- the name at a definition;
+- a schema constructor;
+- YCHR only: variable, directive, rule name, operator.
+
+### 4.4 Links
+
+- A use of a name is a link to its definition, in the same page or in
+  another one.
+- The name at a definition is a link to its entry in the references
+  page (§8). Local binders are not: they have no references entry.
+  Before the references pages exist (X0 to X2), it is not a link.
+- A library name in an `import`, and a module name in `use_module`,
+  link to that file's page.
+- A link the resolver is not sure of is a **guess**. It has a dotted
+  underline. §5 and §6 say when a link is a guess.
+
+Anchors of definitions are built from names, not from line numbers
+(e.g. the definition of `lower-top` in `vhc/backend/lower.sls` is
+`src/vhc/backend/lower.sls.html#def:lower-top`). So a page doesn't
+change when another file is edited without renaming anything. The
+exact anchor scheme is the implementation's choice; it must give
+different anchors to different definitions of one page.
+
+### 4.5 History
+
+Every jump is a real link, to another page or to an anchor. So the
+browser's Back button returns to the place the jump started from, and
+links can be opened in a new tab. Nothing navigates by script without
+a history entry.
+
+### 4.6 Hover and outline
+
+- Hover: a link has a tooltip (`title`) that says what the name is and
+  where it comes from: local, top-level, or library and file. For a
+  schema name, the constructor with its fields and types. For a
+  guess, why it is one.
+- Outline: a list of the file's top-level definitions, in file order,
+  each a link to its line. Exported ones are marked. For a `.chr`
+  file: types, constructors, constraints, functions and rules.
+
+### 4.7 Unresolved names
+
+A name the resolver can't place is **unresolved**. It is shown with
+its own style, so gaps in the resolver are easy to see.
+
+Not counted as unresolved, and shown as plain text:
+
+- names of `(chezscheme)` and `(rnrs ...)`. The explorer has a list
+  of them;
+- names from libraries with no source in the repo, e.g.
+  `(ychr runtime)`.
+
+`unresolved.html` lists the unresolved names by file, with links to
+their lines. `make explorer` prints the total. Unresolved names never
+fail a run or the CI (D14).
+
+## 5. Scheme
+
+The resolver is **shallow**: it works from the text of the files and
+never runs the Scheme-checker (D3). This is good enough because the
+dialect has no user macros apart from `match` (`STYLE.md`), so scope
+follows from the forms.
+
+That holds for `vhc/`, `checker/` and the tests. `spikes/` and a few
+fixtures define their own macros (about 20 `define-syntax` forms).
+Their uses are read as calls, so some names in them resolve wrongly
+or not at all. That is accepted.
+
+### 5.1 Reading
+
+One reader for all Scheme files. It keeps the position of every token
+and keeps comments (for highlighting and for Notes, §7). It must not
+stop at the first thing it doesn't know: Chez-only syntax in unchecked
+files is read as far as possible.
+
+### 5.2 Files
+
+- A library: `(library NAME (export ...) (import ...) BODY ...)`.
+- A program: an `(import ...)` form, then top-level forms. A later
+  top-level `(import ...)` adds its names from there on (the `bin/`
+  launchers have two).
+- A file with no `import` is read as if it imported `(chezscheme)`.
+
+### 5.3 Binding forms
+
+The forms of the checked subset (`docs/checker.md`, "The closed
+subset"): `define`, `lambda`, `case-lambda`, `let`, `let*`, `letrec`,
+named `let`, `let-values`, `let*-values`, `guard`, `parameterize`,
+`define-record-type` and `match`.
+
+Also, since unchecked files use them: `letrec*`, `do`,
+`define-values`, `define-syntax` (the name is a definition; the body
+is not resolved) and `define-condition-type` (the condition name, the
+constructor, the predicate and the accessors are definitions;
+`vhc/runtime/exception.sls` exports such names).
+
+The other forms of the subset bind nothing, but some of their parts
+are not expressions:
+
+- `case`: the keys of a clause (`[(pair quote) ...]`) are data;
+- `cond`, `case` and `guard` clauses: `else` and `=>` are keywords;
+- `quote`: all data. `quasiquote`: only the unquoted parts are
+  resolved;
+- `define-record-type`: the clause heads (`fields`, `mutable`,
+  `sealed`, ...) are keywords.
+
+Rules:
+
+- A form head is a keyword only when no local or top-level definition
+  of the file has that name.
+- Any other form is read as a call: its head and arguments are
+  resolved as expressions. This is a best effort for forms the
+  resolver doesn't know.
+- `match` patterns (`vhc/match.sls`, Note [match expansion]): a
+  variable in a pattern is a binder for the clause body. `_` and
+  `else` are not. The head `C` of a pattern `(C p ...)` is a use of
+  the constructor that `C?` belongs to (§6.4). `()`, `cons` and
+  `pair` heads are keywords.
+- `define-record-type`: the record name, the constructor, the
+  predicate and each accessor and mutator are definitions. Both
+  spellings are read: `(define-record-type name ...)` with the default
+  names, and `(define-record-type (name make pred) ...)`, and field
+  specs with explicit accessor names.
+
+### 5.4 Imports
+
+- `only`, `except`, `prefix` and `rename` are applied as R6RS says. A
+  `for` wrapper is dropped.
+- The file of a library `(a b c)` is `a/b/c.sls`. It is looked up
+  from each parent directory of the importing file, nearest first, up
+  to the repo root. This finds a fixture's own libraries before the
+  repo's (D17).
+- The exports of a project library are read from its header. An
+  imported name links to its definition in that library. When the
+  library imports the name itself, the link follows one more step.
+  When the library exports a name it doesn't define (a fixture, or a
+  form the resolver doesn't know), the link goes to the name in the
+  export list.
+- A name in an `(export ...)` list is a use of the file's definition.
+  A name in an `only`, `except` or `rename` set is a use of the
+  imported library's definition.
+- `(ychr ground-types M)` is the generated library of the YCHR module
+  `M` (§6.4). `(ychr generated P)` is the one of the CHR program `P`
+  (§6.5).
+- A library with no file in the repo gives plain names (§4.7).
+
+### 5.5 Results
+
+Each identifier in a resolved position is one of:
+
+- a local, with its binder;
+- a top-level definition of the file;
+- an imported definition, with its file;
+- a generated name, with its `.chr` declaration;
+- a primitive or external name;
+- unresolved.
+
+A link to a generated name is a guess only when the lookup of its
+YCHR module ends at step 3 of §6.3. A library name can't tie: the
+lookup of §5.4 stops at the first file.
+
+## 6. YCHR
+
+YCHR is not a side language here. The checker is mostly CHR, and every
+`core:` and `ir:` name in the compiler comes from a schema. A `.chr`
+declaration is a definition like any other: it has an anchor, an
+outline entry and a references entry.
+
+### 6.1 Reading
+
+A second reader. It keeps positions and comments, like the Scheme
+reader. YCHR's syntax is a small part of Prolog's
+(YCHR `docs/reference/language.md`, checked at the pinned commit):
+
+- Comments: `%` to the end of the line. No block comments.
+- Numbers: digits, or `digits.digits`. A `-` right before a number
+  makes it negative. No hex, no exponent, no `0'c`.
+- Strings: in `"`, with the escapes `\"`, `\\`, `\n`, `\t`. Any other
+  `\c` is `c`.
+- Atoms: a lower-case word, or anything in `'`. In a quoted atom `''`
+  is one quote, and the string escapes hold.
+- Variables: a word that starts with an upper-case letter or `_`.
+- Operators: the longest run of the characters `\:=<>+-*/#@^~!&?`.
+  `,`, `|` and `;` are tokens of their own.
+- A `.` ends a clause, with or without a space after it, unless it is
+  inside a number.
+- Word operators and keywords: `is`, `when`, `mod`, `div`, `rem`,
+  `fun`, `end`, `requiring`, `refining`, and the directive words of
+  §6.2.
+
+The reader records whether an atom was quoted. A keyword is only a
+keyword when it is not quoted: `'fun'(...)` is a term named `fun`,
+not a lambda (`vhc/chr/core.chr` has such constructors).
+
+### 6.2 Declarations
+
+| Declaration | Defines |
+|---|---|
+| `:- module(M, [exports])` | The module. An export entry (`type(T/N)`, `c/N` or `fun f/N`) links to its declaration |
+| `:- use_module(M)` | Nothing. `M` links to its file. `library(...)` modules are external |
+| `:- use_module(M, [imports])` | The same, and only the listed entries come in. Each entry links to its declaration in `M` |
+| `:- chr_type T ---> C(...) ; ...` | The type `T`, each constructor `C`, each field label |
+| `:- opaque_type T` | The type `T` |
+| `:- chr_constraint c(...), ...` (also `c/N`) | Each constraint, by name and arity. A constraint can have no arguments |
+| `:- function (f(...) -> t), ...` | Each function, by name and arity |
+| `name @ head <=> guard \| body.` (also `==>` and `\`) | The rule `name`, for the outline. A rule with no name has no outline entry |
+| `f(...) -> body.` (also with `when guard`) | Nothing: an equation of the function `f` |
+
+Exports and imports:
+
+- A `type(T/N)` entry stands for the type and all its constructors
+  and labels. `N` is the number of type parameters.
+- A module sees its own declarations and what its `use_module`s bring
+  in. Nothing else: names that a module doesn't export can't be
+  reached, and imports are not exported again.
+- The prelude is always in scope. A `library(L)` module brings in the
+  names of that library only. Both are external (§6.3).
+
+A type name inside a field, a constraint declaration or a function
+declaration links to the type's declaration, in this module or in one
+it uses. Types are looked up by name and number of parameters. YCHR's
+own type names (`int`, `float`, `string`, `any`, `type_name`, `bool`,
+`list`) are plain text. In a type, `fun(T, ...) -> R end` (or the
+same in parentheses, without `end`) is a function type: only its
+argument and result types are type names.
+
+A quoted atom (`'vhc-core'`, `'let-values'`) is the name without the
+quotes, here and in §6.4.
+
+YCHR has more directives, which the repo doesn't use: `open_function`,
+`class`, `open_class`, `extend_function`, `extend_class`,
+`extend_class_type`, `inline`, `constraint_use`, `macro`,
+`macro_decls`, macro clauses `Head ---> [Goals].`, and other export
+entry shapes (`type(T/N, [C, ...])`, `macro(N/A)`, `op(...)`). They
+are highlighted as directives and define nothing. Names inside them
+are not resolved.
+
+### 6.3 Rules
+
+Inside a rule or a function equation:
+
+- a term `f(...)` is looked up among the names in scope (§6.2). YCHR
+  has one namespace for constraints and functions, by name and arity,
+  and one for constructors, by name only. Where the term stands
+  decides:
+  - a rule head, or a goal of a body: a constraint or a function;
+  - an argument, or the right side of `is` or `=`: a function, else
+    a constructor;
+- `f()` is `f` with no arguments. An atom alone is looked up the same
+  way: a constraint or function with no arguments, or a nullary
+  constructor;
+- one match: a link. YCHR rejects a name with two providers, so
+  several matches only happen in code that doesn't compile: the link
+  goes to the first, as a guess;
+- no match: plain text when it is a built-in, else unresolved. The
+  explorer has the lists: the reserved forms (`true`, `=`, `is`,
+  `quote`, `tell`, ...), the prelude, and one list per library
+  (`lists`, `strings`), used only when the module imports it. The
+  lists come from YCHR's `libraries/*.chr` at the pinned commit;
+- a lambda `fun(X) -> ... end` binds its variables for its body. It
+  is not a call of a function named `fun`;
+- a variable is not a link. All occurrences of a variable in one rule
+  or equation share a mark, so the script can show them together
+  (§9). Not `_`: each `_` is a variable of its own;
+- forms the repo doesn't use (`M:name(...)`, `fun name/arity`,
+  `get_field`, `set_field`, `new_record`) are not resolved;
+- `host:f(...)` calls the Scheme procedure `f`. The explorer can't
+  know which library the build gives to the generated code, so it
+  links `f` to the one top-level Scheme definition of that name in
+  the repo, as a guess. Several or none: unresolved.
+
+The file of a module `M` is `M.chr`. The lookup follows the build
+(the `.chr` groups in the root `Makefile`: a group sees its own
+directory and `chr/`), in this order:
+
+1. the directory of the using file;
+2. `chr/` at the repo root;
+3. any other `M.chr` in the repo. With several, the one whose
+   directory shares the longest prefix with the using file wins, and
+   the link is a guess.
+
+For a Scheme file there is no "own directory" rule that fits: the
+importer is rarely next to the `.chr` file. This is the lookup for
+`M` in `(ychr ground-types M)` and for `MOD` in a name of a generated
+program (§6.5): when one such `.chr` file exists outside test data
+directories, it wins, and the link is not a guess. Else step 3
+(D17).
+
+### 6.4 Generated names: schemas
+
+`(ychr ground-types M)` exports, for the types of module `M`
+(`checker/schema.sls`, Note [Generated names]):
+
+| Declaration | Scheme names |
+|---|---|
+| Type `T` (not for an opaque type) | `T-type?` |
+| Constructor `C` with fields | `make-C`, `C?` |
+| Nullary constructor `C` | `C`, `C?` |
+| Field `L` of `C` | `C-L`, `C-with-L` |
+| Unlabelled field number `i` of `C`, from 1 | `C-i` |
+
+The explorer computes these names from the `.chr` source (D10). It
+does not read the generated schema files under `build/`.
+
+Each such name in Scheme, after the import's prefix is removed, links
+to the type, constructor or field. A `match` pattern head `C` links to
+the constructor.
+
+The table holds for every type, with one constructor or several, with
+or without parameters. YCHR refuses a schema where two declarations
+give the same Scheme name, so a name has one target.
+
+YCHR escapes a source name with a character outside ASCII letters,
+digits and `! $ % & * < = > ? ^ _ ~ + - . @`, or that starts with a
+digit or one of `+ - . @`. The explorer doesn't copy the escaping:
+such names stay unresolved and are reported. The repo has none today.
+
+### 6.5 Generated names: programs
+
+`(ychr generated P)` is the library of a whole CHR program, not of
+one module. `P` is the program's name: the build uses the name of the
+group's directory (`checker`).
+
+It exports the session maker `P`, and each exported constraint as
+`MOD:NAME/ARITY`, where `MOD` is any module of the program (e.g.
+`checker:check_library/4` and `sigs:tell_sigs/1`, both from
+`(ychr generated checker)`).
+
+- A constraint name links to the `chr_constraint` declaration of
+  `NAME/ARITY` in the module `MOD`. `MOD.chr` is found with the
+  lookup for Scheme files of §6.3.
+- The maker links to `P.chr` when there is one (`checker/checker.chr`),
+  else it is plain text.
+- The library also exports a short `NAME/ARITY` for a name that is
+  unique in the program, and internal names. No Scheme file uses
+  them: they are not resolved.
+
+## 7. Notes
+
+`STYLE.md` sets the convention: a block comment `#| Note [Title] ...
+|#` defines a Note, and comments cite it, as in `See Note [Title] in
+(lib)`. The code is looser than the guide, so the rules are:
+
+**Definitions.**
+
+- Scheme: a block comment that starts with `Note [Title]`.
+- YCHR: a `%` comment line that holds only `Note [Title]`. The Note
+  runs to the next such line or to the end of the comment block. One
+  block often holds several Notes.
+- A Note is a definition: anchor, outline entry, references entry.
+- Notes in other files (Haskell, Markdown) are not definitions.
+
+**Citations.** Any other `Note [Title]` in a comment of a Scheme or
+YCHR file is a citation, with or without "See".
+
+- A title can be split over two comment lines. The lines are joined
+  before the title is read.
+- `Notes [A] and [B]` cites both.
+- The target is what follows `in`: a library `(lib)`, or a file name
+  (`ty.chr`, `primops-narrow.sls`), looked up as in §5.4 and §6.3.
+- With no `in`: the same file. When the Note isn't there, the one
+  Note of that title in the repo, as a guess.
+- A citation that finds no Note is plain text. This is common and
+  not an error: GHC's Notes and the plugin's are cited too. The
+  unresolved report lists such citations apart, and they don't count
+  in the total.
+
+## 8. References and the name index
+
+For each file with definitions, `refs/<repo path>.html` has one entry
+per definition, with an anchor. An entry lists the uses of the
+definition across the repo, grouped by file. Each use shows its line
+number and the text of the line, and links to the line.
+
+- Definitions with an entry: top-level Scheme definitions, record
+  names, YCHR types, constructors, fields, constraints and functions,
+  and Notes.
+- Uses of a constructor include its Scheme generated names, `match`
+  pattern heads and its uses in CHR rules.
+- Uses that are guesses are marked.
+- A local binder has no entry. Its uses are shown by the script (§9).
+
+`names.html` lists every definition that has a references entry: name,
+kind, file. Sorted by name. Each row links to the definition and to
+its references entry.
+
+## 9. The script
+
+The pages must be fully usable with scripts off (D15). One
+hand-written script adds comfort:
+
+- **Search box.** Typing filters the definitions by name and shows the
+  best matches as links. The data is the same as `names.html`, loaded
+  from `assets/` with `<script src>` when the box is first used.
+- **Hover card.** Shows the tooltip text at once, in a card, in place
+  of the browser's slow tooltip.
+- **Occurrences.** Hovering or clicking a local name (Scheme) or a
+  variable (YCHR) marks its binder and all its uses.
+
+Rules:
+
+- Plain JavaScript, one file, no build step, no packages.
+- The logic that can be tested without a page (matching and ranking
+  names) is kept apart from the page glue, so `node --test` can run it
+  (§12).
+- No `fetch`, no storage, no network.
+
+## 10. Architecture
+
+The explorer is written in VHC's Scheme dialect and typed by the
+Scheme-checker (D6). Data types are YCHR schemas, as in the rest of
+the repo.
+
+It may import `(vhc std)`, `(vhc match)` and other general VHC
+libraries. It must not import checker internals such as
+`(checker read)` or `(checker scope)`: the two tools stay independent
+(D7).
+
+Three steps, like separate compilation (D11):
+
+1. **Index.** Read every file and collect its interface: what it
+   exports and defines at top level, its YCHR declarations, its
+   Notes, each with its anchor.
+2. **Pages.** For each file: resolve its names against its own text
+   and the interfaces, write its page, and produce a record of its
+   uses of definitions.
+3. **Link.** Merge the records. Write the references pages, the name
+   index, the search data, the unresolved report, the entry page and
+   the sidebar's tree.
+
+The steps grow with the milestones (§14): X0 has no index and its
+link step writes only the entry page and the tree.
+
+Lookups that need the whole repo (`host:` calls, a Note cited without
+its file) use the interfaces of step 1.
+
+A page must not hold anything that changes when another file changes
+its lines. That is why anchors are names (§4.4) and why uses are
+listed in separate pages (§8), and why the sidebar's tree is shared
+(§4.1). A page does change when a file it refers to renames or
+removes a definition.
+
+There is no cache (D12). The steps make one possible later: a file's
+page would be reused when the file and the interfaces it used are
+unchanged.
+
+At the end of a run the generator checks its own output: every link
+it wrote points to a page and an anchor that it wrote. A dangling
+link is a bug and fails the run.
+
+Layout:
+
+| Path | What |
+|---|---|
+| `code-explorer/*.sls` | The libraries, `(code-explorer NAME)` |
+| `code-explorer/chr/` | Its schemas. Module names start with `cx_`, since module names are unique in the repo |
+| `code-explorer/bin/` | The launcher |
+| `code-explorer/web/` | The style sheet, the script, the script's tests |
+| `code-explorer/tests/` | Scheme tests and fixtures |
+| `code-explorer/docs/` | This file |
+| `code-explorer/ychr-commit` | The YCHR commit the explorer was checked against (§12) |
+
+The language-specific parts (reading, resolving) and the shared parts
+(pages, records, link step) are kept apart, so another language can
+be added without a redesign (§15).
+
+## 11. Build, checks and CI
+
+Targets, run from the repo root:
+
+- `make explorer`: §2.
+- `make explorer-ci`: builds the explorer, runs the Scheme-checker on
+  it, runs its Scheme tests, the script tests and the smoke test
+  (§12). It needs `node`, and says so when it's missing.
+
+`make ci` doesn't run the explorer's checks, and `make explorer-ci`
+doesn't run VHC's (D13). So the explorer's sources are not added to
+the lists that `make build` and `make check` use (`SLS`,
+`CHECK_TYPED`). They get their own lists, used only by the explorer
+targets. The typed list names the source files: the checker takes
+every `.sls` under a directory it is given, fixtures included.
+
+CI runs the two as separate jobs. The explorer job still needs VHC's
+build (generated types, `(vhc std)`, the checker), and `make build`
+checks the whole toolchain, GHC and cabal included. So X0 must repeat
+or share the setup steps of the first job.
+
+The explorer is kept out of what VHC ships: it lives outside `vhc/`,
+and no install or packaging step may pick it up.
+
+Shared files. The explorer can't be fully apart from VHC's build. The
+first milestone (X0) does the needed edits in one goal:
+
+- the root `Makefile`: the two targets with their own source lists,
+  and `code-explorer/chr` as a `.chr` group;
+- `checker/prims/chez.scm`: signatures of Chez primitives the
+  explorer needs and the table lacks;
+- `.github/workflows/ci.yml`: the second job, with `nodejs`;
+
+After X0, any goal may edit the explorer's own part of the root
+`Makefile` (its source lists and targets), e.g. to add a source file.
+A new primitive signature is the only other planned reason to touch a
+VHC file. Anything else is a stop-and-ask. A task that edits a VHC
+file must also pass `make ci`.
+
+A VHC change to the checker can break the explorer's typed check.
+VHC's `make ci` doesn't see it: the explorer's CI job does, or the
+next explorer goal. The human decides who fixes it.
+
+The explorer has its own workflow, `EXPLORER_WORKFLOW.md` in
+`vhc-dev`. VHC's `WORKFLOW.md` doesn't apply. A goal is one milestone
+(`X0`, `X1`, ...), with tasks and no stages. Goals are in
+`vhc-dev/code-explorer/goals/<goal>/`; branches `x1/name`; worktrees
+`.worktrees/x1`; commits `X1/T01: ...`. Decisions
+are the `D<n>` of this file, not of `docs/spec.md`. Scheme style is
+the repo's `STYLE.md`.
+
+## 12. Tests
+
+- **Scheme unit tests** for the readers, the resolvers, the generated
+  names, Note links and the link step. They compare resolver results
+  as data, not as HTML.
+- **Fixtures**: small Scheme and `.chr` trees under
+  `code-explorer/tests/`, with expected results. The build and the
+  typed check must not pick up fixture files.
+- **Page tests**: a few golden pages, to catch broken HTML, anchors
+  and escaping.
+- **Script tests**: `node --test` on the script's logic, and
+  `node --check` on the file. No packages, no browser automation
+  (D16). The page glue is tested by hand at each goal hand-off.
+- **YCHR pin test**: `code-explorer/ychr-commit` holds the YCHR
+  commit that §6 and the lists of built-ins were checked against. A
+  test fails when it differs from `tools/ychr-commit`. To fix it:
+  check YCHR's changes to the syntax, the name rules and
+  `libraries/*.chr`, update the explorer, then the file (D26).
+- **Smoke test**: a full run on the repo itself. It fails when the
+  generator fails, when a tracked file has no page, or when a link
+  dangles. It prints the run time and the unresolved count.
+
+## 13. Performance
+
+A full run on the whole repo takes under 10 seconds on the human's
+machine (D12). The smoke test prints the time; it doesn't fail on it,
+since CI machines differ.
+
+When a full run is over the target, that is a stop-and-ask: optimise,
+or add the cache (§10).
+
+Size today: about 1,400 tracked files. 232 `.sls`, 114 `.ss` and 34
+`.chr` files make about 77k lines to resolve. The plain-text pages
+add about 210k lines (14 MB, mostly `.tsv` and `.vcore`; three
+`.tsv` files are over 1 MiB each). Binaries get stubs.
+
+## 14. Milestones
+
+Each one ends with a tool the human can run and try.
+
+### X0: skeleton
+
+- The shared-file edits of §11.
+- `make explorer`: a plain-text page for every tracked file, with line
+  numbers and `#L` anchors, stubs for binaries, the header with
+  breadcrumbs, the sidebar, the entry page.
+- `make explorer-ci`, with the smoke test and its timing, the YCHR
+  pin test and a first golden page test.
+
+Done when: both targets pass from a fresh clone, CI runs the two
+jobs, and every tracked file has a page.
+
+### X1: Scheme
+
+- The Scheme reader, highlighting and the resolver of §5, without
+  generated names.
+- Links, tooltips, outline, import links. The library name next to
+  the file name.
+- `.scm` highlighting. The banner page for a broken file.
+- The unresolved report.
+
+Done when: in `vhc/backend/lower.sls`, the human can follow locals,
+top-level names and imported names to their definitions, and come
+back with Back.
+
+### X2: YCHR schemas
+
+- The YCHR reader and highlighting.
+- The declarations of §6.2, type links, `use_module` links.
+- Generated schema names (§6.4): Scheme links into the schemas, with
+  the first guesses.
+
+Done when: `ir:make-top`, a predicate such as `ir:fun?`, a field
+accessor and a `(core:nonrec ...)` pattern each link to `ir.chr` or
+`core.chr`.
+
+### X3: references and search
+
+- The link step: references pages, the name index. Definition names
+  and the header's `names.html` link become links.
+- Notes (§7).
+- The script: search box, hover card and occurrences of Scheme
+  locals, with its tests.
+
+Done when: from a constructor in `ir.chr`, the human sees all its
+Scheme uses; a `See Note [...]` comment links to the Note.
+
+### X4: YCHR rule programs
+
+- Rules and functions (§6.3), `host:` calls, occurrences of YCHR
+  variables.
+- Generated program names (§6.5).
+- References entries for constraints and functions, and their uses
+  in rules and in Scheme.
+
+Done when: in `checker/infer.chr`, a constraint in a rule body links
+to its declaration, and `checker:check_library/4` in Scheme links to
+`checker.chr`.
+
+## 15. Later work
+
+Not planned. Listed so the design leaves room.
+
+- VHC Core (`.vcore`) and the VHC IR, read from files dumped by hand.
+  Their names (`(e UNIT MODULE OCC)`, `(l OCC N)`) carry their own
+  binding structure, so no guessing is needed.
+- The Scheme that VHC generates.
+- A cache per file (§10).
+- Text search across files.
+- Types in tooltips, from the Scheme-checker's interface dump.
+- "Who imports this library".
+
+## 16. Open questions
+
+- **Fixtures and the build.** Fixture `.chr` files under
+  `code-explorer/tests/` must stay out of the `.chr` groups and of
+  the unique-module-name check. Today only `chr` directories under
+  `tests/` are searched, so this should hold; X0's plan checks it.
+- **Large pages.** The biggest `.tsv` files give pages of several
+  MB. If they make the browser slow or a run miss its target, that is
+  a stop-and-ask.
+
+## 17. Decision log
+
+All decided by the human on 2026-11-29, unless marked "default": a
+default the human approved as part of a list, or that the draft
+proposes.
+
+| Id | Decision |
+|---|---|
+| D1 | The tool lives in `code-explorer/` in the VHC repo. It is an internal tool, not part of the user installation. Its goals live in `vhc-dev/code-explorer/goals/`. Its workflow is its own file, `EXPLORER_WORKFLOW.md`: lighter than VHC's, and nothing in `vhc-dev` is shared (2026-11-30; first: a shared `WORKFLOW.md`) |
+| D2 | Only a source view. No docs view, no diff mode, no keyboard shortcuts, no accessibility rules, no user-defined highlighting |
+| D3 | Shallow resolution only. The Scheme-checker and VHC are never run. Simpler, covers unchecked files too, and keeps the tool independent. Costs: no types, and some names stay unresolved |
+| D4 | VHC Core and the IR are not in v1. Rejected for now: reading pre-dumped Core and IR files |
+| D5 | No code from `haskell-reviewer`. The two tools are only alike on the surface; this one is simpler and tied to one code base. Rejected: a Haskell server with a SolidJS frontend ported from it |
+| D6 | Written in VHC's Scheme dialect and typed by the Scheme-checker, so CI checks it |
+| D7 | It may import VHC libraries such as `(vhc std)` and `(vhc match)`. Not checker internals (default) |
+| D8 | YCHR is supported from the start and integrated with Scheme: schemas and rule programs, with links both ways |
+| D9 | YCHR rule programs are fully supported, not only highlighted |
+| D10 | Generated names are computed from the `.chr` source, not read from schema files under `build/`. Escaped names stay unresolved |
+| D11 | Static pages, generated ahead. No server. Three steps: index, pages, link (the steps are the draft's design) |
+| D12 | No cache at first. Target: a full run under 10 seconds. A cache per file is added only if a full run is too slow |
+| D13 | `make explorer` writes to `build/explorer/` and prints the entry page's path. It doesn't open the browser. `make explorer-ci` is separate from `make ci`, and CI runs them as two jobs. It includes a smoke test on the whole repo |
+| D14 | Unresolved names are reported, never an error |
+| D15 | The pages work without scripts. One plain script adds comfort (search box, hover card, occurrences) |
+| D16 | Node is a dev-only dependency, for the script's tests: the built-in test runner, no packages, no browser automation |
+| D17 | Library files are looked up nearest first, so fixtures find their own (default). YCHR module files follow the build's groups: own directory, then `chr/`, then the nearest other file as a guess (changed after review: the nearest-first rule alone picked a fixture's `scheme.chr` for real code) |
+| D18 | Files shown: Scheme and YCHR with links, `.scm` with highlighting, everything else tracked as plain text (binaries: a stub, D21) |
+| D19 | Features: sidebar, highlighting, go to definition, references, hover, outline, name search, line anchors, Note links, import links, browser history. No text search |
+| D20 | The sidebar shows the full tree (2026-11-30). The tree is one shared copy, not repeated in each page. Rejected: only the file's directory and its parents |
+| D21 | Every text file of an unsupported type is shown as plain text, whatever its size (2026-11-30). Only files that are not UTF-8 get a stub. Rejected: stubs over 1 MiB |
+| D22 | A broken Scheme or YCHR file gets a plain-text page with a banner. Guesses have a dotted underline. External libraries have no page. Light and dark follow the OS (defaults) |
+| D23 | Browsers: current Firefox and Chromium |
+| D24 | Milestones X0 to X4 (§14). Ids, branches and paths as in §11 |
+| D25 | Notes: any `Note [Title]` in a comment that isn't a definition is a citation; targets can be a library, a file name or nothing. A citation with no Note in Scheme or YCHR files is plain text, listed apart (after review; the first draft only knew `See Note [X] in (lib)`, which is under half of the citations) |
+| D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
