@@ -1,8 +1,8 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export flat-reps rep-width strict-leaves? leaf-slot sum-slot-reps sum-layout box-rep?
-          box-con?
+  (export flat-reps rep-width strict-leaves? leaf-slots leaf-slot sum-slot-reps sum-layout
+          box-rep? box-con?
           ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
@@ -24,6 +24,8 @@
   - flat-reps, rep-width: the leaves of a rep after flattening
     (D89), and how many. The iface's fun arity uses rep-width.
     Lowering flattens binders and args by flat-reps.
+  - leaf-slots: the record field of each leaf of a con. Codegen
+    builds the records by it, vhc-run's printer reads them by it.
   - leaf-slot, sum-slot-reps, sum-layout: the slots of an unboxed
     sum, and where each field goes (Note [Unboxed sum slots]). A sum
     REP computed from a TYPE must be the plugin's.
@@ -68,6 +70,16 @@
   ;; flat-reps. A zero is one dummy.
   (define (rep-width rep)
     (length (flat-reps rep)))
+
+  ;; The field index of each leaf of reps: none for a zero leaf, else
+  ;; 0, 1, … in order. A con record has a field per leaf that is not
+  ;; zero.
+  (define (leaf-slots reps)
+    (let loop ([reps reps] [i 0])
+      (cond
+        [(null? reps) '()]
+        [(core:zero? (car reps)) (cons none (loop (cdr reps) i))]
+        [else (cons (some i) (loop (cdr reps) (+ i 1)))])))
 
   #| Note [Unboxed sum slots]
 

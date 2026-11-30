@@ -2,9 +2,9 @@
 
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
-vhc-run loads the objects of a program and forces some of its
+vhc-run loads the objects of a program and prints some of its
 binders. They are developer tools until `vhc` (M8). Spec: §2.2,
-§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218.
+§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219.
 
 ## Commands
 
@@ -115,8 +115,8 @@ exit 2 with the reader's message.
 ## vhc-run
 
 Loads the program whose root module is FILE.vcore's (its header), then
-forces each NAME, a top-level binder of that module, and prints `NAME =
-VALUE` on stdout. With no NAME it only loads. Options come first; the
+prints each NAME, a top-level binder of that module, as `NAME = TEXT`
+on stdout. With no NAME it only loads. Options come first; the
 NAMEs are the rest, or what follows `--` (for a NAME like `-->`).
 After the first NAME everything is a NAME, `--` too.
 
@@ -135,11 +135,37 @@ whose static data reads the other's top (a con top's field) goes
 second. Two modules whose static data read each other are "cycle with
 static data", exit 2: no placeholders in M2.
 
-VALUE is a stand-in until the printer (S05.T02): Chez's `write` of the
-value in WHNF. A box Int is its number. An exception while forcing
-prints `NAME = *** exception: MSG` and the next NAME still runs.
+TEXT is what GHC's `show` gives with derived `Show` instances (D219,
+Note [Show] in `(vhc backend show)`). The printer reads the NAME's
+TYPE and the decls in FILE.vcore, so it needs no `Show` instance:
 
-Exit status: 0 ok. 1 forcing some NAME raised. 2 anything else, before
+- `Some (-3)`, `Rec {ra = 1, rb = True}`, `(1,True)`, `[1,2]`,
+  `"hi\n"`, `1.0e-2`, and `(-1) :| [2,3]` for a `:|` with no fixity
+  declaration. GHC's boxes (Int, Word, Char, Double,
+  Float, IntN, WordN) print as literals. Any other box prints as
+  derived Show does: `data N = N Int#` gives `N 5#`.
+- An operator con with two fields prints infix at infixl 9, also
+  when declared prefix; a con declared infix with backticks prints
+  prefix (Core has no fixities and no "declared infix" mark yet).
+  GHC's NonEmpty (`infixr 5`) prints `-1 :| [2,3]`, so differs.
+- Gaps: a field whose type is a family app, a data-family value and
+  a top of type `forall a. a` print `<?>` (the last is not forced).
+- Unlifted fields as derived Show: `3#`, `3##`, `'c'#`, `-3#Int8`.
+  Other unlifted values (Addr#, arrays, State#, unboxed tuples): `<#>`.
+- Markers, never forced: `<function>`, `<dictionary>` (a class), `<?>`
+  (a type it can't see: a type variable, a family, an existential).
+- Integer and Natural print as their cons for now (`IS 3#`, M3).
+
+Printing forces what it prints, like `show`. Evaluated thunks are
+written back, so a later NAME sees them. When a force raises, the
+line is the text so far, then `*** exception: MSG`, as in GHCi: `r =
+[1,2,*** exception: divide by zero`. The next NAME still runs.
+
+Limits, for cyclic and infinite values: a list prints 100 elements at
+most, then `,...]` (a string: `"abc"...`); a NAME prints 10000 values
+at most, then `...` ends the line.
+
+Exit status: 0 ok. 1 printing some NAME raised. 2 anything else, before
 any NAME is forced: bad usage, a missing file or dir, a .vcore that
 doesn't read or has no externals section, a NAME with no binder in the
 root module, a module with no .vbi or a bad one, a .vbi with no .so,

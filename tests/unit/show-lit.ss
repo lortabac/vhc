@@ -70,3 +70,38 @@
 (table! "prim-lit at 11" (lambda (p) (prim-lit (car p) (cdr p) 11))
         `((("Int#" . -3) "(-3)") (("Word#" . 3) "3") (("Char#" . 99) "'c'")
           (("Double#" . -1.5) "(-1.5)") (("ByteArray#" . 0) #f)))
+
+(table! "numeric-prim?" numeric-prim?
+        '(("Int#" #t) ("Word64#" #t) ("Char#" #t) ("Double#" #t) ("Addr#" #f)
+          ("ByteArray#" #f)))
+
+;;; A string one char at a time: the same text as show-string-lit
+
+;; codes as string-char-lit writes them, between quotes.
+(define (by-char codes)
+  (string-append "\""
+                 (apply string-append
+                        (let loop ([cs codes])
+                          (cond
+                            [(null? cs) '()]
+                            [else (cons (string-char-lit (car cs)
+                                                         (if (null? (cdr cs)) #f (cadr cs)))
+                                        (loop (cdr cs)))])))
+                 "\""))
+
+(for-each (lambda (codes)
+            (check-equal! (format "by char ~s" codes) (show-string-lit codes) (by-char codes)))
+          '((97 34 98) (14 72) (14 104) (1234 53) (200 57) (-1 53) (55296 48) (92 10 127)
+            ()))
+
+(table! "string-protect" (lambda (p) (string-protect (car p) (cdr p)))
+        '(((97 . 48) "") ((14 . 72) "\\&") ((14 . 104) "") ((128 . 57) "\\&")
+          ((128 . 97) "") ((-1 . 53) "\\&") ((127 . 48) "") ((1234 . 34) "")))
+
+;; string-char-lit with a next is the text alone, then string-protect.
+(for-each (lambda (p)
+            (check-equal! (format "protect ~s" p)
+                          (string-char-lit (car p) (cdr p))
+                          (string-append (string-char-lit (car p) #f)
+                                         (string-protect (car p) (cdr p)))))
+          '((97 . 48) (14 . 72) (14 . 104) (128 . 57) (200 . 97) (-1 . 53) (34 . 49)))

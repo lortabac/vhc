@@ -1,5 +1,6 @@
 ;;; Data values: constructor record types, tag tables, dataToTag#,
-;;; field write-back (spec §8.1, §8.2, docs/runtime.md).
+;;; field write-back, and a checked view for show (spec §8.1, §8.2,
+;;; docs/runtime.md).
 ;;;
 ;;; Representation (§8.1):
 ;;; - a nullary constructor is its tag, a fixnum (0-based);
@@ -40,7 +41,9 @@
           ;; Tags
           register-tag-table! data->tag
           ;; Write-back
-          force-field! force-car! force-cdr!)
+          force-field! force-car! force-cdr!
+          ;; For show
+          value->number)
   (import (chezscheme) (vhc runtime prims) (vhc runtime thunk))
 
   ;;; Record types
@@ -173,4 +176,14 @@
           (let ([v (force-thunk x)])
             (set-cdr! p v)
             v)
-          x))))
+          x)))
+
+  ;;; For show
+
+  ;; x, if it is a number, else an error. vhc-run's printer is checked
+  ;; code and sees a value as any: its type says x is a number (a box
+  ;; or an unlifted field), and this makes sure.
+  (define (value->number x)
+    (if (number? x)
+        x
+        (error 'value->number "not a number" x))))

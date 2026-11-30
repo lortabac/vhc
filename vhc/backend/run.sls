@@ -1,6 +1,7 @@
-;;; vhc-run's main (spec §9.1, D191 (2), D218): reads a program's
-;;; .vcore, loads the objects of its modules in order and forces the
-;;; named binders. bin/vhc-run sets the library paths and calls main.
+;;; vhc-run's main (spec §9.1, D191 (2), D218, D219): reads a
+;;; program's .vcore, loads the objects of its modules in order and
+;;; prints the named binders. bin/vhc-run sets the library paths and
+;;; calls main.
 ;;;
 ;;; The loading is (vhc backend load)'s. This library imports the
 ;;; runtime through the umbrella, whose signature table types the
@@ -19,7 +20,7 @@
           (only (vhc backend rep) nospec-name?)
           (only (vhc backend imports) name-text)
           (vhc backend load)
-          (only (vhc runtime) whnf)
+          (vhc backend show)
           (only (vhc runtime exception) haskell-exception?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -29,7 +30,7 @@
     "usage: vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]")
 
   ;; Runs vhc-run. args: the command-line arguments. Returns the exit
-  ;; status: 0 ok, 1 some NAME raised while it was forced, 2 anything
+  ;; status: 0 ok, 1 some NAME raised while it was printed, 2 anything
   ;; else (bad usage, files, a NAME with no binder, a load problem, an
   ;; unresolved external, an internal error). See Note [Running].
   ;; Options come first; the NAMEs are the rest, or what follows --.
@@ -98,14 +99,15 @@
   "unresolved external" at level 2 (Note [Load checks]); at level 3
   it is undefined behaviour, as is a stale call that runs later.
 
-  Then each NAME in order is forced to WHNF and printed as "NAME =
-  TEXT" on stdout. TEXT is a stand-in for now: Chez's write of the
-  value, with print-graph on (a cyclic list would loop). A box Int is
-  its fixnum. If forcing raises, the line is "NAME = *** exception:
-  MSG" (the message of a Haskell exception, else Chez's text), the
-  next NAME still runs, and the status is 1. A thunk left
-  blackholed by the raise gives <<loop>> to a later NAME that shares
-  it (D191 (7) 5).
+  Then each NAME in order is printed as "NAME = TEXT" on stdout. TEXT
+  is show's, from the binder's TYPE and the .vcore's decls (Note
+  [Show] in (vhc backend show)). Printing forces the value, and only
+  what it prints: a function NAME is <function>, not forced. If a
+  force raises, the line is the text so far, then "*** exception:
+  MSG" (the message of a Haskell exception, else Chez's text): "r =
+  [1,2,*** exception: divide by zero". The next NAME still runs, and
+  the status is 1. A thunk left blackholed by the raise gives
+  <<loop>> to a later NAME that shares it (D191 (7) 5).
 
   With no NAME, vhc-run only loads.
   |#
@@ -162,7 +164,7 @@
              [(pair? bad)
               (say-unresolved! bad)
               2]
-             [else (force-names! unit mname names)]))])))
+             [else (print-names! v unit mname names)]))])))
 
   ;; Says "unresolved external T" for each text T.
   (define (say-unresolved! texts)
@@ -204,7 +206,8 @@
       (for-each (lambda (o)
                   (let ([x (obj-iface o)])
                     (hashtable-set! ifaces
-                                    (module-key (iface:iface-unit x) (iface:iface-module x))
+                                    (module-key (iface:iface-unit x)
+                                                (iface:iface-module x))
                                     x)))
                 objs)
       (map name-text
@@ -231,28 +234,35 @@
                            (iface:iface-binders x)))))]
       [(core:l _ _) #f]))
 
-  ;; Forces each NAME of unit:mname and prints it (Note [Running]).
+  ;; Prints each NAME of unit:mname, a binder of v (Note [Running]).
   ;; Gives 1 if one raised, else 0.
-  (define (force-names! unit mname names)
-    (let ([raised? (box #f)])
+  (define (print-names! v unit mname names)
+    (let ([env (make-show-env (append (cf:vcore-decls v)
+                                      (map core:extdecl-decl (cf:vcore-extdecls v))))]
+          [raised? (box #f)])
       (for-each
        (lambda (n)
-         (let ([text (guard (c [else
-                                (set-box! raised? #t)
-                                (string-append "*** exception: " (exception-text c))])
-                       (value-text
-                        (whnf (top-level-value (top-symbol (core:make-e unit mname n))))))])
-           (print-lines! (list (string-append n " = " text)))))
+         (let-values ([(port text) (open-string-output-port)])
+           (guard (c [else
+                      (set-box! raised? #t)
+                      (put-string port
+                                  (string-append "*** exception: " (exception-text c)))])
+             (show-value! env default-show-limits (binder-type v unit mname n)
+                          (top-level-value (top-symbol (core:make-e unit mname n)))
+                          port))
+           (print-lines! (list (string-append n " = " (text))))))
        names)
       (if (unbox raised?) 1 0)))
 
-  ;; The text of x, a value in WHNF: a stand-in until the printer
-  ;; (Note [Running]).
-  (define (value-text x)
-    (call-with-string-output-port
-     (lambda (out)
-       (parameterize ([print-graph #t])
-         (write x out)))))
+  ;; The TYPE of the binder occ of unit:mname in v, which must be one.
+  (define (binder-type v unit mname occ)
+    (let ([b (find-binder v unit mname occ)])
+      (if b
+          (match b
+            [(core:id _ ty _ _) ty]
+            [(core:tybndr name _) (error 'binder-type "type binder" name)]
+            [(core:cobndr name _) (error 'binder-type "coercion binder" name)])
+          (error 'binder-type "no binder" occ))))
 
   ;; The message of a Haskell exception, else what Chez prints for c.
   (define (exception-text c)

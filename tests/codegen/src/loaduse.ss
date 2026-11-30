@@ -3,7 +3,8 @@
 ;;; The root of a two-module program for tests/unit/vhc-run.ss, over
 ;;; loadlib.vcore: a static con that reads LoadLib's k at load (a
 ;;; static ref, so LoadLib loads first), CAFs that call LoadLib.add,
-;;; and a CAF that raises divide by zero.
+;;; a CAF that raises divide by zero, and a con whose lazy field is
+;;; that CAF.
 
 (define (prim-name occ) `(e "ghc-internal" "GHC.Internal.Prim" ,occ))
 (define (types-name occ) `(e "ghc-internal" "GHC.Internal.Types" ,occ))
@@ -677,4 +678,6 @@
       ((alt default () (app (var ,(lib "N")) ,(loc "s" 0))))))
   ;; after = LoadLib.add two two: 4
   (nonrec (id ,(me "after") ,n-t lifted #f)
-    (app (var ,(lib "add")) (var ,(me "two")) (var ,(me "two")))))
+    (app (var ,(lib "add")) (var ,(me "two")) (var ,(me "two"))))
+  ;; lazyBoom = Q boom: the lazy field raises when it is printed
+  (nonrec (id ,(me "lazyBoom") ,q-t lifted #f) (app (var ,(lib "Q")) (var ,(me "boom")))))

@@ -1,7 +1,7 @@
 ;;; bin/vhc-run and its loader (spec §9.1, D218): the load order on
 ;;; in-memory ifaces, then the CLI on the fixtures loadlib, loaduse,
 ;;; cyca and cycb of tests/codegen, compiled here with bin/vhc-backend:
-;;; usage, forcing and printing, the trace, an hs-boot cycle, and each
+;;; usage, printing (D219), the trace, an hs-boot cycle, and each
 ;;; problem before forcing (a missing or bad file, a stale object, a
 ;;; static cycle, an unresolved external).
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
@@ -195,21 +195,20 @@
 
 ;;; Running
 
-(check-run! "run: a CAF across modules" (string-append use-args " r") 0 "r = 5\n" "")
+(check-run! "run: a CAF across modules" (string-append use-args " r") 0 "r = N 5#\n" "")
 (check-run! "run: no NAME only loads" use-args 0 "" "")
 (check-run! "run: names after --" (string-append use-args " -- r two") 0
-            "r = 5\ntwo = 2\n" "")
+            "r = N 5#\ntwo = N 2#\n" "")
 
-(let-values ([(st o e) (vhc-run (string-append use-args " sq"))])
-  (check-equal! "run: a static con of a static ref" '(0 "") (list st e))
-  (check! "run: sq printed" (starts-with? o "sq = #[main:LoadLib.Q%rtd%")))
+(check-run! "run: a static con of a static ref" (string-append use-args " sq") 0
+            "sq = Q (N 3#)\n" "")
 
 (check-run! "run: an exception, then the next NAME"
             (string-append use-args " r boom after") 1
-            "r = 5\nboom = *** exception: divide by zero\nafter = 4\n" "")
+            "r = N 5#\nboom = *** exception: divide by zero\nafter = N 4#\n" "")
 
 (check-run! "run: --trace, LoadLib first (a static ref)"
-            (string-append "--trace " use-args " r") 0 "r = 5\n"
+            (string-append "--trace " use-args " r") 0 "r = N 5#\n"
             (string-append "load main:LoadLib " (so-of out "LoadLib") "\n"
                            "load main:LoadUse " (so-of out "LoadUse") "\n"))
 
@@ -218,16 +217,16 @@
               (run-capture (string-append "cd " out " && timeout 120 " (scheme-bin)
                                           " --script ../../../bin/vhc-run --core ../../../"
                                           loaduse " r"))])
-  (check-equal! "run: --obj defaults to ." '(0 "r = 5\n" "") (list st o e)))
+  (check-equal! "run: --obj defaults to ." '(0 "r = N 5#\n" "") (list st o e)))
 
 ;; The first --obj that has the module wins.
 (check-run! "run: --obj order" (string-append "--obj " cyc-out " " use-args " r") 0
-            "r = 5\n" "")
+            "r = N 5#\n" "")
 
 ;; hs-boot: CycA reads CycB only in a CAF, CycB's static qb reads CycA.
 (check-run! "run: a cycle, CycA first"
             (string-append "--trace --obj " cyc-out " --core " (fixture "cyca") " ra a") 0
-            "ra = 1\na = 1\n"
+            "ra = N 1#\na = N 1#\n"
             (string-append "load main:CycA " (so-of cyc-out "CycA") "\n"
                            "load main:CycB " (so-of cyc-out "CycB") "\n"))
 
@@ -373,7 +372,7 @@
   (check-run! "force: a Chez condition"
               (string-append "--obj " dir " --core " loaduse " r two") 1
               (string-append "r = *** exception: Exception in vector-ref: 0 is not a"
-                             " valid index for #()\ntwo = 2\n")
+                             " valid index for #()\ntwo = N 2#\n")
               ""))
 
 (let ([dir (fake-lib! "raise-symbol"
@@ -392,5 +391,9 @@
 ;; A thunk left blackholed by a raise is <<loop>> the next time
 ;; (D191 (7) 5).
 (check-run! "force: <<loop>> after a raise" (string-append use-args " boom boom r") 1
-            "boom = *** exception: divide by zero\nboom = *** exception: <<loop>>\nr = 5\n"
+            "boom = *** exception: divide by zero\nboom = *** exception: <<loop>>\nr = N 5#\n"
             "")
+
+;; A lazy field that raises: the text so far, then the exception.
+(check-run! "print: a lazy field raises" (string-append use-args " lazyBoom after") 1
+            "lazyBoom = Q *** exception: divide by zero\nafter = N 4#\n" "")

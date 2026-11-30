@@ -6,10 +6,12 @@
     show-int show-double show-float
     ;; Chars and strings, over code points
     show-char-lit show-string-lit
+    ;; A string one char at a time
+    string-char-lit string-protect
     ;; Prim values, by the occ of their prim tycon
-    prim-lit unlifted-lit)
+    numeric-prim? prim-lit unlifted-lit)
   (import (chezscheme)
-          (only (vhc std) some none snd))
+          (only (vhc std) some none some? snd))
 
   #| Note [Literal text]
 
@@ -198,6 +200,27 @@
            (loop (cdr cs))))
        (put-string port "\""))))
 
+  ;; code as it is written inside a string literal, given the code
+  ;; that comes next (none at the end of the text). For a printer that
+  ;; writes a string as it forces it.
+  (define (string-char-lit code next)
+    (call-with-string-output-port
+     (lambda (port)
+       (if (= code 34)
+           (put-string port "\\\"")
+           (put-lit-char port code (if next (list next) '()))))))
+
+  ;; What goes between code and next in a string: \& when next
+  ;; would change code's escape (GHC's protectEsc), else "". So
+  ;; (string-char-lit code (some next)) is (string-char-lit code none)
+  ;; then this. A printer writes a char's escape at once and this
+  ;; after it forces the next char, as GHC does.
+  (define (string-protect code next)
+    (if (or (and (or (> code 127) (< code 0)) (<= 48 next 57))
+            (and (= code 14) (= next 72)))
+        "\\&"
+        ""))
+
   ;; GHC's showLitChar of code, then \& if the next code (the head of
   ;; rest) would change the escape's meaning.
   (define (put-lit-char port code rest)
@@ -237,6 +260,11 @@
       ("Int64#" . "#Int64")
       ("Word8#" . "#Word8") ("Word16#" . "#Word16") ("Word32#" . "#Word32")
       ("Word64#" . "#Word64")))
+
+  ;; Is occ a numeric prim tycon (of ghc-internal:GHC.Internal.Prim:
+  ;; the caller checks the module)? prim-lit and unlifted-lit know it.
+  (define (numeric-prim? occ)
+    (some? (assp (lambda (o) (string=? o occ)) prim-suffixes)))
 
   ;; The literal of x, a value of the prim tycon occ (of
   ;; ghc-internal:GHC.Internal.Prim: the caller checks the module), at

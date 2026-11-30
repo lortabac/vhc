@@ -1,7 +1,8 @@
 # Codegen fixtures
 
-Hand-written Core for tests/unit/codegen.ss (and for
-tests/unit/vhc-run.ss: the last four files below). Each file reads,
+Hand-written Core for tests/unit/codegen.ss, and for
+tests/unit/vhc-run.ss (loadlib, loaduse, cyca, cycb) and
+tests/unit/show.ss (shows): the last five files below. Each file reads,
 lints and lowers clean, and its IR lints clean. The test compiles the
 module's code (vhc backend codegen) at levels 3 and 2, loads the .so
 in the test process and calls its tops; then it does the same through
@@ -98,7 +99,20 @@ tests/unit/vcore-build.ss builds every source again and compares.
   and q = Q k (static cons), add (fun 2). LoadUse: two = N 2#, sq =
   Q LoadLib.k (reads LoadLib at load: a static ref, so LoadLib loads
   first), the CAFs r = add two k (5) and after = add two two (4),
-  and boom (quotInt# by 0: divide by zero).
+  boom (quotInt# by 0: divide by zero), and lazyBoom = Q boom (a lazy
+  field that raises when printed).
 - cyca.vcore, cycb.vcore: an hs-boot cycle for
   tests/unit/vhc-run.ss. CycA reads CycB.qb only in the CAF ra (1);
   CycB's qb = Q CycA.a reads CycA at load. So CycA loads first.
+- shows.vcore: module Shows, values for vhc-run's printer
+  (tests/unit/show.ss, D219). Own types for each rule of Note [Show]
+  in (vhc backend show): Maybe-like Opt, a record, an infix con :|, an
+  operator con with 3 fields, unlifted fields of 8 prims, an own box
+  N, unpacked fields (an Int, a product, a newtype, a sum: Opt Int
+  in a Sum2# REPARG), a zero-width
+  field, an existential, a class and its dictionary, a theta REPARG,
+  a function field, a newtype and a record newtype. GHC's Bool, Int,
+  Char, Double, Float, Word, List, (,) and () come as extdecls; the
+  test never loads ghc-internal. Tops: static cons, a string with
+  \& cases, a cyclic list, a polymorphic None, and CAFs that raise
+  (alone, in a lazy field, at a list's tail, after a char that waits).

@@ -37,6 +37,7 @@
     apply-fn apply1 apply2 apply3 apply4
     ;; (vhc runtime data)
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
+    value->number
     ;; (vhc runtime ffi)
     foreign-call foreign-procedure-for make-string-literal rts:stg_absentErrorzh
     rts:stg_paniczh string-literal-address

@@ -6,4 +6,14 @@
 ;;; Format: Note [Signature tables] in (checker sigs).
 (signatures (vhc runtime)
   ;; v in WHNF: forces a thunk, else gives v
-  (whnf (a) -> any))
+  (whnf (a) -> any)
+  ;; For vhc-run's printer, (vhc backend show)
+  ;; the 0-based tag of a data value, forced first
+  (data->tag (a) -> number)
+  ;; field i of a con record in WHNF, written back
+  (force-field! (a number) -> any)
+  ;; the car and cdr of a pair in WHNF, written back
+  (force-car! (a) -> any)
+  (force-cdr! (a) -> any)
+  ;; x if it is a number, else an error
+  (value->number (a) -> number))

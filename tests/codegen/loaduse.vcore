@@ -28,3 +28,4 @@
 (nonrec (id (e "main" "LoadUse" "r") (tcon (e "main" "LoadLib" "N")) lifted #f) (app (var (e "main" "LoadLib" "add")) (var (e "main" "LoadUse" "two")) (var (e "main" "LoadLib" "k"))))
 (nonrec (id (e "main" "LoadUse" "boom") (tcon (e "main" "LoadLib" "N")) lifted #f) (case (app (var (e "ghc-internal" "GHC.Internal.Prim" "quotInt#")) (lit (num int 1)) (lit (num int 0))) (id (l "s" 0) (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#")) int #f) (tcon (e "main" "LoadLib" "N")) ((alt default () (app (var (e "main" "LoadLib" "N")) (var (l "s" 0)))))))
 (nonrec (id (e "main" "LoadUse" "after") (tcon (e "main" "LoadLib" "N")) lifted #f) (app (var (e "main" "LoadLib" "add")) (var (e "main" "LoadUse" "two")) (var (e "main" "LoadUse" "two"))))
+(nonrec (id (e "main" "LoadUse" "lazyBoom") (tcon (e "main" "LoadLib" "Q")) lifted #f) (app (var (e "main" "LoadLib" "Q")) (var (e "main" "LoadUse" "boom"))))

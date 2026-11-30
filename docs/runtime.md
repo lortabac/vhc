@@ -25,7 +25,11 @@ D218). Keep the table in step with the exports:
 
 | Name | Type | Used by |
 |---|---|---|
-| `whnf` | `(a) -> any` | `vhc-run`: forces a NAME |
+| `whnf` | `(a) -> any` | `vhc-run`'s printer: forces a value |
+| `data->tag` | `(a) -> number` | the printer: picks the con |
+| `force-field!` | `(a number) -> any` | the printer: reads a field |
+| `force-car!`, `force-cdr!` | `(a) -> any` | the printer: walks a list |
+| `value->number` | `(a) -> number` | the printer: a box's or an unlifted field's number |
 
 A tool imports a name with `(only (vhc runtime) NAME)`. It takes
 exceptions from `(vhc runtime exception)`, which has its own table.
@@ -308,7 +312,8 @@ doesn't, at levels 2 and 3 (S2 may revisit).
 ## (vhc runtime data)
 
 `vhc/runtime/data.sls` holds the constructor record types, the tag
-tables, `dataToTag#` and field write-back (spec §8.1, §8.2). It
+tables, `dataToTag#`, field write-back (spec §8.1, §8.2) and
+`value->number` for `vhc-run`'s printer (D219). It
 imports prims (record ops) and thunk. The source is the same in both
 variants. The checker checks it (`--no-types`).
 
@@ -319,6 +324,7 @@ variants. The checker checks it (`--no-types`).
 | `(data->tag x)` | the 0-based tag of `x`. Forces `x` first |
 | `(force-field! r i)` | field `i` of `r` in WHNF, written back if it was a thunk |
 | `(force-car! p)`, `(force-cdr! p)` | the same on a pair |
+| `(value->number x)` | `x` if it is a number, else an error. For `vhc-run`'s printer: it is checked code and sees values as `any` |
 
 Representation (§8.1):
 
