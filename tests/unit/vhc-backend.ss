@@ -1,15 +1,16 @@
 ;;; bin/vhc-backend (spec §9.1, §9.2, D191 (2), D195): compile lowers
 ;;; and lints each externals fixture, makes its code and writes its .so
 ;;; and its .vbi from the IR (D216), iface prints it, --dump-ir prints
-;;; the IR, and bad usage exits 2. Codegen does functions, thunks, data, joins,
-;;; tuples and prims (S04.T01 to T05); only a call of an imported fun
-;;; is not done yet (T06). For a fixture that doesn't lower, the iface
-;;; checks build its Core-only iface in this process (the same
-;;; binders and tycons, no refs).
-;;; tests/unit/codegen.ss checks the .so and --dump-scheme. Every
-;;; compile reads the .vbi of its imports (D216): the tests write stub
-;;; ifaces first (tests/iface-stubs.sls). The last part checks the
-;;; search, a missing .vbi, the mismatch fixture and a stale DataLib.
+;;; the IR, and bad usage exits 2. For a fixture that doesn't lower,
+;;; the iface checks build its Core-only iface in this process (the
+;;; same binders and tycons, no refs). tests/unit/codegen.ss checks
+;;; the .so and --dump-scheme. Every compile reads the .vbi of its
+;;; imports (D216): the tests write stub ifaces first
+;;; (tests/iface-stubs.sls). The files may come in any order (D217):
+;;; the order tests check hs-boot pairs both ways, given modules that
+;;; ignore old .vbi files, skipped files and two files of one module.
+;;; The last part checks the search, a missing .vbi, the mismatch
+;;; fixture and a stale DataLib.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc std)
         (only (vhc core read) read-core-file)
@@ -17,6 +18,7 @@
         (only (vhc backend core-iface) vcore->iface)
         (only (vhc backend lower) lower-vcore)
         (only (vhc backend ir-print) print-ir-module)
+        (only (vhc backend names) iface-path unit-dir)
         (prefix (ychr ground-types iface) iface:))
 
 (define work "build/test-backend")
@@ -464,12 +466,30 @@
 ;; The .so of golden module m.
 (define (golden-so m) (string-append work "/golden/main/" m ".so"))
 
-;; Every file is lowered and linted. The two FFI files get a diag, so
-;; the run exits 1, and stderr has nothing else (no IR lint problem,
-;; no codegen error). Every other file gets its .so.
-(let-values ([(status o e)
-              (vhc-backend (apply string-append "compile --out " work "/golden"
-                                  (map (lambda (f) (string-append " " f)) golden-files)))])
+;; The stubs of every unit but main: a given module's iface comes
+;; only from the run (Note [Given modules] in (vhc backend imports)).
+(define stubs-nomain
+  (let ([dir (string-append (current-directory) "/" work "/stubs-nomain")])
+    (for-each (lambda (x)
+                (unless (string=? (iface:iface-unit x) "main")
+                  (ensure-directory! (unit-dir dir (iface:iface-unit x)))
+                  (write-iface! (iface-path dir (iface:iface-unit x)
+                                            (iface:iface-module x))
+                                x)))
+              (stub-ifaces (map read-ok (cons stat-path stub-files))))
+    dir))
+
+;; compile with --iface-dir stubs-nomain, --out work/out, then files.
+(define (compile-nomain out . files)
+  (vhc-backend-raw (apply string-append "compile --out " work "/" out " --iface-dir "
+                          stubs-nomain (map (lambda (f) (string-append " " f)) files))))
+
+;; Every file is lowered and linted, in one run with no main stubs and
+;; no hand order (the hs-boot pairs need each other). The two FFI
+;; files get a diag, so the run exits 1, and stderr has nothing else
+;; (no IR lint problem, no codegen error). Every other file gets its
+;; .so.
+(let-values ([(status o e) (apply compile-nomain "golden" golden-files)])
   (let ([lines (map (lambda (l) (string-append l "\n")) (split-lines e))])
     (check-equal! "golden: status 1" 1 status)
     (check-equal! "golden: only the FFI diags" (list ffi-diag ffi-use-diag) lines)
@@ -560,6 +580,156 @@
   (check-equal! "Reps nested" '(binder "nested" (fun 3) lifted #t) (assoc-occ "nested" bs))
   (check-equal! "Reps sumA" '(binder "sumA" (fun 4) lifted #t) (assoc-occ "sumA" bs))
   (check-equal! "Reps zeros" '(binder "zeros" (fun 3) lifted #t) (assoc-occ "zeros" bs)))
+
+;;; compile: the order of the files (Note [Compile order] in (vhc
+;;; backend order)) and given modules (Note [Given modules] in (vhc
+;;; backend imports))
+
+;; The run's stderr lines, each with its newline.
+(define (stderr-lines e) (map (lambda (l) (string-append l "\n")) (split-lines e)))
+
+;; The iface text of a .vbi.
+(define (iface-text path)
+  (let-values ([(status o e) (vhc-backend-raw (string-append "iface " path))])
+    o))
+
+;; The goldens with a main dep, and their deps.
+(define golden-dep-modules
+  '("AbsBoot" "AbsBoot.Use" "Boot" "Boot.Use" "Ext" "Ext.Lib" "Families" "Fam.Base"
+    "ImpSpec" "ImpSpec0" "ImpSpec.Lib"))
+
+;; In reverse order, into another --out: the same .vbi as the run
+;; above.
+(let-values ([(status o e)
+              (apply compile-nomain "golden-rev"
+                     (reverse (map golden-file golden-dep-modules)))])
+  (check-equal! "reverse order: status 0" 0 status)
+  (check-equal! "reverse order: no stderr" "" e)
+  (for-each (lambda (m)
+              (check-equal! (string-append "reverse order: " m ".vbi")
+                            (iface-text (string-append work "/golden/main/" m ".vbi"))
+                            (iface-text (string-append work "/golden-rev/main/" m
+                                                       ".vbi"))))
+            golden-dep-modules))
+
+;; An hs-boot pair from scratch, both ways: each needs the other's
+;; facts (for AbsBoot only one way), so one of them is compiled against
+;; the other's Core-only iface.
+(for-each
+ (lambda (a b)
+   (let ([fwd (string-append "pair-" a "-fwd")]
+         [rev (string-append "pair-" a "-rev")])
+     (let-values ([(s1 o1 e1) (compile-nomain fwd (golden-file a) (golden-file b))]
+                  [(s2 o2 e2) (compile-nomain rev (golden-file b) (golden-file a))])
+       (check-equal! (string-append a " pair: status") '(0 0) (list s1 s2))
+       (check-equal! (string-append a " pair: no stderr") '("" "") (list e1 e2))
+       (for-each (lambda (dir)
+                   (check-equal! (string-append a " pair: four files in " dir)
+                                 (list-sort string<?
+                                            (list (string-append a ".so")
+                                                  (string-append a ".vbi")
+                                                  (string-append b ".so")
+                                                  (string-append b ".vbi")))
+                                 (list-sort string<?
+                                            (directory-list
+                                             (string-append work "/" dir "/main")))))
+                 (list fwd rev))
+       (for-each (lambda (m)
+                   (check-equal! (string-append a " pair: " m ".vbi both ways")
+                                 (iface-text (string-append work "/" fwd "/main/" m
+                                                            ".vbi"))
+                                 (iface-text (string-append work "/" rev "/main/" m
+                                                            ".vbi"))))
+                 (list a b)))))
+ '("Boot" "AbsBoot")
+ '("Boot.Use" "AbsBoot.Use"))
+
+;; The importer first: still compiles.
+(define xcall "tests/codegen/xcall.vcore")
+(define xcalllib "tests/codegen/xcalllib.vcore")
+(define stubs-x (string-append (current-directory) "/" work "/stubs-x"))
+(write-stub-ifaces! stubs-x (map read-ok (list xcall xcalllib)))
+(let-values ([(s1 o1 e1)
+              (vhc-backend (compile-args "--out" (string-append work "/any1") data
+                                         datalib))]
+             [(s2 o2 e2)
+              (vhc-backend-raw (compile-args "--out" (string-append work "/any2")
+                                             "--iface-dir" stubs-x xcall xcalllib))])
+  (check-equal! "any order: Data, DataLib" '(0 "") (list s1 e1))
+  (check-equal! "any order: XCall, XLib" '(0 "") (list s2 e2)))
+
+;; A junk file of the text "junk" at dir/main/m.vbi.
+(define (junk-vbi! dir m)
+  (ensure-directory! (string-append dir "/main"))
+  (call-with-output-file (string-append dir "/main/" m ".vbi")
+    (lambda (p) (display "junk" p))))
+
+;; A given module's .vbi on disk is never read: junk in --out and in
+;; an --iface-dir. The one in --out is replaced.
+(let ([o (string-append work "/given-junk")]
+      [d (string-append work "/given-junk-dir")])
+  (junk-vbi! o "DataLib")
+  (junk-vbi! d "DataLib")
+  (let-values ([(status out e)
+                (vhc-backend-raw (compile-args "--out" o "--iface-dir" d "--iface-dir"
+                                               stubs data datalib))])
+    (check-equal! "given junk: status 0" 0 status)
+    (check-equal! "given junk: no stderr" "" e)
+    (check-equal! "given junk: replaced" '(iface "main" "DataLib")
+                  (let ([text (iface-text (string-append o "/main/DataLib.vbi"))])
+                    (list-head (cadr (read-lines text)) 3)))))
+(let ([o (string-append work "/given-junk-boot")])
+  (junk-vbi! o "Boot.Use")
+  (let-values ([(status out e)
+                (vhc-backend-raw (compile-args "--out" o "--iface-dir" stubs-nomain
+                                               (golden-file "Boot")
+                                               (golden-file "Boot.Use")))])
+    (check-equal! "given junk, Boot: status 0" '(0 "") (list status e))))
+
+;; datalib with a junk last line: a read diag.
+(define bad-datalib
+  (let ([path (string-append work "/bad-datalib.vcore")])
+    (call-with-output-file path
+      (lambda (p)
+        (display (slurp datalib) p)
+        (display "(junk)\n" p)))
+    path))
+
+(define (skip-note path m)
+  (string-append "vhc-backend: " path ": not compiled: needs main:" m
+                 ", which did not compile\n"))
+
+;; A module that fails: the files that need it are skipped with a note
+;; (no status of its own), the others compile.
+(let ([o (string-append work "/skip")])
+  (let-values ([(status out e)
+                (vhc-backend (compile-args "--out" o data bad-datalib funs))])
+    (let ([lines (stderr-lines e)])
+      (check-equal! "skip: status 1" 1 status)
+      (check! "skip: the diag first"
+              (starts-with? (car lines) (string-append bad-datalib ":")))
+      (check-equal! "skip: then the note" (skip-note data "DataLib") (cadr lines))
+      (check-equal! "skip: two lines" 2 (length lines))
+      (check-equal! "skip: only Funs" '("Funs.so" "Funs.vbi")
+                    (list-sort string<? (directory-list (string-append o "/main")))))))
+
+;; A stale .vbi: a good run, then one where DataLib fails. Data is
+;; skipped, not compiled against the old DataLib.vbi, and the old
+;; files stay (D210).
+(let* ([o (string-append work "/stale-given")]
+       [files (lambda ()
+                (list-sort string<? (directory-list (string-append o "/main"))))])
+  (let-values ([(status out e) (vhc-backend (compile-args "--out" o datalib data))])
+    (check-equal! "stale given: first run" '(0 "") (list status e)))
+  (let ([before (files)]
+        [old (iface-text (string-append o "/main/Data.vbi"))])
+    (let-values ([(status out e) (vhc-backend (compile-args "--out" o bad-datalib data))])
+      (check-equal! "stale given: status 1" 1 status)
+      (check-equal! "stale given: the note" (skip-note data "DataLib")
+                    (cadr (stderr-lines e)))
+      (check-equal! "stale given: the old files stay" before (files))
+      (check-equal! "stale given: Data.vbi unchanged" old
+                    (iface-text (string-append o "/main/Data.vbi"))))))
 
 ;;; compile: files with problems
 
@@ -760,10 +930,60 @@
                 (map (lambda (l) (list-head l 2)) (list-tail lines 12)))
   (check-ms-fields! "--timings: MS has 3 decimals" lines))
 
-;; The same module twice: lines for each, totals once.
-(let-values ([(status lines e) (timings-run (string-append funs " " funs))])
-  (check-equal! "--timings twice: status 0" 0 status)
-  (check-equal! "--timings twice: 6 + 6 + 6 lines" 18 (length lines)))
+;; Two files of one module: exit 2 up front, nothing compiled, no
+;; lines.
+(let ([copy (string-append work "/funs-copy.vcore")])
+  (call-with-output-file copy (lambda (p) (display (slurp funs) p)))
+  (for-each
+   (lambda (second)
+     (let ([dir (string-append work "/dup")])
+       (let-values ([(status o e)
+                     (vhc-backend (compile-args "--out" dir "--timings" funs ext
+                                                second))])
+         (check-equal! "duplicate: status 2" 2 status)
+         (check-equal! "duplicate: no stdout" "" o)
+         (check-equal! "duplicate: message"
+                       (string-append "vhc-backend: " second
+                                      ": module main:Funs is also given as " funs "\n")
+                       e)
+         (check! "duplicate: nothing written" (not (file-exists? dir))))))
+   (list funs copy)))
+
+;; The module lines of a run, (UNIT MODULE PHASE) each.
+(define (module-lines lines)
+  (map (lambda (l) (list-head (cdr l) 3))
+       (filter (lambda (l) (string=? (car l) "timing")) lines)))
+
+;; Data first: DataLib's lines come first, in compile order.
+(let-values ([(status lines e) (timings-run (string-append data " " datalib))])
+  (check-equal! "--timings, Data DataLib: status 0" 0 status)
+  (check-equal! "--timings, Data DataLib: module lines"
+                (append (phase-rows '("main" "DataLib")) (phase-rows '("main" "Data")))
+                (module-lines lines))
+  (check-equal! "--timings, Data DataLib: 6 totals" 6
+                (length (filter (lambda (l) (string=? (car l) "timing-total")) lines))))
+
+;; The Boot pair: one Core-only build inside the iface phase, no extra
+;; span or line.
+(let-values ([(status lines e)
+              (vhc-backend-raw (compile-args "--out" (string-append work "/timings-boot")
+                                             "--iface-dir" stubs-nomain "--timings"
+                                             (golden-file "Boot")
+                                             (golden-file "Boot.Use")))])
+  (let ([ls (map split-words (split-lines lines))])
+    (check-equal! "--timings, Boot: status 0" 0 status)
+    (check-equal! "--timings, Boot: 6 lines per module"
+                  (append (phase-rows '("main" "Boot.Use")) (phase-rows '("main" "Boot")))
+                  (module-lines ls))))
+
+;; A skipped file: no module lines, the totals are there (status 1).
+(let-values ([(status lines e) (timings-run (string-append data " " bad-datalib))])
+  (check-equal! "--timings, skip: status 1" 1 status)
+  (check-equal! "--timings, skip: no module lines" '() (module-lines lines))
+  (check-equal! "--timings, skip: totals"
+                '(("timing-total" "read") ("timing-total" "iface")
+                  ("timing-total" "driver"))
+                (map (lambda (l) (list-head l 2)) lines)))
 
 ;; A file with a diag (status 1): no module lines, the totals are there.
 (let-values ([(status lines e)
@@ -919,11 +1139,20 @@
     (check-equal! "path error, Ext: Ext written" '("Ext.so" "Ext.vbi")
                   (list-sort string<? (directory-list (string-append dir "/main"))))))
 
+;; The .vbi can't be written (a directory is in the way): exit 2, and
+;; the new .so is deleted, so the module gets neither file.
+(let ([dir (string-append work "/vbi-dir")])
+  (mkdir dir)
+  (mkdir (string-append dir "/main"))
+  (mkdir (string-append dir "/main/Funs.vbi"))
+  (let-values ([(status o e) (vhc-backend (compile-args "--out" dir funs))])
+    (check-equal! "no .vbi: status 2" 2 status)
+    (check! "no .vbi: message" (starts-with? e (string-append "vhc-backend: " funs ": ")))
+    (check-equal! "no .vbi: no .so, no .tmp" '("Funs.vbi")
+                  (directory-list (string-append dir "/main")))))
+
 ;;; compile: the interfaces of imports (Note [Interface search] and
 ;;; Note [Cross-check])
-
-;; The run's stderr lines, each with its newline.
-(define (stderr-lines e) (map (lambda (l) (string-append l "\n")) (split-lines e)))
 
 ;; Writes the stubs of the files at paths under work/name, made even
 ;; when empty. Returns the dir.

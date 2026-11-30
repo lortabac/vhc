@@ -8,6 +8,7 @@
         (vhc backend imports)
         (only (vhc backend iface) print-iface write-iface!)
         (only (vhc backend ir-iface) ir->iface)
+        (only (vhc backend core-iface) vcore->iface)
         (only (vhc backend names) iface-path unit-dir)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types iface) iface:))
@@ -96,6 +97,9 @@
 
 ;;; Search
 
+;; A finder with no Core-only provider: no module is given.
+(define (plain-finder dirs) (build-finder dirs (lambda (path) none)))
+
 ;; The problem of load-imports, or "ok".
 (define (load-text v f)
   (let ([r (load-imports v f)])
@@ -107,8 +111,8 @@
   (string-append "no interface for ghc-internal:GHC.Internal.Types"
                  " (needed by ghc-internal:GHC.Internal.Types.:)"))
 
-(check-equal! "load: no dir" no-types (load-text data (build-finder '())))
-(check-equal! "load: from the stubs" "ok" (load-text data (build-finder (list stubs))))
+(check-equal! "load: no dir" no-types (load-text data (plain-finder '())))
+(check-equal! "load: from the stubs" "ok" (load-text data (plain-finder (list stubs))))
 
 ;; A junk GHC.Internal.Prim.vbi in a dir is never read: Prim is built
 ;; in.
@@ -117,7 +121,7 @@
   (mkdir (string-append dir "/ghc-internal"))
   (call-with-output-file (iface-path dir "ghc-internal" "GHC.Internal.Prim")
     (lambda (p) (display "junk" p)))
-  (let ([r (load-imports data (build-finder (list dir stubs)))])
+  (let ([r (load-imports data (plain-finder (list dir stubs)))])
     (check-equal! "Prim: no file read" #f (import-result-problem r))
     (let ([imports (import-result-imports r)]
           [plus (core:make-e "ghc-internal" "GHC.Internal.Prim" "+#")])
@@ -137,16 +141,16 @@
 ;; One finder is one run: a module read once is not read again. Once
 ;; Types.vbi is gone, a new finder can't find it, the old one can.
 (let* ([dir (copy-stubs! "cache")]
-       [f (build-finder (list dir))])
+       [f (plain-finder (list dir))])
   (check-equal! "cache: first load" "ok" (load-text data f))
   (delete-file (iface-path dir "ghc-internal" "GHC.Internal.Types"))
   (check-equal! "cache: the same run" "ok" (load-text data f))
-  (check-equal! "cache: a new run" no-types (load-text data (build-finder (list dir)))))
+  (check-equal! "cache: a new run" no-types (load-text data (plain-finder (list dir)))))
 
 ;; finder-add! puts a written iface in the cache, so a later file of
 ;; the run finds it with no file in any dir.
 (let* ([dir (copy-stubs! "add")]
-       [f (build-finder (list dir))]
+       [f (plain-finder (list dir))]
        [lib (ir->iface (lower-with-stubs datalib) 0 0)])
   (delete-file (iface-path dir "main" "DataLib"))
   (check-equal! "add: not there yet"
@@ -167,9 +171,9 @@
     (lambda (p) (display "junk" p)))
   (check-equal! "order: junk first"
                 (string-append junk "/main/DataLib.vbi: not a backend interface")
-                (load-text data (build-finder (list junk stubs))))
+                (load-text data (plain-finder (list junk stubs))))
   (check-equal! "order: stubs first" "ok"
-                (load-text data (build-finder (list stubs junk)))))
+                (load-text data (plain-finder (list stubs junk)))))
 
 ;; An iface of another module at the path: the reader's error.
 (let ([dir (string-append work "/wrong")])
@@ -180,7 +184,102 @@
   (check-equal! "wrong module"
                 (string-append dir "/main/DataLib.vbi: backend interface of main:Other,"
                                " expected main:DataLib")
-                (load-text data (build-finder (list dir stubs)))))
+                (load-text data (plain-finder (list dir stubs)))))
+
+;;; Given modules (Note [Given modules])
+
+;; A finder over dirs where DataLib is given. provider: as
+;; build-finder's. Gives the finder.
+(define (given-finder dirs provider)
+  (let ([f (build-finder dirs provider)])
+    (finder-given! f "main" "DataLib" datalib-path)
+    f))
+
+;; A provider that gives DataLib's Core-only iface, and counts its
+;; calls in the box n.
+(define (counting-provider n)
+  (lambda (path)
+    (set-box! n (+ (unbox n) 1))
+    (vcore->iface (read-vcore path) 0 0)))
+
+(define datalib-p (core:make-e "main" "DataLib" "P"))
+
+;; Not compiled yet: the Core-only iface, built once.
+(let* ([n (box 0)]
+       [f (given-finder (list stubs) (counting-provider n))])
+  (check-equal! "given: first load" "ok" (load-text data f))
+  (check-equal! "given: second load" "ok" (load-text data f))
+  (check-equal! "given: one Core-only build" 1 (unbox n))
+  (check-equal! "given: the source"
+                (string-append "the Core-only interface of " datalib-path)
+                (imports-source (import-result-imports (load-imports data f)) datalib-p))
+  (check! "given: finder-core-only" (some? (finder-core-only f "main" "DataLib")))
+  ;; Once compiled, its own iface replaces the Core-only one.
+  (finder-add! f "x/main/DataLib.vbi" (ir->iface (lower-with-stubs datalib) 0 0))
+  (check-equal! "given: replaced" "x/main/DataLib.vbi"
+                (imports-source (import-result-imports (load-imports data f)) datalib-p))
+  (check-equal! "given: still one build" 1 (unbox n)))
+
+;; Compiled before it is needed: no Core-only build.
+(let* ([n (box 0)]
+       [f (given-finder (list stubs) (counting-provider n))])
+  (finder-add! f "x/main/DataLib.vbi" (ir->iface (lower-with-stubs datalib) 0 0))
+  (check-equal! "given, compiled: ok" "ok" (load-text data f))
+  (check-equal! "given, compiled: no build" 0 (unbox n))
+  (check-equal! "given, compiled: no Core-only iface" #f
+                (finder-core-only f "main" "DataLib")))
+
+;; A junk DataLib.vbi in a dir is never read for a given module.
+(let* ([dir (string-append work "/given-junk")]
+       [n (box 0)])
+  (mkdir dir)
+  (mkdir (string-append dir "/main"))
+  (call-with-output-file (iface-path dir "main" "DataLib")
+    (lambda (p) (display "junk" p)))
+  (check-equal! "given: junk on disk not read" "ok"
+                (load-text data (given-finder (list dir stubs) (counting-provider n)))))
+
+;; Failed: the importer gets the module in import-result-failed, and
+;; the provider is not called.
+(let* ([n (box 0)]
+       [f (given-finder (list stubs) (counting-provider n))])
+  (finder-failed! f "main" "DataLib")
+  (let ([r (load-imports data f)])
+    (check-equal! "failed: the module" "main:DataLib" (import-result-failed r))
+    (check-equal! "failed: no problem" #f (import-result-problem r))
+    (check-equal! "failed: no imports" #f (import-result-imports r))
+    (check-equal! "failed: no build" 0 (unbox n))))
+
+;; Failed after its Core-only iface was used: failed wins.
+(let* ([n (box 0)]
+       [f (given-finder (list stubs) (counting-provider n))])
+  (check-equal! "failed late: first ok" "ok" (load-text data f))
+  (finder-failed! f "main" "DataLib")
+  (check-equal! "failed late: then failed" "main:DataLib"
+                (import-result-failed (load-imports data f))))
+
+;; A provider that gives none: the module is failed.
+(let ([f (given-finder (list stubs) (lambda (path) none))])
+  (check-equal! "provider none: failed" "main:DataLib"
+                (import-result-failed (load-imports data f))))
+
+;; A provider that gives another module's iface: an internal error.
+(let ([f (given-finder (list stubs)
+                       (lambda (path) (vcore->iface (read-vcore data-path) 0 0)))])
+  (check! "provider, wrong module: raises"
+          (guard (c [else #t]) (load-imports data f) #f)))
+
+;; A provider that raises: the module is failed, so the next importer
+;; skips and the provider is not called again.
+(let* ([n (box 0)]
+       [f (given-finder (list stubs)
+                        (lambda (path)
+                          (set-box! n (+ (unbox n) 1))
+                          (error 'provider "boom")))])
+  (check! "provider raises: raises" (guard (c [else #t]) (load-imports data f) #f))
+  (check-equal! "provider raises: then failed" "main:DataLib"
+                (import-result-failed (load-imports data f)))
+  (check-equal! "provider raises: called once" 1 (unbox n)))
 
 ;;; The imports
 

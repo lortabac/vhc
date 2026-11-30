@@ -12,7 +12,9 @@
     ;; RTS entries
     rts-symbol
     ;; Layout
-    unit-dir iface-path object-path)
+    unit-dir iface-path object-path
+    ;; Table keys
+    module-key)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -441,6 +443,12 @@
     (when (or (string=? part "") (string=? part ".") (string=? part "..")
               (string-has-char? part #\/))
       (error who "not a path component" part)))
+
+  ;; The key of the module unit:mname in a string table (the
+  ;; backend's caches and the compile order). A NUL can't be in a
+  ;; unit.
+  (define (module-key unit mname)
+    (string-append unit "\x0;" mname))
 
   ;; The directory of unit's compiled modules: <out>/<unit>.
   (define (unit-dir out unit)

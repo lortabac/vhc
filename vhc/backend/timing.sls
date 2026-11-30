@@ -38,8 +38,9 @@
   Phases don't nest: with-phase! inside another with-phase! is an
   error, and so is a driver time below 0 (the clock went back, or a
   phase was counted twice). A span's rows are kept apart until the span
-  ends, then they go to the totals: a module compiled twice gets two
-  sets of lines, and the totals count both.
+  ends, then they go to the totals. compile never compiles a module
+  twice (two files of one module are an error), so each module gets
+  one set of lines.
 
   An exception inside a phase drops its row and clears the flags before
   it goes on (guard, then raise the same condition). That makes a
@@ -52,6 +53,15 @@
   can't be read or isn't UTF-8 raises there and stops the run (status
   2, no totals); the modules before it keep their lines (Note [One
   read per file] in (vhc backend main)).
+
+  Before the files, compile reads each header (line 2) and finds the
+  order in one span with no name: a read row and a driver row, in the
+  totals only. A Core-only iface built for a module needed before its
+  turn (Note [Given modules] in (vhc backend imports)) is timed inside
+  the importer's iface phase, its read included: phases don't nest,
+  and read, iface and driver map to the same budget row. A file
+  skipped because a module it needs failed has no module lines; its
+  time is in the totals.
   |#
 
   ;; The time of one phase, in ns.

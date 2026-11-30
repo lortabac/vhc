@@ -7,13 +7,18 @@
 ;;; This is only a launcher, like bin/vhc-check (see there for why it
 ;;; breaks some STYLE rules, and why it needs make build).
 ;;;
+;;; compile takes the files in any order: it compiles a file after the
+;;; given files it imports (docs/backend.md).
+;;;
 ;;; Exit status: 0 ok, 1 a diag in some file (including a construct M2
-;;; doesn't lower), 2 bad usage, a missing file or a directory, a file
-;;; that can't be read or isn't UTF-8, a file with no externals
-;;; section, an import with no .vbi or a bad one, an interface
-;;; mismatch, a bad .vbi given to iface, no build, or an internal error
-;;; (including an IR lint problem). A broken build (a library not
-;;; found on import) is an uncaught Chez error: 255.
+;;; doesn't lower), 2 bad usage, a missing file or a directory, two
+;;; files of one module, a file that can't be read or isn't UTF-8, a
+;;; file with no externals section, an import with no .vbi or a bad
+;;; one, an interface mismatch, a bad .vbi given to iface, no build, or
+;;; an internal error (including an IR lint problem). A file skipped
+;;; because a module it needs did not compile is a note, not a status.
+;;; A broken build (a library not found on import) is an uncaught Chez
+;;; error: 255.
 (import (chezscheme))
 
 ;; The repo root: the parent of the script's dir. Same rules as in

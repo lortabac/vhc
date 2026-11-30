@@ -5,7 +5,8 @@
 (library (vhc backend imports)
   (export
     ;; Search
-    build-finder finder-add! load-imports import-result-imports import-result-problem
+    build-finder finder-given! finder-failed! finder-add! finder-core-only load-imports
+    import-result-imports import-result-problem import-result-failed
     ;; The imports of a module
     ifaces->imports tycons->imports imports-binder imports-tycon imports-tycons
     imports-source
@@ -17,7 +18,7 @@
           (vhc std)
           (vhc match)
           (only (vhc backend iface) read-iface bad-iface-error?)
-          (only (vhc backend names) iface-path)
+          (only (vhc backend names) iface-path module-key)
           (only (vhc backend core-iface) decl->tycon decl-name)
           (only (vhc backend rep) value-kind?)
           (only (vhc backend primops) all-primops all-pseudoops all-primtypes prep-rep)
@@ -36,15 +37,17 @@
   family, abstract or axiom extdecls needs none: no fact is read from
   it.
 
-  Where: --out first (what this build writes, like GHC's home
-  package), then each --iface-dir in command-line order. In each dir
-  the file is <dir>/<unit>/<Module>.vbi (iface-path). The first file
-  found wins. A bad file there is an error: no later dir is tried.
+  A module given in this run comes only from this run, never from
+  disk (Note [Given modules]). Any other module: --out first (what
+  this build writes, like GHC's home package), then each --iface-dir
+  in command-line order. In each dir the file is
+  <dir>/<unit>/<Module>.vbi (iface-path). The first file found wins.
+  A bad file there is an error: no later dir is tried.
 
   One cache per run, by (unit, module). A module read once is not
   read again (Classes has 4777 binders). When compile writes a .vbi,
   it goes in the cache too, so a later file of the same run sees it.
-  A miss is not cached: a later file may write it.
+  A miss is not cached.
 
   Errors, exit 2, for this file only (the run goes on):
   - no file in any dir: "PATH: no interface for UNIT:MODULE (needed by
@@ -53,6 +56,30 @@
     module is reported.
   - a bad file: "PATH: " then the reader's message (Note [Bad
     interface errors] in (vhc backend iface)).
+  |#
+
+  #| Note [Given modules]
+
+  compile tells the finder each module it was given (finder-given!).
+  Such a module's .vbi is never read from disk: an old one in --out
+  may be stale, say from a run where the file failed.
+
+  - Compiled in this run: its new iface, put in the cache by
+    finder-add!.
+  - Not compiled yet (an hs-boot cycle, or a need the header deps
+    don't show: the extids of inlined unfoldings): its Core-only
+    interface (vcore->iface), built once by the provider, kept in the
+    cache, not written. Its source in messages is "the Core-only
+    interface of PATH". When the module compiles, finder-add!
+    replaces it. compile checks that the two agree (Note [Core-only
+    check] in (vhc backend main)).
+  - Failed (a diag, a problem, or skipped): finder-failed!. A file
+    that needs it is not compiled: load-imports gives the module in
+    import-result-failed, and compile prints a note.
+
+  The provider gives none when the file doesn't read (a diag, no
+  externals, an i/o or UTF-8 error): the module is then failed. The
+  file itself reports why at its turn.
   |#
 
   #| Note [Built-in Prim interface]
@@ -96,10 +123,6 @@
                 (iface:iface-tycons x))
       (make-loaded x path bs ts)))
 
-  ;; The key of unit:mname in the tables. A NUL can't be in a unit.
-  (define (module-key unit mname)
-    (string-append unit "\x0;" mname))
-
   (define (iface-key x)
     (module-key (iface:iface-unit x) (iface:iface-module x)))
 
@@ -121,45 +144,85 @@
   ;; Where compile looks for .vbi files, and what it read so far in
   ;; this run (Note [Interface search]). dirs: --out, then each
   ;; --iface-dir. cache: the loaded ifaces by key. prim: the built-in
-  ;; Prim iface, loaded.
+  ;; Prim iface, loaded. given: the modules given in this run, by key
+  ;; (Note [Given modules]). built: the Core-only ifaces built so
+  ;; far, by key. provider: the Core-only iface of the .vcore at a
+  ;; path, or none.
   (define-record-type finder
-    (fields dirs cache prim)
+    (fields dirs cache prim given built provider)
     (sealed #t))
 
-  ;; A finder over dirs, with an empty cache.
-  (define (build-finder dirs)
-    (make-finder dirs (make-hashtable string-hash string=?)
-                 (index-iface (prim-iface) none)))
+  ;; A module given in this run: its path, and whether it failed.
+  (define-record-type given
+    (fields path (mutable failed?))
+    (sealed #t))
 
-  ;; Puts x, just written at path, in f's cache.
+  ;; A given module at path that has not failed (yet).
+  (define (new-given path) (make-given path #f))
+
+  ;; A finder over dirs, with an empty cache and no given module.
+  ;; provider: as the field.
+  (define (build-finder dirs provider)
+    (make-finder dirs (make-hashtable string-hash string=?)
+                 (index-iface (prim-iface) none)
+                 (make-hashtable string-hash string=?)
+                 (make-hashtable string-hash string=?)
+                 provider))
+
+  ;; Tells f that unit:mname is given in this run, as the file path.
+  (define (finder-given! f unit mname path)
+    (hashtable-set! (finder-given f) (module-key unit mname) (new-given path)))
+
+  ;; Marks the given module unit:mname as failed.
+  (define (finder-failed! f unit mname)
+    (let ([g (hashtable-lookup (finder-given f) (module-key unit mname))])
+      (when g
+        (given-failed?-set! g #t))))
+
+  ;; Puts x, just written at path, in f's cache, in place of a
+  ;; Core-only iface.
   (define (finder-add! f path x)
     (hashtable-set! (finder-cache f) (iface-key x) (index-iface x (some path))))
 
-  ;; What find-iface! gives: the loaded iface, or the reader's message
-  ;; for a bad file (both opt; both none when no dir has the file).
+  ;; The Core-only iface of unit:mname built in this run, if any.
+  (define (finder-core-only f unit mname)
+    (hashtable-lookup (finder-built f) (module-key unit mname)))
+
+  ;; What find-iface! gives: one of four cases, made only by the
+  ;; helpers below. At most one field is set: loaded (the iface),
+  ;; problem (the reader's message for a bad file) or failed? (the
+  ;; module is given and failed). None set: no dir has the file.
   (define-record-type found
-    (fields loaded problem)
+    (fields loaded problem failed?)
     (sealed #t))
+
+  (define (found-iface x) (make-found (some x) none #f))
+  (define (found-bad message) (make-found none (some message) #f))
+  (define found-missing (make-found none none #f))
+  (define found-failed (make-found none none #t))
 
   ;; The iface at path, or the reader's message for a bad file (Note
   ;; [Bad interface errors] in (vhc backend iface)). Only this read is
   ;; guarded: any other raise is an internal error.
   (define (try-read-iface path unit mname)
     (guard (c [(i/o-error? c) (raise c)]
-              [(bad-iface-error? c) (make-found none (some (condition-message c)))])
-      (make-found (some (index-iface (read-iface path unit mname) (some path))) none)))
+              [(bad-iface-error? c) (found-bad (condition-message c))])
+      (found-iface (index-iface (read-iface path unit mname) (some path)))))
 
-  ;; The iface of unit:mname: from the cache, else the first
+  ;; The iface of unit:mname: for a given module, Note [Given
+  ;; modules]; else from the cache, else the first
   ;; <dir>/<unit>/<mname>.vbi of f's dirs, read and put in the cache.
   (define (find-iface! f unit mname)
     (let ([key (module-key unit mname)])
       (cond
+        [(hashtable-lookup (finder-given f) key)
+         => (lambda (g) (find-given! f g unit mname))]
         [(hashtable-lookup (finder-cache f) key)
-         => (lambda (x) (make-found (some x) none))]
+         => (lambda (x) (found-iface x))]
         [else
          (let loop ([dirs (finder-dirs f)])
            (cond
-             [(null? dirs) (make-found none none)]
+             [(null? dirs) found-missing]
              [(file-exists? (iface-path (car dirs) unit mname))
               (let ([r (try-read-iface (iface-path (car dirs) unit mname) unit mname)])
                 (cond
@@ -169,6 +232,39 @@
                         r)]
                   [else r]))]
              [else (loop (cdr dirs))]))])))
+
+  ;; The iface of the given module unit:mname (g): Note [Given
+  ;; modules].
+  (define (find-given! f g unit mname)
+    (let ([key (module-key unit mname)])
+      (cond
+        [(given-failed? g) found-failed]
+        [(hashtable-lookup (finder-cache f) key)
+         => (lambda (x) (found-iface x))]
+        [(provide! f g)
+         => (lambda (x)
+              (unless (and (string=? (iface:iface-unit x) unit)
+                           (string=? (iface:iface-module x) mname))
+                (error 'find-given! "Core-only iface of another module" (given-path g)
+                       unit mname))
+              (let ([loaded (index-iface x (some (string-append
+                                                  "the Core-only interface of "
+                                                  (given-path g))))])
+                (hashtable-set! (finder-cache f) key loaded)
+                (hashtable-set! (finder-built f) key x)
+                (found-iface loaded)))]
+        [else
+         (given-failed?-set! g #t)
+         found-failed])))
+
+  ;; The provider's Core-only iface of the given module g, or none. A
+  ;; raise there (an internal error) marks g failed first, so a later
+  ;; importer skips instead of reading the file again.
+  (define (provide! f g)
+    (guard (c [else
+               (given-failed?-set! g #t)
+               (raise c)])
+      ((finder-provider f) (given-path g))))
 
   ;; A module whose iface a vcore needs, and the first name that needs
   ;; it.
@@ -220,9 +316,11 @@
     (if (decl->tycon d) (some (decl-name d)) none))
 
   ;; What load-imports gives: the imports, or the problem that stops
-  ;; the compile (an opt string, without the vcore's path).
+  ;; the compile (an opt string, without the vcore's path), or the
+  ;; first needed module that is given and failed, as UNIT:MODULE (an
+  ;; opt string): Note [Given modules]. Exactly one field is set.
   (define-record-type import-result
-    (fields imports problem)
+    (fields imports problem failed)
     (sealed #t))
 
   ;; The imports of v, found through f (Note [Interface search]).
@@ -231,15 +329,21 @@
       (hashtable-set! table (module-key prim-unit prim-mname) (finder-prim f))
       (let loop ([needs (needed-modules v)])
         (if (null? needs)
-            (make-import-result (some (build-imports v table)) none)
+            (make-import-result (some (build-imports v table)) none none)
             (let ([r (find-iface! f (need-unit (car needs)) (need-module (car needs)))])
               (cond
                 [(found-loaded r)
                  => (lambda (x)
                       (hashtable-set! table (iface-key (loaded-iface x)) x)
                       (loop (cdr needs)))]
-                [(found-problem r) => (lambda (p) (make-import-result none (some p)))]
-                [else (make-import-result none (some (no-iface-text (car needs))))]))))))
+                [(found-problem r)
+                 => (lambda (p) (make-import-result none (some p) none))]
+                [(found-failed? r)
+                 (make-import-result none none
+                                     (some (string-append (need-unit (car needs)) ":"
+                                                          (need-module (car needs)))))]
+                [else
+                 (make-import-result none (some (no-iface-text (car needs))) none)]))))))
 
   (define (no-iface-text n)
     (string-append "no interface for " (need-unit n) ":" (need-module n) " (needed by "

@@ -9,10 +9,14 @@
 ;;; IR] in (vhc backend ir-iface)). See Note [Lowering in compile] and
 ;;; Note [Compiling the code].
 ;;;
+;;; The files go in dependency order (Note [Compile order] in (vhc
+;;; backend order)).
+;;;
 ;;; say!, print-diags!, path-problems, option-arg? and
-;;; condition->string are copies of (vhc core main)'s. run! is too, but
-;;; with no up-front read (Note [One read per file]). Keep them in
-;;; sync. A shared CLI library is S05's.
+;;; condition->string are copies of (vhc core main)'s. run! started as
+;;; one too, but here it reads no whole file up front (Note [One read
+;;; per file]), takes the files in compile order and prints notes.
+;;; Keep the shared parts in sync. A shared CLI library is S05's.
 (library (vhc backend main)
   (export main)
   (import (chezscheme)
@@ -24,8 +28,11 @@
           (only (vhc core pretty) pretty-entry pretty-width)
           (vhc backend iface)
           (vhc backend names)
-          (only (vhc backend imports) build-finder finder-add! load-imports
-                import-result-imports import-result-problem)
+          (only (vhc backend imports) build-finder finder-given! finder-failed!
+                finder-add! finder-core-only load-imports import-result-imports
+                import-result-problem import-result-failed)
+          (vhc backend order)
+          (only (vhc backend core-iface) vcore->iface)
           (only (vhc backend cross-check) cross-check)
           (only (vhc backend ir-iface) ir->iface)
           (only (vhc backend lower) try-lower-vcore)
@@ -36,6 +43,7 @@
           (prefix (ychr ground-types timing) timing:)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
+          (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types lower) lower:))
 
   (define usage-line
@@ -47,9 +55,11 @@
   ;; exit status: 0 ok, 1 a diag in some file (including a construct M2
   ;; doesn't lower), 2 bad usage, a missing file or a directory, a file
   ;; that can't be read or isn't UTF-8, a file with no externals
-  ;; section, an import with no .vbi or a bad one, an interface
-  ;; mismatch (Note [Imports in compile]), a bad .vbi given to iface,
-  ;; or an internal error (including an IR lint problem) (D135).
+  ;; section, two files of the same module, an import with no .vbi or
+  ;; a bad one, an interface mismatch (Note [Imports in compile]), a
+  ;; bad .vbi given to iface, or an internal error (including an IR
+  ;; lint problem) (D135). A file skipped because a module it needs
+  ;; failed is a note: it sets no status (D217).
   (define (main args)
     (cond
       [(null? args) (usage! "no command given")]
@@ -164,20 +174,85 @@
                     (compile-run! opts runtime paths)
                     2))]))])))
 
-  ;; Compiles each file of paths, in order. runtime: the names (vhc
-  ;; runtime) exports (load-runtime-exports!). Their hash goes in each
-  ;; .vbi (Note [Runtime hash] in iface.chr). One finder for the run:
-  ;; its cache keeps each iface read or written.
+  ;; Compiles each file of paths, in compile order (Note [Compile
+  ;; order] in (vhc backend order)). runtime: the names (vhc runtime)
+  ;; exports (load-runtime-exports!). Their hash goes in each .vbi
+  ;; (Note [Runtime hash] in iface.chr). One finder for the run: its
+  ;; cache keeps each iface read or written. Two files of one module
+  ;; are exit 2, and nothing is compiled.
   (define (compile-run! opts runtime paths)
     (let* ([timer (tm:make-cpu-timer)]
            [rhash (runtime-fingerprint runtime)]
-           [finder (build-finder (cons (options-out opts) (options-iface-dirs opts)))]
-           [status (run! paths
-                         (lambda (path)
-                           (compile-file! opts timer runtime rhash finder path)))])
-      (when (and (options-timings? opts) (not (= status 2)))
-        (print-lines! (tm:total-lines timer)))
-      status))
+           [plan (snd (tm:with-module! timer (lambda () (plan-files! timer paths))))])
+      (cond
+        [(plan-duplicate plan)
+         => (lambda (d)
+              (say! (string-append (entry-path (snd d)) ": module "
+                                   (entry-name (snd d)) " is also given as "
+                                   (entry-path (fst d))))
+              2)]
+        [else
+         (let ([finder (build-finder (cons (options-out opts) (options-iface-dirs opts))
+                                     (lambda (path) (core-only-iface path rhash)))])
+           (for-each (lambda (e)
+                       (let ([h (entry-header e)])
+                         (when h
+                           (finder-given! finder (core:header-unit h)
+                                          (core:header-module h) (entry-path e)))))
+                     (plan-order plan))
+           (let ([status (run! (plan-order plan)
+                               (lambda (e)
+                                 (compile-file! opts timer runtime rhash finder e)))])
+             (when (and (options-timings? opts) (not (= status 2)))
+               (print-lines! (tm:total-lines timer)))
+             status))])))
+
+  ;; What plan-files! finds: the first two files of one module, if any
+  ;; (duplicate-modules), and the files in compile order.
+  (define-record-type plan
+    (fields duplicate order)
+    (sealed #t))
+
+  ;; Reads each file's header (line 2 only, timed as read), then finds
+  ;; two files of one module and the compile order. Runs in an
+  ;; unnamed span: its time is in the totals only.
+  (define (plan-files! timer paths)
+    (let ([entries (tm:with-phase!
+                    timer timing:read
+                    (lambda ()
+                      (reverse (fold-left (lambda (acc path)
+                                            (cons (read-entry path)
+                                                  acc))
+                                          '()
+                                          paths))))])
+      (make-plan (duplicate-modules entries) (compile-order entries))))
+
+  ;; UNIT:MODULE of an entry with a header.
+  (define (entry-name e)
+    (let ([h (entry-header e)])
+      (if h
+          (string-append (core:header-unit h) ":" (core:header-module h))
+          (error 'entry-name "no header" (entry-path e)))))
+
+  ;; The Core-only iface of the .vcore at path (Note [Given modules] in
+  ;; (vhc backend imports)), or none when the file doesn't read: a
+  ;; diag, no externals, an i/o or UTF-8 error. Any other raise is an
+  ;; internal error that names the file. rhash: the runtime hash.
+  (define (core-only-iface path rhash)
+    (let ([in (guard (c [(i/o-error? c) none])
+                (some (read-core path)))])
+      (cond
+        [(not in) none]
+        [(input-value in)
+         => (lambda (v)
+              (if (vcore-externals? v)
+                  (guard (c [else
+                             (error 'core-only-iface
+                                    (string-append "Core-only interface of " path ": "
+                                                   (condition->string c)))])
+                    (some (vcore->iface v (input-hash in) rhash)))
+                  none))]
+        [else none])))
 
   ;; The names (vhc runtime) exports. library-exports needs the library
   ;; loaded, so this loads it first (Note [Compiling the code]).
@@ -185,11 +260,17 @@
     (environment '(vhc runtime))
     (library-exports '(vhc runtime)))
 
-  ;; What compile-file! gives for one file: its diags, and a problem
-  ;; that is no diag (an opt string, "PATH: …", for exit 2).
+  ;; What compile-file! gives for one file: its diags, a problem that
+  ;; is no diag (an opt string, "PATH: …", for exit 2), and a note (an
+  ;; opt string, "PATH: …", printed with no status: D217). A note comes
+  ;; alone; diags may come with a problem.
   (define-record-type outcome
-    (fields diags problem)
+    (fields diags problem note)
     (sealed #t))
+
+  ;; Did the file compile with nothing to report?
+  (define (clean? o)
+    (and (null? (outcome-diags o)) (not (outcome-problem o)) (not (outcome-note o))))
 
   ;; Compiles the file path: read, lower and lint (Note [Lowering in
   ;; compile]), make the code and compile it to <out>/<unit>/<Module>.so
@@ -198,14 +279,21 @@
   ;; externals is a problem: lowering needs the extids. The whole file
   ;; is one module span of the timer (Note [Timer clock] in (vhc
   ;; backend timing)); its lines are printed at the end with --timings,
-  ;; unless the file has diags (spec §2.2).
-  (define (compile-file! opts timer runtime rhash finder path)
+  ;; unless the file has diags or was skipped (spec §2.2). A file that
+  ;; did not compile cleanly is failed for the finder (Note [Given
+  ;; modules] in (vhc backend imports)). e: the file and its header.
+  (define (compile-file! opts timer runtime rhash finder e)
     (let* ([r (tm:with-module! timer
                                (lambda ()
-                                 (compile-body! opts timer runtime rhash finder path)))]
-           [outcome (snd r)])
-      (when (and (options-timings? opts) (null? (outcome-diags outcome)))
+                                 (compile-body! opts timer runtime rhash finder
+                                                (entry-path e))))]
+           [outcome (snd r)]
+           [h (entry-header e)])
+      (when (and (options-timings? opts) (null? (outcome-diags outcome))
+                 (not (outcome-note outcome)))
         (print-lines! (fst r)))
+      (when (and h (not (clean? outcome)))
+        (finder-failed! finder (core:header-unit h) (core:header-module h)))
       outcome))
 
   ;; What the read phase gives for a file: the hash of its bytes
@@ -230,11 +318,12 @@
            [v (input-value in)]
            [diags (input-diags in)])
       (cond
-        [(not v) (make-outcome diags none)]
+        [(not v) (make-outcome diags none none)]
         [(not (vcore-externals? v))
          (make-outcome '()
-                       (some (string-append path ": no externals section: run the exporter"
-                                            " with the externals option")))]
+                       (some (string-append path ": no externals section: run the"
+                                            " exporter with the externals option"))
+                       none)]
         [else
          (let* ([h (cf:vcore-header v)]
                 [unit (core:header-unit h)]
@@ -251,6 +340,12 @@
                                       (lambda () (load-imports v finder)))])
                (cond
                  [(import-result-problem r) => (lambda (p) (file-problem diags path p))]
+                 [(import-result-failed r)
+                  => (lambda (needed)
+                       (make-outcome diags none
+                                     (some (string-append path ": not compiled: needs "
+                                                          needed
+                                                          ", which did not compile"))))]
                  [(import-result-imports r)
                   => (lambda (imports)
                        (let ([ps (tm:with-phase! timer timing:iface
@@ -263,7 +358,9 @@
 
   ;; Lowers, lints and compiles v, read from path with diags, against
   ;; imports, then writes its .vbi and puts it in finder's cache. hash:
-  ;; the hash of the file (core_hash).
+  ;; the hash of the file (core_hash). The iface is built before the
+  ;; code, so a raise there leaves no new .so (Note [Lowering in
+  ;; compile]).
   (define (compile-imported! opts timer runtime rhash finder path v hash diags imports)
     (let* ([h (cf:vcore-header v)]
            [unit (core:header-unit h)]
@@ -272,17 +369,97 @@
         (cond
           [problem
            => (lambda (o)
-                (make-outcome (append diags (outcome-diags o)) (outcome-problem o)))]
+                (make-outcome (append diags (outcome-diags o)) (outcome-problem o)
+                              (outcome-note o)))]
           [m
            => (lambda (ir)
-                (compile-module! opts timer runtime ir imports unit mname)
-                (tm:with-phase!
-                 timer timing:iface
-                 (lambda ()
-                   (let ([x (ir->iface ir hash rhash)])
-                     (finder-add! finder (write-module-iface! opts x unit mname) x))))
-                (make-outcome diags none))]
+                (let* ([x (tm:with-phase! timer timing:iface
+                                          (lambda () (ir->iface ir hash rhash)))]
+                       [bad (tm:with-phase! timer timing:iface
+                                            (lambda ()
+                                              (core-only-mismatch finder x unit mname)))])
+                  (cond
+                    [bad
+                     => (lambda (line)
+                          (file-problem diags path
+                                        (string-append "internal error: the Core-only"
+                                                       " interface disagrees with the"
+                                                       " IR one: " line)))]
+                    [else
+                     (write-module! opts timer runtime finder ir imports x unit mname)
+                     (make-outcome diags none none)])))]
           [else (error 'compile-imported! "no IR and no problem" path)]))))
+
+  ;; The first binder or tycon line where the Core-only iface of
+  ;; unit:mname used in this run and x, its iface from the IR, differ,
+  ;; or none. none too when no Core-only iface was used (Note
+  ;; [Core-only check]).
+  (define (core-only-mismatch finder x unit mname)
+    (let ([c (finder-core-only finder unit mname)])
+      (if c
+          (first-difference (iface-entry-lines c) (iface-entry-lines x))
+          none)))
+
+  ;; The binder and tycon lines of x, as print-iface writes them. The
+  ;; iface printed is x's binders and tycons under placeholder header
+  ;; fields ("u", "M", 0s) and no refs: only those lines are compared.
+  ;; print-iface writes 2 header lines first (the format line and the
+  ;; iface line), which are dropped.
+  (define (iface-entry-lines x)
+    (let ([text (call-with-string-output-port
+                 (lambda (out)
+                   (print-iface out (iface:make-iface "u" "M" 0 0 0
+                                                      (iface:iface-binders x)
+                                                      (iface:iface-tycons x) '()))))])
+      (list-tail (text-lines text) 2)))
+
+  ;; The lines of text, each without its LF. (vhc core text)'s
+  ;; split-lines gives positions, not strings.
+  (define (text-lines text)
+    (let loop ([cs (string->list text)] [cur '()] [acc '()])
+      (cond
+        [(null? cs)
+         (reverse (if (null? cur) acc (cons (list->string (reverse cur)) acc)))]
+        [(char=? (car cs) #\newline)
+         (loop (cdr cs) '() (cons (list->string (reverse cur)) acc))]
+        [else (loop (cdr cs) (cons (car cs) cur) acc)])))
+
+  ;; The first line where as and bs differ: the one in as, else the
+  ;; one in bs. none if they are the same.
+  (define (first-difference as bs)
+    (cond
+      [(and (null? as) (null? bs)) none]
+      [(null? as) (some (car bs))]
+      [(null? bs) (some (car as))]
+      [(string=? (car as) (car bs)) (first-difference (cdr as) (cdr bs))]
+      [else (some (car as))]))
+
+  ;; Writes the .so and .vbi of m, x its iface, and puts x in finder's
+  ;; cache. The .so goes to PATH.tmp, then is renamed; then the .vbi is
+  ;; written (write-iface! goes through its own .tmp and rename). A
+  ;; raise before the .so rename deletes the .tmp; a raise while the
+  ;; .vbi is written deletes the new .so. So a module that fails gets
+  ;; neither file. The paths come first, so a raise there leaves no
+  ;; empty dir.
+  (define (write-module! opts timer runtime finder m imports x unit mname)
+    (let* ([so (object-path (options-out opts) unit mname)]
+           [vbi (iface-path (options-out opts) unit mname)]
+           [so-tmp (string-append so ".tmp")])
+      (ensure-directory! (unit-dir (options-out opts) unit))
+      (guard (c [else
+                 (delete-if-there! so-tmp)
+                 (raise c)])
+        (compile-module! opts timer runtime m imports so-tmp)
+        (rename-file so-tmp so))
+      (guard (c [else
+                 (delete-if-there! so)
+                 (raise c)])
+        (tm:with-phase! timer timing:iface (lambda () (write-iface! vbi x))))
+      (finder-add! finder vbi x)))
+
+  (define (delete-if-there! path)
+    (when (file-exists? path)
+      (delete-file path)))
 
   ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
   ;; it. Gives the IR module and none if all went well, else none and
@@ -304,45 +481,36 @@
                                           (lint-problem->string (car ps))))))))]
       [(lower:unsupported k message)
        (let ([d (diag-at path (+ (binds-first-line v) k) 1 message)])
-         (values none (some (make-outcome (list d) none))))]))
+         (values none (some (make-outcome (list d) none none))))]))
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
-  ;; and compiles it to the .so (Note [Compiling the code]). imports:
-  ;; the ifaces it is compiled against; runtime: the runtime's exports
-  ;; (module->forms).
-  (define (compile-module! opts timer runtime m imports unit mname)
+  ;; and compiles it to the object file path (Note [Compiling the
+  ;; code]). imports: the ifaces it is compiled against; runtime: the
+  ;; runtime's exports (module->forms).
+  (define (compile-module! opts timer runtime m imports path)
     (let ([forms (tm:with-phase! timer timing:codegen
                                  (lambda () (module->forms m imports runtime)))])
       (when (options-dump-scheme? opts)
         (dump-scheme! forms))
       (tm:with-phase! timer timing:chez
-                      (lambda () (write-object! opts forms unit mname)))))
+                      (lambda () (write-object! opts forms path)))))
 
   ;; Prints the forms on stdout, each laid out by pretty-print.
   (define (dump-scheme! forms)
     (for-each (lambda (f) (pretty-print f (current-output-port))) forms))
 
-  ;; Compiles the forms into <out>/<unit>/<Module>.so: first into
-  ;; PATH.tmp, then renamed. A raise deletes the .tmp, so a failed
-  ;; compile leaves no partial object.
-  (define (write-object! opts forms unit mname)
-    (let* ([path (object-path (options-out opts) unit mname)]
-           [tmp (string-append path ".tmp")])
-      (ensure-directory! (unit-dir (options-out opts) unit))
-      (guard (c [else
-                 (when (file-exists? tmp)
-                   (delete-file tmp))
-                 (raise c)])
-        (parameterize ([optimize-level (options-level opts)]
-                       [generate-inspector-information #f]
-                       [generate-procedure-source-information #f])
-          (call-with-binary-output-file tmp (lambda (port) (compile-to-port forms port))))
-        (rename-file tmp path))))
+  ;; Compiles the forms into the object file path (a .tmp: the caller
+  ;; renames it). The dir must exist.
+  (define (write-object! opts forms path)
+    (parameterize ([optimize-level (options-level opts)]
+                   [generate-inspector-information #f]
+                   [generate-procedure-source-information #f])
+      (call-with-binary-output-file path (lambda (port) (compile-to-port forms port)))))
 
   ;; The outcome of the file path with diags and the problem "PATH:
   ;; message".
   (define (file-problem diags path message)
-    (make-outcome diags (some (string-append path ": " message))))
+    (make-outcome diags (some (string-append path ": " message)) none))
 
   ;; Prints the IR module m on stdout, each line laid out by
   ;; pretty-entry.
@@ -351,22 +519,14 @@
                         (pretty-entry (current-output-port) line pretty-width))
                       m))
 
-  ;; Writes x, the iface of unit:mname, as its .vbi. Returns its path.
-  ;; The path comes first, so a raise there leaves no empty dir.
-  (define (write-module-iface! opts x unit mname)
-    (let* ([path (iface-path (options-out opts) unit mname)]
-           [dir (unit-dir (options-out opts) unit)])
-      (ensure-directory! dir)
-      (write-iface! path x)
-      path))
-
-  ;; Runs run-file! (path to outcome) on each file in order, as run!
+  ;; Runs run-file! (file to outcome) on each file in order, as run!
   ;; in (vhc core main), but with no up-front read: see Note [One read
   ;; per file]. stdout and stderr are flushed after each file, so they
   ;; come in file order. Returns the exit status: 2 if some file had a
-  ;; problem, else 1 if there was a diag, else 0. The guard gives 2,
-  ;; after what was already written: this is the tool's edge.
-  (define (run! paths run-file!)
+  ;; problem, else 1 if there was a diag, else 0. A note sets no
+  ;; status. The guard gives 2, after what was already written: this
+  ;; is the tool's edge.
+  (define (run! files run-file!)
     (guard (c [(i/o-decoding-error? c)
                (flush-output-port (current-output-port))
                (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
@@ -381,8 +541,8 @@
                2])
       (let ([diags? (box #f)]
             [problem? (box #f)])
-        (for-each (lambda (path)
-                    (let ([o (run-file! path)])
+        (for-each (lambda (file)
+                    (let ([o (run-file! file)])
                       (print-diags! (outcome-diags o))
                       (when (pair? (outcome-diags o))
                         (set-box! diags? #t))
@@ -392,9 +552,12 @@
                               (say! p)
                               (set-box! problem? #t))]
                         [else (void)])
+                      (cond
+                        [(outcome-note o) => say!]
+                        [else (void)])
                       (flush-output-port (current-output-port))
                       (flush-output-port (current-error-port))))
-                  paths)
+                  files)
         (cond
           [(unbox problem?) 2]
           [(unbox diags?) 1]
@@ -402,16 +565,25 @@
 
   #| Note [One read per file]
 
-  compile reads each .vcore once, in its read phase: the bytes, hashed
-  for core_hash, then decoded and parsed. vhc-core reads files 2..n up
-  front too, so a bad file stops it before any output (D135). Here
-  that would read every file twice, and Classes is 104 MB (§14 item
-  10). So the only up-front check is path-problems (missing file,
-  directory). The files go in order. A file that can't be read or
-  isn't UTF-8 stops the run at its turn with exit 2: run!'s guard
-  prints it, and no later file is compiled. The files before it keep
-  their output: diags, .vbi, timing lines. D195 (4) narrows D135 so
-  for vhc-backend.
+  compile reads each .vcore whole once, in its read phase: the bytes,
+  hashed for core_hash, then decoded and parsed. vhc-core reads files
+  2..n up front too, so a bad file stops it before any output (D135).
+  Here that would read every file twice, and Classes is 104 MB (§14
+  item 10). So up front there are only path-problems (missing file,
+  directory) and the header pre-read: line 2 of each file, for the
+  order (Note [Compile order] in (vhc backend order)). A bad line 2
+  is no error there: the file's own read reports it.
+
+  One case reads a file twice: a given module needed before its turn
+  is read once more for its Core-only interface (Note [Given
+  modules] in (vhc backend imports)). In the boot store that is 28
+  modules of the hs-boot cycles.
+
+  The files go in compile order. A file that can't be read or isn't
+  UTF-8 stops the run at its turn with exit 2: run!'s guard prints it,
+  and no later file is compiled. The files before it keep their
+  output: diags, .vbi, timing lines. D195 (4) narrows D135 so for
+  vhc-backend.
   |#
 
   #| Note [Imports in compile]
@@ -431,9 +603,33 @@
   - a mismatch: "PATH: interface mismatch with VBI: WHAT", the first
     one only.
 
+  A file that needs a given module that failed (Note [Given modules]
+  in (vhc backend imports)) is not compiled: "PATH: not compiled:
+  needs UNIT:MODULE, which did not compile". That is a note: it sets
+  no status, the failed module already did. The file then counts as
+  failed too, so the files that need it are skipped as well.
+
   Lowering, the lint and codegen get the imports. Codegen takes the
   facts of imported cons from them (imports-tycons). Once the .vbi is
   written it goes in the run's cache: a later file finds it there.
+  |#
+
+  #| Note [Core-only check]
+
+  A given module needed before its turn is served by its Core-only
+  iface (Note [Given modules] in (vhc backend imports)). Files
+  compiled against it then trust it. So when the module itself
+  compiles, its iface from the IR is compared with the Core-only one,
+  binder and tycon lines as print-iface writes them (refs left out:
+  the Core-only iface has none). D216 (2) says they agree, and the
+  tests check it over the fixtures. A difference is "PATH: internal
+  error: the Core-only interface disagrees with the IR one: LINE",
+  exit 2, and the module gets no files. It is cheap: only modules
+  whose Core-only iface was used.
+
+  If the module fails instead (a diag, say), the files already
+  compiled against its Core-only iface keep their output, and no
+  check runs. The run exits non-zero anyway (D217 (3)).
   |#
 
   #| Note [Lowering in compile]
@@ -455,11 +651,17 @@
     catches it.
 
   In each case the file gets no new .so or .vbi, and the run goes on
-  with the next file: the message names the file, and the files are
-  independent. An older .so or .vbi at its path stays, as GHC keeps an
-  old .hi. Only a file that can't be read or isn't UTF-8 stops the run
-  (Note [One read per file]): that raise is in the read phase, outside
-  the file's guard.
+  with the next file: the message names the file. The files that need
+  it are skipped (Note [Imports in compile]). An older .so or .vbi at
+  its path stays, as GHC keeps an old .hi; the run doesn't read it
+  (Note [Given modules] in (vhc backend imports)). Only a file that
+  can't be read or isn't UTF-8 stops the run (Note [One read per
+  file]): that raise is in the read phase, outside the file's guard.
+
+  The iface is built from the IR before the code. The .so goes to
+  PATH.tmp and is renamed, then the .vbi is written (write-module!).
+  A raise deletes the .tmp, or the new .so once renamed, so a failure
+  leaves neither file.
 
   --dump-ir prints the module's IR on stdout once it is lowered,
   before the lint, so a lint problem still shows the IR. The dump is
@@ -480,7 +682,8 @@
   (timed as chez), with optimize-level from --level (3 by default, 2
   for a checked build) and no inspector or source information (§9.1).
   compile-to-port, not compile-file: there is no source file to write.
-  The object goes to PATH.tmp and is renamed to PATH at the end.
+  The object goes to PATH.tmp and is renamed to PATH at the end,
+  before the .vbi is written (Note [Lowering in compile]).
 
   (import (vhc runtime)) is resolved at compile time through
   library-directories, which bin/vhc-backend sets; the runtime must
