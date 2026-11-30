@@ -308,9 +308,29 @@ outline entry and a references entry.
 
 ### 6.1 Reading
 
-A second reader, for Prolog syntax: atoms, quoted atoms, variables,
-numbers, strings, operators, `%` comments, clauses that end with `.`.
-It keeps positions and comments, like the Scheme reader.
+A second reader. It keeps positions and comments, like the Scheme
+reader. YCHR's syntax is a small part of Prolog's
+(YCHR `docs/reference/language.md`, checked at the pinned commit):
+
+- Comments: `%` to the end of the line. No block comments.
+- Numbers: digits, or `digits.digits`. A `-` right before a number
+  makes it negative. No hex, no exponent, no `0'c`.
+- Strings: in `"`, with the escapes `\"`, `\\`, `\n`, `\t`. Any other
+  `\c` is `c`.
+- Atoms: a lower-case word, or anything in `'`. In a quoted atom `''`
+  is one quote, and the string escapes hold.
+- Variables: a word that starts with an upper-case letter or `_`.
+- Operators: the longest run of the characters `\:=<>+-*/#@^~!&?`.
+  `,`, `|` and `;` are tokens of their own.
+- A `.` ends a clause, with or without a space after it, unless it is
+  inside a number.
+- Word operators and keywords: `is`, `when`, `mod`, `div`, `rem`,
+  `fun`, `end`, `requiring`, `refining`, and the directive words of
+  §6.2.
+
+The reader records whether an atom was quoted. A keyword is only a
+keyword when it is not quoted: `'fun'(...)` is a term named `fun`,
+not a lambda (`vhc/chr/core.chr` has such constructors).
 
 ### 6.2 Declarations
 
@@ -318,7 +338,7 @@ It keeps positions and comments, like the Scheme reader.
 |---|---|
 | `:- module(M, [exports])` | The module. An export entry (`type(T/N)`, `c/N` or `fun f/N`) links to its declaration |
 | `:- use_module(M)` | Nothing. `M` links to its file. `library(...)` modules are external |
-| `:- use_module(M, [imports])` | The same, and only the listed names come in. Each entry links to its declaration in `M` |
+| `:- use_module(M, [imports])` | The same, and only the listed entries come in. Each entry links to its declaration in `M` |
 | `:- chr_type T ---> C(...) ; ...` | The type `T`, each constructor `C`, each field label |
 | `:- opaque_type T` | The type `T` |
 | `:- chr_constraint c(...), ...` (also `c/N`) | Each constraint, by name and arity. A constraint can have no arguments |
@@ -326,31 +346,64 @@ It keeps positions and comments, like the Scheme reader.
 | `name @ head <=> guard \| body.` (also `==>` and `\`) | The rule `name`, for the outline. A rule with no name has no outline entry |
 | `f(...) -> body.` (also with `when guard`) | Nothing: an equation of the function `f` |
 
+Exports and imports:
+
+- A `type(T/N)` entry stands for the type and all its constructors
+  and labels. `N` is the number of type parameters.
+- A module sees its own declarations and what its `use_module`s bring
+  in. Nothing else: names that a module doesn't export can't be
+  reached, and imports are not exported again.
+- The prelude is always in scope. A `library(L)` module brings in the
+  names of that library only. Both are external (§6.3).
+
 A type name inside a field, a constraint declaration or a function
 declaration links to the type's declaration, in this module or in one
-it uses. YCHR's own type names (`int`, `list`, `any`, ...) are plain
-text.
+it uses. Types are looked up by name and number of parameters. YCHR's
+own type names (`int`, `float`, `string`, `any`, `type_name`, `bool`,
+`list`) are plain text. In a type, `fun(T, ...) -> R end` (or the
+same in parentheses, without `end`) is a function type: only its
+argument and result types are type names.
 
 A quoted atom (`'vhc-core'`, `'let-values'`) is the name without the
 quotes, here and in §6.4.
+
+YCHR has more directives, which the repo doesn't use: `open_function`,
+`class`, `open_class`, `extend_function`, `extend_class`,
+`extend_class_type`, `inline`, `constraint_use`, `macro`,
+`macro_decls`, macro clauses `Head ---> [Goals].`, and other export
+entry shapes (`type(T/N, [C, ...])`, `macro(N/A)`, `op(...)`). They
+are highlighted as directives and define nothing. Names inside them
+are not resolved.
 
 ### 6.3 Rules
 
 Inside a rule or a function equation:
 
-- a term `f(...)` is looked up by name and arity as a constraint, a
-  function or a constructor. This module's declarations come first,
-  then the names the used modules bring in (all their exports, or the
-  import list when there is one). One match: a link. Several matches
-  at the same level: a link to the first, marked as a guess. None:
-  unresolved, unless it is a YCHR built-in. The explorer has a list
-  of the built-ins;
-- an atom alone is looked up the same way, with arity 0: a constraint
-  with no arguments or a nullary constructor;
+- a term `f(...)` is looked up among the names in scope (§6.2). YCHR
+  has one namespace for constraints and functions, by name and arity,
+  and one for constructors, by name only. Where the term stands
+  decides:
+  - a rule head, or a goal of a body: a constraint or a function;
+  - an argument, or the right side of `is` or `=`: a function, else
+    a constructor;
+- `f()` is `f` with no arguments. An atom alone is looked up the same
+  way: a constraint or function with no arguments, or a nullary
+  constructor;
+- one match: a link. YCHR rejects a name with two providers, so
+  several matches only happen in code that doesn't compile: the link
+  goes to the first, as a guess;
+- no match: plain text when it is a built-in, else unresolved. The
+  explorer has the lists: the reserved forms (`true`, `=`, `is`,
+  `quote`, `tell`, ...), the prelude, and one list per library
+  (`lists`, `strings`), used only when the module imports it. The
+  lists come from YCHR's `libraries/*.chr` at the pinned commit;
 - a lambda `fun(X) -> ... end` binds its variables for its body. It
   is not a call of a function named `fun`;
 - a variable is not a link. All occurrences of a variable in one rule
-  share a mark, so the script can show them together (§9);
+  or equation share a mark, so the script can show them together
+  (§9). Not `_`: each `_` is a variable of its own;
+- forms the repo doesn't use (`M:name(...)`, `fun name/arity`,
+  `get_field`, `set_field`, `new_record`) are not resolved;
 - `host:f(...)` calls the Scheme procedure `f`. The explorer can't
   know which library the build gives to the generated code, so it
   links `f` to the one top-level Scheme definition of that name in
@@ -391,16 +444,33 @@ Each such name in Scheme, after the import's prefix is removed, links
 to the type, constructor or field. A `match` pattern head `C` links to
 the constructor.
 
-YCHR escapes a source name that is not a valid R6RS identifier. The
-explorer doesn't copy the escaping: such names stay unresolved and are
-reported.
+The table holds for every type, with one constructor or several, with
+or without parameters. YCHR refuses a schema where two declarations
+give the same Scheme name, so a name has one target.
+
+YCHR escapes a source name with a character outside ASCII letters,
+digits and `! $ % & * < = > ? ^ _ ~ + - . @`, or that starts with a
+digit or one of `+ - . @`. The explorer doesn't copy the escaping:
+such names stay unresolved and are reported. The repo has none today.
 
 ### 6.5 Generated names: programs
 
-`(ychr generated M)` exports the session maker `M`, and constraints as
-`MOD:NAME/ARITY` (e.g. `checker:check_library/4`). The maker links to
-the module's file. A constraint name links to the `chr_constraint`
-declaration of `NAME/ARITY` in module `MOD`.
+`(ychr generated P)` is the library of a whole CHR program, not of
+one module. `P` is the program's name: the build uses the name of the
+group's directory (`checker`).
+
+It exports the session maker `P`, and each exported constraint as
+`MOD:NAME/ARITY`, where `MOD` is any module of the program (e.g.
+`checker:check_library/4` and `sigs:tell_sigs/1`, both from
+`(ychr generated checker)`).
+
+- A constraint name links to the `chr_constraint` declaration of
+  `NAME/ARITY` in the module `MOD`, found as in §6.3.
+- The maker links to `P.chr` when there is one (`checker/checker.chr`),
+  else it is plain text.
+- The library also exports a short `NAME/ARITY` for a name that is
+  unique in the program, and internal names. No Scheme file uses
+  them: they are not resolved.
 
 ## 7. Notes
 
@@ -678,10 +748,10 @@ Not planned. Listed so the design leaves room.
 
 ## 16. Open questions
 
-- **YCHR syntax.** §6 is written from the `.chr` files in the repo.
-  The YCHR checkout was not readable when this was written, so the
-  full grammar (function equations, built-ins, operators) must be
-  checked against YCHR's docs when X2 is planned.
+- **YCHR pin.** §6 was checked against YCHR at the pinned commit
+  (`tools/ychr-commit`, `f425e2a4`). The explorer's lists of built-ins
+  are copied from there. A new pin can change them: who updates the
+  lists, and how a stale list is noticed, is not decided.
 - **Fixtures and the build.** Fixture `.chr` files under
   `code-explorer/tests/` must stay out of the `.chr` groups and of
   the unique-module-name check. Today only `chr` directories under
