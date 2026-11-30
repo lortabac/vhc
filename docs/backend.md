@@ -3,7 +3,9 @@
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
 vhc-run loads the objects of a program and prints some of its
-binders. They are developer tools until `vhc` (M8). Spec: §2.2,
+binders. They are developer tools until `vhc` (M8). The file also
+has the object layout, the name mangling, the debug level, the
+portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
 §9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220.
 
 ## Commands
@@ -17,6 +19,39 @@ binders. They are developer tools until `vhc` (M8). Spec: §2.2,
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
 
+## Layout
+
+Per module, `OUT` being compile's `--out` (or vhc-run's `--obj`):
+
+    OUT/<unit>/<Module>.so    the Chez object
+    OUT/<unit>/<Module>.vbi   the backend interface (fasl)
+
+The names come from the .vcore header, not the path (`A.B` is
+`A.B.so`, no subdirs). `object-path` and `iface-path` in `(vhc backend
+names)` build them.
+
+## Names
+
+A top-level binder `OCC` of module `M` in unit `U` is the Chez
+variable `U:M.OCC`. `%` is the escape char: in the unit `%` is `%%`
+and `:` is `%:`, in the module `%` is `%%`, in the occ `%` is `%%`
+and `.` is `%.`. Spec §9.1 "Names" has the rules, `Note [Mangled
+names]` in vhc/backend/names.sls the why. Examples:
+
+    main:Main.five                          five of main:Main
+    ghc-internal:GHC.Internal.Base.%.       the (.) of GHC.Internal.Base
+    main:Main.five%t0                       code of the thunk of five
+    main:Lib.Pair%rtd%6671491b290157fb      record type of the con Pair
+                                            (the printed name has the uid)
+
+In code: `top-symbol`/`decode-top`, `thunk-code-symbol`/
+`decode-thunk-code`, `rtd-symbol`/`decode-rtd` (the rtd symbol is
+`main:Lib.Pair%rtd`; the record's own uid adds the hash).
+
+A name Chez can't read plain (a `#` inside, a space) needs bars:
+`'|main:Main.f#|`, or `(string->symbol "main:Main.f#")`. Chez prints
+it back as `main:Main.f\x23;`.
+
 ## compile
 
 Options:
@@ -29,8 +64,7 @@ Options:
   on stdout (not a stable format).
 - `--timings`: per-phase CPU ms (below).
 
-Files written, per module, named by the Core header, not the path:
-`DIR/<unit>/<Module>.so` and `DIR/<unit>/<Module>.vbi`. Each goes
+Files written, per module, as in Layout above. Each goes
 to a `.tmp` file first and is renamed; if the .vbi can't be written,
 the new .so is deleted. So a module that fails gets neither, and an
 older pair from an earlier run stays as it was (unless the .vbi write
@@ -244,3 +278,79 @@ error). Make fails on any non-zero, so read the last line,
 `make test` (`tests/unit/run-hs.ss`) only exports the programs: no
 boot store needed. It checks that each imports and needs no module
 outside the 11, and that its NAMEs and `.expected` agree.
+
+## Debug level
+
+`--level 3` (default) is Chez's `optimize-level 3`: unchecked, fast.
+`--level 2` is the checked build: a backend bug (a wrong cast, a bad
+arity) is a Chez error, not a crash. It is a compile option, not a
+vhc-run one. If the modules were compiled at level 2, vhc-run finds a
+stale cross-module read of static data while loading ("unresolved
+external", see vhc-run); at level 3 it is undefined behaviour. The
+runtime is built at level 2 by the Makefile, so its inlined prims stay
+checked even in level 3 code (docs/runtime.md "Inlining"). Use level 2
+when something crashes, then compare with 3.
+
+## Portable prims
+
+The runtime has two bodies for its Chez internals (docs/runtime.md
+"Variants"): internal (default) and portable (documented Chez only).
+To use the portable one:
+
+    make build VHC_PORTABLE_RTS=1
+
+then compile your modules again and use the same `build/obj` dirs
+everywhere. Objects are tied to one build of `(vhc runtime)`: after a
+variant switch, or any runtime rebuild, rebuild with the same
+`VHC_PORTABLE_RTS` value (a plain `make build` goes back to internal)
+and compile again. A stale object fails at load (see vhc-run; in a
+REPL: "compiled program requires a different compilation instance of
+(vhc runtime)").
+
+`make test` has a portable pass for the `rt-*` tests, only when the
+build is internal. It builds just the runtime, in
+`build/portable/{obj,gen}`. No program is compiled against it, so
+don't use those dirs for a REPL.
+
+## Scheme REPL
+
+Compiled modules are plain Chez objects: load them in a REPL and call
+things. The example is tests/run/core/arith; from the repo root, after
+`make build`:
+
+    bin/vhc-backend compile --out OUT tests/run/core/ghc-internal/types.vcore \
+        tests/run/core/ghc-internal/tuple.vcore
+    bin/vhc-backend compile --out OUT --iface-dir OUT \
+        tests/run/core/arith/lib.vcore tests/run/core/arith/main.vcore
+
+Start the Chez of `build/.toolchain` (the Makefile's `$(SCHEME)`) with
+the Makefile's `LIBDIRS` (same in bin/launch.ss):
+
+    YCHR_DIR=$(sed -n 's/^ychr dir: //p' build/.toolchain)
+    scheme --libdirs ".::build/obj:build/gen:$YCHR_DIR/scheme::build/ychr-rt" \
+           --libexts .sls
+
+Then:
+
+    > (import (vhc runtime))
+    > (load "OUT/main/Lib.so")      ; deps first
+    > (load "OUT/main/Main.so")
+    > (whnf main:Main.five)         ; force a top-level thunk
+    5
+    > (define n (whnf main:Main.five))
+    > (whnf (main:Lib.plus n n))    ; call a top-level function
+    10
+
+Notes:
+- `N` is a box with one `Int#` field, so its REPL value is the raw
+  number. `vhc-run` prints `five = N 5#`.
+- Load order: deps first. `vhc-run --obj OUT --trace --core
+  FILE.vcore` prints it (`load UNIT:MODULE SO` on stderr).
+- A top-level thunk stays a thunk until forced: use `whnf`, exported
+  by `(vhc runtime)`. A function takes its N args (values or thunks)
+  and may return a thunk, so wrap the call in `whnf`. An unlifted
+  value (`Int#`) is a raw number.
+- A name not loaded: Chez says "variable X is not bound".
+- A Haskell exception is a Chez condition: `(whnf main:Main.divZero)`
+  prints `Exception: divide by zero`.
+- To print Haskell values nicely use `vhc-run NAME`.

@@ -1827,7 +1827,7 @@ cbits, FFI), and spikes S7, S12 and S13 and checkpoint F all need it.
 From M2 on, developers get a **Scheme-level REPL** for free: a program
 exported through the plugin is loaded into Chez's REPL and its
 functions are called directly, which is useful for debugging the
-trunk.
+trunk. The recipe is in `docs/backend.md` ("Scheme REPL").
 
 The **backend interface** (§9.2) is defined as a container-independent
 `fasl` blob; where it is stored is decided by the driver (M8). Its
