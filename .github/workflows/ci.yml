@@ -1,9 +1,11 @@
-# Runs make ci (build, test, typed check) on a push to master and on
-# every pull request. ychr is built from source at the pinned commit
-# (tools/ychr-commit) with Fedora's GHC, cached by that commit. The VHC
-# plugin needs GHC 9.14.1 and cabal 3.16, installed with a pinned ghcup (cached
-# by version). ghcup is not put on PATH: make gets GHC and CABAL. The
-# pinned Chez is built by tools/install-chez.sh and cached.
+# Runs make ci (build, test, typed check) and the explorer's checks
+# (code-explorer/docs/spec.md §11) on a push to master and on every pull
+# request: two jobs, ci and explorer. ychr is built from source at the
+# pinned commit (tools/ychr-commit) with Fedora's GHC, cached by that
+# commit. The VHC plugin needs GHC 9.14.1 and cabal 3.16, installed with
+# a pinned ghcup (cached by version). ghcup is not put on PATH: make gets
+# GHC and CABAL. The pinned Chez is built by tools/install-chez.sh and
+# cached.
 name: ci
 on:
   push:
@@ -164,6 +166,175 @@ jobs:
       - name: make ci
         run: >-
           make ci YCHR_DIR="$YCHR_DIR"
+          SCHEME="${{ steps.chezv.outputs.prefix }}/bin/scheme"
+          GHC="/opt/.ghcup/bin/ghc-$GHC_VERSION"
+          CABAL=/opt/.ghcup/bin/cabal
+
+  # The explorer's checks (code-explorer/docs/spec.md §11, §12), which
+  # make ci does not run (D13). This job still needs VHC's build, GHC and
+  # cabal, so it repeats the ci job's setup with node added. Keep the two
+  # in step by hand: a copy, not YAML anchors, so the ci job keeps its
+  # own text.
+  explorer:
+    runs-on: ubuntu-latest
+    container: fedora:43
+    timeout-minutes: 90
+    env:
+      LANG: C.UTF-8
+      # Old cabal layout, so the cache paths below are fixed.
+      CABAL_DIR: /opt/cabal
+      YCHR_DIR: /opt/ychr
+      YCHR_BIN: /opt/ychr-bin
+      GHC_VERSION: 9.14.1
+      CABAL_VERSION: 3.16.1.0
+      GHCUP_VERSION: 0.2.6.2
+      GHCUP_SHA256: 9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8
+      # ghcup goes to /opt/.ghcup (GHCUP_INSTALL_BASE_PREFIX/.ghcup).
+      GHCUP_INSTALL_BASE_PREFIX: /opt
+    steps:
+      # git first, so checkout makes a real clone. tar, gzip and zstd
+      # are for the cache actions. node is for the script's tests.
+      - name: Install tools
+        run: >-
+          dnf -y install git make findutils diffutils coreutils gawk sed grep
+          tar gzip zstd libX11-devel ghc cabal-install gcc gmp-devel zlib-devel
+          curl xz perl which gcc-c++ ncurses-devel libffi-devel bzip2 time nodejs
+
+      - uses: actions/checkout@v5
+
+      - name: YCHR commit
+        id: pin
+        run: echo "commit=$(cat tools/ychr-commit)" >> "$GITHUB_OUTPUT"
+
+      # The pinned Chez (tools/chez-version), built from the release
+      # tarball by tools/install-chez.sh (sha256 checked). Not Fedora's
+      # chez-scheme (10.3.0). Cached by the pin files, install-chez.sh
+      # and the Fedora release.
+      # Build deps (gcc, make, ncurses-devel, libX11-devel, curl, tar,
+      # gzip) are in Install tools.
+      - name: Chez version
+        id: chezv
+        run: echo "prefix=/opt/chez-$(tr -d ' \t\r\n' < tools/chez-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Chez
+        id: chez
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.chezv.outputs.prefix }}
+          key: chez-fedora43-${{ hashFiles('tools/chez-version', 'tools/chez-sha256', 'tools/install-chez.sh') }}
+
+      - name: Build Chez
+        if: steps.chez.outputs.cache-hit != 'true'
+        run: tools/install-chez.sh "$(tr -d ' \t\r\n' < tools/chez-version)" "${{ steps.chezv.outputs.prefix }}"
+
+      - name: Save Chez
+        if: steps.chez.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.chezv.outputs.prefix }}
+          key: chez-fedora43-${{ hashFiles('tools/chez-version', 'tools/chez-sha256', 'tools/install-chez.sh') }}
+
+      - name: Check Chez
+        run: |
+          "${{ steps.chezv.outputs.prefix }}/bin/scheme" --version
+          test "$("${{ steps.chezv.outputs.prefix }}/bin/scheme" --version 2>&1)" = "$(tr -d ' \t\r\n' < tools/chez-version)"
+
+      - name: Clone YCHR
+        run: |
+          git clone https://github.com/lortabac/ychr.git "$YCHR_DIR"
+          git -C "$YCHR_DIR" checkout --detach "${{ steps.pin.outputs.commit }}"
+
+      # An exact hit skips the build. A pin bump restores an older
+      # cabal store, so only ychr itself is rebuilt. The keys are the ci
+      # job's: the two jobs share this cache, and the Chez and ghcup ones
+      # as well. A cold cache builds ychr, Chez and ghcup twice, which
+      # costs time and nothing else: both jobs build the same thing, and
+      # the second save finds the key taken.
+      - name: Restore ychr
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /opt/cabal/packages
+            /opt/cabal/store
+            /opt/ychr-bin
+          key: ychr-fedora43-${{ steps.pin.outputs.commit }}
+          restore-keys: ychr-fedora43-
+
+      - name: Build ychr
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: /opt/ychr
+        run: |
+          ghc --numeric-version
+          cabal --version
+          cabal update
+          cabal install exe:ychr --disable-tests \
+            --ghc-options=-Wwarn --installdir="$YCHR_BIN" \
+            --install-method=copy --overwrite-policy=always
+
+      # Saved now, not at the end, so a red explorer check keeps the build.
+      - name: Save ychr
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /opt/cabal/packages
+            /opt/cabal/store
+            /opt/ychr-bin
+          key: ychr-fedora43-${{ steps.pin.outputs.commit }}
+
+      - name: Put ychr on PATH
+        run: echo "$YCHR_BIN" >> "$GITHUB_PATH"
+
+      # GHC and cabal for VHC (not for ychr), with a pinned ghcup
+      # binary (sha256 checked). Cached per ghcup, GHC and cabal version
+      # and Fedora release (the GHC binaries link against system
+      # libraries).
+      - name: Restore ghcup
+        id: ghcup
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/.ghcup
+          key: ghcup-fedora43-${{ env.GHCUP_VERSION }}-ghc${{ env.GHC_VERSION }}-cabal${{ env.CABAL_VERSION }}
+
+      - name: Install GHC and cabal
+        if: steps.ghcup.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p /opt/.ghcup/bin
+          curl --proto '=https' --tlsv1.2 -sSfL -o /opt/.ghcup/bin/ghcup \
+            "https://downloads.haskell.org/~ghcup/$GHCUP_VERSION/x86_64-linux-ghcup-$GHCUP_VERSION"
+          echo "$GHCUP_SHA256  /opt/.ghcup/bin/ghcup" | sha256sum -c -
+          chmod +x /opt/.ghcup/bin/ghcup
+          /opt/.ghcup/bin/ghcup install ghc "$GHC_VERSION"
+          /opt/.ghcup/bin/ghcup install cabal "$CABAL_VERSION"
+          # No download caches in the saved dir.
+          rm -rf /opt/.ghcup/cache /opt/.ghcup/tmp /opt/.ghcup/trash \
+            /opt/.ghcup/logs
+
+      - name: Save ghcup
+        if: steps.ghcup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/.ghcup
+          key: ghcup-fedora43-${{ env.GHCUP_VERSION }}-ghc${{ env.GHC_VERSION }}-cabal${{ env.CABAL_VERSION }}
+
+      - name: Check GHC and cabal
+        run: |
+          "/opt/.ghcup/bin/ghc-$GHC_VERSION" --numeric-version
+          /opt/.ghcup/bin/cabal --numeric-version
+          # These ids come from the restored package db, so they only
+          # print on a whole GHC: make build's check-tools.sh wants
+          # this exact GHC, and a half-restored cache would fail there.
+          for p in base ghc-internal ghc-prim; do
+            "/opt/.ghcup/bin/ghc-pkg-$GHC_VERSION" field "$p" id
+          done
+
+      # No boot export here: the ci job builds the plugin, and the
+      # explorer's targets don't touch it.
+      - name: Explorer checks
+        run: >-
+          make explorer-ci YCHR_DIR="$YCHR_DIR"
           SCHEME="${{ steps.chezv.outputs.prefix }}/bin/scheme"
           GHC="/opt/.ghcup/bin/ghc-$GHC_VERSION"
           CABAL=/opt/.ghcup/bin/cabal
