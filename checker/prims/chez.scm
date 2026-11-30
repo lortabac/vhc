@@ -247,6 +247,8 @@
   ;; fasl-read gives an untyped value, or the EOF object at the end.
   (fasl-write (a binary_port) -> void)
   (fasl-read (binary_port) -> any)
+  ;; Bytes to a binary port. The 2-argument form.
+  (put-bytevector (binary_port bytevector) -> void)
 
   ;; Files and paths
   (file-exists? (string) -> bool

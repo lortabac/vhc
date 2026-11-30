@@ -255,6 +255,72 @@ print-check-runtime:
 
 ci: build plugin test check
 
+# The code explorer (code-explorer/docs/spec.md): a separate tool in this
+# repo. Its sources are not in SLS or CHECK_TYPED, so make build and make
+# check never see them: the targets below are its own (D13). make ci does
+# not run them, and they do not run make ci.
+EXPLORER_DIR := code-explorer
+# The libraries. bin/explore.ss is a program, not a library: tools/build.ss
+# refuses one. The second wildcard is tests/*.sls, not everything under
+# tests: fixtures (tests/fixtures/…) are in neither this list nor
+# EXPLORER_TYPED, so the build and the typed check never pick them up
+# (spec §12).
+EXPLORER_SLS := $(sort $(wildcard $(EXPLORER_DIR)/*.sls) \
+                       $(wildcard $(EXPLORER_DIR)/tests/*.sls))
+# The files the checker gets. Files, never a dir: it takes every .sls under
+# a dir it is given, fixtures included.
+EXPLORER_TYPED := $(EXPLORER_SLS)
+# Its own .chr group. Empty for now: gen-types.sh skips a dir with no .chr
+# file. Not in CHR_GROUPS, so VHC's build never generates it.
+EXPLORER_CHR := $(EXPLORER_DIR)/chr
+# The pages: index.html, tree.html, src/, assets/.
+EXPLORER_OUT := build/explorer
+# The file list, from git ls-files. Not under EXPLORER_OUT: the run
+# removes that dir.
+EXPLORER_FILES := build/explorer-files.txt
+# The style sheet and the script.
+EXPLORER_WEB := $(EXPLORER_DIR)/web
+# A run over the whole repo takes under 10 seconds (spec §13, D12).
+EXPLORER_TIMEOUT ?= 60
+
+.PHONY: explorer explorer-build explorer-check explorer-test explorer-ci
+
+# Builds the explorer's libraries, into build/obj with the rest: Chez writes
+# no .so next to a source. The gen-types.sh call is build's with the
+# explorer's group added, and it must keep all of it: gen-types.sh removes
+# the libraries of the groups it isn't given, and every program but
+# --program's. Keep it in step with build.
+explorer-build: build
+	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+	  sh tools/gen-types.sh --program $(CHR_PROG) \
+	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
+	  build/gen chr $(CHR_GROUPS) $(EXPLORER_CHR)
+	VHC_OBJ_DIR= $(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
+	  --optimize-level 2 --program tools/build.ss $(EXPLORER_SLS)
+
+# The Scheme-checker on the explorer's sources (spec §11). bin/vhc-check
+# finds the signature tables and the schema dir from its own path.
+explorer-check: explorer-build
+	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(EXPLORER_TYPED)
+
+# The explorer's Scheme tests. code-explorer/tests/run.ss has tests/run.ss's
+# shape; it needs $(CHEZ)'s library paths, like test does.
+explorer-test: explorer-build
+	$(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) --program $(EXPLORER_DIR)/tests/run.ss
+
+# Writes $(EXPLORER_OUT) (spec §2). The list comes from git; the old output
+# goes first, so no page of a file that is gone stays. Prints the entry page
+# and the unresolved count. $(CHEZ) sets the library paths, and the
+# generator compiles nothing.
+explorer: explorer-build
+	git ls-files > $(EXPLORER_FILES)
+	rm -rf $(EXPLORER_OUT)
+	$(TIMEOUT) $(EXPLORER_TIMEOUT) $(CHEZ) \
+	  --program $(EXPLORER_DIR)/bin/explore.ss . $(EXPLORER_FILES) $(EXPLORER_OUT)
+
+# What CI runs for the explorer (spec §11, §12). Not in ci (D13).
+explorer-ci: explorer-check explorer-test
+
 # Times the checker against Chez compiling the same files (spec §2.1,
 # H5; D155). Not in ci: it is slow and its numbers need an idle
 # machine. Prints a report on stdout; scratch in build/bench.
