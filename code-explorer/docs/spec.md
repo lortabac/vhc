@@ -1,7 +1,7 @@
 # VHC code explorer: specification
 
 Status: approved (2026-11-30).
-Last change: 2026-11-30 (D1 to D27).
+Last change: 2026-11-30 (D1 to D28).
 
 A tool for VHC developers. It turns the repo into a set of static web
 pages where names are links: from a use to its definition, and from a
@@ -94,7 +94,7 @@ file:
 | `.chr` | Highlighting and links (§6) |
 | `.scm` | Scheme highlighting, no links |
 | Other text | Plain text |
-| Not UTF-8 (binaries) | A stub: name, size and why it isn't shown |
+| Not UTF-8, or a NUL byte (binaries) | A stub: name, size and why it isn't shown |
 
 A text file is shown in full, whatever its size (D21).
 
@@ -819,3 +819,4 @@ proposes.
 | D25 | Notes: any `Note [Title]` in a comment that isn't a definition is a citation; targets can be a library, a file name or nothing. A citation with no Note in Scheme or YCHR files is plain text, listed apart (after review; the first draft only knew `See Note [X] in (lib)`, which is under half of the citations) |
 | D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
 | D27 | `code-explorer/chr` is not in `CHR_GROUPS`. The explorer's own `tools/gen-types.sh` call passes the whole group list, the same `--program` and `--import`, plus `$(EXPLORER_CHR)`, so VHC's `make build` and `make ci` never see the explorer's schemas and a broken `cx_*.chr` cannot break them. The whole list is repeated because the script removes the libraries of the groups it is not given, and every program but `--program`'s. One consequence: `explorer-build` depends on `build`, so VHC's own call runs first and removes the explorer's `build/gen/ychr/ground-types/cx_page.*` as an orphan, and each `make explorer` and `make explorer-ci` regenerates that group. Nothing breaks, and that is the answer to "why does the explorer regenerate when nothing changed" (2026-11-30) |
+| D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file is affected today: each of the 44 files with a NUL is not UTF-8 already. Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |

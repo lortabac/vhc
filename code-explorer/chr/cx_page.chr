@@ -2,12 +2,23 @@
 % and one record per page for the self-check (spec §10, last
 % paragraph): after a run the generator proves that every link it
 % wrote points at a page and an anchor it wrote.
-:- module(cx_page, [type(page_kind/0), type(page/0), type(link/0)]).
+:- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
+                    type(stub_reason/0), type(link/0)]).
 :- use_module(scheme).
 
-% What a file's page shows: its text with line numbers, or a stub for a
-% file that is not UTF-8 (spec §3, D21).
+% What a file's page shows: its text with line numbers, or a stub (spec
+% §3).
 :- chr_type page_kind ---> text ; binary.
+
+% Why a file gets a stub (spec §3, D21, D28). not_utf8: its bytes don't
+% read as UTF-8. nul_byte: it holds a NUL byte. Neither is text a page
+% can show.
+:- chr_type stub_reason ---> not_utf8 ; nul_byte.
+
+% What a file gives its page (spec §3): its lines, or the stub that
+% stands for it. Only a stub shows a byte size.
+:- chr_type body ---> text_body(lines :: list(string))
+                    ; stub_body(reason :: stub_reason, size :: number).
 
 % One page of one file, as the run wrote it (spec §3).
 % path is the file's path in the repo, e.g. vhc/std.sls: the page's own

@@ -1,7 +1,8 @@
 ;;; Tests for (code-explorer page): the document, the lines, the
-;;; breadcrumbs, the sidebar and the escaping. No files: pages are strings.
+;;; breadcrumbs, the sidebar, the escaping and the page record. No files: a
+;;; file's body is built here, not read.
 (import (chezscheme) (code-explorer page) (code-explorer tests harness)
-        (vhc std))
+        (vhc std) (prefix (ychr ground-types cx_page) cx:))
 
 ;; Does str have sub in it?
 (define (contains? str sub)
@@ -23,10 +24,8 @@
 
 ;;; A whole document
 
-(define code-page
-  (let-values ([(html hrefs) (file-page "vhc/std.sls"
-                                        (some (list "one" "two" "three")) 2)])
-    html))
+(define-values (code-page code-page-hrefs code-record)
+  (file-page "vhc/std.sls" (cx:make-text_body (list "one" "two" "three")) 2))
 
 (check! "page: a complete document"
         (and (contains? code-page "<!DOCTYPE html>\n")
@@ -48,21 +47,35 @@
 
 ;; The code cell holds the line, and nothing else: no number in it.
 (check! "page: the code cell holds the line alone"
-        (contains? code-page "<a class=\"ln\" href=\"#L1\">1</a><span class=\"src\">one</span>"))
+        (contains? code-page
+                   "<a class=\"ln\" href=\"#L1\">1</a><span class=\"src\">one</span>"))
+
+;;; The record of what a page shows
+
+;; The kind and the line count come from the same match as the markup, so a
+;; stub can't be recorded as a text page.
+(check-equal! "page: a text body records text"
+              (list "vhc/std.sls" #t 3)
+              (list (cx:page-path code-record)
+                    (cx:text? (cx:page-kind code-record))
+                    (cx:page-lines code-record)))
 
 ;;; Escaping
 
 (define escaped
-  (let-values ([(html _) (file-page "a.txt" (some (list "a & b < c > d \" e")) 1)])
+  (let-values ([(html hrefs record)
+                (file-page "a.txt" (cx:make-text_body (list "a & b < c > d \" e")) 1)])
     html))
 
 (check! "page: escapes & < > \" in a line"
-        (and (contains? escaped "<span class=\"src\">a &amp; b &lt; c &gt; d &quot; e</span>")
+        (and (contains? escaped
+                        "<span class=\"src\">a &amp; b &lt; c &gt; d &quot; e</span>")
              (not (contains? escaped "a & b"))))
 
 ;; The path goes into the title and the hrefs, so both are escaped.
 (define amp-page
-  (let-values ([(html _) (file-page "a&b/c d.txt" (some (list "x")) 2)])
+  (let-values ([(html hrefs record)
+                (file-page "a&b/c d.txt" (cx:make-text_body (list "x")) 2)])
     html))
 
 (check! "page: escapes a path with &"
@@ -71,8 +84,8 @@
 
 ;;; The hrefs
 
-(define-values (root-page root-page-hrefs)
-  (file-page "Makefile" (some (list "all:")) 1))
+(define-values (root-page root-page-hrefs root-record)
+  (file-page "Makefile" (cx:make-text_body (list "all:")) 1))
 
 (check-equal! "page: a root file's hrefs"
               (list "../assets/style.css" "../tree.html?current=src/Makefile.html"
@@ -91,8 +104,8 @@
 ;; writes them, and how often each one is a quoted value of the page: once.
 ;; The frame's is an iframe's src, the others are hrefs. The home href is a
 ;; prefix of the crumb hrefs, so a plain "contains" can't fail for it.
-(define-values (nested-html nested-hrefs)
-  (file-page "vhc/backend/lower.sls" (some (list "x")) 3))
+(define-values (nested-html nested-hrefs nested-record)
+  (file-page "vhc/backend/lower.sls" (cx:make-text_body (list "x")) 3))
 
 (define nested-written (hrefs-in-order nested-hrefs))
 
@@ -118,24 +131,55 @@
 
 ;;; Empty files and stubs
 
-(define empty-page
-  (let-values ([(html _) (file-page "tests/unit/data/empty.txt" (some '()) 3)])
-    html))
+;; A stub and a text page of an empty file both have no lines, so a test of
+;; the lines alone can't tell them apart: the main element and the record
+;; do.
+(define-values (empty-page empty-page-hrefs empty-record)
+  (file-page "empty.txt" (cx:make-text_body '()) 1))
 
 (check! "page: an empty file has no line"
         (and (contains? empty-page "<main class=\"code\">\n</main>\n")
              (not (contains? empty-page "id=\"L"))
              (not (contains? empty-page "<div class=\"line\""))))
 
-(define stub-page
-  (let-values ([(html _) (file-page "spikes/x/Collatz.so" #f 2)])
-    html))
+;; An empty file is text: it has no lines, and still no stub.
+(check! "page: an empty file is text, not a stub"
+        (and (not (contains? empty-page "<main class=\"stub\">"))
+             (not (contains? empty-page "Not shown"))))
+
+(check-equal! "page: an empty text body records text"
+              (list #t 0)
+              (list (cx:text? (cx:page-kind empty-record))
+                    (cx:page-lines empty-record)))
+
+(define-values (stub-page stub-page-hrefs stub-record)
+  (file-page "spikes/x/Collatz.so" (cx:make-stub_body cx:not_utf8 6288) 2))
 
 (check! "page: a stub page"
-        (and (contains? stub-page "not UTF-8")
-             (contains? stub-page "<p class=\"name\">spikes/x/Collatz.so</p>")
+        (and (contains? stub-page "<p class=\"name\">spikes/x/Collatz.so</p>")
+             (contains? stub-page "<p class=\"size\">6288 bytes</p>")
+             (contains? stub-page "<p class=\"why\">Not shown: not UTF-8 (spec §3, D21).</p>")
              (not (contains? stub-page "id=\"L"))
-             (not (contains? stub-page "<span class=\"src\""))))
+             (not (contains? stub-page "<span class=\"src\""))
+             (not (contains? stub-page "<main class=\"code\">"))))
+
+(check-equal! "page: a stub body records binary"
+              (list #t 0)
+              (list (cx:binary? (cx:page-kind stub-record))
+                    (cx:page-lines stub-record)))
+
+;; One byte is spelled out, and each reason has its own sentence.
+(define one-byte-stub
+  (let-values ([(html hrefs record)
+                (file-page "a.txt" (cx:make-stub_body cx:nul_byte 1) 1)])
+    html))
+
+(check! "page: a stub says why it is one, and its size"
+        (and (contains? one-byte-stub "<p class=\"size\">1 byte</p>")
+             (contains? one-byte-stub
+                        (string-append "<p class=\"why\">"
+                                       "Not shown: it holds a NUL byte (spec §3, D28)."
+                                       "</p>"))))
 
 ;;; The sidebar (spec §4.1)
 

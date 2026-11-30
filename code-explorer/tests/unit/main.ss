@@ -156,6 +156,45 @@
 
 (let-values ([(status printed) (run-main (list bin-root bin-list bin-out))])
   (let ([stub (slurp-or-empty (string-append bin-out "/src/bin.bin.html"))])
-    (check-equal! "main: a file that isn't UTF-8 is a stub" (list 0 #t #f)
-                  (list status (contains? stub "not UTF-8")
+    (check-equal! "main: a file that isn't UTF-8 is a stub" (list 0 #t #t #t #f)
+                  (list status
+                        (contains? stub "<p class=\"name\">bin.bin</p>")
+                        (contains? stub "<p class=\"size\">3 bytes</p>")
+                        (contains? stub "Not shown: not UTF-8 (spec §3, D21).")
                         (contains? stub "id=\"L")))))
+
+;;; A UTF-8 file with a NUL byte, and the two pages next to it
+
+;; A NUL byte is no text either, so a UTF-8 file that holds one gets a
+;; stub too. The empty file and the one-line one next to it stay text
+;; pages. No tracked file is both UTF-8 and holds a NUL, so the repo's own
+;; stub count doesn't move.
+(define nul-root (make-root! (string-append out-dir "/nul-root")))
+(define nul-out (string-append out-dir "/nul-out"))
+(define nul-list (string-append out-dir "/nul-files.txt"))
+
+(call-with-binary-output-file
+ (string-append nul-root "/nul.txt")
+ (lambda (p) (put-bytevector p (string->utf8 (string-append "a" (string #\nul) "b\n")))))
+(spit (string-append nul-root "/empty.txt") "")
+(spit (string-append nul-root "/one.txt") "one\n")
+(spit nul-list "nul.txt\nempty.txt\none.txt\n")
+
+(let-values ([(status printed) (run-main (list nul-root nul-list nul-out))])
+  (let ([nul (slurp-or-empty (string-append nul-out "/src/nul.txt.html"))]
+        [empty (slurp-or-empty (string-append nul-out "/src/empty.txt.html"))]
+        [one (slurp-or-empty (string-append nul-out "/src/one.txt.html"))])
+    (check-equal! "main: a NUL byte makes a stub" (list 0 #t #t #t #f)
+                  (list status
+                        (contains? nul "<p class=\"name\">nul.txt</p>")
+                        (contains? nul "<p class=\"size\">4 bytes</p>")
+                        (contains? nul "Not shown: it holds a NUL byte (spec §3, D28).")
+                        (contains? nul "id=\"L")))
+    (check-equal! "main: an empty file is a text page" (list 0 #t #f)
+                  (list status
+                        (contains? empty "<main class=\"code\">\n</main>\n")
+                        (contains? empty "id=\"L")))
+    (check-equal! "main: a UTF-8 file stays text" (list #t #t #f)
+                  (list (contains? one "id=\"L1\"")
+                        (contains? one "<span class=\"src\">one</span>")
+                        (contains? one "<main class=\"stub\">")))))

@@ -105,8 +105,8 @@
 ;; that page with its own href: the same bytes. The two strings are written
 ;; in two libraries, so this crosses them.
 (check! "link: the frame's current is the tree's own href"
-        (let-values ([(_ hrefs) (file-page "vhc/backend/lower.sls"
-                                           (some (list "x")) 3)])
+        (let-values ([(html hrefs record) (file-page "vhc/backend/lower.sls"
+                                                    (cx:make-text_body (list "x")) 3)])
           (let ([name (page-name "vhc/backend/lower.sls")])
             (and (string=? (hrefs-tree hrefs)
                            (string-append "../../../tree.html?current=" name))

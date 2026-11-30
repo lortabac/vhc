@@ -161,7 +161,8 @@ body.file-page {
   color: var(--fg);
 }
 
-/* The page of a file that isn't shown (spec §3). */
+/* The page of a file that isn't shown (spec §3): its name, its size and
+   why. */
 .stub {
   padding: 0.75em;
 }
@@ -170,6 +171,7 @@ body.file-page {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+.stub .size,
 .stub .why {
   color: var(--muted);
 }

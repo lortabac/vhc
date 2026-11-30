@@ -32,14 +32,11 @@
   ;; Writes the page of path into out-dir: one read of the file, one
   ;; write of the page. Gives the record of what it wrote.
   (define (write-page! root out-dir path)
-    (let* ([lines (file->lines (string-append root "/" path))]
+    (let* ([body (file->body (string-append root "/" path))]
            [name (page-name path)])
-      (let-values ([(html hrefs) (file-page path lines (depth-of path))])
+      (let-values ([(html hrefs page) (file-page path body (depth-of path))])
         (write-utf8-file! (string-append out-dir "/" name) html)
-        (let ([page (if lines
-                        (cx:make-page path cx:text (length lines))
-                        (cx:make-page path cx:binary 0))])
-          (make-written (list page) (links-of name (hrefs-in-order hrefs)))))))
+        (make-written (list page) (links-of name (hrefs-in-order hrefs))))))
 
   ;;; The run
 

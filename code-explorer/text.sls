@@ -1,5 +1,6 @@
-;;; Reading files as text: the whole text as lines, and writing it back.
-;;; The Scheme and YCHR readers of X1 sit on top of this.
+;;; Reading a file as lines, or as a stub when it holds no text, and
+;;; writing text back out. The Scheme and YCHR readers of X1 sit on top of
+;;; this.
 ;;;
 ;;; split-lines is the one rule for line ends (spec §3): a line ends at
 ;;; #\newline, and one #\return before it is dropped. So a CRLF file
@@ -11,10 +12,13 @@
     ;; Strings
     char-index starts-with?
     ;; Lines
-    split-lines file->lines
+    split-lines
+    ;; A file's body
+    file->body
     ;; Writing
     write-utf8-file!)
-  (import (chezscheme) (vhc std))
+  (import (chezscheme) (vhc std)
+          (prefix (ychr ground-types cx_page) cx:))
 
   ;;; Strings
 
@@ -57,12 +61,22 @@
            (loop (+ end 1) (+ end 1) (cons (no-cr (substring str start end)) lines))]
           [else (loop start (+ end 1) lines)]))))
 
-  ;; The lines of the file at path. none when it isn't UTF-8: a binary
-  ;; file, which gets a stub page (spec §3, D21). Any other i/o error,
-  ;; a missing file say, raises: the driver catches it once.
-  (define (file->lines path)
-    (guard (c [(i/o-decoding-error? c) none])
-      (some (split-lines (read-file->string path)))))
+  ;;; A file's body
+
+  ;; The body of the file at path, from one read of its bytes (spec §3,
+  ;; D21, D28). A file that isn't UTF-8, or that holds a NUL byte, gets a
+  ;; stub: a NUL is no character a page can show. A file that is both gets
+  ;; the first reason. Any other i/o error, a missing file say, raises: the
+  ;; driver catches it once.
+  (define (file->body path)
+    (let* ([bytes (read-file->bytevector path)]
+           [size (bytevector-length bytes)]
+           [text (guard (c [(i/o-decoding-error? c) none])
+                   (some (bytevector->string/strict bytes path)))])
+      (cond
+        [(not text) (cx:make-stub_body cx:not_utf8 size)]
+        [(some? (char-index #\nul text)) (cx:make-stub_body cx:nul_byte size)]
+        [else (cx:make-text_body (split-lines text))])))
 
   ;;; Writing
 

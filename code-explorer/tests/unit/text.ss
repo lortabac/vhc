@@ -1,9 +1,10 @@
-;;; Tests for (code-explorer text): lines, the opt of file->lines, and
-;;; the UTF-8 write. Writes under build/explorer-test/ only.
+;;; Tests for (code-explorer text): lines, the body of a file, and the
+;;; UTF-8 write. Writes under build/explorer-test/ only.
 (import (chezscheme) (code-explorer text) (code-explorer tests harness)
-        (vhc std))
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:))
 
 (define out-dir "build/explorer-test")
+(define data-dir (string-append out-dir "/body"))
 
 ;;; split-lines
 
@@ -32,17 +33,48 @@
               (list "a\rb") (split-lines "a\rb"))
 (check-equal! "split-lines: a tab stays" (list "\ta") (split-lines "\ta\n"))
 
-;;; file->lines
+;;; file->body
 
-;; The whole file: a UTF-8 file's lines, or none.
-(check-equal! "file->lines: a text file"
-              (list "λ one" "two") (file->lines "tests/unit/data/std-text.txt"))
-(check-equal! "file->lines: not UTF-8"
-              #f (file->lines "tests/unit/data/bad-utf8.txt"))
-;; A missing file raises: it is no binary file, so file->lines doesn't
-;; give none for it.
-(check-equal! "file->lines: a missing file raises"
-              'raised (guard (c [(i/o-error? c) 'raised]) (file->lines "no/such.txt")))
+;; A body as the values the checks compare: a text body gives its lines, a
+;; stub gives its reason and its size.
+(define (body-view body)
+  (match body
+    [(cx:text_body lines) (list 'text lines)]
+    [(cx:stub_body reason size) (list 'stub (reason-view reason) size)]))
+
+;; The reason as a short word, for the same.
+(define (reason-view reason)
+  (match reason
+    [(cx:not_utf8) 'not-utf8]
+    [(cx:nul_byte) 'nul-byte]))
+
+;; The test writes the files it reads: a text one, a bad UTF-8 one, one
+;; with a NUL byte in it, and an empty one.
+(define (spit-bytes path bytes)
+  (call-with-binary-output-file path (lambda (p) (put-bytevector p bytes))))
+
+(write-utf8-file! (string-append data-dir "/text.txt") "λ one\ntwo")
+(spit-bytes (string-append data-dir "/bad-utf8.txt") #vu8(97 255 98))
+(write-utf8-file! (string-append data-dir "/nul.txt")
+                  (string-append "a" (string #\nul) "b\n"))
+(write-utf8-file! (string-append data-dir "/empty.txt") "")
+
+(check-equal! "file->body: a text file" (list 'text (list "λ one" "two"))
+              (body-view (file->body (string-append data-dir "/text.txt"))))
+;; Not UTF-8, and a size that is the file's bytes.
+(check-equal! "file->body: not UTF-8 is a stub" (list 'stub 'not-utf8 3)
+              (body-view (file->body (string-append data-dir "/bad-utf8.txt"))))
+;; A file that reads as UTF-8 and holds a NUL byte is no text either: a NUL
+;; is no character a page can show. No tracked file is one.
+(check-equal! "file->body: a NUL byte is a stub" (list 'stub 'nul-byte 4)
+              (body-view (file->body (string-append data-dir "/nul.txt"))))
+;; An empty file is text, not a stub: it has no lines, and no reason.
+(check-equal! "file->body: an empty file is text" (list 'text '())
+              (body-view (file->body (string-append data-dir "/empty.txt"))))
+;; A missing file raises: it is no stub, so file->body doesn't answer one
+;; for it.
+(check-equal! "file->body: a missing file raises" 'raised
+              (guard (c [(i/o-error? c) 'raised]) (file->body "no/such.txt")))
 
 ;;; write-utf8-file!
 

@@ -11,7 +11,8 @@
     hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-in-order
     ;; The page of one file
     file-page)
-  (import (chezscheme) (vhc std))
+  (import (chezscheme) (vhc std) (vhc match)
+          (prefix (ychr ground-types cx_page) cx:))
 
   ;;; Escaping
   ;;; One escaper for text and attribute values: a path goes into an
@@ -174,27 +175,41 @@
         (loop (+ n 1) (cdr rest))))
     (put-string port "</main>\n"))
 
-  ;; The stub of a file that isn't shown: its name and why (spec §3).
-  (define (put-stub! port path)
+  ;; The stub of a file that isn't shown: its name, its byte size and why
+  ;; (spec §3). The sentence is whole here: one clause per reason.
+  (define (put-stub! port path reason size)
     (put-string port "<main class=\"stub\">\n<p class=\"name\">")
     (put-escaped! port path)
+    (put-string port "</p>\n<p class=\"size\">")
+    (put-string port (number->string size))
+    (put-string port " byte")
+    (unless (= size 1) (put-string port "s"))
     (put-string port "</p>\n<p class=\"why\">")
-    (put-string port "Not shown: not UTF-8 (a binary file, spec §3, D21).</p>\n</main>\n"))
+    (match reason
+      [(cx:not_utf8) (put-string port "Not shown: not UTF-8 (spec §3, D21).")]
+      [(cx:nul_byte) (put-string port "Not shown: it holds a NUL byte (spec §3, D28).")])
+    (put-string port "</p>\n</main>\n"))
 
-  ;; The page of one file, and the hrefs it wrote. lines is none for a
-  ;; stub. depth is the number of directories between the page and the
-  ;; output root: 1 for a file at the repo root.
-  (define (file-page path lines depth)
+  ;; The page of one file, the hrefs it wrote and the record of what it
+  ;; shows (spec §3). body is what the file gives its page. depth is the
+  ;; number of directories between the page and the output root: 1 for a
+  ;; file at the repo root.
+  (define (file-page path body depth)
     (let ([hrefs (page-hrefs path depth)])
-      (values
-       (call-with-string-output-port
-        (lambda (port)
-          (put-page-head! port (string-append path " - VHC code explorer")
-                          (hrefs-style hrefs) (some "file-page"))
-          (put-frame! port (hrefs-tree hrefs))
-          (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs))
-          (if lines
-              (put-code! port lines)
-              (put-stub! port path))
-          (put-page-foot! port)))
-       hrefs))))
+      (let-values ([(port page-text) (open-string-output-port)])
+        (put-page-head! port (string-append path " - VHC code explorer")
+                        (hrefs-style hrefs) (some "file-page"))
+        (put-frame! port (hrefs-tree hrefs))
+        (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs))
+        ;; One clause per kind of body: each writes its markup and its
+        ;; record from the same match, so a stub can't be recorded as a
+        ;; text page.
+        (let ([page (match body
+                      [(cx:text_body lines)
+                       (put-code! port lines)
+                       (cx:make-page path cx:text (length lines))]
+                      [(cx:stub_body reason size)
+                       (put-stub! port path reason size)
+                       (cx:make-page path cx:binary 0)])])
+          (put-page-foot! port)
+          (values (page-text) hrefs page))))))
