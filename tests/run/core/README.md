@@ -1,0 +1,39 @@
+# Run fixtures (hand-written Core)
+
+Programs for tests/unit/run-core.ss (S05.T03). Each DIR has lib.vcore
+and main.vcore (the root, main:Main), `order` (one `vhc-backend
+compile` run per line, files in that order) and `expected` (vhc-run's
+stdout; the NAMEs are the text before " = ", and must be all of
+Main's top-level binders; status 1 if a line has an exception, else
+0). The test compiles each at --level 3 and 2,
+against ghc-internal/ (compiled once: small GHC.Internal.Types and
+GHC.Internal.Tuple, so List, Char, Bool, Int and tuples work end to
+end; compiled at level 3 only), and runs it with --obj DIR --obj
+ghc-internal. fail/DIR runs
+with no NAME: `expected` is stderr, status 2.
+
+Each NAME.vcore is built from src/NAME.ss by `make
+gen-vcore-fixtures`; edit the .ss. The sources import (tests
+core-src): helpers, and the ghc-internal decls, which importers get as
+extdecls. Expected lines are written by hand from D219 and checked
+against GHC 9.14.1 on an equivalent program. A raising top needs a
+concrete type: a `forall a. a` top prints <?> and is not forced.
+
+| Feature | Fixture (NAMEs) |
+|---|---|
+| Int-like box, arithmetic | arith (five, neg, fact10, quot7) |
+| raiseDivZero# | arith divZero, pairBoom; enums andBoom; lists boomTail, boomElem, boomStr |
+| seq | arith seqOk, seqBoom |
+| lazy args | arith lazyArg; enums andLazy |
+| enum and Bool case | enums colors, reds, notTrue, pick |
+| unary class | enums stepGreen, twiceRed, twiceTrue, dict |
+| lists, lazy infinite lists, list cap | lists nats, firstFive, doubles, total, ones |
+| strings | lists hello, escapes, boomStr |
+| tuples | lists pairs, strPair; enums reds; calls swapped, qr |
+| letrec data | lists cyc, mutual (local), ones (a top-level cyclic CAF) |
+| thunk sharing | share shared, unshared, viaCaf, once, total |
+| PAP, over-application | calls pap, papUse, over, letPap |
+| unboxed tuples | calls swapped, qr, qrNeg |
+| negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
+| cross-module call and con | every program (Main uses Lib) |
+| unresolved external | fail/unresolved |

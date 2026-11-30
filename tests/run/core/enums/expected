@@ -1,0 +1,10 @@
+colors = [Red,Green,Blue,Red]
+reds = (True,False)
+notTrue = False
+andLazy = False
+andBoom = *** exception: divide by zero
+pick = Blue
+stepGreen = Blue
+twiceRed = Blue
+twiceTrue = True
+dict = <dictionary>

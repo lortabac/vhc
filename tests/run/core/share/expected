@@ -1,0 +1,6 @@
+shared = P 1 1
+unshared = P 2 3
+viaCaf = P 4 4
+once = 4
+viaCaf = P 4 4
+total = 4

@@ -23,6 +23,10 @@ Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures` (tools/vcore-build.ss), as in tests/lower. Edit
 the .ss, not the .vcore, then run the target.
 tests/unit/vcore-build.ss builds every source again and compares.
+The programs of tests/run/core are built the same way, from
+tests/run/core/DIR/src and tests/run/core/fail/DIR/src. Their sources
+import (tests core-src): helpers, and the decls of the small
+ghc-internal modules they link against.
 
 - funs.vcore: functions only, no thunks or data (S04.T01): Int#
   primops, a recursive fun with a literal case, over-application

@@ -1,0 +1,296 @@
+;;; Helpers for the hand-written Core sources of tests/run/core (make
+;;; gen-vcore-fixtures runs them through tools/vcore-build.ss). Names,
+;;; types, exprs and decls as datums, and the small ghc-internal
+;;; modules the programs link against: their decls for their own
+;;; sources, and the same decls as extdecls for the importers, so the
+;;; two always agree.
+(library (tests core-src)
+  (export
+    ;; Names
+    prim-name types-name tuple-name main-name
+    ;; Types
+    tv forall arr arrs prim-t types-t
+    lifted-rr unlifted-rr int-rr zero-rr type-lifted constraint-lifted
+    int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t
+    ;; Binders and exprs
+    id tybndr loc gvar app lam tyarg int lit-char case-of alt-con alt-int alt-default
+    let-in letrec-in top-bind top-rec
+    boxed chr true false cons-of nil-of list-of string-of tup2
+    ;; Decls
+    tcb con data enum-data
+    ;; Extids and extdecls
+    ghc-extids ghc-extdecls vanilla-extid worker-extid sorted-extids sorted-extdecls
+    as-extdecls
+    ;; The ghc-internal modules
+    prim-decls types-decls tuple-decls)
+  (import (chezscheme))
+
+  ;;; Names
+
+  (define (prim-name occ) `(e "ghc-internal" "GHC.Internal.Prim" ,occ))
+  (define (types-name occ) `(e "ghc-internal" "GHC.Internal.Types" ,occ))
+  (define (tuple-name occ) `(e "ghc-internal" "GHC.Internal.Tuple" ,occ))
+  (define (main-name m occ) `(e "main" ,m ,occ))
+
+  ;;; Types
+
+  (define (tv occ n) `(tv (l ,occ ,n)))
+  ;; forall (occ_n :: kind). body
+  (define (forall occ n kind body) `(forall (tybndr (l ,occ ,n) ,kind) specified ,body))
+  (define (arr a b) `(arrow tt many ,a ,b))
+  ;; a -> b -> ... -> r
+  (define (arrs . ts) (if (null? (cdr ts)) (car ts) (arr (car ts) (apply arrs (cdr ts)))))
+  (define (prim-t occ . args) `(tcon ,(prim-name occ) ,@args))
+  (define (types-t occ . args) `(tcon ,(types-name occ) ,@args))
+  (define (prom occ . args) `(tprom ,(types-name occ) ,@args))
+
+  ;; RuntimeReps
+  (define lifted-rr (prom "BoxedRep" (prom "Lifted")))
+  (define unlifted-rr (prom "BoxedRep" (prom "Unlifted")))
+  (define int-rr (prom "IntRep"))
+  (define word-rr (prom "WordRep"))
+  ;; TupleRep '[]: State# and (# #)
+  (define zero-rr (prom "TupleRep" (prom "[]" (types-t "RuntimeRep"))))
+
+  (define type-lifted (prim-t "TYPE" lifted-rr))
+  (define type-unlifted (prim-t "TYPE" unlifted-rr))
+  (define constraint-lifted (prim-t "CONSTRAINT" lifted-rr))
+
+  (define int-u (prim-t "Int#"))
+  (define char-u (prim-t "Char#"))
+  (define int-t (types-t "Int"))
+  (define char-t (types-t "Char"))
+  (define bool-t (types-t "Bool"))
+  (define (list-t a) (types-t "List" a))
+  (define (tup2-t a b) `(tcon ,(tuple-name "Tuple2") ,a ,b))
+  (define unit-t `(tcon ,(tuple-name "Unit")))
+  (define state-t (prim-t "State#" (prim-t "RealWorld")))
+  ;; MutableByteArray# RealWorld
+  (define mba-t (prim-t "MutableByteArray#" (prim-t "RealWorld")))
+  ;; (# a, b #), with the reps of a and b
+  (define (utup2-t ra rb a b) (types-t "Tuple2#" ra rb a b))
+
+  ;;; Binders and exprs
+
+  (define (id occ n ty rep) `(id (l ,occ ,n) ,ty ,rep #f))
+  (define (tybndr occ n kind) `(tybndr (l ,occ ,n) ,kind))
+  (define (loc occ n) `(var (l ,occ ,n)))
+  (define (gvar name) `(var ,name))
+  (define (app f . args) `(app ,f ,@args))
+  (define (lam bndrs body) `(lam ,bndrs ,body))
+  (define (tyarg ty) `(tyarg ,ty))
+  (define (int n) `(lit (num int ,n)))
+  (define (lit-char c) `(lit (char ,(char->integer c))))
+  ;; case e of b { alts }, of type ty
+  (define (case-of e b ty alts) `(case ,e ,b ,ty ,alts))
+  (define (alt-con name bndrs rhs) `(alt (acon ,name) ,bndrs ,rhs))
+  ;; n# -> rhs
+  (define (alt-int n rhs) `(alt (alit (num int ,n)) () ,rhs))
+  (define (alt-default rhs) `(alt default () ,rhs))
+  (define (let-in b rhs body) `(let (nonrec ,b ,rhs) ,body))
+  ;; let rec: binds is a list of (bndr rhs)
+  (define (letrec-in binds body)
+    `(let (rec ,@(map (lambda (b) `(def ,(car b) ,(cadr b))) binds)) ,body))
+  ;; A top-level binding of name, lifted.
+  (define (top-bind name ty rhs) `(nonrec (id ,name ,ty lifted #f) ,rhs))
+  ;; A recursive one: it names itself.
+  (define (top-rec name ty rhs) `(rec (def (id ,name ,ty lifted #f) ,rhs)))
+
+  ;; GHC's values
+  (define (boxed n) (app (gvar (types-name "I#")) (int n)))
+  (define (chr c) (app (gvar (types-name "C#")) (lit-char c)))
+  (define true (gvar (types-name "True")))
+  (define false (gvar (types-name "False")))
+  (define (cons-of ty h t) (app (gvar (types-name ":")) (tyarg ty) h t))
+  (define (nil-of ty) (app (gvar (types-name "[]")) (tyarg ty)))
+  (define (list-of ty xs) (fold-right (lambda (x acc) (cons-of ty x acc)) (nil-of ty) xs))
+  (define (string-of s) (list-of char-t (map chr (string->list s))))
+  (define (tup2 ta tb a b) (app (gvar (tuple-name "(,)")) (tyarg ta) (tyarg tb) a b))
+
+  ;;; Decls
+
+  ;; A tycon binder of kind Type.
+  (define (tcb occ n) `(tcb (tybndr (l ,occ ,n) ,type-lifted) anon))
+  (define (lazy-field ty rep) `(field one ,ty ,rep (srcbang unpnone strnone) lazy #f))
+  ;; A con with lazy unlabelled fields, each (type rep): its REPARGs
+  ;; are its fields'. name is the con and its worker.
+  (define (con name tag res fields)
+    (con-full name tag res (map (lambda (f) (lazy-field (car f) (cadr f))) fields)
+              (map (lambda (f) `(reparg ,(car f) ,(cadr f) #f)) fields)))
+  (define (con-full name tag res fields repargs)
+    `(con ,name ,tag () () ,fields ,res ,name ,repargs #f))
+  (define (data name tcbs cons) `(data ,name ,tcbs ,type-lifted ,cons))
+  ;; data name = c1 | c2 | ..., of the names in occs; at gives a con's
+  ;; name from its occ.
+  (define (enum-data name at occs)
+    (data name '()
+          (map (lambda (occ tag) (con (at occ) tag `(tcon ,name) '()))
+               occs (iota-from 1 (length occs)))))
+  (define (iota-from k n) (map (lambda (i) (+ k i)) (iota n)))
+  (define a0 (tv "a" 0))
+
+  ;;; The ghc-internal modules
+
+  ;; The prims of GHC.Internal.Prim the decls and programs name (its
+  ;; iface is built in, so these are only extdecls).
+  (define prim-decls
+    (let ([rr-tcb `(tcb (tybndr (l "a" 0) ,(types-t "RuntimeRep")) anon)]
+          [type-tcb `(tcb (tybndr (l "a" 0) ,type-lifted) anon)])
+      `((prim ,(prim-name "TYPE") (,rr-tcb) ,type-lifted)
+        (prim ,(prim-name "CONSTRAINT") (,rr-tcb) ,type-lifted)
+        (prim ,(prim-name "Int#") () ,(prim-t "TYPE" int-rr))
+        (prim ,(prim-name "Char#") () ,(prim-t "TYPE" word-rr))
+        (prim ,(prim-name "RealWorld") () ,type-lifted)
+        (prim ,(prim-name "State#") (,type-tcb) ,(prim-t "TYPE" zero-rr))
+        (prim ,(prim-name "MutableByteArray#") (,type-tcb) ,type-unlifted))))
+
+  ;; A data decl of GHC.Internal.Types.
+  (define (types-data occ tcbs cons) (data (types-name occ) tcbs cons))
+  (define (types-enum occ occs) (enum-data (types-name occ) types-name occs))
+
+  ;; GHC.Internal.Types, small: the boxes and List the printer knows
+  ;; by name, Bool, the RuntimeRep kinds, and the unboxed tuple prims.
+  (define types-decls
+    (let* ([res (lambda (occ) (types-t occ))]
+           [rr (types-t "RuntimeRep")]
+           [rr-list (list-t rr)])
+      (list
+       (types-data "Int" '() (list (con (types-name "I#") 1 int-t `((,int-u int)))))
+       (types-data "Char" '() (list (con (types-name "C#") 1 char-t `((,char-u word)))))
+       (types-enum "Bool" '("False" "True"))
+       (types-data "List" (list (tcb "a" 0))
+                   (list (con (types-name "[]") 1 (list-t a0) '())
+                         (con (types-name ":") 2 (list-t a0)
+                              `((,a0 lifted) (,(list-t a0) lifted)))))
+       (types-data "RuntimeRep" '()
+                   (append
+                    (list (con (types-name "VecRep") 1 rr
+                               `((,(res "VecCount") lifted) (,(res "VecElem") lifted)))
+                          (con (types-name "TupleRep") 2 rr `((,rr-list lifted)))
+                          (con (types-name "SumRep") 3 rr `((,rr-list lifted)))
+                          (con (types-name "BoxedRep") 4 rr `((,(res "Levity") lifted))))
+                    (map (lambda (occ tag) (con (types-name occ) tag rr '()))
+                         '("IntRep" "Int8Rep" "Int16Rep" "Int32Rep" "Int64Rep" "WordRep"
+                           "Word8Rep" "Word16Rep" "Word32Rep" "Word64Rep" "AddrRep"
+                           "FloatRep" "DoubleRep")
+                         (iota-from 5 13))))
+       (types-enum "Levity" '("Lifted" "Unlifted"))
+       (types-enum "VecCount" '("Vec2" "Vec4" "Vec8" "Vec16" "Vec32" "Vec64"))
+       (types-enum "VecElem" '("Int8ElemRep" "Int16ElemRep" "Int32ElemRep" "Int64ElemRep"
+                               "Word8ElemRep" "Word16ElemRep" "Word32ElemRep" "Word64ElemRep"
+                               "FloatElemRep" "DoubleElemRep"))
+       `(prim ,(types-name "Unit#") () ,(prim-t "TYPE" zero-rr))
+       `(prim ,(types-name "Tuple2#")
+          ((tcb (tybndr (l "k0" 0) ,rr) (named specified))
+           (tcb (tybndr (l "k1" 1) ,rr) (named specified))
+           (tcb (tybndr (l "a" 2) ,(prim-t "TYPE" (tv "k0" 0))) anon)
+           (tcb (tybndr (l "b" 3) ,(prim-t "TYPE" (tv "k1" 1))) anon))
+          ,(prim-t "TYPE"
+                   (prom "TupleRep"
+                         (prom ":" rr (tv "k0" 0) (prom ":" rr (tv "k1" 1) (prom "[]" rr)))))))))
+
+  ;; GHC.Internal.Tuple, small: () and (,).
+  (define tuple-decls
+    (list (data (tuple-name "Unit") '() (list (con (tuple-name "()") 1 unit-t '())))
+          (data (tuple-name "Tuple2") (list (tcb "a" 0) (tcb "b" 1))
+                (list (con (tuple-name "(,)") 1 (tup2-t a0 (tv "b" 1))
+                           `((,a0 lifted) (,(tv "b" 1) lifted)))))))
+
+  ;;; Extids and extdecls
+
+  (define (vanilla-extid name ty) `(extid ,name ,ty lifted vanilla))
+  (define (worker-extid name ty) `(extid ,name ,ty lifted worker))
+
+  ;; The worker extid of con, of the data decl decl: forall the tycon
+  ;; binders, an arrow per REPARG, to the tycon applied to them (the
+  ;; type lint wants, §6.1).
+  (define (con-worker-extid decl c)
+    (let* ([tcbs (caddr decl)]
+           [bndrs (map cadr tcbs)]
+           [res `(tcon ,(cadr decl) ,@(map (lambda (b) `(tv ,(cadr b))) bndrs))]
+           [body (fold-right (lambda (r acc) (arr (cadr r) acc)) res (list-ref c 8))])
+      (worker-extid (cadr c)
+                    (fold-right (lambda (b acc) `(forall ,b specified ,acc)) body bndrs))))
+
+  ;; The worker extids of the cons of the data decls in decls.
+  (define (worker-extids decls)
+    (apply append
+           (map (lambda (d)
+                  (if (eq? (car d) 'data)
+                      (map (lambda (c) (con-worker-extid d c)) (list-ref d 4))
+                      '()))
+                decls)))
+
+  (define int-op (arrs int-u int-u int-u))
+  ;; forall d. ...
+  (define (forall-d f) (forall "d" 0 type-lifted (f (tv "d" 0))))
+  (define (primop occ ty) `(extid ,(prim-name occ) ,ty lifted primop))
+
+  ;; The extids of GHC's names a program may use: the primops, the
+  ;; unboxed tuple workers, and the workers of the ghc-internal decls.
+  (define ghc-extid-table
+    (map (lambda (x) (cons (cadddr (cadr x)) x))
+         (append
+          (list
+           (primop "+#" int-op)
+           (primop "-#" int-op)
+           (primop "*#" int-op)
+           (primop "quotInt#" int-op)
+           (primop "quotRemInt#" (arrs int-u int-u (utup2-t int-rr int-rr int-u int-u)))
+           (primop "raiseDivZero#"
+                   `(forall (tybndr (l "r" 0) ,(types-t "RuntimeRep")) inferred
+                      (forall (tybndr (l "b" 1) ,(prim-t "TYPE" (tv "r" 0))) specified
+                        ,(arr (types-t "Unit#") (tv "b" 1)))))
+           `(extid ,(prim-name "seq")
+              (forall (tybndr (l "r" 0) ,(types-t "RuntimeRep")) inferred
+                ,(forall "a" 1 type-lifted
+                   (forall "b" 2 (prim-t "TYPE" (tv "r" 0))
+                     (arrs (tv "a" 1) (tv "b" 2) (tv "b" 2)))))
+              lifted vanilla)
+           `(extid ,(prim-name "realWorld#") ,state-t zero vanilla)
+           (primop "newByteArray#"
+                   (forall-d (lambda (d)
+                               (arrs int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr unlifted-rr (prim-t "State#" d)
+                                              (prim-t "MutableByteArray#" d))))))
+           (primop "readIntArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u (prim-t "State#" d)
+                                     (utup2-t zero-rr int-rr (prim-t "State#" d) int-u)))))
+           (primop "writeIntArray#"
+                   (forall-d (lambda (d)
+                               (arrs (prim-t "MutableByteArray#" d) int-u int-u
+                                     (prim-t "State#" d) (prim-t "State#" d)))))
+           `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
+           `(extid ,(types-name "(#,#)")
+              (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
+                (forall (tybndr (l "k1" 1) ,(types-t "RuntimeRep")) inferred
+                  (forall (tybndr (l "a" 2) ,(prim-t "TYPE" (tv "k0" 0))) specified
+                    (forall (tybndr (l "b" 3) ,(prim-t "TYPE" (tv "k1" 1))) specified
+                      ,(arrs (tv "a" 2) (tv "b" 3)
+                             (types-t "Tuple2#" (tv "k0" 0) (tv "k1" 1) (tv "a" 2)
+                                      (tv "b" 3)))))))
+              lifted worker))
+          (worker-extids (append types-decls tuple-decls)))))
+
+  ;; The extids of GHC's names occs, sorted.
+  (define (ghc-extids occs)
+    (sorted-extids
+     (map (lambda (occ)
+            (let ([p (assoc occ ghc-extid-table)])
+              (unless p (error 'ghc-extids "no extid for" occ))
+              (cdr p)))
+          occs)))
+
+  (define (name-key name) (string-append (cadr name) " " (caddr name) " " (cadddr name)))
+  (define (sorted-by key xs) (list-sort (lambda (a b) (string<? (key a) (key b))) xs))
+  ;; Extids, sorted by (unit, module, occ), §6.1.
+  (define (sorted-extids xs) (sorted-by (lambda (x) (name-key (cadr x))) xs))
+  ;; Extdecls, sorted the same way.
+  (define (sorted-extdecls xs) (sorted-by (lambda (x) (name-key (cadr (cadr x)))) xs))
+  ;; The decls ds as extdecls, sorted.
+  (define (as-extdecls ds) (sorted-extdecls (map (lambda (d) `(extdecl ,d)) ds)))
+
+  ;; Every decl of the three ghc-internal modules as an extdecl,
+  ;; sorted. A program takes them all: an unused one costs nothing.
+  (define ghc-extdecls (as-extdecls (append prim-decls types-decls tuple-decls))))

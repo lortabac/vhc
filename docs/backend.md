@@ -159,7 +159,9 @@ TYPE and the decls in FILE.vcore, so it needs no `Show` instance:
 Printing forces what it prints, like `show`. Evaluated thunks are
 written back, so a later NAME sees them. When a force raises, the
 line is the text so far, then `*** exception: MSG`, as in GHCi: `r =
-[1,2,*** exception: divide by zero`. The next NAME still runs.
+[1,2,*** exception: divide by zero` when an element raises, `r =
+[1,2*** exception: divide by zero` when the tail does. The next NAME
+still runs.
 
 Limits, for cyclic and infinite values: a list prints 100 elements at
 most, then `,...]` (a string: `"abc"...`); a NAME prints 10000 values

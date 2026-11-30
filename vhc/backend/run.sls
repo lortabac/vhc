@@ -105,9 +105,11 @@
   what it prints: a function NAME is <function>, not forced. If a
   force raises, the line is the text so far, then "*** exception:
   MSG" (the message of a Haskell exception, else Chez's text): "r =
-  [1,2,*** exception: divide by zero". The next NAME still runs, and
-  the status is 1. A thunk left blackholed by the raise gives
-  <<loop>> to a later NAME that shares it (D191 (7) 5).
+  [1,2,*** exception: divide by zero" when an element raises, "r =
+  [1,2*** exception: divide by zero" when the tail does. The next
+  NAME still runs, and the status is 1. A thunk left blackholed by
+  the raise gives <<loop>> to a later NAME that shares it (D191 (7)
+  5).
 
   With no NAME, vhc-run only loads.
   |#
