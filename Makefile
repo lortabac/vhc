@@ -310,16 +310,19 @@ explorer-check: explorer-build
 	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(EXPLORER_TYPED)
 
 # The explorer's Scheme tests. code-explorer/tests/run.ss has tests/run.ss's
-# shape; it needs $(CHEZ)'s library paths, like test does. One of the tests
-# is the smoke test (spec §12): it runs the generator again on this repo,
-# and a test can't see make's variables, so SCHEME, VHC_LIBDIRS, TIMEOUT and
-# EXPLORER_TIMEOUT are passed the way test passes TEST_ENV to VHC's suite.
-# $(TIMEOUT) and $(EXPLORER_TIMEOUT) cap that second run as explorer's recipe
-# does, so a hung run is one failure in $(EXPLORER_TIMEOUT) s, not a suite
-# killed at $(TEST_TIMEOUT).
+# shape; it needs $(CHEZ)'s library paths, like test does. Two of the tests
+# run the generator again (spec §12): the smoke test on this repo, and the
+# golden page test on the fixture tree.
+# A test can't see make's variables, so these five are passed the way test
+# passes TEST_ENV to VHC's suite: SCHEME and VHC_LIBDIRS rebuild $(CHEZ),
+# TIMEOUT and EXPLORER_TIMEOUT cap the two runs as explorer's recipe does (so
+# a hung run is one failure in $(EXPLORER_TIMEOUT) s, not a suite killed at
+# $(TEST_TIMEOUT)), and UPDATE_GOLDEN reaches the golden test like it reaches
+# the Core goldens: make explorer-test UPDATE_GOLDEN=1.
 explorer-test: explorer-build
 	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' \
 	  TIMEOUT='$(TIMEOUT)' EXPLORER_TIMEOUT='$(EXPLORER_TIMEOUT)' \
+	  UPDATE_GOLDEN='$(UPDATE_GOLDEN)' \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) --program $(EXPLORER_DIR)/tests/run.ss
 
 # The script's tests (spec §12, D16): node --check on the script, node --test

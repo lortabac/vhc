@@ -1,0 +1,8 @@
+% A tiny module header. No .chr group names this dir, so the file reaches
+% no group, and its module name never enters the unique-module-name check
+% (spec §12, §16).
+:- module(deep, [type(flag/0)]).
+:- use_module(scheme).
+
+% A flag, so the module has one chr_type and is not empty.
+:- chr_type flag ---> yes ; no.

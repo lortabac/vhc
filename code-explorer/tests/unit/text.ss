@@ -49,7 +49,7 @@
     [(cx:nul_byte) 'nul-byte]))
 
 ;; The test writes the files it reads: a text one, a bad UTF-8 one, one
-;; with a NUL byte in it, and an empty one.
+;; with a NUL byte in it, one that is both, and an empty one.
 (define (spit-bytes path bytes)
   (call-with-binary-output-file path (lambda (p) (put-bytevector p bytes))))
 
@@ -57,6 +57,7 @@
 (spit-bytes (string-append data-dir "/bad-utf8.txt") #vu8(97 255 98))
 (write-utf8-file! (string-append data-dir "/nul.txt")
                   (string-append "a" (string #\nul) "b\n"))
+(spit-bytes (string-append data-dir "/both.txt") #vu8(97 255 0 98))
 (write-utf8-file! (string-append data-dir "/empty.txt") "")
 
 (check-equal! "file->body: a text file" (list 'text (list "λ one" "two"))
@@ -68,6 +69,11 @@
 ;; is no character a page can show. No tracked file is one.
 (check-equal! "file->body: a NUL byte is a stub" (list 'stub 'nul-byte 4)
               (body-view (file->body (string-append data-dir "/nul.txt"))))
+;; A file that is both not UTF-8 and NUL-bearing gets the first reason:
+;; decoding fails first, so the NUL is never looked for. No tracked file is
+;; one; a fixture that is should not change reason on a refactor.
+(check-equal! "file->body: not UTF-8 wins over a NUL byte" (list 'stub 'not-utf8 4)
+              (body-view (file->body (string-append data-dir "/both.txt"))))
 ;; An empty file is text, not a stub: it has no lines, and no reason.
 (check-equal! "file->body: an empty file is text" (list 'text '())
               (body-view (file->body (string-append data-dir "/empty.txt"))))

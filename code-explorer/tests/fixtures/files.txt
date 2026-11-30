@@ -1,0 +1,8 @@
+readme.txt
+empty.txt
+no-newline.txt
+blank-last.txt
+binary.bin
+nul.txt
+nested/lib.sls
+nested/deep/deep.chr
