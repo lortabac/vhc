@@ -6,6 +6,14 @@ module's code (vhc backend codegen) at levels 3 and 2, loads the .so
 in the test process and calls its tops; then it does the same through
 bin/vhc-backend compile.
 
+compile needs a .vbi for each module a file imports (spec §9.2). The
+ghc-internal ones (and main:Probe, main:Other) are never compiled, so
+the tests write stub ifaces first, from the files' own extids and
+extdecls (tests/iface-stubs.sls: every imported value is a caf), and
+pass their dir with --iface-dir. --out is searched first, so data.vcore
+reads the DataLib.vbi that datalib.vcore gave in the same run. In
+process, the tests lower against the same stubs.
+
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures` (tools/vcore-build.ss), as in tests/lower. Edit
 the .ss, not the .vcore, then run the target.
@@ -59,3 +67,10 @@ tests/unit/vcore-build.ss builds every source again and compares.
   them), and two writeCharArray# at one index then a read (order) or
   at two (both): the order of effects, and no eval dropped. The test
   passes the byte array in.
+- mismatch.vcore: module Mismatch, an importer of datalib.vcore whose
+  extdecl of P has a strict second field, on purpose (S04.T06b). It
+  lints clean (Core lint checks one file); compile's cross-check
+  against DataLib.vbi fails, exit 2 (tests/unit/vhc-backend.ss).
+- datalib2.vcore: module DataLib again, with P's second field strict.
+  Its .vbi is the stale interface that data.vcore is compiled against
+  in tests/unit/vhc-backend.ss: exit 2.

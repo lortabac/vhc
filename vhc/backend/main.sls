@@ -2,10 +2,12 @@
 ;;; and prints .vbi files (spec §9.1, §9.2, D191 (2), D195).
 ;;; bin/vhc-backend sets the library paths and calls main.
 ;;;
-;;; compile lowers each module to the IR, lints it, makes its Scheme
-;;; code, compiles that to the .so and writes the .vbi, built from the
-;;; IR (Note [Interface from the IR] in (vhc backend ir-iface)). See
-;;; Note [Lowering in compile] and Note [Compiling the code].
+;;; compile reads the .vbi of each import and cross-checks the Core
+;;; against them (Note [Imports in compile]), lowers each module to
+;;; the IR, lints it, makes its Scheme code, compiles that to the .so
+;;; and writes the .vbi, built from the IR (Note [Interface from the
+;;; IR] in (vhc backend ir-iface)). See Note [Lowering in compile] and
+;;; Note [Compiling the code].
 ;;;
 ;;; say!, print-diags!, path-problems, option-arg? and
 ;;; condition->string are copies of (vhc core main)'s. run! is too, but
@@ -22,7 +24,9 @@
           (only (vhc core pretty) pretty-entry pretty-width)
           (vhc backend iface)
           (vhc backend names)
-          (only (vhc backend core-iface) extdecl-tycons)
+          (only (vhc backend imports) build-finder finder-add! load-imports
+                import-result-imports import-result-problem)
+          (only (vhc backend cross-check) cross-check)
           (only (vhc backend ir-iface) ir->iface)
           (only (vhc backend lower) try-lower-vcore)
           (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
@@ -43,8 +47,9 @@
   ;; exit status: 0 ok, 1 a diag in some file (including a construct M2
   ;; doesn't lower), 2 bad usage, a missing file or a directory, a file
   ;; that can't be read or isn't UTF-8, a file with no externals
-  ;; section, a bad .vbi, or an internal error (including an IR lint
-  ;; problem) (D135).
+  ;; section, an import with no .vbi or a bad one, an interface
+  ;; mismatch (Note [Imports in compile]), a bad .vbi given to iface,
+  ;; or an internal error (including an IR lint problem) (D135).
   (define (main args)
     (cond
       [(null? args) (usage! "no command given")]
@@ -79,9 +84,10 @@
 
   ;; The options of compile. out: where the files go (made if
   ;; missing). iface-dirs: where the .vbi of imports are, each an
-  ;; existing dir. level: Chez's optimize-level for the generated code,
-  ;; 2 or 3 (§9.1), not the Core header level the iface records.
-  ;; iface-dirs is not used yet. timings?: print the timing lines
+  ;; existing dir, searched after out in order (Note [Interface
+  ;; search] in (vhc backend imports)). level: Chez's optimize-level
+  ;; for the generated code, 2 or 3 (§9.1), not the Core header level
+  ;; the iface records. timings?: print the timing lines
   ;; (--timings). dump-ir?: print the IR (--dump-ir). dump-scheme?:
   ;; print the Scheme code (--dump-scheme).
   (define-record-type options
@@ -160,12 +166,15 @@
 
   ;; Compiles each file of paths, in order. runtime: the names (vhc
   ;; runtime) exports (load-runtime-exports!). Their hash goes in each
-  ;; .vbi (Note [Runtime hash] in iface.chr).
+  ;; .vbi (Note [Runtime hash] in iface.chr). One finder for the run:
+  ;; its cache keeps each iface read or written.
   (define (compile-run! opts runtime paths)
     (let* ([timer (tm:make-cpu-timer)]
            [rhash (runtime-fingerprint runtime)]
+           [finder (build-finder (cons (options-out opts) (options-iface-dirs opts)))]
            [status (run! paths
-                         (lambda (path) (compile-file! opts timer runtime rhash path)))])
+                         (lambda (path)
+                           (compile-file! opts timer runtime rhash finder path)))])
       (when (and (options-timings? opts) (not (= status 2)))
         (print-lines! (tm:total-lines timer)))
       status))
@@ -190,9 +199,10 @@
   ;; is one module span of the timer (Note [Timer clock] in (vhc
   ;; backend timing)); its lines are printed at the end with --timings,
   ;; unless the file has diags (spec §2.2).
-  (define (compile-file! opts timer runtime rhash path)
+  (define (compile-file! opts timer runtime rhash finder path)
     (let* ([r (tm:with-module! timer
-                               (lambda () (compile-body! opts timer runtime rhash path)))]
+                               (lambda ()
+                                 (compile-body! opts timer runtime rhash finder path)))]
            [outcome (snd r)])
       (when (and (options-timings? opts) (null? (outcome-diags outcome)))
         (print-lines! (fst r)))
@@ -215,7 +225,7 @@
       (let-values ([(v diags) (read-core-text path text)])
         (make-input hash v diags))))
 
-  (define (compile-body! opts timer runtime rhash path)
+  (define (compile-body! opts timer runtime rhash finder path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
            [diags (input-diags in)])
@@ -237,35 +247,54 @@
                      [else
                       (file-problem diags path (string-append "internal error: "
                                                               (condition->string c)))])
-             (let-values ([(m problem) (lower-and-lint! opts timer path v)])
+             (let ([r (tm:with-phase! timer timing:iface
+                                      (lambda () (load-imports v finder)))])
                (cond
-                 [problem
-                  => (lambda (o)
-                       (make-outcome (append diags (outcome-diags o))
-                                     (outcome-problem o)))]
-                 [m
-                  => (lambda (ir)
-                       (compile-module! opts timer runtime ir (extdecl-tycons v) unit
-                                        mname)
-                       (tm:with-phase!
-                        timer timing:iface
-                        (lambda ()
-                          (write-module-iface! opts (ir->iface ir (input-hash in) rhash)
-                                               unit mname)))
-                       (make-outcome diags none))]
-                 [else (error 'compile-body! "no IR and no problem" path)]))))])))
+                 [(import-result-problem r) => (lambda (p) (file-problem diags path p))]
+                 [(import-result-imports r)
+                  => (lambda (imports)
+                       (let ([ps (tm:with-phase! timer timing:iface
+                                                 (lambda () (cross-check v imports)))])
+                         (if (pair? ps)
+                             (file-problem diags path (car ps))
+                             (compile-imported! opts timer runtime rhash finder path v
+                                                (input-hash in) diags imports))))]
+                 [else (error 'compile-body! "no imports and no problem" path)]))))])))
+
+  ;; Lowers, lints and compiles v, read from path with diags, against
+  ;; imports, then writes its .vbi and puts it in finder's cache. hash:
+  ;; the hash of the file (core_hash).
+  (define (compile-imported! opts timer runtime rhash finder path v hash diags imports)
+    (let* ([h (cf:vcore-header v)]
+           [unit (core:header-unit h)]
+           [mname (core:header-module h)])
+      (let-values ([(m problem) (lower-and-lint! opts timer path v imports)])
+        (cond
+          [problem
+           => (lambda (o)
+                (make-outcome (append diags (outcome-diags o)) (outcome-problem o)))]
+          [m
+           => (lambda (ir)
+                (compile-module! opts timer runtime ir imports unit mname)
+                (tm:with-phase!
+                 timer timing:iface
+                 (lambda ()
+                   (let ([x (ir->iface ir hash rhash)])
+                     (finder-add! finder (write-module-iface! opts x unit mname) x))))
+                (make-outcome diags none))]
+          [else (error 'compile-imported! "no IR and no problem" path)]))))
 
   ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
   ;; it. Gives the IR module and none if all went well, else none and
   ;; what to report (Note [Lowering in compile]). Lowering and the lint
   ;; are timed as lower, the dump is not.
-  (define (lower-and-lint! opts timer path v)
-    (match (tm:with-phase! timer timing:lower (lambda () (try-lower-vcore v)))
+  (define (lower-and-lint! opts timer path v imports)
+    (match (tm:with-phase! timer timing:lower (lambda () (try-lower-vcore v imports)))
       [(lower:lowered m)
        (when (options-dump-ir? opts)
          (dump-ir! m))
        (let ([ps (tm:with-phase! timer timing:lower
-                                 (lambda () (lint-ir (vcore->lint-env v) m)))])
+                                 (lambda () (lint-ir (vcore->lint-env v imports) m)))])
          (if (null? ps)
              (values (some m) none)
              (values none
@@ -279,7 +308,7 @@
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
   ;; and compiles it to the .so (Note [Compiling the code]). imports:
-  ;; the tycons of the imported decls; runtime: the runtime's exports
+  ;; the ifaces it is compiled against; runtime: the runtime's exports
   ;; (module->forms).
   (define (compile-module! opts timer runtime m imports unit mname)
     (let ([forms (tm:with-phase! timer timing:codegen
@@ -322,13 +351,14 @@
                         (pretty-entry (current-output-port) line pretty-width))
                       m))
 
-  ;; Writes x, the iface of unit:mname, as its .vbi. The path comes
-  ;; first, so a raise there leaves no empty dir.
+  ;; Writes x, the iface of unit:mname, as its .vbi. Returns its path.
+  ;; The path comes first, so a raise there leaves no empty dir.
   (define (write-module-iface! opts x unit mname)
     (let* ([path (iface-path (options-out opts) unit mname)]
            [dir (unit-dir (options-out opts) unit)])
       (ensure-directory! dir)
-      (write-iface! path x)))
+      (write-iface! path x)
+      path))
 
   ;; Runs run-file! (path to outcome) on each file in order, as run!
   ;; in (vhc core main), but with no up-front read: see Note [One read
@@ -382,6 +412,28 @@
   prints it, and no later file is compiled. The files before it keep
   their output: diags, .vbi, timing lines. D195 (4) narrows D135 so
   for vhc-backend.
+  |#
+
+  #| Note [Imports in compile]
+
+  Before it lowers a file, compile reads the .vbi of each module the
+  Core takes facts from (load-imports: Note [Interface search] and
+  Note [Built-in Prim interface] in (vhc backend imports)), then
+  cross-checks the extids and extdecls against them (Note
+  [Cross-check] in (vhc backend cross-check)). Both are timed as the
+  iface phase. What can go wrong, each exit 2, the file gets no .so
+  or .vbi and the run goes on:
+
+  - no .vbi in --out or any --iface-dir: "PATH: no interface for
+    UNIT:MODULE (needed by NAME)", the first such module only;
+  - a bad .vbi: "PATH: " then the reader's message, which names the
+    .vbi;
+  - a mismatch: "PATH: interface mismatch with VBI: WHAT", the first
+    one only.
+
+  Lowering, the lint and codegen get the imports. Codegen takes the
+  facts of imported cons from them (imports-tycons). Once the .vbi is
+  written it goes in the run's cache: a later file finds it there.
   |#
 
   #| Note [Lowering in compile]
@@ -481,8 +533,7 @@
     (guard (c [(i/o-error? c)
                (say! (string-append "i/o error: " (condition->string c)))
                2]
-              [(and (message-condition? c)
-                    (not (and (irritants-condition? c) (pair? (condition-irritants c)))))
+              [(bad-iface-error? c)
                (say! (condition-message c))
                2]
               [else

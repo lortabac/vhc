@@ -2,7 +2,7 @@
 ;;; rule, with the exact messages. The env is golden Decls's: it has
 ;;; I#, Maybe, List, strict fields, a newtype and a unary class. The
 ;;; lowered corpus is linted by tests/unit/lower.ss.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests iface-stubs)
         (vhc core read)
         (only (vhc core text) diag->line)
         (vhc backend ir-lint)
@@ -18,7 +18,7 @@
     (check-equal! "Decls: reads" '() (map diag->line diags))
     (unless v (error 'ir-lint "Decls does not read"))
     v))
-(define env (vcore->lint-env v))
+(define env (lint-env-with-stubs v))
 
 (define (e-name occ) (core:make-e "main" "Decls" occ))
 (define (ghc m occ) (core:make-e "ghc-internal" m occ))

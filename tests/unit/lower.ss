@@ -4,7 +4,7 @@
 ;;; Each fixture must read and lint clean first, and its IR passes the
 ;;; IR lint (vhc backend ir-lint) and prints back (vhc backend
 ;;; ir-print). What M2 never lowers raises "unsupported in M2: ".
-(import (chezscheme) (tests harness) (tests unit-util)
+(import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (only (ychr var) compound? term-functor term-args)
         (vhc match)
         (vhc core read)
@@ -66,7 +66,7 @@
 ;; The message of the error lowering v raises, or "no error".
 (define (lower-message v)
   (guard (c [(message-condition? c) (condition-message c)])
-    (lower-vcore v)
+    (lower-with-stubs v)
     "no error"))
 
 (define (e-name m occ) (core:make-e "main" m occ))
@@ -81,7 +81,7 @@
 ;;; externals are cut short)
 
 (define exprs (read-ok "tests/core/sexp/pass/exprs.vcore"))
-(define env (make-lower-env exprs))
+(define env (lower-env-with-stubs exprs))
 
 (define (top-of occ)
   (let ([t (lookup-top env (e-name "Exprs" occ))])
@@ -195,7 +195,7 @@
 
 ;; selector-class: the class of an own selector, from its dictsel mark
 ;; (golden Decls: classes Z, V, U and Sh).
-(let ([denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+(let ([denv (lower-env-with-stubs (read-ok "tests/core/golden/main/Decls.vcore"))])
   (define (class-of occ)
     (let ([c (selector-class denv (e-name "Decls" occ))])
       (if c (ir->datum c) 'none)))
@@ -207,7 +207,7 @@
                 (let ([c (selector-class denv (core:make-l "u" 0))]) (if c c 'none))))
 ;; type-rep of a forall: a type binder's has the body's rep, a coercion
 ;; binder's is lifted (a function of a zero-width arg).
-(let* ([renv (make-lower-env (read-ok "tests/lower/reps.vcore"))]
+(let* ([renv (lower-env-with-stubs (read-ok "tests/lower/reps.vcore"))]
        [int-hash (core:make-tcon (ghc "GHC.Internal.Prim" "Int#") '())]
        [ty-kind (core:make-tcon (ghc "GHC.Internal.Prim" "TYPE") '())]
        [over (lambda (b) (ir->datum (type-rep renv '() (core:make-forall b core:specified
@@ -229,7 +229,7 @@
 
 ;; The IR lint's problems in the module m of v, as text.
 (define (lint-lines v m)
-  (map lint-problem->string (lint-ir (vcore->lint-env v) m)))
+  (map lint-problem->string (lint-ir (lint-env-with-stubs v) m)))
 
 ;; A datum of ir->datum with its reps spelled as Core prints them: a
 ;; tuple or sum rep is (tuple R …), not (tuple (R …)). No other IR
@@ -261,7 +261,7 @@
 ;; on it.
 (define (lowered-module path)
   (let* ([v (read-clean path)]
-         [m (lower-vcore v)])
+         [m (lower-with-stubs v)])
     (check-equal! (string-append path ": decls")
                   (ir->datum (cf:vcore-decls v)) (ir->datum (ir:module-decls m)))
     (lints-clean! path v m)
@@ -363,7 +363,7 @@
                           (fun1 (var-l "x" 1 'lifted #f) (use (top "Tail" "f" #t)))))
               (list-tail tail 6))
 
-(let ([m (lower-vcore (read-clean "tests/lower/tail.vcore"))])
+(let ([m (lower-with-stubs (read-clean "tests/lower/tail.vcore"))])
   (check-equal! "module header" '("main" "Tail" 1 ())
                 (list (ir:module-unit m) (ir:module-module m) (ir:module-level m)
                       (ir:module-exports m))))
@@ -648,7 +648,7 @@
                    [(core:nonrec bndr rhs) (core:make-def bndr rhs)]
                    [(core:rec defs) (car defs)])]
        [result (lambda (binds)
-                 (match (try-lower-vcore (with-binds binds))
+                 (match (try-lower-with-stubs (with-binds binds))
                    [(lower:lowered m) (list 'lowered (length (ir:module-binds m)))]
                    [(lower:unsupported k message) (list 'unsupported k message)]))]
        [msg "unsupported in M2: con of a type whose kind gives no rep"])
@@ -704,7 +704,7 @@
        [x0 (var-l "x" 0 'lifted #f)]
        [tops (lambda (binds)
                (map ir->datum
-                    (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds)))))]
+                    (ir:module-binds (lower-with-stubs (cf:vcore-with-binds v binds)))))]
        [t-top (lambda (rhs)
                 (list (list 'top '(var (e "main" "Exprs" "t") lifted #t) rhs)))])
   (check-equal! "newtype worker: its arg"
@@ -797,7 +797,7 @@
               (lam-message (ghc-var "GHC.Internal.Prim" "realWorld#")))
 (check-equal! "fcall" "no error" (lower-message (with-binds (list (entry-of "sinD")))))
 ;; \x -> "hi"#: a str atom, and the module's strings.
-(let ([m (lower-vcore (with-binds (list (lam-top (core:make-lit
+(let ([m (lower-with-stubs (with-binds (list (lam-top (core:make-lit
                                                   (core:make-string (string->utf8 "hi")))
                                                  core:lifted))))])
   (check-equal! "string literal"
@@ -814,7 +814,7 @@
                           (fun1 (var-l "x" 0 'lifted #f) '(atom (lit (bignat 5))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore (with-binds (list (lam-top (core:make-lit
+                    (lower-with-stubs (with-binds (list (lam-top (core:make-lit
                                                              (core:make-bignat 5))
                                                             core:lifted)))))))
 ;; A non-lifted top that is not a string literal is a bug.
@@ -834,7 +834,7 @@
                                 (list 'values (list (u (var-l "x" 1 'int #t)))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore
+                    (lower-with-stubs
                      (with-binds
                       (list (lam-top x-var (core:make-tuple (list core:int)))))))))
 ;; \(x :: (# Int | … #)) -> x: a param per slot, x returned as values.
@@ -845,7 +845,7 @@
                                                    (u (var-l "x" 2 'lifted #f)))))))
               (map ir->datum
                    (ir:module-binds
-                    (lower-vcore
+                    (lower-with-stubs
                      (with-binds
                       (list (lam-top x-var
                                      (core:make-sum (list core:word core:lifted)))))))))
@@ -855,7 +855,7 @@
                 (list (list 'top t (thunk (tail-force t (lt "y" 0)))))
                 (map ir->datum
                      (ir:module-binds
-                      (lower-vcore
+                      (lower-with-stubs
                        (with-binds
                         (list (core:make-rec
                                (list (core:make-def (int-id (e-name "Exprs" "t"))
@@ -1232,7 +1232,7 @@
 
 ;; The lazy-floats mode: off in a new env and after begin-entry!; on
 ;; and off give back the old mode. rec-value? only in the mode.
-(let* ([env (make-lower-env exprs)]
+(let* ([env (lower-env-with-stubs exprs)]
        [x (ir:make-var (core:make-l "x" 0) core:lifted #t)]
        [y (ir:make-var (core:make-l "y" 1) core:lifted #t)]
        [g (ir:make-var (e-name "Exprs" "g") core:lifted #t)])
@@ -1365,7 +1365,7 @@
   (check-equal! "Box: ten tops" 10 (length box-tops)))
 
 ;; con-box?: one con, one REPARG of a scalar rep that is not lifted.
-(let ([benv (make-lower-env (read-clean "tests/lower/box.vcore"))])
+(let ([benv (lower-env-with-stubs (read-clean "tests/lower/box.vcore"))])
   (check-equal! "con-box?"
                 '(#t #t #t #t #f #f #f)
                 (map (lambda (n)
@@ -1548,8 +1548,8 @@
 
 ;; unary-op?: own ops by their dictsel mark, imported ones by the
 ;; classop kind and the class's UNARY.
-(let ([uenv (make-lower-env (read-clean "tests/lower/unary.vcore"))]
-      [denv (make-lower-env (read-ok "tests/core/golden/main/Decls.vcore"))])
+(let ([uenv (lower-env-with-stubs (read-clean "tests/lower/unary.vcore"))]
+      [denv (lower-env-with-stubs (read-ok "tests/core/golden/main/Decls.vcore"))])
   (check-equal! "unary-op?: Unary"
                 '(#t #t #t #f #f #t #f #f)
                 (map (lambda (n) (unary-op? uenv n))
@@ -1577,7 +1577,7 @@
                           [else #f]))
                       (cf:vcore-binds v))]
        [tops (map ir->datum
-                  (ir:module-binds (lower-vcore (cf:vcore-with-binds v binds))))]
+                  (ir:module-binds (lower-with-stubs (cf:vcore-with-binds v binds))))]
        [rhs-of (lambda (occ)
                  (caddr (find (lambda (t) (string=? (list-ref (cadr (cadr t)) 3) occ))
                               tops)))]
@@ -1596,7 +1596,7 @@
 ;; Reps from types with substitution (Note [Reps from types]), on the
 ;; extids and extdecls of prims.vcore.
 (let* ([pv (read-clean "tests/lower/prims.vcore")]
-       [penv (make-lower-env pv)]
+       [penv (lower-env-with-stubs pv)]
        [types (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Types" occ) args))]
        [prim-ty (lambda (occ args) (core:make-tcon (ghc "GHC.Internal.Prim" occ) args))]
        [tprom (lambda (occ args) (core:make-tprom (ghc "GHC.Internal.Types" occ) args))]
@@ -1859,7 +1859,7 @@
        [v (cf:vcore-with-extids
            pv (cons (core:make-extid fm fm-ty core:lifted core:vanilla)
                     (cf:vcore-extids pv)))]
-       [fenv (make-lower-env v)]
+       [fenv (lower-env-with-stubs v)]
        [at (lambda (tc)
              (map (lambda (r) (if r (ir->datum r) 'none))
                   (inst-reps fenv fm-ty
@@ -1913,7 +1913,7 @@
                                                              (u (ix "a" 2))))))))
                 (map ir->datum
                      (ir:module-binds
-                      (lower-vcore
+                      (lower-with-stubs
                        (cf:vcore-with-binds
                         pv (list (top2 (core:make-app
                                         (ghc-var "GHC.Internal.Prim" "raise#")
@@ -1980,7 +1980,7 @@
 ;; The same for the fixture at path, which must lower whole.
 (define (agree! path)
   (let ([v (read-clean path)])
-    (ifaces-agree! path v (lower-vcore v))))
+    (ifaces-agree! path v (lower-with-stubs v))))
 (for-each agree! '("tests/lower/bindings.vcore" "tests/lower/box.vcore"
                    "tests/lower/list.vcore" "tests/lower/gadt.vcore"
                    "tests/lower/unary.vcore" "tests/lower/prims.vcore"
@@ -1990,7 +1990,8 @@
 
 ;; exprs.vcore: spin's local rec is a joinrec (only tail calls).
 (let ([tops (map ir->datum
-                 (ir:module-binds (lower-vcore (with-binds (list (entry-of "spin"))))))]
+                 (ir:module-binds
+                  (lower-with-stubs (with-binds (list (entry-of "spin"))))))]
       [x0 (lx "x" 0)])
   (check-equal! "Exprs: spin"
                 (list (list 'top (top "Exprs" "spin" #t)
@@ -2075,7 +2076,7 @@
                  [w (cf:vcore-with-binds
                      v (map (lambda (c) (if (eq? c b) c (stub c))) bs))]
                  [m (guard (c [(message-condition? c) (condition-message c)])
-                      (lower-vcore w))])
+                      (lower-with-stubs w))])
             (unless (string? m) (lints-clean! (car (bind-occs b)) w m))
             (let ([r (f b w m)])
               (append r (loop (cdr rest)))))))))
@@ -3052,7 +3053,7 @@
 (for-each
  (lambda (f)
    (let* ([v (read-ok (string-append "tests/core/golden/main/" f ".vcore"))]
-          [env (make-lower-env v)]
+          [env (lower-env-with-stubs v)]
           [ids (filter (lambda (b) (and (core:id? b) (has-sum? (core:id-rep b))))
                        (apply append (map bind-bndrs (cf:vcore-binds v))))]
           [repargs (filter (lambda (r) (has-sum? (core:reparg-rep r)))
@@ -3426,7 +3427,7 @@
   (check-equal! "Lits: strings"
                 (list #vu8(97 0 233 255) #vu8() #vu8(97 192 128 195 169)
                       (string->utf8 "main") (string->utf8 "Lits"))
-                (ir:module-strings (lower-vcore v))))
+                (ir:module-strings (lower-with-stubs v))))
 (agree! "tests/lower/strings.vcore")
 (agree! "tests/core/golden/main/Lits.vcore")
 ;; lower-each keeps the Addr# tops: hello and fooTop are the only
@@ -3565,7 +3566,7 @@
        [v (with-binds (list (core:make-rec (list (core:make-def b hi)))))])
   (check-equal! "Addr# def in a top rec"
                 (list (list 'top '(var (e "main" "Exprs" "hs") addr #t) '(string 0)))
-                (map ir->datum (ir:module-binds (lower-vcore v))))
+                (map ir->datum (ir:module-binds (lower-with-stubs v))))
   (check-equal! "Addr# def in a top rec: iface" (list (cons "hs" 'unlifted))
                 (iface-kinds v)))
 
@@ -3584,7 +3585,8 @@
        [v (with-binds (list f a p))])
   (check-equal! "zero-wide pap: iface" 'caf (cdr (assoc "p" (iface-kinds v))))
   (check-equal! "zero-wide pap: a thunk" 'thunk
-                (car (caddr (ir->datum (list-ref (ir:module-binds (lower-vcore v)) 2))))))
+                (car (caddr (ir->datum
+                             (list-ref (ir:module-binds (lower-with-stubs v)) 2))))))
 
 ;;; The IR lint and printer over the corpus
 
@@ -3617,7 +3619,7 @@
    (lambda (path)
      (let* ([v (read-ok path)]
             [m (guard (c [(message-condition? c) (condition-message c)])
-                 (lower-vcore v))])
+                 (lower-with-stubs v))])
        (unless (string? m)
          (when (starts-with? path "tests/core/golden")
            (set! whole (+ whole 1))

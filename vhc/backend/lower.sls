@@ -498,15 +498,16 @@
 
   ;;; Modules
 
-  ;; The IR module of the vcore v. Raises on a construct M2 does not
-  ;; lower (Note [Unsupported in M2]).
-  (define (lower-vcore v)
-    (lower-module! (make-lower-env v) v (box 0)))
+  ;; The IR module of the vcore v, compiled against imports (the
+  ;; ifaces of (vhc backend imports): make-lower-env). Raises on a
+  ;; construct M2 does not lower (Note [Unsupported in M2]).
+  (define (lower-vcore v imports)
+    (lower-module! (make-lower-env v imports) v (box 0)))
 
   ;; The IR module of the vcore v, or the first construct M2 does not
   ;; lower (Note [Unsupported in M2]). Other raises go through.
-  (define (try-lower-vcore v)
-    (let ([env (make-lower-env v)]
+  (define (try-lower-vcore v imports)
+    (let ([env (make-lower-env v imports)]
           [at (box 0)])
       (guard (c [(unsupported-m2? c)
                  (lower:make-unsupported (unbox at) (condition-message c))])

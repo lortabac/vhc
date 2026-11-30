@@ -7,6 +7,7 @@
     ;; Problems
     lint-problem-message lint-problem->string)
   (import (chezscheme)
+          (only (vhc backend core-iface) decl-name)
           (vhc std)
           (vhc match)
           (only (vhc core lint) literal-rep)
@@ -195,8 +196,10 @@
     (fields con decl)
     (sealed #t))
 
-  ;; The env of the vcore v.
-  (define (vcore->lint-env v)
+  ;; The env of the vcore v. imports: the ifaces v is compiled against
+  ;; ((vhc backend imports)). Not read yet: S04.T06c checks imported
+  ;; calls by their kinds.
+  (define (vcore->lint-env v imports)
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable))]
@@ -244,16 +247,6 @@
       [(core:family _ _ _) #f]
       [(core:abstract _ _ _) #f]
       [(core:axiom _ _ _ _) #f]))
-
-  (define (decl-name d)
-    (match d
-      [(core:data name _ _ _) name]
-      [(core:newtype name _ _ _ _) name]
-      [(core:class name _ _ _ _ _) name]
-      [(core:prim name _ _) name]
-      [(core:family name _ _) name]
-      [(core:abstract name _ _) name]
-      [(core:axiom name _ _ _) name]))
 
   ;; The rep of a value of the decl d, when its kind says: TYPE or
   ;; CONSTRAINT of BoxedRep Lifted or Unlifted (IR-K6).

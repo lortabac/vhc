@@ -6,8 +6,8 @@
   (export
     ;; The iface of a module
     vcore->iface
-    ;; Its part, for tests
-    decl->tycon
+    ;; Its parts, for tests and other libraries
+    decl->tycon decl-name
     ;; Shared with (vhc backend ir-iface)
     exported-occs decls->tycons sort-binders
     ;; The tycons of decls, for codegen (S04.T03)
@@ -251,8 +251,9 @@
                 '()
                 ds))
 
-  ;; The tycons of v's extdecls, as named-tycons gives them. S04.T06b
-  ;; reads them from the imports' .vbi instead.
+  ;; The tycons of v's extdecls, as named-tycons gives them: the
+  ;; importer's view. compile reads them from the imports' .vbi
+  ;; (imports-tycons in (vhc backend imports)); this one is for tests.
   (define (extdecl-tycons v)
     (named-tycons (map core:extdecl-decl (cf:vcore-extdecls v))))
 

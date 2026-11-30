@@ -41,9 +41,12 @@
 %   are cafs (Note [Top kinds] in (vhc backend rep)). A box
 %   constructor is fine: its value is evaluated.
 % - static_pap: a procedure with this many parameters left.
-% - unlifted: a top-level Addr# string (D192 (3)). Never forced.
-%   Its rep is addr: kind unlifted and rep addr say the same thing.
-%   The kind is the one consumers read.
+% - unlifted: a non-lifted top-level value, never forced: an Addr#
+%   string (D192 (3)), rep addr, or a value of the built-in
+%   GHC.Internal.Prim iface, rep addr (nullAddr#) or zero
+%   (realWorld#, void#, proxy#). The kind is the one consumers read;
+%   the rep says which. See Note [Built-in Prim interface] in (vhc
+%   backend imports).
 % exported: the module's export list names the binder (nsvar,
 % nsfield, own names only). The IR keeps the exports with their
 % namespaces for this rule (Note [Module] in ir.chr). It is not about
@@ -52,15 +55,17 @@
 % hide or rename a binder because exported is #f. The flag is for
 % M5's choice of unfoldings (D195).
 % There is no "unknown": a module with no interface is an error (D191
-% (7)). No known_calls: #f on every top-level function (D192 (7),
-% D53). No param reps: a call site flattens by its own Core types
-% (D89), and the cross-check (§14 item 25) compares the arity with the
-% extid's TYPE.
+% (7) 7, Note [Interface search] in (vhc backend imports)). No
+% known_calls: #f on every top-level function (D192 (7), D53). No
+% param reps: a call site flattens by its own Core types (D89), and
+% the cross-check compares the arity with the extid's TYPE (Note
+% [Cross-check] in (vhc backend cross-check), §14 item 25).
 %
 % Note [Representation facts]
 % One tycon per data, newtype and class declaration of the module, and
 % per prim declaration (GHC.Internal.Types' unboxed tuples, D165; the
-% built-in GHC.Internal.Prim iface): a prim has no constructors.
+% built-in GHC.Internal.Prim iface, whose tycons are the primtypes and
+% TYPE, CONSTRAINT, ~# and ~R#): a prim has no constructors.
 % family, abstract and axiom have no representation and are not here.
 % A dcon's fields are the worker's arguments: one cfield per Core
 % REPARG, with its rep and strict mark (D166). A rep may be a tuple or

@@ -5,13 +5,14 @@
 ;;; tests/lower/foreign.vcore) compiled at levels 3 and 2, loaded in
 ;;; this process and called, a lazy list in constant memory, joins that
 ;;; make no closure, then the same through bin/vhc-backend.
-(import (chezscheme) (tests harness) (tests unit-util)
+(import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc core read)
         (only (vhc core text) diag->line)
         (vhc backend lower)
         (vhc backend ir-lint)
         (vhc backend codegen)
-        (only (vhc backend core-iface) named-tycons extdecl-tycons)
+        (only (vhc backend core-iface) named-tycons)
+        (only (vhc backend imports) tycons->imports)
         (only (vhc backend names) decode-thunk-code decode-local top-symbol rtd-symbol)
         (only (vhc backend iface) con-uid)
         (only (vhc runtime apply) apply1)
@@ -36,10 +37,11 @@
     (library-exports '(vhc runtime))))
 
 ;; The unwrapped forms of the IR module m, with no imported types.
-(define (unwrapped-forms m) (unwrap (module->forms m '() runtime-names)))
+(define (unwrapped-forms m)
+  (unwrap (module->forms m (tycons->imports '()) runtime-names)))
 
 ;; The same with a made-up runtime that exports names.
-(define (forms-with names m) (unwrap (module->forms m '() names)))
+(define (forms-with names m) (unwrap (module->forms m (tycons->imports '()) names)))
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
 
@@ -795,7 +797,8 @@
 (define cons-con
   (con-of (types-name ":") 2 (list (lazy-arg core:lifted) (lazy-arg core:lifted))))
 (define list-imports
-  (named-tycons (list (data-of (types-name "List") (list nil-con cons-con)))))
+  (tycons->imports
+   (named-tycons (list (data-of (types-name "List") (list nil-con cons-con))))))
 
 ;; The rtd form of the con c with n fields.
 (define (rtd c n) `(%rtd ,(con-uid c) ,(rtd-symbol (core:con-name c)) ,n))
@@ -1118,12 +1121,13 @@
     (unless v (error 'funs-vcore "does not read"))
     v))
 
-(define funs-ir (lower-vcore funs-vcore))
+(define funs-ir (lower-with-stubs funs-vcore))
 
 (check-equal! "funs: IR lint" '()
-              (map lint-problem->string (lint-ir (vcore->lint-env funs-vcore) funs-ir)))
+              (map lint-problem->string
+                   (lint-ir (lint-env-with-stubs funs-vcore) funs-ir)))
 
-(define funs-forms (module->forms funs-ir (extdecl-tycons funs-vcore) runtime-names))
+(define funs-forms (module->forms funs-ir (stub-imports funs-vcore) runtime-names))
 
 (check-equal! "funs: import first" '(import (vhc runtime)) (car funs-forms))
 (check-equal! "funs: then the let-syntax of %rtd" '(let-syntax %rtd)
@@ -1220,7 +1224,7 @@
                      (caller "toApply" pass-to-apply)
                      (caller "tail" (atom (use state4))))
                '())
-    '()
+    (tycons->imports '())
     runtime-names)
    so 2)
   (load so)
@@ -1248,7 +1252,7 @@
                      (top "useOne" (drop-result "one"))
                      (top "useTwo" (drop-result "two")))
                '())
-    '()
+    (tycons->imports '())
     runtime-names)
    so 2)
   (load so)
@@ -1281,7 +1285,7 @@
                        t (thunk (ir:make-eval n size (ir:make-apply k (list (use n)))))
                        (ir:make-eval r (atom (use t)) (atom (use r)))))))
       '())
-     '()
+     (tycons->imports '())
      runtime-names)))
 
 ;; The forms with every datum that starts with sym taken out.
@@ -1371,10 +1375,10 @@
 (define (lowered-forms path)
   (let-values ([(v diags) (read-core-file path)])
     (unless v (error 'lowered-forms "does not read" path))
-    (let ([ir (lower-vcore v)])
+    (let ([ir (lower-with-stubs v)])
       (check-equal! (string-append path ": IR lint") '()
-                    (map lint-problem->string (lint-ir (vcore->lint-env v) ir)))
-      (module->forms ir (extdecl-tycons v) runtime-names))))
+                    (map lint-problem->string (lint-ir (lint-env-with-stubs v) ir)))
+      (module->forms ir (stub-imports v) runtime-names))))
 
 (for-each
  (lambda (path)
@@ -1848,13 +1852,27 @@
 
 ;;; Through bin/vhc-backend
 
+;; Stub ifaces (tests iface-stubs) of what the fixtures import: compile
+;; needs a .vbi for each import. --out is searched first, so Data
+;; reads the DataLib.vbi that the same run writes, not its stub.
+(define stubs
+  (write-stub-ifaces! (string-append work "/stubs")
+                      (map (lambda (path)
+                             (let-values ([(v diags) (read-core-file path)])
+                               (unless v (error 'stubs "does not read" path))
+                               v))
+                           (list funs-path data-path datalib-path tuples-path thunks-path
+                                 ccall-path lower-foreign-path))))
+
+;; Runs bin/vhc-backend compile with args, the stubs searched after
+;; --out.
 (define (vhc-backend args)
   (run-capture (string-append "timeout 120 " (scheme-bin) " --script bin/vhc-backend "
-                              args)))
+                              "compile --iface-dir " stubs " " args)))
 
 (let ([out (string-append work "/cli")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " --dump-scheme "
+                (vhc-backend (string-append "--out " out " --dump-scheme "
                                             funs-path))])
     (check-equal! "cli: status 0" 0 status)
     (check-equal! "cli: no stderr" "" e)
@@ -1866,7 +1884,7 @@
 
 (let ([out (string-append work "/cli2")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " --level 2 "
+                (vhc-backend (string-append "--out " out " --level 2 "
                                             funs-path))])
     (check-equal! "cli --level 2: status 0" 0 status)
     (check-equal! "cli --level 2: no stdout" "" o)
@@ -1875,7 +1893,7 @@
 
 (let ([out (string-append work "/cli-data")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " " datalib-path " "
+                (vhc-backend (string-append "--out " out " " datalib-path " "
                                             data-path))])
     (check-equal! "cli data: status 0" 0 status)
     (check-equal! "cli data: no stderr" "" e)
@@ -1884,21 +1902,21 @@
 
 (let ([out (string-append work "/cli-tuples")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " " tuples-path))])
+                (vhc-backend (string-append "--out " out " " tuples-path))])
     (check-equal! "cli tuples: status 0" 0 status)
     (check-equal! "cli tuples: no stderr" "" e)
     (check-tuples! "cli tuples" (string-append out "/main/Tup.so"))))
 
 (let ([out (string-append work "/cli-thunks")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " " thunks-path))])
+                (vhc-backend (string-append "--out " out " " thunks-path))])
     (check-equal! "cli thunks: status 0" 0 status)
     (check-equal! "cli thunks: no stderr" "" e)
     (check-thunks! "cli thunks" (string-append out "/main/Thunks.so"))))
 
 (let ([out (string-append work "/cli-foreign")])
   (let-values ([(status o e)
-                (vhc-backend (string-append "compile --out " out " --dump-scheme "
+                (vhc-backend (string-append "--out " out " --dump-scheme "
                                             ccall-path " " lower-foreign-path))])
     (check-equal! "cli foreign: status 0" 0 status)
     (check-equal! "cli foreign: no stderr" "" e)

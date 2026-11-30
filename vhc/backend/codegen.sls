@@ -12,6 +12,7 @@
           (only (vhc backend primops) lookup-primop prep-rep)
           (only (vhc backend rep) flat-reps)
           (only (vhc backend core-iface) named-tycons)
+          (only (vhc backend imports) imports-tycons)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:)
@@ -169,9 +170,10 @@
 
   Each con's facts come from an iface:tycon (decl->tycon in (vhc
   backend core-iface), the iface's own rule): own decls from the IR
-  module, imported ones from module->forms' imports. A con's fields
-  are the flattened leaves of its REPARGs (flat-reps), as its IR
-  atoms and alt binders are (D206). A zero leaf is not stored. The
+  module, imported ones from the imports' .vbi files (imports-tycons
+  in (vhc backend imports)). A con's fields are the flattened leaves
+  of its REPARGs (flat-reps), as its IR atoms and alt binders are
+  (D206). A zero leaf is not stored. The
   others are fields 0, 1, … in order. A void atom in a stored slot
   is 0. By repr:
 
@@ -456,10 +458,10 @@
   ;;; Modules
 
   ;; The forms of the IR module m, a list of datums. imports: the
-  ;; tycons of the imported decls, each with the decl's e name
-  ;; (named-tycons in (vhc backend core-iface)). runtime-names: the
-  ;; names (vhc runtime) exports (Note [Prims]). See Note [Module
-  ;; forms].
+  ;; ifaces m is compiled against ((vhc backend imports)): the tycons
+  ;; of the imported decls come from there (imports-tycons).
+  ;; runtime-names: the names (vhc runtime) exports (Note [Prims]).
+  ;; See Note [Module forms].
   (define (module->forms m imports runtime-names)
     (let ([funs (make-eq-hashtable)]
           [data (make-eq-hashtable)]
@@ -468,7 +470,8 @@
           [own (map named->datatype (named-tycons (ir:module-decls m)))])
       (for-each (lambda (s) (hashtable-set! runtime s #t)) runtime-names)
       (for-each (lambda (t) (note-top-fun! funs t)) (ir:module-binds m))
-      (for-each (lambda (d) (note-datatype! data d)) (map named->datatype imports))
+      (for-each (lambda (d) (note-datatype! data d))
+                (map named->datatype (imports-tycons imports)))
       (for-each (lambda (d) (note-datatype! data d)) own)
       (list `(import (vhc runtime))
             `(let-syntax ([%rtd ,rtd-macro])

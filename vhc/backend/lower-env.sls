@@ -5,7 +5,7 @@
 (library (vhc backend lower-env)
   (export
     ;; The env
-    make-lower-env
+    make-lower-env make-type-env
     ;; Names
     lookup-con lookup-ext extinfo-kind lookup-top topinfo-var selector-class
     lookup-prim-head tycon-decl no-atom-name? fwrapper-label? unboxed-worker
@@ -19,7 +19,7 @@
     ;; The lazy-floats mode (Note [Recursive lets] in (vhc backend lower))
     lazy-floats? rec-value? lazy-floats-on! lazy-floats-off! restore-lazy-floats!
     ;; Reps from Core types
-    type-of inst-reps type-rep
+    type-of inst-reps type-rep arity-mismatch?
     ;; Core helpers
     bndr-name max-bndr-serial
     ;; Constructors and own tops
@@ -31,6 +31,7 @@
           (vhc match)
           (only (vhc backend names) top-symbol)
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? erased-decl? flat-reps
+                rep-width
                 sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
                 memo-own-kind! param-reps)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
@@ -164,8 +165,20 @@
     (fields var how param-reps type)
     (sealed #t))
 
-  ;; The env of the module v.
-  (define (make-lower-env v)
+  ;; The env of the module v. imports: the ifaces v is compiled
+  ;; against ((vhc backend imports)). Not read yet: S04.T06c reads
+  ;; the kinds of imported names from it.
+  (define (make-lower-env v imports)
+    (let ([env (make-type-env v)])
+      (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
+      (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
+      (add-tops! env (cf:vcore-binds v))
+      (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
+      env))
+
+  ;; An env with only the decls and extdecls of v: enough to read reps
+  ;; off types (type-rep, arity-mismatch?). The cross-check uses it.
+  (define (make-type-env v)
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
                           (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
@@ -176,10 +189,6 @@
                           (make-hashtable equal-hash equal?) '() none)])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
-      (for-each (lambda (x) (add-ext! env x)) (cf:vcore-extids v))
-      (for-each (lambda (x) (add-dictsel! env x)) (cf:vcore-dictsels v))
-      (add-tops! env (cf:vcore-binds v))
-      (for-each (lambda (b) (intern-bind! env b)) (cf:vcore-binds v))
       env))
 
   ;;; Constructors and tycons
@@ -890,6 +899,58 @@
          (if (= n 0)
              (list (type-rep env scope ty))
              (make-list (+ n 1) none))])))
+
+  ;; Is it certain that a function of TYPE ty can't have n params
+  ;; after flattening? Walks the arrows, summing the rep-width of each
+  ;; param (a coercion forall is one zero param). Certain when the sum
+  ;; jumps over n (a tuple param across it), or when the walk ends at
+  ;; a data or prim tycon (not FUN) below n. Else it fits or is not
+  ;; known: a newtype result (IO a hides arrows), a type var, a family,
+  ;; a param of unknown rep (Note [Arity from TYPE] in (vhc backend
+  ;; cross-check)).
+  (define (arity-mismatch? env ty n)
+    (let loop ([ty ty] [scope '()] [sum 0])
+      (if (>= sum n)
+          (> sum n)
+          (match ty
+            [(core:forall b _ body)
+             (match b
+               [(core:tybndr _ _) (loop body (cons (make-tv-entry b none '()) scope) sum)]
+               [(core:cobndr _ _) (loop body scope (+ sum 1))]
+               [(core:id name _ _ _) (error 'arity-mismatch? "id in a forall" name)])]
+            [(core:arrow _ _ arg res)
+             (let ([r (type-rep env scope arg)])
+               (if r (loop res scope (+ sum (rep-width r))) #f))]
+            [(core:tv name)
+             (let ([i (tv-inst scope name)])
+               (if i (loop (fst i) (snd i) sum) #f))]
+            [(core:tcon name _) (no-fun-tycon? env name)]
+            ;; The rest is not known: a type app of a var, a cast.
+            [(core:tapp _ _) #f]
+            [(core:tprom _ _) #f]
+            [(core:tnum _) #f]
+            [(core:tstr _) #f]
+            [(core:tchar _) #f]
+            [(core:tcast _ _) #f]
+            [(core:tco _) #f]))))
+
+  ;; Is the tycon name a data or prim type, so never a function? FUN
+  ;; is a function.
+  (define (no-fun-tycon? env name)
+    (let ([d (tycon-decl env name)])
+      (if d
+          (match d
+            [(core:data _ _ _ _) #t]
+            [(core:prim pname _ _)
+             (match pname
+               [(core:e _ _ occ) (not (string=? occ "FUN"))]
+               [(core:l _ _) #f])]
+            [(core:newtype _ _ _ _ _) #f]
+            [(core:class _ _ _ _ _ _) #f]
+            [(core:family _ _ _) #f]
+            [(core:abstract _ _ _) #f]
+            [(core:axiom _ _ _ _) #f])
+          #f)))
 
   ;; args without their first value arg (and the type args before it).
   (define (drop-arg args)

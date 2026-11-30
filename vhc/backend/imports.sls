@@ -1,0 +1,359 @@
+;;; The interfaces a module is compiled against (spec §9.2, D216):
+;;; where compile finds each import's .vbi, the per-run cache, and the
+;;; built-in interface of GHC.Internal.Prim. See Note [Interface
+;;; search] and Note [Built-in Prim interface].
+(library (vhc backend imports)
+  (export
+    ;; Search
+    build-finder finder-add! load-imports import-result-imports import-result-problem
+    ;; The imports of a module
+    ifaces->imports tycons->imports imports-binder imports-tycon imports-tycons
+    imports-source
+    ;; Parts, for tests and the stubs
+    needed-modules need-unit need-module need-name prim-iface prim-module? name-text)
+  (import (chezscheme)
+          (vhc std)
+          (vhc match)
+          (only (vhc backend iface) read-iface bad-iface-error?)
+          (only (vhc backend names) iface-path)
+          (only (vhc backend core-iface) decl->tycon decl-name)
+          (only (vhc backend primops) all-primops all-pseudoops all-primtypes prep-rep)
+          (prefix (ychr ground-types core) core:)
+          (prefix (ychr ground-types core_file) cf:)
+          (prefix (ychr ground-types iface) iface:)
+          (prefix (ychr ground-types primops) p:))
+
+  #| Note [Interface search]
+
+  compile needs the iface of each module whose facts the Core uses
+  (needed-modules): the module of each vanilla, classop or worker
+  extid, and of each data, newtype, class or prim extdecl. Not the
+  module itself, and not GHC.Internal.Prim: that one is built in
+  (Note [Built-in Prim interface]). A module seen only through
+  family, abstract or axiom extdecls needs none: no fact is read from
+  it.
+
+  Where: --out first (what this build writes, like GHC's home
+  package), then each --iface-dir in command-line order. In each dir
+  the file is <dir>/<unit>/<Module>.vbi (iface-path). The first file
+  found wins. A bad file there is an error: no later dir is tried.
+
+  One cache per run, by (unit, module). A module read once is not
+  read again (Classes has 4777 binders). When compile writes a .vbi,
+  it goes in the cache too, so a later file of the same run sees it.
+  A miss is not cached: a later file may write it.
+
+  Errors, exit 2, for this file only (the run goes on):
+  - no file in any dir: "PATH: no interface for UNIT:MODULE (needed by
+    NAME)". NAME is the module's first extid (extids are sorted),
+    else its first extdecl, as UNIT:MODULE.occ. Only the first missing
+    module is reported.
+  - a bad file: "PATH: " then the reader's message (Note [Bad
+    interface errors] in (vhc backend iface)).
+  |#
+
+  #| Note [Built-in Prim interface]
+
+  GHC.Internal.Prim has no Core and no .vbi: its iface is built from
+  the primop table, once per run, and is never searched for, written,
+  or a ref (D191 (7) 8).
+
+  - binders, all exported:
+    - each primop: fun ARITY, rep lifted (ARITY counts State# args,
+      D193 (5));
+    - a pseudoop of arity > 0 (seq, coerce): fun ARITY, lifted;
+    - a pseudoop of arity 0 (nullAddr#, realWorld#, void#, proxy#):
+      unlifted, with the table's rep (addr or zero). Never forced.
+  - tycons: (tycon NAME prim ()) for each primtype, and for TYPE,
+    CONSTRAINT, ~# and ~R#. Those four are wired in: primops.txt has
+    no entry for them, but importers have them as prim extdecls.
+  - level, core_hash and runtime are 0.
+
+  The SIMD primops are not in the table, so they have no binder. The
+  cross-check skips a primop extid with no binder: lowering's
+  "vector primop" diag (exit 1) still wins.
+  |#
+
+  ;;; Loaded ifaces
+
+  ;; An iface read for this run: the iface, where it came from (its
+  ;; path, or none for the built-in Prim), and its binders and tycons
+  ;; by occ.
+  (define-record-type loaded
+    (fields iface path binders tycons)
+    (sealed #t))
+
+  ;; x as a loaded iface from path.
+  (define (index-iface x path)
+    (let ([bs (make-hashtable string-hash string=?)]
+          [ts (make-hashtable string-hash string=?)])
+      (for-each (lambda (b) (hashtable-set! bs (iface:binder-occ b) b))
+                (iface:iface-binders x))
+      (for-each (lambda (t) (hashtable-set! ts (iface:tycon-occ t) t))
+                (iface:iface-tycons x))
+      (make-loaded x path bs ts)))
+
+  ;; The key of unit:mname in the tables. A NUL can't be in a unit.
+  (define (module-key unit mname)
+    (string-append unit "\x0;" mname))
+
+  (define (iface-key x)
+    (module-key (iface:iface-unit x) (iface:iface-module x)))
+
+  (define prim-unit "ghc-internal")
+  (define prim-mname "GHC.Internal.Prim")
+
+  ;; Is unit:mname GHC.Internal.Prim?
+  (define (prim-module? unit mname)
+    (and (string=? unit prim-unit) (string=? mname prim-mname)))
+
+  ;; The text of an e name, UNIT:MODULE.occ.
+  (define (name-text name)
+    (match name
+      [(core:e u m occ) (string-append u ":" m "." occ)]
+      [(core:l occ _) occ]))
+
+  ;;; Search
+
+  ;; Where compile looks for .vbi files, and what it read so far in
+  ;; this run (Note [Interface search]). dirs: --out, then each
+  ;; --iface-dir. cache: the loaded ifaces by key. prim: the built-in
+  ;; Prim iface, loaded.
+  (define-record-type finder
+    (fields dirs cache prim)
+    (sealed #t))
+
+  ;; A finder over dirs, with an empty cache.
+  (define (build-finder dirs)
+    (make-finder dirs (make-hashtable string-hash string=?)
+                 (index-iface (prim-iface) none)))
+
+  ;; Puts x, just written at path, in f's cache.
+  (define (finder-add! f path x)
+    (hashtable-set! (finder-cache f) (iface-key x) (index-iface x (some path))))
+
+  ;; What find-iface! gives: the loaded iface, or the reader's message
+  ;; for a bad file (both opt; both none when no dir has the file).
+  (define-record-type found
+    (fields loaded problem)
+    (sealed #t))
+
+  ;; The iface at path, or the reader's message for a bad file (Note
+  ;; [Bad interface errors] in (vhc backend iface)). Only this read is
+  ;; guarded: any other raise is an internal error.
+  (define (try-read-iface path unit mname)
+    (guard (c [(i/o-error? c) (raise c)]
+              [(bad-iface-error? c) (make-found none (some (condition-message c)))])
+      (make-found (some (index-iface (read-iface path unit mname) (some path))) none)))
+
+  ;; The iface of unit:mname: from the cache, else the first
+  ;; <dir>/<unit>/<mname>.vbi of f's dirs, read and put in the cache.
+  (define (find-iface! f unit mname)
+    (let ([key (module-key unit mname)])
+      (cond
+        [(hashtable-lookup (finder-cache f) key)
+         => (lambda (x) (make-found (some x) none))]
+        [else
+         (let loop ([dirs (finder-dirs f)])
+           (cond
+             [(null? dirs) (make-found none none)]
+             [(file-exists? (iface-path (car dirs) unit mname))
+              (let ([r (try-read-iface (iface-path (car dirs) unit mname) unit mname)])
+                (cond
+                  [(found-loaded r)
+                   => (lambda (x)
+                        (hashtable-set! (finder-cache f) key x)
+                        r)]
+                  [else r]))]
+             [else (loop (cdr dirs))]))])))
+
+  ;; A module whose iface a vcore needs, and the first name that needs
+  ;; it.
+  (define-record-type need
+    (fields unit module name)
+    (sealed #t))
+
+  ;; The modules v needs an iface of, in order of their first name:
+  ;; extids, then extdecls (Note [Interface search]).
+  (define (needed-modules v)
+    (let* ([h (cf:vcore-header v)]
+           [own (module-key (core:header-unit h) (core:header-module h))]
+           [seen (make-hashtable string-hash string=?)])
+      (define (note! acc name)
+        (match name
+          [(core:e u m _)
+           (let ([key (module-key u m)])
+             (cond
+               [(or (string=? key own) (prim-module? u m) (hashtable-contains? seen key))
+                acc]
+               [else
+                (hashtable-set! seen key #t)
+                (cons (make-need u m name) acc)]))]
+          [(core:l _ _) acc]))
+      (let* ([ids (fold-left (lambda (acc x)
+                               (if (fact-kind? (core:extid-kind x))
+                                   (note! acc (core:extid-name x))
+                                   acc))
+                             '()
+                             (cf:vcore-extids v))]
+             [all (fold-left (lambda (acc x)
+                               (let ([name (tycon-name (core:extdecl-decl x))])
+                                 (if name (note! acc name) acc)))
+                             ids
+                             (cf:vcore-extdecls v))])
+        (reverse all))))
+
+  ;; Does an extid of this kind read facts from its module's iface?
+  ;; A primop's are Prim's.
+  (define (fact-kind? k)
+    (match k
+      [(core:vanilla) #t]
+      [(core:classop) #t]
+      [(core:worker) #t]
+      [(core:primop) #f]))
+
+  ;; The name of a decl that has a tycon (decl->tycon), else none.
+  (define (tycon-name d)
+    (if (decl->tycon d) (some (decl-name d)) none))
+
+  ;; What load-imports gives: the imports, or the problem that stops
+  ;; the compile (an opt string, without the vcore's path).
+  (define-record-type import-result
+    (fields imports problem)
+    (sealed #t))
+
+  ;; The imports of v, found through f (Note [Interface search]).
+  (define (load-imports v f)
+    (let ([table (make-hashtable string-hash string=?)])
+      (hashtable-set! table (module-key prim-unit prim-mname) (finder-prim f))
+      (let loop ([needs (needed-modules v)])
+        (if (null? needs)
+            (make-import-result (some (build-imports v table)) none)
+            (let ([r (find-iface! f (need-unit (car needs)) (need-module (car needs)))])
+              (cond
+                [(found-loaded r)
+                 => (lambda (x)
+                      (hashtable-set! table (iface-key (loaded-iface x)) x)
+                      (loop (cdr needs)))]
+                [(found-problem r) => (lambda (p) (make-import-result none (some p)))]
+                [else (make-import-result none (some (no-iface-text (car needs))))]))))))
+
+  (define (no-iface-text n)
+    (string-append "no interface for " (need-unit n) ":" (need-module n) " (needed by "
+                   (name-text (need-name n)) ")"))
+
+  ;;; Imports
+
+  ;; The ifaces one module is compiled against. loaded: by key, the
+  ;; built-in Prim's too. tycons: the tycon of each extdecl of the
+  ;; module that has one, with the decl's name, in extdecl order: the
+  ;; imported cons codegen knows (Note [Data] in (vhc backend
+  ;; codegen)). A tycon its iface lacks is left out: the cross-check
+  ;; reports it before codegen runs.
+  (define-record-type imports
+    (fields loaded tycons)
+    (sealed #t))
+
+  (define (build-imports v table)
+    (make-imports table
+                  (fold-right (lambda (x acc)
+                                (let ([name (tycon-name (core:extdecl-decl x))])
+                                  (if name
+                                      (let ([t (table-tycon table name)])
+                                        (if t (cons (pair name t) acc) acc))
+                                      acc)))
+                              '()
+                              (cf:vcore-extdecls v))))
+
+  ;; The imports of v from ifaces, with no search: each is taken as
+  ;; read from its iface-path under dir. For tests and the stubs.
+  (define (ifaces->imports v dir ifaces)
+    (let ([table (make-hashtable string-hash string=?)])
+      (hashtable-set! table (module-key prim-unit prim-mname)
+                      (index-iface (prim-iface) none))
+      (for-each (lambda (x)
+                  (let ([path (iface-path dir (iface:iface-unit x)
+                                          (iface:iface-module x))])
+                    (hashtable-set! table (iface-key x) (index-iface x (some path)))))
+                ifaces)
+      (build-imports v table)))
+
+  ;; Imports with only the built-in Prim and the given tycons (as
+  ;; imports-tycons gives them): for IR with no Core (hand-built IR in
+  ;; tests).
+  (define (tycons->imports tycons)
+    (let ([table (make-hashtable string-hash string=?)])
+      (hashtable-set! table (module-key prim-unit prim-mname)
+                      (index-iface (prim-iface) none))
+      (make-imports table tycons)))
+
+  ;; The loaded iface of the module of name, or none.
+  (define (table-loaded table name)
+    (match name
+      [(core:e u m _) (hashtable-lookup table (module-key u m))]
+      [(core:l _ _) none]))
+
+  (define (table-tycon table name)
+    (let ([x (table-loaded table name)])
+      (if x (hashtable-lookup (loaded-tycons x) (e-occ name)) none)))
+
+  (define (e-occ name)
+    (match name
+      [(core:e _ _ occ) occ]
+      [(core:l _ _) (error 'e-occ "l name" name)]))
+
+  ;; The binder of the e name in its module's iface, or none.
+  (define (imports-binder imports name)
+    (let ([x (table-loaded (imports-loaded imports) name)])
+      (if x (hashtable-lookup (loaded-binders x) (e-occ name)) none)))
+
+  ;; The tycon of the e name in its module's iface, or none.
+  (define (imports-tycon imports name)
+    (table-tycon (imports-loaded imports) name))
+
+  ;; Where the iface of name's module came from, for messages: its
+  ;; path, or "the built-in GHC.Internal.Prim". none when imports has
+  ;; no iface of that module (the module itself).
+  (define (imports-source imports name)
+    (let ([x (table-loaded (imports-loaded imports) name)])
+      (cond
+        [(not x) none]
+        [(loaded-path x) => (lambda (path) (some path))]
+        [else (some "the built-in GHC.Internal.Prim")])))
+
+  ;;; GHC.Internal.Prim
+
+  ;; The built-in iface of GHC.Internal.Prim (Note [Built-in Prim
+  ;; interface]).
+  (define (prim-iface)
+    (iface:make-iface prim-unit prim-mname 0 0 0
+                      (list-sort (lambda (a b)
+                                   (string<? (iface:binder-occ a) (iface:binder-occ b)))
+                                 (append (map primop-binder all-primops)
+                                         (map pseudoop-binder all-pseudoops)))
+                      (list-sort (lambda (a b)
+                                   (string<? (iface:tycon-occ a) (iface:tycon-occ b)))
+                                 (map prim-tycon
+                                      (append (map p:primtype-name all-primtypes)
+                                              wired-in-tycons)))
+                      '()))
+
+  ;; Prim's tycons that the table lacks.
+  (define wired-in-tycons '("TYPE" "CONSTRAINT" "~#" "~R#"))
+
+  (define (prim-tycon occ)
+    (iface:make-tycon occ iface:prim '()))
+
+  (define (primop-binder op)
+    (iface:make-binder (p:primop-occ op) (iface:make-fun (p:primop-arity op)) core:lifted
+                       #t))
+
+  (define (pseudoop-binder op)
+    (let ([n (p:pseudoop-arity op)])
+      (if (> n 0)
+          (iface:make-binder (p:pseudoop-occ op) (iface:make-fun n) core:lifted #t)
+          (iface:make-binder (p:pseudoop-occ op) iface:unlifted
+                             (or (prep-rep (p:pseudoop-res op))
+                                 (error 'pseudoop-binder "poly value"
+                                        (p:pseudoop-occ op)))
+                             #t)))))

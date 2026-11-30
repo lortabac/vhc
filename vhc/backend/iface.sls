@@ -3,7 +3,7 @@
 (library (vhc backend iface)
   (export
     ;; Files
-    iface-version write-iface! read-iface read-iface-file
+    iface-version write-iface! read-iface read-iface-file bad-iface-error?
     ;; Text, for people and tests
     print-iface
     ;; Uids and hashes
@@ -149,6 +149,12 @@
   a message as it is, and anything else as an internal error. Keep
   new reader errors to this shape.
   |#
+
+  ;; Is c the error of a bad .vbi (Note [Bad interface errors]): a
+  ;; message with no irritants?
+  (define (bad-iface-error? c)
+    (and (message-condition? c)
+         (not (and (irritants-condition? c) (pair? (condition-irritants c))))))
 
   ;;; Uids and hashes
 

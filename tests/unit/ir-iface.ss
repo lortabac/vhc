@@ -1,7 +1,7 @@
 ;;; (vhc backend ir-iface): the .vbi from the IR (spec §9.2, D216).
 ;;; The header fields and the refs. tests/unit/lower.ss checks that
 ;;; its binders and tycons are the Core-only iface's.
-(import (chezscheme) (tests harness) (tests unit-util)
+(import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (only (vhc core read) read-core-file)
         (only (vhc backend lower) lower-vcore try-lower-vcore)
         (vhc backend ir-iface)
@@ -19,7 +19,7 @@
 
 ;; The iface of the fixture at path, lowered whole.
 (define (iface-of path)
-  (ir->iface (lower-vcore (read-vcore path)) 7 9))
+  (ir->iface (lower-with-stubs (read-vcore path)) 7 9))
 
 ;; The refs of x as (unit module static).
 (define (refs x)
@@ -79,7 +79,7 @@
 ;; entry too).
 ;; The IR of v, or #f when it does not lower.
 (define (lowers v)
-  (let ([r (try-lower-vcore v)])
+  (let ([r (try-lower-with-stubs v)])
     (if (lower:lowered? r) (lower:lowered-ir r) #f)))
 
 ;; The binder and tycon lines of the iface x.
