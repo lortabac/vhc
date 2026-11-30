@@ -20,6 +20,8 @@ PLUGIN_TIMEOUT ?= 900
 BOOT_SOURCE_TIMEOUT ?= 900
 BOOT_EXPORT_TIMEOUT ?= 10800
 BOOT_CHECK_TIMEOUT ?= 1800
+# run-check's cap for the whole run, in seconds.
+RUN_CHECK_TIMEOUT ?= 1800
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
 # The tools/boot-export.sh step boot-export runs (all: every step).
@@ -49,6 +51,8 @@ export VHC_GHC_SRC
 #                     so the last line is "boot-check: status N" (the
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
+#   make run-check    runs tests/run/hs on the 11 primitive modules
+#                     of $(BOOT_DIR)/core (see the target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
 #                     src/.done is used again; a sha stamp with the
@@ -119,7 +123,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -341,6 +345,28 @@ boot-check: build plugin
 	    '$(BOOT_DIR)/core' '$(BOOT_DIR)/check' || st=$$?; \
 	fi; \
 	echo "boot-check: status $$st"; \
+	exit $$st
+
+# Runs the programs of tests/run/hs on the 11 primitive modules
+# (tools/run-check.ss, D220). Compiles the 11 from
+# $(BOOT_DIR)/core/ghc-internal into $(RUN_CHECK_OBJ)/ghc-internal when
+# its stamp is stale, loads each, then exports, compiles and runs each
+# program at -O0 and -O1 -fno-enable-rewrite-rules in build/run-check.
+# Prints a table. The tool exits 0 all ok, 1 a failed row, 2 a tool
+# problem; the last line is "run-check: status N". No boot-export.sh
+# verify: a plugin rebuild would ask for a new export. A worktree
+# passes the main checkout's BOOT_DIR, and its own RUN_CHECK_OBJ to
+# keep the shared obj dir as it is. When RUN_CHECK_TIMEOUT fires, an
+# inner timeout's job (a GHC, compile or run) can live on until its own
+# cap (300 s at most). Not in ci.
+RUN_CHECK_OBJ ?= $(BOOT_DIR)/obj
+run-check: build plugin
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' TIMEOUT='$(TIMEOUT)' \
+	  $(TIMEOUT) $(RUN_CHECK_TIMEOUT) $(CHEZ) --program tools/run-check.ss \
+	    '$(BOOT_DIR)/core' '$(RUN_CHECK_OBJ)' build/run-check || st=$$?; \
+	echo "run-check: status $$st"; \
 	exit $$st
 
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).

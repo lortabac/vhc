@@ -4,7 +4,7 @@ vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
 vhc-run loads the objects of a program and prints some of its
 binders. They are developer tools until `vhc` (M8). Spec: §2.2,
-§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219.
+§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220.
 
 ## Commands
 
@@ -12,6 +12,7 @@ binders. They are developer tools until `vhc` (M8). Spec: §2.2,
                         [--dump-ir] [--dump-scheme] [--timings] FILE...
     vhc-backend iface FILE.vbi
     vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
+    make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -190,3 +191,56 @@ code runs) it is undefined behaviour or a Chez error while forcing.
 Any rebuild of the runtime makes every object stale: Chez refuses to
 load a .so compiled against another build of (vhc runtime). vhc-run
 says "run make build, then compile it again".
+
+## run-check
+
+`make run-check` runs the programs of `tests/run/hs` on the 11
+primitive modules of the boot store (D220; the programs are described
+in `tests/run/hs/README.md`). Not in `make ci`. It needs the boot
+export (`make boot-export`); a worktree passes the main checkout's:
+
+    make run-check BOOT_DIR=/abs/main/build/boot RUN_CHECK_OBJ=/abs/scratch/obj
+
+Steps (`tools/run-check.ss`):
+
+1. Compile the 11 from `$(BOOT_DIR)/core/ghc-internal` into
+   `$(RUN_CHECK_OBJ)/ghc-internal` (default `$(BOOT_DIR)/obj`), in one
+   `vhc-backend compile` run. Only when stale: an output is missing,
+   or the stamp `run-check.stamp` there is not the current key (repo
+   root, path, size and mtime of the `.so` files under `build/obj/vhc`
+   and `build/gen`, and of the 11 `.vcore`). So `make build` after a
+   runtime change, or another checkout, compiles them again: Chez
+   won't load objects built against another runtime build. Pass your
+   own `RUN_CHECK_OBJ` when the boot store is shared.
+2. Load each of the 11 with `vhc-run` and no NAME.
+3. For each program, at `-O0` and at `-O1 -fno-enable-rewrite-rules`:
+   export it with the plugin, compile it against the 11, run it with
+   the NAMEs of its first line and compare with its `.expected`
+   (stdout, status, empty stderr). Work files go in `build/run-check`.
+
+It prints two tables, then the summed `timing-total` phases (CPU
+ms) and the peak RSS of the vhc-backend and vhc-run runs:
+
+    module                           action    read  lower codegen   chez iface   load  status
+    GHC.Internal.Classes           compiled    2922    307     331   4129    20   3392  ok
+    ...
+    program                        level  export  compile    run  status
+    Arith                             O0     107       42    329  ok
+
+`action` is `compiled` or `reused`. A module's status is ok, compile
+(no .so or .vbi after a failed compile) or load. A program's is ok,
+names (a bad `-- vhc-run:` line), export, compile, run (wrong status
+or some stderr), diff (stdout) or skipped (the 11 did not compile).
+GHC and a program's compile get 300 s each, the 11 1200 s, a load or
+run 120 s. The
+rows are also in `build/run-check/modules.tsv` and `programs.tsv`;
+diffs and stderr come after the tables, on stderr.
+
+The tool exits 0 all ok, 1 a failed row, 2 a tool problem (no boot
+store, no GHC or plugin, `vhc-backend` status 2 on the 11, an internal
+error). Make fails on any non-zero, so read the last line,
+`run-check: status N`. `RUN_CHECK_TIMEOUT` (1800 s) caps the run.
+
+`make test` (`tests/unit/run-hs.ss`) only exports the programs: no
+boot store needed. It checks that each imports and needs no module
+outside the 11, and that its NAMEs and `.expected` agree.

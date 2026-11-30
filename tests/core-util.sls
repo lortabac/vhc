@@ -7,7 +7,7 @@
     fixture-dir golden-dir export-dir plugin-so plugin-options plugin-flag
     ;; Fixtures and their first line
     core-fixtures bad-fixture-files fixture-name? fixture-flags
-    fixture-command export-fixture! vcore-files
+    fixture-command ghc-export-command export-fixture! vcore-files
     make-result result-name result-status result-rels module-owners
     module-conflicts
     ;; Goldens
@@ -38,7 +38,11 @@
   ;; The plugin's argument list for a fixture, in Haskell syntax. The
   ;; externals are always written for the fixtures (D162).
   (define (plugin-options name)
-    (string-append "[\"" export-dir "/out/" name "\",\"externals\"]"))
+    (out-options (string-append export-dir "/out/" name)))
+
+  ;; The plugin's argument list that writes into out, with externals.
+  (define (out-options out)
+    (string-append "[\"" out "\",\"externals\"]"))
 
   ;; The -fplugin-library flag with the given option list (Haskell
   ;; syntax), quoted for sh. GHC dlopens the path, so it is absolute.
@@ -156,12 +160,21 @@
   ;; off.
   (define (fixture-command name line)
     (let-values ([(level others) (fixture-flags line)])
-      (string-append
-       (ghc-bin) " -package-env - --make -no-link -i" fixture-dir
-       " -outputdir " export-dir "/obj/" name
-       " " (plugin-flag (plugin-options name)) " " level
-       (apply string-append (map (lambda (f) (string-append " " f)) others))
-       " " fixture-dir "/" name ".hs")))
+      (ghc-export-command fixture-dir name (string-append export-dir "/out/" name)
+                          (string-append export-dir "/obj/" name)
+                          (cons level others))))
+
+  ;; The ghc command that exports src-dir/NAME.hs with the plugin into
+  ;; out (the .vcore lands in out/<unit>/NAME.vcore), GHC's own files
+  ;; in obj-dir. flags: plain flags, level first. Use relative paths,
+  ;; so none gets into the Core.
+  (define (ghc-export-command src-dir name out obj-dir flags)
+    (string-append
+     (ghc-bin) " -package-env - --make -no-link -i" src-dir
+     " -outputdir " obj-dir
+     " " (plugin-flag (out-options out))
+     (apply string-append (map (lambda (f) (string-append " " f)) flags))
+     " " src-dir "/" name ".hs"))
 
   ;; The .vcore files under dir, as paths relative to dir, sorted.
   (define (vcore-files dir)

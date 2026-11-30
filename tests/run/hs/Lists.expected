@@ -1,0 +1,15 @@
+hello = "hello"
+helloLen = 5
+firstFive = [1,2,3,4,5]
+ones3 = [1,1,1]
+total = 15
+rev = [5,4,3,2,1]
+doubled = [-2,0,2,4]
+pairs = [(1,'a'),(2,'b')]
+str2 = "lit\n\"q\""
+utf = "caf\233 \955"
+lit = [1,2,3]
+eqL = True
+cmpL = LT
+cmpS = LT
+lenStr = 4

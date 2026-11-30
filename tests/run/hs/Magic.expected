@@ -1,0 +1,9 @@
+inl = 2
+noinl = 6
+lz = 7
+one = 3
+rw = 9
+ptrEq = 1
+ptrNe = 0
+overflow = *** exception: arithmetic overflow
+underflow = *** exception: arithmetic underflow
