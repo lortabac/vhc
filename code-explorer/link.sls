@@ -1,6 +1,6 @@
-;;; The link step: the two trees, the style sheet, and the check that
-;;; every link a run wrote points at a page and an anchor it wrote
-;;; (spec §3, §4.1, §10).
+;;; The link step: the two trees, the style sheet, the script, and the
+;;; check that every link a run wrote points at a page and an anchor it
+;;; wrote (spec §3, §4.1, §10).
 ;;;
 ;;; It owns the output layout. The pages of (code-explorer page) build
 ;;; their hrefs from depth, and this library makes the paths those hrefs
@@ -8,12 +8,12 @@
 (library (code-explorer link)
   (export
     ;; The output layout
-    index-name tree-name style-name page-name depth-of
+    index-name tree-name style-name script-name page-name depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
     links-of
-    ;; The style sheet
+    ;; The style sheet and the script
     copy-assets!
     ;; The self-check
     check-links)
@@ -33,8 +33,13 @@
   ;; The tree the sidebar shows: the same tree, directories closed.
   (define tree-name "tree.html")
 
-  ;; The style sheet, in the assets/ dir.
+  ;; The style sheet and the script, in the assets/ dir (spec §3, §9).
   (define style-name "assets/style.css")
+  (define script-name "assets/script.js")
+
+  ;; The web files to copy, and the name each gets under the output root.
+  (define assets (list (pair "style.css" style-name)
+                       (pair "script.js" script-name)))
 
   ;; The dir of the web files in the repo.
   (define web-dir "code-explorer/web")
@@ -108,11 +113,18 @@
   (define (child-path prefix name)
     (if (string=? prefix "") name (string-append prefix "/" name)))
 
+  ;; A link of the sidebar loads its page in the top window: the page
+  ;; belongs in the browser's window, not inside the frame, and a plain
+  ;; link keeps history and new tabs working (spec §4.5).
+  (define top-target " target=\"_top\"")
+
   ;; Writes the entries of prefix, the given level of the tree: the
   ;; subdirectories in order, each recursed, and the files of the level.
   ;; A path of the level has no "/" left; the others group under their
-  ;; next component. open-attr is " open" or "".
-  (define (write-level! port prefix paths open-attr)
+  ;; next component. open-attr and target-attr are whole attributes, with
+  ;; their leading space, or none: " open" opens a directory, top-target
+  ;; sends a file's link to the top window.
+  (define (write-level! port prefix paths open-attr target-attr)
     (let ([start (if (string=? prefix "") 0 (+ (string-length prefix) 1))])
       (let loop ([paths paths])
         (unless (null? paths)
@@ -123,14 +135,14 @@
                 (let ([name (substring tail 0 slash)])
                   (let ([n (group-length paths start name)])
                     (put-string port "<details")
-                    (put-string port open-attr)
+                    (when open-attr (put-string port open-attr))
                     (put-string port " id=\"d:")
                     (put-string port (escape-text (child-path prefix name)))
                     (put-string port "\"><summary>")
                     (put-string port (escape-text name))
                     (put-string port "</summary>\n")
                     (write-level! port (child-path prefix name)
-                                  (list-head paths n) open-attr)
+                                  (list-head paths n) open-attr target-attr)
                     (put-string port "</details>\n")
                     (loop (list-tail paths n))))
                 (let ([page (page-name path)])
@@ -138,15 +150,17 @@
                   (put-string port (escape-text page))
                   (put-string port "\" title=\"")
                   (put-string port (escape-text path))
-                  (put-string port "\">")
+                  (put-string port "\"")
+                  (when target-attr (put-string port target-attr))
+                  (put-string port ">")
                   (put-string port (escape-text tail))
                   (put-string port "</a>\n")
                   (loop (cdr paths)))))))))
 
   ;; The tree of the paths, between the nav tags.
-  (define (write-tree! port paths open-attr)
+  (define (write-tree! port paths open-attr target-attr)
     (put-string port "<nav class=\"tree\">\n")
-    (write-level! port "" paths open-attr)
+    (write-level! port "" paths open-attr target-attr)
     (put-string port "</nav>\n"))
 
   (define (tree-hrefs paths) (map page-name paths))
@@ -159,26 +173,33 @@
       (values
        (call-with-string-output-port
         (lambda (port)
-          (put-page-head! port "VHC code explorer" style-name)
+          (put-page-head! port "VHC code explorer" style-name none)
           (put-string port "<header class=\"head\"><h1>VHC code explorer</h1></header>\n")
           (put-string port "<p>")
           (put-string port (number->string (length sorted)))
           (put-string port " files.</p>\n")
-          (write-tree! port sorted " open")
+          (write-tree! port sorted (some " open") none)
           (put-page-foot! port)))
-       (cons style-name (tree-hrefs sorted)))))
+       (append (list style-name) (tree-hrefs sorted)))))
 
-  ;; The tree page: the same tree, every directory closed. The sidebar
-  ;; (§4.1) opens the path of the page it sits next to.
+  ;; The tree page: the same tree, every directory closed, the script that
+  ;; opens the current file's path and marks its link (spec §4.1, §9), and
+  ;; links that load their page in the top window (§4.5). The script is
+  ;; the last thing in the body: nothing is drawn before the tree (spec §13).
+  ;; Second value: the hrefs it wrote, in order: the style sheet's, the
+  ;; page of each path, and the script's.
   (define (tree-page paths)
     (let ([sorted (list-sort string<? paths)])
       (values
        (call-with-string-output-port
         (lambda (port)
-          (put-page-head! port "VHC code explorer: files" style-name)
-          (write-tree! port sorted "")
+          (put-page-head! port "VHC code explorer: files" style-name none)
+          (write-tree! port sorted none (some top-target))
+          (put-string port "<script src=\"")
+          (put-string port script-name)
+          (put-string port "\"></script>\n")
           (put-page-foot! port)))
-       (cons style-name (tree-hrefs sorted)))))
+       (append (list style-name) (tree-hrefs sorted) (list script-name)))))
 
   ;; The link records of the hrefs a page of owner wrote, in order: the
   ;; pages of a file and the trees record what they wrote with it.
@@ -197,14 +218,18 @@
       (write-utf8-file! (string-append out-dir "/" tree-name) html)
       (links-of tree-name hrefs)))
 
-  ;;; The style sheet
+  ;;; The style sheet and the script
 
-  ;; Copies the style sheet into out-dir: the pages' hrefs point at it.
-  ;; The generator copies it, not make: the generator writes the pages,
-  ;; and the check then covers the style sheet too (spec §2).
+  ;; Copies the assets into out-dir: the pages' hrefs and the tree's
+  ;; script point at them. The generator copies them, not make: the
+  ;; generator writes the pages, and the check then covers them (spec §2).
   (define (copy-assets! root out-dir)
-    (write-utf8-file! (string-append out-dir "/" style-name)
-                      (read-file->string (string-append root "/" web-dir "/style.css"))))
+    (for-each
+     (lambda (asset)
+       (write-utf8-file! (string-append out-dir "/" (snd asset))
+                         (read-file->string
+                          (string-append root "/" web-dir "/" (fst asset)))))
+     assets))
 
   ;;; The self-check
   ;;; Every link a run wrote must point at a page it wrote and at an
@@ -302,19 +327,21 @@
              (if (null? dirs) none (loop (cdr parts) (cdr dirs)))]
             [else (loop (cdr parts) (cons (car parts) dirs))]))))
 
-  ;; Does the run have the page at path? The trees and the style sheet
-  ;; are not files, so they have no page record.
+  ;; Does the run have the page at path? The trees and the assets are not
+  ;; files, so they have no page record: a name each, and the copy step
+  ;; wrote them (spec §3).
   (define (target-known? pages path)
     (or (string=? path index-name)
         (string=? path tree-name)
         (string=? path style-name)
+        (string=? path script-name)
         (some? (hashtable-lookup pages path))))
 
   ;; Is fragment an anchor of the page at path?
   (define (anchor-known? pages dirs path fragment)
     (let ([page (hashtable-lookup pages path)])
       (cond
-        [(string=? path style-name) #f]
+        [(or (string=? path style-name) (string=? path script-name)) #f]
         [(string=? path index-name) (dir-anchor? dirs fragment)]
         [(string=? path tree-name) (dir-anchor? dirs fragment)]
         [page (line-anchor? page fragment)]

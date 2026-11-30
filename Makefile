@@ -279,12 +279,17 @@ EXPLORER_OUT := build/explorer
 # The file list, from git ls-files. Not under EXPLORER_OUT: the run
 # removes that dir.
 EXPLORER_FILES := build/explorer-files.txt
-# The style sheet. The generator copies it from here into assets/.
+# The style sheet, the script and the script's tests. The generator copies
+# the style sheet and the script into assets/; explorer-script-test runs the
+# tests (spec §9, §10, §12).
 EXPLORER_WEB := $(EXPLORER_DIR)/web
+# The script's tests. Named files, not a directory: node --test exits 0 when
+# a pattern matches nothing, which would be a silent pass (D16).
+EXPLORER_SCRIPT_TESTS := $(sort $(wildcard $(EXPLORER_WEB)/test/*.test.js))
 # A run over the whole repo takes under 10 seconds (spec §13, D12).
 EXPLORER_TIMEOUT ?= 60
 
-.PHONY: explorer explorer-build explorer-check explorer-test explorer-ci
+.PHONY: explorer explorer-build explorer-check explorer-test explorer-script-test explorer-ci
 
 # Builds the explorer's libraries, into build/obj with the rest: Chez writes
 # no .so next to a source. The gen-types.sh call is build's with the
@@ -309,6 +314,26 @@ explorer-check: explorer-build
 explorer-test: explorer-build
 	$(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) --program $(EXPLORER_DIR)/tests/run.ss
 
+# The script's tests (spec §12, D16): node --check on the script, node --test
+# on its logic. No packages, no browser, no build: it reads code-explorer/web
+# as it is. A missing node is an error, not a skip: CI installs it (§11).
+# At least two passing tests are wanted: node counts one entry per test file
+# even when the file holds no cases, so 1 is what an empty file gives.
+explorer-script-test:
+	@command -v node >/dev/null 2>&1 || \
+	  { echo 'error: node not found: make explorer-ci runs the script tests (spec §12, D16)' >&2; exit 1; }
+	@if [ -z '$(EXPLORER_SCRIPT_TESTS)' ]; then \
+	  echo 'error: no script tests: $(EXPLORER_WEB)/test/*.test.js' >&2; exit 1; fi
+	node --check $(EXPLORER_WEB)/script.js
+	@out=$$($(TIMEOUT) $(TEST_TIMEOUT) node --test $(EXPLORER_SCRIPT_TESTS) 2>&1); st=$$?; \
+	  printf '%s\n' "$$out"; \
+	  [ $$st -eq 0 ] || exit $$st; \
+	  passed=$$(printf '%s\n' "$$out" | sed -n 's/^# pass \([0-9][0-9]*\)$$/\1/p'); \
+	  if [ -z "$$passed" ] || [ "$$passed" -lt 2 ]; then \
+	    echo 'error: node --test reported no passing test (spec §12, D16)' >&2; \
+	    exit 1; \
+	  fi
+
 # Writes $(EXPLORER_OUT) (spec §2). The list comes from git; the old output
 # goes first, so no page of a file that is gone stays. Prints the entry page
 # and the unresolved count. $(CHEZ) sets the library paths, and the
@@ -320,7 +345,7 @@ explorer: explorer-build
 	  --program $(EXPLORER_DIR)/bin/explore.ss . $(EXPLORER_FILES) $(EXPLORER_OUT)
 
 # What CI runs for the explorer (spec §11, §12). Not in ci (D13).
-explorer-ci: explorer-check explorer-test
+explorer-ci: explorer-check explorer-test explorer-script-test
 
 # Times the checker against Chez compiling the same files (spec §2.1,
 # H5; D155). Not in ci: it is slow and its numbers need an idle

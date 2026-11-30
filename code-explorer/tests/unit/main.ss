@@ -38,11 +38,12 @@
 (define (spit path text)
   (call-with-output-file path (lambda (p) (put-string p text)) 'replace))
 
-;; A scratch repo root. A run copies the style sheet out of
-;; code-explorer/web, so every root needs one.
+;; A scratch repo root. A run copies the style sheet and the script out of
+;; code-explorer/web, so every root needs both.
 (define (make-root! root)
   (ensure-directory! (string-append root "/code-explorer/web"))
   (spit (string-append root "/code-explorer/web/style.css") "/* test */\n")
+  (spit (string-append root "/code-explorer/web/script.js") "// test\n")
   root)
 
 ;; The status of one main call, and the text it printed on stdout. Usage
@@ -110,11 +111,20 @@
 (check! "main: the lines are anchored"
         (and (contains? src-page "id=\"L1\"") (contains? src-page "id=\"L2\"")))
 
-(check! "main: the trees and the style sheet"
+(check! "main: the trees, the style sheet and the script"
         (and (file-exists? (string-append out-dir "/tree.html"))
              (contains? page "src/vhc/std.sls.html")
              (starts-with? (slurp-or-empty (string-append out-dir "/assets/style.css"))
-                           "/*")))
+                           "/*")
+             (string=? (read-file->string "code-explorer/web/script.js")
+                       (slurp-or-empty (string-append out-dir "/assets/script.js")))))
+
+;; The sidebar is one frame per page, and the tree it frames escapes that
+;; frame (spec §4.1, §4.5).
+(check! "main: the sidebar is a frame and the tree escapes it"
+        (and (contains? src-page "<iframe class=\"tree-frame\"")
+             (contains? (slurp-or-empty (string-append out-dir "/tree.html"))
+                        "target=\"_top\"")))
 
 ;;; The self-check fails the run
 

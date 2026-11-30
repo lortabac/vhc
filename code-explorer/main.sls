@@ -39,7 +39,7 @@
         (let ([page (if lines
                         (cx:make-page path cx:text (length lines))
                         (cx:make-page path cx:binary 0))])
-          (make-written (list page) (links-of name hrefs))))))
+          (make-written (list page) (links-of name (hrefs-in-order hrefs)))))))
 
   ;;; The run
 

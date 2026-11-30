@@ -1,7 +1,8 @@
 ;;; Tests for (code-explorer link): the layout, the trees and the
 ;;; self-check. The pages are strings and records here; nothing is
 ;;; written.
-(import (chezscheme) (code-explorer link) (code-explorer tests harness)
+(import (chezscheme) (code-explorer link) (code-explorer page)
+        (code-explorer tests harness)
         (vhc std) (prefix (ychr ground-types cx_page) cx:))
 
 ;; Does str have sub in it?
@@ -77,7 +78,8 @@
 
 (check-equal! "link: the tree's hrefs, the style sheet first"
               (list "assets/style.css" "src/Makefile.html"
-                    "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html")
+                    "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html"
+                    "assets/script.js")
               tree-hrefs)
 
 ;; The trees sort the paths themselves, so an unsorted list is fine: one
@@ -88,21 +90,50 @@
         (= 1 (count-of reversed-html "<details open id=\"d:vhc\">")))
 
 (check-equal! "link: an unsorted list, sorted by the page"
-              tree-hrefs reversed-hrefs)
+              entry-hrefs reversed-hrefs)
 
 (define tree-pages (map (lambda (path) (cx:make-page path cx:text 1)) paths))
 
-;; The trees record their own style sheet href, so the check covers it.
+;; The trees record their own hrefs, so the check covers the style sheet
+;; and the script too.
 (check-equal! "link: the trees' own links resolve" '()
               (check-links paths tree-pages
                            (append (links-of index-name entry-hrefs)
                                    (links-of tree-name tree-hrefs))))
 
-(check! "link: both trees have no script and no iframe"
+;; The frame names the page it shows with ?current=, and tree.html names
+;; that page with its own href: the same bytes. The two strings are written
+;; in two libraries, so this crosses them.
+(check! "link: the frame's current is the tree's own href"
+        (let-values ([(_ hrefs) (file-page "vhc/backend/lower.sls"
+                                           (some (list "x")) 3)])
+          (let ([name (page-name "vhc/backend/lower.sls")])
+            (and (string=? (hrefs-tree hrefs)
+                           (string-append "../../../tree.html?current=" name))
+                 (some? (memp (lambda (href) (string=? href name)) tree-hrefs))))))
+
+(check! "link: the entry page has no script and no frame"
         (and (not (contains? entry-html "<script"))
-             (not (contains? entry-html "<iframe"))
-             (not (contains? tree-html "<script"))
+             (not (contains? entry-html "<iframe"))))
+
+;; The tree page is the sidebar's document, never a page beside it.
+(check! "link: the tree page loads the script and has no frame"
+        (and (contains? tree-html "<script src=\"assets/script.js\"></script>\n")
              (not (contains? tree-html "<iframe"))))
+
+;; A link of the sidebar loads its page in the top window (spec §4.5),
+;; else the page lands inside the sidebar. The entry page needs no target:
+;; nothing frames it.
+(check! "link: every tree link carries target=_top"
+        (and (= (count-of tree-html "<a href=\"src/")
+                (count-of tree-html "target=\"_top\""))
+             (contains? tree-html
+                        (string-append "<a href=\"src/vhc/backend/lower.sls.html\""
+                                       " title=\"vhc/backend/lower.sls\""
+                                       " target=\"_top\">lower.sls</a>"))))
+
+(check! "link: the entry page's links carry no target"
+        (not (contains? entry-html "target=")))
 
 ;;; The self-check
 
@@ -154,6 +185,10 @@
 (check-equal! "link: the style sheet, and a name that isn't one" (list 0 1)
               (list (length (dangling-of "src/a.txt.html" (list "../assets/style.css")))
                     (length (dangling-of "src/a.txt.html" (list "../assets/nope.css")))))
+
+(check-equal! "link: the script, and a name that isn't one" (list 0 1)
+              (list (length (dangling-of "src/a.txt.html" (list "../assets/script.js")))
+                    (length (dangling-of "src/a.txt.html" (list "../assets/nope.js")))))
 
 ;; A "?" in a path stops the target, as a query would: the link dangles.
 (let ([odd-paths (list "c?d.txt")]

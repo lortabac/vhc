@@ -1,5 +1,5 @@
 ;;; Tests for (code-explorer page): the document, the lines, the
-;;; breadcrumbs and the escaping. No files: pages are strings.
+;;; breadcrumbs, the sidebar and the escaping. No files: pages are strings.
 (import (chezscheme) (code-explorer page) (code-explorer tests harness)
         (vhc std))
 
@@ -71,35 +71,44 @@
 
 ;;; The hrefs
 
-(define root-hrefs
-  (let-values ([(html hrefs) (file-page "Makefile" (some (list "all:")) 1)])
-    (list hrefs (contains? html "href=\"../index.html\""))))
+(define-values (root-page root-page-hrefs)
+  (file-page "Makefile" (some (list "all:")) 1))
 
-(check-equal! "page: a root file's hrefs" (list (list "../assets/style.css" "../index.html") #t)
-              root-hrefs)
+(check-equal! "page: a root file's hrefs"
+              (list "../assets/style.css" "../tree.html?current=src/Makefile.html"
+                    "../index.html" '())
+              (list (hrefs-style root-page-hrefs) (hrefs-tree root-page-hrefs)
+                    (hrefs-home root-page-hrefs) (hrefs-crumbs root-page-hrefs)))
+
+(check! "page: a root file links to the entry page"
+        (contains? root-page "href=\"../index.html\""))
 
 (check! "page: a root file has no crumb"
-        (contains? (let-values ([(html _) (file-page "Makefile" (some (list "all:")) 1)])
-                     html)
+        (contains? root-page
                    "<nav class=\"crumbs\"><span class=\"last\">Makefile</span></nav>"))
 
-;; The four hrefs of a file two directories down, and how often each one
-;; is an href="..." of the page: once. The home href is a prefix of the
-;; crumb hrefs, so a plain "contains" can't fail for it.
-(define nested
-  (let-values ([(html hrefs) (file-page "vhc/backend/lower.sls" (some (list "x")) 3)])
-    (list hrefs
-          (map (lambda (href) (count-of html (string-append "href=\"" href "\""))) hrefs)
-          html)))
+;; The five hrefs of a file two directories down, in the order the page
+;; writes them, and how often each one is a quoted value of the page: once.
+;; The frame's is an iframe's src, the others are hrefs. The home href is a
+;; prefix of the crumb hrefs, so a plain "contains" can't fail for it.
+(define-values (nested-html nested-hrefs)
+  (file-page "vhc/backend/lower.sls" (some (list "x")) 3))
+
+(define nested-written (hrefs-in-order nested-hrefs))
 
 (check-equal! "page: the hrefs of a nested file"
-              (list (list "../../../assets/style.css" "../../../index.html"
+              (list (list "../../../assets/style.css"
+                          "../../../tree.html?current=src/vhc/backend/lower.sls.html"
+                          "../../../index.html"
                           "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend")
-                    (list 1 1 1 1))
-              (list (car nested) (cadr nested)))
+                    (list 1 1 1 1 1))
+              (list nested-written
+                    (map (lambda (href)
+                           (count-of nested-html (string-append "\"" href "\"")))
+                         nested-written)))
 
 (check! "page: the breadcrumbs of a nested file"
-        (contains? (caddr nested)
+        (contains? nested-html
                    (string-append "<nav class=\"crumbs\">"
                                   "<a href=\"../../../index.html#d:vhc\">vhc</a>"
                                   "<span class=\"sep\">/</span>"
@@ -128,10 +137,44 @@
              (not (contains? stub-page "id=\"L"))
              (not (contains? stub-page "<span class=\"src\""))))
 
-;;; No page carries a script or a frame yet (spec §9, §4.1).
+;;; The sidebar (spec §4.1)
 
-(check! "page: no script, no iframe"
+;; One frame per page, and the way up to the shared tree.html is the
+;; page's own depth.
+(check! "page: one frame, at the page's own depth"
+        (and (= 1 (count-of code-page "<iframe"))
+             (= 1 (count-of root-page "<iframe"))
+             (contains? code-page
+                        (string-append "<iframe class=\"tree-frame\" title=\"File tree\""
+                                       " src=\"../../tree.html?current=src/vhc/std.sls.html\">"
+                                       "</iframe>"))
+             (contains? root-page
+                        (string-append "<iframe class=\"tree-frame\" title=\"File tree\""
+                                       " src=\"../tree.html?current=src/Makefile.html\">"
+                                       "</iframe>"))))
+
+;; The frame's href carries the path, so it goes through the escaper.
+(check! "page: the frame's href is escaped"
+        (contains? amp-page
+                   (string-append "<iframe class=\"tree-frame\" title=\"File tree\""
+                                  " src=\"../../tree.html?current=src/a&amp;b/c d.txt.html\">"
+                                  "</iframe>")))
+
+;; The tree is one shared file in the frame, never a copy in the page
+;; (spec §4.1, D20).
+(check! "page: no tree of its own"
+        (and (not (contains? code-page "<nav class=\"tree\""))
+             (not (contains? code-page "id=\"d:"))
+             (not (contains? stub-page "<nav class=\"tree\""))))
+
+(check-equal! "page: the body says it has a frame" 1
+              (count-of code-page "<body class=\"file-page\">"))
+
+(check! "page: a stub page carries the frame"
+        (contains? stub-page "<iframe class=\"tree-frame\""))
+
+;; No page runs a script: tree.html is the only document that does
+;; (spec §9).
+(check! "page: no script"
         (and (not (contains? code-page "<script"))
-             (not (contains? code-page "<iframe"))
-             (not (contains? stub-page "<script"))
-             (not (contains? stub-page "<iframe"))))
+             (not (contains? stub-page "<script"))))

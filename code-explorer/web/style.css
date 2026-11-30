@@ -131,6 +131,36 @@ details:target > summary {
   padding-left: 1em;
 }
 
+/* The sidebar (spec §4.1): one shared tree.html in a frame beside the
+   page. Only a file's page shifts its content; the two trees have no
+   frame of their own. */
+:root {
+  --sidebar: 20em;
+}
+
+body.file-page {
+  padding-left: var(--sidebar);
+}
+
+.tree-frame {
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar);
+  border: 0;
+  border-right: 1px solid var(--rule);
+  background: var(--bg);
+}
+
+/* The current file's link: with scripts on, the tree marks it with this
+   class (spec §4.1). With scripts off no link has it. */
+.tree a.current {
+  font-weight: 600;
+  color: var(--fg);
+}
+
 /* The page of a file that isn't shown (spec §3). */
 .stub {
   padding: 0.75em;

@@ -7,6 +7,8 @@
     escape-text
     ;; A page's head and foot
     put-page-head! put-page-foot!
+    ;; The hrefs a page wrote
+    hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-in-order
     ;; The page of one file
     file-page)
   (import (chezscheme) (vhc std))
@@ -46,9 +48,12 @@
 
   ;;; The frame of a page
 
-  ;; The head of a page and its opening body tag. title and style-href
-  ;; go through the escaper, like every other value a page writes.
-  (define (put-page-head! port title style-href)
+  ;; The head of a page and its opening body tag. title and style-href go
+  ;; through the escaper, like every other value a page writes. body-class
+  ;; is the body's class, none for no class: a file's page carries
+  ;; "file-page", which the style sheet uses to leave room for the sidebar
+  ;; (§4.1).
+  (define (put-page-head! port title style-href body-class)
     (put-string port "<!DOCTYPE html>\n")
     (put-string port "<html lang=\"en\">\n<head>\n")
     (put-string port "<meta charset=\"utf-8\">\n")
@@ -58,13 +63,40 @@
     (put-escaped! port title)
     (put-string port "</title>\n<link rel=\"stylesheet\" href=\"")
     (put-escaped! port style-href)
-    (put-string port "\">\n</head>\n<body>\n"))
+    (put-string port "\">\n</head>\n<body")
+    (when body-class
+      (put-string port " class=\"")
+      (put-escaped! port body-class)
+      (put-string port "\""))
+    (put-string port ">\n"))
+
+  ;; The sidebar (§4.1): one frame, the shared tree.html that
+  ;; (code-explorer link) writes at the output root, opened at this page.
+  ;; The tree inside is plain markup, so it works with scripts off; the
+  ;; script only opens the file's directories and marks its link (§9).
+  (define (put-frame! port tree-href)
+    (put-string port "<iframe class=\"tree-frame\" title=\"File tree\" src=\"")
+    (put-escaped! port tree-href)
+    (put-string port "\"></iframe>\n"))
 
   ;; The end of every page.
   (define (put-page-foot! port)
     (put-string port "</body>\n</html>\n"))
 
   ;;; The page of one file
+
+  ;; The hrefs one page writes (spec §4.1): the style sheet, the
+  ;; sidebar's tree opened at this page, the entry page, and one per
+  ;; ancestor directory, pointing at that directory's node in the tree.
+  (define-record-type hrefs
+    (fields style tree home crumbs)
+    (sealed #t))
+
+  ;; The hrefs of a page, in the order the page writes them: what the link
+  ;; step turns into the records the self-check reads.
+  (define (hrefs-in-order hrefs)
+    (append (list (hrefs-style hrefs) (hrefs-tree hrefs) (hrefs-home hrefs))
+            (hrefs-crumbs hrefs)))
 
   ;; depth copies of "../": the way up from a page to the output root.
   (define (up-prefix depth)
@@ -75,24 +107,26 @@
            (put-string port "../")
            (loop (- n 1)))))))
 
-  ;; The hrefs file-page writes, in the order it writes them: the style
-  ;; sheet, the entry page, then one per ancestor directory, pointing at
-  ;; that directory's node in the tree (spec §4.1).
+  ;; The hrefs file-page writes, in the order it writes them.
   (define (page-hrefs path depth)
     (let ([up (up-prefix depth)]
           [len (string-length path)])
-      (let loop ([i 0] [start 0] [dir ""] [hrefs '()])
+      (let loop ([i 0] [start 0] [dir ""] [crumbs '()])
         (cond
           [(= i len)
-           (append (list (string-append up "assets/style.css")
-                         (string-append up "index.html"))
-                   (reverse hrefs))]
+           (make-hrefs (string-append up "assets/style.css")
+                       ;; The tree opens at this page. The page name goes
+                       ;; in raw, so a path with a "+" or an "&" would lose
+                       ;; the marking; no tracked path has one.
+                       (string-append up "tree.html?current=src/" path ".html")
+                       (string-append up "index.html")
+                       (reverse crumbs))]
           [(char=? (string-ref path i) #\/)
            (let ([name (substring path start i)])
              (let ([next (if (string=? dir "") name (string-append dir "/" name))])
                (loop (+ i 1) (+ i 1) next
-                     (cons (string-append up "index.html#d:" next) hrefs))))]
-          [else (loop (+ i 1) start dir hrefs)]))))
+                     (cons (string-append up "index.html#d:" next) crumbs))))]
+          [else (loop (+ i 1) start dir crumbs)]))))
 
   ;; The header: the link to the entry page, then the path as
   ;; breadcrumbs. A root file has no crumb but its own name (spec §4.1).
@@ -101,7 +135,7 @@
     (put-escaped! port home-href)
     (put-string port "\">VHC code explorer</a> <nav class=\"crumbs\">")
     (let ([len (string-length path)])
-      (let loop ([i 0] [start 0] [hrefs crumb-hrefs])
+      (let loop ([i 0] [start 0] [crumbs crumb-hrefs])
         (cond
           [(= i len)
            (put-string port "<span class=\"last\">")
@@ -109,12 +143,12 @@
            (put-string port "</span>")]
           [(char=? (string-ref path i) #\/)
            (put-string port "<a href=\"")
-           (put-escaped! port (car hrefs))
+           (put-escaped! port (car crumbs))
            (put-string port "\">")
            (put-escaped! port (substring path start i))
            (put-string port "</a><span class=\"sep\">/</span>")
-           (loop (+ i 1) (+ i 1) (cdr hrefs))]
-          [else (loop (+ i 1) start hrefs)])))
+           (loop (+ i 1) (+ i 1) (cdr crumbs))]
+          [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
   ;; One row of code: the number, as a link to the row, then the line.
@@ -147,19 +181,18 @@
     (put-string port "</p>\n<p class=\"why\">")
     (put-string port "Not shown: not UTF-8 (a binary file, spec §3, D21).</p>\n</main>\n"))
 
-  ;; The page of one file, and the hrefs it wrote in the order it wrote
-  ;; them. lines is none for a stub. depth is the number of directories
-  ;; between the page and the output root: 1 for a file at the repo root.
+  ;; The page of one file, and the hrefs it wrote. lines is none for a
+  ;; stub. depth is the number of directories between the page and the
+  ;; output root: 1 for a file at the repo root.
   (define (file-page path lines depth)
-    (let* ([hrefs (page-hrefs path depth)]
-           [style-href (car hrefs)]
-           [home-href (cadr hrefs)]
-           [crumb-hrefs (cddr hrefs)])
+    (let ([hrefs (page-hrefs path depth)])
       (values
        (call-with-string-output-port
         (lambda (port)
-          (put-page-head! port (string-append path " - VHC code explorer") style-href)
-          (put-header! port path home-href crumb-hrefs)
+          (put-page-head! port (string-append path " - VHC code explorer")
+                          (hrefs-style hrefs) (some "file-page"))
+          (put-frame! port (hrefs-tree hrefs))
+          (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs))
           (if lines
               (put-code! port lines)
               (put-stub! port path))
