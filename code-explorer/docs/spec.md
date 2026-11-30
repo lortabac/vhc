@@ -1,6 +1,6 @@
 # VHC code explorer: specification
 
-Status: draft, not approved yet.
+Status: approved (2026-11-30).
 Last change: 2026-11-30 (D1 to D26).
 
 A tool for VHC developers. It turns the repo into a set of static web
