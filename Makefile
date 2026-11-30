@@ -270,15 +270,16 @@ EXPLORER_SLS := $(sort $(wildcard $(EXPLORER_DIR)/*.sls) \
 # The files the checker gets. Files, never a dir: it takes every .sls under
 # a dir it is given, fixtures included.
 EXPLORER_TYPED := $(EXPLORER_SLS)
-# Its own .chr group. Empty for now: gen-types.sh skips a dir with no .chr
-# file. Not in CHR_GROUPS, so VHC's build never generates it.
+# Its own .chr group: the page schema, cx_page (spec §10). Not in
+# CHR_GROUPS, so VHC's build never generates it and a broken cx_*.chr cannot
+# break make ci; the gen-types.sh call below passes it (D27).
 EXPLORER_CHR := $(EXPLORER_DIR)/chr
 # The pages: index.html, tree.html, src/, assets/.
 EXPLORER_OUT := build/explorer
 # The file list, from git ls-files. Not under EXPLORER_OUT: the run
 # removes that dir.
 EXPLORER_FILES := build/explorer-files.txt
-# The style sheet and the script.
+# The style sheet. The generator copies it from here into assets/.
 EXPLORER_WEB := $(EXPLORER_DIR)/web
 # A run over the whole repo takes under 10 seconds (spec §13, D12).
 EXPLORER_TIMEOUT ?= 60

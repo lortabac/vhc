@@ -1,79 +1,68 @@
 ;;; The code explorer's generator: writes build/explorer/ (spec §2).
-;;; Only the entry page for now.
+;;;
+;;; One pass per file: read it, write its page and note what the page
+;;; says (spec §10's three steps, minus the index: X0 has none). Then the
+;;; link step, which writes the entry page, the tree and the style sheet.
+;;; At the end the run checks its own output and stops on a link that
+;;; points nowhere.
 (library (code-explorer main)
   (export main)
   (import (chezscheme)
-          (vhc std)
-          (vhc match))
+          (vhc std) (vhc match)
+          (code-explorer text) (code-explorer page) (code-explorer link)
+          (prefix (ychr ground-types cx_page) cx:))
+
+  ;;; What the run has written so far: the pages and the links, which the
+  ;;; link step and the self-check work from (spec §10).
+
+  (define-record-type written
+    (fields pages links)
+    (sealed #t))
 
   ;;; The file list
-  ;;; The Makefile writes it with git ls-files: one path per line.
 
-  ;; The lines of str, without the newlines. An empty line is not a path.
-  (define (split-lines str)
-    (let loop ([start 0] [end 0] [lines '()])
-      (cond
-        [(= end (string-length str))
-         (reverse (if (> end start) (cons (substring str start end) lines) lines))]
-        [(char=? (string-ref str end) #\newline)
-         (loop (+ end 1)
-               (+ end 1)
-               (if (> end start) (cons (substring str start end) lines) lines))]
-        [else (loop start (+ end 1) lines)])))
+  ;; The paths of the list file, in order, blank lines dropped. Raises
+  ;; on a missing list file or one that isn't UTF-8.
+  (define (read-paths list-file)
+    (filter (lambda (line) (> (string-length line) 0))
+            (split-lines (read-file->string list-file))))
 
-  ;; The paths of the list file, in order. Raises on a missing file or
-  ;; one that is not UTF-8.
-  (define (read-path-list path)
-    (split-lines (read-file->string path)))
+  ;;; One page
 
-  ;;; HTML
-
-  ;; str with the characters that would end an element escaped. Every
-  ;; path in the page goes through it.
-  (define (escape-text str)
-    (call-with-string-output-port
-     (lambda (port)
-       (string-for-each
-        (lambda (ch)
-          (case ch
-            [(#\&) (put-string port "&amp;")]
-            [(#\<) (put-string port "&lt;")]
-            [else (write-char ch port)]))
-        str))))
-
-  ;; The entry page: the count and the paths, one per line.
-  (define (entry-page paths)
-    (call-with-string-output-port
-     (lambda (port)
-       (put-string port "<!DOCTYPE html>\n")
-       (put-string port "<html lang=\"en\">\n<head>\n")
-       (put-string port "<meta charset=\"utf-8\">\n")
-       (put-string port "<title>VHC code explorer</title>\n")
-       (put-string port "</head>\n<body>\n")
-       (put-string port "<h1>VHC code explorer</h1>\n")
-       (put-string port (format "<p>~a files.</p>\n" (length paths)))
-       (put-string port "<pre>\n")
-       (for-each
-        (lambda (path)
-          (put-string port (escape-text path))
-          (newline port))
-        paths)
-       (put-string port "</pre>\n</body>\n</html>\n"))))
-
-  ;; The path of the entry page in out-dir.
-  (define (entry-path out-dir)
-    (string-append out-dir "/index.html"))
-
-  ;; Writes the entry page of the paths into out-dir. One binary write:
-  ;; a transcoded port would encode the page byte by byte (spec §13).
-  (define (write-entry-page! out-dir paths)
-    (ensure-directory! out-dir)
-    (call-with-binary-output-file
-     (entry-path out-dir)
-     (lambda (port)
-       (put-bytevector port (string->utf8 (entry-page paths))))))
+  ;; Writes the page of path into out-dir: one read of the file, one
+  ;; write of the page. Gives the record of what it wrote.
+  (define (write-page! root out-dir path)
+    (let* ([lines (file->lines (string-append root "/" path))]
+           [name (page-name path)])
+      (let-values ([(html hrefs) (file-page path lines (depth-of path))])
+        (write-utf8-file! (string-append out-dir "/" name) html)
+        (let ([page (if lines
+                        (cx:make-page path cx:text (length lines))
+                        (cx:make-page path cx:binary 0))])
+          (make-written (list page) (links-of name hrefs))))))
 
   ;;; The run
+
+  ;; Writes every page, the entry page, the tree and the style sheet
+  ;; into out-dir. Gives the links that don't resolve: none is the good
+  ;; case (spec §10).
+  (define (run root list-file out-dir)
+    (let* ([paths (read-paths list-file)])
+      (copy-assets! root out-dir)
+      (let* ([written
+              (fold-left
+               (lambda (acc path)
+                 (let ([w (write-page! root out-dir path)])
+                   (make-written (append (written-pages w) (written-pages acc))
+                                 (append (written-links w) (written-links acc)))))
+               (make-written '() '())
+               paths)]
+             [trees (append (write-entry-page! out-dir paths)
+                            (write-tree-page! out-dir paths))])
+        (check-links paths (written-pages written)
+                     (append trees (written-links written))))))
+
+  ;;; The report
 
   ;; Reports c on stderr, as one line.
   (define (say-error! c)
@@ -85,32 +74,39 @@
   (define (usage)
     (put-string (current-error-port) "usage: explore.ss ROOT LIST OUT\n"))
 
-  ;; Writes the pages of the list file's paths into out-dir, and returns
-  ;; the entry page's path. none when the run failed: a list file that is
-  ;; missing or not UTF-8, a page that can't be written.
-  (define (write-pages! list-file out-dir)
-    (guard (c [else (say-error! c) none])
-      (let ([paths (read-path-list list-file)])
-        (write-entry-page! out-dir paths)
-        (some (entry-path out-dir)))))
+  ;; Prints the links that don't resolve on stderr, one per line: a bug
+  ;; in the generator, so the run fails.
+  (define (report-dangling! dangling)
+    (for-each
+     (lambda (link)
+       (put-string (current-error-port) "explorer: dangling link: ")
+       (put-string (current-error-port) (cx:link-page link))
+       (put-string (current-error-port) ": ")
+       (put-string (current-error-port) (cx:link-href link))
+       (newline (current-error-port)))
+     dangling))
 
   ;; main : (list string) → number. args: the repo root, the file list
-  ;; and the output dir. The root is not used: the entry page lists the
-  ;; paths as given. Writes the pages and prints the entry page and the
-  ;; unresolved count. Returns the exit status: 0 pages written, 1 the
-  ;; run failed, 2 bad usage.
+  ;; and the output dir. Writes the pages and prints the entry page and
+  ;; the unresolved count. Returns the exit status: 0 the pages were
+  ;; written, 1 the run failed, 2 bad usage.
   (define (main args)
     (match args
-      [(cons _ (cons list-file (cons out-dir ())))
-       (let ([entry (write-pages! list-file out-dir)])
-         (if entry
-             (begin
-               (printf "explorer: ~a\n" entry)
-               ;; A placeholder: the link step counts the unresolved
-               ;; names (X1).
-               (printf "explorer: 0 unresolved names\n")
-               0)
-             1))]
+      [(cons root (cons list-file (cons out-dir ())))
+       (let ([dangling (guard (c [else (say-error! c) none])
+                         (some (run root list-file out-dir)))])
+         (cond
+           [(not dangling) 1]
+           [(null? dangling)
+            (printf "explorer: ~a\n" (string-append out-dir "/" index-name))
+            ;; A literal: the count of unresolved names (§4.7) needs the
+            ;; name index, which the explorer doesn't build yet. The
+            ;; self-check above is about the run's own links, not names.
+            (printf "explorer: 0 unresolved names\n")
+            0]
+           [else
+            (report-dangling! dangling)
+            1]))]
       [else
        (usage)
        2])))

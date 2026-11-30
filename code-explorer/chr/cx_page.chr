@@ -1,0 +1,23 @@
+% The pages the code explorer writes (spec §3, §10). One page per file,
+% and one record per page for the self-check (spec §10, last
+% paragraph): after a run the generator proves that every link it
+% wrote points at a page and an anchor it wrote.
+:- module(cx_page, [type(page_kind/0), type(page/0), type(link/0)]).
+:- use_module(scheme).
+
+% What a file's page shows: its text with line numbers, or a stub for a
+% file that is not UTF-8 (spec §3, D21).
+:- chr_type page_kind ---> text ; binary.
+
+% One page of one file, as the run wrote it (spec §3).
+% path is the file's path in the repo, e.g. vhc/std.sls: the page's own
+% path is src/<path>.html. lines is how many line anchors the page
+% defines, L1 to L<lines>: 0 when it has none, either because the file
+% is empty or because it is a stub. kind keeps those two apart.
+:- chr_type page ---> page(path :: string, kind :: page_kind,
+                           lines :: number).
+
+% One href a page wrote, as written, and the page that wrote it: what
+% the self-check resolves (spec §10). A line's link to its own anchor is
+% not a link record: the page's lines field already covers it.
+:- chr_type link ---> link(page :: string, href :: string).

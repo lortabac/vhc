@@ -1,0 +1,145 @@
+/* The code explorer's only style sheet. Light or dark follows the OS
+   setting (spec §4.1). */
+
+/* The colours (spec §4.1: no switch, so the dark ones only arrive
+   through the media query). */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1c1c1c;
+  --muted: #6b7280;
+  --rule: #d9d9d9;
+  --mark: #fdf3b5;
+  --link: #0b57d0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d;
+    --fg: #e4e4e4;
+    --muted: #9aa0a6;
+    --rule: #34383f;
+    --mark: #3d3714;
+    --link: #8ab4f8;
+  }
+}
+
+/* The page and links (spec §4.1: system fonts). */
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* The header: the entry link and the breadcrumbs, stuck to the top
+   (spec §4.1). */
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 0.75em;
+  padding: 0.4em 0.75em;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 1.05em;
+}
+
+.head .home {
+  font-weight: 600;
+}
+
+.crumbs {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.crumbs .sep {
+  padding: 0 0.25em;
+  color: var(--muted);
+}
+
+.crumbs .last {
+  color: var(--muted);
+}
+
+/* The code: one row per line, the number stuck to the left (spec §4.2). */
+.code {
+  overflow-x: auto;
+  padding-bottom: 1em;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.line {
+  display: flex;
+}
+
+.line:target {
+  background: var(--mark);
+}
+
+.ln {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  min-width: 3.5em;
+  padding-right: 0.75em;
+  text-align: right;
+  color: var(--muted);
+  background: var(--bg);
+  /* A copy of the code takes no line numbers (spec §3). */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.src {
+  flex: 0 0 auto;
+  white-space: pre;
+}
+
+/* The file tree (spec §4.1, D20): a directory opens and closes, and a
+   link to one marks that node. */
+.tree {
+  padding: 0.4em 0.75em;
+}
+
+.tree summary {
+  cursor: pointer;
+}
+
+details:target > summary {
+  background: var(--mark);
+}
+
+.tree a {
+  display: block;
+  padding-left: 1em;
+}
+
+/* The page of a file that isn't shown (spec §3). */
+.stub {
+  padding: 0.75em;
+}
+
+.stub .name {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.stub .why {
+  color: var(--muted);
+}

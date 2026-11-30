@@ -1,7 +1,8 @@
-;;; Tests for (code-explorer main): the arguments, the file list and the
-;;; entry page. Writes under build/explorer-test/ only.
+;;; Tests for (code-explorer main): the arguments, the file list, the
+;;; pages of a run and its self-check. Writes under build/explorer-test/
+;;; only.
 (import (chezscheme) (code-explorer main) (code-explorer tests harness)
-        (vhc std))
+        (code-explorer text) (vhc std))
 
 (define out-dir "build/explorer-test")
 (define list-file "build/explorer-test/files.txt")
@@ -20,9 +21,29 @@
 (define (slurp-or-empty path)
   (if (file-exists? path) (read-file->string path) ""))
 
+;; Deletes path, and everything under it when it is a dir. Only the
+;; tests' own dir goes: no test file that loads before this one writes
+;; under build/explorer-test (run.ss loads them in name order, so
+;; text.ss's utf8/ is written after).
+(define (delete-tree! path)
+  (cond
+    [(not (file-exists? path)) (void)]
+    [(file-directory? path)
+     (for-each (lambda (child) (delete-tree! (string-append path "/" child)))
+               (directory-list path))
+     (delete-directory path)]
+    [else (delete-file path)]))
+
 ;; Writes text to path, replacing it.
 (define (spit path text)
   (call-with-output-file path (lambda (p) (put-string p text)) 'replace))
+
+;; A scratch repo root. A run copies the style sheet out of
+;; code-explorer/web, so every root needs one.
+(define (make-root! root)
+  (ensure-directory! (string-append root "/code-explorer/web"))
+  (spit (string-append root "/code-explorer/web/style.css") "/* test */\n")
+  root)
 
 ;; The status of one main call, and the text it printed on stdout. Usage
 ;; and errors go to stderr and stay in the log.
@@ -31,6 +52,14 @@
     (let ([printed (with-output-to-string
                      (lambda () (set-box! status (main args))))])
       (values (unbox status) printed))))
+
+;; The status of one main call and the text it printed on stderr.
+(define (run-main-errors args)
+  (let-values ([(err-port err-text) (open-string-output-port)])
+    (let ([status (box 0)])
+      (parameterize ([current-error-port err-port])
+        (set-box! status (main args)))
+      (values (unbox status) (err-text)))))
 
 ;;; The arguments
 
@@ -42,17 +71,13 @@
 (let-values ([(status printed) (run-main (list "a" "b"))])
   (check-equal! "main: two arguments" 2 status))
 
-;;; The file list
-
-(ensure-directory! out-dir)
-(spit list-file "Makefile\n\nvhc/std.sls\n")
-
 ;;; The run
 
-;; No page of an earlier run: the checks below read only what this run
-;; writes.
-(when (file-exists? page-path)
-  (delete-file page-path))
+;; The whole output dir goes first: the checks below must not read a
+;; page, a tree or a style sheet that an earlier run left there.
+(delete-tree! out-dir)
+(ensure-directory! out-dir)
+(spit list-file "Makefile\n\nvhc/std.sls\n")
 
 (define-values (status printed) (run-main (list "." list-file out-dir)))
 (define page (slurp-or-empty page-path))
@@ -72,3 +97,55 @@
 (let-values ([(status printed)
               (run-main (list "." "build/explorer-test/no-list.txt" out-dir))])
   (check-equal! "main: a missing list file" 1 status))
+
+;;; What that run wrote
+
+(define src-page (slurp-or-empty (string-append out-dir "/src/vhc/std.sls.html")))
+
+(check-equal! "main: one page per path" (list #t #t #t)
+              (list (file-exists? (string-append out-dir "/src/Makefile.html"))
+                    (> (string-length src-page) 0)
+                    (file-exists? (string-append out-dir "/src/vhc/std.sls.html"))))
+
+(check! "main: the lines are anchored"
+        (and (contains? src-page "id=\"L1\"") (contains? src-page "id=\"L2\"")))
+
+(check! "main: the trees and the style sheet"
+        (and (file-exists? (string-append out-dir "/tree.html"))
+             (contains? page "src/vhc/std.sls.html")
+             (starts-with? (slurp-or-empty (string-append out-dir "/assets/style.css"))
+                           "/*")))
+
+;;; The self-check fails the run
+
+;; A path with a "#" in it: the tree's href is written as it is, so it
+;; splits at the "#" and points at no page.
+(define odd-root (make-root! (string-append out-dir "/odd-root")))
+(define odd-list (string-append out-dir "/odd-files.txt"))
+
+(spit (string-append odd-root "/a#b.txt") "one\n")
+(spit odd-list "a#b.txt\n")
+
+(let-values ([(status err)
+              (run-main-errors (list odd-root odd-list (string-append out-dir "/odd-out")))])
+  (check-equal! "main: a dangling link fails the run" (list 1 #t #t)
+                (list status
+                      (contains? err "dangling link")
+                      (contains? err "src/a#b.txt.html"))))
+
+;;; A file that isn't UTF-8
+
+(define bin-root (make-root! (string-append out-dir "/bin-root")))
+(define bin-out (string-append out-dir "/bin-out"))
+(define bin-list (string-append out-dir "/bin-files.txt"))
+
+(call-with-binary-output-file
+ (string-append bin-root "/bin.bin")
+ (lambda (p) (put-bytevector p #vu8(255 254 0))))
+(spit bin-list "bin.bin\n")
+
+(let-values ([(status printed) (run-main (list bin-root bin-list bin-out))])
+  (let ([stub (slurp-or-empty (string-append bin-out "/src/bin.bin.html"))])
+    (check-equal! "main: a file that isn't UTF-8 is a stub" (list 0 #t #f)
+                  (list status (contains? stub "not UTF-8")
+                        (contains? stub "id=\"L")))))
