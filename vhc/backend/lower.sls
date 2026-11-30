@@ -10,6 +10,7 @@
           (only (vhc backend rep) box-con? rep=? flat-reps rep-width leaf-slot sum-layout
                 peel value-bndr? bndr-rep)
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?)
+          (only (vhc backend imports) prim-module?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:)
@@ -2736,7 +2737,7 @@
           ;; lookup-con first: how-of raises on a worker name.
           [(lookup-con env name)
            => (lambda (cr) (if (erased-con? cr) (ucm-strip env (car args)) e))]
-          [(prim-module? name) e]
+          [(prim-name? name) e]
           [(unary-op? env (alias-target env name)) (ucm-strip env (car args))]
           [else e]))))
 
@@ -2748,7 +2749,7 @@
       [(unit-worker? env name) (some ir:void)]
       [(no-atom-name? env name) none]
       ;; The Prim ids that are atoms (Note [Magic ids]).
-      [(prim-module? name)
+      [(prim-name? name)
        (match name
          [(core:e _ _ occ)
           (some (if (string=? occ "nullAddr#") (ir:make-lit core:nulladdr) ir:void))]
@@ -2770,10 +2771,11 @@
               [(lower:usum _) #f]))]
       [else #f]))
 
-  ;; Is name in ghc-internal's GHC.Internal.Prim?
-  (define (prim-module? name)
+  ;; Is name in ghc-internal's GHC.Internal.Prim (prim-module? in (vhc
+  ;; backend imports))?
+  (define (prim-name? name)
     (match name
-      [(core:e u m _) (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim"))]
+      [(core:e u m _) (prim-module? u m)]
       [(core:l _ _) #f]))
 
   ;; The atom of the literal l. It must agree with atom-lit? in (vhc

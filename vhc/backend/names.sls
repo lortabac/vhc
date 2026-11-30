@@ -14,7 +14,9 @@
     ;; Layout
     unit-dir iface-path object-path
     ;; Table keys
-    module-key)
+    module-key
+    ;; GHC's root main
+    root-main?)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -449,6 +451,14 @@
   ;; unit.
   (define (module-key unit mname)
     (string-append unit "\x0;" mname))
+
+  ;; Is name GHC's root main of unit, :Main.main (D195)? It is no
+  ;; binder of the iface, and the lint lets any module define it.
+  (define (root-main? unit name)
+    (match name
+      [(core:e u m occ)
+       (and (string=? u unit) (string=? m ":Main") (string=? occ "main"))]
+      [(core:l _ _) #f]))
 
   ;; The directory of unit's compiled modules: <out>/<unit>.
   (define (unit-dir out unit)

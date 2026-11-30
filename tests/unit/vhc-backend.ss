@@ -51,12 +51,6 @@
                       (substring args 7 (string-length args)))
        args)))
 
-;; The vcore at path, which must read.
-(define (read-ok path)
-  (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'read-ok "does not read" path))
-    v))
-
 ;; Each line of text, read with Chez's read.
 (define (read-lines text)
   (map (lambda (line) (read (open-string-input-port line))) (split-lines text)))
@@ -94,7 +88,7 @@
           golden-files
           (list funs "tests/lower/tail.vcore" datalib data)))
 
-(write-stub-ifaces! stubs (map read-ok stub-files))
+(write-stub-ifaces! stubs (map read-vcore stub-files))
 
 ;;; compile: each pass fixture with externals
 
@@ -399,7 +393,7 @@
                      (stat-var "p2") ")")))))
 
 ;; Stat has con tops: compile writes its .so and .vbi.
-(write-stub-ifaces! stubs (map read-ok (cons stat-path stub-files)))
+(write-stub-ifaces! stubs (map read-vcore (cons stat-path stub-files)))
 (let-values ([(status o e)
               (vhc-backend (string-append "compile --out " out " " stat-path))])
   (check-equal! "Stat: status" 0 status)
@@ -449,8 +443,6 @@
 
 ;;; compile: the golden Core (real exporter output), in one run
 
-(define (golden-file m) (string-append "tests/core/golden/main/" m ".vcore"))
-
 ;; The diags of FFI and FFIUse: foreign calls M2 does not lower.
 (define ffi-diag
   (string-append (golden-file "FFI")
@@ -476,7 +468,7 @@
                   (write-iface! (iface-path dir (iface:iface-unit x)
                                             (iface:iface-module x))
                                 x)))
-              (stub-ifaces (map read-ok (cons stat-path stub-files))))
+              (stub-ifaces (map read-vcore (cons stat-path stub-files))))
     dir))
 
 ;; compile with --iface-dir stubs-nomain, --out work/out, then files.
@@ -648,7 +640,7 @@
 (define xcall "tests/codegen/xcall.vcore")
 (define xcalllib "tests/codegen/xcalllib.vcore")
 (define stubs-x (string-append (current-directory) "/" work "/stubs-x"))
-(write-stub-ifaces! stubs-x (map read-ok (list xcall xcalllib)))
+(write-stub-ifaces! stubs-x (map read-vcore (list xcall xcalllib)))
 (let-values ([(s1 o1 e1)
               (vhc-backend (compile-args "--out" (string-append work "/any1") data
                                          datalib))]
@@ -1159,7 +1151,7 @@
 (define (stub-dir! name paths)
   (let ([dir (string-append work "/" name)])
     (mkdir dir)
-    (write-stub-ifaces! dir (map read-ok paths))))
+    (write-stub-ifaces! dir (map read-vcore paths))))
 
 ;; A dir with a junk main/Other.vbi: a bad file where funs looks.
 (define (junk-dir! name)

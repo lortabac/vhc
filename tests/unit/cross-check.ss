@@ -5,7 +5,6 @@
 ;;; runs the mismatch and stale-interface cases through the CLI.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc std) (vhc match)
-        (only (vhc core read) read-core-file)
         (vhc backend cross-check)
         (only (vhc backend imports) ifaces->imports tycons->imports)
         (only (vhc backend ir-iface) ir->iface)
@@ -13,13 +12,6 @@
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
         (prefix (ychr ground-types iface) iface:))
-
-(define (read-vcore path)
-  (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'read-vcore "does not read" path))
-    v))
-
-(define (golden m) (string-append "tests/core/golden/main/" m ".vcore"))
 
 ;; Imports with only the built-in Prim, for make-type-env.
 (define no-imports (tycons->imports '()))
@@ -236,9 +228,9 @@
 
 ;; The problems of golden module m against golden lib's real iface.
 (define (golden-problems m lib-m)
-  (let ([v (read-vcore (golden m))])
+  (let ([v (read-vcore (golden-file m))])
     (cross-check v (ifaces->imports
-                    v "d" (stubs-but v lib-m (real-iface (read-vcore (golden lib-m))))))))
+                    v "d" (stubs-but v lib-m (real-iface (read-vcore (golden-file lib-m))))))))
 
 (check-equal! "golden Ext against Ext.Lib" '() (golden-problems "Ext" "Ext.Lib"))
 (check-equal! "golden ImpSpec against ImpSpec.Lib" '()
@@ -260,7 +252,7 @@
          [else (loop (cdr bs))])])))
 
 ;; Reps.nested takes one tuple of 3 leaves: fun 3.
-(let* ([reps (read-vcore (golden "Reps"))]
+(let* ([reps (read-vcore (golden-file "Reps"))]
        [env (make-type-env reps no-imports)]
        [ty (top-type reps "nested")])
   (check-equal! "arity: a tuple param, fun 3" #f (arity-mismatch? env ty 3))
@@ -269,7 +261,7 @@
 
 ;; Main.main :: IO (): IO is a newtype of a function, so any arity is
 ;; not known to be wrong.
-(let* ([m (read-vcore (golden "Main"))]
+(let* ([m (read-vcore (golden-file "Main"))]
        [env (make-type-env m no-imports)]
        [ty (top-type m "main")])
   (check-equal! "arity: IO (), fun 1" #f (arity-mismatch? env ty 1))

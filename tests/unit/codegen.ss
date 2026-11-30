@@ -1888,11 +1888,6 @@
 (define xlib-path "tests/codegen/xcalllib.vcore")
 (define xcall-path "tests/codegen/xcall.vcore")
 
-(define (read-vcore path)
-  (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'read-vcore "does not read" path))
-    v))
-
 ;; XCall is lowered against XLib's real iface (the IR one), and stubs
 ;; for the rest.
 (define xlib-v (read-vcore xlib-path))

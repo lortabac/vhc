@@ -1,7 +1,8 @@
 ;;; Rules on Core reps that the interface and the backend share.
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
-  (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
+  (export flat-reps rep-width strict-leaves? leaf-slot sum-slot-reps sum-layout box-rep?
+          box-con?
           ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
@@ -56,6 +57,12 @@
        (fold-right (lambda (r acc) (append (flat-reps r) acc)) '() reps)]
       [(core:sum reps) reps]
       [else (list rep)]))
+
+  ;; Are the leaves of a field of rep with strict mark strict? strict
+  ;; marks a whole field: a tuple or sum field's leaves are lazy. One
+  ;; rule for codegen and the IR lint.
+  (define (strict-leaves? strict rep)
+    (and strict (not (core:tuple? rep)) (not (core:sum? rep))))
 
   ;; How many parameters a value of rep is after flattening: its
   ;; flat-reps. A zero is one dummy.

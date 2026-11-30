@@ -16,10 +16,13 @@
 (library (tests iface-stubs)
   (export stub-ifaces write-stub-ifaces! stub-imports stub-imports-with
           lower-with-stubs try-lower-with-stubs lower-env-with-stubs
-          lint-env-with-stubs)
+          lint-env-with-stubs
+          ;; Shared by the backend tests
+          read-vcore golden-file)
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (only (vhc core read) read-core-file)
           (only (vhc backend iface) write-iface! print-iface)
           (only (vhc backend names) iface-path unit-dir)
           (only (vhc backend core-iface) decl->tycon decl-name)
@@ -144,6 +147,17 @@
   (define (same-module? a b)
     (and (string=? (iface:iface-unit a) (iface:iface-unit b))
          (string=? (iface:iface-module a) (iface:iface-module b))))
+
+  ;; The vcore at path, which must read. Not in (tests unit-util): that
+  ;; one is built for the portable runtime pass too, which has no Core
+  ;; reader.
+  (define (read-vcore path)
+    (let-values ([(v diags) (read-core-file path)])
+      (unless v (error 'read-vcore "does not read" path))
+      v))
+
+  ;; The path of the golden Core file of main module m.
+  (define (golden-file m) (string-append "tests/core/golden/main/" m ".vcore"))
 
   ;; Lowering, the lint env and the lower env of v against its stubs.
   (define (lower-with-stubs v) (lower-vcore v (stub-imports v)))

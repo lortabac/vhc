@@ -13,8 +13,9 @@
           (only (vhc core lint) literal-rep)
           (only (vhc core print) print-name print-literal print-fragment)
           (vhc backend ir-print)
-          (only (vhc backend names) top-symbol)
-          (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?)
+          (only (vhc backend names) top-symbol root-main?)
+          (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?
+                strict-leaves?)
           (only (vhc backend primops) lookup-primop prep-rep)
           (only (vhc backend imports) imports-fun-arity imports-evaluated?)
           (prefix (ychr ground-types core) core:)
@@ -387,13 +388,6 @@
 
   (define (lifted? x) (core:lifted? (ir:var-rep x)))
 
-  ;; Is the top name GHC's root main of the own unit (D195)?
-  (define (root-main? env name)
-    (match name
-      [(core:e u m occ)
-       (and (string=? u (env-unit env)) (string=? m ":Main") (string=? occ "main"))]
-      [(core:l _ _) #f]))
-
   ;;; Scope
 
   ;; The local bound at serial s, or none.
@@ -623,7 +617,7 @@
       (match name
         [(core:e u m _)
          (unless (or (and (string=? u (env-unit env)) (string=? m (env-module env)))
-                     (root-main? env name))
+                     (root-main? (env-unit env) name))
            (bad-top! w "top of another module" t))
          (let ([s (top-symbol name)])
            (if (hashtable-contains? (lint-seen-tops l) s)
@@ -870,11 +864,10 @@
   (define (reparg-width r) (rep-width (core:reparg-rep r)))
   (define (flat-reps-of r) (flat-reps (core:reparg-rep r)))
 
-  ;; Is the REPARG r one atom of a strict field? A tuple or sum one's
-  ;; leaves are lazy.
+  ;; Is each atom of the REPARG r strict (strict-leaves? in (vhc
+  ;; backend rep))?
   (define (strict-leaf? r)
-    (let ([rep (core:reparg-rep r)])
-      (and (core:reparg-strict r) (not (core:tuple? rep)) (not (core:sum? rep)))))
+    (strict-leaves? (core:reparg-strict r) (core:reparg-rep r)))
 
   ;; The strict mark of each atom of the REPARGs args.
   (define (leaf-stricts args)

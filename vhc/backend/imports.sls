@@ -19,7 +19,7 @@
           (vhc match)
           (only (vhc backend iface) read-iface bad-iface-error?)
           (only (vhc backend names) iface-path module-key)
-          (only (vhc backend core-iface) decl->tycon decl-name)
+          (only (vhc backend core-iface) decl->tycon decl-name e-occ)
           (only (vhc backend rep) value-kind?)
           (only (vhc backend primops) all-primops all-pseudoops all-primtypes prep-rep)
           (prefix (ychr ground-types core) core:)
@@ -403,11 +403,6 @@
   (define (table-tycon table name)
     (let ([x (table-loaded table name)])
       (if x (hashtable-lookup (loaded-tycons x) (e-occ name)) none)))
-
-  (define (e-occ name)
-    (match name
-      [(core:e _ _ occ) occ]
-      [(core:l _ _) (error 'e-occ "l name" name)]))
 
   ;; The binder of the e name in its module's iface, or none.
   (define (imports-binder imports name)

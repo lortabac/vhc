@@ -10,7 +10,7 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
-          (only (vhc backend rep) flat-reps)
+          (only (vhc backend rep) flat-reps strict-leaves?)
           (only (vhc backend core-iface) named-tycons)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
           (prefix (ychr ground-types core) core:)
@@ -690,19 +690,15 @@
                                  (let ([reps (flat-reps (iface:cfield-rep f))])
                                    (pair (append reps (fst acc))
                                          (append (make-list (length reps)
-                                                            (strict-leaf? f))
+                                                            (strict-leaves?
+                                                             (iface:cfield-strict f)
+                                                             (iface:cfield-rep f)))
                                                  (snd acc)))))
                                (pair '() '())
                                (iface:dcon-fields d))]
            [slots (leaf-slots (fst leaves))])
       (make-coninfo (core:make-e unit module (iface:dcon-occ d)) (iface:dcon-repr d) slots
                     (snd leaves) (length (filter some? slots)) (- (iface:dcon-tag d) 1))))
-
-  ;; Are the leaves of the field f strict? A tuple or sum field's
-  ;; leaves are lazy.
-  (define (strict-leaf? f)
-    (let ([rep (iface:cfield-rep f)])
-      (and (iface:cfield-strict f) (not (core:tuple? rep)) (not (core:sum? rep)))))
 
   ;; The field index of each leaf of reps: none for a zero leaf, else
   ;; 0, 1, … in order.

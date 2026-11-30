@@ -5,8 +5,9 @@
   (import (chezscheme)
           (vhc std)
           (vhc match)
-          (only (vhc backend names) top-symbol)
-          (only (vhc backend core-iface) exported-occs decls->tycons sort-binders)
+          (only (vhc backend names) top-symbol root-main?)
+          (only (vhc backend core-iface) exported-occs decls->tycons sort-binders e-occ)
+          (only (vhc backend imports) prim-module?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:))
@@ -43,7 +44,9 @@
            [mname (ir:module-module m)]
            [exported (exported-occs unit mname (ir:module-exports m))]
            [all (ir:module-binds m)]
-           [tops (filter (lambda (t) (not (root-main? mname t))) all)]
+           [tops (filter (lambda (t)
+                           (not (root-main? unit (ir:var-name (ir:top-bndr t)))))
+                         all)]
            [funs (fun-params tops)])
       (iface:make-iface unit mname (ir:module-level m) core-hash runtime
                         (sort-binders (map (lambda (t) (top->binder funs exported t))
@@ -52,12 +55,6 @@
                         (module-refs unit mname all))))
 
   ;;; Binders
-
-  ;; Is t GHC's root main, in a module other than :Main?
-  (define (root-main? mname t)
-    (match (ir:var-name (ir:top-bndr t))
-      [(core:e _ m _) (and (string=? m ":Main") (not (string=? mname ":Main")))]
-      [(core:l _ _) #f]))
 
   ;; The param count of each fun top of tops, by symbol.
   (define (fun-params tops)
@@ -92,12 +89,6 @@
              (iface:make-static_pap (- n (length as)))
              (error 'rhs-kind "top pap of no own fun top" (ir:var-name f))))]
       [(ir:string _) iface:unlifted]))
-
-  ;; The occ of an e name.
-  (define (e-occ name)
-    (match name
-      [(core:e _ _ occ) occ]
-      [(core:l _ _) (error 'e-occ "top with an l name" name)]))
 
   ;;; Refs
 
@@ -147,7 +138,7 @@
     (match name
       [(core:e u m _)
        (unless (or (and (string=? u (refs-unit rs)) (string=? m (refs-mname rs)))
-                   (and (string=? u "ghc-internal") (string=? m "GHC.Internal.Prim")))
+                   (prim-module? u m))
          (let* ([t (refs-table rs)]
                 [k (ref-key u m)]
                 [old (hashtable-lookup t k)])

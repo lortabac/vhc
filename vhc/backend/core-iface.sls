@@ -7,7 +7,7 @@
     ;; The iface of a module
     vcore->iface
     ;; Its parts, for tests and other libraries
-    decl->tycon decl-name
+    decl->tycon decl-name e-occ
     ;; Shared with (vhc backend ir-iface)
     exported-occs decls->tycons sort-binders
     ;; The tycons of decls, for codegen (S04.T03)
@@ -321,4 +321,4 @@
   (define (e-occ name)
     (match name
       [(core:e _ _ occ) occ]
-      [(core:l _ _) (error 'e-occ "l name in a decl" name)])))
+      [(core:l _ _) (error 'e-occ "l name" name)])))

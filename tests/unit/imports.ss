@@ -4,7 +4,6 @@
 ;;; the CLI.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc std)
-        (only (vhc core read) read-core-file)
         (vhc backend imports)
         (only (vhc backend iface) print-iface write-iface!)
         (only (vhc backend ir-iface) ir->iface)
@@ -16,11 +15,6 @@
 (define work "build/test-imports")
 
 (system (string-append "rm -rf " work " && mkdir -p " work))
-
-(define (read-vcore path)
-  (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'read-vcore "does not read" path))
-    v))
 
 ;; Each print-iface line of x, read with Chez's read.
 (define (iface-lines x)

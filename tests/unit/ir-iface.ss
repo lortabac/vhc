@@ -2,7 +2,6 @@
 ;;; The header fields and the refs. tests/unit/lower.ss checks that
 ;;; its binders and tycons are the Core-only iface's.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
-        (only (vhc core read) read-core-file)
         (only (vhc backend lower) lower-vcore try-lower-vcore)
         (vhc backend ir-iface)
         (only (vhc backend core-iface) vcore->iface)
@@ -10,12 +9,6 @@
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types lower) lower:))
-
-;; The vcore at path. It must read.
-(define (read-vcore path)
-  (let-values ([(v diags) (read-core-file path)])
-    (unless v (error 'read-vcore "does not read" path))
-    v))
 
 ;; The iface of the fixture at path, lowered whole.
 (define (iface-of path)
@@ -30,11 +23,9 @@
 
 (define (gi m static?) (list "ghc-internal" (string-append "GHC.Internal." m) static?))
 
-(define (golden m) (string-append "tests/core/golden/main/" m ".vcore"))
-
 ;;; The header fields
 
-(let ([x (iface-of (golden "Decls"))])
+(let ([x (iface-of (golden-file "Decls"))])
   (check-equal! "unit" "main" (iface:iface-unit x))
   (check-equal! "module" "Decls" (iface:iface-module x))
   (check-equal! "level" 1 (iface:iface-level x))
@@ -49,17 +40,17 @@
 (check-equal! "Decls refs"
               (list (gi "Maybe" #f) (gi "Num" #f) (gi "Tuple" #f) (gi "Types" #t)
                     (gi "Word" #f))
-              (refs (iface-of (golden "Decls"))))
+              (refs (iface-of (golden-file "Decls"))))
 (check-equal! "Facts refs"
               (list (gi "Base" #f) (gi "Bignum.Integer" #f) (gi "CString" #f)
                     (gi "Classes" #f) (gi "Maybe" #f) (gi "Num" #f) (gi "Show" #f)
                     (gi "Types" #t))
-              (refs (iface-of (golden "Facts"))))
+              (refs (iface-of (golden-file "Facts"))))
 ;; Ext.Lib's $fNamedBool is a static C:Named with $fShowBool in a
 ;; field: Show is a static ref. C:Show only names a con: not static.
 (check-equal! "Ext.Lib refs"
               (list (gi "CString" #f) (gi "Show" #t) (gi "Types" #t))
-              (refs (iface-of (golden "Ext.Lib"))))
+              (refs (iface-of (golden-file "Ext.Lib"))))
 ;; data.vcore builds and matches DataLib's P: a con name, not static.
 ;; main:Probe.tick is called from code. No static con of data.vcore
 ;; names another module's top.
@@ -71,7 +62,7 @@
 (check-equal! "Main refs"
               (list (gi "CString" #f) (gi "System.IO" #f) (gi "TopHandler" #f)
                     (gi "Types" #f))
-              (refs (iface-of (golden "Main"))))
+              (refs (iface-of (golden-file "Main"))))
 
 ;; Every fixture that lowers whole: refs sorted, one per module, never
 ;; GHC.Internal.Prim nor the module itself. Its binders and tycons are
@@ -128,10 +119,10 @@
 
 ;; :Main.main is not a binder; Main's main is.
 (check-equal! "Main binders" '("$trModule" "main")
-              (map iface:binder-occ (iface:iface-binders (iface-of (golden "Main")))))
+              (map iface:binder-occ (iface:iface-binders (iface-of (golden-file "Main")))))
 ;; Facts' $cm2 = $dmm2 @T $fTwoT: a pap with 1 param left.
 (check-equal! "Facts $cm2: static_pap 1" 1
               (iface:static_pap-arity
                (iface:binder-kind
                 (find (lambda (b) (string=? (iface:binder-occ b) "$cm2"))
-                      (iface:iface-binders (iface-of (golden "Facts")))))))
+                      (iface:iface-binders (iface-of (golden-file "Facts")))))))
