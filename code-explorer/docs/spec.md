@@ -1,7 +1,7 @@
 # VHC code explorer: specification
 
 Status: draft, not approved yet.
-Last change: 2026-11-29 (D1 to D25).
+Last change: 2026-11-30 (D1 to D26).
 
 A tool for VHC developers. It turns the repo into a set of static web
 pages where names are links: from a use to its definition, and from a
@@ -94,7 +94,9 @@ file:
 | `.chr` | Highlighting and links (§6) |
 | `.scm` | Scheme highlighting, no links |
 | Other text | Plain text |
-| Not UTF-8, or over 1 MiB | A stub: name, size and why it isn't shown |
+| Not UTF-8 (binaries) | A stub: name, size and why it isn't shown |
+
+A text file is shown in full, whatever its size (D21).
 
 Some test fixtures are broken on purpose. A Scheme or YCHR file gets a
 plain-text page with a banner when the reader can't split it into
@@ -122,9 +124,11 @@ work as on any page. Copying code must not pick up line numbers.
 
 - A header: the path of the file as breadcrumbs, a link to the entry
   page, a link to `names.html`, and the search box (§9).
-- A sidebar: the entries of the file's directory, and its parent
-  directories. The full tree is on the entry page only, so pages stay
-  small (D20).
+- A sidebar: the full file tree, with directories that open and
+  close (D20). The tree is written once and shared by all pages (e.g.
+  in a frame), not copied into each one: a copy is over 100 KiB, and
+  there are about 1,400 pages. It must work with scripts off. With
+  scripts on, it opens at the current file and marks it.
 - For a `.sls` file, the library name is shown next to the file name.
 - Light or dark follows the OS setting. System fonts. No switch.
 
@@ -569,13 +573,13 @@ its file) use the interfaces of step 1.
 
 A page must not hold anything that changes when another file changes
 its lines. That is why anchors are names (§4.4) and why uses are
-listed in separate pages (§8). A page does change when a file it
-refers to renames or removes a definition, and when a file is added
-to or removed from its directory (the sidebar).
+listed in separate pages (§8), and why the sidebar's tree is shared
+(§4.1). A page does change when a file it refers to renames or
+removes a definition.
 
 There is no cache (D12). The steps make one possible later: a file's
-page would be reused when the file, the interfaces it used and its
-directory listing are unchanged.
+page would be reused when the file and the interfaces it used are
+unchanged.
 
 At the end of a run the generator checks its own output: every link
 it wrote points to a page and an anchor that it wrote. A dangling
@@ -657,6 +661,11 @@ the repo's `STYLE.md`.
 - **Script tests**: `node --test` on the script's logic, and
   `node --check` on the file. No packages, no browser automation
   (D16). The page glue is tested by hand at each stage hand-off.
+- **YCHR pin test**: `code-explorer/ychr-commit` holds the YCHR
+  commit that §6 and the lists of built-ins were checked against. A
+  test fails when it differs from `tools/ychr-commit`. To fix it:
+  check YCHR's changes to the syntax, the name rules and
+  `libraries/*.chr`, update the explorer, then the file (D26).
 - **Smoke test**: a full run on the repo itself. It fails when the
   generator fails, when a tracked file has no page, or when a link
   dangles. It prints the run time and the unresolved count.
@@ -672,8 +681,8 @@ or add the cache (§10).
 
 Size today: about 1,400 tracked files. 232 `.sls`, 114 `.ss` and 34
 `.chr` files make about 77k lines to resolve. The plain-text pages
-add about 210k lines (14 MB, mostly `.tsv` and `.vcore`). 11 files
-are over 1 MiB and get stubs.
+add about 210k lines (14 MB, mostly `.tsv` and `.vcore`; three
+`.tsv` files are over 1 MiB each). Binaries get stubs.
 
 ## 14. Milestones
 
@@ -683,7 +692,7 @@ Each one ends with a tool the human can run and try.
 
 - The shared-file edits of §11.
 - `make explorer`: a plain-text page for every tracked file, with line
-  numbers and `#L` anchors, stubs for binary and large files, the
+  numbers and `#L` anchors, stubs for binaries, the
   sidebar, the entry page.
 - `make explorer-ci`, with the smoke test and its timing.
 
@@ -748,16 +757,13 @@ Not planned. Listed so the design leaves room.
 
 ## 16. Open questions
 
-- **YCHR pin.** §6 was checked against YCHR at the pinned commit
-  (`tools/ychr-commit`, `f425e2a4`). The explorer's lists of built-ins
-  are copied from there. A new pin can change them: who updates the
-  lists, and how a stale list is noticed, is not decided.
 - **Fixtures and the build.** Fixture `.chr` files under
   `code-explorer/tests/` must stay out of the `.chr` groups and of
   the unique-module-name check. Today only `chr` directories under
   `tests/` are searched, so this should hold; X0's plan checks it.
-- **Sidebar.** Whether the script should show the full tree in the
-  sidebar. Left out for now (D20).
+- **Large pages.** The biggest `.tsv` files give pages of several
+  MB. If they make the browser slow or a run miss its target, that is
+  a stop-and-ask.
 
 ## 17. Decision log
 
@@ -786,9 +792,10 @@ proposes.
 | D17 | Library files are looked up nearest first, so fixtures find their own (default). YCHR module files follow the build's groups: own directory, then `chr/`, then the nearest other file as a guess (changed after review: the nearest-first rule alone picked a fixture's `scheme.chr` for real code) |
 | D18 | Files shown: Scheme and YCHR with links, `.scm` with highlighting, everything else tracked as plain text |
 | D19 | Features: sidebar, highlighting, go to definition, references, hover, outline, name search, line anchors, Note links, import links, browser history. No text search |
-| D20 | The sidebar shows the file's directory and its parents; the full tree is on the entry page. A full tree in each page would add over 100 KiB to each of about 1,400 pages (default, proposed by the draft) |
-| D21 | A file that is not UTF-8 or is over 1 MiB gets a stub page (default, proposed by the draft) |
+| D20 | The sidebar shows the full tree (2026-11-30). The tree is one shared copy, not repeated in each page. Rejected: only the file's directory and its parents |
+| D21 | Every text file of an unsupported type is shown as plain text, whatever its size (2026-11-30). Only files that are not UTF-8 get a stub. Rejected: stubs over 1 MiB |
 | D22 | A broken Scheme or YCHR file gets a plain-text page with a banner. Guesses have a dotted underline. External libraries have no page. Light and dark follow the OS (defaults) |
 | D23 | Browsers: current Firefox and Chromium |
 | D24 | Milestones X0 to X4 (§14). Ids, branches and paths as in §11 |
 | D25 | Notes: any `Note [Title]` in a comment that isn't a definition is a citation; targets can be a library, a file name or nothing. A citation with no Note in Scheme or YCHR files is plain text, listed apart (after review; the first draft only knew `See Note [X] in (lib)`, which is under half of the citations) |
+| D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
