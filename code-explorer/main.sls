@@ -2,9 +2,9 @@
 ;;;
 ;;; One pass per file: read it, write its page and note what the page
 ;;; says (spec §10's three steps, minus the index: X0 has none). Then the
-;;; link step, which writes the entry page, the tree and the style sheet.
-;;; At the end the run checks its own output and stops on a link that
-;;; points nowhere.
+;;; link step, which writes the entry page and the tree and copies the
+;;; style sheet and the script. At the end the run checks its own output
+;;; and stops on a link that points nowhere.
 (library (code-explorer main)
   (export main)
   (import (chezscheme)
@@ -40,11 +40,14 @@
 
   ;;; The run
 
-  ;; Writes every page, the entry page, the tree and the style sheet
-  ;; into out-dir. Gives the links that don't resolve: none is the good
-  ;; case (spec §10).
+  ;; Writes every page, the entry page, the tree and the assets into
+  ;; out-dir. Gives the links that don't resolve: none is the good case
+  ;; (spec §10). An empty list is an error, not a run that writes the
+  ;; entry page for no files.
   (define (run root list-file out-dir)
     (let* ([paths (read-paths list-file)])
+      (when (null? paths)
+        (error 'run (string-append "empty file list: " list-file)))
       (copy-assets! root out-dir)
       (let* ([written
               (fold-left

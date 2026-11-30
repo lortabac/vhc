@@ -7,7 +7,8 @@
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
-% §3).
+% §3). binary means "shown as a stub, not text": the file is not UTF-8,
+% or it holds a NUL byte (D28), so it need not be a binary file.
 :- chr_type page_kind ---> text ; binary.
 
 % Why a file gets a stub (spec §3, D21, D28). not_utf8: its bytes don't

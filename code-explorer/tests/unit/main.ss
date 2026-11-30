@@ -99,6 +99,15 @@
               (run-main (list "." "build/explorer-test/no-list.txt" out-dir))])
   (check-equal! "main: a missing list file" 1 status))
 
+;; An empty list is no run either: the entry page of a repo with no files
+;; would read like a good run. The message names the list.
+(spit (string-append out-dir "/empty-files.txt") "\n")
+(let-values ([(status err) (run-main-errors
+                            (list "." (string-append out-dir "/empty-files.txt")
+                                  out-dir))])
+  (check-equal! "main: an empty list file" (list 1 #t)
+                (list status (contains? err "empty file list"))))
+
 ;;; What that run wrote
 
 (define src-page (slurp-or-empty (string-append out-dir "/src/vhc/std.sls.html")))
@@ -167,8 +176,8 @@
 
 ;; A NUL byte is no text either, so a UTF-8 file that holds one gets a
 ;; stub too. The empty file and the one-line one next to it stay text
-;; pages. No tracked file is both UTF-8 and holds a NUL, so the repo's own
-;; stub count doesn't move.
+;; pages. The repo's own case is code-explorer/tests/fixtures/tree/nul.txt,
+;; the fixture whose golden page shows this stub (spec §12).
 (define nul-root (make-root! (string-append out-dir "/nul-root")))
 (define nul-out (string-append out-dir "/nul-out"))
 (define nul-list (string-append out-dir "/nul-files.txt"))

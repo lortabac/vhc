@@ -330,6 +330,16 @@ jobs:
             "/opt/.ghcup/bin/ghc-pkg-$GHC_VERSION" field "$p" id
           done
 
+      # The explorer's recipe: rm -rf, git ls-files and the launcher. The
+      # smoke test runs the generator itself, so these three lines are only
+      # proved here and on a human's machine. About 2 s.
+      - name: Explorer run
+        run: >-
+          make explorer YCHR_DIR="$YCHR_DIR"
+          SCHEME="${{ steps.chezv.outputs.prefix }}/bin/scheme"
+          GHC="/opt/.ghcup/bin/ghc-$GHC_VERSION"
+          CABAL=/opt/.ghcup/bin/cabal
+
       # No boot export here: the ci job builds the plugin, and the
       # explorer's targets don't touch it.
       - name: Explorer checks

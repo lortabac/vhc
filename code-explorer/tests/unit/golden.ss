@@ -333,8 +333,8 @@
 
   ;;; The fixture tree stays out of the build and the typed check (spec §16)
 
-  ;; The files the run copies out of the root, which are no page inputs.
-  (define web-stubs (list "code-explorer/web/style.css" "code-explorer/web/script.js"))
+  ;; The files the run copies out of the root: they are no page inputs.
+  (define web-stubs (map snd assets))
 
   ;; The fixture inputs the list does not name: they would get no page, and
   ;; nothing would say so.

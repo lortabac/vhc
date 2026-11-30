@@ -66,12 +66,13 @@
 (check-equal! "file->body: not UTF-8 is a stub" (list 'stub 'not-utf8 3)
               (body-view (file->body (string-append data-dir "/bad-utf8.txt"))))
 ;; A file that reads as UTF-8 and holds a NUL byte is no text either: a NUL
-;; is no character a page can show. No tracked file is one.
+;; is no character a page can show. One tracked file is one:
+;; code-explorer/tests/fixtures/tree/nul.txt.
 (check-equal! "file->body: a NUL byte is a stub" (list 'stub 'nul-byte 4)
               (body-view (file->body (string-append data-dir "/nul.txt"))))
 ;; A file that is both not UTF-8 and NUL-bearing gets the first reason:
 ;; decoding fails first, so the NUL is never looked for. No tracked file is
-;; one; a fixture that is should not change reason on a refactor.
+;; both, and the fixture that is must not change reason on a refactor.
 (check-equal! "file->body: not UTF-8 wins over a NUL byte" (list 'stub 'not-utf8 4)
               (body-view (file->body (string-append data-dir "/both.txt"))))
 ;; An empty file is text, not a stub: it has no lines, and no reason.

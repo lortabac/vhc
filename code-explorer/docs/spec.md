@@ -778,8 +778,11 @@ Not planned. Listed so the design leaves room.
 
 - **Fixtures and the build.** Fixture `.chr` files under
   `code-explorer/tests/` must stay out of the `.chr` groups and of
-  the unique-module-name check. Today only `chr` directories under
-  `tests/` are searched, so this should hold; X0's plan checks it.
+  the unique-module-name check. This holds: only `chr` directories
+  under `tests/` are searched, and the fixture tree is not one. It is
+  a check, not a hope: the golden page test fails when a `fixtures`
+  path reaches make's build or the typed check (its check `golden: the
+  build names no fixture`).
 - **Large pages.** The biggest `.tsv` files give pages of several
   MB. If they make the browser slow or a run miss its target, that is
   a stop-and-ask.
@@ -819,4 +822,4 @@ proposes.
 | D25 | Notes: any `Note [Title]` in a comment that isn't a definition is a citation; targets can be a library, a file name or nothing. A citation with no Note in Scheme or YCHR files is plain text, listed apart (after review; the first draft only knew `See Note [X] in (lib)`, which is under half of the citations) |
 | D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
 | D27 | `code-explorer/chr` is not in `CHR_GROUPS`. The explorer's own `tools/gen-types.sh` call passes the whole group list, the same `--program` and `--import`, plus `$(EXPLORER_CHR)`, so VHC's `make build` and `make ci` never see the explorer's schemas and a broken `cx_*.chr` cannot break them. The whole list is repeated because the script removes the libraries of the groups it is not given, and every program but `--program`'s. One consequence: `explorer-build` depends on `build`, so VHC's own call runs first and removes the explorer's `build/gen/ychr/ground-types/cx_page.*` as an orphan, and each `make explorer` and `make explorer-ci` regenerates that group. Nothing breaks, and that is the answer to "why does the explorer regenerate when nothing changed" (2026-11-30) |
-| D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file is affected today: each of the 44 files with a NUL is not UTF-8 already. Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |
+| D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file was affected when this was written: each of the 44 files with a NUL was not UTF-8 already. The one tracked case now is the fixture `code-explorer/tests/fixtures/tree/nul.txt`, which is valid UTF-8 and holds a NUL: the fixture tree moved the stub count from 45 to 47 (that file, and one that is not UTF-8). Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |

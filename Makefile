@@ -345,12 +345,14 @@ explorer-script-test:
 	    exit 1; \
 	  fi
 
-# Writes $(EXPLORER_OUT) (spec §2). The list comes from git; the old output
-# goes first, so no page of a file that is gone stays. Prints the entry page
-# and the unresolved count. $(CHEZ) sets the library paths, and the
-# generator compiles nothing.
+# Writes $(EXPLORER_OUT) (spec §2). The list comes from git, with
+# core.quotePath=false so a path with a non-ASCII byte is written as it is:
+# git would otherwise C-quote it, and the page would take the quoted name.
+# The old output goes first, so no page of a file that is gone stays. Prints
+# the entry page and the unresolved count. $(CHEZ) sets the library paths, and
+# the generator compiles nothing.
 explorer: explorer-build
-	git ls-files > $(EXPLORER_FILES)
+	git -c core.quotePath=false ls-files > $(EXPLORER_FILES)
 	rm -rf $(EXPLORER_OUT)
 	$(TIMEOUT) $(EXPLORER_TIMEOUT) $(CHEZ) \
 	  --program $(EXPLORER_DIR)/bin/explore.ss . $(EXPLORER_FILES) $(EXPLORER_OUT)

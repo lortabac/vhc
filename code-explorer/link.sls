@@ -4,7 +4,9 @@
 ;;;
 ;;; It owns the output layout. The pages of (code-explorer page) build
 ;;; their hrefs from depth, and this library makes the paths those hrefs
-;;; resolve to, so the two stay in step.
+;;; resolve to. Nothing ties the two at compile time, since this library
+;;; imports that one: the run's self-check does, by failing on an href
+;;; that resolves to no page, which is what a name that drifted gives.
 (library (code-explorer link)
   (export
     ;; The output layout

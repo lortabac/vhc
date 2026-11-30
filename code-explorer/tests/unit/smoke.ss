@@ -184,8 +184,11 @@
 
   ;; The tracked paths, into list-file. git's own words go to their own
   ;; file: advice about a dirty tree must not land in the list.
+  ;; core.quotePath=false is the recipe's flag: git would otherwise C-quote a
+  ;; path with a non-ASCII byte, and the page would take the quoted name.
   (define git-status
-    (system (string-append "git ls-files > " list-file " 2> " git-err-capture)))
+    (system (string-append "git -c core.quotePath=false ls-files > " list-file
+                           " 2> " git-err-capture)))
   ;; The tracked paths, one per line, blank lines dropped. () when git
   ;; failed.
   (define files
