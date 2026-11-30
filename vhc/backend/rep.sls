@@ -2,7 +2,7 @@
 ;;; See Note [One rule for both sides].
 (library (vhc backend rep)
   (export flat-reps rep-width leaf-slot sum-slot-reps sum-layout box-rep? box-con?
-          ex-co-count no-atom-var? erased-decl? rep=?
+          ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
           peel value-bndr? param-reps bndr-rep)
@@ -235,10 +235,12 @@
   ;; prim for it instead: a worker (con?: name is the worker of a known
   ;; con; or an extid of kind worker), a primop, a GHC.Internal.Prim id
   ;; other than the ones that are atoms (realWorld#, void#, proxy#,
-  ;; nullAddr#), and unsafeCoerce#. kind: name's extid kind, or none.
+  ;; nullAddr#), unsafeCoerce# and nospec. kind: name's extid kind, or
+  ;; none.
   (define (no-atom-var? name con? kind)
     (or con?
         (and kind (or (core:worker? kind) (core:primop? kind)))
+        (nospec-name? name)
         (match name
           [(core:e u m occ)
            (and (string=? u "ghc-internal")
@@ -248,6 +250,16 @@
                     (and (string=? m "GHC.Internal.Unsafe.Coerce")
                          (string=? occ "unsafeCoerce#"))))]
           [(core:l _ _) #f])))
+
+  ;; Is name GHC.Internal.Magic.nospec? A wired-in id with no binder in
+  ;; any module: lowering takes it as the identity, as GHC's CorePrep
+  ;; (Note [Magic ids] in (vhc backend lower)).
+  (define (nospec-name? name)
+    (match name
+      [(core:e u m occ)
+       (and (string=? occ "nospec") (string=? m "GHC.Internal.Magic")
+            (string=? u "ghc-internal"))]
+      [(core:l _ _) #f]))
 
   ;; Is the literal l an IR atom? A string is a str atom (an index in
   ;; the module's strings), a bignat stays a lit. A label is not: it

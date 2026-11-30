@@ -1,10 +1,11 @@
 ;;; (vhc backend codegen) and the .so of vhc-backend compile (spec §9.1,
-;;; S04.T01 to T05): forms of hand-built IR compared as datums, slot
+;;; S04.T01 to T06c): forms of hand-built IR compared as datums, slot
 ;;; clearing, then tests/codegen/funs.vcore, thunks.vcore, data.vcore
-;;; (with datalib.vcore), tuples.vcore and foreign.vcore (with
-;;; tests/lower/foreign.vcore) compiled at levels 3 and 2, loaded in
-;;; this process and called, a lazy list in constant memory, joins that
-;;; make no closure, then the same through bin/vhc-backend.
+;;; (with datalib.vcore), tuples.vcore, foreign.vcore (with
+;;; tests/lower/foreign.vcore) and xcall.vcore (with xcalllib.vcore)
+;;; compiled at levels 3 and 2, loaded in this process and called, a
+;;; lazy list in constant memory, joins that make no closure, then the
+;;; same through bin/vhc-backend.
 (import (chezscheme) (tests harness) (tests unit-util) (tests iface-stubs)
         (vhc core read)
         (only (vhc core text) diag->line)
@@ -12,7 +13,8 @@
         (vhc backend ir-lint)
         (vhc backend codegen)
         (only (vhc backend core-iface) named-tycons)
-        (only (vhc backend imports) tycons->imports)
+        (only (vhc backend ir-iface) ir->iface)
+        (only (vhc backend imports) tycons->imports ifaces->imports)
         (only (vhc backend names) decode-thunk-code decode-local top-symbol rtd-symbol)
         (only (vhc backend iface) con-uid)
         (only (vhc runtime apply) apply1)
@@ -21,6 +23,7 @@
         (only (vhc runtime exception) haskell-exception? haskell-exception-payload)
         (only (vhc runtime ffi) make-string-literal string-literal-address)
         (prefix (ychr ground-types core) core:)
+        (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types ir) ir:))
 
 (define work "build/test-codegen")
@@ -171,8 +174,38 @@
 
 (define imported (ir:make-var (core:make-e "u" "O" "g") core:lifted #t))
 
-(check-equal! "a call of an imported fun: not yet"
-              "not yet: call of an imported fun (S04.T06)"
+;; Imports where u:O.g is fun 3 (S04.T06c). Any vcore will do for
+;; ifaces->imports: only its extdecls are read.
+(define o-imports
+  (let-values ([(v diags) (read-core-file "tests/codegen/funs.vcore")])
+    (unless v (error 'o-imports "does not read"))
+    (ifaces->imports v "stubs"
+                     (list (iface:make-iface "u" "O" 0 0 0
+                                             (list (iface:make-binder
+                                                    "g" (iface:make-fun 3) core:lifted
+                                                    #t))
+                                             '() '())))))
+
+;; The define of main:M.f = fun params body, against o-imports.
+(define (imported-code params body)
+  (find (lambda (f) (eq? (cadr f) 'main:M.f))
+        (unwrap (module->forms (module-of (list (top "f" (fun params body))) '())
+                               o-imports runtime-names))))
+
+(check-equal! "a call of an imported fun: every atom passed, void too"
+              '(define main:M.f (lambda (x%0) (u:O.g x%0 0 x%0)))
+              (imported-code (list x)
+                             (ir:make-call imported (list (use x) ir:void (use x)))))
+(check-equal! "a pap of an imported fun: a lambda of N - atoms params"
+              '(define main:M.f
+                 (lambda (x%0)
+                   (let ([p%2 (lambda (%v1 %v2) (u:O.g x%0 %v1 %v2))]) p%2)))
+              (let ([p (fun-var "p" 2)])
+                (imported-code (list x)
+                               (ir:make-let p (ir:make-pap imported (list (use x)))
+                                            (atom (use p))))))
+(check-equal! "an imported name with no fun kind is no callee"
+              "no known fun"
               (error-text
                (lambda () (fun-code (list x) (ir:make-call imported (list (use x)))))))
 
@@ -1850,6 +1883,84 @@
   (compile-forms! lower-forms lower2 2)
   (check-lower-foreign! "lower foreign, level 2" lower2))
 
+;;; xcall.vcore and xcalllib.vcore: calls of imported funs (S04.T06c)
+
+(define xlib-path "tests/codegen/xcalllib.vcore")
+(define xcall-path "tests/codegen/xcall.vcore")
+
+(define (read-vcore path)
+  (let-values ([(v diags) (read-core-file path)])
+    (unless v (error 'read-vcore "does not read" path))
+    v))
+
+;; XCall is lowered against XLib's real iface (the IR one), and stubs
+;; for the rest.
+(define xlib-v (read-vcore xlib-path))
+(define xcall-v (read-vcore xcall-path))
+(define xlib-ir (lower-with-stubs xlib-v))
+(define xcall-imports (stub-imports-with xcall-v (list (ir->iface xlib-ir 0 0))))
+(define xcall-ir (lower-vcore xcall-v xcall-imports))
+(check-equal! "xcall: IR lint" '()
+              (map lint-problem->string
+                   (lint-ir (vcore->lint-env xcall-v xcall-imports) xcall-ir)))
+(define xlib-forms (module->forms xlib-ir (stub-imports xlib-v) runtime-names))
+(define xcall-forms (module->forms xcall-ir xcall-imports runtime-names))
+
+;; The define of main:XCall.occ in the forms.
+(define (xcall-define occ)
+  (let ([sym (string->symbol (string-append "main:XCall." occ))])
+    (find (lambda (f) (eq? (cadr f) sym)) (cdr (unwrap xcall-forms)))))
+
+(check-equal! "xcall: a direct call of an imported fun"
+              '(define main:XCall.useAdd (lambda (x%0) (main:XLib.add2 x%0 10)))
+              (xcall-define "useAdd"))
+(check-equal! "xcall: the State# arg is passed as 0"
+              '(define main:XCall.useSt (lambda (n%0) (main:XLib.st 0 n%0)))
+              (xcall-define "useSt"))
+(check-equal! "xcall: a pap of an imported fun is a lambda of the rest"
+              '(define main:XCall.papPair
+                 (lambda (a%0 b%1)
+                   (let ([p%2 (lambda (%v1) (main:XLib.pairSum a%0 b%1 %v1))]) p%2)))
+              (xcall-define "papPair"))
+
+(define (xcall-value occ)
+  (top-level-value (string->symbol (string-append "main:XCall." occ))))
+
+;; Loads the .so of XLib then XCall and calls the tops.
+(define (check-xcall! name lib-path path)
+  (define (t what) (string-append name ": " what))
+  (define (f occ) (xcall-value occ))
+  (load lib-path)
+  (load path)
+  (check-equal! (t "useAdd") 11 ((f "useAdd") 1))
+  (check-equal! (t "papAdd") 7 (apply1 ((f "papAdd") 3) 4))
+  (check-equal! (t "useAdder: a call then an apply") 12 ((f "useAdder") 3 4))
+  (check-equal! (t "useSt") 6 ((f "useSt") 5))
+  (check-equal! (t "usePair: a tuple arg, flattened") 6 ((f "usePair") 1 2))
+  (check-equal! (t "papPair") 9 (apply1 ((f "papPair") 1 2) 3))
+  (check-equal! (t "useUnit") 7 ((f "useUnit") 0))
+  (check-equal! (t "useIO: an IO result") 5 ((f "useIO") 4))
+  (check-equal! (t "useOne: a static con") 3 ((f "useOne") 2))
+  (check-equal! (t "mkS: a strict field") 1 ((f "getS") ((f "mkS") 0)))
+  (check-equal! (t "cafV: not forced at load") 'unevaluated
+                (thunk-state (top-level-value 'main:XLib.cafV)))
+  (check-equal! (t "useCaf") 43 ((f "useCaf") 1))
+  (check-equal! (t "cafV: forced by useCaf") 'evaluated
+                (thunk-state (top-level-value 'main:XLib.cafV)))
+  (check-equal! (t "useNospec") 3 ((f "useNospec") 2))
+  (check-equal! (t "papTop: a caf of a pap") 6 (apply1 (whnf (f "papTop")) 1)))
+
+(let ([lib3 (string-append work "/XLib-3.so")]
+      [so3 (string-append work "/XCall-3.so")]
+      [lib2 (string-append work "/XLib-2.so")]
+      [so2 (string-append work "/XCall-2.so")])
+  (compile-forms! xlib-forms lib3 3)
+  (compile-forms! xcall-forms so3 3)
+  (check-xcall! "xcall, level 3" lib3 so3)
+  (compile-forms! xlib-forms lib2 2)
+  (compile-forms! xcall-forms so2 2)
+  (check-xcall! "xcall, level 2" lib2 so2))
+
 ;;; Through bin/vhc-backend
 
 ;; Stub ifaces (tests iface-stubs) of what the fixtures import: compile
@@ -1862,7 +1973,7 @@
                                (unless v (error 'stubs "does not read" path))
                                v))
                            (list funs-path data-path datalib-path tuples-path thunks-path
-                                 ccall-path lower-foreign-path))))
+                                 ccall-path lower-foreign-path xlib-path xcall-path))))
 
 ;; Runs bin/vhc-backend compile with args, the stubs searched after
 ;; --out.
@@ -1906,6 +2017,14 @@
     (check-equal! "cli tuples: status 0" 0 status)
     (check-equal! "cli tuples: no stderr" "" e)
     (check-tuples! "cli tuples" (string-append out "/main/Tup.so"))))
+
+(let ([out (string-append work "/cli-xcall")])
+  (let-values ([(status o e)
+                (vhc-backend (string-append "--out " out " " xlib-path " " xcall-path))])
+    (check-equal! "cli xcall: status 0" 0 status)
+    (check-equal! "cli xcall: no stderr" "" e)
+    (check-xcall! "cli xcall" (string-append out "/main/XLib.so")
+                  (string-append out "/main/XCall.so"))))
 
 (let ([out (string-append work "/cli-thunks")])
   (let-values ([(status o e)

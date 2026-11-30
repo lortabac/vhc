@@ -12,7 +12,7 @@
           (only (vhc backend primops) lookup-primop prep-rep)
           (only (vhc backend rep) flat-reps)
           (only (vhc backend core-iface) named-tycons)
-          (only (vhc backend imports) imports-tycons)
+          (only (vhc backend imports) imports-tycons imports-fun-arity)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:)
@@ -47,9 +47,10 @@
   module refers to (D99) come from the IR's e names, not from here
   (Note [Refs from the IR] in (vhc backend ir-iface)).
 
-  What is not done yet raises "not yet: FORM (S04.T0N)": an internal
-  error for the task that adds it, not a user diag. Only a call of an
-  imported fun is left (S04.T06).
+  A call or pap of an imported fun N (Note [Imported functions] in
+  (vhc backend lower-env)) has no param reps: its callee keeps every
+  param, as a top never has known_calls (D192 (7)). So a call passes
+  every atom, and a pap is a lambda of N - atoms params.
   |#
 
   #| Note [Dummies]
@@ -394,8 +395,10 @@
     (fields index fvs body)
     (sealed #t))
 
-  ;; The env of one top. unit and module: the module's. funs: the
-  ;; callee of each own fun top, by symbol. data: the conref of each
+  ;; The env of one top. unit and module: the module's. imports: the
+  ;; ifaces the module is compiled against, for imported funs (Note
+  ;; [Module forms]). funs: the callee of each own fun top, by
+  ;; symbol. data: the conref of each
   ;; con, own or imported, by symbol (Note [Data]). runtime: the
   ;; runtime's names, as a set. sigs: the module's ccall signatures,
   ;; in K order (Note [Prims]). top: the top's e name. locals: the
@@ -404,7 +407,7 @@
   ;; each join label, by serial. next-index: the K of the next site.
   ;; Serials are unique in a top (IR-S4).
   (define-record-type cg
-    (fields unit module funs data runtime sigs top locals sites labels
+    (fields unit module imports funs data runtime sigs top locals sites labels
             (mutable next-index))
     (sealed #t))
 
@@ -459,7 +462,8 @@
 
   ;; The forms of the IR module m, a list of datums. imports: the
   ;; ifaces m is compiled against ((vhc backend imports)): the tycons
-  ;; of the imported decls come from there (imports-tycons).
+  ;; of the imported decls (imports-tycons) and the arities of
+  ;; imported funs come from there.
   ;; runtime-names: the names (vhc runtime) exports (Note [Prims]).
   ;; See Note [Module forms].
   (define (module->forms m imports runtime-names)
@@ -480,7 +484,7 @@
                                      own)
                          (string-defines m)
                          (foreign-defines m sigs)
-                         (top-defines m funs data runtime sigs))))))
+                         (top-defines m imports funs data runtime sigs))))))
 
   ;; The transformer of %rtd (Note [Data]): (%rtd UID NAME N) is the
   ;; rtd of make-con-rtd, quoted. It runs while Chez expands the
@@ -524,10 +528,11 @@
   ;; in module order, each after its code procedures, then the con
   ;; tops and their patches (Note [Static cons]). Each top has its own
   ;; env, filled before its code is made.
-  (define (top-defines m funs data runtime sigs)
+  (define (top-defines m imports funs data runtime sigs)
     (let* ([tops (ir:module-binds m)]
            [top-cg (lambda (t)
-                     (make-cg (ir:module-unit m) (ir:module-module m) funs data runtime
+                     (make-cg (ir:module-unit m) (ir:module-module m) imports funs data
+                              runtime
                               sigs (ir:var-name (ir:top-bndr t))
                               (make-eqv-hashtable) (make-eqv-hashtable)
                               (make-eqv-hashtable) 0))])
@@ -663,10 +668,6 @@
       [(ir:lit _) none]
       [(ir:str _) none]
       [(ir:void) none]))
-
-  ;; Raises the "not yet" error of a form that a later task adds.
-  (define (not-yet who form task)
-    (error who (string-append "not yet: " form " (S04." task ")")))
 
   ;;; Data
   ;;; See Note [Data].
@@ -1054,9 +1055,10 @@
         [(exists (lambda (k) k) nonzero) nonzero]
         [else (cons #t (map (lambda (r) #f) (cdr reps)))])))
 
-  ;; The callee of the fun var f: a local by serial, else an own top.
-  ;; An imported fun is never called or pap'd yet: lowering makes it
-  ;; unknown until S04.T06 gives it an arity.
+  ;; The callee of the fun var f: a local by serial, an own top, or an
+  ;; imported fun N (Note [Module forms]). An imported one has N
+  ;; params, all kept: known? is #f, so their reps are never read
+  ;; (lifted stands in).
   (define (lookup-callee g f)
     (let* ([name (ir:var-name f)]
            [c (match name
@@ -1065,9 +1067,12 @@
       (or c
           (match name
             [(core:e unit module _)
-             (if (and (string=? unit (cg-unit g)) (string=? module (cg-module g)))
-                 (error 'lookup-callee "no known fun" name)
-                 (not-yet 'lookup-callee "call of an imported fun" "T06"))]
+             (let ([n (and (not (and (string=? unit (cg-unit g))
+                                     (string=? module (cg-module g))))
+                           (imports-fun-arity (cg-imports g) name))])
+               (if n
+                   (make-callee (make-list n core:lifted) #f)
+                   (error 'lookup-callee "no known fun" name)))]
             [(core:l _ _) (error 'lookup-callee "no known fun" name)]))))
 
   (define (atoms->datums g as) (map (lambda (a) (atom->datum g a)) as))

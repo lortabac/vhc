@@ -9,6 +9,7 @@
         (only (vhc backend ir-print) print-ir-top)
         (only (vhc core print) print-fragment)
         (prefix (ychr ground-types core) core:)
+        (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types ir) ir:))
 
 ;;; Helpers
@@ -313,6 +314,43 @@
   (check-equal! "ir lint: pap arg rep" '("arg rep") (pap-of (lit-int 1))))
 (check-equal! "ir lint: fun with no params" '("fun with no params")
               (in-fun (let-in yv (fun '() vd) vd)))
+
+;; Imported funs (S04.T06c): the kinds come from the imports. Here
+;; GHC.Internal.Num's iface says + is fun 3 and $fNumInt a caf.
+(let* ([num (find (lambda (x) (string=? (iface:iface-module x) "GHC.Internal.Num"))
+                  (stub-ifaces (list v)))]
+       [num2 (iface:iface-with-binders
+              num
+              (list (iface:make-binder "$fNumInt" iface:caf core:lifted #t)
+                    (iface:make-binder "+" (iface:make-fun 3) core:lifted #t)))]
+       [env2 (vcore->lint-env v (stub-imports-with v (list num2)))]
+       ;; in-fun against env2.
+       [in-fun2 (lambda (body)
+                  (let ([t (ir:make-top plus
+                                        (fun (list xv) (ir:make-eval ev (use xv) body)))])
+                    (map lint-problem-message (lint-ir env2 (module-of (list t) '())))))]
+       [num-var (lambda (occ ev?)
+                  (ir:make-var (ghc "GHC.Internal.Num" occ) core:lifted ev?))]
+       [op (lambda (ev?) (num-var "+" ev?))]
+       [dict (lambda (ev?) (num-var "$fNumInt" ev?))])
+  (check-equal! "ir lint: a call of an imported fun 3" '()
+                (in-fun2 (ir:make-call (op #t) (list ir:void (u ev) (u ev)))))
+  (check-equal! "ir lint: imported call arg count" '("call arg count")
+                (in-fun2 (ir:make-call (op #t) (list (u ev) (u ev)))))
+  (check-equal! "ir lint: a pap of an imported fun" '()
+                (in-fun2 (let-in yv (ir:make-pap (op #t) (list (u ev) (u ev))) vd)))
+  (check-equal! "ir lint: imported pap arg count" '("pap arg count")
+                (in-fun2 (let-in yv (ir:make-pap (op #t) (list ir:void (u ev) (u ev)))
+                                 vd)))
+  (check-equal! "ir lint: an imported fun's var is evaluated"
+                '("not the binding's record")
+                (in-fun2 (ir:make-call (op #f) (list ir:void (u ev) (u ev)))))
+  (check-equal! "ir lint: an imported caf's var is not" '("not the binding's record")
+                (in-fun2 (ir:make-apply (dict #t) (list (u ev)))))
+  (check-equal! "ir lint: a caf is no known fun" '("call of no known fun")
+                (in-fun2 (ir:make-call (dict #f) (list (u ev)))))
+  (check-equal! "ir lint: with caf stubs, + is no known fun" '("call of no known fun")
+                (in-fun (ir:make-call (op #f) (list ir:void (u ev) (u ev))))))
 (check-equal! "ir lint: top fun with no params" '("fun with no params")
               (problems (fun '() vd)))
 

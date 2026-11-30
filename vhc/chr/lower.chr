@@ -9,9 +9,9 @@
 
 % How a variable is bound. unknown: a lambda, case, alt, eval or thunk
 % binder, an imported id, a CAF. known_fun: a let, letrec or
-% top-level lambda, arity its parameter count (imported ones: Note
-% [Imported functions are unknown until S04] in (vhc backend
-% lower-env)). alias: let x = y or let x = lit, substituted by the
+% top-level lambda, arity its parameter count. An imported fun is
+% unknown here: Note [Imported functions] in (vhc backend lower-env)
+% says how it is called. alias: let x = y or let x = lit, substituted by the
 % atom. multi: a binder of tuple or sum rep, its atoms one per leaf
 % or slot (Notes [Unboxed tuples] and [Unboxed sums] in (vhc backend
 % lower)). An alias and a multi have no IR var: the scope holds a
@@ -24,10 +24,12 @@
 % A head that lowering builds itself, not a call (lookup-prim-head in
 % (vhc backend lower-env)). primop: a table primop (tagToEnum# and
 % dataToTag*# too). pseudo: a GHC.Internal.Prim id with a pseudoop
-% entry (seq, realWorld#, …). unsafe_coerce: unsafeCoerce#.
+% entry (seq, realWorld#, …). unsafe_coerce: unsafeCoerce#. nospec:
+% GHC.Internal.Magic.nospec, the identity.
 :- chr_type head ---> primop(op :: primop)
                     ; pseudo(op :: pseudoop)
-                    ; unsafe_coerce.
+                    ; unsafe_coerce
+                    ; nospec.
 
 % An unboxed worker (unboxed-worker in (vhc backend lower-env)): an
 % extid of kind worker with no con, whose result tycon is prim. utuple:

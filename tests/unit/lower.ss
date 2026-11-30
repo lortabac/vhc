@@ -3661,3 +3661,96 @@
                 (list-tail (cdr ds) n))
   (check-equal! "module text: one line per form" (length ds)
                 (length (filter (lambda (c) (char=? c #\newline)) (string->list text)))))
+
+;;; Imported calls (S04.T06c, Note [Imported functions] in lower-env)
+
+;; xcall.vcore against the real iface of xcalllib.vcore (its stubs for
+;; the rest): calls and paps by atoms, and evaluated flags by kind.
+(define xlib-v (read-clean "tests/codegen/xcalllib.vcore"))
+(define xlib-iface (ir->iface (lower-with-stubs xlib-v) 0 0))
+(define xcall-v (read-clean "tests/codegen/xcall.vcore"))
+(define xcall-imports (stub-imports-with xcall-v (list xlib-iface)))
+(define xcall-m (lower-vcore xcall-v xcall-imports))
+(define xcall-tops (map ir->datum (ir:module-binds xcall-m)))
+
+(check-equal! "xlib: the kinds of its iface"
+              '(("add2" fun 2) ("adder" fun 1) ("cafV" caf) ("ioN" fun 2)
+                ("one" static_con (e "ghc-internal" "GHC.Internal.Types" "I#"))
+                ("pairSum" fun 3) ("st" fun 2) ("unitArg" fun 1))
+              (map (lambda (b)
+                     (cons (iface:binder-occ b)
+                           (let ([k (ir->datum (iface:binder-kind b))])
+                             (if (pair? k) k (list k)))))
+                   (iface:iface-binders xlib-iface)))
+(check-equal! "xcall: IR lint" '()
+              (map lint-problem->string
+                   (lint-ir (vcore->lint-env xcall-v xcall-imports) xcall-m)))
+(prints-back! "xcall" xcall-m)
+(idempotent! "xcall" xcall-m)
+
+(let* ([m "XCall"]
+       [check! (lambda (i occ rhs) (check-top! xcall-tops m i occ rhs))]
+       [lib (lambda (occ ev) (list 'var (list 'e "main" "XLib" occ) 'lifted ev))]
+       [x0 (ix "x" 0)])
+  (check! 0 "useAdd" (fun (list x0) (call (lib "add2" #t) (u x0) (lit 10))))
+  (check! 1 "papAdd"
+          (fun (list x0)
+               (let-in (lt "p" 1) (pap-ir (lib "add2" #t) (u x0)) (use (lt "p" 1)))))
+  (check! 2 "useAdder"
+          (fun (list x0 (ix "y" 1))
+               (eval-in (lt "r" 2) (call (lib "adder" #t) (u x0))
+                        (apply-ir (lt "r" 2) (u (ix "y" 1))))))
+  (check! 3 "useSt" (fun (list (ix "n" 0)) (call (lib "st" #t) 'void (u (ix "n" 0)))))
+  (check! 4 "usePair"
+          (fun (list (ix "a" 0) (ix "b" 1))
+               (call (lib "pairSum" #t) (u (ix "a" 0)) (u (ix "b" 1)) (lit 2))))
+  (check! 5 "papPair"
+          (fun (list (ix "a" 0) (ix "b" 1))
+               (let-in (lt "p" 2)
+                       (pap-ir (lib "pairSum" #t) (u (ix "a" 0)) (u (ix "b" 1)))
+                       (use (lt "p" 2)))))
+  (check! 6 "useUnit" (fun (list x0) (call (lib "unitArg" #t) 'void)))
+  ;; A static_con needs no force; a caf does.
+  (check! 8 "useOne"
+          (fun (list x0)
+               (eval-in (ix "n" 2) (use (lib "one" #t))
+                        (prim-ir "+#" (list (u (ix "n" 2)) (u x0)) 'no_effect))))
+  (check! 9 "mkS"
+          (fun (list x0) (let-in (lt "r" 1) (con-ir (top-e m "S") (u (lib "one" #t)))
+                                 (use (lt "r" 1)))))
+  (check! 11 "useCaf"
+          (fun (list x0)
+               (eval-in (lt "w" 1) (use (lib "cafV" #f))
+                        (eval-in (ix "n" 2) (use (lt "w" 1))
+                                 (prim-ir "+#" (list (u (ix "n" 2)) (u x0))
+                                          'no_effect)))))
+  ;; nospec @Int one is one.
+  (check-equal! "XCall: useNospec is useOne" (caddr (list-ref xcall-tops 8))
+                (caddr (list-ref xcall-tops 12)))
+  ;; A pap of an imported fun at the top is a caf (D216).
+  (check-equal! "XCall: papTop"
+                (list 'top (top m "papTop" #f)
+                      (thunk (let-in (lt "p" 0) (pap-ir (lib "add2" #t) (lit 5))
+                                     (use (lt "p" 0)))))
+                (list-ref xcall-tops 13)))
+
+;; useIO: two atoms, a call, though ioN's TYPE has one arrow then IO.
+(check! "XCall: useIO is a call of ioN on n and void"
+        (has-datum? (list-ref xcall-tops 7)
+                    (call (list 'var (list 'e "main" "XLib" "ioN") 'lifted #t)
+                          (u (ix "n" 0)) 'void)))
+
+;; Against all-caf stubs the same calls stay applies, of forced vars.
+(let ([tops (map ir->datum (ir:module-binds (lower-with-stubs xcall-v)))])
+  (check-equal! "XCall with caf stubs: useAdd is an apply"
+                (list 'top (top "XCall" "useAdd" #t)
+                      (fun (list (ix "x" 0))
+                           (eval-in (lt "h" 1)
+                                    (use (list 'var (list 'e "main" "XLib" "add2")
+                                               'lifted #f))
+                                    (apply-ir (lt "h" 1) (u (ix "x" 0)) (lit 10)))))
+                (car tops)))
+
+;; The Core-only iface of xcall is the IR one (D216: no imported
+;; relaxation, so papTop stays a caf).
+(ifaces-agree! "xcall" xcall-v xcall-m)

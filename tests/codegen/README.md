@@ -12,7 +12,10 @@ the tests write stub ifaces first, from the files' own extids and
 extdecls (tests/iface-stubs.sls: every imported value is a caf), and
 pass their dir with --iface-dir. --out is searched first, so data.vcore
 reads the DataLib.vbi that datalib.vcore gave in the same run. In
-process, the tests lower against the same stubs.
+process, the tests lower against the same stubs. A caf stub makes
+every imported value unknown, so its calls are applies; xcall.vcore
+gets the real iface of xcalllib.vcore instead (stub-imports-with in
+process, --out through the CLI), so its calls are calls.
 
 Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures` (tools/vcore-build.ss), as in tests/lower. Edit
@@ -74,3 +77,17 @@ tests/unit/vcore-build.ss builds every source again and compares.
 - datalib2.vcore: module DataLib again, with P's second field strict.
   Its .vbi is the stale interface that data.vcore is compiled against
   in tests/unit/vhc-backend.ss: exit 2.
+- xcalllib.vcore: module XLib, the funs that xcall.vcore calls
+  (S04.T06c): add2 (fun 2), adder (fun 1, returns a fun), st (a
+  State# param), pairSum (a tuple param: fun 3), unitArg (a (# #)
+  param: fun 1), ioN (fun 2, but its TYPE is Int# -> IO Int), one (a
+  static con) and cafV (a caf).
+- xcall.vcore: module XCall, calls of imported funs by atoms: an
+  exact call, a pap, an over-application (a call then an apply), the
+  State# and (##) args as void, a tuple arg flattened (a call and a
+  pap), an IO result (2 atoms, 1 arrow), the static con one in a case
+  and in a strict field (no force), the caf cafV (forced), nospec
+  @Int one (the identity: nospec has no binder anywhere), and papTop
+  = add2 5# (a caf, D216). The test checks the forms, then loads
+  XLib's and XCall's .so (in process and through the CLI) and calls
+  the tops.

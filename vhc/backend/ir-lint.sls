@@ -16,6 +16,7 @@
           (only (vhc backend names) top-symbol)
           (only (vhc backend rep) flat-reps rep-width box-con? erased-decl? rep=?)
           (only (vhc backend primops) lookup-primop prep-rep)
+          (only (vhc backend imports) imports-fun-arity imports-evaluated?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
@@ -36,7 +37,9 @@
   not lowering's: a lowering bug in a table would pass a lint that
   reads the same table. The rules it shares with lowering come from
   (vhc backend rep) only: flat-reps, rep-width, box-con?,
-  erased-decl?, rep=?. The own tops come from the IR module.
+  erased-decl?, rep=?. The own tops come from the IR module. The
+  kinds of imported values come from the imports, as lowering's do
+  (imports-fun-arity, imports-evaluated? in (vhc backend imports)).
 
   The rules, by group, with their codes (IR-, not Core Lint's) and
   messages. Comments in the code cite the codes.
@@ -46,8 +49,9 @@
     binder on the path, an own top or an extid. Locals are keyed by
     serial, as in Core Lint's Note [Local scope].
   - IR-S2 "not the binding's record": name, rep and evaluated as
-    bound. An extid's var is (var N REP (not lifted)), until S04.T06
-    gives imported arities.
+    bound. An extid's var is (var N REP E), E #t when REP is not
+    lifted or its iface kind is a value (fun, static_con, static_pap,
+    unlifted), #f for a caf or a name with no binder.
   - IR-S3 "worker or primop used as a value": an extid of those kinds.
   - IR-S4 "bound twice": a serial bound twice in one top (serials are
     unique in an entry, Note [Fresh names] in (vhc backend
@@ -68,10 +72,11 @@
     a con binder lifted or unlifted. "non-lifted top", "string top not
     addr".
   - IR-R4 "arg rep": an atom has its param's rep, where the param is
-    known: a call's, jump's or pap's callee, a con's REPARG leaves, a
-    primop's mono args, a foreign op's args. void fills a zero, lifted
-    or unlifted param (ir.chr Note [void]). Not checked: an eval of an
-    atom (ir.chr Note [eval of an atom]), apply args.
+    known: a call's, jump's or pap's own callee (an imported fun has
+    no param reps), a con's REPARG leaves, a primop's mono args, a
+    foreign op's args. void fills a zero, lifted or unlifted param
+    (ir.chr Note [void]). Not checked: an eval of an atom (ir.chr Note
+    [eval of an atom]), apply args.
   - IR-R5 "values rep": a values atom in a let-values rhs tail has its
     binder's rep. void fits only a zero binder: a pointer sum dummy is
     a cast of void (Note [Unboxed sums] in (vhc backend lower), D214).
@@ -91,14 +96,15 @@
   - IR-T1 "tail atom may be a thunk": in a tail of a fun or thunk body.
 
   Calls (Note [known_calls] in ir.chr):
-  - IR-C1 "call of no known fun": an own fun top, or a let or letrec
-    fun in scope (until S04.T06: imported funs with an arity too).
-  - IR-C2 "call arg count".
+  - IR-C1 "call of no known fun": an own fun top, a let or letrec fun
+    in scope, or an extid whose iface kind is fun N.
+  - IR-C2 "call arg count": the params, or N atoms.
   - IR-C3 "call of a unary class op": an own selector of a UNARY class
     is never called (Note [Unary class magic] in (vhc backend lower)).
   - IR-C4 "apply of a fn not evaluated", "apply of a non-lifted fn",
     "apply with no args".
-  - IR-C5 "pap of no known fun", "pap arg count" (1 <= args < arity).
+  - IR-C5 "pap of no known fun", "pap arg count" (1 <= args < arity;
+    an imported fun N: 1 <= atoms < N).
   - IR-C6 "known_calls fun used as a value" (an atom, an apply or pap
     fn), "known_calls on a top".
   - IR-C7 "fun with no params": only joins may have none.
@@ -186,9 +192,10 @@
 
   ;; One per module. exts: the extids by symbol. cons: the con of each
   ;; constructor name (conref). unary-sels: the own selectors of a
-  ;; UNARY class, by symbol (a set).
+  ;; UNARY class, by symbol (a set). imports: the ifaces the module is
+  ;; compiled against ((vhc backend imports)).
   (define-record-type env
-    (fields unit module exts cons unary-sels)
+    (fields unit module exts cons unary-sels imports)
     (sealed #t))
 
   ;; A constructor and its decl.
@@ -197,12 +204,13 @@
     (sealed #t))
 
   ;; The env of the vcore v. imports: the ifaces v is compiled against
-  ;; ((vhc backend imports)). Not read yet: S04.T06c checks imported
-  ;; calls by their kinds.
+  ;; ((vhc backend imports)): the kinds of imported values (IR-S2,
+  ;; IR-C1, IR-C2, IR-C5).
   (define (vcore->lint-env v imports)
     (let* ([h (cf:vcore-header v)]
            [env (make-env (core:header-unit h) (core:header-module h)
-                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable))]
+                          (make-eq-hashtable) (make-eq-hashtable) (make-eq-hashtable)
+                          imports)]
            [decls (append (cf:vcore-decls v)
                           (map core:extdecl-decl (cf:vcore-extdecls v)))]
            [unary (make-eq-hashtable)])
@@ -492,9 +500,31 @@
         [(core:vanilla) (ext-record! w x rep)]
         [(core:classop) (ext-record! w x rep)])))
 
+  ;; IR-S2 on a use x of a vanilla or classop extid of rep.
   (define (ext-record! w x rep)
-    (unless (var=? x (ir:make-var (ir:var-name x) rep (not (core:lifted? rep))))
-      (bad-var! w "not the binding's record" x)))
+    (let ([evaluated? (imports-evaluated? (env-imports (env-of w)) (ir:var-name x) rep)])
+      (unless (var=? x (ir:make-var (ir:var-name x) rep evaluated?))
+        (bad-var! w "not the binding's record" x))))
+
+  ;; N when x is an extid of kind vanilla or classop whose iface kind is
+  ;; fun N, else none.
+  (define (imported-arity w x)
+    (let* ([name (ir:var-name x)]
+           [env (env-of w)]
+           [e (match name
+                [(core:e _ _ _) (hashtable-lookup (env-exts env) (top-symbol name))]
+                [(core:l _ _) none])])
+      (if (and e (value-extid? e))
+          (imports-fun-arity (env-imports env) name)
+          none)))
+
+  ;; Is e an extid of kind vanilla or classop?
+  (define (value-extid? e)
+    (match (core:extid-kind e)
+      [(core:vanilla) #t]
+      [(core:classop) #t]
+      [(core:worker) #f]
+      [(core:primop) #f]))
 
   ;; The params of x when it is a known fun: an own fun top, or a local
   ;; bound to a fun.
@@ -673,11 +703,15 @@
       [(ir:pap f as)
        (use! w f)
        (value-use! w f)
-       (let ([ps (fun-params w f)])
+       (let ([ps (fun-params w f)]
+             [n (imported-arity w f)])
          (cond
-           [(not ps) (bad-rhs! w "pap of no known fun" r)]
-           [(not (< 0 (length as) (length ps))) (bad-rhs! w "pap arg count" r)]
-           [else (arg-reps! w (known-reps (list-head ps (length as))) as)]))
+           [ps
+            (if (< 0 (length as) (length ps))
+                (arg-reps! w (known-reps (list-head ps (length as))) as)
+                (bad-rhs! w "pap arg count" r))]
+           [n (unless (< 0 (length as) n) (bad-rhs! w "pap arg count" r))]
+           [else (bad-rhs! w "pap of no known fun" r)]))
        (atoms! w as)]
       [(ir:string _) (bad-rhs! w "string rhs not in a top" r)]))
 
@@ -986,11 +1020,15 @@
   ;; IR-C1, IR-C2, IR-R4, IR-C3.
   (define (call! w e f as)
     (use! w f)
-    (let ([ps (fun-params w f)])
+    (let ([ps (fun-params w f)]
+          [n (imported-arity w f)])
       (cond
-        [(not ps) (bad-expr! w "call of no known fun" e)]
-        [(not (= (length ps) (length as))) (bad-expr! w "call arg count" e)]
-        [else (arg-reps! w (known-reps ps) as)]))
+        [ps
+         (if (= (length ps) (length as))
+             (arg-reps! w (known-reps ps) as)
+             (bad-expr! w "call arg count" e))]
+        [n (unless (= n (length as)) (bad-expr! w "call arg count" e))]
+        [else (bad-expr! w "call of no known fun" e)]))
     (match (ir:var-name f)
       [(core:e _ _ _)
        (when (hashtable-contains? (env-unary-sels (env-of w))

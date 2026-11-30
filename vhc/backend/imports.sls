@@ -9,6 +9,8 @@
     ;; The imports of a module
     ifaces->imports tycons->imports imports-binder imports-tycon imports-tycons
     imports-source
+    ;; Imported values (Note [Imported functions] in (vhc backend lower-env))
+    imports-kind imports-fun-arity imports-evaluated?
     ;; Parts, for tests and the stubs
     needed-modules need-unit need-module need-name prim-iface prim-module? name-text)
   (import (chezscheme)
@@ -17,6 +19,7 @@
           (only (vhc backend iface) read-iface bad-iface-error?)
           (only (vhc backend names) iface-path)
           (only (vhc backend core-iface) decl->tycon decl-name)
+          (only (vhc backend rep) value-kind?)
           (only (vhc backend primops) all-primops all-pseudoops all-primtypes prep-rep)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
@@ -310,6 +313,33 @@
   ;; The tycon of the e name in its module's iface, or none.
   (define (imports-tycon imports name)
     (table-tycon (imports-loaded imports) name))
+
+  ;; The kind of the imported value name in its module's iface, or
+  ;; none: no iface (the module itself), or no binder (nospec).
+  (define (imports-kind imports name)
+    (let ([b (imports-binder imports name)])
+      (if b (some (iface:binder-kind b)) none)))
+
+  ;; N when the imported value name is a fun N, else none.
+  (define (imports-fun-arity imports name)
+    (let ([k (imports-kind imports name)])
+      (if k
+          (match k
+            [(iface:fun n) (some n)]
+            [(iface:caf) none]
+            [(iface:static_con _) none]
+            [(iface:static_pap _) none]
+            [(iface:unlifted) none])
+          none)))
+
+  ;; Is a use of the imported value name, of rep, evaluated in the IR?
+  ;; Yes when it is not lifted, or its kind is a value (value-kind? in
+  ;; (vhc backend rep): fun, static_con, static_pap, unlifted). Not for
+  ;; a caf, nor for a name with no binder.
+  (define (imports-evaluated? imports name rep)
+    (or (not (core:lifted? rep))
+        (let ([k (imports-kind imports name)])
+          (and k (value-kind? k)))))
 
   ;; Where the iface of name's module came from, for messages: its
   ;; path, or "the built-in GHC.Internal.Prim". none when imports has

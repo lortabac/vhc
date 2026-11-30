@@ -7,7 +7,7 @@
         (vhc std) (vhc match)
         (only (vhc core read) read-core-file)
         (vhc backend cross-check)
-        (only (vhc backend imports) ifaces->imports)
+        (only (vhc backend imports) ifaces->imports tycons->imports)
         (only (vhc backend ir-iface) ir->iface)
         (only (vhc backend lower-env) make-type-env arity-mismatch?)
         (prefix (ychr ground-types core) core:)
@@ -20,6 +20,9 @@
     v))
 
 (define (golden m) (string-append "tests/core/golden/main/" m ".vcore"))
+
+;; Imports with only the built-in Prim, for make-type-env.
+(define no-imports (tycons->imports '()))
 
 ;; The iface of the vcore v, lowered against its stubs.
 (define (real-iface v) (ir->iface (lower-with-stubs v) 0 0))
@@ -258,7 +261,7 @@
 
 ;; Reps.nested takes one tuple of 3 leaves: fun 3.
 (let* ([reps (read-vcore (golden "Reps"))]
-       [env (make-type-env reps)]
+       [env (make-type-env reps no-imports)]
        [ty (top-type reps "nested")])
   (check-equal! "arity: a tuple param, fun 3" #f (arity-mismatch? env ty 3))
   (check-equal! "arity: a tuple param straddles 2" #t (arity-mismatch? env ty 2))
@@ -267,12 +270,12 @@
 ;; Main.main :: IO (): IO is a newtype of a function, so any arity is
 ;; not known to be wrong.
 (let* ([m (read-vcore (golden "Main"))]
-       [env (make-type-env m)]
+       [env (make-type-env m no-imports)]
        [ty (top-type m "main")])
   (check-equal! "arity: IO (), fun 1" #f (arity-mismatch? env ty 1))
   (check-equal! "arity: IO (), fun 2" #f (arity-mismatch? env ty 2)))
 
-(let ([env (make-type-env data)])
+(let ([env (make-type-env data no-imports)])
   (check-equal! "arity: Int, fun 0" #f (arity-mismatch? env int-box 0))
   (check-equal! "arity: Int, fun 1" #t (arity-mismatch? env int-box 1))
   (check-equal! "arity: State# is one param" #f
@@ -283,3 +286,26 @@
                                  1))
   (check-equal! "arity: a type var is not known" #f
                 (arity-mismatch? env (core:make-tv (core:make-l "a" 0)) 2)))
+
+;;; nospec (S04.T06c): GHC wires it in with no binder anywhere, so its
+;;; extid is skipped. Another GHC.Internal.Magic extid with no binder
+;;; is still a problem.
+(let* ([xcall (read-vcore "tests/codegen/xcall.vcore")]
+       [magic (find (lambda (x) (string=? (iface:iface-module x) "GHC.Internal.Magic"))
+                    (stub-ifaces (list xcall)))]
+       [bare (iface:iface-with-binders magic '())]
+       [run (lambda (v)
+              (cross-check v (ifaces->imports v "d"
+                                              (stubs-but v "GHC.Internal.Magic" bare))))]
+       [lazy (core:make-e "ghc-internal" "GHC.Internal.Magic" "lazy")])
+  (check-equal! "nospec: no binder, no problem" '() (run xcall))
+  (check-equal! "lazy: no binder, a problem"
+                (list (string-append "interface mismatch with"
+                                     " d/ghc-internal/GHC.Internal.Magic.vbi:"
+                                     " ghc-internal:GHC.Internal.Magic.lazy:"
+                                     " no binder in the interface"))
+                (run (cf:vcore-with-extids
+                      xcall
+                      (cons (core:make-extid lazy (arr int-box int-box) core:lifted
+                                             core:vanilla)
+                            (cf:vcore-extids xcall))))))

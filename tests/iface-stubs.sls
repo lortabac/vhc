@@ -14,7 +14,7 @@
 ;;; With every imported value a caf, lowering is what it was before
 ;;; T06b.
 (library (tests iface-stubs)
-  (export stub-ifaces write-stub-ifaces! stub-imports
+  (export stub-ifaces write-stub-ifaces! stub-imports stub-imports-with
           lower-with-stubs try-lower-with-stubs lower-env-with-stubs
           lint-env-with-stubs)
   (import (chezscheme)
@@ -130,6 +130,20 @@
   ;; The imports of v from its own stubs, with no file.
   (define (stub-imports v)
     (ifaces->imports v "stubs" (stub-ifaces (list v))))
+
+  ;; The imports of v from its own stubs, but each of the ifaces in
+  ;; place of the stub of its module (a real one, for imported funs).
+  (define (stub-imports-with v ifaces)
+    (ifaces->imports v "stubs"
+                     (append ifaces
+                             (filter (lambda (s)
+                                       (not (exists (lambda (x) (same-module? s x))
+                                                    ifaces)))
+                                     (stub-ifaces (list v))))))
+
+  (define (same-module? a b)
+    (and (string=? (iface:iface-unit a) (iface:iface-unit b))
+         (string=? (iface:iface-module a) (iface:iface-module b))))
 
   ;; Lowering, the lint env and the lower env of v against its stubs.
   (define (lower-with-stubs v) (lower-vcore v (stub-imports v)))

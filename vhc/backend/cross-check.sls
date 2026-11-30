@@ -7,7 +7,7 @@
           (vhc std)
           (vhc match)
           (only (vhc core print) print-rep)
-          (only (vhc backend rep) rep=?)
+          (only (vhc backend rep) rep=? nospec-name?)
           (only (vhc backend core-iface) decl->tycon decl-name)
           (only (vhc backend lower-env) make-type-env arity-mismatch?)
           (only (vhc backend imports) imports-binder imports-tycon imports-source
@@ -36,7 +36,9 @@
   - a vanilla, classop or primop extid: its binder exists, its REP is
     the binder's rep, and for fun N the TYPE can take N params (Note
     [Arity from TYPE]). A primop with no binder is skipped: a SIMD
-    op, which lowering reports as a diag.
+    op, which lowering reports as a diag. So is nospec: GHC wires it
+    in with no binder anywhere, and lowering drops it (Note [Magic
+    ids] in (vhc backend lower)).
   - a worker extid: nothing. Its con is checked with its decl.
   - a data, newtype, class or prim extdecl: the tycon exists, and
     decl->tycon of the extdecl equals it: the dkind, the con count,
@@ -73,7 +75,7 @@
   ;; The problems of v against imports, extids then extdecls, in Core
   ;; order: "interface mismatch with VBI: WHAT" (Note [Cross-check]).
   (define (cross-check v imports)
-    (let ([env (make-type-env v)])
+    (let ([env (make-type-env v imports)])
       (append (fold-right (lambda (x acc)
                             (let ([p (check-extid env imports x)])
                               (if p (cons p acc) acc)))
@@ -109,9 +111,10 @@
            [source (imports-source imports name)])
       (if source
           (let ([b (imports-binder imports name)])
-            (if b
-                (binder-problem env source x b)
-                (some (mismatch source name "no binder in the interface"))))
+            (cond
+              [b (binder-problem env source x b)]
+              [(nospec-name? name) none]
+              [else (some (mismatch source name "no binder in the interface"))]))
           none)))
 
   ;; The first difference between the extid x and its binder b.
