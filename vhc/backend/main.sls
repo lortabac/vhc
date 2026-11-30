@@ -20,7 +20,6 @@
   (export main)
   (import (chezscheme)
           (vhc std)
-          (vhc core read)
           (vhc match)
           (vhc cli)
           (only (vhc core text) diag-at)
@@ -228,12 +227,6 @@
                   none))]
         [else none])))
 
-  ;; The names (vhc runtime) exports. library-exports needs the library
-  ;; loaded, so this loads it first (Note [Compiling the code]).
-  (define (load-runtime-exports!)
-    (environment '(vhc runtime))
-    (library-exports '(vhc runtime)))
-
   ;; What compile-file! gives for one file: its diags, a problem that
   ;; is no diag (an opt string, "PATH: …", for exit 2), and a note (an
   ;; opt string, "PATH: …", printed with no status: D217). A note comes
@@ -270,23 +263,9 @@
         (finder-failed! finder (core:header-unit h) (core:header-module h)))
       outcome))
 
-  ;; What the read phase gives for a file: the hash of its bytes
-  ;; (core_hash), and the reader's value and diags.
-  (define-record-type input
-    (fields hash value diags)
-    (sealed #t))
-
-  ;; Reads the file once: hashes the bytes, decodes them and parses the
-  ;; text. The hash comes first, so the bytes can go once decoded. Bad
-  ;; UTF-8 raises, with the port named path: run!'s guard prints it
-  ;; and stops (Note [One read per file]).
-  (define (read-core path)
-    (let* ([bv (read-file->bytevector path)]
-           [hash (fnv1a-64 bv)]
-           [text (bytevector->string/strict bv path)])
-      (let-values ([(v diags) (read-core-text path text)])
-        (make-input hash v diags))))
-
+  ;; The read phase is read-core of (vhc backend iface). Bad UTF-8
+  ;; raises, with the port named path: run!'s guard prints it and
+  ;; stops (Note [One read per file]).
   (define (compile-body! opts timer runtime rhash finder path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]

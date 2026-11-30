@@ -231,3 +231,15 @@
                                  (apply append
                                         (map (lambda (u) (missing-in (driver:unit-lib u)))
                                              typed-units)))))
+
+;;; The umbrella's table (checker/prims/vhc-runtime.scm)
+
+;; It has only a few names, and each is an export of (vhc runtime).
+(define umbrella (sigs-for-library tables '(vhc runtime)))
+
+(check! "umbrella: the table is there" (some? umbrella))
+(check-equal! "umbrella: names not exported" '()
+              (let ([exports (begin (environment '(vhc runtime))
+                                    (library-exports '(vhc runtime)))])
+                (filter (lambda (n) (not (memq n exports)))
+                        (sig-table-names umbrella))))

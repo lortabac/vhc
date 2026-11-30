@@ -17,10 +17,20 @@ of the parts, and that every runtime file but prims and version is a
 part. A new runtime export or library goes in there too.
 
 It is a trusted library for the checker, like prims and exception:
-never checked (a checked library can't re-export), and with no
-signature table: in checked code its names have no type
-(`docs/checker.md`). Runtime libraries must not import it: that is an
-import cycle.
+never checked (a checked library can't re-export). Its signature
+table, `checker/prims/vhc-runtime.scm`, has only the names the tools
+use; in checked code the other names have no type (`docs/checker.md`,
+D218). Keep the table in step with the exports:
+`tests/unit/prims.ss` checks each name is one.
+
+| Name | Type | Used by |
+|---|---|---|
+| `whnf` | `(a) -> any` | `vhc-run`: forces a NAME |
+
+A tool imports a name with `(only (vhc runtime) NAME)`. It takes
+exceptions from `(vhc runtime exception)`, which has its own table.
+Runtime libraries must not import the umbrella: that is an import
+cycle.
 
 To read `library-exports` of a runtime library, load it first
 (`(environment '(vhc runtime ffi))`): it raises on a library that is

@@ -8,8 +8,9 @@
 ;;; only) and (vhc runtime version).
 ;;;
 ;;; The checker treats it as trusted, like prims and exception: it is
-;;; never checked (re-exports are not in the subset, D132). It has no
-;;; signature table, so its names have no type in checked code
+;;; never checked (re-exports are not in the subset, D132). Its
+;;; signature table, checker/prims/vhc-runtime.scm, has only the names
+;;; the tools use (vhc-run); the others have no type in checked code
 ;;; (docs/checker.md). The runtime libraries must not import it: that
 ;;; would be a cycle.
 (library (vhc runtime)

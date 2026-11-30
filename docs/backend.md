@@ -2,14 +2,16 @@
 
 vhc-backend compiles .vcore files (Core exported with the externals
 option) to Chez objects and backend interfaces, and prints interfaces.
-It is a developer tool until `vhc` (M8). Spec: §2.2, §9.1, §9.2,
-D191 (2), D195, D210, D216, D217.
+vhc-run loads the objects of a program and forces some of its
+binders. They are developer tools until `vhc` (M8). Spec: §2.2,
+§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218.
 
 ## Commands
 
     vhc-backend compile [--out DIR] [--iface-dir DIR]... [--level 2|3]
                         [--dump-ir] [--dump-scheme] [--timings] FILE...
     vhc-backend iface FILE.vbi
+    vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -109,3 +111,54 @@ no totals.
 
 Prints the .vbi as text, one s-expression per line. A bad file is
 exit 2 with the reader's message.
+
+## vhc-run
+
+Loads the program whose root module is FILE.vcore's (its header), then
+forces each NAME, a top-level binder of that module, and prints `NAME =
+VALUE` on stdout. With no NAME it only loads. Options come first; the
+NAMEs are the rest, or what follows `--` (for a NAME like `-->`).
+After the first NAME everything is a NAME, `--` too.
+
+- `--obj DIR` (default `.`): where the compiled modules are, as
+  compile's --out. Repeat it to search several dirs: the first
+  `<dir>/<unit>/<Module>.vbi` found wins, and its .so must be next
+  to it.
+- `--trace`: print `load UNIT:MODULE SO` on stderr for each object,
+  before it loads.
+- `--core FILE.vcore`: the root module's Core, the file it was
+  compiled from (its hash must be the .vbi's core_hash).
+
+The modules to load are the root and every module its .vbi refs name,
+transitively. They load deps first. In an hs-boot cycle the module
+whose static data reads the other's top (a con top's field) goes
+second. Two modules whose static data read each other are "cycle with
+static data", exit 2: no placeholders in M2.
+
+VALUE is a stand-in until the printer (S05.T02): Chez's `write` of the
+value in WHNF. A box Int is its number. An exception while forcing
+prints `NAME = *** exception: MSG` and the next NAME still runs.
+
+Exit status: 0 ok. 1 forcing some NAME raised. 2 anything else, before
+any NAME is forced: bad usage, a missing file or dir, a .vcore that
+doesn't read or has no externals section, a NAME with no binder in the
+root module, a module with no .vbi or a bad one, a .vbi with no .so,
+a root .vbi compiled from another .vcore, an object compiled against
+another runtime, a cycle with static data, a load error, an unresolved
+external, no build, or an internal error.
+
+"unresolved external U:M.occ" is checked at three points:
+- before loading: a vanilla or classop extid of the root whose module
+  is loaded but whose .vbi has no such binder (same at level 2 and 3);
+- while loading, level 2 only: static data that reads a variable no
+  loaded module defines (Chez's "variable X is not bound");
+- after loading: a NAME whose variable is not defined.
+
+References between modules other than the root are not checked
+before loading. A stale one is "unresolved external" when static data
+reads it at load at level 2; otherwise (level 3, or a read when the
+code runs) it is undefined behaviour or a Chez error while forcing.
+
+Any rebuild of the runtime makes every object stale: Chez refuses to
+load a .so compiled against another build of (vhc runtime). vhc-run
+says "run make build, then compile it again".

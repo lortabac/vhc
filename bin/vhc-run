@@ -1,0 +1,34 @@
+#!/usr/bin/env -S scheme --script
+;;; vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]:
+;;; loads a compiled program and forces the named binders of its root
+;;; module, printing "NAME = VALUE" each. The work is in (vhc backend
+;;; run); see docs/backend.md.
+;;;
+;;; This is only a launcher: the shared part is bin/launch.ss (see
+;;; there for why it breaks some STYLE rules, and why it needs make
+;;; build).
+;;;
+;;; --obj DIR (default .) is where the .vbi and .so files are, as
+;;; vhc-backend compile's --out: the first DIR with the module wins.
+;;; --trace prints each object it loads on stderr. With no NAME it
+;;; only loads.
+;;;
+;;; Exit status: 0 ok, 1 forcing some NAME raised (printed as
+;;; "NAME = *** exception: MSG"), 2 bad usage, a missing file or dir,
+;;; a .vcore that doesn't read or has no externals, a NAME with no
+;;; binder, a missing or bad .vbi or .so, a stale object, a cycle with
+;;; static data, a load error, an unresolved external, no build, or
+;;; an internal error. A broken build (a library not found on import)
+;;; is an uncaught Chez error: 255.
+(import (chezscheme))
+
+(define tool "vhc-run")
+
+;; The shared launcher body, next to this file: sets root and the
+;; library paths.
+(load (let ([dir (path-parent (car (command-line)))])
+        (if (string=? dir "") "launch.ss" (string-append dir "/launch.ss"))))
+
+(import (vhc backend run))
+
+(exit (main (command-line-arguments)))

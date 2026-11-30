@@ -1,7 +1,8 @@
 # Codegen fixtures
 
-Hand-written Core for tests/unit/codegen.ss. Each file reads, lints
-and lowers clean, and its IR lints clean. The test compiles the
+Hand-written Core for tests/unit/codegen.ss (and for
+tests/unit/vhc-run.ss: the last four files below). Each file reads,
+lints and lowers clean, and its IR lints clean. The test compiles the
 module's code (vhc backend codegen) at levels 3 and 2, loads the .so
 in the test process and calls its tops; then it does the same through
 bin/vhc-backend compile.
@@ -91,3 +92,13 @@ tests/unit/vcore-build.ss builds every source again and compares.
   = add2 5# (a caf, D216). The test checks the forms, then loads
   XLib's and XCall's .so (in process and through the CLI) and calls
   the tops.
+- loadlib.vcore, loaduse.vcore: a two-module program for
+  tests/unit/vhc-run.ss (S05.T01b). Own box type N (so nothing needs
+  GHC.Internal.Types at run time) and record Q. LoadLib: k = N 3#
+  and q = Q k (static cons), add (fun 2). LoadUse: two = N 2#, sq =
+  Q LoadLib.k (reads LoadLib at load: a static ref, so LoadLib loads
+  first), the CAFs r = add two k (5) and after = add two two (4),
+  and boom (quotInt# by 0: divide by zero).
+- cyca.vcore, cycb.vcore: an hs-boot cycle for
+  tests/unit/vhc-run.ss. CycA reads CycB.qb only in the CAF ra (1);
+  CycB's qb = Q CycA.a reads CycA at load. So CycA loads first.

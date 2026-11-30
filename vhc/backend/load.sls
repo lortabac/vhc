@@ -1,0 +1,338 @@
+;;; The loader of vhc-run (spec §9.1, D99, D218): finds the objects of
+;;; a program's modules, puts them in load order, checks them and
+;;; loads them. See Note [Load order] and Note [Load checks].
+(library (vhc backend load)
+  (export
+    ;; Objects
+    make-obj obj-iface obj-vbi obj-so obj-name make-found find-obj
+    ;; Plans
+    plan-objs plan-problem closure-order plan-load
+    ;; Loading
+    load-objs!)
+  (import (chezscheme)
+          (vhc std)
+          (vhc match)
+          (only (vhc cli) condition->string)
+          (only (vhc backend iface) read-iface hash-hex bad-iface-error?)
+          (only (vhc backend names) iface-path object-path module-key decode-top)
+          (only (vhc backend imports) name-text)
+          (prefix (ychr ground-types core) core:)
+          (prefix (ychr ground-types iface) iface:))
+
+  #| Note [Load order]
+
+  A program is its root module (the header of the --core file) and
+  every module the root refers to, transitively: the refs of each
+  .vbi (D99, Note [Static refs] in iface.chr). GHC.Internal.Prim is
+  never a ref. closure-order finds them, then orders them in two
+  steps:
+
+  1. A depth-first post-order over all refs from the root, in each
+     .vbi's ref order, skipping a module already seen. Deps come
+     first, but in an hs-boot cycle one edge has to go the wrong way.
+  2. Each module of step 1, in turn, after its static deps, depth
+     first, static refs only. A static ref is static data (a con
+     top's field) that reads another module's top at load, so that
+     module must be loaded first. Other refs are read when the code
+     runs, after every load.
+
+  Example: A refers to B in a function, B has qb = Q A.a. Step 1 from
+  A gives B, A; step 2 puts A before B.
+
+  A cycle of static refs is "cycle with static data: U:A -> U:B ->
+  U:A", exit 2. M2 has no placeholders for it (D218, spec §9.1).
+  |#
+
+  #| Note [Load checks]
+
+  Before anything is loaded, plan-load checks, in this order, and
+  stops at the first problem (each is exit 2 in vhc-run):
+
+  - every module of the closure has a .vbi: "no object for U:M
+    (needed by U:N)", or "(the module of PATH)" for the root. A bad
+    .vbi gives the reader's message;
+  - no static cycle (Note [Load order]);
+  - the root's core_hash is the hash of the --core file: else "VBI:
+    compiled from another .vcore than PATH: compile it again";
+  - then for each object in load order: its .so is there, next to
+    its .vbi, and its runtime hash is this run's (Note [Runtime hash]
+    in iface.chr).
+
+  vhc-run then checks the root's extids against the .vbi binders
+  (Note [Running] in (vhc backend run)).
+
+  Then load-objs! loads each .so in order. Chez also checks the
+  runtime: a .so compiled against another build of (vhc runtime)
+  raises "different compilation instance" on load. So any runtime
+  rebuild makes every .so stale, even with the same exports. That is
+  "SO: compiled against another build of (vhc runtime): run make
+  build, then compile it again". The runtime hash only gives a
+  friendlier message first.
+
+  A static con that reads a variable no loaded module defines raises
+  "variable X is not bound" at load, at level 2. When X is a top
+  (decode-top), that is "unresolved external U:M.occ": a stale module
+  that is not the root. At level 3 the read is not checked: undefined
+  behaviour. Any other raise is "SO: load failed: TEXT".
+  |#
+
+  ;;; Objects
+
+  ;; A compiled module: its iface, read from the .vbi at vbi, and the
+  ;; path of its .so (next to the .vbi, maybe missing).
+  (define-record-type obj
+    (fields iface vbi so)
+    (sealed #t))
+
+  ;; UNIT:MODULE of o.
+  (define (obj-name o)
+    (let ([x (obj-iface o)])
+      (string-append (iface:iface-unit x) ":" (iface:iface-module x))))
+
+  ;; What a lookup finds for a module: its obj, or a problem (a bad
+  ;; .vbi), or neither (no .vbi). Both opt.
+  (define-record-type found
+    (fields obj problem)
+    (sealed #t))
+
+  ;; What the first of dirs that has the .vbi of unit:module gives.
+  ;; A bad .vbi is the reader's message (Note [Bad interface errors] in
+  ;; (vhc backend iface)); only the read is guarded, so any other raise
+  ;; stays an internal error.
+  (define (find-obj dirs unit module)
+    (cond
+      [(null? dirs) (make-found none none)]
+      [(file-exists? (iface-path (car dirs) unit module))
+       (let* ([vbi (iface-path (car dirs) unit module)]
+              [so (object-path (car dirs) unit module)])
+         (guard (c [(i/o-error? c) (raise c)]
+                   [(bad-iface-error? c) (make-found none (some (condition-message c)))])
+           (make-found (some (make-obj (read-iface vbi unit module) vbi so)) none)))]
+      [else (find-obj (cdr dirs) unit module)]))
+
+  ;;; Plans
+
+  ;; What the plan gives: the objs in load order, or the problem.
+  (define-record-type plan
+    (fields objs problem)
+    (sealed #t))
+
+  ;; A module to find, and why: "needed by U:M" or "the module of PATH".
+  (define-record-type need
+    (fields unit module why)
+    (sealed #t))
+
+  ;; The closure of root unit:module in load order (Note [Load
+  ;; order]). why: why the root is needed. lookup: unit and module to
+  ;; a found. A missing or bad module, or a static cycle, is the
+  ;; problem.
+  (define (closure-order unit module why lookup)
+    (let-values ([(table problem) (closure (make-need unit module why) lookup)])
+      (if problem
+          (make-plan '() (some problem))
+          (let-values ([(keys cycle)
+                        (static-order table (post-order table (module-key unit module)))])
+            (if cycle
+                (make-plan '() (some cycle))
+                (make-plan (map (lambda (k) (table-obj table k)) keys) none))))))
+
+  ;; The objs from root, by module-key, and none; or the problem of the
+  ;; first module not found or bad.
+  (define (closure root lookup)
+    (let ([table (make-hashtable string-hash string=?)])
+      (let loop ([todo (list root)])
+        (match todo
+          [() (values table none)]
+          [(cons n rest)
+           (let ([key (module-key (need-unit n) (need-module n))])
+             (if (hashtable-contains? table key)
+                 (loop rest)
+                 (let ([f (lookup (need-unit n) (need-module n))])
+                   (cond
+                     [(found-problem f) => (lambda (p) (values table (some p)))]
+                     [(found-obj f)
+                      => (lambda (o)
+                           (hashtable-set! table key o)
+                           (loop (append (map (lambda (r) (ref-need r o))
+                                              (iface:iface-refs (obj-iface o)))
+                                         rest)))]
+                     [else
+                      (values table
+                              (some (string-append "no object for " (need-unit n) ":"
+                                                   (need-module n) " (" (need-why n)
+                                                   ")")))]))))]))))
+
+  ;; The need of ref r of o.
+  (define (ref-need r o)
+    (let ([d (iface:ref-dep r)])
+      (make-need (core:dep-unit d) (core:dep-module d)
+                 (string-append "needed by " (obj-name o)))))
+
+  ;; The obj of key in table. It is there: the closure has every ref.
+  (define (table-obj table key)
+    (or (hashtable-lookup table key)
+        (error 'table-obj "module not in the closure" key)))
+
+  ;; The keys of the refs of key's obj that pass keep?, in the .vbi's
+  ;; order.
+  (define (ref-keys table key keep?)
+    (map (lambda (r)
+           (let ([d (iface:ref-dep r)])
+             (module-key (core:dep-unit d) (core:dep-module d))))
+         (filter keep? (iface:iface-refs (obj-iface (table-obj table key))))))
+
+  ;; Keeps every ref, for ref-keys.
+  (define (any-ref? r) #t)
+
+  ;; Step 1 of Note [Load order]: depth-first post-order over all refs
+  ;; from root, a key each.
+  (define (post-order table root)
+    (let ([seen (make-hashtable string-hash string=?)]
+          [acc (box '())])
+      (define (visit! key)
+        (unless (hashtable-contains? seen key)
+          (hashtable-set! seen key #t)
+          (for-each visit! (ref-keys table key any-ref?))
+          (set-box! acc (cons key (unbox acc)))))
+      (visit! root)
+      (reverse (unbox acc))))
+
+  ;; Step 2 of Note [Load order]: the keys of post, each after its
+  ;; static deps. Gives the keys and none, or '() and the problem of a
+  ;; static cycle.
+  (define (static-order table post)
+    (let ([done (make-hashtable string-hash string=?)]
+          [acc (box '())])
+      ;; Visits key. stack: the keys being visited, innermost first.
+      ;; Gives the problem of a cycle, or none.
+      (define (visit! key stack)
+        (cond
+          [(hashtable-contains? done key) none]
+          [(exists (lambda (k) (string=? k key)) stack)
+           (some (cycle-text table key stack))]
+          [else
+           (let loop ([deps (ref-keys table key iface:ref-static)])
+             (cond
+               [(null? deps)
+                (hashtable-set! done key #t)
+                (set-box! acc (cons key (unbox acc)))
+                none]
+               [(visit! (car deps) (cons key stack)) => (lambda (p) (some p))]
+               [else (loop (cdr deps))]))]))
+      (let loop ([keys post])
+        (cond
+          [(null? keys) (values (reverse (unbox acc)) none)]
+          [(visit! (car keys) '()) => (lambda (p) (values '() (some p)))]
+          [else (loop (cdr keys))]))))
+
+  ;; "cycle with static data: U:A -> U:B -> U:A": the cycle that
+  ;; reaches key again, stack innermost first.
+  (define (cycle-text table key stack)
+    (let* ([path (let loop ([ks (reverse stack)])
+                   (cond
+                     [(null? ks) (error 'cycle-text "key not on the stack" key)]
+                     [(string=? (car ks) key) ks]
+                     [else (loop (cdr ks))]))]
+           [names (map (lambda (k) (obj-name (table-obj table k)))
+                       (append path (list key)))])
+      (call-with-string-output-port
+        (lambda (out)
+          (put-string out "cycle with static data: ")
+          (put-string out (car names))
+          (for-each (lambda (n) (put-string out " -> ") (put-string out n))
+                    (cdr names))))))
+
+  ;; The plan to load the program whose root is unit:module (Note
+  ;; [Load checks]). core-path: the --core file, core-hash its hash.
+  ;; rhash: this run's runtime hash. lookup: as closure-order's.
+  (define (plan-load unit module core-path core-hash rhash lookup)
+    (let ([p (closure-order unit module (string-append "the module of " core-path)
+                            lookup)])
+      (if (plan-problem p)
+          p
+          (let ([root (table-root (plan-objs p) unit module)])
+            (cond
+              [(not (= (iface:iface-core_hash (obj-iface root)) core-hash))
+               (make-plan '() (some (string-append (obj-vbi root)
+                                                   ": compiled from another .vcore than "
+                                                   core-path ": compile it again")))]
+              [(find-problem (lambda (o) (obj-problem o rhash)) (plan-objs p))
+               => (lambda (msg) (make-plan '() (some msg)))]
+              [else p])))))
+
+  ;; The root's obj among objs.
+  (define (table-root objs unit module)
+    (or (find (lambda (o)
+                (and (string=? (iface:iface-unit (obj-iface o)) unit)
+                     (string=? (iface:iface-module (obj-iface o)) module)))
+              objs)
+        (error 'table-root "no root in the plan" unit module)))
+
+  ;; The first problem (f x) of xs, or none.
+  (define (find-problem f xs)
+    (cond
+      [(null? xs) none]
+      [(f (car xs)) => (lambda (p) (some p))]
+      [else (find-problem f (cdr xs))]))
+
+  ;; The problem of o: no .so, or another runtime. Or none.
+  (define (obj-problem o rhash)
+    (let ([r (iface:iface-runtime (obj-iface o))])
+      (cond
+        [(not (file-exists? (obj-so o)))
+         (some (string-append (obj-vbi o) ": no object beside it (" (obj-so o) ")"))]
+        [(not (= r rhash))
+         (some (string-append (obj-vbi o) ": compiled against another runtime (#x"
+                              (hash-hex r) ", this vhc-run has #x" (hash-hex rhash)
+                              "): compile it again"))]
+        [else none])))
+
+  ;;; Loading
+
+  ;; Loads the .so of each of objs in order into the interaction
+  ;; environment. trace?: first print "load UNIT:MODULE SO" on stderr.
+  ;; Gives the first problem, or none (Note [Load checks]).
+  (define (load-objs! objs trace?)
+    (find-problem (lambda (o) (load-obj! o trace?)) objs))
+
+  (define (load-obj! o trace?)
+    (let ([so (obj-so o)])
+      (when trace?
+        (display (string-append "load " (obj-name o) " " so "\n") (current-error-port)))
+      (guard (c [else (some (load-problem so c))])
+        (load so)
+        none)))
+
+  ;; The problem of the raise c while so was loaded (Note [Load
+  ;; checks]).
+  (define (load-problem so c)
+    (let ([msg (condition->string c)])
+      (cond
+        [(text-index msg "different compilation instance")
+         (string-append so ": compiled against another build of (vhc runtime): run make"
+                        " build, then compile it again")]
+        [(unbound-top c msg)
+         => (lambda (name) (string-append "unresolved external " (name-text name)))]
+        [else (string-append so ": load failed: " msg)])))
+
+  ;; The top name X of Chez's "variable X is not bound", or none. msg:
+  ;; Chez's text for c, where X is written as a symbol.
+  (define (unbound-top c msg)
+    (let ([at (text-index msg "variable ")]
+          [end (text-index msg " is not bound")])
+      (if (and at end (message-condition? c)
+               (string=? (condition-message c) "variable ~:s is not bound"))
+          (let ([sym (datum-symbol
+                      (get-datum/eof (open-string-input-port (substring msg (+ at 9) end))))])
+            (if sym (decode-top sym) none))
+          none)))
+
+  ;; Where sub first is in s, or none.
+  (define (text-index s sub)
+    (let ([n (string-length s)]
+          [k (string-length sub)])
+      (let loop ([i 0])
+        (cond
+          [(> (+ i k) n) none]
+          [(string=? (substring s i (+ i k)) sub) (some i)]
+          [else (loop (+ i 1))])))))

@@ -34,9 +34,9 @@
   uses Chez internals, exception uses define-condition-type (not in
   the subset). They are never checked. Runtime files import them.
   The umbrella (vhc runtime) is trusted too: it only re-exports the
-  runtime for generated code. It has no signature table, so a checked
-  library that imports it gets "no type for NAME" at each use: never
-  unchecked code.
+  runtime for generated code. Its signature table has only the few
+  names the tools use (vhc-run, D218). Any other name gets "no type
+  for NAME" at each use in a checked library: never unchecked code.
 
   A checked library can't re-export: each of its exports is defined
   there (the AST pass checks it). So all its names have the library
