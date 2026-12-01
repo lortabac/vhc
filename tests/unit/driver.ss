@@ -467,6 +467,20 @@
                                      " but string was expected"))
                 (typed-lines (list bad))))
 
+;; The umbrella (vhc runtime) has a table too, with only the names
+;; the tools use (checker/prims/vhc-runtime.scm). The others have no
+;; type.
+(let ([ok (ty-lib! "umbrella-ok" "(chezscheme) (only (vhc runtime) whnf)" ""
+                   "(define (a x) (whnf (whnf x)))")])
+  (check-equal! "type-units: the umbrella's typed names" '()
+                (typed-lines (list ok))))
+
+(let ([bad (ty-lib! "umbrella-bad" "(chezscheme) (only (vhc runtime) force-thunk)" ""
+                    "(define (bad x) (force-thunk x))")])
+  (check-equal! "type-units: an umbrella name with no signature"
+                (list (string-append bad ":3:18: error: no type for force-thunk"))
+                (typed-lines (list bad))))
+
 ;;; Record clauses in an untyped check (Note [Record clauses] in
 ;;; (checker ast))
 

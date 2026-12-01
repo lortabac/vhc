@@ -1,7 +1,9 @@
 # Codegen fixtures
 
-Hand-written Core for tests/unit/codegen.ss. Each file reads, lints
-and lowers clean, and its IR lints clean. The test compiles the
+Hand-written Core for tests/unit/codegen.ss, and for
+tests/unit/vhc-run.ss (loadlib, loaduse, cyca, cycb) and
+tests/unit/show.ss (shows): the last five files below. Each file reads,
+lints and lowers clean, and its IR lints clean. The test compiles the
 module's code (vhc backend codegen) at levels 3 and 2, loads the .so
 in the test process and calls its tops; then it does the same through
 bin/vhc-backend compile.
@@ -21,6 +23,10 @@ Each NAME.vcore is built from src/NAME.ss by `make
 gen-vcore-fixtures` (tools/vcore-build.ss), as in tests/lower. Edit
 the .ss, not the .vcore, then run the target.
 tests/unit/vcore-build.ss builds every source again and compares.
+The programs of tests/run/core are built the same way, from
+tests/run/core/DIR/src and tests/run/core/fail/DIR/src. Their sources
+import (tests core-src): helpers, and the decls of the small
+ghc-internal modules they link against.
 
 - funs.vcore: functions only, no thunks or data (S04.T01): Int#
   primops, a recursive fun with a literal case, over-application
@@ -91,3 +97,26 @@ tests/unit/vcore-build.ss builds every source again and compares.
   = add2 5# (a caf, D216). The test checks the forms, then loads
   XLib's and XCall's .so (in process and through the CLI) and calls
   the tops.
+- loadlib.vcore, loaduse.vcore: a two-module program for
+  tests/unit/vhc-run.ss (S05.T01b). Own box type N (so nothing needs
+  GHC.Internal.Types at run time) and record Q. LoadLib: k = N 3#
+  and q = Q k (static cons), add (fun 2). LoadUse: two = N 2#, sq =
+  Q LoadLib.k (reads LoadLib at load: a static ref, so LoadLib loads
+  first), the CAFs r = add two k (5) and after = add two two (4),
+  boom (quotInt# by 0: divide by zero), and lazyBoom = Q boom (a lazy
+  field that raises when printed).
+- cyca.vcore, cycb.vcore: an hs-boot cycle for
+  tests/unit/vhc-run.ss. CycA reads CycB.qb only in the CAF ra (1);
+  CycB's qb = Q CycA.a reads CycA at load. So CycA loads first.
+- shows.vcore: module Shows, values for vhc-run's printer
+  (tests/unit/show.ss, D219). Own types for each rule of Note [Show]
+  in (vhc backend show): Maybe-like Opt, a record, an infix con :|, an
+  operator con with 3 fields, unlifted fields of 8 prims, an own box
+  N, unpacked fields (an Int, a product, a newtype, a sum: Opt Int
+  in a Sum2# REPARG), a zero-width
+  field, an existential, a class and its dictionary, a theta REPARG,
+  a function field, a newtype and a record newtype. GHC's Bool, Int,
+  Char, Double, Float, Word, List, (,) and () come as extdecls; the
+  test never loads ghc-internal. Tops: static cons, a string with
+  \& cases, a cyclic list, a polymorphic None, and CAFs that raise
+  (alone, in a lazy field, at a list's tail, after a char that waits).

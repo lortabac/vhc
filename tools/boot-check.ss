@@ -22,24 +22,14 @@
 ;;; a tool problem (no CORE-DIR, no OUT-DIR parent, an internal error).
 (import (chezscheme)
         (vhc std)
-        (vhc core boot-check))
+        (vhc core boot-check)
+        (only (vhc cli) tool-say! condition->string)
+        (only (tests unit-util) pad-left pad-right))
 
 (define max-stderr-diags 50)
 
 (define (say! msg)
-  (display (string-append "boot-check: " msg "\n") (current-error-port)))
-
-;; Pads s with spaces on the left to n columns.
-(define (pad-left s n)
-  (if (< (string-length s) n)
-      (string-append (make-string (- n (string-length s)) #\space) s)
-      s))
-
-;; Pads s with spaces on the right to n columns.
-(define (pad-right s n)
-  (if (< (string-length s) n)
-      (string-append s (make-string (- n (string-length s)) #\space))
-      s))
+  (tool-say! "boot-check" msg))
 
 ;; The size of a file in bytes.
 (define (file-bytes path)
@@ -47,10 +37,6 @@
     (let ([n (file-length p)])
       (close-port p)
       n)))
-
-;; The condition c as text.
-(define (condition->string c)
-  (call-with-string-output-port (lambda (p) (display-condition c p))))
 
 ;; Runs (make-row text bytes) on the file path. A file that is not
 ;; UTF-8 or can't be read gives a problem row naming the path.

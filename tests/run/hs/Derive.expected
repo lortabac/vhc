@@ -1,0 +1,16 @@
+eqC = True
+neC = True
+ltC = True
+cmpC = GT
+maxC = Blue
+minC = Green
+eqP = False
+ltP = True
+cmpP = EQ
+maxP = P (-1) 'y'
+eqS = True
+neS = True
+ltS = True
+cmpS = GT
+maxS = Circle (-3)
+minS = Rect 4 (-5)

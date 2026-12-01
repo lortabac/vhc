@@ -10,7 +10,7 @@
           (vhc backend names)
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
-          (only (vhc backend rep) flat-reps strict-leaves?)
+          (only (vhc backend rep) flat-reps strict-leaves? leaf-slots)
           (only (vhc backend core-iface) named-tycons)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
           (prefix (ychr ground-types core) core:)
@@ -230,7 +230,8 @@
   A con top is built at load, so it reads its atoms then. Funs, paps,
   CAFs and string tops are defined before it (Note [Module forms]),
   literals and str atoms are constants, and an imported top is read
-  as is: that module must be loaded first (S05 orders the loads). So
+  as is: that module must be loaded first ((vhc backend load) orders
+  the loads). So
   only an atom that names another own con top needs care.
 
   The con tops go in module order, but depth first along strict
@@ -699,15 +700,6 @@
            [slots (leaf-slots (fst leaves))])
       (make-coninfo (core:make-e unit module (iface:dcon-occ d)) (iface:dcon-repr d) slots
                     (snd leaves) (length (filter some? slots)) (- (iface:dcon-tag d) 1))))
-
-  ;; The field index of each leaf of reps: none for a zero leaf, else
-  ;; 0, 1, … in order.
-  (define (leaf-slots reps)
-    (let loop ([reps reps] [i 0])
-      (cond
-        [(null? reps) '()]
-        [(core:zero? (car reps)) (cons none (loop (cdr reps) i))]
-        [else (cons (some i) (loop (cdr reps) (+ i 1)))])))
 
   ;; Puts the cons of the datatype d in data, by symbol.
   (define (note-datatype! data d)

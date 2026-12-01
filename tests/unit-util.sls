@@ -3,7 +3,8 @@
   (export slurp slurp-or-empty read-all read-datums contains? starts-with? ends-with?
           split-lines split-tabs
           tagged join-with ir-schema-path
-          scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env)
+          scheme-bin scheme-command ghc-bin ghc-pkg-bin run-capture bench-clean-env
+          pad-left pad-right)
   (import (chezscheme))
 
   ;; The generated schema of vhc/chr/ir.chr (make build writes it).
@@ -112,6 +113,18 @@
      " -u BENCH_REF -u BENCH_BUILD_DIR -u BENCH_TIMEOUT_CMD -u GHCRTS"
      " -u BENCH_JOBS -u BENCH_FETCH_TIMEOUT -u CABAL_DIR -u CABAL_CONFIG"
      " -u GROUP -u PROGS -u YCHR_DIR"))
+
+  ;; Pads s with spaces on the left to n columns.
+  (define (pad-left s n)
+    (if (< (string-length s) n)
+        (string-append (make-string (- n (string-length s)) #\space) s)
+        s))
+
+  ;; Pads s with spaces on the right to n columns.
+  (define (pad-right s n)
+    (if (< (string-length s) n)
+        (string-append s (make-string (- n (string-length s)) #\space))
+        s))
 
   ;; Runs cmd with sh. Returns its exit status, stdout and stderr. The
   ;; output goes through build/capture-out.txt and build/capture-err.txt.

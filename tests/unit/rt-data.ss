@@ -17,7 +17,7 @@
 ;; The list is a contract: codegen (S04) emits these names.
 (check-equal! "exports"
               (sort-symbols '(make-con-rtd register-tag-table! data->tag
-                              force-field! force-car! force-cdr!))
+                              force-field! force-car! force-cdr! value->number))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -371,3 +371,11 @@
   (check! "car: raise caught" (error-with? (lambda () (force-car! p)) "boom"))
   (set-update-list-head! saved)
   (check! "car: raise stores nothing" (eq? t (car p))))
+
+;;; value->number
+
+(check-equal! "value->number: a fixnum" 3 (value->number 3))
+(check-equal! "value->number: a flonum" 1.5 (value->number 1.5))
+(check-equal! "value->number: a bignum" (expt 2 64) (value->number (expt 2 64)))
+(check! "value->number: not a number"
+        (error-with? (lambda () (value->number '(1))) "not a number"))

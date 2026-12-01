@@ -1,5 +1,7 @@
 ;;; The backend interface file, .vbi (spec §9.2, D194): write and read
 ;;; it, and the hashes that go in it. The schema is vhc/chr/iface.chr.
+;;; Also the inputs that compile and run share: a .vcore read with its
+;;; hash, and the runtime's exports.
 (library (vhc backend iface)
   (export
     ;; Files
@@ -7,10 +9,13 @@
     ;; Text, for people and tests
     print-iface
     ;; Uids and hashes
-    con-uid fnv1a-64 hash-hex runtime-fingerprint)
+    con-uid fnv1a-64 hash-hex runtime-fingerprint
+    ;; Inputs of compile and run
+    read-core input-hash input-value input-diags load-runtime-exports!)
   (import (chezscheme)
           (vhc std)
           (vhc match)
+          (only (vhc core read) read-core-text)
           (only (vhc core print) print-name print-rep print-dep print-reparg)
           (only (vhc core text) put-string-atom! put-int! put-bool!)
           (only (vhc backend names) rtd-symbol)
@@ -223,10 +228,35 @@
           (lambda (out)
             (for-each (lambda (s) (put-string out s) (put-char out #\newline)) strs)))))))
 
+  ;; The names (vhc runtime) exports. library-exports needs the library
+  ;; loaded, so this loads it first. compile and run both read them
+  ;; (Note [Runtime hash] in iface.chr).
+  (define (load-runtime-exports!)
+    (environment '(vhc runtime))
+    (library-exports '(vhc runtime)))
+
   ;; h as 16 lower-case hex digits, zero-padded. h < 2^64.
   (define (hash-hex h)
     (let ([s (string-downcase (number->string h 16))])
       (string-append (make-string (- 16 (string-length s)) #\0) s)))
+
+  ;;; Inputs
+
+  ;; A .vcore as read: the hash of its bytes (core_hash), and the
+  ;; reader's value and diags.
+  (define-record-type input
+    (fields hash value diags)
+    (sealed #t))
+
+  ;; Reads the .vcore at path once: hashes the bytes, decodes them and
+  ;; parses the text. The hash comes first, so the bytes can go once
+  ;; decoded. Bad UTF-8 raises, with the port named path.
+  (define (read-core path)
+    (let* ([bv (read-file->bytevector path)]
+           [hash (fnv1a-64 bv)]
+           [text (bytevector->string/strict bv path)])
+      (let-values ([(v diags) (read-core-text path text)])
+        (make-input hash v diags))))
 
   ;;; Text
 

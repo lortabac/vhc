@@ -12,18 +12,17 @@
 ;;; The files go in dependency order (Note [Compile order] in (vhc
 ;;; backend order)).
 ;;;
-;;; say!, print-diags!, path-problems, option-arg? and
-;;; condition->string are copies of (vhc core main)'s. run! started as
-;;; one too, but here it reads no whole file up front (Note [One read
-;;; per file]), takes the files in compile order and prints notes.
-;;; Keep the shared parts in sync. A shared CLI library is S05's.
+;;; The CLI helpers are (vhc cli)'s, shared with (vhc core main). run!
+;;; is like vhc-core's, but here it reads no whole file up front (Note
+;;; [One read per file]), takes the files in compile order and prints
+;;; notes.
 (library (vhc backend main)
   (export main)
   (import (chezscheme)
           (vhc std)
-          (vhc core read)
           (vhc match)
-          (only (vhc core text) diag->line diag-at)
+          (vhc cli)
+          (only (vhc core text) diag-at)
           (only (vhc core lint) vcore-externals? binds-first-line)
           (only (vhc core pretty) pretty-entry pretty-width)
           (vhc backend iface)
@@ -69,26 +68,7 @@
 
   ;; Prints the problem and the usage. Returns 2.
   (define (usage! problem)
-    (say! problem)
-    (display (string-append usage-line "\n") (current-error-port))
-    2)
-
-  ;; Does arg look like an option? A path -x is given as ./-x.
-  (define (option-arg? arg)
-    (and (> (string-length arg) 1) (char=? (string-ref arg 0) #\-)))
-
-  ;; "PATH: problem" for each path that is missing or a directory, in
-  ;; order.
-  (define (path-problems paths)
-    (fold-right (lambda (path acc)
-                  (cond
-                    [(not (file-exists? path))
-                     (cons (string-append path ": no such file or directory") acc)]
-                    [(file-directory? path)
-                     (cons (string-append path ": is a directory") acc)]
-                    [else acc]))
-                '()
-                paths))
+    (tool-usage! "vhc-backend" usage-line problem))
 
   ;;; compile
 
@@ -140,13 +120,6 @@
          (compile-files! (make-options out (reverse dirs) level timings? dump-ir?
                                        dump-scheme?)
                          args)])))
-
-  ;; Do the args start with a DIR? An empty one is no DIR (--out ""
-  ;; would write under /), nor an option (a dir -x is given as ./-x).
-  (define (dir-arg? args)
-    (and (pair? args)
-         (not (string=? (car args) ""))
-         (not (option-arg? (car args)))))
 
   ;; Checks the dirs and paths, then compiles each file.
   (define (compile-files! opts paths)
@@ -254,12 +227,6 @@
                   none))]
         [else none])))
 
-  ;; The names (vhc runtime) exports. library-exports needs the library
-  ;; loaded, so this loads it first (Note [Compiling the code]).
-  (define (load-runtime-exports!)
-    (environment '(vhc runtime))
-    (library-exports '(vhc runtime)))
-
   ;; What compile-file! gives for one file: its diags, a problem that
   ;; is no diag (an opt string, "PATH: …", for exit 2), and a note (an
   ;; opt string, "PATH: …", printed with no status: D217). A note comes
@@ -296,23 +263,9 @@
         (finder-failed! finder (core:header-unit h) (core:header-module h)))
       outcome))
 
-  ;; What the read phase gives for a file: the hash of its bytes
-  ;; (core_hash), and the reader's value and diags.
-  (define-record-type input
-    (fields hash value diags)
-    (sealed #t))
-
-  ;; Reads the file once: hashes the bytes, decodes them and parses the
-  ;; text. The hash comes first, so the bytes can go once decoded. Bad
-  ;; UTF-8 raises, with the port named path: run!'s guard prints it
-  ;; and stops (Note [One read per file]).
-  (define (read-core path)
-    (let* ([bv (read-file->bytevector path)]
-           [hash (fnv1a-64 bv)]
-           [text (bytevector->string/strict bv path)])
-      (let-values ([(v diags) (read-core-text path text)])
-        (make-input hash v diags))))
-
+  ;; The read phase is read-core of (vhc backend iface). Bad UTF-8
+  ;; raises, with the port named path: run!'s guard prints it and
+  ;; stops (Note [One read per file]).
   (define (compile-body! opts timer runtime rhash finder path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
@@ -524,44 +477,35 @@
   ;; per file]. stdout and stderr are flushed after each file, so they
   ;; come in file order. Returns the exit status: 2 if some file had a
   ;; problem, else 1 if there was a diag, else 0. A note sets no
-  ;; status. The guard gives 2, after what was already written: this
+  ;; status. tool-edge! gives 2, after what was already written: this
   ;; is the tool's edge.
   (define (run! files run-file!)
-    (guard (c [(i/o-decoding-error? c)
-               (flush-output-port (current-output-port))
-               (say! (format "~a: not valid UTF-8" (port-name (i/o-error-port c))))
-               2]
-              [(i/o-error? c)
-               (flush-output-port (current-output-port))
-               (say! (string-append "i/o error: " (condition->string c)))
-               2]
-              [else
-               (flush-output-port (current-output-port))
-               (say! (string-append "internal error: " (condition->string c)))
-               2])
-      (let ([diags? (box #f)]
-            [problem? (box #f)])
-        (for-each (lambda (file)
-                    (let ([o (run-file! file)])
-                      (print-diags! (outcome-diags o))
-                      (when (pair? (outcome-diags o))
-                        (set-box! diags? #t))
-                      (cond
-                        [(outcome-problem o)
-                         => (lambda (p)
-                              (say! p)
-                              (set-box! problem? #t))]
-                        [else (void)])
-                      (cond
-                        [(outcome-note o) => say!]
-                        [else (void)])
-                      (flush-output-port (current-output-port))
-                      (flush-output-port (current-error-port))))
-                  files)
-        (cond
-          [(unbox problem?) 2]
-          [(unbox diags?) 1]
-          [else 0]))))
+    (tool-edge!
+     "vhc-backend"
+     (lambda ()
+       (let ([diags? (box #f)]
+             [problem? (box #f)])
+         (for-each (lambda (file)
+                     (let ([o (run-file! file)])
+                       (print-diags! (outcome-diags o))
+                       (when (pair? (outcome-diags o))
+                         (set-box! diags? #t))
+                       (cond
+                         [(outcome-problem o)
+                          => (lambda (p)
+                               (say! p)
+                               (set-box! problem? #t))]
+                         [else (void)])
+                       (cond
+                         [(outcome-note o) => say!]
+                         [else (void)])
+                       (flush-output-port (current-output-port))
+                       (flush-output-port (current-error-port))))
+                   files)
+         (cond
+           [(unbox problem?) 2]
+           [(unbox diags?) 1]
+           [else 0])))))
 
   #| Note [One read per file]
 
@@ -752,20 +696,4 @@
 
   ;; Writes "vhc-backend: msg" to stderr.
   (define (say! msg)
-    (display (string-append "vhc-backend: " msg "\n") (current-error-port)))
-
-  ;; Writes the lines to stdout.
-  (define (print-lines! lines)
-    (for-each (lambda (l) (display (string-append l "\n"))) lines)
-    (flush-output-port (current-output-port)))
-
-  ;; Writes the diags to stderr, one line each.
-  (define (print-diags! diags)
-    (for-each (lambda (d)
-                (display (string-append (diag->line d) "\n") (current-error-port)))
-              diags))
-
-  ;; What Chez would print for the condition c.
-  (define (condition->string c)
-    (call-with-string-output-port
-     (lambda (p) (display-condition c p)))))
+    (tool-say! "vhc-backend" msg)))

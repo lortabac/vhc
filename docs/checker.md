@@ -14,7 +14,9 @@ guide: how to run it, what it says, where the tests are.
 `bin/vhc-check` loads the objects in `build/` and never compiles to
 disk (a source newer than its object is loaded in memory). After an
 edit, run `make build`, or it may run old code (an edited `.chr` file
-for sure).
+for sure). The same goes for `bin/vhc-core`, `bin/vhc-backend` and
+`bin/vhc-run`: the launchers load `bin/launch.ss`, which sets the
+library paths.
 
 `PATH` is a file or a directory. A directory gives every `*.sls` under
 it. Options may come anywhere. The libraries a checked file imports are
@@ -140,8 +142,11 @@ same way, with `checker/prims/vhc-runtime-exception.scm`: it uses
 `define-condition-type`, which is not in the subset. The umbrella
 `(vhc runtime)` (`vhc/runtime.sls`) is trusted too: it only
 re-exports the runtime for generated code, and a checked library
-can't re-export. It has no signature table: a checked library may
-import it, but each use of its names is "no type for NAME". All
+can't re-export. Its table, `checker/prims/vhc-runtime.scm`, has only
+the names the tools use: `whnf`, `data->tag`, `force-field!`,
+`force-car!`, `force-cdr!` and `value->number`, all for `vhc-run`'s
+printer, `(vhc backend show)` (D218, D219): a checked
+library may import it, but any other name is "no type for NAME". All
 three are in the runtime list, and the checker drops them there, like
 `std.sls` in the typed one.
 

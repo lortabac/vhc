@@ -17,10 +17,24 @@ of the parts, and that every runtime file but prims and version is a
 part. A new runtime export or library goes in there too.
 
 It is a trusted library for the checker, like prims and exception:
-never checked (a checked library can't re-export), and with no
-signature table: in checked code its names have no type
-(`docs/checker.md`). Runtime libraries must not import it: that is an
-import cycle.
+never checked (a checked library can't re-export). Its signature
+table, `checker/prims/vhc-runtime.scm`, has only the names the tools
+use; in checked code the other names have no type (`docs/checker.md`,
+D218). Keep the table in step with the exports:
+`tests/unit/prims.ss` checks each name is one.
+
+| Name | Type | Used by |
+|---|---|---|
+| `whnf` | `(a) -> any` | `vhc-run`'s printer: forces a value |
+| `data->tag` | `(a) -> number` | the printer: picks the con |
+| `force-field!` | `(a number) -> any` | the printer: reads a field |
+| `force-car!`, `force-cdr!` | `(a) -> any` | the printer: walks a list |
+| `value->number` | `(a) -> number` | the printer: a box's or an unlifted field's number |
+
+A tool imports a name with `(only (vhc runtime) NAME)`. It takes
+exceptions from `(vhc runtime exception)`, which has its own table.
+Runtime libraries must not import the umbrella: that is an import
+cycle.
 
 To read `library-exports` of a runtime library, load it first
 (`(environment '(vhc runtime ffi))`): it raises on a library that is
@@ -298,7 +312,8 @@ doesn't, at levels 2 and 3 (S2 may revisit).
 ## (vhc runtime data)
 
 `vhc/runtime/data.sls` holds the constructor record types, the tag
-tables, `dataToTag#` and field write-back (spec §8.1, §8.2). It
+tables, `dataToTag#`, field write-back (spec §8.1, §8.2) and
+`value->number` for `vhc-run`'s printer (D219). It
 imports prims (record ops) and thunk. The source is the same in both
 variants. The checker checks it (`--no-types`).
 
@@ -309,6 +324,7 @@ variants. The checker checks it (`--no-types`).
 | `(data->tag x)` | the 0-based tag of `x`. Forces `x` first |
 | `(force-field! r i)` | field `i` of `r` in WHNF, written back if it was a thunk |
 | `(force-car! p)`, `(force-cdr! p)` | the same on a pair |
+| `(value->number x)` | `x` if it is a number, else an error. For `vhc-run`'s printer: it is checked code and sees values as `any` |
 
 Representation (§8.1):
 

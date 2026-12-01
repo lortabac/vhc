@@ -1,6 +1,7 @@
-;;; tools/vcore-build.ss: for each tests/DIR with a src/, each
-;;; tests/DIR/src/NAME.ss builds tests/DIR/NAME.vcore byte for byte
-;;; and each fixture there has a source; and the tool's errors.
+;;; tools/vcore-build.ss: for each DIR with a src/ (tests/DIR,
+;;; tests/run/core/DIR, tests/run/core/fail/DIR), each DIR/src/NAME.ss
+;;; builds DIR/NAME.vcore byte for byte and each fixture there has a
+;;; source; and the tool's errors.
 (import (chezscheme) (tests harness) (tests unit-util))
 
 (define work "build/test-vcore-build")
@@ -35,13 +36,21 @@
 
 ;;; The fixtures
 
-;; The dirs tests/DIR that have a src/.
+;; The dirs parent/DIR that have a src/.
+(define (dirs-with-src parent)
+  (map (lambda (d) (string-append parent "/" d))
+       (filter (lambda (d) (file-directory? (string-append parent "/" d "/src")))
+               (list-sort string<? (directory-list parent)))))
+
 (define fixture-dirs
-  (map (lambda (d) (string-append "tests/" d))
-       (filter (lambda (d) (file-directory? (string-append "tests/" d "/src")))
-               (list-sort string<? (directory-list "tests")))))
+  (append (dirs-with-src "tests") (dirs-with-src "tests/run/core")
+          (dirs-with-src "tests/run/core/fail")))
 
 (check! "tests/lower has sources" (and (member "tests/lower" fixture-dirs) #t))
+(check! "tests/run/core/arith has sources"
+        (and (member "tests/run/core/arith" fixture-dirs) #t))
+(check! "tests/run/core/fail/unresolved has sources"
+        (and (member "tests/run/core/fail/unresolved" fixture-dirs) #t))
 
 (for-each
  (lambda (dir)

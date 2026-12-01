@@ -117,17 +117,18 @@
 % Note [Core hash]
 % core_hash is the 64-bit FNV-1a of the bytes of the module's .vcore
 % (D82: a module's own input is the hash of its exported Core). The
-% recompilation check of M6 uses it. The field is an int: a wider hash
-% fits later.
+% recompilation check of M6 uses it. In M2, vhc-run checks the root's
+% against the bytes of its --core file (D218 (3), (vhc backend load)).
+% The field is an int: a wider hash fits later.
 %
 % Note [Runtime hash]
 % runtime is the 64-bit FNV-1a of the names (vhc runtime) exports,
 % sorted, one per line (runtime-fingerprint in (vhc backend iface)).
 % Codegen picks a stub for each primop or primcall the runtime lacks,
 % at compile time (D215). So an object is only good with a runtime
-% that exports the same names. S05's loader compares this field with
-% the running runtime's (D216). (vhc runtime version) is not used:
-% nobody bumps it.
+% that exports the same names. The loader, (vhc backend load),
+% compares this field with the running runtime's (D216). (vhc runtime
+% version) is not used: nobody bumps it.
 :- module(iface, [
     type(format/0), type(iface/0), type(binder/0), type(kind/0),
     type(tycon/0), type(dkind/0), type(dcon/0), type(cfield/0),

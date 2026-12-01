@@ -21,6 +21,8 @@ format, "Core Lint level 1") and D158 to D176.
   Lint.
 - **The boot export**: the plugin run over `ghc-internal`, `ghc-prim`
   and `base`, then every file checked. Not in `make ci`.
+- **The backend**: compiles `.vcore` files to Chez objects and runs
+  them (`vhc-backend`, `vhc-run`). See docs/backend.md.
 
 ## Quick start
 

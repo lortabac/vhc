@@ -1,0 +1,10 @@
+five = N 5#
+neg = N -3#
+fact10 = N 3628800#
+pair = Pair (N 1#) (N 42#)
+quot7 = N 7#
+divZero = *** exception: divide by zero
+pairBoom = Pair (N 1#) *** exception: divide by zero
+lazyArg = N 9#
+seqOk = N 2#
+seqBoom = *** exception: divide by zero

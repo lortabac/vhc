@@ -1,0 +1,14 @@
+areas = (9,10)
+names = ("square","rect")
+doubled = 20
+vols = (40,12)
+sumAreas = 14
+pap = <function>
+papUse = 13
+over = (8,7)
+seqOk = 2
+seqLazy = 3
+seqBoom = *** exception: divide by zero
+ctup = (False,True)
+ctupEq = (True,False)
+ctupSyn = (True,True)

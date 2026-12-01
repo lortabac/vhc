@@ -20,6 +20,8 @@ PLUGIN_TIMEOUT ?= 900
 BOOT_SOURCE_TIMEOUT ?= 900
 BOOT_EXPORT_TIMEOUT ?= 10800
 BOOT_CHECK_TIMEOUT ?= 1800
+# run-check's cap for the whole run, in seconds.
+RUN_CHECK_TIMEOUT ?= 1800
 # Setup build -j for the boot packages.
 BOOT_JOBS ?= 8
 # The tools/boot-export.sh step boot-export runs (all: every step).
@@ -49,6 +51,8 @@ export VHC_GHC_SRC
 #                     so the last line is "boot-check: status N" (the
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
+#   make run-check    runs tests/run/hs on the 11 primitive modules
+#                     of $(BOOT_DIR)/core (see the target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
 #                     VHC_GHC_SRC=tarball or tree; else a tree stamp in
 #                     src/.done is used again; a sha stamp with the
@@ -119,7 +123,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -237,7 +241,8 @@ CHECK_FLAGS ?=
 # umbrella vhc/runtime.sls (re-exports) are trusted libraries: the
 # checker drops them, like vhc/std.sls in the typed run. CHECK_FLAGS
 # goes to the typed run only: the runtime run already has --no-types.
-CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls
+CHECK_TYPED := checker tests/sample vhc/chr vhc/core vhc/backend vhc/std.sls vhc/match.sls \
+               vhc/cli.sls
 CHECK_RUNTIME := $(sort $(shell find vhc/runtime -name '.*' -prune -o -name '*.sls' -print 2>/dev/null)) \
                  $(wildcard vhc/runtime.sls)
 
@@ -447,6 +452,28 @@ boot-check: build plugin
 	echo "boot-check: status $$st"; \
 	exit $$st
 
+# Runs the programs of tests/run/hs on the 11 primitive modules
+# (tools/run-check.ss, D220). Compiles the 11 from
+# $(BOOT_DIR)/core/ghc-internal into $(RUN_CHECK_OBJ)/ghc-internal when
+# its stamp is stale, loads each, then exports, compiles and runs each
+# program at -O0 and -O1 -fno-enable-rewrite-rules in build/run-check.
+# Prints a table. The tool exits 0 all ok, 1 a failed row, 2 a tool
+# problem; the last line is "run-check: status N". No boot-export.sh
+# verify: a plugin rebuild would ask for a new export. A worktree
+# passes the main checkout's BOOT_DIR, and its own RUN_CHECK_OBJ to
+# keep the shared obj dir as it is. When RUN_CHECK_TIMEOUT fires, an
+# inner timeout's job (a GHC, compile or run) can live on until its own
+# cap (300 s at most). Not in ci.
+RUN_CHECK_OBJ ?= $(BOOT_DIR)/obj
+run-check: build plugin
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	SCHEME='$(SCHEME)' GHC='$(GHC)' TIMEOUT='$(TIMEOUT)' \
+	  $(TIMEOUT) $(RUN_CHECK_TIMEOUT) $(CHEZ) --program tools/run-check.ss \
+	    '$(BOOT_DIR)/core' '$(RUN_CHECK_OBJ)' build/run-check || st=$$?; \
+	echo "run-check: status $$st"; \
+	exit $$st
+
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).
 # VHC_GHC_SRC (make or environment): a release tarball or an extracted
 # tree (used in place, read only). Without it, a tree stamp in src/.done
@@ -475,11 +502,13 @@ gen-primops:
 	$(TIMEOUT) $(GEN_TIMEOUT) $(SCHEME) --program tools/gen-primops.ss \
 	  '$(PRIMOPS_TXT)' vhc/backend/primop-table.sls
 
-# Writes each tests/DIR/NAME.vcore from tests/DIR/src/NAME.ss
-# (tools/vcore-build.ss), for every DIR with a src/. Not in ci:
+# Writes each DIR/NAME.vcore from DIR/src/NAME.ss
+# (tools/vcore-build.ss), for every DIR with a src/: tests/DIR,
+# tests/run/core/DIR and tests/run/core/fail/DIR. Not in ci:
 # tests/unit/vcore-build.ss builds them again and compares. Goes on
 # after a bad source; fails at the end.
-VCORE_SRC := $(sort $(wildcard tests/*/src/*.ss))
+VCORE_SRC := $(sort $(wildcard tests/*/src/*.ss tests/run/core/*/src/*.ss \
+                               tests/run/core/fail/*/src/*.ss))
 gen-vcore-fixtures: build
 	@st=0; \
 	for f in $(VCORE_SRC); do \

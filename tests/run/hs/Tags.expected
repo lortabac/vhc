@@ -1,0 +1,13 @@
+toTrue = True
+toFalse = False
+toColor = Blue
+toColor0 = Red
+tagColor = 2
+tagFirst = 0
+tagBool = 1
+tagInt = 0
+tagIntNeg = 0
+tagRec = 0
+tagOrd = 2
+gtTrue = True
+ltFalse = False
