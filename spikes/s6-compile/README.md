@@ -1,9 +1,10 @@
-# Spike S6: Chez compile time on generated code (S06.T03)
+# Spike S6: Chez compile time on generated code (S06.T03), M2 numbers (S06.T04)
 
 How long Chez takes to compile VHC's generated Scheme, and what two
 settings change: `cp0` (off, once, default) and `collect-trip-bytes`
 (8 or 64 MiB). Also what `cp0` off costs at run time. Not in the
-build, not in ci.
+build, not in ci. `numbers.sh` gives the M2 numbers of the product
+as it is: see "M2 numbers" at the end.
 
     BOOT_DIR=/abs/boot BENCH_CPU=0 timeout 1800 sh spikes/s6-compile/run.sh [--quick] SCHEME SCRATCH
 
@@ -33,6 +34,10 @@ build, not in ci.
 | `gen-check.ss` | checks a compiled gen-program module against `module.expect` |
 | `derive.ss` | sums over the 11, savings, growth, orientation, kernel geomeans, trip gain, scale ratio, step0 rows |
 | `sandbox.tsv` | the sandbox run (see "Result") |
+| `numbers.sh` | T04: the M2 numbers ("M2 numbers") |
+| `load-each.ss` | T04: loads `.so` files in order, each timed |
+| `core-read.ss` | T04: a module's Core read in stages, and a fasl round trip of the value |
+| `numbers.tsv` | T04's sandbox run |
 
 ## Rows
 
@@ -315,3 +320,181 @@ Thresholds are the coordinator's calls (2026-12-01).
 ## Reference run
 
 [After the human's reference run: `reference.tsv`.]
+
+## M2 numbers (S06.T04)
+
+What the product does on the 11 today: `vhc-backend`'s phases, memory,
+sizes, load time, and Classes' Core read with a fasl round trip (§14
+items 10 and 22). No settings changed, no product change.
+
+    BOOT_DIR=/abs/boot BENCH_CPU=0 timeout 900 sh spikes/s6-compile/numbers.sh [--quick] SCHEME SCRATCH
+
+- Same rules as `run.sh` (SCRATCH, BOOT_DIR, `make build`, guard).
+- Full run: 3 rounds, about 3.5 min (`H wall`), peak RSS 2.47 GiB
+  (the one-process run). `--quick`: the 10, 1 round, Tuple as the read
+  probe, about 7 s.
+- `S6_RUNS`: rounds.
+
+### Rows
+
+| row | spec | what |
+|---|---|---|
+| `m2.PHASE.M`, PHASE in `read lower codegen chez iface driver` | §4, §9.1 | `vhc-backend compile --timings` of the 11 in one process, as run-check does: CPU ms |
+| `m2.PHASE.the11` | §4 | the `timing-total` lines (they also count the span that reads the headers) |
+| `m2.total.M`, `m2.total.the11` and `-proc-wall`, `-proc-cpu`, `-rss` | §4 | sum of the phases; the process |
+| `m2.rss.M` (KiB), `m2.own.total.M` and `-proc-wall`, `-proc-cpu` | §4 | M alone in its own `vhc-backend` process, `--iface-dir` = the earlier modules' outputs, in compile order |
+| `m2.check.M.own-identical` | — | the own run's `.so` = the one run's (1/0) |
+| `m2.size.{so,vbi,vcore}.M`, `.the11` | §14 items 10, 22 | file sizes (bytes) |
+| `m2.load.M`, `.the11` and `-cpu`, `-alloc`, `-retained`; `m2.load.the11-proc-*`, `-rss` | §4 | load of the one run's objects, in compile order, against `build/obj` |
+| `m2.read.Classes.{bytes,hash,decode,parse,all}` and `-wall`, `-alloc`, `-gc`, `-gc-count`, `-peak`; `.all-size` | §14 items 10, 22 | `read-core`'s steps, timed one by one; `all` is `read-core` in one call |
+| `m2.fasl.Classes.{write,read}.{cmpon,cmpoff}` (same suffixes), `.read.CMP-size`, `.size.CMP` | §14 item 10 | `fasl-write` of the value to a file, `fasl-read` back, same process; `fasl-compressed` on (`H fasl-compress`: lz4) or off |
+| `m2.fasl.Classes.fresh-read.CMP` (same suffixes), `m2.fasl.Classes.fresh.CMP.process-*` | §14 item 10 | a fresh process reads the fasl file first, then runs `read-core` and compares |
+| `m2.fasl.Classes.{hit-hash,hit-key,miss}.CMP` (ms), `.{speedup-hash,speedup-key}.CMP` (x) | §14 item 10 | derived from the medians: a cache keyed by the `.vcore`'s hash (bytes + hash + fresh read), a cache with a free key (fresh read only; such a key is not measured), a miss (`read-core` + write) |
+| `m2.check.fasl.Classes.{equal,fresh-equal}.CMP`, `m2.check.deep-equal.negative` | — | the round trips give an equal tree; the walk sees a one-char change |
+| `m2.read.Classes.process-proc-*`, `-rss` | — | the `core-read.ss` process |
+
+Every time row has memory rows: the phase rows point to `m2.rss.M`
+(own process) and `m2.total.the11-rss`; the others have `-alloc`,
+`-gc`, `-peak` or `-retained`, and a process row; the derived cache
+rows point to the rows they sum.
+
+Negative tests:
+
+| case | result |
+|---|---|
+| the equality walk on two parses of CString's text, one with a letter changed near the end | must say "differ", else exit 1 (`m2.check.deep-equal.negative`) |
+| an own run's `.so` not the one run's | exit 1 |
+| no `BOOT_DIR` | exit 2 (by hand) |
+
+### Method
+
+- **Rounds.** Each round runs, in turn: the 11 in one process, each
+  module in its own process, the load, the read and fasl probe, then
+  the two fresh fasl reads. 3 rounds, then median, min and max per
+  row. One heavy process at a time. `H round-load.N`: the load at
+  each round's start.
+- **One run.** `s6_capture` (lib.sh): `vhc-backend compile --level 3
+  --timings --out OBJ` and the 11 `.vcore` files, as run-check does
+  (level 3 is the default).
+- **Own run.** One `vhc-backend` per module, in the one run's compile
+  order, with `--iface-dir` set to a dir holding the earlier modules'
+  `.so` and `.vbi`. It gives the same `.so` bytes as the one run.
+- **Read split.** The read timer covers the bytes, the hash, the
+  UTF-8 decode and the parse in one phase (Note [Timer clock] in
+  `vhc/backend/timing.sls`). `core-read.ss` calls the same four
+  functions `read-core` calls (`read-file->bytevector`, `fnv1a-64`,
+  `bytevector->string/strict`, `read-core-text`), each timed after a
+  full collect, against the product objects (bin/launch.ss's
+  libdirs; it exits 2 if a library came from source). Then
+  `read-core` in one call. No product change.
+- **Fasl.** In the probe's process: `fasl-write` of `read-core`'s
+  value to a file, then `fasl-read`. Then, per file, a fresh process
+  reads it first (nothing else in the heap), then runs `read-core` and
+  compares. The value is YCHR records with nongenerative rtds, so the
+  record types read back are the same (eq), in both cases.
+  `core-read.ss` checks the trees are equal with its own walk (pairs,
+  vectors, strings, bytevectors, records field by field; the rest
+  `eqv?`, so an object it can't walk counts as a difference).
+- **Cache rows.** Option A, as the human chose it (goal-draft gap
+  12), keys the cache by the `.vcore`'s hash: a hit still reads the
+  bytes and hashes them. `hit-hash` adds those two medians to the fresh
+  read. `hit-key` is the fresh read alone, for a key that costs
+  nothing (mtime, say): such a key is not measured.
+- **Load.** `load-each.ss`: `load-runtime!`, then each `.so` after a
+  full collect. `-retained` uses `bytes-allocated`, not
+  `current-memory-bytes` as `compile.ss load` does (that one counts
+  whole segments and gave the same number for unrelated loads).
+- **Memory.** Compare RSS with RSS. Chez's `maximum-memory-bytes`
+  (the `-peak` rows) can be above the process's RSS (the read's
+  decode step: 2.46 GiB of it, in a process of 2.31 GiB RSS), so the
+  `-peak` rows only compare steps with each other.
+- Sandbox numbers, relative only (D117).
+
+### Result (sandbox)
+
+`numbers.tsv`: 2026-12-01, load 0.8–1.4 at the round starts. The total
+for the 11 over four runs of the same measure: 9.19 s (D223's backend
+group), 9.27 and 9.87 s (two earlier T04 runs, not committed; the
+9.87 s one at load 1.7–1.8, every phase 3–10% slower), 9.16 s here.
+So 9.2–9.9 s; the spread is likely the machine. Within a run the
+ranges are tight (Classes total 6547–6596 ms here).
+
+**Phases**, CPU ms, one process for the 11:
+
+| module | read | lower | codegen | chez | iface | total | own RSS |
+|---|---|---|---|---|---|---|---|
+| Classes | 2701 | 300 | 297 | 3238 | 18 | 6552 | 2.03 GiB |
+| Types | 148 | 220 | 60 | 1743 | 8 | 2171 | 281 MiB |
+| Tuple | 39 | 48 | 14 | 288 | 5 | 395 | 108 MiB |
+| the other 8 | ≤ 1.2 each | | | ≤ 11 each | | ≤ 14 each | 47–51 MiB |
+| the 11 | 2920 (32%) | 566 (6%) | 372 (4%) | 5284 (58%) | 34 | 9164 | 2.47 GiB (one process) |
+
+- driver: 2 ms for the 11.
+- Classes is 72% of the total and 93% of the read.
+- Alone, Classes takes 2.03 GiB RSS, 82% of the one process's 2.47
+  GiB. Chez's compile of Classes alone (T03, `compile.ss` on the
+  dump) takes 474 MiB RSS (`s6.chez.Classes.l3.cp0def.trip8-rss`). So
+  the read, not Chez's compile, sets Classes' memory. The small
+  modules take about 50 MiB each: the process's base.
+
+**Sizes and load:**
+
+| module | `.vcore` | `.so` | `.vbi` | load | load retained |
+|---|---|---|---|---|---|
+| Classes | 99.6 MiB | 11.0 MiB | 41.7 KiB | 57 ms | 15.3 MiB |
+| Types | 6.6 MiB | 13.6 MiB | 50.5 KiB | 81 ms | 13.1 MiB |
+| Tuple | 1.9 MiB | 2.5 MiB | 17.0 KiB | 15 ms | 2.5 MiB |
+| the 11 | 108.4 MiB | 27.3 MiB | 118 KiB | 155 ms | 30.7 MiB |
+
+The other 8 load in under 0.4 ms each. The load process: 76 MiB RSS.
+
+**Classes' read**, split (CPU ms):
+
+| step | ms | share | allocated | GC |
+|---|---|---|---|---|
+| bytes | 80 | 3% | 201 MiB | 64 ms |
+| hash | 425 | 16% | 0 | 0 |
+| decode | 838 | 32% | 1.17 GiB | 567 ms |
+| parse | 1266 | 49% | 684 MiB | 454 ms |
+| sum | 2610 | | | |
+| `read-core` | 2589 | | 2.03 GiB | 1072 ms |
+
+- The value read is 275 MiB (`compute-size`).
+- 41% of the read is GC (1072 of 2589 ms).
+
+**Fasl round trip** of that value (§14 item 10):
+
+| | write | read, same process | read, fresh process | file |
+|---|---|---|---|---|
+| compressed (lz4) | 7090 ms | 435 ms | 475 ms | 1.2 MiB |
+| not compressed | 7052 ms | 432 ms | 476 ms | 70.9 MiB |
+
+- Equal after the round trip, in the same process and in a fresh one
+  (`m2.check.fasl.Classes.{equal,fresh-equal}.*` = 1).
+- In a fresh process, 60% of the read is one collection (286 of 475
+  ms, `-gc-count` 1).
+- Write: 2.7× a `read-core`, 1.47 GiB of `maximum-memory-bytes`. Why it
+  is that slow is not measured (fasl-write walks the graph for
+  sharing: a guess).
+- Compressed, the file is 81× smaller than the `.vcore` and reads as
+  fast. The value repeats a lot (§14 item 22).
+
+**A cache of read Core** (option A), from those rows:
+
+| case | ms | against `read-core` (2589) |
+|---|---|---|
+| hit, keyed by the `.vcore`'s hash (bytes + hash + read) | 981 | 2.6× faster |
+| hit, with a free key (not measured) | 475 | 5.4× faster |
+| miss (`read-core` + write) | 9680 | 3.7× slower |
+
+### Decides
+
+Nothing now. The human's call (2026-11-26) was option A: no Core
+format change in M2, the read measured here (S06). At M3, with
+`base`'s full compile, decide B or C (a per-file name table, shared
+types) and whether to build the fasl cache. §14 items 10 and 22 stay
+open until then. D224 records the numbers.
+
+### Reference run
+
+[After the human's reference run: `numbers-reference.tsv`.]
