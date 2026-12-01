@@ -1,28 +1,31 @@
 ;;; The code explorer's generator: writes build/explorer/ (spec §2).
 ;;;
-;;; One pass per file: read it, write its page and note what the page
-;;; says (spec §10's three steps, minus the index: X0 has none). What a
-;;; page shows follows the file's kind (spec §3): Scheme code and a .scm
-;;; are marked up alike here, and text is text; a file that doesn't read
-;;; gets the banner. The two Scheme kinds part at T05, where the links and
-;;; the tooltips come: a .scm page has neither. Then the link step,
-;;; which writes the entry page and the tree and copies the style sheet
-;;; and the script. At the end the run checks its own output and stops on
-;;; a link that points nowhere.
+;;; Three passes over the files (spec §10): the index, which reads every
+;;; Scheme file's header once; the pages, which read every file and write
+;;; its page; and the links, which write the entry page and the tree. What a
+;;; page shows follows the file's kind (spec §3): Scheme code and a .scm are
+;;; marked up alike here, and text is text; a file that doesn't read gets
+;;; the banner. The two Scheme kinds part at T05, where the links and the
+;;; tooltips come: a .scm page has neither, and it is never indexed (G10).
+;;; At the end the run checks its own output and stops on a link that points
+;;; nowhere.
 (library (code-explorer main)
   (export main)
   (import (chezscheme)
           (vhc std) (vhc match)
           (code-explorer text) (code-explorer page) (code-explorer link)
           (code-explorer file-kind) (code-explorer scheme-read)
-          (code-explorer scheme-markup)
-          (prefix (ychr ground-types cx_page) cx:))
+          (code-explorer scheme-markup) (code-explorer scheme-resolve)
+          (code-explorer scheme-index)
+          (prefix (ychr ground-types cx_page) cx:)
+          (prefix (ychr ground-types cx_scheme) cs:))
 
-  ;;; What the run has written so far: the pages and the links, which the
-  ;;; link step and the self-check work from (spec §10).
+  ;;; What the run has written so far: the pages, the links, and what each
+  ;;; Scheme file's names resolved to, which the link step and the self-check
+  ;;; work from (spec §10).
 
   (define-record-type written
-    (fields pages links)
+    (fields pages links uses)
     (sealed #t))
 
   ;;; The file list
@@ -35,47 +38,66 @@
 
   ;;; One page
 
-  ;; The body of the page of path, from what the file holds (spec §3). A
-  ;; stub stands for a file that isn't text; text is text; Scheme code and
-  ;; a .scm are read and marked up, and a file the reader gives up on gets
-  ;; the banner.
-  (define (page-body path content)
+  ;; The body of the page of path, from what the file holds (spec §3), and
+  ;; what the file's names resolved to when it has names (spec §5.3). A stub
+  ;; stands for a file that isn't text; text is text; Scheme code is read,
+  ;; marked up and resolved against the index, a .scm is only marked up
+  ;; (G10), and a file the reader gives up on gets the banner.
+  (define (page-body env path content)
     (match content
-      [(cx:stub_content reason size) (cx:make-stub_body reason size)]
+      [(cx:stub_content reason size) (values (cx:make-stub_body reason size) none)]
       [(cx:text_content text)
        (match (file-kind path text)
-         [(cx:plain_text) (cx:make-text_body (split-lines text))]
-         [(cx:scheme_code) (scheme-body text (read-scheme text))]
-         [(cx:scm_code) (scheme-body text (read-scheme text))])]))
+         [(cx:plain_text) (values (cx:make-text_body (split-lines text)) none)]
+         [(cx:scheme_code) (resolved-body env path text)]
+         [(cx:scm_code) (values (scheme-body text (read-scheme text)) none)])]))
 
-  ;; Writes the page of path into out-dir: one read of the file, one
-  ;; write of the page. Gives the record of what it wrote.
-  (define (write-page! root out-dir path)
+  ;; A Scheme file read once: the body of its page, and its resolution. A
+  ;; file that reads and does not resolve is a bug in the resolver, not a
+  ;; broken file, so the run stops (the banner is for the reader's failures).
+  (define (resolved-body env path text)
+    (let ([result (read-scheme text)])
+      (match result
+        [(cs:read_ok _ _)
+         (let ([resolved (resolve-file env path result)])
+           (if resolved
+               (values (scheme-body text result) (some resolved))
+               (error 'resolved-body (string-append "no resolution: " path))))]
+        [(cs:read_failed _) (values (scheme-body text result) none)])))
+
+  ;; Writes the page of path into out-dir: one read of the file, one write
+  ;; of the page, and its resolution kept for the link step. Gives the record
+  ;; of what it wrote.
+  (define (write-page! env root out-dir path)
     (let* ([content (file->content (string-append root "/" path))]
-           [body (page-body path content)]
            [name (page-name path)])
-      (let-values ([(html hrefs page) (file-page path body (depth-of path))])
-        (write-utf8-file! (string-append out-dir "/" name) html)
-        (make-written (list page) (links-of name (hrefs-in-order hrefs))))))
+      (let-values ([(body resolved) (page-body env path content)])
+        (let-values ([(html hrefs page) (file-page path body (depth-of path))])
+          (write-utf8-file! (string-append out-dir "/" name) html)
+          (make-written (list page) (links-of name (hrefs-in-order hrefs))
+                        (if resolved (list (cs:make-file_uses path resolved)) '()))))))
 
   ;;; The run
 
   ;; Writes every page, the entry page, the tree and the assets into
   ;; out-dir. Gives the links that don't resolve: none is the good case
   ;; (spec §10). An empty list is an error, not a run that writes the
-  ;; entry page for no files.
+  ;; entry page for no files. The index goes first, since a page resolves
+  ;; its names against every other file (§5.2, §10).
   (define (run root list-file out-dir)
-    (let* ([paths (read-paths list-file)])
+    (let* ([paths (read-paths list-file)]
+           [index (build-index root paths)])
       (when (null? paths)
         (error 'run (string-append "empty file list: " list-file)))
       (copy-assets! root out-dir)
       (let* ([written
               (fold-left
                (lambda (acc path)
-                 (let ([w (write-page! root out-dir path)])
+                 (let ([w (write-page! (index-env index) root out-dir path)])
                    (make-written (append (written-pages w) (written-pages acc))
-                                 (append (written-links w) (written-links acc)))))
-               (make-written '() '())
+                                 (append (written-links w) (written-links acc))
+                                 (append (written-uses w) (written-uses acc)))))
+               (make-written '() '() '())
                paths)]
              [trees (append (write-entry-page! out-dir paths)
                             (write-tree-page! out-dir paths))])
@@ -119,9 +141,9 @@
            [(not dangling) 1]
            [(null? dangling)
             (printf "explorer: ~a\n" (string-append out-dir "/" index-name))
-            ;; A literal: the count of unresolved names (§4.7) needs the
-            ;; name index, which the explorer doesn't build yet. The
-            ;; self-check above is about the run's own links, not names.
+            ;; A literal: the count of unresolved names (§4.7) is T07's,
+            ;; with Q1's two sections, and the run does not count them yet.
+            ;; The self-check above is about the run's own links, not names.
             (printf "explorer: 0 unresolved names\n")
             0]
            [else

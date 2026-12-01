@@ -1,7 +1,8 @@
-;;; The Scheme resolver, T03's part: a file's top-level definitions and,
-;;; for every name site in it, what that site is (spec §5.3). It works from
-;;; the text alone (the resolver is shallow, §5) and never runs the
-;;; Scheme-checker (D3).
+;;; The Scheme resolver, T03's and T04a's part: a file's top-level
+;;; definitions and, for every name site in it, what that site is (spec
+;;; §5.3); and what its header says about its library and its exports (§5.4).
+;;; It works from the text alone (the resolver is shallow, §5) and never
+;;; runs the Scheme-checker (D3).
 ;;;
 ;;; Two passes. The first collects the top-level definitions in file order
 ;;; with their anchors (§4.4). The second walks the forms with the bindings
@@ -13,8 +14,9 @@
 ;;; `none` is the difference between a broken file and a file with no
 ;;; definitions.
 (library (code-explorer scheme-resolve)
-  (export resolve-file toplevel-forms)
+  (export resolve-file toplevel-forms file-interface file-imports)
   (import (chezscheme) (vhc std) (vhc match)
+          (code-explorer scheme-import)
           (prefix (ychr ground-types cx_scheme) cs:))
 
   #| Note [What the top level is]
@@ -98,10 +100,14 @@
   ;; whole file, but not always: a program may open with one and go on, and
   ;; its later forms are read like any top level (spikes/chez-pin/micro.ss).
   (define (toplevel-forms forms)
-    (let ([forms (without-datum-comments forms)])
-      (if (and (pair? forms) (head-named? (car forms) "library"))
-          (append (skip-library-header (group-items (car forms))) (cdr forms))
-          forms)))
+    (body-of (without-datum-comments forms)))
+
+  ;; The body of a file's cleaned forms: a leading library's header
+  ;; dropped, so the first form is a definition or an expression.
+  (define (body-of forms)
+    (if (and (pair? forms) (head-named? (car forms) "library"))
+        (append (skip-library-header (group-items (car forms))) (cdr forms))
+        forms))
 
   ;; The body of a `(library name (export ...) (import ...) body ...)`
   ;; group: the `library` atom and the name go, then the header groups.
@@ -185,6 +191,128 @@
     (if (< n 10)
         (integer->char (+ (char->integer #\0) n))
         (integer->char (+ (char->integer #\A) (- n 10)))))
+
+  ;;; The header
+
+  ;; What a file's header says about it (spec §5.2): the library name of a
+  ;; leading `library` form, and the tokens of the names its export list
+  ;; holds, in header order. A program has neither.
+  (define-record-type header
+    (fields name exports)
+    (sealed #t))
+
+  ;; The header of a file: a library's name and export list, or nothing at
+  ;; all for a program. The forms are the file's, `#;`s already dropped.
+  (define (file-header forms)
+    (if (and (pair? forms) (head-named? (car forms) "library"))
+        (let ([items (group-items (car forms))])
+          (make-header (header-library items)
+                       (export-tokens (header-group-items items "export"))))
+        (make-header none '())))
+
+  ;; The library name of a `library` form's items, or none for a form that
+  ;; names no library.
+  (define (header-library items)
+    (if (pair? (cdr items)) (form->library-name (car (cdr items))) none))
+
+  ;; The items of every header group with this head (spec §5.2), in header
+  ;; order. A header may hold two `(export ...)` groups, and its export list
+  ;; is all of them: reading one and walking two would leave pass 2 with a
+  ;; def_export no entry of pass 1 made.
+  (define (header-group-items items head)
+    (let loop ([rest items] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [(head-named? (car rest) head)
+         (loop (cdr rest) (onto (cdr (group-items (car rest))) found))]
+        [else (loop (cdr rest) found)])))
+
+  ;; more's forms consed onto acc, which holds a reversed list: one cons per
+  ;; form, no append, and the caller reverses once (§13).
+  (define (onto more acc)
+    (let loop ([rest more] [acc acc])
+      (cond
+        [(null? rest) acc]
+        [else (loop (cdr rest) (cons (car rest) acc))])))
+
+  ;; The tokens of the names an export group lists, in header order. A
+  ;; `(rename ...)` group in the list mints nothing: a fail fixture has one
+  ;; (tests/checker/fail/syntax-header.sls), and its old and new names are
+  ;; §5.4's business, not an export of the file.
+  (define (export-tokens forms)
+    (let loop ([rest forms] [tokens '()])
+      (cond
+        [(null? rest) (reverse tokens)]
+        [else
+         (match (car rest)
+           [(cs:atom tok)
+            (loop (cdr rest)
+                  (if (identifier-token? tok) (cons tok tokens) tokens))]
+           [else (loop (cdr rest) tokens)])])))
+
+  ;; One name an export list holds (spec §5.4): its token, its name, the
+  ;; anchor a link to it goes to, and whether the file defines it.
+  (define-record-type export-entry
+    (fields token name anchor defined?)
+    (sealed #t))
+
+  ;; The entries of an export list, in header order. A name the file
+  ;; defines is that definition's anchor; a name it does not define gets
+  ;; the export list's own, `exp:` and the encoded name (§4.4), with the
+  ;; `:2` of a repeat. The index follows such a name one step to the
+  ;; library that does define it (§5.4); the file itself can't.
+  (define (export-entries tokens definitions)
+    (let loop ([rest tokens] [counts '()] [entries '()])
+      (cond
+        [(null? rest) (reverse entries)]
+        [else
+         (let* ([tok (car rest)]
+                [name (cs:token-text tok)]
+                [n (+ 1 (count-of counts name))]
+                [defined? (some? (memp (lambda (d) (string=? d name)) definitions))]
+                [anchor (if defined? (def-anchor name) (export-anchor name n))])
+           (loop (cdr rest)
+                 (cons (pair name n) counts)
+                 (cons (make-export-entry tok name anchor defined?) entries)))])))
+
+  ;; How many times an export list has held a name so far.
+  (define (count-of counts name)
+    (let loop ([rest counts])
+      (cond
+        [(null? rest) 0]
+        [else
+         (let ([counted (car rest)])
+           (if (string=? (fst counted) name) (snd counted) (loop (cdr rest))))])))
+
+  ;; The anchor of a name a file exports and does not define (§4.4): `exp:`
+  ;; and the name encoded as `def:` encodes it, with the n-th's suffix.
+  (define (export-anchor name n)
+    (let ([anchor (string-append "exp:" (encode-name name))])
+      (if (= n 1) anchor (string-append anchor ":" (number->string n)))))
+
+  ;; The exports a file's header lists (spec §5.4): one per entry, with the
+  ;; file it is anchored in — the file itself, since a re-export holds its
+  ;; own anchor until the index follows it.
+  (define (interface-exports path entries)
+    (map (lambda (entry) (cs:make-export (export-entry-name entry)
+                                         path
+                                         (export-entry-anchor entry)))
+         entries))
+
+  ;; The definitions an export list mints (spec §5.4): one def_export for
+  ;; each name the file does not define, in header order. A name it does
+  ;; define is a definition of its own already.
+  (define (export-definitions entries)
+    (let loop ([rest entries] [definitions '()])
+      (cond
+        [(null? rest) (reverse definitions)]
+        [(export-entry-defined? (car rest)) (loop (cdr rest) definitions)]
+        [else
+         (loop (cdr rest)
+               (cons (cs:make-definition cs:def_export
+                                         (export-entry-anchor (car rest))
+                                         (export-entry-token (car rest)))
+                     definitions))])))
 
   ;;; Pass 1: the definitions
 
@@ -286,12 +414,50 @@
 
   ;;; The walk
 
-  ;; One file's resolution in progress: the first definition per name, how far
-  ;; pass 2 has got into pass 1's definitions, and the sites found so far,
-  ;; newest first.
+  ;; One file's resolution in progress: the first definition per name, how
+  ;; far pass 2 has got into pass 1's definitions, the sites found so far
+  ;; (newest first), what the file's imports can be looked up in and where
+  ;; the file stands, the names its imports have brought in so far (§5.2:
+  ;; an `(import ...)` counts from where it is), and how far pass 2 has got
+  ;; into the export list's def_exports.
   (define-record-type walk
-    (fields firsts (mutable rest) (mutable occurrences))
+    (fields firsts (mutable rest) (mutable occurrences) env path
+            (mutable imports) (mutable exports))
     (sealed #t))
+
+  ;; The def_export definition of the next name the export list holds that
+  ;; the file does not define, the cursor moved past it. Pass 2 meets the
+  ;; export list's tokens in the order pass 1's entries read them.
+  (define (next-export! w)
+    (let ([rest (walk-exports w)])
+      (walk-exports-set! w (cdr rest))
+      (car rest)))
+
+  ;; The names the file has imported so far, and one import form's more.
+  ;; The names of the earlier forms stay in front: the first import of a
+  ;; name is the one the resolver takes.
+  (define (add-imports! w more)
+    (let ([so-far (walk-imports w)])
+      (walk-imports-set! w (cs:make-imported_names
+                            (cat (cs:imported_names-names so-far)
+                                 (cs:imported_names-names more))
+                            (cat (cs:imported_names-open so-far)
+                                 (cs:imported_names-open more))
+                            (cat (cs:imported_names-excluded so-far)
+                                 (cs:imported_names-excluded more))))
+      w))
+
+  ;; first's elements in front of more's: one cons per element, and no
+  ;; append, since a form adds to what the forms before it brought in (§13).
+  (define (cat first more)
+    (let loop ([rest (reverse first)] [acc more])
+      (cond
+        [(null? rest) acc]
+        [else (loop (cdr rest) (cons (car rest) acc))])))
+
+  ;; The imports a file starts with: none.
+  (define (no-imports)
+    (cs:make-imported_names '() '() '()))
 
   ;; One site more. A walk returns the record, so the walks chain.
   (define (add-occurrence! w role tok)
@@ -380,16 +546,144 @@
            w)]
       [else w]))
 
-  ;;; Pass 2: the body
+  ;;; Pass 2: the header and the body
 
-  ;; The body of a file: its top-level forms, each resolved with every
-  ;; top-level definition in scope.
-  (define (walk-toplevel! w body)
-    (let loop ([rest body] [w w])
+  ;; A file's forms: the header of a leading library, then the top level,
+  ;; each form resolved with every top-level definition in scope. An
+  ;; `(import ...)` form's names come into scope from there on (§5.2), and
+  ;; a library's header is where its own imports stand.
+  (define (walk-toplevel! w forms)
+    (let loop ([rest forms] [w w])
       (cond
         [(null? rest) w]
-        [(head-named? (car rest) "import") (loop (cdr rest) w)]
+        [(head-named? (car rest) "library")
+         (loop (cdr rest) (walk-header! w (car rest)))]
+        [(head-named? (car rest) "import") (loop (cdr rest) (walk-import! w (car rest)))]
         [else (loop (cdr rest) (walk-top! w (car rest)))])))
+
+  ;; The header of a library (spec §5.2, §5.4): `library` is a keyword, the
+  ;; identifiers of the library's own name are library_ref, an exported
+  ;; name is the site of the file's definition of it or of the export
+  ;; list's own (def_export), its imports come into scope, and the forms
+  ;; after the header are the library's body.
+  (define (walk-header! w form)
+    (let ([items (group-items form)])
+      (match items
+        [(cons head rest)
+         (let ([w (walk-keyword! w head)])
+           (match rest
+             [(cons name-form header)
+              (let ([w (walk-library-name! w name-form)])
+                (let loop ([rest header] [w w])
+                  (cond
+                    [(null? rest) w]
+                    [(head-named? (car rest) "export")
+                     (loop (cdr rest) (walk-export! w (car rest)))]
+                    [(head-named? (car rest) "import")
+                     (loop (cdr rest) (walk-import! w (car rest)))]
+                    [else (walk-toplevel! w rest)])))]
+             [() w]))]
+        [() w])))
+
+  ;; The export group of a header (spec §5.4): `export` is a keyword, and
+  ;; each name it lists is a use of the file's definition of it, or the
+  ;; name of an export the file does not define.
+  (define (walk-export! w form)
+    (let ([items (group-items form)])
+      (match items
+        [(cons head rest)
+         (let loop ([rest rest] [w (walk-keyword! w head)])
+           (cond
+             [(null? rest) w]
+             [else
+              (let ([tok (identifier-token-of (car rest))])
+                (loop (cdr rest) (if tok (walk-export-name! w tok) w)))]))]
+        [() w])))
+
+  ;; One name of an export list: the site of the file's definition when it
+  ;; has one, and otherwise the def_export the export list mints.
+  (define (walk-export-name! w tok)
+    (let ([def (lookup-top w (cs:token-text tok))])
+      (if def
+          (add-occurrence! w (cs:make-top def) tok)
+          (add-occurrence! w (cs:make-definition_name (next-export! w)) tok))))
+
+  ;; An `(import ...)` form (spec §5.2, §5.4): `import` and the set words
+  ;; are keywords, the identifiers of each library name are library_ref,
+  ;; and the names it brings in are in scope from here on.
+  (define (walk-import! w form)
+    (let* ([items (group-items form)]
+           [w (match items
+                [(cons head rest) (walk-specs! (walk-keyword! w head) rest)]
+                [() w])]
+           [more (import-bindings (walk-env w) (walk-path w) form)])
+      (add-imports! w more)))
+
+  ;; The specs of an import form, in order.
+  (define (walk-specs! w forms)
+    (let loop ([rest forms] [w w])
+      (cond
+        [(null? rest) w]
+        [else (loop (cdr rest) (walk-spec! w (car rest)))])))
+
+  ;; One import spec: a set word is a keyword with the spec it wraps after
+  ;; it, and anything else is a library name. The levels of a `for`, the
+  ;; names of an `only`, `except` or `rename` set and a prefix are no name
+  ;; this file uses, so they get no site.
+  (define (walk-spec! w form)
+    (match (group-items form)
+      [(cons head rest)
+       (match head
+         [(cs:atom tok)
+          (if (and (identifier-token? tok) (set-word? (cs:token-text tok)))
+              (let ([w (walk-keyword! w head)])
+                (match rest
+                  [(cons inner _) (walk-spec! w inner)]
+                  [() w]))
+              (walk-library-name! w form))]
+         [else (walk-library-name! w form)])]
+      [() w]))
+
+  ;; Is str one of the words an import spec is a set of (§5.4)?
+  (define (set-word? str)
+    (or (string=? str "only") (string=? str "except")
+        (string=? str "prefix") (string=? str "rename")
+        (string=? str "for")))
+
+  ;; The identifiers of a library name (spec §5.4): each is a library_ref
+  ;; with the library and the file the index has for it, so that two
+  ;; libraries are told apart on the page and both are told apart from a
+  ;; name.
+  (define (walk-library-name! w form)
+    (let ([library (form->library-name form)])
+      (if library
+          (let ([file (interface-file (walk-env w) (walk-path w) library)])
+            (let loop ([rest (library-name-forms form)] [w w])
+              (cond
+                [(null? rest) w]
+                [else
+                 (let ([tok (identifier-token-of (car rest))])
+                   (loop (cdr rest)
+                         (if tok
+                             (add-occurrence! w (cs:make-library_ref library file) tok)
+                             w)))])))
+          w)))
+
+  ;; The path of the file a library is in, or none when the index has none.
+  (define (interface-file env path library)
+    (let ([iface (library-interface env path library)])
+      (if iface (some (cs:interface-path iface)) none)))
+
+  ;; tok as a keyword site.
+  (define (walk-keyword! w form)
+    (let ([tok (identifier-token-of form)])
+      (if tok (add-occurrence! w cs:keyword tok) w)))
+
+  ;; The token of a form that is the atom of a name, or none.
+  (define (identifier-token-of form)
+    (match form
+      [(cs:atom tok) (if (identifier-token? tok) (some tok) none)]
+      [else none]))
 
   ;; One top-level form (spec §5.3): a define mints a definition and scopes
   ;; its value; anything else is an expression.
@@ -630,8 +924,11 @@
       (and (or (string=? text "else") (string=? text "=>"))
            (not (bound? w env text)))))
 
-  ;; Does the file bind name here: locally, or at the top level? §5.3: a form
-  ;; head is a keyword only when nothing binds that name.
+  ;; Does the file bind name here, locally or at the top level? §5.3: a form
+  ;; head is a keyword only when nothing binds that name. An import does not
+  ;; count, and must not: `(vhc match)` exports the syntax `match`, so a
+  ;; name it brings in would stop `match` from being a keyword and every
+  ;; pattern atom would become a use. The imports decide a use's role only.
   (define (bound? w env name)
     (or (some? (lookup-binding env name))
         (some? (lookup-top w name))))
@@ -690,7 +987,19 @@
       (if b
           (cs:make-local b)
           (let ([def (lookup-top w name)])
-            (if def (cs:make-top def) cs:unresolved)))))
+            (if def (cs:make-top def) (import-role w name))))))
+
+  ;; A name the file itself does not bind: one an import brings in (§5.4),
+  ;; or one that comes from a library with no file in the repo (§4.7). The
+  ;; first is the imported role, which T04b's half of the task builds; a
+  ;; name an import brings in is unresolved until then.
+  (define (import-role w name)
+    (let ([owner (import-owner (walk-imports w) name)])
+      (if owner
+          (match owner
+            [(cs:imported_from _ _ _ _) cs:unresolved]
+            [(cs:imported_outside _ library) (cs:make-external library)])
+          cs:unresolved)))
 
   ;; A group as an expression: its head decides.
   (define (walk-group! w env items)
@@ -797,18 +1106,90 @@
 
   ;; A file's definitions and name sites, or none for a file the reader
   ;; gave up on (spec §5.3): a broken page is no file with no definitions.
-  (define (resolve-file result)
+  ;; env is what the file's imports are looked up in (§5.4) and path is
+  ;; where the file stands in the repo, which is where its library lookup
+  ;; starts (D17). The export list's def_exports come first: a header is
+  ;; before the body it heads.
+  (define (resolve-file env path result)
     (match result
-      [(cs:read_ok _ forms)
-       (let* ([body (toplevel-forms forms)]
+      [(cs:read_ok _ read-forms)
+       (let* ([forms (without-datum-comments read-forms)]
+              [body (body-of forms)]
               [top (collect-top-level body)]
-              [definitions (reverse (top-level-reversed top))]
+              [body-definitions (reverse (top-level-reversed top))]
+              [exports (export-definitions
+                        (export-entries (header-exports (file-header forms))
+                                        (definition-names body-definitions)))]
               [w (walk-toplevel!
-                  (make-walk (top-level-firsts top) definitions '())
-                  body)])
-         (some (cs:make-resolved definitions
+                  (make-walk (top-level-firsts top) body-definitions '() env path
+                             (no-imports) exports)
+                  forms)])
+         (some (cs:make-resolved (append exports body-definitions)
                                  (in-order (walk-occurrences w)))))]
       [(cs:read_failed _) none]))
+
+  ;; The names of a file's top-level definitions, in file order.
+  (define (definition-names definitions)
+    (map (lambda (def) (cs:token-text (cs:definition-token def))) definitions))
+
+  ;;; What one file says about itself
+
+  ;; The interface of the file at path (spec §5.2, §5.4), or none for a file
+  ;; the reader gave up on: its library name, the names its header exports,
+  ;; and the names of its top-level definitions, in file order. An exported
+  ;; name the file does not define holds the export list's own anchor
+  ;; (exp:, §4.4); following it one step to the library that does define it
+  ;; is the index's job, since only the index has every interface.
+  (define (file-interface path result)
+    (match result
+      [(cs:read_ok _ read-forms)
+       (let* ([forms (without-datum-comments read-forms)]
+              [body (body-of forms)]
+              [top (collect-top-level body)]
+              [definitions (definition-names (reverse (top-level-reversed top)))]
+              [entries (export-entries
+                        (header-exports (file-header forms)) definitions)])
+         (some (cs:make-interface path
+                                  (header-name (file-header forms))
+                                  (interface-exports path entries)
+                                  definitions)))]
+      [(cs:read_failed _) none]))
+
+  ;; The specs of every `(import ...)` a file holds (spec §5.2, §5.4), in
+  ;; file order: the header's and the top level's, each form read into plain
+  ;; data. No env, and no token: the index keeps these across its two
+  ;; stages and applies them once every interface exists, which is what
+  ;; keeps a re-export's follow to one step (§5.4, §13).
+  (define (file-imports result)
+    (match result
+      [(cs:read_ok _ read-forms)
+       (let loop ([rest (import-groups (without-datum-comments read-forms))]
+                  [specs '()])
+         (cond
+           [(null? rest) (reverse specs)]
+           [else
+            (loop (cdr rest) (onto (form->import-specs (car rest)) specs))]))]
+      [(cs:read_failed _) '()]))
+
+  ;; The `(import ...)` forms of a file (spec §5.2), a library's header's and
+  ;; the top level's, in file order.
+  (define (import-groups forms)
+    (let loop ([rest forms] [found '()])
+      (cond
+        [(null? rest) (reverse found)]
+        [(head-named? (car rest) "import")
+         (loop (cdr rest) (cons (car rest) found))]
+        [(head-named? (car rest) "library")
+         (loop (cdr rest) (onto (header-imports (group-items (car rest))) found))]
+        [else (loop (cdr rest) found)])))
+
+  ;; The `(import ...)` forms among a `library` form's items, reversed.
+  (define (header-imports items)
+    (let loop ([rest items] [found '()])
+      (cond
+        [(null? rest) found]
+        [(head-named? (car rest) "import") (loop (cdr rest) (cons (car rest) found))]
+        [else (loop (cdr rest) found)])))
 
   ;; The sites in (line, col) order, one per position: the order the
   ;; renderer's own token walk needs (§5.3, §4.3). Two sites at one position

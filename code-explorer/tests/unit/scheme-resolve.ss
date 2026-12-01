@@ -1,18 +1,26 @@
 ;;; Tests for (code-explorer scheme-resolve): a file's top-level
-;;; definitions and what every name site in it is (spec §5.3). Data only:
-;;; a site compares as (name line role) and a definition as (anchor kind),
+;;; definitions, what every name site in it is (spec §5.3), and what its
+;;; header says about its library and its exports (§5.2, §5.4). Data only: a
+;;; site compares as (name line role) and a definition as (anchor kind),
 ;;; never as HTML and never as a token record. Every fixture is a string in
 ;;; this file (T01's precedent: a fixture under tests/fixtures/ would move
 ;;; the goldens), plus three real files of the repo.
 (import (chezscheme) (code-explorer scheme-resolve) (code-explorer scheme-read)
-        (code-explorer text) (code-explorer tests harness)
+        (code-explorer scheme-import) (code-explorer text)
+        (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:))
+
+;; No interface: the fixture files' imports name libraries the test has
+;; nothing of, so every name an import brings in is outside (§4.7). T04b's
+;; tests are the ones with a real index.
+(define no-env (import-env-of '()))
 
 ;;; Views
 
 ;; A role as the checks compare it: the keyword word, the name at a
-;; definition, the line of a binder and of the binder a use goes to, and the
-;; anchor of a top-level definition.
+;; definition, the line of a binder and of the binder a use goes to, the
+;; anchor of a top-level definition, the library and file of an imported one
+;; and of a library name, and the library an outside name comes from.
 (define (role-view role)
   (match role
     [(cs:keyword) 'keyword]
@@ -20,7 +28,15 @@
     [(cs:binder b) (list 'binder (cs:token-line (cs:binding-token b)))]
     [(cs:top def) (list 'top (cs:definition-anchor def))]
     [(cs:local b) (list 'local (cs:token-line (cs:binding-token b)))]
+    [(cs:imported library path def)
+     (list 'imported (cs:library_name-parts library) path (cs:definition-anchor def))]
+    [(cs:external library) (list 'external (cs:library_name-parts library))]
+    [(cs:library_ref library path) (list 'library (cs:library_name-parts library) path)]
     [(cs:unresolved) 'unresolved]))
+
+;; A library name as the checks compare it.
+(define (library-view library)
+  (cs:library_name-parts library))
 
 ;; A site as the checks compare it: the name, its line, and its role.
 (define (site-view occ)
@@ -30,24 +46,39 @@
 
 ;; The sites of a text, or 'no-file for a text the reader gives up on.
 (define (sites-of text)
-  (let ([r (resolve-file (read-scheme text))])
-    (if r (map site-view (cs:resolved-occurrences r)) 'no-file)))
+  (sites-in no-env "x/fixture.ss" text))
 
 ;; The anchors of a text's definitions, in file order.
 (define (anchors-of text)
-  (let ([r (resolve-file (read-scheme text))])
+  (anchors-in no-env "x/fixture.ss" text))
+
+;; The sites of a text of a file at path, resolved against env.
+(define (sites-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r (map site-view (cs:resolved-occurrences r)) 'no-file)))
+
+;; The anchors of a text's definitions, in file order.
+(define (anchors-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
     (if r (map (lambda (def) (cs:definition-anchor def))
                (cs:resolved-definitions r))
         'no-file)))
+
+;; The definitions of a text of a file at path, as anchor and kind.
+(define (definitions-in env path text)
+  (let ([r (resolve-file env path (read-scheme text))])
+    (if r (map definition-view (cs:resolved-definitions r)) 'no-file)))
 
 ;; A definition as the checks compare it: its anchor and its kind.
 (define (definition-view def)
   (list (cs:definition-anchor def) (kind-view (cs:definition-kind def))))
 
-;; A definition's kind as a word. T03 knows one: a value or a procedure.
+;; A definition's kind as a word: a value or a procedure, or a name a
+;; library exports and does not define.
 (define (kind-view kind)
   (match kind
-    [(cs:def_value) 'value]))
+    [(cs:def_value) 'value]
+    [(cs:def_export) 'export]))
 
 ;; A site without its line, for the checks about one rule.
 (define (name-roles sites)
@@ -59,12 +90,16 @@
 
 ;; The resolution of a file of the repo.
 (define (resolve-text text)
-  (resolve-file (read-scheme text)))
+  (resolve-file no-env "x/fixture.ss" (read-scheme text)))
+
+;; The resolution of a file of the repo, against no interface.
+(define (resolve-path path)
+  (resolve-file no-env path (read-scheme (read-file->string path))))
 
 ;; The role of the first site of name on line in a file of the repo, or
 ;; 'none when the file has no such site.
 (define (role-at path name line)
-  (let ([r (resolve-text (read-file->string path))])
+  (let ([r (resolve-path path)])
     (if r
         (let loop ([rest (cs:resolved-occurrences r)])
           (cond
@@ -558,7 +593,184 @@
 ;;; A broken file
 
 (check! "scheme-resolve: a file the reader gives up on has no resolution"
-        (eq? (resolve-file (read-scheme "(a")) #f))
+        (eq? (resolve-file no-env "x/fixture.ss" (read-scheme "(a")) #f))
+
+;;; The header: the library name, the exports and the imports
+
+;; An interface a test builds by hand: the file a library name says, its
+;; parts, and the names it exports, each with its own anchor.
+(define (interface-at path parts exports)
+  (cs:make-interface path
+                     (some (cs:make-library_name parts))
+                     (map (lambda (name) (cs:make-export name path
+                                                         (string-append "def:" name)))
+                          exports)
+                     exports))
+
+;; A library with one export of a name it defines, and one of a name it
+;; does not.
+(check-equal! "scheme-resolve: a library's header sites"
+              (list (list "library" 1 'keyword)
+                    (list "lib" 1 (list 'library '("lib") (some "x/lib.sls")))
+                    (list "export" 2 'keyword)
+                    (list "f" 2 (list 'top "def:f"))
+                    (list "g" 2 (list 'define "g"))
+                    (list "import" 3 'keyword)
+                    (list "chezscheme" 3 (list 'library '("chezscheme") #f))
+                    (list "define" 4 'keyword)
+                    (list "f" 4 (list 'define "f")))
+              (sites-in (import-env-of
+                         (list (interface-at "x/lib.sls" '("lib") '("f"))))
+                        "x/lib.sls"
+                        (string-append "(library (lib)\n"
+                                       "  (export f g)\n"
+                                       "  (import (chezscheme))\n"
+                                       "  (define (f) 1))\n")))
+
+;; The export of a name the file does not define is a definition of its own,
+;; anchored at the export list (exp:), and the one it does define is the
+;; define's.
+(check-equal! "scheme-resolve: an export the file does not define is an export"
+              (list (list "exp:g" 'export) (list "def:f" 'value))
+              (definitions-in no-env "x/lib.sls"
+                              (string-append "(library (lib)\n"
+                                             "  (export g f)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (define (f) 1))\n")))
+
+;; Two exports of one undefined name are two definitions, and the second
+;; needs its own anchor (§4.4).
+(check-equal! "scheme-resolve: a repeated export gets :2"
+              (list (list "exp:g" 'export) (list "exp:g:2" 'export))
+              (definitions-in no-env "x/lib.sls"
+                              (string-append "(library (lib)\n"
+                                             "  (export g g)\n"
+                                             "  (import (chezscheme)))\n")))
+
+;; A program has no header: its `(import ...)` forms are top-level forms,
+;; and each one's library names are library_ref from where it stands (§5.2).
+(check-equal! "scheme-resolve: a program's two imports are both walked"
+              (list (list "import" 1 'keyword)
+                    (list "vhc" 1 (list 'library '("vhc" "std") #f))
+                    (list "std" 1 (list 'library '("vhc" "std") #f))
+                    (list "import" 2 'keyword)
+                    (list "vhc" 2 (list 'library '("vhc" "match") #f))
+                    (list "match" 2 (list 'library '("vhc" "match") #f))
+                    (list "define" 4 'keyword)
+                    (list "f" 4 (list 'define "f")))
+              (sites-in no-env "x/prog.ss"
+                        (string-append "(import (vhc std))\n"
+                                       "(import (vhc match))\n"
+                                       "\n"
+                                       "(define (f) 1)\n")))
+
+;; The set words of §5.4 are keywords, a library name inside one is still
+;; library_ref, and the names a set spells are no site: an `only` name, a
+;; `rename`'s old and new name, a prefix and a `for` level are not names
+;; the file itself uses.
+(check-equal! "scheme-resolve: the set words are keywords"
+              (list (list "import" 1 'keyword)
+                    (list "only" 1 'keyword)
+                    (list "rnrs" 1 (list 'library '("rnrs") #f))
+                    (list "import" 2 'keyword)
+                    (list "except" 2 'keyword)
+                    (list "rnrs" 2 (list 'library '("rnrs" "lists") #f))
+                    (list "lists" 2 (list 'library '("rnrs" "lists") #f))
+                    (list "import" 3 'keyword)
+                    (list "prefix" 3 'keyword)
+                    (list "rnrs" 3 (list 'library '("rnrs") #f))
+                    (list "import" 4 'keyword)
+                    (list "rename" 4 'keyword)
+                    (list "rnrs" 4 (list 'library '("rnrs") #f))
+                    (list "import" 5 'keyword)
+                    (list "for" 5 'keyword)
+                    (list "rnrs" 5 (list 'library '("rnrs") #f)))
+              (sites-in no-env "x/prog.ss"
+                        (string-append "(import (only (rnrs) car))\n"
+                                       "(import (except (rnrs lists) assq))\n"
+                                       "(import (prefix (rnrs) r:))\n"
+                                       "(import (rename (rnrs) (car c)))\n"
+                                       "(import (for (rnrs) run))\n")))
+
+;; A name that no binding and no top-level definition gives, from a library
+;; the repo has no file for: outside, with that library (§4.7).
+(check-equal! "scheme-resolve: a name from a library with no file is outside"
+              (list (list "import" 1 'keyword)
+                    (list "rnrs" 1 (list 'library '("rnrs") #f))
+                    (list "car" 2 (list 'external '("rnrs")))
+                    (list "display" 2 (list 'external '("rnrs"))))
+              (sites-in no-env "x/prog.ss"
+                        (string-append "(import (rnrs))\n"
+                                       "(car display)\n")))
+
+;; The trap: `(vhc match)` exports the syntax `match`, and an import is no
+;; binding, so `match` stays a keyword and the pattern's atoms stay
+;; site-less (§5.3). An import that counted as a binding would make `match`
+;; a call and the pattern's `a` a use, in every file of the corpus.
+(check-equal! "scheme-resolve: an imported match is still a keyword"
+              (list (list "match" 3 'keyword)
+                    (list "x" 3 (list 'local 2))
+                    (list "a" 3 'unresolved))
+              (let ([env (import-env-of (list (interface-at "vhc/match.sls"
+                                                                 '("vhc" "match")
+                                                                 '("match"))))])
+                (filter (lambda (site) (= (car (cdr site)) 3))
+                        (sites-in env "x/prog.ss"
+                                  (string-append "(import (vhc match))\n"
+                                                 "(define (f x)\n"
+                                                 "  (match x [(a) a]))\n")))))
+
+;; `bound?` looks at the file's own bindings only, which is what keeps the
+;; match above a keyword: a `define` of the name does make it a name.
+(check-equal! "scheme-resolve: a definition of match makes it a call"
+              (list (list "match" 3 (list 'top "def:match")))
+              (let ([env (import-env-of (list (interface-at "vhc/match.sls"
+                                                                 '("vhc" "match")
+                                                                 '("match"))))])
+                (filter (lambda (site) (= (car (cdr site)) 3))
+                        (sites-in env "x/prog.ss"
+                                  (string-append "(import (vhc match))\n"
+                                                 "(define (match x) x)\n"
+                                                 "(match 1)\n")))))
+
+;; A header may hold two `(export ...)` groups, and the file's export list
+;; is both of them: pass 1 and pass 2 must read the same list, or a def_export
+;; would have no entry and the run would stop.
+(check-equal! "scheme-resolve: a header with two export groups"
+              (list (list "exp:g" 'export) (list "exp:h" 'export) (list "def:f" 'value))
+              (definitions-in no-env "x/lib.sls"
+                              (string-append "(library (lib)\n"
+                                             "  (export f g)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (export h)\n"
+                                             "  (define (f) 1))\n")))
+
+;; A version list and a `library` wrapper are how R6RS spells a library
+;; name: the identifiers of the name are library_ref, and neither `library`
+;; nor the version is one of them (§5.4).
+(check-equal! "scheme-resolve: a version list and a library wrapper name a library"
+              (list (list "import" 1 'keyword)
+                    (list "rnrs" 1 (list 'library '("rnrs" "base") #f))
+                    (list "base" 1 (list 'library '("rnrs" "base") #f))
+                    (list "import" 2 'keyword)
+                    (list "rnrs" 2 (list 'library '("rnrs" "lists") #f))
+                    (list "lists" 2 (list 'library '("rnrs" "lists") #f)))
+              (sites-in no-env "x/prog.ss"
+                        (string-append "(import (rnrs base (6)))\n"
+                                       "(import (library (rnrs lists)))\n")))
+
+;; A name a set took away is nobody's, even from a library the file takes
+;; whole (§4.7): `except` and a `rename`'s old name are excluded.
+(check-equal! "scheme-resolve: a name a set took away is unresolved"
+              (list (list "car" 2 'unresolved)
+                    (list "car" 4 'unresolved)
+                    (list "cdr" 4 (list 'external '("rnrs"))))
+              (let ([sites (sites-in no-env "x/prog.ss"
+                                     (string-append "(import (except (rnrs) car))\n"
+                                                    "(car)\n"
+                                                    "(import (rename (rnrs) (car cdr)))\n"
+                                                    "(car cdr)\n"))])
+                (filter (lambda (site) (member (car site) '("car" "cdr"))) sites)))
 
 ;;; The invariants, over every tracked Scheme file
 
@@ -594,7 +806,7 @@
 
 ;; Does a file of the repo hold both invariants?
 (define (invariants-hold? path)
-  (let ([r (resolve-text (read-file->string path))])
+  (let ([r (resolve-path path)])
     (if r
         (and (ordered? (cs:resolved-occurrences r))
              (definitions-named? (cs:resolved-definitions r)
@@ -636,7 +848,7 @@
                  (length paths) resolved broken sites)
          (and ok? (> resolved 400) (> sites 100000))]
         [else
-         (let ([r (resolve-text (read-file->string (car rest)))])
+         (let ([r (resolve-path (car rest))])
            (cond
              [(not r) (loop (cdr rest) resolved sites (+ broken 1) ok?)]
              [else
@@ -650,7 +862,7 @@
 ;; the counts are pinned too.
 (check-equal! "scheme-resolve: lower.sls has 190 definitions and its sites"
               (list 190 #t)
-              (let ([r (resolve-text (read-file->string "vhc/backend/lower.sls"))])
+              (let ([r (resolve-path "vhc/backend/lower.sls")])
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
 

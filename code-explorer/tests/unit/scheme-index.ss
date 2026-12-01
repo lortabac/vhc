@@ -1,0 +1,191 @@
+;;; Tests for (code-explorer scheme-index): what one file says about itself,
+;;; where a library's file is, and how a re-export is followed (spec §5.2,
+;;; §5.4). A scratch root under build/explorer-index-test/ holds the fixture
+;;; libraries, so a fixture's own copy wins over the repo's (D17). Data
+;;; only: an interface compares as its library and its exports, never as a
+;;; record.
+(import (chezscheme) (code-explorer scheme-index) (code-explorer text)
+        (code-explorer tests harness) (vhc std) (vhc match)
+        (prefix (ychr ground-types cx_scheme) cs:))
+
+;;; Views
+
+;; A library name as the checks compare it: its parts, or none.
+(define (library-view iface)
+  (let ([library (cs:interface-library iface)])
+    (if library (cs:library_name-parts library) 'none)))
+
+;; An interface's exports as the checks compare them: each name with the
+;; file and the anchor a link to it goes to.
+(define (exports-view iface)
+  (map (lambda (export) (list (cs:export-name export)
+                              (cs:export-anchor export)
+                              (cs:export-path export)))
+       (cs:interface-exports iface)))
+
+;; The `pair` the file at path exports, as the checks compare it.
+(define (pair-exports index path)
+  (filter (lambda (export) (string=? (car export) "pair")) (exports-at index path)))
+
+;; The exports of the file at path, or 'no-interface.
+(define (exports-at index path)
+  (let ([iface (index-interface index path)])
+    (if iface (exports-view iface) 'no-interface)))
+
+;;; A scratch root
+
+(define root "build/explorer-index-test")
+
+;; Deletes path, and everything under it when it is a dir.
+(define (delete-tree! path)
+  (cond
+    [(not (file-exists? path)) (void)]
+    [(file-directory? path)
+     (for-each (lambda (child) (delete-tree! (string-append path "/" child)))
+               (directory-list path))
+     (delete-directory path)]
+    [else (delete-file path)]))
+
+;; Writes text to path under the root, making its directories.
+(define (spit! path text)
+  (let ([full (string-append root "/" path)])
+    (let loop ([end (string-length full)])
+      (cond
+        [(= end 0) (void)]
+        [(char=? (string-ref full (- end 1)) #\/)
+         (ensure-directory! (substring full 0 (- end 1)))]
+        [else (loop (- end 1))]))
+    (call-with-output-file full (lambda (port) (put-string port text)) 'replace)))
+
+(delete-tree! root)
+
+;; The repo's own `(vhc std)`, and the fixture's copy of the same library
+;; under x/, which is nearer to a file in x/ (D17).
+(spit! "vhc/std.sls" (string-append "(library (vhc std)\n"
+                                    "  (export pair)\n"
+                                    "  (import (chezscheme))\n"
+                                    "  (define (pair a b) a))\n"))
+(spit! "x/vhc/std.sls" (string-append "(library (vhc std)\n"
+                                      "  (export xpair pair)\n"
+                                      "  (import (chezscheme))\n"
+                                      "  (define (xpair a) a)\n"
+                                      "  (define (pair a b) a))\n"))
+;; A library that re-exports a name it does not define, and a program that
+;; imports a library from further up.
+(spit! "x/reexport.sls" (string-append "(library (x reexport)\n"
+                                       "  (export pair ghost own)\n"
+                                       "  (import (vhc std))\n"
+                                       "  (define (own) 1))\n"))
+(spit! "y/reexport.sls" (string-append "(library (y reexport)\n"
+                                       "  (export pair)\n"
+                                       "  (import (vhc std)))\n"))
+(spit! "x/user.ss" (string-append "(import (vhc std))\n"
+                                  "(define (go) (xpair 1))\n"))
+;; A file that does not read, and a .scm, which is never indexed (G10).
+(spit! "x/bad.sls" "(define (oops\n")
+(spit! "x/notes.scm" "(define (scm-only) 1)\n")
+
+(define paths '("x/bad.sls" "x/notes.scm" "x/reexport.sls" "x/user.ss"
+                "y/reexport.sls" "vhc/std.sls" "x/vhc/std.sls"))
+(define index (build-index root paths))
+
+;;; What each file says about itself
+
+(check-equal! "scheme-index: a library's name and export"
+              (list '("x" "reexport")
+                    (list (list "pair" "def:pair" "x/vhc/std.sls")
+                          (list "ghost" "exp:ghost" "x/reexport.sls")
+                          (list "own" "def:own" "x/reexport.sls")))
+              (let ([iface (index-interface index "x/reexport.sls")])
+                (if iface
+                    (list (library-view iface) (exports-view iface))
+                    'no-interface)))
+
+;; A program has no library name and no export list, and the names it
+;; defines are its definitions like any other.
+(check-equal! "scheme-index: a program has no library"
+              (list 'none '() (list "go"))
+              (let ([iface (index-interface index "x/user.ss")])
+                (if iface
+                    (list (library-view iface)
+                          (exports-view iface)
+                          (cs:interface-definitions iface))
+                    'no-interface)))
+
+;; A library the index has no file for is an interface with nothing in it:
+;; the repo has the file and it exports nothing (§5.4).
+(check-equal! "scheme-index: a file that does not read is present with no exports"
+              (list 'none '())
+              (let ([iface (index-interface index "x/bad.sls")])
+                (if iface
+                    (list (library-view iface) (exports-view iface))
+                    'no-interface)))
+
+;; A .scm is no Scheme file with links, so it is no library either (G10).
+(check! "scheme-index: a .scm is never indexed"
+        (eq? (index-interface index "x/notes.scm") #f))
+
+;;; Following a re-export one step
+
+;; Two libraries that export a name they do not define, one in x/ and one in
+;; y/: the same import goes to two files, because the nearest `(vhc std)` is
+;; the fixture's own for the first and the repo's for the second (D17).
+(check-equal! "scheme-index: a re-export follows its import to the nearest library"
+              (list (list (list "pair" "def:pair" "x/vhc/std.sls"))
+                    (list (list "pair" "def:pair" "vhc/std.sls")))
+              (list (pair-exports index "x/reexport.sls")
+                    (pair-exports index "y/reexport.sls")))
+
+;; A name no import of the file brings in keeps the export list's anchor:
+;; one step is all the index takes.
+(check-equal! "scheme-index: an export nothing brings in keeps exp:"
+              (list (list "ghost" "exp:ghost" "x/reexport.sls"))
+              (filter (lambda (export) (string=? (car export) "ghost"))
+                      (exports-at index "x/reexport.sls")))
+
+;; The env the pages resolve against holds the *finished* interfaces, not
+;; stage 1's: a page's use of a re-exported name already reaches the file
+;; that defines it (spec §10).
+(define (env-exports env path)
+  (let ([iface (hashtable-lookup (cs:import_env-by_path env) path)])
+    (if iface (exports-view iface) 'no-interface)))
+
+(check-equal! "scheme-index: the import environment holds the finished interfaces"
+              (list (list "pair" "def:pair" "x/vhc/std.sls")
+                    (list "ghost" "exp:ghost" "x/reexport.sls")
+                    (list "own" "def:own" "x/reexport.sls"))
+              (env-exports (index-env index) "x/reexport.sls"))
+
+;;; The names the index knows
+
+(check-equal! "scheme-index: a name a file defines is a top-level name"
+              (list #t #f)
+              (list (index-top-level-name? index "own")
+                    (index-top-level-name? index "nope")))
+
+;; The env is keyed by the path a file is at, which is the only way a page
+;; reaches the interface of a library (spec §5.4): one entry per file, and a
+;; path the index has not got is `none`.
+(check-equal! "scheme-index: the import environment is keyed by path"
+              (list #t #f 6)
+              (let ([env (index-env index)])
+                (list (some? (hashtable-lookup (cs:import_env-by_path env)
+                                               "x/reexport.sls"))
+                      (some? (hashtable-lookup (cs:import_env-by_path env)
+                                               "x/nope.sls"))
+                      (hashtable-size (cs:import_env-by_path env)))))
+
+;;; The real tree
+
+;; `lower.sls` says it is `(vhc backend lower)`, and it exports exactly the
+;; two names it defines: the shape the whole index is a bigger version of.
+(check-equal! "scheme-index: lower.sls's library and its exports"
+              (list '("vhc" "backend" "lower")
+                    (list (list "lower-vcore" "def:lower-vcore" "vhc/backend/lower.sls")
+                          (list "try-lower-vcore" "def:try-lower-vcore"
+                                "vhc/backend/lower.sls")))
+              (let* ([index (build-index "." '("vhc/backend/lower.sls"))]
+                     [iface (index-interface index "vhc/backend/lower.sls")])
+                (if iface
+                    (list (library-view iface) (exports-view iface))
+                    'no-interface)))
