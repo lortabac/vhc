@@ -10,3 +10,5 @@ nested/broken.sls
 nested/broken-string.sls
 nested/tiny.scm
 nested/script
+nested/base.sls
+nested/uses.sls

@@ -339,19 +339,36 @@
         (string=? path script-name)
         (some? (hashtable-lookup pages path))))
 
-  ;; Is fragment an anchor of the page at path?
-  (define (anchor-known? pages dirs path fragment)
+  ;; The ids the run wrote, as one set: "path#anchor" for every anchor of
+  ;; every page (spec §10). A page's line anchors are not in it: they follow
+  ;; from its line count, and the table would carry a row per line of the
+  ;; repo.
+  (define (anchor-set pages)
+    (let ([table (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (page)
+         (let ([name (page-name (cx:page-path page))])
+           (for-each (lambda (anchor)
+                       (hashtable-set! table (string-append name "#" anchor) #t))
+                     (cx:page-anchors page))))
+       pages)
+      table))
+
+  ;; Is fragment an anchor of the page at path? A definition's anchor is one
+  ;; the page recorded, and a line's follows from its line count (§4.2, §4.4).
+  (define (anchor-known? pages dirs anchors path fragment)
     (let ([page (hashtable-lookup pages path)])
       (cond
         [(or (string=? path style-name) (string=? path script-name)) #f]
         [(string=? path index-name) (dir-anchor? dirs fragment)]
         [(string=? path tree-name) (dir-anchor? dirs fragment)]
+        [(hashtable-contains? anchors (string-append path "#" fragment)) #t]
         [page (line-anchor? page fragment)]
         [else #f])))
 
   ;; Does link point at a page and an anchor the run wrote? An href with
   ;; no fragment is a link to the page alone.
-  (define (resolves? pages dirs link)
+  (define (resolves? pages dirs anchors link)
     (let ([target (resolve-href (cx:link-page link) (href-target (cx:link-href link)))])
       (cond
         [(not target) #f]
@@ -361,7 +378,7 @@
              [(not fragment) (target-known? pages target)]
              [else
               (and (target-known? pages target)
-                   (anchor-known? pages dirs target fragment))]))])))
+                   (anchor-known? pages dirs anchors target fragment))]))])))
 
   ;; The links of a run that don't resolve, in the order the run wrote
   ;; them: what main prints before it gives up. paths: the run's paths,
@@ -369,5 +386,6 @@
   ;; the run. links: every (page, href) it wrote.
   (define (check-links paths pages links)
     (let ([by-name (pages-by-name pages)]
-          [dirs (dir-set paths)])
-      (filter (lambda (link) (not (resolves? by-name dirs link))) links))))
+          [dirs (dir-set paths)]
+          [anchors (anchor-set pages)])
+      (filter (lambda (link) (not (resolves? by-name dirs anchors link))) links))))

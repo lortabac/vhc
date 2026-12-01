@@ -16,7 +16,7 @@
                       type(imported_name/0), type(open_library/0),
                       type(import_spec/0), type(rename_pair/0),
                       type(imported_names/0),
-                      type(file_uses/0)]).
+                      type(file_uses/0), type(page_facts/0)]).
 :- use_module(scheme).
 
 % What a token is (spec §5.1). A line comment is a `;` to the end of the
@@ -202,3 +202,11 @@
 % path and its resolution, or none for a file that did not resolve. The
 % page pass already has both, so the link pass reads no file again.
 :- chr_type file_uses ---> file_uses(path :: string, resolved :: resolved).
+
+% What a page shows about the file beyond its code (spec §4.1, §4.6): the
+% library name of its header, the names the header exports, and its
+% resolution. The index has the first two and the page pass the third, so
+% the two meet here and the page reads no file twice (G12).
+:- chr_type page_facts ---> page_facts(library :: opt(library_name),
+                                       exports :: list(string),
+                                       resolved :: resolved).

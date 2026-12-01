@@ -1,7 +1,7 @@
 # VHC code explorer: specification
 
 Status: approved (2026-11-30).
-Last change: 2026-12-01 (D1 to D34; D29 to D32 land with T05 and T07).
+Last change: 2026-12-01 (D1 to D34; D29 to D31 land with T07).
 
 A tool for VHC developers. It turns the repo into a set of static web
 pages where names are links: from a use to its definition, and from a
@@ -149,20 +149,37 @@ sense:
 - YCHR only: variable, directive, rule name, operator.
 
 A page writes a marked run as `<span class="tok CLASS">`; CLASS is
-`comment`, `string` or `literal`, for the three above that X1 has (D33).
-`literal` covers a number, a char literal and an other literal such as
-`#t`. Five marks are filed as other literals, `#'`, `` #` ``, `#,`,
-`#,@` and `#;`, and they stay plain, as the bare `'`, `` ` ``, `,` and
-`,@` do: none of them is a value. A class added later is one more word
-there.
+`comment`, `string`, `literal` or `keyword` (D33, D32). `literal`
+covers a number, a char literal and an other literal such as `#t`;
+five marks are filed as other literals, `#'`, `` #` ``, `#,`, `#,@` and
+`#;`, and they stay plain, as the bare `'`, `` ` ``, `,` and `,@` do:
+none of them is a value. The name at a definition is
+`<span class="tok def" id="ANCHOR">`, the id being the anchor a link to
+that definition goes to (§4.4): a jump lands on the name and not on its
+line, so the ids are on runs and the rows keep their `#L<n>` (D32). An
+unresolved name is `<span class="tok unresolved">` (§4.7); a name from a
+library with no file in the repo is plain text, with no class and no
+link. A use is written as `<a class="use" href="HREF"
+title="TOOLTIP">` around the name's own text, and one the file itself
+binds is `<a class="use local" href="#L<n>" title="local: bound at line
+N">`: the tooltip says which kind of link it is (§4.6), and the markup
+adds nothing to the text, so a copy of the code takes the code alone
+(§3). A class added later is one more word there.
 
 ### 4.4 Links
 
 - A use of a name is a link to its definition, in the same page or in
   another one.
 - The name at a definition is a link to its entry in the references
-  page (§8). Local binders are not: they have no references entry.
-  Before the references pages exist (X0 to X2), it is not a link.
+  page (§8). A local binder is not a link to a references entry: it has
+  none. Its own name and its uses are links to its row, `#L<n>`, so a
+  jump to a local is a history entry like any other (§4.5). Before the
+  references pages exist (X0 to X2), a definition's name is not a link
+  either.
+- A use of a local binder links to the row its binder is on, never to a
+  `def:` anchor: a `def:` anchor belongs to a top-level definition,
+  whose name one page holds once, and a local's scope is a few lines of
+  one page (D32).
 - A library name in an `import`, and a module name in `use_module`,
   link to that file's page.
 - A link the resolver is not sure of is a **guess**. It has a dotted
@@ -173,7 +190,11 @@ Anchors of definitions are built from names, not from line numbers
 `src/vhc/backend/lower.sls.html#def:lower-top`). So a page doesn't
 change when another file is edited without renaming anything. The
 exact anchor scheme is the implementation's choice; it must give
-different anchors to different definitions of one page.
+different anchors to different definitions of one page. Here it is
+`def:` and the name, with one `%HH` per byte of every character an
+anchor can't hold, `:2`, `:3` and so on from a name's second definition
+on, and `exp:` in place of `def:` for a name the file exports and does
+not define, so the export list holds that anchor (§5.4, D32).
 
 ### 4.5 History
 
@@ -184,13 +205,26 @@ a history entry.
 
 ### 4.6 Hover and outline
 
-- Hover: a link has a tooltip (`title`) that says what the name is and
-  where it comes from: local, top-level, or library and file. For a
-  schema name, the constructor with its fields and types. For a
-  guess, why it is one.
+- Hover: the link on a *name* has a tooltip (`title`) that says what
+  the name is and where it comes from: `top-level: defined in this
+  file`, `local: bound at line N`, `(library name) path` for a name an
+  import brings in, and `library (library name)` for a library name in
+  an `import` (D32). For a schema name, the constructor with its
+  fields and types. For a guess, why it is one.
 - Outline: a list of the file's top-level definitions, in file order,
   each a link to its line. Exported ones are marked. For a `.chr`
   file: types, constructors, constraints, functions and rules.
+  The markup is `<details class="outline"><summary>Outline</summary>
+  <ol>` above the code, before `<main>`, one `<li>` per definition:
+  `<a href="#L<n>" title="TITLE">NAME</a>`, and
+  `<span class="exp">exported</span>` after an exported one. TITLE is
+  `definition at line N`, or `export at line N` for a name the file
+  exports and does not define: the shallow resolver sees no definition
+  of that name, and the outline says what the export list holds rather
+  than call it a definition (D32). A name the file defines twice is
+  listed twice and marked once, on its first entry. A file with no
+  top-level definition gets no `<details>` at all: an outline to open
+  with nothing in it is worse than none (D32).
 
 ### 4.7 Unresolved names
 
@@ -833,5 +867,6 @@ proposes.
 | D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
 | D27 | `code-explorer/chr` is not in `CHR_GROUPS`. The explorer's own `tools/gen-types.sh` call passes the whole group list, the same `--program` and `--import`, plus `$(EXPLORER_CHR)`, so VHC's `make build` and `make ci` never see the explorer's schemas and a broken `cx_*.chr` cannot break them. The whole list is repeated because the script removes the libraries of the groups it is not given, and every program but `--program`'s. One consequence: `explorer-build` depends on `build`, so VHC's own call runs first and removes the explorer's `build/gen/ychr/ground-types/cx_page.*` as an orphan, and each `make explorer` and `make explorer-ci` regenerates that group. Nothing breaks, and that is the answer to "why does the explorer regenerate when nothing changed" (2026-11-30) |
 | D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file was affected when this was written: each of the 44 files with a NUL was not UTF-8 already. The one tracked case now is the fixture `code-explorer/tests/fixtures/tree/nul.txt`, which is valid UTF-8 and holds a NUL: the fixture tree moved the stub count from 45 to 47 (that file, and one that is not UTF-8). Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |
+| D32 | Page glue, X1's T05. A use is `<a class="use" href="HREF" title="TOOLTIP">NAME</a>` around the name's own text, and a use the file itself binds is `<a class="use local" href="#L<n>" title="local: bound at line N">`: one class for a top-level use and an imported one, because the tooltip says which, and no class of its own for the library names an `import` spells. A use of a local links to the row its binder is on, never to a `def:` anchor: a `def:` anchor is a top-level definition's, held once per page, and a local's scope is a few lines of one page. The tooltips are these, verbatim: `top-level: defined in this file`; `local: bound at line N`, N being the line the binding's name is on; `(library name) path` for a name an import brings in, the library as the form spells it and the exporting file's path; and `library (library name)` for a library name in an `import`, which is a link to the library's page — one link per identifier of the name, so `(vhc std)` in an `import` is two links — and plain text when the index has no file for it or it names the file's own library. The name at a definition is `<span class="tok def" id="ANCHOR">`, the id on the run: `.line:target` would not fire for a `#def:` jump, so `.tok.def:target` carries the mark. The anchors are `def:` and the name, `%HH` one byte at a time for every character that is not a letter, a digit or one of `!$&*+-./<=>?@^_~`, with `:2`, `:3` and so on from a name's second definition in the file, and `exp:` in place of `def:` for a name an export list holds and the file does not define (D34), with its `:N` too. A keyword is `<span class="tok keyword">`, an unresolved name `<span class="tok unresolved">`, and a name from a library with no file in the repo plain text, with no class and no link (§4.7). The outline is written after the header and before `<main>`, `<details class="outline"><summary>Outline</summary><ol>` and then one `<li>` per top-level definition in file order, `<a href="#L<n>" title="TITLE">NAME</a>` with `<span class="exp">exported</span>` after an exported one. TITLE is `definition at line N`, or `export at line N` for a name the export list holds and the file does not define: such a name is a definition of the file only through its export list (D34), so the outline says what it is at the line it is on, and the resolver's one blind spot is not written into every one of them as a definition it cannot see. It is a list of names, so its titles are its lines' and not §4.6's name tooltips, and a file with no definition gets no `<details>` at all. A name the file defines twice is listed twice and marked once, on its first entry. The header shows the library name as `<span class="lib">(vhc lib)</span>` after the last crumb, plain text and no link: it is the page's own name, so a link would lead to the page reading it, and the crumbs already say where the file is. The pages a run writes and the links a page holds are checked against the pages' own ids before the run ends (§10): a `#def:` or `#exp:` fragment is one the target page recorded, and a `d:` anchor still follows from the tree and an `L<n>` from the line count. The style sheet gains `--keyword` in both schemes, `.tok.keyword`, `.tok.def`, `.tok.def:target`, `.tok.unresolved`, `a.use`, `a.use:hover`, `a.use.local`, `a.use.local:hover`, `.outline`, `.outline summary`, `.outline ol`, `.outline .exp` and `.head .lib`. Measured on the corpus with this task's fixture in it: 1,503 pages, 0 unresolved names, the smoke test's run 1.3 s, and 707 outline entries that are export-list names; the page of `vhc/backend/lower.sls` is 819,277 bytes and holds 4,331 links (3,371 local, 557 top-level, 384 imported, 19 library names) and 190 `def:` anchors, against its 427,551 bytes before this task, and the output is 75,475,196 bytes against 63,786,152 |
 | D33 | Scheme pages, X1's T02 (G8, G10 and G11 are coordinator calls). A Scheme file with a read error gets a plain-text page with a banner (spec §3, D22): its lines and their anchors, no token, and above the code one of these five sentences, verbatim, N being the line on which the unterminated token or the unmatched bracket starts (not the line where the reader noticed, and the column it also knows is not shown): `Not highlighted: line N opens a string that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a #\| comment that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a \|…\| symbol that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a bracket that never closes. The page is plain text (spec §3, D22).`, `Not highlighted: line N closes a bracket that was never opened. The page is plain text (spec §3, D22).` Nothing in the banner is a link: it is plain text about the page, saying nothing that an anchor or another page would have to resolve. A `.scm` page is marked up and nothing else (G10): no links, no outline, no library name, and a broken `.scm` gets the banner like any Scheme file. X1 writes no guess link (G11): a guess needs a generated name, which is X2's. `literal` covers a number, a char literal and an other literal such as `#t`; the five marks a reader files as other literals, `#'`, `` #` ``, `#,`, `#,@` and `#;`, stay plain, as the bare `'`, `` ` ``, `,` and `,@` do, none of them being a value. A token that crosses lines is drawn on every one of them from its one text. §3's shebang row covers the four files that have one. T06 appends G7's clause here when it lands |
 | D34 | Scheme imports, X1's T04a and T04b, the index and the imported role. A library name is looked up by path from each directory of the importing file up to the repo root, nearest first (D17), and the index is keyed by path, so two files claiming one name cannot tie. The sites of an `(import ...)` form: `import`, `export` and the five set words `only`, `except`, `prefix`, `rename` and `for` are keywords; each identifier of a library name is a `library_ref`, which carries the library's file when the index has one and nothing when it doesn't; a name written with a version list or wrapped in `library` is read as its identifiers alone, so neither the version nor the word is a site; the names an `only`, `except` or `rename` set spells are uses of the library's definitions, each taking the role it would get where the file uses the name, so a `rename` pair's two names both reach the library's old name, and one the library exports nothing for is unresolved; a prefix and a `for`'s levels have no site, since a prefix is no name and a level names a phase. A name that no binding and no top-level definition of the file gives is one an import brings in, or one from a library with no file in the repo: the second is `external(library)` (§4.7), and a prefix claims its names before a library imported whole claims the rest, so `sh:dot` from `(prefix (ychr ground-types shapes) sh:)` belongs to that library and not to `(chezscheme)`; when two prefixes both fit a name the longer one claims it, and a name two libraries imported whole both export, neither of them having a file in the repo, is attributed to the first of them in import order. A name imported from a library that does not export it stays unresolved, and so does every name a set of the file takes away, since such a name is nobody's from then on: the names an `except` set lists, a `rename` set's old names, and the names an `only` set spells of a library that has a file and exports none of them. An exclusion blocks a library's whole-import claim and a prefix claim, and never a name an earlier form of the file spelled out: `(import (vhc std))` then `(import (except (chezscheme) pair))` leaves `pair` from `(vhc std)`, while `(import (except (vhc std) fst) (chezscheme))` leaves `fst` unresolved. A library whose file exists but does not read is present with no exports rather than absent: the repo has it, and what it gives its importers is nothing. A `.scm` is never indexed (G10): no page of it has a link. A file with no `import` does not get `external((chezscheme))` yet: it keeps its unresolved names until T07, with Q2's lists. An exported name a library does not define is a definition of the file, kind `def_export`, anchored `exp:` and the encoded name in its own export list, with `:2` for a repeat; the index follows it one step to the library that does export it, and stops there, so a chain of re-exports holds the first library's anchor. The index is built in two stages, because the chase needs every file's header before it can start: the first reads each file once and keeps its header and the raw data of its imports, the second applies those imports against the interfaces the first made, and the pages resolve against the finished interfaces and not the first stage's. T04b's half is the role a use gets (§5.5): a name the file binds neither locally nor at the top level resolves through the file's imports to `imported(library, path, anchor)` — the library the import names, the anchor, and the file that anchor is in: the `def:` of the name when that library defines it, and the `exp:` of the export list the one-step chase stopped at when it does not — or to `external(library)` for a library with no file in the repo, and to unresolved when no import of the file claims it. The role carries the anchor and no token, because the index keeps strings (D12) and this read never holds another file's tokens. An `(import ...)` counts from where it stands: the forms above it hold none of its names (§5.2), and a leading `library` form's own header imports go on applying to the top-level forms after it, which is what a hybrid file of a program and a library is. `bound?` counts local and top-level bindings of the file and no import: `(vhc match)` exports the syntax `match`, so counting imports would make every `match` a call and its pattern atoms uses. A `(rename ...)` group in an `(export ...)` list mints nothing, and no corpus file has one |

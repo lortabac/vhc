@@ -92,7 +92,7 @@
 (check-equal! "link: an unsorted list, sorted by the page"
               entry-hrefs reversed-hrefs)
 
-(define tree-pages (map (lambda (path) (cx:make-page path cx:text 1)) paths))
+(define tree-pages (map (lambda (path) (cx:make-page path cx:text 1 '())) paths))
 
 ;; The trees record their own hrefs, so the check covers the style sheet
 ;; and the script too.
@@ -106,7 +106,7 @@
 ;; in two libraries, so this crosses them.
 (check! "link: the frame's current is the tree's own href"
         (let-values ([(html hrefs record) (file-page "vhc/backend/lower.sls"
-                                                    (cx:make-text_body (list "x")) 3)])
+                                                    (cx:make-text_body (list "x")) none 3)])
           (let ([name (page-name "vhc/backend/lower.sls")])
             (and (string=? (hrefs-tree hrefs)
                            (string-append "../../../tree.html?current=" name))
@@ -137,8 +137,8 @@
 
 ;;; The self-check
 
-(define pages (list (cx:make-page "a.txt" cx:text 3)
-                    (cx:make-page "x.bin" cx:binary 0)))
+(define pages (list (cx:make-page "a.txt" cx:text 3 '())
+                    (cx:make-page "x.bin" cx:binary 0 '())))
 (define all-paths (list "a.txt" "vhc/backend/lower.sls" "x.bin"))
 
 ;; The dangling links of the hrefs a page of owner wrote.
@@ -192,14 +192,14 @@
 
 ;; A "?" in a path stops the target, as a query would: the link dangles.
 (let ([odd-paths (list "c?d.txt")]
-      [odd-pages (list (cx:make-page "c?d.txt" cx:text 1))])
+      [odd-pages (list (cx:make-page "c?d.txt" cx:text 1 '()))])
   (check-equal! "link: a ? in a path dangles" 1
                 (length (check-links odd-paths odd-pages
                                      (links-of index-name (map page-name odd-paths))))))
 
 ;; A "#" in a path is not escaped, so the tree's link to it splits short.
 (let* ([odd-paths (list "a#b.txt")]
-       [odd-pages (list (cx:make-page "a#b.txt" cx:text 1))]
+       [odd-pages (list (cx:make-page "a#b.txt" cx:text 1 '()))]
        [hrefs (map page-name odd-paths)]
        [dangling (check-links odd-paths odd-pages
                               (map (lambda (href) (cx:make-link index-name href)) hrefs))])
@@ -208,3 +208,39 @@
           (let ([link (car dangling)])
             (and (string=? index-name (cx:link-page link))
                  (string=? "src/a#b.txt.html" (cx:link-href link))))))
+
+;;; The definition anchors (spec §4.4, §10)
+
+;; A page's anchors are the ids it wrote, so a fragment must be one of them
+;; and a typo is a dangling link the run reports.
+(define anchor-pages
+  (list (cx:make-page "a.txt" cx:text 3 '())
+        (cx:make-page "b.sls" cx:text 3 '("def:f" "exp:g"))))
+(define anchor-paths (list "a.txt" "b.sls"))
+
+(define (dangling-anchor owner hrefs)
+  (check-links anchor-paths anchor-pages
+               (map (lambda (href) (cx:make-link owner href)) hrefs)))
+
+(check-equal! "link: a definition's anchor and a name the page doesn't hold"
+              (list 0 1)
+              (list (length (dangling-anchor "src/b.sls.html" (list "#def:f" "#exp:g")))
+                    (length (dangling-anchor "src/b.sls.html" (list "#def:typo")))))
+
+;; A page that holds no anchor holds no definition id, not even a plausible
+;; one.
+(check-equal! "link: a definition's anchor on a page that holds none" 1
+              (length (dangling-anchor "src/a.txt.html" (list "#def:f"))))
+
+;; A definition's id doesn't shadow the line anchors: both kinds resolve on
+;; the same page.
+(check-equal! "link: a line anchor beside a definition's" 0
+              (length (dangling-anchor "src/b.sls.html" (list "#L3"))))
+
+;; The check reads the anchors of the page the href points at, not the
+;; writer's: a link from another page resolves when its target holds it.
+(check-equal! "link: another page's definition" (list 0 1)
+              (list (length (dangling-anchor "src/dir/x.txt.html"
+                                             (list "../b.sls.html#def:f")))
+                    (length (dangling-anchor "src/dir/x.txt.html"
+                                             (list "../a.txt.html#def:f")))))

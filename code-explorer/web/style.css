@@ -14,6 +14,7 @@
   --comment: #6b7280;
   --string: #0a7d3c;
   --literal: #9a4a00;
+  --keyword: #7a3e9d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -27,6 +28,7 @@
     --comment: #8b949e;
     --string: #7ee787;
     --literal: #ffa657;
+    --keyword: #d2a8ff;
   }
 }
 
@@ -84,6 +86,13 @@ a:hover {
   color: var(--muted);
 }
 
+/* The library the file belongs to (spec §4.1, D32): the name the checker
+   would print, grey like the file it follows. */
+.head .lib {
+  color: var(--muted);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
 /* The code: one row per line, the number stuck to the left (spec §4.2). */
 .code {
   overflow-x: auto;
@@ -131,6 +140,73 @@ a:hover {
 
 .tok.literal {
   color: var(--literal);
+}
+
+/* A keyword of the dialect (spec §4.3). */
+.tok.keyword {
+  color: var(--keyword);
+}
+
+/* A name the file defines (spec §4.4, D32): its name is the page's
+   def: anchor, so a #def: jump lands on it and not on the row. */
+.tok.def {
+  font-weight: 600;
+}
+
+.tok.def:target {
+  background: var(--mark);
+}
+
+/* A name that resolves to nothing (spec §5): marked, not hidden, and no
+   link to follow. */
+.tok.unresolved {
+  text-decoration: underline wavy var(--muted);
+}
+
+/* A use (spec §4.4): the name itself is the link, so a copy of the code
+   takes the code and the dotted rule keeps the link visible without
+   colouring half a page. */
+a.use {
+  color: inherit;
+  text-decoration: underline dotted var(--rule);
+}
+
+a.use:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+/* A local's link goes a few lines up, usually to the line just above: no
+   rule under every binder's use. */
+a.use.local {
+  text-decoration: none;
+}
+
+a.use.local:hover {
+  text-decoration: underline;
+}
+
+/* The outline (spec §4.6, D32): every definition of the file, in file
+   order, above the code. */
+.outline {
+  padding: 0.4em 0.75em;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.95em;
+}
+
+.outline summary {
+  cursor: pointer;
+}
+
+.outline ol {
+  margin: 0.2em 0 0;
+  padding-left: 1.6em;
+}
+
+.outline .exp {
+  margin-left: 0.5em;
+  color: var(--muted);
+  font-size: 0.85em;
 }
 
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a

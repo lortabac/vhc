@@ -135,6 +135,23 @@
              (contains? (slurp-or-empty (string-append out-dir "/tree.html"))
                         "target=\"_top\"")))
 
+;;; A Scheme page holds what the glue wrote (spec §4.3, §4.4, §4.6)
+
+(check! "main: a definition's name is the anchor"
+        (contains? src-page "<span class=\"tok def\" id=\"def:"))
+
+;; A use inside the file is a link: to the definition's anchor, or to the
+;; line that binds it.
+(check! "main: a use is a link"
+        (or (contains? src-page "<a class=\"use\" href=\"#def:")
+            (contains? src-page "<a class=\"use local\" href=\"#L")))
+
+(check! "main: the outline of a page with definitions"
+        (contains? src-page "<details class=\"outline\">"))
+
+(check! "main: the header names the library"
+        (contains? src-page "<span class=\"lib\">(vhc std)</span>"))
+
 ;;; The self-check fails the run
 
 ;; A path with a "#" in it: the tree's href is written as it is, so it

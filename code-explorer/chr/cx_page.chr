@@ -4,14 +4,15 @@
 % wrote points at a page and an anchor it wrote.
 % highlight and piece name no language: X1 draws Scheme with them and X2
 % reuses them, so a language joins the pages without a redesign (spec
-% §10). X2's YCHR pages still need more than they have (piece has no link
-% slot, highlight none of YCHR's classes), and file_kind does name
-% languages: scheme_code and scm_code are right here, so it grows a
-% constructor, or moves, when YCHR lands.
+% §10). X2's YCHR pages still need classes of their own — a variable, a
+% directive, a rule name, an operator and a schema constructor (§4.3) —
+% and file_kind does name languages: scheme_code and scm_code are right
+% here, so it grows a constructor, or moves, when YCHR lands.
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
-                    type(content/0)]).
+                    type(content/0), type(outline_entry/0),
+                    type(page_info/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -24,18 +25,32 @@
 % can show.
 :- chr_type stub_reason ---> not_utf8 ; nul_byte.
 
-% The classes a page marks (spec §4.3). hl_ so that no constructor is
-% named string: `string` is one of YCHR's built-in types, and a chr_type
-% here may not shadow it. hl_literal is a number, a char or an other
-% literal: §4.3 lists no char literal, and a char is a literal
-% (§17, D33).
-:- chr_type highlight ---> hl_comment ; hl_string ; hl_literal.
+% The classes a page marks and the names it links (spec §4.3, §4.4). hl_ so
+% that no constructor is named string: `string` is one of YCHR's built-in
+% types, and a chr_type here may not shadow it. hl_literal is a number, a
+% char or an other literal: §4.3 lists no char literal, and a char is a
+% literal (§17, D33). hl_def is the name at a definition, hl_use a use of a
+% top-level one, hl_local a local binder and its uses, hl_unresolved a name
+% the resolver could not place (§4.7), and hl_keyword a word that is no
+% use: a form head, a clause word such as `else` or `=>`, and the words an
+% `export` or an `import` form spells (§5.4).
+:- chr_type highlight ---> hl_comment ; hl_string ; hl_literal
+                         ; hl_keyword ; hl_def ; hl_use ; hl_local
+                         ; hl_unresolved.
 
-% One run of one line: source as it is, or a run a page marks with a
-% class. A line is a list of pieces, and their texts are the line: the
-% page shows the source in full (spec §3, §4.3).
+% One run of one line: source as it is, a run a page marks with a class, a
+% run that is the target of a link, or a run that is one. A line is a list
+% of pieces, and their texts are the line: the page shows the source in
+% full (spec §3, §4.3, §4.4). The anchor of an anchored run and the href of
+% a linked one are the page's own strings, unescaped: the page escapes them
+% as it writes them, like every other value, and the self-check compares
+% the record's strings with the hrefs it wrote (spec §10).
 :- chr_type piece ---> plain(text :: string)
-                     ; marked(mark :: highlight, text :: string).
+                     ; marked(mark :: highlight, text :: string)
+                     ; anchored(mark :: highlight, anchor :: string,
+                                text :: string)
+                     ; linked(mark :: highlight, href :: string,
+                              title :: string, text :: string).
 
 % What a file is, which decides its page (spec §3, D18, G10). Scheme
 % code, a Scheme file with no links, or text.
@@ -59,9 +74,27 @@
 % path is the file's path in the repo, e.g. vhc/std.sls: the page's own
 % path is src/<path>.html. lines is how many line anchors the page
 % defines, L1 to L<lines>: 0 when it has none, either because the file
-% is empty or because it is a stub. kind keeps those two apart.
+% is empty or because it is a stub. kind keeps those two apart. anchors
+% are the other ids the page wrote, a definition's `def:` or `exp:`, in
+% document order: the self-check resolves a fragment against them (§10).
 :- chr_type page ---> page(path :: string, kind :: page_kind,
-                           lines :: number).
+                           lines :: number, anchors :: list(string)).
+
+% One line of the outline (spec §4.6): a name of the file's top-level
+% definitions, the line its name is on, whether the file's header exports
+% it, and whether it is a name the export list holds alone. Shown in file
+% order, each a link to its line. An export-list name is no definition:
+% the page titles it as the export it is (D32).
+:- chr_type outline_entry ---> outline_entry(name :: string, line :: number,
+                                             exported :: bool,
+                                             export_only :: bool).
+
+% What a page's header and outline say about the file (spec §4.1, §4.6):
+% its library name when it has one, and its top-level definitions in file
+% order. Strings and lines only: the markup that draws them is a page's
+% business, and no Scheme type enters this module.
+:- chr_type page_info ---> page_info(library :: opt(string),
+                                     outline :: list(outline_entry)).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

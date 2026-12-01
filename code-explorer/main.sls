@@ -38,44 +38,60 @@
 
   ;;; One page
 
-  ;; The body of the page of path, from what the file holds (spec §3), and
-  ;; what the file's names resolved to when it has names (spec §5.3). A stub
-  ;; stands for a file that isn't text; text is text; Scheme code is read,
-  ;; marked up and resolved against the index, a .scm is only marked up
-  ;; (G10), and a file the reader gives up on gets the banner.
-  (define (page-body env path content)
+  ;; The body of the page of path, from what the file holds (spec §3), what
+  ;; its header and outline say (§4.6, none for a file with neither), and
+  ;; what its names resolved to when it has names (spec §5.3). A stub stands
+  ;; for a file that isn't text; text is text; Scheme code is read, marked
+  ;; up and resolved against the index, a .scm is only marked up (G10), and
+  ;; a file the reader gives up on gets the banner.
+  (define (page-body index path content)
     (match content
-      [(cx:stub_content reason size) (values (cx:make-stub_body reason size) none)]
+      [(cx:stub_content reason size)
+       (values (cx:make-stub_body reason size) none none)]
       [(cx:text_content text)
        (match (file-kind path text)
-         [(cx:plain_text) (values (cx:make-text_body (split-lines text)) none)]
-         [(cx:scheme_code) (resolved-body env path text)]
-         [(cx:scm_code) (values (scheme-body text (read-scheme text)) none)])]))
+         [(cx:plain_text) (values (cx:make-text_body (split-lines text)) none none)]
+         [(cx:scheme_code) (resolved-body index path text)]
+         [(cx:scm_code) (values (scheme-body text (read-scheme text)) none none)])]))
 
-  ;; A Scheme file read once: the body of its page, and its resolution. A
-  ;; file that reads and does not resolve is a bug in the resolver, not a
-  ;; broken file, so the run stops (the banner is for the reader's failures).
-  (define (resolved-body env path text)
+  ;; A Scheme file read once: the body of its page, its header's facts and
+  ;; its resolution. A file that reads and does not resolve is a bug in the
+  ;; resolver, not a broken file, so the run stops (the banner is for the
+  ;; reader's failures).
+  (define (resolved-body index path text)
     (let ([result (read-scheme text)])
       (match result
         [(cs:read_ok _ _)
-         (let ([resolved (resolve-file env path result)])
+         (let ([resolved (resolve-file (index-env index) path result)])
            (if resolved
-               (values (scheme-body text result) (some resolved))
+               (let ([facts (page-facts index path resolved)])
+                 (values (scheme-linked-body text result (depth-of path) facts)
+                         (some (scheme-info facts))
+                         (some (cs:make-file_uses path resolved))))
                (error 'resolved-body (string-append "no resolution: " path))))]
-        [(cs:read_failed _) (values (scheme-body text result) none)])))
+        [(cs:read_failed _) (values (scheme-body text result) none none)])))
+
+  ;; What the index says about path, and what the page pass resolved, in one
+  ;; record (spec §4.6): the library name of the file's header, the names it
+  ;; exports, and its resolution.
+  (define (page-facts index path resolved)
+    (let ([interface (index-interface index path)])
+      (cs:make-page_facts
+       (if interface (cs:interface-library interface) none)
+       (if interface (map cs:export-name (cs:interface-exports interface)) '())
+       resolved)))
 
   ;; Writes the page of path into out-dir: one read of the file, one write
   ;; of the page, and its resolution kept for the link step. Gives the record
   ;; of what it wrote.
-  (define (write-page! env root out-dir path)
+  (define (write-page! index root out-dir path)
     (let* ([content (file->content (string-append root "/" path))]
            [name (page-name path)])
-      (let-values ([(body resolved) (page-body env path content)])
-        (let-values ([(html hrefs page) (file-page path body (depth-of path))])
+      (let-values ([(body info resolved) (page-body index path content)])
+        (let-values ([(html hrefs page) (file-page path body info (depth-of path))])
           (write-utf8-file! (string-append out-dir "/" name) html)
           (make-written (list page) (links-of name (hrefs-in-order hrefs))
-                        (if resolved (list (cs:make-file_uses path resolved)) '()))))))
+                        (if resolved (list resolved) '()))))))
 
   ;;; The run
 
@@ -93,7 +109,7 @@
       (let* ([written
               (fold-left
                (lambda (acc path)
-                 (let ([w (write-page! (index-env index) root out-dir path)])
+                 (let ([w (write-page! index root out-dir path)])
                    (make-written (append (written-pages w) (written-pages acc))
                                  (append (written-links w) (written-links acc))
                                  (append (written-uses w) (written-uses acc)))))

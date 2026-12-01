@@ -1044,10 +1044,23 @@
                     (> (list-ref corpus 4) 40000)))
 
 ;; The def_exports the export lists mint, over the corpus: the record,
-;; condition and syntax names T06 takes over (spec §5.4).
-(check-equal! "scheme-resolve: the corpus's def_exports"
-              (list 705 33)
-              (list (list-ref corpus 5) (list-ref corpus 6)))
+;; condition and syntax names T06 takes over (spec §5.4). A bound and no
+;; exact number: a file that exports a name it does not define moves it, and
+;; this test reads git ls-files, so its number holds only for a staged tree
+;; (T05's own fixture moved it once). What a def_export is, is pinned below,
+;; where the fact is small and cannot move; T06 collapses the count here.
+(check! "scheme-resolve: the corpus's def_exports stay in range"
+        (and (> (list-ref corpus 5) 700) (>= (list-ref corpus 6) 34)))
+
+;; An export list's name the file does not define is one def_export, anchored
+;; in the export list and not at a definition that isn't there; the name it
+;; does define is that define (spec §5.4, D34).
+(check-equal! "scheme-resolve: a fixture's one def_export"
+              (list (list "exp:missing" 'export) (list "def:twice" 'value))
+              (map definition-view
+                   (cs:resolved-definitions
+                    (resolve-path
+                     "code-explorer/tests/fixtures/tree/nested/base.sls"))))
 
 (check! "scheme-resolve: forms.sls and base.ss hold the invariants"
         (and (invariants-hold? "tests/checker/pass/forms.sls")

@@ -1,15 +1,17 @@
 ;;; The pieces a Scheme file's page is drawn from: the source split per
-;;; line, with a class on the comments, the strings and the literals
-;;; (spec §4.3). A file the reader can't read gets the banner of D22 and
-;;; its plain lines (§3).
+;;; line, with a class on the comments, the strings, the literals, the
+;;; keywords and the names, and a link on every name the resolver placed
+;;; (spec §4.3, §4.4). A file the reader can't read gets the banner of D22
+;;; and its plain lines (§3).
 ;;;
-;;; Only those three classes exist yet: the keyword class and the name at
-;;; a definition come with T05's resolver, and the links are T05's page
-;;; glue (spec §4.3).
+;;; A site meets its token by position, never by identity: the file is read
+;;; here and resolved there, and no record of one read is compared with a
+;;; record of the other (§5.1, G12).
 (library (code-explorer scheme-markup)
-  (export scheme-body)
+  (export scheme-body scheme-linked-body scheme-info)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer scheme-read)
+          (code-explorer page) (code-explorer link)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -86,11 +88,45 @@
   ;; lines]): the finished lines in reverse, the source lines it has not
   ;; reached yet (the first of them is the one the cursor is on), where
   ;; the next plain run starts in that line, the pieces of that line in
-  ;; reverse, and the line's own number.
+  ;; reverse, the line's own number, the name sites it has not reached yet
+  ;; (in (line, col) order), and what a site's run is drawn as.
   (define-record-type markup
     (fields (mutable done) (mutable rest) (mutable col) (mutable open)
-            (mutable number))
+            (mutable number) (mutable sites) piece-of)
     (sealed #t))
+
+  ;; Is token a at token b's position?
+  (define (same-position? a b)
+    (and (= (cs:token-line a) (cs:token-line b))
+         (= (cs:token-col a) (cs:token-col b))))
+
+  ;; Is token a strictly before token b?
+  (define (before? a b)
+    (or (< (cs:token-line a) (cs:token-line b))
+        (and (= (cs:token-line a) (cs:token-line b))
+             (< (cs:token-col a) (cs:token-col b)))))
+
+  ;; The site at the token's own position, or none; the cursor moves past
+  ;; it. The sites come in (line, col) order and each one is at the start of
+  ;; a token of this read, so the cursor only moves forward. A site behind
+  ;; the token being marked would be marked nowhere and its name would come
+  ;; out wrong: the run stops instead of writing a page that lies.
+  (define (site-of! m tok)
+    (let loop ()
+      (let ([rest (markup-sites m)])
+        (cond
+          [(null? rest) none]
+          [else
+           (let ([site (car rest)])
+             (cond
+               [(same-position? (cs:occurrence-token site) tok)
+                (markup-sites-set! m (cdr rest))
+                (some site)]
+               [(before? (cs:occurrence-token site) tok)
+                (error 'site-of "a site the markup passed: line "
+                       (cs:token-line (cs:occurrence-token site)) " column "
+                       (cs:token-col (cs:occurrence-token site)))]
+               [else none]))]))))
 
   ;; Ends the line the cursor is on: its tail from the cursor is plain
   ;; source, and the line is done.
@@ -141,7 +177,15 @@
           (close-line! m)
           (loop (cdr segments))))))
 
-  ;; Marks one token: the plain source up to it, then its own text.
+  ;; Adds one piece for a whole token and moves the cursor past it. A token
+  ;; with a site is one piece: a link or an anchor holds one text.
+  (define (add-token-piece! m piece text)
+    (markup-open-set! m (cons piece (markup-open m)))
+    (markup-col-set! m (+ (markup-col m) (string-length text))))
+
+  ;; Marks one token: the plain source up to it, then the piece its site
+  ;; makes, or the piece its own kind makes. A token that meets no site is
+  ;; what T02 drew: a comment, a string, a literal, or plain source.
   (define (mark-token! m tok)
     (advance! m (cs:token-line tok))
     (let ([line (car (markup-rest m))]
@@ -149,7 +193,21 @@
           [to (- (cs:token-col tok) 1)])
       (when (< from to)
         (add-plain! m (substring line from to)))
-      (mark-segments! m (marked-kind tok) (cs:token-text tok))))
+      (let* ([site (site-of! m tok)]
+             [text (cs:token-text tok)])
+        (cond
+          [(not site) (mark-segments! m (marked-kind tok) text)]
+          [(null? (cdr (split-lines text)))
+           (add-token-piece! m ((markup-piece-of m) (cs:occurrence-role site) tok) text)]
+          [else
+           ;; A link or an anchor holds one text, and a token that crosses
+           ;; lines is drawn one piece per line: the two can't both hold.
+           ;; No name site crosses lines — a comment, a string, a char and
+           ;; a verbatim symbol are no name — so this is a resolver bug,
+           ;; and it stops here rather than drawing the name plain with no
+           ;; link and no word (spec §4.4, D32).
+           (error 'mark-token! "a site on a token that crosses lines: line "
+                  (cs:token-line tok) " column " (cs:token-col tok))]))))
 
   ;; The lines of text as pieces: one piece list per line, in order.
   ;; The tokens go left to right and none starts behind the cursor: a
@@ -158,18 +216,135 @@
   ;; line's end and the next token on a line at or after it. A token
   ;; behind the cursor would make advance! do nothing and mark-token! cut
   ;; the wrong line, and split-lines is what keeps that from happening.
-  (define (markup-lines text tokens)
-    (let ([m (make-markup '() (split-lines text) 0 '() 1)])
+  (define (markup-lines text tokens sites piece-of)
+    (let ([m (make-markup '() (split-lines text) 0 '() 1 sites piece-of)])
       (for-each (lambda (tok) (mark-token! m tok)) tokens)
+      (unless (null? (markup-sites m))
+        (error 'markup-lines "sites no token met: " (length (markup-sites m))))
       (finish! m)
       (reverse (markup-done m))))
 
   ;;; The body of a Scheme page
 
+  ;; The piece a token is when it meets no site: a mark for its kind.
+  (define (plain-piece role tok)
+    (make-piece (marked-kind tok) (cs:token-text tok)))
+
   ;; The body of one Scheme text: its lines as pieces, or the banner and
-  ;; the plain lines of a file the reader gave up on.
+  ;; the plain lines of a file the reader gave up on. A `.scm` gets this
+  ;; body and no site at all, so its page carries no link and no anchor
+  ;; (§3, G10).
   (define (scheme-body text result)
     (match result
-      [(cs:read_ok tokens _) (cx:make-code_body (markup-lines text tokens))]
+      [(cs:read_ok tokens _) (cx:make-code_body (markup-lines text tokens '() plain-piece))]
       [(cs:read_failed err)
-       (cx:make-broken_body (banner err) (split-lines text))])))
+       (cx:make-broken_body (banner err) (split-lines text))]))
+
+  ;;; The body of a linked Scheme page, and what its header says
+
+  ;; The parts of a library name, one space between them: `(vhc backend
+  ;; lower)` for `(vhc backend lower)`.
+  (define (library->string library)
+    (call-with-string-output-port
+     (lambda (port)
+       (put-string port "(")
+       (let loop ([parts (cs:library_name-parts library)] [first? #t])
+         (unless (null? parts)
+           (unless first? (put-string port " "))
+           (put-string port (car parts))
+           (loop (cdr parts) #f)))
+       (put-string port ")"))))
+
+  ;; Is library the file's own library? Its name in the header is plain
+  ;; text: a link to the page reading it leads nowhere, and the header
+  ;; already says which file this is (D32).
+  (define (own-library? library own)
+    (and own (equal? (cs:library_name-parts library) (cs:library_name-parts own))))
+
+  ;; The piece a local binding is and the piece a use of it is: both a link
+  ;; to the line the binder is on (spec §4.4).
+  (define (local-piece binding text)
+    (let ([line (cs:token-line (cs:binding-token binding))])
+      (cx:make-linked cx:hl_local (string-append "#L" (number->string line))
+                      (string-append "local: bound at line " (number->string line))
+                      text)))
+
+  ;; The piece a library name in an import spec is: a link to the library's
+  ;; page, unless the index has no file for it (§4.7).
+  (define (library-ref-piece library path depth own text)
+    (cond
+      [(not path) (cx:make-plain text)]
+      [(own-library? library own) (cx:make-plain text)]
+      [else
+       (cx:make-linked cx:hl_use
+                       (string-append (up-prefix depth) (page-name path))
+                       (string-append "library " (library->string library))
+                       text)]))
+
+  ;; The piece a name site is: the run the page writes for it, and what its
+  ;; tooltip says (spec §4.4, §4.6). A top-level definition's anchor is in
+  ;; this page, a binder's is its line, and an imported name's is the other
+  ;; page, reached the way the frame reaches anything outside this one.
+  (define (role-piece role tok depth facts)
+    (let ([text (cs:token-text tok)]
+          [own (cs:page_facts-library facts)])
+      (match role
+        [(cs:keyword) (cx:make-marked cx:hl_keyword text)]
+        [(cs:unresolved) (cx:make-marked cx:hl_unresolved text)]
+        [(cs:external library) (cx:make-plain text)]
+        [(cs:top def)
+         (cx:make-linked cx:hl_use (string-append "#" (cs:definition-anchor def))
+                         "top-level: defined in this file" text)]
+        [(cs:local binding) (local-piece binding text)]
+        [(cs:binder binding) (local-piece binding text)]
+        [(cs:definition_name def)
+         (cx:make-anchored cx:hl_def (cs:definition-anchor def) text)]
+        [(cs:imported library path anchor)
+         (cx:make-linked cx:hl_use
+                         (string-append (up-prefix depth) (page-name path)
+                                        "#" anchor)
+                         (string-append (library->string library) " " path)
+                         text)]
+        [(cs:library_ref library path)
+         (library-ref-piece library path depth own text)])))
+
+  ;; The body of a Scheme page with its names linked and its definitions
+  ;; anchored (spec §4.4): the same pieces T02 drew, plus a site per name.
+  ;; text and result are one read of the file (§5.1); depth is where the
+  ;; page stands in the output tree; facts is what the resolver made of it.
+  (define (scheme-linked-body text result depth facts)
+    (match result
+      [(cs:read_ok tokens _)
+       (cx:make-code_body
+        (markup-lines text tokens
+                      (cs:resolved-occurrences (cs:page_facts-resolved facts))
+                      (lambda (role tok) (role-piece role tok depth facts))))]
+      [(cs:read_failed err)
+       (cx:make-broken_body (banner err) (split-lines text))]))
+
+  ;; What the page's header and outline say (spec §4.6): the library name,
+  ;; and every top-level definition in file order, exported ones marked.
+  ;; The export list's own names come first in the definitions, and a header
+  ;; is before the body it heads, so the list is already in file order.
+  (define (scheme-info facts)
+    (let* ([resolved (cs:page_facts-resolved facts)]
+           [exports (cs:page_facts-exports facts)]
+           [library (cs:page_facts-library facts)])
+      (cx:make-page_info
+       (if library (some (library->string library)) none)
+       (map (lambda (def) (outline-entry def exports))
+            (cs:resolved-definitions resolved)))))
+
+  ;; One line of the outline: the definition's name, its line, whether the
+  ;; header exports it, and whether it is a name the export list holds and
+  ;; the file does not define — an export, which the page titles as one and
+  ;; not as a definition it cannot see (§4.6, D32).
+  (define (outline-entry def exports)
+    (let* ([token (cs:definition-token def)]
+           [name (cs:token-text token)])
+      (cx:make-outline_entry name (cs:token-line token)
+                             (some? (memp (lambda (export) (string=? export name))
+                                          exports))
+                             (match (cs:definition-kind def)
+                               [(cs:def_export) #t]
+                               [else #f])))))
