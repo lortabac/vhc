@@ -1,8 +1,10 @@
 ;;; Makes the variant files of spike S2 from the baselines (S06.T01a, T01b).
-;;;   scheme -q --script edit.ss BASELINE-DIR OUT-DIR
+;;;   scheme -q --script edit.ss [--noop-ok NAME]... BASELINE-DIR OUT-DIR
 ;;; Reads BASELINE-DIR/{S2Lib,S2Dispatch,S2Force,S2Calls}.ss and writes one
 ;;; file per variant into OUT-DIR: MODULE.VARIANT.ss. regen.sh runs it
 ;;; into scratch and diffs the result against variants/.
+;;; An edit that changes nothing dies, unless its variant (NAME, e.g.
+;;; S2Calls.value) is given with --noop-ok.
 ;;;
 ;;; Each variant is a small edit of today's code, done here so it is
 ;;; the same in every loop copy and follows the baseline when codegen
@@ -16,12 +18,23 @@
 ;;; codegen's own temporaries (%r, %w, %rtd): they can't clash with a
 ;;; Haskell name.
 ;;;
-;;; Exit 0 ok, 2 bad usage or a baseline shape this script does not
-;;; know (codegen changed: fix the edit).
+;;; Exit 0 ok, 2 bad usage, a baseline shape this script does not
+;;; know, or an edit that changes nothing (codegen changed: fix the
+;;; edit).
 
 (define (die msg)
   (display (string-append "edit.ss: " msg "\n") (current-error-port))
   (exit 2))
+
+;; The variants that may be no-ops (--noop-ok).
+(define noop-ok '())
+
+;; new, the body of variant name made from the body old. Dies if they
+;; are equal, unless name is in noop-ok.
+(define (edited name new old)
+  (when (and (equal? new old) (not (member name noop-ok)))
+    (die (string-append name ": the edit changes nothing (codegen changed: fix it)")))
+  new)
 
 (define (read-forms path)
   (unless (file-exists? path) (die (string-append "no such file: " path)))
@@ -596,13 +609,18 @@
   (define (dispatch-variant name header new extra-bindings extra-defines)
     (write-forms (file name) header
                  (make-module (append dis-b extra-bindings)
-                              (append extra-defines (edit-dispatch dis-body tags new)))))
+                              (append extra-defines
+                                      (edited name (edit-dispatch dis-body tags new)
+                                              dis-body)))))
   (define (force-variant name header prefixes f extra-defines)
     (write-forms (file name) header
                  (make-module for-b
                               (append extra-defines
-                                      (edit-defines (apply append (map copies prefixes))
-                                                    f for-body)))))
+                                      (edited name
+                                              (edit-defines
+                                               (apply append (map copies prefixes))
+                                               f for-body)
+                                              for-body)))))
   (define (linear key) (lambda (s alts) (case-of-tags (key s) alts)))
   (define (tree key) (lambda (s alts) (tree-of-tags (key s) alts)))
   (define tree-line "A K = 20 record part is a balanced (fx< %t TAG) tree.")
@@ -662,16 +680,20 @@
   (write-forms (file "S2Dispatch.tagfield")
                (append (tf-header "tagfield") (list (rows "tagfield")))
                (make-module (append dis-b tagfield-bindings)
-                            (tagfield-dis
-                             (edit-dispatch dis-body tags (linear tagfield-key)))))
+                            (edited "S2Dispatch.tagfield"
+                                    (tagfield-dis
+                                     (edit-dispatch dis-body tags (linear tagfield-key)))
+                                    dis-body)))
   (write-forms (file "S2Dispatch.tagfield-tree")
                (append (tf-header "tagfield-tree")
                        (list tree-line (rows "tagfield-tree")))
                (make-module (append dis-b tagfield-bindings)
-                            (tagfield-dis
-                             (edit-dispatch dis-body tags
-                                            (tree-for-k20 (linear tagfield-key)
-                                                          (tree tagfield-key))))))
+                            (edited "S2Dispatch.tagfield-tree"
+                                    (tagfield-dis
+                                     (edit-dispatch dis-body tags
+                                                    (tree-for-k20 (linear tagfield-key)
+                                                                  (tree tagfield-key))))
+                                    dis-body)))
   (write-forms (file "S2Lib.tagfield")
                '("Variant tagfield of baseline/S2Lib.ss (made by edit.ss)."
                  "The cons of T2, T5, T20, M5 and P2 have a parent s2:tagged with the"
@@ -679,28 +701,35 @@
                  "tag tables are gone (the runtime takes no rtd with a parent)."
                  "Loaded with S2Dispatch.tagfield*.ss only.")
                (make-module (append lib-b tagfield-bindings)
-                            (rewrite (tagfield-rtds tagged)
-                                     (drop-tables tagged-types lib-body))))
+                            (edited "S2Lib.tagfield"
+                                    (rewrite (tagfield-rtds tagged)
+                                             (drop-tables tagged-types lib-body))
+                                    lib-body)))
   ;; Tag in the rtd: S2Dispatch and S2Lib both change.
   (write-forms (file "S2Dispatch.rtdtag")
                (append (rt-header "rtdtag") (list (rows "rtdtag")))
                (make-module (append dis-b rtdtag-bindings)
-                            (rtdtag-dis
-                             (edit-dispatch dis-body tags (linear rtdtag-key)))))
+                            (edited "S2Dispatch.rtdtag"
+                                    (rtdtag-dis
+                                     (edit-dispatch dis-body tags (linear rtdtag-key)))
+                                    dis-body)))
   (write-forms (file "S2Dispatch.rtdtag-tree")
                (append (rt-header "rtdtag-tree") (list tree-line (rows "rtdtag-tree")))
                (make-module (append dis-b rtdtag-bindings)
-                            (rtdtag-dis
-                             (edit-dispatch dis-body tags
-                                            (tree-for-k20 (linear rtdtag-key)
-                                                          (tree rtdtag-key))))))
+                            (edited "S2Dispatch.rtdtag-tree"
+                                    (rtdtag-dis
+                                     (edit-dispatch dis-body tags
+                                                    (tree-for-k20 (linear rtdtag-key)
+                                                                  (tree rtdtag-key))))
+                                    dis-body)))
   (write-forms (file "S2Lib.rtdtag")
                '("Variant rtdtag of baseline/S2Lib.ss (made by edit.ss)."
                  "Every con rtd is a %xrtd that holds its tag (see S2Dispatch.rtdtag)."
                  "The tag tables stay: the runtime takes these rtds (sealed, no"
                  "parent). Loaded with S2Dispatch.rtdtag*.ss only.")
                (make-module (append lib-b rtdtag-bindings)
-                            (rewrite (rtdtag-rtds tags) lib-body)))
+                            (edited "S2Lib.rtdtag" (rewrite (rtdtag-rtds tags) lib-body)
+                                    lib-body)))
   ;; Parent-rtd tree: S2Dispatch and S2Lib both change, T20 only.
   (write-forms (file "S2Dispatch.parenttree")
                (list "Variant parenttree of baseline/S2Dispatch.ss (made by edit.ss)."
@@ -711,16 +740,20 @@
                      "as the baseline. Needs S2Lib.parenttree.ss."
                      (rows "parenttree"))
                (make-module (append dis-b (list ptree-binding))
-                            (rewrite (ptree-rtds t20 20)
-                                     (edit-dispatch dis-body tags ptree-dispatch))))
+                            (edited "S2Dispatch.parenttree"
+                                    (rewrite (ptree-rtds t20 20)
+                                             (edit-dispatch dis-body tags ptree-dispatch))
+                                    dis-body)))
   (write-forms (file "S2Lib.parenttree")
                '("Variant parenttree of baseline/S2Lib.ss (made by edit.ss)."
                  "T20's con rtds get parents (%ptree con), see S2Dispatch.parenttree."
                  "T20's tag table is gone: the runtime takes no rtd with a parent."
                  "Loaded with S2Dispatch.parenttree.ss only.")
                (make-module (append lib-b (list ptree-binding))
-                            (rewrite (ptree-rtds t20 20)
-                                     (drop-tables '(main:S2Lib.T20) lib-body))))
+                            (edited "S2Lib.parenttree"
+                                    (rewrite (ptree-rtds t20 20)
+                                             (drop-tables '(main:S2Lib.T20) lib-body))
+                                    lib-body)))
   ;; Forcing
   (force-variant "S2Force.noforce"
     '("Variant noforce of baseline/S2Force.ss (made by edit.ss)."
@@ -758,7 +791,7 @@
                  "thunkK-sJ: at level 3 they are a bare record-ref/record-set!."
                  "Rows: s2.slot.*.unsafe.")
                (make-module (append for-b (list trtd-binding))
-                            (rewrite unsafe for-body)))
+                            (edited "S2Force.unsafe" (rewrite unsafe for-body) for-body)))
   ;; Calls (S06.T01b)
   (let* ([addc (caddr (define-of 'main:S2Lib.addc lib-body))]
          [link (names-with-prefix "main:S2Calls.goLink" cal-body)]
@@ -770,7 +803,8 @@
          [targets (map (lambda (x) (cons x (alias-target x cal-body))) aliases)]
          [etas (map (lambda (p) (cons (car p) (eta-of (cdr p)))) targets)])
     (define (calls-variant name header defines body)
-      (write-forms (file name) header (make-module cal-b (append defines body))))
+      (write-forms (file name) header
+                   (make-module cal-b (append defines (edited name body cal-body)))))
     (when (or (null? link) (null? pap) (null? alias)) (die "no loops in S2Calls"))
     (calls-variant "S2Calls.cell-same"
       '("Variant cell-same of baseline/S2Calls.ss (made by edit.ss)."
@@ -827,6 +861,10 @@
            (edit-defines alias (alias-call (map (lambda (x) (cons x x)) aliases))
                          cal-body)))))
 
-(let ([args (cdr (command-line))])
-  (unless (= (length args) 2) (die "usage: edit.ss BASELINE-DIR OUT-DIR"))
-  (main (car args) (cadr args)))
+(let loop ([args (cdr (command-line))])
+  (cond
+    [(and (pair? args) (string=? (car args) "--noop-ok") (pair? (cdr args)))
+     (set! noop-ok (cons (cadr args) noop-ok))
+     (loop (cddr args))]
+    [(= (length args) 2) (main (car args) (cadr args))]
+    [else (die "usage: edit.ss [--noop-ok NAME]... BASELINE-DIR OUT-DIR")]))

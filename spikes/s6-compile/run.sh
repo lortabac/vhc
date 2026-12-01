@@ -652,7 +652,8 @@ if want runhs; then
 fi
 
 # --- kern: the S2 and S3 baselines compiled at each cp0, checked, and
-# timed by their own bench.ss. Rows s6.kern.ORIGTAG.CP0.
+# timed by their own bench.ss. Rows s6.kern.ORIGTAG with the cp0 part
+# added (s6_retag).
 if want kern; then
   group_start
   S2=$M2_ROOT/spikes/s2-dispatch
@@ -723,9 +724,9 @@ if want kern; then
       must 3 "$RT2" 300 "$O/kern.$ct.$mod.tsv" "$O/kern.$ct.$mod.time" \
         "$M2_BENCH/compile.ss" compile --level 3 --cp0 "$cp0" --trip default \
         --tag "s3.compile.$mod" --so "$K/$mod.so" "$S3/baseline/$mod.ss"
-      t=s3.run.$g.base.rt-l2
+      t=s3.run.$g.base.rtl2
       (
-        # S3's sizes: full, or / 30 in --quick.
+        # S3's sizes: full, or max 256 (n/30) in --quick.
         M2_RUNS=$kern_runs S3_SPIKE=$S3
         export M2_QUICK M2_RUNS S3_SPIKE
         must 3 "$RT2" 1200 "$O/kern.$ct.$t.tsv" "$O/kern.$ct.$t.time" "$S3/bench.ss" \

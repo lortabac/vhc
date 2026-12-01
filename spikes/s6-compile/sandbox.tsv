@@ -763,44 +763,44 @@ s6.kern.s2.alloc.con2.base.cp0off	10.4.1	33.343	33.054	35.728	ns	15	per step: a 
 s6.kern.s2.alloc.con2.base.cp0off-bytes	10.4.1	208.016	208.016	208.016	bytes	15	bytes allocated per iteration
 s6.kern.s2.alloc.con2.base.cp0off-gc	10.4.1	0.200	0.181	0.222	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alloc.con2.base.cp0off-gc-count	10.4.1	24	24	24	count	15	collections per run
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0off-proc-wall	10.4.1	5.62	5.62	5.62	s	1	whole process
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0off-proc-cpu	10.4.1	5.60	5.60	5.60	s	1	user + sys
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0off-rss	10.4.1	167556	167556	167556	KiB	1	max RSS of the process
-s6.kern.s2.force.value.whnf.rtl2.cp0off	10.4.1	2.693	2.470	2.810	ns	15	whnf on a fixnum, per step
-s6.kern.s2.force.value.whnf.rtl2.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.value.whnf.rtl2.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.value.whnf.rtl2.cp0off-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0off	10.4.1	3.325	3.216	3.422	ns	15	whnf on an evaluated thunk, per step
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0off-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0off	10.4.1	9.771	9.264	10.206	ns	15	a thunk1 of add1 built and forced, per step
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0off-bytes	10.4.1	32.002	32.002	32.002	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0off-gc	10.4.1	0.036	0.032	0.042	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0off-gc-count	10.4.1	3	3	3	count	15	collections per run
-s6.kern.s2.force.field-wb.wb.rtl2.cp0off	10.4.1	19.779	19.710	20.207	ns	15	lazy field read and forced, it holds a value
-s6.kern.s2.force.field-wb.wb.rtl2.cp0off-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb.wb.rtl2.cp0off-gc	10.4.1	0.084	0.077	0.112	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb.wb.rtl2.cp0off-gc-count	10.4.1	9	9	9	count	15	collections per run
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0off	10.4.1	36.288	36.017	38.912	ns	15	fresh Box of an evaluated thunk, field forced, per step
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0off-bytes	10.4.1	192.015	192.015	192.015	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0off-gc	10.4.1	0.194	0.181	0.223	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0off-gc-count	10.4.1	22	22	22	count	15	collections per run
-s6.kern.s2.slot.thunk1.base.rtl2.cp0off	10.4.1	9.687	9.426	10.605	ns	15	thunk1 built and forced, code reads no slot
-s6.kern.s2.slot.thunk1.base.rtl2.cp0off-bytes	10.4.1	32.002	32.002	32.002	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk1.base.rtl2.cp0off-gc	10.4.1	0.036	0.032	0.049	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk1.base.rtl2.cp0off-gc-count	10.4.1	3	3	3	count	15	collections per run
-s6.kern.s2.slot.thunk3.base.rtl2.cp0off	10.4.1	17.409	16.751	19.342	ns	15	thunk3 built and forced, code reads and clears 2 slots
-s6.kern.s2.slot.thunk3.base.rtl2.cp0off-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk3.base.rtl2.cp0off-gc	10.4.1	0.054	0.050	0.074	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk3.base.rtl2.cp0off-gc-count	10.4.1	5	5	5	count	15	collections per run
-s6.kern.s2.slot.thunk8.base.rtl2.cp0off	10.4.1	33.109	32.470	33.733	ns	15	thunk8 built and forced, code reads and clears 7 slots
-s6.kern.s2.slot.thunk8.base.rtl2.cp0off-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk8.base.rtl2.cp0off-gc	10.4.1	0.100	0.090	0.117	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk8.base.rtl2.cp0off-gc-count	10.4.1	9	9	9	count	15	collections per run
-s6.kern.s2.run.force.base.rtl2.cp0off-proc-wall	10.4.1	2.45	2.45	2.45	s	1	whole process
-s6.kern.s2.run.force.base.rtl2.cp0off-proc-cpu	10.4.1	2.45	2.45	2.45	s	1	user + sys
-s6.kern.s2.run.force.base.rtl2.cp0off-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
+s6.kern.s2.run.dispatch.eqchain.cp0off.rtl2-proc-wall	10.4.1	5.62	5.62	5.62	s	1	whole process
+s6.kern.s2.run.dispatch.eqchain.cp0off.rtl2-proc-cpu	10.4.1	5.60	5.60	5.60	s	1	user + sys
+s6.kern.s2.run.dispatch.eqchain.cp0off.rtl2-rss	10.4.1	167556	167556	167556	KiB	1	max RSS of the process
+s6.kern.s2.force.value.whnf.cp0off.rtl2	10.4.1	2.693	2.470	2.810	ns	15	whnf on a fixnum, per step
+s6.kern.s2.force.value.whnf.cp0off.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.value.whnf.cp0off.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.value.whnf.cp0off.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.evald-thunk.whnf.cp0off.rtl2	10.4.1	3.325	3.216	3.422	ns	15	whnf on an evaluated thunk, per step
+s6.kern.s2.force.evald-thunk.whnf.cp0off.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.evald-thunk.whnf.cp0off.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.evald-thunk.whnf.cp0off.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.cheap-thunk.thunk.cp0off.rtl2	10.4.1	9.771	9.264	10.206	ns	15	a thunk1 of add1 built and forced, per step
+s6.kern.s2.force.cheap-thunk.thunk.cp0off.rtl2-bytes	10.4.1	32.002	32.002	32.002	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.cheap-thunk.thunk.cp0off.rtl2-gc	10.4.1	0.036	0.032	0.042	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.cheap-thunk.thunk.cp0off.rtl2-gc-count	10.4.1	3	3	3	count	15	collections per run
+s6.kern.s2.force.field-wb.wb.cp0off.rtl2	10.4.1	19.779	19.710	20.207	ns	15	lazy field read and forced, it holds a value
+s6.kern.s2.force.field-wb.wb.cp0off.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb.wb.cp0off.rtl2-gc	10.4.1	0.084	0.077	0.112	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb.wb.cp0off.rtl2-gc-count	10.4.1	9	9	9	count	15	collections per run
+s6.kern.s2.force.field-wb-thunk.wb.cp0off.rtl2	10.4.1	36.288	36.017	38.912	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s6.kern.s2.force.field-wb-thunk.wb.cp0off.rtl2-bytes	10.4.1	192.015	192.015	192.015	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb-thunk.wb.cp0off.rtl2-gc	10.4.1	0.194	0.181	0.223	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb-thunk.wb.cp0off.rtl2-gc-count	10.4.1	22	22	22	count	15	collections per run
+s6.kern.s2.slot.thunk1.base.cp0off.rtl2	10.4.1	9.687	9.426	10.605	ns	15	thunk1 built and forced, code reads no slot
+s6.kern.s2.slot.thunk1.base.cp0off.rtl2-bytes	10.4.1	32.002	32.002	32.002	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk1.base.cp0off.rtl2-gc	10.4.1	0.036	0.032	0.049	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk1.base.cp0off.rtl2-gc-count	10.4.1	3	3	3	count	15	collections per run
+s6.kern.s2.slot.thunk3.base.cp0off.rtl2	10.4.1	17.409	16.751	19.342	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s6.kern.s2.slot.thunk3.base.cp0off.rtl2-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk3.base.cp0off.rtl2-gc	10.4.1	0.054	0.050	0.074	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk3.base.cp0off.rtl2-gc-count	10.4.1	5	5	5	count	15	collections per run
+s6.kern.s2.slot.thunk8.base.cp0off.rtl2	10.4.1	33.109	32.470	33.733	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s6.kern.s2.slot.thunk8.base.cp0off.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk8.base.cp0off.rtl2-gc	10.4.1	0.100	0.090	0.117	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk8.base.cp0off.rtl2-gc-count	10.4.1	9	9	9	count	15	collections per run
+s6.kern.s2.run.force.base.cp0off.rtl2-proc-wall	10.4.1	2.45	2.45	2.45	s	1	whole process
+s6.kern.s2.run.force.base.cp0off.rtl2-proc-cpu	10.4.1	2.45	2.45	2.45	s	1	user + sys
+s6.kern.s2.run.force.base.cp0off.rtl2-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
 s6.kern.s2.call.apply1.exact.cp0off	10.4.1	5.445	5.179	5.625	ns	15	f (I# acc), f = add1 unknown: eval + apply1, exact
 s6.kern.s2.call.apply1.exact.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.call.apply1.exact.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -877,9 +877,9 @@ s6.kern.s2.alias.prim.caf.cp0off	10.4.1	4.413	4.326	4.724	ns	15	plusOne acc, plu
 s6.kern.s2.alias.prim.caf.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.alias.prim.caf.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alias.prim.caf.cp0off-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.run.calls.base.rtl2.cp0off-proc-wall	10.4.1	7.68	7.68	7.68	s	1	whole process
-s6.kern.s2.run.calls.base.rtl2.cp0off-proc-cpu	10.4.1	7.65	7.65	7.65	s	1	user + sys
-s6.kern.s2.run.calls.base.rtl2.cp0off-rss	10.4.1	47832	47832	47832	KiB	1	max RSS of the process
+s6.kern.s2.run.calls.base.cp0off.rtl2-proc-wall	10.4.1	7.68	7.68	7.68	s	1	whole process
+s6.kern.s2.run.calls.base.cp0off.rtl2-proc-cpu	10.4.1	7.65	7.65	7.65	s	1	user + sys
+s6.kern.s2.run.calls.base.cp0off.rtl2-rss	10.4.1	47832	47832	47832	KiB	1	max RSS of the process
 s6.kern.s3.fast.knights.seq.base.cp0off	10.4.1	316.229	290.012	330.240	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s6.kern.s3.fast.knights.seq.base.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.fast.knights.seq.base.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -940,9 +940,9 @@ s6.kern.s3.fast.tj-insert.rand.base.cp0off-gc	10.4.1	4.601	4.480	4.778	ns	15	GC 
 s6.kern.s3.fast.tj-insert.rand.base.cp0off-gc-count	10.4.1	542	542	542	count	15	collections per run
 s6.kern.s3.fast.tj-insert.rand.base.cp0off-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.fast.tj-insert.rand.base.cp0off-ops	10.4.1	22.021	22.021	22.021	count	1	int ops per iteration (model)
-s6.kern.s3.run.fast.base.rt-l2.cp0off-proc-wall	10.4.1	169.18	169.18	169.18	s	1	whole process
-s6.kern.s3.run.fast.base.rt-l2.cp0off-proc-cpu	10.4.1	168.73	168.73	168.73	s	1	user + sys
-s6.kern.s3.run.fast.base.rt-l2.cp0off-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s6.kern.s3.run.fast.base.cp0off.rtl2-proc-wall	10.4.1	169.18	169.18	169.18	s	1	whole process
+s6.kern.s3.run.fast.base.cp0off.rtl2-proc-cpu	10.4.1	168.73	168.73	168.73	s	1	user + sys
+s6.kern.s3.run.fast.base.cp0off.rtl2-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
 s6.kern.s3.slow.mix64.ctr.base.cp0off	10.4.1	170.238	167.455	181.719	ns	15	acc + rnd s i (VGen.hs): independent steps
 s6.kern.s3.slow.mix64.ctr.base.cp0off-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
 s6.kern.s3.slow.mix64.ctr.base.cp0off-gc	10.4.1	0.329	0.270	0.628	ns	15	GC real time per iteration, part of the time row
@@ -985,9 +985,9 @@ s6.kern.s3.slow.swar.low.base.cp0off-gc	10.4.1	0.096	0.080	0.182	ns	15	GC real t
 s6.kern.s3.slow.swar.low.base.cp0off-gc-count	10.4.1	3	3	3	count	15	collections per run
 s6.kern.s3.slow.swar.low.base.cp0off-slowshare	10.4.1	0.459	0.459	0.459	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.slow.swar.low.base.cp0off-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.slow.base.rt-l2.cp0off-proc-wall	10.4.1	3.63	3.63	3.63	s	1	whole process
-s6.kern.s3.run.slow.base.rt-l2.cp0off-proc-cpu	10.4.1	3.62	3.62	3.62	s	1	user + sys
-s6.kern.s3.run.slow.base.rt-l2.cp0off-rss	10.4.1	48116	48116	48116	KiB	1	max RSS of the process
+s6.kern.s3.run.slow.base.cp0off.rtl2-proc-wall	10.4.1	3.63	3.63	3.63	s	1	whole process
+s6.kern.s3.run.slow.base.cp0off.rtl2-proc-cpu	10.4.1	3.62	3.62	3.62	s	1	user + sys
+s6.kern.s3.run.slow.base.cp0off.rtl2-rss	10.4.1	48116	48116	48116	KiB	1	max RSS of the process
 s6.kern.s3.op.times.fix.base.cp0off	10.4.1	5.941	5.889	6.542	ns	15	a in [1024, 2^20): fixnums
 s6.kern.s3.op.times.fix.base.cp0off-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.op.times.fix.base.cp0off-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1180,20 +1180,20 @@ s6.kern.s3.op.load-w.big.base.cp0off-gc	10.4.1	0.017	0.014	0.026	ns	15	GC real t
 s6.kern.s3.op.load-w.big.base.cp0off-gc-count	10.4.1	5	5	5	count	15	collections per run
 s6.kern.s3.op.load-w.big.base.cp0off-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.op.load-w.big.base.cp0off-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.op.base.rt-l2.cp0off-proc-wall	10.4.1	35.98	35.98	35.98	s	1	whole process
-s6.kern.s3.run.op.base.rt-l2.cp0off-proc-cpu	10.4.1	35.89	35.89	35.89	s	1	user + sys
-s6.kern.s3.run.op.base.rt-l2.cp0off-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0off	10.4.1	15.415	15.089	16.819	ns	15	Mandelbrot in Float#, per z step
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0off-bytes	10.4.1	138.528	138.528	138.528	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0off-gc	10.4.1	0.158	0.150	0.163	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0off-gc-count	10.4.1	107	107	107	count	15	collections per run
-s6.kern.s3.float.mandel-d.base.rtl2.cp0off	10.4.1	14.561	13.937	14.949	ns	15	the same in Double#
-s6.kern.s3.float.mandel-d.base.rtl2.cp0off-bytes	10.4.1	138.528	138.528	138.528	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-d.base.rtl2.cp0off-gc	10.4.1	0.164	0.155	0.174	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-d.base.rtl2.cp0off-gc-count	10.4.1	107	107	107	count	15	collections per run
-s6.kern.s3.run.float.base.rt-l2.cp0off-proc-wall	10.4.1	3.71	3.71	3.71	s	1	whole process
-s6.kern.s3.run.float.base.rt-l2.cp0off-proc-cpu	10.4.1	3.69	3.69	3.69	s	1	user + sys
-s6.kern.s3.run.float.base.rt-l2.cp0off-rss	10.4.1	48116	48116	48116	KiB	1	max RSS of the process
+s6.kern.s3.run.op.base.cp0off.rtl2-proc-wall	10.4.1	35.98	35.98	35.98	s	1	whole process
+s6.kern.s3.run.op.base.cp0off.rtl2-proc-cpu	10.4.1	35.89	35.89	35.89	s	1	user + sys
+s6.kern.s3.run.op.base.cp0off.rtl2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s6.kern.s3.float.mandel-f.flsingle.cp0off.rtl2	10.4.1	15.415	15.089	16.819	ns	15	Mandelbrot in Float#, per z step
+s6.kern.s3.float.mandel-f.flsingle.cp0off.rtl2-bytes	10.4.1	138.528	138.528	138.528	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-f.flsingle.cp0off.rtl2-gc	10.4.1	0.158	0.150	0.163	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-f.flsingle.cp0off.rtl2-gc-count	10.4.1	107	107	107	count	15	collections per run
+s6.kern.s3.float.mandel-d.base.cp0off.rtl2	10.4.1	14.561	13.937	14.949	ns	15	the same in Double#
+s6.kern.s3.float.mandel-d.base.cp0off.rtl2-bytes	10.4.1	138.528	138.528	138.528	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-d.base.cp0off.rtl2-gc	10.4.1	0.164	0.155	0.174	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-d.base.cp0off.rtl2-gc-count	10.4.1	107	107	107	count	15	collections per run
+s6.kern.s3.run.float.base.cp0off.rtl2-proc-wall	10.4.1	3.71	3.71	3.71	s	1	whole process
+s6.kern.s3.run.float.base.cp0off.rtl2-proc-cpu	10.4.1	3.69	3.69	3.69	s	1	user + sys
+s6.kern.s3.run.float.base.cp0off.rtl2-rss	10.4.1	48116	48116	48116	KiB	1	max RSS of the process
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0once	10.4.1	1.528	1.449	1.612	ns	15	per element: K = 2, con i mod K
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1254,44 +1254,44 @@ s6.kern.s2.alloc.con2.base.cp0once	10.4.1	2.203	2.175	2.282	ns	15	per step: a Q1
 s6.kern.s2.alloc.con2.base.cp0once-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
 s6.kern.s2.alloc.con2.base.cp0once-gc	10.4.1	0.027	0.025	0.031	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alloc.con2.base.cp0once-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0once-proc-wall	10.4.1	8.90	8.90	8.90	s	1	whole process
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0once-proc-cpu	10.4.1	8.87	8.87	8.87	s	1	user + sys
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0once-rss	10.4.1	168824	168824	168824	KiB	1	max RSS of the process
-s6.kern.s2.force.value.whnf.rtl2.cp0once	10.4.1	0.970	0.958	1.017	ns	15	whnf on a fixnum, per step
-s6.kern.s2.force.value.whnf.rtl2.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.value.whnf.rtl2.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.value.whnf.rtl2.cp0once-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0once	10.4.1	2.071	2.052	2.113	ns	15	whnf on an evaluated thunk, per step
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0once-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0once	10.4.1	7.157	7.055	7.260	ns	15	a thunk1 of add1 built and forced, per step
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0once-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0once-gc	10.4.1	0.049	0.043	0.058	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0once-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.force.field-wb.wb.rtl2.cp0once	10.4.1	1.668	1.254	1.783	ns	15	lazy field read and forced, it holds a value
-s6.kern.s2.force.field-wb.wb.rtl2.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb.wb.rtl2.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb.wb.rtl2.cp0once-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0once	10.4.1	2.769	2.565	2.979	ns	15	fresh Box of an evaluated thunk, field forced, per step
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0once-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0once-gc	10.4.1	0.021	0.017	0.025	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0once-gc-count	10.4.1	19	19	19	count	15	collections per run
-s6.kern.s2.slot.thunk1.base.rtl2.cp0once	10.4.1	7.253	6.954	7.624	ns	15	thunk1 built and forced, code reads no slot
-s6.kern.s2.slot.thunk1.base.rtl2.cp0once-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk1.base.rtl2.cp0once-gc	10.4.1	0.049	0.043	0.055	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk1.base.rtl2.cp0once-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.slot.thunk3.base.rtl2.cp0once	10.4.1	8.754	8.684	8.945	ns	15	thunk3 built and forced, code reads and clears 2 slots
-s6.kern.s2.slot.thunk3.base.rtl2.cp0once-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk3.base.rtl2.cp0once-gc	10.4.1	0.063	0.057	0.070	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk3.base.rtl2.cp0once-gc-count	10.4.1	57	57	57	count	15	collections per run
-s6.kern.s2.slot.thunk8.base.rtl2.cp0once	10.4.1	12.722	12.676	13.064	ns	15	thunk8 built and forced, code reads and clears 7 slots
-s6.kern.s2.slot.thunk8.base.rtl2.cp0once-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk8.base.rtl2.cp0once-gc	10.4.1	0.105	0.102	0.116	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk8.base.rtl2.cp0once-gc-count	10.4.1	95	95	95	count	15	collections per run
-s6.kern.s2.run.force.base.rtl2.cp0once-proc-wall	10.4.1	7.86	7.86	7.86	s	1	whole process
-s6.kern.s2.run.force.base.rtl2.cp0once-proc-cpu	10.4.1	7.84	7.84	7.84	s	1	user + sys
-s6.kern.s2.run.force.base.rtl2.cp0once-rss	10.4.1	47984	47984	47984	KiB	1	max RSS of the process
+s6.kern.s2.run.dispatch.eqchain.cp0once.rtl2-proc-wall	10.4.1	8.90	8.90	8.90	s	1	whole process
+s6.kern.s2.run.dispatch.eqchain.cp0once.rtl2-proc-cpu	10.4.1	8.87	8.87	8.87	s	1	user + sys
+s6.kern.s2.run.dispatch.eqchain.cp0once.rtl2-rss	10.4.1	168824	168824	168824	KiB	1	max RSS of the process
+s6.kern.s2.force.value.whnf.cp0once.rtl2	10.4.1	0.970	0.958	1.017	ns	15	whnf on a fixnum, per step
+s6.kern.s2.force.value.whnf.cp0once.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.value.whnf.cp0once.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.value.whnf.cp0once.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.evald-thunk.whnf.cp0once.rtl2	10.4.1	2.071	2.052	2.113	ns	15	whnf on an evaluated thunk, per step
+s6.kern.s2.force.evald-thunk.whnf.cp0once.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.evald-thunk.whnf.cp0once.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.evald-thunk.whnf.cp0once.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.cheap-thunk.thunk.cp0once.rtl2	10.4.1	7.157	7.055	7.260	ns	15	a thunk1 of add1 built and forced, per step
+s6.kern.s2.force.cheap-thunk.thunk.cp0once.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.cheap-thunk.thunk.cp0once.rtl2-gc	10.4.1	0.049	0.043	0.058	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.cheap-thunk.thunk.cp0once.rtl2-gc-count	10.4.1	38	38	38	count	15	collections per run
+s6.kern.s2.force.field-wb.wb.cp0once.rtl2	10.4.1	1.668	1.254	1.783	ns	15	lazy field read and forced, it holds a value
+s6.kern.s2.force.field-wb.wb.cp0once.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb.wb.cp0once.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb.wb.cp0once.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.field-wb-thunk.wb.cp0once.rtl2	10.4.1	2.769	2.565	2.979	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s6.kern.s2.force.field-wb-thunk.wb.cp0once.rtl2-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb-thunk.wb.cp0once.rtl2-gc	10.4.1	0.021	0.017	0.025	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb-thunk.wb.cp0once.rtl2-gc-count	10.4.1	19	19	19	count	15	collections per run
+s6.kern.s2.slot.thunk1.base.cp0once.rtl2	10.4.1	7.253	6.954	7.624	ns	15	thunk1 built and forced, code reads no slot
+s6.kern.s2.slot.thunk1.base.cp0once.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk1.base.cp0once.rtl2-gc	10.4.1	0.049	0.043	0.055	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk1.base.cp0once.rtl2-gc-count	10.4.1	38	38	38	count	15	collections per run
+s6.kern.s2.slot.thunk3.base.cp0once.rtl2	10.4.1	8.754	8.684	8.945	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s6.kern.s2.slot.thunk3.base.cp0once.rtl2-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk3.base.cp0once.rtl2-gc	10.4.1	0.063	0.057	0.070	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk3.base.cp0once.rtl2-gc-count	10.4.1	57	57	57	count	15	collections per run
+s6.kern.s2.slot.thunk8.base.cp0once.rtl2	10.4.1	12.722	12.676	13.064	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s6.kern.s2.slot.thunk8.base.cp0once.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk8.base.cp0once.rtl2-gc	10.4.1	0.105	0.102	0.116	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk8.base.cp0once.rtl2-gc-count	10.4.1	95	95	95	count	15	collections per run
+s6.kern.s2.run.force.base.cp0once.rtl2-proc-wall	10.4.1	7.86	7.86	7.86	s	1	whole process
+s6.kern.s2.run.force.base.cp0once.rtl2-proc-cpu	10.4.1	7.84	7.84	7.84	s	1	user + sys
+s6.kern.s2.run.force.base.cp0once.rtl2-rss	10.4.1	47984	47984	47984	KiB	1	max RSS of the process
 s6.kern.s2.call.apply1.exact.cp0once	10.4.1	2.690	2.493	2.758	ns	15	f (I# acc), f = add1 unknown: eval + apply1, exact
 s6.kern.s2.call.apply1.exact.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.call.apply1.exact.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1368,9 +1368,9 @@ s6.kern.s2.alias.prim.caf.cp0once	10.4.1	3.518	3.389	3.705	ns	15	plusOne acc, pl
 s6.kern.s2.alias.prim.caf.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.alias.prim.caf.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alias.prim.caf.cp0once-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.run.calls.base.rtl2.cp0once-proc-wall	10.4.1	51.37	51.37	51.37	s	1	whole process
-s6.kern.s2.run.calls.base.rtl2.cp0once-proc-cpu	10.4.1	51.23	51.23	51.23	s	1	user + sys
-s6.kern.s2.run.calls.base.rtl2.cp0once-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s6.kern.s2.run.calls.base.cp0once.rtl2-proc-wall	10.4.1	51.37	51.37	51.37	s	1	whole process
+s6.kern.s2.run.calls.base.cp0once.rtl2-proc-cpu	10.4.1	51.23	51.23	51.23	s	1	user + sys
+s6.kern.s2.run.calls.base.cp0once.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
 s6.kern.s3.fast.knights.seq.base.cp0once	10.4.1	119.651	115.677	122.559	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s6.kern.s3.fast.knights.seq.base.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.fast.knights.seq.base.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1431,9 +1431,9 @@ s6.kern.s3.fast.tj-insert.rand.base.cp0once-gc	10.4.1	0.433	0.414	0.517	ns	15	GC
 s6.kern.s3.fast.tj-insert.rand.base.cp0once-gc-count	10.4.1	58	58	58	count	15	collections per run
 s6.kern.s3.fast.tj-insert.rand.base.cp0once-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.fast.tj-insert.rand.base.cp0once-ops	10.4.1	22.021	22.021	22.021	count	1	int ops per iteration (model)
-s6.kern.s3.run.fast.base.rt-l2.cp0once-proc-wall	10.4.1	23.87	23.87	23.87	s	1	whole process
-s6.kern.s3.run.fast.base.rt-l2.cp0once-proc-cpu	10.4.1	23.81	23.81	23.81	s	1	user + sys
-s6.kern.s3.run.fast.base.rt-l2.cp0once-rss	10.4.1	47924	47924	47924	KiB	1	max RSS of the process
+s6.kern.s3.run.fast.base.cp0once.rtl2-proc-wall	10.4.1	23.87	23.87	23.87	s	1	whole process
+s6.kern.s3.run.fast.base.cp0once.rtl2-proc-cpu	10.4.1	23.81	23.81	23.81	s	1	user + sys
+s6.kern.s3.run.fast.base.cp0once.rtl2-rss	10.4.1	47924	47924	47924	KiB	1	max RSS of the process
 s6.kern.s3.slow.mix64.ctr.base.cp0once	10.4.1	164.632	161.893	178.158	ns	15	acc + rnd s i (VGen.hs): independent steps
 s6.kern.s3.slow.mix64.ctr.base.cp0once-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
 s6.kern.s3.slow.mix64.ctr.base.cp0once-gc	10.4.1	0.287	0.255	0.619	ns	15	GC real time per iteration, part of the time row
@@ -1476,9 +1476,9 @@ s6.kern.s3.slow.swar.low.base.cp0once-gc	10.4.1	0.094	0.083	0.181	ns	15	GC real 
 s6.kern.s3.slow.swar.low.base.cp0once-gc-count	10.4.1	3	3	3	count	15	collections per run
 s6.kern.s3.slow.swar.low.base.cp0once-slowshare	10.4.1	0.459	0.459	0.459	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.slow.swar.low.base.cp0once-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.slow.base.rt-l2.cp0once-proc-wall	10.4.1	3.46	3.46	3.46	s	1	whole process
-s6.kern.s3.run.slow.base.rt-l2.cp0once-proc-cpu	10.4.1	3.44	3.44	3.44	s	1	user + sys
-s6.kern.s3.run.slow.base.rt-l2.cp0once-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s6.kern.s3.run.slow.base.cp0once.rtl2-proc-wall	10.4.1	3.46	3.46	3.46	s	1	whole process
+s6.kern.s3.run.slow.base.cp0once.rtl2-proc-cpu	10.4.1	3.44	3.44	3.44	s	1	user + sys
+s6.kern.s3.run.slow.base.cp0once.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
 s6.kern.s3.op.times.fix.base.cp0once	10.4.1	2.790	2.760	2.856	ns	15	a in [1024, 2^20): fixnums
 s6.kern.s3.op.times.fix.base.cp0once-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.op.times.fix.base.cp0once-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1671,20 +1671,20 @@ s6.kern.s3.op.load-w.big.base.cp0once-gc	10.4.1	0.017	0.014	0.032	ns	15	GC real 
 s6.kern.s3.op.load-w.big.base.cp0once-gc-count	10.4.1	5	5	5	count	15	collections per run
 s6.kern.s3.op.load-w.big.base.cp0once-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.op.load-w.big.base.cp0once-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.op.base.rt-l2.cp0once-proc-wall	10.4.1	31.16	31.16	31.16	s	1	whole process
-s6.kern.s3.run.op.base.rt-l2.cp0once-proc-cpu	10.4.1	31.08	31.08	31.08	s	1	user + sys
-s6.kern.s3.run.op.base.rt-l2.cp0once-rss	10.4.1	47796	47796	47796	KiB	1	max RSS of the process
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0once	10.4.1	7.433	7.406	7.631	ns	15	Mandelbrot in Float#, per z step
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0once-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0once-gc	10.4.1	0.037	0.035	0.047	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0once-gc-count	10.4.1	28	28	28	count	15	collections per run
-s6.kern.s3.float.mandel-d.base.rtl2.cp0once	10.4.1	4.071	4.042	4.166	ns	15	the same in Double#
-s6.kern.s3.float.mandel-d.base.rtl2.cp0once-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-d.base.rtl2.cp0once-gc	10.4.1	0.038	0.036	0.041	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-d.base.rtl2.cp0once-gc-count	10.4.1	28	28	28	count	15	collections per run
-s6.kern.s3.run.float.base.rt-l2.cp0once-proc-wall	10.4.1	1.52	1.52	1.52	s	1	whole process
-s6.kern.s3.run.float.base.rt-l2.cp0once-proc-cpu	10.4.1	1.51	1.51	1.51	s	1	user + sys
-s6.kern.s3.run.float.base.rt-l2.cp0once-rss	10.4.1	48304	48304	48304	KiB	1	max RSS of the process
+s6.kern.s3.run.op.base.cp0once.rtl2-proc-wall	10.4.1	31.16	31.16	31.16	s	1	whole process
+s6.kern.s3.run.op.base.cp0once.rtl2-proc-cpu	10.4.1	31.08	31.08	31.08	s	1	user + sys
+s6.kern.s3.run.op.base.cp0once.rtl2-rss	10.4.1	47796	47796	47796	KiB	1	max RSS of the process
+s6.kern.s3.float.mandel-f.flsingle.cp0once.rtl2	10.4.1	7.433	7.406	7.631	ns	15	Mandelbrot in Float#, per z step
+s6.kern.s3.float.mandel-f.flsingle.cp0once.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-f.flsingle.cp0once.rtl2-gc	10.4.1	0.037	0.035	0.047	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-f.flsingle.cp0once.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s6.kern.s3.float.mandel-d.base.cp0once.rtl2	10.4.1	4.071	4.042	4.166	ns	15	the same in Double#
+s6.kern.s3.float.mandel-d.base.cp0once.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-d.base.cp0once.rtl2-gc	10.4.1	0.038	0.036	0.041	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-d.base.cp0once.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s6.kern.s3.run.float.base.cp0once.rtl2-proc-wall	10.4.1	1.52	1.52	1.52	s	1	whole process
+s6.kern.s3.run.float.base.cp0once.rtl2-proc-cpu	10.4.1	1.51	1.51	1.51	s	1	user + sys
+s6.kern.s3.run.float.base.cp0once.rtl2-rss	10.4.1	48304	48304	48304	KiB	1	max RSS of the process
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0def	10.4.1	1.527	1.453	1.671	ns	15	per element: K = 2, con i mod K
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.dispatch.K2.uniform.eqchain.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1745,44 +1745,44 @@ s6.kern.s2.alloc.con2.base.cp0def	10.4.1	2.216	2.184	2.347	ns	15	per step: a Q1 
 s6.kern.s2.alloc.con2.base.cp0def-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
 s6.kern.s2.alloc.con2.base.cp0def-gc	10.4.1	0.028	0.026	0.035	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alloc.con2.base.cp0def-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0def-proc-wall	10.4.1	8.96	8.96	8.96	s	1	whole process
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0def-proc-cpu	10.4.1	8.94	8.94	8.94	s	1	user + sys
-s6.kern.s2.run.dispatch.eqchain.rtl2.cp0def-rss	10.4.1	168920	168920	168920	KiB	1	max RSS of the process
-s6.kern.s2.force.value.whnf.rtl2.cp0def	10.4.1	0.967	0.952	1.039	ns	15	whnf on a fixnum, per step
-s6.kern.s2.force.value.whnf.rtl2.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.value.whnf.rtl2.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.value.whnf.rtl2.cp0def-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0def	10.4.1	2.127	2.057	2.220	ns	15	whnf on an evaluated thunk, per step
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.evald-thunk.whnf.rtl2.cp0def-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0def	10.4.1	7.058	6.924	7.245	ns	15	a thunk1 of add1 built and forced, per step
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0def-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0def-gc	10.4.1	0.045	0.041	0.048	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.cheap-thunk.thunk.rtl2.cp0def-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.force.field-wb.wb.rtl2.cp0def	10.4.1	1.490	1.438	1.535	ns	15	lazy field read and forced, it holds a value
-s6.kern.s2.force.field-wb.wb.rtl2.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb.wb.rtl2.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb.wb.rtl2.cp0def-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0def	10.4.1	2.631	2.563	2.911	ns	15	fresh Box of an evaluated thunk, field forced, per step
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0def-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0def-gc	10.4.1	0.019	0.017	0.022	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.force.field-wb-thunk.wb.rtl2.cp0def-gc-count	10.4.1	19	19	19	count	15	collections per run
-s6.kern.s2.slot.thunk1.base.rtl2.cp0def	10.4.1	7.044	6.946	7.336	ns	15	thunk1 built and forced, code reads no slot
-s6.kern.s2.slot.thunk1.base.rtl2.cp0def-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk1.base.rtl2.cp0def-gc	10.4.1	0.045	0.042	0.051	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk1.base.rtl2.cp0def-gc-count	10.4.1	38	38	38	count	15	collections per run
-s6.kern.s2.slot.thunk3.base.rtl2.cp0def	10.4.1	8.819	8.657	9.312	ns	15	thunk3 built and forced, code reads and clears 2 slots
-s6.kern.s2.slot.thunk3.base.rtl2.cp0def-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk3.base.rtl2.cp0def-gc	10.4.1	0.059	0.057	0.075	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk3.base.rtl2.cp0def-gc-count	10.4.1	57	57	57	count	15	collections per run
-s6.kern.s2.slot.thunk8.base.rtl2.cp0def	10.4.1	12.902	12.799	13.226	ns	15	thunk8 built and forced, code reads and clears 7 slots
-s6.kern.s2.slot.thunk8.base.rtl2.cp0def-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
-s6.kern.s2.slot.thunk8.base.rtl2.cp0def-gc	10.4.1	0.099	0.093	0.109	ns	15	GC real time per iteration, part of the time row
-s6.kern.s2.slot.thunk8.base.rtl2.cp0def-gc-count	10.4.1	95	95	95	count	15	collections per run
-s6.kern.s2.run.force.base.rtl2.cp0def-proc-wall	10.4.1	7.84	7.84	7.84	s	1	whole process
-s6.kern.s2.run.force.base.rtl2.cp0def-proc-cpu	10.4.1	7.81	7.81	7.81	s	1	user + sys
-s6.kern.s2.run.force.base.rtl2.cp0def-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s6.kern.s2.run.dispatch.eqchain.cp0def.rtl2-proc-wall	10.4.1	8.96	8.96	8.96	s	1	whole process
+s6.kern.s2.run.dispatch.eqchain.cp0def.rtl2-proc-cpu	10.4.1	8.94	8.94	8.94	s	1	user + sys
+s6.kern.s2.run.dispatch.eqchain.cp0def.rtl2-rss	10.4.1	168920	168920	168920	KiB	1	max RSS of the process
+s6.kern.s2.force.value.whnf.cp0def.rtl2	10.4.1	0.967	0.952	1.039	ns	15	whnf on a fixnum, per step
+s6.kern.s2.force.value.whnf.cp0def.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.value.whnf.cp0def.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.value.whnf.cp0def.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.evald-thunk.whnf.cp0def.rtl2	10.4.1	2.127	2.057	2.220	ns	15	whnf on an evaluated thunk, per step
+s6.kern.s2.force.evald-thunk.whnf.cp0def.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.evald-thunk.whnf.cp0def.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.evald-thunk.whnf.cp0def.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.cheap-thunk.thunk.cp0def.rtl2	10.4.1	7.058	6.924	7.245	ns	15	a thunk1 of add1 built and forced, per step
+s6.kern.s2.force.cheap-thunk.thunk.cp0def.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.cheap-thunk.thunk.cp0def.rtl2-gc	10.4.1	0.045	0.041	0.048	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.cheap-thunk.thunk.cp0def.rtl2-gc-count	10.4.1	38	38	38	count	15	collections per run
+s6.kern.s2.force.field-wb.wb.cp0def.rtl2	10.4.1	1.490	1.438	1.535	ns	15	lazy field read and forced, it holds a value
+s6.kern.s2.force.field-wb.wb.cp0def.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb.wb.cp0def.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb.wb.cp0def.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s6.kern.s2.force.field-wb-thunk.wb.cp0def.rtl2	10.4.1	2.631	2.563	2.911	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s6.kern.s2.force.field-wb-thunk.wb.cp0def.rtl2-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s6.kern.s2.force.field-wb-thunk.wb.cp0def.rtl2-gc	10.4.1	0.019	0.017	0.022	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.force.field-wb-thunk.wb.cp0def.rtl2-gc-count	10.4.1	19	19	19	count	15	collections per run
+s6.kern.s2.slot.thunk1.base.cp0def.rtl2	10.4.1	7.044	6.946	7.336	ns	15	thunk1 built and forced, code reads no slot
+s6.kern.s2.slot.thunk1.base.cp0def.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk1.base.cp0def.rtl2-gc	10.4.1	0.045	0.042	0.051	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk1.base.cp0def.rtl2-gc-count	10.4.1	38	38	38	count	15	collections per run
+s6.kern.s2.slot.thunk3.base.cp0def.rtl2	10.4.1	8.819	8.657	9.312	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s6.kern.s2.slot.thunk3.base.cp0def.rtl2-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk3.base.cp0def.rtl2-gc	10.4.1	0.059	0.057	0.075	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk3.base.cp0def.rtl2-gc-count	10.4.1	57	57	57	count	15	collections per run
+s6.kern.s2.slot.thunk8.base.cp0def.rtl2	10.4.1	12.902	12.799	13.226	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s6.kern.s2.slot.thunk8.base.cp0def.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s6.kern.s2.slot.thunk8.base.cp0def.rtl2-gc	10.4.1	0.099	0.093	0.109	ns	15	GC real time per iteration, part of the time row
+s6.kern.s2.slot.thunk8.base.cp0def.rtl2-gc-count	10.4.1	95	95	95	count	15	collections per run
+s6.kern.s2.run.force.base.cp0def.rtl2-proc-wall	10.4.1	7.84	7.84	7.84	s	1	whole process
+s6.kern.s2.run.force.base.cp0def.rtl2-proc-cpu	10.4.1	7.81	7.81	7.81	s	1	user + sys
+s6.kern.s2.run.force.base.cp0def.rtl2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
 s6.kern.s2.call.apply1.exact.cp0def	10.4.1	2.690	2.472	2.814	ns	15	f (I# acc), f = add1 unknown: eval + apply1, exact
 s6.kern.s2.call.apply1.exact.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.call.apply1.exact.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1859,9 +1859,9 @@ s6.kern.s2.alias.prim.caf.cp0def	10.4.1	3.485	3.389	4.170	ns	15	plusOne acc, plu
 s6.kern.s2.alias.prim.caf.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s2.alias.prim.caf.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s6.kern.s2.alias.prim.caf.cp0def-gc-count	10.4.1	0	0	0	count	15	collections per run
-s6.kern.s2.run.calls.base.rtl2.cp0def-proc-wall	10.4.1	51.60	51.60	51.60	s	1	whole process
-s6.kern.s2.run.calls.base.rtl2.cp0def-proc-cpu	10.4.1	51.45	51.45	51.45	s	1	user + sys
-s6.kern.s2.run.calls.base.rtl2.cp0def-rss	10.4.1	48096	48096	48096	KiB	1	max RSS of the process
+s6.kern.s2.run.calls.base.cp0def.rtl2-proc-wall	10.4.1	51.60	51.60	51.60	s	1	whole process
+s6.kern.s2.run.calls.base.cp0def.rtl2-proc-cpu	10.4.1	51.45	51.45	51.45	s	1	user + sys
+s6.kern.s2.run.calls.base.cp0def.rtl2-rss	10.4.1	48096	48096	48096	KiB	1	max RSS of the process
 s6.kern.s3.fast.knights.seq.base.cp0def	10.4.1	119.743	116.552	126.339	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s6.kern.s3.fast.knights.seq.base.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.fast.knights.seq.base.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1922,9 +1922,9 @@ s6.kern.s3.fast.tj-insert.rand.base.cp0def-gc	10.4.1	0.424	0.410	0.501	ns	15	GC 
 s6.kern.s3.fast.tj-insert.rand.base.cp0def-gc-count	10.4.1	58	58	58	count	15	collections per run
 s6.kern.s3.fast.tj-insert.rand.base.cp0def-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.fast.tj-insert.rand.base.cp0def-ops	10.4.1	22.021	22.021	22.021	count	1	int ops per iteration (model)
-s6.kern.s3.run.fast.base.rt-l2.cp0def-proc-wall	10.4.1	23.84	23.84	23.84	s	1	whole process
-s6.kern.s3.run.fast.base.rt-l2.cp0def-proc-cpu	10.4.1	23.78	23.78	23.78	s	1	user + sys
-s6.kern.s3.run.fast.base.rt-l2.cp0def-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s6.kern.s3.run.fast.base.cp0def.rtl2-proc-wall	10.4.1	23.84	23.84	23.84	s	1	whole process
+s6.kern.s3.run.fast.base.cp0def.rtl2-proc-cpu	10.4.1	23.78	23.78	23.78	s	1	user + sys
+s6.kern.s3.run.fast.base.cp0def.rtl2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
 s6.kern.s3.slow.mix64.ctr.base.cp0def	10.4.1	160.937	159.064	164.435	ns	15	acc + rnd s i (VGen.hs): independent steps
 s6.kern.s3.slow.mix64.ctr.base.cp0def-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
 s6.kern.s3.slow.mix64.ctr.base.cp0def-gc	10.4.1	0.285	0.265	0.354	ns	15	GC real time per iteration, part of the time row
@@ -1967,9 +1967,9 @@ s6.kern.s3.slow.swar.low.base.cp0def-gc	10.4.1	0.084	0.078	0.103	ns	15	GC real t
 s6.kern.s3.slow.swar.low.base.cp0def-gc-count	10.4.1	3	3	3	count	15	collections per run
 s6.kern.s3.slow.swar.low.base.cp0def-slowshare	10.4.1	0.459	0.459	0.459	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.slow.swar.low.base.cp0def-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.slow.base.rt-l2.cp0def-proc-wall	10.4.1	3.40	3.40	3.40	s	1	whole process
-s6.kern.s3.run.slow.base.rt-l2.cp0def-proc-cpu	10.4.1	3.38	3.38	3.38	s	1	user + sys
-s6.kern.s3.run.slow.base.rt-l2.cp0def-rss	10.4.1	47968	47968	47968	KiB	1	max RSS of the process
+s6.kern.s3.run.slow.base.cp0def.rtl2-proc-wall	10.4.1	3.40	3.40	3.40	s	1	whole process
+s6.kern.s3.run.slow.base.cp0def.rtl2-proc-cpu	10.4.1	3.38	3.38	3.38	s	1	user + sys
+s6.kern.s3.run.slow.base.cp0def.rtl2-rss	10.4.1	47968	47968	47968	KiB	1	max RSS of the process
 s6.kern.s3.op.times.fix.base.cp0def	10.4.1	2.789	2.764	2.850	ns	15	a in [1024, 2^20): fixnums
 s6.kern.s3.op.times.fix.base.cp0def-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s6.kern.s3.op.times.fix.base.cp0def-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -2162,20 +2162,20 @@ s6.kern.s3.op.load-w.big.base.cp0def-gc	10.4.1	0.015	0.013	0.025	ns	15	GC real t
 s6.kern.s3.op.load-w.big.base.cp0def-gc-count	10.4.1	5	5	5	count	15	collections per run
 s6.kern.s3.op.load-w.big.base.cp0def-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s6.kern.s3.op.load-w.big.base.cp0def-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
-s6.kern.s3.run.op.base.rt-l2.cp0def-proc-wall	10.4.1	31.19	31.19	31.19	s	1	whole process
-s6.kern.s3.run.op.base.rt-l2.cp0def-proc-cpu	10.4.1	31.11	31.11	31.11	s	1	user + sys
-s6.kern.s3.run.op.base.rt-l2.cp0def-rss	10.4.1	48168	48168	48168	KiB	1	max RSS of the process
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0def	10.4.1	7.378	7.330	7.599	ns	15	Mandelbrot in Float#, per z step
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0def-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0def-gc	10.4.1	0.040	0.038	0.046	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-f.flsingle.rtl2.cp0def-gc-count	10.4.1	28	28	28	count	15	collections per run
-s6.kern.s3.float.mandel-d.base.rtl2.cp0def	10.4.1	4.008	3.959	4.305	ns	15	the same in Double#
-s6.kern.s3.float.mandel-d.base.rtl2.cp0def-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
-s6.kern.s3.float.mandel-d.base.rtl2.cp0def-gc	10.4.1	0.040	0.038	0.046	ns	15	GC real time per iteration, part of the time row
-s6.kern.s3.float.mandel-d.base.rtl2.cp0def-gc-count	10.4.1	28	28	28	count	15	collections per run
-s6.kern.s3.run.float.base.rt-l2.cp0def-proc-wall	10.4.1	1.49	1.49	1.49	s	1	whole process
-s6.kern.s3.run.float.base.rt-l2.cp0def-proc-cpu	10.4.1	1.47	1.47	1.47	s	1	user + sys
-s6.kern.s3.run.float.base.rt-l2.cp0def-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
+s6.kern.s3.run.op.base.cp0def.rtl2-proc-wall	10.4.1	31.19	31.19	31.19	s	1	whole process
+s6.kern.s3.run.op.base.cp0def.rtl2-proc-cpu	10.4.1	31.11	31.11	31.11	s	1	user + sys
+s6.kern.s3.run.op.base.cp0def.rtl2-rss	10.4.1	48168	48168	48168	KiB	1	max RSS of the process
+s6.kern.s3.float.mandel-f.flsingle.cp0def.rtl2	10.4.1	7.378	7.330	7.599	ns	15	Mandelbrot in Float#, per z step
+s6.kern.s3.float.mandel-f.flsingle.cp0def.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-f.flsingle.cp0def.rtl2-gc	10.4.1	0.040	0.038	0.046	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-f.flsingle.cp0def.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s6.kern.s3.float.mandel-d.base.cp0def.rtl2	10.4.1	4.008	3.959	4.305	ns	15	the same in Double#
+s6.kern.s3.float.mandel-d.base.cp0def.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s6.kern.s3.float.mandel-d.base.cp0def.rtl2-gc	10.4.1	0.040	0.038	0.046	ns	15	GC real time per iteration, part of the time row
+s6.kern.s3.float.mandel-d.base.cp0def.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s6.kern.s3.run.float.base.cp0def.rtl2-proc-wall	10.4.1	1.49	1.49	1.49	s	1	whole process
+s6.kern.s3.run.float.base.cp0def.rtl2-proc-cpu	10.4.1	1.47	1.47	1.47	s	1	user + sys
+s6.kern.s3.run.float.base.cp0def.rtl2-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
 s6.chez.Types.l3.cp0off.trip8	10.4.1	1764.209	1714.924	2785.595	ms	3	compile-to-port wall; level 3, cp0 off, trip 8388608 bytes (median of 3 processes)
 s6.chez.Types.l3.cp0off.trip8-cpu	10.4.1	1757.774	1708.423	2744.646	ms	3	compile-to-port CPU (median of 3 processes)
 s6.chez.Types.l3.cp0off.trip8-alloc	10.4.1	3885916720	3885916720	3885916720	bytes	3	allocated by compile-to-port (median of 3 processes)
@@ -4160,16 +4160,16 @@ s6.orient.Tuple.ms-per-kform.l3.cp0def.trip8	10.4.1	98.007	98.007	98.007	ms	1	co
 s6.orient.Classes.ms-per-mb-core.l3.cp0def.trip8	10.4.1	31.974	31.974	31.974	ms	1	compile CPU (median) per MiB of .vcore
 s6.orient.Classes.ms-per-kpair.l3.cp0def.trip8	10.4.1	1.453	1.453	1.453	ms	1	compile CPU (median) per 1000 pairs of the dump
 s6.orient.Classes.ms-per-kform.l3.cp0def.trip8	10.4.1	389.393	389.393	389.393	ms	1	compile CPU (median) per 1000 defines
-s6.kern.s2.geomean-slowdown.cp0off	10.4.1	3.086	3.086	3.086	x	1	geomean of 42 time rows over cp0def
-s6.kern.s2.bytes-total.cp0off	10.4.1	3072.716	3072.716	3072.716	bytes	1	sum of the -bytes rows (bytes per iteration) of those rows
-s6.kern.s2.geomean-slowdown.cp0once	10.4.1	1.002	1.002	1.002	x	1	geomean of 42 time rows over cp0def
-s6.kern.s2.bytes-total.cp0once	10.4.1	1616.607	1616.607	1616.607	bytes	1	sum of the -bytes rows (bytes per iteration) of those rows
-s6.kern.s2.bytes-total.cp0def	10.4.1	1616.607	1616.607	1616.607	bytes	1	sum of the -bytes rows of the time rows
-s6.kern.s3.geomean-slowdown.cp0off	10.4.1	1.762	1.762	1.762	x	1	geomean of 51 time rows over cp0def
-s6.kern.s3.bytes-total.cp0off	10.4.1	16516.415	16516.415	16516.415	bytes	1	sum of the -bytes rows (bytes per iteration) of those rows
-s6.kern.s3.geomean-slowdown.cp0once	10.4.1	1.002	1.002	1.002	x	1	geomean of 51 time rows over cp0def
-s6.kern.s3.bytes-total.cp0once	10.4.1	2088.200	2088.200	2088.200	bytes	1	sum of the -bytes rows (bytes per iteration) of those rows
-s6.kern.s3.bytes-total.cp0def	10.4.1	2088.200	2088.200	2088.200	bytes	1	sum of the -bytes rows of the time rows
+s6.kern.s2.geomean-slowdown.cp0off	10.4.1	3.086	3.086	3.086	x	15	geomean of 42 time rows over cp0def
+s6.kern.s2.bytes-total.cp0off	10.4.1	3072.716	3072.716	3072.716	bytes	15	sum of the -bytes rows (bytes per iteration) of those rows
+s6.kern.s2.geomean-slowdown.cp0once	10.4.1	1.002	1.002	1.002	x	15	geomean of 42 time rows over cp0def
+s6.kern.s2.bytes-total.cp0once	10.4.1	1616.607	1616.607	1616.607	bytes	15	sum of the -bytes rows (bytes per iteration) of those rows
+s6.kern.s2.bytes-total.cp0def	10.4.1	1616.607	1616.607	1616.607	bytes	15	sum of the -bytes rows of the time rows
+s6.kern.s3.geomean-slowdown.cp0off	10.4.1	1.762	1.762	1.762	x	15	geomean of 51 time rows over cp0def
+s6.kern.s3.bytes-total.cp0off	10.4.1	16516.415	16516.415	16516.415	bytes	15	sum of the -bytes rows (bytes per iteration) of those rows
+s6.kern.s3.geomean-slowdown.cp0once	10.4.1	1.002	1.002	1.002	x	15	geomean of 51 time rows over cp0def
+s6.kern.s3.bytes-total.cp0once	10.4.1	2088.200	2088.200	2088.200	bytes	15	sum of the -bytes rows (bytes per iteration) of those rows
+s6.kern.s3.bytes-total.cp0def	10.4.1	2088.200	2088.200	2088.200	bytes	15	sum of the -bytes rows of the time rows
 s6.backend.the11.trip64-gain.cp0def	10.4.1	-1.784	-2.981	-0.206	%	3	driver total CPU saved by trip64 against trip8 (min, max: worst, best)
 s6.backend.the11.trip64-gain.cp0def-rss	10.4.1	-13.038	-13.069	-12.914	%	3	max RSS saved by trip64 against trip8 (min, max: worst, best)
 s6.scale.Classes.suffix-ratio.l3.cp0def.trip8-cpu	10.4.1	1.014	0.984	1.065	x	3	suffix after 4000 defines / (all - first 4000): 1 if additive

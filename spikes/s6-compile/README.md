@@ -9,16 +9,29 @@ as it is: see "M2 numbers" at the end.
     BOOT_DIR=/abs/boot BENCH_CPU=0 timeout 1800 sh spikes/s6-compile/run.sh [--quick] SCHEME SCRATCH
 
 - SCRATCH: absolute, outside the repo; we write only there.
-- BOOT_DIR is read only: the 11 `.vcore` files of `ghc-internal`.
-- Needs `make build`: `bin/vhc-backend` and `build/obj` are used read
-  only. The `runhs` group also needs GHC and `build/plugin`.
+- BOOT_DIR is read only: the 11 `.vcore` files of `ghc-internal`. A
+  worktree has no `build/boot`: point BOOT_DIR at the main checkout's
+  (`/abs/vhc/build/boot`).
+- Needs `make build` in the checkout the script is in (a worktree's
+  own `build/`): `bin/vhc-backend` and `build/obj` are used read
+  only. The `runhs` group also needs `make plugin` there and GHC on
+  PATH (or `GHC=`).
+- `runhs` has its own `timeout 1800` inside: with the outer `timeout
+  1800`, a slow runhs makes the outer one fire first (exit 124, part
+  of the rows). Leave `runhs` out of `S6_GROUPS`, or give the outer
+  timeout more.
+- `BENCH_CPU` pins every timed process but `runhs`'s (run-check runs
+  its own processes): `H cpu` does not hold for the `s6.backend.rc.*`
+  rows.
 - `--quick`: the 10 modules (no Classes), fewer configs, 1 run each.
   About 45 s once `rt-l2` is built.
 - Full run: about 21 min (estimate: the full runs took 20 and 21 min
   before the scale group, which adds about 35 s), peak RSS 2.79 GiB
   (`backend`).
 - `S6_GROUPS`: groups from `chez gen load pass rtd scale backend
-  runhs kern`. `S6_RUNS`: processes per config.
+  runhs kern`. `S6_RUNS`: in `run.sh`, fresh compile processes per
+  config (merged: median, min, max); `numbers.sh` takes it as rounds
+  (below).
 - Units: memory in binary units (KiB, MiB, GiB). `/usr/bin/time`
   gives KiB (`-rss` rows); Chez gives bytes.
 
@@ -63,7 +76,7 @@ run is against the level-2 runtime.
 | `s6.backend.the11.PHASE.CP0.TRIP`, `.total.…-rss`, `s6.backend.M.chez.…` | §9.1 | `vhc-backend --timings` through the settings wrapper; one process for all modules, so the memory row is the process's |
 | `s6.backend.the11.trip64-gain.cp0def`, `-rss` (%) | §9.1 | trip64 against trip8 in the driver |
 | `s6.check.runhs.ok.cp0off`, `s6.backend.rc.M.chez.cp0off`, `s6.backend.rc.peak-rss.cp0off` (MiB) | §1.2 | `tools/run-check.ss` with `cp0` off: programs ok of 12, chez CPU per module, peak RSS |
-| `s6.kern.ORIGTAG.CP0` and suffixes | §1.2 | S2 and S3 baselines compiled at each `cp0`, timed by their own `bench.ss` |
+| `s6.kern.ORIGTAG` with `.CP0` added (before an rt part: `….whnf.cp0off.rtl2`), and suffixes | §1.2 | S2 and S3 baselines compiled at each `cp0`, timed by their own `bench.ss` |
 | `s6.kern.{s2,s3}.geomean-slowdown.CP0` (x), `.bytes-total.CP0` | §1.2 | run-time cost of `cp0` off / once |
 | `s6.orient.M.{ms-per-mb-core,ms-per-kpair,ms-per-kform}.l3.cp0def.trip8` | H3 | modules of 20 ms or more |
 | `s6.orient.step0.codegen-module.{n,median,p90,max,total}`, `.codegen-prime.total` (s) | H3, D189 | GHC's Code generation per module (PM, no `.dyn`), and Code generation' |
@@ -145,7 +158,7 @@ Negative tests:
   base, calls base) and S3's (fast, slow, op, float base), compiled
   at each `cp0` with their `--check`, always fresh. S2: N = 10^7
   (10^6 with `cp0` off), 5 rounds. S3: its full sizes, 5 rounds
-  (`--quick`: / 30, 2 rounds). S2's `S2Calls` baseline predates
+  (`--quick`: max 256 (n/30), 2 rounds). S2's `S2Calls` baseline predates
   T01d/T01e (S2's `regen.sh` drift); S3's `regen.sh` matches.
 - **`%rtd`.** `memo`: the transformer caches `make-con-rtd` by uid.
   `hoist`: one `let-syntax` identifier macro per distinct uid. Both
@@ -287,8 +300,9 @@ Thresholds are the coordinator's calls (2026-12-01).
   library form. Coordinator's call: H3 is gated at M5, nothing about
   it is decided now, so no stop-and-ask.
 - **T03b:** not triggered (neither rule fires).
-- **`%rtd`:** T03c only if ≥ 10% of Classes' `-cpu` (disjoint). Under
-  1%: **carried, §14 item 38**.
+- **`%rtd`:** a follow-up task (T03c in the T03 plan, never added to
+  the stage) only if ≥ 10% of Classes' `-cpu` (disjoint). Under 1%:
+  **carried, §14 item 38**.
 - **Stop rule 2** (both savings under 10%): does not fire (gen-30000:
   18–23%). Coordinator's call: not a stop. Skipping cp0 is neutral on
   10 modules, worse on Classes, better on one big form.
@@ -319,6 +333,11 @@ Thresholds are the coordinator's calls (2026-12-01).
 
 ## Reference run
 
+To do by the human on an idle machine (load < 1), in the worktree
+after `make build` and `make plugin`:
+
+    BOOT_DIR=/abs/vhc/build/boot BENCH_CPU=0 timeout 3600 sh spikes/s6-compile/run.sh $SCHEME <scratch> > reference.tsv
+
 [After the human's reference run: `reference.tsv`.]
 
 ## M2 numbers (S06.T04)
@@ -333,7 +352,9 @@ items 10 and 22). No settings changed, no product change.
 - Full run: 3 rounds, about 3.5 min (`H wall`), peak RSS 2.47 GiB
   (the one-process run). `--quick`: the 10, 1 round, Tuple as the read
   probe, about 7 s.
-- `S6_RUNS`: rounds.
+- `S6_RUNS`: rounds. A round runs every measure once (the 11 in one
+  process, each module alone, the load, the read and fasl probes);
+  the rounds are merged. Not processes per config, as in `run.sh`.
 
 ### Rows
 
@@ -496,5 +517,9 @@ types) and whether to build the fasl cache. §14 items 10 and 22 stay
 open until then. D224 records the numbers.
 
 ### Reference run
+
+To do by the human on an idle machine, after `make build`:
+
+    BOOT_DIR=/abs/vhc/build/boot BENCH_CPU=0 timeout 900 sh spikes/s6-compile/numbers.sh $SCHEME <scratch> > numbers-reference.tsv
 
 [After the human's reference run: `numbers-reference.tsv`.]

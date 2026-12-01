@@ -16,14 +16,18 @@ all, so `S2_GROUPS` picks groups (`dispatch`, `force`, `calls`; the
 default is all three), e.g. `S2_GROUPS=calls`. `run.sh` needs no
 `make build`; `regen.sh` does.
 
-Expected drift: after S06.T01d, `regen.sh` exits 1 on
-`baseline/S2Calls.ss` and on every `variants/S2Calls.*.ss` (they are
-edits of it). goPapI* and goPapM* now build the pap directly, and
-their `%t` thunk code is gone. edit.ss's `value` edit then matches
-nothing in those loops; it does not die. After S06.T01e, goAlias*
-call `main:S2Lib.add1` directly, as the `direct` variant does: its
-edit then matches nothing there, and the `eta` edit still rewrites
-`inc`, which the loops no longer call. goAliasP* do not change
+Expected drift: since S06.T01d, today's dump differs from
+`baseline/S2Calls.ss`, and so does every `variants/S2Calls.*.ss`
+(they are edits of it). goPapI* and goPapM* now build the pap
+directly, and their `%t` thunk code is gone. edit.ss's `value` edit
+then matches nothing in those loops. After S06.T01e, goAlias* call
+`main:S2Lib.add1` directly, as the `direct` variant does: its edit
+then matches nothing there, and the `eta` edit still rewrites `inc`,
+which the loops no longer call. edit.ss dies on an edit that changes
+nothing; `regen.sh` lets `value` be a no-op (`--noop-ok`). `direct`
+still changes goAliasP*. `regen.sh` knows these 7 diffs (their cksums): it
+prints a "known drift" note and exits 0 when the files differ only
+by them, and exits 1 on any other diff. goAliasP* do not change
 (`plusOne` is a primop pap, not an alias). The committed files are
 kept as they are: they are the codegen T01b measured, and
 `sandbox.tsv` matches them. Quick run with the new baseline swapped
@@ -514,6 +518,9 @@ No row allocates (`-bytes` 0).
 ## Reference run
 
 To do by the human, on an idle machine:
-`BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME <scratch>`
-(all three groups, close to 10 min), then compare its variant ratios
-with `sandbox.tsv`.
+
+    BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME <scratch> > reference.tsv
+
+All three groups take close to 10 min: on a slower machine, run them
+one at a time with `S2_GROUPS` (one file per group). Then compare
+its variant ratios with `sandbox.tsv`.

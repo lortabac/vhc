@@ -3,7 +3,7 @@
 ;;; fixnum range, so a wrong nowrap or guarded body would pass them.
 ;;; This checks prim:+^ and prim:-^ on edge values (the fixnum bounds
 ;;; and one past them, 2^62, the Int# bounds) against the 64-bit wrap.
-;;; From the T02 review's nw.ss. Run against a root:
+;;; From a review probe. Run against a root:
 ;;;   scheme --libdirs ROOT... --optimize-level 3 --script edge-test.ss NAME
 ;;; Prints "NAME edge: N checks ok". Exit 0 ok, 1 a wrong result.
 (import (chezscheme))

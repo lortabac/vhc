@@ -4,7 +4,7 @@
 ;;;   scheme --libdirs ROOT... --script probe-inline.ss NAME [SET]
 ;;; SET names the ops to check: guarded (the default: the ops of
 ;;; rt-edit.ss's `guarded`) or nowrap (Int# + and -).
-;;; The check is rt-primops.ss's inlined?: expand/optimize a call in a
+;;; The check is tests/unit/rt-primops.ss's inlined?: expand/optimize a call in a
 ;;; lambda, at level 2 and 3, and look for a prim: name in the output.
 ;;; Prints, for each level:
 ;;;   NAME lN calls: (the exports of primops-int that stay calls)
@@ -30,7 +30,8 @@
 
 (define nowrap '(prim:+^ prim:-^))
 
-(define env (environment '(vhc runtime primops-int)))
+;; The environment of primops-int, set by main.
+(define env #f)
 
 ;; Does x hold a symbol whose name starts with prefix?
 (define (holds? prefix x)
@@ -64,30 +65,39 @@
   (display "usage: probe-inline.ss NAME [guarded|nowrap]\n" (current-error-port))
   (exit 2))
 
-(let* ([args (cdr (command-line))]
-       [name (if (memv (length args) '(1 2)) (car args) (usage))]
-       [ops (cond
-              [(null? (cdr args)) guarded]
-              [(string=? (cadr args) "guarded") guarded]
-              [(string=? (cadr args) "nowrap") nowrap]
-              [else (usage)])])
-  (let ([all-inlined? #t])
-    (for-each
-     (lambda (n)
-       (let ([missed (filter (lambda (s) (not (inlined? s n))) ops)])
-         (unless (null? missed) (set! all-inlined? #f))
-         (printf "~a l~a calls: ~a\n" name n
-                 (filter (lambda (s) (not (inlined? s n))) (library-exports-sorted)))
-         (printf "~a l~a guarded-calls: ~a\n" name n missed)
-         (printf "~a l~a via-top-level: ~a\n" name n
-                 (filter (lambda (s)
-                           (and (inlined? s n) (holds? "%vhc-rt:" (expansion s n))))
-                         ops))))
-     '(2 3))
-    (printf "~a all-inlined: ~a\n" name (if all-inlined? "yes" "no"))
-    (printf "expansions\n")
-    (for-each (lambda (s)
-                (printf ";; ~a\n" s)
-                (pretty-print (expansion s 3)))
-              ops)
-    (exit 0)))
+(define (main args)
+  (let* ([name (if (memv (length args) '(1 2)) (car args) (usage))]
+         [ops (cond
+                [(null? (cdr args)) guarded]
+                [(string=? (cadr args) "guarded") guarded]
+                [(string=? (cadr args) "nowrap") nowrap]
+                [else (usage)])])
+    (set! env (environment '(vhc runtime primops-int)))
+    (let ([all-inlined? #t])
+      (for-each
+       (lambda (n)
+         (let ([missed (filter (lambda (s) (not (inlined? s n))) ops)])
+           (unless (null? missed) (set! all-inlined? #f))
+           (printf "~a l~a calls: ~a\n" name n
+                   (filter (lambda (s) (not (inlined? s n))) (library-exports-sorted)))
+           (printf "~a l~a guarded-calls: ~a\n" name n missed)
+           (printf "~a l~a via-top-level: ~a\n" name n
+                   (filter (lambda (s)
+                             (and (inlined? s n) (holds? "%vhc-rt:" (expansion s n))))
+                           ops))))
+       '(2 3))
+      (printf "~a all-inlined: ~a\n" name (if all-inlined? "yes" "no"))
+      (printf "expansions\n")
+      (for-each (lambda (s)
+                  (printf ";; ~a\n" s)
+                  (pretty-print (expansion s 3)))
+                ops)
+      (exit 0))))
+
+;; Any error is exit 2.
+(guard (c [else
+           (display "probe-inline.ss: " (current-error-port))
+           (display-condition c (current-error-port))
+           (newline (current-error-port))
+           (exit 2)])
+  (main (cdr (command-line))))

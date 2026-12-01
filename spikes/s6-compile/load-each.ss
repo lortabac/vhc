@@ -65,4 +65,4 @@
                     (+ bytes (sample-bytes s)))))))
     (exit 0)))
 
-(main (command-line-arguments))
+(run-main "load-each.ss" main)

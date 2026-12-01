@@ -19,7 +19,7 @@
 ;;; fx.
 ;;; Env:
 ;;;   S3_SPIKE  this spike's dir (for model.ss)
-;;;   M2_QUICK  1: sizes / 30
+;;;   M2_QUICK  1: quick sizes, max 256 (n/30)
 ;;;   M2_RUNS   counted rounds (default 5)
 ;;;   M2_WRONG  1: the first row expects a value off by one (a
 ;;;             negative test)
@@ -30,7 +30,7 @@
 (load (string-append (or (getenv "S3_SPIKE") ".") "/model.ss"))
 
 ;;; Sizes: steps per timed call, full mode (README, "Method"). Quick
-;;; mode divides by 30.
+;;; mode: n/30, at least 256.
 
 (define quick? (equal? (getenv "M2_QUICK") "1"))
 (define (size n) (if quick? (max 256 (quotient n 30)) n))
@@ -363,9 +363,10 @@
               ("n-op" . ,n-op) ("n-float-rows" . ,n-rows) ("n-float-cols" . ,n-cols)
               ("input-len" . ,input-len) ("tj-keys" . ,tj-keys))))
 
-(let ([args (cdr (command-line))])
-  (unless (= (length args) 4)
-    (fail 2 "usage: bench.ss GROUP VARIANT CFG MOD.so"))
-  (if (string=? (car args) "sizes")
-      (print-sizes)
-      (apply main args)))
+(run-main "bench.ss"
+  (lambda (args)
+    (unless (= (length args) 4)
+      (fail 2 "usage: bench.ss GROUP VARIANT CFG MOD.so"))
+    (if (string=? (car args) "sizes")
+        (print-sizes)
+        (apply main args))))

@@ -90,12 +90,13 @@ A script loads it in memory (nothing is written), then imports it:
 | export | what |
 |---|---|
 | `(fail code msg)` | msg on stderr, exit code |
+| `(run-main name main)` | calls `(main args)`, args the script's arguments; an error raised out of it is exit 2 (name and the error on stderr) |
 | `(env-count name default)` | env var as a fixnum > 0, exit 2 if bad; opaque to cp0 |
 | `(opaque-int what s)` | the exact integer in s (an argument), exit 2 if not |
 | `(chez-version)` | `"10.4.1"` |
 | `(print-h key value)`, `(print-row tag chez value lo hi unit runs note)` | output; `print-row` exits 2 if the process already printed the tag |
 | `fixed3`, `show-count`, `show-num` | number formats (`show-num`: exact integer as is, else 3 decimals) |
-| `(config-tag level cp0 trip [rt])` | the config part of a tag, e.g. `"l3.cp0off.trip64.rtl2"`: level 2/3, cp0 `"off"`/`"once"`/`"default"` (→ `def`), trip `"default"` (→ `def`) or MB as a string, rt 2/3 (optional). `#f` leaves a part out |
+| `(config-tag level cp0 trip [rt])` | the reference for the config part of a tag (no script calls it: see "Tags and exit codes"), e.g. `"l3.cp0off.trip64.rtl2"`: level 2/3, cp0 `"off"`/`"once"`/`"default"` (→ `def`), trip `"default"` (→ `def`) or MB as a string, rt 2/3 (optional). `#f` leaves a part out |
 | `(make-bench tag note expected copies)` | a timed loop: copies is a list of thunks (the same loop at different places, Note [Loop copies] in micro.ss), each gives the result, which must = expected; unit ns per iteration |
 | `(run-group benches n runs chez)` | micro.ss's method; rows per bench below. A loop that raises exits 1 (the kernel's fault, like a wrong result) |
 | `median`, `smallest`, `largest` | stats |
@@ -106,6 +107,8 @@ A script loads it in memory (nothing is written), then imports it:
 | `(top-proc sym)` | the top-level procedure sym, exit 2 if unbound |
 | `(file-bytes path)` | file size |
 | `(condition-text c)` | a condition as Chez prints it |
+| `(read-rows file)` | the rows of a row file (H rows, blank lines skipped) as records: `row-tag`, `row-chez`, `row-value`, `row-lo`, `row-hi`, `row-unit`, `row-runs`, `row-note` (`make-row` takes them in that order, `row?`); exit 2 on a bad line or a tag twice in the file |
+| `(prefix? s t)` | is s a prefix of t? |
 | `(merge-rows files)` | one row per tag over row files: median of values, smallest min, largest max, runs = row count; H rows skipped; exit 2 if a tag is twice in one file, or has two units or two Chez versions |
 
 ### `compile.ss`
@@ -159,7 +162,19 @@ Run with `m2_scheme` against a runtime root. One run per process.
 - Variant names are hyphenated words, never dotted (`tagtab-tree`).
 - Units: `ns` per iteration for every loop time row, `bytes` per
   iteration for its `-bytes` row.
-- Use `config-tag` (or run.sh's `cfg_tag`) for the config part.
+- Suffixes. The primary row (no suffix) is wall time (`compile.ss`
+  and `load-each.ss` add `-cpu`); `-gc` is GC real time; `-bytes` is bytes per iteration
+  of a loop, `-alloc` the total bytes of a step; `-retained` is the
+  heap after a full collect (`current-memory-bytes`) minus the same
+  before. Scripts that differ: `s6-compile/core-read.ss` (primary row
+  CPU, with `-wall`; `-gc` GC CPU), `s6-compile/passes.ss` (`-gc` GC
+  CPU; `-bytes` the pass's total), `s6-compile/load-each.ss`
+  (`-retained` from `bytes-allocated`). The row's note says which.
+- `config-tag` is the reference for the config part. The shell
+  scripts make it themselves: `m2-bench/run.sh` and
+  `s6-compile/run.sh` have a `cfg_tag` that gives the same parts in
+  the same order; S2 and S3 write `rtl2|rtl3` (S3: `rtguarded` and the
+  other roots too), and `s6_retag` puts the cp0 part before it.
 - Every script: exit 0 ok, 1 wrong result (or a kernel that raises
   inside a timed loop or a `--check`), 2 bad setup, an uncaught error
   outside the loops, or a timeout.

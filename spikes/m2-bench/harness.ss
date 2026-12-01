@@ -12,7 +12,7 @@
 (library (m2-bench harness)
   (export
     ;; Setup
-    fail env-count chez-version opaque-int
+    fail run-main env-count chez-version opaque-int
     ;; Output
     print-h print-row fixed3 show-count show-num config-tag
     ;; Samples
@@ -24,8 +24,9 @@
     make-bench run-group
     ;; Objects
     load-runtime! load-so! top-proc file-bytes condition-text
-    ;; Merging rows
-    merge-rows)
+    ;; Reading and merging rows
+    read-rows make-row row? row-tag row-chez row-value row-lo row-hi row-unit
+    row-runs row-note prefix? merge-rows)
   (import (chezscheme))
 
   ;;; Setup
@@ -35,6 +36,18 @@
     (display msg (current-error-port))
     (newline (current-error-port))
     (exit code))
+
+  ;; Calls (main args), args the script's arguments. An error raised
+  ;; out of it is exit 2, with name and the error on stderr. fail and
+  ;; check! exit by themselves.
+  (define (run-main name main)
+    (guard (c [else
+               (display name (current-error-port))
+               (display ": " (current-error-port))
+               (display (condition-text c) (current-error-port))
+               (newline (current-error-port))
+               (exit 2)])
+      (main (cdr (command-line)))))
 
   ;; The env var name as a fixnum > 0, or default if unset. Exit 2 if
   ;; bad. A value from the env is opaque to cp0.
@@ -336,7 +349,7 @@
         (call-with-port (open-file-input-port path) port-length)
         (fail 2 (string-append "m2-bench: no such file: " path))))
 
-  ;;; Merging rows of several processes
+  ;;; Reading and merging rows
 
   ;; One row read back: the numbers are exact (integers) or flonums.
   (define-record-type row

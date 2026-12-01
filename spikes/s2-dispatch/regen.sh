@@ -17,7 +17,13 @@
 # Steps: kernels/src/M.ss -> vcore (tools/vcore-build.ss) = kernels/
 # M.vcore; kernels/M.vcore -> dump (bin/vhc-backend --dump-scheme) =
 # baseline/M.ss; edit.ss of the dumps = variants/*.ss.
-# Exit 0 all match, 1 a difference (diff on stderr), 2 bad setup.
+# Known drift: since S06.T01d and T01e, today's S2Calls dump differs
+# from the committed one (README.md, "Expected drift"), and so do the
+# six S2Calls variants. A file of known_drift may differ only by its
+# known diff (the cksum of `diff COMMITTED NEW`): then it is a note,
+# not a failure.
+# Exit 0 all match (or differ only by the known drift), 1 another
+# difference (diff on stderr), 2 bad setup.
 set -u
 
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
@@ -44,11 +50,33 @@ libdirs="$libdirs:spikes/s2-dispatch/kernels/src"
 K=spikes/s2-dispatch/kernels
 
 st=0
+drift=
 
-# differ WHAT A B: diff -u A B on stderr, st=1 if they differ.
+# FILE CKSUM: the known drift (cksum's first field of `diff A B`, A
+# committed, B new).
+known_drift='baseline/S2Calls.ss 3392820681
+variants/S2Calls.cell-same.ss 1441901482
+variants/S2Calls.direct.ss 2278237338
+variants/S2Calls.eta.ss 1675670119
+variants/S2Calls.inlined.ss 3495361116
+variants/S2Calls.known.ss 3024484680
+variants/S2Calls.value.ss 1888286568'
+
+# differ WHAT A B: if A and B differ, and the diff is not WHAT's known
+# drift, diff -u A B on stderr and st=1.
 differ() {
   if ! cmp -s "$2" "$3"; then
-    echo "regen.sh: $1 differs:" >&2
+    d_sum=$(diff "$2" "$3" | cksum | cut -d' ' -f1)
+    d_want=$(echo "$known_drift" | sed -n "s|^$1 ||p")
+    if [ -n "$d_want" ] && [ "$d_sum" = "$d_want" ]; then
+      drift="$drift $1"
+      return
+    fi
+    if [ -n "$d_want" ]; then
+      echo "regen.sh: $1 differs, and not by its known drift:" >&2
+    else
+      echo "regen.sh: $1 differs:" >&2
+    fi
     diff -u "$2" "$3" | head -40 >&2
     st=1
   fi
@@ -78,8 +106,11 @@ for m in $(cat "$K/order"); do
   differ "baseline/$name.ss" spikes/s2-dispatch/baseline/$name.ss "$R/baseline/$name.ss"
 done
 
+# On today's S2Calls dump the value edit matches nothing (the known
+# drift: codegen already builds the pap), so it may be a no-op here.
+# direct still changes goAliasP* (plusOne), so it may not.
 timeout -k 10 120 "$SCHEME" -q --script spikes/s2-dispatch/variants/edit.ss \
-  "$R/baseline" "$R/variants" || m2_die "edit.ss failed"
+  --noop-ok S2Calls.value "$R/baseline" "$R/variants" || m2_die "edit.ss failed"
 for f in "$R"/variants/*.ss; do
   b=$(basename "$f")
   differ "variants/$b" "spikes/s2-dispatch/variants/$b" "$f"
@@ -124,6 +155,11 @@ done
 
 m2_guard_check
 if [ $st -eq 0 ]; then
-  echo "regen.sh: kernels, baselines and variants match" >&2
+  if [ -n "$drift" ]; then
+    echo "regen.sh: known drift (S06.T01d, T01e; README.md):$drift" >&2
+    echo "regen.sh: the rest matches" >&2
+  else
+    echo "regen.sh: kernels, baselines and variants match" >&2
+  fi
 fi
 exit $st

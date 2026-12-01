@@ -70,56 +70,56 @@ H	run1.n-float-rows	512
 H	run1.n-float-cols	1024
 H	run1.input-len	4096
 H	run1.tj-keys	4096
-s3.compile.S3Fast.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.base.rt-l2-so	10.4.1	112290	112290	112290	bytes	1	object file size
-s3.compile.S3Fast.fx.rt-l2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx.rt-l2-so	10.4.1	38299	38299	38299	bytes	1	object file size
-s3.compile.S3Fast.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.base.rt-guarded-so	10.4.1	83186	83186	83186	bytes	1	object file size
-s3.compile.S3Fast.base.rt-score-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.base.rt-score-so	10.4.1	112312	112312	112312	bytes	1	object file size
-s3.compile.S3Slow.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Slow.base.rt-l2-so	10.4.1	26615	26615	26615	bytes	1	object file size
-s3.compile.S3Slow.fx.rt-l2-retained	10.4.1	2138112	2138112	2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Slow.fx.rt-l2-so	10.4.1	11486	11486	11486	bytes	1	object file size
-s3.compile.S3Slow.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Slow.base.rt-guarded-so	10.4.1	23506	23506	23506	bytes	1	object file size
-s3.compile.S3Slow.base.rt-score-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Slow.base.rt-score-so	10.4.1	26629	26629	26629	bytes	1	object file size
-s3.compile.S3Op.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.base.rt-l2-so	10.4.1	103451	103451	103451	bytes	1	object file size
-s3.compile.S3Op.fx.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.fx.rt-l2-so	10.4.1	43136	43136	43136	bytes	1	object file size
-s3.compile.S3Op.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.base.rt-guarded-so	10.4.1	84090	84090	84090	bytes	1	object file size
-s3.compile.S3Op.base.rt-score-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.base.rt-score-so	10.4.1	104359	104359	104359	bytes	1	object file size
-s3.compile.S3Op.base.rt-tlv-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.base.rt-tlv-so	10.4.1	89832	89832	89832	bytes	1	object file size
-s3.compile.S3Fast.base.rt-nowrap-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.base.rt-nowrap-so	10.4.1	120734	120734	120734	bytes	1	object file size
-s3.compile.S3Op.base.rt-nowrap-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Op.base.rt-nowrap-so	10.4.1	106984	106984	106984	bytes	1	object file size
-s3.compile.S3Fast.fx-arith.rt-l2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx-arith.rt-l2-so	10.4.1	53818	53818	53818	bytes	1	object file size
-s3.compile.S3Fast.fx-cmp.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx-cmp.rt-l2-so	10.4.1	101995	101995	101995	bytes	1	object file size
-s3.compile.S3Fast.fx-div.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx-div.rt-l2-so	10.4.1	111372	111372	111372	bytes	1	object file size
-s3.compile.S3Fast.fx-load.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx-load.rt-l2-so	10.4.1	110857	110857	110857	bytes	1	object file size
-s3.compile.S3Fast.fx-logic.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.fx-logic.rt-l2-so	10.4.1	107333	107333	107333	bytes	1	object file size
-s3.compile.S3Fast.base.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Fast.base.rt-l3-so	10.4.1	111678	111678	111678	bytes	1	object file size
-s3.compile.S3Float.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Float.base.rt-l2-so	10.4.1	32629	32629	32629	bytes	1	object file size
-s3.compile.S3Float.noflsingle.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Float.noflsingle.rt-l2-so	10.4.1	32718	32718	32718	bytes	1	object file size
-s3.compile.S3Float.base.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Float.base.rt-l3-so	10.4.1	31717	31717	31717	bytes	1	object file size
-s3.compile.S3Float.noflsingle.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
-s3.compile.S3Float.noflsingle.rt-l3-so	10.4.1	31660	31660	31660	bytes	1	object file size
+s3.compile.S3Fast.base.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rtl2-so	10.4.1	112290	112290	112290	bytes	1	object file size
+s3.compile.S3Fast.fx.rtl2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx.rtl2-so	10.4.1	38299	38299	38299	bytes	1	object file size
+s3.compile.S3Fast.base.rtguarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rtguarded-so	10.4.1	83186	83186	83186	bytes	1	object file size
+s3.compile.S3Fast.base.rtscore-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rtscore-so	10.4.1	112312	112312	112312	bytes	1	object file size
+s3.compile.S3Slow.base.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rtl2-so	10.4.1	26615	26615	26615	bytes	1	object file size
+s3.compile.S3Slow.fx.rtl2-retained	10.4.1	2138112	2138112	2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.fx.rtl2-so	10.4.1	11486	11486	11486	bytes	1	object file size
+s3.compile.S3Slow.base.rtguarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rtguarded-so	10.4.1	23506	23506	23506	bytes	1	object file size
+s3.compile.S3Slow.base.rtscore-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rtscore-so	10.4.1	26629	26629	26629	bytes	1	object file size
+s3.compile.S3Op.base.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rtl2-so	10.4.1	103451	103451	103451	bytes	1	object file size
+s3.compile.S3Op.fx.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.fx.rtl2-so	10.4.1	43136	43136	43136	bytes	1	object file size
+s3.compile.S3Op.base.rtguarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rtguarded-so	10.4.1	84090	84090	84090	bytes	1	object file size
+s3.compile.S3Op.base.rtscore-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rtscore-so	10.4.1	104359	104359	104359	bytes	1	object file size
+s3.compile.S3Op.base.rttlv-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rttlv-so	10.4.1	89832	89832	89832	bytes	1	object file size
+s3.compile.S3Fast.base.rtnowrap-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rtnowrap-so	10.4.1	120734	120734	120734	bytes	1	object file size
+s3.compile.S3Op.base.rtnowrap-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rtnowrap-so	10.4.1	106984	106984	106984	bytes	1	object file size
+s3.compile.S3Fast.fx-arith.rtl2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-arith.rtl2-so	10.4.1	53818	53818	53818	bytes	1	object file size
+s3.compile.S3Fast.fx-cmp.rtl2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-cmp.rtl2-so	10.4.1	101995	101995	101995	bytes	1	object file size
+s3.compile.S3Fast.fx-div.rtl2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-div.rtl2-so	10.4.1	111372	111372	111372	bytes	1	object file size
+s3.compile.S3Fast.fx-load.rtl2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-load.rtl2-so	10.4.1	110857	110857	110857	bytes	1	object file size
+s3.compile.S3Fast.fx-logic.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-logic.rtl2-so	10.4.1	107333	107333	107333	bytes	1	object file size
+s3.compile.S3Fast.base.rtl3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rtl3-so	10.4.1	111678	111678	111678	bytes	1	object file size
+s3.compile.S3Float.base.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.base.rtl2-so	10.4.1	32629	32629	32629	bytes	1	object file size
+s3.compile.S3Float.noflsingle.rtl2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.noflsingle.rtl2-so	10.4.1	32718	32718	32718	bytes	1	object file size
+s3.compile.S3Float.base.rtl3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.base.rtl3-so	10.4.1	31717	31717	31717	bytes	1	object file size
+s3.compile.S3Float.noflsingle.rtl3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.noflsingle.rtl3-so	10.4.1	31660	31660	31660	bytes	1	object file size
 s3.fast.knights.seq.base	10.4.1	119.065	115.252	126.837	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s3.fast.knights.seq.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights.seq.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -180,9 +180,9 @@ s3.fast.tj-insert.rand.base-gc	10.4.1	0.514	0.477	0.539	ns	15	GC real time per i
 s3.fast.tj-insert.rand.base-gc-count	10.4.1	58	58	58	count	15	collections per run
 s3.fast.tj-insert.rand.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s3.fast.tj-insert.rand.base-ops	10.4.1	22.021	22.021	22.021	count	1	int ops per iteration (model)
-s3.run.fast.base.rt-l2-proc-wall	10.4.1	23.79	23.79	23.79	s	1	whole process
-s3.run.fast.base.rt-l2-proc-cpu	10.4.1	23.71	23.71	23.71	s	1	user + sys
-s3.run.fast.base.rt-l2-rss	10.4.1	48148	48148	48148	KiB	1	max RSS of the process
+s3.run.fast.base.rtl2-proc-wall	10.4.1	23.79	23.79	23.79	s	1	whole process
+s3.run.fast.base.rtl2-proc-cpu	10.4.1	23.71	23.71	23.71	s	1	user + sys
+s3.run.fast.base.rtl2-rss	10.4.1	48148	48148	48148	KiB	1	max RSS of the process
 s3.fast.knights.seq.fx	10.4.1	103.683	102.419	113.621	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s3.fast.knights.seq.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights.seq.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -219,9 +219,9 @@ s3.fast.tj-insert.rand.fx	10.4.1	54.646	52.902	58.818	ns	15	per insert: insertT 
 s3.fast.tj-insert.rand.fx-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
 s3.fast.tj-insert.rand.fx-gc	10.4.1	0.453	0.431	0.499	ns	15	GC real time per iteration, part of the time row
 s3.fast.tj-insert.rand.fx-gc-count	10.4.1	58	58	58	count	15	collections per run
-s3.run.fast.fx.rt-l2-proc-wall	10.4.1	14.92	14.92	14.92	s	1	whole process
-s3.run.fast.fx.rt-l2-proc-cpu	10.4.1	14.87	14.87	14.87	s	1	user + sys
-s3.run.fast.fx.rt-l2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s3.run.fast.fx.rtl2-proc-wall	10.4.1	14.92	14.92	14.92	s	1	whole process
+s3.run.fast.fx.rtl2-proc-cpu	10.4.1	14.87	14.87	14.87	s	1	user + sys
+s3.run.fast.fx.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
 s3.fast.knights.seq.guarded	10.4.1	115.688	110.076	123.415	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s3.fast.knights.seq.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights.seq.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -262,9 +262,9 @@ s3.fast.tj-insert.rand.guarded	10.4.1	69.100	64.582	94.584	ns	15	per insert: ins
 s3.fast.tj-insert.rand.guarded-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
 s3.fast.tj-insert.rand.guarded-gc	10.4.1	0.738	0.557	1.291	ns	15	GC real time per iteration, part of the time row
 s3.fast.tj-insert.rand.guarded-gc-count	10.4.1	58	58	58	count	15	collections per run
-s3.run.fast.guarded.rt-guarded-proc-wall	10.4.1	24.33	24.33	24.33	s	1	whole process
-s3.run.fast.guarded.rt-guarded-proc-cpu	10.4.1	24.23	24.23	24.23	s	1	user + sys
-s3.run.fast.guarded.rt-guarded-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s3.run.fast.guarded.rtguarded-proc-wall	10.4.1	24.33	24.33	24.33	s	1	whole process
+s3.run.fast.guarded.rtguarded-proc-cpu	10.4.1	24.23	24.23	24.23	s	1	user + sys
+s3.run.fast.guarded.rtguarded-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
 s3.fast.knights.seq.base-score	10.4.1	121.624	117.835	135.825	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s3.fast.knights.seq.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights.seq.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -305,9 +305,9 @@ s3.fast.tj-insert.rand.base-score	10.4.1	64.864	63.204	68.298	ns	15	per insert: 
 s3.fast.tj-insert.rand.base-score-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
 s3.fast.tj-insert.rand.base-score-gc	10.4.1	0.450	0.431	0.476	ns	15	GC real time per iteration, part of the time row
 s3.fast.tj-insert.rand.base-score-gc-count	10.4.1	58	58	58	count	15	collections per run
-s3.run.fast.base-score.rt-score-proc-wall	10.4.1	23.78	23.78	23.78	s	1	whole process
-s3.run.fast.base-score.rt-score-proc-cpu	10.4.1	23.70	23.70	23.70	s	1	user + sys
-s3.run.fast.base-score.rt-score-rss	10.4.1	47780	47780	47780	KiB	1	max RSS of the process
+s3.run.fast.base-score.rtscore-proc-wall	10.4.1	23.78	23.78	23.78	s	1	whole process
+s3.run.fast.base-score.rtscore-proc-cpu	10.4.1	23.70	23.70	23.70	s	1	user + sys
+s3.run.fast.base-score.rtscore-rss	10.4.1	47780	47780	47780	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.fx-arith	10.4.1	15.478	15.276	16.207	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.fx-arith-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.fx-arith-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -316,9 +316,9 @@ s3.fast.knights-arith.rand.fx-arith	10.4.1	21.062	20.774	21.687	ns	15	knights wi
 s3.fast.knights-arith.rand.fx-arith-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.fx-arith-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.fx-arith-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.fx-arith.rt-l2-proc-wall	10.4.1	0.76	0.76	0.76	s	1	whole process
-s3.run.fast.fx-arith.rt-l2-proc-cpu	10.4.1	0.75	0.75	0.75	s	1	user + sys
-s3.run.fast.fx-arith.rt-l2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s3.run.fast.fx-arith.rtl2-proc-wall	10.4.1	0.76	0.76	0.76	s	1	whole process
+s3.run.fast.fx-arith.rtl2-proc-cpu	10.4.1	0.75	0.75	0.75	s	1	user + sys
+s3.run.fast.fx-arith.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.fx-cmp	10.4.1	23.195	23.061	23.546	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.fx-cmp-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.fx-cmp-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -327,9 +327,9 @@ s3.fast.knights-arith.rand.fx-cmp	10.4.1	28.834	28.687	28.974	ns	15	knights with
 s3.fast.knights-arith.rand.fx-cmp-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.fx-cmp-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.fx-cmp-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.fx-cmp.rt-l2-proc-wall	10.4.1	1.04	1.04	1.04	s	1	whole process
-s3.run.fast.fx-cmp.rt-l2-proc-cpu	10.4.1	1.03	1.03	1.03	s	1	user + sys
-s3.run.fast.fx-cmp.rt-l2-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
+s3.run.fast.fx-cmp.rtl2-proc-wall	10.4.1	1.04	1.04	1.04	s	1	whole process
+s3.run.fast.fx-cmp.rtl2-proc-cpu	10.4.1	1.03	1.03	1.03	s	1	user + sys
+s3.run.fast.fx-cmp.rtl2-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.fx-div	10.4.1	24.041	23.870	40.273	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.fx-div-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.fx-div-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -338,9 +338,9 @@ s3.fast.knights-arith.rand.fx-div	10.4.1	28.502	28.380	28.863	ns	15	knights with
 s3.fast.knights-arith.rand.fx-div-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.fx-div-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.fx-div-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.fx-div.rt-l2-proc-wall	10.4.1	1.08	1.08	1.08	s	1	whole process
-s3.run.fast.fx-div.rt-l2-proc-cpu	10.4.1	1.06	1.06	1.06	s	1	user + sys
-s3.run.fast.fx-div.rt-l2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.run.fast.fx-div.rtl2-proc-wall	10.4.1	1.08	1.08	1.08	s	1	whole process
+s3.run.fast.fx-div.rtl2-proc-cpu	10.4.1	1.06	1.06	1.06	s	1	user + sys
+s3.run.fast.fx-div.rtl2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.fx-load	10.4.1	24.747	24.619	24.895	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.fx-load-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.fx-load-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -349,9 +349,9 @@ s3.fast.knights-arith.rand.fx-load	10.4.1	30.227	29.849	31.772	ns	15	knights wit
 s3.fast.knights-arith.rand.fx-load-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.fx-load-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.fx-load-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.fx-load.rt-l2-proc-wall	10.4.1	1.09	1.09	1.09	s	1	whole process
-s3.run.fast.fx-load.rt-l2-proc-cpu	10.4.1	1.08	1.08	1.08	s	1	user + sys
-s3.run.fast.fx-load.rt-l2-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
+s3.run.fast.fx-load.rtl2-proc-wall	10.4.1	1.09	1.09	1.09	s	1	whole process
+s3.run.fast.fx-load.rtl2-proc-cpu	10.4.1	1.08	1.08	1.08	s	1	user + sys
+s3.run.fast.fx-load.rtl2-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.fx-logic	10.4.1	25.828	25.357	26.646	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.fx-logic-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.fx-logic-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -360,9 +360,9 @@ s3.fast.knights-arith.rand.fx-logic	10.4.1	31.238	30.960	32.179	ns	15	knights wi
 s3.fast.knights-arith.rand.fx-logic-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.fx-logic-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.fx-logic-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.fx-logic.rt-l2-proc-wall	10.4.1	1.14	1.14	1.14	s	1	whole process
-s3.run.fast.fx-logic.rt-l2-proc-cpu	10.4.1	1.13	1.13	1.13	s	1	user + sys
-s3.run.fast.fx-logic.rt-l2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
+s3.run.fast.fx-logic.rtl2-proc-wall	10.4.1	1.14	1.14	1.14	s	1	whole process
+s3.run.fast.fx-logic.rtl2-proc-cpu	10.4.1	1.13	1.13	1.13	s	1	user + sys
+s3.run.fast.fx-logic.rtl2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
 s3.fast.knights-arith.seq.base-l3	10.4.1	24.798	24.565	25.677	ns	15	knights with no notElem: int ops only
 s3.fast.knights-arith.seq.base-l3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.seq.base-l3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -371,9 +371,9 @@ s3.fast.knights-arith.rand.base-l3	10.4.1	30.400	30.042	32.002	ns	15	knights wit
 s3.fast.knights-arith.rand.base-l3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights-arith.rand.base-l3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.fast.knights-arith.rand.base-l3-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.fast.base-l3.rt-l3-proc-wall	10.4.1	1.10	1.10	1.10	s	1	whole process
-s3.run.fast.base-l3.rt-l3-proc-cpu	10.4.1	1.09	1.09	1.09	s	1	user + sys
-s3.run.fast.base-l3.rt-l3-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process
+s3.run.fast.base-l3.rtl3-proc-wall	10.4.1	1.10	1.10	1.10	s	1	whole process
+s3.run.fast.base-l3.rtl3-proc-cpu	10.4.1	1.09	1.09	1.09	s	1	user + sys
+s3.run.fast.base-l3.rtl3-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process
 s3.fast.knights.seq.nowrap	10.4.1	115.410	112.315	119.060	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
 s3.fast.knights.seq.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.fast.knights.seq.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -414,9 +414,9 @@ s3.fast.tj-insert.rand.nowrap	10.4.1	59.778	58.881	62.771	ns	15	per insert: inse
 s3.fast.tj-insert.rand.nowrap-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
 s3.fast.tj-insert.rand.nowrap-gc	10.4.1	0.478	0.439	0.545	ns	15	GC real time per iteration, part of the time row
 s3.fast.tj-insert.rand.nowrap-gc-count	10.4.1	58	58	58	count	15	collections per run
-s3.run.fast.nowrap.rt-nowrap-proc-wall	10.4.1	23.44	23.44	23.44	s	1	whole process
-s3.run.fast.nowrap.rt-nowrap-proc-cpu	10.4.1	23.35	23.35	23.35	s	1	user + sys
-s3.run.fast.nowrap.rt-nowrap-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
+s3.run.fast.nowrap.rtnowrap-proc-wall	10.4.1	23.44	23.44	23.44	s	1	whole process
+s3.run.fast.nowrap.rtnowrap-proc-cpu	10.4.1	23.35	23.35	23.35	s	1	user + sys
+s3.run.fast.nowrap.rtnowrap-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
 s3.op.times.fix.base	10.4.1	2.818	2.780	2.957	ns	15	a in [1024, 2^20): fixnums
 s3.op.times.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.times.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -609,9 +609,9 @@ s3.op.load-w.big.base-gc	10.4.1	0.028	0.023	0.048	ns	15	GC real time per iterati
 s3.op.load-w.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
 s3.op.load-w.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s3.op.load-w.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
-s3.run.op.base.rt-l2-proc-wall	10.4.1	30.99	30.99	30.99	s	1	whole process
-s3.run.op.base.rt-l2-proc-cpu	10.4.1	30.88	30.88	30.88	s	1	user + sys
-s3.run.op.base.rt-l2-rss	10.4.1	47968	47968	47968	KiB	1	max RSS of the process
+s3.run.op.base.rtl2-proc-wall	10.4.1	30.99	30.99	30.99	s	1	whole process
+s3.run.op.base.rtl2-proc-cpu	10.4.1	30.88	30.88	30.88	s	1	user + sys
+s3.run.op.base.rtl2-rss	10.4.1	47968	47968	47968	KiB	1	max RSS of the process
 s3.op.times.fix.fx	10.4.1	1.092	1.087	1.162	ns	15	a in [1024, 2^20): fixnums
 s3.op.times.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.times.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -676,9 +676,9 @@ s3.op.load-w.fix.fx	10.4.1	0.937	0.920	1.048	ns	15	a in [1024, 2^20): fixnums
 s3.op.load-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.load-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.op.load-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.op.fx.rt-l2-proc-wall	10.4.1	1.02	1.02	1.02	s	1	whole process
-s3.run.op.fx.rt-l2-proc-cpu	10.4.1	1.01	1.01	1.01	s	1	user + sys
-s3.run.op.fx.rt-l2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.run.op.fx.rtl2-proc-wall	10.4.1	1.02	1.02	1.02	s	1	whole process
+s3.run.op.fx.rtl2-proc-cpu	10.4.1	1.01	1.01	1.01	s	1	user + sys
+s3.run.op.fx.rtl2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
 s3.op.times.fix.guarded	10.4.1	2.867	2.846	3.034	ns	15	a in [1024, 2^20): fixnums
 s3.op.times.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.times.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -791,9 +791,9 @@ s3.op.not-w.big.guarded	10.4.1	22.065	21.582	22.267	ns	15	a beyond the fixnum ra
 s3.op.not-w.big.guarded-bytes	10.4.1	30.159	30.159	30.159	bytes	15	bytes allocated per iteration
 s3.op.not-w.big.guarded-gc	10.4.1	0.031	0.024	0.045	ns	15	GC real time per iteration, part of the time row
 s3.op.not-w.big.guarded-gc-count	10.4.1	10	10	10	count	15	collections per run
-s3.run.op.guarded.rt-guarded-proc-wall	10.4.1	28.11	28.11	28.11	s	1	whole process
-s3.run.op.guarded.rt-guarded-proc-cpu	10.4.1	28.02	28.02	28.02	s	1	user + sys
-s3.run.op.guarded.rt-guarded-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
+s3.run.op.guarded.rtguarded-proc-wall	10.4.1	28.11	28.11	28.11	s	1	whole process
+s3.run.op.guarded.rtguarded-proc-cpu	10.4.1	28.02	28.02	28.02	s	1	user + sys
+s3.run.op.guarded.rtguarded-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
 s3.op.times.fix.guarded-tlv	10.4.1	2.989	2.971	3.015	ns	15	a in [1024, 2^20): fixnums
 s3.op.times.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.times.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -906,9 +906,9 @@ s3.op.not-w.big.guarded-tlv	10.4.1	23.030	22.728	23.628	ns	15	a beyond the fixnu
 s3.op.not-w.big.guarded-tlv-bytes	10.4.1	30.159	30.159	30.159	bytes	15	bytes allocated per iteration
 s3.op.not-w.big.guarded-tlv-gc	10.4.1	0.128	0.117	0.134	ns	15	GC real time per iteration, part of the time row
 s3.op.not-w.big.guarded-tlv-gc-count	10.4.1	10	10	10	count	15	collections per run
-s3.run.op.guarded-tlv.rt-tlv-proc-wall	10.4.1	34.31	34.31	34.31	s	1	whole process
-s3.run.op.guarded-tlv.rt-tlv-proc-cpu	10.4.1	34.17	34.17	34.17	s	1	user + sys
-s3.run.op.guarded-tlv.rt-tlv-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.run.op.guarded-tlv.rttlv-proc-wall	10.4.1	34.31	34.31	34.31	s	1	whole process
+s3.run.op.guarded-tlv.rttlv-proc-cpu	10.4.1	34.17	34.17	34.17	s	1	user + sys
+s3.run.op.guarded-tlv.rttlv-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
 s3.op.plus.fix.nowrap	10.4.1	2.507	2.501	2.618	ns	15	a in [1024, 2^20): fixnums
 s3.op.plus.fix.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.op.plus.fix.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -925,9 +925,9 @@ s3.op.minus.big.nowrap	10.4.1	54.650	54.096	55.809	ns	15	a beyond the fixnum ran
 s3.op.minus.big.nowrap-bytes	10.4.1	80.007	80.007	80.029	bytes	15	bytes allocated per iteration
 s3.op.minus.big.nowrap-gc	10.4.1	0.123	0.091	0.164	ns	15	GC real time per iteration, part of the time row
 s3.op.minus.big.nowrap-gc-count	10.4.1	28	28	28	count	15	collections per run
-s3.run.op.nowrap.rt-nowrap-proc-wall	10.4.1	6.24	6.24	6.24	s	1	whole process
-s3.run.op.nowrap.rt-nowrap-proc-cpu	10.4.1	6.22	6.22	6.22	s	1	user + sys
-s3.run.op.nowrap.rt-nowrap-rss	10.4.1	48036	48036	48036	KiB	1	max RSS of the process
+s3.run.op.nowrap.rtnowrap-proc-wall	10.4.1	6.24	6.24	6.24	s	1	whole process
+s3.run.op.nowrap.rtnowrap-proc-cpu	10.4.1	6.22	6.22	6.22	s	1	user + sys
+s3.run.op.nowrap.rtnowrap-rss	10.4.1	48036	48036	48036	KiB	1	max RSS of the process
 s3.float.mandel-f.flsingle.rtl2	10.4.1	7.679	7.585	7.835	ns	15	Mandelbrot in Float#, per z step
 s3.float.mandel-f.flsingle.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
 s3.float.mandel-f.flsingle.rtl2-gc	10.4.1	0.042	0.039	0.066	ns	15	GC real time per iteration, part of the time row
@@ -936,16 +936,16 @@ s3.float.mandel-d.base.rtl2	10.4.1	4.166	4.010	4.406	ns	15	the same in Double#
 s3.float.mandel-d.base.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
 s3.float.mandel-d.base.rtl2-gc	10.4.1	0.043	0.034	0.051	ns	15	GC real time per iteration, part of the time row
 s3.float.mandel-d.base.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
-s3.run.float.base.rt-l2-proc-wall	10.4.1	1.54	1.54	1.54	s	1	whole process
-s3.run.float.base.rt-l2-proc-cpu	10.4.1	1.53	1.53	1.53	s	1	user + sys
-s3.run.float.base.rt-l2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
+s3.run.float.base.rtl2-proc-wall	10.4.1	1.54	1.54	1.54	s	1	whole process
+s3.run.float.base.rtl2-proc-cpu	10.4.1	1.53	1.53	1.53	s	1	user + sys
+s3.run.float.base.rtl2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
 s3.float.mandel-f.noflsingle.rtl2	10.4.1	4.069	4.040	4.093	ns	15	mandel-f with the Float# ops as Double# ones: no flsingle
 s3.float.mandel-f.noflsingle.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
 s3.float.mandel-f.noflsingle.rtl2-gc	10.4.1	0.039	0.036	0.042	ns	15	GC real time per iteration, part of the time row
 s3.float.mandel-f.noflsingle.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
-s3.run.float.noflsingle.rt-l2-proc-wall	10.4.1	0.63	0.63	0.63	s	1	whole process
-s3.run.float.noflsingle.rt-l2-proc-cpu	10.4.1	0.62	0.62	0.62	s	1	user + sys
-s3.run.float.noflsingle.rt-l2-rss	10.4.1	47920	47920	47920	KiB	1	max RSS of the process
+s3.run.float.noflsingle.rtl2-proc-wall	10.4.1	0.63	0.63	0.63	s	1	whole process
+s3.run.float.noflsingle.rtl2-proc-cpu	10.4.1	0.62	0.62	0.62	s	1	user + sys
+s3.run.float.noflsingle.rtl2-rss	10.4.1	47920	47920	47920	KiB	1	max RSS of the process
 s3.float.mandel-f.flsingle.rtl3	10.4.1	7.372	7.343	7.738	ns	15	Mandelbrot in Float#, per z step
 s3.float.mandel-f.flsingle.rtl3-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
 s3.float.mandel-f.flsingle.rtl3-gc	10.4.1	0.037	0.036	0.058	ns	15	GC real time per iteration, part of the time row
@@ -954,16 +954,16 @@ s3.float.mandel-d.base.rtl3	10.4.1	3.779	3.750	3.828	ns	15	the same in Double#
 s3.float.mandel-d.base.rtl3-bytes	10.4.1	34.574	34.574	34.574	bytes	15	bytes allocated per iteration
 s3.float.mandel-d.base.rtl3-gc	10.4.1	0.035	0.034	0.038	ns	15	GC real time per iteration, part of the time row
 s3.float.mandel-d.base.rtl3-gc-count	10.4.1	26	26	26	count	15	collections per run
-s3.run.float.base.rt-l3-proc-wall	10.4.1	1.47	1.47	1.47	s	1	whole process
-s3.run.float.base.rt-l3-proc-cpu	10.4.1	1.45	1.45	1.45	s	1	user + sys
-s3.run.float.base.rt-l3-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s3.run.float.base.rtl3-proc-wall	10.4.1	1.47	1.47	1.47	s	1	whole process
+s3.run.float.base.rtl3-proc-cpu	10.4.1	1.45	1.45	1.45	s	1	user + sys
+s3.run.float.base.rtl3-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
 s3.float.mandel-f.noflsingle.rtl3	10.4.1	3.761	3.728	4.091	ns	15	mandel-f with the Float# ops as Double# ones: no flsingle
 s3.float.mandel-f.noflsingle.rtl3-bytes	10.4.1	34.574	34.574	34.574	bytes	15	bytes allocated per iteration
 s3.float.mandel-f.noflsingle.rtl3-gc	10.4.1	0.036	0.032	0.056	ns	15	GC real time per iteration, part of the time row
 s3.float.mandel-f.noflsingle.rtl3-gc-count	10.4.1	26	26	26	count	15	collections per run
-s3.run.float.noflsingle.rt-l3-proc-wall	10.4.1	0.59	0.59	0.59	s	1	whole process
-s3.run.float.noflsingle.rt-l3-proc-cpu	10.4.1	0.58	0.58	0.58	s	1	user + sys
-s3.run.float.noflsingle.rt-l3-rss	10.4.1	48372	48372	48372	KiB	1	max RSS of the process
+s3.run.float.noflsingle.rtl3-proc-wall	10.4.1	0.59	0.59	0.59	s	1	whole process
+s3.run.float.noflsingle.rtl3-proc-cpu	10.4.1	0.58	0.58	0.58	s	1	user + sys
+s3.run.float.noflsingle.rtl3-rss	10.4.1	48372	48372	48372	KiB	1	max RSS of the process
 s3.float.probe-mandel.flsingle	10.4.1	7.396	7.338	7.634	ns	7	S3Float's step chain, unboxed, flsingle
 s3.float.probe-mandel.flsingle-bytes	10.4.1	5.144	5.144	5.144	bytes	7	bytes allocated per step
 s3.float.probe-mandel.double	10.4.1	2.500	2.475	2.543	ns	7	the same in Double#
@@ -1014,9 +1014,9 @@ s3.slow.swar.low.base-gc	10.4.1	0.229	0.161	0.335	ns	15	GC real time per iterati
 s3.slow.swar.low.base-gc-count	10.4.1	3	3	3	count	15	collections per run
 s3.slow.swar.low.base-slowshare	10.4.1	0.459	0.459	0.459	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
 s3.slow.swar.low.base-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
-s3.run.slow.base.rt-l2-proc-wall	10.4.1	3.56	3.56	3.56	s	1	whole process
-s3.run.slow.base.rt-l2-proc-cpu	10.4.1	3.54	3.54	3.54	s	1	user + sys
-s3.run.slow.base.rt-l2-rss	10.4.1	48344	48344	48344	KiB	1	max RSS of the process
+s3.run.slow.base.rtl2-proc-wall	10.4.1	3.56	3.56	3.56	s	1	whole process
+s3.run.slow.base.rtl2-proc-cpu	10.4.1	3.54	3.54	3.54	s	1	user + sys
+s3.run.slow.base.rtl2-rss	10.4.1	48344	48344	48344	KiB	1	max RSS of the process
 s3.slow.mix64.ctr.fx	10.4.1	1.331	1.308	1.346	ns	15	acc + rnd s i (VGen.hs): independent steps
 s3.slow.mix64.ctr.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.slow.mix64.ctr.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -1045,9 +1045,9 @@ s3.slow.swar.low.fx	10.4.1	1.509	1.501	1.524	ns	15	measure_off_naive per word, b
 s3.slow.swar.low.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s3.slow.swar.low.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
 s3.slow.swar.low.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
-s3.run.slow.fx.rt-l2-proc-wall	10.4.1	5.39	5.39	5.39	s	1	whole process
-s3.run.slow.fx.rt-l2-proc-cpu	10.4.1	5.36	5.36	5.36	s	1	user + sys
-s3.run.slow.fx.rt-l2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s3.run.slow.fx.rtl2-proc-wall	10.4.1	5.39	5.39	5.39	s	1	whole process
+s3.run.slow.fx.rtl2-proc-cpu	10.4.1	5.36	5.36	5.36	s	1	user + sys
+s3.run.slow.fx.rtl2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
 s3.slow.mix64.ctr.guarded	10.4.1	173.943	171.256	175.481	ns	15	acc + rnd s i (VGen.hs): independent steps
 s3.slow.mix64.ctr.guarded-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
 s3.slow.mix64.ctr.guarded-gc	10.4.1	0.454	0.338	0.679	ns	15	GC real time per iteration, part of the time row
@@ -1076,9 +1076,9 @@ s3.slow.swar.low.guarded	10.4.1	77.389	73.953	154.981	ns	15	measure_off_naive pe
 s3.slow.swar.low.guarded-bytes	10.4.1	96.400	96.400	96.400	bytes	15	bytes allocated per iteration
 s3.slow.swar.low.guarded-gc	10.4.1	0.197	0.132	0.545	ns	15	GC real time per iteration, part of the time row
 s3.slow.swar.low.guarded-gc-count	10.4.1	3	3	3	count	15	collections per run
-s3.run.slow.guarded.rt-guarded-proc-wall	10.4.1	3.62	3.62	3.62	s	1	whole process
-s3.run.slow.guarded.rt-guarded-proc-cpu	10.4.1	3.60	3.60	3.60	s	1	user + sys
-s3.run.slow.guarded.rt-guarded-rss	10.4.1	47916	47916	47916	KiB	1	max RSS of the process
+s3.run.slow.guarded.rtguarded-proc-wall	10.4.1	3.62	3.62	3.62	s	1	whole process
+s3.run.slow.guarded.rtguarded-proc-cpu	10.4.1	3.60	3.60	3.60	s	1	user + sys
+s3.run.slow.guarded.rtguarded-rss	10.4.1	47916	47916	47916	KiB	1	max RSS of the process
 s3.slow.mix64.ctr.base-score	10.4.1	167.824	163.724	169.202	ns	15	acc + rnd s i (VGen.hs): independent steps
 s3.slow.mix64.ctr.base-score-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
 s3.slow.mix64.ctr.base-score-gc	10.4.1	0.383	0.322	0.412	ns	15	GC real time per iteration, part of the time row
@@ -1107,6 +1107,6 @@ s3.slow.swar.low.base-score	10.4.1	77.605	75.862	82.718	ns	15	measure_off_naive 
 s3.slow.swar.low.base-score-bytes	10.4.1	96.400	96.400	96.400	bytes	15	bytes allocated per iteration
 s3.slow.swar.low.base-score-gc	10.4.1	0.145	0.126	0.188	ns	15	GC real time per iteration, part of the time row
 s3.slow.swar.low.base-score-gc-count	10.4.1	3	3	3	count	15	collections per run
-s3.run.slow.base-score.rt-score-proc-wall	10.4.1	3.50	3.50	3.50	s	1	whole process
-s3.run.slow.base-score.rt-score-proc-cpu	10.4.1	3.48	3.48	3.48	s	1	user + sys
-s3.run.slow.base-score.rt-score-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process
+s3.run.slow.base-score.rtscore-proc-wall	10.4.1	3.50	3.50	3.50	s	1	whole process
+s3.run.slow.base-score.rtscore-proc-cpu	10.4.1	3.48	3.48	3.48	s	1	user + sys
+s3.run.slow.base-score.rtscore-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process

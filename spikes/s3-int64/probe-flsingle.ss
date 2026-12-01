@@ -1,6 +1,6 @@
 ;;; What flsingle costs in plain Chez code, with no VHC in the way:
 ;;; the range around the VHC Mandelbrot rows (spike S3, S06.T02). From
-;;; the T02 review's probe. Run at level 3 with no runtime:
+;;; a review probe. Run at level 3 with no runtime:
 ;;;   scheme -q --optimize-level 3 --script probe-flsingle.ss
 ;;; Rows (median, min, max of 7 timed calls after one warm-up):
 ;;;   s3.float.probe-mandel.{flsingle,double}  ns per z step: the same
@@ -117,16 +117,20 @@
                (fixed3 (smallest bytes)) (fixed3 (largest bytes)) "bytes" 7
                "bytes allocated per step")))
 
-(let ([chez (chez-version)]
-      [steps-single (mandel #t iter-single)]
-      [steps-double (mandel #f iter-double)])
-  (check! "probe-mandel.flsingle" steps-single (mandel-model #t cols rows))
-  (check! "probe-mandel.double" steps-double (mandel-model #f cols rows))
-  (time-rows! "s3.float.probe-mandel.flsingle" "S3Float's step chain, unboxed, flsingle"
-              (lambda () (mandel #t iter-single)) steps-single chez)
-  (time-rows! "s3.float.probe-mandel.double" "the same in Double#"
-              (lambda () (mandel #f iter-double)) steps-double chez)
-  (time-rows! "s3.float.probe-map.flsingle" "out = a * b + c on flvectors, flsingle"
-              map-single (* reps n) chez)
-  (time-rows! "s3.float.probe-map.double" "the same in Double#"
-              map-double (* reps n) chez))
+(define (main args)
+  (let ([chez (chez-version)]
+        [steps-single (mandel #t iter-single)]
+        [steps-double (mandel #f iter-double)])
+    (check! "probe-mandel.flsingle" steps-single (mandel-model #t cols rows))
+    (check! "probe-mandel.double" steps-double (mandel-model #f cols rows))
+    (time-rows! "s3.float.probe-mandel.flsingle"
+                "S3Float's step chain, unboxed, flsingle"
+                (lambda () (mandel #t iter-single)) steps-single chez)
+    (time-rows! "s3.float.probe-mandel.double" "the same in Double#"
+                (lambda () (mandel #f iter-double)) steps-double chez)
+    (time-rows! "s3.float.probe-map.flsingle" "out = a * b + c on flvectors, flsingle"
+                map-single (* reps n) chez)
+    (time-rows! "s3.float.probe-map.double" "the same in Double#"
+                map-double (* reps n) chez)))
+
+(run-main "probe-flsingle.ss" main)

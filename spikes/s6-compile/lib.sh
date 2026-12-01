@@ -210,7 +210,9 @@ s6_timing_rows() {
 # s6_retag OLDPREFIX NEWPREFIX CFG: on stdin, rows; rewrites each tag
 # OLDPREFIX.X[-SUFFIX] to NEWPREFIX.X.CFG[-SUFFIX], for the metric
 # suffixes of m2-bench and the kernels. Other rows are dropped. Variant
-# names have hyphens, so the suffix list is explicit.
+# names have hyphens, so the suffix list is explicit. CFG is a cp0
+# part: if X ends in an rt part (.rtl2), CFG goes before it, as in
+# config-tag (X.cp0off.rtl2).
 s6_retag() {
   awk -v old="$1." -v new="$2." -v cfg="$3" '
     BEGIN { FS = OFS = "\t" }
@@ -223,7 +225,12 @@ s6_retag() {
         sfx = substr(t, RSTART)
         t = substr(t, 1, RSTART - 1)
       }
-      $1 = new t "." cfg sfx
+      rt = ""
+      if (match(t, /\.rt[a-z0-9]+$/)) {
+        rt = substr(t, RSTART)
+        t = substr(t, 1, RSTART - 1)
+      }
+      $1 = new t "." cfg rt sfx
       print
     }
   '

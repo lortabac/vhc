@@ -9,7 +9,8 @@
 #            rt-variant.sh), so/ROOT/ (the
 #            compiled kernels), opt/ (expand/optimize of the kernels
 #            against their roots), out/ (per-process rows, probes)
-#   --quick  sizes / 30, 2 rounds. About a minute.
+#   --quick  sizes max 256 (n/30), 2 rounds. About 15 s, from an empty
+#            SCRATCH too (every run builds the variant roots again).
 # Env: BENCH_CPU pins every timed process to that CPU (off by default).
 #      S3_GROUPS  the groups to time, from "fast slow op float" (the
 #                 default: all). The roots, probes, compiles and opt
@@ -69,6 +70,12 @@ want() {
   esac
 }
 
+# rt_tag ROOT: the root as a tag part, with no "-" (the metric
+# separator): rt-l2 -> rtl2, rt-guarded -> rtguarded.
+rt_tag() {
+  echo "$1" | tr -d -
+}
+
 # Runs m2_scheme with the args; on a failure exits with its code.
 must() {
   m2_scheme "$@"
@@ -86,7 +93,8 @@ printf 'H\tgroups\t%s\n' "$S3_GROUPS"
 # rows name their root by the variant (base, fx, fx-CLASS: rt-l2;
 # base-l3: rt-l3; guarded: rt-guarded; base-score: rt-score;
 # guarded-tlv: rt-tlv; nowrap: rt-nowrap); the float rows by
-# rtl2/rtl3.
+# rtl2/rtl3. Compile and process tags end in the root's tag part
+# (rt_tag).
 printf 'H\tconfig\tl3.cp0def.tripdef\n'
 
 # Runtime roots. rt-l2 and rt-l3 as m2-bench makes them.
@@ -106,7 +114,8 @@ probe() {
 
 # H rows of a probe: the ops that stay calls, at level 3.
 probe_rows() {
-  sed -n "s/^$1 l3 \\(calls\\|guarded-calls\\): /\\1 /p" "$O/probe.$1" |
+  sed -n -e "s/^$1 l3 \\(calls\\): /\\1 /p" \
+    -e "s/^$1 l3 \\(guarded-calls\\): /\\1 /p" "$O/probe.$1" |
     while read -r what list; do
       printf 'H\tinline.%s.%s\t%s\n' "$1" "$what" "$list"
     done
@@ -160,8 +169,7 @@ for sc in 20 30 40 60; do
   fi
 done
 [ -n "$nowrap_score" ] || m2_die "no score up to 60 inlines the nowrap ops"
-printf 'H	nowrap-score	%s
-' "$nowrap_score"
+printf 'H\tnowrap-score\t%s\n' "$nowrap_score"
 
 # Edge test of each int root's inlined + and - (the timed rows never
 # leave the fixnum range there): exit 1 on a wrong result.
@@ -175,12 +183,12 @@ V=$HERE/variants
 
 # compile ROOT NAME FORMS: compiles FORMS into $S/so/ROOT/NAME.so
 # against the root $S/ROOT, at level 3, cp0 default. Prints its -so
-# and -retained rows (tag s3.compile.NAME.ROOT).
+# and -retained rows (tag s3.compile.NAME.RT, RT from rt_tag).
 compile() {
   mkdir -p "$S/so/$1" || m2_die "cannot make $S/so/$1"
   must 3 "$S/$1" 600 "$O/compile.$1.$2.tsv" "$O/compile.$1.$2.time" \
     "$M2_BENCH/compile.ss" compile --level 3 --cp0 default --trip default \
-    --tag "s3.compile.$2.$1" --so "$S/so/$1/$2.so" "$3"
+    --tag "s3.compile.$2.$(rt_tag "$1")" --so "$S/so/$1/$2.so" "$3"
   grep -E -e '-(so|retained)	' "$O/compile.$1.$2.tsv"
 }
 
@@ -245,9 +253,9 @@ printf 'H\topt-check\tok\n'
 
 # bench GROUP VARIANT ROOT CFG FILE: times the loops of FILE (a .so in
 # $S/so/ROOT) in a fresh process, prints its rows and its process
-# rows (s3.run.GROUP.VARIANT.ROOT-proc-*).
+# rows (s3.run.GROUP.VARIANT.RT-proc-*, RT from rt_tag).
 bench() {
-  b_tag=s3.run.$1.$2.$3
+  b_tag=s3.run.$1.$2.$(rt_tag "$3")
   must 3 "$S/$3" 1200 "$O/$b_tag.tsv" "$O/$b_tag.time" \
     "$HERE/bench.ss" "$1" "$2" "$4" "$S/so/$3/$5.so"
   cat "$O/$b_tag.tsv"
@@ -282,7 +290,7 @@ for g in fast slow op; do
 done
 if want float; then
   for r in rt-l2 rt-l3; do
-    cfg=rtl${r#rt-l}
+    cfg=$(rt_tag "$r")
     bench float base $r "$cfg" S3Float.base
     bench float noflsingle $r "$cfg" S3Float.noflsingle
   done

@@ -8,8 +8,10 @@ S3, D222. Not part of `make ci`.
     timeout 900 sh spikes/s3-int64/run.sh [--quick] SCHEME SCRATCH
     timeout 900 sh spikes/s3-int64/regen.sh SCHEME SCRATCH
 
-SCRATCH must be absolute and outside the repo. `--quick` takes about
-15 s, the full run about 4 min 30 s on the sandbox (an estimate: the
+SCRATCH must be absolute and outside the repo. `--quick` (sizes max
+256 (n/30), 2 rounds) takes about 15 s, measured from an empty
+SCRATCH (14 s: every run builds the 4 variant roots again), the full
+run about 4 min 30 s on the sandbox (an estimate: the
 fast, op and float groups took 3 min 48 s, slow about 40 s; each group alone
 is shorter). `S3_GROUPS` picks the groups to time (`fast slow op
 float`); roots, probes, compiles and the cp0 check run every time.
@@ -45,9 +47,11 @@ Tags follow S2 (`s3.GROUP.KERNEL.INPUT.VARIANT`, metrics as
 `-suffix`). Time rows are ns per iteration; every one has `-bytes`
 (bytes allocated per iteration), `-gc` and `-gc-count`. `base` rows
 also have `-slowshare` (ratio) and `-ops` (int ops per iteration),
-from the model. Each process has `s3.run.GROUP.VARIANT.ROOT-proc-wall`,
-`-proc-cpu` and `-rss`; each compile `s3.compile.MOD.VAR.ROOT-so` and
-`-retained`.
+from the model. Each process has `s3.run.GROUP.VARIANT.RT-proc-wall`,
+`-proc-cpu` and `-rss`; each compile `s3.compile.MOD.VAR.RT-so` and
+`-retained`. RT is the root's name with no `-` (the metric
+separator): `rtl2`, `rtl3`, `rtguarded`, `rtscore`, `rttlv`,
+`rtnowrap`.
 
 | rows | spec | what |
 |---|---|---|

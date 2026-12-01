@@ -21,12 +21,20 @@
 ;;;
 ;;; The fx Word# loads read two 32-bit halves, high one at +4: that is
 ;;; little endian (x86-64, the only target here).
-;;; Exit 0 ok, 2 bad usage, or a prim: call left in an fx file (a
-;;; primop this table does not know: add it).
+;;; Exit 0 ok, 2 bad usage, a prim: call left in an fx file (a
+;;; primop this table does not know: add it), or an edit that changes
+;;; nothing (codegen changed: fix the edit).
 
 (define (die msg)
   (display (string-append "edit.ss: " msg "\n") (current-error-port))
   (exit 2))
+
+;; new, the forms of variant name made from the forms old. Dies if
+;; they are equal.
+(define (edited name new old)
+  (when (equal? new old)
+    (die (string-append name ": the edit changes nothing (codegen changed: fix it)")))
+  new)
 
 (define (read-forms path)
   (unless (file-exists? path) (die (string-append "no such file: " path)))
@@ -174,8 +182,9 @@
 ;;; Main
 
 (define (fx-variant in out m)
-  (let ([forms (map (lambda (f) (rewrite to-fx f))
-                    (read-forms (string-append in "/" m ".ss")))])
+  (let* ([old (read-forms (string-append in "/" m ".ss"))]
+         [forms (edited (string-append m ".fx") (map (lambda (f) (rewrite to-fx f)) old)
+                        old)])
     (when (holds-prim? forms) (die (string-append m ": a prim: call is left")))
     (write-forms (string-append out "/" m ".fx.ss")
                  (list (string-append "Variant fx of baseline/" m
@@ -186,14 +195,16 @@
                  forms)))
 
 (define (class-variant in out c)
-  (write-forms (string-append out "/S3Fast.fx-" (car c) ".ss")
-               (list (string-append "Variant fx-" (car c)
-                                    " of baseline/S3Fast.ss (made by edit.ss).")
-                     (string-append "Only the " (car c)
-                                    " primops of edit.ss's classes get")
-                     "their #3% fx form. Rows: s3.fast.knights-arith.*.fx-CLASS.")
-               (map (lambda (f) (rewrite (to-fx-only (cdr c)) f))
-                    (read-forms (string-append in "/S3Fast.ss")))))
+  (let ([old (read-forms (string-append in "/S3Fast.ss"))])
+    (write-forms (string-append out "/S3Fast.fx-" (car c) ".ss")
+                 (list (string-append "Variant fx-" (car c)
+                                      " of baseline/S3Fast.ss (made by edit.ss).")
+                       (string-append "Only the " (car c)
+                                      " primops of edit.ss's classes get")
+                       "their #3% fx form. Rows: s3.fast.knights-arith.*.fx-CLASS.")
+                 (edited (string-append "S3Fast.fx-" (car c))
+                         (map (lambda (f) (rewrite (to-fx-only (cdr c)) f)) old)
+                         old))))
 
 (define (main in out)
   (for-each (lambda (p)
@@ -202,13 +213,14 @@
             fx-forms)
   (for-each (lambda (m) (fx-variant in out m)) '("S3Fast" "S3Slow" "S3Op"))
   (for-each (lambda (c) (class-variant in out c)) classes)
-  (write-forms (string-append out "/S3Float.noflsingle.ss")
-               '("Variant noflsingle of baseline/S3Float.ss (made by edit.ss)."
-                 "plusFloat#, minusFloat#, timesFloat#, gtFloat#, int2Float# call"
-                 "their Double# procedures: no flsingle after each op. Only the"
-                 "mandelF loops call them. Rows: s3.float.mandel-f.noflsingle.*.")
-               (map (lambda (f) (rewrite to-double f))
-                    (read-forms (string-append in "/S3Float.ss")))))
+  (let ([old (read-forms (string-append in "/S3Float.ss"))])
+    (write-forms (string-append out "/S3Float.noflsingle.ss")
+                 '("Variant noflsingle of baseline/S3Float.ss (made by edit.ss)."
+                   "plusFloat#, minusFloat#, timesFloat#, gtFloat#, int2Float# call"
+                   "their Double# procedures: no flsingle after each op. Only the"
+                   "mandelF loops call them. Rows: s3.float.mandel-f.noflsingle.*.")
+                 (edited "S3Float.noflsingle" (map (lambda (f) (rewrite to-double f)) old)
+                         old))))
 
 (let ([args (cdr (command-line))])
   (unless (= (length args) 2) (die "usage: edit.ss BASELINE-DIR OUT-DIR"))

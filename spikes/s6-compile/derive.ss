@@ -17,7 +17,8 @@
 ;;;   s6.kern.S.geomean-slowdown.CP0 (S s2 or s3, CP0 cp0off or
 ;;;     cp0once): geomean, over the kernel's time rows, of (row at CP0)
 ;;;     / (same row at cp0def). s6.kern.S.bytes-total.CP0: the sum of
-;;;     their -bytes rows (bytes per iteration).
+;;;     their -bytes rows (bytes per iteration). The cp0 part of a
+;;;     kernel tag is last, or just before its rt part (.cp0off.rtl2).
 ;;;   s6.scale.M.suffix-ratio.l3.cp0def.trip8 and -alloc (M Classes,
 ;;;     or Types in --quick): the suffix after 4000 defines compiled
 ;;;     alone, over (all - prefix-4000). 1 if the cost adds up per
@@ -28,7 +29,9 @@
 ;;;     Code generation per module (PM rows, no .dyn), s; and
 ;;;     s6.orient.step0.codegen-prime.total: PP Code generation minus
 ;;;     the PM .dyn rows (spec §2.2's Code generation').
-;;; A row is missing when its inputs are. Exit 0 ok, 2 bad input.
+;;; A row is missing when its inputs are. runs is the smallest runs of
+;;; the input rows (1 for the step0 rows). Exit 0 ok, 2 bad input
+;;; (harness read-rows: a bad line, a tag twice).
 (load (string-append (or (getenv "M2_BENCH") ".") "/harness.ss"))
 (import (m2-bench harness))
 
@@ -52,32 +55,13 @@
         (let ([l (get-line p)])
           (if (eof-object? l) (reverse acc) (loop (cons l acc))))))))
 
-;; A row: value, min and max as numbers, and the unit.
-(define-record-type row
-  (fields value lo hi unit)
-  (sealed #t))
-
-;; tag -> row, for the non-H rows of path.
-(define (read-rows path)
+;; tag -> row (harness rows), for the rows of path.
+(define (row-table path)
   (let ([t (make-hashtable string-hash string=?)])
-    (for-each
-     (lambda (l)
-       (let ([fs (split l #\tab)])
-         (when (and (= (length fs) 8) (not (string=? (car fs) "H")))
-           (let ([n (lambda (s)
-                      (or (string->number s)
-                          (fail 2 (string-append "derive.ss: not a number: " l))))])
-             (hashtable-set! t (car fs)
-                             (make-row (n (list-ref fs 2)) (n (list-ref fs 3))
-                                       (n (list-ref fs 4)) (list-ref fs 5)))))))
-     (read-lines path))
+    (for-each (lambda (r) (hashtable-set! t (row-tag r) r)) (read-rows path))
     t))
 
 ;;; Strings
-
-(define (prefix? s t)
-  (and (<= (string-length s) (string-length t))
-       (string=? s (substring t 0 (string-length s)))))
 
 (define (suffix? s t)
   (let ([n (string-length s)] [m (string-length t)])
@@ -101,6 +85,12 @@
 ;;; Output
 
 (define chez (chez-version))
+
+;; A derived row (no tag or note: out-row! gives them).
+(define (drow v lo hi unit runs) (make-row "" chez v lo hi unit runs ""))
+
+;; The smallest runs of the rows rs.
+(define (min-runs rs) (apply min (map row-runs rs)))
 
 (define (out tag v lo hi unit runs note)
   (print-row tag chez (show-num v) (show-num lo) (show-num hi) unit runs note))
@@ -134,14 +124,14 @@
                  (all-tags rows)))))
 
 ;; Prints a row and keeps it in rows (later rows read some back).
-(define (out-row! rows tag r runs note)
+(define (out-row! rows tag r note)
   (hashtable-set! rows tag r)
-  (out tag (row-value r) (row-lo r) (row-hi r) (row-unit r) runs note))
+  (out tag (row-value r) (row-lo r) (row-hi r) (row-unit r) (row-runs r) note))
 
 ;; The row of f (+ or max) over the rows rs, field by field.
 (define (combine f rs unit)
-  (make-row (apply f (map row-value rs)) (apply f (map row-lo rs))
-            (apply f (map row-hi rs)) unit))
+  (drow (apply f (map row-value rs)) (apply f (map row-lo rs))
+        (apply f (map row-hi rs)) unit (min-runs rs)))
 
 ;; Prints the sum rows over the set; returns the configs every module
 ;; has.
@@ -158,8 +148,8 @@
                 [tag (string-append "s6.chez." set "." c suffix)])
             (when (for-all row? rs)
               (if (string=? suffix "-peak")
-                  (out-row! rows tag (combine max rs unit) 3 "largest over the set")
-                  (out-row! rows tag (combine + rs unit) 3
+                  (out-row! rows tag (combine max rs unit) "largest over the set")
+                  (out-row! rows tag (combine + rs unit)
                             "sum over the set of the modules' medians (mins, maxes)")))))
         '("" "-cpu" "-alloc" "-so" "-peak")
         '("ms" "ms" "bytes" "bytes" "bytes")))
@@ -177,13 +167,13 @@
 
 ;; The row 1 - a/b in %; min is the worst case, max the best.
 (define (saving-row a b)
-  (make-row (saving (row-value a) (row-value b)) (saving (row-hi a) (row-lo b))
-            (saving (row-lo a) (row-hi b)) "%"))
+  (drow (saving (row-value a) (row-value b)) (saving (row-hi a) (row-lo b))
+        (saving (row-lo a) (row-hi b)) "%" (min-runs (list a b))))
 
 ;; The row a/b; min and max are the extremes.
 (define (ratio-row a b)
-  (make-row (/ (row-value a) (row-value b)) (/ (row-lo a) (row-hi b))
-            (/ (row-hi a) (row-lo b)) "x"))
+  (drow (/ (row-value a) (row-value b)) (/ (row-lo a) (row-hi b))
+        (/ (row-hi a) (row-lo b)) "x" (min-runs (list a b))))
 
 (define (savings rows name cfgs)
   (for-each
@@ -191,7 +181,7 @@
      (let ([a (get rows "s6.chez." name "." c "-cpu")]
            [b (get rows "s6.chez." name "." (def-config c) "-cpu")])
        (when (and (string-member? (cp0-part c) '("cp0off" "cp0once")) a b)
-         (out-row! rows (string-append "s6.chez." name ".saving." c) (saving-row a b) 3
+         (out-row! rows (string-append "s6.chez." name ".saving." c) (saving-row a b)
                    "compile CPU saved against cp0def (min, max: worst, best)"))))
    cfgs))
 
@@ -204,7 +194,7 @@
               [b (get rows "s6.chez.gen-" small "." c "-cpu")])
           (when (and a b)
             (out-row! rows (string-append "s6.orient.gen.growth-" small "-" big "." c)
-                      (ratio-row a b) 3
+                      (ratio-row a b)
                       (string-append "compile CPU of gen-" big " / gen-" small
                                      " (min, max: extremes)")))))
       (chez-configs rows (string-append "gen-" big))))
@@ -221,34 +211,57 @@
             (lambda (name what scale per)
               (let ([r (get rows "s6.size." s "." what)])
                 (when (and r (> (row-value r) 0))
-                  (out1 (string-append "s6.orient." s "." name "." cfg)
-                        (/ (row-value cpu) (/ (row-value r) scale)) "ms"
-                        (string-append "compile CPU (median) per " per)))))
+                  (let ([v (/ (row-value cpu) (/ (row-value r) scale))])
+                    (out (string-append "s6.orient." s "." name "." cfg) v v v "ms"
+                         (min-runs (list cpu r))
+                         (string-append "compile CPU (median) per " per))))))
             '("ms-per-mb-core" "ms-per-kpair" "ms-per-kform")
             '("vcore" "pairs" "forms")
             '(1048576 1000 1000)
             '("MiB of .vcore" "1000 pairs of the dump" "1000 defines")))))
      shorts)))
 
+;; The key of a kernel tag t at cp0: t with its cp0 part as "CP0"
+;; ("s6.kern.s2.force.value.whnf.CP0.rtl2"), or #f if t has no cp0
+;; part there. The cp0 part is last, or before a last rt part; a tag
+;; with a -suffix has neither.
+(define (kern-key t cp0)
+  (let loop ([ps (split t #\.)] [acc '()])
+    (cond
+      [(null? ps) #f]
+      [(and (string=? (car ps) cp0)
+            (or (null? (cdr ps))
+                (and (null? (cddr ps)) (prefix? "rt" (cadr ps))
+                     (not (memv #\- (string->list (cadr ps)))))))
+       (string-join (append (reverse acc) (list "CP0") (cdr ps)) ".")]
+      [else (loop (cdr ps) (cons (car ps) acc))])))
+
+;; The tag of key k at cp0, then suffix.
+(define (kern-tag k cp0 suffix)
+  (string-append
+   (string-join (map (lambda (p) (if (string=? p "CP0") cp0 p)) (split k #\.)) ".")
+   suffix))
+
 ;; The time rows (unit ns, no -suffix) of spike s (s2 or s3) at cp0,
-;; as their tags without the ".CP0" end.
+;; as keys.
 (define (kern-keys rows s cp0)
-  (let ([p (string-append "s6.kern." s ".")]
-        [sfx (string-append "." cp0)])
-    (map (lambda (t) (substring t 0 (- (string-length t) (string-length sfx))))
-         (filter (lambda (t)
-                   (and (prefix? p t) (suffix? sfx t)
-                        (string=? (row-unit (get rows t)) "ns")))
+  (let ([p (string-append "s6.kern." s ".")])
+    (filter (lambda (x) x)
+            (map (lambda (t)
+                   (and (prefix? p t)
+                        (string=? (row-unit (get rows t)) "ns")
+                        (kern-key t cp0)))
                  (all-tags rows)))))
 
-;; The sum of the -bytes rows of keys at cp0.
-(define (bytes-total rows keys cp0)
-  (apply + (map (lambda (k)
-                  (let ([r (get rows k "." cp0 "-bytes")])
-                    (if r (row-value r) 0)))
-                keys)))
+;; The -bytes rows of keys at cp0 (those that exist).
+(define (bytes-rows rows keys cp0)
+  (filter (lambda (x) x)
+          (map (lambda (k) (get rows (kern-tag k cp0 "-bytes"))) keys)))
 
 (define (geomean xs) (exp (/ (apply + (map log xs)) (length xs))))
+
+;; The runs of a kernel row: the smallest over rs, 1 if none.
+(define (kern-runs rs) (if (null? rs) 1 (min-runs rs)))
 
 (define (kern rows)
   (for-each
@@ -257,23 +270,27 @@
            [tag (lambda (what cp0) (string-append "s6.kern." s "." what "." cp0))])
        (for-each
         (lambda (cp0)
-          (let* ([keys (filter (lambda (k)
-                                 (and (string-member? k def)
-                                      (> (row-value (get rows k ".cp0def")) 0)))
+          (let* ([def-row (lambda (k) (get rows (kern-tag k "cp0def" "")))]
+                 [keys (filter (lambda (k)
+                                 (and (string-member? k def) (> (row-value (def-row k)) 0)))
                                (kern-keys rows s cp0))]
-                 [ratios (map (lambda (k)
-                                (/ (row-value (get rows k "." cp0))
-                                   (row-value (get rows k ".cp0def"))))
-                              keys)])
+                 [at (map (lambda (k) (get rows (kern-tag k cp0 ""))) keys)]
+                 [at-def (map def-row keys)]
+                 [ratios (map (lambda (a b) (/ (row-value a) (row-value b))) at at-def)]
+                 [bytes (bytes-rows rows keys cp0)])
             (unless (null? ratios)
-              (out1 (tag "geomean-slowdown" cp0) (geomean ratios) "x"
-                    (format #f "geomean of ~a time rows over cp0def" (length ratios)))
-              (out1 (tag "bytes-total" cp0) (bytes-total rows keys cp0) "bytes"
-                    "sum of the -bytes rows (bytes per iteration) of those rows"))))
+              (let ([g (geomean ratios)])
+                (out (tag "geomean-slowdown" cp0) g g g "x" (kern-runs (append at at-def))
+                     (format #f "geomean of ~a time rows over cp0def" (length ratios))))
+              (let ([b (apply + (map row-value bytes))])
+                (out (tag "bytes-total" cp0) b b b "bytes" (kern-runs bytes)
+                     "sum of the -bytes rows (bytes per iteration) of those rows")))))
         '("cp0off" "cp0once"))
        (unless (null? def)
-         (out1 (tag "bytes-total" "cp0def") (bytes-total rows def "cp0def") "bytes"
-               "sum of the -bytes rows of the time rows"))))
+         (let* ([bytes (bytes-rows rows def "cp0def")]
+                [b (apply + (map row-value bytes))])
+           (out (tag "bytes-total" "cp0def") b b b "bytes" (kern-runs bytes)
+                "sum of the -bytes rows of the time rows")))))
    '("s2" "s3")))
 
 (define (backend rows set)
@@ -283,7 +300,7 @@
            [b (get rows "s6.backend." set ".total.cp0def.trip8" suffix)])
        (when (and a b)
          (out-row! rows (string-append "s6.backend." set ".trip64-gain.cp0def" suffix)
-                   (saving-row a b) 3
+                   (saving-row a b)
                    (string-append name " saved by trip64 against trip8"
                                   " (min, max: worst, best)")))))
    '("" "-rss")
@@ -337,13 +354,14 @@
                 (/ (row-value sfx) (- (row-value all) (row-value pre)))
                 (/ (row-lo sfx) (- (row-hi all) (row-lo pre)))
                 (/ (row-hi sfx) (- (row-lo all) (row-hi pre)))
-                "x" 3 "suffix after 4000 defines / (all - first 4000): 1 if additive"))))
+                "x" (min-runs (list sfx all pre))
+                "suffix after 4000 defines / (all - first 4000): 1 if additive"))))
      '("-cpu" "-alloc"))))
 
 (define (main args)
   (unless (>= (length args) 4)
     (fail 2 "usage: derive.ss ROWS.tsv STEP0.tsv SET SHORT..."))
-  (let* ([rows (read-rows (car args))]
+  (let* ([rows (row-table (car args))]
          [set (caddr args)]
          [shorts (cdddr args)]
          [cfgs (chez-sums rows set shorts)])
