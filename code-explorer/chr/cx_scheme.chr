@@ -71,24 +71,34 @@
                                      forms :: list(form))
                            ; read_failed(error :: read_error).
 
-% What a top-level definition is (spec §5.3). T03 knows one kind: a
-% `define` of a variable or of a procedure. T04 adds the name a library
-% exports but does not define — its anchor is in the export list, not at
-% a `define` — and T06 the record, condition and syntax names.
-:- chr_type definition_kind ---> def_value ; def_export.
+% What a top-level definition is (spec §5.3). def_value is a `define` of a
+% variable or of a procedure, or a name a `define-values` binds; def_export
+% is a name a library exports and does not define, whose anchor is in the
+% export list; and T06 adds the three a form mints its names as: def_record
+% for a record's name, constructor, predicate and accessors, def_condition
+% for a condition's four, and def_syntax for a `define-syntax`'s name. The
+% kind is no use of a page's: a name is drawn by its anchor and its token.
+:- chr_type definition_kind ---> def_value ; def_export ; def_record
+                               ; def_condition ; def_syntax.
 
-% A top-level definition: its kind, its anchor (§4.4) and the token of the
-% name. The anchor comes from the name, so a page keeps it when an edit
-% moves the definition; two definitions of one name in a file differ by a
-% `:2`, `:3` suffix.
+% A top-level definition: its kind, its anchor (§4.4), the token it is
+% written at, and its name. The anchor comes from the name, so a page keeps
+% it when an edit moves the definition; two definitions of one name in a
+% file differ by a `:2`, `:3` suffix. The name is no copy of the token's
+% text: a record's constructor and predicate are written nowhere but in the
+% record's own name, so their token spells the record and their name does
+% not (§5.3, D35).
 :- chr_type definition ---> definition(kind :: definition_kind,
                                        anchor :: string,
-                                       token :: token).
+                                       token :: token,
+                                       name :: string).
 
-% A local binding: the token of the name it binds. That token's text is
-% the name and its line is the line a use links to, so a binding needs
-% nothing else.
-:- chr_type binding ---> binding(token :: token).
+% A local binding: the token of the name it binds, and the name. The token's
+% line is the line a use links to, so a page needs nothing else of the
+% binding. The name is apart because a body's `define-record-type` binds a
+% constructor its token does not spell: the token says `box` and the name
+% says `make-box` (§5.3, D35).
+:- chr_type binding ---> binding(token :: token, name :: string).
 
 % What one name site is (spec §4.3, §4.4, §5.3, §5.5): a form head that
 % is a keyword, and so not a use; the name at a definition; the name at a
@@ -114,10 +124,13 @@
 :- chr_type occurrence ---> occurrence(role :: role, token :: token).
 
 % What resolve-file gives for one file (spec §5.3): its top-level
-% definitions in file order, and its name sites in (line, col) order, at
-% most one per token. A renderer that draws the source walks its own
-% tokens and takes the site at the position it is at: the two read the
-% file separately (§5.1, D12), so no record is compared by identity.
+% definitions in file order, and its name sites in (line, col) order. One
+% token holds one site, except the names a record mints: its constructor and
+% its predicate are written nowhere but in the record's own name, so those
+% sites share its token's position (§5.3, D35). A renderer that draws the
+% source walks its own tokens and takes the sites at the position it is at:
+% the two read the file separately (§5.1, D12), so no record is compared by
+% identity.
 :- chr_type resolved ---> resolved(definitions :: list(definition),
                                    occurrences :: list(occurrence)).
 

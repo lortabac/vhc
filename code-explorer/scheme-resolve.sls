@@ -87,6 +87,12 @@
   (define (define-form? form)
     (head-named? form "define"))
 
+  ;; The identifier token of a form that is an atom, or none.
+  (define (head-token form)
+    (match form
+      [(cs:atom tok) (if (identifier-token? tok) (some tok) none)]
+      [else none]))
+
   ;; The token of a form that is an atom, or none.
   (define (atom-token form)
     (match form
@@ -313,7 +319,8 @@
          (loop (cdr rest)
                (cons (cs:make-definition cs:def_export
                                          (export-entry-anchor (car rest))
-                                         (export-entry-token (car rest)))
+                                         (export-entry-token (car rest))
+                                         (export-entry-name (car rest)))
                      definitions))])))
 
   ;;; Pass 1: the definitions
@@ -341,6 +348,239 @@
            none)]
       [(cs:quoted _ _) none]))
 
+  ;; Is form one of the forms that mint top-level definitions (spec §5.3): a
+  ;; define, and the four T06 adds. The names go elsewhere and only pass 1
+  ;; mints them; the form kinds are what the two passes share.
+  (define (definition-form? form)
+    (or (define-form? form)
+        (head-named? form "define-values")
+        (head-named? form "define-syntax")
+        (head-named? form "define-record-type")
+        (head-named? form "define-condition-type")))
+
+  ;; The items of a form after its head: the parts of a definition form.
+  (define (form-items-after-head form)
+    (let ([items (group-items form)])
+      (if (pair? items) (cdr items) '())))
+
+  ;; One name a form mints: the name as a string, its kind, and the token it
+  ;; is written at. A name the form makes up is written nowhere but at the
+  ;; token of the form that makes it: a record's constructor and predicate at
+  ;; the record's own name, and a field's default accessor and mutator at the
+  ;; field (§5.3, D35).
+  (define-record-type minted
+    (fields name kind token)
+    (sealed #t))
+
+  ;; The names a form mints, in the order it spells them (spec §5.3): a
+  ;; define's one, a define-values' each, a syntax's one, a record's record
+  ;; name, constructor, predicate and every accessor and mutator, and a
+  ;; condition's condition name, constructor, predicate and accessors. The
+  ;; two passes both read this list, so they cannot disagree on the order.
+  (define (form-minted form)
+    (cond
+      [(define-form? form)
+       (let ([tok (define-name-token form)])
+         (if tok (list (make-minted (cs:token-text tok) cs:def_value tok)) '()))]
+      [(head-named? form "define-values") (values-minted form)]
+      [(head-named? form "define-syntax") (syntax-minted form)]
+      [(head-named? form "define-record-type") (record-minted form)]
+      [(head-named? form "define-condition-type") (condition-minted form)]
+      [else '()]))
+
+  ;; (define-values (a b) value): each name is a definition of its own.
+  (define (values-minted form)
+    (let ([items (form-items-after-head form)])
+      (if (pair? items)
+          (map (lambda (tok) (make-minted (cs:token-text tok) cs:def_value tok))
+               (names-of (car items)))
+          '())))
+
+  ;; (define-syntax name body ...): the name is a definition, and the body is
+  ;; not resolved (spec §5.3). A check of the form's own shape is the
+  ;; checker's business.
+  (define (syntax-minted form)
+    (let ([items (form-items-after-head form)])
+      (if (pair? items)
+          (let ([tok (name-in (car items))])
+            (if tok (list (make-minted (cs:token-text tok) cs:def_syntax tok)) '()))
+          '())))
+
+  ;; (define-record-type spec clause ...) (spec §5.3): the names the record
+  ;; makes. Both name specs: a name alone takes `make-NAME` and `NAME?`, and
+  ;; a list spells all three. A field spec takes its accessor, `NAME-FIELD`
+  ;; unless it spells one, and a mutable field its mutator too. A name spec
+  ;; that makes no name makes no field name either: the prefix of `bad-name-x`
+  ;; would be a record name this read cannot find, and no name at all is the
+  ;; checker's answer to that spec (§5.3, D35).
+  (define (record-minted form)
+    (let ([items (form-items-after-head form)])
+      (match items
+        [(cons spec clauses)
+         (let ([names (record-name-minted spec)])
+           (if (null? names)
+               '()
+               (append names (record-fields-minted names clauses))))]
+        [() '()])))
+
+  ;; The record name, constructor and predicate spec makes. A spec that is
+  ;; neither a name nor a list of names makes none.
+  (define (record-name-minted spec)
+    (let ([tokens (names-of spec)])
+      (cond
+        [(= (length tokens) 1)
+         (let ([name (cs:token-text (car tokens))] [tok (car tokens)])
+           (list (make-minted name cs:def_record tok)
+                 (make-minted (affix "make-" name "") cs:def_record tok)
+                 (make-minted (affix "" name "?") cs:def_record tok)))]
+        [(= (length tokens) 3)
+         (map (lambda (tok) (make-minted (cs:token-text tok) cs:def_record tok)) tokens)]
+        [else '()])))
+
+  ;; The accessors and mutators of a record's fields clauses, the record's
+  ;; name being the prefix of a default name.
+  (define (record-fields-minted names clauses)
+    (let ([record (minted-name (car names))])
+      (apply append
+             (map (lambda (clause) (field-specs-minted record clause)) clauses))))
+
+  ;; The names one clause of a record mints: the `fields` clause's specs, and
+  ;; nothing from `sealed`, `nongenerative` or `parent`.
+  (define (field-specs-minted record clause)
+    (if (head-named? clause "fields")
+        (apply append
+               (map (lambda (spec) (field-minted record spec))
+                    (cdr (group-items clause))))
+        '()))
+
+  ;; One field spec's accessor, and its mutator when the spec is mutable
+  ;; (spec §5.3): `NAME`, `(immutable NAME [ACCESSOR])` and
+  ;; `(mutable NAME [ACCESSOR MUTATOR])`. A name the spec leaves out is the
+  ;; field's own, `NAME-FIELD`, and the mutator's is `NAME-FIELD-set!`. A spec
+  ;; that is no identifier and no `immutable` and no `mutable` makes no name:
+  ;; a record of a shape the checker rejects mints nothing here either, since
+  ;; a name no checker makes would be a link to nothing (§5.3, D35).
+  (define (field-minted record spec)
+    (match spec
+      [(cs:atom tok)
+       (if (identifier-token? tok)
+           (list (field-accessor-minted record tok))
+           '())]
+      [(cs:group _ items _)
+       (let ([head (if (pair? items) (atom-name (car items)) none)]
+             [names (names-after-head spec)])
+         (cond
+           [(or (null? names) (not (field-spec-head? head))) '()]
+           [(= (length names) 1)
+            (let ([tok (car names)])
+              (cons (field-accessor-minted record tok)
+                    (if (mutable-head? head)
+                        (list (field-mutator-minted record tok))
+                        '())))]
+           [(= (length names) 2)
+            (let ([tok (car names)])
+              (cons (make-minted (cs:token-text (car (cdr names))) cs:def_record
+                            (car (cdr names)))
+                    (if (mutable-head? head)
+                        (list (field-mutator-minted record tok))
+                        '())))]
+           [else
+            (list (make-minted (cs:token-text (car (cdr names))) cs:def_record
+                               (car (cdr names)))
+                  (make-minted (cs:token-text (car (cdr (cdr names)))) cs:def_record
+                               (car (cdr (cdr names)))))]))]
+      [(cs:quoted _ _) '()]))
+
+  ;; The accessor a field spec that spells none makes: `NAME-FIELD`, at the
+  ;; field.
+  (define (field-accessor-minted record tok)
+    (make-minted (affix (string-append record "-") (cs:token-text tok) "")
+                 cs:def_record tok))
+
+  ;; The mutator a mutable field spec that spells none makes: `NAME-FIELD-set!`.
+  (define (field-mutator-minted record tok)
+    (make-minted (affix (string-append record "-") (cs:token-text tok) "-set!")
+                 cs:def_record tok))
+
+  ;; Is the spec's head `mutable`?
+  (define (mutable-head? head)
+    (if head (string=? head "mutable") #f))
+
+  ;; Is the spec's head one a field spec may have, `immutable` or `mutable`?
+  (define (field-spec-head? head)
+    (if head
+        (or (string=? head "immutable") (string=? head "mutable"))
+        #f))
+
+  ;; The identifier atoms of a group's items after its first, in order: the
+  ;; names a field spec or a condition's field spec spells.
+  (define (names-after-head form)
+    (let ([items (group-items form)])
+      (identifier-atoms (if (pair? items) (cdr items) '()))))
+
+  ;; (define-condition-type name parent constructor predicate (field accessor)
+  ;; ...): the condition name at the name, and the other three where they are
+  ;; written. The parent is a condition of the importing library, a use like
+  ;; any other, and not a name this form mints.
+  (define (condition-minted form)
+    (let ([items (form-items-after-head form)])
+      (append
+       ;; The condition name, the constructor and the predicate: items 0, 2
+       ;; and 3, the parent between them being no name of this file.
+       (item-minted items 0 cs:def_condition)
+       (item-minted items 2 cs:def_condition)
+       (item-minted items 3 cs:def_condition)
+       ;; Each `(field accessor)` after them: its accessor.
+       (apply append
+              (map (lambda (spec) (condition-field-minted spec))
+                   (after-n items 4))))))
+
+  ;; One `(field accessor)` of a condition: its accessor is a definition.
+  (define (condition-field-minted spec)
+    (let ([names (names-after-head spec)])
+      (if (null? names)
+          '()
+          (let ([tok (car names)])
+            (list (make-minted (cs:token-text tok) cs:def_condition tok))))))
+
+  ;; The definition the n-th item mints, or none for an item that is no name
+  ;; and for one a short form does not reach.
+  (define (item-minted items n kind)
+    (let ([tok (name-at items n)])
+      (if tok
+          (list (make-minted (cs:token-text tok) kind tok))
+          '())))
+
+  ;; The identifier token of the n-th item, or none: an item that is no atom
+  ;; has no name, as an item that is not there.
+  (define (name-at items n)
+    (if (null? items)
+        none
+        (if (= n 0)
+            (head-token (car items))
+            (name-at (cdr items) (- n 1)))))
+
+  ;; Every item from the n-th on.
+  (define (after-n items n)
+    (cond
+      [(null? items) '()]
+      [(= n 0) items]
+      [else (after-n (cdr items) (- n 1))]))
+
+  ;; The name tokens of a form: one atom's, or the identifier atoms of a
+  ;; group's, in order.
+  (define (names-of form)
+    (match form
+      [(cs:atom tok) (if (identifier-token? tok) (list tok) '())]
+      [(cs:group _ items _) (identifier-atoms items)]
+      [(cs:quoted _ _) '()]))
+
+  ;; before, name and after, joined: a record's or a field's default names
+  ;; (spec §5.3). The checker affixes the same three, and this must agree with
+  ;; it or a page's anchor names a name the checker never made.
+  (define (affix before name after)
+    (string-append before name after))
+
   ;; What pass 1 fills as it walks the body: the definitions so far, newest
   ;; first, how many of each name it has seen, and the first of each name.
   (define-record-type top-level
@@ -356,18 +596,17 @@
                                (make-hashtable string-hash string=?))])
       (let loop ([rest body])
         (unless (null? rest)
-          (let ([tok (define-name-token (car rest))])
-            (when tok (add-definition! top tok)))
+          (for-each (lambda (m) (add-definition! top m)) (form-minted (car rest)))
           (loop (cdr rest))))
       top))
 
   ;; One definition more: its anchor from the count of its name so far (G2),
   ;; and the tables kept up to date. A name's first definition is the one a
   ;; use goes to, and it stays the first (flag (f)).
-  (define (add-definition! top tok)
-    (let* ([name (cs:token-text tok)]
+  (define (add-definition! top m)
+    (let* ([name (minted-name m)]
            [n (+ 1 (count-so-far top name))]
-           [def (token->definition tok n)])
+           [def (minted->definition m n)])
       (hashtable-set! (top-level-counts top) name n)
       (unless (hashtable-contains? (top-level-firsts top) name)
         (hashtable-set! (top-level-firsts top) name def))
@@ -378,15 +617,18 @@
     (let ([n (hashtable-lookup (top-level-counts top) name)])
       (if n n 0)))
 
-  ;; The definition record of a name token, the n-th definition of that name
-  ;; in the file: G2's anchor, with the :N suffix from the second on.
-  (define (token->definition tok n)
-    (let ([anchor (def-anchor (cs:token-text tok))])
-      (cs:make-definition cs:def_value
+  ;; The definition record of a minted name, the n-th definition of that name
+  ;; in the file: G2's anchor, with the :N suffix from the second on. The
+  ;; anchor comes from the name, not from the token: a constructor's name is
+  ;; longer than the record name it is written at.
+  (define (minted->definition m n)
+    (let ([anchor (def-anchor (minted-name m))])
+      (cs:make-definition (minted-kind m)
                           (if (= n 1)
                               anchor
                               (string-append anchor ":" (number->string n)))
-                          tok)))
+                          (minted-token m)
+                          (minted-name m))))
 
   ;;; The environment
 
@@ -467,27 +709,41 @@
                                    (walk-occurrences w)))
     w)
 
-  ;; The binder sites of some name tokens, in the order given, and the
-  ;; environment with them in front (the last one innermost).
-  (define (add-binders! w toks)
-    (let loop ([rest toks] [w w])
+  ;; One name a form binds: the name, and the token it is written at. A
+  ;; record's constructor is written nowhere but at the record's own name, so
+  ;; the two are apart, as a definition's are (§5.3, D35).
+  (define-record-type bound_name
+    (fields name token)
+    (sealed #t))
+
+  ;; The binders of some name tokens: a token's text is the name, which is
+  ;; every binder but a body record's own (§5.3).
+  (define (binders-of toks)
+    (map (lambda (tok) (make-bound_name (cs:token-text tok) tok)) toks))
+
+  ;; The binder sites of some names, in the order given.
+  (define (add-binders! w binders)
+    (let loop ([rest binders] [w w])
       (cond
         [(null? rest) w]
-        [else (loop (cdr rest) (bind-token! w (car rest)))])))
+        [else (loop (cdr rest) (bind! w (car rest)))])))
 
   ;; One binder site.
-  (define (bind-token! w tok)
-    (add-occurrence! w (cs:make-binder (cs:make-binding tok)) tok))
+  (define (bind! w binder)
+    (let ([tok (bound_name-token binder)])
+      (add-occurrence! w (cs:make-binder (cs:make-binding
+                                          tok (bound_name-name binder)))
+                       tok)))
 
-  ;; The environment with the given name tokens in front, the last one
-  ;; innermost.
-  (define (env-with env toks)
-    (let loop ([rest toks] [env env])
+  ;; The environment with the given names in front, the last one innermost.
+  (define (env-with env binders)
+    (let loop ([rest binders] [env env])
       (cond
         [(null? rest) env]
         [else (loop (cdr rest)
-                    (cons (pair (cs:token-text (car rest))
-                                (cs:make-binding (car rest)))
+                    (cons (pair (bound_name-name (car rest))
+                                (cs:make-binding (bound_name-token (car rest))
+                                                 (bound_name-name (car rest))))
                           env))])))
 
   ;; The name tokens a formals form binds (spec §5.3): a group's names,
@@ -776,34 +1032,100 @@
       [(cs:atom tok) (if (identifier-token? tok) (some tok) none)]
       [else none]))
 
-  ;; One top-level form (spec §5.3): a define mints a definition and scopes
-  ;; its value; anything else is an expression.
+  ;; One top-level form (spec §5.3): one of the five forms that mint
+  ;; definitions mints them and scopes what it binds; anything else is an
+  ;; expression.
   (define (walk-top! w form)
-    (if (define-form? form)
-        (let ([tok (define-name-token form)])
-          (if tok
-              (walk-define-name! w tok form)
-              (walk-expr! w '() form)))
+    (if (definition-form? form)
+        (walk-minted! w form)
         (walk-expr! w '() form)))
 
-  ;; The site of a top-level definition's name, and then its value. The
-  ;; record comes from pass 1's list, which pass 2 walks in step.
-  (define (walk-define-name! w tok form)
-    (let ([def (next-definition! w)])
-      (walk-define-value! (add-occurrence! w (cs:make-definition_name def) tok)
-                          '()
-                          form)))
+  ;; The site of every name the form mints, in the order pass 1 made them,
+  ;; and then the parts of the form that are not names. The definitions come
+  ;; from pass 1's list, which pass 2 walks in step.
+  (define (walk-minted! w form)
+    (walk-form-parts! (site-minted! w (form-minted form)) '() form))
 
-  ;; The head of a define, a keyword like any other form's (spec §5.3), and
-  ;; then its value: the function shape binds its formals and its body is a
-  ;; body; the variable shape resolves one expression.
-  (define (walk-define-value! w env form)
+  ;; One definition_name site per minted name, the cursor moved past each.
+  ;; Two of a record's names may share the token they are written at, so a
+  ;; token can hold more than one site (§5.3, D35).
+  (define (site-minted! w minted)
+    (let loop ([rest minted] [w w])
+      (cond
+        [(null? rest) w]
+        [else
+         (let ([def (next-definition! w)])
+           (loop (cdr rest)
+                 (add-occurrence! w (cs:make-definition_name def)
+                                  (minted-token (car rest)))))])))
+
+  ;; The parts of a definition form that are not names (spec §5.3): the head
+  ;; is a keyword, a value is an expression, a record's and a condition's
+  ;; other parts are keywords and one use, and a `define-syntax`'s body is
+  ;; nothing at all. Used at the top level after the definition sites, and in
+  ;; a body after the binders.
+  (define (walk-form-parts! w env form)
     (let* ([items (group-items form)]
            [head (if (pair? items) (atom-token (car items)) none)]
-           [w (if head (add-occurrence! w cs:keyword head) w)])
-      (if (and (pair? items) (pair? (cdr items)) (pair? (cdr (cdr items))))
-          (walk-define-after! w env (car (cdr items)) (cdr (cdr items)))
+           [w (if head (add-occurrence! w cs:keyword head) w)]
+           [args (form-items-after-head form)])
+      (cond
+        [(define-form? form) (walk-define-parts! w env args)]
+        [(head-named? form "define-values") (walk-forms! w env (after-n args 1))]
+        [(head-named? form "define-syntax") w]
+        [(head-named? form "define-record-type") (walk-record-parts! w env args)]
+        [(head-named? form "define-condition-type") (walk-condition-parts! w env args)]
+        [else (walk-forms! w env args)])))
+
+  ;; A define's value: the function shape binds its formals and its body is a
+  ;; body; the variable shape resolves one expression.
+  (define (walk-define-parts! w env args)
+    (if (and (pair? args) (pair? (cdr args)))
+        (walk-define-after! w env (car args) (cdr args))
+        w))
+
+  ;; A record's parts that are not names: `fields` and the `mutable` and
+  ;; `immutable` of a field spec, `sealed`, `nongenerative` and `parent` are
+  ;; keywords (§5.3), and a parent's name is a use of another record. The
+  ;; name spec, the first item, is the record's own name and no clause of its.
+  (define (walk-record-parts! w env args)
+    (let loop ([rest (after-n args 1)] [w w])
+      (cond
+        [(null? rest) w]
+        [else (loop (cdr rest) (walk-record-clause! w env (car rest)))])))
+
+  ;; One clause of a record: its head is a keyword, a parent's name is a use,
+  ;; and a field spec's `mutable` or `immutable` is a keyword too. A
+  ;; `(protocol ...)` clause is dropped whole, its parts and its head read as
+  ;; what it writes: §5.3 makes the clause heads keywords and nothing else of
+  ;; a clause a name.
+  (define (walk-record-clause! w env clause)
+    (let ([items (group-items clause)])
+      (if (pair? items)
+          (let* ([head (atom-token (car items))]
+                 [w (if head (add-occurrence! w cs:keyword head) w)])
+            (cond
+              [(head-named? clause "fields")
+               (fold-left (lambda (w spec) (walk-field-spec! w spec))
+                          w (cdr items))]
+              [(head-named? clause "parent") (walk-forms! w env (cdr items))]
+              [else w]))
           w)))
+
+  ;; One field spec's `mutable` or `immutable`: a keyword, and the names it
+  ;; gives are the definitions pass 1 minted.
+  (define (walk-field-spec! w spec)
+    (let ([items (group-items spec)])
+      (if (pair? items)
+          (let ([head (atom-token (car items))])
+            (if head (add-occurrence! w cs:keyword head) w))
+          w)))
+
+  ;; A condition's parts that are not names (spec §5.3): the parent, the
+  ;; second item, is a use of a condition of the importing library.
+  (define (walk-condition-parts! w env args)
+    (let ([tokens (after-n args 1)])
+      (if (pair? tokens) (walk-expr! w env (car tokens)) w)))
 
   ;; A define's name form and the forms after it.
   (define (walk-define-after! w env name after)
@@ -818,44 +1140,52 @@
   ;; A body (spec §5.3, G7): an internal define binds to the end of it,
   ;; wherever it stands. So a run of defines binds all its names before any
   ;; of its values is resolved (letrec* order), and the names stay in scope
-  ;; for the rest of the body; an expression sees the runs before it.
+  ;; for the rest of the body; an expression sees the runs before it. A
+  ;; record, a condition, a syntax and a set of values are definitions too,
+  ;; and their names bind the same way.
   (define (walk-body! w env forms)
     (let loop ([rest forms] [env env] [w w])
       (cond
         [(null? rest) w]
-        [(define-form? (car rest))
+        [(definition-form? (car rest))
          (let-values ([(defines after) (split-defines rest)])
-           (let* ([names (define-names defines)]
-                  [w (add-binders! w names)]
-                  [inner (env-with env names)]
-                  [w (walk-define-values! w inner defines)])
+           (let* ([binders (body-definition-binders defines)]
+                  [w (add-binders! w binders)]
+                  [inner (env-with env binders)]
+                  [w (walk-body-definitions! w inner defines)])
              (loop after inner w)))]
         [else (loop (cdr rest) env (walk-expr! w env (car rest)))])))
 
-  ;; The run of internal defines that starts a body's remaining forms, and
-  ;; the forms after the run.
+  ;; The run of internal definitions that starts a body's remaining forms,
+  ;; and the forms after the run.
   (define (split-defines forms)
     (let loop ([rest forms] [defines '()])
       (cond
         [(null? rest) (values (reverse defines) '())]
-        [(define-form? (car rest)) (loop (cdr rest) (cons (car rest) defines))]
+        [(definition-form? (car rest)) (loop (cdr rest) (cons (car rest) defines))]
         [else (values (reverse defines) rest)])))
 
-  ;; The name tokens the defines bind, in order.
-  (define (define-names defines)
-    (let loop ([rest defines] [names '()])
-      (cond
-        [(null? rest) (reverse names)]
-        [else
-         (let ([tok (define-name-token (car rest))])
-           (loop (cdr rest) (if tok (cons tok names) names)))])))
+  ;; The names the run binds, in order: a define's name, a set of values'
+  ;; names, a syntax's, and a record's or a condition's, each with the token
+  ;; it is written at. A body record's constructor is written at the record's
+  ;; own name, so the two are no more one here than at the top level (§5.3,
+  ;; D35, G7).
+  (define (body-definition-binders defines)
+    (apply append
+           (map (lambda (form)
+                  (map (lambda (m)
+                         (make-bound_name (minted-name m) (minted-token m)))
+                       (form-minted form)))
+                defines)))
 
-  ;; The values of a body's internal defines, all in the extended env.
-  (define (walk-define-values! w env defines)
+  ;; The parts of a body's internal definitions, all in the extended env. A
+  ;; body's own definitions mint no definition: they bind, and their sites
+  ;; are the binders above.
+  (define (walk-body-definitions! w env defines)
     (let loop ([rest defines] [w w])
       (cond
         [(null? rest) w]
-        [else (loop (cdr rest) (walk-define-value! w env (car rest)))])))
+        [else (loop (cdr rest) (walk-form-parts! w env (car rest)))])))
 
   ;;; Forms with binders
 
@@ -868,8 +1198,9 @@
   ;; A lambda body, from a lambda, a define's function shape or a
   ;; case-lambda clause: bind the names of the formals, then walk the body.
   (define (walk-lambda-body! w env names body)
-    (let ([w (add-binders! w names)])
-      (walk-body! w (env-with env names) body)))
+    (let* ([binders (binders-of names)]
+           [w (add-binders! w binders)])
+      (walk-body! w (env-with env binders) body)))
 
   ;; (case-lambda (formals body ...) ...): each clause binds its own
   ;; formals, so a name two clauses share is two binders.
@@ -911,20 +1242,20 @@
     (if (null? args)
         w
         (let* ([pairs (binding-pairs (car args))]
-               [names (binding-names pairs)]
-               [w (add-binders! w names)]
+               [binders (binders-of (binding-names pairs))]
+               [w (add-binders! w binders)]
                [w (walk-inits! w env pairs)]
-               [loop-name (formals-names name)]
-               [w (add-binders! w loop-name)])
-          (walk-body! w (env-with (env-with env names) loop-name) (cdr args)))))
+               [loop (binders-of (formals-names name))]
+               [w (add-binders! w loop)])
+          (walk-body! w (env-with (env-with env binders) loop) (cdr args)))))
 
   ;; A let-like form's bindings and body: the binders, then the values
   ;; outside them, then the body inside them.
   (define (walk-bindings-body! w env pairs body)
-    (let* ([names (binding-names pairs)]
-           [w (add-binders! w names)]
+    (let* ([binders (binders-of (binding-names pairs))]
+           [w (add-binders! w binders)]
            [w (walk-inits! w env pairs)])
-      (walk-body! w (env-with env names) body)))
+      (walk-body! w (env-with env binders) body)))
 
   ;; let*: each value in the environment of the pairs before it (spec
   ;; §5.3). let*-values is the same, one binding pair per formals list.
@@ -935,10 +1266,10 @@
           (cond
             [(null? rest) (walk-body! w env (cdr args))]
             [else
-             (let* ([names (init-names (car rest))]
+             (let* ([binders (binders-of (init-names (car rest)))]
                     [w (walk-init! w env (car rest))]
-                    [w (add-binders! w names)])
-               (loop (cdr rest) (env-with env names) w))]))))
+                    [w (add-binders! w binders)])
+               (loop (cdr rest) (env-with env binders) w))]))))
 
   ;; letrec and letrec*: every name is in scope for every value and for the
   ;; body (spec §5.3).
@@ -946,9 +1277,9 @@
     (if (null? args)
         w
         (let* ([pairs (binding-pairs (car args))]
-               [names (binding-names pairs)]
-               [w (add-binders! w names)]
-               [inner (env-with env names)]
+               [binders (binders-of (binding-names pairs))]
+               [w (add-binders! w binders)]
+               [inner (env-with env binders)]
                [w (walk-inits! w inner pairs)])
           (walk-body! w inner (cdr args)))))
 
@@ -960,9 +1291,9 @@
         (match (car args)
           [(cs:group _ items _)
            (if (pair? items)
-               (let* ([names (formals-names (car items))]
-                      [w (add-binders! w names)]
-                      [inner (env-with env names)])
+               (let* ([binders (binders-of (formals-names (car items)))]
+                      [w (add-binders! w binders)]
+                      [inner (env-with env binders)])
                  (walk-body! (walk-clauses! w inner (cdr items)) env (cdr args)))
                (walk-body! w env (cdr args)))]
           [else (walk-body! w env (cdr args))])))
@@ -987,16 +1318,28 @@
         [(null? rest) w]
         [else (loop (cdr rest) (walk-clause! w env (car rest)))])))
 
-  ;; One clause of a cond or a guard: an else or => head is a keyword, and
-  ;; the items are expressions.
+  ;; One clause of a cond or a guard: an else or => head is a keyword, the
+  ;; `=>` after a test is one too, and the other items are expressions.
   (define (walk-clause! w env clause)
     (match clause
       [(cs:group _ items _)
        (if (pair? items)
-           (walk-forms! (walk-clause-head! w env (car items)) env (cdr items))
+           (let-values ([(w body) (walk-arrow! (walk-clause-head! w env (car items))
+                                               env (cdr items))])
+             (walk-forms! w env body))
            w)]
       [(cs:atom _) (walk-clause-head! w env clause)]
       [(cs:quoted _ _) (walk-expr! w env clause)]))
+
+  ;; The `=>` of a clause: a keyword when it stands in the second place of the
+  ;; clause and nothing binds that name (§5.3). Gives the items the body walk
+  ;; takes, which leave it out when it is one.
+  (define (walk-arrow! w env items)
+    (let ([tok (if (pair? items) (atom-token (car items)) none)])
+      (if (and tok (string=? (cs:token-text tok) "=>")
+               (not (bound? w env "=>")))
+          (values (add-occurrence! w cs:keyword tok) (cdr items))
+          (values w items))))
 
   ;; The head of a clause: else and => are keywords, and anything else is
   ;; an expression.
@@ -1034,13 +1377,15 @@
             [(null? rest) w]
             [else (loop (cdr rest) (walk-case-clause! w env (car rest)))]))))
 
-  ;; One case clause: else is a keyword, the keys are data, and the body is
-  ;; expressions.
+  ;; One case clause: else is a keyword, the keys are data, a `=>` after them
+  ;; is a keyword, and the body is expressions.
   (define (walk-case-clause! w env clause)
     (match clause
       [(cs:group _ items _)
        (if (pair? items)
-           (walk-forms! (walk-case-keys! w env (car items)) env (cdr items))
+           (let-values ([(w body) (walk-arrow! (walk-case-keys! w env (car items))
+                                               env (cdr items))])
+             (walk-forms! w env body))
            w)]
       [else w]))
 
@@ -1061,7 +1406,13 @@
   (define (walk-expr! w env form)
     (match form
       [(cs:atom tok) (walk-name! w env tok)]
-      [(cs:quoted _ _) w]
+      [(cs:quoted mark inner)
+       (let ([kind (cs:token-kind mark)])
+         (cond
+           [(cs:quasiquote_mark? kind) (walk-quasiquote! w env inner 1)]
+           [(or (cs:unquote_mark? kind) (cs:unquote_splice_mark? kind))
+            (walk-expr! w env inner)]
+           [else w]))]
       [(cs:group _ items _) (if (pair? items) (walk-group! w env items) w)]))
 
   ;; A name site: a use of the innermost binding of the name, a use of the
@@ -1136,12 +1487,18 @@
         [(string=? name "case") (walk-case! w env args)]
         [(string=? name "match") (walk-match! w env args)]
         [(string=? name "quote") w]
-        [(string=? name "quasiquote") w]
-        [(string=? name "define-record-type") w]
+        [(string=? name "quasiquote")
+         (if (pair? args) (walk-quasiquote! w env (car args) 1) w)]
+        ;; An unquote outside a quasiquote is no call: what it holds is an
+        ;; expression (spec §5.3).
+        [(string=? name "unquote") (walk-forms! w env args)]
+        [(string=? name "unquote-splicing") (walk-forms! w env args)]
+        [(string=? name "do") (walk-do! w env args)]
+        ;; A definition form in a body: its names bound above, its parts here.
+        [(string=? name "define-record-type") (walk-record-parts! w env args)]
+        [(string=? name "define-condition-type") (walk-condition-parts! w env args)]
+        [(string=? name "define-values") (walk-forms! w env (after-n args 1))]
         [(string=? name "define-syntax") w]
-        [(string=? name "define-condition-type") w]
-        [(string=? name "define-values") w]
-        [(string=? name "do") w]
         [(string=? name "meta-cond") w]
         [(string=? name "library") w]
         [(string=? name "import") w]
@@ -1160,12 +1517,138 @@
             [(null? rest) w]
             [else (loop (cdr rest) (walk-match-clause! w env (car rest)))]))))
 
-  ;; One match clause: its pattern is skipped, and its body is expressions.
+  ;; One match clause (spec §5.3): the variables of its pattern bind in its
+  ;; own body only, and its body is expressions.
   (define (walk-match-clause! w env clause)
     (match clause
       [(cs:group _ items _)
-       (if (pair? items) (walk-forms! w env (cdr items)) w)]
+       (if (pair? items)
+           (let-values ([(w names) (walk-pattern! w env (car items))])
+             (let* ([binders (binders-of names)]
+                    [w (add-binders! w binders)])
+               (walk-forms! w (env-with env binders) (cdr items))))
+           w)]
       [else w]))
+
+  ;; A match pattern (spec §5.3): a variable binds, `_` skips a field without
+  ;; binding, `else` is the clause word, `()` and the `cons` and `pair` heads
+  ;; are keywords, any other `(C p ...)` head is a constructor — no
+  ;; definition of a file in X1, so it is unresolved and X2's schema is what
+  ;; links it (§6.4) — and a quoted form is data. Gives the pattern's binder
+  ;; tokens in the order they are written.
+  (define (walk-pattern! w env form)
+    (match form
+      [(cs:atom tok)
+       (cond
+         [(not (identifier-token? tok)) (values w '())]
+         [(string=? (cs:token-text tok) "_") (values w '())]
+         [(clause-keyword? w env tok)
+          (values (add-occurrence! w cs:keyword tok) '())]
+         [else (values w (list tok))])]
+      [(cs:quoted _ _) (values w '())]
+      [(cs:group _ items _) (walk-pattern-group! w env items)]))
+
+  ;; A group pattern: its head decides what the items are. A group with no
+  ;; item is the null pattern and holds no name at all.
+  (define (walk-pattern-group! w env items)
+    (cond
+      [(null? items) (values w '())]
+      [else
+       (let ([tok (head-token (car items))])
+         (if (not tok)
+             (walk-patterns! w env items)
+             (let ([text (cs:token-text tok)])
+               (cond
+                 [(or (string=? text "cons") (string=? text "pair"))
+                  (let-values ([(w names) (walk-patterns! w env (cdr items))])
+                    (values (add-occurrence! w cs:keyword tok) names))]
+                 [(or (string=? text "quote") (string=? text "quasiquote"))
+                  (values w '())]
+                 [else
+                  ;; A constructor, or any other head nothing defines: no
+                  ;; definition of the file holds it, so it is unresolved and
+                  ;; X2's schema is what links it (§6.4).
+                  (let-values ([(w names) (walk-patterns! w env (cdr items))])
+                    (values (add-occurrence! w cs:unresolved tok) names))]))))]))
+
+  ;; The binder tokens of a list of patterns, in order, and the sites its
+  ;; heads and clause words take.
+  (define (walk-patterns! w env forms)
+    (let loop ([rest forms] [names '()] [w w])
+      (cond
+        [(null? rest) (values w (reverse names))]
+        [else
+         (let-values ([(w more) (walk-pattern! w env (car rest))])
+           (loop (cdr rest) (append (reverse more) names) w))])))
+
+  ;; A quasiquote's contents (spec §5.3): data, except the parts an unquote
+  ;; hands back, which are expressions. One level of nesting less for an
+  ;; unquote, one more for a quasiquote inside, and only depth one is code.
+  (define (walk-quasiquote! w env form depth)
+    (match form
+      [(cs:atom _) w]
+      [(cs:group _ items _)
+       (let ([head (if (pair? items) (atom-token (car items)) none)])
+         (cond
+           [(and head (unquote-name? (cs:token-text head)))
+            (if (= depth 1)
+                (walk-forms! w env (cdr items))
+                (walk-quasiquote-items! w env (cdr items) (- depth 1)))]
+           [(and head (string=? (cs:token-text head) "quasiquote"))
+            (walk-quasiquote-items! w env (cdr items) (+ depth 1))]
+           [else (walk-quasiquote-items! w env items depth)]))]
+      [(cs:quoted mark inner)
+       (let ([kind (cs:token-kind mark)])
+         (cond
+           [(cs:quasiquote_mark? kind) (walk-quasiquote! w env inner (+ depth 1))]
+           [(or (cs:unquote_mark? kind) (cs:unquote_splice_mark? kind))
+            (if (= depth 1)
+                (walk-expr! w env inner)
+                (walk-quasiquote! w env inner (- depth 1)))]
+           [else w]))]))
+
+  ;; Is name an unquote word?
+  (define (unquote-name? name)
+    (or (string=? name "unquote") (string=? name "unquote-splicing")))
+
+  ;; Every form of a quasiquote at one depth, in order.
+  (define (walk-quasiquote-items! w env forms depth)
+    (let loop ([rest forms] [w w])
+      (cond
+        [(null? rest) w]
+        [else (loop (cdr rest) (walk-quasiquote! w env (car rest) depth))])))
+
+  ;; (do ((var init step ...) ...) (test result ...) body ...) (spec §5.3):
+  ;; a var is a binder, its init is an expression outside the binders, its
+  ;; step is one inside them, and the test, the results and the body are
+  ;; expressions inside them.
+  (define (walk-do! w env args)
+    (if (null? args)
+        w
+        (let* ([pairs (binding-pairs (car args))]
+               [binders (binders-of (binding-names pairs))]
+               [inner (env-with env binders)]
+               [w (walk-inits! w env pairs)]
+               [w (walk-do-steps! w inner pairs)]
+               [w (add-binders! w binders)]
+               [test (after-n args 1)])
+          (let ([w (if (pair? test)
+                       (walk-forms! w inner (group-items (car test)))
+                       w)])
+            (walk-body! w inner (after-n args 2))))))
+
+  ;; The step expressions of a do loop's bindings, each in the loop's own
+  ;; scope.
+  (define (walk-do-steps! w env pairs)
+    (let loop ([rest pairs] [w w])
+      (cond
+        [(null? rest) w]
+        [else
+         (let ([items (group-items (car rest))])
+           (loop (cdr rest)
+                 (if (pair? (after-n items 2))
+                     (walk-forms! w env (after-n items 2))
+                     w)))])))
 
   ;; Every form of a list, in order.
   (define (walk-forms! w env forms)
@@ -1187,6 +1670,7 @@
           "parameterize" "define-record-type" "match"
           "do" "define-syntax" "letrec*" "define-values"
           "define-condition-type" "meta-cond" "library" "import"
+          "unquote" "unquote-splicing"
           "only" "except" "prefix" "rename" "for"))
 
   ;; Is name one of them?
@@ -1219,9 +1703,11 @@
                                  (in-order (walk-occurrences w)))))]
       [(cs:read_failed _) none]))
 
-  ;; The names of a file's top-level definitions, in file order.
+  ;; The names of a file's top-level definitions, in file order. The name,
+  ;; not the token's text: a record's constructor is written at the record's
+  ;; own name (§5.3, D35).
   (define (definition-names definitions)
-    (map (lambda (def) (cs:token-text (cs:definition-token def))) definitions))
+    (map (lambda (def) (cs:definition-name def)) definitions))
 
   ;;; What one file says about itself
 
@@ -1294,21 +1780,61 @@
         (error 'in-order "two name sites at one position"))
       sorted))
 
-  ;; Is site a before site b in the file?
+  ;; Is site a before site b in the file? Two sites at one position stand on
+  ;; one token and the name decides: the one the token spells first, then the
+  ;; rest by name, so a record's own `point` comes before the `point?` and the
+  ;; `make-point` it makes up (§5.3, D35).
   (define (occurrence-before? a b)
     (let ([ta (cs:occurrence-token a)]
           [tb (cs:occurrence-token b)])
-      (if (= (cs:token-line ta) (cs:token-line tb))
-          (< (cs:token-col ta) (cs:token-col tb))
-          (< (cs:token-line ta) (cs:token-line tb)))))
+      (cond
+        [(< (cs:token-line ta) (cs:token-line tb)) #t]
+        [(> (cs:token-line ta) (cs:token-line tb)) #f]
+        [(< (cs:token-col ta) (cs:token-col tb)) #t]
+        [(> (cs:token-col ta) (cs:token-col tb)) #f]
+        [else (name-before? a b)])))
 
-  ;; Have the sites of a sorted list no two at one position?
+  ;; Two names at one position, as words: the one its token spells first.
+  (define (name-before? a b)
+    (let ([na (site-name a)]
+          [nb (site-name b)])
+      (cond
+        [(string=? na nb) #f]
+        [(string=? na (cs:token-text (cs:occurrence-token a))) #t]
+        [(string=? nb (cs:token-text (cs:occurrence-token b))) #f]
+        [else (string<? na nb)])))
+
+  ;; The name a site gives the token it stands on.
+  (define (site-name site)
+    (match (cs:occurrence-role site)
+      [(cs:definition_name def) (cs:definition-name def)]
+      [(cs:binder b) (cs:binding-name b)]
+      [else (cs:token-text (cs:occurrence-token site))]))
+
+  ;; Have the sites of a sorted list no two at one position, apart from the
+  ;; names a record mints at the one token it writes them at? A record's
+  ;; constructor and predicate are written nowhere but in the record's own
+  ;; name, so their sites share its position, and an accessor that a field
+  ;; spec does not spell shares the field's (§5.3, D35). Two names at one
+  ;; token are what a definition makes, and any other pair is a bug.
   (define (no-two-at-one-position? occurrences)
     (let loop ([rest occurrences])
       (cond
         [(or (null? rest) (null? (cdr rest))) #t]
-        [(same-position? (car rest) (car (cdr rest))) #f]
+        [(same-position? (car rest) (car (cdr rest)))
+         (and (name-site? (car rest))
+              (name-site? (car (cdr rest)))
+              (not (string=? (site-name (car rest)) (site-name (car (cdr rest)))))
+              (loop (cdr rest)))]
         [else (loop (cdr rest))])))
+
+  ;; Is this site the name at a definition, or the name at a binder? Both are
+  ;; a name a form gives to a token, and one token may hold several.
+  (define (name-site? site)
+    (match (cs:occurrence-role site)
+      [(cs:definition_name _) #t]
+      [(cs:binder _) #t]
+      [else #f]))
 
   ;; Are two sites at one position?
   (define (same-position? a b)

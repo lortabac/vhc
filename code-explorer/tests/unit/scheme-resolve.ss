@@ -27,7 +27,7 @@
 (define (role-view role)
   (match role
     [(cs:keyword) 'keyword]
-    [(cs:definition_name def) (list 'define (cs:token-text (cs:definition-token def)))]
+    [(cs:definition_name def) (list 'define (cs:definition-name def))]
     [(cs:binder b) (list 'binder (cs:token-line (cs:binding-token b)))]
     [(cs:top def) (list 'top (cs:definition-anchor def))]
     [(cs:local b) (list 'local (cs:token-line (cs:binding-token b)))]
@@ -76,12 +76,54 @@
 (define (definition-view def)
   (list (cs:definition-anchor def) (kind-view (cs:definition-kind def))))
 
-;; A definition's kind as a word: a value or a procedure, or a name a
-;; library exports and does not define.
+;; A definition's kind as a word: a value or a procedure, a name a library
+;; exports and does not define, and the three a record, a condition and a
+;; syntax mint their names as (spec §5.3).
 (define (kind-view kind)
   (match kind
     [(cs:def_value) 'value]
-    [(cs:def_export) 'export]))
+    [(cs:def_export) 'export]
+    [(cs:def_record) 'record]
+    [(cs:def_condition) 'condition]
+    [(cs:def_syntax) 'syntax]))
+
+;; The definition sites of a text, in file order: the name the token spells,
+;; its line, and the anchor of the definition the site is the name of. Two of
+;; a record's names share one token, so a line of this list may repeat a name
+;; and its line (spec §5.3, D35).
+(define (define-sites-of text)
+  (let ([r (resolve-text text)])
+    (map (lambda (occ)
+           (let ([tok (cs:occurrence-token occ)])
+             (list (cs:token-text tok) (cs:token-line tok)
+                   (match (cs:occurrence-role occ)
+                     [(cs:definition_name def) (cs:definition-anchor def)]
+                     [else 'not-a-definition]))))
+         (filter (lambda (occ) (match (cs:occurrence-role occ)
+                                 [(cs:definition_name _) #t]
+                                 [else #f]))
+                 (cs:resolved-occurrences r)))))
+
+;; The names a text's binders bind, in file order: the token the name is
+;; written at, its line, and the name. The first two are not the third at a
+;; body record, whose constructor is written at the record's own name (§5.3,
+;; D35).
+(define (bound-names-of text)
+  (map (lambda (occ)
+         (list (cs:token-text (cs:occurrence-token occ))
+               (cs:token-line (cs:occurrence-token occ))
+               (match (cs:occurrence-role occ)
+                 [(cs:binder b) (cs:binding-name b)]
+                 [else 'not-a-binder])))
+       (filter (lambda (occ) (match (cs:occurrence-role occ)
+                               [(cs:binder _) #t]
+                               [else #f]))
+               (cs:resolved-occurrences (resolve-text text)))))
+
+;; The sites of one name in a file of the repo, against no interface.
+(define (named-real-sites path name)
+  (filter (lambda (s) (string=? (car s) name))
+          (map site-view (cs:resolved-occurrences (resolve-path path)))))
 
 ;; A site without its line, for the checks about one rule.
 (define (name-roles sites)
@@ -457,19 +499,49 @@
                     (list "y" 1 'unresolved))
               (sites-of "((f x) y)"))
 
-;; A match clause's pattern is T06's: its variables are binders there, so T03
-;; records no site in it rather than guessing one. The scrutinee and the body
-;; are expressions.
-(check-equal! "scheme-resolve: a match pattern has no site"
+;;; match
+
+;; A pattern's variables bind its own clause's body. `()` and the `cons` and
+;; `pair` heads are keywords, `_` skips a field and binds nothing, `else` is
+;; the clause word, and a `(C p ...)` head is a constructor: no file of the
+;; repo defines one in X1, so it is unresolved, and X2's schema is what links
+;; it (§5.3, §6.4).
+(check-equal! "scheme-resolve: a pattern's variables bind its clause"
               (list (list "match" 1 'keyword)
                     (list "e" 1 'unresolved)
+                    (list "core:e" 1 'unresolved)
+                    (list "u" 1 (list 'binder 1))
+                    (list "m" 1 (list 'binder 1))
+                    (list "o" 1 (list 'binder 1))
                     (list "f" 1 'unresolved)
-                    (list "u" 1 'unresolved))
-              (sites-of "(match e [(core:e u m o) (f u)])"))
+                    (list "u" 1 (list 'local 1)))
+              (sites-of "(match e [(core:e u m o) (f u)])\n"))
 
-;; A pattern variable is no name site, so a top-level name of the same name
-;; is not linked from the pattern.
-(check-equal! "scheme-resolve: a pattern variable is no site"
+;; `_` binds nothing, and `else` is the clause word: a body's `_` would be a
+;; use of a name nothing binds, and there is no such name in the pattern.
+(check-equal! "scheme-resolve: _ and else in a pattern are no binders"
+              (list (list "match" 1 'keyword)
+                    (list "e" 1 'unresolved)
+                    (list "cons" 1 'keyword)
+                    (list "else" 1 'keyword))
+              (sites-of "(match e [(cons _ _) 1] [else 2])\n"))
+
+;; Two clauses may reuse a name as two binders: each body's use is its own
+;; clause's, and the two binders are two sites, each at its own line.
+(check-equal! "scheme-resolve: two clauses may reuse a name"
+              (list (list "match" 1 'keyword)
+                    (list "x" 1 'unresolved)
+                    (list "a" 1 (list 'binder 1))
+                    (list "a" 1 (list 'local 1))
+                    (list "a" 2 (list 'binder 2))
+                    (list "a" 2 (list 'local 2)))
+              (sites-of (string-append "(match x [a a]\n"
+                                       "  [a a])\n")))
+
+;; A pattern variable wins over a top-level definition of its name, which is
+;; what T03 got wrong: its body's `reps` was the file's, and now it is the
+;; pattern's.
+(check-equal! "scheme-resolve: a pattern's name wins over a top-level one"
               (list (list "define" 1 'keyword)
                     (list "reps" 1 (list 'define "reps"))
                     (list "define" 2 'keyword)
@@ -477,26 +549,50 @@
                     (list "rep" 2 (list 'binder 2))
                     (list "match" 3 'keyword)
                     (list "rep" 3 (list 'local 2))
+                    (list "core:tuple" 3 'unresolved)
+                    (list "reps" 3 (list 'binder 3))
                     (list "exists" 3 'unresolved)
                     (list "has-sum?" 3 (list 'top "def:has-sum?"))
-                    (list "reps" 3 (list 'top "def:reps")))
+                    (list "reps" 3 (list 'local 3))
+                    (list "else" 4 'keyword))
               (sites-of (string-append
                          "(define reps 1)\n"
                          "(define (has-sum? rep)\n"
                          "  (match rep [(core:tuple reps) (exists has-sum? reps)]\n"
                          "    [else #f]))\n")))
 
-;; A clause body that uses a pattern variable still links to the top-level
-;; name until T06 mints the binder: one wrong link, reported for T06.
-(check-equal! "scheme-resolve: a match body is an expression"
-              (list (list "define" 1 'keyword)
-                    (list "f" 1 (list 'define "f"))
-                    (list "x" 1 (list 'binder 1))
-                    (list "match" 2 'keyword)
-                    (list "x" 2 (list 'local 1))
-                    (list "g" 2 'unresolved))
-              (sites-of (string-append "(define (f x)\n"
-                                       "  (match x [(a) (g)]))\n")))
+;; The two body uses T03 linked to a top-level name: `tests/unit/lower.ss`'s
+;; `reps` is the pattern's at line 3027, and `checker/exhaust.sls:300`'s head
+;; is unresolved while its fields bind (spec §5.3, §6.4).
+(check-equal! "scheme-resolve: a real body use reaches its pattern's binder"
+              (list (list "reps" 3027 (list 'binder 3027))
+                    (list "reps" 3027 (list 'local 3027)))
+              (filter (lambda (s) (= (car (cdr s)) 3027))
+                      (named-real-sites "tests/unit/lower.ss" "reps")))
+
+(check-equal! "scheme-resolve: a real pattern head is unresolved, its fields bind"
+              (list (list "sx:p_con" 300 'unresolved)
+                    (list "ps" 300 (list 'binder 300)))
+              (filter (lambda (s) (and (= (car (cdr s)) 300)
+                                      (or (string=? (car s) "sx:p_con")
+                                          (string=? (car s) "ps"))))
+                      (map site-view
+                           (cs:resolved-occurrences
+                            (resolve-path "checker/exhaust.sls")))))
+
+;; A nested pattern's variable binds the whole clause body, and `(quote x)` in
+;; a pattern is data.
+(check-equal! "scheme-resolve: a nested pattern binds the whole body"
+              (list (list "match" 1 'keyword)
+                    (list "x" 1 'unresolved)
+                    (list "pair" 1 'keyword)
+                    (list "a" 1 (list 'binder 1))
+                    (list "cons" 1 'keyword)
+                    (list "b" 1 (list 'binder 1))
+                    (list "list" 1 'unresolved)
+                    (list "a" 1 (list 'local 1))
+                    (list "b" 1 (list 'local 1)))
+              (sites-of "(match x [(pair a (cons b _)) (list a b)])\n"))
 
 ;; #' is an other literal, so the group after it is a live sibling.
 (check-equal! "scheme-resolve: #'(a b) leaves a and b live"
@@ -508,14 +604,260 @@
                     (list "define" 2 'keyword) (list "y" 2 (list 'define "y")))
               (sites-of (string-append "(define x 'sym)\n(define y '(a b))\n")))
 
-;; (quote e) is data too, and so is a quasiquote's datum: the unquoted parts
-;; are §5.3's rule for T06.
-(check-equal! "scheme-resolve: (quote e) and a quasiquote are data"
-              (list (list "define" 1 'keyword) (list "x" 1 (list 'define "x"))
-                    (list "quote" 1 'keyword)
-                    (list "define" 2 'keyword) (list "y" 2 (list 'define "y")))
-              (sites-of (string-append "(define x (quote a b))\n"
-                                       "(define y `(c ,d))\n")))
+;; (quote e) is data, and so is a quasiquote's datum; the unquoted parts are
+;; expressions (§5.3). A `,x` one quasiquote deeper is data of that level.
+(check-equal! "scheme-resolve: a quasiquote resolves only its unquoted parts"
+              (list (list "define" 1 'keyword) (list "b" 1 (list 'define "b"))
+                    (list "define" 2 'keyword) (list "c" 2 (list 'define "c"))
+                    (list "define" 3 'keyword) (list "y" 3 (list 'define "y"))
+                    (list "b" 3 (list 'top "def:b"))
+                    (list "c" 3 (list 'top "def:c"))
+                    (list "b" 3 (list 'top "def:b")))
+              (sites-of (string-append "(define b 1)\n"
+                                       "(define c 2)\n"
+                                       "(define y `(a ,b ,@c (d ,b)))\n")))
+
+(check-equal! "scheme-resolve: a quasiquote inside a quasiquote is data too"
+              (list (list "define" 1 'keyword) (list "y" 1 (list 'define "y"))
+                    (list "define" 2 'keyword) (list "x" 2 (list 'define "x"))
+                    (list "y" 2 (list 'top "def:y")))
+              (sites-of (string-append "(define y 1)\n"
+                                       "(define x `(a `(b ,,y ,c)))\n")))
+
+;;; The rest of §5.3: records, conditions, syntax, values, do, the clause
+;;; words
+
+;; A record's names are definitions (spec §5.3): the record name, the
+;; constructor and the predicate it makes up — all three written at the
+;; record's one token, in name order (D35) — and each field's accessor and
+;; mutator, at the field.
+(check-equal! "scheme-resolve: a record mints its names as definitions"
+              (list (list "point" 1 "def:point")
+                    (list "point" 1 "def:make-point")
+                    (list "point" 1 "def:point?")
+                    (list "x" 2 "def:point-x")
+                    (list "y" 2 "def:point-y")
+                    (list "y" 2 "def:point-y-set!"))
+              (define-sites-of (string-append "(define-record-type point\n"
+                                              "  (fields x (mutable y))\n"
+                                              "  (sealed #t))\n")))
+
+;; Their kind is the record's, and the file's own definitions keep the kind
+;; they had.
+(check-equal! "scheme-resolve: a record's names are record definitions"
+              (list (list "def:point" 'record) (list "def:make-point" 'record)
+                    (list "def:point?" 'record) (list "def:point-x" 'record)
+                    (list "def:point-y" 'record) (list "def:point-y-set!" 'record)
+                    (list "def:bump!" 'value))
+              (definitions-in no-env "x/fixture.ss"
+                              (string-append
+                               "(define-record-type point (fields x (mutable y)))\n"
+                               "(define (bump! p) (point-x p))\n")))
+
+;; A record of a shape the checker rejects mints no name this read cannot
+;; place: no accessor off a field spec's literal, none off a head that is no
+;; `immutable` and no `mutable`, and none off a name spec that spells no
+;; record name — a field name `bad-field-x` off a record name that does not
+;; exist would link to nothing (spec §5.3, D35).
+(check-equal! "scheme-resolve: a record of an invalid shape mints no phantom name"
+              (list (list "def:bad-field" 'record)
+                    (list "def:make-bad-field" 'record)
+                    (list "def:bad-field?" 'record)
+                    (list "def:b" 'record)
+                    (list "def:bad-field-a-set!" 'record))
+              (definitions-in no-env "x/fixture.ss"
+                              (string-append
+                               "(define-record-type bad-field\n"
+                               "  (fields (mutable a b) (other c) 1))\n"
+                               "(define-record-type (bad-name make-bad-name)\n"
+                               "  (fields a))\n")))
+
+;; The same, on the fixture that holds them for the checker.
+(check-equal! "scheme-resolve: the checker's fail fixture mints no phantom name"
+              '()
+              (filter (lambda (anchor)
+                        (or (string=? anchor "def:-a")
+                            (string=? anchor "def:bad-field-1")
+                            (string=? anchor "def:bad-field-c")
+                            (string=? anchor "def:bad-name")))
+                      (map cs:definition-anchor
+                           (cs:resolved-definitions
+                            (resolve-path "tests/checker/fail/syntax-record.sls")))))
+
+;; The clause words are keywords, the field names are no name site of their
+;; own, and a use of an accessor is a use of the definition it minted.
+(check-equal! "scheme-resolve: a record's clause words are keywords"
+              (list (list "define-record-type" 1 'keyword)
+                    (list "fields" 1 'keyword)
+                    (list "mutable" 1 'keyword)
+                    (list "define" 2 'keyword)
+                    (list "point-x" 2 (list 'top "def:point-x")))
+              (filter (lambda (s)
+                        (or (eq? (car (cdr (cdr s))) 'keyword)
+                            (not (memv (string->symbol (car s))
+                                       '(point x get p)))))
+                      (sites-of (string-append
+                                 "(define-record-type point"
+                                 " (fields (mutable x)))\n"
+                                 "(define (get p) (point-x p))\n"))))
+
+;; The other spelling: `(name make pred)` spells the three, and a field spec
+;; spells its own accessor and mutator (§5.3).
+(check-equal! "scheme-resolve: a record's spelled names are its own"
+              (list (list "pt" 1 "def:pt") (list "make-pt" 1 "def:make-pt")
+                    (list "pt?" 1 "def:pt?")
+                    (list "pt-x" 2 "def:pt-x")
+                    (list "pt-y" 3 "def:pt-y") (list "set-pt-y!" 3 "def:set-pt-y!"))
+              (define-sites-of (string-append
+                                "(define-record-type (pt make-pt pt?)\n"
+                                "  (fields (immutable x pt-x)\n"
+                                "          (mutable y pt-y set-pt-y!)))\n")))
+
+;; A condition's name, constructor, predicate and accessors are definitions,
+;; and its parent is a use of another library's condition (§5.3).
+(check-equal! "scheme-resolve: a condition mints four definitions"
+              (list (list "cond1" 1 "def:cond1")
+                    (list "make-cond1" 1 "def:make-cond1")
+                    (list "cond1?" 1 "def:cond1?")
+                    (list "cond1-field" 2 "def:cond1-field"))
+              (define-sites-of (string-append
+                                "(define-condition-type cond1 parent"
+                                " make-cond1 cond1?\n"
+                                "  (field cond1-field))\n")))
+
+;; The real one: vhc/runtime/exception.sls exports these four, and this is
+;; what makes its importers' uses reach a `def:` anchor (spec §5.3, §5.4).
+(check-equal! "scheme-resolve: exception.sls's condition names are definitions"
+              (list (list "def:&haskell-exception" 'condition)
+                    (list "def:make-haskell-exception" 'condition)
+                    (list "def:haskell-exception?" 'condition)
+                    (list "def:haskell-exception-payload" 'condition))
+              (filter (lambda (d) (eq? (car (cdr d)) 'condition))
+                      (map definition-view
+                           (cs:resolved-definitions
+                            (resolve-path "vhc/runtime/exception.sls")))))
+
+(check-equal! "scheme-resolve: a condition's parent is a use"
+              (list (list "&serious" 22 (list 'external '("chezscheme"))))
+              (named-real-sites "vhc/runtime/exception.sls" "&serious"))
+
+;; A define-syntax's name is a definition and its body is no site at all: the
+;; atoms `lambda`, `stx` and `syntax-case` hold nothing, and `e` is the
+;; pattern's, which is data (§5.3).
+(check-equal! "scheme-resolve: a syntax's name is a definition, its body no site"
+              (list (list "define-syntax" 1 'keyword)
+                    (list "twice" 1 (list 'define "twice"))
+                    (list "define" 3 'keyword)
+                    (list "f" 3 (list 'define "f"))
+                    (list "e" 3 (list 'binder 3))
+                    (list "twice" 3 (list 'top "def:twice"))
+                    (list "e" 3 (list 'local 3)))
+              (sites-of (string-append
+                         "(define-syntax twice\n"
+                         "  (lambda (stx) (syntax-case stx () [(_ e) #'(+ e e)])))\n"
+                         "(define (f e) (twice e))\n")))
+
+;; The real one: vhc/match.sls mints `match` and nothing else (spec §5.3).
+(check-equal! "scheme-resolve: match.sls mints one definition"
+              (list (list "def:match" 'syntax))
+              (map definition-view
+                   (cs:resolved-definitions (resolve-path "vhc/match.sls"))))
+
+;; Every name a define-values binds is a definition, and its value is an
+;; expression like any other (§5.3).
+(check-equal! "scheme-resolve: define-values binds each name"
+              (list (list "a" 1 "def:a") (list "b" 1 "def:b"))
+              (define-sites-of "(define-values (a b) (values 1 (f)))\n"))
+
+(check-equal! "scheme-resolve: a define-values value is an expression"
+              (list (list "a" 1 (list 'define "a"))
+                    (list "b" 1 (list 'define "b"))
+                    (list "values" 1 'unresolved)
+                    (list "f" 1 'unresolved)
+                    (list "g" 2 (list 'define "g"))
+                    (list "list" 2 'unresolved)
+                    (list "a" 2 (list 'top "def:a"))
+                    (list "b" 2 (list 'top "def:b")))
+              (filter (lambda (s)
+                        (not (eq? (car (cdr (cdr s))) 'keyword)))
+                      (sites-of (string-append
+                                 "(define-values (a b) (values 1 (f)))\n"
+                                 "(define (g) (list a b))\n"))))
+
+;; A do's binders bind its test, its results and its body; the inits are
+;; outside them, the steps inside (§5.3).
+(check-equal! "scheme-resolve: do's binders bind its test and body"
+              (list (list "n" 1 (list 'binder 1))
+                    (list "i" 2 (list 'binder 2))
+                    (list "i" 2 (list 'local 2))
+                    (list "s" 2 (list 'binder 2))
+                    (list "s" 2 (list 'local 2))
+                    (list "i" 2 (list 'local 2))
+                    (list "i" 3 (list 'local 2))
+                    (list "n" 3 (list 'local 1))
+                    (list "s" 3 (list 'local 2))
+                    (list "i" 4 (list 'local 2)))
+              (filter (lambda (s)
+                        (memv (string->symbol (car s)) '(i s n)))
+                      (sites-of (string-append
+                                 "(define (f n)\n"
+                                 "  (do ([i 0 (+ i 1)] [s 0 (+ s i)])\n"
+                                 "      ((= i n) s)\n"
+                                 "    (g i)))\n"))))
+
+;; The `else` and `=>` of a cond, a case and a guard clause are keywords
+;; (§5.3); the case's key list `((a))` is data and holds no site, and a
+;; definition of `=>` still wins, which the next check shows.
+(check-equal! "scheme-resolve: else and => are keywords"
+              (list (list "define" 1 'keyword)
+                    (list "cond" 2 'keyword) (list "=>" 2 'keyword)
+                    (list "else" 2 'keyword)
+                    (list "define" 3 'keyword)
+                    (list "case" 4 'keyword) (list "=>" 4 'keyword)
+                    (list "else" 4 'keyword)
+                    (list "define" 5 'keyword)
+                    (list "guard" 6 'keyword) (list "else" 6 'keyword))
+              (filter (lambda (s)
+                        (or (eq? (car (cdr (cdr s))) 'keyword)
+                            (string=? (car s) "=>")))
+                      (sites-of (string-append
+                                 "(define (f x)\n"
+                                 "  (cond [(= x 1) => (g)] [else 2]))\n"
+                                 "(define (h x)\n"
+                                 "  (case x [((a)) => (g)] [else 2]))\n"
+                                 "(define (k x)\n"
+                                 "  (guard (e [else 2]) (g x)))\n"))))
+
+(check-equal! "scheme-resolve: a bound => is a use, not a keyword"
+              (list (list "=>" 1 (list 'binder 1))
+                    (list "=>" 2 (list 'local 1))
+                    (list "=>" 2 (list 'local 1)))
+              (filter (lambda (s) (string=? (car s) "=>"))
+                      (sites-of (string-append
+                                 "(define (f =>)\n"
+                                 "  (cond [(g) => (h)] [else =>]))\n"))))
+
+;; A body's record binds to the end of the body (§5.3, G7): the names it
+;; mints are the binders, written at the record's and the field's own tokens.
+(check-equal! "scheme-resolve: a body record's names are its binders"
+              (list (list "box" 2 "box") (list "box" 2 "box?")
+                    (list "box" 2 "make-box")
+                    (list "v" 2 "box-v") (list "v" 2 "box-v-set!")
+                    (list "b" 3 "b"))
+              (bound-names-of (string-append
+                               "(define (f)\n"
+                               "  (define-record-type box (fields (mutable v)))\n"
+                               "  (let ([b (make-box 1)]) (box-v b)))\n")))
+
+(check-equal! "scheme-resolve: a body record's uses are its own binders"
+              (list (list "make-box" 3 (list 'local 2))
+                    (list "box-v" 3 (list 'local 2)))
+              (filter (lambda (s) (or (string=? (car s) "make-box")
+                                      (string=? (car s) "box-v")))
+                      (sites-of (string-append
+                                 "(define (f)\n"
+                                 "  (define-record-type box (fields (mutable v)))\n"
+                                 "  (let ([b (make-box 1)]) (box-v b)))\n"))))
 
 (check-equal! "scheme-resolve: #; drops the form after it"
               (list "def:c") (anchors-of "#; (define b 2) (define c 3)"))
@@ -720,6 +1062,7 @@
 (check-equal! "scheme-resolve: an imported match is still a keyword"
               (list (list "match" 3 'keyword)
                     (list "x" 3 (list 'local 2))
+                    (list "a" 3 'unresolved)
                     (list "a" 3 'unresolved))
               (let ([env (import-env-of (list (interface-at "vhc/match.sls"
                                                                  '("vhc" "match")
@@ -893,8 +1236,11 @@
 
 ;;; The invariants, over every tracked Scheme file
 
-;; Are the sites strictly increasing in (line, col), with no two at one
-;; position (spec §5.3)?
+;; Are the sites in (line, col) order, with no two at one position but two
+;; name sites of different names (spec §5.3, D35)? A record mints three names
+;; at the one token it writes them at, a body's record three binders, so a
+;; tie there is expected; two sites of one name at one position are one name
+;; drawn twice, and the resolver stops the run on those.
 (define (ordered? sites)
   (let loop ([rest sites])
     (cond
@@ -904,8 +1250,26 @@
              [tb (cs:occurrence-token (car (cdr rest)))])
          (and (or (< (cs:token-line ta) (cs:token-line tb))
                   (and (= (cs:token-line ta) (cs:token-line tb))
-                       (< (cs:token-col ta) (cs:token-col tb))))
+                       (or (< (cs:token-col ta) (cs:token-col tb))
+                           (and (name-site? (car rest))
+                                (name-site? (car (cdr rest)))
+                                (not (string=? (site-name (car rest))
+                                               (site-name (car (cdr rest)))))))))
               (loop (cdr rest))))])))
+
+;; The name a site gives the token it stands on.
+(define (site-name site)
+  (match (cs:occurrence-role site)
+    [(cs:definition_name def) (cs:definition-name def)]
+    [(cs:binder b) (cs:binding-name b)]
+    [else (cs:token-text (cs:occurrence-token site))]))
+
+;; Is this site the name at a definition, or the name at a binder?
+(define (name-site? site)
+  (match (cs:occurrence-role site)
+    [(cs:definition_name _) #t]
+    [(cs:binder _) #t]
+    [else #f]))
 
 ;; Is every definition's name token one definition_name site, and no more?
 (define (definitions-named? definitions sites)
@@ -1028,8 +1392,8 @@
 
 ;; A file that resolved to nothing would hold both invariants for free, so
 ;; the counts are pinned too.
-(check-equal! "scheme-resolve: lower.sls has 190 definitions and its sites"
-              (list 190 #t)
+(check-equal! "scheme-resolve: lower.sls has 195 definitions and its sites"
+              (list 195 #t)
               (let ([r (resolve-path "vhc/backend/lower.sls")])
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
@@ -1041,16 +1405,18 @@
               (list #t #t #t)
               (list (list-ref corpus 0)
                     (> (list-ref corpus 3) 10000)
-                    (> (list-ref corpus 4) 40000)))
+                    (> (list-ref corpus 4) 38000)))
 
-;; The def_exports the export lists mint, over the corpus: the record,
-;; condition and syntax names T06 takes over (spec §5.4). A bound and no
-;; exact number: a file that exports a name it does not define moves it, and
-;; this test reads git ls-files, so its number holds only for a staged tree
+;; The def_exports the export lists mint, over the corpus (spec §5.4): T06
+;; takes the record, condition and syntax names over as definitions, so what
+;; is left is a re-export, and the count fell from 707 in 34 files to 482 in
+;; 4 — vhc/runtime.sls's 475 among them. Exact, and it holds for a staged
+;; tree: this test reads git ls-files, and an untracked file is no file
 ;; (T05's own fixture moved it once). What a def_export is, is pinned below,
-;; where the fact is small and cannot move; T06 collapses the count here.
-(check! "scheme-resolve: the corpus's def_exports stay in range"
-        (and (> (list-ref corpus 5) 700) (>= (list-ref corpus 6) 34)))
+;; where the fact is small and cannot move.
+(check-equal! "scheme-resolve: the corpus's def_exports are re-exports now"
+              (list 482 4)
+              (list (list-ref corpus 5) (list-ref corpus 6)))
 
 ;; An export list's name the file does not define is one def_export, anchored
 ;; in the export list and not at a definition that isn't there; the name it
@@ -1189,7 +1555,7 @@
 ;; defining it, so one step stops there and the anchor exists (§5.4).
 (check-equal! "scheme-resolve: a re-export's use stops where its anchor is"
               (list 'imported (list "vhc" "runtime" "exception")
-                    "vhc/runtime/exception.sls" "exp:haskell-exception?")
+                    "vhc/runtime/exception.sls" "def:haskell-exception?")
               (real-role "tests/checker/pass/runtime-exception.sls" "haskell-exception?"
                          13))
 
@@ -1231,7 +1597,7 @@
 
 ;; One of them, by name: the library that exports it without defining it.
 (check-equal! "scheme-resolve: runtime.sls's haskell-exception? goes one step"
-              (list "vhc/runtime/exception.sls" "exp:haskell-exception?")
+              (list "vhc/runtime/exception.sls" "def:haskell-exception?")
               (let loop ([rest (real-exports "vhc/runtime.sls")])
                 (cond
                   [(null? rest) 'none]
@@ -1256,7 +1622,7 @@
 ;; one. T06 moves the record, condition and syntax names, and this number
 ;; changes with it.
 (check-equal! "scheme-resolve: the chase takes 475 exports off their own file"
-              (list 475 390 85 1)
+              (list 475 475 0 1)
               (let loop ([rest (filter scheme-path? (tracked-paths))]
                          [moved 0] [defs 0] [exps 0] [files 0])
                 (cond

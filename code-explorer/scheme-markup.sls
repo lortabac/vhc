@@ -106,27 +106,28 @@
         (and (= (cs:token-line a) (cs:token-line b))
              (< (cs:token-col a) (cs:token-col b)))))
 
-  ;; The site at the token's own position, or none; the cursor moves past
-  ;; it. The sites come in (line, col) order and each one is at the start of
-  ;; a token of this read, so the cursor only moves forward. A site behind
-  ;; the token being marked would be marked nowhere and its name would come
-  ;; out wrong: the run stops instead of writing a page that lies.
+  ;; The sites at the token's own position, in order, the cursor moved past
+  ;; them. The sites come in (line, col) order and each one is at the start of
+  ;; a token of this read, so the cursor only moves forward. One token holds
+  ;; one site, except a record's name: its constructor and predicate are
+  ;; written nowhere else, so their sites share its position (§5.3, D35). A
+  ;; site behind the token being marked would be marked nowhere and its name
+  ;; would come out wrong: the run stops instead of writing a page that lies.
   (define (site-of! m tok)
-    (let loop ()
+    (let loop ([found '()])
       (let ([rest (markup-sites m)])
         (cond
-          [(null? rest) none]
+          [(or (null? rest) (not (same-position? (cs:occurrence-token (car rest)) tok)))
+           (cond
+             [(and (pair? rest)
+                   (before? (cs:occurrence-token (car rest)) tok))
+              (error 'site-of "a site the markup passed: line "
+                     (cs:token-line (cs:occurrence-token (car rest))) " column "
+                     (cs:token-col (cs:occurrence-token (car rest))))]
+             [else (reverse found)])]
           [else
-           (let ([site (car rest)])
-             (cond
-               [(same-position? (cs:occurrence-token site) tok)
-                (markup-sites-set! m (cdr rest))
-                (some site)]
-               [(before? (cs:occurrence-token site) tok)
-                (error 'site-of "a site the markup passed: line "
-                       (cs:token-line (cs:occurrence-token site)) " column "
-                       (cs:token-col (cs:occurrence-token site)))]
-               [else none]))]))))
+           (markup-sites-set! m (cdr rest))
+           (loop (cons (car rest) found))]))))
 
   ;; Ends the line the cursor is on: its tail from the cursor is plain
   ;; source, and the line is done.
@@ -177,14 +178,24 @@
           (close-line! m)
           (loop (cdr segments))))))
 
-  ;; Adds one piece for a whole token and moves the cursor past it. A token
-  ;; with a site is one piece: a link or an anchor holds one text.
-  (define (add-token-piece! m piece text)
-    (markup-open-set! m (cons piece (markup-open m)))
+  ;; Adds one piece per site and moves the cursor past the token. The first
+  ;; site's piece holds the token's text; any other holds none, an anchor whose
+  ;; name is written nowhere but here — a record's constructor and predicate
+  ;; sit on the record's own name, and its default accessors on their field
+  ;; (§5.3, D35). A link or an anchor holds one text, so the extra ones get a
+  ;; copy of the token with no text.
+  (define (add-token-pieces! m sites tok text)
+    (let loop ([rest sites] [tok tok])
+      (when (pair? rest)
+        (markup-open-set! m (cons ((markup-piece-of m)
+                                   (cs:occurrence-role (car rest))
+                                   tok)
+                                  (markup-open m)))
+        (loop (cdr rest) (cs:token-with-text tok ""))))
     (markup-col-set! m (+ (markup-col m) (string-length text))))
 
-  ;; Marks one token: the plain source up to it, then the piece its site
-  ;; makes, or the piece its own kind makes. A token that meets no site is
+  ;; Marks one token: the plain source up to it, then the piece its sites
+  ;; make, or the piece its own kind makes. A token that meets no site is
   ;; what T02 drew: a comment, a string, a literal, or plain source.
   (define (mark-token! m tok)
     (advance! m (cs:token-line tok))
@@ -193,12 +204,12 @@
           [to (- (cs:token-col tok) 1)])
       (when (< from to)
         (add-plain! m (substring line from to)))
-      (let* ([site (site-of! m tok)]
+      (let* ([sites (site-of! m tok)]
              [text (cs:token-text tok)])
         (cond
-          [(not site) (mark-segments! m (marked-kind tok) text)]
+          [(null? sites) (mark-segments! m (marked-kind tok) text)]
           [(null? (cdr (split-lines text)))
-           (add-token-piece! m ((markup-piece-of m) (cs:occurrence-role site) tok) text)]
+           (add-token-pieces! m sites tok text)]
           [else
            ;; A link or an anchor holds one text, and a token that crosses
            ;; lines is drawn one piece per line: the two can't both hold.
@@ -341,7 +352,7 @@
   ;; not as a definition it cannot see (§4.6, D32).
   (define (outline-entry def exports)
     (let* ([token (cs:definition-token def)]
-           [name (cs:token-text token)])
+           [name (cs:definition-name def)])
       (cx:make-outline_entry name (cs:token-line token)
                              (some? (memp (lambda (export) (string=? export name))
                                           exports))
