@@ -1,0 +1,59 @@
+% What the Scheme reader gives the rest of X1 (spec §5.1): the file's
+% tokens with their positions, and its forms. Everything downstream reads
+% these, and the comment kinds are the only difference §4.3 and §7 need.
+:- module(cx_scheme, [type(token_kind/0), type(token/0), type(form/0),
+                      type(read_reason/0), type(read_error/0),
+                      type(read_result/0)]).
+:- use_module(scheme).
+
+% What a token is (spec §5.1). A line comment is a `;` to the end of the
+% line, without the newline; a block comment is `#| … |#`, and the two
+% are apart because §7 asks for a block comment by name. The rest are the
+% reader's reading of the leaves: brackets, the four literal kinds, an
+% identifier, a `.`, and the four marks that quote what follows. An
+% other literal is one token whatever `#` starts it: #t, #!eof, #<void>,
+% #%foo, #; and the four #' #` #, #,@ marks, so that the mark in one of
+% them is not a token of its own.
+:- chr_type token_kind ---> line_comment ; block_comment
+                          ; open_bracket ; close_bracket
+                          ; string_lit ; char_lit ; number_lit ; other_lit
+                          ; identifier ; dot
+                          ; quote_mark ; quasiquote_mark
+                          ; unquote_mark ; unquote_splice_mark.
+
+% One token: its kind, its text as the source had it, and where it starts.
+% line and col are 1-based and col counts characters, not bytes. A block
+% comment or a string that spans lines is one token: line is its first
+% line and its text holds the newlines. Every consumer depends on that:
+% §4.3 shows a token's text, §7 quotes a Note that may run over lines.
+:- chr_type token ---> token(kind :: token_kind, text :: string,
+                             line :: int, col :: int).
+
+% A form of the file: a leaf token, a bracketed group, or a form with a
+% mark on the front. group holds the two bracket tokens, so a renderer
+% can tell `(a)` from `[a]`; quoted holds the mark (`'` ` ` `,` `,@`).
+% The items share the tokens of the token list, no copies.
+:- chr_type form ---> atom(token :: token)
+                    ; group(open :: token, items :: list(form),
+                            close :: token)
+                    ; quoted(mark :: token, inner :: form).
+
+% Why the reader stopped (§5.1; the messages are G8's). The unterminated
+% three are a token that never ends before the file does, unclosed_bracket
+% an opener with no close, unexpected_close a close with no open.
+:- chr_type read_reason ---> unterminated_string ; unterminated_block_comment
+                           ; unterminated_symbol ; unclosed_bracket
+                           ; unexpected_close.
+
+% A read that stopped: the reason and where it gave up. line and col are
+% that of the token it could not finish, or of the bracket that broke.
+:- chr_type read_error ---> read_error(reason :: read_reason,
+                                       line :: int, col :: int).
+
+% What read-scheme gives: the tokens and the forms of a file, or the
+% first error. Both lists are in file order, and a form holds token
+% records of the token list itself, no copies. The forms are a subset:
+% no comment becomes a form.
+:- chr_type read_result ---> read_ok(tokens :: list(token),
+                                     forms :: list(form))
+                           ; read_failed(error :: read_error).
