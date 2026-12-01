@@ -163,12 +163,14 @@ a:hover {
   text-decoration: underline wavy var(--muted);
 }
 
-/* A use (spec §4.4): the name itself is the link, so a copy of the code
-   takes the code and the dotted rule keeps the link visible without
-   colouring half a page. */
+/* A use (spec §4.4, D32): the name itself is the link, so a copy of the
+   code takes the code and a thin rule keeps the link visible without
+   colouring half a page. Solid, never dotted: dotted is a guess's mark
+   (§4.4, D22), which is X2's and not this resolver's to spend. */
 a.use {
   color: inherit;
-  text-decoration: underline dotted var(--rule);
+  text-decoration: underline solid var(--rule);
+  text-decoration-thickness: 1px;
 }
 
 a.use:hover {
@@ -209,10 +211,10 @@ a.use.local:hover {
   font-size: 0.85em;
 }
 
-/* The unresolved report (spec §4.7, D29): the count on the entry page, and
-   the page's two sections, each a file and its names as a list. No
-   sidebar frame: the page is at the output root, like the two trees
-   (G9). */
+/* The unresolved report (spec §4.7, D29): the entry page's count line, the
+   page's own `total`, its two sections (each a file and its names as a
+   list) and the sentence over a section. No sidebar frame: the page is at
+   the output root, like the two trees (G9). */
 .unresolved {
   margin: 0 0.75em;
 }
@@ -221,7 +223,6 @@ main {
   padding: 0 0.75em 2em;
 }
 
-.unresolved-page .total,
 .total {
   margin: 0.75em 0;
   font-size: 1.05em;
@@ -246,8 +247,7 @@ main {
   font-size: 1em;
 }
 
-.gap,
-.empty {
+.gap {
   margin: 0.2em 0 0.6em;
   color: var(--muted);
 }

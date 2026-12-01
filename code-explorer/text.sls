@@ -1,5 +1,6 @@
 ;;; Reading a file as text or as a stub when it holds none, and writing
-;;; text back out. The Scheme and YCHR readers of X1 sit on top of this.
+;;; text back out. The Scheme reader of X1 and the YCHR reader of X2 sit on
+;;; top of this.
 ;;;
 ;;; split-lines is the one rule for line ends (spec §3): a line ends at
 ;;; #\newline, and one #\return before it is dropped. So a CRLF file

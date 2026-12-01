@@ -1409,13 +1409,13 @@
 
 ;; The def_exports the export lists mint, over the corpus (spec §5.4): T06
 ;; takes the record, condition and syntax names over as definitions, so what
-;; is left is a re-export, and the count fell from 707 in 34 files to 482 in
-;; 4 — vhc/runtime.sls's 475 among them. Exact, and it holds for a staged
+;; is left is a re-export, and the count fell from 707 in 34 files to 483 in
+;; 4 — vhc/runtime.sls's 476 among them. Exact, and it holds for a staged
 ;; tree: this test reads git ls-files, and an untracked file is no file
 ;; (T05's own fixture moved it once). What a def_export is, is pinned below,
 ;; where the fact is small and cannot move.
 (check-equal! "scheme-resolve: the corpus's def_exports are re-exports now"
-              (list 482 4)
+              (list 483 4)
               (list (list-ref corpus 5) (list-ref corpus 6)))
 
 ;; An export list's name the file does not define is one def_export, anchored
@@ -1583,10 +1583,10 @@
 (define (export-anchor? anchor)
   (and (>= (string-length anchor) 4) (string=? (substring anchor 0 4) "exp:")))
 
-;; vhc/runtime.sls is the one-step rule at scale: 475 exports and not one of
-;; them defined in the file, so all 475 point elsewhere (T04a's chase, §5.4).
-(check-equal! "scheme-resolve: runtime.sls's 475 exports are all followed"
-              (list 475 0)
+;; vhc/runtime.sls is the one-step rule at scale: 476 exports and not one of
+;; them defined in the file, so all 476 point elsewhere (T04a's chase, §5.4).
+(check-equal! "scheme-resolve: runtime.sls's 476 exports are all followed"
+              (list 476 0)
               (let ([exports (real-exports "vhc/runtime.sls")])
                 (list (length exports)
                       (length (filter (lambda (e)
@@ -1621,8 +1621,8 @@
 ;; file, split by the anchor they reached, and the number of files that have
 ;; one. T06 moves the record, condition and syntax names, and this number
 ;; changes with it.
-(check-equal! "scheme-resolve: the chase takes 475 exports off their own file"
-              (list 475 475 0 1)
+(check-equal! "scheme-resolve: the chase takes 476 exports off their own file"
+              (list 476 476 0 1)
               (let loop ([rest (filter scheme-path? (tracked-paths))]
                          [moved 0] [defs 0] [exps 0] [files 0])
                 (cond

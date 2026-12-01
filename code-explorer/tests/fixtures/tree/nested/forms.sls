@@ -18,12 +18,14 @@
   (define-record-type box
     (fields value (mutable count)))
 
-  ;; A condition's name, constructor, predicate and accessor: four more
-  ;; definitions, the parent a use of the condition it derives from.
-  (define-condition-type base-error
-    (fields what))
-  (define-condition-type box-error base-error
-    (fields reason))
+  ;; A condition in the shape Chez and (vhc runtime exception) have: its
+  ;; name, the constructor, the predicate and each field's accessor are four
+  ;; definitions written where they stand, and the parent is a use of the
+  ;; condition this one derives from.
+  (define-condition-type &base-error &serious
+    make-base-error base-error? (what base-error-what))
+  (define-condition-type &box-error &base-error
+    make-box-error box-error? (reason box-error-reason))
 
   ;; A syntax: its name is a definition and its body no site at all, however
   ;; many groups it spans. `t`, `a` and `b` below are text, not names.

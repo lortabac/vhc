@@ -189,17 +189,22 @@
     (string-append (page-name path) "#L"
                    (number->string (cx:unresolved_name-line name))))
 
-  ;; The hrefs of a section's files, in order.
+  ;; The hrefs of a section's files, in order: each file's page and then its
+  ;; names' lines. The loop builds the list backwards — a file's block
+  ;; reversed, in front — and one `reverse` at the end turns it round, so the
+  ;; copying is that block's alone and never the list built so far, which
+  ;; would be quadratic in the report's links (spec §13).
   (define (files-hrefs files)
-    (fold-left
-     (lambda (acc file)
-       (let ([path (cx:unresolved_file-path file)])
-         (append acc
-                 (cons (page-name path)
-                       (map (lambda (name) (line-href path name))
-                            (cx:unresolved_file-names file))))))
-     '()
-     files))
+    (reverse
+     (fold-left
+      (lambda (acc file)
+        (let* ([path (cx:unresolved_file-path file)]
+               [block (cons (page-name path)
+                            (map (lambda (name) (line-href path name))
+                                 (cx:unresolved_file-names file)))])
+          (append (reverse block) acc)))
+      '()
+      files)))
 
   ;; The names of a section's files.
   (define (names-of files)

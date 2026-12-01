@@ -48,8 +48,9 @@
   unchecked files use, and the import-spec words of §5.4.
 
   A copy ages: a form added to the dialect is a call until someone adds
-  it here, so its head becomes a use and its parts resolve wrongly. That
-  is the cost of not being the checker, and T06 and T07 report it.
+  it here, so its head is drawn as a use and its parts resolve as
+  expressions. That is the cost of not being the checker, and the pages
+  are where it shows.
   |#
 
   ;;; Forms
@@ -349,8 +350,9 @@
       [(cs:quoted _ _) none]))
 
   ;; Is form one of the forms that mint top-level definitions (spec §5.3): a
-  ;; define, and the four T06 adds. The names go elsewhere and only pass 1
-  ;; mints them; the form kinds are what the two passes share.
+  ;; define, and the four others — define-values, define-syntax,
+  ;; define-record-type and define-condition-type. The names go elsewhere and
+  ;; only pass 1 mints them; the form kinds are what the two passes share.
   (define (definition-form? form)
     (or (define-form? form)
         (head-named? form "define-values")
@@ -1465,12 +1467,14 @@
               (walk-form! (add-occurrence! w cs:keyword tok) env name items)
               (walk-forms! w env items)))))
 
-  ;; The items of a form whose head is a keyword, one form at a time. The
-  ;; forms whose binders are T06's (a record, a syntax, a condition, a set of
-  ;; values, a do loop, a meta-cond) keep their head and lose their parts, as
-  ;; match's patterns do: silence is better than a wrong link, and T06 fills
-  ;; them in. `quote` and `quasiquote` lose their parts too, their contents
-  ;; being data; §5.3's rule for an unquote is T06's.
+  ;; The items of a form whose head is a keyword, one form at a time. A form
+  ;; with binders of its own goes to its walker below: a lambda, a `let` and
+  ;; its siblings, `guard`, `parameterize`, `cond`, `case`, `match`, `do`,
+  ;; and the record, condition and values forms, whose names pass 1 mints and
+  ;; whose parts this pass walks. `quote` and `quasiquote` lose their parts,
+  ;; their contents being data, and an `unquote` outside a quasiquote is no
+  ;; call but its contents expressions (§5.3). Everything else is a call: its
+  ;; items are expressions.
   (define (walk-form! w env name items)
     (let ([args (cdr items)])
       (cond
@@ -1506,10 +1510,10 @@
         [else (walk-forms! w env args)])))
 
   ;; (match e clause ...) (spec §5.3): the scrutinee is an expression, and a
-  ;; clause's pattern is T06's, where its variables become binders. T03
-  ;; records no site in a pattern rather than guessing one — a pattern @var
-  ;; read as a use would link to a top-level definition of the same name —
-  ;; and the clause's body is an expression.
+  ;; clause's pattern binds its variables in that clause's body alone, with no
+  ;; use of its own — a pattern variable read as a use would link to a
+  ;; top-level definition of the same name — and the clause's body is an
+  ;; expression.
   (define (walk-match! w env args)
     (if (null? args)
         w
