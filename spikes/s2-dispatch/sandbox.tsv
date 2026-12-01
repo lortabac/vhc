@@ -1,0 +1,620 @@
+H	script	spikes/s2-dispatch/run.sh
+H	chez	10.4.1
+H	date	2026-12-01T11:23:47Z
+H	commit	d110be6-dirty
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	1.56 0.99 1.28
+H	cpu	any
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	n	30000000
+H	rounds	5
+H	period	200
+H	config	l3.cp0def.tripdef
+s2.dispatch.K2.uniform.eqchain	10.4.1	1.564	1.483	1.616	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.eqchain	10.4.1	1.836	1.791	2.380	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.eqchain	10.4.1	1.578	1.522	1.635	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.eqchain	10.4.1	2.016	1.990	2.091	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.eqchain	10.4.1	6.520	6.429	7.037	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.eqchain	10.4.1	2.776	2.643	2.949	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.eqchain	10.4.1	3.362	3.331	3.415	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.eqchain	10.4.1	1.707	1.668	1.764	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.eqchain	10.4.1	5.112	4.977	5.289	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.eqchain	10.4.1	8.682	8.452	9.016	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.eqchain	10.4.1	5.480	5.344	5.601	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.eqchain	10.4.1	1.571	1.538	1.648	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.eqchain	10.4.1	1.438	1.331	1.559	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.eqchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.alloc.con1.base	10.4.1	2.179	2.159	2.263	ns	15	per step: an A2 (one field) built and passed to keep1
+s2.alloc.con1.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.alloc.con1.base-gc	10.4.1	0.019	0.018	0.023	ns	15	GC real time per iteration, part of the time row
+s2.alloc.con1.base-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.alloc.con2.base	10.4.1	2.237	2.216	2.610	ns	15	per step: a Q1 (two fields) built and passed to keep2
+s2.alloc.con2.base-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.alloc.con2.base-gc	10.4.1	0.033	0.031	0.046	ns	15	GC real time per iteration, part of the time row
+s2.alloc.con2.base-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.run.dispatch.eqchain.rtl2-proc-wall	10.4.1	26.44	26.44	26.44	s	1	whole process
+s2.run.dispatch.eqchain.rtl2-proc-cpu	10.4.1	26.36	26.36	26.36	s	1	user + sys
+s2.run.dispatch.eqchain.rtl2-rss	10.4.1	168236	168236	168236	KiB	1	max RSS of the process
+s2.dispatch.K2.uniform.recchain	10.4.1	1.575	1.528	1.678	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.recchain	10.4.1	1.972	1.930	2.233	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.recchain	10.4.1	1.667	1.629	1.719	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.recchain	10.4.1	2.161	2.144	2.697	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.recchain	10.4.1	6.824	6.727	7.018	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.recchain	10.4.1	3.075	2.906	3.239	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.recchain	10.4.1	3.832	3.740	4.074	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.recchain	10.4.1	1.785	1.764	2.011	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.recchain	10.4.1	6.270	6.162	6.582	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.recchain	10.4.1	9.625	9.521	9.798	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.recchain	10.4.1	6.284	6.130	7.159	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.recchain	10.4.1	1.678	1.607	1.730	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.recchain	10.4.1	1.437	1.334	1.517	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.recchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.recchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.recchain-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.recchain.rtl2-proc-wall	10.4.1	26.60	26.60	26.60	s	1	whole process
+s2.run.dispatch.recchain.rtl2-proc-cpu	10.4.1	26.53	26.53	26.53	s	1	user + sys
+s2.run.dispatch.recchain.rtl2-rss	10.4.1	159364	159364	159364	KiB	1	max RSS of the process
+s2.dispatch.K2.uniform.tagtab	10.4.1	5.859	5.660	5.997	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.tagtab	10.4.1	6.221	6.022	6.416	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.tagtab	10.4.1	7.400	7.012	7.783	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.tagtab	10.4.1	7.542	7.183	7.619	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.tagtab	10.4.1	16.016	14.427	18.100	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.tagtab	10.4.1	7.584	7.489	8.228	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.tagtab	10.4.1	7.041	6.879	7.372	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.tagtab	10.4.1	7.585	7.498	7.736	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.tagtab	10.4.1	9.301	9.136	9.393	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.tagtab	10.4.1	16.420	16.205	16.560	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.tagtab	10.4.1	9.999	9.219	11.034	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.tagtab	10.4.1	4.250	4.134	4.380	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.tagtab	10.4.1	1.442	1.342	1.541	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.tagtab-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.tagtab-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.tagtab-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.tagtab.rtl2-proc-wall	10.4.1	58.22	58.22	58.22	s	1	whole process
+s2.run.dispatch.tagtab.rtl2-proc-cpu	10.4.1	58.06	58.06	58.06	s	1	user + sys
+s2.run.dispatch.tagtab.rtl2-rss	10.4.1	159592	159592	159592	KiB	1	max RSS of the process
+s2.dispatch.K20.uniform.tagtab-tree	10.4.1	6.088	5.969	6.266	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.tagtab-tree	10.4.1	7.629	7.504	8.055	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.tagtab-tree	10.4.1	8.166	7.975	8.363	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.tagtab-tree	10.4.1	20.565	20.257	22.034	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.tagtab-tree	10.4.1	8.133	7.855	9.013	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.tagtab-tree	10.4.1	1.429	1.351	1.501	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.tagtab-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.tagtab-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.tagtab-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.tagtab-tree.rtl2-proc-wall	10.4.1	28.40	28.40	28.40	s	1	whole process
+s2.run.dispatch.tagtab-tree.rtl2-proc-cpu	10.4.1	28.32	28.32	28.32	s	1	user + sys
+s2.run.dispatch.tagtab-tree.rtl2-rss	10.4.1	92996	92996	92996	KiB	1	max RSS of the process
+s2.dispatch.K2.uniform.eqht	10.4.1	2.729	2.692	2.858	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.eqht	10.4.1	3.147	3.055	3.296	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.eqht	10.4.1	2.965	2.890	3.122	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.eqht	10.4.1	3.197	3.090	3.726	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.eqht	10.4.1	12.146	11.770	12.308	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.eqht	10.4.1	4.748	4.409	4.905	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.eqht	10.4.1	4.113	3.860	4.306	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.eqht	10.4.1	2.935	2.857	3.017	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.eqht	10.4.1	6.414	6.019	6.670	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.eqht	10.4.1	13.503	13.254	13.902	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.eqht	10.4.1	6.772	6.721	6.905	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.eqht	10.4.1	2.359	2.318	2.398	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.eqht	10.4.1	1.437	1.343	1.458	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.eqht-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.eqht-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.eqht-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.eqht.rtl2-proc-wall	10.4.1	36.10	36.10	36.10	s	1	whole process
+s2.run.dispatch.eqht.rtl2-proc-cpu	10.4.1	35.99	35.99	35.99	s	1	user + sys
+s2.run.dispatch.eqht.rtl2-rss	10.4.1	159280	159280	159280	KiB	1	max RSS of the process
+s2.dispatch.K20.uniform.eqht-tree	10.4.1	3.096	2.974	3.382	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.eqht-tree	10.4.1	3.215	2.987	3.616	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.eqht-tree	10.4.1	3.599	3.200	4.826	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.eqht-tree	10.4.1	17.835	17.396	18.154	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.eqht-tree	10.4.1	5.360	4.835	5.868	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.eqht-tree	10.4.1	1.440	1.349	1.513	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.eqht-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.eqht-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.eqht-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.eqht-tree.rtl2-proc-wall	10.4.1	19.08	19.08	19.08	s	1	whole process
+s2.run.dispatch.eqht-tree.rtl2-proc-cpu	10.4.1	19.01	19.01	19.01	s	1	user + sys
+s2.run.dispatch.eqht-tree.rtl2-rss	10.4.1	93240	93240	93240	KiB	1	max RSS of the process
+s2.dispatch.K2.uniform.rtdtag	10.4.1	1.485	1.447	1.534	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.rtdtag	10.4.1	1.662	1.585	1.795	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.rtdtag	10.4.1	1.539	1.486	1.660	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.rtdtag	10.4.1	1.917	1.697	2.016	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.rtdtag	10.4.1	7.189	7.045	7.263	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.rtdtag	10.4.1	2.690	2.582	2.846	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.rtdtag	10.4.1	2.760	2.685	3.374	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.rtdtag	10.4.1	1.609	1.567	3.439	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.rtdtag	10.4.1	4.580	4.346	4.667	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.rtdtag	10.4.1	8.874	8.710	9.150	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.rtdtag	10.4.1	4.539	4.408	4.682	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.rtdtag	10.4.1	1.580	1.475	1.790	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.rtdtag	10.4.1	1.447	1.345	1.559	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.rtdtag-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.rtdtag-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.rtdtag-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.rtdtag.rtl2-proc-wall	10.4.1	22.93	22.93	22.93	s	1	whole process
+s2.run.dispatch.rtdtag.rtl2-proc-cpu	10.4.1	22.86	22.86	22.86	s	1	user + sys
+s2.run.dispatch.rtdtag.rtl2-rss	10.4.1	159532	159532	159532	KiB	1	max RSS of the process
+s2.dispatch.K20.uniform.rtdtag-tree	10.4.1	1.827	1.737	1.908	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.rtdtag-tree	10.4.1	1.758	1.661	1.887	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.rtdtag-tree	10.4.1	2.143	2.061	2.207	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.rtdtag-tree	10.4.1	13.273	12.903	13.478	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.rtdtag-tree	10.4.1	3.387	3.250	3.635	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.rtdtag-tree	10.4.1	1.449	1.337	1.587	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.rtdtag-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.rtdtag-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.rtdtag-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.rtdtag-tree.rtl2-proc-wall	10.4.1	12.98	12.98	12.98	s	1	whole process
+s2.run.dispatch.rtdtag-tree.rtl2-proc-cpu	10.4.1	12.94	12.94	12.94	s	1	user + sys
+s2.run.dispatch.rtdtag-tree.rtl2-rss	10.4.1	93020	93020	93020	KiB	1	max RSS of the process
+s2.dispatch.K2.uniform.tagfield	10.4.1	1.547	1.447	1.687	ns	15	per element: K = 2, con i mod K
+s2.dispatch.K2.uniform.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K2.uniform.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K2.uniform.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.uniform.tagfield	10.4.1	1.640	1.606	1.714	ns	15	per element: K = 5, con i mod K
+s2.dispatch.K5.uniform.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.uniform.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.uniform.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewfirst.tagfield	10.4.1	1.468	1.454	1.484	ns	15	per element: K = 5, 90% first con
+s2.dispatch.K5.skewfirst.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewfirst.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewfirst.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.skewlast.tagfield	10.4.1	1.966	1.841	2.125	ns	15	per element: K = 5, 90% last con
+s2.dispatch.K5.skewlast.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.skewlast.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.skewlast.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.random.tagfield	10.4.1	6.468	6.354	6.616	ns	15	per element: K = 5, random con, 2^20 elements
+s2.dispatch.K5.random.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.random.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.random.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K5.randomlast.tagfield	10.4.1	2.682	2.583	3.434	ns	15	per element: K = 5, 90% last con, else random, 2^20 elements
+s2.dispatch.K5.randomlast.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K5.randomlast.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K5.randomlast.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.uniform.tagfield	10.4.1	2.735	2.629	3.129	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.tagfield	10.4.1	1.551	1.526	1.684	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.tagfield	10.4.1	4.396	4.299	4.659	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.tagfield	10.4.1	8.001	7.827	8.270	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.tagfield	10.4.1	4.196	4.129	4.334	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.M5.uniform.tagfield	10.4.1	1.606	1.577	2.457	ns	15	per element: K = 5, con i mod K
+s2.dispatch.M5.uniform.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.M5.uniform.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.M5.uniform.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.tagfield	10.4.1	1.436	1.363	1.616	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.tagfield-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.tagfield-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.tagfield-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.alloc.con1.tagfield	10.4.1	2.306	2.260	2.331	ns	15	per step: an A2 (one field) built and passed to keep1
+s2.alloc.con1.tagfield-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.alloc.con1.tagfield-gc	10.4.1	0.033	0.028	0.037	ns	15	GC real time per iteration, part of the time row
+s2.alloc.con1.tagfield-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.alloc.con2.tagfield	10.4.1	2.659	2.603	2.816	ns	15	per step: a Q1 (two fields) built and passed to keep2
+s2.alloc.con2.tagfield-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.alloc.con2.tagfield-gc	10.4.1	0.033	0.027	0.041	ns	15	GC real time per iteration, part of the time row
+s2.alloc.con2.tagfield-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.run.dispatch.tagfield.rtl2-proc-wall	10.4.1	24.66	24.66	24.66	s	1	whole process
+s2.run.dispatch.tagfield.rtl2-proc-cpu	10.4.1	24.57	24.57	24.57	s	1	user + sys
+s2.run.dispatch.tagfield.rtl2-rss	10.4.1	167604	167604	167604	KiB	1	max RSS of the process
+s2.dispatch.K20.uniform.tagfield-tree	10.4.1	1.763	1.727	1.924	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.tagfield-tree	10.4.1	1.703	1.671	1.938	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.tagfield-tree	10.4.1	2.024	1.903	2.116	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.tagfield-tree	10.4.1	12.461	12.049	13.045	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.tagfield-tree	10.4.1	3.311	3.172	3.400	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.tagfield-tree	10.4.1	1.436	1.376	1.557	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.tagfield-tree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.tagfield-tree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.tagfield-tree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.tagfield-tree.rtl2-proc-wall	10.4.1	12.45	12.45	12.45	s	1	whole process
+s2.run.dispatch.tagfield-tree.rtl2-proc-cpu	10.4.1	12.40	12.40	12.40	s	1	user + sys
+s2.run.dispatch.tagfield-tree.rtl2-rss	10.4.1	92940	92940	92940	KiB	1	max RSS of the process
+s2.dispatch.K20.uniform.parenttree	10.4.1	2.494	2.465	2.553	ns	15	per element: K = 20, con i mod K
+s2.dispatch.K20.uniform.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.uniform.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.uniform.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewfirst.parenttree	10.4.1	2.308	2.278	2.338	ns	15	per element: K = 20, 90% first con
+s2.dispatch.K20.skewfirst.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewfirst.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewfirst.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.skewlast.parenttree	10.4.1	3.056	3.020	3.435	ns	15	per element: K = 20, 90% last con
+s2.dispatch.K20.skewlast.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.skewlast.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.skewlast.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.random.parenttree	10.4.1	15.781	15.543	16.230	ns	15	per element: K = 20, random con, 2^20 elements
+s2.dispatch.K20.random.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.random.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.random.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.K20.randomlast.parenttree	10.4.1	4.510	4.391	4.864	ns	15	per element: K = 20, 90% last con, else random, 2^20 elements
+s2.dispatch.K20.randomlast.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.K20.randomlast.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.K20.randomlast.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.dispatch.floor.uniform.parenttree	10.4.1	1.435	1.331	1.595	ns	15	per element: whnf of the element, no dispatch
+s2.dispatch.floor.uniform.parenttree-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.dispatch.floor.uniform.parenttree-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.dispatch.floor.uniform.parenttree-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.dispatch.parenttree.rtl2-proc-wall	10.4.1	16.22	16.22	16.22	s	1	whole process
+s2.run.dispatch.parenttree.rtl2-proc-cpu	10.4.1	16.16	16.16	16.16	s	1	user + sys
+s2.run.dispatch.parenttree.rtl2-rss	10.4.1	92740	92740	92740	KiB	1	max RSS of the process
+s2.force.value.whnf.rtl2	10.4.1	0.973	0.956	1.010	ns	15	whnf on a fixnum, per step
+s2.force.value.whnf.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.value.whnf.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.value.whnf.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.evald-thunk.whnf.rtl2	10.4.1	2.129	2.094	2.304	ns	15	whnf on an evaluated thunk, per step
+s2.force.evald-thunk.whnf.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.evald-thunk.whnf.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.evald-thunk.whnf.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.cheap-thunk.thunk.rtl2	10.4.1	7.074	6.941	7.395	ns	15	a thunk1 of add1 built and forced, per step
+s2.force.cheap-thunk.thunk.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.force.cheap-thunk.thunk.rtl2-gc	10.4.1	0.051	0.041	0.064	ns	15	GC real time per iteration, part of the time row
+s2.force.cheap-thunk.thunk.rtl2-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.force.field-wb.wb.rtl2	10.4.1	1.510	1.471	1.897	ns	15	lazy field read and forced, it holds a value
+s2.force.field-wb.wb.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.field-wb.wb.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb.wb.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.field-wb-thunk.wb.rtl2	10.4.1	2.616	2.578	2.678	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s2.force.field-wb-thunk.wb.rtl2-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.force.field-wb-thunk.wb.rtl2-gc	10.4.1	0.022	0.017	0.029	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb-thunk.wb.rtl2-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.slot.thunk1.base.rtl2	10.4.1	7.016	6.958	7.275	ns	15	thunk1 built and forced, code reads no slot
+s2.slot.thunk1.base.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.slot.thunk1.base.rtl2-gc	10.4.1	0.053	0.036	0.056	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk1.base.rtl2-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.slot.thunk3.base.rtl2	10.4.1	8.789	8.663	9.141	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s2.slot.thunk3.base.rtl2-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s2.slot.thunk3.base.rtl2-gc	10.4.1	0.068	0.064	0.077	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk3.base.rtl2-gc-count	10.4.1	171	171	171	count	15	collections per run
+s2.slot.thunk8.base.rtl2	10.4.1	13.164	13.044	13.584	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s2.slot.thunk8.base.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s2.slot.thunk8.base.rtl2-gc	10.4.1	0.107	0.091	0.118	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk8.base.rtl2-gc-count	10.4.1	286	286	286	count	15	collections per run
+s2.run.force.base.rtl2-proc-wall	10.4.1	23.56	23.56	23.56	s	1	whole process
+s2.run.force.base.rtl2-proc-cpu	10.4.1	23.47	23.47	23.47	s	1	user + sys
+s2.run.force.base.rtl2-rss	10.4.1	48168	48168	48168	KiB	1	max RSS of the process
+s2.force.value.noforce.rtl2	10.4.1	0.822	0.803	0.872	ns	15	whnf on a fixnum, per step
+s2.force.value.noforce.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.value.noforce.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.value.noforce.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.force.noforce.rtl2-proc-wall	10.4.1	0.53	0.53	0.53	s	1	whole process
+s2.run.force.noforce.rtl2-proc-cpu	10.4.1	0.52	0.52	0.52	s	1	user + sys
+s2.run.force.noforce.rtl2-rss	10.4.1	47960	47960	47960	KiB	1	max RSS of the process
+s2.force.cheap-thunk.direct.rtl2	10.4.1	1.634	1.430	1.670	ns	15	a thunk1 of add1 built and forced, per step
+s2.force.cheap-thunk.direct.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.cheap-thunk.direct.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.cheap-thunk.direct.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.force.direct.rtl2-proc-wall	10.4.1	0.91	0.91	0.91	s	1	whole process
+s2.run.force.direct.rtl2-proc-cpu	10.4.1	0.90	0.90	0.90	s	1	user + sys
+s2.run.force.direct.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s2.force.cheap-thunk.alloc-only.rtl2	10.4.1	2.759	2.738	3.083	ns	15	a thunk1 of add1 built and forced, per step
+s2.force.cheap-thunk.alloc-only.rtl2-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.force.cheap-thunk.alloc-only.rtl2-gc	10.4.1	0.038	0.035	0.063	ns	15	GC real time per iteration, part of the time row
+s2.force.cheap-thunk.alloc-only.rtl2-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.run.force.alloc-only.rtl2-proc-wall	10.4.1	1.57	1.57	1.57	s	1	whole process
+s2.run.force.alloc-only.rtl2-proc-cpu	10.4.1	1.56	1.56	1.56	s	1	user + sys
+s2.run.force.alloc-only.rtl2-rss	10.4.1	48100	48100	48100	KiB	1	max RSS of the process
+s2.force.field-wb.plain.rtl2	10.4.1	1.069	1.044	1.108	ns	15	lazy field read and forced, it holds a value
+s2.force.field-wb.plain.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.field-wb.plain.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb.plain.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.field-wb-thunk.plain.rtl2	10.4.1	2.494	2.455	2.569	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s2.force.field-wb-thunk.plain.rtl2-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.force.field-wb-thunk.plain.rtl2-gc	10.4.1	0.019	0.017	0.023	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb-thunk.plain.rtl2-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.run.force.plain.rtl2-proc-wall	10.4.1	2.00	2.00	2.00	s	1	whole process
+s2.run.force.plain.rtl2-proc-cpu	10.4.1	1.99	1.99	1.99	s	1	user + sys
+s2.run.force.plain.rtl2-rss	10.4.1	48172	48172	48172	KiB	1	max RSS of the process
+s2.force.field-wb.whnf.rtl2	10.4.1	1.482	1.301	1.651	ns	15	lazy field read and forced, it holds a value
+s2.force.field-wb.whnf.rtl2-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.field-wb.whnf.rtl2-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb.whnf.rtl2-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.field-wb-thunk.whnf.rtl2	10.4.1	2.963	2.481	3.119	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s2.force.field-wb-thunk.whnf.rtl2-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.force.field-wb-thunk.whnf.rtl2-gc	10.4.1	0.018	0.015	0.022	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb-thunk.whnf.rtl2-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.run.force.whnf.rtl2-proc-wall	10.4.1	2.39	2.39	2.39	s	1	whole process
+s2.run.force.whnf.rtl2-proc-cpu	10.4.1	2.38	2.38	2.38	s	1	user + sys
+s2.run.force.whnf.rtl2-rss	10.4.1	48152	48152	48152	KiB	1	max RSS of the process
+s2.slot.thunk3.unsafe.rtl2	10.4.1	8.312	8.173	8.855	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s2.slot.thunk3.unsafe.rtl2-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s2.slot.thunk3.unsafe.rtl2-gc	10.4.1	0.062	0.050	0.080	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk3.unsafe.rtl2-gc-count	10.4.1	171	171	171	count	15	collections per run
+s2.slot.thunk8.unsafe.rtl2	10.4.1	11.715	11.411	11.835	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s2.slot.thunk8.unsafe.rtl2-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s2.slot.thunk8.unsafe.rtl2-gc	10.4.1	0.105	0.083	0.121	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk8.unsafe.rtl2-gc-count	10.4.1	286	286	286	count	15	collections per run
+s2.run.force.unsafe.rtl2-proc-wall	10.4.1	10.89	10.89	10.89	s	1	whole process
+s2.run.force.unsafe.rtl2-proc-cpu	10.4.1	10.85	10.85	10.85	s	1	user + sys
+s2.run.force.unsafe.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s2.force.value.whnf.rtl3	10.4.1	0.971	0.953	1.003	ns	15	whnf on a fixnum, per step
+s2.force.value.whnf.rtl3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.value.whnf.rtl3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.value.whnf.rtl3-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.evald-thunk.whnf.rtl3	10.4.1	1.874	1.857	1.955	ns	15	whnf on an evaluated thunk, per step
+s2.force.evald-thunk.whnf.rtl3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.evald-thunk.whnf.rtl3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.evald-thunk.whnf.rtl3-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.cheap-thunk.thunk.rtl3	10.4.1	6.750	6.594	7.348	ns	15	a thunk1 of add1 built and forced, per step
+s2.force.cheap-thunk.thunk.rtl3-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.force.cheap-thunk.thunk.rtl3-gc	10.4.1	0.043	0.035	0.049	ns	15	GC real time per iteration, part of the time row
+s2.force.cheap-thunk.thunk.rtl3-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.force.field-wb.wb.rtl3	10.4.1	1.513	1.463	1.636	ns	15	lazy field read and forced, it holds a value
+s2.force.field-wb.wb.rtl3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.force.field-wb.wb.rtl3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb.wb.rtl3-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.force.field-wb-thunk.wb.rtl3	10.4.1	2.316	2.284	2.414	ns	15	fresh Box of an evaluated thunk, field forced, per step
+s2.force.field-wb-thunk.wb.rtl3-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.force.field-wb-thunk.wb.rtl3-gc	10.4.1	0.019	0.016	0.021	ns	15	GC real time per iteration, part of the time row
+s2.force.field-wb-thunk.wb.rtl3-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.slot.thunk1.base.rtl3	10.4.1	6.990	6.599	7.724	ns	15	thunk1 built and forced, code reads no slot
+s2.slot.thunk1.base.rtl3-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.slot.thunk1.base.rtl3-gc	10.4.1	0.045	0.036	0.055	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk1.base.rtl3-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.slot.thunk3.base.rtl3	10.4.1	7.936	7.715	8.500	ns	15	thunk3 built and forced, code reads and clears 2 slots
+s2.slot.thunk3.base.rtl3-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s2.slot.thunk3.base.rtl3-gc	10.4.1	0.059	0.049	0.066	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk3.base.rtl3-gc-count	10.4.1	171	171	171	count	15	collections per run
+s2.slot.thunk8.base.rtl3	10.4.1	11.571	11.324	12.179	ns	15	thunk8 built and forced, code reads and clears 7 slots
+s2.slot.thunk8.base.rtl3-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s2.slot.thunk8.base.rtl3-gc	10.4.1	0.093	0.085	0.111	ns	15	GC real time per iteration, part of the time row
+s2.slot.thunk8.base.rtl3-gc-count	10.4.1	286	286	286	count	15	collections per run
+s2.run.force.base.rtl3-proc-wall	10.4.1	21.78	21.78	21.78	s	1	whole process
+s2.run.force.base.rtl3-proc-cpu	10.4.1	21.71	21.71	21.71	s	1	user + sys
+s2.run.force.base.rtl3-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
