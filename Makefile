@@ -255,6 +255,111 @@ print-check-runtime:
 
 ci: build plugin test check
 
+# The code explorer (code-explorer/docs/spec.md): a separate tool in this
+# repo. Its sources are not in SLS or CHECK_TYPED, so make build and make
+# check never see them: the targets below are its own (D13). make ci does
+# not run them, and they do not run make ci.
+EXPLORER_DIR := code-explorer
+# The libraries. bin/explore.ss is a program, not a library: tools/build.ss
+# refuses one. The second wildcard is tests/*.sls, not everything under
+# tests: fixtures (tests/fixtures/…) are in neither this list nor
+# EXPLORER_TYPED, so the build and the typed check never pick them up
+# (spec §12).
+EXPLORER_SLS := $(sort $(wildcard $(EXPLORER_DIR)/*.sls) \
+                       $(wildcard $(EXPLORER_DIR)/tests/*.sls))
+# The files the checker gets. Files, never a dir: it takes every .sls under
+# a dir it is given, fixtures included.
+EXPLORER_TYPED := $(EXPLORER_SLS)
+# Its own .chr group: the page schema, cx_page (spec §10). Not in
+# CHR_GROUPS, so VHC's build never generates it and a broken cx_*.chr cannot
+# break make ci; the gen-types.sh call below passes it (D27).
+EXPLORER_CHR := $(EXPLORER_DIR)/chr
+# The pages: index.html, tree.html, src/, assets/.
+EXPLORER_OUT := build/explorer
+# The file list, from git ls-files. Not under EXPLORER_OUT: the run
+# removes that dir.
+EXPLORER_FILES := build/explorer-files.txt
+# The style sheet, the script and the script's tests. The generator copies
+# the style sheet and the script into assets/; explorer-script-test runs the
+# tests (spec §9, §10, §12).
+EXPLORER_WEB := $(EXPLORER_DIR)/web
+# The script's tests. Named files, not a directory: node --test exits 0 when
+# a pattern matches nothing, which would be a silent pass (D16).
+EXPLORER_SCRIPT_TESTS := $(sort $(wildcard $(EXPLORER_WEB)/test/*.test.js))
+# A run over the whole repo takes under 10 seconds (spec §13, D12).
+EXPLORER_TIMEOUT ?= 60
+
+.PHONY: explorer explorer-build explorer-check explorer-test explorer-script-test explorer-ci
+
+# Builds the explorer's libraries, into build/obj with the rest: Chez writes
+# no .so next to a source. The gen-types.sh call is build's with the
+# explorer's group added, and it must keep all of it: gen-types.sh removes
+# the libraries of the groups it isn't given, and every program but
+# --program's. Keep it in step with build.
+explorer-build: build
+	YCHR='$(YCHR)' TIMEOUT='$(TIMEOUT)' GEN_TIMEOUT='$(GEN_TIMEOUT)' \
+	  sh tools/gen-types.sh --program $(CHR_PROG) \
+	  --import '(only (checker hosts) vhc_log vhc_symbol_text vhc_int_text)' \
+	  build/gen chr $(CHR_GROUPS) $(EXPLORER_CHR)
+	VHC_OBJ_DIR= $(TIMEOUT) $(BUILD_TIMEOUT) $(CHEZ) --compile-imported-libraries \
+	  --optimize-level 2 --program tools/build.ss $(EXPLORER_SLS)
+
+# The Scheme-checker on the explorer's sources (spec §11). bin/vhc-check
+# finds the signature tables and the schema dir from its own path.
+explorer-check: explorer-build
+	$(TIMEOUT) $(CHECK_TIMEOUT) $(SCHEME) --script bin/vhc-check $(EXPLORER_TYPED)
+
+# The explorer's Scheme tests. code-explorer/tests/run.ss has tests/run.ss's
+# shape; it needs $(CHEZ)'s library paths, like test does. Two of the tests
+# run the generator again (spec §12): the smoke test on this repo, and the
+# golden page test on the fixture tree.
+# A test can't see make's variables, so these five are passed the way test
+# passes TEST_ENV to VHC's suite: SCHEME and VHC_LIBDIRS rebuild $(CHEZ),
+# TIMEOUT and EXPLORER_TIMEOUT cap the two runs as explorer's recipe does (so
+# a hung run is one failure in $(EXPLORER_TIMEOUT) s, not a suite killed at
+# $(TEST_TIMEOUT)), and UPDATE_GOLDEN reaches the golden test like it reaches
+# the Core goldens: make explorer-test UPDATE_GOLDEN=1.
+explorer-test: explorer-build
+	SCHEME='$(SCHEME)' VHC_LIBDIRS='$(LIBDIRS)' \
+	  TIMEOUT='$(TIMEOUT)' EXPLORER_TIMEOUT='$(EXPLORER_TIMEOUT)' \
+	  UPDATE_GOLDEN='$(UPDATE_GOLDEN)' \
+	  $(TIMEOUT) $(TEST_TIMEOUT) $(CHEZ) --program $(EXPLORER_DIR)/tests/run.ss
+
+# The script's tests (spec §12, D16): node --check on the script, node --test
+# on its logic. No packages, no browser, no build: it reads code-explorer/web
+# as it is. A missing node is an error, not a skip: CI installs it (§11).
+# At least two passing tests are wanted: node counts one entry per test file
+# even when the file holds no cases, so 1 is what an empty file gives.
+explorer-script-test:
+	@command -v node >/dev/null 2>&1 || \
+	  { echo 'error: node not found: make explorer-ci runs the script tests (spec §12, D16)' >&2; exit 1; }
+	@if [ -z '$(EXPLORER_SCRIPT_TESTS)' ]; then \
+	  echo 'error: no script tests: $(EXPLORER_WEB)/test/*.test.js' >&2; exit 1; fi
+	node --check $(EXPLORER_WEB)/script.js
+	@out=$$($(TIMEOUT) $(TEST_TIMEOUT) node --test $(EXPLORER_SCRIPT_TESTS) 2>&1); st=$$?; \
+	  printf '%s\n' "$$out"; \
+	  [ $$st -eq 0 ] || exit $$st; \
+	  passed=$$(printf '%s\n' "$$out" | sed -n 's/^# pass \([0-9][0-9]*\)$$/\1/p'); \
+	  if [ -z "$$passed" ] || [ "$$passed" -lt 2 ]; then \
+	    echo 'error: node --test reported no passing test (spec §12, D16)' >&2; \
+	    exit 1; \
+	  fi
+
+# Writes $(EXPLORER_OUT) (spec §2). The list comes from git, with
+# core.quotePath=false so a path with a non-ASCII byte is written as it is:
+# git would otherwise C-quote it, and the page would take the quoted name.
+# The old output goes first, so no page of a file that is gone stays. Prints
+# the entry page and the unresolved count. $(CHEZ) sets the library paths, and
+# the generator compiles nothing.
+explorer: explorer-build
+	git -c core.quotePath=false ls-files > $(EXPLORER_FILES)
+	rm -rf $(EXPLORER_OUT)
+	$(TIMEOUT) $(EXPLORER_TIMEOUT) $(CHEZ) \
+	  --program $(EXPLORER_DIR)/bin/explore.ss . $(EXPLORER_FILES) $(EXPLORER_OUT)
+
+# What CI runs for the explorer (spec §11, §12). Not in ci (D13).
+explorer-ci: explorer-check explorer-test explorer-script-test
+
 # Times the checker against Chez compiling the same files (spec §2.1,
 # H5; D155). Not in ci: it is slow and its numbers need an idle
 # machine. Prints a report on stdout; scratch in build/bench.

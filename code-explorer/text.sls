@@ -1,0 +1,90 @@
+;;; Reading a file as lines, or as a stub when it holds no text, and
+;;; writing text back out. The Scheme and YCHR readers of X1 sit on top of
+;;; this.
+;;;
+;;; split-lines is the one rule for line ends (spec §3): a line ends at
+;;; #\newline, and one #\return before it is dropped. So a CRLF file
+;;; gives the same lines as an LF file, and a text that ends with a
+;;; newline has no empty last line. A file's page copies the lines as
+;;; they are here.
+(library (code-explorer text)
+  (export
+    ;; Strings
+    char-index starts-with?
+    ;; Lines
+    split-lines
+    ;; A file's body
+    file->body
+    ;; Writing
+    write-utf8-file!)
+  (import (chezscheme) (vhc std)
+          (prefix (ychr ground-types cx_page) cx:))
+
+  ;;; Strings
+
+  ;; The position of ch in str, or none.
+  (define (char-index ch str)
+    (let ([len (string-length str)])
+      (let loop ([i 0])
+        (cond
+          [(= i len) none]
+          [(char=? (string-ref str i) ch) (some i)]
+          [else (loop (+ i 1))]))))
+
+  ;; Does str start with prefix? A prefix longer than str matches nothing.
+  (define (starts-with? str prefix)
+    (let ([len (string-length prefix)])
+      (and (>= (string-length str) len)
+           (string=? (substring str 0 len) prefix))))
+
+  ;;; Lines
+
+  ;; line with one trailing #\return dropped.
+  (define (no-cr line)
+    (let ([len (string-length line)])
+      (if (and (> len 0) (char=? (string-ref line (- len 1)) #\return))
+          (substring line 0 (- len 1))
+          line)))
+
+  ;; The lines of str, line ends dropped: "" has none, "\n" has one
+  ;; empty line. A #\return that isn't before a #\newline stays in the
+  ;; line (no tracked file has one).
+  (define (split-lines str)
+    (let ([len (string-length str)])
+      (let loop ([start 0] [end 0] [lines '()])
+        (cond
+          [(= end len)
+           (reverse (if (> end start)
+                        (cons (no-cr (substring str start end)) lines)
+                        lines))]
+          [(char=? (string-ref str end) #\newline)
+           (loop (+ end 1) (+ end 1) (cons (no-cr (substring str start end)) lines))]
+          [else (loop start (+ end 1) lines)]))))
+
+  ;;; A file's body
+
+  ;; The body of the file at path, from one read of its bytes (spec §3,
+  ;; D21, D28). A file that isn't UTF-8, or that holds a NUL byte, gets a
+  ;; stub: a NUL is no character a page can show. A file that is both gets
+  ;; the first reason. Any other i/o error, a missing file say, raises: the
+  ;; driver catches it once.
+  (define (file->body path)
+    (let* ([bytes (read-file->bytevector path)]
+           [size (bytevector-length bytes)]
+           [text (guard (c [(i/o-decoding-error? c) none])
+                   (some (bytevector->string/strict bytes path)))])
+      (cond
+        [(not text) (cx:make-stub_body cx:not_utf8 size)]
+        [(some? (char-index #\nul text)) (cx:make-stub_body cx:nul_byte size)]
+        [else (cx:make-text_body (split-lines text))])))
+
+  ;;; Writing
+
+  ;; Writes text to path as UTF-8, making the parent directory. One
+  ;; write: a transcoded port would encode the page byte by byte
+  ;; (spec §13).
+  (define (write-utf8-file! path text)
+    (ensure-directory! (path-parent path))
+    (call-with-binary-output-file
+     path
+     (lambda (port) (put-bytevector port (string->utf8 text))))))

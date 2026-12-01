@@ -1,0 +1,312 @@
+;;; The smoke test (spec §12): one full run on this repo, through the
+;;; generator that make explorer runs, into build/explorer-smoke/. It fails
+;;; when git fails, when the generator fails, when a tracked file has no
+;;; page, when a page belongs to no tracked file, when a page is empty, when
+;;; a page's ?current= is not a link in tree.html, when the entry page's
+;;; count is not the tracked files, and when a tree or an asset is missing
+;;; or empty. It prints the page count, the file count, the run time and the
+;;; unresolved count, on a run that passed.
+;;;
+;;; It reads the file list itself (git ls-files), not the Makefile's list:
+;;; a smoke test that trusted that list could not catch a wrong one.
+;;;
+;;; Everything is local to the let: run.ss loads every test file into one
+;;; process, so a top-level define here would shadow another file's.
+(import (chezscheme) (code-explorer text) (code-explorer tests harness) (vhc std))
+
+(let ()
+
+  ;;; Where the run puts things
+
+  ;; The run's scratch. Not build/explorer: that is make explorer's output,
+  ;; and the suite must not race with a human's run (spec §2).
+  (define out-dir "build/explorer-smoke")
+  ;; The tracked paths, git's answer. A sibling of build/explorer-files.txt,
+  ;; for the same reason: not under out-dir, which the run removes.
+  (define list-file "build/explorer-smoke-files.txt")
+  ;; The generator's stdout, for the checks below and the failure message.
+  (define out-capture "build/explorer-smoke-out.txt")
+  ;; The generator's stderr, for the failure message.
+  (define err-capture "build/explorer-smoke-err.txt")
+  ;; git's stderr. Not err-capture: advice about a dirty tree must not read
+  ;; like the generator's last words.
+  (define git-err-capture "build/explorer-smoke-git-err.txt")
+
+  ;;; Reading
+
+  ;; The text of path, "" when it is not there. Strict UTF-8: the generator
+  ;; writes UTF-8, and anything else is a page no browser would show.
+  (define (slurp path)
+    (if (file-exists? path) (read-file->string path) ""))
+
+  ;; Does str end with suffix?
+  (define (ends-with? str suffix)
+    (let ([len (string-length str)]
+          [suffix-len (string-length suffix)])
+      (and (>= len suffix-len)
+           (string=? (substring str (- len suffix-len) len) suffix))))
+
+  ;; Where sub starts in str at or after start, or #f.
+  (define (position-of str sub start)
+    (let ([len (string-length str)]
+          [sub-len (string-length sub)])
+      (let loop ([i start])
+        (cond
+          [(> (+ i sub-len) len) #f]
+          [(string=? (substring str i (+ i sub-len)) sub) i]
+          [else (loop (+ i 1))]))))
+
+  ;; The files under path whose name ends with suffix, added to found.
+  (define (walk-files path suffix found)
+    (fold-left
+     (lambda (found name)
+       (let ([child (string-append path "/" name)])
+         (cond
+           [(file-directory? child) (walk-files child suffix found)]
+           [(ends-with? name suffix) (cons child found)]
+           [else found])))
+     found
+     (directory-list path)))
+
+  ;; Every file under dir whose name ends with suffix, sorted.
+  (define (files-under dir suffix)
+    (if (file-exists? dir) (list-sort string<? (walk-files dir suffix '())) '()))
+
+  ;; Is the file out-dir/name non-empty?
+  (define (written? name)
+    (> (string-length (slurp (string-append out-dir "/" name))) 0))
+
+  ;; The trees and the assets that are not there or are empty.
+  (define (absent-assets)
+    (filter (lambda (name) (not (written? name)))
+            (list "index.html" "tree.html" "assets/style.css" "assets/script.js")))
+
+  ;; The strings of xs that are not in have.
+  (define (missing xs have)
+    (let ([in-have (make-hashtable string-hash string=?)])
+      (for-each (lambda (x) (hashtable-set! in-have x #t)) have)
+      (filter (lambda (x) (not (hashtable-contains? in-have x))) xs)))
+
+  ;; The value of the frame's ?current= of a page (spec §4.1), or #f.
+  (define (frame-current text)
+    (let* ([marker "tree.html?current="]
+           [at (position-of text marker 0)])
+      (and at
+           (let* ([start (+ at (string-length marker))]
+                  [end (position-of text "\"" start)])
+             (and end (substring text start end))))))
+
+  ;; The hrefs of tree.html that are a page of a file, as a set.
+  (define (tree-links tree)
+    (let ([links (make-hashtable string-hash string=?)])
+      (let loop ([from 0])
+        (let ([at (position-of tree "href=\"" from)])
+          (cond
+            [(not at) links]
+            [else
+             (let* ([start (+ at 6)]
+                    [end (position-of tree "\"" start)])
+               (if end
+                   (let ([href (substring tree start end)])
+                     (when (starts-with? href "src/") (hashtable-set! links href #t))
+                     (loop end))
+                   links))])))))
+
+  ;; The first 5 of things, with a tail: a broken run must not print a page
+  ;; of them.
+  (define (brief things)
+    (if (<= (length things) 5)
+        things
+        (append (list-head things 5)
+                (list (format "... and ~a more" (- (length things) 5))))))
+
+  ;; What a per-page check reports: () when nothing is wrong, else the count
+  ;; and the first few, so a failure names what to look at.
+  (define (report bad)
+    (if (null? bad) '() (list (length bad) (brief bad))))
+
+  ;; At most 20 lines of text, with a tail.
+  (define (say-lines text)
+    (let ([lines (split-lines text)])
+      (for-each (lambda (line) (printf "  ~a\n" line))
+                (if (<= (length lines) 20)
+                    lines
+                    (append (list-head lines 20)
+                            (list (format "... and ~a more lines"
+                                          (- (length lines) 20))))))))
+
+  ;; The unresolved count main printed (spec §2), from the line
+  ;; "explorer: 1234 unresolved names", or #f when no line says it. The
+  ;; number is read, not assumed, so a change in the count needs no edit
+  ;; here.
+  (define (unresolved-count lines)
+    (define suffix " unresolved names")
+    (define prefix "explorer: ")
+    (define suffix-len (string-length suffix))
+    (let loop ([lines lines])
+      (cond
+        [(null? lines) #f]
+        [(ends-with? (car lines) suffix)
+         (let* ([line (car lines)]
+                [head (substring line 0 (- (string-length line) suffix-len))])
+           (and (starts-with? head prefix)
+                (string->number (substring head (string-length prefix)
+                                           (string-length head)))))]
+        [else (loop (cdr lines))])))
+
+  ;; A monotonic clock in milliseconds: a wall clock that NTP moves would
+  ;; print a lie.
+  (define (now-ms)
+    (let ([t (current-time 'time-monotonic)])
+      (+ (* (time-second t) 1000) (quotient (time-nanosecond t) 1000000))))
+
+  ;; A variable the Makefile passes. Missing or empty is an error, not a
+  ;; skip: a smoke test that quietly did nothing would be a check that
+  ;; cannot fail.
+  (define (env-var name)
+    (define hint " in the environment: run make explorer-test")
+    (let ([value (getenv name)])
+      (cond
+        [(not value) (error 'env-var (string-append "no " name hint))]
+        [(= 0 (string-length value)) (error 'env-var (string-append "empty " name hint))]
+        [else value])))
+
+  ;;; The run
+
+  ;; The old output goes first, with the recipe's own command: what the
+  ;; checks below find is then this run's, never last run's. build/ is made
+  ;; first: the list and the three captures go there. Gives rm's status.
+  (define (clear-old-output!)
+    (ensure-directory! "build")
+    (system (string-append "rm -rf " out-dir)))
+  ;; rm's status: the first check fails when the old output can't go.
+  (define rm-status (clear-old-output!))
+
+  ;; The tracked paths, into list-file. git's own words go to their own
+  ;; file: advice about a dirty tree must not land in the list.
+  ;; core.quotePath=false is the recipe's flag: git would otherwise C-quote a
+  ;; path with a non-ASCII byte, and the page would take the quoted name.
+  (define git-status
+    (system (string-append "git -c core.quotePath=false ls-files > " list-file
+                           " 2> " git-err-capture)))
+  ;; The tracked paths, one per line, blank lines dropped. () when git
+  ;; failed.
+  (define files
+    (if (= 0 git-status)
+        (filter (lambda (line) (> (string-length line) 0))
+                (split-lines (slurp list-file)))
+        '()))
+
+  ;; The generator's command: $(CHEZ) rebuilt from SCHEME and VHC_LIBDIRS,
+  ;; capped by $(TIMEOUT) $(EXPLORER_TIMEOUT) as explorer's recipe does.
+  (define command
+    (string-append (env-var "TIMEOUT") " " (env-var "EXPLORER_TIMEOUT") " "
+                   (env-var "SCHEME") " --libdirs '" (env-var "VHC_LIBDIRS")
+                   "' --libexts .sls"
+                   " --program code-explorer/bin/explore.ss . "
+                   list-file " " out-dir))
+
+  ;; The clock before the run.
+  (define start (now-ms))
+  ;; The run, a side effect inside this definition: it writes out-dir and
+  ;; the two captures.
+  (define run-status
+    (system (string-append "( " command " ) > " out-capture " 2> " err-capture)))
+  ;; The run's seconds. start and this are right only because internal
+  ;; defines are evaluated in order.
+  (define seconds (/ (- (now-ms) start) 1000.0))
+
+  ;; The harness's failed count before this file's checks: the summary is
+  ;; printed only when nothing here added to it.
+  (define failed-before (test-run-failed (current-test-run)))
+
+  ;;; What the run wrote
+
+  ;; The page of a tracked path.
+  (define (page-of path)
+    (string-append out-dir "/src/" path ".html"))
+
+  ;; The tracked paths with no page, and the pages of paths git does not
+  ;; list, both ways round: spec §2's "a run rewrites the whole output".
+  (define (page-drift pages)
+    (define expected (list-sort string<? (map page-of files)))
+    (append
+     (map (lambda (path) (list "no page" path)) (missing expected pages))
+     (map (lambda (path) (list "not tracked" path)) (missing pages expected))))
+
+  ;; The line the human reads: the counts, the run's time and the
+  ;; unresolved count. The over-target line tests the value printed, one
+  ;; decimal, so the two can't disagree.
+  (define (say-summary page-count unresolved)
+    (define shown (string->number (format "~,1f" seconds)))
+    (printf "explorer smoke: ~a pages, ~a files, ~,1f s, ~a unresolved\n"
+            page-count (length files) seconds unresolved)
+    (when (>= shown 10.0)
+      (printf "explorer smoke: over the 10 s target of spec §13\n")))
+
+  ;; A failed generator: its status, its command and its words.
+  (define (say-failure)
+    (printf "smoke: the generator failed: status ~a~a\n" run-status
+            (if (= 124 run-status) " (timed out: EXPLORER_TIMEOUT)" ""))
+    (printf "smoke: the command was:\n  ~a\n" command)
+    (printf "smoke: the run's stderr:\n")
+    (say-lines (slurp err-capture))
+    (printf "smoke: the run's stdout:\n")
+    (say-lines (slurp out-capture)))
+
+  ;; Everything that reads what the run wrote. Gives the page count and the
+  ;; unresolved count, for the summary.
+  (define (check-run!)
+    (define pages (files-under (string-append out-dir "/src") ".html"))
+    (define tree (slurp (string-append out-dir "/tree.html")))
+    (define links (tree-links tree))
+    ;; One pass over the pages: their text is the expensive part, so the two
+    ;; per-page checks share one read.
+    (define-values (empty-pages bad-currents)
+      (let loop ([pages pages] [empty-pages '()] [bad '()])
+        (cond
+          [(null? pages) (values (reverse empty-pages) (reverse bad))]
+          [else
+           (let* ([path (car pages)] [text (slurp path)] [current (frame-current text)])
+             (loop (cdr pages)
+                   (if (= 0 (string-length text)) (cons path empty-pages) empty-pages)
+                   (cond
+                     [(not current) (cons (list path "no frame") bad)]
+                     [(hashtable-contains? links current) bad]
+                     [else (cons (list path current) bad)])))])))
+    (define report-lines (split-lines (slurp out-capture)))
+    (define unresolved (unresolved-count report-lines))
+    (define entry (slurp (string-append out-dir "/index.html")))
+    (define count-line
+      (string-append "<p>" (number->string (length files)) " files.</p>"))
+    (check-equal! "smoke: the run reports the entry page"
+                  (string-append "explorer: " out-dir "/index.html")
+                  (if (pair? report-lines) (car report-lines) ""))
+    (unless unresolved
+      (printf "smoke: the run's stdout was:\n")
+      (say-lines (slurp out-capture)))
+    (check! "smoke: the run reports the unresolved count" (some? unresolved))
+    (check-equal! "smoke: one page per tracked file" '() (report (page-drift pages)))
+    (check-equal! "smoke: no page is empty" '() (report empty-pages))
+    (check-equal! "smoke: every page's ?current= is a link in tree.html" '()
+                  (report bad-currents))
+    (check! "smoke: the entry page counts the tracked files"
+            (some? (position-of entry count-line 0)))
+    (check-equal! "smoke: the trees and the assets are there" '() (absent-assets))
+    (values (length pages) unresolved))
+
+  ;;; The checks
+
+  (check-equal! "smoke: the old output goes" 0 rm-status)
+  (check-equal! "smoke: git ls-files" 0 git-status)
+  (unless (pair? files)
+    (printf "smoke: git ls-files gave no path: run this from the repo root\n")
+    (printf "smoke: git's stderr:\n")
+    (say-lines (slurp git-err-capture)))
+  (check! "smoke: the repo has tracked files" (pair? files))
+  (check-equal! "smoke: the generator runs" 0 run-status)
+  (if (= 0 run-status)
+      (let-values ([(page-count unresolved) (check-run!)])
+        (when (= failed-before (test-run-failed (current-test-run)))
+          (say-summary page-count unresolved)))
+      (say-failure)))
