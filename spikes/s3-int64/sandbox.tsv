@@ -1,0 +1,1112 @@
+H	script	spikes/s3-int64/run.sh
+H	chez	10.4.1
+H	date	2026-12-01T14:38:40Z
+H	commit	5a6e154-dirty
+H	kernel	7.2.13-100.fc43.x86_64
+H	nproc	24
+H	load-start	1.62 1.53 2.01
+H	cpu	any
+H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	rts-variant	internal
+H	quick	0
+H	rounds	5
+H	groups	fast op float
+H	config	l3.cp0def.tripdef
+H	inline.base.calls	(prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRL64^ prim:uncheckedIShiftRL^)
+H	inline.base.guarded-calls	(prim:quotInt^ prim:remInt^ prim:quotRemInt^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRL^ prim:quotWord^ prim:remWord^ prim:quotRemWord^)
+H	inline.guarded-s20.calls	(prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRA64^ prim:uncheckedIShiftRA^ prim:uncheckedIShiftRL64^ prim:uncheckedIShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftL^ prim:uncheckedShiftRL64^ prim:uncheckedShiftRL^)
+H	inline.guarded-s20.guarded-calls	(prim:quotInt^ prim:remInt^ prim:quotRemInt^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRA^ prim:uncheckedIShiftRL^ prim:quotWord^ prim:remWord^ prim:quotRemWord^ prim:uncheckedShiftL^ prim:uncheckedShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftRL64^)
+H	inline.guarded-s30.calls	(prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRL64^ prim:uncheckedIShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftL^)
+H	inline.guarded-s30.guarded-calls	(prim:uncheckedIShiftL^ prim:uncheckedIShiftRL^ prim:uncheckedShiftL^ prim:uncheckedShiftL64^)
+H	inline.guarded-s40.calls	()
+H	inline.guarded-s40.guarded-calls	()
+H	guarded-score	40
+H	inline.score.calls	(prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^)
+H	inline.score.guarded-calls	(prim:quotInt^ prim:remInt^ prim:quotRemInt^ prim:quotWord^ prim:remWord^ prim:quotRemWord^)
+H	inline.tlv.calls	()
+H	inline.tlv.guarded-calls	()
+H	inline.nowrap-s20.calls	(prim:+^ prim:-^ prim:plusInt64^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^ prim:subInt64^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^ prim:uncheckedIShiftRL64^ prim:uncheckedIShiftRL^)
+H	inline.nowrap-s20.guarded-calls	(prim:+^ prim:-^)
+H	inline.nowrap-s30.calls	(prim:+^ prim:-^ prim:plusInt64^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^ prim:subInt64^)
+H	inline.nowrap-s30.guarded-calls	(prim:+^ prim:-^)
+H	inline.nowrap-s40.calls	(prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^ prim:remWord^)
+H	inline.nowrap-s40.guarded-calls	()
+H	nowrap-score	40
+H	opt-check	ok
+H	n-fast	1000000
+H	n-tj	3000000
+H	n-ins-rounds	6000
+H	n-slow	300000
+H	n-slow-fx	3000000
+H	n-op	3000000
+H	n-float-rows	512
+H	n-float-cols	1024
+H	input-len	4096
+H	tj-keys	4096
+H	merged	slow rows (s3.slow.*, s3.run.slow.*) from the T02 run (H rows run1.*); the rest from the fix-round run
+H	run1.script	spikes/s3-int64/run.sh
+H	run1.chez	10.4.1
+H	run1.date	2026-12-01T14:00:04Z
+H	run1.commit	5a6e154-dirty
+H	run1.kernel	7.2.13-100.fc43.x86_64
+H	run1.nproc	24
+H	run1.load-start	1.76 2.30 3.13
+H	run1.cpu	any
+H	run1.binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	run1.rts-variant	internal
+H	run1.quick	0
+H	run1.rounds	5
+H	run1.groups	fast slow op float
+H	run1.config	l3.cp0def.tripdef
+H	run1.guarded-score	40
+H	run1.opt-check	ok
+H	run1.n-fast	1000000
+H	run1.n-tj	3000000
+H	run1.n-ins-rounds	6000
+H	run1.n-slow	300000
+H	run1.n-slow-fx	3000000
+H	run1.n-op	3000000
+H	run1.n-float-rows	512
+H	run1.n-float-cols	1024
+H	run1.input-len	4096
+H	run1.tj-keys	4096
+s3.compile.S3Fast.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rt-l2-so	10.4.1	112290	112290	112290	bytes	1	object file size
+s3.compile.S3Fast.fx.rt-l2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx.rt-l2-so	10.4.1	38299	38299	38299	bytes	1	object file size
+s3.compile.S3Fast.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rt-guarded-so	10.4.1	83186	83186	83186	bytes	1	object file size
+s3.compile.S3Fast.base.rt-score-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rt-score-so	10.4.1	112312	112312	112312	bytes	1	object file size
+s3.compile.S3Slow.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rt-l2-so	10.4.1	26615	26615	26615	bytes	1	object file size
+s3.compile.S3Slow.fx.rt-l2-retained	10.4.1	2138112	2138112	2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.fx.rt-l2-so	10.4.1	11486	11486	11486	bytes	1	object file size
+s3.compile.S3Slow.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rt-guarded-so	10.4.1	23506	23506	23506	bytes	1	object file size
+s3.compile.S3Slow.base.rt-score-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Slow.base.rt-score-so	10.4.1	26629	26629	26629	bytes	1	object file size
+s3.compile.S3Op.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rt-l2-so	10.4.1	103451	103451	103451	bytes	1	object file size
+s3.compile.S3Op.fx.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.fx.rt-l2-so	10.4.1	43136	43136	43136	bytes	1	object file size
+s3.compile.S3Op.base.rt-guarded-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rt-guarded-so	10.4.1	84090	84090	84090	bytes	1	object file size
+s3.compile.S3Op.base.rt-score-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rt-score-so	10.4.1	104359	104359	104359	bytes	1	object file size
+s3.compile.S3Op.base.rt-tlv-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rt-tlv-so	10.4.1	89832	89832	89832	bytes	1	object file size
+s3.compile.S3Fast.base.rt-nowrap-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rt-nowrap-so	10.4.1	120734	120734	120734	bytes	1	object file size
+s3.compile.S3Op.base.rt-nowrap-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Op.base.rt-nowrap-so	10.4.1	106984	106984	106984	bytes	1	object file size
+s3.compile.S3Fast.fx-arith.rt-l2-retained	10.4.1	0	0	0	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-arith.rt-l2-so	10.4.1	53818	53818	53818	bytes	1	object file size
+s3.compile.S3Fast.fx-cmp.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-cmp.rt-l2-so	10.4.1	101995	101995	101995	bytes	1	object file size
+s3.compile.S3Fast.fx-div.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-div.rt-l2-so	10.4.1	111372	111372	111372	bytes	1	object file size
+s3.compile.S3Fast.fx-load.rt-l2-retained	10.4.1	-4276224	-4276224	-4276224	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-load.rt-l2-so	10.4.1	110857	110857	110857	bytes	1	object file size
+s3.compile.S3Fast.fx-logic.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.fx-logic.rt-l2-so	10.4.1	107333	107333	107333	bytes	1	object file size
+s3.compile.S3Fast.base.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Fast.base.rt-l3-so	10.4.1	111678	111678	111678	bytes	1	object file size
+s3.compile.S3Float.base.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.base.rt-l2-so	10.4.1	32629	32629	32629	bytes	1	object file size
+s3.compile.S3Float.noflsingle.rt-l2-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.noflsingle.rt-l2-so	10.4.1	32718	32718	32718	bytes	1	object file size
+s3.compile.S3Float.base.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.base.rt-l3-so	10.4.1	31717	31717	31717	bytes	1	object file size
+s3.compile.S3Float.noflsingle.rt-l3-retained	10.4.1	-2138112	-2138112	-2138112	bytes	1	heap after a full collect minus before the read
+s3.compile.S3Float.noflsingle.rt-l3-so	10.4.1	31660	31660	31660	bytes	1	object file size
+s3.fast.knights.seq.base	10.4.1	119.065	115.252	126.837	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.seq.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.seq.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.seq.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.seq.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights.seq.base-ops	10.4.1	138.859	138.859	138.859	count	1	int ops per iteration (model)
+s3.fast.knights.rand.base	10.4.1	122.480	120.607	124.462	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.rand.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.rand.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.rand.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.rand.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights.rand.base-ops	10.4.1	139.430	139.430	139.430	count	1	int ops per iteration (model)
+s3.fast.knights-arith.seq.base	10.4.1	25.785	25.613	28.446	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.seq.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights-arith.seq.base-ops	10.4.1	90.375	90.375	90.375	count	1	int ops per iteration (model)
+s3.fast.knights-arith.rand.base	10.4.1	31.214	31.074	31.362	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.base-bytes	10.4.1	0.000	0.000	0.066	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights-arith.rand.base-ops	10.4.1	90.615	90.615	90.615	count	1	int ops per iteration (model)
+s3.fast.knights-w.seq.base	10.4.1	133.205	129.082	135.945	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.seq.base-bytes	10.4.1	8.000	8.000	8.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.seq.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.seq.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.seq.base-slowshare	10.4.1	0.007	0.007	0.007	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights-w.seq.base-ops	10.4.1	128.578	128.578	128.578	count	1	int ops per iteration (model)
+s3.fast.knights-w.rand.base	10.4.1	133.247	131.375	135.369	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.rand.base-bytes	10.4.1	7.852	7.852	7.852	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.rand.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.rand.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.rand.base-slowshare	10.4.1	0.007	0.007	0.007	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.knights-w.rand.base-ops	10.4.1	129.175	129.175	129.175	count	1	int ops per iteration (model)
+s3.fast.tj-lookup.seq.base	10.4.1	36.460	35.903	36.846	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.seq.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.seq.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.seq.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.seq.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.tj-lookup.seq.base-ops	10.4.1	20.174	20.174	20.174	count	1	int ops per iteration (model)
+s3.fast.tj-lookup.rand.base	10.4.1	56.196	54.498	60.110	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.rand.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.rand.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.rand.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.rand.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.tj-lookup.rand.base-ops	10.4.1	20.296	20.296	20.296	count	1	int ops per iteration (model)
+s3.fast.tj-lookup.wide.base	10.4.1	122.292	120.045	127.895	ns	15	lookupT, 4096 keys over the full 64-bit range
+s3.fast.tj-lookup.wide.base-bytes	10.4.1	14.236	14.236	14.236	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.wide.base-gc	10.4.1	0.069	0.057	0.097	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.wide.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.fast.tj-lookup.wide.base-slowshare	10.4.1	0.743	0.743	0.743	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.tj-lookup.wide.base-ops	10.4.1	20.777	20.777	20.777	count	1	int ops per iteration (model)
+s3.fast.tj-insert.rand.base	10.4.1	66.277	63.501	67.809	ns	15	per insert: insertT into a tree of up to 256 keys (and the walk)
+s3.fast.tj-insert.rand.base-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
+s3.fast.tj-insert.rand.base-gc	10.4.1	0.514	0.477	0.539	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-insert.rand.base-gc-count	10.4.1	58	58	58	count	15	collections per run
+s3.fast.tj-insert.rand.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.fast.tj-insert.rand.base-ops	10.4.1	22.021	22.021	22.021	count	1	int ops per iteration (model)
+s3.run.fast.base.rt-l2-proc-wall	10.4.1	23.79	23.79	23.79	s	1	whole process
+s3.run.fast.base.rt-l2-proc-cpu	10.4.1	23.71	23.71	23.71	s	1	user + sys
+s3.run.fast.base.rt-l2-rss	10.4.1	48148	48148	48148	KiB	1	max RSS of the process
+s3.fast.knights.seq.fx	10.4.1	103.683	102.419	113.621	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.seq.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.seq.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.seq.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.rand.fx	10.4.1	110.614	108.763	111.487	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.rand.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.rand.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.rand.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.seq.fx	10.4.1	10.554	10.479	10.773	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx	10.4.1	15.294	15.164	15.492	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-bytes	10.4.1	0.000	0.000	0.066	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.seq.fx	10.4.1	103.947	99.663	115.004	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.seq.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.seq.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.seq.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.rand.fx	10.4.1	110.267	104.888	115.763	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.rand.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.rand.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.rand.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.seq.fx	10.4.1	38.892	37.879	39.563	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.seq.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.seq.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.seq.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.rand.fx	10.4.1	54.705	53.051	56.768	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.rand.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.rand.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.rand.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-insert.rand.fx	10.4.1	54.646	52.902	58.818	ns	15	per insert: insertT into a tree of up to 256 keys (and the walk)
+s3.fast.tj-insert.rand.fx-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
+s3.fast.tj-insert.rand.fx-gc	10.4.1	0.453	0.431	0.499	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-insert.rand.fx-gc-count	10.4.1	58	58	58	count	15	collections per run
+s3.run.fast.fx.rt-l2-proc-wall	10.4.1	14.92	14.92	14.92	s	1	whole process
+s3.run.fast.fx.rt-l2-proc-cpu	10.4.1	14.87	14.87	14.87	s	1	user + sys
+s3.run.fast.fx.rt-l2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s3.fast.knights.seq.guarded	10.4.1	115.688	110.076	123.415	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.seq.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.seq.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.seq.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.rand.guarded	10.4.1	115.424	112.055	139.301	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.rand.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.rand.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.rand.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.seq.guarded	10.4.1	25.359	24.923	26.030	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.guarded	10.4.1	31.470	30.970	32.500	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.seq.guarded	10.4.1	135.007	131.483	141.496	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.seq.guarded-bytes	10.4.1	8.000	8.000	8.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.seq.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.seq.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.rand.guarded	10.4.1	137.970	134.724	174.911	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.rand.guarded-bytes	10.4.1	7.852	7.852	7.852	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.rand.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.rand.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.seq.guarded	10.4.1	37.740	35.392	40.776	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.seq.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.seq.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.seq.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.rand.guarded	10.4.1	57.398	55.277	64.802	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.rand.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.rand.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.rand.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.wide.guarded	10.4.1	125.126	122.185	158.144	ns	15	lookupT, 4096 keys over the full 64-bit range
+s3.fast.tj-lookup.wide.guarded-bytes	10.4.1	14.236	14.236	14.236	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.wide.guarded-gc	10.4.1	0.069	0.047	0.144	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.wide.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.fast.tj-insert.rand.guarded	10.4.1	69.100	64.582	94.584	ns	15	per insert: insertT into a tree of up to 256 keys (and the walk)
+s3.fast.tj-insert.rand.guarded-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
+s3.fast.tj-insert.rand.guarded-gc	10.4.1	0.738	0.557	1.291	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-insert.rand.guarded-gc-count	10.4.1	58	58	58	count	15	collections per run
+s3.run.fast.guarded.rt-guarded-proc-wall	10.4.1	24.33	24.33	24.33	s	1	whole process
+s3.run.fast.guarded.rt-guarded-proc-cpu	10.4.1	24.23	24.23	24.23	s	1	user + sys
+s3.run.fast.guarded.rt-guarded-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s3.fast.knights.seq.base-score	10.4.1	121.624	117.835	135.825	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.seq.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.seq.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.seq.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.rand.base-score	10.4.1	123.771	120.356	134.285	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.rand.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.rand.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.rand.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.seq.base-score	10.4.1	25.936	25.740	26.179	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.base-score	10.4.1	31.356	31.014	33.291	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.seq.base-score	10.4.1	129.304	127.523	131.869	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.seq.base-score-bytes	10.4.1	8.000	8.000	8.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.seq.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.seq.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.rand.base-score	10.4.1	132.895	130.119	146.084	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.rand.base-score-bytes	10.4.1	7.852	7.852	7.852	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.rand.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.rand.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.seq.base-score	10.4.1	35.142	34.425	37.207	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.seq.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.seq.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.seq.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.rand.base-score	10.4.1	56.607	53.825	59.333	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.rand.base-score-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.rand.base-score-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.rand.base-score-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.wide.base-score	10.4.1	121.623	118.710	123.704	ns	15	lookupT, 4096 keys over the full 64-bit range
+s3.fast.tj-lookup.wide.base-score-bytes	10.4.1	14.236	14.236	14.236	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.wide.base-score-gc	10.4.1	0.046	0.034	0.085	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.wide.base-score-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.fast.tj-insert.rand.base-score	10.4.1	64.864	63.204	68.298	ns	15	per insert: insertT into a tree of up to 256 keys (and the walk)
+s3.fast.tj-insert.rand.base-score-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
+s3.fast.tj-insert.rand.base-score-gc	10.4.1	0.450	0.431	0.476	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-insert.rand.base-score-gc-count	10.4.1	58	58	58	count	15	collections per run
+s3.run.fast.base-score.rt-score-proc-wall	10.4.1	23.78	23.78	23.78	s	1	whole process
+s3.run.fast.base-score.rt-score-proc-cpu	10.4.1	23.70	23.70	23.70	s	1	user + sys
+s3.run.fast.base-score.rt-score-rss	10.4.1	47780	47780	47780	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.fx-arith	10.4.1	15.478	15.276	16.207	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-arith-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-arith-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-arith-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx-arith	10.4.1	21.062	20.774	21.687	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-arith-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-arith-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-arith-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.fx-arith.rt-l2-proc-wall	10.4.1	0.76	0.76	0.76	s	1	whole process
+s3.run.fast.fx-arith.rt-l2-proc-cpu	10.4.1	0.75	0.75	0.75	s	1	user + sys
+s3.run.fast.fx-arith.rt-l2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.fx-cmp	10.4.1	23.195	23.061	23.546	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-cmp-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-cmp-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-cmp-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx-cmp	10.4.1	28.834	28.687	28.974	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-cmp-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-cmp-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-cmp-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.fx-cmp.rt-l2-proc-wall	10.4.1	1.04	1.04	1.04	s	1	whole process
+s3.run.fast.fx-cmp.rt-l2-proc-cpu	10.4.1	1.03	1.03	1.03	s	1	user + sys
+s3.run.fast.fx-cmp.rt-l2-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.fx-div	10.4.1	24.041	23.870	40.273	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-div-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-div-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-div-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx-div	10.4.1	28.502	28.380	28.863	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-div-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-div-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-div-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.fx-div.rt-l2-proc-wall	10.4.1	1.08	1.08	1.08	s	1	whole process
+s3.run.fast.fx-div.rt-l2-proc-cpu	10.4.1	1.06	1.06	1.06	s	1	user + sys
+s3.run.fast.fx-div.rt-l2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.fx-load	10.4.1	24.747	24.619	24.895	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-load-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-load-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-load-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx-load	10.4.1	30.227	29.849	31.772	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-load-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-load-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-load-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.fx-load.rt-l2-proc-wall	10.4.1	1.09	1.09	1.09	s	1	whole process
+s3.run.fast.fx-load.rt-l2-proc-cpu	10.4.1	1.08	1.08	1.08	s	1	user + sys
+s3.run.fast.fx-load.rt-l2-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.fx-logic	10.4.1	25.828	25.357	26.646	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.fx-logic-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.fx-logic-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.fx-logic-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.fx-logic	10.4.1	31.238	30.960	32.179	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.fx-logic-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.fx-logic-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.fx-logic-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.fx-logic.rt-l2-proc-wall	10.4.1	1.14	1.14	1.14	s	1	whole process
+s3.run.fast.fx-logic.rt-l2-proc-cpu	10.4.1	1.13	1.13	1.13	s	1	user + sys
+s3.run.fast.fx-logic.rt-l2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
+s3.fast.knights-arith.seq.base-l3	10.4.1	24.798	24.565	25.677	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.base-l3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.base-l3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.base-l3-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.base-l3	10.4.1	30.400	30.042	32.002	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.base-l3-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.base-l3-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.base-l3-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.fast.base-l3.rt-l3-proc-wall	10.4.1	1.10	1.10	1.10	s	1	whole process
+s3.run.fast.base-l3.rt-l3-proc-cpu	10.4.1	1.09	1.09	1.09	s	1	user + sys
+s3.run.fast.base-l3.rt-l3-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process
+s3.fast.knights.seq.nowrap	10.4.1	115.410	112.315	119.060	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.seq.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.seq.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.seq.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights.rand.nowrap	10.4.1	119.210	112.187	123.875	ns	15	per tile: divInt#/modInt#, 8 moves, bounds, notElem
+s3.fast.knights.rand.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights.rand.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights.rand.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.seq.nowrap	10.4.1	22.676	22.487	23.020	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.seq.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.seq.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.seq.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-arith.rand.nowrap	10.4.1	28.674	28.335	29.915	ns	15	knights with no notElem: int ops only
+s3.fast.knights-arith.rand.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-arith.rand.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-arith.rand.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.seq.nowrap	10.4.1	128.686	126.421	150.127	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.seq.nowrap-bytes	10.4.1	8.000	8.000	8.000	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.seq.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.seq.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.knights-w.rand.nowrap	10.4.1	133.055	129.790	139.378	ns	15	knights in Word#: quotWord#/remWord#, minusWord# wraps at the edge
+s3.fast.knights-w.rand.nowrap-bytes	10.4.1	7.852	7.852	7.852	bytes	15	bytes allocated per iteration
+s3.fast.knights-w.rand.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.knights-w.rand.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.seq.nowrap	10.4.1	37.798	36.406	39.360	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.seq.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.seq.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.seq.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.rand.nowrap	10.4.1	57.508	54.822	66.425	ns	15	lookupT, keys 0..4095
+s3.fast.tj-lookup.rand.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.rand.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.rand.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.fast.tj-lookup.wide.nowrap	10.4.1	121.563	116.982	125.004	ns	15	lookupT, 4096 keys over the full 64-bit range
+s3.fast.tj-lookup.wide.nowrap-bytes	10.4.1	14.236	14.236	14.236	bytes	15	bytes allocated per iteration
+s3.fast.tj-lookup.wide.nowrap-gc	10.4.1	0.060	0.044	0.112	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-lookup.wide.nowrap-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.fast.tj-insert.rand.nowrap	10.4.1	59.778	58.881	62.771	ns	15	per insert: insertT into a tree of up to 256 keys (and the walk)
+s3.fast.tj-insert.rand.nowrap-bytes	10.4.1	320.744	320.744	320.744	bytes	15	bytes allocated per iteration
+s3.fast.tj-insert.rand.nowrap-gc	10.4.1	0.478	0.439	0.545	ns	15	GC real time per iteration, part of the time row
+s3.fast.tj-insert.rand.nowrap-gc-count	10.4.1	58	58	58	count	15	collections per run
+s3.run.fast.nowrap.rt-nowrap-proc-wall	10.4.1	23.44	23.44	23.44	s	1	whole process
+s3.run.fast.nowrap.rt-nowrap-proc-cpu	10.4.1	23.35	23.35	23.35	s	1	user + sys
+s3.run.fast.nowrap.rt-nowrap-rss	10.4.1	48164	48164	48164	KiB	1	max RSS of the process
+s3.op.times.fix.base	10.4.1	2.818	2.780	2.957	ns	15	a in [1024, 2^20): fixnums
+s3.op.times.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.times.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.times.big.base	10.4.1	60.270	59.508	65.949	ns	15	a beyond the fixnum range
+s3.op.times.big.base-bytes	10.4.1	109.123	109.123	109.123	bytes	15	bytes allocated per iteration
+s3.op.times.big.base-gc	10.4.1	0.131	0.103	0.225	ns	15	GC real time per iteration, part of the time row
+s3.op.times.big.base-gc-count	10.4.1	39	39	39	count	15	collections per run
+s3.op.times.big.base-slowshare	10.4.1	0.313	0.313	0.313	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.times.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.plus.fix.base	10.4.1	2.735	2.703	3.154	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.plus.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.plus.big.base	10.4.1	54.067	53.856	55.044	ns	15	a beyond the fixnum range
+s3.op.plus.big.base-bytes	10.4.1	80.007	80.007	80.029	bytes	15	bytes allocated per iteration
+s3.op.plus.big.base-gc	10.4.1	0.097	0.083	0.167	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.big.base-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.plus.big.base-slowshare	10.4.1	0.333	0.333	0.333	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.plus.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.minus.fix.base	10.4.1	2.743	2.712	2.813	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.minus.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.minus.big.base	10.4.1	53.880	53.394	59.037	ns	15	a beyond the fixnum range
+s3.op.minus.big.base-bytes	10.4.1	80.007	80.007	80.007	bytes	15	bytes allocated per iteration
+s3.op.minus.big.base-gc	10.4.1	0.095	0.076	0.172	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.big.base-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.minus.big.base-slowshare	10.4.1	0.333	0.333	0.333	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.minus.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.quot.fix.base	10.4.1	4.652	4.644	4.986	ns	15	a in [1024, 2^20): fixnums
+s3.op.quot.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.quot.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.quot.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.quot.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.quot.big.base	10.4.1	16.543	16.335	17.731	ns	15	a beyond the fixnum range
+s3.op.quot.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.quot.big.base-gc	10.4.1	0.024	0.019	0.042	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.quot.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.quot.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.rem.fix.base	10.4.1	4.482	4.465	4.534	ns	15	a in [1024, 2^20): fixnums
+s3.op.rem.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.rem.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.rem.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.rem.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.rem.big.base	10.4.1	17.533	17.375	24.087	ns	15	a beyond the fixnum range
+s3.op.rem.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.rem.big.base-gc	10.4.1	0.032	0.025	0.062	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.rem.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.rem.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishl.fix.base	10.4.1	4.588	4.498	5.210	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishl.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishl.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishl.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishl.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishl.big.base	10.4.1	56.297	55.250	57.747	ns	15	a beyond the fixnum range
+s3.op.ishl.big.base-bytes	10.4.1	109.013	109.013	109.013	bytes	15	bytes allocated per iteration
+s3.op.ishl.big.base-gc	10.4.1	0.125	0.105	0.251	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.big.base-gc-count	10.4.1	38	38	38	count	15	collections per run
+s3.op.ishl.big.base-slowshare	10.4.1	0.313	0.313	0.313	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishl.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishra.fix.base	10.4.1	3.859	3.822	3.927	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishra.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishra.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishra.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishra.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishra.big.base	10.4.1	14.205	14.139	14.397	ns	15	a beyond the fixnum range
+s3.op.ishra.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.ishra.big.base-gc	10.4.1	0.016	0.013	0.018	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.ishra.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishra.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishrl.fix.base	10.4.1	12.113	11.920	12.874	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishrl.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishrl.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishrl.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishrl.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.ishrl.big.base	10.4.1	24.426	23.959	25.525	ns	15	a beyond the fixnum range
+s3.op.ishrl.big.base-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.ishrl.big.base-gc	10.4.1	0.039	0.032	0.134	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.big.base-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.ishrl.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.ishrl.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.load.fix.base	10.4.1	2.542	2.452	2.620	ns	15	a in [1024, 2^20): fixnums
+s3.op.load.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.load.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.load.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.load.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.load.fix.base-ops	10.4.1	5.000	5.000	5.000	count	1	int ops per iteration (model)
+s3.op.load.big.base	10.4.1	13.857	13.794	13.936	ns	15	a beyond the fixnum range
+s3.op.load.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.load.big.base-gc	10.4.1	0.016	0.014	0.026	ns	15	GC real time per iteration, part of the time row
+s3.op.load.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.load.big.base-slowshare	10.4.1	0.200	0.200	0.200	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.load.big.base-ops	10.4.1	5.000	5.000	5.000	count	1	int ops per iteration (model)
+s3.op.shl-w.fix.base	10.4.1	11.976	11.845	12.107	ns	15	a in [1024, 2^20): fixnums
+s3.op.shl-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shl-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shl-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.shl-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.shl-w.big.base	10.4.1	26.880	26.369	31.478	ns	15	a beyond the fixnum range
+s3.op.shl-w.big.base-bytes	10.4.1	62.919	62.919	62.919	bytes	15	bytes allocated per iteration
+s3.op.shl-w.big.base-gc	10.4.1	0.102	0.065	0.239	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.big.base-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.shl-w.big.base-slowshare	10.4.1	0.276	0.276	0.276	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.shl-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.shrl-w.fix.base	10.4.1	5.621	5.525	5.716	ns	15	a in [1024, 2^20): fixnums
+s3.op.shrl-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shrl-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.shrl-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.shrl-w.big.base	10.4.1	11.512	11.271	12.665	ns	15	a beyond the fixnum range
+s3.op.shrl-w.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.big.base-gc	10.4.1	0.030	0.018	0.045	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.shrl-w.big.base-slowshare	10.4.1	0.143	0.143	0.143	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.shrl-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.times-w.fix.base	10.4.1	4.570	4.483	4.752	ns	15	a in [1024, 2^20): fixnums
+s3.op.times-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.times-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.times-w.big.base	10.4.1	30.801	30.332	31.626	ns	15	a beyond the fixnum range
+s3.op.times-w.big.base-bytes	10.4.1	62.912	62.912	62.912	bytes	15	bytes allocated per iteration
+s3.op.times-w.big.base-gc	10.4.1	0.111	0.078	0.198	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.big.base-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.times-w.big.base-slowshare	10.4.1	0.276	0.276	0.276	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.times-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.plus-w.fix.base	10.4.1	4.426	4.223	5.024	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.plus-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.plus-w.big.base	10.4.1	30.129	29.308	31.457	ns	15	a beyond the fixnum range
+s3.op.plus-w.big.base-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s3.op.plus-w.big.base-gc	10.4.1	0.067	0.052	0.125	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.big.base-gc-count	10.4.1	17	17	17	count	15	collections per run
+s3.op.plus-w.big.base-slowshare	10.4.1	0.286	0.286	0.286	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.plus-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.minus-w.fix.base	10.4.1	4.244	4.169	4.385	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.minus-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.minus-w.big.base	10.4.1	29.015	28.607	29.372	ns	15	a beyond the fixnum range
+s3.op.minus-w.big.base-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s3.op.minus-w.big.base-gc	10.4.1	0.054	0.050	0.072	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.big.base-gc-count	10.4.1	17	17	17	count	15	collections per run
+s3.op.minus-w.big.base-slowshare	10.4.1	0.286	0.286	0.286	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.minus-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.not-w.fix.base	10.4.1	19.825	19.713	20.845	ns	15	a in [1024, 2^20): fixnums
+s3.op.not-w.fix.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.not-w.fix.base-gc	10.4.1	0.024	0.016	0.035	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.fix.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.not-w.fix.base-slowshare	10.4.1	0.286	0.286	0.286	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.not-w.fix.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.not-w.big.base	10.4.1	22.148	21.838	26.155	ns	15	a beyond the fixnum range
+s3.op.not-w.big.base-bytes	10.4.1	30.159	30.159	30.159	bytes	15	bytes allocated per iteration
+s3.op.not-w.big.base-gc	10.4.1	0.061	0.042	0.110	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.big.base-gc-count	10.4.1	10	10	10	count	15	collections per run
+s3.op.not-w.big.base-slowshare	10.4.1	0.269	0.269	0.269	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.not-w.big.base-ops	10.4.1	7.000	7.000	7.000	count	1	int ops per iteration (model)
+s3.op.load-w.fix.base	10.4.1	4.096	3.932	4.355	ns	15	a in [1024, 2^20): fixnums
+s3.op.load-w.fix.base-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.load-w.fix.base-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.load-w.fix.base-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.load-w.fix.base-slowshare	10.4.1	0.000	0.000	0.000	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.load-w.fix.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.op.load-w.big.base	10.4.1	11.023	10.731	11.906	ns	15	a beyond the fixnum range
+s3.op.load-w.big.base-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.load-w.big.base-gc	10.4.1	0.028	0.023	0.048	ns	15	GC real time per iteration, part of the time row
+s3.op.load-w.big.base-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.load-w.big.base-slowshare	10.4.1	0.167	0.167	0.167	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.op.load-w.big.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.run.op.base.rt-l2-proc-wall	10.4.1	30.99	30.99	30.99	s	1	whole process
+s3.run.op.base.rt-l2-proc-cpu	10.4.1	30.88	30.88	30.88	s	1	user + sys
+s3.run.op.base.rt-l2-rss	10.4.1	47968	47968	47968	KiB	1	max RSS of the process
+s3.op.times.fix.fx	10.4.1	1.092	1.087	1.162	ns	15	a in [1024, 2^20): fixnums
+s3.op.times.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus.fix.fx	10.4.1	0.885	0.879	0.893	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus.fix.fx	10.4.1	0.885	0.882	0.912	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.quot.fix.fx	10.4.1	1.441	1.433	1.487	ns	15	a in [1024, 2^20): fixnums
+s3.op.quot.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.quot.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.rem.fix.fx	10.4.1	1.493	1.483	1.586	ns	15	a in [1024, 2^20): fixnums
+s3.op.rem.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.rem.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishl.fix.fx	10.4.1	1.099	1.094	1.109	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishl.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishl.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishra.fix.fx	10.4.1	1.053	1.014	1.116	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishra.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishra.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishrl.fix.fx	10.4.1	1.086	1.020	1.140	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishrl.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishrl.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.load.fix.fx	10.4.1	0.906	0.902	0.924	ns	15	a in [1024, 2^20): fixnums
+s3.op.load.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.load.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.load.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shl-w.fix.fx	10.4.1	1.049	1.038	1.117	ns	15	a in [1024, 2^20): fixnums
+s3.op.shl-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shl-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shrl-w.fix.fx	10.4.1	1.080	1.060	1.175	ns	15	a in [1024, 2^20): fixnums
+s3.op.shrl-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times-w.fix.fx	10.4.1	1.025	1.021	1.059	ns	15	a in [1024, 2^20): fixnums
+s3.op.times-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus-w.fix.fx	10.4.1	0.997	0.989	1.033	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus-w.fix.fx	10.4.1	0.996	0.986	1.037	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.not-w.fix.fx	10.4.1	0.975	0.951	1.029	ns	15	a in [1024, 2^20): fixnums
+s3.op.not-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.not-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.load-w.fix.fx	10.4.1	0.937	0.920	1.048	ns	15	a in [1024, 2^20): fixnums
+s3.op.load-w.fix.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.load-w.fix.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.load-w.fix.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.op.fx.rt-l2-proc-wall	10.4.1	1.02	1.02	1.02	s	1	whole process
+s3.run.op.fx.rt-l2-proc-cpu	10.4.1	1.01	1.01	1.01	s	1	user + sys
+s3.run.op.fx.rt-l2-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.op.times.fix.guarded	10.4.1	2.867	2.846	3.034	ns	15	a in [1024, 2^20): fixnums
+s3.op.times.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times.big.guarded	10.4.1	59.946	59.308	64.537	ns	15	a beyond the fixnum range
+s3.op.times.big.guarded-bytes	10.4.1	109.123	109.123	109.123	bytes	15	bytes allocated per iteration
+s3.op.times.big.guarded-gc	10.4.1	0.146	0.119	0.258	ns	15	GC real time per iteration, part of the time row
+s3.op.times.big.guarded-gc-count	10.4.1	39	39	39	count	15	collections per run
+s3.op.plus.fix.guarded	10.4.1	2.766	2.717	3.168	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus.big.guarded	10.4.1	54.351	53.602	61.046	ns	15	a beyond the fixnum range
+s3.op.plus.big.guarded-bytes	10.4.1	80.007	80.007	80.029	bytes	15	bytes allocated per iteration
+s3.op.plus.big.guarded-gc	10.4.1	0.101	0.079	0.171	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.big.guarded-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.minus.fix.guarded	10.4.1	2.769	2.753	2.806	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus.big.guarded	10.4.1	54.272	53.524	55.508	ns	15	a beyond the fixnum range
+s3.op.minus.big.guarded-bytes	10.4.1	80.007	80.007	80.007	bytes	15	bytes allocated per iteration
+s3.op.minus.big.guarded-gc	10.4.1	0.098	0.083	0.143	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.big.guarded-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.quot.fix.guarded	10.4.1	3.855	3.808	4.609	ns	15	a in [1024, 2^20): fixnums
+s3.op.quot.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.quot.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.quot.big.guarded	10.4.1	16.901	16.783	17.135	ns	15	a beyond the fixnum range
+s3.op.quot.big.guarded-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.quot.big.guarded-gc	10.4.1	0.018	0.014	0.027	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.big.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.rem.fix.guarded	10.4.1	3.938	3.910	4.061	ns	15	a in [1024, 2^20): fixnums
+s3.op.rem.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.rem.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.rem.big.guarded	10.4.1	18.106	17.635	24.647	ns	15	a beyond the fixnum range
+s3.op.rem.big.guarded-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.rem.big.guarded-gc	10.4.1	0.020	0.015	0.085	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.big.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.ishl.fix.guarded	10.4.1	3.450	3.401	3.880	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishl.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishl.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishl.big.guarded	10.4.1	55.555	55.013	57.578	ns	15	a beyond the fixnum range
+s3.op.ishl.big.guarded-bytes	10.4.1	109.013	109.013	109.013	bytes	15	bytes allocated per iteration
+s3.op.ishl.big.guarded-gc	10.4.1	0.108	0.096	0.184	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.big.guarded-gc-count	10.4.1	38	38	38	count	15	collections per run
+s3.op.ishra.fix.guarded	10.4.1	3.063	2.993	3.210	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishra.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishra.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishra.big.guarded	10.4.1	14.510	14.404	15.387	ns	15	a beyond the fixnum range
+s3.op.ishra.big.guarded-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.ishra.big.guarded-gc	10.4.1	0.016	0.014	0.028	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.big.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.ishrl.fix.guarded	10.4.1	3.133	3.074	3.337	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishrl.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishrl.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishrl.big.guarded	10.4.1	24.480	24.133	26.986	ns	15	a beyond the fixnum range
+s3.op.ishrl.big.guarded-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.ishrl.big.guarded-gc	10.4.1	0.033	0.027	0.062	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.big.guarded-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.shl-w.fix.guarded	10.4.1	4.845	4.807	5.021	ns	15	a in [1024, 2^20): fixnums
+s3.op.shl-w.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shl-w.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shl-w.big.guarded	10.4.1	26.432	26.261	27.048	ns	15	a beyond the fixnum range
+s3.op.shl-w.big.guarded-bytes	10.4.1	62.919	62.919	62.919	bytes	15	bytes allocated per iteration
+s3.op.shl-w.big.guarded-gc	10.4.1	0.073	0.066	0.119	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.big.guarded-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.shrl-w.fix.guarded	10.4.1	4.596	4.388	5.521	ns	15	a in [1024, 2^20): fixnums
+s3.op.shrl-w.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shrl-w.big.guarded	10.4.1	11.439	11.321	11.611	ns	15	a beyond the fixnum range
+s3.op.shrl-w.big.guarded-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.big.guarded-gc	10.4.1	0.019	0.014	0.028	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.big.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.times-w.fix.guarded	10.4.1	4.214	4.179	4.532	ns	15	a in [1024, 2^20): fixnums
+s3.op.times-w.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times-w.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times-w.big.guarded	10.4.1	30.251	29.747	32.599	ns	15	a beyond the fixnum range
+s3.op.times-w.big.guarded-bytes	10.4.1	62.912	62.912	62.912	bytes	15	bytes allocated per iteration
+s3.op.times-w.big.guarded-gc	10.4.1	0.076	0.056	0.139	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.big.guarded-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.plus-w.fix.guarded	10.4.1	4.150	4.103	4.250	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus-w.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus-w.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus-w.big.guarded	10.4.1	29.149	28.908	29.877	ns	15	a beyond the fixnum range
+s3.op.plus-w.big.guarded-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s3.op.plus-w.big.guarded-gc	10.4.1	0.056	0.048	0.068	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.big.guarded-gc-count	10.4.1	17	17	17	count	15	collections per run
+s3.op.minus-w.fix.guarded	10.4.1	4.182	4.111	4.368	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus-w.fix.guarded-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus-w.fix.guarded-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.fix.guarded-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus-w.big.guarded	10.4.1	28.622	28.487	28.956	ns	15	a beyond the fixnum range
+s3.op.minus-w.big.guarded-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s3.op.minus-w.big.guarded-gc	10.4.1	0.051	0.045	0.058	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.big.guarded-gc-count	10.4.1	17	17	17	count	15	collections per run
+s3.op.not-w.fix.guarded	10.4.1	19.720	19.246	20.115	ns	15	a in [1024, 2^20): fixnums
+s3.op.not-w.fix.guarded-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.not-w.fix.guarded-gc	10.4.1	0.019	0.016	0.029	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.fix.guarded-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.not-w.big.guarded	10.4.1	22.065	21.582	22.267	ns	15	a beyond the fixnum range
+s3.op.not-w.big.guarded-bytes	10.4.1	30.159	30.159	30.159	bytes	15	bytes allocated per iteration
+s3.op.not-w.big.guarded-gc	10.4.1	0.031	0.024	0.045	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.big.guarded-gc-count	10.4.1	10	10	10	count	15	collections per run
+s3.run.op.guarded.rt-guarded-proc-wall	10.4.1	28.11	28.11	28.11	s	1	whole process
+s3.run.op.guarded.rt-guarded-proc-cpu	10.4.1	28.02	28.02	28.02	s	1	user + sys
+s3.run.op.guarded.rt-guarded-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
+s3.op.times.fix.guarded-tlv	10.4.1	2.989	2.971	3.015	ns	15	a in [1024, 2^20): fixnums
+s3.op.times.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times.big.guarded-tlv	10.4.1	68.390	66.682	82.399	ns	15	a beyond the fixnum range
+s3.op.times.big.guarded-tlv-bytes	10.4.1	125.124	125.124	125.124	bytes	15	bytes allocated per iteration
+s3.op.times.big.guarded-tlv-gc	10.4.1	0.154	0.117	0.283	ns	15	GC real time per iteration, part of the time row
+s3.op.times.big.guarded-tlv-gc-count	10.4.1	44	44	44	count	15	collections per run
+s3.op.plus.fix.guarded-tlv	10.4.1	2.983	2.968	2.993	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus.big.guarded-tlv	10.4.1	61.721	61.454	64.870	ns	15	a beyond the fixnum range
+s3.op.plus.big.guarded-tlv-bytes	10.4.1	96.009	96.009	96.031	bytes	15	bytes allocated per iteration
+s3.op.plus.big.guarded-tlv-gc	10.4.1	0.123	0.104	0.174	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.big.guarded-tlv-gc-count	10.4.1	34	34	34	count	15	collections per run
+s3.op.minus.fix.guarded-tlv	10.4.1	3.000	2.957	3.055	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus.big.guarded-tlv	10.4.1	61.054	60.437	70.697	ns	15	a beyond the fixnum range
+s3.op.minus.big.guarded-tlv-bytes	10.4.1	96.009	96.009	96.009	bytes	15	bytes allocated per iteration
+s3.op.minus.big.guarded-tlv-gc	10.4.1	0.137	0.101	0.222	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.big.guarded-tlv-gc-count	10.4.1	34	34	34	count	15	collections per run
+s3.op.quot.fix.guarded-tlv	10.4.1	3.958	3.927	4.290	ns	15	a in [1024, 2^20): fixnums
+s3.op.quot.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.quot.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.quot.big.guarded-tlv	10.4.1	24.369	24.152	25.050	ns	15	a beyond the fixnum range
+s3.op.quot.big.guarded-tlv-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.quot.big.guarded-tlv-gc	10.4.1	0.040	0.033	0.053	ns	15	GC real time per iteration, part of the time row
+s3.op.quot.big.guarded-tlv-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.rem.fix.guarded-tlv	10.4.1	4.031	3.992	4.408	ns	15	a in [1024, 2^20): fixnums
+s3.op.rem.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.rem.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.rem.big.guarded-tlv	10.4.1	25.575	24.897	26.596	ns	15	a beyond the fixnum range
+s3.op.rem.big.guarded-tlv-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.rem.big.guarded-tlv-gc	10.4.1	0.038	0.032	0.075	ns	15	GC real time per iteration, part of the time row
+s3.op.rem.big.guarded-tlv-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.ishl.fix.guarded-tlv	10.4.1	3.536	3.521	3.617	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishl.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishl.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishl.big.guarded-tlv	10.4.1	63.899	63.369	64.541	ns	15	a beyond the fixnum range
+s3.op.ishl.big.guarded-tlv-bytes	10.4.1	125.015	125.015	125.015	bytes	15	bytes allocated per iteration
+s3.op.ishl.big.guarded-tlv-gc	10.4.1	0.119	0.110	0.146	ns	15	GC real time per iteration, part of the time row
+s3.op.ishl.big.guarded-tlv-gc-count	10.4.1	44	44	44	count	15	collections per run
+s3.op.ishra.fix.guarded-tlv	10.4.1	3.159	3.121	3.187	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishra.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishra.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishra.big.guarded-tlv	10.4.1	23.474	22.738	23.763	ns	15	a beyond the fixnum range
+s3.op.ishra.big.guarded-tlv-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.ishra.big.guarded-tlv-gc	10.4.1	0.041	0.031	0.058	ns	15	GC real time per iteration, part of the time row
+s3.op.ishra.big.guarded-tlv-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.ishrl.fix.guarded-tlv	10.4.1	3.253	3.225	3.281	ns	15	a in [1024, 2^20): fixnums
+s3.op.ishrl.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.ishrl.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.ishrl.big.guarded-tlv	10.4.1	34.219	32.821	36.673	ns	15	a beyond the fixnum range
+s3.op.ishrl.big.guarded-tlv-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s3.op.ishrl.big.guarded-tlv-gc	10.4.1	0.219	0.066	0.234	ns	15	GC real time per iteration, part of the time row
+s3.op.ishrl.big.guarded-tlv-gc-count	10.4.1	17	17	17	count	15	collections per run
+s3.op.shl-w.fix.guarded-tlv	10.4.1	4.797	4.738	4.842	ns	15	a in [1024, 2^20): fixnums
+s3.op.shl-w.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shl-w.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shl-w.big.guarded-tlv	10.4.1	37.802	37.160	38.591	ns	15	a beyond the fixnum range
+s3.op.shl-w.big.guarded-tlv-bytes	10.4.1	78.921	78.921	78.921	bytes	15	bytes allocated per iteration
+s3.op.shl-w.big.guarded-tlv-gc	10.4.1	0.331	0.301	0.406	ns	15	GC real time per iteration, part of the time row
+s3.op.shl-w.big.guarded-tlv-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.shrl-w.fix.guarded-tlv	10.4.1	4.523	4.422	4.606	ns	15	a in [1024, 2^20): fixnums
+s3.op.shrl-w.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.shrl-w.big.guarded-tlv	10.4.1	20.987	20.364	21.778	ns	15	a beyond the fixnum range
+s3.op.shrl-w.big.guarded-tlv-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s3.op.shrl-w.big.guarded-tlv-gc	10.4.1	0.152	0.121	0.177	ns	15	GC real time per iteration, part of the time row
+s3.op.shrl-w.big.guarded-tlv-gc-count	10.4.1	11	11	11	count	15	collections per run
+s3.op.times-w.fix.guarded-tlv	10.4.1	4.388	4.350	4.616	ns	15	a in [1024, 2^20): fixnums
+s3.op.times-w.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.times-w.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.times-w.big.guarded-tlv	10.4.1	41.154	39.893	41.861	ns	15	a beyond the fixnum range
+s3.op.times-w.big.guarded-tlv-bytes	10.4.1	78.913	78.913	78.913	bytes	15	bytes allocated per iteration
+s3.op.times-w.big.guarded-tlv-gc	10.4.1	0.306	0.290	0.365	ns	15	GC real time per iteration, part of the time row
+s3.op.times-w.big.guarded-tlv-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.plus-w.fix.guarded-tlv	10.4.1	4.438	4.228	4.753	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus-w.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus-w.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus-w.big.guarded-tlv	10.4.1	38.438	37.928	40.373	ns	15	a beyond the fixnum range
+s3.op.plus-w.big.guarded-tlv-bytes	10.4.1	64.006	64.006	64.006	bytes	15	bytes allocated per iteration
+s3.op.plus-w.big.guarded-tlv-gc	10.4.1	0.216	0.211	0.348	ns	15	GC real time per iteration, part of the time row
+s3.op.plus-w.big.guarded-tlv-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.minus-w.fix.guarded-tlv	10.4.1	4.396	4.246	4.656	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus-w.fix.guarded-tlv-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus-w.fix.guarded-tlv-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.fix.guarded-tlv-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus-w.big.guarded-tlv	10.4.1	37.928	37.589	40.507	ns	15	a beyond the fixnum range
+s3.op.minus-w.big.guarded-tlv-bytes	10.4.1	64.006	64.006	64.006	bytes	15	bytes allocated per iteration
+s3.op.minus-w.big.guarded-tlv-gc	10.4.1	0.240	0.228	0.303	ns	15	GC real time per iteration, part of the time row
+s3.op.minus-w.big.guarded-tlv-gc-count	10.4.1	22	22	22	count	15	collections per run
+s3.op.not-w.fix.guarded-tlv	10.4.1	19.894	19.489	20.101	ns	15	a in [1024, 2^20): fixnums
+s3.op.not-w.fix.guarded-tlv-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s3.op.not-w.fix.guarded-tlv-gc	10.4.1	0.062	0.052	0.084	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.fix.guarded-tlv-gc-count	10.4.1	5	5	5	count	15	collections per run
+s3.op.not-w.big.guarded-tlv	10.4.1	23.030	22.728	23.628	ns	15	a beyond the fixnum range
+s3.op.not-w.big.guarded-tlv-bytes	10.4.1	30.159	30.159	30.159	bytes	15	bytes allocated per iteration
+s3.op.not-w.big.guarded-tlv-gc	10.4.1	0.128	0.117	0.134	ns	15	GC real time per iteration, part of the time row
+s3.op.not-w.big.guarded-tlv-gc-count	10.4.1	10	10	10	count	15	collections per run
+s3.run.op.guarded-tlv.rt-tlv-proc-wall	10.4.1	34.31	34.31	34.31	s	1	whole process
+s3.run.op.guarded-tlv.rt-tlv-proc-cpu	10.4.1	34.17	34.17	34.17	s	1	user + sys
+s3.run.op.guarded-tlv.rt-tlv-rss	10.4.1	48048	48048	48048	KiB	1	max RSS of the process
+s3.op.plus.fix.nowrap	10.4.1	2.507	2.501	2.618	ns	15	a in [1024, 2^20): fixnums
+s3.op.plus.fix.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.plus.fix.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.fix.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.plus.big.nowrap	10.4.1	54.001	52.804	54.441	ns	15	a beyond the fixnum range
+s3.op.plus.big.nowrap-bytes	10.4.1	80.007	80.007	80.007	bytes	15	bytes allocated per iteration
+s3.op.plus.big.nowrap-gc	10.4.1	0.092	0.077	0.117	ns	15	GC real time per iteration, part of the time row
+s3.op.plus.big.nowrap-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.op.minus.fix.nowrap	10.4.1	2.538	2.522	3.033	ns	15	a in [1024, 2^20): fixnums
+s3.op.minus.fix.nowrap-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.op.minus.fix.nowrap-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.fix.nowrap-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.op.minus.big.nowrap	10.4.1	54.650	54.096	55.809	ns	15	a beyond the fixnum range
+s3.op.minus.big.nowrap-bytes	10.4.1	80.007	80.007	80.029	bytes	15	bytes allocated per iteration
+s3.op.minus.big.nowrap-gc	10.4.1	0.123	0.091	0.164	ns	15	GC real time per iteration, part of the time row
+s3.op.minus.big.nowrap-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.run.op.nowrap.rt-nowrap-proc-wall	10.4.1	6.24	6.24	6.24	s	1	whole process
+s3.run.op.nowrap.rt-nowrap-proc-cpu	10.4.1	6.22	6.22	6.22	s	1	user + sys
+s3.run.op.nowrap.rt-nowrap-rss	10.4.1	48036	48036	48036	KiB	1	max RSS of the process
+s3.float.mandel-f.flsingle.rtl2	10.4.1	7.679	7.585	7.835	ns	15	Mandelbrot in Float#, per z step
+s3.float.mandel-f.flsingle.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s3.float.mandel-f.flsingle.rtl2-gc	10.4.1	0.042	0.039	0.066	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-f.flsingle.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.float.mandel-d.base.rtl2	10.4.1	4.166	4.010	4.406	ns	15	the same in Double#
+s3.float.mandel-d.base.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s3.float.mandel-d.base.rtl2-gc	10.4.1	0.043	0.034	0.051	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-d.base.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.run.float.base.rt-l2-proc-wall	10.4.1	1.54	1.54	1.54	s	1	whole process
+s3.run.float.base.rt-l2-proc-cpu	10.4.1	1.53	1.53	1.53	s	1	user + sys
+s3.run.float.base.rt-l2-rss	10.4.1	48236	48236	48236	KiB	1	max RSS of the process
+s3.float.mandel-f.noflsingle.rtl2	10.4.1	4.069	4.040	4.093	ns	15	mandel-f with the Float# ops as Double# ones: no flsingle
+s3.float.mandel-f.noflsingle.rtl2-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s3.float.mandel-f.noflsingle.rtl2-gc	10.4.1	0.039	0.036	0.042	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-f.noflsingle.rtl2-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.run.float.noflsingle.rt-l2-proc-wall	10.4.1	0.63	0.63	0.63	s	1	whole process
+s3.run.float.noflsingle.rt-l2-proc-cpu	10.4.1	0.62	0.62	0.62	s	1	user + sys
+s3.run.float.noflsingle.rt-l2-rss	10.4.1	47920	47920	47920	KiB	1	max RSS of the process
+s3.float.mandel-f.flsingle.rtl3	10.4.1	7.372	7.343	7.738	ns	15	Mandelbrot in Float#, per z step
+s3.float.mandel-f.flsingle.rtl3-bytes	10.4.1	37.146	37.146	37.146	bytes	15	bytes allocated per iteration
+s3.float.mandel-f.flsingle.rtl3-gc	10.4.1	0.037	0.036	0.058	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-f.flsingle.rtl3-gc-count	10.4.1	28	28	28	count	15	collections per run
+s3.float.mandel-d.base.rtl3	10.4.1	3.779	3.750	3.828	ns	15	the same in Double#
+s3.float.mandel-d.base.rtl3-bytes	10.4.1	34.574	34.574	34.574	bytes	15	bytes allocated per iteration
+s3.float.mandel-d.base.rtl3-gc	10.4.1	0.035	0.034	0.038	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-d.base.rtl3-gc-count	10.4.1	26	26	26	count	15	collections per run
+s3.run.float.base.rt-l3-proc-wall	10.4.1	1.47	1.47	1.47	s	1	whole process
+s3.run.float.base.rt-l3-proc-cpu	10.4.1	1.45	1.45	1.45	s	1	user + sys
+s3.run.float.base.rt-l3-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s3.float.mandel-f.noflsingle.rtl3	10.4.1	3.761	3.728	4.091	ns	15	mandel-f with the Float# ops as Double# ones: no flsingle
+s3.float.mandel-f.noflsingle.rtl3-bytes	10.4.1	34.574	34.574	34.574	bytes	15	bytes allocated per iteration
+s3.float.mandel-f.noflsingle.rtl3-gc	10.4.1	0.036	0.032	0.056	ns	15	GC real time per iteration, part of the time row
+s3.float.mandel-f.noflsingle.rtl3-gc-count	10.4.1	26	26	26	count	15	collections per run
+s3.run.float.noflsingle.rt-l3-proc-wall	10.4.1	0.59	0.59	0.59	s	1	whole process
+s3.run.float.noflsingle.rt-l3-proc-cpu	10.4.1	0.58	0.58	0.58	s	1	user + sys
+s3.run.float.noflsingle.rt-l3-rss	10.4.1	48372	48372	48372	KiB	1	max RSS of the process
+s3.float.probe-mandel.flsingle	10.4.1	7.396	7.338	7.634	ns	7	S3Float's step chain, unboxed, flsingle
+s3.float.probe-mandel.flsingle-bytes	10.4.1	5.144	5.144	5.144	bytes	7	bytes allocated per step
+s3.float.probe-mandel.double	10.4.1	2.500	2.475	2.543	ns	7	the same in Double#
+s3.float.probe-mandel.double-bytes	10.4.1	2.572	2.572	2.572	bytes	7	bytes allocated per step
+s3.float.probe-map.flsingle	10.4.1	0.735	0.729	0.745	ns	7	out = a * b + c on flvectors, flsingle
+s3.float.probe-map.flsingle-bytes	10.4.1	0.000	0.000	0.000	bytes	7	bytes allocated per step
+s3.float.probe-map.double	10.4.1	0.721	0.708	0.743	ns	7	the same in Double#
+s3.float.probe-map.double-bytes	10.4.1	0.000	0.000	0.000	bytes	7	bytes allocated per step
+s3.slow.mix64.ctr.base	10.4.1	171.606	166.849	175.621	ns	15	acc + rnd s i (VGen.hs): independent steps
+s3.slow.mix64.ctr.base-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
+s3.slow.mix64.ctr.base-gc	10.4.1	0.480	0.380	0.544	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.ctr.base-gc-count	10.4.1	9	9	9	count	15	collections per run
+s3.slow.mix64.ctr.base-slowshare	10.4.1	0.704	0.704	0.704	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.mix64.ctr.base-ops	10.4.1	15.000	15.000	15.000	count	1	int ops per iteration (model)
+s3.slow.mix64.chain.base	10.4.1	105.246	104.039	112.181	ns	15	z <- mix64 z: a latency chain
+s3.slow.mix64.chain.base-bytes	10.4.1	139.007	139.007	139.007	bytes	15	bytes allocated per iteration
+s3.slow.mix64.chain.base-gc	10.4.1	0.189	0.169	0.218	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.chain.base-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.mix64.chain.base-slowshare	10.4.1	0.847	0.847	0.847	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.mix64.chain.base-ops	10.4.1	9.000	9.000	9.000	count	1	int ops per iteration (model)
+s3.slow.fnv.small.base	10.4.1	31.456	31.174	31.762	ns	15	fnvI over Ints in [0, 1000)
+s3.slow.fnv.small.base-bytes	10.4.1	62.017	62.017	62.017	bytes	15	bytes allocated per iteration
+s3.slow.fnv.small.base-gc	10.4.1	0.080	0.060	0.105	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.small.base-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.fnv.small.base-slowshare	10.4.1	0.323	0.323	0.323	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.fnv.small.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.slow.fnv.neg.base	10.4.1	43.725	43.446	44.059	ns	15	fnvI over Ints in [-1000, 0)
+s3.slow.fnv.neg.base-bytes	10.4.1	78.001	78.001	78.001	bytes	15	bytes allocated per iteration
+s3.slow.fnv.neg.base-gc	10.4.1	0.089	0.066	0.139	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.neg.base-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.fnv.neg.base-slowshare	10.4.1	0.500	0.500	0.500	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.fnv.neg.base-ops	10.4.1	6.000	6.000	6.000	count	1	int ops per iteration (model)
+s3.slow.swar.ascii.base	10.4.1	76.282	75.485	79.151	ns	15	measure_off_naive per word, ASCII text
+s3.slow.swar.ascii.base-bytes	10.4.1	128.011	128.011	128.011	bytes	15	bytes allocated per iteration
+s3.slow.swar.ascii.base-gc	10.4.1	0.160	0.143	0.190	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.ascii.base-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.ascii.base-slowshare	10.4.1	0.500	0.500	0.500	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.swar.ascii.base-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
+s3.slow.swar.utf8.base	10.4.1	81.109	80.539	84.167	ns	15	measure_off_naive per word, mixed UTF-8
+s3.slow.swar.utf8.base-bytes	10.4.1	130.480	130.480	130.480	bytes	15	bytes allocated per iteration
+s3.slow.swar.utf8.base-gc	10.4.1	0.171	0.154	0.189	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.utf8.base-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.utf8.base-slowshare	10.4.1	0.461	0.461	0.461	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.swar.utf8.base-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
+s3.slow.swar.low.base	10.4.1	79.879	78.193	117.518	ns	15	measure_off_naive per word, bytes < 0x10 (fixnum words)
+s3.slow.swar.low.base-bytes	10.4.1	96.400	96.400	96.400	bytes	15	bytes allocated per iteration
+s3.slow.swar.low.base-gc	10.4.1	0.229	0.161	0.335	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.low.base-gc-count	10.4.1	3	3	3	count	15	collections per run
+s3.slow.swar.low.base-slowshare	10.4.1	0.459	0.459	0.459	ratio	1	share of int ops with a non-fixnum arg or raw result (model)
+s3.slow.swar.low.base-ops	10.4.1	12.000	12.000	12.000	count	1	int ops per iteration (model)
+s3.run.slow.base.rt-l2-proc-wall	10.4.1	3.56	3.56	3.56	s	1	whole process
+s3.run.slow.base.rt-l2-proc-cpu	10.4.1	3.54	3.54	3.54	s	1	user + sys
+s3.run.slow.base.rt-l2-rss	10.4.1	48344	48344	48344	KiB	1	max RSS of the process
+s3.slow.mix64.ctr.fx	10.4.1	1.331	1.308	1.346	ns	15	acc + rnd s i (VGen.hs): independent steps
+s3.slow.mix64.ctr.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.mix64.ctr.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.ctr.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.mix64.chain.fx	10.4.1	3.139	3.116	3.162	ns	15	z <- mix64 z: a latency chain
+s3.slow.mix64.chain.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.mix64.chain.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.chain.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.fnv.small.fx	10.4.1	1.006	1.003	1.047	ns	15	fnvI over Ints in [0, 1000)
+s3.slow.fnv.small.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.fnv.small.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.small.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.fnv.neg.fx	10.4.1	1.001	0.997	1.033	ns	15	fnvI over Ints in [-1000, 0)
+s3.slow.fnv.neg.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.fnv.neg.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.neg.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.swar.ascii.fx	10.4.1	1.501	1.497	1.525	ns	15	measure_off_naive per word, ASCII text
+s3.slow.swar.ascii.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.swar.ascii.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.ascii.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.swar.utf8.fx	10.4.1	1.516	1.504	1.524	ns	15	measure_off_naive per word, mixed UTF-8
+s3.slow.swar.utf8.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.swar.utf8.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.utf8.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.slow.swar.low.fx	10.4.1	1.509	1.501	1.524	ns	15	measure_off_naive per word, bytes < 0x10 (fixnum words)
+s3.slow.swar.low.fx-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s3.slow.swar.low.fx-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.low.fx-gc-count	10.4.1	0	0	0	count	15	collections per run
+s3.run.slow.fx.rt-l2-proc-wall	10.4.1	5.39	5.39	5.39	s	1	whole process
+s3.run.slow.fx.rt-l2-proc-cpu	10.4.1	5.36	5.36	5.36	s	1	user + sys
+s3.run.slow.fx.rt-l2-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s3.slow.mix64.ctr.guarded	10.4.1	173.943	171.256	175.481	ns	15	acc + rnd s i (VGen.hs): independent steps
+s3.slow.mix64.ctr.guarded-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
+s3.slow.mix64.ctr.guarded-gc	10.4.1	0.454	0.338	0.679	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.ctr.guarded-gc-count	10.4.1	9	9	9	count	15	collections per run
+s3.slow.mix64.chain.guarded	10.4.1	105.474	103.731	153.144	ns	15	z <- mix64 z: a latency chain
+s3.slow.mix64.chain.guarded-bytes	10.4.1	139.007	139.007	139.007	bytes	15	bytes allocated per iteration
+s3.slow.mix64.chain.guarded-gc	10.4.1	0.169	0.137	0.743	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.chain.guarded-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.fnv.small.guarded	10.4.1	32.291	32.009	34.003	ns	15	fnvI over Ints in [0, 1000)
+s3.slow.fnv.small.guarded-bytes	10.4.1	62.017	62.017	62.017	bytes	15	bytes allocated per iteration
+s3.slow.fnv.small.guarded-gc	10.4.1	0.083	0.061	0.124	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.small.guarded-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.fnv.neg.guarded	10.4.1	44.398	43.757	93.139	ns	15	fnvI over Ints in [-1000, 0)
+s3.slow.fnv.neg.guarded-bytes	10.4.1	78.001	78.001	78.001	bytes	15	bytes allocated per iteration
+s3.slow.fnv.neg.guarded-gc	10.4.1	0.090	0.062	0.422	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.neg.guarded-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.swar.ascii.guarded	10.4.1	76.798	75.523	80.293	ns	15	measure_off_naive per word, ASCII text
+s3.slow.swar.ascii.guarded-bytes	10.4.1	128.011	128.011	128.011	bytes	15	bytes allocated per iteration
+s3.slow.swar.ascii.guarded-gc	10.4.1	0.166	0.154	0.214	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.ascii.guarded-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.utf8.guarded	10.4.1	79.165	78.619	82.140	ns	15	measure_off_naive per word, mixed UTF-8
+s3.slow.swar.utf8.guarded-bytes	10.4.1	130.480	130.480	130.480	bytes	15	bytes allocated per iteration
+s3.slow.swar.utf8.guarded-gc	10.4.1	0.200	0.188	0.297	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.utf8.guarded-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.low.guarded	10.4.1	77.389	73.953	154.981	ns	15	measure_off_naive per word, bytes < 0x10 (fixnum words)
+s3.slow.swar.low.guarded-bytes	10.4.1	96.400	96.400	96.400	bytes	15	bytes allocated per iteration
+s3.slow.swar.low.guarded-gc	10.4.1	0.197	0.132	0.545	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.low.guarded-gc-count	10.4.1	3	3	3	count	15	collections per run
+s3.run.slow.guarded.rt-guarded-proc-wall	10.4.1	3.62	3.62	3.62	s	1	whole process
+s3.run.slow.guarded.rt-guarded-proc-cpu	10.4.1	3.60	3.60	3.60	s	1	user + sys
+s3.run.slow.guarded.rt-guarded-rss	10.4.1	47916	47916	47916	KiB	1	max RSS of the process
+s3.slow.mix64.ctr.base-score	10.4.1	167.824	163.724	169.202	ns	15	acc + rnd s i (VGen.hs): independent steps
+s3.slow.mix64.ctr.base-score-bytes	10.4.1	255.002	255.002	255.002	bytes	15	bytes allocated per iteration
+s3.slow.mix64.ctr.base-score-gc	10.4.1	0.383	0.322	0.412	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.ctr.base-score-gc-count	10.4.1	9	9	9	count	15	collections per run
+s3.slow.mix64.chain.base-score	10.4.1	103.434	101.608	104.006	ns	15	z <- mix64 z: a latency chain
+s3.slow.mix64.chain.base-score-bytes	10.4.1	139.007	139.007	139.007	bytes	15	bytes allocated per iteration
+s3.slow.mix64.chain.base-score-gc	10.4.1	0.163	0.139	0.202	ns	15	GC real time per iteration, part of the time row
+s3.slow.mix64.chain.base-score-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.fnv.small.base-score	10.4.1	31.946	31.540	34.308	ns	15	fnvI over Ints in [0, 1000)
+s3.slow.fnv.small.base-score-bytes	10.4.1	62.017	62.017	62.017	bytes	15	bytes allocated per iteration
+s3.slow.fnv.small.base-score-gc	10.4.1	0.086	0.062	0.115	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.small.base-score-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.fnv.neg.base-score	10.4.1	44.455	44.297	45.211	ns	15	fnvI over Ints in [-1000, 0)
+s3.slow.fnv.neg.base-score-bytes	10.4.1	78.001	78.001	78.001	bytes	15	bytes allocated per iteration
+s3.slow.fnv.neg.base-score-gc	10.4.1	0.110	0.080	0.258	ns	15	GC real time per iteration, part of the time row
+s3.slow.fnv.neg.base-score-gc-count	10.4.1	2	2	2	count	15	collections per run
+s3.slow.swar.ascii.base-score	10.4.1	77.457	75.419	80.748	ns	15	measure_off_naive per word, ASCII text
+s3.slow.swar.ascii.base-score-bytes	10.4.1	128.011	128.011	128.011	bytes	15	bytes allocated per iteration
+s3.slow.swar.ascii.base-score-gc	10.4.1	0.198	0.167	0.341	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.ascii.base-score-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.utf8.base-score	10.4.1	80.972	79.469	84.966	ns	15	measure_off_naive per word, mixed UTF-8
+s3.slow.swar.utf8.base-score-bytes	10.4.1	130.480	130.480	130.480	bytes	15	bytes allocated per iteration
+s3.slow.swar.utf8.base-score-gc	10.4.1	0.197	0.175	0.306	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.utf8.base-score-gc-count	10.4.1	4	4	4	count	15	collections per run
+s3.slow.swar.low.base-score	10.4.1	77.605	75.862	82.718	ns	15	measure_off_naive per word, bytes < 0x10 (fixnum words)
+s3.slow.swar.low.base-score-bytes	10.4.1	96.400	96.400	96.400	bytes	15	bytes allocated per iteration
+s3.slow.swar.low.base-score-gc	10.4.1	0.145	0.126	0.188	ns	15	GC real time per iteration, part of the time row
+s3.slow.swar.low.base-score-gc-count	10.4.1	3	3	3	count	15	collections per run
+s3.run.slow.base-score.rt-score-proc-wall	10.4.1	3.50	3.50	3.50	s	1	whole process
+s3.run.slow.base-score.rt-score-proc-cpu	10.4.1	3.48	3.48	3.48	s	1	user + sys
+s3.run.slow.base-score.rt-score-rss	10.4.1	47964	47964	47964	KiB	1	max RSS of the process
