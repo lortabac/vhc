@@ -156,6 +156,13 @@
 
   ;;; The report
 
+  ;; A monotonic clock in milliseconds: the run's own wall time, which §13's
+  ;; 10 s target is measured against (D36). A wall clock that NTP moves would
+  ;; print a lie, and this is the clock the smoke test measures with.
+  (define (now-ms)
+    (let ([t (current-time 'time-monotonic)])
+      (+ (* (time-second t) 1000) (quotient (time-nanosecond t) 1000000))))
+
   ;; Reports c on stderr, as one line.
   (define (say-error! c)
     (put-string (current-error-port) "explorer: ")
@@ -179,14 +186,16 @@
      dangling))
 
   ;; main : (list string) → number. args: the repo root, the file list
-  ;; and the output dir. Writes the pages and prints the entry page and
-  ;; the unresolved count. Returns the exit status: 0 the pages were
-  ;; written, 1 the run failed, 2 bad usage.
+  ;; and the output dir. Writes the pages and prints the entry page, the
+  ;; unresolved count and the run's time. Returns the exit status: 0 the
+  ;; pages were written, 1 the run failed, 2 bad usage.
   (define (main args)
     (match args
       [(cons root (cons list-file (cons out-dir ())))
-       (let ([result (guard (c [else (say-error! c) none])
-                       (some (run root list-file out-dir)))])
+       (let* ([start (now-ms)]
+              [result (guard (c [else (say-error! c) none])
+                        (some (run root list-file out-dir)))]
+              [seconds (/ (- (now-ms) start) 1000.0)])
          (if result
              (let ([dangling (run_result-dangling result)]
                    [total (run_result-total result)])
@@ -198,6 +207,10 @@
                      ;; name nothing places is no error, so the run says the
                      ;; number and exits 0 (D14).
                      (printf "explorer: ~a unresolved names\n" total)
+                     ;; The run's wall time, one decimal (§13's 10 s target,
+                     ;; D36): the hand-off reads it, and the smoke test warns
+                     ;; on it.
+                     (printf "explorer: ~,1f s\n" seconds)
                      0)
                    (begin (report-dangling! dangling) 1)))
              1))]

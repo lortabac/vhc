@@ -158,6 +158,140 @@
                   [end (position-of text "\"" start)])
              (and end (substring text start end))))))
 
+  ;;; Following a link, as a reader does (spec §12, §4.3, D36)
+
+  ;; The first anchor of page at or after from whose class attribute is
+  ;; class, as (tag text at): the opening tag from "<a" to ">", the text
+  ;; between the two tags, and where the tag starts. #f when the page has
+  ;; none.
+  (define (find-anchor page class from)
+    (let ([at (position-of page (string-append "<a class=\"" class "\"") from)])
+      (and at
+           (let* ([tag-end (position-of page ">" at)]
+                  [text-end (and tag-end (position-of page "</a>" tag-end))])
+             (and tag-end text-end
+                  (list (substring page at (+ tag-end 1))
+                        (substring page (+ tag-end 1) text-end)
+                        at))))))
+
+  ;; The first anchor of page from that ok? accepts, as find-anchor's three
+  ;; parts, or #f. A walk looks for the shape it needs, not for the first
+  ;; anchor of a class: the page's first `a.use` is a library name.
+  (define (first-anchor page class ok? from)
+    (let loop ([from from])
+      (let ([anchor (find-anchor page class from)])
+        (cond
+          [(not anchor) #f]
+          [(ok? anchor) anchor]
+          [else (loop (+ (car (cdr (cdr anchor))) 1))]))))
+
+  ;; The value of the attribute name in the text of an opening tag, or #f.
+  ;; The generator writes name="value", so that spelling is the search
+  ;; (§4.3).
+  (define (attribute tag name)
+    (let* ([marker (string-append " " name "=\"")]
+           [at (position-of tag marker 0)])
+      (and at
+           (let* ([start (+ at (string-length marker))]
+                  [end (position-of tag "\"" start)])
+             (and end (substring tag start end))))))
+
+  ;; The number of the page's line that index falls on: the id of the last
+  ;; `<div class="line" id="L<n>">` before it (§4.3), or #f.
+  (define (line-of page index)
+    (define marker "<div class=\"line\" id=\"L")
+    (let loop ([from 0] [line #f])
+      (let ([at (position-of page marker from)])
+        (cond
+          [(or (not at) (> at index)) line]
+          [else
+           (loop (+ at 1)
+                 (let read ([i (+ at (string-length marker))] [n 0])
+                   (let ([c (string-ref page i)])
+                     (if (char-numeric? c)
+                         (read (+ i 1) (+ (* n 10) (- (char->integer c) 48)))
+                         n))))]))))
+
+  ;; The row of the page's line n: its `<div class="line" id="L<n>">` to its
+  ;; `</div>` (§4.3), or "" when the page has no such row.
+  (define (row-of page n)
+    (let* ([open (string-append "<div class=\"line\" id=\"L" (number->string n) "\">")]
+           [at (position-of page open 0)])
+      (and at
+           (let ([end (position-of page "</div>" at)])
+             (and end (substring page at end))))))
+
+  ;; The number after prefix in str, or #f.
+  (define (number-after str prefix)
+    (let ([at (and str (position-of str prefix 0))])
+      (and at
+           (string->number (substring str (+ at (string-length prefix))
+                                      (string-length str))))))
+
+  ;; The segments of path, split on "/".
+  (define (segments-of path)
+    (let loop ([from 0] [start 0] [found '()])
+      (cond
+        [(= from (string-length path))
+         (reverse (if (= start from) found (cons (substring path start from) found)))]
+        [(char=? (string-ref path from) #\/)
+         (loop (+ from 1) (+ from 1)
+               (if (= start from) found (cons (substring path start from) found)))]
+        [else (loop (+ from 1) start found)])))
+
+  ;; The href without its #fragment, and the fragment with its "#".
+  (define (href-path href)
+    (let ([at (position-of href "#" 0)])
+      (if at (substring href 0 at) href)))
+  (define (href-fragment href)
+    (let ([at (position-of href "#" 0)])
+      (if at (substring href at (string-length href)) "")))
+
+  ;; The directory part of path: everything before its last "/".
+  (define (dir-of path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) ""]
+        [(char=? (string-ref path i) #\/) (substring path 0 i)]
+        [else (loop (- i 1))])))
+
+  ;; The path an href of the page in page-dir opens, read as a browser reads
+  ;; it: each ".." walks up one directory (§4.3). The answer is the path
+  ;; under the output root, since every page is under it and no href leaves
+  ;; it; a resolved path that does not start with src/ fails the check that
+  ;; reads the page it names.
+  (define (resolve-href page-dir href)
+    (define segments
+      (fold-left (lambda (stack segment)
+                   (if (string=? segment "..")
+                       (cdr stack)
+                       (cons segment stack)))
+                 (reverse (segments-of page-dir))
+                 (segments-of href)))
+    (fold-left (lambda (path segment)
+                 (if (= 0 (string-length path))
+                     segment
+                     (string-append path "/" segment)))
+               ""
+               (reverse segments)))
+
+  ;; Is the page whole: a document of its own, with the header that names it
+  ;; and the frame that shows the tree (§4.1)? Then Back has a page to
+  ;; return to, whichever page the reader came from.
+  (define (whole-page? text)
+    (and (starts-with? text "<!DOCTYPE html>")
+         (some? (position-of text "<header class=\"head\">" 0))
+         (some? (position-of text "tree.html?current=" 0))))
+
+  ;; Is the anchor a plain navigation: no script of its own, no javascript
+  ;; URL and no new frame (§4.3, D36)? The browser's Back then returns to
+  ;; the page the reader was on, since the click opened nothing else.
+  (define (plain-navigation? anchor)
+    (let ([tag (car anchor)])
+      (and (not (some? (position-of tag "onclick" 0)))
+           (not (some? (position-of tag "javascript:" 0)))
+           (not (some? (position-of tag "target=" 0))))))
+
   ;; The hrefs of tree.html that are a page of a file, as a set.
   (define (tree-links tree)
     (let ([links (make-hashtable string-hash string=?)])
@@ -358,6 +492,88 @@
     ;; the three numbers its total line holds.
     (define report-page (slurp (string-append out-dir "/unresolved.html")))
     (define totals (report-totals report-page))
+    ;; The three walks of the done-when (spec §12, D36), on this run's own
+    ;; page: a local use to its binder's row, a top-level one to its
+    ;; definition, an imported one to the other page's anchor. Each derives
+    ;; its use from the page, follows it the way a browser follows a plain
+    ;; href, and prints what it read; a page with no such link fails the
+    ;; check below rather than passing quietly, which is the done-when.
+    (define home "src/vhc/backend/lower.sls.html")
+
+    ;; The local walk: the page's first `<a class="use local">` that leads to
+    ;; another row — the first of them all is a `define`'s own parameter, on
+    ;; the line it is read — its href `#L<n>`, its title
+    ;; `local: bound at line <N>`, and the row it names.
+    (define (away-from-own-row? anchor)
+      (let* ([href (attribute (car anchor) "href")]
+             [target (and href (starts-with? href "#L")
+                          (string->number (substring href 2 (string-length href))))])
+        (and target
+             (not (= target (line-of scheme-page (car (cdr (cdr anchor)))))))))
+    (define local-use (first-anchor scheme-page "use local" away-from-own-row? 0))
+    (define local-href (and local-use (attribute (car local-use) "href")))
+    (define local-name (and local-use (car (cdr local-use))))
+    (define local-line (and local-use (line-of scheme-page (car (cdr (cdr local-use))))))
+    (define local-target
+      (and local-href (starts-with? local-href "#L")
+           (string->number (substring local-href 2 (string-length local-href)))))
+    (define local-bound
+      (and local-use (number-after (attribute (car local-use) "title")
+                                   "local: bound at line ")))
+    (define local-row (and local-target (row-of scheme-page local-target)))
+
+    ;; The top-level walk: the first use that is a `#def:` anchor here.
+    (define (top-level-use? anchor)
+      (let ([href (attribute (car anchor) "href")])
+        (and href
+             (starts-with? href "#def:")
+             (let ([title (attribute (car anchor) "title")])
+               (and title (string=? title "top-level: defined in this file"))))))
+    (define top-use (first-anchor scheme-page "use" top-level-use? 0))
+    (define top-name (and top-use (car (cdr top-use))))
+    (define top-line (and top-use (line-of scheme-page (car (cdr (cdr top-use))))))
+    (define top-href (and top-use (attribute (car top-use) "href")))
+    (define top-id (and top-href (substring top-href 1 (string-length top-href))))
+
+    ;; The imported walk: the first use whose href is another page's, its
+    ;; library tooltip, and the page the href opens from this page's
+    ;; directory, read as the browser reads it (§4.3).
+    (define (imported-use? anchor)
+      (let ([href (attribute (car anchor) "href")])
+        (and href
+             (not (starts-with? href "#"))
+             (some? (position-of href "#" 0))
+             (let ([title (attribute (car anchor) "title")])
+               (and title (starts-with? title "("))))))
+    (define imported-use (first-anchor scheme-page "use" imported-use? 0))
+    (define imported-href (and imported-use (attribute (car imported-use) "href")))
+    (define imported-name (and imported-use (car (cdr imported-use))))
+    (define imported-line
+      (and imported-use (line-of scheme-page (car (cdr (cdr imported-use))))))
+    (define imported-target
+      (and imported-href (resolve-href (dir-of home) (href-path imported-href))))
+    (define imported-id
+      (and imported-href (substring (href-fragment imported-href) 1
+                                    (string-length (href-fragment imported-href)))))
+    (define imported-page-text
+      (and imported-target (slurp (string-append out-dir "/" imported-target))))
+
+    ;; A top-level use's anchor is its name's, numbered from the second
+    ;; definition of a name the file defines twice (§4.6, D32).
+    (define (named-anchor? anchor name)
+      (and (starts-with? anchor (string-append "def:" name))
+           (or (string=? anchor (string-append "def:" name))
+               (let ([n (+ (string-length name) 4)])
+                 (and (> (string-length anchor) n)
+                      (char=? (string-ref anchor n) #\:))))))
+
+    (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
+            home local-line local-name local-target)
+    (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
+            home top-line top-name top-href)
+    (printf "smoke: the imported walk: ~a line ~a, ~a -> ~a (~a)\n"
+            home imported-line imported-name imported-target imported-id)
+
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
                   (if (pair? report-lines) (car report-lines) ""))
@@ -416,6 +632,53 @@
                                     (if hash (substring href 0 hash) href))])
                      (and (some? (memp (lambda (page) (string=? page target)) written))
                           (loop (cdr rest))))]))))
+    ;; The walks themselves (spec §12, D36). A missing use fails its check:
+    ;; a derivation that gave way to a written-down answer could not.
+    (check-equal! "smoke: a local use leads to its binder's row" #t
+                  (and (some? local-use)
+                       local-line
+                       local-target
+                       (some? local-bound)
+                       (= local-target local-bound)
+                       (some? local-row)
+                       (> (string-length local-row) 0)
+                       (some? (position-of local-row
+                                           (string-append ">" local-name "<") 0))))
+    (check-equal! "smoke: a top-level use leads to its definition" #t
+                  (and (some? top-use)
+                       top-line
+                       (some? top-id)
+                       (named-anchor? top-id top-name)
+                       (some? (position-of scheme-page
+                                           (string-append "id=\"" top-id "\">"
+                                                          top-name "<")
+                                           0))))
+    (check-equal! "smoke: an imported use leads to the other page's anchor" #t
+                  (and (some? imported-use)
+                       imported-line
+                       (some? imported-target)
+                       (starts-with? imported-target "src/")
+                       (not (string=? imported-target home))
+                       (some? imported-page-text)
+                       (> (string-length imported-page-text) 0)
+                       (let ([fragment (href-fragment imported-href)])
+                         (and (or (starts-with? fragment "#def:")
+                                  (starts-with? fragment "#exp:"))
+                              (some? (position-of imported-page-text
+                                                  (string-append "id=\"" imported-id
+                                                                 "\">" imported-name "<")
+                                                  0))))))
+    ;; The Back claim (§12, D36): each of the three links is a plain
+    ;; navigation, so the browser's Back returns to the page the reader was
+    ;; on, and the two pages a walk opens are whole documents of their own.
+    (check-equal! "smoke: the three walks are plain navigations" #t
+                  (and (some? local-use) (plain-navigation? local-use)
+                       (some? top-use) (plain-navigation? top-use)
+                       (some? imported-use) (plain-navigation? imported-use)))
+    (check-equal! "smoke: the pages a walk opens are whole documents" #t
+                  (and (whole-page? scheme-page)
+                       (some? imported-page-text)
+                       (whole-page? imported-page-text)))
     (values (length pages) unresolved))
 
   ;;; The checks

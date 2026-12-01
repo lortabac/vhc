@@ -12,3 +12,4 @@ nested/tiny.scm
 nested/script
 nested/base.sls
 nested/uses.sls
+nested/forms.sls

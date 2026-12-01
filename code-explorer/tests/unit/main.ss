@@ -17,6 +17,22 @@
         [(string=? (substring str i (+ i m)) sub) #t]
         [else (loop (+ i 1))]))))
 
+;; Is line the run's time line, "explorer: N.N s" (D36)? The number is read,
+;; not assumed: the run's own wall time is what it reports, one decimal.
+(define (time-line? line)
+  (define prefix "explorer: ")
+  (define suffix " s")
+  (and (> (string-length line) (+ (string-length prefix) (string-length suffix)))
+       (let ([have-prefix (substring line 0 (string-length prefix))]
+             [have-suffix (substring line (- (string-length line)
+                                             (string-length suffix))
+                                     (string-length line))])
+         (and (string=? have-prefix prefix)
+              (string=? have-suffix suffix)
+              (some? (string->number
+                      (substring line (string-length prefix)
+                                 (- (string-length line) (string-length suffix)))))))))
+
 ;; The text of a file, "" if it is not there.
 (define (slurp-or-empty path)
   (if (file-exists? path) (read-file->string path) ""))
@@ -90,6 +106,10 @@
 (check! "main: prints the unresolved count"
         (some? (memp (lambda (line) (string=? line "explorer: 0 unresolved names"))
                      (split-lines printed))))
+;; The run says how long it took, as the one line §13's target is read off
+;; (D36): a two-file run prints its own time, however small.
+(check! "main: prints the run's time"
+        (some? (memp time-line? (split-lines printed))))
 (check! "main: writes a page" (> (string-length page) 0))
 ;; The list file's blank line and trailing newline are not paths.
 (check! "main: counts the paths" (contains? page "<p>2 files.</p>"))
