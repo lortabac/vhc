@@ -99,9 +99,11 @@ ghc-internal modules they link against.
   (S06.T01d): a let of a pap (letPapI, letPapCon: its con arg bound
   outside), a lazy arg pap (argPap), a pap in a rec group (recPap);
   and the lets that stay thunks: saturated (satLet), a tuple slot
-  (pairLet), a caf head (cafLet). The test checks the forms, then loads
-  XLib's and XCall's .so (in process and through the CLI) and calls
-  the tops.
+  (pairLet), a caf head (cafLet). Own alias tops (S06.T01e): incA =
+  add2 (useIncA calls add2, letIncA is a pap value) and cafA = cafF
+  (forces cafF); the alias thunks are never forced. The test checks
+  the forms, then loads XLib's and XCall's .so (in process and
+  through the CLI) and calls the tops.
 - loadlib.vcore, loaduse.vcore: a two-module program for
   tests/unit/vhc-run.ss (S05.T01b). Own box type N (so nothing needs
   GHC.Internal.Types at run time) and record Q. LoadLib: k = N 3#

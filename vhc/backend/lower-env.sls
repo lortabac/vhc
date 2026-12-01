@@ -27,7 +27,9 @@
     ;; Constructors and own tops
     conref-con conref-decl con-arity con-strict? con-arg-reps con-rep erased-con?
     con-box? con-ex-cos unary-op?
-    topinfo-how topinfo-param-reps topinfo-kind)
+    topinfo-how topinfo-param-reps topinfo-kind
+    ;; Alias tops (Note [Alias tops])
+    top-alias)
   (import (chezscheme)
           (vhc std)
           (vhc match)
@@ -35,13 +37,14 @@
           (only (vhc backend rep) box-con? ex-co-count no-atom-var? nospec-name?
                 erased-decl? flat-reps rep-width
                 sum-slot-reps make-top-facts value-kind? new-kind-memo memo-kind!
-                memo-own-kind! param-reps)
+                memo-own-kind! param-reps alias-var)
           (only (vhc backend primops) lookup-primop lookup-pseudoop)
           (only (vhc backend imports) imports-fun-arity
                 imports-evaluated?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types ir) ir:)
+          (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types lower) lower:))
 
   #| Note [Imported functions]
@@ -152,11 +155,12 @@
   ;; its bytes; string-list: the literals, last first (Note [String
   ;; table]). lazy: in the lazy-floats mode, the serials of the rec
   ;; group's value defs, else none (Note [Recursive lets] in (vhc backend
-  ;; lower)).
+  ;; lower)). aliases: the target of each own alias top, by symbol
+  ;; (Note [Alias tops]).
   (define-record-type env
     (fields unit module cons exts tops imports tycons
             (mutable scope) (mutable serial) (mutable tyvars) dictsels classes
-            decls wrappers strings (mutable string-list) (mutable lazy))
+            decls wrappers strings (mutable string-list) (mutable lazy) aliases)
     (sealed #t))
 
   ;; A tycon: its TCBs, and its kind after them.
@@ -214,7 +218,8 @@
                           (make-eqv-hashtable) (make-eq-hashtable) (make-eq-hashtable)
                           (make-eq-hashtable)
                           (map core:fwrapper-label (cf:vcore-fwrappers v))
-                          (make-hashtable equal-hash equal?) '() none)])
+                          (make-hashtable equal-hash equal?) '() none
+                          (make-eq-hashtable))])
       (for-each (lambda (d) (add-decl! env d)) (cf:vcore-decls v))
       (for-each (lambda (x) (add-decl! env (core:extdecl-decl x))) (cf:vcore-extdecls v))
       env))
@@ -517,7 +522,8 @@
                   (hashtable-set! (pending-defs p)
                                   (top-symbol (bndr-name (core:def-bndr d))) d))
                 defs)
-      (for-each (lambda (d) (add-top! env p d)) defs)))
+      (for-each (lambda (d) (add-top! env p d)) defs)
+      (add-aliases! env p defs)))
 
   ;; The defs of the entry b: a nonrec is one.
   (define (bind-defs b)
@@ -587,6 +593,97 @@
     (match name
       [(core:e _ _ _) (hashtable-lookup (pending-defs p) (top-symbol name))]
       [(core:l _ _) none]))
+
+  ;;; Alias tops (Note [Alias tops])
+
+  #| Note [Alias tops]
+
+  An alias top is an own top whose rhs, under type lams, is a var, a
+  type app or cast of one, or an erased worker of one (alias-var in
+  (vhc backend rep)): inc = M.add1, $fC = C:UC @T $cop. Its kind is
+  caf, so a call is a whnf then an apply. But the alias does no work: its value is its
+  target's. So a call of it in the module calls the target (Note
+  [Tops] in (vhc backend lower)). GHC inlines such trivial rhss at
+  call sites too.
+  - top-alias gives the target, through chains of aliases (a2 = a1;
+    a1 = f gives f). A cycle (x = x, a = b; b = a) gives none: those
+    loop, as in GHC.
+  - A target is an own top or an imported vanilla or classop id that
+    is an IR atom (not no-atom-name?). Not a con, a worker or a
+    primop: lowering builds those itself, and how-of raises on a
+    worker. So a = Just and p = (+#) stay CAFs (of eta funs).
+  - A pap is no alias: plusOne = (+#) 1# and p = M.f x stay CAFs
+    that every call forces (§14 item 34).
+  - The chase stops at a top that is no alias: an own CAF that does
+    work (k = mk 1) is a target, never skipped. It is still forced
+    once, so sharing is kept.
+  - The alias top itself stays a caf in both ifaces, and atom uses
+    of it (map a xs) name its var. Callers in other modules force it
+    (§14 item 34).
+  - Applied shapes that reach the target too: a unary dict, op @T
+    $fC x calls $cop (lower-ucm-apply); an alias of a unary op,
+    myop @T d is d (ucm-strip).
+  |#
+
+  ;; Fills the aliases table from the defs of the module's tops, after
+  ;; add-top!: first each def's own target, then the chase.
+  (define (add-aliases! env p defs)
+    (let ([raw (make-eq-hashtable)]
+          [facts (lower-facts env p)])
+      (for-each
+       (lambda (d)
+         (let ([name (bndr-name (core:def-bndr d))])
+           (cond
+             [(alias-var (core:def-rhs d) facts)
+              => (lambda (x)
+                   (when (alias-target-ok? env x)
+                     (unless (iface:caf? (topinfo-kind (lookup-top-of env name)))
+                       (error 'add-aliases! "alias top that is no caf" name))
+                     (hashtable-set! raw (top-symbol name) x)))]
+             [else (void)])))
+       defs)
+      (for-each
+       (lambda (d)
+         (let ([sym (top-symbol (bndr-name (core:def-bndr d)))])
+           (when (hashtable-contains? raw sym)
+             (let ([t (chase-alias raw sym '())])
+               (when t
+                 (hashtable-set! (env-aliases env) sym t))))))
+       defs)))
+
+  ;; Can an alias top stand for x: an own top, or an imported vanilla
+  ;; or classop id that is an IR atom?
+  (define (alias-target-ok? env x)
+    (let ([t (lookup-top env x)]
+          [e (lookup-ext env x)])
+      (cond
+        [t #t]
+        [e (and (or (core:vanilla? (extinfo-kind e)) (core:classop? (extinfo-kind e)))
+                (not (no-atom-name? env x)))]
+        [else #f])))
+
+  ;; The target of the alias top sym: follow raw until a name that is
+  ;; no alias. seen: the aliases on the way. A cycle gives none.
+  (define (chase-alias raw sym seen)
+    (let ([x (hashtable-lookup raw sym)])
+      (if x
+          (let ([s (top-symbol x)]
+                [seen2 (cons sym seen)])
+            (cond
+              [(memq s seen2) none]
+              [(hashtable-contains? raw s) (chase-alias raw s seen2)]
+              [else (some x)]))
+          (error 'chase-alias "no alias" sym))))
+
+  ;; The target of the own alias top name (Note [Alias tops]), or
+  ;; none: for an l name, a name that is no alias, or a cycle.
+  (define (top-alias env name)
+    (match name
+      [(core:e _ _ _) (hashtable-lookup (env-aliases env) (top-symbol name))]
+      [(core:l _ _) none]))
+
+  (define (lookup-top-of env name)
+    (or (lookup-top env name) (error 'lookup-top-of "no own top" name)))
 
   ;; The own top-level binder called name, or none.
   (define (lookup-top env name)

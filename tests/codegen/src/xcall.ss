@@ -71,6 +71,7 @@
 (define (me occ) `(e "main" "XCall" ,occ))
 (define (lib occ) `(e "main" "XLib" ,occ))
 (define (lib-var occ) `(var ,(lib occ)))
+(define (own-var occ) `(var ,(me occ)))
 (define (lib-id occ ty) `(extid ,(lib occ) ,ty lifted vanilla))
 (define (own occ) `(tcon ,(me occ)))
 (define (top-id occ ty) `(id ,(me occ) ,ty lifted #f))
@@ -996,4 +997,22 @@
   ,(fun "polyPap" int-fun (list (int-id "x" 0))
         `(let (nonrec ,(id "h" 1 box-fun 'lifted)
                       ,(app (lib-var "constL") `(tyarg ,int-box) (boxed (loc "x" 0))))
-           ,(unbox-int (app (loc "h" 1) (boxed (int 0))) 2))))
+           ,(unbox-int (app (loc "h" 1) (boxed (int 0))) 2)))
+
+  ;; Own alias tops of imported names (S06.T01e): a call in the module
+  ;; calls the target.
+
+  ;; incA = add2: an alias top, a caf
+  (nonrec ,(top-id "incA" (arrs int-t int-t int-t)) ,(lib-var "add2"))
+  ;; useIncA = \x -> incA x 1#: a call of add2
+  ,(fun "useIncA" int-fun (list (int-id "x" 0))
+        (app (own-var "incA") (loc "x" 0) (int 1)))
+  ;; letIncA = \x -> let h = incA x in h 2#: h a pap of add2
+  ,(fun "letIncA" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-fun 'lifted) ,(app (own-var "incA") (loc "x" 0)))
+           ,(app (loc "h" 1) (int 2))))
+  ;; cafA = cafF; useCafA = \x -> case cafA (I# x) of w { I# r -> r }:
+  ;; cafF is forced (an imported caf), then an apply
+  (nonrec ,(top-id "cafA" box-fun) ,(lib-var "cafF"))
+  ,(fun "useCafA" int-fun (list (int-id "x" 0))
+        (unbox-int (app (own-var "cafA") (boxed (loc "x" 0))) 1)))

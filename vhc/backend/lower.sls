@@ -121,6 +121,8 @@
     are a call when m = N, a pap when m < N, a call then an apply when
     m > N (Note [Imported functions] in (vhc backend lower-env)).
     Under-applied in a value slot, it is a pap value (value?).
+  - an own alias top (inc = M.add1): its target, as above (Note
+    [Tops]).
   - anything else: apply. Its fn is in WHNF: lowering writes the eval.
     A head that is not a var is lowered and eval-bound (GHC's
     cpe_app). The head comes first, then the args' bindings.
@@ -263,7 +265,10 @@
     x are (UCM4).
   An applied d that is a known fun is called, as in lower-var-app.
   So an own selector \@a d -> op @a d is fun (d) d, and a dfun
-  C:UC @Int $cop is a thunk of $cop. A dfun call stays a call.
+  C:UC @Int $cop is a thunk of $cop. A dfun call stays a call. An own
+  alias top of a known fun is called too (Note [Tops]): op @Int
+  $fUCInt x, with $fUCInt = C:UC @Int $cop, calls $cop. The args past
+  $cop's arity keep the op's slots.
   expr-rep does not strip: types don't change under erasure, and the
   dictionary's TYPE has no arrows for the args.
   A nonrec top whose rhs calls itself with its own params is a
@@ -280,7 +285,8 @@
     rhs is ok-for-speculation, so doing it now is safe.
   - rhs is trivial: b is an alias of its atom, and no IR binding. An
     alias acts as its target (alias-target): applied, a known fun is
-    still called, and its slots come from b's own TYPE.
+    still called, and its slots come from b's own TYPE. So does an own
+    alias top when applied (Note [Tops]).
   - rhs is a value (lower-value): let b = fun, con or pap, b
     evaluated; the floats of its args go outside. A fun is a known
     fun in body. An under-applied imported fun is a pap value too
@@ -397,7 +403,11 @@
   - static_con: a con of atoms, its var evaluated;
   - static_pap: a pap of an own fun, its var evaluated: a use is not
     forced;
-  - caf: a thunk (a CAF) of the rhs, its var not evaluated;
+  - caf: a thunk (a CAF) of the rhs, its var not evaluated. An alias
+    top (under type lams: a var, a type app or cast of one, an erased
+    worker of one) is a thunk too, but a call of it in the module
+    calls its target (top-alias, Note [Alias tops] in (vhc backend
+    lower-env); D221 (7)). An atom use names the alias;
   - unlifted: an addr top bound to a string literal is the rhs string
     of its index (ir.chr Note [Strings]). It shares the index with the
     str atoms of the same bytes.
@@ -900,16 +910,28 @@
         [else
          (match x
            [(ir:atom (ir:use v))
-            (let ([f (ir:var-name v)])
+            ;; An own alias top (e.g. a unary dictionary $fC = C:UC @T
+            ;; $cop) acts as its target (Note [Tops]). The args past
+            ;; its arity keep the caller's slots when they know the rep:
+            ;; f's own TYPE has no type args here.
+            (let* ([g (ir:var-name v)]
+                   [t (top-alias env g)]
+                   [f (or t g)]
+                   [fv (if t (var-of env f) v)])
               (match (how-of env f)
-                [(lower:known_fun k) (lower-known env f f rest k rest)]
+                [(lower:known_fun k)
+                 (lower-known-with env f k rest
+                                   (lambda ()
+                                     (let ([own (callee-slots env f rest (length rest))])
+                                       (map known-slot (list-tail slots k)
+                                            (list-tail own k)))))]
                 [(lower:alias _) (error 'lower-ucm-app "alias atom" d)]
                 [(lower:multi _) (error 'lower-ucm-app "unboxed tuple applied" d)]
                 [(lower:unknown)
                  (let ([k (imported-fun-arity env f)])
                    (if k
                        (lower-imported env f k slots rest)
-                       (lower-apply env v slots rest)))]))]
+                       (lower-apply env fv slots rest)))]))]
            [else
             (let ([h (fresh! env "h" core:lifted #t)])
               (ir:make-eval h x (lower-args env rest slots
@@ -980,6 +1002,12 @@
   ;; TYPE of head, the name that is applied (name, or an alias of it),
   ;; and full, the args with the type args.
   (define (lower-known env name head full n args)
+    (lower-known-with env name n args
+                      (lambda ()
+                        (list-tail (callee-slots env head full (length args)) n))))
+
+  ;; lower-known, more giving the slots of the args past n.
+  (define (lower-known-with env name n args more-slots)
     (let ([f (var-of env name)]
           [slots (map lazy-slot (param-reps-of env name))]
           [m (length args)])
@@ -989,7 +1017,7 @@
         [(= m n) (lower-args env args slots (lambda (as) (ir:make-call f as)))]
         [else
          ;; Split by Core args: a tuple arg has several atoms.
-         (let ([more (list-tail (callee-slots env head full m) n)])
+         (let ([more (more-slots)])
            (lower-args env (list-head args n) slots
                        (lambda (as)
                          (lower-args env (list-tail args n) more
@@ -2657,10 +2685,17 @@
       [(core:coarg _) none]
       [(core:fcall _ _ _ _ _) none]))
 
-  ;; The name an alias of a var stands for, else name itself. An alias
-  ;; acts as its target: a known fun stays one (Note [Lets]). The atom
-  ;; of an alias is never an alias: trivial gives the target's atom.
+  ;; The name name stands for when applied: local-target, then the
+  ;; target of an own alias top (top-alias, Note [Tops]).
   (define (alias-target env name)
+    (let ([t (local-target env name)])
+      (or (top-alias env t) t)))
+
+  ;; The name a local alias of a var stands for, else name itself. An
+  ;; alias acts as its target: a known fun stays one (Note [Lets]).
+  ;; The atom of a local alias is never a local alias: trivial gives
+  ;; the target's atom.
+  (define (local-target env name)
     (match (how-of env name)
       [(lower:alias a)
        (match a
@@ -2693,6 +2728,10 @@
   ;; A slot that is not a strict field.
   (define (lazy-slot rep)
     (make-slot (some rep) #f))
+
+  ;; a when its rep is known, else b.
+  (define (known-slot a b)
+    (if (slot-rep a) a b))
 
   ;; A slot of unknown rep per arg.
   (define (unknown-slots args)

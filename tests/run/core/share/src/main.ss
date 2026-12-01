@@ -3,7 +3,8 @@
 ;;; not the .vcore. Module Main of the share program: Lib's bump
 ;;; counts how often a thunk runs. A let-bound thunk used twice runs
 ;;; once, two thunks run twice, and a CAF runs once over two NAMEs. A
-;;; pap of addI shares its arg, and making it runs nothing.
+;;; pap of addI shares its arg, and making it runs nothing. A call
+;;; through an alias of a CAF runs the CAF once.
 (import (chezscheme) (tests core-src))
 
 (define (me occ) (main-name "Main" occ))
@@ -22,7 +23,9 @@
             (vanilla-extid (lib "theCell") cell-t)
             (vanilla-extid (lib "bump") (arr cell-t int-t))
             (vanilla-extid (lib "count") (arr cell-t int-t))
-            (vanilla-extid (lib "addI") (arrs int-t int-t int-t)))))
+            (vanilla-extid (lib "addI") (arrs int-t int-t int-t))
+            (vanilla-extid (lib "aliasF") (arr int-t int-t))
+            (vanilla-extid (lib "useAF") (arr int-t int-t)))))
   ,@(sorted-extdecls
      (append
       ghc-extdecls
@@ -48,4 +51,10 @@
   ,(top-bind (me "papLazy") int-t
      (let-in (id "h" 0 (arr int-t int-t) 'lifted) (app (gvar (lib "addI")) bump)
        (boxed 7)))
+  ;; aliasShared = P (useAF 1) (useAF 2): useAF calls through the alias
+  ;; aliasF to the CAF fcaf, which bumps once for both
+  ,(top-bind (me "aliasShared") p-t
+     (p (app (gvar (lib "useAF")) (boxed 1)) (app (gvar (lib "useAF")) (boxed 2))))
+  ;; crossAlias = aliasF 3: from another module, aliasF is a caf
+  ,(top-bind (me "crossAlias") int-t (app (gvar (lib "aliasF")) (boxed 3)))
   ,(top-bind (me "total") int-t (app (gvar (lib "count")) (gvar (lib "theCell")))))

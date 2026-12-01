@@ -1922,6 +1922,9 @@
                  (lambda (x%0)
                    (let ([h%1 (lambda (%v1) (main:XLib.add2 x%0 %v1))]) (apply1 h%1 3))))
               (xcall-define "letPapI"))
+(check-equal! "xcall: a call of an own alias top calls its target (S06.T01e)"
+              '(define main:XCall.useIncA (lambda (x%0) (main:XLib.add2 x%0 1)))
+              (xcall-define "useIncA"))
 
 (define (xcall-value occ)
   (top-level-value (string->symbol (string-append "main:XCall." occ))))
@@ -1963,7 +1966,14 @@
   (check-equal! (t "pAlias") 4 ((f "pAlias") 1))
   (check-equal! (t "pRecArg: a pap of a group thunk") 6 ((f "pRecArg") 2))
   (check-equal! (t "sfPap: a pap in a strict field") 4 ((f "sfPap") 1))
-  (check-equal! (t "polyPap") 9 ((f "polyPap") 9)))
+  (check-equal! (t "polyPap") 9 ((f "polyPap") 9))
+  ;; Own alias tops (S06.T01e): the calls go to the target, so the
+  ;; alias's own thunk is never forced.
+  (check-equal! (t "useIncA") 5 ((f "useIncA") 4))
+  (check-equal! (t "letIncA") 6 ((f "letIncA") 4))
+  (check-equal! (t "useCafA") 43 ((f "useCafA") 1))
+  (check-equal! (t "incA, cafA: not forced") '(unevaluated unevaluated)
+                (list (thunk-state (f "incA")) (thunk-state (f "cafA")))))
 
 (let ([lib3 (string-append work "/XLib-3.so")]
       [so3 (string-append work "/XCall-3.so")]

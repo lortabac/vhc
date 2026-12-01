@@ -6,7 +6,7 @@
           ex-co-count no-atom-var? nospec-name? erased-decl? rep=?
           ;; Top kinds (Note [Top kinds])
           make-top-facts value-kind? new-kind-memo memo-kind! memo-own-kind!
-          peel value-bndr? param-reps bndr-rep)
+          alias-var peel value-bndr? param-reps bndr-rep)
   (import (chezscheme)
           (only (vhc std) some none some? fst snd hashtable-lookup)
           (vhc match)
@@ -337,6 +337,9 @@
   5. Anything else is a caf. Lowering: a thunk, var not evaluated.
      So are aliases ($fC = C:UC @T $cop, unsafeEqualityProof), x = x,
      CAFs of a rec, and a con with an arg that is no static atom.
+     A call of an alias in the same module calls its target
+     (alias-var; Note [Alias tops] in (vhc backend lower-env)). Its
+     kind stays caf.
   Static cycles: every cycle of static tops has a lazy field or a pap
   arg on it, since a strict field needs a value and a top on a strict
   cycle is not one (below). A strict field may still be on a cycle:
@@ -427,6 +430,33 @@
           [(core:var x) (head-kind x '() facts)]
           [else iface:caf])
         iface:caf))
+
+  ;; The name the alias top bound to rhs stands for, or none. Under
+  ;; type lams and casts (peel, no value binder), an alias is a var, a
+  ;; type app of one, or an erased worker applied to an alias (after
+  ;; its ex coargs). A con is no target: a = Just is a CAF of an eta
+  ;; fun. Every alias is a caf (rule 5 of Note [Top kinds]).
+  (define (alias-var rhs facts)
+    (let-values ([(bndrs body) (peel rhs)])
+      (if (exists value-bndr? bndrs) none (alias-head body facts))))
+
+  (define (alias-head e facts)
+    (match (uncast e)
+      [(core:var x) (alias-app x '() facts)]
+      [(core:app (core:var x) args)
+       (alias-app x (filter (lambda (a) (not (core:tyarg? a))) args) facts)]
+      [else none]))
+
+  ;; The target of x applied to the value args vals, or none.
+  (define (alias-app x vals facts)
+    (let ([c ((top-facts-con facts) x)])
+      (cond
+        [c (let ([k (ex-co-count (fst c))])
+             (if (and (erased-decl? (snd c)) (= (length vals) (+ k 1)))
+                 (alias-head (list-ref vals k) facts)
+                 none))]
+        [(null? vals) (some x)]
+        [else none])))
 
   ;; The kind of name applied to vals when name is no con: a static
   ;; pap of an own fun, else a caf.

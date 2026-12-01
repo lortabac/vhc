@@ -5,4 +5,6 @@ once = 4
 viaCaf = P 4 4
 papShared = P 5 105
 papLazy = 7
-total = 5
+aliasShared = P 7 8
+crossAlias = 9
+total = 6

@@ -2,7 +2,8 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Lib of the share program: a counter in a
 ;;; MutableByteArray#, so a test can count how often a thunk runs, a
-;;; pair P Int Int, and addI to make paps of.
+;;; pair P Int Int, addI to make paps of, and an alias of a CAF that
+;;; bumps.
 (import (chezscheme) (tests core-src))
 
 (define (me occ) (main-name "Lib" occ))
@@ -71,4 +72,15 @@
        (case-of (loc "c" 0) (id "c1" 1 cell-t 'lifted) int-t
          (list (alt-con (me "Cell") (list (id "m" 2 mba-t 'unlifted))
                  (read-cell (loc "m" 2) rw 3 int-t
-                   (app (gvar (types-name "I#")) (loc "k" 5)))))))))
+                   (app (gvar (types-name "I#")) (loc "k" 5))))))))
+  ;; fcaf = case bump theCell of k { DEFAULT -> addI k }: a CAF that
+  ;; does work, its value a fun
+  ,(top-bind (me "fcaf") (arr int-t int-t)
+     (case-of (app (gvar (me "bump")) (gvar (me "theCell"))) (id "k" 0 int-t 'lifted)
+              (arr int-t int-t)
+       (list (alt-default (app (gvar (me "addI")) (loc "k" 0))))))
+  ;; aliasF = fcaf: an alias top (S06.T01e)
+  ,(top-bind (me "aliasF") (arr int-t int-t) (gvar (me "fcaf")))
+  ;; useAF = \x -> aliasF x: forces fcaf, then an apply
+  ,(top-bind (me "useAF") (arr int-t int-t)
+     (lam (list (id "x" 0 int-t 'lifted)) (app (gvar (me "aliasF")) (loc "x" 0)))))

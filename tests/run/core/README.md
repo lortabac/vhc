@@ -33,6 +33,7 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | letrec data | lists cyc, mutual (local), ones (a top-level cyclic CAF) |
 | thunk sharing | share shared, unshared, viaCaf, once, total; papShared, papLazy (an imported pap value shares its arg, making it runs nothing) |
 | PAP, over-application | calls pap, papUse, over, letPap, letPapTwice (a let of an imported pap) |
+| alias tops (S06.T01e) | calls aliasCall (Lib calls add3 through addB = addA = add3), crossAlias (from Main: a caf); share aliasShared (through aliasF to the CAF fcaf, one bump), crossAlias |
 | unboxed tuples | calls swapped, qr, qrNeg |
 | negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
 | cross-module call and con | every program (Main uses Lib) |

@@ -2,7 +2,7 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Lib of the calls program: functions to
 ;;; call with too few and too many args, a function that returns an
-;;; unboxed pair, its consumer, and a box Box Int.
+;;; unboxed pair, its consumer, a box Box Int, and alias tops of add3.
 (import (chezscheme) (tests core-src))
 
 (define (me occ) (main-name "Lib" occ))
@@ -64,4 +64,10 @@
        (case-of (call "quotRem2" (loc "a" 0) (loc "b" 1))
                 (id "t" 2 ii-t '(tuple lifted lifted)) (tup2-t int-t int-t)
          (list (alt-con (types-name "(#,#)") (list (i-id "q" 3) (i-id "r" 4))
-                 (tup2 int-t int-t (loc "q" 3) (loc "r" 4))))))))
+                 (tup2 int-t int-t (loc "q" 3) (loc "r" 4)))))))
+  ;; addA = add3; addB = addA: alias tops (S06.T01e)
+  ,(top-bind (me "addA") ints3 (gvar (me "add3")))
+  ,(top-bind (me "addB") ints3 (gvar (me "addA")))
+  ;; useAlias = \x -> addB x x x: a call of add3
+  ,(top-bind (me "useAlias") (arr int-t int-t)
+     (lam (list (i-id "x" 0)) (call "addB" (loc "x" 0) (loc "x" 0) (loc "x" 0)))))
