@@ -1,8 +1,8 @@
-;;; The source of kernels/S2Lib.vcore (spike S2, S06.T01a). regen.sh
-;;; builds it with tools/vcore-build.ss. Edit this, not the .vcore.
-;;; Module S2Lib: the data types the dispatch loops scrutinize, the
-;;; pattern lists they walk, and the small funs and values the forcing
-;;; and alloc loops use.
+;;; The source of kernels/S2Lib.vcore (spike S2, S06.T01a, T01b).
+;;; regen.sh builds it with tools/vcore-build.ss. Edit this, not the
+;;; .vcore. Module S2Lib: the data types the dispatch loops
+;;; scrutinize, the pattern lists they walk, the small funs and values
+;;; the forcing and alloc loops use, and the funs S2Calls calls.
 ;;;
 ;;; The regular pattern lists are static con tops (Note [Static cons]
 ;;; in (vhc backend codegen)): one rec group of `period` cells per
@@ -16,20 +16,18 @@
 ;;; values there too.
 (import (chezscheme) (tests core-src) (s2 decls))
 
-;; \a0 ... a(k-1) -> case a0 of I# x0 -> ... I# (1# +# x0 +# ... +# x(k-1)).
-;; Serials in binding order: a_j is j, the case binder of a_j is
-;; k + 2j, x_j is k + 2j + 1.
-(define (add-fun k)
-  (define (name s j) (string-append s (number->string j)))
-  (let* ([as (map (lambda (j) (i-id (name "a" j) j)) (iota k))]
-         [bs (map (lambda (j) (i-id (name "b" j) (+ k (* 2 j)))) (iota k))]
-         [xs (map (lambda (j) (u-id (name "x" j) (+ k (* 2 j) 1))) (iota k))]
-         [sum (fold-left (lambda (acc x) (plus acc (var x))) (int 1) xs)])
-    (lam as
-      (fold-right (lambda (a b x body)
-                    (case-of (var a) b int-t
-                      (list (alt-con (types-name "I#") (list x) body))))
-                  (ibox sum) as bs xs))))
+;; mkK = \a0 ... a(k-1) ->
+;;   let g = \ak ... a(m-1) -> 1 + a0 + ... + a(m-1) in g
+;; Arity k; returns a fun of the other m - k args. Used for the
+;; over-applied calls. Serials: a_j is j for j < k, g is k, a_j is
+;; j + 1 for j >= k.
+(define (mk-fun k m)
+  (let ([g (id "g" k (apply arrs (make-list (+ (- m k) 1) int-t)) 'lifted)]
+        [inner (map (lambda (j) (i-id (string-append "a" (number->string j)) (+ j 1)))
+                    (iota-from k (- m k)))])
+    (lam (int-params 0 k)
+      (let-in g (lam inner (sum-body (append (int-params 0 k) inner) (+ m 1)))
+        (var g)))))
 
 (define (int-top k) (gvar (lib (string-append "i" (number->string k)))))
 
@@ -146,6 +144,73 @@
                         (int (+ j 1))))
              cons '(0 1))))))
 
+;;; Funs for S2Calls (S06.T01b)
+
+;; twice = \f x -> f (f x)
+(define twice-top
+  (let ([f (id "f" 0 (arr int-t int-t) 'lifted)] [x (i-id "x" 1)])
+    (top-bind (lib "twice") (arrs (arr int-t int-t) int-t int-t)
+      (lam (list f x) (app (var f) (app (var f) (var x)))))))
+
+;; addc = \a b -> case a of I# x -> case b of I# y ->
+;;   case remInt# y 6# of { DEFAULT -> I# (x +# 1#); 1# -> I# (x +# 3#);
+;;   ...; 5# -> I# (x +# 11#) }
+;; Arm r adds 2r + 1. Big enough that cp0 doesn't inline it (see
+;; regen.sh's opt/ output). Used by the linkage rows.
+(define addc-top
+  (let* ([a (i-id "a" 0)] [b (i-id "b" 1)] [x (u-id "x" 3)] [y (u-id "y" 5)]
+         [arm (lambda (r)
+                (let ([rhs (ibox (plus (var x) (int (+ 1 (* 2 r)))))])
+                  (if (= r 0) (alt-default rhs) (alt-int r rhs))))])
+    (top-bind (lib "addc") (ints 2)
+      (lam (list a b)
+        (case-of (var a) (i-id "a1" 2) int-t
+          (list (alt-con (types-name "I#") (list x)
+                  (case-of (var b) (i-id "b1" 4) int-t
+                    (list (alt-con (types-name "I#") (list y)
+                            (case-of (prim "remInt#" (var y) (int 6)) (u-id "r" 6) int-t
+                              (map arm (iota 6)))))))))))))
+
+;; mapI = \f xs -> case xs of { [] -> []; y : ys -> f y : mapI f ys }
+(define map-top
+  (let ([f (id "f" 0 (arr int-t int-t) 'lifted)]
+        [xs (id "xs" 1 (list-t int-t) 'lifted)]
+        [y (i-id "y" 3)]
+        [ys (id "ys" 4 (list-t int-t) 'lifted)])
+    (top-rec (lib "mapI") (arrs (arr int-t int-t) (list-t int-t) (list-t int-t))
+      (lam (list f xs)
+        (case-of (var xs) (id "xs1" 2 (list-t int-t) 'lifted) (list-t int-t)
+          (list (alt-con (types-name "[]") '() (nil-of int-t))
+                (alt-con (types-name ":") (list y ys)
+                  (cons-of int-t (app (var f) (var y))
+                           (app (gvar (lib "mapI")) (var f) (var ys))))))))))
+
+;; sumAcc = \xs acc -> case xs of { [] -> acc;
+;;   y : ys -> case y of I# v -> sumAcc ys (acc +# v) }
+(define sum-top
+  (let ([xs (id "xs" 0 (list-t int-t) 'lifted)] [acc (u-id "acc" 1)]
+        [y (i-id "y" 3)] [ys (id "ys" 4 (list-t int-t) 'lifted)] [v (u-id "v" 6)])
+    (top-rec (lib "sumAcc") (arrs (list-t int-t) int-u int-u)
+      (lam (list xs acc)
+        (case-of (var xs) (id "xs1" 2 (list-t int-t) 'lifted) int-u
+          (list (alt-con (types-name "[]") '() (var acc))
+                (alt-con (types-name ":") (list y ys)
+                  (case-of (var y) (i-id "y1" 5) int-u
+                    (list (alt-con (types-name "I#") (list v)
+                            (app (gvar (lib "sumAcc")) (var ys)
+                                 (plus (var acc) (var v)))))))))))))
+
+;; xs3 = [i1, i2, i3], one static con top per cell (an arg that is not
+;; an atom would make a cell a CAF).
+(define xs3-tops
+  (let ([cell (lambda (occ k rest)
+                (top-bind (lib occ) (list-t int-t)
+                          (cons-of int-t (int-top k) (gvar (lib rest)))))])
+    (list (top-bind (lib "nil3") (list-t int-t) (nil-of int-t))
+          (cell "xs3c" 3 "nil3")
+          (cell "xs3b" 2 "xs3c")
+          (cell "xs3" 1 "xs3b"))))
+
 `((vhc-core 2)
   (header "main" "S2Lib" (flags 1 () ()) () () #t)
   ,@lib-decls
@@ -154,8 +219,19 @@
            (ghc-extids '("+#" "-#" "*#" "quotInt#" "I#" ":" "[]"))))
   ,@ghc-extdecls
   ,(top-bind (lib "add1") (arr int-t int-t) (add-fun 1))
-  ,(top-bind (lib "add3") ints3 (add-fun 3))
-  ,(top-bind (lib "add8") ints8 (add-fun 8))
+  ,(top-bind (lib "add3") (ints 3) (add-fun 3))
+  ,(top-bind (lib "add8") (ints 8) (add-fun 8))
+  ,(top-bind (lib "add2") (ints 2) (add-fun 2))
+  ,(top-bind (lib "add4") (ints 4) (add-fun 4))
+  ,(top-bind (lib "add5") (ints 5) (add-fun 5))
+  ,(top-bind (lib "add9") (ints 9) (add-fun 9))
+  ,(top-bind (lib "mk1") (ints 2) (mk-fun 1 2))
+  ,(top-bind (lib "mk3") (ints 5) (mk-fun 3 5))
+  ,twice-top
+  ,addc-top
+  ,map-top
+  ,sum-top
+  ,@xs3-tops
   ,(keep-top "keep1" t2-t '("A2" "B2") 1)
   ,(keep-top "keep2" p2-t '("Q1" "Q2") 2)
   ,@int-tops

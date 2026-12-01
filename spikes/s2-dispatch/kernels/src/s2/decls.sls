@@ -1,5 +1,6 @@
-;;; Shared parts of the S2 kernel sources (spike S2, S06.T01a): the
-;;; data decls of S2Lib, the pattern formulas and small Core helpers.
+;;; Shared parts of the S2 kernel sources (spike S2, S06.T01a, T01b):
+;;; the data decls of S2Lib, the pattern formulas and small Core
+;;; helpers.
 ;;; The sources import it; regen.sh puts kernels/src on the libdirs
 ;;; (no object is written: compile-imported-libraries is off).
 ;;;
@@ -13,11 +14,13 @@
     t2-t t5-t t20-t m5-t box-t p2-t
     t2-decl t5-decl t20-decl m5-decl box-decl p2-decl lib-decls
     cons-of-type nullary? field-count
-    ints3 ints8 int-op
+    ints ints3 ints8 int-op
     ;; Patterns
     pattern-con
     ;; Helpers
-    i-id u-id var prim ibox plus minus rec-tops primop-extid)
+    i-id u-id var prim ibox plus minus rec-tops primop-extid iota-from
+    ;; Funs
+    sum-body int-params add-fun)
   (import (chezscheme) (tests core-src))
 
   ;;; Names and sizes
@@ -99,10 +102,11 @@
 
   (define lib-decls (list t2-decl t5-decl t20-decl m5-decl box-decl p2-decl))
 
-  ;; Fun types: Int -> Int -> Int -> Int, the same with 8 args, and
-  ;; Int# -> Int# -> Int#.
-  (define ints3 (arrs int-t int-t int-t int-t))
-  (define ints8 (apply arrs (make-list 9 int-t)))
+  ;; Fun types: Int -> ... -> Int with k Int args, the ones with 3
+  ;; and 8 args, and Int# -> Int# -> Int#.
+  (define (ints k) (apply arrs (make-list (+ k 1) int-t)))
+  (define ints3 (ints 3))
+  (define ints8 (ints 8))
   (define int-op (arrs int-u int-u int-u))
 
   ;;; Patterns
@@ -138,4 +142,30 @@
   ;; One rec group of top binds: each is (name ty rhs).
   (define (rec-tops binds)
     `(rec ,@(map (lambda (b) `(def (id ,(car b) ,(cadr b) lifted #f) ,(caddr b)))
-                 binds))))
+                 binds)))
+
+  ;;; Funs
+
+  ;; case a0 of I# x0 -> ... I# (1# +# x0 +# ... +# x(k-1)), where as
+  ;; holds the k binders a0 ... a(k-1). Serials from base: the case
+  ;; binder of a_j is base + 2j, x_j is base + 2j + 1.
+  (define (sum-body as base)
+    (define (name s j) (string-append s (number->string j)))
+    (let* ([k (length as)]
+           [bs (map (lambda (j) (i-id (name "b" j) (+ base (* 2 j)))) (iota k))]
+           [xs (map (lambda (j) (u-id (name "x" j) (+ base (* 2 j) 1))) (iota k))]
+           [sum (fold-left (lambda (acc x) (plus acc (var x))) (int 1) xs)])
+      (fold-right (lambda (a b x body)
+                    (case-of (var a) b int-t
+                      (list (alt-con (types-name "I#") (list x) body))))
+                  (ibox sum) as bs xs)))
+
+  ;; The Int binders a<from> ... a<from+k-1>, serial = the number.
+  (define (int-params from k)
+    (map (lambda (j) (i-id (string-append "a" (number->string j)) j)) (iota-from from k)))
+
+  ;; The n numbers from, from + 1, ..., from + n - 1.
+  (define (iota-from from n) (map (lambda (i) (+ from i)) (iota n)))
+
+  ;; addK = \a0 ... a(k-1) -> 1 + a0 + ... + a(k-1).
+  (define (add-fun k) (lam (int-params 0 k) (sum-body (int-params 0 k) k))))

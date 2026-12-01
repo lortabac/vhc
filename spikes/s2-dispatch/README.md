@@ -1,16 +1,20 @@
-# S2: dispatch, forcing, thunk slots (S06.T01a)
+# S2: dispatch, forcing, thunk slots, calls (S06.T01a, T01b)
 
 The M2 part of spike S2 (spec §13), on the m2-bench harness
 (`spikes/m2-bench/README.md`). T01a: constructor dispatch, forcing,
-lazy field write-back, thunk slot reads, con size. T01b adds calls,
-linkage, imported paps and alias CAFs. Not part of `make ci`.
+lazy field write-back, thunk slot reads, con size. T01b: unknown
+calls (eval/apply), linkage, paps of imported funs, alias CAFs. Not
+part of `make ci`.
 
     timeout 900 sh spikes/s2-dispatch/run.sh [--quick] SCHEME SCRATCH
     timeout 900 sh spikes/s2-dispatch/regen.sh SCHEME SCRATCH
 
-SCRATCH: absolute, outside the repo. `--quick` takes about 15 s once
-the runtime roots are built in SCRATCH, the full run about 6 min.
-`run.sh` needs no `make build`; `regen.sh` does.
+SCRATCH: absolute, outside the repo. `--quick` takes about 20 s once
+the runtime roots are built in SCRATCH. The full run takes about
+6 min for dispatch and force, 3.5 min for calls: close to 10 min in
+all, so `S2_GROUPS` picks groups (`dispatch`, `force`, `calls`; the
+default is all three), e.g. `S2_GROUPS=calls`. `run.sh` needs no
+`make build`; `regen.sh` does.
 
 ## Files
 
@@ -23,8 +27,8 @@ the runtime roots are built in SCRATCH, the full run about 6 min.
 | `variants/*.ss` | the variants (MODULE.VARIANT.ss) |
 | `bench.ss` | the driver (selftest.ss pattern): one process per (group, variant, runtime root) |
 | `run.sh` | builds rt-l2 and rt-l3, compiles every file with `compile.ss --check`, runs bench.ss |
-| `regen.sh` | rebuilds the .vcore files, re-dumps, re-runs edit.ss, diffs all against the committed files; also writes expand/optimize of S2Dispatch and its tree variants to SCRATCH/regen/opt |
-| `sandbox.tsv` | a full run in the sandbox |
+| `regen.sh` | rebuilds the .vcore files, re-dumps, re-runs edit.ss, diffs all against the committed files; also writes expand/optimize of S2Dispatch, its tree variants, S2Calls and its variants to SCRATCH/regen/opt |
+| `sandbox.tsv` | full runs in the sandbox: T01a's (dispatch, force) and T01b's (calls), see "Result" |
 
 ## Kernels
 
@@ -37,6 +41,14 @@ Cons are numbered from 1 in tag order (con 1 ... con K).
   - Funs and values: `add1`, `add3`, `add8` (1 + the sum); `keep1`,
     `keep2` (a case on a T2 / P2); Int tops `i0`–`i20`; one element
     top per con; `box1 = Box i1`; `evOne = add1 i0` (a CAF).
+  - For S2Calls (T01b): `add2`, `add4`, `add5`, `add9` (1 + the sum);
+    `mk1` (arity 1, gives a fun of 1 more arg) and `mk3` (arity 3,
+    gives a fun of 2 more): 1 + the sum of all their args; `twice f
+    x = f (f x)`; `addc a b`: `a + 2 (b rem 6) + 1` by a 6-arm case
+    on `b rem 6` (big enough that cp0 does not inline it, see
+    Method); `mapI`, `sumAcc` (a lazy map and a strict sum over
+    `[Int]`); `xs3 = [1, 2, 3]` (static con tops). Adding them
+    changed no T01a define (only new defines).
   - Regular patterns: eight cyclic lists of period 200 as static con
     tops (one rec group each, built in reverse order, so only one
     patch per list). `u`: element i is con (i mod K) + 1. `f`: 90%
@@ -77,6 +89,36 @@ Cons are numbered from 1 in tag order (con 1 ... con K).
   - `FieldwbT`: `let b = Box evOne in case b of Box f -> ...`.
   - `Slot1/3/8`: `let t = addK x i0 ... in case t of ...`, a thunk1,
     thunk3 or thunk8 per step.
+- **S2Calls** (T01b): `goK n [f] acc`, one step adds to acc. `f` is a
+  fun param, given by `loopK` (an S2Lib fun), so a call of `f` is an
+  unknown call: `(apply1 (whnf f) ...)`. Three copies A, B, C.
+  - `Ap1`, `Ap2`, `Ap3`, `Ap4`, `Apf`: `f` gets exactly its arity
+    (`add1` ... `add5`; args `I# acc`, `I# n`, then `i0`s).
+  - `Ap1d`, `Ap2d`, `Apfd`: the same call of `add1`, `add2`, `add5`
+    by name, a known call through S2Lib's top-level variable.
+  - `Ap2o`, `Apfo`: `Ap2`'s and `Apf`'s code with `f = mk1` / `mk3`
+    (over-application: call, then apply the result).
+  - `Ap1u`: `case f (I# acc) of g -> g (I# n)`, `f = add2`: apply1
+    builds a table pap, a second apply1 calls it. `Ap1w`: the same
+    with `add9`, so the pap is a wrapper (9 > 8 params), called by
+    apply-fn with 8 args. `Apfu`: apply-fn with 5 args to `add8`
+    (a pap of 5 args is always a wrapper), then apply3.
+  - `Link`: `addc (I# acc) (I# n)` then `addc` again on the result:
+    two calls of S2Lib's `addc` per step.
+  - `PapI`: `let h = add2 (I# n) in twice h (I# acc)`. `add2` is
+    imported, so lowering makes `h` a thunk (`make-thunk1` whose code
+    builds the pap lambda; D216 (9)). `PapO`: the same with
+    `add2own`, a copy of `add2` in S2Calls: an own fun's pap is a
+    value, a lambda built at once. `PapM`:
+    `sumAcc (mapI (add2 (I# n)) xs3) 0#` added to acc: the stage's
+    `map (f x) xs`, 3 elements per step.
+  - `Alias`: `inc (I# acc)`, `inc = add1` a top of S2Calls: a CAF
+    (D216 (2)), so each call is `(apply1 (whnf inc) acc)`. `AliasP`:
+    `plusOne acc`, `plusOne = (+#) 1#`: also a CAF (its thunk gives
+    the eta lambda of the primop).
+  - Each step adds `c + d*n` to acc (n counts down to 1), so a loop
+    gives `c*N + d*N(N+1)/2`; `Link` adds `2*(2 (n rem 6) + 1)`.
+    bench.ss has c, d and the Link sum.
 
 ## Rows
 
@@ -100,6 +142,14 @@ runtime).
 | `s2.force.field-wb-thunk.{wb,plain,whnf}.rtlN` | §8.2 | fresh Box of an evaluated thunk: force and store (today) / strict field (whnf at build) / force, no store |
 | `s2.slot.{thunk1,thunk3,thunk8}.base.{rtl2,rtl3}` | §8.2, §9.1 | thunk built and forced, its code reads and clears its slots with the runtime's accessors; runtime at level 2 or 3 |
 | `s2.slot.{thunk3,thunk8}.unsafe.rtl2` | §9.1 | the same with `record-accessor`/`record-mutator` on the quoted thunk rtd |
+| `s2.call.{apply1,apply2,apply3,apply4,applyfn}.exact` | §8.5, D199 | `Ap1` ... `Apf`: eval + applyN / apply-fn, exact arity |
+| `s2.call.{apply1,apply2,applyfn}.direct` | §8.5 | `Ap1d`, `Ap2d`, `Apfd`: the same call, known |
+| `s2.call.apply2.over`, `s2.call.applyfn.over` | §8.5 | `Ap2o`, `Apfo`: more args than the arity |
+| `s2.call.apply1.under`, `.under-wrapper`, `s2.call.applyfn.under` | §8.5, D199 | `Ap1u` (table pap), `Ap1w`, `Apfu` (wrapper paps): pap built and called per step |
+| `s2.link.addc.VARIANT` | §9.1, D78 | `Link`: VARIANT `cell-other` (today: S2Lib's top-level variable), `cell-same`, `known`, `inlined` |
+| `s2.pap.imported.{thunk,value}`, `s2.pap.own.value` | §7.3, D216 | `PapI` today (thunk) and as a value; `PapO` |
+| `s2.pap.map.{thunk,value}` | §7.3 | `PapM`, per step (3 elements) |
+| `s2.alias.{inc,prim}.{caf,direct,eta}` | D216 (2) | `Alias`, `AliasP` today (caf), calling the target, an eta lambda top |
 
 Dispatch variants (one process each; tree variants give only the K20
 and floor rows):
@@ -118,6 +168,19 @@ and floor rows):
 (depth 4–5); the others stay linear. `rtdtag`, `parenttree` and
 `tagfield` also change S2Lib, where the objects are built
 (`variants/S2Lib.*.ss`).
+
+Calls variants (one process each; each gives only the rows of the
+loops it changes; the baseline process gives all calls rows):
+
+| variant | rows | edit of `baseline/S2Calls.ss` |
+|---|---|---|
+| (baseline) | all | `link.addc.cell-other`, `pap.*.thunk`, `pap.own.value`, `alias.*.caf`, `call.*` |
+| `cell-same` | `link` | S2Lib's `addc` copied in as `main:S2Calls.addc`, called through that variable |
+| `known` | `link` | `(define goLinkX (letrec ([%addc ADDC]) LOOP))`: a known procedure |
+| `inlined` | `link` | each call is `(ADDC X Y)`; cp0 puts the body in the loop |
+| `value` | `pap.imported`, `pap.map` | `(make-thunk1 CODE ARG)` → `(let ([PARAM ARG]) BODY)`, BODY the thunk code's body: the pap lambda built at once (what T01d would emit) |
+| `direct` | `alias` | the loop calls the target: `(main:S2Lib.add1 X)`, or plusOne's lambda applied (cp0 inlines it) |
+| `eta` | `alias` | `inc` and `plusOne` are lambda tops (`(lambda (%x) (main:S2Lib.add1 %x))`, the primop's eta lambda), called by name |
 
 ## Method
 
@@ -158,6 +221,22 @@ and floor rows):
   hide bugs).
 - `expand/optimize` (SCRATCH/regen/opt) shows cp0 keeps the `eq?`
   chain and the trees, and drops the unused field reads.
+- Calls (T01b):
+  - Every call site sees one `f` each step, so the indirect call in
+    applyN is always predicted. A site that sees many funs (a
+    `map` over different funs) also pays a mispredict there (not
+    measured): today's apply rows are a lower bound.
+  - Linkage: `addc`'s arm comes from `n rem 6`, so it cycles
+    (predicted). It is the same body in all four variants; the rows
+    compare the call, not the body. The body also calls
+    `prim:remInt^` out of line (the runtime's `remInt#` is not
+    inlined; T02's question), the same in all four.
+  - cp0 check (regen.sh, SCRATCH/regen/opt): in `known`, `%addc`
+    stays a call (two call sites, the body is over cp0's inline
+    limit); in `inlined` no call to addc is left; `cell-same` calls
+    `main:S2Calls.addc` through its variable. The `value` variant's
+    pap lambda is built in the loop and passed to `twice`; `direct`
+    of `plusOne` folds to a `+`; `eta` calls the tops by name.
 - Decision rule (stage): ≥ 10% on the kernel, min/max ranges
   disjoint, local, no contract change. Also, a gap under 0.5 ns
   decides nothing (placement noise, chez-pin), so K = 2 decides
@@ -165,6 +244,7 @@ and floor rows):
 - Not measured:
   - `.unsafe-prims` (`record-ref/unchecked` is not in the
     `(vhc runtime)` umbrella; internal variant only).
+  - Unknown calls at a site that sees many funs (see Method).
   - The jump-table analogue: an indirect call through a vector of
     per-alt procedures, indexed by a tag. One indirect mispredict per
     element, so it might not lose on random streams; but in Chez
@@ -172,6 +252,15 @@ and floor rows):
     variables as args, which likely costs more than it saves.
 
 ## Result (sandbox, `sandbox.tsv`)
+
+`sandbox.tsv` holds two full runs: T01a's dispatch and force groups
+(`H t01a.*`, commit 01768e8's parent, load 1.56), kept as they were,
+and T01b's calls group (`S2_GROUPS=calls`, the plain H rows). The
+three groups together take close to 10 min, so T01b did not re-run
+the T01a groups. T01b added defines to S2Lib (only new ones; the
+dispatch and force code is the same), so T01a's rows still stand.
+
+### Dispatch, forcing, slots (T01a)
 
 Load 1.56 at the start, nproc 24, no pin. Medians, ns per element.
 Floor 1.44.
@@ -257,7 +346,84 @@ way.
 - The level-3 runtime: thunk3 −10%, thunk8 −12%. It also speeds up
   `force-thunk` and `whnf`, not only the slot reads.
 
-## Decides (input for T01b / D221)
+### Calls (T01b)
+
+Load at the start 2.19 (1 min) / 3.91 (5 min): the machine had been
+busy a few minutes before (another job; it reached 7). The 1-min load
+was under 3 when the run began. An earlier full run of the group
+(stopped at the end by the m2-bench guard, because this README was
+edited while it ran; load up to 7) gave the same medians within
+about 5% (scratch only, not committed). nproc 24, no pin. Medians in
+ns per step, [min, max], bytes per step.
+
+| eval/apply | ns | [min, max] | bytes |
+|---|---|---|---|
+| apply1 exact / direct | 2.73 / 1.47 | [2.54, 2.90] / [1.45, 1.57] | 0 / 0 |
+| apply2 exact / direct | 3.58 / 2.37 | [3.39, 3.72] / [2.14, 2.80] | 0 / 0 |
+| apply3 exact | 3.55 | [3.45, 4.15] | 0 |
+| apply4 exact | 4.61 | [4.23, 5.46] | 0 |
+| apply-fn exact (5 args) / direct | 13.37 / 3.49 | [12.66, 17.34] / [3.41, 5.14] | 80 / 0 |
+| apply2 over (mk1: call + apply1) | 6.84 | [6.41, 7.23] | 16 |
+| apply-fn over (mk3: call + apply-fn of 2) | 26.53 | [25.59, 38.64] | 160 |
+| apply1 under: table pap + apply1 | 7.80 | [7.59, 8.47] | 32 |
+| apply1 under-wrapper: wrapper pap + apply-fn of 8 | 45.41 | [43.89, 50.45] | 352 |
+| apply-fn under: wrapper pap of 5 + apply3 | 40.12 | [38.92, 45.30] | 272 |
+
+- An exact unknown call costs about 1.2 ns over a direct call by
+  name, for apply1 and apply2 (2.73 vs 1.47, 3.58 vs 2.37; only these
+  two and apply-fn have a direct row).
+- apply-fn costs about 10 ns over a direct call with 5 args: it takes
+  a rest list (5 pairs, 80 bytes) and calls through `apply`.
+- A table pap: built and called, about 5 ns over an exact apply1 and
+  32 bytes. A wrapper pap is 5–6× that (40–45 ns, 270–350 bytes):
+  the rest list, `append`, `apply`. Every pap of 5 or more args is
+  a wrapper.
+
+| linkage (2 calls of addc per step) | ns | [min, max] |
+|---|---|---|
+| cell-other (today: S2Lib's variable) | 6.81 | [6.64, 8.01] |
+| cell-same (own top-level variable) | 6.95 | [6.73, 7.40] |
+| known (letrec) | 6.31 | [6.22, 7.49] |
+| inlined | 5.70 | [5.63, 5.90] |
+
+No row allocates (`-bytes` 0).
+
+- No stable difference between a call through a top-level variable
+  and a known call: 0 to about 0.25 ns per call, within noise. Here
+  6.81 vs 6.31 per step (2 calls; 7%, ranges overlap). In 2 of 4 runs
+  (2 full runs, 2 quick ones) `known` was slower than
+  `cell-other`; its min is about 6.2 in all. Same module or another
+  `.so`: the same (6.95 vs 6.81, overlapping: same mechanism).
+- `addc` also calls `prim:remInt^` out of line (a third call per
+  step), which dilutes the percentages; the ns gaps are what count.
+- Inlining the body: 6.81 → 5.70 per step, 1.1 ns (16%, ranges
+  disjoint), on a small callee.
+
+| paps | ns | [min, max] | bytes |
+|---|---|---|---|
+| imported: thunk (today) / value | 21.68 / 12.93 | [21.11, 25.17] / [12.52, 14.38] | 80 / 48 |
+| own: value (reference) | 13.55 | [12.90, 14.70] | 48 |
+| map over 3 elements: thunk / value | 80.85 / 66.07 | [78.21, 93.51] / [63.48, 72.27] | 320 / 288 |
+
+- A pap of an imported fun as a value saves 8.75 ns per pap (−40%)
+  and 32 bytes (the thunk1), ranges disjoint. It then costs the same
+  as an own fun's pap (12.93 vs 13.55, overlapping).
+- In `map (add2 n) xs` with 3 elements: −18% (14.8 ns per step,
+  about 4.9 ns per element), ranges disjoint. More than the saved
+  thunk (8.75 ns): with a thunk each `f y` also forces `h` (an
+  evaluated thunk after the first), an estimate of where the rest
+  goes.
+
+| alias tops | caf (today) | direct | eta | bytes |
+|---|---|---|---|---|
+| inc = add1 | 3.63 [3.54, 3.85] | 1.62 [1.47, 2.02] | 2.10 [1.87, 2.38] | 0 |
+| plusOne = (+#) 1# | 3.59 [3.43, 3.80] | 0.92 [0.86, 1.00] | 1.37 [1.33, 1.63] | 0 |
+
+- A call through an alias CAF is whnf of the top + apply1: about
+  2 ns over calling the target (−55%), 1.5 ns over an eta lambda top
+  (−42%). For a primop pap, direct lets cp0 fold the call to a `+`.
+
+## Decides (input for D221)
 
 - Dispatch:
   - The `eq?` chain stays right for small types (K ≤ 5) and on the
@@ -296,9 +462,42 @@ way.
 - Forcing costs for D221: thunk alloc and update (about 1.1 + 4.3
   ns), the `thunk?` test of a lazy field (about 0.4 ns, saved by a
   strict field), write-back itself free when not taken.
+- Coordinator's call on the dispatch question (not a stop-and-ask):
+  no variant beats the chain on every stream, and the tag field buys
+  nothing over `rtdtag`, so §8.1 holds; `rtdtag` with a tree, or a
+  K-dependent hybrid, goes to M3 (§14). The unsafe slot accessors and
+  the level-3 runtime go to M3 too.
+- Eval/apply (T01b): D199's design holds; an exact apply1 or apply2
+  is about 1.2 ns over a direct call. apply-fn (10 ns over a direct
+  call with 5 args) and wrapper paps (40–45 ns) are the slow spots: a
+  fixed `apply5`…`apply8` entry, or a bigger pap table, would cut
+  them. Not under the rule here (no S06 task asks for them, and they
+  change the runtime's apply contract): an idea for M3, to weigh on
+  group A's counts of such calls.
+- Linkage (D78): no stable difference between the variable and a
+  known call (0 to 0.25 ns per call; ranges overlap, 7% < 10%): D78
+  stays. Inlining saves 1.1 ns per step on this small callee; the
+  fix is the M5 simplifier's interface unfoldings (§9.1), not a
+  linkage change.
+- Imported paps as values: 40% faster on `PapI` (a gap of 8.75 ns,
+  ranges disjoint), −18% on the map kernel, 32 bytes less per pap. Local
+  (lowering's `value-app?`), no contract change (top kinds stay,
+  D216 (2)): by the stage rule, task T01d in S06.
+- Alias CAFs: 55% faster calling the target, 42% with an eta top,
+  ranges disjoint, about 2 ns per call. Any top whose rhs is a var
+  with no args (own or imported target) or a primop pap is a CAF
+  (`pap-kind` in `(vhc backend rep)`). The kernel calls `inc` from
+  its own module:
+  - same module: lowering can call the target, as `alias-target`
+    does for local aliases, and the top stays a `caf` in the `.vbi`.
+    Local, no contract change: in S06 (T01e, the coordinator's call;
+    the S06 detail had planned a carry);
+  - other modules: the top's interface kind must change, a contract
+    change (D216 (2)): carried to M5 (§14 item 34).
 
 ## Reference run
 
 To do by the human, on an idle machine:
-`BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME <scratch>`,
-then compare its variant ratios with `sandbox.tsv`.
+`BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME <scratch>`
+(all three groups, close to 10 min), then compare its variant ratios
+with `sandbox.tsv`.

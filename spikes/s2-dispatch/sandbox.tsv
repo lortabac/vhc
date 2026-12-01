@@ -1,10 +1,10 @@
 H	script	spikes/s2-dispatch/run.sh
 H	chez	10.4.1
-H	date	2026-12-01T11:23:47Z
-H	commit	d110be6-dirty
+H	date	2026-12-01T12:06:19Z
+H	commit	01768e8-dirty
 H	kernel	7.2.13-100.fc43.x86_64
 H	nproc	24
-H	load-start	1.56 0.99 1.28
+H	load-start	2.19 3.91 3.03
 H	cpu	any
 H	binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
 H	rts-variant	internal
@@ -12,7 +12,24 @@ H	quick	0
 H	n	30000000
 H	rounds	5
 H	period	200
+H	groups	calls
 H	config	l3.cp0def.tripdef
+H	note	T01b ran S2_GROUPS=calls; the dispatch and force rows are T01a's run (H t01a.*), kept
+H	t01a.script	spikes/s2-dispatch/run.sh
+H	t01a.chez	10.4.1
+H	t01a.date	2026-12-01T11:23:47Z
+H	t01a.commit	d110be6-dirty
+H	t01a.kernel	7.2.13-100.fc43.x86_64
+H	t01a.nproc	24
+H	t01a.load-start	1.56 0.99 1.28
+H	t01a.cpu	any
+H	t01a.binary	/home/lorenzo/.local/share/chez/10.4.1/bin/scheme
+H	t01a.rts-variant	internal
+H	t01a.quick	0
+H	t01a.n	30000000
+H	t01a.rounds	5
+H	t01a.period	200
+H	t01a.config	l3.cp0def.tripdef
 s2.dispatch.K2.uniform.eqchain	10.4.1	1.564	1.483	1.616	ns	15	per element: K = 2, con i mod K
 s2.dispatch.K2.uniform.eqchain-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
 s2.dispatch.K2.uniform.eqchain-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
@@ -618,3 +635,136 @@ s2.slot.thunk8.base.rtl3-gc-count	10.4.1	286	286	286	count	15	collections per ru
 s2.run.force.base.rtl3-proc-wall	10.4.1	21.78	21.78	21.78	s	1	whole process
 s2.run.force.base.rtl3-proc-cpu	10.4.1	21.71	21.71	21.71	s	1	user + sys
 s2.run.force.base.rtl3-rss	10.4.1	47988	47988	47988	KiB	1	max RSS of the process
+s2.call.apply1.exact	10.4.1	2.729	2.541	2.899	ns	15	f (I# acc), f = add1 unknown: eval + apply1, exact
+s2.call.apply1.exact-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply1.exact-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply1.exact-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.apply1.direct	10.4.1	1.465	1.448	1.569	ns	15	add1 (I# acc): a known call
+s2.call.apply1.direct-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply1.direct-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply1.direct-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.apply1.under	10.4.1	7.800	7.586	8.470	ns	15	case f acc of g -> g n, f = add2: apply1 builds a table pap
+s2.call.apply1.under-bytes	10.4.1	32.003	32.003	32.003	bytes	15	bytes allocated per iteration
+s2.call.apply1.under-gc	10.4.1	0.048	0.036	0.063	ns	15	GC real time per iteration, part of the time row
+s2.call.apply1.under-gc-count	10.4.1	114	114	114	count	15	collections per run
+s2.call.apply1.under-wrapper	10.4.1	45.412	43.890	50.449	ns	15	case f acc of g -> g n 0 x7, f = add9: a wrapper pap, apply-fn
+s2.call.apply1.under-wrapper-bytes	10.4.1	352.316	352.316	352.316	bytes	15	bytes allocated per iteration
+s2.call.apply1.under-wrapper-gc	10.4.1	0.419	0.388	0.568	ns	15	GC real time per iteration, part of the time row
+s2.call.apply1.under-wrapper-gc-count	10.4.1	1260	1260	1260	count	15	collections per run
+s2.call.apply2.exact	10.4.1	3.583	3.392	3.719	ns	15	f acc n, f = add2: apply2, exact
+s2.call.apply2.exact-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply2.exact-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply2.exact-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.apply2.direct	10.4.1	2.369	2.137	2.798	ns	15	add2 acc n: a known call
+s2.call.apply2.direct-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply2.direct-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply2.direct-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.apply2.over	10.4.1	6.844	6.410	7.226	ns	15	f acc n, f = mk1 (arity 1): apply2, call then apply1
+s2.call.apply2.over-bytes	10.4.1	16.001	16.001	16.001	bytes	15	bytes allocated per iteration
+s2.call.apply2.over-gc	10.4.1	0.029	0.021	0.039	ns	15	GC real time per iteration, part of the time row
+s2.call.apply2.over-gc-count	10.4.1	57	57	57	count	15	collections per run
+s2.call.apply3.exact	10.4.1	3.550	3.450	4.146	ns	15	f acc n 0, f = add3: apply3, exact
+s2.call.apply3.exact-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply3.exact-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply3.exact-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.apply4.exact	10.4.1	4.611	4.227	5.459	ns	15	f acc n 0 0, f = add4: apply4, exact
+s2.call.apply4.exact-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.apply4.exact-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.apply4.exact-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.applyfn.exact	10.4.1	13.373	12.656	17.335	ns	15	f acc n 0 0 0, f = add5: apply-fn, exact
+s2.call.applyfn.exact-bytes	10.4.1	80.102	80.102	80.102	bytes	15	bytes allocated per iteration
+s2.call.applyfn.exact-gc	10.4.1	0.115	0.091	0.194	ns	15	GC real time per iteration, part of the time row
+s2.call.applyfn.exact-gc-count	10.4.1	286	286	286	count	15	collections per run
+s2.call.applyfn.direct	10.4.1	3.486	3.413	5.137	ns	15	add5 acc n 0 0 0: a known call
+s2.call.applyfn.direct-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.call.applyfn.direct-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.call.applyfn.direct-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.call.applyfn.over	10.4.1	26.525	25.588	38.638	ns	15	f acc n 0 0 0, f = mk3 (arity 3): apply-fn, call then apply
+s2.call.applyfn.over-bytes	10.4.1	160.109	160.109	160.109	bytes	15	bytes allocated per iteration
+s2.call.applyfn.over-gc	10.4.1	0.217	0.182	0.388	ns	15	GC real time per iteration, part of the time row
+s2.call.applyfn.over-gc-count	10.4.1	572	572	572	count	15	collections per run
+s2.call.applyfn.under	10.4.1	40.119	38.917	45.296	ns	15	case f acc n 0 0 0 of g -> g 0 0 0, f = add8: wrapper pap
+s2.call.applyfn.under-bytes	10.4.1	272.021	272.021	272.021	bytes	15	bytes allocated per iteration
+s2.call.applyfn.under-gc	10.4.1	0.325	0.302	0.445	ns	15	GC real time per iteration, part of the time row
+s2.call.applyfn.under-gc-count	10.4.1	972	972	972	count	15	collections per run
+s2.link.addc.cell-other	10.4.1	6.807	6.639	8.007	ns	15	two calls of addc per step
+s2.link.addc.cell-other-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.link.addc.cell-other-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.link.addc.cell-other-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.pap.imported.thunk	10.4.1	21.682	21.110	25.166	ns	15	let h = add2 n in twice h acc, add2 imported
+s2.pap.imported.thunk-bytes	10.4.1	80.006	80.006	80.006	bytes	15	bytes allocated per iteration
+s2.pap.imported.thunk-gc	10.4.1	0.145	0.109	0.223	ns	15	GC real time per iteration, part of the time row
+s2.pap.imported.thunk-gc-count	10.4.1	286	286	286	count	15	collections per run
+s2.pap.own.value	10.4.1	13.552	12.898	14.695	ns	15	let h = add2own n in twice h acc, add2own own: a pap value
+s2.pap.own.value-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s2.pap.own.value-gc	10.4.1	0.074	0.062	0.115	ns	15	GC real time per iteration, part of the time row
+s2.pap.own.value-gc-count	10.4.1	171	171	171	count	15	collections per run
+s2.pap.map.thunk	10.4.1	80.854	78.207	93.507	ns	15	sumAcc (mapI (add2 n) [1,2,3]): per step, 3 elements
+s2.pap.map.thunk-bytes	10.4.1	320.025	320.025	320.025	bytes	15	bytes allocated per iteration
+s2.pap.map.thunk-gc	10.4.1	0.591	0.473	0.867	ns	15	GC real time per iteration, part of the time row
+s2.pap.map.thunk-gc-count	10.4.1	1143	1143	1143	count	15	collections per run
+s2.alias.inc.caf	10.4.1	3.634	3.542	3.852	ns	15	inc acc, inc = add1 a top
+s2.alias.inc.caf-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.inc.caf-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.inc.caf-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.alias.prim.caf	10.4.1	3.592	3.434	3.795	ns	15	plusOne acc, plusOne = (+#) 1# a top
+s2.alias.prim.caf-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.prim.caf-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.prim.caf-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.base.rtl2-proc-wall	10.4.1	160.18	160.18	160.18	s	1	whole process
+s2.run.calls.base.rtl2-proc-cpu	10.4.1	159.66	159.66	159.66	s	1	user + sys
+s2.run.calls.base.rtl2-rss	10.4.1	48112	48112	48112	KiB	1	max RSS of the process
+s2.link.addc.cell-same	10.4.1	6.949	6.726	7.398	ns	15	two calls of addc per step
+s2.link.addc.cell-same-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.link.addc.cell-same-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.link.addc.cell-same-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.cell-same.rtl2-proc-wall	10.4.1	3.84	3.84	3.84	s	1	whole process
+s2.run.calls.cell-same.rtl2-proc-cpu	10.4.1	3.82	3.82	3.82	s	1	user + sys
+s2.run.calls.cell-same.rtl2-rss	10.4.1	47924	47924	47924	KiB	1	max RSS of the process
+s2.link.addc.known	10.4.1	6.305	6.223	7.489	ns	15	two calls of addc per step
+s2.link.addc.known-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.link.addc.known-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.link.addc.known-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.known.rtl2-proc-wall	10.4.1	3.64	3.64	3.64	s	1	whole process
+s2.run.calls.known.rtl2-proc-cpu	10.4.1	3.63	3.63	3.63	s	1	user + sys
+s2.run.calls.known.rtl2-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
+s2.link.addc.inlined	10.4.1	5.701	5.628	5.902	ns	15	two calls of addc per step
+s2.link.addc.inlined-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.link.addc.inlined-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.link.addc.inlined-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.inlined.rtl2-proc-wall	10.4.1	3.19	3.19	3.19	s	1	whole process
+s2.run.calls.inlined.rtl2-proc-cpu	10.4.1	3.17	3.17	3.17	s	1	user + sys
+s2.run.calls.inlined.rtl2-rss	10.4.1	47972	47972	47972	KiB	1	max RSS of the process
+s2.pap.imported.value	10.4.1	12.934	12.516	14.378	ns	15	let h = add2 n in twice h acc, add2 imported
+s2.pap.imported.value-bytes	10.4.1	48.004	48.004	48.004	bytes	15	bytes allocated per iteration
+s2.pap.imported.value-gc	10.4.1	0.075	0.063	0.097	ns	15	GC real time per iteration, part of the time row
+s2.pap.imported.value-gc-count	10.4.1	171	171	171	count	15	collections per run
+s2.pap.map.value	10.4.1	66.071	63.476	72.274	ns	15	sumAcc (mapI (add2 n) [1,2,3]): per step, 3 elements
+s2.pap.map.value-bytes	10.4.1	288.023	288.023	288.023	bytes	15	bytes allocated per iteration
+s2.pap.map.value-gc	10.4.1	0.490	0.403	0.638	ns	15	GC real time per iteration, part of the time row
+s2.pap.map.value-gc-count	10.4.1	1029	1029	1029	count	15	collections per run
+s2.run.calls.value.rtl2-proc-wall	10.4.1	42.67	42.67	42.67	s	1	whole process
+s2.run.calls.value.rtl2-proc-cpu	10.4.1	42.52	42.52	42.52	s	1	user + sys
+s2.run.calls.value.rtl2-rss	10.4.1	48156	48156	48156	KiB	1	max RSS of the process
+s2.alias.inc.direct	10.4.1	1.619	1.468	2.019	ns	15	inc acc, inc = add1 a top
+s2.alias.inc.direct-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.inc.direct-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.inc.direct-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.alias.prim.direct	10.4.1	0.917	0.856	1.002	ns	15	plusOne acc, plusOne = (+#) 1# a top
+s2.alias.prim.direct-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.prim.direct-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.prim.direct-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.direct.rtl2-proc-wall	10.4.1	1.50	1.50	1.50	s	1	whole process
+s2.run.calls.direct.rtl2-proc-cpu	10.4.1	1.49	1.49	1.49	s	1	user + sys
+s2.run.calls.direct.rtl2-rss	10.4.1	48180	48180	48180	KiB	1	max RSS of the process
+s2.alias.inc.eta	10.4.1	2.104	1.874	2.384	ns	15	inc acc, inc = add1 a top
+s2.alias.inc.eta-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.inc.eta-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.inc.eta-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.alias.prim.eta	10.4.1	1.368	1.330	1.632	ns	15	plusOne acc, plusOne = (+#) 1# a top
+s2.alias.prim.eta-bytes	10.4.1	0.000	0.000	0.000	bytes	15	bytes allocated per iteration
+s2.alias.prim.eta-gc	10.4.1	0.000	0.000	0.000	ns	15	GC real time per iteration, part of the time row
+s2.alias.prim.eta-gc-count	10.4.1	0	0	0	count	15	collections per run
+s2.run.calls.eta.rtl2-proc-wall	10.4.1	2.01	2.01	2.01	s	1	whole process
+s2.run.calls.eta.rtl2-proc-cpu	10.4.1	2.00	2.00	2.00	s	1	user + sys
+s2.run.calls.eta.rtl2-rss	10.4.1	47980	47980	47980	KiB	1	max RSS of the process

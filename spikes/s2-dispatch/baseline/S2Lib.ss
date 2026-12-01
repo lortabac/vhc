@@ -450,6 +450,214 @@
                                                     (prim:+^ a%30 x7%23))])
                                         (let ([r%32 a%31])
                                           r%32))))))))))))))))))))
+  (define main:S2Lib.add2
+    (lambda (a0%0 a1%1)
+      (let ([b0%2 (whnf a0%0)])
+        (let ([x0%3 b0%2])
+          (let ([b1%4 (whnf a1%1)])
+            (let ([x1%5 b1%4])
+              (let ([a%7 (let ([a%6 (prim:+^ 1 x0%3)])
+                           (prim:+^ a%6 x1%5))])
+                (let ([r%8 a%7]) r%8))))))))
+  (define main:S2Lib.add4
+    (lambda (a0%0 a1%1 a2%2 a3%3)
+      (let ([b0%4 (whnf a0%0)])
+        (let ([x0%5 b0%4])
+          (let ([b1%6 (whnf a1%1)])
+            (let ([x1%7 b1%6])
+              (let ([b2%8 (whnf a2%2)])
+                (let ([x2%9 b2%8])
+                  (let ([b3%10 (whnf a3%3)])
+                    (let ([x3%11 b3%10])
+                      (let ([a%15 (let ([a%14 (let ([a%13 (let ([a%12 (prim:+^
+                                                                        1
+                                                                        x0%5)])
+                                                            (prim:+^
+                                                              a%12
+                                                              x1%7))])
+                                                (prim:+^ a%13 x2%9))])
+                                    (prim:+^ a%14 x3%11))])
+                        (let ([r%16 a%15]) r%16))))))))))))
+  (define main:S2Lib.add5
+    (lambda (a0%0 a1%1 a2%2 a3%3 a4%4)
+      (let ([b0%5 (whnf a0%0)])
+        (let ([x0%6 b0%5])
+          (let ([b1%7 (whnf a1%1)])
+            (let ([x1%8 b1%7])
+              (let ([b2%9 (whnf a2%2)])
+                (let ([x2%10 b2%9])
+                  (let ([b3%11 (whnf a3%3)])
+                    (let ([x3%12 b3%11])
+                      (let ([b4%13 (whnf a4%4)])
+                        (let ([x4%14 b4%13])
+                          (let ([a%19 (let ([a%18 (let ([a%17 (let ([a%16 (let ([a%15 (prim:+^
+                                                                                        1
+                                                                                        x0%6)])
+                                                                            (prim:+^
+                                                                              a%15
+                                                                              x1%8))])
+                                                                (prim:+^
+                                                                  a%16
+                                                                  x2%10))])
+                                                    (prim:+^ a%17 x3%12))])
+                                        (prim:+^ a%18 x4%14))])
+                            (let ([r%20 a%19]) r%20))))))))))))))
+  (define main:S2Lib.add9
+    (lambda (a0%0 a1%1 a2%2 a3%3 a4%4 a5%5 a6%6 a7%7 a8%8)
+      (let ([b0%9 (whnf a0%0)])
+        (let ([x0%10 b0%9])
+          (let ([b1%11 (whnf a1%1)])
+            (let ([x1%12 b1%11])
+              (let ([b2%13 (whnf a2%2)])
+                (let ([x2%14 b2%13])
+                  (let ([b3%15 (whnf a3%3)])
+                    (let ([x3%16 b3%15])
+                      (let ([b4%17 (whnf a4%4)])
+                        (let ([x4%18 b4%17])
+                          (let ([b5%19 (whnf a5%5)])
+                            (let ([x5%20 b5%19])
+                              (let ([b6%21 (whnf a6%6)])
+                                (let ([x6%22 b6%21])
+                                  (let ([b7%23 (whnf a7%7)])
+                                    (let ([x7%24 b7%23])
+                                      (let ([b8%25 (whnf a8%8)])
+                                        (let ([x8%26 b8%25])
+                                          (let ([a%35 (let ([a%34 (let ([a%33 (let ([a%32 (let ([a%31 (let ([a%30 (let ([a%29 (let ([a%28 (let ([a%27 (prim:+^
+                                                                                                                                                        1
+                                                                                                                                                        x0%10)])
+                                                                                                                                            (prim:+^
+                                                                                                                                              a%27
+                                                                                                                                              x1%12))])
+                                                                                                                                (prim:+^
+                                                                                                                                  a%28
+                                                                                                                                  x2%14))])
+                                                                                                                    (prim:+^
+                                                                                                                      a%29
+                                                                                                                      x3%16))])
+                                                                                                        (prim:+^
+                                                                                                          a%30
+                                                                                                          x4%18))])
+                                                                                            (prim:+^
+                                                                                              a%31
+                                                                                              x5%20))])
+                                                                                (prim:+^
+                                                                                  a%32
+                                                                                  x6%22))])
+                                                                    (prim:+^
+                                                                      a%33
+                                                                      x7%24))])
+                                                        (prim:+^
+                                                          a%34
+                                                          x8%26))])
+                                            (let ([r%36 a%35])
+                                              r%36))))))))))))))))))))))
+  (define main:S2Lib.mk1
+    (lambda (a0%0)
+      (let ([g%1 (lambda (a1%2)
+                   (let ([b0%3 (whnf a0%0)])
+                     (let ([x0%4 b0%3])
+                       (let ([b1%5 (whnf a1%2)])
+                         (let ([x1%6 b1%5])
+                           (let ([a%8 (let ([a%7 (prim:+^ 1 x0%4)])
+                                        (prim:+^ a%7 x1%6))])
+                             (let ([r%9 a%8]) r%9)))))))])
+        g%1)))
+  (define main:S2Lib.mk3
+    (lambda (a0%0 a1%1 a2%2)
+      (let ([g%3 (lambda (a3%4 a4%5)
+                   (let ([b0%6 (whnf a0%0)])
+                     (let ([x0%7 b0%6])
+                       (let ([b1%8 (whnf a1%1)])
+                         (let ([x1%9 b1%8])
+                           (let ([b2%10 (whnf a2%2)])
+                             (let ([x2%11 b2%10])
+                               (let ([b3%12 (whnf a3%4)])
+                                 (let ([x3%13 b3%12])
+                                   (let ([b4%14 (whnf a4%5)])
+                                     (let ([x4%15 b4%14])
+                                       (let ([a%20 (let ([a%19 (let ([a%18 (let ([a%17 (let ([a%16 (prim:+^
+                                                                                                     1
+                                                                                                     x0%7)])
+                                                                                         (prim:+^
+                                                                                           a%16
+                                                                                           x1%9))])
+                                                                             (prim:+^
+                                                                               a%17
+                                                                               x2%11))])
+                                                                 (prim:+^
+                                                                   a%18
+                                                                   x3%13))])
+                                                     (prim:+^
+                                                       a%19
+                                                       x4%15))])
+                                         (let ([r%21 a%20])
+                                           r%21)))))))))))))])
+        g%3)))
+  (define main:S2Lib.twice%t0
+    (lambda (%t f%0)
+      (let ([x%1 (thunk2-s2 %t)])
+        (thunk2-s2-set! %t 0)
+        (let ([h%3 (whnf f%0)]) (apply1 h%3 x%1)))))
+  (define main:S2Lib.twice
+    (lambda (f%0 x%1)
+      (let ([h%2 (whnf f%0)])
+        (let ([a%4 (make-thunk2 main:S2Lib.twice%t0 f%0 x%1)])
+          (apply1 h%2 a%4)))))
+  (define main:S2Lib.addc
+    (lambda (a%0 b%1)
+      (let ([a1%2 (whnf a%0)])
+        (let ([x%3 a1%2])
+          (let ([b1%4 (whnf b%1)])
+            (let ([y%5 b1%4])
+              (let ([r%6 (prim:remInt^ y%5 6)])
+                (case r%6
+                  [(1)
+                   (let ([a%9 (prim:+^ x%3 3)]) (let ([r%10 a%9]) r%10))]
+                  [(2)
+                   (let ([a%11 (prim:+^ x%3 5)]) (let ([r%12 a%11]) r%12))]
+                  [(3)
+                   (let ([a%13 (prim:+^ x%3 7)]) (let ([r%14 a%13]) r%14))]
+                  [(4)
+                   (let ([a%15 (prim:+^ x%3 9)]) (let ([r%16 a%15]) r%16))]
+                  [(5)
+                   (let ([a%17 (prim:+^ x%3 11)])
+                     (let ([r%18 a%17]) r%18))]
+                  [else
+                   (let ([a%7 (prim:+^ x%3 1)])
+                     (let ([r%8 a%7]) r%8))]))))))))
+  (define main:S2Lib.mapI%t0
+    (lambda (%t f%0)
+      (let ([y%3 (thunk2-s2 %t)])
+        (thunk2-s2-set! %t 0)
+        (let ([h%6 (whnf f%0)]) (apply1 h%6 y%3)))))
+  (define main:S2Lib.mapI%t1
+    (lambda (%t f%0)
+      (let ([ys%4 (thunk2-s2 %t)])
+        (thunk2-s2-set! %t 0)
+        (main:S2Lib.mapI f%0 ys%4))))
+  (define main:S2Lib.mapI
+    (lambda (f%0 xs%1)
+      (let ([xs1%2 (whnf xs%1)])
+        (if (pair? xs1%2)
+            (let ([y%3 (car xs1%2)] [ys%4 (cdr xs1%2)])
+              (let ([a%7 (make-thunk2 main:S2Lib.mapI%t0 f%0 y%3)])
+                (let ([a%8 (make-thunk2 main:S2Lib.mapI%t1 f%0 ys%4)])
+                  (let ([r%9 (cons a%7 a%8)]) r%9))))
+            (let ([r%5 '()]) r%5)))))
+  (define main:S2Lib.sumAcc
+    (lambda (xs%0 acc%1)
+      (let ([xs1%2 (whnf xs%0)])
+        (if (pair? xs1%2)
+            (let ([y%3 (car xs1%2)] [ys%4 (cdr xs1%2)])
+              (let ([y1%5 (if (thunk? y%3)
+                              (let ([%w (force-thunk y%3)])
+                                (set-car! xs1%2 %w)
+                                %w)
+                              y%3)])
+                (let ([v%6 y1%5])
+                  (let ([a%7 (prim:+^ acc%1 v%6)])
+                    (main:S2Lib.sumAcc ys%4 a%7)))))
+            acc%1))))
   (define main:S2Lib.keep1
     (lambda (c%0)
       (let ([c1%1 (whnf c%0)])
@@ -660,6 +868,10 @@
       (let ([a%0 '()]) (main:S2Lib.mkpat20rl 1048576 45678 a%0))))
   (define main:S2Lib.pat20rl
     (make-thunk1 main:S2Lib.pat20rl%t0 0))
+  (define main:S2Lib.nil3 '())
+  (define main:S2Lib.xs3c (cons 0 main:S2Lib.nil3))
+  (define main:S2Lib.xs3b (cons 0 main:S2Lib.xs3c))
+  (define main:S2Lib.xs3 (cons 0 main:S2Lib.xs3b))
   (define main:S2Lib.i0 0)
   (define main:S2Lib.i1 1)
   (define main:S2Lib.i2 2)
@@ -4092,6 +4304,9 @@
     (cons main:S2Lib.vN1 main:S2Lib.patM5u_2))
   (define main:S2Lib.patM5u
     (cons main:S2Lib.vN0 main:S2Lib.patM5u_1))
+  (set-car! main:S2Lib.xs3c main:S2Lib.i3)
+  (set-car! main:S2Lib.xs3b main:S2Lib.i2)
+  (set-car! main:S2Lib.xs3 main:S2Lib.i1)
   (set-cdr! main:S2Lib.pat2u_199 main:S2Lib.pat2u)
   (set-cdr! main:S2Lib.pat5u_199 main:S2Lib.pat5u)
   (set-cdr! main:S2Lib.pat5f_199 main:S2Lib.pat5f)

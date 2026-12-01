@@ -1,16 +1,17 @@
-;;; Times the loops of spike S2 (S06.T01a), in the selftest.ss pattern
+;;; Times the loops of spike S2 (S06.T01a, T01b), in the selftest.ss pattern
 ;;; of spikes/m2-bench. One process per variant file: run.sh starts
 ;;; it once per (group, variant, runtime root).
 ;;;
 ;;;   bench.ss GROUP VARIANT RT LIB.so MOD.so
-;;;     GROUP    dispatch or force (force also gives the slot rows)
+;;;     GROUP    dispatch, force (also gives the slot rows) or calls
+;;;              (the call, link, pap and alias rows)
 ;;;     VARIANT  the variant of MOD.so: eqchain (the baseline),
 ;;;              recchain, tagtab, ...; base (the baseline), noforce,
-;;;              ... (README.md, "Rows")
+;;;              ..., cell-same, value, ... (README.md, "Rows")
 ;;;     RT       2 or 3: the runtime root's level, for the force and
-;;;              slot tags (the dispatch rows are all rtl2)
+;;;              slot tags (the dispatch and calls rows are all rtl2)
 ;;;     LIB.so   S2Lib (or its variant), compiled against the root
-;;;     MOD.so   S2Dispatch or S2Force, baseline or variant
+;;;     MOD.so   S2Dispatch, S2Force or S2Calls, baseline or variant
 ;;; Rows: see README.md. Each with -bytes, -gc and -gc-count. The
 ;;; random lists are built by their CAF in the warm-up round.
 ;;; Env:
@@ -163,6 +164,69 @@
     ("plain" "Fieldwb" "FieldwbT") ("whnf" "Fieldwb" "FieldwbT")
     ("unsafe" "Slot3" "Slot8")))
 
+;; A calls kernel: group and tag kernel, the variant name of the
+;; baseline, the loop's name part, and the step: each adds c + d*n to
+;; acc for n = N ... 1 (c #f: Link, see link-expected).
+(define-record-type ck (fields group tag-k base name c d))
+
+(define call-kernels
+  (list (make-ck "call" "apply1" "exact" "Ap1" 1 0)
+        (make-ck "call" "apply1" "direct" "Ap1d" 1 0)
+        (make-ck "call" "apply1" "under" "Ap1u" 1 1)
+        (make-ck "call" "apply1" "under-wrapper" "Ap1w" 1 1)
+        (make-ck "call" "apply2" "exact" "Ap2" 1 1)
+        (make-ck "call" "apply2" "direct" "Ap2d" 1 1)
+        (make-ck "call" "apply2" "over" "Ap2o" 1 1)
+        (make-ck "call" "apply3" "exact" "Ap3" 1 1)
+        (make-ck "call" "apply4" "exact" "Ap4" 1 1)
+        (make-ck "call" "applyfn" "exact" "Apf" 1 1)
+        (make-ck "call" "applyfn" "direct" "Apfd" 1 1)
+        (make-ck "call" "applyfn" "over" "Apfo" 1 1)
+        (make-ck "call" "applyfn" "under" "Apfu" 1 1)
+        (make-ck "link" "addc" "cell-other" "Link" #f #f)
+        (make-ck "pap" "imported" "thunk" "PapI" 2 2)
+        (make-ck "pap" "own" "value" "PapO" 2 2)
+        (make-ck "pap" "map" "thunk" "PapM" 9 3)
+        (make-ck "alias" "inc" "caf" "Alias" 1 0)
+        (make-ck "alias" "prim" "caf" "AliasP" 1 0)))
+
+(define call-notes
+  '(("Ap1" . "f (I# acc), f = add1 unknown: eval + apply1, exact")
+    ("Ap1d" . "add1 (I# acc): a known call")
+    ("Ap1u" . "case f acc of g -> g n, f = add2: apply1 builds a table pap")
+    ("Ap1w" . "case f acc of g -> g n 0 x7, f = add9: a wrapper pap, apply-fn")
+    ("Ap2" . "f acc n, f = add2: apply2, exact")
+    ("Ap2d" . "add2 acc n: a known call")
+    ("Ap2o" . "f acc n, f = mk1 (arity 1): apply2, call then apply1")
+    ("Ap3" . "f acc n 0, f = add3: apply3, exact")
+    ("Ap4" . "f acc n 0 0, f = add4: apply4, exact")
+    ("Apf" . "f acc n 0 0 0, f = add5: apply-fn, exact")
+    ("Apfd" . "add5 acc n 0 0 0: a known call")
+    ("Apfo" . "f acc n 0 0 0, f = mk3 (arity 3): apply-fn, call then apply")
+    ("Apfu" . "case f acc n 0 0 0 of g -> g 0 0 0, f = add8: wrapper pap")
+    ("Link" . "two calls of addc per step")
+    ("PapI" . "let h = add2 n in twice h acc, add2 imported")
+    ("PapO" . "let h = add2own n in twice h acc, add2own own: a pap value")
+    ("PapM" . "sumAcc (mapI (add2 n) [1,2,3]): per step, 3 elements")
+    ("Alias" . "inc acc, inc = add1 a top")
+    ("AliasP" . "plusOne acc, plusOne = (+#) 1# a top")))
+
+;; The calls variant files: which loops each changes. base: all.
+(define call-variants
+  '(("cell-same" "Link") ("known" "Link") ("inlined" "Link")
+    ("value" "PapI" "PapM") ("direct" "Alias" "AliasP") ("eta" "Alias" "AliasP")))
+
+;; Link: two calls of addc per step, each adds 2 (n rem 6) + 1. The
+;; sum of (k rem 6) for k = 1 ... n is 15 per 6, plus the rest.
+(define (link-expected n)
+  (let ([q (quotient n 6)] [r (remainder n 6)])
+    (+ (* 2 n) (* 4 (+ (* 15 q) (quotient (* r (+ r 1)) 2))))))
+
+(define (ck-expected k n)
+  (if (ck-c k)
+      (+ (* (ck-c k) n) (* (ck-d k) (quotient (* n (+ n 1)) 2)))
+      (link-expected n)))
+
 ;;; Benches
 
 ;; A row to time: make-bench's arguments.
@@ -214,6 +278,20 @@
                       (copies "S2Force" (fk-name k) n)))
          (filter (lambda (k) (string-member? (fk-name k) changed)) force-kernels))))
 
+(define (calls-specs variant n)
+  (let ([changed (cond
+                   [(string=? variant "base") (map ck-name call-kernels)]
+                   [(string-ref-alist variant call-variants) => values]
+                   [else
+                    (fail 2 (string-append "bench.ss: unknown variant: " variant))])])
+    (map (lambda (k)
+           (make-spec (string-append "s2." (ck-group k) "." (ck-tag-k k) "."
+                                     (if (string=? variant "base") (ck-base k) variant))
+                      (string-ref-alist (ck-name k) call-notes)
+                      (ck-expected k n)
+                      (copies "S2Calls" (ck-name k) n)))
+         (filter (lambda (k) (string-member? (ck-name k) changed)) call-kernels))))
+
 ;; The bench of spec s, its expected value plus bump.
 (define (spec->bench s bump)
   (make-bench (spec-tag s) (spec-note s) (+ bump (spec-expected s)) (spec-copies s)))
@@ -237,6 +315,7 @@
     (let ([specs (cond
                      [(string=? group "dispatch") (dispatch-specs variant n)]
                      [(string=? group "force") (force-specs variant rt n)]
+                     [(string=? group "calls") (calls-specs variant n)]
                      [else (fail 2 (string-append "bench.ss: unknown group: " group))])])
       (run-group (cons (spec->bench (car specs) (if wrong? 1 0))
                        (map (lambda (s) (spec->bench s 0)) (cdr specs)))

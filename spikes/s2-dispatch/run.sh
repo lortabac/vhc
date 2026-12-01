@@ -1,6 +1,6 @@
 #!/bin/sh
-# Spike S2 (S06.T01a): dispatch, forcing and thunk-slot reads. Not in
-# the build, not in ci.
+# Spike S2 (S06.T01a, T01b): dispatch, forcing, thunk-slot reads,
+# calls, linkage, paps and alias tops. Not in the build, not in ci.
 # Usage: run.sh [--quick] SCHEME SCRATCH
 #   SCHEME   the Chez binary (absolute)
 #   SCRATCH  absolute dir outside the repo; we write only there:
@@ -9,6 +9,8 @@
 #   --quick  10^6 iterations, 2 rounds. Under a minute once the
 #            runtime roots are built.
 # Env: BENCH_CPU pins every timed process to that CPU (off by default).
+#      S2_GROUPS  the groups to run, from "dispatch force calls" (the
+#                 default: all). E.g. S2_GROUPS=calls for one group.
 # stdout: TSV, H rows then rows (README.md, "Rows").
 # Needs no make build: the kernels are the committed baseline/ and
 # variants/ files, compiled with m2-bench's compile.ss against roots
@@ -42,8 +44,26 @@ export M2_N M2_RUNS
 # main:S2Dispatch.check 1000: the A loops on 1000 steps, the sum of
 # bench.ss's expected values for n = 1000 (the timed runs check each
 # loop against them again). main:S2Force.check 1000: 8 loops of 1000.
+# main:S2Calls.check 1000: the 19 A loops of 1000 (bench.ss's
+# formulas).
 dispatch_want=85097
 force_want=8000
+calls_want=9049000
+S2_GROUPS=${S2_GROUPS:-dispatch force calls}
+for g in $S2_GROUPS; do
+  case $g in
+    dispatch|force|calls) ;;
+    *) m2_die "S2_GROUPS: unknown group: $g" ;;
+  esac
+done
+
+# Is group $1 in S2_GROUPS?
+want() {
+  case " $S2_GROUPS " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 # Runs m2_scheme with the args; on a failure exits with its code.
 must() {
@@ -81,9 +101,10 @@ m2_h_rows spikes/s2-dispatch/run.sh
 printf 'H\tn\t%s\n' "$M2_N"
 printf 'H\trounds\t%s\n' "$M2_RUNS"
 printf 'H\tperiod\t200\n'
+printf 'H\tgroups\t%s\n' "$S2_GROUPS"
 # Fixed: generated code at level 3, cp0 default, trip default. The
-# dispatch rows run against the level-2 runtime; force and slot rows
-# name their root (rtl2, rtl3).
+# dispatch and calls rows run against the level-2 runtime; force and
+# slot rows name their root (rtl2, rtl3).
 printf 'H\tconfig\tl3.cp0def.tripdef\n'
 
 # Runtime roots: their size rows are not S2's.
@@ -98,53 +119,82 @@ RT2=$S/rt-l2
 RT3=$S/rt-l3
 dcheck="--check main:S2Dispatch.check 1000 $dispatch_want"
 fcheck="--check main:S2Force.check 1000 $force_want"
+ccheck="--check main:S2Calls.check 1000 $calls_want"
+calls_variants="cell-same known inlined value direct eta"
 
-# Compiles. $dcheck and $fcheck have no space in a part: split on
-# purpose.
+# Compiles. $dcheck, $fcheck and $ccheck have no space in a part:
+# split on purpose.
 compile "$RT2" 2 S2Lib "$B/S2Lib.ss"
-compile "$RT2" 2 S2Lib.tagfield "$V/S2Lib.tagfield.ss"
-compile "$RT2" 2 S2Lib.rtdtag "$V/S2Lib.rtdtag.ss"
-compile "$RT2" 2 S2Lib.parenttree "$V/S2Lib.parenttree.ss"
 lib2=$S/so/l2/S2Lib.so
-compile "$RT2" 2 S2Dispatch.eqchain "$B/S2Dispatch.ss" --preload "$lib2" $dcheck
-for v in recchain tagtab tagtab-tree eqht eqht-tree; do
-  compile "$RT2" 2 S2Dispatch.$v "$V/S2Dispatch.$v.ss" --preload "$lib2" $dcheck
-done
-# The variants whose S2Lib changes too: S2Lib.<lib>.so.
-for v in rtdtag:rtdtag rtdtag-tree:rtdtag tagfield:tagfield tagfield-tree:tagfield \
-         parenttree:parenttree; do
-  compile "$RT2" 2 S2Dispatch.${v%:*} "$V/S2Dispatch.${v%:*}.ss" \
-    --preload "$S/so/l2/S2Lib.${v#*:}.so" $dcheck
-done
-compile "$RT2" 2 S2Force.base "$B/S2Force.ss" --preload "$lib2" $fcheck
-for v in noforce direct alloc-only plain whnf unsafe; do
-  compile "$RT2" 2 S2Force.$v "$V/S2Force.$v.ss" --preload "$lib2" $fcheck
-done
-# The level-3 root: the same baseline, compiled against it (the
-# inlined accessors come from the root's own compile).
-compile "$RT3" 3 S2Lib "$B/S2Lib.ss"
-compile "$RT3" 3 S2Force.base "$B/S2Force.ss" --preload "$S/so/l3/S2Lib.so" $fcheck
+if want dispatch; then
+  compile "$RT2" 2 S2Lib.tagfield "$V/S2Lib.tagfield.ss"
+  compile "$RT2" 2 S2Lib.rtdtag "$V/S2Lib.rtdtag.ss"
+  compile "$RT2" 2 S2Lib.parenttree "$V/S2Lib.parenttree.ss"
+  compile "$RT2" 2 S2Dispatch.eqchain "$B/S2Dispatch.ss" --preload "$lib2" $dcheck
+  for v in recchain tagtab tagtab-tree eqht eqht-tree; do
+    compile "$RT2" 2 S2Dispatch.$v "$V/S2Dispatch.$v.ss" --preload "$lib2" $dcheck
+  done
+  # The variants whose S2Lib changes too: S2Lib.<lib>.so.
+  for v in rtdtag:rtdtag rtdtag-tree:rtdtag tagfield:tagfield tagfield-tree:tagfield \
+           parenttree:parenttree; do
+    compile "$RT2" 2 S2Dispatch.${v%:*} "$V/S2Dispatch.${v%:*}.ss" \
+      --preload "$S/so/l2/S2Lib.${v#*:}.so" $dcheck
+  done
+fi
+if want force; then
+  compile "$RT2" 2 S2Force.base "$B/S2Force.ss" --preload "$lib2" $fcheck
+  for v in noforce direct alloc-only plain whnf unsafe; do
+    compile "$RT2" 2 S2Force.$v "$V/S2Force.$v.ss" --preload "$lib2" $fcheck
+  done
+  # The level-3 root: the same baseline, compiled against it (the
+  # inlined accessors come from the root's own compile).
+  compile "$RT3" 3 S2Lib "$B/S2Lib.ss"
+  compile "$RT3" 3 S2Force.base "$B/S2Force.ss" --preload "$S/so/l3/S2Lib.so" $fcheck
+fi
+if want calls; then
+  compile "$RT2" 2 S2Calls.base "$B/S2Calls.ss" --preload "$lib2" $ccheck
+  for v in $calls_variants; do
+    compile "$RT2" 2 S2Calls.$v "$V/S2Calls.$v.ss" --preload "$lib2" $ccheck
+  done
+fi
 
 # Timed runs, one process each.
-for v in eqchain recchain tagtab tagtab-tree eqht eqht-tree; do
-  bench dispatch $v 2 S2Lib S2Dispatch.$v
-done
-for v in rtdtag:rtdtag rtdtag-tree:rtdtag tagfield:tagfield tagfield-tree:tagfield \
-         parenttree:parenttree; do
-  bench dispatch ${v%:*} 2 S2Lib.${v#*:} S2Dispatch.${v%:*}
-done
-for v in base noforce direct alloc-only plain whnf unsafe; do
-  bench force $v 2 S2Lib S2Force.$v
-done
-bench force base 3 S2Lib S2Force.base
+if want dispatch; then
+  for v in eqchain recchain tagtab tagtab-tree eqht eqht-tree; do
+    bench dispatch $v 2 S2Lib S2Dispatch.$v
+  done
+  for v in rtdtag:rtdtag rtdtag-tree:rtdtag tagfield:tagfield tagfield-tree:tagfield \
+           parenttree:parenttree; do
+    bench dispatch ${v%:*} 2 S2Lib.${v#*:} S2Dispatch.${v%:*}
+  done
+fi
+if want force; then
+  for v in base noforce direct alloc-only plain whnf unsafe; do
+    bench force $v 2 S2Lib S2Force.$v
+  done
+  bench force base 3 S2Lib S2Force.base
+fi
+if want calls; then
+  for v in base $calls_variants; do
+    bench calls $v 2 S2Lib S2Calls.$v
+  done
+fi
 
-# Negative test: a wrong expected value must exit 1. A subshell: an
-# assignment before a function call may stay set.
+# Negative test: a wrong expected value must exit 1, on a group that
+# ran. A subshell: an assignment before a function call may stay set.
+if want force; then
+  neg="force base S2Force.base"
+elif want calls; then
+  neg="calls base S2Calls.base"
+else
+  neg="dispatch eqchain S2Dispatch.eqchain"
+fi
+set -- $neg
 (
   M2_N=2000 M2_RUNS=1 M2_WRONG=1
   export M2_N M2_RUNS M2_WRONG
   m2_scheme 3 "$RT2" 120 "$O/neg-wrong.tsv" "$O/neg-wrong.time" \
-    "$HERE/bench.ss" force base 2 "$S/so/l2/S2Lib.so" "$S/so/l2/S2Force.base.so" \
+    "$HERE/bench.ss" "$1" "$2" 2 "$S/so/l2/S2Lib.so" "$S/so/l2/$3.so" \
     2> "$O/neg-wrong.err"
 )
 rc=$?

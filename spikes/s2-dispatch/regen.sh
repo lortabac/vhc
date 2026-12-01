@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks that the committed kernels, baselines and variants of spike
-# S2 match today's tools (S06.T01a). Needs make build. Not in ci.
+# S2 match today's tools (S06.T01a, T01b). Needs make build. Not in ci.
 # Usage: regen.sh SCHEME SCRATCH
 #   SCHEME   the Chez binary (absolute)
 #   SCRATCH  absolute dir outside the repo; we write only to
@@ -11,8 +11,9 @@
 #            baseline/  the --dump-scheme of each kernel
 #            variants/  variants/edit.ss run on those dumps
 #            opt/       expand/optimize of S2Dispatch and its tree
-#                       variants at level 3, to check by eye that cp0
-#                       folds no dispatch
+#                       variants, and of S2Calls and its variants, at
+#                       level 3: to check by eye that cp0 folds no
+#                       dispatch and inlines addc only in `inlined`
 # Steps: kernels/src/M.ss -> vcore (tools/vcore-build.ss) = kernels/
 # M.vcore; kernels/M.vcore -> dump (bin/vhc-backend --dump-scheme) =
 # baseline/M.ss; edit.ss of the dumps = variants/*.ss.
@@ -92,9 +93,10 @@ for f in spikes/s2-dispatch/variants/*.ss; do
   fi
 done
 
-# expand/optimize at level 3 of the baseline dispatch loops and of the
-# tree variants, against the build's runtime (read only): to check by
-# eye that cp0 folds no dispatch.
+# expand/optimize at level 3 of the baseline dispatch loops, the tree
+# variants and the calls files, against the build's runtime (read
+# only): to check by eye that cp0 folds no dispatch, and that addc
+# stays a call in all linkage variants but `inlined`.
 cat > "$R/opt.ss" <<'END'
 (let* ([args (cdr (command-line))]
        [forms (call-with-input-file (car args)
@@ -111,7 +113,10 @@ cat > "$R/opt.ss" <<'END'
 END
 for f in baseline/S2Dispatch.ss variants/S2Dispatch.tagtab-tree.ss \
          variants/S2Dispatch.eqht-tree.ss variants/S2Dispatch.rtdtag-tree.ss \
-         variants/S2Dispatch.tagfield-tree.ss variants/S2Dispatch.parenttree.ss; do
+         variants/S2Dispatch.tagfield-tree.ss variants/S2Dispatch.parenttree.ss \
+         baseline/S2Calls.ss variants/S2Calls.cell-same.ss \
+         variants/S2Calls.known.ss variants/S2Calls.inlined.ss \
+         variants/S2Calls.value.ss variants/S2Calls.direct.ss variants/S2Calls.eta.ss; do
   timeout -k 10 300 "$SCHEME" -q --libdirs "$libdirs" --libexts .sls \
     --script "$R/opt.ss" "spikes/s2-dispatch/$f" "$R/opt/$(basename "$f")" \
     || m2_die "expand/optimize failed: $f"

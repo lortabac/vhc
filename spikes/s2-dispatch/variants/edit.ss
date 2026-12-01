@@ -1,6 +1,6 @@
-;;; Makes the variant files of spike S2 from the baselines (S06.T01a).
+;;; Makes the variant files of spike S2 from the baselines (S06.T01a, T01b).
 ;;;   scheme -q --script edit.ss BASELINE-DIR OUT-DIR
-;;; Reads BASELINE-DIR/{S2Lib,S2Dispatch,S2Force}.ss and writes one
+;;; Reads BASELINE-DIR/{S2Lib,S2Dispatch,S2Force,S2Calls}.ss and writes one
 ;;; file per variant into OUT-DIR: MODULE.VARIANT.ss. regen.sh runs it
 ;;; into scratch and diffs the result against variants/.
 ;;;
@@ -12,7 +12,7 @@
 ;;; names its edit.
 ;;;
 ;;; The names the edits add to the generated code (%tags, %sink, %t,
-;;; %prtd, %crtd, %crr, %xrtd, %ptree, %trtd) start with % like
+;;; %prtd, %crtd, %crr, %xrtd, %ptree, %trtd, %addc, %x) start with % like
 ;;; codegen's own temporaries (%r, %w, %rtd): they can't clash with a
 ;;; Haskell name.
 ;;;
@@ -484,6 +484,97 @@
                        [(8) (make-thunk8 #f 0 0 0 0 0 0 0 0)]
                        [else (syntax-error x "no thunk with that many slots")]))))]))])
 
+;;; Calls (S06.T01b)
+
+;; The define named name in body, or die.
+(define (define-of name body)
+  (let ([d (find (lambda (f) (and (head? f 'define) (eq? (cadr f) name))) body)])
+    (unless d (die (string-append "no define " (symbol->string name))))
+    d))
+
+;; (from X ...) -> (to X ...).
+(define (rename-call from to)
+  (lambda (x) (and (head? x from) `(,to ,@(cdr x)))))
+
+;;; Linkage
+
+;; ADDC below is S2Lib's addc, a (lambda (a b) ...): the same body in
+;; every linkage variant.
+
+;; cell-same: a copy main:S2Calls.addc here, called through its own
+;; top-level variable.
+(define cell-same (rename-call 'main:S2Lib.addc 'main:S2Calls.addc))
+
+;; known: (define goLinkX (letrec ([%addc ADDC]) LAMBDA)), so Chez
+;; calls a known procedure.
+(define (known addc)
+  (lambda (form)
+    `(define ,(cadr form)
+       (letrec ([%addc ,addc])
+         ,(rewrite (rename-call 'main:S2Lib.addc '%addc) (caddr form))))))
+
+;; inlined: (main:S2Lib.addc X Y) -> (ADDC X Y); cp0 does the rest.
+(define (inlined addc)
+  (lambda (x) (and (head? x 'main:S2Lib.addc) `(,addc ,@(cdr x)))))
+
+;;; Paps and aliases
+
+;; Does a thunk code's body give a lambda: (let (...) ... (let ([p
+;; (lambda ...)]) p))? That is a pap of an imported fun: lowering
+;; makes it a thunk (Note [Lets] and Note [Applications] in
+;; (vhc backend lower)).
+(define (pap-body? e)
+  (and (head? e 'let) (= (length e) 3)
+       (let ([bs (cadr e)] [b (caddr e)])
+         (or (and (symbol? b) (= (length bs) 1) (eq? (car (car bs)) b)
+                  (head? (cadr (car bs)) 'lambda))
+             (pap-body? b)))))
+
+;; value: (make-thunk1 CODE ARG) -> (let ([PARAM ARG]) BODY), CODE
+;; being (lambda (%t PARAM) BODY) whose body is a pap: what T01d's
+;; lowering would emit, the pap built at once.
+(define (pap-value body)
+  (lambda (x)
+    (and (head? x 'make-thunk1)
+         (let* ([code (caddr (define-of (cadr x) body))]
+                [params (cdr (cadr code))])
+           (and (pap-body? (caddr code))
+                (= (length params) (length (cddr x)))
+                `(let ,(map list params (cddr x)) ,(caddr code)))))))
+
+;; The target of an alias CAF X: its thunk code is (lambda (%t %n) V)
+;; with V a fun var (inc = add1), or (let ([f LAMBDA]) f) (plusOne =
+;; (+#) 1#). Gives the var or the LAMBDA: a call can use it as its
+;; head.
+(define (alias-target x body)
+  (let ([rhs (caddr (define-of x body))])
+    (unless (head? rhs 'make-thunk1) (die "an alias top is not a make-thunk1"))
+    (let ([v (caddr (caddr (define-of (cadr rhs) body)))])
+      (cond
+        [(symbol? v) v]
+        [(and (head? v 'let) (symbol? (caddr v)) (head? (cadr (car (cadr v))) 'lambda))
+         (cadr (car (cadr v)))]
+        [else (die "an alias top of unknown shape")]))))
+
+;; The eta lambda of an alias target: (lambda (%x) (V %x)) for a var
+;; V, the LAMBDA itself otherwise.
+(define (eta-of target)
+  (if (symbol? target) `(lambda (%x) (,target %x)) target))
+
+;; (let ([H (whnf X)]) BODY), BODY with (apply1 H ARG): the call of an
+;; alias top X. Gives BODY with (HEAD ARG) for that apply1.
+(define (alias-call heads)
+  (lambda (x)
+    (and (head? x 'let) (= (length x) 3) (= (length (cadr x)) 1)
+         (let* ([rhs (cadr (car (cadr x)))]
+                [h (car (car (cadr x)))]
+                [p (and (head? rhs 'whnf) (assq (cadr rhs) heads))])
+           (and p
+                (rewrite (lambda (y)
+                           (and (head? y 'apply1) (eq? (cadr y) h)
+                                `(,(cdr p) ,@(cddr y))))
+                         (caddr x)))))))
+
 ;;; Main
 
 (define (main base out)
@@ -493,6 +584,8 @@
     (module-parts (read-forms (string-append base "/S2Dispatch.ss"))))
   (define-values (for-b for-body)
     (module-parts (read-forms (string-append base "/S2Force.ss"))))
+  (define-values (cal-b cal-body)
+    (module-parts (read-forms (string-append base "/S2Calls.ss"))))
   (define-values (tags tables) (tag-tables lib-body))
   ;; The types the tag-field variant tags: P2 for the alloc rows.
   (define tagged-types
@@ -665,7 +758,74 @@
                  "thunkK-sJ: at level 3 they are a bare record-ref/record-set!."
                  "Rows: s2.slot.*.unsafe.")
                (make-module (append for-b (list trtd-binding))
-                            (rewrite unsafe for-body))))
+                            (rewrite unsafe for-body)))
+  ;; Calls (S06.T01b)
+  (let* ([addc (caddr (define-of 'main:S2Lib.addc lib-body))]
+         [link (names-with-prefix "main:S2Calls.goLink" cal-body)]
+         [pap (append (names-with-prefix "main:S2Calls.goPapI" cal-body)
+                      (names-with-prefix "main:S2Calls.goPapM" cal-body))]
+         [alias (names-with-prefix "main:S2Calls.goAlias" cal-body)]
+         [aliases '(main:S2Calls.inc main:S2Calls.plusOne)]
+         ;; ((X . target) ...) and ((X . eta lambda) ...)
+         [targets (map (lambda (x) (cons x (alias-target x cal-body))) aliases)]
+         [etas (map (lambda (p) (cons (car p) (eta-of (cdr p)))) targets)])
+    (define (calls-variant name header defines body)
+      (write-forms (file name) header (make-module cal-b (append defines body))))
+    (when (or (null? link) (null? pap) (null? alias)) (die "no loops in S2Calls"))
+    (calls-variant "S2Calls.cell-same"
+      '("Variant cell-same of baseline/S2Calls.ss (made by edit.ss)."
+        "goLink: S2Lib's addc copied here as main:S2Calls.addc and called"
+        "through that top-level variable (same module)."
+        "Rows: s2.link.addc.cell-same.")
+      (list `(define main:S2Calls.addc ,addc))
+      (edit-defines link cell-same cal-body))
+    (calls-variant "S2Calls.known"
+      '("Variant known of baseline/S2Calls.ss (made by edit.ss)."
+        "goLink: (letrec ([%addc ADDC]) LOOP), ADDC a copy of S2Lib's addc:"
+        "Chez calls a known procedure (D78's letrec)."
+        "Rows: s2.link.addc.known.")
+      '()
+      (map (lambda (f)
+             (if (and (head? f 'define) (memq (cadr f) link)) ((known addc) f) f))
+           cal-body))
+    (calls-variant "S2Calls.inlined"
+      '("Variant inlined of baseline/S2Calls.ss (made by edit.ss)."
+        "goLink: each call of S2Lib's addc is (ADDC X Y), ADDC a copy of its"
+        "lambda: cp0 puts the body in the loop (what cross-module inlining"
+        "would give)."
+        "Rows: s2.link.addc.inlined.")
+      '()
+      (edit-defines link (inlined addc) cal-body))
+    (calls-variant "S2Calls.value"
+      '("Variant value of baseline/S2Calls.ss (made by edit.ss)."
+        "goPapI, goPapM: the pap of S2Lib's add2 is built at once, as"
+        "T01d's lowering would emit: (let ([PARAM ARG]) BODY) with the"
+        "thunk code's body, not (make-thunk1 CODE ARG)."
+        "Rows: s2.pap.imported.value, s2.pap.map.value.")
+      '()
+      (edit-defines pap (pap-value cal-body) cal-body))
+    (calls-variant "S2Calls.direct"
+      '("Variant direct of baseline/S2Calls.ss (made by edit.ss)."
+        "goAlias, goAliasP: the alias top is not used; the loop calls"
+        "main:S2Lib.add1 (inc) or applies plusOne's lambda (cp0 inlines it)."
+        "Rows: s2.alias.*.direct.")
+      '()
+      (edit-defines alias (alias-call targets) cal-body))
+    (calls-variant "S2Calls.eta"
+      '("Variant eta of baseline/S2Calls.ss (made by edit.ss)."
+        "inc and plusOne are lambdas, not CAFs: inc = (lambda (%x) (A %x)),"
+        "A being S2Lib's add1; plusOne = its thunk's lambda. The loops call"
+        "them by name (a known arity): what an eta-expanding top-kind or the"
+        "M5 simplifier would give."
+        "Rows: s2.alias.*.eta.")
+      '()
+      (map (lambda (f)
+             (cond
+               [(and (head? f 'define) (assq (cadr f) etas))
+                => (lambda (p) `(define ,(car p) ,(cdr p)))]
+               [else f]))
+           (edit-defines alias (alias-call (map (lambda (x) (cons x x)) aliases))
+                         cal-body)))))
 
 (let ([args (cdr (command-line))])
   (unless (= (length args) 2) (die "usage: edit.ss BASELINE-DIR OUT-DIR"))
