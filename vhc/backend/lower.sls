@@ -63,7 +63,9 @@
   Where an arg goes is a slot: the param's rep and whether it is a
   strict field. A non-trivial arg is bound:
   - to a value rhs (fun, con, pap) when it is one (lower-value): a
-    lam, a worker app that needs no force, a known fun under-applied;
+    lam, a worker app that needs no force, a known fun under-applied,
+    an imported fun N under-applied (scalar slots, fewer than N
+    atoms);
   - by an eval when the slot is strict: a strict field, or a rep that
     is not lifted (GHC's case-bound args);
   - else to a thunk of it.
@@ -118,6 +120,7 @@
   - an imported fun N: the same, but by atoms, not Core args: m atoms
     are a call when m = N, a pap when m < N, a call then an apply when
     m > N (Note [Imported functions] in (vhc backend lower-env)).
+    Under-applied in a value slot, it is a pap value (value?).
   - anything else: apply. Its fn is in WHNF: lowering writes the eval.
     A head that is not a var is lowered and eval-bound (GHC's
     cpe_app). The head comes first, then the args' bindings.
@@ -280,7 +283,8 @@
     still called, and its slots come from b's own TYPE.
   - rhs is a value (lower-value): let b = fun, con or pap, b
     evaluated; the floats of its args go outside. A fun is a known
-    fun in body.
+    fun in body. An under-applied imported fun is a pap value too
+    (Note [Imported functions] in (vhc backend lower-env)).
   - else let b = thunk rhs, b not evaluated.
   b is in scope in body only. A local rec: Note [Recursive lets]. A b
   of tuple rep: Note [Unboxed tuples].
@@ -2386,13 +2390,29 @@
           [(lookup-prim-head env name)
            => (lambda (h) (lower-prim-app env body h name args build))]
           [else
-           (let ([f (alias-target env name)])
-             (lower-pap env (var-of env f) (known-slots env f (length args))
-                        args build))]))))
+           (let ([f (alias-target env name)]
+                 [n (length args)])
+             (match (how-of env f)
+               [(lower:known_fun _)
+                (lower-pap env (var-of env f) (known-slots env f n) args build)]
+               ;; An imported fun (imported-pap?): slots from name's TYPE.
+               ;; Its atoms must be fewer than N, as value? checked.
+               [(lower:unknown)
+                (let ([k (imported-fun-arity env f)])
+                  (if k
+                      (lower-args env args (callee-slots env name (full-args body) n)
+                                  (lambda (as)
+                                    (unless (< 0 (length as) k)
+                                      (error 'lower-value-app
+                                             "imported fun not under-applied" f))
+                                    (build (ir:make-pap (var-of env f) as))))
+                      (error 'lower-value-app "pap of an unknown fun" f)))]
+               [(lower:alias _) (error 'lower-value-app "alias of a literal" body)]
+               [(lower:multi _) (error 'lower-value-app "unboxed tuple" body)]))]))))
 
   ;; Does e lower to a fun, con or pap rhs with nothing forced or
   ;; evaluated first? A lam; a worker app or an under-applied known fun
-  ;; whose args fit their slots. Lowers nothing.
+  ;; or imported fun whose args fit their slots. Lowers nothing.
   (define (value? env e)
     (let-values ([(bndrs body) (peel (ucm-strip env e))])
       (or (exists value-bndr? bndrs)
@@ -2401,8 +2421,8 @@
               (and name (value-app? env name (filter value-arg? full) full)))))))
 
   ;; value? of an app of name to args (full: with the type args): a
-  ;; worker, an under-applied prim head or known fun, with args that
-  ;; fit.
+  ;; worker, an under-applied prim head, known fun or imported fun,
+  ;; with args that fit.
   (define (value-app? env name args full)
     (let ([cr (lookup-con env name)]
           [n (length args)])
@@ -2450,7 +2470,25 @@
                    (args-fit? env args (known-slots env f n)))]
              [(lower:alias _) #f]
              [(lower:multi _) #f]
-             [(lower:unknown) #f]))])))
+             [(lower:unknown) (imported-pap? env f name args full)]))])))
+
+  ;; Is f (name's alias target) an imported fun N applied to args, a
+  ;; pap value? Yes when 0 < n < N, f is not a unary class op, every
+  ;; slot is a known scalar rep (so n Core args are n atoms) and the
+  ;; args fit. Slots come from name's TYPE (Note [Imported functions]
+  ;; in (vhc backend lower-env)).
+  (define (imported-pap? env f name args full)
+    (let ([k (imported-fun-arity env f)]
+          [n (length args)])
+      (and k (< 0 n k) (not (unary-op? env f))
+           (let ([slots (callee-slots env name full n)])
+             (and (for-all scalar-slot? slots)
+                  (args-fit? env args slots))))))
+
+  ;; Is the slot's rep known and not a tuple or sum?
+  (define (scalar-slot? s)
+    (let ([r (slot-rep s)])
+      (and r (not (ubx-rep? r)))))
 
   (define (args-fit? env args slots)
     (cond

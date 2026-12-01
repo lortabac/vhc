@@ -16,6 +16,17 @@ all, so `S2_GROUPS` picks groups (`dispatch`, `force`, `calls`; the
 default is all three), e.g. `S2_GROUPS=calls`. `run.sh` needs no
 `make build`; `regen.sh` does.
 
+Expected drift: after S06.T01d, `regen.sh` exits 1 on
+`baseline/S2Calls.ss` and on every `variants/S2Calls.*.ss` (they are
+edits of it). goPapI* and goPapM* now build the pap directly, and
+their `%t` thunk code is gone. edit.ss's `value` edit then matches
+nothing in those loops; it does not die. The committed files are kept
+as they are: they are the codegen T01b measured, and `sandbox.tsv`
+matches them. Quick run with the new baseline swapped in (sandbox):
+`s2.pap.imported.thunk` 21.68 → 12.94 ns, 80 → 48 bytes;
+`s2.pap.map.thunk` 80.85 → 62.97 ns, 320 → 288 bytes. Both now
+match their `.value` rows.
+
 ## Files
 
 | file | what |

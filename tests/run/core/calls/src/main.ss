@@ -41,6 +41,10 @@
      (let-in (id "p" 0 (arrs int-t int-t int-t) 'lifted)
              (call "idf" (tyarg ints3) (gvar (lib "add3")) (boxed 1))
        (app (loc "p" 0) (boxed 2) (boxed 3))))
+  ;; letPapTwice = let h = add3 1 2 in (h 3, h 4): h is a pap, no thunk
+  ,(top-bind (me "letPapTwice") pair-t
+     (let-in (id "h" 0 (arr int-t int-t) 'lifted) (call "add3" (boxed 1) (boxed 2))
+       (tup2 int-t int-t (app (loc "h" 0) (boxed 3)) (app (loc "h" 0) (boxed 4)))))
   ;; swapped = case quotRem2 17 5 of { (# q, r #) -> (r, q) }
   ,(top-bind (me "swapped") pair-t
      (case-of (call "quotRem2" (boxed 17) (boxed 5)) (id "t" 0 ii-t '(tuple lifted lifted))

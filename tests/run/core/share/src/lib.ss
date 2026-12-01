@@ -1,8 +1,8 @@
 ;;; The source of tests/run/core/share/lib.vcore: make
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Lib of the share program: a counter in a
-;;; MutableByteArray#, so a test can count how often a thunk runs, and
-;;; a pair P Int Int.
+;;; MutableByteArray#, so a test can count how often a thunk runs, a
+;;; pair P Int Int, and addI to make paps of.
 (import (chezscheme) (tests core-src))
 
 (define (me occ) (main-name "Lib" occ))
@@ -30,6 +30,16 @@
   ,@(ghc-extids '("+#" "I#" "(#,#)" "realWorld#" "newByteArray#" "readIntArray#"
                   "writeIntArray#"))
   ,@ghc-extdecls
+  ;; addI = \a b -> case a of { I# x -> case b of { I# y -> I# (x +# y) } }
+  ,(top-bind (me "addI") (arrs int-t int-t int-t)
+     (lam (list (id "a" 0 int-t 'lifted) (id "b" 1 int-t 'lifted))
+       (case-of (loc "a" 0) (id "a1" 2 int-t 'lifted) int-t
+         (list (alt-con (types-name "I#") (list (u-id "x" 3))
+                 (case-of (loc "b" 1) (id "b1" 4 int-t 'lifted) int-t
+                   (list (alt-con (types-name "I#") (list (u-id "y" 5))
+                           (app (gvar (types-name "I#"))
+                                (app (gvar (prim-name "+#"))
+                                     (loc "x" 3) (loc "y" 5)))))))))))
   ;; theCell = case newByteArray# 8# realWorld# of { (# s, m #) ->
   ;;   case writeIntArray# m 0# 0# s of s2 { DEFAULT -> Cell m } }: a CAF
   ,(top-bind (me "theCell") cell-t

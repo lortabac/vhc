@@ -1917,6 +1917,11 @@
                  (lambda (a%0 b%1)
                    (let ([p%2 (lambda (%v1) (main:XLib.pairSum a%0 b%1 %v1))]) p%2)))
               (xcall-define "papPair"))
+(check-equal! "xcall: a let of an imported pap is a lambda, no thunk (S06.T01d)"
+              '(define main:XCall.letPapI
+                 (lambda (x%0)
+                   (let ([h%1 (lambda (%v1) (main:XLib.add2 x%0 %v1))]) (apply1 h%1 3))))
+              (xcall-define "letPapI"))
 
 (define (xcall-value occ)
   (top-level-value (string->symbol (string-append "main:XCall." occ))))
@@ -1943,7 +1948,22 @@
   (check-equal! (t "cafV: forced by useCaf") 'evaluated
                 (thunk-state (top-level-value 'main:XLib.cafV)))
   (check-equal! (t "useNospec") 3 ((f "useNospec") 2))
-  (check-equal! (t "papTop: a caf of a pap") 6 (apply1 (whnf (f "papTop")) 1)))
+  (check-equal! (t "papTop: a caf of a pap") 6 (apply1 (whnf (f "papTop")) 1))
+  ;; Imported paps as values (S06.T01d), and the cases that stay thunks.
+  (check-equal! (t "letPapI") 7 ((f "letPapI") 4))
+  (check-equal! (t "letPapCon") 4 ((f "letPapCon") 1 2))
+  (check-equal! (t "argPap") 15 ((f "argPap") 5))
+  (check-equal! (t "satLet") 6 ((f "satLet") 3))
+  (check-equal! (t "pairLet") 6 ((f "pairLet") 1 2))
+  (check-equal! (t "cafLet") 43 ((f "cafLet") 1))
+  (check-equal! (t "recPap: a pap in a rec group") 6 ((f "recPap") 3))
+  (check-equal! (t "pSpec") 5 ((f "pSpec") 1))
+  (check-equal! (t "pNoSpec: quotInt# by 0 never runs") 5 ((f "pNoSpec") 7))
+  (check-equal! (t "pRecUnl") 5 ((f "pRecUnl") 1))
+  (check-equal! (t "pAlias") 4 ((f "pAlias") 1))
+  (check-equal! (t "pRecArg: a pap of a group thunk") 6 ((f "pRecArg") 2))
+  (check-equal! (t "sfPap: a pap in a strict field") 4 ((f "sfPap") 1))
+  (check-equal! (t "polyPap") 9 ((f "polyPap") 9)))
 
 (let ([lib3 (string-append work "/XLib-3.so")]
       [so3 (string-append work "/XCall-3.so")]

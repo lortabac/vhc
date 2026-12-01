@@ -3674,9 +3674,10 @@
 (define xcall-tops (map ir->datum (ir:module-binds xcall-m)))
 
 (check-equal! "xlib: the kinds of its iface"
-              '(("add2" fun 2) ("adder" fun 1) ("cafV" caf) ("ioN" fun 2)
+              '(("add2" fun 2) ("addL" fun 2) ("adder" fun 1) ("cafF" caf) ("cafV" caf)
+                ("constL" fun 2) ("ioN" fun 2)
                 ("one" static_con (e "ghc-internal" "GHC.Internal.Types" "I#"))
-                ("pairSum" fun 3) ("st" fun 2) ("unitArg" fun 1))
+                ("pairSum" fun 3) ("st" fun 2) ("twiceL" fun 2) ("unitArg" fun 1))
               (map (lambda (b)
                      (cons (iface:binder-occ b)
                            (let ([k (ir->datum (iface:binder-kind b))])
@@ -3732,7 +3733,138 @@
                 (list 'top (top m "papTop" #f)
                       (thunk (let-in (lt "p" 0) (pap-ir (lib "add2" #t) (lit 5))
                                      (use (lt "p" 0)))))
-                (list-ref xcall-tops 13)))
+                (list-ref xcall-tops 13))
+  ;; An imported fun under-applied is a pap value (S06.T01d): no thunk,
+  ;; h evaluated, so no eval before the apply.
+  (let ([ihash '(e "ghc-internal" "GHC.Internal.Types" "I#")]
+        [h1 (lt "h" 1)]
+        [n0 (ix "n" 0)])
+    (define (unbox-int w r x)
+      (eval-in w x (eval-in r (use w) (use r))))
+    (check! 14 "letPapI"
+            (fun (list x0) (let-in h1 (pap-ir (lib "add2" #t) (u x0))
+                                   (apply-ir h1 (lit 3)))))
+    ;; The con arg is bound outside the pap.
+    (check! 15 "letPapCon"
+            (fun (list n0 (ix "acc" 1))
+                 (let-in (lt "a" 5) (con-ir ihash (u n0))
+                         (let-in (lt "h" 2) (pap-ir (lib "addL" #t) (u (lt "a" 5)))
+                                 (unbox-int (lt "w" 3) (ix "r" 4)
+                                        (let-in (lt "a" 6) (con-ir ihash (u (ix "acc" 1)))
+                                                (call (lib "twiceL" #t) (u (lt "h" 2))
+                                                      (u (lt "a" 6)))))))))
+    ;; A lazy arg.
+    (check! 16 "argPap"
+            (fun (list x0)
+                 (unbox-int (lt "w" 1) (ix "r" 2)
+                        (let-in (lt "a" 3) (con-ir ihash (u x0))
+                                (let-in (lt "a" 4) (pap-ir (lib "addL" #t) (u (lt "a" 3)))
+                                        (let-in (lt "a" 5) (con-ir ihash (u x0))
+                                                (call (lib "twiceL" #t) (u (lt "a" 4))
+                                                      (u (lt "a" 5)))))))))
+    ;; Saturated: a thunk.
+    (check! 17 "satLet"
+            (fun (list x0)
+                 (let-in (lx "h" 1) (thunk (let-in (lt "a" 4) (con-ir ihash (u x0))
+                                           (let-in (lt "a" 5) (con-ir ihash (u x0))
+                                                   (call (lib "addL" #t) (u (lt "a" 4))
+                                                         (u (lt "a" 5))))))
+                         (unbox-int (lt "w" 2) (ix "r" 3) (use (lx "h" 1))))))
+    ;; A tuple slot: a thunk.
+    (check! 18 "pairLet"
+            (fun (list (ix "a" 0) (ix "b" 1))
+                 (let-in (lx "h" 2)
+                         (thunk (let-in (lt "p" 3)
+                                        (pap-ir (lib "pairSum" #t)
+                                                (u (ix "a" 0)) (u (ix "b" 1)))
+                                        (use (lt "p" 3))))
+                         (eval-in (lt "h" 4) (use (lx "h" 2))
+                                  (apply-ir (lt "h" 4) (lit 2))))))
+    ;; A caf head: a thunk.
+    (check! 19 "cafLet"
+            (fun (list x0)
+                 (let-in (lx "h" 1)
+                         (thunk (eval-in (lt "h" 4) (use (lib "cafF" #f))
+                                         (let-in (lt "a" 5) (con-ir ihash (u x0))
+                                                 (apply-ir (lt "h" 4) (u (lt "a" 5))))))
+                         (unbox-int (lt "w" 2) (ix "r" 3) (use (lx "h" 1))))))
+    ;; In a rec group: h a pap value of the group, t a thunk.
+    (check! 20 "recPap"
+            (fun (list x0)
+                 (let-in (lt "k" 1) (con-ir ihash (u x0))
+                         (list 'letrec
+                               (list (list 'bind (lt "h" 2)
+                                           (pap-ir (lib "addL" #t) (u (lt "k" 1))))
+                                     (list 'bind (lx "t" 3)
+                                           (thunk (apply-ir (lt "h" 2) (u (lt "k" 1))))))
+                               (unbox-int (lt "w" 4) (ix "r" 5) (use (lx "t" 3)))))))
+    ;; An ok-for-spec unlifted arg: its eval goes before the pap.
+    (check! 21 "pSpec"
+            (fun (list x0)
+                 (eval-in (ix "a" 2) (prim-ir "+#" (list (u x0) (lit 1)) 'no_effect)
+                          (let-in h1 (pap-ir (lib "add2" #t) (u (ix "a" 2)))
+                                  (apply-ir h1 (lit 3))))))
+    ;; quotInt# can fail: a thunk, never forced.
+    (check! 22 "pNoSpec"
+            (fun (list x0)
+                 (let-in (lx "h" 1)
+                         (thunk (eval-in (ix "a" 2)
+                                         (prim-ir "quotInt#" (list (u x0) (lit 0))
+                                                  'can_fail)
+                                         (let-in (lt "p" 3)
+                                                 (pap-ir (lib "add2" #t) (u (ix "a" 2)))
+                                                 (use (lt "p" 3)))))
+                         (list 'atom (lit 5)))))
+    ;; The same unlifted arg in a rec group: a thunk (lazy floats).
+    (check! 23 "pRecUnl"
+            (fun (list x0)
+                 (list 'letrec
+                       (list (list 'bind (lx "h" 1)
+                                   (thunk (eval-in (ix "a" 2)
+                                                   (prim-ir "+#" (list (u x0) (lit 1))
+                                                            'no_effect)
+                                                   (let-in (lt "p" 3)
+                                                           (pap-ir (lib "add2" #t)
+                                                                   (u (ix "a" 2)))
+                                                           (use (lt "p" 3)))))))
+                       (eval-in (lt "h" 4) (use (lx "h" 1))
+                                (apply-ir (lt "h" 4) (lit 3))))))
+    ;; A local alias of add2: a pap of add2.
+    (check! 24 "pAlias"
+            (fun (list x0) (let-in (lt "h" 2) (pap-ir (lib "add2" #t) (u x0))
+                                   (apply-ir (lt "h" 2) (lit 3)))))
+    ;; A pap whose arg is a thunk of its own group.
+    (check! 25 "pRecArg"
+            (fun (list x0)
+                 (let-in (lt "k" 1) (con-ir ihash (u x0))
+                         (list 'letrec
+                               (list (list 'bind (lt "h" 2)
+                                           (pap-ir (lib "addL" #t) (u (lx "t" 3))))
+                                     (list 'bind (lx "t" 3)
+                                           (thunk (call (lib "addL" #t) (u (lt "k" 1))
+                                                        (u (lt "k" 1))))))
+                               (unbox-int (lt "w" 4) (ix "r" 5)
+                                          (apply-ir (lt "h" 2) (u (lt "k" 1))))))))
+    ;; A pap in a strict field: no force.
+    (let ([w (lt "w" 1)]
+          [f (lt "f" 2)])
+      (check! 26 "sfPap"
+              (fun (list x0)
+                   (eval-in w (let-in (lt "a" 3) (pap-ir (lib "add2" #t) (u x0))
+                                      (let-in (lt "r" 4)
+                                              (con-ir (top-e m "SF") (u (lt "a" 3)))
+                                              (use (lt "r" 4))))
+                            (list 'case (u w)
+                                  (list (list 'alt (list 'acon (top-e m "SF")) (list f)
+                                              (apply-ir f (lit 3)))))))))
+    ;; A polymorphic fun: the slot comes from the type arg.
+    (check! 27 "polyPap"
+            (fun (list x0)
+                 (let-in (lt "a" 4) (con-ir ihash (u x0))
+                         (let-in h1 (pap-ir (lib "constL" #t) (u (lt "a" 4)))
+                                 (unbox-int (lt "w" 2) (ix "r" 3)
+                                            (let-in (lt "a" 5) (con-ir ihash (lit 0))
+                                                    (apply-ir h1 (u (lt "a" 5)))))))))))
 
 ;; useIO: two atoms, a call, though ioN's TYPE has one arrow then IO.
 (check! "XCall: useIO is a call of ioN on n and void"
@@ -3749,8 +3881,37 @@
                                     (use (list 'var (list 'e "main" "XLib" "add2")
                                                'lifted #f))
                                     (apply-ir (lt "h" 1) (u (ix "x" 0)) (lit 10)))))
-                (car tops)))
+                (car tops))
+  ;; And letPapI's h is a thunk again.
+  (check-equal! "XCall with caf stubs: letPapI's h is a thunk"
+                (list 'top (top "XCall" "letPapI" #t)
+                      (fun (list (ix "x" 0))
+                           (let-in (lx "h" 1)
+                                   (thunk (eval-in (lt "h" 2)
+                                                   (use (list 'var
+                                                              (list 'e "main" "XLib" "add2")
+                                                              'lifted #f))
+                                                   (apply-ir (lt "h" 2) (u (ix "x" 0)))))
+                                   (eval-in (lt "h" 3) (use (lx "h" 1))
+                                            (apply-ir (lt "h" 3) (lit 3))))))
+                (list-ref tops 14)))
 
 ;; The Core-only iface of xcall is the IR one (D216: no imported
 ;; relaxation, so papTop stays a caf).
 (ifaces-agree! "xcall" xcall-v xcall-m)
+;; Top kinds are not changed by the pap values (S06.T01d): papTop is
+;; still a caf, the new tops funs.
+(check-equal! "xcall: the kinds of its iface"
+              '(("argPap" fun 1) ("cafLet" fun 1) ("getS" fun 1) ("letPapCon" fun 2)
+                ("letPapI" fun 1) ("mkS" fun 1) ("pAlias" fun 1) ("pNoSpec" fun 1)
+                ("pRecArg" fun 1) ("pRecUnl" fun 1) ("pSpec" fun 1) ("pairLet" fun 2)
+                ("papAdd" fun 1) ("papPair" fun 2) ("papTop" caf) ("polyPap" fun 1)
+                ("recPap" fun 1) ("satLet" fun 1) ("sfPap" fun 1)
+                ("useAdd" fun 1) ("useAdder" fun 2) ("useCaf" fun 1) ("useIO" fun 1)
+                ("useNospec" fun 1) ("useOne" fun 1) ("usePair" fun 2) ("useSt" fun 1)
+                ("useUnit" fun 1))
+              (map (lambda (b)
+                     (cons (iface:binder-occ b)
+                           (let ([k (ir->datum (iface:binder-kind b))])
+                             (if (pair? k) k (list k)))))
+                   (iface:iface-binders (ir->iface xcall-m 0 0))))

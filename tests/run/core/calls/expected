@@ -2,6 +2,7 @@ pap = <function>
 papUse = 16
 over = 6
 letPap = 6
+letPapTwice = (6,7)
 swapped = (2,3)
 qr = (3,2)
 qrNeg = (-3,-2)

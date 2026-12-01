@@ -70,6 +70,13 @@
     neither is a name with no binder.
   - param-reps-of is never asked for an imported name.
   - A static_pap is left as an apply of an evaluated var.
+  - value? (in (vhc backend lower)) takes an imported fun N applied
+    to m < N atoms as a pap value, not a thunk. That covers a let
+    rhs, a lazy arg, a strict field and a rec value def. Every slot
+    must be a known scalar rep (so Core args are atoms), and the args
+    must fit. A pap does no work: f runs only when it is saturated
+    (GHC's isWorkFreeApp). Tops don't change: p = M.f x stays a caf
+    (D216). top-kind reads no imported kinds.
 
   The IR lint and codegen read the same kinds. top-kind does not
   (D216): an imported pap head or lifted var in a strict field still
