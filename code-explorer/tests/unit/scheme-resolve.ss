@@ -1,13 +1,16 @@
 ;;; Tests for (code-explorer scheme-resolve): a file's top-level
 ;;; definitions, what every name site in it is (spec §5.3), and what its
-;;; header says about its library and its exports (§5.2, §5.4). Data only: a
-;;; site compares as (name line role) and a definition as (anchor kind),
-;;; never as HTML and never as a token record. Every fixture is a string in
-;;; this file (T01's precedent: a fixture under tests/fixtures/ would move
-;;; the goldens), plus three real files of the repo.
+;;; header says about its library, its exports and its imports (§5.2, §5.4).
+;;; Data only: a site compares as (name line role) and a definition as
+;;; (anchor kind), never as HTML and never as a token record.
+;;;
+;;; A fixture is a string in this file (T01's precedent: a file under
+;;; tests/fixtures/ would move the goldens). The rest are real files of the
+;;; repo, resolved against the index over every tracked path (§10), and the
+;;; corpus invariants are counted over all of them.
 (import (chezscheme) (code-explorer scheme-resolve) (code-explorer scheme-read)
-        (code-explorer scheme-import) (code-explorer text)
-        (code-explorer tests harness)
+        (code-explorer scheme-import) (code-explorer scheme-index)
+        (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:))
 
 ;; No interface: the fixture files' imports name libraries the test has
@@ -28,8 +31,8 @@
     [(cs:binder b) (list 'binder (cs:token-line (cs:binding-token b)))]
     [(cs:top def) (list 'top (cs:definition-anchor def))]
     [(cs:local b) (list 'local (cs:token-line (cs:binding-token b)))]
-    [(cs:imported library path def)
-     (list 'imported (cs:library_name-parts library) path (cs:definition-anchor def))]
+    [(cs:imported library path anchor)
+     (list 'imported (cs:library_name-parts library) path anchor)]
     [(cs:external library) (list 'external (cs:library_name-parts library))]
     [(cs:library_ref library path) (list 'library (cs:library_name-parts library) path)]
     [(cs:unresolved) 'unresolved]))
@@ -668,20 +671,27 @@
 ;; library_ref, and the names a set spells are no site: an `only` name, a
 ;; `rename`'s old and new name, a prefix and a `for` level are not names
 ;; the file itself uses.
-(check-equal! "scheme-resolve: the set words are keywords"
+;; The set words are keywords, `for`'s levels and a prefix are no name at
+;; all, and the names an `only`, `except` or `rename` set spells are the
+;; library's (§5.4).
+(check-equal! "scheme-resolve: the set words, and the names they spell"
               (list (list "import" 1 'keyword)
                     (list "only" 1 'keyword)
                     (list "rnrs" 1 (list 'library '("rnrs") #f))
+                    (list "car" 1 (list 'external '("rnrs")))
                     (list "import" 2 'keyword)
                     (list "except" 2 'keyword)
                     (list "rnrs" 2 (list 'library '("rnrs" "lists") #f))
                     (list "lists" 2 (list 'library '("rnrs" "lists") #f))
+                    (list "assq" 2 (list 'external '("rnrs" "lists")))
                     (list "import" 3 'keyword)
                     (list "prefix" 3 'keyword)
                     (list "rnrs" 3 (list 'library '("rnrs") #f))
                     (list "import" 4 'keyword)
                     (list "rename" 4 'keyword)
                     (list "rnrs" 4 (list 'library '("rnrs") #f))
+                    (list "car" 4 (list 'external '("rnrs")))
+                    (list "c" 4 (list 'external '("rnrs")))
                     (list "import" 5 'keyword)
                     (list "for" 5 'keyword)
                     (list "rnrs" 5 (list 'library '("rnrs") #f)))
@@ -762,7 +772,10 @@
 ;; A name a set took away is nobody's, even from a library the file takes
 ;; whole (§4.7): `except` and a `rename`'s old name are excluded.
 (check-equal! "scheme-resolve: a name a set took away is unresolved"
-              (list (list "car" 2 'unresolved)
+              (list (list "car" 1 (list 'external '("rnrs")))
+                    (list "car" 2 'unresolved)
+                    (list "car" 3 (list 'external '("rnrs")))
+                    (list "cdr" 3 (list 'external '("rnrs")))
                     (list "car" 4 'unresolved)
                     (list "cdr" 4 (list 'external '("rnrs"))))
               (let ([sites (sites-in no-env "x/prog.ss"
@@ -771,6 +784,112 @@
                                                     "(import (rename (rnrs) (car cdr)))\n"
                                                     "(car cdr)\n"))])
                 (filter (lambda (site) (member (car site) '("car" "cdr"))) sites)))
+
+;;; The names a set spells
+
+;; A name in an `only`, `except` or `rename` set is a use of the imported
+;; library's definition of it, so it takes the role the name gets where the
+;; file uses it, and one the library does not export is unresolved (§5.4).
+(check-equal! "scheme-resolve: an only set's names are the library's"
+              (list (list "pair" 1 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair"))
+                    (list "missing" 1 'unresolved))
+              (let ([sites (sites-in (import-env-of
+                                      (list (interface-at "vhc/std.sls" '("vhc" "std")
+                                                          '("pair"))))
+                                     "x/prog.ss"
+                                     "(import (only (vhc std) pair missing))\n")])
+                (filter (lambda (site) (member (car site) '("pair" "missing"))) sites)))
+
+(check-equal! "scheme-resolve: an except set's names are the library's"
+              (list (list "car" 1 (list 'external (list "rnrs"))))
+              (let ([sites (sites-of "(import (except (rnrs) car))\n")])
+                (filter (lambda (site) (string=? (car site) "car")) sites)))
+
+;; A rename pair spells the library's old name twice: once as the name the set
+;; drops and once as the name the file goes on to use.
+(check-equal! "scheme-resolve: a rename pair's two names are the library's"
+              (list (list "pair" 1 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair"))
+                    (list "cons" 1 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair")))
+              (let ([sites (sites-in (import-env-of
+                                      (list (interface-at "vhc/std.sls" '("vhc" "std")
+                                                          '("pair"))))
+                                     "x/prog.ss"
+                                     "(import (rename (vhc std) (pair cons)))\n")])
+                (filter (lambda (site) (member (car site) '("pair" "cons"))) sites)))
+
+;;; The imported role
+
+;; The sites of the one name in a text of a file at path, resolved against env.
+(define (named-sites-in env path text name)
+  (filter (lambda (site) (string=? (car site) name)) (sites-in env path text)))
+
+;; A name the file binds neither locally nor at the top level is a use of the
+;; library its imports take it from (spec §5.4, §5.5): the library the import
+;; names, the file the anchor is in and the anchor itself. A hand-made env is
+;; enough here; the real tree is below.
+(check-equal! "scheme-resolve: a use of an imported name is the library's definition"
+              (list (list "pair" 2 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair")))
+              (named-sites-in (import-env-of (list (interface-at "vhc/std.sls"
+                                                                 '("vhc" "std")
+                                                                 '("pair"))))
+                              "x/prog.ss"
+                              "(import (vhc std))\n(pair)\n"
+                              "pair"))
+
+;; The names an `(import ...)` brings in count from where the form is (§5.2):
+;; the same name is unresolved above the form and the library's below it.
+(check-equal! "scheme-resolve: an import counts from where it is"
+              (list (list "pair" 1 'unresolved)
+                    (list "pair" 3 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair")))
+              (named-sites-in (import-env-of (list (interface-at "vhc/std.sls"
+                                                                 '("vhc" "std")
+                                                                 '("pair"))))
+                              "x/prog.ss"
+                              (string-append "(pair)\n(import (vhc std))\n(pair)\n")
+                              "pair"))
+
+;; A program may import twice, and the second form's names are in scope after
+;; it: the first import's names stay, and the second's are added (§5.2).
+(check-equal! "scheme-resolve: a second import applies after the first"
+              (list (list "pair" 3 (list 'imported (list "vhc" "std") "vhc/std.sls"
+                                         "def:pair"))
+                    (list "keyword?" 4 (list 'imported (list "checker" "keywords")
+                                             "checker/keywords.sls"
+                                             "def:keyword?")))
+              (let ([env (import-env-of
+                          (list (interface-at "vhc/std.sls" '("vhc" "std") '("pair"))
+                                (interface-at "checker/keywords.sls"
+                                              '("checker" "keywords")
+                                              '("keyword?"))))])
+                (append (named-sites-in env "x/prog.ss"
+                                        (string-append "(import (vhc std))\n"
+                                                       "(import (checker keywords))\n"
+                                                       "(pair)\n(keyword?)\n")
+                                        "pair")
+                        (named-sites-in env "x/prog.ss"
+                                        (string-append "(import (vhc std))\n"
+                                                       "(import (checker keywords))\n"
+                                                       "(pair)\n(keyword?)\n")
+                                        "keyword?"))))
+
+;; `bound?` counts the file's own bindings and no import (§5.3): `(vhc match)`
+;; exports the syntax `match`, so counting imports would make every `match` a
+;; call and its pattern atoms uses.
+(check-equal! "scheme-resolve: an imported syntax's name is still a keyword"
+              (list (list "match" 2 'keyword) (list "x" 2 'unresolved))
+              (let ([env (import-env-of (list (interface-at "vhc/match.sls"
+                                                             '("vhc" "match")
+                                                             '("match"))))])
+                (filter (lambda (site) (and (= (car (cdr site)) 2)
+                                            (member (car site) '("match" "x"))))
+                        (sites-in env "x/prog.ss"
+                                  (string-append "(import (vhc match))\n"
+                                                 "(match x [(a) a])\n")))))
 
 ;;; The invariants, over every tracked Scheme file
 
@@ -806,7 +925,7 @@
 
 ;; Does a file of the repo hold both invariants?
 (define (invariants-hold? path)
-  (let ([r (resolve-path path)])
+  (let ([r (resolve-real path)])
     (if r
         (and (ordered? (cs:resolved-occurrences r))
              (definitions-named? (cs:resolved-definitions r)
@@ -833,30 +952,79 @@
                  (read-file->string "build/explorer-resolve-files.txt")))
         '())))
 
-;; Does every tracked Scheme file hold the invariants? A file the reader gives
-;; up on has no resolution, and is counted apart. The library refuses two
-;; sites at one position, so a name emitted twice fails this run instead of
-;; hiding behind a dedup.
-(define (corpus-holds?)
+;; The index over every tracked path, which is what the generator builds
+;; (spec §10), and the env of its finished interfaces: the checks below are
+;; then the generator's answer, not a hand-made one. One build for the file.
+(define real-index (build-index "." (tracked-paths)))
+(define real-env (index-env real-index))
+
+;; The resolution of a file of the repo, against the real env.
+(define (resolve-real path)
+  (resolve-file real-env path (read-scheme (read-file->string path))))
+
+;; Is a role an imported definition, an outside name, or neither?
+(define (imported-role? role)
+  (match role
+    [(cs:imported _ _ _) #t]
+    [else #f]))
+
+(define (external-role? role)
+  (match role
+    [(cs:external _) #t]
+    [else #f]))
+
+(define (unresolved-role? role)
+  (match role
+    [(cs:unresolved) #t]
+    [else #f]))
+
+;; Is a definition one the export list minted for a name the file does not
+;; define? T06 turns the record, condition and syntax names into real
+;; definitions, and this count collapses then.
+(define (def-export? def)
+  (match (cs:definition-kind def)
+    [(cs:def_export) #t]
+    [else #f]))
+
+;; What every tracked Scheme file resolves to, with the real env, in one pass
+;; (spec §5.3, §12): the counts, whether both invariants hold, and the
+;; def_exports. A file the reader gives up on has no resolution, and is
+;; counted apart. The library refuses two sites at one position, so a name
+;; emitted twice fails this run instead of hiding behind a dedup.
+(define corpus
   (let ([paths (filter scheme-path? (tracked-paths))])
-    (let loop ([rest paths] [resolved 0] [sites 0] [broken 0] [ok? #t])
+    (let loop ([rest paths] [resolved 0] [sites 0] [broken 0] [imported 0]
+               [external 0] [unresolved 0] [exports 0] [export-files 0] [ok? #t])
       (cond
         [(null? rest)
          (printf (string-append
                   "scheme-resolve: ~a tracked Scheme files, ~a resolved,"
-                  " ~a broken, ~a sites\n")
-                 (length paths) resolved broken sites)
-         (and ok? (> resolved 400) (> sites 100000))]
+                  " ~a broken, ~a sites, ~a imported, ~a external,"
+                  " ~a unresolved\n")
+                 (length paths) resolved broken sites imported external unresolved)
+         (list ok? resolved sites imported external exports export-files)]
         [else
-         (let ([r (resolve-path (car rest))])
+         (let ([r (resolve-real (car rest))])
            (cond
-             [(not r) (loop (cdr rest) resolved sites (+ broken 1) ok?)]
+             [(not r) (loop (cdr rest) resolved sites (+ broken 1) imported
+                            external unresolved exports export-files ok?)]
              [else
-              (loop (cdr rest)
-                    (+ resolved 1)
-                    (+ sites (length (cs:resolved-occurrences r)))
-                    broken
-                    (and ok? (invariants-hold? (car rest))))]))]))))
+              (let* ([sites* (cs:resolved-occurrences r)]
+                     [roles (map cs:occurrence-role sites*)]
+                     [defs (filter def-export? (cs:resolved-definitions r))]
+                     [imported-roles (filter imported-role? roles)]
+                     [external-roles (filter external-role? roles)]
+                     [unresolved-roles (filter unresolved-role? roles)])
+                (loop (cdr rest)
+                      (+ resolved 1)
+                      (+ sites (length sites*))
+                      broken
+                      (+ imported (length imported-roles))
+                      (+ external (length external-roles))
+                      (+ unresolved (length unresolved-roles))
+                      (+ exports (length defs))
+                      (if (null? defs) export-files (+ export-files 1))
+                      (and ok? (invariants-hold? (car rest)))))]))]))))
 
 ;; A file that resolved to nothing would hold both invariants for free, so
 ;; the counts are pinned too.
@@ -866,8 +1034,20 @@
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
 
-(check! "scheme-resolve: every tracked Scheme file holds the invariants"
-        (corpus-holds?))
+;; Both invariants hold over every file with the real env, and the names the
+;; imports decide are there: a use that is neither local nor top is the
+;; library's definition or an outside name, not an unresolved one (§5.4).
+(check-equal! "scheme-resolve: the corpus holds, with its imports resolved"
+              (list #t #t #t)
+              (list (list-ref corpus 0)
+                    (> (list-ref corpus 3) 10000)
+                    (> (list-ref corpus 4) 40000)))
+
+;; The def_exports the export lists mint, over the corpus: the record,
+;; condition and syntax names T06 takes over (spec §5.4).
+(check-equal! "scheme-resolve: the corpus's def_exports"
+              (list 705 33)
+              (list (list-ref corpus 5) (list-ref corpus 6)))
 
 (check! "scheme-resolve: forms.sls and base.ss hold the invariants"
         (and (invariants-hold? "tests/checker/pass/forms.sls")
@@ -898,3 +1078,180 @@
 (check-equal! "scheme-resolve: forms.sls's (hit!) call is a top-level use"
               (list 'top "def:hit!")
               (role-at "tests/checker/pass/forms.sls" "hit!" 104))
+
+;;; Imports over the real tree
+
+;; The role of the first site of name on line in a file of the repo, against
+;; the real env: what the generator's page pass would write.
+(define (real-role path name line)
+  (let ([r (resolve-real path)])
+    (if r
+        (let loop ([rest (cs:resolved-occurrences r)])
+          (cond
+            [(null? rest) 'none]
+            [else
+             (let ([tok (cs:occurrence-token (car rest))])
+               (if (and (string=? (cs:token-text tok) name)
+                        (= (cs:token-line tok) line))
+                   (role-view (cs:occurrence-role (car rest)))
+                   (loop (cdr rest))))]))
+        'no-file)))
+
+;; `tests/unit/data/ast/imports.sls` is the acceptance list in 14 lines: every
+;; set and every origin, each with one use (spec §5.4). A prefixed library a
+;; `rename` set also touches is still that library's name.
+(check-equal! "scheme-resolve: a prefixed import's use is the library's definition"
+              (list 'imported (list "vhc" "std") "vhc/std.sls" "def:pair")
+              (real-role "tests/unit/data/ast/imports.sls" "s:pair" 12))
+
+;; A `rename` set's new name is the library's, and the library has no file: it
+;; is an outside name (§4.7).
+(check-equal! "scheme-resolve: a renamed name of a library with no file is outside"
+              (list 'external (list "chezscheme"))
+              (real-role "tests/unit/data/ast/imports.sls" "tail" 12))
+
+(check-equal! "scheme-resolve: an only set's use is an outside name"
+              (list 'external (list "rnrs"))
+              (real-role "tests/unit/data/ast/imports.sls" "car" 12))
+
+;; `(ychr ground-types shapes)` is the generated library of a YCHR module, and
+;; no file of the repo stands for it (§6.4).
+(check-equal! "scheme-resolve: a generated library's name is outside"
+              (list 'external (list "ychr" "ground-types" "shapes"))
+              (real-role "tests/unit/data/ast/imports.sls" "sh:dot" 12))
+
+(check-equal! "scheme-resolve: an only set's use picks its library's definition"
+              (list 'imported (list "checker" "keywords") "checker/keywords.sls"
+                    "def:runtime-keywords")
+              (real-role "tests/unit/data/ast/imports.sls" "runtime-keywords" 14))
+
+(check-equal! "scheme-resolve: an except set leaves the base library's names"
+              (list 'external (list "rnrs"))
+              (real-role "tests/unit/data/ast/imports.sls" "display" 14))
+
+;; The set names of the same file are uses too (§5.4): `(only (rnrs) define
+;; car display)` names three of a library with no file.
+(check-equal! "scheme-resolve: imports.sls's only set names are (rnrs)'s"
+              (list (list 'external (list "rnrs"))
+                    (list 'external (list "rnrs"))
+                    (list 'external (list "rnrs")))
+              (list (real-role "tests/unit/data/ast/imports.sls" "define" 4)
+                    (real-role "tests/unit/data/ast/imports.sls" "car" 4)
+                    (real-role "tests/unit/data/ast/imports.sls" "display" 4)))
+
+;; An `except` set's name is the library's as well, and a rename pair nested
+;; in an `only` names the library the `only` wraps: both of its names are
+;; `(chezscheme)`'s.
+(check-equal! "scheme-resolve: imports.sls's set names are the library's"
+              (list (list 'external (list "rnrs" "lists"))
+                    (list 'external (list "chezscheme"))
+                    (list 'external (list "chezscheme")))
+              (list (real-role "tests/unit/data/ast/imports.sls" "assq" 5)
+                    (real-role "tests/unit/data/ast/imports.sls" "cdr" 7)
+                    (real-role "tests/unit/data/ast/imports.sls" "tail" 7)))
+
+;; A library with a file: the set's name reaches the definition, as the file's
+;; own use of it does (the last line).
+(check-equal! "scheme-resolve: imports.sls's only set name is a definition"
+              (list 'imported (list "checker" "keywords") "checker/keywords.sls"
+                    "def:runtime-keywords")
+              (real-role "tests/unit/data/ast/imports.sls" "runtime-keywords" 9))
+
+;; A repo library the file imports whole: `fst` is `(vhc std)`'s, found through
+;; the nearest `vhc/std.sls` of the importing file's directories (D17).
+(check-equal! "scheme-resolve: lower.sls's fst is (vhc std)'s"
+              (list 'imported (list "vhc" "std") "vhc/std.sls" "def:fst")
+              (real-role "vhc/backend/lower.sls" "fst" 1592))
+
+;; A program's second `(import ...)` forms: explore.ss imports `(chezscheme)`
+;; at line 15 and `(code-explorer main)` at 19, so `main` at 21 is the
+;; library's (§5.2).
+(check-equal! "scheme-resolve: explore.ss's main is (code-explorer main)'s"
+              (list 'imported (list "code-explorer" "main") "code-explorer/main.sls"
+                    "def:main")
+              (real-role "code-explorer/bin/explore.ss" "main" 21))
+
+;; A use of a re-export reaches the file the anchor is in, not the library the
+;; import names: `(vhc runtime exception)` exports `haskell-exception?` without
+;; defining it, so one step stops there and the anchor exists (§5.4).
+(check-equal! "scheme-resolve: a re-export's use stops where its anchor is"
+              (list 'imported (list "vhc" "runtime" "exception")
+                    "vhc/runtime/exception.sls" "exp:haskell-exception?")
+              (real-role "tests/checker/pass/runtime-exception.sls" "haskell-exception?"
+                         13))
+
+;;; The index, over the real tree
+
+;; The interface the index keeps of a real file: its header's library name and
+;; its two exports, each with the anchor its definition has (§5.2, §5.4).
+(check-equal! "scheme-resolve: the index's interface of lower.sls"
+              (list (list "vhc" "backend" "lower")
+                    (list "lower-vcore" "def:lower-vcore" "vhc/backend/lower.sls")
+                    (list "try-lower-vcore" "def:try-lower-vcore" "vhc/backend/lower.sls"))
+              (let ([iface (index-interface real-index "vhc/backend/lower.sls")])
+                (cons (cs:library_name-parts (cs:interface-library iface))
+                      (map (lambda (e)
+                             (list (cs:export-name e) (cs:export-anchor e)
+                                   (cs:export-path e)))
+                           (cs:interface-exports iface)))))
+
+;; The exports of the interface of path, in header order.
+(define (real-exports path)
+  (cs:interface-exports (index-interface real-index path)))
+
+;; Is the anchor one the export list minted (its own file's) rather than a
+;; definition's?
+(define (export-anchor? anchor)
+  (and (>= (string-length anchor) 4) (string=? (substring anchor 0 4) "exp:")))
+
+;; vhc/runtime.sls is the one-step rule at scale: 475 exports and not one of
+;; them defined in the file, so all 475 point elsewhere (T04a's chase, §5.4).
+(check-equal! "scheme-resolve: runtime.sls's 475 exports are all followed"
+              (list 475 0)
+              (let ([exports (real-exports "vhc/runtime.sls")])
+                (list (length exports)
+                      (length (filter (lambda (e)
+                                        (and (string=? (cs:export-path e)
+                                                       "vhc/runtime.sls")
+                                             (export-anchor? (cs:export-anchor e))))
+                                      exports)))))
+
+;; One of them, by name: the library that exports it without defining it.
+(check-equal! "scheme-resolve: runtime.sls's haskell-exception? goes one step"
+              (list "vhc/runtime/exception.sls" "exp:haskell-exception?")
+              (let loop ([rest (real-exports "vhc/runtime.sls")])
+                (cond
+                  [(null? rest) 'none]
+                  [(string=? (cs:export-name (car rest)) "haskell-exception?")
+                   (list (cs:export-path (car rest)) (cs:export-anchor (car rest)))]
+                  [else (loop (cdr rest))])))
+
+;; The exports of the interface of path that point at another file: how many
+;; there are, how many reached a definition's anchor, and how many an export
+;; list's own (spec §5.4).
+(define (chase-split path)
+  (let* ([iface (index-interface real-index path)]
+         [away (if iface
+                   (filter (lambda (e) (not (string=? (cs:export-path e) path)))
+                           (cs:interface-exports iface))
+                   '())]
+         [exps (filter (lambda (e) (export-anchor? (cs:export-anchor e))) away)])
+    (list (length away) (- (length away) (length exps)) (length exps))))
+
+;; The whole chase over the corpus, pinned: the exports that left their own
+;; file, split by the anchor they reached, and the number of files that have
+;; one. T06 moves the record, condition and syntax names, and this number
+;; changes with it.
+(check-equal! "scheme-resolve: the chase takes 475 exports off their own file"
+              (list 475 390 85 1)
+              (let loop ([rest (filter scheme-path? (tracked-paths))]
+                         [moved 0] [defs 0] [exps 0] [files 0])
+                (cond
+                  [(null? rest) (list moved defs exps files)]
+                  [else
+                   (let ([split (chase-split (car rest))])
+                     (loop (cdr rest)
+                           (+ moved (list-ref split 0))
+                           (+ defs (list-ref split 1))
+                           (+ exps (list-ref split 2))
+                           (if (= (list-ref split 0) 0) files (+ files 1))))])))

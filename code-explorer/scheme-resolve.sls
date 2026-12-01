@@ -1,8 +1,10 @@
-;;; The Scheme resolver, T03's and T04a's part: a file's top-level
+;;; The Scheme resolver, T03's, T04a's and T04b's part: a file's top-level
 ;;; definitions and, for every name site in it, what that site is (spec
-;;; §5.3); and what its header says about its library and its exports (§5.4).
-;;; It works from the text alone (the resolver is shallow, §5) and never
-;;; runs the Scheme-checker (D3).
+;;; §5.3); and what its header says about its library, its exports and its
+;;; imports (§5.4). A name the file binds neither locally nor at the top
+;;; level is a use of the library its imports take it from, or of a library
+;;; with no file in the repo (§4.7). It works from the text alone (the
+;;; resolver is shallow, §5) and never runs the Scheme-checker (D3).
 ;;;
 ;;; Two passes. The first collects the top-level definitions in file order
 ;;; with their anchors (§4.4). The second walks the forms with the bindings
@@ -627,9 +629,9 @@
         [else (loop (cdr rest) (walk-spec! w (car rest)))])))
 
   ;; One import spec: a set word is a keyword with the spec it wraps after
-  ;; it, and anything else is a library name. The levels of a `for`, the
-  ;; names of an `only`, `except` or `rename` set and a prefix are no name
-  ;; this file uses, so they get no site.
+  ;; it, and anything else is a library name. The names an `only`, `except`
+  ;; or `rename` set spells are uses of the library's definitions (§5.4); a
+  ;; prefix is no name and a `for`'s levels name a phase.
   (define (walk-spec! w form)
     (match (group-items form)
       [(cons head rest)
@@ -638,11 +640,100 @@
           (if (and (identifier-token? tok) (set-word? (cs:token-text tok)))
               (let ([w (walk-keyword! w head)])
                 (match rest
-                  [(cons inner _) (walk-spec! w inner)]
+                  [(cons inner more)
+                   (walk-set-names! (walk-spec! w inner) (cs:token-text tok) inner more)]
                   [() w]))
               (walk-library-name! w form))]
          [else (walk-library-name! w form)])]
       [() w]))
+
+  ;; The names a set spells, each a use of the library's definition of it, or
+  ;; unresolved when the library has a file and exports no such name (§5.4,
+  ;; §4.7).
+  (define (walk-set-names! w word form more)
+    (let ([library (base-library form)])
+      (if library
+          (cond
+            [(string=? word "rename") (walk-renamings! w library more)]
+            [(or (string=? word "only") (string=? word "except"))
+             (walk-set-list! w library more)]
+            [else w])
+          w)))
+
+  ;; The names of an `only` or an `except` set.
+  (define (walk-set-list! w library forms)
+    (let loop ([rest forms] [w w])
+      (cond
+        [(null? rest) w]
+        [else
+         (let ([tok (identifier-token-of (car rest))])
+           (loop (cdr rest)
+                 (if tok
+                     (add-occurrence! w (set-role w library (cs:token-text tok)) tok)
+                     w)))])))
+
+  ;; The pairs of a `rename` set: a pair names the library's old name twice,
+  ;; once as the name the set drops and once as the name the file goes on to
+  ;; use, so both take that name's role (§5.4).
+  (define (walk-renamings! w library forms)
+    (let loop ([rest forms] [w w])
+      (cond
+        [(null? rest) w]
+        [else
+         (let* ([tokens (rename-tokens (car rest))]
+                [from (car tokens)])
+           (cond
+             [(not from) (loop (cdr rest) w)]
+             [else
+              (let ([role (set-role w library (cs:token-text from))])
+                (loop (cdr rest)
+                      (fold-left (lambda (w tok)
+                                   (if tok (add-occurrence! w role tok) w))
+                                 w tokens)))]))])))
+
+  ;; The two name tokens of a `rename` pair, the old name first, each none
+  ;; when the pair holds no such name.
+  (define (rename-tokens form)
+    (let ([items (group-items form)])
+      (cond
+        [(null? items) (list none none)]
+        [(null? (cdr items)) (list (identifier-token-of (car items)) none)]
+        [else (list (identifier-token-of (car items))
+                    (identifier-token-of (car (cdr items))))])))
+
+  ;; The library a spec takes its names from: the set words wrap it, and a
+  ;; spec that names no library has none.
+  (define (base-library form)
+    (match (group-items form)
+      [(cons head rest)
+       (let ([word (atom-name head)])
+         (cond
+           [(and word (set-word? word))
+            (match rest
+              [(cons inner _) (base-library inner)]
+              [() none])]
+           [else (form->library-name form)]))]
+      [() none]))
+
+  ;; What a name a set spells is (§5.4, §4.7): the library's definition of
+  ;; it, the library itself when it has no file in the repo, and unresolved
+  ;; when it has one and exports no such name.
+  (define (set-role w library name)
+    (let ([iface (library-interface (walk-env w) (walk-path w) library)])
+      (if iface
+          (let loop ([rest (cs:interface-exports iface)])
+            (cond
+              [(null? rest) cs:unresolved]
+              [(string=? (cs:export-name (car rest)) name)
+               (cs:make-imported library (cs:export-path (car rest))
+                                 (cs:export-anchor (car rest)))]
+              [else (loop (cdr rest))]))
+          (cs:make-external library))))
+
+  ;; The text of a form that is the atom of a name, or none.
+  (define (atom-name form)
+    (let ([tok (identifier-token-of form)])
+      (if tok (some (cs:token-text tok)) none)))
 
   ;; Is str one of the words an import spec is a set of (§5.4)?
   (define (set-word? str)
@@ -989,15 +1080,15 @@
           (let ([def (lookup-top w name)])
             (if def (cs:make-top def) (import-role w name))))))
 
-  ;; A name the file itself does not bind: one an import brings in (§5.4),
-  ;; or one that comes from a library with no file in the repo (§4.7). The
-  ;; first is the imported role, which T04b's half of the task builds; a
-  ;; name an import brings in is unresolved until then.
+  ;; A name the file itself does not bind: the library's definition of one an
+  ;; import brings in (§5.4), a library with no file in the repo (§4.7), or
+  ;; unresolved when no import of the file claims it.
   (define (import-role w name)
     (let ([owner (import-owner (walk-imports w) name)])
       (if owner
           (match owner
-            [(cs:imported_from _ _ _ _) cs:unresolved]
+            [(cs:imported_from _ library path anchor)
+             (cs:make-imported library path anchor)]
             [(cs:imported_outside _ library) (cs:make-external library)])
           cs:unresolved)))
 

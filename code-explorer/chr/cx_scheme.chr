@@ -93,18 +93,18 @@
 % What one name site is (spec §4.3, §4.4, §5.3, §5.5): a form head that
 % is a keyword, and so not a use; the name at a definition; the name at a
 % local binder; a use of a top-level definition; a use of a local
-% binding; a use of a name a library exports, with the library and the
-% definition it goes to (§5.4); a name that comes from a library with no
-% file in the repo (§4.7); the identifier of a library name, with the
-% library's file when the index has one; and a name the resolver could
-% not place (§4.7).
+% binding; a use of a library's definition, with the library, the anchor
+% and the file it is in (§5.4), since the index keeps strings and not
+% tokens (D12); a name from a library with no file in the repo (§4.7); the
+% identifier of a library name, with the library's file when the index has
+% one; and a name nothing places (§4.7).
 :- chr_type role ---> keyword
                     ; definition_name(definition)
                     ; binder(binding)
                     ; top(definition)
                     ; local(binding)
                     ; imported(library :: library_name, path :: string,
-                               definition :: definition)
+                               anchor :: string)
                     ; external(library :: library_name)
                     ; library_ref(library :: library_name,
                                   path :: opt(string))
