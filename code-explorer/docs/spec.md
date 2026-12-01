@@ -1,7 +1,7 @@
 # VHC code explorer: specification
 
 Status: approved (2026-11-30).
-Last change: 2026-11-30 (D1 to D28).
+Last change: 2026-12-01 (D1 to D33; D29 to D32 land with T05 and T07).
 
 A tool for VHC developers. It turns the repo into a set of static web
 pages where names are links: from a use to its definition, and from a
@@ -90,9 +90,9 @@ file:
 | File | Page |
 |---|---|
 | `.sls`, `.ss` | Highlighting and links (§5) |
-| No extension, first line a `scheme --script` shebang (`bin/vhc-check`) | As `.ss` |
+| No extension, first line a `scheme --script` shebang (`bin/vhc-check`, `bin/vhc-core`, `bin/vhc-backend`, and the fixture `nested/script`) | As `.ss` |
 | `.chr` | Highlighting and links (§6) |
-| `.scm` | Scheme highlighting, no links |
+| `.scm` | Scheme highlighting, no links, no outline (D33); broken, a banner page like any Scheme file |
 | Other text | Plain text |
 | Not UTF-8, or a NUL byte (binaries) | A stub: name, size and why it isn't shown |
 
@@ -147,6 +147,14 @@ sense:
 - the name at a definition;
 - a schema constructor;
 - YCHR only: variable, directive, rule name, operator.
+
+A page writes a marked run as `<span class="tok CLASS">`; CLASS is
+`comment`, `string` or `literal`, for the three above that X1 has (D33).
+`literal` covers a number, a char literal and an other literal such as
+`#t`. Five marks are filed as other literals, `#'`, `` #` ``, `#,`,
+`#,@` and `#;`, and they stay plain, as the bare `'`, `` ` ``, `,` and
+`,@` do: none of them is a value. A class added later is one more word
+there.
 
 ### 4.4 Links
 
@@ -693,10 +701,12 @@ since CI machines differ.
 When a full run is over the target, that is a stop-and-ask: optimise,
 or add the cache (§10).
 
-Size today: about 1,400 tracked files. 232 `.sls`, 114 `.ss` and 34
-`.chr` files make about 77k lines to resolve. The plain-text pages
-add about 210k lines (14 MB, mostly `.tsv` and `.vcore`; three
-`.tsv` files are over 1 MiB each). Binaries get stubs.
+Size today: 1,493 tracked files. 251 `.sls`, 168 `.ss`, 37 `.chr` and
+33 `.scm` files hold about 127k lines; the 121k of the `.sls` and `.ss`
+files are the ones X1 highlights, and the `.chr` files join them in X2
+(D18). The plain-text pages add 201,633 lines (18.6 MB, mostly `.tsv`
+and `.vcore`; three `.tsv` files are over 1 MiB each). Binaries get
+stubs.
 
 ## 14. Milestones
 
@@ -823,3 +833,4 @@ proposes.
 | D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
 | D27 | `code-explorer/chr` is not in `CHR_GROUPS`. The explorer's own `tools/gen-types.sh` call passes the whole group list, the same `--program` and `--import`, plus `$(EXPLORER_CHR)`, so VHC's `make build` and `make ci` never see the explorer's schemas and a broken `cx_*.chr` cannot break them. The whole list is repeated because the script removes the libraries of the groups it is not given, and every program but `--program`'s. One consequence: `explorer-build` depends on `build`, so VHC's own call runs first and removes the explorer's `build/gen/ychr/ground-types/cx_page.*` as an orphan, and each `make explorer` and `make explorer-ci` regenerates that group. Nothing breaks, and that is the answer to "why does the explorer regenerate when nothing changed" (2026-11-30) |
 | D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file was affected when this was written: each of the 44 files with a NUL was not UTF-8 already. The one tracked case now is the fixture `code-explorer/tests/fixtures/tree/nul.txt`, which is valid UTF-8 and holds a NUL: the fixture tree moved the stub count from 45 to 47 (that file, and one that is not UTF-8). Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |
+| D33 | Scheme pages, X1's T02 (G8, G10 and G11 are coordinator calls). A Scheme file with a read error gets a plain-text page with a banner (spec §3, D22): its lines and their anchors, no token, and above the code one of these five sentences, verbatim, N being the line on which the unterminated token or the unmatched bracket starts (not the line where the reader noticed, and the column it also knows is not shown): `Not highlighted: line N opens a string that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a #\| comment that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a \|…\| symbol that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a bracket that never closes. The page is plain text (spec §3, D22).`, `Not highlighted: line N closes a bracket that was never opened. The page is plain text (spec §3, D22).` Nothing in the banner is a link: it is plain text about the page, saying nothing that an anchor or another page would have to resolve. A `.scm` page is marked up and nothing else (G10): no links, no outline, no library name, and a broken `.scm` gets the banner like any Scheme file. X1 writes no guess link (G11): a guess needs a generated name, which is X2's. `literal` covers a number, a char literal and an other literal such as `#t`; the five marks a reader files as other literals, `#'`, `` #` ``, `#,`, `#,@` and `#;`, stay plain, as the bare `'`, `` ` ``, `,` and `,@` do, none of them being a value. A token that crosses lines is drawn on every one of them from its one text. §3's shebang row covers the four files that have one. T06 appends G7's clause here when it lands |

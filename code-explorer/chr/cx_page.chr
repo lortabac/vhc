@@ -2,8 +2,16 @@
 % and one record per page for the self-check (spec §10, last
 % paragraph): after a run the generator proves that every link it
 % wrote points at a page and an anchor it wrote.
+% highlight and piece name no language: X1 draws Scheme with them and X2
+% reuses them, so a language joins the pages without a redesign (spec
+% §10). X2's YCHR pages still need more than they have (piece has no link
+% slot, highlight none of YCHR's classes), and file_kind does name
+% languages: scheme_code and scm_code are right here, so it grows a
+% constructor, or moves, when YCHR lands.
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
-                    type(stub_reason/0), type(link/0)]).
+                    type(stub_reason/0), type(link/0),
+                    type(highlight/0), type(piece/0), type(file_kind/0),
+                    type(content/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -16,9 +24,35 @@
 % can show.
 :- chr_type stub_reason ---> not_utf8 ; nul_byte.
 
-% What a file gives its page (spec §3): its lines, or the stub that
-% stands for it. Only a stub shows a byte size.
+% The classes a page marks (spec §4.3). hl_ so that no constructor is
+% named string: `string` is one of YCHR's built-in types, and a chr_type
+% here may not shadow it. hl_literal is a number, a char or an other
+% literal: §4.3 lists no char literal, and a char is a literal
+% (§17, D33).
+:- chr_type highlight ---> hl_comment ; hl_string ; hl_literal.
+
+% One run of one line: source as it is, or a run a page marks with a
+% class. A line is a list of pieces, and their texts are the line: the
+% page shows the source in full (spec §3, §4.3).
+:- chr_type piece ---> plain(text :: string)
+                     ; marked(mark :: highlight, text :: string).
+
+% What a file is, which decides its page (spec §3, D18, G10). Scheme
+% code, a Scheme file with no links, or text.
+:- chr_type file_kind ---> scheme_code ; scm_code ; plain_text.
+
+% What one read of a file gives: its text, or why it is no text and how
+% many bytes it has (spec §3, D21, D28). One read serves both.
+:- chr_type content ---> text_content(text :: string)
+                       ; stub_content(reason :: stub_reason, size :: number).
+
+% What a file gives its page (spec §3): its lines, its lines as pieces
+% once they are marked up, its lines under a banner, or the stub that
+% stands for it. Only a stub shows a byte size; broken_body is a page
+% the reader could not read (spec §3, D22).
 :- chr_type body ---> text_body(lines :: list(string))
+                    ; code_body(lines :: list(list(piece)))
+                    ; broken_body(banner :: string, lines :: list(string))
                     ; stub_body(reason :: stub_reason, size :: number).
 
 % One page of one file, as the run wrote it (spec §3).

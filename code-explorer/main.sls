@@ -1,15 +1,21 @@
 ;;; The code explorer's generator: writes build/explorer/ (spec §2).
 ;;;
 ;;; One pass per file: read it, write its page and note what the page
-;;; says (spec §10's three steps, minus the index: X0 has none). Then the
-;;; link step, which writes the entry page and the tree and copies the
-;;; style sheet and the script. At the end the run checks its own output
-;;; and stops on a link that points nowhere.
+;;; says (spec §10's three steps, minus the index: X0 has none). What a
+;;; page shows follows the file's kind (spec §3): Scheme code and a .scm
+;;; are marked up alike here, and text is text; a file that doesn't read
+;;; gets the banner. The two Scheme kinds part at T05, where the links and
+;;; the tooltips come: a .scm page has neither. Then the link step,
+;;; which writes the entry page and the tree and copies the style sheet
+;;; and the script. At the end the run checks its own output and stops on
+;;; a link that points nowhere.
 (library (code-explorer main)
   (export main)
   (import (chezscheme)
           (vhc std) (vhc match)
           (code-explorer text) (code-explorer page) (code-explorer link)
+          (code-explorer file-kind) (code-explorer scheme-read)
+          (code-explorer scheme-markup)
           (prefix (ychr ground-types cx_page) cx:))
 
   ;;; What the run has written so far: the pages and the links, which the
@@ -29,10 +35,24 @@
 
   ;;; One page
 
+  ;; The body of the page of path, from what the file holds (spec §3). A
+  ;; stub stands for a file that isn't text; text is text; Scheme code and
+  ;; a .scm are read and marked up, and a file the reader gives up on gets
+  ;; the banner.
+  (define (page-body path content)
+    (match content
+      [(cx:stub_content reason size) (cx:make-stub_body reason size)]
+      [(cx:text_content text)
+       (match (file-kind path text)
+         [(cx:plain_text) (cx:make-text_body (split-lines text))]
+         [(cx:scheme_code) (scheme-body text (read-scheme text))]
+         [(cx:scm_code) (scheme-body text (read-scheme text))])]))
+
   ;; Writes the page of path into out-dir: one read of the file, one
   ;; write of the page. Gives the record of what it wrote.
   (define (write-page! root out-dir path)
-    (let* ([body (file->body (string-append root "/" path))]
+    (let* ([content (file->content (string-append root "/" path))]
+           [body (page-body path content)]
            [name (page-name path)])
       (let-values ([(html hrefs page) (file-page path body (depth-of path))])
         (write-utf8-file! (string-append out-dir "/" name) html)

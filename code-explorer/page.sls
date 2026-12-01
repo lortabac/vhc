@@ -152,9 +152,41 @@
           [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
-  ;; One row of code: the number, as a link to the row, then the line.
-  ;; The number is its own element, so a copy takes no numbers (spec §3).
-  (define (put-line! port n line)
+  ;; The class a marked run gets (spec §4.3, D33): the words a page writes
+  ;; and the style sheet matches. A class from T05 is one more arm here and
+  ;; one more word there.
+  (define (highlight->class mark)
+    (match mark
+      [(cx:hl_comment) "comment"]
+      [(cx:hl_string) "string"]
+      [(cx:hl_literal) "literal"]))
+
+  ;; One piece of a line: plain source as it is, a marked run inside a span.
+  ;; The span has no padding and no separator of its own, so a copy of the
+  ;; page takes the code alone (spec §3, §4.2).
+  (define (put-piece! port piece)
+    (match piece
+      [(cx:plain text) (put-escaped! port text)]
+      [(cx:marked mark text)
+       (put-string port "<span class=\"tok ")
+       (put-string port (highlight->class mark))
+       (put-string port "\">")
+       (put-escaped! port text)
+       (put-string port "</span>")]))
+
+  ;; Writes every piece of a line, in order.
+  (define (put-pieces! port pieces)
+    (for-each (lambda (piece) (put-piece! port piece)) pieces))
+
+  ;; The lines of a text as pieces, one plain piece each: what a text page
+  ;; writes, and what a broken page writes under its banner.
+  (define (lines->pieces lines)
+    (map (lambda (line) (list (cx:make-plain line))) lines))
+
+  ;; One row of code: the number, as a link to the row, then the line's
+  ;; pieces. The number is its own element, so a copy takes no numbers
+  ;; (spec §3).
+  (define (put-line! port n pieces)
     (put-string port "<div class=\"line\" id=\"L")
     (put-string port (number->string n))
     (put-string port "\"><a class=\"ln\" href=\"#L")
@@ -162,10 +194,10 @@
     (put-string port "\">")
     (put-string port (number->string n))
     (put-string port "</a><span class=\"src\">")
-    (put-escaped! port line)
+    (put-pieces! port pieces)
     (put-string port "</span></div>\n"))
 
-  ;; The text of the file, one row per line. An empty file gives an empty
+  ;; The lines of the file, one row per line. An empty file gives an empty
   ;; main (spec §4.2).
   (define (put-code! port lines)
     (put-string port "<main class=\"code\">\n")
@@ -174,6 +206,15 @@
         (put-line! port n (car rest))
         (loop (+ n 1) (cdr rest))))
     (put-string port "</main>\n"))
+
+  ;; The banner of a file the reader gave up on, above its plain lines
+  ;; (spec §3, D22, D33): the sentence (code-explorer scheme-markup)
+  ;; builds, naming the line where the token it could not finish, or the
+  ;; bracket it could not match, starts.
+  (define (put-banner! port banner)
+    (put-string port "<p class=\"banner\">")
+    (put-escaped! port banner)
+    (put-string port "</p>\n"))
 
   ;; The stub of a file that isn't shown: its name, its byte size and why
   ;; (spec §3). The sentence is whole here: one clause per reason.
@@ -206,7 +247,14 @@
         ;; text page.
         (let ([page (match body
                       [(cx:text_body lines)
+                       (put-code! port (lines->pieces lines))
+                       (cx:make-page path cx:text (length lines))]
+                      [(cx:code_body lines)
                        (put-code! port lines)
+                       (cx:make-page path cx:text (length lines))]
+                      [(cx:broken_body banner lines)
+                       (put-banner! port banner)
+                       (put-code! port (lines->pieces lines))
                        (cx:make-page path cx:text (length lines))]
                       [(cx:stub_body reason size)
                        (put-stub! port path reason size)

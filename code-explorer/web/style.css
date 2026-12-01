@@ -11,6 +11,9 @@
   --rule: #d9d9d9;
   --mark: #fdf3b5;
   --link: #0b57d0;
+  --comment: #6b7280;
+  --string: #0a7d3c;
+  --literal: #9a4a00;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +24,9 @@
     --rule: #34383f;
     --mark: #3d3714;
     --link: #8ab4f8;
+    --comment: #8b949e;
+    --string: #7ee787;
+    --literal: #ffa657;
   }
 }
 
@@ -112,6 +118,21 @@ a:hover {
   white-space: pre;
 }
 
+/* The classes a page marks (spec §4.3, D33): a comment, a string or a
+   literal. The span adds nothing but colour: no padding, no separator,
+   so a copy of the code takes the code alone (spec §3, §4.2). */
+.tok.comment {
+  color: var(--comment);
+}
+
+.tok.string {
+  color: var(--string);
+}
+
+.tok.literal {
+  color: var(--literal);
+}
+
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a
    link to one marks that node. */
 .tree {
@@ -159,6 +180,15 @@ body.file-page {
 .tree a.current {
   font-weight: 600;
   color: var(--fg);
+}
+
+/* The banner of a file the reader gave up on (spec §3, D22): why its
+   page is plain text. The page's own font, like the stub. */
+.banner {
+  margin: 0;
+  padding: 0.6em 0.75em;
+  border-bottom: 1px solid var(--rule);
+  background: var(--mark);
 }
 
 /* The page of a file that isn't shown (spec §3): its name, its size and

@@ -1,0 +1,3 @@
+#!/usr/bin/env -S scheme --script
+;;; A shebang script with no extension: a page as .ss (spec §3).
+(display "script\n")

@@ -82,6 +82,81 @@
         (and (contains? amp-page "<title>a&amp;b/c d.txt - VHC code explorer</title>")
              (contains? amp-page "<a href=\"../../index.html#d:a&amp;b\">a&amp;b</a>")))
 
+;;; Marked-up lines, and the banner (spec §4.3, §3, D22)
+
+;; Two lines: the first plain, the second indented and then a comment. The
+;; row's exact text is also the check that the number's anchor is outside
+;; .src and that no link is inside it: a link would have to appear here.
+(define-values (marked-page marked-hrefs marked-record)
+  (file-page "a.sls"
+             (cx:make-code_body
+              (list (list (cx:make-plain "x"))
+                    (list (cx:make-plain "  ")
+                          (cx:make-marked cx:hl_comment ";;; x"))))
+             1))
+
+(check! "page: a marked line, piece by piece"
+        (contains? marked-page
+                   (string-append
+                    "<div class=\"line\" id=\"L2\">"
+                    "<a class=\"ln\" href=\"#L2\">2</a>"
+                    "<span class=\"src\">  <span class=\"tok comment\">;;; x</span>"
+                    "</span></div>")))
+
+(check! "page: every class has its span"
+        (let-values ([(html hrefs record)
+                      (file-page "b.sls"
+                                 (cx:make-code_body
+                                  (list (list (cx:make-marked cx:hl_comment ";; c")
+                                              (cx:make-plain " ")
+                                              (cx:make-marked cx:hl_string "\"s\"")
+                                              (cx:make-plain " ")
+                                              (cx:make-marked cx:hl_literal "1"))))
+                                 1)])
+          (and (contains? html "<span class=\"tok comment\">;; c</span>")
+               (contains? html "<span class=\"tok string\">&quot;s&quot;</span>")
+               (contains? html "<span class=\"tok literal\">1</span>"))))
+
+(check-equal! "page: a code body records text and its lines"
+              (list #t 2)
+              (list (cx:text? (cx:page-kind marked-record))
+                    (cx:page-lines marked-record)))
+
+;; The plain page is untouched by the marks: a text body writes no span.
+(check! "page: a text body carries no token span"
+        (not (contains? code-page "class=\"tok")))
+
+;; A file the reader gave up on: the banner, then its lines as plain text.
+(define broken-banner
+  (string-append "Not highlighted: line 2 opens a bracket that never closes."
+                 " The page is plain text (spec §3, D22)."))
+
+(define-values (broken-page broken-hrefs broken-record)
+  (file-page "broken.sls" (cx:make-broken_body broken-banner (list "(a" "b")) 2))
+
+(check! "page: a broken page puts the banner above the code"
+        (contains? broken-page
+                   (string-append "<p class=\"banner\">" broken-banner "</p>\n"
+                                  "<main class=\"code\">\n")))
+
+(check-equal! "page: a broken page has its anchors and no token"
+              (list 1 1 0 2)
+              (list (count-of broken-page "id=\"L1\"")
+                    (count-of broken-page "id=\"L2\"")
+                    (count-of broken-page "class=\"tok")
+                    (count-of broken-page "class=\"src\"")))
+
+(check-equal! "page: a broken body records text and its lines"
+              (list #t 2)
+              (list (cx:text? (cx:page-kind broken-record))
+                    (cx:page-lines broken-record)))
+
+;; The banner goes through the escaper like every other value.
+(check! "page: the banner is escaped"
+        (let-values ([(html hrefs record)
+                      (file-page "c.sls" (cx:make-broken_body "a & b" '()) 1)])
+          (contains? html "<p class=\"banner\">a &amp; b</p>")))
+
 ;;; The hrefs
 
 (define-values (root-page root-page-hrefs root-record)
@@ -162,6 +237,10 @@
              (not (contains? stub-page "id=\"L"))
              (not (contains? stub-page "<span class=\"src\""))
              (not (contains? stub-page "<main class=\"code\">"))))
+
+;; A stub is no banner page: it says why in its own block.
+(check! "page: a stub carries no banner"
+        (not (contains? stub-page "class=\"banner\"")))
 
 (check-equal! "page: a stub body records binary"
               (list #t 0)

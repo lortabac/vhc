@@ -277,6 +277,19 @@
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
     (define entry (slurp (string-append out-dir "/index.html")))
+    ;; Two pages of this repo's own run (spec §4.3, §3, D22): a Scheme page
+    ;; carries token spans, and a broken one carries the banner instead.
+    ;; Both checks survive T05: more classes don't remove "tok ".
+    (define scheme-page
+      (slurp (string-append out-dir "/src/vhc/backend/lower.sls.html")))
+    (define broken-page
+      (slurp (string-append out-dir
+                            "/src/tests/checker/fail/syntax-read-unbalanced.sls.html")))
+    ;; A .scm that doesn't read gets the banner too: the kind and the banner
+    ;; are independent (spec §3, D22, D33). VHC's own fixture, read only.
+    (define broken-scm-page
+      (slurp (string-append out-dir
+                            "/src/tests/unit/data/sigs/tables/.hidden.scm.html")))
     (define count-line
       (string-append "<p>" (number->string (length files)) " files.</p>"))
     (check-equal! "smoke: the run reports the entry page"
@@ -293,6 +306,16 @@
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
     (check-equal! "smoke: the trees and the assets are there" '() (absent-assets))
+    (check! "smoke: a Scheme page carries token spans"
+            (some? (position-of scheme-page "class=\"tok " 0)))
+    (check! "smoke: a broken page is the banner and plain lines"
+            (and (some? (position-of broken-page "class=\"banner\"" 0))
+                 (some? (position-of broken-page "id=\"L1\"" 0))
+                 (not (some? (position-of broken-page "class=\"tok" 0)))))
+    (check! "smoke: a broken .scm is the banner and plain lines"
+            (and (some? (position-of broken-scm-page "class=\"banner\"" 0))
+                 (some? (position-of broken-scm-page "id=\"L1\"" 0))
+                 (not (some? (position-of broken-scm-page "class=\"tok" 0)))))
     (values (length pages) unresolved))
 
   ;;; The checks
