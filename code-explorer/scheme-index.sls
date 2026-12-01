@@ -12,7 +12,8 @@
     ;; Building it
     build-index
     ;; Asking it
-    index-interface index-env index-top-level-name?)
+    index-interface index-env index-top-level-name?
+    index-builtin-library?)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
@@ -27,8 +28,24 @@
   ;; the names any file defines at the top level. The interfaces are the
   ;; finished ones, the ones the pages resolve against.
   (define-record-type index
-    (fields interfaces env names)
+    (fields interfaces import-env builtin builtin-lists names)
     (sealed #t))
+
+  ;; The resolver's env of the index: its finished interfaces, and the names
+  ;; `(chezscheme)` and `(rnrs)` export, which no file of the repo defines
+  ;; (§4.7, D30). main resolves every page against this one.
+  (define (index-env index)
+    (cs:make-import_env (cs:import_env-by_path (index-import-env index))
+                        (index-builtin index)
+                        (index-builtin-lists index)))
+
+  ;; Is library one of the two the report has a list of names for (§4.7,
+  ;; D30)? The report's uncounted section asks this: a name of a library the
+  ;; explorer has a list of is no name it cannot judge, while a name of a
+  ;; library with neither a file nor a list is. The key is the one the two
+  ;; tables are built under, so this and the resolver cannot disagree.
+  (define (index-builtin-library? index library)
+    (hashtable-contains? (index-builtin-lists index) (builtin-key library)))
 
   ;; The interface of the file at path, or none when the index has no such
   ;; file: a library with no file in the repo has plain names (§4.7).
@@ -56,7 +73,61 @@
                 finished)
       ;; Nothing iterates the env: a page looks one interface up by path, so
       ;; a hashtable's order cannot reach the output (§13).
-      (make-index interfaces (import-env-of finished) (top-level-names finished))))
+      (let-values ([(builtin builtin-lists) (builtin-names root)])
+        (make-index interfaces (import-env-of finished) builtin builtin-lists
+                    (top-level-names finished)))))
+
+  ;;; The names `(chezscheme)` and `(rnrs)` export
+
+  ;; Where the two lists are, under the root the driver is given, and the
+  ;; library each is a list of (spec §4.7, D30).
+  (define builtin-files
+    (list (pair "chezscheme-names.txt" "chezscheme")
+          (pair "rnrs-names.txt" "rnrs")))
+
+  ;; The names of `(chezscheme)` and `(rnrs)` in two tables: each name under
+  ;; the library it came from — `(chezscheme)` first, so a name both export
+  ;; is its (§4.7, D30) — and each library under a key, its whole list. A name
+  ;; an import's set takes away is not one of them: that is the resolver's
+  ;; call, with the file's own imports in hand (D34).
+  (define (builtin-names root)
+    (let ([table (make-hashtable string-hash string=?)]
+          [lists (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (entry)
+         (let* ([library (cs:make-library_name (list (snd entry)))]
+                [names (name-list (string-append root "/" data-dir "/"
+                                                 (fst entry)))])
+           (hashtable-set! lists (builtin-key library) names)
+           (for-each (lambda (name)
+                       (unless (hashtable-contains? table name)
+                         (hashtable-set! table name library)))
+                     names)))
+       builtin-files)
+      (values table lists)))
+
+  ;; A library name as the two tables key it: its parts, joined. Both sides
+  ;; of both tables go through here, so a lookup cannot miss by spelling.
+  (define (builtin-key library)
+    (let loop ([parts (cs:library_name-parts library)] [key ""])
+      (cond
+        [(null? parts) key]
+        [(= 0 (string-length key)) (loop (cdr parts) (car parts))]
+        [else (loop (cdr parts) (string-append key "/" (car parts)))])))
+
+  ;; The dir of the two lists, under the root.
+  (define data-dir "code-explorer/data")
+
+  ;; The names a list file holds, one per line: its `;` comment line dropped,
+  ;; as a blank line is. A file that is not there holds none, so a fixture
+  ;; root without the lists still builds an index.
+  (define (name-list path)
+    (if (file-exists? path)
+        (filter (lambda (line)
+                  (and (> (string-length line) 0)
+                       (not (char=? (string-ref line 0) #\;))))
+                (split-lines (read-file->string path)))
+        '()))
 
   ;; The names any of these files defines at the top level, in one table.
   (define (top-level-names interfaces)

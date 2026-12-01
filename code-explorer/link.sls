@@ -10,7 +10,7 @@
 (library (code-explorer link)
   (export
     ;; The output layout
-    index-name tree-name style-name script-name page-name depth-of
+    index-name tree-name unresolved-name style-name script-name page-name depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
@@ -34,6 +34,10 @@
 
   ;; The tree the sidebar shows: the same tree, directories closed.
   (define tree-name "tree.html")
+
+  ;; The unresolved report (spec §4.7): at the output root, and no sidebar
+  ;; (G9), like the two trees.
+  (define unresolved-name "unresolved.html")
 
   ;; The style sheet and the script, in the assets/ dir (spec §3, §9).
   (define style-name "assets/style.css")
@@ -167,10 +171,10 @@
 
   (define (tree-hrefs paths) (map page-name paths))
 
-  ;; The entry page: the count and the whole tree, every directory open
-  ;; (spec §3). Second value: the hrefs it wrote, in order: the style
-  ;; sheet's, then the page of each path.
-  (define (entry-page paths)
+  ;; The entry page: the count, the unresolved line and the whole tree, every
+  ;; directory open (spec §3, §4.7, Q3). Second value: the hrefs it wrote, in
+  ;; order: the style sheet's, the report's, then the page of each path.
+  (define (entry-page paths unresolved)
     (let ([sorted (list-sort string<? paths)])
       (values
        (call-with-string-output-port
@@ -180,9 +184,14 @@
           (put-string port "<p>")
           (put-string port (number->string (length sorted)))
           (put-string port " files.</p>\n")
+          (put-string port "<p class=\"unresolved\"><a href=\"")
+          (put-string port unresolved-name)
+          (put-string port "\">")
+          (put-string port (number->string unresolved))
+          (put-string port " unresolved names</a></p>\n")
           (write-tree! port sorted (some " open") none)
           (put-page-foot! port)))
-       (append (list style-name) (tree-hrefs sorted)))))
+       (append (list style-name unresolved-name) (tree-hrefs sorted)))))
 
   ;; The tree page: the same tree, every directory closed, the script that
   ;; opens the current file's path and marks its link (spec §4.1, §9), and
@@ -208,9 +217,10 @@
   (define (links-of owner hrefs)
     (map (lambda (href) (cx:make-link owner href)) hrefs))
 
-  ;; Writes index.html into out-dir. Gives its links.
-  (define (write-entry-page! out-dir paths)
-    (let-values ([(html hrefs) (entry-page paths)])
+  ;; Writes index.html into out-dir, with the unresolved count the report
+  ;; page holds (spec §4.7, Q3). Gives its links.
+  (define (write-entry-page! out-dir paths unresolved)
+    (let-values ([(html hrefs) (entry-page paths unresolved)])
       (write-utf8-file! (string-append out-dir "/" index-name) html)
       (links-of index-name hrefs)))
 
@@ -335,6 +345,7 @@
   (define (target-known? pages path)
     (or (string=? path index-name)
         (string=? path tree-name)
+        (string=? path unresolved-name)
         (string=? path style-name)
         (string=? path script-name)
         (some? (hashtable-lookup pages path))))

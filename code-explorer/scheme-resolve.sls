@@ -1441,7 +1441,8 @@
             [(cs:imported_from _ library path anchor)
              (cs:make-imported library path anchor)]
             [(cs:imported_outside _ library) (cs:make-external library)])
-          cs:unresolved)))
+          (let ([builtin (builtin-library (walk-env w) (walk-imports w) name)])
+            (if builtin (cs:make-external builtin) cs:unresolved)))))
 
   ;; A group as an expression: its head decides.
   (define (walk-group! w env items)

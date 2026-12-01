@@ -158,13 +158,23 @@
                                     exports :: list(export),
                                     definitions :: list(string)).
 
-% What the resolver is given of the other files (spec §5.4): the interfaces
-% of the files that have one, under the path each is at. The table is the
-% whole of it: a library is found by path, and a scan per import would be a
-% scan of the whole repo. Nothing iterates the env, so no hashtable order can
-% reach the output (§13). A library with no interface here has no file the
-% index could read (§4.7).
-:- chr_type import_env ---> import_env(by_path :: hashtable(string, interface)).
+% What the resolver is given of the other files (spec §5.4, §4.7): the
+% interfaces of the files that have one, under the path each is at; the
+% names `(chezscheme)` and `(rnrs)` export, under the library each is from;
+% and the same names the other way round, under a key for each library, so
+% that an `only` set over one of those libraries can name the rest of it as
+% taken away (D30). Two tables and not one: a hashtable is looked up by key
+% and never walked (§13).
+% The first table is the whole of the libraries: one is found by path, and a
+% scan per import would be a scan of the whole repo. The second is Q2's two
+% lists, and it is what makes a name of `(chezscheme)` in a file with no
+% `import` a plain name and no gap (D30): such a library has no source here,
+% so the file's name is nobody's and the page says so. Nothing iterates
+% either table, so no hashtable order can reach the output (§13). A library
+% with no interface here has no file the index could read (§4.7).
+:- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
+                                       builtin :: hashtable(string, library_name),
+                                       builtin_names :: hashtable(string, list(string))).
 
 % A name an `(import ...)` form brings in (spec §5.4): from a library the
 % index has, with the file and the anchor its definition is at; or from a

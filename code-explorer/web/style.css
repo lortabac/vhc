@@ -209,6 +209,59 @@ a.use.local:hover {
   font-size: 0.85em;
 }
 
+/* The unresolved report (spec §4.7, D29): the count on the entry page, and
+   the page's two sections, each a file and its names as a list. No
+   sidebar frame: the page is at the output root, like the two trees
+   (G9). */
+.unresolved {
+  margin: 0 0.75em;
+}
+
+main {
+  padding: 0 0.75em 2em;
+}
+
+.unresolved-page .total,
+.total {
+  margin: 0.75em 0;
+  font-size: 1.05em;
+}
+
+.counted,
+.uncounted {
+  margin: 0 0 1.5em;
+  padding-top: 0.25em;
+  border-top: 1px solid var(--rule);
+}
+
+.counted h2,
+.uncounted h2 {
+  margin: 0.75em 0 0.25em;
+  font-size: 1.1em;
+}
+
+.counted h3,
+.uncounted h3 {
+  margin: 1em 0 0.2em;
+  font-size: 1em;
+}
+
+.gap,
+.empty {
+  margin: 0.2em 0 0.6em;
+  color: var(--muted);
+}
+
+.unresolved-list {
+  margin: 0;
+  padding-left: 1.6em;
+  columns: 16em;
+}
+
+.unresolved-list li {
+  break-inside: avoid;
+}
+
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a
    link to one marks that node. */
 .tree {

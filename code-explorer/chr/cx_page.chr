@@ -12,7 +12,8 @@
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
                     type(content/0), type(outline_entry/0),
-                    type(page_info/0)]).
+                    type(page_info/0), type(unresolved_name/0),
+                    type(unresolved_file/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -95,6 +96,15 @@
 % business, and no Scheme type enters this module.
 :- chr_type page_info ---> page_info(library :: opt(string),
                                      outline :: list(outline_entry)).
+
+% One name of the unresolved report (spec §4.7): the name as the source
+% spells it, and the line of the file it is on. The file is the page's.
+:- chr_type unresolved_name ---> unresolved_name(name :: string, line :: number).
+
+% The unresolved names of one file, as its page reports them (spec §4.7):
+% the file's path, and its names in line order.
+:- chr_type unresolved_file ---> unresolved_file(path :: string,
+                                                 names :: list(unresolved_name)).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

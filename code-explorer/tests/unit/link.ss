@@ -43,7 +43,7 @@
 
 (define paths (list "Makefile" "vhc/backend/lower.sls" "vhc/std.sls"))
 
-(define-values (entry-html entry-hrefs) (entry-page paths))
+(define-values (entry-html entry-hrefs) (entry-page paths 7))
 (define-values (tree-html tree-hrefs) (tree-page paths))
 
 (check-equal! "link: one link per path" 3 (count-of entry-html "<a href=\"src/"))
@@ -63,6 +63,25 @@
       [third (position-of entry-html "src/vhc/std.sls.html")])
   (check! "link: the paths in order"
           (and (>= first 0) (> second first) (> third second))))
+
+;; Q3's one line: the count, and a link to the report, always written.
+(check-equal! "link: the entry page links the unresolved report"
+              (list "assets/style.css" "unresolved.html" "src/Makefile.html"
+                    "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html")
+              entry-hrefs)
+
+(check! "link: the entry page's line holds the count"
+        (contains? entry-html
+                   (string-append "<p class=\"unresolved\"><a href=\"unresolved.html\">"
+                                  "7 unresolved names</a></p>")))
+
+;; At 0 too: the page is always written, and the line always links it (Q3).
+(let-values ([(no-html no-hrefs) (entry-page paths 0)])
+  (check! "link: the line is there at 0"
+          (and (contains? no-html
+                          (string-append "<p class=\"unresolved\"><a href=\"unresolved.html\">"
+                                         "0 unresolved names</a></p>"))
+               (equal? no-hrefs entry-hrefs))))
 
 (check! "link: the entry page has the count and every path as a title"
         (and (contains? entry-html "<p>3 files.</p>")
@@ -84,7 +103,7 @@
 
 ;; The trees sort the paths themselves, so an unsorted list is fine: one
 ;; node per directory, and the pages in order.
-(define-values (reversed-html reversed-hrefs) (entry-page (reverse paths)))
+(define-values (reversed-html reversed-hrefs) (entry-page (reverse paths) 7))
 
 (check! "link: an unsorted list still gives one node per directory"
         (= 1 (count-of reversed-html "<details open id=\"d:vhc\">")))

@@ -85,8 +85,11 @@
 
 (check-equal! "main: three arguments" 0 status)
 (check! "main: prints the entry page" (contains? printed page-path))
+;; The count as the line it is: a substring test would pass "10 unresolved
+;; names" for "0 unresolved names", and this is the only unit guard on it.
 (check! "main: prints the unresolved count"
-        (contains? printed "0 unresolved names"))
+        (some? (memp (lambda (line) (string=? line "explorer: 0 unresolved names"))
+                     (split-lines printed))))
 (check! "main: writes a page" (> (string-length page) 0))
 ;; The list file's blank line and trailing newline are not paths.
 (check! "main: counts the paths" (contains? page "<p>2 files.</p>"))

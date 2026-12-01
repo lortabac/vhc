@@ -16,7 +16,7 @@
     form->library-name library-name-forms
     ;; What an import form brings in
     form->import-specs apply-imports import-bindings
-    import-owner imported-definition)
+    import-owner imported-definition builtin-library empty-names)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text)
           (prefix (ychr ground-types cx_scheme) cs:))
@@ -127,7 +127,7 @@
       (for-each (lambda (iface)
                   (hashtable-set! by-path (cs:interface-path iface) iface))
                 interfaces)
-      (cs:make-import_env by-path)))
+      (cs:make-import_env by-path (empty-names) (empty-names))))
 
   ;; The interface of a library that env has (§5.4), looked up from the
   ;; importing file's own directory up to the repo root, nearest first
@@ -312,14 +312,24 @@
           (cs:make-imported_names
            '() (list (cs:make-open_library library none)) '()))))
 
-  ;; (only inner n ...): the names of inner the set lists, and the listed
-  ;; names it does not have as excluded (§4.7). A set over a library with
-  ;; no file spells every name it brings in: that is all the form says
-  ;; about a library nothing can be asked of.
+  ;; (only inner n ...): the names of inner the set lists, and the rest of
+  ;; inner as excluded (§4.7, D30). A set over a library with no file spells
+  ;; every name it brings in: that is all the form says about a library
+  ;; nothing can be asked of — unless the library is one of the two the
+  ;; explorer has a list of, whose names are then known, and the names the
+  ;; set leaves out are excluded like any other library's.
   (define (only-bindings env path inner wanted)
     (let* ([base (spec-bindings env path inner)]
-           [offered (cs:imported_names-names base)])
+           [offered (cs:imported_names-names base)]
+           [known (builtin-offer env base)])
       (cond
+        [(pair? known)
+         (cs:make-imported_names
+          (filter (lambda (entry) (member? wanted (imported-name-of entry))) known)
+          '()
+          (append (cs:imported_names-excluded base)
+                  (filter (lambda (name) (not (member? wanted name)))
+                          (offered-names known))))]
         [(null? offered) (outside-only base wanted)]
         [else
          (cs:make-imported_names
@@ -327,6 +337,23 @@
           '()
           (append (cs:imported_names-excluded base)
                   (missing-offers wanted offered)))])))
+
+  ;; The names an `only` set is choosing from, when its inner library is one
+  ;; the env has a list of: one entry per name that library exports, behind
+  ;; the prefix the form put in front of it, if any (§4.7, D30). '() for a
+  ;; library whose names nobody has, which is the case the plain `only` path
+  ;; handles.
+  (define (builtin-offer env base)
+    (cond
+      [(pair? (cs:imported_names-names base)) '()]
+      [(null? (cs:imported_names-open base)) '()]
+      [else
+       (let* ([open (car (cs:imported_names-open base))]
+              [prefix (cs:open_library-prefix open)]
+              [library (cs:open_library-library open)])
+         (map (lambda (name)
+                (cs:make-imported_outside (behind prefix name) library))
+              (builtin-library-names env library)))]))
 
   ;; (except inner n ...): inner without the names the set lists, which no
   ;; import of the file claims from there on (§4.7).
@@ -456,6 +483,38 @@
            (if open
                (some (cs:make-imported_outside name (cs:open_library-library open)))
                none))])))
+
+  ;; An empty table of names: the resolver's builtin list when a caller has
+  ;; none, as a test's hand-made env does (spec §4.7). Both of the env's
+  ;; builtin tables are name-keyed, so one constructor does for the two.
+  (define (empty-names) (make-hashtable string-hash string=?))
+
+  ;; The names a builtin library's committed list holds, sorted, or '() for a
+  ;; library no list of the env names (§4.7, D30). The env keeps them under a
+  ;; key, so this is one lookup: an `only` set over `(chezscheme)` needs the
+  ;; whole of that library to say what it took away.
+  (define (builtin-library-names env library)
+    (let ([names (hashtable-lookup (cs:import_env-builtin_names env)
+                                   (builtin-key library))])
+      (if names names '())))
+
+  ;; A library name as the env's builtin tables key it: its parts, joined.
+  (define (builtin-key library)
+    (let loop ([parts (cs:library_name-parts library)] [key ""])
+      (cond
+        [(null? parts) key]
+        [(= 0 (string-length key)) (loop (cdr parts) (car parts))]
+        [else (loop (cdr parts) (string-append key "/" (car parts)))])))
+
+  ;; The library a name is a plain name of, or none: a name `(chezscheme)` or
+  ;; `(rnrs)` exports, whose file is no file of the repo, so no import of the
+  ;; file could claim it and no page could link it (§4.7, D30). A name an
+  ;; `only`, `except` or `rename` set of the file took away is not one of
+  ;; them: the file said what it wants, and that name is nobody's (D34).
+  (define (builtin-library env imports name)
+    (if (member? (cs:imported_names-excluded imports) name)
+        none
+        (hashtable-lookup (cs:import_env-builtin env) name)))
 
   ;; The entry a list of imported names holds for name, or none.
   (define (entry-named entries name)

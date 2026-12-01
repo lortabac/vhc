@@ -76,10 +76,72 @@
   (define (written? name)
     (> (string-length (slurp (string-append out-dir "/" name))) 0))
 
-  ;; The trees and the assets that are not there or are empty.
+  ;; The trees, the report and the assets that are not there or are empty
+  ;; (spec §4.7: the report is at the output root, beside the two trees).
   (define (absent-assets)
     (filter (lambda (name) (not (written? name)))
-            (list "index.html" "tree.html" "assets/style.css" "assets/script.js")))
+            (list "index.html" "tree.html" "unresolved.html"
+                  "assets/style.css" "assets/script.js")))
+
+  ;; The text of str between the first a and the next b, or "".
+  (define (between str a b)
+    (let* ([from (position-of str a 0)]
+           [start (and from (+ from (string-length a)))])
+      (if (not start)
+          ""
+          (let ([end (position-of str b start)])
+            (if end (substring str start end) "")))))
+
+  ;; How many times sub is in str.
+  (define (count-of str sub)
+    (let loop ([from 0] [n 0])
+      (let ([at (position-of str sub from)])
+        (cond
+          [(not at) n]
+          [else (loop (+ at 1) (+ n 1))]))))
+
+  ;; The three numbers the report's total line holds, as (total counted
+  ;; unncounted), or '() when the line is not there: "N unresolved names: C
+  ;; counted, U not counted." (spec §4.7, D29).
+  (define (report-totals report)
+    (let ([after (position-of report " unresolved names: " 0)])
+      (if (not after)
+          '()
+          (let* ([from (+ after (string-length " unresolved names: "))]
+                 [before (let loop ([i after])
+                           (cond
+                             [(< i 0) -1]
+                             [(char=? (string-ref report i) #\>) i]
+                             [else (loop (- i 1))]))]
+                 [total (string->number
+                         (substring report (if (< before 0) 0 (+ before 1)) after))]
+                 [counted-at (position-of report " counted, " from)]
+                 [counted (and counted-at
+                               (string->number (substring report from counted-at)))]
+                 [uncounted-at (and counted-at
+                                    (position-of report " not counted."
+                                                 (+ counted-at (string-length " counted, "))))]
+                 [uncounted (and uncounted-at
+                                 (string->number
+                                  (substring report
+                                             (+ counted-at (string-length " counted, "))
+                                             uncounted-at)))])
+            (if (and total counted uncounted)
+                (list total counted uncounted)
+                '())))))
+
+  ;; The hrefs of the report's src/ links, as a list.
+  (define (report-hrefs report)
+    (let loop ([from 0] [found '()])
+      (let ([at (position-of report "href=\"src/" from)])
+        (cond
+          [(not at) (reverse found)]
+          [else
+           (let ([start (+ at 6)])
+             (let ([end (position-of report "\"" start)])
+               (if end
+                   (loop end (cons (substring report start end) found))
+                   (reverse found))))]))))
 
   ;; The strings of xs that are not in have.
   (define (missing xs have)
@@ -292,6 +354,10 @@
                             "/src/tests/unit/data/sigs/tables/.hidden.scm.html")))
     (define count-line
       (string-append "<p>" (number->string (length files)) " files.</p>"))
+    ;; The report page (§4.7, D29) — `report` is the per-page check's — and
+    ;; the three numbers its total line holds.
+    (define report-page (slurp (string-append out-dir "/unresolved.html")))
+    (define totals (report-totals report-page))
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
                   (if (pair? report-lines) (car report-lines) ""))
@@ -305,7 +371,14 @@
                   (report bad-currents))
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
-    (check-equal! "smoke: the trees and the assets are there" '() (absent-assets))
+    (check! "smoke: the entry page links the report with the same count"
+            (and (some? (position-of entry "href=\"unresolved.html\"" 0))
+                 (some? (position-of entry
+                                     (string-append ">" (number->string unresolved)
+                                                    " unresolved names</a>")
+                                     0))))
+    (check-equal! "smoke: the trees, the report and the assets are there" '()
+                  (absent-assets))
     (check! "smoke: a Scheme page carries token spans"
             (some? (position-of scheme-page "class=\"tok " 0)))
     (check! "smoke: a broken page is the banner and plain lines"
@@ -316,6 +389,33 @@
             (and (some? (position-of broken-scm-page "class=\"banner\"" 0))
                  (some? (position-of broken-scm-page "id=\"L1\"" 0))
                  (not (some? (position-of broken-scm-page "class=\"tok" 0)))))
+    ;; The report (§4.7, D29): the count the run printed is its total, the
+    ;; total is its two sections, and each `#L` it links is a page it wrote.
+    (check-equal! "smoke: the report's total is its two sections" 3
+                  (length totals))
+    (when (= 3 (length totals))
+      (check-equal! "smoke: the report's total is counted plus not counted" #t
+                    (= (car totals) (+ (car (cdr totals)) (car (cdr (cdr totals))))))
+      (check-equal! "smoke: the printed count is the report's total" unresolved
+                    (car totals))
+      (check-equal! "smoke: the counted section holds the counted names"
+                    (car (cdr totals))
+                    (count-of (between report-page "<section class=\"counted\">"
+                                       "</section>")
+                              "<li>")))
+    (check! "smoke: the report's links are pages it wrote"
+            (let ([written (map (lambda (path)
+                                  (string-append "src/" path ".html"))
+                                files)])
+              (let loop ([rest (report-hrefs report-page)])
+                (cond
+                  [(null? rest) #t]
+                  [else
+                   (let* ([href (car rest)]
+                          [target (let ([hash (position-of href "#" 0)])
+                                    (if hash (substring href 0 hash) href))])
+                     (and (some? (memp (lambda (page) (string=? page target)) written))
+                          (loop (cdr rest))))]))))
     (values (length pages) unresolved))
 
   ;;; The checks

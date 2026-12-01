@@ -16,7 +16,7 @@
           (code-explorer text) (code-explorer page) (code-explorer link)
           (code-explorer file-kind) (code-explorer scheme-read)
           (code-explorer scheme-markup) (code-explorer scheme-resolve)
-          (code-explorer scheme-index)
+          (code-explorer scheme-index) (code-explorer unresolved)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -95,11 +95,16 @@
 
   ;;; The run
 
-  ;; Writes every page, the entry page, the tree and the assets into
-  ;; out-dir. Gives the links that don't resolve: none is the good case
-  ;; (spec §10). An empty list is an error, not a run that writes the
-  ;; entry page for no files. The index goes first, since a page resolves
-  ;; its names against every other file (§5.2, §10).
+  ;; What a run gives: the links that don't resolve, none in the good case
+  ;; (spec §10), and how many names the report holds (§4.7).
+  (define-record-type run_result
+    (fields dangling total)
+    (sealed #t))
+
+  ;; Writes every page, the unresolved report, the entry page, the tree and
+  ;; the assets into out-dir. An empty file list is an error, not a run that
+  ;; writes the entry page for no files. The index goes first, since a page
+  ;; resolves its names against every other file (§5.2, §10).
   (define (run root list-file out-dir)
     (let* ([paths (read-paths list-file)]
            [index (build-index root paths)])
@@ -115,10 +120,39 @@
                                  (append (written-uses w) (written-uses acc)))))
                (make-written '() '() '())
                paths)]
-             [trees (append (write-entry-page! out-dir paths)
-                            (write-tree-page! out-dir paths))])
-        (check-links paths (written-pages written)
-                     (append trees (written-links written))))))
+             [report (write-report! index out-dir (written-uses written))]
+             [trees (append (write-entry-page! out-dir paths (report-total report))
+                            (write-tree-page! out-dir paths))]
+             [dangling (check-links paths (written-pages written)
+                                    (append trees (report-links report)
+                                            (written-links written)))])
+        (make-run_result dangling (report-total report)))))
+
+  ;;; The unresolved report
+
+  ;; The report page and what the run says about it (spec §4.7, Q1): the
+  ;; names split into the counted and the uncounted, the page written at the
+  ;; output root, and its links.
+  (define-record-type report
+    (fields total links)
+    (sealed #t))
+
+  ;; Writes unresolved.html into out-dir from the run's own resolutions, and
+  ;; gives its total and its links.
+  (define (write-report! index out-dir uses)
+    (let-values ([(counted uncounted) (split-unresolved index uses)])
+      (let-values ([(html hrefs) (unresolved-page counted uncounted)])
+        (write-utf8-file! (string-append out-dir "/" unresolved-name) html)
+        (make-report (report-count counted uncounted)
+                     (links-of unresolved-name hrefs)))))
+
+  ;; How many names the two sections hold.
+  (define (report-count counted uncounted)
+    (fold-left (lambda (n files)
+                 (+ n (fold-left (lambda (m file)
+                                   (+ m (length (cx:unresolved_file-names file))))
+                                 0 files)))
+               0 (list counted uncounted)))
 
   ;;; The report
 
@@ -151,20 +185,22 @@
   (define (main args)
     (match args
       [(cons root (cons list-file (cons out-dir ())))
-       (let ([dangling (guard (c [else (say-error! c) none])
-                         (some (run root list-file out-dir)))])
-         (cond
-           [(not dangling) 1]
-           [(null? dangling)
-            (printf "explorer: ~a\n" (string-append out-dir "/" index-name))
-            ;; A literal: the count of unresolved names (§4.7) is T07's,
-            ;; with Q1's two sections, and the run does not count them yet.
-            ;; The self-check above is about the run's own links, not names.
-            (printf "explorer: 0 unresolved names\n")
-            0]
-           [else
-            (report-dangling! dangling)
-            1]))]
+       (let ([result (guard (c [else (say-error! c) none])
+                       (some (run root list-file out-dir)))])
+         (if result
+             (let ([dangling (run_result-dangling result)]
+                   [total (run_result-total result)])
+               (if (null? dangling)
+                   (begin
+                     (printf "explorer: ~a\n"
+                             (string-append out-dir "/" index-name))
+                     ;; The count of the report's two sections (§4.7, Q1): a
+                     ;; name nothing places is no error, so the run says the
+                     ;; number and exits 0 (D14).
+                     (printf "explorer: ~a unresolved names\n" total)
+                     0)
+                   (begin (report-dangling! dangling) 1)))
+             1))]
       [else
        (usage)
        2])))
