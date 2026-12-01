@@ -1,9 +1,15 @@
 % What the Scheme reader gives the rest of X1 (spec §5.1): the file's
-% tokens with their positions, and its forms. Everything downstream reads
-% these, and the comment kinds are the only difference §4.3 and §7 need.
+% tokens with their positions, and its forms; and what the resolver makes
+% of those forms (spec §5.3): the file's top-level definitions and, for
+% each name site in it, what that site is. The reader's and the
+% resolver's types live together because the resolver's records hold the
+% reader's tokens, no copies. §10 keeps them out of cx_page, whose types
+% name no language.
 :- module(cx_scheme, [type(token_kind/0), type(token/0), type(form/0),
                       type(read_reason/0), type(read_error/0),
-                      type(read_result/0)]).
+                      type(read_result/0), type(definition_kind/0),
+                      type(definition/0), type(binding/0), type(role/0),
+                      type(occurrence/0), type(resolved/0)]).
 :- use_module(scheme).
 
 % What a token is (spec §5.1). A line comment is a `;` to the end of the
@@ -57,3 +63,43 @@
 :- chr_type read_result ---> read_ok(tokens :: list(token),
                                      forms :: list(form))
                            ; read_failed(error :: read_error).
+
+% What a top-level definition is (spec §5.3). T03 knows one kind: a
+% `define` of a variable or of a procedure. T04 adds the exported name
+% of a library's header, and T06 the record, condition and syntax names.
+:- chr_type definition_kind ---> def_value.
+
+% A top-level definition: its kind, its anchor (§4.4) and the token of the
+% name. The anchor comes from the name, so a page keeps it when an edit
+% moves the definition; two definitions of one name in a file differ by a
+% `:2`, `:3` suffix.
+:- chr_type definition ---> definition(kind :: definition_kind,
+                                       anchor :: string,
+                                       token :: token).
+
+% A local binding: the token of the name it binds. That token's text is
+% the name and its line is the line a use links to, so a binding needs
+% nothing else.
+:- chr_type binding ---> binding(token :: token).
+
+% What one name site is (spec §4.3, §4.4, §5.3): a form head that is a
+% keyword, and so not a use; the name at a definition; the name at a
+% local binder; a use of a top-level definition; a use of a local
+% binding; and a name the resolver could not place (§4.7).
+:- chr_type role ---> keyword
+                    ; definition_name(definition)
+                    ; binder(binding)
+                    ; top(definition)
+                    ; local(binding)
+                    ; unresolved.
+
+% One name site: what it is, and its token.
+:- chr_type occurrence ---> occurrence(role :: role, token :: token).
+
+% What resolve-file gives for one file (spec §5.3): its top-level
+% definitions in file order, and its name sites in (line, col) order, at
+% most one per token. A renderer that draws the source walks its own
+% tokens and takes the site at the position it is at: the two read the
+% file separately (§5.1, D12), so no record is compared by identity.
+:- chr_type resolved ---> resolved(definitions :: list(definition),
+                                   occurrences :: list(occurrence)).
