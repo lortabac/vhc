@@ -11,7 +11,8 @@
     ;; Types
     tv forall arr arrs prim-t
     lifted-rr unlifted-rr int-rr zero-rr type-lifted constraint-lifted
-    int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t
+    int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
+    mvar-t
     ;; Binders and exprs
     id tybndr loc gvar app lam tyarg int lit-char case-of alt-con alt-int alt-default
     let-in letrec-in top-bind top-rec
@@ -69,6 +70,10 @@
   (define mba-t (prim-t "MutableByteArray#" (prim-t "RealWorld")))
   ;; (# a, b #), with the reps of a and b
   (define (utup2-t ra rb a b) (types-t "Tuple2#" ra rb a b))
+  ;; (# a, b, c #), with the reps of a, b and c
+  (define (utup3-t ra rb rc a b c) (types-t "Tuple3#" ra rb rc a b c))
+  ;; MVar# @{lev} RealWorld a
+  (define (mvar-t lev a) (prim-t "MVar#" lev (prim-t "RealWorld") a))
 
   ;;; Binders and exprs
 
@@ -142,7 +147,14 @@
         (prim ,(prim-name "Char#") () ,(prim-t "TYPE" word-rr))
         (prim ,(prim-name "RealWorld") () ,type-lifted)
         (prim ,(prim-name "State#") (,type-tcb) ,(prim-t "TYPE" zero-rr))
-        (prim ,(prim-name "MutableByteArray#") (,type-tcb) ,type-unlifted))))
+        (prim ,(prim-name "MutableByteArray#") (,type-tcb) ,type-unlifted)
+        ;; MVar# @{l} s (a :: TYPE (BoxedRep l))
+        (prim ,(prim-name "MVar#")
+              ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
+               (tcb (tybndr (l "s" 1) ,type-lifted) anon)
+               (tcb (tybndr (l "a" 2) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
+                    anon))
+              ,type-unlifted))))
 
   ;; A data decl of GHC.Internal.Types.
   (define (types-data occ tcbs cons) (data (types-name occ) tcbs cons))
@@ -187,7 +199,19 @@
            (tcb (tybndr (l "b" 3) ,(prim-t "TYPE" (tv "k1" 1))) anon))
           ,(prim-t "TYPE"
                    (prom "TupleRep"
-                         (prom ":" rr (tv "k0" 0) (prom ":" rr (tv "k1" 1) (prom "[]" rr)))))))))
+                         (prom ":" rr (tv "k0" 0) (prom ":" rr (tv "k1" 1) (prom "[]" rr))))))
+       `(prim ,(types-name "Tuple3#")
+          ((tcb (tybndr (l "k0" 0) ,rr) (named specified))
+           (tcb (tybndr (l "k1" 1) ,rr) (named specified))
+           (tcb (tybndr (l "k2" 2) ,rr) (named specified))
+           (tcb (tybndr (l "a" 3) ,(prim-t "TYPE" (tv "k0" 0))) anon)
+           (tcb (tybndr (l "b" 4) ,(prim-t "TYPE" (tv "k1" 1))) anon)
+           (tcb (tybndr (l "c" 5) ,(prim-t "TYPE" (tv "k2" 2))) anon))
+          ,(prim-t "TYPE"
+                   (prom "TupleRep"
+                         (prom ":" rr (tv "k0" 0)
+                               (prom ":" rr (tv "k1" 1)
+                                     (prom ":" rr (tv "k2" 2) (prom "[]" rr))))))))))
 
   ;; GHC.Internal.Tuple, small: () and (,).
   (define tuple-decls
@@ -249,6 +273,18 @@
         (forall "a" 1 (prim-t "TYPE" (tv "r" 0))
           (arr (io-t (tv "r" 0) a) (io-t (tv "r" 0) a))))))
 
+  ;; The MVar primops' type: forall {l} d (a :: TYPE (BoxedRep l)),
+  ;; GHC's binder order. f gets the MVar# type, a and State# d, and
+  ;; builds the arrow.
+  (define (mvar-op-t f)
+    (let ([d (tv "d" 1)] [a (tv "a" 2)])
+      (forall-inf "l" 0 (types-t "Levity")
+        (forall "d" 1 type-lifted
+          (forall "a" 2 (boxed-kind (tv "l" 0))
+            (f (prim-t "MVar#" (tv "l" 0) d a) a (prim-t "State#" d)))))))
+  ;; The rep of a in mvar-op-t: BoxedRep l.
+  (define mvar-a-rr (prom "BoxedRep" (tv "l" 0)))
+
   ;; The extids of GHC's names a program may use: the primops, the
   ;; unboxed tuple workers, and the workers of the ghc-internal decls.
   (define ghc-extid-table
@@ -302,6 +338,30 @@
                    (forall-d (lambda (d)
                                (arrs (prim-t "MutableByteArray#" d) int-u int-u
                                      (prim-t "State#" d) (prim-t "State#" d)))))
+           (primop "newMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arr sd (utup2-t zero-rr unlifted-rr sd mv)))))
+           (primop "takeMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv sd (utup2-t zero-rr mvar-a-rr sd a)))))
+           (primop "readMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv sd (utup2-t zero-rr mvar-a-rr sd a)))))
+           (primop "putMVar#" (mvar-op-t (lambda (mv a sd) (arrs mv a sd sd))))
+           (primop "tryTakeMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv sd
+                                      (utup3-t zero-rr int-rr mvar-a-rr sd int-u a)))))
+           (primop "tryReadMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv sd
+                                      (utup3-t zero-rr int-rr mvar-a-rr sd int-u a)))))
+           (primop "tryPutMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv a sd (utup2-t zero-rr int-rr sd int-u)))))
+           (primop "isEmptyMVar#"
+                   (mvar-op-t (lambda (mv a sd)
+                                (arrs mv sd (utup2-t zero-rr int-rr sd int-u)))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
            `(extid ,(types-name "(#,#)")
               (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
@@ -311,6 +371,17 @@
                       ,(arrs (tv "a" 2) (tv "b" 3)
                              (types-t "Tuple2#" (tv "k0" 0) (tv "k1" 1) (tv "a" 2)
                                       (tv "b" 3)))))))
+              lifted worker)
+           `(extid ,(types-name "(#,,#)")
+              (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
+                (forall (tybndr (l "k1" 1) ,(types-t "RuntimeRep")) inferred
+                  (forall (tybndr (l "k2" 2) ,(types-t "RuntimeRep")) inferred
+                    (forall (tybndr (l "a" 3) ,(prim-t "TYPE" (tv "k0" 0))) specified
+                      (forall (tybndr (l "b" 4) ,(prim-t "TYPE" (tv "k1" 1))) specified
+                        (forall (tybndr (l "c" 5) ,(prim-t "TYPE" (tv "k2" 2))) specified
+                          ,(arrs (tv "a" 3) (tv "b" 4) (tv "c" 5)
+                                 (types-t "Tuple3#" (tv "k0" 0) (tv "k1" 1) (tv "k2" 2)
+                                          (tv "a" 3) (tv "b" 4) (tv "c" 5)))))))))
               lifted worker))
           (worker-extids (append types-decls tuple-decls)))))
 

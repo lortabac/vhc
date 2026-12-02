@@ -12,6 +12,7 @@
         (vhc backend primops)
         (vhc runtime prims)
         (vhc runtime exception)
+        (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime thread) current-thread thread-label-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
@@ -22,7 +23,8 @@
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)))
+    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
+    (vhc runtime mvar)))
 
 (define env (apply environment libraries))
 
@@ -65,6 +67,12 @@
 ;; A 64-byte buffer the GC never moves: addr args point into it.
 (define buffer (make-pinned-bytevector 64 0))
 
+;; A new MVar# holding 0.
+(define (full-mvar)
+  (let ([m (prim:newMVar^)])
+    (prim:putMVar^ m 0)
+    m))
+
 ;; Sample args by occ, for primops whose unlifted args must be a
 ;; given kind of object. Else sample-arg below.
 (define special-args
@@ -76,7 +84,16 @@
         ;; io returns 1; the mask is restored after.
         (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
         (cons "maskUninterruptible#" (list (lambda (s) 1)))
-        (cons "unmaskAsyncExceptions#" (list (lambda (s) 1)))))
+        (cons "unmaskAsyncExceptions#" (list (lambda (s) 1)))
+        ;; A fresh MVar for each: full, but empty for putMVar#, so
+        ;; none of them blocks (raises).
+        (cons "takeMVar#" (list (full-mvar)))
+        (cons "readMVar#" (list (full-mvar)))
+        (cons "putMVar#" (list (prim:newMVar^) 0))
+        (cons "tryTakeMVar#" (list (full-mvar)))
+        (cons "tryReadMVar#" (list (full-mvar)))
+        (cons "tryPutMVar#" (list (full-mvar) 0))
+        (cons "isEmptyMVar#" (list (full-mvar)))))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -107,6 +124,10 @@
      (if (core:tuple? r)
          (max 1 (length (filter (lambda (x) (not (core:zero? x))) (core:tuple-reps r))))
          1)]
+    ;; A reppoly part counts as one value: the special-args actions
+    ;; (catch#'s io, ...) return one.
+    [(p:utup parts)
+     (max 1 (length (filter (lambda (p) (not (zero-prep? p))) parts)))]
     [else 1]))
 
 ;; Does the primop never return? A rep-polymorphic result (raise#,
@@ -257,15 +278,19 @@
   '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
     "unmaskAsyncExceptions#" "getMaskingState#"))
 
+(define mvar-occs
+  '("newMVar#" "takeMVar#" "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
+    "tryReadMVar#" "isEmptyMVar#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs))
+          misc-occs thread-occs control-occs mvar-occs))
 
-(check-equal! "377 expected primops" 377 (length expected))
+(check-equal! "385 expected primops" 385 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

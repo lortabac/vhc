@@ -19,6 +19,7 @@
                '(make-haskell-exception haskell-exception? haskell-exception-payload
                  raise-haskell-exception raise-base-exception raise-non-termination
                  raise-div-zero raise-overflow raise-underflow
+                 raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
                  runtime-roots
                  make-haskell-panic haskell-panic? haskell-panic-message
                  raise-haskell-panic))
@@ -115,6 +116,30 @@
   (check-equal! "non-termination: payload" 'NonTermination (haskell-exception-payload c))
   (check-equal! "non-termination: message" "<<loop>>" (condition-message c)))
 
+;;; raise-blocked-on-mvar, raise-blocked-on-stm, raise-nested-atomically
+
+(let ([c (raised raise-blocked-on-mvar)])
+  (check! "blocked-on-mvar: haskell-exception?" (haskell-exception? c))
+  (check-equal! "blocked-on-mvar: payload" 'BlockedIndefinitelyOnMVar
+                (haskell-exception-payload c))
+  (check-equal! "blocked-on-mvar: message"
+                "thread blocked indefinitely in an MVar operation" (condition-message c)))
+
+(let ([c (raised raise-blocked-on-stm)])
+  (check! "blocked-on-stm: haskell-exception?" (haskell-exception? c))
+  (check-equal! "blocked-on-stm: payload" 'BlockedIndefinitelyOnSTM
+                (haskell-exception-payload c))
+  (check-equal! "blocked-on-stm: message"
+                "thread blocked indefinitely in an STM transaction"
+                (condition-message c)))
+
+(let ([c (raised raise-nested-atomically)])
+  (check! "nested-atomically: haskell-exception?" (haskell-exception? c))
+  (check-equal! "nested-atomically: payload" 'NestedAtomically
+                (haskell-exception-payload c))
+  (check-equal! "nested-atomically: message"
+                "Control.Concurrent.STM.atomically was nested" (condition-message c)))
+
 ;;; raise-base-exception
 ;;; A made-up name, so no other test sees it bound.
 
@@ -134,11 +159,14 @@
 
 ;;; runtime-roots
 
-(check-equal! "runtime-roots: the four names, sorted"
-              '(ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination
+(check-equal! "runtime-roots: the seven names, sorted"
+              '(ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically
+                ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination
                 ghc-internal:GHC.Internal.Exception.Type.divZeroException
                 ghc-internal:GHC.Internal.Exception.Type.overflowException
-                ghc-internal:GHC.Internal.Exception.Type.underflowException)
+                ghc-internal:GHC.Internal.Exception.Type.underflowException
+                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar
+                ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM)
               runtime-roots)
 
 (check-equal! "runtime-roots: sorted" (sort-symbols runtime-roots) runtime-roots)

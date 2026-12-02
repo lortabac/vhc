@@ -370,15 +370,25 @@
 (check-equal! "runtime-roots are base's names, mangled"
               (map (lambda (x) (top-symbol (e (car x) (cadr x) (caddr x))))
                    '(("ghc-internal" "GHC.Internal.Control.Exception.Base"
+                      "nestedAtomically")
+                     ("ghc-internal" "GHC.Internal.Control.Exception.Base"
                       "nonTermination")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "divZeroException")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
-                     ("ghc-internal" "GHC.Internal.Exception.Type" "underflowException")))
+                     ("ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
+                     ("ghc-internal" "GHC.Internal.IO.Exception"
+                      "blockedIndefinitelyOnMVar")
+                     ("ghc-internal" "GHC.Internal.IO.Exception"
+                      "blockedIndefinitelyOnSTM")))
               runtime-roots)
 
 (check-equal! "runtime-roots decode to base's names"
-              '((e "ghc-internal" "GHC.Internal.Control.Exception.Base" "nonTermination")
+              '((e "ghc-internal" "GHC.Internal.Control.Exception.Base"
+                   "nestedAtomically")
+                (e "ghc-internal" "GHC.Internal.Control.Exception.Base" "nonTermination")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "divZeroException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
-                (e "ghc-internal" "GHC.Internal.Exception.Type" "underflowException"))
+                (e "ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
+                (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnMVar")
+                (e "ghc-internal" "GHC.Internal.IO.Exception" "blockedIndefinitelyOnSTM"))
               (map (lambda (s) (opt-name->list (decode-top s))) runtime-roots))

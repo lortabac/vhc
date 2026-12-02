@@ -12,7 +12,7 @@
 ;;; The runtime's own raises give base's values by name
 ;;; (raise-base-exception): the value of the mangled top-level symbol
 ;;; when base is loaded, else a placeholder symbol (NonTermination,
-;;; divZero, overflow, underflow). The payload is never forced here.
+;;; divZero, ...). The payload is never forced here.
 ;;;
 ;;; A &haskell-panic is a different condition (stg_paniczh,
 ;;; stg_absentErrorzh). It is a plain Scheme raise: catch# never sees
@@ -29,6 +29,7 @@
   (export make-haskell-exception haskell-exception? haskell-exception-payload
           raise-haskell-exception raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
+          raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
           runtime-roots
           make-haskell-panic haskell-panic? haskell-panic-message
           raise-haskell-panic)
@@ -68,11 +69,19 @@
   (define div-zero-name 'ghc-internal:GHC.Internal.Exception.Type.divZeroException)
   (define overflow-name 'ghc-internal:GHC.Internal.Exception.Type.overflowException)
   (define underflow-name 'ghc-internal:GHC.Internal.Exception.Type.underflowException)
+  (define nested-atomically-name
+    'ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically)
+  (define blocked-mvar-name
+    'ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar)
+  (define blocked-stm-name
+    'ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM)
 
   ;; The mangled names the runtime looks up, sorted, for the roots
   ;; (D99, S05.T06).
   (define runtime-roots
-    (list non-termination-name div-zero-name overflow-name underflow-name))
+    (list nested-atomically-name non-termination-name
+          div-zero-name overflow-name underflow-name
+          blocked-mvar-name blocked-stm-name))
 
   ;; Raises NonTermination: <<loop>>, a thunk forced while it runs.
   (define (raise-non-termination)
@@ -92,6 +101,22 @@
   ;; raiseUnderflow# calls it.
   (define (raise-underflow)
     (raise-base-exception underflow-name 'underflow "arithmetic underflow"))
+
+  ;; Raises BlockedIndefinitelyOnMVar: an MVar op that would block.
+  ;; M3 has one thread, so nothing can wake it (D231).
+  (define (raise-blocked-on-mvar)
+    (raise-base-exception blocked-mvar-name 'BlockedIndefinitelyOnMVar
+                          "thread blocked indefinitely in an MVar operation"))
+
+  ;; Raises BlockedIndefinitelyOnSTM: a retry# that reaches atomically#.
+  (define (raise-blocked-on-stm)
+    (raise-base-exception blocked-stm-name 'BlockedIndefinitelyOnSTM
+                          "thread blocked indefinitely in an STM transaction"))
+
+  ;; Raises NestedAtomically: atomically# inside a transaction.
+  (define (raise-nested-atomically)
+    (raise-base-exception nested-atomically-name 'NestedAtomically
+                          "Control.Concurrent.STM.atomically was nested"))
 
   ;; &haskell-panic, serious, with a message (a string). Not a
   ;; &haskell-exception: catch# lets it through.

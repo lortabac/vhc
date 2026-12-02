@@ -17,8 +17,9 @@
   (export
     ;; (vhc runtime exception)
     haskell-exception-payload haskell-exception? haskell-panic-message haskell-panic?
-    make-haskell-exception make-haskell-panic raise-base-exception raise-div-zero
-    raise-haskell-exception raise-haskell-panic raise-non-termination raise-overflow
+    make-haskell-exception make-haskell-panic raise-base-exception
+    raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
+    raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
     raise-underflow runtime-roots
     ;; (vhc runtime thunk)
     blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
@@ -150,7 +151,10 @@
     ;; (vhc runtime control)
     prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    reset-haskell-state!)
+    reset-haskell-state!
+    ;; (vhc runtime mvar)
+    prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
+    prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -163,4 +167,5 @@
           (vhc runtime primops-bytearray)
           (vhc runtime primops-misc)
           (vhc runtime thread)
-          (vhc runtime control)))
+          (vhc runtime control)
+          (vhc runtime mvar)))

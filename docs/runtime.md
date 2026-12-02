@@ -9,8 +9,8 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi, thread, control and
-every primops- library. Not prims (Chez internals, for the runtime only) and not
+re-exports exception, thunk, apply, data, ffi, thread, control, mvar
+and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -98,6 +98,9 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
 | `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
 | `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
+| `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". The MVar primops use it where GHC would block |
+| `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
+| `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
 | `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
@@ -105,9 +108,14 @@ uses nothing from prims, so it is the same in both variants.
 The names `base` gives (Note [Mangled names] in `(vhc backend
 names)`):
 
-- `ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination`;
+- `ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically`,
+  `…nonTermination`;
 - `ghc-internal:GHC.Internal.Exception.Type.divZeroException`,
-  `…overflowException`, `…underflowException`.
+  `…overflowException`, `…underflowException`;
+- `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
+  `…blockedIndefinitelyOnSTM`.
+
+The messages are GHC's `Show` texts for these values.
 
 They are literals here (the runtime can't import the backend);
 `tests/unit/names.ss` checks them against `top-symbol`. The payload is
@@ -1124,6 +1132,65 @@ alternations (the depth is printed, not checked), and a raise at the
 bottom of a deep tail loop. `tests/run/core/exceptions/` runs
 compiled Core. The contract test checks the seven primops' arity and
 result shape.
+
+## (vhc runtime mvar)
+
+`vhc/runtime/mvar.sls` holds the eight `MVar#` primops. It imports
+only exception. The source is the same in both variants.
+
+An `MVar#` is a sealed record with one mutable slot. A private marker
+in the slot means empty (GHC's `END_TSO_QUEUE`). The marker's type is
+private, so no Haskell value is `eq?` to it, and it never leaves the
+library. Payloads are stored as they are: never forced, unlifted ones
+too (`a_levpoly`). The record has identity, so `sameMVar#` works (in
+`base` it is `unsafePtrEquality#`, which wraps
+`reallyUnsafePtrEquality#`), and so will a `Weak#` keyed on an
+`MVar#`.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `newMVar#` | `(prim:newMVar^)` | a new empty MVar |
+| `takeMVar#` | `(prim:takeMVar^ m)` | the value; the MVar is now empty |
+| `readMVar#` | `(prim:readMVar^ m)` | the value; the MVar stays full |
+| `putMVar#` | `(prim:putMVar^ m v)` | one unspecified value; the MVar now holds `v` |
+| `tryTakeMVar#` | `(prim:tryTakeMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` and the MVar is now empty |
+| `tryPutMVar#` | `(prim:tryPutMVar^ m v)` | 0 if full (the old value stays), else 1 and stores `v` |
+| `tryReadMVar#` | `(prim:tryReadMVar^ m)` | `(values 0 0)` if empty, else `(values 1 v)` |
+| `isEmptyMVar#` | `(prim:isEmptyMVar^ m)` | 1 if empty, else 0 |
+
+- A take clears the slot, as GHC does: the MVar keeps no reference.
+- A failed try gives the fixnum 0 as the value (GHC gives a dummy
+  closure). A fixnum is a valid lifted value, so a stray `seq` on it
+  is fine.
+- **Where GHC would block, M3 raises** (D231): an empty `takeMVar#` or
+  `readMVar#`, or a full `putMVar#`, raises `BlockedIndefinitelyOnMVar`
+  (`raise-blocked-on-mvar`) at once. M3 has one thread, so nothing
+  could ever wake it. The raise comes before any write, so the MVar
+  is unchanged. In practice this is what a re-entrant use of a
+  `Handle` gives (`withHandle'` takes the handle's MVar).
+
+Differences from GHC:
+
+- GHC delivers `BlockedIndefinitely*` asynchronously, and `raiseAsync`
+  freezes the thunks under evaluation: forced again, such a thunk
+  re-runs the take. Ours is a synchronous raise, so the thunks are
+  updated to re-raise. Visible only with `unsafePerformIO (takeMVar
+  m)` in a shared thunk forced again after `m` was filled.
+- GHC's main thread waits when the MVar is reachable from another root
+  (a signal handler, a `StablePtr`, a finalizer: D107, D108). M3
+  raises.
+
+M4 replaces the raises with a queue of blocked threads under D109's
+interrupt guard, and the collector raises `BlockedIndefinitelyOnMVar`
+(D103). The record's fields change then, so its uid changes too.
+
+Tests: `tests/unit/rt-mvar.ss` (the exports, each primop's result and
+effect, eq? payloads, a thunk payload not forced, an unlifted
+payload, the three raises with and without a frame and the MVar
+unchanged after, and `withHandle'`'s shape: a re-entrant take under
+`mask`, caught outside). `tests/run/core/mvar/` runs compiled Core
+(checked against GHC 9.14.1 at `-O0`). The contract test checks the
+eight primops' arity and result count.
 
 ## (vhc runtime primops-addr)
 
