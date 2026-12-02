@@ -1,0 +1,86 @@
+% What the YCHR reader gives the rest of X2 (spec §6.1): a file's tokens
+% with their positions, its comments, and the sentences those tokens make.
+% The sentences hold the tokens, no copies, and a bracket pair is one item,
+% so a declaration parser walks a sentence in one pass (§6.2, §6.4).
+% This is cx_scheme's shape for another language (§5.1), and the two live
+% apart for the same reason: §10 keeps cx_page, whose types name no
+% language, clear of both.
+:- module(cx_chr, [type(token_kind/0), type(token/0), type(item/0),
+                   type(sentence/0), type(read_reason/0), type(read_error/0),
+                   type(read_result/0)]).
+
+% What a token is (spec §6.1). A comment is a `%` to the end of the line,
+% without the newline; YCHR has no block comments. A number is digits, or
+% digits.digits, with the sign on it when one is there. A string is `"…"`,
+% escapes kept, and a quoted atom is `'…'`, text as the source spells it;
+% the name behind either of them is atom-name's, not the token's. The rest
+% are the reader's reading of the leaves: an unquoted atom, a variable, an
+% operator, a bracket, and a `.` ending a clause.
+% The three separators are kinds of their own although YCHR's operator
+% table makes them operators (`,`, `|` and `;` at 1000, 1105 and 1100):
+% §6.1 asks for them by name, and every §6.2 parser splits a sentence on
+% them, so a token that says which one it is saves every one of them a
+% string compare. The two brackets keep their text, so a renderer can tell
+% `(a)` from `[a]`.
+:- chr_type token_kind ---> line_comment ; number_lit ; string_lit ; atom
+                          ; variable ; operator ; comma ; bar ; semicolon
+                          ; open_bracket ; close_bracket ; clause_end.
+
+% One token: its kind, its text as the source has it, and where it starts.
+% line and col are 1-based and col counts characters, not bytes: a `→` in
+% a comment is one column, since the file is read as UTF-8 and split as
+% characters (§3). A string that holds a real newline is one token, whose
+% line is its first line and whose text holds the newline: YCHR's string
+% syntax accepts one, and the page renderer already draws a token that
+% crosses a line (§4.3). A comment's text has its `%` and no newline.
+:- chr_type token ---> token(kind :: token_kind, text :: string,
+                             line :: int, col :: int).
+
+% One item of a sentence (spec §6.1). The items are flat, not a tree: an
+% item is a leaf token or one bracket pair with what it holds, nothing
+% else. There is no expression parser to build, and no precedence to ask
+% for: §6.1's whole model is tokens and brackets (that is why `,`, `|`
+% and `;` get kinds of their own), every parser of §6.2 and §6.4 is a
+% linear walk over one sentence with the occasional descent into a group,
+% and nothing inside a rule body or an equation resolves at the level of
+% an expression (§6.3, G2). The flat shape also holds the two spellings
+% §6.2 gives a function type: `fun(T) -> R end` is an atom-and-group run
+% that a parser ends at `end`, and `(fun(T) -> R)` is the same run inside
+% one group. A tree would need YCHR's fixity table to build and nothing
+% would read it.
+% The leaf is `leaf` and not `atom` because YCHR has one namespace for a
+% module's constructors, by name (§6.3), and `atom` is a token_kind above:
+% two declarations of one constructor in a module is what §6.4 refuses.
+% `quoted` is on the leaf and not on the token so that a token's four
+% fields stay the ones cx_scheme's token has: a renderer that shows a
+% token's text and position works on either language's token unchanged.
+:- chr_type item ---> leaf(token :: token, quoted :: bool)
+                    ; group(open :: token, items :: list(item), close :: token).
+
+% One sentence of a file (spec §6.1): its items in file order, with no
+% comment and no clause_end among them. An empty sentence is no sentence:
+% `f. g.` is two, and a `.` that follows a `.` closes nothing.
+% There is no directive flag: a declaration is a sentence whose first item
+% is an operator `:-`, so the flag could only disagree with the items.
+:- chr_type sentence ---> sentence(items :: list(item)).
+
+% Why the reader stopped (spec §6.1; the messages are G8's). The two
+% unterminated ones are a token that never ends before the file does;
+% unclosed_bracket is an opener with no close, unexpected_close a close
+% with no open.
+:- chr_type read_reason ---> unterminated_string ; unterminated_atom
+                           ; unclosed_bracket ; unexpected_close.
+
+% A read that stopped: the reason and where it gave up. line and col are
+% those of the token it could not finish — the line the token starts on,
+% not the line the file ends on (§6.1, D22) — or of the bracket that broke.
+:- chr_type read_error ---> read_error(reason :: read_reason, line :: int,
+                                       col :: int).
+
+% What read-chr gives: the tokens of a file in file order, and its
+% sentences, or the first error. The sentences hold token records of the
+% token list itself, no copies. The tokens are the whole file: every
+% comment is one, and so is every clause_end, although neither is an item.
+:- chr_type read_result ---> read_ok(tokens :: list(token),
+                                     sentences :: list(sentence))
+                           ; read_failed(error :: read_error).
