@@ -1,6 +1,6 @@
 ;;; Tests for (code-explorer file-kind): which tracked files are Scheme,
-;;; which are .scm, and which are text (spec §3, D18, G10). Data only: the
-;;; text is an argument here, no file is read.
+;;; which are .scm, which are YCHR, and which are text (spec §3, D18, G10).
+;;; Data only: the text is an argument here, no file is read.
 (import (chezscheme) (code-explorer file-kind) (code-explorer tests harness)
         (vhc match) (prefix (ychr ground-types cx_page) cx:))
 
@@ -9,6 +9,7 @@
   (match kind
     [(cx:scheme_code) 'scheme]
     [(cx:scm_code) 'scm]
+    [(cx:chr_code) 'chr]
     [(cx:plain_text) 'text]))
 
 ;; The kind of path, whose text is text.
@@ -27,7 +28,7 @@
 (check-equal! "file-kind: .sls is Scheme" 'scheme (kind-of "vhc/std.sls" ""))
 (check-equal! "file-kind: .ss is Scheme" 'scheme (kind-of "bin/vhc-check.ss" ""))
 (check-equal! "file-kind: .scm is .scm" 'scm (kind-of "checker/prims/chez.scm" ""))
-(check-equal! "file-kind: .chr is text" 'text (kind-of "vhc/chr/core.chr" ""))
+(check-equal! "file-kind: .chr is YCHR" 'chr (kind-of "vhc/chr/core.chr" ""))
 (check-equal! "file-kind: .md is text" 'text (kind-of "STYLE.md" ""))
 (check-equal! "file-kind: .tsv is text" 'text (kind-of "bench/step0/b/x.tsv" ""))
 (check-equal! "file-kind: a dotfile's last dot is its extension" 'scm
@@ -70,7 +71,7 @@
 ;;; The fixtures the pages are built from
 
 (check-equal! "file-kind: the fixture tree's kinds"
-              (list 'scheme 'text 'text 'scm 'scheme)
+              (list 'scheme 'chr 'text 'scm 'scheme)
               (list (kind-of "nested/lib.sls" "x")
                     (kind-of "nested/deep/deep.chr" "x")
                     (kind-of "readme.txt" "x")

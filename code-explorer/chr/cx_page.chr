@@ -4,10 +4,9 @@
 % wrote points at a page and an anchor it wrote.
 % highlight and piece name no language: X1 draws Scheme with them and X2
 % reuses them, so a language joins the pages without a redesign (spec
-% §10). X2's YCHR pages still need classes of their own — a variable, a
-% directive, a rule name, an operator and a schema constructor (§4.3) —
-% and file_kind does name languages: scheme_code and scm_code are right
-% here, so it grows a constructor, or moves, when YCHR lands.
+% §10). X2 adds YCHR's own classes — a variable, a directive and an
+% operator (§4.3) — and file_kind names the languages the pages draw, so
+% it gains chr_code beside scheme_code and scm_code.
 :- module(cx_page, [type(page_kind/0), type(page/0), type(body/0),
                     type(stub_reason/0), type(link/0),
                     type(highlight/0), type(piece/0), type(file_kind/0),
@@ -34,10 +33,15 @@
 % top-level one, hl_local a local binder and its uses, hl_unresolved a name
 % the resolver could not place (§4.7), and hl_keyword a word that is no
 % use: a form head, a clause word such as `else` or `=>`, and the words an
-% `export` or an `import` form spells (§5.4).
+% `export` or an `import` form spells (§5.4). The last three are YCHR's
+% (§4.3, D31): hl_variable is a `X` or a `_`, hl_operator an operator token
+% such as `--->`, and hl_directive a word that heads a `:-` sentence. A rule
+% name and a schema constructor are not here: each takes two words on its
+% page, and the task that writes those pages chooses how (G9, D31).
 :- chr_type highlight ---> hl_comment ; hl_string ; hl_literal
                          ; hl_keyword ; hl_def ; hl_use ; hl_local
-                         ; hl_unresolved.
+                         ; hl_unresolved ; hl_variable ; hl_directive
+                         ; hl_operator.
 
 % One run of one line: source as it is, a run a page marks with a class, a
 % run that is the target of a link, or a run that is one. A line is a list
@@ -54,8 +58,8 @@
                               title :: string, text :: string).
 
 % What a file is, which decides its page (spec §3, D18, G10). Scheme
-% code, a Scheme file with no links, or text.
-:- chr_type file_kind ---> scheme_code ; scm_code ; plain_text.
+% code, a Scheme file with no links, YCHR code, or text.
+:- chr_type file_kind ---> scheme_code ; scm_code ; chr_code ; plain_text.
 
 % What one read of a file gives: its text, or why it is no text and how
 % many bytes it has (spec §3, D21, D28). One read serves both.

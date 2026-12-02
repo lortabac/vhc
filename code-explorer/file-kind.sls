@@ -1,5 +1,5 @@
 ;;; What a file is, which decides its page (spec §3, D18, G10): Scheme
-;;; code with links, a .scm with highlighting only, or plain text.
+;;; code with links, a .scm with highlighting only, YCHR code, or plain text.
 ;;;
 ;;; The path decides, except for a file with no extension at all: then
 ;;; its first line does (spec §3's shebang row).
@@ -75,4 +75,5 @@
         [(not ext) (if (scheme-script? text) cx:scheme_code cx:plain_text)]
         [(or (string=? ext "sls") (string=? ext "ss")) cx:scheme_code]
         [(string=? ext "scm") cx:scm_code]
+        [(string=? ext "chr") cx:chr_code]
         [else cx:plain_text]))))

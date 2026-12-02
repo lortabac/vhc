@@ -1,0 +1,76 @@
+;;; The words of YCHR's dialect that a page classes and a declaration parser
+;;; reads (spec §6.1, §6.2): the sixteen a directive may head with, the six
+;;; of those §6.2 gives a row, and the nine word operators of the dialect.
+;;;
+;;; The code reads the spellings from here and nowhere else: a page classes
+;;; all sixteen and a declaration parser reads six, so a test keeps the
+;;; second set inside the first and the two cannot drift apart in silence.
+;;; See Note [Which words are directives] for where the words come from.
+(library (code-explorer chr-words)
+  (export directive-word? declaring-directive-word? keyword-word?)
+  (import (chezscheme) (vhc std))
+
+  #| Note [Which words are directives]
+
+  Two sources, both read at the pin `YCHR f425e2a4`:
+
+  - `src/YCHR/Internal/Parser.hs`'s `builtinOps`, whose fourteen prefix
+    words at priority 1180 are reserved: `atomP` refuses a word the table
+    holds, so none of them can be a name.
+  - the same table and `libraries/prelude.chr`, for the nine keywords: `fun`
+    and `end` are reserved there, `is`, `when`, `requiring` and `refining`
+    are infix, and the prelude declares three more as operators of its own
+    with `op(400, yfx, …)`. Those last are valid atoms to YCHR's parser and
+    operator words in practice; the page classes them as keywords (§6.1's
+    bullet, T01's correction).
+
+  `module` and `use_module` are in neither table: they are ordinary atoms
+  that make a directive only by standing after `:-` (§6.2). They are in the
+  sixteen because §6.2 gives them a row, and in the six as well: `module`
+  names the module and `use_module` brings names in, which is what T03's
+  declaration parser reads.
+
+  A quoted atom is never one of these: `'fun'(...)` is a term named `fun`,
+  and the reader records the quote (§6.1). So the three predicates take an
+  unquoted atom's text, and the caller asks the quote first — (code-explorer
+  chr-markup)'s `quoted?`.
+
+  The installed YCHR is `d5af2bfb`, not the pin: `builtinOps` and the
+  prelude's `op` declarations are identical at the two commits, so these
+  lists hold either way, and a `make explorer` pin warning is no syntax
+  change (D26).
+  |#
+
+  ;;; The directives
+
+  ;; The sixteen words a `:-` sentence may head with, sorted.
+  (define directive-words
+    '("chr_constraint" "chr_type" "class" "constraint_use" "extend_class"
+      "extend_class_type" "extend_function" "function" "inline" "macro"
+      "macro_decls" "module" "opaque_type" "open_class" "open_function"
+      "use_module"))
+
+  ;; The six §6.2 gives a row, sorted.
+  (define declaring-directive-words
+    '("chr_constraint" "chr_type" "function" "module" "opaque_type"
+      "use_module"))
+
+  ;;; The keywords
+
+  ;; The nine word operators and keywords of the dialect, sorted.
+  (define keyword-words
+    '("div" "end" "fun" "is" "mod" "refining" "rem" "requiring" "when"))
+
+  ;;; The predicates
+
+  ;; Is name one of the sixteen a directive heads with?
+  (define (directive-word? name)
+    (some? (memp (lambda (word) (string=? word name)) directive-words)))
+
+  ;; Is name one of the six §6.2's table declares, and so one T03 parses?
+  (define (declaring-directive-word? name)
+    (some? (memp (lambda (word) (string=? word name)) declaring-directive-words)))
+
+  ;; Is name one of the nine word operators and keywords of the dialect?
+  (define (keyword-word? name)
+    (some? (memp (lambda (word) (string=? word name)) keyword-words))))

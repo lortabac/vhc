@@ -1,0 +1,6 @@
+% A string that opens on line 5 and closes on line 6: one token, drawn on
+% both lines, and the page's lines must still add up to the source (§4.3).
+:- module(multiline, [type(flag/0)]).
+
+:- chr_constraint note("first line
+second line").

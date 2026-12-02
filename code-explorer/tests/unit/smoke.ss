@@ -486,6 +486,13 @@
     (define broken-scm-page
       (slurp (string-append out-dir
                             "/src/tests/unit/data/sigs/tables/.hidden.scm.html")))
+    ;; A YCHR page, and a YCHR file broken on purpose (spec §3, §4.3, D31,
+    ;; G8): the goldens draw the fixture tree, so this run is where the
+    ;; classes and the banner's sentence meet this repo's own files.
+    (define chr-page (slurp (string-append out-dir "/src/vhc/chr/core.chr.html")))
+    (define broken-chr-page
+      (slurp (string-append out-dir "/src/code-explorer/tests/fixtures/tree"
+                            "/nested/broken.chr.html")))
     (define count-line
       (string-append "<p>" (number->string (length files)) " files.</p>"))
     ;; The report page (§4.7, D29) — `report` is the per-page check's — and
@@ -605,6 +612,21 @@
             (and (some? (position-of broken-scm-page "class=\"banner\"" 0))
                  (some? (position-of broken-scm-page "id=\"L1\"" 0))
                  (not (some? (position-of broken-scm-page "class=\"tok" 0)))))
+    ;; A .chr file is marked up like any other code page, and one broken on
+    ;; purpose is the banner over plain lines, with G8's own sentence: a
+    ;; `.chr` fixture is a tracked file like the rest (spec §3, §4.3, G8).
+    (check! "smoke: a .chr page carries token spans"
+            (some? (position-of chr-page "class=\"tok " 0)))
+    (check! "smoke: a broken .chr is the banner and plain lines"
+            (and (some? (position-of broken-chr-page "class=\"banner\"" 0))
+                 (some? (position-of broken-chr-page "id=\"L1\"" 0))
+                 (some? (position-of
+                         broken-chr-page
+                         (string-append
+                          ">Not highlighted: line 3 opens a bracket that never closes."
+                          " The page is plain text (spec §3, D22).</p>")
+                         0))
+                 (not (some? (position-of broken-chr-page "class=\"tok" 0)))))
     ;; The report (§4.7, D29): the count the run printed is its total, the
     ;; total is its two sections, and each `#L` it links is a page it wrote.
     (check-equal! "smoke: the report's total is its two sections" 3

@@ -168,15 +168,19 @@
     (put-string port "</nav></header>\n"))
 
   ;; The class a marked run gets (spec §4.3, §4.4, D33): the words a page
-  ;; writes and the style sheet matches. Two of them are two words: a local
-  ;; is a use that goes to a binder, and the style sheet tells it from a
-  ;; top-level use by the second one.
+  ;; writes and the style sheet matches. One of them is two words: a local is
+  ;; a use that goes to a binder, and the style sheet tells it from a
+  ;; top-level use by the second one. The three YCHR classes are one word
+  ;; each: no page writes a two-word YCHR class yet (G9, D31).
   (define (highlight->class mark)
     (match mark
       [(cx:hl_comment) "comment"]
       [(cx:hl_string) "string"]
       [(cx:hl_literal) "literal"]
       [(cx:hl_keyword) "keyword"]
+      [(cx:hl_variable) "variable"]
+      [(cx:hl_directive) "directive"]
+      [(cx:hl_operator) "operator"]
       [(cx:hl_def) "def"]
       [(cx:hl_use) "use"]
       [(cx:hl_local) "use local"]

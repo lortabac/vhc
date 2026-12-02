@@ -8,6 +8,9 @@ nested/lib.sls
 nested/deep/deep.chr
 nested/broken.sls
 nested/broken-string.sls
+nested/broken.chr
+nested/broken-string.chr
+nested/multiline.chr
 nested/tiny.scm
 nested/script
 nested/base.sls

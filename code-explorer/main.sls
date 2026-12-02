@@ -4,9 +4,11 @@
 ;;; Scheme file's header once; the pages, which read every file and write
 ;;; its page; and the links, which write the entry page and the tree. What a
 ;;; page shows follows the file's kind (spec §3): Scheme code and a .scm are
-;;; marked up alike here, and text is text; a file that doesn't read gets
-;;; the banner. The two Scheme kinds part at T05, where the links and the
-;;; tooltips come: a .scm page has neither, and it is never indexed (G10).
+;;; marked up alike here, YCHR code is marked up by its own library, and
+;;; text is text; a file that doesn't read gets the banner. The two Scheme
+;;; kinds part at T05, where the links and the tooltips come: a .scm page
+;;; has neither, and it is never indexed (G10). A .chr page has no link and
+;;; no outline yet, and it is never indexed either (T03 brings the links).
 ;;; At the end the run checks its own output and stops on a link that points
 ;;; nowhere.
 (library (code-explorer main)
@@ -17,6 +19,7 @@
           (code-explorer file-kind) (code-explorer scheme-read)
           (code-explorer scheme-markup) (code-explorer scheme-resolve)
           (code-explorer scheme-index) (code-explorer unresolved)
+          (code-explorer chr-read) (code-explorer chr-markup)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -42,8 +45,9 @@
   ;; its header and outline say (§4.6, none for a file with neither), and
   ;; what its names resolved to when it has names (spec §5.3). A stub stands
   ;; for a file that isn't text; text is text; Scheme code is read, marked
-  ;; up and resolved against the index, a .scm is only marked up (G10), and
-  ;; a file the reader gives up on gets the banner.
+  ;; up and resolved against the index, a .scm is only marked up (G10), a
+  ;; .chr is read and marked up with no site at all, and a file the reader
+  ;; gives up on gets the banner.
   (define (page-body index path content)
     (match content
       [(cx:stub_content reason size)
@@ -52,7 +56,8 @@
        (match (file-kind path text)
          [(cx:plain_text) (values (cx:make-text_body (split-lines text)) none none)]
          [(cx:scheme_code) (resolved-body index path text)]
-         [(cx:scm_code) (values (scheme-body text (read-scheme text)) none none)])]))
+         [(cx:scm_code) (values (scheme-body text (read-scheme text)) none none)]
+         [(cx:chr_code) (values (chr-body text (read-chr text)) none none)])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts and
   ;; its resolution. A file that reads and does not resolve is a bug in the

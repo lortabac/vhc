@@ -31,7 +31,10 @@
     [(cx:hl_def) "def"]
     [(cx:hl_use) "use"]
     [(cx:hl_local) "use local"]
-    [(cx:hl_unresolved) "unresolved"]))
+    [(cx:hl_unresolved) "unresolved"]
+    [(cx:hl_variable) "variable"]
+    [(cx:hl_directive) "directive"]
+    [(cx:hl_operator) "operator"]))
 
 ;; An interface a test builds by hand: the file a library name says, its
 ;; parts, and the names it exports, each with its own def: anchor.

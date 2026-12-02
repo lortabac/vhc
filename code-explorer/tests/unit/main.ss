@@ -286,6 +286,35 @@
                       (contains? err "dangling link")
                       (contains? err "src/a#b.txt.html"))))
 
+;;; A .chr file is marked up, and a broken one is the banner (spec §3, §4.3)
+
+;; The kind's dispatch, apart from the goldens (G17, D31, G8): one .chr that
+;; reads gets its token spans, and one broken on purpose gets the banner over
+;; plain lines. Both in one run, because the branch is the same one.
+(define chr-root (make-root! (string-append out-dir "/chr-root")))
+(define chr-out (string-append out-dir "/chr-out"))
+(define chr-list (string-append out-dir "/chr-files.txt"))
+
+(spit (string-append chr-root "/a.chr") ":- module(a, [type(t/0)]).\n")
+(spit (string-append chr-root "/b.chr") ":- module(b, [type(t/0)].\n")
+(spit chr-list "a.chr\nb.chr\n")
+
+;; The three markers as strings, so the checks read without nested escapes:
+;; the span's class attribute, the banner's, and the row's anchor.
+(define span-class (string-append "class=" (string #\") "tok "))
+(define banner-class (string-append "class=" (string #\") "banner"))
+(define row-anchor (string-append "id=" (string #\") "L1"))
+
+(let-values ([(status printed) (run-main (list chr-root chr-list chr-out))])
+  (let ([a (slurp-or-empty (string-append chr-out "/src/a.chr.html"))]
+        [b (slurp-or-empty (string-append chr-out "/src/b.chr.html"))])
+    (check-equal! "main: a .chr page is marked up" (list 0 #t #f)
+                  (list status (contains? a span-class) (contains? a banner-class)))
+    (check-equal! "main: a broken .chr is the banner and plain lines" (list #t #t #f)
+                  (list (contains? b banner-class)
+                        (contains? b row-anchor)
+                        (contains? b span-class)))))
+
 ;;; A file that isn't UTF-8
 
 (define bin-root (make-root! (string-append out-dir "/bin-root")))

@@ -147,6 +147,22 @@ a:hover {
   color: var(--keyword);
 }
 
+/* YCHR's own three classes (spec §4.3, D31): a variable, the word that
+   heads a directive, and an operator token. Only the classes a page writes
+   have a rule here: a rule name and a schema constructor take two words on
+   their page, and their task adds them (§4.3, G9, D31). */
+.tok.variable {
+  font-style: italic;
+}
+
+.tok.directive {
+  color: var(--keyword);
+}
+
+.tok.operator {
+  color: var(--muted);
+}
+
 /* A name the file defines (spec §4.4, D32): its name is the page's
    def: anchor, so a #def: jump lands on it and not on the row. */
 .tok.def {

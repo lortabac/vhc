@@ -27,7 +27,10 @@
     [(cx:hl_def) "def"]
     [(cx:hl_use) "use"]
     [(cx:hl_local) "use local"]
-    [(cx:hl_unresolved) "unresolved"]))
+    [(cx:hl_unresolved) "unresolved"]
+    [(cx:hl_variable) "variable"]
+    [(cx:hl_directive) "directive"]
+    [(cx:hl_operator) "operator"]))
 
 ;; The text a piece holds.
 (define (piece-text piece)

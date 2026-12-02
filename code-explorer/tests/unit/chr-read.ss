@@ -261,6 +261,30 @@
        corpus-files)
       (length corpus-files)))
 
+  ;;; The two fixtures broken on purpose (§3, D22, G8)
+
+  ;; What the corpus pass must find and nothing else: the path, the reason
+  ;; and the line the bad token or bracket starts on. The column the reader
+  ;; also gives is no part of it: the errors above pin that, on texts that
+  ;; do not move when a fixture gains a line.
+  ;; The order is reverse `git ls-files` order, because the pass conses its
+  ;; failures as it walks the corpus.
+  (define expected-failures
+    (list (cons "code-explorer/tests/fixtures/tree/nested/broken.chr"
+                (list cr:unclosed_bracket 3))
+          (cons "code-explorer/tests/fixtures/tree/nested/broken-string.chr"
+                (list cr:unterminated_string 3))))
+
+  ;; A corpus failure as the list above holds it: the path, the reason and
+  ;; the line, with the column dropped.
+  (define (failure-view failure)
+    (cons (car failure) (list-head (cdr failure) 2)))
+
+  ;; Is path one of the two broken on purpose?
+  (define (expected-failure? path)
+    (some? (memp (lambda (failure) (string=? path (car failure)))
+                 expected-failures)))
+
   ;;; Comments (spec §6.1, "Comments")
 
   (check-equal! "chr-read: a comment runs from its % to the end of the line"
@@ -730,13 +754,18 @@
   ;; a pass that stopped at the first one would name nothing (D41).
   (check-equal! "chr-read: no tracked YCHR file makes the reader raise"
                 '() raises)
-  ;; Every tracked .chr file reads: the corpus is what the reader is for.
-  (check-equal! "chr-read: every tracked YCHR file reads"
-                '() failures)
+  ;; The two files that do not read, and why: a `.chr` fixture broken on
+  ;; purpose is still a tracked `.chr` file, so the page must draw it (its
+  ;; banner) and the corpus pass must expect it (§3, D22, G8). The pair is
+  ;; the path, the reason, and the line the bad token or bracket starts on.
+  (check-equal! "chr-read: only the two broken fixtures fail to read"
+                expected-failures
+                (map failure-view failures))
   ;; A file that did not read has no token and no sentence either, so it
-  ;; lands here as well as in its own check above: the name says both.
-  (check-equal! "chr-read: no tracked YCHR file is unread or empty"
-                '() empties)
+  ;; lands here as well as in its own check above: its name says both.
+  (check-equal! "chr-read: no other tracked YCHR file is unread or empty"
+                '()
+                (filter (lambda (path) (not (expected-failure? path))) empties))
   (check-equal! "chr-read: every token's text is the source at its position"
                 '() bad-positions)
   (check-equal! "chr-read: every token of the corpus is one leaf, once"
