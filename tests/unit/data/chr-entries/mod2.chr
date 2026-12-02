@@ -1,0 +1,5 @@
+% A second module with a type of the same name as one of mod.chr's: a name
+% two imports both provide is the first import's, as a guess (§6.3).
+:- module(mod2, [type(thing/0)]).
+
+:- opaque_type thing.

@@ -8,9 +8,14 @@
 ;;; that data.
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
+        (code-explorer chr-index)
         (code-explorer tests harness)
-        (vhc match) (prefix (ychr ground-types cx_page) cx:)
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_chr) cr:))
+
+;;; An index over nothing: these pages draw what one file declares, and a page
+;;; that names another file's declaration is (§6.3) a task's own business.
+(define empty-index (build-chr-index "." '()))
 
 ;;; Views
 
@@ -67,7 +72,9 @@
 ;; The pieces of a text's lines, as the checks compare them, or its banner
 ;; and its plain lines when it does not read.
 (define (lines-of text)
-  (let-values ([(body _) (chr-page-body text (read-chr text) "vhc/chr/probe.chr")])
+  (let-values ([(body info gaps)
+                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
+                               empty-index)])
     (match body
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)]
@@ -97,8 +104,9 @@
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
 (define (info-of text)
-  (let-values ([(_ info)
-                (chr-page-body text (read-chr text) "vhc/chr/probe.chr")])
+  (let-values ([(body info gaps)
+                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
+                               empty-index)])
     (if info
         (list (cx:page_info-library info)
               (map (lambda (entry)
@@ -111,8 +119,9 @@
 
 ;; The sentence a broken text's page shows.
 (define (banner-of text)
-  (let-values ([(body _)
-                (chr-page-body text (read-chr text) "vhc/chr/probe.chr")])
+  (let-values ([(body info gaps)
+                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
+                               empty-index)])
     (match body
       [(cx:broken_body banner lines) banner]
       [(cx:code_body lines) 'read]

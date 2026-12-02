@@ -24,7 +24,7 @@
     chr-marked-kind position-marks)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer markup) (code-explorer chr-words)
-          (code-explorer chr-decl)
+          (code-explorer chr-decl) (code-explorer chr-index)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -153,29 +153,37 @@
 
   ;; The piece one name site draws (§4.4): the anchor a declaration's own name
   ;; is, a link to the declaration a type name names, or plain text for a name
-  ;; this file cannot place (T04's). text is what the engine hands the piece
-  ;; (see add-token-pieces! in (code-explorer markup)): the token's own text for
-  ;; the first site at a position and none for the rest, which is how an
-  ;; unlabelled field's anchor sits on its constructor's token (§6.4, D35).
+  ;; this file cannot place. A `use_module`'s module name is plain text too
+  ;; until the page draws the other page's link. text is what the engine hands
+  ;; the piece (see add-token-pieces! in (code-explorer markup)): the token's
+  ;; own text for the first site at a position and none for the rest, which is
+  ;; how an unlabelled field's anchor sits on its constructor's token (§6.4,
+  ;; D35).
   (define (site-piece site tooltips text)
     (match (cr:site-kind site)
       [(cr:def_site) (anchor-piece site (def-mark (cr:site-target site)) text)]
       [(cr:use_site) (use-piece site tooltips text)]
-      [(cr:unplaced_site) (cx:make-plain text)]))
+      [(cr:unplaced_site) (cx:make-plain text)]
+      [(cr:module_site) (cx:make-plain text)]))
 
   ;; The mark a declaration's own name is drawn with (G9, D31): `def` for a
   ;; type, a constraint, a function and an export-list name, and `def schema`
   ;; for a constructor and a field label, whose generated names §6.4 hangs off
-  ;; them.
+  ;; them. A def site has a row by construction: a name that lands on no
+  ;; declaration of its page is a module's, and its site is no def site (§6.2).
+  ;; A `none` here is a bug, and it stops the run rather than drawing a
+  ;; declaration with no mark.
   (define (def-mark kind)
-    (match kind
-      [(cr:dk_type) cx:hl_def]
-      [(cr:dk_constructor) cx:hl_def_schema]
-      [(cr:dk_field) cx:hl_def_schema]
-      [(cr:dk_constraint) cx:hl_def]
-      [(cr:dk_function) cx:hl_def]
-      [(cr:dk_rule) cx:hl_def]
-      [(cr:dk_export) cx:hl_def]))
+    (if kind
+        (match kind
+          [(cr:dk_type) cx:hl_def]
+          [(cr:dk_constructor) cx:hl_def_schema]
+          [(cr:dk_field) cx:hl_def_schema]
+          [(cr:dk_constraint) cx:hl_def]
+          [(cr:dk_function) cx:hl_def]
+          [(cr:dk_rule) cx:hl_def]
+          [(cr:dk_export) cx:hl_def])
+        (error 'def-mark "a declaration's own name with no row to mark")))
 
   ;; A declaration's own name: the run the page anchors, or the marked run
   ;; alone when the site carries no anchor — nothing to link to, so no id.
@@ -190,16 +198,21 @@
   ;; link to nowhere is worse than no link (§4.7). Every anchor a use site
   ;; carries is a declaration of this file's, so the table holds it; a miss is
   ;; a bug, and it stops the run rather than writing a sentence §4.6 has no row
-  ;; for.
+  ;; for. A use the lookup placed in another file is plain text as well: its
+  ;; link is that page's, and a page that wrote `#def:x` for it would link
+  ;; into itself — the cross-page href is the next task's, and this is the
+  ;; data it needs.
   (define (use-piece site tooltips text)
     (let ([anchor (cr:site-anchor site)])
-      (if anchor
-          (let ([title (hashtable-lookup tooltips anchor)])
-            (if title
-                (cx:make-linked cx:hl_use (string-append "#" anchor) title text)
-                (error 'use-piece "a use of an anchor no declaration wrote: "
-                       anchor)))
-          (cx:make-plain text))))
+      (cond
+        [(cr:site-path site) (cx:make-plain text)]
+        [anchor
+         (let ([title (hashtable-lookup tooltips anchor)])
+           (if title
+               (cx:make-linked cx:hl_use (string-append "#" anchor) title text)
+               (error 'use-piece "a use of an anchor no declaration wrote: "
+                      anchor)))]
+        [else (cx:make-plain text)])))
 
   ;;; The tooltips (spec §4.6, G5)
 
@@ -262,11 +275,17 @@
   ;; reader gave up on, with no record at all — a broken file has no module
   ;; name to show, and a guess in a header would be a lie (spec §3, D22, G7).
   ;; path is the file's path in the repo: it names a readable file that has no
-  ;; `:- module` (G7).
-  (define (chr-page-body text result path)
+  ;; `:- module` (G7), and it is what §6.3 looks a module's file up from.
+  ;; index holds the record the walk made of this file, so the text is walked
+  ;; once for the run and not again here; a file the run's list does not name
+  ;; (a test's own text) falls back to walking it.
+  ;; Second value: what the header and outline say, none for a broken file.
+  ;; Third: what the unresolved report gets, none for a broken file — a file
+  ;; nothing read has no name to report (§4.7, G11).
+  (define (chr-page-body text result path index)
     (match result
       [(cr:read_ok tokens _)
-       (let* ([info (chr-info result path)]
+       (let* ([info (chr-place path (indexed-info result path index) index)]
               [tooltips (tooltips-of (cr:chr_info-declarations info))])
          (values (cx:make-code_body
                   (markup-lines text
@@ -275,9 +294,17 @@
                                  (position-marks (cr:chr_info-positions info)))
                                 (sites->markup-sites
                                  (cr:chr_info-sites info) tooltips)))
-                 (some (page-info info))))]
+                 (some (page-info info))
+                 (some (chr-file-gaps path info index))))]
       [(cr:read_failed err)
-       (values (cx:make-broken_body (chr-banner err) (split-lines text)) none)]))
+       (values (cx:make-broken_body (chr-banner err) (split-lines text)) none
+               none)]))
+
+  ;; The record of this file's walk: the index's, when the run's list named the
+  ;; path, and otherwise the one this page's own read made.
+  (define (indexed-info result path index)
+    (let ([info (chr-index-info index path)])
+      (if info info (chr-info result path))))
 
   ;; What the page's header and outline say (§4.1, §4.6): the module's name,
   ;; bare — a YCHR module is named without parentheses, `ir` and not `(ir)`

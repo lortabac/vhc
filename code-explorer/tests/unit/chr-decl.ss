@@ -36,6 +36,91 @@
     (list (cr:site-kind s) (cr:site-line s) (cr:site-col s) (cr:site-name s)
           (cr:site-arity s) (cr:site-target s) (cr:site-anchor s)))
 
+  ;; A site as the checks compare it when its position is not the point: its
+  ;; kind, its name, its arity, the file it links to and whether that was a
+  ;; guess. The last two are none and #f here: a declaration parser reads one
+  ;; file, so §6.3's lookup is what fills them, and the checks below that care
+  ;; read cr:site-path and cr:site-guess directly.
+  (define (site-summary-view s)
+    (list (cr:site-kind s) (cr:site-name s) (cr:site-arity s)
+          (cr:site-path s) (cr:site-guess s)))
+
+  ;; The imports of a text, in file order, as (module carries-a-list entries),
+  ;; an entry being (kind name arity).
+  (define (imports-of text)
+    (map (lambda (import)
+           (list (cr:chr_import-module import) (cr:chr_import-list import)
+                 (map (lambda (entry)
+                        (list (cr:chr_import_entry-kind entry)
+                              (cr:chr_import_entry-name entry)
+                              (cr:chr_import_entry-arity entry)))
+                      (cr:chr_import-entries import))))
+         (cr:chr_info-imports (info-of text))))
+
+  ;; The sites of a text that a `use_module` makes — a module's name and the
+  ;; entries of its list — in file order.
+  (define (import-sites-of text)
+    (map site-summary-view
+         (filter (lambda (s)
+                   (cr:module_site? (cr:site-kind s)))
+                 (cr:chr_info-sites (info-of text)))))
+
+  ;; Does one of these sites stand at (line, col)?
+  (define (site-at? sites line col)
+    (some? (memp (lambda (site) (and (= (cr:site-line site) line)
+                                     (= (cr:site-col site) col)))
+                 sites)))
+
+  ;; The import entries of a text whose position is no site's: the two lists
+  ;; must agree about where an entry stands, or a page would draw it nowhere
+  ;; (§4.4).
+  (define (entry-position-problems text)
+    (let* ([info (info-of text)]
+           [sites (cr:chr_info-sites info)])
+      (let loop ([rest (cr:chr_info-imports info)] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (loop (cdr rest)
+                 (fold-left
+                  (lambda (bad entry)
+                    (if (site-at? sites (cr:chr_import_entry-line entry)
+                                  (cr:chr_import_entry-col entry))
+                        bad
+                        (cons (cr:chr_import_entry-name entry) bad)))
+                  bad
+                  (cr:chr_import-entries (car rest))))]))))
+
+  ;; The sites of a file whose new fields say the wrong thing: the lookup is
+  ;; §6.3's, so a declaration parser places no name in another file and
+  ;; guesses nothing, a module's name has no anchor and no row, every other
+  ;; site has both, and an unplaced one has the row it would land on.
+  (define (site-field-problems path sites)
+    (let loop ([rest sites] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let* ([site (car rest)]
+                [kind (cr:site-kind site)]
+                [right?
+                 (cond
+                   [(cr:site-path site) #f]
+                   [(cr:site-guess site) #f]
+                   [(cr:module_site? kind)
+                    (and (not (cr:site-anchor site))
+                         (not (cr:site-target site)))]
+                   [(cr:unplaced_site? kind)
+                    (and (not (cr:site-anchor site))
+                         (some? (cr:site-target site)))]
+                   [else
+                    (and (some? (cr:site-anchor site))
+                         (some? (cr:site-target site)))])])
+           (loop (cdr rest)
+                 (if right?
+                     bad
+                     (cons (site-line-problem path site "a field of a site is wrong")
+                           bad))))])))
+
   ;; A class position as the checks compare it: line, column, kind.
   (define (class-view c)
     (list (cr:class_position-line c) (cr:class_position-col c)
@@ -57,6 +142,10 @@
 
   ;; The views of the declarations of a text.
   (define (views-of text) (map decl-view (decls-of text)))
+
+  ;; An import whose list holds one entry of each shape §6.2 gives a row: a
+  ;; type, a constraint and a function.
+  (define import-text ":- use_module(core, [type(t/0), c/1, fun f/1]).\n")
 
   ;; The constructor declarations of a text: the `'vhc-core'` case needs one
   ;; where the type's own name is not what it looks for.
@@ -467,6 +556,7 @@
                       (duplicate-anchors anchors))
                  (bad-anchors path decls)
                  (site-problems path text table info)
+                 (site-field-problems path sites)
                  (site-order-problems path sites)
                  (site-token-problems path table sites))))])))))
 
@@ -564,10 +654,10 @@
                 (list (list 1 13) (list 1 22) (list 1 22) (list 1 22))
                 (map decl-position (decls-of positional-text)))
   (check-equal! "chr-decl: the constructor's site comes before its fields'"
-                (list (list cr:def_site 1 13 "pos" 0 cr:dk_type "def:pos")
-                      (list cr:def_site 1 22 "pt" 2 cr:dk_constructor "def:pt")
-                      (list cr:def_site 1 22 "pt-1" 0 cr:dk_field "def:pt-1")
-                      (list cr:def_site 1 22 "pt-2" 0 cr:dk_field "def:pt-2"))
+                (list (list cr:def_site 1 13 "pos" 0 (some cr:dk_type) "def:pos")
+                      (list cr:def_site 1 22 "pt" 2 (some cr:dk_constructor) "def:pt")
+                      (list cr:def_site 1 22 "pt-1" 0 (some cr:dk_field) "def:pt-1")
+                      (list cr:def_site 1 22 "pt-2" 0 (some cr:dk_field) "def:pt-2"))
                 (sites-of positional-text))
   ;; G14: a positional field mints `C-i` and no `C-with-i` — only the
   ;; accessor is generated (checker/schema.sls's Note [Generated names]).
@@ -581,17 +671,17 @@
                 '()
                 (filter (lambda (s) (eq? (car s) cr:use_site)) (sites-of fn-text)))
   (check-equal! "chr-decl: a type name inside a function type is a site"
-                (list (list cr:use_site 2 33 "color" 0 cr:dk_type "def:color"))
+                (list (list cr:use_site 2 33 "color" 0 (some cr:dk_type) "def:color"))
                 (filter (lambda (s) (eq? (car s) cr:use_site))
                         (sites-of fn-type-text)))
 
   (check-equal! "chr-decl: a constraint's type name links, its built-in does not"
-                (list (list cr:use_site 2 24 "color" 0 cr:dk_type "def:color"))
+                (list (list cr:use_site 2 24 "color" 0 (some cr:dk_type) "def:color"))
                 (filter (lambda (s) (eq? (car s) cr:use_site))
                         (sites-of note-text)))
 
   (check-equal! "chr-decl: a function's signature resolves through list"
-                (list (list cr:use_site 2 24 "color" 0 cr:dk_type "def:color"))
+                (list (list cr:use_site 2 24 "color" 0 (some cr:dk_type) "def:color"))
                 (filter (lambda (s) (eq? (car s) cr:use_site))
                         (sites-of function-text)))
 
@@ -599,9 +689,74 @@
   ;; not dropped: T04 turns it into a link or a mark in one place (§6.2,
   ;; §6.3). `use_module` is what would place it.
   (check-equal! "chr-decl: a type nothing declares stays unplaced"
-                (list (list cr:unplaced_site 1 27 "number" 0 cr:dk_type #f))
+                (list (list cr:unplaced_site 1 27 "number" 0 (some cr:dk_type) #f))
                 (filter (lambda (s) (eq? (car s) cr:unplaced_site))
                         (sites-of ":- chr_type n ---> n(x :: number).\n")))
+
+  ;;; The sites a `use_module` makes (Note [What a use_module gives a page])
+
+  ;; The directive itself declares nothing: one site for the module's name, and
+  ;; no file yet — §6.3's lookup is what fills `path`, and a one-file walk asks
+  ;; no other file.
+  (check-equal! "chr-decl: use_module(M) is one module site and no declaration"
+                (list '() (list (list cr:module_site "base" 0 #f #f))
+                      (map cr:site-path
+                           (cr:chr_info-sites (info-of ":- use_module(base).\n")))
+                      (map cr:site-guess
+                           (cr:chr_info-sites (info-of ":- use_module(base).\n"))))
+                (list (decls-of ":- use_module(base).\n")
+                      (import-sites-of ":- use_module(base).\n")
+                      (list #f) (list #f)))
+
+  ;; `use_module(M)` and `use_module(M, [])` differ, and the import is where
+  ;; that is written: no site says which one it was.
+  (check-equal! "chr-decl: an import records whether it carries a list"
+                (list (list (list "base" #f '()))
+                      (list (list "base" #t '())))
+                (list (imports-of ":- use_module(base).\n")
+                      (imports-of ":- use_module(base, []).\n")))
+
+  ;; One list, three shapes: the module's name first, then the entries in list
+  ;; order, which is (line, col) order too (import-text, defined above).
+  (check-equal! "chr-decl: an import list gives its module, its entries and their order"
+                (list (list "core" #t (list (list cr:dk_type "t" 0)
+                                            (list cr:dk_constraint "c" 1)
+                                            (list cr:dk_function "f" 1))))
+                (imports-of import-text))
+
+  (check-equal! "chr-decl: the module's site comes before its entries'"
+                (list (list cr:module_site "core" 0 #f #f)
+                      (list cr:unplaced_site "t" 0 #f #f)
+                      (list cr:unplaced_site "c" 1 #f #f)
+                      (list cr:unplaced_site "f" 1 #f #f))
+                (map site-summary-view (cr:chr_info-sites (info-of import-text))))
+
+  (check-equal! "chr-decl: every entry's position is one of the file's sites"
+                '()
+                (entry-position-problems import-text))
+
+  ;; A library is external (§6.2): the import says so and no site is minted,
+  ;; since no page of the run is the library's.
+  (check-equal! "chr-decl: a library import is recorded and gives no site"
+                (list (list (list "library(lists)" #f '())) '())
+                (list (imports-of ":- use_module(library(lists)).\n")
+                      (map site-summary-view
+                           (cr:chr_info-sites
+                            (info-of ":- use_module(library(lists)).\n")))))
+
+  ;; An entry names the other module's declaration and not this file's: a type
+  ;; of the same name here does not claim its site (Note [What a use_module
+  ;; gives a page]).
+  (check-equal! "chr-decl: an entry of a type this file declares stays unplaced"
+                (list (list cr:unplaced_site "thing" 0 #f #f))
+                (map site-summary-view
+                     (filter (lambda (s)
+                               (and (cr:unplaced_site? (cr:site-kind s))
+                                    (string=? "thing" (cr:site-name s))))
+                             (cr:chr_info-sites
+                              (info-of (string-append
+                                        ":- use_module(mod, [type(thing/0)]).\n"
+                                        ":- opaque_type thing.\n"))))))
 
   ;;; The repeat rule (D32's `:2`, `:3`)
 
@@ -634,8 +789,8 @@
   ;; Its anchor is written on the entry's own name token: `loc` at column 20
   ;; and `p` at column 28 of the header's line.
   (check-equal! "chr-decl: an exp: anchor stands on the entry's token"
-                (list (list cr:def_site 1 20 "loc" 0 cr:dk_export "exp:loc")
-                      (list cr:def_site 1 28 "p" 1 cr:dk_export "exp:p/1"))
+                (list (list cr:def_site 1 20 "loc" 0 (some cr:dk_export) "exp:loc")
+                      (list cr:def_site 1 28 "p" 1 (some cr:dk_export) "exp:p/1"))
                 (sites-of export-only-text))
 
   ;; A name the export list holds twice and the file does not declare gets
@@ -685,9 +840,19 @@
 
   ;;; What declares nothing
 
-  (check-equal! "chr-decl: an equation, an unnamed rule and a use_module declare nothing"
-                (list '() '())
-                (list (views-of nothing-text) (sites-of nothing-text)))
+  (check-equal! "chr-decl: an equation and an unnamed rule declare nothing"
+                '()
+                (views-of nothing-text))
+
+  ;; A `use_module` declares nothing either, and is no name site of its own
+  ;; but the two its sentences make: the module's name and each entry (§6.2,
+  ;; Note [What a use_module gives a page]). An `inline`, an equation and an
+  ;; unnamed rule make none.
+  (check-equal! "chr-decl: a use_module's sites are its module and its entries"
+                (list (list cr:module_site 2 15 "scheme" 0 #f #f)
+                      (list cr:module_site 3 15 "core" 0 #f #f)
+                      (list cr:unplaced_site 3 27 "loc" 0 (some cr:dk_type) #f))
+                (sites-of nothing-text))
 
   (check-equal! "chr-decl: a rule is a declaration with no anchor"
                 (list (list cr:dk_rule "paint" #f 2 #f #f 0 #f))

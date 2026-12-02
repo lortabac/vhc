@@ -1,0 +1,4 @@
+% One of two files named hit.chr: this one shares two directories with a
+% probe at tests/unit/data/chr-guess/sub/, so §6.3's third step picks it.
+:- module(hit, [type(flag/0)]).
+:- chr_type flag ---> yes ; no.

@@ -11,7 +11,12 @@
 (library (code-explorer chr-decl)
   (export
     ;; The declarations of one read
-    chr-info)
+    chr-info
+    ;; Whether a site is one of an import's entries
+    import-entry-site?
+    ;; The lookups another file's placement asks for (§6.3, code-explorer
+    ;; chr-index): the same rule, one copy
+    entry-at? find-declaration find-named)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer chr-read) (code-explorer chr-words)
           (code-explorer anchor)
@@ -252,16 +257,17 @@
 
   ;; What one file's walk has built: the count of each anchor base minted so
   ;; far (D32), every declaration of the file and every class position, both
-  ;; in reverse, and the declarations and sites of the sentence being
-  ;; walked, also in reverse (Note [The two passes agree]).
+  ;; in reverse, its `use_module`s in reverse, and the declarations and sites
+  ;; of the sentence being walked, also in reverse (Note [The two passes
+  ;; agree]).
   (define-record-type walker
     (fields (mutable counts) (mutable all) (mutable positions)
-            (mutable declarations) (mutable sites))
+            (mutable imports) (mutable declarations) (mutable sites))
     (sealed #t))
 
   ;; A walk over no sentence yet.
   (define (new-walker)
-    (make-walker (make-hashtable string-hash string=?) '() '() '() '()))
+    (make-walker (make-hashtable string-hash string=?) '() '() '() '() '()))
 
   ;; A sentence's contribution to the page, in file order: its declarations
   ;; and its sites. header? marks the chunk the `:- module` directive makes,
@@ -287,6 +293,16 @@
   ;; One site more, at the end of this sentence's sites.
   (define (add-site! w site)
     (walker-sites-set! w (cons site (walker-sites w))))
+
+  ;; One `use_module` more, at the end of the walk's.
+  (define (add-import! w import)
+    (walker-imports-set! w (cons import (walker-imports w))))
+
+  ;; The site a name that only the lookup can place is held as: unplaced,
+  ;; with the row it would land on and neither an anchor nor a file yet.
+  (define (make-unplaced-site tok name arity target)
+    (cr:make-site cr:unplaced_site (cr:token-line tok) (cr:token-col tok)
+                  name arity target none none #f))
 
   ;; One class position more, at the end of the walk's.
   (define (add-position! w tok kind)
@@ -341,17 +357,19 @@
       (add-site! w (cr:make-site cr:def_site (cr:token-line tok)
                                  (cr:token-col tok) (declaring-name decl)
                                  (declaring-arity decl)
-                                 (declaring-kind decl)
-                                 (some anchor)))))
+                                 (some (declaring-kind decl))
+                                 (some anchor) none #f))))
 
   ;;; The directives
 
   ;; What one `:-` sentence declares, by the word that heads it (§6.2). The
   ;; words are (code-explorer chr-words)' and not this file's:
   ;; `declaring-directive-word?` keeps the six of the sixteen §6.2 gives a row
-  ;; to, and of those four have something here to read. `module` and
-  ;; `use_module` declare nothing (the header is the module's, and an import
-  ;; brings names in, which is T04's), and the rest declare nothing at all.
+  ;; to, and of those five have something here to read. `module` has nothing:
+  ;; its own two lists are pass 2's. `use_module` declares no declaration — what
+  ;; it brings in is another file's — but it is where the import a resolver
+  ;; reads and the sites a page draws come from: its module name's, and each
+  ;; entry's.
   (define (declare-directive! w head rest)
     (let ([word (atom-name head)])
       (if (declaring-directive-word? word)
@@ -360,6 +378,7 @@
             [(string=? word "opaque_type") (declare-opaque! w rest)]
             [(string=? word "chr_constraint") (declare-constraints! w rest)]
             [(string=? word "function") (declare-functions! w rest)]
+            [(string=? word "use_module") (declare-import! w rest)]
             [else (void)])
           (void))))
 
@@ -587,6 +606,155 @@
                                                    none none 0 #f))
           (void))))
 
+  ;;; The imports
+
+  #| Note [What a `use_module` gives a page]
+
+  §6.2's second row declares nothing: a module is no declaration of the
+  language, and what a page can draw for the directive is the module's name,
+  which links to the file `M.chr` names (§6.3), and each entry of its import
+  list, which links to the declaration it names in that file.
+
+  Both are sites, minted in the walk that declares, for the reason a
+  declaration's site is (Note [A declaration is a position, too]): a second
+  walk over the sentences could disagree with this one about where a token
+  stands.
+
+  - the module's name is a `module_site`, on the name's token, with no anchor
+    and no row: a module is nothing a page anchors;
+  - each entry of the list is an `unplaced_site`, on the entry's own name
+    token, carrying the row the entry names. The shapes are an export list's
+    (`type(T/N)`, `c/N`, `fun f/N`), so `export-entry` reads them and no new
+    parser is written for a list of imports.
+
+  An entry names the other module's declaration, so this file's own
+  declarations must not claim it: `place-sites` leaves every entry site
+  alone (`import-entry-site?`), and so does the report, where an entry the
+  lookup finds nothing for is plain text and not a gap (§4.7).
+
+  `use_module(library(L))` names a library, which §6.2 says is external: the
+  run has no file for it, so no site is minted and the tokens stay plain. The
+  import is kept, spelled `library(L)`, because "this file leans on a
+  library the repo has no source for" is what the report's second section
+  asks (D29). A module actually named `library` would be read as that
+  external form, which is what §6.2's row says a `library(...)` module is;
+  no file of the repo has one.
+  |#
+
+  ;; What one `use_module` gives the walk (Note [What a use_module gives a
+  ;; page]): the module's name, the entries of its list, and the import they
+  ;; make. The directive's whole argument list is one group, `use_module(...)`
+  ;; — `module`'s own shape, and why the header is read with a `group-at` too
+  ;; (`module-directive`).
+  (define (declare-import! w rest)
+    (let ([args (group-at rest 0)])
+      (if args
+          (match args
+            [(cons name-item more)
+             (let ([tok (item-name-token name-item)])
+               (if tok (declare-import-name! w tok more) (void)))]
+            [else (void)])
+          (void))))
+
+  ;; One `use_module`, read from the token of the name it gives: the word
+  ;; `library` makes a library of the rest, and any other word a module.
+  (define (declare-import-name! w tok rest)
+    (let ([word (atom-name tok)])
+      (if (string=? word "library")
+          (declare-library! w rest)
+          (declare-module! w tok word rest))))
+
+  ;; `use_module(library(L))`, which has no file in the run and so no site.
+  ;; A shape that names no library declares nothing.
+  (define (declare-library! w rest)
+    (let ([name (library-name (group-at rest 0))])
+      (if name
+          (add-import! w (cr:make-chr_import (string-append "library(" name ")")
+                                             #f '()))
+          (void))))
+
+  ;; The name a `library(...)` group holds: its one item, when that item is
+  ;; an atom and the group holds nothing else.
+  (define (library-name group)
+    (if group
+        (match group
+          [(cons item ()) (item-name item)]
+          [else none])
+        none))
+
+  ;; `use_module(M)` or `use_module(M, [entries])`: one module site, one site
+  ;; per entry in list order, and the import.
+  (define (declare-module! w tok name rest)
+    (let* ([list-items (import-list rest)]
+           [entries (import-entries list-items)])
+      (add-site! w (cr:make-site cr:module_site (cr:token-line tok)
+                                 (cr:token-col tok) name 0 none none none #f))
+      (for-each (lambda (entry) (add-entry-site! w entry)) entries)
+      (add-import! w (cr:make-chr_import name (some? list-items) entries))))
+
+  ;; The items of an import list, none when the directive has no list:
+  ;; `use_module(M)` holds nothing after the name, and `use_module(M, [..])`
+  ;; the comma and the group. An empty list is a list (`some '()`), which is
+  ;; what an import that admits nothing says.
+  (define (import-list rest)
+    (match rest
+      [(cons comma (cons item ()))
+       (if (comma-item? comma)
+           (match item
+             [(cr:group _ inner _) (some inner)]
+             [else none])
+           none)]
+      [else none]))
+
+  ;; The entries of an import list, in list order: the shapes of an export
+  ;; list's entries (§6.2), and no word for any other shape.
+  (define (import-entries list-items)
+    (if list-items
+        (let loop ([rest (split-commas list-items)] [done '()])
+          (cond
+            [(null? rest) (reverse done)]
+            [else
+             (let ([entry (export-entry (car rest))])
+               (loop (cdr rest)
+                     (if entry (cons (import-entry entry) done) done)))]))
+        '()))
+
+  ;; One entry of an import list, from the declaration `export-entry` read it
+  ;; as: the row it names, the name and arity it spells, and where it is
+  ;; written — the position its site has.
+  (define (import-entry decl)
+    (cr:make-chr_import_entry (cr:declaration-kind decl)
+                              (cr:declaration-name decl)
+                              (cr:declaration-arity decl)
+                              (cr:declaration-line decl)
+                              (cr:declaration-col decl)))
+
+  ;; One entry's site: unplaced, on the entry's own name token, carrying the
+  ;; row the entry names so that a page knows what a link would land on.
+  (define (add-entry-site! w entry)
+    (add-site! w (cr:make-site cr:unplaced_site
+                               (cr:chr_import_entry-line entry)
+                               (cr:chr_import_entry-col entry)
+                               (cr:chr_import_entry-name entry)
+                               (cr:chr_import_entry-arity entry)
+                               (some (cr:chr_import_entry-kind entry))
+                               none none #f)))
+
+  ;; Is this site one of these imports' entries? An entry names the other
+  ;; module's declaration, so this file's own declarations claim none of
+  ;; them, and a page draws one plain where the lookup finds nothing (§4.7).
+  (define (import-entry-site? site imports)
+    (some? (memp (lambda (import) (entry-at? site (cr:chr_import-entries import)))
+                 imports)))
+
+  ;; Does one of these entries stand where site stands? Two sites of one
+  ;; file stand at one token each, so the position is the site's identity.
+  (define (entry-at? site entries)
+    (some? (memp (lambda (entry)
+                   (and (= (cr:site-line site) (cr:chr_import_entry-line entry))
+                        (= (cr:site-col site) (cr:chr_import_entry-col entry))))
+                 entries)))
+
   ;;; The type names a declaration spells
 
   ;; The seven built-in type names (§6.2): YCHR's five (`Types.hs`'s
@@ -651,10 +819,10 @@
     (declare-type-uses! w rest))
 
   ;; One type name's site: unplaced until the file's declarations say whether
-  ;; a type of that name stands in it (Note [What is no site]).
+  ;; a type of that name stands in it (Note [What is no site]), and then
+  ;; until the lookup says which module it comes from (§6.3).
   (define (add-type-site! w tok name arity)
-    (add-site! w (cr:make-site cr:unplaced_site (cr:token-line tok)
-                               (cr:token-col tok) name arity cr:dk_type none)))
+    (add-site! w (make-unplaced-site tok name arity (some cr:dk_type))))
 
   ;;; The header
 
@@ -856,7 +1024,7 @@
     (cr:make-site cr:use_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  kind anchor))
+                  (some kind) anchor none #f))
 
   ;; The `exp:` declaration an export entry stands for: the export list's own
   ;; anchor, on the entry's own name token (D32).
@@ -871,7 +1039,7 @@
     (cr:make-site cr:def_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  cr:dk_export (some anchor)))
+                  (some cr:dk_export) (some anchor) none #f))
 
   ;; The declaration an export entry names: by its own kind — and, since YCHR
   ;; has one namespace for constraints and functions (§6.3), a `c/N` entry
@@ -988,9 +1156,15 @@
   ;; Every type name placed, now that the file's declarations are known: a
   ;; name a `chr_type` or an `opaque_type` of this file declares is a
   ;; `use_site` that links to it, and any other stays unplaced (Note [What is
-  ;; no site]).
-  (define (place-sites declarations sites)
-    (map (lambda (site) (place-site declarations site)) sites))
+  ;; no site]). An import's entry names another module's declaration, so it is
+  ;; no type name of this file's and the lookup places it (Note [What a
+  ;; use_module gives a page]).
+  (define (place-sites declarations sites imports)
+    (map (lambda (site)
+           (if (import-entry-site? site imports)
+               site
+               (place-site declarations site)))
+         sites))
 
   ;; One site placed, if it is a type name waiting for an answer.
   (define (place-site declarations site)
@@ -1033,7 +1207,8 @@
     (let* ([w (new-walker)]
            [chunks (chunks-of! w sentences)]
            [declarations (reverse (walker-all w))]
-           [positions (reverse (walker-positions w))])
+           [positions (reverse (walker-positions w))]
+           [imports (reverse (walker-imports w))])
       (let-values ([(name exports) (header-of sentences)])
         (let* ([product (header-product w declarations exports)])
           (let-values ([(all-declarations all-sites) (assembly chunks product)])
@@ -1041,16 +1216,17 @@
               (cr:make-chr_info
                (some (or name (module-from-path path)))
                declared
-               (place-sites declared all-sites)
-               positions)))))))
+               (place-sites declared all-sites imports)
+               positions
+               imports)))))))
 
   ;; What one read of a YCHR text declares (§6.2): its module, every
-  ;; declaration with its anchor and its export mark, the name sites and the
-  ;; class positions, in file order. path is the file's path in the repo: it
-  ;; names a file with no `:- module` (G7). Pure: no I/O, no state outside
-  ;; the call, and nothing it can raise on — a file the reader gave up on
-  ;; declares nothing.
+  ;; declaration with its anchor and its export mark, the name sites, the
+  ;; class positions and the `use_module`s, in file order. path is the file's
+  ;; path in the repo: it names a file with no `:- module` (G7). Pure: no
+  ;; I/O, no state outside the call, and nothing it can raise on — a file the
+  ;; reader gave up on declares nothing.
   (define (chr-info result path)
     (match result
       [(cr:read_ok tokens sentences) (walk sentences path)]
-      [(cr:read_failed err) (cr:make-chr_info none '() '() '())])))
+      [(cr:read_failed err) (cr:make-chr_info none '() '() '() '())])))

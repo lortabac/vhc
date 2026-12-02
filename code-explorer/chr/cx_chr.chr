@@ -14,6 +14,7 @@
                    type(sentence/0), type(read_reason/0), type(read_error/0),
                    type(read_result/0), type(declaration_kind/0),
                    type(declaration/0), type(site_kind/0), type(site/0),
+                   type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
                    type(chr_info/0)]).
 % For opt, which a declaration's anchor and a file's module are: a
@@ -135,30 +136,75 @@
                                          owner :: opt(string), arity :: int,
                                          exported :: bool).
 
-% What a name site of a declaration is (spec §4.4, §6.2). def_site: a token
-% a declaration's anchor is written on — a declaration's own name, or a
-% field's, or the export list's for an `exp:`. use_site: a type name in a
-% field, in a constraint's arguments or in a function's signature that names
-% a declaration of this file, so the run draws a link to it. unplaced_site:
-% the same use of a name the run cannot place — a type a `use_module` brings
-% in, or one nothing declares. It is held, not solved, so that the pass that
-% resolves a declaration's names (§6.3, T04) turns it into a link or a mark
-% in one place; until then a page draws it as plain text.
-:- chr_type site_kind ---> def_site ; use_site ; unplaced_site.
+% What a name site is (spec §4.4, §6.2). def_site: a token a declaration's
+% anchor is written on — a declaration's own name, or a field's, or the
+% export list's for an `exp:`. use_site: a type name in a field, in a
+% constraint's arguments or in a function's signature that names a
+% declaration the run places, so a page draws a link to it; that declaration
+% is this file's or one of a module this file uses (§6.3). unplaced_site: the
+% same use of a name the run cannot place — a type a `use_module` brings in
+% that the run finds nowhere, or one nothing declares — and an entry of an
+% import list, which names a declaration of the module it comes from and not
+% one of this file's. module_site: the module name of a `:- use_module(M)`
+% row, which declares nothing and links to the file `M.chr` names (§6.2); no
+% anchor, since a module is nothing a page anchors. A site the file's own
+% declarations do not settle is held, not solved, so that the pass that
+% resolves a declaration's names across modules (§6.3, code-explorer
+% chr-index) turns it into a link or a mark in one place; a page draws the
+% ones it leaves plain as plain text (T04b draws the links).
+:- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site.
 
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
 % function's arguments, an export entry's `/N`), the row it declares or lands
-% on, and its anchor — the one it mints for a def_site, the one it links to
-% for a use_site, none for an unplaced_site. target is a declaration_kind
-% because a link's tooltip names the thing it lands on (G5): `type:` for a
+% on, its anchor — the one it mints for a def_site, the one it links to for a
+% use_site, none for an unplaced_site and for a module_site — the file its
+% link goes to, and whether the run guessed that file.
+% target is none where the name lands on a page and on no declaration of it,
+% which is a module's name and nothing else: a module is no declaration of
+% the language (§6.2), and a dk_module row would have to be kept out by hand
+% of every rule that reads a declaration_kind. Elsewhere it is what the link
+% lands on, because a link's tooltip names the thing (G5): `type:` for a
 % type, `constraint p/1:` for a constraint. An unplaced site still says what
-% it would be, and that is dk_type today: a type name is the only name a
-% §6.2 declaration resolves (§6.3's terms are T04's).
+% it would be.
+% path is the file a link goes to when it is not this page, and none when it
+% is this page or the site links nowhere: §6.3's lookup fills it, since a
+% declaration parser knows nothing of another file. guess is #t when the file
+% is a guess, which has two sources: §6.3 ended at its third step, where the
+% build's groups never show that directory the module; or two imports of
+% different files both provide the name, a file YCHR rejects. A page that
+% links one says so in the link's tooltip (§4.4, D22 — the drawing is T04b's,
+% and no tooltip carries this yet).
 :- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
                            name :: string, arity :: int,
-                           target :: declaration_kind,
-                           anchor :: opt(string)).
+                           target :: opt(declaration_kind),
+                           anchor :: opt(string),
+                           path :: opt(string),
+                           guess :: bool).
+
+% One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
+% the row it names, its name, its arity and where it is written. It names a
+% declaration of the module its directive names, so its site is an
+% unplaced_site until the lookup (§6.3) finds that declaration.
+:- chr_type chr_import_entry ---> chr_import_entry(kind :: declaration_kind,
+                                                   name :: string, arity :: int,
+                                                   line :: int, col :: int).
+
+% One `:- use_module` of a file (§6.2): the module's name as the source
+% spells it, whether the directive carries an import list, and the entries
+% that list holds, in list order. The name is the whole `library(lists)` for
+% the external form. It is looked up like any other, and §6.3 finds nothing —
+% no file of the run is `library(lists).chr` — which is exactly what makes the
+% file lean (D29); no site is minted for it, since a library is external and
+% nothing of the run is named by it (§6.2).
+% list is #t for a directive with a list of any length: `use_module(M, [])`
+% and `use_module(M)` differ, and no site says which one it was.
+% This is the resolver's input as data, so it repeats the position each of
+% its entries has as a site — exactly as a declaration repeats its own site's
+% position, and for the same reason: what a page draws and what a rule reads
+% come from one walk.
+:- chr_type chr_import ---> chr_import(module :: string, list :: bool,
+                                       entries :: list(chr_import_entry)).
 
 % What a token's class is when it depends on where the token stands (spec
 % §4.3, G9). A position and not a word: `module` is a field label in ten
@@ -176,11 +222,12 @@
 
 % What one read of a `.chr` file declares (spec §6.2). module is the name a
 % `:- module` directive gives it, or — for a readable file with none — its
-% path's last component without `.chr` (G7); declarations, sites and
-% positions are all in file order, and the sites in (line, col) order, which
-% is what the markup's cursor needs (§4.4). A file the reader gave up on has
-% no module and nothing else: it is drawn as plain text (D22).
+% path's last component without `.chr` (G7); declarations, sites, positions
+% and imports are all in file order, and the sites in (line, col) order,
+% which is what the markup's cursor needs (§4.4). A file the reader gave up
+% on has no module and nothing else: it is drawn as plain text (D22).
 :- chr_type chr_info ---> chr_info(module :: opt(string),
                                     declarations :: list(declaration),
                                     sites :: list(site),
-                                    positions :: list(class_position)).
+                                    positions :: list(class_position),
+                                    imports :: list(chr_import)).

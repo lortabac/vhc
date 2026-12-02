@@ -1,0 +1,8 @@
+% A module another file imports with a list of entries: a type, another type
+% the list leaves out, a constraint and a function (§6.2's two rows).
+:- module(mod, [type(thing/0), type(other/0), c/1, fun f/1]).
+
+:- opaque_type thing.
+:- opaque_type other.
+:- chr_constraint c/1.
+:- function f/1.

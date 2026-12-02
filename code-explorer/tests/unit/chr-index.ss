@@ -1,0 +1,555 @@
+;;; Tests for (code-explorer chr-index): §6.3's lookup over the run's `.chr`
+;;; files — its three steps, the name a hit must declare, what an import's list
+;;; admits and leaves out — and the two records it hands the page pass and the
+;;; report (§4.7, G11).
+;;;
+;;; Every lookup is over a list the test builds, never over the filesystem: a
+;;; `.chr` file on disk that the list does not name is no module's file, and
+;;; the two pins of §1.5 are what would fail on an implementation that reads
+;;; the disk. The last section is the corpus pass, the real index over every
+;;; tracked `.chr`, with floors and a printed tally.
+;;;
+;;; Everything is local to the let, and every definition stands above every
+;;; check: run.ss loads every test file into one process over one body, so a
+;;; top-level define here would shadow another file's, and a `let` body defines
+;;; before it checks.
+(import (chezscheme) (code-explorer text) (code-explorer chr-read)
+        (code-explorer chr-decl) (code-explorer chr-index)
+        (code-explorer tests harness)
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:)
+        (prefix (ychr ground-types cx_page) cx:))
+
+(let ()
+
+  ;;; Views and readers
+
+  ;; The info of a text read at a path: a file with no `:- module` takes the
+  ;; path's last component (G7), so the path is part of every check below.
+  (define (info-at path text) (chr-info (read-chr text) path))
+
+  ;; The info of a file of the repo, read as it is.
+  (define (info-of-file path) (info-at path (read-file->string path)))
+
+  ;; A path's sites, placed against an index.
+  (define (placed-file index path) (chr-place path (info-of-file path) index))
+
+  ;; A text's sites, placed against an index: a file that stands nowhere, for
+  ;; the cases whose file is a probe and not a fixture.
+  (define (placed-text index path text)
+    (chr-place path (info-at path text) index))
+
+  ;; A placed site as the checks compare it: its kind, the name it spells, the
+  ;; file it lands in and whether that file was a guess. A path is a string or
+  ;; #f, so a check reads `"…/base.chr"` or `#f` and never `(some …)`.
+  (define (site-view site)
+    (list (cr:site-kind site) (cr:site-name site) (cr:site-arity site)
+          (cr:site-path site) (cr:site-guess site)))
+
+  ;; The sites of a file that are `use_module`s' module names.
+  (define (module-sites info)
+    (map site-view
+         (filter (lambda (site) (cr:module_site? (cr:site-kind site)))
+                 (cr:chr_info-sites info))))
+
+  ;; The first type name a file spells, as its kind, its path, its anchor and
+  ;; whether the path was a guess: what a link goes to, and what it lands on.
+  ;; An import's entry of the same name is skipped: it names the other
+  ;; module's declaration and is checked on its own (`entry-target`).
+  (define (target-of info name)
+    (let ([imports (cr:chr_info-imports info)])
+      (let ([found (find (lambda (site)
+                           (and (not (cr:module_site? (cr:site-kind site)))
+                                (not (cr:def_site? (cr:site-kind site)))
+                                (not (import-entry-site? site imports))
+                                (string=? (cr:site-name site) name)))
+                         (cr:chr_info-sites info))])
+        (if found
+            (list (cr:site-kind found) (cr:site-name found)
+                  (if (cr:site-path found) (cr:site-path found) #f)
+                  (if (cr:site-anchor found) (cr:site-anchor found) #f)
+                  (cr:site-guess found))
+            none))))
+
+  ;; How many sites of a placed file are still unplaced.
+  (define (unplaced-count info)
+    (length (filter (lambda (site) (cr:unplaced_site? (cr:site-kind site)))
+                    (cr:chr_info-sites info))))
+
+  ;; An import as the checks compare it: the module's name, whether it carries
+  ;; a list, and its entries as (kind name arity).
+  (define (import-view import)
+    (list (cr:chr_import-module import) (cr:chr_import-list import)
+          (map (lambda (entry)
+                 (list (cr:chr_import_entry-kind entry)
+                       (cr:chr_import_entry-name entry)
+                       (cr:chr_import_entry-arity entry)))
+               (cr:chr_import-entries import))))
+
+  ;; The imports of a text, in file order.
+  (define (imports-of text)
+    (map import-view (cr:chr_info-imports (info-at "x/probe.chr" text))))
+
+  ;; The site of one import's entry after the lookup, as (module path anchor):
+  ;; the entry names a declaration of the module its own directive names.
+  (define (entry-target index text name)
+    (let* ([placed (placed-text index "x/probe.chr" text)]
+           [found (find (lambda (site)
+                          (and (cr:use_site? (cr:site-kind site))
+                               (string=? (cr:site-name site) name)))
+                        (cr:chr_info-sites placed))])
+      (if found
+          (list (cr:chr_import-module (car (cr:chr_info-imports placed)))
+                (cr:site-path found) (cr:site-anchor found))
+          none)))
+
+  ;; The report's record of a text, with the lookup applied first.
+  (define (gaps-of index path text)
+    (chr-file-gaps path (placed-text index path text) index))
+
+  ;; The names of a gaps record, as (name line).
+  (define (gap-names gap)
+    (map (lambda (name) (list (cx:unresolved_name-name name)
+                              (cx:unresolved_name-line name)))
+         (cx:file_gaps-names gap)))
+
+  ;; Is name one of names?
+  (define (member? names name)
+    (some? (memp (lambda (other) (string=? other name)) names)))
+
+  ;; The tracked paths, git's answer: the corpus pass sees the repo, not a list
+  ;; a test kept (spec §12, D41).
+  (define (tracked-paths!)
+    (let ([status (system (string-append
+                           "git -c core.quotePath=false ls-files > "
+                           "build/explorer-chr-index-files.txt"))])
+      (if (= 0 status)
+          (filter (lambda (path) (> (string-length path) 0))
+                  (split-lines
+                   (read-file->string "build/explorer-chr-index-files.txt")))
+          '())))
+
+  ;; Does path name a YCHR file?
+  (define (chr-path? path)
+    (let ([len (string-length path)])
+      (and (>= len 4) (string=? (substring path (- len 4) len) ".chr"))))
+
+  ;;; The indexes the checks ask
+
+  ;; 1. Step 1: the using file's own directory.
+  (define chr-use-index
+    (build-chr-index "." '("tests/unit/data/chr-use/base.chr"
+                           "tests/unit/data/chr-use/useb.chr")))
+
+  ;; 2. Step 2: `chr/` at the root, with a second file of the same module name
+  ;; in the index and nowhere near the using file.
+  (define scheme-index
+    (build-chr-index "." '("chr/scheme.chr" "tests/unit/data/chr-dup/scheme.chr")))
+
+  ;; 3. Step 3, one candidate.
+  (define unify-index (build-chr-index "." '("checker/unify.chr")))
+
+  ;; 4. Step 3, several candidates and a tie: fixtures, so the behaviour never
+  ;; depends on spikes/h5-unify (T04's Note, risk 8).
+  (define guess-index
+    (build-chr-index "." '("tests/unit/data/chr-guess/other/hit.chr"
+                           "tests/unit/data/chr-guess/sub/deep/hit.chr"
+                           "tests/unit/data/chr-guess/tie1/dup.chr"
+                           "tests/unit/data/chr-guess/tie2/dup.chr")))
+
+  ;; 5. The name check: a file whose declared name is not its path's.
+  (define name-index
+    (build-chr-index "." '("tests/unit/data/chr-name/wrong.chr")))
+
+  ;; 6. A `.chr` file that does not read: the fixture tree's two.
+  (define fixture-paths
+    (filter (lambda (line) (> (string-length line) 0))
+            (split-lines (read-file->string "code-explorer/tests/fixtures/files.txt"))))
+
+  (define fixture-index
+    (build-chr-index "code-explorer/tests/fixtures/tree" fixture-paths))
+
+  ;; 9-11. An import's list, the own module, and a name two imports provide.
+  (define entries-index
+    (build-chr-index "." '("tests/unit/data/chr-entries/mod.chr"
+                           "tests/unit/data/chr-entries/mod2.chr")))
+
+  ;; 8 and 12: the real index over the run's list.
+  (define corpus-paths (filter chr-path? (tracked-paths!)))
+  (define corpus-index (build-chr-index "." corpus-paths))
+
+  ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
+
+  ;; The step that found a file, by §6.3's own rule: the using file's own
+  ;; directory, `chr/` at the root, or anywhere else.
+  (define (step-of using path)
+    (let* ([dir (dir-of using)]
+           [own (if (string=? dir "") path (string-append dir "/"))]
+           [own? (and (<= (string-length own) (string-length path))
+                      (string=? (substring path 0 (string-length own)) own))]
+           [root? (and (>= (string-length path) 4)
+                       (string=? (substring path 0 4) "chr/"))])
+      (cond
+        [own? 1]
+        [root? 2]
+        [else 3])))
+
+  ;; The directory part of a path, "" for a file at the root.
+  (define (dir-of path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) ""]
+        [(char=? (string-ref path i) #\/) (substring path 0 i)]
+        [else (loop (- i 1))])))
+
+  ;; What the pass counts, per kind of site and per step of §6.3: one vector of
+  ;; four slots each — slot 0 never used, since the steps are 1 to 3 — keyed by
+  ;; the kind's own name. And the guesses; and what the lookup left over.
+  (define tally
+    (list (cons 'type (make-vector 4 0))
+          (cons 'entry (make-vector 4 0))
+          (cons 'module (make-vector 4 0))))
+  ;; One guess the pass found: the page it is on, whether it was a module's name
+  ;; or a type's or an entry's, the name, and the file it links to.
+  (define-record-type guess
+    (fields page kind name target)
+    (sealed #t))
+
+  (define corpus-guesses '())
+  (define corpus-leftovers '())
+  (define corpus-raises '())
+
+  ;; The slots one kind of site counts in.
+  (define (steps-of kind) (cdr (assq kind tally)))
+
+  ;; One more site of kind (type, entry or module) placed at step.
+  (define (count! kind step)
+    (let ([steps (steps-of kind)])
+      (vector-set! steps step (+ 1 (vector-ref steps step)))))
+
+  ;; How many sites of kind were placed at step.
+  (define (counted kind step) (vector-ref (steps-of kind) step))
+
+  ;; One file's contribution: every site classified, a raise kept as a value
+  ;; with its path in it (D41).
+  (define (tally-file! path)
+    (guard (c [else (set! corpus-raises (cons path corpus-raises))])
+      (let* ([result (read-chr (read-file->string path))]
+             [raw (chr-info result path)]
+             [placed (chr-place path raw corpus-index)]
+             [imports (cr:chr_info-imports raw)])
+        (let loop ([before (cr:chr_info-sites raw)] [after (cr:chr_info-sites placed)])
+          (unless (null? after)
+            (let* ([b (car before)]
+                   [a (car after)]
+                   [was (cr:site-kind b)]
+                   [entry? (import-entry-site? b imports)])
+              (cond
+                [(cr:module_site? was)
+                 (when (cr:site-path a)
+                   (count! 'module (step-of path (cr:site-path a))))
+                 (when (cr:site-guess a)
+                   (set! corpus-guesses
+                         (cons (make-guess path 'module (cr:site-name a)
+                                           (cr:site-path a))
+                               corpus-guesses)))]
+                [(and (cr:unplaced_site? was) (cr:use_site? (cr:site-kind a)))
+                 (count! (if entry? 'entry 'type) (step-of path (cr:site-path a)))
+                 (when (cr:site-guess a)
+                   (set! corpus-guesses
+                         (cons (make-guess path (if entry? 'entry 'type)
+                                           (cr:site-name a) (cr:site-path a))
+                               corpus-guesses)))]
+                [(and (cr:unplaced_site? was) (not entry?))
+                 (set! corpus-leftovers
+                       (cons (list path (cr:site-name a) (cr:site-line a))
+                             corpus-leftovers))]
+                [else (void)])
+              (loop (cdr before) (cdr after))))))))
+
+  ;; The pass itself: the walk of the pass is an effect, so this define is
+  ;; where the numbers above are filled in, and the checks below only read
+  ;; them.
+  (define corpus-count
+    (begin
+      (for-each (lambda (path) (tally-file! path)) corpus-paths)
+      (length corpus-paths)))
+
+  ;; The guesses of one page, as (module type).
+  (define (guesses-of page)
+    (let loop ([rest corpus-guesses] [module 0] [type 0])
+      (cond
+        [(null? rest) (list module type)]
+        [(string=? (guess-page (car rest)) page)
+         (if (eq? (guess-kind (car rest)) 'module)
+             (loop (cdr rest) (+ module 1) type)
+             (loop (cdr rest) module (+ type 1)))]
+        [else (loop (cdr rest) module type)])))
+
+  ;; The pages that hold a guess, in path order.
+  (define guess-pages
+    (list-sort string<?
+               (let loop ([rest corpus-guesses] [done '()])
+                 (cond
+                   [(null? rest) done]
+                   [(member? done (guess-page (car rest))) (loop (cdr rest) done)]
+                   [else (loop (cdr rest) (cons (guess-page (car rest)) done))]))))
+
+  ;;; §6.3, one rule at a time
+
+  ;; The two filesystem pins first (§1.5), since an implementation that reads
+  ;; the disk passes every other check below and fails only these.
+
+  ;; The first pin: a `.chr` file on disk that the list does not name is no
+  ;; module's file — base.chr is one directory from useb.chr in both indexes
+  ;; below, which differ only in whether the list has it.
+  (check-equal! "chr-index: a .chr on disk that the list does not name is no file"
+                (list (list cr:module_site "base" 0 #f #f))
+                (module-sites
+                 (placed-text (build-chr-index "." '("tests/unit/data/chr-use/useb.chr"))
+                              "tests/unit/data/chr-use/useb.chr"
+                              (read-file->string "tests/unit/data/chr-use/useb.chr"))))
+
+  (check-equal! "chr-index: naming it in the list is what makes it a file"
+                (list (list cr:module_site "base" 0
+                            "tests/unit/data/chr-use/base.chr" #f))
+                (module-sites (placed-file chr-use-index
+                                           "tests/unit/data/chr-use/useb.chr")))
+
+  ;; The second pin: the index's paths are the list's `.chr` paths, in path
+  ;; order. The check asks git for the list — the run's input, and the reason
+  ;; the smoke test's count moves only when a file is added (spec §12, D41) —
+  ;; and compares, so an index that walked the checkout instead would show up
+  ;; as the difference it is: every untracked `.chr` on disk, which the main
+  ;; checkout's `bench/` is full of and a worktree has none of, would be in it.
+  ;; No count is written down here: the check is that the two lists are one.
+  (check-equal! "chr-index: the index's paths are exactly the list's .chr paths"
+                (list #t #t)
+                (let ([paths (chr-index-paths corpus-index)]
+                      [listed (filter chr-path? (tracked-paths!))])
+                  (list (equal? paths listed)
+                        (equal? paths (list-sort string<? paths)))))
+
+  (check-equal! "chr-index: step 1 is the using file's own directory"
+                (list (list cr:module_site "base" 0
+                            "tests/unit/data/chr-use/base.chr" #f))
+                (module-sites (placed-file chr-use-index
+                                           "tests/unit/data/chr-use/useb.chr")))
+
+  (check-equal! "chr-index: step 2 is chr/ at the root, and the duplicate never wins"
+                (list (list cr:module_site "scheme" 0 "chr/scheme.chr" #f))
+                (module-sites (placed-text scheme-index "checker/probe.chr"
+                                           ":- use_module(scheme).\n")))
+
+  (check-equal! "chr-index: two files declare scheme, and both are the module's"
+                (list "chr/scheme.chr" "tests/unit/data/chr-dup/scheme.chr")
+                (chr-index-modules-of scheme-index "scheme"))
+
+  (check-equal! "chr-index: step 3 finds the only candidate, as a guess"
+                (list (list cr:module_site "unify" 0 "checker/unify.chr" #t))
+                (module-sites (placed-text unify-index "spikes/probe/h5.chr"
+                                           ":- use_module(unify).\n")))
+
+  (check-equal! "chr-index: step 3 with several candidates is the nearest directory"
+                (list (list cr:module_site "hit" 0
+                            "tests/unit/data/chr-guess/sub/deep/hit.chr" #t))
+                (module-sites (placed-text guess-index
+                                           "tests/unit/data/chr-guess/sub/probe.chr"
+                                           ":- use_module(hit).\n")))
+
+  (check-equal! "chr-index: a tie at step 3 is the first in path order"
+                (list (list cr:module_site "dup" 0
+                            "tests/unit/data/chr-guess/tie1/dup.chr" #t))
+                (module-sites (placed-text guess-index
+                                           "tests/unit/data/chr-guess/x/probe.chr"
+                                           ":- use_module(dup).\n")))
+
+  (check-equal! "chr-index: a file that declares another name is no hit"
+                (list (list cr:module_site "wrong" 0 #f #f))
+                (module-sites (placed-text name-index
+                                           "tests/unit/data/chr-name/probe.chr"
+                                           ":- use_module(wrong).\n")))
+
+  (check-equal! "chr-index: and no file of the run is named for the other module"
+                (list (list cr:module_site "right" 0 #f #f))
+                (module-sites (placed-text name-index
+                                           "tests/unit/data/chr-name/probe.chr"
+                                           ":- use_module(right).\n")))
+
+  ;; The path knows the name; the name table does not, since §6.3 would not
+  ;; take that file for `right` (Note [A module's file and a module's name]).
+  (check-equal! "chr-index: the path knows the name wrong.chr declares, no name does"
+                (list "right" '() '())
+                (list (chr-index-module name-index "tests/unit/data/chr-name/wrong.chr")
+                      (chr-index-modules-of name-index "right")
+                      (chr-index-modules-of name-index "wrong")))
+
+  (check-equal! "chr-index: a .chr file that does not read is still a module's file"
+                (list (list cr:module_site "broken" 0 "nested/broken.chr" #f))
+                (module-sites (placed-text fixture-index "nested/probe.chr"
+                                           ":- use_module(broken).\n")))
+
+  (check-equal! "chr-index: it has no declared name, and its import is no guess"
+                (list #f #f)
+                (let ([info (placed-text fixture-index "nested/probe.chr"
+                                         ":- use_module(broken).\n")])
+                  (list (chr-index-module fixture-index "nested/broken.chr")
+                        (cr:site-guess (car (cr:chr_info-sites info))))))
+
+  (check-equal! "chr-index: a library import is no site"
+                '()
+                (module-sites (placed-text fixture-index "nested/probe.chr"
+                                           ":- use_module(library(lists)).\n")))
+
+  (check-equal! "chr-index: a library import is recorded, spelled library(L)"
+                (list (list "library(lists)" #f '()))
+                (imports-of ":- use_module(library(lists)).\n"))
+
+  (check-equal! "chr-index: a file that imports a library leans on it"
+                #t
+                (cx:file_gaps-leans (gaps-of fixture-index "nested/probe.chr"
+                                             ":- use_module(library(lists)).\n")))
+
+  (check-equal! "chr-index: a module with no file of the run leans too"
+                (list #t #f)
+                (list (cx:file_gaps-leans (gaps-of fixture-index "nested/probe.chr"
+                                                   ":- use_module(scheme).\n"))
+                      (cx:file_gaps-leans (gaps-of fixture-index "nested/probe.chr"
+                                                   ":- use_module(decl).\n"))))
+
+  (check-equal! "chr-index: an entry list admits the type it names"
+                (list (list cr:use_site "thing" "tests/unit/data/chr-entries/mod.chr"
+                            "def:thing" #f))
+                (list (target-of (placed-text entries-index
+                                              "tests/unit/data/chr-entries/probe.chr"
+                                              (string-append
+                                               ":- use_module(mod, [type(thing/0)]).\n"
+                                               ":- chr_type p ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  (check-equal! "chr-index: and leaves out the type it does not"
+                (list (list cr:unplaced_site "thing" #f #f #f))
+                (list (target-of (placed-text entries-index
+                                              "tests/unit/data/chr-entries/probe.chr"
+                                              (string-append
+                                               ":- use_module(mod, [type(other/0)]).\n"
+                                               ":- chr_type p ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  (check-equal! "chr-index: an empty list admits nothing"
+                (list (list cr:unplaced_site "thing" #f #f #f))
+                (list (target-of (placed-text entries-index
+                                              "tests/unit/data/chr-entries/probe.chr"
+                                              (string-append
+                                               ":- use_module(mod, []).\n"
+                                               ":- chr_type p ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  (check-equal! "chr-index: a c/1 entry lands on the constraint, a fun f/1 on the fun"
+                (list (list "mod" "tests/unit/data/chr-entries/mod.chr" "def:c/1")
+                      (list "mod" "tests/unit/data/chr-entries/mod.chr" "def:f/1"))
+                (list (entry-target entries-index ":- use_module(mod, [c/1]).\n"
+                                    "c")
+                      (entry-target entries-index ":- use_module(mod, [fun f/1]).\n"
+                                    "f")))
+
+  (check-equal! "chr-index: a type the file declares is its own, not the import's"
+                (list (list cr:use_site "thing" #f "def:thing" #f))
+                (list (target-of (placed-text entries-index
+                                              "x/own.chr"
+                                              (string-append
+                                               ":- use_module(mod).\n"
+                                               ":- opaque_type thing.\n"
+                                               ":- chr_type p ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  ;; The probe stands beside both files, so each import is §6.3's first step and
+  ;; no path is a guess: what the check isolates is `several?`, which a second
+  ;; record of the same module must not raise (a page would then say `use guess`
+  ;; of a name the file plainly has).
+  (check-equal! "chr-index: one module imported twice provides one answer, no guess"
+                (list (list cr:use_site "thing" "tests/unit/data/chr-entries/mod.chr"
+                            "def:thing" #f))
+                (list (target-of (placed-text entries-index
+                                              "tests/unit/data/chr-entries/probe.chr"
+                                              (string-append
+                                               ":- use_module(mod).\n"
+                                               ":- use_module(mod).\n"
+                                               ":- chr_type p ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  ;; Two files that both provide it: that is the guess, and the first import in
+  ;; file order is the one kept.
+  (check-equal! "chr-index: a name two imports provide is the first, as a guess"
+                (list (list cr:use_site "thing" "tests/unit/data/chr-entries/mod2.chr"
+                            "def:thing" #t))
+                (list (target-of (placed-text entries-index
+                                              "tests/unit/data/chr-entries/probe.chr"
+                                              (string-append
+                                               ":- use_module(mod2, [type(thing/0)]).\n"
+                                               ":- use_module(mod, [type(thing/0)]).\n"
+                                               ":- chr_type probe ---> p(x :: thing).\n"))
+                                 "thing")))
+
+  ;; A name of ir.chr that core.chr declares, and one chr/scheme.chr does: the
+  ;; acceptance rows §6.3 is written for.
+  (check-equal! "chr-index: ir.chr's export is core.chr's, by path and anchor"
+                (list (list cr:use_site "export" "vhc/chr/core.chr" "def:export" #f))
+                (list (target-of (placed-file corpus-index "vhc/chr/ir.chr") "export")))
+
+  (check-equal! "chr-index: ir.chr's rep and decl are core.chr's too"
+                (list (list cr:use_site "rep" "vhc/chr/core.chr" "def:rep" #f)
+                      (list cr:use_site "decl" "vhc/chr/core.chr" "def:decl" #f))
+                (list (target-of (placed-file corpus-index "vhc/chr/ir.chr") "rep")
+                      (target-of (placed-file corpus-index "vhc/chr/ir.chr") "decl")))
+
+  (check-equal! "chr-index: ir.chr's bytevector is chr/scheme.chr's, at step 2"
+                (list (list cr:use_site "bytevector" "chr/scheme.chr"
+                            "def:bytevector" #f))
+                (list (target-of (placed-file corpus-index "vhc/chr/ir.chr")
+                                 "bytevector")))
+
+  (check-equal! "chr-index: ir.chr and lower.chr leave no site unplaced"
+                (list 0 0)
+                (list (unplaced-count (placed-file corpus-index "vhc/chr/ir.chr"))
+                      (unplaced-count (placed-file corpus-index "vhc/chr/lower.chr"))))
+
+  ;; The corpus's own case of step 3, which the fixtures make a rule rather
+  ;; than an accident: h5.chr's four modules live in checker/, and 17 of its
+  ;; type names come from there.
+  (check-equal! "chr-index: h5.chr's four modules are guesses, and 17 of its types"
+                (list 4 #t)
+                (let ([guesses (guesses-of "spikes/h5-unify/h5.chr")])
+                  (list (car guesses) (>= (car (cdr guesses)) 17))))
+
+  (check-equal! "chr-index: every guess of the corpus is on h5.chr"
+                (list "spikes/h5-unify/h5.chr")
+                guess-pages)
+
+  ;; The tally, printed like the other corpus passes: a check that says how
+  ;; much it read cannot pass on nothing.
+  (printf (string-append "chr-index: ~a files, ~a type names (step 1 ~a, 2 ~a,"
+                         " 3 ~a), ~a entries, ~a module names, ~a guesses,"
+                         " ~a left over\n")
+          corpus-count
+          (+ (counted 'type 1) (counted 'type 2) (counted 'type 3))
+          (counted 'type 1) (counted 'type 2) (counted 'type 3)
+          (+ (counted 'entry 1) (counted 'entry 2) (counted 'entry 3))
+          (+ (counted 'module 1) (counted 'module 2) (counted 'module 3))
+          (length corpus-guesses) (length corpus-leftovers))
+
+  (check-equal! "chr-index: no tracked .chr file makes the lookup raise"
+                '() (reverse corpus-raises))
+
+  ;; Floors, not equalities: a new `.chr` file must not turn a green suite red.
+  (check-equal! "chr-index: the corpus's three steps, at their floors"
+                (list #t #t #t)
+                (list (>= (counted 'type 1) 600) (>= (counted 'type 2) 150)
+                      (>= (counted 'type 3) 10)))
+
+  (check-equal! "chr-index: every name of the corpus places"
+                0 (length corpus-leftovers))
+
+  (check-equal! "chr-index: and every entry of every import places too"
+                (list #t #t)
+                (list (>= (counted 'entry 1) 19)
+                      (= 0 (+ (counted 'entry 2) (counted 'entry 3))))))

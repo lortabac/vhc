@@ -13,7 +13,7 @@
                     type(highlight/0), type(piece/0), type(file_kind/0),
                     type(content/0), type(outline_entry/0),
                     type(page_info/0), type(unresolved_name/0),
-                    type(unresolved_file/0)]).
+                    type(unresolved_file/0), type(file_gaps/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -114,6 +114,20 @@
 % the file's path, and its names in line order.
 :- chr_type unresolved_file ---> unresolved_file(path :: string,
                                                  names :: list(unresolved_name)).
+
+% What one file gives the unresolved report (spec §4.7, G11): its path, the
+% names no resolver placed, in line order, and whether the file leans on
+% something whose names nobody here has. leans is the file's own fact, and
+% two rules make it: a Scheme file whose name resolved to a library the index
+% has no export list for (`leans-outside?`, D30), or a YCHR file with a
+% `use_module` no file of the run answers (`chr-leans?`, D29). Either way the
+% name beside it may be the other library's as easily as a typo, so the
+% report does not count it. It is a page pass's record because a page pass is
+% what resolved the names; the split is then one function of these records
+% and the index.
+:- chr_type file_gaps ---> file_gaps(path :: string,
+                                     names :: list(unresolved_name),
+                                     leans :: bool).
 
 % One href a page wrote, as written, and the page that wrote it: what
 % the self-check resolves (spec §10). A line's link to its own anchor is

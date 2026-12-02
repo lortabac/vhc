@@ -13,7 +13,9 @@
     build-index
     ;; Asking it
     index-interface index-env index-top-level-name?
-    index-builtin-library?)
+    index-builtin-library?
+    ;; Adding the names another language's files declare
+    index-add-top-level-names!)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
@@ -52,10 +54,21 @@
   (define (index-interface index path)
     (hashtable-lookup (index-interfaces index) path))
 
-  ;; Does a file of the repo define name at the top level? T04a fills the
-  ;; table and T07's unresolved report and §8's name index read it.
+  ;; Does a file of the repo define name at the top level? The unresolved
+  ;; report asks it (§4.7, D29), and so will §8's name index. A `.chr` file's
+  ;; declarations are in the table too: a definition is a definition, in
+  ;; either language (§6.2, and index-add-top-level-names! is where a pass
+  ;; that read them puts them).
   (define (index-top-level-name? index name)
     (hashtable-contains? (index-names index) name))
+
+  ;; The names other files of the repo define at the top level, added to the
+  ;; table: a `.chr` declaration is one as much as a Scheme define (§6.2), and
+  ;; D29's rule asks whether the repo defines a name, not one language's files.
+  ;; The table is a set of strings, and a name of the two is one entry.
+  (define (index-add-top-level-names! index names)
+    (for-each (lambda (name) (hashtable-set! (index-names index) name #t))
+              names))
 
   ;;; Building it
 
@@ -188,11 +201,6 @@
     (match content
       [(cx:text_content text) (some text)]
       [(cx:stub_content _ _) none]))
-
-  ;; Does path end with suffix?
-  (define (ends-with? path suffix)
-    (let ([n (string-length path)] [m (string-length suffix)])
-      (and (>= n m) (string=? (substring path (- n m) n) suffix))))
 
   ;; Does the last part of path hold a dot? A dot in a directory name is no
   ;; extension (spec §3).
