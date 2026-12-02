@@ -408,10 +408,10 @@
                   (list (count-of (section-of page "counted") "<li>")
                         (count-of (section-of page "uncounted") "<li>")))
 
-    ;; The hrefs are the style sheet's and then every file and line, in
-    ;; order: the self-check resolves each one (spec §10).
+    ;; The hrefs are the style sheet's, the entry page's and then every file
+    ;; and line, in order: the self-check resolves each one (spec §10).
     (check-equal! "unresolved: the page's hrefs, in order"
-                  (list "assets/style.css"
+                  (list "assets/style.css" "index.html"
                         "src/x/a.sls.html" "src/x/a.sls.html#L3" "src/x/a.sls.html#L9"
                         "src/y/b.sls.html" "src/y/b.sls.html#L12"
                         "src/z/c.sls.html" "src/z/c.sls.html#L5")
@@ -425,5 +425,5 @@
                  (contains? page "every name of every file resolves")
                  (contains? page "No uncounted name")
                  (not (contains? page "<li>"))))
-    (check-equal! "unresolved: an empty report links only the style sheet"
-                  (list "assets/style.css") hrefs)))
+    (check-equal! "unresolved: an empty report links the style sheet and home"
+                  (list "assets/style.css" "index.html") hrefs)))

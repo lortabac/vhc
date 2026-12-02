@@ -96,19 +96,22 @@
   ;; with a link to each line, and the names no count can judge by file. It
   ;; sits at the output root, so its hrefs are root-relative like the two
   ;; trees' and it has no sidebar (G9). Second value: the hrefs it wrote, in
-  ;; order: the style sheet's, then every file and line it links.
+  ;; order: the style sheet's, the entry page's, then every file and line it
+  ;; links.
   (define (unresolved-page counted uncounted)
     (let-values ([(body hrefs) (report-body counted uncounted)])
       (values
        (call-with-string-output-port
         (lambda (port)
           (put-page-head! port "VHC code explorer: unresolved names" style-name none)
-          (put-string port "<header class=\"head\"><h1>Unresolved names</h1></header>\n")
+          (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+          (put-string port index-name)
+          (put-string port "\">VHC code explorer</a> <h1>Unresolved names</h1></header>\n")
           (put-string port "<main>\n")
           (put-string port body)
           (put-string port "</main>\n")
           (put-page-foot! port)))
-       (cons style-name hrefs))))
+       (cons style-name (cons index-name hrefs)))))
 
   ;; The body of the report and the hrefs it holds.
   (define (report-body counted uncounted)

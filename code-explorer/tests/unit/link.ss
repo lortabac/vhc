@@ -89,14 +89,17 @@
              (contains? entry-html "title=\"vhc/backend/lower.sls\"")
              (contains? entry-html "title=\"vhc/std.sls\"")))
 
-(check! "link: the tree page is the bare tree"
-        (and (contains? tree-html "<nav class=\"tree\">")
+(check! "link: the tree page is a header and the bare tree"
+        (and (contains? tree-html
+                        (string-append "<a class=\"home\" href=\"index.html\""
+                                       " target=\"_top\">VHC code explorer</a>"))
+             (contains? tree-html "<nav class=\"tree\">")
              (not (contains? tree-html "<h1>"))
              (contains? tree-html "<details id=\"d:vhc\">")
              (not (contains? tree-html " open"))))
 
-(check-equal! "link: the tree's hrefs, the style sheet first"
-              (list "assets/style.css" "src/Makefile.html"
+(check-equal! "link: the tree's hrefs, the style sheet and home first"
+              (list "assets/style.css" "index.html" "src/Makefile.html"
                     "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html"
                     "assets/script.js")
               tree-hrefs)
@@ -144,7 +147,7 @@
 ;; else the page lands inside the sidebar. The entry page needs no target:
 ;; nothing frames it.
 (check! "link: every tree link carries target=_top"
-        (and (= (count-of tree-html "<a href=\"src/")
+        (and (= (count-of tree-html "<a ")
                 (count-of tree-html "target=\"_top\""))
              (contains? tree-html
                         (string-append "<a href=\"src/vhc/backend/lower.sls.html\""

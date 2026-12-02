@@ -198,19 +198,28 @@
   ;; links that load their page in the top window (§4.5). The script is
   ;; the last thing in the body: nothing is drawn before the tree (spec §13).
   ;; Second value: the hrefs it wrote, in order: the style sheet's, the
-  ;; page of each path, and the script's.
+  ;; entry page's, the page of each path, and the script's.
   (define (tree-page paths)
     (let ([sorted (list-sort string<? paths)])
       (values
        (call-with-string-output-port
         (lambda (port)
           (put-page-head! port "VHC code explorer: files" style-name none)
+          ;; The frame's one way home (spec §4.1, D38): a link that loads the
+          ;; entry page beside the tree, since a link inside the frame would
+          ;; open there instead.
+          (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+          (put-string port index-name)
+          (put-string port "\"")
+          (put-string port top-target)
+          (put-string port ">VHC code explorer</a></header>\n")
           (write-tree! port sorted none (some top-target))
           (put-string port "<script src=\"")
           (put-string port script-name)
           (put-string port "\"></script>\n")
           (put-page-foot! port)))
-       (append (list style-name) (tree-hrefs sorted) (list script-name)))))
+       (append (list style-name index-name) (tree-hrefs sorted)
+               (list script-name)))))
 
   ;; The link records of the hrefs a page of owner wrote, in order: the
   ;; pages of a file and the trees record what they wrote with it.
