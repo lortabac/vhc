@@ -23,6 +23,7 @@
 (define (arr a b) `(arrow tt many ,a ,b))
 (define (arrs . ts) (if (null? (cdr ts)) (car ts) (arr (car ts) (apply arrs (cdr ts)))))
 (define int-fun (arr int-t int-t))
+(define box-fun (arr int-box int-box))
 (define (loc occ n) `(var (l ,occ ,n)))
 (define (id occ n ty rep) `(id (l ,occ ,n) ,ty ,rep #f))
 (define (box-id occ n) (id occ n int-box 'lifted))
@@ -64,14 +65,22 @@
      (axiom ,(types-name "N:IO") representational ,(types-name "IO")
        ((branch ((tybndr (l "a" 0) ,type-lifted)) () () (,tv-a) ,(io-rep tv-a) ())))))
 
+;; forall a. a -> Int -> a
+(define const-t
+  `(forall (tybndr (l "a" 0) ,type-lifted) specified ,(arrs tv-a int-box tv-a)))
 (define (me occ) `(e "main" "XCall" ,occ))
 (define (lib occ) `(e "main" "XLib" ,occ))
 (define (lib-var occ) `(var ,(lib occ)))
+(define (own-var occ) `(var ,(me occ)))
 (define (lib-id occ ty) `(extid ,(lib occ) ,ty lifted vanilla))
 (define (own occ) `(tcon ,(me occ)))
 (define (top-id occ ty) `(id ,(me occ) ,ty lifted #f))
 (define (fun occ ty params body) `(nonrec ,(top-id occ ty) (lam ,params ,body)))
 (define (app f . args) `(app ,f ,@args))
+;; case e of w { I# r -> r }, an Int e, w and r numbered i and i+1.
+(define (unbox-int e i)
+  (case-of e (box-id "w" i) int-t
+           (list (alt (types-name "I#") (list (int-id "r" (+ i 1))) (loc "r" (+ i 1))))))
 ;; case e of w { I# n -> n +# x }, an Int e, x the Int# local x%0.
 (define (plus-x e)
   (case-of e (box-id "w" 1) int-t
@@ -87,10 +96,18 @@
        ,(own "S") ,(me "S")
        ((reparg ,int-box lifted #t))
        #f)))
+  ;; data SF = SF !(Int# -> Int#): a strict fun field
+  (data ,(me "SF") () ,type-lifted
+    ((con ,(me "SF") 1 () ()
+       ((field one ,int-fun lifted (srcbang unpnone strstrict) strict #f))
+       ,(own "SF") ,(me "SF")
+       ((reparg ,int-fun lifted #t))
+       #f)))
   (extid (e "ghc-internal" "GHC.Internal.Magic" "nospec")
     (forall (tybndr (l "a" 0) ,type-lifted) specified (arrow tt many ,tv-a ,tv-a))
     lifted vanilla)
   ,(int-op "+#")
+  ,(int-op "quotInt#")
   (extid ,(prim-name "realWorld#") ,state-t zero vanilla)
   (extid ,(types-name "(##)") ,unit-t zero worker)
   (extid
@@ -123,13 +140,24 @@
                   (tv (l "b" 3)))))))))
     lifted
     worker)
+  (extid
+    (e "ghc-internal" "GHC.Internal.Types" "I#")
+    (arrow tt one
+      (tcon (e "ghc-internal" "GHC.Internal.Prim" "Int#"))
+      (tcon (e "ghc-internal" "GHC.Internal.Types" "Int")))
+    lifted
+    worker)
   ,(lib-id "add2" (arrs int-t int-t int-t))
+  ,(lib-id "addL" (arrs int-box int-box int-box))
   ,(lib-id "adder" (arrs int-t int-t int-t))
+  ,(lib-id "cafF" box-fun)
   ,(lib-id "cafV" int-box)
+  ,(lib-id "constL" const-t)
   ,(lib-id "ioN" (arr int-t (io-t int-box)))
   ,(lib-id "one" int-box)
   ,(lib-id "pairSum" (arrs ii-t int-t int-t))
   ,(lib-id "st" (arrs state-t int-t int-t))
+  ,(lib-id "twiceL" (arrs box-fun int-box int-box))
   ,(lib-id "unitArg" (arr unit-t int-t))
   (extdecl
     (data
@@ -866,4 +894,125 @@
                      `(tyarg ,int-box) (lib-var "one"))))
 
   ;; papTop = add2 5#: a pap of an imported fun, a caf by design (D216)
-  (nonrec ,(top-id "papTop" int-fun) ,(app (lib-var "add2") (int 5))))
+  (nonrec ,(top-id "papTop" int-fun) ,(app (lib-var "add2") (int 5)))
+
+  ;; Under-applied imported funs as values (S06.T01d).
+
+  ;; letPapI = \x -> let h = add2 x in h 3#: h is a pap, no thunk
+  ,(fun "letPapI" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-fun 'lifted) ,(app (lib-var "add2") (loc "x" 0)))
+           ,(app (loc "h" 1) (int 3))))
+
+  ;; letPapCon = \n acc -> let h = addL (I# n) in
+  ;;   case twiceL h (I# acc) of w { I# r -> r }:
+  ;; the con arg is bound outside the pap
+  ,(fun "letPapCon" (arrs int-t int-t int-t) (list (int-id "n" 0) (int-id "acc" 1))
+        `(let (nonrec ,(id "h" 2 box-fun 'lifted)
+                      ,(app (lib-var "addL") (boxed (loc "n" 0))))
+           ,(unbox-int (app (lib-var "twiceL") (loc "h" 2) (boxed (loc "acc" 1))) 3)))
+
+  ;; argPap = \x -> case twiceL (addL (I# x)) (I# x) of w { I# r -> r }:
+  ;; a lazy arg pap
+  ,(fun "argPap" int-fun (list (int-id "x" 0))
+        (unbox-int (app (lib-var "twiceL") (app (lib-var "addL") (boxed (loc "x" 0)))
+                    (boxed (loc "x" 0)))
+               1))
+
+  ;; satLet = \x -> let h = addL (I# x) (I# x) in case h of …:
+  ;; saturated, a thunk
+  ,(fun "satLet" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-box 'lifted)
+                      ,(app (lib-var "addL") (boxed (loc "x" 0)) (boxed (loc "x" 0))))
+           ,(unbox-int (loc "h" 1) 2)))
+
+  ;; pairLet = \a b -> let h = pairSum (# a, b #) in h 2#: a tuple
+  ;; slot, a thunk
+  ,(fun "pairLet" (arrs int-t int-t int-t) (list (int-id "a" 0) (int-id "b" 1))
+        `(let (nonrec ,(id "h" 2 int-fun 'lifted)
+                      ,(app (lib-var "pairSum") (ii (loc "a" 0) (loc "b" 1))))
+           ,(app (loc "h" 2) (int 2))))
+
+  ;; cafLet = \x -> let h = cafF (I# x) in case h of …: a caf head, a
+  ;; thunk
+  ,(fun "cafLet" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-box 'lifted)
+                      ,(app (lib-var "cafF") (boxed (loc "x" 0))))
+           ,(unbox-int (loc "h" 1) 2)))
+
+  ;; recPap = \x -> let k = I# x in let rec { h = addL k; t = h k } in
+  ;;   case t of …: h a pap of the group, t a thunk
+  ,(fun "recPap" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(box-id "k" 1) ,(boxed (loc "x" 0)))
+           (let (rec (def ,(id "h" 2 box-fun 'lifted) ,(app (lib-var "addL") (loc "k" 1)))
+                     (def ,(box-id "t" 3) ,(app (loc "h" 2) (loc "k" 1))))
+             ,(unbox-int (loc "t" 3) 4))))
+
+  ;; pSpec = \x -> let h = add2 (x +# 1#) in h 3#: the +# is
+  ;; ok-for-spec, an eval before the pap
+  ,(fun "pSpec" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-fun 'lifted)
+                      ,(app (lib-var "add2") (op "+#" (loc "x" 0) (int 1))))
+           ,(app (loc "h" 1) (int 3))))
+
+  ;; pNoSpec = \x -> let h = add2 (quotInt# x 0#) in 5#: quotInt# can
+  ;; fail, so a thunk, never forced
+  ,(fun "pNoSpec" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-fun 'lifted)
+                      ,(app (lib-var "add2") (op "quotInt#" (loc "x" 0) (int 0))))
+           ,(int 5)))
+
+  ;; pRecUnl = \x -> let rec { h = add2 (x +# 1#) } in h 3#: an
+  ;; unlifted non-trivial arg in a rec group, a thunk
+  ,(fun "pRecUnl" int-fun (list (int-id "x" 0))
+        `(let (rec (def ,(id "h" 1 int-fun 'lifted)
+                        ,(app (lib-var "add2") (op "+#" (loc "x" 0) (int 1)))))
+           ,(app (loc "h" 1) (int 3))))
+
+  ;; pAlias = \x -> let g = add2 in let h = g x in h 3#: a local alias
+  ;; of an imported fun, a pap of add2
+  ,(fun "pAlias" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "g" 1 (arrs int-t int-t int-t) 'lifted) ,(lib-var "add2"))
+           (let (nonrec ,(id "h" 2 int-fun 'lifted) ,(app (loc "g" 1) (loc "x" 0)))
+             ,(app (loc "h" 2) (int 3)))))
+
+  ;; pRecArg = \x -> let k = I# x in let rec { h = addL t; t = addL k k }
+  ;;   in case h k of …: a pap whose arg is a thunk of its group
+  ,(fun "pRecArg" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(box-id "k" 1) ,(boxed (loc "x" 0)))
+           (let (rec (def ,(id "h" 2 box-fun 'lifted) ,(app (lib-var "addL") (loc "t" 3)))
+                     (def ,(box-id "t" 3)
+                          ,(app (lib-var "addL") (loc "k" 1) (loc "k" 1))))
+             ,(unbox-int (app (loc "h" 2) (loc "k" 1)) 4))))
+
+  ;; sfPap = \x -> case SF (add2 x) of w { SF f -> f 3# }: a pap in a
+  ;; strict field, no force
+  ,(fun "sfPap" int-fun (list (int-id "x" 0))
+        (case-of (app `(var ,(me "SF")) (app (lib-var "add2") (loc "x" 0)))
+                 (id "w" 1 (own "SF") 'lifted) int-t
+                 (list (alt (me "SF") (list (id "f" 2 int-fun 'lifted))
+                            (app (loc "f" 2) (int 3))))))
+
+  ;; polyPap = \x -> let h = constL @Int (I# x) in case h (I# 0#) of …:
+  ;; a polymorphic fun, its slot from the type arg
+  ,(fun "polyPap" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 box-fun 'lifted)
+                      ,(app (lib-var "constL") `(tyarg ,int-box) (boxed (loc "x" 0))))
+           ,(unbox-int (app (loc "h" 1) (boxed (int 0))) 2)))
+
+  ;; Own alias tops of imported names (S06.T01e): a call in the module
+  ;; calls the target.
+
+  ;; incA = add2: an alias top, a caf
+  (nonrec ,(top-id "incA" (arrs int-t int-t int-t)) ,(lib-var "add2"))
+  ;; useIncA = \x -> incA x 1#: a call of add2
+  ,(fun "useIncA" int-fun (list (int-id "x" 0))
+        (app (own-var "incA") (loc "x" 0) (int 1)))
+  ;; letIncA = \x -> let h = incA x in h 2#: h a pap of add2
+  ,(fun "letIncA" int-fun (list (int-id "x" 0))
+        `(let (nonrec ,(id "h" 1 int-fun 'lifted) ,(app (own-var "incA") (loc "x" 0)))
+           ,(app (loc "h" 1) (int 2))))
+  ;; cafA = cafF; useCafA = \x -> case cafA (I# x) of w { I# r -> r }:
+  ;; cafF is forced (an imported caf), then an apply
+  (nonrec ,(top-id "cafA" box-fun) ,(lib-var "cafF"))
+  ,(fun "useCafA" int-fun (list (int-id "x" 0))
+        (unbox-int (app (own-var "cafA") (boxed (loc "x" 0))) 1)))

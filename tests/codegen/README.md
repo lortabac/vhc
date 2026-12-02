@@ -87,16 +87,23 @@ ghc-internal modules they link against.
   (S04.T06c): add2 (fun 2), adder (fun 1, returns a fun), st (a
   State# param), pairSum (a tuple param: fun 3), unitArg (a (# #)
   param: fun 1), ioN (fun 2, but its TYPE is Int# -> IO Int), one (a
-  static con) and cafV (a caf).
+  static con), cafV (a caf), addL and twiceL (lifted params: fun 2)
+  and cafF (a caf whose value is a fun).
 - xcall.vcore: module XCall, calls of imported funs by atoms: an
   exact call, a pap, an over-application (a call then an apply), the
   State# and (##) args as void, a tuple arg flattened (a call and a
   pap), an IO result (2 atoms, 1 arrow), the static con one in a case
   and in a strict field (no force), the caf cafV (forced), nospec
   @Int one (the identity: nospec has no binder anywhere), and papTop
-  = add2 5# (a caf, D216). The test checks the forms, then loads
-  XLib's and XCall's .so (in process and through the CLI) and calls
-  the tops.
+  = add2 5# (a caf, D216). Under-applied imported funs as values
+  (S06.T01d): a let of a pap (letPapI, letPapCon: its con arg bound
+  outside), a lazy arg pap (argPap), a pap in a rec group (recPap);
+  and the lets that stay thunks: saturated (satLet), a tuple slot
+  (pairLet), a caf head (cafLet). Own alias tops (S06.T01e): incA =
+  add2 (useIncA calls add2, letIncA is a pap value) and cafA = cafF
+  (forces cafF); the alias thunks are never forced. The test checks
+  the forms, then loads XLib's and XCall's .so (in process and
+  through the CLI) and calls the tops.
 - loadlib.vcore, loaduse.vcore: a two-module program for
   tests/unit/vhc-run.ss (S05.T01b). Own box type N (so nothing needs
   GHC.Internal.Types at run time) and record Q. LoadLib: k = N 3#

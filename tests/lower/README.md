@@ -80,7 +80,8 @@ source again and compares it with the committed .vcore.
   a dfun C:UC @Int $cop is a thunk of $cop, one with a dict arg a fun
   of a pap; an op applied to more args is an apply of the dict (slots
   from the op's TYPE, through an alias too), or a call when the dict
-  is a known fun, or an eval then an apply when it is no atom; a
+  is a known fun or an alias top of one ($fUCInt: a call of $cop,
+  S06.T01e), or an eval then an apply when it is no atom; a
   worker with more args through a cast applies its field; casts
   around the op or the dict, and nested workers, go; a bare C:UC is
   the identity fun, a bare op a use; imported ops (unary: d; not
@@ -161,11 +162,22 @@ source again and compares it with the committed .vcore.
   rec defs too: a TyCon-like static con (word64 > 2^63), a nested con
   (CAF), xs = 1 : xs (CAF) and ys = one : ys (static, self-reference),
   two CAFs in a rec, a rec of a con, a fun and a CAF, the $fC/$cop
-  rec (CAF alias), the unsafeEqualityProof shape, x = x, static paps
+  rec (CAF alias; $cop's op @T $fUCT x calls $cop, S06.T01e), the
+  unsafeEqualityProof shape, x = x, static paps
   (var evaluated, a value in a strict field, not forced on use, one of
   a str atom), a static cycle through a strict field and a pap arg
   (s1 = S 0# pz; pz = f3 s1), and CAFs: a pap of (##), an imported
   head, a bare fun.
+- aliases.vcore: own alias tops (S06.T01e, Note [Alias tops] in (vhc
+  backend lower-env)): a call of one calls its target. A var, a chain,
+  a type app, a cast, a unary dict (C:UC of a cast); a call, a pap,
+  an over-application, a let pap value, a local alias of one; an
+  alias of a unary op (op @Int $fUCInt x calls $cop; myop @Int d is
+  d). What stays an apply: a cycle (b1 = b2; b2 = b1, s = s, b3 = b1),
+  a bare worker, I#, (+#), an alias of a CAF that does work (k, still
+  forced: shared), a caf stub (const). The alias tops stay CAFs, and
+  an atom use still names them. The test also checks top-alias and
+  the iface kinds.
 
 ## Where each construct is used
 
@@ -246,6 +258,7 @@ Other lowering topics (Notes in (vhc backend lower)):
 | Magic ids | magic.vcore:41 (seq), magic.vcore:48 (coerce), magic.vcore:59 (unsafeEqualityProof) |
 | Foreign calls | foreign.vcore:20 |
 | Unary classes | unary.vcore:28, unary.vcore:33 |
+| Alias tops (Note [Alias tops]) | aliases.vcore:20, aliases.vcore:44 (alias of a CAF), aliases.vcore:58 (unary dict) |
 | Transparent boxes | box.vcore:23 |
 | List names | list.vcore:18 |
 | GADT and cobndrs | gadt.vcore:19, gadt.vcore:21 |

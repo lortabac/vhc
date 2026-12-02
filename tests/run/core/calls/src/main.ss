@@ -2,7 +2,8 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the calls program: partial and
 ;;; over-applications of Lib's functions, Lib's unboxed pair taken
-;;; apart here and in Lib, and negative Ints in a box and in a pair.
+;;; apart here and in Lib, negative Ints in a box and in a pair, and
+;;; Lib's alias tops.
 (import (chezscheme) (tests core-src))
 
 (define (me occ) (main-name "Main" occ))
@@ -23,7 +24,9 @@
             (vanilla-extid (lib "twice") (arrs (arr int-t int-t) int-t int-t))
             (vanilla-extid (lib "idf") (forall "a" 0 type-lifted (arr (tv "a" 0) (tv "a" 0))))
             (vanilla-extid (lib "quotRem2") (arrs int-t int-t ii-t))
-            (vanilla-extid (lib "pairQR") (arrs int-t int-t pair-t)))))
+            (vanilla-extid (lib "pairQR") (arrs int-t int-t pair-t))
+            (vanilla-extid (lib "addB") ints3)
+            (vanilla-extid (lib "useAlias") (arr int-t int-t)))))
   ,@(sorted-extdecls
      (append
       ghc-extdecls
@@ -41,6 +44,14 @@
      (let-in (id "p" 0 (arrs int-t int-t int-t) 'lifted)
              (call "idf" (tyarg ints3) (gvar (lib "add3")) (boxed 1))
        (app (loc "p" 0) (boxed 2) (boxed 3))))
+  ;; letPapTwice = let h = add3 1 2 in (h 3, h 4): h is a pap, no thunk
+  ,(top-bind (me "letPapTwice") pair-t
+     (let-in (id "h" 0 (arr int-t int-t) 'lifted) (call "add3" (boxed 1) (boxed 2))
+       (tup2 int-t int-t (app (loc "h" 0) (boxed 3)) (app (loc "h" 0) (boxed 4)))))
+  ;; aliasCall = useAlias 2: Lib calls add3 through two alias tops
+  ,(top-bind (me "aliasCall") int-t (call "useAlias" (boxed 2)))
+  ;; crossAlias = addB 1 2 3: from another module addB is a caf, forced
+  ,(top-bind (me "crossAlias") int-t (call "addB" (boxed 1) (boxed 2) (boxed 3)))
   ;; swapped = case quotRem2 17 5 of { (# q, r #) -> (r, q) }
   ,(top-bind (me "swapped") pair-t
      (case-of (call "quotRem2" (boxed 17) (boxed 5)) (id "t" 0 ii-t '(tuple lifted lifted))

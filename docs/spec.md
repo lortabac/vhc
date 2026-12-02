@@ -166,7 +166,19 @@ errors, `format` and `guard` in the checker, D145), 2026-11-15
 > D211 amended), 2026-11-30 (M2/S05.T02: `vhc-run`'s printer, §2.3,
 > D219; D191 and D218 amended), 2026-11-30 (M2/S05.T04: the run
 > programs of `tests/run/hs` and `make run-check`, §14 items 29 to 31,
-> D220).
+> D220), 2026-12-01 (M2/S06.T01a, T01b: spike S2's M2 part, dispatch,
+> forcing, calls, linkage, paps of imported funs, alias CAFs; §8.1,
+> §8.5, §9.1, §13 S2, §14 items 32 to 35, D221), 2026-12-01
+> (M2/S06.T01d: paps of imported funs as values in lowering, §7.3,
+> D221 (6)), 2026-12-01 (M2/S06.T01e: calls of own alias tops go to
+> the target in lowering, §7.3, §14 item 34, D221 (7)), 2026-12-01
+> (M2/S06.T02: spike S3, exact 64-bit `Int#`/`Word#` and `Float#`'s
+> `flsingle` measured and kept, the human's call on `flsingle`; §8.3,
+> §13 S3, §14 items 36 and 37, D222), 2026-12-01 (M2/S06.T03:
+> spike S6, Chez compile time on generated code; `cp0` and
+> `collect-trip-bytes` stay at Chez's defaults; §1.2, §2.1 H3, §9.1,
+> §13 S6, §14 items 38 and 39, D39 amended, D223), 2026-12-01
+> (M2/S06.T04: the M2 numbers, §4, §14 items 10 and 22, D224).
 > Decisions, open questions and spikes are subject to change.
 
 This document records the design decisions taken so far, the open
@@ -257,7 +269,7 @@ suite):
 
 | Mode | Content | Target |
 |---|---|---|
-| `-O0` | No optimizations: no simplifier-lite, demand analysis, worker/wrapper, cheap eagerness, or interface unfoldings; Chez's `cp0` may be skipped. Only mandatory lowering, the data representation and the thunk protocol remain | None |
+| `-O0` | No optimizations: no simplifier-lite, demand analysis, worker/wrapper, cheap eagerness, or interface unfoldings. Chez's `cp0` still runs: skipping it saves no compile time on the 11 primitive modules (Classes takes 48% more, the other 10 the same) and makes code 1.8–3.1× slower (S6, D223). Only mandatory lowering, the data representation and the thunk protocol remain | None |
 | `-O1` (**default**) | Simplifier-lite, demand analysis, worker/wrapper, cheap eagerness, unfoldings in interfaces (§7) | §1.1 |
 | `-O0 -flive` | `-O0` plus live reloading (M11): calls between top-level bindings are unknown calls (`apply`), so a reload may replace any of them | None |
 | `-O2` | "I accept slow compilation": `-O1` with more simplifier iterations per phase (§7.2). Per module, nothing else (D79) | **None**: the targets do not apply |
@@ -356,7 +368,7 @@ has a way to be measured and a fallback if it turns out false.
 |---|---|---|---|
 | H1 | At `-O1`, GHC spends most of its time in the Core passes and code generation, not in the frontend (step 0, D189, from the seconds: 67.5–98.7% of the labels on the three 2026 code bases, `.dyn` files out; 85.5% of group B's build CPU) | Step 0 on the benchmark suite | — (defines the phase budgets) |
 | H2 | A simplifier-lite with a fixed number of passes does far less work than GHC's simplifier | Our optimizer's time vs GHC's simplifier time on the suite | Lower the per-pass budget |
-| H3 | Chez compiles our generated Scheme much faster than GHC goes from Core to assembly | Spike S6 | Skip `cp0`; reduce generated code size |
+| H3 | Chez compiles our generated Scheme much faster than GHC goes from Core to assembly | Spike S6 (M2: orientation only, D223); gated at M5 (D188 (7)) | Skip `cp0`; reduce generated code size. S6 (M2, D223): on the 11 primitive modules skipping `cp0` gives no gain (Classes +47% compile CPU, the other 10 neutral); on one big library form (gen-30000) it saves 25% (sandbox 18–23%) |
 | H4 | Our frontend runs at GHC's speed on application code, and faster on type-level code | Spike S1; servant-server as a frontend benchmark | A typechecker in plain Scheme (decided at F); otherwise the target is relaxed (D32) |
 | H5 | YCHR's runtime overhead (functions and constraint store) is small enough for the typechecker, the main phase written in YCHR. Not true today for functions (`sum` ≈ 25–30 ns per call level vs a few ns in Scheme) | The same functions in YCHR and in Scheme, with a target ratio; the Scheme-checker on the compiler's own code (§2.3), an early real HM workload; S1. P (D182, reference machine, Chez 10.4.1, 2026-11-21): the Scheme-checker types its own code (13.6k lines) in 0.66× the time Chez takes to compile the same files, 0.038 s per 1000 lines, under the threshold (M0, D155, Chez 10.3.0, 7.8k lines: 0.89×, 0.053 s); M0 found its typing time linear up to 20k lines per library (except one group of 2500 defines sharing one type variable, a worst case: observer fan-out), after YCHR's store fix (`docs/ychr-store-index.md`, YCHR pinned at `1486ac9b`) | Optimize YCHR, or Scheme for the typechecker's hot parts |
 | H6 | **Coupling:** we keep R ≤ 5 on `Generic`/aeson code without paying GHC's simplifier cost | Spike S7 | A targeted `Generic` optimization (eliminating `from`/`to` on known types) |
@@ -1804,6 +1816,15 @@ the merge. Step P is not done (done since 2026-11-26, §4 P): M1 did not need it
 must finish before M2 (D156). What M1 leaves open is in §14, each item
 closed, carried to a named milestone, or open with no milestone
 (checker work).
+
+**M2 numbers** (D224; the human's reference run, 2026-12-02;
+relative only, D117.) `vhc-backend` compiles the 11 primitive modules
+in one process in 8.9 s CPU (9.2–9.9 s over four sandbox runs; the
+spread is likely the machine), at 2.49 GiB RSS. Chez 58%, the Core
+read 31%, lower 6%, codegen 4%. Classes is 71% of it (read 2.6 s,
+Chez 3.2 s; 2.03 GiB RSS alone). The 11 `.so` files are 27.3 MiB and
+load in 0.15
+s. §14 items 10 and 22 track the read's cost.
 
 **Trunk tooling** (D83), a developer tool introduced in M3, where
 `base` first needs it, and extended to Hackage closures for group B in
@@ -3991,14 +4012,19 @@ overview] and the Notes it lists; D203).
   it is not lifted or its kind is `fun`, `static_con`, `static_pap` or
   `unlifted`; a `caf` is not (D191 (7) 17). An imported `static_pap`
   stays an apply of an evaluated var. Own funs keep the Core-arg rule.
+  As a `let` rhs or a lazy argument, m < N atoms whose slots all have
+  a known scalar rep (no tuple or sum) make a `pap` value, not a
+  `thunk` (M2/S06.T01d, D221 (6)); a top stays a `caf` (D216 (2)).
   This replaces S03's plan to turn N into Core params through the
   TYPE's arrows (the human's answer, 2026-11-29).
 - *Lets.* A `let` of an unlifted binder is an `eval`. A lifted binder
   bound to a variable or literal is substituted, and the alias acts as
   its target (a known function stays known; the slots of its arguments
-  come from the alias's own TYPE). Bound to a lambda, a constructor
-  application or a known function under-applied, it is a `fun`, `con`
-  or `pap`, the binder evaluated, the argument bindings outside (their
+  come from the alias's own TYPE). An own alias top acts as its target
+  too when applied (*Top-level bindings* item 5). Bound to a lambda, a
+  constructor application, or a known function or an imported `fun N`
+  (by fewer than N atoms) under-applied, it is a `fun`, `con` or
+  `pap`, the binder evaluated, the argument bindings outside (their
   floats: thunks, values, and evals of an ok-for-speculation argument,
   below). Anything else is a `thunk`.
 - *The generic `case e of b`.* With `e` an atom in WHNF (a literal,
@@ -4176,6 +4202,18 @@ both sides]). After peeling lambdas and casts:
    by design: the rule takes no imported kinds (D216).
 5. Anything else is a `caf`: IR `thunk`, var not evaluated. This
    covers aliases, `x = x`, CAFs of a rec, and cons of non-atoms.
+   An alias top (under type lams: a var, a type app or cast of one,
+   or an erased worker of one; `alias-var` in `(vhc backend rep)`)
+   stays a `caf`, but where it is applied in the same module it acts
+   as its target (M2/S06.T01e, D221 (7); Note [Alias tops] in `(vhc
+   backend lower-env)`): `a x` calls the target, `op @T $fC x` with
+   `$fC = C:UC @T $cop` calls `$cop`, and `myop @T d` with `myop = op`
+   is `d`. Aliases chain, to an own top or an imported vanilla or
+   classop id that is an IR atom. A cycle
+   (`x = x`, `a = b; b = a`) has no target. An own CAF that does work
+   is a target, never skipped, so it is still shared. An atom use of
+   the alias still names its var, and calls from other modules still
+   force it (§14 item 34).
 
 A static atom is a var that is an IR atom (not `no-atom-var?`: not a
 worker, a primop, a `GHC.Internal.Prim` id other than `realWorld#`,
@@ -4434,7 +4472,12 @@ the type has a single constructor: a `case` on it is a binding.
 `fixnum?` test when the type mixes nullary and non-nullary
 constructors; no test when it has one record constructor).
 Enumeration types compile to a `case` on the fixnum, lists to a
-`pair?` test (D213).
+`pair?` test (D213). The record part is an `eq?` chain on
+`record-rtd`, confirmed by S2 (D221). Chez's `case` has no jump table,
+so a fixnum tag only helps with a hand-written tree. At K = 20 such a
+tree wins on a predictable stream (3.31 → 1.90 ns per element) and
+loses on a random one (8.41 → 12.82 ns). A tag in the rtd with a
+tree, or a K-dependent hybrid, is judged at M3 (§14 item 32).
 
 **Record types and tags** (`(vhc runtime data)`, D200). Constructor
 rtds come only from `(make-con-rtd uid name nfields)`:
@@ -4517,7 +4560,8 @@ against 0.5 ns for a sealed type (medians; the best runs 0.62 and
 0.52 ns; on 10.3.0 the order flips). Both are about the empty loop's
 0.6 ns, and gaps under 0.3 ns are not resolvable there (code placement
 moves a loop that much, `spikes/chez-pin/README.md`), so the shared
-parent is free in practice.
+parent is free in practice. What forcing costs (`whnf`, a cheap thunk
+built and forced, a lazy field's test) is in D221 (2).
 
 The runtime defines `thunk1`…`thunk8` as sealed nongenerative
 children (`vhc:thunkK`) of the non-sealed nongenerative parent `thunk`
@@ -4821,7 +4865,11 @@ Notes:
 - **Exact 64-bit `Int`/`Word`** is forced by compiling GHC's `base`,
   which assumes `WORD_SIZE_IN_BITS == 64` (Chez fixnums are 61 bits).
   Values in [2⁶⁰, 2⁶³) are bignums: correct but slow; only hashing and
-  bit-twiddling code meets them. Cost to be measured (§13, S3).
+  bit-twiddling code meets them. Measured by S3 (D222): loops on
+  fixnum values run 1.0–1.25× plain fixnum code (2.0–2.4× for code of
+  int ops only, mostly the checks of the generic `+ - *`); hash, FNV
+  and SWAR loops run 30–130× and allocate 60–255 bytes per step.
+  Exact 64-bit is kept.
 - **`Addr#` as a raw address** matches GHC's semantics: an `Addr#` does
   not keep its bytevector alive; `touch#`/`keepAlive#` are required, a
   contract `base` already respects.
@@ -4895,6 +4943,11 @@ The contract:
   to 53 bits with a sticky bit, then `inexact` and `flsingle`.
   `(flsingle (inexact x))` is wrong: 2⁶⁰+2³⁶+1 gives 2⁶⁰, but GHC
   (`cvtsi2ss`) gives 2⁶⁰+2³⁷. `double2Int#`/`float2Int#` truncate.
+  The `flsingle` after each op is kept (the human's call, D222 (4)):
+  results stay GHC-exact, and it costs 1.0–3.0× over `Double#` (S3:
+  1.8–2.0× on a Mandelbrot loop, 2.9× on an unboxed latency chain,
+  1.05× on a throughput-bound map). `Float#` allocates no more than
+  `Double#`.
 - `Addr#` is canonical like `Word#`. `nullAddr#` is `(lit nulladdr)`,
   printed as 0. `plusAddr#` wraps mod 2⁶⁴, `minusAddr#` wraps to an
   `Int#`, the comparisons are unsigned. `remAddr#` is the unsigned rem
@@ -5060,6 +5113,27 @@ On the call path alone the wrapper is now cheaper than both checks,
 about 15% over a direct call. It still adds one object per function
 value and PAP (16 bytes or more) and its allocation, which this bench
 does not measure. No wrapper stays (D182).
+
+S2's loops (D221; `spikes/s2-dispatch/`, `reference.tsv`, level 3, the
+runtime at level 2): ns per loop step, the loop included (a direct
+call of `add1` in such a loop is 1.45 ns), and bytes per step. "Over"
+means over-applied (more args than the arity), "under" means
+under-applied (fewer: a PAP).
+
+| Call | ns | Bytes |
+|---|---|---|
+| Direct call by name (another module's variable), 1 / 2 / 5 args | 1.45 / 2.32 / 3.45 | 0 |
+| `apply1` / `apply2` / `apply3` / `apply4`, exact | 2.88 / 3.67 / 3.48 / 4.35 | 0 |
+| `apply-fn`, exact, 5 args | 12.91 | 80 |
+| `apply2`, over-applied (arity 1: call, then `apply1`) | 6.41 | 16 |
+| `apply-fn`, over-applied (arity 3: call, then `apply-fn` of 2) | 26.07 | 160 |
+| `apply1`, under-applied: table PAP, then `apply1` | 8.23 | 32 |
+| `apply1`, under-applied: wrapper PAP (9 params), then `apply-fn` of 8 | 43.23 | 352 |
+| `apply-fn`, under-applied: wrapper PAP of 5, then `apply3` | 41.12 | 272 |
+| 2 calls of a small fun: through another module's variable | 6.74 | 0 |
+| the same, through the module's own variable | 7.13 | 0 |
+| the same, known (`letrec`) | 6.23 | 0 |
+| the same, inlined | 5.65 | 0 |
 
 ### 8.6 Exceptions and concurrency
 
@@ -5540,7 +5614,11 @@ keep only live variables.
   - a call to another module goes through the variable's value cell and
     is not a known call for Chez, and Chez cannot inline across modules
     on its own. Our simplifier already inlines across modules through
-    interface unfoldings; the cost is measured by S2.
+    interface unfoldings. Measured by S2 (D221): a known call is 7.5%
+    faster than a call through the variable (about 0.25 ns per call,
+    ranges disjoint; under the 10% line); inlining the small callee
+    saves
+    about 0.55 ns per call (§8.5's table).
 
   Rejected: one Chez library per module with each cycle merged into
   one library (workers must load imported objects; a cycle becomes one
@@ -5643,11 +5721,13 @@ keep only live variables.
   backend bug is an error instead of a crash; the modules the REPL
   compiles in memory use it too (M9, D111).
 - Compile-time settings: `generate-inspector-information #f`,
-  `generate-procedure-source-information #f`; a larger
-  `collect-trip-bytes` for the compiler process (64 MB saved 4% on a
-  sequential compile benchmark on Chez 10.4.1, §10.7; 13% in the
-  2026-11 run; value tuned on the benchmark suite); at `-O0`,
-  possibly skipping `cp0` (§1.2; measured by S6).
+  `generate-procedure-source-information #f`. `collect-trip-bytes`
+  stays at Chez's default (8 MiB). 64 MiB saved 4% on a sequential
+  compile benchmark (§10.7; the 2026-11 run said 13%). In
+  `vhc-backend`, on the 11 primitive modules, it saves nothing (0.0%,
+  no difference) and takes 13% more RSS (S6, D223). Tuned again on the
+  benchmark suite at M5. `cp0` runs at every level, `-O0` too (§1.2,
+  D223).
 - Executables, in two packagings (D64), independent of the
   optimization level (a `-O1` hotfix release is as legitimate as an
   `-O2` release):
@@ -6152,11 +6232,11 @@ Every phase reports diagnostics with spans; the typechecker's are constraints co
 | Id | Question | When | Decides |
 |---|---|---|---|
 | S1 | **Frontend spike**: Hindley–Milner + type classes with evidence, in YCHR, on a Haskell 98 subset, fed by a minimal Scheme parser and renamer. Lines/second per phase on synthetic modules of a few thousand lines; cost of per-group resolution under both meta-variable representations (D80); list of missing YCHR features | From the start of the trunk; result due at F. Scope grows to some type-level features (H4) | Checkpoint F: feasibility of the target, YCHR vs Scheme typechecker; meta-variable representation (§10.5) |
-| S2 | Cost of eval/apply and forcing in realistic code; cost of `case` dispatch by record type on data types with many non-nullary constructors (no tag field, §8.1); cost of a cross-module call through a top-level variable, and of losing Chez's cross-library inlining (D78) | M2: micro part; M3: group A interpreters on the trunk (D191) | Calling convention details; `case` dispatch technique; linkage. Inputs from P: group A's interpreters (`anna`, `infer`, `lambda`, `prolog`, `rewrite`, `veritas`) with GHC `-O1` times, and `BENCH_HC`/`BENCH_RUN_PREFIX` (`bench/README.md`, "For M2"). |
-| S3 | Cost of exact 64-bit arithmetic vs plain `fx` arithmetic on a nofib-like loop (fast path), and on code that lives on the slow path: 64-bit hash mixing (`hashable`), a splitmix generator, SWAR loops as in `text`/`bytestring` | M2 | Int representation tuning. Inputs from P: group A's `Integer`, `Double` and `Int` programs and group B's `b-aeson-generic` and `b-vector` (the code that runs is b-vector's `VGen.hs`; `hashable` and `splitmix` only to read), as listed in `bench/README.md`, "For M2". |
+| S2 | Cost of eval/apply and forcing in realistic code; cost of `case` dispatch by record type on data types with many non-nullary constructors (no tag field, §8.1); cost of a cross-module call through a top-level variable, and of losing Chez's cross-library inlining (D78) | M2: micro part done (D221); M3: group A interpreters on the trunk (D191) | Calling convention details; `case` dispatch technique; linkage. M2 (D221): dispatch, eval/apply and linkage kept; paps of imported funs (T01d) and calls of own alias tops (T01e) change in S06; the rest carried (§14 items 32 to 35). Inputs from P: group A's interpreters (`anna`, `infer`, `lambda`, `prolog`, `rewrite`, `veritas`) with GHC `-O1` times, and `BENCH_HC`/`BENCH_RUN_PREFIX` (`bench/README.md`, "For M2"). |
+| S3 | Cost of exact 64-bit arithmetic vs plain `fx` arithmetic on a nofib-like loop (fast path), and on code that lives on the slow path: 64-bit hash mixing (`hashable`), a splitmix generator, SWAR loops as in `text`/`bytestring` | M2: done (D222) | Int representation tuning. M2 (D222): exact 64-bit kept: fast-path loops 1.0–1.25× plain `fx` (code of int ops only: 2.0–2.4×); hash and SWAR loops 30–130× `fx`, 60–255 bytes per step. `flsingle` after each op kept (the human's call): 1.0–3.0× on `Float#` loops. A `fixnum?`-guarded runtime body speeds up quot, rem and shifts, and a `+ -` body with no wrap test speeds up int-only loops, but neither speeds up a realistic kernel by a stable 10% (§14 item 36). Inputs from P: group A's `Integer`, `Double` and `Int` programs and group B's `b-aeson-generic` and `b-vector` (the code that runs is b-vector's `VGen.hs`; `hashable` and `splitmix` only to read), as listed in `bench/README.md`, "For M2". |
 | S4 | Cost of an armed timer (§8.6, D93) on programs that never fork; fallback: do not arm it until a second thread exists, with another trigger for the stack-limit check of D125, which runs at timer expiry (D126). Cost of summing a continuation's stack segments at each expiry, and whether a one-shot continuation's chain may be walked (D125). Also: that a `collect` issued from inside the `collect-request-handler` behaves normally and reports threads registered again with their guardian (D108) | M4 | Scheduler design |
 | S5 | Overwriting constructor fields reached through evaluated thunks (write barrier vs indirection cost); cost and frequency of the selector-thunk sweep (§8.2) | M5 | Indirection policy |
-| S6 | Chez compile time on generated code, with and without `cp0` | M2 | Development-mode settings; H3. Inputs from P: step 0's per-module Code generation rows (reference: `bench/results/2026-11-25/step0/b.phases.tsv`, D189), `spikes/chez-pin/gen-program.ss` and `threads.ss`, D182's profile, the pinned Chez and the phase budgets (§2.2, D188), as listed in `bench/README.md`, "For M2". |
+| S6 | Chez compile time on generated code, with and without `cp0` | M2: done (D223) | Development-mode settings; H3 orientation only (gated at M5, D188 (7)). M2 (D223): Chez takes 5.2 s CPU on the 11 primitive modules (Classes 3.2 s); `cp0` off saves nothing there (Classes +47%, the other 10 the same) and makes the code 1.8–3.1× slower, so `cp0` runs at every level; a 64 MiB `collect-trip-bytes` gains nothing in the driver; the Chez settings are the same at every `-O` level. Inputs from P: step 0's per-module Code generation rows (reference: `bench/results/2026-11-25/step0/b.phases.tsv`, D189), `spikes/chez-pin/gen-program.ss` and `threads.ss`, D182's profile, the pinned Chez and the phase budgets (§2.2, D188), as listed in `bench/README.md`, "For M2". |
 | S7 | aeson encode/decode on `Generic`-derived instances: R, and our optimizer's time, with and without a targeted `Generic` optimization | M5 | H6; need for a targeted `Generic` optimization |
 | S8 | **Cabal integration**: prototype `vhc` command line and `vhc-pkg`, plus the minimal ELF / Mach-O object writer, on cabal-install 3.16. Builds a package with dependencies in the store, a package with cbits, with `library-stripping` on (the default) and `library-for-ghci` on. Checks that the VHC section survives `strip --strip-unneeded`, `ld -r` and macOS `ar -s`, that only the static way is built, and that building the same project alternately with GHC and `vhc` never reuses the other's artifacts (store and build directory); that C objects are compiled with `-fPIC` and linked into the executable's shared library; and that a TH splice can call a dependency's cbits through the lazily built per-package shared library (symbol resolution across packages); and that a development executable (one file with a `#!` header, referring to the shared library in VHC's cache, D86) works with `cabal run`, `cabal test` and `cabal install` (symlink and copy methods), on Linux and macOS (`#!` line limits); with `executable-stripping` on, where Cabal runs `strip` on the executable and aborts if it fails, so the `#!` file must survive it or the option be handled; counts Cabal's calls to `vhc` per package, compiling or not (H10, D99) | Before M8 | D47, D60 |
 | S9 | **Code replacement in Chez** for `:reload` and live reloading: confirm that reassigning a module's top-level variables replaces it for every other module and that the old code is collected (D78); that nongenerative constructor record types (D102) are kept across a reload when the data type is unchanged and replaced when its representation changed. Cost of unknown calls through mutable top-level variables at `-O0` vs direct calls; time to apply a reload at a safe point | Before M9 (code replacement); before M11 (indirection cost, reload time) | D49, D50 |
@@ -6296,9 +6376,24 @@ milestones' "decided in Mx" items remain.
     all of it in 13 s and 1.9 GB, so M1 has no problem (it has no
     target). Human's decision (S07 Q2 = A): the text format is GHC's
     bridge only, and our frontend makes Core values in memory. So no
-    format change in M1. Open until M2: a per-file name table (about
-    45% of the bytes, by estimate) or a `fasl` cache of read modules.
-    It is decided when the backend reads the Core for real.
+    format change in M1. Options: a per-file name table (about 45% of
+    the bytes, by estimate), shared types (item 22), or a `fasl` cache
+    of read modules keyed by the file's hash. Human's call
+    (2026-11-26, option A): no format change in M2, and the read is
+    measured in M2. At M3, with `base`'s full compile, decide the
+    table or shared types, and whether to build the cache. M2 numbers
+    (D224): `vhc-backend` reads Classes' 99.6 MiB in 2.6 s
+    CPU. That is 93% of the read of the 11 primitive modules and 29%
+    of their compile. The read sets Classes' memory: compiled alone,
+    Classes takes 2.03 GiB RSS, against 475 MiB RSS for Chez's compile
+    of it (D223). The read's steps: bytes 3%, hash 16%, UTF-8 decode
+    32%, parse 49%. The value read is 275 MiB. A `fasl` round trip of
+    it gives an equal tree, in the same process and in a fresh one.
+    The file is 1.2 MiB with Chez's lz4 (70.9 MiB without). A cache
+    hit keyed by the hash still reads and hashes the bytes: 0.96 s,
+    2.6× faster than `read-core`. With a free key (not measured) a hit
+    is the `fasl-read` alone: 0.46 s, 5.4×. A miss costs the read plus
+    a 6.3 s write: 3.5× a plain read. Still open, decided at M3.
 11. **Non-exported top-level bindings reached from other modules.**
     From M5, an exported unfolding may mention a non-exported top-level
     binding of its module. Its name is `(e UNIT MODULE OCC)` and is
@@ -6366,7 +6461,10 @@ milestones' "decided in Mx" items remain.
     (0.76%). The cost grows with the square of the type's size.
     Carried to M2, with item 10: a name table or shared types in the
     text bridge, decided when the backend reads the Core (the
-    coordinator's call, reported at the M1 hand-off).
+    coordinator's call, reported at the M1 hand-off). M2 numbers in
+    item 10 (D224): the repeated names and types compress well
+    (Classes' `fasl`, 70.9 MiB, is 1.2 MiB with lz4). Still open, decided at M3 with item 10
+    (option A, the human's call, 2026-11-26).
 23. **A source rule on a class op.** Some source `RULES` have a
     class-op head: 82 in the M1 boot export (for example `eqString` on
     `==`). GHC tries a user rule before its built-in class-op selection:
@@ -6440,6 +6538,94 @@ milestones' "decided in Mx" items remain.
     (§8.3); GHC traps (SIGFPE) and the process dies. So that line of a
     run program's `.expected` can't be checked against GHC (D220).
     Open: whether to list it in §11.
+32. **`case` dispatch on big types.** S2 (D221) kept the `eq?` chain
+    on `record-rtd`. At K = 20 a fixnum tag with a balanced tree wins
+    on predictable or late-skewed streams (uniform 3.31 → 1.90 ns
+    per element, skewed to the last con 5.01 → 2.17) and loses on a
+    uniform random one (8.41 → 12.82). These are gross numbers,
+    with the loop floor of 1.42 ns. The tag can live in the rtd, not
+    in the object. The rtd is then a subtype made with Chez's
+    undocumented `$make-record-type-descriptor`. Objects don't
+    change, so §8.1 holds, but it is an internal-variant change with a
+    portable fallback. A tag field in the object adds 16 bytes to
+    every con with an odd number of fields and is no faster. Coordinator's call (2026-12-01, not
+    the human's): carried to M3. Open: whether a tag tree, or a
+    K-dependent hybrid (chain for small K, tree beyond), pays on real
+    code: group A's interpreters (`anna`, `infer`, `lambda`,
+    `prolog`, `rewrite`, `veritas`) decide.
+33. **Thunk slot reads and the runtime's level.** A thunk's code reads
+    its slots with the runtime's `thunkN-sJ`, which keep a
+    `$sealed-record?` check because the runtime is built at level 2.
+    S2 (D221): unsafe accessors in the code (`record-accessor` on the
+    quoted thunk rtd) gain 5% on a thunk3 force and 9.1% on a
+    thunk8 (8.7–11% across runs; not a stable 10%), and tie codegen to
+    the
+    thunk layout; the runtime built at level 3 gains 5.5% / 13% with
+    no codegen change, but drops the runtime's checks (§9.1 debug
+    mode). Carried to M3: decide the runtime's optimize level and
+    whether codegen reads slots itself.
+34. **Alias CAFs.** A top whose rhs is a var with no args (`f = g`,
+    own or imported `g`) or a pap of a primop (`p = (+#) 1#`) is a
+    CAF (`pap-kind` in `(vhc backend rep)`, D216 (2)), so each call
+    is `whnf` + `apply1`. S2 (D221): 3.84 ns per call step against
+    1.50 calling the target and 2.04 with an eta lambda top (61% /
+    47% faster). Calls from the same module of a bare-var alias (a
+    var, a type app or cast of one, an erased worker of one): done in
+    S06.T01e, lowering calls the target and the top stays a `caf` in
+    the `.vbi` (§7.3 *Top-level bindings* item 5). Still carried:
+    calls from other modules, which need the top's interface kind to
+    change, a contract change (M5: the simplifier, or an
+    eta-expanding `top-kind`); and alias tops that are paps, of a
+    primop (`plusOne = (+#) 1#`, S2's `AliasP` row) or of an imported
+    fun (`p = M.f x`), in any module: a call of one would inline its
+    rhs's args at the call site (M5, the simplifier).
+35. **`apply-fn` and wrapper PAPs.** S2 (D221): `apply-fn` with 5
+    args costs about 9.5 ns over a known call (a rest list, 80 bytes),
+    and a wrapper PAP (more than 4 args captured, or more than 8
+    params) 41–43 ns and 270–350 bytes per build and call, about 5× a
+    table PAP. Open for M3: fixed entries past `apply4`, or a bigger
+    PAP table, if group A's code makes such calls often.
+36. **Int fast path in the runtime.** S3 (D222) tried two runtime
+    bodies. Int# `+ -` with no wrap test on fixnum args (`nowrap`)
+    gain 8.5–11% on int-only loops, 10.5% on treejoin inserts against
+    today's runtime (10.7% against today's runtime at the same
+    score), 1–2% on knights, but make treejoin lookups slower (+5 to
+    +9%, lookup.rand +7.5% with disjoint ranges). A mixed result, and
+    `nowrap` changes the Int contract (wrap semantics), so it is not an
+    S06 task. `fixnum?`-guarded quot, rem and shifts gain
+    0.5–8.5 ns per op, but no kernel. Both need the runtime built with
+    `cp0-score-limit` 40, which also changes what else Chez inlines.
+    The guarded bodies also need a slow path through a fixed symbol,
+    set with `#%$set-top-level-value!`, a Chez internal. The
+    documented `top-level-value` costs 7–9 ns and 16 bytes more per
+    slow call. Open for M3: whether real code (group A's `Int`
+    programs) gains enough to pay for that; `nowrap` first.
+37. **Slow-path cost of 64-bit values.** S3 (D222): a value at or
+    above 2⁶⁰ is a bignum, so hash mixing, FNV and SWAR code run
+    30–130× plain fixnum code and allocate 60–255 bytes per step;
+    each `indexWord64Array#` of such a word allocates 16 bytes, and
+    `not#` of any word gives a bignum. Open: a cheaper wrap (fewer
+    bignum ops), limb arithmetic for `*`, or another `Word64#`
+    representation, if group B's `b-vector` or `b-aeson-generic`
+    spend much time there.
+38. **`%rtd` at expand time.** S6 (D223): each `(%rtd …)` use runs
+    `make-con-rtd` while Chez expands the module (Classes: 92,970
+    uses, 87 distinct). Caching the rtd by uid, or one binding per
+    rtd, gives the same `.so` and saves at most 1% of Classes' compile
+    (sandbox; nothing in the reference run: 3.5% slower, overlapping;
+    on Types 1.8% in one run, 0% in
+    another): expand is about 7% of the compile. Kept as it is.
+    Open: look again if expand's share grows (more data types per
+    module, M3's `base`).
+39. **One huge binding.** S6 (D223): Chez compiles each define of a
+    module separately, and over a module the cost adds up per define
+    (Classes: the defines after the first 4000, compiled alone, take
+    1.04× the CPU and 1.00× the allocation they add to the whole
+    module). Inside one form the cost grows faster than its size: a
+    gen-program library of 30,000 functions, one form, costs 28×
+    one of 3,000 (`cp0` default). A single huge Haskell binding is
+    one form. Open: watch for it at M5 (derived instances, big
+    literal tables); split such a top if it shows.
 
 ## 15. Decision log
 
@@ -6483,7 +6669,7 @@ milestones' "decided in Mx" items remain.
 | D36 | (Amended by D71, D74: algebraic types are read from the generated schema; extended by D89, D127; amended by D128: no graduality, `any` is an opaque type and is never declared on project functions; amended by D152: exhaustiveness and redundancy in Scheme.) Scheme-checker: HM type checker for the compiler's Scheme subset, written in YCHR with a Scheme driver; functions, algebraic types, parametric polymorphism, YCHR-style graduality with explicit `any`, exhaustiveness on a project `match` macro; no overloading (one opaque `number`, `eq? : α α → bool`); project functions inferred, no signatures; the checker declares only primitives, algebraic types (AST types read from the `chr_type`s) and `any` signatures; `opt(τ)` for `#f`-as-nothing with refinement by tests; opaque `datum` for s-expressions; source subset checked, typing rules for project macros; mutation with the value restriction; the runtime excluded or opt-in; a required CI check from M1 |
 | D37 | (Numbering before D77.) (Amended by D73.) Roadmap additions: M0 = the Scheme-checker, a milestone of its own before M1; optional M12 (renumbered M13 by D50) = YCHR compiled by VHC, removing GHC as a developer dependency |
 | D38 | (Refined by D57; extended by D109.) The update list belongs to the Haskell thread (head in the thread record, saved and restored on context switch), cached by the capability in one location (a top-level variable with one capability, one per capability under M12); `catch#` records the head, delimiting the thunks updated to re-raise (synchronous) or frozen (asynchronous); blackholes name the owning Haskell thread |
-| D39 | (Explanation corrected by D119; numbers and cause by D182.) Parallel builds use a pool of persistent worker processes (`-jN`), one module at a time per worker; the compiler is single-threaded within a process; YCHR session thread safety no longer required; larger `collect-trip-bytes` in compiler settings. Measured 2026-11-09 on Chez 10.3: 4 threads 1.65× (2.0× with 64 MB trip bytes), 4 processes ≈ 3.5× |
+| D39 | (Explanation corrected by D119; numbers and cause by D182. Amended by D223: the trip stays at Chez's default.) Parallel builds use a pool of persistent worker processes (`-jN`), one module at a time per worker; the compiler is single-threaded within a process; YCHR session thread safety no longer required; larger `collect-trip-bytes` in compiler settings. Measured 2026-11-09 on Chez 10.3: 4 threads 1.65× (2.0× with 64 MB trip bytes), 4 processes ≈ 3.5× |
 | D40 | (Amended by D56, D114, D175.) Core format carries GHC's optimization facts in GHC's encoding (inline pragmas and activations, `NOINLINE`/`OPAQUE`, stable unfoldings with guidance, `DFunUnfolding`s, rules from IdInfo and `mg_rules`; `SPECIALISE` as binding plus rule); our desugarer produces the same; built-in rules reimplemented as needed (list derived in M5); simplifier-lite runs GHC's phases 2, 1, 0 with GHC's activation semantics, at least one traversal per phase, more iterations only while the target holds (replaces "a single pass or a small fixed number") |
 | D41 | (Amended by D91: desugared Core has join points, demoted by the plugin; by D114: imported `SPECIALISE`.) Only desugared Core is ever exported; optimized Core is not supported, not even for comparisons. The shipped `base` (M8–M9) comes from desugared Core, built with `-O2` (D42) since users do not pay for its compile time |
 | D42 | (Amended by D79: whole-program compilation is `-whole-program`, not `-O2`.) `-O2` means "I accept slow compilation": `-O1` with more simplifier iterations per phase (per module, so libraries too), plus the whole-program pass for executables; the targets do not apply to it. The shipped `base` is built with `-O2`, with no `base`-specific setting (amends D22) |
@@ -6643,7 +6829,7 @@ milestones' "decided in Mx" items remain.
 | D196 | Class-op selectors are marked in the Core format (M2/S03.T02p). Human's decision (2026-11-26): a plugin mark, not the `mkDictSelRhs` shape rule of plans/s03-t02-plan.md §3.4. A new entry `(dictsel NAME CLASS N)`, one per selector of each own class, in a section between the externals and the bindings, written from the same `classAllSelIds` list as the selector bindings (§6.1 "Class-op marks"); GHC's `ClassOpId Class` plus the field index (our class CON has no labels; M5's `dictSelRule` needs it). Format version 2; the reader rejects version 1 (a v1 file would lower a unary selector as a self-call); the boot store was re-exported (2026-11-28: 52 modules with marks). Lint 1 checks the marks (§6.1). Imported selectors stay `extid … classop`. The `.vbi` is unchanged (D194 (4) still holds: lowering reads Core; Note [Binder kinds] in `iface.chr` now says "or from the Core dictsel mark"). The backend knows a unary op by the mark (own) or the `classop` kind and the class's `extdecl` (imported), and rejects a `nonrec` self-call with no mark. Amends D160 (version), D171 (a new Lint 1 rule and reader checks). Rejected: an IDKIND on every own binder or in INFO (every binding or `info` line changes); a generic `(idkind NAME KIND)` entry (a kind can't carry the class and index); the head `classop` (one Scheme namespace per schema module, YCHR); a completeness rule in Lint (hand-written fixtures declare classes without selectors; the plugin can't miss a mark); a compatibility reader for version 1 |
 | D197 | `(vhc runtime prims)` variants (M2/S02.T01b; §8.8). One file, two `meta-cond` arms on `(vhc runtime config)` (generated by `tools/rts-config.sh`; `VHC_PORTABLE_RTS=1` gives portable); trusted in the checker (`k_trusted`, own table, §2.3); the `rt-*.ss` tests run a second time against portable in `build/portable`; the arity mask honours wrapper procedures; the CAS may fail spuriously, callers retry. Amends D137 (a table for the trusted library). Rejected: two variant libraries re-exported by a third (Chez would compile the internal one even when portable is chosen); include files (a third kind of file); an environment variable read at expand time (stale objects: Chez does not see the change); a new `lib_kind` (`k_trusted` already behaves this way) |
 | D198 | Thunks in the runtime (M2/S02.T02a, T02b, T03; §8.2). Records `thunk1`…`thunk8`, sealed nongenerative children of a non-sealed nongenerative parent `thunk`, plus `thunkv` (a vector of fv₂…fvₖ) for more than eight free variables (resolves D191 (7) 15). The entry and update sequence lives in `(vhc runtime thunk)`, which uses its own accessors (the portable prims ops are calls). Cleared slots hold the fixnum 0. The forcing form is `whnf` (Chez's `force` would clash). In M2 one blackhole, owner `main`; the pop is by link. `&haskell-exception` lives in a trusted `(vhc runtime exception)` (it uses `define-condition-type`). The checker accepts `nongenerative` always and `parent` in untyped libraries only (a record of the same library defined above). The D109 window test passes (D109). Amends D128 (e), D133, D137. Rejected: a parent chain (fewer names, unlike the spec's layout); `thunkN` to 16 or 64; `force` with `except` everywhere; trusting `thunk.sls`; hand-expanding `define-condition-type`; a `define-condition-type` subset form |
-| D199 | Eval/apply on Chez arity masks (M2/S02.T04; §8.5). Fixed entries `apply1`…`apply4` plus `apply-fn`. The fast path is `procedure?` + mask + `fxbit-set?`, and the `procedure?` guard stays in every build (measured free; without it the internal mask read of a non-procedure is UB). PAP table n + r ≤ 8 (22 closures), an arity wrapper beyond. No PAP flattening. Known-function PAPs are codegen lambdas. `apply` does not force (D123; lowering writes the `eval`, D203). Arity 0 (mask 1), mask 0 and a rest lambda in the slow path are Chez errors. Measured (level 3, per 10⁸): direct call 0.07–0.08 s; `apply1` internal 0.13; `apply1` portable 0.17; `apply-fn` 0.21; table PAP 0.13; wrapper PAP 0.26–0.28; S2 judges these. Rejected: "call and catch the arity error" (Chez's error is non-continuable, catching it costs a handler frame per call, and it can't tell a wrong count from an error inside `f`) |
+| D199 | Eval/apply on Chez arity masks (M2/S02.T04; §8.5). Fixed entries `apply1`…`apply4` plus `apply-fn`. The fast path is `procedure?` + mask + `fxbit-set?`, and the `procedure?` guard stays in every build (measured free; without it the internal mask read of a non-procedure is UB). PAP table n + r ≤ 8 (22 closures), an arity wrapper beyond. No PAP flattening. Known-function PAPs are codegen lambdas. `apply` does not force (D123; lowering writes the `eval`, D203). Arity 0 (mask 1), mask 0 and a rest lambda in the slow path are Chez errors. Measured (level 3, per 10⁸): direct call 0.07–0.08 s; `apply1` internal 0.13; `apply1` portable 0.17; `apply-fn` 0.21; table PAP 0.13; wrapper PAP 0.26–0.28; S2 judges these. (Judged by S2, D221.) Rejected: "call and catch the arity error" (Chez's error is non-continuable, catching it costs a handler frame per call, and it can't tell a wrong count from an error inside `f`) |
 | D200 | (Amended by D213: codegen quotes the rtds, made while Chez expands the module; tag tables only for data types with a record constructor.) Constructor records and tags in the runtime (M2/S02.T05; §8.1, §8.2). `make-con-rtd` is the only maker of constructor rtds: nongenerative by the D194 uid, sealed, no parent, mutable anonymous fields; the same uid with another layout raises, at `make-con-rtd` and when an object that quotes the rtd loads, so a clash is never silent. Tags are 0-based in the runtime (the interface's are 1-based: codegen subtracts 1, and `register-tag-table!` wants exactly 0…n−1, so a forgotten −1 fails); one table per data type, one-constructor types included. `data->tag` forces and serves the three `dataToTag` ops; a box type never reaches it (lowering, D205). Write-back stores after `force-thunk` returns, outside the D109 windows. Whether codegen quotes rtds built at compile time (`docs/runtime.md` "What codegen emits") is S04.T03's call |
 | D201 | Primop procedures: names, contract, GHC-undefined cases, oracle (M2/S02.T06a–T07b; §8.3). Runtime primops are procedures named `prim:` + occ with `#`→`^` (`primop-symbol` in `(vhc backend names)`), in six libraries; 362 of the 735 table primops (the rest raise when called, D202). State# is erased: zero-rep args are dropped, a result with no non-zero part is one unspecified value. Where GHC is undefined we choose: division by zero raises divZero, minBound quot −1 wraps, silly shifts give 0 (ConstantFold), out-of-range float→int gives minBound (x86_64). Values are canonical (Int in [−2⁶³, 2⁶³), Word in [0, 2⁶⁴), narrow values sign- or zero-extended). `Float#` is a binary32 value held in a flonum; int/word→float rounds once (sticky bit), since rounding through a double is wrong for about 1 in 2²⁹ values above 2⁵³. `Addr#` is a plain integer; a string literal is an immortal immobile bytevector in a runtime registry, because cp0 drops module variables that only feed an address. Small bodies are inlined by Chez across libraries; a hard test guards a hot set, because a later edit could silently stop it. Correctness is checked against GHC itself (`Oracle.hs`: 37,614 lines, 350 primops oracled), not by porting code. Differs from GHC: writes into literals succeed; `ByteArray#` out of bounds raises; `reallyUnsafePtrEquality#` is 1 on equal fixnums (§11). Left for M3: carry and double-word ops, bit counts, transcendentals, `decode*`/`cast*`, float min/max, fma, and the rest `docs/runtime.md` lists. Rejected: the occ itself as a name (can't be read in r6rs); z-encoding (unreadable); a hand-made name table (kept in step in two places); `$` (looks like Chez internals) |
 | D202 | (Amended by D215: a stub is an inline `error` at the site, and the names come from `(vhc runtime)`'s exports.) Foreign calls in the runtime (M2/S02.T07b; §8.7). `foreign-call` builds the procedure by `eval` of a `foreign-procedure` form at the first call, cached per process by name and Chez types; a missing symbol tries one `(load-shared-object #f)`, then is a Chez error (D116); the procedure is a plain lambda up to 4 args and an arity wrapper from 5. A primcall of label L calls `rts:` + L; the panic entries raise a catchable `&haskell-exception` in M2 (M3's `catch#` must exempt them). Coordinator's call (S02 stage review): a table primop or a primcall label with no runtime export becomes a procedure that raises "unsupported primop OCC" / "unsupported primcall L" when called, so the module loads (D116's rule); codegen gets the sets from `library-exports` at compile time. Human's decision (2026-11-27): keep `eval` (about 0.27 ms per distinct signature at its first call), and the standalone packaging embeds `scheme.boot` as well as `petite.boot` (§9.1; about 1.2 MB more per executable, and some boot load time). Amends D64 and D191 (7) 6 (primcall labels with no runtime entry). Rejected: a `(lambda () (foreign-procedure …))` maker per call site emitted by codegen (would drop the eval and keep petite only; kept as the fallback if a good reason appears) |
@@ -6665,6 +6851,10 @@ milestones' "decided in Mx" items remain.
 | D218 | (Amended by D219: (5) the stand-in text is replaced by the printer, a function or dictionary NAME is not forced, and a raise keeps the text so far; (6) the umbrella's table also types `data->tag`, `force-field!`, `force-car!`, `force-cdr!` and the new `value->number`, and `print-graph` leaves the checker's Chez table again (2026-11-30, S05 stage review: the stand-in printer was its only user).) The loader and `vhc-run` (M2/S05.T01b; §2.3, §9.1, `docs/backend.md` "vhc-run", Note [Load order] and Note [Load checks] in `(vhc backend load)`, Note [Running] in `(vhc backend run)`). Coordinator's calls on the plan (plans/s05-t01-plan.md). (1) CLI: `vhc-run [--obj DIR]… [--trace] --core FILE.vcore [--] [NAME…]`. `--obj` defaults to `.`; the dirs are searched in order, the first `<dir>/<unit>/<Module>.vbi` wins, and its `.so` must be beside it. `--trace` prints `load UNIT:MODULE SO` on stderr. No `--level` (a compile-time choice): "unknown option". Zero NAMEs only loads. A NAME is an occ of the root module (the `--core` header), else `PATH: no binder NAME in U:M`. `--` ends the options (a NAME like `-->`). Amends D191 (2). (2) Closure and order: the root and its `.vbi` refs (D99), transitively; a depth-first post-order over all refs, then each module after its static deps (`hs-boot` edges are recorded nowhere). No placeholders: a cycle of static refs is "cycle with static data: U:A -> U:B -> U:A" (amends D78 and §9.1, for M2). (3) Checks before loading, exit 2, the first problem stops: a missing `.vbi` ("no object for U:M (needed by U:N)"), a bad one (the reader's message), a static cycle, a root `core_hash` that is not the hash of the `--core` bytes ("compile it again": S05.T02 prints values of the `.so` with the types of the `.vcore`), a `.vbi` with no `.so`, a runtime hash that is not this run's (D216). Chez also refuses a `.so` compiled against another build of `(vhc runtime)` ("different compilation instance"): that is "run make build, then compile it again". So any runtime rebuild makes every object stale, and S05.T04's up-to-date rule must include the runtime's objects. Any other raise while loading is "SO: load failed: TEXT". (4) "unresolved external U:M.occ", exit 2: before loading, for a vanilla or classop extid of the root whose module is in the plan but whose `.vbi` has no such binder (not `nospec`; the same at level 2 and 3, before a static con of the root reads it); while loading, for Chez's "variable X is not bound" when X decodes as a top (static data of a stale module that is not the root, level 2 only); after loading, before forcing, for a NAME whose variable is not `top-level-bound?`. References between the other modules are not checked before loading: at level 3 a stale one is undefined behaviour. (5) Forcing: each NAME in order with `whnf`, printed `NAME = TEXT` on stdout. TEXT is a stand-in (`write` with `print-graph` on) until S05.T02's printer. A raise prints `NAME = *** exception: MSG` (a Haskell exception's message, else Chez's text), the next NAME still runs, and the status is 1. Exit codes: 0 ok, 1 a NAME raised, 2 anything else (internal errors included). (6) Typed tool code reaches the runtime through the umbrella `(vhc runtime)`, which gets a signature table, `checker/prims/vhc-runtime.scm`, with only the names the tools use (`whnf` now; S05.T02 adds its own); exceptions come from `(vhc runtime exception)`'s table (amends D137 and D211). Typed code never imports a runtime part such as `(vhc runtime thunk)` (untyped, `parent` records). The import also loads the runtime instance the objects link against. `load`, `top-level-bound?`, `top-level-value` and `print-graph` join the checker's Chez table. `read-core` and `load-runtime-exports!` move to `(vhc backend iface)`, shared by compile and run. Rejected: the dynamic route (`environment` and `top-level-value`, with an `unsafe-cast` for each runtime procedure); placeholders for static cycles (no fixture needs them); a per-library untyped flag in the checker; exit 1 for an unresolved external (it is found before any NAME runs). |
 | D219 | `vhc-run`'s printer (M2/S05.T02; §2.3, `docs/backend.md` "vhc-run", Note [Show] in `(vhc backend show)`, Note [Literal text] in `(vhc backend show-lit)`). Coordinator's calls on the plan (plans/s05-t02-plan.md). (1) The text of a NAME is GHC 9.14.1's `show` with derived `Show` instances, found from the binder's TYPE and the `.vcore`'s decls and extdecls; no `Show` instance is needed. Derived Show's format: precedence 11 for con args, record syntax when every field has a label, tuples `(a,b)`, lists `[a,b]`, a list of GHC's `Char` as a string literal (GHC's `showLitString`, ASCII out). Core has no fixity and no "declared infix" bit, so an operator con with two fields prints infix as derived Show does for `infixl 9` (`showParen (d > 9)`, both args at 10), also when it was declared prefix; a con declared infix with backticks (``Int `Bt` Int``) prints prefix, `Bt 1 2` (GHC: ``1 `Bt` 2``). A fixity and "declared infix" mark on CON is for M3. (2) Boxes: only GHC's own print as their literal, by name (`Int`, `Word`, `Char`, `Double`, `Float` of `GHC.Internal.Types`, `Int8`…`Int64` of `GHC.Internal.Int`, `Word8`…`Word64` of `GHC.Internal.Word`): `3`, `(-3)` at precedence 11, `'c'`, `1.0e-2`. Any other box prints as derived Show does: `data N = N Int#` gives `N 5#`. Unlifted numeric fields use derived Show's text at precedence 0, no parens: `-1#`, `3##`, `'c'#`, `-1.5##`, `-3#Int8`, `7#Word8` (settled by a GHC oracle, `tests/unit/show-oracle.ss`). Doubles and Floats use a copy of GHC's `floatToDigits`. Other unlifted values (`Addr#`, arrays, `State#`, source-level unboxed tuples and sums, zero-width fields): `<#>`. An unpacked field prints the value it holds: a product from its REPARGs, a sum (`{-# UNPACK #-}` on a type with more cons) from its tag leaf and the slots `sum-layout` gives, the rule lowering builds them by: `US (Jj 7) 8`. (3) Markers, never forced: `<function>` (a function type), `<dictionary>` (a class), `<?>` (an unbound or existential type variable, a family, an abstract tycon, a missing decl). Integer and Natural have no rule yet: they print as their cons (`IS 3#`) until M3. Data family instances print `<?>`. A field whose type is a family app prints `<?>` (no reduction: GHC `TF 3 4`, here `TF <?> 4`). A top of type `forall a. a` prints `<?>` and is not forced (GHC would raise). (4) Forcing: the printer forces what it prints and nothing else (a function NAME is not forced, so a raising CAF of function type prints `<function>`, status 0). Evaluated thunks are written back (`force-field!`, `force-car!`, `force-cdr!`). A raise while printing gives the text so far then `*** exception: MSG` on the same line, as GHCi does (`[1,2,*** exception: divide by zero` when an element raises, `[1,2*** exception: divide by zero` when the tail does); the next NAME still runs and the status is 1. A string is written as GHC's `showList` and `showLitString` do: the opening quote before the spine is forced, each char's escape at once, then `\&` once the next char is forced (`protectEsc`), so a raise gives `"a\200*** exception: …` as GHC. (5) Limits, for cyclic and infinite values: 100 elements a list, then `,...]` (a string: `"abc"...`); 10000 values a NAME, then `...` ends the line, closing parens included. No CLI option. (6) Typed code: `(vhc backend show)` is checked and uses the runtime through the umbrella's table, which gets `data->tag`, `force-field!`, `force-car!`, `force-cdr!` and `value->number` (new in `(vhc runtime data)`: a number, else an error); no `unsafe-cast`. The repr classes come from `decl->tycon`, and `leaf-slots` moves to `(vhc backend rep)`, so the printer reads records by codegen's layout. The layout is the `.vcore`'s: the loader does not check it against the loaded objects and `force-field!` reads unchecked, so a stale import's layout is undefined behaviour. Amends D191 (4), (7) 5 and D218 (5), (6). Rejected: whole-line exceptions (they drop what GHCi shows); a `value-kind` view (the type always says what a value is); printing in untyped runtime code (it would import the Core schema); own boxes as their number (GHC's `show` gives `N 5#`). |
 | D220 | The run programs and `make run-check` (M2/S05.T04; `docs/backend.md` "run-check", `tests/run/hs/README.md`, `tools/run-check.ss`, `(tests run-hs)`). Coordinator's calls on the plan (plans/s05-t04-plan.md). (1) Programs: `tests/run/hs/P.hs`, one module each, `NoImplicitPrelude`, importing only the 11 primitive modules and `GHC.Internal.Prim`. Line 1 is `-- vhc-run: NAME…` (default `result`). No `-- vhc:` line: a first line that mentions vhc and is not `-- vhc-run:` is an error. `P.expected` is `vhc-run`'s stdout, hand-written (D191 (4), D219); the status is 1 when a line has `*** exception: `, else 0; stderr is empty. (2) Levels: each program exports at `-O0` and at `-O1 -fno-enable-rewrite-rules`, both against the one `.expected`. The plugin exports desugared Core, before the simplifier, so the two levels give almost the same Core in M2; the `-O1` leg still covers the desugarer's flags (rewrite rules on gives `build`). `-O2` adds nothing in M2 (D191 (7) 16); rules need `GHC.Internal.Base` (§14 item 30). (3) `make test` (`tests/unit/run-hs.ss`) exports every program at both levels with the installed GHC and the plugin (no boot store needed) and checks: one `.vcore` that reads; the closed set (every module of its header's deps and of its `needed-modules` is one of the 11 or `GHC.Internal.Prim`); a bad `-- vhc-run:` line fails that program only; the NAMEs are distinct top-level binders; the `.expected` has one line per NAME, in order; no `.expected` without a `.hs` and the reverse. (4) `make run-check` (needs `build plugin`, not in `ci`, capped by `RUN_CHECK_TIMEOUT`, 1800 s; inside, GHC and a program's compile get 300 s each, the 11 1200 s, a load or run 120 s) runs `tools/run-check.ss CORE-DIR OBJ-DIR WORK-DIR` on `$(BOOT_DIR)/core`, `RUN_CHECK_OBJ ?= $(BOOT_DIR)/obj` and `build/run-check`. When the 11 are stale it compiles them in one `vhc-backend compile --timings` run (the driver orders them, D217); then it loads each with `vhc-run` and no NAME; then, per program and level, it exports, compiles against OBJ-DIR and runs, and compares. The up-to-date rule is a key in `OBJ-DIR/ghc-internal/run-check.stamp`, written after a compile with status 0: the repo root, then path, size and mtime of every `.so` under `build/obj/vhc` and `build/gen`, then path, size and mtime of the 11 `.vcore`. Stale when the key differs or one of the 22 `.so`/`.vbi` is missing. Not "newer than": a `BOOT_DIR` shared by worktrees holds objects newer than a checkout's runtime that Chez still refuses (another compilation instance, D218 (3)). No `boot-export.sh verify` first (a plugin rebuild would ask for a 3 h export), and nothing printed about it. Output: a table of the 11 (compiled or reused, CPU ms per phase, load ms, status ok, compile (no `.so` or `.vbi` after the compile) or load) and one of the programs (export, compile and run ms, status ok, names (a bad `-- vhc-run:` line, a failed row), export, compile, run, diff or skipped), the summed `timing-total` phases, the peak RSS of the `vhc-backend` and `vhc-run` runs; TSVs in WORK-DIR; diffs and stderr after the table, on stderr. Exit 0 all ok, 1 a failed row, 2 a tool problem (usage, no boot store, no GHC or plugin, `vhc-backend` status 2 on the 11, an internal error); 2 wins. Tools may import `(tests …)` libraries: `(tests run-hs)` is shared by the tool and the test, and builds its GHC command with `(tests core-util)`. (5) Known limits (§14 items 29 to 31): derived `Eq` on a sum with fields calls `GHC.Internal.Control.Exception.Base.patError` (M3), so such a type gets a hand-written `Eq` and a derived `Ord`; rewrite rules at `-O1` need `GHC.Internal.Base` (M3); `quotInt#` by 0 raises "divide by zero" (§8.3) where GHC traps, so that `.expected` line is not GHC's. (6) Rules for programs: each raising NAME has its own raising expression and no other NAME uses a raising CAF (a shared one can print `<<loop>>`, D191 (7) 5); a raising top has a concrete type (D219 (3)); inputs are `NOINLINE` tops, so the primops stay in if the export ever runs after the simplifier (today nothing folds). The `.expected` lines were checked once against GHC 9.14.1 by the implementer (a scratch `Main` with derived `Show`), not by a test. Rejected: "newer than" (above); verify as a gate; a committed GHC oracle for the programs (a generated `Main` and `Show` instances: not worth it in M2). |
+| D221 | Spike S2, M2 part (M2/S06.T01a, T01b; `spikes/s2-dispatch/`, its README, `reference.tsv` and `sandbox.tsv`; §7.3, §8.1, §8.5, §9.1, §13). Method: the m2-bench harness (S06.T00): hand-written Core kernels compiled by today's codegen (`baseline/`), variants made mechanically from them (`variants/edit.ss`), 3 copies per loop, 1 warm-up and 5 rounds, results checked, bytes and GC per step; generated code at level 3, the runtime at level 2 unless said. Numbers are from the human's reference run (`reference.tsv`, 2026-12-01, pinned, commit d0bd179); relative only (D117). A change gets its own S06 task when it gains ≥ 10% on its kernel with disjoint min/max ranges, a gap ≥ 0.5 ns, is local and changes no contract; else a §14 item. (1) Dispatch: the `eq?` chain on `record-rtd` stays (§8.1): about 0.19 ns per failed test with predicted branches, 5–7 ns per element over the loop floor (1.42 ns) on a random stream (K = 5 and 20). `record?` chains, `data->tag` (a call) and a module eq-hashtable are slower. The numbers that follow are gross, the floor included. A fixnum tag with a tree wins at K = 20 on predictable or late-skewed streams (uniform 3.31 → 1.90 ns, skewed last 5.01 → 2.17, random skewed last 5.24 → 3.44) and loses on a uniform random one (8.41 → 12.82, +52%); a parent-rtd tree sits between. The tag field (reference, against §8.1) is as fast as a tag stored in the rtd and adds 16 bytes to every con with an odd number of fields. It is not a stop-and-ask: no variant beats the chain on every stream, and the tag field buys nothing over the rtd tag, which §8.1 allows. Coordinator's call (2026-12-01, not the human's): §8.1 confirmed; a tag in the rtd with a tree, or a K-dependent hybrid, carried to M3 (§14 item 32). Not T01c. (2) Forcing: `whnf` on a value 0.18 ns, on an evaluated thunk about 1.1 ns more. A cheap thunk built and forced costs about 5.5 ns over a direct call: 1.2 ns to allocate its 32 bytes, 4.2 ns to claim, link and update. A lazy field's `thunk?` test costs about 0.16 ns (whnf over a plain read), which a strict field saves; write-back has no measurable cost when not taken (0.24 ns over a plain whnf, overlapping ranges, under the 0.5 ns floor). (3) Thunk slot reads: unsafe accessors in the code gain 5% on thunk3 and 9.1% on thunk8 in the reference run (8.7–11% across sandbox runs), not a stable 10%, and tie codegen to the thunk layout; the level-3 runtime gains 5.5% on thunk3 and 13% on thunk8 with no codegen change but drops the runtime's checks. Carried to M3 (§14 item 33). Not T01c. (4) Eval/apply (D199 holds): an exact `apply1` or `apply2` costs about 1.4 ns over a direct call by name (the rows with a direct reference); `apply-fn` (5 args) about 9.5 ns and 80 bytes over it; a table PAP built and called about 5 ns over an exact `apply1` (32 bytes); wrapper PAPs 41–43 ns (270–350 bytes); every PAP of 5 or more args is a wrapper. Over-application: 6.41 ns (`apply2` on arity 1), 26.07 (`apply-fn` on arity 3). Carried as an idea (§14 item 35). (5) Linkage (D78 holds): two calls of a small fun per step, 6.74 ns through another module's variable, 7.13 through the own module's, 6.23 known (`letrec`), 5.65 inlined. A known call is 7.5% faster than a call through the variable (about 0.25 ns per call, ranges disjoint): small but stable, under the 10% line, so D78 stays. (In the sandbox the ranges overlapped and `known` was slower in 2 of 4 runs.) The callee also calls `prim:remInt^` out of line, the same in all variants. Inlining saves 1.1 ns per step (16%, ranges disjoint); inlining across modules is the simplifier's (interface unfoldings, M5), not a linkage change. (6) Paps of imported funs: lowering makes `let h = M.f x` a thunk whose code builds the pap (`value-app?` is false for an unknown head). As a value: 21.54 → 13.34 ns per step (38% faster, ranges disjoint, a gap of 8.20 ns), 80 → 48 bytes, the same as an own fun's pap (14.02); in `map (f x) xs` over 3 elements 80.44 → 67.56 (−16%). Local (lowering's `value-app?` and `lower-value-app` for an imported head), top kinds unchanged (D216 (2)): in S06 (T01d, done). (7) Alias CAFs: any top whose rhs is a var with no args (`inc = M.add1`), or a primop pap (`plusOne = (+#) 1#`), is a CAF, each call `whnf` + `apply1`: 3.84 ns against 1.50 calling the target (61% faster) and 2.04 with an eta lambda top (47% faster); ranges disjoint, about 2.3 ns. Calls from the same module: lowering can call the target, as `alias-target` does for local aliases, and the top stays a `caf` in the `.vbi`. Local, no contract change. Coordinator's call (2026-12-01, not the human's; the S06 detail had planned a carry): in S06 (T01e, done for bare-var aliases: a var, a type app or cast of one, an erased worker of one). Pap alias tops (`plusOne = (+#) 1#`, `p = M.f x`) are not aliases there and stay carried (coordinator's call, 2026-12-01). Calls from other modules need the top's interface kind to change, a contract change: carried to M5 (§14 item 34). (8) Not measured: unknown calls at a site that sees many funs (an indirect mispredict; the apply rows are a lower bound); a jump-table analogue (a vector of per-alt procedures); unknown calls at `-O0 -flive` (§8.5). Rejected: the tag field (against §8.1, bigger objects, no faster than the rtd tag); a module eq-hashtable or `data->tag` for dispatch (a call or a hash per `case`). |
+| D222 | Spike S3, M2 part (M2/S06.T02; `spikes/s3-int64/`, its README, `reference.tsv` and `sandbox.tsv`; §8.3, §13). Method: the m2-bench harness as D221 (3 copies, 1 warm-up and 5 rounds, results checked, bytes per step; generated code at level 3, the runtime at level 2). Hand-written Core kernels: knights- and treejoin-shaped loops (`bench/a`), the same knights loop with only int ops (an upper bound), VGen's `mix64`/`rnd` and `fnvI` in `Word64#`, text-2.1.3's `measure_off_naive` 8-byte loop translated by hand (C in `text`'s `cbits`), a `Word#` knights, one loop per primop, a Mandelbrot loop in `Float#` and `Double#`. Inputs are 4096-word arrays, regular and random. Variants: today's runtime (`base`); every int primop as an explicit `#3%` fx op (`fx`, the lower bound; on the hash and SWAR loops it computes a 61-bit function, checked against its own model); one class of primops as fx at a time (the breakdown); runtime copies built in scratch with `fixnum?`-guarded bodies for `+ - *`, quot, rem and the shifts and an out-of-line slow path (`guarded`), or with Int# `+ -` that skip the wrap test on fixnum args (`nowrap`: a fixnum plus a fixnum is always in 64 bits); `Float#` ops as `Double#` ones (`noflsingle`); plain-Chez `flsingle` probes. Expected values and the slow share come from a plain-Scheme model. Numbers are from the human's reference run (`reference.tsv`, 2026-12-01, pinned, commit d0bd179); relative only (D117). The four sandbox runs are quoted where they differ. (1) Fast path: knights 1.06–1.16× `fx` (sandbox 1.11–1.25×; the `Word#` knights 1.16–1.23×), treejoin lookups 0.97–1.00× (0.99–1.03×), inserts 1.20× (1.16–1.21×), slow share 0, no bytes: below the threshold set for this task (1.25× on knights or treejoin). The knights step is mostly a `notElem` list walk; with only int ops it is 2.0–2.4× `fx`. Of that gap (15.5 ns on random tiles), `+ - *` make 9.7 ns, compares 2.1, quot/rem 2.4, loads 0.7, logic 0; a level-3 runtime saves 0.6. The `Word#` knights ratio is unstable (0.72–1.33× over six runs, the reference run's 1.16 and 1.23 included). Exact 64-bit is kept: coordinator's call (2026-12-01, not the human's), the threshold was not crossed. (2) Slow path: `mix64` 163 ns vs 1.3 `fx` (128×), 255 bytes per step; its chain 35×; `fnvI` 32–44×, 62–78 bytes; the SWAR loop 52–56×, 96–131 bytes, also on words below 2⁶⁰ (`not#` of a word is always a bignum). Slow share 0.32–0.85. Treejoin with keys over the full 64-bit range: 2.2× its fixnum-key lookups, 14 bytes per lookup (the key loads). (3) Runtime bodies. `guarded`: per op on fixnums, quot 4.7 → 3.8 ns, rem 4.4 → 3.9, shifts 3.8–11.7 → 3.1–4.7, over a 2.5 ns loop floor; `+ - *` no change. No kernel gains 10%; knights 3.5–6.7% (the rand one with disjoint ranges); the `Word#` knights is up to 9% slower, not reproducible. `nowrap`: the int-only knights −8.5 to −11%, treejoin inserts −10.5% against base and −10.7% against the score-40 control `base-score` (disjoint ranges), knights −1 to −2%, but lookups slower: +5 to +9% (lookup.rand +7.5%, disjoint); `+ -` alone −0.2 ns per op. A mixed result. Both need `cp0-score-limit` 40 for the runtime build (at 20 most of their bodies don't inline). `guarded` also needs a slow path reached through a fixed symbol: a call to a procedure of the same library stops Chez's cross-library inlining. `top-level-value` costs 7–9 ns and 16 bytes more per slow call than `#%$top-level-value`. Not adopted, and not an S06 task: `nowrap` changes the Int contract (wrap semantics) and the result is mixed. Kept open for M3 as §14 item 36, `nowrap` first. (4) `Float#`: `flsingle` after each op makes the VHC Mandelbrot step 7.3 ns vs 3.7–4.0 without (1.84×, 1.98× with a level-3 runtime; sandbox 1.86–1.89×), same bytes (37 per step, flonum boxing); `Double#` 4.0. In plain Chez code: 2.93× on the same loop with unboxed flonums (a latency chain), 1.05× on a throughput-bound flvector map. Chez's `flsingle` is `cvtsd2ss` + `cvtss2sd`; rounding after every op is needed for GHC-exact results (rounding only at compares or stores changes them), and codegen can't fuse ops (§8.3). A level-3 runtime gains 6% on `Double#`, 0% on `Float#` with `flsingle` (7% without it; sandbox 7–9% and 0–4%). This crossed the threshold set for the task (1.5×), so it was put to the human with the range 1.1–3.2× (the review's probes). The human's call (2026-12-01): keep `flsingle` after every op; `Float#` stays GHC-exact; the cost is accepted. Rejected: open-coding primops in codegen (against §8.3); plain `fx` (wrong beyond 61 bits); `Float#` as a double (not GHC-exact). |
+| D223 | Spike S6, M2 part (M2/S06.T03; `spikes/s6-compile/`, its README, `reference.tsv` and `sandbox.tsv`; §1.2, §2.1 H3, §9.1, §13, §14 items 38 and 39; amends D39). Method: one `vhc-backend --dump-scheme` of the 11 primitive modules, split per module; each dump compiled by m2-bench's `compile.ss` (`compile-to-port` as `write-object!`, plus `run-cp0` and `collect-trip-bytes`), one fresh process per run, 3 runs, median of CPU. Compiled against the product runtime, each dump gives the product `.so` byte for byte, so the dumps are faithful. The matrix: code level 2/3 × `cp0` off/once/default × trip 8/64 MiB (8 MiB is Chez's default). The compile, load and driver groups run round by round (run 1 of every config, then run 2, …; not the kernel and pass groups), since in the first full runs a slow spell of the machine (possibly a power or thermal limit) hit all 3 runs of one config. Also: `gen-program.ss` modules of 300/3000/30000 functions (D182's unit, one `library` form); Classes cut into pieces; Chez's own pass timing; `vhc-backend --timings` with the settings set from outside (a wrapper, no product change); `make run-check`'s programs with `cp0` off; S2 and S3 kernels compiled at each `cp0`; load of the 11. Numbers are from the human's reference run (`reference.tsv`, 2026-12-01, pinned, commit d0bd179, one full run); relative only (D117). The sandbox run (`sandbox.tsv`, merged from several runs) is quoted where it differs. (1) The Chez phase alone, level 3, defaults: 5.20 s CPU for the 11 (Classes 3.16 s, Types 1.73, Tuple 0.29, the other 8 about 11 ms or less each); Classes peaks at 479 MiB of heap. In `vhc-backend` the same phase is 5.42 s of a 9.47 s total, at 2.47 GiB RSS. Level 2 costs 1.58× (8.20 s). Chez compiles each top-level form separately, and a module's defines are top-level forms: about 2 chunks per define (Types 14,554 defines, 29,098 chunks; Classes 8,179 and 16,360). On Classes the passes after cp0 (cpnanopass, register allocation) take 56% of the time, cp0 and cptypes 12%, expand 7%, writing the fasl 7%. (2) `cp0` off: on 10 of the 11 modules the compile costs the same (Types 1.73 vs 1.73 s, Tuple 0.30 vs 0.29, the 8 small ones about 11 ms or less); Classes takes 47% more (4.65 vs 3.16 s), with more allocation and GC, mostly in the passes after cp0 (allocation 6.3 → 9.4 GiB, GC 1.02 → 2.14 s; peak 738 MiB). So the 11 take 29% more (6.70 s; 23% at trip 64). Only on one big `library` form (gen-30000) does skipping help (25%; sandbox 18–23% over two runs; once 25%, sandbox 25–27%). `cp0` once saves 3.5–3.6% on the 11 at level 3 with disjoint ranges, not reproducible in the sandbox (another run: −2%). At run time, `cp0` off makes the S2 kernels 3.12× slower (geomean; 1.9× the bytes; it includes S2's `S2Calls` baseline from before T01d/T01e) and the S3 kernels 1.78× (7.9× the bytes); once costs nothing (1.00×). Loading the 11 takes 175 vs 164 ms and keeps 86 vs 56 MiB. The `tests/run/hs` programs give their `.expected` output with `cp0` off (12 of 12): generated code does not depend on cp0 for its meaning. With `cp0` off, `vhc-backend`'s codegen and lower phases also take 67% and 13% more (no cp0 in them: likely GC timing), so the driver total with `cp0` off (10.87 vs 9.47 s) overstates the Chez part. By the rule (off if it saves ≥ 25% with disjoint ranges, once if ≥ 15% at ≤ 1.1× run time; thresholds are the coordinator's calls), `cp0` stays at every level; §1.2's `-O0` row says so. §2.1 H3's fallback "skip `cp0`" stays, with a note: no gain on the 11, 25% on one big form (sandbox 18–23%). Coordinator's call (2026-12-01, not the human's): H3 is gated at M5 and nothing about it is decided now, so the fallback is kept and this is not a stop-and-ask. S6's stop rule for this case needs both savings under 10%. It does not fire: gen-30000 saves 25% (sandbox 18%). Coordinator's call (2026-12-01, not the human's): not a stop either, since skipping cp0 is neutral on 10 modules, worse on Classes and better on one big form. (3) `collect-trip-bytes` 64 MiB in `vhc-backend`: total CPU 0.0% different (9476 vs 9474 ms; from 6.7% worse to 4.7% better over the min/max ranges, overlapping: no difference; sandbox runs: 1.8% higher, and 1.1% less in a noisy one), RSS 2.79 vs 2.47 GiB (+13%); Chez alone: the same. The rule (64 MiB if ≤ 0.97× with disjoint ranges and ≤ 5% more RSS; coordinator's call) keeps the default; §9.1 says so. (4) Scaling: over a module the cost adds up per define. Classes' defines after the first 4000, compiled alone, take 1.04× the CPU (0.89–1.27; sandbox 1.01×, 0.98–1.07) and 1.00× the allocation they add to the whole module; prefixes of 1000, 2000, 4000 and all 8,179 defines take 0.33, 0.68, 1.83 and 3.21 s (later defines are bigger in object code and cost more per pair of dump). Inside one form the cost grows faster: gen modules take 23–28× per 10× functions at `cp0` default and once (33× from 3000 to 30000 with `cp0` off); from 3000 to 30000, 28× (sandbox 27–28× in two runs, 36× with `cp0` off). S6's stop line is 15×. Coordinator's call (2026-12-01, not the human's): not a stop, since gen-program's module is one `library` form while codegen emits one chunk per define; one huge Haskell binding would be one form (§14 item 39). (5) `%rtd`: caching `make-con-rtd` by uid, or one binding per rtd, gives the same `.so` and saves at most 1% of Classes' compile (sandbox: one binding per rtd 0.9%, disjoint; nothing in the reference run: 3.5% slower, overlapping): §14 item 38. (6) H3, orientation only: GHC's Code generation per module of group B is 28 ms median, 145 ms p90, 1.15 s max (734 modules; Code generation' 53.4 s, D189); there is no common input, so no ratio. (7) T03b (driver settings) is not triggered: neither rule fires, so `vhc-backend` keeps Chez's defaults. |
+| D224 | The M2 numbers (M2/S06.T04; `spikes/s6-compile/numbers.sh`, the README's "M2 numbers", `numbers-reference.tsv` and `numbers.tsv`, where the details are; §4, §14 items 10 and 22). Numbers are from the human's reference run (`numbers-reference.tsv`, 2026-12-02, pinned, commit d0bd179); relative only (D117). `numbers.tsv` is the sandbox run. Method: 3 rounds, median. Each round runs `vhc-backend compile --timings` on the 11 primitive modules in one process (as `make run-check`), then each module in its own process (`--iface-dir` = the earlier outputs; it gives the same `.so`), the load of the objects, a probe of Classes' read, and a fresh process per fasl file. No product change. (1) Phases, CPU: 8.94 s for the 11 in the reference run (Chez 5.21 s, 58%; read 2.78 s, 31%; lower 0.55 s; codegen 0.36 s; iface 30 ms), at 2.49 GiB RSS. Over four sandbox runs of this measure (D223's, three of T04) the total was 9.2–9.9 s, so the reference run is a bit under; the slowest sandbox run was 3–10% slower in every phase at a higher load, likely the machine. Classes takes 6.35 s (read 2.59, Chez 3.18), Types 2.13 s, Tuple 0.39 s, the other 8 under 15 ms each. Alone, Classes takes 2.03 GiB RSS, Types 281 MiB, Tuple 109 MiB, the small ones about 50 MiB (the process's base). (2) Sizes: `.vcore` 108.4 MiB for the 11 (Classes 99.6), `.so` 27.3 MiB (Types 13.6, Classes 11.0), `.vbi` 118 KiB. The 11 load in 153 ms in compile order and keep 30.7 MiB. (3) The read timer covers bytes, hash, decode and parse together, so a probe calls `read-core`'s four functions one by one, from outside. Classes: bytes 79 ms (3%), FNV-1a hash 416 ms (16%), UTF-8 decode 798 ms (32%), parse 1239 ms (49%). `read-core` in one call takes 2.52 s, 42% of it GC; the value is 275 MiB. The read sets Classes' memory: 2.03 GiB RSS for the module alone, against 475 MiB RSS for Chez's compile of it (D223). (4) §14 item 10's option A, priced. `fasl-write` of the read value, then `fasl-read`, gives an equal tree in the same process and in a fresh one (a walk that finds a one-char change checks it). The file is 1.2 MiB with Chez's default lz4, 70.9 MiB without; both read in the same time. A fresh `fasl-read` takes 0.46 s, 60% of it one collection; the write takes 6.3 s. The human's option A keys the cache by the `.vcore`'s hash, so a hit still reads and hashes the bytes: 0.96 s, 2.6× faster than `read-core`. With a free key (not measured) a hit is 0.46 s, 5.4×. A miss is `read-core` plus the write, 8.8 s, 3.5× a plain read. (5) Nothing is decided. The human's call (2026-11-26) was option A: no Core format change in M2, the read measured here. At M3 decide a name table or shared types, and whether to build the cache; §14 items 10 and 22 stay open until then. |
 
 
 ## Appendix A. Parked: the GHC path

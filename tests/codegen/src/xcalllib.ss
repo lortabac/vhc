@@ -22,6 +22,7 @@
 (define (arr a b) `(arrow tt many ,a ,b))
 (define (arrs . ts) (if (null? (cdr ts)) (car ts) (arr (car ts) (apply arrs (cdr ts)))))
 (define int-fun (arr int-t int-t))
+(define box-fun (arr int-box int-box))
 (define (loc occ n) `(var (l ,occ ,n)))
 (define (id occ n ty rep) `(id (l ,occ ,n) ,ty ,rep #f))
 (define (box-id occ n) (id occ n int-box 'lifted))
@@ -58,6 +59,9 @@
          ((field one ,(io-rep tv-a) lifted (srcbang unpnone strnone) lazy #f))
          ,(io-t tv-a) ,(types-name "IO") ((reparg ,(io-rep tv-a) lifted #f)) #f)
        ,(types-name "N:IO"))))
+;; forall a. a -> Int -> a
+(define const-t
+  `(forall (tybndr (l "a" 0) ,type-lifted) specified ,(arrs tv-a int-box tv-a)))
 (define io-axiom
   `(extdecl
      (axiom ,(types-name "N:IO") representational ,(types-name "IO")
@@ -813,4 +817,31 @@
   ;; cafV = case add2 20# 22# of r { DEFAULT -> I# r }: a caf
   (nonrec ,(top-id "cafV" int-box)
     ,(case-of `(app (var ,(me "add2")) ,(int 20) ,(int 22)) (int-id "r" 0) int-box
-              (list (default-alt (boxed (loc "r" 0)))))))
+              (list (default-alt (boxed (loc "r" 0))))))
+
+  ;; addL = \a b -> case a of w { I# x -> case b of v { I# y ->
+  ;; I# (x +# y) } }: lifted params, fun 2
+  ,(fun "addL" (arrs int-box int-box int-box) (list (box-id "a" 0) (box-id "b" 1))
+        (case-of (loc "a" 0) (box-id "w" 2) int-box
+                 (list (alt (types-name "I#") (list (int-id "x" 3))
+                            (case-of (loc "b" 1) (box-id "v" 4) int-box
+                                     (list (alt (types-name "I#") (list (int-id "y" 5))
+                                                (boxed (op "+#" (loc "x" 3)
+                                                           (loc "y" 5))))))))))
+
+  ;; twiceL = \f x -> f (f x): fun 2
+  ,(fun "twiceL" (arrs box-fun int-box int-box)
+        (list (id "f" 0 box-fun 'lifted) (box-id "x" 1))
+        `(app ,(loc "f" 0) (app ,(loc "f" 0) ,(loc "x" 1))))
+
+  ;; constL = \@a x y -> x: polymorphic, fun 2
+  (nonrec ,(top-id "constL" const-t)
+    (lam ((tybndr (l "a" 1) ,type-lifted) ,(id "x" 2 '(tv (l "a" 1)) 'lifted)
+          ,(box-id "y" 3))
+         ,(loc "x" 2)))
+
+  ;; cafF = case cafV of w { DEFAULT -> addL w }: a caf whose value is
+  ;; a fun
+  (nonrec ,(top-id "cafF" box-fun)
+    ,(case-of `(var ,(me "cafV")) (box-id "w" 0) box-fun
+              (list (default-alt `(app (var ,(me "addL")) ,(loc "w" 0)))))))
