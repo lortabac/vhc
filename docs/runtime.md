@@ -30,6 +30,9 @@ D218). Keep the table in step with the exports:
 | `force-field!` | `(a number) -> any` | the printer: reads a field |
 | `force-car!`, `force-cdr!` | `(a) -> any` | the printer: walks a list |
 | `value->number` | `(a) -> number` | the printer: a box's or an unlifted field's number |
+| `reset-haskell-state!` | `() -> void` | `vhc-run`'s catcher: the tool rule (see (vhc runtime control)) |
+| `re-raise-update!` | `(a b string) -> void` | `vhc-run`'s catcher, with stop `#f`: the thunks an uncaught exception left raise it again |
+| `display-exception-text` | `(a) -> (opt string)` | `vhc-run`'s catcher: `displayException`'s text, `#f` without `base` |
 
 A tool imports a name with `(only (vhc runtime) NAME)`. It takes
 exceptions from `(vhc runtime exception)`, which has its own table.
@@ -101,6 +104,7 @@ uses nothing from prims, so it is the same in both variants.
 | `(raise-blocked-on-mvar)` | `blockedIndefinitelyOnMVar`, placeholder `BlockedIndefinitelyOnMVar`, message "thread blocked indefinitely in an MVar operation". The MVar primops use it where GHC would block |
 | `(raise-blocked-on-stm)` | `blockedIndefinitelyOnSTM`, placeholder `BlockedIndefinitelyOnSTM`, message "thread blocked indefinitely in an STM transaction". For a `retry#` that reaches `atomically#` |
 | `(raise-nested-atomically)` | `nestedAtomically`, placeholder `NestedAtomically`, message "Control.Concurrent.STM.atomically was nested". For `atomically#` inside a transaction |
+| `display-exception-name`, `some-exception-dict-name` | values: the mangled names of the class op `displayException` (its selector) and of the `Exception SomeException` dictionary. control's `display-exception-text` calls them |
 | `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
 | `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
 | `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
@@ -111,7 +115,8 @@ names)`):
 - `ghc-internal:GHC.Internal.Control.Exception.Base.nestedAtomically`,
   `…nonTermination`;
 - `ghc-internal:GHC.Internal.Exception.Type.divZeroException`,
-  `…overflowException`, `…underflowException`;
+  `…overflowException`, `…underflowException`, and
+  `…displayException`, `…$fExceptionSomeException`;
 - `ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnMVar`,
   `…blockedIndefinitelyOnSTM`.
 
@@ -123,7 +128,8 @@ never forced: GHC does not force `raise#`'s argument either. With no
 `base` loaded (the run fixtures), the placeholder symbols stay, so the
 M2 fixtures print as before. The message is what `display-condition`
 prints, e.g. `Exception: <<loop>>`, and what `vhc-run` prints after
-`*** exception: ` until T07.
+`*** exception: ` when `base` is not loaded (with `base`, it prints
+`displayException`'s text: see (vhc runtime control)).
 
 A panic is not a Haskell exception. GHC's `barf` aborts the process
 (Note [Compiler error functions] in GHC.Prim.Panic). Ours is a
@@ -279,7 +285,9 @@ again when forced, and the head goes back to the frame's.
 
 A Scheme-level raise (a Chez error, a panic, or a Haskell exception
 with no `catch#` frame) leaves the thunks it crosses blackholed, with
-their links, and forcing one again says `<<loop>>`. The pop is by
+their links, and forcing one again says `<<loop>>` (unless a tool
+does the re-raise update, as `vhc-run` does for a Haskell
+exception). The pop is by
 link (`head := t.s1`), so:
 
 - a raise caught inside an enclosing thunk is healed when that thunk
@@ -955,7 +963,8 @@ arity and result count of the 8 primops against the table: its
 ## (vhc runtime control)
 
 `vhc/runtime/control.sls` holds `catch#`, `raise#`, `raiseIO#` and
-the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread and apply. The
+the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread, apply
+and data (for `display-exception-text`). The
 source is the same in both variants. The checker checks it
 (`--no-types`).
 
@@ -974,6 +983,8 @@ unmasked, no transaction. See the tool rule below. And two helpers
 for stm's landings, which are not primops: `(re-raise-update! stop
 payload message)` (below) and `(restore-mask! t m)` (M4's one
 delivery point, so every writer that restores the mask uses it).
+`vhc-run` uses `re-raise-update!` too (the tool rule, below). And
+one for tools, `(display-exception-text payload)` (below).
 
 One mechanism for every Haskell exception: the thread's handler stack
 (`thread-handlers`, innermost first) and a `call/1cc` escape per
@@ -1097,9 +1108,41 @@ The rule: code that catches at the Scheme level must call
 the handlers, the head, the mask and the transaction (`thread-trec`):
 a Chez error inside `atomically#` leaves the thread in the
 transaction, and every later `atomically#` would raise
-`NestedAtomically`. T07 wires
-`vhc-run`. Tools call `prim:catch^` with Scheme lambdas, `(lambda (s)
-…)` and `(lambda (e s) …)`: there is no second entry point.
+`NestedAtomically`. Tools call `prim:catch^` with Scheme lambdas,
+`(lambda (s) …)` and `(lambda (e s) …)`: there is no second entry
+point.
+
+`vhc-run` catches each NAME's raise at the Scheme level. For a
+Haskell exception, it first calls `(re-raise-update! #f payload
+message)`: each thunk left under evaluation raises the same exception
+again, as a `catch#` around the NAME would do. So a later NAME that
+shares one prints the exception again, not `<<loop>>`. It does not
+wrap the NAME in `prim:catch^`: the handler gets only the payload,
+and without `base` the message is all there is to print. Then it
+calls `(reset-haskell-state!)`. A Chez error or a panic gets the
+reset only. `tests/run.ss` resets after each test file.
+
+### Printing an uncaught exception
+
+`(display-exception-text payload)` is `displayException payload` as a
+Scheme string when `base` is loaded, else `#f`. It looks up two
+names (exception's `display-exception-name` and
+`some-exception-dict-name`), applies the selector to the
+`Exception SomeException` dictionary, then the method to the payload.
+A symbol payload gives `#f` too: it is a placeholder. A runtime raise
+whose `base` name is not loaded gives one even when these two names
+are (`base` loaded in part). Any other payload must be a
+`SomeException`, as `base`'s `throw` gives: compiled code does not
+check it. The `String` is forced char by char: a
+Char is its code point, one that is no Scheme char (a surrogate) is
+U+FFFD, and past 10000 chars `...` ends the text (an infinite
+`String` must not hang the tool). It runs Haskell code, so it can
+raise: the caller does the tool rule first and catches around it.
+`vhc-run` falls back to the message then.
+
+M4: in `vhc-run`, `re-raise-update!` runs inside the catcher. If it
+raises (a frozen or resumed thunk), nothing catches that, and
+`vhc-run` stops with an internal error.
 
 ### Differences from GHC
 
@@ -1107,8 +1150,9 @@ transaction, and every later `atomically#` would raise
   A frame records the head and the mask instead of GHC's walk over
   mask frames: the final state is the same.
 - An uncaught exception with no frame (tools only: `runMainIO` always
-  has one) does not update the thunks and kills no thread: it is a
-  Scheme `raise`.
+  has one) kills no thread: it is a Scheme `raise`. The thunks are
+  updated only if the tool asks (`re-raise-update!`, as `vhc-run`
+  does).
 - `catch#` returns one value by construction (GHC: by restriction).
 - The mask frames. GHC pushes a return frame even when the mask does
   not change, so a raw mask-in-mask loop grows GHC's stack; ours is a
@@ -1120,6 +1164,10 @@ transaction, and every later `atomically#` would raise
   position grows the Chez stack (heap memory, not a crash). Nothing
   else is observable.
 - Panics are a Scheme condition, not a process abort.
+- An uncaught exception prints `displayException`'s text (in
+  `vhc-run`). GHC's default uncaught handler prints
+  `displayExceptionWithInfo`: the exception's type and its context
+  too.
 
 M4: the landing writes the handler stack and the thunks outside any
 interrupt guard. M3 has one thread and no delivery, so nothing can
@@ -1138,7 +1186,9 @@ thunks `unevaluated`, one shared code, forced again gives the same
 payload, no `<<loop>>`), `divZero` and `<<loop>>` caught, `catch#`
 inside a thunk, a raise through `let-values`, a Chez error and a panic
 passing through, `reset-haskell-state!` dropping a stale frame and
-clearing the transaction, the
+clearing the transaction, the tool's re-raise update after a raise
+with no frame, `display-exception-text` (no `base`, the text, thunks
+forced, U+FFFD, the 10000-char cap, a raise inside goes out), the
 mask rule (the handler forced masked too), and 10000 nested and 10000
 sequential catches. The mask primops: `getMaskingState#`, every old
 state with every primop (`io` sees the new mask, one value, the old
@@ -1691,7 +1741,7 @@ variants.
   raises and the aliases stay calls.
 - Not in the oracle. `tests/unit/rt-ffi.ss` tests them.
 
-Left for M3: `raise#`, `raiseIO#`, `catch#` (D191 (7) 5).
+`raise#`, `raiseIO#` and `catch#` are in (vhc runtime control).
 `tagToEnum#` has no procedure: lowering drops it.
 
 ## Variants

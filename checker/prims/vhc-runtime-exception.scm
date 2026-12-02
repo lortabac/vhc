@@ -17,6 +17,8 @@
   (raise-blocked-on-stm () -> a)
   (raise-nested-atomically () -> a)
   (runtime-roots : (list symbol))
+  (display-exception-name : symbol)
+  (some-exception-dict-name : symbol)
   (make-haskell-panic (string) -> condition)
   (haskell-panic? (condition) -> bool)
   ;; partial: test haskell-panic? first

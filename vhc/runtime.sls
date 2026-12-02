@@ -16,11 +16,12 @@
 (library (vhc runtime)
   (export
     ;; (vhc runtime exception)
-    haskell-exception-payload haskell-exception? haskell-panic-message haskell-panic?
-    make-haskell-exception make-haskell-panic raise-base-exception
+    display-exception-name haskell-exception-payload haskell-exception?
+    haskell-panic-message haskell-panic? make-haskell-exception make-haskell-panic
+    raise-base-exception
     raise-blocked-on-mvar raise-blocked-on-stm raise-div-zero raise-haskell-exception
     raise-haskell-panic raise-nested-atomically raise-non-termination raise-overflow
-    raise-underflow runtime-roots
+    raise-underflow runtime-roots some-exception-dict-name
     ;; (vhc runtime thunk)
     blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
@@ -155,7 +156,7 @@
     thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
     thrown-frame thrown-message thrown-payload thrown?
     ;; (vhc runtime control)
-    prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
+    display-exception-text prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
     re-raise-update! reset-haskell-state! restore-mask!
     ;; (vhc runtime mvar)

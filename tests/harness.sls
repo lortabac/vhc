@@ -47,6 +47,11 @@
         (fail-expected! name expected actual)))
 
   ;; Passes if the thunk raises anything.
+  ;; A raise that crosses a catch# frame leaves it stale (the tool
+  ;; rule, docs/runtime.md). check-error! does not reset: it may run
+  ;; inside a live catch#, and a reset would drop that frame too. A
+  ;; test whose thunk goes through catch# resets itself. tests/run.ss
+  ;; resets after each file.
   (define (check-error! name thunk)
     ;; #f if it raised, else a list with the value it returned.
     (let ([result (guard (e [else #f]) (list (thunk)))])

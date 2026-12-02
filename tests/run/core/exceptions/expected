@@ -12,3 +12,6 @@ unmaskIn = Ok (N 0#)
 uninterIn = Ok (N 1#)
 handlerMask = Ok (N 2#)
 maskAfterCatch = Ok (N 0#)
+boomCaf = *** exception: divide by zero
+panicked = *** panic: boom
+boomAgain = *** exception: divide by zero

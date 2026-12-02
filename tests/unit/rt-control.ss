@@ -21,7 +21,7 @@
 
 (check-equal! "exports"
               (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
-                              re-raise-update! restore-mask!
+                              re-raise-update! restore-mask! display-exception-text
                               prim:maskAsyncExceptions^ prim:maskUninterruptible^
                               prim:unmaskAsyncExceptions^ prim:getMaskingState^))
               (sort-symbols exports))
@@ -284,6 +284,104 @@
   (check! "panic: not a haskell exception" (not (haskell-exception? c)))
   (check-equal! "panic: message" "p" (haskell-panic-message c))
   (check! "panic: handler never ran" (not ran?))
+  (reset!))
+
+;;; A raise no catch# caught: the tool's re-raise update
+
+;; vhc-run catches it at the Scheme level, calls re-raise-update!
+;; with stop #f, then reset-haskell-state!. A later force raises the
+;; same again. tests/run.ss resets before each file, so the head is #f
+;; here.
+(check-equal! "tool update: the head starts at #f" #f base-head)
+
+(let* ([p (list 'P)]
+       [inner (make-thunk1 (lambda (self fv1) (prim:raise^ p)) 0)]
+       [outer (make-thunk1 (lambda (self fv1) (+ 1 (force-thunk inner))) 0)]
+       [c (raised (lambda () (force-thunk outer)))])
+  (check! "tool update: raised P" (eq? p (haskell-exception-payload c)))
+  (check-equal! "tool update: both left evaluating" '(evaluating evaluating)
+                (list (thunk-state inner) (thunk-state outer)))
+  (re-raise-update! #f p "msg")
+  (reset-haskell-state!)
+  (check-equal! "tool update: both unevaluated" '(unevaluated unevaluated)
+                (list (thunk-state inner) (thunk-state outer)))
+  (let ([c2 (raised (lambda () (force-thunk outer)))])
+    (check! "tool update: outer again gives P" (eq? p (haskell-exception-payload c2)))
+    (check-equal! "tool update: the message given" "msg" (condition-message c2)))
+  (reset!)
+  (let ([c3 (raised (lambda () (force-thunk inner)))])
+    (check! "tool update: inner again gives P" (eq? p (haskell-exception-payload c3))))
+  (reset!))
+
+;;; display-exception-text
+
+;; base's two names are looked up in the interaction environment. A
+;; fresh one per test, so no other test sees them bound. A payload is
+;; a list or a string here: a symbol is a placeholder.
+
+(define (fresh-env) (copy-environment (scheme-environment) #t))
+
+;; A Haskell String: a list of code points.
+(define (hs-string s) (map char->integer (string->list s)))
+
+(define display-name 'ghc-internal:GHC.Internal.Exception.Type.displayException)
+(define dict-name 'ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException)
+
+;; Binds base's two names: the selector picks the method from the
+;; dictionary, a list (method).
+(define (bind-base! method)
+  (define-top-level-value display-name (lambda (d) (car d)))
+  (define-top-level-value dict-name (list method)))
+
+(check-equal! "display: the names are exception's"
+              (list display-name dict-name)
+              (list display-exception-name some-exception-dict-name))
+
+(parameterize ([interaction-environment (fresh-env)])
+  (check-equal! "display: no base gives #f" #f (display-exception-text '(p)))
+  (define-top-level-value display-name (lambda (d) (car d)))
+  (check-equal! "display: no dictionary gives #f" #f (display-exception-text '(p))))
+
+(parameterize ([interaction-environment (fresh-env)])
+  (bind-base! (lambda (e) (hs-string (string-append "shown " e))))
+  (check-equal! "display: the method's text" "shown boom" (display-exception-text "boom"))
+  (check-equal! "display: a placeholder (a symbol) gives #f" #f
+                (display-exception-text 'divZero))
+  (check-clean! "display"))
+
+;; Thunks: the method, its result and a cdr.
+(parameterize ([interaction-environment (fresh-env)])
+  (let ([tail (make-thunk1 (lambda (self fv1) (hs-string "cd")) 0)])
+    (bind-base! (make-thunk1 (lambda (self fv1)
+                               (lambda (e)
+                                 (make-thunk1 (lambda (self fv1) (cons 97 (cons 98 tail)))
+                                              0)))
+                             0))
+    (check-equal! "display: thunks forced" "abcd" (display-exception-text '(p)))
+    (check-clean! "display: thunks")))
+
+(parameterize ([interaction-environment (fresh-env)])
+  (bind-base! (lambda (e) (list 97 #xD800 98 #x10FFFF)))
+  (check-equal! "display: a surrogate is U+FFFD" "a\xFFFD;b\x10FFFF;"
+                (display-exception-text '(p))))
+
+;; An infinite String stops at 10000 chars. set-cdr! makes a cyclic
+;; list: the simplest infinite String.
+(parameterize ([interaction-environment (fresh-env)])
+  (let ([cyc (list 120)])
+    (set-cdr! cyc cyc)
+    (bind-base! (lambda (e) cyc))
+    (let ([t (display-exception-text '(p))])
+      (check-equal! "display: capped" 10003 (string-length t))
+      (check-equal! "display: ends with ..." "x..."
+                    (substring t 9999 10003)))))
+
+;; A raise while displaying is the caller's: here a Scheme raise.
+(parameterize ([interaction-environment (fresh-env)])
+  (bind-base! (lambda (e) (prim:raise^ 'inner)))
+  (let ([c (raised (lambda () (display-exception-text '(p))))])
+    (check-equal! "display: a raise inside goes out" 'inner
+                  (haskell-exception-payload c)))
   (reset!))
 
 ;;; The mask (GHC's stg_raisezh: the handler runs masked)

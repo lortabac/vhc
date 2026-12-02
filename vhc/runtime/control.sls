@@ -38,7 +38,11 @@
 ;;; the handlers, the head, the mask and the transaction (thread-trec).
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
-;;; landings, so they are exported. They are not primops.
+;;; landings, so they are exported. They are not primops. vhc-run uses
+;;; re-raise-update! too, for an exception no catch# caught.
+;;;
+;;; display-exception-text is for tools: the text of an uncaught
+;;; exception, through base's displayException.
 ;;;
 ;;; M4: the landing writes the handler stack and thunks outside any
 ;;; interrupt guard. M3 has one thread and no delivery, so nothing can
@@ -56,14 +60,15 @@
 ;;; The source is the same in both variants.
 (library (vhc runtime control)
   (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
-          re-raise-update! restore-mask!
+          re-raise-update! restore-mask! display-exception-text
           prim:maskAsyncExceptions^ prim:maskUninterruptible^
           prim:unmaskAsyncExceptions^ prim:getMaskingState^)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime thread)
-          (vhc runtime apply))
+          (vhc runtime apply)
+          (only (vhc runtime data) data->tag force-car! force-cdr!))
 
   ;;; catch#
 
@@ -142,7 +147,8 @@
   |#
 
   ;; See Note [The re-raise update]. stm.sls's catchSTM# landing uses
-  ;; it too.
+  ;; it too. A tool passes stop #f for an exception no catch# caught:
+  ;; then every thunk on the update list raises again.
   (define (re-raise-update! stop payload message)
     (let ([head (update-list-head)])
       (unless (eq? head stop)
@@ -249,11 +255,53 @@
       (thread-mask-set! t 0)
       (thread-trec-set! t #f)))
 
+  ;;; The text of an uncaught exception
+
+  ;; displayException payload, as a Scheme string, when base is loaded.
+  ;; Else #f. Also #f for a symbol payload: a runtime raise whose base
+  ;; name is not loaded gives its placeholder, a symbol, even when
+  ;; these two names are (base loaded in part). Else payload must be a
+  ;; SomeException, as base's throw gives: compiled code does not
+  ;; check it. Runs Haskell code, so it may raise or never return. A
+  ;; tool calls it with the tool rule done, under its own catcher.
+  (define (display-exception-text payload)
+    (if (and (not (symbol? payload))
+             (top-level-bound? display-exception-name)
+             (top-level-bound? some-exception-dict-name))
+        (let* ([sel (whnf (top-level-value display-exception-name))]
+               [method (whnf (apply1 sel (top-level-value some-exception-dict-name)))])
+          (haskell-string->string (apply1 method payload)))
+        #f))
+
+  ;; At most this many chars of a displayed exception: an infinite
+  ;; String must not hang the tool.
+  (define display-cap 10000)
+
+  ;; The text of the Haskell String s, forced char by char. Past
+  ;; display-cap chars, "..." ends it. A Char is its code point; one
+  ;; that is no Scheme char (a surrogate) becomes U+FFFD.
+  (define (haskell-string->string s)
+    (let-values ([(port text) (open-string-output-port)])
+      (let loop ([cell (whnf s)] [n 0])
+        (cond
+          [(= (data->tag cell) 0) (void)]
+          [(= n display-cap) (put-string port "...")]
+          [else
+           (put-char port (code->char (force-car! cell)))
+           (loop (force-cdr! cell) (+ n 1))]))
+      (text)))
+
+  ;; The char of code point c, or U+FFFD.
+  (define (code->char c)
+    (if (or (< c 0) (> c #x10FFFF) (<= #xD800 c #xDFFF))
+        #\xFFFD
+        (integer->char c)))
+
   ;;; raise#, raiseIO#
 
-  ;; The text a Scheme-level catcher prints when nothing catches it.
-  ;; T07 prints the payload through displayException when base is
-  ;; loaded.
+  ;; The text a Scheme-level catcher prints when nothing catches it
+  ;; and base is not loaded (with base, vhc-run prints
+  ;; displayException's text).
   (define raise-message "Haskell exception")
 
   ;; raise# e: never returns.

@@ -373,6 +373,9 @@
                       "nestedAtomically")
                      ("ghc-internal" "GHC.Internal.Control.Exception.Base"
                       "nonTermination")
+                     ("ghc-internal" "GHC.Internal.Exception.Type"
+                      "$fExceptionSomeException")
+                     ("ghc-internal" "GHC.Internal.Exception.Type" "displayException")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "divZeroException")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
                      ("ghc-internal" "GHC.Internal.Exception.Type" "underflowException")
@@ -386,6 +389,9 @@
               '((e "ghc-internal" "GHC.Internal.Control.Exception.Base"
                    "nestedAtomically")
                 (e "ghc-internal" "GHC.Internal.Control.Exception.Base" "nonTermination")
+                (e "ghc-internal" "GHC.Internal.Exception.Type"
+                   "$fExceptionSomeException")
+                (e "ghc-internal" "GHC.Internal.Exception.Type" "displayException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "divZeroException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "overflowException")
                 (e "ghc-internal" "GHC.Internal.Exception.Type" "underflowException")

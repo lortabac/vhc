@@ -163,9 +163,13 @@
     (split-lines (slurp (string-append run-dir "/" p ".expected"))))
 
   ;; vhc-run's status for the expected lines: 1 if a line has an
-  ;; exception, else 0.
+  ;; exception or a panic, else 0.
   (define (expected-status lines)
-    (if (exists (lambda (l) (contains? l "*** exception: ")) lines) 1 0))
+    (if (exists raise-line? lines) 1 0))
+
+  ;; Does an expected line end with a raise?
+  (define (raise-line? l)
+    (or (contains? l "*** exception: ") (contains? l "*** panic: ")))
 
   ;; The NAME of an expected line: the text before " = ", or the whole
   ;; line when it has none (then it matches no NAME, and a check fails).

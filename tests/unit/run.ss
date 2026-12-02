@@ -25,6 +25,13 @@
   (check! "run.ss exits 1 on one failure" (= 1 (car r))))
 
 (let ([r (run-cmd (string-append
+                   (scheme-command) " --program tests/run.ss"
+                   " tests/unit/data/stale-frame.ss tests/unit/data/after-stale.ss"))])
+  (check! "run.ss: the frame's crash counts" (contains? (cadr r) "stale-frame.ss: ERROR"))
+  (check! "run.ss: the next file has no stale frame"
+          (contains? (cadr r) "passed 2, failed 0, crashed 1")))
+
+(let ([r (run-cmd (string-append
                    (scheme-command)
                    " --compile-imported-libraries --program tools/build.ss"
                    " tests/unit/data/mismatch.sls"))])

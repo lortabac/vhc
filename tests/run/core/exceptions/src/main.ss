@@ -2,8 +2,9 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the exceptions program: catch#,
 ;;; raise#, raiseIO#, a re-raise of a shared thunk, divZero and
-;;; <<loop>> caught, a raise in a handler, a raise after a catch, and
-;;; the mask primops with getMaskingState#.
+;;; <<loop>> caught, a raise in a handler, a raise after a catch, the
+;;; mask primops with getMaskingState#, an uncaught CAF forced twice
+;;; and a panic.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*).
@@ -17,6 +18,7 @@
 (define lifted-lev `(tprom ,(types-name "Lifted")))
 (define io-res (utup2-t zero-rr lifted-rr state-t r-t))
 (define (nn k) (app (gvar (lib "N")) (int k)))
+(define (nn-of x) (app (gvar (lib "N")) x))
 (define (ok x) (app (gvar (lib "Ok")) x))
 (define (caught x) (app (gvar (lib "Caught")) x))
 (define dflt (gvar (lib "Dflt")))
@@ -147,6 +149,9 @@
      (append
       ghc-extdecls
       (list
+        ;; Addr#, for panicked's string: not in ghc-extdecls
+        `(extdecl (prim ,(prim-name "Addr#") ()
+                        ,(prim-t "TYPE" `(tprom ,(types-name "AddrRep")))))
         `(extdecl ,(data (lib "N") '() (list (con (lib "N") 1 n-t `((,int-u int))))))
         `(extdecl ,(data (lib "R") '() (list (con (lib "Ok") 1 r-t `((,n-t lifted)))
                                              (con (lib "Caught") 2 r-t `((,n-t lifted)))
@@ -236,4 +241,19 @@
   ;; maskAfterCatch: getMaskingState# after that catch returns: 0
   ,(top "maskAfterCatch" r-t
      (lambda ()
-       (run-r (then-io (catch-app io-mask-raise h-caught (rw)) get-mask)))))
+       (run-r (then-io (catch-app io-mask-raise h-caught (rw)) get-mask))))
+  ;; boomCaf = divN 1 0: a CAF, uncaught
+  ,(top "boomCaf" n-t (lambda () (div-n (nn 1) (nn 0))))
+  ;; boomAgain = boomCaf: vhc-run gave the CAF the re-raise update, so
+  ;; it raises divZero again, not <<loop>>
+  ,(top "boomAgain" n-t (lambda () (gvar (me "boomCaf"))))
+  ;; panicked = case stg_paniczh "boom"# of i { DEFAULT -> N i }: a
+  ;; panic. The NAMEs after it still run.
+  ,(top "panicked" n-t
+     (lambda ()
+       (let* ([i (fresh!)])
+         (case-of (app `(fcall primcall safe (static "stg_paniczh" #t) #f
+                               ,(arr (prim-t "Addr#") int-u))
+                       '(lit (string #vu8(98 111 111 109))))
+                  (id "i" i int-u 'int) n-t
+                  (list (alt-default (nn-of (loc "i" i)))))))))

@@ -388,10 +388,79 @@
               (string-append "vhc-run: " (so-of dir "LoadLib")
                              ": load failed: Exception: variable junk is not bound\n")))
 
-;; A thunk left blackholed by a raise is <<loop>> the next time
-;; (D191 (7) 5).
-(check-run! "force: <<loop>> after a raise" (string-append use-args " boom boom r") 1
-            "boom = *** exception: divide by zero\nboom = *** exception: <<loop>>\nr = N 5#\n"
+;; A panic: its own line, and the next NAME still runs.
+(let ([dir (fake-lib! "panic"
+                      (string-append
+                       "(import (vhc runtime))"
+                       " (define main:LoadLib.k 3)"
+                       " (define (main:LoadLib.add a b) (raise-haskell-panic \"boom\"))"))])
+  (check-run! "force: a panic"
+              (string-append "--obj " dir " --core " loaduse " r two") 1
+              "r = *** panic: boom\ntwo = N 2#\n" ""))
+
+;; r panics inside catch# and mask, so it leaves a stale frame. after
+;; raises with no frame. Without the reset in between, that raise
+;; would resume r's dead catch#.
+(let ([dir (fake-lib! "panic-in-catch"
+                      (string-append
+                       "(import (vhc runtime))"
+                       " (define main:LoadLib.k 3)"
+                       " (define calls 0)"
+                       " (define (main:LoadLib.add a b)"
+                       "   (set! calls (+ calls 1))"
+                       "   (if (= calls 1)"
+                       "       (prim:catch^ (lambda (s)"
+                       "                      (prim:maskAsyncExceptions^"
+                       "                       (lambda (s) (raise-haskell-panic \"boom\"))))"
+                       "                    (lambda (e s) 'stale))"
+                       "       (raise-haskell-exception (list 'later) \"later\")))"))])
+  (check-run! "force: a panic in catch#, then an uncaught raise"
+              (string-append "--obj " dir " --core " loaduse " r after") 1
+              "r = *** panic: boom\nafter = *** exception: later\n" ""))
+
+;; base loaded (faked here: its two names, a selector and a
+;; dictionary): the text is displayException's. payload is the
+;; raise's payload, Scheme text.
+(define (base-text method payload)
+  (string-append
+   "(import (vhc runtime))"
+   " (define main:LoadLib.k 3)"
+   " (define ghc-internal:GHC.Internal.Exception.Type.displayException"
+   "   (lambda (d) (car d)))"
+   " (define ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException"
+   "   (list " method "))"
+   " (define (main:LoadLib.add a b)"
+   "   (raise-haskell-exception " payload " \"Haskell exception\"))"))
+
+;; The method's text has a newline: it prints as \n.
+(define shown-method
+  (string-append "(lambda (e) (map char->integer (string->list"
+                 " (string-append \"shown\" (string #\\newline) e))))"))
+
+(let ([dir (fake-lib! "base-display" (base-text shown-method "\"pay\""))])
+  (check-run! "force: base gives displayException's text, on one line"
+              (string-append "--obj " dir " --core " loaduse " r two") 1
+              "r = *** exception: shown\\npay\ntwo = N 2#\n" ""))
+
+;; A symbol payload is a placeholder, not a SomeException: the message.
+(let ([dir (fake-lib! "base-placeholder" (base-text shown-method "'divZero"))])
+  (check-run! "force: base, a placeholder payload: the message"
+              (string-append "--obj " dir " --core " loaduse " r two") 1
+              "r = *** exception: Haskell exception\ntwo = N 2#\n" ""))
+
+(let ([dir (fake-lib! "base-display-raises"
+                      (base-text "(lambda (e) (raise-haskell-exception 'x \"inner\"))"
+                                 "\"pay\""))])
+  (check-run! "force: displayException raises: the message"
+              (string-append "--obj " dir " --core " loaduse " r two") 1
+              "r = *** exception: Haskell exception\ntwo = N 2#\n" ""))
+
+;; A thunk left under evaluation by an uncaught raise gets the re-raise
+;; update: the next force raises the same again, not <<loop>>.
+(check-run! "force: the same exception after a raise"
+            (string-append use-args " boom boom r") 1
+            (string-append "boom = *** exception: divide by zero\n"
+                           "boom = *** exception: divide by zero\nr = N 5#\n")
             "")
 
 ;; A lazy field that raises: the text so far, then the exception.

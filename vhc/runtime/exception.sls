@@ -30,7 +30,7 @@
           raise-haskell-exception raise-base-exception raise-non-termination
           raise-div-zero raise-overflow raise-underflow
           raise-blocked-on-mvar raise-blocked-on-stm raise-nested-atomically
-          runtime-roots
+          runtime-roots display-exception-name some-exception-dict-name
           make-haskell-panic haskell-panic? haskell-panic-message
           raise-haskell-panic)
   (import (chezscheme) (vhc runtime thread))
@@ -62,7 +62,7 @@
      (if (top-level-bound? name) (top-level-value name) placeholder)
      message))
 
-  ;; base's names the runtime raises. Literals: the runtime can't
+  ;; base's names the runtime uses. Literals: the runtime can't
   ;; import the backend. tests/unit/names.ss checks them.
   (define non-termination-name
     'ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination)
@@ -76,10 +76,19 @@
   (define blocked-stm-name
     'ghc-internal:GHC.Internal.IO.Exception.blockedIndefinitelyOnSTM)
 
+  ;; The class op displayException (its selector) and the Exception
+  ;; SomeException dictionary. control.sls looks up their values to
+  ;; print an uncaught exception.
+  (define display-exception-name
+    'ghc-internal:GHC.Internal.Exception.Type.displayException)
+  (define some-exception-dict-name
+    'ghc-internal:GHC.Internal.Exception.Type.$fExceptionSomeException)
+
   ;; The mangled names the runtime looks up, sorted, for the roots
   ;; (D99, S05.T06).
   (define runtime-roots
     (list nested-atomically-name non-termination-name
+          some-exception-dict-name display-exception-name
           div-zero-name overflow-name underflow-name
           blocked-mvar-name blocked-stm-name))
 

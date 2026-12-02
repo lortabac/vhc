@@ -4,11 +4,11 @@
 ;;; calls main.
 ;;;
 ;;; The loading is (vhc backend load)'s, the printing (vhc backend
-;;; show)'s. This library does not import the runtime itself: show
-;;; uses it through the umbrella's signature table
-;;; (checker/prims/vhc-runtime.scm), and load-runtime-exports! (from
-;;; (vhc backend iface)) loads the runtime instance the objects link
-;;; against.
+;;; show)'s. This library and show use the runtime only through two
+;;; signature tables: the umbrella's (checker/prims/vhc-runtime.scm)
+;;; and exception's (checker/prims/vhc-runtime-exception.scm).
+;;; load-runtime-exports! (from (vhc backend iface)) loads the runtime
+;;; instance the objects link against.
 (library (vhc backend run)
   (export main)
   (import (chezscheme)
@@ -23,7 +23,10 @@
           (only (vhc backend imports) name-text)
           (vhc backend load)
           (vhc backend show)
-          (only (vhc runtime exception) haskell-exception?)
+          (only (vhc runtime exception) haskell-exception? haskell-exception-payload
+                haskell-panic? haskell-panic-message)
+          (only (vhc runtime) reset-haskell-state! re-raise-update!
+                display-exception-text)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:))
@@ -106,12 +109,26 @@
   [Show] in (vhc backend show)). Printing forces the value, and only
   what it prints: a function NAME is <function>, not forced. If a
   force raises, the line is the text so far, then "*** exception:
-  MSG" (the message of a Haskell exception, else Chez's text): "r =
-  [1,2,*** exception: divide by zero" when an element raises, "r =
-  [1,2*** exception: divide by zero" when the tail does. The next
-  NAME still runs, and the status is 1. A thunk left blackholed by
-  the raise gives <<loop>> to a later NAME that shares it (D191 (7)
-  5).
+  MSG": "r = [1,2,*** exception: divide by zero" when an element
+  raises, "r = [1,2*** exception: divide by zero" when the tail does.
+  For a Haskell exception, MSG is displayException's text when base
+  is loaded, else the exception's message. A newline in it prints as
+  \n, so a NAME stays one line. If displaying raises (a Haskell
+  exception, a panic, a Chez error), MSG is the message. For a Chez
+  error, Chez's text. A panic gives "*** panic: MSG" instead. The
+  next NAME still runs, and the status is 1.
+
+  A raise that reaches vhc-run is a Scheme-level catch, so it follows
+  the tool rule (docs/runtime.md): reset-haskell-state! before the
+  next NAME. Before that, for a Haskell exception, each thunk left
+  under evaluation gets the re-raise update, as a catch# around the
+  NAME would do: a later NAME that shares one raises the same
+  exception again, not <<loop>>. A Chez error or a panic does not
+  update them: a later NAME that shares one gets <<loop>>.
+
+  M4: re-raise-update! raises on a frozen or resumed thunk. Inside
+  the catcher that raise is not caught, so vhc-run would stop with an
+  internal error.
 
   With no NAME, vhc-run only loads.
   |#
@@ -249,8 +266,8 @@
          (let-values ([(port text) (open-string-output-port)])
            (guard (c [else
                       (set-box! raised? #t)
-                      (put-string port
-                                  (string-append "*** exception: " (exception-text c)))])
+                      (settle! c)
+                      (put-string port (raise-text! c))])
              (show-value! env default-show-limits (binder-type v unit mname n)
                           (top-level-value (top-symbol (core:make-e unit mname n)))
                           port))
@@ -268,11 +285,47 @@
             [(core:cobndr name _) (error 'binder-type "coercion binder" name)])
           (error 'binder-type "no binder" occ))))
 
-  ;; The message of a Haskell exception, else what Chez prints for c.
-  (define (exception-text c)
-    (if (and (haskell-exception? c) (message-condition? c))
+  ;; The end of a NAME's line when its force raised c, the state
+  ;; settled. It may run Haskell code (displayException), and settles
+  ;; again if that raises (Note [Running]).
+  (define (raise-text! c)
+    (cond
+      [(haskell-panic? c) (string-append "*** panic: " (haskell-panic-message c))]
+      [(haskell-exception? c)
+       (string-append "*** exception: "
+                      (display-text! (haskell-exception-payload c) (message-text c)))]
+      [else (string-append "*** exception: " (condition->string c))]))
+
+  ;; The tool rule after a raise c reached vhc-run. For a Haskell
+  ;; exception, the re-raise update first (Note [Running]).
+  (define (settle! c)
+    (when (haskell-exception? c)
+      (re-raise-update! #f (haskell-exception-payload c) (message-text c)))
+    (reset-haskell-state!))
+
+  ;; The message of c, else what Chez prints for it.
+  (define (message-text c)
+    (if (message-condition? c)
         (condition-message c)
         (condition->string c)))
+
+  ;; displayException's text of payload, on one line, when base is
+  ;; loaded, else message. Also message when displaying raises: then
+  ;; it settles.
+  (define (display-text! payload message)
+    (let ([text (guard (c [else (settle! c) none])
+                  (display-exception-text payload))])
+      (one-line (or text message))))
+
+  ;; s with each newline written as the two chars \n.
+  (define (one-line s)
+    (let-values ([(port text) (open-string-output-port)])
+      (string-for-each (lambda (ch)
+                         (if (char=? ch #\newline)
+                             (put-string port "\\n")
+                             (put-char port ch)))
+                       s)
+      (text)))
 
   ;; Writes "vhc-run: msg" to stderr.
   (define (say! msg)

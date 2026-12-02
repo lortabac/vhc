@@ -2,7 +2,7 @@
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
 ;;; result count. (vhc runtime thread) also exports the records and
-;;; rts: entries, (vhc runtime control) reset-haskell-state! and two
+;;; rts: entries, (vhc runtime control) reset-haskell-state! and three
 ;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!, and
 ;;; (vhc runtime stable) rts:hs_free_stable_ptr:
 ;;; only their prim: exports are checked. Not an rt- test:

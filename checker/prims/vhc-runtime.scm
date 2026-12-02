@@ -16,4 +16,13 @@
   (force-car! (a) -> any)
   (force-cdr! (a) -> any)
   ;; x if it is a number, else an error
-  (value->number (a) -> number))
+  (value->number (a) -> number)
+  ;; For vhc-run's catcher (the tool rule, docs/runtime.md)
+  ;; reset-haskell-state!: no frame, head #f, unmasked, no transaction
+  (reset-haskell-state! () -> void)
+  ;; stop payload message: each thunk on the update list above stop
+  ;; raises payload again; a tool passes stop #f
+  (re-raise-update! (a b string) -> void)
+  ;; displayException payload when base is loaded, else #f; runs
+  ;; Haskell code
+  (display-exception-text (a) -> (opt string)))

@@ -8,9 +8,9 @@
 ;;; files in that order. The root is main.vcore. `expected` is what
 ;;; vhc-run prints: the NAMEs are the text before " = " on each line,
 ;;; and they must be all of Main's top-level binders, so none goes
-;;; untested. The status is 1 when a line has an exception, else 0. A
-;;; dir under fail/ runs with no NAME: `expected` is then stderr, and
-;;; the status 2. On a mismatch the test prints a diff.
+;;; untested. The status is 1 when a line has an exception or a panic,
+;;; else 0. A dir under fail/ runs with no NAME: `expected` is then
+;;; stderr, and the status 2. On a mismatch the test prints a diff.
 (import (chezscheme) (tests harness) (tests unit-util)
         (only (tests core-util) words)
         (only (tests run-hs) top-occs sh-quote name-of distinct expected-status))
