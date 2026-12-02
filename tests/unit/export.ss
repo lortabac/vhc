@@ -150,8 +150,9 @@
 (define fixtures (core-fixtures))
 
 (check-equal! "the corpus"
-              '("AbsBoot" "Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict" "Ext"
-                "FFI" "FFIUse" "Facts" "Families" "Flags" "Hello" "ImpSpec"
+              '("AbsBoot" "Big" "Boot" "Case" "Data" "Decls" "Decls0" "DeclsStrict"
+                "Default" "Default0" "Ext" "FFI" "FFIUse" "Facts" "Families" "Flags"
+                "Hello" "ImpSpec"
                 "ImpSpec0" "Join" "Lits" "Main" "Mode0" "Mode1" "Mode2" "Names"
                 "PatSyn" "Records" "Reps" "Types")
               fixtures)
@@ -417,6 +418,106 @@
   (check! "ImpSpec0: level 0" (contains? text "(header \"main\" \"ImpSpec0\" (flags 0 "))
   (check! "ImpSpec0: no spec" (not (contains? text "(spec ")))
   (check! "ImpSpec0: no copy" (not (contains? text "\"$s"))))
+
+;;; Default and Default0 (spec 14 item 25)
+
+;; The id of name, bound in a rec group of a .vcore, or #f.
+(define (rec-id datums mod name)
+  (let ([e (list 'e "main" mod name)])
+    (exists (lambda (d)
+              (and (eq? (car d) 'rec)
+                   (exists (lambda (def)
+                             (let ([id (cadr def)])
+                               (and (equal? (cadr id) e) id)))
+                           (cdr d))))
+            datums)))
+
+;; The plugin drops imported unfoldings before GHC desugars (Note
+;; [Imported unfoldings] in plugin/src/VHC/Export/Strip.hs). So each
+;; method of instance C T is a call to its $dm, the derived Show's
+;; showList is a call to base's $dmshowList, and f is a case on cfg.
+;; Without the strip, $cm holds base's fromJust1 and f names Lib's
+;; cfg2: GHC's optimizer binders, not in the desugared Core. Also:
+;; unsafeCoerce# still inlines, and at -O1 the INLINE default's $cp
+;; keeps its pragma.
+(for-each
+ (lambda (name)
+   (let* ([lib (string-append name ".Lib")]
+          [text (mode-text name)]
+          [o1? (string=? name "Default")]
+          [has (lambda (what needle)
+                 (check! (string-append name ": " what) (contains? text needle)))]
+          [lacks (lambda (what needle)
+                   (check! (string-append name ": " what) (not (contains? text needle))))]
+          [lib-var (lambda (occ)
+                     (string-append "(var (e \"main\" \"" lib "\" \"" occ "\"))"))])
+     (check! (string-append name ": has the output") (not (string=? text "")))
+     (for-each (lambda (occ) (has (string-append "calls " occ) (lib-var occ)))
+               '("$dmm" "$dmitems" "$dmn" "$dmp"))
+     (has "calls $dmshowList"
+          "(var (e \"ghc-internal\" \"GHC.Internal.Show\" \"$dmshowList\"))")
+     (has "f is a case on cfg"
+          (string-append "(nonrec (id (e \"main\" \"" name "\" \"f\") "
+                         "(tcon (e \"ghc-internal\" \"GHC.Internal.Types\" \"Int\")) "
+                         "lifted #f) (case " (lib-var "cfg")))
+     (lacks "no cfg1" "\"cfg1\"")
+     (lacks "no cfg2" "\"cfg2\"")
+     (lacks "no fromJust1" "\"fromJust1\"")
+     (lacks "no showList__" "\"showList__\"")
+     (lacks "no unsafeCoerce#" "\"unsafeCoerce#\"")
+     (when o1?
+       (let* ([datums (read-all (out-path name (string-append "main/" name ".vcore")))]
+              [id (rec-id datums name "$cp")]
+              [info (and id (find (lambda (x) (and (pair? x) (eq? (car x) 'info)))
+                                  (cddr id)))])
+         (check! "Default: $cp has an INLINE pragma"
+                 (and info (equal? (list-head (cadr info) 2) '(pragma inline))))))))
+ '("Default" "Default0"))
+
+;;; References into the fixture's own modules
+
+;; The names a .vcore binds at top level.
+(define (top-names datums)
+  (fold-left
+   (lambda (acc d)
+     (case (car d)
+       [(nonrec) (cons (cadr (cadr d)) acc)]
+       [(rec) (append (map (lambda (def) (cadr (cadr def))) (cdr d)) acc)]
+       [else acc]))
+   '()
+   datums))
+
+;; The vanilla extids of unit main.
+(define (main-vanilla-refs datums)
+  (filter (lambda (d)
+            (and (eq? (car d) 'extid)
+                 (equal? (cadr (cadr d)) "main")
+                 (eq? (list-ref d (- (length d) 1)) 'vanilla)))
+          datums))
+
+;; Every vanilla extid of unit main whose module the same fixture
+;; wrote names a top-level binder of that module, not a spec copy
+;; (spec 14 item 25, as tools/extid-sweep.ss, on the fixtures).
+(for-each
+ (lambda (r)
+   (let* ([name (result-name r)]
+          [files (map (lambda (rel) (cons rel (read-all (out-path name rel))))
+                      (result-rels r))]
+          [file-of (lambda (mod)
+                     (assoc (string-append "main/" mod ".vcore") files))])
+     (for-each
+      (lambda (file)
+        (for-each
+         (lambda (ref)
+           (let* ([e (cadr ref)]
+                  [def (file-of (caddr e))])
+             (when def
+               (check! (format "~a: ~a: ~a.~a is a binder of its module"
+                               name (car file) (caddr e) (cadddr e))
+                       (and (member e (top-names (cdr def))) #t)))))
+         (main-vanilla-refs (cdr file))))
+      files)))
+ ok-results)
 
 ;;; FFI
 

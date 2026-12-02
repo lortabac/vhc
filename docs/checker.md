@@ -191,6 +191,12 @@ the targets and variables.
   (`BOOT_DIR`) and GHC. `RUN_CHECK_OBJ` (default `$(BOOT_DIR)/obj`; a
   worktree passes its own scratch dir), `RUN_CHECK_TIMEOUT` (1800).
   See `docs/backend.md` ("run-check").
+- `make extid-sweep`: reads every `.vcore` under `$(BOOT_DIR)/core`
+  and checks that each `vanilla` and `classop` extid names a top
+  binder of its defining module (not `nospec`, not a `spec` copy).
+  Prints the bad references and a count; exits 1 if any. Not in `ci`.
+  Run it after a re-export. Needs the export. The code is `tools/extid-sweep.ss`; see `docs/backend.md`
+  ("After a plugin change").
 - `make gen-primops`: writes `vhc/backend/primop-table.sls`. Not in
   `ci`; reads `PRIMOPS_TXT` (default `$(BOOT_DIR)/gen/primops.txt`). See
   spec §7.3 ("Primop table").

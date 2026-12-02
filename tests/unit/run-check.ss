@@ -60,6 +60,26 @@
 (check! "the key has a runtime object"
         (contains? (stamp-key cdir) "build/obj/vhc/runtime"))
 
+;; The export's stamp is in the key: another export, another key.
+(define stamp-a (string-append work "/stamp-a"))
+(define stamp-b (string-append work "/stamp-b"))
+(call-with-output-file stamp-a (lambda (p) (display "k\nrun 1 2\n" p)))
+(call-with-output-file stamp-b (lambda (p) (display "k\nrun 3 4\n" p)))
+(check! "the key has the export stamp"
+        (contains? (export-stamp-key cdir stamp-a) "export k\nrun 1 2\n\n"))
+(check! "another export, another key"
+        (not (string=? (export-stamp-key cdir stamp-a) (export-stamp-key cdir stamp-b))))
+(check! "the same export, the same key"
+        (string=? (export-stamp-key cdir stamp-a) (export-stamp-key cdir stamp-a)))
+(check! "no stamp: none in the key"
+        (contains? (export-stamp-key cdir (string-append work "/nope")) "export none\n"))
+(system (string-append "mkdir -p " work "/stamps"))
+(call-with-output-file (string-append work "/stamps/ghc-internal")
+  (lambda (p) (display "k\nrun 5 6\n" p)))
+(check! "the key reads BOOT_DIR/stamps/ghc-internal"
+        (contains? (stamp-key cdir) "export k\nrun 5 6\n\n"))
+(delete-file (string-append work "/stamps/ghc-internal"))
+
 ;; A .vcore that changes size changes the key.
 (call-with-output-file (string-append cdir "/GHC.Internal.Magic.vcore")
   (lambda (p) (display "changed" p)) 'replace)

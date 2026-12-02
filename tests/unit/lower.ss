@@ -3305,14 +3305,15 @@
                '()
                (golden-vcores)))
 ;; Facts.vcore, real GHC output: its two top recs, each def by its
-;; kind. $fTwoT's lazy field holds $cm2, a static pap of its own group.
+;; kind. $cshowList is a call to base's $dmshowList: a thunk. $fTwoT's
+;; lazy field holds $cm2, a static pap of its own group.
 (let ([res (lower-each (read-ok "tests/core/golden/main/Facts.vcore"))]
       [shape (lambda (d) (list (car (caddr d)) (list-ref (cadr d) 3)))])
   (for-each (lambda (occ want)
               (check-equal! (string-append "Facts: " occ) want
                             (shape (lookup-occ occ res))))
             '("$fShowT" "$cshowList" "$fTwoT" "$cm2")
-            '((con #t) (fun #t) (con #t) (pap #t))))
+            '((con #t) (thunk #f) (con #t) (pap #t))))
 
 ;;; Literals (Note [String table] in lower-env)
 
@@ -3740,7 +3741,7 @@
            (lints-clean! path v m))
          (note-heads! heads flags (ir:module-binds m)))))
    (append (vcores-in "tests/lower") (vcores-in "tests/core/golden/main")))
-  (check-equal! "goldens: 31 lower as a whole" 31 whole)
+  (check-equal! "goldens: 35 lower as a whole" 35 whole)
   (let* ([schema (call-with-input-file ir-schema-path read)]
          [tagged? (lambda (tag) (lambda (x) (and (pair? x) (eq? (car x) tag))))]
          [functors (fold-right
