@@ -835,7 +835,7 @@ blocks or switches.
 | `id` | fixnum from 1, never reused. Main is 1 | `new-thread!` | `id` |
 | `label` | `#f` or a bytevector | `labelThread#` | `label` |
 | `status` | `threadStatus#`'s first result, GHC's code | nobody (M4) | `what_next`, `why_blocked` |
-| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | T03's mask primops, T02's `catch#` | `flags` (BLOCKEX, INTERRUPTIBLE) |
+| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, T02's `catch#` | `flags` (BLOCKEX, INTERRUPTIBLE) |
 | `handlers` | `catch#` frames, innermost first; `'()` for none | T02's `catch#` | the stack frames |
 | `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
@@ -935,8 +935,8 @@ arity and result count of the 8 primops against the table: its
 
 ## (vhc runtime control)
 
-`vhc/runtime/control.sls` holds `catch#`, `raise#` and `raiseIO#`
-(spec §8.2, §8.6). It imports exception, thunk, thread and apply. The
+`vhc/runtime/control.sls` holds `catch#`, `raise#`, `raiseIO#` and
+the mask primops (spec §8.2, §8.6). It imports exception, thunk, thread and apply. The
 source is the same in both variants. The checker checks it
 (`--no-types`).
 
@@ -945,6 +945,10 @@ source is the same in both variants. The checker checks it
 | `catch#` | `(prim:catch^ io handler)` | `io`'s result, or the handler's. One value |
 | `raise#` | `(prim:raise^ e)` | never |
 | `raiseIO#` | `(prim:raiseIO^ e)` | never. The same as `raise#` (GHC's `stg_raiseIOzh` jumps to `stg_raisezh`) |
+| `maskAsyncExceptions#` | `(prim:maskAsyncExceptions^ io)` | `io`'s result, run with mask 2. One value |
+| `maskUninterruptible#` | `(prim:maskUninterruptible^ io)` | `io`'s result, run with mask 1. One value |
+| `unmaskAsyncExceptions#` | `(prim:unmaskAsyncExceptions^ io)` | `io`'s result, run with mask 0. One value |
+| `getMaskingState#` | `(prim:getMaskingState^)` | the thread's mask: 0, 1 or 2. One value |
 
 It also exports `(reset-haskell-state!)`: no frame, the head `#f`,
 unmasked. See the tool rule below.
@@ -1000,7 +1004,7 @@ the handler call is not in tail position (GHC pushes an unmask frame
 too). If the saved mask was not 0, the handler call is a tail call. A
 raise out of a handler lands at an outer frame, which sets its own
 mask. Observable in M3 only through `getMaskingState#` inside a
-handler (T03).
+handler.
 
 ### One value
 
@@ -1008,8 +1012,48 @@ handler (T03).
 one machine word (primops.txt, "RuntimeRep polymorphism in
 continuation-style primops"). Several values returned to the landing
 is an error or undefined. Code must not
-route an unboxed tuple through `catch#`. The mask primops (T03) and
+route an unboxed tuple through `catch#`. The mask primops and
 `keepAlive#` (T05) follow the same rule.
+
+### The mask primops
+
+`maskAsyncExceptions#` sets the thread's mask to 2,
+`maskUninterruptible#` to 1, `unmaskAsyncExceptions#` to 0, whatever
+it was before (as GHC: a raw `maskAsyncExceptions#` from 1 gives 2;
+`base`'s `mask` reads the state first and never does that). The
+values are `getMaskingState#`'s: 0 unmasked, 1 uninterruptible, 2
+interruptible.
+
+Each one (the helper `with-mask`):
+
+1. sets the new mask;
+2. forces `io`, so a thunk `io` is evaluated under the new mask, as
+   GHC applies it;
+3. runs `(apply1 io 0)`;
+4. on normal return, puts the old mask back (`restore-mask!`) and
+   returns the one value. This is GHC's return frame (`stg_*_ret`).
+
+If the old mask already equals the new one, step 3 is a tail call and
+there is no step 4. So a loop through a mask primop in tail position
+runs in constant stack.
+
+An exception passing through needs nothing here: the `catch#` frame
+saved the mask at the push, and its landing restores it. This gives
+GHC's state (GHC replays the mask frames it crosses) because of one
+invariant: **every IO action returns normally with the mask it was
+entered with**. The mask primops restore it, the `catch#` landing ends
+at the saved state, and `reset-haskell-state!` is for tools only. It
+is also why the old = new tail call is safe: `io` returns at new,
+which is old. Every new writer of the mask (STM's `catchSTM#`, M4's
+resumption) must save and restore it the same way.
+
+M4 delivers pending async exceptions at two points: when
+`unmaskAsyncExceptions#` is called while masked, and in
+`restore-mask!` when it restores 0 (after a mask primop called from
+unmasked code, and after a handler whose saved mask was 0). The
+landing itself delivers nothing: the handler runs masked. Mask writes
+and the check need D109's interrupt guard: write 0 first, then look at
+the queue. `fork#` copies the parent's mask.
 
 ### The tool rule
 
@@ -1040,6 +1084,15 @@ The rule: code that catches at the Scheme level must call
   has one) does not update the thunks and kills no thread: it is a
   Scheme `raise`.
 - `catch#` returns one value by construction (GHC: by restriction).
+- The mask frames. GHC pushes a return frame even when the mask does
+  not change, so a raw mask-in-mask loop grows GHC's stack; ours is a
+  tail call. GHC pops the frame on top when it would set the state
+  being set now (mask from unmasked over a `mask_ret`, unmask over an
+  `unmask_ret`), so `mask`/`restore` alternation stays flat. That is
+  not ported: a Chez procedure can't see or pop its caller's frame
+  through documented Chez. So deep mask/unmask alternation in tail
+  position grows the Chez stack (heap memory, not a crash). Nothing
+  else is observable.
 - Panics are a Scheme condition, not a process abort.
 
 M4: the landing writes the handler stack and the thunks outside any
@@ -1060,8 +1113,17 @@ payload, no `<<loop>>`), `divZero` and `<<loop>>` caught, `catch#`
 inside a thunk, a raise through `let-values`, a Chez error and a panic
 passing through, `reset-haskell-state!` dropping a stale frame, the
 mask rule (the handler forced masked too), and 10000 nested and 10000
-sequential catches. `tests/run/core/exceptions/` runs compiled Core. The contract
-test checks the three primops' arity and result shape.
+sequential catches. The mask primops: `getMaskingState#`, every old
+state with every primop (`io` sees the new mask, one value, the old
+mask after, a thunk `io` forced under the new mask), nesting as GHC
+(and `base`'s `mask` written in Scheme), the mask after a caught
+exception in eight nesting orders, a raise with no frame through a
+mask, constant depth for 10 and 100000 calls in tail position when
+old = new (`inspect/object`'s `depth`), 10000 mask/unmask
+alternations (the depth is printed, not checked), and a raise at the
+bottom of a deep tail loop. `tests/run/core/exceptions/` runs
+compiled Core. The contract test checks the seven primops' arity and
+result shape.
 
 ## (vhc runtime primops-addr)
 

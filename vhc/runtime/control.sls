@@ -1,5 +1,5 @@
-;;; catch#, raise#, raiseIO#: the handler stack (spec §8.2, §8.6,
-;;; docs/runtime.md).
+;;; catch#, raise#, raiseIO#, the mask primops: the handler stack and
+;;; the mask state (spec §8.2, §8.6, docs/runtime.md).
 ;;;
 ;;; One mechanism for every Haskell exception: the current thread's
 ;;; handler stack (thread-handlers, a list of handler-frame records,
@@ -19,6 +19,9 @@
 ;;; word (primops.txt, "RuntimeRep polymorphism in continuation-style
 ;;; primops"). Several values back to the landing is an error or
 ;;; undefined.
+;;;
+;;; The mask primops return one value too, for the same reason (GHC
+;;; #21868). See Note [Mask frames].
 ;;;
 ;;; A Chez error or a &haskell-panic is a plain Scheme raise: it never
 ;;; looks at the frames, so catch# lets it through. So is a Haskell
@@ -48,7 +51,9 @@
 ;;;   names)).
 ;;; The source is the same in both variants.
 (library (vhc runtime control)
-  (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!)
+  (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
+          prim:maskAsyncExceptions^ prim:maskUninterruptible^
+          prim:unmaskAsyncExceptions^ prim:getMaskingState^)
   (import (chezscheme)
           (vhc runtime exception)
           (vhc runtime thunk)
@@ -99,7 +104,7 @@
         (let ([h (whnf (handler-frame-handler frame))])
           (if (= saved 0)
               (let ([v (apply2 h payload 0)])
-                (thread-mask-set! t 0)
+                (restore-mask! t 0)
                 v)
               (apply2 h payload 0))))))
 
@@ -147,6 +152,83 @@
                 (thunk-code-set! x code)
                 (thunk-s1-set! x 0)
                 (loop link))))))))
+
+  ;;; The mask primops
+
+  #| Note [Mask frames]
+
+  The mask state is thread-mask: 0 unmasked, 1 masked
+  uninterruptible, 2 masked interruptible (getMaskingState#'s
+  numbers). maskAsyncExceptions# sets 2, maskUninterruptible# 1,
+  unmaskAsyncExceptions# 0, whatever the old state was (as GHC).
+
+  - Set the new state first, then force io and run it: GHC applies io
+    under the new state, so a thunk io is evaluated there too.
+  - Normal return: GHC pushes a return frame (stg_*_ret) that puts the
+    old state back. Ours is the let in with-mask.
+  - An exception passing through: nothing to do here. The catch#
+    frame saved the mask when it was pushed, and its landing restores
+    it. GHC 9.14 instead replays the mask frames it crosses
+    (raiseExceptionHelper; older GHCs saved the mask in the catch
+    frame, as we do). Both give the same state because of one
+    invariant: every IO action returns normally with the mask it was
+    entered with. So the mask at the raise, unwound through the
+    crossed frames, is the mask at the catch# push. Every writer of
+    the mask must keep this: the mask primops restore it, handle ends
+    at the saved state, reset-haskell-state! is for tools only. A new
+    writer (STM's catch, M4's resumption) must save and restore the
+    mask like catch#.
+  - Old = new: io is called in tail position, with no frame. By the
+    invariant io returns at new, which is old, so there is nothing to
+    restore. A loop through a mask primop in tail position then runs
+    in constant stack. GHC pushes a frame here, so a raw mask-in-mask
+    loop grows GHC's stack.
+  - GHC does something else to avoid growing the stack: when the
+    frame on top is the return frame that would set the state being
+    set now (mask from unmasked with a mask_ret on top, unmask with an
+    unmask_ret on top), it pops it and pushes nothing. Not ported: a
+    Chez procedure can't see or pop its caller's frame through
+    documented Chez. So deep mask/unmask alternation in tail position
+    grows the Chez stack (heap memory, not a crash). No difference is
+    observable otherwise.
+  - Several values: the tail case happens to pass them, the restore
+    case does not. Both are outside the contract, as GHC.
+  - with-mask has no `!`: on a normal return it puts the old mask
+    back, so the call leaves no change. An exception leaves the new
+    mask, and the catch# landing restores it.
+  - M4 delivers pending async exceptions at two points: when
+    unmaskAsyncExceptions# is called while masked, and in
+    restore-mask! when it restores 0.
+  |#
+
+  ;; Writes the mask on a return to an older state. M4: when the new
+  ;; state is 0, deliver pending async exceptions here.
+  (define (restore-mask! t m)
+    (thread-mask-set! t m))
+
+  ;; See Note [Mask frames].
+  (define (with-mask new io)
+    (let* ([t (current-thread)]
+           [old (thread-mask t)])
+      (thread-mask-set! t new)
+      (let ([f (whnf io)])
+        (if (= old new)
+            (apply1 f 0)
+            (let ([v (apply1 f 0)])
+              (restore-mask! t old)
+              v)))))
+
+  ;; maskAsyncExceptions# io s. State# is erased.
+  (define (prim:maskAsyncExceptions^ io) (with-mask 2 io))
+
+  ;; maskUninterruptible# io s.
+  (define (prim:maskUninterruptible^ io) (with-mask 1 io))
+
+  ;; unmaskAsyncExceptions# io s.
+  (define (prim:unmaskAsyncExceptions^ io) (with-mask 0 io))
+
+  ;; getMaskingState# s: 0, 1 or 2, one value.
+  (define (prim:getMaskingState^) (thread-mask (current-thread)))
 
   ;;; The tool rule
 

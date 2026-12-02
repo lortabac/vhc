@@ -241,6 +241,14 @@
             (forall "b" 3 (prim-t "TYPE" r)
               (arr (tv "a" 2) (res r b))))))))
 
+  ;; The mask primops' type: forall {r} (a :: TYPE r). (io-t r a) ->
+  ;; (io-t r a)
+  (define mask-t
+    (let ([a (tv "a" 1)])
+      (forall-inf "r" 0 (types-t "RuntimeRep")
+        (forall "a" 1 (prim-t "TYPE" (tv "r" 0))
+          (arr (io-t (tv "r" 0) a) (io-t (tv "r" 0) a))))))
+
   ;; The extids of GHC's names a program may use: the primops, the
   ;; unboxed tuple workers, and the workers of the ghc-internal decls.
   (define ghc-extid-table
@@ -267,6 +275,11 @@
                              (arrs (io-t r a)
                                    (arr (tv "b" 3) (io-t r a))
                                    (io-t r a))))))))
+           (primop "maskAsyncExceptions#" mask-t)
+           (primop "maskUninterruptible#" mask-t)
+           (primop "unmaskAsyncExceptions#" mask-t)
+           (primop "getMaskingState#"
+                   (arr state-t (utup2-t zero-rr int-rr state-t int-u)))
            (primop "raise#" (raise-t (lambda (r b) b)))
            (primop "raiseIO#" (raise-t (lambda (r b) (io-t r b))))
            `(extid ,(prim-name "seq")

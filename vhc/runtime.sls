@@ -148,7 +148,9 @@
     thread-saved-head-set! thread-status thread-status-set! thrown-frame thrown-message
     thrown-payload thrown?
     ;; (vhc runtime control)
-    prim:catch^ prim:raiseIO^ prim:raise^ reset-haskell-state!)
+    prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
+    prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
+    reset-haskell-state!)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)

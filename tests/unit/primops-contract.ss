@@ -72,7 +72,11 @@
         (cons "labelThread#" (list (current-thread) (make-bytevector 0)))
         (cons "threadLabel#" (list (current-thread)))
         ;; io returns 1, the handler is never run.
-        (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))))
+        (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))
+        ;; io returns 1; the mask is restored after.
+        (cons "maskAsyncExceptions#" (list (lambda (s) 1)))
+        (cons "maskUninterruptible#" (list (lambda (s) 1)))
+        (cons "unmaskAsyncExceptions#" (list (lambda (s) 1)))))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -249,7 +253,9 @@
   '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
     "isCurrentThreadBound#" "yield#" "noDuplicate#"))
 
-(define control-occs '("catch#" "raise#" "raiseIO#"))
+(define control-occs
+  '("catch#" "raise#" "raiseIO#" "maskAsyncExceptions#" "maskUninterruptible#"
+    "unmaskAsyncExceptions#" "getMaskingState#"))
 
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
@@ -259,7 +265,7 @@
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
           misc-occs thread-occs control-occs))
 
-(check-equal! "373 expected primops" 373 (length expected))
+(check-equal! "377 expected primops" 377 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

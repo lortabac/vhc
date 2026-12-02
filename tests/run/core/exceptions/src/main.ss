@@ -2,7 +2,8 @@
 ;;; gen-vcore-fixtures builds it with tools/vcore-build.ss. Edit this,
 ;;; not the .vcore. Module Main of the exceptions program: catch#,
 ;;; raise#, raiseIO#, a re-raise of a shared thunk, divZero and
-;;; <<loop>> caught, a raise in a handler, and a raise after a catch.
+;;; <<loop>> caught, a raise in a handler, a raise after a catch, and
+;;; the mask primops with getMaskingState#.
 ;;;
 ;;; Serials go up in text order in each top: fresh! gives them, and
 ;;; the builders call it in that order (let*).
@@ -60,14 +61,50 @@
          (tyarg lifted-rr) (tyarg lifted-lev) (tyarg r-t) (tyarg n-t)
          io-e h-e s)))
 
-;; case catch# io h realWorld# of (# _, r #) -> r
-(define (catch-r io h)
-  (let* ([scrut (catch-app io h (gvar (prim-name "realWorld#")))]
-         [t (fresh!)] [s (fresh!)] [r (fresh!)])
+;; case scrut of (# _, r #) -> r
+(define (run-r scrut)
+  (let* ([t (fresh!)] [s (fresh!)] [r (fresh!)])
     (case-of scrut (id "t" t io-res '(tuple zero lifted)) r-t
       (list (alt-con (types-name "(#,#)")
                      (list (id "s" s state-t 'zero) (id "r" r r-t 'lifted))
               (loc "r" r))))))
+
+(define (rw) (gvar (prim-name "realWorld#")))
+
+;; case catch# io h realWorld# of (# _, r #) -> r
+(define (catch-r io h) (run-r (catch-app io h (rw))))
+
+;; case scrut of (# s1, _ #) -> k s1
+(define (then-io scrut k)
+  (let* ([t (fresh!)] [s1 (fresh!)] [x (fresh!)])
+    (case-of scrut (id "t" t io-res '(tuple zero lifted)) io-res
+      (list (alt-con (types-name "(#,#)")
+                     (list (id "s1" s1 state-t 'zero) (id "x" x r-t 'lifted))
+              (k (loc "s1" s1)))))))
+
+;; occ @LiftedRep @R io s, occ a mask primop. io builds its lam.
+(define (mask-app occ io s)
+  (let* ([io-e (io)])
+    (app (gvar (prim-name occ)) (tyarg lifted-rr) (tyarg r-t) io-e s)))
+
+;; case getMaskingState# s of (# s2, i #) -> (# s2, Ok (N i) #)
+(define (get-mask s)
+  (let* ([t (fresh!)] [s2 (fresh!)] [i (fresh!)])
+    (case-of (app (gvar (prim-name "getMaskingState#")) s)
+             (id "t" t (utup2-t zero-rr int-rr state-t int-u) '(tuple zero int)) io-res
+      (list (alt-con (types-name "(#,#)")
+                     (list (id "s2" s2 state-t 'zero) (id "i" i int-u 'int))
+              (ret (loc "s2" s2) (ok (app (gvar (lib "N")) (loc "i" i)))))))))
+
+(define (io-get) (io-lam get-mask))
+
+;; \s -> unmaskAsyncExceptions# (\s -> getMaskingState# s) s
+(define (io-unmask-get)
+  (io-lam (lambda (s) (mask-app "unmaskAsyncExceptions#" io-get s))))
+
+;; \s -> maskAsyncExceptions# (\s -> raise# (N 5#) ..) s
+(define (io-mask-raise)
+  (io-lam (lambda (s) (mask-app "maskAsyncExceptions#" (lambda () (io-raise 5)) s))))
 
 ;; case scrut of x { DEFAULT -> (# s, wrap x #) }, x :: ty
 (define (force-ret scrut ty wrap s)
@@ -97,7 +134,9 @@
   (header "main" "Main" (flags 1 () ()) ((dep "main" "Lib")) () #t)
   ,@(sorted-extids
      (append
-      (ghc-extids '("catch#" "raise#" "raiseIO#" "realWorld#" "seq" "+#" "(#,#)"))
+      (ghc-extids '("catch#" "raise#" "raiseIO#" "realWorld#" "seq" "+#" "(#,#)"
+                    "maskAsyncExceptions#" "maskUninterruptible#"
+                    "unmaskAsyncExceptions#" "getMaskingState#"))
       (list (worker-extid (lib "N") (arr int-u n-t))
             (worker-extid (lib "Ok") (arr n-t r-t))
             (worker-extid (lib "Caught") (arr n-t r-t))
@@ -175,4 +214,26 @@
      (lambda ()
        (let* ([c (catch-r io-plain h-caught)])
          (app (gvar (prim-name "seq")) (tyarg lifted-rr) (tyarg r-t) (tyarg n-t)
-              c (div-n (nn 1) (nn 0)))))))
+              c (div-n (nn 1) (nn 0))))))
+  ;; maskIn = mask (\s -> getMaskingState# s): 2
+  ,(top "maskIn" r-t
+     (lambda () (run-r (mask-app "maskAsyncExceptions#" io-get (rw)))))
+  ;; maskOut: getMaskingState# after mask returns: 0
+  ,(top "maskOut" r-t
+     (lambda ()
+       (run-r (then-io (mask-app "maskAsyncExceptions#" io-plain (rw)) get-mask))))
+  ;; unmaskIn = mask (\s -> unmask (\s -> getMaskingState# s) s): 0
+  ,(top "unmaskIn" r-t
+     (lambda ()
+       (run-r (mask-app "maskAsyncExceptions#" io-unmask-get (rw)))))
+  ;; uninterIn = maskUninterruptible (\s -> getMaskingState# s): 1
+  ,(top "uninterIn" r-t
+     (lambda () (run-r (mask-app "maskUninterruptible#" io-get (rw)))))
+  ;; handlerMask = catch (\s -> mask (raise (N 5#)) s) (\e s -> getMaskingState# s): 2
+  ,(top "handlerMask" r-t
+     (lambda ()
+       (catch-r io-mask-raise (lambda () (h-lam (lambda (e s) (get-mask s)))))))
+  ;; maskAfterCatch: getMaskingState# after that catch returns: 0
+  ,(top "maskAfterCatch" r-t
+     (lambda ()
+       (run-r (then-io (catch-app io-mask-raise h-caught (rw)) get-mask)))))

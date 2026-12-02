@@ -1,6 +1,7 @@
 ;;; Tests for (vhc runtime control): catch#, raise#, raiseIO#, the
-;;; handler stack and the re-raise update. An rt- test: make test runs
-;;; it against both variants (apply is fine in both).
+;;; handler stack, the re-raise update and the mask primops. An rt-
+;;; test: make test runs it against both variants (apply is fine in
+;;; both).
 ;;;
 ;;; Every test ends with no frame and the head as it found it
 ;;; (check-clean!). A test that breaks that on purpose resets.
@@ -19,7 +20,9 @@
 (define exports (environment-symbols (environment '(vhc runtime control))))
 
 (check-equal! "exports"
-              (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!))
+              (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
+                              prim:maskAsyncExceptions^ prim:maskUninterruptible^
+                              prim:unmaskAsyncExceptions^ prim:getMaskingState^))
               (sort-symbols exports))
 
 (check-equal! "no export is a (chezscheme) name" '()
@@ -363,3 +366,241 @@
                           (+ count (catch (lambda (s) (prim:raise^ 1))
                                           (lambda (e s) e)))))))
 (check-clean! "in a row")
+
+;;; The mask primops
+
+(define (mask io) (prim:maskAsyncExceptions^ io))
+(define (umask io) (prim:maskUninterruptible^ io))
+(define (unmask io) (prim:unmaskAsyncExceptions^ io))
+(define (get) (prim:getMaskingState^))
+
+;; getMaskingState#: the field, one value.
+(begin
+  (check-equal! "get: 0 at start" 0 (get))
+  (thread-mask-set! me 1)
+  (check-equal! "get: 1" 1 (get))
+  (thread-mask-set! me 2)
+  (check-equal! "get: 2" 2 (get))
+  (check-equal! "get: one value" '(2) (call-with-values get list))
+  (thread-mask-set! me 0)
+  (check-clean! "get"))
+
+;; Every old state and every primop: io sees new, the result is io's
+;; (one value), the mask is old after.
+(for-each
+ (lambda (old)
+   (for-each
+    (lambda (prim+new)
+      (let* ([prim (car prim+new)]
+             [new (cdr prim+new)]
+             [label (format "table old ~a new ~a" old new)]
+             [seen #f]
+             [obj (list 'r)])
+        (thread-mask-set! me old)
+        (let ([r (call-with-values
+                  (lambda () (prim (lambda (s) (set! seen (get)) obj)))
+                  list)])
+          (check-equal! (string-append label ": io sees new") new seen)
+          (check! (string-append label ": one value, io's")
+                  (and (= 1 (length r)) (eq? obj (car r))))
+          (check-equal! (string-append label ": old after") old (get)))
+        ;; io a thunk: forced after the set.
+        (let* ([forced-in #f]
+               [io (make-thunk1 (lambda (self fv1)
+                                  (set! forced-in (get))
+                                  (lambda (s) 'ok))
+                                0)])
+          (check-equal! (string-append label ": thunk io") 'ok (prim io))
+          (check-equal! (string-append label ": thunk forced under new") new forced-in)
+          (check-equal! (string-append label ": thunk: old after") old (get)))
+        (thread-mask-set! me 0)
+        (check-clean! label)))
+    (list (cons mask 2) (cons umask 1) (cons unmask 0))))
+ '(0 1 2))
+
+;;; Nesting, as GHC
+
+(let ([inner #f] [mid #f])
+  (mask (lambda (s)
+          (unmask (lambda (s) (set! inner (get)) 0))
+          (set! mid (get))
+          0))
+  (check-equal! "nest mask/unmask: inner 0" 0 inner)
+  (check-equal! "nest mask/unmask: back to 2" 2 mid)
+  (check-clean! "nest mask/unmask"))
+
+;; The raw primop sets 2 even from 1, as GHC.
+(let ([inner #f] [mid #f])
+  (umask (lambda (s)
+           (mask (lambda (s) (set! inner (get)) 0))
+           (set! mid (get))
+           0))
+  (check-equal! "nest umask/mask: inner 2" 2 inner)
+  (check-equal! "nest umask/mask: back to 1" 1 mid)
+  (check-clean! "nest umask/mask"))
+
+;; base's mask: read the state, call the primop only when unmasked;
+;; restore is the primop for the old state.
+(define (base-mask f)
+  (case (get)
+    [(0) (mask (lambda (s) (f unmask)))]
+    [(1) (f umask)]
+    [else (f mask)]))
+
+(let ([in-restore #f] [in-f #f])
+  (umask (lambda (s)
+           (base-mask (lambda (restore)
+                        (set! in-f (get))
+                        (restore (lambda (s) (set! in-restore (get)) 0))))
+           0))
+  (check-equal! "base mask in umask: body 1" 1 in-f)
+  (check-equal! "base mask in umask: restore gives 1, not 0" 1 in-restore)
+  (check-clean! "base mask in umask"))
+
+(let ([in-restore #f] [in-f #f])
+  (base-mask (lambda (restore)
+               (set! in-f (get))
+               (restore (lambda (s) (set! in-restore (get)) 0))))
+  (check-equal! "base mask: body 2" 2 in-f)
+  (check-equal! "base mask: restore gives 0" 0 in-restore)
+  (check-clean! "base mask"))
+
+;;; Restore after a caught exception
+
+;; Each case: what the handler sees, the mask after catch#, the mask
+;; after the outer primop (if any).
+
+;; catch [mask [raise]]
+(let ([in-h #f])
+  (catch (lambda (s) (mask (lambda (s) (prim:raise^ 'q))))
+         (lambda (e s) (set! in-h (get)) 'h))
+  (check-equal! "exn 1: handler 2" 2 in-h)
+  (check-equal! "exn 1: 0 after" 0 (get))
+  (check-clean! "exn 1"))
+
+;; mask [catch [unmask [raise]]]
+(let ([in-h #f] [after-catch #f])
+  (mask (lambda (s)
+          (catch (lambda (s) (unmask (lambda (s) (prim:raise^ 'q))))
+                 (lambda (e s) (set! in-h (get)) 'h))
+          (set! after-catch (get))
+          0))
+  (check-equal! "exn 2: handler 2" 2 in-h)
+  (check-equal! "exn 2: 2 after catch" 2 after-catch)
+  (check-equal! "exn 2: 0 after mask" 0 (get))
+  (check-clean! "exn 2"))
+
+;; catch [mask [unmask [raise]]]
+(let ([in-h #f])
+  (catch (lambda (s) (mask (lambda (s) (unmask (lambda (s) (prim:raise^ 'q))))))
+         (lambda (e s) (set! in-h (get)) 'h))
+  (check-equal! "exn 3: handler 2" 2 in-h)
+  (check-equal! "exn 3: 0 after" 0 (get))
+  (check-clean! "exn 3"))
+
+;; umask [catch [unmask [raise]]]
+(let ([in-h #f] [after-catch #f])
+  (umask (lambda (s)
+           (catch (lambda (s) (unmask (lambda (s) (prim:raise^ 'q))))
+                  (lambda (e s) (set! in-h (get)) 'h))
+           (set! after-catch (get))
+           0))
+  (check-equal! "exn 4: handler 1" 1 in-h)
+  (check-equal! "exn 4: 1 after catch" 1 after-catch)
+  (check-equal! "exn 4: 0 after umask" 0 (get))
+  (check-clean! "exn 4"))
+
+;; catch [umask [raise]]
+(let ([in-h #f])
+  (catch (lambda (s) (umask (lambda (s) (prim:raise^ 'q))))
+         (lambda (e s) (set! in-h (get)) 'h))
+  (check-equal! "exn 5: handler 2" 2 in-h)
+  (check-equal! "exn 5: 0 after" 0 (get))
+  (check-clean! "exn 5"))
+
+;; mask [catch [unmask [mask [raise]]]]
+(let ([in-h #f] [after-catch #f])
+  (mask (lambda (s)
+          (catch (lambda (s) (unmask (lambda (s) (mask (lambda (s) (prim:raise^ 'q))))))
+                 (lambda (e s) (set! in-h (get)) 'h))
+          (set! after-catch (get))
+          0))
+  (check-equal! "exn 6: handler 2" 2 in-h)
+  (check-equal! "exn 6: 2 after catch" 2 after-catch)
+  (check-equal! "exn 6: 0 after mask" 0 (get))
+  (check-clean! "exn 6"))
+
+;; mask [catch [mask (old = new) [raise]]]
+(let ([in-h #f] [after-catch #f])
+  (mask (lambda (s)
+          (catch (lambda (s) (mask (lambda (s) (prim:raise^ 'q))))
+                 (lambda (e s) (set! in-h (get)) 'h))
+          (set! after-catch (get))
+          0))
+  (check-equal! "exn 7: handler 2" 2 in-h)
+  (check-equal! "exn 7: 2 after catch" 2 after-catch)
+  (check-equal! "exn 7: 0 after mask" 0 (get))
+  (check-clean! "exn 7"))
+
+;; catch [catch [raise], the handler raises]
+(let ([in-h #f])
+  (catch (lambda (s)
+           (catch (lambda (s) (prim:raise^ 'q))
+                  (lambda (e s) (prim:raise^ 'r))))
+         (lambda (e s) (set! in-h (get)) 'h))
+  (check-equal! "exn 8: outer handler 2" 2 in-h)
+  (check-equal! "exn 8: 0 after" 0 (get))
+  (check-clean! "exn 8"))
+
+;; A raise with no frame through a mask: the mask stays at new, and
+;; reset-haskell-state! sets 0 (the tool rule).
+(let ([c (raised (lambda () (mask (lambda (s) (prim:raise^ 'q)))))])
+  (check! "no frame: a Scheme raise" (haskell-exception? c))
+  (check-equal! "no frame: left at 2" 2 (get))
+  (reset-haskell-state!)
+  (check-equal! "no frame: reset gives 0" 0 (get))
+  (reset!))
+
+;;; Stack depth
+
+;; The depth of the current continuation.
+(define (stack-depth)
+  (call/1cc (lambda (k) ((inspect/object k) 'depth))))
+
+;; n calls to prim in tail position, then the depth at the bottom.
+(define (tail-loop prim n)
+  (let loop ([n n])
+    (if (= n 0)
+        (stack-depth)
+        (prim (lambda (s) (loop (- n 1)))))))
+
+;; Old = new is a tail call: the depth does not grow with n.
+(for-each
+ (lambda (name+prim)
+   (let ([name (car name+prim)] [prim (cdr name+prim)])
+     (check-equal! (string-append "no growth: " name)
+                   (tail-loop prim 10)
+                   (tail-loop prim 100000))
+     (check-clean! (string-append "no growth: " name))))
+ (list (cons "mask" mask) (cons "umask" umask) (cons "unmask" unmask)))
+
+;; Alternating mask and unmask: each call restores, so the stack
+;; grows (GHC pops frames here, we don't). It must still work deep.
+(let ([d (let loop ([n 10000])
+           (if (= n 0)
+               (stack-depth)
+               (mask (lambda (s) (unmask (lambda (s) (loop (- n 1))))))))])
+  (printf "mask/unmask alternation: depth ~a for 10000\n" d)
+  (check-clean! "alternation"))
+
+;; A raise at the bottom of a deep tail loop: caught outside.
+(let ([in-h #f])
+  (check-equal! "deep tail raise: caught" 'q
+                (catch (lambda (s)
+                         (let loop ([n 100000])
+                           (if (= n 0)
+                               (prim:raise^ 'q)
+                               (mask (lambda (s) (loop (- n 1)))))))
+                       (lambda (e s) (set! in-h (get)) e)))
+  (check-equal! "deep tail raise: handler 2" 2 in-h)
+  (check-clean! "deep tail raise"))
