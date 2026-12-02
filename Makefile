@@ -224,7 +224,7 @@ test: build plugin
 	VHC_OBJ_DIR=build/portable/obj $(TIMEOUT) $(BUILD_TIMEOUT) \
 	  $(SCHEME) --libdirs '$(LIBDIRS_PORTABLE)' --libexts .sls \
 	  --compile-imported-libraries --optimize-level 2 --program tools/build.ss \
-	  $(filter vhc/runtime%,$(SLS)) tests/harness.sls tests/unit-util.sls && \
+	  $(filter vhc/runtime%,$(SLS)) tests/harness.sls tests/unit-util.sls tests/rt-util.sls && \
 	$(TEST_ENV) VHC_LIBDIRS='$(LIBDIRS_PORTABLE)' VHC_RTS_VARIANT=portable \
 	  $(TIMEOUT) $(TEST_TIMEOUT) $(SCHEME) --libdirs '$(LIBDIRS_PORTABLE)' --libexts .sls \
 	  --program tests/run.ss $(RT_TESTS) || st=1;) \

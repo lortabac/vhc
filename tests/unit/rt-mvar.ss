@@ -4,7 +4,7 @@
 ;;;
 ;;; The raising tests end with no frame, the head as they found it
 ;;; and mask 0 (check-clean!).
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime mvar)
         (vhc runtime control)
         (vhc runtime exception)
@@ -12,10 +12,6 @@
         (vhc runtime thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime mvar))))
 
@@ -30,29 +26,6 @@
                       exports))
 
 ;;; Helpers
-
-(define base-head (update-list-head))
-
-(define me (current-thread))
-
-;; The condition that thunk raises, or #f if it returns.
-(define (raised thunk)
-  (call/cc
-   (lambda (k)
-     (with-exception-handler
-      (lambda (c) (k c))
-      (lambda () (thunk) #f)))))
-
-(define (catch io h) (prim:catch^ io h))
-
-;; No frame left, the head back where it was, unmasked.
-(define (check-clean! label)
-  (check-equal! (string-append label ": no frame") '() (thread-handlers me))
-  (check! (string-append label ": head restored") (eq? base-head (update-list-head)))
-  (check-equal! (string-append label ": unmasked") 0 (thread-mask me)))
-
-;; The values of thunk, as a list.
-(define (vals thunk) (call-with-values thunk list))
 
 ;; A new MVar# holding v.
 (define (full v)

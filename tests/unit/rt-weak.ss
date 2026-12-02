@@ -12,16 +12,12 @@
 ;;; - each finalizer has its own identity;
 ;;; - the only C finalizers recorded are the two locked callables
 ;;;   below, which live for good.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime weak)
         (vhc runtime control)
         (vhc runtime thunk))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime weak))))
 
@@ -37,10 +33,6 @@
                       exports))
 
 ;;; Helpers
-
-(define (gc!)
-  (collect (collect-maximum-generation))
-  (collect (collect-maximum-generation)))
 
 ;; The results of deRefWeak# and finalizeWeak# as a list.
 (define (deref w) (call-with-values (lambda () (prim:deRefWeak^ w)) list))

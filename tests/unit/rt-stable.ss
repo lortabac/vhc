@@ -6,7 +6,7 @@
 ;;; compared to the test's own pointers, never to absolute values. An
 ;;; object that must die is made inside a helper (a fresh heap
 ;;; object), and there are two full collections (gc!).
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime stable)
         (vhc runtime exception)
         (vhc runtime control)
@@ -16,10 +16,6 @@
         (vhc runtime prims))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime stable))))
 
@@ -35,28 +31,7 @@
 
 ;;; Helpers
 
-(define (gc!)
-  (collect (collect-maximum-generation))
-  (collect (collect-maximum-generation)))
-
-(define (vals thunk) (call-with-values thunk list))
-
 (define free! rts:hs_free_stable_ptr)
-
-;; Does f raise a Chez error that catch# lets through?
-(define (chez-error? f)
-  (guard (c [(haskell-exception? c) #f]
-            [(error? c) #t]
-            [else #f])
-    (f)
-    #f))
-
-;; A Chez error leaves catch#'s frame on the stack: reset it.
-(define (through-catch? f)
-  (let ([r (chez-error? (lambda ()
-                          (prim:catch^ (lambda (s) (f)) (lambda (e s) 'caught))))])
-    (reset-haskell-state!)
-    r))
 
 ;;; Make and deref
 

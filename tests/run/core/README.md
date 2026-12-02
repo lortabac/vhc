@@ -45,4 +45,8 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | BlockedIndefinitelyOnMVar | mvar takeEmptyCaught, putFullCaught; takeEmpty (uncaught) |
 | TVar#, atomically#, catchRetry#, catchSTM#, the undo log | stm tvar, orElseAlt, orElseRollback, catchSTMRollback, escapeRollback; newT in Lib returns a TVar# |
 | BlockedIndefinitelyOnSTM, NestedAtomically | stm retryCaught, nestedCaught; retry, nested (uncaught) |
+| mask with MVar# and STM: a masked take that raises, put back and re-raised, caught outside; a retry under a mask | control maskTake, maskRetry |
+| myThreadId#, threadStatus#, a four-part unboxed tuple result | control thread |
+| mkWeak#, deRefWeak#, finalizeWeak#, keepAlive# (at an unboxed tuple) | control weak, keepAlive; key in Lib is the weak's key |
+| makeStablePtr#, deRefStablePtr# | control stable |
 | unresolved external | fail/unresolved |

@@ -1,14 +1,10 @@
 ;;; Tests for (vhc runtime exception). An rt- test: make test runs it
 ;;; against both variants (it uses nothing from prims).
-(import (chezscheme) (tests harness) (only (tests unit-util) contains?)
+(import (chezscheme) (tests harness) (tests rt-util) (only (tests unit-util) contains?)
         (vhc runtime exception)
         (only (vhc runtime thread) thread-handlers current-thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime exception))))
 
@@ -41,14 +37,6 @@
 ;;; rt-control.ss tests it with frames.
 
 (check-equal! "no catch# frame here" '() (thread-handlers (current-thread)))
-
-;; The condition that thunk raises, or #f if it returns.
-(define (raised thunk)
-  (call/cc
-   (lambda (k)
-     (with-exception-handler
-      (lambda (c) (k c))
-      (lambda () (thunk) #f)))))
 
 (define nonterm (raised (lambda () (raise-haskell-exception 'NonTermination "<<loop>>"))))
 

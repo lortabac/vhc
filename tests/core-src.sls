@@ -10,9 +10,9 @@
     prim-name types-name tuple-name main-name
     ;; Types
     tv forall arr arrs prim-t
-    lifted-rr unlifted-rr int-rr zero-rr type-lifted constraint-lifted
+    lifted-rr unlifted-rr int-rr addr-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
-    mvar-t tvar-t
+    utup4-t utup2-rr mvar-t tvar-t thread-t weak-t sptr-t
     ;; Binders and exprs
     id tybndr loc gvar app lam tyarg int lit-char case-of alt-con alt-int alt-default
     let-in letrec-in top-bind top-rec
@@ -50,6 +50,7 @@
   (define unlifted-rr (prom "BoxedRep" (prom "Unlifted")))
   (define int-rr (prom "IntRep"))
   (define word-rr (prom "WordRep"))
+  (define addr-rr (prom "AddrRep"))
   ;; TupleRep '[]: State# and (# #)
   (define zero-rr (prom "TupleRep" (prom "[]" (types-t "RuntimeRep"))))
 
@@ -72,10 +73,21 @@
   (define (utup2-t ra rb a b) (types-t "Tuple2#" ra rb a b))
   ;; (# a, b, c #), with the reps of a, b and c
   (define (utup3-t ra rb rc a b c) (types-t "Tuple3#" ra rb rc a b c))
+  ;; (# a, b, c, d #), with the reps of a, b, c and d
+  (define (utup4-t ra rb rc rd a b c d) (types-t "Tuple4#" ra rb rc rd a b c d))
+  ;; The rep of (# a, b #): TupleRep '[ra, rb]
+  (define (utup2-rr ra rb)
+    (let ([rr (types-t "RuntimeRep")])
+      (prom "TupleRep" (prom ":" rr ra (prom ":" rr rb (prom "[]" rr))))))
   ;; MVar# @{lev} RealWorld a
   (define (mvar-t lev a) (prim-t "MVar#" lev (prim-t "RealWorld") a))
   ;; TVar# @{lev} RealWorld a
   (define (tvar-t lev a) (prim-t "TVar#" lev (prim-t "RealWorld") a))
+  (define thread-t (prim-t "ThreadId#"))
+  ;; Weak# @{lev} a
+  (define (weak-t lev a) (prim-t "Weak#" lev a))
+  ;; StablePtr# @{lev} a
+  (define (sptr-t lev a) (prim-t "StablePtr#" lev a))
 
   ;;; Binders and exprs
 
@@ -163,7 +175,20 @@
                (tcb (tybndr (l "s" 1) ,type-lifted) anon)
                (tcb (tybndr (l "a" 2) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
                     anon))
-              ,type-unlifted))))
+              ,type-unlifted)
+        (prim ,(prim-name "ThreadId#") () ,type-unlifted)
+        ;; Weak# @{l} (a :: TYPE (BoxedRep l))
+        (prim ,(prim-name "Weak#")
+              ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
+               (tcb (tybndr (l "a" 1) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
+                    anon))
+              ,type-unlifted)
+        ;; StablePtr# @{l} (a :: TYPE (BoxedRep l)) :: TYPE AddrRep
+        (prim ,(prim-name "StablePtr#")
+              ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
+               (tcb (tybndr (l "a" 1) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
+                    anon))
+              ,(prim-t "TYPE" addr-rr)))))
 
   ;; A data decl of GHC.Internal.Types.
   (define (types-data occ tcbs cons) (data (types-name occ) tcbs cons))
@@ -220,7 +245,22 @@
                    (prom "TupleRep"
                          (prom ":" rr (tv "k0" 0)
                                (prom ":" rr (tv "k1" 1)
-                                     (prom ":" rr (tv "k2" 2) (prom "[]" rr))))))))))
+                                     (prom ":" rr (tv "k2" 2) (prom "[]" rr)))))))
+       `(prim ,(types-name "Tuple4#")
+          ((tcb (tybndr (l "k0" 0) ,rr) (named specified))
+           (tcb (tybndr (l "k1" 1) ,rr) (named specified))
+           (tcb (tybndr (l "k2" 2) ,rr) (named specified))
+           (tcb (tybndr (l "k3" 3) ,rr) (named specified))
+           (tcb (tybndr (l "a" 4) ,(prim-t "TYPE" (tv "k0" 0))) anon)
+           (tcb (tybndr (l "b" 5) ,(prim-t "TYPE" (tv "k1" 1))) anon)
+           (tcb (tybndr (l "c" 6) ,(prim-t "TYPE" (tv "k2" 2))) anon)
+           (tcb (tybndr (l "d" 7) ,(prim-t "TYPE" (tv "k3" 3))) anon))
+          ,(prim-t "TYPE"
+                   (prom "TupleRep"
+                         (prom ":" rr (tv "k0" 0)
+                               (prom ":" rr (tv "k1" 1)
+                                     (prom ":" rr (tv "k2" 2)
+                                           (prom ":" rr (tv "k3" 3) (prom "[]" rr)))))))))))
 
   ;; GHC.Internal.Tuple, small: () and (,).
   (define tuple-decls
@@ -303,6 +343,11 @@
         (forall "d" 1 type-lifted
           (forall "a" 2 (boxed-kind (tv "l" 0))
             (f (prim-t "TVar#" (tv "l" 0) d a) a (prim-t "State#" d)))))))
+
+  ;; forall {l} (a :: TYPE (BoxedRep l)). (f a)
+  (define (lev-op-t f)
+    (forall-inf "l" 0 (types-t "Levity")
+      (forall "a" 1 (boxed-kind (tv "l" 0)) (f (tv "a" 1)))))
 
   ;; The STM primops' type: forall {l} (a :: TYPE (BoxedRep l)). f gets
   ;; the STM action type of a.
@@ -416,6 +461,55 @@
                    (tvar-op-t (lambda (tvr a sd)
                                 (arrs tvr sd (utup2-t zero-rr boxed-a-rr sd a)))))
            (primop "writeTVar#" (tvar-op-t (lambda (tvr a sd) (arrs tvr a sd sd))))
+           (primop "myThreadId#" (arr state-t (utup2-t zero-rr unlifted-rr state-t thread-t)))
+           (primop "threadStatus#"
+                   (arrs thread-t state-t
+                         (utup4-t zero-rr int-rr int-rr int-rr state-t int-u int-u int-u)))
+           ;; forall {l} {k} (a :: TYPE (BoxedRep l)) (b :: TYPE (BoxedRep k)) c.
+           (primop "mkWeak#"
+                   (let ([a (tv "a" 2)] [b (tv "b" 3)] [c (tv "c" 4)])
+                     (forall-inf "l" 0 (types-t "Levity")
+                       (forall-inf "k" 1 (types-t "Levity")
+                         (forall "a" 2 (boxed-kind (tv "l" 0))
+                           (forall "b" 3 (boxed-kind (tv "k" 1))
+                             (forall "c" 4 type-lifted
+                               (arrs a b (io-t lifted-rr c) state-t
+                                     (utup2-t zero-rr unlifted-rr state-t
+                                              (weak-t (tv "k" 1) b))))))))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)).
+           (primop "deRefWeak#"
+                   (lev-op-t (lambda (a)
+                               (arrs (weak-t (tv "l" 0) a) state-t
+                                     (utup3-t zero-rr int-rr boxed-a-rr state-t int-u a)))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)) b.
+           (primop "finalizeWeak#"
+                   (let ([a (tv "a" 1)] [b (tv "b" 2)])
+                     (forall-inf "l" 0 (types-t "Levity")
+                       (forall "a" 1 (boxed-kind (tv "l" 0))
+                         (forall "b" 2 type-lifted
+                           (arrs (weak-t (tv "l" 0) a) state-t
+                                 (utup3-t zero-rr int-rr lifted-rr state-t int-u
+                                          (io-t lifted-rr b))))))))
+           (primop "makeStablePtr#"
+                   (lev-op-t (lambda (a)
+                               (arrs a state-t
+                                     (utup2-t zero-rr addr-rr state-t
+                                              (sptr-t (tv "l" 0) a))))))
+           (primop "deRefStablePtr#"
+                   (lev-op-t (lambda (a)
+                               (arrs (sptr-t (tv "l" 0) a) state-t
+                                     (utup2-t zero-rr boxed-a-rr state-t a)))))
+           ;; forall {l} {r} (a :: TYPE (BoxedRep l)) d (b :: TYPE r).
+           (primop "keepAlive#"
+                   (let ([a (tv "a" 2)] [d (tv "d" 3)] [b (tv "b" 4)])
+                     (forall-inf "l" 0 (types-t "Levity")
+                       (forall-inf "r" 1 (types-t "RuntimeRep")
+                         (forall "a" 2 (boxed-kind (tv "l" 0))
+                           (forall "d" 3 type-lifted
+                             (forall "b" 4 (prim-t "TYPE" (tv "r" 1))
+                               (arrs a (prim-t "State#" d)
+                                     (arr (prim-t "State#" d) b)
+                                     b))))))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
            `(extid ,(types-name "(#,#)")
               (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
@@ -436,6 +530,20 @@
                           ,(arrs (tv "a" 3) (tv "b" 4) (tv "c" 5)
                                  (types-t "Tuple3#" (tv "k0" 0) (tv "k1" 1) (tv "k2" 2)
                                           (tv "a" 3) (tv "b" 4) (tv "c" 5)))))))))
+              lifted worker)
+           `(extid ,(types-name "(#,,,#)")
+              (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred
+                (forall (tybndr (l "k1" 1) ,(types-t "RuntimeRep")) inferred
+                  (forall (tybndr (l "k2" 2) ,(types-t "RuntimeRep")) inferred
+                    (forall (tybndr (l "k3" 3) ,(types-t "RuntimeRep")) inferred
+                      (forall (tybndr (l "a" 4) ,(prim-t "TYPE" (tv "k0" 0))) specified
+                        (forall (tybndr (l "b" 5) ,(prim-t "TYPE" (tv "k1" 1))) specified
+                          (forall (tybndr (l "c" 6) ,(prim-t "TYPE" (tv "k2" 2))) specified
+                            (forall (tybndr (l "d" 7) ,(prim-t "TYPE" (tv "k3" 3))) specified
+                              ,(arrs (tv "a" 4) (tv "b" 5) (tv "c" 6) (tv "d" 7)
+                                     (types-t "Tuple4#" (tv "k0" 0) (tv "k1" 1) (tv "k2" 2)
+                                              (tv "k3" 3) (tv "a" 4) (tv "b" 5) (tv "c" 6)
+                                              (tv "d" 7)))))))))))
               lifted worker))
           (worker-extids (append types-decls tuple-decls)))))
 

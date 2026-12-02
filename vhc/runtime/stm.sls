@@ -123,6 +123,10 @@
   - catchRetry# and catchSTM# outside atomically# are a Chez error.
     retry# outside raises BlockedIndefinitelyOnSTM. Types forbid all
     three.
+  - A Chez error or a panic inside atomically# is a plain Scheme
+    raise: no landing runs, so nothing is rolled back. The tool rule
+    (reset-haskell-state!) drops the trec but not its writes: they
+    stay in the TVars. Tools only. GHC would abort the process.
   |#
 
   #| Note [The undo log]

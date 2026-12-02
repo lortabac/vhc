@@ -5,7 +5,7 @@
 ;;; Every test ends with no frame, the head as it found it, mask 0
 ;;; and no transaction (check-clean!). A test that breaks that on
 ;;; purpose resets.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime stm)
         (vhc runtime control)
         (vhc runtime exception)
@@ -13,10 +13,6 @@
         (vhc runtime thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime stm))))
 
@@ -31,36 +27,6 @@
                       exports))
 
 ;;; Helpers
-
-(define base-head (update-list-head))
-
-(define me (current-thread))
-
-;; The condition that thunk raises, or #f if it returns.
-(define (raised thunk)
-  (call/cc
-   (lambda (k)
-     (with-exception-handler
-      (lambda (c) (k c))
-      (lambda () (thunk) #f)))))
-
-(define (catch io h) (prim:catch^ io h))
-
-;; No frame left, the head back where it was, unmasked, no
-;; transaction.
-(define (check-clean! label)
-  (check-equal! (string-append label ": no frame") '() (thread-handlers me))
-  (check! (string-append label ": head restored") (eq? base-head (update-list-head)))
-  (check-equal! (string-append label ": unmasked") 0 (thread-mask me))
-  (check-equal! (string-append label ": no transaction") #f (thread-trec me)))
-
-;; For a test that leaves state on purpose (the tool rule).
-(define (reset!)
-  (reset-haskell-state!)
-  (set-update-list-head! base-head))
-
-;; The values of thunk, as a list.
-(define (vals thunk) (call-with-values thunk list))
 
 (define (atomically stm) (prim:atomically^ stm))
 (define (retry) (prim:retry^))

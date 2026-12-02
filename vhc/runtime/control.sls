@@ -36,6 +36,8 @@
 ;;; The tool rule: code that catches at the Scheme level must call
 ;;; (reset-haskell-state!) before it runs more Haskell code. It clears
 ;;; the handlers, the head, the mask and the transaction (thread-trec).
+;;; It drops the transaction without a rollback: its writes stay in
+;;; the TVars.
 ;;;
 ;;; stm.sls uses re-raise-update! and restore-mask! for its own
 ;;; landings, so they are exported. They are not primops. vhc-run uses

@@ -5,17 +5,13 @@
 ;;;
 ;;; Every test ends with no frame and the head as it found it
 ;;; (check-clean!). A test that breaks that on purpose resets.
-(import (chezscheme) (tests harness)
+(import (chezscheme) (tests harness) (tests rt-util)
         (vhc runtime control)
         (vhc runtime exception)
         (vhc runtime thunk)
         (vhc runtime thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime control))))
 
@@ -32,38 +28,9 @@
 
 ;;; Helpers
 
-;; The head the tests start with. Tests share one process: it may
-;; not be #f.
-(define base-head (update-list-head))
-
-(define me (current-thread))
-
-;; The condition that thunk raises, or #f if it returns.
-(define (raised thunk)
-  (call/cc
-   (lambda (k)
-     (with-exception-handler
-      (lambda (c) (k c))
-      (lambda () (thunk) #f)))))
-
-(define (catch io h) (prim:catch^ io h))
-
 ;; A thunk whose code raises payload with raise#.
 (define (boom-thunk payload)
   (make-thunk1 (lambda (self fv1) (prim:raise^ payload)) 0))
-
-;; No frame left, the head back where it was, unmasked.
-(define (check-clean! label)
-  (check-equal! (string-append label ": no frame") '() (thread-handlers me))
-  (check! (string-append label ": head restored") (eq? base-head (update-list-head)))
-  (check-equal! (string-append label ": unmasked") 0 (thread-mask me)))
-
-;; For a test that leaves stale frames, a moved head or a mask on
-;; purpose (a Scheme-level escape: the tool rule).
-(define (reset!)
-  (thread-handlers-set! me '())
-  (set-update-list-head! base-head)
-  (thread-mask-set! me 0))
 
 (check-equal! "start: no frame" '() (thread-handlers me))
 (check-equal! "start: unmasked" 0 (thread-mask me))

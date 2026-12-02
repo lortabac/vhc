@@ -1,0 +1,6 @@
+maskTake = P (Caught (N 4#)) (Ok (N 0#))
+maskRetry = P (Ok (N 8#)) (Ok (N 2#))
+thread = [Ok (N 0#),Ok (N 0#),Ok (N 0#)]
+weak = [Ok (N 1#),Ok (N 2#),Ok (N 1#),Caught (N 3#),Ok (N 0#)]
+keepAlive = Ok (N 7#)
+stable = Ok (N 6#)

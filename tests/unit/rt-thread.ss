@@ -1,12 +1,8 @@
 ;;; Tests for (vhc runtime thread). An rt- test: make test runs it
 ;;; against both variants (it uses nothing from prims).
-(import (chezscheme) (tests harness) (vhc runtime thread))
+(import (chezscheme) (tests harness) (tests rt-util) (vhc runtime thread))
 
 ;;; Exports
-
-(define (sort-symbols xs)
-  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
-             xs))
 
 (define exports (environment-symbols (environment '(vhc runtime thread))))
 

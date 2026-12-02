@@ -858,8 +858,8 @@ blocks or switches.
 | `id` | fixnum from 1, never reused. Main is 1 | `new-thread!` | `id` |
 | `label` | `#f` or a bytevector | `labelThread#` | `label` |
 | `status` | `threadStatus#`'s first result, GHC's code | nobody (M4) | `what_next`, `why_blocked` |
-| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, T02's `catch#` | `flags` (BLOCKEX, INTERRUPTIBLE) |
-| `handlers` | `catch#` frames, innermost first; `'()` for none | T02's `catch#` | the stack frames |
+| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | the mask primops, `catch#`'s landing, `catchSTM#`'s landing, a retry landing in `catchRetry#` or `atomically#`, `reset-haskell-state!` | `flags` (BLOCKEX, INTERRUPTIBLE) |
+| `handlers` | handler frames (`catch#`, `atomically#`, `catchSTM#`), innermost first; `'()` for none | `catch#`, `atomically#`, `catchSTM#` (push and pop), `catchRetry#` (pops the frames a retry crossed), `reset-haskell-state!` | the stack frames |
 | `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left; 0 at start | S03.T06 | `alloc_limit` |
@@ -959,6 +959,8 @@ call, the three RTS entries, and the mutable slots round-trip (a
 bignum alloc counter). `tests/unit/primops-contract.ss` checks the
 arity and result count of the 8 primops against the table: its
 `special-args` gives them a thread where they need one.
+`tests/run/core/control/` runs `myThreadId#` and `threadStatus#` as
+compiled Core.
 
 ## (vhc runtime control)
 
@@ -1108,7 +1110,9 @@ The rule: code that catches at the Scheme level must call
 the handlers, the head, the mask and the transaction (`thread-trec`):
 a Chez error inside `atomically#` leaves the thread in the
 transaction, and every later `atomically#` would raise
-`NestedAtomically`. Tools call `prim:catch^` with Scheme lambdas,
+`NestedAtomically`. It drops the transaction without a rollback:
+its writes stay in the TVars (control can't import stm). GHC would
+abort the process there, so only tools see it. Tools call `prim:catch^` with Scheme lambdas,
 `(lambda (s) …)` and `(lambda (e s) …)`: there is no second entry
 point.
 
@@ -1199,7 +1203,9 @@ mask, constant depth for 10 and 100000 calls in tail position when
 old = new (`inspect/object`'s `depth`), 10000 mask/unmask
 alternations (the depth is printed, not checked), and a raise at the
 bottom of a deep tail loop. `tests/run/core/exceptions/` runs
-compiled Core. The contract test checks the seven primops' arity and
+compiled Core. So does `tests/run/core/control/`: a mask around an
+`MVar#` take that raises, the value put back and the exception
+raised again, caught outside; and a retry under a mask. The contract test checks the seven primops' arity and
 result shape.
 
 ## (vhc runtime mvar)
@@ -1363,8 +1369,10 @@ writes. See Note [The undo log].
   so a retry from inside `mask_` (through `unsafeIOToSTM`) leaves
   GHC's thread masked, even after `atomically` returns. Ours is
   unmasked again. Only reachable through `unsafeIOToSTM`.
-- A Chez error inside `atomically#` leaves the trec set: the tool rule
-  (`reset-haskell-state!`) clears it.
+- A Chez error or a panic inside `atomically#` leaves the trec set:
+  the tool rule (`reset-haskell-state!`) clears it. No landing runs,
+  so nothing is rolled back: the transaction's writes stay in the
+  TVars. Only tools see this. GHC would abort the process.
 
 M4 replaces the file: a redo log with versions and validation, commit
 under the global lock (§8.6), a retry that waits on the TVars' queues,
@@ -1396,8 +1404,9 @@ inside `atomically#`.
 `keepAlive#`: 7 primops. It imports thunk, apply and ffi
 (`call-c-finalizer`). The source is the same in both variants. Only
 documented Chez is used: `ephemeron-cons`, `bwp-object?`,
-`make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`. `sameWeak#` is not in the table (`base`
-defines it): `eq?` on the record does it.
+`make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`.
+`sameWeak#` is not in the table (`base` defines it): `eq?` on the
+record does it.
 
 | Record | Fields |
 |---|---|
@@ -1443,8 +1452,9 @@ See Note [Weak liveness].
 | `keepAlive#` | `(prim:keepAlive^ x k)` | runs `(k 0)` (`k` forced first), then `(keep-live x)`, and gives `k`'s result: one value, as GHC (control's "One value") |
 
 A weak is dead when `finalizeWeak#` ran, its key was collected, or
-its cell is dead. Killing a weak takes it out of the table. `finalizeWeak#` kills the cell first, then runs the
-C finalizers, as GHC's `stg_finalizzeWeakzh`.
+its cell is dead. Killing a weak takes it out of the table.
+`finalizeWeak#` kills the cell first, then runs the C finalizers, as
+GHC's `stg_finalizzeWeakzh`.
 
 ### The poll
 
@@ -1481,8 +1491,9 @@ poll (GHC's `LOCK_CLOSURE`). Two more M4 points:
   GHC. M4 too.
 - Keys that never die (D122): a fixnum, char or nullary constructor
   key (`Int`, `Char`, `()` …) is never collected, so its finalizer
-  never runs, and its weaks stay in the table for good. A CAF key never dies either (CAFs are retained, §8.2). A
-  thunk key may die early after write-back.
+  never runs, and its weaks stay in the table for good. A CAF key
+  never dies either (CAFs are retained, §8.2). A thunk key may die
+  early after write-back.
 - `deRefWeak#` and `finalizeWeak#` give the filler 0 where GHC gives
   `w` or `NO_FINALIZER`. Not observable.
 - No C finalizers run at exit (GHC's `runAllCFinalizers`; D231).
@@ -1509,6 +1520,9 @@ the only C finalizers recorded are two locked `foreign-callable`s.
 The contract test checks the 7 primops' arity and result count; its
 `mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
 so no garbage C finalizer is ever recorded.
+`tests/run/core/control/` runs `mkWeak#`, `deRefWeak#`,
+`finalizeWeak#` and `keepAlive#` (at an unboxed tuple) as compiled
+Core.
 
 ## (vhc runtime stable)
 
@@ -1608,6 +1622,8 @@ process and one table: numbers are compared to the test's own
 pointers. The contract test checks the 5 primops; its
 `deRefStablePtr#` and `stableNameToInt#` use a fresh pointer and
 name. The oracle has a `StablePtr` element type.
+`tests/run/core/control/` runs `makeStablePtr#` and
+`deRefStablePtr#` as compiled Core.
 
 ## (vhc runtime primops-addr)
 
@@ -1787,6 +1803,13 @@ Both passes always run, and `make test` fails if either fails.
 `VHC_RTS_VARIANT` tells a test which variant it runs against. With
 `TESTS=…`, the second pass runs the `rt-` files among them only. Name a
 test `rt-…` only if it should run under both variants.
+
+An rt- test may import `(tests harness)`, `(tests unit-util)` and
+`(tests rt-util)`: the portable pass builds those three. `(tests
+rt-util)` holds the helpers the runtime tests share: `raised`,
+`catch`, `vals`, `gc!`, `sort-symbols`, and the handler stack's
+`check-clean!` (no frame, the head back, unmasked, no transaction),
+`reset!` (the tool rule, then the head back) and `through-catch?`.
 
 `tests/unit/rt-names.ss` checks that no `(vhc runtime …)` export has a
 `%`, or a `:` followed later by a `.` (Note [Mangled names] in
