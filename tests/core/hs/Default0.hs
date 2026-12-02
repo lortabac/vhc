@@ -5,8 +5,8 @@
 -- in plugin/src/VHC/Export/Strip.hs). So a method left out is a call
 -- to its $dm, as in the class's own module, and a case on an imported
 -- CAF stays a case. The rest gives the same Core as plain GHC:
--- unsafeCoerce# and coerce still inline, and k (through $WS) is
--- unchanged. Default at -O0: the CAF case does not fire (no
+-- unsafeCoerce# and coerce still inline, and k's wrapper is inlined
+-- (no $WS call). Default at -O0: the CAF case does not fire (no
 -- unfoldings in the .hi), the $dm one does.
 module Default0
   ( T (..)
@@ -47,8 +47,8 @@ h = coerce
 j :: Maybe Int
 j = Just 3
 
--- A strict constructor, built through its wrapper $WS: same Core as
--- plain GHC.
+-- A strict constructor: at -O0 GHC inlines its wrapper, as plain GHC
+-- does.
 k :: Int
 k = case S 3 of
   S x -> x

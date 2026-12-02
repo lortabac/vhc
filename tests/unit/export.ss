@@ -476,14 +476,13 @@
 
 ;;; References into the fixture's own modules
 
-;; The names a .vcore binds at top level, and its spec copies.
+;; The names a .vcore binds at top level.
 (define (top-names datums)
   (fold-left
    (lambda (acc d)
      (case (car d)
        [(nonrec) (cons (cadr (cadr d)) acc)]
        [(rec) (append (map (lambda (def) (cadr (cadr def))) (cdr d)) acc)]
-       [(spec) (cons (list-ref d (- (length d) 1)) acc)]
        [else acc]))
    '()
    datums))
@@ -497,8 +496,8 @@
           datums))
 
 ;; Every vanilla extid of unit main whose module the same fixture
-;; wrote names a binder of that module, or a spec copy (spec 14 item
-;; 25, scaled down to the fixtures).
+;; wrote names a top-level binder of that module, not a spec copy
+;; (spec 14 item 25, as tools/extid-sweep.ss, on the fixtures).
 (for-each
  (lambda (r)
    (let* ([name (result-name r)]

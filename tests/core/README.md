@@ -383,8 +383,9 @@ not. So every output must read back with the Core reader and pass
 Lint 1.
 
 Also, for each fixture, each `vanilla` extid of unit `main` whose
-module the same fixture wrote must be a top-level binder (or a `spec`
-copy) of that module's `.vcore` (spec 14 item 25, on the fixtures).
+module the same fixture wrote must be a top-level binder of that
+module's `.vcore`, not a `spec` copy (spec 14 item 25, the rule of
+`make extid-sweep`, on the fixtures).
 
 The test can't tell whether IMPLBANG and the REPARGs are GHC's
 decision: read them against GHC's own dumps (-fno-code: nothing is
