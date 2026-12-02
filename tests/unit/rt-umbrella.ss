@@ -8,7 +8,7 @@
     (vhc runtime data) (vhc runtime ffi) (vhc runtime primops-int)
     (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc)))
+    (vhc runtime primops-misc) (vhc runtime thread)))
 
 ;; library-exports needs the library loaded.
 (define (exports-of lib)

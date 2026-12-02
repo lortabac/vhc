@@ -9,8 +9,8 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi and every primops-
-library. Not prims (Chez internals, for the runtime only) and not
+re-exports exception, thunk, apply, data, ffi, thread and every
+primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -762,7 +762,10 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
-[RTS names]). M2 has the two panic entries:
+[RTS names]). ffi has the two panic entries; thread has the three
+thread entries (see (vhc runtime thread)). A `ccall` (not a primcall)
+reaches an `rts:` entry only from S05.T01, which adds the `rts:`
+dispatch to `foreign-call`. Until then the tests call them directly.
 
 | Export | What it does |
 |---|---|
@@ -784,6 +787,120 @@ a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `de
 called, bad reps, arities 0 to 9, the cache, both panic entries, and
 primops-misc. Only good addresses are passed: literals, or NULL where
 C allows it.
+
+## (vhc runtime thread)
+
+`vhc/runtime/thread.sls` holds the thread record (the value of
+`ThreadId#`), the main thread, 8 thread primops and 3 RTS entries.
+It imports only `(chezscheme)`, so any runtime library may import it.
+The source is the same in both variants.
+
+M3 has one thread: the main thread, made at load. Nothing forks,
+blocks or switches.
+
+### The record
+
+`thread` is a sealed record (GHC's TSO). The fields:
+
+| Field | Value | Written in M3 by | GHC |
+|---|---|---|---|
+| `id` | fixnum from 1, never reused. Main is 1 | `new-thread!` | `id` |
+| `label` | `#f` or a bytevector | `labelThread#` | `label` |
+| `status` | `threadStatus#`'s first result, GHC's code | nobody (M4) | `what_next`, `why_blocked` |
+| `mask` | 0 unmasked, 1 uninterruptible, 2 interruptible (`getMaskingState#`) | T03's mask primops, T02's `catch#` | `flags` (BLOCKEX, INTERRUPTIBLE) |
+| `handlers` | `catch#` frames, innermost first; `'()` for none | T02's `catch#` | the stack frames |
+| `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
+| `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
+| `alloc-counter` | an exact integer, the bytes left; 0 at start | S03.T06 | `alloc_limit` |
+
+- `status` holds GHC's number, not a symbol: it is what `base`
+  decodes. Constants: `status-running` (0, NotBlocked),
+  `status-finished` (16, ThreadComplete), `status-died` (17,
+  ThreadKilled). M4 adds the block reasons (1-6, 12, 14).
+- `saved-head`: while a thread runs, thunk's `update-list-head` is
+  the live one (the capability's cache, §8.2). M3 never switches, so
+  the field stays `#f`. M4's context switch saves the head there.
+- `errno` works the same way: while a thread runs, the live errno is
+  a per-capability cache (§8.7, D115), which S05.T03 reads and writes
+  around foreign calls. The field holds the saved value while the
+  thread is not running. M3 never switches, so it stays 0.
+- `alloc-counter` counts down, as GHC's. While the thread is not
+  running it holds the raw bytes left (what
+  `setOtherThreadAllocationCounter#` stores). While it runs, it is an
+  offset: `setThreadAllocationCounter# c` stores `c` plus the bytes
+  allocated so far, and `getThreadAllocationCounter#` gives the
+  stored value minus them. M4 re-bases it on each switch. S03.T06
+  follows this.
+- The handler frame record is T02's.
+
+What M4 adds to the same record: the continuation of a thread that is
+not running, blocked-on (GHC's `block_info`), the async exception
+queue, the thread's own blackhole (§8.2), the metacontinuation (D57),
+the STM log, and a bound flag (M12). thunk's `the-blackhole` keeps the
+owner `'main` until then.
+
+The main thread is not exported. Only the running-thread variable
+holds it, so M4 can let a blocked, unreachable main thread be
+collected (§8.6, D103).
+
+### Exports
+
+| Export | What it is |
+|---|---|
+| `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0. For M4's `fork#` and the tests |
+| `status-running`, `status-finished`, `status-died` | the status codes |
+| `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread. The setter is for M4's scheduler and the tests |
+
+### Primops and RTS entries
+
+The contract is primops-int's: `State#` args are dropped, a tuple is
+the `values` of its non-zero parts, no non-zero part is one
+unspecified value.
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `myThreadId#` | `(prim:myThreadId^)` | the current thread |
+| `threadStatus#` | `(prim:threadStatus^ t)` | `(values status 0 0)`: status, capability 0, not locked (GHC's non-threaded RTS) |
+| `labelThread#` | `(prim:labelThread^ t bv)` | stores `bv` itself, no copy (GHC's `labelThread`) |
+| `threadLabel#` | `(prim:threadLabel^ t)` | `(values 1 bv)`, or `(values 0 0)` with no label (GHC gives a NULL; `base` never reads it) |
+| `listThreads#` | `(prim:listThreads^)` | `(vector (current-thread))`, a fresh vector each call. `Array#` is a vector (§8.3) |
+| `isCurrentThreadBound#` | `(prim:isCurrentThreadBound^)` | 0 (GHC's non-threaded RTS) |
+| `yield#`, `noDuplicate#` | `(prim:yield^)`, `(prim:noDuplicate^)` | no-ops: one thread |
+
+| RTS entry | C type | Returns |
+|---|---|---|
+| `(rts:rts_getThreadId t)` | `StgThreadID (StgPtr)` | the id |
+| `(rts:eq_thread a b)` | `bool (StgPtr, StgPtr)` | 1 if `eq?`, else 0 |
+| `(rts:cmp_thread a b)` | `int (StgPtr, StgPtr)` | 0 if `eq?`, else -1 or 1 by id (`rts/Threads.c`) |
+
+`base` calls the three by `ccall unsafe` (GHC.Internal.Conc.Sync).
+Compiled code reaches them only from S05.T01, which must dispatch
+`rts:` names before it builds a `foreign-procedure`, and pass the
+`ThreadId#` args as Scheme objects.
+
+Differences from GHC, all from "one thread":
+
+- `listThreads#` gives only the current thread. M4 replaces the body with
+  its registry (weak, D103: a strong list would defeat deadlock
+  detection).
+- `threadStatus#`'s capability is always 0, locked always 0.
+
+Not here: `fork#`, `forkOn#`, `killThread#`, and `prompt#`,
+`control0#`, `newPromptTag#`. They have no export, so codegen emits
+its stub for a primop with no runtime procedure (D215): a Chez error
+"unsupported primop", not a `&haskell-exception`, so `catch#` never
+catches it. M4 adds them.
+
+### Tests
+
+`tests/unit/rt-thread.ss`: the export list, the main thread's fields,
+`new-thread!` ids, `set-current-thread!` and `myThreadId#`, each
+primop's values, labels kept by reference, `listThreads#` fresh each
+call, the three RTS entries, and the mutable slots round-trip (a
+bignum alloc counter). `tests/unit/primops-contract.ss` checks the
+arity and result count of the 8 primops against the table: its
+`special-args` gives them a thread where they need one.
 
 ## (vhc runtime primops-addr)
 

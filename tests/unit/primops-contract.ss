@@ -1,8 +1,9 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
-;;; result count. Not an rt- test: it needs the backend, which the
-;;; portable pass can't load.
+;;; result count. (vhc runtime thread) also exports the record and
+;;; rts: entries: only its prim: exports are checked. Not an rt- test:
+;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
         (vhc match)
@@ -10,6 +11,8 @@
         (vhc backend primops)
         (vhc runtime prims)
         (vhc runtime exception)
+        (only (vhc runtime thread) current-thread thread-label-set!)
+        (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types primops) p:))
 
@@ -17,12 +20,22 @@
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc)))
+    (vhc runtime primops-misc) (vhc runtime thread)))
 
 (define env (apply environment libraries))
 
+(define (exports-of lib) (environment-symbols (environment lib)))
+
+;; The exports checked here: all of the primops- libraries, and the
+;; prim: ones of thread (it also has the record and rts: entries).
 (define exports
-  (apply append (map (lambda (lib) (environment-symbols (environment lib))) libraries)))
+  (apply append
+         (map (lambda (lib)
+                (if (equal? lib '(vhc runtime thread))
+                    (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
+                            (exports-of lib))
+                    (exports-of lib)))
+              libraries)))
 
 (define (sort-strings xs) (list-sort string<? xs))
 
@@ -49,6 +62,13 @@
 
 ;; A 64-byte buffer the GC never moves: addr args point into it.
 (define buffer (make-pinned-bytevector 64 0))
+
+;; Sample args by occ, for primops whose unlifted args must be a
+;; given kind of object. Else sample-arg below.
+(define special-args
+  (list (cons "threadStatus#" (list (current-thread)))
+        (cons "labelThread#" (list (current-thread) (make-bytevector 0)))
+        (cons "threadLabel#" (list (current-thread)))))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -93,10 +113,15 @@
    (when (decode-primop sym)
      (let* ([op (entry sym)]
             [f (eval sym env)]
-            [args (map sample-arg (filter (lambda (p) (not (zero-prep? p)))
-                                          (p:primop-args op)))])
-       (check-equal! (format "~a: arity" sym) (expt 2 (length args))
+            [preps (filter (lambda (p) (not (zero-prep? p))) (p:primop-args op))]
+            [special (assp (lambda (o) (string=? o (decode-primop sym))) special-args)]
+            [args (if special (cdr special) (map sample-arg preps))])
+       ;; The arity comes from the table, never from special-args.
+       (check-equal! (format "~a: arity" sym) (expt 2 (length preps))
                      (procedure-arity-mask f))
+       (when special
+         (check-equal! (format "~a: special-args arity" sym) (length preps)
+                       (length args)))
        (if (raises? op)
            (check! (format "~a: raises" sym)
                    (guard (c [(haskell-exception? c) #t] [else #f])
@@ -108,6 +133,10 @@
 
 ;; Addr# sample args point into buffer: keep it alive until here.
 (keep-live buffer)
+
+;; labelThread# above labelled the main thread. Tests share one
+;; process: clear it.
+(thread-label-set! (current-thread) #f)
 
 ;;; The exports
 
@@ -208,15 +237,19 @@
   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
     "dataToTagSmall#" "dataToTagLarge#"))
 
+(define thread-occs
+  '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
+    "isCurrentThreadBound#" "yield#" "noDuplicate#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs))
+          misc-occs thread-occs))
 
-(check-equal! "362 expected primops" 362 (length expected))
+(check-equal! "370 expected primops" 370 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

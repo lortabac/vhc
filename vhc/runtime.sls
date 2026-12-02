@@ -133,7 +133,16 @@
     prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
-    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^)
+    prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
+    ;; (vhc runtime thread)
+    current-thread haskell-thread? new-thread! prim:isCurrentThreadBound^
+    prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
+    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
+    rts:rts_getThreadId set-current-thread! status-died status-finished status-running
+    thread-alloc-counter thread-alloc-counter-set! thread-errno thread-errno-set!
+    thread-handlers thread-handlers-set! thread-id thread-label thread-label-set!
+    thread-mask thread-mask-set! thread-saved-head thread-saved-head-set! thread-status
+    thread-status-set!)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -144,4 +153,5 @@
           (vhc runtime primops-float)
           (vhc runtime primops-addr)
           (vhc runtime primops-bytearray)
-          (vhc runtime primops-misc)))
+          (vhc runtime primops-misc)
+          (vhc runtime thread)))

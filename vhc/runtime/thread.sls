@@ -1,0 +1,168 @@
+;;; Threads: the thread record (the value of ThreadId#), the main
+;;; thread, the thread primops and RTS entries (spec §8.2, §8.6,
+;;; docs/runtime.md).
+;;;
+;;; M3 has one thread: the main thread, made at load. Nothing forks,
+;;; blocks or switches. The record is what M4's scheduler extends. M4
+;;; adds fields to the same record: the continuation of a thread that
+;;; is not running, blocked-on (GHC's block_info), the async exception
+;;; queue, the thread's own blackhole, the metacontinuation (D57), the
+;;; STM log and a bound? flag (M12).
+;;;
+;;; fork#, forkOn#, killThread# have no procedure here: codegen's stub
+;;; for a primop with no export raises a Chez error (D215). M4 adds
+;;; them.
+;;;
+;;; It imports only (chezscheme): it sits at the bottom of the
+;;; runtime's imports, so any library may import it. The source is the
+;;; same in both variants.
+;;;
+;;; The runtime is checked --no-types. So this library can break some
+;;; STYLE rules, and does:
+;;; - top-level variables that are set! (next-id and running, like the
+;;;   update-list head in thunk, D38);
+;;; - work at load: running is made by new-thread!, which set!s
+;;;   next-id;
+;;; - fields that hold #f or a value (label, saved-head);
+;;; - the long define-record-type form, to name the predicate
+;;;   haskell-thread? ((chezscheme) has thread?);
+;;; - the primops have no comment each: the names are GHC's, and
+;;;   primops.txt says what they do;
+;;; - names with `:` and `^` (Note [Primop names] and Note [RTS names]
+;;;   in (vhc backend names)).
+(library (vhc runtime thread)
+  (export ;; The record
+          haskell-thread? thread-id
+          thread-label thread-label-set!
+          thread-status thread-status-set!
+          thread-mask thread-mask-set!
+          thread-handlers thread-handlers-set!
+          thread-saved-head thread-saved-head-set!
+          thread-errno thread-errno-set!
+          thread-alloc-counter thread-alloc-counter-set!
+          new-thread!
+          ;; Status codes
+          status-running status-finished status-died
+          ;; The current thread
+          current-thread set-current-thread!
+          ;; Primops
+          prim:myThreadId^ prim:threadStatus^ prim:labelThread^
+          prim:threadLabel^ prim:listThreads^ prim:isCurrentThreadBound^
+          prim:yield^ prim:noDuplicate^
+          ;; RTS entries
+          rts:rts_getThreadId rts:eq_thread rts:cmp_thread)
+  (import (chezscheme))
+
+  ;;; The record
+
+  ;; A thread (GHC's TSO). Fields:
+  ;; - id: a fixnum from 1, never reused (rts/Threads.c);
+  ;; - label: #f or the bytevector given to labelThread#;
+  ;; - status: threadStatus#'s first result, GHC's code;
+  ;; - mask: getMaskingState#'s result: 0 unmasked, 1 uninterruptible,
+  ;;   2 interruptible;
+  ;; - handlers: the catch# frames, innermost first; '() for none;
+  ;; - saved-head: the update-list head while the thread is not
+  ;;   running. While it runs, thunk's head is the live one (§8.2).
+  ;;   M3 never switches, so it stays #f;
+  ;; - errno: the thread's errno (D115) while it is not running. While
+  ;;   it runs, the live value is a per-capability cache, like the
+  ;;   update-list head. M3 never switches, so it stays 0;
+  ;; - alloc-counter: GHC's alloc_limit, the bytes left. It counts
+  ;;   down. While the thread is not running it holds the raw value
+  ;;   left. While it runs, getThreadAllocationCounter# gives the
+  ;;   stored value minus the bytes allocated since it was set, so the
+  ;;   value is an offset; M4 re-bases it on each switch.
+  ;; The predicate is haskell-thread?: (chezscheme) has thread?.
+  (define-record-type (thread make-thread haskell-thread?)
+    (fields id
+            (mutable label)
+            (mutable status)
+            (mutable mask)
+            (mutable handlers)
+            (mutable saved-head)
+            (mutable errno)
+            (mutable alloc-counter))
+    (nongenerative vhc:thread)
+    (sealed #t))
+
+  ;; The id of the next thread.
+  (define next-id 1)
+
+  ;; A fresh thread: the next id, no label, running, unmasked, no
+  ;; handlers, errno 0, counter 0. For M4's fork# and the tests.
+  (define (new-thread!)
+    (let ([id next-id])
+      (set! next-id (+ id 1))
+      (make-thread id #f status-running 0 '() #f 0 0)))
+
+  ;;; Status codes
+  ;;; GHC's (rts/include/rts/Constants.h and stg_threadStatuszh). M4
+  ;;; adds the block reasons.
+
+  ;; Running or runnable (GHC's NotBlocked).
+  (define status-running 0)
+
+  ;; Finished (ThreadComplete).
+  (define status-finished 16)
+
+  ;; Killed by an exception (ThreadKilled).
+  (define status-died 17)
+
+  ;;; The current thread
+
+  ;; The running thread: at load, the main thread (id 1). A top-level
+  ;; variable, like the update-list head (D38). Chez can't export a
+  ;; variable that is set!, so the two procedures below read and write
+  ;; it. Nothing else holds the main thread: M4 needs it collectable
+  ;; when it is blocked and unreachable (§8.6).
+  (define running (new-thread!))
+
+  ;; Reads running.
+  (define (current-thread) running)
+
+  ;; For M4's scheduler and the tests.
+  (define (set-current-thread! t) (set! running t))
+
+  ;;; Primops
+
+  (define (prim:myThreadId^) running)
+
+  ;; Status, capability 0, not locked: GHC's non-threaded RTS.
+  (define (prim:threadStatus^ t) (values (thread-status t) 0 0))
+
+  ;; Stores bv itself, not a copy (GHC's labelThread).
+  (define (prim:labelThread^ t bv) (thread-label-set! t bv))
+
+  ;; GHC gives (0, NULL) for no label: 0 is our filler.
+  (define (prim:threadLabel^ t)
+    (let ([label (thread-label t)])
+      (if label (values 1 label) (values 0 0))))
+
+  ;; One thread in M3. A fresh vector (Array#) each call. M4 replaces
+  ;; this with its registry (weak, D103).
+  (define (prim:listThreads^) (vector running))
+
+  (define (prim:isCurrentThreadBound^) 0)
+
+  (define (prim:yield^) (void))
+
+  (define (prim:noDuplicate^) (void))
+
+  ;;; RTS entries
+  ;;; base calls them by ccall (GHC.Internal.Conc.Sync). Nothing
+  ;;; compiled calls them yet: foreign-call does not look up rts:
+  ;;; names.
+
+  ;; rts_getThreadId: the id.
+  (define (rts:rts_getThreadId t) (thread-id t))
+
+  ;; eq_thread: 1 if the same thread, else 0.
+  (define (rts:eq_thread a b) (if (eq? a b) 1 0))
+
+  ;; cmp_thread: 0 if the same thread, else -1 or 1 by id.
+  (define (rts:cmp_thread a b)
+    (cond
+      [(eq? a b) 0]
+      [(< (thread-id a) (thread-id b)) -1]
+      [else 1])))
