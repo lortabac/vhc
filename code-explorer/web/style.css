@@ -147,10 +147,13 @@ a:hover {
   color: var(--keyword);
 }
 
-/* YCHR's own three classes (spec §4.3, D31): a variable, the word that
-   heads a directive, and an operator token. Only the classes a page writes
-   have a rule here: a rule name and a schema constructor take two words on
-   their page, and their task adds them (§4.3, G9, D31). */
+/* YCHR's own classes (spec §4.3, D31): a variable, the word that heads a
+   directive, an operator token, and a rule's name — the four YCHR-only words
+   a page writes now, each with the rule it needs (D31: the sheet names no
+   class a page does not write). A schema constructor or a field label is
+   `tok def schema`: `.tok.def` gives it a definition's weight and the second
+   word says which kind of definition, so `schema` alone is matched by no
+   rule — it qualifies `.def` and adds nothing of its own (G9). */
 .tok.variable {
   font-style: italic;
 }
@@ -161,6 +164,10 @@ a:hover {
 
 .tok.operator {
   color: var(--muted);
+}
+
+.tok.rule {
+  font-weight: 600;
 }
 
 /* A name the file defines (spec §4.4, D32): its name is the page's

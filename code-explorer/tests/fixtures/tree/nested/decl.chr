@@ -1,0 +1,29 @@
+% The rows of §6.2 that declare something: a type with a labelled field and one
+% with a positional pair, an opaque type, a constraint by arity and one with
+% arguments, three functions, a rule and an unnamed rule. Here too, for what
+% they carry: an export list and a `use_module` (neither declares), and a
+% `type(loc/0)` entry no declaration backs. The golden is where the order of
+% the pieces at one token shows (§6.2, D35).
+:- module(decl, [type(color/0), type(pos/0), type(loc/0), c/1,
+                 fun size/1, shade/1]).
+
+:- use_module(scheme).
+
+:- chr_type color ---> red ; green ; blue ; mix(of :: color).
+
+:- chr_type pos ---> pt(int, int).
+
+:- opaque_type opaque.
+
+:- chr_constraint c/1.
+:- chr_constraint note(color, string).
+
+:- function (size(list(color)) -> int).
+:- function (mk(fun(int) -> int end) -> opaque).
+:- function shade/1.
+
+paint @ note(C, _) <=> C = red.
+
+note(X, Y) <=> Y = "x".
+
+size([]) -> 0.

@@ -44,26 +44,23 @@
 
   #| Note [A declaration is a position, too]
 
-  A `.chr` token's class is usually its kind's (§4.3): a comment is a
-  comment wherever it stands. Two classes are not: `directive` and `rule`
-  are decisions about *where* a word stands, so they are found by the walk
-  over the sentences that this file already does, and not by a second walk
-  over the tokens.
+  A `.chr` token's class is usually its kind's (§4.3): a comment is a comment
+  wherever it stands. Two classes are not: `directive` and `rule` are
+  decisions about *where* a word stands, and this file already walks the
+  sentences, so it makes them while it declares.
 
   - `class_directive`: the word after a `:-` operator that is one of
-    (code-explorer chr-words)' sixteen. `module` is a field label in ten
-    tracked files and a type in `vhc/chr/ir.chr`, so a class looked up by a
-    token's text alone would mark those (§4.3, T02b's Note [A directive is
-    a position, not a word]).
-  - `class_rule`: a rule's name, the atom before the `@` operator (§6.2's
-    own row). YCHR reads it from the same place (`convertRule`:
+    (code-explorer chr-words)' sixteen. Why a class by position rather than by
+    text: Note [Two classes come from where a word stands] in (code-explorer
+    chr-markup).
+  - `class_rule`: a rule's name, the atom before the `@` operator (§6.2's own
+    row). YCHR reads it from the same place (`convertRule`:
     `Compound "@" [Atom name, body]` at the top level), so it is a fact of
     the sentence and not of the word.
 
-  A `.chr` page has no other positional class. These are the positions the
-  page will be drawn from, and until it is, the markup still walks the
-  sentences itself (T02b's `directive-heads`); the two agree today, and
-  the corpus pass in `tests/unit/chr-decl.ss` is what says so.
+  A `.chr` page has no other positional class. The markup marks what this list
+  says and walks no sentence of its own, so the anchors a page writes and the
+  classes it marks come out of one walk.
   |#
 
   #| Note [Unlabelled fields]
@@ -757,51 +754,57 @@
   ;; never marks it.
   (define (mark-exports exports declarations)
     (map (lambda (decl)
-           (cr:declaration-with-exported decl (exported? exports decl)))
+           (cr:declaration-with-exported decl
+                                         (exported? exports declarations decl)))
          declarations))
 
-  ;; Does the header export decl?
-  (define (exported? exports decl)
-    (if exports (exported-entry? exports decl) #t))
+  ;; Does the header export decl, one of the file's declarations?
+  (define (exported? exports declarations decl)
+    (if exports (exported-entry? exports declarations decl) #t))
 
-  ;; Does one of these entries name decl?
-  (define (exported-entry? exports decl)
+  ;; Does one of the file's entries land on decl? A rule is in no export list,
+  ;; and a name the list holds alone is an `exp:` by definition; every other
+  ;; row asks whether an entry lands on it. A `type(T/N)` entry stands for its
+  ;; type and for every constructor and label of it (§6.2), so those two rows
+  ;; ask about the type they belong to.
+  (define (exported-entry? exports declarations decl)
     (match (cr:declaration-kind decl)
-      [(cr:dk_type)
-       (entry-of-name? exports cr:dk_type (cr:declaration-name decl))]
-      [(cr:dk_constructor) (entry-of-type? exports decl)]
-      [(cr:dk_field) (entry-of-type? exports decl)]
-      [(cr:dk_constraint)
-       (entry-of-arity? exports cr:dk_constraint (cr:declaration-name decl)
-                        (cr:declaration-arity decl))]
-      [(cr:dk_function)
-       (entry-of-arity? exports cr:dk_function (cr:declaration-name decl)
-                        (cr:declaration-arity decl))]
       [(cr:dk_rule) #f]
-      [(cr:dk_export) #t]))
+      [(cr:dk_export) #t]
+      [(cr:dk_type) (entry-lands? exports declarations decl)]
+      [(cr:dk_constructor) (type-entry-lands? exports declarations decl)]
+      [(cr:dk_field) (type-entry-lands? exports declarations decl)]
+      [(cr:dk_constraint) (entry-lands? exports declarations decl)]
+      [(cr:dk_function) (entry-lands? exports declarations decl)]))
 
-  ;; Does a `type(T/N)` entry name the type a constructor or a field belongs
-  ;; to? The declaration says which type that is: a field's owner is its
+  ;; Does one of the entries land on decl? `find-entry-target` is the lookup
+  ;; the header's own sites ask — and, since YCHR has one namespace for
+  ;; constraints and functions, a `c/N` entry names a function when the file
+  ;; declares no constraint of that name — so one rule decides both the link
+  ;; an entry writes and the mark a declaration gets (§4.4, §4.6).
+  (define (entry-lands? exports declarations decl)
+    (some? (find (lambda (entry) (lands-on? entry declarations decl)) exports)))
+
+  ;; Does the type a constructor or a field belongs to have an entry landing on
+  ;; it? The declaration says which type that is; a field's owner is its
   ;; constructor, whose name two types may share, so the owner cannot decide
   ;; this. A row of no type has no such entry.
-  (define (entry-of-type? exports decl)
+  (define (type-entry-lands? exports declarations decl)
     (let ([ty (cr:declaration-ty decl)])
-      (if ty (entry-of-name? exports cr:dk_type ty) #f)))
+      (if ty
+          (let ([type-decl (find-named declarations cr:dk_type ty none)])
+            (if type-decl
+                (entry-lands? exports declarations type-decl)
+                #f))
+          #f)))
 
-  ;; Does the export list hold an entry of this kind and name?
-  (define (entry-of-name? exports kind name)
-    (some? (find (lambda (entry)
-                   (and (eq? (cr:declaration-kind entry) kind)
-                        (string=? (cr:declaration-name entry) name)))
-                 exports)))
-
-  ;; Does it hold an entry of this kind, name and arity?
-  (define (entry-of-arity? exports kind name arity)
-    (some? (find (lambda (entry)
-                   (and (eq? (cr:declaration-kind entry) kind)
-                        (string=? (cr:declaration-name entry) name)
-                        (= (cr:declaration-arity entry) arity)))
-                 exports)))
+  ;; Does entry name decl, by the row it lands on?
+  (define (lands-on? entry declarations decl)
+    (let ([target (find-entry-target declarations
+                                     (cr:declaration-kind entry)
+                                     (cr:declaration-name entry)
+                                     (cr:declaration-arity entry))])
+      (and target (eq? target decl))))
 
   ;;; The header's two lists
 

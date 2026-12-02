@@ -25,11 +25,13 @@
     [(cx:hl_literal) "literal"]
     [(cx:hl_keyword) "keyword"]
     [(cx:hl_def) "def"]
+    [(cx:hl_def_schema) "def schema"]
     [(cx:hl_use) "use"]
     [(cx:hl_local) "use local"]
     [(cx:hl_unresolved) "unresolved"]
     [(cx:hl_variable) "variable"]
     [(cx:hl_directive) "directive"]
+    [(cx:hl_rule) "rule"]
     [(cx:hl_operator) "operator"]))
 
 ;; The text a piece holds.

@@ -1,7 +1,9 @@
 ;;; Tests for (code-explorer chr-decl): the declarations of a `.chr` file,
 ;;; their anchors, the export marks, the name sites and the class positions
-;;; (spec §6.2, §4.4). Every case is a string in this file: a fixture under
-;;; tests/fixtures/ would move the goldens.
+;;; (spec §6.2, §4.4). Every case here is a string: the page these declarations
+;;; are drawn on is the fixture `tests/fixtures/tree/nested/decl.chr`, whose
+;;; golden `tests/fixtures/golden/src/nested/decl.chr.html` the page tests
+;;; compare, character for character.
 ;;;
 ;;; One check per row of §6.2's table, then the rules that are easy to get
 ;;; wrong (the `:2` of a repeat, the `C-i` of a positional field, what
@@ -10,8 +12,7 @@
 ;;; Everything is local to the let: run.ss loads every test file into one
 ;;; process, so a top-level define here would shadow another file's.
 (import (chezscheme) (code-explorer chr-read) (code-explorer chr-decl)
-        (code-explorer chr-markup) (code-explorer text)
-        (code-explorer tests harness)
+        (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:))
 
 (let ()
@@ -428,19 +429,6 @@
                      (cons (site-line-problem path site "no token starts here")
                            bad))))])))
 
-  ;; The positions chr-decl decides the directive class at, as (line col).
-  (define (directive-positions info)
-    (map (lambda (c) (list (cr:class_position-line c) (cr:class_position-col c)))
-         (filter (lambda (c) (eq? (cr:class_position-kind c) cr:class_directive))
-                 (cr:chr_info-positions info))))
-
-  ;; The positions chr-markup classes a directive at, as (line col): the check
-  ;; that the two agree runs over every tracked file, and it is what says the
-  ;; page will not move when T03b draws from chr-decl's positions instead.
-  (define (head-positions sentences)
-    (map (lambda (head) (list (directive-head-line head) (directive-head-col head)))
-         (directive-heads sentences)))
-
   ;; One line of a failure, with the file, the line and the column in it (D41).
   (define (site-line-problem path site problem)
     (string-append path ":" (number->string (cr:site-line site)) ":"
@@ -670,6 +658,15 @@
                 (list #t #t #t #t #f #f #t #f #t #f #f)
                 (map (lambda (d) (cr:declaration-exported d)) (decls-of marks-text)))
 
+  ;; A `c/N` entry names a function when the file declares no constraint of that
+  ;; name (§6.3), and the mark follows the same lookup as the link: one rule for
+  ;; both, so a page cannot link an entry to a name it does not mark (§4.4).
+  (check-equal! "chr-decl: a c/N entry marks the function it links to"
+                (list #t)
+                (map (lambda (d) (cr:declaration-exported d))
+                     (decls-of (string-append ":- module(m, [shade/1]).\n"
+                                              ":- function shade/1.\n"))))
+
   ;; A field's owner is its constructor's name, and two types may declare one
   ;; constructor name: the mark has to come from the type the field belongs to
   ;; (§6.2's `type(T/N)` entry), not from the first constructor of that name.
@@ -775,24 +772,4 @@
   ;; a green suite red.
   (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"
                 (list #t #t)
-                (list (>= corpus-count 41) (>= corpus-declarations 2400)))
-  ;; The class positions a page marks: one per `:-` sentence chr-markup
-  ;; classes today, and one per rule. The next task draws them from here, so
-  ;; every position is compared with the library's own, by value and in order.
-  (check-equal! "chr-decl: the directive positions agree with chr-markup's heads"
-                '()
-                (let loop ([rest corpus-files] [bad '()])
-                  (cond
-                    [(null? rest) (reverse bad)]
-                    [else
-                     (let* ([path (car rest)]
-                            [result (read-chr (read-file->string path))])
-                       (loop (cdr rest)
-                             (match result
-                               [(cr:read_failed err) bad]
-                               [(cr:read_ok tokens sentences)
-                                (let ([mine (directive-positions (chr-info result path))]
-                                      [theirs (head-positions sentences)])
-                                  (if (equal? mine theirs)
-                                      bad
-                                      (cons path bad)))])))]))))
+                (list (>= corpus-count 41) (>= corpus-declarations 2400))))

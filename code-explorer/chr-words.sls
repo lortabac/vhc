@@ -30,10 +30,19 @@
   names the module and `use_module` brings names in, which is what T03's
   declaration parser reads.
 
-  A quoted atom is never one of these: `'fun'(...)` is a term named `fun`,
-  and the reader records the quote (§6.1). So the three predicates take an
-  unquoted atom's text, and the caller asks the quote first — (code-explorer
-  chr-markup)'s `quoted?`.
+  These predicates take a name, quotes off (atom-name's one rule, §6.2), and
+  whether a quoted atom may be one is the caller's decision:
+
+  - a directive word is: YCHR drops the quotes when it builds an `Atom`, so
+    `'chr_type'(T)` is the directive `chr_type(T)`, and (code-explorer
+    chr-decl) compares the unquoted name — which is why a position it finds
+    can fall on a quoted atom (Note [A declaration is a position, too] there);
+  - a keyword word is not: `'fun'(X)` is a *term* named `fun`, not the
+    keyword, so (code-explorer chr-markup)'s `atom-kind` asks its `quoted?`
+    before it asks `keyword-word?` (§6.1).
+
+  T02b had it the other way for the directive words as well; no tracked file
+  writes a quoted head, so no page moved.
 
   The installed YCHR is `d5af2bfb`, not the pin: `builtinOps` and the
   prelude's `op` declarations are identical at the two commits, so these

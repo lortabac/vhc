@@ -7,8 +7,10 @@
 ;;; marked up alike here, YCHR code is marked up by its own library, and
 ;;; text is text; a file that doesn't read gets the banner. The two Scheme
 ;;; kinds part at T05, where the links and the tooltips come: a .scm page
-;;; has neither, and it is never indexed (G10). A .chr page has no link and
-;;; no outline yet, and it is never indexed either (T03 brings the links).
+;;; has neither, and it is never indexed (G10). A .chr page is read, declared
+;;; and drawn — its own declarations' anchors, the names it places and its
+;;; outline — and it is never indexed either: the names a `use_module` would
+;;; place are T04's, and until then a page links into itself alone.
 ;;; At the end the run checks its own output and stops on a link that points
 ;;; nowhere.
 (library (code-explorer main)
@@ -46,8 +48,8 @@
   ;; what its names resolved to when it has names (spec §5.3). A stub stands
   ;; for a file that isn't text; text is text; Scheme code is read, marked
   ;; up and resolved against the index, a .scm is only marked up (G10), a
-  ;; .chr is read and marked up with no site at all, and a file the reader
-  ;; gives up on gets the banner.
+  ;; .chr is read and drawn from its own declarations with no cross-file use,
+  ;; and a file the reader gives up on gets the banner.
   (define (page-body index path content)
     (match content
       [(cx:stub_content reason size)
@@ -57,7 +59,9 @@
          [(cx:plain_text) (values (cx:make-text_body (split-lines text)) none none)]
          [(cx:scheme_code) (resolved-body index path text)]
          [(cx:scm_code) (values (scheme-body text (read-scheme text)) none none)]
-         [(cx:chr_code) (values (chr-body text (read-chr text)) none none)])]))
+         [(cx:chr_code)
+          (let-values ([(body info) (chr-page-body text (read-chr text) path)])
+            (values body info none))])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts and
   ;; its resolution. A file that reads and does not resolve is a bug in the

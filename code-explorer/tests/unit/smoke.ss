@@ -627,6 +627,29 @@
                           " The page is plain text (spec §3, D22).</p>")
                          0))
                  (not (some? (position-of broken-chr-page "class=\"tok" 0)))))
+    ;; A .chr page's header, its anchors and its outline (§6.2 with §4.1, §4.4
+    ;; and §4.6, G7): the module's name bare in a lib span, a declaration's own
+    ;; `def:` anchor, an outline naming it with its mark, and the export list's
+    ;; own entry a link to that anchor with G5's tooltip.
+    (check! "smoke: a .chr page names its module, its anchors and its outline"
+            (and (some? (position-of chr-page "<span class=\"lib\">core</span>" 0))
+                 (some? (position-of chr-page "id=\"def:format\"" 0))
+                 (some? (position-of chr-page "<details class=\"outline\"" 0))
+                 (some? (position-of
+                         chr-page ">format</a><span class=\"exp\">exported</span>"
+                         0))
+                 (some? (position-of
+                         chr-page
+                         (string-append "<a class=\"use\" href=\"#def:format\""
+                                        " title=\"type: defined in this file\">"
+                                        "format</a>")
+                         0))))
+    ;; A file the reader gave up on has neither: a guessed module name in its
+    ;; header would be a lie (D22, G7), and an outline to open with nothing in
+    ;; it is worse than none (D32).
+    (check! "smoke: a broken .chr has no module and no outline"
+            (and (not (some? (position-of broken-chr-page "class=\"lib\"" 0)))
+                 (not (some? (position-of broken-chr-page "<details" 0)))))
     ;; The report (§4.7, D29): the count the run printed is its total, the
     ;; total is its two sections, and each `#L` it links is a page it wrote.
     (check-equal! "smoke: the report's total is its two sections" 3
