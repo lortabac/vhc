@@ -7,8 +7,12 @@
     escape-text
     ;; A page's head and foot
     put-page-head! put-page-foot!
+    ;; The way up from a page to the output root
+    up-prefix
     ;; The hrefs a page wrote
-    hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-in-order
+    hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-links hrefs-in-order
+    ;; What a body's pieces point at
+    body-hrefs body-anchors
     ;; The page of one file
     file-page)
   (import (chezscheme) (vhc std) (vhc match)
@@ -86,18 +90,20 @@
 
   ;;; The page of one file
 
-  ;; The hrefs one page writes (spec §4.1): the style sheet, the
-  ;; sidebar's tree opened at this page, the entry page, and one per
-  ;; ancestor directory, pointing at that directory's node in the tree.
+  ;; The hrefs one page writes (spec §4.1, §4.4, §4.6): the style sheet, the
+  ;; sidebar's tree opened at this page, the entry page, one per ancestor
+  ;; directory pointing at that directory's node in the tree, and the links
+  ;; of its outline and its code, in that order.
   (define-record-type hrefs
-    (fields style tree home crumbs)
+    (fields style tree home crumbs links)
     (sealed #t))
 
   ;; The hrefs of a page, in the order the page writes them: what the link
   ;; step turns into the records the self-check reads.
   (define (hrefs-in-order hrefs)
     (append (list (hrefs-style hrefs) (hrefs-tree hrefs) (hrefs-home hrefs))
-            (hrefs-crumbs hrefs)))
+            (hrefs-crumbs hrefs)
+            (hrefs-links hrefs)))
 
   ;; depth copies of "../": the way up from a page to the output root.
   (define (up-prefix depth)
@@ -108,8 +114,9 @@
            (put-string port "../")
            (loop (- n 1)))))))
 
-  ;; The hrefs file-page writes, in the order it writes them.
-  (define (page-hrefs path depth)
+  ;; The hrefs file-page writes, in the order it writes them: the four of
+  ;; the frame and the links of the outline and the code.
+  (define (page-hrefs path depth links)
     (let ([up (up-prefix depth)]
           [len (string-length path)])
       (let loop ([i 0] [start 0] [dir ""] [crumbs '()])
@@ -121,7 +128,8 @@
                        ;; the marking; no tracked path has one.
                        (string-append up "tree.html?current=src/" path ".html")
                        (string-append up "index.html")
-                       (reverse crumbs))]
+                       (reverse crumbs)
+                       links)]
           [(char=? (string-ref path i) #\/)
            (let ([name (substring path start i)])
              (let ([next (if (string=? dir "") name (string-append dir "/" name))])
@@ -130,8 +138,11 @@
           [else (loop (+ i 1) start dir crumbs)]))))
 
   ;; The header: the link to the entry page, then the path as
-  ;; breadcrumbs. A root file has no crumb but its own name (spec §4.1).
-  (define (put-header! port path home-href crumb-hrefs)
+  ;; breadcrumbs, then the file's library name when it has one. A root file
+  ;; has no crumb but its own name (spec §4.1). The library name is plain
+  ;; text: it is the page's own name, so a link would lead to the page
+  ;; reading it, and the crumbs already say where it is (D32).
+  (define (put-header! port path home-href crumb-hrefs library)
     (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
     (put-escaped! port home-href)
     (put-string port "\">VHC code explorer</a> <nav class=\"crumbs\">")
@@ -141,7 +152,11 @@
           [(= i len)
            (put-string port "<span class=\"last\">")
            (put-escaped! port (substring path start i))
-           (put-string port "</span>")]
+           (put-string port "</span>")
+           (when library
+             (put-string port " <span class=\"lib\">")
+             (put-escaped! port library)
+             (put-string port "</span>"))]
           [(char=? (string-ref path i) #\/)
            (put-string port "<a href=\"")
            (put-escaped! port (car crumbs))
@@ -152,9 +167,110 @@
           [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
-  ;; One row of code: the number, as a link to the row, then the line.
-  ;; The number is its own element, so a copy takes no numbers (spec §3).
-  (define (put-line! port n line)
+  ;; The class a marked run gets (spec §4.3, §4.4, D33): the words a page
+  ;; writes and the style sheet matches. Two of them are two words: a local
+  ;; is a use that goes to a binder, and the style sheet tells it from a
+  ;; top-level use by the second one.
+  (define (highlight->class mark)
+    (match mark
+      [(cx:hl_comment) "comment"]
+      [(cx:hl_string) "string"]
+      [(cx:hl_literal) "literal"]
+      [(cx:hl_keyword) "keyword"]
+      [(cx:hl_def) "def"]
+      [(cx:hl_use) "use"]
+      [(cx:hl_local) "use local"]
+      [(cx:hl_unresolved) "unresolved"]))
+
+  ;; One piece of a line: plain source as it is, a marked run inside a span,
+  ;; the target of a link, or a link. The spans and the link have no padding
+  ;; and no separator of their own, so a copy of the page takes the code
+  ;; alone (spec §3, §4.2). The anchor and the href go through the escaper
+  ;; like every other value a page writes.
+  (define (put-piece! port piece)
+    (match piece
+      [(cx:plain text) (put-escaped! port text)]
+      [(cx:marked mark text) (put-span! port (highlight->class mark) none text)]
+      [(cx:anchored mark anchor text)
+       (put-span! port (highlight->class mark) (some anchor) text)]
+      [(cx:linked mark href title text)
+       (put-string port "<a class=\"")
+       (put-string port (highlight->class mark))
+       (put-string port "\" href=\"")
+       (put-escaped! port href)
+       (put-string port "\" title=\"")
+       (put-escaped! port title)
+       (put-string port "\">")
+       (put-escaped! port text)
+       (put-string port "</a>")]))
+
+  ;; A run inside a span: its class, its id when it is the target of a link,
+  ;; and its text.
+  (define (put-span! port class anchor text)
+    (put-string port "<span class=\"tok ")
+    (put-string port class)
+    (when anchor
+      (put-string port "\" id=\"")
+      (put-escaped! port anchor))
+    (put-string port "\">")
+    (put-escaped! port text)
+    (put-string port "</span>"))
+
+  ;; Writes every piece of a line, in order.
+  (define (put-pieces! port pieces)
+    (for-each (lambda (piece) (put-piece! port piece)) pieces))
+
+  ;; The hrefs of these pieces, consed onto acc: a linked run has one.
+  (define (pieces-hrefs pieces acc)
+    (let loop ([rest pieces] [acc acc])
+      (cond
+        [(null? rest) acc]
+        [else
+         (match (car rest)
+           [(cx:linked mark href title text) (loop (cdr rest) (cons href acc))]
+           [else (loop (cdr rest) acc)])])))
+
+  ;; The ids these pieces carry, consed onto acc: an anchored run has one.
+  (define (pieces-anchors pieces acc)
+    (let loop ([rest pieces] [acc acc])
+      (cond
+        [(null? rest) acc]
+        [else
+         (match (car rest)
+           [(cx:anchored mark anchor text) (loop (cdr rest) (cons anchor acc))]
+           [else (loop (cdr rest) acc)])])))
+
+  ;; The hrefs a body's pieces carry, in the order the page writes them: the
+  ;; links of its code. Nothing else has one (§4.4).
+  (define (body-hrefs body)
+    (match body
+      [(cx:code_body lines) (fold-lines lines pieces-hrefs)]
+      [else '()]))
+
+  ;; The ids a body's pieces carry, in the order the page writes them: the
+  ;; definitions its code anchors. A line's own anchor is its row's, not a
+  ;; piece's (§4.2).
+  (define (body-anchors body)
+    (match body
+      [(cx:code_body lines) (fold-lines lines pieces-anchors)]
+      [else '()]))
+
+  ;; The accumulator a fold over a body's lines gives, in document order.
+  (define (fold-lines lines piece-fold)
+    (let loop ([rest lines] [acc '()])
+      (cond
+        [(null? rest) (reverse acc)]
+        [else (loop (cdr rest) (piece-fold (car rest) acc))])))
+
+  ;; The lines of a text as pieces, one plain piece each: what a text page
+  ;; writes, and what a broken page writes under its banner.
+  (define (lines->pieces lines)
+    (map (lambda (line) (list (cx:make-plain line))) lines))
+
+  ;; One row of code: the number, as a link to the row, then the line's
+  ;; pieces. The number is its own element, so a copy takes no numbers
+  ;; (spec §3).
+  (define (put-line! port n pieces)
     (put-string port "<div class=\"line\" id=\"L")
     (put-string port (number->string n))
     (put-string port "\"><a class=\"ln\" href=\"#L")
@@ -162,10 +278,10 @@
     (put-string port "\">")
     (put-string port (number->string n))
     (put-string port "</a><span class=\"src\">")
-    (put-escaped! port line)
+    (put-pieces! port pieces)
     (put-string port "</span></div>\n"))
 
-  ;; The text of the file, one row per line. An empty file gives an empty
+  ;; The lines of the file, one row per line. An empty file gives an empty
   ;; main (spec §4.2).
   (define (put-code! port lines)
     (put-string port "<main class=\"code\">\n")
@@ -174,6 +290,15 @@
         (put-line! port n (car rest))
         (loop (+ n 1) (cdr rest))))
     (put-string port "</main>\n"))
+
+  ;; The banner of a file the reader gave up on, above its plain lines
+  ;; (spec §3, D22, D33): the sentence (code-explorer scheme-markup)
+  ;; builds, naming the line where the token it could not finish, or the
+  ;; bracket it could not match, starts.
+  (define (put-banner! port banner)
+    (put-string port "<p class=\"banner\">")
+    (put-escaped! port banner)
+    (put-string port "</p>\n"))
 
   ;; The stub of a file that isn't shown: its name, its byte size and why
   ;; (spec §3). The sentence is whole here: one clause per reason.
@@ -190,26 +315,82 @@
       [(cx:nul_byte) (put-string port "Not shown: it holds a NUL byte (spec §3, D28).")])
     (put-string port "</p>\n</main>\n"))
 
+  ;; The outline (spec §4.6): one entry per top-level definition, in file
+  ;; order, each a link to its line. An exported one is marked, and a name
+  ;; the file defines twice is marked once. A file with no definition has no
+  ;; outline: no empty details, and nothing to open (D32).
+  (define (put-outline! port outline)
+    (unless (null? outline)
+      (put-string port "<details class=\"outline\"><summary>Outline</summary><ol>\n")
+      (let loop ([rest outline] [marked '()])
+        (unless (null? rest)
+          (let ([entry (car rest)])
+            (put-outline-entry! port entry marked)
+            (loop (cdr rest) (cons (cx:outline_entry-name entry) marked)))))
+      (put-string port "</ol></details>\n")))
+
+  ;; One entry of the outline. marked are the names an earlier entry wrote:
+  ;; a name is marked exported once. The tooltip says which kind of line it
+  ;; is: a name the file only exports sits in the export list, and calling
+  ;; that a definition would be a lie the shallow resolver can't check
+  ;; (§4.6, D32).
+  (define (put-outline-entry! port entry marked)
+    (let ([line (cx:outline_entry-line entry)])
+      (put-string port "<li><a href=\"#L")
+      (put-string port (number->string line))
+      (put-string port "\" title=\"")
+      (put-string port (if (cx:outline_entry-export_only entry)
+                           "export at line "
+                           "definition at line "))
+      (put-string port (number->string line))
+      (put-string port "\">")
+      (put-escaped! port (cx:outline_entry-name entry))
+      (put-string port "</a>")
+      (when (and (cx:outline_entry-exported entry)
+                 (not (memp (lambda (name)
+                              (string=? name (cx:outline_entry-name entry)))
+                            marked)))
+        (put-string port "<span class=\"exp\">exported</span>"))
+      (put-string port "</li>\n")))
+
+  ;; The links an outline writes, in the order it writes them.
+  (define (outline-hrefs outline)
+    (map (lambda (entry)
+           (string-append "#L" (number->string (cx:outline_entry-line entry))))
+         outline))
+
   ;; The page of one file, the hrefs it wrote and the record of what it
-  ;; shows (spec §3). body is what the file gives its page. depth is the
-  ;; number of directories between the page and the output root: 1 for a
-  ;; file at the repo root.
-  (define (file-page path body depth)
-    (let ([hrefs (page-hrefs path depth)])
+  ;; shows (spec §3, §4.6). body is what the file gives its page, and info
+  ;; what its header and outline say, none for a file that has neither.
+  ;; depth is the number of directories between the page and the output
+  ;; root: 1 for a file at the repo root.
+  (define (file-page path body info depth)
+    (let* ([outline (if info (cx:page_info-outline info) '())]
+           [library (if info (cx:page_info-library info) none)]
+           [hrefs (page-hrefs path depth
+                              (append (outline-hrefs outline) (body-hrefs body)))])
       (let-values ([(port page-text) (open-string-output-port)])
         (put-page-head! port (string-append path " - VHC code explorer")
                         (hrefs-style hrefs) (some "file-page"))
         (put-frame! port (hrefs-tree hrefs))
-        (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs))
+        (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs) library)
+        (put-outline! port outline)
         ;; One clause per kind of body: each writes its markup and its
         ;; record from the same match, so a stub can't be recorded as a
         ;; text page.
         (let ([page (match body
                       [(cx:text_body lines)
+                       (put-code! port (lines->pieces lines))
+                       (cx:make-page path cx:text (length lines) '())]
+                      [(cx:code_body lines)
                        (put-code! port lines)
-                       (cx:make-page path cx:text (length lines))]
+                       (cx:make-page path cx:text (length lines) (body-anchors body))]
+                      [(cx:broken_body banner lines)
+                       (put-banner! port banner)
+                       (put-code! port (lines->pieces lines))
+                       (cx:make-page path cx:text (length lines) '())]
                       [(cx:stub_body reason size)
                        (put-stub! port path reason size)
-                       (cx:make-page path cx:binary 0)])])
+                       (cx:make-page path cx:binary 0 '())])])
           (put-page-foot! port)
           (values (page-text) hrefs page))))))

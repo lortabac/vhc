@@ -1,0 +1,219 @@
+;;; The unresolved report (spec §4.7, §2, Q1): the names that resolve to
+;;; nothing, split into the counted ones — the gaps the page exists for — and
+;;; the ones no count can judge, a file's names beside a library whose source
+;;; the repo does not have. The split is a pure function of the run's own
+;;; resolutions and the index; the page is one HTML document at the output
+;;; root, written by the link step beside the entry page and the tree.
+(library (code-explorer unresolved)
+  (export
+    ;; The split
+    split-unresolved
+    ;; The page
+    unresolved-page)
+  (import (chezscheme)
+          (vhc std) (vhc match)
+          (code-explorer text) (code-explorer page) (code-explorer link)
+          (code-explorer scheme-resolve) (code-explorer scheme-index)
+          (prefix (ychr ground-types cx_page) cx:)
+          (prefix (ychr ground-types cx_scheme) cs:))
+
+  ;;; The split
+
+  ;; The run's unresolved names in two lists (spec §4.7, Q1): the counted
+  ;; ones, and the ones a page's file cannot settle — a file that imports a
+  ;; library the repo has no source for, and a name no file of the repo
+  ;; defines, which may be that library's as easily as a typo. Both are
+  ;; (list cx:unresolved_file) in path order, each file's names in line
+  ;; order. uses: the run's (list cs:file_uses), which the run builds in path
+  ;; order by prepending, so the loop prepends too and the two agree without
+  ;; a sort; index: the run's index.
+  (define (split-unresolved index uses)
+    (let loop ([rest uses] [counted '()] [uncounted '()])
+      (cond
+        [(null? rest) (values counted uncounted)]
+        [else
+         (let* ([use (car rest)]
+                [path (cs:file_uses-path use)]
+                [resolved (cs:file_uses-resolved use)]
+                [sites (cs:resolved-occurrences resolved)]
+                [roles (map cs:occurrence-role sites)]
+                [names (unresolved-names sites)]
+                [judged? (imports-outside? index roles)])
+           (cond
+             [(null? names) (loop (cdr rest) counted uncounted)]
+             [judged?
+              (let-values ([(mine theirs)
+                            (partition (lambda (name)
+                                         (index-top-level-name?
+                                          index (cx:unresolved_name-name name)))
+                                       names)])
+                (loop (cdr rest)
+                      (add-file path mine counted)
+                      (add-file path theirs uncounted)))]
+             [else (loop (cdr rest) (add-file path names counted) uncounted)]))])))
+
+  ;; The unresolved names of some sites, in line order, as the report's
+  ;; records.
+  (define (unresolved-names sites)
+    (reverse
+     (fold-left
+      (lambda (acc site)
+        (match (cs:occurrence-role site)
+          [(cs:unresolved)
+           (cons (cx:make-unresolved_name
+                  (cs:token-text (cs:occurrence-token site))
+                  (cs:token-line (cs:occurrence-token site)))
+                 acc)]
+          [else acc]))
+      '()
+      sites)))
+
+  ;; Does the file take names from a library whose names nobody has? An
+  ;; external role is the one sign of it — no file of the repo claimed the
+  ;; name, and no import of the file said which library it is (§4.7) — but a
+  ;; library the report has a list of is no such library: its names are the
+  ;; explorer's own, and a name of one is no name it cannot judge (D30). So
+  ;; the test is an external role of a library the index has no list for,
+  ;; which is what keeps a file with no import counting its typos (D29).
+  (define (imports-outside? index roles)
+    (some? (memp (lambda (role)
+                   (match role
+                     [(cs:external library)
+                      (not (index-builtin-library? index library))]
+                     [else #f]))
+                 roles)))
+
+  ;; A file's names added to the report's list, when it has any: a file with
+  ;; no unresolved name is in no section.
+  (define (add-file path names files)
+    (if (null? names)
+        files
+        (cons (cx:make-unresolved_file path names) files)))
+
+  ;;; The page
+
+  ;; The page of the report (spec §4.7): its total, the counted names by file
+  ;; with a link to each line, and the names no count can judge by file. It
+  ;; sits at the output root, so its hrefs are root-relative like the two
+  ;; trees' and it has no sidebar (G9). Second value: the hrefs it wrote, in
+  ;; order: the style sheet's, the entry page's, then every file and line it
+  ;; links.
+  (define (unresolved-page counted uncounted)
+    (let-values ([(body hrefs) (report-body counted uncounted)])
+      (values
+       (call-with-string-output-port
+        (lambda (port)
+          (put-page-head! port "VHC code explorer: unresolved names" style-name none)
+          (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+          (put-string port index-name)
+          (put-string port "\">VHC code explorer</a> <h1>Unresolved names</h1></header>\n")
+          (put-string port "<main>\n")
+          (put-string port body)
+          (put-string port "</main>\n")
+          (put-page-foot! port)))
+       (cons style-name (cons index-name hrefs)))))
+
+  ;; The body of the report and the hrefs it holds.
+  (define (report-body counted uncounted)
+    (let-values ([(counted-html counted-hrefs) (section "counted" counted counted-words)])
+      (let-values ([(uncounted-html uncounted-hrefs)
+                    (section "uncounted" uncounted uncounted-words)])
+        (values
+         (string-append
+          "<p class=\"total\">" (number->string (total-of counted uncounted))
+          " unresolved names: " (number->string (names-of counted)) " counted, "
+          (number->string (names-of uncounted)) " not counted.</p>\n"
+          counted-html uncounted-html)
+         (append counted-hrefs uncounted-hrefs)))))
+
+  ;; The counted section's words, and the uncounted one's (spec §4.7, Q1).
+  (define counted-words
+    (string-append "A name here resolves to nothing: no binding of its file, "
+                   "no definition in the repo, and no import placed it. It is "
+                   "a gap in the resolver or a name nothing defines; a match "
+                   "pattern's head is one, since the resolver leaves it to X2 "
+                   "(D35)."))
+
+  ;; Q1's sentence: the page says what the second section cannot judge.
+  (define uncounted-words
+    (string-append "These files import libraries the repo has no source for, "
+                   "so a name here may be one of theirs: a typo in such a file "
+                   "is invisible."))
+
+  ;; The sentence a section shows instead of an empty list.
+  (define counted-empty "No counted name: every name of every file resolves.")
+  (define uncounted-empty "No uncounted name: no file leans on a library the repo has no source for.")
+
+  ;; One section: its heading and count, its sentence, and its files. The
+  ;; hrefs are the file links and the line links, in order.
+  (define (section class files words)
+    (let ([n (names-of files)])
+      (values
+       (string-append
+        "<section class=\"" class "\">\n<h2>" (heading class) ": "
+        (number->string n) "</h2>\n<p class=\"gap\">"
+        (escape-text (if (= n 0) (if (string=? class "counted") counted-empty uncounted-empty)
+                         words))
+        "</p>\n"
+        (files-html files)
+        "</section>\n")
+       (files-hrefs files))))
+
+  ;; What a section is called, for its heading.
+  (define (heading class)
+    (if (string=? class "counted") "Counted" "Not counted"))
+
+  ;; The files of a section: each a heading linking its page, and its names
+  ;; as a list of links to their lines. A section with no file writes nothing.
+  (define (files-html files)
+    (call-with-string-output-port
+     (lambda (port)
+       (for-each
+        (lambda (file)
+          (let ([path (cx:unresolved_file-path file)])
+            (put-string port "<h3><a class=\"file\" href=\"")
+            (put-string port (escape-text (page-name path)))
+            (put-string port "\">")
+            (put-string port (escape-text path))
+            (put-string port "</a></h3>\n<ul class=\"unresolved-list\">\n")
+            (for-each
+             (lambda (name)
+               (put-string port "<li><a href=\"")
+               (put-string port (escape-text (line-href path name)))
+               (put-string port "\">")
+               (put-string port (escape-text (cx:unresolved_name-name name)))
+               (put-string port "</a></li>\n"))
+             (cx:unresolved_file-names file))
+            (put-string port "</ul>\n")))
+        files))))
+
+  ;; The href of a name: its file's page and its line (spec §4.2).
+  (define (line-href path name)
+    (string-append (page-name path) "#L"
+                   (number->string (cx:unresolved_name-line name))))
+
+  ;; The hrefs of a section's files, in order: each file's page and then its
+  ;; names' lines. The loop builds the list backwards — a file's block
+  ;; reversed, in front — and one `reverse` at the end turns it round, so the
+  ;; copying is that block's alone and never the list built so far, which
+  ;; would be quadratic in the report's links (spec §13).
+  (define (files-hrefs files)
+    (reverse
+     (fold-left
+      (lambda (acc file)
+        (let* ([path (cx:unresolved_file-path file)]
+               [block (cons (page-name path)
+                            (map (lambda (name) (line-href path name))
+                                 (cx:unresolved_file-names file)))])
+          (append (reverse block) acc)))
+      '()
+      files)))
+
+  ;; The names of a section's files.
+  (define (names-of files)
+    (fold-left (lambda (n file) (+ n (length (cx:unresolved_file-names file))))
+               0 files))
+
+  ;; The names of both sections.
+  (define (total-of counted uncounted)
+    (+ (names-of counted) (names-of uncounted))))

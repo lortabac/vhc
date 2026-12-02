@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested/base.sls - VHC code explorer</title>
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="file-page">
+<iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/base.sls.html"></iframe>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">base.sls</span> <span class="lib">(nested base)</span></nav></header>
+<details class="outline"><summary>Outline</summary><ol>
+<li><a href="#L5" title="export at line 5">missing</a><span class="exp">exported</span></li>
+<li><a href="#L9" title="definition at line 9">twice</a><span class="exp">exported</span></li>
+</ol></details>
+<main class="code">
+<div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">;;; A library for the pages of an import (spec §5.4, §12): a name it</span></span></div>
+<div class="line" id="L2"><a class="ln" href="#L2">2</a><span class="src"><span class="tok comment">;;; defines, whose anchor is its definition, and a name it only exports,</span></span></div>
+<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">;;; whose anchor is in the export list.</span></span></div>
+<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src">(<span class="tok keyword">library</span> (nested base)</span></div>
+<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:twice" title="top-level: defined in this file">twice</a> <span class="tok def" id="exp:missing">missing</span>)</span></div>
+<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src">  (<span class="tok keyword">import</span> (chezscheme))</span></div>
+<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src"></span></div>
+<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src">  <span class="tok comment">;; n doubled.</span></span></div>
+<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:twice">twice</span> <a class="use local" href="#L9" title="local: bound at line 9">n</a>) (* <a class="use local" href="#L9" title="local: bound at line 9">n</a> <span class="tok literal">2</span>)))</span></div>
+</main>
+</body>
+</html>

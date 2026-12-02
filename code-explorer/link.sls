@@ -10,7 +10,7 @@
 (library (code-explorer link)
   (export
     ;; The output layout
-    index-name tree-name style-name script-name page-name depth-of
+    index-name tree-name unresolved-name style-name script-name page-name depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
@@ -34,6 +34,10 @@
 
   ;; The tree the sidebar shows: the same tree, directories closed.
   (define tree-name "tree.html")
+
+  ;; The unresolved report (spec §4.7): at the output root, and no sidebar
+  ;; (G9), like the two trees.
+  (define unresolved-name "unresolved.html")
 
   ;; The style sheet and the script, in the assets/ dir (spec §3, §9).
   (define style-name "assets/style.css")
@@ -167,10 +171,10 @@
 
   (define (tree-hrefs paths) (map page-name paths))
 
-  ;; The entry page: the count and the whole tree, every directory open
-  ;; (spec §3). Second value: the hrefs it wrote, in order: the style
-  ;; sheet's, then the page of each path.
-  (define (entry-page paths)
+  ;; The entry page: the count, the unresolved line and the whole tree, every
+  ;; directory open (spec §3, §4.7, Q3). Second value: the hrefs it wrote, in
+  ;; order: the style sheet's, the report's, then the page of each path.
+  (define (entry-page paths unresolved)
     (let ([sorted (list-sort string<? paths)])
       (values
        (call-with-string-output-port
@@ -180,37 +184,52 @@
           (put-string port "<p>")
           (put-string port (number->string (length sorted)))
           (put-string port " files.</p>\n")
+          (put-string port "<p class=\"unresolved\"><a href=\"")
+          (put-string port unresolved-name)
+          (put-string port "\">")
+          (put-string port (number->string unresolved))
+          (put-string port " unresolved names</a></p>\n")
           (write-tree! port sorted (some " open") none)
           (put-page-foot! port)))
-       (append (list style-name) (tree-hrefs sorted)))))
+       (append (list style-name unresolved-name) (tree-hrefs sorted)))))
 
   ;; The tree page: the same tree, every directory closed, the script that
   ;; opens the current file's path and marks its link (spec §4.1, §9), and
   ;; links that load their page in the top window (§4.5). The script is
   ;; the last thing in the body: nothing is drawn before the tree (spec §13).
   ;; Second value: the hrefs it wrote, in order: the style sheet's, the
-  ;; page of each path, and the script's.
+  ;; entry page's, the page of each path, and the script's.
   (define (tree-page paths)
     (let ([sorted (list-sort string<? paths)])
       (values
        (call-with-string-output-port
         (lambda (port)
           (put-page-head! port "VHC code explorer: files" style-name none)
+          ;; The frame's one way home (spec §4.1, D38): a link that loads the
+          ;; entry page beside the tree, since a link inside the frame would
+          ;; open there instead.
+          (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+          (put-string port index-name)
+          (put-string port "\"")
+          (put-string port top-target)
+          (put-string port ">VHC code explorer</a></header>\n")
           (write-tree! port sorted none (some top-target))
           (put-string port "<script src=\"")
           (put-string port script-name)
           (put-string port "\"></script>\n")
           (put-page-foot! port)))
-       (append (list style-name) (tree-hrefs sorted) (list script-name)))))
+       (append (list style-name index-name) (tree-hrefs sorted)
+               (list script-name)))))
 
   ;; The link records of the hrefs a page of owner wrote, in order: the
   ;; pages of a file and the trees record what they wrote with it.
   (define (links-of owner hrefs)
     (map (lambda (href) (cx:make-link owner href)) hrefs))
 
-  ;; Writes index.html into out-dir. Gives its links.
-  (define (write-entry-page! out-dir paths)
-    (let-values ([(html hrefs) (entry-page paths)])
+  ;; Writes index.html into out-dir, with the unresolved count the report
+  ;; page holds (spec §4.7, Q3). Gives its links.
+  (define (write-entry-page! out-dir paths unresolved)
+    (let-values ([(html hrefs) (entry-page paths unresolved)])
       (write-utf8-file! (string-append out-dir "/" index-name) html)
       (links-of index-name hrefs)))
 
@@ -335,23 +354,41 @@
   (define (target-known? pages path)
     (or (string=? path index-name)
         (string=? path tree-name)
+        (string=? path unresolved-name)
         (string=? path style-name)
         (string=? path script-name)
         (some? (hashtable-lookup pages path))))
 
-  ;; Is fragment an anchor of the page at path?
-  (define (anchor-known? pages dirs path fragment)
+  ;; The ids the run wrote, as one set: "path#anchor" for every anchor of
+  ;; every page (spec §10). A page's line anchors are not in it: they follow
+  ;; from its line count, and the table would carry a row per line of the
+  ;; repo.
+  (define (anchor-set pages)
+    (let ([table (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (page)
+         (let ([name (page-name (cx:page-path page))])
+           (for-each (lambda (anchor)
+                       (hashtable-set! table (string-append name "#" anchor) #t))
+                     (cx:page-anchors page))))
+       pages)
+      table))
+
+  ;; Is fragment an anchor of the page at path? A definition's anchor is one
+  ;; the page recorded, and a line's follows from its line count (§4.2, §4.4).
+  (define (anchor-known? pages dirs anchors path fragment)
     (let ([page (hashtable-lookup pages path)])
       (cond
         [(or (string=? path style-name) (string=? path script-name)) #f]
         [(string=? path index-name) (dir-anchor? dirs fragment)]
         [(string=? path tree-name) (dir-anchor? dirs fragment)]
+        [(hashtable-contains? anchors (string-append path "#" fragment)) #t]
         [page (line-anchor? page fragment)]
         [else #f])))
 
   ;; Does link point at a page and an anchor the run wrote? An href with
   ;; no fragment is a link to the page alone.
-  (define (resolves? pages dirs link)
+  (define (resolves? pages dirs anchors link)
     (let ([target (resolve-href (cx:link-page link) (href-target (cx:link-href link)))])
       (cond
         [(not target) #f]
@@ -361,7 +398,7 @@
              [(not fragment) (target-known? pages target)]
              [else
               (and (target-known? pages target)
-                   (anchor-known? pages dirs target fragment))]))])))
+                   (anchor-known? pages dirs anchors target fragment))]))])))
 
   ;; The links of a run that don't resolve, in the order the run wrote
   ;; them: what main prints before it gives up. paths: the run's paths,
@@ -369,5 +406,6 @@
   ;; the run. links: every (page, href) it wrote.
   (define (check-links paths pages links)
     (let ([by-name (pages-by-name pages)]
-          [dirs (dir-set paths)])
-      (filter (lambda (link) (not (resolves? by-name dirs link))) links))))
+          [dirs (dir-set paths)]
+          [anchors (anchor-set pages)])
+      (filter (lambda (link) (not (resolves? by-name dirs anchors link))) links))))

@@ -11,6 +11,10 @@
   --rule: #d9d9d9;
   --mark: #fdf3b5;
   --link: #0b57d0;
+  --comment: #6b7280;
+  --string: #0a7d3c;
+  --literal: #9a4a00;
+  --keyword: #7a3e9d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +25,10 @@
     --rule: #34383f;
     --mark: #3d3714;
     --link: #8ab4f8;
+    --comment: #8b949e;
+    --string: #7ee787;
+    --literal: #ffa657;
+    --keyword: #d2a8ff;
   }
 }
 
@@ -78,6 +86,13 @@ a:hover {
   color: var(--muted);
 }
 
+/* The library the file belongs to (spec §4.1, D32): the name the checker
+   would print, grey like the file it follows. */
+.head .lib {
+  color: var(--muted);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
 /* The code: one row per line, the number stuck to the left (spec §4.2). */
 .code {
   overflow-x: auto;
@@ -112,6 +127,141 @@ a:hover {
   white-space: pre;
 }
 
+/* The classes a page marks (spec §4.3, D33): a comment, a string or a
+   literal. The span adds nothing but colour: no padding, no separator,
+   so a copy of the code takes the code alone (spec §3, §4.2). */
+.tok.comment {
+  color: var(--comment);
+}
+
+.tok.string {
+  color: var(--string);
+}
+
+.tok.literal {
+  color: var(--literal);
+}
+
+/* A keyword of the dialect (spec §4.3). */
+.tok.keyword {
+  color: var(--keyword);
+}
+
+/* A name the file defines (spec §4.4, D32): its name is the page's
+   def: anchor, so a #def: jump lands on it and not on the row. */
+.tok.def {
+  font-weight: 600;
+}
+
+.tok.def:target {
+  background: var(--mark);
+}
+
+/* A name that resolves to nothing (spec §5): marked, not hidden, and no
+   link to follow. */
+.tok.unresolved {
+  text-decoration: underline wavy var(--muted);
+}
+
+/* A use (spec §4.4, D32): the name itself is the link, so a copy of the
+   code takes the code and a thin rule keeps the link visible without
+   colouring half a page. Solid, never dotted: dotted is a guess's mark
+   (§4.4, D22), which is X2's and not this resolver's to spend. */
+a.use {
+  color: inherit;
+  text-decoration: underline solid var(--rule);
+  text-decoration-thickness: 1px;
+}
+
+a.use:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+/* A local's link goes a few lines up, usually to the line just above: no
+   rule under every binder's use. */
+a.use.local {
+  text-decoration: none;
+}
+
+a.use.local:hover {
+  text-decoration: underline;
+}
+
+/* The outline (spec §4.6, D32): every definition of the file, in file
+   order, above the code. */
+.outline {
+  padding: 0.4em 0.75em;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.95em;
+}
+
+.outline summary {
+  cursor: pointer;
+}
+
+.outline ol {
+  margin: 0.2em 0 0;
+  padding-left: 1.6em;
+}
+
+.outline .exp {
+  margin-left: 0.5em;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+/* The unresolved report (spec §4.7, D29): the entry page's count line, the
+   page's own `total`, its two sections (each a file and its names as a
+   list) and the sentence over a section. No sidebar frame: the page is at
+   the output root, like the two trees (G9). */
+.unresolved {
+  margin: 0 0.75em;
+}
+
+main {
+  padding: 0 0.75em 2em;
+}
+
+.total {
+  margin: 0.75em 0;
+  font-size: 1.05em;
+}
+
+.counted,
+.uncounted {
+  margin: 0 0 1.5em;
+  padding-top: 0.25em;
+  border-top: 1px solid var(--rule);
+}
+
+.counted h2,
+.uncounted h2 {
+  margin: 0.75em 0 0.25em;
+  font-size: 1.1em;
+}
+
+.counted h3,
+.uncounted h3 {
+  margin: 1em 0 0.2em;
+  font-size: 1em;
+}
+
+.gap {
+  margin: 0.2em 0 0.6em;
+  color: var(--muted);
+}
+
+.unresolved-list {
+  margin: 0;
+  padding-left: 1.6em;
+  columns: 16em;
+}
+
+.unresolved-list li {
+  break-inside: avoid;
+}
+
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a
    link to one marks that node. */
 .tree {
@@ -120,6 +270,16 @@ a:hover {
 
 .tree summary {
   cursor: pointer;
+}
+
+/* A nested directory's contents sit one step right of its own summary
+   (spec §4.1, D37): the margin is on the nested <details> alone, so it
+   accumulates with the nesting and needs no rule per depth, while a
+   top-level directory stays flush and lines up with the files beside it.
+   The deepest path this repo has — six levels — takes 4em of the 20em
+   sidebar. */
+.tree details details {
+  margin-left: 0.8em;
 }
 
 details:target > summary {
@@ -142,13 +302,17 @@ body.file-page {
   padding-left: var(--sidebar);
 }
 
+/* The frame's height is its own (spec §4.1, D40): an iframe is a replaced
+   element, so `height: auto` takes its intrinsic 150px and a `bottom: 0`
+   beside `top: 0` is ignored instead of stretching it. 100% of the
+   viewport, which is a fixed box's containing block. */
 .tree-frame {
   box-sizing: border-box;
   position: fixed;
   top: 0;
   left: 0;
-  bottom: 0;
   width: var(--sidebar);
+  height: 100%;
   border: 0;
   border-right: 1px solid var(--rule);
   background: var(--bg);
@@ -159,6 +323,15 @@ body.file-page {
 .tree a.current {
   font-weight: 600;
   color: var(--fg);
+}
+
+/* The banner of a file the reader gave up on (spec §3, D22): why its
+   page is plain text. The page's own font, like the stub. */
+.banner {
+  margin: 0;
+  padding: 0.6em 0.75em;
+  border-bottom: 1px solid var(--rule);
+  background: var(--mark);
 }
 
 /* The page of a file that isn't shown (spec §3): its name, its size and

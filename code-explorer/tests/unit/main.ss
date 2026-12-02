@@ -17,6 +17,99 @@
         [(string=? (substring str i (+ i m)) sub) #t]
         [else (loop (+ i 1))]))))
 
+;; Does str have sub in it, from index from on: where it starts, or #f.
+(define (position-of str sub from)
+  (let ([n (string-length str)] [m (string-length sub)])
+    (let loop ([i from])
+      (cond
+        [(> (+ i m) n) #f]
+        [(string=? (substring str i (+ i m)) sub) i]
+        [else (loop (+ i 1))]))))
+
+;; Is text one or more digits and nothing else?
+(define (digits? text)
+  (let loop ([i 0])
+    (cond
+      [(= i (string-length text)) (> i 0)]
+      [(char-numeric? (string-ref text i)) (loop (+ i 1))]
+      [else #f])))
+
+;; Is number a number written with exactly one decimal, N.N (D36): one or
+;; more digits, one dot, one digit. "1 s" and "1.23 s" are both out.
+(define (one-decimal? number)
+  (let ([at (position-of number "." 0)])
+    (and at
+         (digits? (substring number 0 at))
+         (= 1 (- (string-length number) at 1))
+         (digits? (substring number (+ at 1) (string-length number))))))
+
+;; Is line the run's time line, "explorer: N.N s" (D36)? The number is read,
+;; not assumed: the run's own wall time is what it reports, one decimal.
+(define (time-line? line)
+  (define prefix "explorer: ")
+  (define suffix " s")
+  (and (> (string-length line) (+ (string-length prefix) (string-length suffix)))
+       (let ([have-prefix (substring line 0 (string-length prefix))]
+             [have-suffix (substring line (- (string-length line)
+                                             (string-length suffix))
+                                     (string-length line))])
+         (and (string=? have-prefix prefix)
+              (string=? have-suffix suffix)
+              (one-decimal?
+               (substring line (string-length prefix)
+                          (- (string-length line) (string-length suffix))))))))
+
+;; The value of the attribute name in the text of an opening tag, or #f. The
+;; generator writes name="value", so that spelling is the search (§4.3).
+(define (attribute tag name)
+  (let* ([marker (string-append " " name "=\"")]
+         [at (position-of tag marker 0)])
+    (and at
+         (let* ([start (+ at (string-length marker))]
+                [end (position-of tag "\"" start)])
+           (and end (substring tag start end))))))
+
+;; The page's use anchors, as (href title) pairs, in page order.
+(define (use-links page)
+  (let loop ([from 0] [found '()])
+    (let ([at (position-of page "<a class=\"use" from)])
+      (cond
+        [(not at) (reverse found)]
+        [else
+         (let ([end (position-of page ">" at)])
+           (if (not end)
+               (reverse found)
+               (let ([tag (substring page at (+ end 1))])
+                 (loop (+ end 1)
+                       (cons (list (attribute tag "href") (attribute tag "title"))
+                             found)))))]))))
+
+;; Is title one of the four tooltips D32 gives a link?
+(define (link-tooltip? title)
+  (or (and title (string=? title "top-level: defined in this file"))
+      (and title (= 0 (or (position-of title "local: bound at line " 0) -1)))
+      (and title (= 0 (or (position-of title "library (" 0) -1)))
+      (and title (= 0 (or (position-of title "(" 0) -1)))))
+
+;; The problems one use anchor has (§4.4, D32), as a list of words: no href,
+;; no fragment, a fragment the page holds no id for, or no known tooltip.
+(define (use-link-problems page link)
+  (let* ([href (car link)] [title (car (cdr link))])
+    (append
+     (if href '() (list "no href"))
+     (if (and href (position-of href "#" 0)) '() (list "no fragment"))
+     (if (and href
+              (not (char=? (string-ref href 0) #\#))
+              (position-of href "#" 0))
+         '()                                    ; another page: not read here
+         (if (and href
+                  (let* ([at (position-of href "#" 0)]
+                         [id (substring href (+ at 1) (string-length href))])
+                    (position-of page (string-append "id=\"" id "\"") 0)))
+             '()
+             (list "no such id")))
+     (if (link-tooltip? title) '() (list "no tooltip")))))
+
 ;; The text of a file, "" if it is not there.
 (define (slurp-or-empty path)
   (if (file-exists? path) (read-file->string path) ""))
@@ -85,8 +178,15 @@
 
 (check-equal! "main: three arguments" 0 status)
 (check! "main: prints the entry page" (contains? printed page-path))
+;; The count as the line it is: a substring test would pass "10 unresolved
+;; names" for "0 unresolved names", and this is the only unit guard on it.
 (check! "main: prints the unresolved count"
-        (contains? printed "0 unresolved names"))
+        (some? (memp (lambda (line) (string=? line "explorer: 0 unresolved names"))
+                     (split-lines printed))))
+;; The run says how long it took, as the one line §13's target is read off
+;; (D36): a two-file run prints its own time, however small.
+(check! "main: prints the run's time"
+        (some? (memp time-line? (split-lines printed))))
 (check! "main: writes a page" (> (string-length page) 0))
 ;; The list file's blank line and trailing newline are not paths.
 (check! "main: counts the paths" (contains? page "<p>2 files.</p>"))
@@ -134,6 +234,40 @@
         (and (contains? src-page "<iframe class=\"tree-frame\"")
              (contains? (slurp-or-empty (string-append out-dir "/tree.html"))
                         "target=\"_top\"")))
+
+;;; A Scheme page holds what the glue wrote (spec §4.3, §4.4, §4.6)
+
+(check! "main: a definition's name is the anchor"
+        (contains? src-page "<span class=\"tok def\" id=\"def:"))
+
+;; A use inside the file is a link: to the definition's anchor, or to the
+;; line that binds it. Every use anchor the page holds is one — a fragment
+;; the page has an id for, and a tooltip D32 names — and there are many of
+;; them: one link in a page of thousands of names would not be the glue
+;; working (§4.4, D32, D36).
+;; The words once each: a failure names the fault, not 200 links.
+(define (words-once words)
+  (fold-left (lambda (acc word)
+               (if (memp (lambda (other) (string=? other word)) acc)
+                   acc
+                   (append acc (list word))))
+             '()
+             words))
+
+(let ([links (use-links src-page)])
+  (check-equal! "main: the page has many use links" #t (>= (length links) 100))
+  (check-equal! "main: a use is a link" '()
+                (words-once
+                 (fold-left (lambda (acc link)
+                              (append (use-link-problems src-page link) acc))
+                            '()
+                            links))))
+
+(check! "main: the outline of a page with definitions"
+        (contains? src-page "<details class=\"outline\">"))
+
+(check! "main: the header names the library"
+        (contains? src-page "<span class=\"lib\">(vhc std)</span>"))
 
 ;;; The self-check fails the run
 

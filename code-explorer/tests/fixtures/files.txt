@@ -6,3 +6,10 @@ binary.bin
 nul.txt
 nested/lib.sls
 nested/deep/deep.chr
+nested/broken.sls
+nested/broken-string.sls
+nested/tiny.scm
+nested/script
+nested/base.sls
+nested/uses.sls
+nested/forms.sls

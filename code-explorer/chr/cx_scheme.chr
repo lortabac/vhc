@@ -1,0 +1,235 @@
+% What the Scheme reader gives the rest of X1 (spec §5.1): the file's
+% tokens with their positions, and its forms; what the resolver makes of
+% those forms (spec §5.3): the file's top-level definitions and, for each
+% name site in it, what that site is; and what the index knows about a
+% file from its header (spec §5.2, §5.4): its library name and the names
+% it exports. The reader's and the resolver's types live together because
+% the resolver's records hold the reader's tokens, no copies. §10 keeps
+% them out of cx_page, whose types name no language.
+:- module(cx_scheme, [type(token_kind/0), type(token/0), type(form/0),
+                      type(read_reason/0), type(read_error/0),
+                      type(read_result/0), type(definition_kind/0),
+                      type(definition/0), type(binding/0), type(role/0),
+                      type(occurrence/0), type(resolved/0),
+                      type(library_name/0), type(export/0),
+                      type(interface/0), type(import_env/0),
+                      type(imported_name/0), type(open_library/0),
+                      type(import_spec/0), type(rename_pair/0),
+                      type(imported_names/0),
+                      type(file_uses/0), type(page_facts/0)]).
+:- use_module(scheme).
+
+% What a token is (spec §5.1). A line comment is a `;` to the end of the
+% line, without the newline; a block comment is `#| … |#`, and the two
+% are apart because §7 asks for a block comment by name. The rest are the
+% reader's reading of the leaves: brackets, the four literal kinds, an
+% identifier, a `.`, and the four marks that quote what follows. An
+% other literal is one token whatever `#` starts it: #t, #!eof, #<void>,
+% #%foo, #; and the four #' #` #, #,@ marks, so that the mark in one of
+% them is not a token of its own.
+:- chr_type token_kind ---> line_comment ; block_comment
+                          ; open_bracket ; close_bracket
+                          ; string_lit ; char_lit ; number_lit ; other_lit
+                          ; identifier ; dot
+                          ; quote_mark ; quasiquote_mark
+                          ; unquote_mark ; unquote_splice_mark.
+
+% One token: its kind, its text as the source had it, and where it starts.
+% line and col are 1-based and col counts characters, not bytes. A block
+% comment or a string that spans lines is one token: line is its first
+% line and its text holds the newlines. Every consumer depends on that:
+% §4.3 shows a token's text, §7 quotes a Note that may run over lines.
+:- chr_type token ---> token(kind :: token_kind, text :: string,
+                             line :: int, col :: int).
+
+% A form of the file: a leaf token, a bracketed group, or a form with a
+% mark on the front. group holds the two bracket tokens, so a renderer
+% can tell `(a)` from `[a]`; quoted holds the mark (`'` ` ` `,` `,@`).
+% The items share the tokens of the token list, no copies.
+:- chr_type form ---> atom(token :: token)
+                    ; group(open :: token, items :: list(form),
+                            close :: token)
+                    ; quoted(mark :: token, inner :: form).
+
+% Why the reader stopped (§5.1; the messages are G8's). The unterminated
+% three are a token that never ends before the file does, unclosed_bracket
+% an opener with no close, unexpected_close a close with no open.
+:- chr_type read_reason ---> unterminated_string ; unterminated_block_comment
+                           ; unterminated_symbol ; unclosed_bracket
+                           ; unexpected_close.
+
+% A read that stopped: the reason and where it gave up. line and col are
+% that of the token it could not finish, or of the bracket that broke.
+:- chr_type read_error ---> read_error(reason :: read_reason,
+                                       line :: int, col :: int).
+
+% What read-scheme gives: the tokens and the forms of a file, or the
+% first error. Both lists are in file order, and a form holds token
+% records of the token list itself, no copies. The forms are a subset:
+% no comment becomes a form.
+:- chr_type read_result ---> read_ok(tokens :: list(token),
+                                     forms :: list(form))
+                           ; read_failed(error :: read_error).
+
+% What a top-level definition is (spec §5.3). def_value is a `define` of a
+% variable or of a procedure, or a name a `define-values` binds; def_export
+% is a name a library exports and does not define, whose anchor is in the
+% export list; and T06 adds the three a form mints its names as: def_record
+% for a record's name, constructor, predicate and accessors, def_condition
+% for a condition's four, and def_syntax for a `define-syntax`'s name. The
+% kind is no use of a page's: a name is drawn by its anchor and its token.
+:- chr_type definition_kind ---> def_value ; def_export ; def_record
+                               ; def_condition ; def_syntax.
+
+% A top-level definition: its kind, its anchor (§4.4), the token it is
+% written at, and its name. The anchor comes from the name, so a page keeps
+% it when an edit moves the definition; two definitions of one name in a
+% file differ by a `:2`, `:3` suffix. The name is no copy of the token's
+% text: a record's constructor and predicate are written nowhere but in the
+% record's own name, so their token spells the record and their name does
+% not (§5.3, D35).
+:- chr_type definition ---> definition(kind :: definition_kind,
+                                       anchor :: string,
+                                       token :: token,
+                                       name :: string).
+
+% A local binding: the token of the name it binds, and the name. The token's
+% line is the line a use links to, so a page needs nothing else of the
+% binding. The name is apart because a body's `define-record-type` binds a
+% constructor its token does not spell: the token says `box` and the name
+% says `make-box` (§5.3, D35).
+:- chr_type binding ---> binding(token :: token, name :: string).
+
+% What one name site is (spec §4.3, §4.4, §5.3, §5.5): a form head that
+% is a keyword, and so not a use; the name at a definition; the name at a
+% local binder; a use of a top-level definition; a use of a local
+% binding; a use of a library's definition, with the library, the anchor
+% and the file it is in (§5.4), since the index keeps strings and not
+% tokens (D12); a name from a library with no file in the repo (§4.7); the
+% identifier of a library name, with the library's file when the index has
+% one; and a name nothing places (§4.7).
+:- chr_type role ---> keyword
+                    ; definition_name(definition)
+                    ; binder(binding)
+                    ; top(definition)
+                    ; local(binding)
+                    ; imported(library :: library_name, path :: string,
+                               anchor :: string)
+                    ; external(library :: library_name)
+                    ; library_ref(library :: library_name,
+                                  path :: opt(string))
+                    ; unresolved.
+
+% One name site: what it is, and its token.
+:- chr_type occurrence ---> occurrence(role :: role, token :: token).
+
+% What resolve-file gives for one file (spec §5.3): its top-level
+% definitions in file order, and its name sites in (line, col) order. One
+% token holds one site, except the names a record mints: its constructor and
+% its predicate are written nowhere but in the record's own name, so those
+% sites share its token's position (§5.3, D35). A renderer that draws the
+% source walks its own tokens and takes the sites at the position it is at:
+% the two read the file separately (§5.1, D12), so no record is compared by
+% identity.
+:- chr_type resolved ---> resolved(definitions :: list(definition),
+                                   occurrences :: list(occurrence)).
+
+% A library name (spec §5.2, §5.4): its parts, in order, without the
+% parentheses. `(vhc backend lower)` has three, and its file is
+% `vhc/backend/lower.sls`: the parts say the path, so the index is keyed
+% by path and two files claiming one name cannot tie (§5.5).
+:- chr_type library_name ---> library_name(parts :: list(string)).
+
+% One name a library exports (spec §5.4): the name as its header spells
+% it, the file that holds the anchor, and the anchor (§4.4). The file is
+% the exporting one for a name it defines, its own with an `exp:` anchor
+% for a name it doesn't, and the library that does define it when the
+% export is followed one step.
+:- chr_type export ---> export(name :: string, path :: string,
+                               anchor :: string).
+
+% What one file says about itself (spec §5.2, §5.4), as the index keeps
+% it: its path, its library name (none for a program), the names its
+% header exports in header order, and the names of its top-level
+% definitions in file order. No token: the index keeps only strings
+% (§13, D12), and the pages read every file again.
+:- chr_type interface ---> interface(path :: string,
+                                    library :: opt(library_name),
+                                    exports :: list(export),
+                                    definitions :: list(string)).
+
+% What the resolver is given of the other files (spec §5.4, §4.7): the
+% interfaces of the files that have one, under the path each is at; the
+% names `(chezscheme)` and `(rnrs)` export, under the library each is from;
+% and the same names the other way round, under a key for each library, so
+% that an `only` set over one of those libraries can name the rest of it as
+% taken away (D30). Two tables and not one: a hashtable is looked up by key
+% and never walked (§13).
+% The first table is the whole of the libraries: one is found by path, and a
+% scan per import would be a scan of the whole repo. The second is Q2's two
+% lists, and it is what makes a name of `(chezscheme)` in a file with no
+% `import` a plain name and no gap (D30): such a library has no source here,
+% so the file's name is nobody's and the page says so. Nothing iterates
+% either table, so no hashtable order can reach the output (§13). A library
+% with no interface here has no file the index could read (§4.7).
+:- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
+                                       builtin :: hashtable(string, library_name),
+                                       builtin_names :: hashtable(string, list(string))).
+
+% A name an `(import ...)` form brings in (spec §5.4): from a library the
+% index has, with the file and the anchor its definition is at; or from a
+% library with no file in the repo, and then it is a plain name (§4.7).
+:- chr_type imported_name ---> imported_from(name :: string,
+                                            library :: library_name,
+                                            path :: string,
+                                            anchor :: string)
+                             ; imported_outside(name :: string,
+                                               library :: library_name).
+
+% One spec of an `(import ...)` form (spec §5.4), as plain data: the
+% library it names, and the set operations wrapped around it. A `for` is
+% not here — its levels are no names, so it is dropped as the form is
+% read — and neither is a token: the index keeps a file's specs across its
+% two stages, and no token may outlive the read it came from (§13, D12).
+:- chr_type import_spec ---> whole(library :: library_name)
+                           ; only_set(inner :: import_spec,
+                                      names :: list(string))
+                           ; except_set(inner :: import_spec,
+                                        names :: list(string))
+                           ; prefixed(inner :: import_spec, prefix :: string)
+                           ; renamed(inner :: import_spec,
+                                     pairs :: list(rename_pair)).
+
+% One `(from to)` of a `rename` set (spec §5.4): the name the library
+% knows and the name the importing file uses.
+:- chr_type rename_pair ---> rename_pair(from :: string, to :: string).
+
+% A library an `(import ...)` form takes names from whole (spec §5.4): the
+% library, and the prefix the form puts in front of its names, if any. A
+% prefix is the one thing a form can say about the names of a library that
+% has no file in the repo: `(prefix (rnrs) r:)` makes `r:car` one of them.
+:- chr_type open_library ---> open_library(library :: library_name,
+                                           prefix :: opt(string)).
+
+% What one `(import ...)` form brings in (spec §5.4): the names, in the
+% order the form's specs declare them; the libraries it takes names from
+% whole, which is every name the form does not spell out; and the names
+% its `only`, `except` and `rename` sets asked for and the library does not
+% export. The last two are for the unresolved report (§4.7): a use of one
+% is not a name the file could have got.
+:- chr_type imported_names ---> imported_names(names :: list(imported_name),
+                                               open :: list(open_library),
+                                               excluded :: list(string)).
+
+% One file as the page pass leaves it for the links (spec §10, T05): its
+% path and its resolution, or none for a file that did not resolve. The
+% page pass already has both, so the link pass reads no file again.
+:- chr_type file_uses ---> file_uses(path :: string, resolved :: resolved).
+
+% What a page shows about the file beyond its code (spec §4.1, §4.6): the
+% library name of its header, the names the header exports, and its
+% resolution. The index has the first two and the page pass the third, so
+% the two meet here and the page reads no file twice (G12).
+:- chr_type page_facts ---> page_facts(library :: opt(library_name),
+                                       exports :: list(string),
+                                       resolved :: resolved).

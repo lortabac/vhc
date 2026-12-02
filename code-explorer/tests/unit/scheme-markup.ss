@@ -1,0 +1,568 @@
+;;; Tests for (code-explorer scheme-markup): the pieces of a Scheme file's
+;;; page, the classes and the links the resolver gives them, the banner of a
+;;; broken file, and the invariant that the pieces give the source back
+;;; (spec §3, §4.3, §4.4, D22, D33). Data only: a body is compared through
+;;; the views below, never as HTML.
+(import (chezscheme) (code-explorer scheme-markup) (code-explorer scheme-read)
+        (code-explorer scheme-resolve) (code-explorer scheme-import)
+        (code-explorer text) (code-explorer tests harness)
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
+        (prefix (ychr ground-types cx_scheme) cs:))
+
+;;; Views
+
+;; A piece as the checks compare it: plain source, or a class and its
+;; text. The class is the word the style sheet uses (spec §4.3).
+(define (piece-view piece)
+  (match piece
+    [(cx:plain str) (list 'plain str)]
+    [(cx:marked mark str) (list 'marked (class-of mark) str)]
+    [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
+    [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
+
+;; A highlight as its class name: the word a page writes, and one of them is
+;; two words (spec §4.3).
+(define (class-of mark)
+  (match mark
+    [(cx:hl_comment) "comment"]
+    [(cx:hl_string) "string"]
+    [(cx:hl_literal) "literal"]
+    [(cx:hl_keyword) "keyword"]
+    [(cx:hl_def) "def"]
+    [(cx:hl_use) "use"]
+    [(cx:hl_local) "use local"]
+    [(cx:hl_unresolved) "unresolved"]))
+
+;; An interface a test builds by hand: the file a library name says, its
+;; parts, and the names it exports, each with its own def: anchor.
+(define (interface-at path parts exports)
+  (cs:make-interface path
+                     (some (cs:make-library_name parts))
+                     (map (lambda (name)
+                            (cs:make-export name path (string-append "def:" name)))
+                          exports)
+                     exports))
+
+;; The facts of a text resolved against env, with the library name and the
+;; exports a header would give it (or '() and none).
+(define (facts-of env path text)
+  (let ([result (read-scheme text)])
+    (cs:make-page_facts (library-of env path result)
+                        (exports-of env path result)
+                        (resolve-file env path result))))
+
+(define (library-of env path result)
+  (let ([iface (file-interface path result)])
+    (if iface (cs:interface-library iface) none)))
+
+(define (exports-of env path result)
+  (let ([iface (file-interface path result)])
+    (if iface (map cs:export-name (cs:interface-exports iface)) '())))
+
+;; The pieces of a linked page of text at depth, against env.
+(define (linked-lines-at env path text depth)
+  (let* ([result (read-scheme text)]
+         [facts (cs:make-page_facts (library-of env path result)
+                                    (exports-of env path result)
+                                    (resolve-file env path result))])
+    (match (scheme-linked-body text result depth facts)
+      [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
+      [(cx:broken_body banner lines) (list 'broken banner lines)])))
+
+;; The pieces of a linked page at the repo root, against no interface.
+(define (linked-lines text)
+  (linked-lines-at (import-env-of '()) "x/fixture.ss" text 1))
+
+;; The pieces of a text that reads, one piece list per line.
+(define (lines-of text)
+  (match (scheme-body text (read-scheme text))
+    [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
+    [(cx:broken_body banner lines) (list 'broken banner lines)]))
+
+;; The text a piece holds.
+(define (piece-text piece)
+  (match piece
+    [(cx:plain str) str]
+    [(cx:marked mark str) str]
+    [(cx:anchored mark anchor str) str]
+    [(cx:linked mark href title str) str]))
+
+;; A line's pieces as the source line again.
+(define (pieces-text pieces)
+  (apply string-append (map piece-text pieces)))
+
+;;; One line, every kind of token
+
+(check-equal! "scheme-markup: one line, every class"
+              (list (list (list 'plain "(")
+                          (list 'plain "f")
+                          (list 'plain " ")
+                          (list 'plain "'")
+                          (list 'plain "q")
+                          (list 'plain " ")
+                          (list 'plain "`")
+                          (list 'plain "r")
+                          (list 'plain " ")
+                          (list 'plain ",")
+                          (list 'plain "s")
+                          (list 'plain " ")
+                          (list 'plain ",@")
+                          (list 'plain "t")
+                          (list 'plain " ")
+                          (list 'marked "string" "\"x\"")
+                          (list 'plain " ")
+                          (list 'marked "literal" "1")
+                          (list 'plain " ")
+                          (list 'marked "literal" "#\\c")
+                          (list 'plain " ")
+                          (list 'marked "literal" "#t")
+                          (list 'plain " ")
+                          (list 'plain ".")
+                          (list 'plain ")")
+                          (list 'plain " ")
+                          (list 'marked "comment" "; c")))
+              (lines-of "(f 'q `r ,s ,@t \"x\" 1 #\\c #t .) ; c"))
+
+;; The T01 reader files the four marks and #; as other literals, so #' is
+;; a token and the x after it another. None of the five is a value, so a
+;; page leaves it plain, like the ' and , it pairs with (D33).
+(check-equal! "scheme-markup: #'x is two plain pieces"
+              (list (list (list 'plain "#'") (list 'plain "x")))
+              (lines-of "#'x"))
+(check-equal! "scheme-markup: a datum comment and a boolean"
+              (list (list (list 'plain "#;") (list 'plain " ")
+                          (list 'marked "literal" "#t")))
+              (lines-of "#; #t"))
+;; All five, side by side: the reader files each one as an other literal,
+;; and a page leaves each one plain (D33).
+(check-equal! "scheme-markup: the five marks T01 files as literals are plain"
+              (list (list (list 'plain "#'") (list 'plain " ")
+                          (list 'plain "#`") (list 'plain " ")
+                          (list 'plain "#,") (list 'plain " ")
+                          (list 'plain "#,@") (list 'plain " ")
+                          (list 'plain "#;")))
+              (lines-of "#' #` #, #,@ #;"))
+
+;;; Tokens that cross lines
+
+(check-equal! "scheme-markup: a block comment over two lines"
+              (list (list (list 'marked "comment" "#| a"))
+                    (list (list 'marked "comment" "b |#")
+                          (list 'plain " ")
+                          (list 'plain "x")))
+              (lines-of "#| a\nb |# x"))
+(check-equal! "scheme-markup: a string over two lines"
+              (list (list (list 'marked "string" "\"a"))
+                    (list (list 'marked "string" "b\"")))
+              (lines-of "\"a\nb\""))
+;; A verbatim symbol is an identifier, so its pieces are plain: only the
+;; three classes are marked this task.
+(check-equal! "scheme-markup: a verbatim symbol over two lines"
+              (list (list (list 'plain "|a")) (list (list 'plain "b|")))
+              (lines-of "|a\nb|"))
+(check-equal! "scheme-markup: a #\\ and the newline after it"
+              (list (list (list 'marked "literal" "#\\"))
+                    (list (list 'plain "(") (list 'plain "x") (list 'plain ")")))
+              (lines-of "#\\\n(x)"))
+;; The empty middle line is a line with no piece, and no empty span.
+(check-equal! "scheme-markup: a blank line inside a block comment"
+              (list (list (list 'marked "comment" "#| a"))
+                    '()
+                    (list (list 'marked "comment" " b |#")))
+              (lines-of "#| a\n\n b |#"))
+
+;;; Lines with no token, and no text
+
+;; The tail of a line is plain source, trailing spaces and all (spec §3).
+(check-equal! "scheme-markup: trailing spaces and a blank line"
+              (list (list (list 'plain "x") (list 'plain "  "))
+                    '()
+                    (list (list 'plain "y")))
+              (lines-of "x  \n\ny"))
+(check-equal! "scheme-markup: an empty text has no line" '()
+              (lines-of ""))
+(check-equal! "scheme-markup: a text of one newline has one empty line" (list '())
+              (lines-of "\n"))
+
+;;; The source comes back
+
+;; Does the markup keep text: one piece list per source line, and each
+;; line's pieces give the line back. This is what a page copies (§3).
+(define (keeps-text? text)
+  (let ([lines (split-lines text)])
+    (match (scheme-body text (read-scheme text))
+      [(cx:code_body pieces)
+       (and (= (length pieces) (length lines))
+            (for-all (lambda (one-line source) (string=? (pieces-text one-line)
+                                                         source))
+                     pieces lines))]
+      [(cx:broken_body _ _) #f])))
+
+(check! "scheme-markup: vhc/backend/lower.sls comes back"
+        (keeps-text? (read-file->string "vhc/backend/lower.sls")))
+(check! "scheme-markup: bin/vhc-check comes back"
+        (keeps-text? (read-file->string "bin/vhc-check")))
+(check! "scheme-markup: checker/prims/chez.scm comes back"
+        (keeps-text? (read-file->string "checker/prims/chez.scm")))
+(check! "scheme-markup: a text with no line end comes back"
+        (keeps-text? "x"))
+(check! "scheme-markup: a text of blank lines comes back" (keeps-text? "\n\n\na"))
+(check! "scheme-markup: a block comment at the end comes back"
+        (keeps-text? "(a)\n#| b\n c |#\n"))
+
+;;; The classes
+
+;; The class names the markup of text uses, each once, in the order the
+;; page meets them.
+(define (classes-of text)
+  (let ([all (match (scheme-body text (read-scheme text))
+               [(cx:code_body lines) (apply append lines)]
+               [(cx:broken_body banner lines) '()])])
+    (let loop ([pieces all] [seen '()])
+      (cond
+        [(null? pieces) (reverse seen)]
+        [else
+         (match (car pieces)
+           [(cx:plain str) (loop (cdr pieces) seen)]
+           [(cx:marked mark str)
+            (let ([class (class-of mark)])
+              (if (memp (lambda (s) (string=? s class)) seen)
+                  (loop (cdr pieces) seen)
+                  (loop (cdr pieces) (cons class seen))))])]))))
+
+;; Only three classes this task (spec §4.3): the keyword class and the
+;; name at a definition come with T05's resolver.
+(check-equal! "scheme-markup: the classes are comment, string and literal"
+              (list "comment" "string" "literal")
+              (classes-of "#| c |# ; d\n\"s\" 1 #\\a #t foo (bar) .\n"))
+
+;;; The classes and the links the resolver gives (spec §4.3, §4.4)
+
+;; The piece at index i of a line of a body, the line counted from 1.
+(define (piece-at body line i)
+  (list-ref (list-ref body (- line 1)) i))
+
+;; The pieces of one line, for the checks that read one line of a page.
+(define (line-of env path text depth line)
+  (let loop ([lines (linked-lines-at env path text depth)] [n 1])
+    (cond
+      [(null? lines) 'no-line]
+      [(= n line) (car lines)]
+      [else (loop (cdr lines) (+ n 1))])))
+
+;; A local binding is a link to its binder's line, and a use of it is the
+;; same link: one piece each (spec §4.4).
+(check-equal! "scheme-markup: a binder and its use link to the binder's line"
+              (list (list 'plain "(") (list 'marked "keyword" "define")
+                    (list 'plain " ") (list 'plain "(")
+                    (list 'anchored "def" "def:f" "f") (list 'plain " ")
+                    (list 'linked "use local" "#L1" "local: bound at line 1" "x")
+                    (list 'plain ")") (list 'plain " ")
+                    (list 'linked "use local" "#L1" "local: bound at line 1" "x")
+                    (list 'plain ")"))
+              (car (linked-lines "(define (f x) x)\n")))
+
+;; A use of a top-level definition goes to the anchor of the definition's
+;; name, and the name at the definition carries that anchor.
+(check-equal! "scheme-markup: a top-level use goes to the definition's anchor"
+              (list (list (list 'plain "(")
+                          (list 'linked "use" "#def:a" "top-level: defined in this file" "a")
+                          (list 'plain ")")))
+              (cdr (linked-lines "(define (a) 1)\n(a)\n")))
+
+;; Two definitions of one name: the anchors differ, and a use goes to the
+;; first (spec §4.4, G2).
+(check-equal! "scheme-markup: a second definition gets :2, the use goes to the first"
+              (list (list 'anchored "def" "def:f" "f")
+                    (list 'anchored "def" "def:f:2" "f")
+                    (list 'linked "use" "#def:f" "top-level: defined in this file" "f"))
+              (let ([body (linked-lines "(define f 1)\n(define f 2)\n(f)\n")])
+                (list (piece-at body 1 3) (piece-at body 2 3) (piece-at body 3 1))))
+
+;; A name from a library with no file is plain text, and it is not a link
+;; either (spec §4.7).
+(check-equal! "scheme-markup: a name of a library with no file is plain"
+              (list (list 'plain "(") (list 'plain "car") (list 'plain " ")
+                    (list 'marked "literal" "1") (list 'plain ")"))
+              (car (cdr (linked-lines "(import (chezscheme))\n(car 1)\n"))))
+
+;; A name nothing places is marked unresolved and links nowhere (§4.7).
+(check-equal! "scheme-markup: an unresolved name is marked and links nowhere"
+              (list (list 'plain "(") (list 'marked "unresolved" "unknown")
+                    (list 'plain ")"))
+              (car (linked-lines "(unknown)\n")))
+
+;; A form head that is no definition and no local is a keyword (§4.3).
+(check-equal! "scheme-markup: a form head is a keyword"
+              (list (list 'plain "(") (list 'marked "keyword" "if")
+                    (list 'plain " ") (list 'marked "literal" "1") (list 'plain ")"))
+              (car (linked-lines "(if 1)\n")))
+
+;; An imported name is a link to the other page, through the same `../`×depth
+;; the frame uses, and its tooltip says which library and which file (§4.6).
+(define std-env
+  (import-env-of (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair")))))
+
+(check-equal! "scheme-markup: an imported use is a link to the other page"
+              (list (list 'plain "(")
+                    (list 'linked "use" "../src/vhc/std.sls.html#def:pair"
+                          "(vhc std) vhc/std.sls" "pair")
+                    (list 'plain ")"))
+              (line-of std-env "x/f.ss" "(import (vhc std))\n(pair)\n" 1 2))
+
+(check-equal! "scheme-markup: the way up is the page's own depth"
+              (list (list 'plain "(")
+                    (list 'linked "use" "../../../src/vhc/std.sls.html#def:pair"
+                          "(vhc std) vhc/std.sls" "pair")
+                    (list 'plain ")"))
+              (line-of std-env "x/f.ss" "(import (vhc std))\n(pair)\n" 3 2))
+
+;; A name an export list minted goes to its `exp:` anchor, which is in the
+;; library's own page (§5.4).
+(define exp-env
+  (import-env-of (list (cs:make-interface "vhc/exp.sls"
+                                          (some (cs:make-library_name (list "vhc" "exp")))
+                                          (list (cs:make-export "ghost" "vhc/exp.sls"
+                                                                "exp:ghost"))
+                                          '()))))
+
+(check-equal! "scheme-markup: an imported exp: anchor is the library's own"
+              (list (list 'plain "(")
+                    (list 'linked "use" "../src/vhc/exp.sls.html#exp:ghost"
+                          "(vhc exp) vhc/exp.sls" "ghost")
+                    (list 'plain ")"))
+              (line-of exp-env "x/f.ss" "(import (vhc exp))\n(ghost)\n" 1 2))
+
+;; A library name in an import spec is a link to that library's page; the
+;; file's own library name in its header is plain text, and a library with no
+;; file is plain too (§4.4, §4.5, §4.7).
+(define header-env
+  (import-env-of
+   (list (interface-at "vhc/std.sls" (list "vhc" "std") (list "pair"))
+         (interface-at "checker/keywords.sls" (list "checker" "keywords")
+                       (list "keyword?")))))
+
+(define header-text
+  (string-append "(library (vhc own)\n"
+                 "  (export f)\n"
+                 "  (import (checker keywords) (chezscheme))\n"
+                 "  (define (f) keyword?))\n"))
+
+(check-equal! "scheme-markup: a library name links to its page"
+              (list (list 'plain "  ") (list 'plain "(")
+                    (list 'marked "keyword" "import") (list 'plain " ")
+                    (list 'plain "(")
+                    (list 'linked "use" "../../src/checker/keywords.sls.html"
+                          "library (checker keywords)" "checker")
+                    (list 'plain " ")
+                    (list 'linked "use" "../../src/checker/keywords.sls.html"
+                          "library (checker keywords)" "keywords")
+                    (list 'plain ")") (list 'plain " ")
+                    (list 'plain "(") (list 'plain "chezscheme") (list 'plain ")")
+                    (list 'plain ")"))
+              (line-of header-env "vhc/own.sls" header-text 2 3))
+
+;; The file's own library name in its own header: plain text, no self-link.
+(check-equal! "scheme-markup: the file's own library name is plain"
+              (list (list 'plain "(") (list 'marked "keyword" "library")
+                    (list 'plain " ") (list 'plain "(") (list 'plain "vhc")
+                    (list 'plain " ") (list 'plain "own") (list 'plain ")"))
+              (line-of header-env "vhc/own.sls" header-text 2 1))
+
+;; A name whose line is in the page's own text but which the outline shows
+;; too: the definition's name carries the anchor the use goes to (§4.4).
+(check-equal! "scheme-markup: a definition's name is the anchor, not a link"
+              (list 'anchored "def" "def:a" "a")
+              (piece-at (linked-lines "(define (a) 1)\n") 1 4))
+
+;;; The page's info: its library name and its outline (spec §4.6, D32)
+
+;; A header that exports two of its three names marks both and the third not,
+;; and all three are listed with the line each is on: the export list's name
+;; the file does not define comes first, and it is an export and no
+;; definition (§4.6, D32).
+(let* ([text (string-append "(library (x y)\n"
+                            "  (export two three)\n"
+                            "  (import (chezscheme))\n"
+                            "\n"
+                            "  (define (one) 1)\n"
+                            "  (define (two) 2))\n")]
+       [facts (facts-of (import-env-of '()) "x/y.sls" text)]
+       [info (scheme-info facts)])
+  (check-equal! "scheme-markup: the outline marks the exported names"
+                (list (some "(x y)")
+                      (list (list "three" 2 #t #t)
+                            (list "one" 5 #f #f)
+                            (list "two" 6 #t #f)))
+                (list (cx:page_info-library info)
+                      (map (lambda (entry)
+                             (list (cx:outline_entry-name entry)
+                                   (cx:outline_entry-line entry)
+                                   (cx:outline_entry-exported entry)
+                                   (cx:outline_entry-export_only entry)))
+                           (cx:page_info-outline info)))))
+
+;; A file with no top-level definition and no library header has neither:
+;; the page writes no outline and names no library.
+(check-equal! "scheme-markup: a program's info is empty" (list none '())
+              (let ([info (scheme-info (facts-of (import-env-of '()) "x/p.ss"
+                                                 "(display 1)\n"))])
+                (list (cx:page_info-library info) (cx:page_info-outline info))))
+
+;;; A `.scm` page has no link and no anchor (spec §3, G10)
+
+(define (anchored? piece)
+  (match piece
+    [(cx:anchored mark anchor str) #t]
+    [else #f]))
+
+(define (linked? piece)
+  (match piece
+    [(cx:linked mark href title str) #t]
+    [else #f]))
+
+;; Does a body hold a piece the test accepts?
+(define (some-piece? body test?)
+  (match body
+    [(cx:code_body lines) (some? (memp test? (apply append lines)))]
+    [(cx:broken_body banner lines) #f]
+    [(cx:text_body lines) #f]
+    [(cx:stub_body reason size) #f]))
+
+;; The body scheme-body writes is the one T02 wrote: a comment, a string, a
+;; literal, and every name plain.
+(check-equal! "scheme-markup: a .scm body carries no link and no anchor"
+              (list #f #f)
+              (let ([body (scheme-body "(define x 1)" (read-scheme "(define x 1)"))])
+                (list (some-piece? body anchored?) (some-piece? body linked?))))
+
+;;; The source comes back, with the links on (spec §3)
+
+;; Does a linked body keep the text, as the unlinked one does?
+(define (linked-keeps-text? env path text depth)
+  (let ([lines (split-lines text)])
+    (match (scheme-linked-body text (read-scheme text) depth
+                               (facts-of env path text))
+      [(cx:code_body pieces)
+       (and (= (length pieces) (length lines))
+            (for-all (lambda (one-line source) (string=? (pieces-text one-line) source))
+                     pieces lines))]
+      [(cx:broken_body _ _) #f])))
+
+(check! "scheme-markup: a linked text comes back"
+        (linked-keeps-text? (import-env-of '()) "x/f.ss"
+                            "(define (f x) (g x \"s\"))\n  (unknown 1)\n" 1))
+
+(check! "scheme-markup: vhc/backend/lower.sls comes back linked"
+        (linked-keeps-text? (import-env-of '()) "vhc/backend/lower.sls"
+                            (read-file->string "vhc/backend/lower.sls") 4))
+
+(check! "scheme-markup: bin/vhc-check comes back linked"
+        (linked-keeps-text? (import-env-of '()) "bin/vhc-check"
+                            (read-file->string "bin/vhc-check") 1))
+
+;;; A site no token meets stops the run (§5.1, G12)
+
+;; Does thunk raise?
+(define (raises? thunk)
+  (guard (condition [else #t]) (thunk) #f))
+
+;; The text of a body, with its occurrences moved by shift.
+(define (linked-with-shifted-sites text shift)
+  (let* ([result (read-scheme text)]
+         [resolved (resolve-file (import-env-of '()) "x/f.ss" result)]
+         [moved (map shift (cs:resolved-occurrences resolved))]
+         [facts (cs:make-page_facts none '()
+                                    (cs:make-resolved (cs:resolved-definitions resolved)
+                                                      moved))])
+    (scheme-linked-body text result 1 facts)))
+
+;; A site one column behind its token is a site the markup has passed, and a
+;; name that would come out wrong: the run stops instead of writing it.
+(check! "scheme-markup: a site behind its token stops the run"
+        (raises? (lambda ()
+                   (linked-with-shifted-sites
+                    "(define (f x) x)\n"
+                    (lambda (occ)
+                      (cs:make-occurrence (cs:occurrence-role occ)
+                                          (cs:token-with-col (cs:occurrence-token occ)
+                                                             (- (cs:token-col
+                                                                 (cs:occurrence-token occ))
+                                                                1))))))))
+
+;; A site past the last token is a name marked nowhere: the run stops too.
+(check! "scheme-markup: a site no token meets stops the run"
+        (raises? (lambda ()
+                   (linked-with-shifted-sites
+                    "(define (f x) x)\n"
+                    (lambda (occ)
+                      (cs:make-occurrence (cs:occurrence-role occ)
+                                          (cs:token-with-line (cs:occurrence-token occ)
+                                                              99)))))))
+
+;;; Broken files
+
+;; The banner and the plain lines of a text the reader gives up on.
+(define (broken-view text)
+  (match (scheme-body text (read-scheme text))
+    [(cx:broken_body banner lines) (list banner lines)]
+    [(cx:code_body _) (list 'read-ok)]))
+
+(check-equal! "scheme-markup: the banner of an unterminated string"
+              (list (string-append
+                     "Not highlighted: line 1 opens a string that never ends."
+                     " The page is plain text (spec §3, D22).")
+                    (list "\"abc"))
+              (broken-view "\"abc"))
+(check-equal! "scheme-markup: the banner of an unterminated block comment"
+              (list (string-append
+                     "Not highlighted: line 1 opens a #| comment that never ends."
+                     " The page is plain text (spec §3, D22).")
+                    (list "#| a"))
+              (broken-view "#| a"))
+(check-equal! "scheme-markup: the banner of an unterminated verbatim symbol"
+              (list (string-append
+                     "Not highlighted: line 1 opens a |…| symbol that never ends."
+                     " The page is plain text (spec §3, D22).")
+                    (list "|a"))
+              (broken-view "|a"))
+(check-equal! "scheme-markup: the banner of a bracket that never closes"
+              (list (string-append
+                     "Not highlighted: line 1 opens a bracket that never closes."
+                     " The page is plain text (spec §3, D22).")
+                    (list "(a"))
+              (broken-view "(a"))
+(check-equal! "scheme-markup: the banner of a bracket never opened"
+              (list (string-append
+                     "Not highlighted: line 1 closes a bracket that was never opened."
+                     " The page is plain text (spec §3, D22).")
+                    (list ")"))
+              (broken-view ")"))
+;; The line is the one the token starts on, and the column is not in the
+;; sentence: a broken page on line 2 says 2 (spec §17 D33).
+(check-equal! "scheme-markup: the banner names the line the token starts on"
+              (list (string-append
+                     "Not highlighted: line 2 opens a string that never ends."
+                     " The page is plain text (spec §3, D22).")
+                    (list "x" "\"abc"))
+              (broken-view "x\n\"abc"))
+;; A token that crosses lines: this string starts on line 1 and the
+;; reader meets the end of the file on line 2, and the banner says 1.
+(check-equal! "scheme-markup: a string the file ends inside says its first line"
+              (list (string-append
+                     "Not highlighted: line 1 opens a string that never ends."
+                     " The page is plain text (spec §3, D22).")
+                    (list "\"a" " b"))
+              (broken-view "\"a\n b"))
+;; A whole file of the repo, broken on purpose: a banner and its lines.
+(check! "scheme-markup: a broken fixture gets the banner and its lines"
+        (let ([text (read-file->string
+                     "tests/checker/fail/syntax-read-unbalanced.sls")])
+          (match (scheme-body text (read-scheme text))
+            [(cx:broken_body banner lines)
+             (and (string=? banner
+                            (string-append
+                             "Not highlighted: line 2 opens a bracket that never closes."
+                             " The page is plain text (spec §3, D22)."))
+                  (equal? lines (split-lines text)))]
+            [(cx:code_body lines) #f])))

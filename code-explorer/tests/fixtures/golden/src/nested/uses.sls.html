@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested/uses.sls - VHC code explorer</title>
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="file-page">
+<iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/uses.sls.html"></iframe>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">uses.sls</span> <span class="lib">(nested uses)</span></nav></header>
+<details class="outline"><summary>Outline</summary><ol>
+<li><a href="#L11" title="definition at line 11">add-one</a></li>
+<li><a href="#L16" title="definition at line 16">call</a><span class="exp">exported</span></li>
+</ol></details>
+<main class="code">
+<div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">;;; The page of a file that imports one (spec §5.4, §4.4): a local binder,</span></span></div>
+<div class="line" id="L2"><a class="ln" href="#L2">2</a><span class="src"><span class="tok comment">;;; a top-level definition used further down, a use of the library's</span></span></div>
+<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">;;; definition, a use of the name it only exports, and a name that resolves</span></span></div>
+<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src"><span class="tok comment">;;; to nothing. No (chezscheme) here: that library claims every name it</span></span></div>
+<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok comment">;;; doesn't, and then nothing on the page is left unresolved.</span></span></div>
+<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src">(<span class="tok keyword">library</span> (nested uses)</span></div>
+<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:call" title="top-level: defined in this file">call</a>)</span></div>
+<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src">  (<span class="tok keyword">import</span> (<a class="use" href="../../src/nested/base.sls.html" title="library (nested base)">nested</a> <a class="use" href="../../src/nested/base.sls.html" title="library (nested base)">base</a>))</span></div>
+<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"></span></div>
+<div class="line" id="L10"><a class="ln" href="#L10">10</a><span class="src">  <span class="tok comment">;; A local binder, used in its own body.</span></span></div>
+<div class="line" id="L11"><a class="ln" href="#L11">11</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:add-one">add-one</span> <a class="use local" href="#L11" title="local: bound at line 11">n</a>) <a class="use local" href="#L11" title="local: bound at line 11">n</a>)</span></div>
+<div class="line" id="L12"><a class="ln" href="#L12">12</a><span class="src"></span></div>
+<div class="line" id="L13"><a class="ln" href="#L13">13</a><span class="src">  <span class="tok comment">;; The kinds of use in one body: a local, a top-level definition, the</span></span></div>
+<div class="line" id="L14"><a class="ln" href="#L14">14</a><span class="src">  <span class="tok comment">;; library's definition, the name it only exports, and one that resolves</span></span></div>
+<div class="line" id="L15"><a class="ln" href="#L15">15</a><span class="src">  <span class="tok comment">;; to nothing.</span></span></div>
+<div class="line" id="L16"><a class="ln" href="#L16">16</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:call">call</span> <a class="use local" href="#L16" title="local: bound at line 16">n</a>)</span></div>
+<div class="line" id="L17"><a class="ln" href="#L17">17</a><span class="src">    (<span class="tok keyword">let</span> ([<a class="use local" href="#L17" title="local: bound at line 17">m</a> (<a class="use" href="#def:add-one" title="top-level: defined in this file">add-one</a> <a class="use local" href="#L16" title="local: bound at line 16">n</a>)])</span></div>
+<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src">      (<a class="use" href="../../src/nested/base.sls.html#def:twice" title="(nested base) nested/base.sls">twice</a> <a class="use local" href="#L17" title="local: bound at line 17">m</a>)</span></div>
+<div class="line" id="L19"><a class="ln" href="#L19">19</a><span class="src">      <a class="use" href="../../src/nested/base.sls.html#exp:missing" title="(nested base) nested/base.sls">missing</a></span></div>
+<div class="line" id="L20"><a class="ln" href="#L20">20</a><span class="src">      <span class="tok unresolved">ghost</span></span></div>
+<div class="line" id="L21"><a class="ln" href="#L21">21</a><span class="src">      <a class="use local" href="#L17" title="local: bound at line 17">m</a>)))</span></div>
+</main>
+</body>
+</html>

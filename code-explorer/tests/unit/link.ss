@@ -43,7 +43,7 @@
 
 (define paths (list "Makefile" "vhc/backend/lower.sls" "vhc/std.sls"))
 
-(define-values (entry-html entry-hrefs) (entry-page paths))
+(define-values (entry-html entry-hrefs) (entry-page paths 7))
 (define-values (tree-html tree-hrefs) (tree-page paths))
 
 (check-equal! "link: one link per path" 3 (count-of entry-html "<a href=\"src/"))
@@ -64,27 +64,49 @@
   (check! "link: the paths in order"
           (and (>= first 0) (> second first) (> third second))))
 
+;; Q3's one line: the count, and a link to the report, always written.
+(check-equal! "link: the entry page links the unresolved report"
+              (list "assets/style.css" "unresolved.html" "src/Makefile.html"
+                    "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html")
+              entry-hrefs)
+
+(check! "link: the entry page's line holds the count"
+        (contains? entry-html
+                   (string-append "<p class=\"unresolved\"><a href=\"unresolved.html\">"
+                                  "7 unresolved names</a></p>")))
+
+;; At 0 too: the page is always written, and the line always links it (Q3).
+(let-values ([(no-html no-hrefs) (entry-page paths 0)])
+  (check! "link: the line is there at 0"
+          (and (contains? no-html
+                          (string-append "<p class=\"unresolved\"><a href=\"unresolved.html\">"
+                                         "0 unresolved names</a></p>"))
+               (equal? no-hrefs entry-hrefs))))
+
 (check! "link: the entry page has the count and every path as a title"
         (and (contains? entry-html "<p>3 files.</p>")
              (contains? entry-html "title=\"Makefile\"")
              (contains? entry-html "title=\"vhc/backend/lower.sls\"")
              (contains? entry-html "title=\"vhc/std.sls\"")))
 
-(check! "link: the tree page is the bare tree"
-        (and (contains? tree-html "<nav class=\"tree\">")
+(check! "link: the tree page is a header and the bare tree"
+        (and (contains? tree-html
+                        (string-append "<a class=\"home\" href=\"index.html\""
+                                       " target=\"_top\">VHC code explorer</a>"))
+             (contains? tree-html "<nav class=\"tree\">")
              (not (contains? tree-html "<h1>"))
              (contains? tree-html "<details id=\"d:vhc\">")
              (not (contains? tree-html " open"))))
 
-(check-equal! "link: the tree's hrefs, the style sheet first"
-              (list "assets/style.css" "src/Makefile.html"
+(check-equal! "link: the tree's hrefs, the style sheet and home first"
+              (list "assets/style.css" "index.html" "src/Makefile.html"
                     "src/vhc/backend/lower.sls.html" "src/vhc/std.sls.html"
                     "assets/script.js")
               tree-hrefs)
 
 ;; The trees sort the paths themselves, so an unsorted list is fine: one
 ;; node per directory, and the pages in order.
-(define-values (reversed-html reversed-hrefs) (entry-page (reverse paths)))
+(define-values (reversed-html reversed-hrefs) (entry-page (reverse paths) 7))
 
 (check! "link: an unsorted list still gives one node per directory"
         (= 1 (count-of reversed-html "<details open id=\"d:vhc\">")))
@@ -92,7 +114,7 @@
 (check-equal! "link: an unsorted list, sorted by the page"
               entry-hrefs reversed-hrefs)
 
-(define tree-pages (map (lambda (path) (cx:make-page path cx:text 1)) paths))
+(define tree-pages (map (lambda (path) (cx:make-page path cx:text 1 '())) paths))
 
 ;; The trees record their own hrefs, so the check covers the style sheet
 ;; and the script too.
@@ -106,7 +128,7 @@
 ;; in two libraries, so this crosses them.
 (check! "link: the frame's current is the tree's own href"
         (let-values ([(html hrefs record) (file-page "vhc/backend/lower.sls"
-                                                    (cx:make-text_body (list "x")) 3)])
+                                                    (cx:make-text_body (list "x")) none 3)])
           (let ([name (page-name "vhc/backend/lower.sls")])
             (and (string=? (hrefs-tree hrefs)
                            (string-append "../../../tree.html?current=" name))
@@ -125,7 +147,7 @@
 ;; else the page lands inside the sidebar. The entry page needs no target:
 ;; nothing frames it.
 (check! "link: every tree link carries target=_top"
-        (and (= (count-of tree-html "<a href=\"src/")
+        (and (= (count-of tree-html "<a ")
                 (count-of tree-html "target=\"_top\""))
              (contains? tree-html
                         (string-append "<a href=\"src/vhc/backend/lower.sls.html\""
@@ -137,8 +159,8 @@
 
 ;;; The self-check
 
-(define pages (list (cx:make-page "a.txt" cx:text 3)
-                    (cx:make-page "x.bin" cx:binary 0)))
+(define pages (list (cx:make-page "a.txt" cx:text 3 '())
+                    (cx:make-page "x.bin" cx:binary 0 '())))
 (define all-paths (list "a.txt" "vhc/backend/lower.sls" "x.bin"))
 
 ;; The dangling links of the hrefs a page of owner wrote.
@@ -192,14 +214,14 @@
 
 ;; A "?" in a path stops the target, as a query would: the link dangles.
 (let ([odd-paths (list "c?d.txt")]
-      [odd-pages (list (cx:make-page "c?d.txt" cx:text 1))])
+      [odd-pages (list (cx:make-page "c?d.txt" cx:text 1 '()))])
   (check-equal! "link: a ? in a path dangles" 1
                 (length (check-links odd-paths odd-pages
                                      (links-of index-name (map page-name odd-paths))))))
 
 ;; A "#" in a path is not escaped, so the tree's link to it splits short.
 (let* ([odd-paths (list "a#b.txt")]
-       [odd-pages (list (cx:make-page "a#b.txt" cx:text 1))]
+       [odd-pages (list (cx:make-page "a#b.txt" cx:text 1 '()))]
        [hrefs (map page-name odd-paths)]
        [dangling (check-links odd-paths odd-pages
                               (map (lambda (href) (cx:make-link index-name href)) hrefs))])
@@ -208,3 +230,39 @@
           (let ([link (car dangling)])
             (and (string=? index-name (cx:link-page link))
                  (string=? "src/a#b.txt.html" (cx:link-href link))))))
+
+;;; The definition anchors (spec §4.4, §10)
+
+;; A page's anchors are the ids it wrote, so a fragment must be one of them
+;; and a typo is a dangling link the run reports.
+(define anchor-pages
+  (list (cx:make-page "a.txt" cx:text 3 '())
+        (cx:make-page "b.sls" cx:text 3 '("def:f" "exp:g"))))
+(define anchor-paths (list "a.txt" "b.sls"))
+
+(define (dangling-anchor owner hrefs)
+  (check-links anchor-paths anchor-pages
+               (map (lambda (href) (cx:make-link owner href)) hrefs)))
+
+(check-equal! "link: a definition's anchor and a name the page doesn't hold"
+              (list 0 1)
+              (list (length (dangling-anchor "src/b.sls.html" (list "#def:f" "#exp:g")))
+                    (length (dangling-anchor "src/b.sls.html" (list "#def:typo")))))
+
+;; A page that holds no anchor holds no definition id, not even a plausible
+;; one.
+(check-equal! "link: a definition's anchor on a page that holds none" 1
+              (length (dangling-anchor "src/a.txt.html" (list "#def:f"))))
+
+;; A definition's id doesn't shadow the line anchors: both kinds resolve on
+;; the same page.
+(check-equal! "link: a line anchor beside a definition's" 0
+              (length (dangling-anchor "src/b.sls.html" (list "#L3"))))
+
+;; The check reads the anchors of the page the href points at, not the
+;; writer's: a link from another page resolves when its target holds it.
+(check-equal! "link: another page's definition" (list 0 1)
+              (list (length (dangling-anchor "src/dir/x.txt.html"
+                                             (list "../b.sls.html#def:f")))
+                    (length (dangling-anchor "src/dir/x.txt.html"
+                                             (list "../a.txt.html#def:f")))))
