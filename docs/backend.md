@@ -16,6 +16,7 @@ D221 (6) and (7).
     vhc-backend iface FILE.vbi
     vhc-run [--obj DIR]... [--trace] --core FILE.vcore [--] [NAME...]
     make run-check [BOOT_DIR=/abs/path] [RUN_CHECK_OBJ=DIR]
+    make extid-sweep [BOOT_DIR=/abs/path]
 
 Options come before the files. A path that starts with `-` is given
 as `./-x`.
@@ -242,8 +243,9 @@ Steps (`tools/run-check.ss`):
    `$(RUN_CHECK_OBJ)/ghc-internal` (default `$(BOOT_DIR)/obj`), in one
    `vhc-backend compile` run. Only when stale: an output is missing,
    or the stamp `run-check.stamp` there is not the current key (repo
-   root, path, size and mtime of the `.so` files under `build/obj/vhc`
-   and `build/gen`, and of the 11 `.vcore`). So `make build` after a
+   root, the content of `$(BOOT_DIR)/stamps/ghc-internal` (it changes
+   on every export), path, size and mtime of the `.so` files under
+   `build/obj/vhc` and `build/gen`, and of the 11 `.vcore`). So `make build` after a
    runtime change, or another checkout, compiles them again: Chez
    won't load objects built against another runtime build. Pass your
    own `RUN_CHECK_OBJ` when the boot store is shared.
@@ -279,6 +281,33 @@ error). Make fails on any non-zero, so read the last line,
 `make test` (`tests/unit/run-hs.ss`) only exports the programs: no
 boot store needed. It checks that each imports and needs no module
 outside the 11, and that its NAMEs and `.expected` agree.
+
+### After a plugin change
+
+A new plugin `.so` (`make plugin` after a change in `plugin/`) can
+change the exported Core, so the boot store is old until it is
+exported again.
+
+1. `tools/boot-export.sh verify` (and so `make boot-check`) says the
+   package steps are stale: `boot-export: verify: ghc-internal is not
+   up to date: an input changed (the stamp has another key)`. The
+   steps' keys have the plugin's sha256. It builds nothing.
+2. `make boot-export` runs the three package steps again (about 3 h;
+   `genprim` and `configure` stay up to date).
+3. `make run-check` compiles the 11 again, because the re-export
+   rewrites the `.vcore` files and changes the key's export stamp
+   (`$(BOOT_DIR)/stamps/ghc-internal`). A new plugin alone, with no
+   re-export, does not.
+4. `make extid-sweep` reads the store: every `vanilla` and `classop`
+   extid must name a top binder of its defining module's `.vcore`. A
+   `spec` copy name does not count (the backend can't resolve it
+   yet). It prints each bad reference as `importer: unit module
+   binder`, then a count, `extid-sweep: N bad references in M modules
+   (...)`, and exits 1 if there is one (2 for a tool problem). It
+   skips `GHC.Internal.Prim` (virtual) and `GHC.Internal.Magic.nospec`
+   (wired in, no binder). A module that has only a `.error` file shows
+   up as a bad reference too. Not in `make ci`. The store before the
+   unfoldings were stripped has 52 bad references in 33 modules.
 
 ## Debug level
 

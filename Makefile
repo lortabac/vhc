@@ -51,6 +51,9 @@ export VHC_GHC_SRC
 #                     so the last line is "boot-check: status N" (the
 #                     real code). Builds the plugin first (its sha is
 #                     in the keys verify checks). Not in ci.
+#   make extid-sweep  checks that every vanilla/classop extid of $(BOOT_DIR)/core
+#                     names a top binder of its module's .vcore (see the
+#                     target). Run it after a re-export. Not in ci.
 #   make run-check    runs tests/run/hs on the 11 primitive modules
 #                     of $(BOOT_DIR)/core (see the target). Not in ci.
 #   make boot-source  gets the GHC 9.14.1 source into $(BOOT_DIR)/src:
@@ -123,7 +126,7 @@ GEN_LIBS := $(foreach f,$(CHR),'(ychr ground-types $(basename $(notdir $(f))))')
 CHR_PROG := checker
 GEN_PROGS := '(ychr generated $(CHR_PROG))'
 
-.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check boot-source boot-export gen-primops gen-vcore-fixtures
+.PHONY: all build tools toolchain plugin test check print-check-typed print-check-runtime ci clean bench-check bench-core bench-fetch bench-build bench-run bench-record bench-step0 bench-report bench-import boot-check run-check extid-sweep boot-source boot-export gen-primops gen-vcore-fixtures
 
 all: build
 
@@ -472,6 +475,18 @@ run-check: build plugin
 	  $(TIMEOUT) $(RUN_CHECK_TIMEOUT) $(CHEZ) --program tools/run-check.ss \
 	    '$(BOOT_DIR)/core' '$(RUN_CHECK_OBJ)' build/run-check || st=$$?; \
 	echo "run-check: status $$st"; \
+	exit $$st
+
+# Checks that every vanilla and classop extid of the boot Core under $(BOOT_DIR)/core
+# names a top binder of its defining module
+# (tools/extid-sweep.ss). Prints each bad reference and a count. Exit 0
+# none, 1 some, 2 a tool problem. Reads files only. Not in ci.
+extid-sweep: build
+	@$(BOOT_DIR_CHECK); \
+	st=0; \
+	$(TIMEOUT) $(BOOT_CHECK_TIMEOUT) $(CHEZ) --program tools/extid-sweep.ss \
+	  '$(BOOT_DIR)/core' || st=$$?; \
+	echo "extid-sweep: status $$st"; \
 	exit $$st
 
 # Gets the GHC 9.14.1 source into $(BOOT_DIR)/src (tools/boot-source.sh).

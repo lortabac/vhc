@@ -13,7 +13,8 @@
     ;; Expected output
     expected-lines expected-status name-of distinct
     ;; The 11 modules' objects: stamp key, staleness
-    module-outputs stamp-path stamp-key modules-stale? write-stamp!
+    module-outputs stamp-path stamp-key export-stamp-key modules-stale?
+    write-stamp!
     ;; Timing lines and status
     timing-lines make-timing timing-module timing-phase timing-ms phase-names
     worst-status sh-quote timeout-command)
@@ -224,21 +225,34 @@
     (if (file-directory? dir) (list-sort string<? (walk dir)) '()))
 
   ;; The key of the 11's objects: the repo root (the current dir), the
-  ;; objects of the runtime and backend (build/obj/vhc, build/gen) and
-  ;; the 11 .vcore files in core (CORE-DIR/ghc-internal), each with its
-  ;; size and mtime. Any change compiles the 11 again. A key, not
-  ;; "newer than": a BOOT_DIR shared by worktrees can hold objects
-  ;; newer than this checkout's runtime that Chez won't load (another
-  ;; compilation instance). See D220.
-  (define (stamp-key core)
+  ;; content of the export's stamp (export-stamp: its run id changes on
+  ;; every export, "none" when there is no file), the objects of the
+  ;; runtime and backend (build/obj/vhc, build/gen) and the 11 .vcore
+  ;; files in core (CORE-DIR/ghc-internal), each with its size and
+  ;; mtime. Any change compiles the 11 again. A key, not "newer than": a
+  ;; BOOT_DIR shared by worktrees can hold objects newer than this
+  ;; checkout's runtime that Chez won't load (another compilation
+  ;; instance). The export stamp names the export that wrote the store,
+  ;; not this checkout's plugin. See D220.
+  (define (export-stamp-key core export-stamp)
     (call-with-string-output-port
      (lambda (port)
        (put-string port (string-append "root " (current-directory) "\n"))
+       (put-string port (string-append "export "
+                                       (if (file-exists? export-stamp)
+                                           (slurp export-stamp)
+                                           "none")
+                                       "\n"))
        (for-each (lambda (f) (put-string port (file-line f)))
                  (append (so-files "build/obj/vhc") (so-files "build/gen")))
        (for-each (lambda (m)
                    (put-string port (file-line (string-append core "/" m ".vcore"))))
                  primitive-modules))))
+
+  ;; The key with the export's stamp. core is BOOT_DIR/core/ghc-internal,
+  ;; the stamp BOOT_DIR/stamps/ghc-internal.
+  (define (stamp-key core)
+    (export-stamp-key core (string-append core "/../../stamps/ghc-internal")))
 
   ;; Must the 11 compile again? Yes when an output or the stamp is
   ;; missing, or the stamp is not the key.
