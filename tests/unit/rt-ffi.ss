@@ -36,7 +36,8 @@
 (check-equal! "ffi exports"
               (sort-symbols
                '(make-string-literal string-literal-address foreign-call
-                 foreign-procedure-for rts:stg_paniczh rts:stg_absentErrorzh))
+                 foreign-procedure-for call-c-finalizer rts:stg_paniczh
+                 rts:stg_absentErrorzh))
               (sort-symbols (environment-symbols (environment '(vhc runtime ffi)))))
 
 (check-equal! "primops-misc exports"
@@ -150,6 +151,27 @@
 (check! "another signature, another procedure"
         (not (eq? (foreign-procedure-for "strlen" '(addr) 'int)
                   (foreign-procedure-for "strlen" '(unlifted) 'int))))
+
+;;; C finalizers
+
+;; Two C entry points that log their args. Locked for good: the code
+;; objects must not move or die.
+(define c-log '())
+(define c-one
+  (let ([c (foreign-callable (lambda (p) (set! c-log (cons (list p) c-log)))
+                             (uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+(define c-two
+  (let ([c (foreign-callable (lambda (e p) (set! c-log (cons (list e p) c-log)))
+                             (uptr uptr) void)])
+    (lock-object c)
+    (foreign-callable-entry-point c)))
+
+(call-c-finalizer c-one 11 0 22)
+(call-c-finalizer c-two 33 1 44)
+(check-equal! "call-c-finalizer: flag 0 is f(ptr), else f(eptr, ptr)"
+              '((11) (44 33)) (reverse c-log))
 
 ;;; RTS panic entries
 

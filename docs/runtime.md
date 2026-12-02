@@ -10,7 +10,7 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-stm and every primops- library. Not prims (Chez internals, for the runtime only) and not
+stm, weak and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -792,6 +792,11 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
   returns. C must not keep the pointer. M4's `__collect_safe` calls
   need GHC's rule (pinned arrays only).
 - `errno` is not virtualized in M2 (§8.7, D115).
+- `(call-c-finalizer fptr ptr flag eptr)` calls the C function at
+  address `fptr` as GHC's `runCFinalizers`: flag 0 is `fptr(ptr)`,
+  else `fptr(eptr, ptr)`, all args `uptr`, result `void`. Two makers
+  `(lambda (f) (foreign-procedure f …))` are built by `eval` at the
+  first call. Used by (vhc runtime weak).
 
 ## (vhc runtime ffi): RTS entries
 
@@ -819,7 +824,8 @@ error functions] in GHC.Prim.Panic). Neither can ours by `catch#`: a
 `tests/unit/rt-ffi.ss`: libc calls (`strlen` on a literal and on a
 bytevector, `abs`, `labs`, `atof`, `strtoul` with a NULL end pointer,
 a 5-arg `select` with a zero timeout, a `void` result), a missing symbol and `debugLn` that fail only when
-called, bad reps, arities 0 to 9, the cache, both panic entries, and
+called, bad reps, arities 0 to 9, the cache, `call-c-finalizer` with
+both flags (two locked `foreign-callable`s), both panic entries, and
 primops-misc. Only good addresses are passed: literals, or NULL where
 C allows it.
 
@@ -1028,7 +1034,7 @@ one machine word (primops.txt, "RuntimeRep polymorphism in
 continuation-style primops"). Several values returned to the landing
 is an error or undefined. Code must not
 route an unboxed tuple through `catch#`. The mask primops and
-`keepAlive#` (T05) follow the same rule.
+`keepAlive#` (in (vhc runtime weak)) follow the same rule.
 
 ### The mask primops
 
@@ -1333,6 +1339,126 @@ test checks the eight primops' arity and result count; it runs
 `catchRetry#`, `catchSTM#`, `retry#`, `readTVar#` and `writeTVar#`
 inside `atomically#`.
 
+## (vhc runtime weak)
+
+`vhc/runtime/weak.sls` holds the `Weak#` primops, `touch#` and
+`keepAlive#`: 7 primops. It imports thunk, apply and ffi
+(`call-c-finalizer`). The source is the same in both variants. Only
+documented Chez is used: `ephemeron-cons`, `bwp-object?`,
+`make-guardian`, `make-ephemeron-eq-hashtable`, `keep-live`. `sameWeak#` is not in the table (`base`
+defines it): `eq?` on the record does it.
+
+| Record | Fields |
+|---|---|
+| `weak` (uid `vhc:weak`, predicate `haskell-weak?`) | `entry`: ephemeron `(key . value)`, `#f` once dead (`finalizeWeak#` or the poll); `finalizers`: `#f`, or ephemeron `(key . cell)` |
+| `weak-cell` (`vhc:weak-cell`) | `weak`: its weak, `#f` once the cell is dead; `finalizer`: the Haskell IO action (not forced) or `#f`; `c-finalizers`: newest first; `keep`: the value while there are C finalizers, else `#f`; `dead?` |
+| `c-finalizer` (`vhc:c-finalizer`) | `fptr ptr flag eptr` (GHC's `StgCFinalizerList`) |
+
+The runtime holds every live weak in `key-table`, an ephemeron eq
+hashtable from each key to its weaks. The cell is the key's
+representative in one guardian, `the-guardian` (unordered, as GHC:
+D108). As GHC's MarkWeak, the key keeps the value and the finalizer
+alive, even when the program dropped the weak, and neither keeps the
+key alive:
+
+- the table holds the weaks only through the key, so a dropped weak's
+  value and finalizer are traced in the main sweep while the key
+  lives. A key reachable only from them is not found dead;
+- the value is only in the ephemeron, whose cdr Chez keeps only while
+  the key is kept from somewhere else;
+- Chez traces the representative of a live object only after it has
+  sorted the guardian's entries into live and dead (`gc.c`,
+  `pend_hold_ls`). So a finalizer that refers to the key doesn't hide
+  the key's death;
+- the weak doesn't hold the cell strongly: the program may hold the
+  weak, and a finalizer that refers to the key would then keep it;
+- the cell holds its weak until the cell is killed, so the poll can
+  kill the weak. A dead cell stays in the guardian until its key dies
+  (Chez can't unregister one object), so killing it drops the weak;
+- the value goes into the cell only while there are C finalizers
+  (GHC #10904). Otherwise a handed-back cell would bring the key back
+  through a value that refers to it, as `mkWeakIORef`'s does.
+
+See Note [Weak liveness].
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `mkWeak#` | `(prim:mkWeak^ k v f)` | a weak with a cell holding `f`; the key goes to the guardian and the table |
+| `mkWeakNoFinalizer#` | `(prim:mkWeakNoFinalizer^ k v)` | a weak with no cell; the key goes to the table only |
+| `addCFinalizerToWeak#` | `(prim:addCFinalizerToWeak^ fptr ptr flag eptr w)` | 0 if `w` is dead. Else 1: conses the C finalizer, keeps the value in the cell, and makes and registers a cell if there was none (`ForeignPtr`'s `mkWeakNoFinalizer#` then `addCFinalizerToWeak#`) |
+| `deRefWeak#` | `(prim:deRefWeak^ w)` | `(values 1 v)`, or `(values 0 0)` when dead |
+| `finalizeWeak#` | `(prim:finalizeWeak^ w)` | `(values 0 0)` when dead. Else kills `w`, runs its C finalizers now (newest first), and gives `(values 1 f)`, or `(values 0 0)` with no Haskell finalizer. The caller runs `f` |
+| `touch#` | `(prim:touch^ x)` | `(keep-live x)`, one unspecified value |
+| `keepAlive#` | `(prim:keepAlive^ x k)` | runs `(k 0)` (`k` forced first), then `(keep-live x)`, and gives `k`'s result: one value, as GHC (control's "One value") |
+
+A weak is dead when `finalizeWeak#` ran, its key was collected, or
+its cell is dead. Killing a weak takes it out of the table. `finalizeWeak#` kills the cell first, then runs the
+C finalizers, as GHC's `stg_finalizzeWeakzh`.
+
+### The poll
+
+`(take-dead-weaks!)` drains the guardian. For each cell not already
+dead it kills it, runs its C finalizers, and collects its Haskell
+finalizer. It returns the list. A cell that `finalizeWeak#` killed is
+skipped, so a finalizer is handed out once. This is GHC's
+`scheduleFinalizers`.
+
+**In M3 nothing calls it** (D231). Dead keys with finalizers stay in
+the guardian queue with what they hold, and nothing runs at exit.
+Only the tests poll, by hand. M4's `collect-request-handler` calls
+`(collect)`, then `take-dead-weaks!`, then forks one thread that runs
+`runFinalizerBatch` over the list (§8.6, D103). M4 also puts an
+interrupt guard around `finalizeWeak#`, `addCFinalizerToWeak#` and the
+poll (GHC's `LOCK_CLOSURE`). Two more M4 points:
+
+- a C finalizer that raises (a bad address, a callback that raises)
+  leaves the rest of its cell and of the queue. GHC's C finalizers
+  can't raise. M4's handler guards each cell;
+- `call-c-finalizer` builds a new foreign procedure per call. Fine
+  while finalizers are rare; cache by `fptr` when they run in bulk.
+
+### Differences from GHC
+
+- **A finalizer that refers to its key** (M3 only): the handed-back
+  cell keeps the key alive, so `deRefWeak#` still gives 1 after the
+  key died, until a poll marks the cell dead. M3 never polls, so it
+  keeps giving 1. GHC gives 0 after the collection. The same when the
+  value kept for C finalizers refers to the key. Without such a
+  reference the answer is right in M3 too.
+- Several weaks on one key, one with a finalizer that reaches the
+  key: the others die one collection after the poll, later than in
+  GHC. M4 too.
+- Keys that never die (D122): a fixnum, char or nullary constructor
+  key (`Int`, `Char`, `()` …) is never collected, so its finalizer
+  never runs, and its weaks stay in the table for good. A CAF key never dies either (CAFs are retained, §8.2). A
+  thunk key may die early after write-back.
+- `deRefWeak#` and `finalizeWeak#` give the filler 0 where GHC gives
+  `w` or `NO_FINALIZER`. Not observable.
+- No C finalizers run at exit (GHC's `runAllCFinalizers`; D231).
+- M4: a weak `ThreadId` to a thread the thread guardian handed back
+  still dereferences; GHC decides weak pointers before threads, so
+  it is dead there. M4 must decide this.
+
+### Tests
+
+`tests/unit/rt-weak.ss` (the exports; a live key; a dead key with no
+finalizer, with a value that refers to it, and with a finalizer
+handed out once; a finalizer that refers to the key, with the weak
+held; a dropped weak on a live key; a dropped weak whose finalizer,
+or value, is the only path to another weak's key (that key stays
+alive, as GHC); `finalizeWeak#` and its repeats,
+then the key's death; C finalizers newest first, with both flags, run
+once, from `finalizeWeak#` and from the poll; the value kept for C
+finalizers; a fixnum key; `touch#`; `keepAlive#`'s result, a thunk
+`k`, the liveness of `x` with a negative control, and an exception
+through it). All unit files share one process and one guardian: keys
+that must die are fresh heap objects made in a helper, two full
+collections, `memq` of the test's own finalizers (never counts), and
+the only C finalizers recorded are two locked `foreign-callable`s.
+The contract test checks the 7 primops' arity and result count; its
+`mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
+so no garbage C finalizer is ever recorded.
+
 ## (vhc runtime primops-addr)
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
@@ -1438,8 +1564,9 @@ procedures, the same in both variants).
 Left for M3: the StablePtr element ops, the `Word8As*` ops,
 `newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
 `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
-ops, `setByteArray#`, the atomic, CAS and fetch ops, `touch#`,
-`keepAlive#`, `anyToAddr#`/`addrToAny#`.
+ops, `setByteArray#`, the atomic, CAS and fetch ops,
+`anyToAddr#`/`addrToAny#`. `touch#` and `keepAlive#` are in (vhc
+runtime weak).
 
 ## (vhc runtime primops-misc)
 

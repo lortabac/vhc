@@ -3,7 +3,8 @@
 ;;; backend names), with the table's arity (State# args dropped) and
 ;;; result count. (vhc runtime thread) also exports the records and
 ;;; rts: entries, (vhc runtime control) reset-haskell-state! and two
-;;; helpers: only their prim: exports are checked. Not an rt- test:
+;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!:
+;;; only their prim: exports are checked. Not an rt- test:
 ;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
@@ -14,6 +15,7 @@
         (vhc runtime exception)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
+        (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
         (only (vhc runtime thread) current-thread thread-label-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
@@ -25,18 +27,20 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar) (vhc runtime stm)))
+    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)))
 
 (define env (apply environment libraries))
 
 (define (exports-of lib) (environment-symbols (environment lib)))
 
 ;; The exports checked here: all of the primops- libraries, and the
-;; prim: ones of thread and control (they have other names too).
+;; prim: ones of thread, control and weak (they have other names
+;; too).
 (define exports
   (apply append
          (map (lambda (lib)
-                (if (member lib '((vhc runtime thread) (vhc runtime control)))
+                (if (member lib '((vhc runtime thread) (vhc runtime control)
+                                  (vhc runtime weak)))
                     (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
                             (exports-of lib))
                     (exports-of lib)))
@@ -74,6 +78,12 @@
     (prim:putMVar^ m 0)
     m))
 
+;; A weak that finalizeWeak# has killed.
+(define (dead-weak)
+  (let ([w (prim:mkWeakNoFinalizer^ 0 0)])
+    (prim:finalizeWeak^ w)
+    w))
+
 ;; Sample args by occ, for primops whose unlifted args must be a
 ;; given kind of object. Else sample-arg below.
 (define special-args
@@ -101,7 +111,19 @@
         (cons "catchSTM#" (list (lambda (s) 1) (lambda (e s) 0)))
         (cons "readTVar#" (list (prim:newTVar^ 0)))
         (cons "readTVarIO#" (list (prim:newTVar^ 0)))
-        (cons "writeTVar#" (list (prim:newTVar^ 0) 0))))
+        (cons "writeTVar#" (list (prim:newTVar^ 0) 0))
+        ;; A fixnum key never dies, so the guardian never hands the
+        ;; finalizer back.
+        (cons "mkWeak#" (list 0 0 (lambda (s) 0)))
+        (cons "deRefWeak#" (list (prim:mkWeakNoFinalizer^ 0 0)))
+        (cons "finalizeWeak#" (list (prim:mkWeakNoFinalizer^ 0 0)))
+        ;; A dead weak: it gives 0 and records nothing. A garbage C
+        ;; function must never be recorded: a later poll in this
+        ;; process would call it.
+        (cons "addCFinalizerToWeak#"
+              (let ([a (pinned-bytevector-address buffer)])
+                (list a a 0 a (dead-weak))))
+        (cons "keepAlive#" (list 0 (lambda (s) 1)))))
 
 ;; The STM primops that only run inside a transaction: the test calls
 ;; them inside atomically#.
@@ -149,16 +171,16 @@
      (max 1 (length (filter (lambda (p) (not (zero-prep? p))) parts)))]
     [else 1]))
 
-;; Does the primop never return? A rep-polymorphic result (raise#,
-;; raiseDivZero#, ...) has no value to give: it must raise. So must
-;; one with effect throws_exception and a result that is not mono
-;; (raiseIO#: an unboxed tuple with a rep-polymorphic part).
-;; dataToTag# has that effect too, but a mono result: it returns.
-;; retry# raises in M3 only: nothing can wake it (D231).
+;; Does the primop never return? One with effect throws_exception
+;; and a result that is not mono must raise: raise#, raiseDivZero#
+;; (rep-polymorphic), raiseIO# (an unboxed tuple with a
+;; rep-polymorphic part). dataToTag# has that effect too, but a mono
+;; result: it returns. keepAlive# has a rep-polymorphic result, but
+;; read_write: it returns k's result. retry# raises in M3 only:
+;; nothing can wake it (D231).
 (define (raises? op)
   (or (string=? (p:primop-occ op) "retry#")
       (match (p:primop-res op)
-        [(p:reppoly _) #t]
         [(p:mono _) #f]
         [else (ir:throws_exception? (p:primop-effect op))])))
 
@@ -309,15 +331,19 @@
   '("atomically#" "retry#" "catchRetry#" "catchSTM#" "newTVar#" "readTVar#"
     "readTVarIO#" "writeTVar#"))
 
+(define weak-occs
+  '("mkWeak#" "mkWeakNoFinalizer#" "addCFinalizerToWeak#" "deRefWeak#"
+    "finalizeWeak#" "touch#" "keepAlive#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs mvar-occs stm-occs))
+          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs))
 
-(check-equal! "393 expected primops" 393 (length expected))
+(check-equal! "400 expected primops" 400 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

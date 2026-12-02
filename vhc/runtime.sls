@@ -42,8 +42,8 @@
     data->tag force-car! force-cdr! force-field! make-con-rtd register-tag-table!
     value->number
     ;; (vhc runtime ffi)
-    foreign-call foreign-procedure-for make-string-literal rts:stg_absentErrorzh
-    rts:stg_paniczh string-literal-address
+    call-c-finalizer foreign-call foreign-procedure-for make-string-literal
+    rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
     prim:and64^ prim:andI^ prim:and^ prim:chr^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
@@ -157,7 +157,11 @@
     prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
     ;; (vhc runtime stm)
     prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
-    prim:readTVar^ prim:retry^ prim:writeTVar^)
+    prim:readTVar^ prim:retry^ prim:writeTVar^
+    ;; (vhc runtime weak)
+    haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
+    prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
+    take-dead-weaks!)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -172,4 +176,5 @@
           (vhc runtime thread)
           (vhc runtime control)
           (vhc runtime mvar)
-          (vhc runtime stm)))
+          (vhc runtime stm)
+          (vhc runtime weak)))

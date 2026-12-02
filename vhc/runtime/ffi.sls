@@ -15,7 +15,8 @@
 ;;; The runtime is checked --no-types, so this library can break a
 ;;; checker-only STYLE rule, and does:
 ;;; - top-level mutable variables: the literal registry, the foreign
-;;;   procedure cache and the libc flag. M12 needs a lock on them;
+;;;   procedure cache, the libc flag and the C finalizer makers. M12
+;;;   needs a lock on them;
 ;;; - eval, to build a foreign-procedure form (Note [Foreign calls]);
 ;;; - reps are symbols, not a sum type: codegen writes them as quoted
 ;;;   data;
@@ -25,7 +26,7 @@
     ;; String literals
     make-string-literal string-literal-address
     ;; Foreign calls
-    foreign-call foreign-procedure-for
+    foreign-call foreign-procedure-for call-c-finalizer
     ;; RTS primcall entries
     rts:stg_paniczh rts:stg_absentErrorzh)
   (import (chezscheme) (vhc runtime prims) (vhc runtime exception))
@@ -210,6 +211,28 @@
            ;; The wrapper checks the count, so the arity is exact.
            (let ([f (lambda args (apply (get) args))])
              (make-arity-wrapper-procedure f (expt 2 n) #f))]))))
+
+  ;; The two foreign procedure makers of call-c-finalizer, made at
+  ;; its first call: (fptr) -> procedure of 1 or 2 uptr args.
+  (define c-finalizer-1 #f)
+  (define c-finalizer-2 #f)
+
+  ;; Calls the C finalizer fptr as GHC's runCFinalizers: flag 0 is
+  ;; fptr(ptr), else fptr(eptr, ptr). For (vhc runtime weak). The
+  ;; makers are built by eval, as in Note [Foreign calls]. The call is
+  ;; unsafe, like every M3 call. Each call builds a new foreign
+  ;; procedure: fine while finalizers are rare. M4 runs them in bulk:
+  ;; cache by fptr then.
+  (define (call-c-finalizer fptr ptr flag eptr)
+    (unless c-finalizer-1
+      (set! c-finalizer-1
+            (eval '(lambda (f) (foreign-procedure f (uptr) void)) (scheme-environment)))
+      (set! c-finalizer-2
+            (eval '(lambda (f) (foreign-procedure f (uptr uptr) void))
+                  (scheme-environment))))
+    (if (= flag 0)
+        ((c-finalizer-1 fptr) ptr)
+        ((c-finalizer-2 fptr) eptr ptr)))
 
   ;;; RTS primcall entries
 
