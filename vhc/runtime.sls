@@ -146,15 +146,18 @@
     status-finished status-running thread-alloc-counter thread-alloc-counter-set!
     thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
     thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
-    thread-saved-head-set! thread-status thread-status-set! thrown-frame thrown-message
-    thrown-payload thrown?
+    thread-saved-head-set! thread-status thread-status-set! thread-trec thread-trec-set!
+    thrown-frame thrown-message thrown-payload thrown?
     ;; (vhc runtime control)
     prim:catch^ prim:getMaskingState^ prim:maskAsyncExceptions^
     prim:maskUninterruptible^ prim:raiseIO^ prim:raise^ prim:unmaskAsyncExceptions^
-    reset-haskell-state!
+    re-raise-update! reset-haskell-state! restore-mask!
     ;; (vhc runtime mvar)
     prim:isEmptyMVar^ prim:newMVar^ prim:putMVar^ prim:readMVar^ prim:takeMVar^
-    prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^)
+    prim:tryPutMVar^ prim:tryReadMVar^ prim:tryTakeMVar^
+    ;; (vhc runtime stm)
+    prim:atomically^ prim:catchRetry^ prim:catchSTM^ prim:newTVar^ prim:readTVarIO^
+    prim:readTVar^ prim:retry^ prim:writeTVar^)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -168,4 +171,5 @@
           (vhc runtime primops-misc)
           (vhc runtime thread)
           (vhc runtime control)
-          (vhc runtime mvar)))
+          (vhc runtime mvar)
+          (vhc runtime stm)))

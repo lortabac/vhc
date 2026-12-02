@@ -2,8 +2,8 @@
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
 ;;; result count. (vhc runtime thread) also exports the records and
-;;; rts: entries, (vhc runtime control) reset-haskell-state!: only
-;;; their prim: exports are checked. Not an rt- test:
+;;; rts: entries, (vhc runtime control) reset-haskell-state! and two
+;;; helpers: only their prim: exports are checked. Not an rt- test:
 ;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
@@ -13,6 +13,7 @@
         (vhc runtime prims)
         (vhc runtime exception)
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
+        (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
         (only (vhc runtime thread) current-thread thread-label-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
@@ -24,7 +25,7 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar)))
+    (vhc runtime mvar) (vhc runtime stm)))
 
 (define env (apply environment libraries))
 
@@ -93,7 +94,25 @@
         (cons "tryTakeMVar#" (list (full-mvar)))
         (cons "tryReadMVar#" (list (full-mvar)))
         (cons "tryPutMVar#" (list (full-mvar) 0))
-        (cons "isEmptyMVar#" (list (full-mvar)))))
+        (cons "isEmptyMVar#" (list (full-mvar)))
+        ;; The actions return 1, the handlers are never run.
+        (cons "atomically#" (list (lambda (s) 1)))
+        (cons "catchRetry#" (list (lambda (s) 1) (lambda (s) 1)))
+        (cons "catchSTM#" (list (lambda (s) 1) (lambda (e s) 0)))
+        (cons "readTVar#" (list (prim:newTVar^ 0)))
+        (cons "readTVarIO#" (list (prim:newTVar^ 0)))
+        (cons "writeTVar#" (list (prim:newTVar^ 0) 0))))
+
+;; The STM primops that only run inside a transaction: the test calls
+;; them inside atomically#.
+(define transactional
+  '("catchRetry#" "catchSTM#" "retry#" "readTVar#" "writeTVar#"))
+
+;; Calls f on args, inside atomically# if occ is transactional.
+(define (call occ f args)
+  (if (memp (lambda (x) (string=? x occ)) transactional)
+      (prim:atomically^ (lambda (s) (apply f args)))
+      (apply f args)))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -135,11 +154,13 @@
 ;; one with effect throws_exception and a result that is not mono
 ;; (raiseIO#: an unboxed tuple with a rep-polymorphic part).
 ;; dataToTag# has that effect too, but a mono result: it returns.
+;; retry# raises in M3 only: nothing can wake it (D231).
 (define (raises? op)
-  (match (p:primop-res op)
-    [(p:reppoly _) #t]
-    [(p:mono _) #f]
-    [else (ir:throws_exception? (p:primop-effect op))]))
+  (or (string=? (p:primop-occ op) "retry#")
+      (match (p:primop-res op)
+        [(p:reppoly _) #t]
+        [(p:mono _) #f]
+        [else (ir:throws_exception? (p:primop-effect op))])))
 
 (for-each
  (lambda (sym)
@@ -158,10 +179,12 @@
        (if (raises? op)
            (check! (format "~a: raises" sym)
                    (guard (c [(haskell-exception? c) #t] [else #f])
-                     (apply f args)
+                     (call (decode-primop sym) f args)
                      #f))
            (check-equal! (format "~a: result count" sym) (result-count op)
-                         (length (call-with-values (lambda () (apply f args)) list)))))))
+                         (length (call-with-values
+                                  (lambda () (call (decode-primop sym) f args))
+                                  list)))))))
  exports)
 
 ;; Addr# sample args point into buffer: keep it alive until here.
@@ -282,15 +305,19 @@
   '("newMVar#" "takeMVar#" "readMVar#" "putMVar#" "tryTakeMVar#" "tryPutMVar#"
     "tryReadMVar#" "isEmptyMVar#"))
 
+(define stm-occs
+  '("atomically#" "retry#" "catchRetry#" "catchSTM#" "newTVar#" "readTVar#"
+    "readTVarIO#" "writeTVar#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs mvar-occs))
+          misc-occs thread-occs control-occs mvar-occs stm-occs))
 
-(check-equal! "385 expected primops" 385 (length expected))
+(check-equal! "393 expected primops" 393 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

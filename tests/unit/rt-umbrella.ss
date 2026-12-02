@@ -9,7 +9,7 @@
     (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar)))
+    (vhc runtime mvar) (vhc runtime stm)))
 
 ;; library-exports needs the library loaded.
 (define (exports-of lib)

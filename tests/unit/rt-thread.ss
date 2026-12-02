@@ -21,6 +21,7 @@
                  thread-saved-head thread-saved-head-set!
                  thread-errno thread-errno-set!
                  thread-alloc-counter thread-alloc-counter-set!
+                 thread-trec thread-trec-set!
                  new-thread!
                  make-handler-frame handler-frame? handler-frame-handler
                  handler-frame-head handler-frame-mask handler-frame-escape
@@ -65,6 +66,7 @@
 (check-equal! "main saved head" #f (thread-saved-head main-thread))
 (check-equal! "main errno" 0 (thread-errno main-thread))
 (check-equal! "main alloc counter" 0 (thread-alloc-counter main-thread))
+(check-equal! "main trec" #f (thread-trec main-thread))
 
 ;;; new-thread!
 
@@ -77,10 +79,10 @@
         (and (> (thread-id t2) 1) (= (thread-id t3) (+ (thread-id t2) 1))))
 (check! "a new thread is not main" (not (eq? t2 main-thread)))
 (check! "new-thread! keeps the current thread" (eq? (current-thread) main-thread))
-(check-equal! "a new thread starts clean" (list #f 0 0 '() #f 0 0)
+(check-equal! "a new thread starts clean" (list #f 0 0 '() #f 0 0 #f)
               (list (thread-label t2) (thread-status t2) (thread-mask t2)
                     (thread-handlers t2) (thread-saved-head t2) (thread-errno t2)
-                    (thread-alloc-counter t2)))
+                    (thread-alloc-counter t2) (thread-trec t2)))
 
 ;;; myThreadId# and set-current-thread!
 

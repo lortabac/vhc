@@ -12,7 +12,7 @@
     tv forall arr arrs prim-t
     lifted-rr unlifted-rr int-rr zero-rr type-lifted constraint-lifted
     int-u char-u int-t char-t bool-t list-t tup2-t state-t mba-t utup2-t utup3-t
-    mvar-t
+    mvar-t tvar-t
     ;; Binders and exprs
     id tybndr loc gvar app lam tyarg int lit-char case-of alt-con alt-int alt-default
     let-in letrec-in top-bind top-rec
@@ -74,6 +74,8 @@
   (define (utup3-t ra rb rc a b c) (types-t "Tuple3#" ra rb rc a b c))
   ;; MVar# @{lev} RealWorld a
   (define (mvar-t lev a) (prim-t "MVar#" lev (prim-t "RealWorld") a))
+  ;; TVar# @{lev} RealWorld a
+  (define (tvar-t lev a) (prim-t "TVar#" lev (prim-t "RealWorld") a))
 
   ;;; Binders and exprs
 
@@ -150,6 +152,13 @@
         (prim ,(prim-name "MutableByteArray#") (,type-tcb) ,type-unlifted)
         ;; MVar# @{l} s (a :: TYPE (BoxedRep l))
         (prim ,(prim-name "MVar#")
+              ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
+               (tcb (tybndr (l "s" 1) ,type-lifted) anon)
+               (tcb (tybndr (l "a" 2) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
+                    anon))
+              ,type-unlifted)
+        ;; TVar# @{l} s (a :: TYPE (BoxedRep l))
+        (prim ,(prim-name "TVar#")
               ((tcb (tybndr (l "l" 0) ,(types-t "Levity")) (named inferred))
                (tcb (tybndr (l "s" 1) ,type-lifted) anon)
                (tcb (tybndr (l "a" 2) ,(prim-t "TYPE" (prom "BoxedRep" (tv "l" 0))))
@@ -282,8 +291,26 @@
         (forall "d" 1 type-lifted
           (forall "a" 2 (boxed-kind (tv "l" 0))
             (f (prim-t "MVar#" (tv "l" 0) d a) a (prim-t "State#" d)))))))
-  ;; The rep of a in mvar-op-t: BoxedRep l.
-  (define mvar-a-rr (prom "BoxedRep" (tv "l" 0)))
+  ;; The rep of a in mvar-op-t and tvar-op-t: BoxedRep l.
+  (define boxed-a-rr (prom "BoxedRep" (tv "l" 0)))
+
+  ;; The type of readTVar#, readTVarIO# and writeTVar#: forall {l} d
+  ;; (a :: TYPE (BoxedRep l)), as mvar-op-t. f gets the TVar# type, a
+  ;; and State# d.
+  (define (tvar-op-t f)
+    (let ([d (tv "d" 1)] [a (tv "a" 2)])
+      (forall-inf "l" 0 (types-t "Levity")
+        (forall "d" 1 type-lifted
+          (forall "a" 2 (boxed-kind (tv "l" 0))
+            (f (prim-t "TVar#" (tv "l" 0) d a) a (prim-t "State#" d)))))))
+
+  ;; The STM primops' type: forall {l} (a :: TYPE (BoxedRep l)). f gets
+  ;; the STM action type of a.
+  (define (stm-op-t f)
+    (let ([a (tv "a" 1)])
+      (forall-inf "l" 0 (types-t "Levity")
+        (forall "a" 1 (boxed-kind (tv "l" 0))
+          (f (io-t (prom "BoxedRep" (tv "l" 0)) a))))))
 
   ;; The extids of GHC's names a program may use: the primops, the
   ;; unboxed tuple workers, and the workers of the ghc-internal decls.
@@ -343,25 +370,52 @@
                                 (arr sd (utup2-t zero-rr unlifted-rr sd mv)))))
            (primop "takeMVar#"
                    (mvar-op-t (lambda (mv a sd)
-                                (arrs mv sd (utup2-t zero-rr mvar-a-rr sd a)))))
+                                (arrs mv sd (utup2-t zero-rr boxed-a-rr sd a)))))
            (primop "readMVar#"
                    (mvar-op-t (lambda (mv a sd)
-                                (arrs mv sd (utup2-t zero-rr mvar-a-rr sd a)))))
+                                (arrs mv sd (utup2-t zero-rr boxed-a-rr sd a)))))
            (primop "putMVar#" (mvar-op-t (lambda (mv a sd) (arrs mv a sd sd))))
            (primop "tryTakeMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arrs mv sd
-                                      (utup3-t zero-rr int-rr mvar-a-rr sd int-u a)))))
+                                      (utup3-t zero-rr int-rr boxed-a-rr sd int-u a)))))
            (primop "tryReadMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arrs mv sd
-                                      (utup3-t zero-rr int-rr mvar-a-rr sd int-u a)))))
+                                      (utup3-t zero-rr int-rr boxed-a-rr sd int-u a)))))
            (primop "tryPutMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arrs mv a sd (utup2-t zero-rr int-rr sd int-u)))))
            (primop "isEmptyMVar#"
                    (mvar-op-t (lambda (mv a sd)
                                 (arrs mv sd (utup2-t zero-rr int-rr sd int-u)))))
+           (primop "atomically#" (stm-op-t (lambda (io) (arr io io))))
+           (primop "retry#" (stm-op-t (lambda (io) io)))
+           (primop "catchRetry#" (stm-op-t (lambda (io) (arrs io io io))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)) b.
+           (primop "catchSTM#"
+                   (let ([a (tv "a" 1)] [b (tv "b" 2)])
+                     (forall-inf "l" 0 (types-t "Levity")
+                       (forall "a" 1 (boxed-kind (tv "l" 0))
+                         (forall "b" 2 type-lifted
+                           (let ([io (io-t (prom "BoxedRep" (tv "l" 0)) a)])
+                             (arrs io (arr b io) io)))))))
+           ;; forall {l} (a :: TYPE (BoxedRep l)) d: a before d.
+           (primop "newTVar#"
+                   (let ([a (tv "a" 1)] [d (tv "d" 2)])
+                     (forall-inf "l" 0 (types-t "Levity")
+                       (forall "a" 1 (boxed-kind (tv "l" 0))
+                         (forall "d" 2 type-lifted
+                           (arrs a (prim-t "State#" d)
+                                 (utup2-t zero-rr unlifted-rr (prim-t "State#" d)
+                                          (prim-t "TVar#" (tv "l" 0) d a))))))))
+           (primop "readTVar#"
+                   (tvar-op-t (lambda (tvr a sd)
+                                (arrs tvr sd (utup2-t zero-rr boxed-a-rr sd a)))))
+           (primop "readTVarIO#"
+                   (tvar-op-t (lambda (tvr a sd)
+                                (arrs tvr sd (utup2-t zero-rr boxed-a-rr sd a)))))
+           (primop "writeTVar#" (tvar-op-t (lambda (tvr a sd) (arrs tvr a sd sd))))
            `(extid ,(types-name "(##)") ,(types-t "Unit#") zero worker)
            `(extid ,(types-name "(#,#)")
               (forall (tybndr (l "k0" 0) ,(types-t "RuntimeRep")) inferred

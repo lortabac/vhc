@@ -9,8 +9,8 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi, thread, control, mvar
-and every primops- library. Not prims (Chez internals, for the runtime only) and not
+re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
+stm and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -848,6 +848,7 @@ blocks or switches.
 | `saved-head` | the update-list head while the thread is not running; `#f` | nobody (M4) | - |
 | `errno` | the thread's errno (D115) while it is not running; 0 at start | nobody (M4) | `saved_errno` |
 | `alloc-counter` | an exact integer, the bytes left; 0 at start | S03.T06 | `alloc_limit` |
+| `trec` | `#f` outside a transaction; stm's `trec` record while `atomically#` runs | `atomically#`, `reset-haskell-state!` | `trec` |
 
 - `status` holds GHC's number, not a symbol: it is what `base`
   decodes. Constants: `status-running` (0, NotBlocked),
@@ -868,11 +869,14 @@ blocks or switches.
   stored value minus them. M4 re-bases it on each switch. S03.T06
   follows this.
 - `handlers` holds `handler-frame` records (below).
+- `trec` is a thread field, not a variable in stm, so that
+  `reset-haskell-state!` (control) can clear it. M4 changes what it
+  holds (a redo log), not the field.
 
 What M4 adds to the same record: the continuation of a thread that is
 not running, blocked-on (GHC's `block_info`), the async exception
 queue, the thread's own blackhole (§8.2), the metacontinuation (D57),
-the STM log, and a bound flag (M12). thunk's `the-blackhole` keeps the
+and a bound flag (M12). thunk's `the-blackhole` keeps the
 owner `'main` until then.
 
 The main thread is not exported. Only the running-thread variable
@@ -884,9 +888,9 @@ collected (§8.6, D103).
 | Export | What it is |
 |---|---|
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
-| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0. For M4's `fork#` and the tests |
+| `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0, no transaction. For M4's `fork#` and the tests |
 | `status-running`, `status-finished`, `status-died` | the status codes |
-| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
+| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. The handler is `#f` in `atomically#`'s frame, which only passes exceptions on. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
 | `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
 | `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread. The setter is for M4's scheduler and the tests |
 
@@ -959,7 +963,10 @@ source is the same in both variants. The checker checks it
 | `getMaskingState#` | `(prim:getMaskingState^)` | the thread's mask: 0, 1 or 2. One value |
 
 It also exports `(reset-haskell-state!)`: no frame, the head `#f`,
-unmasked. See the tool rule below.
+unmasked, no transaction. See the tool rule below. And two helpers
+for stm's landings, which are not primops: `(re-raise-update! stop
+payload message)` (below) and `(restore-mask! t m)` (M4's one
+delivery point, so every writer that restores the mask uses it).
 
 One mechanism for every Haskell exception: the thread's handler stack
 (`thread-handlers`, innermost first) and a `call/1cc` escape per
@@ -1053,7 +1060,7 @@ entered with**. The mask primops restore it, the `catch#` landing ends
 at the saved state, and `reset-haskell-state!` is for tools only. It
 is also why the old = new tail call is safe: `io` returns at new,
 which is old. Every new writer of the mask (STM's `catchSTM#`, M4's
-resumption) must save and restore it the same way.
+resumption) must save and restore it the same way. stm does.
 
 M4 delivers pending async exceptions at two points: when
 `unmaskAsyncExceptions#` is called while masked, and in
@@ -1079,7 +1086,11 @@ a live `catch#` go when it lands: only frames above the outermost
 Scheme catcher stay stale.
 
 The rule: code that catches at the Scheme level must call
-`(reset-haskell-state!)` before it runs more Haskell code. T07 wires
+`(reset-haskell-state!)` before it runs more Haskell code. It clears
+the handlers, the head, the mask and the transaction (`thread-trec`):
+a Chez error inside `atomically#` leaves the thread in the
+transaction, and every later `atomically#` would raise
+`NestedAtomically`. T07 wires
 `vhc-run`. Tools call `prim:catch^` with Scheme lambdas, `(lambda (s)
 …)` and `(lambda (e s) …)`: there is no second entry point.
 
@@ -1119,7 +1130,8 @@ a raise with no frame left, the re-raise of a shared thunk (both
 thunks `unevaluated`, one shared code, forced again gives the same
 payload, no `<<loop>>`), `divZero` and `<<loop>>` caught, `catch#`
 inside a thunk, a raise through `let-values`, a Chez error and a panic
-passing through, `reset-haskell-state!` dropping a stale frame, the
+passing through, `reset-haskell-state!` dropping a stale frame and
+clearing the transaction, the
 mask rule (the handler forced masked too), and 10000 nested and 10000
 sequential catches. The mask primops: `getMaskingState#`, every old
 state with every primop (`io` sees the new mask, one value, the old
@@ -1191,6 +1203,135 @@ unchanged after, and `withHandle'`'s shape: a re-entrant take under
 `mask`, caught outside). `tests/run/core/mvar/` runs compiled Core
 (checked against GHC 9.14.1 at `-O0`). The contract test checks the
 eight primops' arity and result count.
+
+## (vhc runtime stm)
+
+`vhc/runtime/stm.sls` holds the eight STM primops. It imports
+exception, thunk, thread, apply and control. The source is the same
+in both variants. M3 has one thread, so this is trivial STM: TVars are
+read and written in place, and a transaction keeps an undo log. M4
+replaces the whole file.
+
+A `TVar#` is a sealed record with one mutable slot (uid `vhc:tvar`).
+Payloads are stored as they are. The running transaction is a `trec`
+record in the thread's `trec` field (`#f` outside): its undo log and
+its retry list (the escapes of the running `catchRetry#` and
+`atomically#` calls, innermost first).
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `atomically#` | `(prim:atomically^ stm)` | `stm`'s result. One value |
+| `retry#` | `(prim:retry^)` | never: see below |
+| `catchRetry#` | `(prim:catchRetry^ first alt)` | `first`'s result, or `alt`'s if `first` retried. One value |
+| `catchSTM#` | `(prim:catchSTM^ code handler)` | `code`'s result, or the handler's. One value |
+| `newTVar#` | `(prim:newTVar^ v)` | a new TVar holding `v` |
+| `readTVar#` | `(prim:readTVar^ tv)` | the value |
+| `readTVarIO#` | `(prim:readTVarIO^ tv)` | the value |
+| `writeTVar#` | `(prim:writeTVar^ tv v)` | one unspecified value. Logs the old value inside a transaction |
+
+### The landings
+
+**Retry is not an exception** (GHC's `findRetryFrameHelper`). `retry#`
+calls the innermost escape on the retry list. Exceptions take the one
+funnel, so `atomically#` and `catchSTM#` push a normal handler frame.
+
+- `atomically#`: a nested one raises `NestedAtomically` by name, as
+  `stg_atomicallyzh`. Else it makes a trec and pushes a frame whose
+  handler is `#f`. Its one `call/1cc` escape is both the frame's
+  escape and the bottom of the retry list. The landing pops the frame
+  and clears the trec. Then:
+  - a normal return commits: the writes are already in place;
+  - an exception: roll back all writes and raise it again, with the
+    same message, to the next frame out (GHC's "abort and go on"). The
+    head and the mask are left to the outer frame's landing;
+  - a retry: roll back, then raise `BlockedIndefinitelyOnSTM` from
+    `atomically#`'s caller (D231). Nothing could ever wake it. Only
+    IO-level frames can catch it, as GHC's deadlock detection
+    delivers it.
+- `catchRetry#` (`orElse`) pushes its escape on the retry list, no
+  handler frame. On a retry it rolls back to its mark, drops the
+  `catchSTM#` frames the retry crossed, and calls `alt` in tail
+  position, so a retry in `alt` goes to the next escape out (GHC
+  keeps the frame with `running_alt_code` for that). An exception
+  passes through it.
+- `catchSTM#` lands like `catch#` (the re-raise update, the head),
+  then rolls back to its mark and restores the retry list it saw: the
+  `catchRetry#` calls inside are dead, and a dead one-shot
+  continuation is undefined. **The handler is not masked**: GHC's
+  CATCH_STM_FRAME branch leaves the mask alone. The mask is put back
+  to the one at the push only if it differs (a mask primop inside
+  `unsafeIOToSTM` raised), as the mask invariant asks. The handler
+  call is a tail call.
+- A retry never runs a `catchSTM#` handler.
+- A retry landing checks that the update-list head is the one at the
+  push. A retry from inside a thunk under evaluation is a Chez error
+  (unsupported; GHC doesn't expect it either).
+
+See Note [STM frames] in the source.
+
+### The undo log
+
+`writeTVar#` inside a transaction conses `(tvar . old value)` on the
+log, then writes in place. An abort (`catchSTM#` on an exception,
+`catchRetry#` on a retry, `atomically#` on either) puts the old values
+back, newest first, down to the log it saw at entry. A normal return
+keeps the entries, so an outer abort undoes them too. For one thread
+this gives GHC's results: `orElse` and a `catchSTM` handler see the
+old values, and an exception or a retry out of `atomically` leaves no
+writes. See Note [The undo log].
+
+### Differences from GHC
+
+- **Where GHC would block, M3 raises** (D231): a `retry#` that reaches
+  `atomically#` raises `BlockedIndefinitelyOnSTM` at once, even when a
+  TVar is reachable from another root.
+- The raise is synchronous, so thunks under evaluation are updated to
+  re-raise, not frozen (as for MVars).
+- Writes are in place: `readTVarIO#` inside a transaction (only
+  through `unsafeIOToSTM`) sees the writes not yet committed. Effects
+  of `unsafeIOToSTM` are not undone (nor are they in GHC).
+- `catchRetry#` and `catchSTM#` outside a transaction are a Chez
+  error, and `retry#` outside raises `BlockedIndefinitelyOnSTM`.
+  `readTVar#`, `writeTVar#` outside just read and write. Types forbid
+  all of them.
+- Not handled: an IO `catch#` (through `unsafeIOToSTM`) inside a
+  transaction that catches an exception from inside a nested
+  `catchRetry#` leaves that `catchRetry#`'s escape on the retry list.
+  A later `retry#` calls a dead continuation: undefined. It runs
+  `alt`, then resumes silently or raises a Chez error. GHC asserts
+  there is no catch frame on the retry path.
+- The mask after a retry is the one at the `catchRetry#` or
+  `atomically#` push, as the mask invariant asks. GHC's
+  `findRetryFrameHelper` skips the mask frames without applying them,
+  so a retry from inside `mask_` (through `unsafeIOToSTM`) leaves
+  GHC's thread masked, even after `atomically` returns. Ours is
+  unmasked again. Only reachable through `unsafeIOToSTM`.
+- A Chez error inside `atomically#` leaves the trec set: the tool rule
+  (`reset-haskell-state!`) clears it.
+
+M4 replaces the file: a redo log with versions and validation, commit
+under the global lock (§8.6), a retry that waits on the TVars' queues,
+D109's guard around the landings, and async exceptions that pass
+through `catchSTM#` after its rollback. D57's capture check is
+"`thread-trec` is not `#f`". An idea for M4: put the retry escapes on
+the handler stack as a second kind of frame (as GHC's
+CATCH_RETRY_FRAME sits on the one stack), and let `retry#` walk to
+the innermost one. Then every landing that restores the handlers
+(`catch#`'s too) drops dead retry escapes, `catchSTM#` needs no
+separate retry list, and the "not handled" hole above closes.
+
+Tests: `tests/unit/rt-stm.ss` (the exports, TVars, the three
+landings of `atomically#`, nested `atomically#` caught by `catch#`
+and by `catchSTM#`, a retry to `atomically#` with and without a
+frame and under a mask, `orElse` with rollback, a retry in `alt`,
+10000 nested `orElse`, `catchSTM#` with rollback, its handler's mask,
+a re-raised shared thunk, the retry list after `catchSTM#`, an
+exception escaping `atomically#` with its message, a Chez error and
+the tool rule, 10000 transactions). `tests/run/core/stm/` runs
+compiled Core (checked against GHC 9.14.1 at `-O0`). The contract
+test checks the eight primops' arity and result count; it runs
+`catchRetry#`, `catchSTM#`, `retry#`, `readTVar#` and `writeTVar#`
+inside `atomically#`.
 
 ## (vhc runtime primops-addr)
 

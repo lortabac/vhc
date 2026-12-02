@@ -34,7 +34,11 @@
 ;;; only frames above the outermost Scheme catcher stay stale.
 ;;;
 ;;; The tool rule: code that catches at the Scheme level must call
-;;; (reset-haskell-state!) before it runs more Haskell code.
+;;; (reset-haskell-state!) before it runs more Haskell code. It clears
+;;; the handlers, the head, the mask and the transaction (thread-trec).
+;;;
+;;; stm.sls uses re-raise-update! and restore-mask! for its own
+;;; landings, so they are exported. They are not primops.
 ;;;
 ;;; M4: the landing writes the handler stack and thunks outside any
 ;;; interrupt guard. M3 has one thread and no delivery, so nothing can
@@ -52,6 +56,7 @@
 ;;; The source is the same in both variants.
 (library (vhc runtime control)
   (export prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
+          re-raise-update! restore-mask!
           prim:maskAsyncExceptions^ prim:maskUninterruptible^
           prim:unmaskAsyncExceptions^ prim:getMaskingState^)
   (import (chezscheme)
@@ -136,7 +141,8 @@
     still prints "divide by zero".
   |#
 
-  ;; See Note [The re-raise update].
+  ;; See Note [The re-raise update]. stm.sls's catchSTM# landing uses
+  ;; it too.
   (define (re-raise-update! stop payload message)
     (let ([head (update-list-head)])
       (unless (eq? head stop)
@@ -177,7 +183,7 @@
     the mask must keep this: the mask primops restore it, handle ends
     at the saved state, reset-haskell-state! is for tools only. A new
     writer (STM's catch, M4's resumption) must save and restore the
-    mask like catch#.
+    mask like catch# (stm.sls does).
   - Old = new: io is called in tail position, with no frame. By the
     invariant io returns at new, which is old, so there is nothing to
     restore. A loop through a mask primop in tail position then runs
@@ -202,7 +208,8 @@
   |#
 
   ;; Writes the mask on a return to an older state. M4: when the new
-  ;; state is 0, deliver pending async exceptions here.
+  ;; state is 0, deliver pending async exceptions here. stm.sls's
+  ;; landings use it too.
   (define (restore-mask! t m)
     (thread-mask-set! t m))
 
@@ -232,14 +239,15 @@
 
   ;;; The tool rule
 
-  ;; No frame, the head #f, unmasked: the state after a Scheme-level
-  ;; catch. A tool must call it before it runs more Haskell code (see
-  ;; the header).
+  ;; No frame, the head #f, unmasked, no transaction: the state after
+  ;; a Scheme-level catch. A tool must call it before it runs more
+  ;; Haskell code (see the header).
   (define (reset-haskell-state!)
     (let ([t (current-thread)])
       (thread-handlers-set! t '())
       (set-update-list-head! #f)
-      (thread-mask-set! t 0)))
+      (thread-mask-set! t 0)
+      (thread-trec-set! t #f)))
 
   ;;; raise#, raiseIO#
 

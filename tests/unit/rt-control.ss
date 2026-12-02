@@ -21,6 +21,7 @@
 
 (check-equal! "exports"
               (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!
+                              re-raise-update! restore-mask!
                               prim:maskAsyncExceptions^ prim:maskUninterruptible^
                               prim:unmaskAsyncExceptions^ prim:getMaskingState^))
               (sort-symbols exports))
@@ -260,10 +261,12 @@
            (lambda (e s) (set! stale-ran (+ stale-ran 1)) 'h)))
   (set! after (+ after 1))
   (thread-mask-set! me 2)
+  (thread-trec-set! me 'in-a-transaction)
   (reset-haskell-state!)
   (check-equal! "reset: no frame" '() (thread-handlers me))
   (check-equal! "reset: head #f" #f (update-list-head))
   (check-equal! "reset: unmasked" 0 (thread-mask me))
+  (check-equal! "reset: no transaction" #f (thread-trec me))
   (let ([c (raised (lambda () (prim:raise^ 'again)))])
     (check! "reset: the next raise is a Scheme raise" (haskell-exception? c))
     (check-equal! "reset: its payload" 'again (haskell-exception-payload c)))

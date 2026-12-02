@@ -6,8 +6,9 @@
 ;;; blocks or switches. The record is what M4's scheduler extends. M4
 ;;; adds fields to the same record: the continuation of a thread that
 ;;; is not running, blocked-on (GHC's block_info), the async exception
-;;; queue, the thread's own blackhole, the metacontinuation (D57), the
-;;; STM log and a bound? flag (M12).
+;;; queue, the thread's own blackhole, the metacontinuation (D57) and a
+;;; bound? flag (M12). The trec field (the STM transaction) is here
+;;; already: M4 changes what it holds, not the field.
 ;;;
 ;;; fork#, forkOn#, killThread# have no procedure here: codegen's stub
 ;;; for a primop with no export raises a Chez error (D215). M4 adds
@@ -28,7 +29,8 @@
 ;;;   update-list head in thunk, D38);
 ;;; - work at load: running is made by new-thread!, which set!s
 ;;;   next-id;
-;;; - fields that hold #f or a value (label, saved-head);
+;;; - fields that hold #f or a value (label, saved-head, trec), and a
+;;;   handler-frame whose handler is #f (atomically#'s);
 ;;; - the long define-record-type form, to name the predicate
 ;;;   haskell-thread? ((chezscheme) has thread?);
 ;;; - the primops have no comment each: the names are GHC's, and
@@ -45,6 +47,7 @@
           thread-saved-head thread-saved-head-set!
           thread-errno thread-errno-set!
           thread-alloc-counter thread-alloc-counter-set!
+          thread-trec thread-trec-set!
           new-thread!
           ;; The handler stack
           make-handler-frame handler-frame? handler-frame-handler
@@ -81,7 +84,9 @@
   ;;   down. While the thread is not running it holds the raw value
   ;;   left. While it runs, getThreadAllocationCounter# gives the
   ;;   stored value minus the bytes allocated since it was set, so the
-  ;;   value is an offset; M4 re-bases it on each switch.
+  ;;   value is an offset; M4 re-bases it on each switch;
+  ;; - trec: #f outside a transaction. While atomically# runs, stm.sls's
+  ;;   transaction record. M4 replaces the record, not the field.
   ;; The predicate is haskell-thread?: (chezscheme) has thread?.
   (define-record-type (thread make-thread haskell-thread?)
     (fields id
@@ -91,7 +96,8 @@
             (mutable handlers)
             (mutable saved-head)
             (mutable errno)
-            (mutable alloc-counter))
+            (mutable alloc-counter)
+            (mutable trec))
     (nongenerative vhc:thread)
     (sealed #t))
 
@@ -99,16 +105,18 @@
   (define next-id 1)
 
   ;; A fresh thread: the next id, no label, running, unmasked, no
-  ;; handlers, errno 0, counter 0. For M4's fork# and the tests.
+  ;; handlers, errno 0, counter 0, no transaction. For M4's fork# and
+  ;; the tests.
   (define (new-thread!)
     (let ([id next-id])
       (set! next-id (+ id 1))
-      (make-thread id #f status-running 0 '() #f 0 0)))
+      (make-thread id #f status-running 0 '() #f 0 0 #f)))
 
   ;;; The handler stack
 
   ;; A catch# frame (control.sls): the handler (a function value:
-  ;; Haskell's, or a Scheme lambda of two params from a tool), the
+  ;; Haskell's, or a Scheme lambda of two params from a tool; #f for
+  ;; atomically#'s frame, which only passes exceptions on, stm.sls), the
   ;; update-list head and the mask at the push, and the call/1cc
   ;; escape of the catch# call. M4 adds the metacontinuation depth
   ;; (D57).
