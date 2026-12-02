@@ -3,7 +3,8 @@
 ;;; backend names), with the table's arity (State# args dropped) and
 ;;; result count. (vhc runtime thread) also exports the records and
 ;;; rts: entries, (vhc runtime control) reset-haskell-state! and two
-;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!:
+;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!, and
+;;; (vhc runtime stable) rts:hs_free_stable_ptr:
 ;;; only their prim: exports are checked. Not an rt- test:
 ;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
@@ -16,6 +17,7 @@
         (only (vhc runtime mvar) prim:newMVar^ prim:putMVar^)
         (only (vhc runtime stm) prim:atomically^ prim:newTVar^)
         (only (vhc runtime weak) prim:mkWeakNoFinalizer^ prim:finalizeWeak^)
+        (only (vhc runtime stable) prim:makeStablePtr^ prim:makeStableName^)
         (only (vhc runtime thread) current-thread thread-label-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
@@ -27,20 +29,21 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
     (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)
-    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)))
+    (vhc runtime mvar) (vhc runtime stm) (vhc runtime weak)
+    (vhc runtime stable)))
 
 (define env (apply environment libraries))
 
 (define (exports-of lib) (environment-symbols (environment lib)))
 
 ;; The exports checked here: all of the primops- libraries, and the
-;; prim: ones of thread, control and weak (they have other names
+;; prim: ones of thread, control, weak and stable (they have other names
 ;; too).
 (define exports
   (apply append
          (map (lambda (lib)
                 (if (member lib '((vhc runtime thread) (vhc runtime control)
-                                  (vhc runtime weak)))
+                                  (vhc runtime weak) (vhc runtime stable)))
                     (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
                             (exports-of lib))
                     (exports-of lib)))
@@ -123,7 +126,11 @@
         (cons "addCFinalizerToWeak#"
               (let ([a (pinned-bytevector-address buffer)])
                 (list a a 0 a (dead-weak))))
-        (cons "keepAlive#" (list 0 (lambda (s) 1)))))
+        (cons "keepAlive#" (list 0 (lambda (s) 1)))
+        ;; The sample Addr# is the buffer address: not an index. A
+        ;; fresh pointer and name. Making a pointer leaks one slot.
+        (cons "deRefStablePtr#" (list (prim:makeStablePtr^ 0)))
+        (cons "stableNameToInt#" (list (prim:makeStableName^ (box 0))))))
 
 ;; The STM primops that only run inside a transaction: the test calls
 ;; them inside atomically#.
@@ -290,7 +297,7 @@
 ;; The element types of the index, read and write families.
 (define elem-types
   '("Char" "WideChar" "Int" "Word" "Addr" "Float" "Double" "Int8" "Word8"
-    "Int16" "Word16" "Int32" "Word32" "Int64" "Word64"))
+    "Int16" "Word16" "Int32" "Word32" "Int64" "Word64" "StablePtr"))
 
 ;; The index, read and write occs of each element type: format f
 ;; with the op and the type gives the occ.
@@ -335,15 +342,20 @@
   '("mkWeak#" "mkWeakNoFinalizer#" "addCFinalizerToWeak#" "deRefWeak#"
     "finalizeWeak#" "touch#" "keepAlive#"))
 
-(check-equal! "56 Addr# primops" 56 (length addr-occs))
-(check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
+(define stable-occs
+  '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
+    "stableNameToInt#"))
+
+(check-equal! "59 Addr# primops" 59 (length addr-occs))
+(check-equal! "57 ByteArray# primops" 57 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs))
+          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs
+          stable-occs))
 
-(check-equal! "400 expected primops" 400 (length expected))
+(check-equal! "411 expected primops" 411 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

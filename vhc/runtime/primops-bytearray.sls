@@ -41,18 +41,21 @@
     prim:indexDoubleArray^ prim:indexInt8Array^ prim:indexWord8Array^
     prim:indexInt16Array^ prim:indexWord16Array^ prim:indexInt32Array^
     prim:indexWord32Array^ prim:indexInt64Array^ prim:indexWord64Array^
+    prim:indexStablePtrArray^
     ;; read
     prim:readCharArray^ prim:readWideCharArray^ prim:readIntArray^
     prim:readWordArray^ prim:readAddrArray^ prim:readFloatArray^
     prim:readDoubleArray^ prim:readInt8Array^ prim:readWord8Array^
     prim:readInt16Array^ prim:readWord16Array^ prim:readInt32Array^
     prim:readWord32Array^ prim:readInt64Array^ prim:readWord64Array^
+    prim:readStablePtrArray^
     ;; write
     prim:writeCharArray^ prim:writeWideCharArray^ prim:writeIntArray^
     prim:writeWordArray^ prim:writeAddrArray^ prim:writeFloatArray^
     prim:writeDoubleArray^ prim:writeInt8Array^ prim:writeWord8Array^
     prim:writeInt16Array^ prim:writeWord16Array^ prim:writeInt32Array^
-    prim:writeWord32Array^ prim:writeInt64Array^ prim:writeWord64Array^)
+    prim:writeWord32Array^ prim:writeInt64Array^ prim:writeWord64Array^
+    prim:writeStablePtrArray^)
   (import (chezscheme)
           (vhc runtime prims))
 
@@ -63,7 +66,8 @@
   primops-addr.sls). So an access is always aligned. Sizes 2, 4 and 8
   use the native-endian bytevector ops; Float and Double the
   ieee-single/double native ones. Char and WideChar are read
-  zero-extended, and a write keeps their low 8 or 32 bits.
+  zero-extended, and a write keeps their low 8 or 32 bits. The
+  StablePtr ops are the Addr ones: a StablePtr# has the addr rep.
 
   newByteArray# leaves the contents unset, as GHC does: Chez gives
   garbage. unsafeFreeze and unsafeThaw are the identity.
@@ -119,6 +123,8 @@
   (define prim:readWord32Array^ prim:indexWord32Array^)
   (define prim:readInt64Array^ prim:indexInt64Array^)
   (define prim:readWord64Array^ prim:indexWord64Array^)
+  (define prim:indexStablePtrArray^ prim:indexAddrArray^)
+  (define prim:readStablePtrArray^ prim:indexAddrArray^)
 
   ;;; write: Char and WideChar keep their low bits
 
@@ -139,4 +145,5 @@
   (define (prim:writeInt32Array^ b i v) (bytevector-s32-native-set! b (fx* i 4) v))
   (define (prim:writeWord32Array^ b i v) (bytevector-u32-native-set! b (fx* i 4) v))
   (define (prim:writeInt64Array^ b i v) (bytevector-s64-native-set! b (fx* i 8) v))
-  (define (prim:writeWord64Array^ b i v) (bytevector-u64-native-set! b (fx* i 8) v)))
+  (define (prim:writeWord64Array^ b i v) (bytevector-u64-native-set! b (fx* i 8) v))
+  (define prim:writeStablePtrArray^ prim:writeAddrArray^))

@@ -102,36 +102,42 @@
     prim:addr2Int^ prim:eqAddr^ prim:geAddr^ prim:gtAddr^ prim:indexAddrOffAddr^
     prim:indexCharOffAddr^ prim:indexDoubleOffAddr^ prim:indexFloatOffAddr^
     prim:indexInt16OffAddr^ prim:indexInt32OffAddr^ prim:indexInt64OffAddr^
-    prim:indexInt8OffAddr^ prim:indexIntOffAddr^ prim:indexWideCharOffAddr^
+    prim:indexInt8OffAddr^ prim:indexIntOffAddr^ prim:indexStablePtrOffAddr^
+    prim:indexWideCharOffAddr^
     prim:indexWord16OffAddr^ prim:indexWord32OffAddr^ prim:indexWord64OffAddr^
     prim:indexWord8OffAddr^ prim:indexWordOffAddr^ prim:int2Addr^ prim:leAddr^
     prim:ltAddr^ prim:minusAddr^ prim:neAddr^ prim:plusAddr^ prim:readAddrOffAddr^
     prim:readCharOffAddr^ prim:readDoubleOffAddr^ prim:readFloatOffAddr^
     prim:readInt16OffAddr^ prim:readInt32OffAddr^ prim:readInt64OffAddr^
-    prim:readInt8OffAddr^ prim:readIntOffAddr^ prim:readWideCharOffAddr^
+    prim:readInt8OffAddr^ prim:readIntOffAddr^ prim:readStablePtrOffAddr^
+    prim:readWideCharOffAddr^
     prim:readWord16OffAddr^ prim:readWord32OffAddr^ prim:readWord64OffAddr^
     prim:readWord8OffAddr^ prim:readWordOffAddr^ prim:remAddr^ prim:writeAddrOffAddr^
     prim:writeCharOffAddr^ prim:writeDoubleOffAddr^ prim:writeFloatOffAddr^
     prim:writeInt16OffAddr^ prim:writeInt32OffAddr^ prim:writeInt64OffAddr^
-    prim:writeInt8OffAddr^ prim:writeIntOffAddr^ prim:writeWideCharOffAddr^
+    prim:writeInt8OffAddr^ prim:writeIntOffAddr^ prim:writeStablePtrOffAddr^
+    prim:writeWideCharOffAddr^
     prim:writeWord16OffAddr^ prim:writeWord32OffAddr^ prim:writeWord64OffAddr^
     prim:writeWord8OffAddr^ prim:writeWordOffAddr^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
     prim:indexInt16Array^ prim:indexInt32Array^ prim:indexInt64Array^
-    prim:indexInt8Array^ prim:indexIntArray^ prim:indexWideCharArray^
+    prim:indexInt8Array^ prim:indexIntArray^ prim:indexStablePtrArray^
+    prim:indexWideCharArray^
     prim:indexWord16Array^ prim:indexWord32Array^ prim:indexWord64Array^
     prim:indexWord8Array^ prim:indexWordArray^ prim:mutableByteArrayContents^
     prim:newByteArray^ prim:newPinnedByteArray^ prim:readAddrArray^ prim:readCharArray^
     prim:readDoubleArray^ prim:readFloatArray^ prim:readInt16Array^ prim:readInt32Array^
-    prim:readInt64Array^ prim:readInt8Array^ prim:readIntArray^ prim:readWideCharArray^
+    prim:readInt64Array^ prim:readInt8Array^ prim:readIntArray^
+    prim:readStablePtrArray^ prim:readWideCharArray^
     prim:readWord16Array^ prim:readWord32Array^ prim:readWord64Array^
     prim:readWord8Array^ prim:readWordArray^ prim:sizeofByteArray^
     prim:sizeofMutableByteArray^ prim:unsafeFreezeByteArray^ prim:unsafeThawByteArray^
     prim:writeAddrArray^ prim:writeCharArray^ prim:writeDoubleArray^
     prim:writeFloatArray^ prim:writeInt16Array^ prim:writeInt32Array^
     prim:writeInt64Array^ prim:writeInt8Array^ prim:writeIntArray^
+    prim:writeStablePtrArray^
     prim:writeWideCharArray^ prim:writeWord16Array^ prim:writeWord32Array^
     prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
     ;; (vhc runtime primops-misc)
@@ -161,7 +167,10 @@
     ;; (vhc runtime weak)
     haskell-weak? prim:addCFinalizerToWeak^ prim:deRefWeak^ prim:finalizeWeak^
     prim:keepAlive^ prim:mkWeakNoFinalizer^ prim:mkWeak^ prim:touch^
-    take-dead-weaks!)
+    take-dead-weaks!
+    ;; (vhc runtime stable)
+    prim:deRefStablePtr^ prim:eqStablePtr^ prim:makeStableName^ prim:makeStablePtr^
+    prim:stableNameToInt^ rts:hs_free_stable_ptr)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -177,4 +186,5 @@
           (vhc runtime control)
           (vhc runtime mvar)
           (vhc runtime stm)
-          (vhc runtime weak)))
+          (vhc runtime weak)
+          (vhc runtime stable)))

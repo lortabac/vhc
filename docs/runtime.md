@@ -10,7 +10,7 @@ The checker runs `--no-types` on them
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
 re-exports exception, thunk, apply, data, ffi, thread, control, mvar,
-stm, weak and every primops- library. Not prims (Chez internals, for the runtime only) and not
+stm, weak, stable and every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -803,7 +803,8 @@ A safe and an unsafe call share one (M2 runs all calls unsafe).
 A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
 [RTS names]). ffi has the two panic entries; thread has the three
-thread entries (see (vhc runtime thread)). A `ccall` (not a primcall)
+thread entries (see (vhc runtime thread)); stable has
+`hs_free_stable_ptr` (see (vhc runtime stable)). A `ccall` (not a primcall)
 reaches an `rts:` entry only from S05.T01, which adds the `rts:`
 dispatch to `foreign-call`. Until then the tests call them directly.
 
@@ -1459,11 +1460,110 @@ The contract test checks the 7 primops' arity and result count; its
 `mkWeak#` uses a fixnum key and its `addCFinalizerToWeak#` a dead weak,
 so no garbage C finalizer is ever recorded.
 
+## (vhc runtime stable)
+
+`vhc/runtime/stable.sls` holds the `StablePtr#` and `StableName#`
+primops (5) and the RTS entry `hs_free_stable_ptr`. It imports
+thunk (`thunk?`, `thunk-code`, `thunk-s1`). The source is the same in
+both variants. The six `StablePtr` element ops (index, read, write on
+arrays and on `Addr#`) are not here: they are aliases of the `Addr`
+ones, in primops-addr and primops-bytearray.
+
+| Type | Value |
+|---|---|
+| `StablePtr# a` | a fixnum index from 1 into the table. It has the addr rep, so it is an exact integer like an `Addr#`, and `castStablePtrToPtr` is the identity |
+| `StableName# a` | a sealed record `stable-name` (uid `vhc:stable-name`) with a `number` |
+
+| Primop or entry | Procedure | Returns |
+|---|---|---|
+| `makeStablePtr#` | `(prim:makeStablePtr^ x)` | the index of a slot holding `x`. `x` is never forced; unlifted objects work |
+| `deRefStablePtr#` | `(prim:deRefStablePtr^ sp)` | the object, unforced |
+| `eqStablePtr#` | `(prim:eqStablePtr^ a b)` | 1 or 0 (`=`, not `fx=`: a cast `Ptr` can be a bignum) |
+| `makeStableName#` | `(prim:makeStableName^ x)` | the name of `x`: the same record every time |
+| `stableNameToInt#` | `(prim:stableNameToInt^ sn)` | its number, from 1 |
+| `hs_free_stable_ptr` | `(rts:hs_free_stable_ptr sp)` | frees the slot; 0 is a no-op; one unspecified value |
+
+### The table
+
+A vector of slots, 64 at first. A slot holds the object, or a
+`free-slot` that gives the next free index (0 ends the list). Slot 0
+is never used, so a `StablePtr#` is never 0 (NULL, as in GHC's
+`rts/StablePtr.c`). The free slots form a LIFO list: free then make
+gives the same number back. When the list is empty the vector
+doubles and the new slots are chained in ascending order.
+
+The vector is a top-level variable, so an object behind a stable
+pointer is a root until freed. A weak pointer on it never dies.
+
+`Ptr (unsafeCoerceAddr sp)` gives the same integer back, so a
+pointer written to raw memory (a C slot, `writeStablePtrOffAddr#`)
+and read back still derefs. The value is not a valid address, but
+neither is GHC's, and base only compares it (`sharedCAF`).
+
+### Misuse
+
+Deref or free of 0 (deref only; free of 0 is a no-op), of an index
+out of range, or of a freed slot is a Chez error. `catch#` does not
+catch it. GHC leaves it undefined. It is detected only until the slot
+is reused: after `free p`, `make q` gives `q = p`, and `deref p`
+gives `q`'s object, as in GHC.
+
+### Stable names
+
+A weak eq hashtable maps each object to its record, so one object has
+one name. `eqStableName#` is not a primop: ghc-internal defines it as
+`unsafePtrEquality#`, our `eq?`, so two names of one object are the
+same record. The key is weak and the record holds only a number, so a
+name does not keep its object alive. Numbers come from a counter
+from 1 and are never reused.
+
+An evaluated thunk (`code` is `#f`) is named as its value, as GHC's
+`removeIndirections`. Any other thunk is named as itself. So naming a
+thunk before and after it is forced gives two names. GHC does the
+same, and `System.Mem.StableName` allows it.
+
+Fixnums (`Int`, `Char`, nullary constructors) are keys that never
+die. Equal ones share a name, and each one named stays in the table
+for good (spec §11). GHC shares nullary constructors too (static
+closures), and small `Int`s and `Char`s after a GC. The difference
+is equal `Int`s or `Char`s built separately. A `Double` is a heap
+object: a reboxed one may get a new name.
+
+### Differences from GHC
+
+- Misuse is a Chez error (above).
+- Numbers of stable names come from a counter and are never reused.
+  GHC reuses table indices. `hashStableName` promises only a hash, so
+  no visible effect.
+- Equal `Int`s and `Char`s built separately share a name, as above.
+- A name keeps its table entry while the object lives. GHC frees the
+  entry when the name dies. Only memory.
+- M4: make, free, growth and the lookup-then-insert of names need
+  `disable-interrupts` (GHC's `stablePtrLock`, `stableNameLock`). M8:
+  the C `hs_free_stable_ptr` forwards to `rts:hs_free_stable_ptr`.
+  M12: a mutex on the free list and on the names table.
+
+### Tests
+
+`tests/unit/rt-stable.ss`: the exports; make and deref (one value, a
+thunk back unforced, an unlifted object, two pointers to one object);
+free and reuse (LIFO); the errors (deref after free, double free,
+0, past the end, a bignum), each also through `catch#`; growth
+(300 pointers, the numbers reused); the table keeps its values alive
+(with a negative control); the round trip through `Addr#` and
+bytevectors, with `2^64-1`; names of one object, of two, and of
+thunks (unevaluated, forced, evaluated, blackholed); a name does not
+keep its object alive; fixnum keys. All unit files share one
+process and one table: numbers are compared to the test's own
+pointers. The contract test checks the 5 primops; its
+`deRefStablePtr#` and `stableNameToInt#` use a fresh pointer and
+name. The oracle has a `StablePtr` element type.
+
 ## (vhc runtime primops-addr)
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
-arithmetic and comparison ops, and index, read and write of 15
-element types, 56 in all. Names and the contract are as for
+arithmetic and comparison ops, and index, read and write of 16
+element types, 59 in all. Names and the contract are as for
 primops-int. It imports only exception, and the source is the same
 in both variants.
 
@@ -1489,6 +1589,7 @@ in both variants.
 | `Int`, `Int64` | `integer-64` | 8 |
 | `Word`, `Word64` | `unsigned-64` | 8 |
 | `Addr` | `uptr` | 8 |
+| `StablePtr` | as `Addr` (aliases) | 8 |
 | `Float` | `float` | 4 |
 | `Double` | `double` | 8 |
 | `IntN` | `integer-N` | N/8 |
@@ -1509,7 +1610,7 @@ in both variants.
 `vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
 `MutableByteArray#` primops: new, newPinned, the two contents ops,
 freeze, thaw, the three sizeof ops, and index, read and write of the
-same 15 element types, 54 in all. It imports prims (the pinned
+same 16 element types, 57 in all. It imports prims (the pinned
 procedures, the same in both variants).
 
 | Type | Value |
@@ -1561,7 +1662,7 @@ procedures, the same in both variants).
   two contents ops, freeze and thaw. Their results are fresh objects
   or addresses.
 
-Left for M3: the StablePtr element ops, the `Word8As*` ops,
+Left for M3: the `Word8As*` ops,
 `newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
 `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
 ops, `setByteArray#`, the atomic, CAS and fetch ops,

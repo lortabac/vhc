@@ -39,18 +39,21 @@
     prim:indexDoubleOffAddr^ prim:indexInt8OffAddr^ prim:indexWord8OffAddr^
     prim:indexInt16OffAddr^ prim:indexWord16OffAddr^ prim:indexInt32OffAddr^
     prim:indexWord32OffAddr^ prim:indexInt64OffAddr^ prim:indexWord64OffAddr^
+    prim:indexStablePtrOffAddr^
     ;; read
     prim:readCharOffAddr^ prim:readWideCharOffAddr^ prim:readIntOffAddr^
     prim:readWordOffAddr^ prim:readAddrOffAddr^ prim:readFloatOffAddr^
     prim:readDoubleOffAddr^ prim:readInt8OffAddr^ prim:readWord8OffAddr^
     prim:readInt16OffAddr^ prim:readWord16OffAddr^ prim:readInt32OffAddr^
     prim:readWord32OffAddr^ prim:readInt64OffAddr^ prim:readWord64OffAddr^
+    prim:readStablePtrOffAddr^
     ;; write
     prim:writeCharOffAddr^ prim:writeWideCharOffAddr^ prim:writeIntOffAddr^
     prim:writeWordOffAddr^ prim:writeAddrOffAddr^ prim:writeFloatOffAddr^
     prim:writeDoubleOffAddr^ prim:writeInt8OffAddr^ prim:writeWord8OffAddr^
     prim:writeInt16OffAddr^ prim:writeWord16OffAddr^ prim:writeInt32OffAddr^
-    prim:writeWord32OffAddr^ prim:writeInt64OffAddr^ prim:writeWord64OffAddr^)
+    prim:writeWord32OffAddr^ prim:writeInt64OffAddr^ prim:writeWord64OffAddr^
+    prim:writeStablePtrOffAddr^)
   (import (chezscheme)
           (vhc runtime exception))
 
@@ -72,6 +75,7 @@
   Writes keep the low 8 bits of a Char and the low 32 of a WideChar
   (GHC's MO_WordTo8, MO_WordTo32): a Char# above 255 is not an error.
   The other values are canonical (docs/runtime.md), so they fit.
+  The StablePtr ops are the Addr ones: a StablePtr# has the addr rep.
 
   The arithmetic follows GHC's StgToCmm: plusAddr# wraps mod 2^64,
   minusAddr# wraps to an Int#, the comparisons are unsigned, remAddr#
@@ -145,6 +149,8 @@
   (define prim:readWord32OffAddr^ prim:indexWord32OffAddr^)
   (define prim:readInt64OffAddr^ prim:indexInt64OffAddr^)
   (define prim:readWord64OffAddr^ prim:indexWord64OffAddr^)
+  (define prim:indexStablePtrOffAddr^ prim:indexAddrOffAddr^)
+  (define prim:readStablePtrOffAddr^ prim:indexAddrOffAddr^)
 
   ;;; write: Char and WideChar keep their low bits (Note [Addr# access])
 
@@ -163,4 +169,5 @@
   (define (prim:writeInt32OffAddr^ a i v) (foreign-set! 'integer-32 a (fx* i 4) v))
   (define (prim:writeWord32OffAddr^ a i v) (foreign-set! 'unsigned-32 a (fx* i 4) v))
   (define (prim:writeInt64OffAddr^ a i v) (foreign-set! 'integer-64 a (fx* i 8) v))
-  (define (prim:writeWord64OffAddr^ a i v) (foreign-set! 'unsigned-64 a (fx* i 8) v)))
+  (define (prim:writeWord64OffAddr^ a i v) (foreign-set! 'unsigned-64 a (fx* i 8) v))
+  (define prim:writeStablePtrOffAddr^ prim:writeAddrOffAddr^))
