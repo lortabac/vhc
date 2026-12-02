@@ -49,6 +49,7 @@ now match their `.value` rows. After T01e: `s2.alias.inc.caf` 3.65
 | `run.sh` | builds rt-l2 and rt-l3, compiles every file with `compile.ss --check`, runs bench.ss |
 | `regen.sh` | rebuilds the .vcore files, re-dumps, re-runs edit.ss, diffs all against the committed files; also writes expand/optimize of S2Dispatch, its tree variants, S2Calls and its variants to SCRATCH/regen/opt |
 | `sandbox.tsv` | full runs in the sandbox: T01a's (dispatch, force) and T01b's (calls), see "Result" |
+| `reference.tsv` | the human's reference run (pinned), see "Reference run" |
 
 ## Kernels
 
@@ -271,7 +272,14 @@ loops it changes; the baseline process gives all calls rows):
     each alt becomes a closure or a lifted procedure with its free
     variables as args, which likely costs more than it saves.
 
-## Result (sandbox, `sandbox.tsv`)
+## Result (`reference.tsv`; `sandbox.tsv` has the first numbers)
+
+The numbers below are from `reference.tsv`: the human's run on an
+idle, pinned machine (2026-12-01, commit d0bd179, see "Reference
+run"). Where a line says "sandbox", it is a number from `sandbox.tsv`
+that the reference run changed in a way that matters (the notes name
+them). Ratios were close in the two runs: most medians moved under
+5%.
 
 `sandbox.tsv` holds two full runs: T01a's dispatch and force groups
 (`H t01a.*`, commit 01768e8's parent, load 1.56), kept as they were,
@@ -282,51 +290,53 @@ dispatch and force code is the same), so T01a's rows still stand.
 
 ### Dispatch, forcing, slots (T01a)
 
-Load 1.56 at the start, nproc 24, no pin. Medians, ns per element.
-Floor 1.44.
+Pinned (cpu 0), load 0.60 at the start, nproc 24. Medians, ns per
+element. Floor 1.42.
 
 | kernel | eqchain | recchain | tagtab | tagtab-tree | eqht | eqht-tree | rtdtag | rtdtag-tree | parenttree | tagfield | tagfield-tree |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| K2 uniform | 1.56 | 1.57 | 5.86 | | 2.73 | | 1.49 | | | 1.55 | |
-| K5 uniform | 1.84 | 1.97 | 6.22 | | 3.15 | | 1.66 | | | 1.64 | |
-| K5 skewfirst | 1.58 | 1.67 | 7.40 | | 2.96 | | 1.54 | | | 1.47 | |
-| K5 skewlast | 2.02 | 2.16 | 7.54 | | 3.20 | | 1.92 | | | 1.97 | |
-| K5 random | 6.52 | 6.82 | 16.02 | | 12.15 | | 7.19 | | | 6.47 | |
-| K5 randomlast | 2.78 | 3.08 | 7.58 | | 4.75 | | 2.69 | | | 2.68 | |
-| K20 uniform | 3.36 | 3.83 | 7.04 | 6.09 | 4.11 | 3.10 | 2.76 | 1.83 | 2.49 | 2.73 | 1.76 |
-| K20 skewfirst | 1.71 | 1.78 | 7.58 | 7.63 | 2.94 | 3.21 | 1.61 | 1.76 | 2.31 | 1.55 | 1.70 |
-| K20 skewlast | 5.11 | 6.27 | 9.30 | 8.17 | 6.41 | 3.60 | 4.58 | 2.14 | 3.06 | 4.40 | 2.02 |
-| K20 random | 8.68 | 9.62 | 16.42 | 20.57 | 13.50 | 17.84 | 8.87 | 13.27 | 15.78 | 8.00 | 12.46 |
-| K20 randomlast | 5.48 | 6.28 | 10.00 | 8.13 | 6.77 | 5.36 | 4.54 | 3.39 | 4.51 | 4.20 | 3.31 |
-| M5 uniform | 1.57 | 1.68 | 4.25 | | 2.36 | | 1.58 | | | 1.61 | |
+| K2 uniform | 1.52 | 1.55 | 5.92 | | 2.69 | | 1.51 | | | 1.43 | |
+| K5 uniform | 1.81 | 1.94 | 5.98 | | 3.10 | | 1.71 | | | 1.57 | |
+| K5 skewfirst | 1.53 | 1.62 | 7.12 | | 2.71 | | 1.51 | | | 1.50 | |
+| K5 skewlast | 1.98 | 2.15 | 7.22 | | 3.21 | | 1.90 | | | 1.86 | |
+| K5 random | 6.35 | 6.67 | 14.37 | | 11.26 | | 7.01 | | | 6.39 | |
+| K5 randomlast | 2.66 | 3.03 | 8.02 | | 4.58 | | 2.63 | | | 2.69 | |
+| K20 uniform | 3.31 | 3.62 | 7.38 | 6.33 | 4.10 | 3.12 | 2.72 | 1.90 | 2.45 | 2.71 | 1.76 |
+| K20 skewfirst | 1.68 | 1.82 | 7.33 | 7.50 | 2.92 | 3.21 | 1.65 | 1.68 | 2.26 | 1.60 | 1.69 |
+| K20 skewlast | 5.01 | 6.51 | 10.35 | 8.02 | 6.41 | 3.40 | 4.56 | 2.17 | 3.16 | 4.33 | 1.96 |
+| K20 random | 8.41 | 9.54 | 18.69 | 20.31 | 14.06 | 17.28 | 8.57 | 12.82 | 15.45 | 7.77 | 12.01 |
+| K20 randomlast | 5.24 | 6.26 | 10.42 | 8.04 | 6.17 | 4.95 | 4.44 | 3.44 | 4.43 | 4.38 | 3.32 |
+| M5 uniform | 1.54 | 1.67 | 4.24 | | 2.52 | | 1.53 | | | 1.50 | |
 
 - `eq?` chain, predicted branches: about 0.19 ns per failed test
-  (K20 skewlast 5.11 − floor 1.44 over about 19 tests). On a random
+  (K20 skewlast 5.01 − floor 1.42 over about 19 tests). On a random
   stream it costs about one mispredict plus about K/2 cheap tests:
-  K5 random 5.1 ns over the floor, K20 random 7.2 ns.
+  K5 random 4.9 ns over the floor, K20 random 7.0 ns.
 - `record?` chain: slower everywhere. `data->tag`: a call, 4–10 ns
   over the chain. A module eq-hashtable: about 1.2 ns over a
   first-test hit, much more on random streams.
 - A fixnum tag with a tree (`rtdtag-tree`, `tagfield-tree`):
-  - wins on predictable or skewed streams: K20 uniform 3.36 → 1.83
-    (−46%), skewlast 5.11 → 2.14 (−58%), randomlast 5.48 → 3.39
-    (−38%); ranges disjoint;
-  - loses on a uniform random stream: K20 random 8.68 → 13.27
-    (+53%; tagfield-tree +44%). Likely about 2 mispredicts per
+  - wins on predictable or skewed streams: K20 uniform 3.31 → 1.90
+    (−43%), skewlast 5.01 → 2.17 (−57%), randomlast 5.24 → 3.44
+    (−34%); ranges disjoint, except `rtdtag-tree` randomlast (one
+    slow round: max 5.40 against the chain's min 5.18; the
+    `tagfield-tree` range is disjoint, 3.32 [3.24, 3.60]);
+  - loses on a uniform random stream: K20 random 8.41 → 12.82
+    (+52%; tagfield-tree +43%). Likely about 2 mispredicts per
     element against 1 for the chain (an estimate);
   - skewfirst: no change (the chain hits its first test).
 - Linear `rtdtag`/`tagfield` (a fixnum `case`, still a chain): a
   little better than the chain on predictable streams (K20 uniform
-  2.76 vs 3.36: `eq?` against an immediate, not a relocated rtd
-  constant), about the same on random ones (8.87 / 8.00 vs 8.68).
-- `parenttree`: between the two. K20 uniform −26%, skewlast −40%,
-  randomlast −18%, but skewfirst +35% and random +82% (a `record?`
+  2.72 vs 3.31: `eq?` against an immediate, not a relocated rtd
+  constant), about the same on random ones (8.57 / 7.77 vs 8.41).
+- `parenttree`: between the two. K20 uniform −26%, skewlast −37%,
+  randomlast −15%, but skewfirst +34% and random +84% (a `record?`
   test with ancestry costs more than an `fx<`).
 
 | alloc | ns | bytes/iter |
 |---|---|---|
-| con1 (A2): base / tagfield | 2.18 / 2.31 | 16 / 32 |
-| con2 (Q1): base / tagfield | 2.24 / 2.66 | 32 / 32 |
+| con1 (A2): base / tagfield | 2.14 / 2.23 | 16 / 32 |
+| con2 (Q1): base / tagfield | 2.20 / 2.09 | 32 / 32 |
 
 Chez rounds objects up to 16 bytes, with one header word. So a tag
 field adds 16 bytes to every con with an odd number of fields (1
@@ -336,119 +346,122 @@ way.
 
 | forcing | ns | bytes/iter |
 |---|---|---|
-| value: whnf / noforce | 0.97 / 0.82 | 0 |
-| evaluated thunk: whnf, rtl2 / rtl3 | 2.13 / 1.87 | 0 |
-| cheap thunk: thunk / direct / alloc-only | 7.07 / 1.63 / 2.76 | 32 / 0 / 32 |
-| field holding a value: wb / plain / whnf | 1.51 / 1.07 / 1.48 | 0 |
-| fresh Box of an evaluated thunk: wb / plain (strict) / whnf | 2.62 / 2.49 / 2.96 | 16 |
+| value: whnf / noforce | 0.98 / 0.80 | 0 |
+| evaluated thunk: whnf, rtl2 / rtl3 | 2.10 / 1.85 | 0 |
+| cheap thunk: thunk / direct / alloc-only | 7.00 / 1.54 / 2.78 | 32 / 0 / 32 |
+| field holding a value: wb / plain / whnf | 1.50 / 1.10 / 1.26 | 0 |
+| fresh Box of an evaluated thunk: wb / plain (strict) / whnf | 2.76 / 2.44 / 2.74 | 16 |
 
-- A cheap thunk: about 1.1 ns to allocate (32 bytes; `alloc-only`
-  also pays a `set!` with its write barrier), about 4.3 ns for claim,
+- A cheap thunk: about 1.2 ns to allocate (32 bytes; `alloc-only`
+  also pays a `set!` with its write barrier), about 4.2 ns for claim,
   link, update and the extra call.
-- whnf on a value: 0.15 ns.
-- Lazy fields: write-back adds about 0 over a plain whnf (wb 1.51,
-  whnf 1.48): the store is not on the path when the field holds a
-  value. The 0.44 ns over `plain` is the `thunk?` test that any lazy
-  field needs; a strict field saves it. In the FieldwbT row `whnf`
-  (2.96) is above `wb` (2.62) with overlapping ranges: placement
+- whnf on a value: 0.18 ns.
+- Lazy fields: write-back has no measurable cost over a plain whnf
+  (wb 1.50, whnf 1.26: 0.24 ns, ranges overlap, under the 0.5 ns
+  floor; sandbox 1.51 vs 1.48): the store is not on the path when the
+  field holds a value.
+  The `thunk?` test that any lazy field needs costs 0.16 ns (whnf −
+  plain: 1.26 − 1.10); a strict field saves it. `wb` is 0.40 over
+  `plain`: that test plus the 0.24 ns above, which is not measurable. In
+  the FieldwbT row `wb` (2.76)
+  and `whnf` (2.74) are equal with overlapping ranges: placement
   noise, nothing to read in it.
 
 | slots | rtl2 | rtl3 | unsafe (rtl2) | bytes/iter |
 |---|---|---|---|---|
-| thunk1 | 7.02 | 6.99 | | 32 |
-| thunk3 | 8.79 | 7.94 | 8.31 | 48 |
-| thunk8 | 13.16 | 11.57 | 11.72 | 80 |
+| thunk1 | 7.21 | 6.80 | | 32 |
+| thunk3 | 8.70 | 8.22 | 8.28 | 48 |
+| thunk8 | 13.04 | 11.31 | 11.85 | 80 |
 
-- Unsafe accessors in the code procedure: −0.48 ns on thunk3 (5.4%,
-  under the 0.5 ns floor) and −1.45 ns on thunk8 (11%, ranges
-  disjoint). The earlier run gave 9.5% / 8.7%: thunk8 sits at the
-  10% line.
-- The level-3 runtime: thunk3 −10%, thunk8 −12%. It also speeds up
-  `force-thunk` and `whnf`, not only the slot reads.
+- Unsafe accessors in the code procedure: −0.42 ns on thunk3 (4.8%,
+  under the 0.5 ns floor) and −1.19 ns on thunk8 (9.1%, ranges
+  disjoint, under 10%). The sandbox runs gave 5.4% / 11% and 9.5% /
+  8.7%: thunk8 sits at the 10% line.
+- The level-3 runtime: thunk3 −5.5%, thunk8 −13% (sandbox: −10% and
+  −12%). §14 item 33 stays carried to M3. It also speeds up
+  `force-thunk` and
+  `whnf`, not only the slot reads.
 
 ### Calls (T01b)
 
-Load at the start 2.19 (1 min) / 3.91 (5 min): the machine had been
-busy a few minutes before (another job; it reached 7). The 1-min load
-was under 3 when the run began. An earlier full run of the group
-(stopped at the end by the m2-bench guard, because this README was
-edited while it ran; load up to 7) gave the same medians within
-about 5% (scratch only, not committed). nproc 24, no pin. Medians in
-ns per step, [min, max], bytes per step.
+Pinned (cpu 0), load 0.60 at the start, nproc 24. Medians in ns per
+step, [min, max], bytes per step.
 
 | eval/apply | ns | [min, max] | bytes |
 |---|---|---|---|
-| apply1 exact / direct | 2.73 / 1.47 | [2.54, 2.90] / [1.45, 1.57] | 0 / 0 |
-| apply2 exact / direct | 3.58 / 2.37 | [3.39, 3.72] / [2.14, 2.80] | 0 / 0 |
-| apply3 exact | 3.55 | [3.45, 4.15] | 0 |
-| apply4 exact | 4.61 | [4.23, 5.46] | 0 |
-| apply-fn exact (5 args) / direct | 13.37 / 3.49 | [12.66, 17.34] / [3.41, 5.14] | 80 / 0 |
-| apply2 over (mk1: call + apply1) | 6.84 | [6.41, 7.23] | 16 |
-| apply-fn over (mk3: call + apply-fn of 2) | 26.53 | [25.59, 38.64] | 160 |
-| apply1 under: table pap + apply1 | 7.80 | [7.59, 8.47] | 32 |
-| apply1 under-wrapper: wrapper pap + apply-fn of 8 | 45.41 | [43.89, 50.45] | 352 |
-| apply-fn under: wrapper pap of 5 + apply3 | 40.12 | [38.92, 45.30] | 272 |
+| apply1 exact / direct | 2.88 / 1.45 | [2.66, 3.00] / [1.42, 1.52] | 0 / 0 |
+| apply2 exact / direct | 3.67 / 2.32 | [3.49, 3.88] / [2.07, 2.41] | 0 / 0 |
+| apply3 exact | 3.48 | [3.47, 3.54] | 0 |
+| apply4 exact | 4.35 | [3.95, 4.45] | 0 |
+| apply-fn exact (5 args) / direct | 12.91 / 3.45 | [12.57, 13.55] / [3.34, 3.65] | 80 / 0 |
+| apply2 over (mk1: call + apply1) | 6.41 | [6.26, 6.50] | 16 |
+| apply-fn over (mk3: call + apply-fn of 2) | 26.07 | [24.88, 26.86] | 160 |
+| apply1 under: table pap + apply1 | 8.23 | [7.70, 8.69] | 32 |
+| apply1 under-wrapper: wrapper pap + apply-fn of 8 | 43.23 | [42.74, 44.30] | 352 |
+| apply-fn under: wrapper pap of 5 + apply3 | 41.12 | [39.62, 42.08] | 272 |
 
-- An exact unknown call costs about 1.2 ns over a direct call by
-  name, for apply1 and apply2 (2.73 vs 1.47, 3.58 vs 2.37; only these
+- An exact unknown call costs about 1.4 ns over a direct call by
+  name, for apply1 and apply2 (2.88 vs 1.45, 3.67 vs 2.32; only these
   two and apply-fn have a direct row).
-- apply-fn costs about 10 ns over a direct call with 5 args: it takes
+- apply-fn costs about 9.5 ns over a direct call with 5 args: it takes
   a rest list (5 pairs, 80 bytes) and calls through `apply`.
 - A table pap: built and called, about 5 ns over an exact apply1 and
-  32 bytes. A wrapper pap is 5–6× that (40–45 ns, 270–350 bytes):
+  32 bytes. A wrapper pap is about 5× that (41–43 ns, 270–350 bytes):
   the rest list, `append`, `apply`. Every pap of 5 or more args is
   a wrapper.
 
 | linkage (2 calls of addc per step) | ns | [min, max] |
 |---|---|---|
-| cell-other (today: S2Lib's variable) | 6.81 | [6.64, 8.01] |
-| cell-same (own top-level variable) | 6.95 | [6.73, 7.40] |
-| known (letrec) | 6.31 | [6.22, 7.49] |
-| inlined | 5.70 | [5.63, 5.90] |
+| cell-other (today: S2Lib's variable) | 6.74 | [6.68, 7.06] |
+| cell-same (own top-level variable) | 7.13 | [6.74, 7.52] |
+| known (letrec) | 6.23 | [6.13, 6.50] |
+| inlined | 5.65 | [5.59, 5.85] |
 
 No row allocates (`-bytes` 0).
 
-- No stable difference between a call through a top-level variable
-  and a known call: 0 to about 0.25 ns per call, within noise. Here
-  6.81 vs 6.31 per step (2 calls; 7%, ranges overlap). In 2 of 4 runs
-  (2 full runs, 2 quick ones) `known` was slower than
-  `cell-other`; its min is about 6.2 in all. Same module or another
-  `.so`: the same (6.95 vs 6.81, overlapping: same mechanism).
+- A known call is a little faster than a call through a top-level
+  variable: 6.74 vs 6.23 per step (2 calls; 0.5 ns, 0.25 per call,
+  7.5%, ranges disjoint): small but stable, under the 10% line, so
+  D78 stays. In the sandbox the ranges overlapped (6.81 vs 6.31, 7%)
+  and in 2 of 4 runs (2 full, 2 quick) `known` was slower than
+  `cell-other`; its min is about 6.2 in all. Same
+  module or another `.so`: 7.13 vs 6.74 (sandbox 6.95 vs 6.81),
+  overlapping: same mechanism.
 - `addc` also calls `prim:remInt^` out of line (a third call per
   step), which dilutes the percentages; the ns gaps are what count.
-- Inlining the body: 6.81 → 5.70 per step, 1.1 ns (16%, ranges
+- Inlining the body: 6.74 → 5.65 per step, 1.1 ns (16%, ranges
   disjoint), on a small callee.
 
 | paps | ns | [min, max] | bytes |
 |---|---|---|---|
-| imported: thunk (today) / value | 21.68 / 12.93 | [21.11, 25.17] / [12.52, 14.38] | 80 / 48 |
-| own: value (reference) | 13.55 | [12.90, 14.70] | 48 |
-| map over 3 elements: thunk / value | 80.85 / 66.07 | [78.21, 93.51] / [63.48, 72.27] | 320 / 288 |
+| imported: thunk (today) / value | 21.54 / 13.34 | [21.23, 22.20] / [12.87, 14.07] | 80 / 48 |
+| own: value (reference) | 14.02 | [13.42, 14.27] | 48 |
+| map over 3 elements: thunk / value | 80.44 / 67.56 | [79.40, 82.15] / [65.32, 69.57] | 320 / 288 |
 
-- A pap of an imported fun as a value saves 8.75 ns per pap (−40%)
+- A pap of an imported fun as a value saves 8.20 ns per pap (−38%)
   and 32 bytes (the thunk1), ranges disjoint. It then costs the same
-  as an own fun's pap (12.93 vs 13.55, overlapping).
-- In `map (add2 n) xs` with 3 elements: −18% (14.8 ns per step,
-  about 4.9 ns per element), ranges disjoint. More than the saved
-  thunk (8.75 ns): with a thunk each `f y` also forces `h` (an
+  as an own fun's pap (13.34 vs 14.02, overlapping).
+- In `map (add2 n) xs` with 3 elements: −16% (12.9 ns per step,
+  about 4.3 ns per element), ranges disjoint. More than the saved
+  thunk (8.20 ns): with a thunk each `f y` also forces `h` (an
   evaluated thunk after the first), an estimate of where the rest
   goes.
 
 | alias tops | caf (today) | direct | eta | bytes |
 |---|---|---|---|---|
-| inc = add1 | 3.63 [3.54, 3.85] | 1.62 [1.47, 2.02] | 2.10 [1.87, 2.38] | 0 |
-| plusOne = (+#) 1# | 3.59 [3.43, 3.80] | 0.92 [0.86, 1.00] | 1.37 [1.33, 1.63] | 0 |
+| inc = add1 | 3.84 [3.59, 3.93] | 1.50 [1.42, 1.82] | 2.04 [1.80, 2.24] | 0 |
+| plusOne = (+#) 1# | 3.63 [3.37, 3.75] | 0.84 [0.81, 0.87] | 1.30 [1.28, 1.53] | 0 |
 
 - A call through an alias CAF is whnf of the top + apply1: about
-  2 ns over calling the target (−55%), 1.5 ns over an eta lambda top
-  (−42%). For a primop pap, direct lets cp0 fold the call to a `+`.
+  2.3 ns over calling the target (−61%), 1.8 ns over an eta lambda top
+  (−47%). For a primop pap, direct lets cp0 fold the call to a `+`.
 
 ## Decides (input for D221)
 
 - Dispatch:
   - The `eq?` chain stays right for small types (K ≤ 5) and on the
     random streams measured (K5 and K20; K5 has no tree variant).
-  - A fixnum tag with a tree wins 38–58% at K = 20 on predictable
+  - A fixnum tag with a tree wins 34–57% at K = 20 on predictable
     streams or streams skewed toward late cons (no change when
     skewed toward con 1), but loses about 50% on a uniform random
     one. It is no clear win: which side real code sits on (an
@@ -474,37 +487,40 @@ No row allocates (`-bytes` 0).
   - Slope for M3's interpreters: about 0.19 ns per extra con before
     the match with predicted branches; about 5–7 ns per element on a
     random stream (a mispredict dominates).
-- Unsafe slot accessors: thunk3 5%; thunk8 11% / 8.7% across runs:
-  not a stable ≥ 10%, so carry by the rule. It would also tie
+- Unsafe slot accessors: thunk3 5%; thunk8 11% / 8.7% / 9.1% across
+  runs (the last is the reference run): not a stable ≥ 10%, so carry
+  by the rule. It would also tie
   codegen to the thunk layout (today `thunkN-sJ` hides it). The
-  level-3 runtime gives the same thunk8 gain (11.57 vs 11.72 unsafe)
-  with no codegen change.
-- Forcing costs for D221: thunk alloc and update (about 1.1 + 4.3
-  ns), the `thunk?` test of a lazy field (about 0.4 ns, saved by a
-  strict field), write-back itself free when not taken.
+  level-3 runtime gives as much or more thunk8 gain (13%, 11.31, vs
+  9.1% for unsafe, 11.85) with no codegen change.
+- Forcing costs for D221: thunk alloc and update (about 1.2 + 4.2
+  ns), the `thunk?` test of a lazy field (about 0.16 ns, saved by a
+  strict field), write-back itself without measurable cost when not
+  taken.
 - Coordinator's call on the dispatch question (not a stop-and-ask):
   no variant beats the chain on every stream, and the tag field buys
   nothing over `rtdtag`, so §8.1 holds; `rtdtag` with a tree, or a
   K-dependent hybrid, goes to M3 (§14). The unsafe slot accessors and
   the level-3 runtime go to M3 too.
 - Eval/apply (T01b): D199's design holds; an exact apply1 or apply2
-  is about 1.2 ns over a direct call. apply-fn (10 ns over a direct
-  call with 5 args) and wrapper paps (40–45 ns) are the slow spots: a
+  is about 1.4 ns over a direct call. apply-fn (9.5 ns over a direct
+  call with 5 args) and wrapper paps (41–43 ns) are the slow spots: a
   fixed `apply5`…`apply8` entry, or a bigger pap table, would cut
   them. Not under the rule here (no S06 task asks for them, and they
   change the runtime's apply contract): an idea for M3, to weigh on
   group A's counts of such calls.
-- Linkage (D78): no stable difference between the variable and a
-  known call (0 to 0.25 ns per call; ranges overlap, 7% < 10%): D78
-  stays. Inlining saves 1.1 ns per step on this small callee; the
+- Linkage (D78): a known call is 0.25 ns per call faster than the
+  variable (7.5%, ranges disjoint; sandbox 7%, overlapping): small
+  but stable, under the 10% line: D78 stays. Inlining saves 1.1 ns per
+  step on this small callee; the
   fix is the M5 simplifier's interface unfoldings (§9.1), not a
   linkage change.
-- Imported paps as values: 40% faster on `PapI` (a gap of 8.75 ns,
-  ranges disjoint), −18% on the map kernel, 32 bytes less per pap. Local
+- Imported paps as values: 38% faster on `PapI` (a gap of 8.20 ns,
+  ranges disjoint), −16% on the map kernel, 32 bytes less per pap. Local
   (lowering's `value-app?`), no contract change (top kinds stay,
   D216 (2)): by the stage rule, task T01d in S06.
-- Alias CAFs: 55% faster calling the target, 42% with an eta top,
-  ranges disjoint, about 2 ns per call. Any top whose rhs is a var
+- Alias CAFs: 61% faster calling the target, 47% with an eta top,
+  ranges disjoint, about 2.3 ns per call. Any top whose rhs is a var
   with no args (own or imported target) or a primop pap is a CAF
   (`pap-kind` in `(vhc backend rep)`). The kernel calls `inc` from
   its own module:
@@ -517,10 +533,16 @@ No row allocates (`-bytes` 0).
 
 ## Reference run
 
-To do by the human, on an idle machine:
+The reference run is in `reference.tsv` (2026-12-01, commit d0bd179,
+pinned to cpu 0, idle machine). Command (`$R` is an absolute dir
+outside the repo: the guard fails a run if a repo file is newer than
+its start):
 
-    BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME <scratch> > reference.tsv
+    BENCH_CPU=0 timeout 900 sh spikes/s2-dispatch/run.sh $SCHEME $R/s2 > $R/s2.tsv
+    cp $R/s2.tsv spikes/s2-dispatch/reference.tsv
 
 All three groups take close to 10 min: on a slower machine, run them
-one at a time with `S2_GROUPS` (one file per group). Then compare
-its variant ratios with `sandbox.tsv`.
+one at a time with `S2_GROUPS` (one file per group). Its variant
+ratios agree with `sandbox.tsv`, apart from the notes in "Result"
+(level-3 runtime on thunk3, linkage ranges, write-back vs whnf).
+Load was 0.60 at the start.

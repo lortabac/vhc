@@ -40,6 +40,7 @@ variants did not change between the two.
 | `probe-inline.ss` | which int primops Chez inlines, on a file-compiled root |
 | `edge-test.ss` | the inlined Int# `+ -` of a root on edge values, against the 64-bit wrap |
 | `sandbox.tsv` | the sandbox numbers (above) |
+| `reference.tsv` | the human's reference run (pinned), see "Reference run" |
 
 ## Rows
 
@@ -166,30 +167,29 @@ root (rt-primops.ss's `inlined?`). Rows `H inline.*`.
   computed big products twice: 1.7× base on mix64 (quick run, not
   kept).
 
-## Result (sandbox)
+## Result (`reference.tsv`)
 
-`sandbox.tsv` (load at start 1.62 for the fast, op and float rows,
-1.76 for the slow ones; nproc 24). Other full runs, in scratch, quoted
-where they differ: run 1 (the first T02 run, same rows as T02's
-sandbox), run 2 (right after it, load 2.69), run 3 (the fix-round
-rows, load 0.90; its guard check failed only because two variant
-scripts were edited while it ran). ns per iteration, median [min–max];
-bytes per iteration.
+The numbers are from `reference.tsv`: the human's run on an idle,
+pinned machine (2026-12-01, commit d0bd179, load 0.62 at the start,
+cpu 0, nproc 24; see "Reference run"). It is one run of all four
+groups. The sandbox runs (`sandbox.tsv`, plus three runs kept in
+scratch: run 1, run 2, run 3) are quoted where they differ. ns per
+iteration, median [min–max]; bytes per iteration.
 
 ### Fast path
 
-| kernel | base | fx | base / fx (other runs) | guarded | nowrap | base-score | bytes (base) |
+| kernel | base | fx | base / fx (sandbox runs) | guarded | nowrap | base-score | bytes (base) |
 |---|---|---|---|---|---|---|---|
-| knights.seq | 119.06 [115.25–126.84] | 103.68 | 1.15 (1.17, 1.25, 1.14) | 115.69 | 115.41 [112.31–119.06] | 121.62 | 0 |
-| knights.rand | 122.48 [120.61–124.46] | 110.61 [108.76–111.49] | 1.11 (1.16, 1.20, 1.13) | 115.42 [112.06–139.30] | 119.21 [112.19–123.88] | 123.77 | 0 |
-| knights-arith.seq | 25.79 [25.61–28.45] | 10.55 [10.48–10.77] | 2.44 (2.43, 2.42, 2.46) | 25.36 | 22.68 [22.49–23.02] | 25.94 | 0 |
-| knights-arith.rand | 31.21 [31.07–31.36] | 15.29 [15.16–15.49] | 2.04 (2.02, 2.05, 2.06) | 31.47 | 28.67 [28.34–29.91] | 31.36 | 0 |
-| knights-w.seq | 133.21 [129.08–135.94] | 103.95 [99.66–115.00] | 1.28 (1.03, 1.24, 1.31; review 1.05) | 135.01 | 128.69 | 129.30 | 8.0 |
-| knights-w.rand | 133.25 [131.38–135.37] | 110.27 [104.89–115.76] | 1.21 (0.72, 1.26, 1.33; review 1.07) | 137.97 [134.72–174.91] | 133.06 | 132.90 | 7.9 |
-| tj-lookup.seq | 36.46 | 38.89 | 0.94 | 37.74 | 37.80 | 35.14 | 0 |
-| tj-lookup.rand | 56.20 [54.50–60.11] | 54.70 [53.05–56.77] | 1.03 (1.03, 1.02, 0.99) | 57.40 | 57.51 [54.82–66.42] | 56.61 | 0 |
-| tj-lookup.wide | 122.29 [120.05–127.89] | — | (2.18× rand; 2.12×, 2.15×) | 125.13 | 121.56 | 121.62 | 14.2 |
-| tj-insert.rand | 66.28 [63.50–67.81] | 54.65 [52.90–58.82] | 1.21 (1.16, 1.17, 1.21) | 69.10 [64.58–94.58] | 59.78 [58.88–62.77] | 64.86 | 320.7 |
+| knights.seq | 117.19 [116.05–130.69] | 100.63 [99.45–102.18] | 1.16 (1.15, 1.17, 1.25, 1.14) | 113.03 [109.89–119.24] | 114.33 [108.89–116.14] | 116.86 | 0 |
+| knights.rand | 120.55 [119.27–122.71] | 114.24 [113.43–116.35] | 1.06 (1.11, 1.16, 1.20, 1.13) | 112.47 [109.87–114.96] | 119.63 [115.85–121.02] | 120.27 | 0 |
+| knights-arith.seq | 25.29 [25.18–25.52] | 10.72 [10.36–10.95] | 2.36 (2.44, 2.43, 2.42, 2.46) | 24.85 [24.70–25.02] | 22.41 [22.22–22.66] | 25.39 | 0 |
+| knights-arith.rand | 30.61 [30.39–30.75] | 15.12 [15.02–15.20] | 2.02 (2.04, 2.02, 2.05, 2.06) | 30.67 [30.50–30.76] | 28.01 [27.87–28.69] | 30.78 | 0 |
+| knights-w.seq | 127.04 [125.23–138.07] | 109.82 [107.83–112.73] | 1.16 (1.28, 1.03, 1.24, 1.31; review 1.05) | 132.51 [130.22–134.08] | 129.08 [127.33–130.83] | 128.12 | 8.0 |
+| knights-w.rand | 135.15 [133.22–139.03] | 109.58 [105.67–112.58] | 1.23 (1.21, 0.72, 1.26, 1.33; review 1.07) | 135.80 [134.50–137.75] | 132.32 [130.50–134.09] | 136.56 | 7.9 |
+| tj-lookup.seq | 35.71 [34.20–43.95] | 36.86 [36.07–38.24] | 0.97 (0.94) | 37.81 [36.42–41.24] | 39.02 [38.28–40.33] | 37.03 | 0 |
+| tj-lookup.rand | 54.07 [53.02–56.74] | 54.06 [53.55–56.34] | 1.00 (1.03, 1.03, 1.02, 0.99) | 56.76 [55.92–61.45] | 58.12 [56.83–58.98] | 55.00 | 0 |
+| tj-lookup.wide | 119.07 [118.46–121.58] | — | (2.20× rand; sandbox 2.18×, 2.12×, 2.15×) | 125.51 [122.26–129.47] | 121.17 [118.18–123.07] | 119.83 | 14.2 |
+| tj-insert.rand | 65.29 [64.92–65.70] | 54.20 [53.84–54.94] | 1.20 (1.21, 1.16, 1.17, 1.21) | 61.81 [61.26–68.68] | 58.42 [58.12–59.01] | 65.39 | 320.7 |
 
 Slow share is 0 on all of them but knights-w (0.007, the edge wrap)
 and tj-lookup.wide (0.743). Int ops per step: knights 139,
@@ -200,29 +200,36 @@ ns):
 
 | kernel | base | fx-arith | fx-cmp | fx-div | fx-load | fx-logic | base-l3 | fx |
 |---|---|---|---|---|---|---|---|---|
-| knights-arith.seq | 25.79 | 15.48 [15.28–16.21] | 23.20 [23.06–23.55] | 24.04 [23.87–40.27] | 24.75 [24.62–24.89] | 25.83 | 24.80 [24.57–25.68] | 10.55 |
-| knights-arith.rand | 31.21 | 21.06 [20.77–21.69] | 28.83 [28.69–28.97] | 28.50 [28.38–28.86] | 30.23 [29.85–31.77] | 31.24 | 30.40 [30.04–32.00] | 15.29 |
+| knights-arith.seq | 25.29 | 15.21 [15.14–15.34] | 22.84 [22.74–23.23] | 23.59 [23.48–23.86] | 24.58 [24.46–25.13] | 25.26 | 24.67 [24.49–24.79] | 10.72 |
+| knights-arith.rand | 30.61 | 20.90 [20.11–21.04] | 28.47 [28.26–30.08] | 28.18 [28.03–28.38] | 29.93 [29.64–30.53] | 30.70 | 30.01 [29.72–30.13] | 15.12 |
 
-On rand, of the 15.9 ns gap to fx: `+ - *` 10.2 ns, quot/rem 2.7,
-compares 2.4, loads 1.0, logic 0. The parts add up to the gap (16.2).
-The level-3 runtime saves 0.8 ns. Run 3 agrees within 0.5 ns.
+On rand, of the 15.5 ns gap to fx: `+ - *` 9.7 ns, quot/rem 2.4,
+compares 2.1, loads 0.7, logic 0. The parts add up to 14.9 ns, a
+bit under the gap (sandbox: 15.9 gap, parts 16.2). The level-3
+runtime saves 0.6 ns (sandbox 0.8). Sandbox run 3 agreed within 0.5
+ns.
 
-- Exact Int costs 0–25% over plain fx on knights and treejoin (the
+- Exact Int costs −3 to +20% over plain fx on knights and treejoin (the
   plan's line, 1.25×, is not crossed on `rand`), and 2.0–2.4× on
   knights-arith, a loop of int ops only: an upper bound for real
   code.
 - Most of that gap is the generic `+ - *` (type tests, overflow
   branch, and today's `fixnum?` test of the result). `fx` is a fair
   lower bound: the checked loads it drops are about 6% of the gap.
-- `nowrap` closes part of it: knights-arith −12% (seq) and −8%
-  (rand), tj-insert −10%, all with disjoint ranges (run 3: −12%,
-  −9%, −11%); knights −3% and lookups +2 to +5%, overlapping.
+- `nowrap` closes part of it: knights-arith −11% (seq) and −8.5%
+  (rand), tj-insert −10.5%, all with disjoint ranges (sandbox: −12%,
+  −8%, −10%; run 3: −12%, −9%, −11%); knights −1 to −2%, overlapping.
+  Lookups: +9% (seq, overlapping) and +7.5% (rand, disjoint); the
+  sandbox had +2 to +5%, overlapping.
   Against the score-40 control `base-score` (same root setting, so
-  only the body differs): knights-arith −12.6% / −8.6%, tj-insert
-  −7.8% (run 3: −11.4% / −9.1%, −10.2%).
-- knights-w's base/fx ratio is unstable over five runs (0.72–1.33,
-  the review's included): it says nothing.
-- Keys over the full 64-bit range make lookups 2.1–2.2× slower than
+  only the body differs): knights-arith −11.7% / −9.0%, tj-insert
+  −10.7%, lookup.rand +5.7% (overlapping), lookup.seq +5.4%
+  (disjoint). Sandbox: −12.6% / −8.6%, tj-insert −7.8% (run 3:
+  −11.4% / −9.1%, −10.2%).
+- knights-w's base/fx ratio is unstable over six runs (0.72–1.33,
+  the review's and the reference run's 1.16 / 1.23 included): it
+  says nothing.
+- Keys over the full 64-bit range make lookups 2.2× slower than
   fixnum keys and allocate 14 bytes per lookup: the key loads give
   bignums (`load.big`: 16 bytes).
 - tj-insert's 320 bytes per insert are the tree's nodes (same in
@@ -230,17 +237,15 @@ The level-3 runtime saves 0.8 ns. Run 3 agrees within 0.5 ns.
 
 ### Slow path
 
-From run 1 (`run1.*`).
-
 | kernel | base | fx | guarded | base-score | base / fx | bytes (base) | slow share |
 |---|---|---|---|---|---|---|---|
-| mix64.ctr | 171.61 [166.85–175.62] | 1.33 | 173.94 | 167.82 | 129 | 255.0 | 0.704 |
-| mix64.chain | 105.25 [104.04–112.18] | 3.14 | 105.47 | 103.43 | 34 | 139.0 | 0.847 |
-| fnv.small | 31.46 [31.17–31.76] | 1.01 | 32.29 | 31.95 | 31 | 62.0 | 0.323 |
-| fnv.neg | 43.73 [43.45–44.06] | 1.00 | 44.40 | 44.45 | 44 | 78.0 | 0.500 |
-| swar.ascii | 76.28 [75.48–79.15] | 1.50 | 76.80 | 77.46 | 51 | 128.0 | 0.500 |
-| swar.utf8 | 81.11 [80.54–84.17] | 1.52 | 79.17 | 80.97 | 53 | 130.5 | 0.461 |
-| swar.low | 79.88 [78.19–117.52] | 1.51 | 77.39 [73.95–154.98] | 77.61 | 53 | 96.4 | 0.459 |
+| mix64.ctr | 163.10 [161.53–168.28] | 1.27 | 164.83 [162.65–166.39] | 160.54 | 128 | 255.0 | 0.704 |
+| mix64.chain | 103.47 [102.04–104.75] | 2.93 | 102.50 [101.88–103.32] | 96.55 | 35 | 139.0 | 0.847 |
+| fnv.small | 31.00 [30.85–34.13] | 0.96 | 31.02 [30.80–31.23] | 31.26 | 32 | 62.0 | 0.323 |
+| fnv.neg | 42.67 [42.31–43.77] | 0.96 | 42.00 [41.76–42.41] | 42.60 | 44 | 78.0 | 0.500 |
+| swar.ascii | 75.79 [74.21–78.69] | 1.44 | 74.46 [73.78–75.80] | 75.35 | 53 | 128.0 | 0.500 |
+| swar.utf8 | 80.41 [79.62–83.32] | 1.44 | 76.60 [76.00–77.29] | 79.71 | 56 | 130.5 | 0.461 |
+| swar.low | 75.27 [74.26–79.27] | 1.44 | 72.38 [72.02–72.77] | 77.58 | 52 | 96.4 | 0.459 |
 
 fx bytes are 0 on all. `fx` computes a 61-bit function here: a
 lower bound of the time, not the same result.
@@ -249,8 +254,9 @@ lower bound of the time, not the same result.
   allocate 60–255 bytes per step. Every 8-byte ASCII word is ≥ 2^61
   (`swar.ascii`), and `not#` of any word is a bignum, so the SWAR
   loop is just as slow on fixnum words (`swar.low`).
-- `guarded` ≈ `base` (−3% to +3%; run 2: swar.low −10% with disjoint
-  ranges, swar.utf8 −5%, the others within 5%: unstable).
+- `guarded` ≈ `base` (−5% to +1%; swar.utf8 −4.7% and swar.low
+  −3.8% have disjoint ranges, the others overlap. Sandbox run 2 had
+  swar.low −10%, not seen again: unstable).
 - The SWAR row prices Haskell code written that way. `text`'s and
   `bytestring`'s loops are C (`cbits`, D61) unless built with
   `pure-haskell`, whose `Data/Text/Internal/Measure.hs` and
@@ -258,38 +264,38 @@ lower bound of the time, not the same result.
 
 ### Per op
 
-Gross ns per step, the loop floor included (`load.fix`: base 2.54, fx
-0.91; `load-w.fix`: 4.10, 0.94; `load.big` 13.86 and 16 bytes,
-`load-w.big` 11.02 and 16 bytes).
+Gross ns per step, the loop floor included (`load.fix`: base 2.50, fx
+0.89; `load-w.fix`: 4.04, 0.93; `load.big` 13.66 and 16 bytes,
+`load-w.big` 10.86 and 16 bytes).
 
 | op | fix base | fix guarded | fix nowrap | fix fx | big base | big guarded | big guarded-tlv | big bytes (base, tlv) |
 |---|---|---|---|---|---|---|---|---|
-| times | 2.82 | 2.87 | — | 1.09 | 60.27 | 59.95 | 68.39 | 109, 125 |
-| plus | 2.73 | 2.77 | 2.51 | 0.89 | 54.07 | 54.35 | 61.72 | 80, 96 |
-| minus | 2.74 | 2.77 | 2.54 | 0.89 | 53.88 | 54.27 | 61.05 | 80, 96 |
-| quot | 4.65 | 3.85 | — | 1.44 | 16.54 | 16.90 | 24.37 | 16, 32 |
-| rem | 4.48 | 3.94 | — | 1.49 | 17.53 | 18.11 | 25.57 | 16, 32 |
-| ishl | 4.59 | 3.45 | — | 1.10 | 56.30 | 55.55 | 63.90 | 109, 125 |
-| ishra | 3.86 | 3.06 | — | 1.05 | 14.21 | 14.51 | 23.47 | 16, 32 |
-| ishrl | 12.11 | 3.13 | — | 1.09 | 24.43 | 24.48 | 34.22 | 32, 48 |
-| shl-w | 11.98 | 4.84 | — | 1.05 | 26.88 | 26.43 | 37.80 | 63, 79 |
-| shrl-w | 5.62 | 4.60 | — | 1.08 | 11.51 | 11.44 | 20.99 | 16, 32 |
-| times-w | 4.57 | 4.21 | — | 1.02 | 30.80 | 30.25 | 41.15 | 63, 79 |
-| plus-w | 4.43 | 4.15 | — | 1.00 | 30.13 | 29.15 | 38.44 | 48, 64 |
-| minus-w | 4.24 | 4.18 | — | 1.00 | 29.02 | 28.62 | 37.93 | 48, 64 |
-| not-w | 19.82 | 19.72 | — | 0.97 | 22.15 | 22.07 | 23.03 | 30, 30 |
+| times | 2.76 | 2.83 | — | 1.06 | 59.51 | 59.02 | 68.41 | 109, 125 |
+| plus | 2.69 | 2.75 | 2.50 | 0.87 | 53.41 | 53.77 | 61.63 | 80, 96 |
+| minus | 2.70 | 2.74 | 2.49 | 0.87 | 52.93 | 52.60 | 62.17 | 80, 96 |
+| quot | 4.67 | 3.79 | — | 1.41 | 16.36 | 16.57 | 24.75 | 16, 32 |
+| rem | 4.40 | 3.86 | — | 1.46 | 17.20 | 17.45 | 26.05 | 16, 32 |
+| ishl | 4.53 | 3.35 | — | 1.07 | 55.15 | 55.42 | 66.49 | 109, 125 |
+| ishra | 3.80 | 3.05 | — | 1.02 | 14.14 | 14.60 | 23.51 | 16, 32 |
+| ishrl | 11.58 | 3.11 | — | 1.06 | 24.02 | 24.14 | 33.44 | 32, 48 |
+| shl-w | 11.70 | 4.71 | — | 1.02 | 26.14 | 26.16 | 35.49 | 63, 79 |
+| shrl-w | 5.52 | 4.44 | — | 1.04 | 11.12 | 11.41 | 20.32 | 16, 32 |
+| times-w | 4.45 | 4.35 | — | 1.00 | 30.76 | 29.64 | 38.52 | 63, 79 |
+| plus-w | 4.27 | 4.16 | — | 0.92 | 29.45 | 29.07 | 38.47 | 48, 64 |
+| minus-w | 4.26 | 4.18 | — | 0.92 | 29.21 | 28.42 | 37.32 | 48, 64 |
+| not-w | 19.91 | 19.33 | — | 0.94 | 22.11 | 21.93 | 22.29 | 30, 30 |
 
-nowrap big: plus 54.00, minus 54.65 (as base). Run 1 agrees within
-0.55 ns on the fix rows and 2.5 ns on the big ones.
+nowrap big: plus 53.71, minus 54.25 (as base). Sandbox run 1 agreed
+within 0.55 ns on the fix rows and 2.5 ns on the big ones.
 
-- `guarded` gains on quot, rem and the shifts (0.5–9 ns), not on
+- `guarded` gains on quot, rem and the shifts (0.5–8.5 ns), not on
   `+ - *` (Chez's own inline `+ - *` already has a fixnum path).
   `IShiftRL#` and Word `ShiftL#` gain most: today they go through a
   bignum mask.
 - `nowrap` saves 0.2 ns per `+`/`-` alone: under the 0.5 ns line,
   but it adds up in a loop of many adds (knights-arith above).
-- Most of the fix rows' gap to fx is the floor itself (2.54 vs
-  0.91 ns: the checked load, the generic fold). Over the floor,
+- Most of the fix rows' gap to fx is the floor itself (2.50 vs
+  0.89 ns: the checked load, the generic fold). Over the floor,
   guarded quot and rem cost 1.3–1.4 ns, fx 0.5–0.6.
 - `not#` of a word always allocates (2^64 − 1 − a), 16 bytes, 20 ns.
 
@@ -297,25 +303,26 @@ nowrap big: plus 54.00, minus 54.65 (as base). Run 1 agrees within
 
 | kernel | rtl2 | rtl3 | bytes (rtl2, rtl3) |
 |---|---|---|---|
-| mandel-f.flsingle | 7.68 [7.58–7.83] | 7.37 | 37.1, 37.1 |
-| mandel-f.noflsingle | 4.07 [4.04–4.09] | 3.76 | 37.1, 34.6 |
-| mandel-d.base | 4.17 [4.01–4.41] | 3.78 | 37.1, 34.6 |
+| mandel-f.flsingle | 7.31 [7.30–7.36] | 7.29 | 37.1, 37.1 |
+| mandel-f.noflsingle | 3.97 [3.93–4.00] | 3.69 | 37.1, 34.6 |
+| mandel-d.base | 3.95 [3.92–3.98] | 3.72 | 37.1, 34.6 |
 
-Run 1: 7.57 / 4.06 / 4.08 (rtl2), 7.59 / 3.84 / 3.81 (rtl3).
+Sandbox run 1: 7.57 / 4.06 / 4.08 (rtl2), 7.59 / 3.84 / 3.81 (rtl3).
 
 | probe | flsingle | double | ratio |
 |---|---|---|---|
-| probe-mandel (unboxed latency chain) | 7.40 [7.34–7.63] | 2.50 [2.48–2.54] | 2.96 |
-| probe-map (throughput) | 0.735 [0.729–0.745] | 0.721 [0.708–0.743] | 1.02 |
+| probe-mandel (unboxed latency chain) | 7.30 [7.24–7.33] | 2.49 [2.46–2.51] | 2.93 |
+| probe-map (throughput) | 0.72 [0.72–0.84] | 0.69 [0.69–0.74] | 1.05 |
 
 probe-mandel allocates 5.1 / 2.6 bytes per step (the per-pixel
-calls), probe-map 0. Run 3: 7.35 / 2.49, 0.733 / 0.700. The T02
+calls), probe-map 0. Sandbox run 3: 7.35 / 2.49, 0.733 / 0.700. The T02
 review's own probe gave 13.1 / 4.1 (3.2×) and 1.60 / 1.48 (1.08×).
 
-- `flsingle` after each op costs 1.0–3.0×: 1.86–1.89× on the VHC
-  Mandelbrot (both runs), where flonum boxing at each call (37 bytes
-  per step) dilutes it; 2.96× on an unboxed latency chain; 1.02× when
-  the work is throughput-bound. Better unboxing later would move VHC
+- `flsingle` after each op costs 1.0–3.0×: 1.84× (rtl2) and 1.98×
+  (rtl3) on the VHC Mandelbrot (sandbox: 1.86–1.89×), where flonum
+  boxing at each call (37 bytes per step) dilutes it; 2.93× on an
+  unboxed latency chain; 1.05× when the work is throughput-bound. Better
+  unboxing later would move VHC
   code toward the chain's number. Float# allocates the same as
   Double#.
 - Chez's `flsingle` is `cvtsd2ss` + `cvtss2sd` (the review's assembly
@@ -323,12 +330,14 @@ review's own probe gave 13.1 / 4.1 (3.2×) and 1.60 / 1.48 (1.08×).
   run after every op for GHC-exact results: rounding only at compares
   or stores can flip `zr2 + zi2 > 4`, and even `2.0 * zr` can
   overflow in binary32 and come back into range in double.
-- A level-3 runtime gains 7–9% on Double#, 0–4% on Float#.
+- A level-3 runtime gains 6% on Double#, 0% on Float# with
+  `flsingle` and 7% without it (sandbox: 7–9% on Double#, 0–4% on
+  Float#).
 
 ### Code size
 
-`.so` bytes (`-so` rows): S3Fast base 112290, guarded 83186, nowrap
-120734, fx 38299; S3Op 103451 / 84090 / 106984 / 43136. The guarded
+`.so` bytes (`-so` rows): S3Fast base 112312, guarded 83186, nowrap
+120725, fx 38309; S3Op 103501 / 84090 / 106984 / 43138. The guarded
 bodies are smaller than today's inline wraps; nowrap's `+ -` are
 bigger (IN's body is kept for non-fixnum args).
 
@@ -336,7 +345,8 @@ bigger (IN's body is kept for non-fixnum args).
 
 Exact Int (§8.3): **kept.** The plan's stop-and-ask line (knights or
 treejoin on `rand`, best §8.3 variant ≥ 1.25× fx) was not crossed:
-knights.rand 1.11–1.20×, tj-lookup 0.99–1.03×, tj-insert 1.16–1.21×.
+knights.rand 1.06× (sandbox runs 1.11–1.20×), tj-lookup 0.97–1.00×
+(sandbox 0.99–1.03×), tj-insert 1.20× (sandbox 1.16–1.21×).
 knights-arith (2.0–2.4×) is an upper bound for int-only code,
 reported, not a trigger (coordinator's call). §8.3 now has the
 measured sentence (D222 (1), (2)).
@@ -344,20 +354,23 @@ measured sentence (D222 (1), (2)).
 Runtime bodies, by the stage rule (≥ 10% on a realistic kernel,
 disjoint ranges):
 
-- `guarded`: not met. knights −1 to −6% with overlapping ranges;
-  tj-lookup, tj-insert, mix64, fnv and SWAR within ±5% (run 2's
-  swar.low −10% is the synthetic input and unstable). The Word#
+- `guarded`: not met. knights −3.5% (seq, overlapping) and −6.7%
+  (rand, disjoint); tj-lookup (up to +6%), tj-insert (−5%), mix64,
+  fnv and SWAR within ±6% (run 2's swar.low −10% is the synthetic
+  input and unstable; the reference run has −3.8%). The Word#
   knights is up to 9% slower, not reproducible (+1% to +9% over
-  four runs, ranges mostly overlapping). Per-op gains are real
-  (quot 4.65 → 3.85, `IShiftRL#` 12.1 → 3.1), but knights has 2
-  quot/rem in 139 ops.
-- `nowrap`: not met, at the line. tj-insert −10% against base
-  (−9.8% here, −10.8% in run 3), −8 to −10% against the score-40
-  control (−7.8%, −10.2%), with disjoint ranges; knights-arith −8 to
-  −12%,
-  but that is the upper-bound kernel; knights −1 to −3%, lookups +2
-  to +5%. Not a stable 10% on a realistic kernel, and it needs the
-  raised score. The best candidate for spec §14 item 36.
+  four sandbox runs, +4.3% and +0.5% in the reference run, ranges
+  mostly overlapping). Per-op gains are real (quot 4.67 → 3.79,
+  `IShiftRL#` 11.6 → 3.1), but knights has 2 quot/rem in 139 ops.
+- `nowrap`: a mixed result, not an S06 task. Reference run:
+  tj-insert −10.5% against base and −10.7% against the score-40
+  control (disjoint ranges; sandbox −9.8% / −7.8%, run 3 −10.8% /
+  −10.2%); knights-arith −8.5 to −11% (the upper-bound kernel);
+  knights −1 to −2%; but lookups get slower: +9.3% (seq,
+  overlapping), +7.5% (rand, disjoint), +5.4% / +5.7% against the
+  score-40 control (sandbox +2 to +5%). It also needs the raised
+  score, and it changes the Int contract (wrap semantics). Item 36
+  stays open for M3 with these numbers; `nowrap` first.
 - Both are kept open as §14 item 36. Costs, for whoever picks it up:
   - `cp0-score-limit` 40 for the runtime build changes what else
     Chez inlines (today's shifts, at least; whnf/apply not
@@ -374,13 +387,14 @@ disjoint ranges):
 `flsingle` (§8.3): **kept, the human's call (2026-12-01).** The
 measured cost crossed the plan's line (1.5×), so it was put to the
 human with the range 1.1–3.2× (the review's probes; this spike's
-rows give 1.02–2.96×, 1.86–1.89× on the VHC kernel). The human kept
+rows give 1.05–2.93×, 1.84–1.98× on the VHC kernel; sandbox
+1.02–2.96×, 1.86–1.89×). The human kept
 `flsingle` after every op: Float# stays GHC-exact and the cost is
 accepted (D222 (4); §8.3's Float# note has the sentence).
 
 Other checks:
 
-- Hashed Int keys: tj-lookup.wide is 2.1–2.2× rand (line: 3×): not
+- Hashed Int keys: tj-lookup.wide is 2.2× rand (line: 3×): not
   fired. But it allocates 14 bytes per lookup.
 - Large ratios on hash and SWAR code (30–130×, 60–255 bytes) are
   expected ("correct but slow"), so reported, not a stop. §8.3's
@@ -389,13 +403,18 @@ Other checks:
 
 Carried: a cheaper slow path and Word64 loads that allocate (§14
 item 37); the runtime's level leaking into generated code (`#2%`
-checks in inlined bodies; a level-3 runtime gains 7–9% on Double#,
-0.8 ns on knights-arith), with S2's §14 item 33.
+checks in inlined bodies; a level-3 runtime gains 6% on Double#
+(sandbox 7–9%), 0.6 ns on knights-arith), with S2's §14 item 33.
 
 ## Reference run
 
-To do by the human on an idle machine (load < 1):
+The reference run is in `reference.tsv` (2026-12-01, commit d0bd179,
+pinned to cpu 0, idle machine, load 0.62 at the start). Command
+(`$R` is an absolute dir outside the repo: the guard fails a run if a
+repo file is newer than its start):
 
-    BENCH_CPU=0 timeout 900 sh spikes/s3-int64/run.sh $SCHEME <scratch> > reference.tsv
+    BENCH_CPU=0 timeout 900 sh spikes/s3-int64/run.sh $SCHEME $R/s3 > $R/s3.tsv
+    cp $R/s3.tsv spikes/s3-int64/reference.tsv
 
-Ratios between variants should agree with `sandbox.tsv`.
+Ratios between variants agree with `sandbox.tsv`, apart from the
+nowrap lookups and tj-insert (see "Decides") and small shifts.

@@ -47,10 +47,12 @@ as it is: see "M2 numbers" at the end.
 | `gen-check.ss` | checks a compiled gen-program module against `module.expect` |
 | `derive.ss` | sums over the 11, savings, growth, orientation, kernel geomeans, trip gain, scale ratio, step0 rows |
 | `sandbox.tsv` | the sandbox run (see "Result") |
+| `reference.tsv` | the human's reference run (pinned), see "Reference run" |
 | `numbers.sh` | T04: the M2 numbers ("M2 numbers") |
 | `load-each.ss` | T04: loads `.so` files in order, each timed |
 | `core-read.ss` | T04: a module's Core read in stages, and a fasl round trip of the value |
 | `numbers.tsv` | T04's sandbox run |
+| `numbers-reference.tsv` | T04's reference run (pinned), see "M2 numbers", "Reference run" |
 
 ## Rows
 
@@ -164,119 +166,122 @@ Negative tests:
   `hoist`: one `let-syntax` identifier macro per distinct uid. Both
   keep a quoted rtd in the code; their `.so` is base's, byte for byte
   (else exit 1).
-- Sandbox numbers, relative only (D117). Modules under 20 ms are
-  noise. Gaps inside the min/max ranges decide nothing.
+- Results are from the reference run, relative only (D117). Modules
+  under 20 ms are noise. Gaps inside the min/max ranges decide nothing.
 
-## Result (sandbox)
+## Result (`reference.tsv`)
 
-`sandbox.tsv` (`H merged` says which rows come from where):
-- full run 2 (2026-12-01, load 1.3–1.6, `H date` etc.): capture,
-  sizes, identity, pass, kern;
-- a chez-only re-run, round by round (`H chez-rerun.*`, load
-  0.9–2.3): `s6.chez.<module>`;
-- re-runs after all groups went round by round: load (`H
-  rerun3a.*`, load 1.4–2.9), gen and runhs (`H rerun3b.*`, load
-  1.8–2.6), scale (`H rerun3c.*`, load 1.6–1.7), rtd and backend (`H
-  rerun3d.*`, load 1.1–1.5). rerun3a's guard tripped on an edit of
-  `docs/spec.md` while it ran; its rows are not affected. rerun3b's
-  rtd and backend rows are not used: its backend round 2 started at
-  load 3.2.
-- Derived rows recomputed by `derive.ss` from the merged rows.
-
-Run 1 (load 2.7) is in the text where it differs.
+The numbers are from `reference.tsv`: the human's run on a pinned
+machine (2026-12-01, commit d0bd179, cpu 0; see "Reference run").
+One full run, all groups. Load was higher than for S2 and S3 (0.6):
+1.4 at the start and 1.4–2.0 at the round starts (backend group
+2.0), so the backend total (9.47 s) is probably a bit high against
+the numbers run's 8.94 s (load 1.4–1.6). `sandbox.tsv` is the first
+run (merged from several runs, `H merged`); where the two differ in a
+way that matters the text says "sandbox". Most medians moved under 3%.
 
 **Chez phase alone** (l3, `cp0` default, trip 8, `-cpu`):
 
 | module | ms | range | peak heap | `.so` |
 |---|---|---|---|---|
-| Classes | 3185 | 3149–3232 | 479 MiB | 11.0 MiB |
-| Types | 1761 | 1748–1811 | 257 MiB | 13.6 MiB |
-| Tuple | 287 | 284–288 | 90 MiB | 2.5 MiB |
-| the other 8 | 1–10 each | | | |
-| the 11 | 5260 | 5208–5368 | 479 MiB (max) | 27.3 MiB |
+| Classes | 3158 | 3152–3161 | 479 MiB | 11.0 MiB |
+| Types | 1730 | 1727–1750 | 257 MiB | 13.6 MiB |
+| Tuple | 287 | 286–294 | 90 MiB | 2.5 MiB |
+| the other 8 | 1–11 each | | | |
+| the 11 | 5204 | 5193–5235 | 479 MiB (max) | 27.3 MiB |
 
-- Level 2: the 11 take 8400 ms (1.60×).
-- In `vhc-backend` (`s6.backend.*.cp0def.trip8`): chez phase 5319 ms
-  (Classes 3287) of a 9194 ms total (read 2912, lower 557, codegen
-  374), RSS 2.47 GiB.
-- Passes, Classes (with timing): back 56%, cp0 + cptypes 13%, expand
+- Level 2: the 11 take 8201 ms (1.58×).
+- In `vhc-backend` (`s6.backend.*.cp0def.trip8`): chez phase 5417 ms
+  (Classes 3270) of a 9474 ms total (read 2973, lower 574, codegen
+  384), RSS 2.47 GiB. (The backend group ran at load 2.0.)
+- Passes, Classes (with timing): back 56%, cp0 + cptypes 12%, expand
   7%, pfasl 7%, remainder 16%.
 
 **cp0** (`-cpu`, l3, trip 8):
 
 | | the 11 | saving | Classes | Types | Tuple | Classes peak |
 |---|---|---|---|---|---|---|
-| default | 5260 | — | 3185 | 1761 | 287 | 479 MiB |
-| once | 5121 | 2.6% (0.7–6.2) | 3107 | 1704 | 284 | 483 MiB |
-| off | 6796 | −29% (−53 to −25) | 4722 | 1758 | 296 | 738 MiB |
+| default | 5204 | — | 3158 | 1730 | 287 | 479 MiB |
+| once | 5024 | 3.5% (2.4–5.1) | 3028 | 1688 | 281 | 483 MiB |
+| off | 6701 | −29% (−30 to −28) | 4652 | 1732 | 295 | 738 MiB |
 
-- The −29% is all Classes (+48%). On the other 10 `cp0` off costs
-  the same: Types 1758 against 1761, Tuple 296 against 287 (the 8
+- The −29% is all Classes (+47%). On the other 10 `cp0` off costs
+  the same: Types 1732 against 1730, Tuple 295 against 287 (the 8
   small ones are noise). In the `--quick` run of the 10 it even saved
   5% (one run).
 - Why Classes is slower without cp0: more allocation and GC, mostly
   in the passes after cp0. Allocation 6.3 → 9.4 GiB (`-alloc`), GC
-  1033 → 2170 ms (`-gc`) of the 1537 ms more; in the pass rows,
-  `back` allocates 4.5 → 8.8 GiB and its GC goes 635 → 1156 ms, and
-  `remainder`'s GC 90 → 732 ms. The `.so` is only 16% bigger.
-- At trip 64: once 3.6%, off −22%. once's ranges are disjoint from
-  the default's in the sandbox, but the gain is not reproducible (run
-  1, trip 64: −2.2%).
-- gen-30000 (one library form): off saves 18% (one slow run: worst
-  −16%), once 27%; run 2: 23%, 25%. Only there does skipping cp0
-  help.
-- In the driver: chez 6593 ms with off against 5319; Types and Tuple
-  the same, Classes 4545 against 3287. Codegen (626 against 374 ms)
-  and lower (659 against 557) also take more with off, though cp0
+  1016 → 2135 ms (`-gc`) of the 1494 ms more; in the pass rows,
+  `back` allocates 4.5 → 8.8 GiB and its GC goes 643 → 1152 ms, and
+  `remainder`'s GC 107 → 717 ms. The `.so` is only 16% bigger.
+- At trip 64: once 3.6%, off −23%. once's ranges are disjoint from
+  the default's, but the gain is small and not reproducible in the
+  sandbox (run 1, trip 64: −2.2%).
+- gen-30000 (one library form): off saves 25% (24–31), once 25%
+  (24–29). Sandbox: off 18% (one slow run: worst −16%), once 27%;
+  run 2: 23%, 25%. Only there does skipping cp0 help.
+- In the driver: chez 6599 ms with off against 5417; Types and Tuple
+  the same, Classes 4513 against 3270. Codegen (640 against 384 ms)
+  and lower (650 against 574) also take more with off, though cp0
   is not in them: likely GC timing. So `s6.backend.the11.total.cp0off`
-  (10,676 ms) overstates the Chez part.
+  (10,874 ms) overstates the Chez part.
 - `.so` of the 11: 29.3 MiB off against 27.3.
 
 **cp0 at run time:**
-- S2 kernels geomean 3.09× slower with off (run 1: 3.08×), bytes per
-  iteration summed 1617 → 3073. S3: 1.76× (run 1: 1.77×), 2088 →
-  16,516 bytes. Once: 1.00× for both.
-- Examples (ns): K20 dispatch eqchain 3.36 → 18.79 (0 → 80 bytes);
-  `whnf` on a value 0.97 → 2.69; knights 122 → 306; Mandelbrot
-  (`Double#`) 4.0 → 14.6.
-- Load of the 11 (l3): 174 ms off against 166; retained 84 against
-  56 MiB; process RSS 116 against 87 MiB.
-- `tests/run/hs` with `cp0` off: 12 of 12 ok, peak RSS 2143 MiB.
+- S2 kernels geomean 3.12× slower with off (sandbox 3.09×, run 1:
+  3.08×), bytes per iteration summed 1617 → 3073. S3: 1.78×
+  (sandbox 1.76×, run 1: 1.77×), 2088 → 16,516 bytes. Once: 1.00×
+  for both.
+- Examples (ns): K20 dispatch eqchain 3.32 → 18.57 (0 → 80 bytes);
+  `whnf` on a value 0.97 → 2.71; knights 122 → 329; Mandelbrot
+  (`Double#`) 4.0 → 14.8.
+- Load of the 11 (l3): 175 ms off against 164; retained 86 against
+  56 MiB; process RSS 117 against 87 MiB.
+- `tests/run/hs` with `cp0` off: 12 of 12 ok, peak RSS 2147 MiB.
   Generated code does not depend on cp0 for its meaning.
 
 **Trip** (`vhc-backend`, `cp0` default):
-- trip 64: total 9358 ms against 9194: 1.8% worse (0.2–3.0% over the
-  ranges; run 2, back to back: 1.8%). RSS 2.79 GiB against 2.47
-  (+13%).
-- One noisier run (rerun3b, load up to 3.2) gave trip 64 1.1% better
-  with overlapping ranges: no stable gain either way.
-- Chez alone: the 11 take 5257 ms at trip 64 against 5260.
+- trip 64 (sandbox): total 9358 ms against 9194: 1.8% worse (0.2–3.0%
+  over the ranges; run 2, back to back: 1.8%). RSS 2.79 GiB against
+  2.47 (+13%).
+- Reference run: total 9476 ms against 9474 (0.0%, from 6.7% worse
+  to 4.7% better over the ranges: overlapping, no difference). RSS 2.79
+  GiB
+  against 2.47 (+13%). The Chez default stays.
+- One noisier sandbox run (rerun3b, load up to 3.2) gave trip 64 1.1%
+  better with overlapping ranges: no stable gain either way.
+- Chez alone: the 11 take 5210 ms at trip 64 against 5204 (sandbox
+  5257 against 5260).
 
 **Scaling:**
 - Over a module the cost adds up per define. Classes' defines after
-  the first 4000, compiled alone: 1425 ms; the whole module minus its
-  first 4000 defines: 3203 − 1798 = 1405 ms. Ratio 1.01 (0.98–1.07)
-  in CPU, 1.00 in allocation (`s6.scale.Classes.suffix-ratio`).
-- Prefixes of 1000, 2000, 4000 and all defines: 315, 642, 1798, 3203
+  the first 4000, compiled alone: 1444 ms; the whole module minus its
+  first 4000 defines: 3214 − 1832 = 1382 ms. Ratio 1.04 (0.89–1.27;
+  a wide range, from the whole-module run's) in CPU, 1.00 in
+  allocation (`s6.scale.Classes.suffix-ratio`). Sandbox: 1.01
+  (0.98–1.07).
+- Prefixes of 1000, 2000, 4000 and all defines: 331, 684, 1832, 3214
   ms (allocation 0.61, 1.24, 3.42, 6.31 GiB). Later defines are
   bigger in object code and cost more per pair of dump. From a
   review probe, not rows: about 250 ms per MB of `.so` in each slice,
   and 0.53, 0.63, 2.15, 2.62 ms per 1000 pairs for defines 0–1000,
   1000–2000, 2000–4000, 4000–8179.
-- Per 1000 pairs of dump: Types 5.5 ms, Tuple 4.8, Classes 1.45. Per
-  1000 defines: Tuple 98, Types 121, Classes 389 ms. The modules have
+- Per 1000 pairs of dump: Types 5.4 ms, Tuple 4.8, Classes 1.44. Per
+  1000 defines: Tuple 98, Types 119, Classes 386 ms. The modules have
   different shapes, so these say little about scaling; the slices
   above do.
 - Inside one form the cost grows faster than its size: gen modules
-  take 18–30× per 10× functions at `cp0` default and once; 3000 →
-  30000 is 27.9× at default (run 2: 26.9×), 35.6× with `cp0` off.
+  take 23–28× per 10× functions at `cp0` default and once (sandbox
+  18–30×); 3000 → 30000 is 28.2× at default (sandbox 27.9×, run 2:
+  26.9×), 33.0× with `cp0` off (sandbox 35.6×).
 
 **`%rtd`** (Classes: 92,970 uses, 87 distinct):
-- Classes: base 3208 ms, memo 3199 (ranges overlap), hoist 3179
-  (−0.9%, disjoint).
-- Types: base 1732, memo 1724, hoist 1734 (all overlap). Run 2 had
+- Classes: base 3165 ms, memo 3162, hoist 3277 (all overlap; hoist
+  is 3.5% slower, with a wide range 3130–3346). Sandbox: base 3208,
+  memo 3199 (overlap), hoist 3179 (−0.9%, disjoint).
+- Types: base 1741, memo 1729, hoist 1741 (all overlap). Run 2 had
   Types hoist −1.8% with disjoint ranges: not reproducible.
-- All far under the 10% line.
+- No gain anywhere, far under the 10% line.
 
 **Orientation** (H3 is gated at M5, D188 (7)): GHC's Code generation
 per module of group B: median 28 ms, p90 145 ms, max 1.15 s (734
@@ -287,31 +292,36 @@ modules); Code generation' 53.4 s. No common input, so no ratio.
 Thresholds are the coordinator's calls (2026-12-01).
 
 - **Trip:** 64 MiB if the driver total at trip 64 is ≤ 0.97× trip 8
-  (disjoint ranges) and RSS grows ≤ 5%. Result: 1.8% worse, +13%
-  RSS. **Keep Chez's default.** §9.1 says so; D39 is amended.
+  (disjoint ranges) and RSS grows ≤ 5%. Result: 0.0% (from 6.7% worse to
+  4.7% better,
+  overlapping, no difference; sandbox 1.8% worse), +13% RSS.
+  **Keep Chez's default.** §9.1 says so; D39 is amended.
 - **cp0 at -O0:** off if it saves ≥ 25% (disjoint) and the programs
   pass; else once if it saves ≥ 15% at ≤ 1.1× run time; else keep.
-  Result: off −29% (all Classes; the other 10 the same), once 3% (not
-  reproducible). **cp0 runs at every level.** §1.2 says so. Off or
+  Result: off −29% (all Classes; the other 10 the same), once 3.5%
+  (not reproducible in the sandbox). **cp0 runs at every level.** §1.2
+  says so. Off or
   once would have collided with §1.2 (-O0 as M's reference); that
   does not arise.
 - **H3's fallback** "skip cp0" stays in §2.1, with a note: no gain on
-  the 11 (Classes +48%, the other 10 neutral), 18–23% on one big
-  library form. Coordinator's call: H3 is gated at M5, nothing about
+  the 11 (Classes +47%, the other 10 neutral), 25% on one big
+  library form (sandbox 18–23%). Coordinator's call: H3 is gated at M5,
+  nothing about
   it is decided now, so no stop-and-ask.
 - **T03b:** not triggered (neither rule fires).
 - **`%rtd`:** a follow-up task (T03c in the T03 plan, never added to
   the stage) only if ≥ 10% of Classes' `-cpu` (disjoint). Under 1%:
   **carried, §14 item 38**.
 - **Stop rule 2** (both savings under 10%): does not fire (gen-30000:
-  18–23%). Coordinator's call: not a stop. Skipping cp0 is neutral on
+  25%; sandbox 18–23%). Coordinator's call: not a stop. Skipping cp0 is
+  neutral on
   10 modules, worse on Classes, better on one big form.
-- **Stop rule 3** (gen 3000 → 30000 over 15×): 27.9×. Coordinator's
+- **Stop rule 3** (gen 3000 → 30000 over 15×): 28.2×. Coordinator's
   call: not a stop. Over a module the cost adds up per define (scale
   rows); gen-program's module is one `library` form, and codegen
   emits one chunk per define. A single huge Haskell binding is one
   form: §14 item 39.
-- **Level 2 vs 3:** 1.60× compile, the debug mode's cost. Decides
+- **Level 2 vs 3:** 1.58× compile, the debug mode's cost. Decides
   nothing.
 
 ## Known limits
@@ -333,12 +343,15 @@ Thresholds are the coordinator's calls (2026-12-01).
 
 ## Reference run
 
-To do by the human on an idle machine (load < 1), in the worktree
-after `make build` and `make plugin`:
+The reference run is in `reference.tsv` (2026-12-01, commit d0bd179,
+pinned to cpu 0). Command (`$R` is an absolute dir outside the repo:
+the guard fails a run if a repo file is newer than its start; `$B` is
+the main checkout's `build/boot`). `make build` and `make plugin` must
+be done in the checkout `run.sh` runs from (it needs
+`build/.toolchain` there), as well as in the one that makes `$B`:
 
-    BOOT_DIR=/abs/vhc/build/boot BENCH_CPU=0 timeout 3600 sh spikes/s6-compile/run.sh $SCHEME <scratch> > reference.tsv
-
-[After the human's reference run: `reference.tsv`.]
+    BOOT_DIR=$B BENCH_CPU=0 timeout 3600 sh spikes/s6-compile/run.sh $SCHEME $R/s6 > $R/s6.tsv
+    cp $R/s6.tsv spikes/s6-compile/reference.tsv
 
 ## M2 numbers (S06.T04)
 
@@ -429,32 +442,37 @@ Negative tests:
   (the `-peak` rows) can be above the process's RSS (the read's
   decode step: 2.46 GiB of it, in a process of 2.31 GiB RSS), so the
   `-peak` rows only compare steps with each other.
-- Sandbox numbers, relative only (D117).
+- Results are from the reference run, relative only (D117).
 
-### Result (sandbox)
+### Result (`numbers-reference.tsv`)
 
-`numbers.tsv`: 2026-12-01, load 0.8–1.4 at the round starts. The total
-for the 11 over four runs of the same measure: 9.19 s (D223's backend
-group), 9.27 and 9.87 s (two earlier T04 runs, not committed; the
-9.87 s one at load 1.7–1.8, every phase 3–10% slower), 9.16 s here.
-So 9.2–9.9 s; the spread is likely the machine. Within a run the
-ranges are tight (Classes total 6547–6596 ms here).
+The numbers are from `numbers-reference.tsv`: the human's run on a
+pinned machine (2026-12-02, commit d0bd179, cpu 0, load 1.4–1.6 at
+the round starts; see "Reference run"). The total for the 11 is 8.94 s
+(CPU, in one process; 9.03 s for the whole process). The sandbox runs
+of the same measure gave 9.2–9.9 s: 9.19 s (D223's backend group),
+9.27 and 9.87 s (two earlier T04 runs, not committed; the 9.87 s one
+at load 1.7–1.8, every phase 3–10% slower), 9.16 s in `numbers.tsv`.
+The reference run is a bit under that range (2–3% under the sandbox
+`numbers.tsv`, which it mostly follows); the spread is likely the
+machine. Within a run the ranges are tight (Classes total 6338–6377
+ms here).
 
 **Phases**, CPU ms, one process for the 11:
 
 | module | read | lower | codegen | chez | iface | total | own RSS |
 |---|---|---|---|---|---|---|---|
-| Classes | 2701 | 300 | 297 | 3238 | 18 | 6552 | 2.03 GiB |
-| Types | 148 | 220 | 60 | 1743 | 8 | 2171 | 281 MiB |
-| Tuple | 39 | 48 | 14 | 288 | 5 | 395 | 108 MiB |
-| the other 8 | ≤ 1.2 each | | | ≤ 11 each | | ≤ 14 each | 47–51 MiB |
-| the 11 | 2920 (32%) | 566 (6%) | 372 (4%) | 5284 (58%) | 34 | 9164 | 2.47 GiB (one process) |
+| Classes | 2591 | 283 | 280 | 3177 | 15 | 6353 | 2.03 GiB |
+| Types | 143 | 209 | 57 | 1716 | 8 | 2133 | 281 MiB |
+| Tuple | 38 | 46 | 14 | 290 | 5 | 390 | 109 MiB |
+| the other 8 | ≤ 1.1 each | | | ≤ 11 each | | ≤ 14 each | 47–51 MiB |
+| the 11 | 2778 (31%) | 550 (6%) | 356 (4%) | 5210 (58%) | 30 | 8945 | 2.49 GiB (one process) |
 
 - driver: 2 ms for the 11.
-- Classes is 72% of the total and 93% of the read.
-- Alone, Classes takes 2.03 GiB RSS, 82% of the one process's 2.47
+- Classes is 71% of the total and 93% of the read.
+- Alone, Classes takes 2.03 GiB RSS, 81% of the one process's 2.49
   GiB. Chez's compile of Classes alone (T03, `compile.ss` on the
-  dump) takes 474 MiB RSS (`s6.chez.Classes.l3.cp0def.trip8-rss`). So
+  dump) takes 475 MiB RSS (`s6.chez.Classes.l3.cp0def.trip8-rss`). So
   the read, not Chez's compile, sets Classes' memory. The small
   modules take about 50 MiB each: the process's base.
 
@@ -462,10 +480,10 @@ ranges are tight (Classes total 6547–6596 ms here).
 
 | module | `.vcore` | `.so` | `.vbi` | load | load retained |
 |---|---|---|---|---|---|
-| Classes | 99.6 MiB | 11.0 MiB | 41.7 KiB | 57 ms | 15.3 MiB |
-| Types | 6.6 MiB | 13.6 MiB | 50.5 KiB | 81 ms | 13.1 MiB |
+| Classes | 99.6 MiB | 11.0 MiB | 41.7 KiB | 56 ms | 15.3 MiB |
+| Types | 6.6 MiB | 13.6 MiB | 50.5 KiB | 80 ms | 13.1 MiB |
 | Tuple | 1.9 MiB | 2.5 MiB | 17.0 KiB | 15 ms | 2.5 MiB |
-| the 11 | 108.4 MiB | 27.3 MiB | 118 KiB | 155 ms | 30.7 MiB |
+| the 11 | 108.4 MiB | 27.3 MiB | 118 KiB | 153 ms | 30.7 MiB |
 
 The other 8 load in under 0.4 ms each. The load process: 76 MiB RSS.
 
@@ -473,28 +491,28 @@ The other 8 load in under 0.4 ms each. The load process: 76 MiB RSS.
 
 | step | ms | share | allocated | GC |
 |---|---|---|---|---|
-| bytes | 80 | 3% | 201 MiB | 64 ms |
-| hash | 425 | 16% | 0 | 0 |
-| decode | 838 | 32% | 1.17 GiB | 567 ms |
-| parse | 1266 | 49% | 684 MiB | 454 ms |
-| sum | 2610 | | | |
-| `read-core` | 2589 | | 2.03 GiB | 1072 ms |
+| bytes | 79 | 3% | 201 MiB | 63 ms |
+| hash | 416 | 16% | 0 | 0 |
+| decode | 798 | 32% | 1.17 GiB | 541 ms |
+| parse | 1239 | 49% | 684 MiB | 448 ms |
+| sum | 2533 | | | |
+| `read-core` | 2523 | | 2.03 GiB | 1050 ms |
 
 - The value read is 275 MiB (`compute-size`).
-- 41% of the read is GC (1072 of 2589 ms).
+- 42% of the read is GC (1050 of 2523 ms).
 
 **Fasl round trip** of that value (§14 item 10):
 
 | | write | read, same process | read, fresh process | file |
 |---|---|---|---|---|
-| compressed (lz4) | 7090 ms | 435 ms | 475 ms | 1.2 MiB |
-| not compressed | 7052 ms | 432 ms | 476 ms | 70.9 MiB |
+| compressed (lz4) | 6323 ms | 426 ms | 464 ms | 1.2 MiB |
+| not compressed | 6323 ms | 422 ms | 464 ms | 70.9 MiB |
 
 - Equal after the round trip, in the same process and in a fresh one
   (`m2.check.fasl.Classes.{equal,fresh-equal}.*` = 1).
-- In a fresh process, 60% of the read is one collection (286 of 475
+- In a fresh process, 60% of the read is one collection (279 of 464
   ms, `-gc-count` 1).
-- Write: 2.7× a `read-core`, 1.47 GiB of `maximum-memory-bytes`. Why it
+- Write: 2.5× a `read-core`, 1.47 GiB of `maximum-memory-bytes`. Why it
   is that slow is not measured (fasl-write walks the graph for
   sharing: a guess).
 - Compressed, the file is 81× smaller than the `.vcore` and reads as
@@ -502,11 +520,11 @@ The other 8 load in under 0.4 ms each. The load process: 76 MiB RSS.
 
 **A cache of read Core** (option A), from those rows:
 
-| case | ms | against `read-core` (2589) |
+| case | ms | against `read-core` (2523) |
 |---|---|---|
-| hit, keyed by the `.vcore`'s hash (bytes + hash + read) | 981 | 2.6× faster |
-| hit, with a free key (not measured) | 475 | 5.4× faster |
-| miss (`read-core` + write) | 9680 | 3.7× slower |
+| hit, keyed by the `.vcore`'s hash (bytes + hash + read) | 959 | 2.6× faster |
+| hit, with a free key (not measured) | 464 | 5.4× faster |
+| miss (`read-core` + write) | 8847 | 3.5× slower |
 
 ### Decides
 
@@ -518,8 +536,9 @@ open until then. D224 records the numbers.
 
 ### Reference run
 
-To do by the human on an idle machine, after `make build`:
+The reference run is in `numbers-reference.tsv` (2026-12-02, commit
+d0bd179, pinned to cpu 0). Command (`$R` and `$B` as in "Reference
+run" above):
 
-    BOOT_DIR=/abs/vhc/build/boot BENCH_CPU=0 timeout 900 sh spikes/s6-compile/numbers.sh $SCHEME <scratch> > numbers-reference.tsv
-
-[After the human's reference run: `numbers-reference.tsv`.]
+    BOOT_DIR=$B BENCH_CPU=0 timeout 900 sh spikes/s6-compile/numbers.sh $SCHEME $R/num > $R/numbers.tsv
+    cp $R/numbers.tsv spikes/s6-compile/numbers-reference.tsv
