@@ -302,13 +302,17 @@ body.file-page {
   padding-left: var(--sidebar);
 }
 
+/* The frame's height is its own (spec §4.1, D40): an iframe is a replaced
+   element, so `height: auto` takes its intrinsic 150px and a `bottom: 0`
+   beside `top: 0` is ignored instead of stretching it. 100% of the
+   viewport, which is a fixed box's containing block. */
 .tree-frame {
   box-sizing: border-box;
   position: fixed;
   top: 0;
   left: 0;
-  bottom: 0;
   width: var(--sidebar);
+  height: 100%;
   border: 0;
   border-right: 1px solid var(--rule);
   background: var(--bg);
