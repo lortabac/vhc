@@ -773,8 +773,10 @@ bench/nofib/README.md says. The steps below are for the other groups.
 
 ## For M2 (S2, S3, S6)
 
-What P gives the M2 spikes (spec §13). Run times are the sandbox's or
-the human's (D117): only the files in `bench/results/` count.
+What P gives the M2 spikes (spec §13). Their results: D221 to D224,
+`spikes/s2-dispatch`, `spikes/s3-int64`, `spikes/s6-compile`. Run
+times are the sandbox's or the human's (D117): only the files in
+`bench/results/` count.
 
 The pinned Chez: version in `tools/chez-version` (10.4.1, threaded),
 installed by `tools/install-chez.sh VERSION PREFIX` (D179). Put it in
@@ -848,7 +850,9 @@ H3):
   `spikes/chez-pin/threads.ss` compiles it in a loop (`run`, `prof`
   modes, see its header). It runs with `optimize-level 3`,
   `generate-inspector-information #f`, and sets `collect-trip-bytes`
-  from an argument. It has no `cp0` switch: S6 adds one. Method and numbers: `spikes/chez-pin/README.md`.
+  from an argument. It has no `cp0` switch: S6's is `run-cp0` in
+  `spikes/m2-bench/compile.ss`. Method and numbers:
+  `spikes/chez-pin/README.md`.
 - The profile (D182 (1), spec §10.7): threads compile 1.64x faster
   than one thread, 4 processes 2x. The cause is the stop-the-world
   collection of one shared nursery (GC is 54% of the 4-thread run, 31%
@@ -859,9 +863,10 @@ H3):
   at most half of GHC's Code generation without the `.dyn` files (H3),
   inside Rem; assembly and link at most GHC's Link (H7). The cap is on
   group B's sum (reference run: 26.71 s at S* = 2), not per module or
-  per project. A run must pass D189's gate first. M2 adds per-phase timers
-  and reports them. The backend gates start at M5; before that the
-  fractions are a guide. Over budget: stop and ask.
+  per project. A run must pass D189's gate first. M2 added per-phase
+  timers (`vhc-backend --timings`, spec §2.2). The backend gates
+  start at M5; before that the fractions are a guide. Over budget:
+  stop and ask.
 
 ## Other benchmarks
 
