@@ -183,6 +183,19 @@ the targets and variables.
   Lint and printer CLI (a launcher like `bin/vhc-check`, needs `make
   build`; its code, `(vhc core main)`, is in the checked set). See
   `tests/core/README.md`.
+- `bin/vhc-backend` and `bin/vhc-run` (launchers like `bin/vhc-core`,
+  need `make build`): compile `.vcore` files to Chez objects, and
+  load and print a program. See `docs/backend.md`.
+- `make run-check`: compiles the 11 primitive modules and runs the
+  `tests/run/hs/` programs. Not in `ci`. Needs the boot store
+  (`BOOT_DIR`) and GHC. `RUN_CHECK_OBJ` (default `$(BOOT_DIR)/obj`; a
+  worktree passes its own scratch dir), `RUN_CHECK_TIMEOUT` (1800).
+  See `docs/backend.md` ("run-check").
+- `make gen-primops`: writes `vhc/backend/primop-table.sls`. Not in
+  `ci`; reads `PRIMOPS_TXT` (default `$(BOOT_DIR)/gen/primops.txt`). See
+  spec §7.3 ("Primop table").
+- `make gen-vcore-fixtures`: rebuilds the `.vcore` fixtures from
+  `tools/vcore-build.ss`. See `tests/lower/README.md`.
 - The boot targets below share `BOOT_DIR` (default `build/boot`
   here). `BOOT_DIR`, `VHC_GHC_SRC` and `VHC_PLUGIN` follow one rule:
   absolute, with no space, quote, colon, semicolon or backslash (they

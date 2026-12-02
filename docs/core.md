@@ -322,6 +322,7 @@ It ends with `boot-check: status N`. Make fails on any non-zero (as
 | `db/` | a package db with `rts` and the three packages |
 | `stamps/`, `logs/` | one stamp per step; `STEP.log` and `STEP.time` (wall, max RSS) |
 | `check/` | `boot-check`'s `modules.tsv` and `diags.txt` |
+| `obj/` | `make run-check`'s objects of the 11 (default `RUN_CHECK_OBJ`; `docs/backend.md`) |
 
 ### Units and modules
 
@@ -382,7 +383,8 @@ D176). Method and tables: `spikes/boot-export/README.md`.
   GB). A rerun with all stamps current: 0.4 s.
 - The plugin doubles the ghc-internal build (2.06 times the wall).
 - Core: 358 MB of text (359 MB on disk) in 508 files. `GHC.Internal.Classes`
-  (104 MB) and two more big modules are 51.5% of it. All of `BOOT_DIR`: about 685 MB.
+  (104 MB) and two more big modules are 51.5% of it. All of `BOOT_DIR`: about 685 MB, and
+  about 28 MB more for `obj/` once `make run-check` has run.
 - `boot-check`: about 13 s, 1.9 GB peak RSS.
 - The human's reference run (one run, D176) took about 1.6 times as long:
   export 317 s, against 195 s here; about the same memory.
