@@ -193,7 +193,10 @@
   ;; of the four #' #` #, #,@ marks: a token each, so that the mark in
   ;; one of them is not read as a quote of its own. #; is a token and not
   ;; a comment: no tracked file has one. A #! counts only at i = 0, since
-  ;; column 1 of line 1 is the first character.
+  ;; column 1 of line 1 is the first character, and there it is a line
+  ;; comment whatever follows it (D41): a script's first line is
+  ;; `#!/usr/bin/env scheme`, `#!r6rs` or `#!chezscheme`, which is not a
+  ;; datum and not a token the resolver could place.
   (define (scan-hash-token text i len)
     (cond
       [(at? text i "#vu8(") (values cs:open_bracket (+ i 5) none)]
@@ -206,7 +209,7 @@
              (values cs:block_comment end none)
              (values cs:block_comment end (some cs:unterminated_block_comment))))]
       [(at? text i "#\\") (values cs:char_lit (scan-char-literal text i len) none)]
-      [(and (= i 0) (at? text i "#!/"))
+      [(and (= i 0) (at? text i "#!"))
        (values cs:line_comment (scan-line-comment text i len) none)]
       [(at? text i "#,@") (values cs:other_lit (+ i 3) none)]
       [(at? text i "#'") (values cs:other_lit (+ i 2) none)]

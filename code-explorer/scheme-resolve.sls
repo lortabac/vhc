@@ -111,12 +111,22 @@
   (define (toplevel-forms forms)
     (body-of (without-datum-comments forms)))
 
-  ;; The body of a file's cleaned forms: a leading library's header
-  ;; dropped, so the first form is a definition or an expression.
+  ;; The body of a file's cleaned forms: every top-level library's header
+  ;; dropped and the forms after it put in its place, in order, so a plain
+  ;; file's first form is a definition or an expression. Every library, not
+  ;; the leading one alone: pass 2 walks a `library` form wherever it stands
+  ;; and goes on into its body (D34's hybrid file, and a form before the
+  ;; library, D41), and pass 1 has to mint exactly the forms pass 2 walks or
+  ;; the two disagree and a definition site is asked for that pass 1 never
+  ;; made — the run died on `cdr` over an empty list for it.
   (define (body-of forms)
-    (if (and (pair? forms) (head-named? (car forms) "library"))
-        (append (skip-library-header (group-items (car forms))) (cdr forms))
-        forms))
+    (let loop ([rest forms] [body '()])
+      (cond
+        [(null? rest) (reverse body)]
+        [(head-named? (car rest) "library")
+         (loop (cdr rest)
+               (onto (skip-library-header (group-items (car rest))) body))]
+        [else (loop (cdr rest) (cons (car rest) body))])))
 
   ;; The body of a `(library name (export ...) (import ...) body ...)`
   ;; group: the `library` atom and the name go, then the header groups.
@@ -672,12 +682,19 @@
     (sealed #t))
 
   ;; The def_export definition of the next name the export list holds that
-  ;; the file does not define, the cursor moved past it. Pass 2 meets the
-  ;; export list's tokens in the order pass 1's entries read them.
+  ;; the file does not define, the cursor moved past it, or none when it is
+  ;; spent. Pass 2 meets the export list's tokens in the order pass 1's
+  ;; entries read them, and pass 1 reads the export list of the file's own
+  ;; library alone, so the export list of a `library` form after another form
+  ;; finds the cursor empty, which is no crash but no def_export either
+  ;; (D41).
   (define (next-export! w)
     (let ([rest (walk-exports w)])
-      (walk-exports-set! w (cdr rest))
-      (car rest)))
+      (if (null? rest)
+          none
+          (begin
+            (walk-exports-set! w (cdr rest))
+            (some (car rest))))))
 
   ;; The names the file has imported so far, and one import form's more.
   ;; The names of the earlier forms stay in front: the first import of a
@@ -861,12 +878,18 @@
         [() w])))
 
   ;; One name of an export list: the site of the file's definition when it
-  ;; has one, and otherwise the def_export the export list mints.
+  ;; has one, the def_export the export list mints when pass 1 minted one,
+  ;; and no site at all for a name that is neither — the export list of a
+  ;; `library` form that is not the file's own, whose names the file does not
+  ;; define and whose def_exports are no file's (D41).
   (define (walk-export-name! w tok)
     (let ([def (lookup-top w (cs:token-text tok))])
       (if def
           (add-occurrence! w (cs:make-top def) tok)
-          (add-occurrence! w (cs:make-definition_name (next-export! w)) tok))))
+          (let ([export-def (next-export! w)])
+            (if export-def
+                (add-occurrence! w (cs:make-definition_name export-def) tok)
+                w)))))
 
   ;; An `(import ...)` form (spec §5.2, §5.4): `import` and the set words
   ;; are keywords, the identifiers of each library name are library_ref,

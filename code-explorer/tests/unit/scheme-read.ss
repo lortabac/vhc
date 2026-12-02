@@ -79,6 +79,19 @@
                     (list cs:identifier "x" 2 2)
                     (list cs:close_bracket ")" 2 3))
               (tokens-of "#!/usr/bin/env -S scheme --script\n(x)"))
+;; A script's first line is a line comment whatever follows the #! (D41):
+;; Chez's own scripts open with #!r6rs, #!chezscheme or a #!/usr/bin/env
+;; line, and a tracked spike opens with #!chezscheme. A #! anywhere else is
+;; still an other literal.
+(check-equal! "read: a #!chezscheme first line is a line comment"
+              (list (list cs:line_comment "#!chezscheme" 1 1)
+                    (list cs:open_bracket "(" 2 1)
+                    (list cs:identifier "x" 2 2)
+                    (list cs:close_bracket ")" 2 3))
+              (tokens-of "#!chezscheme\n(x)"))
+(check-equal! "read: a #!r6rs first line is a line comment"
+              (list (list cs:line_comment "#!r6rs" 1 1))
+              (tokens-of "#!r6rs\n"))
 (check-equal! "read: a #! at 1,3 is an other literal"
               (list (list cs:identifier "x" 1 1)
                     (list cs:other_lit "#!eof" 1 3))

@@ -562,12 +562,12 @@
                          "    [else #f]))\n")))
 
 ;; The two body uses T03 linked to a top-level name: `tests/unit/lower.ss`'s
-;; `reps` is the pattern's at line 3027, and `checker/exhaust.sls:300`'s head
+;; `reps` is the pattern's at line 3029, and `checker/exhaust.sls:300`'s head
 ;; is unresolved while its fields bind (spec §5.3, §6.4).
 (check-equal! "scheme-resolve: a real body use reaches its pattern's binder"
-              (list (list "reps" 3027 (list 'binder 3027))
-                    (list "reps" 3027 (list 'local 3027)))
-              (filter (lambda (s) (= (car (cdr s)) 3027))
+              (list (list "reps" 3029 (list 'binder 3029))
+                    (list "reps" 3029 (list 'local 3029)))
+              (filter (lambda (s) (= (car (cdr s)) 3029))
                       (named-real-sites "tests/unit/lower.ss" "reps")))
 
 (check-equal! "scheme-resolve: a real pattern head is unresolved, its fields bind"
@@ -992,6 +992,118 @@
                                              "  (export g g)\n"
                                              "  (import (chezscheme)))\n")))
 
+;;; A file whose first form is not its library (D41)
+
+;; The definitions and the sites of a text, or 'raised for a text the resolver
+;; raises on. These checks are about texts that must not raise, so a raise is
+;; a value they compare and fail on — not a crash that takes the rest of the
+;; file with it, which is how the corpus pass met this one (D41).
+(define (definitions-or-raise env path text)
+  (guard (c [else 'raised]) (definitions-in env path text)))
+
+(define (sites-or-raise env path text)
+  (guard (c [else 'raised]) (sites-in env path text)))
+
+;; The sites of one name, or 'raised.
+(define (named-sites-or-raise env path text name)
+  (guard (c [else 'raised])
+    (filter (lambda (site) (string=? (car site) name))
+            (sites-in env path text))))
+
+;; A form before the library, or a script's `#!` line, used to put pass 1 and
+;; pass 2 out of step: pass 1 minted the definitions of a file's top level,
+;; dropping a leading library's header and nothing else, while pass 2 walked
+;; any `library` form and went on into its body — so a definition site was
+;; asked for that pass 1 never made, and the run died on `cdr` of an empty
+;; list. A tracked spike whose first line is `#!chezscheme` and whose second
+;; form is its library found it. Pass 1 now mints every top-level library's
+;; body, which is what pass 2 walks.
+
+;; The crashing text, with the script header read as the comment it is
+;; (D33, D41).
+(check-equal! "scheme-resolve: a library after a #! line still defines its names"
+              (list (list "def:x" 'value))
+              (definitions-or-raise no-env "x/lib.sls"
+                              (string-append "#!chezscheme\n"
+                                             "(library (a b) (export)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (define x 1))\n")))
+
+;; And the crashing text with a form before the library: both names are
+;; definitions.
+(check-equal! "scheme-resolve: a form before the library keeps both definitions"
+              (list (list "def:y" 'value) (list "def:x" 'value))
+              (definitions-or-raise no-env "x/lib.sls"
+                              (string-append "(define y 1)\n"
+                                             "(library (a b) (export)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (define x 1))\n")))
+
+;; The library's body is walked too, and every site of the file is where it
+;; should be: both heads are keywords, both names definitions, and the
+;; library's own name and import are library_ref and a keyword.
+(check-equal! "scheme-resolve: a form before the library is still walked"
+              (list (list "define" 1 'keyword)
+                    (list "y" 1 (list 'define "y"))
+                    (list "library" 2 'keyword)
+                    (list "a" 2 (list 'library (list "a" "b") #f))
+                    (list "b" 2 (list 'library (list "a" "b") #f))
+                    (list "export" 2 'keyword)
+                    (list "import" 3 'keyword)
+                    (list "chezscheme" 3 (list 'library (list "chezscheme") #f))
+                    (list "define" 4 'keyword)
+                    (list "x" 4 (list 'define "x")))
+              (sites-or-raise no-env "x/lib.sls"
+                        (string-append "(define y 1)\n"
+                                       "(library (a b) (export)\n"
+                                       "  (import (chezscheme))\n"
+                                       "  (define x 1))\n")))
+
+;; An export list that is not the file's own — a library after another form —
+;; mints no def_export and takes no crash: a name the file defines is a use of
+;; it, and one it does not define holds no site at all. The file's own library
+;; is its leading one, and it has none here, so there is no exp: anchor.
+(check-equal! "scheme-resolve: a later library's export list mints nothing"
+              (list (list "def:y" 'value) (list "def:x" 'value))
+              (definitions-or-raise no-env "x/lib.sls"
+                              (string-append "(define y 1)\n"
+                                             "(library (a b) (export y w)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (define x 1))\n")))
+
+(check-equal! "scheme-resolve: a later library's export of a defined name is a use"
+              (list (list "y" 1 (list 'define "y"))
+                    (list "y" 2 (list 'top "def:y")))
+              (named-sites-or-raise no-env "x/lib.sls"
+                                   (string-append "(define y 1)\n"
+                                                  "(library (a b) (export y w)\n"
+                                                  "  (import (chezscheme))\n"
+                                                  "  (define x 1))\n")
+                                   "y"))
+
+(check-equal! "scheme-resolve: a later library's export of w holds no site"
+              '()
+              (named-sites-or-raise no-env "x/lib.sls"
+                                   (string-append "(define y 1)\n"
+                                                  "(library (a b) (export y w)\n"
+                                                  "  (import (chezscheme))\n"
+                                                  "  (define x 1))\n")
+                                   "w"))
+
+;; The controls the review bisected: a library first is read as it was, and a
+;; `#!` line on its own is a file with nothing in it.
+(check-equal! "scheme-resolve: a library first is read as it was"
+              (list (list "def:x" 'value))
+              (definitions-or-raise no-env "x/lib.sls"
+                              (string-append "(library (a b) (export)\n"
+                                             "  (import (chezscheme))\n"
+                                             "  (define x 1))\n")))
+
+(check-equal! "scheme-resolve: a #! line alone is a file with nothing in it"
+              (list '() '())
+              (list (definitions-or-raise no-env "x/lib.sls" "#!chezscheme\n")
+                    (sites-or-raise no-env "x/lib.sls" "#!chezscheme\n")))
+
 ;; A program has no header: its `(import ...)` forms are top-level forms,
 ;; and each one's library names are library_ref from where it stands (§5.2).
 (check-equal! "scheme-resolve: a program's two imports are both walked"
@@ -1287,14 +1399,20 @@
                                    named))))
                   definitions))))
 
-;; Does a file of the repo hold both invariants?
-(define (invariants-hold? path)
+;; Does a file's resolution hold both invariants? It takes the resolution the
+;; corpus pass has already made: a second one would cost the pass twice the
+;; work, and a file that raises would raise out of the check instead of being
+;; named by it (D41).
+(define (invariants-hold? r)
+  (and (ordered? (cs:resolved-occurrences r))
+       (definitions-named? (cs:resolved-definitions r)
+                           (cs:resolved-occurrences r))))
+
+;; Does the file at path hold both invariants? Resolving it here, for the one
+;; check that names its files.
+(define (file-invariants-hold? path)
   (let ([r (resolve-real path)])
-    (if r
-        (and (ordered? (cs:resolved-occurrences r))
-             (definitions-named? (cs:resolved-definitions r)
-                                 (cs:resolved-occurrences r)))
-        #f)))
+    (if r (invariants-hold? r) #f)))
 
 ;; Does path name a Scheme file the explorer resolves (spec §3)?
 (define (scheme-path? path)
@@ -1350,28 +1468,43 @@
     [(cs:def_export) #t]
     [else #f]))
 
+;; One file of the corpus, resolved — or 'raised for a file the resolver
+;; itself raises on. A raise is a bug in the resolver, not a broken file the
+;; reader gave up on (§5.3), and the run that meets one has to name the file:
+;; a pass that stops at the first raise names nothing, which is how a tracked
+;; spike crashed this test instead of failing it (D14, D41).
+(define (resolve-real-or-raise path)
+  (guard (c [else 'raised])
+    (resolve-real path)))
+
 ;; What every tracked Scheme file resolves to, with the real env, in one pass
-;; (spec §5.3, §12): the counts, whether both invariants hold, and the
-;; def_exports. A file the reader gives up on has no resolution, and is
-;; counted apart. The library refuses two sites at one position, so a name
-;; emitted twice fails this run instead of hiding behind a dedup.
+;; (spec §5.3, §12): the counts, whether both invariants hold, the def_exports,
+;; and the files the resolver raised on. A file the reader gives up on has no
+;; resolution, and is counted apart. The library refuses two sites at one
+;; position, so a name emitted twice fails this run instead of hiding behind a
+;; dedup.
 (define corpus
   (let ([paths (filter scheme-path? (tracked-paths))])
     (let loop ([rest paths] [resolved 0] [sites 0] [broken 0] [imported 0]
-               [external 0] [unresolved 0] [exports 0] [export-files 0] [ok? #t])
+               [external 0] [unresolved 0] [exports 0] [export-files 0] [ok? #t]
+               [raised '()])
       (cond
         [(null? rest)
          (printf (string-append
                   "scheme-resolve: ~a tracked Scheme files, ~a resolved,"
-                  " ~a broken, ~a sites, ~a imported, ~a external,"
+                  " ~a broken, ~a raised, ~a sites, ~a imported, ~a external,"
                   " ~a unresolved\n")
-                 (length paths) resolved broken sites imported external unresolved)
-         (list ok? resolved sites imported external exports export-files)]
+                 (length paths) resolved broken (length raised) sites imported
+                 external unresolved)
+         (list ok? resolved sites imported external exports export-files raised)]
         [else
-         (let ([r (resolve-real (car rest))])
+         (let ([r (resolve-real-or-raise (car rest))])
            (cond
+             [(eq? r 'raised) (loop (cdr rest) resolved sites broken imported
+                                    external unresolved exports export-files ok?
+                                    (cons (car rest) raised))]
              [(not r) (loop (cdr rest) resolved sites (+ broken 1) imported
-                            external unresolved exports export-files ok?)]
+                            external unresolved exports export-files ok? raised)]
              [else
               (let* ([sites* (cs:resolved-occurrences r)]
                      [roles (map cs:occurrence-role sites*)]
@@ -1388,12 +1521,13 @@
                       (+ unresolved (length unresolved-roles))
                       (+ exports (length defs))
                       (if (null? defs) export-files (+ export-files 1))
-                      (and ok? (invariants-hold? (car rest)))))]))]))))
+                      (and ok? (invariants-hold? r))
+                      raised))]))]))))
 
 ;; A file that resolved to nothing would hold both invariants for free, so
 ;; the counts are pinned too.
-(check-equal! "scheme-resolve: lower.sls has 195 definitions and its sites"
-              (list 195 #t)
+(check-equal! "scheme-resolve: lower.sls has 200 definitions and its sites"
+              (list 200 #t)
               (let ([r (resolve-path "vhc/backend/lower.sls")])
                 (list (length (cs:resolved-definitions r))
                       (> (length (cs:resolved-occurrences r)) 1000))))
@@ -1406,6 +1540,13 @@
               (list (list-ref corpus 0)
                     (> (list-ref corpus 3) 10000)
                     (> (list-ref corpus 4) 38000)))
+
+;; No tracked Scheme file makes the resolver raise: the corpus pass names each
+;; one instead of stopping at the first, so a crash is a failure with a path in
+;; it (D41). A file whose first form is not its library, or whose first line is
+;; a script's `#!`, used to raise here and took the whole pass with it.
+(check-equal! "scheme-resolve: no tracked Scheme file raises"
+              '() (list-ref corpus 7))
 
 ;; The def_exports the export lists mint, over the corpus (spec §5.4): T06
 ;; takes the record, condition and syntax names over as definitions, so what
@@ -1429,8 +1570,8 @@
                      "code-explorer/tests/fixtures/tree/nested/base.sls"))))
 
 (check! "scheme-resolve: forms.sls and base.ss hold the invariants"
-        (and (invariants-hold? "tests/checker/pass/forms.sls")
-             (invariants-hold? "spikes/feasibility/ss/base.ss")))
+        (and (file-invariants-hold? "tests/checker/pass/forms.sls")
+             (file-invariants-hold? "spikes/feasibility/ss/base.ss")))
 
 ;; A real verbatim name: the bars and the colon are encoded, and G2 keeps $.
 (check-equal! "scheme-resolve: base.ss's verbatim name keeps $ and encodes | and :"
@@ -1442,11 +1583,11 @@
 ;;; The same three files, at the lines the plan named
 
 (check-equal! "scheme-resolve: lower.sls's at use goes to the let's binder"
-              (list 'local 520) (role-at "vhc/backend/lower.sls" "at" 522))
+              (list 'local 534) (role-at "vhc/backend/lower.sls" "at" 536))
 (check-equal! "scheme-resolve: lower.sls's c use goes to the guard's binder"
-              (list 'local 521) (role-at "vhc/backend/lower.sls" "c" 522))
+              (list 'local 535) (role-at "vhc/backend/lower.sls" "c" 536))
 (check-equal! "scheme-resolve: lower.sls's imports use goes to the formal"
-              (list 'local 518) (role-at "vhc/backend/lower.sls" "imports" 519))
+              (list 'local 527) (role-at "vhc/backend/lower.sls" "imports" 528))
 (check-equal! "scheme-resolve: forms.sls's current-depth at 122 is top-level"
               (list 'top "def:current-depth")
               (role-at "tests/checker/pass/forms.sls" "current-depth" 122))
@@ -1540,7 +1681,7 @@
 ;; the nearest `vhc/std.sls` of the importing file's directories (D17).
 (check-equal! "scheme-resolve: lower.sls's fst is (vhc std)'s"
               (list 'imported (list "vhc" "std") "vhc/std.sls" "def:fst")
-              (real-role "vhc/backend/lower.sls" "fst" 1592))
+              (real-role "vhc/backend/lower.sls" "fst" 1624))
 
 ;; A program's second `(import ...)` forms: explore.ss imports `(chezscheme)`
 ;; at line 15 and `(code-explorer main)` at 19, so `main` at 21 is the
