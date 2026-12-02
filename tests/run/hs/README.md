@@ -23,7 +23,7 @@ against GHC 9.14.1: a scratch Main with Prelude that imports the
 programs, derives Show for their types and prints `show` of each
 NAME. Two lines differ from GHC on purpose:
 - Arith divZero: `quotInt#` by 0 raises "divide by zero" here; GHC
-  dies with SIGFPE (spec §14 item 31).
+  dies with SIGFPE (spec §11, D225).
 - Classy pap: `<function>`; GHC has no Show for functions.
 
 Rules:

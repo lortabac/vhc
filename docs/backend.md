@@ -6,7 +6,8 @@ vhc-run loads the objects of a program and prints some of its
 binders. They are developer tools until `vhc` (M8). The file also
 has the object layout, the name mangling, the debug level, the
 portable runtime and a recipe for a Scheme REPL. Spec: §2.2,
-§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220.
+§9.1, §9.2, D191 (2), D195, D210, D216, D217, D218, D219, D220,
+D221 (6) and (7).
 
 ## Commands
 

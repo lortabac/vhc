@@ -519,7 +519,7 @@ primops]):
 
 | Case | GHC | Ours |
 |---|---|---|
-| quot or rem by 0 | undefined; native code traps (SIGFPE) | raises `&haskell-exception`, payload `divZero`, message "divide by zero" |
+| quot or rem by 0 (§11, D225) | undefined; native code traps (SIGFPE) | raises `&haskell-exception`, payload `divZero`, message "divide by zero" |
 | `minBound` quot or rem −1 | undefined; `idiv` traps | wraps: quot gives `minBound`, rem gives 0 |
 | shift count < 0 or ≥ 64 | undefined; the NCG masks the count, constant folding gives 0 | 0, for L, RL and RA alike |
 | `chr#` of a bad code point | undefined | the number itself. After that the `Char#` comparisons are signed (GHC compares unsigned), and the value may not be a fixnum. Later uses are undefined |
