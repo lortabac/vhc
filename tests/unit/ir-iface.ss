@@ -42,7 +42,7 @@
                     (gi "Word" #f))
               (refs (iface-of (golden-file "Decls"))))
 (check-equal! "Facts refs"
-              (list (gi "Base" #f) (gi "Bignum.Integer" #f) (gi "CString" #f)
+              (list (gi "Bignum.Integer" #f) (gi "CString" #f)
                     (gi "Classes" #f) (gi "Maybe" #f) (gi "Num" #f) (gi "Show" #f)
                     (gi "Types" #t))
               (refs (iface-of (golden-file "Facts"))))

@@ -70,10 +70,13 @@ import VHC.Export.Names (moduleKey, varOcc)
 import VHC.Export.Print (printFile)
 import VHC.Export.Sexp (decimal, renderLine)
 import VHC.Export.Store (Ford (..), ImpSpec (..), TcInfo (..), saveTcInfo, takeTcInfo)
+import VHC.Export.Strip (stripImported)
 
 -- | Our pass goes first, on desugared Core. The typecheck hook saves
--- what the pass needs from TcGblEnv. Always recompile: a skipped
--- compile writes no .vcore.
+-- what the pass needs from TcGblEnv, and drops imported unfoldings
+-- from the binds GHC then desugars (Note [Imported unfoldings] in
+-- VHC.Export.Strip). Always recompile: a skipped compile writes no
+-- .vcore.
 plugin :: Plugin
 plugin =
   defaultPlugin
@@ -83,7 +86,7 @@ plugin =
     , typeCheckResultAction = \args _ env -> do
         opts <- either (liftIO . failWith) pure (parseOptions args)
         unless (tcg_mod env == gHC_PRIM) (saveTypecheck opts env)
-        pure env
+        pure (stripImported env)
     , pluginRecompile = \_ -> pure ForceRecompile
     }
 

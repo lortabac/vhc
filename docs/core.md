@@ -153,6 +153,18 @@ The fixtures don't need it.
 `GHC.Internal.Prim` gets no file: GHC has no bindings for it.
 `hs-boot` files get none either.
 
+**Imported unfoldings.** Before GHC desugars a module, the plugin's
+typecheck hook drops the unfolding of each imported id it uses
+(`plugin/src/VHC/Export/Strip.hs`, Note [Imported unfoldings]). The
+`.hi` unfoldings hold the other module's *optimized* Core, and GHC's
+desugarer would inline it: a `$dm` body into an instance method, or a
+CAF's body into a `case` on it. Then our Core would name binders like
+`fromJust1` that no desugared Core has (spec 14 item 25). What GHC must
+inline stays: `unsafeCoerce#`, `coerce`, primops, constructor workers
+and wrappers, class-op selectors. So `-ddump-ds` of a module compiled
+with the plugin is not plain GHC's (less inlining), and nor are its
+`.o` and `.hi`. VHC never uses them.
+
 **Plugin errors.** The plugin refuses what the format can't say. The
 message is `vhc-export: MODULE: ...`, with the binder named (or, for a
 newtype, the type, the constructor and the field). The main ones:

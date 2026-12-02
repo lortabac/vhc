@@ -51,12 +51,12 @@
   (check-equal! "goldens: no stderr" "" err)
   (let ([main (table-row out "main")]
         [total (table-row out "total")])
-    (check-equal! "goldens: main modules" "33" (col main 1))
+    (check-equal! "goldens: main modules" "37" (col main 1))
     (check-equal! "goldens: main diags" "0" (col main 7))
     (check-equal! "goldens: main errors" "0" (col main 8))
-    (check-equal! "goldens: total modules" "33" (col total 1)))
+    (check-equal! "goldens: total modules" "37" (col total 1)))
   (check! "goldens: peak RSS line" (contains? out "peak RSS "))
-  (check-equal! "goldens: modules.tsv rows" 33
+  (check-equal! "goldens: modules.tsv rows" 37
                 (line-count (string-append work "/ok/modules.tsv")))
   (check-equal! "goldens: diags.txt empty" ""
                 (slurp (string-append work "/ok/diags.txt"))))
@@ -80,13 +80,13 @@
   (let ([main (table-row out "main")]
         [bad (table-row out "bad")]
         [total (table-row out "total")])
-    (check-equal! "broken copy: main modules" "33" (col main 1))
+    (check-equal! "broken copy: main modules" "37" (col main 1))
     (check-equal! "broken copy: main diags" "1" (col main 7))
     (check-equal! "broken copy: main errors" "0" (col main 8))
     (check-equal! "broken copy: bad modules" "1" (col bad 1))
     (check-equal! "broken copy: bad diags" "1" (col bad 7))
     (check-equal! "broken copy: bad errors" "1" (col bad 8))
-    (check-equal! "broken copy: total modules" "34" (col total 1))
+    (check-equal! "broken copy: total modules" "38" (col total 1))
     (check-equal! "broken copy: total diags" "2" (col total 7))
     (check-equal! "broken copy: total errors" "1" (col total 8)))
   (let ([diags (slurp (string-append work "/bad/diags.txt"))])
@@ -95,7 +95,7 @@
     (check! "diags.txt: lint" (contains? diags "bad/Lint.vcore"))
     (check! "diags.txt: error text" (contains? diags "vhc-export: Gone: boom")))
   (check-equal! "broken copy: stderr has the three diags" 3 (length (split-lines err)))
-  (check-equal! "broken copy: modules.tsv rows" 35
+  (check-equal! "broken copy: modules.tsv rows" 39
                 (line-count (string-append work "/bad/modules.tsv")))
   (let ([tsv (slurp (string-append work "/bad/modules.tsv"))])
     (check! "modules.tsv: error status" (contains? tsv "\terror\n"))

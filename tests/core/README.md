@@ -78,6 +78,20 @@ A short note each. The helpers (files in subdirectories, and the
 - `Decls0` (-O0): the data types of Decls, at -O0. No field is
   `unpacked`.
 - `DeclsStrict`: StrictData, and a `~` field.
+- `Default` (-O1): references to imported binders (spec 14 item 25).
+  The plugin drops imported unfoldings before GHC desugars (Note
+  [Imported unfoldings] in `plugin/src/VHC/Export/Strip.hs`). An
+  `instance C T` with every method left out (of the helper
+  `Default/Lib`: one calls `fromJust`, one has a default signature,
+  one an INLINE pragma), a derived `Show`, and a case on the helper's
+  CAF `cfg`. So each `$c…` is a call to its `$dm`, and `f` is a case
+  on `cfg`. Plain GHC would inline the `$dm` bodies (with base's
+  `fromJust1`) and `cfg`'s optimized body (`cfg2`). The rest is plain
+  GHC's Core: `unsafeCoerce#` and `coerce` still inline, and `k`
+  (through the wrapper `$WS`) is unchanged. `export.ss` checks these.
+- `Default0` (-O0): Default and its helper `Default0/Lib` at -O0. The
+  `.hi` has no unfolding for `cfg`, but GHC would still inline the
+  `$dm` bodies.
 - `Ext` (-O1): the externals section (D167). From the helper
   `Ext/Lib` it uses a newtype through `coerce` (its axiom comes too),
   a closed family in a signature (its axiom too), a match on a data
@@ -113,6 +127,9 @@ A short note each. The helpers (files in subdirectories, and the
   function of this module and on an imported one (an orphan). A
   SPECIALISE of a function of this module, a `dfun`, a unary class's
   dfun and a default method (`$dm…` has GHC's compulsory unfolding).
+  `instance Show T` defines `show` only, so `$cshowList` and
+  `$cshowsPrec` are calls to base's `$dmshowList` and `$dmshowsPrec`
+  (plain GHC inlines their bodies, see `Default`).
   `export.ss` checks that each kind shows up. `plugin.ss` also
   compiles it with `-g` and `-fhpc` (ticks in templates) and checks
   the verbose join count.
@@ -176,6 +193,8 @@ Helpers:
   match the module's). It writes no Core.
 - `Boot/Use`: imports `Boot` with `{-# SOURCE #-}` (Boot's cycle).
 - `Boot.hs-boot`: the boot file of `Boot`. It writes no Core.
+- `Default/Lib`, `Default0/Lib`: the class, the CAF and the strict
+  constructor of `Default` and `Default0`, at -O1 and -O0.
 - `Ext/Lib`: what `Ext` uses from another module.
 - `Fam/Base`: families and instances used by `Families`.
 - `ImpSpec/Lib`: the INLINABLE overloaded functions that `ImpSpec` and
@@ -209,8 +228,8 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `extid`, `extdecl` | Case:4, Case:20; pass `externals-types`, `full` |
 | `dictsel` | Decls:90; pass `decls` |
 | `nonrec` | every golden; pass `exprs` |
-| `rec` and `def` | Facts:70, Names:43, Join:43; pass `exprs` |
-| `rule` | Facts:104, ImpSpec:51; pass `rules` |
+| `rec` and `def` | Facts:67, Names:43, Join:43; pass `exprs` |
+| `rule` | Facts:101, ImpSpec:51; pass `rules` |
 | `spec` | ImpSpec:52; pass `rules` |
 | `fexport`, `fwrapper` | FFI:91, FFI:93; pass `foreign` |
 
@@ -241,15 +260,15 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `cobndr` | Types:67; pass `exprs` |
 | `info`, `pragma` | Data:37; pass `info` |
 | spec `inline`, `nopragma` | Decls0:70, Data:37; pass `info` |
-| spec `inlinable`, `noinline`, `opaque` | Facts:72, Facts:99, Facts:98; pass `info` |
-| act `always`, `never` | Facts:67, Data:37; pass `info` |
+| spec `inlinable`, `noinline`, `opaque` | Facts:69, Facts:96, Facts:95; pass `info` |
+| act `always`, `never` | Facts:64, Data:37; pass `info` |
 | act `final` (the wrappers) | Decls0:70; pass `info` |
-| act `before`, `after` | Facts:100, Facts:102; pass `info` |
+| act `before`, `after` | Facts:97, Facts:99; pass `info` |
 | match `conlike`, `funlike` | Decls0:70, Data:37; pass `info` |
 | `nounf` | Data:37; pass `info` |
-| `unfolding` with `srcuser`, `srcsystem`, `srccompulsory` | Facts:71, Decls0:70, Facts:94; pass `info` |
-| `dfun` | Facts:70, Ext.Lib:64; pass `info` |
-| `unfwhen`, `unfifargs` | Decls0:70, Facts:72; pass `info` |
+| `unfolding` with `srcuser`, `srcsystem`, `srccompulsory` | Facts:68, Decls0:70, Facts:91; pass `info` |
+| `dfun` | Facts:67, Ext.Lib:64; pass `info` |
+| `unfwhen`, `unfifargs` | Decls0:70, Facts:69; pass `info` |
 | `unfnever` | Big:27 (the INLINABLE `big`); pass `info` |
 
 `BootUnfolding` is printed as `nounf`, so no golden shows it.
@@ -284,7 +303,7 @@ is a line of `golden/main/Module.vcore`. A pass file is in
 | `label`, `isfunction`, `isdata` | FFI:79, FFI:80; pass `foreign`, `literals` |
 | `nulladdr` | boot-export grep: 0 in the boot export (desugared Core has `nullAddr#` as a variable, spec 6.1); pass `literals` |
 | `var`, `lit`, `app`, `lam` | everywhere; pass `exprs` |
-| `let` | Case:49, Facts:96; pass `exprs` |
+| `let` | Case:49, Facts:93; pass `exprs` |
 | `case`, `alt`, `acon` | Case:46, Data:45; pass `exprs` |
 | `alit` | Case:46; pass `exprs` |
 | altcon `default` | Case:46; pass `exprs` |
@@ -363,6 +382,10 @@ file per module, the first fixture that wrote it). It wants exit 0, a
 not. So every output must read back with the Core reader and pass
 Lint 1.
 
+Also, for each fixture, each `vanilla` extid of unit `main` whose
+module the same fixture wrote must be a top-level binder (or a `spec`
+copy) of that module's `.vcore` (spec 14 item 25, on the fixtures).
+
 The test can't tell whether IMPLBANG and the REPARGs are GHC's
 decision: read them against GHC's own dumps (-fno-code: nothing is
 written):
@@ -387,6 +410,12 @@ is no copy and no rule. The fixtures compile with `-c`:
 
     ghc -package-env - -c -O1 -outputdir build/dump -ddump-ds \
       -dsuppress-uniques -itests/core/hs tests/core/hs/Facts.hs
+
+Plain GHC inlines more than the plugin lets it: the plugin drops
+imported unfoldings first (see `Default`). So a `$c…` that calls a
+`$dm`, or a case on an imported CAF, differ. Add the
+`-fplugin-library` flag of the fixture command (`plugin-flag` in
+`tests/core-util.sls`) to get the same Core.
 
 The implicit bindings (class-op selectors and constructor wrappers,
 first in the bindings) are GHC's CorePrep ones. Check their order and

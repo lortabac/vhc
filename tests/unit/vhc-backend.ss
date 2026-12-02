@@ -488,7 +488,7 @@
     (check-equal! "golden: a .so for every other file" '()
                   (filter (lambda (m) (not (file-exists? (golden-so m))))
                           golden-compiled))
-    (check-equal! "golden: 31 files compile" 31
+    (check-equal! "golden: 35 files compile" 35
                   (length (filter (lambda (f) (string=? (path-extension f) "so"))
                                   (directory-list (string-append work "/golden/main")))))
     (check! "golden: no FFI.vbi"
