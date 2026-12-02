@@ -13,9 +13,14 @@
 ;;; for a primop with no export raises a Chez error (D215). M4 adds
 ;;; them.
 ;;;
+;;; It also has the handler stack's two records (handler-frame,
+;;; thrown): exception needs them, and exception must stay small
+;;; and trusted. control pushes and pops the frames.
+;;;
 ;;; It imports only (chezscheme): it sits at the bottom of the
-;;; runtime's imports, so any library may import it. The source is the
-;;; same in both variants.
+;;; runtime's imports, so any library may import it. exception
+;;; imports it: so nothing this library imports may import exception
+;;; (a cycle). The source is the same in both variants.
 ;;;
 ;;; The runtime is checked --no-types. So this library can break some
 ;;; STYLE rules, and does:
@@ -41,6 +46,10 @@
           thread-errno thread-errno-set!
           thread-alloc-counter thread-alloc-counter-set!
           new-thread!
+          ;; The handler stack
+          make-handler-frame handler-frame? handler-frame-handler
+          handler-frame-head handler-frame-mask handler-frame-escape
+          make-thrown thrown? thrown-frame thrown-payload thrown-message
           ;; Status codes
           status-running status-finished status-died
           ;; The current thread
@@ -95,6 +104,26 @@
     (let ([id next-id])
       (set! next-id (+ id 1))
       (make-thread id #f status-running 0 '() #f 0 0)))
+
+  ;;; The handler stack
+
+  ;; A catch# frame (control.sls): the handler (a function value:
+  ;; Haskell's, or a Scheme lambda of two params from a tool), the
+  ;; update-list head and the mask at the push, and the call/1cc
+  ;; escape of the catch# call. M4 adds the metacontinuation depth
+  ;; (D57).
+  (define-record-type handler-frame
+    (fields handler head mask escape)
+    (nongenerative vhc:handler-frame)
+    (sealed #t))
+
+  ;; What an escape gets: the frame it aims at, the Haskell exception
+  ;; value, and the message a Scheme-level catcher prints. A record,
+  ;; so catch# can tell it from any Haskell value.
+  (define-record-type thrown
+    (fields frame payload message)
+    (nongenerative vhc:thrown)
+    (sealed #t))
 
   ;;; Status codes
   ;;; GHC's (rts/include/rts/Constants.h and stg_threadStatuszh). M4

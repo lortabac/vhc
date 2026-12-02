@@ -153,6 +153,33 @@
 
 ;;; RTS panic entries
 
+;; The haskell-panic-message and condition-message of what (thunk)
+;; raises, if it is a panic.
+;; A panic is not a Haskell exception: catch# lets it through.
+(define (panic-raise thunk)
+  (let ([c (raised thunk)])
+    (if (and c (haskell-panic? c) (not (haskell-exception? c)))
+        (list (haskell-panic-message c) (condition-message c))
+        (list 'not-a-panic c))))
+
+(check-equal! "stg_paniczh" '("boom" "boom")
+              (panic-raise (lambda () (rts:stg_paniczh (literal-address "boom")))))
+(check-equal! "stg_paniczh, UTF-8" '("é λ" "é λ")
+              (panic-raise (lambda () (rts:stg_paniczh (literal-address "é λ")))))
+(check-equal! "stg_paniczh, a bad UTF-8 byte" '("\xFFFD;A" "\xFFFD;A")
+              (panic-raise
+               (lambda ()
+                 (rts:stg_paniczh
+                  (string-literal-address (make-string-literal (bytevector 255 65)))))))
+(check-equal! "stg_paniczh, empty" '("" "")
+              (panic-raise (lambda () (rts:stg_paniczh (literal-address "")))))
+(check-equal! "stg_absentErrorzh"
+              '("Oops!  Entered absent arg x" "Oops!  Entered absent arg x")
+              (panic-raise (lambda () (rts:stg_absentErrorzh (literal-address "x")))))
+(check! "stg_paniczh: shows its text"
+        (let ([c (raised (lambda () (rts:stg_paniczh (literal-address "boom"))))])
+          (contains? (condition-text c) "boom")))
+
 ;; The payload and message of what (thunk) raises, if it is a Haskell
 ;; exception.
 (define (haskell-raise thunk)
@@ -160,24 +187,6 @@
     (if (and c (haskell-exception? c))
         (list (haskell-exception-payload c) (condition-message c))
         (list 'not-haskell c))))
-
-(check-equal! "stg_paniczh" '("boom" "boom")
-              (haskell-raise (lambda () (rts:stg_paniczh (literal-address "boom")))))
-(check-equal! "stg_paniczh, UTF-8" '("é λ" "é λ")
-              (haskell-raise (lambda () (rts:stg_paniczh (literal-address "é λ")))))
-(check-equal! "stg_paniczh, a bad UTF-8 byte" '("\xFFFD;A" "\xFFFD;A")
-              (haskell-raise
-               (lambda ()
-                 (rts:stg_paniczh
-                  (string-literal-address (make-string-literal (bytevector 255 65)))))))
-(check-equal! "stg_paniczh, empty" '("" "")
-              (haskell-raise (lambda () (rts:stg_paniczh (literal-address "")))))
-(check-equal! "stg_absentErrorzh"
-              '("Oops!  Entered absent arg x" "Oops!  Entered absent arg x")
-              (haskell-raise (lambda () (rts:stg_absentErrorzh (literal-address "x")))))
-(check! "stg_paniczh: shows its text"
-        (let ([c (raised (lambda () (rts:stg_paniczh (literal-address "boom"))))])
-          (contains? (condition-text c) "boom")))
 
 ;;; Raises
 

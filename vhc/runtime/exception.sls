@@ -1,20 +1,38 @@
-;;; Haskell exceptions as Scheme conditions (docs/runtime.md).
+;;; Haskell exceptions and panics as Scheme conditions
+;;; (docs/runtime.md).
 ;;;
-;;; A &haskell-exception is serious and holds a payload. The runtime
-;;; raises it with a &message too, so the text shows up in
-;;; display-condition. M2 payloads are placeholders:
-;;;   NonTermination   <<loop>> (a thunk forced while it runs)
-;;;   divZero overflow underflow   arithmetic
-;;;   a string         a panic message
+;;; raise-haskell-exception is the one funnel for every Haskell
+;;; exception (spec §8.6): raise#, raiseIO#, <<loop>> and the
+;;; arithmetic raises all go through it. With a catch# frame on the
+;;; current thread, it jumps to the frame's escape with a thrown
+;;; record (thread.sls). control.sls does the rest. With no frame (a
+;;; tool forcing a value, a test), it raises a &haskell-exception, with
+;;; a &message.
+;;;
+;;; The runtime's own raises give base's values by name
+;;; (raise-base-exception): the value of the mangled top-level symbol
+;;; when base is loaded, else a placeholder symbol (NonTermination,
+;;; divZero, overflow, underflow). The payload is never forced here.
+;;;
+;;; A &haskell-panic is a different condition (stg_paniczh,
+;;; stg_absentErrorzh). It is a plain Scheme raise: catch# never sees
+;;; it, as GHC's barf can't be caught.
+;;;
+;;; It imports thread: so thread must never import this library.
 ;;;
 ;;; It is a trusted library (spec §2.3, Scope): define-condition-type
 ;;; is not in the checked subset. The checker uses only the header and
 ;;; types the exports from checker/prims/vhc-runtime-exception.scm.
-;;; Keep the two in step. Exports are procedures, never macros.
+;;; Keep the two in step. Exports are procedures or constants, never
+;;; macros.
 (library (vhc runtime exception)
   (export make-haskell-exception haskell-exception? haskell-exception-payload
-          raise-haskell-exception raise-div-zero raise-overflow raise-underflow)
-  (import (chezscheme))
+          raise-haskell-exception raise-base-exception raise-non-termination
+          raise-div-zero raise-overflow raise-underflow
+          runtime-roots
+          make-haskell-panic haskell-panic? haskell-panic-message
+          raise-haskell-panic)
+  (import (chezscheme) (vhc runtime thread))
 
   ;; &haskell-exception, a serious condition with a payload:
   ;; make-haskell-exception builds one, haskell-exception? tests for
@@ -23,24 +41,66 @@
     make-haskell-exception haskell-exception?
     (payload haskell-exception-payload))
 
-  ;; Raises a &haskell-exception with payload, and a &message with
-  ;; message. Never returns.
+  ;; Raises the Haskell exception payload. message is the text a
+  ;; Scheme-level catcher prints. With a catch# frame, jumps to the
+  ;; innermost one. Else raises a &haskell-exception with a &message.
+  ;; Never returns.
   (define (raise-haskell-exception payload message)
-    (raise (condition (make-haskell-exception payload)
-                      (make-message-condition message))))
+    (let ([frames (thread-handlers (current-thread))])
+      (if (null? frames)
+          (raise (condition (make-haskell-exception payload)
+                            (make-message-condition message)))
+          (let ([frame (car frames)])
+            ((handler-frame-escape frame) (make-thrown frame payload message))))))
 
-  ;; Raises the divide-by-zero exception: payload divZero, message
-  ;; "divide by zero". The primops' quot and rem raise it.
+  ;; Raises base's value named name (a mangled symbol, Note [Mangled
+  ;; names] in (vhc backend names)) when it is bound, else
+  ;; placeholder. Looked up at each raise: a raise is rare.
+  (define (raise-base-exception name placeholder message)
+    (raise-haskell-exception
+     (if (top-level-bound? name) (top-level-value name) placeholder)
+     message))
+
+  ;; base's names the runtime raises. Literals: the runtime can't
+  ;; import the backend. tests/unit/names.ss checks them.
+  (define non-termination-name
+    'ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination)
+  (define div-zero-name 'ghc-internal:GHC.Internal.Exception.Type.divZeroException)
+  (define overflow-name 'ghc-internal:GHC.Internal.Exception.Type.overflowException)
+  (define underflow-name 'ghc-internal:GHC.Internal.Exception.Type.underflowException)
+
+  ;; The mangled names the runtime looks up, sorted, for the roots
+  ;; (D99, S05.T06).
+  (define runtime-roots
+    (list non-termination-name div-zero-name overflow-name underflow-name))
+
+  ;; Raises NonTermination: <<loop>>, a thunk forced while it runs.
+  (define (raise-non-termination)
+    (raise-base-exception non-termination-name 'NonTermination "<<loop>>"))
+
+  ;; Raises the divide-by-zero exception: message "divide by zero".
+  ;; The primops' quot and rem raise it.
   (define (raise-div-zero)
-    (raise-haskell-exception 'divZero "divide by zero"))
+    (raise-base-exception div-zero-name 'divZero "divide by zero"))
 
-  ;; Raises the overflow exception: payload overflow, message
-  ;; "arithmetic overflow" (GHC's show of Overflow). raiseOverflow#
-  ;; calls it.
+  ;; Raises the overflow exception: message "arithmetic overflow"
+  ;; (GHC's show of Overflow). raiseOverflow# calls it.
   (define (raise-overflow)
-    (raise-haskell-exception 'overflow "arithmetic overflow"))
+    (raise-base-exception overflow-name 'overflow "arithmetic overflow"))
 
-  ;; Raises the underflow exception: payload underflow, message
-  ;; "arithmetic underflow". raiseUnderflow# calls it.
+  ;; Raises the underflow exception: message "arithmetic underflow".
+  ;; raiseUnderflow# calls it.
   (define (raise-underflow)
-    (raise-haskell-exception 'underflow "arithmetic underflow")))
+    (raise-base-exception underflow-name 'underflow "arithmetic underflow"))
+
+  ;; &haskell-panic, serious, with a message (a string). Not a
+  ;; &haskell-exception: catch# lets it through.
+  (define-condition-type &haskell-panic &serious
+    make-haskell-panic haskell-panic?
+    (message haskell-panic-message))
+
+  ;; Raises a &haskell-panic with message, and a &message with the
+  ;; same text. Never looks at the frames. Never returns.
+  (define (raise-haskell-panic message)
+    (raise (condition (make-haskell-panic message)
+                      (make-message-condition message)))))

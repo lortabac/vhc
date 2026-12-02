@@ -1,8 +1,9 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
-;;; result count. (vhc runtime thread) also exports the record and
-;;; rts: entries: only its prim: exports are checked. Not an rt- test:
+;;; result count. (vhc runtime thread) also exports the records and
+;;; rts: entries, (vhc runtime control) reset-haskell-state!: only
+;;; their prim: exports are checked. Not an rt- test:
 ;;; it needs the backend, which the portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
@@ -14,24 +15,25 @@
         (only (vhc runtime thread) current-thread thread-label-set!)
         (only (tests unit-util) starts-with?)
         (prefix (ychr ground-types core) core:)
+        (prefix (ychr ground-types ir) ir:)
         (prefix (ychr ground-types primops) p:))
 
 ;; The libraries under test. A new primop library goes here.
 (define libraries
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)
-    (vhc runtime primops-misc) (vhc runtime thread)))
+    (vhc runtime primops-misc) (vhc runtime thread) (vhc runtime control)))
 
 (define env (apply environment libraries))
 
 (define (exports-of lib) (environment-symbols (environment lib)))
 
 ;; The exports checked here: all of the primops- libraries, and the
-;; prim: ones of thread (it also has the record and rts: entries).
+;; prim: ones of thread and control (they have other names too).
 (define exports
   (apply append
          (map (lambda (lib)
-                (if (equal? lib '(vhc runtime thread))
+                (if (member lib '((vhc runtime thread) (vhc runtime control)))
                     (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
                             (exports-of lib))
                     (exports-of lib)))
@@ -68,7 +70,9 @@
 (define special-args
   (list (cons "threadStatus#" (list (current-thread)))
         (cons "labelThread#" (list (current-thread) (make-bytevector 0)))
-        (cons "threadLabel#" (list (current-thread)))))
+        (cons "threadLabel#" (list (current-thread)))
+        ;; io returns 1, the handler is never run.
+        (cons "catch#" (list (lambda (s) 1) (lambda (e s) 0)))))
 
 ;; A sample argument of prep p: 1 for the integer reps, 1.0 for
 ;; Double# and Float#, a fresh 64-byte bytevector for unlifted, the
@@ -102,11 +106,15 @@
     [else 1]))
 
 ;; Does the primop never return? A rep-polymorphic result (raise#,
-;; raiseDivZero#, ...) has no value to give: it must raise.
+;; raiseDivZero#, ...) has no value to give: it must raise. So must
+;; one with effect throws_exception and a result that is not mono
+;; (raiseIO#: an unboxed tuple with a rep-polymorphic part).
+;; dataToTag# has that effect too, but a mono result: it returns.
 (define (raises? op)
   (match (p:primop-res op)
     [(p:reppoly _) #t]
-    [else #f]))
+    [(p:mono _) #f]
+    [else (ir:throws_exception? (p:primop-effect op))]))
 
 (for-each
  (lambda (sym)
@@ -241,15 +249,17 @@
   '("myThreadId#" "threadStatus#" "labelThread#" "threadLabel#" "listThreads#"
     "isCurrentThreadBound#" "yield#" "noDuplicate#"))
 
+(define control-occs '("catch#" "raise#" "raiseIO#"))
+
 (check-equal! "56 Addr# primops" 56 (length addr-occs))
 (check-equal! "54 ByteArray# primops" 54 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs))
+          misc-occs thread-occs control-occs))
 
-(check-equal! "370 expected primops" 370 (length expected))
+(check-equal! "373 expected primops" 373 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

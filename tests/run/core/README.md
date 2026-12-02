@@ -37,4 +37,6 @@ concrete type: a `forall a. a` top prints <?> and is not forced.
 | unboxed tuples | calls swapped, qr, qrNeg |
 | negative numbers | arith neg; lists negs; calls qrNeg, boxNeg |
 | cross-module call and con | every program (Main uses Lib) |
+| exceptions: catch#, raise#, raiseIO# | exceptions plain, caught, rethrown (raiseIO# in a handler), inHandler |
+| re-raise of a shared thunk, <<loop>> and divZero caught | exceptions shared, loopCaught, divCaught; afterCatch (the frame is gone: uncaught) |
 | unresolved external | fail/unresolved |

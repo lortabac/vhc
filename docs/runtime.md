@@ -9,8 +9,8 @@ The checker runs `--no-types` on them
 
 `vhc/runtime.sls` is the one library generated code imports: each
 module starts with `(import (vhc runtime))` (spec §9.1). It
-re-exports exception, thunk, apply, data, ffi, thread and every
-primops- library. Not prims (Chez internals, for the runtime only) and not
+re-exports exception, thunk, apply, data, ffi, thread, control and
+every primops- library. Not prims (Chez internals, for the runtime only) and not
 version. R6RS has no "export all", so its export list is written
 out: `tests/unit/rt-umbrella.ss` checks that it is exactly the union
 of the parts, and that every runtime file but prims and version is a
@@ -80,26 +80,47 @@ Contracts:
 
 ## (vhc runtime exception)
 
-`vhc/runtime/exception.sls` holds the condition type the runtime
-raises for Haskell exceptions. It is trusted like prims
-(`define-condition-type` is not in the checked subset): its types are
-in `checker/prims/vhc-runtime-exception.scm`. It uses nothing from
-prims, so it is the same in both variants.
+`vhc/runtime/exception.sls` holds the condition types the runtime
+raises, and the one funnel for Haskell exceptions. It is trusted like
+prims (`define-condition-type` is not in the checked subset): its
+types are in `checker/prims/vhc-runtime-exception.scm`. It imports
+thread (for the handler stack), so thread must never import it. It
+uses nothing from prims, so it is the same in both variants.
 
 | Export | What it does |
 |---|---|
 | `(make-haskell-exception payload)` | a `&haskell-exception` condition. Its parent is `&serious` |
 | `(haskell-exception? c)` | is `c` one? |
 | `(haskell-exception-payload c)` | its payload |
-| `(raise-haskell-exception payload message)` | raises a compound condition: `&haskell-exception` with payload, and `&message` with message. Never returns |
-| `(raise-div-zero)` | `(raise-haskell-exception 'divZero "divide by zero")`. The primops' quot and rem use it |
-| `(raise-overflow)` | `(raise-haskell-exception 'overflow "arithmetic overflow")`. `raiseOverflow#` uses it |
-| `(raise-underflow)` | `(raise-haskell-exception 'underflow "arithmetic underflow")`. `raiseUnderflow#` uses it |
+| `(raise-haskell-exception payload message)` | the funnel. With a `catch#` frame on the current thread: jumps to the innermost frame's escape with a `thrown` record (see (vhc runtime control)). With none: raises a compound condition, `&haskell-exception` with payload and `&message` with message. Never returns |
+| `(raise-base-exception name placeholder message)` | raises `base`'s value named `name` (a mangled symbol) when it is bound (`top-level-bound?`), else `placeholder`. Looked up at each raise |
+| `(raise-non-termination)` | `<<loop>>`: `nonTermination`, placeholder `NonTermination`. thunk's `force-thunk` uses it |
+| `(raise-div-zero)` | `divZeroException`, placeholder `divZero`, message "divide by zero". The primops' quot and rem use it |
+| `(raise-overflow)` | `overflowException`, placeholder `overflow`, message "arithmetic overflow". `raiseOverflow#` uses it |
+| `(raise-underflow)` | `underflowException`, placeholder `underflow`, message "arithmetic underflow". `raiseUnderflow#` uses it |
+| `runtime-roots` | a value: the sorted list of the mangled names above, for the roots (D99, S05.T06) |
+| `(make-haskell-panic message)`, `(haskell-panic? c)`, `(haskell-panic-message c)` | `&haskell-panic`: parent `&serious`, a message string. Not a `&haskell-exception` |
+| `(raise-haskell-panic message)` | raises `&haskell-panic` and `&message`. A plain Scheme `raise`: never looks at the frames, so `catch#` never catches it. Never returns |
 
-In M2 the payload is a placeholder: `NonTermination` for `<<loop>>`,
-`divZero`, `overflow`, `underflow` for arithmetic, a string for a
-panic. M3 replaces them by `base`'s exception values. The message is
-what `display-condition` prints, e.g. `Exception: <<loop>>`.
+The names `base` gives (Note [Mangled names] in `(vhc backend
+names)`):
+
+- `ghc-internal:GHC.Internal.Control.Exception.Base.nonTermination`;
+- `ghc-internal:GHC.Internal.Exception.Type.divZeroException`,
+  `…overflowException`, `…underflowException`.
+
+They are literals here (the runtime can't import the backend);
+`tests/unit/names.ss` checks them against `top-symbol`. The payload is
+never forced: GHC does not force `raise#`'s argument either. With no
+`base` loaded (the run fixtures), the placeholder symbols stay, so the
+M2 fixtures print as before. The message is what `display-condition`
+prints, e.g. `Exception: <<loop>>`, and what `vhc-run` prints after
+`*** exception: ` until T07.
+
+A panic is not a Haskell exception. GHC's `barf` aborts the process
+(Note [Compiler error functions] in GHC.Prim.Panic). Ours is a
+Scheme condition one can `guard` from Scheme, but `catch#` lets it
+through.
 
 ## (vhc runtime thunk)
 
@@ -241,18 +262,24 @@ the timer.
 
 The head is a top-level variable of the library: one capability (D38).
 Chez can't export a variable that is `set!`, so it is read and written
-with `update-list-head` and `set-update-list-head!`. `catch#` (M3) and
+with `update-list-head` and `set-update-list-head!`. `catch#` and
 the tests use them.
 
-A Scheme raise out of a thunk leaves it blackholed, with its link,
-and forcing it again says `<<loop>>`. M3 fixes this with the re-raise
-update. The pop is by link (`head := t.s1`), so:
+A Haskell exception caught by `catch#` gets the re-raise update
+(see (vhc runtime control)): each thunk it escaped from raises it
+again when forced, and the head goes back to the frame's.
+
+A Scheme-level raise (a Chez error, a panic, or a Haskell exception
+with no `catch#` frame) leaves the thunks it crosses blackholed, with
+their links, and forcing one again says `<<loop>>`. The pop is by
+link (`head := t.s1`), so:
 
 - a raise caught inside an enclosing thunk is healed when that thunk
   updates: the head goes back to the right value. The inner thunk stays
   blackholed, with a dangling link;
 - a raise caught outside every thunk leaves the head at the thunk
-  that raised. Code that catches there must restore the head itself.
+  that raised. Code that catches there must restore the head itself
+  (the tool rule, in (vhc runtime control): `reset-haskell-state!`).
 
 ## (vhc runtime apply)
 
@@ -769,15 +796,15 @@ dispatch to `foreign-call`. Until then the tests call them directly.
 
 | Export | What it does |
 |---|---|
-| `(rts:stg_paniczh addr)` | raises a `&haskell-exception` whose payload and message are the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
+| `(rts:stg_paniczh addr)` | raises a `&haskell-panic` whose message is the NUL-terminated UTF-8 string at `addr`. A bad byte becomes U+FFFD (GHC prints the raw bytes) |
 | `(rts:stg_absentErrorzh addr)` | the same with `"Oops!  Entered absent arg "` in front (GHC's rts/Exception.cmm) |
 
 The reader reads until a NUL, with no bound. Only literals reach it:
 a bad address kills the process, as for `Addr#`.
 
 GHC's `barf` aborts the process and can't be caught (Note [Compiler
-error functions] in GHC.Prim.Panic). Ours can: M3's `catch#` must let
-them through.
+error functions] in GHC.Prim.Panic). Neither can ours by `catch#`: a
+`&haskell-panic` is a plain Scheme raise. Scheme code can `guard` it.
 
 ### Tests
 
@@ -791,8 +818,9 @@ C allows it.
 ## (vhc runtime thread)
 
 `vhc/runtime/thread.sls` holds the thread record (the value of
-`ThreadId#`), the main thread, 8 thread primops and 3 RTS entries.
-It imports only `(chezscheme)`, so any runtime library may import it.
+`ThreadId#`), the main thread, 8 thread primops, 3 RTS entries and
+the handler stack's two records. It imports only `(chezscheme)`, so
+any runtime library may import it.
 The source is the same in both variants.
 
 M3 has one thread: the main thread, made at load. Nothing forks,
@@ -831,7 +859,7 @@ blocks or switches.
   allocated so far, and `getThreadAllocationCounter#` gives the
   stored value minus them. M4 re-bases it on each switch. S03.T06
   follows this.
-- The handler frame record is T02's.
+- `handlers` holds `handler-frame` records (below).
 
 What M4 adds to the same record: the continuation of a thread that is
 not running, blocked-on (GHC's `block_info`), the async exception
@@ -850,6 +878,8 @@ collected (§8.6, D103).
 | `haskell-thread?`, `thread-id`, `thread-FIELD`, `thread-FIELD-set!` | the record. The predicate is not `thread?`: `(chezscheme)` has that name. No `make-thread` |
 | `(new-thread!)` | a fresh thread: next id, no label, running, unmasked, no handlers, errno 0, counter 0. For M4's `fork#` and the tests |
 | `status-running`, `status-finished`, `status-died` | the status codes |
+| `make-handler-frame`, `handler-frame?`, `handler-frame-handler`, `-head`, `-mask`, `-escape` | a `catch#` frame: the handler, the update-list head and the mask at the push, the `call/1cc` escape. Sealed, uid `vhc:handler-frame`. M4 adds the metacontinuation depth (D57) |
+| `make-thrown`, `thrown?`, `thrown-frame`, `-payload`, `-message` | what an escape gets: the frame it aims at, the Haskell exception value, the message. Sealed, uid `vhc:thrown` |
 | `(current-thread)`, `(set-current-thread! t)` | read and write the running thread. A top-level variable, like the update-list head (D38). At load it is the main thread. The setter is for M4's scheduler and the tests |
 
 ### Primops and RTS entries
@@ -895,12 +925,143 @@ catches it. M4 adds them.
 ### Tests
 
 `tests/unit/rt-thread.ss`: the export list, the main thread's fields,
-`new-thread!` ids, `set-current-thread!` and `myThreadId#`, each
+`new-thread!` ids, `set-current-thread!` and `myThreadId#`, the two
+handler-stack records, each
 primop's values, labels kept by reference, `listThreads#` fresh each
 call, the three RTS entries, and the mutable slots round-trip (a
 bignum alloc counter). `tests/unit/primops-contract.ss` checks the
 arity and result count of the 8 primops against the table: its
 `special-args` gives them a thread where they need one.
+
+## (vhc runtime control)
+
+`vhc/runtime/control.sls` holds `catch#`, `raise#` and `raiseIO#`
+(spec §8.2, §8.6). It imports exception, thunk, thread and apply. The
+source is the same in both variants. The checker checks it
+(`--no-types`).
+
+| Primop | Procedure | Returns |
+|---|---|---|
+| `catch#` | `(prim:catch^ io handler)` | `io`'s result, or the handler's. One value |
+| `raise#` | `(prim:raise^ e)` | never |
+| `raiseIO#` | `(prim:raiseIO^ e)` | never. The same as `raise#` (GHC's `stg_raiseIOzh` jumps to `stg_raisezh`) |
+
+It also exports `(reset-haskell-state!)`: no frame, the head `#f`,
+unmasked. See the tool rule below.
+
+One mechanism for every Haskell exception: the thread's handler stack
+(`thread-handlers`, innermost first) and a `call/1cc` escape per
+frame. No `guard`, no `with-exception-handler`: Chez builds them on
+`dynamic-wind`, which the runtime keeps out (D46), and M4's switches
+would have to wind.
+
+### The frame and the landing
+
+`catch#` pushes a `handler-frame` (the handler, `(update-list-head)`,
+the thread's mask, the escape `k`) inside `call/1cc`, then runs
+`(apply1 (whnf io) 0)`. `io` and `handler` may be thunks: lowering
+never forces a primop's lifted args. `io` is forced after the push,
+as GHC does, so a raise while forcing it is caught by this frame.
+
+Every raise goes through `raise-haskell-exception`, which calls the
+innermost frame's `k` with a `thrown` record. The code after
+`call/1cc` is the one landing for a normal return and an escape:
+
+1. pop the frame (restore the list seen at entry);
+2. normal return: return the value. The mask is not touched;
+3. a `thrown`: the re-raise update (below), the head back to the
+   frame's, the mask, then the handler: `(apply2 (whnf handler) e 0)`.
+   The handler is forced after the mask is set, so it is forced
+   masked, as GHC enters it.
+
+`thrown` is a sealed record no Haskell value can be, so the test
+can't confuse the two.
+
+### The re-raise update
+
+Every thunk on the update list from the head down to the frame's
+recorded head was under evaluation when the exception escaped. Each
+gets one shared code procedure that raises the same payload and
+message again (GHC's `raiseExceptionHelper` and `stg_raise`), and a 0
+in `s1`. `thunk-state` then says `unevaluated`. Forced again, it
+raises the same exception (`eq?` payload), never `<<loop>>`. The
+procedure is made only when a thunk needs it. The frame's own head is
+not touched: it is the thunk whose code runs the `catch#`, or `#f`.
+A `#f` before the frame's head, or a thunk on the walk that is not
+blackholed (M4's frozen states), is a Chez error. See Note [The
+re-raise update] in the source.
+
+### The mask
+
+As GHC's `stg_raisezh`: the handler runs masked. Interruptible (2),
+unless the saved mask was uninterruptible (1 stays 1). If the saved
+mask was 0, it is set back to 0 after the handler returns, so then
+the handler call is not in tail position (GHC pushes an unmask frame
+too). If the saved mask was not 0, the handler call is a tail call. A
+raise out of a handler lands at an outer frame, which sets its own
+mask. Observable in M3 only through `getMaskingState#` inside a
+handler (T03).
+
+### One value
+
+`catch#` returns one value. GHC says the result of `catch#` must fit
+one machine word (primops.txt, "RuntimeRep polymorphism in
+continuation-style primops"). Several values returned to the landing
+is an error or undefined. Code must not
+route an unboxed tuple through `catch#`. The mask primops (T03) and
+`keepAlive#` (T05) follow the same rule.
+
+### The tool rule
+
+A Chez error or a panic is a plain Scheme `raise`: it never looks at
+the frames, so it passes every `catch#`. So does a Haskell raise in a
+handler with no frame left. Such an escape leaves the frames it
+crossed on `thread-handlers`, the head where it was, and the mask as
+it was.
+
+A crossed frame's escape is still live. So the next Haskell raise
+resumes the dead `catch#`'s continuation: its handler runs and
+whatever followed that `catch#` runs again, silently. No error says
+so. A landing restores the list seen at entry, so frames left inside
+a live `catch#` go when it lands: only frames above the outermost
+Scheme catcher stay stale.
+
+The rule: code that catches at the Scheme level must call
+`(reset-haskell-state!)` before it runs more Haskell code. T07 wires
+`vhc-run`. Tools call `prim:catch^` with Scheme lambdas, `(lambda (s)
+…)` and `(lambda (e s) …)`: there is no second entry point.
+
+### Differences from GHC
+
+- The handler stack is a list in the thread record, not stack frames.
+  A frame records the head and the mask instead of GHC's walk over
+  mask frames: the final state is the same.
+- An uncaught exception with no frame (tools only: `runMainIO` always
+  has one) does not update the thunks and kills no thread: it is a
+  Scheme `raise`.
+- `catch#` returns one value by construction (GHC: by restriction).
+- Panics are a Scheme condition, not a process abort.
+
+M4: the landing writes the handler stack and the thunks outside any
+interrupt guard. M3 has one thread and no delivery, so nothing can
+hurt it. D109's tier 2 needs a guard; `with-interrupts-disabled` is a
+`dynamic-wind`, so use `disable-interrupts` and `enable-interrupts`.
+Async delivery: freeze down to the frame's head, then call the frame's
+escape with a `thrown`; the landing is the same.
+
+### Tests
+
+`tests/unit/rt-control.ss`: the exports, a normal return (one value,
+`io` as a thunk), `raise#` and `raiseIO#` (payload `eq?`, an unlifted
+payload, the handler as a thunk), nested catches, a raise in a handler,
+a raise with no frame left, the re-raise of a shared thunk (both
+thunks `unevaluated`, one shared code, forced again gives the same
+payload, no `<<loop>>`), `divZero` and `<<loop>>` caught, `catch#`
+inside a thunk, a raise through `let-values`, a Chez error and a panic
+passing through, `reset-haskell-state!` dropping a stale frame, the
+mask rule (the handler forced masked too), and 10000 nested and 10000
+sequential catches. `tests/run/core/exceptions/` runs compiled Core. The contract
+test checks the three primops' arity and result shape.
 
 ## (vhc runtime primops-addr)
 

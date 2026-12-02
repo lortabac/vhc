@@ -30,6 +30,11 @@
 ;;; - body gives a value in WHNF, never a thunk. force-thunk does not
 ;;;   check it.
 ;;;
+;;; A raise out of a thunk's code leaves it blackholed. If catch#
+;;; catches it, control.sls gives the thunk a code that raises again
+;;; (the re-raise update). A Chez error leaves it blackholed: a later
+;;; force says <<loop>>.
+;;;
 ;;; letrec back-patching writes slots (thunk-s1-set!, thunkK-sJ-set!)
 ;;; before the first force. A CAF is a thunk in a top-level variable.
 ;;;
@@ -274,7 +279,7 @@
   ;; code is neither a procedure nor #f.
   (define (force-slow t code)
     (if (blackhole? code)
-        (raise-haskell-exception 'NonTermination "<<loop>>")
+        (raise-non-termination)
         (error 'force-thunk "unsupported thunk state (frozen/resumed: M4)"
                code)))
 

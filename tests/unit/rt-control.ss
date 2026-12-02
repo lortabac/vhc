@@ -1,0 +1,365 @@
+;;; Tests for (vhc runtime control): catch#, raise#, raiseIO#, the
+;;; handler stack and the re-raise update. An rt- test: make test runs
+;;; it against both variants (apply is fine in both).
+;;;
+;;; Every test ends with no frame and the head as it found it
+;;; (check-clean!). A test that breaks that on purpose resets.
+(import (chezscheme) (tests harness)
+        (vhc runtime control)
+        (vhc runtime exception)
+        (vhc runtime thunk)
+        (vhc runtime thread))
+
+;;; Exports
+
+(define (sort-symbols xs)
+  (list-sort (lambda (a b) (string<? (symbol->string a) (symbol->string b)))
+             xs))
+
+(define exports (environment-symbols (environment '(vhc runtime control))))
+
+(check-equal! "exports"
+              (sort-symbols '(prim:catch^ prim:raise^ prim:raiseIO^ reset-haskell-state!))
+              (sort-symbols exports))
+
+(check-equal! "no export is a (chezscheme) name" '()
+              (filter (lambda (x) (memq x (library-exports '(chezscheme))))
+                      exports))
+
+;;; Helpers
+
+;; The head the tests start with. Tests share one process: it may
+;; not be #f.
+(define base-head (update-list-head))
+
+(define me (current-thread))
+
+;; The condition that thunk raises, or #f if it returns.
+(define (raised thunk)
+  (call/cc
+   (lambda (k)
+     (with-exception-handler
+      (lambda (c) (k c))
+      (lambda () (thunk) #f)))))
+
+(define (catch io h) (prim:catch^ io h))
+
+;; A thunk whose code raises payload with raise#.
+(define (boom-thunk payload)
+  (make-thunk1 (lambda (self fv1) (prim:raise^ payload)) 0))
+
+;; No frame left, the head back where it was, unmasked.
+(define (check-clean! label)
+  (check-equal! (string-append label ": no frame") '() (thread-handlers me))
+  (check! (string-append label ": head restored") (eq? base-head (update-list-head)))
+  (check-equal! (string-append label ": unmasked") 0 (thread-mask me)))
+
+;; For a test that leaves stale frames, a moved head or a mask on
+;; purpose (a Scheme-level escape: the tool rule).
+(define (reset!)
+  (thread-handlers-set! me '())
+  (set-update-list-head! base-head)
+  (thread-mask-set! me 0))
+
+(check-equal! "start: no frame" '() (thread-handlers me))
+(check-equal! "start: unmasked" 0 (thread-mask me))
+
+;;; Normal return
+
+(let* ([ran? #f]
+       [h (lambda (e s) (set! ran? #t) 0)]
+       [frames-inside #f]
+       [r (call-with-values
+           (lambda ()
+             (catch (lambda (s) (set! frames-inside (length (thread-handlers me))) 42) h))
+           list)])
+  (check-equal! "normal: one value" '(42) r)
+  (check-equal! "normal: one frame inside" 1 frames-inside)
+  (check! "normal: handler never ran" (not ran?))
+  (check-clean! "normal"))
+
+;; io as a thunk: forced after the push.
+(let ([io (make-thunk1 (lambda (self fv1) (lambda (s) 43)) 0)])
+  (check-equal! "normal: io a thunk" 43 (catch io (lambda (e s) 0)))
+  (check-clean! "normal: io a thunk"))
+
+;; io a thunk that raises while forced: caught by this frame.
+(let ([io (make-thunk1 (lambda (self fv1) (prim:raise^ 'while-forcing)) 0)])
+  (check-equal! "io raises while forced" 'while-forcing (catch io (lambda (e s) e)))
+  (check-clean! "io raises while forced"))
+
+;;; raise#, raiseIO#
+
+(let* ([args #f]
+       [r (catch (lambda (s) (prim:raise^ 'p))
+                 (lambda (e s) (set! args (list e s)) 'handled))])
+  (check-equal! "raise#: handler result is catch#'s" 'handled r)
+  (check-equal! "raise#: handler args (payload, dummy)" '(p 0) args)
+  (check-clean! "raise#"))
+
+(let* ([p (list 'payload)]
+       [r (catch (lambda (s) (prim:raiseIO^ p)) (lambda (e s) e))])
+  (check! "raiseIO#: payload eq?" (eq? p r))
+  (check-clean! "raiseIO#"))
+
+(let* ([bv (make-bytevector 3 7)]
+       [r (catch (lambda (s) (prim:raise^ bv)) (lambda (e s) e))])
+  (check! "raise#: an unlifted payload passes as is" (eq? bv r))
+  (check-clean! "raise#: unlifted"))
+
+;; The handler as a thunk: forced at the landing.
+(let ([h (make-thunk1 (lambda (self fv1) (lambda (e s) (list 'h e))) 0)])
+  (check-equal! "handler a thunk" '(h q) (catch (lambda (s) (prim:raise^ 'q)) h))
+  (check-clean! "handler a thunk"))
+
+;;; Nested
+
+(check-equal! "nested: inner catches its own" '(outer-io (inner q))
+              (catch (lambda (s)
+                       (list 'outer-io
+                             (catch (lambda (s) (prim:raise^ 'q))
+                                    (lambda (e s) (list 'inner e)))))
+                     (lambda (e s) (list 'outer e))))
+(check-clean! "nested: inner")
+
+(check-equal! "nested: a raise in the inner handler goes out" '(outer r)
+              (catch (lambda (s)
+                       (catch (lambda (s) (prim:raise^ 'q))
+                              (lambda (e s) (prim:raise^ 'r))))
+                     (lambda (e s) (list 'outer e))))
+(check-clean! "nested: inner handler")
+
+(check-equal! "nested: rethrow with raiseIO#" '(outer q)
+              (catch (lambda (s)
+                       (catch (lambda (s) (prim:raise^ 'q))
+                              (lambda (e s) (prim:raiseIO^ e))))
+                     (lambda (e s) (list 'outer e))))
+(check-clean! "nested: rethrow")
+
+;; A raise in the outermost handler: no frame left, a Scheme raise.
+(let ([c (raised (lambda ()
+                   (catch (lambda (s) (prim:raise^ 'q))
+                          (lambda (e s) (prim:raise^ 'last)))))])
+  (check! "outermost handler raises: haskell-exception?" (haskell-exception? c))
+  (check-equal! "outermost handler raises: payload" 'last (haskell-exception-payload c))
+  (check-equal! "outermost handler raises: message" "Haskell exception"
+                (condition-message c))
+  ;; The handler ran masked and the raise skipped the unmask: a
+  ;; Scheme-level escape leaves the mask too (the tool rule).
+  (check-equal! "outermost handler raises: left masked" 2 (thread-mask me))
+  (check-equal! "outermost handler raises: no frame" '() (thread-handlers me))
+  (reset!))
+
+;;; The re-raise update
+
+;; inner raises P; outer forces inner and adds 1.
+(let* ([p (list 'P)]
+       [inner (make-thunk1 (lambda (self fv1) (prim:raise^ p)) 0)]
+       [outer (make-thunk1 (lambda (self fv1) (+ 1 (force-thunk inner))) 0)]
+       [seen #f]
+       [h (lambda (e s) (set! seen e) 'h)])
+  (check-equal! "re-raise: handler ran" 'h
+                (catch (lambda (s) (force-thunk outer)) h))
+  (check! "re-raise: payload" (eq? p seen))
+  (check-equal! "re-raise: both unevaluated" '(unevaluated unevaluated)
+                (list (thunk-state inner) (thunk-state outer)))
+  (check-equal! "re-raise: s1 cleared" '(0 0) (list (thunk-s1 inner) (thunk-s1 outer)))
+  (check! "re-raise: one shared code" (eq? (thunk-code inner) (thunk-code outer)))
+  (check-clean! "re-raise")
+  ;; Forced again: the same exception, not <<loop>>.
+  (set! seen #f)
+  (catch (lambda (s) (force-thunk outer)) h)
+  (check! "re-raise: outer again gives P" (eq? p seen))
+  (set! seen #f)
+  (catch (lambda (s) (force-thunk inner)) h)
+  (check! "re-raise: inner alone gives P" (eq? p seen))
+  (check-clean! "re-raise: again")
+  ;; Outside every frame: a Scheme raise with P and the message.
+  (let ([c (raised (lambda () (force-thunk outer)))])
+    (check! "re-raise: no frame: haskell-exception?" (haskell-exception? c))
+    (check! "re-raise: no frame: payload P" (eq? p (haskell-exception-payload c)))
+    (check-equal! "re-raise: no frame: message" "Haskell exception"
+                  (condition-message c)))
+  ;; A raise with no frame leaves the head where it was (tool rule).
+  (reset!))
+
+;; A thunk shared by two catches in sequence, as GHC's
+;; `let t = raise# x in (catch t, catch t)`.
+(let* ([t (boom-thunk 'shared)]
+       [h (lambda (e s) (list 'caught e))])
+  (check-equal! "shared: twice the same"
+                '((caught shared) (caught shared))
+                (list (catch (lambda (s) (force-thunk t)) h)
+                      (catch (lambda (s) (force-thunk t)) h)))
+  (check-clean! "shared"))
+
+;;; Runtime raises are caught
+
+(let ([t (make-thunk1 (lambda (self fv1) (raise-div-zero)) 0)])
+  (check-equal! "divZero: caught, placeholder payload" 'divZero
+                (catch (lambda (s) (force-thunk t)) (lambda (e s) e)))
+  (check-clean! "divZero")
+  (let ([c (raised (lambda () (force-thunk t)))])
+    (check-equal! "divZero: re-raise keeps the message" "divide by zero"
+                  (condition-message c))
+    (check-equal! "divZero: re-raise payload" 'divZero (haskell-exception-payload c)))
+  (reset!))
+
+(let ([t (make-thunk1 (lambda (self fv1) (force-thunk self)) 0)])
+  (check-equal! "<<loop>>: caught" 'NonTermination
+                (catch (lambda (s) (force-thunk t)) (lambda (e s) e)))
+  (check-equal! "<<loop>>: unevaluated after" 'unevaluated (thunk-state t))
+  (check-equal! "<<loop>>: caught again" 'NonTermination
+                (catch (lambda (s) (force-thunk t)) (lambda (e s) e)))
+  (check-clean! "<<loop>>"))
+
+;;; catch# inside a thunk
+
+(let* ([inside (box #f)]
+       [boom (boom-thunk 'p)]
+       [t (make-thunk1
+           (lambda (self fv1)
+             (catch (lambda (s) (force-thunk boom))
+                    (lambda (e s) (set-box! inside (update-list-head)) 7)))
+           0)])
+  (check-equal! "inside a thunk: value" 7 (force-thunk t))
+  (check-equal! "inside a thunk: evaluated" 'evaluated (thunk-state t))
+  (check! "inside a thunk: head in the handler is the thunk" (eq? t (unbox inside)))
+  (check-equal! "inside a thunk: boom unevaluated" 'unevaluated (thunk-state boom))
+  (check-clean! "inside a thunk"))
+
+;;; Through let-values
+
+(check-equal! "let-values: caught" 'q
+              (catch (lambda (s)
+                       (let-values ([(a b) (values (prim:raise^ 'q) 2)]) a))
+                     (lambda (e s) e)))
+(check-clean! "let-values")
+
+;;; A Chez error passes through
+
+(let* ([ran? #f]
+       [r (guard (c [(error? c) 'chez])
+            (catch (lambda (s) (error 'x "boom")) (lambda (e s) (set! ran? #t) 'h)))])
+  (check-equal! "Chez error: passes" 'chez r)
+  (check! "Chez error: handler never ran" (not ran?))
+  ;; The tool rule: the frame it crossed is still there.
+  (check-equal! "Chez error: a stale frame" 1 (length (thread-handlers me)))
+  (reset!))
+
+;; reset-haskell-state! drops a stale frame: the next raise no longer
+;; resumes the dead catch#. Without it, the stale handler would run
+;; and the code after the guard below would run again.
+(let ([stale-ran 0]
+      [after 0])
+  (guard (c [(error? c) 'chez])
+    (catch (lambda (s) (error 'x "boom"))
+           (lambda (e s) (set! stale-ran (+ stale-ran 1)) 'h)))
+  (set! after (+ after 1))
+  (thread-mask-set! me 2)
+  (reset-haskell-state!)
+  (check-equal! "reset: no frame" '() (thread-handlers me))
+  (check-equal! "reset: head #f" #f (update-list-head))
+  (check-equal! "reset: unmasked" 0 (thread-mask me))
+  (let ([c (raised (lambda () (prim:raise^ 'again)))])
+    (check! "reset: the next raise is a Scheme raise" (haskell-exception? c))
+    (check-equal! "reset: its payload" 'again (haskell-exception-payload c)))
+  (check-equal! "reset: the stale handler never ran" 0 stale-ran)
+  (check-equal! "reset: the code after ran once" 1 after)
+  (reset!))
+
+;;; A panic passes through
+
+(let* ([ran? #f]
+       [c (guard (c [(haskell-panic? c) c])
+            (catch (lambda (s) (raise-haskell-panic "p"))
+                   (lambda (e s) (set! ran? #t) 'h)))])
+  (check! "panic: passes" (haskell-panic? c))
+  (check! "panic: not a haskell exception" (not (haskell-exception? c)))
+  (check-equal! "panic: message" "p" (haskell-panic-message c))
+  (check! "panic: handler never ran" (not ran?))
+  (reset!))
+
+;;; The mask (GHC's stg_raisezh: the handler runs masked)
+
+;; Saved 0: masked interruptible in the handler, unmasked after.
+(let* ([in-h #f]
+       [r (catch (lambda (s) (prim:raise^ 'q))
+                 (lambda (e s) (set! in-h (thread-mask me)) 'h))])
+  (check-equal! "mask 0: result" 'h r)
+  (check-equal! "mask 0: handler sees 2" 2 in-h)
+  (check-equal! "mask 0: 0 after" 0 (thread-mask me))
+  (check-clean! "mask 0"))
+
+;; Saved 2: io sets 1 then raises. The landing sets 2 back.
+(let ([in-h #f])
+  (thread-mask-set! me 2)
+  (catch (lambda (s) (thread-mask-set! me 1) (prim:raise^ 'q))
+         (lambda (e s) (set! in-h (thread-mask me)) 'h))
+  (check-equal! "mask 2: handler sees 2" 2 in-h)
+  (check-equal! "mask 2: 2 after" 2 (thread-mask me))
+  (thread-mask-set! me 0)
+  (check-clean! "mask 2"))
+
+;; Saved 1: uninterruptible stays.
+(let ([in-h #f])
+  (thread-mask-set! me 1)
+  (catch (lambda (s) (thread-mask-set! me 0) (prim:raise^ 'q))
+         (lambda (e s) (set! in-h (thread-mask me)) 'h))
+  (check-equal! "mask 1: handler sees 1" 1 in-h)
+  (check-equal! "mask 1: 1 after" 1 (thread-mask me))
+  (thread-mask-set! me 0)
+  (check-clean! "mask 1"))
+
+;; The handler is forced masked, as GHC enters it.
+(let* ([forced-in #f]
+       [h (make-thunk1 (lambda (self fv1)
+                         (set! forced-in (thread-mask me))
+                         (lambda (e s) 'h))
+                       0)])
+  (catch (lambda (s) (prim:raise^ 'q)) h)
+  (check-equal! "handler thunk: forced with mask 2" 2 forced-in)
+  (check-clean! "handler thunk mask"))
+
+;; A normal return never touches the mask.
+(begin
+  (catch (lambda (s) (thread-mask-set! me 2) 'ok) (lambda (e s) 'h))
+  (check-equal! "normal return: mask as io left it" 2 (thread-mask me))
+  (thread-mask-set! me 0)
+  (check-clean! "normal return mask"))
+
+;; A raise out of a handler: the outer landing sets the outer mask.
+(let ([after #f])
+  (catch (lambda (s)
+           (catch (lambda (s) (prim:raise^ 'q))
+                  (lambda (e s) (prim:raise^ 'r))))
+         (lambda (e s) (set! after (thread-mask me)) 'h))
+  (check-equal! "handler raises: outer handler sees 2" 2 after)
+  (check-equal! "handler raises: 0 after" 0 (thread-mask me))
+  (check-clean! "handler raises: mask"))
+
+;;; Depth
+
+;; 10000 nested catches, a raise at the bottom. Each handler raises
+;; again, so the top one gets it.
+(define depth 10000)
+
+(check-equal! "deep: the top gets it" '(top bottom)
+              (let loop ([n depth])
+                (if (= n 0)
+                    (prim:raise^ 'bottom)
+                    (catch (lambda (s) (loop (- n 1)))
+                           (if (= n depth)
+                               (lambda (e s) (list 'top e))
+                               (lambda (e s) (prim:raiseIO^ e)))))))
+(check-clean! "deep")
+
+;; 10000 catches in a row.
+(check-equal! "in a row: all caught" depth
+              (let loop ([n 0] [count 0])
+                (if (= n depth)
+                    count
+                    (loop (+ n 1)
+                          (+ count (catch (lambda (s) (prim:raise^ 1))
+                                          (lambda (e s) e)))))))
+(check-clean! "in a row")

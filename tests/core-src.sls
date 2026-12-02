@@ -225,6 +225,21 @@
   ;; forall d. ...
   (define (forall-d f) (forall "d" 0 type-lifted (f (tv "d" 0))))
   (define (primop occ ty) `(extid ,(prim-name occ) ,ty lifted primop))
+  ;; forall {occ_n :: kind}. body
+  (define (forall-inf occ n kind body) `(forall ,(tybndr occ n kind) inferred ,body))
+  ;; TYPE (BoxedRep lev)
+  (define (boxed-kind lev) (prim-t "TYPE" (prom "BoxedRep" lev)))
+  ;; State# RealWorld -> (# State# RealWorld, a #), a :: TYPE r
+  (define (io-t r a) (arrs state-t (utup2-t zero-rr r state-t a)))
+  ;; raise#'s and raiseIO#'s type: forall {l} {r} (a :: TYPE (BoxedRep
+  ;; l)) (b :: TYPE r). a -> (res r b)
+  (define (raise-t res)
+    (let ([r (tv "r" 1)] [b (tv "b" 3)])
+      (forall-inf "l" 0 (types-t "Levity")
+        (forall-inf "r" 1 (types-t "RuntimeRep")
+          (forall "a" 2 (boxed-kind (tv "l" 0))
+            (forall "b" 3 (prim-t "TYPE" r)
+              (arr (tv "a" 2) (res r b))))))))
 
   ;; The extids of GHC's names a program may use: the primops, the
   ;; unboxed tuple workers, and the workers of the ghc-internal decls.
@@ -241,6 +256,19 @@
                    `(forall (tybndr (l "r" 0) ,(types-t "RuntimeRep")) inferred
                       (forall (tybndr (l "b" 1) ,(prim-t "TYPE" (tv "r" 0))) specified
                         ,(arr (types-t "Unit#") (tv "b" 1)))))
+           ;; GHC's binder order: inferred reps and levities first, by
+           ;; first use (genprimopcode's ppTyVarBinders).
+           (primop "catch#"
+                   (let ([r (tv "r" 0)] [a (tv "a" 2)])
+                     (forall-inf "r" 0 (types-t "RuntimeRep")
+                       (forall-inf "l" 1 (types-t "Levity")
+                         (forall "a" 2 (prim-t "TYPE" r)
+                           (forall "b" 3 (boxed-kind (tv "l" 1))
+                             (arrs (io-t r a)
+                                   (arr (tv "b" 3) (io-t r a))
+                                   (io-t r a))))))))
+           (primop "raise#" (raise-t (lambda (r b) b)))
+           (primop "raiseIO#" (raise-t (lambda (r b) (io-t r b))))
            `(extid ,(prim-name "seq")
               (forall (tybndr (l "r" 0) ,(types-t "RuntimeRep")) inferred
                 ,(forall "a" 1 type-lifted

@@ -226,15 +226,15 @@
           (copy (+ i 1))))
       (utf8->string bv)))
 
-  ;; stg_paniczh: raises a &haskell-exception whose payload and message
-  ;; are the C string at addr. GHC's barf aborts the process and can't
-  ;; be caught. Ours can: M3's catch# must let it through.
+  ;; stg_paniczh: raises a &haskell-panic whose message is the C
+  ;; string at addr. GHC's barf aborts the process and can't be
+  ;; caught. catch# can't catch it either: it lets &haskell-panic
+  ;; through. Scheme code can guard it.
   (define (rts:stg_paniczh addr)
-    (let ([s (c-string->string addr)])
-      (raise-haskell-exception s s)))
+    (raise-haskell-panic (c-string->string addr)))
 
   ;; stg_absentErrorzh: as stg_paniczh, with GHC's text in front
   ;; (rts/Exception.cmm).
   (define (rts:stg_absentErrorzh addr)
     (let ([s (string-append "Oops!  Entered absent arg " (c-string->string addr))])
-      (raise-haskell-exception s s))))
+      (raise-haskell-panic s))))

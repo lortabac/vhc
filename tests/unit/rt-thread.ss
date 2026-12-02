@@ -22,6 +22,9 @@
                  thread-errno thread-errno-set!
                  thread-alloc-counter thread-alloc-counter-set!
                  new-thread!
+                 make-handler-frame handler-frame? handler-frame-handler
+                 handler-frame-head handler-frame-mask handler-frame-escape
+                 make-thrown thrown? thrown-frame thrown-payload thrown-message
                  status-running status-finished status-died
                  current-thread set-current-thread!
                  prim:myThreadId^ prim:threadStatus^ prim:labelThread^
@@ -175,3 +178,26 @@
                     (thread-mask main-thread) (thread-handlers main-thread)
                     (thread-saved-head main-thread) (thread-errno main-thread)
                     (thread-alloc-counter main-thread)))
+
+;;; The handler stack's records
+
+(let* ([k (lambda (x) x)]
+       [f (make-handler-frame 'h 'head 2 k)]
+       [th (make-thrown f 'payload "msg")])
+  (check! "handler-frame?" (handler-frame? f))
+  (check-equal! "handler-frame-handler" 'h (handler-frame-handler f))
+  (check-equal! "handler-frame-head" 'head (handler-frame-head f))
+  (check-equal! "handler-frame-mask" 2 (handler-frame-mask f))
+  (check! "handler-frame-escape" (eq? k (handler-frame-escape f)))
+  (check! "thrown?" (thrown? th))
+  (check! "thrown-frame" (eq? f (thrown-frame th)))
+  (check-equal! "thrown-payload" 'payload (thrown-payload th))
+  (check-equal! "thrown-message" "msg" (thrown-message th))
+  (check! "a frame is not thrown?" (not (thrown? f)))
+  (check! "a thrown is not handler-frame?" (not (handler-frame? th)))
+  (check! "a pair is not thrown?" (not (thrown? (cons 1 2))))
+  (check! "a procedure is not thrown?" (not (thrown? k)))
+  (check! "handler-frame: sealed" (record-type-sealed? (record-rtd f)))
+  (check! "thrown: sealed" (record-type-sealed? (record-rtd th)))
+  (check-equal! "handler-frame: uid" 'vhc:handler-frame (record-type-uid (record-rtd f)))
+  (check-equal! "thrown: uid" 'vhc:thrown (record-type-uid (record-rtd th))))

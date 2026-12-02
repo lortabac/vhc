@@ -16,8 +16,10 @@
 (library (vhc runtime)
   (export
     ;; (vhc runtime exception)
-    haskell-exception-payload haskell-exception? make-haskell-exception raise-div-zero
-    raise-haskell-exception raise-overflow raise-underflow
+    haskell-exception-payload haskell-exception? haskell-panic-message haskell-panic?
+    make-haskell-exception make-haskell-panic raise-base-exception raise-div-zero
+    raise-haskell-exception raise-haskell-panic raise-non-termination raise-overflow
+    raise-underflow runtime-roots
     ;; (vhc runtime thunk)
     blackhole? force-thunk make-thunk1 make-thunk2 make-thunk3 make-thunk4 make-thunk5
     make-thunk6 make-thunk7 make-thunk8 make-thunkv set-update-list-head! the-blackhole
@@ -135,14 +137,18 @@
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
     prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^
     ;; (vhc runtime thread)
-    current-thread haskell-thread? new-thread! prim:isCurrentThreadBound^
-    prim:labelThread^ prim:listThreads^ prim:myThreadId^ prim:noDuplicate^
-    prim:threadLabel^ prim:threadStatus^ prim:yield^ rts:cmp_thread rts:eq_thread
-    rts:rts_getThreadId set-current-thread! status-died status-finished status-running
-    thread-alloc-counter thread-alloc-counter-set! thread-errno thread-errno-set!
-    thread-handlers thread-handlers-set! thread-id thread-label thread-label-set!
-    thread-mask thread-mask-set! thread-saved-head thread-saved-head-set! thread-status
-    thread-status-set!)
+    current-thread handler-frame-escape handler-frame-handler handler-frame-head
+    handler-frame-mask handler-frame? haskell-thread? make-handler-frame make-thrown
+    new-thread! prim:isCurrentThreadBound^ prim:labelThread^ prim:listThreads^
+    prim:myThreadId^ prim:noDuplicate^ prim:threadLabel^ prim:threadStatus^ prim:yield^
+    rts:cmp_thread rts:eq_thread rts:rts_getThreadId set-current-thread! status-died
+    status-finished status-running thread-alloc-counter thread-alloc-counter-set!
+    thread-errno thread-errno-set! thread-handlers thread-handlers-set! thread-id
+    thread-label thread-label-set! thread-mask thread-mask-set! thread-saved-head
+    thread-saved-head-set! thread-status thread-status-set! thrown-frame thrown-message
+    thrown-payload thrown?
+    ;; (vhc runtime control)
+    prim:catch^ prim:raiseIO^ prim:raise^ reset-haskell-state!)
   (import (vhc runtime exception)
           (vhc runtime thunk)
           (vhc runtime apply)
@@ -154,4 +160,5 @@
           (vhc runtime primops-addr)
           (vhc runtime primops-bytearray)
           (vhc runtime primops-misc)
-          (vhc runtime thread)))
+          (vhc runtime thread)
+          (vhc runtime control)))

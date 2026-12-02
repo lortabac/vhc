@@ -1,0 +1,8 @@
+plain = Ok (N 1#)
+caught = Caught (N 7#)
+rethrown = Caught (N 7#)
+shared = P (Caught (N 3#)) (Caught (N 3#))
+divCaught = Dflt
+loopCaught = P Dflt Dflt
+inHandler = Caught (N 9#)
+afterCatch = *** exception: divide by zero
