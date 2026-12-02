@@ -16,9 +16,10 @@
     chr-body
     ;; The banner of a broken one
     chr-banner
-    ;; The class table and the positions the directive class is decided at:
-    ;; out for the tests, and directive-heads for T03's declaration parser
-    chr-marked-kind directive-heads)
+    ;; The class table, and the positions the directive class is decided at
+    ;; with their two fields: out for the tests, and for the check that they
+    ;; agree with (code-explorer chr-decl)'s until T03b draws with those
+    chr-marked-kind directive-heads directive-head-line directive-head-col)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer markup) (code-explorer chr-words)
           (prefix (ychr ground-types cx_page) cx:)
@@ -28,7 +29,7 @@
 
   `module` is a field label in this corpus: `checker/scope.chr`'s
   `con(module :: symbol, …)`, `checker/ty.chr`'s `t_con(module :: symbol, …)`
-  and a dozen more, in nine tracked files, and `vhc/chr/ir.chr` declares a
+  and a dozen more, in ten tracked files, and `vhc/chr/ir.chr` declares a
   type named `module`. So a class looked up by a token's text alone would
   write `class="tok directive"` over those field labels, and T03 wants
   anchors on exactly those tokens.

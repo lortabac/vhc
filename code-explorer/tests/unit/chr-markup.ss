@@ -121,11 +121,11 @@
               (list (cons ":-" "operator") (cons "use_module" "directive"))
               (marked-of ":- use_module(scheme)."))
 
-;; The corpus's own counter-case: `module` is a field label in nine tracked
-;; files — `checker/{check_schema,scope,sigs,sx,ty,xpat}.chr` and
-;; `vhc/chr/{core,iface,ir}.chr`, fourteen occurrences — and a field label is
-;; no directive. This is the check that fails the day someone turns the
-;; class into a lookup by text.
+;; The corpus's own counter-case: `module` is a field label in ten tracked
+;; files — `checker/{check_schema,scope,sigs,sx,ty,xpat}.chr`,
+;; `vhc/chr/{core,iface,ir}.chr` and `code-explorer/chr/cx_chr.chr`, fifteen
+;; occurrences — and a field label is no directive. This is the check that
+;; fails the day someone turns the class into a lookup by text.
 (check-equal! "chr-markup: a field label named module is no directive"
               (list (cons ":-" "operator")
                     (cons "chr_type" "directive")

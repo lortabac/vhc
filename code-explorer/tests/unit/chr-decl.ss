@@ -1,0 +1,798 @@
+;;; Tests for (code-explorer chr-decl): the declarations of a `.chr` file,
+;;; their anchors, the export marks, the name sites and the class positions
+;;; (spec §6.2, §4.4). Every case is a string in this file: a fixture under
+;;; tests/fixtures/ would move the goldens.
+;;;
+;;; One check per row of §6.2's table, then the rules that are easy to get
+;;; wrong (the `:2` of a repeat, the `C-i` of a positional field, what
+;;; declares nothing), then a pass over every tracked `.chr` file.
+;;;
+;;; Everything is local to the let: run.ss loads every test file into one
+;;; process, so a top-level define here would shadow another file's.
+(import (chezscheme) (code-explorer chr-read) (code-explorer chr-decl)
+        (code-explorer chr-markup) (code-explorer text)
+        (code-explorer tests harness)
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:))
+
+(let ()
+
+  ;; A declaration as the checks compare it: its row, its name, its anchor,
+  ;; the line it is on, the type it belongs to, the constructor a field
+  ;; belongs to, its arity and whether the header exports it.
+  (define (decl-view d)
+    (list (cr:declaration-kind d) (cr:declaration-name d)
+          (cr:declaration-anchor d) (cr:declaration-line d)
+          (cr:declaration-ty d) (cr:declaration-owner d)
+          (cr:declaration-arity d) (cr:declaration-exported d)))
+
+  ;; Where a declaration stands, as (line col).
+  (define (decl-position d)
+    (list (cr:declaration-line d) (cr:declaration-col d)))
+
+  ;; A site as the checks compare it: its kind, where it stands, the name it
+  ;; spells, the arguments it is given, the row it lands on and its anchor.
+  (define (site-view s)
+    (list (cr:site-kind s) (cr:site-line s) (cr:site-col s) (cr:site-name s)
+          (cr:site-arity s) (cr:site-target s) (cr:site-anchor s)))
+
+  ;; A class position as the checks compare it: line, column, kind.
+  (define (class-view c)
+    (list (cr:class_position-line c) (cr:class_position-col c)
+          (cr:class_position-kind c)))
+
+  (define (decls-of text) (cr:chr_info-declarations (info-of text)))
+
+  (define (sites-of text) (map site-view (cr:chr_info-sites (info-of text))))
+
+  (define (classes-of text) (map class-view (cr:chr_info-positions (info-of text))))
+
+  (define (module-of text) (cr:chr_info-module (info-of text)))
+
+  ;; The info of a text read at a fixed path: a file with no `:- module`
+  ;; takes the path's last component (G7), so the path is part of the check.
+  (define (info-of text) (chr-info (read-chr text) "vhc/chr/probe.chr"))
+
+  (define (info-at path text) (chr-info (read-chr text) path))
+
+  ;; The views of the declarations of a text.
+  (define (views-of text) (map decl-view (decls-of text)))
+
+  ;; The constructor declarations of a text: the `'vhc-core'` case needs one
+  ;; where the type's own name is not what it looks for.
+  (define (constructors-of text)
+    (filter (lambda (d) (cr:dk_constructor? (cr:declaration-kind d)))
+            (decls-of text)))
+
+  ;; The anchors of the declarations of a text, in file order.
+  (define (anchors-of text)
+    (map (lambda (d) (cr:declaration-anchor d)) (decls-of text)))
+
+  ;; The first declaration of a kind and name in these declarations, or none.
+  (define (decl-named decls kind name)
+    (find (lambda (d) (and (eq? (cr:declaration-kind d) kind)
+                           (string=? (cr:declaration-name d) name)))
+          decls))
+
+  ;; The anchor of a declaration, or 'missing for one the text does not
+  ;; declare: the one spelling of "no such declaration" in these checks.
+  (define (anchor-of found)
+    (if found (cr:declaration-anchor found) 'missing))
+
+  ;; The anchor of the first declaration of a kind and name in a text.
+  (define (anchor-named text kind name)
+    (anchor-of (decl-named (decls-of text) kind name)))
+
+  ;; One text with one row after another: a type of three nullary
+  ;; constructors, a positional constructor, a function type, a quoted atom's
+  ;; name, an opaque type, a built-in type name, the two constraint
+  ;; spellings and the two function spellings. It has a module and no export
+  ;; list, so everything in it is exported (G7).
+  (define rows-text
+    (string-append
+     ":- module(ir).\n"
+     ":- chr_type color ---> red ; green ; blue.\n"
+     ":- chr_type pos ---> pt(int, int).\n"
+     ":- chr_type fn ---> fn(cb :: fun(int) -> int end).\n"
+     ":- chr_type format ---> 'vhc-core'(version :: int).\n"
+     ":- opaque_type opaque.\n"
+     ":- chr_type boxed ---> boxed(t :: type_name).\n"
+     ":- chr_constraint c/1.\n"
+     ":- chr_constraint note(color, string).\n"
+     ":- function (size(list(color)) -> int), shade/1.\n"))
+
+  (define positional-text ":- chr_type pos ---> pt(int, int).\n")
+
+  ;; A function type's `fun`, `end` and its built-in argument and result are
+  ;; no site: `int` is one of the seven built-ins, `fun` and `end` spell the
+  ;; function type, and §6.2 says only its argument and result types are
+  ;; type names. So this declaration carries none — and a type it declares
+  ;; is found inside the same spelling, which is the half that could be
+  ;; missed.
+  (define fn-text ":- chr_type cb ---> cb(f :: fun(int) -> int end).\n")
+
+  (define fn-type-text
+    (string-append ":- chr_type color ---> red.\n"
+                   ":- chr_type cb ---> cb(f :: fun(color) -> int end).\n"))
+
+  ;; A constraint's arguments: a type of this file is a use site that links
+  ;; to it, a built-in is plain text and no site.
+  (define note-text
+    (string-append ":- chr_type color ---> red.\n"
+                   ":- chr_constraint note(color, string).\n"))
+
+  ;; A function's signature: `list` is built-in (no site), the type inside it
+  ;; is a use site.
+  (define function-text
+    (string-append ":- chr_type color ---> red.\n"
+                   ":- function (size(list(color)) -> int), shade/1.\n"))
+
+  (define top-text ":- chr_type top ---> top(bndr :: int, rhs :: int).\n")
+
+  (define thrice-text (string-append ":- chr_type x ---> a.\n"
+                                     ":- chr_type x ---> a.\n"
+                                     ":- chr_type x ---> a.\n"))
+
+  (define export-only-text ":- module(m, [type(loc/0), p/1]).\n")
+
+  ;; A `type(T/N)` entry stands for the type and all its constructors and
+  ;; labels; a `c/N` and a `fun f/N` entry for the name they spell, by name
+  ;; and arity; a name in no list is not exported, and a rule is never in the
+  ;; list at all.
+  (define marks-text
+    (string-append
+     ":- module(m, [type(color/0), c/1, fun f/1]).\n"
+     ":- chr_type color ---> red ; mix(v :: int).\n"
+     ":- chr_type other ---> lone.\n"
+     ":- chr_constraint c(any), d(int).\n"
+     ":- function (f(int) -> int), g/1.\n"
+     "paint @ c(_) <=> true.\n"))
+
+  ;; Two types that declare one constructor name: a field's export mark comes
+  ;; from its own type, and not from the first type to declare that owner.
+  (define same-owner-text
+    (string-append ":- module(m, [type(a/0)]).\n"
+                   ":- chr_type a ---> c(x :: int).\n"
+                   ":- chr_type b ---> c(y :: int).\n"))
+
+  ;; An equation (with and without a guard), an unnamed rule, a comment, the
+  ;; two `use_module` spellings and a directive §6.2 gives no row all
+  ;; declare nothing, and a name inside them is no site either (G2).
+  (define nothing-text
+    (string-append
+     "% a comment\n"
+     ":- use_module(scheme).\n"
+     ":- use_module(core, [type(loc/0)]).\n"
+     ":- inline(double/1).\n"
+     "f([]) -> 0.\n"
+     "f([_|T]) when T == [] -> 1.\n"
+     "<=> true.\n"
+     "size(X) -> X >= 0.\n"))
+
+  ;; A rule is one declaration for the outline and no anchor and no site
+  ;; (§6.2, D31), and its name is a class position.
+  (define rule-text ":- module(p, []).\npaint @ note(C, _) <=> C = red.\n")
+  (define quoted-rule-text ":- module(p, []).\n'a b' @ note(C) <=> true.\n")
+
+  ;; `module` is a directive head on the first line and a field label on the
+  ;; second: one class position, and none at the label's own column.
+  (define field-label-text ":- module(m, []).\n:- chr_type t ---> c(module :: int).\n")
+
+  (define ir-info (info-at "vhc/chr/ir.chr"
+                           (read-file->string "vhc/chr/ir.chr")))
+
+  (define core-info (info-at "vhc/chr/core.chr"
+                             (read-file->string "vhc/chr/core.chr")))
+
+  ;; The tracked paths, git's answer: the pass sees the repo, not a list a
+  ;; test kept. Its own list file, so that chr-read.ss's pass cannot race it.
+  (define (tracked-paths!)
+    (let ([status (system (string-append
+                           "git -c core.quotePath=false ls-files > "
+                           "build/explorer-chr-decl-files.txt"))])
+      (if (= 0 status)
+          (filter (lambda (path) (> (string-length path) 0))
+                  (split-lines
+                   (read-file->string "build/explorer-chr-decl-files.txt")))
+          '())))
+
+  ;; Does path name a YCHR file?
+  (define (chr-path? path)
+    (let ([len (string-length path)])
+      (and (>= len 4) (string=? (substring path (- len 4) len) ".chr"))))
+
+  ;; The token starting at each position of a read, keyed by "line:col".
+  (define (position-table tokens)
+    (let ([table (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (tok)
+         (hashtable-set! table
+                         (string-append (number->string (cr:token-line tok)) ":"
+                                        (number->string (cr:token-col tok)))
+                         tok))
+       tokens)
+      table))
+
+  ;; The key a site's position is filed under.
+  (define (position-key line col)
+    (string-append (number->string line) ":" (number->string col)))
+
+  ;; The token at a site's position, or none when no token starts there: a
+  ;; site off its token is one of the pass's failures.
+  (define (token-at table site)
+    (hashtable-lookup table (position-key (cr:site-line site) (cr:site-col site))))
+
+  ;; The text of the token at a site's position, or "" when there is none.
+  (define (token-text-at table site)
+    (let ([tok (token-at table site)])
+      (if tok (cr:token-text tok) "")))
+
+  ;; The name the token at a site's position spells, or "" when there is
+  ;; none: atom-name's rule, so `'fun'` is `fun` (§6.2, §6.4).
+  (define (token-name-at table site)
+    (let ([tok (token-at table site)])
+      (if tok (atom-name tok) "")))
+
+  ;; Is every character of str a digit? The `i` of `C-i` is one.
+  (define (all-digits? str)
+    (let ([len (string-length str)])
+      (and (> len 0)
+           (let loop ([i 0])
+             (cond
+               [(= i len) #t]
+               [(char-numeric? (string-ref str i)) (loop (+ i 1))]
+               [else #f])))))
+
+  ;; Is name the `C-i` whose token spells C? That is the one row whose
+  ;; declaration is longer than the token it stands on (Note [Unlabelled
+  ;; fields]) — the list is checked, not tolerated.
+  (define (positional-name? token-text name)
+    (let ([n (string-length token-text)])
+      (and (> n 0)
+           (> (string-length name) (+ n 1))
+           (string=? (substring name 0 n) token-text)
+           (char=? (string-ref name n) #\-)
+           (all-digits? (substring name (+ n 1) (string-length name))))))
+
+  ;; D32's safe set, written out here rather than asked of the library, so
+  ;; that a change to the library is a failure and not a silent pass.
+  (define (safe-char? ch)
+    (or (and (char>=? ch #\a) (char<=? ch #\z))
+        (and (char>=? ch #\A) (char<=? ch #\Z))
+        (and (char>=? ch #\0) (char<=? ch #\9))
+        (some? (memv ch (list #\! #\$ #\& #\* #\+ #\- #\. #\/ #\< #\= #\>
+                              #\? #\@ #\^ #\_ #\~)))))
+
+  ;; Is ch an upper-case hex digit? `encode-char` writes those only.
+  (define (hex-digit? ch)
+    (or (and (char>=? ch #\0) (char<=? ch #\9))
+        (and (char>=? ch #\A) (char<=? ch #\F))))
+
+  ;; Is anchor's body from index i on safe characters and %HH runs, ending
+  ;; there or at a `:N` that ends the anchor?
+  (define (anchor-body-ok? anchor i len)
+    (cond
+      [(= i len) #t]
+      [else
+       (let ([ch (string-ref anchor i)])
+         (cond
+           [(safe-char? ch) (anchor-body-ok? anchor (+ i 1) len)]
+           [(char=? ch #\%)
+            (and (< (+ i 2) len)
+                 (hex-digit? (string-ref anchor (+ i 1)))
+                 (hex-digit? (string-ref anchor (+ i 2)))
+                 (anchor-body-ok? anchor (+ i 3) len))]
+           [(char=? ch #\:)
+            (and (< (+ i 1) len) (all-digits? (substring anchor (+ i 1) len)))]
+           [else #f]))]))
+
+  ;; Does anchor spell D32's scheme: `def:` or `exp:`, a non-empty body, and
+  ;; the `:N` of a repeat where one is?
+  (define (anchor-ok? anchor)
+    (let ([len (string-length anchor)])
+      (cond
+        [(starts-with? anchor "def:") (and (> len 4) (anchor-body-ok? anchor 4 len))]
+        [(starts-with? anchor "exp:") (and (> len 4) (anchor-body-ok? anchor 4 len))]
+        [else #f])))
+
+  ;; The anchors that more than one declaration of a file mints, each once:
+  ;; two declarations minting `def:top` would write one id twice, and no page
+  ;; check would see it (link.ss's Finding 3).
+  (define (duplicate-anchors anchors)
+    (let loop ([rest (list-sort string<? anchors)] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [(null? (cdr rest)) (reverse bad)]
+        [(string=? (car rest) (cadr rest)) (loop (cdr rest) (cons (car rest) bad))]
+        [else (loop (cdr rest) bad)])))
+
+  ;; The declarations of a file as its anchors alone, the none ones (a
+  ;; rule's) left out.
+  (define (declaration-anchors decls)
+    (let loop ([rest decls] [done '()])
+      (cond
+        [(null? rest) (reverse done)]
+        [else
+         (let ([anchor (cr:declaration-anchor (car rest))])
+           (loop (cdr rest) (if anchor (cons anchor done) done)))])))
+
+  ;; The declaration a site's anchor is written on, or none: the def site
+  ;; that mints it stands in the same file.
+  (define (declaration-anchored decls anchor)
+    (find (lambda (d)
+            (let ([own (cr:declaration-anchor d)])
+              (and own (string=? own anchor))))
+          decls))
+
+  ;; Is a def site's token the token its name was made from? A type, a
+  ;; constructor, a constraint, a function and an export entry spell their
+  ;; name in full; a labelled field's name is `C-L` and its token spells `L`
+  ;; (the label's own token); a positional field's name is `C-i` and its
+  ;; token spells `C` (Note [Unlabelled fields]).
+  (define (def-site-agrees? table decls site)
+    (let* ([token-name (token-name-at table site)]
+           [name (cr:site-name site)]
+           [anchor (cr:site-anchor site)]
+           [decl (if anchor (declaration-anchored decls anchor) #f)])
+      (cond
+        [(not decl) #f]
+        [(cr:dk_field? (cr:declaration-kind decl))
+         (let ([owner (cr:declaration-owner decl)])
+           (or (and owner
+                    (string=? name (string-append owner "-" token-name)))
+               (positional-name? token-name name)))]
+        [else (string=? token-name name)])))
+
+  ;; What one file's sites say is wrong: a def site whose token is not the
+  ;; one its name was made from, a use site whose anchor is no
+  ;; declaration's, and an anchor that is not D32's scheme.
+  (define (site-problems path text table info)
+    (let* ([decls (cr:chr_info-declarations info)]
+           [anchors (declaration-anchors decls)])
+      (let loop ([rest (cr:chr_info-sites info)] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let* ([site (car rest)]
+                  [kind (cr:site-kind site)]
+                  [name (cr:site-name site)]
+                  [anchor (cr:site-anchor site)]
+                  [line (cr:site-line site)])
+             (loop
+              (cdr rest)
+              (append
+               (reverse
+                (cond
+                  [(cr:def_site? kind)
+                   (if (def-site-agrees? table decls site)
+                       '()
+                       (list (site-problem path text line "token"
+                                           (token-text-at table site) name)))]
+                  [(cr:use_site? kind)
+                   (if (and anchor (some? (memp (lambda (a) (string=? a anchor))
+                                                anchors)))
+                       '()
+                       (list (site-problem path text line "target" "" name)))]
+                  [else '()]))
+               bad)))]))))
+
+  ;; One line of a failure, with the file and the line in it (D41).
+  (define (site-problem path text line what got name)
+    (string-append path ":" (number->string line) ": the " what " of a site "
+                   "is not " name " (got " got ")" text))
+
+  ;; The anchors of a file that are not D32's scheme.
+  (define (bad-anchors path decls)
+    (let loop ([rest decls] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let ([anchor (cr:declaration-anchor (car rest))])
+           (loop (cdr rest)
+                 (if (or (not anchor) (anchor-ok? anchor))
+                     bad
+                     (cons (string-append path ": " anchor) bad))))])))
+
+  ;; The sites of a file that stand out of (line, col) order: the markup marks
+  ;; one token after another, so a site behind the one before it would be
+  ;; marked nowhere at all (§4.4).
+  (define (site-order-problems path sites)
+    (let loop ([rest sites] [before #f] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let ([site (car rest)])
+           (loop (cdr rest) site
+                 (if (and before (site-behind? site before))
+                     (cons (site-line-problem path site "out of (line, col) order")
+                           bad)
+                     bad)))])))
+
+  ;; Is site a behind site b in reading order?
+  (define (site-behind? a b)
+    (or (< (cr:site-line a) (cr:site-line b))
+        (and (= (cr:site-line a) (cr:site-line b))
+             (< (cr:site-col a) (cr:site-col b)))))
+
+  ;; The sites of a file that do not stand on the start of a token: the markup
+  ;; looks for a site's token by its position, and a site off one would draw
+  ;; the name plain, with no link and no word (§4.4, D32).
+  (define (site-token-problems path table sites)
+    (let loop ([rest sites] [bad '()])
+      (cond
+        [(null? rest) (reverse bad)]
+        [else
+         (let ([site (car rest)])
+           (loop (cdr rest)
+                 (if (token-at table site)
+                     bad
+                     (cons (site-line-problem path site "no token starts here")
+                           bad))))])))
+
+  ;; The positions chr-decl decides the directive class at, as (line col).
+  (define (directive-positions info)
+    (map (lambda (c) (list (cr:class_position-line c) (cr:class_position-col c)))
+         (filter (lambda (c) (eq? (cr:class_position-kind c) cr:class_directive))
+                 (cr:chr_info-positions info))))
+
+  ;; The positions chr-markup classes a directive at, as (line col): the check
+  ;; that the two agree runs over every tracked file, and it is what says the
+  ;; page will not move when T03b draws from chr-decl's positions instead.
+  (define (head-positions sentences)
+    (map (lambda (head) (list (directive-head-line head) (directive-head-col head)))
+         (directive-heads sentences)))
+
+  ;; One line of a failure, with the file, the line and the column in it (D41).
+  (define (site-line-problem path site problem)
+    (string-append path ":" (number->string (cr:site-line site)) ":"
+                   (number->string (cr:site-col site)) ": " problem
+                   " (the site of " (cr:site-name site) ")"))
+
+  ;; What one tracked file gave the pass: whether the read or the walk raised,
+  ;; the counts it added, and everything it broke (D41: a raise is a value with
+  ;; the path in it, not the end of the pass).
+  (define-record-type file-result
+    (fields crashed? declarations anchors sites uses unplaced problems)
+    (sealed #t))
+
+  (define (corpus-file path)
+    (guard (c [else (make-file-result
+                     #t 0 0 0 0 0
+                     (list (string-append path ": raised")))])
+      (let ([text (read-file->string path)])
+        (let ([result (read-chr text)])
+          (match result
+            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '())]
+            [(cr:read_ok tokens sentences)
+             (let* ([info (chr-info result path)]
+                    [decls (cr:chr_info-declarations info)]
+                    [sites (cr:chr_info-sites info)]
+                    [table (position-table tokens)]
+                    [anchors (declaration-anchors decls)]
+                    [uses (filter cr:use_site? (map cr:site-kind sites))]
+                    [unplaced (filter cr:unplaced_site? (map cr:site-kind sites))])
+               (make-file-result
+                #f
+                (length decls) (length anchors) (length sites)
+                (length uses) (length unplaced)
+                (append
+                 (map (lambda (anchor) (string-append path ": duplicate " anchor))
+                      (duplicate-anchors anchors))
+                 (bad-anchors path decls)
+                 (site-problems path text table info)
+                 (site-order-problems path sites)
+                 (site-token-problems path table sites))))])))))
+
+  ;; Where the pass is: the counts it printed, and what it found.
+  (define corpus-files (filter chr-path? (tracked-paths!)))
+
+  (define raises '())
+
+  (define problems '())
+
+  (define corpus-declarations 0)
+
+  (define corpus-anchors 0)
+
+  (define corpus-sites 0)
+
+  (define corpus-uses 0)
+
+  (define corpus-unplaced 0)
+
+  ;; The pass over every tracked .chr file, run here and nowhere else. It is
+  ;; a definition and not a bare expression: a let body defines before it
+  ;; checks, so everything the checks read has to be defined first.
+  (define corpus-count
+    (begin
+      (for-each
+       (lambda (path)
+         (let ([file (corpus-file path)])
+           (set! corpus-declarations
+                 (+ corpus-declarations (file-result-declarations file)))
+           (set! corpus-anchors (+ corpus-anchors (file-result-anchors file)))
+           (set! corpus-sites (+ corpus-sites (file-result-sites file)))
+           (set! corpus-uses (+ corpus-uses (file-result-uses file)))
+           (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
+           (when (file-result-crashed? file) (set! raises (cons path raises)))
+           (unless (null? (file-result-problems file))
+             (set! problems (append (file-result-problems file) problems)))))
+       corpus-files)
+      (length corpus-files)))
+
+  ;;; The rows of §6.2's table, as data
+
+  (check-equal! "chr-decl: the module is the directive's name"
+                '("ir") (list (module-of rows-text)))
+
+  (check-equal! "chr-decl: every row of §6.2's table, in file order"
+                (list
+                 (list cr:dk_type "color" "def:color" 2 #f #f 0 #t)
+                 (list cr:dk_constructor "red" "def:red" 2 "color" #f 0 #t)
+                 (list cr:dk_constructor "green" "def:green" 2 "color" #f 0 #t)
+                 (list cr:dk_constructor "blue" "def:blue" 2 "color" #f 0 #t)
+                 (list cr:dk_type "pos" "def:pos" 3 #f #f 0 #t)
+                 (list cr:dk_constructor "pt" "def:pt" 3 "pos" #f 2 #t)
+                 (list cr:dk_field "pt-1" "def:pt-1" 3 "pos" "pt" 0 #t)
+                 (list cr:dk_field "pt-2" "def:pt-2" 3 "pos" "pt" 0 #t)
+                 (list cr:dk_type "fn" "def:fn" 4 #f #f 0 #t)
+                 (list cr:dk_constructor "fn" "def:fn:2" 4 "fn" #f 1 #t)
+                 (list cr:dk_field "fn-cb" "def:fn-cb" 4 "fn" "fn" 0 #t)
+                 (list cr:dk_type "format" "def:format" 5 #f #f 0 #t)
+                 (list cr:dk_constructor "vhc-core" "def:vhc-core" 5 "format" #f 1 #t)
+                 (list cr:dk_field "vhc-core-version" "def:vhc-core-version" 5
+                       "format" "vhc-core" 0 #t)
+                 (list cr:dk_type "opaque" "def:opaque" 6 #f #f 0 #t)
+                 (list cr:dk_type "boxed" "def:boxed" 7 #f #f 0 #t)
+                 (list cr:dk_constructor "boxed" "def:boxed:2" 7 "boxed" #f 1 #t)
+                 (list cr:dk_field "boxed-t" "def:boxed-t" 7 "boxed" "boxed" 0 #t)
+                 (list cr:dk_constraint "c" "def:c/1" 8 #f #f 1 #t)
+                 (list cr:dk_constraint "note" "def:note/2" 9 #f #f 2 #t)
+                 (list cr:dk_function "size" "def:size/1" 10 #f #f 1 #t)
+                 (list cr:dk_function "shade" "def:shade/1" 10 #f #f 1 #t))
+                (views-of rows-text))
+
+  ;; A quoted atom names its name without the quotes (§6.2): `'vhc-core'` is
+  ;; `vhc-core`, in the declaration and in the anchor.
+  (check-equal! "chr-decl: a quoted atom's name has no quotes"
+                '("vhc-core" "def:vhc-core")
+                (list "vhc-core" (anchor-named rows-text cr:dk_constructor
+                                                "vhc-core")))
+
+  ;; A type, a constructor and a field of one name get three anchors and no
+  ;; collision (D32's `:2`): the three `fn` rows of rows-text.
+  (check-equal! "chr-decl: a type, a constructor and a field of one name"
+                (list "def:fn" "def:fn:2" "def:fn-cb")
+                (list (anchor-named rows-text cr:dk_type "fn")
+                      (anchor-named rows-text cr:dk_constructor "fn")
+                      (anchor-named rows-text cr:dk_field "fn-cb")))
+
+  ;;; The positional field (Note [Unlabelled fields], G14)
+
+
+  ;; The two positional fields have no token of their own: their anchors
+  ;; stand on the constructor's token, and their sites come after the
+  ;; constructor's own — the order the markup's cursor needs (§4.4).
+  (check-equal! "chr-decl: a positional field's anchor is on the constructor's token"
+                (list (list 1 13) (list 1 22) (list 1 22) (list 1 22))
+                (map decl-position (decls-of positional-text)))
+  (check-equal! "chr-decl: the constructor's site comes before its fields'"
+                (list (list cr:def_site 1 13 "pos" 0 cr:dk_type "def:pos")
+                      (list cr:def_site 1 22 "pt" 2 cr:dk_constructor "def:pt")
+                      (list cr:def_site 1 22 "pt-1" 0 cr:dk_field "def:pt-1")
+                      (list cr:def_site 1 22 "pt-2" 0 cr:dk_field "def:pt-2"))
+                (sites-of positional-text))
+  ;; G14: a positional field mints `C-i` and no `C-with-i` — only the
+  ;; accessor is generated (checker/schema.sls's Note [Generated names]).
+  (check-equal! "chr-decl: a positional field mints C-i and no C-with-i"
+                (list "pos" "pt" "pt-1" "pt-2")
+                (map (lambda (d) (cr:declaration-name d)) (decls-of positional-text)))
+
+  ;;; What is a type-name site and what is not (Note [What is no site])
+
+  (check-equal! "chr-decl: no site on fun, end or a built-in type"
+                '()
+                (filter (lambda (s) (eq? (car s) cr:use_site)) (sites-of fn-text)))
+  (check-equal! "chr-decl: a type name inside a function type is a site"
+                (list (list cr:use_site 2 33 "color" 0 cr:dk_type "def:color"))
+                (filter (lambda (s) (eq? (car s) cr:use_site))
+                        (sites-of fn-type-text)))
+
+  (check-equal! "chr-decl: a constraint's type name links, its built-in does not"
+                (list (list cr:use_site 2 24 "color" 0 cr:dk_type "def:color"))
+                (filter (lambda (s) (eq? (car s) cr:use_site))
+                        (sites-of note-text)))
+
+  (check-equal! "chr-decl: a function's signature resolves through list"
+                (list (list cr:use_site 2 24 "color" 0 cr:dk_type "def:color"))
+                (filter (lambda (s) (eq? (car s) cr:use_site))
+                        (sites-of function-text)))
+
+  ;; A type name nothing in the file declares is held as an unplaced site,
+  ;; not dropped: T04 turns it into a link or a mark in one place (§6.2,
+  ;; §6.3). `use_module` is what would place it.
+  (check-equal! "chr-decl: a type nothing declares stays unplaced"
+                (list (list cr:unplaced_site 1 27 "number" 0 cr:dk_type #f))
+                (filter (lambda (s) (eq? (car s) cr:unplaced_site))
+                        (sites-of ":- chr_type n ---> n(x :: number).\n")))
+
+  ;;; The repeat rule (D32's `:2`, `:3`)
+
+  (check-equal! "chr-decl: a type and a constructor of one name get :2"
+                (list "def:top" "def:top:2" "def:top-bndr" "def:top-rhs")
+                (remq #f (anchors-of top-text)))
+
+  (check-equal! "chr-decl: three declarations of one anchor base get :3"
+                (list "def:x" "def:a" "def:x:2" "def:a:2" "def:x:3" "def:a:3")
+                (remq #f (anchors-of thrice-text)))
+
+  ;; The encoder pins D32's %HH from this side too: the string
+  ;; scheme-resolve's own anchor test expects for a name with a colon, and
+  ;; the `%` D32 encodes so that the map stays injective.
+  (check-equal! "chr-decl: a name's colon is encoded"
+                '("a:b" "def:a%3Ab")
+                (let ([con (car (constructors-of ":- chr_type x ---> 'a:b'.\n"))])
+                  (list (cr:declaration-name con) (cr:declaration-anchor con))))
+  (check-equal! "chr-decl: a name's % is encoded too"
+                "def:a%25b"
+                (cr:declaration-anchor
+                 (car (constructors-of ":- chr_type x ---> 'a%b'.\n"))))
+
+  ;;; The export list (§6.2's first row, D32's `exp:`)
+
+  (check-equal! "chr-decl: a name the export list holds alone is dk_export"
+                (list (list cr:dk_export "loc" "exp:loc" 1 #f #f 0 #t)
+                      (list cr:dk_export "p" "exp:p/1" 1 #f #f 1 #t))
+                (views-of export-only-text))
+  ;; Its anchor is written on the entry's own name token: `loc` at column 20
+  ;; and `p` at column 28 of the header's line.
+  (check-equal! "chr-decl: an exp: anchor stands on the entry's token"
+                (list (list cr:def_site 1 20 "loc" 0 cr:dk_export "exp:loc")
+                      (list cr:def_site 1 28 "p" 1 cr:dk_export "exp:p/1"))
+                (sites-of export-only-text))
+
+  ;; A name the export list holds twice and the file does not declare gets
+  ;; the export list's own `:2`, as the Scheme resolver numbers its `exp:`s.
+  (check-equal! "chr-decl: a repeated export name gets :2"
+                (list "exp:g/1" "exp:g/1:2")
+                (map (lambda (d) (cr:declaration-anchor d))
+                     (decls-of ":- module(m, [g/1, g/1]).\n")))
+
+  ;;; The export mark (§6.2, G7)
+
+  (check-equal! "chr-decl: the mark a type(T/N) entry gives its constructors"
+                (list cr:dk_type cr:dk_constructor cr:dk_constructor cr:dk_field
+                      cr:dk_constraint cr:dk_function)
+                (filter (lambda (k) k)
+                        (map (lambda (d) (if (cr:declaration-exported d)
+                                             (cr:declaration-kind d) #f))
+                             (decls-of marks-text))))
+  (check-equal! "chr-decl: the mark of each row, by name"
+                (list #t #t #t #t #f #f #t #f #t #f #f)
+                (map (lambda (d) (cr:declaration-exported d)) (decls-of marks-text)))
+
+  ;; A field's owner is its constructor's name, and two types may declare one
+  ;; constructor name: the mark has to come from the type the field belongs to
+  ;; (§6.2's `type(T/N)` entry), not from the first constructor of that name.
+  (check-equal! "chr-decl: a field's mark is its own type's, not its owner's name"
+                (list #t #t #t #f #f #f)
+                (map (lambda (d) (cr:declaration-exported d))
+                     (decls-of same-owner-text)))
+
+  ;; A file with no export list exports everything it declares — the rule
+  ;; G7 gives a `.chr` with no header, and YCHR's own reading of
+  ;; `:- module(m).`.
+  (check-equal! "chr-decl: a module with no export list exports everything"
+                (list #t #t)
+                (map (lambda (d) (cr:declaration-exported d))
+                     (decls-of ":- module(m).\n:- chr_type t ---> a.\n")))
+
+  ;;; What declares nothing
+
+  (check-equal! "chr-decl: an equation, an unnamed rule and a use_module declare nothing"
+                (list '() '())
+                (list (views-of nothing-text) (sites-of nothing-text)))
+
+  (check-equal! "chr-decl: a rule is a declaration with no anchor"
+                (list (list cr:dk_rule "paint" #f 2 #f #f 0 #f))
+                (views-of rule-text))
+  (check-equal! "chr-decl: a rule's name is a class position"
+                (list (list 1 4 cr:class_directive) (list 2 1 cr:class_rule))
+                (classes-of rule-text))
+  (check-equal! "chr-decl: a quoted rule name has no quotes"
+                '("a b")
+                (list (cr:declaration-name (car (decls-of quoted-rule-text)))))
+
+  ;;; The class positions (Note [A declaration is a position, too])
+
+  ;; A directive's head is a position, whoever it is: the sixteen words, and
+  ;; not a field label that shares a word with one (`module` is both in this
+  ;; corpus).
+  (check-equal! "chr-decl: a directive's head is a class position"
+                (list (list 1 4 cr:class_directive) (list 2 4 cr:class_directive))
+                (classes-of (string-append ":- module(m, []).\n"
+                                           ":- use_module(scheme).\n")))
+  (check-equal! "chr-decl: a field label is no class position"
+                (list (list 1 4 cr:class_directive) (list 2 4 cr:class_directive))
+                (filter (lambda (c) (eq? (list-ref c 2) cr:class_directive))
+                        (classes-of field-label-text)))
+
+  ;;; A file with no module, and one the reader gave up on (G7, D22)
+
+  (check-equal! "chr-decl: no module directive takes the path's last component"
+                '("probe")
+                (list (module-of ":- chr_type t ---> a.\n")))
+  (check-equal! "chr-decl: the path's .chr comes off, a bare name keeps it"
+                (list "ir" "nested" "x")
+                (list (cr:chr_info-module (info-at "vhc/chr/ir.chr"
+                                                   ":- chr_type t ---> a.\n"))
+                      (cr:chr_info-module (info-at "ir/nested"
+                                                   ":- chr_type t ---> a.\n"))
+                      (cr:chr_info-module (info-at "x.chr" ""))))
+
+  ;; A file the reader could not read declares nothing and has no module:
+  ;; its page is plain text, and a guessed name in its header would be a lie
+  ;; (D22, G7).
+  (check-equal! "chr-decl: a file the reader gave up on declares nothing"
+                (list #f '() '() '())
+                (let ([info (info-at "vhc/chr/x.chr" ":- module(x, [type(t/0)].\n")])
+                  (list (cr:chr_info-module info)
+                        (cr:chr_info-declarations info)
+                        (cr:chr_info-sites info)
+                        (cr:chr_info-positions info))))
+
+  ;;; Two real files, by name and not by line
+
+  (check-equal! "chr-decl: ir.chr's top is a type and a constructor"
+                (list "def:top" "def:top:2" "def:top-bndr")
+                (let ([decls (cr:chr_info-declarations ir-info)])
+                  (list (anchor-of (decl-named decls cr:dk_type "top"))
+                        (anchor-of (decl-named decls cr:dk_constructor "top"))
+                        (anchor-of (decl-named decls cr:dk_field "top-bndr")))))
+
+  (check-equal! "chr-decl: core.chr's quoted constructor and its def pair"
+                (list "def:vhc-core" "def:def" "def:def:2")
+                (let ([decls (cr:chr_info-declarations core-info)])
+                  (list (anchor-of (decl-named decls cr:dk_constructor "vhc-core"))
+                        (anchor-of (decl-named decls cr:dk_type "def"))
+                        (anchor-of (decl-named decls cr:dk_constructor "def")))))
+
+  ;;; The corpus pass (spec §12, D41): every tracked .chr file, once
+  ;;; (corpus-file and corpus-count, above, since a let defines before it
+  ;;; checks)
+
+  ;; The pass's own numbers, printed like the Scheme resolver's: a check
+  ;; that says how much it read cannot pass on nothing.
+  (printf (string-append "chr-decl: ~a files, ~a declarations, ~a anchors,"
+                         " ~a sites (~a use, ~a unplaced)\n")
+          corpus-count corpus-declarations corpus-anchors corpus-sites
+          corpus-uses corpus-unplaced)
+
+  (check-equal! "chr-decl: no tracked YCHR file makes the walk raise"
+                '() raises)
+  (check-equal! "chr-decl: every file's anchors are distinct, and D32's scheme"
+                '() problems)
+  ;; The corpus is a floor and not an equality: a new .chr file must not turn
+  ;; a green suite red.
+  (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"
+                (list #t #t)
+                (list (>= corpus-count 41) (>= corpus-declarations 2400)))
+  ;; The class positions a page marks: one per `:-` sentence chr-markup
+  ;; classes today, and one per rule. The next task draws them from here, so
+  ;; every position is compared with the library's own, by value and in order.
+  (check-equal! "chr-decl: the directive positions agree with chr-markup's heads"
+                '()
+                (let loop ([rest corpus-files] [bad '()])
+                  (cond
+                    [(null? rest) (reverse bad)]
+                    [else
+                     (let* ([path (car rest)]
+                            [result (read-chr (read-file->string path))])
+                       (loop (cdr rest)
+                             (match result
+                               [(cr:read_failed err) bad]
+                               [(cr:read_ok tokens sentences)
+                                (let ([mine (directive-positions (chr-info result path))]
+                                      [theirs (head-positions sentences)])
+                                  (if (equal? mine theirs)
+                                      bad
+                                      (cons path bad)))])))]))))

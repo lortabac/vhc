@@ -7,7 +7,7 @@
 ;;; second set inside the first and the two cannot drift apart in silence.
 ;;; See Note [Which words are directives] for where the words come from.
 (library (code-explorer chr-words)
-  (export directive-word? declaring-directive-word? keyword-word?)
+  (export directive-word? declaring-directive-word? module-word? keyword-word?)
   (import (chezscheme) (vhc std))
 
   #| Note [Which words are directives]
@@ -70,6 +70,11 @@
   ;; Is name one of the six §6.2's table declares, and so one T03 parses?
   (define (declaring-directive-word? name)
     (some? (memp (lambda (word) (string=? word name)) declaring-directive-words)))
+
+  ;; Is name the word a `:- module(...)` directive heads with? The header's
+  ;; own word: `module` is in no operator table, so it is an atom that makes a
+  ;; directive by standing after `:-` (§6.2).
+  (define (module-word? name) (string=? name "module"))
 
   ;; Is name one of the nine word operators and keywords of the dialect?
   (define (keyword-word? name)

@@ -18,6 +18,7 @@
 (library (code-explorer scheme-resolve)
   (export resolve-file toplevel-forms file-interface file-imports)
   (import (chezscheme) (vhc std) (vhc match)
+          (code-explorer anchor)
           (code-explorer scheme-import)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -159,58 +160,6 @@
        (cs:make-group open (without-datum-comments items) close)]
       [(cs:quoted mark inner) (cs:make-quoted mark (drop-datum-comments inner))]))
 
-  ;;; Anchors
-
-  ;; Is ch kept as it is in an anchor (G2)? The safe set is A-Z a-z 0-9 and
-  ;; ! $ % & * + - . / < = > ? @ ^ _ ~, but % is encoded anyway: G2 keeps
-  ;; it, and then a name that holds `%3A` would give the anchor of a name
-  ;; that holds `:`. Encoding it too makes the mapping injective, and D32
-  ;; records the change.
-  (define (anchor-char? ch)
-    (or (and (char>=? ch #\a) (char<=? ch #\z))
-        (and (char>=? ch #\A) (char<=? ch #\Z))
-        (and (char>=? ch #\0) (char<=? ch #\9))
-        (some? (memv ch (list #\! #\$ #\& #\* #\+ #\- #\. #\/ #\< #\= #\>
-                              #\? #\@ #\^ #\_ #\~)))))
-
-  ;; The anchor of a definition's name (spec §4.4, G2): `def:` and the name
-  ;; with every unsafe character as %HH, upper case, one %HH per UTF-8 byte.
-  (define (def-anchor name)
-    (string-append "def:" (encode-name name)))
-
-  ;; The name as an anchor holds it: every unsafe character encoded.
-  (define (encode-name name)
-    (let-values ([(port done) (open-string-output-port)])
-      (let ([len (string-length name)])
-        (let loop ([i 0])
-          (unless (= i len)
-            (let ([ch (string-ref name i)])
-              (if (anchor-char? ch)
-                  (put-string port (string ch))
-                  (encode-char port ch)))
-            (loop (+ i 1)))))
-      (done)))
-
-  ;; One character, as %HH per byte of its UTF-8 encoding, to port.
-  (define (encode-char port ch)
-    (let ([bytes (string->utf8 (string ch))])
-      (let ([len (bytevector-length bytes)])
-        (let loop ([i 0])
-          (unless (= i len)
-            (put-string port "%")
-            (put-string port (hex-byte (bytevector-u8-ref bytes i)))
-            (loop (+ i 1)))))))
-
-  ;; One byte as two upper-case hex digits.
-  (define (hex-byte byte)
-    (string (hex-digit (quotient byte 16)) (hex-digit (remainder byte 16))))
-
-  ;; The digit of a value below 16.
-  (define (hex-digit n)
-    (if (< n 10)
-        (integer->char (+ (char->integer #\0) n))
-        (integer->char (+ (char->integer #\A) (- n 10)))))
-
   ;;; The header
 
   ;; What a file's header says about it (spec §5.2): the library name of a
@@ -278,8 +227,10 @@
   ;; The entries of an export list, in header order. A name the file
   ;; defines is that definition's anchor; a name it does not define gets
   ;; the export list's own, `exp:` and the encoded name (§4.4), with the
-  ;; `:2` of a repeat. The index follows such a name one step to the
-  ;; library that does define it (§5.4); the file itself can't.
+  ;; `:2` of a repeat. The anchor's spelling is (code-explorer anchor)'s,
+  ;; one scheme for both languages (D32); the count is this walk's. The
+  ;; index follows such a name one step to the library that does define it
+  ;; (§5.4); the file itself can't.
   (define (export-entries tokens definitions)
     (let loop ([rest tokens] [counts '()] [entries '()])
       (cond
@@ -289,7 +240,11 @@
                 [name (cs:token-text tok)]
                 [n (+ 1 (count-of counts name))]
                 [defined? (some? (memp (lambda (d) (string=? d name)) definitions))]
-                [anchor (if defined? (def-anchor name) (export-anchor name n))])
+                ;; A name the file defines takes the first `def:` anchor: the
+                ;; one its definition mints, which is also the first anchor of
+                ;; that base in the file, so a re-export and a definition
+                ;; cannot disagree about where a page goes.
+                [anchor (if defined? (def-anchor name 1) (exp-anchor name n))])
            (loop (cdr rest)
                  (cons (pair name n) counts)
                  (cons (make-export-entry tok name anchor defined?) entries)))])))
@@ -302,12 +257,6 @@
         [else
          (let ([counted (car rest)])
            (if (string=? (fst counted) name) (snd counted) (loop (cdr rest))))])))
-
-  ;; The anchor of a name a file exports and does not define (§4.4): `exp:`
-  ;; and the name encoded as `def:` encodes it, with the n-th's suffix.
-  (define (export-anchor name n)
-    (let ([anchor (string-append "exp:" (encode-name name))])
-      (if (= n 1) anchor (string-append anchor ":" (number->string n)))))
 
   ;; The exports a file's header lists (spec §5.4): one per entry, with the
   ;; file it is anchored in — the file itself, since a re-export holds its
@@ -630,17 +579,15 @@
       (if n n 0)))
 
   ;; The definition record of a minted name, the n-th definition of that name
-  ;; in the file: G2's anchor, with the :N suffix from the second on. The
-  ;; anchor comes from the name, not from the token: a constructor's name is
+  ;; in the file: G2's anchor, with the :N suffix from the second on
+  ;; ((code-explorer anchor)'s scheme, one for both languages). The anchor
+  ;; comes from the name, not from the token: a constructor's name is
   ;; longer than the record name it is written at.
   (define (minted->definition m n)
-    (let ([anchor (def-anchor (minted-name m))])
-      (cs:make-definition (minted-kind m)
-                          (if (= n 1)
-                              anchor
-                              (string-append anchor ":" (number->string n)))
-                          (minted-token m)
-                          (minted-name m))))
+    (cs:make-definition (minted-kind m)
+                        (def-anchor (minted-name m) n)
+                        (minted-token m)
+                        (minted-name m)))
 
   ;;; The environment
 
