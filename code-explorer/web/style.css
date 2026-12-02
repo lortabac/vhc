@@ -272,6 +272,16 @@ main {
   cursor: pointer;
 }
 
+/* A nested directory's contents sit one step right of its own summary
+   (spec §4.1, D37): the margin is on the nested <details> alone, so it
+   accumulates with the nesting and needs no rule per depth, while a
+   top-level directory stays flush and lines up with the files beside it.
+   The deepest path this repo has — six levels — takes 4em of the 20em
+   sidebar. */
+.tree details details {
+  margin-left: 0.8em;
+}
+
 details:target > summary {
   background: var(--mark);
 }
