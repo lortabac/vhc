@@ -18,11 +18,12 @@
     build-chr-index
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
-    chr-index-names
+    chr-index-names chr-index-schema
     ;; What §6.3 places, and what the report gets
     chr-place chr-file-gaps)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
+          (code-explorer chr-schema)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -45,7 +46,9 @@
   page is the file's own text. What a lookup needs is not the text but the
   declaration data (code-explorer chr-decl) made from the first read, and
   `chr-page-body` takes that record from the index (`chr-index-info`) rather
-  than walking the same text a second time.
+  than walking the same text a second time. The names §6.4 generates for a
+  file are made in the same step, where its declarations are already in hand
+  (`chr-index-schema`), so its text is still read twice and no more.
   |#
 
   #| Note [A module's file and a module's name]
@@ -100,10 +103,11 @@
   ;;; The index
 
   ;; The run's `.chr` files (Note [A module's file and a module's name]): the
-  ;; paths in path order, the record of the file at each path, and the module
-  ;; names, each with the paths that can be its file, in path order.
+  ;; paths in path order, the record of the file at each path, the module
+  ;; names, each with the paths that can be its file, in path order, and the
+  ;; names §6.4 generates for each file that reads.
   (define-record-type chr-index
-    (fields paths by-path by-module)
+    (fields paths by-path by-module schemas)
     (sealed #t))
 
   ;; The record of the file at path, none when the run has no such file: a
@@ -128,6 +132,12 @@
     (let ([paths (hashtable-lookup (chr-index-by-module index) name)])
       (if paths (reverse paths) '())))
 
+  ;; The names §6.4 generates for the file at path (code-explorer chr-schema),
+  ;; none when the run has no such file or the file does not read: a file the
+  ;; reader gave up on declares nothing, so it generates no name.
+  (define (chr-index-schema index path)
+    (hashtable-lookup (chr-index-schemas index) path))
+
   ;; Every name the run's `.chr` files declare, in path order and then file
   ;; order: a `.chr` declaration is a top-level definition of the repo like a
   ;; Scheme one (§6.2), so D29's rule — does the repo define this name — asks
@@ -150,7 +160,8 @@
   (define (build-chr-index root paths)
     (let* ([chr-paths (list-sort string<? (filter chr-path? paths))]
            [by-path (make-hashtable string-hash string=?)]
-           [by-module (make-hashtable string-hash string=?)])
+           [by-module (make-hashtable string-hash string=?)]
+           [schemas (make-hashtable string-hash string=?)])
       (for-each
        (lambda (path)
          (let ([info (file-info root path)])
@@ -159,9 +170,15 @@
              ;; A file declares its own name: the table holds the files whose
              ;; name and declaration agree, as §6.3's steps require.
              (when (and module (string=? (base-name path) (file-name module)))
-               (add-module! by-module module path)))))
+               (add-module! by-module module path))
+             ;; §6.4's names, made here from the declarations this read
+             ;; already gave: a file with no module is one the reader gave up
+             ;; on, and it has none (chr-decl).
+             (when module
+               (hashtable-set! schemas path
+                               (module-schema (cr:chr_info-declarations info)))))))
        chr-paths)
-      (make-chr-index chr-paths by-path by-module)))
+      (make-chr-index chr-paths by-path by-module schemas)))
 
   ;; Does path name a YCHR file? The extension decides, as it decides a page's
   ;; kind (§3).
@@ -180,7 +197,7 @@
   ;; page is a banner (D22), and a path that finds it still links.
   (define (file-info root path)
     (match (file->content (string-append root "/" path))
-      [(cx:text_content text) (chr-info (read-chr text) path)]
+      [(cx:text_content text) (chr-info text (read-chr text) path)]
       [(cx:stub_content _ _) (cr:make-chr_info none '() '() '() '())]))
 
   ;; The declarations of a file that define a name: a type, a constructor, a

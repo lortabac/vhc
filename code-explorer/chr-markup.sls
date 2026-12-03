@@ -430,7 +430,7 @@
   (define (chr-page-body text result path depth index)
     (match result
       [(cr:read_ok tokens _)
-       (let* ([info (chr-place path (indexed-info result path index) index)]
+       (let* ([info (chr-place path (indexed-info text result path index) index)]
               [context (make-piece-context
                         path depth index
                         (tooltips-of (cr:chr_info-declarations info))
@@ -449,10 +449,11 @@
                none)]))
 
   ;; The record of this file's walk: the index's, when the run's list named the
-  ;; path, and otherwise the one this page's own read made.
-  (define (indexed-info result path index)
+  ;; path, and otherwise the one this page's own read made, slicing a field's
+  ;; type text out of text.
+  (define (indexed-info text result path index)
     (let ([info (chr-index-info index path)])
-      (if info info (chr-info result path))))
+      (if info info (chr-info text result path))))
 
   ;; What the page's header and outline say (§4.1, §4.6): the module's name,
   ;; bare — a YCHR module is named without parentheses, `ir` and not `(ir)`

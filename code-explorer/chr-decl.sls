@@ -20,7 +20,7 @@
     ;; chr-index): the same rule, one copy
     entry-at? find-declaration find-named)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer chr-read) (code-explorer chr-words)
+          (code-explorer text) (code-explorer chr-read) (code-explorer chr-words)
           (code-explorer anchor)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -259,17 +259,19 @@
 
   ;; What one file's walk has built: the count of each anchor base minted so
   ;; far (D32), every declaration of the file and every class position, both
-  ;; in reverse, its `use_module`s in reverse, and the declarations and sites
-  ;; of the sentence being walked, also in reverse (Note [The two passes
-  ;; agree]).
+  ;; in reverse, its `use_module`s in reverse, the declarations and sites of
+  ;; the sentence being walked, also in reverse (Note [The two passes agree]),
+  ;; and the file's own lines, which a field's type text is a slice of (§6.4).
   (define-record-type walker
     (fields (mutable counts) (mutable all) (mutable positions)
-            (mutable imports) (mutable declarations) (mutable sites))
+            (mutable imports) (mutable declarations) (mutable sites)
+            lines)
     (sealed #t))
 
-  ;; A walk over no sentence yet.
-  (define (new-walker)
-    (make-walker (make-hashtable string-hash string=?) '() '() '() '() '()))
+  ;; A walk over no sentence yet, slicing what it finds out of text.
+  (define (new-walker text)
+    (make-walker (make-hashtable string-hash string=?) '() '() '() '() '()
+                 (split-lines text)))
 
   ;; A sentence's contribution to the page, in file order: its declarations
   ;; and its sites. header? marks the chunk the `:- module` directive makes,
@@ -329,9 +331,10 @@
   ;; A declaration about to be minted, but for the token it stands on: what
   ;; §6.2's row says about it. ty is the type a constructor or a field belongs
   ;; to, and owner the constructor a field belongs to; both are none for every
-  ;; other row.
+  ;; other row. label and type_text are a field's, and none for every other
+  ;; row (Note [A field's type text]).
   (define-record-type declaring
-    (fields kind name ty owner arity)
+    (fields kind name ty owner arity label type_text)
     (sealed #t))
 
   ;; One declaration and the site its anchor is written on, minted from the
@@ -355,12 +358,87 @@
                                                (declaring-ty decl)
                                                (declaring-owner decl)
                                                (declaring-arity decl)
-                                               #f))
+                                               #f
+                                               (declaring-label decl)
+                                               (declaring-type_text decl)))
       (add-site! w (cr:make-site cr:def_site (cr:token-line tok)
                                  (cr:token-col tok) (declaring-name decl)
                                  (declaring-arity decl)
                                  (some (declaring-kind decl))
                                  (some anchor) none none))))
+
+  ;;; A field's type text
+
+  #| Note [A field's type text]
+
+  §6.4's table needs two things of a field, and only the source has them: its
+  label, and its type as the source spells it. G5 quotes a field's type in a
+  tooltip, and the generated schema prints that type normalised: `(fun(int,
+  string) -> bool)` is `run`'s in `tests/unit/chr/sig_shapes.chr`, and
+  `("->" (fun int string) bool)` is what `build/gen` holds. So a tooltip
+  cannot be rendered off the schema, and this file slices the source.
+
+  A slice runs from the first token of the field's type to one column past
+  its last (`item-end`), over the file's lines as (code-explorer text) splits
+  them. What a column is, (code-explorer chr-read)'s `advance` says: 1-based,
+  one per character, a `\r` and a `→` included. So a span inside one line is a
+  `substring`, and a longer one keeps the newlines between its lines. A CRLF
+  inside a multi-line type expression loses its `\r`, which no tooltip can
+  show; no tracked `.chr` has one.
+
+  Only a field sets the two. A constructor's fields are its own field
+  declarations' — the walk mints one per field, in field order — so nothing
+  here has to look at a field twice.
+  |#
+
+  ;; Where an item starts: the position of the first token it is written
+  ;; with, its own for a leaf and the `(` for a group.
+  (define (item-start item)
+    (match item
+      [(cr:leaf tok _) (values (cr:token-line tok) (cr:token-col tok))]
+      [(cr:group open _ _) (values (cr:token-line open) (cr:token-col open))]))
+
+  ;; Where an item ends, one column past its last character: the token it
+  ;; ends with, which is a group's `)`.
+  (define (item-end item)
+    (match item
+      [(cr:leaf tok _)
+       (values (cr:token-line tok)
+               (+ (cr:token-col tok) (string-length (cr:token-text tok))))]
+      [(cr:group _ _ close)
+       (values (cr:token-line close) (+ (cr:token-col close) 1))]))
+
+  ;; The last item of items, which is not empty.
+  (define (last-item items)
+    (if (null? (cdr items)) (car items) (last-item (cdr items))))
+
+  ;; The source text of an item list, from its first token to its last, "" for
+  ;; a list of none: a field's type, as the source spells it (Note [A field's
+  ;; type text]).
+  (define (items-text w items)
+    (if (null? items)
+        ""
+        (let-values ([(end-line end-col) (item-end (last-item items))])
+          (let-values ([(start-line start-col) (item-start (car items))])
+            (slice-lines (walker-lines w) start-line start-col
+                         end-line end-col)))))
+
+  ;; The text of lines from-line to to-line, from from-col on the first and
+  ;; up to to-col on the last, and whole in between. A column past the end of
+  ;; its line stops at it.
+  (define (slice-lines lines from-line from-col to-line to-col)
+    (call-with-string-output-port
+     (lambda (out)
+       (let loop ([rest lines] [n 1])
+         (unless (null? rest)
+           (when (and (>= n from-line) (<= n to-line))
+             (let* ([line (car rest)]
+                    [len (string-length line)]
+                    [start (if (= n from-line) (min (- from-col 1) len) 0)]
+                    [end (if (= n to-line) (min (- to-col 1) len) len)])
+               (unless (= n from-line) (write-char #\newline out))
+               (display (substring line start end) out)))
+           (loop (cdr rest) (+ n 1)))))))
 
   ;;; The directives
 
@@ -386,17 +464,21 @@
 
   ;; The declaration a row of no type makes: a type, a constraint, a function.
   (define (plain-declaration kind name arity)
-    (make-declaring kind name none none arity))
+    (make-declaring kind name none none arity none none))
 
   ;; The declaration a constructor makes: its name, the type it belongs to, and
   ;; its field count.
   (define (constructor-declaration name type-name arity)
-    (make-declaring cr:dk_constructor name (some type-name) none arity))
+    (make-declaring cr:dk_constructor name (some type-name) none arity
+                    none none))
 
   ;; The declaration a field makes: `L`'s or `C-i`'s name, the type the field
-  ;; is a field of, and the constructor it is written in.
-  (define (field-declaration name type-name con-name)
-    (make-declaring cr:dk_field name (some type-name) (some con-name) 0))
+  ;; is a field of, the constructor it is written in, and its label and its
+  ;; type text — `none` for the label of a positional field, and never for
+  ;; the text.
+  (define (field-declaration name type-name con-name label type-text)
+    (make-declaring cr:dk_field name (some type-name) (some con-name) 0
+                    label type-text))
 
   ;; `:- chr_type T(params) ---> C(...) ; ...`: the type, then each
   ;; constructor with its fields, in order (Note [Unlabelled fields]). A
@@ -478,7 +560,8 @@
         (unless (field-labelled? (car rest))
           (mint! w (field-declaration (string-append con-name "-"
                                                      (number->string i))
-                                      type-name con-name)
+                                      type-name con-name
+                                      none (some (items-text w (car rest))))
                  con-tok))
         (loop (cdr rest) (+ i 1)))))
 
@@ -501,7 +584,9 @@
               (begin
                 (mint! w (field-declaration (string-append con-name "-"
                                                            (atom-name tok))
-                                            type-name con-name)
+                                            type-name con-name
+                                            (some (atom-name tok))
+                                            (some (items-text w (drop field 2))))
                        tok)
                 (declare-type-uses! w (drop field 2)))
               (void)))
@@ -605,7 +690,7 @@
                                                    none
                                                    (cr:token-line tok)
                                                    (cr:token-col tok)
-                                                   none none 0 #f))
+                                                   none none 0 #f none none))
           (void))))
 
   ;;; The imports
@@ -911,7 +996,7 @@
            [else (some (cr:make-declaration kind (atom-name tok) none
                                             (cr:token-line tok)
                                             (cr:token-col tok)
-                                            none none arity #t))]))]
+                                            none none arity #t none none))]))]
       [else none]))
 
   ;;; The export marks
@@ -1034,7 +1119,7 @@
     (cr:make-declaration cr:dk_export
                          (cr:declaration-name entry) (some anchor)
                          (cr:declaration-line entry) (cr:declaration-col entry)
-                         none none (cr:declaration-arity entry) #t))
+                         none none (cr:declaration-arity entry) #t none none))
 
   ;; The site an `exp:` declaration's anchor is written on.
   (define (entry-def-site entry anchor)
@@ -1207,8 +1292,8 @@
 
   ;; The declarations of one readable file: two passes over its sentences and
   ;; the header's lists between them (Note [The two passes agree]).
-  (define (walk sentences path)
-    (let* ([w (new-walker)]
+  (define (walk text sentences path)
+    (let* ([w (new-walker text)]
            [chunks (chunks-of! w sentences)]
            [declarations (reverse (walker-all w))]
            [positions (reverse (walker-positions w))]
@@ -1225,12 +1310,14 @@
                imports)))))))
 
   ;; What one read of a YCHR text declares (§6.2): its module, every
-  ;; declaration with its anchor and its export mark, the name sites, the
-  ;; class positions and the `use_module`s, in file order. path is the file's
-  ;; path in the repo: it names a file with no `:- module` (G7). Pure: no
-  ;; I/O, no state outside the call, and nothing it can raise on — a file the
+  ;; declaration with its anchor, its export mark and the label and type text
+  ;; a field has, the name sites, the class positions and the `use_module`s,
+  ;; in file order. text is the file's own words, which a field's type text
+  ;; is a slice of (§6.4, Note [A field's type text]); path is the file's path
+  ;; in the repo, which names a file with no `:- module` (G7). Pure: no I/O,
+  ;; no state outside the call, and nothing it can raise on — a file the
   ;; reader gave up on declares nothing.
-  (define (chr-info result path)
+  (define (chr-info text result path)
     (match result
-      [(cr:read_ok tokens sentences) (walk sentences path)]
+      [(cr:read_ok tokens sentences) (walk text sentences path)]
       [(cr:read_failed err) (cr:make-chr_info none '() '() '() '())])))

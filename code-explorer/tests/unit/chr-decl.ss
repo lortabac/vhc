@@ -26,6 +26,31 @@
           (cr:declaration-ty d) (cr:declaration-owner d)
           (cr:declaration-arity d) (cr:declaration-exported d)))
 
+  ;; The two things only a field carries: its label and its type as the source
+  ;; spells it (§6.2, G5). Every other row has neither.
+  (define (field-text-view d)
+    (list (cr:declaration-label d) (cr:declaration-type_text d)))
+
+  ;; The label and type text of the declarations called name in a text.
+  (define (texts-named text name)
+    (map field-text-view
+         (filter (lambda (d) (string=? (cr:declaration-name d) name))
+                 (decls-of text))))
+
+  ;; The views of the declarations of a text that are no field.
+  (define (non-field-texts text)
+    (map field-text-view
+         (filter (lambda (d) (not (cr:dk_field? (cr:declaration-kind d))))
+                 (decls-of text))))
+
+  ;; The values of values, once each, in the order they first appear.
+  (define (distinct values)
+    (let loop ([rest values] [done '()])
+      (cond
+        [(null? rest) (reverse done)]
+        [(some? (memp (lambda (v) (equal? v (car rest))) done)) (loop (cdr rest) done)]
+        [else (loop (cdr rest) (cons (car rest) done))])))
+
   ;; Where a declaration stands, as (line col).
   (define (decl-position d)
     (list (cr:declaration-line d) (cr:declaration-col d)))
@@ -136,9 +161,9 @@
 
   ;; The info of a text read at a fixed path: a file with no `:- module`
   ;; takes the path's last component (G7), so the path is part of the check.
-  (define (info-of text) (chr-info (read-chr text) "vhc/chr/probe.chr"))
+  (define (info-of text) (chr-info text (read-chr text) "vhc/chr/probe.chr"))
 
-  (define (info-at path text) (chr-info (read-chr text) path))
+  (define (info-at path text) (chr-info text (read-chr text) path))
 
   ;; The views of the declarations of a text.
   (define (views-of text) (map decl-view (decls-of text)))
@@ -524,23 +549,35 @@
                    (number->string (cr:site-col site)) ": " problem
                    " (the site of " (cr:site-name site) ")"))
 
+  ;; The declarations of a file that carry a label or a type text and are no
+  ;; field: only a field sets either (§6.2, G5).
+  (define (label-problems path decls)
+    (map (lambda (decl)
+           (string-append path ": " (cr:declaration-name decl)
+                          ": only a field has a label or a type text"))
+         (filter (lambda (decl)
+                   (and (not (cr:dk_field? (cr:declaration-kind decl)))
+                        (or (some? (cr:declaration-label decl))
+                            (some? (cr:declaration-type_text decl)))))
+                 decls)))
+
   ;; What one tracked file gave the pass: whether the read or the walk raised,
   ;; the counts it added, and everything it broke (D41: a raise is a value with
   ;; the path in it, not the end of the pass).
   (define-record-type file-result
-    (fields crashed? declarations anchors sites uses unplaced problems)
+    (fields crashed? declarations anchors sites uses unplaced problems labels)
     (sealed #t))
 
   (define (corpus-file path)
     (guard (c [else (make-file-result
                      #t 0 0 0 0 0
-                     (list (string-append path ": raised")))])
+                     (list (string-append path ": raised")) '())])
       (let ([text (read-file->string path)])
         (let ([result (read-chr text)])
           (match result
-            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '())]
+            [(cr:read_failed err) (make-file-result #f 0 0 0 0 0 '() '())]
             [(cr:read_ok tokens sentences)
-             (let* ([info (chr-info result path)]
+             (let* ([info (chr-info text result path)]
                     [decls (cr:chr_info-declarations info)]
                     [sites (cr:chr_info-sites info)]
                     [table (position-table tokens)]
@@ -558,7 +595,8 @@
                  (site-problems path text table info)
                  (site-field-problems path sites)
                  (site-order-problems path sites)
-                 (site-token-problems path table sites))))])))))
+                 (site-token-problems path table sites))
+                (label-problems path decls)))])))))
 
   ;; Where the pass is: the counts it printed, and what it found.
   (define corpus-files (filter chr-path? (tracked-paths!)))
@@ -577,6 +615,8 @@
 
   (define corpus-unplaced 0)
 
+  (define corpus-labels '())
+
   ;; The pass over every tracked .chr file, run here and nowhere else. It is
   ;; a definition and not a bare expression: a let body defines before it
   ;; checks, so everything the checks read has to be defined first.
@@ -592,6 +632,7 @@
            (set! corpus-uses (+ corpus-uses (file-result-uses file)))
            (set! corpus-unplaced (+ corpus-unplaced (file-result-unplaced file)))
            (when (file-result-crashed? file) (set! raises (cons path raises)))
+           (set! corpus-labels (append (file-result-labels file) corpus-labels))
            (unless (null? (file-result-problems file))
              (set! problems (append (file-result-problems file) problems)))))
        corpus-files)
@@ -918,6 +959,38 @@
                         (anchor-of (decl-named decls cr:dk_type "def"))
                         (anchor-of (decl-named decls cr:dk_constructor "def")))))
 
+  ;;; The two things only a field carries (G5)
+
+  (check-equal! "chr-decl: a labelled field has its label and its source type"
+                (list (list (list (some "rhs") (some "int"))))
+                (list (texts-named ":- chr_type t ---> c(rhs :: int).\n" "c-rhs")))
+
+  (check-equal! "chr-decl: a positional field has no label and its whole field"
+                (list (list (list none (some "int")))
+                      (list (list none (some "list(shape)"))))
+                (list (texts-named ":- chr_type p ---> pt(int, list(shape)).\n" "pt-1")
+                      (texts-named ":- chr_type p ---> pt(int, list(shape)).\n" "pt-2")))
+
+  ;; The slice keeps what the source has and adds nothing: the indentation of a
+  ;; second line is the source's, and so is the newline.
+  (check-equal! "chr-decl: a type text that crosses a line keeps the newline"
+                (list (list (list (some "t")
+                                  (some (string-append "list(int," "\n" "int)")))))
+                (list (texts-named ":- chr_type q ---> c(t :: list(int,\nint)).\n"
+                                   "c-t")))
+
+  ;; A type, a constructor, a constraint, a function, a rule and an export
+  ;; entry: none of them has a label or a type text.
+  (check-equal! "chr-decl: no non-field row carries a label or a type text"
+                (list (list #f #f))
+                (distinct
+                 (non-field-texts
+                  (string-append ":- module(m, [type(zz/0)]).\n"
+                                 ":- chr_type t ---> c(rhs :: int).\n"
+                                 ":- chr_constraint con/1.\n"
+                                 ":- function (f(x) -> int).\n"
+                                 "rule @ con(X) <=> true.\n"))))
+
   ;;; The corpus pass (spec §12, D41): every tracked .chr file, once
   ;;; (corpus-file and corpus-count, above, since a let defines before it
   ;;; checks)
@@ -933,6 +1006,9 @@
                 '() raises)
   (check-equal! "chr-decl: every file's anchors are distinct, and D32's scheme"
                 '() problems)
+
+  (check-equal! "chr-decl: only a field carries a label or a type text"
+                '() corpus-labels)
   ;; The corpus is a floor and not an equality: a new .chr file must not turn
   ;; a green suite red.
   (check-equal! "chr-decl: the corpus is at least 41 files and 2,400 declarations"

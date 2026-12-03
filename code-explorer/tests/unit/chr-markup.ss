@@ -49,8 +49,9 @@
 ;; The classes of a read result's positions, as the page marks them:
 ;; (code-explorer chr-decl) finds the positions while it walks the sentences,
 ;; and the markup reads no sentence of its own.
-(define (marks-of result)
-  (position-marks (cr:chr_info-positions (chr-info result "vhc/chr/probe.chr"))))
+(define (marks-of text result)
+  (position-marks
+   (cr:chr_info-positions (chr-info text result "vhc/chr/probe.chr"))))
 
 ;; The classes of a text's tokens, in file order, as (text . class) pairs:
 ;; the word a page writes, or "plain" for a token it leaves alone.
@@ -58,7 +59,7 @@
   (let ([result (read-chr text)])
     (match result
       [(cr:read_ok tokens _)
-       (let ([marks (marks-of result)])
+       (let ([marks (marks-of text result)])
          (map (lambda (tok)
                 (cons (cr:token-text tok)
                       (let ([mark (chr-marked-kind tok marks)])

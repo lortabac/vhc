@@ -13,7 +13,9 @@
 :- module(cx_chr, [type(token_kind/0), type(token/0), type(item/0),
                    type(sentence/0), type(read_reason/0), type(read_error/0),
                    type(read_result/0), type(declaration_kind/0),
-                   type(declaration/0), type(site_kind/0), type(guess_reason/0),
+                   type(declaration/0), type(generated_field/0),
+                   type(generated_subject/0), type(generated_name/0),
+                   type(site_kind/0), type(guess_reason/0),
                    type(site/0),
                    type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
@@ -130,12 +132,69 @@
 % entry stands for the type and all its constructors and labels (§6.2), a
 % `c/N` or `fun f/N` entry for the name it spells. A file with no
 % `:- module` exports everything it declares (G7).
+% label and type_text are the two things only a field sets (§6.4, G5): a
+% labelled field's label is its source label (`rhs` in `rhs :: rhs`) and its
+% type_text its type as the source spells it; a positional field's label is
+% none and its type_text the whole field, `int` for `pt(int, int)`. Every
+% other row has neither, and none is what they say.
 :- chr_type declaration ---> declaration(kind :: declaration_kind,
                                          name :: string, anchor :: opt(string),
                                          line :: int, col :: int,
                                          ty :: opt(string),
                                          owner :: opt(string), arity :: int,
-                                         exported :: bool).
+                                         exported :: bool,
+                                         label :: opt(string),
+                                         type_text :: opt(string)).
+
+% One field of a constructor as a tooltip spells it (§6.4, G5): the source
+% label, none for a positional field — the source writes neither a label nor
+% an index there — where the field stands among the constructor's, counting
+% from 1, and its type as the source spells it. The text is the source slice
+% and not the schema's normalised form: `run :: (fun(int, string) -> bool)`
+% is a field type no token renderer gets right.
+:- chr_type generated_field ---> generated_field(label :: opt(string),
+                                                 position :: int,
+                                                 text :: string).
+
+% What a generated name names (spec §6.4). gs_type is a `T-type?`, which
+% names the type and nothing else; gs_constructor a `make-C`, a `C?` or a
+% nullary `C`, and carries the type's name and the constructor's fields in
+% order, so a tooltip is a format and not a second walk of the file;
+% gs_field a `C-L`, a `C-with-L` or a `C-i`, and carries the type, the
+% constructor it is a field of and where it stands.
+:- chr_type generated_subject ---> gs_type(ty :: string)
+                                 ; gs_constructor(ty :: string,
+                                                 fields :: list(generated_field))
+                                 ; gs_field(ty :: string, owner :: string,
+                                            label :: opt(string),
+                                            position :: int).
+
+% One of the Scheme names §6.4 generates for a module, and the declaration it
+% lands on (D10): name is what a Scheme file writes once the import's prefix
+% is off (`top-with-rhs`), row the row of §6.2's table it belongs to, anchor
+% the anchor that declaration minted, already spelled (`def:top-rhs`), so a
+% link needs no lookup, and subject what its tooltip says (G5). Only three of
+% §6.2's seven rows occur: a dk_type, a dk_constructor and a dk_field.
+:- chr_type generated_name ---> generated_name(name :: string,
+                                               row :: declaration_kind,
+                                               anchor :: string,
+                                               subject :: generated_subject).
+
+% Note [Generated names]
+% (ychr ground-types M) exports one name per row of §6.4's table, and a name
+% here records what it names, which row it lands on and the anchor it lands
+% at. The table is YCHR's, not the spec's guess (SchemeTypes.hs at
+% f425e2a4): `T-type?` for a type with at least one constructor —
+% `typePredName` gives Nothing for a type with none, so an opaque type and a
+% `:- chr_type` with no constructor are one case; `make-C` and `C?` for a
+% constructor with fields, `C` and `C?` for a nullary one, all four from
+% `ctorNames`; `C-L` and `C-with-L` for a labelled field; `C-i`, counting
+% from 1, for a positional one, and no `C-with-i`, since `ctorNames` gives an
+% update for a labelled field only (G14).
+% A name YCHR would have to escape is not in the table at all. §6.4 has the
+% explorer leave it unresolved and report it (G15), and the names are built
+% from the source's own spelling, so a component the encoder would touch
+% takes its names away and leaves its siblings' alone.
 
 % What a name site is (spec §4.4, §6.2). def_site: a token a declaration's
 % anchor is written on — a declaration's own name, or a field's, or the

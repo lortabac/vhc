@@ -14,7 +14,8 @@
 ;;; top-level define here would shadow another file's, and a `let` body defines
 ;;; before it checks.
 (import (chezscheme) (code-explorer text) (code-explorer chr-read)
-        (code-explorer chr-decl) (code-explorer chr-index)
+        (code-explorer chr-decl) (code-explorer chr-schema)
+        (code-explorer chr-index)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:)
         (prefix (ychr ground-types cx_page) cx:))
@@ -25,7 +26,7 @@
 
   ;; The info of a text read at a path: a file with no `:- module` takes the
   ;; path's last component (G7), so the path is part of every check below.
-  (define (info-at path text) (chr-info (read-chr text) path))
+  (define (info-at path text) (chr-info text (read-chr text) path))
 
   ;; The info of a file of the repo, read as it is.
   (define (info-of-file path) (info-at path (read-file->string path)))
@@ -122,6 +123,12 @@
     (map (lambda (name) (list (cx:unresolved_name-name name)
                               (cx:unresolved_name-line name)))
          (cx:file_gaps-names gap)))
+
+  ;; The names §6.4 generates for a path of the run, in file order, '() when
+  ;; the run has no table for it — an unknown path and a broken file alike.
+  (define (schema-names-of-path index path)
+    (let ([table (chr-index-schema index path)])
+      (if table (map cr:generated_name-name (schema-names table)) '())))
 
   ;; Is name one of names?
   (define (member? names name)
@@ -244,8 +251,9 @@
   ;; with its path in it (D41).
   (define (tally-file! path)
     (guard (c [else (set! corpus-raises (cons path corpus-raises))])
-      (let* ([result (read-chr (read-file->string path))]
-             [raw (chr-info result path)]
+      (let* ([text (read-file->string path)]
+             [result (read-chr text)]
+             [raw (chr-info text result path)]
              [placed (chr-place path raw corpus-index)]
              [imports (cr:chr_info-imports raw)])
         (let loop ([before (cr:chr_info-sites raw)] [after (cr:chr_info-sites placed)])
@@ -435,6 +443,42 @@
                                          ":- use_module(broken).\n")])
                   (list (chr-index-module fixture-index "nested/broken.chr")
                         (cr:site-guess (car (cr:chr_info-sites info))))))
+
+  ;;; §6.4's names: made when the index is built, one table per file
+
+  (check-equal! "chr-index: a path's schema is what its declarations give"
+                (list #t)
+                (let* ([path "tests/unit/chr/shapes.chr"]
+                       [names (schema-names-of-path corpus-index path)]
+                       [theirs (map cr:generated_name-name
+                                    (schema-names
+                                     (module-schema
+                                      (cr:chr_info-declarations
+                                       (info-of-file path)))))])
+                  (list (equal? names theirs))))
+
+  (check-equal! "chr-index: a name the file does not generate is not there"
+                (list #f #t #t)
+                (let ([names (schema-names-of-path corpus-index
+                                                   "tests/unit/chr/shapes.chr")])
+                  (list (member? names "pt-with-1")
+                        (member? names "pt-1")
+                        (member? names "point-with-x"))))
+
+  ;; The table is made once per file, with the declarations the read already
+  ;; gave: two calls answer with one record, and a per-call module-schema would
+  ;; answer with two.
+  (check-equal! "chr-index: the same path twice is one table, not two"
+                (list #t)
+                (let* ([path "tests/unit/chr/shapes.chr"]
+                       [table (chr-index-schema corpus-index path)]
+                       [again (chr-index-schema corpus-index path)])
+                  (list (and table (equal? table again)))))
+
+  (check-equal! "chr-index: an unknown path and a broken file have no schema"
+                (list #f #f)
+                (list (some? (chr-index-schema corpus-index "nowhere/x.chr"))
+                      (some? (chr-index-schema fixture-index "nested/broken.chr"))))
 
   (check-equal! "chr-index: a library import is no site"
                 '()
