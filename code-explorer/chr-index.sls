@@ -12,15 +12,22 @@
 ;;; keyed by the module name a file declares, which answers one question of
 ;;; its own and supplies no candidate (Note [A module's file and a module's
 ;;; name]).
+;;;
+;;; The same build makes each module's schema library — the names §6.4 gives
+;;; it, with the anchor and the words a page shows (§5.5, code-explorer
+;;; chr-schema) — and answers which of a module's files a Scheme file's import
+;;; lands on (Note [The three steps of §6.3]).
 (library (code-explorer chr-index)
   (export
     ;; Building it
     build-chr-index
     ;; Asking it
     chr-index-paths chr-index-info chr-index-module chr-index-modules-of
-    chr-index-names chr-index-schema
+    chr-index-names
     ;; What §6.3 places, and what the report gets
-    chr-place chr-file-gaps)
+    chr-place chr-file-gaps
+    ;; What a Scheme file's schema import gets (§5.5)
+    chr-schema-modules chr-schema-file chr-placed-path chr-placed-guess)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer chr-read) (code-explorer chr-decl)
           (code-explorer chr-schema)
@@ -47,8 +54,10 @@
   declaration data (code-explorer chr-decl) made from the first read, and
   `chr-page-body` takes that record from the index (`chr-index-info`) rather
   than walking the same text a second time. The names §6.4 generates for a
-  file are made in the same step, where its declarations are already in hand
-  (`chr-index-schema`), so its text is still read twice and no more.
+  file are made in the same step, where its declarations are already in hand,
+  and so is the file's library, one per file (Note [A schema in a Scheme page]
+  in code-explorer chr's cx_chr). So its text is still read twice and no
+  more.
   |#
 
   #| Note [A module's file and a module's name]
@@ -72,9 +81,10 @@
   §6.3's steps can land on — which is why `wrong.chr` answers for no name at
   all, and why `use_module(right)` and this table agree that it is not
   `right`'s. `tests/unit/data/chr-dup/scheme.chr` beside `chr/scheme.chr` is
-  the case it exists for, and the task that asks is T06's (a schema import's
-  candidates). A caller that wants a file's declared name, mismatch and all,
-  asks `chr-index-module`: that is the path's answer, and not the name's.
+  the case it exists for, and `chr-schema-file` is what asks (a schema
+  import's candidates). A caller that wants a file's declared name, mismatch
+  and all, asks `chr-index-module`: that is the path's answer, and not the
+  name's.
   |#
 
   #| Note [The three steps of §6.3]
@@ -104,10 +114,11 @@
 
   ;; The run's `.chr` files (Note [A module's file and a module's name]): the
   ;; paths in path order, the record of the file at each path, the module
-  ;; names, each with the paths that can be its file, in path order, and the
-  ;; names §6.4 generates for each file that reads.
+  ;; names, each with the paths that can be its file, in path order, and one
+  ;; schema library per file that is its module's (Note [A schema in a Scheme
+  ;; page] in code-explorer chr's cx_chr).
   (define-record-type chr-index
-    (fields paths by-path by-module schemas)
+    (fields paths by-path by-module schema-modules)
     (sealed #t))
 
   ;; The record of the file at path, none when the run has no such file: a
@@ -132,11 +143,12 @@
     (let ([paths (hashtable-lookup (chr-index-by-module index) name)])
       (if paths (reverse paths) '())))
 
-  ;; The names §6.4 generates for the file at path (code-explorer chr-schema),
-  ;; none when the run has no such file or the file does not read: a file the
-  ;; reader gave up on declares nothing, so it generates no name.
-  (define (chr-index-schema index path)
-    (hashtable-lookup (chr-index-schemas index) path))
+  ;; The schema libraries of the run, in path order: one per readable file that
+  ;; declares the module its own name spells (Note [A schema in a Scheme page]
+  ;; in code-explorer chr's cx_chr). The same list every time, and what the run
+  ;; hands the Scheme index next (code-explorer main).
+  (define (chr-schema-modules index)
+    (chr-index-schema-modules index))
 
   ;; Every name the run's `.chr` files declare, in path order and then file
   ;; order: a `.chr` declaration is a top-level definition of the repo like a
@@ -155,30 +167,56 @@
 
   ;;; Building it
 
-  ;; The `.chr` files among paths, read from root: one read per file (Note
-  ;; [The index holds the run's list and nothing else]).
+  ;; The `.chr` files among paths, read from root: one read per file, and the
+  ;; modules' libraries once every file is read (Note [The index holds the
+  ;; run's list and nothing else]).
   (define (build-chr-index root paths)
     (let* ([chr-paths (list-sort string<? (filter chr-path? paths))]
            [by-path (make-hashtable string-hash string=?)]
-           [by-module (make-hashtable string-hash string=?)]
-           [schemas (make-hashtable string-hash string=?)])
+           [by-module (make-hashtable string-hash string=?)])
       (for-each
        (lambda (path)
          (let ([info (file-info root path)])
            (hashtable-set! by-path path info)
+           ;; A file declares its own name: the table holds the files whose
+           ;; name and declaration agree, as §6.3's steps require.
            (let ([module (cr:chr_info-module info)])
-             ;; A file declares its own name: the table holds the files whose
-             ;; name and declaration agree, as §6.3's steps require.
              (when (and module (string=? (base-name path) (file-name module)))
-               (add-module! by-module module path))
-             ;; §6.4's names, made here from the declarations this read
-             ;; already gave: a file with no module is one the reader gave up
-             ;; on, and it has none (chr-decl).
-             (when module
-               (hashtable-set! schemas path
-                               (module-schema (cr:chr_info-declarations info)))))))
+               (add-module! by-module module path)))))
        chr-paths)
-      (make-chr-index chr-paths by-path by-module schemas)))
+      ;; The libraries, in a second pass: one per file, and a file's module is
+      ;; known from its own read.
+      (make-chr-index chr-paths by-path by-module
+                      (schema-modules-of chr-paths by-path))))
+
+  ;; One schema library per readable `.chr` file of the run, in path order: a
+  ;; file's names stay with the file, since two files may spell one module and
+  ;; a name must not leave the page that holds its anchor (Note [A schema in a
+  ;; Scheme page] in code-explorer chr's cx_chr).
+  (define (schema-modules-of chr-paths by-path)
+    (let loop ([rest chr-paths] [done '()])
+      (cond
+        [(null? rest) (reverse done)]
+        [else
+         (let ([path (car rest)])
+           (let ([info (hashtable-lookup by-path path)])
+             (if info
+                 (loop (cdr rest) (append (new-schema path info) done))
+                 (loop (cdr rest) done))))])))
+
+  ;; The library info's file makes, none unless it is `M.chr` and declares `M`:
+  ;; the file a module's name names, and not just some file that spells it
+  ;; (Note [A module's file and a module's name]). A list, so the caller
+  ;; appends it on as it is.
+  (define (new-schema path info)
+    (let ([module (cr:chr_info-module info)])
+      (cond
+        [(not module) '()]
+        [(not (string=? (base-name path) (file-name module))) '()]
+        [else
+         (list (build-schema-module module path
+                                    (module-schema
+                                     (cr:chr_info-declarations info))))])))
 
   ;; Does path name a YCHR file? The extension decides, as it decides a page's
   ;; kind (§3).
@@ -225,8 +263,10 @@
   ;;; §6.3's lookup
 
   ;; The file a module's name names, and why it is a guess when it is one
-  ;; (§6.3, Note [The three steps of §6.3]).
-  (define-record-type placed
+  ;; (§6.3, Note [The three steps of §6.3]). A Scheme file's schema import
+  ;; gets one too (chr-schema-file), so its two readers are exported and §6.3
+  ;; is read by one shape.
+  (define-record-type chr-placed
     (fields path guess)
     (sealed #t))
 
@@ -234,10 +274,10 @@
   (define (find-module path name index)
     (let ([own (find-in (join (dir-of path) (file-name name)) name index)])
       (if own
-          (some (make-placed own none))
+          (some (make-chr-placed own none))
           (let ([shared (find-in (join "chr" (file-name name)) name index)])
             (if shared
-                (some (make-placed shared none))
+                (some (make-chr-placed shared none))
                 (guess-module path index name))))))
 
   ;; §6.3's first two steps: the candidate path, when the run has it and it
@@ -259,22 +299,42 @@
   ;; from here, and the reason carries how many files of that name the run had
   ;; for the tooltip to say (Note [The three steps of §6.3]).
   (define (guess-module path index name)
-    (let ([dir (dir-of path)])
-      (let loop ([rest (chr-index-paths index)] [best none])
-        (cond
-          [(null? rest)
-           (if best
-               (some (make-placed best
-                                  (some (cr:make-guess_third_step
-                                         (length (chr-index-modules-of index name))))))
-               none)]
-          [else
-           (let ([candidate (car rest)])
-             (if (and (string=? (base-name candidate) (file-name name))
-                      (some? (find-in candidate name index))
-                      (or (not best) (closer? dir candidate best)))
-                 (loop (cdr rest) (some candidate))
-                 (loop (cdr rest) best)))]))))
+    (let ([found (step-three (dir-of path) (third-step-candidates name index))])
+      (if found
+          (some (make-chr-placed
+                 found
+                 (some (cr:make-guess_third_step
+                        (length (chr-index-modules-of index name))))))
+          none)))
+
+  ;; The run's files that §6.3's third step may take, in path order: the paths
+  ;; named `M.chr` that may be `M`'s file at all (Note [A module's file and a
+  ;; module's name]).
+  (define (third-step-candidates name index)
+    (filter (lambda (candidate)
+              (and (string=? (base-name candidate) (file-name name))
+                   (some? (find-in candidate name index))))
+            (chr-index-paths index)))
+
+  ;; The third step itself, over the files a caller has already ruled in: the
+  ;; one whose directory shares the longest prefix with dir, the first in path
+  ;; order when two share as much, and none when there is none. Two callers
+  ;; ask — a module's name (above) and a Scheme file's schema import
+  ;; (chr-schema-file) — and §6.3's rule is written once here.
+  (define (step-three dir candidates)
+    (if (null? candidates)
+        none
+        (some (nearest dir (car candidates) (cdr candidates)))))
+
+  ;; The nearest of rest to dir, best so far being the one to beat (Note [The
+  ;; three steps of §6.3], which is where the tie-break is written).
+  (define (nearest dir best rest)
+    (cond
+      [(null? rest) best]
+      [else
+       (let ([candidate (car rest)])
+         (nearest dir (if (closer? dir candidate best) candidate best)
+                  (cdr rest)))]))
 
   ;;; Paths
 
@@ -306,9 +366,9 @@
   (define (join dir name)
     (if (string=? dir "") name (string-append dir "/" name)))
 
-  ;; Is candidate's directory nearer to dir than best's is? The first of two
-  ;; that share as much stays the answer (§6.3's third step breaks the tie by
-  ;; path order, and the fold reads the paths in that order).
+  ;; Is candidate's directory nearer to dir than best's is? The caller reads
+  ;; the paths in order, which is what decides a tie (Note [The three steps of
+  ;; §6.3]).
   (define (closer? dir candidate best)
     (> (shared-prefix dir (dir-of candidate)) (shared-prefix dir (dir-of best))))
 
@@ -333,6 +393,37 @@
          (loop (+ i 1) (+ i 1)
                (if (> i start) (cons (substring path start i) done) done))]
         [else (loop (+ i 1) start done)])))
+
+  ;;; The file a Scheme file's schema import lands on
+
+  ;; §6.3's last paragraph, for a Scheme file (§5.5, §6.4): when exactly one of
+  ;; the module's candidate files is outside a test data directory, that one
+  ;; wins and no guess is attached. Every other case is the third step and a
+  ;; guess, with how many candidates the run had for the tooltip to say; none
+  ;; when the run has no candidate at all (Note [The three steps of §6.3]).
+  ;; A `.chr` group of the build sees its own directory and `chr/`, and a
+  ;; Scheme file is in neither, so its own directory is no rule to try first.
+  (define (chr-schema-file importer candidates)
+    (let ([outside (filter (lambda (path) (not (test-data-path? path)))
+                           candidates)])
+      (cond
+        [(null? candidates) none]
+        [(= 1 (length outside))
+         (some (make-chr-placed (car outside) none))]
+        [else
+         (let ([found (step-three (dir-of importer) candidates)])
+           (if found
+               (some (make-chr-placed
+                      found
+                      (some (cr:make-guess_third_step (length candidates)))))
+               none))])))
+
+  ;; Is path test data (G12)? A path with a component exactly `tests`, so
+  ;; `code-explorer/tests/...` is one and `code-explorer/chr/` is not: a
+  ;; module's file under a test directory is a guess for every Scheme file
+  ;; that imports it, and the explorer's own schemas are none.
+  (define (test-data-path? path)
+    (some? (memp (lambda (part) (string=? part "tests")) (components path))))
 
   ;;; What §6.3 places
 
@@ -392,8 +483,8 @@
           (let ([module (import-hit-module hit)])
             (if module
                 (cr:site-with-guess
-                 (cr:site-with-path site (some (placed-path module)))
-                 (placed-guess module))
+                 (cr:site-with-path site (some (chr-placed-path module)))
+                 (chr-placed-guess module))
                 site))
           site)))
 
@@ -411,7 +502,7 @@
           (let ([module (import-hit-module hit)])
             (if module
                 (let ([target (find-target index (import-hit-import hit)
-                                           (placed-path module) site)])
+                                           (chr-placed-path module) site)])
                   (if target (linked-site site target module #f) site))
                 site))
           site)))
@@ -448,7 +539,7 @@
              [(not module) (loop (cdr rest) found several?)]
              [else
               (let ([target (find-target index (import-hit-import hit)
-                                         (placed-path module) site)])
+                                         (chr-placed-path module) site)])
                 (cond
                   [(not target) (loop (cdr rest) found several?)]
                   [found
@@ -462,7 +553,7 @@
   ;; `use_module` written twice — both find the same file, and a name it
   ;; provides is a name the file has, not a choice between two.
   (define (same-file? one other)
-    (string=? (placed-path one) (placed-path other)))
+    (string=? (chr-placed-path one) (chr-placed-path other)))
 
   ;; The declaration the file at path has for this site: the one its row and
   ;; name and arity name, exported, and listed by the import when the import
@@ -527,7 +618,7 @@
                  [anchored (cr:site-with-anchor linked (some anchor))]
                  [targeted (cr:site-with-target anchored
                                                 (some (cr:declaration-kind decl)))]
-                 [pathed (cr:site-with-path targeted (some (placed-path module)))])
+                 [pathed (cr:site-with-path targeted (some (chr-placed-path module)))])
             (cr:site-with-guess pathed (guess-of module several?)))
           site)))
 
@@ -537,7 +628,7 @@
   ;; reason, §6.3's third step. Both can hold — a third-step module imported
   ;; twice by name — and then the name's trouble is the one a reader needs.
   (define (guess-of module several?)
-    (if several? (some cr:guess_ambiguous) (placed-guess module)))
+    (if several? (some cr:guess_ambiguous) (chr-placed-guess module)))
 
   ;;; What the report gets
 

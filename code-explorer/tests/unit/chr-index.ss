@@ -1,13 +1,14 @@
 ;;; Tests for (code-explorer chr-index): §6.3's lookup over the run's `.chr`
 ;;; files — its three steps, the name a hit must declare, what an import's list
-;;; admits and leaves out — and the two records it hands the page pass and the
-;;; report (§4.7, G11).
+;;; admits and leaves out — the two records it hands the page pass and the
+;;; report (§4.7, G11), and the schema library it makes for each module with
+;;; the file a Scheme file's import of one lands in (§5.5).
 ;;;
 ;;; Every lookup is over a list the test builds, never over the filesystem: a
 ;;; `.chr` file on disk that the list does not name is no module's file, and
 ;;; the two pins of §1.5 are what would fail on an implementation that reads
-;;; the disk. The last section is the corpus pass, the real index over every
-;;; tracked `.chr`, with floors and a printed tally.
+;;; the disk. A section of its own is the corpus pass, the real index over
+;;; every tracked `.chr`, with floors and a printed tally.
 ;;;
 ;;; Everything is local to the let, and every definition stands above every
 ;;; check: run.ss loads every test file into one process over one body, so a
@@ -42,13 +43,15 @@
   ;; Why a link is a guess, as the checks compare it: #f for one the lookup is
   ;; sure of, the third step's own candidate count, or the name two imports
   ;; provide (§6.3).
-  (define (guess-view site)
-    (let ([reason (cr:site-guess site)])
-      (if reason
-          (match reason
-            [(cr:guess_third_step count) (list 'third-step count)]
-            [(cr:guess_ambiguous) 'ambiguous])
-          #f)))
+  (define (guess-view site) (reason-view (cr:site-guess site)))
+
+  ;; The same for a reason of its own, which a placed file carries too.
+  (define (reason-view reason)
+    (if reason
+        (match reason
+          [(cr:guess_third_step count) (list 'third-step count)]
+          [(cr:guess_ambiguous) 'ambiguous])
+        #f))
 
   ;; A placed site as the checks compare it: its kind, the name it spells, the
   ;; file it lands in and why that file is a guess. A path is a string or #f,
@@ -124,11 +127,52 @@
                               (cx:unresolved_name-line name)))
          (cx:file_gaps-names gap)))
 
-  ;; The names §6.4 generates for a path of the run, in file order, '() when
-  ;; the run has no table for it — an unknown path and a broken file alike.
+  ;; The schema library of a path of the run, none when the run makes none for
+  ;; it: one per readable `.chr` file, in path order (F2: one book per file).
+  (define (schema-library-of index path)
+    (find (lambda (library) (string=? (cr:schema_module-path library) path))
+          (chr-schema-modules index)))
+
+  ;; That library's names, in file order, '() when there is no library.
   (define (schema-names-of-path index path)
-    (let ([table (chr-index-schema index path)])
-      (if table (map cr:generated_name-name (schema-names table)) '())))
+    (let ([library (schema-library-of index path)])
+      (if library
+          (map cr:schema_name-name (cr:schema_module-names library))
+          '())))
+
+  ;; A library as the failing checks print it: its module and its file.
+  (define (library-view library)
+    (list (cr:schema_module-module library) (cr:schema_module-path library)))
+
+  ;; Is this library the one its own file makes? The file is `M.chr` and
+  ;; declares `M`, and its names are what module-schema gives its declarations
+  ;; — F1's bug, as the check that catches it.
+  (define (own-library? library)
+    (let* ([path (cr:schema_module-path library)]
+           [module (cr:schema_module-module library)])
+      (and (string=? (base-name path) (string-append module ".chr"))
+           (equal? (map cr:schema_name-name (cr:schema_module-names library))
+                   (generated-names-of path)))))
+
+  ;; Every library whose names are not its own file's, as (module path): a name
+  ;; paired with a page that does not hold its anchor is exactly this.
+  (define (foreign-libraries libraries)
+    (map library-view
+         (filter (lambda (library) (not (own-library? library))) libraries)))
+
+  ;; The names §6.4 generates for a path's declarations, in file order: what a
+  ;; module's library must be made of.
+  (define (generated-names-of path)
+    (map cr:generated_name-name
+         (schema-names (module-schema (cr:chr_info-declarations
+                                       (info-of-file path))))))
+
+  ;; A file the schema lookup placed, as the checks compare it: its path and
+  ;; why it is a guess, #f for the none of a run with no candidate.
+  (define (placed-view placed)
+    (if placed
+        (list (chr-placed-path placed) (reason-view (chr-placed-guess placed)))
+        #f))
 
   ;; Is name one of names?
   (define (member? names name)
@@ -195,6 +239,27 @@
   (define corpus-paths (filter chr-path? (tracked-paths!)))
   (define corpus-index (build-chr-index "." corpus-paths))
 
+  ;; 13. The name check at its worst: `a/notright.chr` declares `right`, and
+  ;; `b/right.chr` is the file `right` actually is. The two live under build/,
+  ;; where no page picks them up (a tracked `.chr` file is a page, spec §12).
+  (define probe-root "build/explorer-test/chr-name")
+
+  ;; text written to a file of the probe, whose directory is made first.
+  (define (spit! dir path text)
+    (ensure-directory! (string-append probe-root "/" dir))
+    (call-with-output-file (string-append probe-root "/" dir "/" path)
+      (lambda (port) (put-string port text))
+      'replace))
+
+  (define probe-index
+    (begin
+      (spit! "a" "notright.chr"
+             ":- module(right).\n:- chr_type wrong_t ---> wrong_t.\n")
+      (spit! "b" "right.chr"
+             ":- module(right).\n:- chr_type right_t ---> right_t.\n")
+      (build-chr-index "." (list (string-append probe-root "/a/notright.chr")
+                                 (string-append probe-root "/b/right.chr")))))
+
   ;;; The corpus pass (spec §12, D41): §6.3 over every tracked .chr file
 
   ;; The step that found a file, by §6.3's own rule: the using file's own
@@ -217,6 +282,15 @@
       (cond
         [(< i 0) ""]
         [(char=? (string-ref path i) #\/) (substring path 0 i)]
+        [else (loop (- i 1))])))
+
+  ;; The last component of path: its name, which is what the name check below
+  ;; compares with the module.
+  (define (base-name path)
+    (let loop ([i (- (string-length path) 1)])
+      (cond
+        [(< i 0) path]
+        [(char=? (string-ref path i) #\/) (substring path (+ i 1) (string-length path))]
         [else (loop (- i 1))])))
 
   ;; What the pass counts, per kind of site and per step of §6.3: one vector of
@@ -444,41 +518,100 @@
                   (list (chr-index-module fixture-index "nested/broken.chr")
                         (cr:site-guess (car (cr:chr_info-sites info))))))
 
-  ;;; §6.4's names: made when the index is built, one table per file
+  ;;; §6.4's names: one library per file, made when the index is built
 
-  (check-equal! "chr-index: a path's schema is what its declarations give"
-                (list #t)
-                (let* ([path "tests/unit/chr/shapes.chr"]
-                       [names (schema-names-of-path corpus-index path)]
-                       [theirs (map cr:generated_name-name
-                                    (schema-names
-                                     (module-schema
-                                      (cr:chr_info-declarations
-                                       (info-of-file path)))))])
-                  (list (equal? names theirs))))
+  (check-equal! "chr-index: a file's library is what its declarations give"
+                (list "shapes"
+                      "tests/unit/chr/shapes.chr"
+                      (generated-names-of "tests/unit/chr/shapes.chr"))
+                (let ([library (schema-library-of corpus-index
+                                                  "tests/unit/chr/shapes.chr")])
+                  (if library
+                      (list (cr:schema_module-module library)
+                            (cr:schema_module-path library)
+                            (schema-names-of-path corpus-index
+                                                  "tests/unit/chr/shapes.chr"))
+                      '())))
 
-  (check-equal! "chr-index: a name the file does not generate is not there"
-                (list #f #t #t)
-                (let ([names (schema-names-of-path corpus-index
-                                                   "tests/unit/chr/shapes.chr")])
-                  (list (member? names "pt-with-1")
-                        (member? names "pt-1")
-                        (member? names "point-with-x"))))
+  ;; The library's two views are one list of names: the table by name holds
+  ;; them all, and a name it holds carries the anchor its declaration minted.
+  (check-equal! "chr-index: a file's names by lookup are the same names"
+                (list #t #t #t)
+                (let ([library (schema-library-of corpus-index
+                                                  "tests/unit/chr/shapes.chr")])
+                  (if library
+                      (let ([by-name (cr:schema_module-by_name library)])
+                        (list (= (length (cr:schema_module-names library))
+                                 (hashtable-size by-name))
+                              (some? (memp (lambda (entry)
+                                             (string=? (cr:schema_name-name entry)
+                                                       "make-point"))
+                                           (cr:schema_module-names library)))
+                              (let ([found (hashtable-lookup by-name "make-point")])
+                                (if found
+                                    (string=? (cr:schema_name-anchor found)
+                                              "def:point:2")
+                                    #f))))
+                      (list #f #f #f))))
 
-  ;; The table is made once per file, with the declarations the read already
-  ;; gave: two calls answer with one record, and a per-call module-schema would
-  ;; answer with two.
-  (check-equal! "chr-index: the same path twice is one table, not two"
-                (list #t)
-                (let* ([path "tests/unit/chr/shapes.chr"]
-                       [table (chr-index-schema corpus-index path)]
-                       [again (chr-index-schema corpus-index path)])
-                  (list (and table (equal? table again)))))
+  ;; The invariant F1 broke, over the real corpus and over the probe below: a
+  ;; library is made from the file its module names — `M.chr` that declares
+  ;; `M` — and its names are that file's.
+  (check-equal! "chr-index: every library is made from the file its module names"
+                (list '() '())
+                (list (foreign-libraries (chr-schema-modules corpus-index))
+                      (foreign-libraries (chr-schema-modules probe-index))))
 
-  (check-equal! "chr-index: an unknown path and a broken file have no schema"
+  (check-equal! "chr-index: a path with no file and a broken file have no library"
                 (list #f #f)
-                (list (some? (chr-index-schema corpus-index "nowhere/x.chr"))
-                      (some? (chr-index-schema fixture-index "nested/broken.chr"))))
+                (list (some? (schema-library-of corpus-index "nowhere/x.chr"))
+                      (some? (schema-library-of fixture-index
+                                                "nested/broken.chr"))))
+
+  (check-equal! "chr-index: two files of one module are two libraries"
+                (list "chr/scheme.chr" "tests/unit/data/chr-dup/scheme.chr")
+                (map cr:schema_module-path
+                     (filter (lambda (library)
+                               (string=? (cr:schema_module-module library)
+                                         "scheme"))
+                             (chr-schema-modules scheme-index))))
+
+  ;;; The file a Scheme file's schema import lands on (§6.3, §5.5)
+
+  ;; A file under a test directory is a guess: the run is sure of a module's
+  ;; file only when exactly one candidate is outside one.
+  (check-equal! "chr-index: a schema file in test data is a guess"
+                (list "tests/unit/chr/shapes.chr" (list 'third-step 1))
+                (placed-view (chr-schema-file "tests/unit/x.ss"
+                                              (list "tests/unit/chr/shapes.chr"))))
+
+  (check-equal! "chr-index: a schema file outside test data is no guess"
+                (list "vhc/chr/core.chr" #f)
+                (placed-view (chr-schema-file "vhc/backend/lower.sls"
+                                              (list "vhc/chr/core.chr"))))
+
+  ;; Test data is a path with a component `tests` (G12), not a prefix:
+  ;; `code-explorer/tests/...` is one and `code-explorer/chr/` is not, so the
+  ;; explorer's own schema is the one outside test data and no guess is
+  ;; attached. A string-prefix test would call both outside and guess.
+  (check-equal! "chr-index: a tests component is test data wherever it stands"
+                (list "code-explorer/chr/cx_page.chr" #f)
+                (placed-view
+                 (chr-schema-file "code-explorer/main.sls"
+                                  (list "code-explorer/tests/fixtures/tree/nested/decl.chr"
+                                        "code-explorer/chr/cx_page.chr"))))
+
+  ;; Two candidates, both outside test data: §6.3's third step decides, by the
+  ;; longest shared directory prefix with the importing file.
+  (check-equal! "chr-index: two candidate files are step 3, the nearest one"
+                (list "vhc/chr/core.chr" (list 'third-step 2))
+                (placed-view (chr-schema-file "vhc/backend/lower.sls"
+                                              (list "checker/ty.chr"
+                                                    "vhc/chr/core.chr"))))
+
+  (check-equal! "chr-index: a module with no file of the run is no file"
+                (list #f)
+                (list (chr-schema-file "tests/unit/x.ss" '())))
 
   (check-equal! "chr-index: a library import is no site"
                 '()

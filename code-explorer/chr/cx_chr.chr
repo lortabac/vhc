@@ -15,6 +15,7 @@
                    type(read_result/0), type(declaration_kind/0),
                    type(declaration/0), type(generated_field/0),
                    type(generated_subject/0), type(generated_name/0),
+                   type(schema_name/0), type(schema_module/0),
                    type(site_kind/0), type(guess_reason/0),
                    type(site/0),
                    type(chr_import_entry/0), type(chr_import/0),
@@ -158,12 +159,14 @@
 
 % What a generated name names (spec §6.4). gs_type is a `T-type?`, which
 % names the type and nothing else; gs_constructor a `make-C`, a `C?` or a
-% nullary `C`, and carries the type's name and the constructor's fields in
-% order, so a tooltip is a format and not a second walk of the file;
-% gs_field a `C-L`, a `C-with-L` or a `C-i`, and carries the type, the
-% constructor it is a field of and where it stands.
+% nullary `C`, and carries the constructor's own name — the source's, so
+% `'fun'` is `fun` — the type's name and the fields in order, so a tooltip is
+% a format and not a second walk of the file: `make-C` does not say `C`, and
+% stripping its prefix in a page would be §6.4's rule written twice. gs_field
+% a `C-L`, a `C-with-L` or a `C-i`, and carries the type, the constructor it
+% is a field of and where it stands.
 :- chr_type generated_subject ---> gs_type(ty :: string)
-                                 ; gs_constructor(ty :: string,
+                                 ; gs_constructor(con :: string, ty :: string,
                                                  fields :: list(generated_field))
                                  ; gs_field(ty :: string, owner :: string,
                                             label :: opt(string),
@@ -195,6 +198,48 @@
 % explorer leave it unresolved and report it (G15), and the names are built
 % from the source's own spelling, so a component the encoder would touch
 % takes its names away and leaves its siblings' alone.
+
+% One name a schema library offers a Scheme file (§6.4, §5.5): the name the
+% file writes after its import's prefix, the `.chr` anchor it lands on, and
+% the words its tooltip opens with (G5), formatted once, when the
+% declarations are in hand, so a page formats nothing and a resolver walks
+% nothing.
+:- chr_type schema_name ---> schema_name(name :: string, anchor :: string,
+                                         title :: string).
+
+% One file's schema library: the module it declares, the file its names were
+% made from, its names in file order — the order `only`/`except`/`prefix`/`rename`
+% see, so no caller sorts — and the same names by lookup. One book per file,
+% and never one per module: a name and the page that holds its anchor are
+% never apart (§6.3 picks a file per importing file, and does that itself).
+:- chr_type schema_module ---> schema_module(module :: string,
+                                             path :: string,
+                                             names :: list(schema_name),
+                                             by_name :: hashtable(string, schema_name)).
+
+% Note [A schema in a Scheme page]
+% A `(ychr ground-types M)` import brings in Scheme names that M's source does
+% not spell: §6.4 makes them from its declarations, and a page links one to
+% the declaration of `M.chr` it lands on (§5.5). The label a page shows is
+% G5's sentence, `constructor top(bndr :: var, rhs :: rhs) of type top`, and
+% it is data here and not a page's work: the declaration data is in hand once
+% per module, when the table is made (code-explorer chr-schema), and a page
+% would otherwise re-derive §6.4 from the name — `make-circle` meaning
+% `circle` — which is the rule read backwards.
+% The library and the guess stay out of the label. ` in (ychr ground-types M)`
+% is the import's own spelling and the guess is the file lookup's reason, so
+% both belong to the role a resolver builds (cx_scheme's `generated`), and one
+% module's names share one label shape whatever an importing file spells.
+% A library is one file's, keyed by that file's path, because two files can
+% spell one module: `chr/scheme.chr` and `tests/unit/data/chr-dup/scheme.chr`
+% both declare `scheme`. A per-module library would have to pick one file's
+% names and could then pair them with the other file's page, whose anchors
+% they are not. §6.3's per-importer answer (`chr-schema-file`) stays where it
+% is: a caller asks it which file, then asks for that path's library.
+% A file whose types are all opaque gives a library with no names, so an
+% importer of it has every name unresolved. `chr/scheme.chr` is one, and no
+% Scheme file of the run imports `(ychr ground-types scheme)`, which is why the
+% case shows nowhere yet.
 
 % What a name site is (spec §4.4, §6.2). def_site: a token a declaration's
 % anchor is written on — a declaration's own name, or a field's, or the

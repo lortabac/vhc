@@ -7,6 +7,11 @@
 ;;; it unresolved and report it (G15), so the table holds the names whose
 ;;; source spelling YCHR keeps as it is.
 ;;;
+;;; The words a page shows for a name (G5) are made here too, once per file:
+;;; a Scheme file that imports `(ychr ground-types M)` gets each name with its
+;;; anchor and that sentence, so a page formats nothing (Note [A schema in a
+;;; Scheme page] in code-explorer chr's cx_chr).
+;;;
 ;;; Nothing here reads `build/gen`. The schema files there are the oracle a
 ;;; test compares this against, never an input (D10): a name the build gives
 ;;; that this file does not is a bug in the reading of the source, and the
@@ -22,7 +27,9 @@
     ;; Whether a source name is one YCHR keeps as it is
     plain-name? plain-start-name?
     ;; The table of one module's names, and its two lookups
-    module-schema schema-names schema-generated)
+    module-schema schema-names schema-generated
+    ;; What a page shows for a name, and the table an import gets
+    title-of build-schema-module)
   (import (chezscheme) (vhc std) (vhc match)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -252,9 +259,10 @@
                    (field-names name ty field-decls)))])))
 
   ;; The two names a constructor's row gives. Both carry the constructor's
-  ;; type and its fields in order, so a tooltip is a format (G5).
+  ;; name, its type and its fields in order, so a tooltip is a format (G5).
   (define (constructor-value-names name ty anchor field-decls)
-    (let* ([subject (cr:make-gs_constructor ty (field-subjects field-decls))]
+    (let* ([subject (cr:make-gs_constructor name ty
+                                            (field-subjects field-decls))]
            [value (if (null? field-decls) name (string-append "make-" name))])
       (list (cr:make-generated_name value cr:dk_constructor anchor subject)
             (cr:make-generated_name (string-append name "?")
@@ -336,4 +344,64 @@
         [(char=? (string-ref name i) #\-)
          (string->number (substring name (+ i 1) (string-length name)))]
         [else (loop (- i 1))])))
+
+  ;;; What a page shows (G5), and what an import gets
+
+  ;; The sentence a name's tooltip opens with (G5), and the only formatter of
+  ;; it: a page appends the library and the guess to this string, and a
+  ;; resolver carries it (cx_chr's schema_name).
+  (define (title-of entry)
+    (match (cr:generated_name-subject entry)
+      [(cr:gs_type ty) (string-append "type " ty)]
+      [(cr:gs_constructor con ty field-decls)
+       (call-with-string-output-port
+        (lambda (port)
+          (put-string port "constructor ")
+          (put-string port con)
+          (put-string port "(")
+          (put-fields! port field-decls)
+          (put-string port ") of type ")
+          (put-string port ty)))]
+      [(cr:gs_field _ owner label position)
+       (string-append "field "
+                      (if label label (number->string position))
+                      " of constructor "
+                      owner)]))
+
+  ;; A constructor's fields as that sentence spells them, in order: a labelled
+  ;; field `label :: text`, a positional one its source text alone (G5).
+  (define (put-fields! port field-decls)
+    (let loop ([rest field-decls] [first? #t])
+      (unless (null? rest)
+        (unless first? (put-string port ", "))
+        (put-string port (field-title (car rest)))
+        (loop (cdr rest) #f))))
+
+  ;; One field of that sentence.
+  (define (field-title field)
+    (let ([label (cr:generated_field-label field)]
+          [text (cr:generated_field-text field)])
+      (if label (string-append label " :: " text) text)))
+
+  ;; One module's schema library as the run hands it around (§5.5): the
+  ;; module, the file the names were made from, the names in file order, each
+  ;; with its anchor and its title, and the same names by lookup (cx_chr's
+  ;; schema_module, Note [A schema in a Scheme page]). One book per file, since
+  ;; two files can spell one module and a name must not leave its own page.
+  (define (build-schema-module module path schema)
+    (let ([names (map (lambda (entry)
+                        (cr:make-schema_name (cr:generated_name-name entry)
+                                             (cr:generated_name-anchor entry)
+                                             (title-of entry)))
+                      (schema-names schema))])
+      (cr:make-schema_module module path names (schema-name-table names))))
+
+  ;; Those names by name: one lookup, and the list next to it keeps the file's
+  ;; order (the same two views module-schema has).
+  (define (schema-name-table names)
+    (let ([table (make-hashtable string-hash string=?)])
+      (for-each (lambda (entry)
+                  (hashtable-set! table (cr:schema_name-name entry) entry))
+                names)
+      table))
 )

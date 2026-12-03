@@ -51,9 +51,9 @@
   ;; The name called name, or none.
   (define (named text name) (schema-generated (schema-of text) name))
 
-  ;; The subject of a generated name, as a list: (ty type-name), (ty
-  ;; constructor-name fields) or (field type-name owner label position), with
-  ;; a field as (label position text).
+  ;; The subject of a generated name, as a list: (ty type-name), (con ty
+  ;; fields) or (field type-name owner label position), with a field as
+  ;; (label position text).
   (define (subject-of text name)
     (let ([entry (named text name)])
       (if entry (subject-fields (cr:generated_name-subject entry)) none)))
@@ -61,10 +61,19 @@
   (define (subject-fields subject)
     (match subject
       [(cr:gs_type ty) (list ty)]
-      [(cr:gs_constructor ty field-decls)
-       (list ty (map field-view field-decls))]
+      [(cr:gs_constructor con ty field-decls)
+       (list con ty (map field-view field-decls))]
       [(cr:gs_field ty owner label position)
        (list ty owner label position)]))
+
+  ;; The name called name in a text. The checks below ask for names the
+  ;; fixtures have, so a missing one is this file's own bug.
+  (define (must text name)
+    (let ([entry (named text name)])
+      (if entry entry (error 'chr-schema-test "no such name" name))))
+
+  ;; The title of a generated name, which is G5's sentence.
+  (define (title-of-name text name) (title-of (must text name)))
 
   ;; One field of a constructor's payload: its label, where it stands and its
   ;; type as the source spells it.
@@ -180,6 +189,22 @@
   (define (problem path name what)
     (string-append path ": " name ": " what))
 
+  ;; The declaration of a file whose anchor is anchor, none when no
+  ;; declaration of it mints that one.
+  (define (declaration-at declarations anchor)
+    (find (lambda (decl)
+            (let ([theirs (cr:declaration-anchor decl)])
+              (if theirs (string=? theirs anchor) #f)))
+          declarations))
+
+  ;; Does a payload name the constructor decl declares? Only a constructor's
+  ;; row is asked, so the other two shapes answer #f here instead of in every
+  ;; caller.
+  (define (same-constructor? subject decl)
+    (match subject
+      [(cr:gs_constructor con _ _) (string=? con (cr:declaration-name decl))]
+      [else #f]))
+
   ;; Every name of a file whose anchor is no declaration of that file, or a
   ;; declaration of another row: the invariant that makes a link land.
   (define (anchor-problems file)
@@ -191,10 +216,7 @@
            (let* ([name (car rest)]
                   [anchor (cr:generated_name-anchor name)]
                   [row (cr:generated_name-row name)]
-                  [decl (find (lambda (d)
-                                (let ([theirs (cr:declaration-anchor d)])
-                                  (if theirs (string=? theirs anchor) #f)))
-                              declarations)])
+                  [decl (declaration-at declarations anchor)])
              (loop (cdr rest)
                    (cond
                      [(not decl)
@@ -257,8 +279,9 @@
                  (filter (lambda (name) (ends-with? name ".schema.scm"))
                          (directory-list schema-dir)))))
 
-  ;; The module a schema file is of: `shapes.schema.scm` is shapes'.
-  (define (schema-module name)
+  ;; The module a schema file is of: `shapes.schema.scm` is shapes'. Not
+  ;; chr-schema's schema-module, which is the one that builds a table.
+  (define (schema-file-module name)
     (substring name 0 (- (string-length name) (string-length ".schema.scm"))))
 
   ;; Every name a schema file gives, in file order: the atoms of its `(scheme
@@ -381,7 +404,7 @@
     (begin
       (for-each
        (lambda (schema-file)
-         (let* ([module (schema-module schema-file)]
+         (let* ([module (schema-file-module schema-file)]
                 [candidates (filter (lambda (file)
                                       (and (string=? (base-name (source-file-path file))
                                                      (string-append module ".chr"))
@@ -470,9 +493,48 @@
 
   (define sig-shapes-names (names-of sig-shapes-text))
 
+  ;; The corpus's one quoted constructor: `'fun'` is the name `fun`, and
+  ;; `def:fun` is the anchor it lands on.
+  (define ir-text (read-file->string "vhc/chr/ir.chr"))
+
   ;; The shape YCHR rejects and `chr-decl` accepts: a constructor whose fields
   ;; mix a label with none.
   (define mixed-text ":- chr_type t ---> c(x :: int, int).\n")
+
+  ;; Every constructor of a file whose payload names another constructor than
+  ;; the declaration its anchor stands on (Q2: the payload carries the source
+  ;; name, so the tooltip needs no rule of its own).
+  (define (con-problems-of file)
+    (let ([declarations (source-file-declarations file)])
+      (let loop ([rest (schema-names (source-file-schema file))] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let ([entry (car rest)])
+             (if (cr:dk_constructor? (cr:generated_name-row entry))
+                 (let ([decl (declaration-at
+                              declarations (cr:generated_name-anchor entry))])
+                   (loop (cdr rest)
+                         (if (and decl
+                                  (same-constructor?
+                                   (cr:generated_name-subject entry) decl))
+                             bad
+                             (cons (problem (source-file-path file)
+                                            (cr:generated_name-name entry)
+                                            "does not name its declaration")
+                                   bad))))
+                 (loop (cdr rest) bad)))]))))
+
+  ;; How many constructor names the corpus's payloads carry: two per
+  ;; constructor, `make-C` and `C?`, which is the floor the pass must clear.
+  (define constructor-count
+    (fold-left (lambda (total file)
+                 (+ total
+                    (length (filter (lambda (entry)
+                                      (cr:dk_constructor?
+                                       (cr:generated_name-row entry)))
+                                    (schema-names (source-file-schema file))))))
+               0 corpus))
 
   ;;; The escaped names (G15), first: the corpus has none to show
 
@@ -701,7 +763,8 @@
   ;; and a constructor that mixes the two is one YCHR rejects, so no source
   ;; spells what the answer should be for it.
   (check-equal! "chr-schema: a mixed constructor's payload keeps the source's index"
-                (list (list "t" (list (list none 2 "int") (list (some "x") 2 "int"))))
+                (list (list "c" "t" (list (list none 2 "int")
+                                          (list (some "x") 2 "int"))))
                 (list (subject-of mixed-text "make-c")))
 
   ;;; The payload a tooltip is made of (G5)
@@ -709,7 +772,7 @@
   ;; A field's type is the source's spelling and not the schema's: the parens
   ;; and the `->` of `(fun(int, string) -> bool)` are the point of the slice.
   (check-equal! "chr-schema: a constructor's fields as the source spells them"
-                (list (list "hook"
+                (list (list "hook" "hook"
                             (list (list (some "name") 1 "string")
                                   (list (some "run") 2 "(fun(int, string) -> bool)")
                                   (list (some "done") 3 "(fun() -> list(blob))"))))
@@ -717,14 +780,14 @@
                                   "make-hook")))
 
   (check-equal! "chr-schema: a constructor's fields keep their own order"
-                (list (list "flip"
+                (list (list "flip" "flip"
                             (list (list (some "second") 1 "B")
                                   (list (some "first") 2 "A"))))
                 (list (subject-of sig-shapes-text
                                   "make-flip")))
 
   (check-equal! "chr-schema: a positional field's payload is its source text"
-                (list (list "cell"
+                (list (list "cell" "cell"
                             (list (list none 1 "X") (list none 2 "opt(X)")
                                   (list none 3 "symbol"))))
                 (list (subject-of sig-shapes-text
@@ -746,6 +809,72 @@
                 (list (some? (named shapes-text
                                     "make-hook"))))
 
+  ;;; The words a page shows (G5)
+
+  ;; The rows of G5's table: a type's, a constructor's with fields, a nullary
+  ;; constructor's and a labelled field's, then the positional pair from
+  ;; `pos`, whose fields are the source's text alone.
+  (check-equal! "chr-schema: a name's title is G5's sentence"
+                (list "type color"
+                      "constructor point(x :: int, y :: int) of type point"
+                      "field x of constructor point"
+                      "constructor red() of type color"
+                      "constructor pt(int, int) of type pos"
+                      "field 1 of constructor pt")
+                (list (title-of-name shapes-text "color-type?")
+                      (title-of-name shapes-text "make-point")
+                      (title-of-name shapes-text "point-x")
+                      (title-of-name shapes-text "red")
+                      (title-of-name shapes-text "make-pt")
+                      (title-of-name shapes-text "pt-1")))
+
+  ;; A nullary constructor's field list is the empty pair, and the other names
+  ;; of its type keep their own sentence.
+  (check-equal! "chr-schema: a nullary constructor's title is its empty pair"
+                (list "constructor dot() of type shape"
+                      "field color of constructor group")
+                (list (title-of-name shapes-text "dot")
+                      (title-of-name shapes-text "group-color")))
+
+  ;; A quoted constructor is its name and not its spelling: `'fun'` is `fun`,
+  ;; and the anchor is the declaration's own.
+  (check-equal! "chr-schema: a quoted constructor's title is its name"
+                (list "def:fun"
+                      (string-append
+                       "constructor fun(params :: list(var), body :: expr,"
+                       " known_calls :: bool) of type rhs"))
+                (let ([entry (must ir-text "make-fun")])
+                  (list (cr:generated_name-anchor entry) (title-of entry))))
+
+  ;;; What an import gets (§5.5, Note [A schema in a Scheme page])
+
+  (check-equal! "chr-schema: a file's table carries its path and both views"
+                (list "shapes"
+                      "tests/unit/chr/shapes.chr"
+                      shapes-names
+                      "def:point:2"
+                      (string-append "constructor point(x :: int, y :: int)"
+                                     " of type point"))
+                (let* ([schema (schema-of shapes-text)]
+                       [table (build-schema-module "shapes"
+                                                  "tests/unit/chr/shapes.chr"
+                                                  schema)]
+                       [by-name (cr:schema_module-by_name table)]
+                       [point (hashtable-lookup by-name "make-point")])
+                  (list (cr:schema_module-module table)
+                        (cr:schema_module-path table)
+                        (map cr:schema_name-name (cr:schema_module-names table))
+                        (if point (cr:schema_name-anchor point) "")
+                        (if point
+                            (cr:schema_name-title point)
+                            ""))))
+
+  ;; The corpus pass over the payload, beside the other corpus checks (F7:
+  ;; its definitions are among the helpers above, since a `let` body defines
+  ;; before it checks).
+  (check-equal! "chr-schema: every constructor's payload names its declaration"
+                '() (problems-of corpus con-problems-of))
+
   (check-equal! "chr-schema: every name's anchor is a declaration of its file, on its row"
                 '() corpus-problems)
 
@@ -753,10 +882,14 @@
                 (list #t #t)
                 (list (>= (length corpus) 45) (>= name-count 3000)))
 
-  ;; The tally, printed like the other corpus passes: a check that says how
+  (check-equal! "chr-schema: the payloads carry two names per constructor"
+                (list #t)
+                (list (>= constructor-count 1300)))
+
+  ;; The tallies, printed like the other corpus passes: a check that says how
   ;; much it read cannot pass on nothing.
-  (printf "chr-schema: ~a modules, ~a names, ~a escaped\n"
-          compared-modules compared-names compared-escaped)
+  (printf "chr-schema: ~a modules, ~a names, ~a constructor names, ~a escaped\n"
+          compared-modules compared-names constructor-count compared-escaped)
 
   (check! "chr-schema: the schemas under build/gen are there (run make build)"
           (>= (length schema-files) 25))
