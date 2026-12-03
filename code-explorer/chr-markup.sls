@@ -1,9 +1,11 @@
 ;;; A `.chr` file's page as data: a class on the comments, the strings, the
 ;;; literals, the keywords, the variables, the operators, the directive heads
-;;; and the rule names; an anchor on every declaration that has one, and a link
-;;; on every name the file itself places; the module in the header and the
-;;; outline; and the banner of a file the reader gave up on (spec §4.3, §4.4,
-;;; §4.6, §3, D22, G8).
+;;; and the rule names; the module in the header and the outline; and the
+;;; banner of a file the reader gave up on (spec §4.3, §4.6, §3, D22, G8).
+;;;
+;;; A name is an anchor on every declaration that has one, and a link on every
+;;; name the run places — this file's or another module's (§6.3) — with the
+;;; guess class on the links the lookup is not sure of (D32, §4.4, D22).
 ;;;
 ;;; A YCHR token's class and a YCHR name's piece are here; the lines the tokens
 ;;; come out as are (code-explorer markup)'s (G10). See Note [The language
@@ -12,7 +14,9 @@
 ;;; What a file declares is not here: (code-explorer chr-decl) walks the
 ;;; sentences and gives the declarations, the anchors, the sites and the
 ;;; positions a class depends on (§6.2). One walk, so the page cannot disagree
-;;; with the anchors it writes.
+;;; with the anchors it writes. Nor is what another module's name lands on:
+;;; §6.3's lookup is (code-explorer chr-index)'s, and this file draws what it
+;;; placed.
 (library (code-explorer chr-markup)
   (export
     ;; The body of a `.chr` page, and what its header and outline say
@@ -24,7 +28,8 @@
     chr-marked-kind position-marks)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer markup) (code-explorer chr-words)
-          (code-explorer chr-decl) (code-explorer chr-index)
+          (code-explorer page) (code-explorer link) (code-explorer chr-decl)
+          (code-explorer chr-index)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -138,33 +143,51 @@
   (define (tokens->markup-tokens tokens marks)
     (map (lambda (tok) (token->markup-token tok marks)) tokens))
 
+  ;; What a name's piece is drawn from, beyond the site itself (§4.4, §4.6,
+  ;; §6.3): the path of the file the page draws — §6.3's steps start from its
+  ;; directory — where its page stands in the output tree, which a link to
+  ;; another page walks up from (G13), the run's index, which answers what such
+  ;; a link lands on, and the two things this file's own walk holds: its
+  ;; declarations' tooltips by anchor, and its imports, which say whether a
+  ;; site is an entry of one.
+  (define-record-type piece-context
+    (fields path depth index tooltips imports)
+    (sealed #t))
+
   ;; A name site as the engine draws it: the position of the token it stands
   ;; on, and the piece its kind draws (see add-token-pieces! in (code-explorer
   ;; markup) for the text that piece is given).
-  (define (site->markup-site site tooltips)
+  (define (site->markup-site site context)
     (make-markup-site (cr:site-line site) (cr:site-col site)
-                      (lambda (text) (site-piece site tooltips text))))
+                      (lambda (text) (site-piece site context text))))
 
   ;; The sites of one file, in the engine's shape.
-  (define (sites->markup-sites sites tooltips)
-    (map (lambda (site) (site->markup-site site tooltips)) sites))
+  (define (sites->markup-sites sites context)
+    (map (lambda (site) (site->markup-site site context)) sites))
 
   ;;; The pieces a name draws
 
-  ;; The piece one name site draws (§4.4): the anchor a declaration's own name
-  ;; is, a link to the declaration a type name names, or plain text for a name
-  ;; this file cannot place. A `use_module`'s module name is plain text too
-  ;; until the page draws the other page's link. text is what the engine hands
-  ;; the piece (see add-token-pieces! in (code-explorer markup)): the token's
-  ;; own text for the first site at a position and none for the rest, which is
-  ;; how an unlabelled field's anchor sits on its constructor's token (§6.4,
-  ;; D35).
-  (define (site-piece site tooltips text)
+  #| Note [The page and the report agree on what is no gap]
+
+  Both ask one question of one site: a type name nothing places is a gap the
+  report counts (§4.7, G11) and `tok unresolved` on the page, and an entry of
+  an import list is neither — it names another module's declaration, and a
+  page can say nothing about a declaration no file of the run has. The answer
+  is `import-entry-site?` (code-explorer chr-decl) in both places, so the page
+  cannot mark a name the report leaves out, nor leave plain one it counts.
+  |#
+
+  ;; The piece one name site draws (Note [A name is a link, a guess, or
+  ;; nothing]). text is what the engine hands the piece (see add-token-pieces!
+  ;; in (code-explorer markup)): the token's own text for the first site at a
+  ;; position and none for the rest, which is how an unlabelled field's anchor
+  ;; sits on its constructor's token (§6.4, D35).
+  (define (site-piece site context text)
     (match (cr:site-kind site)
       [(cr:def_site) (anchor-piece site (def-mark (cr:site-target site)) text)]
-      [(cr:use_site) (use-piece site tooltips text)]
-      [(cr:unplaced_site) (cx:make-plain text)]
-      [(cr:module_site) (cx:make-plain text)]))
+      [(cr:use_site) (use-piece site context text)]
+      [(cr:unplaced_site) (unplaced-piece site context text)]
+      [(cr:module_site) (module-piece site context text)]))
 
   ;; The mark a declaration's own name is drawn with (G9, D31): `def` for a
   ;; type, a constraint, a function and an export-list name, and `def schema`
@@ -193,28 +216,149 @@
           (cx:make-anchored mark anchor text)
           (cx:make-marked mark text))))
 
+  ;; A type name nothing placed (§4.7): `tok unresolved`, the mark of a name
+  ;; that resolves to nothing, which is what the report counts (G11). An entry
+  ;; of an import list is the exception, and stays plain (Note [A name is a
+  ;; link, a guess, or nothing]).
+  (define (unplaced-piece site context text)
+    (if (import-entry-site? site (piece-context-imports context))
+        (cx:make-plain text)
+        (cx:make-marked cx:hl_unresolved text)))
+
+  ;; A `use_module`'s module name (§4.4, §6.3): `M.chr` is a page like any
+  ;; other, so the name is a link to it; a module whose file the run has not
+  ;; stays plain text (§4.7).
+  (define (module-piece site context text)
+    (let ([path (cr:site-path site)])
+      (if path
+          (cx:make-linked (use-mark site)
+                          (link-href context path (cr:site-anchor site))
+                          (module-tooltip site path)
+                          text)
+          (cx:make-plain text))))
+
   ;; A use: the name itself is the link, and its tooltip says what it lands on
-  ;; (§4.4, §4.6). A use whose anchor the file did not write is plain text: a
-  ;; link to nowhere is worse than no link (§4.7). Every anchor a use site
-  ;; carries is a declaration of this file's, so the table holds it; a miss is
-  ;; a bug, and it stops the run rather than writing a sentence §4.6 has no row
-  ;; for. A use the lookup placed in another file is plain text as well: its
-  ;; link is that page's, and a page that wrote `#def:x` for it would link
-  ;; into itself — the cross-page href is the next task's, and this is the
-  ;; data it needs.
-  (define (use-piece site tooltips text)
-    (let ([anchor (cr:site-anchor site)])
+  ;; (§4.4, §4.6). A use §6.3 placed in another module links across pages; one
+  ;; of this file's links to its own anchor. An anchor no declaration wrote is
+  ;; plain text — a link to nowhere is worse than no link (§4.7) — and so is a
+  ;; use with no anchor at all. Every anchor a use site of this file carries is
+  ;; a declaration of this file's, so the table holds it; a miss is a bug, and
+  ;; it stops the run rather than writing a sentence §4.6 has no row for.
+  (define (use-piece site context text)
+    (let ([path (cr:site-path site)]
+          [anchor (cr:site-anchor site)])
       (cond
-        [(cr:site-path site) (cx:make-plain text)]
+        [path
+         (if anchor
+             (cx:make-linked (use-mark site)
+                             (link-href context path (some anchor))
+                             (foreign-tooltip site path context)
+                             text)
+             (cx:make-plain text))]
         [anchor
-         (let ([title (hashtable-lookup tooltips anchor)])
+         (let ([title (hashtable-lookup (piece-context-tooltips context) anchor)])
            (if title
                (cx:make-linked cx:hl_use (string-append "#" anchor) title text)
                (error 'use-piece "a use of an anchor no declaration wrote: "
                       anchor)))]
         [else (cx:make-plain text)])))
 
-  ;;; The tooltips (spec §4.6, G5)
+  ;; The class a link is drawn with (D32): `use`, or `use guess` when the
+  ;; lookup is not sure of the file — a type's link and a module's alike
+  ;; (§4.4, D22).
+  (define (use-mark site)
+    (if (cr:site-guess site) cx:hl_use_guess cx:hl_use))
+
+  ;; The href of a link that leaves this page: the other file's page, reached
+  ;; from this page's directory, and its anchor when the link lands on one
+  ;; (§4.4, G13). A module's link lands on no anchor: a module is nothing a
+  ;; page anchors (§6.2).
+  (define (link-href context path anchor)
+    (string-append (up-prefix (piece-context-depth context)) (page-name path)
+                   (if anchor (string-append "#" anchor) "")))
+
+  ;;; The tooltips of a link that leaves the page (spec §4.6, G5)
+
+  ;; What a link to a module's page says (§4.6, G5's words verbatim): the
+  ;; module's name and the file its page is, and — for a guess — why the file
+  ;; is one. The name is the one that found the file, which is the file's own
+  ;; declared name wherever it declares one, §6.3's steps requiring it; a file
+  ;; the reader gave up on declares none and is found by its path alone.
+  (define (module-tooltip site path)
+    (let ([name (cr:site-name site)])
+      (string-append "module " name ": " path (guess-tail site name))))
+
+  ;; What a link to another module's declaration says (§4.6, G5's rows and
+  ;; their `.chr` siblings): the row it lands on, the module it is defined in —
+  ;; the target file's own declared name, which is also the name the import
+  ;; spells (§6.3) — and, for a guess, why it is one.
+  (define (foreign-tooltip site path context)
+    (let ([module (target-module path context)])
+      (string-append (row-words site) module (guess-tail site module))))
+
+  ;; The words a row is named by, before `defined in` (§4.6): `type:` and no
+  ;; more for a type, and a constraint's or a function's own name and arity —
+  ;; one namespace holds the two (§6.3), so the words say which one this is.
+  ;; The other four rows are no cross-module link's target: a link across files
+  ;; lands on a type, or on an entry of an import list, which §6.2 spells as
+  ;; one of these three.
+  (define (row-words site)
+    (let ([kind (cr:site-target site)])
+      (if kind
+          (match kind
+            [(cr:dk_type) "type: defined in "]
+            [(cr:dk_constraint)
+             (name-arity-words "constraint " (cr:site-name site)
+                               (cr:site-arity site))]
+            [(cr:dk_function)
+             (name-arity-words "function " (cr:site-name site)
+                               (cr:site-arity site))]
+            [(cr:dk_constructor) (stop-unnameable-row site)]
+            [(cr:dk_field) (stop-unnameable-row site)]
+            [(cr:dk_rule) (stop-unnameable-row site)]
+            [(cr:dk_export) (stop-unnameable-row site)])
+          (stop-unnameable-row site))))
+
+  ;; A link to a row no import can name — one of §6.2's other four rows, or a
+  ;; site with no row at all: a bug. It stops the run rather than writing a
+  ;; tooltip §4.6 has no row for, so it is called by the four arms above and by
+  ;; the one that has no kind to match.
+  (define (stop-unnameable-row site)
+    (error 'row-words "a cross-module link to no nameable row: "
+           (cr:site-name site)))
+
+  ;; prefix, a name and its arity, and G5's tail up to the place: `constraint
+  ;; p/1: defined in `. The caller adds the place, this file or the module a
+  ;; link lands in (§4.6).
+  (define (name-arity-words prefix name arity)
+    (string-append prefix name "/" (number->string arity) ": defined in "))
+
+  ;; The module a link lands in: the target file's own declared name, or its
+  ;; path's when the file has no `:- module` (G7). A path the run's list has
+  ;; not is read by the page's own walk, which knows the same rule; the index
+  ;; is asked first because it read every `.chr` of the run once (§6.3).
+  (define (target-module path context)
+    (let ([module (chr-index-module (piece-context-index context) path)])
+      (if module module (module-from-path path))))
+
+  ;; Why a link is a guess, as G5's ` (guess: …)` tail, and the empty string
+  ;; for a link the lookup is sure of (§4.6). The reason is the lookup's, put
+  ;; on the site when it placed it (§6.3, code-explorer chr-index), so this
+  ;; file only spells it: module is the name a third step could not find.
+  (define (guess-tail site module)
+    (let ([reason (cr:site-guess site)])
+      (if reason
+          (match reason
+            [(cr:guess_third_step count)
+             (if (> count 1)
+                 (string-append " (guess: " (number->string count)
+                                " files named " module ".chr)")
+                 (string-append " (guess: no " module
+                                ".chr in this directory or chr/)"))]
+            [(cr:guess_ambiguous) " (guess: another import provides it too)"])
+          "")))
+
+  ;;; The tooltips of this file's own declarations (spec §4.6, G5)
 
   ;; The tooltip of every declaration of the file, by anchor: a link's tooltip
   ;; is the one of the declaration it lands on, and a table saves a walk over
@@ -245,8 +389,14 @@
        (owner-tooltip "constructor of " (cr:declaration-ty decl) decl)]
       [(cr:dk_field)
        (owner-tooltip "field of " (cr:declaration-owner decl) decl)]
-      [(cr:dk_constraint) (name-arity-tooltip "constraint " decl)]
-      [(cr:dk_function) (name-arity-tooltip "function " decl)]
+      [(cr:dk_constraint)
+       (string-append (name-arity-words "constraint " (cr:declaration-name decl)
+                                        (cr:declaration-arity decl))
+                      "this file")]
+      [(cr:dk_function)
+       (string-append (name-arity-words "function " (cr:declaration-name decl)
+                                        (cr:declaration-arity decl))
+                      "this file")]
       [(cr:dk_rule) "rule: defined in this file"]
       [(cr:dk_export) "export: defined in this file"]))
 
@@ -261,13 +411,6 @@
         (error 'owner-tooltip "a row with no owner to name: "
                (cr:declaration-name decl))))
 
-  ;; prefix, the name and arity a constraint or a function is declared by, and
-  ;; G5's tail: `constraint p/1: defined in this file`.
-  (define (name-arity-tooltip prefix decl)
-    (string-append prefix (cr:declaration-name decl) "/"
-                   (number->string (cr:declaration-arity decl))
-                   ": defined in this file"))
-
   ;;; The body of a `.chr` page, and what its header and outline say
 
   ;; What a `.chr` page is drawn from: its lines as pieces, and the record of
@@ -276,24 +419,29 @@
   ;; name to show, and a guess in a header would be a lie (spec §3, D22, G7).
   ;; path is the file's path in the repo: it names a readable file that has no
   ;; `:- module` (G7), and it is what §6.3 looks a module's file up from.
+  ;; depth is where its page stands in the output tree, which a link to another
+  ;; file's page walks up from (§4.4, G13).
   ;; index holds the record the walk made of this file, so the text is walked
   ;; once for the run and not again here; a file the run's list does not name
   ;; (a test's own text) falls back to walking it.
   ;; Second value: what the header and outline say, none for a broken file.
   ;; Third: what the unresolved report gets, none for a broken file — a file
   ;; nothing read has no name to report (§4.7, G11).
-  (define (chr-page-body text result path index)
+  (define (chr-page-body text result path depth index)
     (match result
       [(cr:read_ok tokens _)
        (let* ([info (chr-place path (indexed-info result path index) index)]
-              [tooltips (tooltips-of (cr:chr_info-declarations info))])
+              [context (make-piece-context
+                        path depth index
+                        (tooltips-of (cr:chr_info-declarations info))
+                        (cr:chr_info-imports info))])
          (values (cx:make-code_body
                   (markup-lines text
                                 (tokens->markup-tokens
                                  tokens
                                  (position-marks (cr:chr_info-positions info)))
                                 (sites->markup-sites
-                                 (cr:chr_info-sites info) tooltips)))
+                                 (cr:chr_info-sites info) context)))
                  (some (page-info info))
                  (some (chr-file-gaps path info index))))]
       [(cr:read_failed err)

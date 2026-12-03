@@ -1,20 +1,21 @@
 ;;; Tests for (code-explorer chr-markup) and (code-explorer chr-words): the
-;;; class of a `.chr` token, the positions a class depends on, the anchors and
-;;; links a page's declarations draw, the module in the header and the outline,
-;;; the banner's four sentences, and the word lists (spec §4.3, §4.4, §4.6,
-;;; §3, §6.1, §6.2, D22, G8, D31). Data only: a body is compared through the
-;;; views below, never as HTML. What a file declares is (code-explorer
-;;; chr-decl)'s, and its own tests pin every row; here the page is drawn from
-;;; that data.
+;;; class of a `.chr` token, the positions a class depends on, the anchors a
+;;; page's declarations carry and the links they draw — into this page, and
+;;; through §6.3's lookup into another module's — the module in the header, the
+;;; outline, the banner's four sentences, and the word lists (spec §4.3, §4.4,
+;;; §4.6, §6.3, §3, §6.1, §6.2, D22, G8, D31).
+;;; Data only: a body is compared through the views below, never as HTML. What
+;;; a file declares is (code-explorer chr-decl)'s, and its own tests pin every
+;;; row; here the page is drawn from that data.
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
-        (code-explorer chr-index)
+        (code-explorer chr-index) (code-explorer text)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_chr) cr:))
 
-;;; An index over nothing: these pages draw what one file declares, and a page
-;;; that names another file's declaration is (§6.3) a task's own business.
+;;; An index over nothing, for the pages that name only their own file: the
+;;; checks that link into another module build one over the fixtures below.
 (define empty-index (build-chr-index "." '()))
 
 ;;; Views
@@ -33,6 +34,7 @@
     [(cx:hl_def) "def"]
     [(cx:hl_def_schema) "def schema"]
     [(cx:hl_use) "use"]
+    [(cx:hl_use_guess) "use guess"]
     [(cx:hl_local) "use local"]
     [(cx:hl_unresolved) "unresolved"]))
 
@@ -69,12 +71,24 @@
 (define (marked-of text)
   (filter (lambda (entry) (not (string=? (cdr entry) "plain"))) (classes-of text)))
 
+;; The path a page of these checks draws: nothing is on disk at it, and the
+;; index has no record of it, so the page walks its own text — and §6.3 looks
+;; a module's file up from its directory (`vhc/chr`), which is where the
+;; checks below put the files they name.
+(define probe-path "vhc/chr/probe.chr")
+
+;; Where a page of probe-path stands in the output tree.
+(define probe-depth 3)
+
+;; A page's three values: the body, the header's record and the report's gap,
+;; drawn from a text at path, at depth, against index.
+(define (page-of text path depth index)
+  (chr-page-body text (read-chr text) path depth index))
+
 ;; The pieces of a text's lines, as the checks compare them, or its banner
 ;; and its plain lines when it does not read.
 (define (lines-of text)
-  (let-values ([(body info gaps)
-                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
-                               empty-index)])
+  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
     (match body
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)]
@@ -104,9 +118,7 @@
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
 (define (info-of text)
-  (let-values ([(body info gaps)
-                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
-                               empty-index)])
+  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
     (if info
         (list (cx:page_info-library info)
               (map (lambda (entry)
@@ -119,9 +131,7 @@
 
 ;; The sentence a broken text's page shows.
 (define (banner-of text)
-  (let-values ([(body info gaps)
-                (chr-page-body text (read-chr text) "vhc/chr/probe.chr"
-                               empty-index)])
+  (let-values ([(body info gaps) (page-of text probe-path probe-depth empty-index)])
     (match body
       [(cx:broken_body banner lines) banner]
       [(cx:code_body lines) 'read]
@@ -227,9 +237,10 @@
                               ":- chr_type var ---> v.\n")
                'linked))
 
-;; A type name the file cannot place is plain text and no site: a `use_module`
-;; type is T04's, and until it resolves nothing is marked (§6.2, §4.7).
-(check-equal! "chr-markup: a type nothing declares is plain text"
+;; A type name the file cannot place draws no link: it has no anchor and no
+;; page to send a reader to, so the page marks it and links it nowhere (§4.7).
+;; The mark itself is the check below.
+(check-equal! "chr-markup: a type nothing declares draws no link"
               '()
               (pieces-marked ":- chr_type t ---> t(x :: number)." 'linked))
 
@@ -252,6 +263,220 @@
                               ":- chr_constraint c/1.\n"
                               ":- function (size(list(int)) -> int).\n")
                'linked))
+
+;;; A link into another module (spec §4.4, §4.6, §6.3, G13)
+
+;; The pages of this section are drawn from a text at a path in a directory the
+;; fixtures fill, against an index of those files: §6.3's steps and the tooltip
+;; that names the module are what is under test, and the files are real ones.
+
+;; The index of a using file and the module next to it: §6.3's first step.
+(define chr-use-index
+  (build-chr-index "." (list "tests/unit/data/chr-use/base.chr"
+                             "tests/unit/data/chr-use/useb.chr")))
+
+;; The index of the file the entry checks import: it declares a type, a
+;; constraint and a function (§6.2).
+(define entries-index
+  (build-chr-index "." (list "tests/unit/data/chr-entries/mod.chr")))
+
+;; The index of the two files named hit.chr, one two directories from the
+;; probes and one three: §6.3's third step, with several candidates.
+(define hit-index
+  (build-chr-index "." (list "tests/unit/data/chr-guess/other/hit.chr"
+                             "tests/unit/data/chr-guess/sub/deep/hit.chr")))
+
+;; The pieces of a page drawn from text at path, at depth, against index, in
+;; document order: the same view lines-of compares.
+(define (pieces-of-page text path depth index)
+  (let-values ([(body info gaps) (page-of text path depth index)])
+    (match body
+      [(cx:code_body lines)
+       (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
+      [(cx:broken_body banner lines) '()]
+      [(cx:text_body lines) '()]
+      [(cx:stub_body reason size) '()])))
+
+;; The pieces of such a page that are one view of a piece.
+(define (view-of-page text path depth index view)
+  (filter (lambda (piece) (eq? (car piece) view))
+          (pieces-of-page text path depth index)))
+
+;; The links of such a page.
+(define (links-of-page text path depth index)
+  (view-of-page text path depth index 'linked))
+
+;; The links of such a page that land on a declaration: a module's link lands
+;; on none, so its title names no row (§6.2, §4.6).
+(define (anchor-links-of-page text path depth index)
+  (filter (lambda (link) (not (starts-with? (link-title link) "module ")))
+          (links-of-page text path depth index)))
+
+;; The class, the href, the title and the text of a link as piece-view builds
+;; it: a check reads these, and never the list by position.
+(define (link-class link) (list-ref link 1))
+(define (link-href link) (list-ref link 2))
+(define (link-title link) (list-ref link 3))
+(define (link-text link) (list-ref link 4))
+
+;; The text a plain or marked piece holds, for a check that looks a word up.
+(define (piece-text piece) (list-ref piece 1))
+
+;; The one piece of a page whose text is str, or none.
+(define (piece-with str text path depth index)
+  (find (lambda (piece) (string=? (piece-text piece) str))
+        (pieces-of-page text path depth index)))
+
+;; The href a link of a page at tests/unit/data/<dir>/probe.chr writes to
+;; another file's page: the page's own path, walked up from a directory five
+;; components down (G13).
+(define (href-from-five path) (string-append "../../../../../src/" path))
+
+;; The same from a page at tests/unit/data/chr-guess/sub/probe.chr, six
+;; components down.
+(define (href-from-six path) (string-append "../../../../../../src/" path))
+
+;; A type name another module declares is a link to that page's anchor, and the
+;; tooltip says the module it is defined in (§4.6, §6.3, G5's `type:` row).
+;; The href is the other page's own path, walked up from this page's
+;; directory: five components of `tests/unit/data/chr-use/probe.chr`, so five
+;; `../` (G13).
+(check-equal! "chr-markup: a type another module declares links to its page"
+              (list (list 'linked "use"
+                          (href-from-five
+                           "tests/unit/data/chr-use/base.chr.html#def:thing")
+                          "type: defined in base" "thing"))
+              (anchor-links-of-page
+               (string-append ":- module(probe, []).\n"
+                              ":- use_module(base).\n"
+                              ":- chr_type t ---> t(x :: thing).\n")
+               "tests/unit/data/chr-use/probe.chr" 5 chr-use-index))
+
+;; An entry of an import list is a link to the declaration it names, and the
+;; tooltip names the row it lands on: a type, a constraint, a function (§6.2,
+;; §4.6).
+(check-equal! "chr-markup: an import's entry links to the declaration it names"
+              (list (list 'linked "use"
+                          (href-from-five
+                           "tests/unit/data/chr-entries/mod.chr.html#def:thing")
+                          "type: defined in mod" "thing")
+                    (list 'linked "use"
+                          (href-from-five
+                           "tests/unit/data/chr-entries/mod.chr.html#def:c/1")
+                          "constraint c/1: defined in mod" "c")
+                    (list 'linked "use"
+                          (href-from-five
+                           "tests/unit/data/chr-entries/mod.chr.html#def:f/1")
+                          "function f/1: defined in mod" "f"))
+              (anchor-links-of-page
+               (string-append ":- module(probe, []).\n"
+                              ":- use_module(mod, [type(thing/0), c/1, fun f/1]).\n")
+               "tests/unit/data/chr-entries/probe.chr" 5 entries-index))
+
+;; A `use_module` names a page: the module's name is a link to its file, and
+;; the tooltip is G5's `module M: PATH` (§4.4, §4.6, §6.3).
+(check-equal! "chr-markup: use_module links the module's page"
+              (list (list 'linked "use"
+                          (href-from-five "tests/unit/data/chr-use/base.chr.html")
+                          "module base: tests/unit/data/chr-use/base.chr" "base"))
+              (links-of-page ":- module(probe, []).\n:- use_module(base).\n"
+                             "tests/unit/data/chr-use/probe.chr" 5 chr-use-index))
+
+;; A module with no file of the run is plain text, and the page links nothing:
+;; a link to a page that is not there is worse than none (§4.7).
+(check-equal! "chr-markup: a module with no file is plain text"
+              (list (list 'plain "lists") '())
+              (let* ([text ":- module(probe, []).\n:- use_module(lists).\n"]
+                     [path "tests/unit/data/chr-use/probe.chr"])
+                (list (piece-with "lists" text path 5 chr-use-index)
+                      (links-of-page text path 5 chr-use-index))))
+
+;; A type name nothing declares is `tok unresolved` (§4.7, G11): the page marks
+;; it, and the report counts it. It is no plain word and no link.
+(check-equal! "chr-markup: a type nothing declares is marked unresolved"
+              (list (list 'marked "unresolved" "ghost"))
+              (pieces-of-class
+               (string-append ":- module(probe, []).\n"
+                              ":- chr_type t ---> t(x :: ghost).\n")
+               "unresolved"))
+
+;; An entry of an import list that the module does not declare is plain text:
+;; it names another module's declaration, and no page can say what it is
+;; (§4.7). The report leaves it out for the same reason.
+(check-equal! "chr-markup: an import's entry nothing declares is plain"
+              (list (list 'plain "zero"))
+              (filter (lambda (piece) (string=? (piece-text piece) "zero"))
+                      (pieces-of-page
+                       ":- module(probe, []).\n:- use_module(mod, [type(zero/0)]).\n"
+                       "tests/unit/data/chr-entries/probe.chr" 5 entries-index)))
+
+;;; The guess's class and its reason (spec §4.4, §4.6, D22)
+
+;; The two files named hit.chr of tests/unit/data/chr-guess: §6.3's third step
+;; picks the nearer one, the page says it is a guess, and the tooltip says how
+;; many files it chose between (§4.6). A fixture, so the behaviour never
+;; depends on a spike.
+(check-equal! "chr-markup: a guessed module link is dotted and says why"
+              (list (list 'linked "use guess"
+                          (href-from-six
+                           "tests/unit/data/chr-guess/sub/deep/hit.chr.html")
+                          (string-append
+                           "module hit: tests/unit/data/chr-guess/sub/deep/hit.chr"
+                           " (guess: 2 files named hit.chr)")
+                          "hit"))
+              (links-of-page
+               ":- module(probe, []).\n:- use_module(hit).\n"
+               "tests/unit/data/chr-guess/sub/probe.chr" 6 hit-index))
+
+;; One candidate at the third step: the tail names the file that is missing,
+;; and the link is a guess all the same. The probe borrows the tie's own file,
+;; which stands in another directory from it.
+(check-equal! "chr-markup: a third-step guess names the file it missed"
+              (list (list 'linked "use guess"
+                          (href-from-five "tests/unit/data/chr-guess/tie1/dup.chr.html")
+                          (string-append
+                           "module dup: tests/unit/data/chr-guess/tie1/dup.chr"
+                           " (guess: no dup.chr in this directory or chr/)")
+                          "dup"))
+              (links-of-page
+               ":- module(probe, []).\n:- use_module(dup).\n"
+               "tests/unit/data/chr-guess/probe.chr" 5
+               (build-chr-index "." (list "tests/unit/data/chr-guess/tie1/dup.chr"))))
+
+;; A type name §6.3's third step places is a guess too: the same class, and the
+;; same tail after the tooltip that names the module.
+(check-equal! "chr-markup: a guessed type link is dotted and says why"
+              (list (list 'linked "use guess"
+                          (href-from-six
+                           "tests/unit/data/chr-guess/sub/deep/hit.chr.html#def:flag")
+                          (string-append "type: defined in hit"
+                                         " (guess: 2 files named hit.chr)")
+                          "flag"))
+              (anchor-links-of-page
+               (string-append ":- module(probe, []).\n:- use_module(hit).\n"
+                              ":- chr_type t ---> t(x :: flag).\n")
+               "tests/unit/data/chr-guess/sub/probe.chr" 6 hit-index))
+
+;; A name two imports provide is a guess about the name and not about a file:
+;; both files are §6.3's first step, so the tail says what is really wrong
+;; rather than naming a third step that did not happen (§6.3, §4.6). No import
+;; carries a list, so the entries bring in no link of their own and the page's
+;; only link is the type name's.
+(check-equal! "chr-markup: a name two imports provide says so"
+              (list (list 'linked "use guess"
+                          (href-from-five
+                           "tests/unit/data/chr-entries/mod2.chr.html#def:thing")
+                          (string-append "type: defined in mod2"
+                                         " (guess: another import provides it too)")
+                          "thing"))
+              (anchor-links-of-page
+               (string-append ":- module(probe, []).\n"
+                              ":- use_module(mod2).\n"
+                              ":- use_module(mod).\n"
+                              ":- chr_type probe ---> p(x :: thing).\n")
+               "tests/unit/data/chr-entries/probe.chr" 5
+               (build-chr-index "." (list "tests/unit/data/chr-entries/mod.chr"
+                                          "tests/unit/data/chr-entries/mod2.chr"))))
 
 ;;; Keywords, and the quoted flag (spec §6.1, last paragraph)
 

@@ -188,8 +188,8 @@ a:hover {
 
 /* A use (spec §4.4, D32): the name itself is the link, so a copy of the
    code takes the code and a thin rule keeps the link visible without
-   colouring half a page. Solid, never dotted: dotted is a guess's mark
-   (§4.4, D22), which is X2's and not this resolver's to spend. */
+   colouring half a page. Solid: a guess's dotted rule is the next one, and
+   the sheet tells the two apart by the class's second word. */
 a.use {
   color: inherit;
   text-decoration: underline solid var(--rule);
@@ -199,6 +199,19 @@ a.use {
 a.use:hover {
   color: var(--link);
   text-decoration: underline;
+}
+
+/* A guess (spec §4.4, D22): a link the resolver is not sure of, dotted so a
+   reader can see it is one without hovering. The tooltip says why (§4.6).
+   `a.use:hover` sets the whole decoration, so the style is set again on
+   hover: at equal specificity a shorthand and a longhand are settled by
+   source order, which is no way to keep a mark. */
+a.use.guess {
+  text-decoration-style: dotted;
+}
+
+a.use.guess:hover {
+  text-decoration-style: dotted;
 }
 
 /* A local's link goes a few lines up, usually to the line just above: no

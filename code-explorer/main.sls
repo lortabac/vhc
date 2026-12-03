@@ -8,10 +8,11 @@
 ;;; text is text; a file that doesn't read gets the banner. The two Scheme
 ;;; kinds part at T05, where the links and the tooltips come: a .scm page
 ;;; has neither, and it is never indexed (G10). A .chr page is read, declared
-;;; and drawn — its own declarations' anchors, the names it places and its
-;;; outline — and it is in no Scheme index: what a `use_module` names is
-;;; another file, which §6.3's chr index answers (code-explorer chr-index),
-;;; and its names are the report's data before any page links them (T04b).
+;;; and drawn — its own declarations' anchors and outline, the names it places
+;;; in its own file and the ones §6.3 places in another module, its module's
+;;; file a link like any other page, and the guesses marked as guesses — and it
+;;; is in no Scheme index: what a `use_module` names is another file, which
+;;; §6.3's chr index answers (code-explorer chr-index).
 ;;; At the end the run checks its own output and stops on a link that points
 ;;; nowhere.
 (library (code-explorer main)
@@ -68,7 +69,8 @@
           (values (scheme-body text (read-scheme text)) none none none)]
          [(cx:chr_code)
           (let-values ([(body info gaps)
-                        (chr-page-body text (read-chr text) path chr-index)])
+                        (chr-page-body text (read-chr text) path (depth-of path)
+                                       chr-index)])
             (values body info none gaps))])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts, its

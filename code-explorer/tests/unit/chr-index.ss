@@ -38,12 +38,23 @@
   (define (placed-text index path text)
     (chr-place path (info-at path text) index))
 
+  ;; Why a link is a guess, as the checks compare it: #f for one the lookup is
+  ;; sure of, the third step's own candidate count, or the name two imports
+  ;; provide (§6.3).
+  (define (guess-view site)
+    (let ([reason (cr:site-guess site)])
+      (if reason
+          (match reason
+            [(cr:guess_third_step count) (list 'third-step count)]
+            [(cr:guess_ambiguous) 'ambiguous])
+          #f)))
+
   ;; A placed site as the checks compare it: its kind, the name it spells, the
-  ;; file it lands in and whether that file was a guess. A path is a string or
-  ;; #f, so a check reads `"…/base.chr"` or `#f` and never `(some …)`.
+  ;; file it lands in and why that file is a guess. A path is a string or #f,
+  ;; so a check reads `"…/base.chr"` or `#f` and never `(some …)`.
   (define (site-view site)
     (list (cr:site-kind site) (cr:site-name site) (cr:site-arity site)
-          (cr:site-path site) (cr:site-guess site)))
+          (cr:site-path site) (guess-view site)))
 
   ;; The sites of a file that are `use_module`s' module names.
   (define (module-sites info)
@@ -52,7 +63,7 @@
                  (cr:chr_info-sites info))))
 
   ;; The first type name a file spells, as its kind, its path, its anchor and
-  ;; whether the path was a guess: what a link goes to, and what it lands on.
+  ;; why that path was a guess: what a link goes to, and what it lands on.
   ;; An import's entry of the same name is skipped: it names the other
   ;; module's declaration and is checked on its own (`entry-target`).
   (define (target-of info name)
@@ -67,7 +78,7 @@
             (list (cr:site-kind found) (cr:site-name found)
                   (if (cr:site-path found) (cr:site-path found) #f)
                   (if (cr:site-anchor found) (cr:site-anchor found) #f)
-                  (cr:site-guess found))
+                  (guess-view found))
             none))))
 
   ;; How many sites of a placed file are still unplaced.
@@ -294,6 +305,33 @@
                    [(member? done (guess-page (car rest))) (loop (cdr rest) done)]
                    [else (loop (cdr rest) (cons (guess-page (car rest)) done))]))))
 
+  ;;; The one leftover the corpus must have (spec §4.7, G11)
+
+  ;; The one name the lookup leaves unplaced, and the file it is in: the
+  ;; fixture tree's `nested/undeclared.chr` declares a field whose type nothing
+  ;; declares and imports nothing, so `nowhere` is a gap by design. It is the
+  ;; only end-to-end proof of the report's counted path for a `.chr` file —
+  ;; over the corpus every other `.chr` name places — so it is expected here
+  ;; and nowhere else. The line is no part of it: a fixture that gains a
+  ;; comment moves it, as chr-read.ss says of its two broken files.
+  (define expected-leftovers
+    (list (list "code-explorer/tests/fixtures/tree/nested/undeclared.chr"
+                "nowhere")))
+
+  ;; A leftover as the list above holds it: the path and the name.
+  (define (leftover-view leftover)
+    (list (car leftover) (car (cdr leftover))))
+
+  ;; The leftovers nothing expects: what the check at the end of the corpus
+  ;; pass is about. The pass conses its leftovers as it walks, in reverse
+  ;; `git ls-files` order.
+  (define (unexpected-leftovers)
+    (filter (lambda (leftover)
+              (not (some? (memp (lambda (expected)
+                                  (equal? expected (leftover-view leftover)))
+                                expected-leftovers))))
+            corpus-leftovers))
+
   ;;; §6.3, one rule at a time
 
   ;; The two filesystem pins first (§1.5), since an implementation that reads
@@ -345,20 +383,23 @@
                 (chr-index-modules-of scheme-index "scheme"))
 
   (check-equal! "chr-index: step 3 finds the only candidate, as a guess"
-                (list (list cr:module_site "unify" 0 "checker/unify.chr" #t))
+                (list (list cr:module_site "unify" 0 "checker/unify.chr"
+                            (list 'third-step 1)))
                 (module-sites (placed-text unify-index "spikes/probe/h5.chr"
                                            ":- use_module(unify).\n")))
 
   (check-equal! "chr-index: step 3 with several candidates is the nearest directory"
                 (list (list cr:module_site "hit" 0
-                            "tests/unit/data/chr-guess/sub/deep/hit.chr" #t))
+                            "tests/unit/data/chr-guess/sub/deep/hit.chr"
+                            (list 'third-step 2)))
                 (module-sites (placed-text guess-index
                                            "tests/unit/data/chr-guess/sub/probe.chr"
                                            ":- use_module(hit).\n")))
 
   (check-equal! "chr-index: a tie at step 3 is the first in path order"
                 (list (list cr:module_site "dup" 0
-                            "tests/unit/data/chr-guess/tie1/dup.chr" #t))
+                            "tests/unit/data/chr-guess/tie1/dup.chr"
+                            (list 'third-step 2)))
                 (module-sites (placed-text guess-index
                                            "tests/unit/data/chr-guess/x/probe.chr"
                                            ":- use_module(dup).\n")))
@@ -477,11 +518,12 @@
                                                ":- chr_type p ---> p(x :: thing).\n"))
                                  "thing")))
 
-  ;; Two files that both provide it: that is the guess, and the first import in
-  ;; file order is the one kept.
+  ;; Two files that both provide it: that is the guess, the first import in
+  ;; file order is the one kept, and the reason is the name's and not the
+  ;; file's — the file itself is §6.3's first step, no guess at all.
   (check-equal! "chr-index: a name two imports provide is the first, as a guess"
                 (list (list cr:use_site "thing" "tests/unit/data/chr-entries/mod2.chr"
-                            "def:thing" #t))
+                            "def:thing" 'ambiguous))
                 (list (target-of (placed-text entries-index
                                               "tests/unit/data/chr-entries/probe.chr"
                                               (string-append
@@ -526,7 +568,8 @@
                 guess-pages)
 
   ;; The tally, printed like the other corpus passes: a check that says how
-  ;; much it read cannot pass on nothing.
+  ;; much it read cannot pass on nothing. Its last number is the single
+  ;; leftover below, the fixture's `nowhere`.
   (printf (string-append "chr-index: ~a files, ~a type names (step 1 ~a, 2 ~a,"
                          " 3 ~a), ~a entries, ~a module names, ~a guesses,"
                          " ~a left over\n")
@@ -546,8 +589,8 @@
                 (list (>= (counted 'type 1) 600) (>= (counted 'type 2) 150)
                       (>= (counted 'type 3) 10)))
 
-  (check-equal! "chr-index: every name of the corpus places"
-                0 (length corpus-leftovers))
+  (check-equal! "chr-index: the corpus leaves only the fixture's one name unplaced"
+                '() (unexpected-leftovers))
 
   (check-equal! "chr-index: and every entry of every import places too"
                 (list #t #t)

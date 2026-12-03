@@ -574,12 +574,97 @@
                  (and (> (string-length anchor) n)
                       (char=? (string-ref anchor n) #\:))))))
 
+    ;; The three .chr walks (spec §12, §6.3, §4.4, D22): a type name into
+    ;; another .chr page, a guessed link's dotted mark and its reason, and a
+    ;; `use_module`'s link to the module's page. Each derives its link from the
+    ;; page and prints what it read, as the three above do.
+
+    ;; (i) A type name of one `.chr` file in another (§6.3's first step): the
+    ;; first link of `ir.chr`'s page whose tooltip says `type: defined in core`
+    ;; — a type of `vhc/chr/core.chr`, which stands in `ir.chr`'s own
+    ;; directory. Step 2 is (iii)'s, and step 3 (ii)'s.
+    (define ir-home "src/vhc/chr/ir.chr.html")
+    (define ir-page (slurp (string-append out-dir "/" ir-home)))
+    (define (type-of-core? anchor)
+      (let ([title (attribute (car anchor) "title")])
+        (and title (string=? title "type: defined in core"))))
+    (define chr-type-use (first-anchor ir-page "use" type-of-core? 0))
+    (define chr-type-href (and chr-type-use (attribute (car chr-type-use) "href")))
+    (define chr-type-name (and chr-type-use (car (cdr chr-type-use))))
+    (define chr-type-line
+      (and chr-type-use (line-of ir-page (car (cdr (cdr chr-type-use))))))
+    (define chr-type-target
+      (and chr-type-href (resolve-href (dir-of ir-home) (href-path chr-type-href))))
+    (define chr-type-id
+      (and chr-type-href
+           (substring (href-fragment chr-type-href) 1
+                      (string-length (href-fragment chr-type-href)))))
+    (define chr-type-page
+      (and chr-type-target (slurp (string-append out-dir "/" chr-type-target))))
+
+    ;; (ii) A guess (§4.4, D22): the first `use guess` of `spikes/h5-unify/
+    ;; h5.chr.html` that lands on an anchor, so that the walk can check where it
+    ;; goes. The page's modules and the types it takes from them live in
+    ;; `checker/`, a directory the build's `.chr` groups never see from
+    ;; `spikes/`, which is why the lookup had to guess — the tail of the
+    ;; tooltip says so. The fixture `tests/unit/data/chr-guess/` pins the same
+    ;; behaviour without a spike (chr-markup.ss), so this walk is the
+    ;; end-to-end half of it.
+    (define guess-home "src/spikes/h5-unify/h5.chr.html")
+    (define guess-page-text (slurp (string-append out-dir "/" guess-home)))
+    (define (anchored-guess? anchor)
+      (let ([href (attribute (car anchor) "href")])
+        (and href (starts-with? href "../../../src/checker/")
+             (some? (position-of href "#def:" 0)))))
+    (define chr-guess (first-anchor guess-page-text "use guess" anchored-guess? 0))
+    (define chr-guess-href (and chr-guess (attribute (car chr-guess) "href")))
+    (define chr-guess-name (and chr-guess (car (cdr chr-guess))))
+    (define chr-guess-title (and chr-guess (attribute (car chr-guess) "title")))
+    (define chr-guess-line
+      (and chr-guess (line-of guess-page-text (car (cdr (cdr chr-guess))))))
+    (define chr-guess-target
+      (and chr-guess-href (resolve-href (dir-of guess-home) (href-path chr-guess-href))))
+    (define chr-guess-page
+      (and chr-guess-target (slurp (string-append out-dir "/" chr-guess-target))))
+    (define chr-guess-fragment
+      (and chr-guess-href (href-fragment chr-guess-href)))
+
+    ;; (iii) A `use_module`'s module name (§4.4, §6.3): `infer.chr`'s first
+    ;; import, `scheme`, whose file is `chr/scheme.chr` at the root — §6.3's
+    ;; second step, and no guess.
+    (define module-home "src/checker/infer.chr.html")
+    (define module-page-text (slurp (string-append out-dir "/" module-home)))
+    (define (module-use? anchor)
+      (let ([title (attribute (car anchor) "title")])
+        (and title (starts-with? title "module "))))
+    (define chr-module-use (first-anchor module-page-text "use" module-use? 0))
+    (define chr-module-href (and chr-module-use (attribute (car chr-module-use) "href")))
+    (define chr-module-name (and chr-module-use (car (cdr chr-module-use))))
+    (define chr-module-title
+      (and chr-module-use (attribute (car chr-module-use) "title")))
+    (define chr-module-line
+      (and chr-module-use
+           (line-of module-page-text (car (cdr (cdr chr-module-use))))))
+    (define chr-module-target
+      (and chr-module-href
+           (resolve-href (dir-of module-home) (href-path chr-module-href))))
+    (define chr-module-page
+      (and chr-module-target (slurp (string-append out-dir "/" chr-module-target))))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
             home top-line top-name top-href)
     (printf "smoke: the imported walk: ~a line ~a, ~a -> ~a (~a)\n"
             home imported-line imported-name imported-target imported-id)
+    (printf "smoke: the .chr type walk: ~a line ~a, ~a -> ~a (~a)\n"
+            ir-home chr-type-line chr-type-name chr-type-target chr-type-id)
+    (printf "smoke: the .chr guess walk: ~a line ~a, ~a -> ~a, ~a\n"
+            guess-home chr-guess-line chr-guess-name chr-guess-target
+            chr-guess-title)
+    (printf "smoke: the module walk: ~a line ~a, ~a -> ~a (\"~a\")\n"
+            module-home chr-module-line chr-module-name chr-module-target
+            chr-module-title)
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -724,6 +809,51 @@
                   (and (whole-page? scheme-page)
                        (some? imported-page-text)
                        (whole-page? imported-page-text)))
+    ;; The .chr walks (§12, §6.3, §4.4, D22). A missing link fails its check,
+    ;; as above: the page must carry it, and following it must reach the anchor
+    ;; whose text is the name.
+    (check-equal! "smoke: a .chr type name leads to the other module's anchor" #t
+                  (and (some? chr-type-use)
+                       chr-type-line
+                       (string=? chr-type-target "src/vhc/chr/core.chr.html")
+                       (some? chr-type-page)
+                       (> (string-length chr-type-page) 0)
+                       (starts-with? chr-type-id "def:")
+                       (some? (position-of chr-type-page
+                                           (string-append "id=\"" chr-type-id "\">"
+                                                          chr-type-name "<")
+                                           0))
+                       (whole-page? chr-type-page)))
+    (check-equal! "smoke: a guessed .chr link is dotted, says why, and opens" #t
+                  (and (some? chr-guess)
+                       chr-guess-line
+                       chr-guess-title
+                       (some? (position-of chr-guess-title " (guess: " 0))
+                       (some? chr-guess-target)
+                       (starts-with? chr-guess-target "src/checker/")
+                       (not (string=? chr-guess-target guess-home))
+                       (some? chr-guess-page)
+                       (whole-page? chr-guess-page)
+                       (plain-navigation? chr-guess)
+                       (starts-with? chr-guess-fragment "#def:")
+                       (some? (position-of
+                               chr-guess-page
+                               (string-append
+                                "id=\""
+                                (substring chr-guess-fragment 1
+                                           (string-length chr-guess-fragment))
+                                "\">" chr-guess-name "<")
+                               0))))
+    (check-equal! "smoke: a use_module links the module's page" #t
+                  (and (some? chr-module-use)
+                       chr-module-line
+                       (string=? chr-module-title "module scheme: chr/scheme.chr")
+                       (string=? chr-module-target "src/chr/scheme.chr.html")
+                       (some? chr-module-page)
+                       (whole-page? chr-module-page)
+                       (plain-navigation? chr-module-use)
+                       (string=? chr-module-target
+                                 (string-append "src/chr/" chr-module-name ".chr.html"))))
     (values (length pages) unresolved))
 
   ;;; The checks

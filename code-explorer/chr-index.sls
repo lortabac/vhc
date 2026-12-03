@@ -207,7 +207,7 @@
 
   ;;; §6.3's lookup
 
-  ;; The file a module's name names, as a path and whether it is a guess
+  ;; The file a module's name names, and why it is a guess when it is one
   ;; (§6.3, Note [The three steps of §6.3]).
   (define-record-type placed
     (fields path guess)
@@ -217,10 +217,10 @@
   (define (find-module path name index)
     (let ([own (find-in (join (dir-of path) (file-name name)) name index)])
       (if own
-          (some (make-placed own #f))
+          (some (make-placed own none))
           (let ([shared (find-in (join "chr" (file-name name)) name index)])
             (if shared
-                (some (make-placed shared #f))
+                (some (make-placed shared none))
                 (guess-module path index name))))))
 
   ;; §6.3's first two steps: the candidate path, when the run has it and it
@@ -239,12 +239,18 @@
   ;; the index holds, not a walk of the filesystem — the one whose directory
   ;; shares the longest prefix with path's, and the first in path order when
   ;; two share as much. A guess, since the build's groups do not see that file
-  ;; from here (Note [The three steps of §6.3]).
+  ;; from here, and the reason carries how many files of that name the run had
+  ;; for the tooltip to say (Note [The three steps of §6.3]).
   (define (guess-module path index name)
     (let ([dir (dir-of path)])
       (let loop ([rest (chr-index-paths index)] [best none])
         (cond
-          [(null? rest) (if best (some (make-placed best #t)) none)]
+          [(null? rest)
+           (if best
+               (some (make-placed best
+                                  (some (cr:make-guess_third_step
+                                         (length (chr-index-modules-of index name))))))
+               none)]
           [else
            (let ([candidate (car rest)])
              (if (and (string=? (base-name candidate) (file-name name))
@@ -494,10 +500,9 @@
         (and (eq? entry-kind cr:dk_constraint) (eq? decl-kind cr:dk_function))))
 
   ;; site, the link to decl, a declaration of the file module names: the
-  ;; other file, its anchor, the row it lands on, and whether the run guessed
-  ;; — at §6.3's third step, or between two imports of different files that
-  ;; both provide the name. A declaration with no anchor is no link: a page
-  ;; has nowhere to send it (§4.7).
+  ;; other file, its anchor, the row it lands on, and why the run guessed
+  ;; when it did. A declaration with no anchor is no link: a page has nowhere
+  ;; to send it (§4.7).
   (define (linked-site site decl module several?)
     (let ([anchor (cr:declaration-anchor decl)])
       (if anchor
@@ -506,8 +511,16 @@
                  [targeted (cr:site-with-target anchored
                                                 (some (cr:declaration-kind decl)))]
                  [pathed (cr:site-with-path targeted (some (placed-path module)))])
-            (cr:site-with-guess pathed (or (placed-guess module) several?)))
+            (cr:site-with-guess pathed (guess-of module several?)))
           site)))
+
+  ;; Why a name's link is a guess, none when it is none (§6.3): two imports of
+  ;; different files both providing the name is the name's own trouble, and
+  ;; the reason says so rather than the file's; otherwise the file's own
+  ;; reason, §6.3's third step. Both can hold — a third-step module imported
+  ;; twice by name — and then the name's trouble is the one a reader needs.
+  (define (guess-of module several?)
+    (if several? (some cr:guess_ambiguous) (placed-guess module)))
 
   ;;; What the report gets
 

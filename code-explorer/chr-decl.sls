@@ -12,6 +12,8 @@
   (export
     ;; The declarations of one read
     chr-info
+    ;; The name a file with no `:- module` shows (G7)
+    module-from-path
     ;; Whether a site is one of an import's entries
     import-entry-site?
     ;; The lookups another file's placement asks for (§6.3, code-explorer
@@ -302,7 +304,7 @@
   ;; with the row it would land on and neither an anchor nor a file yet.
   (define (make-unplaced-site tok name arity target)
     (cr:make-site cr:unplaced_site (cr:token-line tok) (cr:token-col tok)
-                  name arity target none none #f))
+                  name arity target none none none))
 
   ;; One class position more, at the end of the walk's.
   (define (add-position! w tok kind)
@@ -358,7 +360,7 @@
                                  (cr:token-col tok) (declaring-name decl)
                                  (declaring-arity decl)
                                  (some (declaring-kind decl))
-                                 (some anchor) none #f))))
+                                 (some anchor) none none))))
 
   ;;; The directives
 
@@ -688,7 +690,7 @@
     (let* ([list-items (import-list rest)]
            [entries (import-entries list-items)])
       (add-site! w (cr:make-site cr:module_site (cr:token-line tok)
-                                 (cr:token-col tok) name 0 none none none #f))
+                                 (cr:token-col tok) name 0 none none none none))
       (for-each (lambda (entry) (add-entry-site! w entry)) entries)
       (add-import! w (cr:make-chr_import name (some? list-items) entries))))
 
@@ -738,7 +740,7 @@
                                (cr:chr_import_entry-name entry)
                                (cr:chr_import_entry-arity entry)
                                (some (cr:chr_import_entry-kind entry))
-                               none none #f)))
+                               none none none)))
 
   ;; Is this site one of these imports' entries? An entry names the other
   ;; module's declaration, so this file's own declarations claim none of
@@ -1024,7 +1026,7 @@
     (cr:make-site cr:use_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some kind) anchor none #f))
+                  (some kind) anchor none none))
 
   ;; The `exp:` declaration an export entry stands for: the export list's own
   ;; anchor, on the entry's own name token (D32).
@@ -1039,7 +1041,7 @@
     (cr:make-site cr:def_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some cr:dk_export) (some anchor) none #f))
+                  (some cr:dk_export) (some anchor) none none))
 
   ;; The declaration an export entry names: by its own kind — and, since YCHR
   ;; has one namespace for constraints and functions (§6.3), a `c/N` entry
@@ -1184,7 +1186,9 @@
   ;;; The file
 
   ;; The name a file with no `:- module` shows: its path's last component
-  ;; without its `.chr` (G7). `vhc/chr/ir.chr` is `ir`.
+  ;; without its `.chr` (G7). `vhc/chr/ir.chr` is `ir`. A page that must name
+  ;; the module a link lands in asks this too, for a file the run's list has
+  ;; not (§6.3, code-explorer chr-markup).
   (define (module-from-path path)
     (let ([len (string-length path)])
       (let loop ([i (- len 1)])

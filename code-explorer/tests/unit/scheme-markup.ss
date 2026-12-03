@@ -20,8 +20,8 @@
     [(cx:anchored mark anchor str) (list 'anchored (class-of mark) anchor str)]
     [(cx:linked mark href title str) (list 'linked (class-of mark) href title str)]))
 
-;; A highlight as its class name: the word a page writes, and one of them is
-;; two words (spec §4.3).
+;; A highlight as its class name: the word a page writes, and three of them are
+;; two words (spec §4.3, §4.4).
 (define (class-of mark)
   (match mark
     [(cx:hl_comment) "comment"]
@@ -31,6 +31,7 @@
     [(cx:hl_def) "def"]
     [(cx:hl_def_schema) "def schema"]
     [(cx:hl_use) "use"]
+    [(cx:hl_use_guess) "use guess"]
     [(cx:hl_local) "use local"]
     [(cx:hl_unresolved) "unresolved"]
     [(cx:hl_variable) "variable"]

@@ -167,12 +167,13 @@
           [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
-  ;; The class a marked run gets (spec §4.3, §4.4, D33): the words a page
-  ;; writes and the style sheet matches. Two of them are two words: a local is
-  ;; a use that goes to a binder, and the style sheet tells it from a
-  ;; top-level use by the second one; a schema constructor or a field label is
-  ;; a definition, and `.def` weighs it while `schema` says which kind of
-  ;; definition it is (G9, D31).
+  ;; The class a marked run gets (spec §4.3, §4.4, D32, D33): the words a page
+  ;; writes and the style sheet matches. Three of them are two words: a local
+  ;; is a use that goes to a binder, and the style sheet tells it from a
+  ;; top-level use by the second one; a guess is a use the resolver is not
+  ;; sure of, and the sheet draws it dotted (§4.4, D22); a schema constructor
+  ;; or a field label is a definition, and `.def` weighs it while `schema`
+  ;; says which kind of definition it is (G9, D31).
   (define (highlight->class mark)
     (match mark
       [(cx:hl_comment) "comment"]
@@ -186,6 +187,7 @@
       [(cx:hl_def) "def"]
       [(cx:hl_def_schema) "def schema"]
       [(cx:hl_use) "use"]
+      [(cx:hl_use_guess) "use guess"]
       [(cx:hl_local) "use local"]
       [(cx:hl_unresolved) "unresolved"]))
 

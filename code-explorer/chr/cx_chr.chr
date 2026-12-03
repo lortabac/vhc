@@ -13,7 +13,8 @@
 :- module(cx_chr, [type(token_kind/0), type(token/0), type(item/0),
                    type(sentence/0), type(read_reason/0), type(read_error/0),
                    type(read_result/0), type(declaration_kind/0),
-                   type(declaration/0), type(site_kind/0), type(site/0),
+                   type(declaration/0), type(site_kind/0), type(guess_reason/0),
+                   type(site/0),
                    type(chr_import_entry/0), type(chr_import/0),
                    type(class_kind/0), type(class_position/0),
                    type(chr_info/0)]).
@@ -151,15 +152,28 @@
 % declarations do not settle is held, not solved, so that the pass that
 % resolves a declaration's names across modules (§6.3, code-explorer
 % chr-index) turns it into a link or a mark in one place; a page draws the
-% ones it leaves plain as plain text (T04b draws the links).
+% link the lookup placed, and plain text for the two shapes §4.7 leaves plain
+% — a module with no file, and an entry of an import whose declaration the run
+% has not.
 :- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site.
+
+% Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22).
+% guess_third_step: no `M.chr` in the using file's directory and none in
+% `chr/`, so the lookup fell through to its third step and took the nearest
+% other `M.chr` of the run; candidates is how many of that name the run has,
+% which the tooltip says when it is more than one. guess_ambiguous: two
+% imports of different files both provide the name, a file YCHR rejects. The
+% lookup is the only code that knows which, so it says so here and the page
+% does not work it out again from the paths (§6.3, code-explorer chr-index).
+:- chr_type guess_reason ---> guess_third_step(candidates :: int)
+                            ; guess_ambiguous.
 
 % One name site: what it is, where it stands, the name it spells, how many
 % arguments it is given (a type use's parameters, a constraint's or a
 % function's arguments, an export entry's `/N`), the row it declares or lands
 % on, its anchor — the one it mints for a def_site, the one it links to for a
 % use_site, none for an unplaced_site and for a module_site — the file its
-% link goes to, and whether the run guessed that file.
+% link goes to, and why that file is a guess.
 % target is none where the name lands on a page and on no declaration of it,
 % which is a module's name and nothing else: a module is no declaration of
 % the language (§6.2), and a dk_module row would have to be kept out by hand
@@ -169,18 +183,16 @@
 % it would be.
 % path is the file a link goes to when it is not this page, and none when it
 % is this page or the site links nowhere: §6.3's lookup fills it, since a
-% declaration parser knows nothing of another file. guess is #t when the file
-% is a guess, which has two sources: §6.3 ended at its third step, where the
-% build's groups never show that directory the module; or two imports of
-% different files both provide the name, a file YCHR rejects. A page that
-% links one says so in the link's tooltip (§4.4, D22 — the drawing is T04b's,
-% and no tooltip carries this yet).
+% declaration parser knows nothing of another file. guess is the reason the
+% lookup is not sure of that file, none when it is sure — the two cases are
+% guess_reason's. A page links a guessed one with the class `use guess` (D32),
+% dotted in the sheet (§4.4, D22), and says the reason in the tooltip (§4.6).
 :- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
                            name :: string, arity :: int,
                            target :: opt(declaration_kind),
                            anchor :: opt(string),
                            path :: opt(string),
-                           guess :: bool).
+                           guess :: opt(guess_reason)).
 
 % One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
 % the row it names, its name, its arity and where it is written. It names a

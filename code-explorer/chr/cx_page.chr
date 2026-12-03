@@ -43,10 +43,19 @@
 % `def schema`, the definition of a name §6.4 builds Scheme names for (G9) —
 % and hl_rule is a rule's name before its `@`, `rule` (G9, D31). A type's own
 % declaration stays hl_def: G9 draws the line at constructors and fields.
+% hl_use_guess is the class `use guess` (D32): a link the resolver is not sure
+% of, which the sheet draws dotted (§4.4, D22). A guess has two causes —
+% §6.3's third step, or two imports providing one name — and the site carries
+% the reason (cx_chr's guess_reason, filled by code-explorer chr-index), so
+% the link's tooltip says which. It is a mark of its own and not a flag on a
+% use because the classes a page writes are a closed vocabulary: page.sls's
+% highlight->class matches on every mark, and the checker then points at the
+% word a new one is missing from (D31).
 :- chr_type highlight ---> hl_comment ; hl_string ; hl_literal
                          ; hl_keyword ; hl_def ; hl_def_schema ; hl_use
-                         ; hl_local ; hl_unresolved ; hl_variable
-                         ; hl_directive ; hl_rule ; hl_operator.
+                         ; hl_use_guess ; hl_local ; hl_unresolved
+                         ; hl_variable ; hl_directive ; hl_rule
+                         ; hl_operator.
 
 % One run of one line: source as it is, a run a page marks with a class, a
 % run that is the target of a link, or a run that is one. A line is a list

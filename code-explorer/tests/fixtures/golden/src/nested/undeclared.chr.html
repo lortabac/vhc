@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested/undeclared.chr - VHC code explorer</title>
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="file-page">
+<iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/undeclared.chr.html"></iframe>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">undeclared.chr</span> <span class="lib">undeclared</span></nav></header>
+<details class="outline"><summary>Outline</summary><ol>
+<li><a href="#L7" title="definition at line 7">holds</a><span class="exp">exported</span></li>
+<li><a href="#L7" title="definition at line 7">holds</a></li>
+<li><a href="#L7" title="definition at line 7">holds-it</a><span class="exp">exported</span></li>
+</ol></details>
+<main class="code">
+<div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">% A field whose type is declared nowhere and no `use_module` to bring one in:</span></span></div>
+<div class="line" id="L2"><a class="ln" href="#L2">2</a><span class="src"><span class="tok comment">% the name is a gap, so the page marks it `tok unresolved` and the report</span></span></div>
+<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">% counts it (spec §4.7, G11). The tree's other gaps are Scheme names; this is</span></span></div>
+<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src"><span class="tok comment">% the one a `.chr` file gives the report.</span></span></div>
+<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok operator">:-</span> <span class="tok directive">module</span>(undeclared, [type(<a class="use" href="#def:holds" title="type: defined in this file">holds</a><span class="tok operator">/</span><span class="tok literal">0</span>)]).</span></div>
+<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src"></span></div>
+<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src"><span class="tok operator">:-</span> <span class="tok directive">chr_type</span> <span class="tok def" id="def:holds">holds</span> <span class="tok operator">---&gt;</span> <span class="tok def schema" id="def:holds:2">holds</span>(<span class="tok def schema" id="def:holds-it">it</span> <span class="tok operator">::</span> <span class="tok unresolved">nowhere</span>).</span></div>
+</main>
+</body>
+</html>

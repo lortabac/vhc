@@ -27,6 +27,7 @@
     [(cx:hl_def) "def"]
     [(cx:hl_def_schema) "def schema"]
     [(cx:hl_use) "use"]
+    [(cx:hl_use_guess) "use guess"]
     [(cx:hl_local) "use local"]
     [(cx:hl_unresolved) "unresolved"]
     [(cx:hl_variable) "variable"]

@@ -12,6 +12,7 @@ nested/broken.chr
 nested/broken-string.chr
 nested/multiline.chr
 nested/decl.chr
+nested/undeclared.chr
 nested/tiny.scm
 nested/script
 nested/base.sls
