@@ -14,23 +14,26 @@
     ;; Asking it
     index-interface index-env index-top-level-name?
     index-builtin-library?
-    ;; Adding the names another language's files declare
-    index-add-top-level-names!)
+    ;; Adding the names another language's files declare, and its schema
+    ;; libraries
+    index-add-top-level-names! index-add-schema-modules!)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
           (code-explorer scheme-resolve)
           (prefix (ychr ground-types cx_page) cx:)
-          (prefix (ychr ground-types cx_scheme) cs:))
+          (prefix (ychr ground-types cx_scheme) cs:)
+          (prefix (ychr ground-types cx_chr) cr:))
 
   ;;; The index
 
   ;; What the run knows about the repo's Scheme files (spec §5.2, §5.4): an
-  ;; interface per path, those interfaces as the resolver's import_env, and
-  ;; the names any file defines at the top level. The interfaces are the
-  ;; finished ones, the ones the pages resolve against.
+  ;; interface per path, those interfaces as the resolver's import_env, the
+  ;; names any file defines at the top level, and the schema libraries of the
+  ;; repo's `.chr` files, each under the module it declares (§5.5). The
+  ;; interfaces are the finished ones, the ones the pages resolve against.
   (define-record-type index
-    (fields interfaces import-env builtin builtin-lists names)
+    (fields interfaces import-env builtin builtin-lists names schemas)
     (sealed #t))
 
   ;; The resolver's env of the index: its finished interfaces, and the names
@@ -39,7 +42,8 @@
   (define (index-env index)
     (cs:make-import_env (cs:import_env-by_path (index-import-env index))
                         (index-builtin index)
-                        (index-builtin-lists index)))
+                        (index-builtin-lists index)
+                        (index-schemas index)))
 
   ;; Is library one of the two the report has a list of names for (§4.7,
   ;; D30)? The report's uncounted section asks this: a name of a library the
@@ -70,6 +74,21 @@
     (for-each (lambda (name) (hashtable-set! (index-names index) name #t))
               names))
 
+  ;; The run's schema libraries added to the index's table (§5.5, §6.4): one
+  ;; per readable `.chr` file, each under the module it declares, so an
+  ;; `(ychr ground-types M)` import is one lookup of M. The list arrives in
+  ;; path order and is walked backwards, so a module's own list comes out in
+  ;; path order too — §6.3's third step breaks a tie by the first of them, and
+  ;; a reversed list would pick the other file without a word.
+  (define (index-add-schema-modules! index libraries)
+    (let ([table (index-schemas index)])
+      (for-each
+       (lambda (library)
+         (let* ([module (cr:schema_module-module library)]
+                [old (hashtable-lookup table module)])
+           (hashtable-set! table module (cons library (if old old '())))))
+       (reverse libraries))))
+
   ;;; Building it
 
   ;; The index of the Scheme files among paths, read from root: one read per
@@ -80,7 +99,10 @@
            [files (reverse files)]
            [read-env (import-env-of (map raw-file-interface files))]
            [finished (map (lambda (file) (finish-interface read-env file)) files)]
-           [interfaces (make-hashtable string-hash string=?)])
+           [interfaces (make-hashtable string-hash string=?)]
+           ;; The schema libraries the run's own pass adds (F9): an index built
+           ;; alone has none, and index-add-schema-modules! fills this table.
+           [schemas (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
                   (hashtable-set! interfaces (cs:interface-path iface) iface))
                 finished)
@@ -88,7 +110,7 @@
       ;; a hashtable's order cannot reach the output (§13).
       (let-values ([(builtin builtin-lists) (builtin-names root)])
         (make-index interfaces (import-env-of finished) builtin builtin-lists
-                    (top-level-names finished)))))
+                    (top-level-names finished) schemas))))
 
   ;;; The names `(chezscheme)` and `(rnrs)` export
 

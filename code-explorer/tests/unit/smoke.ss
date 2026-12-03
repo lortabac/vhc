@@ -651,6 +651,100 @@
     (define chr-module-page
       (and chr-module-target (slurp (string-append out-dir "/" chr-module-target))))
 
+    ;; (iv) and (v) The two schema walks (spec §12, §5.5, §6.4, D36): a name
+    ;; §6.4 generates, on the page of a Scheme file that imports the module,
+    ;; followed to the declaration of `M.chr` a browser reaches from it. (iv) is
+    ;; the explorer's own schema, whose file is outside test data, so its link
+    ;; carries no guess; (v) is a module of the test tree, so §6.3's third step
+    ;; picked the file and the link says so (Q7).
+    ;; `ir:make-top` is a constructor, and a constructor's anchor is its own
+    ;; token's: `def:top:2`, not the type's `def:top`. That is why the check
+    ;; below reads the element the anchor stands on, never the name searched.
+    (define schema-home "src/tests/unit/ir-schema.ss.html")
+    (define schema-page-text (slurp (string-append out-dir "/" schema-home)))
+
+    ;; The name a G5 title's own words name, is what the element the link lands
+    ;; on must say (§5.5, D36): `type T`, `constructor C(…) of type T`, or
+    ;; `field L of constructor C`. The library tail is the page's, so it is cut
+    ;; with the module's own words rather than the whole title parsed.
+    (define (row-subject title module)
+      (let* ([tail (string-append " in (ychr ground-types " module ")")]
+             [at (position-of title tail 0)]
+             [subject (if at (substring title 0 at) title)])
+        (cond
+          [(starts-with? subject "type ")
+           (substring subject 5 (string-length subject))]
+          [(starts-with? subject "constructor ")
+           (substring subject 12 (position-of subject "(" 0))]
+          [else
+           (let ([of (position-of subject " of constructor " 0)])
+             (substring subject 6 of))])))
+
+    ;; A link of this kind tests its shape, not a name: a use that leaves the
+    ;; page, lands on a `#def:` anchor, and carries G5's words with this
+    ;; module's library and no guess. Which names a module mints is §6.4's, and
+    ;; the three names D42 measured are pinned below as they read.
+    (define (generated-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href
+             (not (starts-with? href "#"))
+             (some? (position-of href "#def:" 0))
+             title
+             (ends-with? title " in (ychr ground-types ir)")
+             (not (some? (position-of title " (guess: " 0))))))
+    (define schema-use (first-anchor schema-page-text "use schema" generated-use? 0))
+    (define schema-href (and schema-use (attribute (car schema-use) "href")))
+    (define schema-name (and schema-use (car (cdr schema-use))))
+    (define schema-title (and schema-use (attribute (car schema-use) "title")))
+    (define schema-line
+      (and schema-use (line-of schema-page-text (car (cdr (cdr schema-use))))))
+    (define schema-target
+      (and schema-href (resolve-href (dir-of schema-home) (href-path schema-href))))
+    (define schema-id
+      (and schema-href (substring (href-fragment schema-href) 1
+                                  (string-length (href-fragment schema-href)))))
+    (define schema-page
+      (and schema-target (slurp (string-append out-dir "/" schema-target))))
+
+    ;; (v) The guessed one: `sh:make-point` of `tests/unit/match.ss`, whose
+    ;; module's only `.chr` is under the test tree.
+    (define shapes-home "src/tests/unit/match.ss.html")
+    (define shapes-page-text (slurp (string-append out-dir "/" shapes-home)))
+    ;; The guess's tail follows the library's words, so the title is G5's
+    ;; sentence, the library, and then `(guess: …)` — the shape the check below
+    ;; reads, whatever the name.
+    (define (guessed-schema-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href
+             (not (starts-with? href "#"))
+             (some? (position-of href "#def:" 0))
+             title
+             (some? (position-of title " in (ychr ground-types shapes) (guess: " 0)))))
+    (define shapes-use
+      (first-anchor shapes-page-text "use schema guess" guessed-schema-use? 0))
+    (define shapes-href (and shapes-use (attribute (car shapes-use) "href")))
+    (define shapes-name (and shapes-use (car (cdr shapes-use))))
+    (define shapes-title (and shapes-use (attribute (car shapes-use) "title")))
+    (define shapes-line
+      (and shapes-use (line-of shapes-page-text (car (cdr (cdr shapes-use))))))
+    (define shapes-target
+      (and shapes-href (resolve-href (dir-of shapes-home) (href-path shapes-href))))
+    (define shapes-id
+      (and shapes-href (substring (href-fragment shapes-href) 1
+                                  (string-length (href-fragment shapes-href)))))
+    (define shapes-page
+      (and shapes-target (slurp (string-append out-dir "/" shapes-target))))
+
+    ;; (vi) The report's two sections, as Q1(a) leaves them: a file that
+    ;; imports a schema module whose `.chr` the repo has is counted, and one
+    ;; that imports `(ychr runtime)` is not.
+    (define counted-section
+      (between report-page "<section class=\"counted\">" "</section>"))
+    (define uncounted-section
+      (between report-page "<section class=\"uncounted\">" "</section>"))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
@@ -665,6 +759,10 @@
     (printf "smoke: the module walk: ~a line ~a, ~a -> ~a (\"~a\")\n"
             module-home chr-module-line chr-module-name chr-module-target
             chr-module-title)
+    (printf "smoke: the schema walk: ~a line ~a, ~a -> ~a (~a, \"~a\")\n"
+            schema-home schema-line schema-name schema-target schema-id schema-title)
+    (printf "smoke: the schema guess walk: ~a line ~a, ~a -> ~a (~a, \"~a\")\n"
+            shapes-home shapes-line shapes-name shapes-target shapes-id shapes-title)
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -854,6 +952,63 @@
                        (plain-navigation? chr-module-use)
                        (string=? chr-module-target
                                  (string-append "src/chr/" chr-module-name ".chr.html"))))
+    ;; The schema walks (spec §12, §5.5, §6.4). A missing link fails its check:
+    ;; the page must carry it, the title must be G5's words plus the library,
+    ;; and following the href must reach the element the declaration's anchor
+    ;; stands on — the one whose text is the name, never the name searched.
+    (check-equal! "smoke: a generated name leads to its .chr declaration" #t
+                  (and (some? schema-use)
+                       schema-line
+                       (string=? schema-target "src/vhc/chr/ir.chr.html")
+                       (some? schema-page)
+                       (starts-with? schema-id "def:")
+                       (some? (position-of schema-page
+                                           (string-append "id=\"" schema-id "\">"
+                                                          (row-subject schema-title "ir")
+                                                          "<")
+                                           0))
+                       (whole-page? schema-page)
+                       (plain-navigation? schema-use)))
+    (check-equal! "smoke: a schema name of the test tree is a guess" #t
+                  (and (some? shapes-use)
+                       shapes-line
+                       (string=? shapes-target "src/tests/unit/chr/shapes.chr.html")
+                       (some? shapes-page)
+                       (starts-with? shapes-id "def:")
+                       (some? (position-of shapes-page
+                                           (string-append "id=\"" shapes-id "\">"
+                                                          (row-subject shapes-title "shapes")
+                                                          "<")
+                                           0))
+                       (some? shapes-title)
+                       (some? (position-of shapes-title " (guess: " 0))
+                       (whole-page? shapes-page)
+                       (plain-navigation? shapes-use)))
+    ;; D42's three names, as `ir-schema.ss`'s page writes them: a link each, and
+    ;; the constructor's own anchor `def:top:2` and not the type's `def:top`.
+    (check-equal! "smoke: D42's three names are links on the page" #t
+                  (and (some? schema-page-text)
+                       (let ([link? (lambda (name)
+                                      (some? (position-of
+                                              schema-page-text
+                                              (string-append ">" name "</a>") 0)))])
+                         (and (link? "ir:make-top")
+                              (link? "ir:fun?")
+                              (link? "ir:top-rhs")
+                              (some? (position-of
+                                      schema-page-text
+                                      "chr/ir.chr.html#def:top:2\""
+                                      0))))))
+    ;; The report's membership (Q1(a), §4.7): the schema import has a source,
+    ;; so `tests/unit/match.ss` is counted; `tests/unit/lower.ss` leans on
+    ;; `(ychr var)` and is not.
+    (check-equal! "smoke: the report counts a schema file and leaves the leaner out" #t
+                  (and (some? (position-of counted-section
+                                           ">tests/unit/match.ss</a>" 0))
+                       (some? (position-of uncounted-section
+                                           ">tests/unit/lower.ss</a>" 0))
+                       (not (some? (position-of uncounted-section
+                                               ">tests/unit/match.ss</a>" 0)))))
     (values (length pages) unresolved))
 
   ;;; The checks

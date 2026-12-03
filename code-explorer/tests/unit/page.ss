@@ -123,22 +123,23 @@
                     (cx:page-lines marked-record)))
 
 ;; Every mark a page can write, as the word its span gets (spec §4.3, D31):
-;; fourteen classes, three of them two words — `use local`, `use guess` and
-;; `def schema`. This is where the words a page may write stand in one list, so
-;; a word that goes missing from the page fails here, with the word's name,
-;; before any golden page shows it.
+;; sixteen classes, five of them more than one word — `use local`,
+;; `def schema`, `use schema` and `use schema guess`. This is where the words a
+;; page may write stand in one list, so a word that goes missing from the page
+;; fails here, with the word's name, before any golden page shows it.
 (define class-words
   (list "comment" "string" "literal" "keyword" "variable" "directive"
-        "rule" "operator" "def" "def schema" "use" "use guess" "use local"
-        "unresolved"))
+        "rule" "operator" "def" "def schema" "use" "use guess" "use schema"
+        "use schema guess" "use local" "unresolved"))
 
 (define class-marks
   (list cx:hl_comment cx:hl_string cx:hl_literal cx:hl_keyword cx:hl_variable
         cx:hl_directive cx:hl_rule cx:hl_operator cx:hl_def cx:hl_def_schema
-        cx:hl_use cx:hl_use_guess cx:hl_local cx:hl_unresolved))
+        cx:hl_use cx:hl_use_guess cx:hl_use_schema cx:hl_use_schema_guess
+        cx:hl_local cx:hl_unresolved))
 
 (check-equal! "page: every class word has its span"
-              (list 14 '())
+              (list 16 '())
               (let-values ([(html hrefs record)
                             (file-page "a.chr"
                                        (cx:make-code_body

@@ -51,9 +51,17 @@
 % use because the classes a page writes are a closed vocabulary: page.sls's
 % highlight->class matches on every mark, and the checker then points at the
 % word a new one is missing from (D31).
+% hl_use_schema is `use schema` and hl_use_schema_guess is `use schema guess`:
+% a name §6.4 generates for a schema module, which is a use of a declaration in
+% another file and a kind of its own (§5.5, G9) — its second word says which
+% kind, as `schema` does for a constructor's definition. The guess is a mark of
+% its own and not a flag on hl_use_schema, for the reason hl_use_guess is one:
+% the entry the resolver is handed carries the reason, and the page picks a
+% word from the mark alone.
 :- chr_type highlight ---> hl_comment ; hl_string ; hl_literal
                          ; hl_keyword ; hl_def ; hl_def_schema ; hl_use
-                         ; hl_use_guess ; hl_local ; hl_unresolved
+                         ; hl_use_guess ; hl_use_schema ; hl_use_schema_guess
+                         ; hl_local ; hl_unresolved
                          ; hl_variable ; hl_directive ; hl_rule
                          ; hl_operator.
 

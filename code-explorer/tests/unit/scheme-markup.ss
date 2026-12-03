@@ -5,6 +5,7 @@
 ;;; the views below, never as HTML.
 (import (chezscheme) (code-explorer scheme-markup) (code-explorer scheme-read)
         (code-explorer scheme-resolve) (code-explorer scheme-import)
+        (code-explorer scheme-index) (code-explorer chr-index)
         (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_scheme) cs:))
@@ -32,6 +33,8 @@
     [(cx:hl_def_schema) "def schema"]
     [(cx:hl_use) "use"]
     [(cx:hl_use_guess) "use guess"]
+    [(cx:hl_use_schema) "use schema"]
+    [(cx:hl_use_schema_guess) "use schema guess"]
     [(cx:hl_local) "use local"]
     [(cx:hl_unresolved) "unresolved"]
     [(cx:hl_variable) "variable"]
@@ -338,6 +341,71 @@
                           "(vhc exp) vhc/exp.sls" "ghost")
                     (list 'plain ")"))
               (line-of exp-env "x/f.ss" "(import (vhc exp))\n(ghost)\n" 1 2))
+
+;;; The piece a generated name is (spec §5.5, G5, G9)
+
+;; The env of a run over four `.chr` modules: shapes.chr under the test tree,
+;; so its file is a guess; checker/sx.chr outside it, so its file is not; and
+;; the two dup.chr files that tie, which is where the plural sentence of the
+;; guess comes from. The chr index's libraries go into a Scheme index's table,
+;; as the run does (code-explorer main).
+(define generated-env
+  (let* ([chr-index
+          (build-chr-index "." '("tests/unit/chr/shapes.chr"
+                                 "checker/sx.chr"
+                                 "tests/unit/data/chr-guess/tie1/dup.chr"
+                                 "tests/unit/data/chr-guess/tie2/dup.chr"))]
+         [index (build-index "." '("vhc/std.sls"))])
+    (index-add-schema-modules! index (chr-schema-modules chr-index))
+    (index-env index)))
+
+;; A generated name is `use schema`, its href is the declaration's own anchor,
+;; and its tooltip is G5's words plus the library the import spells — and no
+;; guess tail when the run is sure of the file (§5.5, §4.6). The piece is the
+;; second of the line: `(sx:make-loc 1 2 3)` opens with a bracket.
+(check-equal! "scheme-markup: a generated name is a use schema link"
+              (list 'linked "use schema" "../../src/checker/sx.chr.html#def:loc:2"
+                    (string-append
+                     "constructor loc(file :: string, line :: int, col :: int)"
+                     " of type loc in (ychr ground-types sx)")
+                    "sx:make-loc")
+              (car (cdr (line-of generated-env "tests/unit/x.ss"
+                                (string-append
+                                 "(import (prefix (ychr ground-types sx) sx:))\n"
+                                 "(sx:make-loc 1 2 3)\n")
+                                2 2))))
+
+;; A guessed one is `use schema guess`, and its tooltip says why the file is a
+;; guess: the module's one file is under a test directory, so §6.3's third step
+;; took it (Q7).
+(check-equal! "scheme-markup: a guessed schema name says why"
+              (list 'linked "use schema guess"
+                    "../../src/tests/unit/chr/shapes.chr.html#def:point:2"
+                    (string-append
+                     "constructor point(x :: int, y :: int) of type point"
+                     " in (ychr ground-types shapes)"
+                     " (guess: no shapes.chr outside a test data directory)")
+                    "sh:make-point")
+              (car (cdr (line-of generated-env "tests/unit/x.ss"
+                                (string-append
+                                 "(import (prefix (ychr ground-types shapes) sh:))\n"
+                                 "(sh:make-point 1 2)\n")
+                                2 2))))
+
+;; Two files of one module is the other sentence: the count, and the name the
+;; third step could not find outside a test data directory (Q7).
+(check-equal! "scheme-markup: two candidate files are the plural tail"
+              (list 'linked "use schema guess"
+                    "../../src/tests/unit/data/chr-guess/tie1/dup.chr.html#def:yes"
+                    (string-append
+                     "constructor yes() of type flag in (ychr ground-types dup)"
+                     " (guess: 2 files named dup.chr)")
+                    "dup:yes")
+              (car (cdr (line-of generated-env "tests/unit/x.ss"
+                                (string-append
+                                 "(import (prefix (ychr ground-types dup) dup:))\n"
+                                 "(dup:yes)\n")
+                                2 2))))
 
 ;; A library name in an import spec is a link to that library's page; the
 ;; file's own library name in its header is plain text, and a library with no

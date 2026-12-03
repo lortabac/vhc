@@ -144,6 +144,9 @@
       (when (null? paths)
         (error 'run (string-append "empty file list: " list-file)))
       (index-add-top-level-names! index (chr-index-names chr-index))
+      ;; The schema libraries of the `.chr` files, so that a Scheme file's
+      ;; `(ychr ground-types M)` import is a library with names (§5.5).
+      (index-add-schema-modules! index (chr-schema-modules chr-index))
       (copy-assets! root out-dir)
       (let* ([written
               (fold-left

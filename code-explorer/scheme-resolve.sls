@@ -945,18 +945,18 @@
 
   ;; What a name a set spells is (§5.4, §4.7): the library's definition of
   ;; it, the library itself when it has no file in the repo, and unresolved
-  ;; when it has one and exports no such name.
+  ;; when it has one and exports no such name. A schema library's names are
+  ;; §6.4's (§5.5), so a name it generates is the role a use of it is, and a
+  ;; name it has not is nobody's — `sx` has no `loc`, so a set that renames one
+  ;; renames nothing.
   (define (set-role w library name)
-    (let ([iface (library-interface (walk-env w) (walk-path w) library)])
-      (if iface
-          (let loop ([rest (cs:interface-exports iface)])
-            (cond
-              [(null? rest) cs:unresolved]
-              [(string=? (cs:export-name (car rest)) name)
-               (cs:make-imported library (cs:export-path (car rest))
-                                 (cs:export-anchor (car rest)))]
-              [else (loop (cdr rest))]))
-          (cs:make-external library))))
+    (let ([names (library-bindings (walk-env w) (walk-path w) library)])
+      (cond
+        [(not names) (cs:make-external library)]
+        [(null? names) cs:unresolved]
+        [else
+         (let ([entry (entry-named names name)])
+           (if entry (role-of-entry entry) cs:unresolved))])))
 
   ;; The text of a form that is the atom of a name, or none.
   (define (atom-name form)
@@ -976,7 +976,7 @@
   (define (walk-library-name! w form)
     (let ([library (form->library-name form)])
       (if library
-          (let ([file (interface-file (walk-env w) (walk-path w) library)])
+          (let ([file (library-source-file (walk-env w) (walk-path w) library)])
             (let loop ([rest (library-name-forms form)] [w w])
               (cond
                 [(null? rest) w]
@@ -988,10 +988,6 @@
                              w)))])))
           w)))
 
-  ;; The path of the file a library is in, or none when the index has none.
-  (define (interface-file env path library)
-    (let ([iface (library-interface env path library)])
-      (if iface (some (cs:interface-path iface)) none)))
 
   ;; tok as a keyword site.
   (define (walk-keyword! w form)
@@ -1404,17 +1400,27 @@
             (if def (cs:make-top def) (import-role w name))))))
 
   ;; A name the file itself does not bind: the library's definition of one an
-  ;; import brings in (§5.4), a library with no file in the repo (§4.7), or
-  ;; unresolved when no import of the file claims it.
+  ;; import brings in (§5.4), a name §6.4 generates for a schema module
+  ;; (§5.5), a library with no file in the repo (§4.7), or unresolved when no
+  ;; import of the file claims it.
   (define (import-role w name)
     (let ([owner (import-owner (walk-imports w) name)])
       (if owner
-          (match owner
-            [(cs:imported_from _ library path anchor)
-             (cs:make-imported library path anchor)]
-            [(cs:imported_outside _ library) (cs:make-external library)])
+          (role-of-entry owner)
           (let ([builtin (builtin-library (walk-env w) (walk-imports w) name)])
             (if builtin (cs:make-external builtin) cs:unresolved)))))
+
+  ;; The role an entry of a library's names is (§5.4, §5.5): a definition of a
+  ;; library with a file, a generated name of a schema module, or the library
+  ;; itself when it has neither (§4.7). The one place the three become roles,
+  ;; so that a use and a name a set spells answer alike.
+  (define (role-of-entry entry)
+    (match entry
+      [(cs:imported_from _ library path anchor)
+       (cs:make-imported library path anchor)]
+      [(cs:imported_generated _ library path anchor label guess)
+       (cs:make-generated library path anchor label guess)]
+      [(cs:imported_outside _ library) (cs:make-external library)]))
 
   ;; A group as an expression: its head decides.
   (define (walk-group! w env items)

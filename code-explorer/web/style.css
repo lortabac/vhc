@@ -189,7 +189,10 @@ a:hover {
 /* A use (spec §4.4, D32): the name itself is the link, so a copy of the
    code takes the code and a thin rule keeps the link visible without
    colouring half a page. Solid: a guess's dotted rule is the next one, and
-   the sheet tells the two apart by the class's second word. */
+   the sheet tells the two apart by the class's second word. A name §6.4
+   generates is `a.use.schema` — a use of a schema declaration (G9) — and
+   `schema` qualifies `.use` as it qualifies `.def` above: it adds no rule,
+   and `a.use.guess` already matches `use schema guess`. */
 a.use {
   color: inherit;
   text-decoration: underline solid var(--rule);

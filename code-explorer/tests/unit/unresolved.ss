@@ -10,7 +10,7 @@
 (import (chezscheme) (code-explorer text) (code-explorer unresolved)
         (code-explorer scheme-read) (code-explorer scheme-resolve)
         (code-explorer scheme-import)
-        (code-explorer scheme-index) (code-explorer link)
+        (code-explorer scheme-index) (code-explorer chr-index) (code-explorer link)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_scheme) cs:))
@@ -339,6 +339,58 @@
                       (files-view counted))
         (check-equal! "unresolved: a builtin external puts nothing in the other section"
                       '() (files-view uncounted)))))
+
+  ;;; Q1(a)'s membership: a schema import with a source is no lean
+
+  (let ()
+    ;; A run over shapes.chr: a name §6.4 generates lands on its declaration
+    ;; (§5.5), so a file that imports the module leans on no library the repo
+    ;; has no source for — and one that imports `(ychr runtime)` still does.
+    (define schema-index
+      (let* ([chr-index (build-chr-index "." '("tests/unit/chr/shapes.chr"))]
+             [index (build-index "." '("vhc/std.sls"))])
+        (index-add-schema-modules! index (chr-schema-modules chr-index))
+        index))
+
+    ;; The gaps of a text of tests/unit/match.ss, as the page pass builds them.
+    (define (gaps-of text)
+      (let ([resolved (resolve-file (index-env schema-index)
+                                    "tests/unit/match.ss"
+                                    (read-scheme text))])
+        (list (cx:make-file_gaps "tests/unit/match.ss"
+                                 (unresolved-names resolved)
+                                 (leans-outside? schema-index resolved)))))
+
+    ;; One generated name and one name nothing places: the file leans on
+    ;; nothing, so its gap is counted (§4.7, Q1(a)).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (prefix (ychr ground-types shapes) sh:))\n"
+                           "(sh:make-point 1 2) frobnicate\n"))])
+      (check-equal! "unresolved: a schema name no longer makes its file lean"
+                    (list #f
+                          (list (cons "tests/unit/match.ss"
+                                      (list (list "frobnicate" 2))))
+                          '())
+                    (let-values ([(counted uncounted) (split-unresolved schema-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted)))))
+
+    ;; The same file beside `(ychr runtime)`, a library no file of the repo
+    ;; answers: it leans, so the name it cannot judge is in the other section
+    ;; (§4.7, D29).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (prefix (ychr runtime) rt:))\n"
+                           "(rt:x 1) frobnicate\n"))])
+      (check-equal! "unresolved: (ychr runtime) still keeps a file's gap out of the count"
+                    (list #t
+                          '()
+                          (list (cons "tests/unit/match.ss"
+                                      (list (list "frobnicate" 2)))))
+                    (let-values ([(counted uncounted) (split-unresolved schema-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted))))))
 
   ;;; A root's own lists, and the order they are asked in (D30)
 

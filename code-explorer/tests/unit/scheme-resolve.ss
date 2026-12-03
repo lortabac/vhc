@@ -1,5 +1,5 @@
 ;;; Tests for (code-explorer scheme-resolve): a file's top-level
-;;; definitions, what every name site in it is (spec §5.3), and what its
+;;; definitions, what every name site in it is (spec §5.3, §5.5), and what its
 ;;; header says about its library, its exports and its imports (§5.2, §5.4).
 ;;; Data only: a site compares as (name line role) and a definition as
 ;;; (anchor kind), never as HTML and never as a token record.
@@ -10,8 +10,10 @@
 ;;; corpus invariants are counted over all of them.
 (import (chezscheme) (code-explorer scheme-resolve) (code-explorer scheme-read)
         (code-explorer scheme-import) (code-explorer scheme-index)
+        (code-explorer chr-index)
         (code-explorer text) (code-explorer tests harness)
-        (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:))
+        (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:)
+        (prefix (ychr ground-types cx_chr) cr:))
 
 ;; No interface: the fixture files' imports name libraries the test has
 ;; nothing of, so every name an import brings in is outside (§4.7). T04b's
@@ -33,9 +35,20 @@
     [(cs:local b) (list 'local (cs:token-line (cs:binding-token b)))]
     [(cs:imported library path anchor)
      (list 'imported (cs:library_name-parts library) path anchor)]
+    [(cs:generated library path anchor label guess)
+     (list 'generated (cs:library_name-parts library) path anchor label
+           (guess-view guess))]
     [(cs:external library) (list 'external (cs:library_name-parts library))]
     [(cs:library_ref library path) (list 'library (cs:library_name-parts library) path)]
     [(cs:unresolved) 'unresolved]))
+
+;; A guess reason as the checks compare it, #f for none (§6.3).
+(define (guess-view reason)
+  (if reason
+      (match reason
+        [(cr:guess_third_step count) (list 'third-step count)]
+        [(cr:guess_ambiguous) 'ambiguous])
+      #f))
 
 ;; A library name as the checks compare it.
 (define (library-view library)
@@ -1345,6 +1358,120 @@
                         (sites-in env "x/prog.ss"
                                   (string-append "(import (vhc match))\n"
                                                  "(match x [(a) a])\n")))))
+
+;;; A schema library's names (spec §5.5, §6.4)
+
+;; The env of a run over two `.chr` modules: the chr index over them, its
+;; libraries added to a Scheme index's table, and the env the pages resolve
+;; against — the order the generator does it in (code-explorer main).
+(define schemas-env
+  (let* ([chr-index (build-chr-index "." '("tests/unit/chr/shapes.chr"
+                                           "checker/sx.chr"))]
+         [index (build-index "." '("vhc/std.sls"))])
+    (index-add-schema-modules! index (chr-schema-modules chr-index))
+    (index-env index)))
+
+;; What a name of `(ychr ground-types shapes)` is in tests/unit/match.ss: the
+;; module's one file is test data, so §6.3's third step picked it and the link
+;; is a guess (§5.5).
+(define (shapes-role anchor title)
+  (list 'generated '("ychr" "ground-types" "shapes")
+        "tests/unit/chr/shapes.chr" anchor title (list 'third-step 1)))
+
+;; What a name of `(ychr ground-types sx)` is: the module's file is outside
+;; test data, so the run is sure of it and no guess is attached.
+(define (sx-role anchor title)
+  (list 'generated '("ychr" "ground-types" "sx") "checker/sx.chr" anchor title #f))
+
+;; The role of the one site of a text that goes by name.
+(define (role-of-name env path text name)
+  (let ([sites (named-sites-in env path text name)])
+    (if (pair? sites) (car (cdr (cdr (car sites)))) 'no-site)))
+
+;; A use of a name §6.4 generates is a generated site: the file the module's
+;; import landed on, the anchor its declaration minted, and G5's words — which
+;; is why a page formats nothing (§5.5).
+(check-equal! "scheme-resolve: a use of a schema name is a generated site"
+              (list (list "sh:make-point" 2
+                          (shapes-role "def:point:2"
+                                       "constructor point(x :: int, y :: int) of type point")))
+              (named-sites-in schemas-env "tests/unit/match.ss"
+                              "(import (prefix (ychr ground-types shapes) sh:))\n(sh:make-point 1 2)\n"
+                              "sh:make-point"))
+
+;; A name an `only` set spells takes the role the name gets where the file uses
+;; it, and a name the set leaves out is nobody's (§5.4, §5.5).
+(check-equal! "scheme-resolve: an only set's schema name is generated, the rest unresolved"
+              (list (list "make-point" 1 (shapes-role "def:point:2"
+                                                      "constructor point(x :: int, y :: int) of type point"))
+                    (list "make-point" 2 (shapes-role "def:point:2"
+                                                      "constructor point(x :: int, y :: int) of type point"))
+                    (list "red" 3 'unresolved))
+              (let ([sites (sites-in schemas-env "tests/unit/match.ss"
+                                     (string-append
+                                      "(import (only (ychr ground-types shapes) make-point))\n"
+                                      "(make-point 1 2)\n(red)\n"))])
+                (filter (lambda (site) (member (car site) '("make-point" "red"))) sites)))
+
+;; A rename renames a name the library offers: §6.4 makes `make-loc` from
+;; sx.chr's `loc` constructor, so `l` is that name's and a use of `l` links to
+;; the constructor. `loc` on its own is no name of the library — the table has
+;; `loc-type?`, `make-loc`, `loc?` and the accessors — so a use of it is
+;; nobody's (Q8).
+(check-equal! "scheme-resolve: a rename renames a generated name, and loc is nobody's"
+              (list (list "make-loc" 1 (sx-role "def:loc:2"
+                                                "constructor loc(file :: string, line :: int, col :: int) of type loc"))
+                    (list "l" 1 (sx-role "def:loc:2"
+                                         "constructor loc(file :: string, line :: int, col :: int) of type loc"))
+                    (list "l" 2 (sx-role "def:loc:2"
+                                         "constructor loc(file :: string, line :: int, col :: int) of type loc"))
+                    (list "loc" 3 'unresolved))
+              (let ([sites (sites-in schemas-env "tests/unit/match.ss"
+                                     (string-append
+                                      "(import (rename (ychr ground-types sx) (make-loc l)))\n"
+                                      "(l 1 2)\n(loc 3)\n"))])
+                (filter (lambda (site) (member (car site) '("make-loc" "l" "loc")))
+                        sites)))
+
+;; Two forms of one library that spell the *same* name: the first of them
+;; claims it (§5.4), so `make-point` is the constructor when the `only` set
+;; stands first and the type's `point-type?` when the rename does. Both orders
+;; are checked, so a last-wins table fails one of the two: nothing here reads
+;; the name alone, since each form's entry is a different declaration.
+(define (two-form-role first-form second-form)
+  (let ([sites (sites-in schemas-env "tests/unit/match.ss"
+                         (string-append
+                          "(import " first-form "\n        " second-form ")\n"
+                          "(make-point 1 2)\n"))])
+    (filter (lambda (site) (and (string=? (car site) "make-point")
+                                (= (car (cdr site)) 3)))
+            sites)))
+
+(check-equal! "scheme-resolve: the first form of a library claims the name it spells"
+              (list (list "make-point" 3
+                          (shapes-role "def:point:2"
+                                       "constructor point(x :: int, y :: int) of type point")))
+              (two-form-role "(only (ychr ground-types shapes) make-point)"
+                             "(rename (ychr ground-types shapes) (point-type? make-point))"))
+
+(check-equal! "scheme-resolve: and the other order claims it for the other form"
+              (list (list "make-point" 3 (shapes-role "def:point" "type point")))
+              (two-form-role "(rename (ychr ground-types shapes) (point-type? make-point))"
+                             "(only (ychr ground-types shapes) make-point)"))
+
+;; The library name of a schema import is a library_ref with the module's file,
+;; so a page links `(ychr ground-types shapes)` to shapes.chr.html (§5.5, Q6);
+;; a module the run has no `.chr` for has no file and stays plain text (§4.7).
+(check-equal! "scheme-resolve: a schema library's name links to its module's page"
+              (list (list 'library '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr")
+                    (list 'library '("ychr" "ground-types" "nosuch") #f))
+              (list (role-of-name schemas-env "tests/unit/match.ss"
+                                  "(import (prefix (ychr ground-types shapes) sh:))\n"
+                                  "shapes")
+                    (role-of-name schemas-env "tests/unit/match.ss"
+                                  "(import (prefix (ychr ground-types nosuch) sh:))\n"
+                                  "nosuch")))
 
 ;;; The invariants, over every tracked Scheme file
 

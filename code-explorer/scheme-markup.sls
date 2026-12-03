@@ -12,7 +12,8 @@
           (code-explorer text) (code-explorer markup) (code-explorer scheme-read)
           (code-explorer page) (code-explorer link)
           (prefix (ychr ground-types cx_page) cx:)
-          (prefix (ychr ground-types cx_scheme) cs:))
+          (prefix (ychr ground-types cx_scheme) cs:)
+          (prefix (ychr ground-types cx_chr) cr:))
 
   ;;; The banner
 
@@ -136,6 +137,42 @@
                        (string-append "library " (library->string library))
                        text)]))
 
+  ;; The class a generated name's link is drawn with (spec §5.5, G9): `use
+  ;; schema`, and `use schema guess` when §6.3's lookup is not sure of the file.
+  (define (generated-mark guess)
+    (if (some? guess) cx:hl_use_schema_guess cx:hl_use_schema))
+
+  ;; The last part of a library name: M of `(ychr ground-types M)`, which is the
+  ;; `M.chr` a guess is about (§6.4).
+  (define (last-part library)
+    (let loop ([rest (cs:library_name-parts library)] [acc ""])
+      (if (null? rest) acc (loop (cdr rest) (car rest)))))
+
+  ;; Why a generated name's link is a guess, as G5's ` (guess: …)` tail, and the
+  ;; empty string for a link the lookup is sure of (spec §4.6, §5.5). The reason
+  ;; is the entry's, put on it where the library's file was chosen (§6.3,
+  ;; code-explorer chr-index). A Scheme file is in no `.chr` group's directory,
+  ;; so the `.chr` pages' "in this directory or chr/" would be false here: a
+  ;; Scheme file's guess says what §6.3 did instead. This is chr-markup's
+  ;; `guess-tail` with that one sentence changed, and T08 words both.
+  (define (guess-tail guess library)
+    (if guess
+        (match guess
+          [(cr:guess_third_step count)
+           (let ([module (last-part library)])
+             (if (> count 1)
+                 (string-append " (guess: " (number->string count)
+                                " files named " module ".chr)")
+                 (string-append " (guess: no " module
+                                ".chr outside a test data directory)")))]
+          ;; A schema entry's reason is `chr-schema-file`'s, and that answers
+          ;; with one module's file and never ties (§5.5: an import form is
+          ;; written, not looked up), so this arm cannot be reached. It is here
+          ;; because the match has to be total, and the sentence is the one a
+          ;; `.chr` page writes for the same reason (D22).
+          [(cr:guess_ambiguous) " (guess: another import provides it too)"])
+        ""))
+
   ;; The piece a name site is: the run the page writes for it, and what its
   ;; tooltip says (spec §4.4, §4.6). A top-level definition's anchor is in
   ;; this page, a binder's is its line, and an imported name's is the other
@@ -160,6 +197,13 @@
                          (string-append (up-prefix depth) (page-name path)
                                         "#" anchor)
                          (string-append (library->string library) " " path)
+                         text)]
+        [(cs:generated library path anchor label guess)
+         (cx:make-linked (generated-mark guess)
+                         (string-append (up-prefix depth) (page-name path)
+                                        "#" anchor)
+                         (string-append label " in " (library->string library)
+                                        (guess-tail guess library))
                          text)]
         [(cs:library_ref library path)
          (library-ref-piece library path depth own text)])))
