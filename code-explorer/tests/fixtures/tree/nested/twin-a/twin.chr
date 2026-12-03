@@ -1,0 +1,8 @@
+% One of the fixture tree's two `twin.chr` files, in `twin-a/` and `twin-b/`
+% and declaring one module: a `.chr` page's step 3 with two candidates is a
+% guess that says how many it found, and the tie between them goes to the first
+% in path order, so `nested/deep/mod.chr`'s import links here rather than to
+% `nested/twin-b/twin.chr` (§6.3).
+:- module(twin, [type(tag/0)]).
+
+:- chr_type tag ---> tag(name :: string).

@@ -17,4 +17,8 @@ nested/tiny.scm
 nested/script
 nested/base.sls
 nested/uses.sls
+nested/deep/mod.chr
+nested/twin-a/twin.chr
+nested/twin-b/twin.chr
+nested/schema-use.sls
 nested/forms.sls

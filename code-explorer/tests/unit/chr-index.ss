@@ -741,14 +741,17 @@
 
   ;; The corpus's own case of step 3, which the fixtures make a rule rather
   ;; than an accident: h5.chr's four modules live in checker/, and 17 of its
-  ;; type names come from there.
+  ;; type names come from there. The fixture tree's `nested/deep/mod.chr`
+  ;; imports `twin`, and two files in two other directories are its only
+  ;; candidates, so that page holds the corpus's second guess (§6.3).
   (check-equal! "chr-index: h5.chr's four modules are guesses, and 17 of its types"
                 (list 4 #t)
                 (let ([guesses (guesses-of "spikes/h5-unify/h5.chr")])
                   (list (car guesses) (>= (car (cdr guesses)) 17))))
 
-  (check-equal! "chr-index: every guess of the corpus is on h5.chr"
-                (list "spikes/h5-unify/h5.chr")
+  (check-equal! "chr-index: every guess of the corpus is on h5.chr or the twin's import"
+                (list "code-explorer/tests/fixtures/tree/nested/deep/mod.chr"
+                      "spikes/h5-unify/h5.chr")
                 guess-pages)
 
   ;; The tally, printed like the other corpus passes: a check that says how

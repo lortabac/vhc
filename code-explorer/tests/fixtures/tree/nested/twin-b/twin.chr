@@ -1,0 +1,6 @@
+% The other of the fixture tree's two `twin.chr` files: the same module name
+% in `twin-b/` beside `twin-a/`, so §6.3's third step has two candidates and no
+% rule tells them apart. The first in path order wins, `nested/twin-a/twin.chr`.
+:- module(twin, [type(tag/0)]).
+
+:- chr_type tag ---> tag(name :: string).

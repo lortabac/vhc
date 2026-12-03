@@ -779,20 +779,66 @@
                           title))))))
 
     ;; Does that link open a `#def:` anchor of the page asked for, on an element
-    ;; that carries the name the tooltip's own words name (§5.5, D36)?
+    ;; that carries the name the tooltip's own words name (§5.5, D36)? A .chr
+    ;; declaration is written with an atom's own spelling, so the element may
+    ;; hold the name in quotes: `vhc/chr/ir.chr` writes the constructor `fun` as
+    ;; `'fun'`, and §6.2's rule makes that the anchor's name (§6.2, D45).
     (define (head-lands? home name class target)
       (let ([link (head-link home name class)])
         (and link
              (let* ([page (car link)]
                     [id (car (cdr link))]
                     [title (car (cdr (cdr link)))]
-                    [module (between title " in (ychr ground-types " ")")])
+                    [module (between title " in (ychr ground-types " ")")]
+                    [subject (row-subject title module)]
+                    [target-text (slurp (string-append out-dir "/" page))])
                (and (string=? page target)
                     (string=? (substring id 0 4) "def:")
-                    (some? (position-of (slurp (string-append out-dir "/" page))
-                                        (string-append "id=\"" id "\">"
-                                                       (row-subject title module) "<")
-                                        0)))))))
+                    (or (some? (position-of target-text
+                                            (string-append "id=\"" id "\">"
+                                                           subject "<")
+                                            0))
+                        (some? (position-of target-text
+                                            (string-append "id=\"" id "\">'"
+                                                           subject "'<")
+                                            0))))))))
+
+    ;; The fourth walk (spec §12, §14, D48): the done-when's own four names —
+    ;; `ir:make-top`, a predicate, a field accessor and a `core:nonrec` pattern
+    ;; — each a `use schema` link on a Scheme page. A row is the page it is on,
+    ;; the name, the link's class, the page it must open, and the anchor it must
+    ;; land on: the constructor's own and not its type's.
+    (define schema-walks
+      (list (list "src/tests/unit/ir-schema.ss.html" "ir:make-top" "use schema"
+                  "src/vhc/chr/ir.chr.html" "def:top:2")
+            (list "src/tests/unit/ir-schema.ss.html" "ir:fun?" "use schema"
+                  "src/vhc/chr/ir.chr.html" "def:fun")
+            (list "src/tests/unit/ir-schema.ss.html" "ir:top-rhs" "use schema"
+                  "src/vhc/chr/ir.chr.html" "def:top-rhs")
+            (list "src/tests/unit/lower.ss.html" "core:nonrec" "use schema"
+                  "src/vhc/chr/core.chr.html" "def:nonrec")))
+
+    ;; The anchor a row names, on the text of the page it is on: the first of
+    ;; the row's class whose own text is the row's name, or #f.
+    (define (walk-anchor page-text row)
+      (first-anchor page-text (car (cdr (cdr row)))
+                    (lambda (a) (string=? (car (cdr a)) (car (cdr row))))
+                    0))
+
+    ;; One row's answer (§12, D48): `head-lands?` on its four arguments, the
+    ;; row's own anchor in the link's fragment, and the two things §12 says of
+    ;; every walk — a plain navigation into a page that is a document of its
+    ;; own.
+    (define (done-when-lands? row)
+      (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+             [anchor (walk-anchor page-text row)]
+             [target (car (cdr (cdr (cdr row))))])
+        (and (apply head-lands? (list-head row 4))
+             (some? anchor)
+             (string=? (href-fragment (attribute (car anchor) "href"))
+                       (string-append "#" (car (cdr (cdr (cdr (cdr row)))))))
+             (plain-navigation? anchor)
+             (whole-page? (slurp (string-append out-dir "/" target))))))
 
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
@@ -820,6 +866,18 @@
             schema-home schema-line schema-name schema-target schema-id schema-title)
     (printf "smoke: the schema guess walk: ~a line ~a, ~a -> ~a (~a, \"~a\")\n"
             shapes-home shapes-line shapes-name shapes-target shapes-id shapes-title)
+    (for-each
+     (lambda (row)
+       (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+              [anchor (walk-anchor page-text row)]
+              [link (head-link (car row) (car (cdr row)) (car (cdr (cdr row))))])
+         (printf "smoke: the done-when walk: ~a, ~a line ~a -> ~a (~a, \"~a\")\n"
+                 (car (cdr row)) (car row)
+                 (if anchor (line-of page-text (car (cdr (cdr anchor)))) "nothing")
+                 (if link (car link) "nothing")
+                 (if link (car (cdr link)) "nothing")
+                 (if link (car (cdr (cdr link))) "nothing"))))
+     schema-walks)
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -1086,6 +1144,18 @@
                            [(null? rest) #t]
                            [else (and (apply head-lands? (car rest))
                                       (loop (cdr rest)))]))))
+
+    ;; The fourth walk (spec §12, §14, D48): each of the done-when's four names
+    ;; on its own, so a failure says which one — it lands on the anchor its row
+    ;; names, as a plain navigation into a page that is a document of its own.
+    (check-equal! "smoke: ir:make-top leads to its .chr declaration" #t
+                  (done-when-lands? (list-ref schema-walks 0)))
+    (check-equal! "smoke: ir:fun? leads to its .chr declaration" #t
+                  (done-when-lands? (list-ref schema-walks 1)))
+    (check-equal! "smoke: ir:top-rhs leads to its .chr declaration" #t
+                  (done-when-lands? (list-ref schema-walks 2)))
+    (check-equal! "smoke: core:nonrec leads to its .chr declaration" #t
+                  (done-when-lands? (list-ref schema-walks 3)))
 
     ;; (viii) A head nothing owns is still plain text (D44): `(list a b)` is no
     ;; constructor pattern however §5.3 reads it, and the module has no
