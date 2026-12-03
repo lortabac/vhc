@@ -21,8 +21,6 @@
   (export
     ;; The body of a `.chr` page, and what its header and outline say
     chr-page-body
-    ;; The banner of a broken one
-    chr-banner
     ;; The class of a token at the positions chr-decl found, and the table of
     ;; those positions: out for the tests
     chr-marked-kind position-marks)
@@ -378,10 +376,12 @@
   ;; one they are; a constructor names the type it belongs to, and a field names
   ;; the constructor it belongs to.
   ;; Four of the seven rows reach no tooltip today, no site linking to them yet:
-  ;; a rule has no anchor, an export-list name is no target, and a constructor's
-  ;; and a field's callers are T06/X4's (G5). The last two strings here are
-  ;; written in G5's shape so that a link to them says the same kind of thing,
-  ;; and nothing writes them until then.
+  ;; a rule has no anchor, an export-list name is no target, and a constructor
+  ;; and a field have nothing that links to them — a field's own name is no site
+  ;; anywhere and a constructor's stands only at its declaration or inside a
+  ;; body, which is text (D45). The last two strings are here so that this
+  ;; function says something true of every row rather than raising on two; the
+  ;; words a *schema* link shows are `chr-schema`'s, and a different set (D42).
   (define (declaration-tooltip decl)
     (match (cr:declaration-kind decl)
       [(cr:dk_type) "type: defined in this file"]

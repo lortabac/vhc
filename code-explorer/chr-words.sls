@@ -44,10 +44,10 @@
   T02b had it the other way for the directive words as well; no tracked file
   writes a quoted head, so no page moved.
 
-  The installed YCHR is `d5af2bfb`, not the pin: `builtinOps` and the
-  prelude's `op` declarations are identical at the two commits, so these
-  lists hold either way, and a `make explorer` pin warning is no syntax
-  change (D26).
+  The YCHR a run has installed is not always the pin: `builtinOps` and the
+  prelude's `op` declarations are the same at the commits seen so far, so
+  these lists hold either way, and a `make explorer` pin warning is no
+  syntax change (D26).
   |#
 
   ;;; The directives

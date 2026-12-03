@@ -243,7 +243,8 @@
   ;; constraint or a function. A field's name is the Scheme accessor §6.4
   ;; generates from it and not a name the source writes, a rule is in no
   ;; export list and no Scheme file's reach, and an export-list name is one
-  ;; the file does not declare (§4.4, D32, T05's names come next).
+  ;; the file does not declare (§4.4, D32; the names §6.4 generates from
+  ;; these are `chr-schema`'s).
   (define (defined-declarations info)
     (if info
         (filter (lambda (decl) (defining-kind? (cr:declaration-kind decl)))

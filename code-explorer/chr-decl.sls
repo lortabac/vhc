@@ -117,11 +117,10 @@
 
   A type name that is none of those but names no declaration of this file
   *is* a site, an `unplaced_site`: a type its `use_module`s bring in, or
-  one nothing declares. §6.2 gives a type's own module and one it uses, and
-  T04 is what looks a name up across modules (§6.3's lookup). Holding the
-  site unsolved is what lets T04 turn it into a link or a mark in one
-  place. Until then a page draws it plain, which is what the bytes say
-  today.
+  one nothing declares. §6.2 gives a type's own module and one it uses.
+  Holding the site unsolved is what lets `chr-index` turn it into a link or
+  a mark in one place: it places it from the file's imports, and what stays
+  unplaced is `tok unresolved` (§4.7).
 
   Nothing here is marked `unresolved`: that mark is the resolver's verdict
   on a body term (§6.3), and §6.3's miss rule is X4's.
