@@ -357,17 +357,18 @@
 (define (named-entry entries name)
   (find (lambda (entry) (string=? (imported-name-of entry) name)) entries))
 
-;; The 80 names the module offers behind a prefix, the first and the last of
-;; them, and what the first one is: §6.4's `color-type?`, its anchor and the
-;; words its page shows (G5). Every name is a generated entry, so none is an
-;; export of a `.sls`, and the file §6.3 picks is a guess here.
+;; The 88 names the module offers behind a prefix — §6.4's 80 and the
+;; constructors' own 8 (D44) — the first and the last of them, and what the
+;; first one is: §6.4's `color-type?`, its anchor and the words its page shows
+;; (G5). Every name is a generated entry, so none is an export of a `.sls`, and
+;; the file §6.3 picks is a guess here.
 (check-equal! "scheme-import: a schema library brings in §6.4's names"
-              (list 80
+              (list 88
                     (list "sh:color-type?" 'generated
                           '("ychr" "ground-types" "shapes")
                           "tests/unit/chr/shapes.chr" "def:color" "type color")
                     '("sh:color-type?" "sh:red" "sh:red?")
-                    "sh:pt-2"
+                    "sh:pt"
                     (list 'third-step 1))
               (let ([names (cs:imported_names-names (shapes-bindings-of shapes))])
                 (list (length names)
@@ -377,16 +378,32 @@
                       (entry-guess (car names)))))
 
 ;; The names are in the file's own order, which is the order the four set
-;; operations see: shapes.chr's 80 names start with the color type's predicate
-;; and the point type's constructor.
+;; operations see: shapes.chr's 88 names start with the color type's predicate
+;; and the point type's constructor, and the constructors' own names are the
+;; last 8.
 (check-equal! "scheme-import: a schema library's names keep the file's order"
               (list "sh:color-type?" "sh:red" "sh:red?" "sh:green" "sh:green?"
                     "sh:blue" "sh:blue?" "sh:point-type?" "sh:make-point" "sh:point?")
               (names-of-first
                (cs:imported_names-names (shapes-bindings-of shapes)) 10))
 
+;; A constructor's own name is a name of the library too (D44): `sh:circle` is
+;; a generated entry at the constructor's own anchor and with G5's words. It is
+;; the name a `match` pattern's head spells, and §6.4's names alone leave it
+;; unresolved.
+(check-equal! "scheme-import: a schema library brings in a constructor's own name"
+              (list (list "sh:circle" 'generated
+                          '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr" "def:circle"
+                          "constructor circle(center :: point, r :: int) of type shape")
+                    (list 'third-step 1))
+              (let ([entry (named-entry
+                            (cs:imported_names-names (shapes-bindings-of shapes))
+                            "sh:circle")])
+                (list (name-view entry) (entry-guess entry))))
+
 ;; `only` over a schema library: the one name the set lists and no other, so
-;; nothing of the form claims the other 79 (§4.7). `excluded` holds the names
+;; nothing of the form claims the other 87 (§4.7). `excluded` holds the names
 ;; the set asked for and did not get, and it asked for one the module has, so
 ;; it is empty — as it is for a `.sls` library's `only` (the check above).
 (check-equal! "scheme-import: only over a schema library brings in one name"
@@ -402,10 +419,10 @@
                       (length names)
                       (cs:imported_names-excluded imported))))
 
-;; `except` drops the one name and keeps the other 79, and the name is in
+;; `except` drops the one name and keeps the other 87, and the name is in
 ;; `excluded` so that nothing else of the file claims it.
 (check-equal! "scheme-import: except over a schema library drops one name"
-              (list 79 (list "make-point") #f)
+              (list 87 (list "make-point") #f)
               (let* ([imported (shapes-bindings-of
                                 "(import (except (ychr ground-types shapes) make-point))")]
                      [names (cs:imported_names-names imported)])
@@ -416,7 +433,7 @@
 ;; A rename puts a name under the word the file uses, keeps its file and its
 ;; words, and leaves the old spelling nobody's.
 (check-equal! "scheme-import: a rename renames one name of a schema library"
-              (list 80
+              (list 88
                     (list "make-point")
                     (list "mp" 'generated '("ychr" "ground-types" "shapes")
                           "tests/unit/chr/shapes.chr" "def:point:2"

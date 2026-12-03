@@ -1,7 +1,8 @@
 ;;; The Scheme names §6.4 generates for a module's declarations (spec §6.4,
 ;;; D10): `T-type?`, `make-C`, `C?`, `C`, `C-L`, `C-with-L` and `C-i`, each
 ;;; with the row it lands on and the anchor it lands at, made from the `.chr`
-;;; source and from nothing else.
+;;; source and from nothing else — and, beside them, the constructors' own
+;;; names, which §6.4 does not spell and a `match` pattern's head does (D44).
 ;;;
 ;;; A name YCHR would have to escape is not here: §6.4 has the explorer leave
 ;;; it unresolved and report it (G15), so the table holds the names whose
@@ -26,8 +27,8 @@
   (export
     ;; Whether a source name is one YCHR keeps as it is
     plain-name? plain-start-name?
-    ;; The table of one module's names, and its two lookups
-    module-schema schema-names schema-generated
+    ;; The table of one module's names, its own names, and its two lookups
+    module-schema schema-names schema-ctor-names schema-generated
     ;; What a page shows for a name, and the table an import gets
     title-of build-schema-module)
   (import (chezscheme) (vhc std) (vhc match)
@@ -57,6 +58,16 @@
   (code-explorer chr-index), and holds a string table next to the list: a
   Scheme file's use of a name is one lookup, not a walk of the module, and
   the list keeps the file's own order so that a caller never sorts.
+
+  One name §6.4's table does not spell is a constructor's own name, and it is
+  the name a `match` pattern's head writes (D44): a library offers
+  `make-circle` and `circle?`, never `circle`. `ctorNames` gives a constructor
+  its own name as the value when it takes no field, which is the `C` §6.4
+  already has, so the own lane is the constructors that have one and nothing
+  for the others: one entry per spelling, and the table's two views still
+  agree. It is a second list, appended to the first where a Scheme file
+  imports the module, so that a prefix, an `only`, an `except` and a `rename`
+  apply to it as to any name of the library (code-explorer scheme-import).
   |#
 
   ;;; The names YCHR keeps (§6.4, G15)
@@ -110,21 +121,27 @@
 
   ;;; The table
 
-  ;; One module's generated names, in file order, and the one each name has.
+  ;; One module's generated names, in file order, the one each name has, and
+  ;; the constructors' own names (D44), which a library offers after §6.4's.
   (define-record-type schema
-    (fields names by-name)
+    (fields names by-name ctor-names)
     (sealed #t))
 
   ;; The names §6.4 generates for a module, from the module's declarations in
-  ;; file order (Note [A name is a function of one declaration]). The names
-  ;; are in the file's order, a type's before its constructors' and a
-  ;; constructor's before its fields'.
+  ;; file order (Note [A name is a function of one declaration]), and the
+  ;; constructors' own names beside them. Each lane keeps the file's order — a
+  ;; type's before its constructors' and a constructor's before its fields' —
+  ;; and a library offers §6.4's first, then the other.
   (define (module-schema declarations)
-    (let ([names (names-of declarations)])
-      (make-schema names (name-table names))))
+    (let* ([tables (tables-of declarations)]
+           [names (names-of tables declarations)]
+           [ctor-names (own-names tables declarations)])
+      (make-schema names (name-table names) ctor-names)))
 
-  ;; The name a Scheme file calls name, none when this module generates none
-  ;; of that spelling. The one lookup a resolver makes per name (§6.4).
+  ;; §6.4's name for name, none when this module generates none of that
+  ;; spelling: the tests' way into the table, which a run does not use. A
+  ;; resolver reads the schema library's own two views instead (§5.5, cx_chr's
+  ;; schema_module), since a name is a module's through an import, not alone.
   (define (schema-generated schema name)
     (hashtable-lookup (schema-by-name schema) name))
 
@@ -194,17 +211,27 @@
             (if field-decls (reverse field-decls) '()))
           '())))
 
-  ;; The names of a file's declarations, in file order. A field's names are
-  ;; its constructor's, so the walk takes them there (Note [A name is a
-  ;; function of one declaration]).
-  (define (names-of declarations)
-    (let ([tables (tables-of declarations)])
-      (let loop ([rest declarations] [done '()])
-        (cond
-          [(null? rest) (reverse done)]
-          [else
-           (loop (cdr rest)
-                 (onto (names-of-declaration tables (car rest)) done))]))))
+  ;; The names of one lane of a file's declarations, in file order: §6.4's, or
+  ;; the constructors' own when own? (D44). A field's names are its
+  ;; constructor's, so the walk takes them there (Note [A name is a function of
+  ;; one declaration]). The tables come from the caller, which built them: one
+  ;; walk of the file, however many lanes read it.
+  (define (declaration-names-of tables declarations own?)
+    (let loop ([rest declarations] [done '()])
+      (cond
+        [(null? rest) (reverse done)]
+        [else
+         (loop (cdr rest)
+               (onto (declaration-names-in tables (car rest) own?) done))])))
+
+  ;; A file's §6.4 names, in file order.
+  (define (names-of tables declarations)
+    (declaration-names-of tables declarations #f))
+
+  ;; The constructors' own names, in file order (D44). `own-name` skips the
+  ;; constructors §6.4's lane already spells.
+  (define (own-names tables declarations)
+    (declaration-names-of tables declarations #t))
 
   ;; more's elements consed onto acc, which holds a reversed list: one cons
   ;; per element, and the caller reverses once (§13).
@@ -214,19 +241,17 @@
         [(null? rest) acc]
         [else (loop (cdr rest) (cons (car rest) acc))])))
 
-  ;; One declaration's names, by its row. Two rows give any: a dk_type its
-  ;; `T-type?`, and a dk_constructor its own two and its fields'. A dk_field
-  ;; gives none here, its names being its constructor's, and the four rows
-  ;; left give none anywhere.
-  (define (names-of-declaration tables decl)
+  ;; One declaration's names in one lane, by its row. In §6.4's lane two rows
+  ;; give any: a dk_type its `T-type?`, and a dk_constructor its own two and its
+  ;; fields'. A dk_field gives none there, its names being its constructor's,
+  ;; and the four rows left give none in either lane. In the own lane one row
+  ;; gives one: a constructor that has a field (D44).
+  (define (declaration-names-in tables decl own?)
     (match (cr:declaration-kind decl)
-      [(cr:dk_type) (type-names tables decl)]
-      [(cr:dk_constructor) (constructor-names tables decl)]
-      [(cr:dk_field) '()]
-      [(cr:dk_constraint) '()]
-      [(cr:dk_function) '()]
-      [(cr:dk_rule) '()]
-      [(cr:dk_export) '()]))
+      [(cr:dk_type) (if own? '() (type-names tables decl))]
+      [(cr:dk_constructor)
+       (if own? (own-name tables decl) (constructor-names tables decl))]
+      [else '()]))
 
   ;; A type's names: `T-type?` for a type with at least one constructor, and
   ;; nothing for one with none or for a name YCHR would escape.
@@ -261,12 +286,37 @@
   ;; The two names a constructor's row gives. Both carry the constructor's
   ;; name, its type and its fields in order, so a tooltip is a format (G5).
   (define (constructor-value-names name ty anchor field-decls)
-    (let* ([subject (cr:make-gs_constructor name ty
-                                            (field-subjects field-decls))]
+    (let* ([subject (constructor-subject name ty field-decls)]
            [value (if (null? field-decls) name (string-append "make-" name))])
       (list (cr:make-generated_name value cr:dk_constructor anchor subject)
             (cr:make-generated_name (string-append name "?")
                                     cr:dk_constructor anchor subject))))
+
+  ;; The payload a constructor's names carry: its own name, its type and its
+  ;; fields in order (G5).
+  (define (constructor-subject name ty field-decls)
+    (cr:make-gs_constructor name ty (field-subjects field-decls)))
+
+  ;; A constructor's own name, for the constructors that spell it apart from
+  ;; `C` (D44): `ctorNames` gives a constructor with no field its own name as
+  ;; the value, so §6.4's table holds that one already and this lane skips it,
+  ;; one entry per spelling. The three guards are `constructor-names`'s, a
+  ;; constructor giving this name under the same three facts.
+  (define (own-name tables decl)
+    (let ([name (cr:declaration-name decl)]
+          [ty (cr:declaration-ty decl)]
+          [anchor (cr:declaration-anchor decl)])
+      (cond
+        [(not anchor) '()]
+        [(not (plain-start-name? name)) '()]
+        [(not ty) '()]
+        [else
+         (let ([field-decls (fields-of tables ty name)])
+           (if (null? field-decls)
+               '()
+               (list (cr:make-generated_name
+                      name cr:dk_constructor anchor
+                      (constructor-subject name ty field-decls)))))])))
 
   ;; A constructor's fields as a tooltip spells them, in field order: a
   ;; labelled field's label, none for a positional one, where the field
@@ -388,12 +438,15 @@
   ;; with its anchor and its title, and the same names by lookup (cx_chr's
   ;; schema_module, Note [A schema in a Scheme page]). One book per file, since
   ;; two files can spell one module and a name must not leave its own page.
+  ;; §6.4's names come first and the constructors' own names after them (D44),
+  ;; so that a name a pattern head spells is one an import can bring in.
   (define (build-schema-module module path schema)
     (let ([names (map (lambda (entry)
                         (cr:make-schema_name (cr:generated_name-name entry)
                                              (cr:generated_name-anchor entry)
                                              (title-of entry)))
-                      (schema-names schema))])
+                      (append (schema-names schema)
+                              (schema-ctor-names schema)))])
       (cr:make-schema_module module path names (schema-name-table names))))
 
   ;; Those names by name: one lookup, and the list next to it keeps the file's

@@ -138,12 +138,15 @@
          (append counted-hrefs uncounted-hrefs)))))
 
   ;; The counted section's words, and the uncounted one's (spec §4.7, Q1).
+  ;; A pattern head is the one gap that says no more than its own spelling
+  ;; allows: it is a constructor's name, so a builtin of that spelling is
+  ;; nobody's and is here too (D44).
   (define counted-words
     (string-append "A name here resolves to nothing: no binding of its file, "
-                   "no definition in the repo, and no import placed it. It is "
-                   "a gap in the resolver or a name nothing defines; a match "
-                   "pattern's head is one, since the resolver leaves it to X2 "
-                   "(D35)."))
+                   "no definition in the repo, and no import placed it. A "
+                   "match pattern's head is a constructor's name, so a builtin "
+                   "of that spelling is nobody's and is here too. It is a gap "
+                   "in the resolver or a name nothing defines."))
 
   ;; Q1's sentence: the page says what the second section cannot judge.
   (define uncounted-words

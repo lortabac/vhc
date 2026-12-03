@@ -212,6 +212,10 @@
 % see, so no caller sorts — and the same names by lookup. One book per file,
 % and never one per module: a name and the page that holds its anchor are
 % never apart (§6.3 picks a file per importing file, and does that itself).
+% The names are §6.4's, and then the constructors' own names (D44): a library
+% offers `make-circle` and `circle?`, never `circle`, and it is `circle` that a
+% `match` pattern's head spells. The second lane comes after the first, each in
+% the file's own order, so one `prefix` or `only` sees both and no caller sorts.
 :- chr_type schema_module ---> schema_module(module :: string,
                                              path :: string,
                                              names :: list(schema_name),

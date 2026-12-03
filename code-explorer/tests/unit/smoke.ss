@@ -3,9 +3,10 @@
 ;;; when git fails, when the generator fails, when a tracked file has no
 ;;; page, when a page belongs to no tracked file, when a page is empty, when
 ;;; a page's ?current= is not a link in tree.html, when the entry page's
-;;; count is not the tracked files, and when a tree or an asset is missing
-;;; or empty. It prints the page count, the file count, the run time and the
-;;; unresolved count, on a run that passed.
+;;; count is not the tracked files, when a tree or an asset is missing or
+;;; empty, and when a `match` pattern head is not the link its name has (D44).
+;;; It prints the page count, the file count, the run time and the unresolved
+;;; count, on a run that passed.
 ;;;
 ;;; It reads the file list itself (git ls-files), not the Makefile's list:
 ;;; a smoke test that trusted that list could not catch a wrong one.
@@ -745,12 +746,68 @@
     (define uncounted-section
       (between report-page "<section class=\"uncounted\">" "</section>"))
 
+    ;; (vii) A pattern head (D44): `tests/checker/pass/match.sls`'s `sh:dot`,
+    ;; `sh:circle` and `sh:point` are constructor names the module's library
+    ;; offers, so each is an anchor of the page — with the class §5.5 gives a
+    ;; guessed schema name — and it lands on the element of shapes.chr.html that
+    ;; carries the constructor's own name. `main.sls`'s `cx:stub_content` is the
+    ;; same rule on a module the run is sure of, so no guess tail.
+    ;; The four heads, each as the page it is on, the name, its class and the
+    ;; page it must open.
+    (define head-walks
+      (list (list "src/tests/checker/pass/match.sls.html" "sh:dot"
+                  "use schema guess" "src/tests/unit/chr/shapes.chr.html")
+            (list "src/tests/checker/pass/match.sls.html" "sh:circle"
+                  "use schema guess" "src/tests/unit/chr/shapes.chr.html")
+            (list "src/tests/checker/pass/match.sls.html" "sh:point"
+                  "use schema guess" "src/tests/unit/chr/shapes.chr.html")
+            (list "src/code-explorer/main.sls.html" "cx:stub_content"
+                  "use schema" "src/code-explorer/chr/cx_page.chr.html")))
+
+    ;; A head's link: the page it opens, the anchor it names and the words of
+    ;; its tooltip, or #f for a name that is no link of that class.
+    (define (head-link home name class)
+      (let ([anchor (first-anchor (slurp (string-append out-dir "/" home)) class
+                                  (lambda (a) (string=? (car (cdr a)) name)) 0)])
+        (and anchor
+             (let ([href (attribute (car anchor) "href")]
+                   [title (attribute (car anchor) "title")])
+               (and href title
+                    (list (resolve-href (dir-of home) (href-path href))
+                          (substring (href-fragment href) 1
+                                     (string-length (href-fragment href)))
+                          title))))))
+
+    ;; Does that link open a `#def:` anchor of the page asked for, on an element
+    ;; that carries the name the tooltip's own words name (§5.5, D36)?
+    (define (head-lands? home name class target)
+      (let ([link (head-link home name class)])
+        (and link
+             (let* ([page (car link)]
+                    [id (car (cdr link))]
+                    [title (car (cdr (cdr link)))]
+                    [module (between title " in (ychr ground-types " ")")])
+               (and (string=? page target)
+                    (string=? (substring id 0 4) "def:")
+                    (some? (position-of (slurp (string-append out-dir "/" page))
+                                        (string-append "id=\"" id "\">"
+                                                       (row-subject title module) "<")
+                                        0)))))))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
             home top-line top-name top-href)
     (printf "smoke: the imported walk: ~a line ~a, ~a -> ~a (~a)\n"
             home imported-line imported-name imported-target imported-id)
+    (for-each
+     (lambda (walk)
+       (let ([link (head-link (car walk) (car (cdr walk)) (car (cdr (cdr walk))))])
+         (printf "smoke: the pattern head walk: ~a ~a -> ~a (~a)\n"
+                 (car walk) (car (cdr walk))
+                 (if link (car link) "nothing")
+                 (if link (car (cdr link)) "nothing"))))
+     head-walks)
     (printf "smoke: the .chr type walk: ~a line ~a, ~a -> ~a (~a)\n"
             ir-home chr-type-line chr-type-name chr-type-target chr-type-id)
     (printf "smoke: the .chr guess walk: ~a line ~a, ~a -> ~a, ~a\n"
@@ -999,16 +1056,51 @@
                                       schema-page-text
                                       "chr/ir.chr.html#def:top:2\""
                                       0))))))
-    ;; The report's membership (Q1(a), §4.7): the schema import has a source,
-    ;; so `tests/unit/match.ss` is counted; `tests/unit/lower.ss` leans on
-    ;; `(ychr var)` and is not.
-    (check-equal! "smoke: the report counts a schema file and leaves the leaner out" #t
-                  (and (some? (position-of counted-section
-                                           ">tests/unit/match.ss</a>" 0))
+    ;; The report's membership (Q1(a), §4.7): `bin/launch.ss`'s `tool` resolves
+    ;; to nothing and the file leans on no library the repo has no source for,
+    ;; so it is counted; `tests/unit/data/scope/sets.sls` imports `(rnrs lists)`
+    ;; and `(rnrs base)` and so leans, and its `d:g` is not counted. A file
+    ;; whose names all resolve is in neither section, which
+    ;; `tests/unit/lower.ss` is now (D44).
+    (check-equal! "smoke: the report counts a lone name and leaves the leaner out" #t
+                  (and (some? (position-of counted-section ">bin/launch.ss</a>" 0))
                        (some? (position-of uncounted-section
-                                           ">tests/unit/lower.ss</a>" 0))
+                                           ">tests/unit/data/scope/sets.sls</a>" 0))
                        (not (some? (position-of uncounted-section
-                                               ">tests/unit/match.ss</a>" 0)))))
+                                               ">bin/launch.ss</a>" 0)))
+                       (not (some? (position-of counted-section
+                                                ">tests/unit/lower.ss</a>" 0)))
+                       (not (some? (position-of uncounted-section
+                                               ">tests/unit/lower.ss</a>" 0)))))
+
+    ;; Every head lands, and `sh:point`'s own anchor is the constructor's
+    ;; `def:point:2` and not the type's `def:point`: the one anchor a check
+    ;; names, as D42's `def:top:2` above is.
+    (check-equal! "smoke: a pattern head links to the constructor's declaration" #t
+                  (and (some? (position-of
+                               (slurp (string-append
+                                       out-dir "/src/tests/checker/pass/match.sls.html"))
+                               "chr/shapes.chr.html#def:point:2\"" 0))
+                       (let loop ([rest head-walks])
+                         (cond
+                           [(null? rest) #t]
+                           [else (and (apply head-lands? (car rest))
+                                      (loop (cdr rest)))]))))
+
+    ;; (viii) A head nothing owns is still plain text (D44): `(list a b)` is no
+    ;; constructor pattern however §5.3 reads it, and the module has no
+    ;; `triangle`.
+    (check-equal! "smoke: a pattern head nothing owns stays plain" #t
+                  (let ([page-text (slurp (string-append
+                                           out-dir
+                                           "/src/tests/checker/fail/syntax-match.sls.html"))])
+                    (and (some? (position-of
+                                 page-text
+                                 "<span class=\"tok unresolved\">list</span>" 0))
+                         (some? (position-of
+                                 page-text
+                                 "<span class=\"tok unresolved\">sh:triangle</span>" 0)))))
+
     (values (length pages) unresolved))
 
   ;;; The checks

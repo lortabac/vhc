@@ -14,9 +14,10 @@
 ;;; name]).
 ;;;
 ;;; The same build makes each module's schema library — the names §6.4 gives
-;;; it, with the anchor and the words a page shows (§5.5, code-explorer
-;;; chr-schema) — and answers which of a module's files a Scheme file's import
-;;; lands on (Note [The three steps of §6.3]).
+;;; it and the constructors' own names after them (D44), with the anchor and
+;;; the words a page shows (§5.5, code-explorer chr-schema) — and answers which
+;;; of a module's files a Scheme file's import lands on (Note [The three steps
+;;; of §6.3]).
 (library (code-explorer chr-index)
   (export
     ;; Building it

@@ -516,9 +516,9 @@
 
 ;; A pattern's variables bind its own clause's body. `()` and the `cons` and
 ;; `pair` heads are keywords, `_` skips a field and binds nothing, `else` is
-;; the clause word, and a `(C p ...)` head is a constructor: no file of the
-;; repo defines one in X1, so it is unresolved, and X2's schema is what links
-;; it (§5.3, §6.4).
+;; the clause word, and a `(C p ...)` head is a name: the file's own definition
+;; of it, a constructor's own name an import brings in, or unresolved (§5.3,
+;; §6.4, D44). These checks resolve no import, so their heads are the last.
 (check-equal! "scheme-resolve: a pattern's variables bind its clause"
               (list (list "match" 1 'keyword)
                     (list "e" 1 'unresolved)
@@ -576,14 +576,15 @@
 
 ;; The two body uses T03 linked to a top-level name: `tests/unit/lower.ss`'s
 ;; `reps` is the pattern's at line 3029, and `checker/exhaust.sls:300`'s head
-;; is unresolved while its fields bind (spec §5.3, §6.4).
+;; is unresolved while its fields bind (spec §5.3, §6.4). No import is resolved
+;; here, so this head has nothing to link to; the run's own env does (D44).
 (check-equal! "scheme-resolve: a real body use reaches its pattern's binder"
               (list (list "reps" 3029 (list 'binder 3029))
                     (list "reps" 3029 (list 'local 3029)))
               (filter (lambda (s) (= (car (cdr s)) 3029))
                       (named-real-sites "tests/unit/lower.ss" "reps")))
 
-(check-equal! "scheme-resolve: a real pattern head is unresolved, its fields bind"
+(check-equal! "scheme-resolve: a real pattern head is unresolved in this env, its fields bind"
               (list (list "sx:p_con" 300 'unresolved)
                     (list "ps" 300 (list 'binder 300)))
               (filter (lambda (s) (and (= (car (cdr s)) 300)
@@ -1413,19 +1414,19 @@
                                       "(make-point 1 2)\n(red)\n"))])
                 (filter (lambda (site) (member (car site) '("make-point" "red"))) sites)))
 
-;; A rename renames a name the library offers: §6.4 makes `make-loc` from
-;; sx.chr's `loc` constructor, so `l` is that name's and a use of `l` links to
-;; the constructor. `loc` on its own is no name of the library — the table has
-;; `loc-type?`, `make-loc`, `loc?` and the accessors — so a use of it is
-;; nobody's (Q8).
-(check-equal! "scheme-resolve: a rename renames a generated name, and loc is nobody's"
+;; A rename renames a name the library offers: `make-loc` and, since D44, `loc`
+;; itself are names of sx.chr's `loc` constructor, so `l` and `loc` are that
+;; name's and a use of either links to the constructor. (Q8 read `loc` as no
+;; name of the library, which held while §6.4's table was the whole of it.)
+(check-equal! "scheme-resolve: a rename renames a generated name, and loc is the constructor's"
               (list (list "make-loc" 1 (sx-role "def:loc:2"
                                                 "constructor loc(file :: string, line :: int, col :: int) of type loc"))
                     (list "l" 1 (sx-role "def:loc:2"
                                          "constructor loc(file :: string, line :: int, col :: int) of type loc"))
                     (list "l" 2 (sx-role "def:loc:2"
                                          "constructor loc(file :: string, line :: int, col :: int) of type loc"))
-                    (list "loc" 3 'unresolved))
+                    (list "loc" 3 (sx-role "def:loc:2"
+                                           "constructor loc(file :: string, line :: int, col :: int) of type loc")))
               (let ([sites (sites-in schemas-env "tests/unit/match.ss"
                                      (string-append
                                       "(import (rename (ychr ground-types sx) (make-loc l)))\n"
@@ -1472,6 +1473,76 @@
                     (role-of-name schemas-env "tests/unit/match.ss"
                                   "(import (prefix (ychr ground-types nosuch) sh:))\n"
                                   "nosuch")))
+
+;;; A pattern head (spec §5.3, §6.4, D44)
+
+;; The sites of a name on a text's last line: a text here opens with its import
+;; forms, which spell the names the heads below spell too.
+(define (head-sites-of text name)
+  (let ([line (length (split-lines text))])
+    (filter (lambda (site) (= (car (cdr site)) line))
+            (named-sites-in schemas-env "tests/unit/match.ss" text name))))
+
+;; A head the file defines is that definition and nothing else, even when an
+;; import claims the spelling too: the file's own top-level name is asked
+;; first (D44). `loc` is sx.chr's constructor, and here it is a define as well.
+(check-equal! "scheme-resolve: a pattern head the file defines is its definition"
+              (list (list "loc" 3 (list 'top "def:loc")))
+              (head-sites-of
+               (string-append "(import (ychr ground-types sx))\n"
+                              "(define loc 1)\n"
+                              "(match b [(loc x) x])\n")
+               "loc"))
+
+;; A head an import declares is the constructor's own name, which its library
+;; offers beside §6.4's (D44): `circle` through an `only` set, `sh:circle`
+;; through a prefix, and both land on the constructor's own declaration.
+(check-equal! "scheme-resolve: a pattern head an import declares is generated"
+              (list (list (list "circle" 2
+                                (shapes-role "def:circle"
+                                             "constructor circle(center :: point, r :: int) of type shape")))
+                    (list (list "sh:circle" 2
+                                (shapes-role "def:circle"
+                                             "constructor circle(center :: point, r :: int) of type shape"))))
+              (list (head-sites-of
+                     (string-append
+                      "(import (only (ychr ground-types shapes) circle))\n"
+                      "(match s [(circle c r) r])\n")
+                     "circle")
+                    (head-sites-of
+                     (string-append
+                      "(import (prefix (ychr ground-types shapes) sh:))\n"
+                      "(match s [(sh:circle c r) r])\n")
+                     "sh:circle")))
+
+;; The same rule on the repo's own head: `checker/exhaust.sls:300` spells
+;; `sx:p_con`, and the run's env — a schema module outside test data, so no
+;; guess — links it to the constructor, its fields still binding.
+(check-equal! "scheme-resolve: a real pattern head links, its fields still bind"
+              (list (list "sx:p_con" 300
+                          (sx-role "def:p_con"
+                                   (string-append
+                                    "constructor p_con(name :: symbol, module :: symbol,"
+                                    " con :: symbol, args :: list(at(pat))) of type pat")))
+                    (list "ps" 300 (list 'binder 300)))
+              (filter (lambda (s) (and (= (car (cdr s)) 300)
+                                      (or (string=? (car s) "sx:p_con")
+                                          (string=? (car s) "ps"))))
+                      (sites-in schemas-env "checker/exhaust.sls"
+                                (read-file->string "checker/exhaust.sls"))))
+
+;; A head nothing claims stays unresolved, and a builtin stays a gap too: a
+;; head is a constructor's name, so `list` is `(chezscheme)`'s own and is not
+;; asked for (D44, Q5). The builtin table is the run's, since this env is.
+(check-equal! "scheme-resolve: a pattern head no import claims is unresolved"
+              (list (list (list "sh:triangle" 2 'unresolved))
+                    (list (list "list" 1 'unresolved)))
+              (list (head-sites-of
+                     (string-append
+                      "(import (prefix (ychr ground-types shapes) sh:))\n"
+                      "(match s [(sh:triangle a) a])\n")
+                     "sh:triangle")
+                    (head-sites-of "(match xs [(list a b) a])\n" "list")))
 
 ;;; The invariants, over every tracked Scheme file
 
@@ -1564,6 +1635,9 @@
 ;; The index over every tracked path, which is what the generator builds
 ;; (spec §10), and the env of its finished interfaces: the checks below are
 ;; then the generator's answer, not a hand-made one. One build for the file.
+;; Its one gap is the schema pass: the generator also calls
+;; `index-add-schema-modules!` (code-explorer main), and this env does not, so
+;; no head here can be `generated` and `sx:p_con` below stays a gap (D44).
 (define real-index (build-index "." (tracked-paths)))
 (define real-env (index-env real-index))
 

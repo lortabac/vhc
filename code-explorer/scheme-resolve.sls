@@ -1513,10 +1513,9 @@
 
   ;; A match pattern (spec §5.3): a variable binds, `_` skips a field without
   ;; binding, `else` is the clause word, `()` and the `cons` and `pair` heads
-  ;; are keywords, any other `(C p ...)` head is a constructor — no
-  ;; definition of a file in X1, so it is unresolved and X2's schema is what
-  ;; links it (§6.4) — and a quoted form is data. Gives the pattern's binder
-  ;; tokens in the order they are written.
+  ;; are keywords, any other `(C p ...)` head is a name the file defines or a
+  ;; constructor's name an import brings in (D44) — and a quoted form is
+  ;; data. Gives the pattern's binder tokens in the order they are written.
   (define (walk-pattern! w env form)
     (match form
       [(cs:atom tok)
@@ -1546,11 +1545,27 @@
                  [(or (string=? text "quote") (string=? text "quasiquote"))
                   (values w '())]
                  [else
-                  ;; A constructor, or any other head nothing defines: no
-                  ;; definition of the file holds it, so it is unresolved and
-                  ;; X2's schema is what links it (§6.4).
                   (let-values ([(w names) (walk-patterns! w env (cdr items))])
-                    (values (add-occurrence! w cs:unresolved tok) names))]))))]))
+                    (values (add-occurrence! w (pattern-head-role w text) tok)
+                            names))]))))]))
+
+  ;; The role of a pattern head (spec §5.3, §6.4, D44): the file's own
+  ;; top-level definition of the name, else the name a `(ychr ground-types M)`
+  ;; import brings in — a constructor's own name, which its library offers —
+  ;; else unresolved. A name a form takes whole is no such name and no local
+  ;; binding is asked either: a head is a constructor's, so `list` is
+  ;; `(chezscheme)`'s and stays a gap. The env's option is unwrapped before the
+  ;; match, since the type checker narrows an `if` and not an option.
+  (define (pattern-head-role w text)
+    (let ([def (lookup-top w text)])
+      (if def
+          (cs:make-top def)
+          (let ([owner (import-owner (walk-imports w) text)])
+            (if owner
+                (match owner
+                  [(cs:imported_generated _ _ _ _ _ _) (role-of-entry owner)]
+                  [else cs:unresolved])
+                cs:unresolved)))))
 
   ;; The binder tokens of a list of patterns, in order, and the sites its
   ;; heads and clause words take.

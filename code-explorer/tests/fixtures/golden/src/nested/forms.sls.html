@@ -42,8 +42,8 @@
 <div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok comment">;;; another page's name has somewhere to lead — a library is found by the path</span></span></div>
 <div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src"><span class="tok comment">;;; its name spells, so (nested lib) is nested/lib.sls — and (chezscheme) for</span></span></div>
 <div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src"><span class="tok comment">;;; the names the forms take from it, which the fixture tree has no list for</span></span></div>
-<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src"><span class="tok comment">;;; and so stay plain text (D30). The match's pattern head is the page's one</span></span></div>
-<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"><span class="tok comment">;;; unresolved name: X2's schema is what links a constructor (§6.4, D35).</span></span></div>
+<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src"><span class="tok comment">;;; and so stay plain text (D30). The match's pattern head box is the record's</span></span></div>
+<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"><span class="tok comment">;;; own definition, so the page links it as it links any name (§6.4, D44).</span></span></div>
 <div class="line" id="L10"><a class="ln" href="#L10">10</a><span class="src">(<span class="tok keyword">library</span> (nested forms)</span></div>
 <div class="line" id="L11"><a class="ln" href="#L11">11</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:everything" title="top-level: defined in this file">everything</a>)</span></div>
 <div class="line" id="L12"><a class="ln" href="#L12">12</a><span class="src">  (<span class="tok keyword">import</span> (chezscheme) (<a class="use" href="../../src/nested/lib.sls.html" title="library (nested lib)">nested</a> <a class="use" href="../../src/nested/lib.sls.html" title="library (nested lib)">lib</a>))</span></div>
@@ -76,11 +76,11 @@
 <div class="line" id="L39"><a class="ln" href="#L39">39</a><span class="src">    (values <span class="tok literal">1</span> <span class="tok literal">2</span>))</span></div>
 <div class="line" id="L40"><a class="ln" href="#L40">40</a><span class="src"></span></div>
 <div class="line" id="L41"><a class="ln" href="#L41">41</a><span class="src">  <span class="tok comment">;; A match over the record: the pattern variable binds the clause's body,</span></span></div>
-<div class="line" id="L42"><a class="ln" href="#L42">42</a><span class="src">  <span class="tok comment">;; the second field is skipped, and the pattern's head is the name nothing</span></span></div>
-<div class="line" id="L43"><a class="ln" href="#L43">43</a><span class="src">  <span class="tok comment">;; links until X2's schema (§6.4).</span></span></div>
+<div class="line" id="L42"><a class="ln" href="#L42">42</a><span class="src">  <span class="tok comment">;; the second field is skipped, and the pattern's head is the record's own</span></span></div>
+<div class="line" id="L43"><a class="ln" href="#L43">43</a><span class="src">  <span class="tok comment">;; definition (§6.4, D44).</span></span></div>
 <div class="line" id="L44"><a class="ln" href="#L44">44</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:box-value-of">box-value-of</span> <a class="use local" href="#L44" title="local: bound at line 44">b</a>)</span></div>
 <div class="line" id="L45"><a class="ln" href="#L45">45</a><span class="src">    (<span class="tok keyword">match</span> <a class="use local" href="#L44" title="local: bound at line 44">b</a></span></div>
-<div class="line" id="L46"><a class="ln" href="#L46">46</a><span class="src">      [(<span class="tok unresolved">box</span> <a class="use local" href="#L46" title="local: bound at line 46">x</a> _) <a class="use local" href="#L46" title="local: bound at line 46">x</a>]</span></div>
+<div class="line" id="L46"><a class="ln" href="#L46">46</a><span class="src">      [(<a class="use" href="#def:box" title="top-level: defined in this file">box</a> <a class="use local" href="#L46" title="local: bound at line 46">x</a> _) <a class="use local" href="#L46" title="local: bound at line 46">x</a>]</span></div>
 <div class="line" id="L47"><a class="ln" href="#L47">47</a><span class="src">      [<span class="tok keyword">else</span> <span class="tok literal">0</span>]))</span></div>
 <div class="line" id="L48"><a class="ln" href="#L48">48</a><span class="src"></span></div>
 <div class="line" id="L49"><a class="ln" href="#L49">49</a><span class="src">  <span class="tok comment">;; A do: its variable binds the test, the results and the body; the init is</span></span></div>

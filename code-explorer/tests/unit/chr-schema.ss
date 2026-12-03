@@ -39,6 +39,10 @@
   ;; The names of a text's table, in file order.
   (define (names-of text) (map cr:generated_name-name (schema-names (schema-of text))))
 
+  ;; The constructors' own names of a text's table, in file order (D44).
+  (define (own-names-of text)
+    (map cr:generated_name-name (schema-ctor-names (schema-of text))))
+
   ;; One name of a text as the checks compare it: its row, its name and the
   ;; anchor it lands on.
   (define (name-view name)
@@ -489,6 +493,12 @@
 
   (define shapes-names (names-of shapes-text))
 
+  ;; The constructors' own names of that file, in file order: the lane a
+  ;; library appends after §6.4's (D44), `red`, `dot` and `leaf` skipped since
+  ;; §6.4's table already spells them.
+  (define shapes-own-names
+    (list "point" "circle" "square" "rect" "group" "node" "wide" "pt"))
+
   (define sig-shapes-text (read-file->string "tests/unit/chr/sig_shapes.chr"))
 
   (define sig-shapes-names (names-of sig-shapes-text))
@@ -851,7 +861,7 @@
   (check-equal! "chr-schema: a file's table carries its path and both views"
                 (list "shapes"
                       "tests/unit/chr/shapes.chr"
-                      shapes-names
+                      (append shapes-names shapes-own-names)
                       "def:point:2"
                       (string-append "constructor point(x :: int, y :: int)"
                                      " of type point"))
@@ -868,6 +878,51 @@
                         (if point
                             (cr:schema_name-title point)
                             ""))))
+
+  ;; A nullary constructor's own name is the `C` §6.4 gives it already, so the
+  ;; own lane skips it (D44): `red` is one entry of the table and not two, and a
+  ;; constructor that has a field is the lane's one entry.
+  (check-equal! "chr-schema: a nullary constructor adds no own name"
+                (list '() 1 (list "circle"))
+                (list (own-names-of ":- chr_type color ---> red ; green ; blue.\n")
+                      (length (filter (lambda (name) (string=? name "red"))
+                                      (names-of
+                                       ":- chr_type color ---> red ; green ; blue.\n")))
+                      (own-names-of
+                       ":- chr_type shape ---> dot ; circle(center :: int).\n")))
+
+  ;; The own names a library offers come after §6.4's, each at the
+  ;; constructor's own declaration and with G5's sentence, so that a `match`
+  ;; pattern's head has a row to land on (D44).
+  (check-equal! "chr-schema: the library appends the constructors' own names"
+                (list shapes-own-names
+                      (list (list "def:point:2"
+                                  "constructor point(x :: int, y :: int) of type point")
+                            (list "def:circle"
+                                  "constructor circle(center :: point, r :: int) of type shape")
+                            (list "def:square"
+                                  "constructor square(corner :: point, side :: int) of type shape")
+                            (list "def:rect"
+                                  "constructor rect(corner :: point, w :: int, h :: int) of type shape")
+                            (list "def:group"
+                                  "constructor group(color :: color, items :: list(shape)) of type shape")
+                            (list "def:node"
+                                  "constructor node(left :: tree(A), value :: A, right :: tree(A)) of type tree")
+                            (list "def:wide:2"
+                                  "constructor wide(a :: int, b :: int, c :: int, d :: int, e :: int, f :: int, g :: int, h :: int, i :: int) of type wide")
+                            (list "def:pt"
+                                  "constructor pt(int, int) of type pos")))
+                (let ([appended
+                       (list-tail (cr:schema_module-names
+                                   (build-schema-module "shapes"
+                                                        "tests/unit/chr/shapes.chr"
+                                                        (schema-of shapes-text)))
+                                  (length shapes-names))])
+                  (list (map cr:schema_name-name appended)
+                        (map (lambda (entry)
+                               (list (cr:schema_name-anchor entry)
+                                     (cr:schema_name-title entry)))
+                             appended))))
 
   ;; The corpus pass over the payload, beside the other corpus checks (F7:
   ;; its definitions are among the helpers above, since a `let` body defines

@@ -154,18 +154,25 @@
            (equal? (map cr:schema_name-name (cr:schema_module-names library))
                    (generated-names-of path)))))
 
-  ;; Every library whose names are not its own file's, as (module path): a name
-  ;; paired with a page that does not hold its anchor is exactly this.
+  ;; Every library whose names are not its own file's, and every one whose list
+  ;; and table disagree, as (module path): a name paired with a page that does
+  ;; not hold its anchor is the first, and a spelling the library holds twice is
+  ;; the second.
   (define (foreign-libraries libraries)
     (map library-view
-         (filter (lambda (library) (not (own-library? library))) libraries)))
+         (filter (lambda (library)
+                   (or (not (own-library? library))
+                       (not (= (length (cr:schema_module-names library))
+                               (hashtable-size (cr:schema_module-by_name library))))))
+                 libraries)))
 
-  ;; The names §6.4 generates for a path's declarations, in file order: what a
-  ;; module's library must be made of.
+  ;; The names §6.4 generates for a path's declarations, and the constructors'
+  ;; own names after them (D44), in file order: what a module's library must be
+  ;; made of.
   (define (generated-names-of path)
-    (map cr:generated_name-name
-         (schema-names (module-schema (cr:chr_info-declarations
-                                       (info-of-file path))))))
+    (let ([schema (module-schema (cr:chr_info-declarations (info-of-file path)))])
+      (append (map cr:generated_name-name (schema-names schema))
+              (map cr:generated_name-name (schema-ctor-names schema)))))
 
   ;; A file the schema lookup placed, as the checks compare it: its path and
   ;; why it is a guess, #f for the none of a run with no candidate.
