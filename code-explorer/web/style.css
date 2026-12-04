@@ -93,6 +93,13 @@ a:hover {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
+/* The link to the name index, beside the entry page's (spec §4.1, §8): a page
+   of the whole run, not of this file, so it is grey like the crumbs' last
+   segment and the bold home link keeps the head's one anchor. */
+.head .index {
+  color: var(--muted);
+}
+
 /* The code: one row per line, the number stuck to the left (spec §4.2). */
 .code {
   overflow-x: auto;
@@ -341,6 +348,47 @@ main.refs h2:target {
 main.refs a.guess {
   text-decoration: underline dotted var(--rule);
   text-decoration-thickness: 1px;
+}
+
+/* The name index (spec §8, §9): the run's only table, and the only page whose
+   cost is its row count. `table-layout: fixed` makes the browser lay the three
+   columns out once from the widths below, instead of measuring every row to find
+   them, and `nowrap` keeps a name and a path on one line, so a reader scrolls
+   sideways rather than through three lines a row. The table is in the code's
+   font, which is what a name and a path are written in: it also makes `ch`, the
+   width of one character of that font, the natural measure for the two fixed
+   columns — a name and a kind word take the room they are wide, and the file
+   column takes the rest. The head sticks under the page's own sticky `.head`
+   rather than at the window's top, where the head would cover it: 2.4em is that
+   head's height (its 1.5 line and its 0.4em padding) and its rule. */
+.names {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.names th,
+.names td {
+  padding: 0.1em 0.75em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.names th {
+  position: sticky;
+  top: 2.4em;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.names th:nth-child(1) {
+  width: 40ch;
+}
+
+.names th:nth-child(2) {
+  width: 12ch;
 }
 
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a

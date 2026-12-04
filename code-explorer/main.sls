@@ -25,6 +25,7 @@
           (code-explorer scheme-index) (code-explorer unresolved)
           (code-explorer chr-read) (code-explorer chr-markup)
           (code-explorer chr-index) (code-explorer refs)
+          (code-explorer names)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -176,6 +177,23 @@
         (write-utf8-file! (string-append out-dir "/" name) html)
         (make-refs_written (list page) (links-of name hrefs)))))
 
+  ;;; The name index
+
+  ;; Writes the name index and the search data into out-dir (spec §8, §9): one
+  ;; page of every definition the run's files hold, and the same rows as the
+  ;; script the search box reads. It runs after the references pages, whose
+  ;; entries are the rows, and it writes both files or neither. entries: the
+  ;; run's (list cx:file_entries). Gives the index's links, in the order it
+  ;; wrote them, for the self-check. A run whose files define nothing writes an
+  ;; empty table and not no page: every page's header links it.
+  (define (write-names! out-dir entries)
+    (let ([rows (names-rows entries)])
+      (let-values ([(html hrefs) (names-page rows)])
+        (write-utf8-file! (string-append out-dir "/" names-name) html)
+        (write-utf8-file! (string-append out-dir "/" names-data-name)
+                          (names-data rows))
+        (links-of names-name hrefs))))
+
   ;;; The run
 
   ;; What a run gives: the links that don't resolve, none in the good case
@@ -211,12 +229,13 @@
                (make-written '() '() '() '() '())
                paths)]
              [refs (write-refs! out-dir (written-uses written) (written-entries written))]
+             [name-links (write-names! out-dir (written-entries written))]
              [report (write-report! index out-dir (written-gaps written))]
              [trees (append (write-entry-page! out-dir paths (report-total report))
                             (write-tree-page! out-dir paths))]
              [dangling (check-links paths (written-pages written)
                                     (refs_written-pages refs)
-                                    (append trees (report-links report)
+                                    (append name-links trees (report-links report)
                                             (refs_written-links refs)
                                             (written-links written)))])
         (make-run_result dangling (report-total report)))))

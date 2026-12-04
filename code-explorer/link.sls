@@ -10,8 +10,8 @@
 (library (code-explorer link)
   (export
     ;; The output layout
-    index-name tree-name unresolved-name style-name script-name page-name
-    refs-name refs-href depth-of
+    index-name tree-name unresolved-name names-name names-data-name
+    style-name script-name page-name refs-name refs-href depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
@@ -39,6 +39,15 @@
   ;; The unresolved report (spec §4.7): at the output root, and no sidebar
   ;; (G9), like the two trees.
   (define unresolved-name "unresolved.html")
+
+  ;; The name index (spec §8): every definition the references pages hold, at
+  ;; the output root like the two trees, and no sidebar (D38).
+  (define names-name "names.html")
+
+  ;; The name index's rows again, as the script the search box reads (spec §9):
+  ;; under assets/ beside the style sheet and the script, and generated rather
+  ;; than copied, so it is not one of `assets` below.
+  (define names-data-name "assets/names.js")
 
   ;; The style sheet and the script, in the assets/ dir (spec §3, §9).
   (define style-name "assets/style.css")
@@ -375,14 +384,17 @@
              (if (null? dirs) none (loop (cdr parts) (cdr dirs)))]
             [else (loop (cdr parts) (cons (car parts) dirs))]))))
 
-  ;; Does the run have the page at path? The trees and the assets are not
-  ;; files, so they have no page record: a name each, and the copy step wrote
-  ;; them (spec §3). A file's page and a references page each have a record
-  ;; (spec §10): the run recorded the pages it wrote, and no other name is one.
+  ;; Does the run have the page at path? The trees, the name index and the
+  ;; assets are not files, so they have no page record: a name each, and a step
+  ;; wrote them (spec §3, §8). A file's page and a references page each have a
+  ;; record (spec §10): the run recorded the pages it wrote, and no other name
+  ;; is one.
   (define (target-known? pages refs-names path)
     (or (string=? path index-name)
         (string=? path tree-name)
         (string=? path unresolved-name)
+        (string=? path names-name)
+        (string=? path names-data-name)
         (string=? path style-name)
         (string=? path script-name)
         (hashtable-contains? pages path)
@@ -419,7 +431,8 @@
   (define (anchor-known? pages dirs anchors path fragment)
     (let ([page (hashtable-lookup pages path)])
       (cond
-        [(or (string=? path style-name) (string=? path script-name)) #f]
+        [(or (string=? path style-name) (string=? path script-name)
+             (string=? path names-data-name)) #f]
         [(string=? path index-name) (dir-anchor? dirs fragment)]
         [(string=? path tree-name) (dir-anchor? dirs fragment)]
         [(hashtable-contains? anchors (string-append path "#" fragment)) #t]

@@ -267,6 +267,38 @@
 (check! "main: no references page for a file with none"
         (not (file-exists? (string-append out-dir "/refs/Makefile.html"))))
 
+;;; What the run wrote for the name index (spec §8, §9)
+
+;; The anchor of one of the file's entries, read from the references page that
+;; holds it: the index's rows are those entries, so an anchor taken from
+;; anywhere else could pass for one no page has. "" when the page holds none,
+;; which is what the check below then fails on.
+(define name-anchor
+  (let* ([refs-html (slurp-or-empty (string-append out-dir "/refs/vhc/std.sls.html"))]
+         [at (position-of refs-html "id=\"def:" 0)]
+         [end (and at (position-of refs-html "\"" (+ at 4)))])
+    (if end (substring refs-html (+ at 4) end) "")))
+
+;; Both files, and the one row they share: the page links the definition on the
+;; file's page and the entry on its references page, and the data holds the
+;; path and the anchor the search box builds those two from (§8, §9). names.ss
+;; pins the markup; this is the run's own two files, written or not.
+(let ([names-html (slurp-or-empty (string-append out-dir "/names.html"))]
+      [names-js (slurp-or-empty (string-append out-dir "/assets/names.js"))])
+  (check-equal! "main: writes the name index and its data"
+                (list #t #t #t #t #t)
+                (list (> (string-length names-html) 0)
+                      (> (string-length names-js) 0)
+                      (contains? names-html
+                                 (string-append "<a href=\"src/vhc/std.sls.html#"
+                                                name-anchor "\">"))
+                      (contains? names-html
+                                 (string-append "<a href=\"refs/vhc/std.sls.html#"
+                                                name-anchor "\">vhc/std.sls</a>"))
+                      (contains? names-js
+                                 (string-append "\"vhc/std.sls\",\""
+                                                name-anchor "\"],")))))
+
 ;;; A Scheme page holds what the glue wrote (spec §4.3, §4.4, §4.6)
 
 (check! "main: a definition's name is the anchor"

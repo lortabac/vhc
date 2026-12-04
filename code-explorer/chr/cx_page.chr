@@ -23,7 +23,8 @@
                     type(use/0), type(file_uses/0),
                     type(refs_kind/0), type(refs_entry/0),
                     type(file_entries/0), type(refs_group/0), type(refs_item/0),
-                    type(refs_page/0), type(page_output/0)]).
+                    type(refs_page/0), type(names_row/0),
+                    type(page_output/0)]).
 :- use_module(scheme).
 
 % What a file's page shows: its text with line numbers, or a stub (spec
@@ -296,6 +297,28 @@
 % recorded it writing, so an entry anchor that drifted dangles instead of
 % passing on the file page's ids.
 :- chr_type refs_page ---> refs_page(path :: string, anchors :: list(string)).
+
+% Note [A row is name, kind, file and nothing else]
+% One row of the name index (spec §8) is one entry of one file: refs_entry's four
+% fields and the path of the file that holds them, flat and not nested, because
+% the sort compares two rows of two files field by field and the page writes a
+% row's two links, its definition and its entry, from the same fields.
+%
+% The line is in the row for the sort and for nothing a page shows. One file may
+% hold two entries of one name — a `.chr` type `tag` is `def:tag` and its
+% constructor `def:tag:2` — so the name alone does not order its own rows; the
+% line is the file's own order, which is the order its references page lists them
+% in, and the anchor is the sort's last word, that being unique within a file. So
+% no two rows compare equal and no order depends on the order the run's file list
+% happened to have (names.sls's row-before?).
+
+% One row of the name index, the page every definition is listed on (spec §8):
+% the name, the word of its kind, the path of the file that defines it, the line
+% its name is on, and the anchor the two links go to. See Note [A row is name,
+% kind, file and nothing else].
+:- chr_type names_row ---> names_row(name :: string, kind :: refs_kind,
+                                     path :: string, line :: number,
+                                     anchor :: string).
 
 % Note [The page pass hands the run one record]
 % A page pass gives five things, which is further than a `values` travels well

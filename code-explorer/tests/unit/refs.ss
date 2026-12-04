@@ -42,6 +42,23 @@
           [(string=? (substring str i (+ i m)) sub) #t]
           [else (loop (+ i 1))]))))
 
+  ;; How many times sub occurs in str.
+  (define (count-of str sub)
+    (let loop ([from 0] [n 0])
+      (let ([at (position-of str sub from)])
+        (cond
+          [(not at) n]
+          [else (loop (+ at 1) (+ n 1))]))))
+
+  ;; Where sub starts in str at or after from, or #f.
+  (define (position-of str sub from)
+    (let ([len (string-length str)] [m (string-length sub)])
+      (let loop ([i from])
+        (cond
+          [(> (+ i m) len) #f]
+          [(string=? (substring str i (+ i m)) sub) i]
+          [else (loop (+ i 1))]))))
+
   ;;; Views
 
   ;; The rows of one group, as the checks compare them: (line text) per use, in the
@@ -268,11 +285,24 @@
                     (list "../../assets/style.css"
                           "../../tree.html?current=src/x/base.sls.html"
                           "../../index.html"
+                          "../../names.html"
                           "../../src/x/base.sls.html"
                           "../../src/x/a.sls.html"
                           "../../src/x/a.sls.html#L5"
                           "../../src/x/a.sls.html#L6")
                     hrefs)
+
+      ;; The name index sits in the head beside the home link, at this page's
+      ;; depth, and there is one of it (§8, D38): a references page has no
+      ;; crumbs, so the file's h1 follows the two root links.
+      (check! "refs: the header links the name index at its depth"
+              (and (contains? html
+                              (string-append
+                               "<a class=\"home\" href=\"../../index.html\">"
+                               "VHC code explorer</a> "
+                               "<a class=\"index\" href=\"../../names.html\">"
+                               "names</a> <h1>References: "))
+                   (= 1 (count-of html "<a class=\"index\""))))
 
       ;; The record carries the ids the page wrote, which are the entry's anchor
       ;; and nothing else: the self-check fails a row that names any other (§10).

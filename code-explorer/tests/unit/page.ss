@@ -198,12 +198,25 @@
 
 (check-equal! "page: a root file's hrefs"
               (list "../assets/style.css" "../tree.html?current=src/Makefile.html"
-                    "../index.html" '())
+                    "../index.html" "../names.html" '())
               (list (hrefs-style root-page-hrefs) (hrefs-tree root-page-hrefs)
-                    (hrefs-home root-page-hrefs) (hrefs-crumbs root-page-hrefs)))
+                    (hrefs-home root-page-hrefs) (hrefs-names root-page-hrefs)
+                    (hrefs-crumbs root-page-hrefs)))
 
 (check! "page: a root file links to the entry page"
         (contains? root-page "href=\"../index.html\""))
+
+;; The name index is the head's second link, first after the home link the
+;; reader is already used to (spec §8, D38): one element, its class, and its
+;; href at this page's depth.
+(check! "page: a root file's header links the name index"
+        (contains? root-page
+                   (string-append "<a class=\"home\" href=\"../index.html\">"
+                                  "VHC code explorer</a> "
+                                  "<a class=\"index\" href=\"../names.html\">names</a>")))
+
+(check-equal! "page: the header holds one name index link" 1
+              (count-of root-page "<a class=\"index\""))
 
 (check! "page: a root file has no crumb"
         (contains? root-page
@@ -221,9 +234,9 @@
 (check-equal! "page: the hrefs of a nested file"
               (list (list "../../../assets/style.css"
                           "../../../tree.html?current=src/vhc/backend/lower.sls.html"
-                          "../../../index.html"
+                          "../../../index.html" "../../../names.html"
                           "../../../index.html#d:vhc" "../../../index.html#d:vhc/backend")
-                    (list 1 1 1 1 1))
+                    (list 1 1 1 1 1 1))
               (list nested-written
                     (map (lambda (href)
                            (count-of nested-html (string-append "\"" href "\"")))
@@ -605,15 +618,15 @@
 (check-equal! "page: the outline's links come last"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
-                    "../../index.html" "../../index.html#d:vhc"
+                    "../../index.html" "../../names.html" "../../index.html#d:vhc"
                     "#L1" "#L2" "#L3")
               (hrefs-in-order outline-hrefs))
 
-;; A page whose outline and code hold no link writes the frame's four alone.
-(check-equal! "page: a page with no link writes the frame's four"
+;; A page whose outline and code hold no link writes the frame's five alone.
+(check-equal! "page: a page with no link writes the frame's five"
               (list "../../assets/style.css"
                     "../../tree.html?current=src/vhc/std.sls.html"
-                    "../../index.html" "../../index.html#d:vhc")
+                    "../../index.html" "../../names.html" "../../index.html#d:vhc")
               (hrefs-in-order code-page-hrefs))
 
 ;; A code body's links are its pieces' hrefs, alone and in order.

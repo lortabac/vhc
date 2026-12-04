@@ -5,13 +5,14 @@
   (export
     ;; Escaping
     escape-text
-    ;; A page's head, its sidebar's frame and its foot
-    put-page-head! put-frame! put-page-foot!
+    ;; A page's head, its two head links, its sidebar's frame and its foot
+    put-page-head! put-head-links! put-frame! put-page-foot!
     ;; The way up from a page to the output root, and the sidebar's tree opened
     ;; at a page
     up-prefix tree-href
     ;; The hrefs a page wrote
-    hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-links hrefs-in-order
+    hrefs-style hrefs-tree hrefs-home hrefs-names hrefs-crumbs hrefs-links
+    hrefs-in-order
     ;; What a body's pieces point at
     body-hrefs body-anchors
     ;; The word a references entry shows for its kind
@@ -95,18 +96,21 @@
 
   ;;; The page of one file
 
-  ;; The hrefs one page writes (spec §4.1, §4.4, §4.6): the style sheet, the
-  ;; sidebar's tree opened at this page, the entry page, one per ancestor
-  ;; directory pointing at that directory's node in the tree, and the links
-  ;; of its outline and its code, in that order.
+  ;; The hrefs one page writes (spec §4.1, §4.4, §4.6, §8): the style sheet, the
+  ;; sidebar's tree opened at this page, the entry page, the name index, one per
+  ;; ancestor directory pointing at that directory's node in the tree, and the
+  ;; links of its outline and its code, in that order. The name index sits
+  ;; between the entry page and the crumbs because the head writes it there:
+  ;; beside the home link, which is where a reader looks for another root page.
   (define-record-type hrefs
-    (fields style tree home crumbs links)
+    (fields style tree home names crumbs links)
     (sealed #t))
 
   ;; The hrefs of a page, in the order the page writes them: what the link
   ;; step turns into the records the self-check reads.
   (define (hrefs-in-order hrefs)
-    (append (list (hrefs-style hrefs) (hrefs-tree hrefs) (hrefs-home hrefs))
+    (append (list (hrefs-style hrefs) (hrefs-tree hrefs) (hrefs-home hrefs)
+                  (hrefs-names hrefs))
             (hrefs-crumbs hrefs)
             (hrefs-links hrefs)))
 
@@ -127,8 +131,10 @@
   (define (tree-href up name)
     (string-append up "tree.html?current=" name))
 
-  ;; The hrefs file-page writes, in the order it writes them: the four of
-  ;; the frame and the links of the outline and the code.
+  ;; The hrefs file-page writes, in the order it writes them: the five of
+  ;; the frame and the links of the outline and the code. The root pages are
+  ;; spelled here as link names them, as index.html already is: link imports
+  ;; this library, so the words cannot come from there.
   (define (page-hrefs path depth links)
     (let ([up (up-prefix depth)]
           [len (string-length path)])
@@ -138,6 +144,7 @@
            (make-hrefs (string-append up "assets/style.css")
                        (tree-href up (string-append "src/" path ".html"))
                        (string-append up "index.html")
+                       (string-append up "names.html")
                        (reverse crumbs)
                        links)]
           [(char=? (string-ref path i) #\/)
@@ -147,15 +154,34 @@
                      (cons (string-append up "index.html#d:" next) crumbs))))]
           [else (loop (+ i 1) start dir crumbs)]))))
 
-  ;; The header: the link to the entry page, then the path as
-  ;; breadcrumbs, then the file's library name when it has one. A root file
-  ;; has no crumb but its own name (spec §4.1). The library name is plain
-  ;; text: it is the page's own name, so a link would lead to the page
-  ;; reading it, and the crumbs already say where it is (D32).
-  (define (put-header! port path home-href crumb-hrefs library)
-    (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+  ;; The head's two links: the entry page's, then the name index's (spec §4.1,
+  ;; §8). One writer for the pair, because three pages write it — a file's page,
+  ;; a references page and the name index itself — and two links that must stand
+  ;; in this order should not drift apart in three places. names-href is an
+  ;; option: some on those two pages, none on the name index, the one page the
+  ;; second link would point at itself, and a link to the page a reader is
+  ;; already on is noise (D38).
+  (define (put-head-links! port home-href names-href)
+    (put-string port "<a class=\"home\" href=\"")
     (put-escaped! port home-href)
-    (put-string port "\">VHC code explorer</a> <nav class=\"crumbs\">")
+    (put-string port "\">VHC code explorer</a>")
+    (when names-href
+      (put-string port " <a class=\"index\" href=\"")
+      (put-escaped! port names-href)
+      (put-string port "\">names</a>")))
+
+  ;; The header: the two head links, then the path as breadcrumbs, then the
+  ;; file's library name when it has one. A root file has no crumb but its own
+  ;; name (spec §4.1). The library name is plain text: it is the page's own
+  ;; name, so a link would lead to the page reading it, and the crumbs already
+  ;; say where it is (D32). The two head links stand before the crumbs because
+  ;; they are pages of the whole run, and the crumbs are the path of this one.
+  ;; names-href is an option, as put-head-links! takes it: a file's page always
+  ;; has the name index to link, and says so with some.
+  (define (put-header! port path home-href names-href crumb-hrefs library)
+    (put-string port "<header class=\"head\">")
+    (put-head-links! port home-href names-href)
+    (put-string port " <nav class=\"crumbs\">")
     (let ([len (string-length path)])
       (let loop ([i 0] [start 0] [crumbs crumb-hrefs])
         (cond
@@ -433,7 +459,8 @@
         (put-page-head! port (string-append path " - VHC code explorer")
                         (hrefs-style hrefs) (some "file-page"))
         (put-frame! port (hrefs-tree hrefs))
-        (put-header! port path (hrefs-home hrefs) (hrefs-crumbs hrefs) library)
+        (put-header! port path (hrefs-home hrefs) (some (hrefs-names hrefs))
+                     (hrefs-crumbs hrefs) library)
         (put-outline! port outline)
         ;; One clause per kind of body: each writes its markup and its
         ;; record from the same match, so a stub can't be recorded as a

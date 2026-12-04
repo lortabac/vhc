@@ -348,3 +348,36 @@
             (and (string=? (cadr hrefs)
                            (string-append "../../tree.html?current=" name))
                  (some? (memp (lambda (href) (string=? href name)) tree-hrefs))))))
+
+;;; The name index (spec §8, §9)
+
+;; The two names the run writes at the root and under assets/, which are this
+;; library's to name because the page library cannot: it is the one link imports.
+(check-equal! "link: the name index and its data" (list "names.html" "assets/names.js")
+              (list names-name names-data-name))
+
+;; Neither is a file, so neither has a page record: a name each, like the two
+;; trees and the assets, and a name that is nearly one still dangles (§10).
+(check-equal! "link: the name index and its data are pages the run wrote" (list 0 1)
+              (list (length (dangling-of "src/a.txt.html"
+                                         (list "../names.html" "../assets/names.js")))
+                    (length (dangling-of "src/a.txt.html"
+                                         (list "../names-index.html")))))
+
+;; A row of the index links the definition on its file's page and the entry on
+;; its references page, both written from the root (§8): the first needs the
+;; file's page record, the second the references page's, and an entry the page
+;; does not hold dangles like any other fragment.
+(let* ([paths (list "vhc/a.sls")]
+       [def-pages (list (cx:make-page "vhc/a.sls" cx:text 1 (list "def:f")))]
+       [def-refs (list (cx:make-refs_page "vhc/a.sls" (list "def:f")))])
+  (define (dangling-name-row refs-pages anchor)
+    (check-links paths def-pages refs-pages
+                 (list (cx:make-link names-name
+                                     (string-append (page-name "vhc/a.sls")
+                                                    "#" anchor))
+                       (cx:make-link names-name (refs-href "vhc/a.sls" 0 anchor)))))
+  (check-equal! "link: a name index row's two links, and an entry that is gone"
+                (list 0 1)
+                (list (length (dangling-name-row def-refs "def:f"))
+                      (length (dangling-name-row '() "def:f")))))

@@ -10,16 +10,21 @@
 ;;; its file's page, each holding its file's definitions as its entries (§8).
 ;;; A definition's name is checked there too: it must be the span inside the link
 ;;; to its own file's entry, an entry the page itself wrote, and a link with text
-;;; in it (§4.4). It prints the page count, the file count, the run time and the
-;;; unresolved count on a run that passed, and the references pages' and the
-;;; definition links' numbers.
+;;; in it (§4.4). The name index is checked against the run and against its own
+;;; search data: its rows are the entries the references pages hold, in name
+;;; order, each a definition and its entry, and every page of the run links it at
+;;; its own depth while the root pages link it not at all (§8, §9, D38). It
+;;; prints the page count, the file count, the run time and the unresolved count
+;;; on a run that passed, and the references pages', the definition links' and the
+;;; name index's numbers.
 ;;;
 ;;; It reads the file list itself (git ls-files), not the Makefile's list:
 ;;; a smoke test that trusted that list could not catch a wrong one.
 ;;;
 ;;; Everything is local to the let: run.ss loads every test file into one
 ;;; process, so a top-level define here would shadow another file's.
-(import (chezscheme) (code-explorer text) (code-explorer tests harness) (vhc std))
+(import (chezscheme) (code-explorer text) (code-explorer page)
+        (code-explorer tests harness) (vhc match) (vhc std))
 
 (let ()
 
@@ -83,12 +88,13 @@
   (define (written? name)
     (> (string-length (slurp (string-append out-dir "/" name))) 0))
 
-  ;; The trees, the report and the assets that are not there or are empty
-  ;; (spec §4.7: the report is at the output root, beside the two trees).
+  ;; The trees, the report, the name index and the assets that are not there or
+  ;; are empty (spec §4.7, §8: the report and the index are at the output root,
+  ;; beside the two trees, and the search data is an asset it generates).
   (define (absent-assets)
     (filter (lambda (name) (not (written? name)))
-            (list "index.html" "tree.html" "unresolved.html"
-                  "assets/style.css" "assets/script.js")))
+            (list "index.html" "tree.html" "unresolved.html" "names.html"
+                  "assets/style.css" "assets/script.js" "assets/names.js")))
 
   ;; The text of str between the first a and the next b, or "".
   (define (between str a b)
@@ -612,6 +618,195 @@
                    (+ total count)
                    (if (= 0 count) pages (+ pages 1))))])))
 
+    ;;; The name index (spec §8, §9)
+
+    ;; The index and the search data it writes beside the style sheet, both read
+    ;; once: the checks below compare them with each other and with the run.
+    (define names-page (slurp (string-append out-dir "/names.html")))
+    (define names-js (slurp (string-append out-dir "/assets/names.js")))
+
+    ;; The index's rows, in page order, each as the page wrote it: its markup
+    ;; between "<tr><td>" and "</tr>". The head's row is `<tr><th>`, so it is
+    ;; no row here (§8).
+    (define name-rows
+      (let loop ([from 0] [found '()])
+        (let ([at (position-of names-page "<tr><td>" from)])
+          (cond
+            [(not at) (reverse found)]
+            [else
+             (let ([end (position-of names-page "</tr>" at)])
+               (if end
+                   (loop end (cons (substring names-page at (+ end 5)) found))
+                   (reverse found)))]))))
+
+    ;; The hrefs of an index row, in the order the row writes them: the
+    ;; definition's and its entry's.
+    (define (index-row-hrefs row)
+      (let loop ([from 0] [found '()])
+        (let ([at (position-of row "href=\"" from)])
+          (cond
+            [(not at) (reverse found)]
+            [else
+             (let ([end (position-of row "\"" (+ at 6))])
+               (if end
+                   (loop end (cons (substring row (+ at 6) end) found))
+                   (reverse found)))]))))
+
+    ;; The ids the pages wrote, by page path under the output root, as one table:
+    ;; the two passes above answered this per page already — `defined` for a
+    ;; file's page, `refs-entries` for its references page (§10).
+    (define ids-by-page
+      (let ([table (make-hashtable string-hash string=?)])
+        (for-each (lambda (pair) (hashtable-set! table (car pair) (cdr pair)))
+                  (append defined refs-entries))
+        table))
+
+    ;; The ids the page at rel wrote, or '() for a page no pass recorded.
+    (define (ids-of-page rel)
+      (let ([ids (hashtable-lookup ids-by-page (string-append out-dir "/" rel))])
+        (if ids ids '())))
+
+    ;; Do the two links of a row name one anchor the pages hold: the definition
+    ;; on a file's page, and the entry on that file's references page (§8)? A row
+    ;; that named two anchors, or an anchor no page wrote, would send half of
+    ;; itself nowhere the other half is — in row nine thousand as in row one, so
+    ;; this reads every row and no page twice.
+    (define (row-lands? row)
+      (let* ([hrefs (index-row-hrefs row)]
+             [definition (if (pair? hrefs) (car hrefs) "")]
+             [entry (if (pair? (cdr hrefs)) (car (cdr hrefs)) "")]
+             [fragment (href-fragment entry)]
+             [anchor (if (> (string-length fragment) 1)
+                         (substring fragment 1 (string-length fragment))
+                         "")]
+             [definition-page (resolve-href "" (href-path definition))]
+             [entry-page (resolve-href "" (href-path entry))])
+        (and (= 2 (length hrefs))
+             (> (string-length anchor) 0)
+             (string=? fragment (href-fragment definition))
+             (starts-with? definition "src/")
+             (starts-with? entry "refs/")
+             (some? (memp (lambda (one) (string=? one anchor))
+                          (ids-of-page definition-page)))
+             (some? (memp (lambda (one) (string=? one anchor))
+                          (ids-of-page entry-page))))))
+
+    ;; The row the index writes for the four fields of a data row (§8, §9): the
+    ;; name links the definition on the file's page, the path links its entry on
+    ;; the references page, and the kind is plain text. Both come from the root
+    ;; the index stands at, so neither href is a step up, and the values go
+    ;; through page.sls's own escaper: a row built here is a row that page could
+    ;; have written, entity for entity.
+    (define (index-row-of fields)
+      (let ([name (field-of fields 0)]
+            [kind (field-of fields 1)]
+            [path (field-of fields 2)]
+            [anchor (field-of fields 3)])
+        (call-with-string-output-port
+         (lambda (port)
+           (put-string port "<tr><td><a href=\"")
+           (put-string port (escape-text (string-append "src/" path ".html#" anchor)))
+           (put-string port "\">")
+           (put-string port (escape-text name))
+           (put-string port "</a></td><td>")
+           (put-string port kind)
+           (put-string port "</td><td><a href=\"")
+           (put-string port (escape-text (string-append "refs/" path ".html#" anchor)))
+           (put-string port "\">")
+           (put-string port (escape-text path))
+           (put-string port "</a></td></tr>")))))
+
+    ;; The nth field of a data row, or "" when the row holds fewer: a line the
+    ;; parser cut short fails its check instead of stopping the suite.
+    (define (field-of fields n)
+      (let ([rest (list-tail fields (min n (length fields)))])
+        (if (null? rest) "" (car rest))))
+
+    ;; The rows of the search data, in file order: every line the one assignment
+    ;; holds (§9). between gives "" when the file is not the one asked for, which
+    ;; is what the check below then fails on.
+    (define data-rows
+      (filter (lambda (line) (> (string-length line) 0))
+              (split-lines (between names-js "window.VHC_NAMES = [\n" "];\n"))))
+
+    ;; The four fields of one line of the data file, read as a script's parser
+    ;; reads them: a field is a quoted run, and a backslash takes the next
+    ;; character as it is — `\\`, `\"` and the `\u00XX` a control character is
+    ;; written as. Cutting at `","` would split a name that holds an escaped
+    ;; quote, which is the one thing put-js-string! exists for (§9).
+    (define (data-row-fields line)
+      (let ([len (string-length line)])
+        (let loop ([i 0] [inside? #f] [chars '()] [fields '()])
+          (cond
+            [(= i len) (reverse fields)]
+            [else
+             (let ([ch (string-ref line i)])
+               (cond
+                 [(char=? ch #\")
+                  (loop (+ i 1) (not inside?) '()
+                        (if inside?
+                            (cons (list->string (reverse chars)) fields)
+                            fields))]
+                 [(not inside?) (loop (+ i 1) inside? chars fields)]
+                 [(char=? ch #\\)
+                  (cond
+                    [(and (< (+ i 5) len) (char=? (string-ref line (+ i 1)) #\u))
+                     (loop (+ i 6) inside?
+                           (cons (integer->char
+                                  (string->number (substring line (+ i 2) (+ i 6)) 16))
+                                 chars)
+                           fields)]
+                    [(< (+ i 1) len)
+                     (loop (+ i 2) inside? (cons (string-ref line (+ i 1)) chars) fields)]
+                    [else (loop (+ i 1) inside? chars fields)])]
+                 [else (loop (+ i 1) inside? (cons ch chars) fields)]))]))))
+
+    ;; The number the index must hold: the `def:` ids of every references page,
+    ;; which is the run's entry count, as §8 defines the index to be every entry.
+    (define entry-count
+      (fold-left (lambda (n pair) (+ n (length (cdr pair)))) 0 refs-entries))
+
+    ;; The data file's rows, each as the four fields its line holds (§9).
+    (define data-row-fields-list (map data-row-fields data-rows))
+
+    ;; Do the names come in ascending order (§8)? Equal names are two rows of one
+    ;; name, and the sort's other keys order them (names.ss). The names read here
+    ;; are the search data's, which the check below proves are the page's rows: a
+    ;; page's name is escaped, and `bytes&lt;?` would come before `bytes-text` for
+    ;; the `&` the escaper writes, so the page's own text is no order. The first
+    ;; name seeds the loop, so no value has to stand for "no name yet".
+    (define (names-in-order? names)
+      (match names
+        [() #t]
+        [(cons first rest)
+         (let loop ([previous first] [rest rest])
+           (cond
+             [(null? rest) #t]
+             [(string<=? previous (car rest)) (loop (car rest) (cdr rest))]
+             [else #f]))]))
+
+    ;; The pages that link the index and do not, or do it twice (§8, D38): every
+    ;; file's page and every references page carries one link, at its own depth —
+    ;; both hang one directory under the output root, so the href is the page's
+    ;; own number of steps up. Nothing else is asked of them.
+    (define (index-link-problems page-paths)
+      (let loop ([rest page-paths] [bad '()])
+        (cond
+          [(null? rest) (reverse bad)]
+          [else
+           (let* ([path (car rest)]
+                  [rel (substring path (+ (string-length out-dir) 1)
+                                  (string-length path))]
+                  [up (fold-left (lambda (steps segment)
+                                   (string-append steps "../"))
+                                 "" (segments-of (dir-of rel)))]
+                  [href (string-append up "names.html")]
+                  [link (string-append "<a class=\"index\" href=\"" href
+                                       "\">names</a>")]
+                  [seen (count-of (slurp path) link)])
+             (loop (cdr rest)
+                   (if (= 1 seen) bad (cons (list rel href seen) bad))))])))
+
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
     (define entry (slurp (string-append out-dir "/index.html")))
@@ -1024,6 +1219,9 @@
             (length refs-pages) refs-rows refs-largest)
     (printf "smoke: the definition links: ~a links over ~a pages\n"
             definition-link-count definition-link-pages)
+    (printf "smoke: the name index: ~a rows, ~a bytes, ~a pages link it\n"
+            (length name-rows) (byte-length names-page)
+            (+ (length pages) (length refs-pages)))
 
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
@@ -1065,6 +1263,50 @@
                            refs-entries)))
     (check-equal! "smoke: every definition's name links to its own entry" '()
                   (report definition-link-problems))
+    ;; The name index (spec §8, §9). Its rows are the run's entries — the
+    ;; `def:` ids the references pages wrote, which are the `<h2>`s of the same
+    ;; pages — and the number its own `<p>` says: three counts, none of them
+    ;; written down here, and the run's to agree on.
+    (check-equal! "smoke: the name index's rows are the run's entries"
+                  (list #t #t #t)
+                  (list (> (length name-rows) 0)
+                        (= (length name-rows) entry-count)
+                        (some? (position-of
+                                names-page
+                                (string-append "<p>"
+                                               (number->string (length name-rows))
+                                               " definitions.</p>")
+                                0))))
+    ;; Every row is a definition and its entry, and both links land on an id the
+    ;; run wrote: the self-check proves each href resolves, and this proves the
+    ;; pair is one entry's, row by row (§8, §10).
+    (check-equal! "smoke: every index row links a definition and its entry" '()
+                  (report (filter (lambda (row) (not (row-lands? row)))
+                                  name-rows)))
+    (check-equal! "smoke: the name index is in name order" #t
+                  (names-in-order?
+                   (map (lambda (fields) (field-of fields 0)) data-row-fields-list)))
+    (check-equal! "smoke: the search data holds the index's rows, in order" #t
+                  (and (> (length data-rows) 0)
+                       (equal? (map index-row-of data-row-fields-list) name-rows)))
+    ;; Every page of a file and every references page carries the one link, at
+    ;; its own depth (D38); the index, the two trees and the report carry none,
+    ;; since a link to the page a reader is on is noise (§8).
+    (check-equal! "smoke: every page links the name index once at its own depth" '()
+                  (report (index-link-problems (append pages refs-pages))))
+    (check-equal! "smoke: the root pages link no name index" (list #f #f #f #f)
+                  (list (some? (position-of entry "<a class=\"index\"" 0))
+                        (some? (position-of tree "<a class=\"index\"" 0))
+                        (some? (position-of report-page "<a class=\"index\"" 0))
+                        (some? (position-of names-page "<a class=\"index\"" 0))))
+    ;; The index is one document of its own: no sidebar, no script, and the foot
+    ;; every page has (§3, D38). `absent-assets` above is the other half — it is
+    ;; there, and its data with it.
+    (check-equal! "smoke: the name index is one document with no frame"
+                  (list #t #t #t)
+                  (list (starts-with? names-page "<!DOCTYPE html>")
+                        (not (some? (position-of names-page "<iframe" 0)))
+                        (not (some? (position-of names-page "<script" 0)))))
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
     (check! "smoke: the entry page links the report with the same count"

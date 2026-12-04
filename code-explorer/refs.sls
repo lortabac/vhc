@@ -167,6 +167,7 @@
                         style-href (some "file-page"))
         (put-frame! port tree)
         (let ([written (put-refs-body! port up (string-append up index-name)
+                                       (string-append up names-name)
                                        (string-append up (page-name path))
                                        path items)])
           (put-page-foot! port)
@@ -177,26 +178,28 @@
   ;; The body of a references page: the header, the entries, and the tags around
   ;; them. Gives the pair the writers below hand on: the hrefs they wrote and the
   ;; ids they anchored, each newest first.
-  (define (put-refs-body! port up home-href file-href path items)
-    (let ([written (put-refs-header! port home-href file-href path)])
+  (define (put-refs-body! port up home-href names-href file-href path items)
+    (let ([written (put-refs-header! port home-href names-href file-href path)])
       (put-string port "<main class=\"refs\">\n")
       (let ([written (fold-left (lambda (inner item) (put-item! port up item inner))
                                 written items)])
         (put-string port "</main>\n")
         written)))
 
-  ;; The header: home, then the file this page is about, linking its page (spec
-  ;; §4.1, §8). Gives the pair with its two hrefs on it.
-  (define (put-refs-header! port home-href file-href path)
-    (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
-    (put-string port (escape-text home-href))
-    (put-string port "\">VHC code explorer</a> <h1>References: ")
+  ;; The header: the two head links page.sls writes, then the file this page is
+  ;; about, linking its page (spec §4.1, §8). This page has no crumbs, so the
+  ;; file's h1 follows the two root links. Gives the pair with its three hrefs
+  ;; on it.
+  (define (put-refs-header! port home-href names-href file-href path)
+    (put-string port "<header class=\"head\">")
+    (put-head-links! port home-href (some names-href))
+    (put-string port " <h1>References: ")
     (put-string port "<a class=\"file\" href=\"")
     (put-string port (escape-text file-href))
     (put-string port "\">")
     (put-string port (escape-text path))
     (put-string port "</a></h1></header>\n")
-    (pair (list file-href home-href) '()))
+    (pair (list file-href names-href home-href) '()))
 
   ;; One entry (spec §8): its anchor as the id — the same string the file's page
   ;; holds, so a link from there lands here — then its name and the word of its
