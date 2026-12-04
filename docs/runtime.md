@@ -57,8 +57,10 @@ Keep the two in step. Exports are procedures or values, never macros.
 | `(record-ref/unchecked r i)` | field `i` of record `r` |
 | `(record-set!/unchecked r i v)` | sets field `i` of `r` to `v` |
 | `(record-cas!/unchecked r i old new)` | if field `i` is `eq?` to `old`, sets it to `new`, gives `#t`; else `#f`. May fail spuriously on weak-memory machines: callers retry |
-| `(make-pinned-bytevector n [fill])` | a bytevector the GC never moves |
+| `(make-pinned-bytevector n [fill])` | a bytevector the GC never moves. `n = 0` gives a fresh object, not the shared `#vu8()` |
 | `(pinned-bytevector-address bv)` | the address of its data |
+| `(pinned-bytevector? bv)` | `#t` if `bv` came from `make-pinned-bytevector` |
+| `(bytevector-shrink! bv n)` | shrinks `bv` to `n` bytes in place, `n = 0` included: the same object, the same address. One unspecified value |
 
 Contracts:
 
@@ -76,8 +78,26 @@ Contracts:
 - The portable CAS disables interrupts. It is correct with one
   capability only (M12 revisits it, with memory ordering).
 - The address of a pinned bytevector is valid while the bytevector is
-  alive. The two pinned procedures are documented Chez 10 and the same
-  in both variants.
+  alive. Pinned bytevectors are Chez's immobile ones: their data is
+  8-byte aligned, never 16 (the header is 8 bytes, objects are
+  16-aligned).
+- `pinned-bytevector?`: internal, the segment's space is Chez's
+  immobile space (read at load from a probe bytevector, no magic
+  number). Portable, a weak eq hashtable that `make-pinned-bytevector`
+  fills. With one thread only: M12 adds a lock. Every pinned
+  bytevector must come from `make-pinned-bytevector`.
+- `bytevector-shrink!`: for `n > 0` it is `bytevector-truncate!`
+  (checked at level 2: `n` past the length or negative raises). Chez's
+  truncate can't reach length 0 (it returns the shared `#vu8()` and
+  leaves `bv` alone), and base's bignum code shrinks to 0. So for 0 it
+  checks that `bv` is mutable (as truncate does), then writes the
+  header word in place: length times 8 plus 3 type bits,
+  which keep their value. Internal: `$object-ref`/`$object-set!` at
+  offset 1. Portable: `foreign-ref`/`foreign-set!` at the data address
+  minus 8, with interrupts off. This is Chez layout knowledge: at load
+  the library checks that 1- and 64-byte bytevectors have headers 9
+  and 513, and if not, shrinking to 0 raises. Note [Shrink to 0] in
+  prims.sls.
 - Not here yet: `$continuation-link` and `$continuation-stack-length`
   (M4, D125/D126).
 
@@ -1808,9 +1828,10 @@ name. The oracle has a `StablePtr` element type.
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
 arithmetic and comparison ops, and index, read and write of 16
-element types, and the 42 unaligned ones, 101 in all. Names and
-the contract are as for primops-int. It imports only exception, and
-the source is the same in both variants.
+element types, the 42 unaligned ones, and copy and set (3), 104 in
+all. Names and the contract are as for primops-int. It imports
+exception and `foreign-call` from ffi, and the source is the same in
+both variants.
 
 | Type | Value |
 |---|---|
@@ -1852,17 +1873,27 @@ the source is the same in both variants.
   are canonical, so they fit.
 - Nothing is checked. A bad address is undefined behaviour, and a
   `foreign-ref` on one can kill the process. Tests never try one.
-- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`).
-  The hot set has `indexCharOffAddr# plusAddr# minusAddr# eqAddr#
-  neAddr#`. The `Word8As` ops inline too.
+- `copyAddrToAddr# src dst n` and `copyAddrToAddrNonOverlapping#`
+  are libc's `memmove`, so both are right on overlap (GHC: the
+  NonOverlapping one is undefined there). `setAddrRange# a n c` is
+  `memset` with the low 8 bits of `c`. The libc procedures are
+  `foreign-call`s: looked up at the first call. The
+  addresses are not checked. A negative `n` raises (GHC would crash):
+  Chez would pass -1 to `size_t` as a huge size.
+- Inlining: all inline but `remAddr#` (it calls `raise-div-zero`) and
+  the three libc ops (cold calls). The hot set has `indexCharOffAddr#
+  plusAddr# minusAddr# eqAddr# neAddr#`. The `Word8As` ops inline
+  too.
 
 ## (vhc runtime primops-bytearray)
 
 `vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
 `MutableByteArray#` primops: new, newPinned, the two contents ops,
 freeze, thaw, the three sizeof ops, and index, read and write of the
-same 16 element types, and the 42 unaligned ones, 99 in all. It
-imports prims (the pinned procedures, the same in both variants).
+same 16 element types, the 42 unaligned ones, and 15 for copy,
+compare, set, shrink, resize, aligned pinned and the pinned tests, 114
+in all. It imports prims (the pinned procedures; their interface is
+the same in both variants) and `foreign-procedure-for` from ffi.
 
 | Type | Value |
 |---|---|
@@ -1893,10 +1924,70 @@ imports prims (the pinned procedures, the same in both variants).
 - The bytevector ops check the index at level 2: out of range raises
   a Chez error, where GHC would corrupt memory. For the `Word8As`
   ops the range is [i, i + size).
-- Inlining: all inline. The hot set has `indexCharArray#
-  readCharArray# writeCharArray# sizeofByteArray#` and
-  `indexWord8ArrayAsWord# writeWord8ArrayAsWord#` (bignum code uses
-  them).
+- Copies between two arrays (`copyByteArray#`,
+  `copyMutableByteArray#`, `copyMutableByteArrayNonOverlapping#`) are
+  `bytevector-copy!`, which is right on overlap. With `n = 0` they do
+  nothing.
+- The copies to and from an `Addr#` (`copyByteArrayToAddr#`,
+  `copyMutableByteArrayToAddr#`, `copyAddrToByteArray#`) are libc's
+  `memmove` on the array's address, `setByteArray#` is `memset`,
+  `compareByteArrays#` is `memcmp`. All overlap-safe. The libc
+  procedures come from `foreign-procedure-for`, fetched at the first
+  use (that one `eval`s) and kept in the library.
+- The address of an unpinned array is good only until the next
+  collection, and Chez collects only from an interrupt. So interrupts
+  are off from taking the address to the end of the C call
+  (`disable-interrupts`/`enable-interrupts`; not
+  `with-interrupts-disabled`, a `dynamic-wind`). Nothing in that
+  window can raise: the range, the `Addr#` and the byte to set are
+  checked before, and the libc procedure is fetched before.
+- Bounds follow GHC's `-fcheck-prim-bounds`: with `n ≠ 0`, `0 ≤ off`,
+  `0 ≤ n` and `off + n ≤ size`, else a Chez `assertion-violation`.
+  With `n = 0` nothing is checked and nothing happens. The libc-backed
+  ops check at every build level; `bytevector-copy!` checks at level 2
+  (the runtime's build level).
+- `compareByteArrays#` gives -1, 0 or 1. Bytes compare unsigned.
+- `shrinkMutableByteArray#` is `bytevector-shrink!`: in place, length 0
+  included; the array keeps its address and pinned answer.
+- `resizeMutableByteArray# b n`: `n ≤ size` shrinks in place and
+  gives `b`. Growing gives a new unpinned `make-bytevector n` with the
+  old bytes; the rest is garbage, as in GHC.
+- `newAlignedPinnedByteArray# n al`: `make-pinned-bytevector n` for
+  `al ≤ 8` (any value: an 8-aligned address meets them all). Above 8
+  it is a Chez `assertion-violation`, not a Haskell exception.
+- `is{,Mutable}ByteArray{,Weakly}Pinned#`: 1 exactly for arrays from
+  `newPinnedByteArray#` and `newAlignedPinnedByteArray#`
+  (`pinned-bytevector?`), else 0. Weakly pinned gives the same answer.
+- Inlining: all inline but the 15 ops above (libc or helpers: cold
+  calls). The hot set has `indexCharArray# readCharArray#
+  writeCharArray# sizeofByteArray#` and `indexWord8ArrayAsWord#
+  writeWord8ArrayAsWord#` (bignum code uses them).
+
+### Differences from GHC
+
+- Pinned arrays (`newPinnedByteArray#`, `newAlignedPinnedByteArray#`
+  with `al ≤ 8`) are 8-byte aligned. GHC's are 16-byte aligned. Chez's
+  immobile data is always 8 mod 16, and `byteArrayContents#` must be
+  the data address, so this can't be fixed here.
+- `newAlignedPinnedByteArray#` with an alignment above 8 is a Chez
+  error. base never asks for more than 8: its own `Storable`
+  alignments on x86-64 are 1, 2, 4 and 8, and `alloca`,
+  `mallocForeignPtr` and `allocaBytesAligned` pass `alignment a`. Only
+  a user `Storable` instance can ask for 16.
+- C code that assumes GHC's 16-byte alignment of pinned arrays (e.g.
+  aligned SSE loads on a `byteArrayContents#`) may crash.
+- `isByteArrayWeaklyPinned#` is 0 for a large unpinned array, where
+  GHC says 1. The safe side: callers copy.
+- `newAlignedPinnedByteArray#` accepts an alignment of 0 or one that
+  is not a power of two. GHC rejects both (an RTS assertion).
+- `resizeMutableByteArray#` always moves when growing, even within the
+  slack of GHC's last word.
+- `compareByteArrays#` gives -1/0/1, where GHC gives memcmp's own
+  value (only its sign is documented).
+- The NonOverlapping copies are right on overlap (GHC: undefined).
+- The range checks of the libc-backed ops run at every build level.
+  `copyAddrToAddr#` and `setAddrRange#` with a negative `n` raise,
+  where GHC crashes.
 
 ### Tests
 
@@ -1905,8 +1996,29 @@ imports prims (the pinned procedures, the same in both variants).
   literal that survives a full collection (checked by a weak pair,
   never by reading freed memory), a pinned array that doesn't move,
   `Addr#` wrap, Char and WideChar write masks, the `State#`-erased
-  arities and results, ByteArray# bounds, and the `Word8As` ops (bounds,
-  masks, a negative `Addr#` offset, agreement with the element ops).
+  arities and results, ByteArray# bounds, the `Word8As` ops (bounds,
+  masks, a negative `Addr#` offset, agreement with the element ops),
+  and the 18 ops above: overlaps on one array and one buffer, `n = 0`
+  with out-of-range offsets as a no-op, bad ranges that raise and
+  write nothing, the interrupt count after every op (and after a
+  raise), a stale-address stress (below), shrink (to 0 too,
+  after a full collection, keeping a pinned address), resize, aligned
+  arrays (1 to 8 aligned, 16 and 64 a Chez error) and the pinned
+  tests.
+- The stale-address stress, `tests/run/rt/stale-address.ss`, runs in
+  its own process (rt-primops-mem.ss starts it). For 1,000 round
+  trips through fresh unpinned arrays (copy to an address, back,
+  set, compare) the timer fires at every event check, and its handler
+  collects generation 0 into itself, so a young array moves at every
+  procedure call. An op that took the address before a call (the
+  first libc fetch included: hence a fresh process) would copy to or
+  from the old place, and the test fails. Chez checks events only at
+  calls, and `disable-interrupts` itself has no check, so this is
+  exactly the window the ops must keep closed.
+- `tests/unit/rt-prims.ss`: `pinned-bytevector?` on immobile and
+  movable bytevectors (small, 100 KB, length 0, promoted, `#vu8()`),
+  and `bytevector-shrink!` (length, bytes, identity, address, 10,000
+  shrinks to 0 under collections).
 - The oracle's memory mode. `Oracle.hs` has a 32-byte pattern P
   (00/01/7f/80/ff, sign bits at each width, 1.5 as a double and a
   float, `Int32` minBound, `Int64` maxBound). Its first line is
@@ -1923,15 +2035,24 @@ imports prims (the pinned procedures, the same in both variants).
   values are each type's edges (NaN left out, its bits are not
   promised). `Addr#` tokens are decimal, so the arithmetic is
   checked too.
-- Not in the oracle (the `unoracled` list): the two allocators, the
-  two contents ops, freeze and thaw. Their results are fresh objects
-  or addresses.
+- The copy, compare and set lines use more tokens. The second line is
+  `patternq<TAB>HEX64`: Q is P with every byte complemented, so every
+  byte differs. `Aq` and `Bq` are fresh copies of Q. `A+N` (or `Aq+N`)
+  is a fresh buffer's address plus N. `=A+N` is the line's latest A
+  or Aq address plus N, and `=B` the line's latest B or Bq itself: no
+  new buffer, for overlaps. A line ends with one `x:HEX64` per fresh
+  buffer, in arg order. Copies run at (src, dst, n) triples, `n = 0`
+  ones included, plus overlaps on one buffer for the two ops where
+  GHC allows them. `compareByteArrays#` is printed as its sign on
+  both sides. set runs `c` in 0, 65, 255, 321, -1.
+- Not in the oracle (the `unoracled` list): the allocators (new,
+  newPinned, newAlignedPinned, resize), the two contents ops, freeze
+  and thaw: their results are fresh objects or addresses. Shrink: it
+  changes the size, which `x:` can't show. The four pinned tests:
+  their answer depends on how the array was made.
 
-Left for M3: `newAlignedPinnedByteArray#` (immobile data is 8-byte
-aligned only), `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
-ops, `setByteArray#`, the atomic, CAS and fetch ops,
-`anyToAddr#`/`addrToAny#`. `touch#` and `keepAlive#` are in (vhc
-runtime weak).
+Left for M3: the atomic, CAS and fetch ops, `anyToAddr#`/`addrToAny#`.
+`touch#` and `keepAlive#` are in (vhc runtime weak).
 
 ## (vhc runtime primops-misc)
 

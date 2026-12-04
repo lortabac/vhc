@@ -15,7 +15,8 @@
 ;;;
 ;;; The bodies are small and use only Chez primitives and constants,
 ;;; so Chez inlines them (rt-primops.ss checks a hot set). Keep them
-;;; so.
+;;; so. The copy, compare, set, size and pinned ops are the exception:
+;;; they call libc or helpers and stay cold calls.
 ;;;
 ;;; Breaks of STYLE.md:
 ;;; - the procedures have no comment each, and the one-liners have no
@@ -24,10 +25,12 @@
 ;;; - the names are not kebab-case and have `:` and `^` (Note [Primop
 ;;;   names] in (vhc backend names));
 ;;; - fx ops: fx* for the offsets and fxlogand in the Char write (a
-;;;   bytevector index and a Char# are fixnums). These are hot.
+;;;   bytevector index and a Char# are fixnums). These are hot;
+;;; - top-level mutable variables: the cached libc procedures (Note
+;;;   [Bulk ops]). M12 needs a lock on them.
 ;;;
 ;;; The source is the same in both variants: it uses only the pinned
-;;; procedures of prims, which are the same in both.
+;;; procedures of prims, whose interface is the same in both.
 (library (vhc runtime primops-bytearray)
   (export
     ;; Arrays
@@ -79,9 +82,22 @@
     prim:writeWord8ArrayAsDouble^ prim:writeWord8ArrayAsStablePtr^
     prim:writeWord8ArrayAsInt16^ prim:writeWord8ArrayAsWord16^
     prim:writeWord8ArrayAsInt32^ prim:writeWord8ArrayAsWord32^
-    prim:writeWord8ArrayAsInt64^ prim:writeWord8ArrayAsWord64^)
+    prim:writeWord8ArrayAsInt64^ prim:writeWord8ArrayAsWord64^
+    ;; copy, compare, set
+    prim:copyByteArray^ prim:copyMutableByteArray^
+    prim:copyMutableByteArrayNonOverlapping^
+    prim:copyByteArrayToAddr^ prim:copyMutableByteArrayToAddr^
+    prim:copyAddrToByteArray^
+    prim:compareByteArrays^ prim:setByteArray^
+    ;; size changes
+    prim:shrinkMutableByteArray^ prim:resizeMutableByteArray^
+    ;; pinned
+    prim:newAlignedPinnedByteArray^
+    prim:isByteArrayPinned^ prim:isMutableByteArrayPinned^
+    prim:isByteArrayWeaklyPinned^ prim:isMutableByteArrayWeaklyPinned^)
   (import (chezscheme)
-          (vhc runtime prims))
+          (vhc runtime prims)
+          (only (vhc runtime ffi) foreign-procedure-for))
 
   #| Note [ByteArray# access]
 
@@ -109,6 +125,61 @@
   into a constant and compiles them inline. The index is checked at
   level 2: [i, i + size) must be inside the array. Char is the Char
   op (size 1), StablePtr is the Addr one. A read is the index op.
+  |#
+
+  #| Note [Bulk ops]
+
+  The copies between two arrays are bytevector-copy!. The copies that
+  touch foreign memory, setByteArray# and compareByteArrays# call
+  libc's memmove, memset and memcmp on the array's address. These are
+  much faster than a foreign-ref loop, and correct when the ranges
+  overlap: the NonOverlapping copies too.
+
+  The address of an unpinned array is good only until the next
+  collection. Chez collects only from an interrupt, so interrupts are
+  off from the address to the end of the C call
+  (disable-interrupts/enable-interrupts, not with-interrupts-disabled:
+  that is a dynamic-wind). Nothing in that window may raise, or
+  interrupts would stay off for good. So every check runs before it:
+  the ranges, the address, the byte to set. The libc procedure is
+  fetched before too: the first fetch evals (Note [Foreign calls] in
+  ffi.sls).
+
+  The range rule is GHC's (-fcheck-prim-bounds): when n is not 0,
+  0 <= off, 0 <= n and off + n <= size. With n = 0 nothing is checked
+  and nothing happens. check-range runs at every build level;
+  bytevector-copy! checks its own at level 2.
+
+  compareByteArrays# gives -1, 0 or 1: GHC gives memcmp's own int,
+  but only its sign is promised. Bytes compare unsigned.
+  |#
+
+  #| Note [Size changes]
+
+  shrinkMutableByteArray# is bytevector-shrink! from prims: in place,
+  so the array keeps its address and its pinned answer. Length 0 works
+  too (base's bignum code needs it).
+
+  resizeMutableByteArray# shrinks in place when n <= size. Growing
+  always makes a new unpinned array and copies the old bytes; the rest
+  is garbage, as in GHC. GHC may grow in place within the slack of the
+  last word: we never do. GHC's docs say the array may move.
+  |#
+
+  #| Note [Pinned]
+
+  A pinned array is one from newPinnedByteArray# or
+  newAlignedPinnedByteArray#: pinned-bytevector? in prims. The weakly
+  pinned ops give the same answer. GHC's weakly pinned ops also say 1
+  for a large array (which GHC never moves; its plain pinned ops say
+  0 there since #22255). We say 0, since nothing promises Chez won't
+  move it. So callers copy: the safe side.
+
+  Immobile data in Chez is 8-byte aligned, never 16. So
+  newAlignedPinnedByteArray# takes any alignment up to 8 (an 8-aligned
+  address meets them all, even 0 or a non power of two) and raises a
+  Chez error above 8. base's own Storable instances never ask for more
+  than 8. newPinnedByteArray# is 8-aligned too, where GHC gives 16.
   |#
 
   ;;; Arrays (Note [ByteArray# access])
@@ -250,4 +321,113 @@
   (define (prim:writeWord8ArrayAsInt64^ b i v)
     (bytevector-s64-set! b i v (native-endianness)))
   (define (prim:writeWord8ArrayAsWord64^ b i v)
-    (bytevector-u64-set! b i v (native-endianness))))
+    (bytevector-u64-set! b i v (native-endianness)))
+
+  ;;; copy, compare, set (Note [Bulk ops])
+
+  ;; Raises unless [off, off + n) is inside b. who names the op.
+  (define (check-range who b off n)
+    (unless (and (fixnum? off) (fixnum? n) (fx>= off 0) (fx>= n 0)
+                 (fx<= off (fx- (bytevector-length b) n)))
+      (assertion-violation who "range out of bounds" off n (bytevector-length b))))
+
+  (define two64 18446744073709551616)  ; 2^64
+
+  ;; Raises unless a is an Addr#: an exact integer in [0, 2^64).
+  (define (check-addr who a)
+    (unless (or (and (fixnum? a) (fx>= a 0))
+                (and (bignum? a) (positive? a) (< a two64)))
+      (assertion-violation who "not an address" a)))
+
+  ;; The libc procedures, found at their first use.
+  (define c-memmove #f)
+  (define c-memset #f)
+  (define c-memcmp #f)
+
+  (define (memmove-proc)
+    (or c-memmove
+        (let ([p (foreign-procedure-for "memmove" '(addr addr word) 'void)])
+          (set! c-memmove p)
+          p)))
+
+  (define (memset-proc)
+    (or c-memset
+        (let ([p (foreign-procedure-for "memset" '(addr int32 word) 'void)])
+          (set! c-memset p)
+          p)))
+
+  (define (memcmp-proc)
+    (or c-memcmp
+        (let ([p (foreign-procedure-for "memcmp" '(addr addr word) 'int32)])
+          (set! c-memcmp p)
+          p)))
+
+  (define (prim:copyByteArray^ src src-off dst dst-off n)
+    (unless (= n 0) (bytevector-copy! src src-off dst dst-off n)))
+  (define prim:copyMutableByteArray^ prim:copyByteArray^)
+  (define prim:copyMutableByteArrayNonOverlapping^ prim:copyByteArray^)
+
+  (define (prim:copyByteArrayToAddr^ b off a n)
+    (unless (= n 0)
+      (check-range 'prim:copyByteArrayToAddr^ b off n)
+      (check-addr 'prim:copyByteArrayToAddr^ a)
+      (let ([move (memmove-proc)])
+        (disable-interrupts)
+        (move a (+ (object->reference-address b) off) n)
+        (enable-interrupts))))
+  (define prim:copyMutableByteArrayToAddr^ prim:copyByteArrayToAddr^)
+
+  (define (prim:copyAddrToByteArray^ a b off n)
+    (unless (= n 0)
+      (check-range 'prim:copyAddrToByteArray^ b off n)
+      (check-addr 'prim:copyAddrToByteArray^ a)
+      (let ([move (memmove-proc)])
+        (disable-interrupts)
+        (move (+ (object->reference-address b) off) a n)
+        (enable-interrupts))))
+
+  (define (prim:compareByteArrays^ a ao b bo n)
+    (if (= n 0)
+        0
+        (begin
+          (check-range 'prim:compareByteArrays^ a ao n)
+          (check-range 'prim:compareByteArrays^ b bo n)
+          (let ([cmp (memcmp-proc)])
+            (disable-interrupts)
+            (let ([r (cmp (+ (object->reference-address a) ao)
+                          (+ (object->reference-address b) bo)
+                          n)])
+              (enable-interrupts)
+              (cond [(< r 0) -1] [(> r 0) 1] [else 0]))))))
+
+  (define (prim:setByteArray^ b off n c)
+    (unless (= n 0)
+      (check-range 'prim:setByteArray^ b off n)
+      (let ([fill (memset-proc)] [byte (logand c 255)])
+        (disable-interrupts)
+        (fill (+ (object->reference-address b) off) byte n)
+        (enable-interrupts))))
+
+  ;;; size changes (Note [Size changes])
+
+  (define (prim:shrinkMutableByteArray^ b n) (bytevector-shrink! b n))
+
+  (define (prim:resizeMutableByteArray^ b n)
+    (let ([size (bytevector-length b)])
+      (if (<= n size)
+          (begin (bytevector-shrink! b n) b)
+          (let ([new (make-bytevector n)])
+            (bytevector-copy! b 0 new 0 size)
+            new))))
+
+  ;;; pinned (Note [Pinned])
+
+  (define (prim:newAlignedPinnedByteArray^ n al)
+    (if (> al 8)
+        (assertion-violation 'prim:newAlignedPinnedByteArray^
+                             "alignment above 8 not supported" al)
+        (make-pinned-bytevector n)))
+  (define (prim:isByteArrayPinned^ b) (if (pinned-bytevector? b) 1 0))
+  (define prim:isMutableByteArrayPinned^ prim:isByteArrayPinned^)
+  (define prim:isByteArrayWeaklyPinned^ prim:isByteArrayPinned^)
+  (define prim:isMutableByteArrayWeaklyPinned^ prim:isByteArrayPinned^))

@@ -11,9 +11,13 @@
 ;;; such a line passes, and the test prints how many there were.
 ;;;
 ;;; Memory lines (Oracle.hs's memory section) have arg tokens L (the
-;;; literal P), A (a fresh pinned copy of P, by its address) and B (a
-;;; fresh bytevector copy), and end with x:HEX64, the buffer after the
-;;; call. A write gives _, one value we don't look at.
+;;; literal P), A (a fresh pinned copy of P, by its address), B (a
+;;; fresh bytevector copy), Aq and Bq (the same with Q, P complemented),
+;;; A+N and Aq+N (a fresh one's address plus N), =A+N (the line's latest
+;;; A or Aq address plus N, no new buffer) and =B (the line's latest B
+;;; or Bq itself). They end with one x:HEX64 per fresh buffer, in arg
+;;; order: the buffer after the call. A write gives _, one value we
+;;; don't look at.
 (import (chezscheme) (tests harness)
         (only (tests unit-util) ghc-bin slurp-or-empty split-tabs)
         (vhc runtime prims)
@@ -24,12 +28,21 @@
   '((vhc runtime primops-int) (vhc runtime primops-narrow) (vhc runtime primops-float)
     (vhc runtime primops-addr) (vhc runtime primops-bytearray)))
 
-;; The exports the oracle can't check: they allocate or give an
-;; address, which differ from GHC's. rt-primops-mem.ss tests them.
+;; The exports the oracle can't check. rt-primops-mem.ss tests them.
+;; - They allocate or give an address, which differ from GHC's: new,
+;;   newPinned, newAlignedPinned, resize (it allocates when growing),
+;;   the contents ops, freeze and thaw.
+;; - shrink changes the size, which x: (always 32 bytes) can't show.
+;; - The pinned tests: the answer depends on how the array was made,
+;;   and VHC differs from GHC on large arrays on purpose.
 (define unoracled
   '(prim:newByteArray^ prim:newPinnedByteArray^ prim:byteArrayContents^
     prim:mutableByteArrayContents^ prim:unsafeFreezeByteArray^
-    prim:unsafeThawByteArray^))
+    prim:unsafeThawByteArray^
+    prim:shrinkMutableByteArray^ prim:resizeMutableByteArray^
+    prim:newAlignedPinnedByteArray^
+    prim:isByteArrayPinned^ prim:isMutableByteArrayPinned^
+    prim:isByteArrayWeaklyPinned^ prim:isMutableByteArrayWeaklyPinned^))
 
 (define dir "build/oracle")
 
@@ -141,6 +154,11 @@
 
 (define pattern (hex->bytes pattern-hex))
 
+;; Q: P with every byte complemented. Oracle.hs's second line must
+;; match.
+(define patternq
+  (u8-list->bytevector (map (lambda (b) (- 255 b)) (bytevector->u8-list pattern))))
+
 ;; The literal P: what codegen would make of Oracle.hs's "..."#.
 (define pattern-literal (make-string-literal pattern))
 
@@ -204,33 +222,66 @@
           (map value->token vs want)
           (list (format "~a values: ~s" (length vs) vs))))))
 
+;; A buffer token split at its +: the base (A, Aq, B, Bq, =A, =B) and
+;; N (0 if there is no +).
+(define (split-plus tok)
+  (let loop ([i 0])
+    (cond
+      [(= i (string-length tok)) (values tok 0)]
+      [(char=? (string-ref tok i) #\+)
+       (let ([n (string->number (substring tok (+ i 1) (string-length tok)) 10)])
+         (unless (and n (exact? n) (integer? n))
+           (error 'split-plus "bad offset" tok))
+         (values (substring tok 0 i) n))]
+      [else (loop (+ i 1))])))
+
+;; Is tok a buffer token: does it start with A, B or =?
+(define (buffer-token? tok)
+  (and (> (string-length tok) 0)
+       (memv (string-ref tok 0) '(#\A #\B #\=))
+       #t))
+
+;; A fresh pinned copy of bytes.
+(define (pinned-copy bytes)
+  (let ([b (make-pinned-bytevector 32)])
+    (bytevector-copy! bytes 0 b 0 32)
+    b))
+
 ;; #f when proc on args (tokens) gives want, else (args want ours).
-;; An A or B arg is a fresh copy of P, and ours then ends with x: and
-;; that buffer after the call. The buffer is used after the call, so
-;; it is alive during it. A line has at most one A or B arg, so the
-;; order map runs in doesn't matter for the set! of buffer.
+;; Each A, Aq, B or Bq arg is a fresh buffer, and ours then ends with
+;; one x: per fresh buffer, in arg order, the buffer after the call.
+;; The buffers are used after the call, so they are alive during it.
 (define (mismatch proc args want)
-  (let* ([buffer #f]
-         [vals (map (lambda (tok)
-                      (cond
-                        [(string=? tok "L") (string-literal-address pattern-literal)]
-                        [(string=? tok "A")
-                         (let ([b (make-pinned-bytevector 32)])
-                           (bytevector-copy! pattern 0 b 0 32)
-                           (set! buffer b)
-                           (pinned-bytevector-address b))]
-                        [(string=? tok "B")
-                         (let ([b (bytevector-copy pattern)])
-                           (set! buffer b)
-                           b)]
-                        [else (token->value tok)]))
-                    args)]
-         [want-vals (filter (lambda (tok) (not (prefixed? tok "x:"))) want)]
-         [ours (our-tokens proc vals want-vals)]
-         [ours (if buffer
-                   (append ours (list (string-append "x:" (bytes->hex buffer))))
-                   ours)])
-    (if (equal? ours want) #f (list args want ours))))
+  (let loop ([toks args] [vals '()] [fresh '()] [last-a #f] [last-b #f])
+    (if (null? toks)
+        (let* ([want-vals (filter (lambda (tok) (not (prefixed? tok "x:"))) want)]
+               [ours (our-tokens proc (reverse vals) want-vals)]
+               [ours (append ours
+                             (map (lambda (b) (string-append "x:" (bytes->hex b)))
+                                  (reverse fresh)))])
+          (if (equal? ours want) #f (list args want ours)))
+        (let ([tok (car toks)] [rest (cdr toks)])
+          (cond
+            [(string=? tok "L")
+             (loop rest (cons (string-literal-address pattern-literal) vals) fresh
+                   last-a last-b)]
+            [(buffer-token? tok)
+             (let-values ([(base n) (split-plus tok)])
+               (cond
+                 [(memp (lambda (x) (string=? x base)) '("A" "Aq"))
+                  (let ([b (pinned-copy (if (string=? base "A") pattern patternq))])
+                    (loop rest (cons (+ (pinned-bytevector-address b) n) vals)
+                          (cons b fresh) b last-b))]
+                 [(and (memp (lambda (x) (string=? x base)) '("B" "Bq")) (= n 0))
+                  (let ([b (bytevector-copy (if (string=? base "B") pattern patternq))])
+                    (loop rest (cons b vals) (cons b fresh) last-a b))]
+                 [(and (string=? base "=A") last-a)
+                  (loop rest (cons (+ (pinned-bytevector-address last-a) n) vals) fresh
+                        last-a last-b)]
+                 [(and (string=? base "=B") last-b (= n 0))
+                  (loop rest (cons last-b vals) fresh last-a last-b)]
+                 [else (error 'mismatch "bad buffer token" tok)]))]
+            [else (loop rest (cons (token->value tok) vals) fresh last-a last-b)])))))
 
 ;; The Float# libm ops. Ours round libm's double result once, GHC
 ;; calls libm's float functions (expf, ...), which are not always
@@ -410,6 +461,44 @@
                 (string-append "writeWord8OffAddr#\tA\t1\t1\t=\t_\tx:00ff"
                                (substring pattern-hex 4 64)))))
 
+;; The hex of bytes with the bytes at i replaced by new (a list).
+(define (hex-with bytes i new)
+  (let ([b (bytevector-copy bytes)])
+    (for-each (lambda (k v) (bytevector-u8-set! b (+ i k) v)) (iota (length new)) new)
+    (bytes->hex b)))
+
+(check-equal! "oracle: Q is P complemented"
+              "fffe807f0001be16ffffffffffff07c0ffff3fc0ffffff7f0000000000000080"
+              (bytes->hex patternq))
+(check! "oracle: a right two-buffer copy line passes"
+        (not (line-mismatch
+              (string-append "copyByteArray#\tB\t1\tBq\t0\t2\t=\t_\tx:" pattern-hex
+                             "\tx:" (hex-with patternq 0 '(#x01 #x7f))))))
+(check! "oracle: a wrong second x: is caught"
+        (pair? (line-mismatch
+                (string-append "copyByteArray#\tB\t1\tBq\t0\t2\t=\t_\tx:" pattern-hex
+                               "\tx:" (bytes->hex patternq)))))
+(check! "oracle: an =B overlap line passes"
+        (not (line-mismatch
+              (string-append "copyMutableByteArray#\tB\t0\t=B\t1\t2\t=\t_\tx:"
+                             (hex-with pattern 1 '(#x00 #x01))))))
+(check! "oracle: an A+3 line passes"
+        (not (line-mismatch
+              (string-append "setAddrRange#\tA+3\t1\t65\t=\t_\tx:"
+                             (hex-with pattern 3 '(#x41))))))
+(check! "oracle: an =A+N line passes"
+        (not (line-mismatch
+              (string-append "copyAddrToAddr#\tA+0\t=A+1\t2\t=\t_\tx:"
+                             (hex-with pattern 1 '(#x00 #x01))))))
+(check! "oracle: a compare line with -1 passes"
+        (not (line-mismatch
+              (string-append "compareByteArrays#\tB\t2\t=B\t3\t1\t=\t-1\tx:"
+                             pattern-hex))))
+(check! "oracle: a compare line with -127 is caught"
+        (pair? (line-mismatch
+                (string-append "compareByteArrays#\tB\t2\t=B\t3\t1\t=\t-127\tx:"
+                               pattern-hex))))
+
 (define version (ghc-version))
 
 (cond
@@ -432,10 +521,16 @@
           (when (= ran 0)
             (let* ([t1 (real-time)]
                    [all (file-lines (string-append dir "/oracle.txt"))]
-                   [lines (filter (lambda (l) (not (prefixed? l "pattern\t"))) all)])
+                   [lines (filter (lambda (l)
+                                    (not (or (prefixed? l "pattern\t")
+                                             (prefixed? l "patternq\t"))))
+                                  all)])
               (check-equal! "oracle: GHC's P is ours"
                             (list (string-append "pattern\t" pattern-hex))
                             (filter (lambda (l) (prefixed? l "pattern\t")) all))
+              (check-equal! "oracle: GHC's Q is ours"
+                            (list (string-append "patternq\t" (bytes->hex patternq)))
+                            (filter (lambda (l) (prefixed? l "patternq\t")) all))
               (let ([n (compare! lines)])
                 (check! "oracle: 300 lines or more" (>= (length lines) 300))
                 (printf "rt-primops-oracle: ~a lines, ~a primops, GHC ~a ms, ~a"

@@ -163,6 +163,7 @@
     prim:writeWord8OffAddrAsStablePtr^ prim:writeWord8OffAddrAsWideChar^
     prim:writeWord8OffAddrAsWord16^ prim:writeWord8OffAddrAsWord32^
     prim:writeWord8OffAddrAsWord64^ prim:writeWord8OffAddrAsWord^
+    prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
@@ -203,6 +204,13 @@
     prim:writeWord8ArrayAsStablePtr^ prim:writeWord8ArrayAsWideChar^
     prim:writeWord8ArrayAsWord16^ prim:writeWord8ArrayAsWord32^
     prim:writeWord8ArrayAsWord64^ prim:writeWord8ArrayAsWord^
+    prim:compareByteArrays^ prim:copyAddrToByteArray^ prim:copyByteArray^
+    prim:copyByteArrayToAddr^ prim:copyMutableByteArray^
+    prim:copyMutableByteArrayNonOverlapping^ prim:copyMutableByteArrayToAddr^
+    prim:isByteArrayPinned^ prim:isByteArrayWeaklyPinned^
+    prim:isMutableByteArrayPinned^ prim:isMutableByteArrayWeaklyPinned^
+    prim:newAlignedPinnedByteArray^ prim:resizeMutableByteArray^
+    prim:setByteArray^ prim:shrinkMutableByteArray^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
     prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^

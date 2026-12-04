@@ -26,6 +26,8 @@
 ;;;   valid index and a Char# are fixnums), fixnum? and fx>= on the
 ;;;   fast path of plusAddr# (as in primops-int). These are hot.
 ;;;
+;;; The copy and set ops call libc and stay cold calls.
+;;;
 ;;; The source is the same in both variants: it uses nothing from
 ;;; prims.
 (library (vhc runtime primops-addr)
@@ -77,9 +79,12 @@
     prim:writeWord8OffAddrAsDouble^ prim:writeWord8OffAddrAsStablePtr^
     prim:writeWord8OffAddrAsInt16^ prim:writeWord8OffAddrAsWord16^
     prim:writeWord8OffAddrAsInt32^ prim:writeWord8OffAddrAsWord32^
-    prim:writeWord8OffAddrAsInt64^ prim:writeWord8OffAddrAsWord64^)
+    prim:writeWord8OffAddrAsInt64^ prim:writeWord8OffAddrAsWord64^
+    ;; copy, set
+    prim:copyAddrToAddr^ prim:copyAddrToAddrNonOverlapping^ prim:setAddrRange^)
   (import (chezscheme)
-          (vhc runtime exception))
+          (vhc runtime exception)
+          (only (vhc runtime ffi) foreign-call))
 
   #| Note [Addr# access]
 
@@ -110,6 +115,12 @@
   minusAddr# wraps to an Int#, the comparisons are unsigned, remAddr#
   is the unsigned rem of the two words (by 0 raises divZero, as
   remWord# does), addr2Int# and int2Addr# keep all 64 bits.
+
+  copyAddrToAddr# and its NonOverlapping twin are libc's memmove, so
+  both are right when the ranges overlap. setAddrRange# is memset with
+  the low 8 bits of c. The addresses are not checked. A negative n
+  raises (GHC would crash): memmove takes a size_t, and Chez would
+  pass -1 as a huge one.
   |#
 
   (define two64 18446744073709551616)      ; 2^64
@@ -251,4 +262,25 @@
   (define (prim:writeWord8OffAddrAsInt32^ a i v) (foreign-set! 'integer-32 a i v))
   (define (prim:writeWord8OffAddrAsWord32^ a i v) (foreign-set! 'unsigned-32 a i v))
   (define (prim:writeWord8OffAddrAsInt64^ a i v) (foreign-set! 'integer-64 a i v))
-  (define (prim:writeWord8OffAddrAsWord64^ a i v) (foreign-set! 'unsigned-64 a i v)))
+  (define (prim:writeWord8OffAddrAsWord64^ a i v) (foreign-set! 'unsigned-64 a i v))
+
+  ;;; copy, set (Note [Addr# access])
+
+  ;; The libc procedures, looked up at their first call (Note
+  ;; [Foreign calls] in ffi.sls).
+  (define c-memmove (foreign-call "memmove" '(addr addr word) 'void))
+  (define c-memset (foreign-call "memset" '(addr int32 word) 'void))
+
+  ;; Raises unless n is a size: a fixnum >= 0. who names the op.
+  (define (check-size who n)
+    (unless (and (fixnum? n) (fx>= n 0))
+      (assertion-violation who "bad size" n)))
+
+  (define (prim:copyAddrToAddr^ src dst n)
+    (check-size 'prim:copyAddrToAddr^ n)
+    (c-memmove dst src n))
+  (define prim:copyAddrToAddrNonOverlapping^ prim:copyAddrToAddr^)
+
+  (define (prim:setAddrRange^ a n c)
+    (check-size 'prim:setAddrRange^ n)
+    (c-memset a (logand c 255) n)))

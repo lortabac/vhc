@@ -3,7 +3,9 @@
 ;;; trailing NUL, literals that survive a collection, pinned arrays
 ;;; that don't move, Addr# wrap, Char writes that keep 8 bits, the
 ;;; State#-erased arities and results, ByteArray# bounds checks, the
-;;; Word8As ops. An rt- test: it runs against both variants.
+;;; Word8As ops, the copy, compare and set ops on overlaps, bounds, a
+;;; moving collector and the interrupt count, shrink and resize, aligned
+;;; and pinned arrays. An rt- test: it runs against both variants.
 ;;;
 ;;; Never test an Addr# out of range: a bad foreign-ref kills the
 ;;; whole test process. Every address here points into a live
@@ -14,7 +16,8 @@
         (vhc runtime ffi)
         (vhc runtime primops-int)
         (vhc runtime primops-addr)
-        (vhc runtime primops-bytearray))
+        (vhc runtime primops-bytearray)
+        (only (tests unit-util) run-capture scheme-command))
 
 (define word-max (- (expt 2 64) 1))
 (define int-min (- (expt 2 63)))
@@ -307,6 +310,337 @@
               (+ (prim:indexWord8Array^ pinned2 1)
                  (* 256 (prim:indexWord8Array^ pinned2 2)))
               (prim:indexWord8OffAddrAsWord16^ (prim:plusAddr^ pinned2-addr 3) -2))
+
+;;; Bulk ops: copy, compare, set
+
+;; Are interrupts on? disable-interrupts gives the new count: 1 if
+;; they were on. A bulk op that left them off would show here.
+(define (interrupts-on?)
+  (let ([n (disable-interrupts)])
+    (enable-interrupts)
+    (= n 1)))
+
+;; A fresh bytevector of n bytes: 0, 1, 2, ... (mod 256).
+(define (counting n)
+  (let ([bv (make-bytevector n)])
+    (let loop ([i 0])
+      (when (< i n)
+        (bytevector-u8-set! bv i (mod i 256))
+        (loop (+ i 1))))
+    bv))
+
+;; A fresh pinned array with the bytes of bv.
+(define (pinned-copy bv)
+  (let ([p (prim:newPinnedByteArray^ (bytevector-length bv))])
+    (bytevector-copy! bv 0 p 0 (bytevector-length bv))
+    p))
+
+;; The bytes of bv after (f bv): f changes bv in place.
+(define (after f bv)
+  (f bv)
+  (bytevector->u8-list bv))
+
+;; The list of bytes of counting 16 with the n bytes at from moved to
+;; to (memmove semantics).
+(define (moved from to n)
+  (let ([bv (counting 16)])
+    (bytevector-copy! (bytevector-copy bv) from bv to n)
+    (bytevector->u8-list bv)))
+
+(for-each
+ (lambda (c)
+   (let ([name (car c)] [copy (cdr c)])
+     (check-equal! (format "~a: overlap, forward" name) (moved 0 3 10)
+                   (after (lambda (b) (copy b 0 b 3 10)) (counting 16)))
+     (check-equal! (format "~a: overlap, backward" name) (moved 3 0 10)
+                   (after (lambda (b) (copy b 3 b 0 10)) (counting 16)))
+     (check-equal! (format "~a: onto itself" name) (moved 5 5 6)
+                   (after (lambda (b) (copy b 5 b 5 6)) (counting 16)))
+     (check-equal! (format "~a: two arrays" name) '(0 0 1 2 0)
+                   (after (lambda (b) (copy (counting 3) 0 b 1 3))
+                          (make-bytevector 5 0)))))
+ (list (cons "copyByteArray#" prim:copyByteArray^)
+       (cons "copyMutableByteArray#" prim:copyMutableByteArray^)
+       (cons "copyMutableByteArrayNonOverlapping#"
+             prim:copyMutableByteArrayNonOverlapping^)))
+
+;; The Addr# copies on one pinned buffer: the same overlaps.
+(let* ([buf (pinned-copy (counting 16))]
+       [a (prim:byteArrayContents^ buf)])
+  (prim:copyAddrToAddr^ a (prim:plusAddr^ a 3) 10)
+  (check-equal! "copyAddrToAddr#: overlap, forward" (moved 0 3 10)
+                (bytevector->u8-list buf))
+  (bytevector-copy! (counting 16) 0 buf 0 16)
+  (prim:copyAddrToAddr^ (prim:plusAddr^ a 3) a 10)
+  (check-equal! "copyAddrToAddr#: overlap, backward" (moved 3 0 10)
+                (bytevector->u8-list buf))
+  (bytevector-copy! (counting 16) 0 buf 0 16)
+  (prim:copyAddrToAddrNonOverlapping^ (prim:plusAddr^ a 8) a 8)
+  (check-equal! "copyAddrToAddrNonOverlapping#" (moved 8 0 8) (bytevector->u8-list buf))
+  (check-error! "copyAddrToAddr#: a negative n raises"
+                (lambda () (prim:copyAddrToAddr^ a a -1)))
+  (check! "copyAddrToAddr#: interrupts on after a raise" (interrupts-on?))
+  (check-error! "setAddrRange#: a negative n raises"
+                (lambda () (prim:setAddrRange^ a -1 0)))
+  (bytevector-copy! (counting 16) 0 buf 0 16)
+  (prim:setAddrRange^ (prim:plusAddr^ a 2) 3 321)
+  (check-equal! "setAddrRange#: low 8 bits" '(0 1 65 65 65 5)
+                (list-head (bytevector->u8-list buf) 6))
+  (prim:setAddrRange^ a 1 -1)
+  (check-equal! "setAddrRange#: -1 writes 255" 255 (bytevector-u8-ref buf 0))
+  (prim:setAddrRange^ a 0 7)
+  (check-equal! "setAddrRange#: n = 0 writes nothing" 255 (bytevector-u8-ref buf 0))
+  (keep-live buf))
+
+;; The copies between an array and an Addr#.
+(let* ([buf (pinned-copy (make-bytevector 16 0))]
+       [a (prim:byteArrayContents^ buf)])
+  (prim:copyByteArrayToAddr^ (counting 16) 4 (prim:plusAddr^ a 1) 5)
+  (check-equal! "copyByteArrayToAddr#" '(0 4 5 6 7 8 0)
+                (list-head (bytevector->u8-list buf) 7))
+  (prim:copyMutableByteArrayToAddr^ (counting 16) 15 a 1)
+  (check-equal! "copyMutableByteArrayToAddr#: the last byte" 15 (bytevector-u8-ref buf 0))
+  (let ([b (make-bytevector 8 0)])
+    (prim:copyAddrToByteArray^ (prim:plusAddr^ a 1) b 2 3)
+    (check-equal! "copyAddrToByteArray#" '(0 0 4 5 6 0 0 0) (bytevector->u8-list b)))
+  ;; Overlap through the address: the array is buf itself.
+  (bytevector-copy! (counting 16) 0 buf 0 16)
+  (prim:copyMutableByteArrayToAddr^ buf 0 (prim:plusAddr^ a 3) 10)
+  (check-equal! "copyMutableByteArrayToAddr#: overlap" (moved 0 3 10)
+                (bytevector->u8-list buf))
+  (bytevector-copy! (counting 16) 0 buf 0 16)
+  (prim:copyAddrToByteArray^ (prim:plusAddr^ a 3) buf 0 10)
+  (check-equal! "copyAddrToByteArray#: overlap" (moved 3 0 10) (bytevector->u8-list buf))
+  (keep-live buf))
+
+;; n = 0 does nothing and checks nothing, as GHC. Each case is a thunk
+;; and the array it must leave alone.
+(let* ([buf (pinned-copy (counting 8))]
+       [a (prim:byteArrayContents^ buf)]
+       [b (counting 8)])
+  (for-each
+   (lambda (c)
+     (check-equal! (format "~a: n = 0 with offsets out of range is a no-op" (car c))
+                   (list (counting 8) (counting 8))
+                   (begin ((cdr c)) (list b buf))))
+   (list (cons "copyByteArray#" (lambda () (prim:copyByteArray^ b 100 b -5 0)))
+         (cons "copyMutableByteArray#"
+               (lambda () (prim:copyMutableByteArray^ b -1 b 100 0)))
+         (cons "copyMutableByteArrayNonOverlapping#"
+               (lambda () (prim:copyMutableByteArrayNonOverlapping^ b 9 b 9 0)))
+         (cons "copyByteArrayToAddr#" (lambda () (prim:copyByteArrayToAddr^ b 100 a 0)))
+         (cons "copyMutableByteArrayToAddr#"
+               (lambda () (prim:copyMutableByteArrayToAddr^ b -3 a 0)))
+         (cons "copyAddrToByteArray#" (lambda () (prim:copyAddrToByteArray^ a b 100 0)))
+         (cons "copyAddrToAddr#" (lambda () (prim:copyAddrToAddr^ a a 0)))
+         (cons "copyAddrToAddrNonOverlapping#"
+               (lambda () (prim:copyAddrToAddrNonOverlapping^ a a 0)))
+         (cons "setByteArray#" (lambda () (prim:setByteArray^ b 100 0 1)))))
+  (check-equal! "compareByteArrays#: n = 0 with offsets out of range is 0" 0
+                (prim:compareByteArrays^ b 100 b -1 0))
+  (keep-live buf))
+
+;; Bad ranges raise, write nothing and leave interrupts on. Each case:
+;; a name and a thunk on b (8 bytes) and the address a (8 bytes).
+(let* ([buf (pinned-copy (counting 8))]
+       [a (prim:byteArrayContents^ buf)]
+       [b (counting 8)])
+  (for-each
+   (lambda (c)
+     (check-error! (format "~a raises" (car c)) (cdr c))
+     (check-equal! (format "~a writes nothing" (car c))
+                   (list (counting 8) (counting 8)) (list b buf))
+     (check! (format "~a: interrupts on after" (car c)) (interrupts-on?)))
+   (list (cons "copyByteArray# past the end" (lambda () (prim:copyByteArray^ b 4 b 0 5)))
+         (cons "copyMutableByteArray# to past the end"
+               (lambda () (prim:copyMutableByteArray^ b 0 b 4 5)))
+         (cons "copyMutableByteArrayNonOverlapping# at -1"
+               (lambda () (prim:copyMutableByteArrayNonOverlapping^ b -1 b 0 2)))
+         (cons "copyByteArray# with n = -1" (lambda () (prim:copyByteArray^ b 0 b 0 -1)))
+         (cons "copyByteArrayToAddr# past the end"
+               (lambda () (prim:copyByteArrayToAddr^ b 4 a 5)))
+         (cons "copyMutableByteArrayToAddr# at -1"
+               (lambda () (prim:copyMutableByteArrayToAddr^ b -1 a 2)))
+         (cons "copyByteArrayToAddr# with n = -1"
+               (lambda () (prim:copyByteArrayToAddr^ b 0 a -1)))
+         (cons "copyByteArrayToAddr# to a bad address"
+               (lambda () (prim:copyByteArrayToAddr^ b 0 -8 1)))
+         (cons "copyAddrToByteArray# past the end"
+               (lambda () (prim:copyAddrToByteArray^ a b 7 2)))
+         (cons "copyAddrToByteArray# at -1"
+               (lambda () (prim:copyAddrToByteArray^ a b -1 1)))
+         (cons "copyAddrToByteArray# with n = -1"
+               (lambda () (prim:copyAddrToByteArray^ a b 0 -1)))
+         (cons "copyAddrToByteArray# from a bad address"
+               (lambda () (prim:copyAddrToByteArray^ 0.5 b 0 1)))
+         (cons "setByteArray# past the end" (lambda () (prim:setByteArray^ b 6 3 0)))
+         (cons "setByteArray# at -1" (lambda () (prim:setByteArray^ b -1 1 0)))
+         (cons "setByteArray# with n = -1" (lambda () (prim:setByteArray^ b 0 -1 0)))
+         (cons "setByteArray# with a bad byte" (lambda () (prim:setByteArray^ b 0 1 0.5)))
+         (cons "compareByteArrays# past the end of the first"
+               (lambda () (prim:compareByteArrays^ b 4 b 0 5)))
+         (cons "compareByteArrays# past the end of the second"
+               (lambda () (prim:compareByteArrays^ b 0 b 4 5)))
+         (cons "compareByteArrays# at -1"
+               (lambda () (prim:compareByteArrays^ b -1 b 0 1)))
+         (cons "compareByteArrays# with n = -1"
+               (lambda () (prim:compareByteArrays^ b 0 b 0 -1)))))
+  (keep-live buf))
+
+;; compareByteArrays#: the sign only, unsigned bytes.
+(let ([b (bytevector 0 1 #x7f #x80 #xff 1)])
+  (check-equal! "compareByteArrays#: 7f < 80 (unsigned)" -1
+                (prim:compareByteArrays^ b 2 b 3 1))
+  (check-equal! "compareByteArrays#: 80 > 7f" 1 (prim:compareByteArrays^ b 3 b 2 1))
+  (check-equal! "compareByteArrays#: ff > 00 gives 1, not memcmp's 255" 1
+                (prim:compareByteArrays^ b 4 b 0 1))
+  (check-equal! "compareByteArrays#: 00 < ff gives -1" -1
+                (prim:compareByteArrays^ b 0 b 4 1))
+  (check-equal! "compareByteArrays#: the same array and offset" 0
+                (prim:compareByteArrays^ b 1 b 1 5))
+  (check-equal! "compareByteArrays#: equal bytes in two arrays" 0
+                (prim:compareByteArrays^ b 1 (bytevector 9 1 #x7f) 1 2))
+  (check-equal! "compareByteArrays#: the first difference decides" -1
+                (prim:compareByteArrays^ (bytevector 1 2 #xff) 0 (bytevector 1 3 0) 0 3))
+  (check! "compareByteArrays#: interrupts on after" (interrupts-on?)))
+
+;; setByteArray#: the low 8 bits of c.
+(let ([b (make-bytevector 6 0)])
+  (prim:setByteArray^ b 1 2 321)
+  (check-equal! "setByteArray#: 321 writes 65" '(0 65 65 0 0 0) (bytevector->u8-list b))
+  (prim:setByteArray^ b 3 3 -1)
+  (check-equal! "setByteArray#: -1 writes 255" '(0 65 65 255 255 255)
+                (bytevector->u8-list b))
+  (prim:setByteArray^ b 0 0 9)
+  (check-equal! "setByteArray#: n = 0 writes nothing" '(0 65 65 255 255 255)
+                (bytevector->u8-list b))
+  (check! "setByteArray#: interrupts on after" (interrupts-on?)))
+
+;; Does s start with prefix?
+(define (prefixed? s prefix)
+  (and (>= (string-length s) (string-length prefix))
+       (string=? (substring s 0 (string-length prefix)) prefix)))
+
+;; The ops that take the address of an unpinned array, under a
+;; collection at every event check: tests/run/rt/stale-address.ss, in
+;; its own process so that the first libc fetch runs inside the loop
+;; too. It fails if an op takes the address before any procedure call
+;; (the fetch included).
+(let-values ([(status out err)
+              (run-capture (string-append (scheme-command)
+                                          " --program tests/run/rt/stale-address.ss"))])
+  (check-equal! "bulk ops: no stale address under collections" "ok"
+                (if (and (= status 0) (prefixed? out "ok "))
+                    "ok"
+                    (string-append out err))))
+
+;;; Size changes
+
+(let ([b (counting 32)])
+  (prim:shrinkMutableByteArray^ b 10)
+  (check-equal! "shrinkMutableByteArray#: the size" 10
+                (prim:getSizeofMutableByteArray^ b))
+  (check-equal! "shrinkMutableByteArray#: the bytes are kept" (counting 10) b)
+  (prim:shrinkMutableByteArray^ b 10)
+  (check-equal! "shrinkMutableByteArray#: to the same size" 10 (prim:sizeofByteArray^ b))
+  (check-error! "shrinkMutableByteArray#: past the size raises"
+                (lambda () (prim:shrinkMutableByteArray^ b 11)))
+  (prim:shrinkMutableByteArray^ b 0)
+  (check-equal! "shrinkMutableByteArray#: to 0" 0 (prim:sizeofByteArray^ b))
+  (collect (collect-maximum-generation))
+  (check-equal! "shrinkMutableByteArray#: 0 after a full collection" 0
+                (prim:sizeofByteArray^ b)))
+
+;; As bignum code does: a result of 8 zero words, trimmed to 0.
+(let ([w (prim:newByteArray^ 64)])
+  (prim:setByteArray^ w 0 64 0)
+  (prim:shrinkMutableByteArray^ w 0)
+  (check-equal! "shrinkMutableByteArray#: 8 zero words to 0" 0
+                (prim:sizeofByteArray^ (prim:unsafeFreezeByteArray^ w))))
+
+(let* ([p (prim:newPinnedByteArray^ 40)]
+       [addr (prim:mutableByteArrayContents^ p)])
+  (prim:shrinkMutableByteArray^ p 8)
+  (check-equal! "shrink pinned: the address is kept" addr
+                (prim:mutableByteArrayContents^ p))
+  (prim:shrinkMutableByteArray^ p 0)
+  (collect (collect-maximum-generation))
+  (check-equal! "shrink pinned to 0: the address is kept" addr
+                (prim:mutableByteArrayContents^ p))
+  (check-equal! "shrink pinned to 0: still pinned" 1 (prim:isMutableByteArrayPinned^ p)))
+
+(let ([b (counting 16)])
+  (check! "resizeMutableByteArray#: shrinking gives the same array"
+          (eq? b (prim:resizeMutableByteArray^ b 4)))
+  (check-equal! "resizeMutableByteArray#: shrinking sets the size" 4
+                (prim:sizeofByteArray^ b))
+  (check! "resizeMutableByteArray#: the same size gives the same array"
+          (eq? b (prim:resizeMutableByteArray^ b 4)))
+  (let ([g (prim:resizeMutableByteArray^ b 20)])
+    (check! "resizeMutableByteArray#: growing gives a new array" (not (eq? b g)))
+    (check-equal! "resizeMutableByteArray#: growing sets the size" 20
+                  (prim:sizeofByteArray^ g))
+    (check-equal! "resizeMutableByteArray#: growing keeps the old bytes" '(0 1 2 3)
+                  (list-head (bytevector->u8-list g) 4))))
+
+(let ([g (prim:resizeMutableByteArray^ (prim:newPinnedByteArray^ 8) 100)])
+  (check-equal! "resizeMutableByteArray#: growing a pinned array unpins it" 0
+                (prim:isMutableByteArrayPinned^ g)))
+
+;;; Aligned and pinned arrays
+
+(for-each
+ (lambda (al)
+   (let ([p (prim:newAlignedPinnedByteArray^ 24 al)])
+     (check-equal! (format "newAlignedPinnedByteArray#: aligned to ~a" al) 0
+                   (mod (prim:mutableByteArrayContents^ p) al))
+     (check-equal! (format "newAlignedPinnedByteArray#: pinned at ~a" al) 1
+                   (prim:isMutableByteArrayPinned^ p))
+     (check-equal! (format "newAlignedPinnedByteArray#: size at ~a" al) 24
+                   (prim:sizeofByteArray^ p))))
+ '(1 2 4 8))
+
+(for-each
+ (lambda (al)
+   (check-equal! (format "newAlignedPinnedByteArray#: ~a is a Chez error" al) 'chez
+                 (guard (c [(haskell-exception? c) 'haskell] [else 'chez])
+                   (prim:newAlignedPinnedByteArray^ 24 al)
+                   'none)))
+ '(16 64))
+
+(let ([p (prim:newAlignedPinnedByteArray^ 0 8)])
+  (check-equal! "newAlignedPinnedByteArray# 0: size 0" 0 (prim:sizeofByteArray^ p))
+  (check-equal! "newAlignedPinnedByteArray# 0: pinned" 1 (prim:isByteArrayPinned^ p)))
+
+;; The four pinned tests on b, as a list: pinned, weakly, and the same
+;; two through the mutable ops.
+(define (pinned-answers b)
+  (list (prim:isByteArrayPinned^ (prim:unsafeFreezeByteArray^ b))
+        (prim:isByteArrayWeaklyPinned^ (prim:unsafeFreezeByteArray^ b))
+        (prim:isMutableByteArrayPinned^ b)
+        (prim:isMutableByteArrayWeaklyPinned^ b)))
+
+(let ([pinned-arrays (append (map prim:newPinnedByteArray^ '(0 16 100000))
+                             (list (prim:newAlignedPinnedByteArray^ 16 8)))]
+      [unpinned-arrays (map prim:newByteArray^ '(0 16 100000))])
+  (for-each
+   (lambda (b)
+     (check-equal! (format "pinned tests: newPinned of ~a" (bytevector-length b))
+                   '(1 1 1 1) (pinned-answers b)))
+   pinned-arrays)
+  (for-each
+   (lambda (b)
+     (check-equal! (format "pinned tests: newByteArray# of ~a" (bytevector-length b))
+                   '(0 0 0 0) (pinned-answers b)))
+   unpinned-arrays)
+  (collect (collect-maximum-generation))
+  (check! "pinned tests: still 1 after a full collection"
+          (for-all (lambda (b) (equal? '(1 1 1 1) (pinned-answers b))) pinned-arrays))
+  (check! "pinned tests: still 0 after a full collection"
+          (for-all (lambda (b) (equal? '(0 0 0 0) (pinned-answers b))) unpinned-arrays)))
+
+(check! "pinned tests: newPinnedByteArray# 0 is a fresh array"
+        (not (eq? (prim:newPinnedByteArray^ 0) (prim:newPinnedByteArray^ 0))))
 
 ;; pinned-addr is used above: keep pinned alive until here.
 (keep-live pinned)

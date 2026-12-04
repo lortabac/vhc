@@ -42,8 +42,8 @@
 (check-equal! "primops-int: 135 exports" 135 (length int-exports))
 (check-equal! "primops-narrow: 120 exports" 120 (length narrow-exports))
 (check-equal! "primops-float: 91 exports" 91 (length float-exports))
-(check-equal! "primops-addr: 101 exports" 101 (length addr-exports))
-(check-equal! "primops-bytearray: 99 exports" 99 (length bytearray-exports))
+(check-equal! "primops-addr: 104 exports" 104 (length addr-exports))
+(check-equal! "primops-bytearray: 114 exports" 114 (length bytearray-exports))
 (check-equal! "primops-misc: 6 exports" 6 (length misc-exports))
 
 (define env

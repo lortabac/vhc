@@ -343,7 +343,8 @@
   (append '("plusAddr#" "minusAddr#" "remAddr#" "addr2Int#" "int2Addr#"
             "gtAddr#" "geAddr#" "eqAddr#" "neAddr#" "ltAddr#" "leAddr#")
           (elem-occs "~a~aOffAddr#")
-          (unaligned-occs "~aWord8OffAddrAs~a#")))
+          (unaligned-occs "~aWord8OffAddrAs~a#")
+          '("copyAddrToAddr#" "copyAddrToAddrNonOverlapping#" "setAddrRange#")))
 
 (define bytearray-occs
   (append '("newByteArray#" "newPinnedByteArray#" "byteArrayContents#"
@@ -351,7 +352,14 @@
             "unsafeThawByteArray#" "sizeofByteArray#" "sizeofMutableByteArray#"
             "getSizeofMutableByteArray#")
           (elem-occs "~a~aArray#")
-          (unaligned-occs "~aWord8ArrayAs~a#")))
+          (unaligned-occs "~aWord8ArrayAs~a#")
+          '("copyByteArray#" "copyMutableByteArray#"
+            "copyMutableByteArrayNonOverlapping#" "copyByteArrayToAddr#"
+            "copyMutableByteArrayToAddr#" "copyAddrToByteArray#" "compareByteArrays#"
+            "setByteArray#" "shrinkMutableByteArray#" "resizeMutableByteArray#"
+            "newAlignedPinnedByteArray#" "isByteArrayPinned#"
+            "isMutableByteArrayPinned#" "isByteArrayWeaklyPinned#"
+            "isMutableByteArrayWeaklyPinned#")))
 
 (define misc-occs
   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
@@ -381,8 +389,8 @@
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
     "stableNameToInt#"))
 
-(check-equal! "101 Addr# primops" 101 (length addr-occs))
-(check-equal! "99 ByteArray# primops" 99 (length bytearray-occs))
+(check-equal! "104 Addr# primops" 104 (length addr-occs))
+(check-equal! "114 ByteArray# primops" 114 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
@@ -390,7 +398,7 @@
           bytearray-occs misc-occs thread-occs control-occs mvar-occs stm-occs
           weak-occs stable-occs))
 
-(check-equal! "591 expected primops" 591 (length expected))
+(check-equal! "609 expected primops" 609 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

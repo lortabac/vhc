@@ -16,10 +16,17 @@
 --   L        the address of the literal P (read only)
 --   A        the address of a fresh pinned copy of P
 --   B        a fresh MutableByteArray# copy of P
+--   Aq, Bq   the same with Q, P with every byte complemented
+--   A+N      a fresh A, its address plus N. Aq+N: the same with Aq
+--   =A+N     no new buffer: the address of the line's latest A or Aq,
+--            plus N
+--   =B       no new buffer: the line's latest B or Bq itself (for
+--            overlaps)
 --   _        a write's result: no value, State# only
---   x:HEX64  last, on a line with an A or B arg: the buffer after
---            the call
--- The first line is pattern<TAB>HEX64, P itself.
+--   x:HEX64  last, one per fresh buffer, in arg order: the buffer
+--            after the call
+-- The first lines are pattern<TAB>HEX64 and patternq<TAB>HEX64, P
+-- and Q.
 -- Each element type has the element ops (indexes in elements) and the
 -- Word8As ops (byte offsets, odd ones too).
 --
@@ -39,7 +46,7 @@ module Main (main) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM)
-import Data.Bits ((.&.))
+import Data.Bits (complement, (.&.))
 import Data.Char (ord)
 import Data.List (intercalate, nub)
 import Foreign.Marshal.Alloc (allocaBytes)
@@ -1350,26 +1357,49 @@ data A = A Addr#
 
 data SP = SP (StablePtr# ())
 
--- Runs k on the address of a fresh pinned copy of pat. Gives k's
--- tokens and x:HEX, the buffer after. k must evaluate what it reads
--- before it returns: the buffer is freed after.
-withA :: [Word8] -> (Addr# -> IO [String]) -> IO [String]
-withA pat k =
+-- A run on fresh buffers: the op's result tokens, and the x: tokens
+-- of the buffers in arg order.
+type Run = IO ([String], [String])
+
+-- The end of a run: result tokens r, no buffer of its own.
+done :: [String] -> Run
+done r = return (r, [])
+
+-- The tokens of a run: the results, then the x: tokens.
+flat :: Run -> IO [String]
+flat m = do
+  (r, xs) <- m
+  return (r ++ xs)
+
+-- Runs k on the address of a fresh pinned copy of pat. Puts x:HEX,
+-- the buffer after, in front of k's x: tokens, so they come in arg
+-- order when calls nest. k must evaluate what it reads before it
+-- returns: the buffer is freed after.
+withAddr :: [Word8] -> (Addr# -> Run) -> Run
+withAddr pat k =
   allocaBytes 32 $ \buf@(Ptr a) -> do
     pokeArray buf pat
-    r <- k a
+    (r, xs) <- k a
     bs <- peekArray 32 buf
-    return (r ++ ["x:" ++ hexBytes bs])
+    return (r, ("x:" ++ hexBytes bs) : xs)
 
 -- The same with a fresh MutableByteArray# copy of pat.
-withB :: [Word8] -> (MutableByteArray# RealWorld -> IO [String]) -> IO [String]
-withB pat k = do
+withMba :: [Word8] -> (MutableByteArray# RealWorld -> Run) -> Run
+withMba pat k = do
   MBA m <- IO (\s -> case newByteArray# 32# s of (# s1, m0 #) -> (# s1, MBA m0 #))
   mapM_ (\(I# i, W8# w) -> IO (\s -> (# writeWord8Array# m i w s, () #))) (zip [0 ..] pat)
-  r <- k m
+  (r, xs) <- k m
   bs <- forM [0 .. 31] $ \(I# i) ->
     IO (\s -> case readWord8Array# m i s of (# s1, w #) -> (# s1, W8# w #))
-  return (r ++ ["x:" ++ hexBytes bs])
+  return (r, ("x:" ++ hexBytes bs) : xs)
+
+-- One fresh pinned copy of pat: k's tokens, then x:HEX.
+withA :: [Word8] -> (Addr# -> IO [String]) -> IO [String]
+withA pat k = flat (withAddr pat (\a -> k a >>= done))
+
+-- One fresh MutableByteArray# copy of pat: k's tokens, then x:HEX.
+withB :: [Word8] -> (MutableByteArray# RealWorld -> IO [String]) -> IO [String]
+withB pat k = flat (withMba pat (\m -> k m >>= done))
 
 -- Runs k on the array frozen (the same memory).
 frozen :: MutableByteArray# RealWorld -> (ByteArray# -> IO a) -> IO a
@@ -1723,10 +1753,155 @@ sizeRows pat = do
                       (# s1, n #) -> (# s1, [show (I# n)] #)))
   return [a, b, c]
 
+-- Copy, compare, set -------------------------------------------------
+
+-- A State#-only primop call as an IO action.
+st :: (State# RealWorld -> State# RealWorld) -> IO ()
+st f = IO (\s -> (# f s, () #))
+
+-- (src offset, dst offset, n) for the copies. n = 0 lines check that
+-- nothing is written.
+copyTriples :: [(Int, Int, Int)]
+copyTriples =
+  [(0, 0, 32), (0, 5, 8), (3, 0, 13), (31, 0, 1), (8, 24, 8), (0, 0, 0), (32, 32, 0)]
+
+-- Copies within one buffer: overlaps both ways, and onto itself.
+overlapTriples :: [(Int, Int, Int)]
+overlapTriples = [(0, 3, 20), (3, 0, 20), (5, 5, 10), (0, 1, 31)]
+
+-- A MutableByteArray# of the IO state thread.
+type Mba = MutableByteArray# RealWorld
+
+-- A copy between two arrays, as a function of the source array.
+type MbaCopy = Mba -> Int# -> Mba -> Int# -> Int# -> IO ()
+
+-- B so Bq d n for each triple, and B so =B d n for each overlap if
+-- overlaps is set.
+mbaCopyRows :: [Word8] -> [Word8] -> String -> Bool -> MbaCopy -> IO [String]
+mbaCopyRows pat patq occ overlaps f = do
+  two <- forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["B", show so, "Bq", show d, show n]
+      <$> flat (withMba pat $ \m1 -> withMba patq $ \m2 ->
+                  f m1 so# m2 d# n# >> done ["_"])
+  one <- forM (if overlaps then overlapTriples else []) $
+    \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+      row occ ["B", show so, "=B", show d, show n]
+        <$> flat (withMba pat $ \m -> f m so# m d# n# >> done ["_"])
+  return (two ++ one)
+
+-- The copies to an address: B so Aq+d n.
+toAddrRows
+  :: [Word8] -> [Word8] -> String -> (ByteArray# -> Int# -> Addr# -> Int# -> IO ())
+  -> IO [String]
+toAddrRows pat patq occ f =
+  forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["B", show so, "Aq+" ++ show d, show n]
+      <$> flat (withMba pat $ \m -> withAddr patq $ \a ->
+                  frozen m (\b -> f b so# (plusAddr# a d#) n#) >> done ["_"])
+
+-- The Addr# to Addr# copies: A+s Aq+d n, and A+s =A+d n for each
+-- overlap if overlaps is set.
+addrCopyRows :: [Word8] -> [Word8] -> String -> Bool -> (Addr# -> Addr# -> Int# -> IO ())
+             -> IO [String]
+addrCopyRows pat patq occ overlaps f = do
+  two <- forM copyTriples $ \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+    row occ ["A+" ++ show so, "Aq+" ++ show d, show n]
+      <$> flat (withAddr pat $ \a1 -> withAddr patq $ \a2 ->
+                  f (plusAddr# a1 so#) (plusAddr# a2 d#) n# >> done ["_"])
+  one <- forM (if overlaps then overlapTriples else []) $
+    \(so@(I# so#), d@(I# d#), n@(I# n#)) ->
+      row occ ["A+" ++ show so, "=A+" ++ show d, show n]
+        <$> flat (withAddr pat $ \a ->
+                    f (plusAddr# a so#) (plusAddr# a d#) n# >> done ["_"])
+  return (two ++ one)
+
+-- compareByteArrays#, printed as its sign: GHC gives memcmp's int,
+-- whose value is not promised, only its sign. Equal copies (B o1 B o2 n), byte pairs
+-- in one array (B o1 =B o2 n: 7f against 80 tests unsigned order), P
+-- against Q, and n = 0.
+compareRows :: [Word8] -> [Word8] -> IO [String]
+compareRows pat patq = do
+  let cmp b1 o1 b2 o2 n = show (I# (compareByteArrays# b1 o1 b2 o2 n))
+      sign r = show (signum (read r :: Int))
+  equalCopies <- forM [(0, 0, 32), (5, 5, 10), (8, 8, 1)] $
+    \(o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" ["B", show o1, "B", show o2, show n]
+        <$> flat (withMba pat $ \m1 -> withMba pat $ \m2 ->
+                    frozen m1 $ \b1 -> frozen m2 $ \b2 ->
+                      done [sign (cmp b1 o1# b2 o2# n#)])
+  oneArray <- forM [ (2, 3, 1), (3, 2, 1), (0, 1, 4), (1, 0, 4), (4, 5, 1), (5, 4, 1)
+                   , (0, 0, 32), (24, 25, 7) ] $
+    \(o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" ["B", show o1, "=B", show o2, show n]
+        <$> flat (withMba pat $ \m -> frozen m $ \b -> done [sign (cmp b o1# b o2# n#)])
+  pq <- forM [ ("B", "Bq", pat, patq, 0, 0, 1), ("B", "Bq", pat, patq, 0, 0, 32)
+             , ("Bq", "B", patq, pat, 0, 0, 32), ("B", "Bq", pat, patq, 4, 4, 1)
+             , ("B", "Bq", pat, patq, 3, 7, 0) ] $
+    \(t1, t2, pat1, pat2, o1@(I# o1#), o2@(I# o2#), n@(I# n#)) ->
+      row "compareByteArrays#" [t1, show o1, t2, show o2, show n]
+        <$> flat (withMba pat1 $ \m1 -> withMba pat2 $ \m2 ->
+                    frozen m1 $ \b1 -> frozen m2 $ \b2 ->
+                      done [sign (cmp b1 o1# b2 o2# n#)])
+  return (equalCopies ++ oneArray ++ pq)
+
+-- The (offset, n) ranges to set.
+setRanges :: [(Int, Int)]
+setRanges = [(0, 32), (5, 3), (31, 1), (0, 0)]
+
+-- The bytes c to set: only the low 8 bits count.
+setBytes :: [Int]
+setBytes = [0, 65, 255, 321, -1]
+
+-- setByteArray# B off n c and setAddrRange# A+off n c.
+setRows :: [Word8] -> IO [String]
+setRows pat = do
+  arr <- forM [(r, c) | r <- setRanges, c <- setBytes] $
+    \((off@(I# off#), n@(I# n#)), c@(I# c#)) ->
+      row "setByteArray#" ["B", show off, show n, show c]
+        <$> flat (withMba pat $ \m -> st (setByteArray# m off# n# c#) >> done ["_"])
+  addr <- forM [(r, c) | r <- setRanges, c <- setBytes] $
+    \((off@(I# off#), n@(I# n#)), c@(I# c#)) ->
+      row "setAddrRange#" ["A+" ++ show off, show n, show c]
+        <$> flat (withAddr pat $ \a ->
+                    st (setAddrRange# (plusAddr# a off#) n# c#) >> done ["_"])
+  return (arr ++ addr)
+
+-- The copy, compare and set lines.
+bulkRows :: [Word8] -> [Word8] -> IO [String]
+bulkRows pat patq =
+  concat
+    <$> sequence
+      [ mbaCopyRows pat patq "copyByteArray#" False $ \m1 so m2 d n ->
+          frozen m1 (\b -> st (copyByteArray# b so m2 d n))
+      , mbaCopyRows pat patq "copyMutableByteArray#" True $ \m1 so m2 d n ->
+          st (copyMutableByteArray# m1 so m2 d n)
+      , mbaCopyRows pat patq "copyMutableByteArrayNonOverlapping#" False $
+          \m1 so m2 d n -> st (copyMutableByteArrayNonOverlapping# m1 so m2 d n)
+      , toAddrRows pat patq "copyByteArrayToAddr#" $ \b so a n ->
+          st (copyByteArrayToAddr# b so a n)
+      , toAddrRows pat patq "copyMutableByteArrayToAddr#" $ \b so a n ->
+          IO (\s -> case unsafeThawByteArray# b s of
+                      (# s1, m #) -> (# copyMutableByteArrayToAddr# m so a n s1, () #))
+      , forM copyTriples $ \(s@(I# s#), d@(I# d#), n@(I# n#)) ->
+          row "copyAddrToByteArray#" ["A+" ++ show s, "Bq", show d, show n]
+            <$> flat (withAddr pat $ \a -> withMba patq $ \m ->
+                        st (copyAddrToByteArray# (plusAddr# a s#) m d# n#) >> done ["_"])
+      , addrCopyRows pat patq "copyAddrToAddr#" True $ \a1 a2 n ->
+          st (copyAddrToAddr# a1 a2 n)
+      , addrCopyRows pat patq "copyAddrToAddrNonOverlapping#" False $ \a1 a2 n ->
+          st (copyAddrToAddrNonOverlapping# a1 a2 n)
+      , compareRows pat patq
+      , setRows pat
+      ]
+
 memRows :: IO [String]
 memRows = do
   pat <- peekArray 32 patternPtr
+  let patq = map complement pat
   rows <- mapM (elemRows aligned pat) elems
   urows <- mapM (elemRows unaligned pat) unalignedElems
   sizes <- sizeRows pat
-  return (("pattern\t" ++ hexBytes pat) : concat rows ++ concat urows ++ sizes)
+  bulk <- bulkRows pat patq
+  return
+    ( ("pattern\t" ++ hexBytes pat) : ("patternq\t" ++ hexBytes patq)
+        : concat rows ++ concat urows ++ sizes ++ bulk )

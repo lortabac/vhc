@@ -13,4 +13,6 @@
   (record-cas!/unchecked (a number b c) -> bool)
   ;; Pinned bytevectors
   (make-pinned-bytevector (number) -> bytevector (number number) -> bytevector)
-  (pinned-bytevector-address (bytevector) -> number))
+  (pinned-bytevector-address (bytevector) -> number)
+  (pinned-bytevector? (bytevector) -> bool)
+  (bytevector-shrink! (bytevector number) -> void))
