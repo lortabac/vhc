@@ -1,7 +1,7 @@
 # VHC code explorer: specification
 
 Status: approved (2026-11-30).
-Last change: 2026-12-03 (D1 to D48).
+Last change: 2026-12-04 (D1 to D56).
 
 A tool for VHC developers. It turns the repo into a set of static web
 pages where names are links: from a use to its definition, and from a
@@ -48,7 +48,8 @@ Out (see §15 for what may come later):
   explorer only reads source files (D3).
 - Types.
 - Text search across files.
-- Keyboard shortcuts, accessibility rules, user-defined highlighting.
+- Keyboard shortcuts, but for the script's `Ctrl-K` and `Escape` (D39);
+  accessibility rules; user-defined highlighting.
 - Editing. The explorer never writes outside its output directory.
 
 Prior art: `haskell-reviewer`, for the idea of a source view where
@@ -114,8 +115,8 @@ Output layout:
 | `index.html` | Entry page: the full file tree |
 | `tree.html` | The same tree, for the sidebar of every page (§4.1) |
 | `src/<repo path>.html` | The page of a file |
-| `refs/<repo path>.html` | The uses of that file's definitions (§8) |
-| `names.html` | All definitions by name (§8) |
+| `refs/<repo path>.html` | The uses of the definitions of a file that has an entry (§8) |
+| `names.html` | Every entry, by name (§8) |
 | `unresolved.html` | The unresolved names, by file (§4.7) |
 | `assets/` | The style sheet, the script and its data |
 
@@ -135,7 +136,7 @@ work as on any page. Copying code must not pick up line numbers.
 - A sidebar: the full file tree, with directories that open and
   close (D20). The tree is written once and shared by all pages (e.g.
   in a frame), not copied into each one: a copy is over 200 KiB, and
-  there are about 1,700 pages. It must work with scripts off. With
+  there are some 2,300 pages. It must work with scripts off. With
   scripts on, it opens at the current file and marks it. A directory's
   contents sit one step right of its own summary, so a path reads as
   its depth (D37).
@@ -167,7 +168,10 @@ eleven, and `page.sls`'s `highlight->class` is the only place they are
 spelled: `comment`, `string`, `literal`, `keyword`, `variable`,
 `directive`, `rule`, `operator`, `def`, `def schema` and `unresolved`.
 The same function spells the five link classes, `use`, `use local`,
-`use guess`, `use schema` and `use schema guess` (D45). `literal` covers
+`use guess`, `use schema` and `use schema guess` (D45), and a second
+place spells the sixth, `refs` (§4.4): a definition's name sits inside
+`<a class="refs" href="HREF">`, around the anchored span, so the anchor
+stays on the run and the link wraps it (D49). `literal` covers
 a number, a char literal and an other literal such as `#t`; five marks
 are filed as other literals, `#'`, `` #` ``, `#,`, `#,@` and `#;`, and
 they stay plain, as the bare `'`, `` ` ``, `,` and `,@` do: none of them
@@ -191,9 +195,13 @@ is one more word there.
 Every class a page writes has a rule in `code-explorer/web/style.css`,
 but for two words: `file`, on the report's file headings, which says
 nothing the `<h3>` beside it does not, and `schema`, which only qualifies
-`def` and `use`. The sheet names no class no page writes but `current`,
-which the script puts on the tree's link for the file being read (§4.1,
-D31).
+`def` and `use`. The sheet names no class no page writes either, and the
+script's own classes are its: `current` on the tree's link for the file
+being read (§4.1, D31), `box` and `hits` with `kind` for the search box
+(§9), `card` for the hover card and `occ` for the group a hover marks,
+and `tree-box`, `hidden` and `reached` for the tree's filter and the
+directory a crumb opened (D53 to D55). Each has its rule for the same
+reason a page's has one: a reader who sees no mark has lost the sign.
 
 ### 4.4 Links
 
@@ -202,9 +210,9 @@ D31).
 - The name at a definition is a link to its entry in the references
   page (§8). A local binder is not a link to a references entry: it has
   none. Its own name and its uses are links to its row, `#L<n>`, so a
-  jump to a local is a history entry like any other (§4.5). Before the
-  references pages exist (X0 to X2), a definition's name is not a link
-  either.
+  jump to a local is a history entry like any other (§4.5). The
+  wrapper is §4.3's `a.refs`: one class for the link a page writes and
+  for the page it leads to (§8, D49).
 - A use of a local binder links to the row its binder is on, never to a
   `def:` anchor: a `def:` anchor belongs to a top-level definition,
   whose name one page holds once, and a local's scope is a few lines of
@@ -297,16 +305,23 @@ Not counted as unresolved, and shown as plain text:
   a file that imports it is judged like any other (D43).
 
 `unresolved.html` lists the unresolved names by file, with links to
-their lines. It has two sections (D29): the **counted** ones, every
-name that resolves to nothing except the case below, and the ones that
+their lines. It has three sections (D29, D52): the **counted** ones,
+every name that resolves to nothing except the case below; the ones that
 are **not counted** — a name of a file that imports a library the repo
 has no source for, when no file of the repo defines it, because such a
-name may be that library's as easily as a typo. The page says so: a
-typo in such a file is invisible.
+name may be that library's as easily as a typo, and the page says so: a
+typo in such a file is invisible; and the **citations that find no
+Note** (§7), by file, each a link to the line that cites it and the title
+it names. The third section is not a gap in the resolver but a Note the
+repo has not got, so it stands outside the total and inside no other
+count.
 
-`make explorer` prints the total, both sections together, and writes
+`make explorer` prints the total of the first two sections, and writes
 the page even at 0. The entry page carries one line linking it.
-Unresolved names never fail a run or the CI (D14).
+Unresolved names never fail a run or the CI (D14). Today the page's
+three headings read `Counted: 46913`, `Not counted: 2` and `Citations
+that find no Note: 52`, and the total line `46915 unresolved names:
+46913 counted, 2 not counted.`
 
 ## 5. Scheme
 
@@ -695,7 +710,11 @@ YCHR file is a citation, with or without "See".
 - A citation that finds no Note is plain text. This is common and
   not an error: GHC's Notes and the plugin's are cited too. The
   unresolved report lists such citations apart, and they don't count
-  in the total.
+  in the total (§4.7).
+- A citation that finds its Note is a use of it, so the Note's
+  references entry lists it, with the line's text, as a use of any
+  definition is listed (§8, D52). A guessed one is marked on its row as
+  any guessed use is. Today the run finds 854 citations and misses 52.
 
 ## 8. References and the name index
 
@@ -706,16 +725,37 @@ number and the text of the line, and links to the line.
 
 - Definitions with an entry: every definition a page writes an
   anchor for, which includes the names a `define-record-type` mints —
-  a use of `make-point` or `point-x` links to those. A name a file
-  only exports has no entry.
+  a use of `make-point` or `point-x` links to those. Two names a page
+  writes an anchor for have none: a name a file only exports, `exp:`
+  (§4.4, §5.4), and a `.chr` rule's, which is no site besides its own
+  declaration (§6.2).
 - Uses of a constructor include its Scheme generated names, `match`
   pattern heads and its uses in CHR rules.
-- Uses that are guesses are marked.
+- Uses that are guesses are marked, the row's link taking the class
+  `guess`.
 - A local binder has no entry. Its uses are shown by the script (§9).
+- A Note (§7) has an entry like a definition's, and a citation of it is
+  one of its uses.
+
+A page is one document with the frame (§4.1) and a header: the two head
+links, then `References:` and the file's own name, a link to the page
+the entries belong to. The entries follow in the file's own order. An
+entry's heading is its anchor and, after the name, the kind as one word
+— `definition`, `record`, `condition`, `syntax`, `type`, `constructor`,
+`field`, `constraint`, `function` or `note` — because two declarations
+of one file may share a name and the word is what tells their entries
+apart. Under the heading, one `<h3>` per using file and its rows. An
+entry nothing uses keeps its heading and says `No use in the repo.`
 
 `names.html` lists every definition that has a references entry: name,
-kind, file. Sorted by name. Each row links to the definition and to
-its references entry.
+kind, file. Sorted by name, ties by the file's path, then by the line, then by the
+anchor, so one name defined twice in one file is two rows and the order
+is the same in every run. A row links the name to its definition and the
+file to its references entry. The page counts itself above the table:
+`13489 definitions.` The same rows are written again as
+`assets/names.js`, one classic script assigning one global, which is the
+data the search box reads (§9): it is generated from the index's own
+rows rather than read back from the page, and a check compares the two.
 
 ## 9. The script
 
@@ -724,28 +764,58 @@ hand-written script adds comfort:
 
 - **Search box.** Typing filters the definitions by name and shows the
   best matches as links. The data is the same as `names.html`, loaded
-  from `assets/` with `<script src>` when the box is first used.
+  from `assets/` with `<script src>` when the box is first used. A
+  result ranks an exact name before a name the query opens before one
+  the query sits inside, and breaks a tie by the shorter name, then by
+  the name, then by the file; at most twenty are shown. The box is on
+  the pages whose header holds the name index's link — a file's page and
+  a references page, 2,292 of the 2,296 — since a reader one click from
+  a definition should not have to go back for one; the link is the rule,
+  a page that lacks it being no page of a file. The four pages without a
+  box are the entry page, `tree.html`, the report and the name index
+  itself, all four of which carry a header.
 - **Hover card.** Shows the tooltip text at once, in a card, in place
-  of the browser's slow tooltip.
+  of the browser's slow tooltip. The card stands clear of the row the
+  link is in and of the row it points at, above them or below them, and
+  the link's own `title` is emptied while it shows, so the browser's
+  tooltip cannot race it. One corner is excepted, and only that one:
+  where the window has room on neither side the card is held inside the
+  window and may cover code, since a card pushed off screen is no card at
+  all. A page that moves under the card — a scroll, a resize, a page
+  restored from the cache — takes the card away.
 - **Occurrences.** Hovering or clicking a local name (Scheme) or a
-  variable (YCHR) marks its binder and all its uses.
+  variable (YCHR) marks its binder and all its uses. One group at a
+  time, and leaving the link takes the mark away. A YCHR variable is no
+  name site until X4, so a `.chr` page marks nothing yet.
 - **Tree filter.** A box at the top of `tree.html` that hides the paths
   that do not hold what is typed, opening the directories on the way to
   the ones that do, `Ctrl-K` to reach it and `Escape` to clear it (D39).
   The search box above finds a name; this finds a file, which is the
-  other half of finding your way.
+  other half of finding your way. The filter puts back the directories
+  the reader had open before its first keystroke, on `Escape` and on a
+  cleared box alike, so a search never shuts what a reader opened by
+  hand. `Ctrl-K` reaches the box from the page as well: the page's
+  script asks the frame for it, one document on `file://` being unable to
+  focus another's control.
 - **Crumbs into the tree.** A breadcrumb names a directory, so a click
   on one opens that directory in the sidebar beside the page and marks
-  it, and the page stays where it is (D39). The crumb keeps its
+  it, and the page stays where it is (D39). The page sends the frame one
+  message, carrying the directory and nothing else, and takes the click
+  itself only when the message went: a browser that refuses it, and a
+  page with no frame to send to, both leave the default alone, so the
+  page navigates and the crumb's href is the road — the same road as
+  with scripts off, and never a dead click. The crumb keeps its
   `index.html#d:<path>` href: with scripts off, and with a modified
   click, that is the road to the same directory.
 
 Rules:
 
 - Plain JavaScript, one file, no build step, no packages.
-- The logic that can be tested without a page (matching and ranking
-  names) is kept apart from the page glue, so `node --test` can run it
-  (§12).
+- The logic that can be tested without a page is kept apart from the
+  page glue, so `node --test` can run it (§12): ranking names, the
+  occurrences of a page, where a card goes, and the tree's filter all
+  are such functions, and the glue around them only reads and writes
+  the document.
 - No `fetch`, no storage, no network. A page and the frame it holds
   are one document tree: what one tells the other stays between them
   and nothing leaves the browser (§9's crumbs, D39).
@@ -892,7 +962,8 @@ the repo's `STYLE.md`.
   and escaping.
 - **Script tests**: `node --test` on the script's logic, and
   `node --check` on the file. No packages, no browser automation
-  (D16). The page glue is tested by hand at each goal hand-off.
+  (D16). The page glue is tested by hand at each goal hand-off. Today
+  there are 36 cases over the four files of `web/test/`.
 - **YCHR pin test**: `code-explorer/ychr-commit` holds the YCHR
   commit that §6 and the lists of built-ins were checked against. A
   test fails when it differs from `tools/ychr-commit`. To fix it:
@@ -903,28 +974,43 @@ the repo's `STYLE.md`.
   the file list from `git ls-files` itself. It fails when the run fails (a
   dangling link is the run's own failure, §10), when a tracked file has no
   page or a page belongs to no tracked file, when a page is empty, when a
-  page's `?current=` is not a link in `tree.html`, when the entry page's
-  count is not the tracked files or its report link is not the report's
-  total, when the report's total is not its two sections, not their sum, or
-  not the count the run printed, when a counted name is missing from the
-  counted section or a report link is no page the run wrote, when a tree or
-  an asset is missing, when a Scheme page carries no token span or a broken
-  page and a broken `.scm` carry no banner, when a `.chr` page carries no
-  token span or a broken `.chr` carries no banner, when a `.chr` page does
-  not name its module in a `lib` span or loses its outline or its `def:`
-  anchor, when a `.chr` type name, a `use_module`'s module name or a guessed
-  link does not reach the page it opens (and the anchor, where the link
-  names one), when a generated schema name or a guessed one does not land on
-  the element its declaration's anchor stands on, when a pattern head does
-  not land on its constructor's, when a head nothing owns is not plain text,
-  when `bin/launch.ss`'s `tool` is not counted or the `d:g` of
-  `tests/unit/data/scope/sets.sls` is, and when any of the four walks of the
+  page's `?current=` is not a link in `tree.html`, when a file whose page
+  holds a definition has no references page, or a references page's entries
+  are not its file's definitions, or its `?current=` is not its file's page,
+  when a definition's name is not a link to its own entry, when the name
+  index's rows are not the run's entries, or one of them does not link a
+  definition and the entry it belongs to, or the rows are out of name order,
+  or `assets/names.js` is not the index's rows in the same order, when a
+  page with a header does not link the index once at its own depth, or a
+  page of a file or of references does not load the one script, or a root
+  page does load one or links the index, or the index itself is not one
+  document with no frame, when the entry page's count is not the tracked
+  files or its report link is not the report's total, when the report's
+  total is not its first two sections, not their sum, or not the count the
+  run printed, or its third section is counted in that total, when a counted
+  name is missing from the counted section or a report link is no page the
+  run wrote, when a tree or an asset is missing, when a Scheme page carries
+  no token span or a broken page and a broken `.scm` carry no banner, when a
+  `.chr` page carries no token span or a broken `.chr` carries no banner,
+  when a `.chr` page does not name its module in a `lib` span or loses its
+  outline or its `def:` anchor, when a Note's title is not a link to its
+  references entry, or is not drawn on its comment's first line, or a
+  citation's word is not a link to the Note it names (D51, D52), when a
+  `.chr` type name, a `use_module`'s module name or a guessed link does not
+  reach the page it opens (and the anchor, where the link names one), when a
+  generated schema name or a guessed one does not land on the element its
+  declaration's anchor stands on, when a pattern head does not land on its
+  constructor's, when a head nothing owns is not plain text, when
+  `bin/launch.ss`'s `tool` is not counted or the `d:g` of
+  `tests/unit/data/scope/sets.sls` is, and when any of the six walks of the
   done-when fails: a local use to its binder's row, a top-level use to its
-  definition, an imported one to the other page's anchor (D36), and a
-  generated schema name or a `match` pattern head to its `.chr` declaration
-  — `ir:make-top`, `ir:fun?` and `ir:top-rhs` of
-  `src/tests/unit/ir-schema.ss.html` and `core:nonrec` of
-  `src/tests/unit/lower.ss.html`, each a plain `<a class="use schema">`
+  definition, an imported one to the other page's anchor (D36), a generated
+  schema name or a `match` pattern head to its `.chr` declaration (D48), a
+  constructor in `ir.chr` to its references entry and a row of that entry to
+  the Scheme line that uses it, and a `See Note [...]` comment to its Note
+  (D56). The fourth walk is the run's four names — `ir:make-top`, `ir:fun?`
+  and `ir:top-rhs` of `src/tests/unit/ir-schema.ss.html` and `core:nonrec`
+  of `src/tests/unit/lower.ss.html` — each a plain `<a class="use schema">`
   whose href resolves from its own page's directory to
   `ir.chr.html`/`core.chr.html`, whose fragment is the anchor its row names
   — `def:top:2`, the constructor's, and not the type's `def:top` — and
@@ -936,20 +1022,34 @@ the repo's `STYLE.md`.
 ## 13. Performance
 
 A full run on the whole repo takes under 10 seconds on the human's
-machine (D12). The smoke test prints the time; it doesn't fail on it,
-since CI machines differ.
+machine (D12). The smoke test prints the time and doesn't fail on it,
+since CI machines differ; over the target it warns, which one run did:
+12.7 s while other builds shared the machine. Quiet, the runs print 3.7
+to 5.4 s here against 3.6 to 3.8 s on the tree before X3 — the
+references pages, the name index and its data are written by the same
+pass — and 5.0 to 6.0 s back to back on another day. The range is the
+machine's and not the run's.
 
 When a full run is over the target, that is a stop-and-ask: optimise,
 or add the cache (§10).
 
-Size today: 1,758 tracked files. 279 `.sls`, 282 `.ss`, 52 `.chr` and
-34 `.scm` files hold 302,059 lines; the 295,575 of the `.sls` and `.ss`
-files are the ones X1 highlights, and the 5,812 of the `.chr` files join
-them in X2 (D18). The 1,070 pages that write no marked run add 226,523
-line rows and 53,994,493 bytes of markup (mostly `.tsv` and `.vcore`;
-three `.tsv` files are over 1 MiB each), and 47 files get a stub. A full
-run writes 1,758 pages, and 138,286,923 bytes in all — the pages, the
-three root pages and the two assets — in 3.1 s.
+Size today: 1,781 tracked files. 283 `.sls`, 284 `.ss`, 52 `.chr` and
+34 `.scm` files hold 308,471 lines; the 301,608 of the `.sls` and `.ss`
+files are the ones X1 highlights, and the 6,191 of the `.chr` files join
+them (D18). The 1,084 pages that write no marked run add 228,695 line
+rows and 49,261,908 bytes of markup (mostly `.tsv` and `.vcore`; six
+`.tsv` files are over 1 MiB each), and 47 files get a stub. A full run
+writes 2,296 pages — 1,781 of files, 511 of references and 4 of root —
+and 167,985,444 bytes in all: 136,755,377 of file pages, 22,099,587 of
+references pages, 8,102,324 of the four root pages and 1,028,156 of the
+three assets. The biggest pages are three `.tsv` files of 5,482,107,
+5,473,424 and 3,776,350 bytes, then `unresolved.html`'s 4,788,347, the
+largest references page's 3,107,060
+(`refs/vhc/runtime/primops-int.sls.html`) and `names.html`'s 2,827,330;
+`assets/names.js`, the same rows as the last of those, is 982,837 bytes.
+Those totals count the page of this document too, which is one of the
+pages the run writes: the figures are what this tree measures to the
+byte, and this paragraph's own length is inside them.
 
 ## 14. Milestones
 
@@ -1009,6 +1109,16 @@ written (D48).
 Done when: from a constructor in `ir.chr`, the human sees all its
 Scheme uses; a `See Note [...]` comment links to the Note.
 
+The two walks of §12 are the check: on the run of this repo,
+`vhc/chr/ir.chr`'s constructor `top` is a link to
+`refs/vhc/chr/ir.chr.html#def:top:2` and a row of that entry leads back
+into `src/tests/unit/ir-schema.ss.html` at the line that uses the name;
+and `src/checker/ast.sls`'s citation, split over two lines, is a link to
+its Note. Each is its own check, and each was proved red with its feature
+removed — the constructor's references entry, and the two-line window a
+citation's title is read over — and the smoke test fails when either is
+not written (D56).
+
 ### X4: YCHR rule programs
 
 - Rules and functions (§6.3), `host:` calls, occurrences of YCHR
@@ -1043,9 +1153,11 @@ Not planned. Listed so the design leaves room.
   a check, not a hope: the golden page test fails when a `fixtures`
   path reaches make's build or the typed check (its check `golden: the
   build names no fixture`).
-- **Large pages.** The biggest `.tsv` files give pages of several
-  MB. If they make the browser slow or a run miss its target, that is
-  a stop-and-ask.
+- **Large pages.** Six pages are over 2.5 MB: three `.tsv` files at 5.5,
+  5.5 and 3.8 MB, `unresolved.html` at 4.8 MB (the `spikes/` counted
+  section is most of it), the largest references page at 3.1 MB and
+  `names.html` at 2.8 MB. If any of them makes the browser slow or a run
+  miss its target, that is a stop-and-ask; none has been reported slow.
 
 ## 17. Decision log
 
@@ -1053,7 +1165,9 @@ All decided by the human on 2026-11-29, unless marked "default": a
 default the human approved as part of a list, or that the draft
 proposes. A row's id is the order the row was *written*, which is why
 D45 to D47, the rows three middle tasks owed, follow D44: the last task
-of X2 wrote them, from those tasks' measurements.
+of X2 wrote them, from those tasks' measurements. D49 to D56 follow D48
+for the same reason: X3's last task wrote them, from the branch's own
+measurements.
 
 | Id | Decision |
 |---|---|
@@ -1085,9 +1199,9 @@ of X2 wrote them, from those tasks' measurements.
 | D26 | A test compares the YCHR commit the explorer was checked against with VHC's pin (2026-11-30). It catches every kind of YCHR change (syntax, name rules, built-ins), needs no YCHR sources, and costs one check per pin change. Rejected: comparing only the lists of built-ins |
 | D27 | `code-explorer/chr` is not in `CHR_GROUPS`. The explorer's own `tools/gen-types.sh` call passes the whole group list, the same `--program` and `--import`, plus `$(EXPLORER_CHR)`, so VHC's `make build` and `make ci` never see the explorer's schemas and a broken `cx_*.chr` cannot break them. The whole list is repeated because the script removes the libraries of the groups it is not given, and every program but `--program`'s. One consequence: `explorer-build` depends on `build`, so VHC's own call runs first and removes the explorer's `build/gen/ychr/ground-types/cx_page.*` as an orphan, and each `make explorer` and `make explorer-ci` regenerates that group. Nothing breaks, and that is the answer to "why does the explorer regenerate when nothing changed" (2026-11-30) |
 | D28 | A file that isn't UTF-8, or that holds a NUL byte, gets a stub (2026-11-30). A NUL is not text either: its page would show a raw control character. No tracked file was affected when this was written: each of the 44 files with a NUL was not UTF-8 already. The one tracked case now is the fixture `code-explorer/tests/fixtures/tree/nul.txt`, which is valid UTF-8 and holds a NUL: the fixture tree moved the stub count from 45 to 47 (that file, and one that is not UTF-8). Rejected: showing the text with the NULs dropped or replaced, which shows what the file does not hold |
-| D29 | The unresolved report, X1's T07 (G4 and Q1 are coordinator calls). A name that resolves to nothing is counted and listed under the page's counted section, by file, each name a link `src/<path>.html#L<n>` to its line; the page's first line reads `N unresolved names: C counted, U not counted.` and N is the two sections together, and the files come in ascending path order, each file's names in line order. The one exception is Q1's: a file that imports a library the repo has no source for — a file with at least one `external` name of a library the index has no name list for (D30) — leaves a name uncounted when no file of the repo defines it at the top level, because such a name may be that library's as easily as a typo; those names are the page's second section, by file, and the section says that a typo in such a file is invisible. An `external` of `(chezscheme)` or `(rnrs)` is no such sign, the two lists being the explorer's own names (D30), so a file with no import that calls `car` counts the typo beside it, and a name of a file with no import is counted. Unresolved names never fail a run (D14) and `make explorer` exits 0 with any count. Measured on this repo, staged: 50,132 unresolved names, 47,238 counted in 60 files and 2,894 not counted in 65, the page 5,016,947 bytes. The counted section is master's `spikes/` directory now: 46,908 of them in 43 files, whose definitions stand inside a `(let-syntax (...) ...)` body and are therefore no top-level definitions of the file (§5.3), whose constructor names come from a `syntax-case` macro (`%rtd`), and whose pattern variables (`k`, `uid`, `name`) the resolver does not walk — the shallow resolution D3 chose and D14 accepts, at the size of a spike. The remaining 330 are the ones this report has always had: 263 `sx:`, `cx:` and `core:` `match` pattern heads in `checker/dump.sls`, `vhc/core/print.sls`, `vhc/backend/literal.sls` and four `code-explorer` files, 64 `sh:` names, `list` among them, in the eight `tests/checker/{fail,pass}` fixtures that match on `sh:` shapes, T08's fixture `box`, and the two that are no pattern head — `tool` in `bin/launch.ss`, a name that file uses and nothing defines, and the fixture tree's `ghost`, a deliberate typo in a file with no import at all. Under D35 the resolver recorded a pattern head unresolved without asking the file's imports, so a head the file's own prefix would claim was here too; D44's rule resolves such a head, and the figures above are this row's before-rule readings. The `external` sites those files do have are `(chezscheme)`'s, a library the index has a list for and which therefore judges no file (D30). The page said of its counted section that a name there has no binding of its file, no definition in the repo and no import that placed it, and that a `match` pattern's head was one of them until X2 (D35); T07's rule and D44 replace both sentences. Parenthesis: D32's and D35's `0 unresolved names` is the placeholder this task replaced, and their 1,503 pages is their own run's count. T08, on the finished branch: 46,915 unresolved names — 46,913 counted in 47 files and 2 in 1 — 1,758 pages of 1,758 files, 3.2 s, the page 4,779,591 bytes; the counted names outside `spikes/` are `bin/launch.ss`'s `tool`, the fixture tree's `nowhere` and `ghost`, and D44's two heads `list` and `sh:triangle` |
+| D29 | The unresolved report, X1's T07 (G4 and Q1 are coordinator calls). A name that resolves to nothing is counted and listed under the page's counted section, by file, each name a link `src/<path>.html#L<n>` to its line; the page's first line reads `N unresolved names: C counted, U not counted.` and N is the two sections together, and the files come in ascending path order, each file's names in line order. The one exception is Q1's: a file that imports a library the repo has no source for — a file with at least one `external` name of a library the index has no name list for (D30) — leaves a name uncounted when no file of the repo defines it at the top level, because such a name may be that library's as easily as a typo; those names are the page's second section, by file, and the section says that a typo in such a file is invisible. An `external` of `(chezscheme)` or `(rnrs)` is no such sign, the two lists being the explorer's own names (D30), so a file with no import that calls `car` counts the typo beside it, and a name of a file with no import is counted. Unresolved names never fail a run (D14) and `make explorer` exits 0 with any count. Measured on this repo, staged: 50,132 unresolved names, 47,238 counted in 60 files and 2,894 not counted in 65, the page 5,016,947 bytes. The counted section is master's `spikes/` directory now: 46,908 of them in 43 files, whose definitions stand inside a `(let-syntax (...) ...)` body and are therefore no top-level definitions of the file (§5.3), whose constructor names come from a `syntax-case` macro (`%rtd`), and whose pattern variables (`k`, `uid`, `name`) the resolver does not walk — the shallow resolution D3 chose and D14 accepts, at the size of a spike. The remaining 330 are the ones this report has always had: 263 `sx:`, `cx:` and `core:` `match` pattern heads in `checker/dump.sls`, `vhc/core/print.sls`, `vhc/backend/literal.sls` and four `code-explorer` files, 64 `sh:` names, `list` among them, in the eight `tests/checker/{fail,pass}` fixtures that match on `sh:` shapes, T08's fixture `box`, and the two that are no pattern head — `tool` in `bin/launch.ss`, a name that file uses and nothing defines, and the fixture tree's `ghost`, a deliberate typo in a file with no import at all. Under D35 the resolver recorded a pattern head unresolved without asking the file's imports, so a head the file's own prefix would claim was here too; D44's rule resolves such a head, and the figures above are this row's before-rule readings. The `external` sites those files do have are `(chezscheme)`'s, a library the index has a list for and which therefore judges no file (D30). The page said of its counted section that a name there has no binding of its file, no definition in the repo and no import that placed it, and that a `match` pattern's head was one of them until X2 (D35); T07's rule and D44 replace both sentences. Parenthesis: D32's and D35's `0 unresolved names` is the placeholder this task replaced, and their 1,503 pages is their own run's count. T08, on the finished branch: 46,915 unresolved names — 46,913 counted in 47 files and 2 in 1 — 1,758 pages of 1,758 files, 3.2 s, the page 4,779,591 bytes; the counted names outside `spikes/` are `bin/launch.ss`'s `tool`, the fixture tree's `nowhere` and `ghost`, and D44's two heads `list` and `sh:triangle`. X3's T06b added a third section under the two, for the citations that find no Note, and put it outside the total line (D52), which leaves this row's figures as they stand: on X3's branch 46,915 unresolved names, 46,913 counted and 2 not counted, and the page 4,788,347 bytes |
 | D30 | The name lists, X1's T07 (G5 and Q2 are coordinator calls). `code-explorer/data/chezscheme-names.txt` and `rnrs-names.txt`, one name per line, sorted, unique, a first line naming the Chez they came from (Chez Scheme 10.4.1, 1,715 and 687 names), made once from `(library-exports '(chezscheme))` and `(library-exports '(rnrs))` and committed: no build step regenerates them, and they age only with a Chez bump. The index reads them from `<root>/code-explorer/data/` as it is built, so a root that has no such files — the golden fixture tree — has no lists and every such name stays unresolved there. A name either list holds, in a file whose own imports leave it unclaimed, is `external((chezscheme))` or `external((rnrs))`: plain text and no gap, which is what §4.7 asks for. `(chezscheme)` is asked first, since §5.2 reads a file with no import as if it imported `(chezscheme)`; every name of the rnrs list is in the chezscheme list on this Chez, so the rnrs file decides no name today and stays for a bump or a real rnrs-only name. A name an `only`, `except` or `rename` set of the file takes away stays unresolved, list or no list: the file said what it wants (D34), and all three work over a library that has no file, since the import env knows the two lists' names — an `only` set offers the listed ones and every other name of that library is one the file excluded, which is what `except` and `rename` already said. The split's "leans on a sourceless library" test is an `external` of a library the index has no list for, so a `(chezscheme)` or `(rnrs)` name never judges a file (D29) |
-| D31 | The report in the UI, X1's T07 (G9 and Q3 are coordinator calls). `unresolved.html` sits at the output root beside `index.html` and `tree.html`, with no sidebar frame and root-relative links, and the self-check accepts its `src/<path>.html#L<n>` links as it accepts the trees' `d:` anchors. `index.html` gains one line above the tree, `<p class="unresolved"><a href="unresolved.html">N unresolved names</a></p>`, written at 0 too; §4.1's header list is unchanged, so no other page links the report. The smoke test's `?current=` check reads the pages under `src/` only, so the three root pages need no exemption: the report is added to the assets it requires, and it compares the count the run printed with the page's total and the total with its two sections. The page's counted section is a `<ul class="unresolved-list">` per file under an `<h3>` linking that file's page, its two headings are `Counted: C` and `Not counted: U`, and an empty report is a sentence rather than an empty page. The classes the page writes are `head` on its header, `total` on the line that holds the count, `counted` and `uncounted` on its two `<section>`s, `gap` on the sentence over a section, `file` on the link each `<h3>` holds and `unresolved-list` on each list; the style sheet names no class the page does not write |
+| D31 | The report in the UI, X1's T07 (G9 and Q3 are coordinator calls). `unresolved.html` sits at the output root beside `index.html` and `tree.html`, with no sidebar frame and root-relative links, and the self-check accepts its `src/<path>.html#L<n>` links as it accepts the trees' `d:` anchors. `index.html` gains one line above the tree, `<p class="unresolved"><a href="unresolved.html">N unresolved names</a></p>`, written at 0 too; §4.1's header list is unchanged, so no other page links the report. The smoke test's `?current=` check reads the pages under `src/` only, so the root pages need no exemption: the report is added to the assets it requires, and it compares the count the run printed with the page's total and the total with its two sections. The page's counted section is a `<ul class="unresolved-list">` per file under an `<h3>` linking that file's page, its headings are `Counted: C` and `Not counted: U`. X3's T06b added a third section under them (D52) — `Citations that find no Note: N` (§7), a row per citation with its title as the link to the line that cites it — and put it outside the total, so the page shows three sections while the total stays the first two's sum and the printed count stays the run's. An empty report is a sentence rather than an empty page. The classes the page writes are `head` on its header, `total` on the line that holds the count, `counted`, `uncounted` and `citations` on its three `<section>`s, `gap` on the sentence over a section, `file` on the link each `<h3>` holds and `unresolved-list` on each list; the style sheet names no class the page does not write |
 | D32 | Page glue, X1's T05. A use is `<a class="use" href="HREF" title="TOOLTIP">NAME</a>` around the name's own text, and a use the file itself binds is `<a class="use local" href="#L<n>" title="local: bound at line N">`: one class for a top-level use and an imported one, because the tooltip says which, and no class of its own for the library names an `import` spells. A use of a local links to the row its binder is on, never to a `def:` anchor: a `def:` anchor is a top-level definition's, held once per page, and a local's scope is a few lines of one page. The tooltips are these, verbatim: `top-level: defined in this file`; `local: bound at line N`, N being the line the binding's name is on; `(library name) path` for a name an import brings in, the library as the form spells it and the exporting file's path; and `library (library name)` for a library name in an `import`, which is a link to the library's page — one link per identifier of the name, so `(vhc std)` in an `import` is two links — and plain text when the index has no file for it or it names the file's own library. The name at a definition is `<span class="tok def" id="ANCHOR">`, the id on the run: `.line:target` would not fire for a `#def:` jump, so `.tok.def:target` carries the mark. The anchors are `def:` and the name, `%HH` one byte at a time for every character that is not a letter, a digit or one of `!$&*+-./<=>?@^_~`, with `:2`, `:3` and so on from a name's second definition in the file, and `exp:` in place of `def:` for a name an export list holds and the file does not define (D34), with its `:N` too. A keyword is `<span class="tok keyword">`, an unresolved name `<span class="tok unresolved">`, and a name from a library with no file in the repo plain text, with no class and no link (§4.7). The outline is written after the header and before `<main>`, `<details class="outline"><summary>Outline</summary><ol>` and then one `<li>` per top-level definition in file order, `<a href="#L<n>" title="TITLE">NAME</a>` with `<span class="exp">exported</span>` after an exported one. TITLE is `definition at line N`, or `export at line N` for a name the export list holds and the file does not define: such a name is a definition of the file only through its export list (D34), so the outline says what it is at the line it is on, and the resolver's one blind spot is not written into every one of them as a definition it cannot see. It is a list of names, so its titles are its lines' and not §4.6's name tooltips, and a file with no definition gets no `<details>` at all. A name the file defines twice is listed twice and marked once, on its first entry. The header shows the library name as `<span class="lib">(vhc lib)</span>` after the last crumb, plain text and no link: it is the page's own name, so a link would lead to the page reading it, and the crumbs already say where the file is. The pages a run writes and the links a page holds are checked against the pages' own ids before the run ends (§10): a `#def:` or `#exp:` fragment is one the target page recorded, and a `d:` anchor still follows from the tree and an `L<n>` from the line count. The style sheet gains `--keyword` in both schemes, `.tok.keyword`, `.tok.def`, `.tok.def:target`, `.tok.unresolved`, `a.use`, `a.use:hover`, `a.use.local`, `a.use.local:hover`, `.outline`, `.outline summary`, `.outline ol`, `.outline .exp` and `.head .lib`. A use's rule is `text-decoration: underline solid var(--rule)` at `text-decoration-thickness: 1px`, not dotted: a dotted underline is a guess's mark (§4.4, D22), and this resolver makes no guess (G11), so the style sheet keeps that vocabulary for X2. A local's is none at rest and a rule on hover, since its binder is a few lines away. Measured on the corpus with this task's fixture in it: 1,503 pages, 0 unresolved names, the smoke test's run 1.3 s, and 707 outline entries that are export-list names; the page of `vhc/backend/lower.sls` is 819,277 bytes and holds 4,331 links (3,371 local, 557 top-level, 384 imported, 19 library names) and 190 `def:` anchors, against its 427,551 bytes before this task, and the output is 75,475,196 bytes against 63,786,152 |
 | D33 | Scheme pages, X1's T02 (G8, G10 and G11 are coordinator calls). A Scheme file with a read error gets a plain-text page with a banner (spec §3, D22): its lines and their anchors, no token, and above the code one of these five sentences, verbatim, N being the line on which the unterminated token or the unmatched bracket starts (not the line where the reader noticed, and the column it also knows is not shown): `Not highlighted: line N opens a string that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a #\| comment that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a \|…\| symbol that never ends. The page is plain text (spec §3, D22).`, `Not highlighted: line N opens a bracket that never closes. The page is plain text (spec §3, D22).`, `Not highlighted: line N closes a bracket that was never opened. The page is plain text (spec §3, D22).` Nothing in the banner is a link: it is plain text about the page, saying nothing that an anchor or another page would have to resolve. A `.scm` page is marked up and nothing else (G10): no links, no outline, no library name, and a broken `.scm` gets the banner like any Scheme file. X1 writes no guess link (G11): a guess needs a generated name, which is X2's. `literal` covers a number, a char literal and an other literal such as `#t`; the five marks a reader files as other literals, `#'`, `` #` ``, `#,`, `#,@` and `#;`, stay plain, as the bare `'`, `` ` ``, `,` and `,@` do, none of them being a value. A token that crosses lines is drawn on every one of them from its one text. A `#!` at the first character of a file opens a line comment whatever follows it (D41): a script's first line is `#!/usr/bin/env scheme`, `#!r6rs` or `#!chezscheme`, which is no datum to mark and no token the resolver could place, and one of master's spikes opens with the last of them. A `#!` anywhere else is still an other literal, so `#!eof` and `#%foo` are tokens as before. §3's shebang row covers the five files that have one. G7: an internal define binds to the end of its body, wherever in it the define stands, so a body's run of definitions is one `letrec*` and an expression after the run sees the names too; T06's `define-record-type`, `define-condition-type`, `define-syntax` and `define-values` bind the same way in a body, and their names are binders of the body and no definitions of the file (D35) |
 | D34 | Scheme imports, X1's T04a and T04b, the index and the imported role. A library name is looked up by path from each directory of the importing file up to the repo root, nearest first (D17), and the index is keyed by path, so two files claiming one name cannot tie. The sites of an `(import ...)` form: `import`, `export` and the five set words `only`, `except`, `prefix`, `rename` and `for` are keywords; each identifier of a library name is a `library_ref`, which carries the library's file when the index has one and nothing when it doesn't; a name written with a version list or wrapped in `library` is read as its identifiers alone, so neither the version nor the word is a site; the names an `only`, `except` or `rename` set spells are uses of the library's definitions, each taking the role it would get where the file uses the name, so a `rename` pair's two names both reach the library's old name, and one the library exports nothing for is unresolved; a prefix and a `for`'s levels have no site, since a prefix is no name and a level names a phase. A name that no binding and no top-level definition of the file gives is one an import brings in, or one from a library with no file in the repo: the second is `external(library)` (§4.7), and a prefix claims its names before a library imported whole claims the rest, so `sh:dot` from `(prefix (ychr ground-types shapes) sh:)` belongs to that library and not to `(chezscheme)`; when two prefixes both fit a name the longer one claims it, and a name two libraries imported whole both export, neither of them having a file in the repo, is attributed to the first of them in import order. A name imported from a library that does not export it stays unresolved, and so does every name a set of the file takes away, since such a name is nobody's from then on: the names an `except` set lists, a `rename` set's old names, and the names an `only` set spells of a library that has a file and exports none of them. An exclusion blocks a library's whole-import claim and a prefix claim, and never a name an earlier form of the file spelled out: `(import (vhc std))` then `(import (except (chezscheme) pair))` leaves `pair` from `(vhc std)`, while `(import (except (vhc std) fst) (chezscheme))` leaves `fst` unresolved. A library whose file exists but does not read is present with no exports rather than absent: the repo has it, and what it gives its importers is nothing. A `.scm` is never indexed (G10): no page of it has a link. A file with no `import` gets `external((chezscheme))` for every name Q2's lists hold, since T07 delivered it: `tests/unit/unresolved.ss`'s "a (chezscheme) name in a file with no import is no gap" pins it (D30). An exported name a library does not define is a definition of the file, kind `def_export`, anchored `exp:` and the encoded name in its own export list, with `:2` for a repeat; the index follows it one step to the library that does export it, and stops there, so a chain of re-exports holds the first library's anchor. The index is built in two stages, because the chase needs every file's header before it can start: the first reads each file once and keeps its header and the raw data of its imports, the second applies those imports against the interfaces the first made, and the pages resolve against the finished interfaces and not the first stage's. T04b's half is the role a use gets (§5.5): a name the file binds neither locally nor at the top level resolves through the file's imports to `imported(library, path, anchor)` — the library the import names, the anchor, and the file that anchor is in: the `def:` of the name when that library defines it, and the `exp:` of the export list the one-step chase stopped at when it does not — or to `external(library)` for a library with no file in the repo, and to unresolved when no import of the file claims it. The role carries the anchor and no token, because the index keeps strings (D12) and this read never holds another file's tokens. An `(import ...)` counts from where it stands: the forms above it hold none of its names (§5.2), and a leading `library` form's own header imports go on applying to the top-level forms after it, which is what a hybrid file of a program and a library is. `bound?` counts local and top-level bindings of the file and no import: `(vhc match)` exports the syntax `match`, so counting imports would make every `match` a call and its pattern atoms uses. A `(rename ...)` group in an `(export ...)` list mints nothing, and no corpus file has one |
@@ -1095,7 +1209,7 @@ of X2 wrote them, from those tasks' measurements.
 | D36 | The done-when as a check, and the fixture tree's T06 forms, X1's T08. §12's smoke test walks three links of `src/vhc/backend/lower.sls.html` on its own run of this repo, and fails when any of them is missing — that is X1's done-when, a human following a local, a top-level name and an imported one to their definitions and coming back with Back. Each walk derives its use from the page and prints what it read (the page, the line, the name, and where the link led), so the log shows the walk. The local one takes the page's first `a.use.local` whose href names another row — the page's first of all is a `define`'s own parameter, on the line it is read — and asserts that the href's `#L<n>` and the title's `local: bound at line <N>` are one number, that the page has that line's `<div class="line" id="L<n>">`, and that the row it names holds the name as an element's text. The top-level one takes the first `a.use` whose href is a `#def:` one and whose title is `top-level: defined in this file`, and asserts that the page holds `id="ANCHOR"` on an element whose text is the name, and that ANCHOR is `def:NAME` — or `def:NAME:<n>`, which is what a name the file defines more than once gets (D32). The imported one takes the first `a.use` whose href carries a fragment and no leading `#` and whose title starts with `(`, resolves that href the way the browser does — from the page's own directory, each `..` walking up one, so `../../../src/…` on `src/vhc/backend/lower.sls.html` is `src/…` under the output root, which is why the test needs no path library and still reads the page the link opens — and asserts that that page exists, is not the page the use is on, carries the fragment's `id` on an element whose text is the name, and that the fragment is a `def:` or an `exp:` one. The Back claim is the plainness of the three links: no `onclick`, no `javascript:` and no `target=`, so a click replaces the page instead of opening another window or frame and Back returns to the page the reader was on; and both pages a walk opens are whole documents of their own, with their `<html>`, their header and their `tree.html?current=` frame. The run now says how long it took: `make explorer` prints `explorer: N.N s` after the unresolved count, one decimal, off the monotonic clock the smoke test measures with (`current-time 'time-monotonic`, never `(current-time)`, which NTP moves), and `main.ss` checks that line's shape on its own two-file run — a number with one dot and exactly one digit after it, so a run that printed `1 s` or `1.234 s` fails — and, on the page it writes, that every use anchor it holds is a link: a fragment the page has an id for and one of D32's four tooltips, with more than a hundred of them on a page of thousands of names, since one link would not be the glue working. The smoke test keeps its over-target warning. The fixture tree gains `nested/forms.sls`, a library that reads and resolves, and its golden page: a `define-record-type` with a mutable field, a `define-condition-type` with a parent and a second condition deriving from it, a `define-syntax`, a `define-values` pair, a `match` over the record with a pattern variable and `_`, a `do`, a `case` with `else`, a `cond` with `=>`, and a `quasiquote` with an unquote — so §5's forms are pinned end to end by a golden, not by unit tests alone. What that page pins is D35's reading of them: the record's three names at one position, drawn once as one token with an anchor per name after it, the accessors' and the mutator's anchors at the field specs' heads rather than on the field's own name, each condition's four names — its name, the constructor, the predicate and the field's accessor — as definitions written where they stand, with the second condition's parent a use of the first, the syntax's name as a definition with its body as text and no site at all, the `define-values` pair as two definitions on one line, the twenty-three outline entries the file's names give, `else` and `=>` as keywords, and a quasiquote's unquoted parts as its only names. `&serious`, the first condition's parent, is plain text: it is a `(chezscheme)` name and the fixture root has no lists (D30). Its `match`'s pattern head was the one unresolved name it left, which was exactly D35's rule — the resolver asked no import about a pattern head — and the fixture tree's `unresolved.html` recorded it beside `ghost` (D44 changed the rule; see D35). The report's files follow the list file's order — git's sorted one on this repo, so D29's ascending path order — and the fixture tree's `tests/fixtures/files.txt` is a hand list that puts `nested/forms.sls` last, which is why its `unresolved.html` lists that file after `uses.sls`. Measured on this repo, staged: 1,708 pages of 1,708 tracked files, `explorer: 2.7 s`, 50,132 unresolved names, and the fixture tree 15 pages with `nested/forms.sls.html` 18,539 bytes. T08, on the finished branch: 1,758 pages of 1,758 files, `explorer: 3.2 s`, 46,915 unresolved names, and the fixture tree 27 pages with `nested/forms.sls.html` 18,573 bytes |
 | D37 | The tree's depth, X1's hand-off follow-up (asked for at the hand-off: every entry looked top-level). A directory's contents sit one step right of its own summary: the style sheet puts a `margin-left` of 0.8em on a `.tree details details`, so the step accumulates with the nesting and no rule is needed per depth. The markup does not change: the nesting is the depth, which is why no class and no attribute per node — a `data-depth` would say the same thing twice and would need the writer to keep it in step. The step is 0.8em and not 1em because the deepest path this repo has is six levels (`tests/unit/data/sigs/schemas/ychr/ground-types`), which spends 4em of the 20em sidebar and leaves the names their room; a deeper tree would still be right, only tighter. The entry page's tree is written with every directory open and the sidebar's with none, so the one rule is what turns `index.html` from a flat list of 1,597 links into an outline, and the sidebar from a column of summaries that all looked alike into levels. A top-level directory is the one that does not move: it stays flush with the nav's padding and lines up with the files beside it. Verified in a browser and not by a test: no test can compute a style, and a test that grepped this rule out of the style sheet would only restate it. Rejected: a class or a `data-depth` on every node |
 | D38 | The header's way home (asked for at the hand-off). The header's first item is a link to `index.html` on every page that has a header: a file's page already had one, the report gains `<a class="home" href="index.html">VHC code explorer</a>` before its `<h1>`, and `tree.html` — which had no header at all — gains one whose link loads the entry page in the top window, since a link inside the frame would open there and the reader would get the entry page inside a 20em sidebar. The entry page's own header stays `<h1>VHC code explorer</h1>`: a page's title is no link to itself. No style sheet change was needed, `.head` already laying its children out in a row, and the tree's top bar costs one line of the sidebar. The tree now records the entry page among the hrefs it wrote, so the self-check resolves it like the rest (§10), and `link.ss`'s target check counts every anchor of the document rather than the `src/` ones, which is what it always meant. Rejected: a home link on the entry page's title, and a separate `Home` item outside the header |
-| D39 | The sidebar's filter, planned for X3 (asked for at the hand-off: the tree was hard to get around in). `tree.html` gains a box at its top that hides the paths not holding what is typed and opens the directories on the way to the ones that do, `Ctrl-K` to focus it and `Escape` to clear it. X3 and not X1 because it is the script's work and X3 owns the script (§9): it must live with the search box, which needs the same filter-and-rank code kept apart from the page glue so `node --test` can run it (§12), and the two share the same pure function over names and paths. With scripts off nothing changes: the tree is what it is today, every directory closed and every path reachable, so the filter is comfort and never the only road (D15). It is cheap because the tree is one shared document of about 100 KiB (§4.1): filtering it is a pass over its own anchors, no re-run of the generator. It is not the name search of §9 — that finds a definition, this finds a file — and it is not the cross-file text search §15 lists as not planned. The same milestone opens a crumb's directory in the tree beside the page (§9): the page's script hears the click, tells the frame, and the frame opens and marks that directory, so a crumb leads to the directory without losing the file. The crumb keeps its `index.html#d:<path>` href, which is the road with scripts off and with a modified click; making the href point at `tree.html` instead was rejected, since with scripts off that lands on a tree with every directory closed where today it lands on the entry page's open one. Rejected too: a filter baked into `tree.html` as more markup and pages (a static copy per prefix), and doing either in X1 |
+| D39 | The sidebar's filter, planned for X3 and built in its T10 (asked for at the hand-off: the tree was hard to get around in). `tree.html` gains a box at its top that hides the paths not holding what is typed and opens the directories on the way to the ones that do, `Ctrl-K` to focus it and `Escape` to clear it. X3 and not X1 because it is the script's work and X3 owns the script (§9): it must live with the search box, which needs the same kind of code kept apart from the page glue so `node --test` can run it (§12). The two did not end up sharing a ranker: the box ranks a name against a query (`score`), while the filter asks whether a path holds the text (`filterTree`), and a rule over names answers the wrong question about paths — `vhc/std` is no name at all, and every file under `vhc` holds `vhc` (T10). With scripts off nothing changes: the tree is what it is today, every directory closed and every path reachable, so the filter is comfort and never the only road (D15). It is cheap because the tree is one shared document, 255,122 bytes on this repo (§4.1): filtering it is a pass over its own entries, no re-run of the generator. It is not the name search of §9 — that finds a definition, this finds a file — and it is not the cross-file text search §15 lists as not planned. The same milestone opens a crumb's directory in the tree beside the page (§9): the page's script hears the click, tells the frame, and the frame opens and marks that directory, so a crumb leads to the directory without losing the file. The crumb keeps its `index.html#d:<path>` href, which is the road with scripts off and with a modified click; making the href point at `tree.html` instead was rejected, since with scripts off that lands on a tree with every directory closed where today it lands on the entry page's open one. Rejected too: a filter baked into `tree.html` as more markup and pages (a static copy per prefix), and doing either in X1 |
 | D40 | The sidebar's height (a bug found at the hand-off: the panel was 150px tall). An `<iframe>` is a replaced element, so `height: auto` gives it its intrinsic height — the 150px a browser defaults to — and the `bottom: 0` beside `top: 0` is ignored rather than stretching the box, which is what it does for a non-replaced box. The frame now says `height: 100%`, which is the viewport for a fixed box. The bug read as impossible because the same two declarations stretch any other box. No test and no golden can catch it: nothing in the output says a height, the style sheet is the only place it lives, and a test that read `height: 100%` out of it would restate the line. Rejected: a `height` attribute on the `<iframe>`, which would say the same thing twice and lose the viewport reference when the page is resized |
 | D41 | A script's `#!` line, and the two passes' agreement, X1's rebase on M2/S06. `make explorer-ci` went red on the rebased head because one tracked file threw `Exception in cdr: () is not a pair`, and two defects made it. First, the reader counted `#!` as a line comment only at the first character *and* only when a `/` followed it, so `#!chezscheme` — `spikes/s3-int64/variants/rt/primops-int.sls`'s first line — became an other-literal token; a `#!` at the first character is now a line comment whatever follows it, because a script's first line is a header and no datum (D33), while `#!` anywhere else stays an other literal. Second, the resolver's two passes disagreed about which forms are top-level: pass 1 minted the definitions of `toplevel-forms`, which drops the header of a *leading* library and nothing else, while pass 2 walks a `library` form wherever it stands and goes on into its body — so for a file whose first form is not its library, pass 2 asked for a `definition_name` pass 1 had never made, and `next-definition!` took `cdr` of the empty list. The reading taken is that both passes walk the same forms: pass 1 now splices the body of *every* top-level `library` form into the file's top level, in order, so a file that opens with a form and goes on with its library resolves both bodies' names, and a library after another form is no half-read file. The file's own library is still the leading one: `file-header` reads that one's name and export list, so a later library's export list mints no `def_export` — a name it lists is a use of the file's definition when the file has one and no site at all otherwise, which is `next-export!` giving `none` instead of taking `cdr` of the empty list. D34's hybrid file (a program that opens with a library) reads as it did. The corpus test that walks every tracked Scheme file now guards each file and reports the paths the resolver raises on, as a failing check, instead of stopping at the first raise with no path in the message; that is the test that would have named this file, and it names it now. Tests: the reader's `#!chezscheme` and `#!r6rs` first lines as one line-comment token each, the three crashing texts and the two controls from the review as data, the later library's export list, and the corpus check above. Nothing in the corpus raises, and `spikes/` is where the unresolved names come from now (D29) |
 | D42 | The guess class spent on Scheme names, X2's T06b (Q5, Q6 and Q7 are coordinator calls). A name §6.4 generates for `(ychr ground-types M)` links to the declaration of `M.chr` that minted it (§5.5), with G5's sentence and the library the import spells: `constructor top(bndr :: var, rhs :: rhs) of type top in (ychr ground-types ir)`. Its class is `use schema`, or `use schema guess` when §6.3's lookup ended at its third step: the second word qualifies the use as `schema` qualifies `def` (§4.3, G9), and D22's dotted guess already matches `use schema guess` through `a.use.guess`, so the sheet gains a comment and no rule. The four class-word enumerations go from fourteen to sixteen. A guess on a Scheme page says what §6.3 did and never the `.chr` pages' "in this directory or chr/", which is false for a Scheme file: ` (guess: no M.chr outside a test data directory)`, or ` (guess: N files named M.chr)`. The library name itself links to `M.chr.html`, and the tooltip's words are data the run builds once per module, not a page's reading of §6.4 backwards (`make-circle` meaning `circle`). Measured on this repo: `tests/unit/ir-schema.ss.html`'s `ir:make-top` opens `src/vhc/chr/ir.chr.html#def:top:2` — the constructor's own anchor, never the type's `def:top`, which is why every check reads the anchor's element and not the name it searched — and `tests/unit/match.ss.html`'s `sh:make-point` opens `src/tests/unit/chr/shapes.chr.html#def:point:2` with the guess tail, since a module of the test tree is test data (2026-12-03) |
@@ -1105,3 +1219,11 @@ of X2 wrote them, from those tasks' measurements.
 | D46 | §6.4's names, X2's T05 (`--all`, G14 and G15 are coordinator calls). `typePredName`'s "at least one constructor": a type with none gets no `T-type?`, which is also why an opaque type gets none; `ctorNames`' `C` for a nullary constructor, so such a constructor gives `C?` and `C` and no `make-C`; `C-L` and `C-with-L` for a label, `C-i` and no `C-with-i` for a positional field, `i` counting the constructor's fields from 1 (G14); `--all` in the build's `gen-types.sh` call, so a module's library exports every type its file declares, in the `:- module` list or not — `checker/infer.chr`'s seven are `dkey`, `or_pend`, `rec_role`, `refine`, `rfield`, `tys_kind` and `uq_form`; `plain-name?` and `plain-start-name?` as `encodeName` and `encodeNameStart` of `SchemeTypes.hs` at `f425e2a4`, the check per name and not per declaration, so `q('a b' :: int)` keeps `q-type?`, `make-q` and `q?`; and a module whose own name needs escaping left to a Note, the library being `(ychr ground-types <escaped M>)` and the explorer not decoding it (G15). Measured on the tree of this task: 30 modules, 3,310 names, 1,394 constructor names, 0 escaped; 49 libraries, 3,772 names (2026-12-03) |
 | D47 | The report's language-neutral input, X2's T04a (G11 is a coordinator call). `cx_page`'s `file_gaps(path, names, leans)` replaces `cs:file_uses`, so the report takes one list of gaps from either language; `split-unresolved` takes that list and `leans-outside?` is exported beside it; a `.chr` file's unplaced type names are gaps and the entries of its imports are not, so no import entry is ever reported as a name; and the lean is a rule about imports on the YCHR side and about resolved names on the Scheme side — `chr-leans?` asks whether an import's module has a file in the run (`library(L)` never does), `leans-outside?` whether a resolved name's library has a name list in the index (D30) — so either puts a file in the second section. Measured: the counted section of this repo's report holds `nowhere` for `code-explorer/tests/fixtures/tree/nested/undeclared.chr`, the one name a `.chr` file contributes (2026-12-03) |
 | D48 | The fourth walk, X2's T08. §12's smoke test walks the done-when's four names on its own run of this repo — `ir:make-top`, `ir:fun?` and `ir:top-rhs` of `src/tests/unit/ir-schema.ss.html` and `core:nonrec` of `src/tests/unit/lower.ss.html` — and fails when one of them is not written. Each is a `use schema` link whose href resolves as a browser reads it, from its own page's directory, to a `def:` anchor of `ir.chr.html` or `core.chr.html`, and whose element carries the name the tooltip's own words name: `top`, `fun`, `rhs` and `nonrec`. A row also names the anchor it must land on — `def:top:2`, `def:fun`, `def:top-rhs` and `def:nonrec` — so the check asks the fragment rather than accepting a namesake, and it asks the two things §12 says of every walk, that the link is a plain navigation and the page it opens a document of its own. The one spelling that bites is `ir:fun?`: `vhc/chr/ir.chr` writes that constructor `'fun'`, so the anchor's element holds `'fun'` and the check takes the quoted spelling too (§6.2). Each row is its own check, since one boolean could not say which of the four broke, and the four are why §14's done-when is a check and not a hope. Proved able to fail before it was trusted: with `scheme-markup`'s generated-name arm returning `(cx:make-plain text)` the four checks fail — and so do the seven checks that pin the same arm, three in `scheme-markup.ss` and four in `smoke.ss` — and all four of these walk log lines read `nothing`; restored, green. Measured: 829 checks at T07, 833 with the four walks, 837 with T08's four fixture pages (2026-12-03) |
+| D49 | References pages, and a definition's name as a link to its entry — X3's T01 to T03 (Q1(a) is a coordinator call). A file that has an entry gets a references page at `refs/<path>.html`: one `<h2 id="ANCHOR">` per entry, the name then the kind as `<span class="kind">`, one `<h3>` per file that uses the name with a row per use — a link `L<n>` to the line and the line's text beside it — and `No use in the repo.` under the heading of an entry nothing uses. On the file's own page the definition's name is no longer bare text: `<a class="refs" href="HREF">` wraps the anchored `tok def` span, and `tok def schema` on a `.chr` constructor's or field's name, so a definition's name is the road to its own entries. The class word `refs` therefore names both a page and a link, which Q1(a) settled on the human's word rather than inventing a second: the sheet scopes its rules `main.refs` and keeps `a.refs` apart from them, and `main.refs :target` marks the entry a link arrived at, a references page being long enough that a reader needs to see where they landed. An href is relative to the page that holds it and resolves as a browser reads it, from that page's own directory, which is the one thing an offline page's link must get right (§2). Rejected: a page per definition, which would multiply the pages by the anchors; the three rules scoped without the ancestor, the word naming two things; a jump a script performs, since a link must work with scripts off (D15); an `<a>` around a run with no text, an empty anchor being a target a pointer cannot find; and a link on an `exp:` name, which no page anchors and whose entry would be empty. Measured on this repo: 511 references pages in 22,099,587 bytes, the largest 3,107,060 (`refs/vhc/runtime/primops-int.sls.html`); 13,489 entries in ten kinds — 9,093 definition, 1,880 record, 939 field, 727 constructor, 285 type, 225 note, 175 constraint, 136 function, 17 syntax and 12 condition — and 12,771 `a.refs` links on the 511 file pages that hold one (2026-12-04) |
+| D50 | `names.html`, the data it carries, and the header's link to it — X3's T04, whose eight open points were coordinator calls. A fifth root page lists one row per entry: the name as a link to its definition on the file's page, the kind as a word, and the file as a link to the entry on the references page. The rows are in name order, ties by the file's path, then by the line, then by the anchor, so the last tiebreak is the anchor and the order does not rest on a sort's stability; the count line above the table is the run's own count of rows, derived and never written by hand. The same rows are written again as `assets/names.js`, one classic script assigning one global, because a page opened off the filesystem cannot fetch (§2); a check reads the two files and compares them row for row, so the index and its data cannot drift, and the script's rows are the four fields the search needs — name, kind, path, anchor — the line being no part of them. The header gains an `index` link beside `home`, written in one place and at each page's own depth, so every file page and every references page reaches the index while the entry page, the two trees, the report and the index itself stay as they were (D38). A name a file defines twice is two rows, since it is two entries, and an `exp:` name is no row. Rejected: a search box on the index page; a page per letter or a file per prefix; a hash table or JSON for the data, one script assigning one global being what `node` and a browser both read. Measured on this repo: 13,489 rows, `names.html` 2,827,330 bytes and `assets/names.js` 982,837, the header's link on 1,781 file pages and 511 references pages (2026-12-04) |
+| D51 | A Note is a definition, and a token's text may hold several runs — X3's T05 and T06a. A Scheme block comment that starts `Note [Title]` defines a Note: its anchor is minted from the title like any definition's, its outline entry stands at the comment's first line in the outline's own words, and its references entry is of kind `note`. The title may be split over two comment lines (§7), and then the anchored run is the part of `Note [Title]` on the first line: the entry and the anchor are one thing, and the rest of the title is text after it. Only a comment's start defines a Note, a later `Note [` in the same block comment being a citation, and a Note is a declaration and no name to resolve — it shares the anchor counter and enters neither the resolver's cursor nor an export list. `.scm` files get no Notes. T05 left the Notes out of the index, nothing needing them yet; T06b put them there, where a citation is looked up by title. Drawing one needed a change under the markup: a token's text may hold several runs, on any of its lines, so a site's run carries its line inside the token and several runs at one position are drawn in order, each site's piece taking its own run's text with marked text between them and the token's remaining lines after it. A run on some but not all sites at one position, or runs out of order or overlapping, still stop the run: one anchor per definition is the structure the page wants, and a guess at a split it cannot see is worse than a plain token. Rejected: deriving the definitions from the declarations by a filter at its one use, which is a filter over thousands of names against one cons each; a Note's outline entry named by its title; and a token cut by a raw newline index instead of by the one rule that ends a line (§5.1), which a CRLF comment got wrong. Measured on this repo: 225 Note entries — 154 in `.sls`, 69 in `.chr` and 2 in `.ss` (2026-12-04) |
+| D52 | Citations, and the report's third section — X3's T06b and T07. A `Note [Title]` in a comment that is no definition, Scheme or YCHR, is a citation, and it becomes a link to the Note it names when one lookup finds it: this file; the library named in `(lib)`, whose file is that library's own, `.chr` included; the file named after `in`, looked up as §5.4 and §6.3 look a path up, nearest first and by base name, with the nearest other file as the guess; and, with no `in` at all, the one Note of that title in the repo, as a guess and marked as one. A citation that finds its Note is a use of it: the Note's references entry lists the citation's line with its text, so a Note's entry is the whole conversation about it. A citation that finds none, or finds more than one, is plain text — the run never guesses between two Notes of one title. A target's trailing `.`, `,`, `:` or `;` is trimmed before the name is matched, an `in` that is spelled out searches only that file, and a candidate inside backticks — or after an odd number of backticks on its line — is prose about the machinery, not a citation, so it is no site and no row. The tooltip says where the Note is: the module name of a `.chr` target, the library's name for a `.sls` library, and the path when there is neither. Two runs at one position are ordered by the run's start, not only by its line, since `Notes [A] and [B]` on one line is otherwise two equal sites. The `.chr` targets are here rather than in T06b because a `.chr` file's Notes arrived with T07: until then a `.chr` target could not link at all. The report gains a third section for the misses, under the other two and outside the total line (D29): the total counts unresolved names, and a citation miss is neither counted nor uncounted, so the printed total and the sum the smoke test takes do not move. Rejected: a tooltip carrying a Note's title instead of the module or path it names; a fourth section per lookup step; and a run that guesses between two Notes of one title. Measured on this repo: 854 citations that find a Note, 52 that find none, 225 Note entries of the 13,489 (2026-12-04) |
+| D53 | The script's pure core and the search box — X3's T08, with one coordinator overruling: the box is on references pages too. The script is one plain file, no build step and no packages (§9), with its pure part — `score`, `rank`, `hrefOf` — split off and exported for `node --test`, and its glue built when it runs. The box is created by the script and never written in a page, so a page with scripts off holds no control that would not work (D15), and a check pins that a page holds no box markup rather than leaving it to the goldens. The data arrives as a `<script src>` on the box's first use — one load per page, and a load that fails takes its element out of the document so a reader who keeps typing leaves no dead script behind — and the prefix comes from the script's own `src`, read while it runs, so a page at any depth finds the data with no markup telling it where it is. The box goes into the header beside the name index's link, the run's other way in, and only on a page that has that link: every file page and every references page, 2,292 of the 2,296, the entry page, the two trees, the report and the index having none. Ranking is `score`'s, ties by the shorter name, then by the name, then by the file's path, twenty rows shown, and no limit means every hit rather than none, since a two-argument call is a reader's mistake to see and not a silent empty answer. Rejected: `fetch`, storage or any network call (§2); the box in the markup (D15); and a second ranker for the tree's filter, which D39 records. Measured on this repo: 36 node tests over four files, `assets/script.js` 29,570 bytes and `assets/style.css` 15,749 (2026-12-04) |
+| D54 | The hover card and a local's occurrences — X3's T09. A hover on a local's link marks its group — one group at a time, `occ` on the binder and on every use of the same name — so a reader sees how far a local reaches without reading the code twice; a hover on a use raises a card that replaces the native tooltip: the script builds a `div` from the link's `title`, empties that title while the card shows so the browser's own tooltip cannot race it, places the card beside the link and never over the line it points at, and clamps it inside the window on both axes at an edge where it fits on neither side, which is the one corner where it may cover code. A `scroll`, captured so the panes count, and a `resize` or a `pageshow` hide the card, since a page that moves under a standing card would leave it over the line it names, and a back button out of the cache would restore one no pointer is on. A group is `occurrences`' answer: one group per name in one scope, keyed by the href and the name together, the binder first when some item's href is its own row and document order when none is. A YCHR variable is no site yet, so it joins nothing until X4 gives it one. Rejected: a card written into the markup for something a pointer alone shows, and re-placing the card on scroll instead of dismissing it. Measured on this repo: 75,366 groups over 479 pages, 18 of which have no item whose href is its own row — a `define-record-type` constructor's name is never written in the row it is bound on — so a hover on one marks the uses and no binder; that is the data's limit and not the script's (2026-12-04) |
+| D55 | The tree's filter and a crumb that opens its directory — X3's T10, which is D39 built. `tree.html` loads the script for a box of its own: typing hides the entries whose path does not hold the text and opens the directories on the way to the ones that do, `Ctrl-K` focuses the box and `Escape` clears it, and the reader's own open set is recorded before the first keystroke and restored exactly on `Escape` and on a cleared box, so filtering never closes a directory the reader opened. The pure answer to one query is `filterTree(items, query)`, giving the entries to keep and the directories to open, and the glue applies it. A crumb's click sends the frame one `postMessage` — `'*'`, a plain `{dir: path}` and nothing else — and the frame opens and marks that chain, clearing its own box and restoring the open set first, so a mark is never left inside a hidden directory; the crumb keeps its href, the message is sent before the default is prevented, and only a press of `detail` 1 takes the message, so a browser that refuses it, a keyboard `Enter` on a focused crumb, a double click and a modified click all navigate as they do with scripts off. A directory the frame cannot read out of the path does nothing. Rejected: a filter baked into the page as more markup with a static copy per prefix (D39); pointing the crumb's href at `tree.html`, which with scripts off would land on a tree with every directory closed; and decoding `%XX` in a directory's name, no directory among the 266 needing it. Measured on this repo: 266 directories, `tree.html` 255,122 bytes, and 2,293 pages loading the script — every file page, every references page and the tree (2026-12-04) |
+| D56 | The done-when's two walks, X3's T11 — and the one thing no walk can see. §12's smoke test walks X3's two names on its own run of this repo: `vhc/chr/ir.chr`'s constructor `top`, whose definition name must be a link to `refs/vhc/chr/ir.chr.html#def:top:2` and a row of that entry a link back into `src/tests/unit/ir-schema.ss.html` at a line that really holds it; and `src/checker/ast.sls`'s citation split over two lines, `See Note [AST` and `diags]`, which must reach `#def:AST%20diags` — the split X3 had to close, a title's window being two lines. Each is one check, and each was proved red with its feature removed: with `chr-index.sls`'s `entry-kind-of` answering `none` for a constructor the suite read `1035 passed, 21 failed`, walk A failed and walk B stayed green; with `note-text.sls`'s citation window narrowed to one line it read `1049 passed, 7 failed`, walk B failed and walk A stayed green; both restored, the suite is green. A walk that would pass with its feature gone is no walk, and each asks the fragment rather than accepting a namesake. The one thing no walk can see: 872 `a.refs` links and 17,638 `a.use` links carry a `%HH` fragment — 574 distinct fragments over 195 pages, 872 of the index's 13,489 rows — and no percent-decoded form of any of them names an id in the run, 37,731 ids being there to name, so each resolves only because a browser tries the raw fragment before the decoded one. It is not a broken link today and no check can see the question, a check reading the href the page wrote; the fix would be `%` to `%25` in the hrefs, and that is its own decision, not taken here (2026-12-04) |
