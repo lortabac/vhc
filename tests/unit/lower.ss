@@ -20,6 +20,7 @@
         (only (vhc backend core-iface) vcore->iface)
         (only (vhc backend ir-iface) ir->iface)
         (only (vhc backend iface) print-iface)
+        (only (vhc backend statics) float-statics static-key)
         (prefix (ychr ground-types iface) iface:)
         (prefix (ychr ground-types core) core:)
         (prefix (ychr ground-types core_file) cf:)
@@ -1968,16 +1969,19 @@
       [(string) 'unlifted]
       [else 'caf])))
 
-;; The binder and tycon lines of the iface x, as print-iface writes
-;; them. Its refs are left out: the Core-only iface has none.
+;; The binder, tycon and static lines of the iface x, as print-iface
+;; writes them. Its refs are left out: the Core-only iface has none.
 (define (iface-entries x)
-  (filter (lambda (l) (or (starts-with? l "(binder ") (starts-with? l "(tycon ")))
+  (filter (lambda (l)
+            (or (starts-with? l "(binder ") (starts-with? l "(tycon ")
+                (starts-with? l "(static ")))
           (split-lines (call-with-string-output-port
                         (lambda (out) (print-iface out x))))))
 
 ;; The iface from the IR m and the Core-only iface of v (m's vcore)
-;; agree: the same binders (kind, rep, exported) and the same tycons
-;; (D216, Note [Top kinds] in (vhc backend rep)).
+;; agree: the same binders (kind, rep, exported), the same tycons
+;; (D216, Note [Top kinds] in (vhc backend rep)) and the same static
+;; entries.
 (define (ifaces-agree! what v m)
   (check-equal! (string-append what ": the IR iface is the Core-only one")
                 (iface-entries (vcore->iface v 0 0))
@@ -4132,3 +4136,91 @@
                            (let ([k (ir->datum (iface:binder-kind b))])
                              (if (pair? k) k (list k)))))
                    (iface:iface-binders (ir->iface xcall-m 0 0))))
+
+;;; static-forms.vcore: lowered after float-statics (Note [Static
+;;; forms] in (vhc backend statics)).
+
+(let* ([v (read-clean "tests/lower/static-forms.vcore")]
+       [fv (let-values ([(fv origins) (float-statics v)]) fv)]
+       [m (lower-with-stubs fv)]
+       [tops (map ir->datum (ir:module-binds m))]
+       [me (lambda (occ) (list 'e "main" "StaticForms" occ))]
+       [sp (lambda (occ) (list 'e "ghc-internal" "GHC.Internal.StaticPtr" occ))]
+       [unpack
+        '(var (e "ghc-internal" "GHC.Internal.CString" "unpackCString#") lifted #f)]
+       [i-hash (list 'e "ghc-internal" "GHC.Internal.Types" "I#")]
+       [static-var (lambda (k)
+                     (list 'var (me (string-append "$static:" (number->string k)))
+                           'lifted #f))]
+       [w64 (lambda (n) (list 'lit (list 'num 'word64 n)))])
+  (check-equal! "static-forms: lowering without the float is an internal error"
+                "makeStatic not floated: run float-statics first"
+                (lower-message v))
+  (check-equal! "static-forms: a bare makeStatic in lowering is an internal error"
+                "makeStatic not floated: run float-statics first"
+                (lower-message
+                 (cf:vcore-with-binds
+                  v (list (core:make-nonrec
+                           (int-id (e-name "StaticForms" "bare"))
+                           (core:make-var
+                            (ghc "GHC.Internal.StaticPtr.Internal" "makeStatic")))))))
+  (lints-clean! "static-forms" fv m)
+  (idempotent! "static-forms" m)
+  (ifaces-agree! "static-forms" fv m)
+  (check-equal! "static-forms: the strings"
+                (list (string->utf8 "main") (string->utf8 "StaticForms"))
+                (ir:module-strings m))
+  ;; The site: p1 is a CAF that forces $static:0.
+  (check-equal! "static-forms: p1 forces $static:0"
+                (list 'top (top "StaticForms" "p1" #f)
+                      (thunk (eval-in (lt "y" 0) (list 'atom (list 'use (static-var 0)))
+                                      (use (lt "y" 0)))))
+                (list-ref tops 1))
+  ;; The new top: a CAF that builds StaticPtr K1 K2 (StaticPtrInfo …)
+  ;; val, the strings as thunks of unpackCString# (an imported caf
+  ;; with the stubs: eval then apply).
+  (let-values ([(k1 k2) (static-key "main" "StaticForms" 0)])
+    (let* ([unpack-thunk (lambda (h k)
+                           (thunk (eval-in h (list 'atom (list 'use unpack))
+                                           (apply-ir h (list 'str k)))))]
+           [tuple (list 'e "ghc-internal" "GHC.Internal.Tuple" "(,)")]
+           [ptr (let-in (lt "r" 8)
+                        (con-ir (sp "StaticPtr") (w64 k1) (w64 k2) (u (lt "a" 7))
+                                (u (top "StaticForms" "val" #t)))
+                        (use (lt "r" 8)))]
+           [info (let-in (lt "a" 7)
+                         (con-ir (sp "StaticPtrInfo") (u (lx "a" 1)) (u (lx "a" 3))
+                                 (u (lt "a" 6)))
+                         ptr)]
+           [loc (let-in (lt "a" 4) (con-ir i-hash (lit 1))
+                        (let-in (lt "a" 5) (con-ir i-hash (lit 2))
+                                (let-in (lt "a" 6)
+                                        (con-ir tuple (u (lt "a" 4)) (u (lt "a" 5)))
+                                        info)))])
+      (check-equal! "static-forms: $static:0"
+                    (list 'top (static-var 0)
+                          (thunk (let-in (lx "a" 1) (unpack-thunk (lt "h" 0) 0)
+                                         (let-in (lx "a" 3) (unpack-thunk (lt "h" 2) 1)
+                                                 loc))))
+                    (list-ref tops 7))))
+  ;; e a function: a fun value as the last field.
+  (check! "static-forms: $static:1's e is a fun"
+          (contains? (format "~s" (list-ref tops 8)) "(fun ((var (l \"y\" 1) lifted #f))"))
+  ;; Every new top is a caf, in both ifaces, and each is a static entry.
+  (check-equal! "static-forms: the new tops are cafs"
+                (map (lambda (k) (cons (string-append "$static:" (number->string k)) 'caf))
+                     (iota 8))
+                (filter (lambda (p) (char=? (string-ref (car p) 0) #\$)) (iface-kinds fv)))
+  (check-equal! "static-forms: the static entries"
+                (map (lambda (k) (string-append "$static:" (number->string k))) (iota 8))
+                (map iface:static-top (iface:iface-statics (ir->iface m 0 0)))))
+
+;; static-scope.vcore: floated (closed local lets copied into the new
+;; tops, sites under an alt and in a rec group), it lowers, lints and
+;; its two ifaces agree.
+(let* ([v (read-clean "tests/lower/static-scope.vcore")]
+       [fv (let-values ([(fv origins) (float-statics v)]) fv)]
+       [m (lower-with-stubs fv)])
+  (lints-clean! "static-scope" fv m)
+  (idempotent! "static-scope" m)
+  (ifaces-agree! "static-scope" fv m))

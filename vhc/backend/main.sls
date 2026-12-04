@@ -33,6 +33,7 @@
           (vhc backend order)
           (only (vhc backend core-iface) vcore->iface)
           (only (vhc backend cross-check) cross-check)
+          (only (vhc backend statics) float-statics)
           (only (vhc backend ir-iface) ir->iface)
           (only (vhc backend lower) try-lower-vcore)
           (only (vhc backend ir-lint) vcore->lint-env lint-ir lint-problem->string)
@@ -223,9 +224,15 @@
                              (error 'core-only-iface
                                     (string-append "Core-only interface of " path ": "
                                                    (condition->string c)))])
-                    (some (vcore->iface v (input-hash in) rhash)))
+                    (some (vcore->iface (floated v) (input-hash in) rhash)))
                   none))]
         [else none])))
+
+  ;; v with its static forms floated (Note [Static forms] in (vhc
+  ;; backend statics)).
+  (define (floated v)
+    (let-values ([(fv origins) (float-statics v)])
+      fv))
 
   ;; What compile-file! gives for one file: its diags, a problem that
   ;; is no diag (an opt string, "PATH: …", for exit 2), and a note (an
@@ -265,7 +272,9 @@
 
   ;; The read phase is read-core of (vhc backend iface). Bad UTF-8
   ;; raises, with the port named path: run!'s guard prints it and
-  ;; stops (Note [One read per file]).
+  ;; stops (Note [One read per file]). Then the static forms are
+  ;; floated (Note [Lowering in compile]): every later step reads the
+  ;; floated module.
   (define (compile-body! opts timer runtime rhash finder path)
     (let* ([in (tm:with-phase! timer timing:read (lambda () (read-core path)))]
            [v (input-value in)]
@@ -289,8 +298,9 @@
                      [else
                       (file-problem diags path (string-append "internal error: "
                                                               (condition->string c)))])
-             (let ([r (tm:with-phase! timer timing:iface
-                                      (lambda () (load-imports v finder)))])
+             (let*-values ([(fv origins) (float-statics v)]
+                           [(r) (tm:with-phase! timer timing:iface
+                                                (lambda () (load-imports fv finder)))])
                (cond
                  [(import-result-problem r) => (lambda (p) (file-problem diags path p))]
                  [(import-result-failed r)
@@ -302,23 +312,25 @@
                  [(import-result-imports r)
                   => (lambda (imports)
                        (let ([ps (tm:with-phase! timer timing:iface
-                                                 (lambda () (cross-check v imports)))])
+                                                 (lambda () (cross-check fv imports)))])
                          (if (pair? ps)
                              (file-problem diags path (car ps))
-                             (compile-imported! opts timer runtime rhash finder path v
-                                                (input-hash in) diags imports))))]
+                             (compile-imported! opts timer runtime rhash finder path v fv
+                                                origins (input-hash in) diags imports))))]
                  [else (error 'compile-body! "no imports and no problem" path)]))))])))
 
   ;; Lowers, lints and compiles v, read from path with diags, against
-  ;; imports, then writes its .vbi and puts it in finder's cache. hash:
-  ;; the hash of the file (core_hash). The iface is built before the
-  ;; code, so a raise there leaves no new .so (Note [Lowering in
+  ;; imports, then writes its .vbi and puts it in finder's cache. fv: v
+  ;; floated; origins: the origin of each of its binds (float-statics).
+  ;; hash: the hash of the file (core_hash). The iface is built before
+  ;; the code, so a raise there leaves no new .so (Note [Lowering in
   ;; compile]).
-  (define (compile-imported! opts timer runtime rhash finder path v hash diags imports)
+  (define (compile-imported! opts timer runtime rhash finder path v fv origins hash diags
+                             imports)
     (let* ([h (cf:vcore-header v)]
            [unit (core:header-unit h)]
            [mname (core:header-module h)])
-      (let-values ([(m problem) (lower-and-lint! opts timer path v imports)])
+      (let-values ([(m problem) (lower-and-lint! opts timer path v fv origins imports)])
         (cond
           [problem
            => (lambda (o)
@@ -418,14 +430,18 @@
   ;; Lowers v, read from path, prints its IR with --dump-ir, and lints
   ;; it. Gives the IR module and none if all went well, else none and
   ;; what to report (Note [Lowering in compile]). Lowering and the lint
-  ;; are timed as lower, the dump is not.
-  (define (lower-and-lint! opts timer path v imports)
-    (match (tm:with-phase! timer timing:lower (lambda () (try-lower-vcore v imports)))
+  ;; are timed as lower, the dump is not. fv: v floated, the module
+  ;; lowered; origins: the origin of each of its binds. A diag goes at
+  ;; the line of the entry of v that its bind comes from.
+  (define (lower-and-lint! opts timer path v fv origins imports)
+    (match (tm:with-phase! timer timing:lower
+                           (lambda () (try-lower-vcore fv imports)))
       [(lower:lowered m)
        (when (options-dump-ir? opts)
          (dump-ir! m))
        (let ([ps (tm:with-phase! timer timing:lower
-                                 (lambda () (lint-ir (vcore->lint-env v imports) m)))])
+                                 (lambda ()
+                                   (lint-ir (vcore->lint-env fv imports) m)))])
          (if (null? ps)
              (values (some m) none)
              (values none
@@ -434,7 +450,8 @@
                                           "internal error: "
                                           (lint-problem->string (car ps))))))))]
       [(lower:unsupported k message)
-       (let ([d (diag-at path (+ (binds-first-line v) k) 1 message)])
+       (let ([d (diag-at path (+ (binds-first-line v) (vector-ref origins k)) 1
+                         message)])
          (values none (some (make-outcome (list d) none none))))]))
 
   ;; Makes the code of the IR module m, prints it with --dump-scheme,
@@ -579,6 +596,13 @@
 
   #| Note [Lowering in compile]
 
+  First, before the imports are read, compile floats the module's
+  static forms (float-statics, Note [Static forms] in (vhc backend
+  statics)), in the driver row of --timings (a module with no static
+  form costs one look at its extids). Every later step reads the floated
+  module: the imports and the cross-check, lowering, the lint and both
+  ifaces. A module with no makeStatic extid is left as it is.
+
   compile lowers each module (try-lower-vcore, with join points) and
   runs the IR lint on it, both timed as the lower phase. The .so and
   the .vbi are written only if both went well. What can go wrong:
@@ -586,10 +610,11 @@
   - a construct M2 does not lower (Note [Unsupported in M2] in (vhc
     backend lower)): a diag "unsupported in M2: …" at line LINE,
     column 1, LINE the line of the entry it is in (a rec entry is one
-    line). Exit 1. Only the first one of a module is reported.
+    line; a new $static top is at the line of the entry it came from).
+    Exit 1. Only the first one of a module is reported.
   - a lint problem: "PATH: internal error: IR lint: …", only the first
     one. Exit 2.
-  - any other raise while the file is lowered, its code made and
+  - any other raise while the file is floated, lowered, its code made and
     compiled (Note [Compiling the code]: a form codegen can't do yet
     is one), or its .vbi written: "PATH: internal error: TEXT" ("PATH:
     i/o error: TEXT" for an i/o error). Exit 2. compile-body!'s guard
@@ -627,6 +652,7 @@
   (timed as chez), with optimize-level from --level (3 by default, 2
   for a checked build) and no inspector or source information (§9.1).
   compile-to-port, not compile-file: there is no source file to write.
+  The static forms' table inserts are among the forms (step 7 there).
   The object goes to PATH.tmp and is renamed to PATH at the end,
   before the .vbi is written (Note [Lowering in compile]).
 

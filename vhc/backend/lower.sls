@@ -12,6 +12,7 @@
           (only (vhc backend primops) prep-rep primop-ok-for-speculation?
                 one-value-primop?)
           (only (vhc backend imports) prim-module?)
+          (only (vhc backend statics) makestatic-id?)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types core_file) cf:)
           (prefix (ychr ground-types iface) iface:)
@@ -23,6 +24,10 @@
 
   lower-vcore walks each top-level entry once, in file order. Per
   entry begin-entry! resets the scope and the fresh serials.
+
+  The input has its static forms floated already (float-statics,
+  Note [Static forms] in (vhc backend statics)): a makeStatic call
+  left here is an internal error.
 
   - Erasure: type args, casts and type binders go. A coarg is the
     zero-width void, as an arg and as a body (D172); a cobndr is a
@@ -873,6 +878,8 @@
     (let ([cr (lookup-con env name)]
           [x (lookup-ext env name)])
       (cond
+        [(and x (makestatic-id? name))
+         (error 'lower-var-app "makeStatic not floated: run float-statics first" e)]
         [(and cr (erased-con? cr) (pair? args))
          ;; Note [Unary class magic]. The worker has no TYPE for slots.
          (lower-ucm-app env (car args) (cdr args) (unknown-slots (cdr args)))]
@@ -2876,6 +2883,8 @@
   ;; primop, …: no-atom-name?). A local alias is its atom.
   (define (var-atom env name)
     (cond
+      [(and (makestatic-id? name) (some? (lookup-ext env name)))
+       (error 'var-atom "makeStatic not floated: run float-statics first" name)]
       ;; (##): a worker, but zero-width (Note [Unboxed tuples]).
       [(unit-worker? env name) (some ir:void)]
       [(no-atom-name? env name) none]

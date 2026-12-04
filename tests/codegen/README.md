@@ -127,3 +127,7 @@ ghc-internal modules they link against.
   test never loads ghc-internal. Tops: static cons, a string with
   \& cases, a cyclic list, a polymorphic None, and CAFs that raise
   (alone, in a lazy field, at a list's tail, after a char that waits).
+- static.vcore: static forms: two makeStatic calls and deRef, which
+  takes the value out of the first. The test floats it (read-vcore),
+  checks the spt-insert! forms with a runtime that has it and without,
+  loads it with a recorder for spt-insert!, and runs --dump-scheme.

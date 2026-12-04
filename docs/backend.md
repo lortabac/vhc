@@ -108,6 +108,10 @@ in.
 - Any other module: --out, then each --iface-dir in order, the first
   `<dir>/<unit>/<Module>.vbi` found.
 
+A module with static forms (see Static forms below) also needs the
+.vbi of `GHC.Internal.CString` and `GHC.Internal.StaticPtr`: the
+float adds their extids before the imports are read.
+
 ### Exit status
 
 0 every file compiled. 1 some file has a diag: a Core reader error,
@@ -152,7 +156,8 @@ exit 2 with the reader's message. The lines are the format line
 runtime hash, capi flag), then each binder, tycon, ref and static
 entry. A static entry is `(static #xK1 #xK2 "TOP")`: the 128-bit key
 of one static form, as two 64-bit halves, and the binder that holds
-its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`). The
+its `StaticPtr` (Note [Static entries] in `vhc/chr/iface.chr`), one
+per `$static:K` binder, in K order (see Static forms). The
 capi flag is `#f` for now. A .vbi of an older version is exit 2:
 "vhc-backend: PATH: backend interface version 2, this vhc-backend
 reads 3: compile the module again".
@@ -352,6 +357,64 @@ type app headed by a variable (`f Int`) is still an internal error
 concrete tycon, and the store has none. `tagToEnum#` at a type
 variable is an internal error too (GHC rejects it). Note [Primops]
 in `(vhc backend lower)`.
+
+## Static forms
+
+`static e` (GHC's StaticPointers) reaches the Core as
+`makeStatic @a loc e`, an extid of
+`GHC.Internal.StaticPtr.Internal`. Before anything else reads the
+module, compile floats each such call, at any depth, to a new top
+(`float-statics`, Note [Static forms] in `(vhc backend statics)`):
+
+    $static:K = /\tvs. let LETS in
+                  StaticPtr @a K1 K2
+                    (StaticPtrInfo (unpackCString# "UNIT")
+                                   (unpackCString# "MODULE") loc)
+                    e
+
+and the site becomes `$static:K @tvs`. As in GHC, the top is the
+`StaticPtr` value itself, and the table holds it.
+
+- K counts the forms of the module from 0: entries in module order,
+  left to right, then the new tops (so a form inside e comes after
+  all the others).
+- tvs: every type binder in scope at the site (lams and alts), outer
+  first.
+- LETS: a copy of each local let group that `loc` and `e` use,
+  transitively, in its original group and order (GHC accepts a free
+  variable let-bound to something closed, GHC-88431, and floats the
+  let with the form). The let also stays where it was. Core is pure,
+  so the copy is safe; the binding may be evaluated twice. A copy is
+  a second object, so code that relies on sharing (unsafePerformIO,
+  pointer equality, StableName) can tell. Usually there is none. Note
+  [Closed local lets].
+- The key is the FNV-1a 128 of `UNIT:MODULE:K` (UTF-8): K1 is its high
+  64 bits, K2 the low ones, two `Word64#` literals. Not GHC's MD5.
+- `$static:K` is a caf, not exported. Its .vbi gets a static entry
+  (see iface). The float adds the extids of `unpackCString#` and of
+  the two workers when they are missing.
+- At load, the module puts each entry in the static pointer table:
+  `(spt-insert! K1 K2 U:M.$static:K)`, after all its defines and
+  patches. Only when the runtime exports `spt-insert!` (checked at
+  compile time, like primops); without it nothing is emitted. The
+  runtime side (`spt-insert!`, `hs_spt_lookup` and friends) comes
+  with S05.T02.
+- Not done yet: a module with static entries is a root for
+  `vhc-link`.
+- Internal errors (exit 2): a free variable of `loc` or `e` bound by
+  a lambda, a case or an alt, or by a let that needs one (the message
+  names the form's variable). A strict (bang) let, `let !x = …`, is a
+  case in Core, so its variable is not taken along yet and is an
+  internal error for now, though GHC accepts it when the rhs is
+  closed. Also: an under- or over-applied or bare `makeStatic`; no
+  extdecl for `StaticPtr` or `StaticPtrInfo`; a `makeStatic` that
+  reaches lowering.
+- The module now needs `GHC.Internal.CString`, which its header deps
+  may not name, so the compile order may not put CString first. When
+  CString is given in the same run but not compiled yet, its Core-only
+  interface is used, as for any need the headers don't show.
+- A diag in a new top ("unsupported in M2: …") is at the line of the
+  entry the form came from.
 
 ## Rep-polymorphic primop results
 

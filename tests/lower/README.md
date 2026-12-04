@@ -5,7 +5,8 @@ clean. The test lowers it, compares each top with a datum, checks
 that the module's decls are the file's, and runs the IR lint on the
 IR ((vhc backend ir-lint)). Every file lowers as a whole except
 unsupported.vcore and reppoly.vcore: their entries are lowered one
-at a time. Entries
+at a time. static-forms.vcore, static-scope.vcore and static-diag.vcore
+are lowered after float-statics, as compile does. Entries
 are one line each (the canonical text, D163).
 
 Each NAME.vcore is built from src/NAME.ss by `make
@@ -186,6 +187,23 @@ source again and compares it with the committed .vcore.
   forced: shared), a caf stub (const). The alias tops stay CAFs, and
   an atom use still names them. The test also checks top-alias and
   the iface kinds.
+- static-forms.vcore: static forms (makeStatic calls, Note [Static
+  forms] in (vhc backend statics)): under a lambda, several in one
+  module and two in one entry, e an own CAF, a CAF-shaped app and a
+  function, a site under a type lambda, a nested one. The
+  StaticPtr and StaticPtrInfo extdecls are as the plugin gives them.
+  tests/unit/statics.ss checks the float, lower.ss the lowered
+  $static tops.
+- static-scope.vcore: static forms and what is in scope: closed
+  local lets the form uses (a local recursive go, a local rec CAF xs,
+  a chain of nonrec lets, one not taken), a site inside the rec group
+  it uses, a site under a lam's and an existential alt's type binders
+  (outer first), a site in a top-level rec group. tests/unit/statics.ss
+  checks the float, lower.ss the lowering.
+- static-diag.vcore: a static form whose e has a label literal, for
+  the diag line of a new top (tests/unit/statics.ss, through
+  bin/vhc-backend), and an unpackCString# extid the float must not
+  add twice.
 
 ## Where each construct is used
 

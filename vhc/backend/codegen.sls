@@ -11,8 +11,9 @@
           (vhc backend literal)
           (only (vhc backend primops) lookup-primop prep-rep)
           (only (vhc backend rep) flat-reps strict-leaves? leaf-slots)
-          (only (vhc backend core-iface) named-tycons)
+          (only (vhc backend core-iface) named-tycons e-occ)
           (only (vhc backend imports) imports-tycons imports-fun-arity)
+          (only (vhc backend statics) static-entries)
           (prefix (ychr ground-types core) core:)
           (prefix (ychr ground-types iface) iface:)
           (prefix (ychr ground-types ir) ir:)
@@ -38,7 +39,15 @@
      …)), a pap is a lambda too, a CAF is a thunk, a string top is an
      alias of its U:M.%sK. None of them reads a top at load;
   5. the con tops, in build order (Note [Static cons]);
-  6. their patches.
+  6. their patches;
+  7. one (spt-insert! K1 K2 U:M.$static:K) per static entry of the
+     module, in K order (Note [Static forms] in (vhc backend
+     statics)), only when the runtime exports spt-insert! (D215's
+     rule, as for primops: Note [Prims]). Else nothing: the module
+     still loads, and its static pointers are not in the table. They
+     come last, so each $static:K top holds its thunk by then. The
+     module is a top-level program loaded with load, so they run at
+     load.
 
   vhc-backend compiles the forms as one program (compile-to-port), so
   each define is a Chez top-level variable. A reference to another
@@ -533,8 +542,9 @@
 
   ;; The defines of the tops of m (Note [Module forms]): the other tops
   ;; in module order, each after its code procedures, then the con
-  ;; tops and their patches (Note [Static cons]). Each top has its own
-  ;; env, filled before its code is made.
+  ;; tops and their patches (Note [Static cons]), then the static
+  ;; table inserts. Each top has its own env, filled before its code is
+  ;; made.
   (define (top-defines m imports funs data runtime sigs)
     (let* ([tops (ir:module-binds m)]
            [top-cg (lambda (t)
@@ -550,9 +560,24 @@
                                       (cons (top->datum g t) acc))))
                           '()
                           (filter (lambda (t) (not (con-top? t))) tops))
-              (con-top-defines top-cg (filter con-top? tops)))))
+              (con-top-defines top-cg (filter con-top? tops))
+              (static-inserts m runtime))))
 
   (define (con-top? t) (ir:con? (ir:top-rhs t)))
+
+  ;; Step 7 of Note [Module forms]: the spt-insert! of each static
+  ;; entry of m, when runtime (a set of names) has spt-insert!.
+  (define (static-inserts m runtime)
+    (let ([unit (ir:module-unit m)]
+          [mname (ir:module-module m)])
+      (if (hashtable-contains? runtime 'spt-insert!)
+          (map (lambda (s)
+                 (let ([x (top-symbol (core:make-e unit mname (iface:static-top s)))])
+                   `(spt-insert! ,(iface:static-k1 s) ,(iface:static-k2 s) ,x)))
+               (static-entries unit mname
+                               (map (lambda (t) (e-occ (ir:var-name (ir:top-bndr t))))
+                                    (ir:module-binds m))))
+          '())))
 
   ;; The define of the top t, not a con.
   (define (top->datum g t)

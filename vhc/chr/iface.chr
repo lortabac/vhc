@@ -127,9 +127,12 @@
 % the form's 128-bit key, the FNV-1a of "unit:module:K" (k1 its high
 % 64 bits, k2 its low 64 bits), and top, the occ of the top-level
 % binder that holds its StaticPtr value (Note [Own names are occs]).
-% Not done yet: at load, the module puts each entry in the static
-% pointer table, and a module with an entry is a root of the link
-% (D99, D124), so nothing may drop it or its top.
+% At load, the module puts each entry in the static pointer table,
+% when the runtime exports spt-insert! (step 7 of Note [Module forms]
+% in (vhc backend codegen)). The entries come from the occs of the
+% tops (static-entries in (vhc backend statics)). Not done yet: a
+% module with an entry is a root of the link (D99, D124), so nothing
+% may drop it or its top.
 % capi is #t when the module has a capi stub, a C file next to its
 % object (D227, D228). #f for now: nothing fills it yet.
 %
