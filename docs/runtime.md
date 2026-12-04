@@ -657,21 +657,24 @@ probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
   The GHC side narrows the results of `byteSwap16/32#` and
   `bitReverse8/16/32#` to N bits, since GHC leaves the bits above N
   undefined. It checks every occ is an export and every export is
-  in the output. Without GHC it prints
-  `rt-primops-oracle: skipped (no GHC: …)` and compares nothing; with
-  a GHC other than 9.14.1 it skips too, with its version. GHC's own
-  up-to-date check makes the second pass cheap.
+  in the output. The `Float#` libm ops may be 1 ulp off GHC's; the
+  test prints how many lines were (see primops-float). Without GHC
+  it prints `rt-primops-oracle: skipped (no GHC: …)` and compares
+  nothing; with a GHC other than 9.14.1 it skips too, with its
+  version. GHC's own up-to-date check makes the second pass cheap.
 - `tests/unit/rt-primops.ss`: the undefined cases, canonical results
   (carries are 0 or 1), quotRem values, `mulIntMayOflo#` is 0 iff the
   product fits, GHC's values for a few carry ops (pinned for when GHC
   is missing), the inlining check.
 - `tests/unit/primops-contract.ss` (not rt-, it needs the backend):
-  each export is a table primop, its arity is the number of non-zero
-  args, its result count the number of non-zero parts (at least 1),
-  and the list of exports. A primop with a rep-polymorphic result
-  (`raise#`…) must raise a `&haskell-exception` instead. Sample args:
-  1, 1.0, a 64-byte bytevector for `unlifted`, the address of a
-  pinned 64-byte buffer for `addr`, 0 for a levity-polymorphic arg.
+  only the `prim:` exports of each library are checked (`rts:`
+  entries and helpers are skipped). Each one is a table primop, its
+  arity is the number of non-zero args, its result count the number
+  of non-zero parts (at least 1), and the list of exports. A primop
+  with a rep-polymorphic result (`raise#`…) must raise a
+  `&haskell-exception` instead. Sample args: 1, 1.0, a 64-byte
+  bytevector for `unlifted`, the address of a pinned 64-byte buffer
+  for `addr`, 0 for a levity-polymorphic arg.
 
 A new primop library adds a section to `Oracle.hs`, a token kind if
 its values are not integers (in `token->value` and `value->token`),
@@ -719,10 +722,12 @@ the `Int#` and `Word#` helpers.
 ## (vhc runtime primops-float)
 
 `vhc/runtime/primops-float.sls` holds the `Double#` and `Float#`
-primops and the conversions from `Int#` and `Word#`: 15 for
-`Double#`, 15 for `Float#` and 4 conversions, 34 in all. Names, the
-contract and the tests are as for primops-int above. It imports only
-`(chezscheme)`, and the source is the same in both variants.
+primops and the conversions from `Int#` and `Word#`: 38 for
+`Double#`, 37 for `Float#`, 4 conversions and 8 fma ops, 87 in all.
+It also has 4 RTS entries (below). Names, the contract and the tests
+are as for primops-int above. It imports `(chezscheme)` and
+`foreign-call` from ffi (for libm), and the source is the same in
+both variants.
 
 | Type | Value |
 |---|---|
@@ -748,30 +753,142 @@ contract and the tests are as for primops-int above. It imports only
 - `double2Int#` and `float2Int#` truncate: `flonum->fixnum` below
   2^60, else `exact` (the value is already an integer).
 
-Undefined cases (Note [Undefined float primops]):
+### Transcendentals
+
+- `Double#`: `exp log sin cos tan asin acos atan` are Chez's `flexp`,
+  `fllog`, … (inline calls into libm). `sinh cosh tanh asinh acosh
+  atanh expm1 log1p` call libm through `foreign-call`, so they are
+  looked up at their first call, as a `ccall` is: that call needs
+  `eval` (the compiler), and a missing symbol is a Chez error, not a
+  Haskell exception. Chez has no `fl`
+  version of them, its generic `acosh`/`atanh` give complex numbers
+  out of their domain, and its `log1p` is not libm's. `**##` is `flexpt`
+  (libm's `pow`: `(flexpt +nan.0 0.0)` is 1.0). GHC calls the same
+  glibc functions, so the results are the same bits.
+- `Float#`: the double function, then `flsingle`. GHC calls glibc's
+  float functions (`expf`, `sinf`, …). Some of those are not correctly
+  rounded, so ours (one rounding of a result within 1 ulp) can differ
+  by 1 ulp. Measured with glibc 2.42 over 44M binary32 inputs: `sin`
+  0.69%, `cos` 0.66%, `log` 0.01%, `exp` 0.004% of inputs, always 1
+  ulp; the other 12 never differ (glibc uses correctly rounded code
+  for them). `powerFloat#` differs on about 0.06% of random pairs.
+  Ours is the more accurate one. The oracle allows 1 ulp for these 17
+  ops (below).
+
+### Min and max
+
+`(if (fl< a b) a b)` and `(if (fl> a b) a b)`: GHC's x86 code at -O0
+(`minsd`/`maxsd`). primops.txt leaves the result unspecified for NaN
+or equal args. Here, with a NaN in either arg, or with 0.0 against
+−0.0, the second arg comes back (Note [Min and max]). With -O GHC may
+swap the args. The `Float#` ones are aliases.
+
+### Decode
+
+As `rts/StgPrimFloat.c`, from the raw bits: x = sign · mantissa ·
+2^exp. A normal mantissa gets its hidden bit (exp = field − 1075, or
+− 150 for `Float#`). A denormal one is shifted up until that bit is
+set, and exp goes down by the shift. NaN and inf go through the same
+rule (+inf is (2^52, 972)).
+
+| Primop | Returns |
+|---|---|
+| `decodeDouble_2Int#` | `(values sign hi lo exp)`: sign ±1, the mantissa's high and low 32 bits |
+| `decodeDouble_Int64#` | `(values mantissa exp)`, the mantissa signed |
+| `decodeFloat_Int#` | `(values mantissa exp)`, the mantissa signed |
+
+Zero gives mantissa 0 and exp 0.
+
+### Casts
+
+Through a bytevector, native byte order: `ieee-double`/`u64` and
+`ieee-single`/`u32`. `castDoubleToWord64#` may give a bignum, the
+canonical `Word64#`. A double sNaN keeps its bits. A float sNaN does
+not (see below).
+
+### FMA
+
+`fmadd x y z` is x·y+z with one rounding. GHC's C fallback (-O0, no
+`-mfma`) computes the other three as `fma(x, y, −z)`, `fma(−x, y, z)`
+and `fma(−x, y, −z)`, and so do we, so the signs of zero results
+match. The finite case is done in exact rationals: `inexact` rounds
+to a double, `exact->single` (a local helper) to binary32. Going
+through a double would round twice for `Float#`. A zero sum takes the
+IEEE sign rule; an inf or NaN arg gives `(fl+ (fl* x y) z)`, or `z`
+when only `z` is not finite. Ratnums make these slow (hundreds of
+ns), but `base` doesn't use them.
+
+### RTS entries
+
+C functions that `base` calls by `ccall unsafe`. They live here, with
+the float code (Note [RTS names]); the tests check only `prim:` names
+against the primop table.
+
+| RTS entry | C type | Returns |
+|---|---|---|
+| `(rts:rintDouble x)` | `double (double)` | x rounded to an integer, ties to even. \|x\| ≤ 0.5 gives +0.0, even −0.0 and −0.5 (GHC's C doesn't care about −0.0 there) |
+| `(rts:rintFloat x)` | `float (float)` | the same: an alias |
+| `(rts:__int_encodeDouble j e)` | `double (I_, I_)` | j · 2^e: `(double)\|j\|`, then `ldexp`, then the sign. Two roundings, as GHC |
+| `(rts:__word_encodeDouble j e)` | `double (W_, I_)` | the same, with no sign |
+
+`rintDouble` and `rintFloat` come from ghc-internal's
+`cbits/primFloat.c` (`RealFracMethods`), the encodes from
+`rts/StgPrimFloat.c` (`integerEncodeDouble#`, and `Float` through
+`double2Float#`). As with thread's entries, compiled code reaches
+them only from S05.T01's `rts:` dispatch in `foreign-call`. The
+tests call them directly.
+
+### Undefined cases
+
+Note [Undefined float primops]:
 
 | Case | GHC | Ours |
 |---|---|---|
 | `double2Int#`/`float2Int#` of NaN, ±inf, or out of [−2^63, 2^63) | undefined; x86_64 `cvttsd2si` gives `minBound` | `minBound` (aarch64 would saturate) |
 | NaN sign and payload | not promised | not promised: `(fl/ 0.0 0.0)` is `FFF8…`, `+nan.0` is `7FF8…` |
+| `decodeDouble_2Int#` of ±0.0 | the sign word is never written: garbage | `(values 1 0 0 0)` |
+| `__int_encodeDouble` of `minBound` | signed overflow in C's abs; the compiled RTS gives a positive result: (minBound, 0) is +2^63 | the same positive result |
+| a binary32 signalling NaN | `castFloatToWord32#` gives the bits back | it turns quiet (bit 22 set) when it becomes a flonum: 7f800001 comes back as 7fc00001. `writeFloatArray#` too |
+| min/max of NaN or equal args | unspecified | the second arg (see above) |
 
-Inlining: the hot set of `rt-primops.ss` also has the six comparisons
-of each type, `+## -## *## /##` and `plus/minus/times/divideFloat#`.
-`double2Int#`, `float2Int#`, `int2Float#` and `word2Float#` stay
-calls.
+### Inlining
 
-Oracle tokens: a `Double#` is `d:` and 16 hex digits, a `Float#` `f:`
-and 8, the raw bits (`castDoubleToWord64`, `castFloatToWord32`). A
-NaN result is `d:nan` or `f:nan`, so all NaNs are equal; args keep
-their bits. A `Float#` result must also be binary32, or it is a
-mismatch. Inputs: ±0, ties for truncation, the edges of the `Int#`
-range as doubles, the largest and smallest values, ±inf, NaN, pairs
-of a subset for binary ops, doubles that round in binary32, and
-ints and words of the form 2^k+2^(k−24)+1 for the conversions.
-`double2Int#` gets only inputs in [−2^63, 2^63).
+The hot set of `rt-primops.ss` also has the six comparisons of each
+type, `+## -## *## /##` and `plus/minus/times/divideFloat#`. The
+`fl` transcendentals, `**##`, `powerFloat#`, min/max and the casts
+inline too. `double2Int#`, `float2Int#`, `int2Float#`, `word2Float#`,
+the libm calls through `foreign-call`, decode and fma stay calls.
 
-Left for M3: transcendentals and `**##`/`powerFloat#`, `decode*`,
-`cast*`, `min`/`max` (−0.0 and NaN rules to check), the fma ops.
+### Oracle
+
+Tokens: a `Double#` is `d:` and 16 hex digits, a `Float#` `f:` and 8,
+the raw bits (`castDoubleToWord64`, `castFloatToWord32`). A NaN
+result is `d:nan` or `f:nan`, so all NaNs are equal; args keep their
+bits. A `Float#` result must also be binary32, or it is a mismatch.
+An RTS entry's line has `rts:NAME` as its occ.
+
+Inputs: ±0, ties for truncation, the edges of the `Int#` range as
+doubles, the largest and smallest values, ±inf, NaN, pairs of a
+subset for binary ops, doubles that round in binary32, and ints and
+words of the form 2^k+2^(k−24)+1 for the conversions. `double2Int#`
+gets only inputs in [−2^63, 2^63). The transcendentals add the edges
+of each domain (±1, below −1), exp overflow and underflow, tiny args
+for `expm1`/`log1p`, and big ones for the argument reduction. `pow`
+gets all pairs of 20 values with its special cases. Decode and casts
+get denormals, the largest fraction, NaN payloads and a double sNaN
+(no float sNaN). fma gets every triple of 9 values (±0, ±1, 0.1, 3,
+inf, NaN, the smallest denormal) and a few cancellations, underflows
+and overflows. rint gets ties, ±0.5 and 2^52−0.5; encode, mantissas
+that round when made a double against exponents at the edges of the
+double range and past a C int. `decodeDouble_2Int#` gets no zeros.
+
+The `Float#` transcendentals and `powerFloat#` pass when each result
+is within 1 ulp of GHC's: both finite, the same sign, bits 1 apart.
+The test prints how many lines that let through
+(`rt-primops-oracle: N Float# lines within 1 ulp of GHC`), and fails
+when there are more than 5: a wrong rounding in one op would make
+about half of its lines 1 ulp off. With glibc 2.42 it is 1: `logFloat#` of `3f7ffffe`, where GHC gives `b4000000`
+and ours, the correctly rounded one, `b4000001`.
 
 ## (vhc runtime ffi): string literals
 
@@ -871,9 +988,12 @@ A primcall (`foreign import prim`) of RTS label L calls `rts:L`.
 `(rts-symbol label)` in `(vhc backend names)` makes the name (Note
 [RTS names]). ffi has the two panic entries; thread has the three
 thread entries (see (vhc runtime thread)); stable has
-`hs_free_stable_ptr` (see (vhc runtime stable)). A `ccall` (not a primcall)
-reaches an `rts:` entry only from S05.T01, which adds the `rts:`
-dispatch to `foreign-call`. Until then the tests call them directly.
+`hs_free_stable_ptr` (see (vhc runtime stable)); primops-float has
+`rintDouble`, `rintFloat`, `__int_encodeDouble` and
+`__word_encodeDouble` (see (vhc runtime primops-float)). A `ccall`
+(not a primcall) reaches an `rts:` entry only from S05.T01, which
+adds the `rts:` dispatch to `foreign-call`. Until then the tests call
+them directly.
 
 | Export | What it does |
 |---|---|

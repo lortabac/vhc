@@ -3,8 +3,8 @@
 ;;; Note [Undefined narrow primops] in primops-narrow.sls, Note
 ;;; [Undefined float primops] in primops-float.sls), canonical
 ;;; results, the values of quotRem, NaN and -0.0, the int2Float#
-;;; rounding, and which procedures Chez inlines. An rt- test: it runs
-;;; against both variants.
+;;; rounding, the float RTS entries, and which procedures Chez
+;;; inlines. An rt- test: it runs against both variants.
 (import (chezscheme) (tests harness)
         (vhc runtime exception)
         (vhc runtime primops-int)
@@ -41,7 +41,7 @@
 
 (check-equal! "primops-int: 135 exports" 135 (length int-exports))
 (check-equal! "primops-narrow: 120 exports" 120 (length narrow-exports))
-(check-equal! "primops-float: 34 exports" 34 (length float-exports))
+(check-equal! "primops-float: 91 exports" 91 (length float-exports))
 (check-equal! "primops-addr: 59 exports" 59 (length addr-exports))
 (check-equal! "primops-bytearray: 57 exports" 57 (length bytearray-exports))
 (check-equal! "primops-misc: 6 exports" 6 (length misc-exports))
@@ -51,21 +51,38 @@
                '(vhc runtime primops-float) '(vhc runtime primops-addr)
                '(vhc runtime primops-bytearray) '(vhc runtime primops-misc)))
 
-(define exports
+(define all-exports
   (append int-exports narrow-exports float-exports addr-exports bytearray-exports
           misc-exports))
 
-(check-equal! "every export starts with prim:" '()
-              (filter (lambda (x)
-                        (let ([s (symbol->string x)])
-                          (not (and (> (string-length s) 5)
-                                    (string=? (substring s 0 5) "prim:")))))
-                      exports))
+;; Does the name of symbol x start with prefix?
+(define (named? prefix x)
+  (let ([s (symbol->string x)])
+    (and (> (string-length s) (string-length prefix))
+         (string=? (substring s 0 (string-length prefix)) prefix))))
+
+(check-equal! "every export starts with prim: or rts:" '()
+              (filter (lambda (x) (not (or (named? "prim:" x) (named? "rts:" x))))
+                      all-exports))
+
+;; RTS entries live in the library of their domain. Here only
+;; primops-float has some.
+(check-equal! "the rts: entries are primops-float's four"
+              '(rts:__int_encodeDouble rts:__word_encodeDouble rts:rintDouble
+                rts:rintFloat)
+              (sort-symbols (filter (lambda (x) (named? "rts:" x)) all-exports)))
+
+(check-equal! "primops-float: 87 prim:, 4 rts:" '(87 4)
+              (list (length (filter (lambda (x) (named? "prim:" x)) float-exports))
+                    (length (filter (lambda (x) (named? "rts:" x)) float-exports))))
 
 (check-equal! "every export is a procedure" '()
               (filter (lambda (x)
                         (not (procedure? (eval x env))))
-                      exports))
+                      all-exports))
+
+;; The primops: the rest of the file checks only these.
+(define exports (filter (lambda (x) (named? "prim:" x)) all-exports))
 
 ;;; Division by zero raises divZero
 
@@ -585,6 +602,49 @@
    (check! (format "negateFloat# ~a: binary32" x) (binary32? (prim:negateFloat^ x))))
  float-args)
 
+;; The Float# math ops.
+(for-each
+ (lambda (name)
+   (let ([f (eval (string->symbol (format "prim:~aFloat^" name)) env)])
+     (for-each
+      (lambda (x)
+        (check! (format "~aFloat# ~a: binary32" name x) (binary32? (f x))))
+      float-args)))
+ '("exp" "log" "sin" "cos" "tan" "asin" "acos" "atan" "sinh" "cosh" "tanh" "asinh"
+   "acosh" "atanh" "expm1" "log1p"))
+
+(for-each
+ (lambda (name+proc)
+   (for-each
+    (lambda (a)
+      (for-each
+       (lambda (b)
+         (check! (format "~a ~a ~a: binary32" (car name+proc) a b)
+                 (binary32? ((cdr name+proc) a b))))
+       float-args))
+    float-args))
+ (list (cons "powerFloat#" prim:powerFloat^) (cons "minFloat#" prim:minFloat^)
+       (cons "maxFloat#" prim:maxFloat^)))
+
+(for-each
+ (lambda (name+proc)
+   (for-each
+    (lambda (x)
+      (for-each
+       (lambda (y)
+         (check! (format "~a ~a ~a ~a: binary32" (car name+proc) x y x)
+                 (binary32? ((cdr name+proc) x y x))))
+       float-args))
+    float-args))
+ (list (cons "fmaddFloat#" prim:fmaddFloat^) (cons "fmsubFloat#" prim:fmsubFloat^)
+       (cons "fnmaddFloat#" prim:fnmaddFloat^) (cons "fnmsubFloat#" prim:fnmsubFloat^)))
+
+(for-each
+ (lambda (w)
+   (check! (format "castWord32ToFloat# ~a: binary32" w)
+           (binary32? (prim:castWord32ToFloat^ w))))
+ (list 0 1 #x7f7fffff #x7f800000 #x80000000 #xffffffff #x7fc00001 #x00800000))
+
 (for-each
  (lambda (x)
    (check! (format "double2Float# ~a: binary32" x) (binary32? (prim:double2Float^ x))))
@@ -604,6 +664,168 @@
         (not (fl= (prim:plusFloat^ (flsingle 0.1) (flsingle 0.2))
                   (fl+ (flsingle 0.1) (flsingle 0.2)))))
 (check-equal! "2^24 plusFloat# 1 rounds" 16777216.0 (prim:plusFloat^ 16777216.0 1.0))
+
+;;; Float and Double math
+
+;; The bits of a binary32 flonum.
+(define (single-bits x) (prim:castFloatToWord32^ x))
+
+;; Libm, not Chez's generic versions: no complex results, and expm1
+;; and log1p keep tiny args. sinh 1 is glibc's value.
+(check-equal! "sinhDouble# 1.0" #x3ff2cd9fc44eb982 (bits (prim:sinhDouble^ 1.0)))
+(check! "acoshDouble# 0.5 is NaN" (nan? (prim:acoshDouble^ 0.5)))
+(check! "atanhDouble# 2.0 is NaN" (nan? (prim:atanhDouble^ 2.0)))
+(check! "logDouble# -1.0 is NaN" (nan? (prim:logDouble^ -1.0)))
+(check! "log1pDouble# -1.0 is -inf" (same-double? -inf.0 (prim:log1pDouble^ -1.0)))
+(check! "expm1Double# 1e-300" (same-double? 1e-300 (prim:expm1Double^ 1e-300)))
+(check! "log1pDouble# 1e-300" (same-double? 1e-300 (prim:log1pDouble^ 1e-300)))
+(check! "**## NaN 0.0 is 1.0" (same-double? 1.0 (prim:**^^ +nan.0 0.0)))
+(check! "**## 1.0 NaN is 1.0" (same-double? 1.0 (prim:**^^ 1.0 +nan.0)))
+(check! "**## -2.0 1/3 is NaN" (nan? (prim:**^^ -2.0 (/ 1.0 3.0))))
+(check-equal! "expFloat# 1.0" #x402df854 (single-bits (prim:expFloat^ 1.0)))
+
+;; Min and max: the second arg on NaN or equal args (Note [Min and
+;; max]). GHC's values.
+(check! "minDouble# NaN 1.0 is 1.0" (same-double? 1.0 (prim:minDouble^ +nan.0 1.0)))
+(check! "minDouble# 1.0 NaN is NaN" (nan? (prim:minDouble^ 1.0 +nan.0)))
+(check! "maxDouble# NaN 1.0 is 1.0" (same-double? 1.0 (prim:maxDouble^ +nan.0 1.0)))
+(check! "minDouble# 0.0 -0.0 is -0.0" (same-double? -0.0 (prim:minDouble^ 0.0 -0.0)))
+(check! "maxDouble# -0.0 0.0 is 0.0" (same-double? 0.0 (prim:maxDouble^ -0.0 0.0)))
+(check! "maxDouble# 0.0 -0.0 is -0.0" (same-double? -0.0 (prim:maxDouble^ 0.0 -0.0)))
+(check! "minFloat# 1.0 2.0 is 1.0" (same-double? 1.0 (prim:minFloat^ 1.0 2.0)))
+
+;; Decode. GHC leaves the sign of a zero in decodeDouble_2Int# unset;
+;; we give 1 (Note [Undefined float primops]).
+(check-equal! "decodeDouble_2Int# 0.0" '(1 0 0 0)
+              (values-of (lambda () (prim:decodeDouble_2Int^ 0.0))))
+(check-equal! "decodeDouble_2Int# -0.0" '(1 0 0 0)
+              (values-of (lambda () (prim:decodeDouble_2Int^ -0.0))))
+(check-equal! "decodeDouble_Int64# -0.0" '(0 0)
+              (values-of (lambda () (prim:decodeDouble_Int64^ -0.0))))
+(check-equal! "decodeFloat_Int# -0.0" '(0 0)
+              (values-of (lambda () (prim:decodeFloat_Int^ -0.0))))
+;; GHC's values (the oracle has them too).
+(check-equal! "decodeDouble_2Int# 5e-324" (list 1 (expt 2 20) 0 -1126)
+              (values-of (lambda () (prim:decodeDouble_2Int^ 5e-324))))
+(check-equal! "decodeDouble_2Int# -1.5" (list -1 (* 3 (expt 2 19)) 0 -52)
+              (values-of (lambda () (prim:decodeDouble_2Int^ -1.5))))
+(check-equal! "decodeDouble_Int64# 5e-324" (list (expt 2 52) -1126)
+              (values-of (lambda () (prim:decodeDouble_Int64^ 5e-324))))
+(check-equal! "decodeDouble_Int64# +inf" (list (expt 2 52) 972)
+              (values-of (lambda () (prim:decodeDouble_Int64^ +inf.0))))
+(check-equal! "decodeFloat_Int# 1.4e-45" (list (expt 2 23) -172)
+              (values-of (lambda () (prim:decodeFloat_Int^ 1.401298464324817e-45))))
+(check-equal! "decodeFloat_Int# NaN 7fc00000" '(12582912 105)
+              (values-of (lambda ()
+                           (prim:decodeFloat_Int^ (prim:castWord32ToFloat^ #x7fc00000)))))
+
+;; Casts. A float sNaN turns quiet (Note [Undefined float primops]);
+;; GHC gives 7f800001 back.
+(check-equal! "float sNaN 7f800001 comes back quiet" #x7fc00001
+              (prim:castFloatToWord32^ (prim:castWord32ToFloat^ #x7f800001)))
+(check-equal! "a double sNaN keeps its bits" #x7ff0000000000001
+              (prim:castDoubleToWord64^ (prim:castWord64ToDouble^ #x7ff0000000000001)))
+(check-equal! "a quiet float NaN keeps its payload" #xffc00001
+              (prim:castFloatToWord32^ (prim:castWord32ToFloat^ #xffc00001)))
+(check-equal! "castDoubleToWord64# -0.0" (expt 2 63) (prim:castDoubleToWord64^ -0.0))
+(check! "castWord64ToDouble# 2^63 is -0.0"
+        (same-double? -0.0 (prim:castWord64ToDouble^ (expt 2 63))))
+(check-equal! "castFloatToWord32# 1.0" #x3f800000 (prim:castFloatToWord32^ 1.0))
+
+;; FMA: GHC's values.
+(let ([a (+ 1.0 (expt 2.0 -12))])
+  (check-equal! "fmaddFloat# rounds once" #x3f801001
+                (single-bits (prim:fmaddFloat^ a a (expt 2.0 -50)))))
+(check! "fmaddDouble# (1+2^-52)(1-2^-52)-1 is -2^-104"
+        (let ([a (+ 1.0 (expt 2.0 -52))] [b (- 1.0 (expt 2.0 -52))])
+          (same-double? (- (expt 2.0 -104)) (prim:fmaddDouble^ a b -1.0))))
+(check! "fnmaddDouble# 0.0 1.0 -0.0 is -0.0"
+        (same-double? -0.0 (prim:fnmaddDouble^ 0.0 1.0 -0.0)))
+(check! "fmaddDouble# 1.0 1.0 -1.0 is +0.0"
+        (same-double? 0.0 (prim:fmaddDouble^ 1.0 1.0 -1.0)))
+(check! "fmsubDouble# -1.0 1.0 -1.0 is +0.0"
+        (same-double? 0.0 (prim:fmsubDouble^ -1.0 1.0 -1.0)))
+(check! "fmaddDouble# inf 0.0 1.0 is NaN" (nan? (prim:fmaddDouble^ +inf.0 0.0 1.0)))
+(check! "fmaddDouble# 1e300 1e300 -inf is -inf"
+        (same-double? -inf.0 (prim:fmaddDouble^ 1e300 1e300 -inf.0)))
+(check! "fmaddDouble# 1.0 1.0 NaN is NaN" (nan? (prim:fmaddDouble^ 1.0 1.0 +nan.0)))
+(check! "fmaddDouble# -2^-600 2^-600 0.0 is -0.0"
+        (same-double? -0.0 (prim:fmaddDouble^ (- (expt 2.0 -600)) (expt 2.0 -600) 0.0)))
+(check! "fmaddDouble# 2^-537 2^-537 2^-1074 is 2^-1073"
+        (same-double? (expt 2.0 -1073)
+                      (prim:fmaddDouble^ (expt 2.0 -537) (expt 2.0 -537) 5e-324)))
+
+;; The binary32 rounding of fma. Where the exact sum is a double, one
+;; flsingle of it is right.
+(for-each
+ (lambda (x)
+   (for-each
+    (lambda (y)
+      (let ([z (flsingle 0.1)])
+        (when (and (flfinite? x) (flfinite? y))
+          (let* ([q (+ (* (exact x) (exact y)) (exact z))]
+                 [d (inexact q)])
+            (when (and (not (= q 0)) (= (exact d) q))
+              (check! (format "fmaddFloat# ~a ~a ~a: one rounding" x y z)
+                      (same-double? (flsingle d) (prim:fmaddFloat^ x y z))))))))
+    (map flsingle (list 0.0 -1.0 0.1 (/ 1.0 3.0) 3.0 16777216.0 1e-20 -7.0))))
+ (map flsingle (list 0.0 1.0 -0.1 (/ 1.0 3.0) 1e20 1e-10 5.0)))
+
+(check! "fmaddFloat# overflow is inf"
+        (same-double? +inf.0 (prim:fmaddFloat^ (flsingle 3e38) 10.0 0.0)))
+(check! "fmaddFloat# -overflow is -inf"
+        (same-double? -inf.0 (prim:fmaddFloat^ (flsingle -3e38) 10.0 0.0)))
+(check! "fmaddFloat# 2^-150 is a tie: 0.0"
+        (same-double? 0.0 (prim:fmaddFloat^ (expt 2.0 -75) (expt 2.0 -75) 0.0)))
+(check! "fmaddFloat# -2^-150 is -0.0"
+        (same-double? -0.0 (prim:fmaddFloat^ (- (expt 2.0 -75)) (expt 2.0 -75) 0.0)))
+(check! "fmaddFloat# just above 2^-150 is 2^-149"
+        (let ([a (expt 2.0 -75)] [b (* (expt 2.0 -75) (+ 1.0 (expt 2.0 -23)))])
+          (same-double? (expt 2.0 -149) (prim:fmaddFloat^ a b 0.0))))
+(check! "fmaddFloat# 3*2^-150 is a tie: 2^-148"
+        (same-double? (expt 2.0 -148)
+                      (prim:fmaddFloat^ (* 3.0 (expt 2.0 -75)) (expt 2.0 -75) 0.0)))
+
+;; The RTS entries. rint: |x| <= 0.5 gives +0.0, ties go to even.
+(for-each
+ (lambda (x)
+   (check! (format "rintDouble ~a is 0.0" x) (same-double? 0.0 (rts:rintDouble x))))
+ (list 0.0 -0.0 -0.3 0.5 -0.5 0.49999999999999994))
+(for-each
+ (lambda (x+want)
+   (check! (format "rintDouble ~a" (car x+want))
+           (same-double? (cdr x+want) (rts:rintDouble (car x+want)))))
+ '((2.5 . 2.0) (-2.5 . -2.0) (3.5 . 4.0) (-0.7 . -1.0) (0.7 . 1.0)
+   (4503599627370495.5 . 4503599627370496.0) (1e300 . 1e300) (-inf.0 . -inf.0)))
+(check! "rintDouble NaN" (nan? (rts:rintDouble +nan.0)))
+(check! "rintFloat 2.5 is 2.0" (same-double? 2.0 (rts:rintFloat 2.5)))
+(check! "rintFloat -0.5 is 0.0" (same-double? 0.0 (rts:rintFloat -0.5)))
+
+;; encode: GHC's values. minBound gives a positive result, as GHC's
+;; compiled C does (Note [Undefined float primops]).
+(check! "__int_encodeDouble minBound 0 is +2^63"
+        (same-double? 9223372036854775808.0 (rts:__int_encodeDouble int-min 0)))
+(check! "__int_encodeDouble minBound -1 is +2^62"
+        (same-double? 4611686018427387904.0 (rts:__int_encodeDouble int-min -1)))
+(check! "__int_encodeDouble 0 5 is 0.0" (same-double? 0.0 (rts:__int_encodeDouble 0 5)))
+(check! "__int_encodeDouble 1 maxBound is inf"
+        (same-double? +inf.0 (rts:__int_encodeDouble 1 int-max)))
+(check! "__int_encodeDouble 1 minBound is 0.0"
+        (same-double? 0.0 (rts:__int_encodeDouble 1 int-min)))
+(check! "__int_encodeDouble -1 minBound is -0.0"
+        (same-double? -0.0 (rts:__int_encodeDouble -1 int-min)))
+(check! "__int_encodeDouble 3 -1076 is 5e-324"
+        (same-double? 5e-324 (rts:__int_encodeDouble 3 -1076)))
+(check! "__int_encodeDouble -3 -1076 is -5e-324"
+        (same-double? -5e-324 (rts:__int_encodeDouble -3 -1076)))
+(check! "__int_encodeDouble 2^53+1 0 is 2^53"
+        (same-double? 9007199254740992.0 (rts:__int_encodeDouble (+ (expt 2 53) 1) 0)))
+(check! "__word_encodeDouble maxBound 0 is 2^64"
+        (same-double? 18446744073709551616.0 (rts:__word_encodeDouble word-max 0)))
+(check! "__word_encodeDouble maxBound -1100 is 2^-1036"
+        (same-double? (expt 2.0 -1036) (rts:__word_encodeDouble word-max -1100)))
+(check! "__word_encodeDouble 1 1024 is inf"
+        (same-double? +inf.0 (rts:__word_encodeDouble 1 1024)))
 
 ;;; Inlining (both variants): a hard check on a hot set
 

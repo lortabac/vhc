@@ -1,12 +1,10 @@
 ;;; The primop libraries against the primop table (docs/runtime.md):
 ;;; each export is a table primop by Note [Primop names] in (vhc
 ;;; backend names), with the table's arity (State# args dropped) and
-;;; result count. (vhc runtime thread) also exports the records and
-;;; rts: entries, (vhc runtime control) reset-haskell-state! and three
-;;; helpers, (vhc runtime weak) haskell-weak? and take-dead-weaks!, and
-;;; (vhc runtime stable) rts:hs_free_stable_ptr:
-;;; only their prim: exports are checked. Not an rt- test:
-;;; it needs the backend, which the portable pass can't load.
+;;; result count. Only the prim: exports are checked: rts: entries and
+;;; helpers (thread's records, control's reset-haskell-state!, ...)
+;;; are skipped. Not an rt- test: it needs the backend, which the
+;;; portable pass can't load.
 (import (chezscheme) (tests harness)
         (vhc std)
         (vhc match)
@@ -36,17 +34,12 @@
 
 (define (exports-of lib) (environment-symbols (environment lib)))
 
-;; The exports checked here: all of the primops- libraries, and the
-;; prim: ones of thread, control, weak and stable (they have other names
-;; too).
+;; The exports checked here: the prim: ones of each library.
 (define exports
   (apply append
          (map (lambda (lib)
-                (if (member lib '((vhc runtime thread) (vhc runtime control)
-                                  (vhc runtime weak) (vhc runtime stable)))
-                    (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
-                            (exports-of lib))
-                    (exports-of lib)))
+                (filter (lambda (s) (starts-with? (symbol->string s) "prim:"))
+                        (exports-of lib)))
               libraries)))
 
 (define (sort-strings xs) (list-sort string<? xs))
@@ -294,19 +287,36 @@
 
 (check-equal! "120 IntN# and WordN# primops" 120 (length sized-occs))
 
+;; The transcendentals, the same for both widths.
+(define math-names
+  '("exp" "log" "sin" "cos" "tan" "asin" "acos" "atan" "sinh" "cosh" "tanh" "asinh"
+    "acosh" "atanh" "expm1" "log1p"))
+
 (define double-occs
-  '("==##" "/=##" "<##" "<=##" ">##" ">=##" "+##" "-##" "*##" "/##"
-    "negateDouble#" "fabsDouble#" "sqrtDouble#" "double2Int#" "double2Float#"))
+  (append
+   '("==##" "/=##" "<##" "<=##" ">##" ">=##" "+##" "-##" "*##" "/##"
+     "negateDouble#" "fabsDouble#" "sqrtDouble#" "double2Int#" "double2Float#"
+     "**##" "minDouble#" "maxDouble#" "decodeDouble_2Int#" "decodeDouble_Int64#"
+     "castDoubleToWord64#" "castWord64ToDouble#")
+   (map (lambda (n) (format "~aDouble#" n)) math-names)))
 
 (define float-occs
-  '("eqFloat#" "neFloat#" "ltFloat#" "leFloat#" "gtFloat#" "geFloat#"
-    "plusFloat#" "minusFloat#" "timesFloat#" "divideFloat#" "negateFloat#"
-    "fabsFloat#" "sqrtFloat#" "float2Int#" "float2Double#"))
+  (append
+   '("eqFloat#" "neFloat#" "ltFloat#" "leFloat#" "gtFloat#" "geFloat#"
+     "plusFloat#" "minusFloat#" "timesFloat#" "divideFloat#" "negateFloat#"
+     "fabsFloat#" "sqrtFloat#" "float2Int#" "float2Double#"
+     "powerFloat#" "minFloat#" "maxFloat#" "decodeFloat_Int#"
+     "castFloatToWord32#" "castWord32ToFloat#")
+   (map (lambda (n) (format "~aFloat#" n)) math-names)))
 
 (define conversion-occs '("int2Double#" "int2Float#" "word2Double#" "word2Float#"))
 
-(check-equal! "34 float primops" 34
-              (length (append double-occs float-occs conversion-occs)))
+(define fma-occs
+  '("fmaddDouble#" "fmsubDouble#" "fnmaddDouble#" "fnmsubDouble#"
+    "fmaddFloat#" "fmsubFloat#" "fnmaddFloat#" "fnmsubFloat#"))
+
+(check-equal! "87 float primops" 87
+              (length (append double-occs float-occs conversion-occs fma-occs)))
 
 ;; The element types of the index, read and write families.
 (define elem-types
@@ -365,11 +375,11 @@
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
-          sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
-          misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs
-          stable-occs))
+          sized-occs double-occs float-occs conversion-occs fma-occs addr-occs
+          bytearray-occs misc-occs thread-occs control-occs mvar-occs stm-occs
+          weak-occs stable-occs))
 
-(check-equal! "454 expected primops" 454 (length expected))
+(check-equal! "507 expected primops" 507 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

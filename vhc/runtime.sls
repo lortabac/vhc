@@ -101,12 +101,26 @@
     prim:word8ToWord^ prim:wordToWord16^ prim:wordToWord32^ prim:wordToWord8^
     prim:xorWord16^ prim:xorWord32^ prim:xorWord8^
     ;; (vhc runtime primops-float)
-    prim:*^^ prim:+^^ prim:-^^ prim:/=^^ prim:/^^ prim:<=^^ prim:<^^ prim:==^^ prim:>=^^
-    prim:>^^ prim:divideFloat^ prim:double2Float^ prim:double2Int^ prim:eqFloat^
-    prim:fabsDouble^ prim:fabsFloat^ prim:float2Double^ prim:float2Int^ prim:geFloat^
-    prim:gtFloat^ prim:int2Double^ prim:int2Float^ prim:leFloat^ prim:ltFloat^
-    prim:minusFloat^ prim:neFloat^ prim:negateDouble^ prim:negateFloat^ prim:plusFloat^
-    prim:sqrtDouble^ prim:sqrtFloat^ prim:timesFloat^ prim:word2Double^ prim:word2Float^
+    prim:**^^ prim:*^^ prim:+^^ prim:-^^ prim:/=^^ prim:/^^ prim:<=^^ prim:<^^ prim:==^^
+    prim:>=^^ prim:>^^ prim:acosDouble^ prim:acosFloat^ prim:acoshDouble^
+    prim:acoshFloat^ prim:asinDouble^ prim:asinFloat^ prim:asinhDouble^ prim:asinhFloat^
+    prim:atanDouble^ prim:atanFloat^ prim:atanhDouble^ prim:atanhFloat^
+    prim:castDoubleToWord64^ prim:castFloatToWord32^ prim:castWord32ToFloat^
+    prim:castWord64ToDouble^ prim:cosDouble^ prim:cosFloat^ prim:coshDouble^
+    prim:coshFloat^ prim:decodeDouble_2Int^ prim:decodeDouble_Int64^
+    prim:decodeFloat_Int^ prim:divideFloat^ prim:double2Float^ prim:double2Int^
+    prim:eqFloat^ prim:expDouble^ prim:expFloat^ prim:expm1Double^ prim:expm1Float^
+    prim:fabsDouble^ prim:fabsFloat^ prim:float2Double^ prim:float2Int^
+    prim:fmaddDouble^ prim:fmaddFloat^ prim:fmsubDouble^ prim:fmsubFloat^
+    prim:fnmaddDouble^ prim:fnmaddFloat^ prim:fnmsubDouble^ prim:fnmsubFloat^
+    prim:geFloat^ prim:gtFloat^ prim:int2Double^ prim:int2Float^ prim:leFloat^
+    prim:log1pDouble^ prim:log1pFloat^ prim:logDouble^ prim:logFloat^ prim:ltFloat^
+    prim:maxDouble^ prim:maxFloat^ prim:minDouble^ prim:minFloat^ prim:minusFloat^
+    prim:neFloat^ prim:negateDouble^ prim:negateFloat^ prim:plusFloat^ prim:powerFloat^
+    prim:sinDouble^ prim:sinFloat^ prim:sinhDouble^ prim:sinhFloat^ prim:sqrtDouble^
+    prim:sqrtFloat^ prim:tanDouble^ prim:tanFloat^ prim:tanhDouble^ prim:tanhFloat^
+    prim:timesFloat^ prim:word2Double^ prim:word2Float^ rts:__int_encodeDouble
+    rts:__word_encodeDouble rts:rintDouble rts:rintFloat
     ;; (vhc runtime primops-addr)
     prim:addr2Int^ prim:eqAddr^ prim:geAddr^ prim:gtAddr^ prim:indexAddrOffAddr^
     prim:indexCharOffAddr^ prim:indexDoubleOffAddr^ prim:indexFloatOffAddr^

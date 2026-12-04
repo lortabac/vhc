@@ -28,20 +28,27 @@
 -- primops-narrow.sls, Note [Undefined float primops] in
 -- primops-float.sls); rt-primops.ss tests those.
 --
+-- An OCC that starts with rts: is an RTS entry that base calls by
+-- ccall (rintDouble, ...), not a primop.
+--
 -- One section per family. A new family is a new section and an entry
 -- in main.
 module Main (main) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM)
+import Data.Bits ((.&.))
 import Data.Char (ord)
 import Data.List (intercalate, nub)
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Array (peekArray, pokeArray)
 import GHC.Exts
-import GHC.Float (castDoubleToWord64, castFloatToWord32)
+import GHC.Float
+  (castDoubleToWord64, castFloatToWord32, castWord32ToFloat, castWord64ToDouble)
 import GHC.IO (IO (..))
 import GHC.Int (Int16 (..), Int32 (..), Int64 (..), Int8 (..))
+-- GHC.Exts hides these four.
+import GHC.Prim (maxDouble#, maxFloat#, minDouble#, minFloat#)
 import GHC.Word (Word16 (..), Word32 (..), Word64 (..), Word8 (..))
 import Numeric (showHex)
 import Unsafe.Coerce (unsafeCoerceAddr)
@@ -59,7 +66,7 @@ main = do
        [ intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows
        , carryRows, bitRows
        , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows
-       , doubleRows, floatRows, convRows, addrRows ])
+       , doubleRows, floatRows, convRows, floatMathRows, addrRows ])
 
 -- Inputs ---------------------------------------------------------------
 
@@ -1030,6 +1037,258 @@ convRows =
     , [row "word2Double#" [show a] [showD (word2Double# x)] | a@(W# x) <- convWords]
     , [row "word2Float#" [show a] [showF (word2Float# x)] | a@(W# x) <- convWords]
     ]
+
+-- Float and Double math ------------------------------------------------
+
+-- The RTS entries base calls by ccall. Their lines have rts:NAME as
+-- the occ.
+
+-- Rounds to an integer, ties to even (ghc-internal's cbits).
+foreign import ccall unsafe "rintDouble" c_rintDouble :: Double -> Double
+
+-- The same for Float.
+foreign import ccall unsafe "rintFloat" c_rintFloat :: Float -> Float
+
+-- j * 2^e, as a Double (rts/StgPrimFloat.c).
+foreign import ccall unsafe "__int_encodeDouble"
+  c_intEncodeDouble :: Int -> Int -> Double
+
+-- The same for a Word mantissa.
+foreign import ccall unsafe "__word_encodeDouble"
+  c_wordEncodeDouble :: Word -> Int -> Double
+
+-- Inputs for the transcendentals: the edges of the domains of asin,
+-- acos, atanh, acosh and log1p (+-1, below -1), exp overflow and
+-- underflow, small x for expm1 and log1p, big x for the argument
+-- reduction.
+{-# NOINLINE transD #-}
+transD :: [Double]
+transD =
+  doubles
+    ++ [ 2, -2, 3, 10, -10, 20, 709.78, 709.79, 710, -708, -745.1, -745.2, 1e-5
+       , -1e-5, 1e-20, 1e-300, 0.999, -0.999, 1 - 1 / pd 53, 1 + 1 / pd 52
+       , negate (1 - 1 / pd 53), pi, pi / 2, 100, 1e5, 1e22 ]
+
+-- The same for Float#, at Float's edges.
+{-# NOINLINE transF #-}
+transF :: [Float]
+transF =
+  floats
+    ++ [ 2, -2, 3, 10, -10, 20, 88, 88.7, 89, -87, -103, -104, 1e-5, -1e-5, 1e-20
+       , 0.999, -0.999, 0.9999999, 1.0000001, 3.1415927, 1.5707964, 100, 1e5, 1e30
+       , -0.99999994 ]
+
+-- pow's special cases: (-1, +-inf), (-0, -3), (nan, 0), (1, nan),
+-- (-2, 1/3), and overflow and underflow.
+{-# NOINLINE powD #-}
+powD :: [Double]
+powD =
+  [ 0, negate 0, 1, -1, 2, -2, 0.5, 3, -3, 1 / 3, 10, inf, negate inf, nan, 1e308
+  , 5e-324, 1.1, 0.7, 25, -0.5 ]
+
+-- The same for powerFloat#.
+{-# NOINLINE powF #-}
+powF :: [Float]
+powF =
+  [ 0, negate 0, 1, -1, 2, -2, 0.5, 3, -3, 1 / 3, 10, infF, negate infF, nanF
+  , 3.4028235e38, 1.4e-45, 1.1, 0.7, 25, -0.5 ]
+
+-- Denormals, the largest fraction, a NaN payload and a signalling
+-- NaN (a double sNaN keeps its bits on our side).
+{-# NOINLINE decodeD #-}
+decodeD :: [Double]
+decodeD =
+  doubles
+    ++ [ -5e-324 ]
+    ++ map castWord64ToDouble
+         [0x000fffffffffffff, 0x0008000000000000, 0x7ff8000000000001, 0xfff0000000000001]
+
+-- No float sNaN: it turns quiet on our side, even as an arg (Note
+-- [Undefined float primops] in primops-float.sls).
+{-# NOINLINE decodeF #-}
+decodeF :: [Float]
+decodeF = floats ++ [-1.4e-45] ++ map castWord32ToFloat [0x007fffff, 0x7fc00001]
+
+-- Word64s for castWord64ToDouble#: inf, -0.0, the smallest denormal
+-- and a NaN payload.
+{-# NOINLINE castW64s #-}
+castW64s :: [Word64]
+castW64s =
+  words64
+    ++ [0x7ff0000000000000, 0x8000000000000000, 0x0000000000000001, 0x7ff8000000000001]
+
+-- Is w the bits of a binary32 signalling NaN?
+isSNaN32 :: Word32 -> Bool
+isSNaN32 w =
+  w .&. 0x7f800000 == 0x7f800000 && w .&. 0x007fffff /= 0 && w .&. 0x00400000 == 0
+
+{-# NOINLINE castW32s #-}
+castW32s :: [Word32]
+castW32s =
+  filter (not . isSNaN32)
+    (map fromIntegral word32s ++ [0x7f800000, 0x80000000, 1, 0x7fc00001])
+
+-- fma: every triple of a few values (signed zeros, inf, NaN, a
+-- denormal), plus cancellations, underflow to a signed zero, overflow
+-- against -inf, and a sum that rounds twice through double.
+fmaVals :: [Double]
+fmaVals = [0, negate 0, 1, -1, 0.1, 3, inf, nan, 5e-324]
+
+{-# NOINLINE fmaD #-}
+fmaD :: [(Double, Double, Double)]
+fmaD =
+  [(x, y, z) | x <- fmaVals, y <- fmaVals, z <- fmaVals]
+    ++ [ (1 + 1 / pd 52, 1 - 1 / pd 52, -1), (1 / pd 600, 1 / pd 600, 0)
+       , (negate (1 / pd 600), 1 / pd 600, 0), (1e300, 1e300, negate inf)
+       , (1e308, 10, negate inf), (0.1, 10, -1), (1 / pd 537, 1 / pd 537, 5e-324) ]
+
+-- fmaVals as Floats.
+fmaValsF :: [Float]
+fmaValsF = [0, negate 0, 1, -1, 0.1, 3, infF, nanF, 1.4e-45]
+
+-- The same for Float#, with a sum that rounds twice through double.
+{-# NOINLINE fmaF #-}
+fmaF :: [(Float, Float, Float)]
+fmaF =
+  [(x, y, z) | x <- fmaValsF, y <- fmaValsF, z <- fmaValsF]
+    ++ [ (1 + 1 / pf 23, 1 - 1 / pf 23, -1), (1 + 1 / pf 12, 1 + 1 / pf 12, 1 / pf 50)
+       , (3e38, 10, negate infF), (0.1, 10, -1) ]
+
+-- rint: ties go to even, |x| <= 0.5 gives +0.0.
+{-# NOINLINE rintD #-}
+rintD :: [Double]
+rintD =
+  doubles
+    ++ [ 0.49999999999999994, -0.3, -0.5, -0.7, 3.5, -2.5, pd 52 - 0.5
+       , negate (pd 52 - 0.5), pd 52 + 1 ]
+
+-- The same for rintFloat.
+{-# NOINLINE rintF #-}
+rintF :: [Float]
+rintF = floats ++ [-0.3, -0.7, -2.5, pf 23 - 0.5]
+
+-- encode: exponents at the edges of the double range and past a C
+-- int, mantissas that round when made a double.
+encodeEs :: [Int]
+encodeEs =
+  [ 0, 1, -1, 52, -52, 1023, 1024, 2000, -1074, -1075, -1076, -1100, -1130, maxBound
+  , minBound ]
+
+-- The Int mantissas for __int_encodeDouble.
+{-# NOINLINE encodeJs #-}
+encodeJs :: [Int]
+encodeJs = ints ++ [p 53 + 1, p 62 + p 9 + 1]
+
+-- The Word mantissas for __word_encodeDouble.
+{-# NOINLINE encodeWs #-}
+encodeWs :: [Word]
+encodeWs = wordList ++ [pw 63 + pw 10 + 1]
+
+-- A unary Double# op on an explicit list.
+d_d' :: String -> (Double# -> Double#) -> [Double] -> [String]
+d_d' occ f xs = [row occ [argD a] [showD (f x)] | a@(D# x) <- xs]
+
+-- A unary Float# op on an explicit list.
+f_f' :: String -> (Float# -> Float#) -> [Float] -> [String]
+f_f' occ f xs = [row occ [argF a] [showF (f x)] | a@(F# x) <- xs]
+
+-- An fma op of Double#, on fmaD.
+ddd_d :: String -> (Double# -> Double# -> Double# -> Double#) -> [String]
+ddd_d occ f =
+  [ row occ [argD a, argD b, argD c] [showD (f x y z)]
+  | (a@(D# x), b@(D# y), c@(D# z)) <- fmaD ]
+
+-- An fma op of Float#, on fmaF.
+fff_f :: String -> (Float# -> Float# -> Float# -> Float#) -> [String]
+fff_f occ f =
+  [ row occ [argF a, argF b, argF c] [showF (f x y z)]
+  | (a@(F# x), b@(F# y), c@(F# z)) <- fmaF ]
+
+-- The transcendentals, pow, min/max, decode, casts, fma and the
+-- float RTS entries.
+floatMathRows :: [String]
+floatMathRows =
+  concat
+    [ d_d' "expDouble#" expDouble# transD
+    , d_d' "logDouble#" logDouble# transD
+    , d_d' "sinDouble#" sinDouble# transD
+    , d_d' "cosDouble#" cosDouble# transD
+    , d_d' "tanDouble#" tanDouble# transD
+    , d_d' "asinDouble#" asinDouble# transD
+    , d_d' "acosDouble#" acosDouble# transD
+    , d_d' "atanDouble#" atanDouble# transD
+    , d_d' "sinhDouble#" sinhDouble# transD
+    , d_d' "coshDouble#" coshDouble# transD
+    , d_d' "tanhDouble#" tanhDouble# transD
+    , d_d' "asinhDouble#" asinhDouble# transD
+    , d_d' "acoshDouble#" acoshDouble# transD
+    , d_d' "atanhDouble#" atanhDouble# transD
+    , d_d' "expm1Double#" expm1Double# transD
+    , d_d' "log1pDouble#" log1pDouble# transD
+    , [ row "**##" [argD a, argD b] [showD (x **## y)]
+      | (a@(D# x), b@(D# y)) <- pairs powD ]
+    -- The Float# libm ops are compared within 1 ulp (Note [Float#] in
+    -- primops-float.sls).
+    , f_f' "expFloat#" expFloat# transF
+    , f_f' "logFloat#" logFloat# transF
+    , f_f' "sinFloat#" sinFloat# transF
+    , f_f' "cosFloat#" cosFloat# transF
+    , f_f' "tanFloat#" tanFloat# transF
+    , f_f' "asinFloat#" asinFloat# transF
+    , f_f' "acosFloat#" acosFloat# transF
+    , f_f' "atanFloat#" atanFloat# transF
+    , f_f' "sinhFloat#" sinhFloat# transF
+    , f_f' "coshFloat#" coshFloat# transF
+    , f_f' "tanhFloat#" tanhFloat# transF
+    , f_f' "asinhFloat#" asinhFloat# transF
+    , f_f' "acoshFloat#" acoshFloat# transF
+    , f_f' "atanhFloat#" atanhFloat# transF
+    , f_f' "expm1Float#" expm1Float# transF
+    , f_f' "log1pFloat#" log1pFloat# transF
+    , [ row "powerFloat#" [argF a, argF b] [showF (powerFloat# x y)]
+      | (a@(F# x), b@(F# y)) <- pairs powF ]
+    , dd_d "minDouble#" minDouble#
+    , dd_d "maxDouble#" maxDouble#
+    , ff_f "minFloat#" minFloat#
+    , ff_f "maxFloat#" maxFloat#
+    -- decodeDouble_2Int# of +-0.0 leaves the sign word unset: no zeros
+    -- (Note [Undefined float primops]).
+    , [ case decodeDouble_2Int# x of
+          (# s, h, l, e #) ->
+            row "decodeDouble_2Int#" [argD a] [showI s, showW h, showW l, showI e]
+      | a@(D# x) <- filter (/= 0) decodeD ]
+    , [ case decodeDouble_Int64# x of
+          (# m, e #) -> row "decodeDouble_Int64#" [argD a] [showJ m, showI e]
+      | a@(D# x) <- decodeD ]
+    , [ case decodeFloat_Int# x of
+          (# m, e #) -> row "decodeFloat_Int#" [argF a] [showI m, showI e]
+      | a@(F# x) <- decodeF ]
+    , [ row "castDoubleToWord64#" [argD a] [showV (castDoubleToWord64# x)]
+      | a@(D# x) <- decodeD ]
+    , [ row "castWord64ToDouble#" [show a] [showD (castWord64ToDouble# x)]
+      | a@(W64# x) <- castW64s ]
+    , [ row "castFloatToWord32#" [argF a] [show (W32# (castFloatToWord32# x))]
+      | a@(F# x) <- decodeF ]
+    , [ row "castWord32ToFloat#" [show a] [showF (castWord32ToFloat# x)]
+      | a@(W32# x) <- castW32s ]
+    , ddd_d "fmaddDouble#" fmaddDouble#
+    , ddd_d "fmsubDouble#" fmsubDouble#
+    , ddd_d "fnmaddDouble#" fnmaddDouble#
+    , ddd_d "fnmsubDouble#" fnmsubDouble#
+    , fff_f "fmaddFloat#" fmaddFloat#
+    , fff_f "fmsubFloat#" fmsubFloat#
+    , fff_f "fnmaddFloat#" fnmaddFloat#
+    , fff_f "fnmsubFloat#" fnmsubFloat#
+    , [row "rts:rintDouble" [argD a] [showD' (c_rintDouble a)] | a <- rintD]
+    , [row "rts:rintFloat" [argF a] [showF' (c_rintFloat a)] | a <- rintF]
+    , [ row "rts:__int_encodeDouble" [show j, show e] [showD' (c_intEncodeDouble j e)]
+      | j <- encodeJs, e <- encodeEs ]
+    , [ row "rts:__word_encodeDouble" [show w, show e] [showD' (c_wordEncodeDouble w e)]
+      | w <- encodeWs, e <- encodeEs ]
+    ]
+  where
+    showD' (D# x) = showD x
+    showF' (F# x) = showF x
 
 -- Addr# arithmetic -----------------------------------------------------
 

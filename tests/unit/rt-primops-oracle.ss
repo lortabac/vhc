@@ -7,6 +7,9 @@
 ;;; An rt- test: it runs against both variants. The second build is a
 ;;; no-op for GHC.
 ;;;
+;;; The Float# libm ops (one-ulp-occs) may differ from GHC by 1 ulp:
+;;; such a line passes, and the test prints how many there were.
+;;;
 ;;; Memory lines (Oracle.hs's memory section) have arg tokens L (the
 ;;; literal P), A (a fresh pinned copy of P, by its address) and B (a
 ;;; fresh bytevector copy), and end with x:HEX64, the buffer after the
@@ -34,12 +37,16 @@
 
 ;; The runtime name of occ: prim: then occ with # as ^. A copy of
 ;; primop-symbol in (vhc backend names): an rt- test can't import the
-;; backend. If it drifts, "every export is in the output" fails.
+;; backend. If it drifts, "every export is in the output" fails. An
+;; occ that starts with rts: is an RTS entry: its own name.
 (define (occ->symbol occ)
-  (string->symbol
-   (string-append "prim:"
-                  (list->string
-                   (map (lambda (c) (if (char=? c #\#) #\^ c)) (string->list occ))))))
+  (if (prefixed? occ "rts:")
+      (string->symbol occ)
+      (string->symbol
+       (string-append "prim:"
+                      (list->string
+                       (map (lambda (c) (if (char=? c #\#) #\^ c))
+                            (string->list occ)))))))
 
 ;; The flonum with the raw bits of hex: 16 digits for a double, 8
 ;; for a binary32.
@@ -225,11 +232,43 @@
                    ours)])
     (if (equal? ours want) #f (list args want ours))))
 
-;; The mismatch of one line of Oracle.hs.
+;; The Float# libm ops. Ours round libm's double result once, GHC
+;; calls libm's float functions (expf, ...), which are not always
+;; correctly rounded. So they may differ by 1 ulp (Note [Float#] in
+;; primops-float.sls). The list stays whole: another glibc may differ
+;; on other ops.
+(define one-ulp-occs
+  '("expFloat#" "logFloat#" "sinFloat#" "cosFloat#" "tanFloat#" "asinFloat#"
+    "acosFloat#" "atanFloat#" "sinhFloat#" "coshFloat#" "tanhFloat#" "asinhFloat#"
+    "acoshFloat#" "atanhFloat#" "expm1Float#" "log1pFloat#" "powerFloat#"))
+
+;; Are tokens a and b two finite f:HEX8 floats of the same sign whose
+;; bits differ by 1?
+(define (one-ulp? a b)
+  (and (prefixed? a "f:") (prefixed? b "f:")
+       (= (string-length a) 10) (= (string-length b) 10)
+       (let ([x (string->number (substring a 2 10) 16)]
+             [y (string->number (substring b 2 10) 16)])
+         (and x y
+              (not (= (logand x #x7fffffff) #x7f800000))
+              (not (= (logand y #x7fffffff) #x7f800000))
+              (= (logand x #x80000000) (logand y #x80000000))
+              (= 1 (abs (- x y)))))))
+
+;; Is mismatch m (args want ours) of occ within the 1-ulp tolerance?
+(define (tolerated? occ m)
+  (let ([want (cadr m)] [ours (caddr m)])
+    (and (memp (lambda (o) (string=? o occ)) one-ulp-occs)
+         (= (length want) (length ours))
+         (for-all (lambda (w o) (or (string=? w o) (one-ulp? w o))) want ours))))
+
+;; The mismatch of one line of Oracle.hs, or #f. A tolerated line
+;; gives #f.
 (define (line-mismatch line)
-  (let ([fields (split-tabs line)])
+  (let* ([fields (split-tabs line)] [occ (car fields)])
     (let-values ([(args want) (split-at-= (cdr fields))])
-      (mismatch (lookup (car fields)) args want))))
+      (let ([m (mismatch (lookup occ) args want)])
+        (and m (not (tolerated? occ m)) m)))))
 
 ;; One primop's lines: the count and the mismatches (newest first).
 (define-record-type tally
@@ -244,11 +283,18 @@
       [(string=? (car fs) "=") (values (reverse before) (cdr fs))]
       [else (loop (cdr fs) (cons (car fs) before))])))
 
-;; Checks every line of the oracle's output.
+;; At most this many lines may pass by the 1-ulp rule. With glibc
+;; 2.42 there is 1. A wrong rounding in one of these ops would make
+;; about half of its lines 1 ulp off, and this catches it.
+(define max-tolerated 5)
+
+;; Checks every line of the oracle's output. Prints the count of
+;; tolerated lines, and fails if it is above max-tolerated.
 (define (compare! lines)
   (let ([tallies (make-hashtable string-hash string=?)]
         [procs (make-hashtable string-hash string=?)]
-        [order '()])
+        [order '()]
+        [tolerated 0])
     (for-each
      (lambda (line)
        (let ([fields (split-tabs line)])
@@ -264,8 +310,15 @@
              (tally-count-set! t (+ (tally-count t) 1))
              (when proc
                (let ([m (mismatch proc args want)])
-                 (when m (tally-bad-set! t (cons m (tally-bad t))))))))))
+                 (when m
+                   (if (tolerated? occ m)
+                       (set! tolerated (+ tolerated 1))
+                       (tally-bad-set! t (cons m (tally-bad t)))))))))))
      lines)
+    (printf "rt-primops-oracle: ~a Float# lines within 1 ulp of GHC\n" tolerated)
+    (check! (format "oracle: at most ~a Float# lines within 1 ulp (~a)" max-tolerated
+                    tolerated)
+            (<= tolerated max-tolerated))
     (let ([occs (reverse order)])
       (for-each
        (lambda (occ)
@@ -318,6 +371,19 @@
         (not (string=? "f:3dcccccd" (value->token 0.1 "f:3dcccccd"))))
 (check-equal! "oracle: a binary32 float" "f:3dcccccd"
               (value->token (flsingle 0.1) "f:3dcccccd"))
+(check! "oracle: a Float# libm op passes at 1 ulp"
+        (not (line-mismatch "expFloat#\tf:3f800000\t=\tf:402df855")))
+(check! "oracle: a Float# libm op at 2 ulps is caught"
+        (pair? (line-mismatch "expFloat#\tf:3f800000\t=\tf:402df856")))
+(check! "oracle: plusFloat# at 1 ulp is caught"
+        (pair? (line-mismatch "plusFloat#\tf:3f800000\tf:3f800000\t=\tf:40000001")))
+(check! "oracle: inf against the largest float is caught"
+        (pair? (line-mismatch "expFloat#\tf:42b20000\t=\tf:7f7fffff")))
+(check! "oracle: an rts: line passes"
+        (not (line-mismatch "rts:rintDouble\td:4004000000000000\t=\td:4000000000000000")))
+(check! "oracle: a wrong rts: line is caught"
+        (pair? (line-mismatch
+                "rts:rintDouble\td:4004000000000000\t=\td:4008000000000000")))
 (check-equal! "oracle: P round trips" pattern-hex (bytes->hex pattern))
 (check! "oracle: a right literal line passes"
         (not (line-mismatch "indexCharOffAddr#\tL\t6\t=\t65")))
