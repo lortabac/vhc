@@ -39,7 +39,7 @@
 
 (define misc-exports (environment-symbols (environment '(vhc runtime primops-misc))))
 
-(check-equal! "primops-int: 92 exports" 92 (length int-exports))
+(check-equal! "primops-int: 135 exports" 135 (length int-exports))
 (check-equal! "primops-narrow: 120 exports" 120 (length narrow-exports))
 (check-equal! "primops-float: 34 exports" 34 (length float-exports))
 (check-equal! "primops-addr: 59 exports" 59 (length addr-exports))
@@ -200,6 +200,147 @@
               (call-with-values (lambda () (prim:quotRemInt^ -7 2)) list))
 (check-equal! "quotRemWord#: two values" '(3 1)
               (call-with-values (lambda () (prim:quotRemWord^ 7 2)) list))
+
+;;; Carry and double-word
+
+;; quotRemWord2#: by 0 raises, hi >= d wraps the quotient.
+(check-equal! "quotRemWord2# by 0 raises divZero" 'divZero
+              (raised-payload (lambda () (prim:quotRemWord2^ 0 7 0))))
+(check-equal! "quotRemWord2# 5:0 by 5 wraps" '(0 0)
+              (call-with-values (lambda () (prim:quotRemWord2^ 5 0 5)) list))
+(check-equal! "quotRemWord2# 1:1 by 1 wraps" '(1 0)
+              (call-with-values (lambda () (prim:quotRemWord2^ 1 1 1)) list))
+(check-equal! "quotRemWord2# biggest quotient" (list word-max (- word-max 1))
+              (call-with-values (lambda () (prim:quotRemWord2^ (- word-max 1) word-max
+                                                              word-max))
+                list))
+
+;; GHC's values (the oracle has them too): pinned here for when GHC
+;; is missing.
+(check-equal! "timesWord2# maxBound maxBound" (list (- word-max 1) 1)
+              (call-with-values (lambda () (prim:timesWord2^ word-max word-max)) list))
+(check-equal! "timesInt2# 2^62 4" '(1 1 0)
+              (call-with-values (lambda () (prim:timesInt2^ (expt 2 62) 4)) list))
+(check-equal! "timesInt2# 2^62 2" (list 1 0 int-min)
+              (call-with-values (lambda () (prim:timesInt2^ (expt 2 62) 2)) list))
+(check-equal! "timesInt2# -2^32 2^31" (list 0 -1 int-min)
+              (call-with-values (lambda () (prim:timesInt2^ (- (expt 2 32)) (expt 2 31)))
+                list))
+(check-equal! "timesInt2# 2^62 6: needed" 1
+              (call-with-values (lambda () (prim:timesInt2^ (expt 2 62) 6))
+                (lambda (c h l) c)))
+(check-equal! "subWordC# 0 maxBound" '(1 1)
+              (call-with-values (lambda () (prim:subWordC^ 0 word-max)) list))
+(check-equal! "mulIntMayOflo# 2^62 4" -1 (prim:mulIntMayOflo^ (expt 2 62) 4))
+(check-equal! "mulIntMayOflo# minBound minBound" (- (expt 2 62))
+              (prim:mulIntMayOflo^ int-min int-min))
+(check-equal! "mulIntMayOflo# maxBound maxBound" (+ (- (expt 2 62)) 1)
+              (prim:mulIntMayOflo^ int-max int-max))
+(check-equal! "mulIntMayOflo# minBound 2" 1 (prim:mulIntMayOflo^ int-min 2))
+(check-equal! "mulIntMayOflo# 2^31 2^31" 0 (prim:mulIntMayOflo^ (expt 2 31) (expt 2 31)))
+
+;; Edge ints for the products.
+(define mul-ints
+  (list int-min (+ int-min 1) (- (expt 2 62)) (- (expt 2 32)) -3037000500 -3037000499
+        (- (expt 2 31)) -2 -1 0 1 2 (expt 2 31) 3037000499 3037000500 (expt 2 32)
+        (expt 2 62) int-max))
+
+;; mulIntMayOflo# is exact: 0 iff the product fits.
+(for-each
+ (lambda (a)
+   (for-each
+    (lambda (b)
+      (check-equal! (format "mulIntMayOflo# ~a ~a: 0 iff it fits" a b)
+                    (<= int-min (* a b) int-max)
+                    (= 0 (prim:mulIntMayOflo^ a b))))
+    mul-ints))
+ mul-ints)
+
+;; Carries are 0 or 1, and every result is canonical.
+(define (bit? x) (or (eqv? x 0) (eqv? x 1)))
+
+(for-each
+ (lambda (a)
+   (for-each
+    (lambda (b)
+      (let-values ([(r c) (prim:addIntC^ a b)])
+        (check! (format "addIntC# ~a ~a: canonical" a b)
+                (and (int-value? r) (bit? c) (= r (prim:+^ a b))
+                     (eqv? c (if (<= int-min (+ a b) int-max) 0 1)))))
+      (let-values ([(r c) (prim:subIntC^ a b)])
+        (check! (format "subIntC# ~a ~a: canonical" a b)
+                (and (int-value? r) (bit? c) (= r (prim:-^ a b))
+                     (eqv? c (if (<= int-min (- a b) int-max) 0 1)))))
+      (let-values ([(c h l) (prim:timesInt2^ a b)])
+        (check! (format "timesInt2# ~a ~a: canonical" a b)
+                (and (bit? c) (int-value? h) (int-value? l)
+                     (= (* a b) (+ (* h (expt 2 64)) (logand l word-max)))
+                     (eqv? c (if (<= int-min (* a b) int-max) 0 1))))))
+    mul-ints))
+ mul-ints)
+
+(define mul-words
+  (list 0 1 2 (- (expt 2 32) 1) (expt 2 32) (- (expt 2 60) 1) (expt 2 60) (expt 2 63)
+        (- word-max 1) word-max))
+
+(for-each
+ (lambda (a)
+   (for-each
+    (lambda (b)
+      (let-values ([(r c) (prim:addWordC^ a b)])
+        (check! (format "addWordC# ~a ~a: canonical" a b)
+                (and (word-value? r) (bit? c) (= (+ a b) (+ r (* c (expt 2 64)))))))
+      (let-values ([(r c) (prim:subWordC^ a b)])
+        (check! (format "subWordC# ~a ~a: canonical" a b)
+                (and (word-value? r) (bit? c) (= (- a b) (- r (* c (expt 2 64)))))))
+      (let-values ([(h l) (prim:plusWord2^ a b)])
+        (check! (format "plusWord2# ~a ~a: canonical" a b)
+                (and (word-value? h) (word-value? l)
+                     (= (+ a b) (+ (* h (expt 2 64)) l)))))
+      (let-values ([(h l) (prim:timesWord2^ a b)])
+        (check! (format "timesWord2# ~a ~a: canonical" a b)
+                (and (word-value? h) (word-value? l)
+                     (= (* a b) (+ (* h (expt 2 64)) l))))))
+    mul-words))
+ mul-words)
+
+;;; Bit ops
+
+;; Narrow swap and reverse give 0 above N (GHC: undefined).
+(check-equal! "bitReverse16# #xff00" 255 (prim:bitReverse16^ #xff00))
+(check-equal! "bitReverse16# #xffff0000" 0 (prim:bitReverse16^ #xffff0000))
+(check-equal! "bitReverse8# #x1ff" 255 (prim:bitReverse8^ #x1ff))
+(check-equal! "bitReverse32# 2^32+1" (expt 2 31) (prim:bitReverse32^ (+ (expt 2 32) 1)))
+(check-equal! "byteSwap16# #x1ff" 65281 (prim:byteSwap16^ #x1ff))
+(check-equal! "byteSwap32# #x1ffffffff" #xffffffff (prim:byteSwap32^ #x1ffffffff))
+(check-equal! "byteSwap# #x12345678abcdef01" #x01efcdab78563412
+              (prim:byteSwap^ #x12345678abcdef01))
+(check-equal! "clz8# #x100" 8 (prim:clz8^ #x100))
+(check-equal! "ctz32# 2^32" 32 (prim:ctz32^ (expt 2 32)))
+(check-equal! "clz# 0" 64 (prim:clz^ 0))
+(check-equal! "ctz# 0" 64 (prim:ctz^ 0))
+(check-equal! "pdep# full mask" word-max (prim:pdep^ word-max word-max))
+(check-equal! "pext8# #x1ff #x101" 1 (prim:pext8^ #x1ff #x101))
+
+(define bit-words
+  (list 0 1 255 #x1ff #xff00 #xffff0000 (expt 2 32) (expt 2 60) (expt 2 63)
+        #x12345678abcdef01 word-max))
+
+;; Each pair is an export and n: its result must be below 2^n.
+(for-each
+ (lambda (name+n)
+   (let ([f (eval (string->symbol (car name+n)) env)] [n (cdr name+n)])
+     (for-each
+      (lambda (w)
+        (check! (format "~a ~a: canonical" (car name+n) w)
+                (let ([r (f w)]) (and (word-value? r) (< r (expt 2 n))))))
+      bit-words)))
+ '(("prim:popCnt8^" . 4) ("prim:popCnt16^" . 5) ("prim:popCnt32^" . 6)
+   ("prim:popCnt^" . 7) ("prim:clz8^" . 4) ("prim:clz32^" . 6) ("prim:clz^" . 7)
+   ("prim:ctz16^" . 5) ("prim:ctz^" . 7)
+   ("prim:byteSwap16^" . 16) ("prim:byteSwap32^" . 32) ("prim:byteSwap^" . 64)
+   ("prim:bitReverse8^" . 8) ("prim:bitReverse16^" . 16) ("prim:bitReverse32^" . 32)
+   ("prim:bitReverse^" . 64)))
 
 ;;; IntN# and WordN#
 
@@ -512,7 +653,8 @@
     prim:plusFloat^ prim:minusFloat^ prim:timesFloat^ prim:divideFloat^
     prim:indexCharOffAddr^ prim:plusAddr^ prim:minusAddr^ prim:eqAddr^ prim:neAddr^
     prim:indexCharArray^ prim:readCharArray^ prim:writeCharArray^ prim:sizeofByteArray^
-    prim:reallyUnsafePtrEquality^))
+    prim:reallyUnsafePtrEquality^
+    prim:popCnt^ prim:clz^ prim:ctz^))
 
 (for-each
  (lambda (n)

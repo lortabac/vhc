@@ -47,18 +47,26 @@
     rts:stg_absentErrorzh rts:stg_paniczh string-literal-address
     ;; (vhc runtime primops-int)
     prim:*^ prim:+^ prim:-^ prim:/=^ prim:<=^ prim:<^ prim:==^ prim:>=^ prim:>^
-    prim:and64^ prim:andI^ prim:and^ prim:chr^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
+    prim:addIntC^ prim:addWordC^ prim:and64^ prim:andI^ prim:and^ prim:bitReverse16^
+    prim:bitReverse32^ prim:bitReverse64^ prim:bitReverse8^ prim:bitReverse^
+    prim:byteSwap16^ prim:byteSwap32^ prim:byteSwap64^ prim:byteSwap^ prim:chr^
+    prim:clz16^ prim:clz32^ prim:clz64^ prim:clz8^ prim:clz^ prim:ctz16^ prim:ctz32^
+    prim:ctz64^ prim:ctz8^ prim:ctz^ prim:eqChar^ prim:eqInt64^ prim:eqWord64^
     prim:eqWord^ prim:geChar^ prim:geInt64^ prim:geWord64^ prim:geWord^ prim:gtChar^
     prim:gtInt64^ prim:gtWord64^ prim:gtWord^ prim:int2Word^ prim:int64ToInt^
     prim:int64ToWord64^ prim:intToInt64^ prim:leChar^ prim:leInt64^ prim:leWord64^
     prim:leWord^ prim:ltChar^ prim:ltInt64^ prim:ltWord64^ prim:ltWord^ prim:minusWord^
-    prim:narrow16Int^ prim:narrow16Word^ prim:narrow32Int^ prim:narrow32Word^
-    prim:narrow8Int^ prim:narrow8Word^ prim:neChar^ prim:neInt64^ prim:neWord64^
-    prim:neWord^ prim:negateInt64^ prim:negateInt^ prim:not64^ prim:notI^ prim:not^
-    prim:or64^ prim:orI^ prim:or^ prim:ord^ prim:plusInt64^ prim:plusWord64^
-    prim:plusWord^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord^
-    prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^ prim:remWord64^
-    prim:remWord^ prim:subInt64^ prim:subWord64^ prim:timesInt64^ prim:timesWord64^
+    prim:mulIntMayOflo^ prim:narrow16Int^ prim:narrow16Word^ prim:narrow32Int^
+    prim:narrow32Word^ prim:narrow8Int^ prim:narrow8Word^ prim:neChar^ prim:neInt64^
+    prim:neWord64^ prim:neWord^ prim:negateInt64^ prim:negateInt^ prim:not64^ prim:notI^
+    prim:not^ prim:or64^ prim:orI^ prim:or^ prim:ord^ prim:pdep16^ prim:pdep32^
+    prim:pdep64^ prim:pdep8^ prim:pdep^ prim:pext16^ prim:pext32^ prim:pext64^
+    prim:pext8^ prim:pext^ prim:plusInt64^ prim:plusWord2^ prim:plusWord64^
+    prim:plusWord^ prim:popCnt16^ prim:popCnt32^ prim:popCnt64^ prim:popCnt8^
+    prim:popCnt^ prim:quotInt64^ prim:quotInt^ prim:quotRemInt^ prim:quotRemWord2^
+    prim:quotRemWord^ prim:quotWord64^ prim:quotWord^ prim:remInt64^ prim:remInt^
+    prim:remWord64^ prim:remWord^ prim:subInt64^ prim:subIntC^ prim:subWord64^
+    prim:subWordC^ prim:timesInt2^ prim:timesInt64^ prim:timesWord2^ prim:timesWord64^
     prim:timesWord^ prim:uncheckedIShiftL64^ prim:uncheckedIShiftL^
     prim:uncheckedIShiftRA64^ prim:uncheckedIShiftRA^ prim:uncheckedIShiftRL64^
     prim:uncheckedIShiftRL^ prim:uncheckedShiftL64^ prim:uncheckedShiftL^

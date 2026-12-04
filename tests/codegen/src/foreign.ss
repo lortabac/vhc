@@ -8,7 +8,6 @@
 (define (prim occ) `(var ,(prim-name occ)))
 (define (ptype occ) `(tcon ,(prim-name occ)))
 (define int-t (ptype "Int#"))
-(define word-t (ptype "Word#"))
 (define word32-t (ptype "Word32#"))
 (define word64-t (ptype "Word64#"))
 (define double-t (ptype "Double#"))
@@ -38,13 +37,10 @@
 (define (fcall conv safety label ty) `(fcall ,conv ,safety (static ,label #t) #f ,ty))
 ;; d -> T for the type var d of a primop's forall.
 (define d-var `(tv (l "d" 0)))
-(define (forall-d ty)
-  `(forall
-     (tybndr (l "d" 0)
-             (tcon ,(prim-name "TYPE")
-                   (tprom ,(types-name "BoxedRep") (tprom ,(types-name "Lifted")))))
-     specified
-     ,ty))
+(define type-lifted
+  `(tcon ,(prim-name "TYPE")
+         (tprom ,(types-name "BoxedRep") (tprom ,(types-name "Lifted")))))
+(define (forall-d ty) `(forall (tybndr (l "d" 0) ,type-lifted) specified ,ty))
 (define (d-state) `(tcon ,(prim-name "State#") ,d-var))
 (define (d-mba) `(tcon ,(prim-name "MutableByteArray#") ,d-var))
 ;; The type of strlen, labs and friends: a -> State# -> (# State#, r #).
@@ -76,8 +72,8 @@
   (header "main" "Ccall" (flags 1 () ()) () () #t)
   ,(int-op "*#")
   ,(int-op "+#")
+  (extid ,(prim-name "closureSize#") ,(forall-d (arr d-var int-t)) lifted primop)
   (extid ,(prim-name "ord#") ,(arrs char-t int-t) lifted primop)
-  (extid ,(prim-name "popCnt#") ,(arrs word-t word-t) lifted primop)
   (extid ,(prim-name "readCharArray#")
     ,(forall-d (arrs (d-mba) int-t (d-state)
                      `(tcon ,(types-name "Tuple2#") ,zero-rr ,(rr "WordRep") ,(d-state)
@@ -823,9 +819,10 @@
     (lam (,(id "x" 0 int-t 'int))
       (app ,(fcall 'primcall 'safe "stg_vhcProbe" (arrs int-t int-t)) ,(loc "x" 0))))
 
-  ;; pmiss = \w -> popCnt# w: a primop the runtime lacks, a stub
-  (nonrec ,(top-id "pmiss" (arrs word-t word-t))
-    (lam (,(id "w" 0 word-t 'word)) (app ,(prim "popCnt#") ,(loc "w" 0))))
+  ;; pmiss = \@a x -> closureSize# @a x: a primop the runtime lacks, a stub
+  (nonrec ,(top-id "pmiss" (forall-d (arr d-var int-t)))
+    (lam ((tybndr (l "a" 1) ,type-lifted) ,(id "x" 2 '(tv (l "a" 1)) 'lifted))
+      (app ,(prim "closureSize#") (tyarg (tv (l "a" 1))) ,(loc "x" 2))))
 
   ;; order = \mba s -> 'a' at 0, then 'b' at 0, then read 0: 98 if the
   ;; writes ran in order

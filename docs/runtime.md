@@ -502,9 +502,10 @@ type of nullary constructors only needs none.
 ## (vhc runtime primops-int)
 
 `vhc/runtime/primops-int.sls` holds the integer primops (spec §8.3):
-`Int#`, `Word#`, `Char#`, `Int64#`, `Word64#` and the narrowings, 92
-in all. It imports only exception. The source is the same in both
-variants. The checker checks it (`--no-types`).
+`Int#`, `Word#`, `Char#`, `Int64#`, `Word64#`, the narrowings, the
+carry and double-word ops and the bit ops, 135 in all. It imports
+only exception. The source is the same in both variants. The
+checker checks it (`--no-types`).
 
 ### Names
 
@@ -533,7 +534,7 @@ This holds for every primop library.
   exactly the table's arity.
 - An unboxed tuple result is `(values …)` of its non-zero parts.
   `newByteArray#` and `readCharArray#` give one value.
-  `quotRemInt#` and `quotRemWord#` give two.
+  `quotRemInt#` and `quotRemWord#` give two, `timesInt2#` three.
 - A result with no non-zero part (`State#`, `(# State# #)`, a write)
   is exactly one unspecified value, never zero values. Codegen never
   reads it: it puts its dummy there. One value keeps a stray `let`
@@ -555,6 +556,51 @@ fast path (Note [Wrapping]). `fx+/wraparound` is no use: it wraps at
 for `narrowNInt#`. `Int64#` ops are aliases of the `Int#` ones, and
 `Word64#` of `Word#`.
 
+### Carry and double-word
+
+The results come in GHC's order:
+
+| Primop | Values |
+|---|---|
+| `addIntC#`, `subIntC#` | (sum, carry) |
+| `addWordC#`, `subWordC#` | (low, carry) |
+| `plusWord2#`, `timesWord2#` | (hi, lo) |
+| `timesInt2#` | (needed, hi, lo) |
+| `quotRemWord2# hi lo d` | (q, r) |
+
+- Carries are exactly 0 or 1. For `subWordC#` it is the borrow.
+  `timesInt2#`'s `needed` is 1 when the product does not fit in an
+  `Int#`.
+- `timesInt2#`'s `hi` is the high 64 bits of the 128-bit product,
+  signed. Its `lo` is the low 64 bits read as signed too: an `Int#`.
+- `mulIntMayOflo#` is 0 when the product fits. Else it gives what
+  x86-64 GHC gives (`imulMayOflo`): `(lo >> 63) − hi`, with `lo` and
+  `hi` as in `timesInt2#`. So (2^62, 4) gives −1 and (minBound, 2)
+  gives 1. GHC allows false positives (nonzero when it fits); we
+  give none.
+
+They have a fast path: a fixnum result, or hi = 0 for
+`quotRemWord2#`. Small `Integer` `+`, `-`
+and `*` go through `addIntC#`, `subIntC#` and `timesInt2#`, so that
+path matters. The bignum backend's loops use the `Word#` ones on
+64-bit limbs. Most limbs are above 2^60, so they are Chez bignums,
+and each op allocates 1 to 3 bignums. That cost comes from the
+representation (§8.3), not from these bodies.
+
+### Bit ops
+
+`popCnt`, `clz`, `ctz`, `pdep`, `pext` (8, 16, 32, 64 and plain),
+`byteSwap` (16, 32, 64, plain) and `bitReverse` (8, 16, 32, 64,
+plain).
+
+- The N-bit ops read only the low N bits of their `Word#`. `pdep`
+  and `pext` read only the low N bits of both args.
+- `clz` and `ctz` of 0 give N.
+- The 64 forms are aliases of the plain ones.
+- `pdep` and `pext` are a loop over the N bits, like GHC's C
+  fallback (`hs_pdep`, `hs_pext`). They are cold: base uses them only
+  in its wrappers.
+
 ### Undefined cases
 
 GHC leaves these undefined. We pick one answer (Note [Undefined
@@ -566,6 +612,9 @@ primops]):
 | `minBound` quot or rem −1 | undefined; `idiv` traps | wraps: quot gives `minBound`, rem gives 0 |
 | shift count < 0 or ≥ 64 | undefined; the NCG masks the count, constant folding gives 0 | 0, for L, RL and RA alike |
 | `chr#` of a bad code point | undefined | the number itself. After that the `Char#` comparisons are signed (GHC compares unsigned), and the value may not be a fixnum. Later uses are undefined |
+| `quotRemWord2#` with d = 0 | undefined; x86 `div` traps | raises `divZero`, as quot by 0 |
+| `quotRemWord2# hi lo d` with hi ≥ d | undefined; `div` traps (the quotient overflows) | the quotient wraps to its low 64 bits, the remainder is exact |
+| `byteSwap16/32#`, `bitReverse8/16/32#`: the bits above N | undefined; the NCG really leaves garbage there for `bitReverse16#` | 0 |
 
 ### Inlining
 
@@ -580,7 +629,14 @@ code.
 `andI# orI# xorI# notI#`, and the six comparisons of `Int#`, `Word#`
 and `Char#`. It prints the ones that stay calls: quot, rem and
 quotRem (they call `raise-div-zero`), `uncheckedIShiftL#`,
-`uncheckedIShiftRL#` and their 64 versions (too big). Codegen
+`uncheckedIShiftRL#` and their 64 versions (too big). The hot set
+also has `popCnt# clz# ctz#`: `Bits` on `Int`, `Word` and `Natural`
+uses them, and `clz#` is in bignum code. The carry and double-word
+ops stay calls: with the fixnum fast path their bodies are over
+Chez's inlining limit (cp0 score, D222). A body without the fast
+path does inline, but `logand` with the bignum mask then costs more
+than the call on fixnums. `byteSwap32#`, the 64-bit swap and
+`pdep`/`pext` stay calls too. Codegen
 open-codes nothing (S04.T05): it calls `prim:OCC`, and Chez inlines
 it through the umbrella `(vhc runtime)` into the module's code. A
 probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
@@ -594,14 +650,21 @@ probe at level 3: `==#` of `+#` is one inline `+`, the wrap and an
   calls our procedure on each line's arguments. A line is
   `OCC<TAB>args…<TAB>=<TAB>results…`; integers and chars are decimal.
   Inputs are the edges (bounds, ±1, 0, 2^31, 2^60±1, 2^63…), pairs of
-  them for binary ops, shift counts in [0, 64). The undefined cases
-  are left out. It checks every occ is an export and every export is
+  them for binary ops, shift counts in [0, 64). Products at the edge
+  of 64 bits for the carry ops, `quotRemWord2#` with hi just below d,
+  bit inputs with garbage above 8, 16 and 32 bits, and full and
+  sparse masks for `pdep`/`pext`. The undefined cases are left out.
+  The GHC side narrows the results of `byteSwap16/32#` and
+  `bitReverse8/16/32#` to N bits, since GHC leaves the bits above N
+  undefined. It checks every occ is an export and every export is
   in the output. Without GHC it prints
   `rt-primops-oracle: skipped (no GHC: …)` and compares nothing; with
   a GHC other than 9.14.1 it skips too, with its version. GHC's own
   up-to-date check makes the second pass cheap.
-- `tests/unit/rt-primops.ss`: the undefined cases, canonical results,
-  quotRem values, the inlining check.
+- `tests/unit/rt-primops.ss`: the undefined cases, canonical results
+  (carries are 0 or 1), quotRem values, `mulIntMayOflo#` is 0 iff the
+  product fits, GHC's values for a few carry ops (pinned for when GHC
+  is missing), the inlining check.
 - `tests/unit/primops-contract.ss` (not rt-, it needs the backend):
   each export is a table primop, its arity is the number of non-zero
   args, its result count the number of non-zero parts (at least 1),
@@ -614,10 +677,6 @@ A new primop library adds a section to `Oracle.hs`, a token kind if
 its values are not integers (in `token->value` and `value->token`),
 and its name to the `libraries` lists of the oracle and contract
 tests.
-
-Left for M3: the carry and double-word ops (`addIntC#`,
-`timesWord2#`, …), bit counts (`popCnt#`, `clz#`, `ctz#`, `pdep#`,
-`pext#`, `byteSwap#`, `bitReverse#`) and `mulIntMayOflo#`.
 
 ## (vhc runtime primops-narrow)
 

@@ -127,6 +127,8 @@
               (let ([a (pinned-bytevector-address buffer)])
                 (list a a 0 a (dead-weak))))
         (cons "keepAlive#" (list 0 (lambda (s) 1)))
+        ;; hi < d: hi >= d is undefined (Note [Undefined primops]).
+        (cons "quotRemWord2#" (list 0 1 1))
         ;; The sample Addr# is the buffer address: not an index. A
         ;; fresh pointer and name. Making a pointer leaks one slot.
         (cons "deRefStablePtr#" (list (prim:makeStablePtr^ 0)))
@@ -228,12 +230,14 @@
 (define int-occs
   '("+#" "-#" "*#" "quotInt#" "remInt#" "quotRemInt#" "andI#" "orI#" "xorI#" "notI#"
     "negateInt#" ">#" ">=#" "==#" "/=#" "<#" "<=#" "chr#" "int2Word#"
-    "uncheckedIShiftL#" "uncheckedIShiftRA#" "uncheckedIShiftRL#"))
+    "uncheckedIShiftL#" "uncheckedIShiftRA#" "uncheckedIShiftRL#"
+    "timesInt2#" "mulIntMayOflo#" "addIntC#" "subIntC#"))
 
 (define word-occs
   '("plusWord#" "minusWord#" "timesWord#" "quotWord#" "remWord#" "quotRemWord#"
     "and#" "or#" "xor#" "not#" "uncheckedShiftL#" "uncheckedShiftRL#" "word2Int#"
-    "gtWord#" "geWord#" "eqWord#" "neWord#" "ltWord#" "leWord#"))
+    "gtWord#" "geWord#" "eqWord#" "neWord#" "ltWord#" "leWord#"
+    "addWordC#" "subWordC#" "plusWord2#" "timesWord2#" "quotRemWord2#"))
 
 (define char-occs
   '("ord#" "gtChar#" "geChar#" "eqChar#" "neChar#" "ltChar#" "leChar#"))
@@ -253,6 +257,16 @@
     "quotWord64#" "remWord64#" "and64#" "or64#" "xor64#" "not64#"
     "uncheckedShiftL64#" "uncheckedShiftRL64#" "word64ToInt64#" "eqWord64#"
     "geWord64#" "gtWord64#" "leWord64#" "ltWord64#" "neWord64#"))
+
+;; popCnt, clz, ctz, pdep, pext, byteSwap and bitReverse.
+(define bit-occs
+  (append
+   (apply append
+          (map (lambda (op) (map (lambda (n) (format "~a~a#" op n)) '(8 16 32 64 "")))
+               '("popCnt" "clz" "ctz" "pdep" "pext" "bitReverse")))
+   '("byteSwap16#" "byteSwap32#" "byteSwap64#" "byteSwap#")))
+
+(check-equal! "34 bit primops" 34 (length bit-occs))
 
 ;; The IntN# and WordN# occs of width n (8, 16 or 32).
 (define (intn-occs n)
@@ -350,12 +364,12 @@
 (check-equal! "57 ByteArray# primops" 57 (length bytearray-occs))
 
 (define expected
-  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs
+  (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
           sized-occs double-occs float-occs conversion-occs addr-occs bytearray-occs
           misc-occs thread-occs control-occs mvar-occs stm-occs weak-occs
           stable-occs))
 
-(check-equal! "411 expected primops" 411 (length expected))
+(check-equal! "454 expected primops" 454 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

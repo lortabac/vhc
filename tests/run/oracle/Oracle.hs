@@ -35,7 +35,7 @@ module Main (main) where
 import Control.Exception (evaluate)
 import Control.Monad (forM)
 import Data.Char (ord)
-import Data.List (intercalate)
+import Data.List (intercalate, nub)
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Array (peekArray, pokeArray)
 import GHC.Exts
@@ -57,6 +57,7 @@ main = do
   mapM_ putStrLn
     (concat
        [ intRows, wordRows, charRows, narrowRows, int64Rows, word64Rows
+       , carryRows, bitRows
        , int8Rows, word8Rows, int16Rows, word16Rows, int32Rows, word32Rows
        , doubleRows, floatRows, convRows, addrRows ])
 
@@ -369,6 +370,156 @@ word64Rows =
     , vv_i "leWord64#" leWord64#
     , vv_i "ltWord64#" ltWord64#
     , vv_i "neWord64#" neWord64#
+    ]
+
+-- Carry and double-word -----------------------------------------------
+
+-- Products at the edge of 64 bits: 2^31 * 2^31 fits, 2^32 * 2^31 is
+-- 2^63 (too big), -2^32 * 2^31 is -2^63 (fits), 3037000499^2 is the
+-- biggest square that fits.
+{-# NOINLINE intMuls #-}
+intMuls :: [(Int, Int)]
+intMuls =
+  pairs ints2
+    ++ [ (p 31, p 31), (p 32, p 31), (-p 32, p 31), (3037000499, 3037000499)
+       , (3037000500, 3037000500), (minBound, -1), (-1, minBound), (minBound, 1)
+       , (minBound, 2) ]
+
+-- Word pairs for the carry ops: products at the edge of 64 bits too.
+{-# NOINLINE wordMuls #-}
+wordMuls :: [(Word, Word)]
+wordMuls = pairs words2 ++ [(pw 32, pw 32), (pw 32 - 1, pw 32 + 1), (pw 63, 2)]
+
+-- quotRemWord2# hi lo d: only hi < d. d = 0 and hi >= d are undefined
+-- (Note [Undefined primops]). (d - 1, maxBound, d) gives the biggest
+-- quotient.
+{-# NOINLINE wordDivs2 #-}
+wordDivs2 :: [(Word, Word, Word)]
+wordDivs2 =
+  [ (h, l, d)
+  | d <- filter (/= 0) words2
+  , h <- nub (filter (< d) [0, 1, d `div` 2, d - 1])
+  , l <- [0, 1, pw 63, maxBound] ]
+
+-- An op with three Int# results: timesInt2#.
+ii_iii
+  :: String -> (Int# -> Int# -> (# Int#, Int#, Int# #)) -> [(Int, Int)] -> [String]
+ii_iii occ f xs =
+  [ case f x y of (# c, h, l #) -> row occ [show a, show b] [showI c, showI h, showI l]
+  | (a@(I# x), b@(I# y)) <- xs ]
+
+-- An op with a Word# and an Int# result: addWordC#, subWordC#.
+ww_wi :: String -> (Word# -> Word# -> (# Word#, Int# #)) -> [(Word, Word)] -> [String]
+ww_wi occ f xs =
+  [ case f x y of (# r, c #) -> row occ [show a, show b] [showW r, showI c]
+  | (a@(W# x), b@(W# y)) <- xs ]
+
+-- An op on three Word#s with two results: quotRemWord2#.
+www_ww
+  :: String -> (Word# -> Word# -> Word# -> (# Word#, Word# #))
+  -> [(Word, Word, Word)] -> [String]
+www_ww occ f xs =
+  [ case f x y z of (# q, r #) -> row occ [show a, show b, show c] [showW q, showW r]
+  | (a@(W# x), b@(W# y), c@(W# z)) <- xs ]
+
+-- The carry and double-word ops.
+carryRows :: [String]
+carryRows =
+  concat
+    [ ii_ii "addIntC#" addIntC# intMuls
+    , ii_ii "subIntC#" subIntC# intMuls
+    , ii_iii "timesInt2#" timesInt2# intMuls
+    , ii_i "mulIntMayOflo#" mulIntMayOflo# intMuls
+    , ww_wi "addWordC#" addWordC# wordMuls
+    , ww_wi "subWordC#" subWordC# wordMuls
+    , ww_ww "plusWord2#" plusWord2# wordMuls
+    , ww_ww "timesWord2#" timesWord2# wordMuls
+    , www_ww "quotRemWord2#" quotRemWord2# wordDivs2
+    ]
+
+-- Bit ops --------------------------------------------------------------
+
+-- wordList, plus garbage above 8, 16 and 32 bits, and zero low parts
+-- (so clz and ctz give N).
+{-# NOINLINE bitWords #-}
+bitWords :: [Word]
+bitWords =
+  wordList
+    ++ [ 0x100, 0x1ff, 0xff00, 0x1ffff, 0xffff0000, 0x100000000, 0x1ffffffff
+       , 0x12345678abcdef01, 0xffffffff00000001, 0xa55ac33c5aa53cc3 ]
+
+-- bitWords as Word64#, for the 64 forms.
+{-# NOINLINE bitWords64 #-}
+bitWords64 :: [Word64]
+bitWords64 = map fromIntegral bitWords
+
+-- pdep and pext: full masks for each width, and masks with garbage.
+{-# NOINLINE depPairs #-}
+depPairs :: [(Word, Word)]
+depPairs =
+  [ (src, mask)
+  | src <- [0, 1, 0x1ff, 0xff00, 0x12345678abcdef01, pw 63, maxBound]
+  , mask <-
+      [ 0, 1, 0xff, 0x101, 0xf0f0, 0xffff, 0xffff0000, 0xffffffff
+      , 0x5555555555555555, 0xaaaaaaaaaaaaaaaa, 0x8000000000000001, maxBound ] ]
+
+-- depPairs as Word64#, for pdep64# and pext64#.
+{-# NOINLINE depPairs64 #-}
+depPairs64 :: [(Word64, Word64)]
+depPairs64 = [(fromIntegral a, fromIntegral b) | (a, b) <- depPairs]
+
+-- A Word64# op with a Word# result: popCnt64#, clz64#, ctz64#.
+v_w :: String -> (Word64# -> Word#) -> [Word64] -> [String]
+v_w occ f xs = [row occ [show a] [showW (f x)] | a@(W64# x) <- xs]
+
+-- A unary Word64# op: byteSwap64#, bitReverse64#.
+v_v :: String -> (Word64# -> Word64#) -> [Word64] -> [String]
+v_v occ f xs = [row occ [show a] [showV (f x)] | a@(W64# x) <- xs]
+
+-- byteSwap16/32# and bitReverse8/16/32#: GHC leaves the bits above N
+-- undefined, and the NCG does leave garbage there (bitReverse16#).
+-- We give 0 there, so the GHC side drops them with narrow.
+w_wn :: (Word# -> Word#) -> String -> (Word# -> Word#) -> [Word] -> [String]
+w_wn narrow occ f = w_w occ (\x -> narrow (f x))
+
+-- The bit ops.
+bitRows :: [String]
+bitRows =
+  concat
+    [ w_w "popCnt8#" popCnt8# bitWords
+    , w_w "popCnt16#" popCnt16# bitWords
+    , w_w "popCnt32#" popCnt32# bitWords
+    , v_w "popCnt64#" popCnt64# bitWords64
+    , w_w "popCnt#" popCnt# bitWords
+    , w_w "clz8#" clz8# bitWords
+    , w_w "clz16#" clz16# bitWords
+    , w_w "clz32#" clz32# bitWords
+    , v_w "clz64#" clz64# bitWords64
+    , w_w "clz#" clz# bitWords
+    , w_w "ctz8#" ctz8# bitWords
+    , w_w "ctz16#" ctz16# bitWords
+    , w_w "ctz32#" ctz32# bitWords
+    , v_w "ctz64#" ctz64# bitWords64
+    , w_w "ctz#" ctz# bitWords
+    , w_wn narrow16Word# "byteSwap16#" byteSwap16# bitWords
+    , w_wn narrow32Word# "byteSwap32#" byteSwap32# bitWords
+    , v_v "byteSwap64#" byteSwap64# bitWords64
+    , w_w "byteSwap#" byteSwap# bitWords
+    , w_wn narrow8Word# "bitReverse8#" bitReverse8# bitWords
+    , w_wn narrow16Word# "bitReverse16#" bitReverse16# bitWords
+    , w_wn narrow32Word# "bitReverse32#" bitReverse32# bitWords
+    , v_v "bitReverse64#" bitReverse64# bitWords64
+    , w_w "bitReverse#" bitReverse# bitWords
+    , ww_w "pdep8#" pdep8# depPairs
+    , ww_w "pdep16#" pdep16# depPairs
+    , ww_w "pdep32#" pdep32# depPairs
+    , vv_v "pdep64#" pdep64# depPairs64
+    , ww_w "pdep#" pdep# depPairs
+    , ww_w "pext8#" pext8# depPairs
+    , ww_w "pext16#" pext16# depPairs
+    , ww_w "pext32#" pext32# depPairs
+    , vv_v "pext64#" pext64# depPairs64
+    , ww_w "pext#" pext# depPairs
     ]
 
 -- IntN# and WordN# -----------------------------------------------------

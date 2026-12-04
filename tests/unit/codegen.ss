@@ -1809,8 +1809,8 @@
     (run)
     "no error"))
 
-(check! "popCnt# is not in the runtime (else pmiss is no stub: pick another)"
-        (not (memq 'prim:popCnt^ runtime-names)))
+(check! "closureSize# is not in the runtime (else pmiss is no stub: pick another)"
+        (not (memq 'prim:closureSize^ runtime-names)))
 (check! "stg_vhcProbe is not in the runtime" (not (memq 'rts:stg_vhcProbe runtime-names)))
 
 ;; Loads the .so at path and calls its tops. name says which.
@@ -1833,7 +1833,8 @@
                 (error-display (lambda () ((ccall-value "cprobe") 1))))
   (check-equal! (t "cprobe: no Haskell exception") #f
                 (guard (c [#t (haskell-exception? c)]) ((ccall-value "cprobe") 1)))
-  (check-equal! (t "pmiss: the stub") "Exception in vhc: unsupported primop popCnt#"
+  (check-equal! (t "pmiss: the stub")
+                "Exception in vhc: unsupported primop closureSize#"
                 (error-display (lambda () ((ccall-value "pmiss") 1))))
   (check-equal! (t "order: the second write wins") 98
                 ((ccall-value "order") (make-bytevector 1 0) 0))
