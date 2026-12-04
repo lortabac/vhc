@@ -10,7 +10,7 @@
 (import (chezscheme) (code-explorer text) (code-explorer unresolved)
         (code-explorer scheme-read) (code-explorer scheme-resolve)
         (code-explorer scheme-import)
-        (code-explorer scheme-index) (code-explorer link)
+        (code-explorer scheme-index) (code-explorer chr-index) (code-explorer link)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_scheme) cs:))
@@ -66,22 +66,14 @@
         [(member? seen (car rest)) (loop (cdr rest) seen)]
         [else (loop (cdr rest) (cons (car rest) seen))])))
 
-  ;;; A run's uses, made by hand
+  ;;; A run's gaps, made by hand
 
-  ;; One site of a file: a role at a token with its text and its line.
-  (define (site role text line)
-    (cs:make-occurrence role (cs:make-token cs:identifier text line 1)))
+  ;; One name of the report: what the source spells and its line.
+  (define (name-of text line) (cx:make-unresolved_name text line))
 
-  ;; The use of a name nothing places.
-  (define (unresolved-site text line) (site cs:unresolved text line))
-
-  ;; A use of a name a library with no source in the repo gives (§4.7).
-  (define (outside-site text line library)
-    (site (cs:make-external (cs:make-library_name (list library))) text line))
-
-  ;; A file's uses: its path and its sites.
-  (define (file-use path sites)
-    (cs:make-file_uses path (cs:make-resolved '() sites)))
+  ;; One file's record, as a page pass gives it (G11): its path, its names and
+  ;; whether it leans on a library whose names nobody here has.
+  (define (file-gaps path names leans) (cx:make-file_gaps path names leans))
 
   ;; The report's records as the checks compare them: (path (name line) ...).
   (define (files-view files)
@@ -92,6 +84,10 @@
                               (cx:unresolved_name-line name)))
                       (cx:unresolved_file-names file))))
          files))
+
+  ;; The names a gap holds come from (code-explorer unresolved)'s
+  ;; unresolved-names, the one the page pass calls too: a test that
+  ;; re-implemented it could not fail.
 
   ;;; The split
 
@@ -104,16 +100,15 @@
   (check! "unresolved: the fixture index knows a top-level name"
           (index-top-level-name? fixture-index "twice"))
 
-  ;; A file that imports a sourceless library: one external name is enough.
-  ;; Its `twice` is a top-level name of the repo, so it is counted; its
-  ;; `fixme` is nobody's, so the section Q1 makes exists for it.
+  ;; A file that imports a sourceless library: its `twice` is a top-level name
+  ;; of the repo, so it is counted; its `fixme` is nobody's, so the section Q1
+  ;; makes exists for it.
   (let-values ([(counted uncounted)
                 (split-unresolved
                  fixture-index
-                 (list (file-use "x/leans.sls"
-                                 (list (outside-site "sh:point" 2 "shapes")
-                                       (unresolved-site "twice" 4)
-                                       (unresolved-site "fixme" 6)))))])
+                 (list (file-gaps "x/leans.sls"
+                                  (list (name-of "twice" 4) (name-of "fixme" 6))
+                                  #t)))])
     (check-equal! "unresolved: a top-level name of the repo is still counted"
                   (list (list "x/leans.sls" (list "twice" 4)))
                   (files-view counted))
@@ -121,12 +116,12 @@
                   (list (list "x/leans.sls" (list "fixme" 6)))
                   (files-view uncounted)))
 
-  ;; A file that imports nothing has no such second section: every name it
+  ;; A file that leans on nothing has no such second section: every name it
   ;; cannot place is a gap (Q1's first half).
   (let-values ([(counted uncounted)
                 (split-unresolved fixture-index
-                                  (list (file-use "x/plain.sls"
-                                                  (list (unresolved-site "fixme" 3)))))])
+                                  (list (file-gaps "x/plain.sls"
+                                                   (list (name-of "fixme" 3)) #f)))])
     (check-equal! "unresolved: a file with no import counts every name it cannot place"
                   (list (list "x/plain.sls" (list "fixme" 3)))
                   (files-view counted))
@@ -136,24 +131,24 @@
   ;; No unresolved name, no file in either section.
   (let-values ([(counted uncounted)
                 (split-unresolved fixture-index
-                                  (list (file-use "x/ok.sls" '())))])
+                                  (list (file-gaps "x/ok.sls" '() #f)))])
     (check-equal! "unresolved: a file with no unresolved name is in no section"
                   (list '() '())
                   (list (files-view counted) (files-view uncounted))))
 
-  ;; The run hands the report its uses in descending path order, since each
+  ;; The run hands the report its records in descending path order, since each
   ;; page's are prepended to the ones already written; the report's files come
   ;; out ascending, and each file's names in line order (D29).
   (let-values ([(counted uncounted)
                 (split-unresolved
                  fixture-index
-                 (list (file-use "x/e.sls" (list (outside-site "sh:point" 2 "shapes")
-                                                 (unresolved-site "nobody" 4)))
-                       (file-use "x/c.sls" (list (unresolved-site "second" 7)
-                                                 (unresolved-site "third" 9)))
-                       (file-use "x/d.sls" (list (outside-site "sh:point" 2 "shapes")
-                                                 (unresolved-site "nameless" 3)))
-                       (file-use "x/b.sls" (list (unresolved-site "first" 1)))))])
+                 (list (file-gaps "x/e.sls"
+                                  (list (name-of "nobody" 4)) #t)
+                       (file-gaps "x/c.sls"
+                                  (list (name-of "second" 7) (name-of "third" 9)) #f)
+                       (file-gaps "x/d.sls"
+                                  (list (name-of "nameless" 3)) #t)
+                       (file-gaps "x/b.sls" (list (name-of "first" 1)) #f)))])
     (check-equal! "unresolved: the report's files come in ascending path order"
                   (list (list "x/b.sls" (list "first" 1))
                         (list "x/c.sls" (list "second" 7) (list "third" 9)))
@@ -162,6 +157,40 @@
                   (list (list "x/d.sls" (list "nameless" 3))
                         (list "x/e.sls" (list "nobody" 4)))
                   (files-view uncounted)))
+
+  ;;; A `.chr` file's record is the same record (G11)
+
+  ;; The record says nothing about a language: a `.chr` file's names take the
+  ;; same two sections, and the partition asks the same whole-repo question.
+  (let-values ([(counted uncounted)
+                (split-unresolved fixture-index
+                                  (list (file-gaps "nested/decl.chr"
+                                                   (list (name-of "twice" 3)
+                                                         (name-of "nosuch" 5))
+                                                   #t)))])
+    (check-equal! "unresolved: a .chr gap reaches the counted section"
+                  (list (list "nested/decl.chr" (list "twice" 3)))
+                  (files-view counted))
+    (check-equal! "unresolved: a leaning .chr file's names split by the index"
+                  (list (list "nested/decl.chr" (list "nosuch" 5)))
+                  (files-view uncounted)))
+
+  ;; A `.chr` declaration is a top-level definition of the repo too (§6.2): the
+  ;; table an index holds is where the pass that read them puts them, and D29's
+  ;; question is about the repo, not one language's files.
+  (let ([index (build-index "code-explorer/tests/fixtures/tree"
+                            '("nested/base.sls"))])
+    (index-add-top-level-names! index
+                                (list "decl-type" "color" "paint"))
+    (check-equal! "unresolved: a .chr declaration is a top-level name of the index"
+                  (list #t #t #t)
+                  (list (index-top-level-name? index "decl-type")
+                        (index-top-level-name? index "color")
+                        (index-top-level-name? index "paint")))
+    (check-equal! "unresolved: and the Scheme names are still there"
+                  (list #t #f)
+                  (list (index-top-level-name? index "twice")
+                        (index-top-level-name? index "no_such_name"))))
 
   ;;; The two lists (Q2, D30)
 
@@ -294,17 +323,74 @@
 
     ;; The split, through the real resolver: a file with no import that calls
     ;; `car` leans on no library whose names nobody has, so its typo is
-    ;; counted (D29, defect 1 of T07's review). The hand-made case above
-    ;; could not see that, since it had no external site at all.
+    ;; counted (D29, defect 1 of T07's review). The hand-made cases above
+    ;; could not see that, since they say themselves what leans; here the
+    ;; resolver is asked, as the page pass asks it.
     (let* ([text (string-append "(define (f x) (car x) frobnicate)\n")]
            [resolved (resolve-file real-env "x/no-import.ss" (read-scheme text))]
-           [uses (list (cs:make-file_uses "x/no-import.ss" resolved))])
-      (let-values ([(counted uncounted) (split-unresolved real-index uses)])
-        (check-equal! "unresolved: a builtin external is no sourceless library"
+           [leans (leans-outside? real-index resolved)]
+           [gaps (list (cx:make-file_gaps "x/no-import.ss"
+                                          (unresolved-names resolved) leans))])
+      (check-equal! "unresolved: a builtin external is no sourceless library"
+                    #f leans)
+      (let-values ([(counted uncounted) (split-unresolved real-index gaps)])
+        (check-equal! "unresolved: its typo is counted, through the resolver"
                       (list (list "x/no-import.ss" (list "frobnicate" 1)))
                       (files-view counted))
         (check-equal! "unresolved: a builtin external puts nothing in the other section"
                       '() (files-view uncounted)))))
+
+  ;;; Q1(a)'s membership: a schema import with a source is no lean
+
+  (let ()
+    ;; A run over shapes.chr: a name §6.4 generates lands on its declaration
+    ;; (§5.5), so a file that imports the module leans on no library the repo
+    ;; has no source for — and one that imports `(ychr runtime)` still does.
+    (define schema-index
+      (let* ([chr-index (build-chr-index "." '("tests/unit/chr/shapes.chr"))]
+             [index (build-index "." '("vhc/std.sls"))])
+        (index-add-schema-modules! index (chr-schema-modules chr-index))
+        index))
+
+    ;; The gaps of a text of tests/unit/match.ss, as the page pass builds them.
+    (define (gaps-of text)
+      (let ([resolved (resolve-file (index-env schema-index)
+                                    "tests/unit/match.ss"
+                                    (read-scheme text))])
+        (list (cx:make-file_gaps "tests/unit/match.ss"
+                                 (unresolved-names resolved)
+                                 (leans-outside? schema-index resolved)))))
+
+    ;; One generated name and one name nothing places: the file leans on
+    ;; nothing, so its gap is counted (§4.7, Q1(a)).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (prefix (ychr ground-types shapes) sh:))\n"
+                           "(sh:make-point 1 2) frobnicate\n"))])
+      (check-equal! "unresolved: a schema name no longer makes its file lean"
+                    (list #f
+                          (list (cons "tests/unit/match.ss"
+                                      (list (list "frobnicate" 2))))
+                          '())
+                    (let-values ([(counted uncounted) (split-unresolved schema-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted)))))
+
+    ;; The same file beside `(ychr runtime)`, a library no file of the repo
+    ;; answers: it leans, so the name it cannot judge is in the other section
+    ;; (§4.7, D29).
+    (let* ([gaps (gaps-of (string-append
+                           "(import (prefix (ychr runtime) rt:))\n"
+                           "(rt:x 1) frobnicate\n"))])
+      (check-equal! "unresolved: (ychr runtime) still keeps a file's gap out of the count"
+                    (list #t
+                          '()
+                          (list (cons "tests/unit/match.ss"
+                                      (list (list "frobnicate" 2)))))
+                    (let-values ([(counted uncounted) (split-unresolved schema-index gaps)])
+                      (list (cx:file_gaps-leans (car gaps))
+                            (files-view counted)
+                            (files-view uncounted))))))
 
   ;;; A root's own lists, and the order they are asked in (D30)
 

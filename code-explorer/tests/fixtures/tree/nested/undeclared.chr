@@ -1,0 +1,7 @@
+% A field whose type is declared nowhere and no `use_module` to bring one in:
+% the name is a gap, so the page marks it `tok unresolved` and the report
+% counts it (spec §4.7, G11). The tree's other gaps are Scheme names; this is
+% the one a `.chr` file gives the report.
+:- module(undeclared, [type(holds/0)]).
+
+:- chr_type holds ---> holds(it :: nowhere).

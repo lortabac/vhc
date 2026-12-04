@@ -1,0 +1,36 @@
+% Every row of §6.2 that declares something, on one page, together with the
+% two imports that show §6.3's steps: `deep` is in this directory, so its
+% `flag` is found at step 1 and links with no guess, while `twin` has two
+% files in two other directories and its name links as a guess that says how
+% many it found. The type `hidden` is in no export list, and §6.4 makes its
+% names anyway.
+:- module(mod, [type(pt/0), type(loc/0), c/1, fun size/1]).
+
+:- use_module(deep, [type(flag/0)]).
+:- use_module(twin).
+
+:- chr_type pt ---> pt(x :: int, y :: int) ; origin.
+
+% A labelled field of a type this file declares and one it imports, and a
+% nullary constructor beside a constructor of the same name as its type.
+:- chr_type loc ---> loc(at :: pt, on :: flag) ; unset.
+
+:- opaque_type opaque.
+
+% Declared here, exported nowhere: §6.4's library holds it anyway.
+:- chr_type hidden ---> hidden(secret :: int).
+
+:- chr_constraint c(pt).
+:- chr_constraint note(pt, string).
+
+:- function (size(list(pt)) -> int).
+:- function shade/1.
+
+% A named rule with a guard, and one with no name: a rule is no link's target
+% and nothing inside a body is a name site (§6.1, §6.2).
+keep @ c(P) <=> P = pt(1, 2) | note(P, "x").
+
+note(P, Y) <=> Y = "x", c(P).
+
+% An equation of `size`, which defines nothing.
+size([]) -> 0.

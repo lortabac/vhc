@@ -5,8 +5,8 @@
 ;;; another page's name has somewhere to lead — a library is found by the path
 ;;; its name spells, so (nested lib) is nested/lib.sls — and (chezscheme) for
 ;;; the names the forms take from it, which the fixture tree has no list for
-;;; and so stay plain text (D30). The match's pattern head is the page's one
-;;; unresolved name: X2's schema is what links a constructor (§6.4, D35).
+;;; and so stay plain text (D30). The match's pattern head box is the record's
+;;; own definition, so the page links it as it links any name (§6.4, D44).
 (library (nested forms)
   (export everything)
   (import (chezscheme) (nested lib))
@@ -39,8 +39,8 @@
     (values 1 2))
 
   ;; A match over the record: the pattern variable binds the clause's body,
-  ;; the second field is skipped, and the pattern's head is the name nothing
-  ;; links until X2's schema (§6.4).
+  ;; the second field is skipped, and the pattern's head is the record's own
+  ;; definition (§6.4, D44).
   (define (box-value-of b)
     (match b
       [(box x _) x]

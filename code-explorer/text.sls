@@ -10,7 +10,7 @@
 (library (code-explorer text)
   (export
     ;; Strings
-    char-index starts-with?
+    char-index starts-with? ends-with?
     ;; Lines
     split-lines
     ;; A file's content
@@ -36,6 +36,11 @@
     (let ([len (string-length prefix)])
       (and (>= (string-length str) len)
            (string=? (substring str 0 len) prefix))))
+
+  ;; Does str end with suffix? A suffix longer than str matches nothing.
+  (define (ends-with? str suffix)
+    (let ([n (string-length str)] [m (string-length suffix)])
+      (and (>= n m) (string=? (substring str (- n m) n) suffix))))
 
   ;;; Lines
 

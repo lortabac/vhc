@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested/schema-use.sls - VHC code explorer</title>
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="file-page">
+<iframe class="tree-frame" title="File tree" src="../../tree.html?current=src/nested/schema-use.sls.html"></iframe>
+<header class="head"><a class="home" href="../../index.html">VHC code explorer</a> <nav class="crumbs"><a href="../../index.html#d:nested">nested</a><span class="sep">/</span><span class="last">schema-use.sls</span> <span class="lib">(nested schema-use)</span></nav></header>
+<details class="outline"><summary>Outline</summary><ol>
+<li><a href="#L19" title="definition at line 19">peek</a><span class="exp">exported</span></li>
+<li><a href="#L24" title="definition at line 24">bump</a></li>
+<li><a href="#L32" title="definition at line 32">secret</a></li>
+</ol></details>
+<main class="code">
+<div class="line" id="L1"><a class="ln" href="#L1">1</a><span class="src"><span class="tok comment">;;; The names `nested/deep/mod.chr` makes, on the page of a Scheme file that</span></span></div>
+<div class="line" id="L2"><a class="ln" href="#L2">2</a><span class="src"><span class="tok comment">;;; imports them (spec §6.4, §5.5, D44): a constructor's maker and predicate,</span></span></div>
+<div class="line" id="L3"><a class="ln" href="#L3">3</a><span class="src"><span class="tok comment">;;; two labelled fields' accessor and updater, a type's predicate, a `match`</span></span></div>
+<div class="line" id="L4"><a class="ln" href="#L4">4</a><span class="src"><span class="tok comment">;;; head over the constructor the module's export list does not hold, and the</span></span></div>
+<div class="line" id="L5"><a class="ln" href="#L5">5</a><span class="src"><span class="tok comment">;;; predicate of the type it leaves out of that list too — the library holds</span></span></div>
+<div class="line" id="L6"><a class="ln" href="#L6">6</a><span class="src"><span class="tok comment">;;; every type the file declares, in the list or not (§6.4).</span></span></div>
+<div class="line" id="L7"><a class="ln" href="#L7">7</a><span class="src"><span class="tok comment">;;;</span></span></div>
+<div class="line" id="L8"><a class="ln" href="#L8">8</a><span class="src"><span class="tok comment">;;; The run's paths are the list's paths, so in this tree `nested/deep/mod.chr`</span></span></div>
+<div class="line" id="L9"><a class="ln" href="#L9">9</a><span class="src"><span class="tok comment">;;; has no `tests` component: it is not test data, §6.3's third step never runs</span></span></div>
+<div class="line" id="L10"><a class="ln" href="#L10">10</a><span class="src"><span class="tok comment">;;; and every link below is sure. In the repo's own run the same file is</span></span></div>
+<div class="line" id="L11"><a class="ln" href="#L11">11</a><span class="src"><span class="tok comment">;;; `code-explorer/tests/fixtures/tree/nested/deep/mod.chr`, which is test</span></span></div>
+<div class="line" id="L12"><a class="ln" href="#L12">12</a><span class="src"><span class="tok comment">;;; data, so each of these links is a guess and says why (§6.3).</span></span></div>
+<div class="line" id="L13"><a class="ln" href="#L13">13</a><span class="src">(<span class="tok keyword">library</span> (nested schema-use)</span></div>
+<div class="line" id="L14"><a class="ln" href="#L14">14</a><span class="src">  (<span class="tok keyword">export</span> <a class="use" href="#def:peek" title="top-level: defined in this file">peek</a>)</span></div>
+<div class="line" id="L15"><a class="ln" href="#L15">15</a><span class="src">  (<span class="tok keyword">import</span> (<span class="tok keyword">prefix</span> (<a class="use" href="../../src/nested/deep/mod.chr.html" title="library (ychr ground-types mod)">ychr</a> <a class="use" href="../../src/nested/deep/mod.chr.html" title="library (ychr ground-types mod)">ground-types</a> <a class="use" href="../../src/nested/deep/mod.chr.html" title="library (ychr ground-types mod)">mod</a>) md:))</span></div>
+<div class="line" id="L16"><a class="ln" href="#L16">16</a><span class="src"></span></div>
+<div class="line" id="L17"><a class="ln" href="#L17">17</a><span class="src">  <span class="tok comment">;; The maker, one field's accessor and another's: each a use of a name §6.4</span></span></div>
+<div class="line" id="L18"><a class="ln" href="#L18">18</a><span class="src">  <span class="tok comment">;; makes from `mod.chr`'s declarations.</span></span></div>
+<div class="line" id="L19"><a class="ln" href="#L19">19</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:peek">peek</span> <a class="use local" href="#L19" title="local: bound at line 19">p</a>)</span></div>
+<div class="line" id="L20"><a class="ln" href="#L20">20</a><span class="src">    (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:pt-x" title="field x of constructor pt in (ychr ground-types mod)">md:pt-x</a> (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:pt:2" title="constructor pt(x :: int, y :: int) of type pt in (ychr ground-types mod)">md:make-pt</a> <span class="tok literal">1</span> (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:pt-y" title="field y of constructor pt in (ychr ground-types mod)">md:pt-y</a> <a class="use local" href="#L19" title="local: bound at line 19">p</a>))))</span></div>
+<div class="line" id="L21"><a class="ln" href="#L21">21</a><span class="src"></span></div>
+<div class="line" id="L22"><a class="ln" href="#L22">22</a><span class="src">  <span class="tok comment">;; The updater, which only a labelled field gets, and the type's own</span></span></div>
+<div class="line" id="L23"><a class="ln" href="#L23">23</a><span class="src">  <span class="tok comment">;; predicate: `pt` has a constructor, so `pt-type?` exists.</span></span></div>
+<div class="line" id="L24"><a class="ln" href="#L24">24</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:bump">bump</span> <a class="use local" href="#L24" title="local: bound at line 24">p</a>)</span></div>
+<div class="line" id="L25"><a class="ln" href="#L25">25</a><span class="src">    (<span class="tok keyword">if</span> (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:pt" title="type pt in (ychr ground-types mod)">md:pt-type?</a> <a class="use local" href="#L24" title="local: bound at line 24">p</a>)</span></div>
+<div class="line" id="L26"><a class="ln" href="#L26">26</a><span class="src">        (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:pt-y" title="field y of constructor pt in (ychr ground-types mod)">md:pt-with-y</a> <a class="use local" href="#L24" title="local: bound at line 24">p</a> <span class="tok literal">2</span>)</span></div>
+<div class="line" id="L27"><a class="ln" href="#L27">27</a><span class="src">        <a class="use local" href="#L24" title="local: bound at line 24">p</a>))</span></div>
+<div class="line" id="L28"><a class="ln" href="#L28">28</a><span class="src"></span></div>
+<div class="line" id="L29"><a class="ln" href="#L29">29</a><span class="src">  <span class="tok comment">;; A pattern head is a constructor's own name: `hidden` has a field, so the</span></span></div>
+<div class="line" id="L30"><a class="ln" href="#L30">30</a><span class="src">  <span class="tok comment">;; library holds `hidden` beside `make-hidden` and `hidden?` (D44). Its type</span></span></div>
+<div class="line" id="L31"><a class="ln" href="#L31">31</a><span class="src">  <span class="tok comment">;; is in no `:- module` list, and `hidden-type?` is here all the same.</span></span></div>
+<div class="line" id="L32"><a class="ln" href="#L32">32</a><span class="src">  (<span class="tok keyword">define</span> (<span class="tok def" id="def:secret">secret</span> <a class="use local" href="#L32" title="local: bound at line 32">x</a>)</span></div>
+<div class="line" id="L33"><a class="ln" href="#L33">33</a><span class="src">    (<span class="tok keyword">match</span> <a class="use local" href="#L32" title="local: bound at line 32">x</a></span></div>
+<div class="line" id="L34"><a class="ln" href="#L34">34</a><span class="src">      [(<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:hidden:2" title="constructor hidden(secret :: int) of type hidden in (ychr ground-types mod)">md:hidden</a> <a class="use local" href="#L34" title="local: bound at line 34">s</a>) (<span class="tok keyword">if</span> (<a class="use schema" href="../../src/nested/deep/mod.chr.html#def:hidden" title="type hidden in (ychr ground-types mod)">md:hidden-type?</a> <a class="use local" href="#L32" title="local: bound at line 32">x</a>) <a class="use local" href="#L34" title="local: bound at line 34">s</a> <span class="tok literal">0</span>)]</span></div>
+<div class="line" id="L35"><a class="ln" href="#L35">35</a><span class="src">      [<span class="tok keyword">else</span> <span class="tok literal">0</span>])))</span></div>
+</main>
+</body>
+</html>

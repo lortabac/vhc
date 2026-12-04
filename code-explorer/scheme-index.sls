@@ -13,22 +13,27 @@
     build-index
     ;; Asking it
     index-interface index-env index-top-level-name?
-    index-builtin-library?)
+    index-builtin-library?
+    ;; Adding the names another language's files declare, and its schema
+    ;; libraries
+    index-add-top-level-names! index-add-schema-modules!)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer file-kind)
           (code-explorer scheme-read) (code-explorer scheme-import)
           (code-explorer scheme-resolve)
           (prefix (ychr ground-types cx_page) cx:)
-          (prefix (ychr ground-types cx_scheme) cs:))
+          (prefix (ychr ground-types cx_scheme) cs:)
+          (prefix (ychr ground-types cx_chr) cr:))
 
   ;;; The index
 
   ;; What the run knows about the repo's Scheme files (spec §5.2, §5.4): an
-  ;; interface per path, those interfaces as the resolver's import_env, and
-  ;; the names any file defines at the top level. The interfaces are the
-  ;; finished ones, the ones the pages resolve against.
+  ;; interface per path, those interfaces as the resolver's import_env, the
+  ;; names any file defines at the top level, and the schema libraries of the
+  ;; repo's `.chr` files, each under the module it declares (§5.5). The
+  ;; interfaces are the finished ones, the ones the pages resolve against.
   (define-record-type index
-    (fields interfaces import-env builtin builtin-lists names)
+    (fields interfaces import-env builtin builtin-lists names schemas)
     (sealed #t))
 
   ;; The resolver's env of the index: its finished interfaces, and the names
@@ -37,7 +42,8 @@
   (define (index-env index)
     (cs:make-import_env (cs:import_env-by_path (index-import-env index))
                         (index-builtin index)
-                        (index-builtin-lists index)))
+                        (index-builtin-lists index)
+                        (index-schemas index)))
 
   ;; Is library one of the two the report has a list of names for (§4.7,
   ;; D30)? The report's uncounted section asks this: a name of a library the
@@ -52,10 +58,36 @@
   (define (index-interface index path)
     (hashtable-lookup (index-interfaces index) path))
 
-  ;; Does a file of the repo define name at the top level? T04a fills the
-  ;; table and T07's unresolved report and §8's name index read it.
+  ;; Does a file of the repo define name at the top level? The unresolved
+  ;; report asks it (§4.7, D29), and so will §8's name index. A `.chr` file's
+  ;; declarations are in the table too: a definition is a definition, in
+  ;; either language (§6.2, and index-add-top-level-names! is where a pass
+  ;; that read them puts them).
   (define (index-top-level-name? index name)
     (hashtable-contains? (index-names index) name))
+
+  ;; The names other files of the repo define at the top level, added to the
+  ;; table: a `.chr` declaration is one as much as a Scheme define (§6.2), and
+  ;; D29's rule asks whether the repo defines a name, not one language's files.
+  ;; The table is a set of strings, and a name of the two is one entry.
+  (define (index-add-top-level-names! index names)
+    (for-each (lambda (name) (hashtable-set! (index-names index) name #t))
+              names))
+
+  ;; The run's schema libraries added to the index's table (§5.5, §6.4): one
+  ;; per readable `.chr` file, each under the module it declares, so an
+  ;; `(ychr ground-types M)` import is one lookup of M. The list arrives in
+  ;; path order and is walked backwards, so a module's own list comes out in
+  ;; path order too — §6.3's third step breaks a tie by the first of them, and
+  ;; a reversed list would pick the other file without a word.
+  (define (index-add-schema-modules! index libraries)
+    (let ([table (index-schemas index)])
+      (for-each
+       (lambda (library)
+         (let* ([module (cr:schema_module-module library)]
+                [old (hashtable-lookup table module)])
+           (hashtable-set! table module (cons library (if old old '())))))
+       (reverse libraries))))
 
   ;;; Building it
 
@@ -67,7 +99,10 @@
            [files (reverse files)]
            [read-env (import-env-of (map raw-file-interface files))]
            [finished (map (lambda (file) (finish-interface read-env file)) files)]
-           [interfaces (make-hashtable string-hash string=?)])
+           [interfaces (make-hashtable string-hash string=?)]
+           ;; The schema libraries the run's own pass adds (F9): an index built
+           ;; alone has none, and index-add-schema-modules! fills this table.
+           [schemas (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
                   (hashtable-set! interfaces (cs:interface-path iface) iface))
                 finished)
@@ -75,7 +110,7 @@
       ;; a hashtable's order cannot reach the output (§13).
       (let-values ([(builtin builtin-lists) (builtin-names root)])
         (make-index interfaces (import-env-of finished) builtin builtin-lists
-                    (top-level-names finished)))))
+                    (top-level-names finished) schemas))))
 
   ;;; The names `(chezscheme)` and `(rnrs)` export
 
@@ -188,11 +223,6 @@
     (match content
       [(cx:text_content text) (some text)]
       [(cx:stub_content _ _) none]))
-
-  ;; Does path end with suffix?
-  (define (ends-with? path suffix)
-    (let ([n (string-length path)] [m (string-length suffix)])
-      (and (>= n m) (string=? (substring path (- n m) n) suffix))))
 
   ;; Does the last part of path hold a dot? A dot in a directory name is no
   ;; extension (spec §3).

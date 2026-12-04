@@ -1,10 +1,15 @@
 ;;; Tests for (code-explorer scheme-import): the file a library name points
-;;; at, and what an `(import ...)` form brings in (spec §5.4). The
-;;; interfaces are values built here, so no file is read, and a name
-;;; compares as its name and where it comes from, never as a record.
+;;; at, and what an `(import ...)` form brings in (spec §5.4) — from a
+;;; library's export list, or from a schema module's §6.4 names (§5.5). The
+;;; interfaces are values built here and no Scheme file is read; the one
+;;; section that reads a file reads a fixture `.chr` through chr-index, which
+;;; is where a schema library comes from. A name compares as its name and
+;;; where it comes from, never as a record.
 (import (chezscheme) (code-explorer scheme-import) (code-explorer scheme-read)
+        (code-explorer chr-index)
         (code-explorer tests harness) (vhc std) (vhc match)
-        (prefix (ychr ground-types cx_scheme) cs:))
+        (prefix (ychr ground-types cx_scheme) cs:)
+        (prefix (ychr ground-types cx_chr) cr:))
 
 ;;; Views
 
@@ -13,12 +18,28 @@
   (cs:library_name-parts library))
 
 ;; One imported name as the checks compare it: its name, from which library
-;; and where, or outside.
+;; and where, outside, or a generated name with the words its page shows.
 (define (name-view entry)
   (match entry
     [(cs:imported_from name library path anchor)
      (list name 'from (parts-view library) path anchor)]
-    [(cs:imported_outside name library) (list name 'outside (parts-view library))]))
+    [(cs:imported_outside name library) (list name 'outside (parts-view library))]
+    [(cs:imported_generated name library path anchor label _)
+     (list name 'generated (parts-view library) path anchor label)]))
+
+;; A guess reason as the checks compare it, #f for no guess (§6.3).
+(define (guess-view reason)
+  (if reason
+      (match reason
+        [(cr:guess_third_step count) (list 'third-step count)]
+        [(cr:guess_ambiguous) 'ambiguous])
+      #f))
+
+;; The guess of an entry, #f for the two kinds that never have one.
+(define (entry-guess entry)
+  (match entry
+    [(cs:imported_generated _ _ _ _ _ guess) (guess-view guess)]
+    [else #f]))
 
 ;; One whole library as the checks compare it: its parts and its prefix.
 (define (open-view entry)
@@ -114,7 +135,7 @@
 
 ;;; only, except, prefix and rename
 
-(check-equal! "scheme-import: only keeps the names it lists, and names the rest excluded"
+(check-equal! "scheme-import: only keeps the names it lists, and excludes the ones it did not get"
               (list (list (list "pair" 'from '("vhc" "std") "vhc/std.sls" "def:pair"))
                     '()
                     (list "missing"))
@@ -274,6 +295,206 @@
                     (list "car" 'outside '("rnrs")))
               (list (owner-of open-and-shapes "sh:dot")
                     (owner-of open-and-shapes "car")))
+
+;;; A schema library (spec §5.5, §6.4)
+
+;; The names §6.4 generates for `tests/unit/chr/shapes.chr`, as the run makes
+;; them: the chr index over that one file, and its library in the env's table
+;; under the module's name — the shape scheme-index's
+;; index-add-schema-modules! fills in the real run.
+(define (env-of-schemas libraries)
+  (let ([env (import-env-of '())])
+    (for-each
+     (lambda (library)
+       (let* ([module (cr:schema_module-module library)]
+              [old (hashtable-lookup (cs:import_env-schemas env) module)])
+         (hashtable-set! (cs:import_env-schemas env) module
+                         (cons library (if old old '())))))
+     (reverse libraries))
+    env))
+
+;; The names §6.4 generates for `tests/unit/chr/shapes.chr`, as the run makes
+;; them: the chr index over that one file and its library in that table.
+(define shapes-env
+  (env-of-schemas (chr-schema-modules
+                   (build-chr-index "." '("tests/unit/chr/shapes.chr")))))
+
+;; One schema library built by hand: a module, the file its names were made
+;; from, and the names, each with an anchor and a title of itself. A test that
+;; needs one module's two files, or a file whose declarations mint no name, has
+;; to write the record, because no fixture of the tree is one (F5, F15).
+(define (library-of module path names)
+  (let* ([entries (map (lambda (name)
+                         (cr:make-schema_name name
+                                              (string-append "def:" name)
+                                              (string-append "type " name)))
+                       names)]
+         [table (make-hashtable string-hash string=?)])
+    (for-each (lambda (entry)
+                (hashtable-set! table (cr:schema_name-name entry) entry))
+              entries)
+    (cr:make-schema_module module path entries table)))
+
+;; What a form of tests/unit/match.ss, a file under a test directory, brings
+;; in: the module's file is a guess there (§6.3).
+(define (shapes-bindings-of text)
+  (import-bindings shapes-env "tests/unit/match.ss" (import-form text)))
+
+;; The names of the first n entries, in order.
+(define (names-of-first entries n)
+  (let loop ([rest entries] [left n] [done '()])
+    (cond
+      [(or (= left 0) (null? rest)) (reverse done)]
+      [else (loop (cdr rest) (- left 1)
+                  (cons (imported-name-of (car rest)) done))])))
+
+;; The last element of a list that has one.
+(define (last-of items)
+  (let loop ([rest items])
+    (if (null? (cdr rest)) (car rest) (loop (cdr rest)))))
+
+;; The entry of a list that goes by name, or none.
+(define (named-entry entries name)
+  (find (lambda (entry) (string=? (imported-name-of entry) name)) entries))
+
+;; The 88 names the module offers behind a prefix — §6.4's 80 and the
+;; constructors' own 8 (D44) — the first and the last of them, and what the
+;; first one is: §6.4's `color-type?`, its anchor and the words its page shows
+;; (G5). Every name is a generated entry, so none is an export of a `.sls`, and
+;; the file §6.3 picks is a guess here.
+(check-equal! "scheme-import: a schema library brings in §6.4's names"
+              (list 88
+                    (list "sh:color-type?" 'generated
+                          '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr" "def:color" "type color")
+                    '("sh:color-type?" "sh:red" "sh:red?")
+                    "sh:pt"
+                    (list 'third-step 1))
+              (let ([names (cs:imported_names-names (shapes-bindings-of shapes))])
+                (list (length names)
+                      (name-view (car names))
+                      (names-of-first names 3)
+                      (imported-name-of (last-of names))
+                      (entry-guess (car names)))))
+
+;; The names are in the file's own order, which is the order the four set
+;; operations see: shapes.chr's 88 names start with the color type's predicate
+;; and the point type's constructor, and the constructors' own names are the
+;; last 8.
+(check-equal! "scheme-import: a schema library's names keep the file's order"
+              (list "sh:color-type?" "sh:red" "sh:red?" "sh:green" "sh:green?"
+                    "sh:blue" "sh:blue?" "sh:point-type?" "sh:make-point" "sh:point?")
+              (names-of-first
+               (cs:imported_names-names (shapes-bindings-of shapes)) 10))
+
+;; A constructor's own name is a name of the library too (D44): `sh:circle` is
+;; a generated entry at the constructor's own anchor and with G5's words. It is
+;; the name a `match` pattern's head spells, and §6.4's names alone leave it
+;; unresolved.
+(check-equal! "scheme-import: a schema library brings in a constructor's own name"
+              (list (list "sh:circle" 'generated
+                          '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr" "def:circle"
+                          "constructor circle(center :: point, r :: int) of type shape")
+                    (list 'third-step 1))
+              (let ([entry (named-entry
+                            (cs:imported_names-names (shapes-bindings-of shapes))
+                            "sh:circle")])
+                (list (name-view entry) (entry-guess entry))))
+
+;; `only` over a schema library: the one name the set lists and no other, so
+;; nothing of the form claims the other 87 (§4.7). `excluded` holds the names
+;; the set asked for and did not get, and it asked for one the module has, so
+;; it is empty — as it is for a `.sls` library's `only` (the check above).
+(check-equal! "scheme-import: only over a schema library brings in one name"
+              (list (list "make-point" 'generated '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr" "def:point:2"
+                          "constructor point(x :: int, y :: int) of type point")
+                    1
+                    '())
+              (let* ([imported (shapes-bindings-of
+                                "(import (only (ychr ground-types shapes) make-point))")]
+                     [names (cs:imported_names-names imported)])
+                (list (name-view (car names))
+                      (length names)
+                      (cs:imported_names-excluded imported))))
+
+;; `except` drops the one name and keeps the other 87, and the name is in
+;; `excluded` so that nothing else of the file claims it.
+(check-equal! "scheme-import: except over a schema library drops one name"
+              (list 87 (list "make-point") #f)
+              (let* ([imported (shapes-bindings-of
+                                "(import (except (ychr ground-types shapes) make-point))")]
+                     [names (cs:imported_names-names imported)])
+                (list (length names)
+                      (cs:imported_names-excluded imported)
+                      (some? (named-entry names "make-point")))))
+
+;; A rename puts a name under the word the file uses, keeps its file and its
+;; words, and leaves the old spelling nobody's.
+(check-equal! "scheme-import: a rename renames one name of a schema library"
+              (list 88
+                    (list "make-point")
+                    (list "mp" 'generated '("ychr" "ground-types" "shapes")
+                          "tests/unit/chr/shapes.chr" "def:point:2"
+                          "constructor point(x :: int, y :: int) of type point"))
+              (let* ([imported (shapes-bindings-of
+                                "(import (rename (ychr ground-types shapes) (make-point mp)))")]
+                     [names (cs:imported_names-names imported)])
+                (list (length names)
+                      (cs:imported_names-excluded imported)
+                      (name-view (named-entry names "mp")))))
+
+;; A module the run has no `.chr` for is the open library it always was, and a
+;; library that is no schema module at all is unchanged: §5.5's shape is the
+;; one the table answers.
+(check-equal! "scheme-import: a module with no file is still an open library"
+              (list (list '() (list (list '("ychr" "ground-types" "nosuch") #f)) '())
+                    (list '() (list (list '("ychr" "runtime") #f)) '()))
+              (list (names-view
+                     (import-bindings shapes-env "tests/unit/x.ss"
+                                      (import-form "(import (ychr ground-types nosuch))")))
+                    (names-view
+                     (import-bindings shapes-env "tests/unit/x.ss"
+                                      (import-form "(import (ychr runtime))")))))
+
+;; One module's two `.chr` files make two libraries, and a name never leaves the
+;; file it was made from (§5.5): `checker/dup.chr` answers the file importing
+;; from `checker/`, `spikes/dup.chr` the one importing from `spikes/`, though
+;; both files declare the module `dup`. No fixture of the tree has a pair like
+;; this, so the records are built here (F15).
+(define dup-env
+  (env-of-schemas (list (library-of "dup" "checker/dup.chr" '("a-name"))
+                        (library-of "dup" "spikes/dup.chr" '("b-name")))))
+
+;; What one import of the module brings in, as the checks compare it.
+(define (dup-names-of path)
+  (map name-view
+       (cs:imported_names-names
+        (import-bindings dup-env path (import-form "(import (ychr ground-types dup))")))))
+
+(check-equal! "scheme-import: a name never leaves the file it was made from"
+              (list (list (list "a-name" 'generated '("ychr" "ground-types" "dup")
+                                "checker/dup.chr" "def:a-name" "type a-name"))
+                    (list (list "b-name" 'generated '("ychr" "ground-types" "dup")
+                                "spikes/dup.chr" "def:b-name" "type b-name")))
+              (list (dup-names-of "checker/use.ss")
+                    (dup-names-of "spikes/use.ss")))
+
+;; A file whose declarations mint no name is a library all the same, so its
+;; name links to its page: `chr/scheme.chr` is opaque throughout and its
+;; generated library is empty, where a library's *first entry* would have had
+;; no file to read (D42, F5). `tests/unit/data/chr-dup/scheme.chr` is the same
+;; module's second candidate, which the root's `chr/` wins over.
+(check-equal! "scheme-import: a module whose .chr mints no name still has a file"
+              (list '() "chr/scheme.chr")
+              (let ([env (env-of-schemas
+                          (chr-schema-modules
+                           (build-chr-index "." '("chr/scheme.chr"
+                                                  "tests/unit/data/chr-dup/scheme.chr"))))]
+                    [library (cs:make-library_name '("ychr" "ground-types" "scheme"))])
+                (list (library-bindings env "vhc/x.sls" library)
+                      (library-source-file env "vhc/x.sls" library))))
 
 ;;; Which file a library is
 

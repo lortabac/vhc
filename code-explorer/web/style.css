@@ -147,6 +147,29 @@ a:hover {
   color: var(--keyword);
 }
 
+/* YCHR's own classes (spec §4.3, D31): a variable, the word that heads a
+   directive, an operator token, and a rule's name — the four YCHR-only words
+   a page writes now, each with the rule it needs (D31: the sheet names no
+   class a page does not write). A schema constructor or a field label is
+   `tok def schema`: `.tok.def` gives it a definition's weight and the second
+   word says which kind of definition, so `schema` alone is matched by no
+   rule — it qualifies `.def` and adds nothing of its own (G9). */
+.tok.variable {
+  font-style: italic;
+}
+
+.tok.directive {
+  color: var(--keyword);
+}
+
+.tok.operator {
+  color: var(--muted);
+}
+
+.tok.rule {
+  font-weight: 600;
+}
+
 /* A name the file defines (spec §4.4, D32): its name is the page's
    def: anchor, so a #def: jump lands on it and not on the row. */
 .tok.def {
@@ -165,8 +188,11 @@ a:hover {
 
 /* A use (spec §4.4, D32): the name itself is the link, so a copy of the
    code takes the code and a thin rule keeps the link visible without
-   colouring half a page. Solid, never dotted: dotted is a guess's mark
-   (§4.4, D22), which is X2's and not this resolver's to spend. */
+   colouring half a page. Solid: a guess's dotted rule is the next one, and
+   the sheet tells the two apart by the class's second word. A name §6.4
+   generates is `a.use.schema` — a use of a schema declaration (G9) — and
+   `schema` qualifies `.use` as it qualifies `.def` above: it adds no rule,
+   and `a.use.guess` already matches `use schema guess`. */
 a.use {
   color: inherit;
   text-decoration: underline solid var(--rule);
@@ -176,6 +202,19 @@ a.use {
 a.use:hover {
   color: var(--link);
   text-decoration: underline;
+}
+
+/* A guess (spec §4.4, D22): a link the resolver is not sure of, dotted so a
+   reader can see it is one without hovering. The tooltip says why (§4.6).
+   `a.use:hover` sets the whole decoration, so the style is set again on
+   hover: at equal specificity a shorthand and a longhand are settled by
+   source order, which is no way to keep a mark. */
+a.use.guess {
+  text-decoration-style: dotted;
+}
+
+a.use.guess:hover {
+  text-decoration-style: dotted;
 }
 
 /* A local's link goes a few lines up, usually to the line just above: no

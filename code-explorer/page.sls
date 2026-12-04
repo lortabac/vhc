@@ -167,18 +167,30 @@
           [else (loop (+ i 1) start crumbs)])))
     (put-string port "</nav></header>\n"))
 
-  ;; The class a marked run gets (spec §4.3, §4.4, D33): the words a page
-  ;; writes and the style sheet matches. Two of them are two words: a local
-  ;; is a use that goes to a binder, and the style sheet tells it from a
-  ;; top-level use by the second one.
+  ;; The class a marked run gets (spec §4.3, §4.4, D32, D33): the words a page
+  ;; writes and the style sheet matches. Five of them are more than one word: a
+  ;; local is a use that goes to a binder, and the style sheet tells it from a
+  ;; top-level use by the second one; a guess is a use the resolver is not sure
+  ;; of, and the sheet draws it dotted (§4.4, D22); a schema constructor or a
+  ;; field label is a definition, and `.def` weighs it while `schema` says which
+  ;; kind of definition it is (G9, D31); and a name §6.4 generates is a use of a
+  ;; schema declaration, `use schema` or `use schema guess` (§5.5, G9).
   (define (highlight->class mark)
     (match mark
       [(cx:hl_comment) "comment"]
       [(cx:hl_string) "string"]
       [(cx:hl_literal) "literal"]
       [(cx:hl_keyword) "keyword"]
+      [(cx:hl_variable) "variable"]
+      [(cx:hl_directive) "directive"]
+      [(cx:hl_rule) "rule"]
+      [(cx:hl_operator) "operator"]
       [(cx:hl_def) "def"]
+      [(cx:hl_def_schema) "def schema"]
       [(cx:hl_use) "use"]
+      [(cx:hl_use_guess) "use guess"]
+      [(cx:hl_use_schema) "use schema"]
+      [(cx:hl_use_schema_guess) "use schema guess"]
       [(cx:hl_local) "use local"]
       [(cx:hl_unresolved) "unresolved"]))
 

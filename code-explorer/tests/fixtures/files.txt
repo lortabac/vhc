@@ -8,8 +8,17 @@ nested/lib.sls
 nested/deep/deep.chr
 nested/broken.sls
 nested/broken-string.sls
+nested/broken.chr
+nested/broken-string.chr
+nested/multiline.chr
+nested/decl.chr
+nested/undeclared.chr
 nested/tiny.scm
 nested/script
 nested/base.sls
 nested/uses.sls
+nested/deep/mod.chr
+nested/twin-a/twin.chr
+nested/twin-b/twin.chr
+nested/schema-use.sls
 nested/forms.sls

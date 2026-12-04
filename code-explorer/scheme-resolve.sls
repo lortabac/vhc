@@ -18,6 +18,7 @@
 (library (code-explorer scheme-resolve)
   (export resolve-file toplevel-forms file-interface file-imports)
   (import (chezscheme) (vhc std) (vhc match)
+          (code-explorer anchor)
           (code-explorer scheme-import)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -159,58 +160,6 @@
        (cs:make-group open (without-datum-comments items) close)]
       [(cs:quoted mark inner) (cs:make-quoted mark (drop-datum-comments inner))]))
 
-  ;;; Anchors
-
-  ;; Is ch kept as it is in an anchor (G2)? The safe set is A-Z a-z 0-9 and
-  ;; ! $ % & * + - . / < = > ? @ ^ _ ~, but % is encoded anyway: G2 keeps
-  ;; it, and then a name that holds `%3A` would give the anchor of a name
-  ;; that holds `:`. Encoding it too makes the mapping injective, and D32
-  ;; records the change.
-  (define (anchor-char? ch)
-    (or (and (char>=? ch #\a) (char<=? ch #\z))
-        (and (char>=? ch #\A) (char<=? ch #\Z))
-        (and (char>=? ch #\0) (char<=? ch #\9))
-        (some? (memv ch (list #\! #\$ #\& #\* #\+ #\- #\. #\/ #\< #\= #\>
-                              #\? #\@ #\^ #\_ #\~)))))
-
-  ;; The anchor of a definition's name (spec §4.4, G2): `def:` and the name
-  ;; with every unsafe character as %HH, upper case, one %HH per UTF-8 byte.
-  (define (def-anchor name)
-    (string-append "def:" (encode-name name)))
-
-  ;; The name as an anchor holds it: every unsafe character encoded.
-  (define (encode-name name)
-    (let-values ([(port done) (open-string-output-port)])
-      (let ([len (string-length name)])
-        (let loop ([i 0])
-          (unless (= i len)
-            (let ([ch (string-ref name i)])
-              (if (anchor-char? ch)
-                  (put-string port (string ch))
-                  (encode-char port ch)))
-            (loop (+ i 1)))))
-      (done)))
-
-  ;; One character, as %HH per byte of its UTF-8 encoding, to port.
-  (define (encode-char port ch)
-    (let ([bytes (string->utf8 (string ch))])
-      (let ([len (bytevector-length bytes)])
-        (let loop ([i 0])
-          (unless (= i len)
-            (put-string port "%")
-            (put-string port (hex-byte (bytevector-u8-ref bytes i)))
-            (loop (+ i 1)))))))
-
-  ;; One byte as two upper-case hex digits.
-  (define (hex-byte byte)
-    (string (hex-digit (quotient byte 16)) (hex-digit (remainder byte 16))))
-
-  ;; The digit of a value below 16.
-  (define (hex-digit n)
-    (if (< n 10)
-        (integer->char (+ (char->integer #\0) n))
-        (integer->char (+ (char->integer #\A) (- n 10)))))
-
   ;;; The header
 
   ;; What a file's header says about it (spec §5.2): the library name of a
@@ -278,8 +227,10 @@
   ;; The entries of an export list, in header order. A name the file
   ;; defines is that definition's anchor; a name it does not define gets
   ;; the export list's own, `exp:` and the encoded name (§4.4), with the
-  ;; `:2` of a repeat. The index follows such a name one step to the
-  ;; library that does define it (§5.4); the file itself can't.
+  ;; `:2` of a repeat. The anchor's spelling is (code-explorer anchor)'s,
+  ;; one scheme for both languages (D32); the count is this walk's. The
+  ;; index follows such a name one step to the library that does define it
+  ;; (§5.4); the file itself can't.
   (define (export-entries tokens definitions)
     (let loop ([rest tokens] [counts '()] [entries '()])
       (cond
@@ -289,7 +240,11 @@
                 [name (cs:token-text tok)]
                 [n (+ 1 (count-of counts name))]
                 [defined? (some? (memp (lambda (d) (string=? d name)) definitions))]
-                [anchor (if defined? (def-anchor name) (export-anchor name n))])
+                ;; A name the file defines takes the first `def:` anchor: the
+                ;; one its definition mints, which is also the first anchor of
+                ;; that base in the file, so a re-export and a definition
+                ;; cannot disagree about where a page goes.
+                [anchor (if defined? (def-anchor name 1) (exp-anchor name n))])
            (loop (cdr rest)
                  (cons (pair name n) counts)
                  (cons (make-export-entry tok name anchor defined?) entries)))])))
@@ -302,12 +257,6 @@
         [else
          (let ([counted (car rest)])
            (if (string=? (fst counted) name) (snd counted) (loop (cdr rest))))])))
-
-  ;; The anchor of a name a file exports and does not define (§4.4): `exp:`
-  ;; and the name encoded as `def:` encodes it, with the n-th's suffix.
-  (define (export-anchor name n)
-    (let ([anchor (string-append "exp:" (encode-name name))])
-      (if (= n 1) anchor (string-append anchor ":" (number->string n)))))
 
   ;; The exports a file's header lists (spec §5.4): one per entry, with the
   ;; file it is anchored in — the file itself, since a re-export holds its
@@ -630,17 +579,15 @@
       (if n n 0)))
 
   ;; The definition record of a minted name, the n-th definition of that name
-  ;; in the file: G2's anchor, with the :N suffix from the second on. The
-  ;; anchor comes from the name, not from the token: a constructor's name is
+  ;; in the file: G2's anchor, with the :N suffix from the second on
+  ;; ((code-explorer anchor)'s scheme, one for both languages). The anchor
+  ;; comes from the name, not from the token: a constructor's name is
   ;; longer than the record name it is written at.
   (define (minted->definition m n)
-    (let ([anchor (def-anchor (minted-name m))])
-      (cs:make-definition (minted-kind m)
-                          (if (= n 1)
-                              anchor
-                              (string-append anchor ":" (number->string n)))
-                          (minted-token m)
-                          (minted-name m))))
+    (cs:make-definition (minted-kind m)
+                        (def-anchor (minted-name m) n)
+                        (minted-token m)
+                        (minted-name m)))
 
   ;;; The environment
 
@@ -998,18 +945,18 @@
 
   ;; What a name a set spells is (§5.4, §4.7): the library's definition of
   ;; it, the library itself when it has no file in the repo, and unresolved
-  ;; when it has one and exports no such name.
+  ;; when it has one and exports no such name. A schema library's names are
+  ;; §6.4's (§5.5), so a name it generates is the role a use of it is, and a
+  ;; name it has not is nobody's — `sx` has no `loc`, so a set that renames one
+  ;; renames nothing.
   (define (set-role w library name)
-    (let ([iface (library-interface (walk-env w) (walk-path w) library)])
-      (if iface
-          (let loop ([rest (cs:interface-exports iface)])
-            (cond
-              [(null? rest) cs:unresolved]
-              [(string=? (cs:export-name (car rest)) name)
-               (cs:make-imported library (cs:export-path (car rest))
-                                 (cs:export-anchor (car rest)))]
-              [else (loop (cdr rest))]))
-          (cs:make-external library))))
+    (let ([names (library-bindings (walk-env w) (walk-path w) library)])
+      (cond
+        [(not names) (cs:make-external library)]
+        [(null? names) cs:unresolved]
+        [else
+         (let ([entry (entry-named names name)])
+           (if entry (role-of-entry entry) cs:unresolved))])))
 
   ;; The text of a form that is the atom of a name, or none.
   (define (atom-name form)
@@ -1029,7 +976,7 @@
   (define (walk-library-name! w form)
     (let ([library (form->library-name form)])
       (if library
-          (let ([file (interface-file (walk-env w) (walk-path w) library)])
+          (let ([file (library-source-file (walk-env w) (walk-path w) library)])
             (let loop ([rest (library-name-forms form)] [w w])
               (cond
                 [(null? rest) w]
@@ -1041,10 +988,6 @@
                              w)))])))
           w)))
 
-  ;; The path of the file a library is in, or none when the index has none.
-  (define (interface-file env path library)
-    (let ([iface (library-interface env path library)])
-      (if iface (some (cs:interface-path iface)) none)))
 
   ;; tok as a keyword site.
   (define (walk-keyword! w form)
@@ -1457,17 +1400,27 @@
             (if def (cs:make-top def) (import-role w name))))))
 
   ;; A name the file itself does not bind: the library's definition of one an
-  ;; import brings in (§5.4), a library with no file in the repo (§4.7), or
-  ;; unresolved when no import of the file claims it.
+  ;; import brings in (§5.4), a name §6.4 generates for a schema module
+  ;; (§5.5), a library with no file in the repo (§4.7), or unresolved when no
+  ;; import of the file claims it.
   (define (import-role w name)
     (let ([owner (import-owner (walk-imports w) name)])
       (if owner
-          (match owner
-            [(cs:imported_from _ library path anchor)
-             (cs:make-imported library path anchor)]
-            [(cs:imported_outside _ library) (cs:make-external library)])
+          (role-of-entry owner)
           (let ([builtin (builtin-library (walk-env w) (walk-imports w) name)])
             (if builtin (cs:make-external builtin) cs:unresolved)))))
+
+  ;; The role an entry of a library's names is (§5.4, §5.5): a definition of a
+  ;; library with a file, a generated name of a schema module, or the library
+  ;; itself when it has neither (§4.7). The one place the three become roles,
+  ;; so that a use and a name a set spells answer alike.
+  (define (role-of-entry entry)
+    (match entry
+      [(cs:imported_from _ library path anchor)
+       (cs:make-imported library path anchor)]
+      [(cs:imported_generated _ library path anchor label guess)
+       (cs:make-generated library path anchor label guess)]
+      [(cs:imported_outside _ library) (cs:make-external library)]))
 
   ;; A group as an expression: its head decides.
   (define (walk-group! w env items)
@@ -1560,10 +1513,9 @@
 
   ;; A match pattern (spec §5.3): a variable binds, `_` skips a field without
   ;; binding, `else` is the clause word, `()` and the `cons` and `pair` heads
-  ;; are keywords, any other `(C p ...)` head is a constructor — no
-  ;; definition of a file in X1, so it is unresolved and X2's schema is what
-  ;; links it (§6.4) — and a quoted form is data. Gives the pattern's binder
-  ;; tokens in the order they are written.
+  ;; are keywords, any other `(C p ...)` head is a name the file defines or a
+  ;; constructor's name an import brings in (D44) — and a quoted form is
+  ;; data. Gives the pattern's binder tokens in the order they are written.
   (define (walk-pattern! w env form)
     (match form
       [(cs:atom tok)
@@ -1593,11 +1545,27 @@
                  [(or (string=? text "quote") (string=? text "quasiquote"))
                   (values w '())]
                  [else
-                  ;; A constructor, or any other head nothing defines: no
-                  ;; definition of the file holds it, so it is unresolved and
-                  ;; X2's schema is what links it (§6.4).
                   (let-values ([(w names) (walk-patterns! w env (cdr items))])
-                    (values (add-occurrence! w cs:unresolved tok) names))]))))]))
+                    (values (add-occurrence! w (pattern-head-role w text) tok)
+                            names))]))))]))
+
+  ;; The role of a pattern head (spec §5.3, §6.4, D44): the file's own
+  ;; top-level definition of the name, else the name a `(ychr ground-types M)`
+  ;; import brings in — a constructor's own name, which its library offers —
+  ;; else unresolved. A name a form takes whole is no such name and no local
+  ;; binding is asked either: a head is a constructor's, so `list` is
+  ;; `(chezscheme)`'s and stays a gap. The env's option is unwrapped before the
+  ;; match, since the type checker narrows an `if` and not an option.
+  (define (pattern-head-role w text)
+    (let ([def (lookup-top w text)])
+      (if def
+          (cs:make-top def)
+          (let ([owner (import-owner (walk-imports w) text)])
+            (if owner
+                (match owner
+                  [(cs:imported_generated _ _ _ _ _ _) (role-of-entry owner)]
+                  [else cs:unresolved])
+                cs:unresolved)))))
 
   ;; The binder tokens of a list of patterns, in order, and the sites its
   ;; heads and clause words take.

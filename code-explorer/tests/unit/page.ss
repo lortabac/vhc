@@ -122,6 +122,40 @@
               (list (cx:text? (cx:page-kind marked-record))
                     (cx:page-lines marked-record)))
 
+;; Every mark a page can write, as the word its span gets (spec §4.3, D31):
+;; sixteen classes, five of them more than one word — `use local`,
+;; `def schema`, `use schema` and `use schema guess`. This is where the words a
+;; page may write stand in one list, so a word that goes missing from the page
+;; fails here, with the word's name, before any golden page shows it.
+(define class-words
+  (list "comment" "string" "literal" "keyword" "variable" "directive"
+        "rule" "operator" "def" "def schema" "use" "use guess" "use schema"
+        "use schema guess" "use local" "unresolved"))
+
+(define class-marks
+  (list cx:hl_comment cx:hl_string cx:hl_literal cx:hl_keyword cx:hl_variable
+        cx:hl_directive cx:hl_rule cx:hl_operator cx:hl_def cx:hl_def_schema
+        cx:hl_use cx:hl_use_guess cx:hl_use_schema cx:hl_use_schema_guess
+        cx:hl_local cx:hl_unresolved))
+
+(check-equal! "page: every class word has its span"
+              (list 16 '())
+              (let-values ([(html hrefs record)
+                            (file-page "a.chr"
+                                       (cx:make-code_body
+                                        (map (lambda (mark)
+                                               (list (cx:make-marked mark "x")))
+                                             class-marks))
+                                       none 1)])
+                (list (count-of html "class=\"tok ")
+                      (filter
+                       (lambda (word)
+                         (not (contains?
+                               html
+                               (string-append "<span class=\"tok " word
+                                              "\">x</span>"))))
+                       class-words))))
+
 ;; The plain page is untouched by the marks: a text body writes no span.
 (check! "page: a text body carries no token span"
         (not (contains? code-page "class=\"tok")))
@@ -371,6 +405,41 @@
           (contains? html
                      (string-append "<a class=\"use\" href=\"#def:a&amp;b\""
                                     " title=\"say &quot;x&quot; &amp; y\">a</a>"))))
+
+;; A guess's class is two words, `use guess` (D32), and the sheet's dotted
+;; rule is what matches it (§4.4, D22).
+(let-values ([(html hrefs record)
+              (file-page "g.sls"
+                         (cx:make-code_body
+                          (list (list (cx:make-linked
+                                       cx:hl_use_guess
+                                       "../../src/other.chr.html#def:t"
+                                       (string-append
+                                        "type: defined in other"
+                                        " (guess: no other.chr in this directory or chr/)")
+                                       "t"))))
+                         none 1)])
+  (check-equal! "page: a guess's link says use guess"
+                (list 1 1)
+                (list (count-of html "<a class=\"use guess\" href=")
+                      (count-of html (string-append
+                                      " (guess: no other.chr in this directory or chr/)"
+                                      "\">t</a>")))))
+
+;; The sheet names every class a page writes (D31): a class string with no
+;; rule is a mark a reader never sees, and no check of a page's own text can
+;; find that out. The guess's two rules are the ones T04 spends, so they are
+;; what this reads.
+(define style-sheet (read-file->string "code-explorer/web/style.css"))
+
+(check-equal! "page: the style sheet dots a guessed link, hover included"
+              (list #t #t)
+              (list (contains? style-sheet
+                               (string-append "a.use.guess {\n"
+                                              "  text-decoration-style: dotted;\n}"))
+                    (contains? style-sheet
+                               (string-append "a.use.guess:hover {\n"
+                                              "  text-decoration-style: dotted;\n}"))))
 
 ;;; The header's library name (spec §4.1, D32)
 

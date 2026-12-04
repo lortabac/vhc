@@ -1,12 +1,14 @@
 ;;; Tests for (code-explorer scheme-index): what one file says about itself,
-;;; where a library's file is, and how a re-export is followed (spec §5.2,
-;;; §5.4). A scratch root under build/explorer-index-test/ holds the fixture
-;;; libraries, so a fixture's own copy wins over the repo's (D17). Data
-;;; only: an interface compares as its library and its exports, never as a
-;;; record.
+;;; where a library's file is, how a re-export is followed (spec §5.2,
+;;; §5.4), and the schema libraries the run adds to it (§5.5). A scratch root
+;;; under build/explorer-index-test/ holds the fixture libraries, so a
+;;; fixture's own copy wins over the repo's (D17). Data only: an interface
+;;; compares as its library and its exports, never as a record.
 (import (chezscheme) (code-explorer scheme-index) (code-explorer text)
+        (code-explorer chr-index)
         (code-explorer tests harness) (vhc std) (vhc match)
-        (prefix (ychr ground-types cx_scheme) cs:))
+        (prefix (ychr ground-types cx_scheme) cs:)
+        (prefix (ychr ground-types cx_chr) cr:))
 
 ;;; Views
 
@@ -155,6 +157,37 @@
                     (list "ghost" "exp:ghost" "x/reexport.sls")
                     (list "own" "def:own" "x/reexport.sls"))
               (env-exports (index-env index) "x/reexport.sls"))
+
+;;; The schema libraries the run adds (spec §5.5, §6.4)
+
+;; The names of the first n schema names, in order.
+(define (take-schema-names names n)
+  (let loop ([rest names] [left n] [done '()])
+    (cond
+      [(or (= left 0) (null? rest)) (reverse done)]
+      [else (loop (cdr rest) (- left 1)
+                  (cons (cr:schema_name-name (car rest)) done))])))
+
+;; `build-index` alone makes no schema library — it reads Scheme headers and
+;; nothing else — and the run's own pass fills the table, one list per module
+;; in path order. Then an `(ychr ground-types M)` import is a lookup of M.
+(check-equal! "scheme-index: the schema table is the run's pass to fill"
+              (list 0
+                    (list 1 "tests/unit/chr/shapes.chr")
+                    (list "color-type?" "red" "red?"))
+              (let* ([empty-index (build-index "." '("vhc/std.sls"))]
+                     [index (build-index "." '("vhc/std.sls"))]
+                     [chr-index (build-chr-index "."
+                                                 '("tests/unit/chr/shapes.chr"))])
+                (index-add-schema-modules! index (chr-schema-modules chr-index))
+                (let* ([libraries (hashtable-lookup
+                                   (cs:import_env-schemas (index-env index))
+                                   "shapes")]
+                       [library (if libraries (car libraries) #f)])
+                  (list (hashtable-size (cs:import_env-schemas (index-env empty-index)))
+                        (list (length libraries)
+                              (cr:schema_module-path library))
+                        (take-schema-names (cr:schema_module-names library) 3)))))
 
 ;;; The names the index knows
 

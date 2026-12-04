@@ -1,13 +1,18 @@
 ;;; The unresolved report (spec §4.7, §2, Q1): the names that resolve to
 ;;; nothing, split into the counted ones — the gaps the page exists for — and
-;;; the ones no count can judge, a file's names beside a library whose source
-;;; the repo does not have. The split is a pure function of the run's own
-;;; resolutions and the index; the page is one HTML document at the output
-;;; root, written by the link step beside the entry page and the tree.
+;;; the ones no count can judge, a file's names beside a library the index has
+;;; no list for. The split is a pure function of the gaps the page pass built
+;;; and of the index — not of the resolutions themselves, which only the page
+;;; pass holds (G11). The page is one HTML document at the output root,
+;;; written by the link step beside the entry page and the tree.
 (library (code-explorer unresolved)
   (export
+    ;; A resolution's unresolved names, as the report's records
+    unresolved-names
     ;; The split
     split-unresolved
+    ;; Whether a file's resolution leans on a library without a source here
+    leans-outside?
     ;; The page
     unresolved-page)
   (import (chezscheme)
@@ -20,25 +25,25 @@
   ;;; The split
 
   ;; The run's unresolved names in two lists (spec §4.7, Q1): the counted
-  ;; ones, and the ones a page's file cannot settle — a file that imports a
-  ;; library the repo has no source for, and a name no file of the repo
-  ;; defines, which may be that library's as easily as a typo. Both are
+  ;; ones, and the ones a file that leans cannot settle — a file with a name
+  ;; in a library the index has no list for, which the repo may define
+  ;; elsewhere or may not, so a name no file of the repo defines beside it
+  ;; may be that library's as easily as a typo. Both are
   ;; (list cx:unresolved_file) in path order, each file's names in line
-  ;; order. uses: the run's (list cs:file_uses), which the run builds in path
+  ;; order. gaps: the run's (list cx:file_gaps), which the run builds in path
   ;; order by prepending, so the loop prepends too and the two agree without
-  ;; a sort; index: the run's index.
-  (define (split-unresolved index uses)
-    (let loop ([rest uses] [counted '()] [uncounted '()])
+  ;; a sort; index: the run's index, and the one question a whole repo
+  ;; answers (does any file define this name). What leans is the page's own
+  ;; record: the pass that resolved the names asked it (G11).
+  (define (split-unresolved index gaps)
+    (let loop ([rest gaps] [counted '()] [uncounted '()])
       (cond
         [(null? rest) (values counted uncounted)]
         [else
-         (let* ([use (car rest)]
-                [path (cs:file_uses-path use)]
-                [resolved (cs:file_uses-resolved use)]
-                [sites (cs:resolved-occurrences resolved)]
-                [roles (map cs:occurrence-role sites)]
-                [names (unresolved-names sites)]
-                [judged? (imports-outside? index roles)])
+         (let* ([gap (car rest)]
+                [path (cx:file_gaps-path gap)]
+                [names (cx:file_gaps-names gap)]
+                [judged? (cx:file_gaps-leans gap)])
            (cond
              [(null? names) (loop (cdr rest) counted uncounted)]
              [judged?
@@ -52,21 +57,14 @@
                       (add-file path theirs uncounted)))]
              [else (loop (cdr rest) (add-file path names counted) uncounted)]))])))
 
-  ;; The unresolved names of some sites, in line order, as the report's
-  ;; records.
-  (define (unresolved-names sites)
-    (reverse
-     (fold-left
-      (lambda (acc site)
-        (match (cs:occurrence-role site)
-          [(cs:unresolved)
-           (cons (cx:make-unresolved_name
-                  (cs:token-text (cs:occurrence-token site))
-                  (cs:token-line (cs:occurrence-token site)))
-                 acc)]
-          [else acc]))
-      '()
-      sites)))
+  ;; A file's names added to the report's list, when it has any: a file with
+  ;; no unresolved name is in no section.
+  (define (add-file path names files)
+    (if (null? names)
+        files
+        (cons (cx:make-unresolved_file path names) files)))
+
+  ;;; What a file gives the report
 
   ;; Does the file take names from a library whose names nobody has? An
   ;; external role is the one sign of it — no file of the repo claimed the
@@ -75,20 +73,33 @@
   ;; explorer's own, and a name of one is no name it cannot judge (D30). So
   ;; the test is an external role of a library the index has no list for,
   ;; which is what keeps a file with no import counting its typos (D29).
-  (define (imports-outside? index roles)
-    (some? (memp (lambda (role)
-                   (match role
+  ;; The page pass that resolved the file asks this, and its gap carries the
+  ;; answer (G11): that is why this is out here and not a step of the split.
+  (define (leans-outside? index resolved)
+    (some? (memp (lambda (occ)
+                   (match (cs:occurrence-role occ)
                      [(cs:external library)
                       (not (index-builtin-library? index library))]
                      [else #f]))
-                 roles)))
+                 (cs:resolved-occurrences resolved))))
 
-  ;; A file's names added to the report's list, when it has any: a file with
-  ;; no unresolved name is in no section.
-  (define (add-file path names files)
-    (if (null? names)
-        files
-        (cons (cx:make-unresolved_file path names) files)))
+  ;; The unresolved names of a resolution, in line order, as the report's
+  ;; records: the page pass asks this of every file it resolved, and a test
+  ;; asks it of a resolution it made itself, so it is here and not in the
+  ;; pass.
+  (define (unresolved-names resolved)
+    (reverse
+     (fold-left
+      (lambda (acc occ)
+        (match (cs:occurrence-role occ)
+          [(cs:unresolved)
+           (cons (cx:make-unresolved_name
+                  (cs:token-text (cs:occurrence-token occ))
+                  (cs:token-line (cs:occurrence-token occ)))
+                 acc)]
+          [else acc]))
+      '()
+      (cs:resolved-occurrences resolved))))
 
   ;;; The page
 
@@ -127,12 +138,15 @@
          (append counted-hrefs uncounted-hrefs)))))
 
   ;; The counted section's words, and the uncounted one's (spec §4.7, Q1).
+  ;; A pattern head is the one gap that says no more than its own spelling
+  ;; allows: it is a constructor's name, so a builtin of that spelling is
+  ;; nobody's and is here too (D44).
   (define counted-words
     (string-append "A name here resolves to nothing: no binding of its file, "
-                   "no definition in the repo, and no import placed it. It is "
-                   "a gap in the resolver or a name nothing defines; a match "
-                   "pattern's head is one, since the resolver leaves it to X2 "
-                   "(D35)."))
+                   "no definition in the repo, and no import placed it. A "
+                   "match pattern's head is a constructor's name, so a builtin "
+                   "of that spelling is nobody's and is here too. It is a gap "
+                   "in the resolver or a name nothing defines."))
 
   ;; Q1's sentence: the page says what the second section cannot judge.
   (define uncounted-words

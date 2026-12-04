@@ -1,0 +1,353 @@
+% What the YCHR reader gives the rest of X2 (spec §6.1): a file's tokens
+% with their positions, its comments, and the sentences those tokens make.
+% The sentences hold the tokens, no copies, and a bracket pair is one item,
+% so a declaration parser walks a sentence in one pass (§6.2, §6.4).
+% This is cx_scheme's shape for another language (§5.1), and the two live
+% apart for the same reason: §10 keeps cx_page, whose types name no
+% language, clear of both.
+% The second half is what those sentences declare (spec §6.2): the
+% declarations of a file with their anchors, the name sites they carry, and
+% the positions a token takes a class of its own at. It is data of this
+% module too, and it names no page: a declaration is a thing the language
+% has, whether or not anything draws it (§10).
+:- module(cx_chr, [type(token_kind/0), type(token/0), type(item/0),
+                   type(sentence/0), type(read_reason/0), type(read_error/0),
+                   type(read_result/0), type(declaration_kind/0),
+                   type(declaration/0), type(generated_field/0),
+                   type(generated_subject/0), type(generated_name/0),
+                   type(schema_name/0), type(schema_module/0),
+                   type(site_kind/0), type(guess_reason/0),
+                   type(site/0),
+                   type(chr_import_entry/0), type(chr_import/0),
+                   type(class_kind/0), type(class_position/0),
+                   type(chr_info/0)]).
+% For opt, which a declaration's anchor and a file's module are: a
+% declaration a rule makes has none (cx_page's page_info imports it too).
+:- use_module(scheme).
+
+% What a token is (spec §6.1). A comment is a `%` to the end of the line,
+% without the newline; YCHR has no block comments. A number is digits, or
+% digits.digits, with the sign on it when one is there. A string is `"…"`,
+% escapes kept, and a quoted atom is `'…'`, text as the source spells it;
+% the name behind either of them is atom-name's, not the token's. The rest
+% are the reader's reading of the leaves: an unquoted atom, a variable, an
+% operator, a bracket, and a `.` ending a clause.
+% The three separators are kinds of their own although YCHR's operator
+% table makes them operators (`,`, `|` and `;` at 1000, 1105 and 1100):
+% §6.1 asks for them by name, and every §6.2 parser splits a sentence on
+% them, so a token that says which one it is saves every one of them a
+% string compare. The two brackets keep their text, so a renderer can tell
+% `(a)` from `[a]`.
+:- chr_type token_kind ---> line_comment ; number_lit ; string_lit ; atom
+                          ; variable ; operator ; comma ; bar ; semicolon
+                          ; open_bracket ; close_bracket ; clause_end.
+
+% One token: its kind, its text as the source has it, and where it starts.
+% line and col are 1-based and col counts characters, not bytes: a `→` in
+% a comment is one column, since the file is read as UTF-8 and split as
+% characters (§3). A string that holds a real newline is one token, whose
+% line is its first line and whose text holds the newline: YCHR's string
+% syntax accepts one, and the page renderer already draws a token that
+% crosses a line (§4.3). A comment's text has its `%` and no newline.
+:- chr_type token ---> token(kind :: token_kind, text :: string,
+                             line :: int, col :: int).
+
+% One item of a sentence (spec §6.1). The items are flat, not a tree: an
+% item is a leaf token or one bracket pair with what it holds, nothing
+% else. There is no expression parser to build, and no precedence to ask
+% for: §6.1's whole model is tokens and brackets (that is why `,`, `|`
+% and `;` get kinds of their own), every parser of §6.2 and §6.4 is a
+% linear walk over one sentence with the occasional descent into a group,
+% and nothing inside a rule body or an equation resolves at the level of
+% an expression (§6.3, G2). The flat shape also holds the two spellings
+% §6.2 gives a function type: `fun(T) -> R end` is an atom-and-group run
+% that a parser ends at `end`, and `(fun(T) -> R)` is the same run inside
+% one group. A tree would need YCHR's fixity table to build and nothing
+% would read it.
+% The leaf is `leaf` and not `atom` because YCHR has one namespace for a
+% module's constructors, by name (§6.3), and `atom` is a token_kind above:
+% two declarations of one constructor in a module is what §6.4 refuses.
+% `quoted` is on the leaf and not on the token so that a token's four
+% fields stay the ones cx_scheme's token has: a renderer that shows a
+% token's text and position works on either language's token unchanged.
+:- chr_type item ---> leaf(token :: token, quoted :: bool)
+                    ; group(open :: token, items :: list(item), close :: token).
+
+% One sentence of a file (spec §6.1): its items in file order, with no
+% comment and no clause_end among them. An empty sentence is no sentence:
+% `f. g.` is two, and a `.` that follows a `.` closes nothing.
+% There is no directive flag: a declaration is a sentence whose first item
+% is an operator `:-`, so the flag could only disagree with the items.
+:- chr_type sentence ---> sentence(items :: list(item)).
+
+% Why the reader stopped (spec §6.1; the messages are G8's). The two
+% unterminated ones are a token that never ends before the file does;
+% unclosed_bracket is an opener with no close, unexpected_close a close
+% with no open.
+:- chr_type read_reason ---> unterminated_string ; unterminated_atom
+                           ; unclosed_bracket ; unexpected_close.
+
+% A read that stopped: the reason and where it gave up. line and col are
+% those of the token it could not finish — the line the token starts on,
+% not the line the file ends on (§6.1, D22) — or of the bracket that broke.
+:- chr_type read_error ---> read_error(reason :: read_reason, line :: int,
+                                       col :: int).
+
+% What read-chr gives: the tokens of a file in file order, and its
+% sentences, or the first error. The sentences hold token records of the
+% token list itself, no copies. The tokens are the whole file: every
+% comment is one, and so is every clause_end, although neither is an item.
+:- chr_type read_result ---> read_ok(tokens :: list(token),
+                                     sentences :: list(sentence))
+                           ; read_failed(error :: read_error).
+
+% What one declaration of §6.2 is, one kind per row of its table: dk_type is
+% the `:- chr_type T ---> …` row's type and the `:- opaque_type T` row's,
+% which both define the name and nothing else; a chr_type's constructors are
+% dk_constructor and its field labels dk_field; dk_constraint and
+% dk_function are their directives' rows; dk_rule is a `name @ … `, which
+% the outline shows and nothing anchors. dk_export is the row of
+% `:- module(M, [exports])`: a name the export list holds and the file does
+% not declare, which is no declaration of the file's yet has a spot of its
+% own to link to (§4.4, D32).
+:- chr_type declaration_kind ---> dk_type ; dk_constructor ; dk_field
+                                ; dk_constraint ; dk_function ; dk_rule
+                                ; dk_export.
+
+% One declaration: which row it is, the name it defines, the anchor a link
+% to it goes to, and where it is written. name is the source name with a
+% quoted atom's quotes off — `'vhc-core'` declares `vhc-core` (§6.2,
+% atom-name's one rule) — and it is what the anchor and the outline spell.
+% line and col are the name token's, except for an unlabelled field: it is
+% written nowhere, so its anchor stands on its constructor's token (§6.2,
+% D35), and col with it. A rule has no anchor at all.
+% ty is the type a constructor or a field belongs to, and owner the
+% constructor a field belongs to; both are none for every other row. §6.4's
+% generated names are made of them (`C-L`, `C-i`), and the export list's
+% `type(T/N)` entry decides a constructor's and a field's mark by ty: a
+% field's owner is a name two types may share.
+% arity is a type's parameters, a constructor's fields (the one thing its
+% def site says that its token does not), a constraint's or a function's
+% arguments, an export entry's `/N`; a rule and a field have none, and say 0.
+% exported is what the header's export list says about it: a `type(T/N)`
+% entry stands for the type and all its constructors and labels (§6.2), a
+% `c/N` or `fun f/N` entry for the name it spells. A file with no
+% `:- module` exports everything it declares (G7).
+% label and type_text are the two things only a field sets (§6.4, G5): a
+% labelled field's label is its source label (`rhs` in `rhs :: rhs`) and its
+% type_text its type as the source spells it; a positional field's label is
+% none and its type_text the whole field, `int` for `pt(int, int)`. Every
+% other row has neither, and none is what they say.
+:- chr_type declaration ---> declaration(kind :: declaration_kind,
+                                         name :: string, anchor :: opt(string),
+                                         line :: int, col :: int,
+                                         ty :: opt(string),
+                                         owner :: opt(string), arity :: int,
+                                         exported :: bool,
+                                         label :: opt(string),
+                                         type_text :: opt(string)).
+
+% One field of a constructor as a tooltip spells it (§6.4, G5): the source
+% label, none for a positional field — the source writes neither a label nor
+% an index there — where the field stands among the constructor's, counting
+% from 1, and its type as the source spells it. The text is the source slice
+% and not the schema's normalised form: `run :: (fun(int, string) -> bool)`
+% is a field type no token renderer gets right.
+:- chr_type generated_field ---> generated_field(label :: opt(string),
+                                                 position :: int,
+                                                 text :: string).
+
+% What a generated name names (spec §6.4). gs_type is a `T-type?`, which
+% names the type and nothing else; gs_constructor a `make-C`, a `C?` or a
+% nullary `C`, and carries the constructor's own name — the source's, so
+% `'fun'` is `fun` — the type's name and the fields in order, so a tooltip is
+% a format and not a second walk of the file: `make-C` does not say `C`, and
+% stripping its prefix in a page would be §6.4's rule written twice. gs_field
+% a `C-L`, a `C-with-L` or a `C-i`, and carries the type, the constructor it
+% is a field of and where it stands.
+:- chr_type generated_subject ---> gs_type(ty :: string)
+                                 ; gs_constructor(con :: string, ty :: string,
+                                                 fields :: list(generated_field))
+                                 ; gs_field(ty :: string, owner :: string,
+                                            label :: opt(string),
+                                            position :: int).
+
+% One of the Scheme names §6.4 generates for a module, and the declaration it
+% lands on (D10): name is what a Scheme file writes once the import's prefix
+% is off (`top-with-rhs`), row the row of §6.2's table it belongs to, anchor
+% the anchor that declaration minted, already spelled (`def:top-rhs`), so a
+% link needs no lookup, and subject what its tooltip says (G5). Only three of
+% §6.2's seven rows occur: a dk_type, a dk_constructor and a dk_field.
+:- chr_type generated_name ---> generated_name(name :: string,
+                                               row :: declaration_kind,
+                                               anchor :: string,
+                                               subject :: generated_subject).
+
+% Note [Generated names]
+% (ychr ground-types M) exports one name per row of §6.4's table, and a name
+% here records what it names, which row it lands on and the anchor it lands
+% at. The table is YCHR's, not the spec's guess (SchemeTypes.hs at
+% f425e2a4): `T-type?` for a type with at least one constructor —
+% `typePredName` gives Nothing for a type with none, so an opaque type and a
+% `:- chr_type` with no constructor are one case; `make-C` and `C?` for a
+% constructor with fields, `C` and `C?` for a nullary one, all four from
+% `ctorNames`; `C-L` and `C-with-L` for a labelled field; `C-i`, counting
+% from 1, for a positional one, and no `C-with-i`, since `ctorNames` gives an
+% update for a labelled field only (G14).
+% A name YCHR would have to escape is not in the table at all. §6.4 has the
+% explorer leave it unresolved and report it (G15), and the names are built
+% from the source's own spelling, so a component the encoder would touch
+% takes its names away and leaves its siblings' alone.
+
+% One name a schema library offers a Scheme file (§6.4, §5.5): the name the
+% file writes after its import's prefix, the `.chr` anchor it lands on, and
+% the words its tooltip opens with (G5), formatted once, when the
+% declarations are in hand, so a page formats nothing and a resolver walks
+% nothing.
+:- chr_type schema_name ---> schema_name(name :: string, anchor :: string,
+                                         title :: string).
+
+% One file's schema library: the module it declares, the file its names were
+% made from, its names in file order — the order `only`/`except`/`prefix`/`rename`
+% see, so no caller sorts — and the same names by lookup. One book per file,
+% and never one per module: a name and the page that holds its anchor are
+% never apart (§6.3 picks a file per importing file, and does that itself).
+% The names are §6.4's, and then the constructors' own names (D44): a library
+% offers `make-circle` and `circle?`, never `circle`, and it is `circle` that a
+% `match` pattern's head spells. The second lane comes after the first, each in
+% the file's own order, so one `prefix` or `only` sees both and no caller sorts.
+:- chr_type schema_module ---> schema_module(module :: string,
+                                             path :: string,
+                                             names :: list(schema_name),
+                                             by_name :: hashtable(string, schema_name)).
+
+% Note [A schema in a Scheme page]
+% A `(ychr ground-types M)` import brings in Scheme names that M's source does
+% not spell: §6.4 makes them from its declarations, and a page links one to
+% the declaration of `M.chr` it lands on (§5.5). The label a page shows is
+% G5's sentence, `constructor top(bndr :: var, rhs :: rhs) of type top`, and
+% it is data here and not a page's work: the declaration data is in hand once
+% per module, when the table is made (code-explorer chr-schema), and a page
+% would otherwise re-derive §6.4 from the name — `make-circle` meaning
+% `circle` — which is the rule read backwards.
+% The library and the guess stay out of the label. ` in (ychr ground-types M)`
+% is the import's own spelling and the guess is the file lookup's reason, so
+% both belong to the role a resolver builds (cx_scheme's `generated`), and one
+% module's names share one label shape whatever an importing file spells.
+% A library is one file's, keyed by that file's path, because two files can
+% spell one module: `chr/scheme.chr` and `tests/unit/data/chr-dup/scheme.chr`
+% both declare `scheme`. A per-module library would have to pick one file's
+% names and could then pair them with the other file's page, whose anchors
+% they are not. §6.3's per-importer answer (`chr-schema-file`) stays where it
+% is: a caller asks it which file, then asks for that path's library.
+% A file whose types are all opaque gives a library with no names, so an
+% importer of it has every name unresolved. `chr/scheme.chr` is one, and no
+% Scheme file of the run imports `(ychr ground-types scheme)`, which is why the
+% case shows nowhere yet.
+
+% What a name site is (spec §4.4, §6.2). def_site: a token a declaration's
+% anchor is written on — a declaration's own name, or a field's, or the
+% export list's for an `exp:`. use_site: a type name in a field, in a
+% constraint's arguments or in a function's signature that names a
+% declaration the run places, so a page draws a link to it; that declaration
+% is this file's or one of a module this file uses (§6.3). unplaced_site: the
+% same use of a name the run cannot place — a type a `use_module` brings in
+% that the run finds nowhere, or one nothing declares — and an entry of an
+% import list, which names a declaration of the module it comes from and not
+% one of this file's. module_site: the module name of a `:- use_module(M)`
+% row, which declares nothing and links to the file `M.chr` names (§6.2); no
+% anchor, since a module is nothing a page anchors. A site the file's own
+% declarations do not settle is held, not solved, so that the pass that
+% resolves a declaration's names across modules (§6.3, code-explorer
+% chr-index) turns it into a link or a mark in one place; a page draws the
+% link the lookup placed, and plain text for the two shapes §4.7 leaves plain
+% — a module with no file, and an entry of an import whose declaration the run
+% has not.
+:- chr_type site_kind ---> def_site ; use_site ; unplaced_site ; module_site.
+
+% Why a link is a guess, and none when it is none (spec §6.3, §4.4, D22).
+% guess_third_step: no `M.chr` in the using file's directory and none in
+% `chr/`, so the lookup fell through to its third step and took the nearest
+% other `M.chr` of the run; candidates is how many of that name the run has,
+% which the tooltip says when it is more than one. guess_ambiguous: two
+% imports of different files both provide the name, a file YCHR rejects. The
+% lookup is the only code that knows which, so it says so here and the page
+% does not work it out again from the paths (§6.3, code-explorer chr-index).
+:- chr_type guess_reason ---> guess_third_step(candidates :: int)
+                            ; guess_ambiguous.
+
+% One name site: what it is, where it stands, the name it spells, how many
+% arguments it is given (a type use's parameters, a constraint's or a
+% function's arguments, an export entry's `/N`), the row it declares or lands
+% on, its anchor — the one it mints for a def_site, the one it links to for a
+% use_site, none for an unplaced_site and for a module_site — the file its
+% link goes to, and why that file is a guess.
+% target is none where the name lands on a page and on no declaration of it,
+% which is a module's name and nothing else: a module is no declaration of
+% the language (§6.2), and a dk_module row would have to be kept out by hand
+% of every rule that reads a declaration_kind. Elsewhere it is what the link
+% lands on, because a link's tooltip names the thing (G5): `type:` for a
+% type, `constraint p/1:` for a constraint. An unplaced site still says what
+% it would be.
+% path is the file a link goes to when it is not this page, and none when it
+% is this page or the site links nowhere: §6.3's lookup fills it, since a
+% declaration parser knows nothing of another file. guess is the reason the
+% lookup is not sure of that file, none when it is sure — the two cases are
+% guess_reason's. A page links a guessed one with the class `use guess` (D32),
+% dotted in the sheet (§4.4, D22), and says the reason in the tooltip (§4.6).
+:- chr_type site ---> site(kind :: site_kind, line :: int, col :: int,
+                           name :: string, arity :: int,
+                           target :: opt(declaration_kind),
+                           anchor :: opt(string),
+                           path :: opt(string),
+                           guess :: opt(guess_reason)).
+
+% One entry of an import list (`:- use_module(M, [type(t/0), c/1])`, §6.2):
+% the row it names, its name, its arity and where it is written. It names a
+% declaration of the module its directive names, so its site is an
+% unplaced_site until the lookup (§6.3) finds that declaration.
+:- chr_type chr_import_entry ---> chr_import_entry(kind :: declaration_kind,
+                                                   name :: string, arity :: int,
+                                                   line :: int, col :: int).
+
+% One `:- use_module` of a file (§6.2): the module's name as the source
+% spells it, whether the directive carries an import list, and the entries
+% that list holds, in list order. The name is the whole `library(lists)` for
+% the external form. It is looked up like any other, and §6.3 finds nothing —
+% no file of the run is `library(lists).chr` — which is exactly what makes the
+% file lean (D29); no site is minted for it, since a library is external and
+% nothing of the run is named by it (§6.2).
+% list is #t for a directive with a list of any length: `use_module(M, [])`
+% and `use_module(M)` differ, and no site says which one it was.
+% This is the resolver's input as data, so it repeats the position each of
+% its entries has as a site — exactly as a declaration repeats its own site's
+% position, and for the same reason: what a page draws and what a rule reads
+% come from one walk.
+:- chr_type chr_import ---> chr_import(module :: string, list :: bool,
+                                       entries :: list(chr_import_entry)).
+
+% What a token's class is when it depends on where the token stands (spec
+% §4.3, G9). A position and not a word: `module` is a field label in ten
+% tracked files and a type in vhc/chr/ir.chr, so a class looked up by text
+% alone would class those as directives. class_directive: the word that heads
+% a `:-` sentence, one of (code-explorer chr-words)' sixteen. class_rule: a
+% rule's name before its `@`, which takes a class of its own and an outline
+% entry, and no anchor (D31).
+:- chr_type class_kind ---> class_directive ; class_rule.
+
+% One position a class is decided at, in file order. line and col are the
+% token's own: 1-based, and a column counts characters (§3).
+:- chr_type class_position ---> class_position(line :: int, col :: int,
+                                               kind :: class_kind).
+
+% What one read of a `.chr` file declares (spec §6.2). module is the name a
+% `:- module` directive gives it, or — for a readable file with none — its
+% path's last component without `.chr` (G7); declarations, sites, positions
+% and imports are all in file order, and the sites in (line, col) order,
+% which is what the markup's cursor needs (§4.4). A file the reader gave up
+% on has no module and nothing else: it is drawn as plain text (D22).
+:- chr_type chr_info ---> chr_info(module :: opt(string),
+                                    declarations :: list(declaration),
+                                    sites :: list(site),
+                                    positions :: list(class_position),
+                                    imports :: list(chr_import)).

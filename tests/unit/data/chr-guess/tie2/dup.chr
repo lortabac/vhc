@@ -1,0 +1,4 @@
+% The second dup.chr of the tie: same distance from the probe, later in
+% path order, so §6.3's third step never picks it.
+:- module(dup, [type(flag/0)]).
+:- chr_type flag ---> yes ; no.

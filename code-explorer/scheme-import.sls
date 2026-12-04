@@ -4,6 +4,11 @@
 ;;; interface, and an import is a lookup in them — and nothing here
 ;;; resolves a form, so this library sits under the resolver with no cycle.
 ;;;
+;;; A library's names come from one place (`library-bindings`), and a library
+;;; whose names are not a `.sls` export list is a schema module: §6.4 makes
+;;; `(ychr ground-types M)`'s names from `M.chr`'s declarations (§5.5), so the
+;;; four set operations apply to one as they apply to any other library.
+;;;
 ;;; A form is read once into plain spec data (`form->import-specs`), and the
 ;;; specs are then applied against an environment (`apply-imports`). That is
 ;;; what lets the index read a file in one stage and apply its imports in the
@@ -12,14 +17,19 @@
   (export
     ;; The interfaces the resolver is given, and a library's own
     import-env-of library-interface
+    ;; The names a library brings in (a `.sls` export list, or a schema), the
+    ;; file they are in, and the entry one of them goes by
+    library-bindings library-source-file entry-named
     ;; Library names
     form->library-name library-name-forms
     ;; What an import form brings in
     form->import-specs apply-imports import-bindings
-    import-owner imported-definition builtin-library empty-names)
+    import-owner imported-name-of imported-definition builtin-library
+    empty-names)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer text)
-          (prefix (ychr ground-types cx_scheme) cs:))
+          (code-explorer text) (code-explorer chr-index)
+          (prefix (ychr ground-types cx_scheme) cs:)
+          (prefix (ychr ground-types cx_chr) cr:))
 
   ;;; Forms
 
@@ -121,13 +131,17 @@
                parts))
 
   ;; The environment of some interfaces, each under the path it is at: the
-  ;; table is what a lookup uses, and the list is not kept (§13).
+  ;; table is what a lookup uses, and the list is not kept (§13). The schema
+  ;; table is empty here and the run's own pass fills it (scheme-index's
+  ;; index-add-schema-modules!): an env built by hand has no schema module, and
+  ;; its `(ychr ground-types M)` is the open library it was (§4.7).
   (define (import-env-of interfaces)
-    (let ([by-path (make-hashtable string-hash string=?)])
+    (let ([by-path (make-hashtable string-hash string=?)]
+          [schemas (make-hashtable string-hash string=?)])
       (for-each (lambda (iface)
                   (hashtable-set! by-path (cs:interface-path iface) iface))
                 interfaces)
-      (cs:make-import_env by-path (empty-names) (empty-names))))
+      (cs:make-import_env by-path (empty-names) (empty-names) schemas)))
 
   ;; The interface of a library that env has (§5.4), looked up from the
   ;; importing file's own directory up to the repo root, nearest first
@@ -295,20 +309,13 @@
   (define (no-names)
     (cs:make-imported_names '() '() '()))
 
-  ;; A plain `(lib ...)`: every name the library exports, or, for a library
-  ;; with no file in the repo, the library itself as an open one — any name
-  ;; may come from there (§4.7).
+  ;; A plain `(lib ...)`: every name the library offers, or, for a library
+  ;; with no source here, the library itself as an open one — any name may
+  ;; come from there (§4.7).
   (define (whole-bindings env path library)
-    (let ([iface (library-interface env path library)])
-      (if iface
-          (cs:make-imported_names
-           (map (lambda (e) (cs:make-imported_from (cs:export-name e)
-                                                   library
-                                                   (cs:export-path e)
-                                                   (cs:export-anchor e)))
-                (cs:interface-exports iface))
-           '()
-           '())
+    (let ([names (library-bindings env path library)])
+      (if names
+          (cs:make-imported_names names '() '())
           (cs:make-imported_names
            '() (list (cs:make-open_library library none)) '()))))
 
@@ -426,14 +433,18 @@
   (define (imported-name-of entry)
     (match entry
       [(cs:imported_from name _ _ _) name]
-      [(cs:imported_outside name _) name]))
+      [(cs:imported_outside name _) name]
+      [(cs:imported_generated name _ _ _ _ _) name]))
 
-  ;; The entry under a new name.
+  ;; The entry under a new name. A schema name keeps its file and its words:
+  ;; only what the importing file calls it changes.
   (define (under-name entry name)
     (match entry
       [(cs:imported_from _ library path anchor)
        (cs:make-imported_from name library path anchor)]
-      [(cs:imported_outside _ library) (cs:make-imported_outside name library)]))
+      [(cs:imported_outside _ library) (cs:make-imported_outside name library)]
+      [(cs:imported_generated _ library path anchor label guess)
+       (cs:make-imported_generated name library path anchor label guess)]))
 
   ;; An entry behind a prefix, which is the same entry under another name.
   (define (prefixed-name prefix entry)
@@ -464,6 +475,100 @@
   ;; Is name one of names?
   (define (member? names name)
     (some? (memp (lambda (n) (string=? n name)) names)))
+
+  ;;; The names a library offers
+
+  ;; The names a library brings in, in its own order, or none for a library
+  ;; with no source here: the one place an import asks what a library offers
+  ;; (§5.4, §5.5). A `.sls` interface answers its export list; a schema module
+  ;; answers §6.4's names, each with the file §6.3 picks for this importing
+  ;; file and the words its tooltip opens with; anything else answers none, and
+  ;; then the form is the open library it always was (§4.7).
+  ;; The interface is asked first, and it is safe that it wins: a generated
+  ;; library's `.sls` lives under `build/gen`, which no file list of the run
+  ;; names, so a schema module never has an interface to answer with.
+  (define (library-bindings env path library)
+    (let ([iface (library-interface env path library)])
+      (if iface
+          (some (map (lambda (e) (cs:make-imported_from (cs:export-name e)
+                                                        library
+                                                        (cs:export-path e)
+                                                        (cs:export-anchor e)))
+                     (cs:interface-exports iface)))
+          (schema-bindings env path library))))
+
+  ;; The file the run has for a library, from the importing file's place, or
+  ;; none when it has none: a `.sls` interface's own path, or the `.chr` file
+  ;; §6.3 picks — even a module whose file mints no name, whose page is its
+  ;; page all the same (§4.7, §5.5).
+  (define (library-source-file env path library)
+    (let ([iface (library-interface env path library)])
+      (if iface
+          (some (cs:interface-path iface))
+          (let ([file (schema-placed env path library)])
+            (if file (some (chr-placed-path file)) none)))))
+
+  ;; The names a `(ychr ground-types M)` import brings in (§5.5, §6.4), or none
+  ;; for a library that is no schema module of the run: the module's library
+  ;; for the file §6.3 picks for this importing file, and its names under the
+  ;; library as the form spells it. The choice is per importing file, which is
+  ;; why it is here and not in the table: a module's two `.chr` files make two
+  ;; libraries, and a name must not leave the file it was made from.
+  (define (schema-bindings env path library)
+    (let ([file (schema-placed env path library)])
+      (if file
+          (let* ([libraries (schema-libraries env library)]
+                 [chosen (chr-placed-path file)]
+                 ;; A file here means the table had a library for the module.
+                 [module (if libraries
+                             (schema-library-at libraries chosen)
+                             none)])
+            (if module
+                (some (map (lambda (name)
+                             (cs:make-imported_generated
+                              (cr:schema_name-name name) library chosen
+                              (cr:schema_name-anchor name)
+                              (cr:schema_name-title name)
+                              (chr-placed-guess file)))
+                           (cr:schema_module-names module)))
+                none))
+          none)))
+
+  ;; The file §6.3 picks for a schema module, as the placed record that carries
+  ;; why it is a guess; none for a library that is no schema module of the run
+  ;; and for one the run has no `.chr` of (§5.5).
+  (define (schema-placed env path library)
+    (let ([libraries (schema-libraries env library)])
+      (if libraries
+          (chr-schema-file path (map cr:schema_module-path libraries))
+          none)))
+
+  ;; The schema libraries the env has under a library's module, or none for a
+  ;; library that is no schema module: one list per readable `.chr` that
+  ;; declares it, in path order.
+  (define (schema-libraries env library)
+    (let ([module (schema-module-name library)])
+      (if module
+          (hashtable-lookup (cs:import_env-schemas env) module)
+          none)))
+
+  ;; The library of these whose file is at path, or none: `chr-schema-file`
+  ;; answers with one of the paths it was given, so this is a check and not a
+  ;; choice.
+  (define (schema-library-at libraries path)
+    (find (lambda (module) (string=? (cr:schema_module-path module) path))
+          libraries))
+
+  ;; The module a schema library is, if it is one: `(ychr ground-types M)` is
+  ;; the one shape §5.5 gives, and M is its last part. Any other name is no
+  ;; schema module — a library called `shapes` is not the module of that name.
+  (define (schema-module-name library)
+    (let ([parts (cs:library_name-parts library)])
+      (if (and (= 3 (length parts))
+               (string=? (car parts) "ychr")
+               (string=? (car (cdr parts)) "ground-types"))
+          (some (car (cdr (cdr parts))))
+          none)))
 
   ;;; What the imports make of one name
 
@@ -558,12 +663,15 @@
   ;; the library the form gives the name from, and its export of it. none
   ;; when no such library exports it, and then the name's own file's export
   ;; list holds the anchor. A prefix or a rename in the way stops the step:
-  ;; the follow asks the library for the name the file uses.
+  ;; the follow asks the library for the name the file uses. A schema name
+  ;; needs no step: its entry is its declaration (§5.5).
   (define (imported-definition env path imports name)
     (let ([owner (import-owner imports name)])
       (if owner
           (match owner
             [(cs:imported_from _ _ path0 anchor)
+             (some (cs:make-export name path0 anchor))]
+            [(cs:imported_generated _ _ path0 anchor _ _)
              (some (cs:make-export name path0 anchor))]
             [(cs:imported_outside _ library) (export-of env path library name)])
           none)))

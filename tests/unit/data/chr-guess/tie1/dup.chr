@@ -1,0 +1,4 @@
+% A tie at §6.3's third step: two dup.chr files share as many directories
+% with a probe above them, and the first in path order wins. This is it.
+:- module(dup, [type(flag/0)]).
+:- chr_type flag ---> yes ; no.
