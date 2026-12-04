@@ -651,8 +651,8 @@
 
   ;; What this file gives the unresolved report (spec §4.7, G11): its path,
   ;; the names its lookup placed nowhere, in line order, whether it leans on
-  ;; something whose names nobody here has (chr-leans?), and no citation — a
-  ;; YCHR comment cites no Note until T07 gives its pages the lookup (§7).
+  ;; something whose names nobody here has (chr-leans?), and the citations
+  ;; that found no Note, which the report lists apart from those names (§7).
   ;; info is the file's record as chr-place left it.
   (define (chr-file-gaps path info index)
     (cx:make-file_gaps path (gap-names info) (chr-leans? path info index)

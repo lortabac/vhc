@@ -74,17 +74,8 @@ test('a query that matches no name gives no hits', () => {
 test('the limit is honoured, and the best of them kept', () => {
   assert.deepEqual(names('vcore', near, 2), ['vcore', 'vcore-of']);
   assert.deepEqual(names('vcore', near, 0), []);
-  assert.deepEqual(names('vcore', near, 20), ['vcore', 'vcore-of', 'lower-vcore']);
-});
-
-test('no limit asks for every hit', () => {
-  // The tree's filter (§9, D39) ranks with two arguments: an empty list there
-  // would read as no match, so no limit means all of them, and the order is the
-  // same as a limit past the count.
-  assert.deepEqual(rank('vcore', near).map((row) => row[0]),
-    ['vcore', 'vcore-of', 'lower-vcore']);
-  assert.deepEqual(rank('vcore', near, 99), rank('vcore', near));
-  assert.deepEqual(rank('zzz', near), []);
+  // A limit past the count is every hit, in the order the box would show them.
+  assert.deepEqual(names('vcore', near, 99), ['vcore', 'vcore-of', 'lower-vcore']);
 });
 
 test("a row's href is built from the page's own prefix", () => {

@@ -7,7 +7,8 @@
 
 // The pure core: what matches, in what order, and where a row points. No
 // document, no window, no location, so node --test runs it without a page
-// (spec §9, §12), and the tree's filter will ask the same functions (D39).
+// (spec §9, §12). The tree's filter is a pure function here too, but it asks
+// `score` nothing: filtering a path is another question (D39).
 
 // What a name is worth for a query (spec §9): 3 for the whole name, 2 for a
 // name the query opens, 1 for one the query sits inside, and null for a name it
@@ -24,13 +25,13 @@ function score(query, name) {
   return null;
 }
 
-// The best `limit` rows for a query (spec §9), best score first; a tie goes to
-// the shorter name, then to the name's own order, then to the file's, so one
-// query gives one list in every run and in both halves of D39. A row is one
-// line of assets/names.js: [name, kind, path, anchor]. No limit asks for every
-// hit — the tree's filter (§9, D39) calls this with two arguments, and a
-// silent empty list would read as no match. Nothing matching, or a limit of
-// none left, is the empty list.
+// The box's `limit` best rows for a query (spec §9), best score first; a tie
+// goes to the shorter name, then to the name's own order, then to the file's, so
+// one query gives one list in every run. A row is one line of assets/names.js:
+// [name, kind, path, anchor]. The box passes its twenty and is the only caller —
+// the tree's filter asks a different question and asks it of `filterTree` (D39) —
+// so `limit` is no optional: a second form of the call would be a road nothing
+// walks. Nothing matching, or a limit of none left, is the empty list.
 function rank(query, rows, limit) {
   const found = [];
   for (const row of rows) {
@@ -47,8 +48,7 @@ function rank(query, rows, limit) {
     if (first.row[2] !== second.row[2]) return first.row[2] < second.row[2] ? -1 : 1;
     return 0;
   });
-  return found.slice(0, limit === undefined ? found.length : Math.max(0, limit))
-    .map(function (hit) { return hit.row; });
+  return found.slice(0, Math.max(0, limit)).map(function (hit) { return hit.row; });
 }
 
 // The href of a row's definition from a page standing at `prefix` (spec §9):
@@ -393,12 +393,15 @@ function cardPlacement(rows, size, view) {
   return { x: x, y: y };
 }
 
-// The card in place for a link (spec §9): its own box and the box of the row it
-// goes to, measured as the browser lays them out, since only the browser knows
-// where a line of code ended up.
+// The card in place for a link (spec §9): the link's own box and, when its href
+// is a fragment of this document that names an id here, the box of the row it
+// points at — measured as the browser lays them out, since only the browser knows
+// where a line of code ended up. A link to another page names no row here, and the
+// link's box is inside its own row, so clearing the link clears the row it stands
+// in: no href is needed to keep the card off the code under the pointer.
 function placeCard(link, element) {
-  const id = (link.getAttribute('href') || '').slice(1);
-  const target = id === '' ? null : document.getElementById(id);
+  const href = link.getAttribute('href') || '';
+  const target = href.charAt(0) === '#' ? document.getElementById(href.slice(1)) : null;
   const rows = [link.getBoundingClientRect()];
   if (target) rows.push(target.getBoundingClientRect());
   const at = cardPlacement(rows,
@@ -433,9 +436,12 @@ function hideCard() {
 // The link an event is about (spec §9): a local, which the mark follows, or a link
 // with a title, which the card shows. A local carries a title today, and the
 // selector names it all the same, so the mark never depends on that staying true.
+// Both are read inside `main`, a page's own body: `tree.html`'s links carry a
+// title too — the path — and a card over the sidebar is noise where the browser's
+// own tooltip says the same thing and says it where the pointer already is (D54).
 function namedLinkOf(node) {
   if (!node || !node.closest) return null;
-  return node.closest('a.use.local, a[title]');
+  return node.closest('main a.use.local, main a[title]');
 }
 
 // What entering a link does (spec §9): a local's group takes the mark and a titled
@@ -454,7 +460,8 @@ function leaveLink() {
 
 // The listeners (spec §9): one on the document rather than one per link, since a
 // page of three thousand locals is no place for three thousand listeners. A tree
-// page holds neither a local nor a titled link, so nothing it does finds one.
+// page loads this script and finds nothing to do here, its links standing in no
+// `main` and its box being the filter's (§9, D39).
 function startLinks() {
   document.addEventListener('mouseover', function (event) {
     const link = namedLinkOf(event.target);

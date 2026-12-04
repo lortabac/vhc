@@ -196,10 +196,12 @@
 % prose about this rule: the `]` the scan would take for a title's closes
 % nothing. And a file name may carry the sentence's punctuation — `in
 % iface.chr:` names `iface.chr` — which is trimmed before the name is read.
-% A `.chr` target is a miss until T07: the lookup asks the Scheme index's
-% table, and that table has no `.chr` file in it. On this repo's tree at T06
-% that was 14 of the third list's 125 rows — `in ir.chr` and `in (ychr
-% ground-types cx_scheme)` among them — and T07 lands the lookup, so they go.
+% A `.chr` target is looked up like a Scheme one (T07): the run's whole-repo
+% table of titles holds the Notes `.chr` files define, so `in ir.chr` links,
+% and a library's `.chr` file is found through the schema file name, so `in
+% (ychr ground-types cx_scheme)` links outright. `ir.chr` is no neighbour of
+% the citing file, so the step that finds it is the repo-wide one and the link
+% is a guess, marked as §7 marks one (D32).
 % The run is the word and its title: from the `N` of `Note [` — or of
 % `Notes [`, the one plural spelling §7 asks for — to just past the `]`, and to
 % its line's end when the title runs on. Several sites at one position are
