@@ -1708,9 +1708,9 @@ Core.
 `vhc/runtime/stable.sls` holds the `StablePtr#` and `StableName#`
 primops (5) and the RTS entry `hs_free_stable_ptr`. It imports
 thunk (`thunk?`, `thunk-code`, `thunk-s1`). The source is the same in
-both variants. The six `StablePtr` element ops (index, read, write on
-arrays and on `Addr#`) are not here: they are aliases of the `Addr`
-ones, in primops-addr and primops-bytearray.
+both variants. The twelve `StablePtr` element ops (index, read, write on
+arrays and on `Addr#`, aligned and `Word8As`) are not here: they are
+aliases of the `Addr` ones, in primops-addr and primops-bytearray.
 
 | Type | Value |
 |---|---|
@@ -1808,9 +1808,9 @@ name. The oracle has a `StablePtr` element type.
 
 `vhc/runtime/primops-addr.sls` holds the `Addr#` primops: 11
 arithmetic and comparison ops, and index, read and write of 16
-element types, 59 in all. Names and the contract are as for
-primops-int. It imports only exception, and the source is the same
-in both variants.
+element types, and the 42 unaligned ones, 101 in all. Names and
+the contract are as for primops-int. It imports only exception, and
+the source is the same in both variants.
 
 | Type | Value |
 |---|---|
@@ -1840,6 +1840,12 @@ in both variants.
 | `IntN` | `integer-N` | N/8 |
 | `WordN` | `unsigned-N` | N/8 |
 
+- `indexWord8OffAddrAs<T># a i`, `read…`, `write…` (14 types: not
+  `Int8` and `Word8`): the offset is in bytes, with no scaling, no
+  alignment rule and native byte order. A negative offset is fine if
+  the access stays inside the memory. `foreign-ref` does not check
+  alignment, and x86-64 and aarch64 allow unaligned loads. `Char` and
+  `StablePtr` are aliases of the `Char` and `Addr` ops.
 - Char and WideChar reads zero-extend. A write keeps the low 8 or 32
   bits (GHC's `MO_WordTo8`, `MO_WordTo32`): `writeCharOffAddr#` of
   `'\x141'` writes `0x41`, as compiled GHC does. The other values
@@ -1848,15 +1854,15 @@ in both variants.
   `foreign-ref` on one can kill the process. Tests never try one.
 - Inlining: all inline but `remAddr#` (it calls `raise-div-zero`).
   The hot set has `indexCharOffAddr# plusAddr# minusAddr# eqAddr#
-  neAddr#`.
+  neAddr#`. The `Word8As` ops inline too.
 
 ## (vhc runtime primops-bytearray)
 
 `vhc/runtime/primops-bytearray.sls` holds the `ByteArray#` and
 `MutableByteArray#` primops: new, newPinned, the two contents ops,
 freeze, thaw, the three sizeof ops, and index, read and write of the
-same 16 element types, 57 in all. It imports prims (the pinned
-procedures, the same in both variants).
+same 16 element types, and the 42 unaligned ones, 99 in all. It
+imports prims (the pinned procedures, the same in both variants).
 
 | Type | Value |
 |---|---|
@@ -1875,11 +1881,22 @@ procedures, the same in both variants).
 - Element access: `bytevector-u8-ref`/`s8`, the `…-native-ref/set!`
   ops for sizes 2, 4 and 8, `bytevector-ieee-single/double-native-…`
   for Float and Double. The byte index is i times the size, so an
-  access is always aligned. Char and WideChar as for `Addr#`.
+  element access is always aligned. Char and WideChar as for `Addr#`.
+- `indexWord8ArrayAs<T># b i`, `read…`, `write…` (14 types, not
+  `Int8` and `Word8`): the offset is in bytes, native byte order, no
+  alignment rule. The `-native-` ops raise on a misaligned index, so these
+  use `bytevector-u64-ref b i (native-endianness)` and the like. Chez
+  folds the endianness into a constant and compiles them inline: in a
+  plain Chez loop about 1.4 times the aligned load, with no
+  allocation. `Char` and `StablePtr` are aliases of the `Char` and
+  `Addr` ops.
 - The bytevector ops check the index at level 2: out of range raises
-  a Chez error, where GHC would corrupt memory.
+  a Chez error, where GHC would corrupt memory. For the `Word8As`
+  ops the range is [i, i + size).
 - Inlining: all inline. The hot set has `indexCharArray#
-  readCharArray# writeCharArray# sizeofByteArray#`.
+  readCharArray# writeCharArray# sizeofByteArray#` and
+  `indexWord8ArrayAsWord# writeWord8ArrayAsWord#` (bignum code uses
+  them).
 
 ### Tests
 
@@ -1888,7 +1905,8 @@ procedures, the same in both variants).
   literal that survives a full collection (checked by a weak pair,
   never by reading freed memory), a pinned array that doesn't move,
   `Addr#` wrap, Char and WideChar write masks, the `State#`-erased
-  arities and results, ByteArray# bounds.
+  arities and results, ByteArray# bounds, and the `Word8As` ops (bounds,
+  masks, a negative `Addr#` offset, agreement with the element ops).
 - The oracle's memory mode. `Oracle.hs` has a 32-byte pattern P
   (00/01/7f/80/ff, sign bits at each width, 1.5 as a double and a
   float, `Int32` minBound, `Int64` maxBound). Its first line is
@@ -1900,16 +1918,17 @@ procedures, the same in both variants).
   `x:HEX64`, the buffer after the call: reads show they don't write,
   writes show their bytes. A write's result is `_`, any one value.
   Every index in [0, 32/size), plus the NUL at 32 for 1-byte types on
-  `L`; write values are each type's edges (NaN left out, its bits are
-  not promised). `Addr#` tokens are decimal, so the arithmetic is
+  `L`. The `Word8As` ops run at byte offsets 1, 3, 5, 7 (odd, some
+  across an 8-byte boundary) and the last two valid ones. Write
+  values are each type's edges (NaN left out, its bits are not
+  promised). `Addr#` tokens are decimal, so the arithmetic is
   checked too.
 - Not in the oracle (the `unoracled` list): the two allocators, the
   two contents ops, freeze and thaw. Their results are fresh objects
   or addresses.
 
-Left for M3: the `Word8As*` ops,
-`newAlignedPinnedByteArray#` (immobile data is 8-byte aligned only),
-`is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
+Left for M3: `newAlignedPinnedByteArray#` (immobile data is 8-byte
+aligned only), `is*Pinned#`, shrink and resize, `compareByteArrays#`, the `copy*`
 ops, `setByteArray#`, the atomic, CAS and fetch ops,
 `anyToAddr#`/`addrToAny#`. `touch#` and `keepAlive#` are in (vhc
 runtime weak).

@@ -330,17 +330,28 @@
          (map (lambda (op) (map (lambda (t) (format f op t)) elem-types))
               '("index" "read" "write"))))
 
+;; The Word8As ops have no Int8 and Word8.
+(define unaligned-types
+  (filter (lambda (t) (not (member t '("Int8" "Word8")))) elem-types))
+
+(define (unaligned-occs f)
+  (apply append
+         (map (lambda (op) (map (lambda (t) (format f op t)) unaligned-types))
+              '("index" "read" "write"))))
+
 (define addr-occs
   (append '("plusAddr#" "minusAddr#" "remAddr#" "addr2Int#" "int2Addr#"
             "gtAddr#" "geAddr#" "eqAddr#" "neAddr#" "ltAddr#" "leAddr#")
-          (elem-occs "~a~aOffAddr#")))
+          (elem-occs "~a~aOffAddr#")
+          (unaligned-occs "~aWord8OffAddrAs~a#")))
 
 (define bytearray-occs
   (append '("newByteArray#" "newPinnedByteArray#" "byteArrayContents#"
             "mutableByteArrayContents#" "unsafeFreezeByteArray#"
             "unsafeThawByteArray#" "sizeofByteArray#" "sizeofMutableByteArray#"
             "getSizeofMutableByteArray#")
-          (elem-occs "~a~aArray#")))
+          (elem-occs "~a~aArray#")
+          (unaligned-occs "~aWord8ArrayAs~a#")))
 
 (define misc-occs
   '("raiseDivZero#" "raiseOverflow#" "raiseUnderflow#" "reallyUnsafePtrEquality#"
@@ -370,8 +381,8 @@
   '("makeStablePtr#" "deRefStablePtr#" "eqStablePtr#" "makeStableName#"
     "stableNameToInt#"))
 
-(check-equal! "59 Addr# primops" 59 (length addr-occs))
-(check-equal! "57 ByteArray# primops" 57 (length bytearray-occs))
+(check-equal! "101 Addr# primops" 101 (length addr-occs))
+(check-equal! "99 ByteArray# primops" 99 (length bytearray-occs))
 
 (define expected
   (append int-occs word-occs char-occs narrow-occs int64-occs word64-occs bit-occs
@@ -379,7 +390,7 @@
           bytearray-occs misc-occs thread-occs control-occs mvar-occs stm-occs
           weak-occs stable-occs))
 
-(check-equal! "507 expected primops" 507 (length expected))
+(check-equal! "591 expected primops" 591 (length expected))
 
 (check-equal! "exports are the expected primops" (sort-strings expected)
               (sort-strings

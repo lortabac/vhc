@@ -20,6 +20,8 @@
 --   x:HEX64  last, on a line with an A or B arg: the buffer after
 --            the call
 -- The first line is pattern<TAB>HEX64, P itself.
+-- Each element type has the element ops (indexes in elements) and the
+-- Word8As ops (byte offsets, odd ones too).
 --
 -- Built with -O0, and the inputs are NOINLINE, so GHC folds nothing:
 -- each result comes from the primop at run time. Inputs that GHC
@@ -1505,16 +1507,184 @@ elems =
       (\b i -> IO (\s -> case readWord64Array# b i s of (# s1, x #) -> (# s1, W64# x #)))
       (\b i (W64# x) -> IO (\s -> (# writeWord64Array# b i x s, () #)))
   ]
-  where
-    showC c = show (ord c)
-    showAB (A x) = showA x
-    showSP (SP x) = showA (unsafeCoerceAddr x)
+
+-- Show helpers for the Elem tables.
+showC :: Char -> String
+showC c = show (ord c)
+
+showAB :: A -> String
+showAB (A x) = showA x
+
+showSP :: SP -> String
+showSP (SP x) = showA (unsafeCoerceAddr x)
+
+-- The same types for the Word8As ops: a byte offset, no alignment.
+-- Int8 and Word8 have none. The values are the aligned ones.
+unalignedElems :: [Elem]
+unalignedElems =
+  [ Elem "Char" 1 showC showC [C# (chr# 0#), 'A', '\xff', '\x141']
+      (\a i -> C# (indexWord8OffAddrAsChar# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsChar# a i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\a i (C# x) -> IO (\s -> (# writeWord8OffAddrAsChar# a i x s, () #)))
+      (\b i -> C# (indexWord8ArrayAsChar# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsChar# b i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\b i (C# x) -> IO (\s -> (# writeWord8ArrayAsChar# b i x s, () #)))
+  , Elem "WideChar" 4 showC showC [C# (chr# 0#), 'A', '\xd800', '\x10ffff']
+      (\a i -> C# (indexWord8OffAddrAsWideChar# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWideChar# a i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\a i (C# x) -> IO (\s -> (# writeWord8OffAddrAsWideChar# a i x s, () #)))
+      (\b i -> C# (indexWord8ArrayAsWideChar# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWideChar# b i s of
+          (# s1, x #) -> (# s1, C# x #)))
+      (\b i (C# x) -> IO (\s -> (# writeWord8ArrayAsWideChar# b i x s, () #)))
+  , Elem "Int" 8 show show [minBound, -1, 0, maxBound, 0x123456789abcdef :: Int]
+      (\a i -> I# (indexWord8OffAddrAsInt# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt# a i s of
+          (# s1, x #) -> (# s1, I# x #)))
+      (\a i (I# x) -> IO (\s -> (# writeWord8OffAddrAsInt# a i x s, () #)))
+      (\b i -> I# (indexWord8ArrayAsInt# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt# b i s of
+          (# s1, x #) -> (# s1, I# x #)))
+      (\b i (I# x) -> IO (\s -> (# writeWord8ArrayAsInt# b i x s, () #)))
+  , Elem "Word" 8 show show [0, 1, pw 63, maxBound]
+      (\a i -> W# (indexWord8OffAddrAsWord# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord# a i s of
+          (# s1, x #) -> (# s1, W# x #)))
+      (\a i (W# x) -> IO (\s -> (# writeWord8OffAddrAsWord# a i x s, () #)))
+      (\b i -> W# (indexWord8ArrayAsWord# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord# b i s of
+          (# s1, x #) -> (# s1, W# x #)))
+      (\b i (W# x) -> IO (\s -> (# writeWord8ArrayAsWord# b i x s, () #)))
+  , Elem "Addr" 8 showAB showAB
+      [A nullAddr#, A (int2Addr# -1#), A (int2Addr# 0x123456789abcdef#)]
+      (\a i -> A (indexWord8OffAddrAsAddr# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsAddr# a i s of
+          (# s1, x #) -> (# s1, A x #)))
+      (\a i (A x) -> IO (\s -> (# writeWord8OffAddrAsAddr# a i x s, () #)))
+      (\b i -> A (indexWord8ArrayAsAddr# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsAddr# b i s of
+          (# s1, x #) -> (# s1, A x #)))
+      (\b i (A x) -> IO (\s -> (# writeWord8ArrayAsAddr# b i x s, () #)))
+  , Elem "StablePtr" 8 showSP showSP
+      [ SP (unsafeCoerceAddr nullAddr#), SP (unsafeCoerceAddr (int2Addr# 1#))
+      , SP (unsafeCoerceAddr (int2Addr# -1#)) ]
+      (\a i -> SP (indexWord8OffAddrAsStablePtr# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsStablePtr# a i s of
+          (# s1, x #) -> (# s1, SP x #)))
+      (\a i (SP x) -> IO (\s -> (# writeWord8OffAddrAsStablePtr# a i x s, () #)))
+      (\b i -> SP (indexWord8ArrayAsStablePtr# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsStablePtr# b i s of
+          (# s1, x #) -> (# s1, SP x #)))
+      (\b i (SP x) -> IO (\s -> (# writeWord8ArrayAsStablePtr# b i x s, () #)))
+  , Elem "Float" 4 argF (\(F# x) -> showF x)
+      [0, negate 0, 1.5, negate infF, 1.4e-45, 3.4028235e38]
+      (\a i -> F# (indexWord8OffAddrAsFloat# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsFloat# a i s of
+          (# s1, x #) -> (# s1, F# x #)))
+      (\a i (F# x) -> IO (\s -> (# writeWord8OffAddrAsFloat# a i x s, () #)))
+      (\b i -> F# (indexWord8ArrayAsFloat# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsFloat# b i s of
+          (# s1, x #) -> (# s1, F# x #)))
+      (\b i (F# x) -> IO (\s -> (# writeWord8ArrayAsFloat# b i x s, () #)))
+  , Elem "Double" 8 argD (\(D# x) -> showD x)
+      [0, negate 0, 1.5, inf, 5e-324, -1.7976931348623157e308]
+      (\a i -> D# (indexWord8OffAddrAsDouble# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsDouble# a i s of
+          (# s1, x #) -> (# s1, D# x #)))
+      (\a i (D# x) -> IO (\s -> (# writeWord8OffAddrAsDouble# a i x s, () #)))
+      (\b i -> D# (indexWord8ArrayAsDouble# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsDouble# b i s of
+          (# s1, x #) -> (# s1, D# x #)))
+      (\b i (D# x) -> IO (\s -> (# writeWord8ArrayAsDouble# b i x s, () #)))
+  , Elem "Int16" 2 show show [minBound, -1, 1, maxBound :: Int16]
+      (\a i -> I16# (indexWord8OffAddrAsInt16# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt16# a i s of
+          (# s1, x #) -> (# s1, I16# x #)))
+      (\a i (I16# x) -> IO (\s -> (# writeWord8OffAddrAsInt16# a i x s, () #)))
+      (\b i -> I16# (indexWord8ArrayAsInt16# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt16# b i s of
+          (# s1, x #) -> (# s1, I16# x #)))
+      (\b i (I16# x) -> IO (\s -> (# writeWord8ArrayAsInt16# b i x s, () #)))
+  , Elem "Word16" 2 show show [0, 0x1234, 0x8000, maxBound :: Word16]
+      (\a i -> W16# (indexWord8OffAddrAsWord16# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord16# a i s of
+          (# s1, x #) -> (# s1, W16# x #)))
+      (\a i (W16# x) -> IO (\s -> (# writeWord8OffAddrAsWord16# a i x s, () #)))
+      (\b i -> W16# (indexWord8ArrayAsWord16# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord16# b i s of
+          (# s1, x #) -> (# s1, W16# x #)))
+      (\b i (W16# x) -> IO (\s -> (# writeWord8ArrayAsWord16# b i x s, () #)))
+  , Elem "Int32" 4 show show [minBound, -1, 1, maxBound :: Int32]
+      (\a i -> I32# (indexWord8OffAddrAsInt32# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt32# a i s of
+          (# s1, x #) -> (# s1, I32# x #)))
+      (\a i (I32# x) -> IO (\s -> (# writeWord8OffAddrAsInt32# a i x s, () #)))
+      (\b i -> I32# (indexWord8ArrayAsInt32# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt32# b i s of
+          (# s1, x #) -> (# s1, I32# x #)))
+      (\b i (I32# x) -> IO (\s -> (# writeWord8ArrayAsInt32# b i x s, () #)))
+  , Elem "Word32" 4 show show [0, 0x12345678, 0x80000000, maxBound :: Word32]
+      (\a i -> W32# (indexWord8OffAddrAsWord32# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord32# a i s of
+          (# s1, x #) -> (# s1, W32# x #)))
+      (\a i (W32# x) -> IO (\s -> (# writeWord8OffAddrAsWord32# a i x s, () #)))
+      (\b i -> W32# (indexWord8ArrayAsWord32# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord32# b i s of
+          (# s1, x #) -> (# s1, W32# x #)))
+      (\b i (W32# x) -> IO (\s -> (# writeWord8ArrayAsWord32# b i x s, () #)))
+  , Elem "Int64" 8 show show [minBound, -1, 0, maxBound, 0x123456789abcdef :: Int64]
+      (\a i -> I64# (indexWord8OffAddrAsInt64# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsInt64# a i s of
+          (# s1, x #) -> (# s1, I64# x #)))
+      (\a i (I64# x) -> IO (\s -> (# writeWord8OffAddrAsInt64# a i x s, () #)))
+      (\b i -> I64# (indexWord8ArrayAsInt64# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsInt64# b i s of
+          (# s1, x #) -> (# s1, I64# x #)))
+      (\b i (I64# x) -> IO (\s -> (# writeWord8ArrayAsInt64# b i x s, () #)))
+  , Elem "Word64" 8 show show [0, 1, 2 ^ (63 :: Int), maxBound :: Word64]
+      (\a i -> W64# (indexWord8OffAddrAsWord64# a i))
+      (\a i -> IO (\s -> case readWord8OffAddrAsWord64# a i s of
+          (# s1, x #) -> (# s1, W64# x #)))
+      (\a i (W64# x) -> IO (\s -> (# writeWord8OffAddrAsWord64# a i x s, () #)))
+      (\b i -> W64# (indexWord8ArrayAsWord64# b i))
+      (\b i -> IO (\s -> case readWord8ArrayAsWord64# b i s of
+          (# s1, x #) -> (# s1, W64# x #)))
+      (\b i (W64# x) -> IO (\s -> (# writeWord8ArrayAsWord64# b i x s, () #)))
+  ]
+
+-- How an Elem's ops are named in the occs and which offsets to try.
+data Shape = Shape
+  { offAddrOcc :: String -> String -> String   -- op, type
+  , arrayOcc :: String -> String -> String
+  , offsets :: Int -> [Int]                    -- from the size
+  }
+
+-- The element ops: the offset counts elements, so every index in
+-- [0, 32/size).
+aligned :: Shape
+aligned = Shape
+  { offAddrOcc = \op t -> op ++ t ++ "OffAddr#"
+  , arrayOcc = \op t -> op ++ t ++ "Array#"
+  , offsets = \size -> [0 .. 32 `div` size - 1]
+  }
+
+-- The Word8As ops: a byte offset. 1, 3, 5 and 7 are odd, and some
+-- cross an 8-byte boundary; the last two are at the end of P.
+unaligned :: Shape
+unaligned = Shape
+  { offAddrOcc = \op t -> op ++ "Word8OffAddrAs" ++ t ++ "#"
+  , arrayOcc = \op t -> op ++ "Word8ArrayAs" ++ t ++ "#"
+  , offsets = \size -> nub [1, 3, 5, 7, 31 - size, 32 - size]
+  }
 
 -- The lines of one element type T: index on L (and the NUL at 32 for
 -- 1-byte types), index, read and write on A, the same on B. Every
--- index in [0, 32/size), every write value at each.
-elemRows :: [Word8] -> Elem -> IO [String]
-elemRows pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
+-- offset of the shape, every write value at each.
+elemRows :: Shape -> [Word8] -> Elem -> IO [String]
+elemRows shape pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
   aIdx <- forM is $ \i@(I# j) ->
     row (offAddr "index") ["A", show i]
       <$> withA pat (\a -> do v <- evaluate (idxA a j); return [res v])
@@ -1531,11 +1701,11 @@ elemRows pat (Elem t size arg res vals idxA rdA wrA idxB rdB wrB) = do
     row (array "write") ["B", show i, arg v] <$> withB pat (\m -> wrB m j v >> return ["_"])
   return (onL ++ aIdx ++ aRd ++ aWr ++ bIdx ++ bRd ++ bWr)
   where
-    is = [0 .. 32 `div` size - 1]
+    is = offsets shape size
     lis = if size == 1 then is ++ [32] else is
     writes = [(i, v) | i <- is, v <- vals]
-    offAddr op = op ++ t ++ "OffAddr#"
-    array op = op ++ t ++ "Array#"
+    offAddr op = offAddrOcc shape op t
+    array op = arrayOcc shape op t
     onL =
       [ case patternPtr of Ptr a -> row (offAddr "index") ["L", show i] [res (idxA a j)]
       | i@(I# j) <- lis ]
@@ -1556,6 +1726,7 @@ sizeRows pat = do
 memRows :: IO [String]
 memRows = do
   pat <- peekArray 32 patternPtr
-  rows <- mapM (elemRows pat) elems
+  rows <- mapM (elemRows aligned pat) elems
+  urows <- mapM (elemRows unaligned pat) unalignedElems
   sizes <- sizeRows pat
-  return (("pattern\t" ++ hexBytes pat) : concat rows ++ sizes)
+  return (("pattern\t" ++ hexBytes pat) : concat rows ++ concat urows ++ sizes)

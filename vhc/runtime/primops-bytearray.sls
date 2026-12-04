@@ -55,7 +55,31 @@
     prim:writeDoubleArray^ prim:writeInt8Array^ prim:writeWord8Array^
     prim:writeInt16Array^ prim:writeWord16Array^ prim:writeInt32Array^
     prim:writeWord32Array^ prim:writeInt64Array^ prim:writeWord64Array^
-    prim:writeStablePtrArray^)
+    prim:writeStablePtrArray^
+    ;; index, unaligned
+    prim:indexWord8ArrayAsChar^ prim:indexWord8ArrayAsWideChar^
+    prim:indexWord8ArrayAsInt^ prim:indexWord8ArrayAsWord^
+    prim:indexWord8ArrayAsAddr^ prim:indexWord8ArrayAsFloat^
+    prim:indexWord8ArrayAsDouble^ prim:indexWord8ArrayAsStablePtr^
+    prim:indexWord8ArrayAsInt16^ prim:indexWord8ArrayAsWord16^
+    prim:indexWord8ArrayAsInt32^ prim:indexWord8ArrayAsWord32^
+    prim:indexWord8ArrayAsInt64^ prim:indexWord8ArrayAsWord64^
+    ;; read, unaligned
+    prim:readWord8ArrayAsChar^ prim:readWord8ArrayAsWideChar^
+    prim:readWord8ArrayAsInt^ prim:readWord8ArrayAsWord^
+    prim:readWord8ArrayAsAddr^ prim:readWord8ArrayAsFloat^
+    prim:readWord8ArrayAsDouble^ prim:readWord8ArrayAsStablePtr^
+    prim:readWord8ArrayAsInt16^ prim:readWord8ArrayAsWord16^
+    prim:readWord8ArrayAsInt32^ prim:readWord8ArrayAsWord32^
+    prim:readWord8ArrayAsInt64^ prim:readWord8ArrayAsWord64^
+    ;; write, unaligned
+    prim:writeWord8ArrayAsChar^ prim:writeWord8ArrayAsWideChar^
+    prim:writeWord8ArrayAsInt^ prim:writeWord8ArrayAsWord^
+    prim:writeWord8ArrayAsAddr^ prim:writeWord8ArrayAsFloat^
+    prim:writeWord8ArrayAsDouble^ prim:writeWord8ArrayAsStablePtr^
+    prim:writeWord8ArrayAsInt16^ prim:writeWord8ArrayAsWord16^
+    prim:writeWord8ArrayAsInt32^ prim:writeWord8ArrayAsWord32^
+    prim:writeWord8ArrayAsInt64^ prim:writeWord8ArrayAsWord64^)
   (import (chezscheme)
           (vhc runtime prims))
 
@@ -63,7 +87,7 @@
 
   index<T>Array# b i reads the element i of type T: the byte offset
   is i times the size of T, as for Addr# (Note [Addr# access] in
-  primops-addr.sls). So an access is always aligned. Sizes 2, 4 and 8
+  primops-addr.sls). So an element access is always aligned. Sizes 2, 4 and 8
   use the native-endian bytevector ops; Float and Double the
   ieee-single/double native ones. Char and WideChar are read
   zero-extended, and a write keeps their low 8 or 32 bits. The
@@ -74,6 +98,17 @@
   byteArrayContents# is the address of the data: valid while the
   array lives if it is pinned, until the next collection if not (as
   in GHC).
+  |#
+
+  #| Note [Unaligned access]
+
+  indexWord8ArrayAs<T># b i reads a T at the byte offset i: no
+  scaling, no alignment rule, native byte order. The native-ref ops
+  of Note [ByteArray# access] raise on a misaligned index, so these
+  use the ops that take an endianness. Chez folds (native-endianness)
+  into a constant and compiles them inline. The index is checked at
+  level 2: [i, i + size) must be inside the array. Char is the Char
+  op (size 1), StablePtr is the Addr one. A read is the index op.
   |#
 
   ;;; Arrays (Note [ByteArray# access])
@@ -146,4 +181,73 @@
   (define (prim:writeWord32Array^ b i v) (bytevector-u32-native-set! b (fx* i 4) v))
   (define (prim:writeInt64Array^ b i v) (bytevector-s64-native-set! b (fx* i 8) v))
   (define (prim:writeWord64Array^ b i v) (bytevector-u64-native-set! b (fx* i 8) v))
-  (define prim:writeStablePtrArray^ prim:writeAddrArray^))
+  (define prim:writeStablePtrArray^ prim:writeAddrArray^)
+
+  ;;; index, unaligned (Note [Unaligned access])
+
+  (define prim:indexWord8ArrayAsChar^ prim:indexCharArray^)
+  (define (prim:indexWord8ArrayAsWideChar^ b i)
+    (bytevector-u32-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsInt^ b i) (bytevector-s64-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsWord^ b i) (bytevector-u64-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsAddr^ b i) (bytevector-u64-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsFloat^ b i)
+    (bytevector-ieee-single-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsDouble^ b i)
+    (bytevector-ieee-double-ref b i (native-endianness)))
+  (define prim:indexWord8ArrayAsStablePtr^ prim:indexWord8ArrayAsAddr^)
+  (define (prim:indexWord8ArrayAsInt16^ b i) (bytevector-s16-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsWord16^ b i)
+    (bytevector-u16-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsInt32^ b i) (bytevector-s32-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsWord32^ b i)
+    (bytevector-u32-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsInt64^ b i) (bytevector-s64-ref b i (native-endianness)))
+  (define (prim:indexWord8ArrayAsWord64^ b i)
+    (bytevector-u64-ref b i (native-endianness)))
+
+  ;;; read: the index ops, with State# erased
+
+  (define prim:readWord8ArrayAsChar^ prim:indexWord8ArrayAsChar^)
+  (define prim:readWord8ArrayAsWideChar^ prim:indexWord8ArrayAsWideChar^)
+  (define prim:readWord8ArrayAsInt^ prim:indexWord8ArrayAsInt^)
+  (define prim:readWord8ArrayAsWord^ prim:indexWord8ArrayAsWord^)
+  (define prim:readWord8ArrayAsAddr^ prim:indexWord8ArrayAsAddr^)
+  (define prim:readWord8ArrayAsFloat^ prim:indexWord8ArrayAsFloat^)
+  (define prim:readWord8ArrayAsDouble^ prim:indexWord8ArrayAsDouble^)
+  (define prim:readWord8ArrayAsStablePtr^ prim:indexWord8ArrayAsStablePtr^)
+  (define prim:readWord8ArrayAsInt16^ prim:indexWord8ArrayAsInt16^)
+  (define prim:readWord8ArrayAsWord16^ prim:indexWord8ArrayAsWord16^)
+  (define prim:readWord8ArrayAsInt32^ prim:indexWord8ArrayAsInt32^)
+  (define prim:readWord8ArrayAsWord32^ prim:indexWord8ArrayAsWord32^)
+  (define prim:readWord8ArrayAsInt64^ prim:indexWord8ArrayAsInt64^)
+  (define prim:readWord8ArrayAsWord64^ prim:indexWord8ArrayAsWord64^)
+
+  ;;; write: Char and WideChar keep their low bits
+
+  (define prim:writeWord8ArrayAsChar^ prim:writeCharArray^)
+  (define (prim:writeWord8ArrayAsWideChar^ b i v)
+    (bytevector-u32-set! b i (logand v #xFFFFFFFF) (native-endianness)))
+  (define (prim:writeWord8ArrayAsInt^ b i v)
+    (bytevector-s64-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsWord^ b i v)
+    (bytevector-u64-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsAddr^ b i v)
+    (bytevector-u64-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsFloat^ b i v)
+    (bytevector-ieee-single-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsDouble^ b i v)
+    (bytevector-ieee-double-set! b i v (native-endianness)))
+  (define prim:writeWord8ArrayAsStablePtr^ prim:writeWord8ArrayAsAddr^)
+  (define (prim:writeWord8ArrayAsInt16^ b i v)
+    (bytevector-s16-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsWord16^ b i v)
+    (bytevector-u16-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsInt32^ b i v)
+    (bytevector-s32-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsWord32^ b i v)
+    (bytevector-u32-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsInt64^ b i v)
+    (bytevector-s64-set! b i v (native-endianness)))
+  (define (prim:writeWord8ArrayAsWord64^ b i v)
+    (bytevector-u64-set! b i v (native-endianness))))

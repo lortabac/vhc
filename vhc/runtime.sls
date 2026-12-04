@@ -142,6 +142,27 @@
     prim:writeWideCharOffAddr^
     prim:writeWord16OffAddr^ prim:writeWord32OffAddr^ prim:writeWord64OffAddr^
     prim:writeWord8OffAddr^ prim:writeWordOffAddr^
+    prim:indexWord8OffAddrAsAddr^ prim:indexWord8OffAddrAsChar^
+    prim:indexWord8OffAddrAsDouble^ prim:indexWord8OffAddrAsFloat^
+    prim:indexWord8OffAddrAsInt16^ prim:indexWord8OffAddrAsInt32^
+    prim:indexWord8OffAddrAsInt64^ prim:indexWord8OffAddrAsInt^
+    prim:indexWord8OffAddrAsStablePtr^ prim:indexWord8OffAddrAsWideChar^
+    prim:indexWord8OffAddrAsWord16^ prim:indexWord8OffAddrAsWord32^
+    prim:indexWord8OffAddrAsWord64^ prim:indexWord8OffAddrAsWord^
+    prim:readWord8OffAddrAsAddr^ prim:readWord8OffAddrAsChar^
+    prim:readWord8OffAddrAsDouble^ prim:readWord8OffAddrAsFloat^
+    prim:readWord8OffAddrAsInt16^ prim:readWord8OffAddrAsInt32^
+    prim:readWord8OffAddrAsInt64^ prim:readWord8OffAddrAsInt^
+    prim:readWord8OffAddrAsStablePtr^ prim:readWord8OffAddrAsWideChar^
+    prim:readWord8OffAddrAsWord16^ prim:readWord8OffAddrAsWord32^
+    prim:readWord8OffAddrAsWord64^ prim:readWord8OffAddrAsWord^
+    prim:writeWord8OffAddrAsAddr^ prim:writeWord8OffAddrAsChar^
+    prim:writeWord8OffAddrAsDouble^ prim:writeWord8OffAddrAsFloat^
+    prim:writeWord8OffAddrAsInt16^ prim:writeWord8OffAddrAsInt32^
+    prim:writeWord8OffAddrAsInt64^ prim:writeWord8OffAddrAsInt^
+    prim:writeWord8OffAddrAsStablePtr^ prim:writeWord8OffAddrAsWideChar^
+    prim:writeWord8OffAddrAsWord16^ prim:writeWord8OffAddrAsWord32^
+    prim:writeWord8OffAddrAsWord64^ prim:writeWord8OffAddrAsWord^
     ;; (vhc runtime primops-bytearray)
     prim:byteArrayContents^ prim:getSizeofMutableByteArray^ prim:indexAddrArray^
     prim:indexCharArray^ prim:indexDoubleArray^ prim:indexFloatArray^
@@ -163,6 +184,25 @@
     prim:writeStablePtrArray^
     prim:writeWideCharArray^ prim:writeWord16Array^ prim:writeWord32Array^
     prim:writeWord64Array^ prim:writeWord8Array^ prim:writeWordArray^
+    prim:indexWord8ArrayAsAddr^ prim:indexWord8ArrayAsChar^
+    prim:indexWord8ArrayAsDouble^ prim:indexWord8ArrayAsFloat^
+    prim:indexWord8ArrayAsInt16^ prim:indexWord8ArrayAsInt32^
+    prim:indexWord8ArrayAsInt64^ prim:indexWord8ArrayAsInt^
+    prim:indexWord8ArrayAsStablePtr^ prim:indexWord8ArrayAsWideChar^
+    prim:indexWord8ArrayAsWord16^ prim:indexWord8ArrayAsWord32^
+    prim:indexWord8ArrayAsWord64^ prim:indexWord8ArrayAsWord^ prim:readWord8ArrayAsAddr^
+    prim:readWord8ArrayAsChar^ prim:readWord8ArrayAsDouble^ prim:readWord8ArrayAsFloat^
+    prim:readWord8ArrayAsInt16^ prim:readWord8ArrayAsInt32^ prim:readWord8ArrayAsInt64^
+    prim:readWord8ArrayAsInt^ prim:readWord8ArrayAsStablePtr^
+    prim:readWord8ArrayAsWideChar^ prim:readWord8ArrayAsWord16^
+    prim:readWord8ArrayAsWord32^ prim:readWord8ArrayAsWord64^ prim:readWord8ArrayAsWord^
+    prim:writeWord8ArrayAsAddr^ prim:writeWord8ArrayAsChar^
+    prim:writeWord8ArrayAsDouble^ prim:writeWord8ArrayAsFloat^
+    prim:writeWord8ArrayAsInt16^ prim:writeWord8ArrayAsInt32^
+    prim:writeWord8ArrayAsInt64^ prim:writeWord8ArrayAsInt^
+    prim:writeWord8ArrayAsStablePtr^ prim:writeWord8ArrayAsWideChar^
+    prim:writeWord8ArrayAsWord16^ prim:writeWord8ArrayAsWord32^
+    prim:writeWord8ArrayAsWord64^ prim:writeWord8ArrayAsWord^
     ;; (vhc runtime primops-misc)
     prim:dataToTagLarge^ prim:dataToTagSmall^ prim:raiseDivZero^ prim:raiseOverflow^
     prim:raiseUnderflow^ prim:reallyUnsafePtrEquality^

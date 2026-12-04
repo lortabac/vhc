@@ -2,8 +2,8 @@
 ;;; what the oracle can't check. An unpackCString#-style loop, the
 ;;; trailing NUL, literals that survive a collection, pinned arrays
 ;;; that don't move, Addr# wrap, Char writes that keep 8 bits, the
-;;; State#-erased arities and results, ByteArray# bounds checks. An
-;;; rt- test: it runs against both variants.
+;;; State#-erased arities and results, ByteArray# bounds checks, the
+;;; Word8As ops. An rt- test: it runs against both variants.
 ;;;
 ;;; Never test an Addr# out of range: a bad foreign-ref kills the
 ;;; whole test process. Every address here points into a live
@@ -214,5 +214,100 @@
 (check-error! "writeInt32Array# past the end raises"
               (lambda () (prim:writeInt32Array^ bv 4 0)))
 
+;;; Word8As ops: byte offsets, no alignment rule
+
+(check! "indexWord8ArrayAsWord# at the last offset"
+        (integer? (prim:indexWord8ArrayAsWord^ bv 8)))
+(check-error! "indexWord8ArrayAsWord# past the end raises"
+              (lambda () (prim:indexWord8ArrayAsWord^ bv 9)))
+(check-error! "indexWord8ArrayAsWord# at -1 raises"
+              (lambda () (prim:indexWord8ArrayAsWord^ bv -1)))
+(check-error! "writeWord8ArrayAsInt32# past the end raises"
+              (lambda () (prim:writeWord8ArrayAsInt32^ bv 13 0)))
+(check-error! "readWord8ArrayAsWideChar# past the end raises"
+              (lambda () (prim:readWord8ArrayAsWideChar^ bv 13)))
+
+(prim:writeWord8ArrayAsChar^ bv 3 #x141)
+(check-equal! "writeWord8ArrayAsChar# keeps 8 bits" #x41 (prim:indexWord8Array^ bv 3))
+(prim:writeWord8ArrayAsWideChar^ bv 5 #x1000000041)
+(check-equal! "writeWord8ArrayAsWideChar# keeps 32 bits" #x41
+              (prim:readWord8ArrayAsWideChar^ bv 5))
+
+(define mixed (make-bytevector 32))
+(define pinned2 (prim:newPinnedByteArray^ 32))
+(define pinned2-addr (prim:mutableByteArrayContents^ pinned2))
+(do ([i 0 (+ i 1)]) ((= i 32))
+  (bytevector-u8-set! mixed i (+ 1 (* 7 i)))
+  (prim:writeWord8Array^ pinned2 i (+ 1 (* 7 i))))
+
+;; Each element op at k agrees with the Word8As op at k times the
+;; size. A row is (size element-op word8as-op).
+(define array-pairs
+  (list (list 8 prim:indexIntArray^ prim:indexWord8ArrayAsInt^)
+        (list 8 prim:indexInt64Array^ prim:indexWord8ArrayAsInt64^)
+        (list 8 prim:indexWordArray^ prim:indexWord8ArrayAsWord^)
+        (list 8 prim:indexWord64Array^ prim:indexWord8ArrayAsWord64^)
+        (list 8 prim:indexAddrArray^ prim:indexWord8ArrayAsAddr^)
+        (list 8 prim:indexStablePtrArray^ prim:indexWord8ArrayAsStablePtr^)
+        (list 8 prim:indexDoubleArray^ prim:indexWord8ArrayAsDouble^)
+        (list 4 prim:indexWideCharArray^ prim:indexWord8ArrayAsWideChar^)
+        (list 4 prim:indexInt32Array^ prim:indexWord8ArrayAsInt32^)
+        (list 4 prim:indexWord32Array^ prim:indexWord8ArrayAsWord32^)
+        (list 4 prim:indexFloatArray^ prim:indexWord8ArrayAsFloat^)
+        (list 2 prim:indexInt16Array^ prim:indexWord8ArrayAsInt16^)
+        (list 2 prim:indexWord16Array^ prim:indexWord8ArrayAsWord16^)
+        (list 1 prim:indexCharArray^ prim:indexWord8ArrayAsChar^)))
+(define addr-pairs
+  (list (list 8 prim:indexIntOffAddr^ prim:indexWord8OffAddrAsInt^)
+        (list 8 prim:indexInt64OffAddr^ prim:indexWord8OffAddrAsInt64^)
+        (list 8 prim:indexWordOffAddr^ prim:indexWord8OffAddrAsWord^)
+        (list 8 prim:indexWord64OffAddr^ prim:indexWord8OffAddrAsWord64^)
+        (list 8 prim:indexAddrOffAddr^ prim:indexWord8OffAddrAsAddr^)
+        (list 8 prim:indexStablePtrOffAddr^ prim:indexWord8OffAddrAsStablePtr^)
+        (list 8 prim:indexDoubleOffAddr^ prim:indexWord8OffAddrAsDouble^)
+        (list 4 prim:indexWideCharOffAddr^ prim:indexWord8OffAddrAsWideChar^)
+        (list 4 prim:indexInt32OffAddr^ prim:indexWord8OffAddrAsInt32^)
+        (list 4 prim:indexWord32OffAddr^ prim:indexWord8OffAddrAsWord32^)
+        (list 4 prim:indexFloatOffAddr^ prim:indexWord8OffAddrAsFloat^)
+        (list 2 prim:indexInt16OffAddr^ prim:indexWord8OffAddrAsInt16^)
+        (list 2 prim:indexWord16OffAddr^ prim:indexWord8OffAddrAsWord16^)
+        (list 1 prim:indexCharOffAddr^ prim:indexWord8OffAddrAsChar^)))
+
+(for-each
+ (lambda (row)
+   (let ([size (car row)] [elem (cadr row)] [word8as (caddr row)])
+     (check! (format "Word8As agrees with the element op: ~a" word8as)
+             (let loop ([k 0])
+               (or (= k (div 32 size))
+                   (and (equal? (elem mixed k) (word8as mixed (* k size)))
+                        (loop (+ k 1))))))))
+ array-pairs)
+
+(for-each
+ (lambda (row)
+   (let ([size (car row)] [elem (cadr row)] [word8as (caddr row)])
+     (check! (format "Word8As agrees with the element op on Addr#: ~a" word8as)
+             (let loop ([k 0])
+               (or (= k (div 32 size))
+                   (and (equal? (elem pinned2-addr k)
+                                (word8as pinned2-addr (* k size)))
+                        (loop (+ k 1))))))))
+ addr-pairs)
+
+(prim:writeWord8OffAddrAsChar^ pinned2-addr 3 #x141)
+(check-equal! "writeWord8OffAddrAsChar# keeps 8 bits" #x41
+              (prim:indexWord8OffAddr^ pinned2-addr 3))
+(prim:writeWord8OffAddrAsWord32^ pinned2-addr 5 #xdeadbeef)
+(check-equal! "an unaligned Addr# write round trip" #xdeadbeef
+              (prim:readWord8OffAddrAsWord32^ pinned2-addr 5))
+(check-equal! "a negative offset reads inside the buffer"
+              (prim:indexWord16OffAddr^ pinned2-addr 0)
+              (prim:indexWord8OffAddrAsWord16^ (prim:plusAddr^ pinned2-addr 3) -3))
+(check-equal! "a negative offset reads bytes 1 and 2"
+              (+ (prim:indexWord8Array^ pinned2 1)
+                 (* 256 (prim:indexWord8Array^ pinned2 2)))
+              (prim:indexWord8OffAddrAsWord16^ (prim:plusAddr^ pinned2-addr 3) -2))
+
 ;; pinned-addr is used above: keep pinned alive until here.
 (keep-live pinned)
+(keep-live pinned2)

@@ -400,6 +400,11 @@
         (not (line-mismatch
               (string-append "writeWord8OffAddr#\tA\t1\t255\t=\t_\tx:00ff"
                              (substring pattern-hex 4 64)))))
+(check! "oracle: an unaligned B line passes"
+        (not (line-mismatch
+              (string-append "indexWord8ArrayAsInt16#\tB\t3\t=\t-128\tx:" pattern-hex))))
+(check! "oracle: an unaligned L line passes"
+        (not (line-mismatch "indexWord8OffAddrAsWord16#\tL\t1\t=\t32513")))
 (check! "oracle: a wrong write is caught"
         (pair? (line-mismatch
                 (string-append "writeWord8OffAddr#\tA\t1\t1\t=\t_\tx:00ff"
