@@ -5,10 +5,11 @@
   (export
     ;; Escaping
     escape-text
-    ;; A page's head and foot
-    put-page-head! put-page-foot!
-    ;; The way up from a page to the output root
-    up-prefix
+    ;; A page's head, its sidebar's frame and its foot
+    put-page-head! put-frame! put-page-foot!
+    ;; The way up from a page to the output root, and the sidebar's tree opened
+    ;; at a page
+    up-prefix tree-href
     ;; The hrefs a page wrote
     hrefs-style hrefs-tree hrefs-home hrefs-crumbs hrefs-links hrefs-in-order
     ;; What a body's pieces point at
@@ -59,7 +60,7 @@
   ;; through the escaper, like every other value a page writes. body-class
   ;; is the body's class, none for no class: a file's page carries
   ;; "file-page", which the style sheet uses to leave room for the sidebar
-  ;; (§4.1).
+  ;; (§4.1), and so does a references page, which carries the same frame.
   (define (put-page-head! port title style-href body-class)
     (put-string port "<!DOCTYPE html>\n")
     (put-string port "<html lang=\"en\">\n<head>\n")
@@ -80,10 +81,12 @@
   ;; The sidebar (§4.1): one frame, the shared tree.html that
   ;; (code-explorer link) writes at the output root, opened at this page.
   ;; The tree inside is plain markup, so it works with scripts off; the
-  ;; script only opens the file's directories and marks its link (§9).
-  (define (put-frame! port tree-href)
+  ;; script only opens the file's directories and marks its link (§9). A
+  ;; file's page opens it at itself, and a references page at the file its
+  ;; entries are about (§8).
+  (define (put-frame! port href)
     (put-string port "<iframe class=\"tree-frame\" title=\"File tree\" src=\"")
-    (put-escaped! port tree-href)
+    (put-escaped! port href)
     (put-string port "\"></iframe>\n"))
 
   ;; The end of every page.
@@ -116,6 +119,14 @@
            (put-string port "../")
            (loop (- n 1)))))))
 
+  ;; The sidebar's tree, opened at the page named name (spec §4.1): the shared
+  ;; tree.html and the query its script reads (§9). up is the way out of the
+  ;; page's directory. The page name goes in raw, so a path with a "+" or an
+  ;; "&" would lose the marking; no tracked path has one. One spelling for a
+  ;; file's page and a references page alike.
+  (define (tree-href up name)
+    (string-append up "tree.html?current=" name))
+
   ;; The hrefs file-page writes, in the order it writes them: the four of
   ;; the frame and the links of the outline and the code.
   (define (page-hrefs path depth links)
@@ -125,10 +136,7 @@
         (cond
           [(= i len)
            (make-hrefs (string-append up "assets/style.css")
-                       ;; The tree opens at this page. The page name goes
-                       ;; in raw, so a path with a "+" or an "&" would lose
-                       ;; the marking; no tracked path has one.
-                       (string-append up "tree.html?current=src/" path ".html")
+                       (tree-href up (string-append "src/" path ".html"))
                        (string-append up "index.html")
                        (reverse crumbs)
                        links)]

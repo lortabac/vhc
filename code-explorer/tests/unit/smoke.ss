@@ -5,8 +5,11 @@
 ;;; a page's ?current= is not a link in tree.html, when the entry page's
 ;;; count is not the tracked files, when a tree or an asset is missing or
 ;;; empty, and when a `match` pattern head is not the link its name has (D44).
-;;; It prints the page count, the file count, the run time and the unresolved
-;;; count, on a run that passed.
+;;; The references pages are checked the same way and by the same rule: one per
+;;; file whose page holds a definition and no other, each opening the tree at
+;;; its file's page, each holding its file's definitions as its entries (§8). It
+;;; prints the page count, the file count, the run time and the unresolved count
+;;; on a run that passed, and the references pages' three numbers.
 ;;;
 ;;; It reads the file list itself (git ls-files), not the Makefile's list:
 ;;; a smoke test that trusted that list could not catch a wrong one.
@@ -100,6 +103,25 @@
         (cond
           [(not at) n]
           [else (loop (+ at 1) (+ n 1))]))))
+
+  ;; The ids of a page that start with prefix, in page order: what the page
+  ;; anchors, a file's page its definitions and a references page its entries
+  ;; (spec §4.4, §8).
+  (define (ids-of text prefix)
+    (let loop ([from 0] [found '()])
+      (let ([at (position-of text "id=\"" from)])
+        (cond
+          [(not at) (reverse found)]
+          [else
+           (let* ([start (+ at 4)]
+                  [end (position-of text "\"" start)]
+                  [id (and end (substring text start end))])
+             (loop (if end end start)
+                   (if (and id (starts-with? id prefix)) (cons id found) found)))]))))
+
+  ;; How many bytes str is in UTF-8, which is what the file it is written to
+  ;; holds: §13's sizes are bytes, and a character count would under-report them.
+  (define (byte-length str) (bytevector-length (string->utf8 str)))
 
   ;; The three numbers the report's total line holds, as (total counted
   ;; unncounted), or '() when the line is not there: "N unresolved names: C
@@ -457,20 +479,72 @@
     (define pages (files-under (string-append out-dir "/src") ".html"))
     (define tree (slurp (string-append out-dir "/tree.html")))
     (define links (tree-links tree))
-    ;; One pass over the pages: their text is the expensive part, so the two
-    ;; per-page checks share one read.
-    (define-values (empty-pages bad-currents)
-      (let loop ([pages pages] [empty-pages '()] [bad '()])
+    ;; One pass over the pages: their text is the expensive part, so the
+    ;; per-page checks share one read — the ones below, and the references
+    ;; pages' expectation, which is the files whose page holds a definition (§8).
+    (define-values (empty-pages bad-currents defined)
+      (let loop ([pages pages] [empty-pages '()] [bad '()] [defined '()])
         (cond
-          [(null? pages) (values (reverse empty-pages) (reverse bad))]
+          [(null? pages) (values (reverse empty-pages) (reverse bad)
+                                 (reverse defined))]
           [else
-           (let* ([path (car pages)] [text (slurp path)] [current (frame-current text)])
+           (let* ([path (car pages)] [text (slurp path)] [current (frame-current text)]
+                  [ids (ids-of text "def:")])
              (loop (cdr pages)
                    (if (= 0 (string-length text)) (cons path empty-pages) empty-pages)
                    (cond
                      [(not current) (cons (list path "no frame") bad)]
                      [(hashtable-contains? links current) bad]
-                     [else (cons (list path current) bad)])))])))
+                     [else (cons (list path current) bad)])
+                   (if (null? ids) defined (cons (cons path ids) defined))))])))
+
+    ;;; The references pages (spec §8)
+
+    ;; One pass over them: each page's entries, its frame's ?current=, its rows
+    ;; and its size in bytes, as the file it writes is measured on disk — the
+    ;; three checks below and the numbers §13 reads.
+    (define refs-pages (files-under (string-append out-dir "/refs") ".html"))
+
+    (define-values (refs-entries refs-currents refs-rows refs-largest)
+      (let loop ([rest refs-pages] [entries '()] [currents '()] [rows 0] [largest 0])
+        (cond
+          [(null? rest) (values (reverse entries) (reverse currents) rows largest)]
+          [else
+           (let* ([path (car rest)] [text (slurp path)] [current (frame-current text)])
+             (loop (cdr rest)
+                   (cons (cons path (ids-of text "def:")) entries)
+                   (cons (cons path current) currents)
+                   (+ rows (count-of text "<li><a"))
+                   (max largest (byte-length text))))])))
+
+    ;; The rule, both ways round: a references page sits at the path of the file
+    ;; whose page holds a definition, one directory over (§3, §8).
+    (define src-prefix (string-append out-dir "/src/"))
+    (define refs-prefix (string-append out-dir "/refs/"))
+
+    ;; The references page of a file, from its file's page path.
+    (define (refs-path-of page-path)
+      (string-append refs-prefix (substring page-path (string-length src-prefix)
+                                             (string-length page-path))))
+
+    ;; The file's page, from a references page's path, as a page names another:
+    ;; what a frame's ?current= holds (spec §4.1).
+    (define (src-name-of refs-path)
+      (string-append "src/" (substring refs-path (string-length refs-prefix)
+                                       (string-length refs-path))))
+
+    ;; The same page as the run wrote it.
+    (define (src-path-of refs-path)
+      (string-append out-dir "/" (src-name-of refs-path)))
+
+    ;; The `def:` ids of a file's page, as a set comparable with a references
+    ;; page's: the file order of one and the markup order of the other are two
+    ;; orders (§8).
+    ;; The run's own list, searched by path: `assp` hands its predicate each
+    ;; pair's key, which is the page path here.
+    (define (definition-ids page-path)
+      (let ([found (assp (lambda (path) (string=? page-path path)) defined)])
+        (if found (list-sort string<? (cdr found)) '())))
     (define report-lines (split-lines (slurp out-capture)))
     (define unresolved (unresolved-count report-lines))
     (define entry (slurp (string-append out-dir "/index.html")))
@@ -879,6 +953,9 @@
                  (if link (car (cdr (cdr link))) "nothing"))))
      schema-walks)
 
+    (printf "smoke: the references pages: ~a pages, ~a rows, largest ~a bytes\n"
+            (length refs-pages) refs-rows refs-largest)
+
     (check-equal! "smoke: the run reports the entry page"
                   (string-append "explorer: " out-dir "/index.html")
                   (if (pair? report-lines) (car report-lines) ""))
@@ -890,6 +967,33 @@
     (check-equal! "smoke: no page is empty" '() (report empty-pages))
     (check-equal! "smoke: every page's ?current= is a link in tree.html" '()
                   (report bad-currents))
+    (check-equal! "smoke: one references page per file whose page holds a definition"
+                  '()
+                  (report (append (map (lambda (path) (list "no references page" path))
+                                       (missing (map (lambda (pair)
+                                                       (refs-path-of (car pair)))
+                                                     defined)
+                                                (map car refs-entries)))
+                                  (map (lambda (path) (list "no definition" path))
+                                       (missing (map car refs-entries)
+                                                (map (lambda (pair)
+                                                       (refs-path-of (car pair)))
+                                                     defined))))))
+    (check-equal! "smoke: a references page opens the tree at its file's page" '()
+                  (report (filter
+                           (lambda (pair)
+                             (let ([current (cdr pair)])
+                               (not (and current
+                                         (string=? current (src-name-of (car pair)))
+                                         (hashtable-contains? links current)))))
+                           refs-currents)))
+    (check-equal! "smoke: a references page's entries are its file's definitions"
+                  '()
+                  (report (filter
+                           (lambda (pair)
+                             (not (equal? (list-sort string<? (cdr pair))
+                                          (definition-ids (src-path-of (car pair))))))
+                           refs-entries)))
     (check! "smoke: the entry page counts the tracked files"
             (some? (position-of entry count-line 0)))
     (check! "smoke: the entry page links the report with the same count"

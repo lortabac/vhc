@@ -1,5 +1,6 @@
-;;; The references pages' data: the run's uses grouped by the definition they
-;;; name, and the entries that hold the groups (spec §8, §10 step 3).
+;;; The references pages (spec §8, §10 step 3): the run's uses grouped by the
+;;; definition they name, the entries that hold the groups, and the page they
+;;; make.
 ;;;
 ;;; The join is one key, (definition path, anchor): a use is put under the
 ;;; definition it names and never under the file it is written in. A row quotes
@@ -9,8 +10,11 @@
   (export
     ;; The join: the run's uses by definition, and one definition's entry with
     ;; the files that use it
-    uses-by-definition refs-items)
+    uses-by-definition refs-items
+    ;; The page of one file
+    refs-page)
   (import (chezscheme) (vhc std)
+          (code-explorer page) (code-explorer link)
           (prefix (ychr ground-types cx_page) cx:))
 
   #| Note [A use with no entry is no row]
@@ -129,4 +133,130 @@
              (cx:make-refs_item
               entry
               (reverse (table-list by-anchor (cx:refs_entry-anchor entry)))))
-           (cx:file_entries-entries entries)))))
+           (cx:file_entries-entries entries))))
+
+  ;;; The page
+  ;;; One document per file that has entries, shaped like a file's own page: the
+  ;;; same head, foot and sidebar frame, and a header that names the file and
+  ;;; links it. The sidebar opens at the file's page, since that is where its
+  ;;; code is (§8).
+
+  ;; The sentence an entry no file uses gets, where its rows would go (spec §8).
+  (define no-use-sentence "No use in the repo.")
+
+  ;; The references page of the file at path (spec §8, §10): the document, the
+  ;; hrefs it wrote in the order it wrote them, and the page as the run records
+  ;; it — the ids its entries anchored, which the self-check reads. items: the
+  ;; file's (list cx:refs_item), in the file's order, from refs-items. Three
+  ;; values, as file-page gives them.
+  ;;
+  ;; The style sheet and the frame's tree are the two hrefs page.sls writes for
+  ;; this page, so they are named here and go first; every other href — the
+  ;; header's and the body's — and every id is collected by the writer that
+  ;; writes it, so what the run records is what the markup holds.
+  ;;
+  ;; The page hangs off `refs/` where the file's page hangs off `src/`, two
+  ;; siblings: it takes the same number of steps up (spec §3).
+  (define (refs-page path items)
+    (let* ([up (up-prefix (depth-of path))]
+           [style-href (string-append up style-name)]
+           [tree (tree-href up (page-name path))])
+      (let-values ([(port page-text) (open-string-output-port)])
+        (put-page-head! port
+                        (string-append path " - references - VHC code explorer")
+                        style-href (some "file-page"))
+        (put-frame! port tree)
+        (let ([written (put-refs-body! port up (string-append up index-name)
+                                       (string-append up (page-name path))
+                                       path items)])
+          (put-page-foot! port)
+          (values (page-text)
+                  (append (list style-href tree) (reverse (fst written)))
+                  (cx:make-refs_page path (reverse (snd written))))))))
+
+  ;; The body of a references page: the header, the entries, and the tags around
+  ;; them. Gives the pair the writers below hand on: the hrefs they wrote and the
+  ;; ids they anchored, each newest first.
+  (define (put-refs-body! port up home-href file-href path items)
+    (let ([written (put-refs-header! port home-href file-href path)])
+      (put-string port "<main class=\"refs\">\n")
+      (let ([written (fold-left (lambda (inner item) (put-item! port up item inner))
+                                written items)])
+        (put-string port "</main>\n")
+        written)))
+
+  ;; The header: home, then the file this page is about, linking its page (spec
+  ;; §4.1, §8). Gives the pair with its two hrefs on it.
+  (define (put-refs-header! port home-href file-href path)
+    (put-string port "<header class=\"head\"><a class=\"home\" href=\"")
+    (put-string port (escape-text home-href))
+    (put-string port "\">VHC code explorer</a> <h1>References: ")
+    (put-string port "<a class=\"file\" href=\"")
+    (put-string port (escape-text file-href))
+    (put-string port "\">")
+    (put-string port (escape-text path))
+    (put-string port "</a></h1></header>\n")
+    (pair (list file-href home-href) '()))
+
+  ;; One entry (spec §8): its anchor as the id — the same string the file's page
+  ;; holds, so a link from there lands here — then its name and the word of its
+  ;; kind. Two `.chr` declarations may name one name, and the word is what tells
+  ;; their entries apart. Gives the pair with the id on it, then its groups'.
+  (define (put-item! port up item written)
+    (let* ([entry (cx:refs_item-entry item)]
+           [anchor (cx:refs_entry-anchor entry)]
+           [groups (cx:refs_item-groups item)]
+           [written (pair (fst written) (cons anchor (snd written)))])
+      (put-string port "<h2 id=\"")
+      (put-string port (escape-text anchor))
+      (put-string port "\">")
+      (put-string port (escape-text (cx:refs_entry-name entry)))
+      (put-string port " <span class=\"kind\">")
+      (put-string port (refs-kind->word (cx:refs_entry-kind entry)))
+      (put-string port "</span></h2>\n")
+      (cond
+        [(null? groups)
+         (put-string port "<p class=\"gap\">")
+         (put-string port no-use-sentence)
+         (put-string port "</p>\n")
+         written]
+        [else
+         (fold-left (lambda (inner group) (put-group! port up group inner))
+                    written groups)])))
+
+  ;; One file's uses of the entry: its heading, which links its page, and its rows
+  ;; in the order the page pass found them, which is the source's. The page's href
+  ;; is built once and is both the heading's and the rows'.
+  (define (put-group! port up group written)
+    (let* ([path (cx:refs_group-path group)]
+           [page-href (string-append up (page-name path))]
+           [written (pair (cons page-href (fst written)) (snd written))])
+      (put-string port "<h3><a class=\"file\" href=\"")
+      (put-string port (escape-text page-href))
+      (put-string port "\">")
+      (put-string port (escape-text path))
+      (put-string port "</a></h3>\n<ul>\n")
+      (let ([written (fold-left
+                      (lambda (inner use) (put-row! port page-href use inner))
+                      written
+                      (cx:refs_group-uses group))])
+        (put-string port "</ul>\n")
+        written)))
+
+  ;; One use: its line number as the link's text, and the line itself in a span
+  ;; the sheet sets in the code's font, its indentation kept. A guessed use carries
+  ;; the second class on the link and says no more: the words for why are a code
+  ;; page's (§4.6).
+  (define (put-row! port page-href use written)
+    (let* ([line (number->string (cx:use-line use))]
+           [href (string-append page-href "#L" line)])
+      (put-string port "<li><a")
+      (when (cx:use-guess use) (put-string port " class=\"guess\""))
+      (put-string port " href=\"")
+      (put-string port (escape-text href))
+      (put-string port "\">L")
+      (put-string port line)
+      (put-string port "</a> <span class=\"src\">")
+      (put-string port (escape-text (cx:use-text use)))
+      (put-string port "</span></li>\n")
+      (pair (cons href (fst written)) (snd written)))))

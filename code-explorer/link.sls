@@ -10,7 +10,8 @@
 (library (code-explorer link)
   (export
     ;; The output layout
-    index-name tree-name unresolved-name style-name script-name page-name depth-of
+    index-name tree-name unresolved-name style-name script-name page-name
+    refs-name depth-of
     ;; The trees
     entry-page tree-page write-entry-page! write-tree-page!
     ;; A page's hrefs as the records the self-check reads
@@ -52,6 +53,11 @@
 
   ;; The page of the file at path, under src/.
   (define (page-name path) (string-append "src/" path ".html"))
+
+  ;; The references page of the file at path, under refs/ (spec §8): the file's
+  ;; own page's sibling, `refs/` where that one has `src/`, so the two sit at one
+  ;; depth and take one number of steps up.
+  (define (refs-name path) (string-append "refs/" path ".html"))
 
   ;; The number of components of path: the number of directories between
   ;; its page and the output root. "Makefile" gives 1.
@@ -256,12 +262,25 @@
   ;;; Every link a run wrote must point at a page it wrote and at an
   ;; anchor of that page (spec §10, last paragraph).
 
-  ;; The pages of the run, by page name.
+  ;; The pages of the run, by page name: a link's target names one, and the
+  ;; record it gives holds the page's line anchors (spec §4.2).
   (define (pages-by-name pages)
     (let ([table (make-hashtable string-hash string=?)])
       (for-each
        (lambda (page) (hashtable-set! table (page-name (cx:page-path page)) page))
        pages)
+      table))
+
+  ;; The names of the references pages, as a set (spec §8): a page the run wrote
+  ;; is one of two kinds, and a link to either is a link to a page. Membership is
+  ;; all the check asks of these — a references page has no lines and so no line
+  ;; anchors.
+  (define (refs-name-set refs-pages)
+    (let ([table (make-hashtable string-hash string=?)])
+      (for-each
+       (lambda (page)
+         (hashtable-set! table (refs-name (cx:refs_page-path page)) #t))
+       refs-pages)
       table))
 
   ;; The ancestor directories of path: "vhc/backend/lower.sls" gives
@@ -349,29 +368,42 @@
             [else (loop (cdr parts) (cons (car parts) dirs))]))))
 
   ;; Does the run have the page at path? The trees and the assets are not
-  ;; files, so they have no page record: a name each, and the copy step
-  ;; wrote them (spec §3).
-  (define (target-known? pages path)
+  ;; files, so they have no page record: a name each, and the copy step wrote
+  ;; them (spec §3). A file's page and a references page each have a record
+  ;; (spec §10): the run recorded the pages it wrote, and no other name is one.
+  (define (target-known? pages refs-names path)
     (or (string=? path index-name)
         (string=? path tree-name)
         (string=? path unresolved-name)
         (string=? path style-name)
         (string=? path script-name)
-        (some? (hashtable-lookup pages path))))
+        (hashtable-contains? pages path)
+        (hashtable-contains? refs-names path)))
+
+  ;; The ids of the pages of one kind added to table: name-of gives a page's name
+  ;; and anchors-of the ids it recorded, so the two kinds share one loop (§10).
+  (define (add-anchor-ids! table pages name-of anchors-of)
+    (for-each
+     (lambda (page)
+       (let ([name (name-of page)])
+         (for-each (lambda (anchor)
+                     (hashtable-set! table (string-append name "#" anchor) #t))
+                   (anchors-of page))))
+     pages))
 
   ;; The ids the run wrote, as one set: "path#anchor" for every anchor of
-  ;; every page (spec §10). A page's line anchors are not in it: they follow
-  ;; from its line count, and the table would carry a row per line of the
-  ;; repo.
-  (define (anchor-set pages)
+  ;; every page, a file's page and a references page alike (spec §10). A page's
+  ;; line anchors are not in it: they follow from its line count, and the table
+  ;; would carry a row per line of the repo. A references page has no lines and
+  ;; so no line anchors at all: its ids are the entries it wrote (spec §8).
+  (define (anchor-set pages refs-pages)
     (let ([table (make-hashtable string-hash string=?)])
-      (for-each
-       (lambda (page)
-         (let ([name (page-name (cx:page-path page))])
-           (for-each (lambda (anchor)
-                       (hashtable-set! table (string-append name "#" anchor) #t))
-                     (cx:page-anchors page))))
-       pages)
+      (add-anchor-ids! table pages
+                       (lambda (page) (page-name (cx:page-path page)))
+                       (lambda (page) (cx:page-anchors page)))
+      (add-anchor-ids! table refs-pages
+                       (lambda (page) (refs-name (cx:refs_page-path page)))
+                       (lambda (page) (cx:refs_page-anchors page)))
       table))
 
   ;; Is fragment an anchor of the page at path? A definition's anchor is one
@@ -388,24 +420,28 @@
 
   ;; Does link point at a page and an anchor the run wrote? An href with
   ;; no fragment is a link to the page alone.
-  (define (resolves? pages dirs anchors link)
+  (define (resolves? pages refs-names dirs anchors link)
     (let ([target (resolve-href (cx:link-page link) (href-target (cx:link-href link)))])
       (cond
         [(not target) #f]
         [else
          (let ([fragment (href-fragment (cx:link-href link))])
            (cond
-             [(not fragment) (target-known? pages target)]
+             [(not fragment) (target-known? pages refs-names target)]
              [else
-              (and (target-known? pages target)
+              (and (target-known? pages refs-names target)
                    (anchor-known? pages dirs anchors target fragment))]))])))
 
   ;; The links of a run that don't resolve, in the order the run wrote
   ;; them: what main prints before it gives up. paths: the run's paths,
-  ;; where the trees' d: anchors come from. pages: the (list cx:page) of
-  ;; the run. links: every (page, href) it wrote.
-  (define (check-links paths pages links)
+  ;; where the trees' d: anchors come from. pages: the (list cx:page) of the
+  ;; run, and refs-pages its (list cx:refs_page): the two kinds of page it
+  ;; wrote, each with the anchors it recorded (spec §10). links: every
+  ;; (page, href) it wrote.
+  (define (check-links paths pages refs-pages links)
     (let ([by-name (pages-by-name pages)]
+          [refs-names (refs-name-set refs-pages)]
           [dirs (dir-set paths)]
-          [anchors (anchor-set pages)])
-      (filter (lambda (link) (not (resolves? by-name dirs anchors link))) links))))
+          [anchors (anchor-set pages refs-pages)])
+      (filter (lambda (link) (not (resolves? by-name refs-names dirs anchors link)))
+              links))))

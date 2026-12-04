@@ -2,7 +2,7 @@
 ;;; self-check. The pages are strings and records here; nothing is
 ;;; written.
 (import (chezscheme) (code-explorer link) (code-explorer page)
-        (code-explorer tests harness)
+        (code-explorer refs) (code-explorer tests harness)
         (vhc std) (prefix (ychr ground-types cx_page) cx:))
 
 ;; Does str have sub in it?
@@ -119,7 +119,7 @@
 ;; The trees record their own hrefs, so the check covers the style sheet
 ;; and the script too.
 (check-equal! "link: the trees' own links resolve" '()
-              (check-links paths tree-pages
+              (check-links paths tree-pages '()
                            (append (links-of index-name entry-hrefs)
                                    (links-of tree-name tree-hrefs))))
 
@@ -165,10 +165,10 @@
 
 ;; The dangling links of the hrefs a page of owner wrote.
 (define (dangling-of owner hrefs)
-  (check-links all-paths pages
+  (check-links all-paths pages '()
                (map (lambda (href) (cx:make-link owner href)) hrefs)))
 
-(check-equal! "link: nothing to check" '() (check-links '() '() '()))
+(check-equal! "link: nothing to check" '() (check-links '() '() '() '()))
 
 (check-equal! "link: a page's own links resolve" '()
               (dangling-of "src/a.txt.html"
@@ -216,14 +216,14 @@
 (let ([odd-paths (list "c?d.txt")]
       [odd-pages (list (cx:make-page "c?d.txt" cx:text 1 '()))])
   (check-equal! "link: a ? in a path dangles" 1
-                (length (check-links odd-paths odd-pages
+                (length (check-links odd-paths odd-pages '()
                                      (links-of index-name (map page-name odd-paths))))))
 
 ;; A "#" in a path is not escaped, so the tree's link to it splits short.
 (let* ([odd-paths (list "a#b.txt")]
        [odd-pages (list (cx:make-page "a#b.txt" cx:text 1 '()))]
        [hrefs (map page-name odd-paths)]
-       [dangling (check-links odd-paths odd-pages
+       [dangling (check-links odd-paths odd-pages '()
                               (map (lambda (href) (cx:make-link index-name href)) hrefs))])
   (check-equal! "link: a # in a path dangles" 1 (length dangling))
   (check! "link: a dangling link keeps the page and the href as written"
@@ -241,7 +241,7 @@
 (define anchor-paths (list "a.txt" "b.sls"))
 
 (define (dangling-anchor owner hrefs)
-  (check-links anchor-paths anchor-pages
+  (check-links anchor-paths anchor-pages '()
                (map (lambda (href) (cx:make-link owner href)) hrefs)))
 
 (check-equal! "link: a definition's anchor and a name the page doesn't hold"
@@ -266,3 +266,61 @@
                                              (list "../b.sls.html#def:f")))
                     (length (dangling-anchor "src/dir/x.txt.html"
                                              (list "../a.txt.html#def:f")))))
+
+;;; The references pages (spec §8, §10)
+
+(check-equal! "link: refs-name" "refs/vhc/std.sls.html" (refs-name "vhc/std.sls"))
+
+;; A references page is a page the run wrote, because the run recorded it: the
+;; name of a page nothing wrote dangles, whatever its shape (§10).
+(define refs-records
+  (list (cx:make-refs_page "a.sls" (list "def:f" "def:g"))))
+
+;; The dangling links of hrefs a references page wrote.
+(define (dangling-row owner hrefs)
+  (check-links anchor-paths anchor-pages refs-records
+               (map (lambda (href) (cx:make-link owner href)) hrefs)))
+
+(check-equal! "link: a references page is a page the run wrote" (list 0 1)
+              (list (length (dangling-row "src/a.txt.html"
+                                          (list "../refs/a.sls.html")))
+                    (length (dangling-row "src/a.txt.html"
+                                          (list "../refs/nope.html")))))
+
+;; The anchors are the page's own record, not the ids its file's page holds: a
+;; row that names a `def:` id of the file's page is no id of this one (§10).
+(check-equal! "link: a references page's entry anchor" (list 0 1)
+              (list (length (dangling-row "src/a.txt.html"
+                                          (list "../refs/a.sls.html#def:f")))
+                    (length (dangling-row "src/a.txt.html"
+                                          (list "../refs/a.sls.html#def:typo")))))
+
+;; A row to a line the run did not write fails the run, and the report keeps
+;; the page and the href as written, as it does for any other link.
+(let ([dangling (dangling-row "refs/a.sls.html"
+                              (list "../src/a.txt.html#L9"))])
+  (check-equal! "link: a dangling row fails the run" 1 (length dangling))
+  (check! "link: a dangling row keeps the page and the href as written"
+          (let ([link (car dangling)])
+            (and (string=? "refs/a.sls.html" (cx:link-page link))
+                 (string=? "../src/a.txt.html#L9" (cx:link-href link))))))
+
+;; A references page has no lines, so it holds no line anchor: its ids are the
+;; entries its record names, and nothing else (§8).
+(check-equal! "link: a line anchor on a references page" 1
+              (length (dangling-row "src/a.txt.html"
+                                    (list "../refs/a.sls.html#L1"))))
+
+;; The references page's frame names the tree's own href, as a file page's does
+;; (spec §4.1), and opens the tree at the file's page and not at itself. The two
+;; spellings are written in two libraries, so this crosses them.
+(let-values ([(html hrefs page)
+               (refs-page "vhc/std.sls"
+                          (list (cx:make-refs_item
+                                 (cx:make-refs_entry "def:f" "f" cx:rk_definition 1)
+                                 '())))])
+  (let ([name (page-name "vhc/std.sls")])
+    (check! "link: the references frame's current is the tree's own href"
+            (and (string=? (cadr hrefs)
+                           (string-append "../../tree.html?current=" name))
+                 (some? (memp (lambda (href) (string=? href name)) tree-hrefs))))))

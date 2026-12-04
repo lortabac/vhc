@@ -24,7 +24,7 @@
           (code-explorer scheme-markup) (code-explorer scheme-resolve)
           (code-explorer scheme-index) (code-explorer unresolved)
           (code-explorer chr-read) (code-explorer chr-markup)
-          (code-explorer chr-index)
+          (code-explorer chr-index) (code-explorer refs)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -135,6 +135,47 @@
                       (if entries (list entries) '())
                       (if gaps (list gaps) '())))))
 
+  ;;; The references pages
+
+  ;; What the references pass wrote: the pages, whose entry anchors the
+  ;; self-check reads, and their links (spec §8, §10).
+  (define-record-type refs_written
+    (fields pages links)
+    (sealed #t))
+
+  ;; Writes one references page per file whose page holds a definition (spec
+  ;; §8), in the run's file order, after the page pass and before the report:
+  ;; no other file gets one, since a file with no entry has nothing to list —
+  ;; the page pass records an entry list for every file it resolves, empty for
+  ;; a file that defines nothing. out-dir; file-uses: the run's
+  ;; (list cx:file_uses), which the join sorts; entries: its
+  ;; (list cx:file_entries). Gives the pages and the links, both in reverse
+  ;; file-list order like the run's.
+  (define (write-refs! out-dir file-uses entries)
+    (let ([groups (uses-by-definition file-uses)])
+      (fold-left
+       (lambda (acc file-entries)
+         (cond
+           [(null? (cx:file_entries-entries file-entries)) acc]
+           [else
+            (let ([w (write-refs-page! out-dir (cx:file_entries-path file-entries)
+                                       (refs-items file-entries groups))])
+              (make-refs_written
+               (append (refs_written-pages w) (refs_written-pages acc))
+               (append (refs_written-links w) (refs_written-links acc))))]))
+       (make-refs_written '() '())
+       entries)))
+
+  ;; Writes the references page of one file, and gives the page's record and its
+  ;; links. The record carries the ids the page wrote as it wrote them, so a row
+  ;; or a link that names an id the page does not hold dangles, whatever the
+  ;; file's page holds (§10).
+  (define (write-refs-page! out-dir path items)
+    (let-values ([(html hrefs page) (refs-page path items)])
+      (let ([name (refs-name path)])
+        (write-utf8-file! (string-append out-dir "/" name) html)
+        (make-refs_written (list page) (links-of name hrefs)))))
+
   ;;; The run
 
   ;; What a run gives: the links that don't resolve, none in the good case
@@ -169,11 +210,14 @@
                                  (append (written-gaps w) (written-gaps acc)))))
                (make-written '() '() '() '() '())
                paths)]
+             [refs (write-refs! out-dir (written-uses written) (written-entries written))]
              [report (write-report! index out-dir (written-gaps written))]
              [trees (append (write-entry-page! out-dir paths (report-total report))
                             (write-tree-page! out-dir paths))]
              [dangling (check-links paths (written-pages written)
+                                    (refs_written-pages refs)
                                     (append trees (report-links report)
+                                            (refs_written-links refs)
                                             (written-links written)))])
         (make-run_result dangling (report-total report)))))
 

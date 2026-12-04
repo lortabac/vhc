@@ -97,6 +97,12 @@ a:hover {
 .code {
   overflow-x: auto;
   padding-bottom: 1em;
+}
+
+/* The code's own font: the code itself, and the source line a references row
+   shows, whose `.src` keeps the indentation (spec §4.2, §8). */
+.code,
+.refs .src {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
@@ -299,6 +305,25 @@ main {
 
 .unresolved-list li {
   break-inside: avoid;
+}
+
+/* The references pages (spec §8): the word of an entry's kind, and the mark a
+   guessed use carries. `.kind` is the page's own class and the markup's own
+   space is the gap after the name; `.gap` is the report's sentence, reused for
+   the same job; a row's source line takes the code's font (above). The three
+   rules are scoped by `.refs`, the class the page's `<main>` carries. */
+.refs .kind {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+/* A guessed row's link (spec §4.4, D22), dotted like the code pages' marks.
+   Scoped by `.refs` on purpose: a bare `a.guess` has the same specificity as
+   `a.use` and would start fighting `a.use.guess`'s decoration on every code
+   page. */
+.refs a.guess {
+  text-decoration: underline dotted var(--rule);
+  text-decoration-thickness: 1px;
 }
 
 /* The file tree (spec §4.1, D20): a directory opens and closes, and a

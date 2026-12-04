@@ -235,6 +235,20 @@
              (contains? (slurp-or-empty (string-append out-dir "/tree.html"))
                         "target=\"_top\"")))
 
+;;; What the run wrote for the references pages (spec §8)
+
+;; A file with definitions has entries, so the run wrote its references page,
+;; and the page's ids are the entries (refs.ss pins the markup).
+(let ([refs-html (slurp-or-empty (string-append out-dir "/refs/vhc/std.sls.html"))])
+  (check! "main: a references page for a file with definitions"
+          (and (> (string-length refs-html) 0)
+               (contains? refs-html "id=\"def:"))))
+
+;; `Makefile` defines nothing, so it has no entries and no references page: the
+;; rule is the file's, not a page per file (§8).
+(check! "main: no references page for a file with none"
+        (not (file-exists? (string-append out-dir "/refs/Makefile.html"))))
+
 ;;; A Scheme page holds what the glue wrote (spec §4.3, §4.4, §4.6)
 
 (check! "main: a definition's name is the anchor"

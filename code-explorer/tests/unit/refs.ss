@@ -1,6 +1,6 @@
 ;;; Tests for (code-explorer refs): the join of the run's uses to the entries of
-;;; the files that define them, and the words a references entry shows for its
-;;; kind (spec §8, §10 step 3).
+;;; the files that define them, the words a references entry shows for its kind,
+;;; and the page they make (spec §8, §10 step 3).
 ;;;
 ;;; The run hands its records over in reverse file-list order, so the checks
 ;;; below feed them the way a run's `written` has them — the other way round, and
@@ -24,6 +24,23 @@
   ;; define: an `exp:` anchor, which no entry holds (§4.4, §8, D32).
   (define (exp-use line text)
     (cx:make-use "x/base.sls" "exp:missing" line text #f))
+
+  ;; One use of `x/base.sls`'s `twice` that the resolver guessed: the second
+  ;; class a row's link can carry (spec §4.4).
+  (define (guessed-use line text)
+    (cx:make-use "x/base.sls" "def:twice" line text #t))
+
+  ;;; Reading a page
+
+  ;; Does str hold sub? A page is one string here, and a check reads the piece it
+  ;; names in it.
+  (define (contains? str sub)
+    (let ([len (string-length str)] [m (string-length sub)])
+      (let loop ([i 0])
+        (cond
+          [(> (+ i m) len) #f]
+          [(string=? (substring str i (+ i m)) sub) #t]
+          [else (loop (+ i 1))]))))
 
   ;;; Views
 
@@ -67,6 +84,13 @@
     (cx:make-file_entries
      "x/base.sls"
      (list (cx:make-refs_entry "def:twice" "twice" cx:rk_definition 1))))
+
+  ;; The entries of a file whose one definition nothing uses: the page check below
+  ;; reads the sentence its page writes where its rows would go (§8).
+  (define bump-entry
+    (cx:make-file_entries
+     "x/base.sls"
+     (list (cx:make-refs_entry "def:bump" "bump" cx:rk_definition 1))))
 
   ;; `x/a.sls` uses the definition and the export, `x/b.sls` the definition; the
   ;; run gives the two records in reverse file-list order, b before a.
@@ -193,4 +217,85 @@
                       (refs-kind->word cx:rk_field)
                       (refs-kind->word cx:rk_constraint)
                       (refs-kind->word cx:rk_function)
-                      (refs-kind->word cx:rk_note))))
+                      (refs-kind->word cx:rk_note)))
+
+  ;;; The page
+
+  ;; The page of `x/base.sls`, a file one directory down, and what it wrote:
+  ;; `x/a.sls` uses `twice` twice, once sure and once guessed.
+  (let* ([a (cx:make-file_uses "x/a.sls" (list (use 5 "  (twice 1)")
+                                               (guessed-use 6 "  (twice 2)")))]
+         [items (refs-items twice-entry (uses-by-definition (list a)))])
+    (let-values ([(html hrefs page) (refs-page "x/base.sls" items)])
+
+      ;; The id is the anchor the file's page holds, so a link from that page
+      ;; lands here (§8).
+      (check! "refs: an entry is anchored by its definition's anchor"
+              (contains? html
+                         (string-append "<h2 id=\"def:twice\">twice "
+                                        "<span class=\"kind\">definition</span></h2>")))
+
+      ;; The page names its file, links it, and opens the sidebar at it: two
+      ;; steps up from `refs/x/`, which is the depth the page sits at (§8).
+      (check! "refs: the page names its file and opens the tree at it"
+              (and (contains? html "src=\"../../tree.html?current=src/x/base.sls.html\"")
+                   (contains? html
+                              (string-append
+                               "<a class=\"file\" href=\"../../src/x/base.sls.html\">"
+                               "x/base.sls</a>"))))
+
+      ;; A row links the line it quotes, at the page's own depth, and shows the
+      ;; line in a span the sheet sets in the code's font (§8).
+      (check! "refs: a row links its line at the page's depth"
+              (contains? html
+                         (string-append
+                          "<li><a href=\"../../src/x/a.sls.html#L5\">L5</a> "
+                          "<span class=\"src\">  (twice 1)</span></li>")))
+
+      ;; The guess is the link's second class and nothing else: no code page's
+      ;; `use` word reaches a references page (§4.4).
+      (check! "refs: a guessed row's link carries the guess class"
+              (and (contains? html
+                              (string-append
+                               "<li><a class=\"guess\" "
+                               "href=\"../../src/x/a.sls.html#L6\">"))
+                   (not (contains? html "class=\"use"))))
+
+      ;; What the self-check reads: every href the page wrote, in the order it
+      ;; wrote them — the head's, the frame's, the header's, the using file's
+      ;; heading, and each row's (§8, §10).
+      (check-equal! "refs: the page's hrefs are the ones it wrote, in order"
+                    (list "../../assets/style.css"
+                          "../../tree.html?current=src/x/base.sls.html"
+                          "../../index.html"
+                          "../../src/x/base.sls.html"
+                          "../../src/x/a.sls.html"
+                          "../../src/x/a.sls.html#L5"
+                          "../../src/x/a.sls.html#L6")
+                    hrefs)
+
+      ;; The record carries the ids the page wrote, which are the entry's anchor
+      ;; and nothing else: the self-check fails a row that names any other (§10).
+      (check-equal! "refs: the run records the entry's id the page wrote"
+                    (list "x/base.sls" (list "def:twice"))
+                    (list (cx:refs_page-path page) (cx:refs_page-anchors page)))
+
+      ;; One document, shaped like a file's page: a head, the sidebar's frame, a
+      ;; header that links home, the entries, and the foot (§3, §8).
+      (check! "refs: the page is one document with the sidebar"
+              (and (contains? html "<!DOCTYPE html>\n<html lang=\"en\">\n")
+                   (contains? html
+                              "<iframe class=\"tree-frame\" title=\"File tree\" src=")
+                   (contains? html "<main class=\"refs\">\n")
+                   (contains? html "</main>\n</body>\n</html>\n"))))
+
+  ;; An entry nothing uses keeps its heading and gets the report's sentence where
+  ;; its rows would go (§8).
+  (let-values ([(html hrefs page)
+                (refs-page "x/base.sls"
+                           (refs-items bump-entry (uses-by-definition '())))])
+    (check! "refs: a definition nothing uses says so on the page"
+            (contains? html
+                       (string-append "<h2 id=\"def:bump\">bump "
+                                      "<span class=\"kind\">definition</span></h2>"
+                                      "\n<p class=\"gap\">No use in the repo.</p>\n"))))))
