@@ -64,24 +64,26 @@
     (sealed #t))
 
   ;; One name site the engine has not reached yet: the position it is at, the
-  ;; run of its token's text it stands for — from its start to its end, and
-  ;; (0, none) for the token's whole text — and the piece it draws, which
-  ;; takes the text the run holds (see add-site-pieces!).
+  ;; run of its token's text it stands for — the line of that text it is on, its
+  ;; start and its end in that line, and (0, 0, none) for the token's whole text
+  ;; — and the piece it draws, which takes the text the run holds (see
+  ;; mark-site!).
   (define-record-type site
-    (fields line col from end piece-of)
+    (fields line col run-line from end piece-of)
     (sealed #t))
 
   ;; The site at a token's own position, drawing the token's whole text: what
   ;; every page but the Notes' draws, and what a token of several lines is
   ;; drawn by, one piece per line.
   (define (make-markup-site line col piece-of)
-    (make-site line col 0 none piece-of))
+    (make-site line col 0 0 none piece-of))
 
-  ;; The site at a token's own position, drawing the run of its text from from
-  ;; to to, both zero-based characters within that text (§4.3, §7). The run
-  ;; lies within the token's first line (see mark-site!).
-  (define (make-markup-run line col from to piece-of)
-    (make-site line col from (some to) piece-of))
+  ;; The site at a token's own position, drawing the run of its text on line
+  ;; run-line of that text, from from to to, all three zero-based (§4.3, §7).
+  ;; Several sites at one position are several runs, drawn in order (see
+  ;; mark-runs!).
+  (define (make-markup-run line col run-line from to piece-of)
+    (make-site line col run-line from (some to) piece-of))
 
   ;;; The pieces and the banner
 
@@ -179,21 +181,30 @@
       (markup-open-set! m (cons (make-piece mark text) (markup-open m)))
       (markup-col-set! m (+ (markup-col m) (string-length text)))))
 
+  ;; Adds one line of a token as one piece of class mark, and moves the cursor
+  ;; past it. A line with nothing in it (a blank line inside a block comment) is
+  ;; no piece, but its line is still there and still counted.
+  (define (mark-whole-line! m mark line)
+    (unless (string=? line "")
+      (markup-open-set! m (cons (make-piece mark line) (markup-open m)))
+      (markup-col-set! m (+ (markup-col m) (string-length line)))))
+
   ;; Adds the lines of one token, a marked piece per line when it has a class,
-  ;; and leaves the cursor at the end of the last of them. A line with nothing
-  ;; in it (a blank line inside a block comment) is no piece, but its line is
-  ;; still there and still counted. The lines are split-lines', the one rule for
-  ;; where a line ends (see Note [A token crosses lines]), so no `\r` reaches a
-  ;; piece and the last line is no empty string the caller has to guard.
+  ;; and leaves the cursor at the end of the last of them. The lines are
+  ;; split-lines', the one rule for where a line ends (see Note [A token crosses
+  ;; lines]), so no `\r` reaches a piece and the last line is no empty string
+  ;; the caller has to guard.
   (define (mark-lines! m mark lines)
     (unless (null? lines)
-      (let ([line (car lines)])
-        (unless (string=? line "")
-          (markup-open-set! m (cons (make-piece mark line) (markup-open m)))
-          (markup-col-set! m (+ (markup-col m) (string-length line)))))
+      (mark-whole-line! m mark (car lines))
       (when (pair? (cdr lines))
         (close-line! m)
         (mark-lines! m mark (cdr lines)))))
+
+  ;; Adds one site's piece, holding text, and moves the cursor past it.
+  (define (add-site-piece! m site text)
+    (markup-open-set! m (cons ((site-piece-of site) text) (markup-open m)))
+    (markup-col-set! m (+ (markup-col m) (string-length text))))
 
   ;; Adds one piece per site and moves the cursor past text. The first site's
   ;; piece holds the text; any other holds none, an anchor whose name is
@@ -203,10 +214,8 @@
   (define (add-site-pieces! m sites text)
     (let loop ([rest sites] [piece-text text])
       (when (pair? rest)
-        (markup-open-set! m (cons ((site-piece-of (car rest)) piece-text)
-                                  (markup-open m)))
-        (loop (cdr rest) "")))
-    (markup-col-set! m (+ (markup-col m) (string-length text))))
+        (add-site-piece! m (car rest) piece-text)
+        (loop (cdr rest) ""))))
 
   ;; Marks one token: the plain source up to it, then the pieces its sites
   ;; make, or the piece its own class makes. A token that meets no site is what
@@ -232,30 +241,95 @@
       [(site-end (car sites)) #t]
       [else (any-run? (cdr sites))]))
 
-  ;; Marks the text of the token tok as the sites at its position draw it. A
-  ;; site with no run stands for the token whole, and the first of them holds
-  ;; its text (§5.3, D35); a site with a run stands for the characters from its
-  ;; start to its end, the token's own class written before that run and after
-  ;; it, and the token's other lines coming after it one piece per line (§4.3,
-  ;; §7). Every cut is one of split-lines' lines, so a `\r` before a `\n` is in
-  ;; no piece and no piece is cut from an index into the raw text.
-  (define (mark-site! m tok sites text)
-    (let* ([lines (split-lines text)]
-           ;; A token's text is never empty — a token is characters of the
-           ;; source — but the cuts below read its first line, so the empty
-           ;; text reads as no line instead of stopping the run in the reader.
-           [first-line (if (null? lines) "" (car lines))]
-           [run (car sites)]
-           [end (site-end run)])
-      ;; The first site at a position takes the text and the others take none:
-      ;; a run on any but the first would be handed none, and an anchor with no
-      ;; text is a name drawn nowhere. A resolver bug, and it stops here (§5.3,
-      ;; D35).
-      (when (any-run? (cdr sites))
-        (error 'mark-site! "a run that is not the first site at its position: line "
-               (markup-token-line tok) " column " (markup-token-col tok)))
+  ;; The end of the run a site draws. A site with no run where the others have
+  ;; one is the mixed case: the first site at a position takes its token's text
+  ;; and the others take none, so a run beside a plain site would lose the text
+  ;; its piece stands for, and the run stops here (§5.3, D35).
+  (define (run-end tok site)
+    (let ([end (site-end site)])
       (cond
-        [(not end)
+        [end end]
+        [else
+         (error 'mark-site! "a run and a plain site at one position: line "
+                (markup-token-line tok) " column " (markup-token-col tok))])))
+
+  ;; Adds one line of the token as the runs on it draw it: each site's piece
+  ;; takes its own run's text, and the token's own class is written before the
+  ;; first run, between two runs, and after the last one (§4.3, §7).
+  (define (mark-line-runs! m tok line sites)
+    (let loop ([rest sites] [col 0])
+      (cond
+        [(null? rest) (add-text! m (markup-token-mark tok)
+                                 (substring line col (string-length line)))]
+        [else
+         (let* ([site (car rest)]
+                [from (site-from site)]
+                [end (run-end tok site)])
+           (add-text! m (markup-token-mark tok) (substring line col from))
+           (add-site-piece! m site (substring line from end))
+           (loop (cdr rest) end))])))
+
+  ;; The sites on line number of the token, and the sites after them: a run's
+  ;; line is inside the token's text and the sites come in drawing order.
+  (define (sites-on-line sites number)
+    (let loop ([rest sites] [here '()])
+      (cond
+        [(null? rest) (values (reverse here) '())]
+        [(< number (site-run-line (car rest))) (values (reverse here) rest)]
+        [else (loop (cdr rest) (cons (car rest) here))])))
+
+  ;; Checks the runs at one position before any is drawn: each lies within its
+  ;; own line of the token, and they come in the page's order — by line, then by
+  ;; start — and overlap nowhere. A page whose text is not the source is what a
+  ;; resolver bug would write, and the run stops here instead (§4.3, §7).
+  (define (check-runs! tok sites lines)
+    (let loop ([rest sites] [line-number -1] [col -1])
+      (unless (null? rest)
+        (let* ([site (car rest)]
+               [number (site-run-line site)]
+               [from (site-from site)])
+          (when (or (< number line-number)
+                    (and (= number line-number) (< from col)))
+            (error 'mark-site! "runs out of order or overlapping: line "
+                   (markup-token-line tok) " column " (markup-token-col tok)))
+          (when (or (< number 0) (>= number (length lines)))
+            (error 'mark-site! "a run on a line the token has not got: line "
+                   (markup-token-line tok) " column " (markup-token-col tok)))
+          (let ([end (run-end tok site)])
+            (when (> end (string-length (list-ref lines number)))
+              (error 'mark-site! "a run past the end of its line: line "
+                     (markup-token-line tok) " column " (markup-token-col tok)))
+            (loop (cdr rest) number end))))))
+
+  ;; Adds the token's text as the runs at its position draw it (§4.3, §7): every
+  ;; line of the token in order, each drawn as the runs on it or whole when it
+  ;; holds none, and every line but the last closed. The runs come in the page's
+  ;; order and no two overlap, which check-runs! settles before a piece is
+  ;; written.
+  (define (mark-runs! m tok sites lines)
+    (check-runs! tok sites lines)
+    (let loop ([number 0] [rest lines] [rest-sites sites])
+      (unless (null? rest)
+        (let-values ([(on-line after) (sites-on-line rest-sites number)])
+          (if (null? on-line)
+              (mark-whole-line! m (markup-token-mark tok) (car rest))
+              (mark-line-runs! m tok (car rest) on-line))
+          (when (pair? (cdr rest))
+            (close-line! m))
+          (loop (+ number 1) (cdr rest) after)))))
+
+  ;; Marks the text of the token tok as the sites at its position draw it. With
+  ;; no run among them, a site stands for the token whole and the first of them
+  ;; holds its text (§5.3, D35); with runs, each site's piece takes its own run's
+  ;; text and the token's class is written around them (§4.3, §7); with one run
+  ;; and one plain site, the run stops (see run-end). Every cut is one of
+  ;; split-lines' lines, so a `\r` before a `\n` is in no piece and no piece is
+  ;; cut from an index into the raw text. A token's text is never empty — a token
+  ;; is characters of the source — so its lines always hold one.
+  (define (mark-site! m tok sites text)
+    (let ([lines (split-lines text)])
+      (cond
+        [(not (any-run? sites))
          ;; A link and an anchor hold one text, and a token that crosses lines
          ;; is drawn one piece per line: the two can't both hold. No name site
          ;; crosses lines — a comment, a string, a char and a verbatim symbol
@@ -265,18 +339,7 @@
              (add-site-pieces! m sites text)
              (error 'mark-site! "a site on a token that crosses lines: line "
                     (markup-token-line tok) " column " (markup-token-col tok)))]
-        [else
-         (when (> end (string-length first-line))
-           (error 'mark-site! "a run past the first line of a token: line "
-                  (markup-token-line tok) " column " (markup-token-col tok)))
-         (let ([from (site-from run)])
-           (add-text! m (markup-token-mark tok) (substring first-line 0 from))
-           (add-site-pieces! m sites (substring first-line from end))
-           (add-text! m (markup-token-mark tok)
-                      (substring first-line end (string-length first-line))))
-         (when (pair? (cdr lines))
-           (close-line! m))
-         (mark-lines! m (markup-token-mark tok) (cdr lines))])))
+        [else (mark-runs! m tok sites lines)])))
 
   ;; The lines of text as pieces: one piece list per line, in order.
   ;; The tokens go left to right and none starts behind the cursor: a

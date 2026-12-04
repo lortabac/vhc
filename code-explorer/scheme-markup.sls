@@ -90,7 +90,9 @@
         [(cs:definition_name def)
          (match (cs:definition-kind def)
            [(cs:def_note run)
-            (make-markup-run (cs:token-line tok) (cs:token-col tok)
+            ;; A Note opens at its comment's start, so its run is on the
+            ;; comment's first line (T06b gives a citation the rest).
+            (make-markup-run (cs:token-line tok) (cs:token-col tok) 0
                              (cs:note_run-from run) (cs:note_run-to run) piece-of)]
            [else (make-markup-site (cs:token-line tok) (cs:token-col tok)
                                    piece-of)])]
