@@ -739,20 +739,28 @@
                                 " make-cond1 cond1?\n"
                                 "  (field cond1-field))\n")))
 
-;; The real one: vhc/runtime/exception.sls exports these four, and this is
-;; what makes its importers' uses reach a `def:` anchor (spec §5.3, §5.4).
+;; The real ones: vhc/runtime/exception.sls defines these four and the
+;; panic's four (it exports the constructor, predicate and accessor of each,
+;; never the condition's own name), and the exported ones are what make its
+;; importers' uses reach a `def:` anchor (spec §5.3, §5.4).
 (check-equal! "scheme-resolve: exception.sls's condition names are definitions"
               (list (list "def:&haskell-exception" 'condition)
                     (list "def:make-haskell-exception" 'condition)
                     (list "def:haskell-exception?" 'condition)
-                    (list "def:haskell-exception-payload" 'condition))
+                    (list "def:haskell-exception-payload" 'condition)
+                    (list "def:&haskell-panic" 'condition)
+                    (list "def:make-haskell-panic" 'condition)
+                    (list "def:haskell-panic?" 'condition)
+                    (list "def:haskell-panic-message" 'condition))
               (filter (lambda (d) (eq? (car (cdr d)) 'condition))
                       (map definition-view
                            (cs:resolved-definitions
                             (resolve-path "vhc/runtime/exception.sls")))))
 
+;; Two condition types, so two parents: the exception's and the panic's.
 (check-equal! "scheme-resolve: a condition's parent is a use"
-              (list (list "&serious" 22 (list 'external '("chezscheme"))))
+              (list (list "&serious" 41 (list 'external '("chezscheme")))
+                    (list "&serious" 132 (list 'external '("chezscheme"))))
               (named-real-sites "vhc/runtime/exception.sls" "&serious"))
 
 ;; A define-syntax's name is a definition and its body is no site at all: the
@@ -1751,13 +1759,13 @@
 
 ;; The def_exports the export lists mint, over the corpus (spec §5.4): T06
 ;; takes the record, condition and syntax names over as definitions, so what
-;; is left is a re-export, and the count fell from 707 in 34 files to 483 in
-;; 4 — vhc/runtime.sls's 476 among them. Exact, and it holds for a staged
+;; is left is a re-export, and the count fell from 707 in 34 files to 590 in
+;; 4 — vhc/runtime.sls's 583 among them. Exact, and it holds for a staged
 ;; tree: this test reads git ls-files, and an untracked file is no file
 ;; (T05's own fixture moved it once). What a def_export is, is pinned below,
 ;; where the fact is small and cannot move.
 (check-equal! "scheme-resolve: the corpus's def_exports are re-exports now"
-              (list 483 4)
+              (list 590 4)
               (list (list-ref corpus 5) (list-ref corpus 6)))
 
 ;; An export list's name the file does not define is one def_export, anchored
@@ -1925,10 +1933,10 @@
 (define (export-anchor? anchor)
   (and (>= (string-length anchor) 4) (string=? (substring anchor 0 4) "exp:")))
 
-;; vhc/runtime.sls is the one-step rule at scale: 476 exports and not one of
-;; them defined in the file, so all 476 point elsewhere (T04a's chase, §5.4).
-(check-equal! "scheme-resolve: runtime.sls's 476 exports are all followed"
-              (list 476 0)
+;; vhc/runtime.sls is the one-step rule at scale: 583 exports and not one of
+;; them defined in the file, so all 583 point elsewhere (T04a's chase, §5.4).
+(check-equal! "scheme-resolve: runtime.sls's 583 exports are all followed"
+              (list 583 0)
               (let ([exports (real-exports "vhc/runtime.sls")])
                 (list (length exports)
                       (length (filter (lambda (e)
@@ -1963,8 +1971,8 @@
 ;; file, split by the anchor they reached, and the number of files that have
 ;; one. T06 moves the record, condition and syntax names, and this number
 ;; changes with it.
-(check-equal! "scheme-resolve: the chase takes 476 exports off their own file"
-              (list 476 476 0 1)
+(check-equal! "scheme-resolve: the chase takes 583 exports off their own file"
+              (list 583 583 0 1)
               (let loop ([rest (filter scheme-path? (tracked-paths))]
                          [moved 0] [defs 0] [exps 0] [files 0])
                 (cond
