@@ -1201,6 +1201,148 @@
              (plain-navigation? anchor)
              (whole-page? (slurp (string-append out-dir "/" target))))))
 
+    ;; The fifth walk (spec §12, §14, X3): from a constructor in `ir.chr` to the
+    ;; Scheme uses of it. A row is the page the constructor is declared on, its
+    ;; name, the anchor its own entry carries — the constructor's `def:top:2` and
+    ;; not the type's `def:top` (D48) — and the Scheme page a row of the entry must
+    ;; lead into. The run writes that entry on the file's references page (§8).
+    (define constructor-walks
+      (list (list "src/vhc/chr/ir.chr.html" "top" "def:top:2"
+                  "src/tests/unit/ir-schema.ss.html")))
+
+    ;; The first anchor of page from that ok? accepts, whatever its class: a
+    ;; references row writes a plain `<a href>` and no class at all (§8). The same
+    ;; three parts find-anchor gives.
+    (define (first-link page ok? from)
+      (let loop ([from from])
+        (let ([at (position-of page "<a href=\"" from)])
+          (cond
+            [(not at) #f]
+            [else
+             (let* ([tag-end (position-of page ">" at)]
+                    [text-end (and tag-end (position-of page "</a>" tag-end))])
+               (if (and tag-end text-end)
+                   (let ([anchor (list (substring page at (+ tag-end 1))
+                                       (substring page (+ tag-end 1) text-end)
+                                       at)])
+                     (if (ok? anchor) anchor (loop (+ at 1))))
+                   #f))]))))
+
+    ;; The references page of a page under src/, from its own name: the run writes
+    ;; `refs/` where the page has `src/`, one name for the same file (§8).
+    (define (refs-of page-name)
+      (string-append "refs/"
+                     (substring page-name 4 (- (string-length page-name) 5))
+                     ".html"))
+
+    ;; The text of one entry of a references page, from the heading that holds the
+    ;; anchor to the next entry's heading: the rows inside it are that entry's own,
+    ;; so a row of another entry cannot answer for it (§8).
+    (define (refs-entry-text refs-text id)
+      (let ([at (position-of refs-text (string-append "id=\"" id "\"") 0)])
+        (and at
+             (let ([next (position-of refs-text "<h2 id=\"" (+ at 1))])
+               (substring refs-text at (or next (string-length refs-text)))))))
+
+    ;; The first row of an entry that leads into page, read as a browser reads it
+    ;; from the references page's own directory, or #f (§8, §4.3).
+    (define (entry-row entry refs-page page)
+      (first-link entry
+                  (lambda (anchor)
+                    (let ([href (attribute (car anchor) "href")])
+                      (and href
+                           (string=? (resolve-href (dir-of refs-page) (href-path href))
+                                     page))))
+                  0))
+
+    ;; One row of the constructor walk (§12, §14): the constructor's own name is a
+    ;; link to its entry, the entry holds the anchor, and a row of that entry leads
+    ;; into the Scheme page at a line that holds the name. Plain navigations into
+    ;; whole pages, as §12 asks of every walk.
+    (define (constructor-lands? row)
+      (let* ([home (car row)]
+             [name (car (cdr row))]
+             [id (car (cdr (cdr row)))]
+             [use-page (car (cdr (cdr (cdr row))))]
+             [page-text (slurp (string-append out-dir "/" home))]
+             [link (first-anchor
+                    page-text "refs"
+                    (lambda (anchor)
+                      (some? (position-of (car (cdr anchor))
+                                          (string-append "id=\"" id "\"") 0)))
+                    0)]
+             [href (and link (attribute (car link) "href"))]
+             [refs-page (and href (resolve-href (dir-of home) (href-path href)))]
+             [refs-text (and refs-page (slurp (string-append out-dir "/" refs-page)))]
+             [entry (and refs-text (refs-entry-text refs-text id))]
+             [use-link (and entry (entry-row entry refs-page use-page))]
+             [use-text (and use-link (slurp (string-append out-dir "/" use-page)))]
+             [row-href (and use-link (attribute (car use-link) "href"))]
+             [line (and row-href (number-after (href-fragment row-href) "#L"))]
+             [line-text (and use-text line (row-of use-text line))])
+        (and (some? link)
+             (some? href)
+             (some? refs-page)
+             (plain-navigation? link)
+             (string=? refs-page (refs-of home))
+             (string=? (href-fragment href) (string-append "#" id))
+             (some? refs-text)
+             (whole-page? refs-text)
+             (some? entry)
+             (some? use-link)
+             (plain-navigation? use-link)
+             line
+             (some? line-text)
+             (some? (position-of line-text name 0))
+             (some? use-text)
+             (whole-page? use-text))))
+
+    ;; The sixth walk (spec §12, §14, X3): a `See Note [...]` comment links to the
+    ;; Note. `ast.sls` spells the title over two lines — `See Note [AST` and then
+    ;; `diags]` — so the citation's own text is the part on its first line and the
+    ;; rest is text, while the anchor holds the title joined (§7, T05). A row is
+    ;; the page, the words the first line writes, the anchor it must reach, and the
+    ;; title the Note's own element holds.
+    (define citation-walks
+      (list (list "src/checker/ast.sls.html" "Note [AST" "def:AST%20diags"
+                  "Note [AST diags]")))
+
+    ;; One row of the citation walk: the comment's citation is a link whose own
+    ;; text is the first line's part, its href is the Note's anchor on this page —
+    ;; a Note in the file that cites it is a bare fragment (§7, T03) — and the
+    ;; element that anchor names holds the title the two lines spell.
+    (define (citation-lands? row)
+      (let* ([home (car row)]
+             [words (car (cdr row))]
+             [id (car (cdr (cdr row)))]
+             [title (car (cdr (cdr (cdr row))))]
+             [page-text (slurp (string-append out-dir "/" home))]
+             [link (first-anchor
+                    page-text "use"
+                    (lambda (anchor)
+                      (let ([href (attribute (car anchor) "href")])
+                        (and href
+                             (string=? (car (cdr anchor)) words)
+                             (string=? (href-path href) "")
+                             (string=? (href-fragment href)
+                                       (string-append "#" id)))))
+                    0)])
+        (and (some? link)
+             (plain-navigation? link)
+             (whole-page? page-text)
+             (some? (position-of page-text
+                                 (string-append "id=\"" id "\">" title "<") 0)))))
+
+    ;; Do all the rows of a walk answer? One bad row fails the walk, so a row added
+    ;; to a walk is a row that is checked: a walk that read its first row alone
+    ;; could not fail on the rest.
+    (define (all-rows? lands? rows)
+      (let loop ([rest rows])
+        (cond
+          [(null? rest) #t]
+          [(lands? (car rest)) (loop (cdr rest))]
+          [else #f])))
+
     ;; YCHR's Notes (§7, T07): the words a `%` line holds alone are a
     ;; definition, so the title is anchored inside a link to its references
     ;; entry, as a type's own name is, and a citation of it is a link to the
@@ -1277,6 +1419,34 @@
                  (if link (car (cdr link)) "nothing")
                  (if link (car (cdr (cdr link))) "nothing"))))
      schema-walks)
+    (for-each
+     (lambda (row)
+       (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+              [link (first-anchor
+                     page-text "refs"
+                     (lambda (anchor)
+                       (some? (position-of (car (cdr anchor))
+                                           (string-append "id=\""
+                                                          (car (cdr (cdr row)))
+                                                          "\"") 0)))
+                     0)]
+              [href (and link (attribute (car link) "href"))])
+         (printf "smoke: the constructor walk: ~a, ~a -> ~a (~a)\n"
+                 (car row) (car (cdr row))
+                 (if href (resolve-href (dir-of (car row)) (href-path href)) "nothing")
+                 (if href (href-fragment href) "nothing"))))
+     constructor-walks)
+    (for-each
+     (lambda (row)
+       (let* ([page-text (slurp (string-append out-dir "/" (car row)))]
+              [link (first-anchor page-text "use"
+                                  (lambda (anchor)
+                                    (string=? (car (cdr anchor)) (car (cdr row))))
+                                  0)]
+              [href (and link (attribute (car link) "href"))])
+         (printf "smoke: the citation walk: ~a, ~a -> ~a\n"
+                 (car row) (car (cdr row)) (if href href "nothing"))))
+     citation-walks)
 
     (printf "smoke: the references pages: ~a pages, ~a rows, largest ~a bytes\n"
             (length refs-pages) refs-rows refs-largest)
@@ -1725,6 +1895,14 @@
                   (done-when-lands? (list-ref schema-walks 2)))
     (check-equal! "smoke: core:nonrec leads to its .chr declaration" #t
                   (done-when-lands? (list-ref schema-walks 3)))
+
+    ;; X3's two walks (spec §12, §14): from a constructor in `ir.chr` to the Scheme
+    ;; uses of it, and from a `See Note [...]` comment to the Note. One check each,
+    ;; as the four above, so a failure says which half of the done-when broke.
+    (check-equal! "smoke: a constructor in ir.chr leads to its Scheme uses" #t
+                  (all-rows? constructor-lands? constructor-walks))
+    (check-equal! "smoke: a See Note comment links to the Note" #t
+                  (all-rows? citation-lands? citation-walks))
 
     ;; (viii) A head nothing owns is still plain text (D44): `(list a b)` is no
     ;; constructor pattern however §5.3 reads it, and the module has no
