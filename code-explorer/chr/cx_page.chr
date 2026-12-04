@@ -175,7 +175,9 @@
 % citations are the file's citations of a Note that found none (§7), apart from
 % names so that the split never sees them: Note [A citation is a use of a Note]
 % in code-explorer chr's cx_scheme is where the kinds and the third list are
-% argued. A `.chr` file passes none until T07 gives its pages the same lookup.
+% argued. A `.chr` file's are its own page pass's, which gives it every Note the
+% run holds — both languages' — through the one table `main` builds (Note [The
+% run's Notes, and who looks a title up]).
 :- chr_type file_gaps ---> file_gaps(path :: string,
                                      names :: list(unresolved_name),
                                      leans :: bool,
@@ -324,6 +326,16 @@
 :- chr_type names_row ---> names_row(name :: string, kind :: refs_kind,
                                      path :: string, line :: number,
                                      anchor :: string).
+
+% Note [The run's Notes, and who looks a title up]
+% §7's lookup asks two questions of two tables, and the two halves of the run
+% keep them apart (§10): this file's own Notes, which a citation with no `in`
+% asks first, and the run's — every title, both languages', with the file and
+% the anchor each is written at. The second is one table for the whole repo,
+% and `main` builds it: it is the one file that imports both indexes, so a `.chr`
+% page can cite a Scheme Note and a Scheme page a `.chr` Note without either
+% half importing the other's index. Each page pass is handed the env that holds
+% it, and a citation's same-file rule reads only its own file's Notes.
 
 % Note [The page pass hands the run one record]
 % A page pass gives five things, which is further than a `values` travels well

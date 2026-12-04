@@ -113,3 +113,7 @@ comment's first line, and the title joins the rest of it.
 
 ;; A title no Note of the tree defines: plain, and one row of the third list.
 ;; Note [No such note here]
+
+;; Another language's Note, named by its file: a `.chr` file's, which §6.3's
+;; three steps look up as they look up a `.sls` name (§7).
+;; (Note [A `.chr` Note is a `%` line holding only the words] in decl.chr)

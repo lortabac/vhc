@@ -9,7 +9,8 @@
 (library (code-explorer scheme-markup)
   (export scheme-body scheme-linked-body scheme-info)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer text) (code-explorer markup) (code-explorer scheme-read)
+          (code-explorer text) (code-explorer note-text)
+          (code-explorer note-lookup) (code-explorer markup) (code-explorer scheme-read)
           (code-explorer scheme-resolve) (code-explorer page) (code-explorer link)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:)
@@ -109,18 +110,6 @@
 
   ;;; The body of a linked Scheme page, and what its header says
 
-  ;; The parts of a library name, one space between them: `(vhc backend
-  ;; lower)` for `(vhc backend lower)`.
-  (define (library->string library)
-    (call-with-string-output-port
-     (lambda (port)
-       (put-string port "(")
-       (let loop ([parts (cs:library_name-parts library)] [first? #t])
-         (unless (null? parts)
-           (unless first? (put-string port " "))
-           (put-string port (car parts))
-           (loop (cdr parts) #f)))
-       (put-string port ")"))))
 
   ;; Is library the file's own library? Its name in the header is plain
   ;; text: a link to the page reading it leads nowhere, and the header
@@ -182,15 +171,13 @@
           ;; written, not looked up), so this arm cannot be reached. It is here
           ;; because the match has to be total, and the sentence is the one a
           ;; `.chr` page writes for the same reason (D22).
-          [(cr:guess_ambiguous) " (guess: another import provides it too)"])
+          [(cr:guess_ambiguous) " (guess: another import provides it too)"]
+          ;; A Note's reason is §7's, and its words are (code-explorer
+          ;; note-text)'s: a citation of another file's Note says it the way
+          ;; both languages say it.
+          [(cr:guess_note_elsewhere) (note-guess-tail #t)])
         ""))
 
-  ;; The tail a citation's tooltip carries when §7's lookup had to leave this
-  ;; file to find its Note (spec §4.6, §7): `guess-tail`'s neighbour, and not a
-  ;; third arm of it, since a Note's reason is a type of its own and one match
-  ;; holds one type.
-  (define (note-guess-tail guess)
-    (if (some? guess) " (guess: no Note of that title in this file)" ""))
 
   ;; Is def one the references pages list (spec §8)? A name the export list
   ;; holds and the file does not define is the one definition they do not: it is
@@ -239,10 +226,10 @@
         ;; A citation is a link to the Note it names (§7), and a miss is the
         ;; text its comment holds: no link, and the comment's own class, since a
         ;; citation that finds no Note is still prose (§4.4).
-        [(cs:citation target anchor library guess _)
+        [(cs:citation target anchor library module guess _)
          (cx:make-linked (if guess cx:hl_use_guess cx:hl_use)
                          (note-href target anchor path depth)
-                         (note-tooltip target library path guess)
+                         (note-tooltip target library module path guess)
                          text)]
         [(cs:citation_miss title run) (cx:make-marked cx:hl_comment text)])))
 
@@ -258,16 +245,18 @@
         (string-append "#" anchor)
         (page-href target anchor depth)))
 
-  ;; What a citation's tooltip says (§4.6, §7): the Note is in this file, in a
-  ;; library the page names, or in a file with no library name — and a guess
-  ;; says why it is one, as every guess does (guess-tail).
-  (define (note-tooltip target library path guess)
+  ;; What a citation's tooltip says (§4.6, §7, T07's decision 5): the Note is in
+  ;; this file, in a library the page names, in a module it names — a `.chr`
+  ;; file declares no library — or, when the run has neither, in the file — and
+  ;; a guess says why it is one, as every guess does (guess-tail).
+  (define (note-tooltip target library module path guess)
     (string-append "note: defined in "
                    (cond
                      [(string=? target path) "this file"]
                      [library (library->string library)]
+                     [module module]
                      [else target])
-                   (note-guess-tail guess)))
+                   (note-guess-tail (some? guess))))
 
   ;; The body of a Scheme page with its names linked and its definitions
   ;; anchored (spec §4.4): the same pieces T02 drew, plus a site per name.

@@ -72,7 +72,7 @@
                                none none none none)]
          [(cx:chr_code)
           (chr-page-output text (read-chr text) path (depth-of path)
-                           chr-index)])]))
+                           chr-index (index-env index))])]))
 
   ;; A Scheme file read once: the body of its page, its header's facts, its
   ;; uses of definitions and its own definitions' entries for the references
@@ -217,6 +217,12 @@
       ;; The schema libraries of the `.chr` files, so that a Scheme file's
       ;; `(ychr ground-types M)` import is a library with names (§5.5).
       (index-add-schema-modules! index (chr-schema-modules chr-index))
+      ;; Every Note of the repo, both languages', in the one env every page
+      ;; resolves against (§7): a `.chr` page's citations need the Scheme Notes
+      ;; and the `.chr` ones alike, and this is the one file with both indexes
+      ;; (§10, Note [The run's Notes, and who looks a title up] in (ychr
+      ;; ground-types cx_page)).
+      (index-add-notes! index (chr-index-notes chr-index))
       (copy-assets! root out-dir)
       (let* ([written
               (fold-left

@@ -17,7 +17,9 @@
 ;;; before it checks.
 (import (chezscheme) (code-explorer text) (code-explorer chr-read)
         (code-explorer chr-decl) (code-explorer chr-schema)
-        (code-explorer chr-index)
+        (code-explorer chr-index) (code-explorer scheme-import)
+        (code-explorer note-lookup)
+        (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_chr) cr:)
         (prefix (ychr ground-types cx_page) cx:))
@@ -33,13 +35,24 @@
   ;; The info of a file of the repo, read as it is.
   (define (info-of-file path) (info-at path (read-file->string path)))
 
+  ;; The env those pages resolve their citations against: nothing of the repo
+  ;; is in it, so a citation finds only the Note its own file defines (§7).
+  (define test-env (import-env-of '()))
+
   ;; A path's sites, placed against an index.
-  (define (placed-file index path) (chr-place path (info-of-file path) index))
+  (define (placed-file index path)
+    (chr-place path (info-of-file path) index test-env))
 
   ;; A text's sites, placed against an index: a file that stands nowhere, for
   ;; the cases whose file is a probe and not a fixture.
   (define (placed-text index path text)
-    (chr-place path (info-at path text) index))
+    (placed-in test-env index path text))
+
+  ;; A text's sites placed against index and looked up in env: the citation
+  ;; checks bring a table of their own, since what a citation finds is what an
+  ;; env holds (§7).
+  (define (placed-in env index path text)
+    (chr-place path (info-at path text) index env))
 
   ;;; What the references pages are built from (spec §8, §10 step 2)
 
@@ -97,7 +110,8 @@
     (if reason
         (match reason
           [(cr:guess_third_step count) (list 'third-step count)]
-          [(cr:guess_ambiguous) 'ambiguous])
+          [(cr:guess_ambiguous) 'ambiguous]
+          [(cr:guess_note_elsewhere) 'note-elsewhere])
         #f))
 
   ;; A placed site as the checks compare it: its kind, the name it spells, the
@@ -163,6 +177,47 @@
           (list (cr:chr_import-module (car (cr:chr_info-imports placed)))
                 (cr:site-path found) (cr:site-anchor found))
           none)))
+
+  ;;; The Notes and the citations of them (spec §7; the checks that place a
+  ;;; title against the fixtures' files stand here, and `fixture-index` below is
+  ;;; the one the rest of the file places against)
+
+  ;; An interface a check builds by hand: the file a library name says, its
+  ;; parts, no export and the Notes its file defines (§7) — a library's Note is
+  ;; the one thing these checks ask an interface for.
+  (define (interface-with path parts notes)
+    (cs:make-interface path (some (cs:make-library_name parts)) '() '() notes))
+
+  ;; One Note of a Scheme file, as the run's table keeps it: the title it
+  ;; defines, the file it is in, the anchor the title is written at, and no
+  ;; module — a Scheme file declares a library, and a `.chr` file's module is
+  ;; what a tooltip names (§4.6, G5).
+  (define (note-at title path)
+    (cs:make-note_ref title path (string-append "def:" title) none))
+
+  ;; An index over nothing: a citation's own file and the notes the checks hand
+  ;; it are all these checks read, and no import of a probe is looked up.
+  (define citation-index (build-chr-index "." '()))
+
+  ;; The env the citation checks look their titles up in (§7): the files here
+  ;; and the Notes each holds, added the way (code-explorer main) adds the run's.
+  (define (citation-env files)
+    (let ([env (import-env-of '())])
+      (for-each (lambda (entry) (add-file-notes! env (car entry) (cdr entry)))
+                files)
+      env))
+
+  ;; The citations of a placed file, in site order, as the checks compare them:
+  ;; the title they name, the file they land in, the anchor they open and why
+  ;; that file is a guess.
+  (define (citation-views info)
+    (map (lambda (site)
+           (list (cr:site-name site)
+                 (if (cr:site-path site) (cr:site-path site) #f)
+                 (if (cr:site-anchor site) (cr:site-anchor site) #f)
+                 (guess-view site)))
+         (filter (lambda (site) (cr:citation_site? (cr:site-kind site)))
+                 (cr:chr_info-sites info))))
 
   ;; The report's record of a text, with the lookup applied first.
   (define (gaps-of index path text)
@@ -382,7 +437,7 @@
       (let* ([text (read-file->string path)]
              [result (read-chr text)]
              [raw (chr-info text result path)]
-             [placed (chr-place path raw corpus-index)]
+             [placed (chr-place path raw corpus-index test-env)]
              [imports (cr:chr_info-imports raw)])
         (let loop ([before (cr:chr_info-sites raw)] [after (cr:chr_info-sites placed)])
           (unless (null? after)
@@ -476,6 +531,72 @@
   ;; The first pin: a `.chr` file on disk that the list does not name is no
   ;; module's file — base.chr is one directory from useb.chr in both indexes
   ;; below, which differ only in whether the list has it.
+  ;; A citation of this file's own Note links to the anchor the Note minted, in
+  ;; the citing file: the Note is this page's own, and the page draws a link to
+  ;; its own anchor (§7), as a Scheme citation of the file's own Note does.
+  (check-equal!
+   "chr-index: a citation of this file's own Note is a link"
+   (list (list "Here" "x/probe.chr" "def:Here" #f))
+   (let ([env (citation-env
+               (list (cons "x/probe.chr"
+                           (list (note-at "Here" "x/probe.chr")))))])
+     (citation-views
+      (placed-in env citation-index "x/probe.chr"
+                 ":- module(probe, []).\n\n% Note [Here]\n\n% See Note [Here].\n"))))
+
+  ;; An `in name.chr` is that file's and no other's: a `.chr` file beside the
+  ;; citing one is §6.3's first step, so the link is no guess (§6.3, §7).
+  (check-equal!
+   "chr-index: a citation of another .chr file's Note links to its page"
+   (list (list "Far" "x/other.chr" "def:Far" #f))
+   (let ([env (citation-env
+               (list (cons "x/other.chr"
+                           (list (note-at "Far" "x/other.chr")))))])
+     (citation-views
+      (placed-in env citation-index "x/probe.chr"
+                 ":- module(probe, []).\n\n% See Note [Far] in other.chr.\n"))))
+
+  ;; An `in (lib)` is the library's file's, which is a lookup of the env's
+  ;; interfaces: a library's Note is no `.chr` file's (§5.4, §7).
+  (check-equal!
+   "chr-index: a citation of a library's Note links to the library's page"
+   (list (list "Shared" "x/lib.sls" "def:Shared" #f))
+   (let ([env (import-env-of
+               (list (interface-with "x/lib.sls" '(lib)
+                                     (list (note-at "Shared" "x/lib.sls")))))])
+     (citation-views
+      (placed-in env citation-index "x/probe.chr"
+                 ":- module(probe, []).\n\n% See Note [Shared] in (lib).\n"))))
+
+  ;; The one Note of a title in the repo is a guess, as it is on a Scheme page:
+  ;; the writer named no file, so the link says the lookup could not be sure (§7,
+  ;; D32).
+  (check-equal!
+   "chr-index: the repo's one Note is a guess on a .chr page too"
+   (list (list "Far" "deep/other.chr" "def:Far" 'note-elsewhere))
+   (let ([env (citation-env
+               (list (cons "deep/other.chr"
+                           (list (note-at "Far" "deep/other.chr")))))])
+     (citation-views
+      (placed-in env citation-index "x/probe.chr"
+                 ":- module(probe, []).\n\n% See Note [Far].\n"))))
+
+  ;; A citation that finds no Note is plain text and one row of the report's
+  ;; third list, which the total does not count (§7, D47): the counted names of a
+  ;; file are its unplaced ones, and a citation is no name nothing placed.
+  (check-equal!
+   "chr-index: a citation that finds no Note is a row of the third list"
+   (list '() (list (list "Nowhere" 3)))
+   (let* ([placed (placed-in (import-env-of '()) citation-index "x/probe.chr"
+                             ":- module(probe, []).\n\n% See Note [Nowhere].\n")]
+          [gaps (chr-file-gaps "x/probe.chr" placed citation-index)]
+          [rows (map (lambda (row)
+                       (list (cx:unresolved_name-name row)
+                             (cx:unresolved_name-line row)))
+                     (cx:file_gaps-citations gaps))])
+     (list (map cx:unresolved_name-name (cx:file_gaps-names gaps)) rows)))
+
+
   (check-equal! "chr-index: a .chr on disk that the list does not name is no file"
                 (list (list cr:module_site "base" 0 #f #f))
                 (module-sites
@@ -876,7 +997,8 @@
 
   ;; A fixture whose rows are all the kinds a references entry has (§8): a type
   ;; and its constructors, a labelled field and two positional ones, a constraint
-  ;; by arity and one with arguments, three functions. `paint` and the unnamed
+  ;; by arity and one with arguments, three functions, and the Note its `%`
+  ;; comment declares (§7, a row of its own). `paint` and the unnamed
   ;; rule after it are rules — no anchor, so no entry — and `loc`, the export the
   ;; header lists and the file does not declare, is the export row that is no
   ;; declaration either (§4.4, D32). The anchors are the declarations' own,
@@ -900,7 +1022,12 @@
                (list "def:note/2" "note" cx:rk_constraint 19)
                (list "def:size/1" "size" cx:rk_function 21)
                (list "def:mk/1" "mk" cx:rk_function 22)
-               (list "def:shade/1" "shade" cx:rk_function 23)))
+               (list "def:shade/1" "shade" cx:rk_function 23)
+               (list (string-append
+                      "def:A%20%60.chr%60%20Note%20is%20a%20%60%25%60%20line"
+                      "%20holding%20only%20the%20words")
+                     "A `.chr` Note is a `%` line holding only the words"
+                     cx:rk_note 31)))
    (fixture-entries "nested/decl.chr"))
 
   ;; A file with no declaration at all gets a record with no entries: an empty

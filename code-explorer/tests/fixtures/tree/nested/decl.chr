@@ -27,3 +27,18 @@ paint @ note(C, _) <=> C = red.
 note(X, Y) <=> Y = "x".
 
 size([]) -> 0.
+
+% Note [A `.chr` Note is a `%` line holding only the words]
+
+% A `%` line that holds only the words is a definition (§7): the page anchors the
+% title, the outline lists it at its line, and the references pages give it an
+% entry of its own row.
+
+% A citation of this file's own Note, which is the anchor above: see
+% Note [A `.chr` Note is a `%` line holding only the words] for the rule.
+
+% A citation of a Scheme file's Note, named by its file beside this one:
+% Note [Forms the page pins] in forms.sls
+
+% A citation of a title no file of the tree defines, so plain text and one row
+% of the report's third section (§7, D47): Note [No such Note in this tree]

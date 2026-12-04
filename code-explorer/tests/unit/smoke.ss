@@ -1176,6 +1176,44 @@
              (plain-navigation? anchor)
              (whole-page? (slurp (string-append out-dir "/" target))))))
 
+    ;; YCHR's Notes (§7, T07): the words a `%` line holds alone are a
+    ;; definition, so the title is anchored inside a link to its references
+    ;; entry, as a type's own name is, and a citation of it is a link to the
+    ;; anchor the run minted — in its own file, and from another language's page
+    ;; three directories away.
+    (define ty-chr-page (slurp (string-append out-dir "/src/checker/ty.chr.html")))
+    (define (note-title? anchor)
+      (some? (position-of (car (cdr anchor)) ">Note [Type variables]<" 0)))
+    (define ty-note (first-anchor ty-chr-page "refs" note-title? 0))
+    (define ty-note-href (and ty-note (attribute (car ty-note) "href")))
+    (define ty-refs-page
+      (and ty-note-href
+           (slurp (string-append out-dir "/"
+                                 (resolve-href (dir-of "src/checker/ty.chr.html")
+                                               (href-path ty-note-href))))))
+    (define (own-note-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href title
+             (string=? href "#def:Type%20variables")
+             (string=? title "note: defined in this file"))))
+    (define ty-cite (first-anchor ty-chr-page "use" own-note-use? 0))
+    ;; A `.chr` Note is named by its module on both halves (§4.6, G5, T07's
+    ;; decision 5): `ir.chr` declares `ir`, and its page says so too.
+    (define (chr-note-use? anchor)
+      (let ([href (attribute (car anchor) "href")]
+            [title (attribute (car anchor) "title")])
+        (and href title
+             (some? (position-of href ".chr.html#" 0))
+             (starts-with? title "note: defined in ir"))))
+    (define scm-chr-cite (first-anchor scheme-page "use guess" chr-note-use? 0))
+    (define scm-chr-href (and scm-chr-cite (attribute (car scm-chr-cite) "href")))
+    (define scm-chr-page
+      (and scm-chr-href
+           (slurp (string-append out-dir "/"
+                                 (resolve-href (dir-of home)
+                                               (href-path scm-chr-href))))))
+
     (printf "smoke: the local walk: ~a line ~a, ~a -> #L~a\n"
             home local-line local-name local-target)
     (printf "smoke: the top-level walk: ~a line ~a, ~a -> ~a\n"
@@ -1421,6 +1459,42 @@
                            (not (= (car totals)
                                    (+ (car (cdr totals)) (car (cdr (cdr totals)))
                                       rows)))))))
+    ;; A `.chr` Note's title is anchored inside a link to its entry, and the
+    ;; entry's page holds the anchor (§4.4, §8, §7).
+    (check! "smoke: a .chr Note's title links its references entry"
+            (and ty-note
+                 (string=? ty-note-href
+                           "../../refs/checker/ty.chr.html#def:Type%20variables")))
+    (check! "smoke: a .chr Note's title is drawn on its comment's first line"
+            (= (line-of ty-chr-page (car (cdr (cdr ty-note)))) 5))
+    (check! "smoke: a .chr Note's title is the anchored span"
+            (string=? (car (cdr ty-note))
+                      (string-append "<span class=\"tok def\""
+                                     " id=\"def:Type%20variables\">"
+                                     "Note [Type variables]</span>")))
+    (check! "smoke: the references page holds that Note's anchor"
+            (some? (position-of ty-refs-page
+                                "id=\"def:Type%20variables\"" 0)))
+    ;; Its citation, in the same file: `use`, this page's own anchor, and the
+    ;; words §7 draws the run on (§4.4, §4.6).
+    (check! "smoke: a .chr citation is drawn on the words it names"
+            (and ty-cite
+                 (string=? (car (cdr ty-cite)) "Note [Type variables]")))
+    (check! "smoke: a .chr citation opens its own page's anchor"
+            (= (line-of ty-chr-page (car (cdr (cdr ty-cite)))) 54))
+    ;; The other crossing (§7): a Scheme page's citation names a `.chr` file, the
+    ;; run's table says which Notes it holds, and the link opens the anchor on
+    ;; that page — a file only §6.3's third step found is a guess, and says so.
+    (check! "smoke: a Scheme citation of a .chr Note opens its page"
+            (and scm-chr-cite
+                 (string=? scm-chr-href
+                           (string-append "../../../src/vhc/chr/ir.chr.html"
+                                          "#def:eval%20of%20an%20atom"))))
+    (check! "smoke: a Scheme citation of a .chr Note names the module"
+            (string=? (car (cdr scm-chr-cite)) "Note [eval of an atom]"))
+    (check! "smoke: the .chr page a Scheme citation opens holds the anchor"
+            (some? (position-of scm-chr-page
+                                "id=\"def:eval%20of%20an%20atom\"" 0)))
     (check! "smoke: the report's links are pages it wrote"
             (let ([written (map (lambda (path)
                                   (string-append "src/" path ".html"))

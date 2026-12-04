@@ -21,6 +21,7 @@
           file-uses file-entries)
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer anchor) (code-explorer text)
+          (code-explorer note-text) (code-explorer note-lookup)
           (code-explorer scheme-import)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_scheme) cs:))
@@ -604,30 +605,6 @@
     (fields title from to)
     (sealed #t))
 
-  ;; What a Note opens with, after its comment's `#|` and any spaces.
-  (define note-prefix "Note [")
-
-  ;; Is ch a space or a tab?
-  (define (blank-char? ch)
-    (or (char=? ch #\space) (char=? ch #\tab)))
-
-  ;; str without its leading spaces and tabs.
-  (define (trim-open str)
-    (let ([len (string-length str)])
-      (let loop ([start 0])
-        (if (and (< start len) (blank-char? (string-ref str start)))
-            (loop (+ start 1))
-            (substring str start len)))))
-
-  ;; str without its leading and trailing spaces and tabs: a title's lines are
-  ;; trimmed of both, and so is the first line a run ends on.
-  (define (trim-space str)
-    (let ([started (trim-open str)])
-      (let loop ([end (string-length started)])
-        (if (and (> end 0) (blank-char? (string-ref started (- end 1))))
-            (loop (- end 1))
-            (substring started 0 end)))))
-
   ;; The index in a block comment's first line of the `N` of the `Note [` it
   ;; opens with, or none (§7). A comment opens a Note only at its start: the
   ;; `#|`, then spaces, then the two words. `Notes [A]`, `#| See Note [A]` and a
@@ -641,48 +618,11 @@
               none))
         none))
 
-  ;; The text a title may run over: a line, and the line after it (§7, §8 item
-  ;; 7). Two lines and no further, so a `]` in a third closes no title — a
-  ;; Note's in its comment, a citation's in its comment's window.
-  (define (two-line-text first next)
-    (if next (string-append first "\n" next) first))
-
   ;; The text a Note's title may run over: the comment's first line, and its
   ;; second when there is one.
   (define (note-title-text lines)
     (two-line-text (car lines)
                    (if (pair? (cdr lines)) (some (car (cdr lines))) none)))
-
-  ;; The end of the run a title is drawn on (§4.3), in the coordinates of the
-  ;; line the run starts on: just past the `]` when the `]` is on that line, and
-  ;; that line's end — its trailing spaces dropped — when the title runs on to
-  ;; the next. closing is the `]`'s index in the window, whose first line is
-  ;; first-line.
-  (define (title-run-end closing first-line)
-    (if (< closing (string-length first-line))
-        (+ closing 1)
-        (string-length (trim-space first-line))))
-
-  ;; The title the characters between a Note's `Note [` and its `]` spell: each
-  ;; of its lines trimmed, one space between them (§7), so `AST` and `diags`
-  ;; name the one title `AST diags`.
-  (define (joined-title text)
-    (let loop ([rest (split-lines text)] [found '()])
-      (cond
-        [(null? rest) (joined-words (reverse found))]
-        [else
-         (let ([line (trim-space (car rest))])
-           (loop (cdr rest)
-                 (if (string=? line "") found (cons line found))))])))
-
-  ;; The words as one string, one space between them.
-  (define (joined-words words)
-    (if (null? words)
-        ""
-        (let loop ([rest (cdr words)] [joined (car words)])
-          (if (null? rest)
-              joined
-              (loop (cdr rest) (string-append joined " " (car rest)))))))
 
   ;; The Note a token is, or none (§7): a block comment whose first line opens
   ;; with `Note [`.
@@ -783,32 +723,6 @@
   ;;; The citations (spec §7)
   ;; See Note [A citation is a use of a Note] in (ychr ground-types cx_scheme).
 
-  ;; A citation as the scan of a comment finds it (§7): the title it names, the
-  ;; run of the comment it is drawn on, and the target the text after the `]`
-  ;; spells — none when it spells no `in`.
-  (define-record-type citation
-    (fields title run target)
-    (sealed #t))
-
-  ;; Where a citation says its Note is (§7): the library an `in (lib)` names,
-  ;; the file an `in name.sls` names, or neither — a word of no either shape,
-  ;; which is a miss and no guess (§8 item 5).
-  (define-record-type note_target
-    (fields library file)
-    (sealed #t))
-
-  ;; The Note a citation links to (§7): the file it is in, its anchor, the
-  ;; library that file declares (none for a program), and why the link is a
-  ;; guess — none for a lookup that stayed in the file the citation names.
-  (define-record-type cited_note
-    (fields path anchor library guess)
-    (sealed #t))
-
-  ;; The two words a comment cites a Note with (§7, §8 item 9): `Note [` for one
-  ;; title, and `Notes [` for a list of them.
-  (define note-word "Note [")
-  (define notes-word "Notes [")
-
   ;; The name sites of a file's citations, in file order (§7): a link to the
   ;; Note each one names, or a miss the report's third list holds. env is what
   ;; the lookup is made in, path is the file the comments are in, and notes are
@@ -875,361 +789,33 @@
           [else (substring text i len)]))))
 
   ;; The name sites of the citations a comment holds, each at the token it is
-  ;; written in and standing for its run (§7).
+  ;; written in and standing for its run (§7). What the scan says of one — its
+  ;; title, the line of the comment it is on, its run there, its target — is
+  ;; (code-explorer note-text)'s; what the run's site is, is this language's.
   (define (cited-occurrences env path notes tok citations)
     (map (lambda (citation)
-           (let ([found (cite-note env path notes citation)])
+           (let* ([run (cs:make-note_run (citation-text-line citation)
+                                         (citation-text-from citation)
+                                         (citation-text-to citation))]
+                  [found (cite-note env path notes
+                                    (citation-text-title citation)
+                                    (citation-text-target citation))])
              (cs:make-occurrence
               (if found
                   (cs:make-citation (cited_note-path found)
                                     (cited_note-anchor found)
                                     (cited_note-library found)
+                                    (cited_note-module found)
                                     (cited_note-guess found)
-                                    (citation-run citation))
-                  (cs:make-citation_miss (citation-title citation)
-                                         (citation-run citation)))
+                                    run)
+                  (cs:make-citation_miss (citation-text-title citation) run))
               tok)))
          citations))
 
-  ;; The citations a comment's text holds, in file order (§7), its first line
-  ;; scanned from column start. continuation is the text a first-line title may
-  ;; run on to when the comment is a `;;` one, and none for a block comment,
-  ;; whose own next line is its continuation.
-  (define (comment-citations text start continuation)
-    (let loop ([number 0] [rest (split-lines text)] [from start] [found '()])
-      (cond
-        [(null? rest) (reverse found)]
-        [else
-         (let ([next (if (pair? (cdr rest)) (some (car (cdr rest))) continuation)])
-           (let-values ([(here resume) (line-citations number (car rest) next from)])
-             (loop (+ number 1) (cdr rest) resume
-                   (append (reverse here) found))))])))
-
-  ;; The citations one line of a comment holds, in order, scanned from column
-  ;; from, and the column its next line is scanned from: a title that closes on
-  ;; the next line leaves that line's rest to be scanned after its `]`, so the
-  ;; one title is no second citation (§8 item 7).
-  (define (line-citations number line next from)
-    (let loop ([at from] [found '()])
-      (let ([word (note-word-at line at)])
-        (if word
-            (let* ([index (note_word-index word)]
-                   [window (citation-window line next index)]
-                   [first-len (- (string-length line) index)]
-                   [titles (window-titles window (note_word-plural? word))])
-              (if (null? titles)
-                  (loop (+ index 1) found)
-                  (let-values ([(here end)
-                                (window-citations number window first-len index
-                                                  titles)])
-                    (let ([known (append (reverse here) found)])
-                      (if (<= end first-len)
-                          (loop (+ index end) known)
-                          (values (reverse known) (- end first-len 1)))))))
-            (values (reverse found) 0)))))
-
-  ;; A Note word of a comment (§7, §8 item 9): the column it starts at, and
-  ;; whether it is the plural one.
-  (define-record-type note_word
-    (fields index plural?)
-    (sealed #t))
-
-  ;; The Note word line holds at or after from that begins a citation, or none
-  ;; (§7): the two words differ at one character, so the earlier of them is the
-  ;; word, and a word a writer quotes is prose about this rule and not one
-  ;; (quoted-note-word?). The scan steps past it and looks again.
-  (define (note-word-at line from)
-    (let loop ([at from])
-      (let ([plural (search-from notes-word line at)]
-            [singular (search-from note-word line at)])
-        (cond
-          [(and plural (or (not singular) (< plural singular)))
-           (if (quoted-note-word? line plural #t)
-               (loop (+ plural 1))
-               (some (make-note_word plural #t)))]
-          [(and singular (quoted-note-word? line singular #f)) (loop (+ singular 1))]
-          [singular (some (make-note_word singular #f))]
-          [else none]))))
-
-  ;; Is the Note word at index quoted, and so no citation (§7)? A writer quoting
-  ;; the rule puts a backtick before the `N` or just after the `[`, and then the
-  ;; `]` the scan would take for a title's closes nothing.
-  (define (quoted-note-word? line index plural?)
-    (let ([after (+ index (string-length (if plural? notes-word note-word)))])
-      (or (and (> index 0) (char=? (string-ref line (- index 1)) #\`))
-          (and (< after (string-length line))
-               (char=? (string-ref line after) #\`)))))
-
-  ;; The first index in str at or after from where needle starts, or none.
-  (define (search-from needle str from)
-    (let ([last (- (string-length str) (string-length needle))])
-      (let loop ([i from])
-        (cond
-          [(> i last) none]
-          [(string=? (substring str i (+ i (string-length needle))) needle) (some i)]
-          [else (loop (+ i 1))]))))
-
-  ;; The text a citation's title and its target may run over (§8 item 7): the
-  ;; rest of the line its word is on, and that line's next one when there is
-  ;; one. Index 0 is the word's own start.
-  (define (citation-window line next index)
-    (two-line-text (substring line index (string-length line)) next))
-
-  ;; The citations a Note word's window holds (§7), and the index of the
-  ;; character just past the `]` that closes the word's last title: its titles
-  ;; with the run each is drawn on, and the target the text after that `]`
-  ;; spells.
-  (define (window-citations number window first-len index titles)
-    (let ([end (+ (title_span-close (last-title titles)) 1)])
-      (values
-       (map (lambda (title)
-              (make-citation
-               (joined-title (substring window (title_span-from title)
-                                        (title_span-close title)))
-               (title-run number window first-len index title)
-               (target-after window end)))
-            titles)
-       end)))
-
-  ;; The last of a list of titles, which is the one whose `]` closes the word's
-  ;; list (§8 item 9): the list is never empty where this is asked.
-  (define (last-title titles)
-    (car (reverse titles)))
-
-  ;; One title of a Note word's window (§7): the index its text starts at, the
-  ;; index its `]` is at, and the index the run it is drawn on starts at, all in
-  ;; the window's own coordinates. Text and run start apart: the word's `Note [`
-  ;; is outside the first title's text and inside its run, and so is the `[` of
-  ;; a title an `and` joins to it, which the link leaves out (§8 item 9).
-  (define-record-type title_span
-    (fields from close run)
-    (sealed #t))
-
-  ;; The titles a Note word's window holds (§7, §8 item 9): the word's own
-  ;; title, and for `Notes [` each further `[title]` an `and` joins to it. Stops
-  ;; at the first title that does not close in the window, or that is empty
-  ;; (§8 item 7).
-  (define (window-titles window plural?)
-    (let loop ([pos (string-length (if plural? notes-word note-word))] [found '()])
-      (let ([close (search-from "]" window pos)])
-        (if close
-            (if (string=? (joined-title (substring window pos close)) "")
-                (reverse found)
-                (let* ([next (if plural? (and-list-start window (+ close 1)) none)]
-                       ;; The first title's run holds the word; a later one's
-                       ;; starts at the `[` the `and` opened (§8 item 9).
-                       [run (if (null? found) 0 (- pos 1))]
-                       [span (make-title_span pos close run)])
-                  (if next
-                      (loop (+ next 1) (cons span found))
-                      (reverse (cons span found)))))
-            (reverse found)))))
-
-  ;; The index of the `[` that opens the next title of a `Notes [` list, or none
-  ;; when the `]` before it is followed by no `and [` (§7, §8 item 9).
-  (define (and-list-start window from)
-    (let ([word (skip-gaps window from)])
-      (if (and (<= (+ word 3) (string-length window))
-               (string=? (substring window word (+ word 3)) "and"))
-          (let ([open (skip-gaps window (+ word 3))])
-            (if (and (< open (string-length window))
-                     (char=? (string-ref window open) #\[))
-                (some open)
-                none))
-          none)))
-
-  ;; The run a citation's title is drawn on (§4.3, §7): from the `N` of its
-  ;; word — or the `[` of a later title of a list — to just past the `]`, and to
-  ;; the word's own line's end when the title runs on to the next, since a link
-  ;; and an anchor hold one text (title-run-end).
-  (define (title-run number window first-len index span)
-    (cs:make-note_run number (+ index (title_span-run span))
-                      (+ index (title-run-end (title_span-close span)
-                                              (substring window 0 first-len)))))
-
-  ;; What a citation names after its titles (§7), from index end of the window:
-  ;; the target the text spells, or none when it spells no `in`.
-  (define (target-after window end)
-    (let ([rest (skip-gaps window end)])
-      (if (and (<= (+ rest 2) (string-length window))
-               (string=? (substring window rest (+ rest 2)) "in")
-               (< (+ rest 2) (string-length window))
-               (gap-char? (string-ref window (+ rest 2))))
-          (some (target-of window (skip-gaps window (+ rest 2))))
-          none)))
-
-  ;; The target a citation's text spells at index from (§7, §8 item 5): the
-  ;; library of an `in (lib)`, the file name of an `in name.sls`, and neither
-  ;; for any other word, which is a miss and no guess. A file name carries the
-  ;; sentence's punctuation off with it — `in iface.chr:` names `iface.chr` —
-  ;; so the word is trimmed before it is read.
-  (define (target-of window from)
-    (cond
-      [(and (< from (string-length window))
-            (char=? (string-ref window from) #\())
-       (let ([close (group-end window from)])
-         (if close
-             (make-note_target (group-library window from close) none)
-             (make-note_target none none)))]
-      [else
-       (let ([word (trim-punctuation (word-at window from))])
-         (if (source-name? word)
-             (make-note_target none (some word))
-             (make-note_target none none)))]))
-
-  ;; The index of the `)` that closes the group opening at from, or none when it
-  ;; does not close in the window (§7's one `in (` never closed).
-  (define (group-end str from)
-    (let ([len (string-length str)])
-      (let loop ([i (+ from 1)] [depth 1])
-        (cond
-          [(>= i len) none]
-          [(char=? (string-ref str i) #\() (loop (+ i 1) (+ depth 1))]
-          [(char=? (string-ref str i) #\))
-           (if (= depth 1) (some i) (loop (+ i 1) (- depth 1)))]
-          [else (loop (+ i 1) depth)]))))
-
-  ;; The library name a citation's group spells (§5.4), or none for a group with
-  ;; no word in it — `in ()` is no library (§8 item 5).
-  (define (group-library str from close)
-    (let ([parts (split-gaps (substring str (+ from 1) close))])
-      (if (null? parts) none (some (cs:make-library_name parts)))))
-
-  ;; The words of str, the gaps between them dropped.
-  (define (split-gaps str)
-    (let ([len (string-length str)])
-      (let loop ([i 0] [from 0] [found '()])
-        (cond
-          [(= i len)
-           (reverse (if (< from i) (cons (substring str from i) found) found))]
-          [(gap-char? (string-ref str i))
-           (loop (+ i 1) (+ i 1)
-                 (if (< from i) (cons (substring str from i) found) found))]
-          [else (loop (+ i 1) from found)]))))
-
-  ;; The word str's target starts with at from: what no gap holds, and no `)`
-  ;; either, since a citation may stand inside a sentence's brackets (§7).
-  (define (word-at str from)
-    (let ([len (string-length str)])
-      (let loop ([i from])
-        (cond
-          [(or (>= i len) (gap-char? (string-ref str i))
-               (char=? (string-ref str i) #\)))
-           (substring str from i)]
-          [else (loop (+ i 1))]))))
-
-  ;; word without the punctuation a sentence puts after a name — `,`, `.`, `:`
-  ;; and `;` — which is what `in iface.chr:` and `in thunk.sls.` end with (§7).
-  (define (trim-punctuation word)
-    (let loop ([end (string-length word)])
-      (if (and (> end 0)
-               (let ([ch (string-ref word (- end 1))])
-                 (or (char=? ch #\,) (char=? ch #\.) (char=? ch #\:)
-                     (char=? ch #\;))))
-          (loop (- end 1))
-          (substring word 0 end))))
-
-  ;; Is word the name of a file a citation may point at (§7)? The three
-  ;; extensions the run reads — and a `.chr` file is a miss until T07 gives its
-  ;; pages the lookup.
-  (define (source-name? word)
-    (or (ends-with? word ".sls") (ends-with? word ".ss") (ends-with? word ".chr")))
-
-  ;; The index in str of its first character at or after from that is no gap.
-  (define (skip-gaps str from)
-    (let ([len (string-length str)])
-      (let loop ([i from])
-        (if (and (< i len) (gap-char? (string-ref str i))) (loop (+ i 1)) i))))
-
-  ;; Is ch one of the characters a citation's words stand apart by (§7): the
-  ;; blanks, and the line end between the two lines of a window.
-  (define (gap-char? ch)
-    (or (blank-char? ch) (char=? ch #\newline)))
-
-  ;; The Note a citation links to, or none (§7), and an `in` is exclusive: with
-  ;; a target the lookup is that file's and no other, and with none it is this
-  ;; file's Note of the title and then the one Note of that title in the repo,
-  ;; which is a guess, as a target only the third step found is (D32). The env
-  ;; is read here and nowhere else, so T07's `.chr` citations can lift this
-  ;; whole.
-  (define (cite-note env path notes citation)
-    (let ([title (citation-title citation)]
-          [target (citation-target citation)])
-      (if target
-          (cite-target env path title target)
-          (let ([own (note-ref-of title notes)])
-            (if own
-                (some (make-cited_note path (cs:note_ref-anchor own) none none))
-                (repo-note env title))))))
-
-  ;; The Note the file a citation's target names holds under title, or none
-  ;; (§7, §8 item 5): a library's file, or a file by name found beside the
-  ;; citing one (D17) and, when no directory on the way holds it, as the one
-  ;; file of the repo whose name it is (§6.3's third step) — and then the link
-  ;; says it is a guess.
-  (define (cite-target env path title target)
-    (let ([library (note_target-library target)]
-          [file (note_target-file target)])
-      (cond
-        [library (cite-in-file title (library-interface env path library) none)]
-        [file
-         (let ([beside (interface-beside env path file)])
-           (if beside
-               (cite-in-file title (some beside) none)
-               (cite-in-file title (repo-file env file)
-                             (some cs:note_guess_elsewhere))))]
-        [else none])))
-
-  ;; The one file of the repo whose name is name, or none (§6.3's third step,
-  ;; §7): two files of one name are no answer, as two Notes of one title are
-  ;; none, since the resolver cannot say which the writer meant.
-  (define (repo-file env name)
-    (let ([paths (hashtable-lookup (cs:import_env-by_name env) name)])
-      (if (and paths (null? (cdr paths)))
-          (path-interface env (car paths))
-          none)))
-
-  ;; The Note a file's interface holds under a title, as the one a citation
-  ;; links to, or none (§7): a file may define a title twice, and then a
-  ;; citation of it is no link, which the third list says.
-  (define (cite-in-file title iface guess)
-    (if iface
-        (let ([note (note-ref-of title (cs:interface-notes iface))])
-          (if note
-              (some (make-cited_note (cs:interface-path iface)
-                                     (cs:note_ref-anchor note)
-                                     (cs:interface-library iface) guess))
-              none))
-        none))
-
-  ;; The one Note of the repo whose title is title, as a guess (§7, D32), or
-  ;; none: a title two files hold is no link, since the resolver cannot say
-  ;; which one the writer meant.
-  (define (repo-note env title)
-    (let ([notes (hashtable-lookup (cs:import_env-notes env) title)])
-      (cond
-        [(not notes) none]
-        [(pair? (cdr notes)) none]
-        [else
-         (let ([note (car notes)])
-           (some (make-cited_note (cs:note_ref-path note) (cs:note_ref-anchor note)
-                                  (note-library env (cs:note_ref-path note))
-                                  (some cs:note_guess_elsewhere))))])))
-
-  ;; The library the file at path declares, or none for a program (§5.2, §7).
-  (define (note-library env path)
-    (let ([iface (path-interface env path)])
-      (if iface (cs:interface-library iface) none)))
-
-  ;; The Note of a title among a file's Notes, or none (§7): exactly one settles
-  ;; it, since two of one title are two entries and a citation cannot say which.
-  (define (note-ref-of title notes)
-    (let ([found (filter (lambda (note) (string=? (cs:note_ref-title note) title))
-                         notes)])
-      (if (and (pair? found) (null? (cdr found))) (some (car found)) none)))
-
   ;; A file's own Notes as the index holds them (§7): the title each defines,
-  ;; the file it is in, and the anchor that title is written at, in file order.
+  ;; the file it is in, the anchor that title is written at, and no module —
+  ;; a Scheme file declares a library, and the interface carries that — in file
+  ;; order.
   ;; The same records file-interface hands the index, so a page's own citations
   ;; and another file's reach the same anchors.
   (define (note-refs path declarations)
@@ -1241,7 +827,7 @@
            (loop (cdr rest)
                  (if (note-kind? (cs:definition-kind def))
                      (cons (cs:make-note_ref (cs:definition-name def) path
-                                             (cs:definition-anchor def))
+                                             (cs:definition-anchor def) none)
                            found)
                      found)))])))
 
@@ -1263,7 +849,7 @@
        (match (cs:definition-kind def)
          [(cs:def_note run) (some run)]
          [else none])]
-      [(cs:citation _ _ _ _ run) (some run)]
+      [(cs:citation _ _ _ _ _ run) (some run)]
       [(cs:citation_miss _ run) (some run)]
       [else none]))
 
@@ -2441,7 +2027,7 @@
       ;; A citation is a use of the Note it names (§7): the entry that lists it
       ;; is the Note's, on the Note's file's references page, and it comes for
       ;; free because a use is all those pages ask a resolution for.
-      [(cs:citation target anchor _ guess _)
+      [(cs:citation target anchor _ _ guess _)
        (some (cx:make-use target anchor line text (some? guess)))]
       [else none]))
 

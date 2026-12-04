@@ -32,7 +32,8 @@
   (import (chezscheme) (vhc std) (vhc match)
           (code-explorer text) (code-explorer markup) (code-explorer chr-words)
           (code-explorer page) (code-explorer link) (code-explorer chr-decl)
-          (code-explorer chr-index)
+          (code-explorer chr-index) (code-explorer note-text)
+          (code-explorer note-lookup)
           (prefix (ychr ground-types cx_page) cx:)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -150,19 +151,28 @@
   ;; §6.3): the path of the file the page draws — §6.3's steps start from its
   ;; directory — where its page stands in the output tree, which a link to
   ;; another page walks up from (G13), the run's index, which answers what such
-  ;; a link lands on, and the two things this file's own walk holds: its
-  ;; declarations' tooltips by anchor, and its imports, which say whether a
-  ;; site is an entry of one.
+  ;; a link lands on, the run's env, which says which library a Note another
+  ;; file defines is in (§7), and the two things this file's own walk holds: its
+  ;; declarations' tooltips by anchor, and its imports, which say whether a site
+  ;; is an entry of one.
   (define-record-type piece-context
-    (fields path depth index tooltips imports)
+    (fields path depth index env tooltips imports)
     (sealed #t))
 
   ;; A name site as the engine draws it: the position of the token it stands
-  ;; on, and the piece its kind draws (see add-site-pieces! in (code-explorer
-  ;; markup) for the text that piece is given).
+  ;; on, and the piece its kind draws (see add-site-pieces! and mark-run! in
+  ;; (code-explorer markup) for the text that piece is given). A Note's title and
+  ;; a citation's word stand for a run of their comment's text, and every other
+  ;; site for its token whole: see Note [A Note and a citation are a run of a
+  ;; comment] in (ychr ground-types cx_chr).
   (define (site->markup-site site context)
-    (make-markup-site (cr:site-line site) (cr:site-col site)
-                      (lambda (text) (site-piece site context text))))
+    (let ([run (cr:site-run site)]
+          [piece-of (lambda (text) (site-piece site context text))])
+      (if run
+          (make-markup-run (cr:site-line site) (cr:site-col site)
+                           (cr:comment_run-line run) (cr:comment_run-from run)
+                           (cr:comment_run-to run) piece-of)
+          (make-markup-site (cr:site-line site) (cr:site-col site) piece-of))))
 
   ;; The sites of one file, in the engine's shape.
   (define (sites->markup-sites sites context)
@@ -190,7 +200,9 @@
       [(cr:def_site) (def-piece site context text)]
       [(cr:use_site) (use-piece site context text)]
       [(cr:unplaced_site) (unplaced-piece site context text)]
-      [(cr:module_site) (module-piece site context text)]))
+      [(cr:module_site) (module-piece site context text)]
+      [(cr:note_site) (def-piece site context text)]
+      [(cr:citation_site) (citation-piece site context text)]))
 
   ;; The row a def site declares (spec §6.2): every def site has one — a name
   ;; that lands on no declaration of its page is a module's, and its site is no
@@ -207,7 +219,8 @@
           [(cr:dk_constraint) cr:dk_constraint]
           [(cr:dk_function) cr:dk_function]
           [(cr:dk_rule) cr:dk_rule]
-          [(cr:dk_export) cr:dk_export])
+          [(cr:dk_export) cr:dk_export]
+          [(cr:dk_note) cr:dk_note])
         (error 'def-row "a declaration's own name with no row")))
 
   ;; The mark a declaration's own name is drawn with (G9, D31): `def` for a
@@ -223,7 +236,8 @@
       [(cr:dk_constraint) cx:hl_def]
       [(cr:dk_function) cx:hl_def]
       [(cr:dk_rule) cx:hl_def]
-      [(cr:dk_export) cx:hl_def]))
+      [(cr:dk_export) cx:hl_def]
+      [(cr:dk_note) cx:hl_def]))
 
   ;; Is the row this site declares one the references pages list (spec §8)? The
   ;; rule is the index's (chr-index's entry-kind-of), so the page asks it instead
@@ -250,6 +264,35 @@
                                       anchor)
                            anchor
                            text)])))
+
+  ;; A citation: a link to the Note it names (§7) — this page's own anchor when
+  ;; the Note is the file's own, the Note's page when it is another file's — and
+  ;; a citation that found no Note is the text its comment holds: no link, and
+  ;; the comment's own class, since a citation that finds nothing is still prose
+  ;; (§4.4, Note [A citation is a use of a Note] in (ychr ground-types
+  ;; cx_scheme)).
+  (define (citation-piece site context text)
+    (let ([anchor (cr:site-anchor site)]
+          [path (cr:site-path site)])
+      (if anchor
+          (if path
+              (if (string=? path (piece-context-path context))
+                  (own-note-link site anchor text)
+                  (other-note-link site anchor path context text))
+              (own-note-link site anchor text))
+          (cx:make-marked cx:hl_comment text))))
+
+  ;; The link a citation of a Note this page holds is: this page's own anchor,
+  ;; and the words that say the Note is this file's (§4.4, §4.6).
+  (define (own-note-link site anchor text)
+    (cx:make-linked (use-mark site) (string-append "#" anchor)
+                    (note-tooltip site "this file") text))
+
+  ;; The link a citation of another file's Note is: that file's page, walked up
+  ;; from this one, at the anchor the Note minted (§4.4, G13, §7).
+  (define (other-note-link site anchor path context text)
+    (cx:make-linked (use-mark site) (link-href context path (some anchor))
+                    (note-tooltip site (note-place-of path context)) text))
 
   ;; A type name nothing placed (§4.7): `tok unresolved`, the mark of a name
   ;; that resolves to nothing, which is what the report counts (G11). An entry
@@ -331,6 +374,18 @@
     (let ([module (target-module path context)])
       (string-append (row-words site) module (guess-tail site module))))
 
+  ;; The words a citation's tooltip says (§4.6, §7, T07's decision 5): where the
+  ;; Note is — this file, the library whose file it is, or the module whose file
+  ;; it is — and, for a guess, why it is one (guess-tail).
+  (define (note-tooltip site place)
+    (string-append "note: defined in " place (guess-tail site "")))
+
+  ;; The place a Note another file defines is named by: the library its file
+  ;; declares, or — a `.chr` file, which declares a module — the module's name.
+  (define (note-place-of path context)
+    (let ([library (path-library (piece-context-env context) path)])
+      (if library (library->string library) (target-module path context))))
+
   ;; The words a row is named by, before `defined in` (§4.6): `type:` and no
   ;; more for a type, and a constraint's or a function's own name and arity —
   ;; one namespace holds the two (§6.3), so the words say which one this is.
@@ -351,7 +406,8 @@
             [(cr:dk_constructor) (stop-unnameable-row site)]
             [(cr:dk_field) (stop-unnameable-row site)]
             [(cr:dk_rule) (stop-unnameable-row site)]
-            [(cr:dk_export) (stop-unnameable-row site)])
+            [(cr:dk_export) (stop-unnameable-row site)]
+            [(cr:dk_note) (stop-unnameable-row site)])
           (stop-unnameable-row site))))
 
   ;; A link to a row no import can name — one of §6.2's other four rows, or a
@@ -390,7 +446,11 @@
                                 " files named " module ".chr)")
                  (string-append " (guess: no " module
                                 ".chr in this directory or chr/)"))]
-            [(cr:guess_ambiguous) " (guess: another import provides it too)"])
+            [(cr:guess_ambiguous) " (guess: another import provides it too)"]
+            ;; A Note's reason is §7's, and its words are (code-explorer
+            ;; note-text)'s, so a citation of another file's Note says it the
+            ;; way both languages say it.
+            [(cr:guess_note_elsewhere) (note-guess-tail #t)])
           "")))
 
   ;;; The tooltips of this file's own declarations (spec §4.6, G5)
@@ -435,7 +495,8 @@
                                         (cr:declaration-arity decl))
                       "this file")]
       [(cr:dk_rule) "rule: defined in this file"]
-      [(cr:dk_export) "export: defined in this file"]))
+      [(cr:dk_export) "export: defined in this file"]
+      [(cr:dk_note) "note: defined in this file"]))
 
   ;; prefix, the name a row belongs to and G5's tail: `constructor of top:
   ;; defined in this file`, and `field of top: defined in this file` with `top`
@@ -468,13 +529,14 @@
   ;; (§4.7, G11). A broken file holds none of the four: its lines are plain text,
   ;; it has no site and no declaration, and a file nothing read has no name to
   ;; report.
-  (define (chr-page-output text result path depth index)
+  (define (chr-page-output text result path depth index env)
     (match result
       [(cr:read_ok tokens _)
-       (let* ([info (chr-place path (indexed-info text result path index) index)]
+       (let* ([info (chr-place path (indexed-info text result path index)
+                               index env)]
               [lines (split-lines text)]
               [context (make-piece-context
-                        path depth index
+                        path depth index env
                         (tooltips-of (cr:chr_info-declarations info))
                         (cr:chr_info-imports info))])
          (cx:make-page_output

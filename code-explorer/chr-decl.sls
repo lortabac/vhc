@@ -20,7 +20,8 @@
     ;; chr-index): the same rule, one copy
     entry-at? find-declaration find-named)
   (import (chezscheme) (vhc std) (vhc match)
-          (code-explorer text) (code-explorer chr-read) (code-explorer chr-words)
+          (code-explorer text) (code-explorer note-text)
+          (code-explorer chr-read) (code-explorer chr-words)
           (code-explorer anchor)
           (prefix (ychr ground-types cx_chr) cr:))
 
@@ -264,12 +265,14 @@
   (define-record-type walker
     (fields (mutable counts) (mutable all) (mutable positions)
             (mutable imports) (mutable declarations) (mutable sites)
+            (mutable notes) (mutable note-sites)
             lines)
     (sealed #t))
 
   ;; A walk over no sentence yet, slicing what it finds out of text.
   (define (new-walker text)
     (make-walker (make-hashtable string-hash string=?) '() '() '() '() '()
+                 '() '()
                  (split-lines text)))
 
   ;; A sentence's contribution to the page, in file order: its declarations
@@ -297,6 +300,13 @@
   (define (add-site! w site)
     (walker-sites-set! w (cons site (walker-sites w))))
 
+  ;; One Note more: its declaration and its site, both at the end of the walk's
+  ;; own two lists, which the sentences' do not disturb (Note [A Note and a
+  ;; citation are a run of a comment] in (ychr ground-types cx_chr)).
+  (define (add-note! w decl site)
+    (walker-notes-set! w (cons decl (walker-notes w)))
+    (walker-note-sites-set! w (cons site (walker-note-sites w))))
+
   ;; One `use_module` more, at the end of the walk's.
   (define (add-import! w import)
     (walker-imports-set! w (cons import (walker-imports w))))
@@ -305,7 +315,7 @@
   ;; with the row it would land on and neither an anchor nor a file yet.
   (define (make-unplaced-site tok name arity target)
     (cr:make-site cr:unplaced_site (cr:token-line tok) (cr:token-col tok)
-                  name arity target none none none))
+                  name arity target none none none none none))
 
   ;; One class position more, at the end of the walk's.
   (define (add-position! w tok kind)
@@ -364,7 +374,7 @@
                                  (cr:token-col tok) (declaring-name decl)
                                  (declaring-arity decl)
                                  (some (declaring-kind decl))
-                                 (some anchor) none none))))
+                                 (some anchor) none none none none))))
 
   ;;; A field's type text
 
@@ -774,7 +784,8 @@
     (let* ([list-items (import-list rest)]
            [entries (import-entries list-items)])
       (add-site! w (cr:make-site cr:module_site (cr:token-line tok)
-                                 (cr:token-col tok) name 0 none none none none))
+                                 (cr:token-col tok) name 0 none none none none
+                                 none none))
       (for-each (lambda (entry) (add-entry-site! w entry)) entries)
       (add-import! w (cr:make-chr_import name (some? list-items) entries))))
 
@@ -824,7 +835,7 @@
                                (cr:chr_import_entry-name entry)
                                (cr:chr_import_entry-arity entry)
                                (some (cr:chr_import_entry-kind entry))
-                               none none none)))
+                               none none none none none)))
 
   ;; Is this site one of these imports' entries? An entry names the other
   ;; module's declaration, so this file's own declarations claim none of
@@ -1012,11 +1023,18 @@
                                          (exported? exports declarations decl)))
          declarations))
 
-  ;; Does the header export decl, one of the file's declarations?
+  ;; Does the header export decl, one of the file's declarations? A header with
+  ;; no list exports every name it declares (G7), and a Note is no name: no
+  ;; export list can hold one, so a Note is never exported (§7).
   (define (exported? exports declarations decl)
-    (if exports (exported-entry? exports declarations decl) #t))
+    (cond
+      [(cr:dk_note? (cr:declaration-kind decl)) #f]
+      [(not exports) #t]
+      [else (exported-entry? exports declarations decl)]))
 
-  ;; Does one of the file's entries land on decl? A rule is in no export list,
+  ;; Does one of the file's entries land on decl? A rule and a Note are in no
+  ;; export list — a Note is no name a `type(T/N)` or `c/N` entry can spell
+  ;; (§7) —
   ;; and a name the list holds alone is an `exp:` by definition; every other
   ;; row asks whether an entry lands on it. A `type(T/N)` entry stands for its
   ;; type and for every constructor and label of it (§6.2), so those two rows
@@ -1025,6 +1043,7 @@
     (match (cr:declaration-kind decl)
       [(cr:dk_rule) #f]
       [(cr:dk_export) #t]
+      [(cr:dk_note) #f]
       [(cr:dk_type) (entry-lands? exports declarations decl)]
       [(cr:dk_constructor) (type-entry-lands? exports declarations decl)]
       [(cr:dk_field) (type-entry-lands? exports declarations decl)]
@@ -1110,7 +1129,7 @@
     (cr:make-site cr:use_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some kind) anchor none none))
+                  (some kind) anchor none none none none))
 
   ;; The `exp:` declaration an export entry stands for: the export list's own
   ;; anchor, on the entry's own name token (D32).
@@ -1125,7 +1144,7 @@
     (cr:make-site cr:def_site
                   (cr:declaration-line entry) (cr:declaration-col entry)
                   (cr:declaration-name entry) (cr:declaration-arity entry)
-                  (some cr:dk_export) (some anchor) none none))
+                  (some cr:dk_export) (some anchor) none none none none))
 
   ;; The declaration an export entry names: by its own kind — and, since YCHR
   ;; has one namespace for constraints and functions (§6.3), a `c/N` entry
@@ -1168,6 +1187,183 @@
   (define (arity-fits? decl arity)
     (if arity (= (cr:declaration-arity decl) arity) #t))
 
+  ;;; §7's Notes, and the citations of them
+
+  #| Note [What a `%` comment spells of a Note]
+
+  A `.chr` comment is one `%` line, so a Note is a whole comment and a citation
+  is a word inside one; the rules are §7's, and the shapes are this language's
+  (Note [A Note and a citation are a run of a comment] in (ychr ground-types
+  cx_chr)). Two things follow, and both are this walk's:
+
+  - A Note is a comment holding *only* `Note [Title]`: the words at its start,
+    and nothing after the `]` but blanks. A `%` line with prose around the words
+    cites a Note and defines none (§7) — `% See Note [X] for why` is a citation
+    of X.
+  - A title may run over two `%` lines, and so may a citation's: a shape reads
+    its own line and the next one when it is the comment after it, which is
+    note-text's `two-line-text`. A `]` in a third line closes nothing (§7).
+
+  The scan reads the token list and no sentence: a comment is in no sentence
+  (§6.1), and a Note after the file's last `.` is a Note like any other.
+
+  A Note's anchor is minted in file order among the declarations' — the walk
+  mints a file's anchors as one stream, so a Note and a declaration of one name
+  take `def:Foo` and `def:Foo:2` in the order they are written (§4.4).
+  |#
+
+  ;; A Note as the scan of a comment finds it: the title it names, the comment
+  ;; it is (a site's position is a token's), and the run its title is drawn on —
+  ;; from the `N` the scan found to the end of the words. The two are 0-based in
+  ;; the comment's own text, which starts at its `%`: what the scan reads is the
+  ;; body after the `%`, so the two are one more than the body's offsets.
+  (define-record-type note
+    (fields title token from to)
+    (sealed #t))
+
+  ;; A citation as the scan of a comment finds it (§7): its title, the comment
+  ;; it is, the run it is drawn on, and the target its words wrote as they wrote
+  ;; it — "(vhc std)", "ty.chr" — or none for a citation that names no file.
+  (define-record-type citation
+    (fields title token run target_text)
+    (sealed #t))
+
+  ;; The text of a comment after its `%`: what a Note's words and a citation's
+  ;; are read in.
+  (define (comment-body tok)
+    (let ([text (cr:token-text tok)])
+      (substring text 1 (string-length text))))
+
+  ;; The text of the comment after tok when it stands on the next line, or none:
+  ;; the second line of a title's window (Note [What a `%` comment spells of a
+  ;; Note]).
+  (define (next-comment-line tok following)
+    (if (null? following)
+        none
+        (let ([next (car following)])
+          (if (and (cr:line_comment? (cr:token-kind next))
+                   (= (cr:token-line next) (+ (cr:token-line tok) 1)))
+              (some (comment-body next))
+              none))))
+
+  ;; The index in a comment's text of the `N` of the `Note [` it opens with, or
+  ;; none (§7): the `%` is off, so it is the first word that is no blank.
+  (define (note-start body)
+    (let ([rest (trim-open body)])
+      (if (starts-with? rest note-prefix)
+          (some (- (string-length body) (string-length rest)))
+          none)))
+
+  ;; Is there nothing but blanks between from and to of text?
+  (define (blank-between? text from to)
+    (if (>= from to)
+        #t
+        (if (blank-char? (string-ref text from))
+            (blank-between? text (+ from 1) to)
+            #f)))
+
+  ;; Is the `]` at close the last thing on its line of the window? A Note holds
+  ;; only its words (§7).
+  (define (holds-only? window first-len close)
+    (if (< close first-len)
+        (blank-between? window (+ close 1) first-len)
+        (blank-between? window (+ close 1) (string-length window))))
+
+  ;; The Note the comment tok defines, or none (§7): a comment holding only
+  ;; `Note [Title]`, its title on this line or the next (Note [What a `%`
+  ;; comment spells of a Note]).
+  (define (note-of-comment tok following)
+    (let* ([body (comment-body tok)]
+           [window (two-line-text body (next-comment-line tok following))]
+           [start (note-start body)])
+      (if start
+          (let ([close (char-index #\] window)]
+                [title-start (+ start (string-length note-prefix))])
+            (cond
+              [(not close) none]
+              [(<= close title-start) none]
+              [(not (holds-only? window (string-length body) close)) none]
+              [else
+               (let ([title (joined-title (substring window title-start close))])
+                 (if (string=? title "")
+                     none
+                     (some (make-note title tok (+ 1 start)
+                                      (+ 1 (title-run-end close body))))))]))
+          none)))
+
+  ;; The citations the comment tok holds, in order (§7): every `Note [` and
+  ;; `Notes [` from column start, its words read by note-text's scan, which the
+  ;; two languages share. start is past a Note's own title: its words are no
+  ;; citation of itself.
+  (define (citations-of tok following start)
+    (map (lambda (text)
+           (make-citation (citation-text-title text) tok
+                          (cr:make-comment_run
+                           (citation-text-line text)
+                           (+ 1 (citation-text-from text))
+                           (+ 1 (citation-text-to text)))
+                          (citation-text-target text)))
+         (comment-citations (comment-body tok) start
+                            (next-comment-line tok following))))
+
+  ;; The two things one comment gives the walk, in order: the Note it defines,
+  ;; and the citations it writes.
+  (define (comment-scan tok following)
+    (let ([note (note-of-comment tok following)])
+      (values note
+              (citations-of tok following (if note (note-to note) 0)))))
+
+  ;; Every Note and citation of a file, in file order (§7): one pass over the
+  ;; tokens, which is where both stand — a comment is the only place either is
+  ;; written.
+  (define (scan-comments tokens)
+    (let loop ([rest tokens] [notes '()] [citations '()])
+      (cond
+        [(null? rest) (values (reverse notes) (reverse citations))]
+        [(cr:line_comment? (cr:token-kind (car rest)))
+         (let-values ([(note here) (comment-scan (car rest) (cdr rest))])
+           (loop (cdr rest)
+                 (if note (cons note notes) notes)
+                 (onto here citations)))]
+        [else (loop (cdr rest) notes citations)])))
+
+  ;; The Note's declaration and its site, minted from the count of the title's
+  ;; anchor base in file order — a Note is a declaration of its file whose row
+  ;; is `dk_note` (Note [A Note and a citation are a run of a comment] in (ychr
+  ;; ground-types cx_chr)).
+  (define (mint-note! w note)
+    (let* ([title (note-title note)]
+           [tok (note-token note)]
+           [base (def-anchor title 1)]
+           [n (+ 1 (count-so-far w base))]
+           [anchor (def-anchor title n)])
+      (bump! w base)
+      (add-note! w
+                 (cr:make-declaration cr:dk_note title (some anchor)
+                                      (cr:token-line tok) (cr:token-col tok)
+                                      none none 0 #f none none)
+                 (cr:make-site cr:note_site (cr:token-line tok)
+                               (cr:token-col tok) title 0 (some cr:dk_note)
+                               (some anchor) none none
+                               (some (cr:make-comment_run 0 (note-from note)
+                                                       (note-to note)))
+                               none))))
+
+  ;; Every pending Note minted, in file order: what the walk does once the last
+  ;; sentence is passed, since every Note is before the end of the file.
+  (define (mint-notes! w notes)
+    (for-each (lambda (note) (mint-note! w note)) notes))
+
+  ;; The Notes written before line, minted, and the ones not yet: the walk mints
+  ;; a file's anchors in file order (Note [What a `%` comment spells of a Note]).
+  (define (mint-notes-before! w notes line)
+    (cond
+      [(null? notes) '()]
+      [(< (cr:token-line (note-token (car notes))) line)
+       (mint-note! w (car notes))
+       (mint-notes-before! w (cdr notes) line)]
+      [else notes]))
+
   ;;; The walk over the sentences
 
   ;; One sentence's chunk: the class positions it decides, then what it
@@ -1205,13 +1401,28 @@
           (declare-directive! w head (drop items 2))
           (declare-rule! w items))))
 
+  ;; The first line of a sentence: the line of its first item's first token. The
+  ;; reader ends a sentence only when it has an item (chr-read's `sentence!`),
+  ;; so there is always one to ask.
+  (define (sentence-line sentence)
+    (let-values ([(line col) (item-start (car (cr:sentence-items sentence)))])
+      line))
+
   ;; The chunks of a file's sentences, in file order: a named loop, since the
-  ;; walk's effects mint anchors in order and `map` promises no order (§13).
-  (define (chunks-of! w sentences)
-    (let loop ([rest sentences] [done '()])
+  ;; walk's effects mint anchors in order and `map` promises no order (§13). The
+  ;; Notes before each sentence are minted as it is reached, so that a Note and
+  ;; a declaration share one count in file order (Note [What a `%` comment
+  ;; spells of a Note]).
+  (define (chunks-of! w sentences notes)
+    (let loop ([rest sentences] [pending notes] [done '()])
       (cond
-        [(null? rest) (reverse done)]
-        [else (loop (cdr rest) (cons (sentence-chunk! w (car rest)) done))])))
+        [(null? rest)
+         (mint-notes! w pending)
+         (reverse done)]
+        [else
+         (let ([pending (mint-notes-before! w pending (sentence-line (car rest)))])
+           (loop (cdr rest) pending
+                 (cons (sentence-chunk! w (car rest)) done)))])))
 
   ;; more's elements consed onto acc, which holds a reversed list: one cons
   ;; per element, and the caller reverses once (§13).
@@ -1220,6 +1431,72 @@
       (cond
         [(null? rest) acc]
         [else (loop (cdr rest) (cons (car rest) acc))])))
+
+  ;; The file's declarations and its Notes as one list in file order (§7): the
+  ;; two are each in that order already, and no Note shares a position with a
+  ;; declaration, since a Note's is a comment's.
+  (define (merge-declarations declarations notes)
+    (cond
+      [(null? notes) declarations]
+      [(null? declarations) notes]
+      [(declaration-before? (car notes) (car declarations))
+       (cons (car notes) (merge-declarations declarations (cdr notes)))]
+      [else (cons (car declarations)
+                  (merge-declarations (cdr declarations) notes))]))
+
+  ;; Is a's position before b's, in (line, col) order?
+  (define (declaration-before? a b)
+    (let ([line-a (cr:declaration-line a)] [line-b (cr:declaration-line b)])
+      (or (< line-a line-b)
+          (and (= line-a line-b)
+               (< (cr:declaration-col a) (cr:declaration-col b))))))
+
+  ;; The sites of a file's comments (§7): one per citation, at the comment's own
+  ;; position and standing for its run. What the citation names is placed by the
+  ;; run's lookup, which reads target_text (code-explorer chr-index).
+  (define (citation-sites citations)
+    (map (lambda (citation)
+           (let ([tok (citation-token citation)])
+             (cr:make-site cr:citation_site (cr:token-line tok)
+                           (cr:token-col tok) (citation-title citation) 0 none
+                           none none none (some (citation-run citation))
+                           (citation-target_text citation))))
+         citations))
+
+  ;; The file's sites as one list in (line, col) order: what the sentences
+  ;; declare, and what the comments do. The markup's cursor only moves forward,
+  ;; so the order is the page's (§4.4); a Note and a citation in one comment are
+  ;; drawn in the order of their runs (markup's check-runs!).
+  (define (order-sites declaration-sites note-sites citation-sites)
+    (site-merge (site-merge declaration-sites note-sites) citation-sites))
+
+  ;; Two lists of sites, each in (line, col) order, as one.
+  (define (site-merge one other)
+    (cond
+      [(null? one) other]
+      [(null? other) one]
+      [(site-before? (car other) (car one))
+       (cons (car other) (site-merge one (cdr other)))]
+      [else (cons (car one) (site-merge (cdr one) other))]))
+
+  ;; Is a's position before b's, in (line, col) and then run order: two names of
+  ;; one comment are drawn in the order their runs are written.
+  (define (site-before? a b)
+    (let ([line-a (cr:site-line a)] [line-b (cr:site-line b)])
+      (cond
+        [(< line-a line-b) #t]
+        [(> line-a line-b) #f]
+        [(< (cr:site-col a) (cr:site-col b)) #t]
+        [(> (cr:site-col a) (cr:site-col b)) #f]
+        [else (run-before? (cr:site-run a) (cr:site-run b))])))
+
+  ;; Is run a's start before run b's? A site with no run is drawn first, and no
+  ;; two such sites share a position.
+  (define (run-before? a b)
+    (cond
+      [(not a) #t]
+      [(not b) #f]
+      [else (< (cr:comment_run-from a) (cr:comment_run-from b))]))
 
   ;; The file's declarations and its sites, in file order: pass 1's chunks,
   ;; with the header's own two lists where the first `:- module` directive
@@ -1291,22 +1568,28 @@
 
   ;; The declarations of one readable file: two passes over its sentences and
   ;; the header's lists between them (Note [The two passes agree]).
-  (define (walk text sentences path)
-    (let* ([w (new-walker text)]
-           [chunks (chunks-of! w sentences)]
-           [declarations (reverse (walker-all w))]
-           [positions (reverse (walker-positions w))]
-           [imports (reverse (walker-imports w))])
-      (let-values ([(name exports) (header-of sentences)])
-        (let* ([product (header-product w declarations exports)])
-          (let-values ([(all-declarations all-sites) (assembly chunks product)])
-            (let ([declared (mark-exports exports all-declarations)])
-              (cr:make-chr_info
-               (some (or name (module-from-path path)))
-               declared
-               (place-sites declared all-sites imports)
-               positions
-               imports)))))))
+  (define (walk text sentences tokens path)
+    (let* ([w (new-walker text)])
+      (let-values ([(notes citations) (scan-comments tokens)])
+        (let* ([chunks (chunks-of! w sentences notes)]
+               [declarations (reverse (walker-all w))]
+               [positions (reverse (walker-positions w))]
+               [imports (reverse (walker-imports w))])
+          (let-values ([(name exports) (header-of sentences)])
+            (let* ([product (header-product w declarations exports)])
+              (let-values ([(all-declarations all-sites) (assembly chunks product)])
+                (let* ([with-notes (merge-declarations all-declarations
+                                                       (reverse (walker-notes w)))]
+                       [declared (mark-exports exports with-notes)]
+                       [sites (order-sites (place-sites declared all-sites imports)
+                                           (reverse (walker-note-sites w))
+                                           (citation-sites citations))])
+                  (cr:make-chr_info
+                   (some (or name (module-from-path path)))
+                   declared
+                   sites
+                   positions
+                   imports)))))))))
 
   ;; What one read of a YCHR text declares (§6.2): its module, every
   ;; declaration with its anchor, its export mark and the label and type text
@@ -1318,5 +1601,5 @@
   ;; reader gave up on declares nothing.
   (define (chr-info text result path)
     (match result
-      [(cr:read_ok tokens sentences) (walk text sentences path)]
+      [(cr:read_ok tokens sentences) (walk text sentences tokens path)]
       [(cr:read_failed err) (cr:make-chr_info none '() '() '() '())])))

@@ -6,7 +6,8 @@
 (import (chezscheme) (code-explorer scheme-markup) (code-explorer scheme-read)
         (code-explorer scheme-resolve) (code-explorer scheme-import)
         (code-explorer scheme-index) (code-explorer chr-index)
-        (code-explorer text) (code-explorer tests harness)
+        (code-explorer note-lookup) (code-explorer text)
+        (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_scheme) cs:))
 
@@ -539,9 +540,20 @@
 (define citation-env
   (import-env-of
    (list (interface-at "x/lib.sls" '("lib") '()
-                       (list (cs:make-note_ref "Shared" "x/lib.sls" "def:Shared")))
+                       (list (cs:make-note_ref "Shared" "x/lib.sls" "def:Shared"
+                                               none)))
          (interface-at "x/other.sls" '("other") '()
-                       (list (cs:make-note_ref "Lonely" "x/other.sls" "def:Lonely"))))))
+                       (list (cs:make-note_ref "Lonely" "x/other.sls" "def:Lonely"
+                                               none))))))
+
+;; The env a `.chr` Note is looked up in: `x/other.chr` holds one Note of `Far`,
+;; and its module — `other` — is the place a tooltip names (§4.6, G5).
+(define (chr-citation-env)
+  (let ([env (import-env-of '())])
+    (add-file-notes! env "x/other.chr"
+                     (list (cs:make-note_ref "Far" "x/other.chr" "def:Far"
+                                             (some "other"))))
+    env))
 
 ;; A citation is a run of its comment's text like a Note's, drawn as the
 ;; comment's own class around it and a `use` link inside: the link opens the
@@ -582,6 +594,17 @@
                     (list 'marked "comment" "Note [No such note]"))
               (line-of (import-env-of '()) "x/fixture.ss"
                        ";; Note [No such note]\n" 1 1))
+
+;; A `.chr` file's Note is named by its module: the file declares no library, so
+;; the module's name is the place its tooltip says — the same words its own page
+;; writes (§4.6, G5, T07's decision 5).
+(check-equal! "scheme-markup: a citation of a .chr Note names its module"
+              (list (list 'marked "comment" ";; ")
+                    (list 'linked "use" "../src/x/other.chr.html#def:Far"
+                          "note: defined in other" "Note [Far]")
+                    (list 'marked "comment" " in other.chr"))
+              (line-of (chr-citation-env) "x/fixture.ss"
+                       ";; Note [Far] in other.chr\n" 1 1))
 
 ;;; The page's info: its library name and its outline (spec §4.6, D32)
 

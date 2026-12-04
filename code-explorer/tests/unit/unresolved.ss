@@ -282,7 +282,7 @@
                      [(cs:external library)
                       (list 'external (cs:library_name-parts library))]
                      [(cs:library_ref library path) 'library]
-                     [(cs:citation path anchor library guess run)
+                     [(cs:citation path anchor library module guess run)
                       (list 'note-link path anchor)]
                      [(cs:citation_miss title run) (list 'note-miss title)]
                      [(cs:unresolved) 'unresolved])))

@@ -104,13 +104,16 @@
 :- chr_type note_run ---> note_run(line :: int, from :: int, to :: int).
 
 % What one of a file's Notes is to the index and to another file's citation
-% (§7): the title it defines, the file it is in, and the anchor that title is
-% written at. Strings only, like the rest of what the index keeps (§13, D12) —
-% the anchor is the page's, made by the walk that counted the title, so a
-% citation links to the entry the references page wrote rather than to an
-% anchor it worked out again.
+% (§7): the title it defines, the file it is in, the anchor that title is
+% written at, and — for a `.chr` file, which declares a module and no library —
+% the module whose name a citation's tooltip says (§4.6, G5). Strings only,
+% like the rest of what the index keeps (§13, D12) — the anchor is the page's,
+% made by the walk that counted the title, so a citation links to the entry the
+% references page wrote rather than to an anchor it worked out again. module is
+% none for a Scheme file: its place is the library its header declares, which
+% the interface carries and this record does not repeat.
 :- chr_type note_ref ---> note_ref(title :: string, path :: string,
-                                    anchor :: string).
+                                    anchor :: string, module :: opt(string)).
 
 % What a top-level definition is (spec §5.3). def_value is a `define` of a
 % variable or of a procedure, or a name a `define-values` binds; def_export
@@ -165,7 +168,9 @@
 % code-explorer chr's cx_chr).
 % citation and citation_miss are a comment's mentions of a Note (§7): see
 % Note [A citation is a use of a Note] below, which is where the four lookups
-% and the report's third list are argued.
+% and the report's third list are argued. A citation's place is the library its
+% Note's file declares, or — a `.chr` file, which declares a module — that
+% module's name, and library and module are the two ways of saying it.
 
 % Note [A citation is a use of a Note]
 % A comment that says `Note [Title]` cites one (§7). The citation is an
@@ -218,6 +223,7 @@
                                   path :: opt(string))
                     ; citation(path :: string, anchor :: string,
                                library :: opt(library_name),
+                               module :: opt(string),
                                guess :: opt(note_guess), run :: note_run)
                     ; citation_miss(title :: string, run :: note_run)
                     ; unresolved.
@@ -300,16 +306,28 @@
 % target is one lookup and not a walk of the repo (§7, Note [A citation is a
 % use of a Note]). Its value is a list because a title is no name: two files
 % may define one, and then the citation is no link and no guess (§8 item 8).
-% by_name is the fifth, keyed by a file's own name and holding the paths that
-% have it, which is what §6.3's third step asks when a citation's `in name.sls`
-% names no file beside the citing one (§7): two files of one name are no answer,
-% as two Notes of one title are none. Nothing walks it either (§13).
+% by_name is the fifth, keyed by a file's own name and holding the paths of the
+% run that have it, in both languages, which is what §6.3's third step asks when
+% a citation's `in name.sls` or `in name.chr` names no file beside the citing
+% one (§7): two files of one name are no answer, as two Notes of one title are
+% none. Its value is every path of the run and not the Scheme files' alone,
+% because a `.chr` file is a citation's target too and has no interface here.
+% Nothing walks either table (§13).
+% file_notes is the sixth, and the one §7 asks of a file rather than of a name:
+% the Notes the file at that path has, in file order, under its path — a
+% `.chr` file's as much as a Scheme one's, since a citation names the file its
+% Note is in and that file may be of the other language. Its value is a list
+% for the reason `notes`' is. `notes` is the same facts by title, so the two
+% cannot disagree; (code-explorer main) fills the `.chr` half of both in, when
+% it has the chr index as well as this one (§10, Note [A citation's lookup is
+% an import's question] in code-explorer scheme-import).
 :- chr_type import_env ---> import_env(by_path :: hashtable(string, interface),
                                        builtin :: hashtable(string, library_name),
                                        builtin_names :: hashtable(string, list(string)),
                                        schemas :: hashtable(string, list(schema_module)),
                                        notes :: hashtable(string, list(note_ref)),
-                                       by_name :: hashtable(string, list(string))).
+                                       by_name :: hashtable(string, list(string)),
+                                       file_notes :: hashtable(string, list(note_ref))).
 
 % A name an `(import ...)` form brings in (spec §5.4): from a library the
 % index has, with the file and the anchor its definition is at; from a

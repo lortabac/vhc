@@ -4,6 +4,7 @@
 window.VHC_NAMES = [
 ["&base-error","condition","nested/forms.sls","def:&base-error"],
 ["&box-error","condition","nested/forms.sls","def:&box-error"],
+["A `.chr` Note is a `%` line holding only the words","note","nested/decl.chr","def:A%20%60.chr%60%20Note%20is%20a%20%60%25%60%20line%20holding%20only%20the%20words"],
 ["A second title over two lines","note","nested/forms.sls","def:A%20second%20title%20over%20two%20lines"],
 ["Forms the page pins","note","nested/forms.sls","def:Forms%20the%20page%20pins"],
 ["The file's own Note","note","nested/lib.sls","def:The%20file%27s%20own%20Note"],

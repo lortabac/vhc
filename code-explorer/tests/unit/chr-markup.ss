@@ -11,6 +11,8 @@
 (import (chezscheme) (code-explorer chr-markup) (code-explorer chr-decl)
         (code-explorer chr-read) (code-explorer chr-words)
         (code-explorer chr-index) (code-explorer page) (code-explorer text)
+        (code-explorer scheme-import) (code-explorer note-lookup)
+        (prefix (ychr ground-types cx_scheme) cs:)
         (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_page) cx:)
         (prefix (ychr ground-types cx_chr) cr:))
@@ -18,6 +20,11 @@
 ;;; An index over nothing, for the pages that name only their own file: the
 ;;; checks that link into another module build one over the fixtures below.
 (define empty-index (build-chr-index "." '()))
+
+;;; The env those pages resolve their citations against: nothing of the repo is
+;;; in it, so a citation of another file's Note finds none, which is the case
+;;; the checks here write (§7).
+(define empty-env (import-env-of '()))
 
 ;;; Views
 
@@ -94,14 +101,16 @@
 
 ;; A page's record (cx_page's page_output): the body, the header's record, the two
 ;; records it hands the references pages and the report's gap, drawn from a text at
-;; path, at depth, against index.
-(define (page-of text path depth index)
-  (chr-page-output text (read-chr text) path depth index))
+;; path, at depth, against index, with env for the Notes its citations look up
+;; (§7).
+(define (page-of text path depth index env)
+  (chr-page-output text (read-chr text) path depth index env))
 
 ;; The pieces of a text's lines, as the checks compare them, or its banner
 ;; and its plain lines when it does not read.
 (define (lines-of text)
-  (let ([body (cx:page_output-body (page-of text probe-path probe-depth empty-index))])
+  (let ([body (cx:page_output-body
+               (page-of text probe-path probe-depth empty-index empty-env))])
     (match body
       [(cx:code_body lines) (map (lambda (pieces) (map piece-view pieces)) lines)]
       [(cx:broken_body banner lines) (list 'broken banner lines)]
@@ -131,7 +140,8 @@
 ;; What a text's page says about its header and outline, as (module, the
 ;; outline's rows), or 'none for a file the reader gave up on.
 (define (info-of text)
-  (let ([info (cx:page_output-info (page-of text probe-path probe-depth empty-index))])
+  (let ([info (cx:page_output-info
+               (page-of text probe-path probe-depth empty-index empty-env))])
     (if info
         (list (cx:page_info-library info)
               (map (lambda (entry)
@@ -144,7 +154,8 @@
 
 ;; The sentence a broken text's page shows.
 (define (banner-of text)
-  (let ([body (cx:page_output-body (page-of text probe-path probe-depth empty-index))])
+  (let ([body (cx:page_output-body
+               (page-of text probe-path probe-depth empty-index empty-env))])
     (match body
       [(cx:broken_body banner lines) banner]
       [(cx:code_body lines) 'read]
@@ -331,7 +342,7 @@
 ;; The pieces of a page drawn from text at path, at depth, against index, in
 ;; document order: the same view lines-of compares.
 (define (pieces-of-page text path depth index)
-  (let ([body (cx:page_output-body (page-of text path depth index))])
+  (let ([body (cx:page_output-body (page-of text path depth index empty-env))])
     (match body
       [(cx:code_body lines)
        (fold-right append '() (map (lambda (pieces) (map piece-view pieces)) lines))]
@@ -343,6 +354,15 @@
 (define (view-of-page text path depth index view)
   (filter (lambda (piece) (eq? (car piece) view))
           (pieces-of-page text path depth index)))
+
+;; The pieces of one line of a page drawn with env for its citations: the
+;; citation checks draw a page of one Note and one citation, and what they
+;; compare is the citation's line (§7).
+(define (line-pieces text path depth index env line)
+  (let ([body (cx:page_output-body (page-of text path depth index env))])
+    (match body
+      [(cx:code_body lines) (map piece-view (list-ref lines (- line 1)))]
+      [else '()])))
 
 ;; The links of such a page.
 (define (links-of-page text path depth index)
@@ -451,6 +471,59 @@
                       (pieces-of-page
                        ":- module(probe, []).\n:- use_module(mod, [type(zero/0)]).\n"
                        "tests/unit/data/chr-entries/probe.chr" 5 entries-index)))
+
+;;; The Notes and the citations of them (spec §7, Note [A Note and a citation
+;;; are a run of a comment] in (ychr ground-types cx_chr))
+
+;; A Note's title is anchored inside a link to the entry the title has on the
+;; file's references page, and it is `def`, as a definition's name is: the run
+;; and its anchor are the page's, the link the references page's (§4.4, §8).
+(check-equal! "chr-markup: a Note's title is a link to its references entry"
+              (list (list 'def_link "def" (entry-href "def:Here") "def:Here"
+                          "Note [Here]"))
+              (view-of-page "% Note [Here]\n" probe-path probe-depth
+                            empty-index 'def_link))
+
+;; A citation of the file's own Note is a use of it: the words of `Note [Here]`
+;; are the link, and it opens this page's own anchor (§7). The `%` and what
+;; follows the run are the comment they are.
+(check-equal! "chr-markup: a citation of the file's own Note opens its anchor"
+              (list (list 'marked "comment" "% See ")
+                    (list 'linked "use" "#def:Here"
+                          "note: defined in this file" "Note [Here]")
+                    (list 'marked "comment" "."))
+              (line-pieces
+               "% Note [Here]\n% See Note [Here].\n" probe-path probe-depth
+               empty-index empty-env 2))
+
+;; A citation of another file's Note is a link to that page, and — a file only
+;; §6.3's third step found — a guess, which says why (§4.6, D22, §7).
+(check-equal! "chr-markup: a citation of another file's Note is a dotted link"
+              (list (list 'marked "comment" "% See ")
+                    (list 'linked "use guess"
+                          (string-append (up-prefix probe-depth)
+                                         "src/deep/other.chr.html#def:Far")
+                          (string-append
+                           "note: defined in other"
+                           " (guess: no Note of that title in this file)")
+                          "Note [Far]")
+                    (list 'marked "comment" "."))
+              (line-pieces
+               "% See Note [Far].\n" probe-path probe-depth empty-index
+               (let ([env (import-env-of '())])
+                 (add-file-notes! env "deep/other.chr"
+                                  (list (cs:make-note_ref "Far" "deep/other.chr"
+                                                          "def:Far" (some "other"))))
+                 env) 1))
+
+;; A citation that finds no Note is the comment's own text: no link, the class
+;; the words had, and the report's third list takes the row (§4.4, §7, D47).
+(check-equal! "chr-markup: a citation that finds no Note stays the comment"
+              (list (list 'marked "comment" "% See ")
+                    (list 'marked "comment" "Note [Nowhere]")
+                    (list 'marked "comment" "."))
+              (line-pieces "% See Note [Nowhere].\n" probe-path probe-depth
+                           empty-index empty-env 1))
 
 ;;; The guess's class and its reason (spec §4.4, §4.6, D22)
 
@@ -673,7 +746,7 @@
 ;; What a page's uses record says, as the checks compare it: the file the record
 ;; names and how many uses it holds, or 'none for a file the reader gave up on.
 (define (page-uses text path depth index)
-  (let ([uses (cx:page_output-uses (page-of text path depth index))])
+  (let ([uses (cx:page_output-uses (page-of text path depth index empty-env))])
     (if uses
         (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))
         'none)))
@@ -683,14 +756,15 @@
 (define (file-uses-of text path index)
   (let ([uses (chr-file-uses path (split-lines text)
                              (chr-place path (chr-info text (read-chr text) path)
-                                        index))])
+                                        index empty-env))])
     (list (cx:file_uses-path uses) (length (cx:file_uses-uses uses)))))
 
-;; Nine uses: five the export list's entries and four the types below it spell
-;; (`type(loc/0)` names no declaration, so it is no use at all). The record is
-;; the converter's, for the same record the page drew from.
+;; Ten uses: five the export list's entries, four the types below it spell
+;; (`type(loc/0)` names no declaration, so it is no use at all) and the citation
+;; of the page's own Note. The record is the converter's, for the same record the
+;; page drew from.
 (check-equal! "chr-markup: a .chr page hands its uses to the references pages"
-              (list (list "nested/decl.chr" 9) (list "nested/decl.chr" 9))
+              (list (list "nested/decl.chr" 10) (list "nested/decl.chr" 10))
               (let ([text (read-file->string decl-chr-path)])
                 (list (page-uses text "nested/decl.chr" 2 empty-index)
                       (file-uses-of text "nested/decl.chr" empty-index))))
@@ -708,7 +782,7 @@
               (list "nested/plain.chr" '())
               (let ([uses (cx:page_output-uses
                            (page-of ":- module(plain).\n\n:- chr_type t ---> a.\n"
-                                    "nested/plain.chr" 2 empty-index))])
+                                    "nested/plain.chr" 2 empty-index empty-env))])
                 (if uses
                     (list (cx:file_uses-path uses) (cx:file_uses-uses uses))
                     'none)))
@@ -716,19 +790,20 @@
 ;; What a page's entries record says, as the checks compare it: the file the record
 ;; names and how many entries it holds, or 'none for a file the reader gave up on.
 (define (page-entries text path depth index)
-  (let ([entries (cx:page_output-entries (page-of text path depth index))])
+  (let ([entries (cx:page_output-entries (page-of text path depth index empty-env))])
     (if entries
         (list (cx:file_entries-path entries)
               (length (cx:file_entries-entries entries)))
         'none)))
 
-;; Sixteen: three types (`color`, `pos`, `opaque`), five constructors (`color`'s
+;; Seventeen: three types (`color`, `pos`, `opaque`), five constructors (`color`'s
 ;; four and `pos`'s `pt`), three fields (`color`'s labelled one and `pos`'s two
-;; positional ones), two constraints and three functions. The two rules and the
-;; export list's own `loc` are no entry (§8); (code-explorer chr-index)'s check is
-;; where the list itself is pinned.
+;; positional ones), two constraints, three functions and the Note the file's
+;; `%` comment declares. The two rules and the export list's own `loc` are no
+;; entry (§8); (code-explorer chr-index)'s check is where the list itself is
+;; pinned.
 (check-equal! "chr-markup: a .chr page hands its entries to the references pages"
-              (list "nested/decl.chr" 16)
+              (list "nested/decl.chr" 17)
               (page-entries (read-file->string decl-chr-path) "nested/decl.chr" 2
                             empty-index))
 

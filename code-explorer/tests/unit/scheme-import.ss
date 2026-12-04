@@ -5,7 +5,8 @@
 ;;; section that reads a file reads a fixture `.chr` through chr-index, which
 ;;; is where a schema library comes from. A name compares as its name and
 ;;; where it comes from, never as a record.
-(import (chezscheme) (code-explorer scheme-import) (code-explorer scheme-read)
+(import (chezscheme) (code-explorer scheme-import)
+        (code-explorer note-lookup) (code-explorer scheme-read)
         (code-explorer chr-index)
         (code-explorer tests harness) (vhc std) (vhc match)
         (prefix (ychr ground-types cx_scheme) cs:)

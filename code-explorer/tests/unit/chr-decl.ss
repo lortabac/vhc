@@ -137,6 +137,16 @@
                    [(cr:unplaced_site? kind)
                     (and (not (cr:site-anchor site))
                          (some? (cr:site-target site)))]
+                   ;; A Note's title is anchored on its own run, and a citation
+                   ;; is placed by §7's lookup, which one file's walk is not.
+                   [(cr:note_site? kind)
+                    (and (some? (cr:site-anchor site))
+                         (some? (cr:site-target site))
+                         (some? (cr:site-run site)))]
+                   [(cr:citation_site? kind)
+                    (and (not (cr:site-anchor site))
+                         (not (cr:site-target site))
+                         (some? (cr:site-run site)))]
                    [else
                     (and (some? (cr:site-anchor site))
                          (some? (cr:site-target site)))])])
@@ -154,6 +164,17 @@
   (define (decls-of text) (cr:chr_info-declarations (info-of text)))
 
   (define (sites-of text) (map site-view (cr:chr_info-sites (info-of text))))
+
+  ;; The run a site stands for, as (line from to), or 'none for a site that is
+  ;; its token whole (§7): a Note's title and a citation's words are runs.
+  (define (runs-of text)
+    (map (lambda (s)
+           (let ([run (cr:site-run s)])
+             (if run
+                 (list (cr:comment_run-line run) (cr:comment_run-from run)
+                       (cr:comment_run-to run))
+                 'none)))
+         (cr:chr_info-sites (info-of text))))
 
   (define (classes-of text) (map class-view (cr:chr_info-positions (info-of text))))
 
@@ -921,6 +942,70 @@
   (check-equal! "chr-decl: a quoted rule name has no quotes"
                 '("a b")
                 (list (cr:declaration-name (car (decls-of quoted-rule-text)))))
+
+  ;;; The Notes and the citations of them (spec §7, Note [What a `%` comment
+  ;;; spells of a Note])
+
+  ;; A `%` line holding only the words is a Note: a declaration of the file, of
+  ;; its own row, anchored at its title, and a site standing for the run the
+  ;; title is drawn on — the words from the `N` to the `]` on its own line.
+  (check-equal! "chr-decl: a `%` line holding only the words is a Note"
+                (list (list (list cr:dk_note "A title" (some "def:A%20title") 1
+                                  #f #f 0 #f))
+                      (list (list cr:note_site 1 1 "A title" 0
+                                  (some cr:dk_note) (some "def:A%20title")))
+                      (list (list 0 2 16)))
+                (list (views-of "% Note [A title]\n")
+                      (sites-of "% Note [A title]\n")
+                      (runs-of "% Note [A title]\n")))
+
+  ;; Two such lines are two Notes, in file order, each with its own anchor: one
+  ;; block holds several Notes (§7).
+  (check-equal! "chr-decl: each `%` line of a block holds its own Note"
+                (list "def:One" "def:Two")
+                (map cr:declaration-anchor
+                     (decls-of "% Note [One]\n% Note [Two]\n")))
+
+  ;; A title over two `%` lines is one title, and its run ends at the end of the
+  ;; first line: a link holds one text (§7).
+  (check-equal! "chr-decl: a title over two `%` lines joins"
+                (list (list (list cr:dk_note "A title over two lines"
+                                  (some "def:A%20title%20over%20two%20lines")
+                                  1 #f #f 0 #f))
+                      (list (list 0 2 15)))
+                (list (views-of "% Note [A title\n% over two lines]\n")
+                      (runs-of "% Note [A title\n% over two lines]\n")))
+
+  ;; A `]` on a third line closes nothing (§7): the words are no Note and no
+  ;; citation, and the page draws the comments plain.
+  (check-equal! "chr-decl: a `]` on a third line is no Note"
+                (list '() '())
+                (list (views-of "% Note [A title\n% over two\n% lines]\n")
+                      (sites-of "% Note [A title\n% over two\n% lines]\n")))
+
+  ;; A `%` line with prose around the words cites a Note and defines none (§7).
+  (check-equal! "chr-decl: prose around the words is a citation"
+                (list '()
+                      (list (list cr:citation_site 1 1 "A title" 0 #f #f))
+                      (list (list 0 6 20)))
+                (list (views-of "% See Note [A title] for why\n")
+                      (sites-of "% See Note [A title] for why\n")
+                      (runs-of "% See Note [A title] for why\n")))
+
+  ;; A word quoted in backticks is prose about the rule, not a citation, and what
+  ;; decides it is how many backticks stand before the word on its line: one
+  ;; opens a code span, two close it again (§7).
+  (check-equal! "chr-decl: the words in a code span are no citation"
+                (list '() '())
+                (list (views-of "% A `% Note [X]` is prose.\n")
+                      (sites-of "% A `% Note [X]` is prose.\n")))
+
+  ;; The words inside a string are no Note and no citation: a comment is the
+  ;; only place either is written (§7).
+  (check-equal! "chr-decl: the words in a string are no Note"
+                (list '() '())
+                (list (views-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")
+                      (sites-of ":- module(m, []).\nfoo <=> bar = \"Note [X]\".\n")))
 
   ;;; The class positions (Note [A declaration is a position, too])
 

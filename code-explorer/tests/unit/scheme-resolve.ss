@@ -11,7 +11,7 @@
 ;;; corpus invariants are counted over all of them.
 (import (chezscheme) (code-explorer scheme-resolve) (code-explorer scheme-read)
         (code-explorer scheme-import) (code-explorer scheme-index)
-        (code-explorer chr-index)
+        (code-explorer chr-index) (code-explorer note-lookup)
         (code-explorer text) (code-explorer tests harness)
         (vhc std) (vhc match) (prefix (ychr ground-types cx_scheme) cs:)
         (prefix (ychr ground-types cx_chr) cr:)
@@ -42,9 +42,9 @@
            (guess-view guess))]
     [(cs:external library) (list 'external (cs:library_name-parts library))]
     [(cs:library_ref library path) (list 'library (cs:library_name-parts library) path)]
-    [(cs:citation path anchor library guess run)
-     (list 'note-link path anchor (library-view library) (note-guess-view guess)
-           (run-view run))]
+    [(cs:citation path anchor library module guess run)
+     (list 'note-link path anchor (library-view library) module
+           (note-guess-view guess) (run-view run))]
     [(cs:citation_miss title run) (list 'note-miss title (run-view run))]
     [(cs:unresolved) 'unresolved]))
 
@@ -2293,10 +2293,12 @@
 ;;; The citations (spec §7)
 ;; See Note [A citation is a use of a Note] in (ychr ground-types cx_scheme).
 
-;; One Note of a file, as the index keeps it (§7): the title it defines, the file
-;; it is in, and the anchor the title is written at.
+;; One Note of a Scheme file, as the index keeps it (§7): the title it defines,
+;; the file it is in, the anchor the title is written at, and no module — a
+;; Scheme file declares a library, and a `.chr` file's module is what a tooltip
+;; names (§4.6, G5).
 (define (note-at title path)
-  (cs:make-note_ref title path (string-append "def:" title)))
+  (cs:make-note_ref title path (string-append "def:" title) none))
 
 ;; The env the citation checks look their titles up in (§7): `x/lib.sls` declares
 ;; `(lib)` and holds one Note of `Shared`; `x/twice.sls` declares `(twice)` and
@@ -2342,7 +2344,7 @@
 (check-equal! "scheme-resolve: a citation of the file's own Note is a link"
               (list (list "#| Note [Own] |#" 1 (list 'define "Own"))
                     (list ";; Note [Own]" 2
-                          (list 'note-link "x/fixture.ss" "def:Own" #f #f
+                          (list 'note-link "x/fixture.ss" "def:Own" #f #f #f
                                 (list 0 3 13))))
               (sites-of "#| Note [Own] |#\n;; Note [Own]\n"))
 
@@ -2350,7 +2352,7 @@
 ;; library that file declares: the tooltip's words (§4.6, §7).
 (check-equal! "scheme-resolve: a citation of a Note in (lib) is a link"
               (list (list ";; Note [Shared] in (lib)" 1
-                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
                                 (list 0 3 16))))
               (sites-in citations-env "x/fixture.ss" ";; Note [Shared] in (lib)\n"))
 
@@ -2358,7 +2360,7 @@
 ;; are outside the run: the link's text is `Note [Shared]` (§8 item 4).
 (check-equal! "scheme-resolve: a citation of a Note in a file name is a link"
               (list (list ";; Note [Shared] in lib.sls" 1
-                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
                                 (list 0 3 16))))
               (sites-in citations-env "x/fixture.ss"
                         ";; Note [Shared] in lib.sls\n"))
@@ -2383,7 +2385,7 @@
 (check-equal! "scheme-resolve: a title elsewhere with no in is a guess"
               (list (list ";; Note [Only]" 1
                           (list 'note-link "x/twice.sls" "def:Only" '("twice")
-                                'elsewhere (list 0 3 14))))
+                                #f 'elsewhere (list 0 3 14))))
               (sites-in citations-env "x/fixture.ss" ";; Note [Only]\n"))
 
 ;; Two files of one title and no `in`: the resolver cannot say which the writer
@@ -2433,7 +2435,7 @@
 ;; lib.sls,` names x/lib.sls all the same (§7).
 (check-equal! "scheme-resolve: a file name's punctuation is no part of it"
               (list (list ";; Note [Shared] in lib.sls, and more" 1
-                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
                                 (list 0 3 16))))
               (sites-in citations-env "x/fixture.ss"
                         ";; Note [Shared] in lib.sls, and more\n"))
@@ -2442,17 +2444,96 @@
 ;; the repo with that name — and the link says it is a guess (D32, §7).
 (check-equal! "scheme-resolve: a file found only elsewhere is a guess"
               (list (list ";; Note [Far] in notes.sls" 1
-                          (list 'note-link "deep/notes.sls" "def:Far" '("deep" "notes")
-                                'elsewhere (list 0 3 13))))
+                          (list 'note-link "deep/notes.sls" "def:Far"
+                                '("deep" "notes") #f 'elsewhere (list 0 3 13))))
               (sites-in citations-env "x/fixture.ss"
                         ";; Note [Far] in notes.sls\n"))
+
+;;; The other language's Notes (spec §7, T07's crossings)
+
+;; The env a `.chr` target is looked up in: `x/other.chr` holds one Note of
+;; `Far`, and the file declares a module and no library, so a link to it names no
+;; library and that module instead (§4.6, G5, §7).
+(define chr-notes-env
+  (let ([env (import-env-of '())])
+    (add-file-notes! env "x/other.chr"
+                     (list (cs:make-note_ref "Far" "x/other.chr" "def:Far"
+                                             (some "other"))))
+    env))
+
+;; A `.chr` file's Note, named by its file: §6.3's three steps find the file, and
+;; the run's table says which Notes it holds, so a Scheme page links another
+;; language's Note as it links one of its own (§7).
+(check-equal! "scheme-resolve: a citation of a .chr file's Note is a link"
+              (list (list ";; Note [Far] in other.chr" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other" #f
+                                (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss"
+                        ";; Note [Far] in other.chr\n"))
+
+;; The one Note of a title in the repo is a guess, `.chr` file or not: the
+;; writer named no file, and the resolver cannot say that this one is meant (§7,
+;; D32).
+(check-equal! "scheme-resolve: the repo's one Note is a guess, a .chr one too"
+              (list (list ";; Note [Far]" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other"
+                                'elsewhere (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss" ";; Note [Far]\n"))
+
+;; A `.chr` name may be qualified, and a file no step of §6.3 finds beside the
+;; citing one is the third step's: the table is keyed by a file's own name, so
+;; `in sub/other.chr` asks it by `other.chr` and finds the one file of that name
+;; where it is (§6.3, §7).
+(check-equal! "scheme-resolve: a qualified .chr name is looked up by its name"
+              (list (list ";; Note [Far] in sub/other.chr" 1
+                          (list 'note-link "x/other.chr" "def:Far" #f "other"
+                                'elsewhere (list 0 3 13))))
+              (sites-in chr-notes-env "x/fixture.ss"
+                        ";; Note [Far] in sub/other.chr\n"))
+
+;; A schema library is a library whose file is a `.chr`: `(ychr ground-types
+;; M)` is the fifth name of §5.5's one shape, and the run's table says which
+;; files declare M, so its Note links as a `.sls` library's does (§5.5, §7).
+(define (env-of-schema-module module path notes)
+  (let ([env chr-notes-env]
+        [entry (cr:make-schema_module module path '()
+                                      (make-hashtable string-hash string=?))])
+    (hashtable-set! (cs:import_env-schemas env) module (list entry))
+    (add-file-notes! env path notes)
+    env))
+
+;; The module's file is the one outside a test data directory, and then it is no
+;; guess: the import names a module, whose file is a fact of the build (§5.5).
+(check-equal! "scheme-resolve: a Note of a schema module's file is a link"
+              (list (list ";; Note [Far] in (ychr ground-types M)" 1
+                          (list 'note-link "vhc/chr/m.chr" "def:Far" #f "M" #f
+                                (list 0 3 13))))
+              (sites-in (env-of-schema-module "M" "vhc/chr/m.chr"
+                                              (list (cs:make-note_ref
+                                                     "Far" "vhc/chr/m.chr"
+                                                     "def:Far" (some "M"))))
+                        "x/fixture.ss"
+                        ";; Note [Far] in (ychr ground-types M)\n"))
+
+;; A module whose only file is under a test directory is a guess for the citing
+;; file, as every such `.chr` file is (§6.3's third step, §4.4).
+(check-equal! "scheme-resolve: a schema module's test file is a guess"
+              (list (list ";; Note [Far] in (ychr ground-types M)" 1
+                          (list 'note-link "tests/unit/chr/m.chr" "def:Far" #f "M"
+                                'elsewhere (list 0 3 13))))
+              (sites-in (env-of-schema-module
+                         "M" "tests/unit/chr/m.chr"
+                         (list (cs:make-note_ref "Far" "tests/unit/chr/m.chr"
+                                                 "def:Far" (some "M"))))
+                        "x/fixture.ss"
+                        ";; Note [Far] in (ychr ground-types M)\n"))
 
 ;; An `in` is exclusive: a title this file defines too is the target's file's,
 ;; since the `in` says where the Note is (§7).
 (check-equal! "scheme-resolve: an in is exclusive of this file's Note"
               (list (list "#| Note [Shared] |#" 1 (list 'define "Shared"))
                     (list ";; Note [Shared] in (lib)" 2
-                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
                                 (list 0 3 16))))
               (sites-in citations-env "x/fixture.ss"
                         (string-append "#| Note [Shared] |#\n"
@@ -2479,7 +2560,7 @@
 ;; (§7): the second line's `)` closes it.
 (check-equal! "scheme-resolve: an in (lib) may span the line break"
               (list (list ";; Note [Shared] in (lib" 1
-                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f
+                          (list 'note-link "x/lib.sls" "def:Shared" '("lib") #f #f
                                 (list 0 3 16))))
               (sites-in citations-env "x/fixture.ss"
                         ";; Note [Shared] in (lib\n;; )\n"))
@@ -2489,7 +2570,7 @@
 (check-equal! "scheme-resolve: Notes [A] and [B] cites both"
               (list (list "#| Note [Own] |#" 1 (list 'define "Own"))
                     (list ";; Notes [Own] and [Also]" 2
-                          (list 'note-link "x/fixture.ss" "def:Own" #f #f
+                          (list 'note-link "x/fixture.ss" "def:Own" #f #f #f
                                 (list 0 3 14)))
                     (list ";; Notes [Own] and [Also]" 2
                           (list 'note-miss "Also" (list 0 19 25))))
